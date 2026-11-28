@@ -35,19 +35,41 @@
 .workspace-portal .workspace-banner { padding: 8px 12px; }
 
 /* Text tools use matching editor frames while their tool-specific layouts stay independent. */
-.task-pane :is(.editor-card, .color-panel, .toolbar) { border-radius: 12px; }
-.task-pane .workbench-controls { row-gap: 12px; }
-.task-pane .editor-title { background: var(--surface-raised); }
+.task-pane :is(.editor-card, .color-panel, .toolbar) { border-radius: 13px; }
+.task-pane .toolbar { padding: 10px 14px; gap: 12px; }
+.task-pane .workbench-controls { row-gap: 8px; padding: 0 2px; }
+.task-pane .task-status { padding: 3px 10px; border-radius: 999px; background: var(--soft); font-size: 12px; font-weight: 550; font-variant-numeric: tabular-nums; }
+.task-pane .task-status.status-success { background: var(--success-tint); }
+.task-pane .task-status.status-stale { background: var(--warning-tint); }
+.task-pane .task-status.status-error { background: var(--error-tint); }
+.task-pane .task-status.status-running { background: var(--tint); }
+.task-pane .stale-banner { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; padding: 8px 12px; border-radius: 10px; font-size: 12.5px; background: var(--warning-tint); border: 1px solid color-mix(in srgb, var(--warning) 32%, var(--line)); }
+.task-pane .stale-banner .secondary-button { min-height: 28px; padding: 0 10px; font-size: 12px; }
+.task-pane .editor-title { min-height: 40px; height: auto; padding: 5px 12px; background: var(--surface-raised); }
 .task-pane .output-card .panel-dot { background: var(--subtle); }
 .task-pane .output-card[data-result-state=success] .panel-dot { background: var(--success); }
 .task-pane .output-card[data-result-state=success] > .editor-title { background: color-mix(in srgb, var(--success-tint) 48%, var(--surface-raised)); }
 .task-pane .output-card[data-result-state=stale] .panel-dot { background: var(--warning); }
+.task-pane .output-card[data-result-state=stale] > .editor-title { background: color-mix(in srgb, var(--warning-tint) 42%, var(--surface-raised)); }
 .task-pane .output-card[data-result-state=error] .panel-dot { background: var(--error); }
+.task-pane .output-card[data-result-state=error] > .editor-title { background: color-mix(in srgb, var(--error-tint) 40%, var(--surface-raised)); }
 .task-pane .editor-label strong { font-size: 13px; font-weight: 600; }
-.task-pane .editor-label small { color: var(--muted); font: 11px ui-monospace, Consolas, monospace; }
+.task-pane .editor-label small { color: var(--muted); font: 11px var(--font-mono); }
 .task-pane .editor-actions { gap: 4px; }
 .task-pane .editor-actions .icon-button:hover { background: var(--soft); color: var(--text); }
-.task-pane .editor-footer { background: var(--surface-raised); font-size: 11px; font-variant-numeric: tabular-nums; }
+.task-pane .result-routing-popover { display: inline-flex; }
+.task-pane .result-routing-trigger { min-height: 28px; padding: 0 9px; font-size: 12px; border-radius: 7px; }
+.action-popover .result-routing { display: grid; gap: 8px; width: min(260px, calc(100vw - 32px)); padding: 8px; border: 0; background: transparent; }
+.action-popover .result-routing > span { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.action-popover .result-routing > select { width: 100%; font-size: 12.5px; }
+.action-popover .result-routing > button { width: 100%; justify-content: center; }
+.action-popover .result-routing > small { font-size: 11.5px; color: var(--subtle); }
+.empty-state-actions { margin-top: 12px; display: flex; gap: 8px; pointer-events: auto; }
+.split-handle { width: 12px; }
+.split-handle > span { width: 3px; height: 38px; border-radius: 999px; background: var(--line-strong); transition: background-color 140ms, height 160ms; }
+.split-handle:hover > span, .split-handle:focus-visible > span { background: var(--accent); height: 52px; }
+.task-pane .editor-footer { min-height: 30px; background: var(--surface-raised); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.task-pane .editor-footer > div > button { font-size: 11.5px; }
 .task-pane :is(.workflow-intro, .task-status) { font-size: 12px; }
 .task-pane :is(.document-tabs, .request-input-tabs) > button[aria-pressed=true] { box-shadow: inset 0 -2px var(--accent); }
 .task-pane :is(.generator-config, .focused-input) > label { font-size: 13px; line-height: 1.5; }
@@ -63,7 +85,7 @@
 .api-workspace .api-tree-item.selected,
 .http-collection-body > div.selected,
 .log-center .log-source-item.selected {
-  box-shadow: inset 2px 0 var(--accent);
+  box-shadow: inset 3px 0 var(--accent);
 }
 .project-center .pc-content .pc-card { box-shadow: 0 2px 8px #00000008; }
 .project-center .pc-content .pc-card:hover { border-color: color-mix(in srgb, var(--accent) 32%, var(--line)); }
@@ -109,7 +131,7 @@
   .workspace-banner { padding: 8px 10px; }
   .workspace-banner h1 { font-size: 22px; }
   .workspace-banner p { font-size: 12px; }
-  .task-pane .editor-footer { font-size: 10px; }
+  .task-pane .editor-footer { font-size: 11px; }
 }
 @media (max-width: 540px) {
   .workspace-banner.page-heading { gap: 8px; padding: 12px; }
@@ -119,8 +141,10 @@
 
 /* Keep each workflow's existing grid, with the same reading order and interactive surfaces. */
 :root { --work-panel-radius: 14px; }
-:root[data-theme-style=minimal], :root[data-theme-style=editorial], :root[data-theme-style=retro] { --work-panel-radius: 8px; }
+:root[data-theme-style=minimal], :root[data-theme-style=editorial], :root[data-theme-style=retro], :root[data-theme-style=cyber] { --work-panel-radius: 8px; }
 :root[data-theme-style=brutalist] { --work-panel-radius: 3px; }
+:root[data-theme-style=nord] { --work-panel-radius: 12px; }
+:root[data-theme-style=sunset] { --work-panel-radius: 16px; }
 :root[data-theme-style=soft], :root[data-theme-style=organic], :root[data-theme-style=gradient] { --work-panel-radius: 18px; }
 :is(.task-pane, .workspace, .workspace-portal) :is(.workspace-banner, .editor-card, .geo-panel, .color-panel, .log-sources, .log-pane, .monitor-card, .td-documents, .td-sheet, .collab-inbox, .collab-compose, .collab-detail, .board-library, .board-stage) {
   border-radius: var(--work-panel-radius);
@@ -153,8 +177,56 @@
 .task-pane .geo-point { background: var(--soft); }
 .task-pane .color-panel .color-live { color: var(--success); background: var(--success-tint); }
 
-.setting-theme-library { margin-block: 8px; }
-.setting-theme-library summary { cursor: pointer; padding-block: 6px; font-size: 13px; }
+.setting-theme-library { margin: 0; border-bottom: 1px solid var(--line); }
+.setting-theme-library:last-child { border-bottom: 0; }
+.setting-theme-library > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  cursor: pointer;
+  padding: 15px 36px 15px 12px;
+  margin-inline: -12px;
+  border-radius: 10px;
+  font-size: 13px;
+  transition: background-color 150ms;
+}
+.setting-theme-library > summary:hover { background: color-mix(in srgb, var(--soft) 80%, transparent); }
+.setting-theme-label { display: grid; gap: 4px; min-width: 0; }
+.setting-theme-label strong { font-size: 13.5px; font-weight: 550; color: var(--text); }
+.setting-theme-label small { font-size: 12px; color: var(--muted); font-weight: 400; line-height: 1.55; }
+.setting-theme-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 11px 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 550;
+  flex: none;
+  transition: border-color 150ms, color 150ms;
+}
+.setting-theme-pill .theme-swatches { gap: 0; }
+.setting-theme-pill .theme-swatches i { width: 12px; height: 12px; }
+.setting-theme-pill .theme-swatches i + i { margin-inline-start: -3px; }
+.setting-theme-library > summary:hover .setting-theme-pill,
+.setting-theme-library > summary:focus-visible .setting-theme-pill {
+  border-color: color-mix(in srgb, var(--accent) 44%, var(--line));
+  background: var(--tint);
+  color: var(--accent);
+}
+.setting-theme-library .floating-details-icon { inset-inline-end: 12px; }
+@media (max-width: 540px) {
+  .setting-theme-library > summary {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .setting-theme-label { flex: 1 1 100%; }
+}
 .workspace .workspace-banner.page-heading { margin-bottom: 10px !important; }
 .workspace-banner .collab-emblem { width: 32px; height: 32px; }
 .workspace-banner.collab-header { margin-block-end: 10px; }

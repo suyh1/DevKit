@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { themeStyles } from './themes';
 import { createTask, editTask, importWorkspace, validatePreferences, workspaceSnapshot } from './workbench';
 import { searchTools } from './discovery';
 import { categories, workspaceModules } from './catalog';
@@ -64,12 +67,66 @@ describe('workbench workflows', () => {
   it('migrates old appearance settings and preserves paired style and brightness on import', () => {
     expect(validatePreferences({ theme: 'dark' }).themeStyle).toBe('default');
     expect(validatePreferences({ themeStyle: 'unknown', theme: 'light' }).themeStyle).toBe('default');
-    for (const themeStyle of ['default', 'minimal', 'organic', 'editorial', 'brutalist', 'soft', 'glass', 'gradient', 'retro']) {
+    expect(themeStyles.map(style => style.id)).toEqual([
+      'default', 'minimal', 'organic', 'editorial', 'brutalist', 'soft', 'glass', 'gradient', 'retro', 'nord', 'cyber', 'sunset',
+    ]);
+    for (const style of themeStyles) {
       for (const theme of ['light', 'dark', 'system']) {
-        const imported = validatePreferences(JSON.parse(JSON.stringify({ themeStyle, theme })));
-        expect(imported).toMatchObject({ themeStyle, theme });
+        const imported = validatePreferences(JSON.parse(JSON.stringify({ themeStyle: style.id, theme })));
+        expect(imported).toMatchObject({ themeStyle: style.id, theme });
       }
     }
+  });
+  it('maintains WCAG AA contrast and unique focus accents across all 12 light and dark themes', () => {
+    const tokensCss = readFileSync(resolve('src/theme-tokens.css'), 'utf8');
+    const stylesCss = readFileSync(resolve('src/theme-styles.css'), 'utf8');
+    const parseVars = (css: string, selector: string) => {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const match = css.match(new RegExp(`${escaped}\\s*\\{([\\s\\S]*?)\\}`));
+      expect(match, `missing CSS block for ${selector}`).toBeTruthy();
+      const vars: Record<string, string> = {};
+      for (const [, name, value] of match![1].matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/gi)) vars[name] = value.trim();
+      return vars;
+    };
+    const expandHex = (hex: string) => {
+      const raw = hex.trim();
+      if (/^#[0-9a-f]{3}$/i.test(raw)) return '#' + raw.slice(1).split('').map(c => c + c).join('');
+      return raw;
+    };
+    const toRgb = (hex: string) => {
+      const full = expandHex(hex);
+      expect(full, `expected hex color, got ${hex}`).toMatch(/^#[0-9a-f]{6}$/i);
+      return [0, 2, 4].map(i => parseInt(full.slice(1 + i, 3 + i), 16));
+    };
+    const luminance = (hex: string) => toRgb(hex)
+      .map(c => c / 255)
+      .map(c => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, c, idx) => sum + c * [0.2126, 0.7152, 0.0722][idx], 0);
+    const contrast = (a: string, b: string) => {
+      const l1 = luminance(a), l2 = luminance(b);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    };
+    const focusMix = (accent: string, muted: string) => {
+      const a = toRgb(accent), m = toRgb(muted);
+      return a.map((c, idx) => Math.round(c * 0.85 + m[idx] * 0.15)).join(',');
+    };
+    const focusColors = new Set<string>();
+    for (const style of themeStyles) {
+      for (const mode of ['light', 'dark'] as const) {
+        const vars = style.id === 'default'
+          ? parseVars(tokensCss, mode === 'light' ? ':root' : ':root[data-theme=dark]')
+          : parseVars(stylesCss, mode === 'light' ? `:root[data-theme-style=${style.id}]` : `:root[data-theme-style=${style.id}][data-theme=dark]`);
+        expect(contrast(vars['--bg'], vars['--text']), `${style.id}/${mode} bg-text`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(vars['--surface'], vars['--text']), `${style.id}/${mode} surface-text`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(vars['--surface'], vars['--muted']), `${style.id}/${mode} surface-muted`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(vars['--accent'], vars['--accent-ink']), `${style.id}/${mode} accent-ink`).toBeGreaterThanOrEqual(4.5);
+        const pv = style.preview[mode];
+        expect(contrast(pv.bg, pv.text), `${style.id}/${mode} preview bg-text`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(pv.surface, pv.text), `${style.id}/${mode} preview surface-text`).toBeGreaterThanOrEqual(4.5);
+        focusColors.add(focusMix(vars['--accent'], vars['--muted']));
+      }
+    }
+    expect(focusColors.size).toBe(themeStyles.length * 2);
   });
   it('validates corrupted preferences rather than trusting local storage', () => {
     const prefs = validatePreferences({ theme: 'invalid', fontSize: 2000, indent: '4', wrap: 'false', startup: 'missing' });

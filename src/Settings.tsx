@@ -2,8 +2,8 @@ import FloatingDetails from './FloatingDetails';
 import type { NoticeKind } from './ToastStack';
 import SegmentedControl from './SegmentedControl';
 import { themeStyles } from './themes';
-import { useRef } from 'react';
-import { Monitor, Download, Upload, RotateCcw, ShieldCheck, Keyboard, Info } from 'lucide-react';
+import { useRef, type CSSProperties } from 'react';
+import { Monitor, Download, Upload, RotateCcw, ShieldCheck, Keyboard, Info, Check } from 'lucide-react';
 import { tools } from './tools';
 import { defaultPreferences, validatePreferences, normalizeFavorites } from './workbench';
 import type { Preferences } from './workbench';
@@ -11,10 +11,12 @@ import type { ToolId } from './tools';
 import { saveText } from './files';
 import { WindowCloseSetting } from './DesktopClose';
 import AboutDetails from './AboutDetails';
+import { modShortcut } from './platform-keys';
 
 export default function Settings({ preferences, onChange, favorites, onFavorites, onNotice }: { preferences: Preferences; onChange: (value: Preferences) => void; favorites: ToolId[]; onFavorites: (value: ToolId[]) => void; onNotice: (message: string, kind?: NoticeKind, undo?: () => void) => void }) {
   const file = useRef<HTMLInputElement>(null);
   const update = (patch: Partial<Preferences>) => onChange({ ...preferences, ...patch });
+  const activeTheme = themeStyles.find(style => style.id === preferences.themeStyle) ?? themeStyles[0];
   async function exportSettings() {
     try { await saveText(JSON.stringify({ format: 'devkit-preferences', version: 1, preferences, favorites }, null, 2), 'devkit-settings.json', onNotice); }
     catch (error) { onNotice(`导出失败：${String(error)}`, 'error'); }
@@ -37,22 +39,80 @@ export default function Settings({ preferences, onChange, favorites, onFavorites
         <SegmentedControl label="明暗模式" value={preferences.theme} onChange={(theme) => update({ theme })}
           options={[{ value: 'system', label: '跟随系统' }, { value: 'light', label: '浅色' }, { value: 'dark', label: '深色' }]} />
       </div>
+      <FloatingDetails className="setting-theme-library" panelTitle="主题风格">
+        <summary>
+          <span className="setting-theme-label">
+            <strong>主题风格</strong>
+            <small>共 {themeStyles.length} 套风格，独立适配浅色与深色</small>
+          </span>
+          <span className="setting-theme-pill">
+            <span className="theme-swatches" aria-hidden="true">
+              {activeTheme.colors.map(color => <i key={color} style={{ background: color }} />)}
+            </span>
+            <span>{activeTheme.name}</span>
+          </span>
+        </summary>
+        <fieldset className="theme-picker">
+          <legend className="sr-only">主题风格</legend>
+          <div className="theme-picker-header">
+            <div className="theme-picker-summary">
+              <strong>当前主题：{activeTheme.name}</strong>
+              <p>每套均适配浅色、深色与跟随系统，缩略图实时联动。</p>
+            </div>
+            <SegmentedControl
+              className="theme-picker-mode"
+              label="主题预览明暗模式"
+              value={preferences.theme}
+              onChange={(theme) => update({ theme })}
+              options={[{ value: 'system', label: '跟随系统' }, { value: 'light', label: '浅色' }, { value: 'dark', label: '深色' }]}
+            />
+          </div>
+          <div className="theme-options">{themeStyles.map(style => {
+            const selected = preferences.themeStyle === style.id;
+            return <label key={style.id} className="theme-option" data-preview-style={style.id} data-selected={selected ? 'true' : undefined}>
+              <input type="radio" name="theme-style" value={style.id} checked={selected} onChange={() => update({ themeStyle: style.id })} />
+              <span
+                className="theme-preview"
+                aria-hidden="true"
+                style={{
+                  '--pv-l-bg': style.preview.light.bg,
+                  '--pv-l-surface': style.preview.light.surface,
+                  '--pv-l-accent': style.preview.light.accent,
+                  '--pv-l-line': style.preview.light.line,
+                  '--pv-l-text': style.preview.light.text,
+                  '--pv-d-bg': style.preview.dark.bg,
+                  '--pv-d-surface': style.preview.dark.surface,
+                  '--pv-d-accent': style.preview.dark.accent,
+                  '--pv-d-line': style.preview.dark.line,
+                  '--pv-d-text': style.preview.dark.text,
+                } as CSSProperties}
+              >
+                <i className="pv-side" />
+                <span className="pv-main"><i className="pv-bar" /><i className="pv-card" /></span>
+                <span className="theme-option-check"><Check size={11} strokeWidth={3} /></span>
+              </span>
+              <span className="theme-option-body">
+                <span className="theme-option-head">
+                  <span className="theme-option-title">
+                    <strong>{style.name}</strong>
+                    <span className="theme-option-tag">{style.tag}</span>
+                  </span>
+                  <span className="theme-swatches" aria-hidden="true">
+                    {style.colors.map(color => <i key={color} style={{ background: color }} />)}
+                  </span>
+                </span>
+                <small>{style.description}</small>
+              </span>
+            </label>;
+          })}</div>
+        </fieldset>
+      </FloatingDetails>
       <div className="setting-row">
         <span><strong>界面密度</strong><small>调整工具列表和工作区的留白</small></span>
         <SegmentedControl label="界面密度" value={preferences.density} onChange={(density) => update({ density })}
           options={[{ value: 'comfortable', label: '舒适' }, { value: 'compact', label: '紧凑' }]} />
       </div>
-      <label className="setting-row"><span><strong>启动页面</strong><small>直接进入指定工具；不自动保存输入内容</small></span><select value={preferences.startup} onChange={event => update({ startup: event.target.value as Preferences['startup'] })}><option value="home">工作台总览</option>{tools.map(tool => <option key={tool.id} value={tool.id}>{tool.name}</option>)}</select></label><FloatingDetails className="setting-theme-library"><summary>主题风格 · {themeStyles.find(style => style.id === preferences.themeStyle)?.name}</summary><fieldset className="theme-picker">
-      <legend>主题风格</legend>
-      <p>每套风格都支持浅色、深色与跟随系统。</p>
-      <div className="theme-options">{themeStyles.map(style => (
-        <label key={style.id} className="theme-option">
-          <input type="radio" name="theme-style" value={style.id} checked={preferences.themeStyle === style.id} onChange={() => update({ themeStyle: style.id })} />
-          <span className="theme-swatches" aria-hidden="true">{style.colors.map(color => <i key={color} style={{ background: color }} />)}</span>
-          <strong>{style.name}</strong><small>{style.description}</small>
-        </label>
-      ))}</div>
-    </fieldset></FloatingDetails></section>
+      <label className="setting-row"><span><strong>启动页面</strong><small>直接进入指定工具；不自动保存输入内容</small></span><select value={preferences.startup} onChange={event => update({ startup: event.target.value as Preferences['startup'] })}><option value="home">工作台总览</option>{tools.map(tool => <option key={tool.id} value={tool.id}>{tool.name}</option>)}</select></label></section>
     <section className="settings-section"><h2>编辑器</h2><label className="setting-row"><span><strong>代码字号</strong><small>应用到所有任务和颜色代码区域</small></span><span className="font-slider"><code style={{ fontSize: preferences.fontSize }}>Aa 01</code><input aria-label="代码字号" list="font-size-ticks" type="range" min={12} max={18} value={preferences.fontSize} onChange={event => update({ fontSize: Number(event.target.value) })} /><datalist id="font-size-ticks">{[12,13,14,15,16,17,18].map(size => <option key={size} value={size} />)}</datalist><output>{preferences.fontSize} px</output></span></label>
       <div className="setting-row">
         <span><strong>默认缩进</strong><small>Tab 缩进即时生效；格式化默认值用于新任务</small></span>
@@ -75,7 +135,7 @@ export default function Settings({ preferences, onChange, favorites, onFavorites
       </div>
     </section>
     <section className="settings-section"><h2><ShieldCheck size={17} />数据与偏好</h2><p>主题、编辑器设置、共享栏目顺序和收藏会自动保存。任务需通过顶部“保存工作区”主动导出，恢复时作为新任务打开。密码、JWT 和 HMAC 默认从工作区文件中排除；颜色任务与图片不写入工作区文件。</p><div className="settings-buttons"><button className="secondary-button" onClick={() => void exportSettings()}><Download size={14} />导出设置与收藏</button><button className="file-pick-button" onClick={() => file.current?.click()}><Upload size={14} />导入设置</button><button className="text-button" onClick={() => { const old = preferences; onChange(defaultPreferences); onNotice('偏好设置已恢复默认', 'success', () => onChange(old)); }}><RotateCcw size={14} />恢复默认偏好</button></div><input ref={file} hidden type="file" accept=".json" aria-label="导入设置文件" onChange={event => { void importSettings(event.target.files?.[0]); event.target.value = ''; }} /></section>
-    <section className="settings-section"><h2><Keyboard size={17} />键盘操作</h2><dl className="shortcut-list"><div><dt>全局搜索</dt><dd>Ctrl / Cmd + K</dd></div><div><dt>执行当前任务</dt><dd>Ctrl / Cmd + Enter</dd></div><div><dt>查找文本</dt><dd>编辑器内 Ctrl / Cmd + F</dd></div><div><dt>新建同类任务</dt><dd>点击工具标题旁的 ＋</dd></div><div><dt>任务标签导航</dt><dd>方向键 / Home / End，Delete 关闭</dd></div><div><dt>离开编辑区</dt><dd>Esc，然后 Tab</dd></div></dl></section>
+    <section className="settings-section"><h2><Keyboard size={17} />键盘操作</h2><dl className="shortcut-list"><div><dt>全局搜索</dt><dd><kbd>{modShortcut('K')}</kbd></dd></div><div><dt>执行当前任务</dt><dd><kbd>{modShortcut('↵')}</kbd></dd></div><div><dt>查找文本</dt><dd>编辑器内 <kbd>{modShortcut('F')}</kbd></dd></div><div><dt>新建同类任务</dt><dd>点击工具标题旁的 ＋</dd></div><div><dt>任务标签导航</dt><dd>方向键 / Home / End，Delete 或中键关闭</dd></div><div><dt>离开编辑区</dt><dd>Esc，然后 Tab</dd></div></dl></section>
     <section className="settings-section" aria-labelledby="devkit-about-heading">
       <h2 id="devkit-about-heading"><Info size={17} aria-hidden="true" />关于 DevKit</h2>
       <AboutDetails onNotice={onNotice} />

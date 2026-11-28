@@ -295,7 +295,7 @@ module.exports = async function designSmoke(window, output) {
   await js('document.querySelector(".setting-theme-library summary").click()');
   await wait('document.querySelector(".setting-theme-library [popover]")?.matches(":popover-open")');
   assert.equal(await libraryHeight(), closedHeight, 'opening the theme library leaves its row stationary');
-  for (const style of ['default', 'minimal', 'organic', 'editorial', 'brutalist', 'soft', 'glass', 'gradient', 'retro']) {
+  for (const style of ['default', 'minimal', 'organic', 'editorial', 'brutalist', 'soft', 'glass', 'gradient', 'retro', 'nord', 'cyber', 'sunset']) {
     await js(`document.querySelector('input[name="theme-style"][value="${style}"]').click()`);
     for (const mode of ['light', 'dark']) {
       await js(`document.querySelector('.settings-page [aria-label="明暗模式"] button[value="${mode}"]').click()`);

@@ -495,7 +495,7 @@ app
       key("Return");
       await wait('document.documentElement.dataset.theme==="dark"');
       // Shared portal uses the same paired styles, stored only in this browser.
-      for (const style of ['default', 'minimal', 'organic', 'editorial', 'brutalist', 'soft', 'glass', 'gradient', 'retro']) {
+      for (const style of ['default', 'minimal', 'organic', 'editorial', 'brutalist', 'soft', 'glass', 'gradient', 'retro', 'nord', 'cyber', 'sunset']) {
         for (const mode of ['light', 'dark']) {
           await js(`{ const style = document.querySelector('select[aria-label="共享页面主题风格"]'); style.value = '${style}'; style.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('[aria-label="共享页面主题"] button[value="${mode}"]').click(); }`);
           await wait(`document.documentElement.dataset.themeStyle === '${style}' && document.documentElement.dataset.theme === '${mode}'`);

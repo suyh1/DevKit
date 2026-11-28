@@ -478,7 +478,7 @@ async function verifyHostEditor(window, output, click, wait) {
       if (matchMedia('(forced-colors: active)').matches) return [];
       const { theme, themeStyle } = root.dataset, colors = [];
       try {
-        for (const style of ['default','minimal','organic','editorial','brutalist','soft','glass','gradient','retro']) {
+        for (const style of ['default','minimal','organic','editorial','brutalist','soft','glass','gradient','retro','nord','cyber','sunset']) {
           root.dataset.themeStyle = style;
           for (const brightness of ['light','dark']) {
             root.dataset.theme = brightness;

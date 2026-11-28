@@ -81,7 +81,7 @@ module.exports = async (window, output) => {
     }
     remote.setContentSize(1440, 900);
     await wait(remote.webContents, `!document.querySelector('.portal-drawer[open]')`);
-    for (const style of ['default', 'minimal', 'organic', 'editorial', 'brutalist', 'soft', 'glass', 'gradient', 'retro']) for (const theme of ['light', 'dark']) {
+    for (const style of ['default', 'minimal', 'organic', 'editorial', 'brutalist', 'soft', 'glass', 'gradient', 'retro', 'nord', 'cyber', 'sunset']) for (const theme of ['light', 'dark']) {
       await remote.webContents.executeJavaScript(`document.documentElement.dataset.themeStyle=${JSON.stringify(style)};document.documentElement.dataset.theme=${JSON.stringify(theme)}`);
       assert.equal(await remote.webContents.executeJavaScript(`document.querySelector('.monitor-center').scrollWidth<=document.querySelector('.monitor-center').clientWidth`), true, style + '/' + theme);
     }

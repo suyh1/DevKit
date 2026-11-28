@@ -173,7 +173,7 @@ module.exports = async function checkProjects(window, output, staging) {
   const originalMinimum = window.getMinimumSize();
   window.setMinimumSize(360, 600);
   async function checkBulkAlignment(state) {
-    for (const style of ['default', 'minimal', 'organic', 'editorial', 'brutalist', 'soft', 'glass', 'gradient', 'retro']) {
+    for (const style of ['default', 'minimal', 'organic', 'editorial', 'brutalist', 'soft', 'glass', 'gradient', 'retro', 'nord', 'cyber', 'sunset']) {
       for (const mode of ['light', 'dark']) {
         await js(`document.documentElement.dataset.themeStyle = '${style}'; document.documentElement.dataset.theme = '${mode}'`);
         for (const width of [1440, 768, 375]) {

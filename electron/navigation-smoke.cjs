@@ -30,7 +30,7 @@ module.exports = async function navigationSmoke(window, output) {
   const originalStyle = await js('document.documentElement.dataset.themeStyle');
   window.setContentSize(1440, 844);
   await settle();
-  for (const style of ['default', 'minimal', 'organic', 'editorial', 'brutalist', 'soft', 'glass', 'gradient', 'retro']) {
+  for (const style of ['default', 'minimal', 'organic', 'editorial', 'brutalist', 'soft', 'glass', 'gradient', 'retro', 'nord', 'cyber', 'sunset']) {
     for (const theme of ['light', 'dark']) {
       await js(`void Object.assign(document.documentElement.dataset, {themeStyle:'${style}', theme:'${theme}'})`);
       await open('data');

@@ -1,16 +1,140 @@
 export const themeStyles = [
-  { id: 'default', name: '默认主题', description: '雾蓝底色、深灰蓝与清晰的选中态', colors: ['#eef2f6', '#365fae', '#161d28'] },
-  { id: 'minimal', name: '极简扁平', description: '黑白层次、克制留白与清晰边界', colors: ['#fafafa', '#27272a', '#18181b'] },
-  { id: 'organic', name: '自然有机', description: '暖米色、森林绿与柔和圆角', colors: ['#f5f3ea', '#356345', '#18231c'] },
-  { id: 'editorial', name: '编辑杂志', description: '纸张色、酒红强调与衬线标题', colors: ['#f7f1e8', '#963d50', '#261d21'] },
-  { id: 'brutalist', name: '新野兽派', description: '硬边框、实色阴影与鲜明色块', colors: ['#fff9e8', '#5941b5', '#22202b'] },
-  { id: 'soft', name: '柔和界面', description: '低饱和藕紫、圆润面板与柔软阴影', colors: ['#f7f3f8', '#815276', '#28212e'] },
-  { id: 'glass', name: 'macOS 毛玻璃', description: '冷灰层次、半透明表面与背景模糊', colors: ['#edf2f8', '#316391', '#202936'] },
-  { id: 'gradient', name: '现代渐变', description: '紫蓝渐变、通透卡片与柔和光影', colors: ['#f2f3fd', '#6244b4', '#222039'] },
-  { id: 'retro', name: '复古怀旧', description: '奶油纸色、铜橙强调与复古衬线标题', colors: ['#f5ecd9', '#955024', '#2e251e'] },
+  {
+    id: 'default',
+    name: '默认主题',
+    tag: '标准',
+    description: '雾蓝底色、深灰蓝与清晰的选中态',
+    colors: ['#eef2f6', '#365fae', '#161d28'],
+    preview: {
+      light: { bg: '#eef2f6', surface: '#ffffff', accent: '#365fae', line: '#d1dce8', text: '#20334e' },
+      dark: { bg: '#161d28', surface: '#202a38', accent: '#b4caff', line: '#39475d', text: '#edf2fb' },
+    },
+  },
+  {
+    id: 'minimal',
+    name: '极简扁平',
+    tag: '极简',
+    description: '纯粹黑白灰、零阴影与利落边线',
+    colors: ['#fafafa', '#27272a', '#111113'],
+    preview: {
+      light: { bg: '#fafafa', surface: '#ffffff', accent: '#27272a', line: '#d8d8de', text: '#18181b' },
+      dark: { bg: '#111113', surface: '#19191c', accent: '#e4e4e7', line: '#303036', text: '#f4f4f5' },
+    },
+  },
+  {
+    id: 'organic',
+    name: '自然有机',
+    tag: '温润',
+    description: '暖米林纸、森林青绿与舒缓大圆角',
+    colors: ['#f4f2e8', '#2f6842', '#131b16'],
+    preview: {
+      light: { bg: '#f4f2e8', surface: '#fffef9', accent: '#2f6842', line: '#d1d8c5', text: '#233629' },
+      dark: { bg: '#131b16', surface: '#1c2820', accent: '#9fd49a', line: '#3a4e3e', text: '#edf1e6' },
+    },
+  },
+  {
+    id: 'editorial',
+    name: '编辑杂志',
+    tag: '刊物',
+    description: '温润书纸、酒红点缀与衬线排版',
+    colors: ['#f7f0e6', '#96384d', '#1d1619'],
+    preview: {
+      light: { bg: '#f7f0e6', surface: '#fffcf6', accent: '#96384d', line: '#d8cabd', text: '#302426' },
+      dark: { bg: '#1d1619', surface: '#282024', accent: '#f0a3b3', line: '#513e44', text: '#f6ece4' },
+    },
+  },
+  {
+    id: 'brutalist',
+    name: '新野兽派',
+    tag: '撞色',
+    description: '粗墨边框、实色位移阴影与明快撞色',
+    colors: ['#fff8e6', '#5638c5', '#16141d'],
+    preview: {
+      light: { bg: '#fff8e6', surface: '#fffef7', accent: '#5638c5', line: '#2a2434', text: '#211c29' },
+      dark: { bg: '#16141d', surface: '#24202e', accent: '#d4baff', line: '#baa9cc', text: '#fff7de' },
+    },
+  },
+  {
+    id: 'soft',
+    name: '柔和界面',
+    tag: '柔感',
+    description: '低饱和藕紫、圆润浮岛与柔弹光影',
+    colors: ['#f6f1f8', '#7e4d75', '#1a1520'],
+    preview: {
+      light: { bg: '#f6f1f8', surface: '#fffcfe', accent: '#7e4d75', line: '#ddd0e3', text: '#35293a' },
+      dark: { bg: '#1a1520', surface: '#272030', accent: '#e5aad6', line: '#4d3d59', text: '#f5eaf7' },
+    },
+  },
+  {
+    id: 'glass',
+    name: 'macOS 毛玻璃',
+    tag: '材质',
+    description: '冰川冷灰、通透毛玻璃与高光折边',
+    colors: ['#ebf1f8', '#276499', '#131b25'],
+    preview: {
+      light: { bg: '#ebf1f8', surface: '#f8fbff', accent: '#276499', line: '#c1d0e1', text: '#213347' },
+      dark: { bg: '#131b25', surface: '#202c3a', accent: '#96c7f5', line: '#41566e', text: '#edf4fd' },
+    },
+  },
+  {
+    id: 'gradient',
+    name: '现代渐变',
+    tag: '光影',
+    description: '紫青弥散画布、通透面板与流光按钮',
+    colors: ['#f0f1fd', '#5e3ec0', '#151428'],
+    preview: {
+      light: { bg: '#f0f1fd', surface: '#fcfcff', accent: '#5e3ec0', line: '#d0c9e8', text: '#2b2646' },
+      dark: { bg: '#151428', surface: '#23203b', accent: '#c2aeff', line: '#4b436b', text: '#f2edff' },
+    },
+  },
+  {
+    id: 'retro',
+    name: '复古怀旧',
+    tag: '经典',
+    description: '奶油纸纹、铜橙浮雕影与经典衬线',
+    colors: ['#f4ead6', '#9a4f20', '#1e1814'],
+    preview: {
+      light: { bg: '#f4ead6', surface: '#fff8e9', accent: '#9a4f20', line: '#c5ae86', text: '#3b2f21' },
+      dark: { bg: '#1e1814', surface: '#2d241c', accent: '#f0b476', line: '#6b553b', text: '#f8ecce' },
+    },
+  },
+  {
+    id: 'nord',
+    name: '北欧极光',
+    tag: '护眼',
+    description: '极地雪灰与峡湾青蓝，冷静护眼层次',
+    colors: ['#edf2f7', '#2d6b85', '#1d222c'],
+    preview: {
+      light: { bg: '#edf2f7', surface: '#fafcff', accent: '#2d6b85', line: '#cad6e2', text: '#243242' },
+      dark: { bg: '#1d222c', surface: '#252c38', accent: '#88c0d0', line: '#3e4a5d', text: '#eceff4' },
+    },
+  },
+  {
+    id: 'cyber',
+    name: '赛博终端',
+    tag: '极客',
+    description: '细网格底纹、青碧荧光与利落工程边角',
+    colors: ['#edf5f4', '#0d7a6b', '#0d1319'],
+    preview: {
+      light: { bg: '#edf5f4', surface: '#f9fdfc', accent: '#0d7a6b', line: '#bdd5d2', text: '#162d2c' },
+      dark: { bg: '#0d1319', surface: '#141e28', accent: '#52e5c6', line: '#2b444c', text: '#e7f5f2' },
+    },
+  },
+  {
+    id: 'sunset',
+    name: '落日余晖',
+    tag: '暖调',
+    description: '暖杏暮色底、珊瑚橙红与柔和晚霞光晕',
+    colors: ['#fcf2ea', '#bf472a', '#1f1614'],
+    preview: {
+      light: { bg: '#fcf2ea', surface: '#fffaf5', accent: '#bf472a', line: '#e3c9b9', text: '#3c251d' },
+      dark: { bg: '#1f1614', surface: '#2d201d', accent: '#ffa180', line: '#5a4139', text: '#fceddf' },
+    },
+  },
 ] as const;
 
 export type ThemeStyle = typeof themeStyles[number]['id'];
+export const themeStyleIds: readonly ThemeStyle[] = themeStyles.map(style => style.id);
 export function normalizeThemeStyle(value: unknown): ThemeStyle {
   return themeStyles.find(style => style.id === value)?.id ?? 'default';
 }

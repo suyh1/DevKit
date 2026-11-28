@@ -8,8 +8,9 @@
   backdrop-filter: none !important;
   will-change: auto !important;
 }
-:root[data-display-mode=performance][data-theme-style=glass] :is(.floating-navbar, .sidebar, .settings-section, .pc-card, .pc-shell, .smart-open, .tool-card) {
+:root[data-display-mode=performance][data-theme-style=glass] :is(.floating-navbar, .sidebar, .settings-section, .pc-card, .pc-shell, .smart-open, .home-bento-card, .tool-card, .floating-details-panel, .portal-bar, .portal-appearance-options, .editor-card, .toolbar) {
   background: var(--surface);
 }
+:root[data-display-mode=performance] .home-launch .smart-open::after { content: none; }
 :root[data-display-mode=performance] .motion-presence[data-state=closing] { display: none; }
 :root[data-display-mode=performance] .motion-button:active:not(:disabled) { transform: none; }

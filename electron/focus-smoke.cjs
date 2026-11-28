@@ -63,6 +63,9 @@ module.exports = async function focusSmoke(wc, wait, output, narrow) {
       'glass',
       'gradient',
       'retro',
+      'nord',
+      'cyber',
+      'sunset',
     ]) {
       for (const theme of ['light', 'dark']) {
         await setTheme(theme, style);
@@ -87,7 +90,7 @@ module.exports = async function focusSmoke(wc, wait, output, narrow) {
         }
       }
     }
-    assert.equal(renderedColors.size, 18);
+    assert.equal(renderedColors.size, 24);
     // Tab from the template selector to the adjacent create action, without activating either.
     await focus('select[aria-label=从模板新建]');
     key('Tab');
@@ -119,6 +122,6 @@ module.exports = async function focusSmoke(wc, wait, output, narrow) {
   }
   console.log(
     (narrow ? 'Narrow portal' : 'Desktop') +
-      ' passed focus checks in 18 palettes, keyboard navigation and forced colors.',
+      ' passed focus checks in 24 palettes, keyboard navigation and forced colors.',
   );
 };
