@@ -123,7 +123,8 @@
   overflow-wrap: anywhere;
 }
 .api-folder > summary small {
-  font-size: 10px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
 }
 .api-tree-item {
   display: flex;
@@ -154,32 +155,32 @@
   min-width: 0;
 }
 .api-tree-item strong {
-  font-size: 12px;
+  font-size: 13px;
   display: block;
   overflow-wrap: anywhere;
 }
 .api-tree-item small {
   font-family: var(--font-mono, monospace);
   display: block;
-  font-size: 10px;
+  font-size: 11.5px;
   color: var(--muted);
-  margin-top: 5px;
+  margin-top: 4px;
   overflow-wrap: anywhere;
 }
 .api-method {
-  font: 700 10px var(--font-mono, monospace);
+  font: 700 11px var(--font-mono, monospace);
   color: var(--accent);
-  padding: 4px 5px;
+  padding: 3px 6px;
   background: var(--tint);
-  border-radius: 4px;
+  border-radius: 5px;
   flex-shrink: 0;
   white-space: nowrap;
 }
 .api-method.method-post {
-  color: var(--warning, #b9863a);
+  color: var(--warning);
 }
 .api-method.method-delete {
-  color: var(--danger, #d4747e);
+  color: var(--error);
 }
 .api-method.method-put,
 .api-method.method-patch {
@@ -200,7 +201,7 @@
   gap: 8px;
   padding-top: 16px;
   border-top: 1px solid var(--line);
-  font-size: 10px;
+  font-size: 11.5px;
   color: var(--muted);
 }
 .api-storage-note code {
@@ -259,15 +260,15 @@
   overflow-wrap: anywhere;
 }
 .api-draft-badge {
-  font-size: 10px;
+  font-size: 11.5px;
   color: var(--accent);
   border: 1px solid var(--line);
   border-radius: 20px;
-  padding: 3px 8px;
+  padding: 3px 9px;
   display: inline-block;
   vertical-align: middle;
   margin-left: 10px;
-  font-weight: 400;
+  font-weight: 500;
 }
 .api-view-toolbar {
   display: flex;

@@ -1,12 +1,12 @@
 .notice-stack {
   position: fixed;
   z-index: 120;
-  bottom: 2rem;
+  bottom: 2.45rem;
   right: 1rem;
   max-width: min(92vw, 34rem);
   display: grid;
   justify-items: end;
-  gap: 0.4rem;
+  gap: 0.45rem;
 }
 .notice-stack .app-toast {
   position: relative;
@@ -22,7 +22,9 @@
   align-items: center;
   gap: 0.4rem;
   border-radius: 1rem;
-  padding: 0.35rem 0.65rem;
+  padding: 0.35rem 0.7rem;
+  font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
 }
 .notice-count,
@@ -75,7 +77,8 @@
 }
 .shared-shortcuts [aria-current='page'] {
   color: var(--accent);
-  background: var(--accent-soft);
+  background: var(--tint);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--line));
 }
 .font-slider output {
   white-space: nowrap;
@@ -178,9 +181,9 @@
   position: relative;
 }
 .kv-label span {
-  font-size: 10px;
+  font-size: 11.5px;
   color: var(--muted);
-  line-height: 1.3;
+  line-height: 1.35;
 }
 .kv-label input {
   width: 100%;

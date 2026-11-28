@@ -502,6 +502,9 @@ dialog.command-dialog[data-capsule]:not([open]) {
 .motion-check {
   color: var(--success);
 }
+.run-button .motion-check {
+  color: currentColor;
+}
 .motion-error-glyph {
   color: var(--error);
 }

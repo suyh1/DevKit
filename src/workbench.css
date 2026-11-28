@@ -130,7 +130,7 @@
 .task-error>div { flex:1; min-width:0; }
 .task-error strong { font-weight:550; }
 .task-error p { color:var(--text); margin:6px 0 0; overflow-wrap:anywhere; line-height:1.7; }
-.editors.editors-split { grid-template-columns:minmax(0,var(--split,50%)) 10px minmax(0,1fr); gap:0; }
+.editors.editors-split { grid-template-columns:minmax(0,var(--split,50%)) 12px minmax(0,1fr); gap:0; }
 .editors.editors-stack { grid-template-columns:minmax(0,1fr); gap:12px; flex:none; }
 .editors-stack .editor-body { height:360px; flex:none; }
 .editors-stack .split-handle { display:none; }

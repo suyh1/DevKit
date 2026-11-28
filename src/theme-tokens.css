@@ -1,36 +1,52 @@
 /* One palette for desktop and project portal; component files consume these tokens. */
 :root {
-  --font-ui: 'Noto Sans CJK SC', 'Microsoft YaHei UI', 'PingFang SC', system-ui, sans-serif;
+  --font-ui: 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei UI', system-ui, sans-serif;
   --font-mono: 'Cascadia Mono', 'SFMono-Regular', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Noto Sans Mono CJK SC', 'Noto Sans CJK SC', 'Microsoft YaHei UI', 'PingFang SC', monospace;
   --bg: #eef2f6; --surface: #fff; --surface-raised: #fff; --soft: #f2f5f9;
   --text: #20334e; --muted: #52657d; --subtle: #607189; --line: #d1dce8;
+  --line-strong: #b8c8da;
   --accent: #365fae; --accent-hover: #304d91; --accent-ink: #fff; --tint: #e9f0fd;
-  --success: #287746; --success-tint: #edf5ee; --warning: #94620d;
-  --error: #b42335; --diff-added: var(--success); --diff-deleted: var(--error);
+  --success: #287746; --success-tint: #edf5ee; --warning: #94620d; --warning-tint: #fef5e3;
+  --error: #b42335; --error-tint: #fdecef; --diff-added: var(--success); --diff-deleted: var(--error);
   --diff-added-bg: #16a34a18; --diff-deleted-bg: #ef444418;
   --glass: #ffffffdf; --hero-bg: #eff2f8; --hero-ink: #273650;
   --app-background: var(--bg);
   --color-story-background: linear-gradient(135deg, var(--surface), var(--tint));
-  --shadow: 0 4px 24px #17203306; --shadow-hover: 0 12px 32px #17203312;
+  --shadow: 0 2px 10px #1720330a, 0 1px 2px #17203306;
+  --shadow-hover: 0 10px 28px #17203314, 0 2px 6px #17203308;
+  --shadow-overlay: 0 18px 48px #101b2d26, 0 4px 12px #101b2d10;
+  --card-sheen: #ffffff68;
+  --card-sheen-soft: #ffffff30;
+  --aurora-a: color-mix(in srgb, var(--accent) 16%, transparent);
+  --aurora-b: color-mix(in srgb, var(--success) 11%, transparent);
   --syntax-key: #4270ac; --syntax-string: #6d5793; --syntax-number: #a45b28;
   --syntax-keyword: #8e53b1; --syntax-comment: #556878; --syntax-type: #9a6821; --syntax-function: #3566b2;
   --editor-gutter: #f8f9fb; --editor-active: #3d5fad07; --editor-selection: #b9ccf766;
   --selection: #b9ccf780;
-  --button-shadow: #3d5fad24;
+  --button-shadow: #365fae28;
+  --control-height: 34px;
   --ease-out: cubic-bezier(.2,.7,.2,1);
 }
 :root[data-theme=dark] {
   --bg: #161d28; --surface: #202a38; --surface-raised: #2b3748; --soft: #263141;
   --text: #edf2fb; --muted: #b9c6d9; --subtle: #a2b1c8; --line: #39475d;
+  --line-strong: #4d5f7a;
   --accent: #b4caff; --accent-hover: #bdcaf8; --accent-ink: #171d30; --tint: #303f5a;
-  --success: #8ac5a0; --success-tint: #23332a; --warning: #e2bb7f; --error: #efa0ab;
+  --success: #8ac5a0; --success-tint: #23332a; --warning: #e2bb7f; --warning-tint: #382e1e;
+  --error: #efa0ab; --error-tint: #3d2229;
   --diff-added-bg: #8ac5a018; --diff-deleted-bg: #efa0ab18;
-  --glass: #202a38f5; --hero-bg: var(--surface); --hero-ink: var(--text);
+  --glass: #202a38f2; --hero-bg: var(--surface); --hero-ink: var(--text);
   --app-background: var(--bg); --color-story-background: var(--surface);
-  --shadow: 0 4px 24px #0000000c; --shadow-hover: 0 12px 32px #00000024;
+  --shadow: 0 3px 14px #0000001c, 0 1px 2px #00000014;
+  --shadow-hover: 0 12px 32px #00000038, 0 3px 8px #0000001c;
+  --shadow-overlay: 0 22px 56px #0000005c, 0 4px 14px #00000030;
+  --card-sheen: #d6e4ff24;
+  --card-sheen-soft: #d6e4ff12;
+  --aurora-a: color-mix(in srgb, var(--accent) 18%, transparent);
+  --aurora-b: color-mix(in srgb, var(--success) 12%, transparent);
   --syntax-key: #a9c2f3; --syntax-string: #b5c5a2; --syntax-number: #e8bc8b;
   --syntax-keyword: #c7ade8; --syntax-comment: #a2b1c8; --syntax-type: #dec995; --syntax-function: #b4c7f4;
   --editor-gutter: #263141; --editor-active: #ffffff05; --editor-selection: #b4caff3d;
   --selection: #b4caff4d;
-  --button-shadow: #b4caff24;
+  --button-shadow: #b4caff26;
 }

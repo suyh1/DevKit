@@ -4,13 +4,13 @@
 .portal-content { min-width:0; }
 .portal-sidebar { grid-row:2; grid-column:1; display:grid; grid-template-rows:auto minmax(0,1fr) auto; padding:clamp(10px,2vh,18px) 8px 12px 0; border-right:1px solid var(--line); min-height:0; min-width:0; }
 .portal-sidebar>.portal-navigation { min-height:0; overflow-y:auto; overscroll-behavior-y:contain; scrollbar-gutter:stable; padding:3px 8px 3px 3px; margin-left:-3px; }
-.portal-sidebar>p { display:flex; align-items:baseline; flex-wrap:wrap; gap:2px 8px; color:var(--muted); line-height:1.5; font-size:10px; padding:10px 8px 0; margin:10px 0 0; border-top:1px solid var(--line); }
-.portal-nav-caption { display:block; color:var(--subtle); font-size:10px; padding:0 10px 12px; }
-.portal-navigation { display:flex; flex-direction:column; gap:5px; }
-.portal-navigation>button { flex:none; display:flex; align-items:center; gap:10px; text-align:left; padding:12px 10px; border:1px solid transparent; border-radius:8px; background:transparent; color:var(--muted); font-size:12px; width:100%; min-height:44px; }
+.portal-sidebar>p { display:flex; align-items:baseline; flex-wrap:wrap; gap:2px 8px; color:var(--muted); line-height:1.5; font-size:11.5px; padding:10px 8px 0; margin:10px 0 0; border-top:1px solid var(--line); }
+.portal-nav-caption { display:block; color:var(--subtle); font-size:11.5px; font-weight:500; padding:0 10px 10px; }
+.portal-navigation { display:flex; flex-direction:column; gap:4px; }
+.portal-navigation>button { position:relative; flex:none; display:flex; align-items:center; gap:10px; text-align:left; padding:10px 11px; border:1px solid transparent; border-radius:10px; background:transparent; color:var(--muted); font-size:13px; font-weight:500; width:100%; min-height:42px; }
 .portal-navigation>button>svg { flex:none; }
 .portal-navigation>button:hover { background:var(--soft); color:var(--text); }
-.portal-navigation>button[aria-current=page] { background:var(--tint); color:var(--accent); border-color:var(--line); }
+.portal-navigation>button[aria-current=page] { background:var(--tint); color:var(--accent); font-weight:600; border-color:color-mix(in srgb, var(--accent) 24%, var(--line)); box-shadow:inset 3px 0 var(--accent); }
 .portal-bar .portal-menu-button { display:none; }
 .portal-drawer { position:fixed; inset:auto 0 0; padding:0 18px max(18px,env(safe-area-inset-bottom)); margin:0 auto; box-sizing:border-box; border:1px solid var(--line); border-radius:18px 18px 0 0; height:52dvh; max-height:100dvh; width:min(100%,620px); max-width:none; background:var(--surface); color:var(--text); }
 .portal-drawer[open] { display:flex; flex-direction:column; overflow:hidden; }
@@ -20,9 +20,9 @@
 .portal-drawer::backdrop { background:#09111f66; }
 .portal-drawer>header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding-bottom:20px; }
 .portal-drawer>header>button { background:var(--soft); color:var(--text); border:1px solid var(--line); padding:7px; border-radius:6px; }
-.portal-bar { display:flex; align-items:center; flex-wrap:wrap; gap:12px; flex-shrink:0; position:relative; z-index:30; background:var(--bg); padding:14px 0; border-bottom:1px solid var(--line); }
+.portal-bar { display:flex; align-items:center; flex-wrap:wrap; gap:10px; flex-shrink:0; position:relative; z-index:30; background:var(--glass); backdrop-filter:blur(16px); margin-top:10px; padding:8px 14px; border:1px solid var(--line); border-radius:15px; box-shadow:var(--shadow); }
 .portal-bar nav { display:flex; flex-wrap:wrap; gap:8px; flex:1; }
-.portal-bar .secondary-button { background:var(--surface); color:var(--text); border:1px solid var(--line); padding:8px 12px; font-size:13px; }
+.portal-bar .secondary-button { background:var(--surface); color:var(--text); border:1px solid var(--line); padding:0 12px; min-height:34px; font-size:13px; border-radius:9px; }
 .portal-bar [aria-current="page"] { color: var(--accent); background: var(--tint); }
 .portal-account { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-left:auto; }
 .portal-current { min-width:0; flex:1; }
