@@ -1,7 +1,7 @@
 import { MotionPresence, useMotionHeight } from './Motion';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { ArrowLeft, Binary, Braces, CaseSensitive, ChevronRight, Clock3, Code2, Globe, ListOrdered, Palette, ShieldCheck, X } from 'lucide-react';
+import { ArrowLeft, Binary, Braces, CaseSensitive, ChevronRight, Clock3, Code2, Globe, ListOrdered, Palette, Plus, Search, ShieldCheck, Star, X } from 'lucide-react';
 import { categories } from './catalog';
 import type { WorkspaceModule, WorkspaceModuleId } from './catalog';
 import { tools } from './tools';
@@ -11,11 +11,13 @@ import type { Task } from './workbench';
 
 const categoryIcons = { data: Braces, code: Code2, encode: Binary, text: CaseSensitive, utility: Clock3, security: ShieldCheck, color: Palette };
 
-export default function CategoryNavigation({ activeToolId, tasks, narrow, onChoose, page, onChooseWorkspace, dismissKey, sharedModules, onEditSharedOrder }: {
+export default function CategoryNavigation({ activeToolId, tasks, narrow, onChoose, favorites = [], onFavorite, page, onChooseWorkspace, dismissKey, sharedModules, onEditSharedOrder }: {
   activeToolId?: ToolId;
   tasks: Task[];
   narrow: boolean;
-  onChoose: (id: ToolId) => void;
+  onChoose: (id: ToolId, fresh?: boolean) => void;
+  favorites?: ToolId[];
+  onFavorite?: (id: ToolId) => void;
   page: string;
   onChooseWorkspace: (id: WorkspaceModuleId) => void;
   sharedModules: WorkspaceModule[];
@@ -23,6 +25,7 @@ export default function CategoryNavigation({ activeToolId, tasks, narrow, onChoo
   dismissKey?: string;
 }) {
   const [openKey, setOpenKey] = useState<string | null>(null);
+  const [filter, setFilter] = useState('');
   const root = useRef<HTMLDivElement>(null), panel = useRef<HTMLElement>(null);
   const triggers = useRef(new Map<string, HTMLButtonElement>());
   const restoreFocusTo = useRef<string | null>(null);
@@ -31,9 +34,18 @@ export default function CategoryNavigation({ activeToolId, tasks, narrow, onChoo
   const selectedCategory = tools.find(tool => tool.id === activeToolId)?.category;
   const selectedWorkspace = sharedModules.find(item => item.id === page);
   const groupedTools = category ? category.ids.map(id => tools.find(tool => tool.id === id)!) : [];
+  const normalizedFilter = filter.trim().toLowerCase();
+  const visibleTools = normalizedFilter
+    ? groupedTools.filter(tool => `${tool.name} ${tool.english} ${tool.description}`.toLowerCase().includes(normalizedFilter))
+    : groupedTools;
+  const visibleShared = normalizedFilter
+    ? sharedModules.filter(item => `${item.name} ${workspaceModuleNav[item.id].hint}`.toLowerCase().includes(normalizedFilter))
+    : sharedModules;
+  const showFilter = !narrow && (shared ? sharedModules.length >= 8 : groupedTools.length >= 8);
   const title = shared ? '共享栏目' : category?.name;
   useMotionHeight(panel, openKey);
   useEffect(() => { setOpenKey(null); }, [dismissKey, narrow]);
+  useEffect(() => { setFilter(''); }, [openKey]);
 
   function close(restoreFocus = false) {
     if (restoreFocus) restoreFocusTo.current = openKey;
@@ -60,7 +72,7 @@ export default function CategoryNavigation({ activeToolId, tasks, narrow, onChoo
       if (narrow || !anchor || !surface) return;
       const sidebar = root.current?.closest('aside')?.getBoundingClientRect();
       const rect = anchor.getBoundingClientRect();
-      const width = Math.min(320, window.innerWidth - 24);
+      const width = Math.min(332, window.innerWidth - 24);
       const left = Math.max(12, Math.min((sidebar?.right ?? rect.right) + 10, window.innerWidth - width - 12));
       // Position against layout height; the entrance animation temporarily scales its visual bounds.
       const height = surface.offsetHeight;
@@ -145,7 +157,7 @@ export default function CategoryNavigation({ activeToolId, tasks, narrow, onChoo
           data-category={item.key} aria-label={`${item.name}，${item.ids.length} 个工具`} title={item.name}
           aria-expanded={expanded} aria-controls={expanded ? 'category-tool-panel' : undefined}
           onClick={() => toggle(item.key)}>
-          <span className={`category-trigger-icon category-${item.key}`}><Icon size={18} /></span>
+          <span className={`category-trigger-icon category-${item.key}`}><Icon size={17} /></span>
           <span className="category-trigger-name">{item.name}</span><small>{item.ids.length}</small><ChevronRight className="category-trigger-arrow" size={14} />
         </button>;
       })}
@@ -157,29 +169,46 @@ export default function CategoryNavigation({ activeToolId, tasks, narrow, onChoo
         {shared && <button className="shared-sort-action" aria-haspopup="dialog" onClick={() => {
           const anchor = triggers.current.get('shared');
           if (anchor) { close(); onEditSharedOrder(anchor); }
-        }}><ListOrdered size={16} />排序</button>}
+        }}><ListOrdered size={15} />排序</button>}
         {!narrow && <button className="icon-button" aria-label={shared ? '关闭共享栏目面板' : '关闭分类工具面板'} onClick={() => close(true)}><X size={17} /></button>}
       </header>
+      {showFilter && <div className="category-panel-filter">
+        <Search size={14} aria-hidden="true" />
+        <input type="search" value={filter} onChange={event => setFilter(event.target.value)} aria-label={`筛选${title}`} placeholder={`在${title}内快速筛选…`}
+          onKeyDown={event => {
+            if (event.key === 'ArrowDown') {
+              event.preventDefault();
+              panel.current?.querySelector<HTMLButtonElement>('.category-tool')?.focus();
+            }
+          }} />
+      </div>}
       <nav className="category-tool-list" aria-label={shared ? title : `${title}工具`} onKeyDown={event => {
         if (event.key === 'ArrowLeft') { event.preventDefault(); close(true); }
         else move(event, '.category-tool', event.currentTarget);
       }}>
-        {shared ? sharedModules.map(item => {
+        {shared ? (visibleShared.length ? visibleShared.map(item => {
           const { Icon, hint } = workspaceModuleNav[item.id];
           return <button key={item.id} className={`category-tool ${item.id === page ? 'active' : ''}`} title={item.name}
             aria-current={item.id === page ? 'page' : undefined} onClick={() => { close(true); onChooseWorkspace(item.id); }}>
             <span className="tool-icon"><Icon size={18} /></span>
             <span className="category-tool-copy"><strong>{item.name}</strong><small>{hint}</small></span>
           </button>;
-        }) : category && groupedTools.map(tool => {
+        }) : <p className="category-filter-empty">没有匹配的共享栏目</p>) : category && (visibleTools.length ? visibleTools.map(tool => {
           const Icon = toolIcons[tool.id], count = tasks.filter(task => task.toolId === tool.id).length;
-          return <button key={tool.id} className={`category-tool ${tool.id === activeToolId ? 'active' : ''}`} data-tool-id={tool.id} title={tool.name}
-            aria-current={tool.id === activeToolId ? 'page' : undefined} onClick={() => { close(true); onChoose(tool.id); }}>
-            <span className={`tool-icon category-${category.key}`}><Icon size={18} /></span>
-            <span className="category-tool-copy"><strong>{tool.name}</strong><small>{tool.description}</small></span>
-            {count > 0 && <span className="category-task-count" aria-label={`${count} 个已打开任务`}>{count}</span>}
-          </button>;
-        })}
+          const favorite = favorites.includes(tool.id);
+          return <div key={tool.id} className="category-tool-row">
+            <button className={`category-tool ${tool.id === activeToolId ? 'active' : ''}`} data-tool-id={tool.id} title={tool.name}
+              aria-current={tool.id === activeToolId ? 'page' : undefined} onClick={event => { close(true); onChoose(tool.id, event.shiftKey); }}>
+              <span className={`tool-icon category-${category.key}`}><Icon size={18} /></span>
+              <span className="category-tool-copy"><strong>{tool.name}</strong><small>{tool.description}</small></span>
+              {count > 0 && <span className="category-task-count" aria-label={`${count} 个已打开任务`}>{count}</span>}
+            </button>
+            {!narrow && <div className="category-tool-quick">
+              <button type="button" tabIndex={-1} className="icon-button" title="新建独立任务" aria-label={`新建${tool.name}任务`} onClick={() => { close(true); onChoose(tool.id, true); }}><Plus size={14} /></button>
+              {onFavorite && <button type="button" tabIndex={-1} className={`icon-button ${favorite ? 'is-favorite' : ''}`} title={favorite ? '取消收藏' : '收藏工具'} aria-label={`${favorite ? '取消收藏' : '收藏'}${tool.name}`} onClick={() => onFavorite(tool.id)}><Star size={14} fill={favorite ? 'currentColor' : 'none'} /></button>}
+            </div>}
+          </div>;
+        }) : <p className="category-filter-empty">没有匹配的工具</p>)}
       </nav>
       <footer className="category-panel-footer">{narrow ? `选择${shared ? '栏目' : '工具'}后返回工作区` : '↑ ↓ 选择 · Enter 打开 · Esc 关闭'}</footer>
     </section>}</MotionPresence>

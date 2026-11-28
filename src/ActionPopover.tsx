@@ -67,8 +67,8 @@ export default function ActionPopover({
         aria-label={label}
         onToggle={(event) => setOpen((event.nativeEvent as ToggleEvent).newState === 'open')}
         onClickCapture={(event) => {
-          if (event.target instanceof Element && event.target.closest('button')) {
-            panel.current?.hidePopover();
+          if (event.target instanceof Element && event.target.closest('button') && panel.current?.matches(':popover-open')) {
+            panel.current.hidePopover();
             anchor.current?.focus({ preventScroll: true });
           }
         }}

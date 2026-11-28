@@ -8,9 +8,11 @@ import SegmentedControl from './SegmentedControl';
 import SmartOpen from './SmartOpen';
 import { searchTools } from './discovery';
 import { tools, type ToolId } from './tools';
+import type { WorkspaceModule, WorkspaceModuleId } from './catalog';
 import type { Suggestion } from './detection';
-import { categoryMeta, categoryOrder, toolIcons } from './ui';
+import { categoryMeta, categoryOrder, toolIcons, workspaceModuleNav } from './ui';
 import type { Task } from './workbench';
+import { modShortcut } from './platform-keys';
 
 export type OverviewScreen = 'launch' | 'library';
 
@@ -25,6 +27,9 @@ type Props = {
   recent: ToolId[];
   tasks: Task[];
   onResume: (id: string) => void;
+  sharedModules?: WorkspaceModule[];
+  onOpenWorkspace?: (id: WorkspaceModuleId) => void;
+  onOpenSearch?: () => void;
   library: 'grid' | 'list';
   onLibrary: (view: 'grid' | 'list') => void;
 };
@@ -34,7 +39,7 @@ function canScroll(element: HTMLElement | null, delta: number) {
   return delta < 0 ? element.scrollTop > 1 : element.scrollTop + element.clientHeight < element.scrollHeight - 1;
 }
 
-export default function Overview({ onDetect, onChoose, favorites, onFavorite, mode, homeVisit, onBrowse, recent, tasks, onResume, library, onLibrary }: Props) {
+export default function Overview({ onDetect, onChoose, favorites, onFavorite, mode, homeVisit, onBrowse, recent, tasks, onResume, sharedModules = [], onOpenWorkspace, onOpenSearch, library, onLibrary }: Props) {
   const [screen, setScreen] = useState<OverviewScreen>(homeVisit.screen);
   const [category, setCategory] = useState('全部');
   const [query, setQuery] = useState('');
@@ -168,7 +173,15 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
           ]} />
         </div>
       </div>
-      {!home && <MotionGroup className="category-filters" role="group" aria-label="按类别筛选">
+      {home ? <MotionGroup className="library-category-strip" role="group" aria-label="按工具分类筛选">
+          {['全部', ...categoryOrder].map(name => <button type="button" key={name} aria-pressed={category === name}
+            className={category === name ? 'selected' : ''} onClick={() => {
+              if (libraryPane.current) libraryPane.current.scrollTop = 0;
+              setCategory(name);
+            }}>
+            {name}<span>{name === '全部' ? scopedTools.length : scopedTools.filter(tool => tool.category === name).length}</span>
+          </button>)}
+      </MotionGroup> : <MotionGroup className="category-filters" role="group" aria-label="按类别筛选">
           {['全部', ...categoryOrder].map(name => <button type="button" key={name} aria-pressed={category === name}
             className={category === name ? 'selected' : ''} onClick={() => setCategory(name)}>
             {name}<span>{name === '全部' ? scopedTools.length : scopedTools.filter(tool => tool.category === name).length}</span>
@@ -178,9 +191,13 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
         const Icon = toolIcons[tool.id];
         const meta = categoryMeta[tool.category];
         const favorite = favorites.includes(tool.id);
+        const openCount = tasks.filter(task => task.toolId === tool.id).length;
         return <article className={`tool-card category-${meta.key}`} key={tool.id} data-motion-key={tool.id}>
           <button type="button" className="tool-card-open" onClick={event => expandToolCard(event.currentTarget.closest('article')!, () => onChoose(tool.id))}>
-            <div className="tool-card-top"><span className="tool-icon"><Icon size={21} aria-hidden="true" /></span><ArrowUpRight className="card-arrow" size={16} aria-hidden="true" /></div>
+            <div className="tool-card-top">
+              <span className="tool-icon"><Icon size={20} aria-hidden="true" /></span>
+              {openCount > 0 ? <span className="card-open-badge" aria-label={`已打开 ${openCount} 个任务`}>已开 {openCount}</span> : <ArrowUpRight className="card-arrow" size={16} aria-hidden="true" />}
+            </div>
             <div className="tool-card-copy">
               <div className="tool-card-title"><h3>{tool.name}</h3><span className="card-english">{tool.english}</span></div>
               <p>{tool.description}</p>
@@ -205,7 +222,7 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
       </div> : !visible.length && <div className="library-empty">
         <SearchX size={32} aria-hidden="true" />
         <h3>没有匹配的工具</h3>
-        <p>{home ? '试试“令牌”“表格”或“驼峰”等关键词。' : '试试其他关键词，或调整分类。'}</p>
+        <p>{home ? '试试“令牌”“表格”或“驼峰”等关键词，或切换回全部分类。' : '试试其他关键词，或调整分类。'}</p>
         <button type="button" onClick={() => { setCategory('全部'); setQuery(''); }}>清除筛选</button>
       </div>}
   </section>;
@@ -213,12 +230,13 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
   if (!home) return <div className="overview" ref={viewport}>
     <header className="overview-heading"><h1>{mode === 'favorites' ? '我的收藏' : '最近使用'}</h1></header>
     {toolLibrary}
-    <footer className="overview-footer"><span><span />所有处理在本地完成</span><span><kbd>Ctrl K</kbd> 快速打开 <i /> <kbd>Ctrl Enter</kbd> 运行</span></footer>
+    <footer className="overview-footer"><span><span />所有处理在本地完成</span><span><kbd>{modShortcut('K')}</kbd> 快速打开 <i /> <kbd>{modShortcut('↵')}</kbd> 运行</span></footer>
   </div>;
 
   const shortcuts = tasks.length
-    ? tasks.slice(-3).reverse().map(task => ({ id: task.id, toolId: task.toolId, open: () => onResume(task.id), detail: task.fileName, running: task.status === 'running' }))
-    : [...new Set<ToolId>([...favorites, 'json', 'diff', 'timestamp'])].slice(0, 3).map(toolId => ({ id: toolId, toolId, open: () => onChoose(toolId), detail: undefined, running: false }));
+    ? tasks.slice(-3).reverse().map(task => ({ id: task.id, toolId: task.toolId, open: () => onResume(task.id), detail: task.fileName, status: task.status, running: task.status === 'running' }))
+    : [...new Set<ToolId>([...favorites, 'json', 'diff', 'timestamp'])].slice(0, 3).map(toolId => ({ id: toolId, toolId, open: () => onChoose(toolId), detail: undefined, status: 'idle' as const, running: false }));
+  const topShared = sharedModules.slice(0, 4);
 
   return <div className="overview home-overview" ref={viewport} data-screen={screen}
     onTouchStart={startSwipe} onTouchEnd={endSwipe} onTouchCancel={() => { touchStart.current = null; }}>
@@ -228,19 +246,43 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
           <div className="home-launch-content">
             <header className="overview-heading home-heading">
               <h1 id="overview-title">开发工作台</h1>
-              <p>粘贴内容，匹配本机工具和共享栏目</p>
+              <p>粘贴内容，本机即时匹配工具与共享栏目</p>
             </header>
             <SmartOpen onOpen={onDetect} />
-            <div className="quick-start" role="group" aria-label={tasks.length ? '继续工作' : '常用工具'}>
-              <span aria-hidden="true">{tasks.length ? '继续工作' : '常用'}</span>
-              {shortcuts.map(({ id, toolId, open, detail, running }) => {
-                const tool = tools.find(item => item.id === toolId)!;
-                const Icon = running ? Clock3 : toolIcons[toolId];
-                return <button key={id} type="button" onClick={open} title={detail || (running ? '正在后台处理' : tool.name)}>
-                  <Icon size={14} aria-hidden="true" />
-                  <span>{tool.name}</span>
-                </button>;
-              })}
+            <div className={`home-bento ${topShared.length && onOpenWorkspace ? 'has-shared' : ''}`}>
+              <div className="home-bento-card home-bento-primary">
+                <div className="home-bento-head">
+                  <span>{tasks.length ? '继续工作' : '常用工具'}</span>
+                  <small>{tasks.length ? `${tasks.length} 个进行中` : `共 ${tools.length} 个工具`}</small>
+                </div>
+                <div className="quick-start" role="group" aria-label={tasks.length ? '继续工作' : '常用工具'}>
+                  {shortcuts.map(({ id, toolId, open, detail, status, running }) => {
+                    const tool = tools.find(item => item.id === toolId)!;
+                    const Icon = running ? Clock3 : toolIcons[toolId];
+                    return <button key={id} type="button" onClick={open} title={detail || (running ? '正在后台处理' : tool.name)}>
+                      {tasks.length > 0 && <i className={`bento-dot dot-${status}`} aria-hidden="true" />}
+                      <Icon size={14} aria-hidden="true" />
+                      <span>{tool.name}</span>
+                      {detail && <small className="bento-detail">{detail}</small>}
+                    </button>;
+                  })}
+                </div>
+              </div>
+              {topShared.length > 0 && onOpenWorkspace && <div className="home-bento-card home-bento-shared">
+                <div className="home-bento-head">
+                  <span>常用共享栏目</span>
+                  {onOpenSearch && <button type="button" className="home-bento-link" onClick={onOpenSearch}><kbd>{modShortcut('K')}</kbd></button>}
+                </div>
+                <div className="home-shared-shortcuts" role="group" aria-label="常用共享栏目快捷入口">
+                  {topShared.map(item => {
+                    const { Icon } = workspaceModuleNav[item.id];
+                    return <button key={item.id} type="button" onClick={() => onOpenWorkspace(item.id)} title={item.name}>
+                      <Icon size={14} aria-hidden="true" />
+                      <span>{item.name}</span>
+                    </button>;
+                  })}
+                </div>
+              </div>}
             </div>
           </div>
           <button type="button" ref={launchLink} className="overview-library-entry" aria-controls="overview-library"

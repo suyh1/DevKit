@@ -21,6 +21,7 @@ import { sendHttp, cancelHttp } from './http-api';
 import { saveText } from './files';
 import { useBeforeUnload, useConfirmation } from './Confirmation';
 import { formatJson } from './tools';
+import { modShortcut } from './platform-keys';
 import './features.css';
 
 const example = '{\n  "method": "GET",\n  "url": "http://127.0.0.1:8080/",\n  "headers": {}\n}';
@@ -568,7 +569,7 @@ export default function HttpWorkbench({
                         <button className="text-button" aria-pressed={!pretty} onClick={() => setPretty(false)}>
                           原始正文
                         </button>
-                        <span className="preview-note">Ctrl / Cmd + F 搜索正文</span>
+                        <span className="preview-note">{modShortcut('F')} 搜索正文</span>
                       </>
                     ) : (
                       <TextInput
