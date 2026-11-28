@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import type { ReactNode } from "react";
-import { Radio, RefreshCw, Plus } from "lucide-react";
+import { Radio, RefreshCw, Plus, CheckCheck, Shield, Sparkles, RotateCcw, Search, ChevronDown } from "lucide-react";
 import { isProjectDesktop, projectRequest } from "./project-api";
 import type { Sharing, SharingAudit } from "./project-api";
 import { workspaceModules } from './catalog';
@@ -19,6 +19,177 @@ import { Modal, ModalForm, Field } from "./project-components";
 import { MotionButton, MotionPresence } from "./Motion";
 import { copyText } from "./motion-primitives";
 import "./sharing.css";
+
+const serviceCatalog = [
+  {
+    id: "projects",
+    name: "项目中心",
+    description: "项目入口、环境档案与方案对比",
+    permissions: [
+      { key: "edit", label: "编辑项目与档案", detail: "允许新增、修改、删除、导入及备份恢复" },
+      { key: "probe", label: "检测项目入口", detail: "允许由主机探测项目地址的可达性" },
+    ],
+  },
+  {
+    id: 'file-shares',
+    name: '本机文件共享管理',
+    description: '浏览主机已发布的共享，下载文件与文件夹 ZIP',
+    permissions: [],
+  },
+  {
+    id: 'git',
+    name: 'Git 仓库管理',
+    description: '审阅已发布仓库的工作区、代码差异和历史',
+    permissions: [
+      { key: 'edit', label: '编辑仓库', detail: '暂存、提交、创建和切换分支、打标签、保存与应用贮藏。' },
+      { key: 'sync', label: '同步远端', detail: '使用主机凭据获取、快进拉取和推送至已配置的上游。' },
+    ],
+  },
+  {
+    id: 'transfer',
+    name: '局域网快传',
+    description: '文件与文字互传',
+    permissions: [{ key: 'edit', label: '发送与移除', detail: '可向共享收件箱发送内容，也可从所有设备的收件箱移除条目。' }],
+  },
+  {
+    id: 'mock',
+    name: '接口模拟服务',
+    description: '多场景响应与调用记录',
+    permissions: [{ key: 'edit', label: '编辑与发布模拟接口', detail: '可维护响应场景、发布或撤下接口，以及更换调用地址。' }],
+  },
+  {
+    id: 'dev-docs',
+    name: '开发文档管理',
+    description: '查阅 Linux 命令大全和主机上的开发文档',
+    permissions: [{ key: 'edit', label: '编辑开发文档', detail: '新建目录、编辑或删除开发文档、恢复历史版本。' }],
+  },
+  {
+    id: 'knowledge',
+    name: '团队知识库',
+    description: '查看共享主机上的全部手册与版本历史',
+    permissions: [{ key: 'edit', label: '编辑团队文档', detail: '可创建、编辑、恢复历史版本和删除文档。' }],
+  },
+  {
+    id: 'relay',
+    name: '跨网互联',
+    description: '查看 A 可达的网段、主机路由与服务转发规则',
+    permissions: [
+      { key: 'edit', label: '维护转发规则', detail: '保存和移除已停止的规则。' },
+      { key: 'control', label: '检测与启停转发', detail: '从本机检测指定服务、建立和停止转发。使用 SSH 档案还需局域网主机终端授权。' },
+    ],
+  },
+  {
+    id: 'whiteboard',
+    name: '截图协作白板',
+    description: '截图与多人标注',
+    permissions: [{ key: 'edit', label: '创建与编辑白板', detail: '可上传截图、添加与移除标注，以及重命名或删除画板。' }],
+  },
+  {
+    id: 'project-todos',
+    name: '待办清单',
+    description: '查看已发布的纯文本待办清单',
+    permissions: [{ key: 'edit', label: '编辑待办清单', detail: '允许在网页创建共享清单，以及编辑和删除已共享的清单。' }],
+  },
+  {
+    id: "nginx",
+    name: "Nginx 配置",
+    description: "主机实例、配置文件、日志与备份",
+    permissions: [
+      { key: "edit", label: "编辑配置与实例", detail: "允许填写主机路径、创建和保存文件、维护实例" },
+      { key: "control", label: "运行管理", detail: "允许主机程序检测、配置检查、启动、停止和重载" },
+    ],
+  },
+  {
+    id: 'jar',
+    name: '服务管理',
+    description: '主机服务、日志和共享控制台',
+    permissions: [
+      { key: 'backend', label: '包含 npm、可执行程序与解释器脚本', detail: '允许查看这些服务，并按已有编辑与运行授权操作' },
+      { key: 'edit', label: '编辑服务与配置文件', detail: '允许维护实例、启动参数、环境档案以及工作目录配置文件和备份' },
+      { key: 'control', label: '运行管理与控制台输入', detail: '允许启停服务、控制台输入、系统自启和 Java 检测，有编辑权限时还可检测 Node.js 与 npm' },
+    ],
+  },
+  {
+    id: "http",
+    name: "HTTP 调试",
+    description: "接口项目、文档与环境",
+    permissions: [
+      { key: "edit", label: "编辑接口项目", detail: "允许保存、导入及恢复主机上的接口定义和环境" },
+      { key: "send", label: "发送调试请求", detail: "允许从主机发送 HTTP(S) 请求及取消自己的请求" },
+    ],
+  },
+  {
+    id: 'monitor',
+    name: '监控中心',
+    description: '主机定时检测、状态趋势与故障恢复记录',
+    permissions: [
+      { key: 'edit', label: '编辑监控配置', detail: '允许维护暂停的监控与关联来源；修改运行中的配置还需运行权限' },
+      { key: 'control', label: '启停与立即检测', detail: '允许启用、暂停、立即检测；不控制被监控的应用进程' },
+    ],
+  },
+  {
+    id: 'logs',
+    name: '日志中心',
+    description: '已登记的文件日志、控制台输出与多窗对照',
+    permissions: [
+      { key: 'jar', label: '读取服务日志与控制台输出', detail: '用于日志中心和服务管理页面，可读取文件日志及内存输出。控制台输入另需运行权限。' },
+      { key: 'nginx', label: '读取 Nginx 日志', detail: '用于日志中心和 Nginx 页面，可读取实例配置中登记的文件日志。' },
+      { key: 'export', label: '导出日志', detail: '允许导出已授权来源的有界近期内容，不修改原文件' },
+      { key: 'raw', label: '允许读取原始日志', detail: '访客可在日志中心主动关闭主机脱敏，原始内容可能包含凭据' },
+    ],
+  },
+  {
+    id: 'lan-hosts',
+    name: '局域网主机',
+    description: '主机清单、连接档案和远程会话',
+    permissions: [
+      { key: 'edit', label: '管理主机档案', detail: '添加、编辑、移除、置顶和导入主机。可提交连接凭据，已保存的凭据留在共享主机。' },
+      { key: 'diagnose', label: '测试与诊断连接', detail: '验证目标地址、端口和已保存的登录。确认或重置 SSH 指纹还需管理主机档案权限。' },
+      { key: 'terminal', label: '使用 SSH / Telnet 终端', detail: '打开已登记的 SSH 或 Telnet 会话。SSH 目标需先确认指纹。' },
+      { key: 'files', label: 'SFTP / FTP 文件', detail: '配合终端权限浏览、上传和下载远程文件，支持 SFTP 和 FTP/FTPS。' },
+      { key: 'discover', label: '发现主机', detail: '从共享主机选定的网卡检测直连网段。' },
+      { key: 'wake', label: '网络唤醒', detail: '从共享主机唤醒配置了 MAC 地址的设备。' },
+      { key: 'rdp', label: '远程桌面连接', detail: '从共享主机直连已登记的 VNC 桌面，或通过 guacd 网关连接 RDP、VNC。' },
+    ],
+  },
+] as const;
+
+type ServiceId = typeof serviceCatalog[number]['id'];
+
+const collaborationPresetIds = new Set<ServiceId>([
+  'projects', 'file-shares', 'git', 'transfer', 'mock', 'dev-docs', 'knowledge', 'whiteboard', 'project-todos', 'http',
+]);
+const safeEditKeys = new Set(['edit', 'probe', 'send', 'jar', 'nginx', 'export', 'diagnose']);
+
+function buildAllServices(mode: 'readonly' | 'collab' | 'edit' | 'full', current?: SharingServices): SharingServices {
+  const next = emptySharingServices();
+  const hasEnabled = current ? Object.values(current).some(item => item.enabled) : false;
+  for (const service of serviceCatalog) {
+    const target = next[service.id] as unknown as Record<string, boolean>;
+    if (mode === 'readonly') {
+      target.enabled = true;
+    } else if (mode === 'collab') {
+      if (collaborationPresetIds.has(service.id)) {
+        target.enabled = true;
+        for (const perm of service.permissions) {
+          if (perm.key === 'edit' || perm.key === 'probe' || perm.key === 'send') target[perm.key] = true;
+        }
+      }
+    } else if (mode === 'edit') {
+      const keep = hasEnabled ? current![service.id].enabled : true;
+      target.enabled = keep;
+      if (keep) {
+        for (const perm of service.permissions) {
+          if (safeEditKeys.has(perm.key)) target[perm.key] = true;
+        }
+      }
+    } else if (mode === 'full') {
+      target.enabled = true;
+      for (const perm of service.permissions) target[perm.key] = true;
+    }
+  }
+  return next;
+}
 
 type SharingContextValue = {
   status: Sharing | null;
@@ -145,6 +316,9 @@ function SharingPanel({
     [message, setMessage] = useState(""),
     [saved, setSaved] = useState(0);
   const [audit, setAudit] = useState<SharingAudit[] | null>(null);
+  const [serviceFilter, setServiceFilter] = useState('');
+  const [onlyEnabled, setOnlyEnabled] = useState(false);
+  const [collapsedServices, setCollapsedServices] = useState<Record<string, boolean>>({});
   const locked = useRef(false);
   const panel = useRef<HTMLDivElement>(null),
     ready = draft !== null;
@@ -183,6 +357,7 @@ function SharingPanel({
       active = false;
     };
   }, [refresh]);
+
   async function apply(action: "start" | "stop") {
     if (locked.current || !draft) return;
     locked.current = true;
@@ -218,6 +393,54 @@ function SharingPanel({
       setBusy(false);
     }
   }
+
+  const enabledCount = draft ? serviceCatalog.filter(s => draft.services[s.id].enabled).length : 0;
+  const grantedPermCount = draft ? serviceCatalog.reduce((sum, service) => {
+    const policy = draft.services[service.id] as unknown as Record<string, boolean>;
+    if (!policy.enabled) return sum;
+    return sum + service.permissions.filter(p => policy[p.key]).length;
+  }, 0) : 0;
+  const normalizedFilter = serviceFilter.trim().toLowerCase();
+  const visibleServices = serviceCatalog.filter(service => {
+    if (onlyEnabled && draft && !draft.services[service.id].enabled) return false;
+    if (!normalizedFilter) return true;
+    const permText = service.permissions.map(p => `${p.label} ${p.detail}`).join(' ');
+    return `${service.name} ${service.description} ${permText}`.toLowerCase().includes(normalizedFilter);
+  });
+  const anyExpanded = draft ? serviceCatalog.some(s => draft.services[s.id].enabled && !collapsedServices[s.id]) : false;
+
+  function applyBatchServices(next: SharingServices, collapseAll = false) {
+    if (!draft) return;
+    setDraft({ ...draft, services: next });
+    if (collapseAll) {
+      setCollapsedServices(Object.fromEntries(serviceCatalog.map(s => [s.id, true])));
+    }
+  }
+
+  function keepEnabledReadonly() {
+    if (!draft) return;
+    const next = emptySharingServices();
+    for (const service of serviceCatalog) {
+      if (draft.services[service.id].enabled) next[service.id].enabled = true;
+    }
+    setDraft({ ...draft, services: next });
+  }
+
+  function setServiceAllPermissions(serviceId: ServiceId, granted: boolean) {
+    if (!draft) return;
+    const service = serviceCatalog.find(s => s.id === serviceId)!;
+    const updated = { ...draft.services[serviceId] } as unknown as Record<string, boolean>;
+    updated.enabled = true;
+    for (const perm of service.permissions) updated[perm.key] = granted;
+    setDraft({
+      ...draft,
+      services: {
+        ...draft.services,
+        [serviceId]: updated,
+      } as SharingServices,
+    });
+  }
+
   return (
     <div className="sharing-panel" ref={panel}>
       <Modal
@@ -246,12 +469,7 @@ function SharingPanel({
               <MotionButton
                 busy={busy}
                 className="run-button"
-                disabled={
-                  busy ||
-                  !Object.values(draft.services).some(
-                    (service) => service.enabled,
-                  )
-                }
+                disabled={busy || enabledCount === 0}
               >
                 {draft.running ? "应用设置并重启共享" : "开启共享"}
               </MotionButton>
@@ -369,10 +587,31 @@ function SharingPanel({
                   </div>}
                 </details>
                 <div className="sharing-services-heading">
-                  <h3>开放栏目</h3>
+                  <div className="sharing-services-title">
+                    <h3>开放栏目</h3>
+                    <span className="sharing-summary-pill">已选 {enabledCount} / {serviceCatalog.length} · {grantedPermCount} 项扩展权限</span>
+                  </div>
                   <p className="pc-hint">
-                    按需选择服务；开放后默认只允许查看，再分别授予编辑或执行权限。
+                    可使用下方一键方案快速配置，再按需微调单项权限；关闭服务会清除该项已选权限。
                   </p>
+                </div>
+                <div className="sharing-batch-bar" role="group" aria-label="快捷批量授权">
+                  <div className="sharing-batch-presets">
+                    <button type="button" className="secondary-button" title="开启全部 16 个栏目，仅允许安全查看与下载" onClick={() => applyBatchServices(buildAllServices('readonly'), true)}><Shield size={13} />全部只读</button>
+                    <button type="button" className="secondary-button" title="开启项目、文档、知识库、待办、Git、HTTP、快传、模拟与白板，授予协作编辑（不含主机运维执行）" onClick={() => applyBatchServices(buildAllServices('collab'), true)}><Sparkles size={13} />常用协作</button>
+                    <button type="button" className="secondary-button" title="为已选栏目（若未选则全选）授予编辑与常规诊断权限，不含主机启停/终端/原始日志" onClick={() => applyBatchServices(buildAllServices('edit', draft.services), true)}><CheckCheck size={13} />{enabledCount ? '已选授编辑' : '全选授编辑'}</button>
+                    <button type="button" className="secondary-button sharing-batch-full" title="开启全部 16 个栏目及所有编辑、主机运行与终端权限（适合个人多设备全控）" onClick={() => applyBatchServices(buildAllServices('full'), true)}><CheckCheck size={13} />全选全部权限</button>
+                    {grantedPermCount > 0 && <button type="button" className="text-button" onClick={keepEnabledReadonly}>清除扩展权限</button>}
+                    {enabledCount > 0 && <button type="button" className="text-button" onClick={() => { setCollapsedServices({}); setDraft({ ...draft, services: emptySharingServices() }); }}><RotateCcw size={13} />全部关闭</button>}
+                  </div>
+                  <div className="sharing-batch-filter">
+                    <div className="sharing-filter-input">
+                      <Search size={13} aria-hidden="true" />
+                      <TextInput embedded aria-label="筛选共享栏目" placeholder="筛选栏目或权限…" value={serviceFilter} onChange={event => setServiceFilter(event.target.value)} />
+                    </div>
+                    <button type="button" className={`text-button ${onlyEnabled ? 'is-active' : ''}`} aria-pressed={onlyEnabled} onClick={() => setOnlyEnabled(value => !value)}>仅看已选 ({enabledCount})</button>
+                    {enabledCount > 0 && <button type="button" className="text-button" onClick={() => setCollapsedServices(anyExpanded ? Object.fromEntries(serviceCatalog.map(s => [s.id, true])) : {})}>{anyExpanded ? '收起权限明细' : '展开权限明细'}</button>}
+                  </div>
                 </div>
                 {draft.legacyAccess && (
                   <p className="pc-hint">
@@ -380,128 +619,12 @@ function SharingPanel({
                   </p>
                 )}
                 <div className="sharing-services">
-                  {(
-                    [
-                      {
-                        id: "projects",
-                        name: "项目中心",
-                        description: "项目入口、环境档案与方案对比",
-                        permissions: [
-                          {
-                            key: "edit",
-                            label: "编辑项目与档案",
-                            detail: "允许新增、修改、删除、导入及备份恢复",
-                          },
-                          {
-                            key: "probe",
-                            label: "检测项目入口",
-                            detail: "允许由主机探测项目地址的可达性",
-                          },
-                        ],
-                      },
-                      {
-                        id: 'file-shares', name: '本机文件共享管理', description: '浏览主机已发布的共享，下载文件与文件夹 ZIP',
-                        permissions: [],
-                      },
-                      { id: 'git', name: 'Git 仓库管理', description: '审阅已发布仓库的工作区、代码差异和历史',
-                        permissions: [
-                          { key: 'edit', label: '编辑仓库', detail: '暂存、提交、创建和切换分支、打标签、保存与应用贮藏。' },
-                          { key: 'sync', label: '同步远端', detail: '使用主机凭据获取、快进拉取和推送至已配置的上游。' },
-                        ] },
-                      { id: 'transfer', name: '局域网快传', description: '文件与文字互传',
-                        permissions: [{ key: 'edit', label: '发送与移除', detail: '可向共享收件箱发送内容，也可从所有设备的收件箱移除条目。' }] },
-                      { id: 'mock', name: '接口模拟服务', description: '多场景响应与调用记录',
-                        permissions: [{ key: 'edit', label: '编辑与发布模拟接口', detail: '可维护响应场景、发布或撤下接口，以及更换调用地址。' }] },
-                      { id: 'dev-docs', name: '开发文档管理', description: '查阅 Linux 命令大全和主机上的开发文档',
-                        permissions: [{ key: 'edit', label: '编辑开发文档', detail: '新建目录、编辑或删除开发文档、恢复历史版本。' }] },
-                      { id: 'knowledge', name: '团队知识库', description: '查看共享主机上的全部手册与版本历史',
-                        permissions: [{ key: 'edit', label: '编辑团队文档', detail: '可创建、编辑、恢复历史版本和删除文档。' }] },
-                      { id: 'relay', name: '跨网互联', description: '查看 A 可达的网段、主机路由与服务转发规则',
-                        permissions: [{ key: 'edit', label: '维护转发规则', detail: '保存和移除已停止的规则。' }, { key: 'control', label: '检测与启停转发', detail: '从本机检测指定服务、建立和停止转发。使用 SSH 档案还需局域网主机终端授权。' }] },
-                      { id: 'whiteboard', name: '截图协作白板', description: '截图与多人标注',
-                        permissions: [{ key: 'edit', label: '创建与编辑白板', detail: '可上传截图、添加与移除标注，以及重命名或删除画板。' }] },
-                      {
-                        id: 'project-todos', name: '待办清单', description: '查看已发布的纯文本待办清单',
-                        permissions: [
-                          { key: 'edit', label: '编辑待办清单', detail: '允许在网页创建共享清单，以及编辑和删除已共享的清单。' },
-                        ],
-                      },
-                      {
-                        id: "nginx",
-                        name: "Nginx 配置",
-                        description: "主机实例、配置文件、日志与备份",
-                        permissions: [
-                          {
-                            key: "edit",
-                            label: "编辑配置与实例",
-                            detail:
-                              "允许填写主机路径、创建和保存文件、维护实例",
-                          },
-                          {
-                            key: "control",
-                            label: "运行管理",
-                            detail:
-                              "允许主机程序检测、配置检查、启动、停止和重载",
-                          },
-                        ],
-                      },
-                      {
-                        id: 'jar', name: '服务管理', description: '主机服务、日志和共享控制台',
-                        permissions: [
-                          { key: 'backend', label: '包含 npm、可执行程序与解释器脚本', detail: '允许查看这些服务，并按已有编辑与运行授权操作' },
-                          { key: 'edit', label: '编辑服务与配置文件', detail: '允许维护实例、启动参数、环境档案以及工作目录配置文件和备份' },
-                          { key: 'control', label: '运行管理与控制台输入', detail: '允许启停服务、控制台输入、系统自启和 Java 检测，有编辑权限时还可检测 Node.js 与 npm' },
-                        ],
-                      },
-                      {
-                        id: "http",
-                        name: "HTTP 调试",
-                        description: "接口项目、文档与环境",
-                        permissions: [
-                          {
-                            key: "edit",
-                            label: "编辑接口项目",
-                            detail:
-                              "允许保存、导入及恢复主机上的接口定义和环境",
-                          },
-                          {
-                            key: "send",
-                            label: "发送调试请求",
-                            detail:
-                              "允许从主机发送 HTTP(S) 请求及取消自己的请求",
-                          },
-                        ],
-                      },
-                      {
-                        id: 'monitor', name: '监控中心', description: '主机定时检测、状态趋势与故障恢复记录',
-                        permissions: [
-                          { key: 'edit', label: '编辑监控配置', detail: '允许维护暂停的监控与关联来源；修改运行中的配置还需运行权限' },
-                          { key: 'control', label: '启停与立即检测', detail: '允许启用、暂停、立即检测；不控制被监控的应用进程' },
-                        ],
-                      },
-                      {
-                        id: 'logs', name: '日志中心', description: '已登记的文件日志、控制台输出与多窗对照',
-                        permissions: [
-                          { key: 'jar', label: '读取服务日志与控制台输出', detail: '用于日志中心和服务管理页面，可读取文件日志及内存输出。控制台输入另需运行权限。' },
-                          { key: 'nginx', label: '读取 Nginx 日志', detail: '用于日志中心和 Nginx 页面，可读取实例配置中登记的文件日志。' },
-                          { key: 'export', label: '导出日志', detail: '允许导出已授权来源的有界近期内容，不修改原文件' },
-                          { key: 'raw', label: '允许读取原始日志', detail: '访客可在日志中心主动关闭主机脱敏，原始内容可能包含凭据' },
-                        ],
-                      },
-                      {
-                        id: 'lan-hosts', name: '局域网主机', description: '主机清单、连接档案和远程会话', permissions: [
-                          { key: 'edit', label: '管理主机档案', detail: '添加、编辑、移除、置顶和导入主机。可提交连接凭据，已保存的凭据留在共享主机。' },
-                          { key: 'diagnose', label: '测试与诊断连接', detail: '验证目标地址、端口和已保存的登录。确认或重置 SSH 指纹还需管理主机档案权限。' },
-                          { key: 'terminal', label: '使用 SSH / Telnet 终端', detail: '打开已登记的 SSH 或 Telnet 会话。SSH 目标需先确认指纹。' },
-                          { key: 'files', label: 'SFTP / FTP 文件', detail: '配合终端权限浏览、上传和下载远程文件，支持 SFTP 和 FTP/FTPS。' },
-                          { key: 'discover', label: '发现主机', detail: '从共享主机选定的网卡检测直连网段。' },
-                          { key: 'wake', label: '网络唤醒', detail: '从共享主机唤醒配置了 MAC 地址的设备。' },
-                          { key: 'rdp', label: '远程桌面连接', detail: '从共享主机直连已登记的 VNC 桌面，或通过 guacd 网关连接 RDP、VNC。' },
-                        ],
-                      },
-                    ] as const
-                  ).map((service) => {
+                  {visibleServices.map((service) => {
                     const policy = draft.services[service.id];
+                    const policyMap = policy as unknown as Record<string, boolean>;
+                    const permCount = service.permissions.length;
+                    const grantedInService = service.permissions.filter(p => policyMap[p.key]).length;
+                    const collapsed = policy.enabled && !!collapsedServices[service.id];
                     return (
                       <section
                         className="sharing-service"
@@ -509,61 +632,82 @@ function SharingPanel({
                         data-enabled={policy.enabled}
                         key={service.id}
                       >
-                        <label className="sharing-service-toggle">
-                          <input
-                            role="switch" className="liquid-toggle" type="checkbox"
-                            aria-label={"开放" + service.name}
-                            checked={policy.enabled}
-                            onChange={(event) =>
-                              setDraft({
-                                ...draft,
-                                services: {
-                                  ...draft.services,
-                                  [service.id]: {
-                                    ...emptySharingServices()[service.id],
-                                    enabled: event.target.checked,
+                        <div className="sharing-service-header">
+                          <label className="sharing-service-toggle">
+                            <input
+                              role="switch" className="liquid-toggle" type="checkbox"
+                              aria-label={"开放" + service.name}
+                              checked={policy.enabled}
+                              onChange={(event) => {
+                                const checked = event.target.checked;
+                                if (checked) setCollapsedServices(prev => ({ ...prev, [service.id]: false }));
+                                setDraft({
+                                  ...draft,
+                                  services: {
+                                    ...draft.services,
+                                    [service.id]: {
+                                      ...emptySharingServices()[service.id],
+                                      enabled: checked,
+                                    },
                                   },
-                                },
-                              })
-                            }
-                          />
-                          <span>
-                            <strong>{service.name}</strong>
-                            <small>{service.description}</small>
-                          </span>
-                          <em>{policy.enabled ? "已选择" : "未选择"} · {published?.running && published.services[service.id]?.enabled ? "已发布" : "未发布"}</em>
-                        </label>
+                                });
+                              }}
+                            />
+                            <span>
+                              <strong>{service.name}</strong>
+                              <small>{service.description}</small>
+                            </span>
+                            <em>
+                              {policy.enabled ? (permCount > 0 ? (grantedInService === permCount ? '全部权限' : grantedInService > 0 ? `${grantedInService}/${permCount} 项权限` : '仅查看') : '已选择') : '未选择'} · {published?.running && published.services[service.id]?.enabled ? "已发布" : "未发布"}
+                            </em>
+                          </label>
+                          {policy.enabled && (
+                            <button
+                              type="button"
+                              className="icon-button sharing-service-fold"
+                              aria-label={`${collapsed ? '展开' : '收起'}${service.name}权限明细`}
+                              aria-expanded={!collapsed}
+                              onClick={() => setCollapsedServices(prev => ({ ...prev, [service.id]: !collapsed }))}
+                            >
+                              <ChevronDown size={15} className={collapsed ? 'folded' : undefined} />
+                            </button>
+                          )}
+                        </div>
                         <fieldset
                           className="sharing-service-permissions"
-                          hidden={!policy.enabled}
+                          hidden={!policy.enabled || collapsed}
                           disabled={!policy.enabled || busy}
                           aria-label={service.name + "访问权限"}
                         >
-                          <p>
-                            基础权限：查看
-                            {service.id === "nginx"
-                              ? "配置和备份，日志在日志中心授权"
-                              : service.id === 'logs' ? '日志中心及原页面的日志读取权限，按下方类别授权' : service.id === 'monitor' ? '监控配置、状态、检测历史及故障恢复记录' : service.id === 'jar' ? '应用状态和自启状态，日志和控制台输出在日志中心授权' : service.id === "http"
-                                ? "接口文档与环境"
-                                : service.id === 'lan-hosts' ? '主机名称、地址、分组与标签'
-                                : service.id === 'transfer' ? '收件箱中的条目，受保护内容须凭取件密码领取'
-                                : service.id === 'mock' ? '模拟接口、调用地址和近期记录'
-                                : service.id === 'relay' ? '服务入口、转发规则和运行状态'
-                                : service.id === 'whiteboard' ? '白板、截图和全部标注'
-                                : service.id === 'file-shares' ? '和下载已发布的文件与文件夹'
-                                : service.id === 'git' ? '已发布仓库的代码差异、分支、标签与提交历史'
-                                : service.id === 'dev-docs' ? '全部开发文档及历史版本' : service.id === 'knowledge' ? '全部团队文档及历史版本' : service.id === 'project-todos' ? '已发布的待办清单' : "项目与档案"}
-                            。
-                          </p>
+                          <div className="sharing-service-perm-head">
+                            <p>
+                              基础权限：查看
+                              {service.id === "nginx"
+                                ? "配置和备份，日志在日志中心授权"
+                                : service.id === 'logs' ? '日志中心及原页面的日志读取权限，按下方类别授权' : service.id === 'monitor' ? '监控配置、状态、检测历史及故障恢复记录' : service.id === 'jar' ? '应用状态和自启状态，日志和控制台输出在日志中心授权' : service.id === "http"
+                                  ? "接口文档与环境"
+                                  : service.id === 'lan-hosts' ? '主机名称、地址、分组与标签'
+                                  : service.id === 'transfer' ? '收件箱中的条目，受保护内容须凭取件密码领取'
+                                  : service.id === 'mock' ? '模拟接口、调用地址和近期记录'
+                                  : service.id === 'relay' ? '服务入口、转发规则和运行状态'
+                                  : service.id === 'whiteboard' ? '白板、截图和全部标注'
+                                  : service.id === 'file-shares' ? '和下载已发布的文件与文件夹'
+                                  : service.id === 'git' ? '已发布仓库的代码差异、分支、标签与提交历史'
+                                  : service.id === 'dev-docs' ? '全部开发文档及历史版本' : service.id === 'knowledge' ? '全部团队文档及历史版本' : service.id === 'project-todos' ? '已发布的待办清单' : "项目与档案"}
+                              。
+                            </p>
+                            {permCount >= 2 && (
+                              <div className="sharing-service-perm-actions">
+                                <button type="button" className="text-button" disabled={grantedInService === permCount} onClick={() => setServiceAllPermissions(service.id, true)}>全选本项</button>
+                                <button type="button" className="text-button" disabled={grantedInService === 0} onClick={() => setServiceAllPermissions(service.id, false)}>仅查看</button>
+                              </div>
+                            )}
+                          </div>
                           {service.permissions.map((permission) => (
                             <label key={permission.key}>
                               <input
                                 className="form-check" type="checkbox"
-                                checked={
-                                  (
-                                    policy as unknown as Record<string, boolean>
-                                  )[permission.key]
-                                }
+                                checked={policyMap[permission.key]}
                                 onChange={(event) =>
                                   setDraft({
                                     ...draft,
@@ -587,10 +731,14 @@ function SharingPanel({
                       </section>
                     );
                   })}
+                  {visibleServices.length === 0 && (
+                    <div className="sharing-filter-empty">
+                      <span>没有匹配的共享栏目</span>
+                      <button type="button" className="text-button" onClick={() => { setServiceFilter(''); setOnlyEnabled(false); }}>重置筛选</button>
+                    </div>
+                  )}
                 </div>
-                {!Object.values(draft.services).some(
-                  (service) => service.enabled,
-                ) && (
+                {enabledCount === 0 && (
                   <p className="sharing-empty-hint" role="status">
                     请至少选择一个服务后开启共享。如需关闭所有访问，请使用“停止共享”。
                   </p>
@@ -610,10 +758,32 @@ function SharingPanel({
                       const read = item.id === 'file-shares' ? '下载' : '查看';
                       return [`${item.name}（${[read, ...extra].join('、')}）`];
                     });
+                    const setVisitorBatch = (mode: 'readonly' | 'mirror' | 'clear') => {
+                      const next = emptySharingServices();
+                      if (mode !== 'clear') {
+                        for (const item of workspaceModules) {
+                          const globalService = draft.services[item.id] as unknown as Record<string, boolean>;
+                          if (!globalService.enabled) continue;
+                          const target = next[item.id] as unknown as Record<string, boolean>;
+                          target.enabled = true;
+                          if (mode === 'mirror') {
+                            for (const [key, val] of Object.entries(globalService)) {
+                              if (key !== 'enabled' && val) target[key] = true;
+                            }
+                          }
+                        }
+                      }
+                      change({ ...visitor, services: next });
+                    };
                     return <fieldset className="sharing-visitor" key={index}><legend>{visitor.name || '新访客'}</legend>
                       <div className="pc-form-grid">
                         <Field label="访客名称"><TextInput required maxLength={48} value={visitor.name} readOnly={existing} onChange={event => change({ ...visitor, name: event.target.value })} /></Field>
                         <Field label={existing ? '更换口令（留空保留）' : '访问口令（至少 8 位）'}><TextInput type="password" required={!existing} autoComplete="new-password" minLength={8} maxLength={128} value={visitor.password || ''} onChange={event => change({ ...visitor, password: event.target.value || (existing ? undefined : '') })} /><small aria-live="polite">{!visitor.password && existing ? '留空将保留原口令' : `${visitor.password?.length || 0}/128 位 · ${(visitor.password?.length || 0) >= 8 ? '已满足长度要求' : '至少需要 8 位'}`}</small></Field>
+                      </div>
+                      <div className="sharing-visitor-batch" role="group" aria-label="访客快捷授权">
+                        <button type="button" className="text-button" disabled={enabledCount === 0} onClick={() => setVisitorBatch('readonly')}>已开放全部只读</button>
+                        <button type="button" className="text-button" disabled={enabledCount === 0} onClick={() => setVisitorBatch('mirror')}>同全局全部权限</button>
+                        <button type="button" className="text-button" onClick={() => setVisitorBatch('clear')}>清空权限</button>
                       </div>
                       {workspaceModules.map(item => {
                         const name = item.id, service = visitor.services[name];
