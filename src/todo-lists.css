@@ -114,7 +114,7 @@
 .td-preview-meta[data-tone='critical'] { color: var(--error); }
 .td-preview-rule, .td-preview-resume { margin-inline-end: 6px; padding-inline: 6px; font-weight: 600; }
 .td-preview-rule { color: var(--muted); background: var(--td-soft); border: 1px solid var(--td-border); }
-.td-preview-resume { border-inline-start: 2px solid var(--accent); border-start-start-radius: 0; border-end-start-radius: 0; background: var(--tint); color: var(--accent); }
+.td-preview-resume { border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--td-border)); border-radius: 5px; background: var(--tint); color: var(--accent); }
 .td-preview-reference {
   padding-inline: 4px; color: var(--accent); background: var(--tint); cursor: pointer;
   font-size: 12px; text-decoration: none; max-inline-size: min(100%, 34ch);
@@ -168,7 +168,7 @@ button.td-preview-check:hover { border-color: var(--accent); background: var(--t
 }
 .td-outline-details :is(button, small) { display: flex; align-items: baseline; gap: 4px; }
 .td-outline-details svg { align-self: start; margin-top: 3px; }
-.td-outline-details .td-outline-resume { padding: 2px 4px; border-inline-start: 2px solid var(--accent); background: var(--td-soft); }
+.td-outline-details .td-outline-resume { padding: 2px 6px; border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--td-border)); border-radius: 5px; background: var(--tint); color: var(--accent); }
 .td-outline-details small { padding-inline: 4px; overflow-wrap: anywhere; }
 .td-outline-details small[data-due='true'], .td-follow-up { color: var(--warning); }
 .td-status {
@@ -179,7 +179,7 @@ button.td-preview-check:hover { border-color: var(--accent); background: var(--t
 .td-status > [role='status'] { min-width: 3em; }
 .td-empty { min-height: 240px; display: grid; align-content: center; justify-items: center; gap: 8px; padding: 16px; color: var(--muted); text-align: center; }
 .td-empty h2 { color: var(--text); font-size: 14px; font-weight: 600; }
-.td-alert { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 12px; border-left: 2px solid var(--error); color: var(--error); background: var(--td-soft); }
+.td-alert { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--error) 32%, var(--td-border)); border-radius: 8px; color: var(--error); background: var(--error-tint); }
 .pc-dialog.td-settings-dialog { width: min(420px, calc(100vw - 32px)); }
 .td-settings-dialog > header h2 { font-size: 18px; font-weight: 600; }
 .td-settings > .pc-modal-body { display: grid; gap: 12px; }

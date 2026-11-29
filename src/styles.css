@@ -34,7 +34,6 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-he
 .nav-item>span:first-of-type { flex: 1; }
 .nav-item:hover { background: #ffffff07; color: #e0edf7; }
 .nav-item.active { color: #a3e5d2; background: #2d9b7925; }
-.nav-item.active:before { content: ''; position: absolute; width: 3px; top: 10px; bottom: 10px; left: 0; border-radius: 0 4px 4px 0; background: #72d6ba; }
 .nav-item.active>svg:first-child { color: #81dbbe; }
 .nav-item small { font-size: 10px; color: #8298ac; background: #ffffff07; border-radius: 4px; padding: 2px 6px; }
 .nav-item.active small { color: #95d7c2; background: #ffffff06; }

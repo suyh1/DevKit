@@ -150,7 +150,8 @@
 .collab-page [role='status'] {
   padding: 8px 12px;
   background: var(--tint);
-  border-inline-start: 3px solid var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--panel-edge));
+  border-radius: 8px;
   font-size: 14px;
   overflow-wrap: anywhere;
 }
@@ -529,8 +530,8 @@
 }
 .collab-page .collab-record[aria-pressed='true'] {
   background: var(--tint);
-  border-color: var(--panel-edge);
-  box-shadow: inset 3px 0 var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--panel-edge));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 16%, transparent);
 }
 .collab-record strong {
   font-weight: 600;
@@ -717,8 +718,9 @@
   margin-top: 12px;
 }
 .mock-calls .collab-url {
-  background: var(--soft);
-  border-inline-start: 3px solid var(--success);
+  background: color-mix(in srgb, var(--success-tint) 55%, var(--soft));
+  border: 1px solid color-mix(in srgb, var(--success) 32%, var(--panel-edge));
+  border-radius: 8px;
   font-size: 14px;
   padding: 12px;
   overflow-wrap: anywhere;

@@ -6,9 +6,8 @@
   gap: 6px 12px;
   padding: 9px 14px;
   border: 1px solid var(--line);
-  border-inline-start: 3px solid var(--workspace-rule);
   border-radius: 14px;
-  background: var(--surface);
+  background: linear-gradient(100deg, color-mix(in srgb, var(--tint) 38%, var(--surface)) 0%, var(--surface) 44%);
   box-shadow: 0 2px 4px #00000005;
 }
 .workspace-banner h1 { margin-block: 0; font-size: 21px; line-height: 1.25; font-weight: 600; letter-spacing: -.02em; }
@@ -71,7 +70,7 @@
 .task-pane .editor-footer { min-height: 30px; background: var(--surface-raised); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .task-pane .editor-footer > div > button { font-size: 11.5px; }
 .task-pane :is(.workflow-intro, .task-status) { font-size: 12px; }
-.task-pane :is(.document-tabs, .request-input-tabs) > button[aria-pressed=true] { box-shadow: inset 0 -2px var(--accent); }
+.task-pane :is(.document-tabs, .request-input-tabs) > button[aria-pressed=true] { font-weight: 600; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, var(--line)); }
 .task-pane :is(.generator-config, .focused-input) > label { font-size: 13px; line-height: 1.5; }
 .task-pane :is(.metric-grid strong, .number-result code, .conversion-summary) { font-variant-numeric: tabular-nums; }
 .task-pane .color-panel-heading { padding-block-end: 8px; border-bottom: 1px solid var(--line); }
@@ -79,13 +78,24 @@
 .geo-workbench .geo-output code { font-variant-numeric: tabular-nums; }
 .geo-workbench .geo-result-heading { padding-block-end: 8px; border-bottom: 1px solid var(--line); }
 
-/* Active resources read as a selected row across lists. Use each page's own status semantics. */
+/* Active resources use surface-matched rings instead of hard edge bars. */
 .project-center .pc-profile.selected,
-.ng-center .ng-instance.selected,
+.ng-center .ng-instance.selected {
+  border-color: color-mix(in srgb, var(--accent) 46%, var(--line));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent), 0 2px 8px color-mix(in srgb, var(--accent) 10%, transparent);
+}
 .api-workspace .api-tree-item.selected,
-.http-collection-body > div.selected,
 .log-center .log-source-item.selected {
-  box-shadow: inset 3px 0 var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 15%, transparent);
+}
+.http-collection-body > div.selected {
+  background: var(--tint);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, var(--line));
+}
+.http-collection-body > div.selected > button:first-child {
+  color: var(--accent);
+  font-weight: 600;
 }
 .project-center .pc-content .pc-card { box-shadow: 0 2px 8px #00000008; }
 .project-center .pc-content .pc-card:hover { border-color: color-mix(in srgb, var(--accent) 32%, var(--line)); }
@@ -117,7 +127,7 @@
 
 .lan-center .lan-search { background: var(--soft); }
 .lan-center .lan-host-list .lan-group-label { margin-top: 8px; font-size: 12px; }
-.lan-center .lan-terminal-tabs > .selected { box-shadow: inset 0 -2px var(--accent); }
+.lan-center .lan-terminal-tabs > .selected { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 8%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--accent) 26%, var(--line)); }
 
 .api-workspace .api-section h3 { font-size: 14px; font-weight: 600; }
 .api-workspace .api-project-select { padding-block-end: 12px; border-bottom: 1px solid var(--line); }
@@ -149,12 +159,12 @@
 :is(.task-pane, .workspace, .workspace-portal) :is(.workspace-banner, .editor-card, .geo-panel, .color-panel, .log-sources, .log-pane, .monitor-card, .td-documents, .td-sheet, .collab-inbox, .collab-compose, .collab-detail, .board-library, .board-stage) {
   border-radius: var(--work-panel-radius);
 }
-:is(.collab-page,.td-workspace,.planning-workspace) .workspace-banner:is(.collab-header,.td-heading,.pl-page-head) { padding: 8px clamp(10px, 1.5vw, 18px); background: var(--surface); border: 1px solid var(--line); border-inline-start: 3px solid var(--workspace-rule); }
+:is(.collab-page,.td-workspace,.planning-workspace) .workspace-banner:is(.collab-header,.td-heading,.pl-page-head) { padding: 8px clamp(10px, 1.5vw, 18px); background: linear-gradient(100deg, color-mix(in srgb, var(--tint) 38%, var(--surface)) 0%, var(--surface) 44%); border: 1px solid var(--line); }
 :is(.collab-page,.td-workspace,.planning-workspace) .workspace-banner:is(.collab-header,.td-heading,.pl-page-head) h1 { font-size: clamp(18px, 2vw, 22px); font-weight: 600; }
 .skeleton-list { min-height: 0; padding: 16px; border: 1px solid var(--line); border-radius: var(--work-panel-radius); }
 .skeleton-list .skeleton-lines { gap: 10px; }
 .skeleton-list .skeleton-lines span { margin: 0; max-width: 100%; height: 9px; }
-.log-center .log-source-list .selected { box-shadow: inset 3px 0 var(--accent); background: var(--tint); }
+.log-center .log-source-list .selected { background: var(--tint); border-color: color-mix(in srgb, var(--accent) 42%, var(--line)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 15%, transparent); }
 .log-center .log-pane > pre, .geo-field textarea { font: var(--code-size, 14px)/1.7 var(--font-mono); }
 .task-pane .editor-title { flex-wrap: wrap; row-gap: 6px; }
 .text-workbench .document-tabs { align-items: center; flex-wrap: wrap; }
@@ -170,7 +180,7 @@
 .task-pane :is(.conversion-summary,.editor-footer,.detail-fields dt,.preview-note) { font-variant-numeric: tabular-nums; }
 .task-pane .conversion-summary { font-size: 12px; }
 .task-pane :is(.metric-grid > div,.cron-fields > div,.subnet-summary,.permission-value) { background: color-mix(in srgb, var(--soft) 72%, var(--surface)); }
-.task-pane .digest-value { padding: 12px 16px; background: var(--soft); border-inline-start: 3px solid var(--accent); border-radius: 6px; font-size: max(16px, var(--code-size, 14px)); }
+.task-pane .digest-value { padding: 12px 16px; background: color-mix(in srgb, var(--tint) 32%, var(--soft)); border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line)); border-radius: 10px; font-size: max(16px, var(--code-size, 14px)); }
 .task-pane .http-results .family-4 > strong { color: var(--warning); }
 .task-pane .http-results .family-5 > strong { color: var(--error); }
 .task-pane .match-source mark { background: var(--tint); color: var(--text); box-shadow: inset 0 -2px var(--accent); }

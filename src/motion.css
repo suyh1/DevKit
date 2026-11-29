@@ -84,7 +84,7 @@
   flex: 1 0 auto;
 }
 .task-tabs.motion-group > .motion-pill {
-  box-shadow: inset 0 2px var(--accent);
+  box-shadow: 0 -1px 4px color-mix(in srgb, var(--text) 4%, transparent);
 }
 .motion-text-current {
   position: relative;
@@ -395,6 +395,9 @@ dialog.command-dialog[data-capsule]:not([open]) {
 .motion-group > .motion-pill {
   border-radius: 8px;
 }
+.motion-group:is(.document-tabs, .request-input-tabs) > .motion-pill {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 26%, var(--line));
+}
 .command-results.motion-group > .motion-pill {
   border-radius: 9px;
 }
@@ -402,7 +405,8 @@ dialog.command-dialog[data-capsule]:not([open]) {
   background: transparent;
 }
 .task-tabs.motion-group > .motion-pill {
-  border: 1px solid var(--line);
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line));
+  border-bottom-color: transparent;
   background: var(--surface);
   border-radius: 10px 10px 0 0;
 }

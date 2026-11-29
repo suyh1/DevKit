@@ -701,9 +701,8 @@ details.floating-details.setting-theme-library > .floating-details-panel > .floa
   flex: 1;
   position: relative;
   border-radius: 5px;
-  background: var(--pv-surface);
-  border: 1px solid var(--pv-line);
-  border-inline-start: 3px solid var(--pv-accent);
+  background: linear-gradient(100deg, color-mix(in srgb, var(--pv-accent) 14%, var(--pv-surface)) 0%, var(--pv-surface) 48%);
+  border: 1px solid color-mix(in srgb, var(--pv-accent) 26%, var(--pv-line));
 }
 .theme-preview .pv-card::before {
   content: '';
@@ -772,8 +771,7 @@ details.floating-details.setting-theme-library > .floating-details-panel > .floa
   box-shadow: 0 2px 0 color-mix(in srgb, var(--pv-line) 75%, transparent);
 }
 .theme-option[data-preview-style=retro] .theme-preview .pv-card {
-  border: 2px double var(--pv-line);
-  border-inline-start: 3px solid var(--pv-accent);
+  border: 2px double color-mix(in srgb, var(--pv-accent) 45%, var(--pv-line));
 }
 
 .theme-option[data-preview-style=nord] .theme-preview {

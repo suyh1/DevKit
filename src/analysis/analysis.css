@@ -307,7 +307,7 @@ details.analysis-file[open] > :not(summary) { margin-block-start: 12px; }
   margin: 0; padding: 12px; border-radius: 6px; color: var(--text); background: var(--soft);
 }
 .file-error { color: var(--error); background: var(--diff-deleted-bg); overflow-wrap: anywhere; }
-.file-output-panel pre[role=status] { border-inline-start: 3px solid var(--success); }
+.file-output-panel pre[role=status] { border: 1px solid color-mix(in srgb, var(--success) 32%, var(--line)); background: color-mix(in srgb, var(--success-tint) 55%, var(--soft)); }
 .file-output-panel > pre, .file-output-panel details pre { font: 12px/1.6 var(--font-mono); }
 .file-output-panel > * { min-width: 0; }
 .favicon-stage {

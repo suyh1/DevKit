@@ -83,9 +83,11 @@
   scrollbar-gutter: stable;
 }
 .sftp-entry {
+  position: relative;
   width: 100%;
   min-height: 28px;
-  padding: 3px 8px;
+  padding: 3px 8px 3px 15px;
+  border-radius: 6px;
 }
 .sftp-entry > span {
   display: flex;
@@ -109,12 +111,26 @@
 .sftp-queue > header span {
   color: var(--muted);
 }
-.sftp-entry:hover,
-.sftp-entry[aria-selected='true'] {
-  background: var(--tint);
+.sftp-entry:hover {
+  background: var(--soft);
 }
-.sftp-entry[aria-selected='true'] {
-  box-shadow: inset 3px 0 var(--accent);
+.sftp-entry[aria-selected='true'],
+.sftp-entry[aria-selected='true']:hover {
+  background: var(--tint);
+  color: var(--accent);
+  font-weight: 550;
+}
+.sftp-entry[aria-selected='true']::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 5px;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 .sftp-site > footer {
   border-top: 1px solid var(--line);

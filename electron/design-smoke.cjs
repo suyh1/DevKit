@@ -206,7 +206,8 @@ module.exports = async function designSmoke(window, output) {
   await js('document.querySelector(".task-pane:not([hidden]) .run-button").click()');
   await wait('!!document.querySelector(".task-pane:not([hidden]) .status-success")');
   assert.equal(await js('document.querySelector(".task-pane:not([hidden]) .output-card").dataset.resultState'), 'success');
-  assert.equal(await js('getComputedStyle(document.querySelector(".task-pane:not([hidden]) .workspace-banner")).borderInlineStartWidth'), '3px');
+  assert.equal(await js('getComputedStyle(document.querySelector(".task-pane:not([hidden]) .workspace-banner")).borderInlineStartWidth'), '1px');
+  assert.ok(await js('getComputedStyle(document.querySelector(".task-pane:not([hidden]) .workspace-banner")).backgroundImage.startsWith("linear-gradient(")'));
   // Resizing can leave the OS pointer over the run button; compare its base color.
   window.webContents.sendInputEvent({ type: 'mouseMove', x: 1, y: 1 });
   await settle();
@@ -238,7 +239,8 @@ module.exports = async function designSmoke(window, output) {
     await openWorkspace(name);
     const title = JSON.stringify(name);
     await wait(`[...document.querySelectorAll('.workspace-banner h1')].some(heading => heading.textContent === ${title} && heading.getClientRects().length)`);
-    assert.equal(await js(`getComputedStyle([...document.querySelectorAll('.workspace-banner h1')].find(heading => heading.textContent === ${title} && heading.getClientRects().length).closest('.workspace-banner')).borderInlineStartWidth`), '3px');
+    assert.equal(await js(`getComputedStyle([...document.querySelectorAll('.workspace-banner h1')].find(heading => heading.textContent === ${title} && heading.getClientRects().length).closest('.workspace-banner')).borderInlineStartWidth`), '1px');
+    assert.ok(await js(`getComputedStyle([...document.querySelectorAll('.workspace-banner h1')].find(heading => heading.textContent === ${title} && heading.getClientRects().length).closest('.workspace-banner')).backgroundImage.startsWith("linear-gradient(")`));
   }
   await wait('!!document.querySelector(".project-workspace:not([hidden]) .pc-shell")');
   await js("document.documentElement.dataset.theme = 'dark'");

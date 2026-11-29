@@ -417,8 +417,9 @@
 .kb-selected button { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
 .kb-conflict {
   padding: 12px;
-  background: var(--soft);
-  border-inline-start: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--tint) 55%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line));
+  border-radius: 10px;
 }
 .kb-conflict pre {
   white-space: pre-wrap;
