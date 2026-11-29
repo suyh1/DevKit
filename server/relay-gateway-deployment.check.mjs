@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createGatewayDeployment } from './relay-gateway-deployment.mjs';
+import { createGatewayDeployment, planGateway } from './relay-gateway-deployment.mjs';
 
 const input = { a:'192.0.2.1', networks:['198.51.100.0/24'], mode:'auto' };
 const profile = { id:'profile-A', address:input.a, fingerprint:'trusted', mode:'ssh' };
@@ -79,4 +79,27 @@ test('an interrupted deploy starts recovery when reopened and never reapplies th
   await writeFile(f.file,JSON.stringify(journal));
   assert.equal((await (await f.open()).settled()).phase,'restored');
   assert.deepEqual(f.events,[['add','forward'],['add','route'],['undo','route'],['undo','forward']]);
+});
+
+test('tunnel plan opens A firewall before starting B tunnel on Linux and Windows, and validates port upfront', async t => {
+  const f = await fixture(t);
+  assert.throws(() => f.manager.start({ ...input, port: 0 }), /UDP 端口/);
+  const fakeLinuxHost = (ip, net) => ({
+    platform: 'linux',
+    async run(cmd) {
+      if (cmd.includes('address show')) return JSON.stringify([{ ifname: 'eth0', addr_info: [{ family: 'inet', scope: 'global', local: ip, prefixlen: 24 }] }]);
+      if (cmd.includes('route show')) return JSON.stringify([{ dst: net, dev: 'eth0' }]);
+      return JSON.stringify([{ dev: 'eth0', gateway: '198.51.100.1', prefsrc: ip }]);
+    },
+  });
+  const planned = await planGateway(
+    { a: '192.0.2.1', mode: 'auto', networks: ['192.0.2.0/24'], port: 51821 },
+    { A: fakeLinuxHost('192.0.2.1', '192.0.2.0/24'), B: fakeLinuxHost('198.51.100.2', '198.51.100.0/24') },
+    () => {},
+  );
+  assert.equal(planned.mode, 'tunnel');
+  const names = planned.steps.map(s => s.role + ':' + s.kind);
+  assert.ok(names.includes('A:firewall'));
+  assert.ok(names.indexOf('A:firewall') < names.indexOf('B:tunnel'));
+  assert.ok(names.indexOf('A:tunnel') < names.indexOf('B:tunnel'));
 });

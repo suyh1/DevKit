@@ -19,6 +19,11 @@ const workspaceNames = new Map(workspaceModules.map(w => [w.id, w.name]));
 const intents: Partial<Record<ToolId, string[]>> = {
   password: ['生成密码', '随机密码'], hash: ['计算哈希', '计算摘要'], uuid: ['生成 uuid', '生成uuid'],
   'css-flex': ['弹性布局'], hmac: ['计算 hmac'],
+  'css-motion-shadow': ['动效曲线', '贝塞尔曲线', '阴影生成', 'box-shadow'],
+  snowflake: ['雪花 id', '雪花id', '生成雪花 id'],
+  'otp-debug': ['totp', 'hotp', '动态口令', '2fa'],
+  'secret-scan': ['敏感信息扫描', '密钥扫描', '扫描密钥'],
+  'coord-convert': ['坐标系转换', '火星坐标', '百度坐标'],
 };
 
 type Rules = {
@@ -117,6 +122,12 @@ function fileRules(text: string, r: Rules) {
     r.workspace('whiteboard', '可将图片导入画板协作标注');
   }
   if (extension === 'xlsx') r.open('excel-inspect', '选择 Excel 工作簿查看工作表');
+  if (/^(sqlite3?|db3?)$/.test(extension)) {
+    r.open('sqlite-inspect', '离线浏览 SQLite 表结构与分页数据');
+    r.workspace('db-workbench', '在数据库工作台中登记并查询 SQLite');
+  }
+  if (/^(ttf|otf|woff2?|ttc)$/.test(extension)) r.open('font-inspect', '检查字体元数据、字符覆盖与实时预览');
+  if (/(?:^|[\\/])(?:docker-)?compose\.ya?ml$/i.test(text)) r.workspace('containers', '登记并管理 Docker Compose 编排');
   if (/^(parquet|pq)$/.test(extension)) r.open('parquet-view', '选择 Parquet 文件查看字段和数据');
   if (/^(pem|der|crt|cer)$/.test(extension)) r.open('cert-inspect', '选择证书文件检查有效期和域名');
   if (/^(zip|jar)$/.test(extension)) r.open('zip-inventory', '选择归档文件查看清单');
@@ -191,11 +202,25 @@ function scalarRules(text: string, lines: string[], { tool, workspace }: Rules) 
   }
   if (/^(?:ssh(?:\s+|:\/\/)|Host\s+\S+[\r\n]+\s*HostName\s+)/i.test(text)) workspace('lan-hosts', '识别到 SSH 主机信息');
   if (/^tcp:\/\/[\w.[\]:-]+:\d+$/i.test(text)) workspace('monitor', '可配置 TCP 端口检测');
-  if (/^(?:[\d*/,-]+\s+){4}[\d*/,-]+$/.test(text) && !text.includes('\n')) tool('cron', '识别到五字段 Cron 表达式');
+  if (/^otpauth:\/\/(?:totp|hotp)\//i.test(text)) tool('otp-debug', '解析 otpauth 链接并计算动态口令');
+  if (/^\d{17,19}$/.test(text) && BigInt(text) > 4_000_000_000_000_000n) tool('snowflake', '解析 64 位雪花 ID 的时间与节点', { mode: 'parse' });
+  if (/^(?:POINT|LINESTRING|POLYGON)\s*\(/i.test(text)) tool('coord-convert', '转换 WKT 坐标系或转为 GeoJSON', { format: 'wkt' });
+  if (/^(?:[\d*/,-]+\s+){4}[\d*/,-]+$/.test(text) && !text.includes('\n')) {
+    tool('cron', '识别到五字段 Cron 表达式');
+    workspace('cron-jobs', '创建跨平台定时调度任务');
+  }
   if (lines.every(line => /^v?\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(line.trim()))) tool('semver', '检查语义版本和范围');
-  const pair = /^([+-]?\d+(?:\.\d+)?)\s*[,，]\s*([+-]?\d+(?:\.\d+)?)$/.exec(text);
-  if (pair && Math.abs(Number(pair[1])) <= 180 && Math.abs(Number(pair[2])) <= 90)
+  const pairRe = /^([+-]?\d+(?:\.\d+)?)\s*[,，]\s*([+-]?\d+(?:\.\d+)?)$/;
+  const pair = pairRe.exec(text);
+  if (pair && Math.abs(Number(pair[1])) <= 180 && Math.abs(Number(pair[2])) <= 90) {
     tool('geo-coordinates', '转换经度与纬度', { lon: pair[1], lat: pair[2] });
+    tool('coord-convert', '在 WGS84 / GCJ-02 / BD-09 间转换坐标系');
+  } else if (lines.length > 1 && lines.every(line => {
+    const m = pairRe.exec(line.trim());
+    return !!m && Math.abs(Number(m[1])) <= 180 && Math.abs(Number(m[2])) <= 90;
+  })) {
+    tool('coord-convert', '批量转换 WGS84 / GCJ-02 / BD-09 坐标系');
+  }
   else if (/[东西南北经纬NSEW]/i.test(text) && /\d[°度]/.test(text) && /[′'分]/.test(text))
     tool('geo-coordinates', '从文本提取度分秒坐标', { mode: 'extract' });
   const unit = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*(px|rem|em|vw)$/.exec(first);
@@ -213,12 +238,22 @@ function codeRules(text: string, lines: string[], r: Rules) {
   else if (/&(?:amp|lt|gt|quot|apos|nbsp|#\d+|#x[\da-f]+);/i.test(text)) tool('html', '解码 HTML 实体', { mode: 'decode' });
   if (/%[\da-f]{2}/i.test(text)) tool('url', '解码百分号转义', { mode: 'decode' });
   if (/\\u(?:[\da-f]{4}|\{[\da-f]{1,6}\})/i.test(text)) tool('unicode', '解码 Unicode 转义', { mode: 'decode' });
-  if (/^(?:export\s+)?[A-Z_][A-Z_\d]*=/m.test(text)) tool('env', '识别到环境变量赋值');
+  if (/^(?:export\s+)?[A-Z_][A-Z_\d]*=/m.test(text)) {
+    tool('env', '识别到环境变量赋值');
+    r.workspace('env-vault', '可保存到团队环境配置与密钥中心');
+  }
   if (/^[\w-]+(?:\.[\w-]+)+\s*[=:]/m.test(text)) tool('properties', '识别到点分配置键');
   if (/^\??[\w.%~-]+=[^\s&]*(?:&[\w.%~-]+=[^\s&]*)*$/.test(text)) tool('query-string', '识别到查询参数串');
   if (/^(?:openapi|swagger):\s*\S+/m.test(text) && /^paths:\s*/m.test(text)) contract(r, /^openapi:/m.test(text));
   if (/^(?:spring|server|management):\s*$/m.test(text)) tool('spring-config', '识别到 Spring YAML 配置', { target: '', env: '' });
-  if (/^(?:SELECT\b|INSERT\s+INTO\b|UPDATE\s+\S+\s+SET\b|DELETE\s+FROM\b|CREATE\s+(?:TABLE|INDEX|VIEW)\b|WITH\s+\w+\s+AS\b)/i.test(text)) tool('sql', '整理 SQL 语句');
+  if (/^services:\s*$/m.test(text) && /^\s+image:\s+\S+/m.test(text)) r.workspace('containers', '识别到 Docker Compose 编排配置');
+  if (/^(?:SELECT\b|INSERT\s+INTO\b|UPDATE\s+\S+\s+SET\b|DELETE\s+FROM\b|CREATE\s+(?:TABLE|INDEX|VIEW)\b|WITH\s+\w+\s+AS\b)/i.test(text)) {
+    tool('sql', '整理 SQL 语句');
+    tool('sql-dialect', '转换 MySQL / PG / Oracle / 达梦 / 金仓方言');
+    r.workspace('db-workbench', '在数据库工作台中执行或收藏查询');
+  }
+  if (/cubic-bezier\s*\(|\bbox-shadow\s*:/i.test(text)) r.open('css-motion-shadow', '可视化编辑 CSS 动效曲线与阴影');
+  if (/\{\{[#/\s]?[\w.@ ]+\}\}/.test(text)) tool('template-render', '识别到模板占位符，可批量渲染数据', { target: text }, '');
 
   const ts = /^(?:export\s+)?(?:interface|type)\s+\w+/m.test(text);
   if (ts) tool('type-json', '识别到 TypeScript 类型声明', { language: 'ts' });
@@ -255,6 +290,23 @@ function serviceRules(text: string, first: string, { tool, workspace }: Rules) {
   if (/(?:^|\s|\[)(?:INFO|WARN|ERROR|DEBUG|TRACE)(?:\s|\])/.test(text)) workspace('logs', '识别到日志级别');
   if (/^(?:Cache-Control|Age|ETag|Last-Modified|Expires):/im.test(text)) tool('http-cache', '检查 HTTP 缓存响应头');
   if (/^Set-Cookie:/im.test(text)) tool('cookie-context', '检查 Cookie 发送条件');
+  if (/^Content-Security-Policy(?:-Report-Only)?:/im.test(text) || /\b(?:default-src|script-src|frame-ancestors)\s+[^;\n]+/i.test(text)) tool('cors-csp', '审计 Content-Security-Policy 指令风险', { mode: 'csp' });
+  if (/^Access-Control-Allow-/im.test(text)) tool('cors-csp', '模拟浏览器 CORS 预检放行', { mode: 'cors' });
+  if (/^(?:(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\S+\s+HTTP\/[\d.]+|HTTP\/[\d.]+\s+\d{3})/i.test(text)) tool('http-raw', '拆解原始 HTTP 请求/响应报文', { mode: 'http' });
+  if (/^--[\w-]{4,}\r?\nContent-Disposition:/i.test(text)) tool('http-raw', '拆解 Multipart 分段载荷', { mode: 'multipart' });
+  if (/^(?:event|data|id):/m.test(text) && /^data:/m.test(text)) tool('http-raw', '拆解 SSE (text/event-stream) 事件流', { mode: 'sse' });
+  if (/^\d{1,3}(?:\.\d{1,3}){3}\s+\S+\s+\S+\s+\[[^\]]+\]\s+"[A-Z]+\s+\S+\s+HTTP\//m.test(text)) {
+    tool('log-analyze', '统计 Nginx/Apache 访问日志接口与耗时');
+    workspace('logs', '可在日志中心查看实时输出');
+  }
+  if (/^location\s+(?:=|\^~|~\*|~|\/)/m.test(text)) tool('route-match', '测试 Nginx location 匹配优先级', { mode: 'nginx' });
+  if (/^\/[\w/-]*:[a-zA-Z_]\w*/m.test(text) && !/\s/.test(first)) tool('route-match', '测试 Express 路由参数匹配', { mode: 'route' });
+  if (/(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|LTAI[a-zA-Z0-9]{12,}|(?:postgres(?:ql)?|mysql|redis|rediss|mongodb):\/\/[^:\s/@]+:[^@\s]+@)/i.test(text)) {
+    tool('secret-scan', '检测到疑似密钥或凭据，建议扫描并脱敏');
+    if (/^(?:postgres(?:ql)?|mysql|redis|rediss):\/\//i.test(text)) workspace('db-workbench', '可在数据库与缓存工作台建立连接');
+  }
+  if (/^(?:docker\s+(?:compose|ps|logs)|podman\s+(?:compose|ps))/i.test(text)) workspace('containers', '管理本机容器与 Compose 项目');
+  if (/^(?:127\.0\.0\.1|::1|\d{1,3}(?:\.\d{1,3}){3})\s+[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}(?:\s|$)/im.test(text)) workspace('net-diag', '可在网络诊断中管理 Hosts 方案');
   if (/^(?:curl\s|(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\S+)/i.test(text)) workspace('http', '识别到 HTTP 请求');
   if (/(?:^|[\s;{])(?:server\s*\{|upstream\s+[\w.-]+\s*\{|proxy_pass\s+\S+)/m.test(text)) workspace('nginx', '识别到 Nginx 配置指令');
   if (text === first) {
@@ -317,6 +369,13 @@ export function detectTools(input: string): Suggestion[] {
         rules.open(t.id, '打开' + t.name);
     }
     for (const w of workspaceModules) if (w.name === text || w.id === key || (w.id === 'jar' && ['后端管理', '替换服务文件', '替换 JAR', '恢复服务备份', '恢复 JAR 备份'].includes(text))) rules.workspace(w.id, '进入' + w.name);
+    if (/^(?:redis|数据库连接|数据库工作台|查库|sqlite\s*工作台)$/i.test(text)) rules.workspace('db-workbench', '进入数据库与缓存工作台');
+    if (/^(?:docker|compose|容器管理|容器编排)$/i.test(text)) rules.workspace('containers', '进入容器与 Compose 管理');
+    if (/^(?:定时任务|任务调度|cron\s*调度|批处理)$/i.test(text)) rules.workspace('cron-jobs', '进入定时任务调度中心');
+    if (/^(?:环境配置|密钥中心|配置中心|env\s*中心)$/i.test(text)) rules.workspace('env-vault', '进入团队环境配置与密钥中心');
+    if (/^(?:运维脚本|运维手册|runbook|排障脚本)$/i.test(text)) rules.workspace('runbooks', '进入运维脚本库与参数化手册');
+    if (/^(?:发布单|操作审计|审计日志|发布审计)$/i.test(text)) rules.workspace('audit-release', '进入发布单与操作审计中心');
+    if (/^(?:hosts|hosts\s*切换|端口占用|端口排查|网络诊断)$/i.test(text)) rules.workspace('net-diag', '进入网络与本机环境诊断');
     if (/^linux\s*命令(?:大全|手册)$/i.test(text)) rules.workspace('dev-docs', '查阅 Linux 命令分类文档', undefined, 'folder:Linux 命令大全');
     if (text === '快速链接设置' || text === '快传链接设置') rules.workspace('transfer', '进入局域网快传管理快速链接');
     if (matches.size) return [...matches.values()];

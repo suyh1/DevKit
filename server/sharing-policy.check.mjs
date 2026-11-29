@@ -232,6 +232,13 @@ test("fresh defaults, migration and environment overrides never grant hidden ser
     monitor: { enabled: false, edit: false, control: false },
     logs: { enabled: false, jar: false, nginx: false, export: false, raw: false },
     'lan-hosts': { enabled: false, edit: false, diagnose: false, terminal: false, files: false, discover: false, wake: false, rdp: false },
+    'db-workbench': { enabled: false, edit: false, query: false, write: false },
+    containers: { enabled: false, edit: false, control: false },
+    'cron-jobs': { enabled: false, edit: false, control: false },
+    'env-vault': { enabled: false, edit: false, reveal: false },
+    runbooks: { enabled: false, edit: false, run: false },
+    'audit-release': { enabled: false, edit: false },
+    'net-diag': { enabled: false, edit: false, control: false },
   });
   const disabled = emptySharingServices();
   const retired = { enabled: true, edit: true };

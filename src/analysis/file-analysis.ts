@@ -1,5 +1,6 @@
 import { largeReport, largeReports } from './large-reports';
 import { csv, type Opt } from './tabular';
+import { inspectSqlite, inspectFont } from './sqlite-font';
 export type FileReport = {
   summary: string;
   rows: string;
@@ -329,5 +330,7 @@ export async function analyzeFile(id: string, file: File, o: Opt, right?: File):
       ext: 'csv',
     };
   }
+  if (id === 'sqlite-inspect') return inspectSqlite(bytes, o);
+  if (id === 'font-inspect') return inspectFont(bytes, file.name);
   throw Error('不支持的文件处理方式');
 }

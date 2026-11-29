@@ -26,7 +26,7 @@ export async function remoteResponse(path: string, options: RequestInit) {
   return response;
 }
 export async function remoteRequest<T>(
-  module: "git" | "dev-docs" | "knowledge" | "http" | "nginx" | "jar" | "monitor" | "logs" | "lan-hosts" | "file-shares" | "project-todos" | "transfer" | "mock" | "whiteboard" | "relay",
+  module: "git" | "dev-docs" | "knowledge" | "http" | "nginx" | "jar" | "monitor" | "logs" | "lan-hosts" | "file-shares" | "project-todos" | "transfer" | "mock" | "whiteboard" | "relay" | "db-workbench" | "containers" | "cron-jobs" | "env-vault" | "runbooks" | "audit-release" | "net-diag",
   action: string,
   payload?: unknown,
   signal?: AbortSignal,

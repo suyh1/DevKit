@@ -1,0 +1,395 @@
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
+import { appendFile, mkdir, readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { atomicFile } from './atomic-file.mjs';
+
+const execFileAsync = promisify(execFile);
+const fail = (message, status = 400) => Object.assign(new Error(message), { status });
+
+const HOSTS_MARKER_START = '# >>> DevKit Hosts Start >>>';
+const HOSTS_MARKER_END = '# <<< DevKit Hosts End <<<';
+
+export function systemHostsPath(platform = process.platform) {
+  return platform === 'win32'
+    ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'drivers', 'etc', 'hosts')
+    : '/etc/hosts';
+}
+
+function mergeHostsContent(baseText, activeProfiles) {
+  const pattern = new RegExp(`\\r?\\n?${HOSTS_MARKER_START}[\\s\\S]*?${HOSTS_MARKER_END}\\r?\\n?`, 'g');
+  const cleaned = baseText.replace(pattern, '').trimEnd();
+  if (!activeProfiles.length) return cleaned + '\n';
+  const block = [
+    HOSTS_MARKER_START,
+    ...activeProfiles.flatMap((p) => [`# Profile: ${p.name}`, p.content.trim()]),
+    HOSTS_MARKER_END,
+  ].join('\n');
+  return `${cleaned}\n\n${block}\n`;
+}
+
+async function listListeningPorts() {
+  const ports = [];
+  if (process.platform === 'win32') {
+    const [{ stdout: netOut }, { stdout: taskOut }] = await Promise.all([
+      execFileAsync('netstat', ['-ano'], { timeout: 6000, maxBuffer: 4 * 1024 * 1024 }).catch(() => ({ stdout: '' })),
+      execFileAsync('tasklist', ['/FO', 'CSV', '/NH'], { timeout: 6000, maxBuffer: 4 * 1024 * 1024 }).catch(() => ({ stdout: '' })),
+    ]);
+    const pidNames = new Map();
+    for (const line of taskOut.split(/\r?\n/)) {
+      const m = /^"([^"]+)","(\d+)"/.exec(line.trim());
+      if (m) pidNames.set(Number(m[2]), m[1]);
+    }
+    for (const line of netOut.split(/\r?\n/)) {
+      const parts = line.trim().split(/\s+/);
+      if (parts.length < 4) continue;
+      const proto = parts[0];
+      if (!['TCP', 'UDP'].includes(proto)) continue;
+      if (proto === 'TCP' && parts[3] !== 'LISTENING') continue;
+      const local = parts[1];
+      const lastColon = local.lastIndexOf(':');
+      if (lastColon < 0) continue;
+      const address = local.slice(0, lastColon);
+      const port = Number(local.slice(lastColon + 1));
+      const pid = Number(proto === 'TCP' ? parts[4] : parts[3]);
+      if (!Number.isInteger(port) || port <= 0) continue;
+      ports.push({ protocol: proto, address, port, pid, process: pidNames.get(pid) || `PID ${pid}` });
+    }
+  } else if (process.platform === 'darwin') {
+    const { stdout } = await execFileAsync('lsof', ['-iTCP', '-sTCP:LISTEN', '-P', '-n'], { timeout: 6000, maxBuffer: 4 * 1024 * 1024 }).catch(() => ({ stdout: '' }));
+    for (const line of stdout.split(/\r?\n/).slice(1)) {
+      const parts = line.trim().split(/\s+/);
+      if (parts.length < 9) continue;
+      const addrPort = parts[8];
+      const idx = addrPort.lastIndexOf(':');
+      const port = idx >= 0 ? Number(addrPort.slice(idx + 1)) : 0;
+      if (port > 0) ports.push({ protocol: 'TCP', address: addrPort.slice(0, idx), port, pid: Number(parts[1]) || 0, process: parts[0] });
+    }
+  } else {
+    // Linux (amd64 / ARM64 / Kylin)
+    const { stdout } = await execFileAsync('ss', ['-tulpn'], { timeout: 6000, maxBuffer: 4 * 1024 * 1024 }).catch(async () =>
+      execFileAsync('lsof', ['-i', '-P', '-n', '-sTCP:LISTEN'], { timeout: 6000, maxBuffer: 4 * 1024 * 1024 }).catch(() => ({ stdout: '' })),
+    );
+    for (const line of stdout.split(/\r?\n/).slice(1)) {
+      const parts = line.trim().split(/\s+/);
+      if (parts.length < 5) continue;
+      if (/^(?:tcp|udp)/i.test(parts[0])) {
+        const local = parts[4];
+        const idx = local.lastIndexOf(':');
+        const port = idx >= 0 ? Number(local.slice(idx + 1)) : 0;
+        const procM = /"([^"]+)",pid=(\d+)/.exec(line);
+        if (port > 0) ports.push({ protocol: parts[0].toUpperCase(), address: local.slice(0, idx), port, pid: procM ? Number(procM[2]) : 0, process: procM ? procM[1] : '' });
+      }
+    }
+  }
+  const unique = new Map();
+  for (const item of ports) unique.set(`${item.protocol}:${item.address}:${item.port}:${item.pid}`, item);
+  return [...unique.values()].sort((a, b) => a.port - b.port);
+}
+
+function renderRunbookTemplate(template, params) {
+  return template.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_, key) => String(params[key] ?? ''));
+}
+
+export async function createOpsHub(directory) {
+  const folder = path.join(directory, 'ops-hub');
+  await mkdir(folder, { recursive: true });
+  const envFile = path.join(folder, 'env-vault.json');
+  const runbookFile = path.join(folder, 'runbooks.json');
+  const releaseFile = path.join(folder, 'releases.json');
+  const hostsFile = path.join(folder, 'hosts-profiles.json');
+  const opsAuditFile = path.join(folder, 'ops-audit.jsonl');
+  const sharingAuditFile = path.join(directory, 'sharing', 'sharing-audit.jsonl');
+
+  async function loadJson(filepath, fallback) {
+    try { return JSON.parse(await readFile(filepath, 'utf8')); }
+    catch (err) { if (err.code === 'ENOENT') return fallback; throw err; }
+  }
+
+  let envSets = (await loadJson(envFile, { sets: [] })).sets || [];
+  let runbooks = (await loadJson(runbookFile, { items: [] })).items || [];
+  let releases = (await loadJson(releaseFile, { items: [] })).items || [];
+  let hostProfiles = (await loadJson(hostsFile, { profiles: [] })).profiles || [];
+
+  async function recordAudit(actor, module, action, detail, outcome = 'ok') {
+    const entry = JSON.stringify({ at: new Date().toISOString(), visitor: actor || '本机', action: `${module}.${action}`, detail: String(detail || '').slice(0, 200), outcome }) + '\n';
+    await appendFile(opsAuditFile, entry, { mode: 0o600 }).catch(() => {});
+  }
+
+  async function readCombinedAudit(query = '') {
+    const files = [sharingAuditFile + '.previous', sharingAuditFile, opsAuditFile];
+    const chunks = await Promise.all(files.map((f) => readFile(f, 'utf8').catch(() => '')));
+    const entries = [];
+    for (const chunk of chunks) {
+      for (const line of chunk.split('\n')) {
+        if (!line.trim()) continue;
+        try { entries.push(JSON.parse(line)); } catch { /* skip */ }
+      }
+    }
+    entries.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+    const q = String(query || '').trim().toLowerCase();
+    const filtered = q ? entries.filter((e) => `${e.visitor || ''} ${e.action || ''} ${e.detail || ''} ${e.outcome || ''}`.toLowerCase().includes(q)) : entries;
+    return filtered.slice(0, 250);
+  }
+
+  function sanitizeEnvSet(set, reveal) {
+    return {
+      ...set,
+      entries: (set.entries || []).map((e) => ({
+        ...e,
+        value: e.secret && !reveal ? '••••••••' : e.value,
+        masked: e.secret && !reveal,
+      })),
+    };
+  }
+
+  return {
+    recordAudit,
+    async request(module, action, payload = {}, context = {}) {
+      const actor = context.actor || '本机';
+      const access = context.access || { edit: true, reveal: true, run: true, control: true };
+
+      // ── 1. Env Vault ───────────────────────────────────────────────────────
+      if (module === 'env-vault') {
+        if (action === 'get') {
+          const reveal = payload.reveal === true && access.reveal === true;
+          if (reveal) await recordAudit(actor, 'env-vault', 'reveal', payload.setId || 'all');
+          return { sets: envSets.map((s) => sanitizeEnvSet(s, reveal)), canReveal: access.reveal === true };
+        }
+        if (action === 'upsert') {
+          if (!access.edit) throw fail('未授予环境配置编辑权限。', 403);
+          const name = String(payload.name || '').trim().slice(0, 80);
+          const env = String(payload.env || 'dev').trim().slice(0, 32);
+          if (!name) throw fail('请填写配置集名称。');
+          const existing = payload.id ? envSets.find((s) => s.id === payload.id) : null;
+          const entries = (Array.isArray(payload.entries) ? payload.entries : []).map((item) => {
+            const key = String(item.key || '').trim();
+            const prev = existing?.entries?.find((e) => e.key === key);
+            const value = item.masked && prev ? prev.value : String(item.value ?? '');
+            return { key, value, secret: item.secret === true, note: String(item.note || '').slice(0, 120) };
+          }).filter((e) => e.key);
+          const revisions = existing?.revisions ? [...existing.revisions] : [];
+          if (existing) {
+            revisions.unshift({ at: existing.updatedAt, by: existing.updatedBy || '本机', count: existing.entries.length, entries: existing.entries });
+            if (revisions.length > 15) revisions.length = 15;
+          }
+          const next = {
+            id: existing?.id || randomUUID(),
+            name,
+            project: String(payload.project || '').trim().slice(0, 80),
+            env,
+            entries,
+            revisions,
+            updatedAt: new Date().toISOString(),
+            updatedBy: actor,
+          };
+          if (existing) Object.assign(existing, next);
+          else envSets.unshift(next);
+          await atomicFile(envFile, JSON.stringify({ sets: envSets }, null, 2));
+          await recordAudit(actor, 'env-vault', 'upsert', `${name} (${env})`);
+          return { sets: envSets.map((s) => sanitizeEnvSet(s, false)) };
+        }
+        if (action === 'remove') {
+          if (!access.edit) throw fail('未授予环境配置编辑权限。', 403);
+          const target = envSets.find((s) => s.id === payload.id);
+          envSets = envSets.filter((s) => s.id !== payload.id);
+          await atomicFile(envFile, JSON.stringify({ sets: envSets }, null, 2));
+          await recordAudit(actor, 'env-vault', 'remove', target?.name || payload.id);
+          return { sets: envSets.map((s) => sanitizeEnvSet(s, false)) };
+        }
+        if (action === 'export') {
+          const set = envSets.find((s) => s.id === payload.id);
+          if (!set) throw fail('未找到配置集。', 404);
+          const includeSecrets = payload.includeSecrets === true;
+          if (includeSecrets && !access.reveal) throw fail('导出明文密钥需要查看敏感值权限。', 403);
+          if (includeSecrets) await recordAudit(actor, 'env-vault', 'export-secrets', `${set.name} (${set.env})`);
+          const rows = set.entries.map((e) => [e.key, e.secret && !includeSecrets ? '***' : e.value]);
+          if (payload.format === 'json') return { text: JSON.stringify(Object.fromEntries(rows), null, 2) };
+          return { text: rows.map(([k, v]) => `${k}=${/[\s#"'$]/.test(v) ? JSON.stringify(v) : v}`).join('\n') };
+        }
+        throw fail('未知的环境配置操作。', 404);
+      }
+
+      // ── 2. Runbooks ────────────────────────────────────────────────────────
+      if (module === 'runbooks') {
+        if (action === 'get') return { items: runbooks };
+        if (action === 'upsert') {
+          if (!access.edit) throw fail('未授予运维脚本编辑权限。', 403);
+          const name = String(payload.name || '').trim().slice(0, 80);
+          const template = String(payload.template || '').trim();
+          if (!name || !template) throw fail('请填写手册名称和脚本/命令模板。');
+          const existing = payload.id ? runbooks.find((r) => r.id === payload.id) : null;
+          const params = (Array.isArray(payload.params) ? payload.params : []).map((p) => ({
+            name: String(p.name || '').trim(),
+            label: String(p.label || p.name || '').trim().slice(0, 60),
+            defaultValue: String(p.defaultValue ?? ''),
+            required: p.required !== false,
+          })).filter((p) => p.name);
+          const item = {
+            id: existing?.id || randomUUID(),
+            name,
+            category: String(payload.category || '常用排障').trim().slice(0, 40),
+            risk: ['low', 'medium', 'high'].includes(payload.risk) ? payload.risk : 'low',
+            description: String(payload.description || '').trim().slice(0, 300),
+            template,
+            params,
+            updatedAt: new Date().toISOString(),
+            updatedBy: actor,
+          };
+          if (existing) Object.assign(existing, item);
+          else runbooks.unshift(item);
+          await atomicFile(runbookFile, JSON.stringify({ items: runbooks }, null, 2));
+          await recordAudit(actor, 'runbooks', 'upsert', name);
+          return { items: runbooks };
+        }
+        if (action === 'remove') {
+          if (!access.edit) throw fail('未授予运维脚本删除权限。', 403);
+          runbooks = runbooks.filter((r) => r.id !== payload.id);
+          await atomicFile(runbookFile, JSON.stringify({ items: runbooks }, null, 2));
+          await recordAudit(actor, 'runbooks', 'remove', payload.id);
+          return { items: runbooks };
+        }
+        if (action === 'run') {
+          if (!access.run) throw fail('未授予执行运维脚本权限。', 403);
+          const item = runbooks.find((r) => r.id === payload.id);
+          if (!item) throw fail('未找到运维脚本。', 404);
+          const rendered = renderRunbookTemplate(item.template, payload.values || {});
+          const shell = process.platform === 'win32'
+            ? { bin: 'powershell.exe', args: ['-NoProfile', '-Command', rendered] }
+            : { bin: '/bin/sh', args: ['-c', rendered] };
+          const started = Date.now();
+          const result = await new Promise((resolve) => {
+            const child = spawn(shell.bin, shell.args, { windowsHide: true });
+            let out = '';
+            const add = (c) => { if (out.length < 32_000) out += c.toString('utf8').slice(0, 32_000 - out.length); };
+            child.stdout?.on('data', add);
+            child.stderr?.on('data', add);
+            const timer = setTimeout(() => { child.kill(); resolve({ exitCode: -1, output: out + '\n[超时终止 (30s)]', durationMs: Date.now() - started }); }, 30_000);
+            child.once('error', (err) => { clearTimeout(timer); resolve({ exitCode: -1, output: err.message, durationMs: Date.now() - started }); });
+            child.once('close', (code) => { clearTimeout(timer); resolve({ exitCode: code ?? -1, output: out.trim(), durationMs: Date.now() - started }); });
+          });
+          await recordAudit(actor, 'runbooks', 'run', `${item.name} (exit ${result.exitCode})`, result.exitCode === 0 ? 'ok' : 'failed');
+          return { rendered, ...result };
+        }
+        throw fail('未知的运维脚本操作。', 404);
+      }
+
+      // ── 3. Audit & Release Center ──────────────────────────────────────────
+      if (module === 'audit-release') {
+        if (action === 'get') {
+          const audit = await readCombinedAudit(payload.query || '');
+          return { releases, audit };
+        }
+        if (action === 'upsert') {
+          if (!access.edit) throw fail('未授予发布单编辑权限。', 403);
+          const title = String(payload.title || '').trim().slice(0, 120);
+          if (!title) throw fail('请填写发布单标题。');
+          const existing = payload.id ? releases.find((r) => r.id === payload.id) : null;
+          const checklist = (Array.isArray(payload.checklist) ? payload.checklist : []).map((c) => ({
+            id: c.id || randomUUID(),
+            label: String(c.label || '').trim(),
+            module: String(c.module || ''),
+            done: c.done === true,
+          })).filter((c) => c.label);
+          const item = {
+            id: existing?.id || randomUUID(),
+            title,
+            version: String(payload.version || '').trim().slice(0, 40),
+            project: String(payload.project || '').trim().slice(0, 80),
+            gitRef: String(payload.gitRef || '').trim().slice(0, 80),
+            status: ['draft', 'ready', 'released', 'rolled-back'].includes(payload.status) ? payload.status : 'draft',
+            rollbackPlan: String(payload.rollbackPlan || '').trim().slice(0, 2000),
+            notes: String(payload.notes || '').trim().slice(0, 4000),
+            checklist,
+            updatedAt: new Date().toISOString(),
+            updatedBy: actor,
+          };
+          if (existing) Object.assign(existing, item);
+          else releases.unshift(item);
+          await atomicFile(releaseFile, JSON.stringify({ items: releases }, null, 2));
+          await recordAudit(actor, 'audit-release', 'upsert', `${title} [${item.status}]`);
+          return { releases, audit: await readCombinedAudit() };
+        }
+        if (action === 'remove') {
+          if (!access.edit) throw fail('未授予发布单删除权限。', 403);
+          releases = releases.filter((r) => r.id !== payload.id);
+          await atomicFile(releaseFile, JSON.stringify({ items: releases }, null, 2));
+          await recordAudit(actor, 'audit-release', 'remove', payload.id);
+          return { releases, audit: await readCombinedAudit() };
+        }
+        throw fail('未知的发布审计操作。', 404);
+      }
+
+      // ── 4. Network & Local Environment Diagnostics (Hosts + Ports) ─────────
+      if (module === 'net-diag') {
+        const hostsPath = systemHostsPath();
+        if (action === 'get') {
+          const [systemHosts, ports] = await Promise.all([
+            readFile(hostsPath, 'utf8').catch(() => ''),
+            listListeningPorts().catch(() => []),
+          ]);
+          return { hostsPath, systemHosts, profiles: hostProfiles, ports, platform: process.platform };
+        }
+        if (action === 'save-profile') {
+          if (!access.edit) throw fail('未授予 Hosts 方案编辑权限。', 403);
+          const name = String(payload.name || '').trim().slice(0, 80);
+          if (!name) throw fail('请填写 Hosts 方案名称。');
+          const existing = payload.id ? hostProfiles.find((p) => p.id === payload.id) : null;
+          const item = {
+            id: existing?.id || randomUUID(),
+            name,
+            enabled: payload.enabled === true,
+            content: String(payload.content || ''),
+            updatedAt: new Date().toISOString(),
+          };
+          if (existing) Object.assign(existing, item);
+          else hostProfiles.unshift(item);
+          await atomicFile(hostsFile, JSON.stringify({ profiles: hostProfiles }, null, 2));
+          await recordAudit(actor, 'net-diag', 'save-hosts-profile', name);
+          return { profiles: hostProfiles };
+        }
+        if (action === 'remove-profile') {
+          if (!access.edit) throw fail('未授予 Hosts 方案编辑权限。', 403);
+          hostProfiles = hostProfiles.filter((p) => p.id !== payload.id);
+          await atomicFile(hostsFile, JSON.stringify({ profiles: hostProfiles }, null, 2));
+          return { profiles: hostProfiles };
+        }
+        if (action === 'apply-hosts') {
+          if (!access.control) throw fail('应用系统 Hosts 需要运行控制权限。', 403);
+          const current = await readFile(hostsPath, 'utf8').catch(() => '');
+          await atomicFile(path.join(folder, 'hosts.backup.txt'), current);
+          const merged = mergeHostsContent(current, hostProfiles.filter((p) => p.enabled));
+          try {
+            await atomicFile(hostsPath, merged, 0o644);
+          } catch (err) {
+            if (['EACCES', 'EPERM'].includes(err.code)) {
+              throw fail(process.platform === 'win32'
+                ? `无权写入 ${hostsPath}，请以管理员身份运行 DevKit，或复制预览内容手动更新。`
+                : `无权写入 ${hostsPath}，请使用具备写入权限的账号（如 sudo）或复制预览内容手动应用。`, 403);
+            }
+            throw err;
+          }
+          await recordAudit(actor, 'net-diag', 'apply-hosts', `${hostProfiles.filter((p) => p.enabled).length} 个启用方案`);
+          return { systemHosts: merged, applied: true };
+        }
+        if (action === 'kill-port') {
+          if (!access.control) throw fail('终止占用进程需要运行控制权限。', 403);
+          const pid = Number(payload.pid);
+          if (!Number.isInteger(pid) || pid <= 4 || pid === process.pid) throw fail('拒绝终止系统关键进程或 DevKit 自身进程。');
+          try {
+            process.kill(pid, 'SIGTERM');
+          } catch (err) {
+            throw fail(`终止进程 ${pid} 失败：${err.message}`);
+          }
+          await recordAudit(actor, 'net-diag', 'kill-port', `PID ${pid}`);
+          return { killed: pid, ports: await listListeningPorts().catch(() => []) };
+        }
+        throw fail('未知的网络诊断操作。', 404);
+      }
+
+      throw fail('未知的工作台模块。', 404);
+    },
+    async close() {},
+  };
+}

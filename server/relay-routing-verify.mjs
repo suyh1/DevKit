@@ -14,7 +14,11 @@ export async function pingDirection(plan, from, host) {
     try {
       $reply = $ping.Send('${target}', 2000)
       if ($reply.Status -eq 'Success' -and $reply.Address.ToString() -eq '${target}') { 'reply' } else { 'no-reply' }
-    } finally { $ping.Dispose() }` : `
+    } finally { $ping.Dispose() }` : host.platform === 'darwin' ? `
+    if ifconfig -a | grep -Fq "inet ${target} "; then echo local-target; exit 0; fi
+    if ping -n -S ${source} -c 1 -W 2000 ${target} >/dev/null 2>&1; then echo reply
+    elif [ "$?" = 2 ]; then echo no-reply
+    else echo unavailable; fi` : `
     route=$(ip -4 route get ${target} from ${source})
     case "$route" in 'local '*|'broadcast '*) echo local-target; exit 0;; esac
     if ping -n -I ${source} -c 1 -W 2 ${target} >/dev/null; then echo reply
@@ -41,7 +45,11 @@ async function testTcp(source, target, port, host) {
       'connected'
     } catch {
       if ($_.Exception.GetBaseException().SocketErrorCode -eq 'ConnectionRefused') { 'refused' } else { 'unavailable' }
-    } finally { $client.Dispose() }` : `
+    } finally { $client.Dispose() }` : host.platform === 'darwin' ? `
+    if ifconfig -a | grep -Fq "inet ${target} "; then echo local-target; exit 0; fi
+    command -v nc >/dev/null || { echo unavailable; exit 0; }
+    if err=$(nc -z -G 3 -s ${source} ${target} ${port} 2>&1); then echo connected
+    else case "$err" in *'Connection refused'*) echo refused;; *'Operation timed out'*|*'timed out'*) echo timeout;; *) echo unavailable;; esac; fi` : `
     command -v bash >/dev/null && command -v timeout >/dev/null || { echo unavailable; exit 0; }
     route=$(ip -4 route get ${target})
     case "$route" in 'local '*|'broadcast '*) echo local-target; exit 0;; esac

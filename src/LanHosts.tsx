@@ -103,7 +103,7 @@ function HostEditor({ active, host, seed, hosts, close, save, canConnect, busy, 
             </label>}
             {!share && !serial && <label className="lan-field lan-port"><span>{vnc ? 'TCP 端口' : '端口'}</span><input required type="number" min={1} max={65535} readOnly={!!vncTarget} value={vncTarget?.port ?? (draft.port || '')} onChange={event => patch({ port: Number(event.target.value) })} /></label>}
             <label className="lan-field lan-host-name"><span>显示名称 <small>选填</small></span><TextInput value={draft.name} onChange={event => patch({ name: event.target.value })} maxLength={120} placeholder="例如：测试服务器" /></label>
-            {ssh && <div className="lan-field lan-platform"><span>目标系统</span><SegmentedControl label="目标系统" value={draft.platform} options={[{ value: 'linux', label: 'Linux' }, { value: 'win32', label: 'Windows' }]} onChange={platform => patch({ platform })} /></div>}
+            {ssh && <div className="lan-field lan-platform"><span>目标系统</span><SegmentedControl label="目标系统" value={draft.platform} options={[{ value: 'linux', label: 'Linux' }, { value: 'win32', label: 'Windows' }, { value: 'darwin', label: 'macOS' }]} onChange={platform => patch({ platform })} /></div>}
           </div>
         </fieldset>
 
@@ -456,7 +456,7 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
           {open && <LanHostMenu position={menu} label={`${host.name} 的操作`} close={() => setMenu(current => current?.id === host.id ? null : current)}>
           <div className="lan-menu-heading"><strong>{host.name}</strong>
           <code className="lan-detail-endpoint">{endpoint(host)}</code>
-          <p className="lan-note">{sshProfile ? (!portal || allowed('edit') ? `${host.platform === 'win32' ? 'Windows' : 'Linux'} · ${host.auth === 'password' ? '密码' : '密钥'} · ${host.fingerprint ? '已信任' : '待验证指纹'}` : `${protocolName[host.mode]}${host.fingerprint ? ' · 已信任' : ''}`) : protocolName[host.mode]}{(Object.keys(titles) as ManagedModule[]).filter(module => host.modules[module]).map(module => ` · ${titles[module]}`).join('')}</p>
+          <p className="lan-note">{sshProfile ? (!portal || allowed('edit') ? `${host.platform === 'win32' ? 'Windows' : host.platform === 'darwin' ? 'macOS' : 'Linux'} · ${host.auth === 'password' ? '密码' : '密钥'} · ${host.fingerprint ? '已信任' : '待验证指纹'}` : `${protocolName[host.mode]}${host.fingerprint ? ' · 已信任' : ''}`) : protocolName[host.mode]}{(Object.keys(titles) as ManagedModule[]).filter(module => host.modules[module]).map(module => ` · ${titles[module]}`).join('')}</p>
           {!!host.tags?.length && <div className="lan-host-tags">{host.tags.map(tag => <span key={tag}>{tag}</span>)}</div>}
           </div>
           <div className="lan-menu-actions">

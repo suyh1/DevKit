@@ -50,3 +50,6 @@ contextBridge.exposeInMainWorld('devkitLogs', {
 contextBridge.exposeInMainWorld('devkitHttp', {
   request: (action, payload) => ipcRenderer.invoke('devkit:http', action, payload),
 });
+contextBridge.exposeInMainWorld('devkitOps', {
+  request: (module, action, value) => ipcRenderer.invoke('devkit:ops', module, action, value),
+});

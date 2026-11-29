@@ -41,8 +41,10 @@ function endpoint(local, peer, gateway) {
     persist: `[Route]\nDestination=${peer}/32\nGateway=${gateway}\nPreferredSource=${local}`,
     nm: `+ipv4.routes "${peer}/32 ${gateway}"`,
     windows: `$ifIndex = ${windowsIndex(local)}\nGet-NetRoute -DestinationPrefix '${peer}/32' -ErrorAction SilentlyContinue\nNew-NetRoute -DestinationPrefix '${peer}/32' -InterfaceIndex $ifIndex -NextHop '${gateway}' -ErrorAction Stop\nFind-NetRoute -LocalIPAddress '${local}' -RemoteIPAddress '${peer}'`,
+    macos: `route -n get ${gateway}\nsudo route -n add -host ${peer} ${gateway}\nroute -n get ${peer}`,
     undoLinux: `sudo ip -4 route del ${peer}/32 via ${gateway}`,
     undoWindows: `Remove-NetRoute -DestinationPrefix '${peer}/32' -InterfaceIndex ${windowsIndex(local)} -NextHop '${gateway}'`,
+    undoMacos: `sudo route -n delete -host ${peer} ${gateway}`,
   };
 }
 export function routingSteps(plan) {
@@ -53,6 +55,8 @@ export function routingSteps(plan) {
       linux: selectors.map(selector => `dev="${selector}"\n[ -n "$dev" ] && sysctl "net/ipv4/conf/$dev/forwarding" && sudo sysctl -w "net/ipv4/conf/$dev/forwarding=1"`).join('\n'),
       persist: selectors.map(selector => `dev="${selector}"; [ -n "$dev" ] && printf 'net/ipv4/conf/%s/forwarding=1\\n' "$dev"`).join('\n'),
       windows: ips.map(ip => `$ifIndex = ${windowsIndex(ip)}\nGet-NetIPInterface -InterfaceIndex $ifIndex -AddressFamily IPv4 | Select-Object InterfaceAlias,Forwarding\nSet-NetIPInterface -InterfaceIndex $ifIndex -AddressFamily IPv4 -Forwarding Enabled -ErrorAction Stop`).join('\n'),
+      macos: `sysctl net.inet.ip.forwarding\nsudo sysctl -w net.inet.ip.forwarding=1`,
+      undoMacos: `sudo sysctl -w net.inet.ip.forwarding=0`,
     },
     B: endpoint(plan.b, plan.c, plan.ab),
     C: endpoint(plan.c, plan.b, plan.ac),
@@ -83,6 +87,7 @@ export async function inspectRouting(plan) {
         let enabled;
         if (process.platform === 'linux') enabled = (await readFile('/proc/sys/net/ipv4/conf/' + device + '/forwarding', 'utf8')).trim() === '1';
         else if (process.platform === 'win32') enabled = (await powershell(`(Get-NetIPInterface -AddressFamily IPv4 -InterfaceIndex ${windowsIndex(ip)}).Forwarding.ToString()`)) === 'Enabled';
+        else if (process.platform === 'darwin') enabled = (await readNetworking('/usr/sbin/sysctl', ['-n', 'net.inet.ip.forwarding'])) === '1';
         else { messages.push('请在系统网络设置核对 IPv4 转发。'); continue; }
         messages.push(device + (enabled ? ' 已开启 IPv4 转发。' : ' 尚未开启 IPv4 转发。'));
       } else {
@@ -92,6 +97,9 @@ export async function inspectRouting(plan) {
           nextHop = route?.gateway;
         } else if (process.platform === 'win32') {
           nextHop = await powershell(`(Find-NetRoute -LocalIPAddress '${local}' -RemoteIPAddress '${peer}' | Where-Object { $_.PSObject.Properties['NextHop'] }).NextHop`);
+        } else if (process.platform === 'darwin') {
+          const out = await readNetworking('/sbin/route', ['-n', 'get', peer]);
+          nextHop = /^\s*gateway:\s*(\S+)/m.exec(out)?.[1];
         } else { messages.push('请使用本机路由表核对下一跳。'); continue; }
         messages.push(nextHop === gateway ? '到 ' + peer + ' 的下一跳与方案一致：' + gateway : '到 ' + peer + ' 的当前下一跳为 ' + (nextHop || '直连或未知') + '，方案要求 ' + gateway + '。');
       }

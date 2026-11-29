@@ -1,0 +1,184 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { access, mkdir, readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { atomicFile } from './atomic-file.mjs';
+
+const execFileAsync = promisify(execFile);
+const fail = (message, status = 400) => Object.assign(new Error(message), { status });
+
+async function detectRuntime() {
+  for (const bin of ['docker', 'podman']) {
+    try {
+      const { stdout } = await execFileAsync(bin, ['version', '--format', '{{.Client.Version}}'], { timeout: 3000 });
+      let compose = false;
+      try {
+        await execFileAsync(bin, ['compose', 'version'], { timeout: 3000 });
+        compose = true;
+      } catch { /* compose plugin optional */ }
+      return { available: true, binary: bin, version: stdout.trim(), compose };
+    } catch { /* try next */ }
+  }
+  return {
+    available: false,
+    binary: '',
+    version: '',
+    compose: false,
+    hint: process.platform === 'win32'
+      ? '本机未检测到 Docker Desktop 或 Podman，仍可登记、编辑与对比 Compose 编排文件。'
+      : process.platform === 'darwin'
+        ? '本机未检测到 Docker / OrbStack / Podman，仍可管理与编辑 Compose 编排文件。'
+        : '本机未检测到 docker / podman CLI，安装后可实时查看容器并执行启停与重建。',
+  };
+}
+
+export async function createContainersManager(directory) {
+  const folder = path.join(directory, 'containers');
+  const file = path.join(folder, 'projects.json');
+  await mkdir(folder, { recursive: true });
+  let projects = [];
+  try {
+    const parsed = JSON.parse(await readFile(file, 'utf8'));
+    if (Array.isArray(parsed.projects)) projects = parsed.projects;
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+  }
+
+  async function persist() {
+    await atomicFile(file, JSON.stringify({ projects }, null, 2));
+  }
+
+  async function resolveComposeFile(project) {
+    for (const candidate of [project.file, 'compose.yaml', 'compose.yml', 'docker-compose.yml', 'docker-compose.yaml'].filter(Boolean)) {
+      const full = path.isAbsolute(candidate) ? candidate : path.join(project.directory, candidate);
+      try { await access(full); return full; } catch { /* next */ }
+    }
+    return path.join(project.directory, project.file || 'docker-compose.yml');
+  }
+
+  return {
+    async request(action, payload = {}, access = { edit: true, control: true }) {
+      const runtime = await detectRuntime();
+      if (action === 'get') {
+        let containers = [];
+        let runtimeError = '';
+        if (runtime.available) {
+          try {
+            const { stdout } = await execFileAsync(runtime.binary, ['ps', '-a', '--format', '{{json .}}'], { timeout: 6000, maxBuffer: 4 * 1024 * 1024 });
+            containers = stdout.trim().split(/\r?\n/).filter(Boolean).map((line) => {
+              const item = JSON.parse(line);
+              return {
+                id: item.ID || '',
+                name: (item.Names || '').replace(/^\//, ''),
+                image: item.Image || '',
+                state: item.State || '',
+                status: item.Status || '',
+                ports: item.Ports || '',
+                created: item.CreatedAt || '',
+              };
+            });
+          } catch (err) {
+            runtimeError = (err.stderr || err.message || '容器引擎未启动').trim();
+          }
+        }
+        return { runtime, runtimeError, projects, containers };
+      }
+
+      if (action === 'save-project') {
+        if (!access.edit) throw fail('未授予容器编排编辑权限。', 403);
+        const name = String(payload.name || '').trim().slice(0, 80);
+        const dir = String(payload.directory || '').trim();
+        if (!name || !dir || !path.isAbsolute(dir)) throw fail('请填写项目名称和 Compose 绝对目录路径。');
+        const existing = payload.id ? projects.find((p) => p.id === payload.id) : null;
+        const item = {
+          id: existing?.id || randomUUID(),
+          name,
+          directory: dir,
+          file: String(payload.file || 'docker-compose.yml').trim().slice(0, 120),
+          project: String(payload.project || '').trim().slice(0, 80),
+          updatedAt: new Date().toISOString(),
+        };
+        if (existing) Object.assign(existing, item);
+        else projects.unshift(item);
+        await persist();
+        return { projects };
+      }
+
+      if (action === 'remove-project') {
+        if (!access.edit) throw fail('未授予容器编排编辑权限。', 403);
+        projects = projects.filter((p) => p.id !== payload.id);
+        await persist();
+        return { projects };
+      }
+
+      if (action === 'read-compose') {
+        const project = projects.find((p) => p.id === payload.id);
+        if (!project) throw fail('未找到编排项目。', 404);
+        const target = await resolveComposeFile(project);
+        const content = await readFile(target, 'utf8').catch((err) => {
+          if (err.code === 'ENOENT') return '';
+          throw err;
+        });
+        return { path: target, content };
+      }
+
+      if (action === 'save-compose') {
+        if (!access.edit) throw fail('未授予编排文件保存权限。', 403);
+        const project = projects.find((p) => p.id === payload.id);
+        if (!project) throw fail('未找到编排项目。', 404);
+        const content = String(payload.content ?? '');
+        if (content.length > 2_000_000) throw fail('Compose 文件超过 2 MB 限制。');
+        const target = await resolveComposeFile(project);
+        await mkdir(path.dirname(target), { recursive: true });
+        const previous = await readFile(target, 'utf8').catch(() => '');
+        if (previous) {
+          await atomicFile(path.join(folder, `${project.id}.bak.yml`), previous);
+        }
+        await atomicFile(target, content, 0o644);
+        return { path: target, saved: true };
+      }
+
+      if (action === 'logs') {
+        if (!runtime.available) throw fail('当前主机未安装容器引擎。', 503);
+        const containerId = String(payload.containerId || '').trim();
+        if (!/^[a-zA-Z0-9_.-]{1,128}$/.test(containerId)) throw fail('容器标识无效。');
+        const tail = Math.min(500, Math.max(10, Number.parseInt(payload.tail, 10) || 150));
+        const { stdout, stderr } = await execFileAsync(runtime.binary, ['logs', '--tail', String(tail), containerId], { timeout: 8000, maxBuffer: 2 * 1024 * 1024 });
+        return { text: (stdout + (stderr ? '\n' + stderr : '')).trim() };
+      }
+
+      if (action === 'container-action') {
+        if (!access.control) throw fail('未授予容器运行控制权限。', 403);
+        if (!runtime.available) throw fail('当前主机未安装容器引擎。', 503);
+        const containerId = String(payload.containerId || '').trim();
+        const op = String(payload.op || '');
+        if (!/^[a-zA-Z0-9_.-]{1,128}$/.test(containerId) || !['start', 'stop', 'restart'].includes(op)) throw fail('无效的容器操作。');
+        const { stdout, stderr } = await execFileAsync(runtime.binary, [op, containerId], { timeout: 30000 });
+        return { ok: true, output: (stdout || stderr || '已执行').trim() };
+      }
+
+      if (action === 'compose-action') {
+        if (!access.control) throw fail('未授予 Compose 运行控制权限。', 403);
+        if (!runtime.available || !runtime.compose) throw fail('当前主机未检测到 docker/podman compose。', 503);
+        const project = projects.find((p) => p.id === payload.id);
+        if (!project) throw fail('未找到编排项目。', 404);
+        const target = await resolveComposeFile(project);
+        const op = String(payload.op || '');
+        const argMap = {
+          config: ['compose', '-f', target, 'config', '--quiet'],
+          up: ['compose', '-f', target, 'up', '-d'],
+          down: ['compose', '-f', target, 'down'],
+          restart: ['compose', '-f', target, 'restart'],
+          pull: ['compose', '-f', target, 'pull'],
+        };
+        if (!argMap[op]) throw fail('不支持的 Compose 操作。');
+        const { stdout, stderr } = await execFileAsync(runtime.binary, argMap[op], { cwd: project.directory, timeout: 60000, maxBuffer: 4 * 1024 * 1024 });
+        return { ok: true, output: (stdout + (stderr ? '\n' + stderr : '')).trim() || '执行成功' };
+      }
+
+      throw fail('未知的容器管理操作。', 404);
+    },
+    async close() {},
+  };
+}

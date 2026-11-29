@@ -344,3 +344,130 @@ test('a passive port conflict rolls back the entire group; old publication canno
   assert.equal((await relay.call('list'))[0].mode,undefined);
   await assert.rejects(tcp('127.0.0.1',listenPort), /ECONNREFUSED/);
 });
+
+test('applyRouting enables local interactive elevation, unprivileged state checks, macOS support and accurate nmcli matching', async () => {
+  const ids = { B:'b'.repeat(36), C:'c'.repeat(36) };
+  const calls = [];
+  let idx = 0;
+  const connect = async (_lan, id, opts) => {
+    const role = ['A','B','C'][idx++];
+    calls.push({ role, id, interactive: opts?.interactive });
+    const platform = role === 'A' ? 'darwin' : 'linux';
+    const state = new Set();
+    return {
+      platform,
+      close() {},
+      async run(script, runOpts) {
+        if (role === 'B' && script.includes('nmcli -g ipv4.routes')) {
+          assert.match(script, /awk -v p='192\.0\.2\.6\/32' '\$1 == p/);
+        }
+        if (script.includes('ping -n')) return 'reply';
+        if (runOpts?.privileged === false) return state.has(script.slice(0, 60)) ? 'present' : 'missing';
+        if (script.includes('sysctl -qw') || script.includes('route add') || script.includes('nmcli connection modify') || script.includes('LaunchDaemons')) {
+          state.add(script.slice(0, 60));
+          return '';
+        }
+        return 'present';
+      },
+    };
+  };
+  // Verify interactive flags & darwin/linux operation generation
+  const plan = { ...routingPlan, role: 'A' };
+  const connectVerify = async (_lan, id, opts) => {
+    const role = ['A','B','C'][calls.length % 3];
+    calls.push({ role, id, interactive: opts?.interactive });
+    const platform = role === 'A' ? 'darwin' : 'linux';
+    let applied = 0;
+    return {
+      platform,
+      close() {},
+      async run(script, runOpts) {
+        if (role === 'B' && script.includes('nmcli -g ipv4.routes')) {
+          assert.match(script, /awk -v p='192\.0\.2\.6\/32' '\$1 == p/);
+        }
+        if (script.includes('ping -n')) return 'reply';
+        if (runOpts?.privileged === false) return applied > 0 ? 'present' : 'missing';
+        applied++;
+        return '';
+      },
+    };
+  };
+  const message = await applyRouting(plan, ids, null, connectVerify);
+  assert.match(message, /已应用并复核/);
+  assert.equal(calls[0].interactive, true);
+  assert.equal(calls[1].interactive, false);
+  assert.equal(calls[2].interactive, false);
+  void connect;
+});
+
+test('macOS routing discovery, verification, steps, separate 64-item quotas and non-blocking collab queue', async t => {
+  const relay = fixture();
+  for (let i = 0; i < 64; i++) {
+    await relay.call('save', { ...routingPlan, name: 'plan-' + i });
+  }
+  await assert.rejects(relay.call('save', { ...routingPlan, name: 'plan-64' }), /互通方案/);
+  const svc = await relay.call('save', { name: 'svc-0', role: 'A', bind: '127.0.0.1', target: '127.0.0.1', targetPort: 80, listenPort: 8080 });
+  assert.ok(svc.id);
+  const items = await relay.call('list');
+  const firstPlan = items.find(item => item.kind === 'routing');
+  assert.match(firstPlan.steps.A.macos, /net\.inet\.ip\.forwarding=1/);
+  assert.match(firstPlan.steps.B.macos, /route -n add -host 192\.0\.2\.6 192\.0\.2\.1/);
+
+  const macDiscover = await discoverRouting(
+    { a: '10.9.0.1', b: '10.1.0.2', c: '10.2.0.2', role: 'A' },
+    null,
+    { en0: [{ address: '10.9.0.1' }] },
+    async () => ({
+      platform: 'darwin',
+      close() {},
+      async run(cmd) {
+        if (cmd.startsWith('route -n get 10.1.0.2')) return '   route to: 10.1.0.2\n  interface: en1\n';
+        if (cmd.startsWith('route -n get 10.2.0.2')) return '   route to: 10.2.0.2\n  interface: en2\n';
+        if (cmd === 'ifconfig en1') return 'en1: flags=8863<UP>\n\tinet 10.1.0.1 netmask 0xffffff00 broadcast 10.1.0.255';
+        return 'en2: flags=8863<UP>\n\tinet 10.2.0.1 netmask 0xffffff00 broadcast 10.2.0.255';
+      },
+    }),
+  );
+  assert.equal(macDiscover.ab.ip, '10.1.0.1');
+  assert.equal(macDiscover.ac.ip, '10.2.0.1');
+
+  const [dirB] = await verifyRouting(
+    { ...routingPlan, role: 'B' },
+    { C: 443 },
+    null,
+    { routingControl: true, sshAllowed: false },
+    async () => ({
+      platform: 'darwin',
+      close() {},
+      async run(cmd) {
+        if (cmd.includes('ping -n -S')) return 'reply';
+        assert.match(cmd, /nc -z -G 3 -s 192\.0\.2\.2 192\.0\.2\.6 443/);
+        return 'connected';
+      },
+    }),
+  );
+  assert.equal(dirB.status, 'reply');
+  assert.equal(dirB.tcp.status, 'connected');
+
+  // Verify collab-store does not block relay list/stop behind a slow relay gateway/discover call.
+  const dir = await mkdtemp(path.join(tmpdir(), 'devkit-relay-concurrency-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { createCollabStore } = await import('./collab-store.mjs');
+  const gate = Promise.withResolvers();
+  const slowLan = {
+    async hostRequest() {
+      await gate.promise;
+      return [];
+    },
+  };
+  const store = await createCollabStore(dir, slowLan);
+  t.after(() => store.close());
+  const slowCall = store.request('relay', 'gateway', { a: '198.51.100.99' }, { desktopAdmin: true });
+  const listResult = await Promise.race([
+    store.request('relay', 'list', {}, { desktopAdmin: true }),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('list blocked by slow relay request')), 1500)),
+  ]);
+  assert.deepEqual(listResult, []);
+  gate.resolve();
+  await slowCall;
+});

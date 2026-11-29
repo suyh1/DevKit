@@ -3,6 +3,7 @@ import { networkInterfaces } from 'node:os';
 import { fail } from './collab-record.mjs';
 import { routingAddress } from './relay-routing.mjs';
 import { routingManagementSession } from './relay-routing-apply.mjs';
+import { hexMaskToPrefix } from './relay-gateway.mjs';
 
 const roles = ['A', 'B', 'C'];
 const manual = reason => ({ reason });
@@ -26,6 +27,24 @@ async function interfaceToward(host, peer, endpoints) {
       if (lines.length !== 1 || device?.split('@')[0] !== route.dev || family !== 'inet' || cidr?.split('/')[0] !== source)
         return manual('选路源地址与接口上的 IPv4 不一致。');
       prefix = Number(cidr.split('/')[1]);
+    } else if (host.platform === 'darwin') {
+      const routeOut = await host.run('route -n get ' + peer);
+      const dev = /^\s*interface:\s*(\S+)/m.exec(routeOut)?.[1];
+      const hasGateway = /^\s*gateway:\s*(\S+)/m.test(routeOut);
+      if (!dev || hasGateway || dev.startsWith('lo'))
+        return manual('到该设备的选路不是唯一的直连路由，请核对中间网关。');
+      const ifOut = await host.run('ifconfig ' + dev);
+      const candidates = [];
+      for (const line of ifOut.split(/\r?\n/)) {
+        const match = /^\s+inet\s+(\d+\.\d+\.\d+\.\d+)\b.*?\bnetmask\s+(0x[0-9a-f]{8})/i.exec(line);
+        if (!match) continue;
+        const p = hexMaskToPrefix(match[2]);
+        if (p && Math.floor(ipNumber(match[1]) / 2 ** (32 - p)) === Math.floor(ipNumber(peer) / 2 ** (32 - p)))
+          candidates.push({ ip: match[1], prefix: p });
+      }
+      if (candidates.length !== 1) return manual('macOS 未选出唯一的直连接口地址，请核对网段配置。');
+      source = routingAddress(candidates[0].ip);
+      prefix = candidates[0].prefix;
     } else {
       const found = JSON.parse(await host.run(`
         $selection=@(Find-NetRoute -RemoteIPAddress '${peer}')

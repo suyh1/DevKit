@@ -14,7 +14,7 @@ import { replaceMatches } from './regex-replace';
 import { timestampDate, timeRows } from './time-conversion';
 import { geoDefaults } from './geo-config';
 
-export type ToolId = 'json-lines' | 'markdown-table' | 'qr-code' | 'semver' | 'css-flex' | 'mock-data' | 'geo-coordinates' | 'json' | 'json-code' | 'type-json' | 'json-csv' | 'base64' | 'url' | 'html' | 'timestamp' | 'hash' | 'uuid' | 'regex' | 'jwt' | 'radix' | 'text' | ColorToolId | PracticalToolId | DeveloperToolId | ExtendedToolId | AnalysisId;
+export type ToolId = 'json-lines' | 'markdown-table' | 'qr-code' | 'semver' | 'css-flex' | 'css-motion-shadow' | 'mock-data' | 'geo-coordinates' | 'json' | 'json-code' | 'type-json' | 'json-csv' | 'base64' | 'url' | 'html' | 'timestamp' | 'hash' | 'uuid' | 'regex' | 'jwt' | 'radix' | 'text' | ColorToolId | PracticalToolId | DeveloperToolId | ExtendedToolId | AnalysisId;
 function isAnalysisId(id: string): id is AnalysisId { return byAnalysis.has(id); }
 export type LegacyToolId = 'json-java' | 'json-ts';
 export type Options = Record<string, string>;
@@ -24,6 +24,7 @@ export const defaultOptions: Record<ToolId, Options> = {
   'json-lines': { mode: 'array', blank: 'skip' }, 'markdown-table': { mode: 'markdown', delimiter: 'comma' },
   'qr-code': { level: 'M', size: '384' }, semver: { range: '^1.2.3' },
   'css-flex': { direction: 'row', wrap: 'wrap', justify: 'flex-start', align: 'center', width: '360', gap: '12' },
+  'css-motion-shadow': { mode: 'motion' },
   ...mapAnalysis(s => s.options),
   ...practicalDefaults,
   ...developerDefaults,
@@ -46,6 +47,7 @@ const definitions: { id: ToolId; name: string; english: string; category: string
   { id: 'qr-code', name: '离线二维码生成', english: 'QR Code Generator', category: '编码与解析', description: '将文本或链接编码为二维码，预览并按尺寸、纠错级别导出 PNG。支持导入本地图片或粘贴截图识别二维码并复制内容。', sample: '你好，DevKit 😄' },
   { id: 'semver', name: 'SemVer 版本范围检查', english: 'Semantic Version Range', category: '代码与查询', description: '按 npm 范围筛选版本，列出最高匹配版本、降序结果与无效行。', sample: '1.4.0\n2.0.0\n1.5.0-beta.1\n1.2.3' },
   { id: 'css-flex', name: 'CSS Flex 布局预览', english: 'CSS Flexbox', category: '颜色与设计', description: '调节容器宽度、间距、方向、换行和对齐方式，实时预览并复制 CSS。', sample: '' },
+  { id: 'css-motion-shadow', name: 'CSS 动效曲线与阴影可视化', english: 'CSS Easing & Box Shadow', category: '颜色与设计', description: '可视化拖动编辑 cubic-bezier 缓动曲线与多层 box-shadow 阴影，实时对比预览并导出 CSS。', sample: '' },
   ...analysisTools,
   ...practicalTools,
   ...developerTools,
@@ -119,6 +121,7 @@ export async function transform(id: ToolId | LegacyToolId, input: string, option
     case 'semver': return (await import('./record-tools')).checkVersions(input, options);
     case 'qr-code': return (await import('./visual-tools')).makeQr(input, options).createSvgTag();
     case 'css-flex': return (await import('./visual-tools')).flexCss(options);
+    case 'css-motion-shadow': return '/* 请在可视化面板中调整动效曲线与阴影 */';
     case 'json': {
       if (options.mode === 'stringify') {
         JSON.parse(input);

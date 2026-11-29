@@ -12,7 +12,7 @@ import { OverflowName } from './FileMeta';
 
 type Role = 'A' | 'B' | 'C';
 type Draft = { kind: 'routing'; pending?:boolean; id?: string; revision?: number; name: string; role: Role; a?: string; b: string; c: string; ab: string; ac: string };
-type Steps = { linux: string; windows: string; persist: string; nm?: string; undoLinux?: string; undoWindows?: string };
+type Steps = { linux: string; windows: string; macos?: string; persist: string; nm?: string; undoLinux?: string; undoWindows?: string; undoMacos?: string };
 type Plan = Draft & { pending?:false; id: string; revision: number; steps: Record<Role, Steps> };
 type PendingPlan = Pick<Plan, 'kind'|'id'|'revision'|'name'|'b'|'c'> & { pending:true; a:string };
 const roles: Role[] = ['A', 'B', 'C'];
@@ -54,15 +54,17 @@ function Editor({ initial, close, saved }: { initial: Draft; close: () => void; 
     if (!manual && (!found?.ab || !found.ac)) {
       found = await collab<Discovery>('relay','discover',{ a:draft.a, b:draft.b, c:draft.c, role:chosenRole || result?.role, profileA:newA || profileA });
       setResult(found);
-      if (!desktop && !found.role) { setManual(true); return; }
-      if (!found.role || !found.ab || !found.ac) return;
+      if (!desktop && !found.role) { setManual(true); return '未自动识别 DevKit 安装位置，请在下方手动选择并补充连接地址，或先保存草稿。'; }
+      if (!found.role) return found.reason || '请在下方确认 DevKit 所在的设备后重新检测。';
+      if (found.candidates?.length) return 'A 有多个已确认的管理档案，请先选择一个后继续。';
+      if (!found.ab || !found.ac) return '未能识别全部连接地址，请补充下方地址或先保存草稿。';
     }
     if (configure && found?.role && found.role !== 'A' && !found.profiles?.A && !found.candidates && !newA) {
       setEnrollA(true); return;
     }
     const settings = { ...draft, pending:false, name,
       role:found?.role || draft.role, ab:found?.ab?.ip || draft.ab, ac:found?.ac?.ip || draft.ac };
-    if (!settings.ab || !settings.ac) return;
+    if (!settings.ab || !settings.ac) return '请先补全 B、C 直连 A 时使用的 IP，或点「保存草稿」稍后继续。';
     const ref = await collab<{ id:string; revision:number }>('relay','save',settings);
     await saved({ ...settings, ...ref }, configure, found?.profiles || {});
   }
@@ -258,11 +260,15 @@ export default function RoutingWorkspace({ active, edit, resource }: PageProps &
         {role === 'A' ? <><p>用下列命令输出对应的持久设置，保存到 /etc/sysctl.d/ 下的 .conf 文件。</p><pre>{plan.steps.A.persist}</pre></> :
           <><p>使用 systemd-networkd 时，将此节加入对应接口的 .network 配置。使用 NetworkManager 时，在现有连接上用 nmcli connection modify 追加该路由。</p>
           <pre>{plan.steps[role].persist}</pre><pre>{plan.steps[role].nm}</pre></>}</details>
-        <details><summary>撤回此项配置</summary>{role === 'A' ? <p>将本次启用的接口转发恢复为原值，并移除对应的持久设置。保留其他业务所需的转发。</p> :
-          <><pre>{plan.steps[role].undoWindows}</pre><pre>{plan.steps[role].undoLinux}</pre><p>Linux 同时移除该接口持久配置中的对应路由。</p></>}</details>
+        {plan.steps[role].macos && <details><summary>macOS</summary><pre>{plan.steps[role].macos}</pre></details>}
+        <details><summary>撤回此项配置</summary>{role === 'A' ? <><p>将本次启用的接口转发恢复为原值，并移除对应的持久设置。保留其他业务所需的转发。</p>{plan.steps.A.undoMacos && <pre>{plan.steps.A.undoMacos}</pre>}</> :
+          <><pre>{plan.steps[role].undoWindows}</pre><pre>{plan.steps[role].undoLinux}</pre>{plan.steps[role].undoMacos && <pre>{plan.steps[role].undoMacos}</pre>}<p>Linux / macOS 同时移除对应的持久配置或 LaunchDaemon。</p></>}</details>
       </details>)}</section></div></>}
     {op.message && <p role="status">{op.message}</p>}
-    {editor && edit && <Editor initial={editor} close={() => setEditor(null)} saved={async (row,configure,profiles) => {
+    {editor && edit && <Editor initial={editor} close={() => {
+      setEditor(null);
+      if (resource?.startsWith('routing/new/')) openWorkspaceLink('relay', 'routing');
+    }} saved={async (row,configure,profiles) => {
       setEditor(null); openWorkspaceLink('relay','routing/' + row.id); await list.refresh();
       if (!configure) return;
       if (roles.some(role => role !== row.role && !profiles[role])) { setPreset(profiles); setApply(row); return; }

@@ -18,9 +18,30 @@ export const workspaceModules = [
   { id: 'relay', name: '跨网互联', description: '填写跳板机 A 的 IPv4，一键为访问设备配置网段路由或 WireGuard 隧道，用原 IP 访问局域网服务。可取消部署并恢复网络设置。也支持双主机路由和指定服务转发。', category: '工作台', badge: '共享' },
   { id: 'whiteboard', name: '截图协作白板', description: '在共享截图或空白画布上同步绘制、圈选、连箭头和文字标注，可导出 PNG。', category: '工作台', badge: '共享' },
   { id: 'nginx', name: 'Nginx 配置', description: '按主机分组管理本机和远程 Windows / Linux 实例，支持配置草稿检查、影响确认、备份、应用及失败恢复。', category: '工作台', badge: '共享' },
-  { id: 'jar', name: '服务管理', description: '按主机管理 Java JAR、npm 项目、可执行程序和解释器脚本，关联项目中心入口，替换服务文件并管理启停、日志、健康检查和系统自启。', category: '工作台', badge: '共享' },
-  { id: 'lan-hosts', name: '局域网主机', description: '创建 SSH、Telnet、串口、FTP/FTPS、SFTP、VNC、RDP 和 DevKit 共享会话，支持内嵌远程桌面、SFTP 双栏文件传输与队列、主机发现、端口监控与网络唤醒。', category: '工作台', badge: '共享' },
+  { id: 'jar', name: '服务管理', description: '按主机管理 Java JAR、npm 项目、可执行程序和解释器脚本，关联项目中心入口，替换服务文件并管理启停、日志、健康检查和系统自启。', category: '工作台', badge: '共享', group: 'ops' },
+  { id: 'lan-hosts', name: '局域网主机', description: '创建 SSH、Telnet、串口、FTP/FTPS、SFTP、VNC、RDP 和 DevKit 共享会话，支持内嵌远程桌面、SFTP 双栏文件传输与队列、主机发现、端口监控与网络唤醒。', category: '工作台', badge: '共享', group: 'ops' },
+  { id: 'db-workbench', name: '数据库与缓存工作台', description: '管理 Redis、SQLite、MySQL 与 PostgreSQL 连接档案，支持前缀 Key 浏览、表结构检查、只读 SQL/命令执行、结果分页与查询收藏，写操作独立授权。', category: '工作台', badge: '共享', group: 'api-data' },
+  { id: 'containers', name: '容器与 Compose 管理', description: '登记 Docker / Podman Compose 项目目录，编辑与备份编排 YAML，查看容器状态与限量日志，按授权执行启停、重建与拉取。', category: '工作台', badge: '共享', group: 'ops' },
+  { id: 'cron-jobs', name: '定时任务调度中心', description: '统一管理跨平台定时脚本与批处理任务，预览未来触发时间，支持手动触发、超时控制、执行历史留痕及四平台系统调度片段导出。', category: '工作台', badge: '共享', group: 'ops' },
+  { id: 'env-vault', name: '团队环境配置与密钥中心', description: '按项目与环境集中维护变量与密钥，支持敏感值默认掩码、授权明文查看审计、版本历史、环境差异对照与 .env / JSON 导出。', category: '工作台', badge: '共享', group: 'dev' },
+  { id: 'runbooks', name: '运维脚本库与参数化手册', description: '沉淀团队排障与巡检模板，使用 {{参数}} 表单动态生成最终命令并标注风险等级，支持授权后在主机执行并记录结果。', category: '工作台', badge: '共享', group: 'collab' },
+  { id: 'audit-release', name: '发布单与操作审计中心', description: '汇总跨模块共享与运维操作审计时间线，维护包含核查清单、关联模块与回滚预案的团队发布单。', category: '工作台', badge: '共享', group: 'dev' },
+  { id: 'net-diag', name: '网络与本机环境诊断', description: '维护可切换的多套 Hosts 方案并自动备份系统 hosts，实时查看 Windows / Linux / macOS 监听端口与占用进程并支持授权终止。', category: '工作台', badge: '共享', group: 'ops' },
 ] as const;
+
+export const sharedModuleGroups = [
+  { id: 'dev', name: '项目与研发', description: '项目入口、代码仓库、配置密钥与发布追踪', ids: ['projects', 'git', 'env-vault', 'project-todos', 'audit-release'] as const },
+  { id: 'api-data', name: '接口与数据', description: 'API 调试、接口模拟与数据库缓存查询', ids: ['http', 'mock', 'db-workbench'] as const },
+  { id: 'ops', name: '运维与基础设施', description: '应用服务、容器、定时调度、监控日志与主机网络', ids: ['jar', 'nginx', 'containers', 'cron-jobs', 'monitor', 'logs', 'lan-hosts', 'net-diag', 'relay'] as const },
+  { id: 'collab', name: '协作与文档', description: '开发手册、知识库、脚本模板与局域网传输', ids: ['dev-docs', 'knowledge', 'runbooks', 'transfer', 'file-shares', 'whiteboard'] as const },
+] as const;
+
+export type SharedModuleGroupId = typeof sharedModuleGroups[number]['id'];
+export const defaultPinnedSharedModules: readonly WorkspaceModuleId[] = ['projects', 'http', 'jar', 'logs', 'lan-hosts'];
+
+export function sharedGroupFor(id: WorkspaceModuleId) {
+  return sharedModuleGroups.find((g) => (g.ids as readonly string[]).includes(id)) ?? sharedModuleGroups[0];
+}
 
 export type WorkspaceModule = typeof workspaceModules[number];
 export type WorkspaceModuleId = WorkspaceModule['id'];
@@ -37,10 +58,23 @@ export const categories = [
   { name: '文本与匹配', key: 'text', description: '比较、匹配与清理文本', ids: [...analysisTools.filter(tool => tool.category === '文本与匹配').map(tool => tool.id), 'diff', 'regex', 'text', 'text-stats'] },
   { name: '时间与数值', key: 'utility', description: '时间、数字、子网与地理坐标的计算', ids: [...analysisTools.filter(tool => tool.category === '时间与数值').map(tool => tool.id), 'timestamp', 'radix', 'cron', 'ipv4', 'geo-coordinates'] },
   { name: '安全与标识', key: 'security', description: '摘要、权限、令牌与安全随机数', ids: [...analysisTools.filter(tool => tool.category === '安全与标识').map(tool => tool.id), 'hash', 'password', 'jwt', 'uuid', 'ulid', 'hmac', 'chmod'] },
-  { name: '颜色与设计', key: 'color', description: '取色、搭配与视觉探索', ids: [...analysisTools.filter(tool => tool.category === '颜色与设计').map(tool => tool.id), 'color-picker', 'color-convert', 'color-palette', 'color-gradient', 'color-contrast', 'color-mix', 'css-unit', 'css-flex'] },
+  { name: '颜色与设计', key: 'color', description: '取色、搭配与视觉探索', ids: [...analysisTools.filter(tool => tool.category === '颜色与设计').map(tool => tool.id), 'color-picker', 'color-convert', 'color-palette', 'color-gradient', 'color-contrast', 'color-mix', 'css-unit', 'css-flex', 'css-motion-shadow'] },
 ];
 
 export const aliases: Partial<Record<ToolId, string>> = {
+  'sqlite-inspect': 'sqlite db sqlite3 数据库 离线 表结构 查看',
+  'sql-dialect': 'sql 方言 达梦 dm8 金仓 kingbase oracle mysql postgresql 迁移 ddl',
+  'http-raw': 'http 原始报文 multipart form-data sse event-stream chunked 抓包',
+  'template-render': '模板 批量 渲染 mustache handlebars 生成 sql nginx',
+  'log-analyze': '日志 离线 分析 nginx access jsonl logfmt p95 慢接口',
+  'route-match': '路由 location nginx glob 通配符 express 路径 匹配',
+  'secret-scan': '敏感 密钥 泄露 扫描 脱敏 ak sk 私钥 身份证 手机号 secret',
+  'coord-convert': '坐标系 wgs84 gcj02 bd09 火星 百度 wkt polyline 地图',
+  snowflake: '雪花 id snowflake 64位 分布式 解析 生成',
+  'cors-csp': 'cors csp 跨域 预检 安全策略 content-security-policy',
+  'otp-debug': 'totp hotp otp 2fa mfa 动态口令 验证码 otpauth',
+  'css-motion-shadow': 'css 动效 贝塞尔 cubic-bezier 缓动 阴影 box-shadow 可视化',
+  'font-inspect': '字体 ttf otf woff woff2 字符覆盖 opentype cmap 预览',
   'mock-data': 'mock 测试 数据 随机 中文 批量 faker seed schema',
   'geo-coordinates': '地图 经纬度 坐标 度分秒 DMS GPS 圆心 半径 圆周 四方向 geographic latitude longitude WGS84 提取 清洗',
   xml: 'xml 格式化 压缩 配置 svg pom', gzip: 'gzip gunzip 压缩 解压 base64',

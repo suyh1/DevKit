@@ -33,7 +33,7 @@ export function CollaborationPage({ module, active, edit, portalActions }: PageP
       addresses[0]
     : location.origin;
   const localOnly = origin && ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(origin).hostname);
-  const target = resource && /^[a-f0-9-]{36}$/.test(resource) ? resource : undefined;
+  const target = resource && (/^[a-f0-9-]{36}$/.test(resource) || (module === 'relay' && /^(?:routing\/[a-f0-9-]{36}|gateway\/(?:\d{1,3}\.){3}\d{1,3})$/.test(resource))) ? resource : undefined;
   const href = origin && !localOnly ? new URL('/' + workspaceHash(module, target), origin).href : '';
   const qr = useMemo(() => {
     if (!invite || !href) return '';
@@ -62,7 +62,10 @@ export function CollaborationPage({ module, active, edit, portalActions }: PageP
     <section className="collab-page" data-module={module}>
       {portalActions !== undefined ? <>
         <h1 className="sr-only">{title}</h1>
-        {active && portalActions && createPortal(inviteButton, portalActions)}
+        {active && portalActions && createPortal(module === 'transfer' ? <>
+          {inviteButton}
+          <TransferLinkSettings readOnly active={active} />
+        </> : inviteButton, portalActions)}
       </> : <header className="collab-header workspace-banner">
         <div className="collab-identity">
           <span className="collab-emblem">
@@ -81,7 +84,7 @@ export function CollaborationPage({ module, active, edit, portalActions }: PageP
         {module === 'transfer' && window.devkitCollab ? (
           <div className="collab-actions">
             {inviteButton}
-            <TransferLinkSettings />
+            <TransferLinkSettings active={active} />
           </div>
         ) : inviteButton}
       </header>}

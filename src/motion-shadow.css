@@ -1,0 +1,32 @@
+.motion-shadow-workbench { display:grid; gap:14px; }
+.ms-toolbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; }
+.ms-presets { display:flex; flex-wrap:wrap; gap:6px; }
+.ms-preset-btn { padding:5px 10px; font-size:12px; min-height:30px; }
+.ms-curve-svg { width:100%; max-width:260px; height:auto; margin:0 auto; display:block; user-select:none; touch-action:none; }
+.ms-grid-box { fill:var(--soft); stroke:var(--line); stroke-width:1; rx:6; }
+.ms-diag { stroke:var(--line); stroke-dasharray:4 4; stroke-width:1; }
+.ms-handle-line { stroke:color-mix(in srgb, var(--accent) 45%, var(--muted)); stroke-width:1.5; }
+.ms-curve-path { fill:none; stroke:var(--accent); stroke-width:3; stroke-linecap:round; }
+.ms-point { cursor:grab; stroke:var(--surface); stroke-width:2.5; }
+.ms-point.p1 { fill:var(--accent); }
+.ms-point.p2 { fill:#d97706; }
+.ms-num-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px; }
+.ms-num-grid label, .ms-color-row label { display:grid; gap:4px; font-size:12px; color:var(--muted); }
+.ms-num-grid input[type="number"] { padding:6px 8px; border:1px solid var(--line); border-radius:7px; background:var(--surface); color:var(--text); font:13px var(--font-mono); }
+.ms-inline-actions { display:flex; gap:8px; flex-wrap:wrap; }
+.ms-motion-stage { display:grid; gap:14px; padding:18px; border:1px solid var(--line); border-radius:10px; background:var(--soft); }
+.ms-track { display:grid; gap:6px; }
+.ms-track small { font-size:12px; color:var(--muted); }
+.ms-rail { position:relative; height:36px; border-radius:999px; background:var(--surface); border:1px solid var(--line); padding:4px; }
+.ms-ball { width:26px; height:26px; border-radius:999px; background:var(--accent); transition-property:transform; transform:translateX(0); }
+.ms-ball.muted { background:var(--muted); opacity:.65; }
+.ms-ball.at-end { transform:translateX(calc(100cqw - 110px)); }
+.ms-layer-list { display:grid; gap:10px; max-height:360px; overflow:auto; padding-right:4px; }
+.ms-layer-card { display:grid; gap:8px; padding:10px 12px; border:1px solid var(--line); border-radius:9px; background:var(--soft); }
+.ms-layer-head { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; }
+.ms-check { display:inline-flex; align-items:center; gap:6px; color:var(--muted); font-size:12px; margin-left:auto; }
+.ms-color-row { display:grid; grid-template-columns:auto 1fr; gap:12px; align-items:center; }
+.ms-shadow-stage { display:grid; place-items:center; min-height:220px; padding:32px; border:1px solid var(--line); border-radius:10px; background:var(--soft); }
+.ms-shadow-card { width:min(100%, 240px); padding:26px 20px; background:var(--surface); border:1px solid color-mix(in srgb, var(--line) 65%, transparent); text-align:center; display:grid; gap:6px; }
+.ms-shadow-card strong { font-size:15px; }
+.ms-shadow-card small { font-size:12px; color:var(--muted); }

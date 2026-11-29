@@ -15,12 +15,18 @@ const examples: Partial<Record<ToolId, string>> = {
   'favicon-kit': 'icon.png', 'file-signature': 'sample.bin', 'jar-inspect': 'service.jar',
   'parquet-view': 'users.pq', 'excel-inspect': 'report.xlsx', 'cert-inspect': 'root.der',
   'zip-inventory': 'archive.zip',
+  'sqlite-inspect': 'app.sqlite', 'font-inspect': 'Inter.woff2',
+  'css-motion-shadow': 'transition: transform 280ms cubic-bezier(0.22, 0.82, 0.23, 1);',
+  'template-render': 'upstream {{name}} { server {{host}}; }',
+  'otp-debug': 'otpauth://totp/DevKit:demo@example.com?secret=JBSWY3DPEHPK3PXP&issuer=DevKit',
 };
 const workspaces: Record<WorkspaceModuleId, string> = {
   logs: '[WARN] cache unavailable', http: 'GET /hello HTTP/1.1', monitor: 'tcp://localhost:8080',
   'dev-docs': 'df -h', git: 'git status', projects: '{"format":"devkit-project-center"}', knowledge: '# 交接记录', 'project-todos': '- [ ] 核对订单',
   'file-shares': 'D:\\资料\\年度报告', transfer: 'report.xlsx', mock: '{"type":"object","properties":{}}',
   relay: 'B 通过 A 访问 C', whiteboard: '设计稿.png', nginx: 'server { listen 80; }', jar: 'java -jar app.jar', 'lan-hosts': 'ssh dev@server',
+  'db-workbench': 'app.sqlite', containers: 'docker compose up -d', 'cron-jobs': '*/15 * * * *',
+  'env-vault': 'APP_PORT=8080', runbooks: '运维脚本', 'audit-release': '发布单', 'net-diag': '127.0.0.1 api.dev.local',
 };
 
 describe('总览匹配清单', () => {

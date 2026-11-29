@@ -11,7 +11,7 @@ type Snapshot = { a:string; local?:boolean; profile?:string; links:{ address:str
 type Profiles = { profiles:{ id:string; label:string }[] };
 const prefixes = (text:string) => [...new Set(text.trim().split(/[\s,，]+/).filter(Boolean))];
 
-export default function GatewayWorkspace({ initial }: { initial:string }) {
+export default function GatewayWorkspace({ active, initial }: { active: boolean; initial:string }) {
   const desktop = !!window.devkitCollab;
   const access = remoteAccess()?.services?.relay;
   const canRead = desktop || access?.control && access.edit;
@@ -22,13 +22,22 @@ export default function GatewayWorkspace({ initial }: { initial:string }) {
   const [localB,setLocalB] = useState(''), [localC,setLocalC] = useState('');
   const [client,setClient] = useState(''), [enrollClient,setEnrollClient] = useState(false);
   const read = useOperation(), save = useOperation();
-  const deployment = useLive(desktop,useCallback(() => collab<Deployment>('relay','gateway-status'),[]),1000);
+  const deployment = useLive(desktop && active,useCallback(() => collab<Deployment>('relay','gateway-status'),[]),1000);
   const current = deployment.value;
   const locked = !!current && !['idle','restored'].includes(current.phase);
+  function validatedPort() {
+    const trimmed = port.trim();
+    if (!trimmed) return 51820;
+    const value = Number(trimmed);
+    if (!Number.isInteger(value) || value < 1 || value > 65535) throw Error('A 的 UDP 端口须为 1 至 65535 的整数。');
+    return value;
+  }
   async function start(clientProfile?:string) {
     if (!snapshot) return;
-    await collab('relay','gateway-start',{ a:snapshot.a, profile:snapshot.profile, client:client.trim(), clientProfile,
-      mode, networks:prefixes(targets), localNetworks:prefixes(localB), port:Number(port) });
+    const payload = mode === 'direct'
+      ? { a:snapshot.a, profile:snapshot.profile, client:client.trim(), clientProfile, mode, networks:prefixes(targets) }
+      : { a:snapshot.a, profile:snapshot.profile, client:client.trim(), clientProfile, mode, networks:prefixes(targets), localNetworks:prefixes(localB), port:validatedPort() };
+    await collab('relay','gateway-start', payload);
     await deployment.refresh();
   }
   async function deploy() {
@@ -79,18 +88,20 @@ export default function GatewayWorkspace({ initial }: { initial:string }) {
       <p>{mode === 'tunnel' ? 'DevKit 会准备 WireGuard、配置两端并验证握手。' : mode === 'direct' ?
         'DevKit 在 A 开启转发并为访问设备添加路由。目标侧需要有回程路由。' : 'DevKit 根据访问设备到 A 的路由选择直连或 WireGuard 隧道。'}</p>
       {desktop && mode !== 'auto' && <button disabled={save.busy || !networks.length || locked} onClick={() => void save.run(() =>
-        collab<string>('relay','exportgateway',{ ...snapshot, mode, networks, discovered:snapshot.networks, port:Number(port), local:{ B:prefixes(localB), C:prefixes(localC) } })
+        collab<string>('relay','exportgateway',{ ...snapshot, mode, networks, discovered:snapshot.networks, ...(mode === 'tunnel' ? { port:validatedPort(), local:{ B:prefixes(localB), C:prefixes(localC) } } : {}) })
       )}>{mode === 'direct' ? '导出网关路由' : '导出 A、B、C 隧道配置'}</button>}
       {!desktop && <p className="relay-note">在 DevKit 桌面端可一键接入和取消部署。</p>}
       {save.message && <p role="status">{save.message}</p>}
-      {mode !== 'tunnel' ? <details><summary>A 的直连地址（{snapshot.links.length}）</summary>
-        <ul className="gateway-links" tabIndex={0}>{snapshot.links.map(l => <li key={l.address + '/' + l.network}><code>{l.network}</code> 经 <code>{l.address}</code></li>)}</ul></details>
-      : <><small>每次导出会生成一套新密钥。整包由管理员保管，每台设备只领取自己的目录。</small>
-        <details><summary>UDP 端口与客户端本地网段</summary>
-          <label>A 的 UDP 端口<input disabled={locked || save.busy} type="number" min={1} max={65535} value={port} onChange={e => { setPort(e.target.value); save.clear(); }}/></label>
+      {mode !== 'tunnel' && <details><summary>A 的直连地址（{snapshot.links.length}）</summary>
+        <ul className="gateway-links" tabIndex={0}>{snapshot.links.map(l => <li key={l.address + '/' + l.network}><code>{l.network}</code> 经 <code>{l.address}</code></li>)}</ul></details>}
+      {mode !== 'direct' && <>
+        {mode === 'tunnel' && <small>每次导出会生成一套新密钥。整包由管理员保管，每台设备只领取自己的目录。</small>}
+        <details><summary>{mode === 'auto' ? '隧道选项（需要三层隧道时生效）' : 'UDP 端口与客户端本地网段'}</summary>
+          <label>A 的 UDP 端口<input disabled={locked || save.busy} type="number" min={1} max={65535} placeholder="默认 51820" value={port} onChange={e => { setPort(e.target.value); save.clear(); }}/></label>
           <p>如果客户端也直连目的网段，在下方填写要沿用本地连接的前缀。多个前缀用空格分隔。</p>
-          {([['B',localB,setLocalB],['C',localC,setLocalC]] as const).map(([role,value,set]) => <label key={role}>{role} 本地优先的网段<input value={value} disabled={locked || save.busy} placeholder="可选，例如 192.168.10.0/24" onChange={e => { set(e.target.value); save.clear(); }}/></label>)}
-        </details></>}
+          {(mode === 'tunnel' ? ([['B',localB,setLocalB],['C',localC,setLocalC]] as const) : ([['B',localB,setLocalB]] as const)).map(([role,value,set]) => <label key={role}>{mode === 'auto' ? '访问端本地优先的网段' : role + ' 本地优先的网段'}<input value={value} disabled={locked || save.busy} placeholder="可选，例如 192.168.10.0/24" onChange={e => { set(e.target.value); save.clear(); }}/></label>)}
+        </details>
+      </>}
     </section><section><h3>目的网段（{networks.length}）</h3>
       <label>IPv4 前缀，每行一个<textarea spellCheck={false} value={targets} readOnly={!desktop || locked || save.busy} rows={Math.min(8, Math.max(3, networks.length))}
         onChange={e => { setTargets(e.target.value); save.clear(); }}/></label>

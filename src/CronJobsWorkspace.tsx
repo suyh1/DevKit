@@ -1,0 +1,202 @@
+import { useCallback, useEffect, useState } from 'react';
+import { CalendarClock, Code2, Copy, FolderOpen, Play, Plus, Power, RefreshCw, Trash2 } from 'lucide-react';
+import SegmentedControl from './SegmentedControl';
+import { MotionButton } from './Motion';
+import { Modal } from './project-components';
+import Skeleton from './Skeleton';
+import { copyText } from './motion-primitives';
+import { isOpsDesktop, opsRequest } from './ops-api';
+import './ops-workspaces.css';
+
+type CronJob = {
+  id: string; name: string; schedule: string; timezone: string; command: string; cwd: string;
+  project: string; timeoutSec: number; enabled: boolean; running: boolean; nextRunAt: string; lastRunAt: string; lastStatus: string;
+};
+type RunRecord = { id: string; jobId: string; jobName: string; trigger: string; startedAt: string; status: string; exitCode: number | null; durationMs: number; output: string };
+
+const emptyJob = { id: '', name: '', schedule: '0 2 * * *', timezone: 'Asia/Shanghai', command: '', cwd: '', project: '', timeoutSec: 60, enabled: false };
+
+export default function CronJobsWorkspace({ active, canEdit = true, canControl = true }: { active: boolean; canEdit?: boolean; canControl?: boolean }) {
+  const [tab, setTab] = useState<'jobs' | 'history'>('jobs');
+  const [jobs, setJobs] = useState<CronJob[]>([]);
+  const [history, setHistory] = useState<RunRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [editing, setEditing] = useState<typeof emptyJob | null>(null);
+  const [previewRuns, setPreviewRuns] = useState<string[]>([]);
+  const [snippets, setSnippets] = useState<Record<string, string> | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await opsRequest<{ jobs: CronJob[]; history: RunRecord[] }>('cron-jobs', 'get');
+      setJobs(data.jobs); setHistory(data.history); setError('');
+    } catch (e) { setError((e as Error).message); }
+    finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { if (active) void load(); }, [active, load]);
+
+  async function previewCron(schedule: string, timezone: string) {
+    try {
+      const res = await opsRequest<{ nextRuns: string[] }>('cron-jobs', 'preview', { schedule, timezone });
+      setPreviewRuns(res.nextRuns);
+      setError('');
+    } catch (e) { setPreviewRuns([]); setError((e as Error).message); }
+  }
+
+  async function saveJob() {
+    if (!editing) return;
+    setBusy(true); setError('');
+    try {
+      const res = await opsRequest<{ jobs: CronJob[]; history: RunRecord[] }>('cron-jobs', 'upsert', editing);
+      setJobs(res.jobs); setHistory(res.history); setEditing(null); setPreviewRuns([]);
+      setNotice('定时任务已保存。');
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function toggleJob(id: string) {
+    setBusy(true); setError('');
+    try {
+      const res = await opsRequest<{ jobs: CronJob[]; history: RunRecord[] }>('cron-jobs', 'toggle', { id });
+      setJobs(res.jobs); setHistory(res.history);
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function runNow(id: string) {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const res = await opsRequest<{ record: RunRecord; jobs: CronJob[]; history: RunRecord[] }>('cron-jobs', 'run-now', { id });
+      setJobs(res.jobs); setHistory(res.history);
+      setNotice(`任务「${res.record.jobName}」执行结束（${res.record.status}，耗时 ${res.record.durationMs} ms）`);
+      setTab('history');
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <section className="ops-workspace">
+      <header className="ops-header workspace-banner">
+        <div className="ops-title-group">
+          <span className="tool-icon"><CalendarClock size={20} /></span>
+          <div>
+            <h1>定时任务调度中心</h1>
+            <p>跨平台内置 Cron 调度器、手动触发、执行历史留痕及 Linux / Windows / macOS 定时片段导出</p>
+          </div>
+        </div>
+        <div className="ops-header-actions">
+          <button className="secondary-button" onClick={() => void load()} disabled={busy}><RefreshCw size={14} />刷新</button>
+          {canEdit && <MotionButton className="run-button" onClick={() => { setEditing({ ...emptyJob }); setPreviewRuns([]); }}><Plus size={14} />新建定时任务</MotionButton>}
+        </div>
+      </header>
+
+      {error && <div className="ops-banner-note" data-tone="error" role="alert">{error}</div>}
+      {notice && <div className="ops-banner-note" role="status">{notice}</div>}
+
+      <SegmentedControl label="定时调度视图" value={tab}
+        options={[{ value: 'jobs', label: `调度任务 (${jobs.length})` }, { value: 'history', label: `执行历史 (${history.length})` }]}
+        onChange={(v) => setTab(v as 'jobs' | 'history')} />
+
+      {loading ? <Skeleton kind="list" label="加载定时任务" /> : tab === 'jobs' ? (
+        <div className="ops-card">
+          {jobs.length ? (
+            <div className="ops-table-wrap">
+              <table className="ops-table">
+                <thead><tr><th>任务名称</th><th>Cron 计划</th><th>命令</th><th>状态</th><th>下次执行</th><th>操作</th></tr></thead>
+                <tbody>
+                  {jobs.map((job) => (
+                    <tr key={job.id}>
+                      <td><strong>{job.name}</strong>{job.project && <div><span className="ops-badge">{job.project}</span></div>}</td>
+                      <td><code>{job.schedule}</code>{job.timezone && <div><small style={{ color: 'var(--muted)' }}>{job.timezone}</small></div>}</td>
+                      <td><code>{job.command.slice(0, 64)}</code></td>
+                      <td>
+                        <span className="ops-badge" data-tone={job.enabled ? 'ok' : undefined}>{job.enabled ? '调度中' : '已暂停'}</span>{' '}
+                        {job.lastStatus !== 'idle' && <span className="ops-badge" data-tone={job.lastStatus === 'success' ? 'ok' : 'danger'}>{job.lastStatus}</span>}
+                      </td>
+                      <td><small>{job.nextRunAt ? new Date(job.nextRunAt).toLocaleString('zh-CN', { hour12: false }) : '-'}</small></td>
+                      <td>
+                        <div className="ops-row-actions">
+                          {canControl && <button className="text-button" disabled={busy} onClick={() => void toggleJob(job.id)}><Power size={13} />{job.enabled ? '暂停' : '启用'}</button>}
+                          {canControl && <button className="text-button" disabled={busy || job.running} onClick={() => void runNow(job.id)}><Play size={13} />立即执行</button>}
+                          <button className="text-button" onClick={() => void opsRequest<Record<string, string>>('cron-jobs', 'snippet', { id: job.id }).then(setSnippets)}><Code2 size={13} />系统片段</button>
+                          {canEdit && <button className="text-button" onClick={() => { setEditing({ ...job }); setPreviewRuns([]); }}>编辑</button>}
+                          {canEdit && <button className="text-button" onClick={() => void opsRequest<{ jobs: CronJob[]; history: RunRecord[] }>('cron-jobs', 'remove', { id: job.id }).then((r) => { setJobs(r.jobs); setHistory(r.history); })}><Trash2 size={13} />删除</button>}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : <div className="ops-empty">尚未创建定时任务，点击右上角「新建定时任务」开始。</div>}
+        </div>
+      ) : (
+        <div className="ops-card">
+          {history.length ? (
+            <div className="ops-list">
+              {history.map((rec) => (
+                <details key={rec.id} className="ops-list-item">
+                  <summary style={{ cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <span><strong>{rec.jobName}</strong> · <small>{new Date(rec.startedAt).toLocaleString('zh-CN', { hour12: false })}</small></span>
+                    <span className="ops-row-actions">
+                      <span className="ops-badge">{rec.trigger === 'manual' ? '手动' : '定时'}</span>
+                      <span className="ops-badge" data-tone={rec.status === 'success' ? 'ok' : rec.status === 'running' ? 'accent' : 'danger'}>{rec.status} ({rec.durationMs}ms, exit {rec.exitCode ?? '-'})</span>
+                    </span>
+                  </summary>
+                  <pre className="ops-pre" style={{ marginTop: 8 }}>{rec.output || '(无输出)'}</pre>
+                </details>
+              ))}
+            </div>
+          ) : <div className="ops-empty">暂无执行历史记录。</div>}
+        </div>
+      )}
+
+      {editing && (
+        <Modal title={editing.id ? '编辑定时任务' : '新建定时任务'} closeLabel="关闭" close={() => setEditing(null)} wide>
+          <div className="ops-form-grid">
+            <label className="ops-field">任务名称<input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="例如：每日数据库逻辑备份" /></label>
+            <label className="ops-field">关联项目<input value={editing.project} onChange={(e) => setEditing({ ...editing, project: e.target.value })} /></label>
+            <label className="ops-field">Cron 表达式 (5 或 6 字段)
+              <div className="ops-row-actions">
+                <input style={{ flex: 1 }} value={editing.schedule} onChange={(e) => setEditing({ ...editing, schedule: e.target.value })} />
+                <button type="button" className="secondary-button" onClick={() => void previewCron(editing.schedule, editing.timezone)}>预览触发</button>
+              </div>
+            </label>
+            <label className="ops-field">IANA 时区<input value={editing.timezone} onChange={(e) => setEditing({ ...editing, timezone: e.target.value })} placeholder="Asia/Shanghai" /></label>
+            <label className="ops-field full">执行命令（Windows 使用 PowerShell，Linux/macOS 使用 /bin/sh）<textarea value={editing.command} onChange={(e) => setEditing({ ...editing, command: e.target.value })} /></label>
+            <label className="ops-field">工作目录（可选）
+              <div className="ops-row-actions">
+                <input style={{ flex: 1 }} value={editing.cwd} onChange={(e) => setEditing({ ...editing, cwd: e.target.value })} />
+                {isOpsDesktop() && <button type="button" className="secondary-button" onClick={() => void opsRequest<string>('cron-jobs', 'pick-cwd').then((p) => { if (p) setEditing((old) => old && { ...old, cwd: p }); })}><FolderOpen size={14} /></button>}
+              </div>
+            </label>
+            <label className="ops-field">超时上限（秒，5–600）<input type="number" min="5" max="600" value={editing.timeoutSec} onChange={(e) => setEditing({ ...editing, timeoutSec: Number(e.target.value) })} /></label>
+            {canControl && <label className="ops-check-row full"><input type="checkbox" className="form-check" checked={editing.enabled} onChange={(e) => setEditing({ ...editing, enabled: e.target.checked })} /><span>保存后立即启用定时调度</span></label>}
+          </div>
+          {previewRuns.length > 0 && (
+            <pre className="ops-pre">未来 6 次触发预览：\n{previewRuns.map((t) => new Date(t).toLocaleString('zh-CN', { hour12: false })).join('\n')}</pre>
+          )}
+          <footer>
+            <button className="secondary-button" onClick={() => setEditing(null)}>取消</button>
+            <MotionButton className="run-button" busy={busy} onClick={() => void saveJob()}>保存任务</MotionButton>
+          </footer>
+        </Modal>
+      )}
+
+      {snippets && (
+        <Modal title="四平台系统级定时任务片段" closeLabel="关闭" close={() => setSnippets(null)} wide>
+          {Object.entries({ linuxCron: 'Linux / macOS crontab', systemdTimer: 'Linux systemd Service', windowsSchtasks: 'Windows 任务计划 (schtasks)', macosLaunchd: 'macOS LaunchAgent plist' }).map(([k, label]) => (
+            <div key={k} style={{ display: 'grid', gap: 6 }}>
+              <div className="ops-toolbar"><strong>{label}</strong><button className="secondary-button" onClick={() => void copyText(snippets[k] || '')}><Copy size={13} />复制</button></div>
+              <pre className="ops-pre">{snippets[k]}</pre>
+            </div>
+          ))}
+        </Modal>
+      )}
+    </section>
+  );
+}

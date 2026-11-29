@@ -32,6 +32,10 @@ let monitorManager, monitorError = '';
 let logCenter;
 let httpClient;
 let apiWorkspace, apiWorkspaceError = '';
+let dbWorkbench, dbWorkbenchError = '';
+let containersManager, containersError = '';
+let cronManager, cronError = '';
+let opsHub, opsHubError = '';
 let closeAllowed = false, reloadAllowed = false, closeIntent = false, pendingUnload = null;
 const desktopPreferences = require('./desktop-preferences.cjs').createDesktopPreferences(path.join(app.getPath('userData'), 'desktop-settings.json'));
 let tray, choosingClose = false, quitRequested = false, rememberQuit = false;
@@ -216,7 +220,15 @@ app.whenReady().then(async () => {
         transferLinks = await createTransferLinks(projectStorage.directory, path.join(__dirname, 'dist'), collab);
       } catch (error) { transferLinksError = error.message; }
     }
-    projectHost = await createProjectHost(projectStore, path.join(__dirname, 'dist'), { git: () => gitWorkspace, nginx: () => nginxManager, library: () => apiWorkspace, jar: () => jarManager, monitor: () => monitorManager, logs: () => logCenter, lan: () => lan, fileShares: () => fileShares, projectTodos: () => projectTodos, knowledge: () => knowledge, 'dev-docs': () => developmentDocs, collab: () => collab });
+    try { dbWorkbench = await (await import('./server/db-workbench.mjs')).createDbWorkbench(projectStorage.directory); }
+    catch (error) { dbWorkbenchError = error.message; }
+    try { containersManager = await (await import('./server/containers-manager.mjs')).createContainersManager(projectStorage.directory); }
+    catch (error) { containersError = error.message; }
+    try { cronManager = await (await import('./server/cron-manager.mjs')).createCronManager(projectStorage.directory); }
+    catch (error) { cronError = error.message; }
+    try { opsHub = await (await import('./server/ops-hub.mjs')).createOpsHub(projectStorage.directory); }
+    catch (error) { opsHubError = error.message; }
+    projectHost = await createProjectHost(projectStore, path.join(__dirname, 'dist'), { git: () => gitWorkspace, nginx: () => nginxManager, library: () => apiWorkspace, jar: () => jarManager, monitor: () => monitorManager, logs: () => logCenter, lan: () => lan, fileShares: () => fileShares, projectTodos: () => projectTodos, knowledge: () => knowledge, 'dev-docs': () => developmentDocs, collab: () => collab, transferLinks: () => transferLinks, dbWorkbench: () => dbWorkbench, containers: () => containersManager, cronJobs: () => cronManager, opsHub: () => opsHub });
     const sharing = await projectStore.settings();
     if (sharing.autoStart) {
       try { await projectHost.start(sharing); }
@@ -536,6 +548,37 @@ app.whenReady().then(async () => {
     try { return { data: await logCenter.request(action, value) }; }
     catch (error) { return { error: error.message || '日志读取失败。' }; }
   });
+  ipcMain.handle('devkit:ops', async (event, module, action, value) => {
+    if (!trustedDesktop(event)) throw new Error('拒绝未知页面的运维工作台请求。');
+    try {
+      if (module === 'db-workbench' && action === 'pick-sqlite') {
+        const result = await dialog.showOpenDialog(window, { title: '选择 SQLite 数据库文件', properties: ['openFile'], filters: [{ name: 'SQLite 数据库', extensions: ['sqlite', 'sqlite3', 'db', 'db3'] }] });
+        return { data: result.canceled ? '' : result.filePaths[0] || '' };
+      }
+      if (module === 'containers' && action === 'pick-directory') {
+        const result = await dialog.showOpenDialog(window, { title: '选择 Compose 项目目录', properties: ['openDirectory'] });
+        return { data: result.canceled ? '' : result.filePaths[0] || '' };
+      }
+      if (module === 'cron-jobs' && action === 'pick-cwd') {
+        const result = await dialog.showOpenDialog(window, { title: '选择任务工作目录', properties: ['openDirectory'] });
+        return { data: result.canceled ? '' : result.filePaths[0] || '' };
+      }
+      if (module === 'db-workbench') {
+        if (!dbWorkbench) throw new Error(dbWorkbenchError || '数据库工作台尚未准备好。');
+        return { data: await dbWorkbench.request(action, value) };
+      }
+      if (module === 'containers') {
+        if (!containersManager) throw new Error(containersError || '容器管理尚未准备好。');
+        return { data: await containersManager.request(action, value) };
+      }
+      if (module === 'cron-jobs') {
+        if (!cronManager) throw new Error(cronError || '定时任务调度中心尚未准备好。');
+        return { data: await cronManager.request(action, value) };
+      }
+      if (!opsHub) throw new Error(opsHubError || '运维协作工作台尚未准备好。');
+      return { data: await opsHub.request(module, action, value, { actor: '本机' }) };
+    } catch (error) { return { error: error.message || '操作失败。', status: error.status }; }
+  });
   ipcMain.handle('devkit:desktop-settings', (event, action, value) => {
     if (!trustedDesktop(event)) throw new Error('拒绝未知页面的桌面设置请求。');
     if (action === 'get') return desktopPreferences.get();
@@ -570,6 +613,6 @@ app.on('before-quit', event => {
   if (window && !window.isDestroyed() && !closeAllowed) { event.preventDefault(); requestQuit(); return; }
   if ((!projectStore && !nginxManager && !apiWorkspace && !jarManager && !monitorManager) || closing) return;
   event.preventDefault(); closing = true;
-  (async () => { try { await projectHost?.stop(); await transferLinks?.close(); await collab?.close(); await fileShares?.close(); await projectTodos?.close(); await knowledge?.close(); await developmentDocs?.close(); lan?.close(); await monitorManager?.close(); await projectStore?.close(); await nginxManager?.close(); await jarManager?.close(); await apiWorkspace?.close(); } finally { app.quit(); } })().catch(() => app.exit(1));
+  (async () => { try { await projectHost?.stop(); await transferLinks?.close(); await collab?.close(); await gatewayDeployment?.then(service => service.settled()).catch(() => {}); await dbWorkbench?.close(); await containersManager?.close(); await cronManager?.close(); await opsHub?.close(); await fileShares?.close(); await projectTodos?.close(); await knowledge?.close(); await developmentDocs?.close(); lan?.close(); await monitorManager?.close(); await projectStore?.close(); await nginxManager?.close(); await jarManager?.close(); await apiWorkspace?.close(); } finally { app.quit(); } })().catch(() => app.exit(1));
 });
 app.on('will-quit', () => tray?.destroy());

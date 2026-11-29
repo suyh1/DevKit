@@ -11,9 +11,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { SunMoon, LogOut, Copy, Download, Menu, X, Search, ListOrdered, ChevronRight, Info, Code2, Eye, EyeOff, Server } from "lucide-react";
+import { SunMoon, LogOut, Copy, Download, Menu, X, Search, ListOrdered, ChevronRight, Info, Code2, Eye, EyeOff, Server, Pin, Clock3 } from "lucide-react";
 import { workspaceModuleNav } from './ui';
-import { normalizeSharedModuleOrder, workspaceModules } from './catalog';
+import { defaultPinnedSharedModules, normalizeSharedModuleOrder, sharedGroupFor, sharedModuleGroups, workspaceModules } from './catalog';
 import { WorkspaceFeedback } from './related-workspaces';
 import SharedWorkspaceOrder from './SharedWorkspaceOrder';
 import CommandPalette from './CommandPalette';
@@ -31,6 +31,13 @@ import MonitorCenter from './MonitorCenter';
 import LogCenter from './LogCenter';
 import LanHosts from './LanHosts';
 import HttpWorkbench from "./HttpWorkbench";
+import DbWorkbench from './DbWorkbench';
+import ContainersWorkspace from './ContainersWorkspace';
+import CronJobsWorkspace from './CronJobsWorkspace';
+import EnvVaultWorkspace from './EnvVaultWorkspace';
+import RunbooksWorkspace from './RunbooksWorkspace';
+import AuditReleaseWorkspace from './AuditReleaseWorkspace';
+import NetDiagWorkspace from './NetDiagWorkspace';
 import { useConfirmation, useResetOverlays } from "./Confirmation";
 import { projectRequest } from "./project-api";
 import type { Session } from "./project-api";
@@ -45,7 +52,7 @@ import { saveText } from "./files";
 import { DisplayModeProvider } from './DisplayMode';
 import type { DisplayMode } from './DisplayMode';
 
-const portalOrder = ['projects', 'git', 'knowledge', 'dev-docs', 'project-todos', 'file-shares', 'nginx', 'http', 'jar', 'monitor', 'logs', 'lan-hosts', 'transfer', 'mock', 'whiteboard', 'relay'] as const satisfies readonly Page[];
+const portalOrder = ['projects', 'git', 'env-vault', 'project-todos', 'audit-release', 'http', 'mock', 'db-workbench', 'jar', 'nginx', 'containers', 'cron-jobs', 'monitor', 'logs', 'lan-hosts', 'net-diag', 'relay', 'dev-docs', 'knowledge', 'runbooks', 'transfer', 'file-shares', 'whiteboard'] as const satisfies readonly Page[];
 const modules = portalOrder.map(id => workspaceModules.find(item => item.id === id)!);
 type Page = keyof SharingServices;
 type Theme = "system" | "light" | "dark";
@@ -253,6 +260,15 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
       return normalizeSharedModuleOrder(saved, portalOrder);
     } catch { return [...portalOrder]; }
   });
+  const [pinned, setPinned] = useState<Page[]>(() => {
+    try {
+      const saved: unknown = JSON.parse(preference('devkit:portal-pinned', 'null'));
+      if (Array.isArray(saved)) return [...new Set(saved.filter((id): id is Page => portalOrder.includes(id as Page)))].slice(0, 10);
+    } catch { /* fallback */ }
+    return [...defaultPinnedSharedModules];
+  });
+  const [navView, setNavView] = useState<'grouped' | 'custom'>(() => preference('devkit:portal-nav-view', 'grouped') === 'custom' ? 'custom' : 'grouped');
+  const [recentPages, setRecentPages] = useState<Page[]>([]);
   const orderedModules = order.map(id => modules.find(module => module.id === id)!);
   const [orderTrigger, setOrderTrigger] = useState<HTMLButtonElement | null>(null);
   const [collaborationActions, setCollaborationActions] = useState<HTMLDivElement | null>(null);
@@ -310,9 +326,23 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     if (content.current) positions.current[page] = content.current.scrollTop;
     if (push && location.hash !== workspaceHash(next)) location.hash = workspaceHash(next);
     setPage(next);
+    setRecentPages(old => [next, ...old.filter(id => id !== next)].slice(0, 6));
     remember("devkit:portal-page", next);
     setNotice("");
     setMessage("");
+  }
+  function togglePin(id: Page) {
+    setPinned(old => {
+      const exists = old.includes(id);
+      if (!exists && old.length >= 10) { setNotice('最多置顶 10 个常用共享栏目。'); return old; }
+      const next = exists ? old.filter(item => item !== id) : [...old, id];
+      remember('devkit:portal-pinned', JSON.stringify(next));
+      return next;
+    });
+  }
+  function changeNavView(next: 'grouped' | 'custom') {
+    setNavView(next);
+    remember('devkit:portal-nav-view', next);
   }
   useLayoutEffect(() => {
     if (scrollRoot) scrollRoot.scrollTop = positions.current[page] || 0;
@@ -479,13 +509,19 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     : [
         page === 'git' ? '按仓库授权' : ('edit' in active && active.edit)
           ? "可编辑"
-          : { 'dev-docs': '开发文档只读', knowledge: '文档只读', projects: "项目只读", 'project-todos': '清单只读', 'file-shares': '可下载', transfer: '可复制和下载', mock: '可查看接口', relay: '可查看转发规则', whiteboard: '可查看和导出', nginx: "配置只读", http: "接口定义只读", jar: '实例设置只读', monitor: '监控只读', logs: '日志只读', 'lan-hosts': '主机清单只读' }[
+          : { 'dev-docs': '开发文档只读', knowledge: '文档只读', projects: "项目只读", 'project-todos': '清单只读', 'file-shares': '可下载', transfer: '可复制和下载', mock: '可查看接口', relay: '可查看转发规则', whiteboard: '可查看和导出', nginx: "配置只读", http: "接口定义只读", jar: '实例设置只读', monitor: '监控只读', logs: '日志只读', 'lan-hosts': '主机清单只读', 'db-workbench': '连接档案只读', containers: '容器与编排只读', 'cron-jobs': '定时任务只读', 'env-vault': '环境配置只读', runbooks: '脚本模板只读', 'audit-release': '发布与审计只读', 'net-diag': '网络诊断只读' }[
               page
             ],
         page === "relay" && services.relay.control ? "可检测和启停转发" : "",
         page === "nginx" && services.nginx.control ? "可管理运行" : "",
         page === 'jar' && services.jar.control ? (services.logs.enabled && services.logs.jar ? '可管理运行与控制台输入' : '可管理运行') : '',
         page === 'monitor' && services.monitor.control ? '可启停与立即检测' : '',
+        page === 'db-workbench' && services['db-workbench'].query ? (services['db-workbench'].write ? '可读写查询' : '可只读查询') : '',
+        page === 'containers' && services.containers.control ? '可控制容器与编排' : '',
+        page === 'cron-jobs' && services['cron-jobs'].control ? '可启停与手动触发' : '',
+        page === 'env-vault' && services['env-vault'].reveal ? '可查看明文密钥' : '',
+        page === 'runbooks' && services.runbooks.run ? '可在主机执行脚本' : '',
+        page === 'net-diag' && services['net-diag'].control ? '可应用 Hosts 与终止进程' : '',
         page === 'lan-hosts' && services['lan-hosts'].terminal ? '可使用 SSH / Telnet 终端' : '',
         page === 'lan-hosts' && services['lan-hosts'].rdp ? '可连接远程桌面' : '',
         page === 'lan-hosts' && services['lan-hosts'].files ? '可用 SFTP' : '',
@@ -544,10 +580,28 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
       <header className="portal-bar" ref={bar}>
         {session?.authenticated && <button className="portal-menu-button secondary-button" aria-label="打开共享导航" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}><Menu size={18} /></button>}
         {session?.authenticated ? (
-          <div className="portal-current">
-            <strong>{modules.find(item => item.id === page)?.name || '共享工作台'}</strong>
-            <small><span title={summary}>{summary}</span>{session.visitor && <span title={session.visitor}>{session.visitor}</span>}</small>
-          </div>
+          <>
+            <div className="portal-current">
+              <strong><span className="portal-group-crumb">{sharedGroupFor(page).name}</span>{modules.find(item => item.id === page)?.name || '共享工作台'}</strong>
+              <small><span title={summary}>{summary}</span>{session.visitor && <span title={session.visitor}>{session.visitor}</span>}</small>
+            </div>
+            {available.length > 1 && (() => {
+              const quickPinned = pinned
+                .map(id => available.find(m => m.id === id))
+                .filter((m): m is typeof available[number] => !!m)
+                .slice(0, 5);
+              return quickPinned.length > 0 ? (
+                <nav className="portal-pinned-bar" aria-label="常用置顶快捷切换">
+                  {quickPinned.map(item => {
+                    const { Icon } = workspaceModuleNav[item.id];
+                    return <button key={item.id} aria-current={page === item.id ? 'page' : undefined} title={`${item.name}（常用置顶）`} onClick={() => navigate(item.id)}>
+                      <Icon size={14} aria-hidden="true" /><span>{item.name}</span>
+                    </button>;
+                  })}
+                </nav>
+              ) : null;
+            })()}
+          </>
         ) : (
           <div className="portal-login-brand">
             <span className="brand-mark"><Code2 size={22} aria-hidden="true" /></span>
@@ -573,15 +627,19 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
       {aboutOpen && <PortalAbout close={() => setAboutOpen(false)} />}
       {session?.authenticated && <CommandPalette key={`search-${workspaceEpoch}`} open={searchOpen} onClose={() => setSearchOpen(false)} pages={available.map(item => item.id)} />}
       {session?.authenticated && <>
-        <aside className="portal-sidebar"><div className="portal-nav-heading"><span className="portal-nav-caption">共享工作台</span>{sortAction}</div><PortalNavigation modules={available} page={page} navigate={navigate} /><p>共享主机 <strong>{location.host}</strong></p></aside>
-        <NavigationSheet open={drawerOpen} close={() => setDrawerOpen(false)}><header><strong>共享工作台</strong>{sortAction}<button className="secondary-button" aria-label="关闭共享导航" onClick={() => setDrawerOpen(false)}><X size={18} /></button></header><PortalNavigation modules={available} page={page} navigate={navigate} /></NavigationSheet>
-        {orderTrigger && <SharedWorkspaceOrder modules={available} defaultModules={modules.filter(item => services[item.id].enabled)}
+        <aside className="portal-sidebar"><div className="portal-nav-heading"><span className="portal-nav-caption">共享工作台 ({available.length})</span>{sortAction}</div><PortalNavigation modules={available} page={page} navigate={navigate} pinned={pinned} recent={recentPages} view={navView} onViewChange={changeNavView} onTogglePin={togglePin} onManageOrder={event => setOrderTrigger(event.currentTarget)} /><p>共享主机 <strong>{location.host}</strong></p></aside>
+        <NavigationSheet open={drawerOpen} close={() => setDrawerOpen(false)}><header><strong>共享工作台 ({available.length})</strong>{sortAction}<button className="secondary-button" aria-label="关闭共享导航" onClick={() => setDrawerOpen(false)}><X size={18} /></button></header><PortalNavigation modules={available} page={page} navigate={navigate} pinned={pinned} recent={recentPages} view={navView} onViewChange={changeNavView} onTogglePin={togglePin} onManageOrder={event => setOrderTrigger(event.currentTarget)} /></NavigationSheet>
+        {orderTrigger && <SharedWorkspaceOrder modules={available} defaultModules={modules.filter(item => services[item.id].enabled)} pinned={pinned}
           onClose={() => { setOrderTrigger(null); orderTrigger.focus(); }}
-          onSave={sorted => {
+          onSave={(sorted, nextPinned) => {
             let index = 0;
             const next = order.map(id => services[id].enabled ? sorted[index++] : id);
             remember('devkit:portal-order', JSON.stringify(next));
             setOrder(next);
+            const hiddenPinned = pinned.filter(id => !services[id].enabled);
+            const mergedPinned = [...new Set([...nextPinned, ...hiddenPinned])].slice(0, 10) as Page[];
+            remember('devkit:portal-pinned', JSON.stringify(mergedPinned));
+            setPinned(mergedPinned);
           }} />}
       </>}
       <div key={workspaceEpoch} data-page={page} className={`portal-content ${session?.authenticated && page === 'projects' ? 'portal-projects-content' : ''}`} ref={attachContent}>
@@ -621,6 +679,13 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
                 jar: '路径和进程属于选中的实例主机。',
                 nginx: '配置和运行操作作用于选中的实例主机。',
                 http: '由共享主机发送请求；快速请求集合保存在当前浏览器。',
+                'db-workbench': '数据库连接凭据仅留在共享主机，只读查询受连接与权限双重保护。',
+                containers: '容器与 Compose 编排操作在共享主机执行，保存前自动备份。',
+                'cron-jobs': '定时任务由共享主机调度执行并留存历史输出。',
+                'env-vault': '环境变量与密钥保存在共享主机，明文查看与导出记录审计。',
+                runbooks: '运维脚本模板保存在共享主机，授权后可直接执行并记录结果。',
+                'audit-release': '发布单保存在共享主机，审计时间线汇总近期跨模块操作。',
+                'net-diag': 'Hosts 与监听端口检测针对共享主机执行，应用前自动备份。',
               }[page]}</p>
             </details><div className="portal-module-actions" ref={setCollaborationActions} /></div>}
             {notice && (
@@ -673,6 +738,13 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
             {services.monitor.enabled && <div className="portal-page" hidden={page !== 'monitor'} inert={page !== 'monitor'}><MonitorCenter active={page === 'monitor'} /></div>}
             {services.logs.enabled && <div className="portal-page" hidden={page !== 'logs'} inert={page !== 'logs'}><LogCenter active={page === 'logs'} /></div>}
             {services['lan-hosts'].enabled && <div className="portal-page" hidden={page !== 'lan-hosts'} inert={page !== 'lan-hosts'}><LanHosts portal active={page === 'lan-hosts'} onOpenMonitor={id => openWorkspaceLink('monitor', id)} /></div>}
+            {services['db-workbench'].enabled && <div className="portal-page" hidden={page !== 'db-workbench'} inert={page !== 'db-workbench'}><DbWorkbench active={page === 'db-workbench'} canEdit={services['db-workbench'].edit} canQuery={services['db-workbench'].query} canWrite={services['db-workbench'].write} /></div>}
+            {services.containers.enabled && <div className="portal-page" hidden={page !== 'containers'} inert={page !== 'containers'}><ContainersWorkspace active={page === 'containers'} canEdit={services.containers.edit} canControl={services.containers.control} /></div>}
+            {services['cron-jobs'].enabled && <div className="portal-page" hidden={page !== 'cron-jobs'} inert={page !== 'cron-jobs'}><CronJobsWorkspace active={page === 'cron-jobs'} canEdit={services['cron-jobs'].edit} canControl={services['cron-jobs'].control} /></div>}
+            {services['env-vault'].enabled && <div className="portal-page" hidden={page !== 'env-vault'} inert={page !== 'env-vault'}><EnvVaultWorkspace active={page === 'env-vault'} canEdit={services['env-vault'].edit} canReveal={services['env-vault'].reveal} /></div>}
+            {services.runbooks.enabled && <div className="portal-page" hidden={page !== 'runbooks'} inert={page !== 'runbooks'}><RunbooksWorkspace active={page === 'runbooks'} canEdit={services.runbooks.edit} canRun={services.runbooks.run} /></div>}
+            {services['audit-release'].enabled && <div className="portal-page" hidden={page !== 'audit-release'} inert={page !== 'audit-release'}><AuditReleaseWorkspace active={page === 'audit-release'} canEdit={services['audit-release'].edit} /></div>}
+            {services['net-diag'].enabled && <div className="portal-page" hidden={page !== 'net-diag'} inert={page !== 'net-diag'}><NetDiagWorkspace active={page === 'net-diag'} canEdit={services['net-diag'].edit} canControl={services['net-diag'].control} /></div>}
             {services.http.enabled && (
               <div
                 className="portal-page"
@@ -709,9 +781,116 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   );
 }
 
-function PortalNavigation({ modules, page, navigate }: { modules: { id: Page; name: string }[]; page: Page; navigate: (page: Page) => void }) {
-  return <nav className="portal-navigation" aria-label="共享模块">{modules.map(module => {
+function PortalNavigation({ modules, page, navigate, pinned, recent, view, onViewChange, onTogglePin, onManageOrder }: {
+  modules: { id: Page; name: string }[];
+  page: Page;
+  navigate: (page: Page) => void;
+  pinned: readonly Page[];
+  recent: readonly Page[];
+  view: 'grouped' | 'custom';
+  onViewChange: (next: 'grouped' | 'custom') => void;
+  onTogglePin: (id: Page) => void;
+  onManageOrder: (event: React.MouseEvent<HTMLButtonElement>) => void;
+}) {
+  const [filter, setFilter] = useState('');
+  const q = filter.trim().toLowerCase();
+  const visible = q
+    ? modules.filter(m => `${m.name} ${m.id} ${sharedGroupFor(m.id).name} ${workspaceModuleNav[m.id].hint}`.toLowerCase().includes(q))
+    : modules;
+  const pinnedItems = pinned
+    .map(id => modules.find(m => m.id === id))
+    .filter((m): m is { id: Page; name: string } => !!m);
+  const recentItems = recent
+    .filter(id => id !== page && !pinned.includes(id))
+    .map(id => modules.find(m => m.id === id))
+    .filter((m): m is { id: Page; name: string } => !!m)
+    .slice(0, 3);
+
+  const renderItem = (module: { id: Page; name: string }) => {
     const { Icon } = workspaceModuleNav[module.id];
-    return <button key={module.id} aria-current={page === module.id ? 'page' : undefined} onClick={() => navigate(module.id)}><Icon size={17} /><span>{module.name}</span></button>;
-  })}</nav>;
+    const isPinned = pinned.includes(module.id);
+    return <div key={module.id} className="portal-nav-row">
+      <button aria-current={page === module.id ? 'page' : undefined} title={module.name} onClick={() => navigate(module.id)}>
+        <Icon size={15} /><span>{module.name}</span>
+      </button>
+      <button type="button" className={`portal-nav-pin ${isPinned ? 'is-pinned' : ''}`} title={isPinned ? '取消置顶' : '置顶到常用区'}
+        aria-label={`${isPinned ? '取消置顶' : '置顶'}${module.name}`} aria-pressed={isPinned} onClick={() => onTogglePin(module.id)}>
+        <Pin size={12} fill={isPinned ? 'currentColor' : 'none'} />
+      </button>
+    </div>;
+  };
+
+  return <nav className="portal-navigation" aria-label="共享模块">
+    {modules.length >= 6 && (
+      <div className="portal-nav-tools">
+        <div className="shared-panel-search">
+          <Search size={13} aria-hidden="true" />
+          <input type="search" value={filter} onChange={e => setFilter(e.target.value)} placeholder="搜索栏目或分组…" aria-label="筛选共享栏目" />
+        </div>
+        {!q && (
+          <SegmentedControl label="共享栏目展示方式" value={view}
+            options={[{ value: 'grouped', label: '按分组' }, { value: 'custom', label: '自定义' }]}
+            onChange={v => onViewChange(v as 'grouped' | 'custom')} />
+        )}
+      </div>
+    )}
+    {!q && modules.length >= 4 && (
+      <section className="portal-pinned-section" aria-label="常用置顶栏目">
+        <div className="shared-section-head">
+          <span className="shared-section-title">
+            <Pin size={12} fill="currentColor" aria-hidden="true" />
+            <span>常用置顶</span>
+            <span className="shared-section-badge">{pinnedItems.length}</span>
+          </span>
+          {modules.length > 1 && <button type="button" className="shared-section-action" aria-haspopup="dialog" onClick={onManageOrder}>管理</button>}
+        </div>
+        {pinnedItems.length ? (
+          <div className="portal-pinned-list">
+            {pinnedItems.map(item => {
+              const { Icon } = workspaceModuleNav[item.id];
+              return <div key={item.id} className="portal-pinned-row">
+                <button className="portal-pinned-btn" aria-current={page === item.id ? 'page' : undefined} title={item.name} onClick={() => navigate(item.id)}>
+                  <span className="shared-pinned-icon"><Icon size={14} /></span>
+                  <span>{item.name}</span>
+                </button>
+                <button type="button" tabIndex={-1} className="shared-pinned-unpin" title={`取消置顶${item.name}`}
+                  aria-label={`取消置顶${item.name}`} onClick={() => onTogglePin(item.id)}><X size={11} /></button>
+              </div>;
+            })}
+          </div>
+        ) : (
+          <p className="shared-pinned-empty">点击下方栏目的图钉可置顶常用项。</p>
+        )}
+      </section>
+    )}
+    {!q && recentItems.length > 0 && modules.length >= 6 && (
+      <div className="shared-recent-block">
+        <div className="shared-section-head">
+          <span className="shared-section-title"><Clock3 size={12} aria-hidden="true" /><span>最近访问</span></span>
+        </div>
+        <div className="shared-chip-grid">
+          {recentItems.map(item => {
+            const { Icon } = workspaceModuleNav[item.id];
+            return <button key={item.id} className="shared-chip" onClick={() => navigate(item.id)}>
+              <Icon size={12} /><span>{item.name}</span>
+            </button>;
+          })}
+        </div>
+      </div>
+    )}
+    {!visible.length ? <p className="category-filter-empty">没有匹配的共享栏目</p>
+      : (view === 'grouped' && !q && modules.length >= 6) ? (
+        sharedModuleGroups.map(group => {
+          const items = visible.filter(m => (group.ids as readonly string[]).includes(m.id));
+          if (!items.length) return null;
+          return <details key={group.id} className="portal-nav-group" open>
+            <summary>
+              <span className="shared-group-title"><span className="shared-group-dot" aria-hidden="true" /><span>{group.name}</span></span>
+              <span className="shared-group-meta"><small>{items.length}</small><ChevronRight size={12} className="shared-group-chevron" aria-hidden="true" /></span>
+            </summary>
+            <div className="portal-nav-group-items">{items.map(renderItem)}</div>
+          </details>;
+        })
+      ) : visible.map(renderItem)}
+  </nav>;
 }

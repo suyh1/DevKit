@@ -16,12 +16,21 @@ ${tunnel ? `  if [ "$address" = '${tunnel.address}' ] && [ "$dev" != devkit-a ];
   esac
 done
 ${tunnel ? `nat_rule() { iptables -w -t nat "$1" POSTROUTING -s ${tunnel.network} ! -o devkit-a -j MASQUERADE; }
+fwd_out() { iptables -w -t filter "$1" FORWARD -i devkit-a -j ACCEPT; }
+fwd_in() { iptables -w -t filter "$1" FORWARD -o devkit-a -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT; }
 iptables -w -t nat -S POSTROUTING >/dev/null
-need_nat=0
+iptables -w -t filter -S FORWARD >/dev/null
+need_nat=0; need_fwd_out=0; need_fwd_in=0
 if nat_rule -C 2>/dev/null; then :; else rc=$?; [ "$rc" -eq 1 ] || exit "$rc"; need_nat=1; fi
+if fwd_out -C 2>/dev/null; then :; else rc=$?; [ "$rc" -eq 1 ] || exit "$rc"; need_fwd_out=1; fi
+if fwd_in -C 2>/dev/null; then :; else rc=$?; [ "$rc" -eq 1 ] || exit "$rc"; need_fwd_in=1; fi
 ` : ''}changed=''
+added_nat=0; added_fwd_out=0; added_fwd_in=0
 rollback() {
-  for dev in $changed; do
+${tunnel ? `  [ "$added_fwd_in" = 1 ] && fwd_in -D 2>/dev/null || true
+  [ "$added_fwd_out" = 1 ] && fwd_out -D 2>/dev/null || true
+  [ "$added_nat" = 1 ] && nat_rule -D 2>/dev/null || true
+` : ''}  for dev in $changed; do
     sysctl -qw "net/ipv4/conf/$dev/forwarding=0" || echo "请复核 $dev 的转发状态" >&2
   done
 }
@@ -34,7 +43,10 @@ for dev in $pending; do
     sysctl -qw "net/ipv4/conf/$dev/forwarding=1"
   fi
 done
-${tunnel ? `if [ "$need_nat" = 1 ]; then nat_rule -A; fi\n` : ''}trap - EXIT HUP INT TERM
+${tunnel ? `if [ "$need_nat" = 1 ]; then nat_rule -A; added_nat=1; fi
+if [ "$need_fwd_out" = 1 ]; then fwd_out -I; added_fwd_out=1; fi
+if [ "$need_fwd_in" = 1 ]; then fwd_in -I; added_fwd_in=1; fi
+` : ''}trap - EXIT HUP INT TERM
 `;
   const windows = `$ErrorActionPreference = 'Stop'
 $pending = @{}
@@ -72,5 +84,36 @@ ${tunnel ? `  if (!$nat.Count) { New-NetNat -Name 'DevKit-Gateway' -InternalIPIn
   throw $failure
 }
 `;
-  return { 'A/forward.sh': linux, 'A/forward.ps1': windows };
+  const macos = `#!/bin/sh
+set -efu
+for address in ${ips.join(' ')}; do
+  ifconfig -a | grep -Fq "inet $address " || { echo "未找到 A 的接口地址 $address" >&2; exit 1; }
+done
+before=$(sysctl -n net.inet.ip.forwarding)
+changed=0
+rollback() {
+  if [ "$changed" = 1 ]; then sysctl -qw net.inet.ip.forwarding=0 || echo '请复核 macOS 的转发状态' >&2; fi
+}
+trap rollback EXIT
+trap 'exit 1' HUP INT TERM
+if [ "$before" = 0 ]; then
+  changed=1
+  sysctl -qw net.inet.ip.forwarding=1
+fi
+${tunnel ? `utun=$(cat /var/run/wireguard/devkit-a.name 2>/dev/null || true)
+rules=$(mktemp /tmp/devkit-pf.XXXXXX)
+trap 'rm -f "$rules"; rollback' EXIT
+for iface in $(ifconfig -l); do
+  case "$iface" in lo*|"$utun") continue;; esac
+  if ifconfig "$iface" 2>/dev/null | grep -q 'inet '; then
+    printf 'nat on %s inet from %s to any -> (%s)\\n' "$iface" '${tunnel.network}' "$iface" >> "$rules"
+  fi
+done
+[ -s "$rules" ] || { echo '未找到可用于 NAT 的物理网卡' >&2; exit 1; }
+pfctl -E >/dev/null 2>&1 || true
+pfctl -a 'com.apple/devkit-gateway' -f "$rules"
+rm -f "$rules"
+` : ''}trap - EXIT HUP INT TERM
+`;
+  return { 'A/forward.sh': linux, 'A/forward-macos.sh': macos, 'A/forward.ps1': windows };
 }

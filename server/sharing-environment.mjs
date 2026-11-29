@@ -41,6 +41,13 @@ export function sharingFromEnvironment(env, saved = {}) {
       enabled: 'DEVKIT_SHARE_LAN_HOSTS', edit: 'DEVKIT_LAN_HOSTS_EDIT', diagnose: 'DEVKIT_LAN_HOSTS_DIAGNOSE', terminal: 'DEVKIT_LAN_HOSTS_TERMINAL',
       files: 'DEVKIT_LAN_HOSTS_FILES', discover: 'DEVKIT_LAN_HOSTS_DISCOVER', wake: 'DEVKIT_LAN_HOSTS_WAKE', rdp: 'DEVKIT_LAN_HOSTS_RDP',
     },
+    'db-workbench': { enabled: 'DEVKIT_SHARE_DB_WORKBENCH', edit: 'DEVKIT_DB_WORKBENCH_EDIT', query: 'DEVKIT_DB_WORKBENCH_QUERY', write: 'DEVKIT_DB_WORKBENCH_WRITE' },
+    containers: { enabled: 'DEVKIT_SHARE_CONTAINERS', edit: 'DEVKIT_CONTAINERS_EDIT', control: 'DEVKIT_CONTAINERS_CONTROL' },
+    'cron-jobs': { enabled: 'DEVKIT_SHARE_CRON_JOBS', edit: 'DEVKIT_CRON_JOBS_EDIT', control: 'DEVKIT_CRON_JOBS_CONTROL' },
+    'env-vault': { enabled: 'DEVKIT_SHARE_ENV_VAULT', edit: 'DEVKIT_ENV_VAULT_EDIT', reveal: 'DEVKIT_ENV_VAULT_REVEAL' },
+    runbooks: { enabled: 'DEVKIT_SHARE_RUNBOOKS', edit: 'DEVKIT_RUNBOOKS_EDIT', run: 'DEVKIT_RUNBOOKS_RUN' },
+    'audit-release': { enabled: 'DEVKIT_SHARE_AUDIT_RELEASE', edit: 'DEVKIT_AUDIT_RELEASE_EDIT' },
+    'net-diag': { enabled: 'DEVKIT_SHARE_NET_DIAG', edit: 'DEVKIT_NET_DIAG_EDIT', control: 'DEVKIT_NET_DIAG_CONTROL' },
   }))
     for (const [key, variable] of Object.entries(variables))
       services[id][key] = read(variable, services[id][key]);

@@ -426,3 +426,65 @@ test('quick links isolate ports and clients while serving the desktop inbox with
   await links.save([]);
   await assert.rejects(fetch(b));
 });
+
+test('shared web portal exposes read-only configured transfer quick links to authorized visitors', async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'devkit-portal-links-'));
+  const dist = path.join(directory, 'dist');
+  await mkdir(path.join(dist, '.vite'), { recursive: true });
+  await writeFile(path.join(dist, '.vite', 'manifest.json'), JSON.stringify({
+    'portal.html': { file: 'portal.js' },
+    'transfer.html': { file: 'transfer.js' },
+  }));
+  await writeFile(path.join(dist, 'portal.html'), 'portal');
+  await writeFile(path.join(dist, 'portal.js'), '');
+  await writeFile(path.join(dist, 'transfer.html'), 'quick');
+  await writeFile(path.join(dist, 'transfer.js'), '');
+  const projectStore = await createProjectStore(directory);
+  const collab = await createCollabStore(directory);
+  const links = await createTransferLinks(directory, dist, collab);
+  const host = await createProjectHost(projectStore, dist, { collab: () => collab, transferLinks: () => links });
+  const probeSock = net.createServer();
+  await new Promise(resolve => probeSock.listen(0, '0.0.0.0', resolve));
+  const quickPort = probeSock.address().port;
+  await new Promise(resolve => probeSock.close(resolve));
+  const portalSock = net.createServer();
+  await new Promise(resolve => portalSock.listen(0, '127.0.0.1', resolve));
+  const portalPort = portalSock.address().port;
+  await new Promise(resolve => portalSock.close(resolve));
+  t.after(async () => {
+    await host.stop();
+    await links.close();
+    await collab.close();
+    await projectStore.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+  await links.save([quickPort]);
+  const services = emptySharingServices();
+  services.transfer = { enabled: true, edit: false };
+  const started = await host.start({ host: '127.0.0.1', port: portalPort, password: 'portal-password', services });
+  const origin = `http://127.0.0.1:${started.port}`;
+  // Unauthenticated rejected
+  const anon = await fetch(`${origin}/api/transfer/links-get`, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: '{}' });
+  assert.equal(anon.status, 401);
+  // Login as read-only transfer visitor
+  const login = await fetch(`${origin}/api/projects/login`, {
+    method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: 'portal-password' }),
+  });
+  assert.equal(login.status, 200);
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  // Can view desktop-configured quick links
+  const res = await fetch(`${origin}/api/transfer/links-get`, {
+    method: 'POST', headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json' }, body: '{}',
+  });
+  assert.equal(res.status, 200);
+  const list = await res.json();
+  assert.equal(list.length, 1);
+  assert.equal(list[0].port, quickPort);
+  assert.ok(list[0].addresses.length > 0);
+  // Remote visitors still cannot modify host ports
+  const saveAttempt = await fetch(`${origin}/api/transfer/links-save`, {
+    method: 'POST', headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ ports: [] }),
+  });
+  assert.ok([403, 404].includes(saveAttempt.status));
+});

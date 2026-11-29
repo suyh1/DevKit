@@ -1,0 +1,380 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Copy, Database, FolderOpen, Play, Plus, RefreshCw, Save, Search, Trash2, Zap } from 'lucide-react';
+import SegmentedControl from './SegmentedControl';
+import { MotionButton } from './Motion';
+import { Modal } from './project-components';
+import Skeleton from './Skeleton';
+import { copyText } from './motion-primitives';
+import { isOpsDesktop, opsRequest } from './ops-api';
+import './ops-workspaces.css';
+
+type Connection = {
+  id: string; name: string; engine: 'redis' | 'sqlite' | 'mysql' | 'postgresql';
+  host: string; port: number; username: string; database: string; filePath: string;
+  db: number; tls: boolean; project: string; readOnly: boolean; hasPassword: boolean; updatedAt: string;
+};
+type SavedQuery = { id: string; title: string; connectionId: string; sql: string; updatedAt: string };
+type SchemaResult = { engine: string; dbsize?: number; keys?: { key: string; type: string; ttl: number }[]; tables?: { name: string; type: string; sql?: string }[] };
+type QueryResult = { elapsedMs: number; columns: string[]; rows: string[][]; total?: number; truncated?: boolean };
+
+const emptyDraft = {
+  id: '', name: '', engine: 'sqlite' as Connection['engine'], host: '127.0.0.1', port: 6379,
+  username: '', password: '', database: '', filePath: '', db: 0, tls: false, project: '', readOnly: true,
+};
+
+export default function DbWorkbench({ active, canEdit = true, canQuery = true, canWrite = true }: {
+  active: boolean; canEdit?: boolean; canQuery?: boolean; canWrite?: boolean;
+}) {
+  const [connections, setConnections] = useState<Connection[]>([]);
+  const [savedQueries, setSavedQueries] = useState<SavedQuery[]>([]);
+  const [selectedId, setSelectedId] = useState('');
+  const [tab, setTab] = useState<'browse' | 'query'>('browse');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [filter, setFilter] = useState('');
+
+  const [pattern, setPattern] = useState('*');
+  const [schema, setSchema] = useState<SchemaResult | null>(null);
+  const [redisItem, setRedisItem] = useState<{ key: string; type: string; ttl: number; value: unknown } | null>(null);
+
+  const [sql, setSql] = useState('SELECT name, type FROM sqlite_master LIMIT 50;');
+  const [queryResult, setQueryResult] = useState<QueryResult | null>(null);
+  const [page, setPage] = useState(1);
+
+  const [editing, setEditing] = useState<typeof emptyDraft | null>(null);
+  const [saveTitle, setSaveTitle] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await opsRequest<{ connections: Connection[]; savedQueries: SavedQuery[] }>('db-workbench', 'get');
+      setConnections(data.connections);
+      setSavedQueries(data.savedQueries);
+      setSelectedId((prev) => (prev && data.connections.some((c) => c.id === prev) ? prev : data.connections[0]?.id || ''));
+      setError('');
+    } catch (e) { setError((e as Error).message); }
+    finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { if (active) void load(); }, [active, load]);
+
+  const current = connections.find((c) => c.id === selectedId);
+  const visibleConnections = connections.filter((c) => `${c.name} ${c.engine} ${c.host} ${c.project}`.toLowerCase().includes(filter.trim().toLowerCase()));
+
+  async function testConn(id: string) {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const res = await opsRequest<{ detail: string }>('db-workbench', 'test', { id });
+      setNotice(res.detail);
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function loadSchema(id = selectedId) {
+    if (!id) return;
+    setBusy(true); setError(''); setRedisItem(null);
+    try {
+      const data = await opsRequest<SchemaResult>('db-workbench', 'schema', { id, pattern });
+      setSchema(data);
+    } catch (e) { setError((e as Error).message); setSchema(null); }
+    finally { setBusy(false); }
+  }
+
+  async function inspectRedisKey(key: string) {
+    if (!selectedId) return;
+    setBusy(true); setError('');
+    try {
+      setRedisItem(await opsRequest('db-workbench', 'redis-get', { id: selectedId, key }));
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function runQuery(customSql?: string) {
+    if (!selectedId) return;
+    const text = customSql ?? sql;
+    setBusy(true); setError(''); setNotice(''); setPage(1);
+    try {
+      const res = await opsRequest<QueryResult>('db-workbench', 'query', { id: selectedId, sql: text });
+      setQueryResult(res);
+      setTab('query');
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function saveConnection() {
+    if (!editing) return;
+    setBusy(true); setError('');
+    try {
+      const res = await opsRequest<{ connections: Connection[]; savedQueries: SavedQuery[] }>('db-workbench', 'save-connection', editing);
+      setConnections(res.connections);
+      setEditing(null);
+      setNotice('连接档案已保存。');
+      if (!selectedId && res.connections[0]) setSelectedId(res.connections[0].id);
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function removeConnection(id: string) {
+    setBusy(true); setError('');
+    try {
+      const res = await opsRequest<{ connections: Connection[] }>('db-workbench', 'remove-connection', { id });
+      setConnections(res.connections);
+      if (selectedId === id) setSelectedId(res.connections[0]?.id || '');
+      setNotice('已删除连接档案。');
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function saveCurrentQuery() {
+    if (!saveTitle.trim() || !sql.trim()) return;
+    setBusy(true); setError('');
+    try {
+      const res = await opsRequest<{ savedQueries: SavedQuery[] }>('db-workbench', 'save-query', { title: saveTitle, connectionId: selectedId, sql });
+      setSavedQueries(res.savedQueries);
+      setSaveTitle('');
+      setNotice('查询已收藏。');
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  const pageSize = 50;
+  const pageRows = queryResult ? queryResult.rows.slice((page - 1) * pageSize, page * pageSize) : [];
+  const totalPages = queryResult ? Math.max(1, Math.ceil(queryResult.rows.length / pageSize)) : 1;
+
+  return (
+    <section className="ops-workspace">
+      <header className="ops-header workspace-banner">
+        <div className="ops-title-group">
+          <span className="tool-icon"><Database size={20} /></span>
+          <div>
+            <h1>数据库与缓存工作台</h1>
+            <p>支持 Redis 原生 RESP、SQLite 内置引擎及 MySQL / PostgreSQL 档案与受控只读查询</p>
+          </div>
+        </div>
+        <div className="ops-header-actions">
+          <button className="secondary-button" onClick={() => void load()} disabled={busy}><RefreshCw size={14} />刷新</button>
+          {canEdit && <MotionButton className="run-button" onClick={() => setEditing({ ...emptyDraft })}><Plus size={14} />新增连接</MotionButton>}
+        </div>
+      </header>
+
+      {error && <div className="ops-banner-note" data-tone="error" role="alert">{error}</div>}
+      {notice && <div className="ops-banner-note" role="status">{notice}</div>}
+
+      <div className="ops-split">
+        <aside className="ops-card">
+          <div className="ops-search">
+            <Search size={14} />
+            <input placeholder="筛选连接档案…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          </div>
+          {loading ? <Skeleton kind="list" label="加载数据库连接" /> : visibleConnections.length ? (
+            <div className="ops-list">
+              {visibleConnections.map((c) => (
+                <button key={c.id} className="ops-list-item" aria-current={c.id === selectedId} onClick={() => {
+                  setSelectedId(c.id); setSchema(null); setRedisItem(null); setQueryResult(null);
+                  setSql(c.engine === 'redis' ? 'INFO server' : 'SELECT 1;');
+                }}>
+                  <div className="ops-list-item-head">
+                    <strong>{c.name}</strong>
+                    <span className="ops-badge" data-tone="accent">{c.engine.toUpperCase()}</span>
+                  </div>
+                  <small>{c.engine === 'sqlite' ? c.filePath : `${c.host}:${c.port}${c.database ? '/' + c.database : ''}`}</small>
+                  <div className="ops-row-actions">
+                    <span className="ops-badge" data-tone={c.readOnly ? 'ok' : 'warn'}>{c.readOnly ? '只读保护' : '允许写入'}</span>
+                    {c.project && <span className="ops-badge">{c.project}</span>}
+                  </div>
+                </button>
+              ))}
+            </div>
+          ) : <div className="ops-empty">暂无连接档案，点击右上角「新增连接」开始。</div>}
+
+          {savedQueries.length > 0 && (
+            <>
+              <strong style={{ fontSize: 12, color: 'var(--muted)' }}>已收藏查询 ({savedQueries.length})</strong>
+              <div className="ops-list" style={{ maxHeight: 180 }}>
+                {savedQueries.map((q) => (
+                  <div key={q.id} className="ops-list-item" onClick={() => { setSql(q.sql); setTab('query'); }}>
+                    <div className="ops-list-item-head">
+                      <strong>{q.title}</strong>
+                      {canEdit && <button type="button" className="icon-button" aria-label="删除收藏" onClick={(e) => {
+                        e.stopPropagation();
+                        void opsRequest<{ savedQueries: SavedQuery[] }>('db-workbench', 'remove-query', { id: q.id }).then((r) => setSavedQueries(r.savedQueries));
+                      }}><Trash2 size={13} /></button>}
+                    </div>
+                    <small>{q.sql.slice(0, 60)}</small>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </aside>
+
+        <div className="ops-card">
+          {!current ? <div className="ops-empty">请在左侧选择一个数据库连接档案。</div> : (
+            <>
+              <div className="ops-toolbar">
+                <div>
+                  <strong>{current.name}</strong>{' '}
+                  <span className="ops-badge" data-tone="accent">{current.engine.toUpperCase()}</span>{' '}
+                  <span className="ops-badge">{current.readOnly || !canWrite ? '只读执行' : '可读写'}</span>
+                </div>
+                <div className="ops-row-actions">
+                  {canQuery && <button className="secondary-button" disabled={busy} onClick={() => void testConn(current.id)}><Zap size={14} />测试连通</button>}
+                  {canEdit && <button className="secondary-button" onClick={() => setEditing({ ...current, password: '' })}>编辑档案</button>}
+                  {canEdit && <button className="text-button" onClick={() => void removeConnection(current.id)}><Trash2 size={14} />删除</button>}
+                </div>
+              </div>
+
+              <SegmentedControl label="数据库工作台视图" value={tab}
+                options={[{ value: 'browse', label: current.engine === 'redis' ? 'Key 浏览器' : '表结构浏览' }, { value: 'query', label: current.engine === 'redis' ? 'Redis 命令台' : 'SQL 查询台' }]}
+                onChange={(v) => setTab(v as 'browse' | 'query')} />
+
+              {tab === 'browse' ? (
+                <>
+                  <div className="ops-toolbar">
+                    {current.engine === 'redis' && (
+                      <div className="ops-search"><Search size={14} /><input value={pattern} onChange={(e) => setPattern(e.target.value)} placeholder="Key 前缀通配，如 user:*" /></div>
+                    )}
+                    <MotionButton className="run-button" disabled={busy || !canQuery} onClick={() => void loadSchema(current.id)}>
+                      <RefreshCw size={14} />{current.engine === 'redis' ? '扫描 Key（最多 150 条）' : '读取表清单'}
+                    </MotionButton>
+                  </div>
+                  {schema?.keys && (
+                    <div className="ops-table-wrap">
+                      <table className="ops-table">
+                        <thead><tr><th>Key</th><th>类型</th><th>TTL (秒)</th><th>操作</th></tr></thead>
+                        <tbody>
+                          {schema.keys.map((item) => (
+                            <tr key={item.key}>
+                              <td><code>{item.key}</code></td>
+                              <td><span className="ops-badge">{item.type}</span></td>
+                              <td>{item.ttl === -1 ? '永不过期' : item.ttl}</td>
+                              <td><button className="text-button" onClick={() => void inspectRedisKey(item.key)}>查看值</button></td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  {redisItem && (
+                    <div className="ops-card" style={{ background: 'var(--soft)' }}>
+                      <div className="ops-toolbar">
+                        <strong>{redisItem.key} ({redisItem.type}, TTL: {redisItem.ttl})</strong>
+                        <button className="secondary-button" onClick={() => void copyText(typeof redisItem.value === 'string' ? redisItem.value : JSON.stringify(redisItem.value, null, 2))}><Copy size={13} />复制值</button>
+                      </div>
+                      <pre className="ops-pre">{typeof redisItem.value === 'string' ? redisItem.value : JSON.stringify(redisItem.value, null, 2)}</pre>
+                    </div>
+                  )}
+                  {schema?.tables && (
+                    <div className="ops-table-wrap">
+                      <table className="ops-table">
+                        <thead><tr><th>对象名称</th><th>类型</th><th>操作</th></tr></thead>
+                        <tbody>
+                          {schema.tables.map((t) => (
+                            <tr key={t.name}>
+                              <td><code>{t.name}</code></td>
+                              <td>{t.type}</td>
+                              <td><button className="text-button" onClick={() => {
+                                const q = `SELECT * FROM ${t.name} LIMIT 100;`;
+                                setSql(q);
+                                void runQuery(q);
+                              }}>预览前 100 行</button></td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <label className="ops-field">
+                    {current.engine === 'redis' ? 'Redis 命令（如 GET key、HGETALL user:1、INFO memory）' : 'SQL 查询（只读模式仅放行单条 SELECT / PRAGMA / EXPLAIN / SHOW / WITH）'}
+                    <textarea value={sql} onChange={(e) => setSql(e.target.value)} onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); void runQuery(); } }} />
+                  </label>
+                  <div className="ops-toolbar">
+                    <MotionButton className="run-button" busy={busy} disabled={!canQuery} onClick={() => void runQuery()}><Play size={14} />执行</MotionButton>
+                    {canEdit && (
+                      <div className="ops-row-actions">
+                        <input style={{ padding: '6px 8px', border: '1px solid var(--line)', borderRadius: 8, background: 'var(--surface)', color: 'var(--text)', fontSize: 12 }} placeholder="收藏名称…" value={saveTitle} onChange={(e) => setSaveTitle(e.target.value)} />
+                        <button className="secondary-button" disabled={!saveTitle.trim()} onClick={() => void saveCurrentQuery()}><Save size={14} />收藏查询</button>
+                      </div>
+                    )}
+                  </div>
+                  {queryResult && (
+                    <>
+                      <div className="ops-pager">
+                        <span>耗时 {queryResult.elapsedMs} ms · 返回 {queryResult.rows.length} 行{queryResult.truncated ? '（已按 500 行截断）' : ''}</span>
+                        <div className="ops-row-actions">
+                          <button className="secondary-button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>上一页</button>
+                          <span>{page} / {totalPages}</span>
+                          <button className="secondary-button" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>下一页</button>
+                        </div>
+                      </div>
+                      <div className="ops-table-wrap">
+                        <table className="ops-table">
+                          <thead><tr>{queryResult.columns.map((c, i) => <th key={i}>{c}</th>)}</tr></thead>
+                          <tbody>
+                            {pageRows.map((row, ri) => <tr key={ri}>{row.map((cell, ci) => <td key={ci}><code>{cell}</code></td>)}</tr>)}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      {editing && (
+        <Modal title={editing.id ? '编辑数据库连接' : '新增数据库连接'} closeLabel="关闭" close={() => setEditing(null)} wide>
+          <div className="ops-form-grid">
+            <label className="ops-field">连接名称<input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="例如：测试环境 Redis" /></label>
+            <label className="ops-field">引擎类型
+              <select value={editing.engine} onChange={(e) => {
+                const eng = e.target.value as Connection['engine'];
+                const port = eng === 'redis' ? 6379 : eng === 'mysql' ? 3306 : eng === 'postgresql' ? 5432 : 0;
+                setEditing({ ...editing, engine: eng, port });
+              }}>
+                <option value="redis">Redis (原生 RESP)</option>
+                <option value="sqlite">SQLite (内置引擎)</option>
+                <option value="mysql">MySQL</option>
+                <option value="postgresql">PostgreSQL</option>
+              </select>
+            </label>
+            {editing.engine === 'sqlite' ? (
+              <label className="ops-field full">数据库文件绝对路径
+                <div className="ops-row-actions">
+                  <input style={{ flex: 1 }} value={editing.filePath} onChange={(e) => setEditing({ ...editing, filePath: e.target.value })} placeholder="/path/to/app.sqlite" />
+                  {isOpsDesktop() && <button type="button" className="secondary-button" onClick={() => void opsRequest<string>('db-workbench', 'pick-sqlite').then((p) => { if (p) setEditing((old) => old && { ...old, filePath: p }); })}><FolderOpen size={14} />选择文件</button>}
+                </div>
+              </label>
+            ) : (
+              <>
+                <label className="ops-field">主机地址<input value={editing.host} onChange={(e) => setEditing({ ...editing, host: e.target.value })} /></label>
+                <label className="ops-field">端口<input type="number" value={editing.port} onChange={(e) => setEditing({ ...editing, port: Number(e.target.value) })} /></label>
+                <label className="ops-field">用户名（可选）<input value={editing.username} onChange={(e) => setEditing({ ...editing, username: e.target.value })} /></label>
+                <label className="ops-field">密码（留空则保留原密码）<input type="password" value={editing.password} onChange={(e) => setEditing({ ...editing, password: e.target.value })} /></label>
+                {editing.engine === 'redis'
+                  ? <label className="ops-field">DB 编号 (0–15)<input type="number" min="0" max="15" value={editing.db} onChange={(e) => setEditing({ ...editing, db: Number(e.target.value) })} /></label>
+                  : <label className="ops-field">默认库名<input value={editing.database} onChange={(e) => setEditing({ ...editing, database: e.target.value })} /></label>}
+              </>
+            )}
+            <label className="ops-field">关联项目（可选）<input value={editing.project} onChange={(e) => setEditing({ ...editing, project: e.target.value })} /></label>
+            <label className="ops-check-row full">
+              <input type="checkbox" className="form-check" checked={editing.readOnly} onChange={(e) => setEditing({ ...editing, readOnly: e.target.checked })} />
+              <span>启用只读保护（阻止写操作与 DDL 变更）</span>
+            </label>
+          </div>
+          <footer>
+            <button className="secondary-button" onClick={() => setEditing(null)}>取消</button>
+            <MotionButton className="run-button" busy={busy} onClick={() => void saveConnection()}>保存连接</MotionButton>
+          </footer>
+        </Modal>
+      )}
+    </section>
+  );
+}

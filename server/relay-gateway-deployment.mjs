@@ -44,9 +44,11 @@ export async function planGateway(input, hosts, check) {
   const tag = randomUUID().replaceAll('-','').slice(0,12);
   const step = (role,kind,extra) => ({ role, kind, tag, ...extra });
   return { mode:'tunnel', configs:{ A:files['A/devkit-a.conf'], B:files['B/devkit-b.conf'] }, steps:[
-    step('A','files'), step('B','files'), step('A','tunnel'), step('B','tunnel'),
+    step('A','files'), step('B','files'),
+    ...(hosts.A.platform !== 'darwin' ? [step('A','firewall',{ port:input.port ?? 51820 })] : []),
+    step('A','tunnel'),
     ...forward, { role:'A', kind:'forward', ip:hub, transient:true }, step('A','nat',{ network }),
-    ...(hosts.A.platform === 'win32' ? [step('A','firewall',{ port:input.port ?? 51820 })] : []),
+    step('B','tunnel'),
     step('B','handshake',{ ip:hub }),
   ] };
 }
@@ -78,7 +80,7 @@ export async function createGatewayDeployment(file, lan, {
     return connect(lan, ref.id, { elevated:true, interactive:ref.local, maxOutput:2*1024*1024 });
   }
   const runStep = (host,op,action,config) => host.run(command(host.platform,op,action,config), {
-    privileged:!['state','owned'].includes(action) || ['nat','firewall','handshake'].includes(op.kind) || (host.platform === 'win32' && op.kind === 'files'),
+    privileged: !['state','owned'].includes(action) || op.kind === 'handshake' || (host.platform !== 'win32' && ['nat','firewall'].includes(op.kind)),
     timeout:op.kind === 'files' && action === 'add' ? 180000 : undefined,
   });
   async function undo() {
@@ -168,9 +170,12 @@ export async function createGatewayDeployment(file, lan, {
       const networks = gatewayNetworks(input.networks);
       if (!networks.length) throw Error('请至少选择一个目的网段。');
       if (input.client) routingAddress(input.client,'访问设备');
+      const port = input.mode === 'direct' || input.port === undefined || input.port === '' ? 51820 : Number(input.port);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('A 的 UDP 端口须为 1 至 65535 的整数。');
+      const localNetworks = input.mode === 'direct' ? [] : gatewayNetworks(input.localNetworks ?? []);
       cancelled = false;
       row = { id:randomUUID(), a, mode:input.mode, phase:'deploying', message:'正在检查 A 和访问设备的网络…', devices:{}, pending:[] };
-      work(async () => { await save(); await deploy({ ...input, a, networks }); });
+      work(async () => { await save(); await deploy({ ...input, a, networks, port, localNetworks }); });
       return brief(row);
     },
     cancel(id) {

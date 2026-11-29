@@ -9,7 +9,7 @@ type Props = { device:string; address:string; viaA?:string; close:() => void; re
 export default function RoutingProfileDialog({ device,address,viaA,close,ready }:Props) {
   const [hosts,setHosts] = useState<LanHost[]>(), [choice,setChoice] = useState(''), [error,setError] = useState('');
   const [user,setUser] = useState(''), [password,setPassword] = useState(''), [port,setPort] = useState('22');
-  const [platform,setPlatform] = useState<'linux'|'win32'>('linux');
+  const [platform,setPlatform] = useState<'linux'|'win32'|'darwin'>('linux');
   const op = useOperation(), confirm = useConfirmation();
   const fields = useRef<HTMLFieldSetElement>(null);
   useEffect(() => {
@@ -79,7 +79,7 @@ export default function RoutingProfileDialog({ device,address,viaA,close,ready }
         {choice && !key && <label>SSH 密码<input type="password" autoComplete="new-password" required={!selected?.hasPassword} value={password}
           placeholder={selected?.hasPassword ? '留空使用已保存的密码' : undefined} maxLength={4096} onChange={e => setPassword(e.target.value)}/></label>}
         {choice === 'new' && <div className="relay-field-pair">
-          <label>目标系统<select value={platform} onChange={e => setPlatform(e.target.value as 'linux'|'win32')}><option value="linux">Linux</option><option value="win32">Windows</option></select></label>
+          <label>目标系统<select value={platform} onChange={e => setPlatform(e.target.value as 'linux'|'win32'|'darwin')}><option value="linux">Linux</option><option value="win32">Windows</option><option value="darwin">macOS</option></select></label>
           <label>SSH 端口<input required type="number" min={1} max={65535} value={port} onChange={e => setPort(e.target.value)}/></label>
         </div>}
       </fieldset>

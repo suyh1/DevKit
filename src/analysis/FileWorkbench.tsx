@@ -35,6 +35,8 @@ const accept: Record<string, string> = {
   'zip-inventory': '.zip,.jar',
   'parquet-view': '.parquet,.pq',
   'cert-inspect': '.pem,.der,.crt,.cer',
+  'sqlite-inspect': '.sqlite,.sqlite3,.db,.db3',
+  'font-inspect': '.ttf,.otf,.woff,.woff2,.ttc',
 };
 export default function FileWorkbench({ id, preset }: { id: string; preset?: Record<string, string> }) {
   const [file, setFile] = useState<File>(),
@@ -56,6 +58,26 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
     second = useUrl(right),
     chosen = images?.files[idx],
     out = useUrl(chosen?.blob);
+  const [fontFamily, setFontFamily] = useState('');
+  useEffect(() => {
+    if (id !== 'font-inspect' || !original || typeof FontFace === 'undefined') { setFontFamily(''); return; }
+    const name = `devkit-font-preview-${Date.now()}`;
+    let active = true;
+    let loaded: FontFace | null = null;
+    try {
+      const face = new FontFace(name, `url(${original})`);
+      void face.load().then((f) => {
+        if (!active) return;
+        loaded = f;
+        document.fonts.add(f);
+        setFontFamily(name);
+      }).catch(() => { if (active) setFontFamily(''); });
+    } catch { setFontFamily(''); }
+    return () => {
+      active = false;
+      if (loaded) document.fonts.delete(loaded);
+    };
+  }, [id, original]);
   function reset() {
     seq.current++;
     worker.current?.terminate();
@@ -275,6 +297,19 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
             {id === 'excel-inspect' &&
               sheetNames.length > 0 &&
               select('sheet', '工作表', sheetNames, o.sheet || sheetNames[0])}
+            {id === 'sqlite-inspect' && (
+              <>
+                {sheetNames.length > 0 && select('sheet', '查看数据表', sheetNames, o.sheet || sheetNames[0])}
+                {text('query', '行内容筛选（可选）', '关键词')}
+                {text('offset', '起始行偏移', '0')}
+                {text('limit', '每批行数（最多 5000）', '500')}
+              </>
+            )}
+            {id === 'font-inspect' && (
+              <>
+                {text('previewText', '自定义预览样字', 'DevKit 开发者工具箱 0123456789 AaBbCc')}
+              </>
+            )}
             {id === 'pixel-diff' && (
               <>
                 <label>
@@ -383,6 +418,16 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
             </div>
           )}
           {busy && <Skeleton kind="list" label="正在分析本地文件" />}
+          {id === 'font-inspect' && fontFamily && (
+            <div className="font-preview-waterfall" style={{ fontFamily: `"${fontFamily}", sans-serif`, padding: '14px 16px', border: '1px solid var(--line)', borderRadius: '10px', background: 'var(--soft)', display: 'grid', gap: '8px' }}>
+              {[28, 20, 15, 12].map((sz) => (
+                <div key={sz} style={{ fontSize: `${sz}px`, lineHeight: 1.4, wordBreak: 'break-word' }}>
+                  <small style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--muted)', marginRight: '8px' }}>{sz}px</small>
+                  {o.previewText || 'DevKit 开发者工具箱 0123456789 AaBbCc 汉字排版预览'}
+                </div>
+              ))}
+            </div>
+          )}
           {summary && <pre role="status">{summary}</pre>}
           {report?.rows && <AnalysisTable text={report.rows} />}
           {report?.sourceText && <pre>{report.sourceText}</pre>}

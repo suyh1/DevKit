@@ -270,6 +270,12 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             if (!manager) return json(503, { error: '收件箱暂不可用。' });
             return await downloadTransfer(manager, { id: download[1], ticket: url.searchParams.get('ticket') }, { owner: token, authorize: ensureCurrentSession }, response, session.abort.signal);
           }
+          if (url.pathname === '/api/transfer/links-get') {
+            if (!services.transfer.enabled) return json(404, { error: '局域网快传未开放。' });
+            if (request.method !== 'POST') return json(405, { error: '需要 POST 请求。' });
+            ensureCurrentSession();
+            return json(200, managers.transferLinks?.()?.status() || []);
+          }
           const collaboration = /^\/api\/(transfer|mock|whiteboard|relay)\/([a-z]+)$/.exec(url.pathname);
           if (collaboration) {
             const [, module, action] = collaboration;
@@ -364,6 +370,38 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             request.method === "GET"
           )
             return json(200, await store.get());
+          const opsRoute = /^\/api\/(db-workbench|containers|cron-jobs|env-vault|runbooks|audit-release|net-diag)\/([a-z-]+)$/.exec(url.pathname);
+          if (opsRoute) {
+            const [, module, action] = opsRoute;
+            const access = services[module];
+            if (!access?.enabled) return json(404, { error: '此栏目未开放。' });
+            if (request.method !== 'POST') return json(405, { error: '需要 POST 请求。' });
+            const payload = await body();
+            ensureCurrentSession();
+            let result;
+            if (module === 'db-workbench') {
+              const mgr = managers.dbWorkbench?.();
+              if (!mgr) return json(503, { error: '数据库工作台暂不可用。' });
+              result = await mgr.request(action, payload, access);
+            } else if (module === 'containers') {
+              const mgr = managers.containers?.();
+              if (!mgr) return json(503, { error: '容器管理暂不可用。' });
+              result = await mgr.request(action, payload, access);
+            } else if (module === 'cron-jobs') {
+              const mgr = managers.cronJobs?.();
+              if (!mgr) return json(503, { error: '定时任务调度中心暂不可用。' });
+              result = await mgr.request(action, payload, access);
+            } else {
+              const hub = managers.opsHub?.();
+              if (!hub) return json(503, { error: '运维协作工作台暂不可用。' });
+              result = await hub.request(module, action, payload, { actor: session.visitor || '共享访客', access });
+            }
+            ensureCurrentSession();
+            if (!['get', 'preview', 'snippet', 'read-compose', 'logs', 'schema', 'redis-get'].includes(action)) {
+              audit.record(session.visitor, `${module}.${action}`, 'ok');
+            }
+            return json(200, result ?? null);
+          }
           const workspaceRoute = /^\/api\/(nginx|http|jar|monitor|logs|lan-hosts)\/([a-z-]+)$/.exec(url.pathname);
           if (workspaceRoute) {
             if (request.method !== 'POST') return json(405, { error: '需要 POST 请求。' });

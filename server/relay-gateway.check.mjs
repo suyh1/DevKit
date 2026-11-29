@@ -4,6 +4,7 @@ import test from 'node:test';
 import { discoverGateway } from './relay-gateway.mjs';
 import { gatewayFiles } from './relay-gateway-config.mjs';
 import { directRoutePlan } from './relay-gateway-routes.mjs';
+import { gatewayOperation } from './relay-gateway-operations.mjs';
 
 const a = '10.0.0.10';
 const links = [{ address:a, network:'10.0.0.0/8', device:'lan' },
@@ -178,4 +179,67 @@ try { & { ${tunnel['A/forward.ps1']} } } catch { $failed=$true }
     if (scenario === 'nat-add-fails') assert.ok(writes > 2);
     else assert.equal(writes,scenario === 'existing-nat' ? 2 : 0);
   }
+});
+
+test('macOS gateway discovery parses ifconfig and netstat output and excludes WireGuard utun interfaces', async () => {
+  const host = {
+    platform: 'darwin',
+    close() {},
+    async run() {
+      return [
+        'devkit-a=utun4',
+        'dga0123456789ab=utun5',
+        '---IFCONFIG---',
+        'lo0: flags=8049<UP,LOOPBACK,RUNNING,MULTICAST> mtu 16384',
+        '\tinet 127.0.0.1 netmask 0xff000000',
+        'en0: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500',
+        '\tinet 10.0.0.10 netmask 0xffffff00 broadcast 10.0.0.255',
+        'utun4: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1420',
+        '\tinet 10.77.0.9 --> 10.77.0.9 netmask 0xfffffff8',
+        'utun5: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1420',
+        '\tinet 10.77.0.17 --> 10.77.0.17 netmask 0xfffffff8',
+        '---NETSTAT---',
+        'Routing tables',
+        'Internet:',
+        'Destination        Gateway            Flags               Netif Expire',
+        'default            10.0.0.1           UGScg                 en0',
+        '10.0.0/24          link#6             UCS                   en0',
+        '10.40/16           10.0.0.5           UGSc                  en0',
+        '198.51.100.42      10.0.0.5           UGHSc                 en0',
+        '10.77.0.8/29       utun4              USc                 utun4',
+      ].join('\n');
+    },
+  };
+  const snapshot = await discoverGateway({ a }, null, { desktopAdmin: true }, { en0: [{ address: a }] }, async () => host);
+  assert.deepEqual(snapshot.links, [{ address: a, network: '10.0.0.0/24', device: 'en0' }]);
+  assert.deepEqual(snapshot.networks, ['10.0.0.0/24', '10.40.0.0/16', '198.51.100.42/32']);
+  assert.equal(snapshot.previousTunnel, '10.77.0.8/29');
+  assert.deepEqual(snapshot.occupiedTunnels, ['10.77.0.16/29']);
+});
+
+test('gateway operations support Linux firewall/FORWARD, Windows volatile leases & TLS1.2, and macOS scripts', () => {
+  assert.ok(direct['A/forward-macos.sh'].includes('net.inet.ip.forwarding'));
+  assert.ok(direct['via-' + a + '/routes-macos.sh'].includes('route -n add -net'));
+  assert.ok(tunnel['B/prepare-macos.sh'].includes('AllowedIPs'));
+  assert.ok(tunnel['A/forward.sh'].includes('FORWARD -i devkit-a -j ACCEPT'));
+
+  const tag = '0123456789ab';
+  const linuxFwAdd = gatewayOperation('linux', { role: 'A', kind: 'firewall', tag, port: 51820 }, 'add');
+  assert.match(linuxFwAdd, /INPUT -p udp --dport 51820/);
+  assert.match(linuxFwAdd, /FORWARD -i dga0123456789ab/);
+  assert.match(linuxFwAdd, /FORWARD -o dga0123456789ab/);
+
+  const winLeaseAdd = gatewayOperation('win32', { role: 'A', kind: 'forward', ip: '10.0.0.10', owner: 'a'.repeat(36) }, 'add');
+  assert.match(winLeaseAdd, /RegistryOptions\]::Volatile/);
+  const winTransientAdd = gatewayOperation('win32', { role: 'A', kind: 'forward', ip: '10.77.0.1', transient: true }, 'add');
+  assert.match(winTransientAdd, /Start-Sleep -Milliseconds 500/);
+  const winFilesAdd = gatewayOperation('win32', { role: 'A', kind: 'files', tag }, 'add', '[Interface]\nPrivateKey = x\n');
+  assert.match(winFilesAdd, /SecurityProtocolType\]::Tls12/);
+  const winTunnelUndo = gatewayOperation('win32', { role: 'A', kind: 'tunnel', tag }, 'undo');
+  assert.match(winTunnelUndo, /Get-Service -Name \$svc/);
+
+  const macNatAdd = gatewayOperation('darwin', { role: 'A', kind: 'nat', tag, network: '10.77.0.0/29' }, 'add');
+  assert.match(macNatAdd, /pfctl -a 'com\.apple\/devkit-dga0123456789ab'/);
+  const macHandshake = gatewayOperation('darwin', { role: 'B', kind: 'handshake', tag, ip: '10.77.0.1' }, 'state');
+  assert.match(macHandshake, /ping -c 1 -W 1000 10\.77\.0\.1/);
 });

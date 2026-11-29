@@ -225,7 +225,17 @@
   flex-wrap: wrap;
 }
 .collab-page[data-module='transfer'] .collab-header { flex-wrap: wrap; }
-.transfer-link-settings > summary.secondary-button { min-height: 36px; font-size: 14px; font-weight: 500; }
+.transfer-link-settings > summary.secondary-button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; font-size: 13px; font-weight: 500; }
+.transfer-link-badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--tint); color: var(--accent); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.transfer-portal-links-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.transfer-portal-links-head p { margin: 0; }
+.transfer-links-empty { margin: 4px 0 0; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); font-size: 12.5px; }
+.transfer-link-row-actions { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.transfer-link-row-actions a.text-button { display: inline-flex; align-items: center; gap: 4px; text-decoration: none; }
+.transfer-link-qr { display: flex; align-items: center; gap: 12px; padding: 10px; margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); }
+.transfer-link-qr img { width: 104px; height: 104px; border-radius: 6px; background: #fff; padding: 4px; flex: none; }
+.transfer-link-qr > div { display: grid; gap: 4px; min-width: 0; }
+.transfer-link-qr code { font-size: 12px; overflow-wrap: anywhere; }
 .transfer-link-settings .floating-details-icon { inset-inline-end: 6px; }
 .transfer-port-fields, .transfer-port-links > div {
   display: flex;

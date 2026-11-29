@@ -13,6 +13,7 @@ import ColorWorkbench, { savedColors } from './ColorWorkbench';
 import FileWorkbench from './analysis/FileWorkbench';
 import {byAnalysis} from './analysis/catalog';
 import VisualWorkbench from './VisualWorkbench';
+import MotionShadowWorkbench from './MotionShadowWorkbench';
 import ToolWorkspace from './ToolWorkspace';
 import GeoWorkbench from './GeoWorkbench';
 import { mergeGeoOutput } from './geography';
@@ -31,6 +32,13 @@ import LanHosts from './LanHosts';
 import { migrateLanHosts } from './lan-api';
 import MonitorCenter from './MonitorCenter';
 import LogCenter from './LogCenter';
+import DbWorkbench from './DbWorkbench';
+import ContainersWorkspace from './ContainersWorkspace';
+import CronJobsWorkspace from './CronJobsWorkspace';
+import EnvVaultWorkspace from './EnvVaultWorkspace';
+import RunbooksWorkspace from './RunbooksWorkspace';
+import AuditReleaseWorkspace from './AuditReleaseWorkspace';
+import NetDiagWorkspace from './NetDiagWorkspace';
 import SharedWorkspaceNavigation from './SharedWorkspaceNavigation';
 import SharedWorkspaceOrder from './SharedWorkspaceOrder';
 import { workspaceModules } from './catalog';
@@ -73,6 +81,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   const [monitorFocus, setMonitorFocus] = useState<{ id: string }>();
   const [favorites, setFavorites] = useState<ToolId[]>(() => { const saved = readPreference('devkit:favorites'); return Array.isArray(saved) ? normalizeFavorites(saved) : ['json', 'timestamp']; });
   const [recent, setRecent] = useState<ToolId[]>([]);
+  const [recentShared, setRecentShared] = useState<WorkspaceModuleId[]>([]);
   const [collapsed, setCollapsed] = useState(() => window.matchMedia('(max-width: 760px)').matches);
   const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 760px)').matches);
   const [searchOpen, setSearchOpen] = useState(false), [saveOpen, setSaveOpen] = useState(false), [includeSensitive, setIncludeSensitive] = useState(false);
@@ -132,7 +141,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   function cancel(id: string) { stop(id); patch(id, { status: 'cancelled', error: '' }); }
   function run(id: string) {
     const task = tasksRef.current.find(item => item.id === id);
-    if (!task || byAnalysis.get(task.toolId)?.ext === 'file' || jobs.current.has(id) || isColorTool(task.toolId) || ['qr-code', 'css-flex'].includes(task.toolId)) return;
+    if (!task || byAnalysis.get(task.toolId)?.ext === 'file' || jobs.current.has(id) || isColorTool(task.toolId) || ['qr-code', 'css-flex', 'css-motion-shadow'].includes(task.toolId)) return;
     patch(id, { status: 'running', error: '' });
     const started = performance.now();
     const fail = (error: string) => { stop(id); patch(id, { status: 'error', error }); };
@@ -186,8 +195,20 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
       window.dispatchEvent(new Event('hashchange'));
     }
     if (next === 'home') setHomeVisit({ screen: homeScreen });
+    if (workspaceModules.some(m => m.id === next)) {
+      const modId = next as WorkspaceModuleId;
+      setRecentShared(current => [modId, ...current.filter(id => id !== modId)].slice(0, 8));
+    }
     setPage(next);
     if (window.matchMedia('(max-width: 760px)').matches) setCollapsed(true);
+  }
+  function togglePinShared(id: WorkspaceModuleId) {
+    setPreferences(current => {
+      const exists = current.pinnedSharedModules.includes(id);
+      if (!exists && current.pinnedSharedModules.length >= 10) { notice('最多置顶 10 个常用共享栏目。'); return current; }
+      const pinnedSharedModules = exists ? current.pinnedSharedModules.filter(item => item !== id) : [...current.pinnedSharedModules, id];
+      return { ...current, pinnedSharedModules };
+    });
   }
   useEffect(() => {
     const follow = () => { const link = parseWorkspaceLink(location.hash); if (link) navigate(link.page, true); };
@@ -262,12 +283,12 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     <aside onPointerOver={e => { if (e.pointerType !== 'touch') showSidebarHint(e.target); }} onPointerLeave={() => setHint(undefined)} onFocus={e => showSidebarHint(e.target)} onBlur={() => setHint(undefined)} onClick={() => setHint(undefined)} inert={narrow && collapsed} className="sidebar" role={narrow && !collapsed ? 'dialog' : undefined} aria-modal={narrow && !collapsed ? true : undefined} aria-label="工具导航与工作台"><button className="brand" onClick={() => navigate('home')} title="工作台总览"><span className="brand-mark"><Code2 size={22} /></span><span className="brand-word"><strong>DevKit<span>.</span></strong><small>本地开发工作台</small></span></button>
       {narrow && <button className="sidebar-search" aria-label="打开工具搜索" onClick={() => { setCollapsed(true); setSearchOpen(true); }}><Search size={15} /><span>搜索工具或用途</span><kbd>{searchShortcut}</kbd></button>}
       <div className="sidebar-workspace">{([{ id: 'home', label: '工作台', Icon: LayoutGrid, count: tools.length }, { id: 'favorites', label: '我的收藏', Icon: Star, count: favorites.length }, { id: 'recent', label: '最近使用', Icon: Clock3, count: recent.length }] as const).map(item => <button className={`nav-item ${page === item.id ? 'active' : ''}`} aria-current={page === item.id ? 'page' : undefined} title={item.label} key={item.id} onClick={() => navigate(item.id)}><item.Icon size={17} /><span>{item.label}</span><small>{item.count}</small></button>)}</div>
-      <CategoryNavigation dismissKey={`${collapsed}-${searchOpen}-${page}`} activeToolId={page === 'task' ? activeTask?.toolId : undefined} tasks={tasks} narrow={narrow} onChoose={openTool} favorites={favorites} onFavorite={toggleFavorite} page={page} onChooseWorkspace={navigate} sharedModules={sharedModules} onEditSharedOrder={setSharedOrderSource} />
+      <CategoryNavigation dismissKey={`${collapsed}-${searchOpen}-${page}`} activeToolId={page === 'task' ? activeTask?.toolId : undefined} tasks={tasks} narrow={narrow} onChoose={openTool} favorites={favorites} onFavorite={toggleFavorite} page={page} onChooseWorkspace={navigate} sharedModules={sharedModules} pinnedShared={preferences.pinnedSharedModules} recentShared={recentShared} sharedNavView={preferences.sharedNavView} onSharedNavViewChange={sharedNavView => setPreferences(current => ({ ...current, sharedNavView }))} onTogglePinShared={togglePinShared} onEditSharedOrder={setSharedOrderSource} />
       <div className="sidebar-bottom"><button className={`nav-item ${page === 'settings' ? 'active' : ''}`} title="设置" onClick={() => navigate('settings')}><Settings2 size={17} /><span>偏好设置</span><small>v{packageInfo.version}</small></button><div className="local-badge"><ShieldCheck size={15} /><div><strong>离线运行 · 数据留在本机</strong><small>无需登录，无遥测</small></div></div></div>
     </aside>
     <main inert={narrow && !collapsed}><header className="topbar floating-navbar">
       <div className="breadcrumb"><button className="icon-button" aria-label={collapsed ? '展开导航' : '收起导航'} onClick={() => setCollapsed(current => !current)}>{collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button><button onClick={() => navigate('home')}>工作台</button><span>/</span><strong>{workspaceModules.find(item => item.id === page)?.name || (page === 'task' ? currentTool?.category : page === 'settings' ? '偏好设置' : page === 'favorites' ? '我的收藏' : page === 'recent' ? '最近使用' : '总览')}</strong></div>
-      {collapsed && !narrow && <SharedWorkspaceNavigation page={page} onChoose={navigate} modules={sharedModules} onEditOrder={setSharedOrderSource} />}
+      {collapsed && !narrow && <SharedWorkspaceNavigation page={page} onChoose={navigate} modules={sharedModules} pinned={preferences.pinnedSharedModules} recent={recentShared} view={preferences.sharedNavView} onViewChange={sharedNavView => setPreferences(current => ({ ...current, sharedNavView }))} onTogglePin={togglePinShared} onEditOrder={setSharedOrderSource} />}
       <div className="top-actions">
         <button data-search-capsule className="top-search secondary-button" aria-label="打开工具搜索" onClick={event => { event.currentTarget.focus({ preventScroll: true }); setSearchOpen(true); }}><Search size={15} /><span>搜索</span><kbd>{searchShortcut}</kbd></button>
         <button className="text-button" onClick={() => workspaceFile.current?.click()} aria-label="恢复工作区" title="恢复工作区"><FolderOpen size={15} /><span>恢复</span></button>
@@ -291,21 +312,28 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
         <div data-motion-page inert={page !== 'jar'} hidden={page !== 'jar'} className="workspace"><JarCenter active={page === 'jar'} seed={serviceSeed} consumeSeed={() => setServiceSeed(undefined)} /></div>
         <div data-motion-page inert={page !== 'lan-hosts'} hidden={page !== 'lan-hosts'} className="workspace"><LanHosts onNotice={notice} initialDraft={hostDraft} consumeDraft={() => setHostDraft(undefined)} active={page === 'lan-hosts'} onOpenMonitor={id => { setMonitorFocus({ id }); navigate('monitor'); }} /></div>
         <div data-motion-page inert={page !== 'monitor'} hidden={page !== 'monitor'} className="workspace"><MonitorCenter active={page === 'monitor'} focus={monitorFocus} /></div>
+        <div data-motion-page inert={page !== 'db-workbench'} hidden={page !== 'db-workbench'} className="workspace"><DbWorkbench active={page === 'db-workbench'} /></div>
+        <div data-motion-page inert={page !== 'containers'} hidden={page !== 'containers'} className="workspace"><ContainersWorkspace active={page === 'containers'} /></div>
+        <div data-motion-page inert={page !== 'cron-jobs'} hidden={page !== 'cron-jobs'} className="workspace"><CronJobsWorkspace active={page === 'cron-jobs'} /></div>
+        <div data-motion-page inert={page !== 'env-vault'} hidden={page !== 'env-vault'} className="workspace"><EnvVaultWorkspace active={page === 'env-vault'} /></div>
+        <div data-motion-page inert={page !== 'runbooks'} hidden={page !== 'runbooks'} className="workspace"><RunbooksWorkspace active={page === 'runbooks'} /></div>
+        <div data-motion-page inert={page !== 'audit-release'} hidden={page !== 'audit-release'} className="workspace"><AuditReleaseWorkspace active={page === 'audit-release'} /></div>
+        <div data-motion-page inert={page !== 'net-diag'} hidden={page !== 'net-diag'} className="workspace"><NetDiagWorkspace active={page === 'net-diag'} /></div>
         <div data-motion-page inert={!['home', 'favorites', 'recent'].includes(page)} hidden={!['home', 'favorites', 'recent'].includes(page)} className="workspace overview-workspace"><Overview onDetect={match => {
           if (match.kind === 'workspace') { setServiceSeed(match.service); setHostDraft(match.hostDraft); if (match.gitMode) setGitSeed(match.gitSeed??{ mode: match.gitMode }); if (match.resourceId) openWorkspaceLink(match.id, match.resourceId); else navigate(match.id); }
           else openTool(match.id, true, match.input, match.options);
-        }} key={page === 'task' || page === 'settings' ? 'home' : page} mode={page === 'favorites' ? 'favorites' : page === 'recent' ? 'recent' : 'home'} homeVisit={homeVisit} onBrowse={() => navigate('home', false, 'library')} onChoose={openTool} favorites={favorites} onFavorite={toggleFavorite} recent={recent} tasks={tasks} onResume={focusTask} sharedModules={sharedModules} onOpenWorkspace={navigate} onOpenSearch={() => setSearchOpen(true)} library={preferences.library} onLibrary={library => setPreferences(current => ({ ...current, library }))} /></div>
+        }} key={page === 'task' || page === 'settings' ? 'home' : page} mode={page === 'favorites' ? 'favorites' : page === 'recent' ? 'recent' : 'home'} homeVisit={homeVisit} onBrowse={() => navigate('home', false, 'library')} onChoose={openTool} favorites={favorites} onFavorite={toggleFavorite} recent={recent} tasks={tasks} onResume={focusTask} sharedModules={sharedModules} pinnedShared={preferences.pinnedSharedModules} onOpenWorkspace={navigate} onOpenSearch={() => setSearchOpen(true)} library={preferences.library} onLibrary={library => setPreferences(current => ({ ...current, library }))} /></div>
         <div data-motion-page inert={page !== 'settings'} hidden={page !== 'settings'} className="workspace"><Settings preferences={preferences} onChange={setPreferences} favorites={favorites} onFavorites={setFavorites} onNotice={notice} /></div>
-{tasks.map(task => { const tool = tools.find(item => item.id === task.toolId)!, Icon = toolIcons[task.toolId]; return <div data-motion-page inert={page !== 'task' || task.id !== activeId} key={task.id} id={`task-${task.id}`} role="tabpanel" aria-labelledby={`tab-${task.id}`} hidden={page !== 'task' || task.id !== activeId} className={`workspace task-pane ${isColorTool(task.toolId) ? 'color-workspace-shell' : 'text-workspace-shell'}`}><div className="page-heading workspace-banner"><span className={`tool-icon page-icon category-${categoryMeta[tool.category].key}`}><Icon size={20} /></span><div className="page-title"><h1>{tool.name}</h1></div><button className="secondary-button" title="新建同类独立任务" onClick={() => openTool(task.toolId, true)}><CopyPlus size={14} /><span>新任务</span></button><button className={`icon-button ${favorites.includes(task.toolId) ? 'is-favorite' : ''}`} title="收藏工具" aria-label={`${favorites.includes(task.toolId) ? '取消收藏' : '收藏'}${tool.name}`} aria-pressed={favorites.includes(task.toolId)} onClick={() => toggleFavorite(task.toolId)}><Star size={17} fill={favorites.includes(task.toolId) ? 'currentColor' : 'none'} /></button></div>{byAnalysis.get(task.toolId)?.ext === 'file' ? <FileWorkbench id={task.toolId}/> : isColorTool(task.toolId) ? <ColorWorkbench mode={task.toolId} primary={sharedColor} onPrimary={setSharedColor} favorites={colorFavorites} onFavorites={setColorFavorites} /> : task.toolId === 'geo-coordinates' ? <GeoWorkbench task={task} onEdit={values => edit(task.id, values)} onRun={() => run(task.id)} onCancel={() => cancel(task.id)} onNotice={notice} /> : ['qr-code', 'css-flex'].includes(task.toolId) ? <VisualWorkbench task={task} onEdit={values => edit(task.id, values)} onNotice={notice} /> : <ToolWorkspace onDebug={config => { setHttpInitial({ config, key: Date.now() }); navigate('http'); }} task={task} preferences={preferences} onEdit={values => edit(task.id, values)} onRun={() => run(task.id)} onCancel={() => cancel(task.id)} onNotice={notice} onSend={(toolId, text, options) => openTool(toolId, true, text, options)} />}</div>; })}
+{tasks.map(task => { const tool = tools.find(item => item.id === task.toolId)!, Icon = toolIcons[task.toolId]; return <div data-motion-page inert={page !== 'task' || task.id !== activeId} key={task.id} id={`task-${task.id}`} role="tabpanel" aria-labelledby={`tab-${task.id}`} hidden={page !== 'task' || task.id !== activeId} className={`workspace task-pane ${isColorTool(task.toolId) ? 'color-workspace-shell' : 'text-workspace-shell'}`}><div className="page-heading workspace-banner"><span className={`tool-icon page-icon category-${categoryMeta[tool.category].key}`}><Icon size={20} /></span><div className="page-title"><h1>{tool.name}</h1></div><button className="secondary-button" title="新建同类独立任务" onClick={() => openTool(task.toolId, true)}><CopyPlus size={14} /><span>新任务</span></button><button className={`icon-button ${favorites.includes(task.toolId) ? 'is-favorite' : ''}`} title="收藏工具" aria-label={`${favorites.includes(task.toolId) ? '取消收藏' : '收藏'}${tool.name}`} aria-pressed={favorites.includes(task.toolId)} onClick={() => toggleFavorite(task.toolId)}><Star size={17} fill={favorites.includes(task.toolId) ? 'currentColor' : 'none'} /></button></div>{byAnalysis.get(task.toolId)?.ext === 'file' ? <FileWorkbench id={task.toolId}/> : isColorTool(task.toolId) ? <ColorWorkbench mode={task.toolId} primary={sharedColor} onPrimary={setSharedColor} favorites={colorFavorites} onFavorites={setColorFavorites} /> : task.toolId === 'geo-coordinates' ? <GeoWorkbench task={task} onEdit={values => edit(task.id, values)} onRun={() => run(task.id)} onCancel={() => cancel(task.id)} onNotice={notice} /> : task.toolId === 'css-motion-shadow' ? <MotionShadowWorkbench task={task} onEdit={values => edit(task.id, values)} onNotice={notice} /> : ['qr-code', 'css-flex'].includes(task.toolId) ? <VisualWorkbench task={task} onEdit={values => edit(task.id, values)} onNotice={notice} /> : <ToolWorkspace onDebug={config => { setHttpInitial({ config, key: Date.now() }); navigate('http'); }} task={task} preferences={preferences} onEdit={values => edit(task.id, values)} onRun={() => run(task.id)} onCancel={() => cancel(task.id)} onNotice={notice} onSend={(toolId, text, options) => openTool(toolId, true, text, options)} />}</div>; })}
       </div>
       <footer className="app-statusbar">{runningTasks.length > 0 && <ActionPopover className="running-tasks" label="运行中的任务" above trigger={`运行中 · ${runningTasks.length}`}>{runningTasks.map(task => <button key={task.id} onClick={() => focusTask(task.id)}>{tools.find(tool => tool.id === task.toolId)?.name}</button>)}</ActionPopover>}<span className="status-context"><ShieldCheck size={13} />{page === 'task' && currentTool && !isColorTool(currentTool.id) ? '文本任务仅保留在内存，主动保存除外' : page === 'knowledge' ? '知识库文档保存到知识库，写作草稿保存在本机' : '本地开发工作台'}{preferences.displayMode === 'performance' && <button type="button" className="status-perf-badge" onClick={() => navigate('settings')}>性能模式</button>}</span><span className="status-meta"><span className="status-shortcuts">{runShortcut} 运行 · {searchShortcut} 搜索</span><span>{tasks.length} / {MAX_TASKS} 个任务 · DevKit {packageInfo.version}</span></span></footer>
     </main>
-    {sharedOrderSource && <SharedWorkspaceOrder modules={sharedModules} onClose={() => {
+    {sharedOrderSource && <SharedWorkspaceOrder modules={sharedModules} pinned={preferences.pinnedSharedModules} onClose={() => {
       setSharedOrderSource(null);
       sharedOrderSource.focus({ preventScroll: true });
-    }} onSave={order => {
-      setPreferences(current => ({ ...current, sharedModuleOrder: order }));
-      notice('共享栏目顺序已保存', 'success');
+    }} onSave={(order, pinned) => {
+      setPreferences(current => ({ ...current, sharedModuleOrder: order, pinnedSharedModules: pinned }));
+      notice('共享栏目顺序与置顶已保存', 'success');
     }} />}
     <input ref={workspaceFile} type="file" hidden aria-label="恢复工作区文件" accept=".json" onChange={event => { void restoreWorkspace(event.target.files?.[0]); event.target.value = ''; }} />
     <CommandPalette open={searchOpen} onClose={() => { setSearchOpen(false); setFreshSearch(false); }} onChoose={(id, fresh) => openTool(id, freshSearch || fresh)} favorites={favorites} recent={recent} pages={freshSearch ? [] : workspaceModules.map(item => item.id)} />

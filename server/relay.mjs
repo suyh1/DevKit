@@ -173,7 +173,8 @@ export function createRelay(lan, changed) {
         const before = input.id ? requireRecord(rows, input.id) : null;
         if (before) checkRevision(before, input.revision);
         if (before && runs.has(before.id)) fail(409, '请先停止转发再修改规则。');
-        if (!before && rows.length >= 64) fail(400, '最多保存 64 项服务规则。');
+        const sameKind = rows.filter(item => (item.kind === 'routing') === (input.kind === 'routing'));
+        if (!before && sameKind.length >= 64) fail(400, input.kind === 'routing' ? '最多保存 64 项互通方案。' : '最多保存 64 项服务规则。');
         if (before && (before.kind === 'routing') !== (input.kind === 'routing')) fail(400, '请保留原方案类型。');
         let settings;
         if (input.kind === 'routing' && input.pending === true) {

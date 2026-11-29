@@ -66,7 +66,32 @@ try {
   throw
 }
 `;
-  return { linux, windows };
+  const macos = `#!/bin/sh
+set -eu
+hop=$(route -n get ${gateway} 2>/dev/null)
+if printf '%s\\n' "$hop" | grep -q 'gateway:'; then echo '请选择从本机直达 A 的接口目录' >&2; exit 1; fi
+local_ips=$(ifconfig -a | awk '$1 == "inet" { printf "%s ", $2 }')
+pending=''
+for entry in ${entries.map(s => "'" + s + "'").join(' ')}; do
+  set -- $entry
+  prefix=$1
+  shift
+  for next_hop do
+    case " $local_ips " in *" $next_hop "*) continue 2;; esac
+  done
+  pending="$pending $prefix"
+done
+added=''
+rollback() { for prefix in $added; do route -n delete -net "$prefix" ${gateway} >/dev/null 2>&1 || true; done; }
+trap 'rollback' EXIT
+trap 'exit 1' HUP INT TERM
+for prefix in $pending; do
+  route -n add -net "$prefix" ${gateway} >/dev/null
+  added="$prefix $added"
+done
+trap - EXIT HUP INT TERM
+`;
+  return { linux, macos, windows };
 }
 
 // Produce maximal CIDRs without capturing the tunnel's own UDP endpoint or a client's local LAN.
@@ -170,7 +195,55 @@ $folder = [IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot 'ready'))
 [IO.File]::WriteAllLines((Join-Path $folder.FullName '${name}.conf'), [string[]]$config, [Text.UTF8Encoding]::new($false))
 Write-Output '已生成 ready/${name}.conf'
 `;
-  return { linux, windows };
+  const macos = `#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+umask 077
+mkdir -p ready
+temp=$(mktemp ready/profile.XXXXXX)
+trap 'rm -f "$temp"' EXIT
+utun=$(cat "/var/run/wireguard/${name}.name" 2>/dev/null || true)
+ifconfig -a | awk -v skip="$utun" '
+  /^[a-zA-Z0-9._-]+:/ { dev=$1; sub(/:$/, "", dev); up=(index($0, "UP")>0 && index($0, "LOOPBACK")==0 && dev != skip) }
+  up && $1 == "inet" {
+    ip=$2; hex=""
+    for (i=1; i<NF; i++) if ($i == "netmask") hex=$(i+1)
+    if (hex ~ /^0x[0-9a-fA-F]{8}$/) {
+      val=0; h=tolower(substr(hex,3))
+      for (k=1; k<=8; k++) val=val*16 + index("0123456789abcdef", substr(h,k,1)) - 1
+      bits=0; tmp=val
+      while (tmp > 0) { bits += (tmp % 2); tmp = int(tmp / 2) }
+      if (bits > 0) print ip "/" bits
+    }
+  }
+' > "$temp"
+awk -v tunnel='${tunnelNet}' '
+  function bounds(c, v, oct, i, n, size) {
+    split(c,v,"/"); split(v[1],oct,"."); n=0
+    for (i=1;i<=4;i++) n=n*256+oct[i]
+    size=2^(32-v[2]); lo=int(n/size)*size; hi=lo+size-1
+  }
+  FILENAME==ARGV[1] { bounds($1); lows[++count]=lo; highs[count]=hi; next }
+  FNR==1 {
+    bounds(tunnel)
+    for (j=1;j<=count;j++) if (lo<=highs[j] && lows[j]<=hi) {
+      print "隧道地址段与本机网络重叠，请在桌面补入本地优先网段后重新导出。" > "/dev/stderr"; exit 1
+    }
+  }
+  /^AllowedIPs = / {
+    sub(/^AllowedIPs = /,""); total=split($0,items,/, */); list=""
+    for (i=1;i<=total;i++) {
+      bounds(items[i])
+      for (j=1;j<=count;j++) if (lows[j]<=lo && hi<=highs[j]) break
+      if (j>count) list=list (list ? ", " : "") items[i]
+    }
+    print "AllowedIPs = " list; next
+  }
+  { print }
+' "$temp" '${name}.conf' > "$temp.conf" && mv "$temp.conf" 'ready/${name}.conf' || { rm -f "$temp.conf"; exit 1; }
+echo '已生成 ready/${name}.conf'
+`;
+  return { linux, macos, windows };
 }
 
 export function gatewayFiles(input) {
@@ -199,11 +272,12 @@ export function gatewayFiles(input) {
       if (!destinations.length) continue;
       const scripts = directRoutes(address, destinations);
       files['via-' + address + '/routes.sh'] = scripts.linux;
+      files['via-' + address + '/routes-macos.sh'] = scripts.macos;
       files['via-' + address + '/routes.ps1'] = scripts.windows;
     }
     if (!Object.keys(files).some(p => p.startsWith('via-'))) fail(400, '没有需要经 A 转发的其他网段。请核对目的网段，或选择三层隧道。');
-    instructions.push('', '1. 在 A 上运行 A/forward.sh 或 A/forward.ps1。',
-      '2. 在每一侧网关选择 via- 后面为该侧直连 A 地址的目录，按系统运行 routes.sh 或 routes.ps1。手动配置硬件路由器时，逐行查看脚本的目的前缀：如果该行后续列出了本机的任一 IP，请保留原路由；其余前缀使用目录名中的 A 地址作为下一跳。两侧网关都配置后，使用它们作为网关的主机即可互访。',
+    instructions.push('', '1. 在 A 上运行 A/forward.sh（Linux）、A/forward-macos.sh（macOS）或 A/forward.ps1（Windows）。',
+      '2. 在每一侧网关选择 via- 后面为该侧直连 A 地址的目录，按系统运行 routes.sh、routes-macos.sh 或 routes.ps1。手动配置硬件路由器时，逐行查看脚本的目的前缀：如果该行后续列出了本机的任一 IP，请保留原路由；其余前缀使用目录名中的 A 地址作为下一跳。两侧网关都配置后，使用它们作为网关的主机即可互访。',
       '3. 也可在 B 或 C 本机运行对应脚本，让该设备接入。在目标侧网关添加经 A 返回访问端网段的路由。目标主机以 A 为网关时已有回程。',
       '4. Windows 新增路由默认持久保存。Linux 脚本设置当前运行状态，重启后重新运行，或将等效静态路由保存到 NetworkManager / systemd-networkd，将接口转发设置保存到 sysctl.d。',
       '验证时在 B、C 各选择对方网段的一台普通主机，使用其原 IP 打开实际服务。用 ip route get 或 Find-NetRoute 核对去程与回程。');
@@ -219,6 +293,7 @@ export function gatewayFiles(input) {
       const allowed = allowedRoutes(networks, [a + '/32', ...local[i]]);
       const prepare = prepareClient('devkit-' + role.toLowerCase(), tunnelNet);
       files[role + '/prepare.sh'] = prepare.linux;
+      files[role + '/prepare-macos.sh'] = prepare.macos;
       files[role + '/prepare.ps1'] = prepare.windows;
       files[role + '/devkit-' + role.toLowerCase() + '.conf'] = `[Interface]
 PrivateKey = ${keys[i + 1].privateKey}
@@ -236,8 +311,8 @@ PersistentKeepalive = 25
     Object.assign(files, gatewayForwarding(addresses, { address:hub, network:tunnelNet }));
     instructions.push('', `1. 整包包含三份私钥，请保存在管理员目录，只向每台设备分发自己的目录。同一部署使用同一次导出的配置。每次重新导出会生成新的密钥。`,
       `2. 在 A 和使用隧道的客户端安装 WireGuard。先在 A 导入并启用 devkit-a.conf，放行指向 A 的 UDP ${port}。A 位于 NAT 后时，将该 UDP 端口映射到 A，客户端 Endpoint 填写实际可达的外部地址。`,
-      '3. 在 A 以管理员运行 forward.ps1，Linux 以 root 运行 sh forward.sh（需要 iproute2、sysctl 和 iptables）。脚本启用接口转发及隧道来源的 SNAT，使目标主机可以直接向 A 回包。沿途 ACL 和转发防火墙需允许隧道流量。Linux 重启后重新应用。已有 SNAT 或使用回程路由的现场，可按脚本核对转发并沿用现有网络策略。',
-      `4. 在 B 和 C 各自运行本目录的 prepare.ps1 或 sh prepare.sh，自动保留本机直连路由。Windows 在 WireGuard 中导入生成的 ready 目录下的 .conf。Linux 将该文件以 0600 保存到 /etc/wireguard，使用 wg-quick up devkit-b 或 wg-quick up devkit-c。查看最近握手，先验证 A 的隧道地址 ${hub}，再从 B、C 分别访问目的网段中其他主机的原 IP 和服务。`,
+      '3. 在 A 以管理员运行 forward.ps1，Linux 以 root 运行 sh forward.sh（需要 iproute2、sysctl 和 iptables），macOS 以 sudo 运行 sh forward-macos.sh。脚本启用接口转发及隧道来源的 SNAT（Linux 同时放行 FORWARD 链），使目标主机可以直接向 A 回包。沿途 ACL 和转发防火墙需允许隧道流量。Linux / macOS 重启后重新应用。已有 SNAT 或使用回程路由的现场，可按脚本核对转发并沿用现有网络策略。',
+      `4. 在 B 和 C 各自运行本目录的 prepare.ps1、sh prepare.sh 或 sh prepare-macos.sh，自动保留本机直连路由。Windows / macOS 可在 WireGuard 客户端导入生成的 ready 目录下的 .conf，Linux / macOS 命令行可将文件以 0600 权限交由 wg-quick up 启动。查看最近握手，先验证 A 的隧道地址 ${hub}，再从 B、C 分别访问目的网段中其他主机的原 IP 和服务。`,
       '混合现场可仅给隔着其他网关的一端分发隧道配置，另一端按直连网关方式部署。局域网中其他设备若也要主动经隧道访问，可在该侧网关部署客户端并为来自 LAN 的流量配置源 NAT，或规划站点间返回路由与 WireGuard 的来源前缀。',
       '停用接入时关闭对应隧道。Linux 可按 forward.sh 中 nat_rule 的参数，用 -D 撤回本次新增的 MASQUERADE 规则；Windows 可移除本次新建的 DevKit-Gateway NAT。接口转发按部署前状态恢复。');
   }

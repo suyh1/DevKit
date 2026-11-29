@@ -15,6 +15,13 @@ const fields = {
   monitor: ["edit", "control"],
   logs: ["jar", "nginx", "export", "raw"],
   'lan-hosts': ['edit', 'diagnose', 'terminal', 'files', 'discover', 'wake', 'rdp'],
+  'db-workbench': ['edit', 'query', 'write'],
+  containers: ['edit', 'control'],
+  'cron-jobs': ['edit', 'control'],
+  'env-vault': ['edit', 'reveal'],
+  runbooks: ['edit', 'run'],
+  'audit-release': ['edit'],
+  'net-diag': ['edit', 'control'],
 };
 const retiredServices = new Set(['releases', 'snippets', 'wireguard']);
 const own = (value, key) => Object.hasOwn(value, key);

@@ -4,7 +4,7 @@ import { defaultOptions, tools } from './tools';
 import type { Options, ToolId } from './tools';
 import { validateGeoOptions } from './geo-config';
 import type { DisplayMode } from './DisplayMode';
-import { normalizeSharedModuleOrder, workspaceModules } from './catalog';
+import { defaultPinnedSharedModules, normalizeSharedModuleOrder, workspaceModules } from './catalog';
 import type { WorkspaceModuleId } from './catalog';
 
 export type TaskStatus = 'idle' | 'running' | 'success' | 'error' | 'stale' | 'cancelled';
@@ -16,9 +16,11 @@ export type Preferences = {
   themeStyle: ThemeStyle; theme: 'system' | 'light' | 'dark'; fontSize: number; indent: '2' | '4'; wrap: boolean;
   layout: 'split' | 'stack'; density: 'comfortable' | 'compact'; library: 'grid' | 'list'; startup: ToolId | 'home'; displayMode: DisplayMode;
   sharedModuleOrder: WorkspaceModuleId[];
+  pinnedSharedModules: WorkspaceModuleId[];
+  sharedNavView: 'grouped' | 'custom';
 };
 const defaultSharedModuleOrder = workspaceModules.map(module => module.id);
-export const defaultPreferences: Preferences = { themeStyle: 'default', theme: 'system', fontSize: 14, indent: '2', wrap: true, layout: 'split', density: 'comfortable', library: 'grid', startup: 'home', displayMode: 'normal', sharedModuleOrder: defaultSharedModuleOrder };
+export const defaultPreferences: Preferences = { themeStyle: 'default', theme: 'system', fontSize: 14, indent: '2', wrap: true, layout: 'split', density: 'comfortable', library: 'grid', startup: 'home', displayMode: 'normal', sharedModuleOrder: defaultSharedModuleOrder, pinnedSharedModules: [...defaultPinnedSharedModules], sharedNavView: 'grouped' };
 export const MAX_TASKS = 12;
 export function isToolId(value: unknown): value is ToolId { return tools.some(tool => tool.id === value); }
 export function normalizeToolId(value: unknown): ToolId | undefined {
@@ -55,10 +57,14 @@ export function validatePreferences(value: unknown): Preferences {
     density: choose('density', ['comfortable', 'compact']), library: choose('library', ['grid', 'list']),
     startup: normalizeToolId(source.startup) ?? 'home', displayMode: choose('displayMode', ['normal', 'performance']),
     sharedModuleOrder: normalizeSharedModuleOrder(source.sharedModuleOrder),
+    pinnedSharedModules: Array.isArray(source.pinnedSharedModules)
+      ? [...new Set(source.pinnedSharedModules.filter((id): id is WorkspaceModuleId => defaultSharedModuleOrder.includes(id as WorkspaceModuleId)))].slice(0, 10)
+      : [...defaultPinnedSharedModules],
+    sharedNavView: choose('sharedNavView', ['grouped', 'custom']),
   };
 }
 export function snapshotTasks(tasks: Task[], includeSensitive: boolean) {
-  return tasks.filter(task => !task.toolId.startsWith('color-') && (includeSensitive || !['password', 'jwt', 'hmac'].includes(task.toolId)));
+  return tasks.filter(task => !task.toolId.startsWith('color-') && (includeSensitive || !['password', 'jwt', 'hmac', 'otp-debug'].includes(task.toolId)));
 }
 export function workspaceSnapshot(tasks: Task[], activeId: string | null, includeSensitive = false): string {
   const saved = snapshotTasks(tasks, includeSensitive);

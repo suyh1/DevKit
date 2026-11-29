@@ -28,6 +28,90 @@ export function gatewayNetworks(values) {
   }))];
 }
 
+export function hexMaskToPrefix(hex) {
+  const match = /^0x([0-9a-f]{8})$/i.exec(String(hex || '').trim());
+  if (!match) return;
+  const mask = parseInt(match[1], 16) >>> 0;
+  let prefix = 0;
+  let seenZero = false;
+  for (let bit = 31; bit >= 0; bit--) {
+    const one = ((mask >>> bit) & 1) === 1;
+    if (one) {
+      if (seenZero) return;
+      prefix++;
+    } else seenZero = true;
+  }
+  return prefix;
+}
+function expandDarwinDestination(dst, flags) {
+  if (dst === 'default') return '0.0.0.0/0';
+  const [rawIp, rawPrefix] = dst.split('/');
+  const octets = rawIp.split('.');
+  if (octets.length < 1 || octets.length > 4 || octets.some(part => !/^\d{1,3}$/.test(part) || Number(part) > 255)) return;
+  while (octets.length < 4) octets.push('0');
+  const ip = octets.join('.');
+  if (!isIPv4(ip)) return;
+  if (rawPrefix !== undefined) {
+    if (!/^(?:[0-9]|[12]\d|3[0-2])$/.test(rawPrefix)) return;
+    return block(ip + '/' + rawPrefix)?.cidr || (rawPrefix === '0' ? '0.0.0.0/0' : undefined);
+  }
+  const len = flags.includes('H') ? 32 : rawIp.split('.').length * 8;
+  return block(ip + '/' + len)?.cidr;
+}
+export function parseDarwinInventory(output) {
+  const [mapPart = '', rest = ''] = output.split('---IFCONFIG---');
+  const [ifconfigPart = '', netstatPart = ''] = rest.split('---NETSTAT---');
+  const named = new Map();
+  for (const line of mapPart.split(/\r?\n/)) {
+    const match = /^([a-z0-9_-]+)=([a-z0-9._-]+)$/i.exec(line.trim());
+    if (match) named.set(match[2], match[1]);
+  }
+  const managedIfaces = new Set();
+  const previousIfaces = new Set();
+  for (const [utun, label] of named) {
+    if (label === 'devkit-a') previousIfaces.add(utun);
+    else if (/^dg[ab][0-9a-f]{12}$/.test(label)) managedIfaces.add(utun);
+  }
+  const internal = new Set([...managedIfaces, ...previousIfaces]);
+  const addresses = [], previous = [], managed = [];
+  let current = '', active = false;
+  for (const line of ifconfigPart.split(/\r?\n/)) {
+    const header = /^([a-z0-9._-]+):\s+flags=[0-9a-fx]+<([^>]*)>/i.exec(line);
+    if (header) {
+      current = header[1];
+      const flags = header[2].split(',');
+      active = flags.includes('UP') && !flags.includes('LOOPBACK');
+      continue;
+    }
+    if (!active || !current) continue;
+    const inet = /^\s+inet\s+(\d+\.\d+\.\d+\.\d+)\b.*?\bnetmask\s+(0x[0-9a-f]{8})/i.exec(line);
+    if (!inet) continue;
+    const ip = inet[1], prefix = hexMaskToPrefix(inet[2]);
+    if (!isIPv4(ip) || !prefix) continue;
+    const cidr = ip + '/' + prefix;
+    if (previousIfaces.has(current)) previous.push(cidr);
+    else if (managedIfaces.has(current)) managed.push(cidr);
+    else addresses.push({ cidr, device: current });
+  }
+  const routes = [];
+  let inTable = false;
+  for (const line of netstatPart.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    if (trimmed.startsWith('Destination')) { inTable = true; continue; }
+    if (!inTable) continue;
+    const cols = trimmed.split(/\s+/);
+    if (cols.length < 4) continue;
+    const [dst, gw, flags, netif] = cols;
+    if (!netif || internal.has(netif) || netif.startsWith('lo') || !flags.includes('U') || flags.includes('R') || flags.includes('B') || flags.includes('W')) continue;
+    const network = expandDarwinDestination(dst, flags);
+    if (!network) continue;
+    const gateway = isIPv4(gw) && !gw.startsWith('127.') ? gw : undefined;
+    routes.push({ network, device: netif, ...(gateway && { gateway }), local: !gateway, metric: 0 });
+  }
+  return { addresses, previous, managed, routes };
+}
+
 export async function gatewayInventory(host) {
   if (host.platform === 'win32') {
     const json = await host.run(`
@@ -42,6 +126,17 @@ export async function gatewayInventory(host) {
       })
       @{ addresses=$ips; routes=$routes; previous=$previous; managed=$managed } | ConvertTo-Json -Depth 4 -Compress`);
     return JSON.parse(json);
+  }
+  if (host.platform === 'darwin') {
+    const output = await host.run(`
+      for f in /var/run/wireguard/devkit-a.name /var/run/wireguard/dg[ab]*.name; do
+        [ -f "$f" ] && printf '%s=%s\\n' "$(basename "$f" .name)" "$(cat "$f" 2>/dev/null || true)"
+      done
+      printf '%s\\n' '---IFCONFIG---'
+      ifconfig -a
+      printf '%s\\n' '---NETSTAT---'
+      netstat -rn -f inet`);
+    return parseDarwinInventory(output);
   }
   const links = JSON.parse(await host.run('ip -j -4 address show up'));
   const managed = links.filter(link => /^dg[ab][0-9a-f]{12}$/.test(link.ifname));

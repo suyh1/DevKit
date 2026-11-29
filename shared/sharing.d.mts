@@ -15,6 +15,13 @@ export type SharingServices = {
   monitor: { enabled: boolean; edit: boolean; control: boolean };
   logs: { enabled: boolean; jar: boolean; nginx: boolean; export: boolean; raw: boolean };
   'lan-hosts': { enabled: boolean; edit: boolean; diagnose: boolean; terminal: boolean; files: boolean; discover: boolean; wake: boolean; rdp: boolean };
+  'db-workbench': { enabled: boolean; edit: boolean; query: boolean; write: boolean };
+  containers: { enabled: boolean; edit: boolean; control: boolean };
+  'cron-jobs': { enabled: boolean; edit: boolean; control: boolean };
+  'env-vault': { enabled: boolean; edit: boolean; reveal: boolean };
+  runbooks: { enabled: boolean; edit: boolean; run: boolean };
+  'audit-release': { enabled: boolean; edit: boolean };
+  'net-diag': { enabled: boolean; edit: boolean; control: boolean };
 };
 export function emptySharingServices(): SharingServices;
 export function hasLegacySharing(value?: unknown): boolean;

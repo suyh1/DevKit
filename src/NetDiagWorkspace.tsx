@@ -1,0 +1,203 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Check, Copy, Plus, Radar, RefreshCw, Save, Search, Skull, Trash2 } from 'lucide-react';
+import SegmentedControl from './SegmentedControl';
+import { MotionButton } from './Motion';
+import Skeleton from './Skeleton';
+import { copyText } from './motion-primitives';
+import { useConfirmation } from './Confirmation';
+import { opsRequest } from './ops-api';
+import './ops-workspaces.css';
+
+type HostProfile = { id: string; name: string; enabled: boolean; content: string; updatedAt: string };
+type PortRow = { protocol: string; address: string; port: number; pid: number; process: string };
+
+export default function NetDiagWorkspace({ active, canEdit = true, canControl = true }: { active: boolean; canEdit?: boolean; canControl?: boolean }) {
+  const confirm = useConfirmation();
+  const [tab, setTab] = useState<'hosts' | 'ports'>('hosts');
+  const [hostsPath, setHostsPath] = useState('');
+  const [systemHosts, setSystemHosts] = useState('');
+  const [profiles, setProfiles] = useState<HostProfile[]>([]);
+  const [ports, setPorts] = useState<PortRow[]>([]);
+  const [selectedId, setSelectedId] = useState('');
+  const [draft, setDraft] = useState<HostProfile | null>(null);
+  const [portFilter, setPortFilter] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await opsRequest<{ hostsPath: string; systemHosts: string; profiles: HostProfile[]; ports: PortRow[] }>('net-diag', 'get');
+      setHostsPath(data.hostsPath);
+      setSystemHosts(data.systemHosts);
+      setProfiles(data.profiles);
+      setPorts(data.ports);
+      setSelectedId((prev) => (prev && data.profiles.some((p) => p.id === prev) ? prev : data.profiles[0]?.id || ''));
+      setError('');
+    } catch (e) { setError((e as Error).message); }
+    finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { if (active) void load(); }, [active, load]);
+
+  const current = profiles.find((p) => p.id === selectedId);
+  useEffect(() => { setDraft(current ? { ...current } : null); }, [current]);
+
+  async function saveProfile(item = draft) {
+    if (!item) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const res = await opsRequest<{ profiles: HostProfile[] }>('net-diag', 'save-profile', item);
+      setProfiles(res.profiles);
+      if (!selectedId && res.profiles[0]) setSelectedId(res.profiles[0].id);
+      setNotice('Hosts 方案已保存。');
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function applyHosts() {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const res = await opsRequest<{ systemHosts: string }>('net-diag', 'apply-hosts', {});
+      setSystemHosts(res.systemHosts);
+      setNotice(`已自动备份原文件并应用已启用的 Hosts 方案至 ${hostsPath}`);
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function killPort(row: PortRow) {
+    const ok = await confirm({
+      title: `终止占用端口 ${row.port} 的进程？`,
+      detail: `将向 PID ${row.pid}（${row.process || '未知进程'}）发送 SIGTERM 信号。请确认该进程不是关键系统服务。`,
+      confirm: '终止进程',
+      context: '网络与本机环境诊断',
+    });
+    if (!ok) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const res = await opsRequest<{ ports: PortRow[] }>('net-diag', 'kill-port', { pid: row.pid });
+      setPorts(res.ports);
+      setNotice(`已请求终止 PID ${row.pid}。`);
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  const visiblePorts = ports.filter((p) => `${p.port} ${p.pid} ${p.process} ${p.address} ${p.protocol}`.toLowerCase().includes(portFilter.trim().toLowerCase()));
+
+  return (
+    <section className="ops-workspace">
+      <header className="ops-header workspace-banner">
+        <div className="ops-title-group">
+          <span className="tool-icon"><Radar size={20} /></span>
+          <div>
+            <h1>网络与本机环境诊断</h1>
+            <p>Hosts 多方案切换（自动备份系统 hosts）与四平台实时监听端口占用排查</p>
+          </div>
+        </div>
+        <div className="ops-header-actions">
+          <button className="secondary-button" onClick={() => void load()} disabled={busy}><RefreshCw size={14} />刷新状态</button>
+          {tab === 'hosts' && canEdit && (
+            <MotionButton className="secondary-button" onClick={() => {
+              setSelectedId('');
+              setDraft({ id: '', name: '', enabled: true, content: '127.0.0.1 api.dev.local\n127.0.0.1 admin.dev.local', updatedAt: '' });
+            }}><Plus size={14} />新建 Hosts 方案</MotionButton>
+          )}
+          {tab === 'hosts' && canControl && (
+            <MotionButton className="run-button" busy={busy} onClick={() => void applyHosts()}><Check size={14} />应用启用方案到系统</MotionButton>
+          )}
+        </div>
+      </header>
+
+      {error && <div className="ops-banner-note" data-tone="error" role="alert">{error}</div>}
+      {notice && <div className="ops-banner-note" role="status">{notice}</div>}
+
+      <SegmentedControl label="网络诊断功能" value={tab}
+        options={[{ value: 'hosts', label: `Hosts 方案管理 (${profiles.length})` }, { value: 'ports', label: `端口占用排查 (${ports.length})` }]}
+        onChange={(v) => setTab(v as 'hosts' | 'ports')} />
+
+      {loading ? <Skeleton kind="list" label="读取系统 Hosts 与监听端口" /> : tab === 'hosts' ? (
+        <div className="ops-split">
+          <aside className="ops-card">
+            <small style={{ color: 'var(--muted)' }}>系统路径：{hostsPath}</small>
+            {profiles.length ? (
+              <div className="ops-list">
+                {profiles.map((p) => (
+                  <div key={p.id} className="ops-list-item" aria-current={p.id === selectedId} onClick={() => setSelectedId(p.id)}>
+                    <div className="ops-list-item-head">
+                      <strong>{p.name}</strong>
+                      <label onClick={(e) => e.stopPropagation()} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
+                        <input type="checkbox" className="form-check" disabled={!canEdit} checked={p.enabled}
+                          onChange={(e) => void saveProfile({ ...p, enabled: e.target.checked })} />
+                        {p.enabled ? '启用' : '停用'}
+                      </label>
+                    </div>
+                    <small>{p.content.split(/\r?\n/).filter((l) => l.trim() && !l.trim().startsWith('#')).length} 条映射规则</small>
+                  </div>
+                ))}
+              </div>
+            ) : <div className="ops-empty">暂无 Hosts 方案，可新建开发/测试域名方案并一键切换。</div>}
+          </aside>
+          <div className="ops-card">
+            {draft ? (
+              <>
+                <div className="ops-form-grid">
+                  <label className="ops-field">方案名称<input readOnly={!canEdit} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="例如：测试环境内网域名" /></label>
+                  <label className="ops-check-row" style={{ alignSelf: 'end' }}>
+                    <input type="checkbox" className="form-check" disabled={!canEdit} checked={draft.enabled} onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })} />
+                    <span>加入系统应用清单</span>
+                  </label>
+                </div>
+                <label className="ops-field">Hosts 映射规则（每行一条：IP 域名）
+                  <textarea style={{ minHeight: 160 }} readOnly={!canEdit} value={draft.content} onChange={(e) => setDraft({ ...draft, content: e.target.value })} />
+                </label>
+                {canEdit && (
+                  <div className="ops-toolbar">
+                    <MotionButton className="run-button" busy={busy} onClick={() => void saveProfile()}><Save size={14} />保存方案</MotionButton>
+                    {current && <button className="text-button" onClick={() => void opsRequest<{ profiles: HostProfile[] }>('net-diag', 'remove-profile', { id: current.id }).then((r) => { setProfiles(r.profiles); setSelectedId(r.profiles[0]?.id || ''); })}><Trash2 size={14} />删除方案</button>}
+                  </div>
+                )}
+              </>
+            ) : <div className="ops-empty">在左侧选择或新建 Hosts 方案。</div>}
+            <div className="ops-toolbar">
+              <strong>当前系统 Hosts 内容</strong>
+              <button className="secondary-button" onClick={() => void copyText(systemHosts).then(() => setNotice('系统 Hosts 已复制。'))}><Copy size={13} />复制</button>
+            </div>
+            <pre className="ops-pre">{systemHosts || '(空或无读取权限)'}</pre>
+          </div>
+        </div>
+      ) : (
+        <div className="ops-card">
+          <div className="ops-toolbar">
+            <div className="ops-search"><Search size={14} /><input placeholder="按端口号、PID 或进程名搜索（如 8080、node、nginx）…" value={portFilter} onChange={(e) => setPortFilter(e.target.value)} /></div>
+            <span className="ops-badge">共 {visiblePorts.length} 个监听端口</span>
+          </div>
+          {visiblePorts.length ? (
+            <div className="ops-table-wrap">
+              <table className="ops-table">
+                <thead><tr><th>端口</th><th>协议</th><th>监听地址</th><th>PID</th><th>进程名</th><th>操作</th></tr></thead>
+                <tbody>
+                  {visiblePorts.map((row) => (
+                    <tr key={`${row.protocol}-${row.address}-${row.port}-${row.pid}`}>
+                      <td><strong>{row.port}</strong></td>
+                      <td><span className="ops-badge">{row.protocol}</span></td>
+                      <td><code>{row.address}</code></td>
+                      <td><code>{row.pid || '-'}</code></td>
+                      <td>{row.process || '-'}</td>
+                      <td>
+                        {canControl && row.pid > 4 && (
+                          <button className="text-button" disabled={busy} onClick={() => void killPort(row)}><Skull size={13} />终止进程</button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : <div className="ops-empty">未找到匹配的监听端口。</div>}
+        </div>
+      )}
+    </section>
+  );
+}

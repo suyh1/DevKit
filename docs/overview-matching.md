@@ -28,6 +28,7 @@
 | Excel 工作簿检查（`excel-inspect`） | 工作簿文件名，如 report.xlsx |
 | Parquet 数据查看（`parquet-view`） | 文件名后缀 .parquet 或 .pq |
 | ZIP 清单与比较（`zip-inventory`） | 文件名后缀 .zip 或 .jar |
+| SQLite 数据库离线查看器（`sqlite-inspect`） | 文件名后缀 .sqlite、.sqlite3、.db 或 .db3 |
 
 ## 代码与查询
 
@@ -59,6 +60,7 @@
 | HTTP 缓存计算（`http-cache`） | Cache-Control、Age、ETag 等响应头 |
 | Cookie 发送条件（`cookie-context`） | Set-Cookie 响应头 |
 | JAR 内容检查（`jar-inspect`） | 文件名后缀 .jar、.war 或 .zip |
+| 国产/多数据库 SQL 方言对照转换（`sql-dialect`） | 以 SELECT、CREATE TABLE 等开头的 SQL 语句 |
 
 ## 编码、文本与标识
 
@@ -74,17 +76,25 @@
 | 离线二维码生成（`qr-code`） | HTTP(S) 链接或 500 字符以内的自由文本 |
 | 中文乱码诊断修复（`encoding-repair`） | 文本文件名，如 notes.txt 或 data.csv，打开后选择原文件 |
 | 文件签名识别（`file-signature`） | 带扩展名的文件名，如 sample.bin |
+| HTTP 原始报文 / Multipart / SSE 拆解器（`http-raw`） | 原始 HTTP/1.1 请求响应、带 Content-Disposition 的 Multipart 或 `data:` 开头的 SSE 流 |
 | 文本与 JSON 差异（`diff`） | 多行文本或 JSON，作为对比左侧 |
 | 正则测试（`regex`） | 正则字面量，如 /订单\d+/g，带入表达式和标志 |
 | 文本与命名转换（`text`） | 下划线、短横线、驼峰命名或多行文本 |
 | 文本统计（`text-stats`） | 自由文本或格式不明的内容 |
 | 隐形字符定位（`invisible`） | 含 BOM、零宽、不换行空格或方向控制字符 |
 | Markdown 文档体检（`markdown-lint`） | Markdown 标题、代码围栏、复选框或表格 |
+| 模板批量渲染生成器（`template-render`） | 含 `{{字段}}` 占位符的模板文本 |
+| 离线日志文件结构化分析（`log-analyze`） | Nginx/Apache Access 日志行，或直接导入大日志文件 |
+| 路由与通配符匹配测试（`route-match`） | Nginx `location` 规则或带 `:param` 的 Express 路由 |
+| 敏感信息与密钥泄露扫描（`secret-scan`） | 含私钥头、云厂商 AK、含密码数据库连接串的文本，或输入“敏感信息扫描” |
 | 哈希计算（`hash`） | 自由文本作为摘要原文，也可输入“计算哈希” |
 | 随机密码生成（`password`） | 输入“生成密码”或“随机密码” |
 | JWT 解码（`jwt`） | 形似 JWT 的三段编码令牌 |
 | UUID 生成（`uuid`） | 输入“生成 UUID” |
 | ULID 生成与解析（`ulid`） | 26 位 ULID，打开解析模式 |
+| 雪花 ID（Snowflake）解析与生成（`snowflake`） | 17–19 位雪花 ID 整数，或输入“雪花 ID” |
+| CORS / CSP 安全策略检查与模拟（`cors-csp`） | `Content-Security-Policy` 或 `Access-Control-Allow-*` 响应头 |
+| TOTP / HOTP 动态口令调试（`otp-debug`） | `otpauth://totp/...`、`otpauth://hotp/...` 链接，或输入“TOTP” |
 | HMAC 签名（`hmac`） | 自由文本作为签名原文，打开后补充密钥，也可输入“HMAC 签名” |
 | chmod 权限换算（`chmod`） | 八进制权限或 rwx 权限串 |
 | 证书与域名检查（`cert-inspect`） | 证书文件名 .pem、.der、.crt 或 .cer |
@@ -101,6 +111,7 @@
 | 时间区间集合（`intervals`） | 以斜杠分隔的两个带时区 ISO 时刻 |
 | 重复日程预览（`rrule`） | iCalendar RRULE 重复规则 |
 | GeoJSON 离线地图（`geojson-map`） | 含坐标或要素的 GeoJSON 对象 |
+| 多坐标系离线转换（`coord-convert`） | 经纬度数值对、WKT（POINT/LINESTRING/POLYGON）或输入“坐标系转换” |
 | 颜色格式转换（`color-convert`） | HEX、RGB(A)、HSL(A)、工具支持的颜色名或单色 CSS 声明，如 `color: #36c;`。三、四位纯数字色值请带 `#` |
 | 取色器（`color-picker`） | 同一色值作为当前取色值 |
 | 调色板与色阶（`color-palette`） | 同一色值作为调色板基色 |
@@ -116,6 +127,8 @@
 | 截图像素对比（`pixel-diff`） | 图片文件名，如 screen.png，打开后选择两张图片 |
 | 图片压缩对照（`image-compress`） | 图片文件名，如 photo.jpg |
 | 站点图标包（`favicon-kit`） | 图片文件名，如 icon.png |
+| CSS 动效曲线与阴影可视化（`css-motion-shadow`） | 含 `cubic-bezier(` 或 `box-shadow:` 的 CSS，或输入“动效曲线”“阴影生成” |
+| 字体文件检查器（`font-inspect`） | 字体文件名后缀 .ttf、.otf、.woff、.woff2 或 .ttc |
 
 ## 共享栏目
 
@@ -139,3 +152,10 @@
 | Nginx 配置（`nginx`） | server、upstream 配置块或 proxy_pass 指令 |
 | 服务管理（`jar`） | JAR、可执行程序或脚本路径，java -jar、npm run、python3 main.py 或 node server.mjs 启动命令；打开相应登记表单并带入入口、JVM 参数、npm 脚本或应用参数。输入“替换服务文件”“替换 JAR”“恢复服务备份”或“恢复 JAR 备份”打开服务列表，从中选择已登记实例 |
 | 局域网主机（`lan-hosts`） | 单个 IPv4 地址可带入 SSH 档案；SSH、SFTP、VNC、RDP、Telnet、FTP 和 FTPS 连接 URI（如 `vnc://[::1]:5901`、`sftp://dev@host:2222`）、`新建 VNC 会话`、`ssh -p 2222 dev@host` 或 `sftp -P 2222 dev@host` 打开对应的新建表单并预填地址、端口及适用的用户名。`SFTP 上传文件夹`、`SFTP 文件传输` 或 `FileZilla` 打开 SFTP 档案，连接后进入双栏文件工作区。`vnc desk.local:1` 按显示号预填 TCP 端口 5901。`rdp://desk.local:3390` 可预填远程桌面的自定义端口。双击已保存的主机可直接打开其协议会话，右键或点行末「…」可查看完整地址和管理操作。进入会话后可传长文本；`vnc://desktop.local` 走桌面 VNC 的位图协商，`rdp://desktop.local` 的网页连接可使用已启用的会话中转盘。例如 `telnet switch.local 2323` 带入终端端口，`ftps://dev@nas/backups` 带入隐式 TLS 和起始目录，`COM3 115200` 或 `/dev/ttyUSB0` 带入桌面串口设备及波特率。CIDR 进入子网计算。 |
+| 数据库与缓存工作台（`db-workbench`） | SQLite 文件名（`.sqlite`/`.db`）、SQL 语句、`redis://`/`mysql://`/`postgres://` 连接串，或输入“数据库连接”“Redis 客户端” |
+| 容器与 Compose 管理（`containers`） | `docker-compose.yml` 文件名、含 `services:` 与 `image:` 的 Compose YAML、`docker compose` / `docker ps` 命令或输入“容器管理” |
+| 定时任务调度中心（`cron-jobs`） | 五字段 Cron 表达式，或输入“定时任务”“任务调度” |
+| 团队环境配置与密钥中心（`env-vault`） | `.env` 环境变量赋值行，或输入“环境配置”“密钥中心” |
+| 运维脚本库与参数化手册（`runbooks`） | 输入“运维脚本”“运维手册”“runbook”或“排障脚本” |
+| 发布单与操作审计中心（`audit-release`） | 输入“发布单”“操作审计”或“审计日志” |
+| 网络与本机环境诊断（`net-diag`） | Hosts 映射行（如 `127.0.0.1 api.local`），或输入“Hosts 切换”“端口占用”“网络诊断” |

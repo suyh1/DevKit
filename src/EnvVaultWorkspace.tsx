@@ -1,0 +1,219 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Copy, Download, Eye, EyeOff, GitCompareArrows, KeySquare, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react';
+import { MotionButton } from './Motion';
+import { Modal } from './project-components';
+import Skeleton from './Skeleton';
+import { copyText } from './motion-primitives';
+import { saveText } from './files';
+import { opsRequest } from './ops-api';
+import './ops-workspaces.css';
+
+type EnvEntry = { key: string; value: string; secret: boolean; note: string; masked?: boolean };
+type EnvSet = { id: string; name: string; project: string; env: string; entries: EnvEntry[]; revisions?: { at: string; by: string; count: number }[]; updatedAt: string; updatedBy?: string };
+
+export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = true }: { active: boolean; canEdit?: boolean; canReveal?: boolean }) {
+  const [sets, setSets] = useState<EnvSet[]>([]);
+  const [selectedId, setSelectedId] = useState('');
+  const [revealed, setRevealed] = useState(false);
+  const [filter, setFilter] = useState('');
+  const [compareId, setCompareId] = useState('');
+  const [draft, setDraft] = useState<EnvSet | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const load = useCallback(async (reveal = false) => {
+    setLoading(true);
+    try {
+      const data = await opsRequest<{ sets: EnvSet[] }>('env-vault', 'get', { reveal });
+      setSets(data.sets);
+      setRevealed(reveal);
+      setSelectedId((prev) => (prev && data.sets.some((s) => s.id === prev) ? prev : data.sets[0]?.id || ''));
+      setError('');
+    } catch (e) { setError((e as Error).message); }
+    finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { if (active) void load(false); }, [active, load]);
+
+  const current = sets.find((s) => s.id === selectedId);
+  useEffect(() => {
+    setDraft(current ? { ...current, entries: current.entries.map((e) => ({ ...e })) } : null);
+  }, [current]);
+
+  const visible = sets.filter((s) => `${s.name} ${s.project} ${s.env}`.toLowerCase().includes(filter.trim().toLowerCase()));
+
+  async function saveDraft() {
+    if (!draft) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const res = await opsRequest<{ sets: EnvSet[] }>('env-vault', 'upsert', draft);
+      setSets(res.sets);
+      setRevealed(false);
+      if (!selectedId && res.sets[0]) setSelectedId(res.sets[0].id);
+      setNotice('配置集已保存并生成历史快照。');
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function exportSet(format: 'env' | 'json', includeSecrets: boolean) {
+    if (!current) return;
+    setBusy(true); setError('');
+    try {
+      const res = await opsRequest<{ text: string }>('env-vault', 'export', { id: current.id, format, includeSecrets });
+      await saveText(res.text, `${current.name}-${current.env}.${format === 'json' ? 'json' : 'env'}`);
+      setNotice(`已导出 ${format.toUpperCase()} 文件。`);
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  const compareTarget = sets.find((s) => s.id === compareId);
+  const diffRows = current && compareTarget ? (() => {
+    const left = new Map(current.entries.map((e) => [e.key, e]));
+    const right = new Map(compareTarget.entries.map((e) => [e.key, e]));
+    return [...new Set([...left.keys(), ...right.keys()])].sort().map((key) => {
+      const a = left.get(key); const b = right.get(key);
+      const status = !a ? '仅对比集' : !b ? '仅当前集' : a.value === b.value ? '一致' : '不同';
+      return { key, a: a?.value ?? '-', b: b?.value ?? '-', status };
+    });
+  })() : [];
+
+  return (
+    <section className="ops-workspace">
+      <header className="ops-header workspace-banner">
+        <div className="ops-title-group">
+          <span className="tool-icon"><KeySquare size={20} /></span>
+          <div>
+            <h1>团队环境配置与密钥中心</h1>
+            <p>按项目与环境集中维护变量与密钥，敏感值默认掩码，明文查看与导出自动写入审计日志</p>
+          </div>
+        </div>
+        <div className="ops-header-actions">
+          <button className="secondary-button" onClick={() => void load(false)} disabled={busy}><RefreshCw size={14} />刷新</button>
+          {canReveal && (
+            <button className="secondary-button" disabled={busy} onClick={() => void load(!revealed)}>
+              {revealed ? <EyeOff size={14} /> : <Eye size={14} />}{revealed ? '重新掩码' : '显示明文密钥'}
+            </button>
+          )}
+          {canEdit && (
+            <MotionButton className="run-button" onClick={() => {
+              setSelectedId('');
+              setDraft({ id: '', name: '', project: '', env: 'dev', entries: [{ key: 'APP_PORT', value: '8080', secret: false, note: '' }], updatedAt: '' });
+            }}><Plus size={14} />新建配置集</MotionButton>
+          )}
+        </div>
+      </header>
+
+      {error && <div className="ops-banner-note" data-tone="error" role="alert">{error}</div>}
+      {notice && <div className="ops-banner-note" role="status">{notice}</div>}
+
+      <div className="ops-split">
+        <aside className="ops-card">
+          <div className="ops-search"><Search size={14} /><input placeholder="按项目 / 环境搜索…" value={filter} onChange={(e) => setFilter(e.target.value)} /></div>
+          {loading ? <Skeleton kind="list" label="读取环境配置" /> : visible.length ? (
+            <div className="ops-list">
+              {visible.map((s) => (
+                <button key={s.id} className="ops-list-item" aria-current={s.id === selectedId} onClick={() => setSelectedId(s.id)}>
+                  <div className="ops-list-item-head">
+                    <strong>{s.name}</strong>
+                    <span className="ops-badge" data-tone={s.env === 'prod' ? 'danger' : 'accent'}>{s.env}</span>
+                  </div>
+                  <small>{s.project || '未关联项目'} · {s.entries.length} 项变量</small>
+                </button>
+              ))}
+            </div>
+          ) : <div className="ops-empty">暂无环境配置集。</div>}
+        </aside>
+
+        <div className="ops-card">
+          {!draft ? <div className="ops-empty">选择左侧配置集查看或编辑，或点击右上角新建。</div> : (
+            <>
+              <div className="ops-form-grid">
+                <label className="ops-field">配置集名称<input readOnly={!canEdit} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="例如：核心后端服务" /></label>
+                <label className="ops-field">所属项目<input readOnly={!canEdit} value={draft.project} onChange={(e) => setDraft({ ...draft, project: e.target.value })} placeholder="项目名称" /></label>
+                <label className="ops-field">环境标识
+                  <select disabled={!canEdit} value={draft.env} onChange={(e) => setDraft({ ...draft, env: e.target.value })}>
+                    <option value="dev">dev (开发)</option>
+                    <option value="test">test (测试)</option>
+                    <option value="staging">staging (预发)</option>
+                    <option value="prod">prod (生产)</option>
+                  </select>
+                </label>
+                <div className="ops-row-actions" style={{ alignSelf: 'end' }}>
+                  {current && (
+                    <>
+                      <button className="secondary-button" onClick={() => void exportSet('env', revealed)}><Download size={14} />导出 .env</button>
+                      <button className="secondary-button" onClick={() => void exportSet('json', revealed)}><Download size={14} />导出 JSON</button>
+                      {sets.length > 1 && <button className="secondary-button" onClick={() => setCompareId(sets.find((s) => s.id !== current.id)?.id || '')}><GitCompareArrows size={14} />环境对比</button>}
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="ops-toolbar">
+                <strong>变量清单 ({draft.entries.length})</strong>
+                {canEdit && <button className="secondary-button" onClick={() => setDraft({ ...draft, entries: [...draft.entries, { key: '', value: '', secret: false, note: '' }] })}><Plus size={14} />添加变量</button>}
+              </div>
+
+              <div className="ops-list" style={{ maxHeight: 340 }}>
+                {draft.entries.map((entry, idx) => (
+                  <div key={idx} className="ops-kv-row">
+                    <input style={{ padding: '6px 8px', border: '1px solid var(--line)', borderRadius: 8, background: 'var(--surface)', color: 'var(--text)', fontFamily: 'var(--font-mono)', fontSize: 12 }}
+                      readOnly={!canEdit} placeholder="KEY_NAME" value={entry.key}
+                      onChange={(e) => setDraft({ ...draft, entries: draft.entries.map((x, i) => (i === idx ? { ...x, key: e.target.value } : x)) })} />
+                    <input style={{ padding: '6px 8px', border: '1px solid var(--line)', borderRadius: 8, background: 'var(--surface)', color: 'var(--text)', fontFamily: 'var(--font-mono)', fontSize: 12 }}
+                      readOnly={!canEdit} placeholder="值" value={entry.value}
+                      onChange={(e) => setDraft({ ...draft, entries: draft.entries.map((x, i) => (i === idx ? { ...x, value: e.target.value, masked: false } : x)) })} />
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--muted)' }}>
+                      <input type="checkbox" className="form-check" disabled={!canEdit} checked={entry.secret}
+                        onChange={(e) => setDraft({ ...draft, entries: draft.entries.map((x, i) => (i === idx ? { ...x, secret: e.target.checked } : x)) })} />
+                      敏感
+                    </label>
+                    <button type="button" className="icon-button" title="复制值" disabled={entry.masked} onClick={() => void copyText(entry.value)}><Copy size={13} /></button>
+                    {canEdit && <button type="button" className="icon-button" aria-label="删除变量" onClick={() => setDraft({ ...draft, entries: draft.entries.filter((_, i) => i !== idx) })}><Trash2 size={13} /></button>}
+                  </div>
+                ))}
+              </div>
+
+              {canEdit && (
+                <div className="ops-toolbar">
+                  <MotionButton className="run-button" busy={busy} onClick={() => void saveDraft()}><Save size={14} />保存配置集</MotionButton>
+                  {current && <button className="text-button" onClick={() => void opsRequest<{ sets: EnvSet[] }>('env-vault', 'remove', { id: current.id }).then((r) => { setSets(r.sets); setSelectedId(r.sets[0]?.id || ''); })}><Trash2 size={14} />删除配置集</button>}
+                </div>
+              )}
+              {current?.revisions && current.revisions.length > 0 && (
+                <small style={{ color: 'var(--muted)' }}>已自动保留最近 {current.revisions.length} 个历史版本 · 最近更新：{new Date(current.updatedAt).toLocaleString('zh-CN', { hour12: false })}（{current.updatedBy || '本机'}）</small>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      {compareId && current && (
+        <Modal title={`环境差异对比：${current.name} (${current.env})`} closeLabel="关闭" close={() => setCompareId('')} wide>
+          <label className="ops-field">对比目标配置集
+            <select value={compareId} onChange={(e) => setCompareId(e.target.value)}>
+              {sets.filter((s) => s.id !== current.id).map((s) => <option key={s.id} value={s.id}>{s.name} ({s.env})</option>)}
+            </select>
+          </label>
+          <div className="ops-table-wrap">
+            <table className="ops-table">
+              <thead><tr><th>键名</th><th>状态</th><th>当前值</th><th>对比值</th></tr></thead>
+              <tbody>
+                {diffRows.map((r) => (
+                  <tr key={r.key}>
+                    <td><code>{r.key}</code></td>
+                    <td><span className="ops-badge" data-tone={r.status === '一致' ? 'ok' : 'warn'}>{r.status}</span></td>
+                    <td><code>{r.a}</code></td>
+                    <td><code>{r.b}</code></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Modal>
+      )}
+    </section>
+  );
+}

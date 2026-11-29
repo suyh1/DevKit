@@ -5,7 +5,19 @@ import { tokens, locale, markdown, astSearch } from './content';
 import { spring, threads, gc, sourceMap } from './runtime';
 import { har, cache, cookie, contract } from './network';
 import { profile, bundles, optimizeSvg, grid, geojson } from './visual';
+import { sqlDialect, httpRaw, templateRender, logAnalyze, routeMatch, secretScan } from './dev-tools-extra';
+import { coordConvert, snowflakeTool, corsCsp, otpDebug } from './geo-security-extra';
 const handlers: Record<string, (input: string, options: Opt) => Promise<string> | string> = {
+  'sql-dialect': sqlDialect,
+  'http-raw': httpRaw,
+  'template-render': templateRender,
+  'log-analyze': logAnalyze,
+  'route-match': routeMatch,
+  'secret-scan': secretScan,
+  'coord-convert': coordConvert,
+  snowflake: snowflakeTool,
+  'cors-csp': corsCsp,
+  'otp-debug': otpDebug,
   'git-ignore': ignorePaths,
   'npm-lock-diff': npmDiff,
   changelog,

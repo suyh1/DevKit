@@ -152,14 +152,77 @@ const serviceCatalog = [
       { key: 'rdp', label: '远程桌面连接', detail: '从共享主机直连已登记的 VNC 桌面，或通过 guacd 网关连接 RDP、VNC。' },
     ],
   },
+  {
+    id: 'db-workbench',
+    name: '数据库与缓存工作台',
+    description: 'Redis / SQLite / MySQL / PostgreSQL 连接档案、结构浏览与查询',
+    permissions: [
+      { key: 'edit', label: '管理连接档案与收藏查询', detail: '新增、编辑、删除连接档案及保存查询；密码仅留在共享主机。' },
+      { key: 'query', label: '浏览结构与只读查询', detail: '允许测试连通、扫描 Redis Key、浏览表结构及执行只读 SQL/命令。' },
+      { key: 'write', label: '允许数据写入命令', detail: '仅对关闭“只读保护”的连接放行写入命令与非只读 SQL。' },
+    ],
+  },
+  {
+    id: 'containers',
+    name: '容器与 Compose 管理',
+    description: 'Docker / Podman 容器状态、Compose 编排编辑与限量日志',
+    permissions: [
+      { key: 'edit', label: '编辑 Compose 编排', detail: '登记编排项目目录、编辑并自动备份 Compose YAML。' },
+      { key: 'control', label: '容器与栈运行控制', detail: '允许启停/重启容器及执行 compose up / down / pull / config。' },
+    ],
+  },
+  {
+    id: 'cron-jobs',
+    name: '定时任务调度中心',
+    description: '跨平台定时脚本调度、历史记录与系统定时片段',
+    permissions: [
+      { key: 'edit', label: '维护任务配置', detail: '创建、编辑或删除暂停中的定时任务。' },
+      { key: 'control', label: '启停与立即执行', detail: '允许启用/暂停定时调度以及手动立即触发执行脚本。' },
+    ],
+  },
+  {
+    id: 'env-vault',
+    name: '团队环境配置与密钥中心',
+    description: '按项目与环境维护变量、密钥掩码与环境差异对比',
+    permissions: [
+      { key: 'edit', label: '编辑环境变量', detail: '新增、修改或删除环境配置集并自动保存历史快照。' },
+      { key: 'reveal', label: '查看与导出明文密钥', detail: '允许解除敏感项掩码并导出明文，每次操作均记录审计日志。' },
+    ],
+  },
+  {
+    id: 'runbooks',
+    name: '运维脚本库与参数化手册',
+    description: '团队排障脚本模板与参数表单渲染',
+    permissions: [
+      { key: 'edit', label: '维护脚本模板', detail: '创建、编辑与删除运维脚本模板与参数定义。' },
+      { key: 'run', label: '在共享主机执行脚本', detail: '允许将渲染后的命令直接发送到共享主机执行并留痕。' },
+    ],
+  },
+  {
+    id: 'audit-release',
+    name: '发布单与操作审计中心',
+    description: '跨模块共享与运维操作审计时间线及发版核查清单',
+    permissions: [
+      { key: 'edit', label: '维护发布单与核查项', detail: '创建、编辑发布单，勾选核查清单及更新发布/回滚状态。' },
+    ],
+  },
+  {
+    id: 'net-diag',
+    name: '网络与本机环境诊断',
+    description: 'Hosts 多方案切换与实时监听端口占用排查',
+    permissions: [
+      { key: 'edit', label: '维护 Hosts 方案', detail: '新增、编辑、切换或删除 Hosts 映射方案草稿。' },
+      { key: 'control', label: '应用系统 Hosts 与终止端口进程', detail: '允许写入主机系统 hosts 文件（自动备份）或终止占用端口的进程。' },
+    ],
+  },
 ] as const;
 
 type ServiceId = typeof serviceCatalog[number]['id'];
 
 const collaborationPresetIds = new Set<ServiceId>([
-  'projects', 'file-shares', 'git', 'transfer', 'mock', 'dev-docs', 'knowledge', 'whiteboard', 'project-todos', 'http',
+  'projects', 'file-shares', 'git', 'transfer', 'mock', 'dev-docs', 'knowledge', 'whiteboard', 'project-todos', 'http', 'env-vault', 'runbooks', 'audit-release',
 ]);
-const safeEditKeys = new Set(['edit', 'probe', 'send', 'jar', 'nginx', 'export', 'diagnose']);
+const safeEditKeys = new Set(['edit', 'probe', 'send', 'jar', 'nginx', 'export', 'diagnose', 'query']);
 
 function buildAllServices(mode: 'readonly' | 'collab' | 'edit' | 'full', current?: SharingServices): SharingServices {
   const next = emptySharingServices();

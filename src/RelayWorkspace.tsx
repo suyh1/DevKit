@@ -38,10 +38,21 @@ function Editor({ initial, close, save, detect }: { initial: Rule; close: () => 
   const [data, set] = useState(initial), op = useOperation();
   function field(key: keyof Rule, label: string, numeric = false, required = true) {
     return <label>{label}<input aria-label={label} required={required} type={numeric ? 'number' : 'text'} min={numeric ? 1 : undefined} max={numeric ? 65535 : undefined}
-      value={String(data[key] || '')} onChange={event => set({ ...data, [key]: numeric ? Number(event.target.value) : event.target.value })} /></label>;
+      value={data[key] ? String(data[key]) : ''} onChange={event => set({ ...data, [key]: numeric ? (event.target.value === '' ? 0 : Number(event.target.value)) : event.target.value })} /></label>;
+  }
+  async function submit() {
+    if (data.role !== 'A' && (!Number.isInteger(data.sshPort) || data.sshPort < 1 || data.sshPort > 65535))
+      throw new Error('请展开「A 的检测入口与账号」，填写有效的 SSH 端口（1-65535）。');
+    if (data.role === 'B') {
+      if (!Number.isInteger(data.httpPort) || data.httpPort < 1 || data.httpPort > 65535)
+        throw new Error('请展开「A 的检测入口与账号」，填写有效的 HTTP 代理端口（1-65535）。');
+      if (!Number.isInteger(data.socksPort) || data.socksPort < 1 || data.socksPort > 65535)
+        throw new Error('请展开「A 的检测入口与账号」，填写有效的 SOCKS5 代理端口（1-65535）。');
+    }
+    await save(data);
   }
   return <Modal title={data.id ? '编辑服务规则' : '新建服务规则'} close={close} busy={op.busy} closeLabel="关闭规则编辑">
-    <ModalForm className="relay-form" onSubmit={event => { event.preventDefault(); void op.run(() => save(data)); }} footer={<footer className="pc-modal-actions"><ModalCancel /><button className="run-button" disabled={op.busy}>{detect ? '保存并检测' : '保存规则'}</button></footer>}>
+    <ModalForm className="relay-form" onSubmit={event => { event.preventDefault(); void op.run(submit); }} footer={<footer className="pc-modal-actions"><ModalCancel /><button className="run-button" disabled={op.busy}>{detect ? '保存并检测' : '保存规则'}</button></footer>}>
       <div className="relay-choice"><span>DevKit 安装位置</span><SegmentedControl label="DevKit 安装位置" value={data.role} options={[...roles]} onChange={role => set({ ...data, role, bind: role === 'B' ? '127.0.0.1' : '', source: '', target: role === 'C' ? '127.0.0.1' : '' })} /></div>
       <p>{data.role === 'A' ? 'B 连接 A 的入口，由 A 转发至 C 的服务。' : data.role === 'B' ? 'B 连接本机入口，DevKit 检测到 C 的直达路径及 A 上可用的转发方式。' : 'C 通过 SSH 在 A 建立入口，B 连接该入口访问 C。'}</p>
       {field('name', '服务名称')}
@@ -52,8 +63,8 @@ function Editor({ initial, close, save, detect }: { initial: Rule; close: () => 
         {field('listenPort', '入口 TCP 端口', true)}</div>
       {field('source', '允许访问的来源 IPv4', false, !data.bind.startsWith('127.'))}
       {data.role !== 'A' && <details><summary>A 的检测入口与账号</summary>
-        {field('sshPort', 'SSH 端口', true)}{field('user', '已登记的 SSH 用户名（可选）', false, false)}
-        {data.role === 'B' && <>{field('httpPort', 'HTTP 代理端口', true)}{field('socksPort', 'SOCKS5 代理端口', true)}</>}
+        {field('sshPort', 'SSH 端口', true, false)}{field('user', '已登记的 SSH 用户名（可选）', false, false)}
+        {data.role === 'B' && <>{field('httpPort', 'HTTP 代理端口', true, false)}{field('socksPort', 'SOCKS5 代理端口', true, false)}</>}
       </details>}
       <details><summary>FTP 被动传输</summary>{field('passive', '服务器被动端口范围（例如 50000-50009）', false, false)}<p>服务端配置相同范围，客户端优先使用 EPSV；使用 PASV 时选择沿用控制连接地址。</p></details>
       {op.message && <p role="alert">{op.message}</p>}
@@ -67,7 +78,7 @@ export function RelayWorkspace(props: PageProps & { resource?: string }) {
   return <><SegmentedControl className="relay-modes" label="互联方式" value={mode}
     options={[{ value: 'gateway', label: '网段互联' }, { value: 'routing', label: '原 IP 双向互通' }, { value: 'services', label: '服务转发' }]}
     onChange={value => openWorkspaceLink('relay', value)} />
-    {mode === 'gateway' ? <GatewayWorkspace key={props.resource} initial={props.resource?.split('/')[1] || ''} />
+    {mode === 'gateway' ? <GatewayWorkspace key={props.resource} active={props.active} initial={props.resource?.split('/')[1] || ''} />
       : mode === 'routing' ? <RoutingWorkspace {...props} /> : <ServiceWorkspace {...props} />}</>;
 }
 
@@ -127,7 +138,10 @@ function ServiceWorkspace({ active, edit, resource }: PageProps & { resource?: s
         {!results.length && <Guidance rule={selected} mode={selected.mode || (selected.role === 'A' ? 'direct' : selected.role === 'B' ? 'ssh' : 'reverse')} />}
       </section></div></>}
     {op.message && <p role="status">{op.message}</p>}
-    {editor && active && edit && <Editor initial={editor} detect={control} close={() => setEditor(null)} save={async data => {
+    {editor && active && edit && <Editor initial={editor} detect={control} close={() => {
+      setEditor(null);
+      if (resource?.startsWith('new/')) openWorkspaceLink('relay', 'services');
+    }} save={async data => {
       const saved = await collab<{ id: string; revision: number }>('relay','save',data);
       setEditor(null); openWorkspaceLink('relay',saved.id); await list.refresh();
       if (control) await op.run(() => check(saved));

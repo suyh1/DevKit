@@ -28,6 +28,7 @@ type Props = {
   tasks: Task[];
   onResume: (id: string) => void;
   sharedModules?: WorkspaceModule[];
+  pinnedShared?: readonly WorkspaceModuleId[];
   onOpenWorkspace?: (id: WorkspaceModuleId) => void;
   onOpenSearch?: () => void;
   library: 'grid' | 'list';
@@ -39,7 +40,7 @@ function canScroll(element: HTMLElement | null, delta: number) {
   return delta < 0 ? element.scrollTop > 1 : element.scrollTop + element.clientHeight < element.scrollHeight - 1;
 }
 
-export default function Overview({ onDetect, onChoose, favorites, onFavorite, mode, homeVisit, onBrowse, recent, tasks, onResume, sharedModules = [], onOpenWorkspace, onOpenSearch, library, onLibrary }: Props) {
+export default function Overview({ onDetect, onChoose, favorites, onFavorite, mode, homeVisit, onBrowse, recent, tasks, onResume, sharedModules = [], pinnedShared = [], onOpenWorkspace, onOpenSearch, library, onLibrary }: Props) {
   const [screen, setScreen] = useState<OverviewScreen>(homeVisit.screen);
   const [category, setCategory] = useState('全部');
   const [query, setQuery] = useState('');
@@ -236,7 +237,9 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
   const shortcuts = tasks.length
     ? tasks.slice(-3).reverse().map(task => ({ id: task.id, toolId: task.toolId, open: () => onResume(task.id), detail: task.fileName, status: task.status, running: task.status === 'running' }))
     : [...new Set<ToolId>([...favorites, 'json', 'diff', 'timestamp'])].slice(0, 3).map(toolId => ({ id: toolId, toolId, open: () => onChoose(toolId), detail: undefined, status: 'idle' as const, running: false }));
-  const topShared = sharedModules.slice(0, 4);
+  const topShared = pinnedShared.length
+    ? pinnedShared.map(id => sharedModules.find(m => m.id === id)).filter((m): m is WorkspaceModule => !!m).slice(0, 6)
+    : sharedModules.slice(0, 4);
 
   return <div className="overview home-overview" ref={viewport} data-screen={screen}
     onTouchStart={startSwipe} onTouchEnd={endSwipe} onTouchCancel={() => { touchStart.current = null; }}>
@@ -270,7 +273,7 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
               </div>
               {topShared.length > 0 && onOpenWorkspace && <div className="home-bento-card home-bento-shared">
                 <div className="home-bento-head">
-                  <span>常用共享栏目</span>
+                  <span>{pinnedShared.length ? '常用置顶 · 共享栏目' : '常用共享栏目'}</span>
                   {onOpenSearch && <button type="button" className="home-bento-link" onClick={onOpenSearch}><kbd>{modShortcut('K')}</kbd></button>}
                 </div>
                 <div className="home-shared-shortcuts" role="group" aria-label="常用共享栏目快捷入口">

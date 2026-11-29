@@ -1,9 +1,10 @@
 import { MotionPresence, useMotionHeight } from './Motion';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { ArrowLeft, Binary, Braces, CaseSensitive, ChevronRight, Clock3, Code2, Globe, ListOrdered, Palette, Plus, Search, ShieldCheck, Star, X } from 'lucide-react';
-import { categories } from './catalog';
+import { ArrowLeft, Binary, Braces, CaseSensitive, ChevronRight, Clock3, Code2, Globe, ListOrdered, Palette, Pin, Plus, Search, ShieldCheck, Star, X } from 'lucide-react';
+import { categories, defaultPinnedSharedModules, sharedGroupFor, sharedModuleGroups } from './catalog';
 import type { WorkspaceModule, WorkspaceModuleId } from './catalog';
+import SegmentedControl from './SegmentedControl';
 import { tools } from './tools';
 import type { ToolId } from './tools';
 import { toolIcons, workspaceModuleNav } from './ui';
@@ -11,7 +12,11 @@ import type { Task } from './workbench';
 
 const categoryIcons = { data: Braces, code: Code2, encode: Binary, text: CaseSensitive, utility: Clock3, security: ShieldCheck, color: Palette };
 
-export default function CategoryNavigation({ activeToolId, tasks, narrow, onChoose, favorites = [], onFavorite, page, onChooseWorkspace, dismissKey, sharedModules, onEditSharedOrder }: {
+export default function CategoryNavigation({
+  activeToolId, tasks, narrow, onChoose, favorites = [], onFavorite, page, onChooseWorkspace, dismissKey,
+  sharedModules, pinnedShared = defaultPinnedSharedModules, recentShared = [], sharedNavView = 'grouped',
+  onSharedNavViewChange, onTogglePinShared, onEditSharedOrder,
+}: {
   activeToolId?: ToolId;
   tasks: Task[];
   narrow: boolean;
@@ -21,12 +26,17 @@ export default function CategoryNavigation({ activeToolId, tasks, narrow, onChoo
   page: string;
   onChooseWorkspace: (id: WorkspaceModuleId) => void;
   sharedModules: WorkspaceModule[];
+  pinnedShared?: readonly WorkspaceModuleId[];
+  recentShared?: readonly WorkspaceModuleId[];
+  sharedNavView?: 'grouped' | 'custom';
+  onSharedNavViewChange?: (view: 'grouped' | 'custom') => void;
+  onTogglePinShared?: (id: WorkspaceModuleId) => void;
   onEditSharedOrder: (trigger: HTMLButtonElement) => void;
   dismissKey?: string;
 }) {
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
-  const root = useRef<HTMLDivElement>(null), panel = useRef<HTMLElement>(null);
+  const root = useRef<HTMLDivElement>(null), panel = useRef<HTMLElement>(null), filterInput = useRef<HTMLInputElement>(null);
   const triggers = useRef(new Map<string, HTMLButtonElement>());
   const restoreFocusTo = useRef<string | null>(null);
   const shared = openKey === 'shared';
@@ -39,9 +49,17 @@ export default function CategoryNavigation({ activeToolId, tasks, narrow, onChoo
     ? groupedTools.filter(tool => `${tool.name} ${tool.english} ${tool.description}`.toLowerCase().includes(normalizedFilter))
     : groupedTools;
   const visibleShared = normalizedFilter
-    ? sharedModules.filter(item => `${item.name} ${workspaceModuleNav[item.id].hint}`.toLowerCase().includes(normalizedFilter))
+    ? sharedModules.filter(item => `${item.name} ${item.id} ${sharedGroupFor(item.id).name} ${workspaceModuleNav[item.id].hint}`.toLowerCase().includes(normalizedFilter))
     : sharedModules;
-  const showFilter = !narrow && (shared ? sharedModules.length >= 8 : groupedTools.length >= 8);
+  const pinnedList = pinnedShared
+    .map(id => sharedModules.find(item => item.id === id))
+    .filter((item): item is WorkspaceModule => !!item);
+  const recentList = recentShared
+    .filter(id => id !== page && !pinnedShared.includes(id))
+    .map(id => sharedModules.find(item => item.id === id))
+    .filter((item): item is WorkspaceModule => !!item)
+    .slice(0, 4);
+  const showToolFilter = !shared && !narrow && groupedTools.length >= 8;
   const title = shared ? '共享栏目' : category?.name;
   useMotionHeight(panel, openKey);
   useEffect(() => { setOpenKey(null); }, [dismissKey, narrow]);
@@ -57,6 +75,11 @@ export default function CategoryNavigation({ activeToolId, tasks, narrow, onChoo
     else setOpenKey(key);
   }
 
+  function openSortDialog() {
+    const anchor = triggers.current.get('shared');
+    if (anchor) { close(); onEditSharedOrder(anchor); }
+  }
+
   useLayoutEffect(() => {
     if (!openKey) {
       if (restoreFocusTo.current) triggers.current.get(restoreFocusTo.current)?.focus({ preventScroll: true });
@@ -65,16 +88,13 @@ export default function CategoryNavigation({ activeToolId, tasks, narrow, onChoo
     }
     const anchor = triggers.current.get(openKey), surface = panel.current;
     if (!anchor || !surface) return;
-    // The native top layer escapes the glass sidebar's stacking context and
-    // fixed-position containing block, while preserving DOM keyboard order.
     if (!narrow && !surface.matches(':popover-open')) surface.showPopover();
     function place() {
       if (narrow || !anchor || !surface) return;
       const sidebar = root.current?.closest('aside')?.getBoundingClientRect();
       const rect = anchor.getBoundingClientRect();
-      const width = Math.min(332, window.innerWidth - 24);
+      const width = Math.min(shared ? 428 : 332, window.innerWidth - 24);
       const left = Math.max(12, Math.min((sidebar?.right ?? rect.right) + 10, window.innerWidth - width - 12));
-      // Position against layout height; the entrance animation temporarily scales its visual bounds.
       const height = surface.offsetHeight;
       const top = Math.max(12, Math.min(rect.top, window.innerHeight - height - 12));
       Object.assign(surface.style, { left: `${left}px`, top: `${top}px`, width: `${width}px` });
@@ -85,15 +105,14 @@ export default function CategoryNavigation({ activeToolId, tasks, narrow, onChoo
     const sidebar = root.current?.closest('aside');
     if (sidebar) observer.observe(sidebar);
     window.addEventListener('resize', place);
-    // A short window may scroll the category list without moving the sidebar.
     const list = root.current?.querySelector('.category-list');
     list?.addEventListener('scroll', place);
-    const preferred = surface.querySelector<HTMLButtonElement>('[aria-current="page"]') ?? surface.querySelector<HTMLButtonElement>('.category-tool');
+    const preferred = shared && !narrow
+      ? (filterInput.current ?? surface.querySelector<HTMLButtonElement>('[aria-current="page"]') ?? surface.querySelector<HTMLButtonElement>('.shared-pinned-tile, .category-tool'))
+      : (surface.querySelector<HTMLButtonElement>('[aria-current="page"]') ?? surface.querySelector<HTMLButtonElement>('.category-tool'));
     preferred?.focus({ preventScroll: true });
-    // Scroll only the tool list: scrollIntoView can also move the clipped app shell
-    // while the fixed panel's first measured position is being committed.
     const toolList = surface.querySelector<HTMLElement>('.category-tool-list');
-    if (preferred && toolList) {
+    if (preferred && toolList && preferred !== filterInput.current) {
       const item = preferred.getBoundingClientRect(), viewport = toolList.getBoundingClientRect();
       if (item.bottom > viewport.bottom - 5) toolList.scrollTop += item.bottom - viewport.bottom + 5;
       else if (item.top < viewport.top + 5) toolList.scrollTop += item.top - viewport.top - 5;
@@ -103,7 +122,7 @@ export default function CategoryNavigation({ activeToolId, tasks, narrow, onChoo
       window.removeEventListener('resize', place);
       list?.removeEventListener('scroll', place);
     };
-  }, [openKey, narrow]);
+  }, [openKey, narrow, shared]);
 
   useEffect(() => {
     if (!openKey) return;
@@ -118,7 +137,6 @@ export default function CategoryNavigation({ activeToolId, tasks, narrow, onChoo
       setOpenKey(null);
     };
     document.addEventListener('pointerdown', outside, true);
-    // Handle the inner panel before the mobile drawer's Escape handler.
     document.addEventListener('keydown', escape, true);
     return () => {
       document.removeEventListener('pointerdown', outside, true);
@@ -139,13 +157,48 @@ export default function CategoryNavigation({ activeToolId, tasks, narrow, onChoo
     buttons[next]?.focus();
   }
 
+  const renderSharedRow = (item: WorkspaceModule) => {
+    const { Icon, hint } = workspaceModuleNav[item.id];
+    const pinned = pinnedShared.includes(item.id);
+    return <div key={item.id} className="category-tool-row">
+      <button className={`category-tool ${item.id === page ? 'active' : ''}`} title={item.name}
+        aria-current={item.id === page ? 'page' : undefined} onClick={() => { close(true); onChooseWorkspace(item.id); }}>
+        <span className="tool-icon"><Icon size={17} /></span>
+        <span className="category-tool-copy"><strong>{item.name}</strong><small>{hint}</small></span>
+      </button>
+      {onTogglePinShared && (
+        <div className="category-tool-quick">
+          <button type="button" tabIndex={-1} className={`icon-button shared-pin-btn ${pinned ? 'is-pinned' : ''}`}
+            title={pinned ? '取消置顶' : '置顶到常用区'} aria-label={`${pinned ? '取消置顶' : '置顶'}${item.name}`}
+            aria-pressed={pinned} onClick={() => onTogglePinShared(item.id)}>
+            <Pin size={14} fill={pinned ? 'currentColor' : 'none'} />
+          </button>
+        </div>
+      )}
+    </div>;
+  };
+
   return <div className={`category-navigation ${openKey ? 'has-open-category' : ''}`} ref={root} onBlur={event => {
     if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setOpenKey(null);
   }}>
     <button ref={button => { if (button) triggers.current.set('shared', button); else triggers.current.delete('shared'); }}
-      className={`nav-item shared-sidebar-trigger ${shared || selectedWorkspace ? 'active' : ''}`} title="共享栏目" aria-label="共享栏目"
+      className={`nav-item shared-sidebar-trigger ${shared || selectedWorkspace ? 'active' : ''}`}
+      title={selectedWorkspace ? `共享栏目 · ${selectedWorkspace.name}` : '共享栏目'}
+      aria-label={selectedWorkspace ? `共享栏目，当前：${selectedWorkspace.name}` : '共享栏目'}
       aria-expanded={shared} aria-controls={shared ? 'shared-sidebar-panel' : undefined} onClick={() => toggle('shared')}>
-      <Globe size={17} /><span>共享栏目</span><small>{selectedWorkspace?.name ?? sharedModules.length}</small><ChevronRight className="category-trigger-arrow" size={14} />
+      <Globe size={17} />
+      {selectedWorkspace ? (
+        <span className="shared-trigger-copy">
+          <span className="shared-trigger-label">共享栏目</span>
+          <small className="shared-trigger-current">{selectedWorkspace.name}</small>
+        </span>
+      ) : (
+        <>
+          <span className="shared-trigger-label">共享栏目</span>
+          <small className="shared-trigger-count">{sharedModules.length}</small>
+        </>
+      )}
+      <ChevronRight className="category-trigger-arrow" size={14} />
     </button>
     <div className="nav-caption"><span>按任务分类</span><small>{categories.length} 个分组</small></div>
     <nav className="category-list" aria-label="工具分类" hidden={narrow && !!openKey} onKeyDown={event => move(event, '.category-trigger', event.currentTarget)}>
@@ -162,19 +215,35 @@ export default function CategoryNavigation({ activeToolId, tasks, narrow, onChoo
         </button>;
       })}
     </nav>
-    <MotionPresence kind="popover" present={!!title}>{title && <section id={shared ? 'shared-sidebar-panel' : 'category-tool-panel'} popover={narrow ? undefined : 'manual'} className={`category-panel ${narrow ? 'category-panel-inline' : ''}`} ref={panel} aria-labelledby="category-panel-title">
+    <MotionPresence kind="popover" present={!!title}>{title && <section id={shared ? 'shared-sidebar-panel' : 'category-tool-panel'} popover={narrow ? undefined : 'manual'} className={`category-panel ${narrow ? 'category-panel-inline' : ''} ${shared ? 'shared-category-panel' : ''}`} ref={panel} aria-labelledby="category-panel-title">
       <header className="category-panel-heading">
         {narrow && <button className="icon-button category-back" aria-label={shared ? '返回侧栏导航' : '返回工具分类'} onClick={() => close(true)}><ArrowLeft size={18} /></button>}
-        <div><h2 id="category-panel-title">{title}{category && <small>{groupedTools.length} 个工具</small>}</h2>{category && <p>{category.description}</p>}</div>
-        {shared && <button className="shared-sort-action" aria-haspopup="dialog" onClick={() => {
-          const anchor = triggers.current.get('shared');
-          if (anchor) { close(); onEditSharedOrder(anchor); }
-        }}><ListOrdered size={15} />排序</button>}
+        <div><h2 id="category-panel-title">{title}{category ? <small>{groupedTools.length} 个工具</small> : <small>{sharedModules.length} 个栏目</small>}</h2>{category && <p>{category.description}</p>}</div>
+        {shared && <button className="shared-sort-action" aria-haspopup="dialog" onClick={openSortDialog}><ListOrdered size={15} />排序与置顶</button>}
         {!narrow && <button className="icon-button" aria-label={shared ? '关闭共享栏目面板' : '关闭分类工具面板'} onClick={() => close(true)}><X size={17} /></button>}
       </header>
-      {showFilter && <div className="category-panel-filter">
+      {shared ? (
+        <div className="shared-panel-toolbar">
+          <div className="shared-panel-search">
+            <Search size={14} aria-hidden="true" />
+            <input ref={filterInput} type="search" value={filter} onChange={event => setFilter(event.target.value)}
+              aria-label="筛选共享栏目" placeholder="搜索栏目名称、分组或用途…"
+              onKeyDown={event => {
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault();
+                  panel.current?.querySelector<HTMLButtonElement>('.shared-pinned-tile, .category-tool, .shared-chip')?.focus();
+                }
+              }} />
+          </div>
+          {!normalizedFilter && onSharedNavViewChange && (
+            <SegmentedControl label="共享栏目展示方式" value={sharedNavView}
+              options={[{ value: 'grouped', label: '按分组展示' }, { value: 'custom', label: '自定义顺序' }]}
+              onChange={v => onSharedNavViewChange(v as 'grouped' | 'custom')} />
+          )}
+        </div>
+      ) : showToolFilter && <div className="category-panel-filter">
         <Search size={14} aria-hidden="true" />
-        <input type="search" value={filter} onChange={event => setFilter(event.target.value)} aria-label={`筛选${title}`} placeholder={`在${title}内快速筛选…`}
+        <input ref={filterInput} type="search" value={filter} onChange={event => setFilter(event.target.value)} aria-label={`筛选${title}`} placeholder={`在${title}内快速筛选…`}
           onKeyDown={event => {
             if (event.key === 'ArrowDown') {
               event.preventDefault();
@@ -184,16 +253,74 @@ export default function CategoryNavigation({ activeToolId, tasks, narrow, onChoo
       </div>}
       <nav className="category-tool-list" aria-label={shared ? title : `${title}工具`} onKeyDown={event => {
         if (event.key === 'ArrowLeft') { event.preventDefault(); close(true); }
-        else move(event, '.category-tool', event.currentTarget);
+        else move(event, '.shared-pinned-tile, .shared-chip, .category-tool', event.currentTarget);
       }}>
-        {shared ? (visibleShared.length ? visibleShared.map(item => {
-          const { Icon, hint } = workspaceModuleNav[item.id];
-          return <button key={item.id} className={`category-tool ${item.id === page ? 'active' : ''}`} title={item.name}
-            aria-current={item.id === page ? 'page' : undefined} onClick={() => { close(true); onChooseWorkspace(item.id); }}>
-            <span className="tool-icon"><Icon size={18} /></span>
-            <span className="category-tool-copy"><strong>{item.name}</strong><small>{hint}</small></span>
-          </button>;
-        }) : <p className="category-filter-empty">没有匹配的共享栏目</p>) : category && (visibleTools.length ? visibleTools.map(tool => {
+        {shared ? (
+          <>
+            {!normalizedFilter && (
+              <section className="shared-pinned-section" aria-label="常用置顶栏目">
+                <div className="shared-section-head">
+                  <span className="shared-section-title">
+                    <Pin size={13} fill="currentColor" aria-hidden="true" />
+                    <span>常用置顶</span>
+                    <span className="shared-section-badge">{pinnedList.length} / 10</span>
+                  </span>
+                  <button type="button" className="shared-section-action" onClick={openSortDialog}>管理</button>
+                </div>
+                {pinnedList.length ? (
+                  <div className="shared-pinned-grid">
+                    {pinnedList.map(item => {
+                      const { Icon } = workspaceModuleNav[item.id];
+                      const group = sharedGroupFor(item.id);
+                      return <div key={item.id} className="shared-pinned-tile-wrap">
+                        <button className={`shared-pinned-tile ${item.id === page ? 'active' : ''}`}
+                          aria-current={item.id === page ? 'page' : undefined} title={`${item.name} · ${group.name}`}
+                          onClick={() => { close(true); onChooseWorkspace(item.id); }}>
+                          <span className="shared-pinned-icon"><Icon size={15} /></span>
+                          <span className="shared-pinned-copy"><strong>{item.name}</strong><small>{group.name}</small></span>
+                        </button>
+                        {onTogglePinShared && <button type="button" tabIndex={-1} className="shared-pinned-unpin"
+                          title={`取消置顶${item.name}`} aria-label={`取消置顶${item.name}`}
+                          onClick={() => onTogglePinShared(item.id)}><X size={12} /></button>}
+                      </div>;
+                    })}
+                  </div>
+                ) : (
+                  <p className="shared-pinned-empty">点击下方任意栏目的图钉，即可固定到此处快速直达。</p>
+                )}
+              </section>
+            )}
+            {!normalizedFilter && recentList.length > 0 && (
+              <div className="shared-recent-block">
+                <div className="shared-section-head">
+                  <span className="shared-section-title"><Clock3 size={12} aria-hidden="true" /><span>最近访问</span></span>
+                </div>
+                <div className="shared-chip-grid">
+                  {recentList.map(item => {
+                    const { Icon } = workspaceModuleNav[item.id];
+                    return <button key={item.id} className="shared-chip" onClick={() => { close(true); onChooseWorkspace(item.id); }}>
+                      <Icon size={13} /><span>{item.name}</span>
+                    </button>;
+                  })}
+                </div>
+              </div>
+            )}
+            {!visibleShared.length ? <p className="category-filter-empty">没有匹配的共享栏目</p>
+              : (sharedNavView === 'grouped' && !normalizedFilter) ? (
+                sharedModuleGroups.map(group => {
+                  const groupItems = visibleShared.filter(item => (group.ids as readonly string[]).includes(item.id));
+                  if (!groupItems.length) return null;
+                  return <details key={group.id} className="shared-group-details" open>
+                    <summary>
+                      <span className="shared-group-title"><span className="shared-group-dot" aria-hidden="true" /><span>{group.name}</span></span>
+                      <span className="shared-group-meta"><small>{groupItems.length}</small><ChevronRight size={13} className="shared-group-chevron" aria-hidden="true" /></span>
+                    </summary>
+                    <div className="shared-group-section">{groupItems.map(renderSharedRow)}</div>
+                  </details>;
+                })
+              ) : <div className="shared-group-section">{visibleShared.map(renderSharedRow)}</div>}
+          </>
+        ) : category && (visibleTools.length ? visibleTools.map(tool => {
           const Icon = toolIcons[tool.id], count = tasks.filter(task => task.toolId === tool.id).length;
           const favorite = favorites.includes(tool.id);
           return <div key={tool.id} className="category-tool-row">

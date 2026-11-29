@@ -66,7 +66,7 @@ function normalize(value, existing) {
       if (!['xterm-256color','vt100','ansi'].includes(host.terminalType)) throw new Error('Telnet 终端类型无效。');
     }
     if (mode === 'ssh' || mode === 'sftp') {
-      if (typeof user !== 'string' || !/^[a-z0-9_.@\\-]{1,120}$/i.test(user.trim()) || !['linux', 'win32'].includes(platform)) throw new Error('SSH 用户名、端口或目标系统无效。');
+      if (typeof user !== 'string' || !/^[a-z0-9_.@\\-]{1,120}$/i.test(user.trim()) || !['linux', 'win32', 'darwin'].includes(platform)) throw new Error('SSH 用户名、端口或目标系统无效。');
       Object.assign(host, { user: user.trim(), port, platform, auth: auth === 'password' ? 'password' : 'key' });
       if (host.auth === 'key' && value.keyPath) {
         if (typeof value.keyPath !== 'string' || value.keyPath.length > 4096 || !path.isAbsolute(value.keyPath) || /[\x00-\x1f]/.test(value.keyPath)) throw new Error('请选择有效的本地 SSH 私钥文件。');
