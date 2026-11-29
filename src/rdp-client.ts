@@ -40,9 +40,11 @@ export function openRemoteDesktop(viewport: HTMLElement, hostId: string, credent
     }
     return false; // Drive uploads must not trigger a second paste in the focused remote app.
   }
+  let keyboard: InstanceType<typeof Guacamole.Keyboard> | undefined;
   const clipboard = bindRemoteClipboard(viewport, {
     enabled: () => connected && !disposed,
     terminalShortcuts, protocol: resizeDesktop ? 'web-rdp' : 'web-vnc', sendFiles,
+    prepareChord: ({ releaseMeta }) => { if (releaseMeta) keyboard?.reset(); },
     async sendLongText(text, usable) {
       if (!drive) throw new Error(checkText(text, resizeDesktop ? 'web-rdp' : 'web-vnc'));
       await sendFiles([new File([text], '剪贴板-' + Date.now() + '.txt', { type: 'text/plain;charset=utf-8' })], usable);
@@ -226,12 +228,12 @@ export function openRemoteDesktop(viewport: HTMLElement, hostId: string, credent
   };
   // Bind the keyboard to the screen for this session, leaving dialog controls and inputs alone.
   screen.tabIndex = 0;
-  const keyboard = new Guacamole.Keyboard(screen);
+  keyboard = new Guacamole.Keyboard(screen);
   const press = (keysym: number) => client.sendKeyEvent(1, keysym);
   const release = (keysym: number) => client.sendKeyEvent(0, keysym);
   keyboard.onkeydown = keysym => { press(keysym); return false; };
   keyboard.onkeyup = release;
-  screen.addEventListener('blur', () => keyboard.reset());
+  screen.addEventListener('blur', () => keyboard?.reset());
   screen.addEventListener('pointerdown', () => screen.focus({ preventScroll: true }));
   for (const pointer of [new Guacamole.Mouse(screen), new Guacamole.Mouse.Touchscreen(screen)]) {
     pointer.onEach(['mousedown', 'mousemove', 'mouseup'], ({ state }) => client.sendMouseState(state, true));

@@ -147,6 +147,35 @@ module.exports = async function checkVncSession(window, waitFor) {
       assert.equal(connections, 1);
     } finally { await restoreTerminalClipboard(); }
     await js(terminalMode + '.click()');
+    // Classic UTF-8 Chinese copy and immediate focus switch away from VNC must keep session alive and deliver clipboard.
+    const restoreUtf8 = await preserveClipboard();
+    try {
+      await js('document.querySelector(".lan-vnc-screen canvas").focus()');
+      await clipboard.writeText('before-remote-copy');
+      // Delay the server response slightly while focus moves to the search input immediately after Ctrl+C.
+      const originalWrite = socket.write.bind(socket);
+      let delayedPayload;
+      socket.write = (data, ...rest) => {
+        if (Buffer.isBuffer(data) && data[0] === 3 && data.readInt32BE(4) > 0) {
+          delayedPayload = Buffer.from(data);
+          setTimeout(() => originalWrite(delayedPayload), 40);
+          return true;
+        }
+        return originalWrite(data, ...rest);
+      };
+      try {
+        pressClipboardKey(window, 'C');
+        await js('document.querySelector(".lan-search input").focus()');
+        for (let i = 0; i < 80 && await clipboard.readText() !== selection; i++) await new Promise(resolve => setTimeout(resolve, 25));
+        assert.equal(await clipboard.readText(), selection, 'in-flight VNC Ctrl+C should still reach OS clipboard after focus moves');
+      } finally { socket.write = originalWrite; }
+      assert.equal(connections, 1);
+      // Verify text-only server CAPS receives text-only client CAPS (no DIB bit).
+      supportsDib = true;
+      socket.write(extendedCut(0x1f000001, Buffer.alloc(4)));
+      for (let i = 0; i < 80 && supportsDib; i++) await new Promise(resolve => setTimeout(resolve, 20));
+      assert.equal(supportsDib, false, 'text-only server should receive text-only client CAPS');
+    } finally { await restoreUtf8(); }
     // Real OS PNG -> negotiated DIBv5 -> a different remote selection -> OS PNG.
     const restoreImage = await preserveClipboard();
     try {

@@ -34,6 +34,8 @@ export default function VncSession({ id, portal = false }: { id: string; portal?
     const clipboard = bindRemoteClipboard(viewport.current, {
       enabled: () => ready && !disposed && !rfb.viewOnly,
       protocol: 'desktop-vnc', terminalShortcuts: () => options.current.terminal,
+      prepareChord: ({ releaseMeta }) => rfb.prepareClipboardChord(releaseMeta),
+      isModifierDown: code => rfb.isRemoteKeyDown(code),
       async sendFiles(files, usable) {
         if (files.length !== 1 || files[0].type !== 'image/png') throw new Error('VNC 文件剪贴板未标准化，请使用 SFTP 或 FTP 会话传文件。');
         const dib = await pngToDib(files[0]);
@@ -55,8 +57,14 @@ export default function VncSession({ id, portal = false }: { id: string; portal?
     deadline();
     rfb.addEventListener('connect', () => {
       clearTimeout(timer);
-      if (!disposed) { ready = true; setConnected(true); setMessage('VNC 已连接'); }
+      if (!disposed) {
+        ready = true; setConnected(true); setMessage('VNC 已连接');
+        requestAnimationFrame(() => {
+          if (!disposed && !document.activeElement?.closest('dialog, .lan-terminal-tabs, input, textarea, select')) rfb.focus({ preventScroll: true });
+        });
+      }
     });
+    rfb.addEventListener('protocolerror', event => { console.warn('VNC protocol error:', (event as CustomEvent).detail); });
     rfb.addEventListener('clipboard', event => {
       const value = (event as CustomEvent).detail.text;
       if (!disposed && typeof value === 'string') {

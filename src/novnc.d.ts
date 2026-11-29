@@ -4,7 +4,7 @@ declare module '@novnc/novnc' {
     scaleViewport: boolean;
     viewOnly: boolean;
     toBlob(callback: BlobCallback, type: string): void;
-    focus(): void;
+    focus(options?: FocusOptions): void;
     disconnect(): void;
     clipboardPasteFrom(text: string): void;
     sendKey(keysym: number, code: string, down: boolean): void;

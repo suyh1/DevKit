@@ -69,9 +69,28 @@ export function createVncSockets(find) {
         return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
       } finally { entry.reading = false; }
     }
-    if (action === 'vnc-write' && value.data instanceof ArrayBuffer && value.data.byteLength <= 65536 && entry.socket.writable && entry.socket.writableLength < 262144) {
-      await new Promise((resolve, reject) => entry.socket.write(Buffer.from(value.data), error => error ? reject(error) : resolve()));
-      return true;
+    if (action === 'vnc-write') {
+      const raw = value?.data;
+      const bytes = raw instanceof ArrayBuffer ? Buffer.from(raw)
+        : ArrayBuffer.isView(raw) ? Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength) : null;
+      if (bytes && bytes.byteLength <= 65536 && entry.socket.writable) {
+        if (entry.socket.writableLength >= 262144) {
+          const wait = new AbortController();
+          const timer = setTimeout(() => wait.abort(), 5000);
+          try {
+            await Promise.race([
+              once(entry.socket, 'drain', { signal: wait.signal }),
+              once(entry.socket, 'close', { signal: wait.signal }).then(() => { throw new Error('VNC 会话已关闭。'); }),
+            ]);
+          } catch (error) {
+            if (wait.signal.aborted) throw new Error('VNC 输入通道繁忙，请重试。');
+            throw error;
+          } finally { clearTimeout(timer); wait.abort(); }
+        }
+        if (!entry.socket.writable) throw new Error('VNC 输入通道不可用。');
+        await new Promise((resolve, reject) => entry.socket.write(bytes, error => error ? reject(error) : resolve()));
+        return true;
+      }
     }
     throw new Error('VNC 输入通道不可用。');
   }

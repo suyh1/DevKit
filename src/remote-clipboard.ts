@@ -33,7 +33,7 @@ export async function readSessionClipboard(): Promise<string> {
 }
 
 // LAN HTTP pages can write during a recent user gesture through the native copy event.
-function copyWithEvent(text: string) {
+function copyWithEvent(text: string, onTemporaryFocus?: (active: boolean) => void) {
   let written = false;
   function copy(event: ClipboardEvent) {
     if (!event.clipboardData) return;
@@ -42,8 +42,40 @@ function copyWithEvent(text: string) {
     written = true;
   }
   document.addEventListener('copy', copy, true);
-  try { return document.execCommand('copy') && written; }
-  finally { document.removeEventListener('copy', copy, true); }
+  try {
+    if (document.execCommand('copy') && written) return true;
+    // Some browsers require an active text selection before execCommand('copy') fires the copy event.
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.readOnly = true;
+    area.setAttribute('aria-hidden', 'true');
+    area.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;pointer-events:none;';
+    onTemporaryFocus?.(true);
+    try {
+      document.body.appendChild(area);
+      area.select();
+      return document.execCommand('copy') && written;
+    } finally {
+      area.remove();
+      if (previous?.isConnected) previous.focus({ preventScroll: true });
+      onTemporaryFocus?.(false);
+    }
+  } finally { document.removeEventListener('copy', copy, true); }
+}
+
+function isMacHost() {
+  return window.devkitDesktop?.platform === 'darwin' || /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+}
+
+function clipboardLetter(event: KeyboardEvent): 'c' | 'v' | null {
+  const letter = event.key.toLowerCase();
+  if (letter === 'c' || letter === 'v') return letter;
+  if (!event.isComposing && (event.key === 'Process' || event.key === 'Unidentified')) {
+    if (event.code === 'KeyC') return 'c';
+    if (event.code === 'KeyV') return 'v';
+  }
+  return null;
 }
 
 type Options = {
@@ -51,31 +83,42 @@ type Options = {
   sendLongText?: (text: string, usable: () => boolean) => Promise<void>;
   sendFiles: (files: File[], usable: () => boolean) => Promise<boolean>;
   terminalShortcuts?: () => boolean;
+  prepareChord?: (options: { releaseMeta: boolean }) => void;
+  isModifierDown?: (code: string) => boolean;
   enabled: () => boolean;
   sendText: (text: string, usable: () => boolean) => void | Promise<void>;
   key: (symbol: number, code: string, down: boolean) => void;
   notice: (message: string) => void;
 };
 
-export function bindRemoteClipboard(viewport: HTMLElement, { protocol, enabled, terminalShortcuts, sendText, sendFiles, sendLongText, key, notice }: Options) {
+export function bindRemoteClipboard(viewport: HTMLElement, { protocol, enabled, terminalShortcuts, prepareChord, isModifierDown, sendText, sendFiles, sendLongText, key, notice }: Options) {
   const listeners = new AbortController(), capture = { capture: true, signal: listeners.signal };
   const held = new Set<string>();
   const modifiers: Record<string, number> = { ControlLeft: 0xffe3, ControlRight: 0xffe4, ShiftLeft: 0xffe1, ShiftRight: 0xffe2 };
-  let interacted = false, generation = 0;
+  let interacted = false, generation = 0, suppressFocusOut = false, lastCopyAt = 0, lastDesktopPasteAt = 0;
   const consumed = new Set<string>();
   let lastSent: string | undefined;
   let pasteQueue = Promise.resolve(), copyRevision = 0;
   let pending: { deliver?: (text: string) => void; cancel: () => void; written?: Promise<boolean> } | undefined;
+  let pendingBrowserPaste: { shift: boolean; releaseMeta: boolean; timer: ReturnType<typeof setTimeout> } | undefined;
   let timeout: ReturnType<typeof setTimeout> | undefined;
   const focused = () => viewport.contains(document.activeElement) && viewport.getClientRects().length > 0;
   const active = () => !listeners.signal.aborted && enabled() && focused();
 
-  function chord(letter: 'c' | 'v', shift: boolean) {
-    // Physical modifier events are already forwarded by the remote keyboard.
-    // Paste may finish after keyup, in which case synthesize just the missing keys.
+  function clearPendingBrowserPaste() {
+    if (!pendingBrowserPaste) return;
+    clearTimeout(pendingBrowserPaste.timer);
+    pendingBrowserPaste = undefined;
+  }
+
+  function chord(letter: 'c' | 'v', shift: boolean, releaseMeta = false) {
+    // Flush any pending platform modifier deferral (such as noVNC's Windows AltGr timer)
+    // and check actual remote modifier state before synthesizing missing modifiers.
+    prepareChord?.({ releaseMeta });
+    const remoteDown = (code: string) => isModifierDown ? isModifierDown(code) : held.has(code);
     const added: string[] = [];
-    if (!held.has('ControlLeft') && !held.has('ControlRight')) added.push('ControlLeft');
-    if (shift && !held.has('ShiftLeft') && !held.has('ShiftRight')) added.push('ShiftLeft');
+    if (!remoteDown('ControlLeft') && !remoteDown('ControlRight')) added.push('ControlLeft');
+    if (shift && !remoteDown('ShiftLeft') && !remoteDown('ShiftRight')) added.push('ShiftLeft');
     for (const name of added) key(modifiers[name], name, true);
     const code = letter === 'c' ? 'KeyC' : 'KeyV';
     const symbol = (shift ? letter.toUpperCase() : letter).charCodeAt(0);
@@ -89,8 +132,9 @@ export function bindRemoteClipboard(viewport: HTMLElement, { protocol, enabled, 
     pending?.cancel();
     pending = undefined;
   }
-  function beginCopy(shift: boolean) {
+  function beginCopy(shift: boolean, releaseMeta = false) {
     cancelCopy();
+    lastCopyAt = performance.now();
     pending = { cancel() {} };
     // Start the secure-browser write while the key gesture is live. Resolve it with the new remote selection.
     if (!window.devkitDesktop?.lanHosts && navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
@@ -107,9 +151,9 @@ export function bindRemoteClipboard(viewport: HTMLElement, { protocol, enabled, 
       cancelCopy();
       if (active()) notice('未收到支持的剪贴板格式，请确认远端允许复制。');
     }, 5000);
-    chord('c', shift);
+    chord('c', shift, releaseMeta);
   }
-  function paste(read: Promise<PasteContent> | PasteContent, shift: boolean) {
+  function paste(read: Promise<PasteContent> | PasteContent, shift: boolean, releaseMeta = false) {
     cancelCopy();
     const current = generation;
     const usable = () => current === generation && active() && document.hasFocus();
@@ -119,7 +163,7 @@ export function bindRemoteClipboard(viewport: HTMLElement, { protocol, enabled, 
       if (!usable()) return;
       if (content.kind !== 'text') {
         const files = content.kind === 'png' ? [new File([content.bytes], '截图.png', { type: 'image/png' })] : content.files || [];
-        if (await sendFiles(files, usable) && usable()) chord('v', shift);
+        if (await sendFiles(files, usable) && usable()) chord('v', shift, releaseMeta);
         return;
       }
       const text = content.text;
@@ -132,7 +176,7 @@ export function bindRemoteClipboard(viewport: HTMLElement, { protocol, enabled, 
       }
       lastSent = text;
       await sendText(text, usable);
-      if (usable()) chord('v', shift);
+      if (usable()) chord('v', shift, releaseMeta);
     }).catch(error => { if (usable()) notice(error.message || '粘贴失败，请检查会话的剪贴板权限。'); });
   }
   viewport.addEventListener('pointerdown', () => { interacted = true; }, capture);
@@ -140,41 +184,81 @@ export function bindRemoteClipboard(viewport: HTMLElement, { protocol, enabled, 
     if (!event.isTrusted || !active()) return;
     interacted = true;
     if (event.code in modifiers) held.add(event.code);
-    const letter = event.key.toLowerCase();
-    if (!event.ctrlKey || (event.shiftKey && protocol === 'web-rdp') || event.altKey || event.metaKey || !['c','v'].includes(letter)) return;
+    const letter = clipboardLetter(event);
+    const macCmd = isMacHost() && event.metaKey && !event.ctrlKey && !event.altKey;
+    const ctrl = event.ctrlKey && !event.metaKey && !event.altKey;
+    if ((!ctrl && !macCmd) || (event.shiftKey && protocol === 'web-rdp') || !letter) return;
     event.stopImmediatePropagation();
     consumed.add(event.code);
     if (event.repeat) { event.preventDefault(); return; }
     notice('');
     const shift = event.shiftKey || !!terminalShortcuts?.();
-    if (letter === 'c') { event.preventDefault(); beginCopy(shift); }
-    else if (window.devkitDesktop?.lanHosts) { event.preventDefault(); paste(lanRequest<PasteContent>('clipboard-content'), shift); }
-    // In a browser let Ctrl+V dispatch its trusted paste event, including on ordinary LAN HTTP.
+    if (letter === 'c') { event.preventDefault(); beginCopy(shift, macCmd); }
+    else if (window.devkitDesktop?.lanHosts) { event.preventDefault(); lastDesktopPasteAt = performance.now(); paste(lanRequest<PasteContent>('clipboard-content'), shift, macCmd); }
+    else {
+      // In a browser let Ctrl+V / Cmd+V dispatch its trusted paste event, including on ordinary LAN HTTP.
+      // Fall back to Clipboard API if the browser suppresses paste on Ctrl+Shift+V over a non-editable canvas.
+      clearPendingBrowserPaste();
+      const releaseMeta = macCmd;
+      const current = generation;
+      pendingBrowserPaste = {
+        shift, releaseMeta,
+        timer: setTimeout(() => {
+          pendingBrowserPaste = undefined;
+          if (current !== generation || !active() || !document.hasFocus() || !navigator.clipboard?.readText) return;
+          paste(navigator.clipboard.readText().then(text => ({ kind: 'text', text })), shift, releaseMeta);
+        }, 80),
+      };
+    }
   }, capture);
   viewport.addEventListener('keyup', event => {
     held.delete(event.code);
     if (consumed.delete(event.code)) { event.stopImmediatePropagation(); event.preventDefault(); }
   }, capture);
-  viewport.addEventListener('paste', event => {
+  document.addEventListener('copy', event => {
+    // Handle macOS menu-triggered Cmd+C if the menu intercepted keydown before the canvas saw it.
+    if (!event.isTrusted || !active() || !isMacHost() || performance.now() - lastCopyAt < 120) return;
+    event.preventDefault(); event.stopImmediatePropagation();
+    notice('');
+    beginCopy(!!terminalShortcuts?.(), true);
+  }, capture);
+  document.addEventListener('paste', event => {
     if (!event.isTrusted || !active()) return;
     event.preventDefault(); event.stopImmediatePropagation();
+    const pendingPaste = pendingBrowserPaste;
+    clearPendingBrowserPaste();
+    const shift = pendingPaste?.shift ?? (!!terminalShortcuts?.() || (protocol !== 'web-rdp' && (held.has('ShiftLeft') || held.has('ShiftRight'))));
+    const releaseMeta = pendingPaste?.releaseMeta ?? isMacHost();
+    if (window.devkitDesktop?.lanHosts) {
+      if (performance.now() - lastDesktopPasteAt < 120) return;
+      paste(lanRequest<PasteContent>('clipboard-content'), shift, releaseMeta);
+      return;
+    }
     const data = event.clipboardData;
-    const shift = !!terminalShortcuts?.() || (protocol !== 'web-rdp' && (held.has('ShiftLeft') || held.has('ShiftRight')));
-    if (data?.files.length) paste({ kind: 'files', files: Array.from(data.files) }, shift);
-    else if (data?.types.includes('text/plain')) paste({ kind: 'text', text: data.getData('text/plain') }, shift);
+    if (data?.files.length) paste({ kind: 'files', files: Array.from(data.files) }, shift, releaseMeta);
+    else if (data?.types.includes('text/plain')) paste({ kind: 'text', text: data.getData('text/plain') }, shift, releaseMeta);
   }, capture);
+  function releaseInput(cancelInFlightCopy = false) {
+    clearPendingBrowserPaste();
+    if (enabled()) for (const name of held) {
+      if (!isModifierDown || isModifierDown(name)) key(modifiers[name], name, false);
+    }
+    generation++; held.clear(); interacted = false; consumed.clear();
+    if (cancelInFlightCopy) { lastSent = undefined; cancelCopy(); }
+  }
   function reset() {
-    if (enabled()) for (const name of held) key(modifiers[name], name, false);
-    generation++; held.clear(); interacted = false; lastSent = undefined; consumed.clear(); cancelCopy();
+    releaseInput(true);
   }
   viewport.addEventListener('focusout', event => {
-    if (event.relatedTarget instanceof Node && !viewport.contains(event.relatedTarget)) reset();
+    if (suppressFocusOut) return;
+    // Keep an in-flight Ctrl+C copy alive if the user immediately clicks elsewhere to paste.
+    if (event.relatedTarget instanceof Node && !viewport.contains(event.relatedTarget)) releaseInput(false);
     else if (!event.relatedTarget) {
       // Changing applications can blur the element before the remote copy reply.
-      queueMicrotask(() => { if (document.hasFocus() && !focused()) reset(); });
+      queueMicrotask(() => { if (!suppressFocusOut && document.hasFocus() && !focused()) releaseInput(false); });
     }
   }, capture);
-  window.addEventListener('blur', () => { held.clear(); consumed.clear(); interacted = false; generation++; }, { signal: listeners.signal });
+  window.addEventListener('blur', () => { clearPendingBrowserPaste(); held.clear(); consumed.clear(); interacted = false; generation++; }, { signal: listeners.signal });
 
   return {
     async receive(text: string) {
@@ -195,8 +279,8 @@ export function bindRemoteClipboard(viewport: HTMLElement, { protocol, enabled, 
           item.deliver(text);
           if (await item.written) return;
         }
-        if (!active() || !document.hasFocus()) return;
-        if (copyWithEvent(text)) return;
+        if (!document.hasFocus() || (!item && !active())) return;
+        if (copyWithEvent(text, state => { suppressFocusOut = state; })) return;
         await navigator.clipboard.writeText(text);
       } catch { if (active()) notice('浏览器未允许写入本机剪贴板，可从「文本剪贴板」复制。'); }
     },

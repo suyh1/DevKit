@@ -1,6 +1,12 @@
 import { remoteRequest, remoteResponse } from './workspace-remote';
 import { lanRequest } from './lan-api';
 
+function bytesToBase64(bytes: Uint8Array) {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(binary);
+}
+
 // noVNC accepts a WebSocket-compatible ordered binary channel.
 export class VncChannel {
   readyState = 'connecting';
@@ -62,7 +68,7 @@ export class VncChannel {
     this.writes = this.writes.then(async () => {
       if (this.readyState !== 'open') return;
       if (this.portal) {
-        const encoded = btoa(String.fromCharCode(...new Uint8Array(data)));
+        const encoded = bytesToBase64(new Uint8Array(data));
         await remoteRequest('lan-hosts', 'vnc-input', { id: this.id, data: encoded }, this.controller.signal);
       } else await lanRequest('vnc-write', { id: this.id, data });
     }).catch(error => this.fail(error)).finally(() => { this.queued -= size; });
