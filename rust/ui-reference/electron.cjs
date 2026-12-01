@@ -5,7 +5,8 @@ const crypto = require('node:crypto');
 const snapshot = require('./page.cjs');
 const stage=process.env.DEVKIT_REFERENCE_STAGE;
 const name=process.env.DEVKIT_REFERENCE_CASE;
-const [widthName,theme]=name.split('-'), width=Number(widthName), height=720;
+const [size,theme]=name.split('-');
+const [width,height=720]=size.split('x').map(Number);
 const source=JSON.parse(process.env.DEVKIT_REFERENCE_SOURCE);
 const candidate=source.kind==='candidate';
 const prefix=path.join(process.env.DEVKIT_REFERENCE_OUT,(candidate?'candidate-':'original-')+name);
@@ -16,7 +17,7 @@ app.commandLine.appendSwitch('force-device-scale-factor','1');
 nativeTheme.themeSource=theme;
 
 function pixels(actual,expected) {
-  if(actual.width!==expected.width||actual.height!==expected.height)throw Error('Window sizes differ');
+  if(actual.width!==expected.width||actual.height!==expected.height)throw Error(`Window sizes differ: ${actual.width}x${actual.height} vs ${expected.width}x${expected.height}`);
   const a=actual.image.toBitmap(), b=expected.image.toBitmap();
   if(!a.length||a.length!==b.length||a.length!==actual.width*actual.height*4)throw Error('Invalid framebuffer');
   let changed=0,above8=0,maxDelta=0,sum=0;
@@ -104,7 +105,8 @@ async function capture(win) {
   await Promise.all([fs.writeFile(prefix+'.png',png),fs.writeFile(prefix+'.html',html)]);
   if(candidate) report.baselineComparison=await compareBaseline(shot,report);
 
-  const offline=new BrowserWindow({width,height,useContentSize:true,show:false,webPreferences:{partition:'reference-offline',offscreen:true,backgroundThrottling:false}});
+  const offline=new BrowserWindow({width,height,useContentSize:true,show:false,enableLargerThanScreen:true,webPreferences:{partition:'reference-offline',offscreen:true,backgroundThrottling:false}});
+  offline.setContentSize(width,height);
   const remote=[];
   offline.webContents.session.webRequest.onBeforeRequest((req,callback)=>{
     const allow=/^(file:|data:|about:)/.test(req.url);

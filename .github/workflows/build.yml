@@ -174,6 +174,8 @@ jobs:
           sudo apt-get install -y xvfb xauth fonts-noto-cjk
       - name: Compare full desktop homepage against the original in both themes and sizes
         if: github.ref_name == 'rust-build'
+        env:
+          DEVKIT_UI_COMPACT_DISPLAY: ${{ runner.os != 'Linux' && '1' || '0' }}
         shell: bash
         run: |
           git fetch --no-tags --depth=1 origin 617a1cc00e2e55df90928993c3e7333c575fe8ce
@@ -185,7 +187,16 @@ jobs:
           "${display[@]}" node rust/ui-reference/capture.mjs --candidate
       - name: Compare Rust loading states and their animation phases against the original
         if: runner.os == 'Windows' && github.ref_name == 'rust-build'
+        env:
+          DEVKIT_UI_COMPACT_DISPLAY: '1'
         run: node rust/ui-home/dev/skeleton.cjs
+      - name: Compare card, overlay, chart, drawer and button motion against the original
+        if: runner.os == 'Windows' && github.ref_name == 'rust-build'
+        shell: bash
+        run: |
+          node rust/ui-reference/capture.mjs --cards-motion 1080-light 390-dark
+          node rust/ui-reference/capture.mjs --candidate --cards-motion 1080-light 390-dark
+          node rust/ui-reference/dev/controls-motion.cjs
       - name: Upload desktop homepage comparisons
         if: always() && github.ref_name == 'rust-build'
         uses: actions/upload-artifact@v4

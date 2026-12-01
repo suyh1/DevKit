@@ -15,10 +15,13 @@ const inputs = ['src', 'server', 'shared', 'public', 'build/icons', 'scripts', '
   'docs/apache-guacamole-license.md', 'LICENSE', 'package.json', 'package-lock.json',
   'index.html', 'portal.html', 'transfer.html', 'app-icon.svg', 'tsconfig.json', 'vite.config.ts'];
 const allCases = ['1080-light', '390-light', '1080-dark', '390-dark'];
+const smallDisplayCases = ['960x560-light', '390x560-light', '960x560-dark', '390x560-dark'];
 const candidate = process.argv.includes('--candidate');
-const args = process.argv.slice(2).filter(arg => arg !== '--candidate');
-const cases = [...new Set(args.length ? args : allCases)];
-if (cases.some(name => !allCases.includes(name))) throw new Error('Unknown reference case');
+const cardsMotion = process.argv.includes('--cards-motion');
+const args = process.argv.slice(2).filter(arg => arg !== '--candidate' && arg !== '--cards-motion');
+const defaults = process.env.DEVKIT_UI_COMPACT_DISPLAY === '1' && !cardsMotion ? smallDisplayCases : allCases;
+const cases = [...new Set(args.length ? args : defaults)];
+if (cases.some(name => ![...allCases, ...smallDisplayCases].includes(name))) throw new Error('Unknown reference case');
 
 async function run(program, args, cwd, env = process.env) {
   const child = spawn(program, args, { cwd, env, stdio: 'inherit', windowsHide: true });
@@ -105,13 +108,23 @@ try {
       DEVKIT_REFERENCE_BASE:output, DEVKIT_REFERENCE_REVISION:baseline, DEVKIT_REFERENCE_SOURCE:JSON.stringify(provenance),
       DEVKIT_PREVIEW_PROFILE:profile, DEVKIT_DEV_ROOT:profile};
     delete env.ELECTRON_RUN_AS_NODE;
-    await run(electron, [path.join(dir,'electron.cjs')], source, env);
-    if (candidate) {
+    if (cardsMotion) {
+      for (const preference of ['no-preference', 'reduce']) {
+        const motionProfile = path.join(profile, preference);
+        await mkdir(motionProfile);
+        await run(electron, [path.join(dir,'dev/cards-motion.cjs')], source, {
+          ...env, DEVKIT_MOTION_PREFERENCE: preference, DEVKIT_PREVIEW_PROFILE: motionProfile, DEVKIT_DEV_ROOT: motionProfile,
+        });
+      }
+    } else {
+      await run(electron, [path.join(dir,'electron.cjs')], source, env);
+    }
+    if (candidate && !cardsMotion) {
       const report = JSON.parse(await readFile(path.join(destination, 'candidate-' + name + '.json'),'utf8'));
       results.push({ name, ...report.baselineComparison });
     }
   }
-  if (candidate) {
+  if (candidate && !cardsMotion) {
     const summary = { baseline, cases: results, changedPixels: results.reduce((sum,r)=>sum+r.changedPixels,0) };
     await writeFile(path.join(destination,'comparison.json'),JSON.stringify(summary,null,2)+'\n');
     if (summary.changedPixels) throw Error(`Full-window comparison found ${summary.changedPixels} differing pixels`);

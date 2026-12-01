@@ -18,9 +18,12 @@ async function browser() {
   app.on('window-all-closed',()=>{});
   await app.whenReady();
   let comparisons=0, shots=0, pixels=0;
-  for(const width of [1080,390]) for(const theme of ['light','dark']){
+  const compact = process.env.DEVKIT_UI_COMPACT_DISPLAY === '1';
+  const height = compact ? 560 : 720;
+  for(const width of [compact ? 960 : 1080,390]) for(const theme of ['light','dark']){
     nativeTheme.themeSource=theme;
-    const win=new BrowserWindow({width,height:720,useContentSize:true,show:false,webPreferences:{offscreen:true,backgroundThrottling:false}});
+    const win=new BrowserWindow({width,height,useContentSize:true,show:false,webPreferences:{offscreen:true,backgroundThrottling:false}});
+    win.setContentSize(width,height);
     const baselineStates=[], baselinePixels=[];
     for(const candidate of [false,true]){
       const web=win.webContents;
@@ -41,11 +44,11 @@ async function browser() {
         assert.equal(state.animations.length,kind==='editor'?7:kind==='list'?3:5);
         await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
         const image=await web.capturePage();
-        assert.deepEqual(image.getSize(),{width,height:720});
+        assert.deepEqual(image.getSize(),{width,height});
         const bitmap=image.toBitmap();
         if(candidate) {
           assert.ok(bitmap.equals(baselinePixels[k*2+p]),`Window RGB differs for ${width} ${theme} ${kind} ${time}ms`);
-          shots++;pixels+=width*720;
+          shots++;pixels+=width*height;
         } else {
           if (p) assert.ok(!bitmap.equals(baselinePixels[k*2]),`Original shimmer did not move for ${kind}`);
           baselinePixels.push(bitmap);

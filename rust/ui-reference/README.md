@@ -24,6 +24,19 @@ node rust/ui-reference/capture.mjs --candidate
 
 采集静止首页时，同一窗口须连续两次返回相同的帧。采集完毕后，脚本依次激活“浏览工具库”和“回到总览”，暂停由实际控件启动的 CSS 过渡，在 0%、25%、50%、75%、100% 读取计算后的位移，并检查页面焦点和非活动区域的 inert 状态。随后模拟系统“减少动态效果”并重走两个方向。每个尺寸与主题的双向轨迹保存在同名 `-motion.json` 文件。候选版本的完整记录须与同机原版相同。
 
+工具库卡片在完整桌面程序中另行采集。以下两条命令分别运行原版和候选版，从列表切换到卡片，观察入场、触点倾斜、松开、旋转描边、背光和进入详情。每组各运行一次普通动效和减少动态效果。输出为 `card-motion-*.json`。
+
+Windows 和 macOS 的云端显示器高度有限，工作流以 `DEVKIT_UI_COMPACT_DISPLAY=1` 在 960×560 和 390×560 采集完整原生窗口。Linux 虚拟显示器和标准本机采集使用 1080×720 和 390×720。原版与候选版使用同机的字体和渲染设置，各自加载对应版本的实际页面。独立的工具卡动效轨迹测试通过 Chromium 调试协议固定逻辑视口。
+
+```sh
+node rust/ui-reference/capture.mjs --cards-motion 1080-light 390-dark
+node rust/ui-reference/capture.mjs --candidate --cards-motion 1080-light 390-dark
+```
+
+运行 `node rust/ui-reference/dev/controls-motion.cjs`，用原版和候选版的实际搜索面板、监控图表、窄屏导航抽屉和操作按钮比较中途数值。运行 `node rust/ui-home/dev/skeleton.cjs`，在宽窄屏和明暗主题对照三种骨架屏闪动的 0、640 毫秒两个相位。控件测试覆盖选取的时间点与手势，连续帧率、触摸硬件延迟以及独立 Rust 桌面渲染器需另行验证。
+
+Windows 对照记录中，工具库默认列表直接出现，切到卡片视图才交错入场。打开工具时测到 380 毫秒共享元素展开；关闭唯一任务返回时，两版都将键盘焦点还给来源卡片，随后 36 帧均未出现反向共享元素转场。监控图活动点随输入吸附，数字滚动；两版活动点的动画名和滤镜均为 `none`。这些状态与交互规范中的部分描述存在差别，保真检查以固定提交的实际行为为准。
+
 每次采集都会从另一个独立离线 Chromium 会话打开导出的 HTML，检查没有外部请求，比较所有标记矩形及整窗 RGB 像素。结果保存在 JSON 的 `offline` 字段；发现明显像素差异或矩形偏移时还会保存 `-offline.png` 供检查。该比较检验的是静态首页导出质量。与不同渲染引擎的对照应使用同组 PNG、HTML 和 JSON。
 
 用 `node rust/ui-reference/verify-home.cjs` 在同机替换默认首页的 `.home-launch` 区域。脚本运行 Cargo 导出 Rust 组件，逐个核对区域位置和整窗像素，将结果写入 `artifacts/rust-ui-fidelity/rust-section-parity.json`。外围窗口和侧栏取自同组基线。该命令验证 Rust 的页面输出在同一引擎中的显示结果；独立渲染器另用 [Blitz 检查器](../ui-render-check) 对照。
