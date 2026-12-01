@@ -16,7 +16,8 @@ async function checkHost(web, candidate, profiles, snapshots) {
     const m = ${fixture};
     await m.selectHost(${candidate});
     const cards = ${JSON.stringify(profiles)}.map(p => m.render(...p).html);
-    m.render(['logs','http','jar'], ['jar','http','logs'], false, true, true);
+    m.render(['logs','http','git','jar','monitor','projects'],
+      ['jar','projects','http','git','monitor','logs'], false, true, true);
     m.opened.length = 0;
     document.querySelector('.home-shared-shortcuts button:first-child svg').firstElementChild
       .dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -78,8 +79,14 @@ if (process.versions.electron) {
     })()`);
     if (!process.env.DEVKIT_ORACLE_WRITE) {
       window.webContents.debugger.attach('1.3');
-      for (const candidate of [false, true]) {
-        await checkHost(window.webContents, candidate, result.profiles, result.snapshots);
+      for (const width of [1080, 390]) {
+        await window.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', {
+          width, height: 720, deviceScaleFactor: 1, mobile: false,
+        });
+        assert.equal(await window.webContents.executeJavaScript('innerWidth'), width);
+        for (const candidate of [false, true]) {
+          await checkHost(window.webContents, candidate, result.profiles, result.snapshots);
+        }
       }
       window.webContents.debugger.detach();
     }
@@ -105,12 +112,16 @@ function launchFromReference(path) {
 
 async function main() {
   const original = execFileSync('git', ['show', baseline + ':src/Overview.tsx'], { cwd: root, encoding: 'utf8' });
+  let baselineLoaded = false;
   const scratch = mkdtempSync(join(tmpdir(), 'devkit-ui-home-'));
   const { createServer } = await import('vite');
   const server = await createServer({
     root, cacheDir: join(scratch, 'vite'), server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false },
     plugins: [{ name: 'home-oracle', enforce: 'pre', load(id) {
-      if (id.replaceAll('\\', '/').endsWith('/src/Overview.tsx?home-original')) return original;
+      if (id.replaceAll('\\', '/').endsWith('/src/Overview.tsx?home-original')) {
+        baselineLoaded = true;
+        return original;
+      }
     }, configureServer(server) {
       server.middlewares.use('/render-home', (_req, res) => { res.setHeader('Content-Type', 'text/html'); res.end('<!doctype html><meta charset="utf-8"><main id="root" class="workspace overview-workspace" style="height:100vh"></main>'); });
     } }],
@@ -125,6 +136,7 @@ async function main() {
     const child = spawn(require('electron'), [__filename], { env, stdio: 'inherit', windowsHide: true });
     const [status] = await once(child, 'exit');
     assert.equal(status, 0, 'original component render failed');
+    assert.ok(baselineLoaded, 'the immutable Overview source must be loaded');
     const { entries, pinned, profiles, snapshots } = JSON.parse(readFileSync(fixture, 'utf8'));
     const references = ['1080-light','390-light','1080-dark','390-dark']
       .map(name => join(root, 'artifacts/rust-ui-fidelity', `original-${name}.html`))

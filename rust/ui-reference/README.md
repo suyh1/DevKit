@@ -1,20 +1,24 @@
 # 原版桌面首页参考采集
 
-在具有本仓库开发依赖和 `dist/` 生产构建的环境，从仓库根目录运行以下命令。如需重新生成前端资源，先运行 `npm run build`。
+在安装了本仓库开发依赖的环境，从仓库根目录依次运行以下命令。第一条命令以 Git 提交 `617a1cc00e2e55df90928993c3e7333c575fe8ce` 为固定基线，第二条命令构建并验证当前工作区的桌面成品。
 
 ```sh
 node rust/ui-reference/capture.mjs
+node rust/ui-reference/capture.mjs --candidate
 ```
 
 只采集一个窗口和主题组合可以运行 `node rust/ui-reference/capture.mjs 1080-light`。支持 `1080-light`、`390-light`、`1080-dark`、`390-dark`，窗口内容高度均为 720 个逻辑像素，设备像素比固定为 1。
 
-采集器调用项目原有的 `prepareDesktop` 准备临时目录，依次启动原版 Electron 主进程、预加载脚本和生产界面。每组都使用独立的新应用配置目录和用户数据目录。窄屏采集会解除原窗口 800 像素最小宽度，在 390 像素内容宽度下重新挂载原版页面，确认导航抽屉收起。已有开发用桌面暂存目录可以通过 `DEVKIT_REFERENCE_STAGE` 指定。默认命令会根据当前源码和构建资源重新准备暂存目录。
+基线采集使用 `git archive` 和 `tar` 从固定提交提取前端、主进程、预加载脚本与项目打包脚本。候选采集读取工作区源码，包括在正常入口引用的 Rust/Wasm 绑定及其字节。两个构建分别在新建的临时目录运行 TypeScript 检查和 Vite 生产构建，再以该版本的 `prepareDesktop` 准备实际桌面入口。锁文件一致时复用已安装的包，并将 Vite 缓存和构建输出隔离在临时目录内。锁文件不同时在临时源码目录运行 `npm ci`。
+
+每组都使用独立的新应用配置目录和用户数据目录。窄屏采集会解除原窗口 800 像素最小宽度，在 390 像素内容宽度下重新挂载页面，确认导航抽屉收起。基线元数据记录固定提交及源码、入口和图片的 SHA-256。候选元数据另外记录工作区当前 HEAD、实际使用的首页 Wasm 摘要及嵌入它的生产包文件名。
 
 输出位于 `artifacts/rust-ui-fidelity/`。
 
-- `original-<宽度>-<主题>.png` 为原版窗口内容截图。
+- `original-<宽度>-<主题>.png` 为固定基线的窗口内容截图。
 - 同名 `.html` 保留原版活动页面的 DOM、内联 SVG、CSS 层叠顺序、字体栈和媒体查询。CSS 中的本地图片以 data URL 内联，可在不启动服务器的情况下打开。采集器剔除脚本、外链、隐藏及 inert 栏目和关闭的对话框。
 - 同名 `.json` 记录视口、主题、抽屉状态、渲染器版本、资源及其顺序、关键元素的 CSS 像素矩形、计算样式和字体。HTML 上的 `data-reference-id` 与 JSON 中的元素编号对应。
+- 候选的 PNG、HTML、JSON 单独保存在 `candidate/candidate-<宽度>-<主题>.*`。采集器校验基线提交、原图摘要、平台、架构、Electron 和 Chromium 版本，逐像素比较两份真实应用窗口。在 RGBA 任一通道变化时计为一个差异像素。各组差异像素数、最大通道差、两份图片摘要与总差异数写入 `candidate/comparison.json`，存在差异时该命令以非零状态退出。
 
 字体记录来自 Chrome DevTools Protocol 的 `CSS.getPlatformFontsForNode`，其中 `postScriptName` 和 `glyphCount` 是该节点实际绘制的字体及字形数量。本次 Windows 参考机上，标题“开发工作台”使用 Microsoft YaHei UI Bold，副标题使用 Microsoft YaHei UI，输入框占位符混用 Cascadia Mono 与 Microsoft YaHei UI。HTML 使用原版字体栈，字体文件取自运行它的系统。
 

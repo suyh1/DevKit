@@ -164,6 +164,25 @@ jobs:
       - name: Compare the shipped WebAssembly worker with the original Chromium behavior
         if: runner.os == 'Windows' && github.ref_name == 'rust-build'
         run: node rust/text-tools/record.cjs --verify
+      - name: Compare full desktop homepage against the original in both themes and sizes
+        if: runner.os == 'Windows' && github.ref_name == 'rust-build'
+        shell: bash
+        run: |
+          git fetch --no-tags --depth=1 origin 617a1cc00e2e55df90928993c3e7333c575fe8ce
+          node rust/ui-reference/capture.mjs
+          node rust/ui-reference/capture.mjs --candidate
+      - name: Upload desktop homepage comparisons
+        if: always() && runner.os == 'Windows' && github.ref_name == 'rust-build'
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-homepage-comparisons
+          path: |
+            artifacts/rust-ui-fidelity/*.png
+            artifacts/rust-ui-fidelity/*.json
+            artifacts/rust-ui-fidelity/candidate/*.png
+            artifacts/rust-ui-fidelity/candidate/*.json
+          if-no-files-found: warn
+          retention-days: 14
       - name: Extended platform regression
         if: inputs.full_regression
         shell: bash

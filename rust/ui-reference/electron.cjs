@@ -1,4 +1,4 @@
-const {app,BrowserWindow,nativeTheme} = require('electron');
+const {app,BrowserWindow,nativeImage,nativeTheme} = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -6,11 +6,38 @@ const snapshot = require('./page.cjs');
 const stage=process.env.DEVKIT_REFERENCE_STAGE;
 const name=process.env.DEVKIT_REFERENCE_CASE;
 const [widthName,theme]=name.split('-'), width=Number(widthName), height=720;
-const prefix=path.join(process.env.DEVKIT_REFERENCE_OUT,'original-'+name);
+const source=JSON.parse(process.env.DEVKIT_REFERENCE_SOURCE);
+const candidate=source.kind==='candidate';
+const prefix=path.join(process.env.DEVKIT_REFERENCE_OUT,(candidate?'candidate-':'original-')+name);
+const hash=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const timeout=setTimeout(()=>{console.error('Original Electron timed out');app.exit(2);},65000);
 app.commandLine.appendSwitch('force-device-scale-factor','1');
 nativeTheme.themeSource=theme;
+
+function pixels(actual,expected) {
+  if(actual.width!==expected.width||actual.height!==expected.height)throw Error('Window sizes differ');
+  const a=actual.image.toBitmap(), b=expected.image.toBitmap();
+  if(!a.length||a.length!==b.length||a.length!==actual.width*actual.height*4)throw Error('Invalid framebuffer');
+  let changed=0,above8=0,maxDelta=0,sum=0;
+  for(let i=0;i<a.length;i+=4){
+    const delta=Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]),Math.abs(a[i+3]-b[i+3]));
+    changed+=delta>0;above8+=delta>8;maxDelta=Math.max(maxDelta,delta);sum+=delta;
+  }
+  return {changedPixels:changed,pixelsAbove8:above8,pixels:a.length/4,maxChannelDelta:maxDelta,meanMaxChannelDelta:sum/(a.length/4)};
+}
+
+const frame=image=>({...image.getSize(),image});
+
+async function compareBaseline(shot,report) {
+  const base=path.join(process.env.DEVKIT_REFERENCE_BASE,'original-'+name);
+  const [metadata,original]=await Promise.all([fs.readFile(base+'.json','utf8').then(JSON.parse),fs.readFile(base+'.png')]);
+  if(metadata.source?.kind!=='baseline'||metadata.source.revision!==process.env.DEVKIT_REFERENCE_REVISION||metadata.pngSha256!==hash(original)){
+    throw Error('Baseline provenance or PNG checksum differs; run the default capture command first');
+  }
+  if(Object.keys(report.versions).some(k=>report.versions[k]!==metadata.versions[k]))throw Error('Baseline and candidate host/renderer versions differ');
+  return {...pixels(frame(shot),frame(nativeImage.createFromBuffer(original))),baselinePngSha256:metadata.pngSha256,candidatePngSha256:report.pngSha256};
+}
 
 async function ready(wc,expression) {
   for(let i=0;i<200;i++){
@@ -57,8 +84,12 @@ async function capture(win) {
   }
   await platformFonts(wc,report.elements);
   report.versions={electron:process.versions.electron,chromium:process.versions.chrome,platform:process.platform,arch:process.arch};
-  report.distIndexSha256=crypto.createHash('sha256').update(await fs.readFile(path.join(stage,'dist','index.html'))).digest('hex');
-  await Promise.all([fs.writeFile(prefix+'.png',shot.toPNG()),fs.writeFile(prefix+'.html',html)]);
+  report.source=source;
+  report.distIndexSha256=hash(await fs.readFile(path.join(stage,'dist','index.html')));
+  const png=shot.toPNG();
+  report.pngSha256=hash(png);
+  await Promise.all([fs.writeFile(prefix+'.png',png),fs.writeFile(prefix+'.html',html)]);
+  if(candidate) report.baselineComparison=await compareBaseline(shot,report);
 
   const offline=new BrowserWindow({width,height,useContentSize:true,show:false,webPreferences:{partition:'reference-offline',offscreen:true,backgroundThrottling:false}});
   const remote=[];
@@ -72,19 +103,14 @@ async function capture(win) {
     await ready(offline.webContents,'document.fonts.status === "loaded" && !!document.querySelector("[data-reference-id]")');
     await wait(1100);
     const rects=await offline.webContents.executeJavaScript('Object.fromEntries([...document.querySelectorAll("[data-reference-id]")].map(e=>[e.dataset.referenceId,e.getBoundingClientRect().toJSON()]))');
-    const clone=await offline.webContents.capturePage(), a=shot.toBitmap(), b=clone.toBitmap();
-    if(a.length!==b.length||remote.length)throw Error('Offline size or resources differ: '+JSON.stringify(remote));
-    let changed=0,above8=0,maxDelta=0,sum=0;
-    for(let i=0;i<a.length;i+=4){
-      const delta=Math.max(...[0,1,2].map(k=>Math.abs(a[i+k]-b[i+k])));
-      changed+=delta>0; above8+=delta>8;maxDelta=Math.max(maxDelta,delta);sum+=delta;
-    }
+    const clone=await offline.webContents.capturePage();
+    if(remote.length)throw Error('Offline resources differ: '+JSON.stringify(remote));
     const geometry=report.elements.map(({id,rect})=>({id,delta:Math.max(...['x','y','width','height'].map(k=>Math.abs(rect[k]-rects[id][k])))}));
-    report.offline={externalRequests:remote,changedPixels:changed,pixelsAbove8:above8,pixels:a.length/4,maxChannelDelta:maxDelta,
-      meanMaxChannelDelta:sum/(a.length/4),maxRectDelta:Math.max(...geometry.map(g=>g.delta)),changedRects:geometry.filter(g=>g.delta>0.01)};
+    report.offline={externalRequests:remote,...pixels(frame(shot),frame(clone)),
+      maxRectDelta:Math.max(...geometry.map(g=>g.delta)),changedRects:geometry.filter(g=>g.delta>0.01)};
     await fs.writeFile(prefix+'.json',JSON.stringify(report,null,2)+'\n');
-    if(above8 || report.offline.maxRectDelta>0.01) await fs.writeFile(prefix+'-offline.png',clone.toPNG());
-    console.log(name,JSON.stringify(report.offline));
+    if(report.offline.pixelsAbove8 || report.offline.maxRectDelta>0.01) await fs.writeFile(prefix+'-offline.png',clone.toPNG());
+    console.log(name,JSON.stringify({offline:report.offline,baselineComparison:report.baselineComparison}));
   } finally {offline.destroy();}
 }
 
