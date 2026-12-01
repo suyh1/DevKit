@@ -3,6 +3,7 @@ const {execFileSync} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const {tmpdir} = require('node:os');
+const sameDependencyLock = require('../dependency-lock.cjs');
 const root = path.resolve(__dirname, '../../..');
 const base = '617a1cc00e2e55df90928993c3e7333c575fe8ce';
 
@@ -155,7 +156,8 @@ async function main() {
     const archive = path.join(dir,'original.tar');
     execFileSync('git',['archive','-o',archive,base,'src','shared','package.json','package-lock.json'],{cwd:root});
     execFileSync('tar',['-xf','original.tar','-C','archive'],{cwd:dir});
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(original,'package-lock.json'))),JSON.parse(fs.readFileSync(path.join(root,'package-lock.json'))));
+    assert.ok(sameDependencyLock(fs.readFileSync(path.join(original,'package-lock.json')),fs.readFileSync(path.join(root,'package-lock.json'))),
+      'The controls comparison requires identical locked dependencies');
     fs.symlinkSync(path.join(root,'node_modules'),path.join(original,'node_modules'),'junction');
     for (const [name,source] of [['original',original],['candidate',root]]) {
       const out = path.join(dir,name);

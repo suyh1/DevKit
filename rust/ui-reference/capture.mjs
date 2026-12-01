@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import sameDependencyLock from './dependency-lock.cjs';
 
 const baseline = '617a1cc00e2e55df90928993c3e7333c575fe8ce';
 const dir = path.dirname(fileURLToPath(import.meta.url));
@@ -62,7 +63,7 @@ try {
   // Each actual package is reused. Vite's hidden cache/config directories remain private.
   const lock = await readFile(path.join(source, 'package-lock.json'));
   const sharedLock = await readFile(path.join(root, 'package-lock.json'));
-  const sameDeps = JSON.stringify(JSON.parse(lock)) === JSON.stringify(JSON.parse(sharedLock));
+  const sameDeps = sameDependencyLock(lock, sharedLock);
   if (sameDeps) {
     await mkdir(moduleDir);
     for (const entry of await readdir(path.join(root,'node_modules'),{withFileTypes:true})) {
