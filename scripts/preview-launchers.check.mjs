@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -44,15 +44,15 @@ test('prepare-preview-rust allows a clean checkout without Rust installed', () =
   }
 });
 
-test('prepare-preview-rust detects stale Wasm after Rust edits and supports opt-in override and rebuild', () => {
+test('prepare-preview-rust handles edited and deleted Rust files, exact wasm-bindgen version, and rebuilds', () => {
   const dir = makeMockRepo();
   try {
     const rsFile = path.join(dir, 'rust', 'tools', 'src', 'lib.rs');
     const wasmFiles = ['src/wasm/tools.js', 'src/wasm/tools.d.ts', 'src/wasm/tools_bg.wasm'].map(f => path.join(dir, f));
-    const oldTime = new Date(Date.now() - 10_000);
-    const newTime = new Date(Date.now() - 1_000);
+    const oldTime = new Date(Date.now() - 20_000);
+    const editTime = new Date(Date.now() - 10_000);
     for (const file of wasmFiles) utimesSync(file, oldTime, oldTime);
-    utimesSync(rsFile, newTime, newTime);
+    utimesSync(rsFile, editTime, editTime);
 
     assert.equal(findStaleRustModules(dir, ['rust/tools/src/lib.rs']).length, 1);
     assert.throws(
@@ -71,9 +71,18 @@ test('prepare-preview-rust detects stale Wasm after Rust edits and supports opt-
     assert.equal(allowed.allowed, true);
     assert.match(warnings.join('\n'), /tools/);
 
-    // After Wasm outputs are rebuilt newer than the edited .rs file, default launch succeeds.
+    // Deleting a Rust source file marks the module stale until Wasm is rebuilt,
+    // and rebuilding afterwards clears staleness without requiring a commit first.
+    const extraFile = path.join(dir, 'rust', 'tools', 'src', 'obsolete.rs');
+    writeFileSync(extraFile, '// temporary\n');
+    for (const file of wasmFiles) utimesSync(file, oldTime, oldTime);
+    rmSync(extraFile);
+    utimesSync(path.dirname(extraFile), editTime, editTime);
+    assert.equal(findStaleRustModules(dir, ['rust/tools/src/obsolete.rs']).length, 1);
+
     const rebuiltTime = new Date(Date.now() + 5_000);
     for (const file of wasmFiles) utimesSync(file, rebuiltTime, rebuiltTime);
+    assert.deepEqual(findStaleRustModules(dir, ['rust/tools/src/obsolete.rs']), []);
     assert.deepEqual(findStaleRustModules(dir, ['rust/tools/src/lib.rs']), []);
 
     // Explicit --rebuild-rust invokes scripts/build-rust.mjs when toolchain matches Cargo.lock.
@@ -94,14 +103,14 @@ test('prepare-preview-rust detects stale Wasm after Rust edits and supports opt-
     assert.equal(rebuilt.rebuilt, true);
     assert.ok(calls.some(([, args]) => args.some(a => String(a).endsWith('build-rust.mjs'))));
 
-    // Missing or mismatched wasm-bindgen gives a clear error.
-    assert.throws(
-      () => checkRustToolchain(dir, cmd => {
-        if (cmd === 'wasm-bindgen') return 'wasm-bindgen 0.2.99\n';
-        return '';
-      }),
-      new RegExp(expectedBindgen.replace(/\./g, '\\.')),
-    );
+    // Exact version match rejects prefix collisions (e.g. 0.2.1300 or 0.2.130-rc.1 against 0.2.130).
+    for (const badVersion of [`${expectedBindgen}0`, `${expectedBindgen}-rc.1`, '0.2.99']) {
+      assert.throws(
+        () => checkRustToolchain(dir, cmd => (cmd === 'wasm-bindgen' ? `wasm-bindgen ${badVersion}\n` : '')),
+        new RegExp(expectedBindgen.replace(/\./g, '\\.')),
+        `expected ${badVersion} to be rejected`,
+      );
+    }
 
     // Missing shipped .wasm artifact cannot be bypassed with --allow-stale-wasm.
     rmSync(wasmFiles[2]);
@@ -127,10 +136,14 @@ function findBash() {
   return null;
 }
 
-function toPosix(winPath) {
+function toPosix(filePath) {
   return process.platform === 'win32'
-    ? '/' + winPath[0].toLowerCase() + winPath.slice(2).replace(/\\/g, '/')
-    : winPath;
+    ? '/' + filePath[0].toLowerCase() + filePath.slice(2).replace(/\\/g, '/')
+    : filePath;
+}
+
+function copyLf(src, dest) {
+  writeFileSync(dest, readFileSync(src, 'utf8').replace(/\r\n/g, '\n'), 'utf8');
 }
 
 function writeFakeUnixNode(binDir, fakeVersion) {
@@ -139,8 +152,8 @@ function writeFakeUnixNode(binDir, fakeVersion) {
   const npmPath = path.join(binDir, 'npm');
   const realNode = toPosix(process.execPath);
   const nodeScript = [
-    '#!/usr/bin/env bash',
-    `if [ "$1" = "-e" ]; then`,
+    '#!/bin/sh',
+    'if [ "$1" = "-e" ]; then',
     `  exec "${realNode}" -e "Object.defineProperty(process.versions, 'node', { value: '${fakeVersion}' }); $2"`,
     'fi',
     'if [ "$1" = "scripts/prepare-preview-rust.mjs" ]; then',
@@ -152,18 +165,18 @@ function writeFakeUnixNode(binDir, fakeVersion) {
     '',
   ].join('\n');
   const npmScript = [
-    '#!/usr/bin/env bash',
+    '#!/bin/sh',
     `echo "NPM_VER=${fakeVersion} ARGS=$*" >> "$TEST_LOG"`,
     'exit 0',
     '',
   ].join('\n');
-  writeFileSync(nodePath, nodeScript, { encoding: 'utf8' });
-  writeFileSync(npmPath, npmScript, { encoding: 'utf8' });
+  writeFileSync(nodePath, nodeScript, 'utf8');
+  writeFileSync(npmPath, npmScript, 'utf8');
   chmodSync(nodePath, 0o755);
   chmodSync(npmPath, 0o755);
 }
 
-test('Linux and macOS preview launchers enforce Node >=24.11.0 and find compatible nvm versions despite old system node', t => {
+test('Linux and macOS preview launchers enforce Node >=24.11.0 and find compatible nvm/candidate versions hermetically', t => {
   const bash = findBash();
   if (!bash) {
     t.skip('bash is not available in this environment');
@@ -174,29 +187,30 @@ test('Linux and macOS preview launchers enforce Node >=24.11.0 and find compatib
     try {
       const work = path.join(scratch, 'repo');
       mkdirSync(path.join(work, 'scripts'), { recursive: true });
-      // Copy launcher with LF line endings so bash executes cleanly on Windows hosts too.
-      const content = execFileSync(process.execPath, ['-e', `process.stdout.write(require('fs').readFileSync(${JSON.stringify(path.join(root, launcher))}, 'utf8').replace(/\\r\\n/g, '\\n'))`], { encoding: 'utf8' });
       const launcherPath = path.join(work, launcher);
-      writeFileSync(launcherPath, content, 'utf8');
+      copyLf(path.join(root, launcher), launcherPath);
+      copyLf(path.join(root, 'scripts', 'preview-unix.sh'), path.join(work, 'scripts', 'preview-unix.sh'));
       chmodSync(launcherPath, 0o755);
 
-      // Helper bin dir with tar and unzip shims (and standard POSIX utils from bash's usr/bin).
+      // Hermetic PATH bin containing ONLY tar/unzip shims (never /bin, /usr/bin, /usr/local/bin, or /opt/homebrew/bin).
       const sysBin = path.join(scratch, 'sysbin');
       mkdirSync(sysBin, { recursive: true });
       for (const tool of ['tar', 'unzip']) {
         const p = path.join(sysBin, tool);
-        writeFileSync(p, '#!/usr/bin/env bash\nexit 0\n', 'utf8');
+        writeFileSync(p, '#!/bin/sh\nexit 0\n', 'utf8');
         chmodSync(p, 0o755);
       }
 
-      const runCase = ({ name, sysNodeVersion, nvmVersions = {}, nvmDefault = '', extraArgs = [] }) => {
+      const runCase = ({ name, sysNodeVersion, extraNodeVersion, nvmVersions = {}, nvmDefault = '', extraArgs = [] }) => {
         const home = path.join(scratch, `home-${name}`);
         const nvmDir = path.join(home, '.nvm');
         const logFile = path.join(scratch, `log-${name}.txt`);
         const caseBin = path.join(scratch, `bin-${name}`);
+        const extraBin = path.join(scratch, `extra-${name}`);
         mkdirSync(home, { recursive: true });
         mkdirSync(caseBin, { recursive: true });
         if (sysNodeVersion) writeFakeUnixNode(caseBin, sysNodeVersion);
+        if (extraNodeVersion) writeFakeUnixNode(extraBin, extraNodeVersion);
         for (const [verDir, ver] of Object.entries(nvmVersions)) {
           writeFakeUnixNode(path.join(nvmDir, 'versions', 'node', verDir, 'bin'), ver);
         }
@@ -205,9 +219,7 @@ test('Linux and macOS preview launchers enforce Node >=24.11.0 and find compatib
           const defaultBin = toPosix(path.join(nvmDir, 'versions', 'node', nvmDefault, 'bin'));
           writeFileSync(path.join(nvmDir, 'nvm.sh'), `nvm() { return 0; }\nPATH="${defaultBin}:$PATH"\n`, 'utf8');
         }
-        const bashDir = toPosix(path.dirname(bash));
-        const usrBin = toPosix(path.resolve(path.dirname(bash), '..', 'usr', 'bin'));
-        const envPath = [toPosix(caseBin), toPosix(sysBin), bashDir, usrBin].join(':');
+        const envPath = [toPosix(caseBin), toPosix(sysBin)].join(':');
         try {
           const stdout = execFileSync(bash, [toPosix(launcherPath), ...extraArgs], {
             cwd: work,
@@ -218,22 +230,23 @@ test('Linux and macOS preview launchers enforce Node >=24.11.0 and find compatib
               HOME: toPosix(home),
               NVM_DIR: toPosix(nvmDir),
               PATH: envPath,
+              DEVKIT_PREVIEW_EXTRA_PATHS: extraNodeVersion ? toPosix(extraBin) : '',
               TEST_LOG: toPosix(logFile),
             },
           });
-          const log = existsSync(logFile) ? execFileSync(process.execPath, ['-e', `process.stdout.write(require('fs').readFileSync(${JSON.stringify(logFile)}, 'utf8'))`], { encoding: 'utf8' }) : '';
+          const log = existsSync(logFile) ? readFileSync(logFile, 'utf8') : '';
           return { ok: true, stdout, stderr: '', log };
         } catch (error) {
           return {
             ok: false,
             stdout: String(error.stdout || ''),
             stderr: String(error.stderr || ''),
-            log: existsSync(logFile) ? execFileSync(process.execPath, ['-e', `process.stdout.write(require('fs').readFileSync(${JSON.stringify(logFile)}, 'utf8'))`], { encoding: 'utf8' }) : '',
+            log: existsSync(logFile) ? readFileSync(logFile, 'utf8') : '',
           };
         }
       };
 
-      // Case 1: Old system node (24.10.0) + nvm has 24.10.0 and 24.14.1 (with nvm default stuck on old 20.18.0) -> picks 24.14.1.
+      // Case 1: Old system node (24.10.0) + nvm has 24.10.0 and 24.14.1 (with nvm default stuck on 20.18.0) -> picks 24.14.1.
       const r1 = runCase({
         name: 'old-sys-with-nvm',
         sysNodeVersion: '24.10.0',
@@ -245,10 +258,11 @@ test('Linux and macOS preview launchers enforce Node >=24.11.0 and find compatib
       assert.match(r1.log, /NPM_VER=24\.14\.1 ARGS=run desktop -- --preview/);
       assert.match(r1.log, /PREPARE_ARGS=scripts\/prepare-preview-rust\.mjs --rebuild-rust/);
 
-      // Case 2: Already-compatible system node (24.14.1) is preserved even when nvm default is older.
+      // Case 2: Already-compatible system node (24.14.1) is preserved even when candidate/nvm are older.
       const r2 = runCase({
         name: 'already-good',
         sysNodeVersion: '24.14.1',
+        extraNodeVersion: '20.18.0',
         nvmVersions: { 'v20.18.0': '20.18.0' },
         nvmDefault: 'v20.18.0',
       });
@@ -264,13 +278,30 @@ test('Linux and macOS preview launchers enforce Node >=24.11.0 and find compatib
       assert.equal(r3.ok, true, `${launcher} no-sys-nvm-min failed: ${r3.stdout} ${r3.stderr}`);
       assert.match(r3.log, /NPM_VER=24\.11\.0/);
 
-      // Case 4: No nvm, system node is 24.10.0 -> fails with unified 24.11.0 message.
+      // Case 4: Old system node (24.10.0) falls back to compatible candidate bin directory (e.g. Homebrew/Volta).
       const r4 = runCase({
+        name: 'old-sys-candidate-fallback',
+        sysNodeVersion: '24.10.0',
+        extraNodeVersion: '24.12.0',
+      });
+      assert.equal(r4.ok, true, `${launcher} old-sys-candidate-fallback failed: ${r4.stdout} ${r4.stderr}`);
+      assert.match(r4.log, /NPM_VER=24\.12\.0/);
+
+      // Case 5: No nvm, system node is 24.10.0 -> fails hermetically with unified 24.11.0 message.
+      const r5 = runCase({
         name: 'no-nvm-too-old',
         sysNodeVersion: '24.10.0',
       });
-      assert.equal(r4.ok, false);
-      assert.match(`${r4.stdout}\n${r4.stderr}`, /24\.11\.0/);
+      assert.equal(r5.ok, false);
+      assert.match(`${r5.stdout}\n${r5.stderr}`, /24\.11\.0/);
+
+      // Case 6: No system node and no nvm -> fails hermetically with unified 24.11.0 message.
+      const r6 = runCase({
+        name: 'no-node-at-all',
+        sysNodeVersion: null,
+      });
+      assert.equal(r6.ok, false);
+      assert.match(`${r6.stdout}\n${r6.stderr}`, /24\.11\.0/);
     } finally {
       rmSync(scratch, { recursive: true, force: true });
     }
@@ -321,7 +352,7 @@ test('Windows start-preview.cmd enforces Node >=24.11.0 and forwards Rust previe
             TEST_LOG: logFile,
           },
         });
-        const log = existsSync(logFile) ? execFileSync(process.execPath, ['-e', `process.stdout.write(require('fs').readFileSync(${JSON.stringify(logFile)}, 'utf8'))`], { encoding: 'utf8' }) : '';
+        const log = existsSync(logFile) ? readFileSync(logFile, 'utf8') : '';
         return { ok: true, stdout, stderr: '', log };
       } catch (error) {
         return { ok: false, stdout: String(error.stdout || ''), stderr: String(error.stderr || ''), log: '' };

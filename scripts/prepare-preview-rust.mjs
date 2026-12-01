@@ -116,12 +116,17 @@ export function findStaleRustModules(rootDir = root, dirtyPaths = dirtyRustPaths
     let maxInputMtime = 0;
     for (const file of touched) {
       const full = path.join(rootDir, file);
-      if (!existsSync(full)) {
-        maxInputMtime = Number.POSITIVE_INFINITY;
-        break;
+      if (existsSync(full)) {
+        const mtime = statSync(full).mtimeMs;
+        if (mtime > maxInputMtime) maxInputMtime = mtime;
+      } else {
+        // A deleted source file updates its nearest surviving parent directory's mtime,
+        // so rebuilding Wasm afterwards clears staleness without requiring a commit first.
+        let ancestor = path.dirname(full);
+        while (!existsSync(ancestor) && ancestor !== rootDir) ancestor = path.dirname(ancestor);
+        const mtime = existsSync(ancestor) ? statSync(ancestor).mtimeMs : 0;
+        if (mtime > maxInputMtime) maxInputMtime = mtime;
       }
-      const mtime = statSync(full).mtimeMs;
-      if (mtime > maxInputMtime) maxInputMtime = mtime;
     }
     const minOutputMtime = Math.min(...mod.outputs.map(file => statSync(path.join(rootDir, file)).mtimeMs));
     if (minOutputMtime < maxInputMtime) {
@@ -146,7 +151,8 @@ export function checkRustToolchain(rootDir = root, exec = execFileSync) {
     throw new Error(`Rebuilding Rust/Wasm requires wasm-bindgen on PATH (install with: cargo install --locked wasm-bindgen-cli${pin}).`);
   }
   const expected = lockedWasmBindgenVersion(rootDir);
-  if (expected && !bindgenOut.includes(expected)) {
+  const actual = /\b(\d+\.\d+\.\d+(?:-[^\s]+)?)\b/.exec(bindgenOut)?.[1];
+  if (expected && actual !== expected) {
     throw new Error(`wasm-bindgen version mismatch: found "${bindgenOut}", expected ${expected} (matching rust/Cargo.lock).`);
   }
 }
