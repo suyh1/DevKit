@@ -346,7 +346,12 @@ module.exports = async function collaborationSmoke(window, output) {
     await openWorkspace('局域网快传');
     await web('location.hash="transfer"');
     await click(web, current, '凭密码取件');
-    assert.equal(await web('!!document.querySelector(".transfer-link-settings")'), false);
+    const linkSummary = '.transfer-link-settings summary';
+    await wait(web, `document.querySelector('${linkSummary}')?.textContent.includes("快速链接")`);
+    await web(`document.querySelector('${linkSummary}').click()`);
+    await wait(web, '!!document.querySelector(".transfer-portal-links-head")');
+    assert.equal(await web('!!document.querySelector(".transfer-link-settings input")'), false);
+    await web(`document.querySelector('${linkSummary}').click()`);
     assert.equal(await web('document.querySelector(' + JSON.stringify(current + '[aria-label="发送方式"] button[aria-pressed=true]') + ').value'), 'direct');
     await fill(web, current + 'input[aria-label="输入取件密码"]', 'bad');
     await click(web, current, '确认取件');

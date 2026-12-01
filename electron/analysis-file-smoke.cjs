@@ -2,6 +2,20 @@ const assert = require('node:assert/strict');
 const { rootCertificates } = require('node:tls');
 const { nativeImage } = require('electron');
 async function fixture(id) {
+  if (id === 'sqlite-inspect') {
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(':memory:');
+    try {
+      db.exec("CREATE TABLE receipts(reference TEXT); INSERT INTO receipts VALUES ('devkit-sqlite-test')");
+      return ['receipts.sqlite', db.serialize(), '当前表 receipts：共 1 行'];
+    } finally {
+      db.close();
+    }
+  }
+  if (id === 'font-inspect') {
+    const { buildMinimalTtf } = require('../src/analysis/minimal-ttf.fixture.ts');
+    return ['test.ttf', Buffer.from(buildMinimalTtf()), 'DevKitSans'];
+  }
   if (id === 'cert-inspect') return ['issuer.pem', Buffer.from(rootCertificates[0]), 'SHA-256'];
   if (id === 'parquet-view') {
     const { parquetWriteBuffer } = await import('hyparquet-writer');
