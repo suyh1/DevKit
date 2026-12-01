@@ -19,21 +19,41 @@ const packaged = path.join(destination, target.name);
 await mkdir(destination, { recursive: true });
 const scratch = await mkdtemp(path.join(tmpdir(), 'devkit-rust-preview-'));
 const run = (cmd, args, options = {}) => execFileSync(cmd, args, { cwd: root, stdio: 'inherit', windowsHide: true, ...options });
+function cargoOutput(args, env = process.env) {
+  return run('cargo', args, { env, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+}
+function buildMessages(args, env) {
+  return cargoOutput(['rustc', '--locked', '--release', '--message-format=json-render-diagnostics', ...args], env).trim().split(/\r?\n/).map(line => JSON.parse(line));
+}
 const copy = async (source, filename) => {
   await mkdir(path.dirname(filename), { recursive: true });
   await copyFile(source, filename);
 };
 try {
-  const cargoArgs = ['--locked', '--manifest-path', manifest];
   const machine = run('rustc', ['-vV'], { stdio: 'pipe', encoding: 'utf8' }).match(/^host: (\S+)/m)[1];
+  const manifests = [manifest];
+  let keyboard;
+  const desktopLink = [];
+  if (target.platform === 'linux') {
+    const keyboardManifest = path.join(root, 'rust/x11-keyboard/Cargo.toml');
+    manifests.push(keyboardManifest);
+    const result = buildMessages(['--manifest-path', keyboardManifest, '--lib']);
+    keyboard = result.find(m => m.target?.name === 'devkit_x11_keyboard' && m.target.crate_types.includes('cdylib'))?.filenames.find(f => f.endsWith('.so'));
+    if (!keyboard) throw new Error('Missing native X11 keyboard adapter');
+    desktopLink.push('--', '-C', 'link-arg=-Wl,-rpath,$ORIGIN/../lib/devkit-rust-preview');
+  }
   const windowsTarget = target.platform === 'win32' ? ['--target', machine] : [];
   const buildEnv = target.platform === 'win32' ? { ...process.env, CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static' } : process.env;
-  const output = run('cargo', ['build', ...cargoArgs, '--release', ...windowsTarget, '--message-format=json-render-diagnostics'], { env: buildEnv, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
-  const binary = output.trim().split(/\r?\n/).map(line => JSON.parse(line)).find(item => item.target?.name === 'devkit-desktop' && item.executable)?.executable;
+  const output = buildMessages(['--manifest-path', manifest, '--bin', 'devkit-desktop', ...windowsTarget, ...desktopLink], buildEnv);
+  const binary = output.find(item => item.target?.name === 'devkit-desktop' && item.executable)?.executable;
   if (!binary || !(await checkProgram(binary)).every(result => result.ok)) throw new Error('Native desktop binary is missing or has the wrong executable format');
-  const metadata = JSON.parse(run('cargo', ['metadata', '--format-version', '1', ...cargoArgs, '--filter-platform', machine], { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
+  const packages = new Map();
+  for (const file of manifests) {
+    const metadata = JSON.parse(cargoOutput(['metadata', '--locked', '--format-version', '1', '--manifest-path', file, '--filter-platform', machine]));
+    for (const pkg of metadata.packages) if (pkg.source) packages.set(pkg.id, pkg);
+  }
   const notices = [await readFile(path.join(root, 'rust/desktop/assets/NotoSansSC-OFL.txt'), 'utf8')];
-  for (const pkg of metadata.packages.filter(p => p.source).sort((a, b) => a.id.localeCompare(b.id))) {
+  for (const pkg of [...packages.values()].sort((a, b) => a.id.localeCompare(b.id))) {
     const dir = path.dirname(pkg.manifest_path);
     const files = await readdir(dir, { withFileTypes: true, recursive: true });
     const licenses = files.filter(f => f.isFile() && /^(?:licen[sc]e|copying|notice|ofl)(?:$|[._-])/i.test(f.name));
@@ -55,6 +75,8 @@ try {
     const arch = target.arch === 'x64' ? 'amd64' : 'arm64';
     await copy(binary, path.join(deb, 'usr/bin/devkit-rust-preview'));
     await chmod(path.join(deb, 'usr/bin/devkit-rust-preview'), 0o755);
+    const keyboardPath = path.join(deb, 'usr/lib/devkit-rust-preview/libxkbcommon-x11.so.0');
+    await copy(keyboard, keyboardPath);
     for (const name of await readdir(payload)) await copy(path.join(payload, name), path.join(deb, 'usr/share/doc/devkit-rust-preview', name));
     await copy(path.join(root, 'build/icons/128x128.png'), path.join(deb, 'usr/share/icons/hicolor/128x128/apps/devkit-rust-preview.png'));
     await mkdir(path.join(deb, 'usr/share/applications'), { recursive: true });
@@ -62,7 +84,7 @@ try {
     await mkdir(path.join(deb, 'DEBIAN'));
     await mkdir(path.join(scratch, 'debian'));
     await writeFile(path.join(scratch, 'debian/control'), 'Source: devkit-rust-preview\nSection: devel\nPriority: optional\nMaintainer: DevKit <suyhem@163.com>\n\nPackage: devkit-rust-preview\nArchitecture: any\nDescription: DevKit native desktop preview\n');
-    const dependencyReport = run('dpkg-shlibdeps', ['-O', `-e${binary}`], { cwd: scratch, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8' });
+    const dependencyReport = run('dpkg-shlibdeps', ['-O', `-e${path.join(deb, 'usr/bin/devkit-rust-preview')}`, `-e${keyboardPath}`], { cwd: scratch, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8' });
     const dependencies = dependencyReport.match(/^shlibs:Depends=(.+)$/m)?.[1];
     if (!dependencies) throw new Error('Missing Debian runtime dependency report');
     await writeFile(path.join(deb, 'DEBIAN/control'), `Package: devkit-rust-preview\nVersion: ${version.replace('-', '~')}-1\nArchitecture: ${arch}\nDepends: ${dependencies}\nMaintainer: DevKit <suyhem@163.com>\nDescription: DevKit native Rust desktop migration preview\n`);

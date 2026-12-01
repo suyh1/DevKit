@@ -1,0 +1,15 @@
+[package]
+name = "devkit-x11-keyboard"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "devkit_x11_keyboard"
+crate-type = ["cdylib"]
+
+[dependencies]
+kbvm = { version = "=0.2.0", default-features = false, features = ["x11"] }
+x11rb = { version = "0.14", default-features = false, features = ["allow-unsafe-code", "xkb"] }
+
+[workspace]

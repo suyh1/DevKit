@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { detectTools } from './detection';
-import { tools, type ToolId } from './tools';
+import { tools, transform, type ToolId } from './tools';
+import { createTask } from './workbench';
 import { workspaceModules, type WorkspaceModuleId } from './catalog';
 
 // Prefer the actual tool's example. Generators, file pickers and ambiguous free text
@@ -47,6 +48,39 @@ describe('总览匹配清单', () => {
 });
 
 describe('推荐顺序和打开方式', () => {
+  it.each([
+    ['base64', '5L2g5aW9', 'decode', '你好'],
+    ['base64', 'SGVsbG8', 'decode', 'Hello'],
+    ['base64', '5L2g\r\n5aW9', 'decode', '你好'],
+    ['base64', 'QQ==', 'decode', 'A'],
+    ['url', 'https://example.org/?q=你好', 'encode', 'https%3A%2F%2Fexample.org%2F%3Fq%3D%E4%BD%A0%E5%A5%BD'],
+    ['url', 'q=%E4%BD%A0%20%E5%A5%BD', 'decode', 'q=你 好'],
+    ['hash', ' Hello, DevKit!\n', 'SHA-256', ''],
+  ] as const)('将 %s 输入 %j 按实际任务参数打开', async (id, source, mode, output) => {
+    const matches = detectTools(source);
+    const match = matches.find(item => item.id === id && item.kind === 'tool');
+    expect(match).toMatchObject({ kind: 'tool', id, input: source });
+    if (match?.kind !== 'tool') throw new Error('缺少工具建议');
+    const task = createTask(id, '2', match.input);
+    const options = { ...task.options, ...match.options };
+    expect(options[id === 'hash' ? 'algorithm' : 'mode']).toBe(mode);
+    const expected = id === 'hash'
+      ? Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source))).toString('hex')
+      : output;
+    expect(await transform(id, task.input, options)).toBe(expected);
+    const shared = matches.filter(item => item.kind === 'workspace');
+    expect(shared.map(item => item.id)).toEqual(source.startsWith('https://') ? ['http', 'monitor', 'projects', 'transfer'] : []);
+    for (const item of shared) expect(item).not.toHaveProperty('input');
+  });
+  it('区分编码文本、环境配置和无效的百分号转义', () => {
+    expect(detectTools('QQ==').map(m => m.id)).not.toContain('query-string');
+    expect(detectTools('TOKEN=SGVsbG8=').map(m => m.id)).toContain('env-vault');
+    expect(detectTools('KEY=').map(m => m.id)).toContain('env-vault');
+    for (const source of ['%E4%BD', '/w==', 'Zg===']) {
+      expect(detectTools(source).map(m => m.id)).not.toContain(source.startsWith('%') ? 'url' : 'base64');
+    }
+    expect(detectTools('计算哈希')[0]).not.toHaveProperty('input');
+  });
   it.each([
     ['SFTP 上传文件夹', { mode: 'sftp', port: 22 }],
     ['FileZilla', { mode: 'sftp', port: 22 }],

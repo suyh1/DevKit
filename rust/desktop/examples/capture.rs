@@ -12,10 +12,16 @@ fn main() -> eframe::Result {
     let tool = Tool::Hash;
     let draft = &mut drafts[tool as usize];
     draft.input = if args.iter().any(|arg| arg == "large") {
-        "核对部署清单与本地版本。\n".repeat(80_000)
+        let row = "核对部署清单与本地版本。\n";
+        row.repeat(1_990_000 / row.encode_utf16().count())
     } else {
-        "你好，开发者！Hello, DevKit.".to_owned()
+        tool.sample(0).to_owned()
     };
     draft.run(tool);
-    launch([width, 720.0], tool, drafts)
+    let theme = if args.iter().any(|arg| arg == "light") {
+        eframe::egui::ThemePreference::Light
+    } else {
+        eframe::egui::ThemePreference::Dark
+    };
+    launch([width, 720.0], theme, tool, drafts)
 }

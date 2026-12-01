@@ -260,12 +260,14 @@ jobs:
           cache: npm
       - uses: actions/cache@v4
         with:
-          key: rust-preview-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/desktop/Cargo.lock') }}
+            key: rust-preview-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/desktop/Cargo.lock', 'rust/x11-keyboard/Cargo.lock') }}
           path: |
             ~/.cargo/registry
             rust/desktop/target/release/deps
             rust/desktop/target/release/build
             rust/desktop/target/release/.fingerprint
+            rust/desktop/target/x86_64-pc-windows-msvc/release
+            rust/x11-keyboard/target/release
       - run: npm ci --ignore-scripts --no-audit
       - name: Verify native text tools against the original
         run: cargo test --locked --manifest-path rust/text-tools/Cargo.toml
@@ -273,7 +275,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y libwayland-dev libxkbcommon-dev libfontconfig-dev libgl-dev xvfb
+          sudo apt-get install -y libwayland-dev libxkbcommon-dev libxcb1-dev libfontconfig-dev libgl-dev xvfb x11-utils
       - name: Locate NSIS for the Windows installer
         if: runner.os == 'Windows'
         run: |
@@ -295,10 +297,19 @@ jobs:
             trap "kill $pid 2>/dev/null || true" EXIT
             for attempt in {1..30}; do
               kill -0 "$pid"
-              if xwininfo -root -tree | grep -q DevKit; then exit 0; fi
+              if xwininfo -root -tree | grep -q DevKit; then
+                grep -F "$RUNNER_TEMP/native-app/usr/lib/devkit-rust-preview/libxkbcommon-x11.so.0" "/proc/$pid/maps" >/dev/null
+                exit 0
+              fi
               sleep 1
             done
             exit 1'
+        - name: Compare packaged X11 keyboard input with the distribution implementation
+          if: runner.os == 'Linux'
+          shell: bash
+          run: |
+            sudo apt-get install -y libxkbcommon-x11-0 libxtst6 x11-xkb-utils
+            xvfb-run -a python3 rust/x11-keyboard/compare.py "$RUNNER_TEMP/native-app/usr/lib/devkit-rust-preview/libxkbcommon-x11.so.0"
       - uses: actions/upload-artifact@v4
         with:
           name: rust-preview-${{ matrix.artifact }}

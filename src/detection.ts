@@ -174,10 +174,11 @@ function webAddressRules(text: string, { tool, workspace }: Rules) {
 function scalarRules(text: string, lines: string[], { tool, workspace }: Rules) {
   const first = lines[0];
   if (/^eyJ[\w-]*\.[\w-]+\.[\w-]*$/.test(text)) tool('jwt', '识别到 JWT，可查看载荷');
+  const compact = text.replace(/\s+/g, '');
   if (/^H4sI[A-Za-z0-9+/=\s]*$/.test(text)) tool('gzip', '疑似 GZip Base64', { mode: 'decompress' });
-  else if (text.length >= 4 && text.length % 4 === 0 && /^[\w+/]+={0,2}$/.test(text) && /[A-Z+/=]/.test(text)) {
+  else if (compact.length >= 4 && /^[A-Za-z0-9+/]+={0,2}$/.test(compact) && /[A-Z+/=]/.test(compact)) {
     try {
-      const decoded = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(text), c => c.charCodeAt(0)));
+      const decoded = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(compact), c => c.charCodeAt(0)));
       if (decoded && !/[\x00-\x08\x0e-\x1f]/.test(decoded)) tool('base64', 'Base64 可解为 UTF-8 文本', { mode: 'decode' });
     } catch { /* Binary or malformed input. */ }
   }
@@ -228,7 +229,7 @@ function scalarRules(text: string, lines: string[], { tool, workspace }: Rules) 
     tool('css-unit', '换算同一单位的 CSS 数值', { from: unit[1], to: unit[1] === 'px' ? 'rem' : 'px' });
 }
 
-function codeRules(text: string, lines: string[], r: Rules) {
+function codeRules(text: string, lines: string[], r: Rules, isBase64: boolean) {
   const { tool } = r;
   const first = lines[0];
   if (/^(?:<\?xml[^>]*>\s*)?<svg(?:\s|>)/i.test(text)) tool('svg-optimize', '识别到 SVG 根元素');
@@ -236,14 +237,17 @@ function codeRules(text: string, lines: string[], r: Rules) {
   const html = /^<(?:!doctype\s+html|html|div|p|span|a|body|section|button|main|input|ul|table|h[1-6])[\s>/]/i.test(text);
   if (html) tool('html', '转义 HTML 标记');
   else if (/&(?:amp|lt|gt|quot|apos|nbsp|#\d+|#x[\da-f]+);/i.test(text)) tool('html', '解码 HTML 实体', { mode: 'decode' });
-  if (/%[\da-f]{2}/i.test(text)) tool('url', '解码百分号转义', { mode: 'decode' });
+  if (/%[\da-f]{2}/i.test(text)) {
+    try { decodeURIComponent(text); tool('url', '解码百分号转义', { mode: 'decode' }); }
+    catch { /* Incomplete escape or invalid UTF-8. */ }
+  }
   if (/\\u(?:[\da-f]{4}|\{[\da-f]{1,6}\})/i.test(text)) tool('unicode', '解码 Unicode 转义', { mode: 'decode' });
-  if (/^(?:export\s+)?[A-Z_][A-Z_\d]*=/m.test(text)) {
+  if (/^(?:export\s+)?[A-Z_][A-Z_\d]*=/m.test(text) && !(isBase64 && /=\s*=$/.test(text))) {
     tool('env', '识别到环境变量赋值');
     r.workspace('env-vault', '可保存到团队环境配置与密钥中心');
   }
   if (/^[\w-]+(?:\.[\w-]+)+\s*[=:]/m.test(text)) tool('properties', '识别到点分配置键');
-  if (/^\??[\w.%~-]+=[^\s&]*(?:&[\w.%~-]+=[^\s&]*)*$/.test(text)) tool('query-string', '识别到查询参数串');
+  if (!isBase64 && /^\??[\w.%~-]+=[^\s&]*(?:&[\w.%~-]+=[^\s&]*)*$/.test(text)) tool('query-string', '识别到查询参数串');
   if (/^(?:openapi|swagger):\s*\S+/m.test(text) && /^paths:\s*/m.test(text)) contract(r, /^openapi:/m.test(text));
   if (/^(?:spring|server|management):\s*$/m.test(text)) tool('spring-config', '识别到 Spring YAML 配置', { target: '', env: '' });
   if (/^services:\s*$/m.test(text) && /^\s+image:\s+\S+/m.test(text)) r.workspace('containers', '识别到 Docker Compose 编排配置');
@@ -442,7 +446,7 @@ export function detectTools(input: string): Suggestion[] {
   const lines = text.split(/\r?\n/);
   scalarRules(text, lines, rules);
   colorRules(text, rules);
-  codeRules(text, lines, rules);
+  codeRules(text, lines, rules, matches.has('base64'));
   serviceRules(text, lines[0], rules);
   documentRules(text, lines, rules);
   const commandHelp = /^(?:sudo\s+)?(ls|df|du|find|grep|awk|sed|tar|chmod|chown|systemctl|journalctl|free|lsblk|lscpu|vmstat|ps|ss|ip|man)(?:\s+[^\n]+)?$/.exec(text);

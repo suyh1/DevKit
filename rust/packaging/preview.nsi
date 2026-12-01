@@ -3,7 +3,6 @@ Name "DevKit Rust Preview"
 OutFile "${PACKAGE_FILE}"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\DevKit Rust Preview"
-DirectoryText "Choose the installation directory for DevKit Rust Preview."
 Page directory
 Page instfiles
 UninstPage instfiles
