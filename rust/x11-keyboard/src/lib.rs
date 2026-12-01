@@ -3,9 +3,11 @@
 //! to the caller and use the same system libxkbcommon ABI as its other keyboard calls.
 
 use std::ffi::{c_char, c_int, c_void};
+use std::fmt::Write;
 use std::panic::catch_unwind;
 use std::ptr;
 
+use kbvm::Keysym;
 use kbvm::xkb::x11::KbvmX11Ext;
 use x11rb::connection::RequestConnection;
 use x11rb::protocol::xkb::{ConnectionExt, X11_EXTENSION_NAME};
@@ -138,7 +140,7 @@ pub unsafe extern "C" fn xkb_x11_keymap_new_from_device(
         // SAFETY: see the caller's context/connection lifetime contract above.
         let conn = unsafe { borrow_connection(raw) }?;
         let keymap = conn.get_xkb_keymap(device as u16).ok()?;
-        let text = keymap.format().to_string();
+        let text = portable_keysyms(&keymap.format().to_string());
         // SAFETY: format 1 is XKB_KEYMAP_FORMAT_TEXT_V1. The buffer remains
         // valid for compilation; libxkbcommon retains neither buffer nor connection.
         Some(unsafe {
@@ -148,6 +150,38 @@ pub unsafe extern "C" fn xkb_x11_keymap_new_from_device(
     .ok()
     .flatten()
     .unwrap_or(ptr::null_mut())
+}
+
+// The running X server sent numeric keysyms. kbvm's serializer prints modern
+// symbolic names (e.g. SSHARP for U+1E9E), which an older libxkbcommon text
+// compiler may silently replace with NoSymbol. Keep the X11 wire values in
+// symbol lists. Only read lists emitted by the locked kbvm formatter; names of
+// keys, types, groups, actions and comments remain exactly as it formatted them.
+fn portable_keysyms(keymap: &str) -> String {
+    let mut output = String::with_capacity(keymap.len());
+    for line in keymap.split_inclusive('\n') {
+        if line.trim_start().starts_with("symbols[Group")
+            && let Some((prefix, list)) = line.split_once("] = [")
+        {
+            output.push_str(prefix);
+            output.push_str("] = [");
+            for part in list.split_inclusive(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
+                let token = part.trim_end_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+                if let Some(Keysym(value)) = Keysym::from_str(token)
+                    && value >= 10
+                {
+                    // The XKB grammar reserves numbers 0 through 9 for digit keys.
+                    write!(output, "0x{value:x}").expect("writing to a String");
+                } else {
+                    output.push_str(token);
+                }
+                output.push_str(&part[token.len()..]);
+            }
+        } else {
+            output.push_str(line);
+        }
+    }
+    output
 }
 
 /// # Safety
