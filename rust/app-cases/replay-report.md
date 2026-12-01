@@ -1,9 +1,9 @@
 # App replay
 
-Build: `node server/start.mjs`
+Build: `rust/app/target/debug/start.exe`
 
-Passed: 45/45
+Passed: 69/69
 
-Fallback rate: not reported by this build
+Fallback rate: 95.7% (66/69 cases answered by the original)
 
 Every case matches.

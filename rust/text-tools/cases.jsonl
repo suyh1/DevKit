@@ -1,0 +1,86 @@
+{"tool":"base64","option":"encode","input":"","output":""}
+{"tool":"url","option":"encode","input":"","output":""}
+{"tool":"hash","option":"","input":"","output":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
+{"tool":"hash","option":"SHA-1","input":"","output":"da39a3ee5e6b4b0d3255bfef95601890afd80709"}
+{"tool":"hash","option":"SHA-256","input":"","output":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
+{"tool":"hash","option":"SHA-384","input":"","output":"38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"}
+{"tool":"hash","option":"SHA-512","input":"","output":"cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e"}
+{"tool":"base64","option":"encode","input":"测试 😀\n\u0000","output":"5rWL6K+VIPCfmIAKAA=="}
+{"tool":"url","option":"encode","input":"测试 😀\n\u0000","output":"%E6%B5%8B%E8%AF%95%20%F0%9F%98%80%0A%00"}
+{"tool":"hash","option":"","input":"测试 😀\n\u0000","output":"d0c0614ea08f145f7a0f9d4404ac316606e28597e0a67d7c6c37bee9ef4a7f7c"}
+{"tool":"hash","option":"SHA-1","input":"测试 😀\n\u0000","output":"99dd642ba2b1e66be5f00e7d48c88ad7ad3fc5e2"}
+{"tool":"hash","option":"SHA-256","input":"测试 😀\n\u0000","output":"d0c0614ea08f145f7a0f9d4404ac316606e28597e0a67d7c6c37bee9ef4a7f7c"}
+{"tool":"hash","option":"SHA-384","input":"测试 😀\n\u0000","output":"2e4cc5834332063bc5b28cb1840b96f45ffbc0b655fe6440847041901af182a5a0824cb7bd71c6051e2097ea3ef5b0b8"}
+{"tool":"hash","option":"SHA-512","input":"测试 😀\n\u0000","output":"462cd7f545ad770e71ed38ed1443802ac7683191d8a19e598fc76799ec346507ab0f7b7a19ab36060f5151c4d64c0737fbf4519a2b1b492a9fe3f62a59a2555d"}
+{"tool":"base64","option":"encode","input":"﻿a","output":"77u/YQ=="}
+{"tool":"url","option":"encode","input":"﻿a","output":"%EF%BB%BFa"}
+{"tool":"hash","option":"","input":"﻿a","output":"1951c7860e968e742658b3af34e60741eb4aaf2a8d2ecc3993727016b12e81e8"}
+{"tool":"hash","option":"SHA-1","input":"﻿a","output":"843510102349f4f66ad1734e188dc93aca8c618d"}
+{"tool":"hash","option":"SHA-256","input":"﻿a","output":"1951c7860e968e742658b3af34e60741eb4aaf2a8d2ecc3993727016b12e81e8"}
+{"tool":"hash","option":"SHA-384","input":"﻿a","output":"0634273d9e47d5ceb51c6918a21bfcc192a9eb1df9a2eca3bfd07c063a968e4d64e54a6349ffe1c1b8ee13dd4a8f8f62"}
+{"tool":"hash","option":"SHA-512","input":"﻿a","output":"434a64e905748a0d67181e0ae1dc6de0bfb66440410ef585763b2f27dc156dd659f28081a0127b79889ba9949b03edfa3eb278c1b95d952c0f5ff24765887868"}
+{"tool":"base64","option":"encode","input":"!'()*-._~+ /:?@#$&=;%","output":"IScoKSotLl9+KyAvOj9AIyQmPTsl"}
+{"tool":"url","option":"encode","input":"!'()*-._~+ /:?@#$&=;%","output":"!'()*-._~%2B%20%2F%3A%3F%40%23%24%26%3D%3B%25"}
+{"tool":"hash","option":"","input":"!'()*-._~+ /:?@#$&=;%","output":"91a216defc9112c548743ce34f924621dc5e0bde39c0376524fd3b8c0b184338"}
+{"tool":"hash","option":"SHA-1","input":"!'()*-._~+ /:?@#$&=;%","output":"18a844d290baab43d4d5a903f66d27a3002086f8"}
+{"tool":"hash","option":"SHA-256","input":"!'()*-._~+ /:?@#$&=;%","output":"91a216defc9112c548743ce34f924621dc5e0bde39c0376524fd3b8c0b184338"}
+{"tool":"hash","option":"SHA-384","input":"!'()*-._~+ /:?@#$&=;%","output":"8da481ef2116d07cdfee92a68479d09a16845456e5cc8026d951cb7248dd5b7a03a099055c6f987efbdc1b5f7f43fd08"}
+{"tool":"hash","option":"SHA-512","input":"!'()*-._~+ /:?@#$&=;%","output":"ebd1372164816c2a8d04a93d6554919b660c1af5592f665fdb3040d134655671e3b54f187286ecc2b3a27ab806b367341adca9a5d8e84f8d0e32402c56cc82c5"}
+{"tool":"base64","option":"decode","input":"","output":""}
+{"tool":"base64","option":"decode","input":"Zg==","output":"f"}
+{"tool":"base64","option":"decode","input":"Zh==","output":"f"}
+{"tool":"base64","option":"decode","input":"Zg","output":"f"}
+{"tool":"base64","option":"decode","input":"Zm8","output":"fo"}
+{"tool":"base64","option":"decode","input":"Zm9","output":"fo"}
+{"tool":"base64","option":"decode","input":"Zm9v","output":"foo"}
+{"tool":"base64","option":"decode","input":"Z\n \t\u000b\f\r ﻿g==","output":"f"}
+{"tool":"base64","option":"decode","input":"77u/","output":""}
+{"tool":"base64","option":"decode","input":"77u/YQ==","output":"a"}
+{"tool":"base64","option":"decode","input":"77u/77u/","output":"﻿"}
+{"tool":"base64","option":"decode","input":"/w==","error":"Failed to execute 'decode' on 'TextDecoder': The encoded data was not valid."}
+{"tool":"base64","option":"decode","input":"7aCA","error":"Failed to execute 'decode' on 'TextDecoder': The encoded data was not valid."}
+{"tool":"base64","option":"decode","input":"wK8=","error":"Failed to execute 'decode' on 'TextDecoder': The encoded data was not valid."}
+{"tool":"base64","option":"decode","input":"wA","error":"Failed to execute 'decode' on 'TextDecoder': The encoded data was not valid."}
+{"tool":"base64","option":"decode","input":"z","error":"Failed to execute 'atob' on 'WorkerGlobalScope': The string to be decoded is not correctly encoded."}
+{"tool":"base64","option":"decode","input":"x=","error":"Failed to execute 'atob' on 'WorkerGlobalScope': The string to be decoded is not correctly encoded."}
+{"tool":"base64","option":"decode","input":"zz=","error":"Failed to execute 'atob' on 'WorkerGlobalScope': The string to be decoded is not correctly encoded."}
+{"tool":"base64","option":"decode","input":"AAAA=","error":"Failed to execute 'atob' on 'WorkerGlobalScope': The string to be decoded is not correctly encoded."}
+{"tool":"base64","option":"decode","input":"====","error":"Failed to execute 'atob' on 'WorkerGlobalScope': The string to be decoded is not correctly encoded."}
+{"tool":"base64","option":"decode","input":"Z=g=","error":"Failed to execute 'atob' on 'WorkerGlobalScope': The string to be decoded is not correctly encoded."}
+{"tool":"base64","option":"decode","input":"Zg===","error":"Failed to execute 'atob' on 'WorkerGlobalScope': The string to be decoded is not correctly encoded."}
+{"tool":"base64","option":"decode","input":"Zg==x","error":"Failed to execute 'atob' on 'WorkerGlobalScope': The string to be decoded is not correctly encoded."}
+{"tool":"base64","option":"decode","input":"-_","error":"Failed to execute 'atob' on 'WorkerGlobalScope': The string to be decoded is not correctly encoded."}
+{"tool":"base64","option":"decode","input":"_w","error":"Failed to execute 'atob' on 'WorkerGlobalScope': The string to be decoded is not correctly encoded."}
+{"tool":"base64","option":"decode","input":"ß","error":"Failed to execute 'atob' on 'WorkerGlobalScope': The string to be decoded is not correctly encoded."}
+{"tool":"base64","option":"decode","input":"Zg==","error":"Failed to execute 'atob' on 'WorkerGlobalScope': The string to be decoded is not correctly encoded."}
+{"tool":"base64","option":"decode","input":"Zg＝＝","error":"Failed to execute 'atob' on 'WorkerGlobalScope': The string to be decoded contains characters outside of the Latin1 range."}
+{"tool":"url","option":"decode","input":"","output":""}
+{"tool":"url","option":"decode","input":"a+b=c","output":"a+b=c"}
+{"tool":"url","option":"decode","input":"%00%2F","output":"\u0000/"}
+{"tool":"url","option":"decode","input":"%2f%41","output":"/A"}
+{"tool":"url","option":"decode","input":"汉%F0%9F%98%80","output":"汉😀"}
+{"tool":"url","option":"decode","input":"%EF%BB%BF","output":"﻿"}
+{"tool":"url","option":"decode","input":"%C2%A2","output":"¢"}
+{"tool":"url","option":"decode","input":"%E2%82%AC","output":"€"}
+{"tool":"url","option":"decode","input":"%F0%9F%98%80","output":"😀"}
+{"tool":"url","option":"decode","input":"%","error":"URI malformed"}
+{"tool":"url","option":"decode","input":"%G0","error":"URI malformed"}
+{"tool":"url","option":"decode","input":"%0","error":"URI malformed"}
+{"tool":"url","option":"decode","input":"%%41","error":"URI malformed"}
+{"tool":"url","option":"decode","input":"%80","error":"URI malformed"}
+{"tool":"url","option":"decode","input":"%C0%AF","error":"URI malformed"}
+{"tool":"url","option":"decode","input":"%ED%A0%80","error":"URI malformed"}
+{"tool":"url","option":"decode","input":"%E2%82","error":"URI malformed"}
+{"tool":"url","option":"decode","input":"%F4%90%80%80","error":"URI malformed"}
+{"tool":"url","option":"decode","input":"%E2x%82%AC","error":"URI malformed"}
+{"tool":"url","option":"other","input":"a b","output":"a%20b"}
+{"tool":"base64","option":"other","input":"a b","output":"YSBi"}
+{"tool":"hash","option":"sha-256","input":"x","error":"不支持的哈希算法。"}
+{"tool":"hash","option":"SHA-1","input":"😀","repeat":1000000,"output":"6d93b563bb3e7a4b97d4c9060dbfe7172f43a217"}
+{"tool":"hash","option":"bad","input":"😀","repeat":1000000,"suffix":"x","error":"输入超过 2 MB，请缩小内容后重试。"}
+{"tool":"base64","option":"decode","input":"a","repeat":2000001,"error":"输入超过 2 MB，请缩小内容后重试。"}
+{"tool":"url","option":"encode","input":"界","repeat":2000000,"bytes":18000000,"sha256":"6919dd3af1a9ea93ddfc4367daf18d88647c8c332a4270881f8bfb286ae7b1cb"}
+{"tool":"url","option":"encode","input":"界","repeat":2000000,"workbench":true,"error":"结果超过 4,000,000 字符，请缩小输入或生成数量。"}
+{"tool":"url","option":"encode","input":"a","repeat":2000001,"error":"输入超过 2 MB，请缩小内容后重试。"}
+{"tool":"base64","option":"encode","input":"界","repeat":1000000,"workbench":true,"bytes":4000000,"sha256":"e04d7df7d16314cee9c9c7b7547be1426d0fa41bc9494bf515f1565c4850fe94"}
+{"tool":"base64","option":"encode","input":"界","repeat":1000001,"workbench":true,"error":"结果超过 4,000,000 字符，请缩小输入或生成数量。"}

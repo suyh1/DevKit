@@ -1,0 +1,9 @@
+# Base64、URL 与文本哈希
+
+原生工作台调用 `devkit_text_tools::transform_for_workbench(tool, input, option)`。三个参数均为 `&str`，返回 `Result<String, String>`。Base64 和 URL 接受 `encode`、`decode`，哈希接受 `SHA-1`、`SHA-256`、`SHA-384` 和 `SHA-512`，空算法默认 SHA-256。两个上限按 UTF-16 码元计数，分别是输入 2,000,000 和结果 4,000,000。直接调用 `transform` 可获得原始转换函数的输出。
+
+## 原版对照
+
+在仓库根目录运行 `cargo test --locked --manifest-path rust/text-tools/Cargo.toml`，用本地录制逐项核对输出和错误消息。大输出比较完整内容的 SHA-256 及 UTF-8 长度。更新原版时，在装好项目开发依赖的检出中运行 `node rust/text-tools/record.cjs`，由 Electron 的隐藏窗口通过 Vite 加载原版转换函数和工作台 Worker，再次生成录制。原生程序仅链接 Cargo 的运行依赖。[转换入口](../../src/tools.ts)、[工作台 Worker](../../src/tool.worker.ts)
+
+原生文本参数是有效 UTF-8；未配对的 UTF-16 代理码元无法传入此接口。文件 Base64、文件哈希和清单比较使用独立的产品入口。

@@ -1,6 +1,6 @@
 [request]
 method = "GET"
-path = "/api/%C4%B0stanbul/session"
+path = "/api/e%CC%81/session"
 
 [response]
 status = 401

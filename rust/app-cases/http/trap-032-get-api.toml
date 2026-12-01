@@ -1,6 +1,6 @@
 [request]
 method = "GET"
-path = "/api/sharing/%C4%B1l%C4%B1k%20%C4%B1rmak"
+path = "/api/stra%C3%9Fe/state"
 
 [response]
 status = 401

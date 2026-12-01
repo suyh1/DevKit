@@ -1,0 +1,33 @@
+{"fn":"validateGeoOptions","args":[{}]}
+{"fn":"validateGeoOptions","args":[{"mode":"circle","unit":"km","algorithm":"sphere","direction":"west"}]}
+{"fn":"validateGeoOptions","args":[{"mode":"extract","inputOrder":"lat-lon","dedupe":"on","style":"chinese","representation":"dms","headers":"on","delimiter":"tab"}]}
+{"fn":"validateGeoOptions","args":[{"0":"先于字母键","42":"数值键","extra":"保留"}]}
+{"fn":"validateGeoOptions","args":[{"decimals":"00000000000000000000000010","seconds":"000"}]}
+{"fn":"validateGeoOptions","args":[{"lon":"🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂"}]}
+{"fn":"validateGeoOptions","args":[{"lat":"🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂x"}]}
+{"fn":"validateGeoOptions","args":[{"decimals":"11"}]}
+{"fn":"validateGeoOptions","args":[{"seconds":"7"}]}
+{"fn":"validateGeoOptions","args":[{"seconds":"６"}]}
+{"fn":"validateGeoOptions","args":[{"decimals":"1\n"}]}
+{"fn":"validateGeoOptions","args":[{"decimals":"0x6"}]}
+{"fn":"validateGeoOptions","args":[{"lon":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]}
+{"fn":"validateGeoOptions","args":[{"lat":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]}
+{"fn":"validateGeoOptions","args":[{"centerLon":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]}
+{"fn":"validateGeoOptions","args":[{"centerLat":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]}
+{"fn":"validateGeoOptions","args":[{"radius":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]}
+{"fn":"validateGeoOptions","args":[{"mode":"invalid"}]}
+{"fn":"validateGeoOptions","args":[{"unit":"invalid"}]}
+{"fn":"validateGeoOptions","args":[{"algorithm":"invalid"}]}
+{"fn":"validateGeoOptions","args":[{"direction":"invalid"}]}
+{"fn":"validateGeoOptions","args":[{"order":"invalid"}]}
+{"fn":"validateGeoOptions","args":[{"inputOrder":"invalid"}]}
+{"fn":"validateGeoOptions","args":[{"style":"invalid"}]}
+{"fn":"validateGeoOptions","args":[{"dedupe":"invalid"}]}
+{"fn":"validateGeoOptions","args":[{"representation":"invalid"}]}
+{"fn":"validateGeoOptions","args":[{"delimiter":"invalid"}]}
+{"fn":"validateGeoOptions","args":[{"headers":"invalid"}]}
+{"fn":"geoSignature","args":["\r\n点位 A \"🙂\" \\ \u0000",{}]}
+{"fn":"geoSignature","args":["\r\n点位 A \"🙂\" \\ \u0000",{"mode":"convert","lon":"116.3913","lat":"31","decimals":"0"}]}
+{"fn":"geoSignature","args":["\r\n点位 A \"🙂\" \\ \u0000",{"mode":"extract","dedupe":"on","inputOrder":"lat-lon","order":"lon-lat"}]}
+{"fn":"geoSignature","args":["\r\n点位 A \"🙂\" \\ \u0000",{"mode":"circle","centerLon":"-180","centerLat":"90","unit":"km","radius":"1.0","algorithm":"sphere","direction":"all"}]}
+{"fn":"geoSignature","args":["\r\n点位 A \"🙂\" \\ \u0000",{"mode":"other"}]}

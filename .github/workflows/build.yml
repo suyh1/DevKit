@@ -34,6 +34,13 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Verify native file hashing
         run: cargo test --locked --manifest-path rust/Cargo.toml -p devkit-hash
+      - name: Compare Rust ports with recorded TypeScript behavior
+        run: |
+          for unit in rust/geo-config-rs rust/clipboard-formats-rs; do
+            npm exec --yes --package=rust-anything@5.1.0 -- rust-anything build "$unit"
+            npm exec --yes --package=rust-anything@5.1.0 -- rust-anything gate "$unit"
+          done
+          node --test rust/geo-config-rs/tests/utf16.check.mjs
       - run: npm exec -- tsc --noEmit
       - run: npm run test:docs
       - run: npm test
@@ -64,7 +71,12 @@ jobs:
           DEVKIT_PROJECT_DATA: ${{ runner.temp }}/devkit-replay
           DEVKIT_SHARE_PROJECTS: 'true'
           DEVKIT_PROJECT_PASSWORD: devkit-fixture-only
-        run: npm exec --yes --package=rust-anything@5.1.0 -- rust-anything app replay .
+        run: |
+          npm exec --yes --package=rust-anything@5.1.0 -- rust-anything app replay .
+          cargo build --locked --manifest-path rust/app/Cargo.toml
+          cargo test --locked --manifest-path rust/app/Cargo.toml
+          node rust/app/tests/portal-parity.mjs
+          DEVKIT_PROJECT_DATA="$RUNNER_TEMP/devkit-front-door" npm exec --yes --package=rust-anything@5.1.0 -- rust-anything app replay . --build rust/app/target/debug/start
       - uses: actions/upload-artifact@v4
         if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         with:
@@ -79,7 +91,7 @@ jobs:
     needs: frontend
     strategy:
       fail-fast: false
-      matrix:
+      matrix: &desktop-targets
         include:
           - os: windows-latest
             platform: win32
@@ -138,8 +150,13 @@ jobs:
           } finally {
             Remove-Job -Job $sshRuntimes -Force
           }
-      - name: Verify native file hashing on the packaging target
-        run: cargo test --locked --manifest-path rust/Cargo.toml -p devkit-hash
+      - name: Verify native Rust libraries on the packaging target
+        shell: bash
+        run: |
+          cargo test --locked --manifest-path rust/Cargo.toml -p devkit-hash
+          cargo test --locked --manifest-path rust/geo-config-rs/Cargo.toml --no-default-features
+          cargo test --locked --manifest-path rust/clipboard-formats-rs/native/Cargo.toml
+          node rust/clipboard-formats-rs/check-boundaries.mjs
       - name: Extended platform regression
         if: inputs.full_regression
         shell: bash
@@ -225,6 +242,67 @@ jobs:
             artifacts/${{ matrix.artifact }}/README.md
             artifacts/${{ matrix.artifact }}/docs/
             artifacts/${{ matrix.artifact }}/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  native-preview:
+    if: github.ref == 'refs/heads/rust-build' && github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix: *desktop-targets
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/cache@v4
+        with:
+          key: rust-preview-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/desktop/Cargo.lock') }}
+          path: |
+            ~/.cargo/registry
+            rust/desktop/target/release/deps
+            rust/desktop/target/release/build
+            rust/desktop/target/release/.fingerprint
+      - run: npm ci --ignore-scripts --no-audit
+      - name: Verify native text tools against the original
+        run: cargo test --locked --manifest-path rust/text-tools/Cargo.toml
+      - name: Install Linux build headers
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libwayland-dev libxkbcommon-dev libfontconfig-dev libgl-dev xvfb
+      - name: Locate NSIS for the Windows installer
+        if: runner.os == 'Windows'
+        run: |
+          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe'
+          if (!(Test-Path -LiteralPath $nsis)) { choco install nsis --yes --no-progress }
+          if (!(Test-Path -LiteralPath $nsis)) { throw 'NSIS missing on packaging runner' }
+      - name: Package native desktop preview
+        run: node scripts/package-native-preview.mjs
+      - name: Launch packaged Linux desktop in a clean user profile
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          deb=$(find artifacts/rust-preview -name '*.deb' -type f -print -quit)
+          dpkg-deb --extract "$deb" "$RUNNER_TEMP/native-app"
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/native-config"
+          xvfb-run -a bash -euc '
+            "$RUNNER_TEMP/native-app/usr/bin/devkit-rust-preview" &
+            pid=$!
+            trap "kill $pid 2>/dev/null || true" EXIT
+            for attempt in {1..30}; do
+              kill -0 "$pid"
+              if xwininfo -root -tree | grep -q DevKit; then exit 0; fi
+              sleep 1
+            done
+            exit 1'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-preview-${{ matrix.artifact }}
+          path: artifacts/rust-preview/artifacts/${{ matrix.artifact }}/
           if-no-files-found: error
           compression-level: 0
           retention-days: 14

@@ -1,0 +1,22 @@
+[workspace]
+
+[package]
+name = "devkit-desktop"
+version = "3.1.2"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "devkit-desktop"
+path = "src/main.rs"
+
+[[example]]
+name = "capture"
+required-features = ["visual-check"]
+
+[features]
+visual-check = ["eframe/__screenshot"]
+
+[dependencies]
+devkit-text-tools = { path = "../text-tools" }
+eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "system_fonts", "wayland", "x11"] }

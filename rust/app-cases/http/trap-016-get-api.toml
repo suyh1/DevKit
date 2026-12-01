@@ -1,6 +1,6 @@
 [request]
 method = "GET"
-path = "/api/projects/"
+path = "/api//state"
 
 [response]
 status = 401

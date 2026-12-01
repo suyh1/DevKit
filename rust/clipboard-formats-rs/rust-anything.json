@@ -1,0 +1,37 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "src/clipboard-formats.ts",
+  "language": "ts",
+  "kind": "napi",
+  "crate_name": "clipboard-formats-rs",
+  "exports": [
+    {
+      "name": "checkText",
+      "file": "src/clipboard-formats.ts",
+      "line": 7,
+      "params": [
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "protocol",
+          "ts_type": "('desktop-vnc' | 'web-vnc' | 'web-rdp')",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "unknown",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [],
+  "end_state": "scaffold"
+}

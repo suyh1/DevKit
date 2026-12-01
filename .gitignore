@@ -9,3 +9,4 @@ artifacts/
 /configs/
 __pycache__/
 /rust/target/
+/rust/**/target/

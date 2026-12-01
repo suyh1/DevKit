@@ -1,0 +1,102 @@
+// Records the original transform in the same Chromium worker environment as the workbench.
+const { join, resolve } = require('node:path');
+const { writeFileSync } = require('node:fs');
+
+if (!process.versions.electron) {
+  const { spawn } = require('node:child_process');
+  const { once } = require('node:events');
+  async function run() {
+    const { createServer } = await import('vite');
+    const server = await createServer({
+      root: resolve(__dirname, '../..'),
+      configFile: false,
+      server: { host: '127.0.0.1', port: 0, hmr: false },
+      plugins: [{ name: 'record-page', configureServer(server) {
+        server.middlewares.use('/record-page', (_req, res) => { res.setHeader('Content-Type', 'text/html'); res.end('<!doctype html><title>Parity</title>'); });
+      } }],
+    });
+    try {
+      await server.listen();
+      const env = { ...process.env, DEVKIT_TEXT_RECORD_PORT: String(server.httpServer.address().port) };
+      delete env.ELECTRON_RUN_AS_NODE;
+      const child = spawn(require('electron'), [__filename], { env, windowsHide: true, stdio: 'inherit' });
+      const [status] = await once(child, 'exit');
+      process.exitCode = status ?? 1;
+    } finally {
+      await server.close();
+    }
+  }
+  run().catch(error => { console.error(error); process.exitCode = 1; });
+  return;
+}
+
+const { app, BrowserWindow } = require('electron');
+const { mkdtempSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { createHash } = require('node:crypto');
+const profile = mkdtempSync(join(tmpdir(), 'devkit-text-record-'));
+app.setPath('userData', profile);
+app.disableHardwareAcceleration();
+
+const cases = [];
+function add(tool, option, input, repeat = 1, suffix = '', workbench = false) {
+  cases.push({ tool, option, input, ...(repeat !== 1 && { repeat }), ...(suffix && { suffix }), ...(workbench && { workbench }) });
+}
+for (const sample of ['', '测试 😀\n\0', '\uFEFFa', '!\'()*-._~+ /:?@#$&=;%']) {
+  add('base64', 'encode', sample);
+  add('url', 'encode', sample);
+  for (const algorithm of ['', 'SHA-1', 'SHA-256', 'SHA-384', 'SHA-512']) add('hash', algorithm, sample);
+}
+for (const sample of ['', 'Zg==', 'Zh==', 'Zg', 'Zm8', 'Zm9', 'Zm9v', 'Z\n \t\u000b\u000c\r\u00a0\ufeffg==',
+  '77u/', '77u/YQ==', '77u/77u/', '/w==', '7aCA', 'wK8=', 'wA', 'z', 'x=','zz=', 'AAAA=', '====', 'Z=g=', 'Zg===', 'Zg==x', '-_', '_w', 'ß', '\u0085Zg==', 'Zg＝＝']) add('base64', 'decode', sample);
+for (const sample of ['', 'a+b=c', '%00%2F', '%2f%41', '汉%F0%9F%98%80', '%EF%BB%BF', '%C2%A2', '%E2%82%AC', '%F0%9F%98%80',
+  '%', '%G0', '%0', '%%41', '%80', '%C0%AF', '%ED%A0%80', '%E2%82', '%F4%90%80%80', '%E2x%82%AC']) add('url', 'decode', sample);
+add('url', 'other', 'a b');
+add('base64', 'other', 'a b');
+add('hash', 'sha-256', 'x');
+add('hash', 'SHA-1', '😀', 1000000);
+add('hash', 'bad', '😀', 1000000, 'x');
+add('base64', 'decode', 'a', 2000001);
+add('url', 'encode', '界', 2000000);
+add('url', 'encode', '界', 2000000, '', true);
+add('url', 'encode', 'a', 2000001);
+add('base64', 'encode', '界', 1000000, '', true);
+add('base64', 'encode', '界', 1000001, '', true);
+
+async function record() {
+  const window = new BrowserWindow({ show: false, webPreferences: { sandbox: true, backgroundThrottling: false } });
+  try {
+    await window.loadURL(`http://127.0.0.1:${process.env.DEVKIT_TEXT_RECORD_PORT}/record-page`);
+    const results = await window.webContents.executeJavaScript(`(async (cases) => {
+      const core = new Worker('/rust/text-tools/record-worker.mjs', { type: 'module' });
+      const workbench = new Worker('/src/tool.worker.ts', { type: 'module' });
+      const results = [];
+      for (const item of cases) {
+        const worker = item.workbench ? workbench : core;
+        const input = item.input.repeat(item.repeat ?? 1) + (item.suffix ?? '');
+        const options = { [item.tool === 'hash' ? 'algorithm' : 'mode']: item.option };
+        const result = await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(Error('Original worker timed out')), 60000);
+          worker.onerror = e => { clearTimeout(timer); reject(Error(e.message)); };
+          worker.onmessage = e => { clearTimeout(timer); resolve(e.data); };
+          worker.postMessage({ id: item.tool, input, options });
+        });
+        if (result.output?.length > 256) {
+          const bytes = new TextEncoder().encode(result.output);
+          const digest = await crypto.subtle.digest('SHA-256', bytes);
+          results.push({ bytes: bytes.length, sha256: Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2, '0')).join('') });
+        } else results.push(result.error === undefined ? { output: result.output } : { error: result.error });
+      }
+      core.terminate();
+      workbench.terminate();
+      return results;
+    })(${JSON.stringify(cases)})`);
+    const lines = cases.map((item, i) => JSON.stringify({ ...item, ...results[i] })).join('\n') + '\n';
+    writeFileSync(join(__dirname, 'cases.jsonl'), lines);
+    console.log(`Recorded ${cases.length} cases; SHA-256 ${createHash('sha256').update(lines).digest('hex')}`);
+  } finally {
+    window.destroy();
+  }
+}
+app.whenReady().then(record).then(() => app.exit(0), error => { console.error(error); app.exit(1); });
+app.on('quit', () => { try { rmSync(profile, { recursive: true, force: true }); } catch {} });

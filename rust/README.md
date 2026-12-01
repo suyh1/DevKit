@@ -1,5 +1,7 @@
 # DevKit 的 Rust 模块
 
+`rust-build` 的[全项目迁移清单](MAP.md)记录原生库、桌面、独立服务和远端助手的进度。新增的[经纬度配置](geo-config-rs)和[剪贴板文本校验](clipboard-formats-rs)提供原生库入口。开发期间使用 rust-anything 对照 TypeScript 的输入、输出和错误。共享服务的 [Rust 迁移入口](app)目前仅供本机重放原版 HTTP 行为。
+
 `tools` 负责 SQLite、Excel 和 JSONL 路径汇总，`hash` 提供分块 SHA-256，`ssh-agent` 实现远端工作区的请求分派、分帧和关闭等待。三个模块编译为 WebAssembly。浏览器和 Electron 使用随包的本地模块，SSH 部署把对应模块发送给远端已有的 Node 平台适配器。构建产物与源码一同提交，四个桌面发行目标使用相同字节。
 
 ## 重新生成

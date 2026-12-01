@@ -1,6 +1,6 @@
 [request]
 method = "GET"
-path = "/api/projects/%F0%9F%91%A8%E2%80%8D%F0%9F%91%A9%E2%80%8D%F0%9F%91%A7%20family"
+path = "/api/projects/stra%C3%9Fe"
 
 [response]
 status = 401

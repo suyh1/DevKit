@@ -183,6 +183,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   if (args.some(arg => arg !== '--dry-run' && arg !== '--retention-only')) throw new Error('Supported options: --dry-run, --retention-only');
   const full = !args.includes('--retention-only');
   const { kept, removed, protectedPaths } = await cleanArtifacts({ includeWork: full, deduplicate: full, dryRun: args.includes('--dry-run') });
+  const preview = path.join(root, 'artifacts', 'rust-preview');
+  const previewInfo = await lstat(preview).catch(error => { if (error.code !== 'ENOENT') throw error; });
+  if (previewInfo?.isDirectory() && !path.relative(preview, await realpath(preview))) {
+    const result = await cleanArtifacts({ directory: preview, dryRun: args.includes('--dry-run') });
+    for (const filename of result.removed) console.log(`${args.includes('--dry-run') ? 'Would remove' : 'Removed'} ${path.relative(root, path.join(preview, filename))}`);
+  }
   for (const filename of removed) console.log(`${args.includes('--dry-run') ? 'Would remove' : 'Removed'} ${filename}`);
   for (const filename of protectedPaths) console.log(`Preserved data or unrecognized files in ${filename}`);
   console.log(`Kept package versions: ${kept.join(', ') || 'none'}`);

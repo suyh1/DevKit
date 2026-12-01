@@ -1,0 +1,20 @@
+{
+  "mode": ["convert", "circle", "extract"],
+  "lon": [""],
+  "lat": [""],
+  "centerLon": [""],
+  "centerLat": [""],
+  "radius": ["1000"],
+  "unit": ["m", "km"],
+  "algorithm": ["ellipsoid", "sphere"],
+  "direction": ["north", "east", "south", "west", "all"],
+  "decimals": ["6"],
+  "seconds": ["2"],
+  "order": ["lon-lat", "lat-lon"],
+  "inputOrder": ["lon-lat", "lat-lon"],
+  "style": ["symbols", "chinese"],
+  "dedupe": ["off", "on"],
+  "representation": ["decimal", "dms"],
+  "delimiter": ["comma", "tab"],
+  "headers": ["off", "on"]
+}

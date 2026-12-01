@@ -6,17 +6,19 @@
 
 | 阶段 | 当前证据 | 完成条件 |
 | --- | --- | --- |
-| 原版行为 | 原版共享服务在隔离数据目录通过 45/45 个匿名 HTTP 用例。4 个指定输入涵盖会话、旧路由、未登录访问和缺失资源，工具另生成 41 个边界用例。 | 按迁移功能继续加入授权后读写、配置迁移、文件、桌面交互以及故障处理等对照。 |
+| 原版行为 | 原版共享服务在隔离数据目录重放 69 个用例。Rust 入口处理符合条件的门户静态资源，69 次对照中 3 次直接由 Rust 响应，其余 66 次仍依赖原版。另有针对真实构建目录的 17 项比较。 | 按迁移功能继续加入授权后读写、配置迁移、文件、桌面交互以及故障处理等对照。 |
 | 本机工具 | 原版已有 `hash`、`tools` 两个 Rust/Wasm crate。`hash` 已提供原生库入口，打包矩阵运行空文件和跨块二进制对照用例。 | 按单元录制原版、实现、对比、运行 gate；从实际入口验证输出。 |
-| 桌面与网页 | [宿主与离线分发](research/desktop.md)和[编辑器兼容性](research/tool-parity.md)列出依赖选择。 | 桌面、共享和快传入口保持操作行为，验证少量和大量数据、键盘、触控以及旧配置。 |
+| 桌面与网页 | [原生桌面](desktop)接入 [Base64、URL 和 SHA 文本处理](text-tools)。门户静态资源已有 Rust 处理路径，网页界面仍依赖原版。[宿主与离线分发](research/desktop.md)与[编辑器兼容性](research/tool-parity.md)列出其他依赖选择。 | 桌面、共享和快传入口保持操作行为，验证少量和大量数据、键盘、触控以及旧配置。 |
 | 独立服务与远端 | 原版已有 `ssh-agent` 的 Rust/Wasm 分派模块，独立服务宿主仍需要 Node.js 24+。[运行条件](research/remote-runtime.md) | 对照路由、权限、存储格式和后台进程生命周期，逐个平台验证免安装启动与升级。 |
-| 发行 | 分支沿用 GitHub Actions 的无窗口检查和手动打包入口，制品仍为原版架构。 | Windows x64、Linux amd64、Linux ARM64、macOS ARM64 的成品在干净环境离线启动，通过等价验证后发布版本标签。 |
+| 发行 | 手动运行分支 Actions 分别生成原版对照包与 `rust-preview-*` 原生桌面预览包。 | Windows x64、Linux amd64、Linux ARM64、macOS ARM64 的成品在干净环境离线启动，通过等价验证后发布版本标签。 |
 
-## 首批候选
+## 首批单元
 
-分析器优先列出 `src/geo-config.ts`、`src/vnc-bitmap.ts`、`src/lan-import.ts` 和 `src/structured-diff.ts`。建议先迁移经纬度配置验证与签名的两个导出；它对工具注册表的引用是 TypeScript 类型引用。用精度上下界、中文错误、UTF-16 长度和三种模式验证。单元绑定为迁移期 scaffold，最终由 Rust 入口调用。
+[已确认的交付约定](DECISIONS.md)规定随包功能组件使用 Rust，远端使用已有的 SSH 和业务环境。
 
-分析器将 `electron/`、`scripts/` 标为 blocked。两组均混合了运行时代码、构建工具或测试，需要拆开逐项检查。80 组依赖中，5 组有较完整的候选、3 组部分匹配、1 组无匹配、71 组待调查。以下为分析器建议的依赖批次，所有列出的单元均待迁移验收。
+经纬度配置验证、计算缓存签名以及剪贴板长度检查已有 Rust 实现。开发用 N-API 绑定负责和 TypeScript 原版对照。应用代码可直接调用原生库。[单元测量结果](PORT_MAP.md)列出对应源码、导出和差异用例数。工作台和远程会话的正式入口仍调用原版。
+
+分析器将 `electron/`、`scripts/` 标为 blocked。两组均混合了运行时代码、构建工具或测试，需要拆开逐项检查。80 组依赖中，5 组有较完整的候选、3 组部分匹配、1 组无匹配、71 组待调查。下方勾选项表示单元级 Rust 对照通过。产品接入与离线发行进度记在上表。
 
 ## 在隔离环境重放
 
@@ -41,7 +43,7 @@
 - [ ] `src/Skeleton.tsx` (keep)
 - [ ] `src/TextControl.tsx` (keep)
 - [ ] `src/board-canvas.ts` (caution)
-- [ ] `src/clipboard-formats.ts` (ready)
+- [x] `src/clipboard-formats.ts` (ready)
 - [ ] `src/colors.ts` (ready)
 - [ ] `src/file-base64.ts` (caution)
 - [ ] `src/files.ts` (caution)
@@ -178,7 +180,7 @@
 - [ ] `src/catalog.ts` (ready)
 - [ ] `src/developer.ts` (caution)
 - [ ] `src/extended.ts` (caution)
-- [ ] `src/geo-config.ts` (ready)
+- [x] `src/geo-config.ts` (ready)
 - [ ] `src/geography.ts` (caution)
 - [ ] `src/http-code.ts` (ready)
 - [ ] `src/mock-data.ts` (ready)

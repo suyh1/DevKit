@@ -1,6 +1,6 @@
 [request]
 method = "GET"
-path = "/api/sharing/e%CC%81"
+path = "/api/projects/"
 
 [response]
 status = 401

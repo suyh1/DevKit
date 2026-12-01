@@ -14,6 +14,14 @@ export function releaseTargets(version) {
     { platform: 'darwin', arch: 'arm64', format: 'dmg', folder: 'macos-arm64', name: `DevKit_${version}_arm64.dmg` },
   ];
 }
+
+// Preview builds have their own version, install directory and release receipts.
+export function nativePreviewVersion(version, runNumber) {
+  if (!/^\d+\.\d+\.\d+$/.test(version) || !/^\d{1,12}$/.test(runNumber)) {
+    throw new Error('Invalid native preview version');
+  }
+  return `${version}-rustpreview.${runNumber}`;
+}
 export async function buildFingerprint(root, archive) {
   const files = [];
   async function walk(folder, relative = '', prefix = 'dist') {

@@ -1,0 +1,4 @@
+# rust-anything fingerprints both the original source and its recorded corpus.
+src/geo-config.ts text eol=lf
+src/clipboard-formats.ts text eol=lf
+rust/**/cases.jsonl text eol=lf

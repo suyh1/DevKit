@@ -5,8 +5,16 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { createPackage } from '@electron/asar';
-import { buildFingerprint, releaseTargets, sha256, validateIdentity, verifyRuntime } from './release-integrity.mjs';
+import { buildFingerprint, nativePreviewVersion, releaseTargets, sha256, validateIdentity, verifyRuntime } from './release-integrity.mjs';
 import { cleanArtifacts } from './clean-artifacts.mjs';
+
+test('native preview names distinguish the source version and Actions run across the four targets', () => {
+  const version = nativePreviewVersion('3.1.2', '42');
+  assert.equal(version, '3.1.2-rustpreview.42');
+  assert.equal(releaseTargets(version).length, 4);
+  for (const target of releaseTargets(version)) assert.ok(target.name.includes(version));
+  for (const run of ['', '1/2', '-7']) assert.throws(() => nativePreviewVersion('3.1.2', run));
+});
 
 test('release collection rejects modified, stale and wrong-architecture packages', () => {
   const bytes = Buffer.from('installer'), target = releaseTargets('1.4.0')[2];
