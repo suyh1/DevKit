@@ -14,9 +14,11 @@ async function preserveClipboard() {
 }
 
 function pressClipboardKey(window, letter) {
+  const modifier = process.platform === 'darwin' ? 'meta' : 'control';
+  const key = process.platform === 'darwin' ? 'Super' : 'Control';
   for (const [type, keyCode, modifiers] of [
-    ['keyDown', 'Control', ['control']], ['keyDown', letter, ['control']],
-    ['keyUp', letter, ['control']], ['keyUp', 'Control', []],
+    ['keyDown', key, [modifier]], ['keyDown', letter, [modifier]],
+    ['keyUp', letter, [modifier]], ['keyUp', key, []],
   ]) window.webContents.sendInputEvent({ type, keyCode, modifiers });
 }
 
