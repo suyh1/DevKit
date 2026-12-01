@@ -37,8 +37,12 @@ function ColorField({ label, value, onChange }: { label: string; value: string; 
     {result.error && <small id={`${id}-error`} role="alert" className="color-error">{label}格式无效。{result.error}</small>}
   </div>;
 }
+function swatchLabelBackground(color: Color) {
+  return hexColor(composite(color, { r: 255, g: 255, b: 255, a: 1 }));
+}
+
 function Swatches({ colors, labels, onPick }: { colors: Color[]; labels?: string[]; onPick: (hex: string) => void }) {
-  return <div className="color-swatches">{colors.map((color, index) => <MotionButton variant="copy" key={index} className="color-swatch" style={{ background: hexColor(composite(color, { r: 255, g: 255, b: 255, a: 1 })), color: readableInk(color) }} onClick={() => onPick(hexColor(color))} aria-label={`复制颜色 ${hexColor(color)}`}><strong>{labels?.[index]}</strong><code>{hexColor(color)}</code><Copy size={12} /></MotionButton>)}</div>;
+  return <div className="color-swatches">{colors.map((color, index) => <MotionButton variant="copy" key={index} className="color-swatch" style={{ background: swatchLabelBackground(color), color: readableInk(color) }} onClick={() => onPick(hexColor(color))} aria-label={`复制颜色 ${hexColor(color)}`}><strong>{labels?.[index]}</strong><code>{hexColor(color)}</code><Copy size={12} /></MotionButton>)}</div>;
 }
 function FormatList({ color, onCopy }: { color: Color; onCopy: (text: string) => void }) {
   return <div className="color-formats">{Object.entries(colorFormats(color)).map(([name, value]) => <MotionButton variant="copy" key={name} onClick={() => onCopy(value)} aria-label={`复制 ${name} ${value}`}><span><MotionText text={name} /></span><code>{value}</code><Copy size={14} /></MotionButton>)}</div>;
@@ -154,6 +158,7 @@ export default function ColorWorkbench({ mode, primary, onPrimary: setPrimary, f
   const gradient = stops.every(stop => !!stop.color) ? gradientCss(stops.map(stop => stop.color!), angle, gradientType) : null;
   const report = first.color && second.color ? contrastReport(first.color, second.color) : null;
   const mixed = first.color && second.color ? mixColors(first.color, second.color, amount / 100, space) : null;
+  const previewColor = mode === 'color-mix' ? mixed : first.color;
   const invalidFields: string[] = [];
   if (first.error) invalidFields.push(mode === 'color-contrast' ? '文字颜色' : '主颜色');
   if (mode === 'color-gradient') {
@@ -176,7 +181,10 @@ export default function ColorWorkbench({ mode, primary, onPrimary: setPrimary, f
         <button className="color-secondary-button" disabled={!first.color} onClick={saveColor}><Star size={15} />收藏主颜色</button>
       </section>
       <section className="color-panel color-result-panel"><div className="color-panel-heading"><h2>{mode === 'color-gradient' ? '渐变预览' : mode === 'color-contrast' ? '对比度预览' : mode === 'color-mix' ? '混合结果' : '颜色预览'}</h2><span className="color-live" data-waiting={!!invalidFields.length}>{invalidFields.length ? '等待有效颜色' : '实时更新'}</span></div>
-        {mode === 'color-gradient' ? gradient && <><div className="color-gradient-preview color-checker"><div style={{ background: gradient }} /></div><p className="color-note">色标按位置等距分布；CSS 渐变由系统 WebView 渲染。</p></> : mode === 'color-contrast' ? report && <><div className="color-contrast-preview" style={{ color: hexColor(report.foreground), background: hexColor(report.background) }}><span>Aa</span><strong>让每一个字都清晰可读。</strong><p>The quick brown fox jumps over the lazy dog.</p></div><div className="color-ratio"><strong>{report.ratio.toFixed(2)}<small>: 1</small></strong><span>WCAG 2.2 对比度</span></div><div className="color-verdicts">{[['AA 普通文字', report.aa], ['AA 大文字', report.aaLarge], ['AAA 普通文字', report.aaa], ['AAA 大文字', report.aaaLarge], ['UI 图形 / 控件', report.ui]].map(([label, pass]) => <div key={String(label)} className={pass ? 'pass' : 'fail'}>{pass ? <Check size={14} /> : <X size={14} />}<span>{label}</span><strong>{pass ? '通过' : '未通过'}</strong></div>)}</div><p className="color-note">透明背景先叠加白色；按原始比值判定。大文字为 ≥24px 或粗体 ≥18.67px。</p></> : (mode === 'color-mix' ? mixed : first.color) && <><div className="color-large-swatch color-checker"><div style={{ background: hexColor((mode === 'color-mix' ? mixed : first.color)!) }} /><strong style={{ color: readableInk((mode === 'color-mix' ? mixed : first.color)!) }}>{hexColor((mode === 'color-mix' ? mixed : first.color)!)}</strong></div><FormatList color={(mode === 'color-mix' ? mixed : first.color)!} onCopy={copy} /><p className="color-note">HEX / RGB / HSL 支持透明度。HSV 与 CMYK 为分量换算；CMYK 不包含印刷 ICC 配置。</p></>}
+        {mode === 'color-gradient' ? gradient && <><div className="color-gradient-preview color-checker"><div style={{ background: gradient }} /></div><p className="color-note">色标按位置等距分布；CSS 渐变由系统 WebView 渲染。</p></> : mode === 'color-contrast' ? report && <><div className="color-contrast-preview" style={{ color: hexColor(report.foreground), background: hexColor(report.background) }}><span>Aa</span><strong>让每一个字都清晰可读。</strong><p>The quick brown fox jumps over the lazy dog.</p></div><div className="color-ratio"><strong>{report.ratio.toFixed(2)}<small>: 1</small></strong><span>WCAG 2.2 对比度</span></div><div className="color-verdicts">{[['AA 普通文字', report.aa], ['AA 大文字', report.aaLarge], ['AAA 普通文字', report.aaa], ['AAA 大文字', report.aaaLarge], ['UI 图形 / 控件', report.ui]].map(([label, pass]) => <div key={String(label)} className={pass ? 'pass' : 'fail'}>{pass ? <Check size={14} /> : <X size={14} />}<span>{label}</span><strong>{pass ? '通过' : '未通过'}</strong></div>)}</div><p className="color-note">透明背景先叠加白色；按原始比值判定。大文字为 ≥24px 或粗体 ≥18.67px。</p></> : previewColor && <><div className="color-large-swatch color-checker">
+          <div style={{ background: hexColor(previewColor) }} />
+          <strong style={{ color: readableInk(previewColor), backgroundColor: swatchLabelBackground(previewColor) }}>{hexColor(previewColor)}</strong>
+        </div><FormatList color={previewColor} onCopy={copy} /><p className="color-note">HEX / RGB / HSL 支持透明度。HSV 与 CMYK 为分量换算；CMYK 不包含印刷 ICC 配置。</p></>}
         {!!invalidFields.length && <p className="color-error color-empty-error">请修正{invalidFields.join('、')}，预览将自动恢复。</p>}
       </section>
     </div>

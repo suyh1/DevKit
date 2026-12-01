@@ -156,7 +156,7 @@ export default function ContainersWorkspace({ active, canEdit = true, canControl
             ) : <div className="ops-empty">尚未登记 Compose 项目目录。</div>}
           </aside>
           <div className="ops-card">
-            {!currentProject ? <div className="ops-empty">选择左侧 Compose 项目查看或编辑编排文件。</div> : (
+            {!currentProject ? <div className="ops-empty">选择 Compose 项目查看编排文件。</div> : (
               <>
                 <div className="ops-toolbar">
                   <div><strong>{currentProject.name}</strong> <small style={{ color: 'var(--muted)' }}>{composePath}</small></div>

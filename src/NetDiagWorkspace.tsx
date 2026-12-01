@@ -124,20 +124,20 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
             {profiles.length ? (
               <div className="ops-list">
                 {profiles.map((p) => (
-                  <div key={p.id} className="ops-list-item" aria-current={p.id === selectedId} onClick={() => setSelectedId(p.id)}>
-                    <div className="ops-list-item-head">
+                  <div key={p.id} className="ops-list-row">
+                    <button type="button" className="ops-list-item" aria-current={p.id === selectedId} onClick={() => setSelectedId(p.id)}>
                       <strong>{p.name}</strong>
-                      <label onClick={(e) => e.stopPropagation()} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
-                        <input type="checkbox" className="form-check" disabled={!canEdit} checked={p.enabled}
-                          onChange={(e) => void saveProfile({ ...p, enabled: e.target.checked })} />
-                        {p.enabled ? '启用' : '停用'}
-                      </label>
-                    </div>
-                    <small>{p.content.split(/\r?\n/).filter((l) => l.trim() && !l.trim().startsWith('#')).length} 条映射规则</small>
+                      <small>{p.content.split(/\r?\n/).filter((l) => l.trim() && !l.trim().startsWith('#')).length} 条映射规则</small>
+                    </button>
+                    <label className="ops-profile-toggle">
+                      <input type="checkbox" className="form-check" aria-label={`启用 ${p.name}`} disabled={!canEdit} checked={p.enabled}
+                        onChange={(e) => void saveProfile({ ...p, enabled: e.target.checked })} />
+                      {p.enabled ? '启用' : '停用'}
+                    </label>
                   </div>
                 ))}
               </div>
-            ) : <div className="ops-empty">暂无 Hosts 方案，可新建开发/测试域名方案并一键切换。</div>}
+            ) : <div className="ops-empty">{canEdit ? '暂无 Hosts 方案。新建方案可保存一组域名映射。' : '尚无可查看的 Hosts 方案。'}</div>}
           </aside>
           <div className="ops-card">
             {draft ? (
@@ -159,7 +159,7 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
                   </div>
                 )}
               </>
-            ) : <div className="ops-empty">在左侧选择或新建 Hosts 方案。</div>}
+            ) : <div className="ops-empty">选择方案后可查看域名映射。</div>}
             <div className="ops-toolbar">
               <strong>当前系统 Hosts 内容</strong>
               <button className="secondary-button" onClick={() => void copyText(systemHosts).then(() => setNotice('系统 Hosts 已复制。'))}><Copy size={13} />复制</button>
@@ -170,7 +170,7 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
       ) : (
         <div className="ops-card">
           <div className="ops-toolbar">
-            <div className="ops-search"><Search size={14} /><input placeholder="按端口号、PID 或进程名搜索（如 8080、node、nginx）…" value={portFilter} onChange={(e) => setPortFilter(e.target.value)} /></div>
+            <div className="ops-search"><Search size={14} /><input aria-label="筛选监听端口或进程" placeholder="按端口号、PID 或进程名搜索（如 8080、node、nginx）…" value={portFilter} onChange={(e) => setPortFilter(e.target.value)} /></div>
             <span className="ops-badge">共 {visiblePorts.length} 个监听端口</span>
           </div>
           {visiblePorts.length ? (

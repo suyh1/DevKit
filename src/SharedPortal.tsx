@@ -65,7 +65,9 @@ const pendingLogout = () => {
   }
 };
 const connectionMessage = (error: unknown) =>
-  error instanceof TypeError
+  error instanceof SyntaxError
+    ? "共享地址未返回有效数据，请核对主机提供的共享地址后重试。"
+    : error instanceof TypeError
     ? "无法连接共享主机，请检查网络、地址和共享状态后重试。"
     : (error as Error).message;
 function preference(key: string, fallback: string) {
@@ -462,7 +464,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
       setReauth(false);
       rememberLogout(false);
     } catch (error) {
-      setMessage((error as Error).message);
+      setMessage(connectionMessage(error));
     } finally {
       setBusy(false);
     }
@@ -645,16 +647,12 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
       <div key={workspaceEpoch} data-page={page} className={`portal-content ${session?.authenticated && page === 'projects' ? 'portal-projects-content' : ''}`} ref={attachContent}>
         {!session?.authenticated ? (
           <section className="portal-login" aria-labelledby="portal-login-title">
-            <div className="portal-login-host">
-              <div className="portal-login-art" aria-hidden="true" />
-              <div className="portal-host-caption">
-                <Server size={20} aria-hidden="true" />
-                <div><span>共享主机</span><bdi>{location.host}</bdi></div>
-              </div>
-            </div>
             <div className="portal-login-body">
               <h1 id="portal-login-title">访客登录</h1>
               <p>输入主机管理员提供的口令。</p>
+              <div className="portal-host-caption">
+                <Server size={17} aria-hidden="true" /><span>共享主机</span><bdi>{location.host}</bdi>
+              </div>
               {loginForm}
             </div>
           </section>

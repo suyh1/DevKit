@@ -116,7 +116,10 @@
 }
 .kb-reader {
   padding: clamp(16px, 3vw, 36px);
-  background: radial-gradient(ellipse at right top, var(--tint), transparent 55%), var(--surface);
+  background: var(--surface);
+}
+@media (min-width: 721px) {
+  .kb-reader { max-height: max(60vh, calc(100dvh - 180px)); overflow: auto; scrollbar-gutter: stable; }
 }
 .kb-reader h2 {
   margin: 8px 0;

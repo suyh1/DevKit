@@ -56,8 +56,9 @@ module.exports = async function sharingSettingsSmoke(window, output) {
       'document.querySelector(".global-sharing-button")?.dataset.sharingState==="stopped"',
     );
     await openShortcut(".global-sharing-button");
+    const { emptySharingServices } = await import('../shared/sharing.mjs');
     assert.deepEqual(await js('[...document.querySelectorAll(".sharing-service")].map(service => service.dataset.service).sort()'),
-      ['dev-docs', 'file-shares', 'git', 'http', 'jar', 'knowledge', 'lan-hosts', 'logs', 'mock', 'monitor', 'nginx', 'project-todos', 'projects', 'relay', 'transfer', 'whiteboard']);
+      Object.keys(emptySharingServices()).sort());
     assert.equal(
       await js(
         '[...document.querySelectorAll(".sharing-service-toggle input")].every(input=>!input.checked)',
@@ -294,7 +295,10 @@ module.exports = async function sharingSettingsSmoke(window, output) {
       })()`);
       await click('添加文件', 'dialog[open] button');
       assert.deepEqual(selected, ['openFile', 'multiSelections']);
-      await js('[...document.querySelectorAll(".planning-check")].find(label => label.textContent.includes("发布到共享工作台")).querySelector("input").click()');
+      await wait('!!document.querySelector("dialog[open] .pl-edit-rows li")');
+      const publishSwitch = '[...document.querySelectorAll("dialog[open] .planning-check")].find(label => label.textContent.includes("发布到共享工作台")).querySelector("input")';
+      await js(publishSwitch + '.click()');
+      await wait(publishSwitch + '.checked');
       await click('保存共享', 'dialog[open] button');
       await click('打开网页', '.workspace:not([hidden]) .planning-workspace button');
       await wait('document.querySelector(".file-share-list").textContent.includes("运行中")');

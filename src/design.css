@@ -1,8 +1,8 @@
 /* Shared geometry, typography ladder, and elevation; palettes live in theme-tokens.css. */
 body { letter-spacing: .04px; }
 .app { padding: 10px; gap: 10px; background: var(--app-background); }
-.sidebar { width: 224px; height: 100%; padding: 18px 10px 10px; border: 1px solid var(--line); border-radius: 16px; background: var(--glass); backdrop-filter: blur(18px); box-shadow: var(--shadow); transition: width 240ms var(--ease-out); }
-:root[data-theme=dark] .sidebar { background: var(--glass); }
+.sidebar { width: 224px; height: 100%; padding: 18px 10px 10px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); transition: width 240ms var(--ease-out); }
+:root[data-theme=dark] .sidebar { background: var(--surface); }
 .brand { padding: 0 8px 18px; }
 .brand-mark { width: 36px; height: 36px; background: var(--accent); color: var(--accent-ink); border-radius: 11px; box-shadow: 0 4px 12px var(--button-shadow); }
 .brand-word strong { font-size: 20px; letter-spacing: -.6px; }
@@ -12,20 +12,20 @@ body { letter-spacing: .04px; }
 .sidebar-search { border-radius: 10px; min-height: 38px; background: var(--soft); font-size: 12.5px; }
 .sidebar-search > span { font-size: 12.5px; }
 .sidebar-search kbd { font-size: 10.5px; min-height: 20px; }
-.nav-item { position: relative; border: 1px solid transparent; border-radius: 10px; min-height: 38px; font-size: 13px; font-weight: 500; padding: 7px 10px; transition: background-color 150ms, border-color 150ms, box-shadow 150ms, color 150ms; }
+.nav-item { position: relative; border: 1px solid transparent; border-radius: 10px; min-height: 38px; font-size: .8125rem; font-weight: 500; padding: 7px 10px; transition: background-color 150ms, border-color 150ms, box-shadow 150ms, color 150ms; }
 .nav-item.active,
 .nav-item.active:hover { background: color-mix(in srgb, var(--surface) 88%, var(--tint)); color: var(--accent); font-weight: 600; border-color: color-mix(in srgb, var(--accent) 26%, var(--line)); box-shadow: 0 1px 3px color-mix(in srgb, var(--text) 7%, transparent), 0 1px 2px color-mix(in srgb, var(--accent) 10%, transparent); }
 :root[data-theme=dark] .nav-item.active,
 :root[data-theme=dark] .nav-item.active:hover { background: color-mix(in srgb, var(--surface-raised) 82%, var(--tint)); border-color: color-mix(in srgb, var(--accent) 36%, var(--line)); box-shadow: 0 2px 6px #00000033, inset 0 1px 0 #ffffff0d; }
-.nav-item small { font-size: 11px; padding: 1px 7px; border-radius: 999px; font-variant-numeric: tabular-nums; }
-.nav-item.active small { background: var(--tint); color: var(--accent); font-weight: 600; }
+.nav-item small { color: var(--subtle); background: transparent; padding: 0; font-size: var(--type-meta); line-height: 1.5; font-variant-numeric: tabular-nums; }
+.nav-item.active small { background: transparent; color: var(--accent); font-weight: 600; }
 .nav-caption { font-size: 11.5px; letter-spacing: .3px; }
-.nav-caption small { font-size: 11px; font-variant-numeric: tabular-nums; }
+.nav-caption small { font-size: var(--type-meta); font-variant-numeric: tabular-nums; }
 .nav-group-heading { font-size: 11.5px; letter-spacing: .3px; }
 .sidebar-bottom { margin-top: 10px; padding-top: 10px; }
 .local-badge { margin-top: 6px; padding: 9px 10px; border-radius: 10px; background: color-mix(in srgb, var(--soft) 72%, transparent); }
 .local-badge strong { font-size: 11.5px; color: var(--text); font-weight: 550; }
-.local-badge small { font-size: 11px; margin-top: 3px; }
+.local-badge small { font-size: var(--type-meta); margin-top: 3px; }
 .sidebar-collapsed .sidebar { width: 64px; padding-inline: 8px; }
 .sidebar-collapsed .brand { padding-inline: 2px; justify-content: center; }
 .sidebar-collapsed .brand-mark { width: 36px; }
@@ -44,7 +44,7 @@ body { letter-spacing: .04px; }
 .workspace > * { max-width: 1480px; }
 .workspace-stage { min-width: 0; }
 .workspace:not([hidden]) > .overview, .workspace:not([hidden]) > .page-heading, .workspace:not([hidden]) > .settings-page { animation: page-arrive 280ms var(--ease-out) both; }
-.app-statusbar { background: transparent; height: 28px; padding: 0 12px; border-top-color: var(--line); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.app-statusbar { background: transparent; height: 28px; padding: 0 12px; border-top-color: var(--line); font-size: var(--type-meta); font-variant-numeric: tabular-nums; }
 .app-statusbar .status-context { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-statusbar .status-meta { display: inline-flex; align-items: center; gap: 12px; flex-shrink: 0; }
 .app-statusbar .status-shortcuts { color: var(--muted); }
@@ -114,7 +114,8 @@ kbd { min-height: 20px; padding: 1px 6px; font-size: 11px; border-radius: 5px; f
 .settings-page .setting-row strong { font-size: 13.5px; font-weight: 550; }
 .settings-page .setting-row > span small { font-size: 12px; line-height: 1.6; }
 .settings-section h2 { font-size: 15px; font-weight: 650; }
-.settings-section > p, .shortcut-list { font-size: 12.5px; }
+.settings-section > p, .shortcut-list { font-size: 13px; }
+.settings-section > p { max-inline-size: 70ch; line-height: 1.65; text-wrap: pretty; }
 .loading-skeleton { padding: 24px; width: 100%; min-height: 200px; background: var(--surface); }
 .skeleton-top { display: flex; align-items: center; gap: 6px; margin-bottom: 24px; }
 .skeleton-top > i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
@@ -195,7 +196,7 @@ kbd { min-height: 20px; padding: 1px 6px; font-size: 11px; border-radius: 5px; f
   .floating-navbar .top-actions > .text-button > span { display: none; }
   .floating-navbar .top-actions :is(.top-search, .text-button, .global-sharing-button) { min-height: 40px; padding-inline: 8px; }
   .workspace { padding: 14px 8px 20px; scrollbar-gutter: auto; }
-  .app-statusbar { padding: 0 6px; font-size: 11px; }
+  .app-statusbar { padding: 0 6px; }
   .library-controls { margin-left: 0; }
   .project-center { padding: 16px 10px; }
   .app[data-density=compact] .workspace { padding: 12px 8px; }
@@ -219,7 +220,7 @@ kbd { min-height: 20px; padding: 1px 6px; font-size: 11px; border-radius: 5px; f
 .option:has(> .segmented-control) { min-width: 0; max-width: 100%; flex-wrap: wrap; }
 .pc-state-filter { grid-column: 1 / -1; }
 .project-center .pc-content { background: var(--bg); }
-.project-center .pc-environment { padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.project-center .pc-environment { padding: 4px 0 14px; border-bottom: 1px solid var(--line); }
 .project-center .pc-metrics > :is(span, button:not(:last-child)) {
   padding: 5px 10px; border: 1px solid var(--line); background: var(--surface); border-radius: 8px; font-variant-numeric: tabular-nums;
 }

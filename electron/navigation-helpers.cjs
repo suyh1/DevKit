@@ -27,8 +27,10 @@ module.exports = function navigationHelpers(window) {
     }
     await js('document.querySelector(\'button[aria-label="关闭分类工具面板"]\')?.click()');
     await wait('!document.querySelector(".category-panel")');
-    assert.equal(entries.length, 95);
-    assert.equal(new Set(entries.map(tool => tool.id)).size, 95);
+    const registered = await js('[...document.querySelectorAll(".category-trigger > small")].reduce((sum, count) => sum + Number(count.textContent), 0)');
+    assert.ok(registered > 0);
+    assert.equal(entries.length, registered);
+    assert.equal(new Set(entries.map(tool => tool.id)).size, registered);
     catalogs.set(window, entries);
     return entries;
   }

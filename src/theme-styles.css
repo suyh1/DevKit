@@ -50,7 +50,7 @@
 }
 :root[data-theme-style=minimal][data-theme=dark] {
   --bg: #111113; --surface: #19191c; --surface-raised: #222226; --soft: #1f1f23;
-  --text: #f4f4f5; --muted: #a8a8b3; --subtle: #8f8f9b; --line: #303036; --line-strong: #494952;
+  --text: #f4f4f5; --muted: #a8a8b3; --subtle: #9494a0; --line: #303036; --line-strong: #494952;
   --accent: #e4e4e7; --accent-hover: #ffffff; --accent-ink: #141416; --tint: #2b2b31;
   --glass: #19191c;
   --shadow: none; --shadow-hover: none; --shadow-overlay: 0 16px 40px #00000058;
@@ -62,7 +62,7 @@
 /* 2. 自然有机 Organic */
 :root[data-theme-style=organic] {
   --bg: #f4f2e8; --surface: #fffef9; --surface-raised: #fffef9; --soft: #ebe9dc;
-  --text: #233629; --muted: #4f6353; --subtle: #5f7061; --line: #d1d8c5; --line-strong: #aebaa0;
+  --text: #233629; --muted: #4f6353; --subtle: #5a6b5c; --line: #d1d8c5; --line-strong: #aebaa0;
   --accent: #2f6842; --accent-hover: #214e31; --accent-ink: #ffffff; --tint: #e3ede0;
   --app-background: radial-gradient(ellipse at 14% 0%, color-mix(in srgb, var(--tint) 76%, transparent), transparent 60%), var(--bg);
   --shadow: 0 4px 22px #26422b10, 0 1px 3px #26422b08;
@@ -72,7 +72,7 @@
 }
 :root[data-theme-style=organic][data-theme=dark] {
   --bg: #131b16; --surface: #1c2820; --surface-raised: #26352b; --soft: #212f25;
-  --text: #edf1e6; --muted: #b1c3aa; --subtle: #96ab8f; --line: #3a4e3e; --line-strong: #516a56;
+  --text: #edf1e6; --muted: #b1c3aa; --subtle: #9aaf93; --line: #3a4e3e; --line-strong: #516a56;
   --accent: #9fd49a; --accent-hover: #bee6b9; --accent-ink: #142b19; --tint: #2b412e;
   --shadow: 0 6px 24px #060e0842; --shadow-hover: 0 14px 34px #060e0864;
   --syntax-key: #9fd49a; --syntax-string: #d4c496; --syntax-number: #e8b489;
@@ -82,7 +82,7 @@
 /* 3. 编辑杂志 Editorial */
 :root[data-theme-style=editorial] {
   --bg: #f7f0e6; --surface: #fffcf6; --surface-raised: #fffdf9; --soft: #efe6da;
-  --text: #302426; --muted: #6b5957; --subtle: #786561; --line: #d8cabd; --line-strong: #bca99a;
+  --text: #302426; --muted: #6b5957; --subtle: #73605c; --line: #d8cabd; --line-strong: #bca99a;
   --accent: #96384d; --accent-hover: #7a293b; --accent-ink: #ffffff; --tint: #f4e1e4;
   --shadow: 0 2px 14px #4a312609, 0 1px 2px #4a312606;
   --shadow-hover: 0 8px 24px #4a312614, 0 2px 5px #4a31260a;
@@ -123,7 +123,7 @@
 /* 5. 柔和界面 Soft */
 :root[data-theme-style=soft] {
   --bg: #f6f1f8; --surface: #fffcfe; --surface-raised: #fffbff; --soft: #eee6f2;
-  --text: #35293a; --muted: #6c5973; --subtle: #796680; --line: #ddd0e3; --line-strong: #c4b2cd;
+  --text: #35293a; --muted: #6c5973; --subtle: #705d77; --line: #ddd0e3; --line-strong: #c4b2cd;
   --accent: #7e4d75; --accent-hover: #653a5e; --accent-ink: #ffffff; --tint: #f1dfee;
   --app-background: radial-gradient(ellipse at 85% 0%, color-mix(in srgb, var(--tint) 75%, transparent), transparent 58%), var(--bg);
   --shadow: 0 6px 24px #5b376812, 0 1px 3px #5b376808, inset 0 1px 0 #ffffffc8;
@@ -144,7 +144,7 @@
 /* 6. macOS 毛玻璃 Glass */
 :root[data-theme-style=glass] {
   --bg: #ebf1f8; --surface: #f8fbff; --surface-raised: #ffffff; --soft: #e4ecf5;
-  --text: #213347; --muted: #4e6279; --subtle: #5f7288; --line: #c1d0e1; --line-strong: #9eb4cc;
+  --text: #213347; --muted: #4e6279; --subtle: #55687e; --line: #c1d0e1; --line-strong: #9eb4cc;
   --accent: #276499; --accent-hover: #1d4e79; --accent-ink: #ffffff; --tint: #dceaf7;
   --glass: color-mix(in srgb, var(--surface) 78%, transparent);
   --app-background:
@@ -157,7 +157,7 @@
 }
 :root[data-theme-style=glass][data-theme=dark] {
   --bg: #131b25; --surface: #202c3a; --surface-raised: #2b3a4c; --soft: #243140;
-  --text: #edf4fd; --muted: #b6c7dc; --subtle: #98adc6; --line: #41566e; --line-strong: #58718e;
+  --text: #edf4fd; --muted: #b6c7dc; --subtle: #9eb3cc; --line: #41566e; --line-strong: #58718e;
   --accent: #96c7f5; --accent-hover: #b6daff; --accent-ink: #173047; --tint: #2b445e;
   --glass: color-mix(in srgb, var(--surface) 74%, transparent);
   --app-background:
@@ -170,7 +170,7 @@
 /* 7. 现代渐变 Gradient */
 :root[data-theme-style=gradient] {
   --bg: #f0f1fd; --surface: #fcfcff; --surface-raised: #ffffff; --soft: #e9e8fa;
-  --text: #2b2646; --muted: #5c5577; --subtle: #6c6487; --line: #d0c9e8; --line-strong: #b1a6d4;
+  --text: #2b2646; --muted: #5c5577; --subtle: #665e81; --line: #d0c9e8; --line-strong: #b1a6d4;
   --accent: #5e3ec0; --accent-hover: #492da3; --accent-ink: #ffffff; --tint: #e8dffb;
   --accent-2: #3b6fd6;
   --gradient-end: #d8eef7;
@@ -200,7 +200,7 @@
 /* 8. 复古怀旧 Retro */
 :root[data-theme-style=retro] {
   --bg: #f4ead6; --surface: #fff8e9; --surface-raised: #fffbf0; --soft: #e8dcbe;
-  --text: #3b2f21; --muted: #6e5a42; --subtle: #78644a; --line: #c5ae86; --line-strong: #a2885c;
+  --text: #3b2f21; --muted: #6e5a42; --subtle: #705c42; --line: #c5ae86; --line-strong: #a2885c;
   --accent: #9a4f20; --accent-hover: #7d3d17; --accent-ink: #ffffff; --tint: #f1dcc0;
   --app-background: repeating-linear-gradient(0deg, transparent 0 3px, color-mix(in srgb, var(--text) 2.2%, transparent) 3px 4px), var(--bg);
   --shadow: 0 3px 0 #c5ae8694; --shadow-hover: 0 5px 0 #b89d70c4;
@@ -221,7 +221,7 @@
 /* 9. 北欧极光 Nord (NEW) */
 :root[data-theme-style=nord] {
   --bg: #edf2f7; --surface: #fafcff; --surface-raised: #ffffff; --soft: #e3ebf3;
-  --text: #243242; --muted: #506275; --subtle: #607285; --line: #cad6e2; --line-strong: #a7b8ca;
+  --text: #243242; --muted: #506275; --subtle: #57697c; --line: #cad6e2; --line-strong: #a7b8ca;
   --accent: #2d6b85; --accent-hover: #215368; --accent-ink: #ffffff; --tint: #dcecf3;
   --app-background: radial-gradient(ellipse 64% 46% at 80% 0%, color-mix(in srgb, #77b5c9 14%, transparent), transparent 62%), var(--bg);
   --shadow: 0 3px 14px #1f31440d, 0 1px 2px #1f314408;
@@ -233,7 +233,7 @@
 }
 :root[data-theme-style=nord][data-theme=dark] {
   --bg: #1d222c; --surface: #252c38; --surface-raised: #2f3848; --soft: #293140;
-  --text: #eceff4; --muted: #b4c0d0; --subtle: #97a6bb; --line: #3e4a5d; --line-strong: #54647d;
+  --text: #eceff4; --muted: #b4c0d0; --subtle: #a0afc4; --line: #3e4a5d; --line-strong: #54647d;
   --accent: #88c0d0; --accent-hover: #a5d4e2; --accent-ink: #162630; --tint: #2d424f;
   --app-background: radial-gradient(ellipse 64% 46% at 80% 0%, color-mix(in srgb, #88c0d0 12%, transparent), transparent 60%), var(--bg);
   --shadow: 0 4px 18px #0a0f1836; --shadow-hover: 0 12px 32px #0a0f1852;
@@ -244,7 +244,7 @@
 /* 10. 赛博终端 Cyber (NEW) */
 :root[data-theme-style=cyber] {
   --bg: #edf5f4; --surface: #f9fdfc; --surface-raised: #ffffff; --soft: #e0eeec;
-  --text: #162d2c; --muted: #456260; --subtle: #557270; --line: #bdd5d2; --line-strong: #8fb8b3;
+  --text: #162d2c; --muted: #456260; --subtle: #506d6b; --line: #bdd5d2; --line-strong: #8fb8b3;
   --accent: #0d7a6b; --accent-hover: #095e52; --accent-ink: #ffffff; --tint: #d6f1ec;
   --app-background:
     linear-gradient(color-mix(in srgb, var(--accent) 4.5%, transparent) 1px, transparent 1px) 0 0 / 24px 24px,
@@ -259,7 +259,7 @@
 }
 :root[data-theme-style=cyber][data-theme=dark] {
   --bg: #0d1319; --surface: #141e28; --surface-raised: #1c2a37; --soft: #17232e;
-  --text: #e7f5f2; --muted: #9cb9b5; --subtle: #7fa09c; --line: #2b444c; --line-strong: #3e646f;
+  --text: #e7f5f2; --muted: #9cb9b5; --subtle: #85a6a2; --line: #2b444c; --line-strong: #3e646f;
   --accent: #52e5c6; --accent-hover: #7cf0d7; --accent-ink: #07241e; --tint: #173a38;
   --app-background:
     radial-gradient(ellipse 60% 42% at 50% 0%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 60%),
@@ -275,7 +275,7 @@
 /* 11. 落日余晖 Sunset (NEW) */
 :root[data-theme-style=sunset] {
   --bg: #fcf2ea; --surface: #fffaf5; --surface-raised: #fffdfb; --soft: #f5e5d8;
-  --text: #3c251d; --muted: #745549; --subtle: #826256; --line: #e3c9b9; --line-strong: #c8a693;
+  --text: #3c251d; --muted: #745549; --subtle: #7e5e52; --line: #e3c9b9; --line-strong: #c8a693;
   --accent: #bf472a; --accent-hover: #9e371e; --accent-ink: #ffffff; --tint: #fbe1d7;
   --sunset-end: #f7dfc8;
   --app-background:
@@ -449,26 +449,8 @@ details.floating-details.setting-theme-library > .floating-details-panel > .floa
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px 14px;
-  padding: 10px 14px;
-  border: 1px solid var(--line);
-  border-radius: 11px;
-  background: color-mix(in srgb, var(--soft) 68%, var(--surface));
-}
-.theme-picker-summary {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-.theme-picker-summary strong {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
-}
-.theme-picker-summary p {
-  margin: 0;
   color: var(--muted);
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: 13px;
 }
 .theme-picker-mode {
   flex: none;
@@ -481,26 +463,24 @@ details.floating-details.setting-theme-library > .floating-details-panel > .floa
 }
 .theme-options {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 4px 12px;
 }
 .theme-option {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  padding: 10px;
-  border: 1px solid var(--line);
-  border-radius: 13px;
-  background: var(--surface);
+  display: grid;
+  grid-template-columns: min(6rem, 31%) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
   cursor: pointer;
   min-width: 0;
-  transition: border-color 150ms, box-shadow 150ms, transform 180ms var(--ease-out);
+  transition: border-color 150ms, background-color 150ms;
 }
 .theme-option:hover {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
-  box-shadow: var(--shadow);
-  transform: translateY(-1px);
+  background: var(--soft);
 }
 .theme-option:has(input:focus-visible) {
   outline: var(--focus-outline);
@@ -509,7 +489,6 @@ details.floating-details.setting-theme-library > .floating-details-panel > .floa
 .theme-option[data-selected=true] {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--tint) 68%, var(--surface));
-  box-shadow: 0 0 0 1px var(--accent), 0 6px 18px var(--button-shadow);
 }
 .theme-option input[type=radio] {
   position: absolute;
@@ -527,51 +506,18 @@ details.floating-details.setting-theme-library > .floating-details-panel > .floa
   padding-inline: 2px;
   min-width: 0;
 }
-.theme-option-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  min-width: 0;
-}
-.theme-option-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-}
 .theme-option strong {
-  font-size: 13px;
+  font-size: .875rem;
   font-weight: 600;
+  line-height: 1.45;
   color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.theme-option-tag {
-  flex: none;
-  padding: 0 5px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
-  background: var(--soft);
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 500;
-  line-height: 1.55;
-}
-.theme-option[data-selected=true] .theme-option-tag {
-  border-color: color-mix(in srgb, var(--accent) 32%, transparent);
-  background: var(--surface);
-  color: var(--accent);
+  overflow-wrap: anywhere;
 }
 .theme-option small {
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--type-meta);
   line-height: 1.5;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  text-wrap: pretty;
 }
 .theme-swatches {
   display: inline-flex;
@@ -792,16 +738,7 @@ details.floating-details.setting-theme-library > .floating-details-panel > .floa
   background: linear-gradient(135deg, var(--pv-bg) 0%, color-mix(in srgb, var(--pv-accent) 24%, var(--pv-bg)) 100%);
 }
 
-@media (max-width: 720px) {
-  .theme-options {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-}
 @media (max-width: 440px) {
-  .theme-options {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .theme-picker-mode {
     width: 100%;
   }
@@ -810,5 +747,4 @@ details.floating-details.setting-theme-library > .floating-details-panel > .floa
 .portal-appearance { display: flex; flex-wrap: wrap; gap: 6px; }
 @media (prefers-reduced-motion: reduce) {
   .theme-option, .theme-option-check { transition: none; }
-  .theme-option:hover { transform: none; }
 }

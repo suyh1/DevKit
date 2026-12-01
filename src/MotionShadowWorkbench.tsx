@@ -157,7 +157,7 @@ export default function MotionShadowWorkbench({ task, onEdit, onNotice }: { task
       </div>
       {tab === 'motion' ? (
         <div className="visual-layout">
-          <section className="editor-card visual-controls">
+          <section className="visual-controls">
             <h2 className="visual-title"><Sparkles size={17} />贝塞尔曲线与预设</h2>
             <div className="ms-presets" role="group" aria-label="动效预设">
               {easingPresets.map((preset) => (
@@ -236,7 +236,7 @@ export default function MotionShadowWorkbench({ task, onEdit, onNotice }: { task
         </div>
       ) : (
         <div className="visual-layout">
-          <section className="editor-card visual-controls">
+          <section className="visual-controls">
             <div className="visual-export">
               <h2 className="visual-title"><Layers size={17} />阴影层 ({layers.length}/6)</h2>
               <button type="button" className="secondary-button" disabled={layers.length >= 6} onClick={addLayer}><Plus size={14} />新增一层</button>

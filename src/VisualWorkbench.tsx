@@ -45,7 +45,7 @@ function QrPanel({ task, onEdit, onNotice }: Props) {
     finally { setLoading(false); }
   }
   return <>
-    <section className="editor-card visual-controls" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); void importFile(e.dataTransfer.files[0]); }}>
+    <section className="visual-controls" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); void importFile(e.dataTransfer.files[0]); }}>
       <h2 className="visual-title"><SlidersHorizontal size={17} />二维码内容与尺寸</h2>
       <label>文本或链接<TextArea maxLength={2_000_000} value={task.input} disabled={loading} onChange={e => onEdit({ input: e.target.value })} /></label>
       <LocalFilePicker label="导入文本文件" disabled={loading} onFiles={files => void importFile(files[0])} />
@@ -69,7 +69,7 @@ function FlexPanel({ task, onEdit, onNotice }: Props) {
   try { style = flexStyle(options) as CSSProperties; css = flexCss(options); }
   catch (e) { error = e instanceof Error ? e.message : '参数无效'; }
   return <>
-    <section className="editor-card visual-controls"><h2 className="visual-title"><SlidersHorizontal size={17} />布局参数</h2><ToolOptions toolId="css-flex" options={options} busy={false} onChange={(key, value) => onEdit({ options: { ...options, [key]: value } })} /></section>
+    <section className="visual-controls"><h2 className="visual-title"><SlidersHorizontal size={17} />布局参数</h2><ToolOptions toolId="css-flex" options={options} busy={false} onChange={(key, value) => onEdit({ options: { ...options, [key]: value } })} /></section>
     <section className="editor-card visual-preview"><h2 className="visual-title"><PanelsTopLeft size={17} />容器预览</h2>{error ? <p className="visual-empty" role="alert">{error}</p> : <>
       <div className="flex-scroll" tabIndex={0} role="region" aria-label="布局预览画布"><div className="flex-stage" style={style} aria-label="Flex 容器">{['A', 'B', 'C'].map(letter => <div key={letter}>{letter}</div>)}</div></div>
       <div className="visual-export"><h3 className="visual-title"><Code2 size={16} />CSS</h3><MotionButton className="secondary-button" variant="copy" onClick={async () => {

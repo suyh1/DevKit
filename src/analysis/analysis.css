@@ -300,9 +300,7 @@ details.analysis-file[open] > :not(summary) { margin-block-start: 12px; }
 .file-selected { display: flex; align-items: center; gap: 4px; }
 .file-selected .file-meta { flex: 1; }
 .file-workbench .file-meta { border: 0; border-radius: 6px; }
-.file-result-empty { min-height: 176px; display: grid; justify-items: center; align-content: center; gap: 6px; color: var(--muted); text-align: center; background: var(--soft); border-radius: 8px; padding: 16px; }
-.file-result-empty strong { font-weight: 600; color: var(--text); }
-.file-result-empty svg { margin-bottom: 4px; }
+.file-result-empty { margin:0; padding-block:8px; max-width:65ch; color:var(--muted); line-height:1.65; text-wrap:pretty; }
 .file-error, .file-output-panel > pre {
   margin: 0; padding: 12px; border-radius: 6px; color: var(--text); background: var(--soft);
 }

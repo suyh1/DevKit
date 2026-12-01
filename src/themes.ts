@@ -2,7 +2,6 @@ export const themeStyles = [
   {
     id: 'default',
     name: '默认主题',
-    tag: '标准',
     description: '雾蓝底色、深灰蓝与清晰的选中态',
     colors: ['#eef2f6', '#365fae', '#161d28'],
     preview: {
@@ -13,7 +12,6 @@ export const themeStyles = [
   {
     id: 'minimal',
     name: '极简扁平',
-    tag: '极简',
     description: '纯粹黑白灰、零阴影与利落边线',
     colors: ['#fafafa', '#27272a', '#111113'],
     preview: {
@@ -24,7 +22,6 @@ export const themeStyles = [
   {
     id: 'organic',
     name: '自然有机',
-    tag: '温润',
     description: '暖米林纸、森林青绿与舒缓大圆角',
     colors: ['#f4f2e8', '#2f6842', '#131b16'],
     preview: {
@@ -35,7 +32,6 @@ export const themeStyles = [
   {
     id: 'editorial',
     name: '编辑杂志',
-    tag: '刊物',
     description: '温润书纸、酒红点缀与衬线排版',
     colors: ['#f7f0e6', '#96384d', '#1d1619'],
     preview: {
@@ -46,7 +42,6 @@ export const themeStyles = [
   {
     id: 'brutalist',
     name: '新野兽派',
-    tag: '撞色',
     description: '粗墨边框、实色位移阴影与明快撞色',
     colors: ['#fff8e6', '#5638c5', '#16141d'],
     preview: {
@@ -57,7 +52,6 @@ export const themeStyles = [
   {
     id: 'soft',
     name: '柔和界面',
-    tag: '柔感',
     description: '低饱和藕紫、圆润浮岛与柔弹光影',
     colors: ['#f6f1f8', '#7e4d75', '#1a1520'],
     preview: {
@@ -68,7 +62,6 @@ export const themeStyles = [
   {
     id: 'glass',
     name: 'macOS 毛玻璃',
-    tag: '材质',
     description: '冰川冷灰、通透毛玻璃与高光折边',
     colors: ['#ebf1f8', '#276499', '#131b25'],
     preview: {
@@ -79,7 +72,6 @@ export const themeStyles = [
   {
     id: 'gradient',
     name: '现代渐变',
-    tag: '光影',
     description: '紫青弥散画布、通透面板与流光按钮',
     colors: ['#f0f1fd', '#5e3ec0', '#151428'],
     preview: {
@@ -90,7 +82,6 @@ export const themeStyles = [
   {
     id: 'retro',
     name: '复古怀旧',
-    tag: '经典',
     description: '奶油纸纹、铜橙浮雕影与经典衬线',
     colors: ['#f4ead6', '#9a4f20', '#1e1814'],
     preview: {
@@ -101,7 +92,6 @@ export const themeStyles = [
   {
     id: 'nord',
     name: '北欧极光',
-    tag: '护眼',
     description: '极地雪灰与峡湾青蓝，冷静护眼层次',
     colors: ['#edf2f7', '#2d6b85', '#1d222c'],
     preview: {
@@ -112,7 +102,6 @@ export const themeStyles = [
   {
     id: 'cyber',
     name: '赛博终端',
-    tag: '极客',
     description: '细网格底纹、青碧荧光与利落工程边角',
     colors: ['#edf5f4', '#0d7a6b', '#0d1319'],
     preview: {
@@ -123,7 +112,6 @@ export const themeStyles = [
   {
     id: 'sunset',
     name: '落日余晖',
-    tag: '暖调',
     description: '暖杏暮色底、珊瑚橙红与柔和晚霞光晕',
     colors: ['#fcf2ea', '#bf472a', '#1f1614'],
     preview: {

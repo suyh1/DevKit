@@ -12,7 +12,7 @@ input.text-control, textarea.text-control {
 }
 input.text-control { min-height: 36px; }
 textarea.text-control { display: block; width: 100%; line-height: 1.6; }
-.text-control::placeholder { color: var(--subtle); opacity: 1; }
+:is(.text-control, .text-control-embedded, dialog input, dialog textarea, .ops-workspace input, .ops-workspace textarea)::placeholder { color: var(--subtle); opacity: 1; }
 .text-control[data-hover]:enabled:not(:focus):not([readonly]) { border-color: var(--muted); }
 .text-control:focus {
   border-color: var(--field-ink, var(--focus-ink));

@@ -2,8 +2,9 @@
 :root {
   --font-ui: 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei UI', system-ui, sans-serif;
   --font-mono: 'Cascadia Mono', 'SFMono-Regular', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Noto Sans Mono CJK SC', 'Noto Sans CJK SC', 'Microsoft YaHei UI', 'PingFang SC', monospace;
+  --type-meta: .75rem;
   --bg: #eef2f6; --surface: #fff; --surface-raised: #fff; --soft: #f2f5f9;
-  --text: #20334e; --muted: #52657d; --subtle: #607189; --line: #d1dce8;
+  --text: #20334e; --muted: #52657d; --subtle: #5a6b80; --line: #d1dce8;
   --line-strong: #b8c8da;
   --accent: #365fae; --accent-hover: #304d91; --accent-ink: #fff; --tint: #e9f0fd;
   --success: #287746; --success-tint: #edf5ee; --warning: #94620d; --warning-tint: #fef5e3;

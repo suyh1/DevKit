@@ -20,7 +20,7 @@ export type Preferences = {
   sharedNavView: 'grouped' | 'custom';
 };
 const defaultSharedModuleOrder = workspaceModules.map(module => module.id);
-export const defaultPreferences: Preferences = { themeStyle: 'default', theme: 'system', fontSize: 14, indent: '2', wrap: true, layout: 'split', density: 'comfortable', library: 'grid', startup: 'home', displayMode: 'normal', sharedModuleOrder: defaultSharedModuleOrder, pinnedSharedModules: [...defaultPinnedSharedModules], sharedNavView: 'grouped' };
+export const defaultPreferences: Preferences = { themeStyle: 'default', theme: 'system', fontSize: 14, indent: '2', wrap: true, layout: 'split', density: 'comfortable', library: 'list', startup: 'home', displayMode: 'normal', sharedModuleOrder: defaultSharedModuleOrder, pinnedSharedModules: [...defaultPinnedSharedModules], sharedNavView: 'grouped' };
 export const MAX_TASKS = 12;
 export function isToolId(value: unknown): value is ToolId { return tools.some(tool => tool.id === value); }
 export function normalizeToolId(value: unknown): ToolId | undefined {

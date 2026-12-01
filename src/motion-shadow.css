@@ -14,13 +14,13 @@
 .ms-num-grid label, .ms-color-row label { display:grid; gap:4px; font-size:12px; color:var(--muted); }
 .ms-num-grid input[type="number"] { padding:6px 8px; border:1px solid var(--line); border-radius:7px; background:var(--surface); color:var(--text); font:13px var(--font-mono); }
 .ms-inline-actions { display:flex; gap:8px; flex-wrap:wrap; }
-.ms-motion-stage { display:grid; gap:14px; padding:18px; border:1px solid var(--line); border-radius:10px; background:var(--soft); }
+.ms-motion-stage { display:grid; gap:16px; padding-block:8px; }
 .ms-track { display:grid; gap:6px; }
 .ms-track small { font-size:12px; color:var(--muted); }
-.ms-rail { position:relative; height:36px; border-radius:999px; background:var(--surface); border:1px solid var(--line); padding:4px; }
+.ms-rail { position:relative; container-type:inline-size; height:36px; border-radius:999px; background:var(--surface); border:1px solid var(--line); padding:4px; }
 .ms-ball { width:26px; height:26px; border-radius:999px; background:var(--accent); transition-property:transform; transform:translateX(0); }
 .ms-ball.muted { background:var(--muted); opacity:.65; }
-.ms-ball.at-end { transform:translateX(calc(100cqw - 110px)); }
+.ms-ball.at-end { transform:translateX(calc(100cqw - 26px)); }
 .ms-layer-list { display:grid; gap:10px; max-height:360px; overflow:auto; padding-right:4px; }
 .ms-layer-card { display:grid; gap:8px; padding:10px 12px; border:1px solid var(--line); border-radius:9px; background:var(--soft); }
 .ms-layer-head { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; }

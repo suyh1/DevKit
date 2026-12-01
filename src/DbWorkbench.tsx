@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Copy, Database, FolderOpen, Play, Plus, RefreshCw, Save, Search, Trash2, Zap } from 'lucide-react';
 import SegmentedControl from './SegmentedControl';
 import { MotionButton } from './Motion';
@@ -40,6 +40,7 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
   const [redisItem, setRedisItem] = useState<{ key: string; type: string; ttl: number; value: unknown } | null>(null);
 
   const [sql, setSql] = useState('SELECT name, type FROM sqlite_master LIMIT 50;');
+  const queryInput = useRef<HTMLTextAreaElement>(null);
   const [queryResult, setQueryResult] = useState<QueryResult | null>(null);
   const [page, setPage] = useState(1);
 
@@ -62,6 +63,22 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
 
   const current = connections.find((c) => c.id === selectedId);
   const visibleConnections = connections.filter((c) => `${c.name} ${c.engine} ${c.host} ${c.project}`.toLowerCase().includes(filter.trim().toLowerCase()));
+
+  function openSavedQuery(query: SavedQuery) {
+    if (query.connectionId && !connections.some(connection => connection.id === query.connectionId)) {
+      setError('收藏时使用的连接已移除，请重新选择连接并收藏查询。');
+      return;
+    }
+    if (query.connectionId) setSelectedId(query.connectionId);
+    setSchema(null);
+    setRedisItem(null);
+    setQueryResult(null);
+    setError('');
+    setNotice('');
+    setSql(query.sql);
+    setTab('query');
+    requestAnimationFrame(() => queryInput.current?.focus());
+  }
 
   async function testConn(id: string) {
     setBusy(true); setError(''); setNotice('');
@@ -92,7 +109,7 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
   }
 
   async function runQuery(customSql?: string) {
-    if (!selectedId) return;
+    if (!selectedId || busy || !canQuery) return;
     const text = customSql ?? sql;
     setBusy(true); setError(''); setNotice(''); setPage(1);
     try {
@@ -166,12 +183,12 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
         <aside className="ops-card">
           <div className="ops-search">
             <Search size={14} />
-            <input placeholder="筛选连接档案…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+            <input aria-label="筛选数据库连接档案" placeholder="筛选连接档案…" value={filter} onChange={(e) => setFilter(e.target.value)} />
           </div>
           {loading ? <Skeleton kind="list" label="加载数据库连接" /> : visibleConnections.length ? (
             <div className="ops-list">
               {visibleConnections.map((c) => (
-                <button key={c.id} className="ops-list-item" aria-current={c.id === selectedId} onClick={() => {
+                <button key={c.id} className="ops-list-item" disabled={busy} aria-current={c.id === selectedId} onClick={() => {
                   setSelectedId(c.id); setSchema(null); setRedisItem(null); setQueryResult(null);
                   setSql(c.engine === 'redis' ? 'INFO server' : 'SELECT 1;');
                 }}>
@@ -187,22 +204,21 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
                 </button>
               ))}
             </div>
-          ) : <div className="ops-empty">暂无连接档案，点击右上角「新增连接」开始。</div>}
+          ) : <div className="ops-empty">{connections.length ? '没有匹配的连接档案，请调整筛选条件。' : canEdit ? '暂无连接档案。选择「新增连接」创建第一份档案。' : '尚无可查看的连接档案。'}</div>}
 
           {savedQueries.length > 0 && (
             <>
               <strong style={{ fontSize: 12, color: 'var(--muted)' }}>已收藏查询 ({savedQueries.length})</strong>
               <div className="ops-list" style={{ maxHeight: 180 }}>
                 {savedQueries.map((q) => (
-                  <div key={q.id} className="ops-list-item" onClick={() => { setSql(q.sql); setTab('query'); }}>
-                    <div className="ops-list-item-head">
+                  <div key={q.id} className="ops-list-row">
+                    <button type="button" className="ops-list-item" disabled={busy} onClick={() => openSavedQuery(q)}>
                       <strong>{q.title}</strong>
-                      {canEdit && <button type="button" className="icon-button" aria-label="删除收藏" onClick={(e) => {
-                        e.stopPropagation();
-                        void opsRequest<{ savedQueries: SavedQuery[] }>('db-workbench', 'remove-query', { id: q.id }).then((r) => setSavedQueries(r.savedQueries));
-                      }}><Trash2 size={13} /></button>}
-                    </div>
-                    <small>{q.sql.slice(0, 60)}</small>
+                      <small>{q.sql.slice(0, 60)}</small>
+                    </button>
+                    {canEdit && <button type="button" className="icon-button" aria-label={`删除收藏：${q.title}`} onClick={() => {
+                      void opsRequest<{ savedQueries: SavedQuery[] }>('db-workbench', 'remove-query', { id: q.id }).then((r) => setSavedQueries(r.savedQueries));
+                    }}><Trash2 size={13} /></button>}
                   </div>
                 ))}
               </div>
@@ -211,7 +227,7 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
         </aside>
 
         <div className="ops-card">
-          {!current ? <div className="ops-empty">请在左侧选择一个数据库连接档案。</div> : (
+          {!current ? <div className="ops-empty">选择连接档案后，可查看数据与查询。</div> : (
             <>
               <div className="ops-toolbar">
                 <div>
@@ -291,13 +307,13 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
                 <>
                   <label className="ops-field">
                     {current.engine === 'redis' ? 'Redis 命令（如 GET key、HGETALL user:1、INFO memory）' : 'SQL 查询（只读模式仅放行单条 SELECT / PRAGMA / EXPLAIN / SHOW / WITH）'}
-                    <textarea value={sql} onChange={(e) => setSql(e.target.value)} onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); void runQuery(); } }} />
+                    <textarea ref={queryInput} value={sql} onChange={(e) => setSql(e.target.value)} onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); void runQuery(); } }} />
                   </label>
                   <div className="ops-toolbar">
                     <MotionButton className="run-button" busy={busy} disabled={!canQuery} onClick={() => void runQuery()}><Play size={14} />执行</MotionButton>
                     {canEdit && (
                       <div className="ops-row-actions">
-                        <input style={{ padding: '6px 8px', border: '1px solid var(--line)', borderRadius: 8, background: 'var(--surface)', color: 'var(--text)', fontSize: 12 }} placeholder="收藏名称…" value={saveTitle} onChange={(e) => setSaveTitle(e.target.value)} />
+                        <input style={{ padding: '6px 8px', border: '1px solid var(--line)', borderRadius: 8, background: 'var(--surface)', color: 'var(--text)', fontSize: 12 }} aria-label="查询收藏名称" placeholder="收藏名称…" value={saveTitle} onChange={(e) => setSaveTitle(e.target.value)} />
                         <button className="secondary-button" disabled={!saveTitle.trim()} onClick={() => void saveCurrentQuery()}><Save size={14} />收藏查询</button>
                       </div>
                     )}
