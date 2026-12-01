@@ -3,9 +3,9 @@ setlocal
 title DevKit Source Preview
 pushd "%~dp0" || exit /b 1
 
-node -e "process.exit(Number(process.versions.node.split('.')[0]) < 24 ? 1 : 0)" >nul 2>&1
+call node -e "const [maj, min] = process.versions.node.split('.').map(Number); process.exit(maj > 24 || (maj === 24 && min >= 11) ? 0 : 1)" >nul 2>&1
 if errorlevel 1 (
-    echo Install Node.js 24 or newer and make sure it is available on PATH.
+    echo Install Node.js 24.11.0 or newer and make sure it is available on PATH.
     goto failed
 )
 where npm.cmd >nul 2>&1
@@ -14,7 +14,14 @@ if errorlevel 1 (
     goto failed
 )
 
-node -e "require.resolve('vite'); require.resolve('typescript'); require('electron')" >nul 2>&1
+call node scripts\prepare-preview-rust.mjs %*
+if "%errorlevel%"=="2" (
+    popd
+    exit /b 0
+)
+if errorlevel 1 goto failed
+
+call node -e "require.resolve('vite'); require.resolve('typescript'); require.resolve('electron')" >nul 2>&1
 if errorlevel 1 (
     echo Installing project dependencies...
     call npm.cmd ci --include=dev
@@ -31,5 +38,5 @@ exit /b 0
 echo.
 echo DevKit preview could not start. See the message above.
 popd
-pause
+if not defined DEVKIT_PREVIEW_NO_PAUSE pause
 exit /b 1

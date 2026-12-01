@@ -74,6 +74,11 @@ describe('推荐顺序和打开方式', () => {
   });
   it('区分编码文本、环境配置和无效的百分号转义', () => {
     expect(detectTools('QQ==').map(m => m.id)).not.toContain('query-string');
+    expect(detectTools('QQ==').map(m => m.id)).not.toContain('env');
+    expect(detectTools('QUJDREU=').map(m => m.id)).toContain('base64');
+    expect(detectTools('QUJDREU=').map(m => m.id)).not.toContain('env');
+    expect(detectTools('QUJDREU=').map(m => m.id)).not.toContain('env-vault');
+    expect(detectTools('QUJD\nREU=').map(m => m.id)).not.toContain('env');
     expect(detectTools('TOKEN=SGVsbG8=').map(m => m.id)).toContain('env-vault');
     expect(detectTools('KEY=').map(m => m.id)).toContain('env-vault');
     for (const source of ['%E4%BD', '/w==', 'Zg===']) {

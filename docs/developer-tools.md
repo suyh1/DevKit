@@ -45,7 +45,7 @@ method/URL 表单编辑只替换对应的 JSON 值，body 中的大整数、指�
 
 ## 多架构交付
 
-在具备 Node.js 24、Python 3.10+ 的 Windows 构建机上：
+在具备 Node.js 24.11.0+、Python 3.10+ 的 Windows 构建机上：
 
 ```powershell
 npm ci

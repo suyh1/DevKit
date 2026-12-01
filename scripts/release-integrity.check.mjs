@@ -11,9 +11,11 @@ import { cleanArtifacts } from './clean-artifacts.mjs';
 test('native preview names distinguish the source version and Actions run across the four targets', () => {
   const version = nativePreviewVersion('3.1.2', '42');
   assert.equal(version, '3.1.2-rustpreview.42');
+  assert.equal(nativePreviewVersion('3.1.3-rust.2', '42'), '3.1.3-rustpreview.42');
   assert.equal(releaseTargets(version).length, 4);
   for (const target of releaseTargets(version)) assert.ok(target.name.includes(version));
   for (const run of ['', '1/2', '-7']) assert.throws(() => nativePreviewVersion('3.1.2', run));
+  for (const bad of ['3.1', '3.1.3-rust.0', '3.1.3-beta.1']) assert.throws(() => nativePreviewVersion(bad, '1'));
 });
 
 test('release collection rejects modified, stale and wrong-architecture packages', () => {

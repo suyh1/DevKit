@@ -462,7 +462,10 @@ DEVKIT_PROJECT_PASSWORD='替换为独立访问口令' DEVKIT_SHARE_PROJECTS=true
 - macOS：双击或在终端运行仓库根目录的 [`start-preview-mac.command`](start-preview-mac.command)
 - Linux：在终端运行仓库根目录的 [`start-preview-linux.sh`](start-preview-linux.sh)（`./start-preview-linux.sh`）
 
-启动需要 Node.js 24+ 和 `tar`（macOS / Linux 还需 `unzip`），依赖缺失时脚本会自动安装。预览窗口标题为“DevKit · 源码预览”，桌面偏好和浏览器数据独立保存在 `artifacts/desktop-preview-profile/`，项目和共享配置沿用仓库的 `configs/`。源码修改后，彻底退出预览窗口再重新运行脚本即可加载新版本，无需生成安装包。
+启动需要 Node.js 24.11.0+ 和 `tar`（macOS / Linux 还需 `unzip`），依赖缺失时脚本会自动安装。Linux / macOS 入口会优先保留 `PATH` 中已满足 `>= 24.11.0` 的 `node`；当系统 `node` 缺失或版本过旧时，会自动在常见版本管理器及 `nvm` 中查找兼容版本。预览窗口标题为“DevKit · 源码预览”，桌面偏好和浏览器数据独立保存在 `artifacts/desktop-preview-profile/`，项目和共享配置沿用仓库的 `configs/`。
+
+- **默认路径（普通用户 / 干净检出）**：直接使用仓库已提交的 Rust/Wasm 产物，无需安装 Rust；仅修改前端或服务端 TS/JS 后，彻底退出预览窗口并重新运行脚本即可加载新版本，无需生成安装包。
+- **Rust 开发路径（修改 `.rs` 或 `rust/Cargo.*` 后）**：默认启动会检查已提交的 Wasm 是否落后于本地 Rust 改动，避免静默运行旧逻辑。传入 `--rebuild-rust`（或设置环境变量 `DEVKIT_REBUILD_RUST=1`、先运行 `npm run build:rust`）即可在启动预览前重新编译并同步随包 Wasm（需本地安装 Rust、`wasm32-unknown-unknown` 目标及与 `rust/Cargo.lock` 一致的 `wasm-bindgen-cli`）；若明确希望继续使用已提交的 Wasm 预览，可传入 `--allow-stale-wasm`（或设置 `DEVKIT_ALLOW_STALE_WASM=1`）。
 
 ### GitHub 正式发行
 
@@ -490,7 +493,7 @@ Rust 界面迁移直接复用原版 CSS、字体顺序和图标。桌面和网�
 
 ### 开发与构建命令
 
-构建机使用 Node.js 24 和 `tar`，Linux / macOS 构建机还需 `unzip`。制作 `.deb` 或独立服务 ZIP 需 Python 3.10+；制作 macOS `.dmg` 需在 macOS 主机运行（使用系统自带 `codesign` 与 `hdiutil`）。首次构建会获取并校验 Electron 和 SSH 目标机用的便携 Node.js，构建完成后可在离线环境部署。可提供本地官方 Node.js 发布归档，通过 `DEVKIT_SSH_NODE_DIST_DIR` 指定所在目录。
+构建机使用 Node.js 24.11.0+ 和 `tar`，Linux / macOS 构建机还需 `unzip`。制作 `.deb` 或独立服务 ZIP 需 Python 3.10+；制作 macOS `.dmg` 需在 macOS 主机运行（使用系统自带 `codesign` 与 `hdiutil`）。首次构建会获取并校验 Electron 和 SSH 目标机用的便携 Node.js，构建完成后可在离线环境部署。可提供本地官方 Node.js 发布归档，通过 `DEVKIT_SSH_NODE_DIST_DIR` 指定所在目录。
 
 ```sh
 npm ci

@@ -28,7 +28,10 @@ fn number(v: Option<&Value>) -> Option<f64> {
     match v {
         None => Some(0.),
         Some(Value::Number(n)) => n.as_f64(),
-        Some(Value::String(s)) if !s.trim().is_empty() => s.trim().parse().ok(),
+        // Reject non-finite string parses ("inf", "INF", "infinity", "NaN") so the JS parser handles uncommon coercions identically.
+        Some(Value::String(s)) if !s.trim().is_empty() => {
+            s.trim().parse::<f64>().ok().filter(|n| n.is_finite())
+        }
         _ => None,
     }
 }
@@ -163,7 +166,7 @@ impl JsonLogGroups {
                     String::new()
                 } else {
                     let n = g.samples[(g.samples.len() * p as usize).div_ceil(100) - 1];
-                    js_sys::Number::from(((n * 100. + 0.5).floor()) / 100.)
+                    js_sys::Number::from(js_sys::Math::round(n * 100.) / 100.)
                         .to_string_with_radix(10)
                         .unwrap()
                         .into()

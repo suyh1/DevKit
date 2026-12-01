@@ -175,28 +175,48 @@ impl Original {
     }
 }
 
+fn check_absolute_uri(
+    method: &axum::http::Method,
+    uri: &axum::http::Uri,
+    headers: &HeaderMap,
+) -> Option<Response> {
+    if uri.scheme().is_none() && uri.authority().is_none() {
+        return None;
+    }
+    let host = headers
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .filter(|h| !h.is_empty());
+    let Some(host) = host else {
+        return Some(crate::portal::response(
+            method,
+            StatusCode::FORBIDDEN,
+            "application/json; charset=utf-8",
+            r#"{"error":"Host required"}"#.as_bytes().to_vec(),
+        ));
+    };
+    let origin = reqwest::Url::parse(&uri.to_string())
+        .ok()
+        .map(|u| u.origin().ascii_serialization());
+    if origin.as_deref() != Some(&format!("http://{host}")) {
+        return Some(crate::portal::response(
+            method,
+            StatusCode::FORBIDDEN,
+            "application/json; charset=utf-8",
+            r#"{"error":"未知访问地址，请使用共享面板提供的 IP 地址。"}"#
+                .as_bytes()
+                .to_vec(),
+        ));
+    }
+    None
+}
+
 /// Sends the request to the original and passes its answer through. Each call is one fallback.
 pub async fn proxy(State(original): State<Original>, req: Request) -> Response {
     let (mut parts, body) = req.into_parts();
     // Do not discard the authority of an absolute-form URI before the origin check.
-    if parts.uri.scheme().is_some() || parts.uri.authority().is_some() {
-        let host = parts
-            .headers
-            .get(header::HOST)
-            .and_then(|h| h.to_str().ok());
-        let origin = reqwest::Url::parse(&parts.uri.to_string())
-            .ok()
-            .map(|u| u.origin().ascii_serialization());
-        if host.is_none() || origin != host.map(|h| format!("http://{h}")) {
-            return crate::portal::response(
-                &parts.method,
-                StatusCode::FORBIDDEN,
-                "application/json; charset=utf-8",
-                r#"{"error":"未知访问地址，请使用共享面板提供的 IP 地址。"}"#
-                    .as_bytes()
-                    .to_vec(),
-            );
-        }
+    if let Some(rejection) = check_absolute_uri(&parts.method, &parts.uri, &parts.headers) {
+        return rejection;
     }
     let target = parts
         .uri
@@ -275,5 +295,36 @@ pub async fn shutdown_signal() {
     #[cfg(not(unix))]
     {
         let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::to_bytes;
+    use axum::http::{Method, Uri};
+
+    #[tokio::test]
+    async fn absolute_uri_without_host_returns_host_required() {
+        let uri: Uri = "http://127.0.0.1:8765/".parse().unwrap();
+        let headers = HeaderMap::new();
+        let resp = check_absolute_uri(&Method::GET, &uri, &headers).unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+        let body = to_bytes(resp.into_body(), 1024).await.unwrap();
+        assert_eq!(body.as_ref(), br#"{"error":"Host required"}"#);
+
+        let mut mismatch = HeaderMap::new();
+        mismatch.insert(header::HOST, "localhost:8765".parse().unwrap());
+        let resp = check_absolute_uri(&Method::GET, &uri, &mismatch).unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+        let body = to_bytes(resp.into_body(), 1024).await.unwrap();
+        assert_eq!(
+            body.as_ref(),
+            "{\"error\":\"未知访问地址，请使用共享面板提供的 IP 地址。\"}".as_bytes()
+        );
+
+        let mut matching = HeaderMap::new();
+        matching.insert(header::HOST, "127.0.0.1:8765".parse().unwrap());
+        assert!(check_absolute_uri(&Method::GET, &uri, &matching).is_none());
     }
 }

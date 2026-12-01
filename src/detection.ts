@@ -242,7 +242,8 @@ function codeRules(text: string, lines: string[], r: Rules, isBase64: boolean) {
     catch { /* Incomplete escape or invalid UTF-8. */ }
   }
   if (/\\u(?:[\da-f]{4}|\{[\da-f]{1,6}\})/i.test(text)) tool('unicode', '解码 Unicode 转义', { mode: 'decode' });
-  if (/^(?:export\s+)?[A-Z_][A-Z_\d]*=/m.test(text) && !(isBase64 && /=\s*=$/.test(text))) {
+  const paddedBase64 = isBase64 && (/=\s*=$/.test(text) || text.replace(/\s+/g, '').length >= 8);
+  if (/^(?:export\s+)?[A-Z_][A-Z_\d]*=/m.test(text) && !paddedBase64) {
     tool('env', '识别到环境变量赋值');
     r.workspace('env-vault', '可保存到团队环境配置与密钥中心');
   }

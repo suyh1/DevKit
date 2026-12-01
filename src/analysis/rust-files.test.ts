@@ -68,3 +68,19 @@ it('matches path groups, escaped CSV and mixed-format fallback across chunk boun
   const report = await analyzeFile('log-analyze', new File([mixed], 'mixed.log'), options);
   expect(report.data).toBe(logAnalyze(mixed, options));
 });
+
+it('matches JS logAnalyze on non-finite status strings and half-below-epsilon latency rounding', async () => {
+  const options = { format: 'auto', view: 'paths' };
+  for (const line of [
+    JSON.stringify({ method: 'GET', path: '/health', status: 'inf', latencyMs: 5 }),
+    JSON.stringify({ msg: 'ok', status: 'INF' }),
+    JSON.stringify({ method: 'GET', path: '/a', status: 'infinity' }),
+  ]) {
+    expect(jsonLogText(line)).toBeUndefined();
+    const report = await analyzeFile('log-analyze', new File([line], 'edge.jsonl'), options);
+    expect(report.data).toBe(logAnalyze(line, options));
+  }
+  const epsLine = JSON.stringify({ method: 'GET', path: '/a', level: 'INFO', status: 200, latencyMs: 0.004999999999999999 });
+  expect(jsonLogText(epsLine)).toBe(logAnalyze(epsLine, options));
+  expect(await jsonLogFile(new Blob([epsLine]))).toBe(logAnalyze(epsLine, options));
+});

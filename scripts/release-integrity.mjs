@@ -17,10 +17,11 @@ export function releaseTargets(version) {
 
 // Preview builds have their own version, install directory and release receipts.
 export function nativePreviewVersion(version, runNumber) {
-  if (!/^\d+\.\d+\.\d+$/.test(version) || !/^\d{1,12}$/.test(runNumber)) {
+  const match = /^(\d+\.\d+\.\d+)(?:-rust\.[1-9]\d*)?$/.exec(version);
+  if (!match || !/^\d{1,12}$/.test(runNumber)) {
     throw new Error('Invalid native preview version');
   }
-  return `${version}-rustpreview.${runNumber}`;
+  return `${match[1]}-rustpreview.${runNumber}`;
 }
 export async function buildFingerprint(root, archive) {
   const files = [];
