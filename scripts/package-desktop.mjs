@@ -1,7 +1,7 @@
 import { packager } from '@electron/packager';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
-import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { root, prepareDesktop } from './desktop-files.mjs';
 import { sha256, verifyRuntime } from './release-integrity.mjs';
 import { copyReadme, updateReadme } from './update-readme.mjs';
@@ -39,8 +39,13 @@ try {
     dir: staging, out: output, name: 'DevKit',
     executableName: platform === 'darwin' ? 'DevKit' : 'devkit', platform, arch, electronVersion: manifest.devDependencies.electron,
     ...(localZips ? { electronZipDir: localZips } : {}),
-    ...(manifest.version.includes('-rust.') && ['darwin', 'win32'].includes(platform)
-      ? { appVersion: manifest.version.split('-')[0], buildVersion: manifest.version.split('-')[0] } : {}),
+    ...(manifest.version.includes('-rust.') && ['darwin', 'win32'].includes(platform) ? {
+      appVersion: manifest.version.split('-')[0],
+      buildVersion: manifest.version.split('-')[0],
+      // The packager writes its native metadata version into the copied manifest before ASAR.
+      // Preserve the full release version inside the application.
+      beforeAsar: [({ buildPath }) => copyFile(path.join(staging, 'package.json'), path.join(buildPath, 'package.json'))],
+    } : {}),
     ...(platform === 'win32' ? { icon: path.join(root, 'build', 'icons', 'icon.ico') } : platform === 'darwin' ? { icon: path.join(root, 'build', 'icons', 'icon.icns') } : {}),
     asar: { unpack: '**/*.node' }, prune: false, overwrite: true,
   });
