@@ -14,6 +14,8 @@ const props = [undefined,'editor','projects','list'].flatMap(kind =>
 async function browser() {
   const {app,BrowserWindow,nativeTheme} = require('electron');
   app.commandLine.appendSwitch('force-device-scale-factor','1');
+  app.commandLine.appendSwitch('force-prefers-no-reduced-motion');
+  const timeout = setTimeout(() => {console.error('Skeleton comparison timed out'); app.exit(2);},120000);
   app.setPath('userData',process.env.DEVKIT_SKELETON_PROFILE);
   app.on('window-all-closed',()=>{});
   await app.whenReady();
@@ -24,10 +26,6 @@ async function browser() {
     nativeTheme.themeSource=theme;
     const win=new BrowserWindow({width,height,useContentSize:true,show:false,webPreferences:{offscreen:true,backgroundThrottling:false}});
     win.setContentSize(width,height);
-    win.webContents.debugger.attach('1.3');
-    await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',{
-      features:[{name:'prefers-reduced-motion',value:'no-preference'}],
-    });
     const baselineStates=[], baselinePixels=[];
     for(const candidate of [false,true]){
       const web=win.webContents;
@@ -62,6 +60,7 @@ async function browser() {
     win.destroy();
   }
   console.log(JSON.stringify({baseline,domAndSemantics:comparisons,windowComparisons:shots,pixels,changedPixels:0}));
+  clearTimeout(timeout);
   app.exit(0);
 }
 
