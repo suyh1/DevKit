@@ -7,10 +7,11 @@ struct Workspace {
     icon: &'static str,
 }
 
+pub mod gestures;
 mod registry;
 mod skeleton;
-pub use skeleton::skeleton_layouts;
 use registry::{ACTION_ICONS, DEFAULT_PINNED, FIELD_ID, LABEL_WIDTHS, QUICK, WORKSPACES};
+pub use skeleton::skeleton_layouts;
 
 fn append_shortcut(html: &mut String, item: &Workspace) {
     let name = item

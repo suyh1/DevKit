@@ -1,6 +1,75 @@
 /* @ts-self-types="./home.d.ts" */
 
 /**
+ * @enum {0 | 1 | 2}
+ */
+export const DeckWheelAction = Object.freeze({
+    Scroll: 0, "0": "Scroll",
+    Prevent: 1, "1": "Prevent",
+    Switch: 2, "2": "Switch",
+});
+
+export class OverviewGestures {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        OverviewGesturesFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_overviewgestures_free(ptr, 0);
+    }
+    cancelSwipe() {
+        wasm.overviewgestures_cancelSwipe(this.__wbg_ptr);
+    }
+    /**
+     * @param {number} now
+     * @param {number} x
+     * @param {number} y
+     * @param {boolean} library
+     * @returns {boolean}
+     */
+    endSwipe(now, x, y, library) {
+        const ret = wasm.overviewgestures_endSwipe(this.__wbg_ptr, now, x, y, library);
+        return ret !== 0;
+    }
+    constructor() {
+        const ret = wasm.overviewgestures_new();
+        this.__wbg_ptr = ret;
+        OverviewGesturesFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * @param {number} x
+     * @param {number} y
+     * @param {boolean} library
+     */
+    startSwipe(x, y, library) {
+        wasm.overviewgestures_startSwipe(this.__wbg_ptr, x, y, library);
+    }
+    /**
+     * @param {number} now
+     */
+    switched(now) {
+        wasm.overviewgestures_switched(this.__wbg_ptr, now);
+    }
+    /**
+     * @param {number} now
+     * @param {number} delta_y
+     * @param {number} mode
+     * @param {boolean} library
+     * @param {boolean} can_scroll
+     * @returns {DeckWheelAction}
+     */
+    wheel(now, delta_y, mode, library, can_scroll) {
+        const ret = wasm.overviewgestures_wheel(this.__wbg_ptr, now, delta_y, mode, library, can_scroll);
+        return ret;
+    }
+}
+if (Symbol.dispose) OverviewGestures.prototype[Symbol.dispose] = OverviewGestures.prototype.free;
+
+/**
  * The host passes registry IDs only. All markup, text, and SVG originate in the Rust registry.
  * @param {string[]} visible
  * @param {boolean} pinned
@@ -69,6 +138,10 @@ function __wbg_get_imports() {
         "./home_bg.js": import0,
     };
 }
+
+const OverviewGesturesFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_overviewgestures_free(ptr, 1));
 
 function addToExternrefTable0(obj) {
     const idx = wasm.__externref_table_alloc();

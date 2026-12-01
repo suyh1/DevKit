@@ -49,6 +49,16 @@ try {
     await run('tar', ['-xf', path.basename(archive), '-C', path.basename(source)], temporary);
   }
 
+  // Version text is visible in two places. Compare the original UI with the same
+  // release metadata as the candidate, without masking any pixels or editing UI code.
+  const packageFile = path.join(source, 'package.json');
+  const manifest = JSON.parse(await readFile(packageFile, 'utf8'));
+  const sourceVersion = manifest.version;
+  const displayVersion = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')).version;
+  if (!candidate && sourceVersion !== displayVersion) {
+    await writeFile(packageFile, JSON.stringify({ ...manifest, version: displayVersion }, null, 2) + '\n');
+  }
+
   // Each actual package is reused. Vite's hidden cache/config directories remain private.
   const lock = await readFile(path.join(source, 'package-lock.json'));
   const sharedLock = await readFile(path.join(root, 'package-lock.json'));
@@ -83,6 +93,7 @@ try {
     kind: candidate ? 'candidate' : 'baseline',
     revision: candidate ? execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim() : baseline,
     source: candidate ? 'working-tree' : 'git-archive',
+    sourceVersion, displayVersion,
     lockSha256: hash(lock),
     mainSha256: hash(await readFile(path.join(staging,'main.cjs'))),
     preloadSha256: hash(await readFile(path.join(staging,'preload.cjs'))),

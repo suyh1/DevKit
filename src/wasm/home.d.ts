@@ -1,6 +1,23 @@
 /* tslint:disable */
 /* eslint-disable */
 
+export enum DeckWheelAction {
+    Scroll = 0,
+    Prevent = 1,
+    Switch = 2,
+}
+
+export class OverviewGestures {
+    free(): void;
+    [Symbol.dispose](): void;
+    cancelSwipe(): void;
+    endSwipe(now: number, x: number, y: number, library: boolean): boolean;
+    constructor();
+    startSwipe(x: number, y: number, library: boolean): void;
+    switched(now: number): void;
+    wheel(now: number, delta_y: number, mode: number, library: boolean, can_scroll: boolean): DeckWheelAction;
+}
+
 /**
  * The host passes registry IDs only. All markup, text, and SVG originate in the Rust registry.
  */
@@ -12,6 +29,13 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly __wbg_overviewgestures_free: (a: number, b: number) => void;
+    readonly overviewgestures_cancelSwipe: (a: number) => void;
+    readonly overviewgestures_endSwipe: (a: number, b: number, c: number, d: number, e: number) => number;
+    readonly overviewgestures_new: () => number;
+    readonly overviewgestures_startSwipe: (a: number, b: number, c: number, d: number) => void;
+    readonly overviewgestures_switched: (a: number, b: number) => void;
+    readonly overviewgestures_wheel: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly renderSharedCard: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly skeletonLayouts: () => [number, number];
     readonly __wbindgen_malloc: (a: number, b: number) => number;

@@ -13,7 +13,7 @@ import type { Suggestion } from './detection';
 import { categoryMeta, categoryOrder, toolIcons } from './ui';
 import type { Task } from './workbench';
 import { isApplePlatform, modShortcut } from './platform-keys';
-import { renderSharedCard } from './wasm/home-card';
+import { DeckWheelAction, OverviewGestures, renderSharedCard } from './wasm/home-card';
 
 export type OverviewMode = 'home' | 'favorites' | 'recent';
 export type OverviewScreen = 'launch' | 'library';
@@ -89,14 +89,17 @@ export default function Overview({ onDetect, onChoose, onCatalogChoose, active, 
   const libraryTitle = useRef<HTMLHeadingElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const focusAfterSwitch = useRef<'heading' | 'search' | null>(null);
-  const switchTime = useRef(-Infinity);
-  const gesture = useRef({ at: -Infinity, direction: 0, distance: 0, scrolled: false, consumed: false });
-  const touchStart = useRef<{ x: number; y: number; screen: OverviewScreen } | null>(null);
+  const gestures = useRef<OverviewGestures | null>(null);
+  useLayoutEffect(() => {
+    const deck = new OverviewGestures();
+    gestures.current = deck;
+    return () => { gestures.current = null; deck.free(); };
+  }, []);
 
   const changeScreen = useCallback((next: OverviewScreen, focus: 'heading' | 'search' = 'heading') => {
     if (next === screen) return;
     focusAfterSwitch.current = focus;
-    switchTime.current = performance.now();
+    gestures.current?.switched(performance.now());
     setScreen(next);
   }, [screen]);
 
@@ -144,53 +147,33 @@ export default function Overview({ onDetect, onChoose, onCatalogChoose, active, 
     if (!home || !element) return;
     function handleWheel(event: WheelEvent) {
       if (event.ctrlKey || event.metaKey || event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
-      const now = performance.now();
-      const direction = Math.sign(event.deltaY);
-      let run = gesture.current;
-      if (now - run.at > 160 || direction !== run.direction) {
-        run = gesture.current = { at: now, direction, distance: 0, scrolled: false, consumed: false };
-      }
-      run.at = now;
-      if (run.consumed || now - switchTime.current < 420) {
-        run.consumed = true;
-        event.preventDefault();
-        return;
-      }
+      const deck = gestures.current;
+      if (!deck) return;
       const pane = catalogOpen ? libraryPane.current : launchPane.current;
       const editor = event.target instanceof Element ? event.target.closest('textarea') : null;
-      if (canScroll(editor, direction) || canScroll(pane, direction)) {
-        run.scrolled = true;
-        return;
-      }
-      // Reaching an edge during a scroll is different from starting a new gesture there.
-      if (run.scrolled || direction !== (catalogOpen ? -1 : 1)) return;
-      event.preventDefault();
-      const units = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? 120 : 1;
-      run.distance += Math.abs(event.deltaY) * units;
-      if (run.distance < 30) return;
-      run.consumed = true;
-      changeScreen(catalogOpen ? 'launch' : 'library');
+      const action = deck.wheel(performance.now(), event.deltaY, event.deltaMode, catalogOpen,
+        canScroll(editor, event.deltaY) || canScroll(pane, event.deltaY));
+      if (action !== DeckWheelAction.Scroll) event.preventDefault();
+      if (action === DeckWheelAction.Switch) changeScreen(catalogOpen ? 'launch' : 'library');
     }
     element.addEventListener('wheel', handleWheel, { passive: false });
     return () => element.removeEventListener('wheel', handleWheel);
   }, [catalogOpen, changeScreen, home]);
 
   function startSwipe(event: TouchEvent) {
-    touchStart.current = null;
     const touch = event.touches[0];
-    if (event.touches.length !== 1 || (event.target instanceof Element && event.target.closest('textarea, input'))) return;
-    if (!canScroll(catalogOpen ? libraryPane.current : launchPane.current, catalogOpen ? -1 : 1)) {
-      touchStart.current = { x: touch.clientX, y: touch.clientY, screen };
-    }
+    if (event.touches.length === 1 && !(event.target instanceof Element && event.target.closest('textarea, input'))
+      && !canScroll(catalogOpen ? libraryPane.current : launchPane.current, catalogOpen ? -1 : 1)) {
+      gestures.current?.startSwipe(touch.clientX, touch.clientY, catalogOpen);
+    } else gestures.current?.cancelSwipe();
   }
 
   function endSwipe(event: TouchEvent) {
-    const start = touchStart.current;
-    touchStart.current = null;
     const touch = event.changedTouches[0];
-    if (!start || !touch || start.screen !== screen || performance.now() - switchTime.current < 420) return;
-    const distance = (start.y - touch.clientY) * (catalogOpen ? -1 : 1);
-    if (distance >= 55 && distance > Math.abs(start.x - touch.clientX)) changeScreen(catalogOpen ? 'launch' : 'library');
+    if (!touch) gestures.current?.cancelSwipe();
+    else if (gestures.current?.endSwipe(performance.now(), touch.clientX, touch.clientY, catalogOpen)) {
+      changeScreen(catalogOpen ? 'launch' : 'library');
+    }
   }
 
   function rememberOrigin(button: HTMLButtonElement) {
@@ -299,7 +282,7 @@ export default function Overview({ onDetect, onChoose, onCatalogChoose, active, 
     : sharedModules.slice(0, 4);
 
   return <div className="overview home-overview" ref={viewport} data-screen={screen}
-    onTouchStart={startSwipe} onTouchEnd={endSwipe} onTouchCancel={() => { touchStart.current = null; }}>
+    onTouchStart={startSwipe} onTouchEnd={endSwipe} onTouchCancel={() => gestures.current?.cancelSwipe()}>
     <div className="overview-deck">
       <section className="home-launch" inert={catalogOpen} ref={launchPane} aria-labelledby="overview-title">
         <div className="home-launch-layout">

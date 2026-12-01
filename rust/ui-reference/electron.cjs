@@ -52,6 +52,7 @@ async function compareBaseline(shot,report) {
     throw Error('Baseline provenance or PNG checksum differs; run the default capture command first');
   }
   if(Object.keys(report.versions).some(k=>report.versions[k]!==metadata.versions[k]))throw Error('Baseline and candidate host/renderer versions differ');
+  if(metadata.source.displayVersion !== source.displayVersion) throw Error('Re-capture the baseline with the current release version');
   return {...pixels(frame(shot),frame(nativeImage.createFromBuffer(original))),baselinePngSha256:metadata.pngSha256,candidatePngSha256:report.pngSha256};
 }
 
@@ -93,6 +94,13 @@ async function capture(win) {
   }
   await ready(wc, `innerWidth === ${width} && innerHeight === ${height} && document.querySelector(".home-overview[data-screen=launch] .overview-library-entry") && document.fonts.status === "loaded"`);
   await wait(1100);
+  const versionLabels = await wc.executeJavaScript(`[
+    document.querySelector('.sidebar-bottom button small')?.textContent,
+    document.querySelector('.status-meta span:last-child')?.textContent
+  ]`);
+  if (versionLabels[0] !== 'v' + source.displayVersion || !versionLabels[1]?.endsWith(' · DevKit ' + source.displayVersion)) {
+    throw Error('Unexpected application version labels: ' + JSON.stringify(versionLabels));
+  }
   const shot=await captureStill(wc);
   const {html,report} = await wc.executeJavaScript('('+snapshot.toString()+')()');
   if(!report.desktop||report.viewport.width!==width||report.viewport.height!==height||report.viewport.devicePixelRatio!==1||report.theme!==theme||(width<800&&!report.drawer.includes('drawer-closed'))) {

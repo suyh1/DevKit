@@ -15,6 +15,8 @@ node rust/ui-reference/capture.mjs --candidate
 
 输出位于 `artifacts/rust-ui-fidelity/`。
 
+版本号显示在侧栏和底栏。将 3.1.2 原版与 3.1.3-rust.2 窗口直接比较时，两个标签的文字和对齐变化在 1080px 宽度产生 1,360 个差异像素，390px 宽度产生 1,096 个。为验证界面在相同输入下的显示，采集器向原版的临时构建传入当前待测版本号。报告分别记录原始提交版本 `sourceVersion` 和输入版本 `displayVersion`，运行时核对两个实际标签。整窗所有像素（包括版本标签）仍使用同一比较阈值。
+
 - `original-<宽度>-<主题>.png` 为固定基线的窗口内容截图。
 - 同名 `.html` 保留原版活动页面的 DOM、内联 SVG、CSS 层叠顺序、字体栈和媒体查询。CSS 中的本地图片以 data URL 内联，可在不启动服务器的情况下打开。采集器剔除脚本、外链、隐藏及 inert 栏目和关闭的对话框。
 - 同名 `.json` 记录视口、主题、抽屉状态、渲染器版本、资源及其顺序、关键元素的 CSS 像素矩形、计算样式和字体。HTML 上的 `data-reference-id` 与 JSON 中的元素编号对应。
@@ -23,6 +25,8 @@ node rust/ui-reference/capture.mjs --candidate
 字体记录来自 Chrome DevTools Protocol 的 `CSS.getPlatformFontsForNode`，其中 `postScriptName` 和 `glyphCount` 是该节点实际绘制的字体及字形数量。本次 Windows 参考机上，标题“开发工作台”使用 Microsoft YaHei UI Bold，副标题使用 Microsoft YaHei UI，输入框占位符混用 Cascadia Mono 与 Microsoft YaHei UI。HTML 使用原版字体栈，字体文件取自运行它的系统。
 
 采集静止首页时，同一窗口须连续两次返回相同的帧。采集完毕后，脚本依次激活“浏览工具库”和“回到总览”，暂停由实际控件启动的 CSS 过渡，在 0%、25%、50%、75%、100% 读取计算后的位移，并检查页面焦点和非活动区域的 inert 状态。随后模拟系统“减少动态效果”并重走两个方向。每个尺寸与主题的双向轨迹保存在同名 `-motion.json` 文件。候选版本的完整记录须与同机原版相同。
+
+同一窗口还会向总览控件派发滚轮和触摸事件。测试固定手势间隔，逐项比较像素、行、页滚动，内部滚动到边缘后的继续操作，编辑区、多指、斜向、取消和反向滑动，以及翻页后的焦点和 inert 状态。原版和候选分别运行，再比较完整记录。
 
 工具库卡片在完整桌面程序中另行采集。以下两条命令分别运行原版和候选版，从列表切换到卡片，观察入场、触点倾斜、松开、旋转描边、背光和进入详情。每组各运行一次普通动效和减少动态效果。输出为 `card-motion-*.json`。
 

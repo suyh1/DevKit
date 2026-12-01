@@ -17,4 +17,6 @@ cargo test --locked --manifest-path rust/ui-home/Cargo.toml
 
 `skeleton_layouts()` 定义原版编辑器、项目中心与列表三种加载状态的节点、默认提示及无障碍属性。正常前端入口由 React 挂载这些节点。自定义提示保留在宿主文本节点中，空字符串、换行、角括号和孤立 UTF-16 代理码元都能原样传递。
 
+总览和工具库之间的滚轮与触摸翻页由 Rust 的 `DeckGestures` 判断。桌面和浏览器工作台通过随包的首页 Wasm 调用同一个实现。滚轮手势若已在文本框或页面内滚动，到达边缘后需开始下一次手势才会翻页。原版宿主继续提供实际滚动位置、焦点以及 CSS 过渡。运行 `cargo test --locked --manifest-path rust/ui-home/Cargo.toml` 验证滚轮累计距离、手势间隔、过渡冷却和触摸取消。
+
 运行 `node rust/ui-home/dev/skeleton.cjs` 可与固定提交 `617a1cc` 的 Skeleton 和 CSS 对照。验证覆盖 1080×720、390×720 的浅色及深色窗口，检查默认和自定义提示的 DOM、辅助技术语义、矩形、更新时的根节点身份，以及闪动动画在 0 和 640 毫秒时的窗口像素。

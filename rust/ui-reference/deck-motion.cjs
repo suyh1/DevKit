@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const sampleGestures = require('./deck-gestures.cjs');
 
 // Runs in the application renderer. Sample the transition created by the real controls.
 async function sampleDeck(reduced) {
@@ -61,6 +62,8 @@ module.exports = async function measureDeck(web) {
     for (const preference of ['no-preference', 'reduce']) {
       await cdp.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: preference }] });
       traces[preference] = await web.executeJavaScript('(' + sampleDeck.toString() + ')(' + (preference === 'reduce') + ')');
+      const gestures = await web.executeJavaScript('(' + sampleGestures.toString() + ')()');
+      traces[preference + '-gestures'] = gestures;
     }
   } finally {
     cdp.detach();
