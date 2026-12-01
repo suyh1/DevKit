@@ -22,6 +22,8 @@ node rust/ui-reference/capture.mjs --candidate
 
 字体记录来自 Chrome DevTools Protocol 的 `CSS.getPlatformFontsForNode`，其中 `postScriptName` 和 `glyphCount` 是该节点实际绘制的字体及字形数量。本次 Windows 参考机上，标题“开发工作台”使用 Microsoft YaHei UI Bold，副标题使用 Microsoft YaHei UI，输入框占位符混用 Cascadia Mono 与 Microsoft YaHei UI。HTML 使用原版字体栈，字体文件取自运行它的系统。
 
+采集静止首页时，同一窗口须连续两次返回相同的帧。采集完毕后，脚本依次激活“浏览工具库”和“回到总览”，暂停由实际控件启动的 CSS 过渡，在 0%、25%、50%、75%、100% 读取计算后的位移，并检查页面焦点和非活动区域的 inert 状态。随后模拟系统“减少动态效果”并重走两个方向。每个尺寸与主题的双向轨迹保存在同名 `-motion.json` 文件。候选版本的完整记录须与同机原版相同。
+
 每次采集都会从另一个独立离线 Chromium 会话打开导出的 HTML，检查没有外部请求，比较所有标记矩形及整窗 RGB 像素。结果保存在 JSON 的 `offline` 字段；发现明显像素差异或矩形偏移时还会保存 `-offline.png` 供检查。该比较检验的是静态首页导出质量。与不同渲染引擎的对照应使用同组 PNG、HTML 和 JSON。
 
 用 `node rust/ui-reference/verify-home.cjs` 在同机替换默认首页的 `.home-launch` 区域。脚本运行 Cargo 导出 Rust 组件，逐个核对区域位置和整窗像素，将结果写入 `artifacts/rust-ui-fidelity/rust-section-parity.json`。外围窗口和侧栏取自同组基线。该命令验证 Rust 的页面输出在同一引擎中的显示结果；独立渲染器另用 [Blitz 检查器](../ui-render-check) 对照。

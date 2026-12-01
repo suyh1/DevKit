@@ -183,6 +183,9 @@ jobs:
           fi
           "${display[@]}" node rust/ui-reference/capture.mjs
           "${display[@]}" node rust/ui-reference/capture.mjs --candidate
+      - name: Compare Rust loading states and their animation phases against the original
+        if: runner.os == 'Windows' && github.ref_name == 'rust-build'
+        run: node rust/ui-home/dev/skeleton.cjs
       - name: Upload desktop homepage comparisons
         if: always() && github.ref_name == 'rust-build'
         uses: actions/upload-artifact@v4

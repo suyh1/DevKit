@@ -29,6 +29,19 @@ function pixels(actual,expected) {
 
 const frame=image=>({...image.getSize(),image});
 
+// An Electron readback occasionally contains a transient pixel even on an idle page.
+// Require two identical consecutive images of this window before comparing applications.
+async function captureStill(web) {
+  let previous = await web.capturePage();
+  for (let i = 0; i < 8; i++) {
+    await wait(50);
+    const current = await web.capturePage();
+    if (previous.toBitmap().equals(current.toBitmap())) return current;
+    previous = current;
+  }
+  throw Error('Static homepage did not produce two identical consecutive framebuffers');
+}
+
 async function compareBaseline(shot,report) {
   const base=path.join(process.env.DEVKIT_REFERENCE_BASE,'original-'+name);
   const [metadata,original]=await Promise.all([fs.readFile(base+'.json','utf8').then(JSON.parse),fs.readFile(base+'.png')]);
@@ -77,7 +90,7 @@ async function capture(win) {
   }
   await ready(wc, `innerWidth === ${width} && innerHeight === ${height} && document.querySelector(".home-overview[data-screen=launch] .overview-library-entry") && document.fonts.status === "loaded"`);
   await wait(1100);
-  const shot=await wc.capturePage();
+  const shot=await captureStill(wc);
   const {html,report} = await wc.executeJavaScript('('+snapshot.toString()+')()');
   if(!report.desktop||report.viewport.width!==width||report.viewport.height!==height||report.viewport.devicePixelRatio!==1||report.theme!==theme||(width<800&&!report.drawer.includes('drawer-closed'))) {
     throw Error('Unexpected desktop state: '+JSON.stringify([report.desktop,report.viewport,report.theme]));
@@ -103,7 +116,7 @@ async function capture(win) {
     await ready(offline.webContents,'document.fonts.status === "loaded" && !!document.querySelector("[data-reference-id]")');
     await wait(1100);
     const rects=await offline.webContents.executeJavaScript('Object.fromEntries([...document.querySelectorAll("[data-reference-id]")].map(e=>[e.dataset.referenceId,e.getBoundingClientRect().toJSON()]))');
-    const clone=await offline.webContents.capturePage();
+    const clone=await captureStill(offline.webContents);
     if(remote.length)throw Error('Offline resources differ: '+JSON.stringify(remote));
     const geometry=report.elements.map(({id,rect})=>({id,delta:Math.max(...['x','y','width','height'].map(k=>Math.abs(rect[k]-rects[id][k])))}));
     report.offline={externalRequests:remote,...pixels(frame(shot),frame(clone)),
@@ -112,6 +125,13 @@ async function capture(win) {
     if(report.offline.pixelsAbove8 || report.offline.maxRectDelta>0.01) await fs.writeFile(prefix+'-offline.png',clone.toPNG());
     console.log(name,JSON.stringify({offline:report.offline,baselineComparison:report.baselineComparison}));
   } finally {offline.destroy();}
+  const measureDeck = require('./deck-motion.cjs');
+  const motion = await measureDeck(wc);
+  await fs.writeFile(prefix+'-motion.json', JSON.stringify(motion, null, 2)+'\n');
+  if(candidate) {
+    const recorded = path.join(process.env.DEVKIT_REFERENCE_BASE, 'original-'+name+'-motion.json');
+    measureDeck.compare(JSON.parse(await fs.readFile(recorded,'utf8')), motion);
+  }
 }
 
 app.once('browser-window-created',(_event,win)=>{

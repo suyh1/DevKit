@@ -8,6 +8,8 @@ struct Workspace {
 }
 
 mod registry;
+mod skeleton;
+pub use skeleton::skeleton_layouts;
 use registry::{ACTION_ICONS, DEFAULT_PINNED, FIELD_ID, LABEL_WIDTHS, QUICK, WORKSPACES};
 
 fn append_shortcut(html: &mut String, item: &Workspace) {

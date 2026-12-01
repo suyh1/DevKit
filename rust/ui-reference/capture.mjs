@@ -42,7 +42,8 @@ try {
   } else {
     const archive = path.join(temporary, 'base.tar');
     await run('git', ['archive', '--format=tar', '-o', archive, baseline, '--', ...inputs], root);
-    await run('tar', ['-xf', archive, '-C', source], temporary);
+    // Git Bash tar interprets an absolute Windows drive name as a remote archive.
+    await run('tar', ['-xf', path.basename(archive), '-C', path.basename(source)], temporary);
   }
 
   // Each actual package is reused. Vite's hidden cache/config directories remain private.
