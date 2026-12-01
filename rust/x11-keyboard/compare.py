@@ -34,6 +34,7 @@ num_layouts = function(xkb, "xkb_keymap_num_layouts", unsigned, ptr)
 layout_name = function(xkb, "xkb_keymap_layout_get_name", C.c_char_p, ptr, unsigned)
 layout_state = function(xkb, "xkb_state_serialize_layout", unsigned, ptr, integer)
 mods_state = function(xkb, "xkb_state_serialize_mods", unsigned, ptr, integer)
+mod_active = function(xkb, "xkb_state_mod_name_is_active", integer, ptr, C.c_char_p, integer)
 connect = function(xcb, "xcb_connect", ptr, C.c_char_p, C.POINTER(integer))
 connection_error = function(xcb, "xcb_connection_has_error", integer, ptr)
 disconnect = function(xcb, "xcb_disconnect", None, ptr)
@@ -82,6 +83,8 @@ def snapshot(api, conn, context):
                 # The X11 protocol's eight real modifiers drive winit. Virtual modifier
                 # indices belong to each compiled keymap and are resolved by name.
                 "modifiers": [mods_state(state, component) & 255 for component in (1, 2, 4, 8)],
+                "named_modifiers": [mod_active(state, name, 8) for name in
+                                    (b"Shift", b"Lock", b"Control", b"Mod1", b"Mod2", b"Mod4", b"Mod5")],
                 "keys": [(key, key_sym(state, key), key_text(state, key)) for key in keys],
                 "lookup": [(key_sym(state, key), key_text(state, key)) for key in range(8, 256)],
             }
@@ -134,6 +137,12 @@ def run():
         sync(display, 0)
         german = compare("locked German group")
         assert german["groups"][3] == 1 and german["keys"] != initial["keys"]
+        right_alt = german["keys"][4][0]
+        assert fake_key(display, right_alt, 1, 0)
+        sync(display, 0)
+        assert compare("German AltGr")["keys"][0][2] == ord("@")
+        assert fake_key(display, right_alt, 0, 0)
+        sync(display, 0)
         assert lock_mods(display, core_keyboard, 2, 2)
         assert latch_mods(display, core_keyboard, 4, 4)
         sync(display, 0)

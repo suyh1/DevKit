@@ -260,7 +260,7 @@ jobs:
           cache: npm
       - uses: actions/cache@v4
         with:
-            key: rust-preview-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/desktop/Cargo.lock', 'rust/x11-keyboard/Cargo.lock') }}
+          key: rust-preview-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/desktop/Cargo.lock', 'rust/x11-keyboard/Cargo.lock') }}
           path: |
             ~/.cargo/registry
             rust/desktop/target/release/deps
@@ -304,12 +304,12 @@ jobs:
               sleep 1
             done
             exit 1'
-        - name: Compare packaged X11 keyboard input with the distribution implementation
-          if: runner.os == 'Linux'
-          shell: bash
-          run: |
-            sudo apt-get install -y libxkbcommon-x11-0 libxtst6 x11-xkb-utils
-            xvfb-run -a python3 rust/x11-keyboard/compare.py "$RUNNER_TEMP/native-app/usr/lib/devkit-rust-preview/libxkbcommon-x11.so.0"
+      - name: Compare packaged X11 keyboard input with the distribution implementation
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get install -y libxkbcommon-x11-0 libxtst6 x11-xkb-utils
+          xvfb-run -a python3 rust/x11-keyboard/compare.py "$RUNNER_TEMP/native-app/usr/lib/devkit-rust-preview/libxkbcommon-x11.so.0"
       - uses: actions/upload-artifact@v4
         with:
           name: rust-preview-${{ matrix.artifact }}
