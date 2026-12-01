@@ -1,12 +1,14 @@
 use sha2::{Digest, Sha256};
+#[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
-#[wasm_bindgen]
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 #[derive(Default)]
 pub struct FileHash(Sha256);
 
-#[wasm_bindgen]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 impl FileHash {
-    #[wasm_bindgen(constructor)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(constructor))]
     pub fn new() -> Self {
         Self::default()
     }

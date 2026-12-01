@@ -4,6 +4,8 @@
 
 ## 重新生成
 
+`devkit-hash` 同时提供供原生 Rust 调用的 `rlib`。原生调用者通过 `FileHash::new()`、`update(&[u8])`、`finish()` 计算相同的小写十六进制 SHA-256。原生目标只依赖 SHA-256 实现；Cargo 为 Wasm 构建启用浏览器绑定。在仓库根目录运行 `cargo test --locked --manifest-path rust/Cargo.toml -p devkit-hash` 可验证空文件及跨块二进制输入。
+
 在仓库根目录使用 Rust stable、Clang（含 WebAssembly 目标）和与 Cargo.lock 匹配的 wasm-bindgen CLI。Linux 构建示例如下。
 
 ```sh

@@ -32,6 +32,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: npm ci --ignore-scripts
+      - name: Verify native file hashing
+        run: cargo test --locked --manifest-path rust/Cargo.toml -p devkit-hash
       - run: npm exec -- tsc --noEmit
       - run: npm run test:docs
       - run: npm test
@@ -136,6 +138,8 @@ jobs:
           } finally {
             Remove-Job -Job $sshRuntimes -Force
           }
+      - name: Verify native file hashing on the packaging target
+        run: cargo test --locked --manifest-path rust/Cargo.toml -p devkit-hash
       - name: Extended platform regression
         if: inputs.full_regression
         shell: bash
