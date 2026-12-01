@@ -5,7 +5,7 @@ const [tag, publishedTagsFile] = process.argv.slice(2);
 const stableTag = /^v?[0-9]+\.[0-9]+\.[0-9]+$/;
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
 
-if (!stableTag.test(tag)) {
+if (!stableTag.test(tag) && !/^v?\d+\.\d+\.\d+-rust\.[1-9]\d*$/.test(tag)) {
   throw new Error('Usage: node scripts/generate-release-notes.mjs <version-tag> [published-tags-file]');
 }
 if (git('rev-parse', '--is-shallow-repository').trim() === 'true') {
@@ -19,7 +19,7 @@ const publishedTags = publishedTagsFile
   ? new Set(readFileSync(publishedTagsFile, 'utf8').split(/\s+/))
   : null;
 const previousTag = git('tag', '--merged', `${ref(tag)}^{commit}`).trim().split('\n')
-  .filter(name => stableTag.test(name) && compareVersions(name, tag) < 0 && (!publishedTags || publishedTags.has(name)))
+  .filter(name => stableTag.test(name) && compareVersions(name, tag.split('-')[0]) < 0 && (!publishedTags || publishedTags.has(name)))
   .sort((a, b) => compareVersions(b, a))[0];
 
 const notesPath = `docs/releases/${version(tag)}.md`;

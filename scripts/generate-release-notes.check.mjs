@@ -66,6 +66,16 @@ test('publishes the tagged Chinese notes and links to the latest reachable publi
   assert.equal(notes('v1.12.0', []), `## 本次更新\n\n${summary}\n`);
 });
 
+test('Rust preview uses its own notes and compares with the preceding stable release', t => {
+  const { git, commit, notes, writeNotes } = fixture(t);
+  commit('Stable release');
+  git('tag', '3.1.2');
+  writeNotes('3.1.3-rust.1', 'Rust 迁移预发布版。');
+  commit('Rust preview');
+  git('tag', '-a', '3.1.3-rust.1', '-m', 'Rust preview');
+  assert.match(notes('3.1.3-rust.1', ['3.1.2']), /Rust 迁移预发布版。.*compare\/3\.1\.2\.\.\.3\.1\.3-rust\.1/s);
+});
+
 test('missing, empty and English-only release descriptions stop publication', t => {
   const { git, commit, notes, writeNotes } = fixture(t);
   for (const [version, content] of [['1.0.0', null], ['1.0.1', '  '], ['1.0.2', '## 本次更新\n\nEnglish commit title']]) {

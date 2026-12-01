@@ -39,6 +39,8 @@ try {
     dir: staging, out: output, name: 'DevKit',
     executableName: platform === 'darwin' ? 'DevKit' : 'devkit', platform, arch, electronVersion: manifest.devDependencies.electron,
     ...(localZips ? { electronZipDir: localZips } : {}),
+    ...(manifest.version.includes('-rust.') && ['darwin', 'win32'].includes(platform)
+      ? { appVersion: manifest.version.split('-')[0], buildVersion: manifest.version.split('-')[0] } : {}),
     ...(platform === 'win32' ? { icon: path.join(root, 'build', 'icons', 'icon.ico') } : platform === 'darwin' ? { icon: path.join(root, 'build', 'icons', 'icon.icns') } : {}),
     asar: { unpack: '**/*.node' }, prune: false, overwrite: true,
   });

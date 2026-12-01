@@ -359,7 +359,7 @@ jobs:
         id: version
         run: |
           version=$(node -p 'require("./package.json").version')
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "${GITHUB_REF_NAME#v}" != "$version" ]]; then
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rust\.[1-9][0-9]*)?$ || "${GITHUB_REF_NAME#v}" != "$version" ]]; then
             echo "Release tag $GITHUB_REF_NAME must match package.json version $version" >&2
             exit 1
           fi
@@ -392,6 +392,13 @@ jobs:
           VERSION: ${{ steps.version.outputs.value }}
         run: |
           cd "artifacts/release-$VERSION"
+          if [[ "$VERSION" == *-rust.* ]]; then
+            flags=(--prerelease --latest=false)
+            title="DevKit $VERSION · Rust 迁移预发布版"
+          else
+            flags=(--latest)
+            title="DevKit $VERSION"
+          fi
           assets=(*.exe *.deb *.dmg *.zip SHA256SUMS PROJECT-SERVER-SHA256SUMS release.json project-server.json project-server-verification.json)
           if is_draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft); then
             if [[ "$is_draft" != true ]]; then
@@ -399,7 +406,7 @@ jobs:
               exit 1
             fi
             gh release upload "$GITHUB_REF_NAME" --clobber "${assets[@]}"
-            gh release edit "$GITHUB_REF_NAME" --draft=false --latest --notes-file "$RUNNER_TEMP/release-notes.md"
+            gh release edit "$GITHUB_REF_NAME" --draft=false "${flags[@]}" --title "$title" --notes-file "$RUNNER_TEMP/release-notes.md"
           else
-            gh release create "$GITHUB_REF_NAME" --verify-tag --latest --title "DevKit $VERSION" --notes-file "$RUNNER_TEMP/release-notes.md" "${assets[@]}"
+            gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --title "$title" --notes-file "$RUNNER_TEMP/release-notes.md" "${assets[@]}"
           fi

@@ -9,11 +9,11 @@
 
 DevKit 是中文界面的本地开发工作台，提供 **7 类、108 个离线工具**，以及可通过局域网共享的项目中心、Nginx 配置与实例管理、接口设计、文档与调试一体化工作台。桌面端基于 Electron + React + TypeScript，Windows、Linux amd64、Linux ARM64 与 macOS Apple Silicon (ARM64) 共用内置 Chromium，无需目标电脑另装 Node.js、Python、Java、WebView2 或 WebKitGTK。运行 Nginx 实例需单独安装对应系统和架构的 nginx。
 
-当前版本：**v3.1.2**。工具输入和结果默认只保存在内存中；偏好、收藏、主动保存的 API 项目、HTTP 请求集合、服务管理和项目中心配置按各自规则保存。局域网共享和远程主机连接、手动入口检测、启用的定时监控及显式发送的 HTTP 调试请求会使用网络，无遥测和远程字体。运行 JAR、npm 项目或解释器脚本时，请在目标主机安装对应的运行时。
+当前版本：**v3.1.3-rust.1**。工具输入和结果默认只保存在内存中；偏好、收藏、主动保存的 API 项目、HTTP 请求集合、服务管理和项目中心配置按各自规则保存。局域网共享和远程主机连接、手动入口检测、启用的定时监控及显式发送的 HTTP 调试请求会使用网络，无遥测和远程字体。运行 JAR、npm 项目或解释器脚本时，请在目标主机安装对应的运行时。
 
 ## 开始使用
 
-1. 根据系统选择安装包：Windows 使用 `DevKit_3.1.2_x64-setup.exe`；Linux amd64 / ARM64 使用对应架构的 `.deb`；macOS Apple Silicon (M 系列芯片) 使用 `DevKit_3.1.2_arm64.dmg`。发行合集目录为 `artifacts/release-3.1.2/`。
+1. 根据系统选择安装包：Windows 使用 `DevKit_3.1.3-rust.1_x64-setup.exe`；Linux amd64 / ARM64 使用对应架构的 `.deb`；macOS Apple Silicon (M 系列芯片) 使用 `DevKit_3.1.3-rust.1_arm64.dmg`。发行合集目录为 `artifacts/release-3.1.3-rust.1/`。
 2. 启动后在总览中搜索工具名称或用途，或按 `Ctrl/Cmd + K` 打开全局搜索。工具可载入示例、粘贴文本或导入本地文件，处理后复制、导出或继续送入其他工具。
 3. 需要管理开发、测试、生产入口时，打开侧栏的“项目中心”，添加项目与配置档案；其他电脑需要访问时，使用顶部工具栏的“局域网共享”统一开放模块和设置权限。
 4. 管理其他电脑时，在“共享栏目 → 局域网主机”保存 DevKit 共享或 SSH 连接，并勾选所需栏目。回到服务管理或 Nginx 配置，添加实例时选择本机或已保存的目标主机。浏览远程文件时可直接打开绝对目录，也可逐级浏览。在“局域网共享”开放“局域网主机”后，获准的访客可查看同一份主机清单，并按监控和日志权限查看对应主机的记录。
@@ -399,7 +399,7 @@ HTTPS 入口显示证书到期时间，可在 Webhook 设置中启用剩余 30 �
 
 ### 独立服务部署
 
-适合常驻主机：解压 `DevKit_ProjectCenter_3.1.2_node24.zip`，**服务端准备 Node.js 24+**，无需 `npm install`；浏览器客户端无需安装运行时。首次启动需提供口令。
+适合常驻主机：解压 `DevKit_ProjectCenter_3.1.3-rust.1_node24.zip`，**服务端准备 Node.js 24+**，无需 `npm install`；浏览器客户端无需安装运行时。首次启动需提供口令。
 
 Windows PowerShell：
 
@@ -468,6 +468,8 @@ DEVKIT_PROJECT_PASSWORD='替换为独立访问口令' DEVKIT_SHARE_PROJECTS=true
 
 `rust-build` 分支用于全项目 Rust 迁移。分支推送触发无窗口检查、前端构建以及共享服务的 HTTP 行为重放。当前对照版本为 3.1.2，桌面、独立服务和远端运行条件的验证进度见[迁移清单](https://github.com/suyh1/DevKit/blob/rust-build/rust/MAP.md)。
 
+本分支使用 `X.Y.Z-rust.N` 标签发布迁移预览。在 GitHub Releases 中选择标记为 **Pre-release** 的对应版本即可下载。桌面包内置 Electron 和所用的 Rust/Wasm 模块，独立项目中心 ZIP 需要主机已有 Node.js 24 或更高版本。
+
 Rust 界面迁移直接复用原版 CSS、字体顺序和图标。桌面和网页每个页面均需在相同窗口尺寸、主题和数据下核对。此前的手绘原生桌面仅供查阅迁移历史，分支工作流已停止分发该预览。分支中的桌面工作台已用 Rust/Wasm 处理 Base64、URL 和文本 SHA，首页共享快捷入口的内容及图标由 Rust 生成。完整桌面包的界面宿主及独立服务仍采用 3.1.2 的原版架构。
 
 桌面 VNC 和网页 VNC/RDP 的文本剪贴板已使用随包 Rust/Wasm 核对协议编码长度。分支的桌面打包工作流会独立构建 3.1.2 原版和当前代码，按平台保存默认首页的宽屏、窄屏、浅色和深色截图。下载对应平台的 `desktop-homepage-comparisons-*` 产物，即可查看原图、候选图和逐像素比较结果。
@@ -500,14 +502,14 @@ npm run desktop   # 构建后启动 Electron
 
 | 目标 | 命令 | 输出 |
 | --- | --- | --- |
-| Windows x64 安装包 | `npm run bundle:windows` | `artifacts/windows-x64/DevKit_3.1.2_x64-setup.exe` |
-| Linux amd64 安装包 | `npm run bundle:linux` | `artifacts/linux-x64/DevKit_3.1.2-1_amd64.deb` |
-| Linux ARM64 / 麒麟安装包 | `npm run bundle:linux:arm64` | `artifacts/linux-arm64/DevKit_3.1.2-1_arm64.deb` |
-| macOS Apple Silicon (ARM64) 安装包 | `npm run bundle:macos:arm64` | `artifacts/macos-arm64/DevKit_3.1.2_arm64.dmg` |
+| Windows x64 安装包 | `npm run bundle:windows` | `artifacts/windows-x64/DevKit_3.1.3-rust.1_x64-setup.exe` |
+| Linux amd64 安装包 | `npm run bundle:linux` | `artifacts/linux-x64/DevKit_3.1.3-rust.1-1_amd64.deb` |
+| Linux ARM64 / 麒麟安装包 | `npm run bundle:linux:arm64` | `artifacts/linux-arm64/DevKit_3.1.3-rust.1-1_arm64.deb` |
+| macOS Apple Silicon (ARM64) 安装包 | `npm run bundle:macos:arm64` | `artifacts/macos-arm64/DevKit_3.1.3-rust.1_arm64.dmg` |
 | 麒麟 ARM64（命令别名） | `npm run bundle:kylin` | `同 Linux ARM64` |
-| 当前系统解压版 | `npm run bundle:host` | `artifacts/release-3.1.2/DevKit-<platform>-<arch>/` |
-| 多平台安装包合集 | `npm run bundle:all` | `artifacts/release-3.1.2/` |
-| 独立项目中心服务 | `npm run bundle:project-server` | `artifacts/release-3.1.2/DevKit_ProjectCenter_3.1.2_node24.zip` |
+| 当前系统解压版 | `npm run bundle:host` | `artifacts/release-3.1.3-rust.1/DevKit-<platform>-<arch>/` |
+| 多平台安装包合集 | `npm run bundle:all` | `artifacts/release-3.1.3-rust.1/` |
+| 独立项目中心服务 | `npm run bundle:project-server` | `artifacts/release-3.1.3-rust.1/DevKit_ProjectCenter_3.1.3-rust.1_node24.zip` |
 
 `bundle:all` 依次制作全平台安装包并汇总 `SHA256SUMS`、`release.json` 和当前 README（跨平台正式发行由 GitHub Actions 在各自系统构建后再执行 `--collect-only` 汇总）；独立服务 ZIP 使用单独的打包命令。仅汇总已经构建的安装包可运行：
 

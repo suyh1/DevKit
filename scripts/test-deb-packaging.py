@@ -132,6 +132,11 @@ class DebPackagingTests(unittest.TestCase):
                     package = builder.build_package(runtime, '1.1.0', arch, root)
                     verifier.verify(package)
                 self.assertEqual(package.name, f'DevKit_1.1.0-1_{deb_arch}.deb')
+                with contextlib.redirect_stdout(io.StringIO()):
+                    preview = builder.build_package(runtime, '1.1.1-rust.1', arch, root)
+                self.assertEqual(preview.name, f'DevKit_1.1.1-rust.1-1_{deb_arch}.deb')
+                if shutil.which('dpkg-deb'):
+                    self.assertEqual(subprocess.check_output(['dpkg-deb', '-f', str(preview), 'Version'], text=True).strip(), '1.1.1~rust.1-1')
                 self.assertIn('"emptyRootExtraction": true', output.getvalue())
                 buffer = io.BytesIO()
                 with tarfile.open(fileobj=buffer, mode='w', format=tarfile.GNU_FORMAT) as archive:

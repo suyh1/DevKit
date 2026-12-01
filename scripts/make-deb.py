@@ -126,10 +126,11 @@ def build_package(runtime, version, arch, root):
     if arch not in ['arm64', 'x64']:
         raise ValueError('Unsupported architecture')
     deb_arch = 'arm64' if arch == 'arm64' else 'amd64'
-    if not re.fullmatch(r'\d+\.\d+\.\d+(?:-[1-9]\d*)?', version):
+    if not re.fullmatch(r'\d+\.\d+\.\d+(?:-(?:rust\.)?[1-9]\d*)?', version):
         raise ValueError('Invalid package version')
-    if '-' not in version:
+    if '-' not in version or '-rust.' in version:
         version += '-1'
+    control_version = version.replace('-rust.', '~rust.')
     destination = root / 'artifacts' / f'linux-{arch}'
     destination.mkdir(parents=True, exist_ok=True)
     report = runtime_report(runtime, arch)
@@ -143,7 +144,7 @@ def build_package(runtime, version, arch, root):
         'libxkbcommon0', 'libasound2', 'libpango-1.0-0', 'libcairo2', 'libglib2.0-0',
     ])
     control = '\n'.join([
-        'Package: devkit', f'Version: {version}', f'Architecture: {deb_arch}',
+        'Package: devkit', f'Version: {control_version}', f'Architecture: {deb_arch}',
         f'Maintainer: {author["name"]} <{author["email"]}>', 'Section: devel', 'Priority: optional',
         f'Installed-Size: {installed_kib}', f'Depends: {dependencies}',
         'Conflicts: devkit-kylin', 'Replaces: devkit-kylin',
