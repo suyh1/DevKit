@@ -23,11 +23,15 @@ function pixels(actual,expected) {
   const a=actual.image.toBitmap(), b=expected.image.toBitmap();
   if(!a.length||a.length!==b.length||a.length!==actual.width*actual.height*4)throw Error('Invalid framebuffer');
   let changed=0,above8=0,maxDelta=0,sum=0;
+  const examples=[];
   for(let i=0;i<a.length;i+=4){
     const delta=Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]),Math.abs(a[i+3]-b[i+3]));
+    if(delta && examples.length<8) examples.push({x:(i/4)%actual.width,y:Math.floor(i/4/actual.width),
+      actualRGBA:[a[i+2],a[i+1],a[i],a[i+3]],expectedRGBA:[b[i+2],b[i+1],b[i],b[i+3]]});
     changed+=delta>0;above8+=delta>8;maxDelta=Math.max(maxDelta,delta);sum+=delta;
   }
-  return {changedPixels:changed,pixelsAbove8:above8,pixels:a.length/4,maxChannelDelta:maxDelta,meanMaxChannelDelta:sum/(a.length/4)};
+  return {changedPixels:changed,pixelsAbove8:above8,pixels:a.length/4,maxChannelDelta:maxDelta,meanMaxChannelDelta:sum/(a.length/4),
+    ...(changed ? {examples} : {})};
 }
 
 const frame=image=>({...image.getSize(),image});
@@ -43,6 +47,42 @@ async function captureStill(web) {
     previous = current;
   }
   throw Error('Static homepage did not produce two identical consecutive framebuffers');
+}
+
+// Two ordinary capturePage calls can read the same cached raster. Repaint the whole
+// visible page from the same layout on each side before comparing independent frames.
+async function repaint(web) {
+  await web.executeJavaScript(`(() => {
+    const style = document.createElement('style');
+    style.id = 'devkit-reference-repaint';
+    style.textContent = ':root, :root * { visibility: hidden !important }';
+    document.head.append(style);
+  })()`);
+  let hidden;
+  try {
+    if (!await web.executeJavaScript("getComputedStyle(document.querySelector('.home-launch')).visibility === 'hidden'")) throw Error('Capture stylesheet did not invalidate the homepage');
+    hidden = (await captureStill(web)).toBitmap();
+  } finally {
+    await web.executeJavaScript("document.getElementById('devkit-reference-repaint').remove()");
+  }
+  if (!await web.executeJavaScript("getComputedStyle(document.querySelector('.home-launch')).visibility === 'visible'")) throw Error('Homepage visibility did not recover after invalidation');
+  const image = await captureStill(web);
+  if (hidden.equals(image.toBitmap())) throw Error('Capture did not repaint the visible page');
+  return image;
+}
+
+async function capturePainted(web, label) {
+  const initial = await captureStill(web);
+  const first = await repaint(web);
+  const second = await repaint(web);
+  const repeat = pixels(frame(second),frame(first));
+  if (repeat.changedPixels) {
+    await Promise.all([fs.writeFile(label+'-paint-1.png',first.toPNG()),fs.writeFile(label+'-paint-2.png',second.toPNG())]);
+    throw Error('Independent full paints differ: '+JSON.stringify(repeat));
+  }
+  const initialDelta = pixels(frame(second),frame(initial));
+  if (initialDelta.changedPixels) await fs.writeFile(label+'-initial.png',initial.toPNG());
+  return {image:second,initialDelta};
 }
 
 async function compareBaseline(shot,report) {
@@ -85,6 +125,7 @@ async function capture(win) {
   win.setMinimumSize(260,300);
   win.setContentSize(width,height);
   const wc=win.webContents;
+  wc.setBackgroundThrottling(false);
   if(width<800) {
     // Cold-mount the responsive renderer at the target width. The product constructor
     // starts at 1360px and may otherwise initialize its drawer from that first frame.
@@ -101,7 +142,8 @@ async function capture(win) {
   if (versionLabels[0] !== 'v' + source.displayVersion || !versionLabels[1]?.endsWith(' · DevKit ' + source.displayVersion)) {
     throw Error('Unexpected application version labels: ' + JSON.stringify(versionLabels));
   }
-  const shot=await captureStill(wc);
+  const painted=await capturePainted(wc,prefix);
+  const shot=painted.image;
   const {html,report} = await wc.executeJavaScript('('+snapshot.toString()+')()');
   if(!report.desktop||report.viewport.width!==width||report.viewport.height!==height||report.viewport.devicePixelRatio!==1||report.theme!==theme||(width<800&&!report.drawer.includes('drawer-closed'))) {
     throw Error('Unexpected desktop state: '+JSON.stringify([report.desktop,report.viewport,report.theme]));
@@ -109,6 +151,7 @@ async function capture(win) {
   await platformFonts(wc,report.elements);
   report.versions={electron:process.versions.electron,chromium:process.versions.chrome,platform:process.platform,arch:process.arch};
   report.source=source;
+  report.initialPaint=painted.initialDelta;
   report.distIndexSha256=hash(await fs.readFile(path.join(stage,'dist','index.html')));
   const png=shot.toPNG();
   report.pngSha256=hash(png);
@@ -128,13 +171,14 @@ async function capture(win) {
     await ready(offline.webContents,'document.fonts.status === "loaded" && !!document.querySelector("[data-reference-id]")');
     await wait(1100);
     const rects=await offline.webContents.executeJavaScript('Object.fromEntries([...document.querySelectorAll("[data-reference-id]")].map(e=>[e.dataset.referenceId,e.getBoundingClientRect().toJSON()]))');
-    const clone=await captureStill(offline.webContents);
+    const clonePaint=await capturePainted(offline.webContents,prefix+'-offline');
+    const clone=clonePaint.image;
     if(remote.length)throw Error('Offline resources differ: '+JSON.stringify(remote));
     const geometry=report.elements.map(({id,rect})=>({id,delta:Math.max(...['x','y','width','height'].map(k=>Math.abs(rect[k]-rects[id][k])))}));
-    report.offline={externalRequests:remote,...pixels(frame(shot),frame(clone)),
+    report.offline={externalRequests:remote,initialPaint:clonePaint.initialDelta,...pixels(frame(shot),frame(clone)),
       maxRectDelta:Math.max(...geometry.map(g=>g.delta)),changedRects:geometry.filter(g=>g.delta>0.01)};
     await fs.writeFile(prefix+'.json',JSON.stringify(report,null,2)+'\n');
-    if(report.offline.pixelsAbove8 || report.offline.maxRectDelta>0.01) await fs.writeFile(prefix+'-offline.png',clone.toPNG());
+    if(report.offline.changedPixels || report.offline.maxRectDelta>0.01) await fs.writeFile(prefix+'-offline.png',clone.toPNG());
     console.log(name,JSON.stringify({offline:report.offline,baselineComparison:report.baselineComparison}));
   } finally {offline.destroy();}
   const measureDeck = require('./deck-motion.cjs');
