@@ -466,6 +466,8 @@ DEVKIT_PROJECT_PASSWORD='替换为独立访问口令' DEVKIT_SHARE_PROJECTS=true
 
 ### GitHub 正式发行
 
+`rust-build` 分支用于全项目 Rust 迁移。分支推送触发无窗口检查、前端构建以及共享服务的 HTTP 行为重放。当前对照版本为 3.1.2，桌面、独立服务和远端运行条件的验证进度见[迁移清单](https://github.com/suyh1/DevKit/blob/rust-build/rust/MAP.md)。
+
 正式发行统一由 GitHub Actions 构建、校验和发布。提交并推送 `main` 上的版本更新后，推送与 `package.json` 版本一致的附注标签（例如 `1.23.0`）。[GitHub Actions](https://github.com/suyh1/DevKit/actions/workflows/build.yml)
 
 每次升版时，在 `docs/releases/<版本号>.md` 用中文写明使用者能看到的变化和新功能的入口，与版本号一起提交。推送标签前可用 `node scripts/generate-release-notes.mjs <标签>` 预览。GitHub Actions 从标签对应的提交读取这份说明，缺少文件或中文正文时会停止发布。Release 末尾附有与上一已发布正式版的完整变更对比链接。

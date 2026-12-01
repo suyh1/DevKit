@@ -1,0 +1,2 @@
+# Preserve exact HTTP response bytes across Windows and Unix checkouts.
+*.body -text

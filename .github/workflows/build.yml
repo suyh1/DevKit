@@ -2,7 +2,7 @@ name: Build and release DevKit
 
 on:
   push:
-    branches: [main]
+    branches: [main, rust-build]
     tags: ['[0-9]*', 'v[0-9]*']
   pull_request:
   workflow_dispatch:
@@ -55,6 +55,14 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts --no-audit
       - run: npm exec -- vite build
+      - name: Replay shared server baseline
+        if: github.ref_name == 'rust-build' || github.head_ref == 'rust-build'
+        env:
+          HOST: 127.0.0.1
+          DEVKIT_PROJECT_DATA: ${{ runner.temp }}/devkit-replay
+          DEVKIT_SHARE_PROJECTS: 'true'
+          DEVKIT_PROJECT_PASSWORD: devkit-fixture-only
+        run: npm exec --yes --package=rust-anything@5.1.0 -- rust-anything app replay .
       - uses: actions/upload-artifact@v4
         if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         with:

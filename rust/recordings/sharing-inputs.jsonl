@@ -1,0 +1,4 @@
+{"name":"public-session","method":"GET","path":"/api/sharing/session"}
+{"name":"legacy-public-session","method":"GET","path":"/api/projects/session"}
+{"name":"private-projects","method":"GET","path":"/api/projects/state"}
+{"name":"unknown-asset","method":"GET","path":"/missing-asset.txt"}
