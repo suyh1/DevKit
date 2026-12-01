@@ -1,6 +1,6 @@
 # 原版页面的 Blitz 渲染对照
 
-此独立检查器以单个离线 HTML 为输入。页面使用已捕获的原版 DOM、按原顺序内联的 CSS、SVG 及 data URL 资源。Blitz 解析 HTML 和 CSS，Vello CPU 以 DPR 1 绘制固定大小的 PNG。程序原样使用文档中的 `data-theme`，命令参数同时给媒体查询设置浅色或深色偏好。系统字体从运行检查的主机取得。
+此独立检查器以单个离线 HTML 为输入。页面使用已捕获的原版 DOM、按原顺序内联的 CSS、SVG 及 data URL 资源。Blitz 解析 HTML、计算样式与布局。绘制图层中含有颜色矩阵或分量传递滤镜时，检查器使用 Tiny-Skia；其余画面继续使用 Vello CPU。两种后端均以 DPR 1 绘制固定大小的 PNG。程序原样使用文档中的 `data-theme`，命令参数同时给媒体查询设置浅色或深色偏好。系统字体从运行检查的主机取得。
 
 在仓库根目录运行以下命令。构建需 Rust 工具链及供 Stylo 生成 CSS 属性表的 Python 3，设置 `PYTHON3` 可选择解释器路径。
 
@@ -23,11 +23,24 @@ Windows 上以相同的系统字体、窗口尺寸、DPR 和主题，对照原�
 
 本次首页验证未通过。两种宽度的外壳、顶栏和底栏位置与原版一致，文本框占位提示在 Blitz 截图中缺失，高度由 74px 变为 93.30px。390px 宽时，原版上下排列常用工具和共享栏目，Blitz 仍将它们并排显示。开启 Stylo 的 `:has()` 能正确解析工作区外边距规则，开启容器查询解析后，当前 Blitz 的容器尺寸查询方法仍直接返回空值。[Blitz 容器尺寸查询实现](https://github.com/DioxusLabs/blitz/blob/1c447cb07a60249eeed942f080e6985224ed61ac/packages/blitz-dom/src/stylo/dom.rs#L717-L724)
 
-深色首页的背景在 Blitz 中明显偏灰。即使开启 CPU 滤镜功能，其上游后端也不支持原版反色、色相旋转和饱和度换算所需的全部滤镜节点。PNG 与对应矩形清单由检查流程输出至 `artifacts/rust-ui-fidelity/`。[Vello CPU 的滤镜转换](https://github.com/DioxusLabs/anyrender/blob/92d2a9ea4f27075f840b6d36a42da8a1ffc1746f/crates/anyrender_vello_cpu/src/filters.rs)
+上表记录只使用 Vello CPU 时的基线。深色首页背景使用串联的反色、色相旋转和饱和度滤镜；Vello CPU 的适配层只能转换部分单节点滤镜。[Vello CPU 的滤镜转换](https://github.com/DioxusLabs/anyrender/blob/92d2a9ea4f27075f840b6d36a42da8a1ffc1746f/crates/anyrender_vello_cpu/src/filters.rs)
+
+## 深色背景的滤镜对照
+
+检查器读取完成层叠和布局后的绘制指令，根据可见图层所用的滤镜选择栅格化后端，再用该后端绘制原始图形。Tiny-Skia 可顺序执行颜色矩阵和分量传递，能处理原版背景中串联的三个滤镜。选择逻辑适用于其他页面和主题。单测在浅色视口绘制红色方块与黑色背景，核对反色和半透明滤镜叠加得到的青色像素、范围外背景和无滤镜的对照。可运行 `cargo test --locked --manifest-path rust/ui-render-check/Cargo.toml`。[Tiny-Skia 滤镜图执行器](https://github.com/DioxusLabs/anyrender/blob/5d59eaea58a09ed854512d9949c790df8489c29b/crates/anyrender_tiny_skia/src/image_filters/graph.rs)
+
+在同一 Windows 主机用相同的四份原版 HTML 与 Electron 截图逐像素比较。浅色两份 PNG 与 Vello 基线逐字节一致。深色画面的最大布局偏差和文本框高度维持原值；改进集中在背景颜色。
+
+| 画面 | 后端 | RGB 完全相同，前→后 | 明显色差，前→后 |
+| --- | --- | ---: | ---: |
+| 1080×720 浅色 | Vello CPU | 48.43%→48.43% | 9.64%→9.64% |
+| 1080×720 深色 | Tiny-Skia | 37.09%→45.24% | 35.17%→7.58% |
+| 390×720 浅色 | Vello CPU | 24.31%→24.31% | 25.40%→25.40% |
+| 390×720 深色 | Tiny-Skia | 20.24%→27.46% | 39.30%→22.83% |
 
 ## 依赖边界
 
-依赖由本目录的 Cargo.lock 锁定。采用 crates.io 的 Blitz 0.3.0-beta.6、Stylo 0.24、AnyRender 0.15 和 Vello CPU 0.19，使用 Rust 的 PNG/WebP 解码、WOFF 支持、中文分词及字体整形。平台字体发现依赖 Windows DirectWrite、macOS CoreText、Linux Fontconfig。Windows 本机默认 MSVC 开发构建的导入表另含系统 DLL、UCRT、VCRUNTIME140.dll。检查器不随 DevKit 成品分发。
+依赖由本目录的 Cargo.lock 锁定。采用 crates.io 的 Blitz 0.3.0-beta.6、Stylo 0.24、AnyRender 0.15、Vello CPU 0.19 和 `anyrender_tiny_skia` 0.1.1。后者使用 Rust 的 `tiny-skia` 0.12 软件栅格化。PNG/WebP 解码、WOFF 支持、中文分词及字体整形仍使用原有 Rust 依赖。平台字体发现依赖 Windows DirectWrite、macOS CoreText、Linux Fontconfig。Windows 本机默认 MSVC 开发构建的导入表另含系统 DLL、UCRT、VCRUNTIME140.dll。检查器不随 DevKit 成品分发。
 
 本次实测针对 Windows 离线静态首页。页面交互、输入法、辅助功能和另外三个发布目标仍需要各自的验证。
 

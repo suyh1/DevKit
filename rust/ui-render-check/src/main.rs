@@ -1,4 +1,7 @@
+use anyrender::filters::FilterEffect;
+use anyrender::recording::{RenderCommand, Scene};
 use anyrender::render_to_buffer;
+use anyrender_tiny_skia::TinySkiaImageRenderer;
 use anyrender_vello_cpu::VelloCpuImageRenderer;
 use blitz_dom::DocumentConfig;
 use blitz_html::HtmlDocument;
@@ -37,6 +40,48 @@ impl NetProvider for EmbeddedResources {
             }
         }
         self.delivered.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+fn uses_color_filters(document: &mut HtmlDocument, width: u32, height: u32) -> bool {
+    // Inspect the visible paint commands after the cascade, including pseudo-elements.
+    // Render the original shapes afterwards: Scene records shape primitives as paths.
+    let mut probe = Scene::new();
+    paint_scene(&mut probe, document, 1.0, width, height, 0, 0);
+    probe.commands.iter().any(|command| {
+        let RenderCommand::PushLayer(layer) = command else {
+            return false;
+        };
+        layer.filter.as_ref().is_some_and(|filter| {
+            filter.nodes().iter().any(|node| {
+                matches!(
+                    node.effect,
+                    FilterEffect::ColorMatrix(_) | FilterEffect::ComponentTransfer(_)
+                )
+            })
+        })
+    })
+}
+
+fn render(document: &mut HtmlDocument, width: u32, height: u32) -> (&'static str, Vec<u8>) {
+    if uses_color_filters(document, width, height) {
+        (
+            "Tiny-Skia",
+            render_to_buffer::<TinySkiaImageRenderer, _>(
+                |scene| paint_scene(scene, document, 1.0, width, height, 0, 0),
+                width,
+                height,
+            ),
+        )
+    } else {
+        (
+            "Vello CPU",
+            render_to_buffer::<VelloCpuImageRenderer, _>(
+                |scene| paint_scene(scene, document, 1.0, width, height, 0, 0),
+                width,
+                height,
+            ),
+        )
     }
 }
 
@@ -107,11 +152,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
         }
     }
-    let rgba = render_to_buffer::<VelloCpuImageRenderer, _>(
-        |scene| paint_scene(scene, &mut document, 1.0, width, height, 0, 0),
-        width,
-        height,
-    );
+    let (backend, rgba) = render(&mut document, width, height);
     let mut png = png::Encoder::new(BufWriter::new(fs::File::create(output)?), width, height);
     png.set_color(png::ColorType::Rgba);
     png.set_depth(png::BitDepth::Eight);
@@ -119,8 +160,47 @@ fn main() -> Result<(), Box<dyn Error>> {
     writer.write_image_data(&rgba)?;
     writer.finish()?;
     println!(
-        "Rendered {width}×{height} at DPR 1, {theme}, {} embedded resource requests",
+        "Rendered {width}×{height} at DPR 1, {theme}, {backend}, {} embedded resource requests",
         embedded.delivered.load(Ordering::Relaxed)
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn visible_css_filter_chain_applies_to_the_element_colour() {
+        for (class, expected_backend, expected_rgb) in [
+            ("", "Vello CPU", [255, 0, 0]),
+            ("filtered", "Tiny-Skia", [0, 128, 128]),
+        ] {
+            // An unrelated class and arbitrary solid colours exercise the engine independently
+            // of DevKit's theme, background image and captured homepage.
+            let html = format!(
+                r#"<!doctype html><style>
+                body {{ margin: 0; background: black }}
+                div {{ width: 24px; height: 24px; background: red }}
+                .filtered {{ filter: invert(1) opacity(.5) }}
+            </style><div class="{class}"></div>"#
+            );
+            let mut document = HtmlDocument::from_html(
+                &html,
+                DocumentConfig {
+                    viewport: Some(Viewport::new(32, 32, 1.0, ColorScheme::Light)),
+                    ..Default::default()
+                },
+            );
+            document.resolve(0.0);
+            let (backend, rgba) = render(&mut document, 32, 32);
+            assert_eq!(backend, expected_backend);
+            let pixel = &rgba[(12 * 32 + 12) * 4..][..4];
+            for (channel, target) in pixel.iter().zip(expected_rgb) {
+                assert!(channel.abs_diff(target) <= 1, "{backend}: {pixel:?}");
+            }
+            assert_eq!(pixel[3], 255);
+            assert_eq!(&rgba[(28 * 32 + 28) * 4..][..4], &[0, 0, 0, 255]);
+        }
+    }
 }

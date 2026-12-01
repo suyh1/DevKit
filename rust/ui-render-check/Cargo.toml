@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 anyrender = "0.15"
+anyrender_tiny_skia = { version = "=0.1.1", default-features = false }
 anyrender_vello_cpu = { version = "0.19", default-features = false, features = ["filters"] }
 blitz-dom = { version = "=0.3.0-beta.6", default-features = false, features = ["svg", "woff", "system-fonts", "complex-scripts"] }
 blitz-html = { version = "=0.3.0-beta.6", default-features = false }
