@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decodeDib, encodeDib } from './vnc-bitmap';
-import { checkText } from './clipboard-formats';
+import { checkText } from './wasm/session-clipboard';
+import { checkText as originalCheckText, gatewayTextLimit } from './clipboard-formats';
 
 describe('VNC clipboard bitmap', () => {
   it('preserves BGRA channel order, orientation and alpha', () => {
@@ -28,4 +29,18 @@ it('checks both gateway encodings, including their terminators', () => {
   expect(checkText('a'.repeat(262143), 'web-vnc')).toBe('');
   expect(checkText('a'.repeat(4194304), 'desktop-vnc')).toBe('');
   expect(checkText('a'.repeat(4194305), 'desktop-vnc')).toContain('4 MiB');
+});
+
+it('matches clipboard limits for raw UTF-16, including the first failing encoding', () => {
+  for (const character of ['界', '\ud800', '\udfff']) {
+    const exact = character.repeat((gatewayTextLimit - 1) / 3);
+    for (const text of [exact, exact + '\0']) {
+      for (const protocol of ['desktop-vnc', 'web-vnc', 'web-rdp'] as const) {
+        expect(checkText(text, protocol)).toBe(originalCheckText(text, protocol));
+      }
+    }
+  }
+  for (const text of ['', 'A\0😀\ud800', 'a'.repeat(gatewayTextLimit) + '😀']) {
+    expect(checkText(text, 'web-rdp')).toBe(originalCheckText(text, 'web-rdp'));
+  }
 });

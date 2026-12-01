@@ -1,6 +1,7 @@
 import { lanRequest } from './lan-api';
 
-import { checkText, type ClipboardProtocol } from './clipboard-formats';
+import type { ClipboardProtocol } from './clipboard-formats';
+import { checkText } from './wasm/session-clipboard';
 
 type PasteContent = { kind: 'text'; text: string } | { kind: 'files'; files?: File[] } | { kind: 'png'; bytes: ArrayBuffer };
 

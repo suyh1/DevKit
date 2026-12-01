@@ -1,0 +1,12 @@
+[package]
+name = "devkit-clipboard-binding"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+devkit-clipboard-formats = { path = "../clipboard-formats-rs/native" }
+wasm-bindgen = "=0.2.130"

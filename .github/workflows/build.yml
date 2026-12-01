@@ -164,18 +164,30 @@ jobs:
       - name: Compare the shipped WebAssembly worker with the original Chromium behavior
         if: runner.os == 'Windows' && github.ref_name == 'rust-build'
         run: node rust/text-tools/record.cjs --verify
-      - name: Compare full desktop homepage against the original in both themes and sizes
+      - name: Verify clipboard limits through session controls and keyboard input
         if: runner.os == 'Windows' && github.ref_name == 'rust-build'
+        run: node rust/clipboard-binding/dev/check.cjs
+      - name: Prepare virtual display and Chinese system fonts for Linux screenshot comparisons
+        if: runner.os == 'Linux' && github.ref_name == 'rust-build'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb xauth fonts-noto-cjk
+      - name: Compare full desktop homepage against the original in both themes and sizes
+        if: github.ref_name == 'rust-build'
         shell: bash
         run: |
           git fetch --no-tags --depth=1 origin 617a1cc00e2e55df90928993c3e7333c575fe8ce
-          node rust/ui-reference/capture.mjs
-          node rust/ui-reference/capture.mjs --candidate
+          display=()
+          if [[ "$RUNNER_OS" == "Linux" ]]; then
+            display=(xvfb-run -a -s "-screen 0 1440x900x24")
+          fi
+          "${display[@]}" node rust/ui-reference/capture.mjs
+          "${display[@]}" node rust/ui-reference/capture.mjs --candidate
       - name: Upload desktop homepage comparisons
-        if: always() && runner.os == 'Windows' && github.ref_name == 'rust-build'
+        if: always() && github.ref_name == 'rust-build'
         uses: actions/upload-artifact@v4
         with:
-          name: desktop-homepage-comparisons
+          name: desktop-homepage-comparisons-${{ matrix.artifact }}
           path: |
             artifacts/rust-ui-fidelity/*.png
             artifacts/rust-ui-fidelity/*.json

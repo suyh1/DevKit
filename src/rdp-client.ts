@@ -1,6 +1,7 @@
 import Guacamole from './vendor/guacamole.js';
 import { bindRemoteClipboard, copyScreen, downloadBlob } from './remote-clipboard';
-import { checkText, gatewayTextLimit, transferLimit } from './clipboard-formats';
+import { gatewayTextLimit, transferLimit } from './clipboard-formats';
+import { checkText } from './wasm/session-clipboard';
 import { remoteRequest, remoteResponse } from './workspace-remote';
 
 export type RdpCredentials = { username: string; password: string; domain: string; trustCertificate: boolean };

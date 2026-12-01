@@ -291,6 +291,8 @@ DEVKIT_PROJECT_PASSWORD='替换为独立访问口令' DEVKIT_SHARE_PROJECTS=true
 
 Rust 界面迁移直接复用原版 CSS、字体顺序和图标。桌面和网页每个页面均需在相同窗口尺寸、主题和数据下核对。此前的手绘原生桌面仅供查阅迁移历史，分支工作流已停止分发该预览。分支中的桌面工作台已用 Rust/Wasm 处理 Base64、URL 和文本 SHA，首页共享快捷入口的内容及图标由 Rust 生成。完整桌面包的界面宿主及独立服务仍采用 3.1.2 的原版架构。
 
+桌面 VNC 和网页 VNC/RDP 的文本剪贴板已使用随包 Rust/Wasm 核对协议编码长度。分支的桌面打包工作流会独立构建 3.1.2 原版和当前代码，按平台保存默认首页的宽屏、窄屏、浅色和深色截图。下载对应平台的 `desktop-homepage-comparisons-*` 产物，即可查看原图、候选图和逐像素比较结果。
+
 正式发行统一由 GitHub Actions 构建、校验和发布。提交并推送 `main` 上的版本更新后，推送与 `package.json` 版本一致的附注标签（例如 `1.23.0`）。[GitHub Actions](https://github.com/suyh1/DevKit/actions/workflows/build.yml)
 
 每次升版时，在 `docs/releases/<版本号>.md` 用中文写明使用者能看到的变化和新功能的入口，与版本号一起提交。推送标签前可用 `node scripts/generate-release-notes.mjs <标签>` 预览。GitHub Actions 从标签对应的提交读取这份说明，缺少文件或中文正文时会停止发布。Release 末尾附有与上一已发布正式版的完整变更对比链接。

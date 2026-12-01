@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { copyText } from './motion-primitives';
-import { checkText, type ClipboardProtocol } from './clipboard-formats';
+import type { ClipboardProtocol } from './clipboard-formats';
+import { checkText } from './wasm/session-clipboard';
 import { readSessionClipboard } from './remote-clipboard';
 
 export default function SessionClipboard({ remote, send, readOnly = false, protocol }: {

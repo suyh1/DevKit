@@ -4,7 +4,7 @@
 
 共享服务的开发验证入口在 [app](app)。运行记录和重放时每个进程分别设置全新的 `DEVKIT_PROJECT_DATA`，避免前一次运行留下的配置锁影响新实例。Windows 原生可执行文件名为 `start.exe`，Unix 为 `start`。[最近一次本机记录](app-cases/replay-report.md)显示仍由旧版处理的请求比例。
 
-[经纬度配置](geo-config-rs)与[剪贴板长度校验](clipboard-formats-rs)已形成原生库。接入工作台及会话界面后，须用真实用户入口验证选项恢复、缓存命中和超限提示。
+[经纬度配置](geo-config-rs)已有原生库，工作台的选项恢复和缓存仍使用原版。桌面和网页会话的文本剪贴板已接入 [Rust/Wasm 长度校验](clipboard-binding)。离线 Electron 用真实面板和 Ctrl+V 检查超限提示，发送端使用本地测试替身。
 
 用户要求逐屏复用原版排版、CSS、字体和图标。[原生手绘桌面试验](desktop)已退出分支打包工作流。历史四平台编译和 X11 输入对照记录在 [Actions](https://github.com/suyh1/DevKit/actions/runs/46589263610)。
 

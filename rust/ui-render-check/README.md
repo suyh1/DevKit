@@ -30,3 +30,32 @@ Windows 上以相同的系统字体、窗口尺寸、DPR 和主题，对照原�
 依赖由本目录的 Cargo.lock 锁定。采用 crates.io 的 Blitz 0.3.0-beta.6、Stylo 0.24、AnyRender 0.15 和 Vello CPU 0.19，使用 Rust 的 PNG/WebP 解码、WOFF 支持、中文分词及字体整形。平台字体发现依赖 Windows DirectWrite、macOS CoreText、Linux Fontconfig。Windows 本机默认 MSVC 开发构建的导入表另含系统 DLL、UCRT、VCRUNTIME140.dll。检查器不随 DevKit 成品分发。
 
 本次实测针对 Windows 离线静态首页。页面交互、输入法、辅助功能和另外三个发布目标仍需要各自的验证。
+
+## 容器查询修复实验
+
+对同版本发布源码的临时副本做了两轮实验，保存原应用的 CSS、DOM、字体和图片输入。第一轮让 Blitz 向 Stylo 返回 Taffy 布局得到的内容盒尺寸，排除内边距、边框及滚动条；尺寸变化后重新匹配容器后代的规则并布局。四组输出与未修改的 Blitz 逐像素相同。检查 Stylo 的 Servo 分支后发现，`@container` 语法、`cqi` 等六个容器长度单位和 `container` 简写还受到 Gecko 专用编译条件限制。[规则解析](https://github.com/servo/stylo/blob/32359dc3f17780ee269980cb7a3a7f8597a1dc0e/style/stylesheets/rule_parser.rs) · [长度单位](https://github.com/servo/stylo/blob/32359dc3f17780ee269980cb7a3a7f8597a1dc0e/style/values/specified/length.rs#L189-L196) · [简写声明](https://github.com/servo/stylo/blob/32359dc3f17780ee269980cb7a3a7f8597a1dc0e/style/properties/shorthands.toml#L211-L214)
+
+第二轮同时允许 Servo 按已有偏好解析上述语法。下表以原版 Electron 为基准，对比未修改的 Blitz 和临时修改后的 Blitz。明显色差的通道阈值仍为 16。
+
+| 画面 | 1px 内矩形数量，前→后 | 最大矩形分量差，前→后 | 明显色差像素，前→后 |
+| --- | ---: | ---: | ---: |
+| 1080×720 浅色 | 13→11 / 33 | 23.03→22.30px | 9.64%→7.94% |
+| 1080×720 深色 | 13→11 / 33 | 23.03→22.30px | 35.17%→34.68% |
+| 390×720 浅色 | 8→9 / 31 | 189.88→22.30px | 25.40%→14.05% |
+| 390×720 深色 | 8→9 / 31 | 189.88→22.30px | 39.30%→30.93% |
+
+390px 的工具与共享栏目恢复上下排列，内容区的水平起点和“浏览工具库”按钮矩形与原版对齐。仍有文本框占位、固有高度、文字尺寸与深色滤镜差异。四组实验截图使用 `artifacts/rust-ui-fidelity/container-trial-*.png`，对应几何结果使用同名 TSV。
+
+另在同一份 DOM 上依次调整 800→1200→800px 宽度。一个内容宽度为 60%、含内边距与边框的外层容器，其 `50cqi` 子项实测为 240→360→240px；命名内层容器的 300px 查询断点也随之正确切换。但以下独立样例显示，临时方案遇到固有尺寸布局会持续振荡：
+
+```html
+<!doctype html>
+<style>
+  #box { display: inline-grid; container-type: inline-size; }
+  #child { width: 280px; }
+  @container (width > 100px) { #child { width: 20px; } }
+</style>
+<div id="box"><div id="child">hello</div></div>
+```
+
+把样例另存为 HTML 后，按前述命令传入 `'#box' '#child'` 即可输出矩形。Electron 的容器宽度是 0px，子项宽度是 280px。临时修复中的容器依次量出 280、20、280、20px，直至 16 次的实验保护上限。Taffy 0.16.1 在样式定义中明确注明仍缺少尺寸与行内尺寸包含。这是布局算法的一部分，继续重排或增加迭代次数都不能提供 CSS 要求的隔离。此次实验未引入临时引擎补丁或变更产品依赖。[Taffy 的包含行为](https://github.com/DioxusLabs/taffy/blob/d0ab9cf7344d702d2d24774d31e5237bde989c14/src/style/mod.rs#L524-L536)
