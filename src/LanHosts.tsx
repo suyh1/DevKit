@@ -63,7 +63,7 @@ function HostEditor({ active, host, seed, hosts, close, save, canConnect, busy, 
   const share = draft.mode === 'share', management = share || draft.mode === 'ssh';
   const ProtocolIcon = protocolIcon[draft.mode];
   const sameIdentity = !!host && host.mode === draft.mode && host.address === draft.address.trim() &&
-    (ftp ? host.user === (draft.user.trim() || 'anonymous') && host.port === draft.port && host.ftpSecurity === draft.ftpSecurity : ssh ? host.user === draft.user.trim() && host.port === draft.port && host.auth === draft.auth && host.keyPath === draft.keyPath && host.jumpHostId === draft.jumpHostId : (host.visitor || '') === (draft.visitor || '').trim());
+    (vnc ? host.port === draft.port : ftp ? host.user === (draft.user.trim() || 'anonymous') && host.port === draft.port && host.ftpSecurity === draft.ftpSecurity : ssh ? host.user === draft.user.trim() && host.port === draft.port && host.auth === draft.auth && host.keyPath === draft.keyPath && host.jumpHostId === draft.jumpHostId : (host.visitor || '') === (draft.visitor || '').trim());
   const savedKey = sameIdentity && !!host?.hasStoredKey && !draft.clearKey;
   const customKey = ssh && draft.auth === 'key' && (!!draft.keyPath || !!draft.privateKey || savedKey);
   const hasCredential = sameIdentity && !!host?.hasPassword && !draft.privateKey && !draft.clearKey;
@@ -109,7 +109,7 @@ function HostEditor({ active, host, seed, hosts, close, save, canConnect, busy, 
 
         {vnc && !vncTarget && draft.port > 0 && draft.port < 100 && <p className="lan-note">当前将连接 TCP 端口 {draft.port}。如果系统客户端填写的是显示号 :{draft.port}，<button type="button" className="text-button" onClick={() => patch({ port: defaultPort.vnc + draft.port })}>改用端口 {defaultPort.vnc + draft.port}</button>。</p>}
         <SessionProtocolFields draft={draft} patch={patch} />
-        {(ssh || share || ftp) && <fieldset className="lan-host-section">
+        {(ssh || share || ftp || vnc && !portal) && <fieldset className="lan-host-section">
           <legend>登录凭据</legend>
           <div className="lan-host-fields">
             {share && <label className="lan-field"><span>访客名称（选填）</span><TextInput autoComplete="off" value={draft.visitor || ''} maxLength={48} onChange={event => patch({ visitor: event.target.value })} /></label>}
@@ -142,7 +142,7 @@ function HostEditor({ active, host, seed, hosts, close, save, canConnect, busy, 
               {keyError && <small role="alert">{keyError}</small>}
             </div>}
             {(!ssh || draft.auth === 'password' || customKey) && <div className="lan-password-row">
-              <label className="lan-field"><span>{customKey ? '私钥解锁口令（选填）' : ssh ? 'SSH 密码' : ftp ? 'FTP 密码' : '目标共享口令'}</span><span className="lan-password">
+              <label className="lan-field"><span>{customKey ? '私钥解锁口令（选填）' : ssh ? 'SSH 密码' : ftp ? 'FTP 密码' : vnc ? 'VNC 密码（选填）' : '目标共享口令'}</span><span className="lan-password">
                 <TextInput type={revealed ? 'text' : 'password'} autoComplete="new-password" spellCheck={false} value={draft.password} maxLength={share ? 128 : 4096}
                   onChange={event => patch({ password: event.target.value, clearPassword: false })} placeholder={hasCredential && !draft.clearPassword ? '已保存，留空沿用' : undefined} />
               </span></label>
@@ -518,7 +518,7 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
         </div> : <div className="lan-terminal-empty"><Monitor size={24} aria-hidden="true" /><div><h2>远程会话</h2><p>双击主机打开会话，或使用行末菜单。</p></div></div>}
         {tabs.map(tab => <div key={tab.id} id={`lan-tab-${tab.id}`} role="tabpanel" aria-label={tab.host.name} hidden={selected !== tab.id}>
           <Suspense fallback={<Skeleton kind="editor" label="正在加载会话…" />}>
-            {tab.host.mode === 'vnc' && allowed('rdp') && <VncSession id={tab.host.id} portal={portal} />}
+            {tab.host.mode === 'vnc' && allowed('rdp') && <VncSession id={tab.host.id} portal={portal} onHostsChanged={setHosts} />}
             {['ftp','sftp'].includes(tab.host.mode) && allowed('files') && <SftpSession label={protocolName[tab.host.mode]} id={tab.host.id} portal={portal} />}
             {['ssh','telnet','serial'].includes(tab.host.mode) && allowed('terminal') && <SshTerminal id={tab.host.id} active={active && selected === tab.id} allowFiles={tab.host.mode === 'ssh' && allowed('files')} portal={portal} />}
           </Suspense>

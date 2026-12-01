@@ -50,7 +50,7 @@ export default function RemoteDesktop({ host, close, direct }: { host: LanHost; 
       }, { resizeDesktop: !vnc, terminalShortcuts: () => vnc && terminal.current, onConnect: () => setPhase('connected'), onError: message => {
         session.current = null;
         resetScreen(); setError(message); setPhase('idle');
-      }, onDrive: setDrive, onClipboard: setRemote, onNotice: setNotice });
+      }, onDrive: setDrive, onClipboard: text => { if (!vnc) setRemote(text); }, onNotice: setNotice });
       password.value = '';
     }}>
       {error && <p className="pc-error" role="alert">{error}</p>}
@@ -80,7 +80,7 @@ export default function RemoteDesktop({ host, close, direct }: { host: LanHost; 
         <button type="button" className="text-button" disabled={phase !== 'connected'} onClick={() => session.current?.secureAttention()}>发送 Ctrl+Alt+Del</button>
         <button type="button" className="secondary-button" onClick={disconnect}>断开连接</button>
       </div></div>
-      {phase === 'connected' && <SessionClipboard protocol={vnc ? "web-vnc" : "web-rdp"} remote={remote} send={text => session.current?.paste(text)} />}
+      {!vnc && phase === 'connected' && <SessionClipboard protocol="web-rdp" remote={remote} send={text => session.current?.paste(text)} />}
       <div className="lan-rdp-viewport" ref={viewport} />
     </section>
   </Modal>;

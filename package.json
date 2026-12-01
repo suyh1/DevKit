@@ -97,6 +97,7 @@
     "markdown-it": "14.3.3",
     "mermaid": "^12.3.0",
     "node-diff3": "^4.0.0",
+    "pako": "1.0.11",
     "pixelmatch": "^8.0.0",
     "prettier": "^3.9.10",
     "protobufjs": "^8.8.1",

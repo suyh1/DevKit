@@ -33,7 +33,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
   const desktopSession = randomUUID();
   let terminalGeneration = 0, openingTerminals = 0, scan, closed = false;
   const find = id => store.list().find(item => item.id === id);
-  const vnc = createVncSockets(find);
+  const vnc = createVncSockets(find, store);
   function sameSshHost(host) {
     const current = find(host.id);
     return current?.mode === host.mode && ['ssh', 'sftp'].includes(host.mode) && ['address', 'port', 'user', 'platform', 'fingerprint', 'auth', 'keyPath', 'secret', 'encryptedKey', 'explicitKeyOnly', 'jumpHostId'].every(key => current[key] === host[key]);

@@ -1,4 +1,4 @@
-import { deflateSync } from 'node:zlib';
+import { constants, deflateSync, inflateSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 type RawWebsock = {
@@ -72,9 +72,6 @@ function makeHarness() {
   rfb._sock = sock;
   rfb._viewOnly = false;
   rfb._rfbConnectionState = 'connected';
-  rfb._clipboardServerCapabilitiesFormats = {};
-  rfb._clipboardServerCapabilitiesActions = {};
-  rfb._unsolicitedSize = {};
   rfb.dispatchEvent = (event: CustomEvent) => { events.push({ type: event.type, detail: event.detail }); return true; };
   rfb._fail = (details: string) => { fails.push(details); return false; };
 
@@ -145,6 +142,42 @@ describe('ClipboardRFB protocol hardening', () => {
     pushServerMessage(extendedCut((1 << 27) | 9));
     expect(sent).toHaveLength(1);
     expect(new DataView(sent[0].buffer, sent[0].byteOffset, sent[0].byteLength).getUint32(8)).toBe((1 << 25) | 1);
+  });
+
+  it('pastes to a LibVNCServer 0.9.14 push-only peer and accepts its reverse notification', () => {
+    const { rfb, sent, pushServerMessage } = makeHarness();
+    // Actual server CAPS: text, 1 MiB, Request/Peek/Provide, no Notify.
+    pushServerMessage(extendedCut(0x17000001, Uint8Array.of(0, 16, 0, 0)));
+    const caps = Buffer.from(sent.shift()!);
+    expect(caps.readUInt32BE(8)).toBe(0x1f000001);
+    rfb.clipboardPasteFrom('剪贴板🙂\n第二行');
+    const frame = Buffer.from(sent.shift()!);
+    expect(frame[0]).toBe(6);
+    expect(frame.readInt32BE(4)).toBe(8 - frame.length);
+    expect(frame.readUInt32BE(8)).toBe(0x10000001);
+    const compressed = frame.subarray(12);
+    // 0.9.14 closes the socket on Z_STREAM_END. A normal round-trip test
+    // accepts finished streams and would miss the actual disconnect.
+    expect(() => inflateSync(compressed)).toThrow();
+    const block = inflateSync(compressed, { finishFlush: constants.Z_SYNC_FLUSH });
+    expect(block.readUInt32BE(0)).toBe(block.length - 4);
+    expect(block.subarray(4).toString()).toBe('剪贴板🙂\r\n第二行\0');
+    expect(() => rfb.clipboardPasteFrom('x'.repeat(1024 * 1024))).toThrow(/上限/);
+    expect(sent).toHaveLength(0);
+    pushServerMessage(extendedCut(0x08000001));
+    expect(Buffer.from(sent.shift()!).readUInt32BE(8)).toBe(0x02000001);
+  });
+
+  it('retains a text offer until a pull-based peer asks for it', () => {
+    const { rfb, sent, pushServerMessage } = makeHarness();
+    pushServerMessage(extendedCut(0x1f000001, new Uint8Array(4)));
+    sent.length = 0;
+    rfb.clipboardPasteFrom('下拉读取');
+    expect(sent).toHaveLength(1);
+    expect(Buffer.from(sent.shift()!).readUInt32BE(8)).toBe(0x08000001);
+    pushServerMessage(extendedCut(0x02000001));
+    const frame = Buffer.from(sent.shift()!);
+    expect(inflateSync(frame.subarray(12), { finishFlush: constants.Z_SYNC_FLUSH }).subarray(4).toString()).toBe('下拉读取\0');
   });
 
   it('accepts CAPS without PROVIDE and extracts TEXT from multi-format PROVIDE without disconnecting', () => {

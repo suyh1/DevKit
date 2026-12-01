@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { createServer } = require('node:net');
 const { once } = require('node:events');
-const { deflateSync, inflateSync } = require('node:zlib');
+const { constants, deflateSync, inflateSync } = require('node:zlib');
 const { clipboard, ClipboardItem, nativeImage } = require('electron');
 const { preserveClipboard, pressClipboardKey } = require('./remote-clipboard-smoke.cjs');
 
@@ -15,7 +15,7 @@ function extendedCut(flags, body = Buffer.alloc(0)) {
 module.exports = async function checkVncSession(window, waitFor) {
   const wait = expression => waitFor('Boolean(' + expression + ')');
   const sockets = new Set(), keys = [], pasted = [];
-  let connections = 0;
+  let connections = 0, rejectPassword = false;
   const longText = 'long-line '.repeat(64000), selection = 'selected-remote'.repeat(4000);
   const applications = [], terminalChords = [];
   let offeredDib, remoteDib, bitmapPaste = false, supportsDib = false;
@@ -41,7 +41,14 @@ module.exports = async function checkVncSession(window, waitFor) {
         buffer = buffer.subarray(size);
         if (step === 0) socket.write(Buffer.from([1, 2]));
         else if (step === 1) socket.write(Buffer.alloc(16, 42));
-        else if (step === 2) socket.write(Buffer.alloc(4));
+        else if (step === 2 && rejectPassword) {
+          rejectPassword = false;
+          const reason = Buffer.from('Password changed');
+          const error = Buffer.alloc(8);
+          error.writeUInt32BE(1); error.writeUInt32BE(reason.length, 4);
+          socket.end(Buffer.concat([error, reason]));
+          return;
+        } else if (step === 2) socket.write(Buffer.alloc(4));
         else if (step === 3) {
           const init = Buffer.alloc(24);
           init.writeUInt16BE(64); init.writeUInt16BE(48, 2);
@@ -71,7 +78,7 @@ module.exports = async function checkVncSession(window, waitFor) {
           const flags = data.readUInt32BE(8);
           if (flags & (1 << 24)) supportsDib = !!(flags & 8);
           else if (flags === imageNotify) socket.write(extendedCut(imageRequest));
-          else if (flags === imageProvide) offeredDib = inflateSync(data.subarray(12));
+          else if (flags === imageProvide) offeredDib = inflateSync(data.subarray(12), { finishFlush: constants.Z_SYNC_FLUSH });
           else if (flags === imageRequest && remoteDib) socket.write(extendedCut(imageProvide, deflateSync(remoteDib)));
         } else if (type === 6) { clipboardText = data.subarray(8).toString(); pasted.push(clipboardText); }
         step++;
@@ -86,11 +93,15 @@ module.exports = async function checkVncSession(window, waitFor) {
     await wait(target + ' && !' + target + '.disabled');
     await js(target + '.click()');
   }
-  const submitPassword = async () => {
-    await wait('document.querySelector(".lan-vnc-login input[name=password]")');
-    await js('document.querySelector(".lan-vnc-login input").value = "fixture"; document.querySelector(".lan-vnc-login").requestSubmit()');
+  const waitConnected = async () => {
     await wait('document.querySelector(".lan-vnc-session [role=status]")?.textContent === "VNC 已连接"');
     await wait('document.querySelector(".lan-vnc-screen canvas")?.getContext("2d").getImageData(0,0,1,1).data[0] === 220');
+  };
+  const submitPassword = async (remember = false) => {
+    await wait('document.querySelector(".lan-vnc-login input[name=password]")');
+    if (remember) await js('document.querySelector(".lan-vnc-login input[name=remember]").click()');
+    await js('document.querySelector(".lan-vnc-login input").value = "fixture"; document.querySelector(".lan-vnc-login").requestSubmit()');
+    await waitConnected();
   };
   try {
     const port = server.address().port;
@@ -111,14 +122,9 @@ module.exports = async function checkVncSession(window, waitFor) {
       text: longText, selection,
       pasted: () => applications.length === 1 && applications[0] === longText,
     });
-    await js('document.querySelector(".lan-session-clipboard summary").click()');
-    await wait('document.querySelector(".lan-session-clipboard textarea[readonly]").value === "selected-remote".repeat(4000)');
-    await js('const field=document.querySelector(".lan-session-clipboard textarea"); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(field,"local"); field.dispatchEvent(new Event("input",{bubbles:true}))');
-    await click('.lan-session-clipboard', '发送到远端');
-    for (let i = 0; i < 40 && pasted.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 25));
-    assert.deepEqual(pasted, [longText, 'local']);
-    // A clipboard error with a known frame length must not close the screen.
-    await js('document.querySelector(".lan-session-clipboard summary").click()');
+    assert.equal(await js('!!document.querySelector(".lan-session-clipboard")'), false);
+    assert.deepEqual(pasted, [longText]);
+    // Clipboard errors must leave the screen usable.
     const socket = [...sockets][0];
     const truncatedCaps = extendedCut(0x1f000001);
     socket.write(truncatedCaps.subarray(0, 6));
@@ -213,10 +219,10 @@ module.exports = async function checkVncSession(window, waitFor) {
     }
     await new Promise(resolve => setTimeout(resolve, 80));
     assert.equal(keys.length, readOnlyKeys);
-    assert.deepEqual(pasted, [longText, 'local', 'after oversized clipboard', 'terminal paste']);
+    assert.deepEqual(pasted, [longText, 'after oversized clipboard', 'terminal paste']);
     await click('.lan-vnc-session', '断开连接');
     await click('.lan-vnc-session', '重新连接');
-    await submitPassword();
+    await submitPassword(true);
     assert.equal(connections, 2);
     await js('document.querySelector(".lan-terminal-tabs .icon-button").click()');
     try { await wait('document.activeElement.matches(".lan-connection-select")'); }
@@ -225,11 +231,19 @@ module.exports = async function checkVncSession(window, waitFor) {
     window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' });
     window.webContents.sendInputEvent({ type: 'char', keyCode: '\r' });
     window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' });
-    await submitPassword();
+    await waitConnected();
+    assert.equal(connections, 3);
+    rejectPassword = true;
+    await click('.lan-vnc-session', '断开连接');
+    await click('.lan-vnc-session', '重新连接');
+    await wait('document.querySelector(".lan-vnc-session [role=status]")?.textContent.includes("Password changed")');
+    await click('.lan-vnc-session', '重新连接');
+    await submitPassword(true);
+    assert.equal(connections, 5);
     await js('document.querySelector(".lan-terminal-tabs .icon-button").click()');
     const records = await js('window.devkitDesktop.lanHosts("list")');
     const record = records.data.find(host => host.name === 'VNC fixture');
-    assert.equal(record.hasPassword, false);
+    assert.equal(record.hasPassword, true);
     await js(`window.devkitDesktop.lanHosts("remove", ${JSON.stringify(record.id)})`);
     const ftp = await (await import('./ftp-fixture.mjs')).ftpFixture();
     const consoleServer = createServer(socket => {

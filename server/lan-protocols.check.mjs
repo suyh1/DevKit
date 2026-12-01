@@ -25,6 +25,34 @@ async function listen(t, accept) {
   return server.address().port;
 }
 
+test('VNC remembers passwords per endpoint across restarts and protects newer credentials from stale sessions', async t => {
+  const { lan, dir } = await setup(t);
+  const port = await listen(t, socket => socket.resume());
+  const [host] = await lan.hostRequest('save', { name: 'fixture', mode: 'vnc', address: '127.0.0.1', port });
+  const session = await lan.hostRequest('vnc-open', host);
+  assert.equal(await lan.hostRequest('vnc-password-read', session), '');
+  const [saved] = await lan.hostRequest('vnc-password-save', { ...session, password: 'fixture-secret' });
+  assert.equal(saved.hasPassword, true);
+  assert.equal(saved.secret, undefined);
+  assert.ok(!(await readFile(path.join(dir, 'lan-hosts', 'connections.json'), 'utf8')).includes('fixture-secret'));
+  await assert.rejects(lan.hostRequest('vnc-password-save', { ...session, password: '' }), /变更/);
+  lan.close();
+
+  const next = await createLanWorkspaces(dir);
+  try {
+    const reopened = await next.hostRequest('vnc-open', host);
+    assert.equal(await next.hostRequest('vnc-password-read', reopened), 'fixture-secret');
+    await assert.rejects(next.hostRequest('vnc-password-read', reopened, undefined, { token: 'visitor', ensureCurrent() {} }));
+    await next.hostRequest('vnc-password-save', { ...reopened, password: '' });
+    const [cleared] = await next.hostRequest('list');
+    assert.equal(cleared.hasPassword, false);
+    const [edited] = await next.hostRequest('save', { ...host, password: 'edited-secret' });
+    const [moved] = await next.hostRequest('save', { ...edited, address: 'localhost' });
+    assert.notEqual(moved.id, host.id);
+    assert.equal(moved.hasPassword, false);
+  } finally { next.close(); }
+});
+
 test('Telnet negotiates interrupted IAC sequences, resizes and writes configured line endings', async t => {
   const { lan } = await setup(t);
   let peer;

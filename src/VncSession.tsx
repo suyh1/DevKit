@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import RFB from './vnc-rfb';
 import { dibToPng, pngToDib } from './vnc-bitmap';
-import { checkText } from './clipboard-formats';
+import type { LanHost } from './lan-api';
 import { VncChannel } from './vnc-channel';
 import SegmentedControl from './SegmentedControl';
 
-import SessionClipboard from './SessionClipboard';
 import { bindRemoteClipboard, copyScreen } from './remote-clipboard';
 
 const fieldLabels: Record<string, string> = { username: '用户名', password: 'VNC 密码', target: '目标' };
-export default function VncSession({ id, portal = false }: { id: string; portal?: boolean }) {
-  const [remote, setRemote] = useState('');
+export default function VncSession({ id, portal = false, onHostsChanged }: { id: string; portal?: boolean; onHostsChanged: (hosts: LanHost[]) => void }) {
+  const submitCredentials = useRef<(values: Record<string, string>, remember: boolean) => void>(() => {});
+  const savedPassword = useRef('');
   const viewport = useRef<HTMLDivElement>(null), client = useRef<RFB | undefined>(undefined);
   const [running, setRunning] = useState(true);
   const resumeDeadline = useRef<() => void>(() => {});
@@ -24,13 +24,26 @@ export default function VncSession({ id, portal = false }: { id: string; portal?
   useEffect(() => {
     if (!running || !viewport.current) return;
     let disposed = false, failure = '';
-    setRemote(''); setMessage('正在连接 VNC…'); setFields([]); setFingerprint(''); setConnected(false);
-    const channel = new VncChannel(id, message => { failure = message; }, portal);
+    savedPassword.current = '';
+    setMessage('正在连接 VNC…'); setFields([]); setFingerprint(''); setConnected(false);
+    const channel = new VncChannel(id, message => { failure ||= message; }, portal);
     const rfb = new RFB(viewport.current, channel);
     client.current = rfb;
     rfb.scaleViewport = options.current.scale;
     rfb.viewOnly = options.current.viewOnly;
-    let ready = false;
+    let ready = false, disconnected = false;
+    let pendingPassword = '', triedSavedPassword = false;
+    submitCredentials.current = (values, remember) => {
+      pendingPassword = remember && values.password !== savedPassword.current ? values.password || '' : '';
+      deadline();
+      rfb.sendCredentials(values);
+      setFields([]); setMessage('正在验证凭据…');
+    };
+    function persistPassword(password: string) {
+      void channel.savePassword(password).then(onHostsChanged).catch(error => {
+        if (!disposed) setMessage('更新已保存的 VNC 密码失败：' + error.message);
+      });
+    }
     const clipboard = bindRemoteClipboard(viewport.current, {
       enabled: () => ready && !disposed && !rfb.viewOnly,
       protocol: 'desktop-vnc', terminalShortcuts: () => options.current.terminal,
@@ -40,7 +53,7 @@ export default function VncSession({ id, portal = false }: { id: string; portal?
         if (files.length !== 1 || files[0].type !== 'image/png') throw new Error('VNC 文件剪贴板未标准化，请使用 SFTP 或 FTP 会话传文件。');
         const dib = await pngToDib(files[0]);
         if (!usable()) return false;
-        await rfb.clipboardPasteDib(dib, usable);
+        rfb.clipboardPasteDib(dib, usable);
         return true;
       },
       sendText: (text, usable) => rfb.clipboardPasteFrom(text, usable),
@@ -59,6 +72,8 @@ export default function VncSession({ id, portal = false }: { id: string; portal?
       clearTimeout(timer);
       if (!disposed) {
         ready = true; setConnected(true); setMessage('VNC 已连接');
+        if (pendingPassword) persistPassword(pendingPassword);
+        pendingPassword = ''; savedPassword.current = '';
         requestAnimationFrame(() => {
           if (!disposed && !document.activeElement?.closest('dialog, .lan-terminal-tabs, input, textarea, select')) rfb.focus({ preventScroll: true });
         });
@@ -67,18 +82,27 @@ export default function VncSession({ id, portal = false }: { id: string; portal?
     rfb.addEventListener('protocolerror', event => { console.warn('VNC protocol error:', (event as CustomEvent).detail); });
     rfb.addEventListener('clipboard', event => {
       const value = (event as CustomEvent).detail.text;
-      if (!disposed && typeof value === 'string') {
-        void clipboard.receive(value);
-        const problem = checkText(value, 'desktop-vnc');
-        setRemote(problem ? '' : value);
-        if (problem) setMessage(problem);
-      }
+      if (!disposed && typeof value === 'string') void clipboard.receive(value);
     });
     rfb.addEventListener('clipboardimage', event => { void clipboard.receiveImage(() => dibToPng((event as CustomEvent).detail)); });
     rfb.addEventListener('clipboarderror', event => { if (!disposed) { clipboard.cancelCopy(); setMessage((event as CustomEvent).detail); } });
-    rfb.addEventListener('credentialsrequired', event => {
+    rfb.addEventListener('credentialsrequired', async event => {
       clearTimeout(timer);
-      if (!disposed) { setFields((event as CustomEvent).detail.types); setMessage('目标要求登录'); }
+      const types = (event as CustomEvent).detail.types as string[];
+      let prompt = '目标要求登录';
+      if (!portal && types.includes('password')) {
+        try {
+          const password = await channel.readPassword();
+          if (disposed) return;
+          savedPassword.current = password;
+          if (password && types.length === 1 && !triedSavedPassword) {
+            triedSavedPassword = true;
+            submitCredentials.current({ password }, false);
+            return;
+          }
+        } catch { prompt = '无法读取已保存的密码，请输入 VNC 凭据。'; }
+      }
+      if (!disposed) { setFields(types); setMessage(prompt); }
     });
     rfb.addEventListener('serververification', async event => {
       clearTimeout(timer);
@@ -93,14 +117,28 @@ export default function VncSession({ id, portal = false }: { id: string; portal?
         setMessage('请与管理员核对服务器公钥的 SHA-256 指纹');
       }
     });
-    rfb.addEventListener('securityfailure', event => { failure = (event as CustomEvent).detail.reason || 'VNC 认证失败，请检查凭据。'; });
+    rfb.addEventListener('securityfailure', event => {
+      if (disposed) return;
+      failure = (event as CustomEvent).detail.reason || 'VNC 认证失败，请检查凭据。';
+      if (triedSavedPassword) {
+        persistPassword('');
+        failure += ' 请重新连接并输入密码。';
+      }
+    });
     rfb.addEventListener('disconnect', event => {
-      ready = false; clipboard.reset();
+      disconnected = true; ready = false; clipboard.reset();
       if (!disposed) { setMessage(failure || ((event as CustomEvent).detail.clean ? 'VNC 会话已断开' : 'VNC 连接失败，请检查目标端口、认证方式和服务状态。')); setRunning(false); }
     });
     void channel.connect();
-    return () => { disposed = true; clipboard.dispose(); shortcuts.current = undefined; clearTimeout(timer); rfb.disconnect(); channel.close(); client.current = undefined; };
-  }, [id, running, portal]);
+    return () => {
+      disposed = true; pendingPassword = ''; savedPassword.current = '';
+      submitCredentials.current = () => {};
+      clipboard.dispose(); shortcuts.current = undefined;
+      clearTimeout(timer);
+      if (!disconnected) rfb.disconnect();
+      channel.close(); client.current = undefined;
+    };
+  }, [id, running, portal, onHostsChanged]);
   useEffect(() => { if (client.current) { client.current.scaleViewport = scale; client.current.viewOnly = viewOnly; if (viewOnly) shortcuts.current?.reset(); } }, [scale, viewOnly]);
   return <div className="lan-vnc-session">
     <div className="lan-terminal-message"><span role="status">{message}</span>
@@ -121,15 +159,14 @@ export default function VncSession({ id, portal = false }: { id: string; portal?
       event.preventDefault();
       const form = event.currentTarget;
       const values = new FormData(form);
-      resumeDeadline.current();
-      client.current?.sendCredentials(Object.fromEntries(fields.map(name => [name, String(values.get(name) || '')])));
-      form.reset(); setFields([]); setMessage('正在验证凭据…');
+      submitCredentials.current(Object.fromEntries(fields.map(name => [name, String(values.get(name) || '')])), values.has('remember'));
+      form.reset();
     }}>
-      {fields.map(name => <label className="lan-field" key={name}>{fieldLabels[name] || name}<input autoFocus={name === fields[0]} name={name} type={name === 'password' ? 'password' : 'text'} autoComplete={name === 'password' ? 'current-password' : 'off'} maxLength={1024} /></label>)}
+      {fields.map(name => <label className="lan-field" key={name}>{fieldLabels[name] || name}<input autoFocus={name === fields[0]} name={name} defaultValue={name === 'password' ? savedPassword.current : ''} type={name === 'password' ? 'password' : 'text'} autoComplete={name === 'password' ? 'current-password' : 'off'} maxLength={1024} /></label>)}
+      {!portal && fields.includes('password') && <label><input type="checkbox" name="remember" />在此设备记住密码</label>}
       <button className="run-button">登录</button>
     </form>}
     {running && fingerprint && <div className="lan-vnc-login"><code>{fingerprint}</code><button className="secondary-button" onClick={() => { resumeDeadline.current(); client.current?.approveServer(); setFingerprint(''); setMessage('正在验证…'); }}>信任本次连接</button></div>}
-    {running && connected && <SessionClipboard protocol="desktop-vnc" remote={remote} readOnly={viewOnly} send={text => client.current?.clipboardPasteFrom(text)} />}
     <div ref={viewport} className="lan-vnc-screen" hidden={!running || !connected} />
   </div>;
 }

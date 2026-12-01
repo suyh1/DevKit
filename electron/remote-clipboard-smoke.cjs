@@ -36,7 +36,7 @@ async function checkClipboard(window, selector, peer) {
     await until(() => peer.pasted(), 'Remote application should paste the local text exactly once after receiving it');
     press('C');
     await until(async () => await clipboard.readText() === (peer.selection || 'selected-remote'), 'New remote selection should reach the OS clipboard');
-    assert.equal(await js('document.querySelector(".lan-session-clipboard").open'), false);
+    assert.equal(await js('!!document.querySelector(".lan-session-clipboard[open]")'), false);
   } finally { await restore(); }
 }
 

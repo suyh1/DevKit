@@ -30,7 +30,7 @@ export async function openVncDisplay(target, signal) {
 }
 
 // A pull-based desktop IPC channel. The socket's high-water mark bounds unread frames.
-export function createVncSockets(find) {
+export function createVncSockets(find, store) {
   const sessions = new Map();
   function close(id) {
     sessions.get(id)?.socket.destroy();
@@ -59,6 +59,12 @@ export function createVncSockets(find) {
     const id = value?.id, entry = sessions.get(id);
     if (action === 'vnc-close') { close(id); return; }
     if (!entry?.reader) throw new Error('VNC 会话已关闭。');
+    if (action === 'vnc-password-read') {
+      const current = find(entry.host.id);
+      if (current?.mode !== 'vnc' || current.secret !== entry.host.secret) throw new Error('VNC 主机或凭据已变更。');
+      return store.password(current);
+    }
+    if (action === 'vnc-password-save') return store.setVncPassword(entry.host, value.password);
     if (action === 'vnc-read') {
       if (entry.reading) throw new Error('显示通道正在读取。');
       entry.reading = true;

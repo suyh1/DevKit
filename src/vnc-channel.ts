@@ -1,5 +1,5 @@
 import { remoteRequest, remoteResponse } from './workspace-remote';
-import { lanRequest } from './lan-api';
+import { lanRequest, type LanHost } from './lan-api';
 
 function bytesToBase64(bytes: Uint8Array) {
   let binary = '';
@@ -33,10 +33,20 @@ export class VncChannel {
       while (this.readyState === 'open') {
         const chunk = await lanRequest<ArrayBuffer | null>('vnc-read', { id });
         if (this.readyState !== 'open') break;
-        if (chunk === null) { this.close(); break; }
+        if (chunk === null) { this.fail(new Error('VNC 服务端已关闭连接。')); break; }
         this.onmessage({ data: chunk });
       }
     } catch (error) { this.fail(error); }
+  }
+
+  readPassword() {
+    if (this.portal || !this.id) return Promise.resolve('');
+    return lanRequest<string>('vnc-password-read', { id: this.id });
+  }
+
+  savePassword(password: string) {
+    if (this.portal || !this.id) throw new Error('请在桌面端保存 VNC 密码。');
+    return lanRequest<LanHost[]>('vnc-password-save', { id: this.id, password });
   }
 
   private async readPortal() {
@@ -53,7 +63,7 @@ export class VncChannel {
     try {
       while (this.readyState === 'open') {
         const { done, value } = await reader.read();
-        if (done) { this.close(); break; }
+        if (done) { this.fail(new Error('VNC 显示通道已关闭。')); break; }
         if (this.readyState === 'open') this.onmessage({ data: value.slice().buffer });
       }
     } finally { reader.releaseLock(); }

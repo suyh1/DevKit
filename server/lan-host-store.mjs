@@ -197,7 +197,7 @@ export async function createLanHostStore(directory) {
     }
     if (value.clearPassword === true) delete host.secret;
     if (value.password !== undefined && value.password !== '') {
-      if (host.mode === 'share' || host.mode === 'ftp' || host.auth === 'password' || host.keyPath || host.encryptedKey) host.secret = await encrypt(host, 'secret', value.password);
+      if (host.mode === 'share' || host.mode === 'ftp' || host.mode === 'vnc' && !web || host.auth === 'password' || host.keyPath || host.encryptedKey) host.secret = await encrypt(host, 'secret', value.password);
       if (host.auth === 'password') delete host.previousFingerprint;
     }
     return host;
@@ -236,6 +236,15 @@ export async function createLanHostStore(directory) {
       return next.length === current.length ? current : next;
     }, web?.ensureCurrent),
     password: host => decrypt(host, 'secret'),
+    setVncPassword: (expected, password) => update(async current => {
+      const host = current.find(item => item.id === expected.id);
+      if (host?.mode !== 'vnc' || host.secret !== expected.secret) throw new Error('VNC 主机或凭据已变更，请重新连接。');
+      if (typeof password !== 'string' || password.length > 4096) throw new Error('VNC 密码长度无效。');
+      const next = { ...host, revision: randomUUID() };
+      if (password) next.secret = await encrypt(host, 'secret', password);
+      else delete next.secret;
+      return current.map(item => item === host ? next : item);
+    }),
     privateKey: host => decrypt(host, 'encryptedKey'),
     save: (value, web) => update(async current => {
       const existing = current.find(item => item.id === value?.id);

@@ -282,7 +282,7 @@ export function bindRemoteClipboard(viewport: HTMLElement, { protocol, enabled, 
         if (!document.hasFocus() || (!item && !active())) return;
         if (copyWithEvent(text, state => { suppressFocusOut = state; })) return;
         await navigator.clipboard.writeText(text);
-      } catch { if (active()) notice('浏览器未允许写入本机剪贴板，可从「文本剪贴板」复制。'); }
+      } catch { if (active()) notice(protocol === 'web-rdp' ? '浏览器未允许写入本机剪贴板，可从「文本剪贴板」复制。' : '写入本机剪贴板失败，请检查剪贴板权限。'); }
     },
     async receiveImage(convert: () => Promise<Blob>) {
       if (!enabled() || listeners.signal.aborted || !viewport.getClientRects().length || (!pending && !(interacted && focused() && document.hasFocus()))) return;
