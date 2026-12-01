@@ -1,6 +1,9 @@
 //! Native text transforms for the DevKit workbench.
 #![forbid(unsafe_code)]
 
+mod unicode;
+pub use unicode::transform_unicode;
+
 use base64::engine::general_purpose::{GeneralPurpose, NO_PAD, STANDARD};
 use base64::{Engine, alphabet};
 use sha1::Sha1;

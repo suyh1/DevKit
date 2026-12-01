@@ -74,7 +74,7 @@
 | HTML 实体转换（`html`） | HTML 标签或 HTML 实体 |
 | URL 解析（`url-inspect`） | 完整 HTTP(S) 地址 |
 | Query 参数转换（`query-string`） | 查询参数串，如 ?tag=a&tag=b |
-| Unicode 转义（`unicode`） | 含反斜杠 u 转义的文本 |
+| Unicode 转义（`unicode`） | 如 `\u4F60\u597D`、`\u{1F604}`，带入原文并打开解码模式 |
 | 离线二维码生成（`qr-code`） | HTTP(S) 链接或 500 字符以内的自由文本 |
 | 中文乱码诊断修复（`encoding-repair`） | 文本文件名，如 notes.txt 或 data.csv，打开后选择原文件 |
 | 文件签名识别（`file-signature`） | 带扩展名的文件名，如 sample.bin |

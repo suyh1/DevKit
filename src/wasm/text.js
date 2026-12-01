@@ -24,6 +24,23 @@ export function transformText(tool, input, option) {
     }
     return takeFromExternrefTable0(ret[0]);
 }
+
+/**
+ * @param {string} input
+ * @param {string} mode
+ * @param {boolean} limit_output
+ * @returns {string}
+ */
+export function transformUnicode(input, mode, limit_output) {
+    const val2 = +limit_output;
+    const ptr0 = passStringToWasm0(mode, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.transformUnicode(input, ptr0, len0, val2);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,

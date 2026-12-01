@@ -62,10 +62,24 @@ add('url', 'encode', '界', 2000000, '', true);
 add('url', 'encode', 'a', 2000001);
 add('base64', 'encode', '界', 1000000, '', true);
 add('base64', 'encode', '界', 1000001, '', true);
+for (const input of ['', '你好，DevKit 😄', '\0\n\t\\\x7e\x7f', '\\u0041', '\uFEFF']) {
+  add('unicode', 'encode', input);
+}
+for (const input of ['', '😀\\u003c', '\\u{1F600}\\uD83D\\uDE03', '\\U1234', '\\u00411',
+  '\\\\u0041', '\\u{000000}', '\\u{10FFFF}', '\\u{}', '\\u{110000}', '\\u{0000001}',
+  '😀\\u{abc', 'a\\u123', '\\ux1234', '\\u１２３４']) add('unicode', 'decode', input);
+add('unicode', 'other', '中');
+add('unicode', 'encode', '中', 666666, 'abcd', true);
+add('unicode', 'encode', '中', 666666, 'abcde', true);
+add('unicode', 'decode', 'x', 2000000, '\\u');
 
 async function record() {
   const verify = process.argv.includes('--verify');
   if (verify) {
+    for (const input of ['\ud800', '\udfff', 'x\ud800\\u0061', '\\uD800', '\\u{dfff}', '😀\ud800\\u?']) {
+      add('unicode', 'encode', input);
+      add('unicode', 'decode', input);
+    }
     for (const input of ['\ud800', '\udfff%2F', '%E4%B8%AD\ud800', '%C2\ud800%A2']) {
       for (const [id, mode] of [['url','encode'], ['url','decode'], ['base64','encode'], ['base64','decode'], ['hash','SHA-256']]) add(id, mode, input);
     }

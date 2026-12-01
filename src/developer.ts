@@ -214,17 +214,6 @@ async function hmac(input: string, options: Options) {
   const bytes = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(input)));
   return options.format === 'base64' ? btoa(String.fromCharCode(...bytes)) : [...bytes].map(value => value.toString(16).padStart(2, '0')).join('');
 }
-function unicode(input: string, options: Options) {
-  if (options.mode !== 'decode') return input.split('').map(char => /[\x20-\x7e]/.test(char) && char !== '\\' ? char : '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0')).join('');
-  let result = '';
-  for (let index = 0; index < input.length; index++) {
-    if (input[index] !== '\\' || input[index + 1] !== 'u') { result += input[index]; continue; }
-    const match = /^\\u(?:\{([0-9a-f]{1,6})\}|([0-9a-f]{4}))/i.exec(input.slice(index));
-    if (!match || parseInt(match[1] ?? match[2], 16) > 0x10ffff) throw new Error(`位置 ${index} 的 Unicode 转义无效。`);
-    result += String.fromCodePoint(parseInt(match[1] ?? match[2], 16)); index += match[0].length - 1;
-  }
-  return result;
-}
 function cssUnits(input: string, options: Options) {
   const base = Number(options.base ?? 16), viewport = Number(options.viewport ?? 1440);
   if (!Number.isFinite(base) || base <= 0 || !Number.isFinite(viewport) || viewport <= 0) throw new Error('字体基准与视口宽度必须是正数。');
@@ -259,7 +248,7 @@ export async function developerTransform(id: DeveloperToolId, input: string, opt
     case 'env': return envConvert(input, options);
     case 'properties': return propertiesConvert(input, options);
     case 'hmac': return hmac(input, options);
-    case 'unicode': return unicode(input, options);
+    case 'unicode': return (await import('./wasm/workbench-text')).transformUnicode(input, options.mode || '', false);
     case 'css-unit': return cssUnits(input, options);
     case 'http-status': {
       const query = input.trim().toLowerCase();

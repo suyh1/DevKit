@@ -84,3 +84,27 @@
 {"tool":"url","option":"encode","input":"a","repeat":2000001,"error":"输入超过 2 MB，请缩小内容后重试。"}
 {"tool":"base64","option":"encode","input":"界","repeat":1000000,"workbench":true,"bytes":4000000,"sha256":"e04d7df7d16314cee9c9c7b7547be1426d0fa41bc9494bf515f1565c4850fe94"}
 {"tool":"base64","option":"encode","input":"界","repeat":1000001,"workbench":true,"error":"结果超过 4,000,000 字符，请缩小输入或生成数量。"}
+{"tool":"unicode","option":"encode","input":"","output":""}
+{"tool":"unicode","option":"encode","input":"你好，DevKit 😄","output":"\\u4f60\\u597d\\uff0cDevKit \\ud83d\\ude04"}
+{"tool":"unicode","option":"encode","input":"\u0000\n\t\\~","output":"\\u0000\\u000a\\u0009\\u005c~\\u007f"}
+{"tool":"unicode","option":"encode","input":"\\u0041","output":"\\u005cu0041"}
+{"tool":"unicode","option":"encode","input":"﻿","output":"\\ufeff"}
+{"tool":"unicode","option":"decode","input":"","output":""}
+{"tool":"unicode","option":"decode","input":"😀\\u003c","output":"😀<"}
+{"tool":"unicode","option":"decode","input":"\\u{1F600}\\uD83D\\uDE03","output":"😀😃"}
+{"tool":"unicode","option":"decode","input":"\\U1234","output":"\\U1234"}
+{"tool":"unicode","option":"decode","input":"\\u00411","output":"A1"}
+{"tool":"unicode","option":"decode","input":"\\\\u0041","output":"\\A"}
+{"tool":"unicode","option":"decode","input":"\\u{000000}","output":"\u0000"}
+{"tool":"unicode","option":"decode","input":"\\u{10FFFF}","output":"􏿿"}
+{"tool":"unicode","option":"decode","input":"\\u{}","error":"位置 0 的 Unicode 转义无效。"}
+{"tool":"unicode","option":"decode","input":"\\u{110000}","error":"位置 0 的 Unicode 转义无效。"}
+{"tool":"unicode","option":"decode","input":"\\u{0000001}","error":"位置 0 的 Unicode 转义无效。"}
+{"tool":"unicode","option":"decode","input":"😀\\u{abc","error":"位置 2 的 Unicode 转义无效。"}
+{"tool":"unicode","option":"decode","input":"a\\u123","error":"位置 1 的 Unicode 转义无效。"}
+{"tool":"unicode","option":"decode","input":"\\ux1234","error":"位置 0 的 Unicode 转义无效。"}
+{"tool":"unicode","option":"decode","input":"\\u１２３４","error":"位置 0 的 Unicode 转义无效。"}
+{"tool":"unicode","option":"other","input":"中","output":"\\u4e2d"}
+{"tool":"unicode","option":"encode","input":"中","repeat":666666,"suffix":"abcd","workbench":true,"bytes":4000000,"sha256":"4d71876ec020406d0df7035d91523b1f147e2c1c7008b0b8f836577804ad808d"}
+{"tool":"unicode","option":"encode","input":"中","repeat":666666,"suffix":"abcde","workbench":true,"error":"结果超过 4,000,000 字符，请缩小输入或生成数量。"}
+{"tool":"unicode","option":"decode","input":"x","repeat":2000000,"suffix":"\\u","error":"输入超过 2 MB，请缩小内容后重试。"}

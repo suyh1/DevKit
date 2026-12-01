@@ -53,6 +53,7 @@ describe('推荐顺序和打开方式', () => {
     ['base64', 'SGVsbG8', 'decode', 'Hello'],
     ['base64', '5L2g\r\n5aW9', 'decode', '你好'],
     ['base64', 'QQ==', 'decode', 'A'],
+    ['unicode', '\\u{1F604}', 'decode', '😄'],
     ['url', 'https://example.org/?q=你好', 'encode', 'https%3A%2F%2Fexample.org%2F%3Fq%3D%E4%BD%A0%E5%A5%BD'],
     ['url', 'q=%E4%BD%A0%20%E5%A5%BD', 'decode', 'q=你 好'],
     ['hash', ' Hello, DevKit!\n', 'SHA-256', ''],

@@ -1,4 +1,4 @@
-# Base64、URL 与文本哈希
+# Base64、URL、Unicode 转义与文本哈希
 
 原生工作台调用 `devkit_text_tools::transform_for_workbench(tool, input, option)`。三个参数均为 `&str`，返回 `Result<String, String>`。Base64 和 URL 接受 `encode`、`decode`，哈希接受 `SHA-1`、`SHA-256`、`SHA-384` 和 `SHA-512`，空算法默认 SHA-256。两个上限按 UTF-16 码元计数，分别是输入 2,000,000 和结果 4,000,000。直接调用 `transform` 可获得原始转换函数的输出。
 
@@ -8,4 +8,6 @@
 
 原生文本参数是有效 UTF-8；未配对的 UTF-16 代理码元无法传入此接口。文件 Base64、文件哈希和清单比较使用独立的产品入口。
 
-正常工作台的 Worker 使用同一 Rust 内核编译的 Wasm，本地随包加载。运行 `node rust/text-tools/record.cjs --verify` 可用原版 Chromium 的 Worker 和实际工作台入口比较 106 个输入，包括未配对的 UTF-16 代理项、带百分号的混合文本、错误提示以及输入输出上限。URL 解码单独保留原始 UTF-16 码元。[浏览器绑定](../text-binding/src/lib.rs)
+Unicode 转义使用 `transform_unicode` 接收和返回 UTF-16 码元。解码同时支持四位和花括号形式，错误位置按原始文本的 UTF-16 偏移计数。原工作台、任务配方及直接转换入口都使用随包的 Wasm。原版 JavaScript 转义算法保存在对照测试中。
+
+运行 `node rust/text-tools/record.cjs --verify` 可用原版 Chromium 的 Worker 和实际工作台入口比较 142 个输入，包括未配对的 UTF-16 代理项、带百分号的混合文本、错误提示以及输入输出上限。[浏览器绑定](../text-binding/src/lib.rs)

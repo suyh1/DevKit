@@ -110,6 +110,8 @@ describe('frontend and backend tools', () => {
     const text = '中文😄 \\u1234\n';
     expect(await run('unicode', await run('unicode', text), { mode: 'decode' })).toBe(text);
     expect(await run('unicode', '\\u{1f604}', { mode: 'decode' })).toBe('😄');
+    expect(await run('unicode', '\\u{d800}', { mode: 'decode' })).toBe('\ud800');
+    expect((await run('unicode', '中'.repeat(666667))).length).toBe(4_000_002);
     for (const value of ['\\uZZZZ', '\\u{110000}', '\\u123']) await expect(run('unicode', value, { mode: 'decode' })).rejects.toThrow();
   });
   it('converts CSS units with configured viewport/base and checks input units', async () => {

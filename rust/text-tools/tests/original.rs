@@ -39,7 +39,13 @@ fn matches_the_chromium_worker_recording() {
         } else {
             transform
         };
-        let result = run(&case.tool, &input, &case.option);
+        let result = if case.tool == "unicode" {
+            let units: Vec<_> = input.encode_utf16().collect();
+            devkit_text_tools::transform_unicode(&units, &case.option, case.workbench)
+                .map(|out| String::from_utf16(&out).expect("recorded output is scalar text"))
+        } else {
+            run(&case.tool, &input, &case.option)
+        };
         let context = format!("case {} ({} {})", index + 1, case.tool, case.option);
         match case.expected {
             Expected::Output { output } => assert_eq!(result, Ok(output), "{context}"),
