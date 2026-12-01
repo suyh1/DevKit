@@ -38,3 +38,42 @@ test('surrogates in enumerated choices or precision retain the validation error'
     }
   }
 });
+
+test('extension keys retain UTF-16 identity, own-property order and spread semantics', () => {
+  const symbol = Symbol('extension');
+  const reference = { label: 'opaque extension' };
+  function sample(mode, reads) {
+    const options = Object.create({ inherited: 'skip' });
+    Object.defineProperty(options, 'nonEnumerable', { value: 'skip' });
+    Object.defineProperty(options, '__proto__', { enumerable: true, value: 'own data property' });
+    options['9'] = 'nine';
+    options['2'] = 'two';
+    options['\ufffd'] = 'replacement character';
+    options['\ud800'] = 'high';
+    options['\udfff'] = 'low';
+    options['mode\0'] = 'a distinct extension';
+    options['a\ud800b'] = reference;
+    Object.defineProperty(options, 'next', { enumerable: true, get() {
+      reads.push('next');
+      delete options.toDelete;
+      return '\ud800';
+    } });
+    options.toDelete = 'skip after getter';
+    options[symbol] = reference;
+    options.mode = mode;
+    options.lon = '90';
+    return options;
+  }
+  for (const mode of ['convert', 'circle', 'extract']) {
+    const nativeReads = [], originalReads = [];
+    const value = port.validateGeoOptions(sample(mode, nativeReads));
+    const expected = validateGeoOptions(sample(mode, originalReads));
+    assert.deepEqual(Reflect.ownKeys(value), Reflect.ownKeys(expected));
+    assert.deepEqual(Object.getOwnPropertyDescriptors(value), Object.getOwnPropertyDescriptors(expected));
+    assert.equal(value['a\ud800b'], reference);
+    assert.equal(value[symbol], reference);
+    assert.equal(Object.getPrototypeOf(value), Object.prototype);
+    assert.equal(port.geoSignature('原文', sample(mode, nativeReads)), geoSignature('原文', sample(mode, originalReads)));
+    assert.deepEqual(nativeReads, originalReads);
+  }
+});

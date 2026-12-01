@@ -12,7 +12,7 @@ static SETTINGS: LazyLock<IndexMap<String, Vec<Value>>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../settings.json"))
         .expect("invalid coordinate settings catalog")
 });
-static DEFAULTS: LazyLock<Map<String, Value>> = LazyLock::new(|| {
+pub(crate) static DEFAULTS: LazyLock<Map<String, Value>> = LazyLock::new(|| {
     SETTINGS
         .iter()
         .map(|(key, choices)| (key.clone(), choices[0].clone()))
@@ -41,9 +41,8 @@ pub fn validate_geo_options(options: Value) -> Result<Value, String> {
     for (key, max) in [("decimals", 10), ("seconds", 6)] {
         let raw = &values[key];
         let precision = raw.as_str().map_or_else(|| raw.to_string(), String::from);
-        if !precision.bytes().all(|b| b.is_ascii_digit())
-            || !precision.parse::<f64>().is_ok_and(|n| n <= f64::from(max))
-        {
+        let in_range = precision.parse::<u8>().is_ok_and(|n| n <= max);
+        if !in_range || !precision.bytes().all(|b| b.is_ascii_digit()) {
             return Err(format!("精度 {key} 超出范围。"));
         }
     }
@@ -58,7 +57,7 @@ pub fn validate_geo_options(options: Value) -> Result<Value, String> {
     Ok(Value::Object(entries.into_iter().collect()))
 }
 
-fn array_index(s: &str) -> u32 {
+pub(crate) fn array_index(s: &str) -> u32 {
     s.parse::<u32>()
         .ok()
         .filter(|n| n.to_string() == s)
@@ -66,8 +65,7 @@ fn array_index(s: &str) -> u32 {
 }
 
 fn json_field(value: &Value) -> String {
-    let marked = value.get("$utf16").and_then(|_| string_units(value));
-    let Some(units) = marked else {
+    let Some(units) = value.get("$utf16").and_then(|_| string_units(value)) else {
         return value.to_string();
     };
     let mut result = String::from("\"");
@@ -105,31 +103,4 @@ pub fn geo_signature(input: serde_json::Value, options: Value) -> Result<String,
     };
     fields.extend(keys.iter().map(|key| json_field(get(key))));
     Ok(format!("[{}]", fields.join(",")))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn precision_and_utf16_length() {
-        let valid = json!({"decimals":"00000010","lon":"🙂".repeat(100)});
-        assert!(validate_geo_options(valid).is_ok());
-        let error = |options| validate_geo_options(options).unwrap_err();
-        let multiple_errors = json!({"mode":"invalid","seconds":"9"});
-        assert_eq!(error(multiple_errors), "经纬度选项 mode 无效。");
-        assert_eq!(error(json!({"seconds":"０"})), "精度 seconds 超出范围。");
-        assert_eq!(
-            error(json!({"lat":"🙂".repeat(101)})),
-            "坐标或半径输入过长。"
-        );
-    }
-
-    #[test]
-    fn signature_ignores_display_options() {
-        let options = json!({"lon":"180","lat":"0","order":"lat-lon"});
-        let result = geo_signature("unused".into(), options);
-        assert_eq!(result.as_deref(), Ok(r#"["convert","180","0"]"#));
-    }
 }

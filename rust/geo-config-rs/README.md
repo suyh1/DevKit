@@ -6,7 +6,9 @@
 - `geo_signature_utf16(&[u16], options)` 接收编辑器的原始文本。抽取模式把该文本计入缓存签名。孤立高、低代理码元以小写 JSON 转义写出，有效代理对与正常字符原样保留。
 - 配置值以 `serde_json::Value` 传入。将原始 UTF-16 配置值传给 `js::utf16_string(&units)` 可保留孤立代理码元。已验证转换、圆周和抽取三个模式，以及 `lon`、`lat`、`centerLon`、`centerLat`、`radius` 的码元长度和错误消息。
 
-**扩展键名的限制。** 预定义字段名全部采用 ASCII。用户自行添加的扩展字段若在**键名**中含有孤立代理码元，原版会保留该键，临时 N-API 桥会将该码元转为 U+FFFD。这种键名也无法放入原生 `serde_json::Map<String, Value>`。接入支持任意扩展键名的工作区导入功能时，这种输入仍需要可保留 UTF-16 键名的对象表示。扩展字段的字符串**值**已经通过直接比较。[原版对照用例](tests/utf16.check.mjs)
+扩展属性名可包含未配对代理码元。原生导入使用 `Utf16GeoOptions` 按插入顺序保存 UTF-16 键，用 `validate_utf16_options` 验证，计算签名时调用 `geo_signature_utf16(input, utf8_options(&options))`。验证结果保留扩展键和顺序，数组索引键按数值升序返回，签名只使用当前模式的计算字段。已知属性名均为有效 UTF-8 的调用方可继续使用原有入口。
+
+开发用 N-API 桥先按 JavaScript 对象展开语义获取键值，再按原始 UTF-16 属性名选择参与计算的字段。扩展键 U+D800、U+DFFF 和 U+FFFD 在结果中各自独立。对照测试同时验证 Symbol 键、以 NUL 结尾的键、`__proto__` 数据属性、getter 读取次数以及继承和不可枚举属性的处理。[原版对照用例](tests/utf16.check.mjs)
 
 在仓库根目录运行以下命令，可分别核验原生调用、录制用例和实际 JavaScript 输入。对照用例使用 Node.js 24 加载现有 TypeScript 源文件。
 

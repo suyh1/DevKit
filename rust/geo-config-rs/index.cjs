@@ -328,3 +328,16 @@ for (const [name, [isAsync, strings]] of Object.entries(guards)) {
     ? { [name]: async function (...a) { check(a); try { return await f(...a) } catch (e) { throw jsError(e) } } }[name]
     : { [name]: function (...a) { check(a); try { return f(...a) } catch (e) { throw jsError(e) } } }[name]
 }
+
+// Object spread reads enumerable own properties once, including symbol and raw UTF-16 keys.
+// Opaque extension fields never traverse the JSON/wire map, whose keys are UTF-8.
+const validateKnown = module.exports.validateGeoOptions
+const signatureKnown = module.exports.geoSignature
+const knownOptions = snapshot => Object.fromEntries(Object.entries(snapshot).filter(([key]) => native.isGeoOptionKey(key)))
+module.exports.validateGeoOptions = function validateGeoOptions(options) {
+  const snapshot = { ...options }
+  return { ...validateKnown(knownOptions(snapshot)), ...snapshot }
+}
+module.exports.geoSignature = function geoSignature(input, options) {
+  return signatureKnown(input, knownOptions({ ...options }))
+}
