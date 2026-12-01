@@ -179,12 +179,12 @@ jobs:
         shell: bash
         run: |
           git fetch --no-tags --depth=1 origin 617a1cc00e2e55df90928993c3e7333c575fe8ce
-          display=()
           if [[ "$RUNNER_OS" == "Linux" ]]; then
-            display=(xvfb-run -a -s "-screen 0 1440x900x24")
+            xvfb-run -a -s "-screen 0 1440x900x24" bash -e -c 'node rust/ui-reference/capture.mjs && node rust/ui-reference/capture.mjs --candidate'
+          else
+            node rust/ui-reference/capture.mjs
+            node rust/ui-reference/capture.mjs --candidate
           fi
-          "${display[@]}" node rust/ui-reference/capture.mjs
-          "${display[@]}" node rust/ui-reference/capture.mjs --candidate
       - name: Compare Rust loading states and their animation phases against the original
         if: runner.os == 'Windows' && github.ref_name == 'rust-build'
         env:

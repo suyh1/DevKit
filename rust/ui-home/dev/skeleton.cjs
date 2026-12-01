@@ -24,6 +24,10 @@ async function browser() {
     nativeTheme.themeSource=theme;
     const win=new BrowserWindow({width,height,useContentSize:true,show:false,webPreferences:{offscreen:true,backgroundThrottling:false}});
     win.setContentSize(width,height);
+    win.webContents.debugger.attach('1.3');
+    await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',{
+      features:[{name:'prefers-reduced-motion',value:'no-preference'}],
+    });
     const baselineStates=[], baselinePixels=[];
     for(const candidate of [false,true]){
       const web=win.webContents;

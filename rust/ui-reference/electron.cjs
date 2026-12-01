@@ -14,6 +14,8 @@ const hash=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const timeout=setTimeout(()=>{console.error('Original Electron timed out');app.exit(2);},65000);
 app.commandLine.appendSwitch('force-device-scale-factor','1');
+app.commandLine.appendSwitch('force-color-profile','srgb');
+app.commandLine.appendSwitch('num-raster-threads','1');
 nativeTheme.themeSource=theme;
 
 function pixels(actual,expected) {
