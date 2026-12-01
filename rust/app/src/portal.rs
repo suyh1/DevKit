@@ -54,6 +54,28 @@ impl Assets {
     }
 
     async fn answer(&self, method: &Method, path: &str) -> Option<Response> {
+        // public_read has already checked the host, method, and absence of cookies.
+        // With no session token, both session aliases return only the public role.
+        if let Some(api) = path.strip_prefix("/api/")
+            && simple_path(api)
+        {
+            let (status, json) = if *method == Method::GET
+                && matches!(api, "projects/session" | "sharing/session")
+            {
+                (StatusCode::OK, r#"{"authenticated":false,"role":"viewer"}"#)
+            } else {
+                (
+                    StatusCode::UNAUTHORIZED,
+                    r#"{"error":"请先登录共享工作台。"}"#,
+                )
+            };
+            return Some(response(
+                method,
+                status,
+                "application/json; charset=utf-8",
+                json.as_bytes().to_vec(),
+            ));
+        }
         let file = if path == "/" {
             "portal.html"
         } else {

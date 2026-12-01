@@ -17,7 +17,7 @@ pub(super) const ROOT: &str = match option_env!("RUST_ANYTHING_REPO") {
 };
 const RUN: &[&str] = &["node", "server/start.mjs"];
 const FALLBACK_LOG: &str = "RUST_ANYTHING_FALLBACK_LOG";
-const READY: Option<&str> = None;
+const READY: Option<&str> = Some("HEAD /");
 
 fn resolve(word: &str, port: u16) -> OsString {
     let word = word.replace("{port}", &port.to_string());

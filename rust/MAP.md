@@ -6,7 +6,7 @@
 
 | 阶段 | 当前证据 | 完成条件 |
 | --- | --- | --- |
-| 原版行为 | 原版共享服务在隔离数据目录重放 69 个用例。Rust 入口处理符合条件的门户静态资源，69 次对照中 3 次直接由 Rust 响应，其余 66 次仍依赖原版。另有针对真实构建目录的 17 项比较。 | 按迁移功能继续加入授权后读写、配置迁移、文件、桌面交互以及故障处理等对照。 |
+| 原版行为 | 原版共享服务在隔离数据目录重放 69 个用例。Rust 处理符合条件的门户静态资源、无 Cookie 的会话查询和未授权读取。69 次对照中 6 次直接由 Rust 响应，63 次仍依赖原版。另外 22 项同请求对比覆盖真实构建目录和公开会话，其中 15 项由 Rust 响应。 | 按迁移功能继续加入授权后读写、配置迁移、文件、桌面交互以及故障处理等对照。 |
 | 本机工具 | 原版已有 `hash`、`tools` 两个 Rust/Wasm crate。`hash` 已提供原生库入口，打包矩阵运行空文件和跨块二进制对照用例。 | 按单元录制原版、实现、对比、运行 gate；从实际入口验证输出。 |
 | 桌面与网页 | [原生桌面](desktop)接入 [Base64、URL 和 SHA 文本处理](text-tools)。门户静态资源已有 Rust 处理路径，网页界面仍依赖原版。[宿主与离线分发](research/desktop.md)与[编辑器兼容性](research/tool-parity.md)列出其他依赖选择。 | 桌面、共享和快传入口保持操作行为，验证少量和大量数据、键盘、触控以及旧配置。 |
 | 独立服务与远端 | 原版已有 `ssh-agent` 的 Rust/Wasm 分派模块，独立服务宿主仍需要 Node.js 24+。[运行条件](research/remote-runtime.md) | 对照路由、权限、存储格式和后台进程生命周期，逐个平台验证免安装启动与升级。 |
@@ -24,7 +24,7 @@
 
 先运行 `npm ci --ignore-scripts` 和 `npm run build`。在一次性进程中设置 `HOST=127.0.0.1`、`DEVKIT_SHARE_PROJECTS=true`、`DEVKIT_PROJECT_PASSWORD=devkit-fixture-only` 和指向全新临时目录的 `DEVKIT_PROJECT_DATA`。测试使用合成口令并由工具选择临时端口。
 
-运行 `rust-anything app replay .` 重放原版。验证候选二进制时使用 `rust-anything app replay . --build <候选程序>`。[输入](recordings/sharing-inputs.jsonl)和[响应](app-cases/http/)随分支保存。更新基线时使用 `rust-anything app record . --http --inputs rust/recordings/sharing-inputs.jsonl --ready-timeout 12 -- node server/start.mjs`。PowerShell 下若 npm 启动脚本吞掉分隔符，可直接调用其打包的 rust-anything.exe。
+运行 `rust-anything app replay .` 重放原版。验证候选二进制时使用 `rust-anything app replay . --build <候选程序>`。[输入](recordings/sharing-inputs.jsonl)和[响应](app-cases/http/)随分支保存。更新基线时使用 `rust-anything app record . --http --inputs rust/recordings/sharing-inputs.jsonl --ready-timeout 12 --ready "HEAD /" -- node server/start.mjs`。PowerShell 下若 npm 启动脚本吞掉分隔符，可直接调用其打包的 rust-anything.exe。
 
 ## 分析器单元清单
 

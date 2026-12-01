@@ -7,7 +7,8 @@
   ],
   "timeout_secs": 30,
   "http": {
-    "ready_secs": 12
+    "ready_secs": 12,
+    "ready_request": "HEAD /"
   },
   "recorded": [
     "legacy-public-session",

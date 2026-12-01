@@ -71,7 +71,10 @@ try {
     ['GET', '/portal.html', {}, true], ['GET', '/transfer.html', {}, true],
     ['GET', '/', { origin: 'http://foreign.invalid' }, true],
     ['GET', '/', { host: 'foreign.invalid' }, false], ['POST', '/', {}, false],
-    ['GET', '/', { cookie: 'unrelated=x' }, false], ['GET', '/api/sharing/session', {}, false],
+    ['GET', '/', { cookie: 'unrelated=x' }, false], ['GET', '/api/sharing/session', {}, true],
+    ['GET', '/api/projects/session?ts=1', {}, true], ['HEAD', '/api/sharing/session', {}, true],
+    ['GET', '/api/projects/state', {}, true], ['GET', '/api/projects/state', { cookie: 'unrelated=x' }, false],
+    ['GET', '/api/projects/../sharing/session', {}, false],
     ['GET', '/mock/absent', {}, false], ['GET', '/%2e%2e/server/start.mjs', {}, false],
   ];
   const fallbackCount = async () => (await readFile(log, 'utf8')).split('\n').filter(Boolean).length;
