@@ -1,0 +1,14 @@
+# 原版首页 Rust 渲染
+
+`devkit-ui-home` 根据原版工作台的 `Overview.tsx` 生成首页首屏 `.home-launch`。默认收藏来自 `App.tsx`，新用户看到的三个工具按 JSON、时间戳、文本差异排列。共享栏目按 `src/catalog.ts` 中的顺序与置顶配置展示。按钮图标来自原界面实际使用的 Lucide SVG，许可证见 `LICENSE-lucide`。
+
+`shared_card_contents(ids, pinned, apple, open_search)` 生成共享卡片内部的表头与快捷按钮。调用方传入当前可用栏目 ID 并按显示顺序绑定交互。`shared_home_html_with` 还会按总览规则过滤、限量并生成外层容器。`home_launch_html(apple)` 生成默认首屏的初始 DOM，可与原版样式一起用于渲染验证。完整首屏导出只生成静态 HTML，搜索、粘贴、识别和浏览等交互由宿主提供。
+
+在仓库根目录运行以下命令，可将首屏导出到本地，并核对已录制的完整首页。Rust 库与导出工具均无外部依赖。
+
+```sh
+cargo run --locked --manifest-path rust/ui-home/Cargo.toml -- --export home-launch.html
+cargo test --locked --manifest-path rust/ui-home/Cargo.toml
+```
+
+可加 `--apple` 或 `--ctrl` 切换原版快捷键文本。开发对照脚本 `node rust/ui-home/dev/capture.cjs` 会用已有项目依赖在隐藏的 Electron 窗口中挂载原版总览，比较八组共享卡片和两种快捷键的完整首屏。若已按 `rust/ui-reference/README.md` 采集完整窗口，脚本还会比对 1080、390 像素宽的明暗主题记录。仓库中的完整首屏基准来自 Windows Electron；Apple 快捷键通过原组件的平台参数验证。独立挂载时 Headless UI 生成的文本域 ID 与完整应用不同，对照脚本将该项统一为完整窗口的真实 ID。原版改动后，可在复核原版源码与完整窗口记录后用 `--write` 更新图标、注册表和基准 HTML。

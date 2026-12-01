@@ -1,5 +1,6 @@
 [workspace]
-members = ["tools", "ssh-agent", "hash"]
+members = ["tools", "ssh-agent", "hash", "text-binding", "home-binding"]
+exclude = ["text-tools", "ui-home"]
 resolver = "2"
 
 [profile.release]

@@ -13,6 +13,8 @@ try {
   for (const [crate, folder, name, types] of [
     ['devkit_tools', 'src/wasm', 'tools', true],
     ['devkit_hash', 'src/wasm', 'hash', true],
+    ['devkit_text_binding', 'src/wasm', 'text', true],
+    ['devkit_home_binding', 'src/wasm', 'home', true],
     ['devkit_ssh_agent', 'server', 'ssh-agent-core', false],
   ]) {
     const out = path.join(root, folder);

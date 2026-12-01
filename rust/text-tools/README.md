@@ -7,3 +7,5 @@
 在仓库根目录运行 `cargo test --locked --manifest-path rust/text-tools/Cargo.toml`，用本地录制逐项核对输出和错误消息。大输出比较完整内容的 SHA-256 及 UTF-8 长度。更新原版时，在装好项目开发依赖的检出中运行 `node rust/text-tools/record.cjs`，由 Electron 的隐藏窗口通过 Vite 加载原版转换函数和工作台 Worker，再次生成录制。原生程序仅链接 Cargo 的运行依赖。[转换入口](../../src/tools.ts)、[工作台 Worker](../../src/tool.worker.ts)
 
 原生文本参数是有效 UTF-8；未配对的 UTF-16 代理码元无法传入此接口。文件 Base64、文件哈希和清单比较使用独立的产品入口。
+
+正常工作台的 Worker 使用同一 Rust 内核编译的 Wasm，本地随包加载。运行 `node rust/text-tools/record.cjs --verify` 可用原版 Chromium 的 Worker 和实际工作台入口比较 106 个输入，包括未配对的 UTF-16 代理项、带百分号的混合文本、错误提示以及输入输出上限。URL 解码单独保留原始 UTF-16 码元。[浏览器绑定](../text-binding/src/lib.rs)

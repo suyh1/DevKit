@@ -1,6 +1,6 @@
 import { TextInput } from './TextControl';
 import { animate } from './motion-primitives';
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type TouchEvent } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type TouchEvent } from 'react';
 import { ArrowUp, ArrowUpRight, ChevronDown, Clock3, LayoutGrid, List, Plus, Search, SearchX, Star } from 'lucide-react';
 import { MotionGroup, useMotionList } from './Motion';
 import { expandToolCard, useCardLight } from './tool-card-motion';
@@ -10,9 +10,10 @@ import { searchTools } from './discovery';
 import { tools, type ToolId } from './tools';
 import type { WorkspaceModule, WorkspaceModuleId } from './catalog';
 import type { Suggestion } from './detection';
-import { categoryMeta, categoryOrder, toolIcons, workspaceModuleNav } from './ui';
+import { categoryMeta, categoryOrder, toolIcons } from './ui';
 import type { Task } from './workbench';
-import { modShortcut } from './platform-keys';
+import { isApplePlatform, modShortcut } from './platform-keys';
+import { renderSharedCard } from './wasm/home-card';
 
 export type OverviewMode = 'home' | 'favorites' | 'recent';
 export type OverviewScreen = 'launch' | 'library';
@@ -41,6 +42,23 @@ type Props = {
 function canScroll(element: HTMLElement | null, delta: number) {
   if (!element) return false;
   return delta < 0 ? element.scrollTop > 1 : element.scrollTop + element.clientHeight < element.scrollHeight - 1;
+}
+
+function SharedShortcuts({ items, pinned, open, search }: {
+  items: WorkspaceModule[]; pinned: boolean; open: (id: WorkspaceModuleId) => void; search?: () => void;
+}) {
+  const ids = items.map(item => item.id).join(',');
+  const apple = isApplePlatform();
+  const searchable = !!search;
+  const markup = useMemo(() => ({ __html: renderSharedCard(ids.split(','), pinned, apple, searchable) }),
+    [ids, pinned, apple, searchable]);
+  return <div className="home-bento-card home-bento-shared" dangerouslySetInnerHTML={markup} onClick={event => {
+    const button = event.target instanceof Element && event.target.closest('button');
+    if (!button) return;
+    if (button.classList.contains('home-bento-link')) { search?.(); return; }
+    const index = Array.from(event.currentTarget.querySelectorAll('.home-shared-shortcuts button')).indexOf(button);
+    if (items[index]) open(items[index].id);
+  }} />;
 }
 
 export default function Overview({ onDetect, onChoose, onCatalogChoose, active, favorites, onFavorite, mode, homeVisit, onBrowse, recent, tasks, onResume, sharedModules = [], pinnedShared = [], onOpenWorkspace, onOpenSearch, library, onLibrary }: Props) {
@@ -310,21 +328,7 @@ export default function Overview({ onDetect, onChoose, onCatalogChoose, active, 
                   })}
                 </div>
               </div>
-              {topShared.length > 0 && onOpenWorkspace && <div className="home-bento-card home-bento-shared">
-                <div className="home-bento-head">
-                  <span>{pinnedShared.length ? '常用置顶 · 共享栏目' : '常用共享栏目'}</span>
-                  {onOpenSearch && <button type="button" className="home-bento-link" aria-label="打开全局搜索" title="全局搜索" onClick={onOpenSearch}><kbd>{modShortcut('K')}</kbd></button>}
-                </div>
-                <div className="home-shared-shortcuts" role="group" aria-label="常用共享栏目快捷入口">
-                  {topShared.map(item => {
-                    const { Icon } = workspaceModuleNav[item.id];
-                    return <button key={item.id} type="button" onClick={() => onOpenWorkspace(item.id)} title={item.name}>
-                      <Icon size={14} aria-hidden="true" />
-                      <span>{item.name}</span>
-                    </button>;
-                  })}
-                </div>
-              </div>}
+              {topShared.length > 0 && onOpenWorkspace && <SharedShortcuts items={topShared} pinned={pinnedShared.length > 0} open={onOpenWorkspace} search={onOpenSearch} />}
             </div>
           </div>
           <button type="button" ref={launchLink} className="overview-library-entry" aria-controls="overview-library"

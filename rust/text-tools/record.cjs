@@ -19,7 +19,7 @@ if (!process.versions.electron) {
       await server.listen();
       const env = { ...process.env, DEVKIT_TEXT_RECORD_PORT: String(server.httpServer.address().port) };
       delete env.ELECTRON_RUN_AS_NODE;
-      const child = spawn(require('electron'), [__filename], { env, windowsHide: true, stdio: 'inherit' });
+      const child = spawn(require('electron'), [__filename, ...process.argv.slice(2)], { env, windowsHide: true, stdio: 'inherit' });
       const [status] = await once(child, 'exit');
       process.exitCode = status ?? 1;
     } finally {
@@ -64,23 +64,37 @@ add('base64', 'encode', '界', 1000000, '', true);
 add('base64', 'encode', '界', 1000001, '', true);
 
 async function record() {
+  const verify = process.argv.includes('--verify');
+  if (verify) {
+    for (const input of ['\ud800', '\udfff%2F', '%E4%B8%AD\ud800', '%C2\ud800%A2']) {
+      for (const [id, mode] of [['url','encode'], ['url','decode'], ['base64','encode'], ['base64','decode'], ['hash','SHA-256']]) add(id, mode, input);
+    }
+  }
   const window = new BrowserWindow({ show: false, webPreferences: { sandbox: true, backgroundThrottling: false } });
   try {
     await window.loadURL(`http://127.0.0.1:${process.env.DEVKIT_TEXT_RECORD_PORT}/record-page`);
-    const results = await window.webContents.executeJavaScript(`(async (cases) => {
+    const results = await window.webContents.executeJavaScript(`(async (cases, verify) => {
       const core = new Worker('/rust/text-tools/record-worker.mjs', { type: 'module' });
       const workbench = new Worker('/src/tool.worker.ts', { type: 'module' });
       const results = [];
       for (const item of cases) {
-        const worker = item.workbench ? workbench : core;
         const input = item.input.repeat(item.repeat ?? 1) + (item.suffix ?? '');
         const options = { [item.tool === 'hash' ? 'algorithm' : 'mode']: item.option };
-        const result = await new Promise((resolve, reject) => {
+        const ask = (worker) => new Promise((resolve, reject) => {
           const timer = setTimeout(() => reject(Error('Original worker timed out')), 60000);
           worker.onerror = e => { clearTimeout(timer); reject(Error(e.message)); };
           worker.onmessage = e => { clearTimeout(timer); resolve(e.data); };
-          worker.postMessage({ id: item.tool, input, options });
+          worker.postMessage({ id: item.tool, input, options, limit: verify || !!item.workbench });
         });
+        const result = await ask(core);
+        if (verify) {
+          const actual = await ask(workbench);
+          if (actual.error !== result.error || actual.output !== result.output) {
+            throw Error('Worker differs for '+item.tool+' '+item.option+' at case '+results.length+': '+(actual.error || 'output'));
+          }
+          results.push(true);
+          continue;
+        }
         if (result.output?.length > 256) {
           const bytes = new TextEncoder().encode(result.output);
           const digest = await crypto.subtle.digest('SHA-256', bytes);
@@ -90,7 +104,11 @@ async function record() {
       core.terminate();
       workbench.terminate();
       return results;
-    })(${JSON.stringify(cases)})`);
+    })(${JSON.stringify(cases)}, ${verify})`);
+    if (verify) {
+      console.log(`Rust/Wasm matches the original in Chromium for ${results.length} worker inputs.`);
+      return;
+    }
     const lines = cases.map((item, i) => JSON.stringify({ ...item, ...results[i] })).join('\n') + '\n';
     writeFileSync(join(__dirname, 'cases.jsonl'), lines);
     console.log(`Recorded ${cases.length} cases; SHA-256 ${createHash('sha256').update(lines).digest('hex')}`);

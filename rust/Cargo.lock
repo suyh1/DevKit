@@ -28,6 +28,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
+name = "base64"
+version = "0.22.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -183,12 +189,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "devkit-home-binding"
+version = "0.1.0"
+dependencies = [
+ "devkit-ui-home",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "devkit-ssh-agent"
 version = "0.1.0"
 dependencies = [
  "js-sys",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+]
+
+[[package]]
+name = "devkit-text-binding"
+version = "0.1.0"
+dependencies = [
+ "devkit-text-tools",
+ "js-sys",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "devkit-text-tools"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "sha1",
+ "sha2",
 ]
 
 [[package]]
@@ -206,6 +238,10 @@ dependencies = [
  "sqlite-wasm-rs",
  "wasm-bindgen",
 ]
+
+[[package]]
+name = "devkit-ui-home"
+version = "0.1.0"
 
 [[package]]
 name = "digest"
@@ -581,6 +617,17 @@ dependencies = [
  "serde",
  "serde_core",
  "zmij",
+]
+
+[[package]]
+name = "sha1"
+version = "0.10.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a978451301f4db1d02937a4ab3ccce137717b81826e79b7d49ffe3244a13c3b8"
+dependencies = [
+ "cfg-if",
+ "cpufeatures",
+ "digest",
 ]
 
 [[package]]

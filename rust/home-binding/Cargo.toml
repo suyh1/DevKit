@@ -1,0 +1,12 @@
+[package]
+name = "devkit-home-binding"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+devkit-ui-home = {path = "../ui-home"}
+wasm-bindgen = "=0.2.130"

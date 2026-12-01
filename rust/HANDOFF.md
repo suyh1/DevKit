@@ -6,4 +6,6 @@
 
 [经纬度配置](geo-config-rs)与[剪贴板长度校验](clipboard-formats-rs)已形成原生库。接入工作台及会话界面后，须用真实用户入口验证选项恢复、缓存命中和超限提示。
 
-[原生桌面](desktop)目前能进行 Base64、URL 编解码和 SHA 文本摘要。其余工作台功能、共享网页、独立服务与远端管理尚待迁移。手动运行分支上的 Build and release DevKit 工作流可以取得名为 `rust-preview-*` 的四平台原生桌面预览制品。安装包内的 `THIRD-PARTY.txt` 列出对应平台的许可信息。Linux 在应用私有目录携带 [Rust X11 键盘适配库](x11-keyboard)，构建流程先启动解包后的应用，再用发行版键盘库对照布局切换、修饰键和按键字符。
+用户要求逐屏复用原版排版、CSS、字体和图标。[原生手绘桌面试验](desktop)已退出分支打包工作流。历史四平台编译和 X11 输入对照记录在 [Actions](https://github.com/suyh1/DevKit/actions/runs/46589263610)。
+
+当前工作台的 Base64、URL 和文本 SHA 通过 [Rust/Wasm](text-binding) 执行。首页共享快捷卡由 [Rust](ui-home) 生成内部节点及 Lucide SVG，宿主连接原来的搜索和导航回调。[参考采集器](ui-reference)以实际 Electron 初始状态为准；[Blitz 检查器](ui-render-check)用于核对独立 Rust 渲染器的布局与像素。完整客户端、共享服务及远端助手的迁移进度见[清单](MAP.md)。

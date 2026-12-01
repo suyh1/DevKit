@@ -110,3 +110,34 @@ fn decode_url(input: &str) -> Result<String, String> {
     }
     String::from_utf8(output).map_err(|_| INVALID_URI.into())
 }
+
+/// JavaScript URI decoding preserves unescaped UTF-16 units, including isolated surrogates.
+pub fn decode_url_utf16(input: &[u16]) -> Result<Vec<u16>, String> {
+    let mut output = Vec::with_capacity(input.len());
+    let mut index = 0;
+    while index < input.len() {
+        if input[index] != u16::from(b'%') {
+            output.push(input[index]);
+            index += 1;
+            continue;
+        }
+        let mut bytes = Vec::new();
+        while input.get(index) == Some(&u16::from(b'%')) {
+            let hex = |delta: usize| {
+                input
+                    .get(index + delta)
+                    .and_then(|&unit| u8::try_from(unit).ok())
+                    .and_then(|byte| char::from(byte).to_digit(16))
+                    .ok_or(INVALID_URI)
+            };
+            bytes.push(((hex(1)? << 4) | hex(2)?) as u8);
+            index += 3;
+        }
+        output.extend(
+            std::str::from_utf8(&bytes)
+                .map_err(|_| INVALID_URI)?
+                .encode_utf16(),
+        );
+    }
+    Ok(output)
+}

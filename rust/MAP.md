@@ -8,9 +8,9 @@
 | --- | --- | --- |
 | 原版行为 | 原版共享服务在隔离数据目录重放 69 个用例。Rust 处理符合条件的门户静态资源、无 Cookie 的会话查询和未授权读取。69 次对照中 6 次直接由 Rust 响应，63 次仍依赖原版。另外 22 项同请求对比覆盖真实构建目录和公开会话，其中 15 项由 Rust 响应。 | 按迁移功能继续加入授权后读写、配置迁移、文件、桌面交互以及故障处理等对照。 |
 | 本机工具 | 原版已有 `hash`、`tools` 两个 Rust/Wasm crate。`hash` 已提供原生库入口，打包矩阵运行空文件和跨块二进制对照用例。 | 按单元录制原版、实现、对比、运行 gate；从实际入口验证输出。 |
-| 桌面与网页 | [原生桌面](desktop)接入 [Base64、URL 和 SHA 文本处理](text-tools)。门户静态资源已有 Rust 处理路径，网页界面仍依赖原版。[宿主与离线分发](research/desktop.md)与[编辑器兼容性](research/tool-parity.md)列出其他依赖选择。 | 桌面、共享和快传入口保持操作行为，验证少量和大量数据、键盘、触控以及旧配置。 |
+| 桌面与网页 | 正常工作台的 Worker 已接入 [Base64、URL 和 SHA 的 Rust/Wasm 内核](text-binding)，首页共享快捷入口使用 [Rust 生成的原版控件与 SVG](ui-home)。另有[原版窗口采集](ui-reference)以及[纯 Rust 渲染器实测](ui-render-check/README.md)。门户静态资源已有 Rust 处理路径，网页界面仍依赖原版。[宿主与离线分发](research/desktop.md)与[编辑器兼容性](research/tool-parity.md)列出其他依赖选择。 | 桌面、共享和快传入口保持操作行为，验证少量和大量数据、键盘、触控以及旧配置。 |
 | 独立服务与远端 | 原版已有 `ssh-agent` 的 Rust/Wasm 分派模块，独立服务宿主仍需要 Node.js 24+。[运行条件](research/remote-runtime.md) | 对照路由、权限、存储格式和后台进程生命周期，逐个平台验证免安装启动与升级。 |
-| 发行 | 手动运行分支 Actions 分别生成原版对照包与 `rust-preview-*` 原生桌面预览包。 | Windows x64、Linux amd64、Linux ARM64、macOS ARM64 的成品在干净环境离线启动，通过等价验证后发布版本标签。 |
+| 发行 | 分支 Actions 在四个平台生成沿用原版界面的对照包。手绘预览已退出工作流。 | Windows x64、Linux amd64、Linux ARM64、macOS ARM64 的成品在干净环境离线启动，通过等价验证后发布版本标签。 |
 
 ## 首批单元
 
