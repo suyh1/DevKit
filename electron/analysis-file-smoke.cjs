@@ -13,8 +13,10 @@ async function fixture(id) {
     }
   }
   if (id === 'font-inspect') {
-    const { buildMinimalTtf } = require('../src/analysis/minimal-ttf.fixture.ts');
-    return ['test.ttf', Buffer.from(buildMinimalTtf()), 'DevKitSans'];
+    const { readFile } = require('node:fs/promises');
+    const path = require('node:path');
+    const fonts = path.join(path.dirname(require.resolve('katex/package.json')), 'dist', 'fonts');
+    return ['sample.ttf', await readFile(path.join(fonts, 'KaTeX_Main-Regular.ttf')), 'KaTeX'];
   }
   if (id === 'cert-inspect') return ['issuer.pem', Buffer.from(rootCertificates[0]), 'SHA-256'];
   if (id === 'parquet-view') {
@@ -105,6 +107,14 @@ module.exports = async (window, pane, id) => {
   for (let i = 0; i < 220; i++) {
     const text = await js(root + '.innerText');
     if (text.includes(expected)) {
+      if (id === 'font-inspect') {
+        const sizes = await js('[...' + root + '.querySelectorAll(".font-preview-waterfall > div")].map(el => getComputedStyle(el).fontSize)');
+        if (sizes.length === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 60));
+          continue;
+        }
+        assert.deepEqual(sizes, ['28px', '20px', '15px', '12px']);
+      }
       if (['favicon-kit', 'pixel-diff', 'image-compress'].includes(id)) {
         const data = await js(
           '(async()=>{const root=' +

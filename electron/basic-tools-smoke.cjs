@@ -47,7 +47,14 @@ async function live(window, id, output) {
     await fill('textarea', '文'.repeat(3000));
     await wait('二维码容量提示', async () => (await text('.visual-preview')).includes('缩短文本'));
     assert.equal(await run(s => !!document.querySelector(s), pane + 'canvas'), false);
+  } else if (id === 'css-motion-shadow') {
+    await click('[aria-label="动效预设"] button:last-child');
+    await wait('线性动效 CSS', async () => (await text('.visual-preview pre')).includes('400ms'));
+    await click('[aria-label="可视化模式"] button[value="shadow"]');
+    await wait('阴影 CSS', async () => (await text('.visual-preview pre')).includes('box-shadow:'));
+    assert.ok(await run(s => !!document.querySelector(s)?.style.boxShadow, pane + '.ms-shadow-card'));
   } else {
+    assert.equal(id, 'css-flex', '缺少此可视化工具的测试输入');
     await fill('.field-width input', '190');
     await wait('容器实时换行', () => run(s => {
       const el = document.querySelector(s); return el.children[1].offsetTop > el.children[0].offsetTop;

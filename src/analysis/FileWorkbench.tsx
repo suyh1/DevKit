@@ -60,24 +60,24 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
     out = useUrl(chosen?.blob);
   const [fontFamily, setFontFamily] = useState('');
   useEffect(() => {
-    if (id !== 'font-inspect' || !original || typeof FontFace === 'undefined') { setFontFamily(''); return; }
+    setFontFamily('');
+    if (id !== 'font-inspect' || !file || typeof FontFace === 'undefined') return;
     const name = `devkit-font-preview-${Date.now()}`;
     let active = true;
     let loaded: FontFace | null = null;
-    try {
-      const face = new FontFace(name, `url(${original})`);
-      void face.load().then((f) => {
-        if (!active) return;
-        loaded = f;
-        document.fonts.add(f);
-        setFontFamily(name);
-      }).catch(() => { if (active) setFontFamily(''); });
-    } catch { setFontFamily(''); }
+    void file.arrayBuffer().then(async (bytes) => {
+      if (!active) return;
+      const face = await new FontFace(name, bytes).load();
+      if (!active) return;
+      loaded = face;
+      document.fonts.add(face);
+      setFontFamily(name);
+    }).catch(() => { if (active) setFontFamily(''); });
     return () => {
       active = false;
       if (loaded) document.fonts.delete(loaded);
     };
-  }, [id, original]);
+  }, [id, file]);
   function reset() {
     seq.current++;
     worker.current?.terminate();
