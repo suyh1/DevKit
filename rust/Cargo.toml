@@ -1,6 +1,6 @@
 [workspace]
-members = ["tools", "ssh-agent", "hash", "text-binding", "home-binding", "clipboard-binding"]
-exclude = ["text-tools", "ui-home", "clipboard-formats-rs/native"]
+members = ["tools", "ssh-agent", "hash", "text-binding", "home-binding", "clipboard-binding", "geo-binding"]
+exclude = ["text-tools", "ui-home", "clipboard-formats-rs/native", "geo-config-rs"]
 resolver = "2"
 
 [profile.release]

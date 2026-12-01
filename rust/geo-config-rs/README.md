@@ -10,6 +10,8 @@
 
 开发用 N-API 桥先按 JavaScript 对象展开语义获取键值，再按原始 UTF-16 属性名选择参与计算的字段。扩展键 U+D800、U+DFFF 和 U+FFFD 在结果中各自独立。对照测试同时验证 Symbol 键、以 NUL 结尾的键、`__proto__` 数据属性、getter 读取次数以及继承和不可枚举属性的处理。[原版对照用例](tests/utf16.check.mjs)
 
+经纬度面板、计算 Worker 和工作区导入通过[随包的 Wasm 绑定](../geo-binding)使用相同的 Rust 校验规则和签名字段顺序。浏览器保留原始扩展属性，并使用内置 JSON 序列化保持 UTF-16 和数值格式。未声明类型的调用方若传入非字符串精度值，绑定沿用原函数的 JavaScript 类型转换及错误顺序。经纬度转换、圆周计算和点位抽取仍由原算法处理。[工作台绑定](../../src/wasm/geo-options.ts) · [分发产物对照测试](../../src/wasm/geo-options.test.ts)
+
 在仓库根目录运行以下命令，可分别核验原生调用、录制用例和实际 JavaScript 输入。对照用例使用 Node.js 24 加载现有 TypeScript 源文件。
 
 ```sh

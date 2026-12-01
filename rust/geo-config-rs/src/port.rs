@@ -3,24 +3,23 @@
 
 use crate::js::{string_units, utf16_string};
 use indexmap::IndexMap;
-use serde_json::{Map, Value};
+use serde_json::Value;
 use std::sync::LazyLock;
 
 // Each list starts with its default. The JSON object preserves the workbench field order.
-static SETTINGS: LazyLock<IndexMap<String, Vec<Value>>> = LazyLock::new(|| {
+pub(crate) static SETTINGS: LazyLock<IndexMap<String, Vec<Value>>> = LazyLock::new(|| {
     // INFALLIBLE: this checked-in catalog is parsed when every verification test runs.
     serde_json::from_str(include_str!("../settings.json"))
         .expect("invalid coordinate settings catalog")
 });
-pub(crate) static DEFAULTS: LazyLock<Map<String, Value>> = LazyLock::new(|| {
+pub(crate) fn defaults() -> impl Iterator<Item = (String, Value)> {
     SETTINGS
         .iter()
         .map(|(key, choices)| (key.clone(), choices[0].clone()))
-        .collect()
-});
+}
 
 pub fn validate_geo_options(options: Value) -> Result<Value, String> {
-    let mut values = DEFAULTS.clone();
+    let mut values: IndexMap<_, _> = defaults().collect();
     let indexed = match options {
         Value::Object(extra) => {
             values.extend(extra);
@@ -52,9 +51,8 @@ pub fn validate_geo_options(options: Value) -> Result<Value, String> {
         }
     }
     // JavaScript enumerates canonical array indexes first, and all other keys in insertion order.
-    let mut entries: Vec<_> = values.into_iter().collect();
-    entries.sort_by_key(|(key, _)| array_index(key));
-    Ok(Value::Object(entries.into_iter().collect()))
+    values.sort_by_cached_key(|key, _| array_index(key));
+    Ok(Value::Object(values.into_iter().collect()))
 }
 
 pub(crate) fn array_index(s: &str) -> u32 {
@@ -83,12 +81,12 @@ fn json_field(value: &Value) -> String {
     result
 }
 
-pub fn geo_signature(input: serde_json::Value, options: Value) -> Result<String, String> {
-    let get = |key: &str| options.get(key).unwrap_or(&DEFAULTS[key]);
-    let mut fields = vec![json_field(get("mode"))];
-    let keys: &[&str] = match get("mode").as_str() {
-        Some("convert") => &["lon", "lat"],
+/// Empty key denotes raw input; option names are the public workspace fields.
+pub fn signature_fields(mode: Option<&str>) -> &'static [&'static str] {
+    match mode {
+        Some("convert") => &["mode", "lon", "lat"],
         Some("circle") => &[
+            "mode",
             "centerLon",
             "centerLat",
             "radius",
@@ -96,11 +94,15 @@ pub fn geo_signature(input: serde_json::Value, options: Value) -> Result<String,
             "algorithm",
             "direction",
         ],
-        _ => {
-            fields.push(json_field(&input));
-            &["inputOrder", "dedupe"]
-        }
-    };
-    fields.extend(keys.iter().map(|key| json_field(get(key))));
+        _ => &["mode", "", "inputOrder", "dedupe"],
+    }
+}
+
+pub fn geo_signature(input: Value, options: Value) -> Result<String, String> {
+    let get = |k: &str| options.get(k).unwrap_or(&SETTINGS[k][0]);
+    let fields = signature_fields(get("mode").as_str())
+        .iter()
+        .map(|key| json_field(if key.is_empty() { &input } else { get(key) }))
+        .collect::<Vec<_>>();
     Ok(format!("[{}]", fields.join(",")))
 }

@@ -31,9 +31,8 @@ pub fn utf8_options(options: &Utf16GeoOptions) -> Value {
 
 pub fn validate_utf16_options(options: Utf16GeoOptions) -> Result<Utf16GeoOptions, String> {
     port::validate_geo_options(utf8_options(&options))?;
-    let mut result: Utf16GeoOptions = port::DEFAULTS
-        .iter()
-        .map(|(key, value)| (key.encode_utf16().collect(), value.clone()))
+    let mut result: Utf16GeoOptions = port::defaults()
+        .map(|(key, value)| (key.encode_utf16().collect(), value))
         .collect();
     result.extend(options);
     result.sort_by_cached_key(|key, _| {
@@ -47,5 +46,5 @@ pub fn validate_utf16_options(options: Utf16GeoOptions) -> Result<Utf16GeoOption
 #[napi_derive::napi(js_name = "isGeoOptionKey")]
 pub fn is_geo_option_key(key: napi::JsString) -> napi::Result<bool> {
     let name = key.into_utf16()?.as_str();
-    Ok(name.is_ok_and(|name| port::DEFAULTS.contains_key(&name)))
+    Ok(name.is_ok_and(|name| port::SETTINGS.contains_key(&name)))
 }

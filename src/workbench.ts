@@ -2,7 +2,7 @@ import { normalizeThemeStyle } from './themes';
 import type { ThemeStyle } from './themes';
 import { defaultOptions, tools } from './tools';
 import type { Options, ToolId } from './tools';
-import { validateGeoOptions } from './geo-config';
+import { validateGeoOptions } from './wasm/geo-options';
 import type { DisplayMode } from './DisplayMode';
 import { defaultPinnedSharedModules, normalizeSharedModuleOrder, workspaceModules } from './catalog';
 import type { WorkspaceModuleId } from './catalog';

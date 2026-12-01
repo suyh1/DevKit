@@ -9,7 +9,8 @@ import { ArrowRight, Copy, Download, FlaskConical, Square, Upload, Undo2 } from 
 import SegmentedControl from './SegmentedControl';
 import type { Options } from './tools';
 import type { Task } from './workbench';
-import { geoDefaults, geoSample, geoSignature } from './geo-config';
+import { geoDefaults, geoSample } from './geo-config';
+import { geoSignature } from './wasm/geo-options';
 import type { GeoMode } from './geo-config';
 import { coordinateCells, coordinateInput, coordinatesText, decimalText, dmsText, splitCoordinatePair, readGeoCache } from './geography';
 import type { GeoPoint } from './geography';

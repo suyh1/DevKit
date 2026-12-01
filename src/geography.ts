@@ -1,6 +1,6 @@
 import DMS from 'geographiclib-dms';
 import type { Options } from './tools';
-import { geoSignature, validateGeoOptions } from './geo-config';
+import { geoSignature, validateGeoOptions } from './wasm/geo-options';
 import type { GeoMode } from './geo-config';
 
 export type GeoPoint = { lon: number; lat: number; rawLon?: string; rawLat?: string; source?: string; line?: number; direction?: string };

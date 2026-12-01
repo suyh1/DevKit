@@ -9,6 +9,11 @@ export const workspaceManifests = ['rust/Cargo.toml', 'rust/Cargo.lock'];
 
 export const shippedRustModules = [
   {
+    name: 'geo',
+    inputs: ['rust/geo-binding/src', 'rust/geo-binding/Cargo.toml', 'rust/geo-config-rs/src', 'rust/geo-config-rs/settings.json', 'rust/geo-config-rs/Cargo.toml'],
+    outputs: ['src/wasm/geo.js', 'src/wasm/geo.d.ts', 'src/wasm/geo_bg.wasm'],
+  },
+  {
     name: 'tools',
     inputs: ['rust/tools/src', 'rust/tools/Cargo.toml'],
     outputs: ['src/wasm/tools.js', 'src/wasm/tools.d.ts', 'src/wasm/tools_bg.wasm'],
