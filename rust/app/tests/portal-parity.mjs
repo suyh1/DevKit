@@ -40,7 +40,7 @@ async function start(name, program, args) {
   throw new Error(name + ' startup failed: ' + output);
 }
 
-function request(port, method, target, headers = {}) {
+function request(port, method, target, headers = {}, body) {
   return new Promise((resolve, reject) => {
     const req = http.request({host: '127.0.0.1', port, path: target, method, headers, agent: false}, async res => {
       try {
@@ -52,7 +52,7 @@ function request(port, method, target, headers = {}) {
       } catch (error) { reject(error); }
     });
     req.on('error', reject);
-    req.end();
+    req.end(body);
   });
 }
 
@@ -71,10 +71,16 @@ try {
     ['GET', '/portal.html', {}, true], ['GET', '/transfer.html', {}, true],
     ['GET', '/', { origin: 'http://foreign.invalid' }, true],
     ['GET', '/', { host: 'foreign.invalid' }, false], ['POST', '/', {}, false],
-    ['GET', '/', { cookie: 'unrelated=x' }, false], ['GET', '/api/sharing/session', {}, true],
+    ['GET', '/', { cookie: 'unrelated=x' }, true], ['GET', '/api/sharing/session', {}, true],
     ['GET', '/api/projects/session?ts=1', {}, true], ['HEAD', '/api/sharing/session', {}, true],
-    ['GET', '/api/projects/state', {}, true], ['GET', '/api/projects/state', { cookie: 'unrelated=x' }, false],
-    ['GET', '/api/projects/../sharing/session', {}, false],
+    ['GET', '/api/projects/state', {}, true], ['GET', '/api/projects/state', { cookie: 'unrelated=x' }, true],
+    ['GET', '/api/projects/../sharing/session', {}, true], ['GET', '/api/', {}, true],
+    ['GET', '/api/projects/', {}, true], ['GET', '/api//session', {}, true],
+    ['GET', '/api/%E7%95%8C%20%E9%9D%A2/session', {}, true], ['HEAD', '/api/%C2%A0', {}, true],
+    ['GET', '/api/sharing/%73ession', {}, true], ['GET', '/api/projects%2Fsession', {}, true],
+    ['GET', '/api/x/%2e%2e/sharing/session', {}, true], ['GET', '/api/%zz', {}, true],
+    ['GET', '/api/x/../../mock/absent', {}, false],
+    ['GET', '/api/sharing/session', { cookie: 'theme=dark; devkit_project_session=invalid' }, false],
     ['GET', '/mock/absent', {}, false], ['GET', '/%2e%2e/server/start.mjs', {}, false],
   ];
   const fallbackCount = async () => (await readFile(log, 'utf8')).split('\n').filter(Boolean).length;
@@ -86,8 +92,21 @@ try {
     count += local ? 0 : 1;
     assert.equal(await fallbackCount(), count, 'route ownership for ' + method + ' ' + url);
   }
+  // A real project session mixed with the other cookies still belongs to the original.
+  async function readSignedInSession(port) {
+    const login = await request(port, 'POST', '/api/projects/login', {
+      origin: 'http://127.0.0.1:' + port, 'content-type': 'application/json',
+    }, JSON.stringify({ password: 'local-test-only' }));
+    assert.equal(login.status, 200);
+    const sessionCookie = login.headers['set-cookie'][0].split(';')[0];
+    return request(port, 'GET', '/api/sharing/session', { cookie: 'theme=dark; ' + sessionCookie });
+  }
+  const signedIn = await readSignedInSession(rust);
+  assert.deepEqual(signedIn, await readSignedInSession(reference));
+  assert.equal(JSON.parse(signedIn.body).authenticated, true);
+  assert.equal(await fallbackCount(), count + 2, 'login and authenticated session both use original state');
   const native = tests.filter(([, , , local]) => local).length;
-  console.log(tests.length + ' responses match, ' + native + ' answered in Rust.');
+  console.log((tests.length + 1) + ' responses match, ' + native + ' answered in Rust.');
 } finally {
   for (const child of children.reverse()) {
     if (child.exitCode !== null || !child.pid) continue;

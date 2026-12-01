@@ -54,11 +54,11 @@ impl Assets {
     }
 
     async fn answer(&self, method: &Method, path: &str) -> Option<Response> {
-        // public_read has already checked the host, method, and absence of cookies.
-        // With no session token, both session aliases return only the public role.
-        if let Some(api) = path.strip_prefix("/api/")
-            && simple_path(api)
-        {
+        if path.starts_with("/api/") {
+            // The Node host dispatches on WHATWG URL.pathname before decoding. Encoded
+            // names stay encoded; dot segments can move a request outside the API.
+            let url = reqwest::Url::parse(&format!("http://localhost{path}")).ok()?;
+            let api = url.path().strip_prefix("/api/")?;
             let (status, json) = if *method == Method::GET
                 && matches!(api, "projects/session" | "sharing/session")
             {
@@ -139,13 +139,22 @@ fn simple_path(path: &str) -> bool {
     })
 }
 
-// Cookie-bearing requests can revoke expired sessions in the original handler.
-// Delegate those, all writes, and hosts outside the canonical loopback subset.
+// Let the session owner handle every possible project token, including expiration.
+// Other browser cookies have no effect on the project's anonymous response.
 fn public_read(request: &Request) -> bool {
     if !matches!(*request.method(), Method::GET | Method::HEAD)
         || request.uri().scheme().is_some()
         || request.uri().authority().is_some()
-        || request.headers().contains_key(header::COOKIE)
+        || request
+            .headers()
+            .get_all(header::COOKIE)
+            .iter()
+            .any(|value| {
+                value
+                    .to_str()
+                    .ok()
+                    .is_none_or(|cookie| cookie.contains("devkit_project_session="))
+            })
     {
         return false;
     }
@@ -272,7 +281,8 @@ mod tests {
             Request::builder()
                 .uri("/")
                 .header("host", "localhost")
-                .header("cookie", "a=b"),
+                .header("cookie", "theme=dark")
+                .header("cookie", "devkit_project_session=unknown"),
             Request::builder()
                 .uri("/")
                 .header("host", "localhost")
