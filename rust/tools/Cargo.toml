@@ -1,0 +1,25 @@
+[package]
+name = "devkit-tools"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wasm-bindgen = "=0.2.130"
+serde_json = "1"
+js-sys = "0.3"
+regex = "1"
+indexmap = "2"
+calamine = { version = "0.39", features = ["dates"] }
+chrono = { version = "0.4", default-features = false, features = ["alloc"] }
+rusqlite = { version = "0.43", features = ["serialize", "limits"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+sqlite-wasm-rs = { version = "0.6.3", features = ["wasm-bindgen"] }
+
+[dependencies.serde]
+version = "1"
+features = ["derive"]

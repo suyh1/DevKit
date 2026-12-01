@@ -24,7 +24,16 @@ export async function largeReport(
   const { runAnalysis } = await import('./run');
   const opts = { ...byAnalysis.get(id)!.options, ...options };
   if (right) opts.target = await right.text();
-  const data = await runAnalysis(id, await file.text(), opts);
+  let data: string | undefined;
+  if (id === 'log-analyze' && ['auto', 'jsonl'].includes(opts.format) && opts.view === 'paths') {
+    const { jsonLogFile } = await import('../wasm/reports');
+    data = await jsonLogFile(file);
+    if (data === undefined) {
+      const { logAnalyze } = await import('./dev-tools-extra');
+      data = logAnalyze(await file.text(), opts);
+    }
+  }
+  data ??= await runAnalysis(id, await file.text(), opts);
   if (data.length > 40_000_000) throw Error('报告超过 4000 万字符，请减少采样范围或选择汇总视图');
   const rows = preview(data, 501);
   return {

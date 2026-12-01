@@ -1,16 +1,17 @@
 import { homedir } from 'node:os';
-import { realpath } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
+import { initSync, WorkspaceAgent } from './ssh-agent-core.mjs';
 import path from 'node:path';
 import { createJarManager } from './jar-manager.mjs';
 import { createNginxManager } from './nginx-manager.mjs';
 import { managedRequest } from './managed-workspace.mjs';
-import { readJsonLines } from './ssh-lines.mjs';
 import { launchOutsideSshJob } from './ssh-windows-process.mjs';
 import { createLogCenter } from './log-center.mjs';
 
+initSync({ module: await readFile(new URL('./ssh-agent-core_bg.wasm', import.meta.url)) });
+
 const folder = path.join(homedir(), '.devkit-ssh', 'managed');
 const managers = new Map();
-const pending = new Set();
 const send = value => process.stdout.write(`${JSON.stringify(value)}\n`);
 let closing = false;
 const windows = process.platform === 'win32';
@@ -29,40 +30,28 @@ function manager(module) {
 async function close() {
   if (closing) return;
   closing = true;
-  await Promise.allSettled(pending);
+  await agent.close();
   for (const instance of managers.values()) await (await instance).close();
 }
-async function handle({ id, module, action, payload, access, session }) {
-  try {
-    if (module === 'logs') {
-      const limits = payload?.logAccess;
-      if (!limits) throw new Error('日志权限缺失。');
-      send({ id, result: await logs.request(action, { ...payload, scope: 'local' }, { jar: limits.jar === true, nginx: limits.nginx === true, export: limits.export === true, raw: limits.raw === true }) });
-      return;
-    }
-    if (action === 'resolve-legacy-path') {
-      const filename = payload?.path;
-      if (!access?.edit || typeof filename !== 'string' || filename.length > 12000 || !path.isAbsolute(filename) || /[\0\r\n]/.test(filename)) throw new Error('请输入目标主机的绝对文件路径。');
-      send({ id, result: await realpath(filename) });
-      return;
-    }
-    if (action === 'release') {
-      await (await managers.get('jar'))?.releaseSession(session);
-    } else {
-      send({ id, result: await managedRequest(await manager(module), module, action, payload, access, session) });
-      return;
-    }
-    send({ id, result: true });
-  } catch (error) { send({ id, error: error.message }); }
-}
+const agent = new WorkspaceAgent({
+  send,
+  logs: (action, payload, rights) => logs.request(action, payload, rights),
+  resolvePath(filename) {
+    if (!path.isAbsolute(filename)) throw new Error('请输入目标主机的绝对文件路径。');
+    return realpath(filename);
+  },
+  async release(session) { await (await managers.get('jar'))?.releaseSession(session); },
+  async managed(module, action, payload, access, session) {
+    return managedRequest(await manager(module), module, action, payload, access, session);
+  },
+});
 function stop() { void close().then(() => { process.exitCode = 0; }, () => { process.exitCode = 1; }); }
 process.stdin.on('end', stop);
 process.stdout.on('error', stop);
 process.on('SIGHUP', () => { process.stdin.pause(); stop(); });
-readJsonLines(process.stdin, value => {
-  if (closing) return;
-  const job = handle(value);
-  pending.add(job);
-  void job.finally(() => pending.delete(job));
-}, () => { process.stdin.pause(); stop(); });
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', chunk => {
+  try { agent.push(chunk); }
+  catch { process.stdin.pause(); stop(); }
+});
 send({ ready: true });

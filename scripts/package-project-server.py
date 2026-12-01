@@ -48,7 +48,7 @@ def write_bundle(bundle):
         bundle.write(notice, f'dist/licenses/{notice.name}')
     for folder in ['server', 'shared']:
         for source in sorted((root / folder).iterdir()):
-            if source.suffix in {'.mjs', '.sh', '.ps1'} and not source.name.endswith(('.check.mjs', '.test.mjs')):
+            if source.suffix in {'.mjs', '.sh', '.ps1', '.wasm'} and not source.name.endswith(('.check.mjs', '.test.mjs')):
                 bundle.write(source, f'{folder}/{source.name}')
     for chapter in sorted((root / 'server/linux-manual').glob('*.md')):
         bundle.write(chapter, chapter.relative_to(root).as_posix())
@@ -87,6 +87,7 @@ with tempfile.TemporaryDirectory(prefix='project-server-', dir=output) as direct
             bundle.write(source, f'ssh-node/{source.name}', compress_type=zipfile.ZIP_STORED if source.suffix == '.gz' else zipfile.ZIP_DEFLATED)
     with zipfile.ZipFile(temporary_archive) as bundle:
         assert bundle.testzip() is None
+        assert bundle.read('server/ssh-agent-core_bg.wasm')[:4] == b'\0asm'
         assert 'dist/index.html' not in bundle.namelist()
         assert not any('tool.worker-' in name for name in bundle.namelist())
         for target in ['win32-x64', 'linux-x64', 'linux-arm64']:
@@ -99,7 +100,7 @@ with archive.open('rb') as packaged:
         checksum.update(chunk)
     digest = checksum.hexdigest()
 (output / 'PROJECT-SERVER-SHA256SUMS').write_text(f'{digest}  {archive.name}\n', encoding='ascii')
-(output / 'project-server.json').write_text(json.dumps({'version': version, 'name': archive.name, 'bytes': archive.stat().st_size, 'sha256': digest, 'nodeRuntimeIncluded': False, 'requiredHostNode': '24+', 'remoteNodeRuntimeTargets': ['win32-x64', 'linux-x64', 'linux-arm64'], 'architecture': 'portable JavaScript'}, indent=2), encoding='utf-8')
+(output / 'project-server.json').write_text(json.dumps({'version': version, 'name': archive.name, 'bytes': archive.stat().st_size, 'sha256': digest, 'nodeRuntimeIncluded': False, 'requiredHostNode': '24+', 'remoteNodeRuntimeTargets': ['win32-x64', 'linux-x64', 'linux-arm64'], 'architecture': 'portable JavaScript and WebAssembly'}, indent=2), encoding='utf-8')
 shutil.copyfile(root / 'README.md', output / 'README.md')
 shutil.copyfile(root / 'LICENSE', output / 'LICENSE')
 shutil.copytree(root / 'docs', output / 'docs', dirs_exist_ok=True, ignore=shutil.ignore_patterns('README.template.md'))

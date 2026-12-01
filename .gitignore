@@ -8,3 +8,4 @@ artifacts/
 /data/
 /configs/
 __pycache__/
+/rust/target/

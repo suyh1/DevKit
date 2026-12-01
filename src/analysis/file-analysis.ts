@@ -233,47 +233,8 @@ export async function analyzeFile(id: string, file: File, o: Opt, right?: File):
   if (id === 'excel-inspect') {
     const entries = archiveEntries(bytes);
     if (entries.reduce((n, e) => n + e.size, 0) > 160_000_000) throw Error('工作簿展开后过大');
-    const { default: ExcelJS } = await import('exceljs'),
-      book = new ExcelJS.Workbook();
-    await book.xlsx.load(bytes);
-    const sheet = book.getWorksheet(o.sheet) || book.worksheets[0];
-    if (!sheet) throw Error('工作簿中没有工作表');
-    const data: unknown[][] = [],
-      rows: unknown[][] = [['单元格', '公式', '缓存结果']],
-      value = (v: unknown): unknown =>
-        v instanceof Date
-          ? v.toISOString()
-          : v && typeof v === 'object'
-            ? 'richText' in v
-              ? (v.richText as { text: string }[]).map((t) => t.text).join('')
-              : 'text' in v
-                ? v.text
-                : 'error' in v
-                  ? v.error
-                  : JSON.stringify(v)
-            : v;
-    if (sheet.rowCount * Math.max(sheet.columnCount, 1) > 1_000_000)
-      throw Error('工作表超过 1,000,000 个单元格');
-    for (let i = 1; i <= sheet.rowCount; i++) {
-      const row = sheet.getRow(i),
-        cells: unknown[] = [];
-      for (let j = 1; j <= sheet.columnCount; j++) {
-        const cell = row.getCell(j);
-        cells.push(value(cell.formula ? cell.result : cell.value));
-        if (cell.formula) rows.push([cell.address, cell.formula, value(cell.result)]);
-      }
-      data.push(cells);
-    }
-    return {
-      summary:
-        book.worksheets.map((s) => s.name + ' (' + s.state + ')').join('、') +
-        '\n合并区域：' +
-        (sheet.model.merges.join(', ') || '无'),
-      choices: book.worksheets.map((s) => s.name),
-      rows: csv(rows),
-      data: csv(data),
-      ext: 'csv',
-    };
+    const { excelReport } = await import('../wasm/reports');
+    return excelReport(bytes, o.sheet || '');
   }
   if (id === 'parquet-view') {
     const { parquetMetadata, parquetSchema, parquetReadObjects } = await import('hyparquet'),

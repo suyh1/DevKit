@@ -221,6 +221,8 @@ Windows 解压版需要保留整个应用目录，再运行 `devkit.exe`。Windo
 
 ### 本地开发诊断与文件分析
 
+文件 SHA-256 校验、SQLite 离线查看、Excel 工作表导出和 JSONL 按路径汇总使用随应用分发的 Rust/WebAssembly 模块。SQLite 支持复合主键和 `WITHOUT ROWID` 表。校验按块报告进度，文件分析在后台 Worker 中执行。用户安装和使用这些工具无需安装 Rust。
+
 在工具目录按名称或英文格式搜索，例如 HAR、Parquet、Source Map 或 MyBatis。双表对账按表头与组合业务键匹配，支持 CSV 和 TSV；重复键会列出记录数。表格结果可以筛选、翻页、展开一行详情，下载保留完整结果。比较类工具分别导入两份文件，再按「开始处理」。
 
 HAR、CPU Profile、Source Map 和构建体积工具还提供「直接分析大文件」入口。单个文件可达 128 MiB，预览前 500 条记录，导出完整报告。Parquet 支持按列与行范围读取，每批最多 100 万个单元格。中文乱码诊断可在 UTF-8、GB18030 和 UTF-16 间转换，导出时另存副本。

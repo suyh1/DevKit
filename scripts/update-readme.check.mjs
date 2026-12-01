@@ -153,6 +153,7 @@ test('Node wrapper and direct Python server packager ship the freshly generated 
     await copyPackagingScripts(directory);
     await cp(path.join(root, 'LICENSE'), path.join(directory, 'LICENSE'));
     for (const folder of ['dist/.vite', 'server', 'shared']) await mkdir(path.join(directory, folder), { recursive: true });
+    await cp(path.join(root, 'server/ssh-agent-core_bg.wasm'), path.join(directory, 'server/ssh-agent-core_bg.wasm'));
     for (const sheet of ['scrollbars.css', 'focus.css', 'text-controls.css']) {
       await cp(path.join(root, 'shared', sheet), path.join(directory, 'shared', sheet));
     }

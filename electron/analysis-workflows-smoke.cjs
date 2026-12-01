@@ -196,6 +196,8 @@ module.exports = async function analysisWorkflows(window) {
       valid ? find('img[alt="Mermaid 图"]') + '?.naturalWidth>0' : find('.status-error') + '!==null',
     );
   }
+  await open('excel-inspect');
+  await require('./analysis-file-smoke.cjs')(window, pane, 'excel-inspect');
   await open('encoding-repair');
   await require('./analysis-file-smoke.cjs')(window, pane, 'encoding-repair');
   const root = find('[data-file-tool=encoding-repair]');

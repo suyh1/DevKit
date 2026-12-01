@@ -102,14 +102,21 @@ export async function inspectNginxWorkers(pid, executable) {
       return JSON.parse(stdout.replace(/^\uFEFF/, '')).filter(item => item.ExecutablePath && pathKey(item.ExecutablePath) === pathKey(executable)).map(item => item.ProcessId);
     }
     if (process.platform === 'linux') {
-      const children = (await readFile(`/proc/${pid}/task/${pid}/children`, 'utf8')).trim().split(/\s+/).filter(id => /^\d+$/.test(id));
-      const workers = await Promise.all(children.map(async id => {
-        const line = await readFile(`/proc/${id}/cmdline`, 'utf8').catch(() => '');
-        return /^nginx: worker process(?:\s|\0|$)/.test(line) ? Number(id) : null;
-      }));
-      return workers.filter(Boolean);
+      const list = await readFile(`/proc/${pid}/task/${pid}/children`, 'utf8').catch(error => {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+      });
+      if (list !== null) {
+        const children = list.trim().split(/\s+/).filter(id => /^\d+$/.test(id));
+        const workers = await Promise.all(children.map(async id => {
+          const line = await readFile(`/proc/${id}/cmdline`, 'utf8').catch(() => '');
+          return /^nginx: worker process(?:\s|\0|$)/.test(line) ? Number(id) : null;
+        }));
+        return workers.filter(Boolean);
+      }
+      // Linux kernels built without PROC_CHILDREN expose the same parentage via ps.
     }
-    if (process.platform === 'darwin') {
+    if (process.platform === 'darwin' || process.platform === 'linux') {
       const { stdout } = await execute('ps', ['-axo', 'pid=,ppid=,args='], { timeout: 3500, maxBuffer: 512 * 1024, env: { ...process.env, LC_ALL: 'C' } });
       const workers = [];
       for (const line of stdout.split('\n')) {
