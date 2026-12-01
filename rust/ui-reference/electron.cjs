@@ -13,6 +13,9 @@ const prefix=path.join(process.env.DEVKIT_REFERENCE_OUT,(candidate?'candidate-':
 const hash=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const timeout=setTimeout(()=>{console.error('Original Electron timed out');app.exit(2);},65000);
+// Measure both applications with the same software raster and compositor. On
+// macOS the same curved translucent border can differ across hardware paints.
+app.disableHardwareAcceleration();
 app.commandLine.appendSwitch('force-device-scale-factor','1');
 app.commandLine.appendSwitch('force-color-profile','srgb');
 app.commandLine.appendSwitch('num-raster-threads','1');
@@ -35,6 +38,11 @@ function pixels(actual,expected) {
 }
 
 const frame=image=>({...image.getSize(),image});
+
+function paintBackend() {
+  const {rasterization, gpu_compositing} = app.getGPUFeatureStatus();
+  return {rasterization, gpu_compositing};
+}
 
 // An Electron readback occasionally contains a transient pixel even on an idle page.
 // Require two identical consecutive images of this window before comparing applications.
@@ -77,7 +85,8 @@ async function capturePainted(web, label) {
   const second = await repaint(web);
   const repeat = pixels(frame(second),frame(first));
   if (repeat.changedPixels) {
-    await Promise.all([fs.writeFile(label+'-paint-1.png',first.toPNG()),fs.writeFile(label+'-paint-2.png',second.toPNG())]);
+    await Promise.all([fs.writeFile(label+'-paint-1.png',first.toPNG()),fs.writeFile(label+'-paint-2.png',second.toPNG()),
+      fs.writeFile(label+'-paint.json',JSON.stringify({width,height,backend:paintBackend(),repeat},null,2)+'\n')]);
     throw Error('Independent full paints differ: '+JSON.stringify(repeat));
   }
   const initialDelta = pixels(frame(second),frame(initial));
@@ -92,6 +101,7 @@ async function compareBaseline(shot,report) {
     throw Error('Baseline provenance or PNG checksum differs; run the default capture command first');
   }
   if(Object.keys(report.versions).some(k=>report.versions[k]!==metadata.versions[k]))throw Error('Baseline and candidate host/renderer versions differ');
+  if(Object.keys(report.paintBackend).some(k=>report.paintBackend[k]!==metadata.paintBackend?.[k]))throw Error('Baseline and candidate paint backends differ');
   if(metadata.source.displayVersion !== source.displayVersion) throw Error('Re-capture the baseline with the current release version');
   return {...pixels(frame(shot),frame(nativeImage.createFromBuffer(original))),baselinePngSha256:metadata.pngSha256,candidatePngSha256:report.pngSha256};
 }
@@ -150,6 +160,7 @@ async function capture(win) {
   }
   await platformFonts(wc,report.elements);
   report.versions={electron:process.versions.electron,chromium:process.versions.chrome,platform:process.platform,arch:process.arch};
+  report.paintBackend=paintBackend();
   report.source=source;
   report.initialPaint=painted.initialDelta;
   report.distIndexSha256=hash(await fs.readFile(path.join(stage,'dist','index.html')));
