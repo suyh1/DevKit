@@ -1,6 +1,6 @@
 # Port map: toolkit
 
-2 of 226 units have a Rust port; no original changed since it was recorded.
+2 of 231 units have a Rust port; no original changed since it was recorded.
 
 ## Ports
 
@@ -61,7 +61,7 @@ In the order `analyze` suggests.
 | `src/sftp-queue.ts` | caution | 332 | 1 | 72 |
 | `src/sftp-sites.ts` | ready | 178 | 7 | 69 |
 | `src/tool-card-motion.ts` | keep | 57 | 2 | 93 |
-| `src/GeoWorkbench.tsx` | keep | 123 | 0 | 79 |
+| `src/GeoWorkbench.tsx` | keep | 124 | 0 | 79 |
 | `src/HttpRequestInput.tsx` | keep | 394 | 0 | 77 |
 | `src/JarRuntimeSettings.tsx` | keep | 67 | 3 | 77 |
 | `src/RemoteDesktop.tsx` | keep | 84 | 0 | 93 |
@@ -111,13 +111,11 @@ In the order `analyze` suggests.
 | `src/http-code.ts` | ready | 76 | 1 | 83 |
 | `src/mock-data.ts` | ready | 94 | 1 | 70 |
 | `src/motion-primitives.ts` | ready | 300 | 11 | 60 |
-| `src/tool.worker.ts` | ready | 11 | 0 | 99 |
 | `src/vendor/` | caution | 174 | 0 | 33 |
 | `src/ConfigFilesDialog.tsx` | keep | 143 | 0 | 81 |
 | `src/GatewayWorkspace.tsx` | keep | 115 | 0 | 82 |
 | `src/LanHostMenu.tsx` | keep | 47 | 0 | 90 |
 | `src/ResultView.tsx` | keep | 84 | 0 | 76 |
-| `src/SessionClipboard.tsx` | keep | 29 | 0 | 94 |
 | `src/ToolWorkspace.tsx` | keep | 192 | 0 | 66 |
 | `src/extended.ts` | caution | 163 | 3 | 41 |
 | `src/file-base64.ts` | caution | 8 | 1 | 99 |
@@ -126,7 +124,9 @@ In the order `analyze` suggests.
 | `src/related-workspaces.tsx` | keep | 79 | 7 | 82 |
 | `src/schema-sample.ts` | ready | 21 | 1 | 95 |
 | `src/todo-rendering.ts` | ready | 141 | 0 | 69 |
+| `src/tool.worker.ts` | ready | 14 | 0 | 98 |
 | `src/vnc-clipboard.js` | ready | 114 | 1 | 73 |
+| `rust/text-tools/` | blocked | 151 | 0 | 53 |
 | `src/AboutDetails.tsx` | keep | 35 | 0 | 90 |
 | `src/ChangePreview.tsx` | keep | 13 | 0 | 97 |
 | `src/CommandPalette.tsx` | keep | 88 | 0 | 79 |
@@ -136,6 +136,7 @@ In the order `analyze` suggests.
 | `src/HostPathPicker.tsx` | keep | 61 | 1 | 84 |
 | `src/HttpMultipart.tsx` | keep | 49 | 3 | 79 |
 | `src/ProjectOverview.tsx` | keep | 239 | 2 | 80 |
+| `src/SessionClipboard.tsx` | keep | 30 | 0 | 92 |
 | `src/VncSession.tsx` | keep | 170 | 0 | 80 |
 | `src/files.ts` | caution | 39 | 3 | 74 |
 | `src/git-api.ts` | keep | 69 | 2 | 82 |
@@ -184,27 +185,28 @@ In the order `analyze` suggests.
 | `src/EnvVaultWorkspace.tsx` | keep | 202 | 0 | 71 |
 | `src/GitHistory.tsx` | keep | 332 | 3 | 69 |
 | `src/LanDiscovery.tsx` | keep | 56 | 0 | 76 |
-| `src/Overview.tsx` | keep | 319 | 0 | 70 |
 | `src/ResultPager.tsx` | keep | 20 | 0 | 87 |
 | `src/ScreenshotBoard.tsx` | keep | 510 | 1 | 69 |
-| `src/Skeleton.tsx` | keep | 7 | 0 | 89 |
+| `src/Skeleton.tsx` | keep | 12 | 0 | 88 |
 | `src/api-formats.ts` | ready | 729 | 6 | 55 |
 | `src/project-api.ts` | ready | 133 | 5 | 70 |
-| `src/rdp-client.ts` | caution | 243 | 1 | 64 |
+| `src/rdp-client.ts` | caution | 244 | 1 | 64 |
+| `rust/clipboard-binding/dev/` | keep | 116 | 2 | 62 |
 | `src/DbWorkbench.tsx` | keep | 370 | 0 | 69 |
 | `src/workspace-remote.ts` | ready | 43 | 10 | 79 |
+| `src/Overview.tsx` | keep | 306 | 0 | 68 |
 | `src/TodoTextEditor.tsx` | keep | 206 | 0 | 63 |
 | `src/logs-filter.worker.ts` | ready | 13 | 0 | 83 |
 | `src/MockResponseEditor.tsx` | keep | 324 | 0 | 66 |
 | `src/ToolRecipes.tsx` | keep | 307 | 0 | 63 |
 | `src/project-components.tsx` | keep | 341 | 7 | 64 |
-| `src/remote-clipboard.ts` | ready | 273 | 5 | 60 |
 | `src/ApiEndpointEditor.tsx` | keep | 625 | 3 | 73 |
 | `src/ColorWorkbench.tsx` | keep | 193 | 1 | 62 |
 | `src/KnowledgeEditor.tsx` | keep | 427 | 1 | 63 |
 | `src/TodoLists.tsx` | keep | 298 | 0 | 64 |
 | `src/geography.ts` | caution | 193 | 13 | 37 |
 | `src/knowledge-language.ts` | ready | 81 | 2 | 59 |
+| `src/remote-clipboard.ts` | ready | 274 | 5 | 58 |
 | `src/CronJobsWorkspace.tsx` | keep | 187 | 0 | 60 |
 | `src/Motion.tsx` | keep | 955 | 10 | 54 |
 | `src/time-conversion.ts` | ready | 33 | 2 | 73 |
@@ -221,10 +223,12 @@ In the order `analyze` suggests.
 | `src/QuickTransfer.tsx` | keep | 592 | 1 | 40 |
 | `src/LogCenter.tsx` | keep | 231 | 0 | 40 |
 | `src/Sharing.tsx` | keep | 877 | 3 | 47 |
-| `src/detection.ts` | caution | 442 | 1 | 24 |
+| `src/detection.ts` | caution | 447 | 1 | 24 |
+| `src/developer.ts` | caution | 259 | 3 | 20 |
+| `rust/ui-home/dev/` | keep | 346 | 3 | 21 |
+| `rust/ui-reference/` | blocked | 588 | 0 | 22 |
 | `src/LanHosts.tsx` | keep | 543 | 0 | 38 |
 | `src/MonitorCenter.tsx` | keep | 242 | 0 | 36 |
-| `src/developer.ts` | caution | 270 | 3 | 18 |
 | `src/JarCenter.tsx` | keep | 428 | 0 | 37 |
 | `src/CodeEditorView.tsx` | keep | 90 | 0 | 32 |
 | `src/SharedPortal.tsx` | keep | 883 | 0 | 42 |
@@ -232,15 +236,16 @@ In the order `analyze` suggests.
 | `src/GitWorkspace.tsx` | keep | 990 | 0 | 42 |
 | `src/MockService.tsx` | keep | 776 | 1 | 38 |
 | `src/NginxCenter.tsx` | keep | 500 | 0 | 27 |
-| `src/wasm/` | caution | 736 | 13 | 16 |
+| `rust/ui-reference/dev/` | keep | 482 | 6 | 0 |
 | `shared/` | caution | 1583 | 47 | 0 |
-| `src/analysis/` | keep | 6722 | 75 | 0 |
-| `scripts/` | blocked | 1882 | 12 | 0 |
+| `src/analysis/` | keep | 6822 | 76 | 0 |
+| `src/wasm/` | caution | 1781 | 32 | 0 |
+| `scripts/` | blocked | 2581 | 19 | 0 |
 | `server/` | caution | 21611 | 228 | 0 |
-| `electron/` | blocked | 11404 | 13 | 0 |
+| `electron/` | blocked | 11418 | 13 | 0 |
 | `src/ProjectCenter.tsx` | keep | 1750 | 0 | 0 |
 
-143 of these units have no port on purpose (2 blocked, 141 kept in the original), so 81 units are left to port:
+148 of these units have no port on purpose (4 blocked, 144 kept in the original), so 81 units are left to port:
 
 - `src/NavigationSheet.tsx`: keep, UI code: keep in the original language
 - `src/ApiSchemaView.tsx`: keep, UI code: keep in the original language
@@ -300,11 +305,11 @@ In the order `analyze` suggests.
 - `src/GatewayWorkspace.tsx`: keep, UI code: keep in the original language
 - `src/LanHostMenu.tsx`: keep, UI code: keep in the original language
 - `src/ResultView.tsx`: keep, UI code: keep in the original language
-- `src/SessionClipboard.tsx`: keep, UI code: keep in the original language
 - `src/ToolWorkspace.tsx`: keep, UI code: keep in the original language
 - `src/main.tsx`: keep, UI code: keep in the original language
 - `src/project-portal.tsx`: keep, UI code: keep in the original language
 - `src/related-workspaces.tsx`: keep, UI code: keep in the original language
+- `rust/text-tools/`: blocked, `vite` has no Rust equivalent
 - `src/AboutDetails.tsx`: keep, UI code: keep in the original language
 - `src/ChangePreview.tsx`: keep, UI code: keep in the original language
 - `src/CommandPalette.tsx`: keep, UI code: keep in the original language
@@ -314,6 +319,7 @@ In the order `analyze` suggests.
 - `src/HostPathPicker.tsx`: keep, UI code: keep in the original language
 - `src/HttpMultipart.tsx`: keep, UI code: keep in the original language
 - `src/ProjectOverview.tsx`: keep, UI code: keep in the original language
+- `src/SessionClipboard.tsx`: keep, UI code: keep in the original language
 - `src/VncSession.tsx`: keep, UI code: keep in the original language
 - `src/git-api.ts`: keep, UI code: keep in the original language
 - `src/knowledge-api.ts`: keep, UI code: keep in the original language
@@ -348,11 +354,12 @@ In the order `analyze` suggests.
 - `src/EnvVaultWorkspace.tsx`: keep, UI code: keep in the original language
 - `src/GitHistory.tsx`: keep, UI code: keep in the original language
 - `src/LanDiscovery.tsx`: keep, UI code: keep in the original language
-- `src/Overview.tsx`: keep, UI code: keep in the original language
 - `src/ResultPager.tsx`: keep, UI code: keep in the original language
 - `src/ScreenshotBoard.tsx`: keep, UI code: keep in the original language
 - `src/Skeleton.tsx`: keep, UI code: keep in the original language
+- `rust/clipboard-binding/dev/`: keep, UI code: keep in the original language
 - `src/DbWorkbench.tsx`: keep, UI code: keep in the original language
+- `src/Overview.tsx`: keep, UI code: keep in the original language
 - `src/TodoTextEditor.tsx`: keep, UI code: keep in the original language
 - `src/MockResponseEditor.tsx`: keep, UI code: keep in the original language
 - `src/ToolRecipes.tsx`: keep, UI code: keep in the original language
@@ -372,6 +379,8 @@ In the order `analyze` suggests.
 - `src/QuickTransfer.tsx`: keep, UI code: keep in the original language
 - `src/LogCenter.tsx`: keep, UI code: keep in the original language
 - `src/Sharing.tsx`: keep, UI code: keep in the original language
+- `rust/ui-home/dev/`: keep, UI code: keep in the original language
+- `rust/ui-reference/`: blocked, Uses dynamic code (eval, code built at runtime or computed imports)
 - `src/LanHosts.tsx`: keep, UI code: keep in the original language
 - `src/MonitorCenter.tsx`: keep, UI code: keep in the original language
 - `src/JarCenter.tsx`: keep, UI code: keep in the original language
@@ -381,6 +390,7 @@ In the order `analyze` suggests.
 - `src/GitWorkspace.tsx`: keep, UI code: keep in the original language
 - `src/MockService.tsx`: keep, UI code: keep in the original language
 - `src/NginxCenter.tsx`: keep, UI code: keep in the original language
+- `rust/ui-reference/dev/`: keep, UI code: keep in the original language
 - `src/analysis/`: keep, UI code: keep in the original language
 - `scripts/`: blocked, `vite` has no Rust equivalent; Uses dynamic code (eval, code built at runtime or computed imports)
 - `electron/`: blocked, Uses dynamic code (eval, code built at runtime or computed imports)
