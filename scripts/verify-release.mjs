@@ -1,22 +1,27 @@
 import { readFile } from 'node:fs/promises';
+import assert from 'node:assert/strict';
 import path from 'node:path';
-import { root } from './desktop-files.mjs';
-import { sha256, releaseTargets } from './release-integrity.mjs';
+import { plainPath, root } from './desktop-files.mjs';
+import { buildFingerprint, checkReleaseDirectory, releaseTargets, receiptSchema, runtime, validateIdentity } from './release-integrity.mjs';
 
-const current = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
-const folder = path.resolve(process.argv[2] || path.join(root, 'artifacts', `release-${current.version}`));
-const manifest = JSON.parse(await readFile(path.join(folder, 'release.json'), 'utf8'));
-if (!/^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(manifest.version)) throw new Error('Invalid release version');
-const targets = releaseTargets(manifest.version);
-if (!/^[a-f0-9]{64}$/.test(manifest.buildSha256) || !Array.isArray(manifest.files) || manifest.files.length !== targets.length) throw new Error('Invalid release manifest');
-const checksumLines = [];
+const { version } = JSON.parse(await readFile(path.join(root, 'package.json')));
+const folder = path.resolve(process.argv[2] || path.join(root, 'artifacts', `release-${version}`));
+await checkReleaseDirectory(folder, version);
+const manifest = JSON.parse(await readFile(path.join(folder, 'release.json')));
+const targets = releaseTargets(version), buildSha256 = await buildFingerprint(root);
+if (manifest.schema !== receiptSchema || manifest.runtime !== runtime || 'electron' in manifest || manifest.version !== version || manifest.buildSha256 !== buildSha256 || manifest.files?.length !== targets.length) throw new Error('Not a current native release manifest');
+const lines = [];
 for (const target of targets) {
-  const entries = manifest.files.filter(file => file.name === target.name && file.target === target.folder);
-  if (entries.length !== 1) throw new Error(`Missing / duplicate release target: ${target.folder}`);
-  const file = entries[0], bytes = await readFile(path.join(folder, target.name));
-  if (file.bytes !== bytes.length || file.sha256 !== sha256(bytes) || file.buildSha256 !== manifest.buildSha256) throw new Error(`Release integrity mismatch: ${target.name}`);
-  checksumLines.push(`${file.sha256}  ${file.name}`);
-  console.log(`Verified ${target.folder}: ${file.name} (${bytes.length} bytes)`);
+  const filename = path.join(folder, target.name);
+  const bytes = await readFile(await plainPath(filename));
+  const identity = manifest.files.find(f => f.name === target.name);
+  assert.ok(identity, `Missing release entry: ${target.name}`);
+  validateIdentity(identity, target, version, bytes, buildSha256);
+  // GitHub releases carry the receipts inside release.json. Local aggregates
+  // also retain the target sidecars; a conflicting one must fail verification.
+  const sidecar = await plainPath(`${filename}.build.json`).catch(e => { if (e.code !== 'ENOENT') throw e; });
+  if (sidecar) assert.deepEqual(JSON.parse(await readFile(sidecar)), identity, `Release entry differs from build receipt: ${target.name}`);
+  lines.push(`${identity.sha256}  ${target.name}`);
 }
-if ((await readFile(path.join(folder, 'SHA256SUMS'), 'utf8')).trim() !== checksumLines.join('\n')) throw new Error('SHA256SUMS differs from release.json');
-console.log(`Release ${manifest.version}: ${targets.length} targets verified, shared build ${manifest.buildSha256}`);
+assert.equal(await readFile(path.join(folder, 'SHA256SUMS'), 'utf8'), lines.join('\n') + '\n');
+console.log(`Verified four native ${version} installers; shared source fingerprint ${buildSha256}`);

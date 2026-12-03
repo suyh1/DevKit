@@ -1,5 +1,7 @@
 # 服务管理
 
+当前服务管理界面在独立 Node 服务的获授权网页中。下文提及的桌面入口、托盘及 `/opt/devkit` 路径仅适用于旧安装和遗留进程恢复。
+
 服务按主机分组，每页显示 20 个，名称和路径搜索覆盖全部登记项。桌面表格和窄屏卡片都随页面纵向滚动。多页时可在列表顶部翻页，换页后从新一页首行开始。点击服务行的「日志」或「控制台」直接打开该服务的窗口。文件日志打开时显示最新一行，向上翻阅时刷新会保留阅读位置，点击「回到底部」即可继续跟随新输出。控制台可在输出持续滚动时输入。关闭窗口或按 Esc 回到原服务按钮，保留页码、搜索条件和滚动位置。通过实例链接进入时会定位到所在页。
 
 在应用的「更多操作与运行详情」中点击「关联手册」，可查找引用当前应用服务的团队文档。从这里新建文档会带入应用名称和所属主机的链接，也可以选择部署手册模板。详见[团队知识库](knowledge-base.md)。
@@ -137,7 +139,7 @@ sudo ln -sT -- /opt/devkit/devkit '/opt/devkit/devkit (deleted)'
 
 回到服务列表点“刷新”。使用同一路径的服务只需创建一次。旧服务重新启动或本机重启后，先用 `readlink '/opt/devkit/devkit (deleted)'` 确认指向 `/opt/devkit/devkit`，再用 `sudo unlink '/opt/devkit/devkit (deleted)'` 清理自己创建的链接。若进程已消失、路径不同或该名字已被占用，请保留原文件继续核对。
 
-也可以在本机使用修复源码里的恢复工具（Node.js 24+，Debian 安装也可用内置运行时，将下方命令中的 `node` 换成 `ELECTRON_RUN_AS_NODE=1 /opt/devkit/devkit`）。先从托盘退出 DevKit，以同一桌面用户执行：
+如需恢复旧登记，在服务主机上使用修复源码和单独安装的 Node.js 24+。先停止管理服务，以原服务账号执行；原生桌面二进制不是 Node 解释器：
 
 ```bash
 node scripts/recover-linux-service.mjs
@@ -180,7 +182,7 @@ Windows 的 Java 启动器还受其版本和系统原生字符集影响：旧版
 
 自动重启默认关闭。启用后默认初次等待 2 秒，后续按 2 倍增加，最多等待 60 秒，最多重试 5 次；每次连续稳定运行 60 秒后重置预算。这里的次数不含最初手动启动，达到上限后显示“重试已达上限”，需手动启动恢复。非零退出码、非手动信号退出或启动失败可以触发重试；正常退出（代码 0）、手动停止和无法确认的进程身份不会自动拉起。列表展示已使用次数、下一次重试时间和最近错误，等待重试时仍可点击“停止”取消。
 
-每个启动的服务有一个独立 Node 守护进程。SSH 目标使用中心端部署的便携运行时，桌面本机使用 Electron 自带运行时，独立共享服务的本机实例使用服务主机的 Node.js 24+。DevKit 退出或 SSH 断开后，守护进程仍执行健康检查、日志轮转、控制台输出和崩溃拉起，重新连接可接管原进程。同目录新增 `<PID文件名>.supervisor.json`，包含本机回环控制端口、随机令牌与进程创建标识。Linux 权限为 600，Windows ACL 仅允许当前用户与 SYSTEM；网页经共享主机 API 的会话与权限检查后转发。旧版已登记的自启项仍引用创建时的运行时路径。若计划移除旧版使用的系统 Node，请先在新版 DevKit 重新保存该应用的自启设置。
+每个启动的服务有一个独立 Node 守护进程。SSH 目标使用中心端部署的便携运行时，独立共享服务的本机实例使用服务主机的 Node.js 24+。DevKit 退出或 SSH 断开后，守护进程仍执行健康检查、日志轮转、控制台输出和崩溃拉起，重新连接可接管原进程。同目录新增 `<PID文件名>.supervisor.json`，包含本机回环控制端口、随机令牌与进程创建标识。Linux 权限为 600，Windows ACL 仅允许当前用户与 SYSTEM；网页经共享主机 API 的会话与权限检查后转发。旧版已登记的自启项仍引用创建时的运行时路径。若计划移除旧版使用的系统 Node，请先在新版 DevKit 重新保存该应用的自启设置。
 
 手动停止先取消重试，再停止服务进程、排空日志并关闭守护。若守护本身异常退出但服务仍在运行，不擅自接管旧输出流或重复启动；先停止该进程，再重新启动恢复完整监视。操作系统注销、关机或会话清理可能终止进程，需持续系统托管时启用下节的开机模式。
 
@@ -203,6 +205,6 @@ Windows 的 Java 启动器还受其版本和系统原生字符集影响：旧版
 
 扩展参考 [Uptime Kuma](https://github.com/louislam/uptime-kuma)（MIT，独立 HTTP/TCP 监视）、[pm2-logrotate](https://github.com/keymetrics/pm2-logrotate)（MIT，大小与保留策略）及 [PM2 重启策略](https://pm2.keymetrics.io/docs/usage/restart-strategies/)（指数退避）。系统集成依据 [Windows 任务身份](https://learn.microsoft.com/en-us/powershell/module/scheduledtasks/new-scheduledtaskprincipal)与 [systemd linger](https://www.freedesktop.org/software/systemd/man/257/loginctl.html) 文档自行实现，无新增依赖或外部代码复制。后续可按需增加批量操作、历史健康趋势、应用专用优雅关闭接口。
 
-验证：`npm run test:jar` 覆盖生命周期、PID 复用、环境覆盖、真实 HTTP/TCP、日志字节完整性与保留、退避策略及系统自启命令生成。完整 JDK 可额外编译并运行真实 JAR，验证独立守护、在线轮转、健康失败、重连、重试上限和停止取消；`DEVKIT_TEST_JAVA` 可指定 Java，或用 `JAVA_HOME` / `PATH`。`node scripts/smoke-desktop.mjs --jar-only` 覆盖桌面设置与 Electron Node 模式守护。`DEVKIT_TEST_STARTUP=1` 时可运行临时 Windows 任务注册/移除测试，测试结束清理自身创建的任务，不触发系统重启。
+验证：`npm run test:jar` 覆盖生命周期、PID 复用、环境覆盖、真实 HTTP/TCP、日志字节完整性与保留、退避策略及系统自启命令生成。完整 JDK 可额外编译并运行真实 JAR，验证独立守护、在线轮转、健康失败、重连、重试上限和停止取消；`DEVKIT_TEST_JAVA` 可指定 Java，或用 `JAVA_HOME` / `PATH`。`DEVKIT_TEST_STARTUP=1` 时可运行临时 Windows 任务注册/移除测试，测试结束清理自身创建的任务，不触发系统重启。
 
 强制终止的确认窗口列出目标主机、实例和未保存数据的风险。可从滑条左端拖至最右并松开，也可用键盘聚焦确认按钮。普通停止仍使用原有确认流程。

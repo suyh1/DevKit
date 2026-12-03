@@ -46,7 +46,7 @@ test('README follows added/removed/renamed tools, categories, descriptions, vers
   assert.equal(await updateReadme({ directory, check: true }), false);
   assert.equal((await stat(filename, { bigint: true })).mtimeNs, before.mtimeNs);
 
-  await writeFile(path.join(directory, 'package.json'), JSON.stringify({ ...manifest, version: '9.8.7', devDependencies: { ...manifest.devDependencies, electron: '99.0.0' } }));
+  await writeFile(path.join(directory, 'package.json'), JSON.stringify({ ...manifest, version: '9.8.7', devDependencies: {} }));
   await writeFile(path.join(directory, 'src/workbench.ts'), 'export const MAX_TASKS = 3;');
   await writeFile(path.join(directory, 'src/more.ts'), `export const more = ${JSON.stringify([tool('two', '重命名工具', '甲 | 乙\n<script> & {{host}}'), tool('three', '新增工具')])};`);
   await writeFile(path.join(directory, 'src/tools.ts'), "export { more as tools } from './more';");
@@ -60,7 +60,7 @@ test('README follows added/removed/renamed tools, categories, descriptions, vers
   assert.match(current, /DevKit_9\.8\.7-1_arm64\.deb/);
   assert.match(current, /DevKit_9\.8\.7_arm64\.dmg/);
   assert.match(current, /release-9\.8\.7/);
-  assert.match(current, /Electron 99\.0\.0/);
+  assert.match(current, /DevKit_ProjectCenter_9\.8\.7_node24\.zip/);
   assert.match(current, /最多 3 个任务/);
   assert.match(current, /甲 &#124; 乙<br>&lt;script&gt; &amp; \{\{host\}\}/);
   assert.ok(current.indexOf('| 新增工具 |') < current.indexOf('| 重命名工具 |'));
@@ -103,14 +103,14 @@ test('checked-in README matches the actual application registry and current temp
   assert.equal(await updateReadme({ check: true }), false);
 });
 
-test('desktop documentation ships the DevKit license alongside the Electron license', async () => fixture(async directory => {
-  const destination = path.join(directory, 'runtime');
+test('collected release ships current README, license and linked guides without the source template', async () => fixture(async directory => {
+  const destination = path.join(directory, 'release');
   await mkdir(destination);
-  await writeFile(path.join(destination, 'LICENSE'), 'Electron license fixture');
-  await copyReadme(destination, 'LICENSE-DevKit');
-  assert.equal(await readFile(path.join(destination, 'LICENSE'), 'utf8'), 'Electron license fixture');
-  assert.equal(await readFile(path.join(destination, 'LICENSE-DevKit'), 'utf8'), await readFile(path.join(root, 'LICENSE'), 'utf8'));
-  assert.ok((await readFile(path.join(destination, 'README.md'), 'utf8')).includes(`[${manifest.license} 许可证](LICENSE-DevKit)`));
+  await copyReadme(destination);
+  for (const name of ['README.md', 'LICENSE', 'docs/kylin-offline-install.md']) {
+    assert.deepEqual(await readFile(path.join(destination, name)), await readFile(path.join(root, name)));
+  }
+  await assert.rejects(stat(path.join(destination, 'docs/README.template.md')), { code: 'ENOENT' });
 }));
 
 async function copyPackagingScripts(directory) {
@@ -123,7 +123,7 @@ async function copyPackagingScripts(directory) {
 test('direct desktop and collect-only entrypoints refresh README and block on invalid features before packaging', async () => fixture(async directory => {
   await copyPackagingScripts(directory);
   for (const args of [
-    ['scripts/package-desktop.mjs', '--platform=unsupported', '--format=dir'],
+    ['scripts/package-desktop.mjs', '--platform=unsupported'],
     ['scripts/package-all.mjs', '--collect-only'],
   ]) {
     const filename = path.join(directory, 'README.md');
@@ -154,6 +154,9 @@ test('Node wrapper and direct Python server packager ship the freshly generated 
     await cp(path.join(root, 'LICENSE'), path.join(directory, 'LICENSE'));
     for (const folder of ['dist/.vite', 'server', 'shared']) await mkdir(path.join(directory, folder), { recursive: true });
     await cp(path.join(root, 'server/ssh-agent-core_bg.wasm'), path.join(directory, 'server/ssh-agent-core_bg.wasm'));
+    for (const name of ['browser-assets-core.mjs', 'browser-assets-core_bg.wasm']) {
+      await cp(path.join(root, 'server', name), path.join(directory, 'server', name));
+    }
     for (const sheet of ['scrollbars.css', 'focus.css', 'text-controls.css']) {
       await cp(path.join(root, 'shared', sheet), path.join(directory, 'shared', sheet));
     }

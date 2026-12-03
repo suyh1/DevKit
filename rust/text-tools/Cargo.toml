@@ -6,6 +6,7 @@ publish = false
 
 [dependencies]
 base64 = "0.22"
+num-bigint = "0.4"
 sha1 = "0.10"
 sha2 = "0.10"
 

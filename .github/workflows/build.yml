@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       full_regression:
-        description: Run the full platform and Electron window regression suite
+        description: Run extended independent service checks on the native build hosts
         type: boolean
         default: false
 
@@ -47,6 +47,7 @@ jobs:
           node --test rust/geo-config-rs/tests/utf16.check.mjs
       - run: npm exec -- tsc --noEmit
       - run: npm run test:docs
+      - run: node --test rust/ui-reference/native-radix.check.cjs
       - run: npm test
       - run: npm run test:projects
       - run: node --test server/ssh-agent.check.mjs
@@ -54,10 +55,13 @@ jobs:
         run: node --test server/backend.check.mjs
       - run: npm run test:http
       - name: Check packaging scripts
-        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        run: npm run test:release
+      - name: Check native library boundaries
         run: |
-          npm run test:release
-          python scripts/test-deb-packaging.py
+          cargo test --locked --manifest-path rust/Cargo.toml -p devkit-browser-assets
+          cargo test --locked --manifest-path rust/geo-config-rs/Cargo.toml --no-default-features
+          cargo test --locked --manifest-path rust/clipboard-formats-rs/native/Cargo.toml
+          node rust/clipboard-formats-rs/check-boundaries.mjs
   frontend:
     runs-on: ubuntu-22.04
     steps:
@@ -91,209 +95,81 @@ jobs:
           retention-days: 14
 
   package:
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
-    needs: frontend
+    # Compile on each real OS/architecture. The frontend artifact belongs only to project-server.
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
-      matrix: &desktop-targets
+      matrix:
         include:
-          - os: windows-latest
-            platform: win32
-            arch: x64
-            format: nsis
-            artifact: windows-x64
-          - os: ubuntu-22.04
-            platform: linux
-            arch: x64
-            format: deb
-            artifact: linux-x64
-          - os: ubuntu-22.04-arm
-            platform: linux
-            arch: arm64
-            format: deb
-            artifact: linux-arm64
-          - os: macos-15
-            platform: darwin
-            arch: arm64
-            format: dmg
-            artifact: macos-arm64
-    runs-on: ${{ matrix.os }}
+          - { os: windows-latest, platform: win32, arch: x64, format: nsis, artifact: windows-x64 }
+          - { os: ubuntu-22.04, platform: linux, arch: x64, format: deb, artifact: linux-x64 }
+          - { os: ubuntu-22.04-arm, platform: linux, arch: arm64, format: deb, artifact: linux-arm64 }
+          - { os: macos-15, platform: darwin, arch: arm64, format: dmg, artifact: macos-arm64 }
+    defaults:
+      run:
+        shell: bash
     steps:
-      # The release collector compares the actual packaged source bytes across platforms.
-      - name: Match Linux checkout line endings
+      - name: Preserve source bytes for cross-runner build fingerprints
         if: runner.os == 'Windows'
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: ${{ runner.os != 'Windows' && 'npm' || '' }}
+          cache: npm
       - uses: actions/setup-python@v5
-        if: runner.os == 'Linux'
         with:
           python-version: '3.12'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/native-workbench
+      - name: Install native Linux build and display libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y dpkg-dev libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libx11-dev libx11-xcb-dev libudev-dev fonts-noto-cjk
+      - name: Locate or install NSIS
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          if (!(Test-Path $nsis)) { choco install nsis --no-progress -y; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+          if (!(Test-Path $nsis)) { throw 'Missing NSIS compiler' }
+          "DEVKIT_MAKENSIS=$nsis" >> $env:GITHUB_ENV
       - uses: actions/setup-java@v4
         if: inputs.full_regression
         with:
           distribution: temurin
           java-version: '17'
-      - name: Install build dependencies
-        if: runner.os != 'Windows'
-        run: npm ci --ignore-scripts --no-audit
-      - name: Install build dependencies and prepare SSH runtimes
-        if: runner.os == 'Windows'
-        run: |
-          $sshRuntimes = Start-Job -WorkingDirectory $PWD.Path -ScriptBlock {
-            node scripts/stage-ssh-node.mjs
-            if ($LASTEXITCODE -ne 0) { throw 'Preparing SSH runtimes failed' }
-          }
-          try {
-            npm ci --ignore-scripts --no-audit
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            Receive-Job -Job $sshRuntimes -Wait -ErrorAction Stop
-          } finally {
-            Remove-Job -Job $sshRuntimes -Force
-          }
-      - name: Verify native Rust libraries on the packaging target
-        shell: bash
-        run: |
-          cargo test --locked --manifest-path rust/Cargo.toml -p devkit-hash
-          cargo test --locked --manifest-path rust/geo-config-rs/Cargo.toml --no-default-features
-          cargo test --locked --manifest-path rust/clipboard-formats-rs/native/Cargo.toml
-          node rust/clipboard-formats-rs/check-boundaries.mjs
-      - name: Compare the shipped WebAssembly worker with the original Chromium behavior
-        if: runner.os == 'Windows' && github.ref_name == 'rust-build'
-        run: node rust/text-tools/record.cjs --verify
-      - name: Verify clipboard limits through session controls and keyboard input
-        if: runner.os == 'Windows' && github.ref_name == 'rust-build'
-        run: node rust/clipboard-binding/dev/check.cjs
-      - name: Prepare virtual display and Chinese system fonts for Linux screenshot comparisons
-        if: runner.os == 'Linux' && github.ref_name == 'rust-build'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y xvfb xauth fonts-noto-cjk
-      - name: Compare full desktop homepage against the original in both themes and sizes
-        if: github.ref_name == 'rust-build'
+      - run: npm ci --ignore-scripts --no-audit
+      - name: Test native desktop
         env:
-          DEVKIT_UI_COMPACT_DISPLAY: ${{ runner.os != 'Linux' && '1' || '0' }}
-        shell: bash
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
         run: |
-          git fetch --no-tags --depth=1 origin 617a1cc00e2e55df90928993c3e7333c575fe8ce
-          if [[ "$RUNNER_OS" == "Linux" ]]; then
-            xvfb-run -a -s "-screen 0 1440x900x24" bash -e -c 'node rust/ui-reference/capture.mjs && node rust/ui-reference/capture.mjs --candidate'
-          else
-            node rust/ui-reference/capture.mjs
-            node rust/ui-reference/capture.mjs --candidate
-          fi
-      - name: Compare Rust loading states and their animation phases against the original
-        if: runner.os == 'Windows' && github.ref_name == 'rust-build'
-        env:
-          DEVKIT_UI_COMPACT_DISPLAY: '1'
-        run: node rust/ui-home/dev/skeleton.cjs
-      - name: Compare card, overlay, chart, drawer and button motion against the original
-        if: runner.os == 'Windows' && github.ref_name == 'rust-build'
-        shell: bash
-        run: |
-          node rust/ui-reference/capture.mjs --cards-motion 1080-light 390-dark
-          node rust/ui-reference/capture.mjs --candidate --cards-motion 1080-light 390-dark
-          node rust/ui-reference/dev/controls-motion.cjs
-      - name: Upload desktop homepage comparisons
-        if: always() && github.ref_name == 'rust-build'
-        uses: actions/upload-artifact@v4
-        with:
-          name: desktop-homepage-comparisons-${{ matrix.artifact }}
-          path: |
-            artifacts/rust-ui-fidelity/*.png
-            artifacts/rust-ui-fidelity/*.json
-            artifacts/rust-ui-fidelity/candidate/*.png
-            artifacts/rust-ui-fidelity/candidate/*.json
-          if-no-files-found: warn
-          retention-days: 14
-      - name: Extended platform regression
+          host=$(rustc -vV | sed -n 's/^host: //p' | tr -d '\r')
+          cargo test --release --locked --target "$host" --manifest-path rust/native-workbench/Cargo.toml
+      - name: Build, inspect and self-check installed native package
+        run: node scripts/package-desktop.mjs --platform=${{ matrix.platform }} --arch=${{ matrix.arch }} --format=${{ matrix.format }}
+      - name: Extended independent service checks
         if: inputs.full_regression
-        shell: bash
         run: |
-          npm run test:desktop
+          npm run test:lan
           npm run test:nginx
           npm run test:jar
           npm run test:monitor
           npm run test:logs
           npm run test:java
-      - uses: actions/download-artifact@v4
-        with:
-          name: frontend
-          path: dist
-      - name: LAN sharing settings, file downloads and Todo integration
-        if: runner.os == 'Windows' && inputs.full_regression
-        run: node scripts/smoke-desktop.mjs --sharing-settings-only
-      - name: Electron integration smoke
-        if: runner.os == 'Windows' && inputs.full_regression
-        run: node scripts/smoke-desktop.mjs --without-sharing-settings
-      - name: Offline API workspace integration
-        if: runner.os == 'Windows' && inputs.full_regression
-        run: node scripts/smoke-desktop.mjs --api-only
-      - name: LAN workspaces browser integration
-        if: runner.os == 'Windows' && inputs.full_regression
-        run: node scripts/smoke-sharing.mjs
-      - name: JAR shared application console integration
-        if: runner.os == 'Windows' && inputs.full_regression
-        run: node scripts/smoke-jar-sharing.mjs
-      - name: Monitoring desktop and shared status page
-        if: runner.os == 'Windows' && inputs.full_regression
-        run: node scripts/smoke-desktop.mjs --monitor-only
-      - name: Logs and responsive workspace navigation
-        if: runner.os == 'Windows' && inputs.full_regression
-        run: node scripts/smoke-desktop.mjs --logs-only
-      - name: Portal native interaction and LAN clipboard regression
-        if: runner.os == 'Windows' && inputs.full_regression
-        run: node scripts/smoke-portal.mjs
-      - run: node scripts/package-desktop.mjs --platform=${{ matrix.platform }} --arch=${{ matrix.arch }} --format=${{ matrix.format }}
-        env:
-          DEVKIT_KEEP_PACKAGE_RUNTIME: ${{ (runner.os == 'Windows' && inputs.full_regression) && '1' || '0' }}
-          ELECTRON_BUILDER_COMPRESSION_LEVEL: '1'
-      - name: Verify packaged offline API workspace
-        if: runner.os == 'Windows' && inputs.full_regression
-        run: node scripts/smoke-desktop.mjs --packaged --api-only
-      - name: Verify packaged LAN workspaces
-        if: runner.os == 'Windows' && inputs.full_regression
-        run: node scripts/smoke-sharing.mjs --packaged
-      - name: Verify packaged portal native interaction
-        if: runner.os == 'Windows' && inputs.full_regression
-        run: node scripts/smoke-portal.mjs --packaged
-      - name: Verify configs preservation in NSIS cleanup
-        if: runner.os == 'Windows'
-        run: node scripts/check-configs-installer.mjs
-      - name: Remove packaging work directories
-        if: runner.os == 'Windows'
-        run: npm run clean:artifacts
-      - name: Verify Debian package
-        if: runner.os == 'Linux'
-        shell: bash
+      - name: Select only this matrix target's installer and native receipt
+        id: target
         run: |
-          for package in artifacts/${{ matrix.artifact }}/*.deb; do
-            dpkg-deb --info "$package"
-            if dpkg-deb -f "$package" Depends | grep -qi webkit; then exit 1; fi
-            sudo dpkg --unpack "$package"
-          done
-      - name: Verify macOS disk image
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          for image in artifacts/${{ matrix.artifact }}/*.dmg; do
-            hdiutil verify "$image"
-          done
+          node --input-type=module -e "import {releaseTargets} from './scripts/release-integrity.mjs'; import p from './package.json' with {type:'json'}; console.log('name='+releaseTargets(p.version).find(t=>t.folder==='${{ matrix.artifact }}').name)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         with:
           name: ${{ matrix.artifact }}
           path: |
-            artifacts/${{ matrix.artifact }}/*.exe
-            artifacts/${{ matrix.artifact }}/*.deb
-            artifacts/${{ matrix.artifact }}/*.dmg
-            artifacts/${{ matrix.artifact }}/*.txt
-            artifacts/${{ matrix.artifact }}/*.json
-            artifacts/${{ matrix.artifact }}/README.md
-            artifacts/${{ matrix.artifact }}/docs/
-            artifacts/${{ matrix.artifact }}/SHA256SUMS
+            artifacts/${{ matrix.artifact }}/${{ steps.target.outputs.name }}
+            artifacts/${{ matrix.artifact }}/${{ steps.target.outputs.name }}.build.json
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
@@ -372,7 +248,7 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.value }}
         run: |
-          mv artifacts/frontend dist
+          # Native build fingerprints do not depend on the independent frontend.
           node scripts/package-all.mjs --collect-only
           npm run verify:release
           release="artifacts/release-$VERSION"
@@ -399,13 +275,18 @@ jobs:
             flags=(--latest)
             title="DevKit $VERSION"
           fi
-          assets=(*.exe *.deb *.dmg *.zip SHA256SUMS PROJECT-SERVER-SHA256SUMS release.json project-server.json project-server-verification.json)
+          mapfile -t installers < <(jq -er '.files[].name' release.json)
+          [[ ${#installers[@]} == 4 ]]
+          assets=("${installers[@]}" "DevKit_ProjectCenter_${VERSION}_node24.zip" SHA256SUMS PROJECT-SERVER-SHA256SUMS release.json project-server.json project-server-verification.json)
           if is_draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft); then
             if [[ "$is_draft" != true ]]; then
               echo "Release $GITHUB_REF_NAME is already published" >&2
               exit 1
             fi
-            gh release upload "$GITHUB_REF_NAME" --clobber "${assets[@]}"
+            # A prior draft may contain an installer from the retired runtime. Never publish it.
+            existing=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets | length')
+            [[ "$existing" == 0 ]] || { echo 'Refusing to publish a nonempty draft; inspect and remove stale assets first.' >&2; exit 1; }
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}"
             gh release edit "$GITHUB_REF_NAME" --draft=false "${flags[@]}" --title "$title" --notes-file "$RUNNER_TEMP/release-notes.md"
           else
             gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --title "$title" --notes-file "$RUNNER_TEMP/release-notes.md" "${assets[@]}"

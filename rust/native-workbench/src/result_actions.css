@@ -1,0 +1,6 @@
+/* The reference keeps the complete action group together below the radix view switch
+   on phones. With no file-export button in this host, don't rely on accidental overflow. */
+@media (max-width: 420px) {
+  #output-card > .native-preview-toolbar > .editor-actions { flex-basis: 100%; }
+}
+#output-card .native-copy-error { margin: 0; padding: 8px 12px; color: var(--error); background: var(--error-tint); font-size: 12px; }

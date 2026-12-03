@@ -9,6 +9,7 @@ import { sshCall, sshExec } from './ssh-exec.mjs';
 import { sshNodeAsset, sshNodeVersion } from './ssh-node-runtimes.mjs';
 
 const managerFiles = [
+  'server/service-node.mjs',
   'server/nginx-draft.mjs', 'server/backend-launch.mjs', 'server/runtime-discovery.mjs', 'server/backend-job.mjs', 'server/backend-group.mjs', 'server/backend-job.ps1',
   'server/log-center.mjs', 'server/log-redaction.mjs',
   'server/ssh-agent-core.mjs', 'server/ssh-agent-core_bg.wasm',

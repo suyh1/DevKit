@@ -54,7 +54,7 @@ checksum = "900d3d508f88dbaac0ca9b381f0cf003989de1a29958bdadd97fda97336677af"
 dependencies = [
  "anyrender",
  "bytemuck",
- "debug_timer",
+ "debug_timer 0.1.3 (registry+https://github.com/rust-lang/crates.io-index)",
  "image_filters_types",
  "kurbo",
  "peniko",
@@ -72,7 +72,7 @@ dependencies = [
  "anyrender",
  "bytemuck",
  "color",
- "debug_timer",
+ "debug_timer 0.1.3 (registry+https://github.com/rust-lang/crates.io-index)",
  "glifo",
  "kurbo",
  "peniko",
@@ -129,8 +129,7 @@ checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 [[package]]
 name = "blitz-dom"
 version = "0.3.0-beta.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ddb8cfa4fe78baf7b3da6376a8b55586181df9ace375e0ca55e49c139bb65c62"
+source = "git+https://github.com/open-pencil/blitz?rev=00653f3e3eafb0589fc00bb3b481f1bbc2a73245#00653f3e3eafb0589fc00bb3b481f1bbc2a73245"
 dependencies = [
  "app_units",
  "atomic_refcell",
@@ -139,7 +138,7 @@ dependencies = [
  "color",
  "cssparser",
  "cursor-icon",
- "debug_timer",
+ "debug_timer 0.1.3 (git+https://github.com/open-pencil/blitz?rev=00653f3e3eafb0589fc00bb3b481f1bbc2a73245)",
  "euclid",
  "html-escape",
  "icu_locale_core",
@@ -167,7 +166,6 @@ dependencies = [
  "svgtypes",
  "taffy",
  "thin-vec",
- "thread_local",
  "url",
  "usvg",
  "web-time",
@@ -177,8 +175,7 @@ dependencies = [
 [[package]]
 name = "blitz-html"
 version = "0.3.0-beta.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "735cdd0e8c65ba99e3be8c26709145f2ae12f18dcd35a79c96efd8c6fd5ab7f8"
+source = "git+https://github.com/open-pencil/blitz?rev=00653f3e3eafb0589fc00bb3b481f1bbc2a73245#00653f3e3eafb0589fc00bb3b481f1bbc2a73245"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -189,8 +186,7 @@ dependencies = [
 [[package]]
 name = "blitz-paint"
 version = "0.3.0-beta.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e23aec63c288da0e1b0335fc482b0e8d6c81a6c31467d1cae340c365b5e8160b"
+source = "git+https://github.com/open-pencil/blitz?rev=00653f3e3eafb0589fc00bb3b481f1bbc2a73245#00653f3e3eafb0589fc00bb3b481f1bbc2a73245"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -210,8 +206,7 @@ dependencies = [
 [[package]]
 name = "blitz-traits"
 version = "0.3.0-beta.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e15fa1bafd39e7710e35f83375a8d1966e65ab4d5496e58083c47bb4c70d8bbd"
+source = "git+https://github.com/open-pencil/blitz?rev=00653f3e3eafb0589fc00bb3b481f1bbc2a73245#00653f3e3eafb0589fc00bb3b481f1bbc2a73245"
 dependencies = [
  "atomic_refcell",
  "bitflags",
@@ -438,6 +433,11 @@ name = "debug_timer"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da220af51a1a335e9a930beaaef53d261e41ea9eecfb3d973a3ddae1a7284b9c"
+
+[[package]]
+name = "debug_timer"
+version = "0.1.3"
+source = "git+https://github.com/open-pencil/blitz?rev=00653f3e3eafb0589fc00bb3b481f1bbc2a73245#00653f3e3eafb0589fc00bb3b481f1bbc2a73245"
 
 [[package]]
 name = "derive_more"
@@ -1982,8 +1982,7 @@ dependencies = [
 [[package]]
 name = "stylo_taffy"
 version = "0.3.0-beta.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7612e90a64f9521cb2ff39aed9178165f1b1d2b53ff02cbcbe80bb9a8b6e8bf0"
+source = "git+https://github.com/open-pencil/blitz?rev=00653f3e3eafb0589fc00bb3b481f1bbc2a73245#00653f3e3eafb0589fc00bb3b481f1bbc2a73245"
 dependencies = [
  "bitflags",
  "stylo",
@@ -2114,15 +2113,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
-]
-
-[[package]]
-name = "thread_local"
-version = "1.1.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1ad99c4c6d32803332c548b1af0540b357b3f5fc0be8f6c6bfe8b2e6ae784070"
-dependencies = [
- "cfg-if",
 ]
 
 [[package]]

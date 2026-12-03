@@ -191,7 +191,7 @@ function scalarRules(text: string, lines: string[], { tool, workspace }: Rules) 
   if (/^RRULE:FREQ=/im.test(text)) tool('rrule', '识别到 iCalendar 重复规则');
   if (/^[1-5]\d\d$/.test(text)) tool('http-status', '查询三位 HTTP 状态码');
   if (/^[0-7]{3,4}$/.test(text) || /^[-dlcbps]?[r-][w-][xsS-][r-][w-][xsS-][r-][w-][xtT-]$/.test(text)) tool('chmod', '疑似 Unix 文件权限');
-  const radix = /^[+-]?0x[\da-f]+$/i.test(text) ? '16' : /^[+-]?0b[01]+$/i.test(text) ? '2' : /^[+-]?0o[0-7]+$/i.test(text) ? '8' : /^[+-]?\d+$/.test(text) ? '10' : '';
+  const radix = /^[+-]?0x[\da-f]{1,4096}$/i.test(text) ? '16' : /^[+-]?0b[01]{1,4096}$/i.test(text) ? '2' : /^[+-]?0o[0-7]{1,4096}$/i.test(text) ? '8' : /^[+-]?\d{1,4096}$/.test(text) ? '10' : '';
   if (radix) tool('radix', '转换整数的进制', { from: radix, to: radix === '10' ? '16' : '10' });
   if (/^[\d./]+$/.test(text) && text.includes('.')) {
     const cidr = text.includes('/') ? text : text + '/32';

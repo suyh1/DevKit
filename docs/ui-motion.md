@@ -62,7 +62,7 @@
 
 实现前对比了 [Motion](https://github.com/motiondivision/motion) 的布局、弹簧、Presence 思路与 [React Transition Group](https://github.com/reactjs/react-transition-group) 的进入/退出生命周期。检索时约为 34.5k / 10.2k Stars，分别采用 MIT 和 [BSD 3-Clause](https://github.com/reactjs/react-transition-group/blob/master/LICENSE)。结合现有 React、原生窗口及编辑器保留机制，采用 UI Motion 技能原语、WAAPI 和本地 Presence，未复制上游实现或增加动画运行依赖。
 
-原生 `display`/`overlay` 离散过渡依赖浏览器支持，参见 [MDN transition-behavior](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/transition-behavior)。应用内置 Chromium；其他浏览器不支持时原生窗口直接切换，受控弹窗仍由 Presence 退出。接口取消、复制失败、未确认的操作结果不能展示为成功。
+网页上的 `display`/`overlay` 离散过渡依赖访客浏览器支持，参见 [MDN transition-behavior](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/transition-behavior)。不支持时直接切换，受控弹窗仍由 Presence 退出。原生桌面不内置 Chromium；相应过渡需在原生渲染器中另验。接口取消、复制失败、未确认的操作结果不能展示为成功。
 
 采用 UI Motion 的 `PRIMITIVES.md` 及这些组件规范：`overlays/dialog`、`popover`、`drawer`，`navigation/tabs`，`buttons/action-button`、`copy-button`，`messages/toast`、`alert`，`expand/accordion`、`resizable-panels`，`toggles/segmented-control`，`tables/sortable-data-table`、`json-viewer`，`pickers/color-picker`，`editors/file-dropzone`，`loaders/skeleton-morph`。
 
@@ -82,7 +82,7 @@
 
 页面进入后台时直接完成正在关闭的弹窗、抽屉和面板，避免浏览器暂停动画后，原生弹窗继续占用顶层和焦点。
 
-单元测试覆盖弹簧生命周期、复制结果、异步操作来源和服务端渲染语义。完成生产构建后，可用 `node scripts/smoke-desktop.mjs --design-only` 验证工作台导航、搜索、卡片与减少动态效果，用 `--monitor-only` 验证检测样本和窄屏共享页面。
+网页单元测试覆盖弹簧生命周期、复制结果、异步操作来源和服务端渲染语义。桌面变化还需在实际原生窗口检查键盘、滚动与减少动态效果；浏览器共享栏目单独验证。
 
 导入文件名超宽时，悬停或键盘聚焦 600 ms 后以每秒 36 px 单次横移，末端停留，离开后复位。编码标识固定显示。系统减少动态或开启性能模式时，聚焦和悬停直接展开完整文件名。
 
@@ -113,7 +113,7 @@
 | 工作台 | 样本与断言 |
 | --- | --- |
 | 服务管理 | 用 2 个及 100 个服务分别打开文件日志和控制台。核对输出、关闭和发送入口可见，按 Esc 后焦点和滚动位置回到原行；从资源链接直达后续页。 |
-| 日志中心、Nginx 与局域网主机 | 分别用 2 个条目和 300 个日志来源、100 个实例、50 台主机，核对从列表选中目标、聚焦详情及返回原条目。悬停主机首项和末项时检查内容、行高及滚动位置；在服务管理与 Nginx 配置中检查主机摘要占高、失败计数和展开明细的滚动范围。四个工作台可用 `node scripts/smoke-desktop.mjs --inventory-only` 复测。 |
+| 日志中心、Nginx 与局域网主机 | 分别用 2 个条目和 300 个日志来源、100 个实例、50 台主机，核对从列表选中目标、聚焦详情及返回原条目。悬停主机首项和末项时检查内容、行高及滚动位置；在服务管理与 Nginx 配置中检查主机摘要占高、失败计数和展开明细的滚动范围。在对应浏览器模块中用临时数据复测。 |
 | Git 工作区 | 暂存 1,000 个文件并打开 400 行差异。核对首屏和差异末尾的提交、推送按钮是否可点击，用 Tab 检查两个入口相邻，跨页勾选后核对本页与全部匹配的数量。 |
 | 局域网快传 | 从空队列加入 95 个文件，比较发送按钮的位置，翻到第二页移除单个文件并核对总数。 |
 | 跨网互联 | 网段模式在桌面和窄屏使用 1 条和 4096 条目的前缀，核对导出按钮的键盘顺序及网段编辑区的独立滚动。使用 1 项和 64 项长名称规则、方案检查详情；编辑末项、滚动表单后核对提交按钮，关闭后焦点回到原按钮。在 320 和 390 像素宽度补录 SSH 档案并检查完整指纹换行。 |

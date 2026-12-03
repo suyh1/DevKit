@@ -1,5 +1,7 @@
 # Nginx 配置与实例管理
 
+本页的 Nginx 管理目前通过独立 Node 服务和浏览器授权访问；旧桌面的路径选择、发布和退出流程不属于原生工作台。
+
 实例目录独立滚动。点击实例后，焦点进入该实例的配置标题；点击「返回实例列表」回到原实例。
 
 选中实例后，在配置文件上方点击「关联手册」，可查找引用此实例的部署步骤与排查文档。从这里新建文档会带入实例名称和所属主机的链接，也可以选择部署手册模板。详见[团队知识库](knowledge-base.md)。
@@ -177,7 +179,7 @@ Windows 使用独立后台进程，等价于示例中的 `start nginx -c ...`，
 
 仅借鉴设计，无上述项目代码或运行依赖。命令依据 [Nginx 官方命令文档](https://nginx.org/en/docs/switches.html)与 [Windows 说明](https://nginx.org/en/docs/windows.html)。
 
-`npm run test:nginx` 检查解析、include、保存/备份、冲突及 PID 隔离。设置 `DEVKIT_NGINX_TEST_EXECUTABLE` 为 nginx 绝对路径可额外测试隔离临时目录中的真实启动、HTTP 响应、重载和停止。`node scripts/smoke-desktop.mjs --nginx-only` 检查桌面交互。测试不操作用户实际配置。Windows/Linux 共用实现，目标 Linux/麒麟仍需实际运行验收。
+`npm run test:nginx` 检查解析、include、保存/备份、冲突及 PID 隔离。设置 `DEVKIT_NGINX_TEST_EXECUTABLE` 为 nginx 绝对路径可额外测试隔离临时目录中的真实启动、HTTP 响应、重载和停止。测试不操作用户实际配置。Windows/Linux 共用实现，目标 Linux/麒麟仍需实际运行验收。
 
 共享门户将实际滚动容器接入吸顶栏，操作保持在顶部导航下方；字段定位留白随操作栏高度变化。状态读取失败后显示待重新确认及上次确认时间，停用启停/重载操作，恢复读取后更新。实例表单关闭恢复键盘焦点。路径和搜索操作不再提供问号，字段提示继续保留。详见 [共享网页版说明](portal-browser.md)。
 

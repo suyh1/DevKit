@@ -1,0 +1,64 @@
+Historical renderer fixture source (not executable).
+
+// Exercise the same overview suggestion, Worker and result preview in each actual app.
+module.exports = async function openRadix(web, ready) {
+  await web.executeJavaScript(`{
+    const area = document.querySelector('.smart-open textarea');
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(area, '-0x20000000000001');
+    area.dispatchEvent(new InputEvent('input', { bubbles:true, inputType:'insertFromPaste' }));
+  }`);
+  await ready(web, "[...document.querySelectorAll('.smart-suggestion')].some(b => b.textContent.includes('进制转换'))");
+  await web.executeJavaScript("[...document.querySelectorAll('.smart-suggestion')].find(b => b.textContent.includes('进制转换')).click()");
+  const pane = '.task-pane:not([hidden])';
+  await ready(web, `!!document.querySelector('${pane} [data-tool=radix] .run-button')`);
+  // Only the displayed run duration is nondeterministic. Supply the same clock input
+  // to both jobs, then restore it before measuring layout and painting independent frames.
+  await web.executeJavaScript(`{
+    const now = performance.now();
+    Object.defineProperty(performance, 'now', { configurable:true, value:() => now });
+    document.querySelector('${pane} .run-button').click();
+  }`);
+  try {
+    await ready(web, `document.querySelector('${pane} .number-result code')?.textContent === '-9007199254740993'`);
+  } finally {
+    await web.executeJavaScript('delete performance.now');
+  }
+  await web.executeJavaScript("document.querySelector('.number-result code').scrollIntoView({block:'nearest', behavior:'instant'})");
+  await ready(web, 'document.fonts.status === "loaded"');
+  await new Promise(resolve => setTimeout(resolve, 1100));
+  return web.executeJavaScript(`(() => {
+    const elements = ['.field-from', '.field-to', '.task-status', '.number-result code'].map(selector => {
+      const el = document.querySelector(selector);
+      return {selector, index:0, rect:el.getBoundingClientRect().toJSON(), text:el.textContent};
+    });
+    const {top,bottom} = elements.at(-1).rect;
+    if (top < 0 || bottom > innerHeight || bottom <= top) throw Error('Radix output outside viewport');
+    return { input:'-0x20000000000001', output:elements.at(-1).text, elements,
+      viewport:{width:innerWidth,height:innerHeight,dpr:devicePixelRatio}, theme:document.documentElement.dataset.theme };
+  })()`);
+};
+
+// Exercise the live React handlers after capturing the reference frame. Do not
+// change focus, scroll, the displayed duration or the input of the pixel test.
+module.exports.checkKeyboard = async function checkKeyboard(web, ready) {
+  const pane = '.task-pane:not([hidden]) [data-tool=radix]';
+  const press = key => web.executeJavaScript(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:${JSON.stringify(key)}, bubbles:true, cancelable:true}))`);
+  await web.executeJavaScript(`document.querySelector('${pane} .field-from [aria-pressed=true]').focus()`);
+  for (const [key, value] of [['End','16'], ['ArrowRight','2'], ['Home','2'], ['ArrowLeft','16']]) {
+    await press(key);
+    await ready(web, `document.activeElement === document.querySelector('${pane} .field-from [aria-pressed=true][tabindex="0"][value="${value}"]')`);
+  }
+  async function enter(value) {
+    await web.executeJavaScript(`{
+      const field = document.querySelector('${pane} .input-radix input');
+      field.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${JSON.stringify(value)});
+      field.dispatchEvent(new InputEvent('input', {bubbles:true}));
+    }`);
+    await ready(web, `!!document.querySelector('${pane} .stale-banner')`);
+    await press('Enter');
+  }
+  await enter('FF');
+  await ready(web, `document.querySelector('${pane} .number-result code')?.textContent === '255'`);
+  await enter('invalid');
+  await ready(web, `document.querySelector('${pane} .task-error')?.textContent.includes('请输入有效的 16 进制整数。') && document.querySelector('${pane} .output-card .cm-content')?.textContent === '255'`);
+};

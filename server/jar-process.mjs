@@ -1,5 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
+import { serviceChildEnv } from './service-node.mjs';
 import { readFile, readlink, realpath, stat, access } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -178,7 +179,7 @@ export function waitForLaunch(child, job) {
   });
 }
 export async function launchJar(executable, args, cwd, output, env = process.env, job = false) {
-  const child = spawn(executable, args, { cwd, env: job ? { ...env, ELECTRON_RUN_AS_NODE: '1' } : env, detached: true, windowsHide: true, stdio: ['ignore', output ?? 'ignore', output ?? 'ignore', ...(job ? ['ipc'] : [])], shell: false });
+  const child = spawn(executable, args, { cwd, env: serviceChildEnv(env), detached: true, windowsHide: true, stdio: ['ignore', output ?? 'ignore', output ?? 'ignore', ...(job ? ['ipc'] : [])], shell: false });
   let exit;
   child.on('exit', (code, signal) => { exit = { code, signal }; });
   const businessPid = await waitForLaunch(child, job);

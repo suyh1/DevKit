@@ -1,17 +1,8 @@
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
-
-export const csp =
-  "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
-const mime = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript',
-  '.css': 'text/css',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.webp': 'image/webp',
-};
+import { assetContentType, initSync, publicFiles } from './browser-assets-core.mjs';
+export { csp } from './browser-policy.mjs';
 export const localAddresses = () => [
   ...new Set([
     '127.0.0.1',
@@ -21,20 +12,15 @@ export const localAddresses = () => [
       .map((item) => item.address),
   ]),
 ];
+let assetsCore;
+function loadAssetsCore() {
+  return assetsCore ??= readFile(new URL('./browser-assets-core_bg.wasm', import.meta.url))
+    .then(module => initSync({ module }))
+    .catch(error => { assetsCore = undefined; throw error; });
+}
 export async function browserAssets(dist, page) {
-  const manifest = JSON.parse(await readFile(path.join(dist, '.vite', 'manifest.json'), 'utf8'));
-  const allowed = new Set();
-  function include(key) {
-    const entry = manifest[key];
-    if (!entry || allowed.has(`/${entry.file}`)) return;
-    allowed.add(`/${entry.file}`);
-    for (const asset of [...(entry.css || []), ...(entry.assets || [])]) allowed.add(`/${asset}`);
-    for (const dependency of [...(entry.imports || []), ...(entry.dynamicImports || [])]) include(dependency);
-  }
-  if (!manifest[page]) throw new Error('缺少共享网页构建，请先构建应用。');
-  include(page);
-  allowed.delete('/' + page);
-  return allowed;
+  const [manifest] = await Promise.all([readFile(path.join(dist, '.vite', 'manifest.json')), loadAssetsCore()]);
+  return new Set(publicFiles(manifest, page).map(file => '/' + file));
 }
 
 export async function serveAsset(dist, file, request, response) {
@@ -42,9 +28,9 @@ export async function serveAsset(dist, file, request, response) {
     relative = path.relative(dist, absolute);
   if (relative.startsWith('..') || path.isAbsolute(relative) || file.includes('\\'))
     throw Object.assign(new Error('路径无效。'), { status: 403 });
-  const content = await readFile(absolute);
+  const [content] = await Promise.all([readFile(absolute), loadAssetsCore()]);
   response.writeHead(200, {
-    'Content-Type': mime[path.extname(file)] || 'application/octet-stream',
+    'Content-Type': assetContentType(path.extname(file).slice(1)),
   });
   response.end(request.method === 'HEAD' ? undefined : content);
 }

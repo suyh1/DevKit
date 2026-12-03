@@ -4,4 +4,4 @@ import { embeddedWasm } from './bytes';
 
 initSync({ module: embeddedWasm(binary) });
 export { renderSharedCard, skeletonLayouts };
-export { DeckWheelAction, OverviewGestures } from './home.js';
+export { DeckWheelAction, OverviewGestures, ToolSearchIndex } from './home.js';

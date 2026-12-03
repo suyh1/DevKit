@@ -1,12 +1,12 @@
 # Git 仓库管理
 
-桌面端与共享网页操作主机上的同一份 Git 工作树。主机需要 Git 2.32 或更新版本，并在运行 DevKit 的用户环境中配置提交身份、远端与凭据。浏览器只需登录共享工作台。
+Git 共享工作区属于独立项目中心服务。桌面选目录、克隆和发布面板为旧宿主交互，原生桌面不提供这些入口。
+
+共享网页操作服务主机上的 Git 工作树。主机需要 Git 2.32 或更新版本，并在运行 DevKit 的用户环境中配置提交身份、远端与凭据。浏览器只需登录共享工作台。
 
 ## 连接与发布
 
-1. 在「共享栏目 → Git 仓库管理」登记已有工作树，或选择「克隆仓库」并填写 HTTPS、SSH 地址或主机本地仓库路径。选择父目录后，桌面在其中创建以仓库名命名的新目录，完成后自动登记。已存在的目标目录会提示重新选择。私有仓库使用主机已配置的非交互式凭据。
-2. 在「仓库访问权限」设置默认权限及命名访客例外，再选择「发布到网页」。新登记仓库默认仅开放提交历史。升级前已登记的仓库沿用原有共享范围。
-3. 在「局域网共享」开放 Git 栏目。命名访客可选择具体仓库，未获授权的仓库不会出现在清单、搜索或直接链接中。撤下共享或移除登记会保留磁盘上的文件。
+请在主机登记并发布受信任的工作树，再启用共享服务。命令见[独立 Web 服务](#独立-web-服务)。访客只能访问已开放的栏目和获准的仓库，撤下发布不删除工作树。
 
 | 仓库授权 | 范围 |
 | --- | --- |
@@ -54,7 +54,7 @@ node server/git-register.mjs list
 | [GitHub Desktop](https://github.com/desktop/desktop)（MIT，约 2.2 万 Star） | Changes / History 双视图和文件列表联动差异检查器；上游桌面应用采用 TypeScript 和 Electron。 | 桌面与网页共用 React 检查器，避免浏览器依赖桌面 API。 |
 | [Lazygit](https://github.com/jesseduffield/lazygit)（MIT，约 8.4 万 Star） | 工作区、分支、提交图与贮藏各有专门面板，后台使用 Git 的真实状态。 | 共用主机 Git CLI；窄屏将详情排在列表下方，保留分段控件的键盘操作。 |
 
-两端共用同一管理器。桌面使用受信 IPC，网页由现有会话、栏目权限、逐仓库发布状态以及操作权限共同控制。文件状态使用 NUL 分隔输出，路径作为独立参数传给 Git；历史图按父提交哈希连线。实现依据见 [Git status](https://git-scm.com/docs/git-status)、[Git log](https://git-scm.com/docs/git-log) 和 [Git pull](https://git-scm.com/docs/git-pull)。
+网页由现有会话、栏目权限、逐仓库发布状态以及操作权限共同控制。文件状态使用 NUL 分隔输出，路径作为独立参数传给 Git；历史图按父提交哈希连线。实现依据见 [Git status](https://git-scm.com/docs/git-status)、[Git log](https://git-scm.com/docs/git-log) 和 [Git pull](https://git-scm.com/docs/git-pull)。
 
 ## 高频操作的界面设计
 
@@ -64,4 +64,4 @@ node server/git-register.mjs list
 
 - `npm run test:git` 在临时工作树和本地裸远端检查登记、权限、首次提交、部分暂存、贮藏、分支合并、标签、获取、快进拉取和推送。另覆盖审阅后内容变化、分块暂存与撤销、冲突编辑与中止、首次发布、桌面克隆、旧提交分页检索及按访客隔离。
 - `npm test` 包含总览对 Git 命令及现有 Git 文本工具的识别回归。
-- `npm run build` 后运行 `node scripts/smoke-desktop.mjs --git-only`，从桌面选择目录、暂存、提交、发布，再由窄屏浏览器登录审阅，检查只读权限与布局，并验证编辑访客暂存与贮藏改动。
+- 以临时仓库和不同授权的浏览器访客检查历史、只读权限、暂存和窄屏布局。

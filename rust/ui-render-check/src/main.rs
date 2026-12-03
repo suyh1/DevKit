@@ -15,6 +15,8 @@ use std::io::BufWriter;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+mod text_area;
+
 #[derive(Default)]
 struct EmbeddedResources {
     delivered: AtomicUsize,
@@ -105,15 +107,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     stylo_static_prefs::set_pref!("layout.css.has-selector.enabled", true);
     stylo_static_prefs::set_pref!("layout.css.container-queries.enabled", true);
     let embedded = Arc::new(EmbeddedResources::default());
-    let mut document = HtmlDocument::from_html(
-        &html,
-        DocumentConfig {
-            base_url: Some("https://snapshot.invalid/".to_owned()),
-            net_provider: Some(embedded.clone()),
-            viewport: Some(Viewport::new(width, height, 1.0, scheme)),
-            ..Default::default()
-        },
-    );
+    let mut config = DocumentConfig {
+        base_url: Some("https://snapshot.invalid/".to_owned()),
+        net_provider: Some(embedded.clone()),
+        viewport: Some(Viewport::new(width, height, 1.0, scheme)),
+        ..Default::default()
+    };
+    text_area::configure(&mut config);
+    let mut document = HtmlDocument::from_html(&html, config);
 
     // A synchronous provider can queue a second resource while the DOM consumes the first.
     let mut settled = false;
@@ -122,13 +123,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         document.resolve(0.0);
         if embedded.delivered.load(Ordering::Relaxed) == count
             && !document.has_pending_critical_resources()
+            && !text_area::fit(&mut document)
         {
             settled = true;
             break;
         }
     }
     if !settled {
-        return Err("Embedded resource loading did not settle".into());
+        return Err("Embedded resources or text area layout did not settle".into());
     }
     {
         let failures = embedded.failures.lock().unwrap();
@@ -169,6 +171,106 @@ fn main() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_text_area_follows_its_displayed_text_and_keeps_the_editable_value() {
+        let html = r#"<!doctype html><style>
+            body { margin: 0; background: white }
+            textarea { display: block; box-sizing: border-box; width: 120px;
+                       padding: 3px; border: 1px solid black; font: 16px/20px monospace;
+                       color: blue; min-height: 32px; max-height: 80px }
+            textarea::placeholder { color: red }
+            #fixed { height: 40px }
+        </style>
+        <textarea id="edit" class="text-control-embedded" rows="5"
+            placeholder="First line&#10;Second line"></textarea>
+        <textarea id="fixed" class="text-control" rows="5"></textarea>
+        <textarea id="standard" rows="2"></textarea>"#;
+        let mut config = DocumentConfig {
+            viewport: Some(Viewport::new(180, 200, 1.0, ColorScheme::Light)),
+            ..Default::default()
+        };
+        text_area::configure(&mut config);
+        let mut document = HtmlDocument::from_html(html, config);
+        let edit = document.query_selector("#edit").unwrap().unwrap();
+        let fixed = document.query_selector("#fixed").unwrap().unwrap();
+        let standard = document.query_selector("#standard").unwrap().unwrap();
+        for (i, (text, expected_height)) in [
+            ("", 48.0),
+            ("typed", 32.0),
+            ("中文\n2\n3\n4\n5", 80.0),
+            ("", 48.0),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            document.resolve(0.0);
+            if i > 0 {
+                document.with_text_input(edit, |mut driver| {
+                    driver.select_all();
+                    driver.insert_or_replace_selection(text);
+                    driver.refresh_layout();
+                });
+            }
+            if text_area::fit(&mut document) {
+                document.resolve(0.0);
+            }
+            assert!(!text_area::fit(&mut document));
+            assert_eq!(
+                document.get_client_bounding_rect(edit).unwrap().height,
+                expected_height
+            );
+            assert_eq!(
+                document.get_client_bounding_rect(fixed).unwrap().height,
+                40.0
+            );
+            assert_eq!(
+                document.get_client_bounding_rect(standard).unwrap().height,
+                48.0
+            );
+            let input = document
+                .get_node(edit)
+                .unwrap()
+                .element_data()
+                .unwrap()
+                .text_input_data()
+                .unwrap();
+            assert_eq!(input.editor.raw_text(), text);
+            let (_, pixels) = render(&mut document, 180, 200);
+            let area = &pixels[..180 * expected_height as usize * 4];
+            let (colors, _) = area.as_chunks::<4>();
+            let red = colors.iter().any(|p| p[0] > 160 && p[2] < 100);
+            let blue = colors.iter().any(|p| p[2] > 160 && p[0] < 100);
+            assert_eq!((red, blue), (text.is_empty(), !text.is_empty()));
+        }
+    }
+
+    #[test]
+    fn wrapping_at_a_new_width_resizes_the_control_in_css_pixels() {
+        let mut config = DocumentConfig {
+            viewport: Some(Viewport::new(400, 400, 2.0, ColorScheme::Light)),
+            ..Default::default()
+        };
+        text_area::configure(&mut config);
+        let mut document = HtmlDocument::from_html(
+            r#"<style>textarea { box-sizing: content-box; width: 160px; font: 14px/20px monospace;
+                padding: 3px; border: 1px solid }</style>
+                <textarea class="text-control" placeholder="first second third"></textarea>"#,
+            config,
+        );
+        let id = document.query_selector("textarea").unwrap().unwrap();
+        for (width, expected) in [("160px", 28.0), ("60px", 68.0), ("160px", 28.0)] {
+            document.set_style_property(id, "width", width);
+            document.resolve(0.0);
+            if text_area::fit(&mut document) {
+                document.resolve(0.0);
+            }
+            assert_eq!(
+                document.get_client_bounding_rect(id).unwrap().height,
+                expected
+            );
+        }
+    }
 
     #[test]
     fn visible_css_filter_chain_applies_to_the_element_colour() {

@@ -1,14 +1,20 @@
 # 局域网共享工作台
 
+**适用范围：** 当前通过独立 Node.js 24+ 服务提供共享网页。文中保留的「桌面」面板、串口、桌面 VNC、直接操作本机文件等交互指旧版宿主，是迁移对照，不是现行原生工作台的操作入口。主机启动和授权请直接按[服务环境变量](#独立-node-服务)操作。
+
 项目中心、Git 仓库管理、团队知识库、开发文档管理、待办清单、本机文件共享管理、局域网快传、跨网互联、接口模拟服务、截图协作白板、Nginx 配置、HTTP 工作台、服务管理、监控中心、日志中心及局域网主机可通过同一个共享地址、访问口令和会话使用。客户端只需现代浏览器。应用服务、Nginx 和日志的文件与进程属于对应实例所在的主机。HTTP 调试和项目入口探活从共享主机发起，此时 `127.0.0.1` / `localhost` 指共享主机。项目入口链接在当前浏览器中打开。
 
-打开桌面顶栏的“局域网共享”可先查看当前监听地址与运行状态，再选择开放栏目。每名独立访客的“生效权限”显示栏目总开关与访客权限的交集。访客登录后可展开“主机与权限”核对实际主机和当前栏目的访问范围。
+当前从[独立 Node 服务](#独立-node-服务)设置监听、栏目及操作权限，访客用浏览器打开终端报告的地址。每名独立访客的“生效权限”显示栏目总开关与访客权限的交集。访客登录后可展开“主机与权限”核对实际主机和当前栏目的访问范围。
+
+共享门户和快传链接各自公开对应网页依赖的脚本、样式和资源。主机启动共享时使用随包的 Rust/WebAssembly 模块从构建清单计算资源范围。离线部署独立服务时请保留完整的 ZIP 目录结构。开发时可用 Rust 的 `start --portal-preview dist` 在本机预览共享门户。页面登录及业务操作需要启动完整共享服务。
+
+Rust 门户对匿名请求按块发送公开文件，`HEAD` 只检查文件可读，不加载正文；文件类型与原版共享服务相同。携带项目会话 Cookie 的请求仍交给完整服务，以保留会话到期和撤销的处理。
 
 ## 发布 Git 仓库
 
 在「Git 仓库管理」中登记已有工作目录，点击「发布到网页」，再到共享设置开放 Git 栏目。新登记仓库发布后默认只开放已提交历史。在「仓库访问权限」为默认访问者及命名访客分别设置历史、工作区、编辑、同步或读写与同步，也可仅让指定访客看到该仓库。最终权限取仓库策略与栏目授权的交集。升级前的登记沿用原授权。独立服务可通过主机命令登记仓库。详见 [Git 仓库管理](git-workspace.md)。
 
-## 从桌面管理多台主机
+## 连接、权限与主机档案
 
 顶部“共享”和侧栏“共享栏目”都可打开“排序”。拖动栏目左侧手柄，点击“第 N 位”直接选择目标位置，或用上下箭头微调。键盘也可以在手柄上按空格键或回车键拿起栏目，用上下方向键移动，再按空格键或回车键放下。点击“保存顺序”应用，也可先点击“恢复默认”再保存。顺序作为本机偏好随设置文件导入导出，访客网页按主机开放的栏目提供导航。
 
@@ -24,14 +30,14 @@
 
 | 连接方式 | 目标端准备 | 操作范围 |
 | --- | --- | --- |
-| DevKit 共享 | 开启目标 DevKit 桌面或独立服务的相应栏目，保存目标共享地址和口令 | 复用目标机的实例注册表；中心桌面和网页在目标端权限内操作，也可直接打开目标工作台 |
+| DevKit 共享 | 在目标独立服务上开放相应栏目，保存目标共享地址和口令 | 复用目标机的实例注册表；中心桌面和网页在目标端权限内操作，也可直接打开目标工作台 |
 | SSH | 允许 SSH 执行命令，账号能写入和运行用户目录中的文件。JAR 需要 Java，npm 项目需要 Node.js 和 npm，Nginx 需要 nginx | 集中管理自动部署便携 Node.js 和管理程序，系统自启和进程控制由该账号权限决定 |
 
 主机清单在搜索框下独立滚动，窄屏会进一步缩短清单，为终端留出空间。点主机名称可查看连接详情和可用操作。「打开终端」会定位到对应会话。点「返回主机列表」可继续选择主机，关闭最后一个会话时焦点回到该主机。
 
 服务管理和 Nginx 配置只统计为相应栏目启用的目标主机。顶部默认显示连接状态摘要，展开后可滚动查看各主机的进度、权限或失败原因，并单独重试失败的连接。
 
-SSH 远端工作区助手使用随管理文件部署的 Rust/WebAssembly 模块处理 JSON 行协议、请求分派和断开时等待在途请求。JAR、Nginx 和日志管理继续调用同一套平台管理器。离线安装包仍携带远端所需的 Node.js 运行时。
+SSH 远端工作区助手使用随管理文件部署的 Rust/WebAssembly 模块处理 JSON 行协议、请求分派和断开时等待在途请求。JAR、Nginx 和日志管理继续调用同一套平台管理器。独立服务 ZIP 携带目标机器所需的便携 Node.js；原生桌面安装包不携带这些运行时。
 
 SSH 终端支持多会话标签、调整尺寸、交互式命令和断线重连。可使用用户名和密码、本机 SSH Agent、`~/.ssh/id_ed25519` 等默认密钥，或为档案选择本地私钥文件并填写可选的解锁口令。私钥档案保存本机文件路径，解锁口令加密保存。可把已保存的 SSH 主机选作跳板机，最多四级，依次验证每级 SHA-256 指纹。首次连接核对目标指纹，指纹变化时核对服务器后再重置信任。终端需要目标机开启 SSH 服务。
 
@@ -46,7 +52,7 @@ SSH 终端支持多会话标签、调整尺寸、交互式命令和断线重连�
 - **端口监控**在主机卡片点“启用端口监控”，使用已保存的 SSH 或共享端口，从运行 DevKit 的主机发起直接 TCP 检测。卡片显示最近状态、时间和耗时，“监控历史”打开同一监控的记录。
 - **远程桌面和网络唤醒**支持在 Windows 桌面端启动 `mstsc`，共享网页可从共享主机直连 VNC，或通过 `guacd` 连接远程桌面。Windows SSH 档案默认目标端口为 3389，可自行指定。填写设备 MAC 后，可向设备所在直连 IPv4 网段发出唤醒包，目标设备需在硬件和系统设置中启用 Wake-on-LAN。
 
-发行包内置 Windows x64、Linux x64 和 Linux ARM64 的 Node.js 24 LTS。自动识别以远端的实际系统和架构为准，优先用 SFTP 传输，也可通过 SSH 命令的二进制标准输入传输。目标机可离线部署。Node 按版本缓存在目标用户的 `~/.devkit-ssh/runtimes/`，脚本位于 `~/.devkit-ssh/workspaces/`，注册表和备份位于 `~/.devkit-ssh/managed/`。旧运行时保留给已启动的守护进程及自启项。
+服务 ZIP 为 SSH 目标携带 Windows x64、Linux x64 和 Linux ARM64 的 Node.js 24 LTS。自动识别以远端的实际系统和架构为准，优先用 SFTP 传输，也可通过 SSH 命令的二进制标准输入传输。目标机可离线部署。Node 按版本缓存在目标用户的 `~/.devkit-ssh/runtimes/`，脚本位于 `~/.devkit-ssh/workspaces/`，注册表和备份位于 `~/.devkit-ssh/managed/`。旧运行时保留给已启动的守护进程及自启项。
 
 Linux x64 和 ARM64 使用官方 glibc 发行版，适用于满足官方系统库要求的麒麟 ARM64。Windows 使用系统 PowerShell 和 CIM，SSH 账号需能查询和创建本机进程。其它架构可使用 SSH 会话 PATH 中的 Node.js 24+。 [Node.js 24 平台要求](https://github.com/nodejs/node/blob/v24.x/BUILDING.md#platform-list)
 
@@ -58,9 +64,9 @@ Linux x64 和 ARM64 使用官方 glibc 发行版，适用于满足官方系统�
 
 连接档案、多标签和文件面板参考 Termix、Nexterm 与 Electerm。网段扫描参考 Angry IP Scanner 的地址区间及 NetAlertX 的设备记录。扫描使用 Node TCP 探测和系统邻居表，适用于 DevKit 的 Windows／Linux 桌面版。SFTP 和跳板转发复用现有 SSH 会话实现，每级转发绑定已保存档案的地址和凭据。文件导入只读取连接字段，避免类似 Electerm 的书签命令注入。 [Termix](https://github.com/Termix-SSH/Termix)、[Nexterm](https://github.com/gnmyt/Nexterm)、[Electerm](https://github.com/electerm/electerm)、[Angry IP Scanner](https://github.com/angryip/ipscan)、[NetAlertX](https://github.com/netalertx/NetAlertX)、[ssh2](https://github.com/mscdex/ssh2)、[Electerm 导入安全公告](https://github.com/electerm/electerm/security/advisories/GHSA-jgg9-rw32-44pj)
 
-## 桌面开启
+## 栏目和权限
 
-在桌面顶部工具栏的 **局域网共享** 设置监听范围、端口和至少 8 位的独立口令。各服务可任意组合，至少选择一个才能启动。每项服务的访问权限紧随开放开关显示，关闭服务会清除该项授权，再次开启从只读开始。首次配置及旧版升级时，尚未配置的服务默认关闭。
+在启动服务前用 `HOST`、`PORT`、`DEVKIT_PROJECT_PASSWORD` 设置监听地址、端口和专用口令。首次至少开放一项服务。授权变量见[独立 Node 服务](#独立-node-服务)；先只开放查看，再按用途逐项开启编辑或执行。
 
 | 服务 | 开放后可查看 | 独立编辑权限 | 独立执行权限 |
 | --- | --- | --- | --- |
@@ -114,7 +120,7 @@ VNC 可选「从共享主机直连 VNC」。共享主机需要能访问档案里
 
 通过网关连接 RDP 或 VNC 时：
 
-1. 部署带所需协议插件（RDP 或 VNC）的 Apache Guacamole `guacd` 1.6。DevKit 桌面共享和独立 Node 服务默认连接本机的 `127.0.0.1:4822`。例如在已有 Docker 的共享主机上运行 `docker run -d --name devkit-guacd -p 127.0.0.1:4822:4822 guacamole/guacd:1.6.0`。使用单独的网关时，在启动 DevKit 前设置 `DEVKIT_GUACD_HOST` 和 `DEVKIT_GUACD_PORT`。启用网关 TLS 时设置 `DEVKIT_GUACD_TLS=true`，并让运行 DevKit 的 Node 或 Electron 信任网关的证书。将 `guacd` 端口限制在 DevKit 可访问的私有网络内。
+1. 部署带所需协议插件（RDP 或 VNC）的 Apache Guacamole `guacd` 1.6。独立 Node 服务默认连接本机的 `127.0.0.1:4822`。例如在已有 Docker 的共享主机上运行 `docker run -d --name devkit-guacd -p 127.0.0.1:4822:4822 guacamole/guacd:1.6.0`。使用单独的网关时，在启动 DevKit 前设置 `DEVKIT_GUACD_HOST` 和 `DEVKIT_GUACD_PORT`。启用网关 TLS 时设置 `DEVKIT_GUACD_TLS=true`，并让独立 Node 服务信任网关证书。将 `guacd` 端口限制在 DevKit 可访问的私有网络内。
 2. 确认目标已启用远程桌面，并从 `guacd` 所在网络访问目标档案中的 RDP 或 VNC 端口。容器里的回环地址指容器本身，主机档案应填写从网关可达的地址。
 3. 在「局域网共享 → 局域网主机」勾选「远程桌面连接」。使用独立访客时，再为指定访客授予同一权限。独立 Node 服务可设置 `DEVKIT_SHARE_LAN_HOSTS=true` 与 `DEVKIT_LAN_HOSTS_RDP=true` 开放。
 4. 对于 VNC 会话，先选「guacd 网关」，按目标要求填写用户名与密码并点「通过网关连接」。对于 RDP，访客从主机卡片点「连接远程桌面」，填写目标系统用户名、密码及可选域，即可在工作台内用键盘、鼠标或触控操作。登录凭据仅用于当前连接。目标使用自签名证书时，在确认目标身份后可选「首次信任目标证书」，网关会在后续连接核对证书，重新部署网关时需保留其证书信任记录。使用 HTTPS 可保护浏览器到共享主机的连接。
@@ -141,22 +147,19 @@ VNC 可选「从共享主机直连 VNC」。共享主机需要能访问档案里
 
 ## 本机文件共享管理
 
-1. 在桌面端打开“共享栏目 → 本机文件共享管理”，选择“新建共享”。可在同一共享内添加多个文件和文件夹。每项共享使用自己的监听端口。共享清单可按名称、端口、路径或状态筛选，选中后在详情里独立停止、编辑或移除。
-2. 点击“打开网页”在系统浏览器浏览。网页可按名称筛选当前文件夹，点击文件名即下载。点击“下载 ZIP”可将文件夹及其子目录打包下载。浏览和下载会跳过符号链接、目录联接、特殊文件、DevKit 配置目录及 Windows 不支持的子项名称。ZIP 包含空文件夹，单次最多 25,000 个条目和 64 层子目录。
-3. 默认独立端口仅监听本机。如需直接发链接给局域网设备，勾选“允许局域网通过独立端口访问”，并在主机防火墙放行该端口。在详情的“访问地址”中按所用网络复制对应的 IPv4 链接。完整链接本身就是访问凭据，直接访问使用明文 HTTP。停止共享期间链接不可访问，变更共享范围后使用新链接。
-4. 如需登录后下载，勾选“发布到共享工作台”，再在顶部“局域网共享”开放“本机文件共享管理”。有权限的访客在共享页看到已启动且已发布的共享。浏览与下载沿用共享工作台会话和 HTTP(S) 地址，可以只放行共享工作台的端口。共享范围和监听端口由主机桌面端配置。
+独立 Node 服务可读取 `configs/sharing/file-shares.json` 中已有的共享。新建共享和选择主机路径属于旧桌面管理界面；当前原生工作台不能配置这些范围。迁移旧配置前停服，检查路径、网卡及各项发布状态，避免将原来只在本机使用的文件开放到网络。
 
-共享配置保存在 `configs/sharing/file-shares.json`，保存后的启用项随 DevKit 下次启动恢复。停止或移除共享只变更发布状态。独立 Node 服务可读取桌面配好的配置，迁移时要让文件路径仍指向主机上要共享的范围。
+网页只列出已发布的共享，访客可按权限浏览、下载文件或 ZIP。独立端口的完整 HTTP 链接本身就是访问凭据；工作台登录授权不能代替对该端口的网络访问控制。链接不再使用时应停止相应共享。
 
-文件服务参考 Everything HTTP 的独立端口与可选范围，以及 Dufs 的只读浏览和目录 ZIP。Dufs 的发行记录也说明了文件名别名对路径授权的影响。DevKit 复用现有共享会话，并用 yazl 流式生成 ZIP，桌面和独立服务均随包提供 ZIP 依赖。[Everything HTTP](https://www.voidtools.com/support/everything/http/) · [Dufs（MIT / Apache-2.0）](https://github.com/sigoden/dufs) · [Dufs 发行记录](https://github.com/sigoden/dufs/releases) · [yazl（MIT）](https://github.com/thejoshwolfe/yazl)
+文件服务参考 Everything HTTP 的独立端口与可选范围，以及 Dufs 的只读浏览和目录 ZIP。Dufs 的发行记录也说明了文件名别名对路径授权的影响。DevKit 复用现有共享会话，并用 yazl 流式生成 ZIP，独立服务 ZIP 随包提供该依赖。[Everything HTTP](https://www.voidtools.com/support/everything/http/) · [Dufs（MIT / Apache-2.0）](https://github.com/sigoden/dufs) · [Dufs 发行记录](https://github.com/sigoden/dufs/releases) · [yazl（MIT）](https://github.com/thejoshwolfe/yazl)
 
 ## 快传、接口模拟与截图协作
 
-在桌面顶栏打开「局域网共享」，选择局域网监听地址，勾选所需栏目并设置共享口令。发送文件、发布模拟接口或绘图都需要给相应访客开启编辑权限。工具的「邀请设备」可复制页面地址或显示本地生成的二维码；打开具体画板后邀请会定位到该板。其他电脑和手机使用浏览器即可参与。
+启动独立服务时通过下表的 `DEVKIT_SHARE_TRANSFER`、`DEVKIT_SHARE_MOCK` 或 `DEVKIT_SHARE_WHITEBOARD` 选择所需栏目，确定监听地址并设置专用口令。发送文件、发布模拟接口或绘图都需要给相应访客开启编辑权限。工具的「邀请设备」可复制页面地址或显示本地生成的二维码；打开具体画板后邀请会定位到该板。其他电脑和手机使用浏览器即可参与。
 
 **局域网快传。** 宽屏并排显示发送区与共享收件箱。手机默认显示收件箱，点击「发送内容」可选文件、设置密码和有效期。两台电脑可同时进入同一主机的收件箱，互相发文件；手机使用相同入口。可多选、拖入文件或粘贴截图，附带文字或链接。发送前可为这批内容设置取件密码，并选 1 小时、24 小时或 7 天有效期。带密码的文件会显示名称和大小，文字和链接的正文在取件成功后显示。只读访客也需输入正确密码。主机保存带随机盐的密码摘要，文件本身按原始内容保存在主机上。跨不受信任的网络使用已有的 HTTPS 共享设置。文件按 1 MiB 分块上传，桌面和浏览器取件时流式写入下载文件。单文件及收件箱均无固定字节上限，实际容量取决于主机剩余磁盘空间和文件系统。有效期从上传完成起算。
 
-在桌面打开「共享栏目 → 局域网快传」，点击标题栏「邀请设备」旁的「快速链接设置」。在「监听端口」填写一个或多个空闲端口（例如 `8780, 8781`），点击「保存端口」。把主机的局域网 IP 和端口告诉收件人即可，例如在浏览器输入 `http://192.168.1.20:8780`。有多张网卡时，选对方所在网络的地址。主机通过 HTTP 在这些端口提供独立快传页，防火墙需允许相应端口。能连接该端口的设备都能进入同一个快传收件箱、收发内容和撤回自己发布的在线直传文件，无需工作台口令或访客账号。已设取件密码的内容仍需凭密码领取。快速链接可在全局共享关闭时使用。
+旧桌面曾在「共享栏目 → 局域网快传」提供以下配置流程（当前原生桌面没有这个入口）。点击标题栏「邀请设备」旁的「快速链接设置」。在「监听端口」填写一个或多个空闲端口（例如 `8780, 8781`），点击「保存端口」。把主机的局域网 IP 和端口告诉收件人即可，例如在浏览器输入 `http://192.168.1.20:8780`。有多张网卡时，选对方所在网络的地址。主机通过 HTTP 在这些端口提供独立快传页，防火墙需允许相应端口。能连接该端口的设备都能进入同一个快传收件箱、收发内容和撤回自己发布的在线直传文件，无需工作台口令或访客账号。已设取件密码的内容仍需凭密码领取。快速链接可在全局共享关闭时使用。
 
 移除端口并保存可停用对应链接，清空后保存可全部关闭。主机 IP 不变时，重新添加同一端口会恢复相同的短地址。升级前配置的端口继续使用原长链接；勾选「为旧端口开启短地址」并保存后，同一端口的短地址和原长链接都能使用。移除该端口后，原长链接失效。端口和链接保存在主机数据目录的 `sharing/transfer-links.json`，主机重启时恢复。独立 Node 服务可复用桌面配置的链接。
 
@@ -198,33 +201,20 @@ VNC 可选「从共享主机直连 VNC」。共享主机需要能访问档案里
 
 ## 独立 Node 服务
 
-主机需要 Node.js 24+；源码运行先执行 `npm run build`。服务包直接解压启动，无需 npm install。Windows PowerShell 示例：
+主机需要 Node.js 24+；源码运行先安装仓库依赖并构建前端。独立服务 ZIP 解压即可启动，不需 npm install。以下示例假设使用**全新的配置目录**，只在回环地址开放只读项目中心；请更换口令，已有配置则先核对保留的权限与快速链接。
 
 ```powershell
-$env:DEVKIT_PROJECT_PASSWORD = 'replace-with-a-separate-password'
+# Windows PowerShell
+$env:HOST = '127.0.0.1'
+$env:DEVKIT_PROJECT_PASSWORD = '替换为自己的独立口令'
 $env:DEVKIT_SHARE_PROJECTS = 'true'
-$env:DEVKIT_PROJECT_EDIT = 'true'
-$env:DEVKIT_PROJECT_PROBE = 'true'
-$env:DEVKIT_SHARE_NGINX = 'true'
-$env:DEVKIT_NGINX_EDIT = 'true'
-$env:DEVKIT_SHARE_HTTP = 'true'
-$env:DEVKIT_HTTP_EDIT = 'true'
-$env:DEVKIT_HTTP_SEND = 'true'
-$env:DEVKIT_NGINX_CONTROL = 'true'
-$env:DEVKIT_SHARE_JAR = 'true'
-$env:DEVKIT_JAR_EDIT = 'true'
-$env:DEVKIT_JAR_CONTROL = 'true'
 node server/start.mjs
 ```
 
-Linux 示例：
-
 ```sh
-DEVKIT_PROJECT_PASSWORD='replace-with-a-separate-password' \
-DEVKIT_SHARE_PROJECTS=true DEVKIT_PROJECT_EDIT=true DEVKIT_PROJECT_PROBE=true \
-DEVKIT_SHARE_NGINX=true DEVKIT_NGINX_EDIT=true DEVKIT_NGINX_CONTROL=true \
-DEVKIT_SHARE_HTTP=true DEVKIT_HTTP_EDIT=true DEVKIT_HTTP_SEND=true \
-DEVKIT_SHARE_JAR=true DEVKIT_JAR_EDIT=true DEVKIT_JAR_CONTROL=true node server/start.mjs
+# Linux / macOS
+HOST=127.0.0.1 DEVKIT_PROJECT_PASSWORD='替换为自己的独立口令' \
+  DEVKIT_SHARE_PROJECTS=true node server/start.mjs
 ```
 
 首次配置通过下表的 `DEVKIT_SHARE_*` 开关选择至少一个服务，未选服务和未授予权限均关闭。后续启动复用保存的服务与权限；明确设置的环境变量逐项覆盖已有选择，值只接受 `true` / `false`。例如 HTTP 只发送不编辑：首次仅设置 `DEVKIT_SHARE_HTTP=true DEVKIT_HTTP_SEND=true`；已有配置则显式关闭其他服务及 `DEVKIT_HTTP_EDIT`。关闭服务会清除其权限，重新启用时需重新授权。
@@ -254,23 +244,21 @@ DEVKIT_SHARE_JAR=true DEVKIT_JAR_EDIT=true DEVKIT_JAR_CONTROL=true node server/s
 
 可复用已保存的口令哈希。默认 `0.0.0.0:8765`；支持 `HOST`、`PORT`、`DEVKIT_PROJECT_DATA`。
 
-桌面和独立服务不能同时使用同一配置目录。迁移前停止两端，复制 configs；Nginx 配置原文件与程序需要另外迁移并调整路径。端口和防火墙说明见 [项目中心](project-center.md)。
+同一配置目录只供一个服务进程使用。迁移前停止两端，复制 configs；Nginx 配置原文件与程序需要另外迁移并调整路径。端口和防火墙说明见 [项目中心](project-center.md)。
 
 共享面板独立于各模块草稿；关闭有修改的共享设置会提示保留或放弃。启动、停止、失败均会刷新顶部状态，端口占用时保留表单填写。浏览器访客不显示主机共享管理入口。
 
-验证入口：`npm run test:http` 包含共享鉴权、权限、保存冲突、取消隔离及无 npm 依赖的独立服务启动测试。`npm run build` 后运行 `node scripts/smoke-sharing.mjs` 验证真实浏览器登录、接口文档/发送、Schema Worker、配置保存、只读权限与窄屏布局。设置 `DEVKIT_NGINX_TEST_EXECUTABLE` 为测试 nginx 的绝对路径，可额外通过共享接口验证真实检查、启动、重载和停止。
-
-全局入口专项：构建后执行 `node scripts/smoke-desktop.mjs --sharing-settings-only`，覆盖首页入口、模块快捷入口、唯一面板、草稿保护、启动/停止状态、地址复制、端口冲突与响应式主题。
+验证入口：`npm run test:http` 包含共享鉴权、权限、保存冲突、取消隔离及无 npm 依赖的独立服务启动测试。请另用浏览器在新建数据目录核对登录、只读访问和窄屏操作。设置 `DEVKIT_NGINX_TEST_EXECUTABLE` 为测试 nginx 的绝对路径，可额外通过共享接口验证真实检查、启动、重载和停止。
 
 本次交互与权限审查的范围、发现和验证见 [交互一致性审查](interaction-audit.md)。
 
 同端口切换“仅本机/局域网”时，系统无法同时绑定两个重叠地址，会短暂重绑；失败尝试恢复原监听，保留原授权和会话，但既有 TCP 连接可能中断。若其他进程抢占端口导致恢复失败，会报告原因并显示实际停止状态。不同端口应用先验证新监听再关闭旧监听。
 
-门户路由、滚动、复制降级、调试值隔离、运行状态过期和离线退出规则见 [共享网页版说明](portal-browser.md)。专用验证入口为 `npm run test:portal`，使用临时数据和实际 LAN HTTP，覆盖原生点击、滚轮及页面最底部可达性。
+门户路由、滚动、复制降级、调试值隔离、运行状态过期和离线退出规则见 [共享网页版说明](portal-browser.md)。可在实际 LAN 浏览器中用临时数据检查点击、滚轮及页面底部可达性。
 
 在“服务管理”勾选“包含 npm、可执行程序与解释器脚本”可将已有编辑与运行权限扩展到这两类服务。独立共享服务可用 DEVKIT_JAR_BACKEND=true 开启；命名访客还需在自己的授权中启用。旧设置只授予 JAR 管理权限。
 
-后端共享与本机共用实例记录、PID 和进程身份校验，远程启动后再次从本机启动会提示已在运行。未授予编辑权限时隐藏环境变量值、JVM 和应用启动参数；输出及应用自身打印的信息仍可查看。控制台允许多人查看，同一时间仅一人持有输入控制权；关闭视图、退出登录或停止共享会释放输入控制权，断线后租约在 20 秒内到期，应用服务继续运行。主机运行 JAR 需另装 Java。详见 [服务管理](jar-manager.md)。构建后运行 `node scripts/smoke-jar-sharing.mjs` 验证真实 Java、共享权限和双客户端输入。
+后端共享与本机共用实例记录、PID 和进程身份校验，远程启动后再次从本机启动会提示已在运行。未授予编辑权限时隐藏环境变量值、JVM 和应用启动参数；输出及应用自身打印的信息仍可查看。控制台允许多人查看，同一时间仅一人持有输入控制权；关闭视图、退出登录或停止共享会释放输入控制权，断线后租约在 20 秒内到期，应用服务继续运行。主机运行 JAR 需另装 Java。详见 [服务管理](jar-manager.md)。服务端测试入口为 `npm run test:jar`。
 
 监控中心由主机定时执行，关闭共享或网页不会停止已启用的监控。关联选择遵循项目中心、服务管理及局域网主机的开放状态和访客权限。生命周期与记录保留见 [监控中心说明](monitor-center.md)。
 

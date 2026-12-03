@@ -7,6 +7,7 @@ struct Workspace {
     icon: &'static str,
 }
 
+pub mod discovery;
 pub mod gestures;
 mod registry;
 mod skeleton;

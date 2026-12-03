@@ -45,6 +45,11 @@ export const shippedRustModules = [
     outputs: ['src/wasm/clipboard.js', 'src/wasm/clipboard.d.ts', 'src/wasm/clipboard_bg.wasm'],
   },
   {
+    name: 'browser-assets',
+    inputs: ['rust/browser-assets/src', 'rust/browser-assets/Cargo.toml'],
+    outputs: ['server/browser-assets-core.mjs', 'server/browser-assets-core_bg.wasm'],
+  },
+  {
     name: 'ssh-agent',
     inputs: ['rust/ssh-agent/src', 'rust/ssh-agent/Cargo.toml'],
     outputs: ['server/ssh-agent-core.mjs', 'server/ssh-agent-core_bg.wasm'],
@@ -185,8 +190,9 @@ export function preparePreviewRust({
 } = {}) {
   const options = parsePreviewArgs(argv, env);
   if (options.help) {
-    log('Usage: start-preview [--rebuild-rust | --allow-stale-wasm]');
-    log('  --rebuild-rust     Rebuild shipped Rust/Wasm modules before launching preview (or set DEVKIT_REBUILD_RUST=1).');
+    log('Usage: node scripts/prepare-preview-rust.mjs [--rebuild-rust | --allow-stale-wasm]');
+    log('  Checks Wasm assets for web/service development; not used by the native desktop.');
+    log('  --rebuild-rust     Rebuild shipped Rust/Wasm modules (or set DEVKIT_REBUILD_RUST=1).');
     log('  --allow-stale-wasm Continue with checked-in Wasm even when Rust sources have newer local edits (or set DEVKIT_ALLOW_STALE_WASM=1).');
     return { help: true, rebuilt: false, stale: [] };
   }
@@ -219,8 +225,7 @@ export function preparePreviewRust({
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
-    const result = preparePreviewRust();
-    if (result.help) process.exit(2);
+    preparePreviewRust();
   } catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exit(1);

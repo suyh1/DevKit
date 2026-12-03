@@ -5,7 +5,8 @@ import http from 'node:http';
 import path from 'node:path';
 import { createJarManager, jarPaths, normalizeJar } from './jar-manager.mjs';
 import { createJarLogWriter } from './jar-log-writer.mjs';
-import { effectiveEnvironment, probeHealth, retryDecision } from './jar-policies.mjs';
+import { probeHealth, retryDecision } from './jar-policies.mjs';
+import { serviceChildEnv } from './service-node.mjs';
 import { supervisorPath, supervisorRequest } from './jar-supervisor-client.mjs';
 import { inspectJava, protectSupervisorFile, detectJava, waitForLaunch } from './jar-process.mjs';
 import { StringDecoder } from 'node:string_decoder';
@@ -145,9 +146,7 @@ try {
     },
     launch: async (executable, argv, cwd, _output, launchEnv, job) => {
       if (!writer && item.logMode === 'file') writer = await createJarLogWriter(paths.logPath, item.rotation);
-      const inherited = { ...process.env }; delete inherited.ELECTRON_RUN_AS_NODE;
-      const env = job ? launchEnv : effectiveEnvironment(item, inherited);
-      if (job) env.ELECTRON_RUN_AS_NODE = '1';
+      const env = serviceChildEnv(launchEnv);
       const child = spawn(executable, argv, { cwd, env, detached: true, windowsHide: true, shell: false, stdio: [item.logMode === 'console' ? 'pipe' : 'ignore', item.logMode !== 'silent' ? 'pipe' : 'ignore', item.logMode !== 'silent' ? 'pipe' : 'ignore', ...(job ? ['ipc'] : [])] });
       child.stdin?.on('error', () => {});
       currentDrain = new Promise(resolve => child.once('close', resolve));

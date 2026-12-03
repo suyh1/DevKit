@@ -1,8 +1,8 @@
 # DevKit 的 Rust 模块
 
-`rust-build` 的[全项目迁移清单](MAP.md)记录原生库、桌面、独立服务和远端助手的进度。新增的[经纬度配置](geo-config-rs)和[剪贴板文本校验](clipboard-formats-rs)提供原生库入口。开发期间使用 rust-anything 对照 TypeScript 的输入、输出和错误。共享服务的 [Rust 迁移入口](app)目前仅供本机重放原版 HTTP 行为。
+本分支的桌面程序是 [`native-workbench`](native-workbench)：在仓库根目录运行 `cargo run --locked --manifest-path rust/native-workbench/Cargo.toml` 打开原生窗口，不启动旧桌面或 Node 服务。当前功能为进制、Base64、URL、Unicode 文本转换。加 `-- --self-check` 验证原生交互；[像素验收](ui-reference/README.md)与各平台安装验证单独记录。
 
-`tools` 负责 SQLite、Excel 和 JSONL 路径汇总，`hash` 提供分块 SHA-256，`ssh-agent` 实现远端工作区的请求分派、分帧和关闭等待。三个模块编译为 WebAssembly。浏览器和 Electron 使用随包的本地模块，SSH 部署把对应模块发送给远端已有的 Node 平台适配器。构建产物与源码一同提交，四个桌面发行目标使用相同字节。
+网页源码保留 `tools`（SQLite、Excel、JSONL）、`hash`（分块 SHA-256）等 Rust/Wasm 模块。独立项目中心仍由 Node.js 24+ 承载浏览器门户；`ssh-agent` 的 Wasm 在远端 Node 适配器中处理请求分派、分帧和关闭等待。这些不是原生安装包的捆绑服务。另有[经纬度配置](geo-config-rs)、[剪贴板文本校验](clipboard-formats-rs)等原生库；[Rust 服务迁移入口](app)仅用于开发重放或只读门户预览。完整边界见[交接](HANDOFF.md)和[迁移清单](MAP.md)。
 
 ## 重新生成
 

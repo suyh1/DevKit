@@ -73,6 +73,22 @@ describe('推荐顺序和打开方式', () => {
     expect(shared.map(item => item.id)).toEqual(source.startsWith('https://') ? ['http', 'monitor', 'projects', 'transfer'] : []);
     for (const item of shared) expect(item).not.toHaveProperty('input');
   });
+  it.each([
+    ['-0Xff', '16', '10', '-255'], ['+0B10', '2', '10', '2'],
+    ['0o12', '8', '10', '10'], ['9007199254740993', '10', '16', '20000000000001'],
+  ])('按整数 %s 的前缀打开进制转换', async (input, from, to, output) => {
+    const match = detectTools(input).find(item => item.id === 'radix');
+    expect(match).toMatchObject({ kind: 'tool', input, options: { from, to } });
+    if (match?.kind !== 'tool') throw new Error('缺少进制转换建议');
+    expect(await transform('radix', match.input!, match.options)).toBe(output);
+  });
+  it('进制转换接受 4096 位，并排除超限及无效数字', () => {
+    const digits = 'f'.repeat(4096);
+    expect(detectTools('-0x' + digits).map(item => item.id)).toContain('radix');
+    for (const input of ['-0x' + digits + '0', '0b2', '0o9', '0x1_0']) {
+      expect(detectTools(input).map(item => item.id)).not.toContain('radix');
+    }
+  });
   it('区分编码文本、环境配置和无效的百分号转义', () => {
     expect(detectTools('QQ==').map(m => m.id)).not.toContain('query-string');
     expect(detectTools('QQ==').map(m => m.id)).not.toContain('env');

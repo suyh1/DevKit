@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -123,251 +123,78 @@ test('prepare-preview-rust handles edited and deleted Rust files, exact wasm-bin
   }
 });
 
-function findBash() {
-  for (const candidate of [
-    process.env.DEVKIT_BASH,
-    'D:\\Program Files\\Git\\bin\\bash.exe',
-    'C:\\Program Files\\Git\\bin\\bash.exe',
-    '/bin/bash',
-    '/usr/bin/bash',
-  ]) {
-    if (candidate && existsSync(candidate)) return candidate;
+const nativeArgs = ['run', '--locked', '--manifest-path', 'rust/native-workbench/Cargo.toml', '--'];
+const binPath = value => process.platform === 'win32' ? `/${value[0].toLowerCase()}${value.slice(2).replaceAll('\\', '/')}` : value;
+
+// Run the actual launchers from outside the checkout. Hermetic PATH contains only a
+// Cargo stand-in: neither the default case nor a regression can open a desktop window.
+function launcherCases(t, launcher, makeRun) {
+  const tmp = mkdtempSync(path.join(tmpdir(), 'devkit source preview-'));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  const repo = path.join(tmp, 'repo with spaces'), bin = path.join(tmp, 'bin');
+  mkdirSync(path.join(repo, 'scripts'), { recursive: true });
+  mkdirSync(bin);
+  copyFileSync(path.join(root, launcher), path.join(repo, launcher));
+  copyFileSync(path.join(root, 'scripts/preview-unix.sh'), path.join(repo, 'scripts/preview-unix.sh'));
+  const { run, installCargo } = makeRun(tmp, repo, bin);
+  const missing = run([]);
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /requires Cargo on PATH/);
+  installCargo();
+  for (const args of [[], ['--self-check']]) {
+    const result = run(args);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(result.stdout.trim().split(/\r?\n/), ['STUB', ...nativeArgs, ...args]);
   }
-  return null;
-}
-
-function toPosix(filePath) {
-  return process.platform === 'win32'
-    ? '/' + filePath[0].toLowerCase() + filePath.slice(2).replace(/\\/g, '/')
-    : filePath;
-}
-
-function copyLf(src, dest) {
-  writeFileSync(dest, readFileSync(src, 'utf8').replace(/\r\n/g, '\n'), 'utf8');
-}
-
-function writeFakeUnixNode(binDir, fakeVersion) {
-  mkdirSync(binDir, { recursive: true });
-  const nodePath = path.join(binDir, 'node');
-  const npmPath = path.join(binDir, 'npm');
-  const realNode = toPosix(process.execPath);
-  const nodeScript = [
-    '#!/bin/sh',
-    'if [ "$1" = "-e" ]; then',
-    `  exec "${realNode}" -e "Object.defineProperty(process.versions, 'node', { value: '${fakeVersion}' }); $2"`,
-    'fi',
-    'if [ "$1" = "scripts/prepare-preview-rust.mjs" ]; then',
-    '  echo "PREPARE_ARGS=$*" >> "$TEST_LOG"',
-    '  exit 0',
-    'fi',
-    `echo "NODE_VER=${fakeVersion} ARGS=$*" >> "$TEST_LOG"`,
-    'exit 0',
-    '',
-  ].join('\n');
-  const npmScript = [
-    '#!/bin/sh',
-    `echo "NPM_VER=${fakeVersion} ARGS=$*" >> "$TEST_LOG"`,
-    'exit 0',
-    '',
-  ].join('\n');
-  writeFileSync(nodePath, nodeScript, 'utf8');
-  writeFileSync(npmPath, npmScript, 'utf8');
-  chmodSync(nodePath, 0o755);
-  chmodSync(npmPath, 0o755);
-}
-
-test('Linux and macOS preview launchers enforce Node >=24.11.0 and find compatible nvm/candidate versions hermetically', t => {
-  const bash = findBash();
-  if (!bash) {
-    t.skip('bash is not available in this environment');
-    return;
+  for (const args of [['--native'], ['--allow-stale-wasm'], ['--self-check', '--other']]) {
+    const result = run(args);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Usage: start-preview/);
+    assert.doesNotMatch(result.stdout, /STUB/);
   }
-  for (const launcher of ['start-preview-linux.sh', 'start-preview-mac.command']) {
-    const scratch = mkdtempSync(path.join(tmpdir(), 'devkit-sh-launcher-'));
-    try {
-      const work = path.join(scratch, 'repo');
-      mkdirSync(path.join(work, 'scripts'), { recursive: true });
-      const launcherPath = path.join(work, launcher);
-      copyLf(path.join(root, launcher), launcherPath);
-      copyLf(path.join(root, 'scripts', 'preview-unix.sh'), path.join(work, 'scripts', 'preview-unix.sh'));
-      chmodSync(launcherPath, 0o755);
+  assert.notEqual(run(['--self-check'], '17').status, 0, 'Cargo failure must propagate');
+}
 
-      // Hermetic PATH bin containing ONLY tar/unzip shims (never /bin, /usr/bin, /usr/local/bin, or /opt/homebrew/bin).
-      const sysBin = path.join(scratch, 'sysbin');
-      mkdirSync(sysBin, { recursive: true });
-      for (const tool of ['tar', 'unzip']) {
-        const p = path.join(sysBin, tool);
-        writeFileSync(p, '#!/bin/sh\nexit 0\n', 'utf8');
-        chmodSync(p, 0o755);
-      }
+const bash = [process.env.DEVKIT_BASH, 'D:/Program Files/Git/bin/bash.exe', 'C:/Program Files/Git/bin/bash.exe', '/bin/bash', '/usr/bin/bash'].find(p => p && existsSync(p));
+for (const launcher of ['start-preview-linux.sh', 'start-preview-mac.command']) {
+  test(`${launcher} builds only the locked native crate`, { skip: !bash && 'bash unavailable' }, t => {
+    launcherCases(t, launcher, (tmp, repo, bin) => ({
+      run: (args, code = '0') => spawnSync(bash, [binPath(path.join(repo, launcher)), ...args], {
+        cwd: tmp, stdio: 'pipe', encoding: 'utf8', windowsHide: true,
+        env: { PATH: binPath(bin), HOME: binPath(tmp), REPO: binPath(repo), CODE: code, SystemRoot: process.env.SystemRoot },
+      }),
+      installCargo: () => writeFileSync(path.join(bin, 'cargo'), '#!/bin/sh\n[ "$PWD" = "$REPO" ] || exit 99\nprintf "%s\\n" STUB "$@"\nexit "$CODE"\n', { mode: 0o755 }),
+    }));
+  });
+}
 
-      const runCase = ({ name, sysNodeVersion, extraNodeVersion, nvmVersions = {}, nvmDefault = '', extraArgs = [] }) => {
-        const home = path.join(scratch, `home-${name}`);
-        const nvmDir = path.join(home, '.nvm');
-        const logFile = path.join(scratch, `log-${name}.txt`);
-        const caseBin = path.join(scratch, `bin-${name}`);
-        const extraBin = path.join(scratch, `extra-${name}`);
-        mkdirSync(home, { recursive: true });
-        mkdirSync(caseBin, { recursive: true });
-        if (sysNodeVersion) writeFakeUnixNode(caseBin, sysNodeVersion);
-        if (extraNodeVersion) writeFakeUnixNode(extraBin, extraNodeVersion);
-        for (const [verDir, ver] of Object.entries(nvmVersions)) {
-          writeFakeUnixNode(path.join(nvmDir, 'versions', 'node', verDir, 'bin'), ver);
-        }
-        if (nvmDefault) {
-          mkdirSync(nvmDir, { recursive: true });
-          const defaultBin = toPosix(path.join(nvmDir, 'versions', 'node', nvmDefault, 'bin'));
-          writeFileSync(path.join(nvmDir, 'nvm.sh'), `nvm() { return 0; }\nPATH="${defaultBin}:$PATH"\n`, 'utf8');
-        }
-        const envPath = [toPosix(caseBin), toPosix(sysBin)].join(':');
-        try {
-          const stdout = execFileSync(bash, [toPosix(launcherPath), ...extraArgs], {
-            cwd: work,
-            encoding: 'utf8',
-            stdio: ['ignore', 'pipe', 'pipe'],
-            env: {
-              ...process.env,
-              HOME: toPosix(home),
-              NVM_DIR: toPosix(nvmDir),
-              PATH: envPath,
-              DEVKIT_PREVIEW_EXTRA_PATHS: extraNodeVersion ? toPosix(extraBin) : '',
-              TEST_LOG: toPosix(logFile),
-            },
-          });
-          const log = existsSync(logFile) ? readFileSync(logFile, 'utf8') : '';
-          return { ok: true, stdout, stderr: '', log };
-        } catch (error) {
-          return {
-            ok: false,
-            stdout: String(error.stdout || ''),
-            stderr: String(error.stderr || ''),
-            log: existsSync(logFile) ? readFileSync(logFile, 'utf8') : '',
-          };
-        }
-      };
-
-      // Case 1: Old system node (24.10.0) + nvm has 24.10.0 and 24.14.1 (with nvm default stuck on 20.18.0) -> picks 24.14.1.
-      const r1 = runCase({
-        name: 'old-sys-with-nvm',
-        sysNodeVersion: '24.10.0',
-        nvmVersions: { 'v20.18.0': '20.18.0', 'v24.10.0': '24.10.0', 'v24.14.1': '24.14.1' },
-        nvmDefault: 'v20.18.0',
-        extraArgs: ['--rebuild-rust'],
-      });
-      assert.equal(r1.ok, true, `${launcher} old-sys-with-nvm failed: ${r1.stdout} ${r1.stderr}`);
-      assert.match(r1.log, /NPM_VER=24\.14\.1 ARGS=run desktop -- --preview/);
-      assert.match(r1.log, /PREPARE_ARGS=scripts\/prepare-preview-rust\.mjs --rebuild-rust/);
-
-      // Case 2: Already-compatible system node (24.14.1) is preserved even when candidate/nvm are older.
-      const r2 = runCase({
-        name: 'already-good',
-        sysNodeVersion: '24.14.1',
-        extraNodeVersion: '20.18.0',
-        nvmVersions: { 'v20.18.0': '20.18.0' },
-        nvmDefault: 'v20.18.0',
-      });
-      assert.equal(r2.ok, true, `${launcher} already-good failed: ${r2.stdout} ${r2.stderr}`);
-      assert.match(r2.log, /NPM_VER=24\.14\.1/);
-
-      // Case 3: No system node, nvm has 24.11.0 (exact minimum) -> succeeds.
-      const r3 = runCase({
-        name: 'no-sys-nvm-min',
-        sysNodeVersion: null,
-        nvmVersions: { 'v24.11.0': '24.11.0' },
-      });
-      assert.equal(r3.ok, true, `${launcher} no-sys-nvm-min failed: ${r3.stdout} ${r3.stderr}`);
-      assert.match(r3.log, /NPM_VER=24\.11\.0/);
-
-      // Case 4: Old system node (24.10.0) falls back to compatible candidate bin directory (e.g. Homebrew/Volta).
-      const r4 = runCase({
-        name: 'old-sys-candidate-fallback',
-        sysNodeVersion: '24.10.0',
-        extraNodeVersion: '24.12.0',
-      });
-      assert.equal(r4.ok, true, `${launcher} old-sys-candidate-fallback failed: ${r4.stdout} ${r4.stderr}`);
-      assert.match(r4.log, /NPM_VER=24\.12\.0/);
-
-      // Case 5: No nvm, system node is 24.10.0 -> fails hermetically with unified 24.11.0 message.
-      const r5 = runCase({
-        name: 'no-nvm-too-old',
-        sysNodeVersion: '24.10.0',
-      });
-      assert.equal(r5.ok, false);
-      assert.match(`${r5.stdout}\n${r5.stderr}`, /24\.11\.0/);
-
-      // Case 6: No system node and no nvm -> fails hermetically with unified 24.11.0 message.
-      const r6 = runCase({
-        name: 'no-node-at-all',
-        sysNodeVersion: null,
-      });
-      assert.equal(r6.ok, false);
-      assert.match(`${r6.stdout}\n${r6.stderr}`, /24\.11\.0/);
-    } finally {
-      rmSync(scratch, { recursive: true, force: true });
-    }
-  }
+test('start-preview.cmd builds only the locked native crate', { skip: process.platform !== 'win32' }, t => {
+  launcherCases(t, 'start-preview.cmd', (tmp, repo, bin) => ({
+    run: (args, code = '0') => spawnSync(process.env.ComSpec, ['/d', '/c', `call "%LAUNCHER%" ${args.join(' ')}`], {
+      cwd: tmp, stdio: 'pipe', encoding: 'utf8', windowsHide: true, windowsVerbatimArguments: true,
+      env: { ...process.env, PATH: `${bin};${process.env.SystemRoot}\\System32`, LAUNCHER: path.join(repo, 'start-preview.cmd'),
+        DEVKIT_PREVIEW_NO_PAUSE: '1', REPO: repo, CODE: code, NODE_OPTIONS: `--require="${path.join(tmp, 'shim.cjs').replaceAll('\\', '/')}"` },
+    }),
+    installCargo: () => {
+      const exe = path.join(bin, 'cargo.exe');
+      try { linkSync(process.execPath, exe); } catch { copyFileSync(process.execPath, exe); }
+      // Node treats the first positional argument as a script and resolves it against cwd.
+      writeFileSync(path.join(tmp, 'shim.cjs'), `if (process.cwd() !== process.env.REPO) process.exit(99);\nconsole.log(['STUB', require('node:path').relative(process.cwd(), process.argv[1]), ...process.argv.slice(2)].join('\\n')); process.exit(Number(process.env.CODE));\n`);
+    },
+  }));
 });
 
-test('Windows start-preview.cmd enforces Node >=24.11.0 and forwards Rust preview flags', t => {
-  if (process.platform !== 'win32') {
-    t.skip('Windows cmd.exe test runs on Windows');
-    return;
-  }
-  const scratch = mkdtempSync(path.join(tmpdir(), 'devkit-cmd-launcher-'));
-  try {
-    const work = path.join(scratch, 'repo');
-    mkdirSync(path.join(work, 'scripts'), { recursive: true });
-    copyFileSync(path.join(root, 'start-preview.cmd'), path.join(work, 'start-preview.cmd'));
-
-    const runWin = (fakeVersion, extraArgs = []) => {
-      const binDir = path.join(scratch, `bin-${fakeVersion.replace(/\./g, '_')}`);
-      const logFile = path.join(scratch, `log-${fakeVersion.replace(/\./g, '_')}.txt`);
-      mkdirSync(binDir, { recursive: true });
-      const shimJs = path.join(binDir, 'node-shim.cjs');
-      writeFileSync(shimJs, [
-        `const fs = require('node:fs');`,
-        `const args = process.argv.slice(2);`,
-        `if (args[0] === '-e') {`,
-        `  Object.defineProperty(process.versions, 'node', { value: ${JSON.stringify(fakeVersion)} });`,
-        `  eval(args[1]);`,
-        `  process.exit(0);`,
-        `}`,
-        `if (args[0] && args[0].includes('prepare-preview-rust.mjs')) {`,
-        `  fs.appendFileSync(process.env.TEST_LOG, 'PREPARE=' + args.join(' ') + '\\n');`,
-        `  process.exit(0);`,
-        `}`,
-        `process.exit(0);`,
-      ].join('\n'));
-      writeFileSync(path.join(binDir, 'node.cmd'), `@echo off\r\n"${process.execPath}" "${shimJs}" %*\r\n`);
-      writeFileSync(path.join(binDir, 'npm.cmd'), `@echo off\r\necho NPM=%*>>"%TEST_LOG%"\r\nexit /b 0\r\n`);
-      try {
-        const stdout = execFileSync('cmd.exe', ['/d', '/c', path.join(work, 'start-preview.cmd'), ...extraArgs], {
-          cwd: work,
-          encoding: 'utf8',
-          stdio: ['ignore', 'pipe', 'pipe'],
-          env: {
-            ...process.env,
-            PATH: `${binDir};${process.env.SystemRoot}\\System32`,
-            DEVKIT_PREVIEW_NO_PAUSE: '1',
-            TEST_LOG: logFile,
-          },
-        });
-        const log = existsSync(logFile) ? readFileSync(logFile, 'utf8') : '';
-        return { ok: true, stdout, stderr: '', log };
-      } catch (error) {
-        return { ok: false, stdout: String(error.stdout || ''), stderr: String(error.stderr || ''), log: '' };
-      }
-    };
-
-    const tooOld = runWin('24.10.9');
-    assert.equal(tooOld.ok, false);
-    assert.match(`${tooOld.stdout}\n${tooOld.stderr}`, /24\.11\.0/);
-
-    const okMin = runWin('24.11.0', ['--rebuild-rust']);
-    assert.equal(okMin.ok, true, `start-preview.cmd 24.11.0 failed: ${okMin.stdout} ${okMin.stderr}`);
-    assert.match(okMin.log, /PREPARE=scripts\\prepare-preview-rust\.mjs --rebuild-rust/);
-    assert.match(okMin.log, /NPM=run desktop -- --preview/);
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
+test('desktop npm scripts, dependency lock, and product entries exclude the retired runtime', () => {
+  const read = file => JSON.parse(readFileSync(path.join(root, file), 'utf8'));
+  const manifest = read('package.json'), packages = read('package-lock.json').packages;
+  assert.deepEqual(packages[''].devDependencies, manifest.devDependencies);
+  assert.ok(!Object.keys(packages).some(name => /(?:^|\/)(?:electron(?:$|-builder)|@electron\/)/.test(name)));
+  assert.equal(manifest.scripts.desktop, 'cargo ' + nativeArgs.join(' '));
+  assert.equal(manifest.scripts.dev, 'npm run desktop --');
+  assert.equal(manifest.scripts.preview, 'npm run desktop --');
+  assert.equal(manifest.scripts['test:desktop'], 'npm run desktop -- --self-check');
+  assert.ok(!Object.hasOwn(manifest.scripts, 'test:electron'));
+  for (const file of ['electron/main.cjs', 'electron/preload.cjs', 'scripts/start-desktop.mjs', 'scripts/smoke-desktop.mjs', 'index.html', 'src/main.tsx']) {
+    assert.equal(existsSync(path.join(root, file)), false, file);
   }
 });

@@ -1,5 +1,5 @@
 [workspace]
-members = ["tools", "ssh-agent", "hash", "text-binding", "home-binding", "clipboard-binding", "geo-binding"]
+members = ["tools", "ssh-agent", "hash", "text-binding", "home-binding", "clipboard-binding", "geo-binding", "browser-assets"]
 exclude = ["text-tools", "ui-home", "clipboard-formats-rs/native", "geo-config-rs"]
 resolver = "2"
 

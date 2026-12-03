@@ -1,0 +1,21 @@
+<div class="workspace task-pane text-workspace-shell" id="tool-pane" role="tabpanel" aria-labelledby="tab-{id}">
+  <div class="page-heading workspace-banner">
+    <span class="tool-icon page-icon" aria-hidden="true">{icon}</span>
+    <div class="page-title"><h1>{name}</h1></div>
+  </div>
+  <div class="text-workbench workflow-{workflow}" data-tool="{id}">
+    {toolbar}
+    <div id="tool-feedback">{feedback}</div>
+    <div class="editors experience-layout"{focus}>
+      <section class="editor-card input-card"{input_inert}>
+        <div class="editor-title">
+          <div class="editor-label"><span class="panel-dot"></span><strong>{label}</strong></div>
+          <div class="editor-actions"><button id="clear" class="icon-button" data-action="clear" aria-label="清空输入" title="清空输入（可撤销）">{clear}</button>{input_maximize}</div>
+        </div>
+        {body}
+        <div class="editor-footer"><span id="input-count">{count}</span><div>{undo}<button id="sample" data-action="sample">{sample_icon}示例</button></div></div>
+      </section>
+      <section class="editor-card output-card" id="output-card" data-result-state="{status}"{output_inert}>{output}</section>
+    </div>
+  </div>
+</div>

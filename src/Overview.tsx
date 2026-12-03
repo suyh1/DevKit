@@ -6,7 +6,7 @@ import { MotionGroup, useMotionList } from './Motion';
 import { expandToolCard, useCardLight } from './tool-card-motion';
 import SegmentedControl from './SegmentedControl';
 import SmartOpen from './SmartOpen';
-import { searchTools } from './discovery';
+import { libraryResults } from './discovery';
 import { tools, type ToolId } from './tools';
 import type { WorkspaceModule, WorkspaceModuleId } from './catalog';
 import type { Suggestion } from './detection';
@@ -69,13 +69,9 @@ export default function Overview({ onDetect, onChoose, onCatalogChoose, active, 
   const home = mode === 'home';
   const catalogOpen = screen === 'library';
   const scopeIds = mode === 'favorites' ? favorites : mode === 'recent' ? recent : null;
-  const scopedTools = scopeIds ? tools.filter(tool => scopeIds.includes(tool.id)) : tools;
-  const browse = home && !query.trim();
-  const grouped = browse && category === '全部';
-  const results = browse ? tools : searchTools(query, favorites, resultHistory ?? recent);
-  const matches = results.filter(tool =>
-    (!scopeIds || scopeIds.includes(tool.id)) && (category === '全部' || tool.category === category));
-  const visible = grouped ? categoryOrder.flatMap(name => matches.filter(tool => tool.category === name)) : matches;
+  const { visible, counts, grouped } = useMemo(() =>
+    libraryResults(query, favorites, resultHistory ?? recent, scopeIds, category, categoryOrder),
+    [query, favorites, resultHistory, recent, scopeIds, category]);
   const origin = useRef<HTMLButtonElement | null>(null);
   const grid = useRef<HTMLDivElement>(null);
   const libraryVisible = !home || catalogOpen;
@@ -206,13 +202,13 @@ export default function Overview({ onDetect, onChoose, onCatalogChoose, active, 
           </div>
         </div>
         <MotionGroup className={home ? 'library-category-strip' : 'category-filters'} role="group" aria-label="按工具分类筛选">
-          {['全部', ...categoryOrder].map(name => <button type="button" key={name} aria-pressed={category === name}
+          {['全部', ...categoryOrder].map((name, index) => <button type="button" key={name} aria-pressed={category === name}
             className={category === name ? 'selected' : ''} onClick={() => {
               if (libraryPane.current) libraryPane.current.scrollTop = 0;
               setResultHistory(null);
               setCategory(name);
             }}>
-            {name}<span>{name === '全部' ? scopedTools.length : scopedTools.filter(tool => tool.category === name).length}</span>
+            {name}<span>{counts[index]}</span>
           </button>)}
         </MotionGroup>
       </div>
@@ -255,7 +251,7 @@ export default function Overview({ onDetect, onChoose, onCatalogChoose, active, 
           </article>
         </Fragment>;
       })}</div>
-      {!visible.length && !scopedTools.length ? <div className="library-empty">
+      {!visible.length && !counts[0] ? <div className="library-empty">
         {mode === 'favorites' ? <Star size={32} aria-hidden="true" /> : <Clock3 size={32} aria-hidden="true" />}
         <h3>{mode === 'favorites' ? '把常用工具收藏到这里' : '暂无最近使用的工具'}</h3>
         <p>{mode === 'favorites' ? '在工具库点击星标，即可在这里找到收藏的工具。' : '打开工具后，这里会记录本次会话使用过的工具。'}</p>

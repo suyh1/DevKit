@@ -27,7 +27,7 @@ export async function readReadmeInputs(directory = root) {
 const cell = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('|', '&#124;').replace(/\r?\n/g, '<br>');
 
 export function renderReadme(template, { manifest, tools, categories, workspaceModules = [], maxTasks }) {
-  if (!manifest.version || !manifest.devDependencies?.electron || !Number.isInteger(maxTasks) || maxTasks < 1) throw new Error('README 元数据不完整');
+  if (!manifest.version || !Number.isInteger(maxTasks) || maxTasks < 1) throw new Error('README 元数据不完整');
   if (!tools.length || !categories.length) throw new Error('README 工具注册表为空');
   const byId = new Map();
   for (const tool of tools) {
@@ -46,12 +46,12 @@ export function renderReadme(template, { manifest, tools, categories, workspaceM
   }).join('\n\n');
   if (seen.size !== tools.length) throw new Error(`README 分类未收录工具：${tools.filter(tool => !seen.has(tool.id)).map(tool => tool.id).join(', ')}`);
 
-  const labels = ['Windows x64 安装包', 'Linux amd64 安装包', 'Linux ARM64 / 麒麟安装包', 'macOS Apple Silicon (ARM64) 安装包'];
+  const labels = ['Windows x64 安装包', 'Linux amd64 安装包', 'Linux ARM64 安装包', 'macOS Apple Silicon (ARM64) 安装包'];
   const commands = ['bundle:windows', 'bundle:linux', 'bundle:linux:arm64', 'bundle:macos:arm64'];
   const packageRows = releaseTargets(manifest.version).map((target, index) => [labels[index], commands[index], `artifacts/${target.folder}/${target.name}`]);
   packageRows.push(
     ['麒麟 ARM64（命令别名）', 'bundle:kylin', '同 Linux ARM64'],
-    ['当前系统解压版', 'bundle:host', `artifacts/release-${manifest.version}/DevKit-<platform>-<arch>/`],
+    ['本机原生安装包', 'bundle:host', '同上方本机对应目标'],
     ['多平台安装包合集', 'bundle:all', `artifacts/release-${manifest.version}/`],
     ['独立项目中心服务', 'bundle:project-server', `artifacts/release-${manifest.version}/DevKit_ProjectCenter_${manifest.version}_node24.zip`],
   );
@@ -59,7 +59,7 @@ export function renderReadme(template, { manifest, tools, categories, workspaceM
     if (!manifest.scripts?.[command]) throw new Error(`README 打包命令不存在：${command}`);
   }
   const values = {
-    VERSION: manifest.version, ELECTRON_VERSION: manifest.devDependencies.electron,
+    VERSION: manifest.version,
     PROJECT_AUTHOR: manifest.author?.name || '',
     PROJECT_EMAIL: manifest.author?.email || '',
     PROJECT_LICENSE: manifest.license || '',
@@ -95,10 +95,9 @@ export async function updateReadme({ directory = root, check = false } = {}) {
   return true;
 }
 
-export async function copyReadme(destination, licenseFilename = 'LICENSE') {
-  const readme = await readFile(path.join(root, 'README.md'), 'utf8');
-  await writeFile(path.join(destination, 'README.md'), readme.replace('](LICENSE)', `](${licenseFilename})`));
-  await copyFile(path.join(root, 'LICENSE'), path.join(destination, licenseFilename));
+export async function copyReadme(destination) {
+  await copyFile(path.join(root, 'README.md'), path.join(destination, 'README.md'));
+  await copyFile(path.join(root, 'LICENSE'), path.join(destination, 'LICENSE'));
   // Preserve relative links to the usage and deployment guides in shipped copies.
   await cp(path.join(root, 'docs'), path.join(destination, 'docs'), {
     recursive: true, filter: filename => path.basename(filename) !== 'README.template.md',

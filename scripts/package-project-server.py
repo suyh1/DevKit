@@ -88,6 +88,8 @@ with tempfile.TemporaryDirectory(prefix='project-server-', dir=output) as direct
     with zipfile.ZipFile(temporary_archive) as bundle:
         assert bundle.testzip() is None
         assert bundle.read('server/ssh-agent-core_bg.wasm')[:4] == b'\0asm'
+        assert bundle.read('server/browser-assets-core_bg.wasm')[:4] == b'\0asm'
+        assert 'server/browser-assets-core.mjs' in bundle.namelist()
         assert 'dist/index.html' not in bundle.namelist()
         assert not any('tool.worker-' in name for name in bundle.namelist())
         for target in ['win32-x64', 'linux-x64', 'linux-arm64']:

@@ -1,7 +1,7 @@
 import { analysisTools, byAnalysis, mapAnalysis, type AnalysisId } from './analysis/catalog';
 import { jsonToJava, jsonToTypescript } from './generators';
 import { categoryFor } from './catalog';
-import { convertRadix, decodeJwt, htmlEntities, jsonToCsv, transformText } from './utilities';
+import { decodeJwt, htmlEntities, jsonToCsv, transformText } from './utilities';
 import { colorTransform, isColorTool } from './colors';
 import type { ColorToolId } from './colors';
 import { practicalDefaults, practicalTools, isPracticalTool, practicalTransform } from './practical';
@@ -147,7 +147,7 @@ export async function transform(id: ToolId | LegacyToolId, input: string, option
     case 'type-json': return (await import('./type-samples')).typesToJson(input, options);
     case 'json-csv': return jsonToCsv(input, options);
     case 'jwt': return decodeJwt(input);
-    case 'radix': return convertRadix(input, options);
+    case 'radix': return (await import('./wasm/workbench-text')).convertRadix(input, Number(options.from || 10), Number(options.to || 16));
     case 'text': return transformText(input, options);
     case 'html': return htmlEntities(input, options);
     case 'base64': {

@@ -1,97 +1,36 @@
-# 麒麟 V10 ARM64 离线安装
+# 麒麟 V10 ARM64：原生桌面离线安装检查
 
-## 适配方式
+本页适用于**内含 `/usr/bin/devkit` 原生 Rust 程序**的 ARM64 `.deb`，不是旧版基于 Chromium 的包。ARM64 是架构，不是麒麟兼容性认证。Debian/Ubuntu 构建成功不能证明麒麟 V10 的 glibc、图形会话、动态库和字体满足要求。不要强制忽略包依赖、替换系统 glibc 或关闭系统安全措施。
 
-从 v1.1.0 起 Windows 与 Linux 使用同一个 Electron 主进程、预加载接口及 React 界面。Chromium 和 Node 运行时随应用分发，不再使用系统 WebKitGTK。截图中的 WebKitGTK 4.0 和 libsoup 2 无需升级或替换；不需要 WebKitGTK 4.1。
+## 在安装前识别包
 
-这不等于完全没有操作系统依赖。程序仍使用系统现有的 glibc、GTK 3、NSS、X11、音频等基础库。构建过程检查实际 ARM64 ELF 的 glibc 符号要求，并将包内所有 ELF 文件记录在 runtime-report.json。只有目标机器上的安装和启动测试，才能确认该台机器的完整兼容性。
-
-安装包不会执行 apt、下载文件、添加软件源、修改 /usr/lib、/lib 或替换 glibc。依赖不满足时应停止安装并反馈，不要强制忽略依赖，不要更换系统库。Chromium 的沙箱保持开启，安装包包含 root 所有的 setuid chrome-sandbox 帮助程序，不要添加 --no-sandbox。
-
-发行包使用 GNU tar 保存串口模块等长路径，再用 gzip 压缩。构建会检查归档中的目录、架构和沙箱权限，GitHub Actions 还会用对应架构的 `dpkg --unpack` 实际解包。
-
-## 带到离线电脑的文件
-
-从 [GitHub Releases](https://github.com/suyh1/DevKit/releases) 下载当前版本的 `_arm64.deb` 与 `SHA256SUMS`。运行时报告 `runtime-report.json` 随 `.deb` 安装。以下以 1.6.0 为例：
-
-- DevKit_1.6.0-1_arm64.deb
-- SHA256SUMS
-
-需要排查时另带项目里的 scripts/check-kylin.sh。
-
-## 安装
-
-在麒麟桌面终端进入存放文件的目录：
+从同一个可信版本的发行附件取得 `_arm64.deb`、`SHA256SUMS` 和 `release.json`。在校验清单中比对**这一个文件**；若离线机未带其余平台包，不要求核对不存在的文件。下面的 `pkg` 应改为实际文件名：
 
 ```sh
-dpkg --print-architecture
+pkg=DevKit_版本号-1_arm64.deb
+dpkg --print-architecture            # 应为 arm64
 getconf GNU_LIBC_VERSION
-sha256sum -c SHA256SUMS
-dpkg-deb -f ./DevKit_1.6.0-1_arm64.deb Architecture Depends
-sudo dpkg -i ./DevKit_1.6.0-1_arm64.deb
+sha256sum "$pkg"                    # 与 SHA256SUMS 中同名项逐字比对
+dpkg-deb -I "$pkg"                  # 查看 Architecture、Version、Depends
+dpkg-deb -c "$pkg"                  # 应含 ./usr/bin/devkit、桌面条目和许可文档
 ```
 
-架构应为 arm64。dpkg 只使用本地文件，不会联网下载或升级系统依赖。如果提示缺少 NSS、GTK 等依赖，请保存完整提示。不要执行 --force-depends，也不要通过 apt 自动升级系统来绕过。
+包内如果含 `app.asar`、`chrome-sandbox` 或整套旧运行时，不要把它当作原生桌面包。当前桌面不含共享服务、浏览器或用于 SSH 的便携 Node。服务器 ZIP 是另一种产物，不能拿来满足桌面包依赖。
 
-### 旧安装包解包失败
+## 安装与验收
 
-旧 `DevKit_1.1.0_arm64.deb` 缺少父目录归档条目，首次安装可能报 `无法创建 /opt/devkit/chrome-sandbox.dpkg-new：没有那个文件或目录`。随后的 `lzma 写入错误：断开的管道` 是解包中断引发的连带错误，不表示需要安装 WebKit。
-
-请换成 `DevKit_1.6.0-1_arm64.deb`，直接重新执行上面的安装命令。`-1` 是 Debian 打包修订号，本次应用版本为 1.6.0；新包保留自 1.1.0-1 起补齐父目录并保持沙箱权限的修复。不需要手工创建目录、删除 `/opt`、强制忽略依赖或修改系统库。构建验证已增加空目录严格解包检查；Linux CI 另执行实际 `dpkg --unpack`，但 CI 配置不代表已经完成目标麒麟实机验收。
-
-安装成功后，在应用菜单打开 DevKit，或以普通桌面用户运行：
+确认架构、来源、校验值、依赖均匹配后安装。遇到依赖或符号版本错误应停止，由管理员核对兼容的包和系统版本，不要用 `--force-depends` 绕过。
 
 ```sh
-devkit
+sudo dpkg -i "$pkg"
+dpkg-query -W -f='${Status} ${Architecture} ${Version}\n' devkit
+/usr/bin/devkit --self-check
 ```
 
-不要使用 sudo 启动。X11 图形会话或 XWayland 必须可用；应用默认采用软件绘制，减少旧 ARM 显卡驱动兼容问题。
+也可从同版本仓库带上 `scripts/check-kylin.sh`，运行 `sh ./check-kylin.sh`：脚本检查实际安装的架构、包状态、遗留运行时文件及 `/usr/bin/devkit --self-check`。自检在进程内运行，不代表图形窗口成功。最后以**普通用户**从桌面菜单或运行 `/usr/bin/devkit` 打开窗口，手动检查中文字体、输入、进制转换（十六进制 `FF` → 十进制 `255`）、窄屏滚动与关闭。请记录实际系统、CPU、图形会话及错误输出。
 
-项目中心配置保存在 `/opt/devkit/configs`。用普通用户执行 `sudo dpkg -i` 时，安装脚本会为该用户准备可写目录。纯 root 安装或 root 复制配置后，若提示不可写，请由管理员执行 `sudo chown -R 实际用户名 /opt/devkit/configs` 并以该普通用户启动。升级/卸载保留该目录。整目录迁移前关闭两台电脑上的应用，详情见 `docs/project-center.md`。
+缺库时记录 `cat /etc/os-release`、`uname -m`、`getconf GNU_LIBC_VERSION` 和可信已安装程序的 `ldd /usr/bin/devkit`。没有 `configs/`、共享发布菜单或系统托盘入口不代表安装失败：这些旧桌面功能不在当前原生工作台内。迁移前应单独备份已有业务数据；独立服务的配置见[项目中心](project-center.md)。卸载程序使用 `sudo dpkg -r devkit`。
 
-检查包状态和库：
+## 开发者重建
 
-```sh
-dpkg-query -W -f='${Status}\n' devkit
-sh ./check-kylin.sh /opt/devkit
-```
-
-脚本只读取架构和动态库信息，不安装或修改任何依赖。若启动失败，把终端输出以及下列信息发回：
-
-```sh
-cat /etc/os-release
-uname -m
-getconf GNU_LIBC_VERSION
-ldd /opt/devkit/devkit
-```
-
-安装状态为 installed 只说明包管理成功。还需检查打开窗口、JSON/YAML 转换、复制、本地文件导入和另存结果。真实麒麟硬件上的启动、图形驱动和系统安全策略验收尚未在当前 Windows 开发机上完成。
-
-## 开发者重新构建
-
-联网构建机准备 Node.js 24.11.0+、Python 3.10+ 和 `tar`。在 Linux 构建时还需要 `unzip`。在 Windows 也可以生成 ARM64 deb，因为没有需要在目标机器上编译的 Node 原生扩展。发行包包含 SSH 远程管理所需的三种便携 Node.js。用麒麟 ARM64 作 SSH 目标时，官方 Node.js 24 运行时要求 glibc 2.28 及匹配的系统库。见 [Node.js 支持的平台](https://github.com/nodejs/node/blob/v24.x/BUILDING.md#platform-list)。
-
-构建命令如下。
-
-```sh
-npm ci
-npm test
-npm run test:desktop
-python scripts/test-deb-packaging.py
-npm run bundle:linux:arm64
-python scripts/verify-deb.py artifacts/linux-arm64/DevKit_1.6.0-1_arm64.deb
-```
-
-如果 Python 不在 PATH，设置 DEVKIT_PYTHON 为实际 Python 可执行文件的路径。构建时下载指定版本的官方 Electron ARM64 运行时；部署时无需 Node、Python、Rust、Java或任何联网服务。
-
-## 卸载
-
-```sh
-sudo dpkg -r devkit
-```
-
-卸载移除应用文件，不会卸载系统图形库。用户偏好留在 Electron 用户数据目录中。旧 Tauri 版与新 Electron 版的偏好存储不同，迁移前可从旧版导出设置，再在新版导入。
-
-窗口关闭默认询问退出或最小化到托盘，可记住并在“偏好设置 → 窗口与托盘”中修改。托盘菜单提供打开/退出；Linux桌面需支持 StatusNotifierItem 或 GtkStatusIcon，某些桌面环境需启用托盘区域。无法创建托盘时应用保留可见窗口；托盘未显示时可再次启动 DevKit 恢复既有窗口。关闭偏好独立保存于用户数据目录的 `desktop-settings.json`。
-
-
+在匹配的 **Linux ARM64** 构建主机上准备 Rust/Cargo、Python 3、Node.js 24、`dpkg-dev` 和系统图形开发库。`npm ci` 后运行 `npm run test:release`、`npm run bundle:linux:arm64`（或 `npm run bundle:kylin`）。`dpkg-shlibdeps` 检查链接依赖，包控制文件另列动态加载的显示库。打包脚本解包成品，核对文件和摘要，再运行自检。目标机是否能离线安装及打开真实窗口，仍按上面的步骤判定。

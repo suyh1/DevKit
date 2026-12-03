@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { workerPath } from './jar-supervisor-client.mjs';
+import { serviceNode } from './service-node.mjs';
 import { powerShellError } from './jar-process.mjs';
 
 const execute = promisify(execFile);
@@ -12,18 +13,19 @@ const quote = value => `'${value.replaceAll("'", "''")}'`;
 const taskLookup = (name, variable = 't') => `$${variable}=$null; try {$${variable}=Get-ScheduledTask -TaskName ${quote(name)} -ErrorAction Stop} catch {if($_.CategoryInfo.Category -ne 'ObjectNotFound'){throw}}; `;
 const unitQuote = (value, command = true) => '"' + value.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%').replaceAll('$', () => command ? '$$' : '$') + '"';
 const xmlEscape = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
-export function startupDefinition(registry, item, mode, platform = process.platform, runner = process.execPath, worker = workerPath) {
+export function startupDefinition(registry, item, mode, platform = process.platform) {
+  const runner = serviceNode, worker = workerPath;
   if (!['login', 'boot'].includes(mode) || !['win32', 'linux', 'darwin'].includes(platform)) throw new Error('自启模式或操作系统不支持。');
   if (platform === 'darwin' && mode === 'boot') throw new Error('macOS 用户自启仅支持“当前用户登录后启动”（LaunchAgent），系统开机启动需管理员配置 LaunchDaemon。');
   for (const value of [registry, runner, worker]) if (/[\0\r\n]/.test(value)) throw new Error('自启路径包含无效字符。');
   const hash = createHash('sha256').update(registry).digest('hex').slice(0, 12);
   const name = `devkit-jar-${hash}-${item.id}`, tag = `Managed by DevKit JAR ${hash} ${item.id}`;
   const javaArguments = item.executable ? ` '--java' ${quote(item.executable)}` : '';
-  const launch = `$env:ELECTRON_RUN_AS_NODE='1'; & ${quote(runner)} ${quote(worker)} '--registry' ${quote(registry)} '--id' ${quote(item.id)}${javaArguments}; exit $LASTEXITCODE`;
+  const launch = `& ${quote(runner)} ${quote(worker)} '--registry' ${quote(registry)} '--id' ${quote(item.id)}${javaArguments}; exit $LASTEXITCODE`;
   const plistArgs = [runner, worker, '--registry', registry, '--id', item.id, ...(item.executable ? ['--java', item.executable] : [])];
-  const plist = `<?xml version="1.0" encoding="UTF-8"?>\n<!-- ${tag} -->\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n  <key>Label</key>\n  <string>${xmlEscape(name)}</string>\n  <key>ProgramArguments</key>\n  <array>\n${plistArgs.map(arg => `    <string>${xmlEscape(arg)}</string>`).join('\n')}\n  </array>\n  <key>EnvironmentVariables</key>\n  <dict>\n    <key>ELECTRON_RUN_AS_NODE</key>\n    <string>1</string>\n  </dict>\n  <key>WorkingDirectory</key>\n  <string>${xmlEscape(path.dirname(registry))}</string>\n  <key>RunAtLoad</key>\n  <true/>\n  <key>KeepAlive</key>\n  <false/>\n</dict>\n</plist>\n`;
+  const plist = `<?xml version="1.0" encoding="UTF-8"?>\n<!-- ${tag} -->\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n  <key>Label</key>\n  <string>${xmlEscape(name)}</string>\n  <key>ProgramArguments</key>\n  <array>\n${plistArgs.map(arg => `    <string>${xmlEscape(arg)}</string>`).join('\n')}\n  </array>\n  <key>WorkingDirectory</key>\n  <string>${xmlEscape(path.dirname(registry))}</string>\n  <key>RunAtLoad</key>\n  <true/>\n  <key>KeepAlive</key>\n  <false/>\n</dict>\n</plist>\n`;
   return { name, tag, mode, plist, taskArguments: `-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand ${Buffer.from(launch, 'utf16le').toString('base64')}`,
-    unit: `# ${tag}\n[Unit]\nDescription=DevKit backend service ${item.id}\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nEnvironment=ELECTRON_RUN_AS_NODE=1\nExecStart=${unitQuote(runner)} ${unitQuote(worker)} --registry ${unitQuote(registry)} --id ${unitQuote(item.id)}${item.executable ? ` --java ${unitQuote(item.executable)}` : ''}\nWorkingDirectory=${unitQuote(path.dirname(registry), false)}\nRestart=no\nTimeoutStopSec=${item.stopTimeout + 15}\nKillMode=mixed\n\n[Install]\nWantedBy=${mode === 'boot' ? 'default.target' : 'graphical-session.target'}\n` };
+    unit: `# ${tag}\n[Unit]\nDescription=DevKit backend service ${item.id}\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart=${unitQuote(runner)} ${unitQuote(worker)} --registry ${unitQuote(registry)} --id ${unitQuote(item.id)}${item.executable ? ` --java ${unitQuote(item.executable)}` : ''}\nWorkingDirectory=${unitQuote(path.dirname(registry), false)}\nRestart=no\nTimeoutStopSec=${item.stopTimeout + 15}\nKillMode=mixed\n\n[Install]\nWantedBy=${mode === 'boot' ? 'default.target' : 'graphical-session.target'}\n` };
 }
 export function createJarAutostart(registry, dependencies = {}) {
   const platform = dependencies.platform || process.platform, run = dependencies.execute || execute;
@@ -37,7 +39,7 @@ export function createJarAutostart(registry, dependencies = {}) {
     try { return await run(powershell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(wrapped, 'utf16le').toString('base64')], { timeout: 20000, windowsHide: true, maxBuffer: 65536 }); }
     catch (error) { throw new Error(powerShellError(error.stderr) || 'Windows 任务计划操作失败或超时。'); }
   };
-  function def(item, mode) { return startupDefinition(registry, item, mode, platform, dependencies.runner, dependencies.worker); }
+  function def(item, mode) { return startupDefinition(registry, item, mode, platform); }
   async function saved(item) { try { return JSON.parse(await readFile(path.join(folder, `${item.id}.json`), 'utf8')); } catch (error) { if (error.code === 'ENOENT') return null; throw error; } }
   async function get(item) {
     const record = await saved(item);

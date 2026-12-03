@@ -1,3 +1,4 @@
+import './service-node.mjs';
 import { stat } from 'node:fs/promises';
 import { createTransferLinks, transferLinksFile } from './transfer-links.mjs';
 import path from "node:path";

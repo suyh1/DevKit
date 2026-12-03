@@ -1,6 +1,11 @@
 use js_sys::JsString;
 use wasm_bindgen::prelude::*;
 
+#[wasm_bindgen(js_name = convertRadix)]
+pub fn convert_radix(input: &str, from: f64, to: f64) -> Result<String, JsError> {
+    devkit_text_tools::convert_radix(input, from, to).map_err(|e| JsError::new(&e))
+}
+
 fn code_units(input: &JsString) -> Vec<u16> {
     if input.is_well_formed() {
         return String::from(input.clone()).encode_utf16().collect();

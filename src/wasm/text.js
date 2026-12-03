@@ -1,6 +1,35 @@
 /* @ts-self-types="./text.d.ts" */
 
 /**
+ * @param {string} input
+ * @param {number} from
+ * @param {number} to
+ * @returns {string}
+ */
+export function convertRadix(input, from, to) {
+    let deferred5_0;
+    let deferred5_1;
+    try {
+        const val2 = +from;
+        const val3 = +to;
+        const ptr0 = passStringToWasm0(input, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.convertRadix(ptr0, len0, val2, val3);
+        var ptr4 = ret[0];
+        var len4 = ret[1];
+        if (ret[3]) {
+            ptr4 = 0; len4 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred5_0 = ptr4;
+        deferred5_1 = len4;
+        return getStringFromWasm0(ptr4, len4);
+    } finally {
+        wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
+    }
+}
+
+/**
  * @param {string} tool
  * @param {string} input
  * @param {string} option

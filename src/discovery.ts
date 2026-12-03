@@ -1,23 +1,36 @@
-import { tools } from './tools';
-import type { ToolId } from './tools';
+import { tools, type ToolId } from './tools';
 import { aliases } from './catalog';
+import { ToolSearchIndex } from './wasm/home-card';
 
-export function searchTools(query: string, favorites: ToolId[] = [], recent: ToolId[] = []) {
-  const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  return tools.map((tool, position) => {
-    const name = `${tool.name} ${tool.english} ${tool.id}`.toLowerCase();
-    const alias = (aliases[tool.id] ?? '').toLowerCase();
-    const searchable = `${name} ${tool.category} ${tool.description} ${alias}`.toLowerCase();
-    const matches = terms.every(term => searchable.includes(term) || subsequence(term, name));
-    const score = terms.reduce((total, term) => total + (alias.split(/\s+/).includes(term) ? 32 : name.includes(term) ? 30 : alias.includes(term) ? 20 : searchable.includes(term) ? 5 : 1), 0)
-      + (favorites.includes(tool.id) ? 5 : 0) + Math.max(0, 4 - recent.indexOf(tool.id)) * Number(recent.includes(tool.id));
-    return { tool, matches, score, position };
-  }).filter(item => item.matches).sort((left, right) => right.score - left.score || left.position - right.position).map(item => item.tool);
+let index: ToolSearchIndex | undefined;
+
+function toolIndex() {
+  if (!index) {
+    index = new ToolSearchIndex();
+    for (const tool of tools) {
+      index.add(tool.id, tool.name, tool.english, tool.category, tool.description, aliases[tool.id] ?? '');
+    }
+  }
+  return index;
 }
 
-function subsequence(term: string, text: string): boolean {
-  if (term.length < 2) return false;
-  let position = 0;
-  for (const character of text) if (character === term[position]) position++;
-  return position === term.length;
+function searchTerms(query: string) {
+  const lower = query.toLowerCase();
+  const units = new Uint16Array(lower.length);
+  for (let i = 0; i < lower.length; i++) units[i] = lower.charCodeAt(i);
+  return units;
+}
+
+export function searchTools(query: string, favorites: ToolId[] = [], recent: ToolId[] = []) {
+  return Array.from(toolIndex().rank(searchTerms(query), favorites, recent), position => tools[position]);
+}
+
+export function libraryResults(query: string, favorites: ToolId[], history: ToolId[],
+  scope: ToolId[] | null, category: string, categories: string[]) {
+  const result = toolIndex().library(searchTerms(query), favorites, history, scope, category, categories);
+  try {
+    return { visible: Array.from(result.visible, position => tools[position]), counts: result.counts, grouped: result.grouped };
+  } finally {
+    result.free();
+  }
 }

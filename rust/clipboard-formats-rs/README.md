@@ -13,7 +13,6 @@
 ```sh
 cargo test --locked --manifest-path rust/clipboard-formats-rs/native/Cargo.toml
 node rust/clipboard-formats-rs/check-boundaries.mjs
-node rust/clipboard-binding/dev/check.cjs
 rust-anything build rust/clipboard-formats-rs
 rust-anything diff rust/clipboard-formats-rs
 rust-anything gate rust/clipboard-formats-rs
@@ -21,4 +20,4 @@ rust-anything gate rust/clipboard-formats-rs
 
 对照脚本用 Node.js 24 运行原版，并将同一段 UTF-16 原始字节交给 Rust，覆盖阈值、中文、代理对、未配对代理码元、内嵌 NUL 和两种缓冲区同时超限。rust-anything 自动生成的 N-API 包装会拒绝未配对代理码元，原生库的 UTF-16 入口直接覆盖这一输入。
 
-会话检查在离线 Electron 页面加载真实的 `SessionClipboard`、`bindRemoteClipboard` 和随包 Wasm，以本地替身接收发送回调。七组输入分别经过“读取本机文本”、“发送到远端”和受信的 Ctrl+V 事件，验证截断边界、提示和实际交给宿主的字符串。
+历史会话检查曾在离线页面用七组输入验证读取、发送与 Ctrl+V 的行为；该桌面测试宿主已移除。上面的边界测试可独立重放校验逻辑，不等于当前原生桌面实现了远程剪贴板交互。

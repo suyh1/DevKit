@@ -1,0 +1,26 @@
+[workspace]
+
+[package]
+name = "devkit-native-workbench"
+version = "3.1.3-rust.2"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyrender = "0.15"
+anyrender_tiny_skia = { version = "=0.1.1", default-features = false, features = ["softbuffer_window_renderer"] }
+blitz-dom = { git = "https://github.com/open-pencil/blitz", rev = "00653f3e3eafb0589fc00bb3b481f1bbc2a73245", default-features = false, features = ["svg", "woff", "system-fonts", "complex-scripts"] }
+blitz-html = { git = "https://github.com/open-pencil/blitz", rev = "00653f3e3eafb0589fc00bb3b481f1bbc2a73245", default-features = false }
+blitz-paint = { git = "https://github.com/open-pencil/blitz", rev = "00653f3e3eafb0589fc00bb3b481f1bbc2a73245", default-features = false, features = ["svg"] }
+blitz-shell = { git = "https://github.com/open-pencil/blitz", rev = "00653f3e3eafb0589fc00bb3b481f1bbc2a73245", default-features = false, features = ["accessibility", "data-uri"] }
+blitz-traits = { git = "https://github.com/open-pencil/blitz", rev = "00653f3e3eafb0589fc00bb3b481f1bbc2a73245" }
+devkit-text-tools = { path = "../text-tools" }
+image = { version = "0.25", default-features = false, features = ["webp"] }
+keyboard-types = "0.8"
+png = "0.18"
+stylo_static_prefs = "0.24"
+winit = "=0.31.0-beta.4"
+
+[profile.dev]
+debug = 0
+incremental = false

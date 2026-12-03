@@ -1,0 +1,37 @@
+/* The app frame never scrolls. Navigation scrolls independently; the host
+   remembers the scroll position of #tool-pane separately for each task. */
+html, body, #native-workbench { height: 100%; overflow: hidden; }
+#native-workbench > .app { height: 100%; }
+#native-workbench .app > main { min-height: 0; }
+#tool-pane { flex: 1 1 0; min-height: 0; overflow-x: hidden; overflow-y: auto; }
+.native-brand-row { display: flex; align-items: flex-start; flex-shrink: 0; }
+.native-brand-row .brand { flex: 1; min-width: 0; }
+.sidebar .category-navigation { overflow-y: auto; }
+.sidebar .category-navigation .category-list { flex-shrink: 0; }
+.sidebar .native-library { min-width: 0; }
+.native-library .category-panel-heading { align-items: center; padding-inline: 3px; }
+.native-library .category-tool-list { padding-inline: 0; }
+.native-library .category-tool { gap: 7px; padding-inline: 5px; }
+.native-library .category-tool-copy small { display: block; }
+.sidebar .local-badge { flex-shrink: 0; }
+.sidebar .local-badge svg { flex-shrink: 0; }
+.sidebar-bottom { border-top: 1px solid var(--line); }
+.breadcrumb > strong { color: var(--text); }
+#native-workbench .task-tabs { flex-wrap: nowrap; }
+#native-workbench .task-tab { min-width: 132px; max-width: 200px; }
+.task-tab[data-status=idle] i { display: none; }
+.task-tab[data-status=success] i { background: var(--success); }
+.task-tab[data-status=stale] i { background: var(--warning); }
+.task-tab[data-status=error] i { background: var(--error); }
+.status-context > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.app-statusbar .status-meta { white-space: nowrap; }
+@media (max-width: 760px) {
+  #native-workbench .drawer-closed > .sidebar { display: none; }
+  #native-workbench .drawer-open > .sidebar { display: flex; }
+  .native-brand-row > .icon-button { margin-top: 2px; }
+  .native-library .category-tool { min-height: 54px; }
+  .floating-navbar .breadcrumb > strong { display: block; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app .sidebar, .app .category-trigger, .app .nav-item { transition: none; }
+}

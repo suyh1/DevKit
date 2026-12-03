@@ -1,3 +1,4 @@
+import { serviceChildEnv } from './service-node.mjs';
 import { execFile, spawn } from 'node:child_process';
 import { readFile, readdir } from 'node:fs/promises';
 import { promisify } from 'node:util';
@@ -10,15 +11,13 @@ const [, , , executable, ...args] = process.argv;
 const windows = process.platform === 'win32';
 try {
   if (windows) {
-    // Read through Electron's filesystem API so the helper also works inside app.asar.
     const source = await readFile(new URL('./backend-job.ps1', import.meta.url), 'utf8');
     const command = '& {\n' + source + '\n} ' + process.pid;
     await promisify(execFile)(path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
       ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(command, 'utf16le').toString('base64')],
       { windowsHide: true, timeout: 15000 });
   }
-  const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
-  const child = spawn(executable, args, { env, detached: !windows, stdio: 'inherit', windowsHide: true, shell: false });
+  const child = spawn(executable, args, { env: serviceChildEnv(), detached: !windows, stdio: 'inherit', windowsHide: true, shell: false });
   child.once('spawn', () => { process.send?.({ ready: true, pid: child.pid }); process.disconnect?.(); });
   function signalGroup(signal) {
     try { process.kill(-child.pid, signal); }

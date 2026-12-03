@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import net from 'node:net';
+import { spawnSync } from 'node:child_process';
+import { serviceNode, serviceChildEnv } from './service-node.mjs';
 import { normalizePolicies, effectiveEnvironment, probeHealth, retryDecision } from './jar-policies.mjs';
 import { createJarLogWriter } from './jar-log-writer.mjs';
 import { createJarAutostart, startupDefinition } from './jar-autostart.mjs';
@@ -71,16 +73,33 @@ test('retention only prunes this log owned archives by days and count, preservin
     assert.equal(await readFile(path.join(folder, 'app.log.manual.log'), 'utf8'), 'preserve');
   } finally { await rm(folder, { recursive: true, force: true }); }
 });
-test('startup definitions keep exact paths and lifecycle ownership, including special characters', () => {
+test('the service and both worker entrypoints reject an embedded Node runtime before use', () => {
+  assert.equal(serviceNode, process.execPath);
+  const old = { PATH: 'system node', APP_MODE: 'test', ELECTRON_RUN_AS_NODE: '1', Electron_Run_As_Node: '1' };
+  assert.deepEqual(serviceChildEnv(old), { PATH: old.PATH, APP_MODE: 'test' });
+  assert.equal(old.ELECTRON_RUN_AS_NODE, '1');
+  for (const entry of ['start.mjs', 'jar-supervisor-worker.mjs', 'backend-job.mjs', 'jar-autostart.mjs']) {
+    const script = `Object.defineProperty(process.versions, 'electron', { value: 'test' }); await import(${JSON.stringify(new URL(entry, import.meta.url).href)});`;
+    const result = spawnSync(process.execPath, ['--input-type=module', '--eval', script], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+    assert.equal(result.status, 1, entry);
+    assert.match(result.stderr, /必须使用系统 Node\.js/, entry);
+  }
+});
+test('startup definitions pin the independent Node runner and keep exact paths and lifecycle ownership', () => {
   const item = { id: '00000000-0000-0000-0000-000000000001', stopTimeout: 15 };
-  const win = startupDefinition('D:\\apps\\用户 $x\\instances.json', item, 'boot', 'win32', "C:\\Apps\\O'Brien\\devkit.exe", 'D:\\worker.mjs');
+  const win = startupDefinition("D:\\apps\\O'Brien\\用户 $x\\instances.json", item, 'boot', 'win32');
   const decoded = Buffer.from(win.taskArguments.split(' ').pop(), 'base64').toString('utf16le');
-  assert.match(decoded, /O''Brien/); assert.match(decoded, /ELECTRON_RUN_AS_NODE/); assert.match(decoded, /用户 \$x/);
-  const linux = startupDefinition('/home/test/100% $value/instances.json', item, 'login', 'linux', '/opt/Dev Kit/devkit', '/opt/worker.mjs');
+  assert.ok(decoded.startsWith(`& '${process.execPath.replaceAll("'", "''")}' `));
+  assert.match(decoded, /O''Brien/); assert.match(decoded, /用户 \$x/);
+  const linux = startupDefinition('/home/test/100% $value/instances.json', item, 'login', 'linux');
+  assert.ok(linux.unit.includes(`ExecStart="${process.execPath.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%').replaceAll('$', () => '$$')}" `));
   assert.match(linux.unit, /100%% \$\$value/); assert.match(linux.unit, /KillMode=mixed/); assert.match(linux.unit, /Restart=no/);
-  const mac = startupDefinition('/Users/test/A & B/instances.json', item, 'login', 'darwin', '/Applications/DevKit.app/Contents/MacOS/DevKit', '/opt/worker.mjs');
-  assert.match(mac.plist, /A &amp; B/); assert.match(mac.plist, /<key>ELECTRON_RUN_AS_NODE<\/key>/); assert.match(mac.plist, /Managed by DevKit JAR/);
-  assert.throws(() => startupDefinition('/Users/test/instances.json', item, 'boot', 'darwin', '/Applications/DevKit.app/Contents/MacOS/DevKit', '/opt/worker.mjs'), /LaunchAgent/);
+  const mac = startupDefinition('/Users/test/A & B/instances.json', item, 'login', 'darwin');
+  const macRunner = /<key>ProgramArguments<\/key>\s*<array>\s*<string>([^<]+)<\/string>/.exec(mac.plist)?.[1];
+  assert.equal(macRunner.replaceAll('&apos;', "'").replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&'), process.execPath);
+  assert.match(mac.plist, /A &amp; B/); assert.match(mac.plist, /Managed by DevKit JAR/);
+  for (const launch of [decoded, linux.unit, mac.plist]) assert.doesNotMatch(launch, /ELECTRON_RUN_AS_NODE/i);
+  assert.throws(() => startupDefinition('/Users/test/instances.json', item, 'boot', 'darwin'), /LaunchAgent/);
 });
 test('macOS install, query and remove use owned LaunchAgent plists only', async () => {
   const folder = await mkdtemp(path.join(tmpdir(), 'devkit-mac-startup-')), registry = path.join(folder, 'instances.json');

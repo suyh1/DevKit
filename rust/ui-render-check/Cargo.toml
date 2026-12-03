@@ -19,6 +19,14 @@ image = { version = "0.25", default-features = false, features = ["webp", "png"]
 png = "0.18"
 stylo_static_prefs = "0.24"
 
+# Blitz PR #1815 lays out ::placeholder independently of the editable value.
+# Keep the parser, DOM, painter and shared types on the same revision.
+[patch.crates-io]
+blitz-dom = { git = "https://github.com/open-pencil/blitz", rev = "00653f3e3eafb0589fc00bb3b481f1bbc2a73245" }
+blitz-html = { git = "https://github.com/open-pencil/blitz", rev = "00653f3e3eafb0589fc00bb3b481f1bbc2a73245" }
+blitz-paint = { git = "https://github.com/open-pencil/blitz", rev = "00653f3e3eafb0589fc00bb3b481f1bbc2a73245" }
+blitz-traits = { git = "https://github.com/open-pencil/blitz", rev = "00653f3e3eafb0589fc00bb3b481f1bbc2a73245" }
+
 [profile.dev]
 debug = 0
 incremental = false

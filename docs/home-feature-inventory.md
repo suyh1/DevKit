@@ -1,5 +1,7 @@
 # home 项目非 Nginx 功能清单与 DevKit 对照
 
+这是原工具库的功能调研与迁移对照，文中的宿主选择已被[原生桌面交付决定](../rust/DECISIONS.md)取代。
+
 参考路径：`D:/workspace/HLD/front/code/home`。
 
 本轮只核对本地源码、界面入口、Store 与后端实现，不迁移功能、不运行服务探活、不发送 HTTP 请求、不执行构建或安装。没有修改 home 项目。这里的“已实现”表示源码中存在接线与实现，不代表本轮完成了运行验收。
@@ -102,7 +104,7 @@
 
 ## 5. 参考实现时需要调整的地方
 
-1. **保留当前 Electron 工作台。** home 为 Vue + Express，本项目为 React + Electron。参考算法、交互与数据流程，按当前 Worker / 本地资源 / 桌面桥接结构重做。
+1. **当时保留 Electron 工作台。** home 为 Vue + Express，本项目为 React + Electron。参考算法、交互与数据流程，按当前 Worker / 本地资源 / 桌面桥接结构重做。
 2. **先做纯离线增量。** TOML、编码、表格清洗、SQL INSERT、CSS、ENV、模板工具可沿用现有独立任务，不需要另开本地 Web 服务。
 3. **HTTP 与探活单独设计。** 它们会主动访问用户指定地址；当前产品的“处理过程不联网”需调整为准确的模块说明，不加入后台轮询或自动发送。
 4. **Schema 校验适配 CSP。** home 在前端使用 Ajv 动态编译；需要验证当前严格 CSP 下的方案，不能直接加 unsafe-eval。

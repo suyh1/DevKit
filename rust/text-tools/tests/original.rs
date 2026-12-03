@@ -10,6 +10,8 @@ fn one() -> usize {
 struct Case {
     tool: String,
     option: String,
+    from: Option<f64>,
+    to: Option<f64>,
     input: String,
     #[serde(default = "one")]
     repeat: usize,
@@ -43,6 +45,8 @@ fn matches_the_chromium_worker_recording() {
             let units: Vec<_> = input.encode_utf16().collect();
             devkit_text_tools::transform_unicode(&units, &case.option, case.workbench)
                 .map(|out| String::from_utf16(&out).expect("recorded output is scalar text"))
+        } else if case.tool == "radix" {
+            devkit_text_tools::convert_radix(&input, case.from.unwrap(), case.to.unwrap())
         } else {
             run(&case.tool, &input, &case.option)
         };

@@ -1,7 +1,9 @@
 //! Native text transforms for the DevKit workbench.
 #![forbid(unsafe_code)]
 
+mod radix;
 mod unicode;
+pub use radix::convert_radix;
 pub use unicode::transform_unicode;
 
 use base64::engine::general_purpose::{GeneralPurpose, NO_PAD, STANDARD};

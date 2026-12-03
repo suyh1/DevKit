@@ -1,0 +1,3 @@
+# Archived bytes, including the JSON line endings, are inputs to the hash check.
+radix-win32-x64/*.json -text
+radix-win32-x64/*.png binary

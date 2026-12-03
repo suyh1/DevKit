@@ -1,6 +1,8 @@
 /* tslint:disable */
 /* eslint-disable */
 
+export function convertRadix(input: string, from: number, to: number): string;
+
 export function transformText(tool: string, input: string, option: string): string;
 
 export function transformUnicode(input: string, mode: string, limit_output: boolean): string;
@@ -9,6 +11,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly convertRadix: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly transformText: (a: number, b: number, c: any, d: number, e: number) => [number, number, number];
     readonly transformUnicode: (a: any, b: number, c: number, d: number) => [number, number, number];
     readonly __wbindgen_malloc: (a: number, b: number) => number;

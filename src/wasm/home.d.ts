@@ -7,6 +7,15 @@ export enum DeckWheelAction {
     Switch = 2,
 }
 
+export class LibraryResults {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    readonly counts: Uint32Array;
+    readonly grouped: boolean;
+    readonly visible: Uint32Array;
+}
+
 export class OverviewGestures {
     free(): void;
     [Symbol.dispose](): void;
@@ -16,6 +25,15 @@ export class OverviewGestures {
     startSwipe(x: number, y: number, library: boolean): void;
     switched(now: number): void;
     wheel(now: number, delta_y: number, mode: number, library: boolean, can_scroll: boolean): DeckWheelAction;
+}
+
+export class ToolSearchIndex {
+    free(): void;
+    [Symbol.dispose](): void;
+    add(id: string, name: string, english: string, category: string, description: string, aliases: string): void;
+    library(query: Uint16Array | number[], favorites: string[], history: string[], scope: string[] | null | undefined, category: string, categories: string[]): LibraryResults;
+    constructor();
+    rank(query: Uint16Array | number[], favorites: string[], recent: string[]): Uint32Array;
 }
 
 /**
@@ -29,7 +47,12 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly __wbg_libraryresults_free: (a: number, b: number) => void;
     readonly __wbg_overviewgestures_free: (a: number, b: number) => void;
+    readonly __wbg_toolsearchindex_free: (a: number, b: number) => void;
+    readonly libraryresults_counts: (a: number) => [number, number];
+    readonly libraryresults_grouped: (a: number) => number;
+    readonly libraryresults_visible: (a: number) => [number, number];
     readonly overviewgestures_cancelSwipe: (a: number) => void;
     readonly overviewgestures_endSwipe: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly overviewgestures_new: () => number;
@@ -38,6 +61,10 @@ export interface InitOutput {
     readonly overviewgestures_wheel: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly renderSharedCard: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly skeletonLayouts: () => [number, number];
+    readonly toolsearchindex_add: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => void;
+    readonly toolsearchindex_library: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => number;
+    readonly toolsearchindex_new: () => number;
+    readonly toolsearchindex_rank: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;

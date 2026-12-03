@@ -1,69 +1,81 @@
-import { readFile, readdir, stat } from 'node:fs/promises';
-import { gunzipSync } from 'node:zlib';
-import { pathToFileURL } from 'node:url';
+import { readFile, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { extractFile } from '@electron/asar';
+import { plainPath } from './desktop-files.mjs';
 
+export const runtime = 'devkit-native-workbench';
+export const receiptSchema = 'devkit.native-installer.v1';
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+const hashPattern = /^[a-f0-9]{64}$/;
+
 export function releaseTargets(version) {
+  if (!/^\d+\.\d+\.\d+(?:-rust\.[1-9]\d*)?$/.test(version)) throw new Error('Invalid desktop release version');
   return [
-    { platform: 'win32', arch: 'x64', format: 'nsis', folder: 'windows-x64', name: `DevKit_${version}_x64-setup.exe` },
-    { platform: 'linux', arch: 'x64', format: 'deb', folder: 'linux-x64', name: `DevKit_${version}-1_amd64.deb` },
-    { platform: 'linux', arch: 'arm64', format: 'deb', folder: 'linux-arm64', name: `DevKit_${version}-1_arm64.deb` },
-    { platform: 'darwin', arch: 'arm64', format: 'dmg', folder: 'macos-arm64', name: `DevKit_${version}_arm64.dmg` },
+    { platform: 'win32', arch: 'x64', format: 'nsis', triple: 'x86_64-pc-windows-msvc', folder: 'windows-x64', name: `DevKit_${version}_x64-setup.exe` },
+    { platform: 'linux', arch: 'x64', format: 'deb', triple: 'x86_64-unknown-linux-gnu', folder: 'linux-x64', name: `DevKit_${version}-1_amd64.deb` },
+    { platform: 'linux', arch: 'arm64', format: 'deb', triple: 'aarch64-unknown-linux-gnu', folder: 'linux-arm64', name: `DevKit_${version}-1_arm64.deb` },
+    { platform: 'darwin', arch: 'arm64', format: 'dmg', triple: 'aarch64-apple-darwin', folder: 'macos-arm64', name: `DevKit_${version}_arm64.dmg` },
   ];
 }
 
-// Preview builds have their own version, install directory and release receipts.
-export function nativePreviewVersion(version, runNumber) {
-  const match = /^(\d+\.\d+\.\d+)(?:-rust\.[1-9]\d*)?$/.exec(version);
-  if (!match || !/^\d{1,12}$/.test(runNumber)) {
-    throw new Error('Invalid native preview version');
-  }
-  return `${match[1]}-rustpreview.${runNumber}`;
-}
-export async function buildFingerprint(root, archive) {
-  const files = [];
-  async function walk(folder, relative = '', prefix = 'dist') {
-    for (const entry of await readdir(folder, { withFileTypes: true })) {
-      const name = relative ? `${relative}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) await walk(path.join(folder, entry.name), name, prefix);
-      else if (entry.isFile() && !/\.(?:check|test)\.m?[jt]s$|\.d\.mts$/.test(name)) files.push({ source: path.join(folder, entry.name), archive: `${prefix}/${name}` });
-      else if (entry.isFile()) continue;
-      else throw new Error(`Unsupported build input: ${entry.name}`);
+// Hash native source (including embedded markup/styles), locked dependencies,
+// packaging rules and shipped documentation. No dist/, staged runtime or git-HEAD proxy.
+export async function buildFingerprint(root) {
+  const inputs = [
+    'rust/native-workbench/Cargo.toml', 'rust/native-workbench/Cargo.lock', 'rust/text-tools/Cargo.toml',
+    'scripts/package-desktop.mjs', 'scripts/release-integrity.mjs', 'scripts/desktop-files.mjs',
+    'rust/packaging/desktop.nsi', 'rust/ui-home/LICENSE-lucide', 'LICENSE', 'README.md',
+    'build/icons/128x128.png', 'build/icons/icon.ico', 'build/icons/icon.icns',
+  ];
+  async function walk(folder) {
+    for (const entry of await readdir(path.join(root, folder), { withFileTypes: true })) {
+      const file = `${folder}/${entry.name}`;
+      if (entry.isDirectory()) await walk(file);
+      else if (entry.isFile()) inputs.push(file);
+      else throw new Error(`Unsupported build input: ${file}`);
     }
   }
-  await walk(path.join(root, 'dist'));
-  for (const folder of ['server', 'shared']) {
-    try { await walk(path.join(root, folder), '', folder); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  for (const dir of ['rust/native-workbench/src', 'rust/text-tools/src']) await walk(dir);
+  for (const dir of ['src', 'shared']) {
+    for (const entry of await readdir(path.join(root, dir))) if (entry.endsWith('.css')) inputs.push(`${dir}/${entry}`);
   }
-  for (const name of ['main.cjs', 'preload.cjs', 'policy.cjs', 'desktop-preferences.cjs', 'direct-save.cjs', 'security.json']) files.push({ source: path.join(root, 'electron', name), archive: name });
-  files.push({ source: path.join(root, 'build', 'icons', '128x128.png'), archive: 'tray-icon.png' });
-  const hashes = [];
-  for (const file of files.sort((a, b) => a.archive.localeCompare(b.archive, 'en'))) {
-    const expected = sha256(await readFile(file.source));
-    if (archive && sha256(extractFile(archive, file.archive.split('/').join(path.sep))) !== expected) throw new Error(`Stale runtime content: ${archive}: ${file.archive}`);
-    hashes.push(`${file.archive}\0${expected}`);
-  }
-  return sha256(hashes.join('\n'));
+  const hash = createHash('sha256');
+  for (const file of inputs.sort()) hash.update(`${file}\0${sha256(await readFile(await plainPath(path.join(root, file))))}\n`);
+  return hash.digest('hex');
 }
-export async function verifyRuntime(root, archive, version) {
-  const packaged = JSON.parse(extractFile(archive, 'package.json').toString('utf8'));
-  if (packaged.version !== version) throw new Error(`Stale runtime version: ${archive}`);
-  const catalog = path.join(root, 'server', 'ssh-node-runtimes.mjs');
-  if (await stat(catalog).catch(error => { if (error.code !== 'ENOENT') throw error; })) {
-    const { sshNodeRuntimes } = await import(pathToFileURL(catalog).href);
-    for (const [target, runtime] of Object.entries(sshNodeRuntimes)) {
-      const entry = name => extractFile(archive, path.join('ssh-node', name));
-      if (sha256(gunzipSync(entry(`${target}.gz`), { maxOutputLength: 160 * 1024 * 1024 })) !== runtime.sha256 ||
-          sha256(entry(`${target}.LICENSE`)) !== runtime.licenseHash) throw new Error(`Invalid bundled SSH Node.js runtime: ${target}`);
-    }
-  }
-  return buildFingerprint(root, archive);
+
+export function checkNativeBinary(b, target) {
+  const pe = b.length >= 64 ? b.readUInt32LE(60) : 0;
+  const valid = target.platform === 'win32' ? b.toString('ascii', 0, 2) === 'MZ' && pe >= 64 && pe + 26 <= b.length && b.readUInt32LE(pe) === 0x4550 && b.readUInt16LE(pe + 4) === 0x8664 && b.readUInt16LE(pe + 24) === 0x20b
+    : target.platform === 'linux' ? b.length >= 64 && b.subarray(0, 6).equals(Buffer.from([0x7f, 69, 76, 70, 2, 1])) && [2, 3].includes(b.readUInt16LE(16)) && b.readUInt16LE(18) === (target.arch === 'x64' ? 62 : 183)
+    : target.platform === 'darwin' && b.length >= 32 && b.readUInt32LE(0) === 0xfeedfacf && b.readUInt32LE(4) === 0x0100000c && b.readUInt32LE(12) === 2;
+  if (!valid) throw new Error(`Not the expected native executable for ${target.triple}`);
 }
+
 export function validateIdentity(identity, target, version, bytes, buildSha256) {
-  if (identity.version !== version || identity.platform !== target.platform || identity.arch !== target.arch || identity.name !== target.name || identity.format !== target.format) throw new Error(`Wrong package identity: ${target.name}`);
-  if (identity.buildSha256 !== buildSha256) throw new Error(`Package contains a different build: ${target.name}`);
-  if (identity.sha256 !== sha256(bytes) || identity.bytes !== bytes.length) throw new Error(`Package checksum / size mismatch: ${target.name}`);
+  if (identity.schema !== receiptSchema || identity.runtime !== runtime || 'electron' in identity || identity.version !== version ||
+      ['name', 'platform', 'arch', 'format', 'triple'].some(key => identity[key] !== target[key])) throw new Error(`Wrong native package identity: ${target.name}`);
+  if (!hashPattern.test(buildSha256) || identity.buildSha256 !== buildSha256 || !hashPattern.test(identity.executableSha256)) throw new Error(`Stale or incomplete native build: ${target.name}`);
+  if (!bytes.length || identity.bytes !== bytes.length || identity.sha256 !== sha256(bytes)) throw new Error(`Package checksum / size mismatch: ${target.name}`);
+  const valid = target.format === 'nsis' ? bytes.toString('ascii', 0, 2) === 'MZ' : target.format === 'deb' ? bytes.toString('ascii', 0, 8) === '!<arch>\n' : bytes.length >= 512 && bytes.toString('ascii', bytes.length - 512, bytes.length - 508) === 'koly';
+  if (!valid) throw new Error(`Unexpected installer format: ${target.name}`);
+}
+
+// A reused release directory may contain an old unpacked desktop or an extra
+// installer. Do not delete unknown files, and never bless such a directory.
+export async function checkReleaseDirectory(dir, version) {
+  const allowed = new Set(['README.md', 'LICENSE', 'SHA256SUMS', 'release.json', `DevKit_ProjectCenter_${version}_node24.zip`,
+    'PROJECT-SERVER-SHA256SUMS', 'project-server.json', 'project-server-verification.json']);
+  for (const { name } of releaseTargets(version)) { allowed.add(name); allowed.add(`${name}.build.json`); }
+  await plainPath(dir, true);
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    if (entry.isDirectory() && entry.name === 'docs') {
+      for (const file of await readdir(path.join(dir, 'docs'), { recursive: true, withFileTypes: true })) {
+        if (!file.isDirectory() && !(file.isFile() && /\.(?:md|txt|pdf|png)$/i.test(file.name))) throw new Error(`Unexpected release document: ${file.name}`);
+      }
+      continue;
+    }
+    if (entry.isFile() && allowed.has(entry.name)) continue;
+    throw new Error(`Unexpected release entry (move it aside before collecting): ${entry.name}`);
+  }
 }

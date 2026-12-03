@@ -4,6 +4,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { acquireProjectLock } from './project-lock.mjs';
+import { serviceNode } from './service-node.mjs';
 import { detectJava, inspectJava, launchJar, signalJava, pathKey } from './jar-process.mjs';
 import { normalizePolicies, effectiveEnvironment, probeHealth } from './jar-policies.mjs';
 import { supervisorPath, supervisorRequest, launchSupervisor } from './jar-supervisor-client.mjs';
@@ -216,7 +217,7 @@ export async function createJarManager(directory, dependencies = {}) {
     }
     const target = await launchSpec(item, runtime.detect);
     const job = !isJar(item);
-    const spec = job ? { executable: await realpath(process.execPath), args: [jobRunner, item.id, target.executable, ...target.args] } : target;
+    const spec = job ? { executable: await realpath(serviceNode), args: [jobRunner, item.id, target.executable, ...target.args] } : target;
     const identityFields = launchIdentity(item, spec);
     const paths = jarPaths(item);
     for (const target of [paths.pidPath, paths.identityPath, ...(item.logMode === 'file' ? [paths.logPath] : [])]) await regular(target);

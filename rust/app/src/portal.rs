@@ -1,31 +1,23 @@
-use std::collections::{HashMap, HashSet};
+use std::borrow::Cow;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::{Request, State};
 use axum::http::{Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::Response;
-use serde::Deserialize;
+use devkit_browser_assets::{content_type, public_files};
+use percent_encoding::percent_decode_str;
+use tokio::io::AsyncRead;
+use tokio_util::io::ReaderStream;
 
 use crate::original::{Original, ROOT};
 
 pub const CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Entry {
-    file: String,
-    #[serde(default)]
-    assets: Vec<String>,
-    #[serde(default)]
-    css: Vec<String>,
-    #[serde(default)]
-    imports: Vec<String>,
-    #[serde(default)]
-    dynamic_imports: Vec<String>,
-}
+const ASSET_CHUNK_SIZE: usize = 64 * 1024;
 
 pub struct Assets {
     dist: PathBuf,
@@ -41,19 +33,28 @@ impl Assets {
         {
             return None;
         }
-        let dist = tokio::fs::canonicalize(Path::new(ROOT).join("dist"))
-            .await
-            .ok()?;
-        let manifest = tokio::fs::read(dist.join(".vite/manifest.json"))
-            .await
-            .ok()?;
-        Some(Arc::new(Self {
-            files: public_files(&manifest)?,
+        Self::open(&Path::new(ROOT).join("dist")).await.ok()
+    }
+
+    pub async fn open(directory: &Path) -> std::io::Result<Arc<Self>> {
+        let dist = tokio::fs::canonicalize(directory).await?;
+        let manifest = tokio::fs::read(dist.join(".vite/manifest.json")).await?;
+        let files = public_files(&manifest, "portal.html")
+            .map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidData, message))?;
+        let page = tokio::fs::canonicalize(dist.join("portal.html")).await?;
+        if !page.starts_with(&dist) || !tokio::fs::metadata(page).await?.is_file() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "共享网页入口无效。",
+            ));
+        }
+        Ok(Arc::new(Self {
+            files: files.into_iter().collect(),
             dist,
         }))
     }
 
-    async fn answer(&self, method: &Method, path: &str) -> Option<Response> {
+    async fn answer_read(&self, method: &Method, path: &str) -> Option<Response> {
         if path.starts_with("/api/") {
             // The Node host dispatches on WHATWG URL.pathname before decoding. Encoded
             // names stay encoded; dot segments can move a request outside the API.
@@ -79,53 +80,68 @@ impl Assets {
         let file = if path == "/" {
             "portal.html"
         } else {
-            let name = path.strip_prefix('/')?;
-            if !simple_path(name) || name.starts_with("api/") || name.starts_with("mock/") {
+            let name = static_name(path)?;
+            if !simple_path(&name) || name.starts_with("api/") || name.starts_with("mock/") {
                 return None;
             }
-            if !self.files.contains(name) {
+            let Some(file) = self.files.get(name.as_ref()) else {
                 return Some(response(
                     method,
                     StatusCode::NOT_FOUND,
                     "application/json; charset=utf-8",
                     r#"{"error":"这里只提供共享工作台。"}"#.as_bytes().to_vec(),
                 ));
-            }
+            };
             // Only ordinary files in the build's assets directory are handled natively.
-            if !name.starts_with("assets/") {
+            if !file.starts_with("assets/") {
                 return None;
             }
-            name
+            file.as_str()
         };
         let absolute = tokio::fs::canonicalize(self.dist.join(file)).await.ok()?;
-        if !absolute.starts_with(&self.dist) {
+        if !absolute.starts_with(&self.dist)
+            || !tokio::fs::metadata(&absolute).await.ok()?.is_file()
+        {
             return None;
         }
-        let bytes = tokio::fs::read(absolute).await.ok()?;
-        Some(response(method, StatusCode::OK, mime(file), bytes))
+        // Open for read even on HEAD: a missing/unreadable build artifact must
+        // still fall through before we commit a 200 or any response headers.
+        let handle = tokio::fs::File::open(absolute).await.ok()?;
+        let kind = content_type(
+            Path::new(file)
+                .extension()
+                .and_then(|s| s.to_str())
+                .unwrap_or(""),
+        );
+        Some(response_with_body(
+            StatusCode::OK,
+            kind,
+            asset_body(method, handle),
+        ))
     }
 }
 
-fn public_files(manifest: &[u8]) -> Option<HashSet<String>> {
-    let entries: HashMap<String, Entry> = serde_json::from_slice(manifest).ok()?;
-    let mut pending = vec![entries.get("portal.html")?];
-    let mut files = HashSet::new();
-    while let Some(entry) = pending.pop() {
-        if !files.insert(entry.file.clone()) {
-            continue;
-        }
-        files.extend(entry.css.iter().chain(&entry.assets).cloned());
-        pending.extend(
-            entry
-                .imports
-                .iter()
-                .chain(&entry.dynamic_imports)
-                .rev()
-                .filter_map(|key| entries.get(key)),
-        );
+fn asset_body(method: &Method, file: impl AsyncRead + Send + 'static) -> Body {
+    if *method == Method::HEAD {
+        // Keep length unspecified, just like Node's writeHead/end(undefined).
+        Body::from_stream(futures_util::stream::empty::<std::io::Result<Bytes>>())
+    } else {
+        Body::from_stream(ReaderStream::with_capacity(file, ASSET_CHUNK_SIZE))
     }
-    files.remove("portal.html");
-    Some(files)
+}
+
+fn static_name(path: &str) -> Option<Cow<'_, str>> {
+    let name = path.strip_prefix('/')?;
+    // The host decodes only after API/mock dispatch. Adopt encoded basenames
+    // under the literal assets prefix, never encoded directory boundaries.
+    if let Some(leaf) = name.strip_prefix("assets/").filter(|s| s.contains('%')) {
+        let leaf = percent_decode_str(leaf).decode_utf8().ok()?;
+        if leaf.contains('/') {
+            return None;
+        }
+        return Some(Cow::Owned(format!("assets/{leaf}")));
+    }
+    Some(Cow::Borrowed(name))
 }
 
 fn simple_path(path: &str) -> bool {
@@ -139,11 +155,63 @@ fn simple_path(path: &str) -> bool {
     })
 }
 
+// The host checks mock routes before Origin, then handles login and logout before
+// the anonymous API guard. Never consume a request that needs those managers.
+fn anonymous_write(request: &Request) -> Option<Response> {
+    let method = request.method();
+    if !matches!(
+        *method,
+        Method::POST | Method::PUT | Method::PATCH | Method::DELETE | Method::OPTIONS
+    ) {
+        return None;
+    }
+    let host = request.headers().get(header::HOST)?.to_str().ok()?;
+    let origin = format!("http://{host}");
+    let base = reqwest::Url::parse(&origin).ok()?;
+    let url = base.join(request.uri().path_and_query()?.as_str()).ok()?;
+    if url.origin() != base.origin() || url.path().starts_with("/mock/") {
+        return None;
+    }
+    let mut origins = request.headers().get_all(header::ORIGIN).iter();
+    let first = origins.next();
+    if origins.next().is_some() {
+        return None;
+    }
+    let (status, json) = if first.is_none_or(|value| value.as_bytes() != origin.as_bytes()) {
+        (StatusCode::FORBIDDEN, r#"{"error":"拒绝跨来源操作。"}"#)
+    } else if *method == Method::POST
+        && matches!(
+            url.path(),
+            "/api/projects/login"
+                | "/api/sharing/login"
+                | "/api/projects/logout"
+                | "/api/sharing/logout"
+        )
+    {
+        return None;
+    } else if url.path().starts_with("/api/") {
+        (
+            StatusCode::UNAUTHORIZED,
+            r#"{"error":"请先登录共享工作台。"}"#,
+        )
+    } else {
+        (
+            StatusCode::METHOD_NOT_ALLOWED,
+            r#"{"error":"Method not allowed"}"#,
+        )
+    };
+    Some(response(
+        method,
+        status,
+        "application/json; charset=utf-8",
+        json.as_bytes().to_vec(),
+    ))
+}
+
 // Let the session owner handle every possible project token, including expiration.
 // Other browser cookies have no effect on the project's anonymous response.
-fn public_read(request: &Request) -> bool {
-    if !matches!(*request.method(), Method::GET | Method::HEAD)
-        || request.uri().scheme().is_some()
+fn public_request(request: &Request) -> bool {
+    if request.uri().scheme().is_some()
         || request.uri().authority().is_some()
         || request
             .headers()
@@ -180,18 +248,6 @@ fn public_read(request: &Request) -> bool {
     matches!(name, "127.0.0.1" | "localhost")
 }
 
-fn mime(file: &str) -> &'static str {
-    match Path::new(file).extension().and_then(|s| s.to_str()) {
-        Some("html") => "text/html; charset=utf-8",
-        Some("js") => "text/javascript",
-        Some("css") => "text/css",
-        Some("svg") => "image/svg+xml",
-        Some("png") => "image/png",
-        Some("webp") => "image/webp",
-        _ => "application/octet-stream",
-    }
-}
-
 pub(crate) fn response(
     method: &Method,
     status: StatusCode,
@@ -201,6 +257,10 @@ pub(crate) fn response(
     // Node's writeHead/end does not declare a Content-Length, even for HEAD.
     let chunk = (*method != Method::HEAD).then_some(Ok::<_, std::io::Error>(bytes));
     let body = Body::from_stream(futures_util::stream::iter(chunk));
+    response_with_body(status, kind, body)
+}
+
+fn response_with_body(status: StatusCode, kind: &'static str, body: Body) -> Response {
     Response::builder()
         .status(status)
         .header(header::CONTENT_TYPE, kind)
@@ -215,17 +275,69 @@ pub(crate) fn response(
 
 pub async fn serve(State(portal): State<Portal>, request: Request, next: Next) -> Response {
     if let Some(portal) = portal
-        && public_read(&request)
-        && let Some(answer) = portal.answer(request.method(), request.uri().path()).await
+        && public_request(&request)
     {
-        return answer;
+        let answer = match *request.method() {
+            Method::GET | Method::HEAD => {
+                portal
+                    .answer_read(request.method(), request.uri().path())
+                    .await
+            }
+            _ => anonymous_write(&request),
+        };
+        if let Some(answer) = answer {
+            return answer;
+        }
     }
     next.run(request).await
+}
+
+pub async fn preview_unavailable(method: Method) -> Response {
+    response(
+        &method,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "application/json; charset=utf-8",
+        r#"{"error":"当前为只读门户预览，登录和共享服务操作不可用。"}"#
+            .as_bytes()
+            .to_vec(),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn get_reads_the_asset_in_chunks_but_head_never_polls_the_file() {
+        use futures_util::StreamExt;
+        use std::io::Cursor;
+        use std::pin::Pin;
+        use std::task::{Context, Poll};
+        use tokio::io::ReadBuf;
+
+        struct MustNotRead;
+        impl AsyncRead for MustNotRead {
+            fn poll_read(
+                self: Pin<&mut Self>,
+                _: &mut Context<'_>,
+                _: &mut ReadBuf<'_>,
+            ) -> Poll<std::io::Result<()>> {
+                panic!("HEAD read asset contents");
+            }
+        }
+        let mut head = asset_body(&Method::HEAD, MustNotRead).into_data_stream();
+        assert!(head.next().await.is_none());
+
+        let size = 3 * ASSET_CHUNK_SIZE + 17;
+        let mut get = asset_body(&Method::GET, Cursor::new(vec![42; size])).into_data_stream();
+        let mut received = 0;
+        while let Some(chunk) = get.next().await {
+            let bytes = chunk.unwrap();
+            assert!((1..=ASSET_CHUNK_SIZE).contains(&bytes.len()));
+            received += bytes.len();
+        }
+        assert_eq!(received, size);
+    }
 
     #[test]
     fn public_files_start_at_the_portal_and_follow_its_imports_once() {
@@ -235,15 +347,12 @@ mod tests {
             "d":{"file":"assets/d.js","imports":["s","missing"]},
             "index.html":{"file":"assets/private.js"}
         }"#;
-        let files = public_files(manifest).unwrap();
+        let files = public_files(manifest, "portal.html").unwrap();
         assert_eq!(
             files,
-            ["assets/s.js", "assets/d.js", "assets/s.css", "logo.svg"]
-                .into_iter()
-                .map(str::to_owned)
-                .collect()
+            ["logo.svg", "assets/s.js", "assets/s.css", "assets/d.js"]
         );
-        assert!(public_files(b"{}").is_none());
+        assert!(public_files(b"{}", "portal.html").is_err());
     }
 
     #[test]
@@ -274,7 +383,7 @@ mod tests {
                 .header("host", host)
                 .body(Body::empty())
                 .unwrap();
-            assert!(!public_read(&req), "{host}");
+            assert!(!public_request(&req), "{host}");
         }
         for req in [
             Request::builder().uri("/"),
@@ -290,15 +399,11 @@ mod tests {
             Request::builder()
                 .uri("http://unknown/")
                 .header("host", "localhost"),
-            Request::builder()
-                .method("POST")
-                .uri("/")
-                .header("host", "localhost"),
         ] {
-            assert!(!public_read(&req.body(Body::empty()).unwrap()));
+            assert!(!public_request(&req.body(Body::empty()).unwrap()));
         }
         for (method, host) in [("HEAD", "localhost:8765"), ("GET", "127.0.0.1")] {
-            assert!(public_read(
+            assert!(public_request(
                 &Request::builder()
                     .method(method)
                     .uri("/?v=1")

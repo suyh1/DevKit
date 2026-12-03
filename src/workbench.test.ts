@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { themeStyles } from './themes';
 import { createTask, editTask, importWorkspace, validatePreferences, workspaceSnapshot } from './workbench';
-import { searchTools } from './discovery';
+import { libraryResults, searchTools } from './discovery';
 import { categories, workspaceModules } from './catalog';
 import { tools } from './tools';
 import { diffRows, jsonTree, nodePath } from './result-model';
@@ -23,6 +23,18 @@ describe('workbench workflows', () => {
     expect(searchTools('bs64')[0].id).toBe('base64');
     expect(searchTools('unlikely-nonexistent-tool')).toHaveLength(0);
     expect(searchTools('', ['hash'], ['json'])[0].id).toBe('hash');
+  });
+  it('keeps library category totals, scope and original order through the Wasm binding', () => {
+    const names = categories.map(category => category.name);
+    const all = libraryResults('　', [], [], null, '全部', names);
+    expect(all.visible).toEqual(names.flatMap(name => tools.filter(tool => tool.category === name)));
+    expect(all.grouped).toBe(true);
+    expect(Array.from(all.counts)).toEqual([tools.length, ...names.map(name => tools.filter(tool => tool.category === name).length)]);
+    const filtered = libraryResults('JSON', [], ['json-csv', 'json'], ['json', 'json-csv', 'hash'], '结构化数据', names);
+    expect(filtered.visible.map(tool => tool.id)).toEqual(['json-csv', 'json']);
+    expect(filtered.counts[0]).toBe(3);
+    expect(filtered.grouped).toBe(false);
+    expect(libraryResults('', [], [], [], '全部', names).visible).toEqual([]);
   });
   it('keeps independent duplicate tasks and preserves the last result on edit', () => {
     const first = createTask('json', '4'), second = createTask('json');

@@ -19,19 +19,6 @@ export function decodeJwt(input: string): string {
   return `{\n  "notice": "仅解码，未验证签名、有效期或可信性。",\n  "header": ${header},\n  "payload": ${payload},\n  "dates": ${JSON.stringify(dates)},\n  "signature": ${JSON.stringify(parts[2])}\n}`;
 }
 
-export function convertRadix(input: string, options: Record<string, string>): string {
-  const from = Number(options.from || 10), to = Number(options.to || 16);
-  if (![2, 8, 10, 16].includes(from) || ![2, 8, 10, 16].includes(to)) throw new Error('仅支持 2、8、10、16 进制。');
-  let text = input.trim(), sign = 1n;
-  if (text.startsWith('-')) { sign = -1n; text = text.slice(1); } else if (text.startsWith('+')) text = text.slice(1);
-  const prefixes: Record<number, string> = { 2: '0b', 8: '0o', 16: '0x' };
-  if (prefixes[from] && text.toLowerCase().startsWith(prefixes[from])) text = text.slice(2);
-  if (text.length > 4096) throw new Error('数字最多支持 4096 位。');
-  const patterns: Record<number, RegExp> = { 2: /^[01]+$/, 8: /^[0-7]+$/, 10: /^\d+$/, 16: /^[\da-f]+$/i };
-  if (!patterns[from].test(text)) throw new Error(`请输入有效的 ${from} 进制整数。`);
-  return ((from === 10 ? BigInt(text) : BigInt(prefixes[from] + text)) * sign).toString(to);
-}
-
 export function transformText(input: string, options: Record<string, string>): string {
   const mode = options.mode || 'camel';
   if (mode === 'upper') return input.toUpperCase();

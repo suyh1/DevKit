@@ -6,6 +6,7 @@ import { serviceDirectory } from './backend-launch.mjs';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { inspectJava } from './jar-process.mjs';
+import { serviceNode, serviceChildEnv } from './service-node.mjs';
 
 export const supervisorPath = item => path.join(serviceDirectory(item), `${item.pidName}.supervisor.json`);
 export const workerPath = fileURLToPath(new URL('./jar-supervisor-worker.mjs', import.meta.url));
@@ -58,7 +59,7 @@ export async function launchSupervisor(registry, item, launch = spawnWorker) {
   let created = false;
   if (!await supervisorRequest(item)) {
     created = true;
-    const exited = await launch(process.execPath, [workerPath, '--registry', registry, '--id', item.id], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, cwd: serviceDirectory(item) });
+    const exited = await launch(serviceNode, [workerPath, '--registry', registry, '--id', item.id], { env: serviceChildEnv(), cwd: serviceDirectory(item) });
     let ready = false;
     for (let attempt = 0; attempt < 150; attempt++) {
       if (exited?.()) break;

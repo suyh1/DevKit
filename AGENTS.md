@@ -17,15 +17,15 @@
 # 功能文档与打包约定
 
 - 根目录 `README.md` 由 `scripts/update-readme.mjs` 生成，不直接编辑。
-- 新增、删除或调整工具时，维护工具注册表中的名称、description 和 `src/catalog.ts` 分类；生成器读取与界面相同的注册表。
+- 原生工具变动时维护 `rust/native-workbench` 的目录、控件自检及模板中的桌面功能范围。网页工具变动时维护名称、description 和 `src/catalog.ts` 分类；生成器读取的是网页源码注册表，不得把工具数当作原生迁移完成数。
 - 修改工作台、项目中心、存储、部署或打包功能时，同步更新 `docs/README.template.md` 中对应说明及相关专题文档。生成器不会从算法代码推断使用说明。
-- 正式发行统一由 GitHub Actions 打包、校验和发布，覆盖 **Windows x64（`.exe`）、Linux amd64（`.deb`）、Linux ARM64（`.deb`）、macOS Apple Silicon / M 系列 ARM64（`.dmg`，当前无签名附 ad-hoc 签名）** 四个桌面目标及 Node.js 24 独立服务 ZIP。将版本更新提交到 `main`，再推送与 `package.json` 版本一致的附注标签（如 `1.23.0`）；从 GitHub Releases 下载安装包和独立服务 ZIP。本地开发使用源码预览（`start-preview.cmd` / `start-preview-mac.command` / `start-preview-linux.sh`），打包命令供构建和排查使用。
+- 正式发行统一由 GitHub Actions 打包、校验和发布，覆盖 **Windows x64（`.exe`）、Linux amd64（`.deb`）、Linux ARM64（`.deb`）、macOS Apple Silicon ARM64（`.dmg`，应用仅 ad-hoc 签名）** 四个桌面目标及单独的 Node.js 24 服务 ZIP。版本标签须匹配 `package.json`；从 GitHub Releases 取得对应版本产物。桌面源码启动脚本（`start-preview.cmd` / `start-preview-mac.command` / `start-preview-linux.sh`）及 `npm run desktop` 只运行 Cargo 原生入口，不得添加旧桌面回退。安装包在各自系统和架构构建；`bundle:all` 只汇总与当前源码匹配的四份产物，不跨平台构建。
 - 以后所有修改或新增功能，必须同时考虑 **Windows x64、Linux amd64、Linux ARM64、macOS Apple Silicon (ARM64)** 四个平台：
-  - 涉及路径、配置目录（macOS 打包版位于 `~/Library/Application Support/DevKit/configs/`，不写入 `.app` 内部）、进程探测与进程组管理（macOS 无 `/proc`，需使用 `ps`/`lsof`/`sysctl`）、可执行文件格式检查（PE / ELF / Mach-O）、系统自启（任务计划 / systemd / LaunchAgent）、原生依赖 prebuilds（如 `@serialport/bindings-cpp` 在 macOS 使用 `darwin-x64+arm64`）、托盘图标尺寸、系统快捷键及系统客户端调用时，必须在同一变更中补齐四平台分支或给出明确的平台提示与降级。
+  - 涉及路径、配置目录（不写入 `.app` 内部）、进程探测与进程组管理（macOS 无 `/proc`）、可执行文件格式检查（PE / ELF / Mach-O）、系统自启、系统快捷键及系统客户端调用时，必须在同一变更中补齐四平台分支或给出明确的平台提示与降级。独立服务使用自己的数据目录，不能默认原生桌面也会读写它。
   - 新增平台相关能力或调整打包流程后，同步检查并更新 `scripts/release-integrity.mjs`、`scripts/clean-artifacts.mjs`、`.github/workflows/build.yml`、对应单测及 `docs/README.template.md`。
 - 升版时在 `docs/releases/<版本号>.md` 编写面向使用者的中文更新介绍，随版本提交。GitHub Release 使用标签对应的这份正文，并自动附上完整变更对比链接。
 - 正式发行耗时目标为 5 分钟以内，以 GitHub Actions 收到版本标签触发工作流到 Release 可下载的时间为准。调整打包流程后按云端记录复核耗时。
-- 常规提交和发行默认执行无窗口检查。涉及桌面交互时，按改动范围运行对应的 Electron 测试；需要完整窗口回归时，在 GitHub Actions 手动启用 `full_regression`。
+- 涉及桌面交互时运行 `npm run test:desktop`，并按改动范围在真实原生窗口验证。像素对照使用[固定基线和原生捕获](rust/ui-reference/README.md)，不得用旧浏览器窗口截图代替候选。`full_regression` 仅扩展独立服务等检查，不证明桌面与旧版等价。
 - 所有发行打包入口必须在制作或汇总产物前完成 README 生成；生成失败应停止打包。Python 独立服务入口也应覆盖直接调用场景。
 - 打包成功后调用 `scripts/clean-artifacts.mjs` 中的清理规则，按版本号仅保留本地最新两个版本的发行产物和配套文件。合集确认文件和构建凭据一致后清理重复副本。构建临时目录在使用完成后移除，配置数据及未知文件保留。
 - 完成相关修改后运行 `npm run docs:update` 和 `npm run test:docs`；单独检查文档是否同步可运行 `npm run docs:check`。

@@ -45,23 +45,4 @@ method/URL 表单编辑只替换对应的 JSON 值，body 中的大整数、指�
 
 ## 多架构交付
 
-在具备 Node.js 24.11.0+、Python 3.10+ 的 Windows 构建机上：
-
-```powershell
-npm ci
-# 若 python 不在 PATH，可指定实际 Python 可执行文件：
-$env:DEVKIT_PYTHON = 'C:\path\to\python.exe'
-npm run bundle:all
-```
-
-顺序构建 Windows x64 NSIS、Linux amd64 deb、Linux ARM64 deb。Linux 可继续使用各自的 bundle 命令，CI 保持三个目标的原生 runner。合集目录 `artifacts/release-1.2.0/` 包含三份安装包、`SHA256SUMS` 和记录架构/体积/摘要的 `release.json`；各架构目录保留运行时报告。若任一目标失败，合集命令以非零退出，只有全部成功后才汇总。
-
-GitHub 提交旁的检查状态来自 `.github/workflows/build.yml`。公共检查在单个运行器执行一轮。版本标签会触发各平台打包和产物校验。需要完整的 Electron 窗口和平台回归时，手动运行工作流并启用 `full_regression`。Windows runner 的临时目录可能使用 `RUNNER~1` 等 8.3 别名，Nginx 测试夹具通过 `realpath` 与管理器的规范路径保持一致。未配置测试用 nginx 时，桌面回归仍覆盖编辑与无运行结果的操作区；设置 `DEVKIT_NGINX_TEST_EXECUTABLE` 可进一步验证真实运行及执行反馈。
-
-正式发行由 GitHub Actions 完成。推送与 `package.json` 一致的附注版本标签后，工作流汇总三份安装包和独立服务 ZIP，核对构建凭据和 SHA-256，再上传并公开 [GitHub Release](https://github.com/suyh1/DevKit/releases)。Windows NSIS 构建继续使用 `publish: 'never'`，发布凭据仅提供给 Actions 的发布任务。
-
-发行耗时目标为 5 分钟以内，以 Actions 的版本标签触发时间和 Release 公开时间核对。
-
-若下载暂时失败，可完成相应的独立打包命令后执行 `node scripts/package-all.mjs --collect-only` 汇总已生成的当前版本文件。该选项不重新编译，请先确认三个独立包均来自当前源码；任一文件缺失仍会报错。
-
-Windows 使用安装包或完整 `artifacts/desktop-runtime/DevKit-win32-x64/` 解压目录，不能单独拷贝 exe。Linux 包已包含 Chromium，无需系统 WebKitGTK；真实麒麟安装和启动仍需在目标机验证。参见 [麒麟离线安装](kylin-offline-install.md)。
+上文工具为原工作台设计与网页源码说明，不代表当前原生桌面已移植。四个平台的原生安装包分别在匹配主机上构建；`npm run bundle:host` 制作当前平台安装包，四份都准备好后再用 `npm run bundle:all` 汇总。Node 服务 ZIP 单独构建和部署。具体文件名、命令和验证条件见 [README](../README.md#开发与打包) 及[麒麟离线安装](kylin-offline-install.md)。

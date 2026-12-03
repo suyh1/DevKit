@@ -2,25 +2,29 @@
 
 基线为 3.1.2（`617a1cc`）。在该提交的 Git 源码快照运行 `rust-anything analyze . --lang ts --whole-app --json`，版本为 5.1.0。工具识别 226 个单元，其中 55 个 ready、28 个 caution、141 个 keep、2 个 blocked。keep 中包含应用界面，仍在本次改写范围内。工具把部分测试服务器识别为入口，运行时覆盖应以桌面主进程、工作台、共享门户、快传网页、独立服务、后台工作进程和 SSH 助手的实际调用路径为准。
 
-## 迁移顺序和验收
+## 当前入口及验收
 
 | 阶段 | 当前证据 | 完成条件 |
 | --- | --- | --- |
-| 原版行为 | 原版共享服务在隔离数据目录重放 69 个用例。Rust 处理符合条件的门户静态资源、未携带项目会话凭据的会话查询和未授权读取。69 个固定录制中，Rust 直接响应 46 个，23 个仍调用原版。另有 34 项对照覆盖实际页面资源、路径编码和登录后的会话，其中 27 项由 Rust 响应。 | 按迁移功能继续加入授权后读写、配置迁移、文件、桌面交互以及故障处理等对照。 |
-| 本机工具 | 原版已有 `hash`、`tools` 两个 Rust/Wasm crate。`hash` 已提供原生库入口，打包矩阵运行空文件和跨块二进制对照用例。 | 按单元录制原版、实现、对比、运行 gate；从实际入口验证输出。 |
-| 桌面与网页 | 正常工作台的 Worker 已接入 [Base64、URL 和 SHA 的 Rust/Wasm 内核](text-binding)，Unicode 转义使用 Rust 按 UTF-16 码元转换。Rust 判定总览与工具库的翻页手势，并为首页共享快捷入口生成[原版控件与 SVG](ui-home)。另有[原版窗口采集](ui-reference)以及[纯 Rust 渲染器实测](ui-render-check/README.md)。门户静态资源已有 Rust 处理路径，网页界面仍依赖原版。[宿主与离线分发](research/desktop.md)与[编辑器兼容性](research/tool-parity.md)列出其他依赖选择。 | 桌面、共享和快传入口保持操作行为，验证少量和大量数据、键盘、触控以及旧配置。 |
+| 原版行为 | 共享服务的 69 个固定录制全部通过，回退 0 次。补充的 47 项对照中，Rust 直接处理 37 项；另有 18 项文件类型、GET 和 HEAD 响应对照。已验证匿名写入遭拒后的磁盘和内存状态；真实登录会话仍依赖原版。[独立门户预览](app)可以在没有 Node 的环境中提供静态页面与匿名会话。 | 继续核验授权后读写、配置迁移、文件、桌面交互以及故障处理。 |
+| 原生桌面 | [native-workbench](native-workbench) 是唯一桌面入口。进制、Base64、URL、Unicode 四项直接运行 Rust；`npm run test:desktop` 检查原生控件。 | 按工具、视口和平台逐项验收；完整工作台、托盘及桌面共享功能未移植。 |
+| 网页源码及对照 | 保留的 TypeScript Worker 使用 [Rust/Wasm](text-binding)；首页组件、搜索等有[原版对照](ui-home)。原 `hash`、`tools` 模块以及 Blitz [静态渲染实验](ui-render-check/README.md)可独立验证。 | 网页代码、渲染实验不是桌面安装包。需区分单元对照、生产路径和真实窗口结果。 |
 | 独立服务与远端 | 原版已有 `ssh-agent` 的 Rust/Wasm 分派模块，独立服务宿主仍需要 Node.js 24+。[运行条件](research/remote-runtime.md) | 对照路由、权限、存储格式和后台进程生命周期，逐个平台验证免安装启动与升级。 |
-| 发行 | 分支 Actions 在四个平台生成沿用原版界面的对照包。手绘预览已退出工作流。 | Windows x64、Linux amd64、Linux ARM64、macOS ARM64 的成品在干净环境离线启动，通过等价验证后发布版本标签。 |
+| 发行 | 四个匹配主机构建原生安装包，安装/解包后运行 `--self-check`；`bundle:all` 只汇总带匹配凭据的成品。Node 服务 ZIP 另行制作。 | 检查各目标实际产物、离线图形启动与交互；矩阵配置本身不是成功记录。 |
 
 ## 首批单元
 
-总览手势、经纬度配置、Unicode 转义和匿名读取均已在实际入口与原版对照。分发桌面的宿主仍是 Electron，独立服务的宿主仍是 Node。
+工具排序曾接入网页工具库与全局搜索；进制转换另有原生桌面入口。服务公开资源清单由门户使用。在静态首页渲染实验中，识别框已恢复原版的 74px 高度和中文占位提示，见[宽窄屏实测](ui-render-check/README.md)；这不是原生桌面已提供总览的证据。
+
+总览手势、经纬度配置、Unicode 转义和匿名读取曾在相应网页或服务入口与原版对照。原生宿主现在取代 Electron；它不加载旧网页工作台。独立服务的宿主仍是 Node。
+
+[原生 Rust 桌面](native-workbench)支持进制单行输入、分段选项方向键、输入和结果区的最大化／还原，以及失败后查看上次结果。相同 Chromium 宿主之间的旧比较不再作为候选验收；独立 Rust 结果页仍需单独测量。[整窗像素报告与方法](ui-reference/README.md)
 
 [已确认的交付约定](DECISIONS.md)规定随包功能组件使用 Rust，远端使用已有的 SSH 和业务环境。
 
-经纬度配置验证、计算缓存签名以及剪贴板长度检查已有 Rust 实现。开发用 N-API 绑定负责和 TypeScript 原版对照。[单元测量结果](PORT_MAP.md)列出对应源码、导出和差异用例数。经纬度工作台、计算 Worker 和会话恢复通过 Wasm 调用已迁移的选项校验与缓存签名。桌面 VNC 与网页 VNC/RDP 的剪贴板面板、直接粘贴与网关超限提示已接入[随包 Rust/Wasm](clipboard-binding)。离线窗口验证使用本地发送端，覆盖中文、孤立代理项和编码上限。
+经纬度配置验证、计算缓存签名以及剪贴板长度检查已有 Rust 实现。开发用 N-API 绑定负责和 TypeScript 原版对照。[单元测量结果](PORT_MAP.md)列出对应源码、导出和差异用例数。网页 Worker 和会话恢复通过 Wasm 调用选项校验与缓存签名。保留的 VNC/RDP 网页代码使用 [Rust/Wasm 剪贴板校验](clipboard-binding)，历史离线窗口检查覆盖中文、孤立代理项和编码上限。当前原生桌面不提供 VNC 或 RDP 客户端。
 
-分析器将 `electron/`、`scripts/` 标为 blocked。两组均混合了运行时代码、构建工具或测试，需要拆开逐项检查。80 组依赖中，5 组有较完整的候选、3 组部分匹配、1 组无匹配、71 组待调查。下方勾选项表示单元级 Rust 对照通过。产品接入与离线发行进度记在上表。
+分析器在 **3.1.2 基线**将 `electron/`、`scripts/` 标为 blocked。以下目录名、分类及勾选保留当时的单元清单，不能用来定位当前启动文件。原统计 80 组依赖中，5 组有较完整候选、3 组部分匹配、1 组无匹配、71 组待调查。勾选项只表示单元对照；产品入口和发行范围以上表为准。
 
 ## 在隔离环境重放
 
@@ -209,7 +213,7 @@
 - [ ] `src/SftpSitePane.tsx` (keep)
 - [ ] `src/Sharing.tsx` (keep)
 - [ ] `src/ToolOptions.tsx` (keep)
-- [ ] `src/discovery.ts` (ready)
+- [x] `src/discovery.ts`（工具库与全局搜索共用 Rust 索引，2,223 组排序对照）
 - [ ] `src/file-digest.ts` (caution)
 - [ ] `src/lan-import.ts` (ready)
 - [ ] `src/tool-experience.ts` (ready)

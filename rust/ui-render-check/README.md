@@ -40,7 +40,7 @@ Windows 上以相同的系统字体、窗口尺寸、DPR 和主题，对照原�
 
 ## 依赖边界
 
-依赖由本目录的 Cargo.lock 锁定。采用 crates.io 的 Blitz 0.3.0-beta.6、Stylo 0.24、AnyRender 0.15、Vello CPU 0.19 和 `anyrender_tiny_skia` 0.1.1。后者使用 Rust 的 `tiny-skia` 0.12 软件栅格化。PNG/WebP 解码、WOFF 支持、中文分词及字体整形仍使用原有 Rust 依赖。平台字体发现依赖 Windows DirectWrite、macOS CoreText、Linux Fontconfig。Windows 本机默认 MSVC 开发构建的导入表另含系统 DLL、UCRT、VCRUNTIME140.dll。检查器不随 DevKit 成品分发。
+依赖由本目录的 Cargo.lock 锁定。Blitz 0.3.0-beta.6 固定到包含原生占位文字支持的 Git 提交，首次构建需要下载这份源码。其余绘制依赖为 Stylo 0.24、AnyRender 0.15、Vello CPU 0.19 和 `anyrender_tiny_skia` 0.1.1。后者使用 Rust 的 `tiny-skia` 0.12 软件栅格化。PNG/WebP 解码、WOFF 支持、中文分词及字体整形仍使用原有 Rust 依赖。平台字体发现依赖 Windows DirectWrite、macOS CoreText、Linux Fontconfig。Windows 本机默认 MSVC 开发构建的导入表另含系统 DLL、UCRT、VCRUNTIME140.dll。检查器不随 DevKit 成品分发。
 
 本次实测针对 Windows 离线静态首页。页面交互、输入法、辅助功能和另外三个发布目标仍需要各自的验证。
 
@@ -72,3 +72,20 @@ Windows 上以相同的系统字体、窗口尺寸、DPR 和主题，对照原�
 ```
 
 把样例另存为 HTML 后，按前述命令传入 `'#box' '#child'` 即可输出矩形。Electron 的容器宽度是 0px，子项宽度是 280px。临时修复中的容器依次量出 280、20、280、20px，直至 16 次的实验保护上限。Taffy 0.16.1 在样式定义中明确注明仍缺少尺寸与行内尺寸包含。这是布局算法的一部分，继续重排或增加迭代次数都不能提供 CSS 要求的隔离。此次实验未引入临时引擎补丁或变更产品依赖。[Taffy 的包含行为](https://github.com/DioxusLabs/taffy/blob/d0ab9cf7344d702d2d24774d31e5237bde989c14/src/style/mod.rs#L524-L536)
+
+## 实际文本框的占位提示与高度
+
+2026-12-01 在 Windows 上重新构建本次变更前后的检查器，用同一份原版 HTML 和原版 Electron 窗口 PNG 测量。两种宽度、两种主题下，Rust 首页识别框的高度均由 93.296875px 恢复为原版的 74px。中文提示使用控件自身的字体和 `::placeholder` 颜色绘制。输入时提示消失，清空后恢复。Blitz 的该项改动仍在上游评审，其公开测试报告中有三项 CSS 用例回退，分别涉及作用域、插槽和伪元素中的属性引用。[锁定的实现](https://github.com/open-pencil/blitz/commit/00653f3e3eafb0589fc00bb3b481f1bbc2a73245) · [上游测试结果](https://github.com/DioxusLabs/blitz/pull/1815)
+
+共享 TextArea 组件使用 `field-sizing: content`。当前 Stylo 的 Servo 构建尚不解析该属性。检查器在这些原版组件上读取实际编辑值或占位提示的已换行布局，将排版高度换算成 CSS 像素，由原样式继续决定边框、内边距、高度上下限和显式高度。测试覆盖普通 textarea 的 rows 尺寸、输入和清空时的可见像素、中文多行长值、DPR 2 下从宽到窄再恢复时的自动换行。[共享控件样式](../../shared/text-controls.css) · [Rust 实现](src/text_area.rs)
+
+| 窗口 | RGB 完全相同，前→后 | 明显色差，前→后 |
+| --- | ---: | ---: |
+| 1080×720 浅色 | 48.78%→48.26% | 9.66%→9.25% |
+| 1080×720 深色 | 43.88%→43.73% | 7.60%→8.32% |
+| 390×720 浅色 | 33.07%→31.28% | 25.39%→26.53% |
+| 390×720 深色 | 30.12%→28.28% | 22.33%→24.44% |
+
+原版宽屏文本框顶部位于 232.33px，Rust 为 242.23px。首页内容按剩余空间居中，控件变矮也会移动标题与卡片。窄屏时两版文本框的可用宽度不同，提示的自动折行位置随之不同。全窗像素验收仍未通过。
+
+同一构建也重新验证了上文的固有宽度示例。Rust 的 `inline-grid` 容器仍宽 280px，原版宽 0px。锁定的 Blitz 在容器尺寸查询时返回空值，Stylo 的 Servo 容器查询解析改动仍在评审，Taffy 0.16.1 仅实现布局与绘制包含。窄屏栏目仍需修复尺寸包含、查询匹配和重新布局。[Blitz 尺寸查询](https://github.com/open-pencil/blitz/blob/00653f3e3eafb0589fc00bb3b481f1bbc2a73245/packages/blitz-dom/src/stylo/dom.rs#L717-L724) · [Stylo 容器查询](https://github.com/servo/stylo/pull/351) · [Taffy 的实现范围](https://github.com/DioxusLabs/taffy/pull/1128)

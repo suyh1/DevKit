@@ -4,4 +4,4 @@ import { embeddedWasm } from './bytes';
 
 initSync({ module: embeddedWasm(binary) });
 export { transformText };
-export { transformUnicode } from './text.js';
+export { convertRadix, transformUnicode } from './text.js';

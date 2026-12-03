@@ -1,30 +1,12 @@
 #!/bin/sh
-set -u
-runtime=${1:-/opt/devkit}
-failed=0
-printf 'Architecture: %s\n' "$(dpkg --print-architecture)"
-printf 'glibc: %s\n' "$(getconf GNU_LIBC_VERSION)"
-if [ "$(dpkg --print-architecture)" != arm64 ]; then
-  echo 'ERROR: this package requires ARM64.'
-  failed=1
+# Read-only check on an ARM64 Debian-family machine after installing the native deb.
+set -eu
+test "$(dpkg --print-architecture)" = arm64 || { echo 'Linux ARM64 required' >&2; exit 1; }
+installed=$(dpkg-query -W -f='${Status} ${Architecture} ${Version}' devkit)
+case "$installed" in 'install ok installed arm64 '*) ;; *) echo "Unexpected devkit status: $installed" >&2; exit 1;; esac
+if dpkg-query -L devkit | grep -E 'app\.asar|chrome-sandbox|chrome_crashpad_handler' >/dev/null; then
+  echo 'Legacy desktop package installed; refusing to launch it.' >&2; exit 1
 fi
-if [ ! -f "$runtime/devkit" ]; then
-  echo "ERROR: runtime not found under $runtime"
-  exit 1
-fi
-for binary in "$runtime/devkit" "$runtime/chrome_crashpad_handler" "$runtime"/*.so; do
-  [ -f "$binary" ] || continue
-  result=$(ldd "$binary" 2>&1)
-  if printf '%s\n' "$result" | grep -E 'not found|version .* not found' >/dev/null; then
-    printf '\nERROR: %s\n%s\n' "$binary" "$result"
-    failed=1
-  fi
-done
-if [ ! -u "$runtime/chrome-sandbox" ]; then
-  echo 'ERROR: Chromium sandbox helper is missing its packaged setuid permission. Reinstall the original deb; do not use --no-sandbox.'
-  failed=1
-fi
-if [ "$failed" -eq 0 ]; then
-  echo 'Base library checks passed. Next launch devkit as your normal desktop user.'
-fi
-exit "$failed"
+test -x /usr/bin/devkit
+printf 'Installed: %s; %s\n' "$installed" "$(getconf GNU_LIBC_VERSION)"
+/usr/bin/devkit --self-check

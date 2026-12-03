@@ -2,3 +2,7 @@
 src/geo-config.ts text eol=lf
 src/clipboard-formats.ts text eol=lf
 rust/**/cases.jsonl text eol=lf
+# Support running the Unix launchers with Git Bash from a Windows checkout, too.
+start-preview-linux.sh text eol=lf
+start-preview-mac.command text eol=lf
+scripts/preview-unix.sh text eol=lf

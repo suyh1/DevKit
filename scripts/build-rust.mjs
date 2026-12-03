@@ -18,6 +18,7 @@ try {
     ['devkit_clipboard_binding', 'src/wasm', 'clipboard', true],
     ['devkit_geo_binding', 'src/wasm', 'geo', true],
     ['devkit_ssh_agent', 'server', 'ssh-agent-core', false],
+    ['devkit_browser_assets', 'server', 'browser-assets-core', false],
   ]) {
     const out = path.join(root, folder);
     await mkdir(out, { recursive: true });

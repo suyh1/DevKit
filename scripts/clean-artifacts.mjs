@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from './desktop-files.mjs';
+import { releaseTargets, validateIdentity } from './release-integrity.mjs';
 
 const versionPattern = '(\\d+\\.\\d+\\.\\d+(?:-[\\da-zA-Z.-]+)?)';
 const releasePattern = new RegExp(`^release-${versionPattern}$`);
@@ -161,9 +162,24 @@ export async function cleanArtifacts({ directory = root, includeWork = false, de
       }
     } else if ((deleted.size || remaining.length > 1) && !dryRun) {
       const hashes = [];
-      for (const file of remaining) hashes.push(`${await digest(path.join(target.filename, file.name))}  ${file.name}`);
+      // Older same-directory installers can predate the native cutover. Keep
+      // users' retained files, but don't add unreceipted/legacy builds to the
+      // checksum index produced after packaging a native installer.
+      for (const file of remaining) {
+        const version = packageVersion(target.folder, file.name);
+        try {
+          const expected = releaseTargets(version).find(t => t.folder === target.folder && t.name === file.name);
+          if (!expected || !target.files.some(f => f.isFile() && f.name === `${file.name}.build.json`)) continue;
+          const receipt = JSON.parse(await readFile(path.join(target.filename, `${file.name}.build.json`)));
+          validateIdentity(receipt, expected, version, await readFile(path.join(target.filename, file.name)), receipt.buildSha256);
+          hashes.push(`${receipt.sha256}  ${file.name}`);
+        } catch (error) {
+          if (error.code) throw error;
+          console.warn(`Not indexing old or invalid desktop receipt: ${file.name}`);
+        }
+      }
       const checksums = path.join(target.filename, 'SHA256SUMS');
-      if (!target.files.some(file => file.name === 'SHA256SUMS' && !file.isFile())) await writeFile(checksums, `${hashes.join('\n')}\n`);
+      if (!target.files.some(file => file.name === 'SHA256SUMS' && !file.isFile())) await writeFile(checksums, hashes.length ? `${hashes.join('\n')}\n` : '');
     }
   }
 

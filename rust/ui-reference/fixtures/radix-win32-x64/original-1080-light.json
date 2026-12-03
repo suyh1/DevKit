@@ -1,0 +1,133 @@
+{
+  "source": {
+    "kind": "baseline",
+    "revision": "617a1cc00e2e55df90928993c3e7333c575fe8ce",
+    "source": "git-archive",
+    "sourceVersion": "3.1.2",
+    "displayVersion": "3.1.3-rust.2",
+    "lockSha256": "f31cb825c5e8997a240190fe6b07f025c83ccd3a960a981851912c1eca1fe370",
+    "mainSha256": "aa9fcbeacd0c12fcd2b46941afc4d3af73d63db6967579ea778b4255d3033140",
+    "preloadSha256": "dce9d191d4a8551607580fc1cf0eac92979985a86b3a6b26d9942eaedd569c54",
+    "overviewSha256": "9d65747bd53f7dd6870016944ddb3be37f7581733e95736ad8921e90a5e39d6d"
+  },
+  "input": "-0x20000000000001",
+  "output": "-9007199254740993",
+  "elements": [
+    {
+      "selector": ".field-from",
+      "index": 0,
+      "rect": {
+        "x": 268,
+        "y": 231,
+        "width": 236.5,
+        "height": 62,
+        "top": 231,
+        "right": 504.5,
+        "bottom": 293,
+        "left": 268
+      },
+      "text": "输入进制二进制八进制十进制十六进制",
+      "fonts": [
+        {
+          "familyName": "Microsoft YaHei UI",
+          "glyphCount": 4,
+          "isCustomFont": false,
+          "postScriptName": "MicrosoftYaHeiUI"
+        }
+      ]
+    },
+    {
+      "selector": ".field-to",
+      "index": 0,
+      "rect": {
+        "x": 522.5,
+        "y": 231,
+        "width": 236.5,
+        "height": 62,
+        "top": 231,
+        "right": 759,
+        "bottom": 293,
+        "left": 522.5
+      },
+      "text": "输出进制二进制八进制十进制十六进制",
+      "fonts": [
+        {
+          "familyName": "Microsoft YaHei UI",
+          "glyphCount": 4,
+          "isCustomFont": false,
+          "postScriptName": "MicrosoftYaHeiUI"
+        }
+      ]
+    },
+    {
+      "selector": ".task-status",
+      "index": 0,
+      "rect": {
+        "x": 248,
+        "y": 144,
+        "width": 117.6875,
+        "height": 21,
+        "top": 144,
+        "right": 365.6875,
+        "bottom": 165,
+        "left": 248
+      },
+      "text": "已完成 · <1 ms",
+      "fonts": [
+        {
+          "familyName": "Microsoft YaHei UI",
+          "glyphCount": 11,
+          "isCustomFont": false,
+          "postScriptName": "MicrosoftYaHeiUI-Bold"
+        }
+      ]
+    },
+    {
+      "selector": ".number-result code",
+      "index": 0,
+      "rect": {
+        "x": 273,
+        "y": 624,
+        "width": 740,
+        "height": 57.59375,
+        "top": 624,
+        "right": 1013,
+        "bottom": 681.59375,
+        "left": 273
+      },
+      "text": "-9007199254740993",
+      "fonts": [
+        {
+          "familyName": "Cascadia Mono",
+          "glyphCount": 17,
+          "isCustomFont": false,
+          "postScriptName": "CascadiaMonoRoman"
+        }
+      ]
+    }
+  ],
+  "viewport": {
+    "width": 1080,
+    "height": 720,
+    "dpr": 1
+  },
+  "theme": "light",
+  "initialPaint": {
+    "changedPixels": 0,
+    "pixelsAbove8": 0,
+    "pixels": 777600,
+    "maxChannelDelta": 0,
+    "meanMaxChannelDelta": 0
+  },
+  "paintBackend": {
+    "rasterization": "disabled_software",
+    "gpu_compositing": "disabled_software"
+  },
+  "versions": {
+    "electron": "45.0.0",
+    "chromium": "156.0.8078.48",
+    "platform": "win32",
+    "arch": "x64"
+  },
+  "pngSha256": "8017aee026f650d260a9860136969425a7c3b961e7e0c9fa8866395a58503dc3"
+}
