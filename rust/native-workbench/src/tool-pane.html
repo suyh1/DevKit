@@ -1,7 +1,9 @@
 <div class="workspace task-pane text-workspace-shell" id="tool-pane" role="tabpanel" aria-labelledby="tab-{id}">
   <div class="page-heading workspace-banner">
-    <span class="tool-icon page-icon" aria-hidden="true">{icon}</span>
+    <span class="tool-icon page-icon category-{cat_key}" aria-hidden="true">{icon}</span>
     <div class="page-title"><h1>{name}</h1></div>
+    <button id="new-task" data-action="new-task" class="secondary-button" title="新建同类独立任务">{copy_plus}<span>新任务</span></button>
+    <button id="toggle-favorite" data-action="toggle-favorite" class="icon-button{fav_class}" title="收藏工具" aria-label="{fav_label}" aria-pressed="{is_fav}">{star}</button>
   </div>
   <div class="text-workbench workflow-{workflow}" data-tool="{id}">
     {toolbar}
@@ -9,12 +11,13 @@
     <div class="editors experience-layout"{focus}>
       <section class="editor-card input-card"{input_inert}>
         <div class="editor-title">
-          <div class="editor-label"><span class="panel-dot"></span><strong>{label}</strong></div>
-          <div class="editor-actions"><button id="clear" class="icon-button" data-action="clear" aria-label="清空输入" title="清空输入（可撤销）">{clear}</button>{input_maximize}</div>
+          <div class="editor-label"><span class="panel-dot"></span><strong>{label}</strong>{input_lang}</div>
+          <div class="editor-actions"><button id="upload-input" class="icon-button" data-action="upload-input" aria-label="导入文本文件" title="导入文本文件">{upload}</button><button id="paste-input" class="icon-button" data-action="paste-input" aria-label="粘贴输入内容" title="粘贴">{paste}</button><button id="clear" class="icon-button" data-action="clear" aria-label="清空输入" title="清空输入（可撤销）">{clear}</button>{input_maximize}</div>
         </div>
         {body}
         <div class="editor-footer"><span id="input-count">{count}</span><div>{undo}<button id="sample" data-action="sample">{sample_icon}示例</button></div></div>
       </section>
+      {extra_input_card}
       <section class="editor-card output-card" id="output-card" data-result-state="{status}"{output_inert}>{output}</section>
     </div>
   </div>

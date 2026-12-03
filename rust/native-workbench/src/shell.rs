@@ -1,62 +1,48 @@
-//! Navigation state is independent of editor drafts. One task per native tool;
-//! dismissing its tab leaves input, parameters, result and undo state intact.
+//! Navigation state is independent of editor drafts.
+//! Preserves original App.tsx & CategoryNavigation.tsx DOM structure and classes.
 use super::{
     Status, Workbench,
-    catalog::{self, TOOLS},
+    catalog::{self, CATEGORIES, TOOLS},
+    views,
 };
+use crate::icons;
 use std::fmt::Write;
 
+pub(super) const MAX_TASKS: usize = 12;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Library {
-    All,
-    Open,
-    Codecs,
-    Numbers,
-}
-
-impl Library {
-    fn category(tool: &str) -> Self {
-        if tool == "radix" {
-            Self::Numbers
-        } else {
-            Self::Codecs
-        }
-    }
-
-    fn key(self) -> &'static str {
-        match self {
-            Self::All => "all",
-            Self::Open => "tasks",
-            Self::Codecs => "encode",
-            Self::Numbers => "utility",
-        }
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Self::All => "全部工具",
-            Self::Open => "已打开的任务",
-            Self::Codecs => "编码与解析",
-            Self::Numbers => "时间与数值",
-        }
-    }
-
-    fn contains(self, nav: &Navigation, index: usize) -> bool {
-        match self {
-            Self::All => true,
-            Self::Open => nav.tasks.contains(&index),
-            category => Self::category(TOOLS[index].id) == category,
-        }
-    }
+pub(super) enum Page {
+    Task,
+    Home,
+    Favorites,
+    Recent,
+    Settings,
+    Shared(&'static str),
 }
 
 pub(super) struct Navigation {
-    narrow: bool,
-    rail: bool,
-    drawer: bool,
-    library: Option<Library>,
-    tasks: Vec<usize>,
-    drawer_trigger: &'static str,
+    pub narrow: bool,
+    pub rail: bool,
+    pub drawer: bool,
+    pub page: Page,
+    pub library: Option<&'static str>,
+    pub tasks: Vec<usize>,
+    pub favorites: Vec<String>,
+    pub recent: Vec<String>,
+    pub drawer_trigger: &'static str,
+    pub search_open: bool,
+    pub search_query: String,
+    pub search_index: usize,
+    pub smart_input: String,
+    pub overview_library: bool,
+    pub library_query: String,
+    pub library_category: &'static str,
+    pub library_grid: bool,
+    pub theme_pref: &'static str,
+    pub theme_style: &'static str,
+    pub density: &'static str,
+    pub display_mode: &'static str,
+    pub font_size: u8,
 }
 
 impl Default for Navigation {
@@ -65,9 +51,25 @@ impl Default for Navigation {
             narrow: false,
             rail: false,
             drawer: false,
+            page: Page::Task,
             library: None,
             tasks: vec![0],
+            favorites: vec!["json".into(), "timestamp".into()],
+            recent: vec!["radix".into()],
             drawer_trigger: "sidebar-toggle",
+            search_open: false,
+            search_query: String::new(),
+            search_index: 0,
+            smart_input: String::new(),
+            overview_library: false,
+            library_query: String::new(),
+            library_category: "all",
+            library_grid: false,
+            theme_pref: "system",
+            theme_style: "default",
+            density: "comfortable",
+            display_mode: "normal",
+            font_size: 14,
         }
     }
 }
@@ -77,13 +79,26 @@ impl Navigation {
         if self.narrow { self.drawer } else { !self.rail }
     }
 
-    fn show(&mut self, library: Option<Library>) {
+    fn show_library(&mut self, key: Option<&'static str>) {
         if self.narrow {
             self.drawer = true;
         } else {
             self.rail = false;
         }
-        self.library = library;
+        self.library = key;
+    }
+
+    pub(super) fn record_recent(&mut self, id: &str) {
+        self.recent.retain(|item| item != id);
+        self.recent.insert(0, id.to_owned());
+    }
+
+    pub(super) fn toggle_favorite(&mut self, id: &str) {
+        if let Some(pos) = self.favorites.iter().position(|item| item == id) {
+            self.favorites.remove(pos);
+        } else {
+            self.favorites.push(id.to_owned());
+        }
     }
 
     // None => not a navigation action. Some(false) => recognized but no-op.
@@ -99,29 +114,153 @@ impl Navigation {
                 self.library = None;
             }
             "sidebar-close" => {
-                if !self.drawer {
+                if !self.drawer && self.library.is_none() && !self.search_open {
                     return Some(false);
                 }
                 self.drawer = false;
                 self.library = None;
+                self.search_open = false;
+            }
+            "panel-close" => {
+                if self.library.is_none() {
+                    return Some(false);
+                }
+                self.library = None;
+            }
+            "open-search" => {
+                self.search_open = !self.search_open;
+                self.search_index = 0;
+                self.library = None;
+                if self.narrow {
+                    self.drawer = false;
+                }
+            }
+            "close-search" => {
+                if !self.search_open {
+                    return Some(false);
+                }
+                self.search_open = false;
             }
             "open-tools" => {
                 self.drawer_trigger = "open-tools";
-                self.show(Some(Library::All));
+                self.search_open = false;
+                let next = if self.library == Some("all") && !self.narrow {
+                    None
+                } else {
+                    Some("all")
+                };
+                self.show_library(next);
             }
             "open-categories" => {
                 self.drawer_trigger = "open-categories";
-                self.show(None);
+                self.show_library(None);
             }
-            "nav-all" => self.show(Some(Library::All)),
-            "nav-tasks" => self.show(Some(Library::Open)),
-            "category-encode" | "category-utility" => {
-                let group = if action == "category-encode" {
-                    Library::Codecs
-                } else {
-                    Library::Numbers
+            "nav-home" => {
+                self.page = Page::Home;
+                self.overview_library = false;
+                self.library = None;
+                self.drawer = false;
+            }
+            "nav-favorites" => {
+                self.page = Page::Favorites;
+                self.library = None;
+                self.drawer = false;
+            }
+            "nav-recent" => {
+                self.page = Page::Recent;
+                self.library = None;
+                self.drawer = false;
+            }
+            "nav-settings" => {
+                self.page = Page::Settings;
+                self.library = None;
+                self.drawer = false;
+            }
+            "overview-library" => {
+                self.page = Page::Home;
+                self.overview_library = true;
+            }
+            "overview-launch" => {
+                self.page = Page::Home;
+                self.overview_library = false;
+            }
+            "library-view-grid" => self.library_grid = true,
+            "library-view-list" => self.library_grid = false,
+            "libcat-all" => {
+                self.library_category = "all";
+                self.library_query.clear();
+            }
+            "set-theme-system" => self.theme_pref = "system",
+            "set-theme-light" => self.theme_pref = "light",
+            "set-theme-dark" => self.theme_pref = "dark",
+            "set-density-comfortable" => self.density = "comfortable",
+            "set-density-compact" => self.density = "compact",
+            "set-mode-normal" => self.display_mode = "normal",
+            "set-mode-performance" => self.display_mode = "performance",
+            "font-dec" => {
+                if self.font_size <= 12 {
+                    return Some(false);
+                }
+                self.font_size -= 1;
+            }
+            "font-inc" => {
+                if self.font_size >= 18 {
+                    return Some(false);
+                }
+                self.font_size += 1;
+            }
+            "nav-all" => self.show_library(Some("all")),
+            "nav-tasks" => self.show_library(Some("tasks")),
+            "toggle-favorite" => {
+                let id = TOOLS[*active].id;
+                self.toggle_favorite(id);
+            }
+            "category-shared" => {
+                let next = (self.library != Some("shared")).then_some("shared");
+                self.show_library(next);
+            }
+            other if other.starts_with("shared-") => {
+                let id = &other["shared-".len()..];
+                let Some(meta) = crate::shared_views::find_module(id) else {
+                    return None;
                 };
-                self.show((self.library != Some(group)).then_some(group));
+                self.page = Page::Shared(meta.id);
+                self.library = None;
+                self.drawer = false;
+                self.search_open = false;
+            }
+            other if other.starts_with("set-style-") => {
+                let style = &other["set-style-".len()..];
+                let known = [
+                    "default", "minimal", "organic", "editorial", "brutalist", "soft", "glass",
+                    "gradient", "retro", "nord", "cyber", "sunset",
+                ];
+                let Some(&matched) = known.iter().find(|&&k| k == style) else {
+                    return Some(false);
+                };
+                self.theme_style = matched;
+            }
+            other if other.starts_with("libcat-") => {
+                let key = &other["libcat-".len()..];
+                let Some(cat) = CATEGORIES.iter().find(|c| c.key == key) else {
+                    return Some(false);
+                };
+                self.library_category = cat.key;
+            }
+            other if other.starts_with("fav-") => {
+                let id = &other["fav-".len()..];
+                if !TOOLS.iter().any(|t| t.id == id) {
+                    return Some(false);
+                }
+                self.toggle_favorite(id);
+            }
+            other if other.starts_with("category-") => {
+                let key = &other["category-".len()..];
+                let Some(cat) = CATEGORIES.iter().find(|c| c.key == key) else {
+                    return Some(false);
+                };
+                let next = (self.library != Some(cat.key)).then_some(cat.key);
+                self.show_library(next);
             }
             _ => {
                 let (verb, name) = action.split_once('-')?;
@@ -147,12 +286,20 @@ impl Navigation {
                         if verb == "tab" {
                             return Some(false);
                         }
-                        self.tasks.push(index);
+                        if self.tasks.len() < MAX_TASKS {
+                            self.tasks.push(index);
+                        } else {
+                            self.tasks.remove(0);
+                            self.tasks.push(index);
+                        }
                     }
                     *active = index;
+                    self.page = Page::Task;
+                    self.record_recent(TOOLS[index].id);
                 }
                 self.drawer = false;
                 self.library = None;
+                self.search_open = false;
             }
         }
         Some(true)
@@ -176,15 +323,75 @@ impl Workbench {
         self.nav.drawer
     }
 
+    pub fn search_open(&self) -> bool {
+        self.nav.search_open
+    }
+
+    pub fn theme_override(&self) -> Option<&'static str> {
+        match self.nav.theme_pref {
+            "light" => Some("light"),
+            "dark" => Some("dark"),
+            _ => None,
+        }
+    }
+
+    pub fn theme_style(&self) -> &'static str {
+        self.nav.theme_style
+    }
+
+    pub fn display_mode(&self) -> &'static str {
+        self.nav.display_mode
+    }
+
+    pub fn set_search_query(&mut self, query: String) {
+        self.nav.search_query = query;
+        self.nav.search_index = 0;
+    }
+
+    pub fn set_library_query(&mut self, query: String) {
+        self.nav.library_query = query;
+    }
+
+    pub fn set_smart_input(&mut self, input: String) {
+        self.nav.smart_input = input;
+    }
+
+    pub fn step_search_selection(&mut self, delta: isize) -> Option<&'static str> {
+        let matches = views::rank_tools(&self.nav.search_query, &self.nav.favorites, &self.nav.recent);
+        if matches.is_empty() {
+            return None;
+        }
+        let len = matches.len().min(24) as isize;
+        let next = (self.nav.search_index as isize + delta).rem_euclid(len) as usize;
+        self.nav.search_index = next;
+        Some(TOOLS[matches[next]].id)
+    }
+
+    pub fn selected_search_tool(&self) -> Option<&'static str> {
+        let matches = views::rank_tools(&self.nav.search_query, &self.nav.favorites, &self.nav.recent);
+        let idx = *matches.get(self.nav.search_index.min(matches.len().saturating_sub(1)))?;
+        Some(TOOLS[idx].id)
+    }
+
     /// Preferred focus after native DOM replacement; return IDs without '#'.
     pub fn shell_focus(&self, action: &str) -> Option<String> {
         let id = match action {
             "sidebar-close" => self.nav.drawer_trigger,
             "sidebar-toggle" if self.drawer_open() => "sidebar-close",
             "open-categories" => "category-encode",
-            "open-tools" | "nav-all" | "nav-tasks" | "category-encode" | "category-utility" => {
+            "open-search" if self.nav.search_open => "command-search-input",
+            "close-search" => "open-search",
+            "open-tools" | "nav-all" | "nav-tasks" => {
                 let group = self.nav.library?;
-                let index = (0..TOOLS.len()).find(|&i| group.contains(&self.nav, i))?;
+                let index = (0..TOOLS.len()).find(|&i| matches_library(&self.nav, group, i))?;
+                return Some(format!("tool-{}", TOOLS[index].id));
+            }
+            other if other.starts_with("category-") => {
+                let group = self.nav.library?;
+                if group == "shared" {
+                    return Some("shared-projects".to_owned());
+                }
+                let index = (0..TOOLS.len()).find(|&i| matches_library(&self.nav, group, i))?;
                 return Some(format!("tool-{}", TOOLS[index].id));
             }
             other
@@ -198,6 +405,368 @@ impl Workbench {
         };
         Some(id.to_owned())
     }
+}
+
+fn matches_library(nav: &Navigation, group: &str, index: usize) -> bool {
+    match group {
+        "all" => true,
+        "tasks" => nav.tasks.contains(&index),
+        cat_key => TOOLS[index].category_key == cat_key,
+    }
+}
+
+fn library_label(group: &str) -> &'static str {
+    match group {
+        "all" => "全部工具",
+        "tasks" => "已打开的任务",
+        "shared" => "共享栏目",
+        key => CATEGORIES
+            .iter()
+            .find(|c| c.key == key)
+            .map(|c| c.name)
+            .unwrap_or("工具列表"),
+    }
+}
+
+fn workspace_nav(state: &Workbench) -> String {
+    let nav = &state.nav;
+    if nav.narrow && !nav.drawer {
+        return String::new();
+    }
+    let items: [(Page, &str, &str, &str, Option<usize>); 3] = [
+        (Page::Home, "nav-home", "工作台", "grid", None),
+        (
+            Page::Favorites,
+            "nav-favorites",
+            "我的收藏",
+            "star",
+            Some(nav.favorites.len()),
+        ),
+        (
+            Page::Recent,
+            "nav-recent",
+            "最近使用",
+            "clock",
+            Some(nav.recent.len()),
+        ),
+    ];
+    let mut html = String::from(r#"<div class="sidebar-workspace">"#);
+    for (page, id, label, glyph, count) in items {
+        let active = nav.page == page;
+        let _ = write!(
+            html,
+            r#"<button class="nav-item{}" id="{id}" data-action="{id}"{} title="{label}">{}<span>{label}</span>"#,
+            if active { " active" } else { "" },
+            if active { r#" aria-current="page""# } else { "" },
+            icons::svg(glyph, 17)
+        );
+        if let Some(n) = count {
+            let _ = write!(html, "<small>{n}</small>");
+        }
+        html.push_str("</button>");
+    }
+    html.push_str("</div>");
+    html
+}
+
+fn navigation(state: &Workbench) -> String {
+    let nav = &state.nav;
+    if nav.narrow && !nav.drawer {
+        return String::new();
+    }
+    let active_cat = if nav.page == Page::Task {
+        Some(TOOLS[state.active].category_key)
+    } else {
+        None
+    };
+    let open_key = nav.library;
+    let shared_open = open_key == Some("shared");
+    let mut html = format!(
+        r#"<div class="category-navigation{}">"#,
+        if open_key.is_some() {
+            " has-open-category"
+        } else {
+            ""
+        }
+    );
+    let _ = write!(
+        html,
+        r#"<button class="nav-item shared-sidebar-trigger{}" id="category-shared" data-action="category-shared" title="共享栏目" aria-label="共享栏目" aria-expanded="{shared_open}">{}<span class="shared-trigger-label">共享栏目</span><small class="shared-trigger-count">23</small>{}</button>"#,
+        if shared_open { " active" } else { "" },
+        icons::svg("globe", 17),
+        icons::svg_class("chevron-right", 14, "category-trigger-arrow")
+    );
+    let _ = write!(
+        html,
+        r#"<div class="nav-caption"><span>按任务分类</span><small>{} 个分组</small></div><nav id="category-list" class="category-list" aria-label="工具分类"{}>"#,
+        CATEGORIES.len(),
+        if nav.narrow && open_key.is_some() {
+            " hidden"
+        } else {
+            ""
+        }
+    );
+    for cat in &CATEGORIES {
+        let is_current = active_cat == Some(cat.key);
+        let is_open = open_key == Some(cat.key);
+        let _ = write!(
+            html,
+            r#"<button class="category-trigger{}{}" data-category="{key}" id="category-{key}" data-action="category-{key}" aria-label="{name}，{count} 个工具" title="{name}" aria-expanded="{is_open}"><span class="category-trigger-icon category-{key}">{glyph}</span><span class="category-trigger-name">{name}</span><small>{count}</small>{arrow}</button>"#,
+            if is_current { " current-category" } else { "" },
+            if is_open { " is-open" } else { "" },
+            key = cat.key,
+            name = cat.name,
+            count = cat.catalog_count,
+            glyph = icons::svg(cat.icon, 17),
+            arrow = icons::svg_class("chevron-right", 14, "category-trigger-arrow"),
+        );
+    }
+    html.push_str("</nav><div id=\"sidebar-scrollbar\" class=\"native-scrollbar\" aria-hidden=\"true\" hidden><i id=\"sidebar-scrollbar-thumb\"></i></div>");
+    if let Some(group) = open_key {
+        let panel_class = if nav.narrow {
+            "category-panel category-panel-inline native-library"
+        } else {
+            "category-panel native-popover native-library"
+        };
+        let label = library_label(group);
+        let desc = CATEGORIES
+            .iter()
+            .find(|c| c.key == group)
+            .map(|c| format!("<p>{}</p>", c.description))
+            .unwrap_or_default();
+        let _ = write!(
+            html,
+            r#"<section class="{panel_class}" aria-label="{label}"><header class="category-panel-heading"><div><h2>{label}</h2>{desc}</div><button id="panel-close" data-action="panel-close" class="icon-button" aria-label="关闭面板">{}</button></header><div class="category-tool-list">"#,
+            icons::svg("close", 16)
+        );
+        let mut count = 0usize;
+        if group == "shared" {
+            for grp in crate::shared_views::SHARED_GROUPS {
+                let _ = write!(html, r#"<div class="shared-group-title">{grp}</div>"#);
+                for module in crate::shared_views::SHARED_MODULES
+                    .iter()
+                    .filter(|m| m.group == grp)
+                {
+                    count += 1;
+                    let active = nav.page == Page::Shared(module.id);
+                    let _ = write!(
+                        html,
+                        r#"<div class="category-tool-row"><button id="shared-{id}" data-action="shared-{id}" class="category-tool{selected}"{current}><span class="tool-icon category-code">{glyph}</span><span class="category-tool-copy"><strong>{name}</strong><small>{desc}</small></span></button></div>"#,
+                        id = module.id,
+                        selected = if active { " active" } else { "" },
+                        current = if active { r#" aria-current="page""# } else { "" },
+                        glyph = icons::svg(module.icon, 16),
+                        name = module.name,
+                        desc = module.description,
+                    );
+                }
+            }
+        } else {
+            for (index, tool) in TOOLS
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| matches_library(nav, group, *i))
+            {
+                count += 1;
+                let active = nav.page == Page::Task && index == state.active;
+                let _ = write!(
+                    html,
+                    r#"<div class="category-tool-row"><button id="tool-{id}" data-action="tool-{id}" class="category-tool{selected}"{current}><span class="tool-icon category-{key}">{glyph}</span><span class="category-tool-copy"><strong>{name}</strong><small>{hint}</small></span></button></div>"#,
+                    id = tool.id,
+                    selected = if active { " active" } else { "" },
+                    current = if active {
+                        r#" aria-current="page""#
+                    } else {
+                        ""
+                    },
+                    key = tool.category_key,
+                    glyph = catalog::icon(tool.id, 16),
+                    name = tool.name,
+                    hint = tool.hint
+                );
+            }
+        }
+        if count == 0 {
+            html.push_str(r#"<p class="category-filter-empty">当前分组工具正在迁移至原生 Rust 工作台。</p>"#);
+        }
+        html.push_str("</div></section>");
+    }
+    html.push_str("</div>");
+    html
+}
+
+fn tabs(state: &Workbench) -> String {
+    let mut html = String::new();
+    for &index in &state.nav.tasks {
+        let tool = &TOOLS[index];
+        let selected = state.nav.page == Page::Task && index == state.active;
+        let dot = match state.drafts[index].status {
+            Status::Success => "success",
+            Status::Error(_) => "error",
+            Status::Stale => "stale",
+            Status::Idle if !state.drafts[index].input.is_empty() => "stale",
+            Status::Idle => "idle",
+        };
+        let dot_markup = match dot {
+            "success" => r#"<i class="tab-state-success" title="已完成" aria-hidden="true"></i>"#,
+            "error" => r#"<i class="tab-state-error" title="处理失败" aria-hidden="true"></i>"#,
+            "stale" => r#"<i class="tab-state-stale" title="未更新的输入" aria-hidden="true"></i>"#,
+            _ => r#"<i aria-hidden="true"></i>"#,
+        };
+        let _ = write!(
+            html,
+            r#"<div class="task-tab{}"{active_id} data-status="{dot}"><button role="tab" id="tab-{id}" data-action="tab-{id}" aria-controls="tool-pane" aria-selected="{selected}">{icon}<span>{name}</span>{dot_markup}</button><button id="dismiss-{id}" data-action="dismiss-{id}" class="tab-close" aria-label="关闭{name}任务" title="关闭任务">{close}</button></div>"#,
+            if selected { " selected" } else { "" },
+            id = tool.id,
+            name = tool.name,
+            icon = catalog::icon(tool.id, 14),
+            active_id = if selected {
+                r#" id="active-task-tab""#
+            } else {
+                ""
+            },
+            close = icons::svg("close", 12)
+        );
+    }
+    html
+}
+
+pub(super) fn render(state: &Workbench, pane: &str) -> String {
+    let nav = &state.nav;
+    let expanded = nav.expanded();
+    let search_shortcut = if cfg!(target_os = "macos") {
+        "⌘ K"
+    } else {
+        "Ctrl K"
+    };
+    let shortcut = if cfg!(target_os = "macos") {
+        "⌘ ↵"
+    } else {
+        "Ctrl ↵"
+    };
+    let brand_inner = format!(
+        r#"<button class="brand" id="nav-brand" data-action="nav-home" title="工作台总览"><span class="brand-mark">{}</span><span class="brand-word"><strong>DevKit<span>.</span></strong><small>本地开发工作台</small></span></button>"#,
+        icons::svg("brand", 22)
+    );
+    let brand = if nav.drawer {
+        format!(
+            r#"<div class="native-brand-row">{brand_inner}<button id="sidebar-close" data-action="sidebar-close" class="icon-button" aria-label="关闭工具导航" title="关闭工具导航">{}</button></div>"#,
+            icons::svg("close", 18)
+        )
+    } else {
+        brand_inner
+    };
+    let narrow_search = if nav.narrow && nav.drawer {
+        format!(
+            r#"<button class="sidebar-search" id="sidebar-search" data-action="open-search" aria-label="打开工具搜索">{}<span>搜索工具或用途</span><kbd>{search_shortcut}</kbd></button>"#,
+            icons::svg("search", 15)
+        )
+    } else {
+        String::new()
+    };
+    let breadcrumb = match nav.page {
+        Page::Task => TOOLS[state.active].category().name,
+        Page::Home => "总览",
+        Page::Favorites => "我的收藏",
+        Page::Recent => "最近使用",
+        Page::Settings => "偏好设置",
+        Page::Shared(id) => crate::shared_views::find_module(id)
+            .map(|m| m.name)
+            .unwrap_or("共享栏目"),
+    };
+    let task_strip = if nav.tasks.is_empty() {
+        String::new()
+    } else {
+        format!(
+            r#"<div class="task-strip"><button id="open-categories" data-action="open-categories" class="home-tab{}" aria-label="工作台总览" title="工作台总览">{}</button><div class="task-tabs" role="tablist" aria-label="已打开的任务">{}</div><div class="task-create"><button id="open-tools" data-action="open-tools" class="icon-button" aria-label="新建任务" title="新建任务">{}</button></div></div>"#,
+            if nav.page != Page::Task {
+                " selected"
+            } else {
+                ""
+            },
+            icons::svg("grid", 16),
+            tabs(state),
+            icons::svg("plus", 16),
+        )
+    };
+    let status_context = if nav.page == Page::Task {
+        "文本任务仅保留在内存，主动保存除外"
+    } else {
+        "本地开发工作台"
+    };
+    let perf_badge = if nav.display_mode == "performance" {
+        r#"<button type="button" class="status-perf-badge" data-action="nav-settings">性能模式</button>"#
+    } else {
+        ""
+    };
+    let overlay = views::command_palette(state);
+    let toasts = state.toasts.render();
+    format!(
+        include_str!("shell.html"),
+        classes = if nav.drawer {
+            "drawer-open"
+        } else if nav.rail && !nav.narrow {
+            "sidebar-collapsed drawer-closed"
+        } else {
+            "drawer-closed"
+        },
+        density = nav.density,
+        font_size = nav.font_size,
+        backdrop = if nav.drawer {
+            r#"<button type="button" class="sidebar-backdrop" tabindex="-1" aria-label="关闭工具导航" data-action="sidebar-close"></button>"#
+        } else {
+            ""
+        },
+        sidebar_attrs = if nav.drawer {
+            r#" role="dialog" aria-modal="true""#
+        } else if nav.narrow {
+            " inert"
+        } else {
+            ""
+        },
+        main_attrs = if nav.drawer { " inert" } else { "" },
+        brand = brand,
+        narrow_search = narrow_search,
+        workspace_nav = workspace_nav(state),
+        navigation = navigation(state),
+        settings_active = if nav.page == Page::Settings {
+            " active"
+        } else {
+            ""
+        },
+        settings_current = if nav.page == Page::Settings {
+            r#" aria-current="page""#
+        } else {
+            ""
+        },
+        settings_icon = icons::svg("settings", 17),
+        version = env!("CARGO_PKG_VERSION"),
+        shield = icons::svg("shield", 15),
+        toggle_label = if expanded {
+            "收起导航"
+        } else {
+            "展开导航"
+        },
+        toggle_icon = icons::svg(if expanded { "rail" } else { "expand" }, 18),
+        expanded = expanded,
+        breadcrumb = breadcrumb,
+        search_icon = icons::svg("search", 15),
+        search_shortcut = search_shortcut,
+        folder_open_icon = icons::svg("folder-open", 15),
+        save_disabled = if nav.tasks.is_empty() { " disabled" } else { "" },
+        save_icon = icons::svg("save", 15),
+        folder_cog_icon = icons::svg("folder-cog", 16),
+        radio_icon = icons::svg("radio", 15),
+        task_strip = task_strip,
+        pane = pane,
+        shield_small = icons::svg("shield", 13),
+        status_context = status_context,
+        perf_badge = perf_badge,
+        shortcut = shortcut,
+        task_count = nav.tasks.len(),
+        overlay = overlay,
+        toasts = toasts,
+    )
 }
 
 #[cfg(test)]
@@ -222,7 +791,7 @@ mod tests {
                 },
             );
             doc.resolve(0.);
-            for tool in &TOOLS {
+            for tool in &TOOLS[..4] {
                 let id = doc.get_element_by_id(&format!("tool-{}", tool.id)).unwrap();
                 crate::scroll::reveal(&mut doc, id);
                 let r = doc.get_client_bounding_rect(id).unwrap();
@@ -249,10 +818,10 @@ mod tests {
         let first = content(&state);
         assert_eq!(first.matches(r#"role="tab""#).count(), 1);
         assert!(first.contains(r#"id="tab-radix""#));
-        assert!(first.contains("1 / 4 个任务"));
+        assert!(first.contains("1 / 12 个任务"));
         for (action, included) in [
-            ("category-encode", vec!["base64", "url", "unicode"]),
-            ("category-utility", vec!["radix"]),
+            ("category-encode", vec!["base64", "url", "unicode", "html", "url-inspect", "query-string"]),
+            ("category-utility", vec!["radix", "timestamp", "ipv4", "geo-coordinates", "coord-convert", "cron", "snowflake"]),
         ] {
             state.apply(action, "42");
             let html = content(&state);
@@ -263,7 +832,7 @@ mod tests {
                 );
             }
         }
-        for tool in TOOLS {
+        for tool in &TOOLS[..4] {
             let input = state.saved_input().to_owned();
             state.apply("open-tools", &input);
             assert!(content(&state).contains(&format!(r#"id="tool-{}""#, tool.id)));
@@ -272,7 +841,7 @@ mod tests {
         }
         let html = content(&state);
         assert_eq!(html.matches(r#"role="tab""#).count(), 4);
-        assert!(html.contains("4 / 4 个任务"));
+        assert!(html.contains("4 / 12 个任务"));
         state.apply("dismiss-unicode", "\\u4F60");
         assert_eq!(state.nav.tasks.len(), 3);
         state.apply("tool-unicode", "other draft");
@@ -310,215 +879,4 @@ mod tests {
         assert!(content(&state).contains("sidebar-collapsed"));
         assert_eq!(state.drafts[0].input, "255");
     }
-}
-
-// Installed lucide-react icons from the original App/CategoryNavigation,
-// v0.468.0; see rust/ui-home/LICENSE-lucide. No runtime asset requests.
-fn icon(id: &str, size: u8) -> String {
-    let path = match id {
-        "brand" => r#"<path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/>"#,
-        "grid" => {
-            r#"<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>"#
-        }
-        "shield" => {
-            r#"<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>"#
-        }
-        "rail" => {
-            r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18m7-6-3-3 3-3"/>"#
-        }
-        "expand" => {
-            r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18m5-12 3 3-3 3"/>"#
-        }
-        "clock" => r#"<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16.5 12"/>"#,
-        "list" => r#"<path d="M3 6h18M7 12h10m-7 6h4"/>"#,
-        "right" => r#"<path d="m9 18 6-6-6-6"/>"#,
-        "down" => r#"<path d="m6 9 6 6 6-6"/>"#,
-        "close" => r#"<path d="M18 6 6 18m0-12 12 12"/>"#,
-        _ => return catalog::icon(id, size),
-    };
-    format!(
-        r#"<svg width="{size}" height="{size}" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{path}</svg>"#
-    )
-}
-
-fn navigation(state: &Workbench) -> String {
-    let nav = &state.nav;
-    // The native tab walker does not filter descendants of display:none or
-    // inert elements; don't generate buttons for an invisible drawer.
-    if nav.narrow && !nav.drawer {
-        return String::new();
-    }
-    let category = Library::category(TOOLS[state.active].id);
-    let mut html = String::from(
-        r#"<nav class="category-navigation" aria-label="工具导航"><div class="sidebar-workspace">"#,
-    );
-    for (group, glyph, count) in [
-        (Library::All, "grid", TOOLS.len()),
-        (Library::Open, "clock", nav.tasks.len()),
-    ] {
-        let (key, name) = (group.key(), group.label());
-        let current = nav.library == Some(group);
-        let active = if current { " active" } else { "" };
-        let _ = write!(
-            html,
-            r#"<button class="nav-item{active}" id="nav-{key}" data-action="nav-{key}" aria-expanded="{current}" aria-label="{name}" title="{name}">{}<span>{name}</span><small>{count}</small></button>"#,
-            icon(glyph, 17)
-        );
-    }
-    let groups = [(Library::Codecs, "base64"), (Library::Numbers, "clock")];
-    let _ = write!(
-        html,
-        r#"</div><div class="nav-caption"><span>按任务分类</span><small>{} 个分组</small></div><div class="category-list">"#,
-        groups.len()
-    );
-    for (group, glyph) in groups {
-        let (key, name) = (group.key(), group.label());
-        let current = if group == category {
-            " current-category"
-        } else {
-            ""
-        };
-        let open = nav.library == Some(group);
-        let count = (0..TOOLS.len()).filter(|&i| group.contains(nav, i)).count();
-        let _ = write!(
-            html,
-            r#"<button class="category-trigger category-{key}{current}{}" id="category-{key}" data-action="category-{key}" aria-expanded="{open}" aria-label="{name}" title="{name}"><span class="category-trigger-icon">{}</span><span class="category-trigger-name">{name}</span><small>{count}</small><span class="category-trigger-arrow">{}</span></button>"#,
-            if open { " is-open" } else { "" },
-            icon(glyph, 17),
-            icon(if open { "down" } else { "right" }, 14)
-        );
-    }
-    html.push_str("</div>");
-    if let Some(group) = nav.library {
-        let _ = write!(
-            html,
-            r#"<section class="native-library" aria-label="{}"><div class="category-panel-heading"><h2>{}</h2></div><div class="category-tool-list">"#,
-            group.label(),
-            group.label()
-        );
-        for (index, tool) in TOOLS
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| group.contains(nav, *i))
-        {
-            let active = index == state.active;
-            let _ = write!(
-                html,
-                r#"<div class="category-tool-row"><button id="tool-{id}" data-action="tool-{id}" class="category-tool{selected}"{current}><span class="tool-icon category-{key}">{glyph}</span><span class="category-tool-copy"><strong>{name}</strong><small>{hint}</small></span></button></div>"#,
-                id = tool.id,
-                selected = if active { " active" } else { "" },
-                current = if active {
-                    r#" aria-current="page""#
-                } else {
-                    ""
-                },
-                key = Library::category(tool.id).key(),
-                glyph = catalog::icon(tool.id, 16),
-                name = tool.name,
-                hint = tool.hint
-            );
-        }
-        html.push_str("</div></section>");
-    }
-    html.push_str("</nav>");
-    html
-}
-
-fn tabs(state: &Workbench) -> String {
-    let mut html = String::new();
-    for &index in &state.nav.tasks {
-        let tool = &TOOLS[index];
-        let selected = index == state.active;
-        let dot = match state.drafts[index].status {
-            Status::Success => "success",
-            Status::Error(_) => "error",
-            Status::Stale => "stale",
-            _ => "idle",
-        };
-        let _ = write!(
-            html,
-            r#"<div class="task-tab{}"{active_id} data-status="{dot}"><button role="tab" id="tab-{id}" data-action="tab-{id}" aria-controls="tool-pane" aria-selected="{selected}">{icon}<span>{name}</span><i aria-hidden="true"></i></button>"#,
-            if selected { " selected" } else { "" },
-            id = tool.id,
-            name = tool.name,
-            icon = catalog::icon(tool.id, 14),
-            active_id = if selected {
-                r#" id="active-task-tab""#
-            } else {
-                ""
-            }
-        );
-        if state.nav.tasks.len() > 1 {
-            let _ = write!(
-                html,
-                r#"<button id="dismiss-{id}" data-action="dismiss-{id}" class="tab-close" aria-label="收起{name}任务" title="收起任务，保留草稿">{close}</button>"#,
-                id = tool.id,
-                name = tool.name,
-                close = icon("close", 12)
-            );
-        }
-        html.push_str("</div>");
-    }
-    html
-}
-
-pub(super) fn render(state: &Workbench, pane: &str) -> String {
-    let nav = &state.nav;
-    let expanded = nav.expanded();
-    let close_drawer = if nav.drawer {
-        format!(
-            r#"<button id="sidebar-close" data-action="sidebar-close" class="icon-button" aria-label="关闭工具导航" title="关闭工具导航">{}</button>"#,
-            icon("close", 18)
-        )
-    } else {
-        String::new()
-    };
-    format!(
-        include_str!("shell.html"),
-        classes = if nav.drawer {
-            "drawer-open"
-        } else if nav.rail && !nav.narrow {
-            "sidebar-collapsed drawer-closed"
-        } else {
-            "drawer-closed"
-        },
-        backdrop = if nav.drawer {
-            r#"<button type="button" class="sidebar-backdrop" tabindex="-1" aria-label="关闭工具导航" data-action="sidebar-close"></button>"#
-        } else {
-            ""
-        },
-        sidebar_attrs = if nav.drawer {
-            r#" role="dialog" aria-modal="true""#
-        } else if nav.narrow {
-            " inert"
-        } else {
-            ""
-        },
-        main_attrs = if nav.drawer { " inert" } else { "" },
-        toggle_label = if expanded {
-            "收起导航"
-        } else {
-            "展开导航"
-        },
-        toggle_icon = icon(if expanded { "rail" } else { "expand" }, 18),
-        expanded = expanded,
-        brand_icon = icon("brand", 22),
-        version = env!("CARGO_PKG_VERSION"),
-        category = Library::category(TOOLS[state.active].id).label(),
-        navigation = navigation(state),
-        grid = icon("grid", 16),
-        close_drawer = close_drawer,
-        tools_icon = icon("list", 15),
-        shield = icon("shield", 15),
-        shield_small = icon("shield", 13),
-        shortcut = if cfg!(target_os = "macos") {
-            "⌘ ↵"
-        } else {
-            "Ctrl ↵"
-        },
-        task_count = nav.tasks.len(),
-        tool_count = TOOLS.len(),
-        pane = pane,
-        tabs = tabs(state)
-    )
 }

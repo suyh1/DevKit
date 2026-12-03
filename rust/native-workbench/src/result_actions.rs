@@ -51,9 +51,10 @@ pub(super) fn toolbar(html: &mut String, draft: &Draft) {
         );
     }
     let disabled = if current { "" } else { " disabled" };
+    let download = crate::icons::svg("download", 14);
     let _ = write!(
         html,
-        r#"<button type="button" id="copy-result" data-action="copy-result" class="icon-button" aria-label="复制结果" title="复制结果"{disabled}>{COPY}</button>{}</div>"#,
+        r#"<button type="button" id="copy-result" data-action="copy-result" class="icon-button" aria-label="复制结果" title="复制结果"{disabled}>{COPY}</button><button type="button" id="download-result" data-action="download-result" class="icon-button" aria-label="导出结果文件" title="另存结果"{disabled}>{download}</button>{}</div>"#,
         Panel::Output.button(draft.expanded)
     );
 }
@@ -152,9 +153,9 @@ impl Workbench {
         target.undo = Some((
             std::mem::replace(&mut target.input, text),
             target.bases,
-            target.decode,
+            target.mode,
         ));
-        target.decode = false; // arbitrary text is always a valid encoder input
+        target.mode = None; // arbitrary text is always a valid default/encoder input
         target.expanded = None;
         target.result_ui.reset();
         target.invalidate();
@@ -272,14 +273,14 @@ mod tests {
         assert!(content(&w).contains(r#"aria-labelledby="tab-base64""#));
         let received = w.saved_input().to_owned();
         assert_eq!(received, w.drafts[0].output);
-        assert!(!w.drafts[w.active].decode);
+        assert_eq!(w.drafts[w.active].mode, None);
         assert_eq!(status(&w), "stale");
         assert!(!output(&w).contains(r#"id="result-to-url""#));
         w.apply("run", &received);
         assert_eq!(status(&w), "success");
         w.apply("undo", &received);
         assert_eq!(w.saved_input(), "aGk=");
-        assert!(w.drafts[w.active].decode);
+        assert_eq!(w.drafts[w.active].mode, Some("decode"));
         w.apply("tab-radix", "aGk=");
         assert_eq!(w.saved_input(), "255");
         assert_eq!(status(&w), "success");

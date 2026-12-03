@@ -56,8 +56,8 @@ pub fn reveal(dom: &mut BaseDocument, id: NodeId) {
             let offset = *node.scroll_offset();
             dom.scroll_to(
                 ancestor,
-                offset.x + dx,
-                offset.y + dy,
+                (offset.x + dx).round(),
+                (offset.y + dy).round(),
                 ScrollBehavior::Instant,
             );
         }

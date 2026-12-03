@@ -1,8 +1,8 @@
 # DevKit 的 Rust 模块
 
-本分支的桌面程序是 [`native-workbench`](native-workbench)：在仓库根目录运行 `cargo run --locked --manifest-path rust/native-workbench/Cargo.toml` 打开原生窗口，不启动旧桌面或 Node 服务。当前功能为进制、Base64、URL、Unicode 文本转换。加 `-- --self-check` 验证原生交互；[像素验收](ui-reference/README.md)与各平台安装验证单独记录。
+本分支的桌面程序是 [`native-workbench`](native-workbench)：在仓库根目录运行 `cargo run --locked --manifest-path rust/native-workbench/Cargo.toml` 打开原生窗口，不启动旧桌面或 Node 服务。当前原生窗口已内置 **49 款离线开发工具**（涵盖编码解析、结构化数据、代码语法高亮、双栏文本/JSON 差异对比、有界正则测试与替换、颜色 6 工具色卡/色阶/渐变/WCAG 对比度/混色、文件魔数与日志/凭据分析、经纬度与坐标系换算、Flexbox/缓动阴影可视化等全 7 大分类）、**23 个原生共享栏目工作区**（本地原子存储并与 `rust/app --native-api` 互通）、工作台总览（内容识别 + Aurora + Bento + 工具库）、全局搜索（`Ctrl/⌘ K`）、偏好设置（12 套主题风格、明暗模式、密度、字号、性能模式）和原生阻尼弹簧/通知堆栈。加 `-- --self-check` 验证原生交互与多视图离屏基线；[像素验收](ui-reference/README.md)与各平台安装验证单独记录。
 
-网页源码保留 `tools`（SQLite、Excel、JSONL）、`hash`（分块 SHA-256）等 Rust/Wasm 模块。独立项目中心仍由 Node.js 24+ 承载浏览器门户；`ssh-agent` 的 Wasm 在远端 Node 适配器中处理请求分派、分帧和关闭等待。这些不是原生安装包的捆绑服务。另有[经纬度配置](geo-config-rs)、[剪贴板文本校验](clipboard-formats-rs)等原生库；[Rust 服务迁移入口](app)仅用于开发重放或只读门户预览。完整边界见[交接](HANDOFF.md)和[迁移清单](MAP.md)。
+网页源码保留 `tools`（SQLite、Excel、JSONL）、`hash`（分块 SHA-256）等 Rust/Wasm 模块。独立项目中心由 Node.js 24+ 承载现有完整浏览器门户；同时 [`rust/app`](app) 除开发重放与只读门户预览外，已通过 `--native-api` 提供覆盖全部 23 个共享栏目的纯 Rust HTTP 路由、会话鉴权与本机持久化（见 `rust/app/src/shared_api.rs`）。`ssh-agent` 的 Wasm 在远端 Node 适配器中处理请求分派、分帧和关闭等待。完整边界见[交接](HANDOFF.md)和[迁移清单](MAP.md)。
 
 ## 重新生成
 

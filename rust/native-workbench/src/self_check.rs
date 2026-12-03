@@ -333,6 +333,170 @@ pub fn run(viewport: Viewport, capture: Option<&Path>) -> CheckResult<()> {
         }
     }
     check_navigation(&mut app, w)?;
+    if capture.is_none() {
+        check_multi_views()?;
+    }
     println!("Native textbox, navigation, scroll, shortcut and undo passed: {expected}");
+    Ok(())
+}
+
+fn render_png(app: &mut NativeWorkbench, w: u32, h: u32, path: Option<&Path>) -> CheckResult<Vec<u8>> {
+    let pixels = anyrender::render_to_buffer::<TinySkiaImageRenderer, _>(
+        |scene| blitz_paint::paint_scene(scene, &mut app.document, 1.0, w, h, 0, 0),
+        w,
+        h,
+    );
+    if pixels.len() != (w * h * 4) as usize || pixels.iter().all(|&b| b == 0) {
+        return Err(format!("offscreen render produced empty framebuffer ({w}x{h})").into());
+    }
+    if let Some(path) = path {
+        let mut png = png::Encoder::new(BufWriter::new(File::create(path)?), w, h);
+        png.set_color(png::ColorType::Rgba);
+        png.set_depth(png::BitDepth::Eight);
+        let mut writer = png.write_header()?;
+        writer.write_image_data(&pixels)?;
+        writer.finish()?;
+    }
+    Ok(pixels)
+}
+
+pub fn capture_view(view: &str, viewport: Viewport, path: &Path) -> CheckResult<()> {
+    let (w, h) = viewport.window_size;
+    let mut app = NativeWorkbench::new(viewport);
+    app.resolve_and_settle(0.0, None);
+    match view {
+        "overview" => {
+            app.state.apply("nav-home", "");
+            app.repaint_shell(None);
+        }
+        "settings" => {
+            app.state.apply("nav-settings", "");
+            app.repaint_shell(None);
+        }
+        "diff" => {
+            app.state.apply("tool-diff", "");
+            app.state.apply("sample", "");
+            let v = app.state.saved_input().to_owned();
+            app.state.apply("run", &v);
+            app.repaint_shell(None);
+        }
+        "regex" => {
+            app.state.apply("tool-regex", "");
+            app.state.apply("sample", "");
+            let v = app.state.saved_input().to_owned();
+            app.state.apply("run", &v);
+            app.repaint_shell(None);
+        }
+        "color-palette" | "color-contrast" | "color-gradient" | "color-picker" => {
+            app.state.apply(&format!("tool-{view}"), "");
+            app.state.apply("sample", "");
+            let v = app.state.saved_input().to_owned();
+            app.state.apply("run", &v);
+            app.repaint_shell(None);
+        }
+        other if other.starts_with("shared-") => {
+            if !app.state.apply(other, "") {
+                return Err(format!("unknown shared view {other}").into());
+            }
+            app.repaint_shell(None);
+        }
+        _ => return Err(format!("unknown view {view}").into()),
+    }
+    app.resolve_and_settle(0.0, None);
+    render_png(&mut app, w, h, Some(path))?;
+    println!("Captured multi-view baseline {view} ({w}x{h}) -> {}", path.display());
+    Ok(())
+}
+
+/// Multi-view native rendering & responsive layout gate covering Overview (Aurora + Bento),
+/// Settings (12 theme styles), Dual-Pane Diff, Regex highlight, Color Workbench, and Shared Workspaces.
+fn check_multi_views() -> CheckResult<()> {
+    use blitz_traits::shell::ColorScheme;
+
+    // 1. Overview (wide 1080 light/dark + narrow 390 light) with embedded Aurora WebP & Bento Grid
+    for (w, scheme) in [
+        (1080, ColorScheme::Light),
+        (1080, ColorScheme::Dark),
+        (390, ColorScheme::Light),
+    ] {
+        let mut app = NativeWorkbench::new(Viewport::new(w, 720, 1.0, scheme));
+        app.state.apply("nav-home", "");
+        app.repaint_shell(None);
+        app.resolve_and_settle(0.0, None);
+        let smart = rect(&app, "#smart-open-input")?;
+        let bento = rect(&app, ".home-bento")?;
+        if smart.width < 200.0 || bento.height < 40.0 {
+            return Err(format!("overview layout collapsed at {w}px: {smart:?} {bento:?}").into());
+        }
+        render_png(&mut app, w, 720, None)?;
+    }
+
+    // 2. Settings (12 theme style cards + performance mode)
+    {
+        let mut app = NativeWorkbench::new(Viewport::new(1080, 720, 1.0, ColorScheme::Light));
+        app.state.apply("nav-settings", "");
+        app.repaint_shell(None);
+        app.resolve_and_settle(0.0, None);
+        let cards = app.document.query_selector_all(".theme-option").map_err(|_| "selector error")?;
+        if cards.len() != 12 {
+            return Err(format!("expected 12 theme style cards, found {}", cards.len()).into());
+        }
+        render_png(&mut app, 1080, 720, None)?;
+    }
+
+    // 3. Dual-pane Diff responsive layout (side-by-side at 1080px, stacked at 390px)
+    for w in [1080u32, 390u32] {
+        let mut app = NativeWorkbench::new(Viewport::new(w, 720, 1.0, ColorScheme::Light));
+        app.state.apply("tool-diff", "");
+        app.state.apply("sample", "");
+        let v = app.state.saved_input().to_owned();
+        app.state.apply("run", &v);
+        app.repaint_shell(None);
+        app.resolve_and_settle(0.0, None);
+        let left = rect(&app, ".input-card")?;
+        let right = rect(&app, ".target-card")?;
+        let table = rect(&app, ".native-diff-table")?;
+        if table.height < 20.0 {
+            return Err(format!("diff table did not render at {w}px").into());
+        }
+        if w == 1080 && (right.x <= left.x || (right.y - left.y).abs() > 4.0) {
+            return Err(format!("diff inputs not side-by-side at 1080px: {left:?} vs {right:?}").into());
+        }
+        if w == 390 && right.y < left.y + left.height - 2.0 {
+            return Err(format!("diff inputs not stacked at 390px: {left:?} vs {right:?}").into());
+        }
+        render_png(&mut app, w, 720, None)?;
+    }
+
+    // 4. Regex match highlight & Color Palette visual ramp
+    for (tool, selector) in [("regex", ".native-match-source mark"), ("color-palette", ".result-preview"), ("color-contrast", ".result-preview")] {
+        let mut app = NativeWorkbench::new(Viewport::new(1080, 720, 1.0, ColorScheme::Light));
+        app.state.apply(&format!("tool-{tool}"), "");
+        app.state.apply("sample", "");
+        let v = app.state.saved_input().to_owned();
+        app.state.apply("run", &v);
+        app.repaint_shell(None);
+        app.resolve_and_settle(0.0, None);
+        let r = rect(&app, selector)?;
+        if r.width < 10.0 || r.height < 10.0 {
+            return Err(format!("{tool} preview collapsed: {r:?}").into());
+        }
+        render_png(&mut app, 1080, 720, None)?;
+    }
+
+    // 5. Shared Workspaces native views
+    for shared in ["shared-projects", "shared-http", "shared-net-diag"] {
+        let mut app = NativeWorkbench::new(Viewport::new(1080, 720, 1.0, ColorScheme::Light));
+        app.state.apply(shared, "");
+        app.repaint_shell(None);
+        app.resolve_and_settle(0.0, None);
+        let bar = rect(&app, ".shared-create-bar")?;
+        if bar.width < 200.0 || bar.height < 30.0 {
+            return Err(format!("{shared} create bar collapsed: {bar:?}").into());
+        }
+        render_png(&mut app, 1080, 720, None)?;
+    }
+
+    println!("Multi-view native baseline checks passed (Overview, Settings, Diff, Regex, Color, Shared Workspaces).");
     Ok(())
 }

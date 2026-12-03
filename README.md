@@ -1,11 +1,11 @@
 <!-- README.md 由 scripts/update-readme.mjs 生成。请修改本模板，不要直接编辑根目录 README。 -->
 # DevKit · 开发者工具箱
 
-**v3.1.3-rust.2** · suyh1 · [suyhem@163.com](mailto:suyhem@163.com) · [PolyForm-Noncommercial-1.0.0 许可证](LICENSE)。个人学习等非商业用途可按许可证使用；商业用途需另行取得授权。此前按 MIT 发布的代码仍适用原授权。
+**v3.1.3-rust.3** · suyh1 · [suyhem@163.com](mailto:suyhem@163.com) · [PolyForm-Noncommercial-1.0.0 许可证](LICENSE)。个人学习等非商业用途可按许可证使用；商业用途需另行取得授权。此前按 MIT 发布的代码仍适用原授权。
 
 | 我想做什么？ | 使用哪个入口？ |
 | --- | --- |
-| 在本机换算进制、处理 Base64、URL 或 Unicode 文本 | **原生 Rust 桌面工作台**。打开对应系统的原生程序；从源码可用下方启动脚本。 |
+| 在本机使用离线开发工具与共享栏目（49 款离线工具 + 23 个原生共享栏目，含代码高亮、双栏对比、正则、颜色 6 工具、文件分析与经纬度/可视化） | **原生 Rust 桌面工作台**。打开对应系统的原生程序；从源码可用下方启动脚本。 |
 | 在浏览器中访问项目中心、快传或已授权的共享栏目 | **独立项目中心服务**。在主机上启动 Node.js 24+ 服务，访客通过浏览器登录，不需安装桌面程序。 |
 
 **桌面启动路径已不再使用 Electron**，也不会回退到旧桌面或自动启动网页服务。安装原生桌面不等于安装项目中心。旧版完整工具库、托盘、原生文件桥接、桌面发布面板和已有项目数据均不能据此视作已迁移；[迁移清单](https://github.com/suyh1/DevKit/blob/rust-build/rust/MAP.md)区分了功能、真实交互、像素和安装验证。
@@ -30,7 +30,7 @@
 
 ## 在浏览器中使用项目中心
 
-从对应版本的发行附件选择 `DevKit_ProjectCenter_3.1.3-rust.2_node24.zip`，在服务主机解压并准备 Node.js 24+。保留 ZIP 目录结构，**无需 `npm install`**。在解压根目录启动；首次选择至少一个栏目并配置专用口令（至少 8 位）。以下示例仅在本机开放项目中心：
+从对应版本的发行附件选择 `DevKit_ProjectCenter_3.1.3-rust.3_node24.zip`，在服务主机解压并准备 Node.js 24+。保留 ZIP 目录结构，**无需 `npm install`**。在解压根目录启动；首次选择至少一个栏目并配置专用口令（至少 8 位）。以下示例仅在本机开放项目中心：
 
 ```powershell
 # Windows PowerShell
@@ -58,14 +58,14 @@ HOST=127.0.0.1 DEVKIT_PROJECT_PASSWORD='替换为你自己的独立口令' \
 
 | 目标 | 命令 | 输出 |
 | --- | --- | --- |
-| Windows x64 安装包 | `npm run bundle:windows` | `artifacts/windows-x64/DevKit_3.1.3-rust.2_x64-setup.exe` |
-| Linux amd64 安装包 | `npm run bundle:linux` | `artifacts/linux-x64/DevKit_3.1.3-rust.2-1_amd64.deb` |
-| Linux ARM64 安装包 | `npm run bundle:linux:arm64` | `artifacts/linux-arm64/DevKit_3.1.3-rust.2-1_arm64.deb` |
-| macOS Apple Silicon (ARM64) 安装包 | `npm run bundle:macos:arm64` | `artifacts/macos-arm64/DevKit_3.1.3-rust.2_arm64.dmg` |
+| Windows x64 安装包 | `npm run bundle:windows` | `artifacts/windows-x64/DevKit_3.1.3-rust.3_x64-setup.exe` |
+| Linux amd64 安装包 | `npm run bundle:linux` | `artifacts/linux-x64/DevKit_3.1.3-rust.3-1_amd64.deb` |
+| Linux ARM64 安装包 | `npm run bundle:linux:arm64` | `artifacts/linux-arm64/DevKit_3.1.3-rust.3-1_arm64.deb` |
+| macOS Apple Silicon (ARM64) 安装包 | `npm run bundle:macos:arm64` | `artifacts/macos-arm64/DevKit_3.1.3-rust.3_arm64.dmg` |
 | 麒麟 ARM64（命令别名） | `npm run bundle:kylin` | `同 Linux ARM64` |
 | 本机原生安装包 | `npm run bundle:host` | `同上方本机对应目标` |
-| 多平台安装包合集 | `npm run bundle:all` | `artifacts/release-3.1.3-rust.2/` |
-| 独立项目中心服务 | `npm run bundle:project-server` | `artifacts/release-3.1.3-rust.2/DevKit_ProjectCenter_3.1.3-rust.2_node24.zip` |
+| 多平台安装包合集 | `npm run bundle:all` | `artifacts/release-3.1.3-rust.3/` |
+| 独立项目中心服务 | `npm run bundle:project-server` | `artifacts/release-3.1.3-rust.3/DevKit_ProjectCenter_3.1.3-rust.3_node24.zip` |
 
 - **单平台：** `bundle:host` 在当前支持的主机上制作同一种安装包，不生成解压版。脚本检查安装/解包/挂载后的文件清单及可执行文件摘要，再用空 `PATH` 运行 `--self-check`。macOS 应用使用 ad-hoc 签名，不是 Developer ID 签名或 Apple 公证。麒麟 V10 的图形库、glibc 与实际启动需在目标机确认，见[麒麟离线安装说明](docs/kylin-offline-install.md)。
 - **汇总：** `npm run bundle:all` 只汇总四个平台已经构建的当前版本安装包及其 `.build.json`。缺少目标或源码指纹、架构、大小、摘要不符会失败；不会在一台机器上跨平台补建。汇总目录含 `SHA256SUMS` 和 `release.json`，可运行 `npm run verify:release` 复核。服务 ZIP 另行制作、另有 `PROJECT-SERVER-SHA256SUMS`。

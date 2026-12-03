@@ -2,13 +2,288 @@
    original scrollbars.css track, without changing the start edge or text size. */
 #tool-pane { padding-inline-end: calc(18px + 12px); }
 @media (max-width: 760px) { #tool-pane { padding-inline-end: calc(8px + 12px); } }
+.app:not(.sidebar-collapsed) .sidebar .category-list { padding-inline-end: calc(4px + 12px); }
 #native-workbench { width: 100%; margin: 0 auto; }
-#native-workbench .workspace > .page-heading { animation: none; }
-#native-workbench .task-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
-#native-workbench .task-tab { min-width: 0; }
-#native-workbench .workflow-codec #tool-input { width: 100%; height: 100%; min-height: 140px; padding: 12px; border: 0; background: var(--surface); color: var(--text); font: 14px/1.6 var(--font-mono); }
+#native-workbench .workspace > .page-heading,
+#native-workbench .workspace > .overview,
+#native-workbench .workspace > .settings-page { animation: none; }
+/* Ensure U+21B5 (↵) resolves cleanly after primary UI font instead of tofu box. */
+#native-workbench kbd { font-family: var(--font-ui), 'Segoe UI Symbol', 'Cambria Math', 'Apple Symbols', sans-serif; }
+#native-workbench .task-tabs { display: flex; gap: 3px; }
+#native-workbench .workflow-codec #tool-input,
+#native-workbench .workflow-format #tool-input,
+#native-workbench .workflow-digest #tool-input,
+#native-workbench .workflow-stats #tool-input,
+#native-workbench .workflow-convert #tool-input,
+#native-workbench .workflow-match #tool-input,
+#native-workbench .workflow-compare #tool-input,
+#native-workbench .workflow-compare #tool-target {
+  width: 100%;
+  height: 100%;
+  min-height: 140px;
+  padding: 12px;
+  border: 0;
+  background: var(--surface);
+  color: var(--text);
+  font: var(--code-size, 14px)/1.7 var(--font-mono);
+}
 #native-workbench .text-workbench { min-height: 0; }
 #native-workbench .experience-layout { display: flex; flex-direction: column; }
-#native-workbench .segmented-control > button[aria-pressed=true] { background: var(--surface); box-shadow: 0 2px 5px #17203310, 0 0 0 1px #17203308; }
+/* Exact active pill look from motion.css (.motion-group.segmented-control > .motion-pill) */
+#native-workbench .segmented-control > button[aria-pressed=true] {
+  background: var(--surface);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--text) 10%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, var(--line));
+}
 #tool-feedback { display: contents; }
-#output-card .raw-result { margin: 0; padding: 16px; overflow-wrap: anywhere; white-space: pre-wrap; font: 14px/1.6 var(--font-mono); }
+#output-card .raw-result { margin: 0; padding: 16px; overflow-wrap: anywhere; white-space: pre-wrap; font: var(--code-size, 14px)/1.7 var(--font-mono); }
+/* Native spring-driven motion pill & focus polish */
+.native-motion-pill {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  border-radius: 7px;
+  background: var(--surface);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--text) 10%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, var(--line));
+  pointer-events: none;
+  z-index: 0;
+}
+.native-motion-active > button[aria-pressed=true] {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.native-motion-active > button { position: relative; z-index: 1; }
+/* Ensure MotionButton checkmark & error icons render cleanly in Blitz without pathLength/dasharray glitches */
+#native-workbench .motion-check path { stroke-dasharray: none; stroke-dashoffset: 0; }
+#native-workbench .motion-button[data-motion-feedback="success"] .motion-original-glyph,
+#native-workbench .motion-button[data-motion-feedback="error"] .motion-original-glyph { display: none; }
+#native-workbench .motion-button:not([data-motion-feedback="success"]) .motion-check { display: none; }
+#native-workbench .motion-button:not([data-motion-feedback="error"]) .motion-error-glyph { display: none; }
+#native-workbench .motion-button:not([data-motion-feedback="pending"]) .motion-pending-glyph { display: none; }
+#native-workbench .motion-button[data-motion-feedback="success"] .motion-check,
+#native-workbench .motion-button[data-motion-feedback="error"] .motion-error-glyph { opacity: 1; transform: none; filter: none; }
+/* Suppress focus ring when blurred/clicked by mouse, preserve for keyboard focus-visible */
+#native-workbench .focused-input input:focus:not(:focus-visible) {
+  outline: none;
+  border-color: var(--line);
+}
+/* Tiny-Skia sRGB alpha-compositing parity with Chromium's round-to-nearest on default theme surfaces */
+:root[data-theme=light][data-theme-style=default] .floating-navbar { background: #fdfefe; }
+:root[data-theme=dark][data-theme-style=default] .floating-navbar { background: #1f2937; }
+:root[data-theme=light][data-theme-style=default] .local-badge { background: #f6f8fb; }
+:root[data-theme=dark][data-theme-style=default] .local-badge { background: #242e3e; }
+:root[data-theme=light][data-theme-style=default] .category-trigger.current-category { background: #f1f5fe; }
+:root[data-theme=dark][data-theme-style=default] .category-trigger.current-category { background: #2a374e; }
+
+/* Native scrollbar thumb overlay matching shared/scrollbars.css in Blitz's overlay-scrollbar model */
+#native-workbench .workspace-stage { position: relative; }
+.native-scrollbar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 12px;
+  pointer-events: none;
+  z-index: 12;
+}
+.native-scrollbar > i {
+  position: absolute;
+  left: 4px;
+  width: 4px;
+  border-radius: 999px;
+  background: #8693a4;
+  display: block;
+}
+:root[data-theme=dark] .native-scrollbar > i { background: #8b97a9; }
+.native-scrollbar[hidden] { display: none; }
+
+/* Overview deck, Aurora, and container-query fallbacks for Blitz/Stylo */
+#native-workbench .workspace-stage { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+#native-workbench #overview-pane { flex: 1; min-height: 0; height: 100%; display: flex; flex-direction: column; }
+#native-workbench .home-overview { flex: 1; min-height: 0; height: 100%; width: 100%; }
+#native-workbench .home-overview[data-screen="launch"] .overview-deck { display: flex; flex-direction: column; height: 100%; }
+#native-workbench .home-overview[data-screen="launch"] .home-launch { flex: 1; min-height: 0; overflow-y: auto; }
+#native-workbench .home-overview[data-screen="launch"] .home-catalog { display: none; }
+#native-workbench .home-overview[data-screen="library"] .overview-deck { display: flex; flex-direction: column; height: 100%; transform: none; }
+#native-workbench .home-overview[data-screen="library"] .home-launch { display: none; }
+#native-workbench .home-overview[data-screen="library"] .home-catalog { flex: 1; min-height: 0; overflow-y: auto; }
+#native-workbench .home-launch-layout { padding: 0 28px 20px; min-height: 100%; }
+#native-workbench .home-heading h1 { font-size: 32px; }
+@media (max-width: 760px) {
+  #native-workbench .home-launch-layout { padding: 0 14px 14px; }
+  #native-workbench .home-heading h1 { font-size: 25px; }
+}
+/* Ensure Overview Aurora renders cleanly in Tiny-Skia without mask-image suppression */
+#native-workbench .home-launch::before {
+  mask-image: none;
+  z-index: 0;
+  opacity: 0.28;
+}
+#native-workbench .home-launch-layout { position: relative; z-index: 1; }
+:root[data-theme=dark] #native-workbench .home-launch::before {
+  filter: none;
+  mix-blend-mode: normal;
+  opacity: 0.14;
+}
+/* Viewport-width equivalents for @container rules in overview.css & tool-experience.css (Blitz/Stylo gap) */
+@media (max-width: 760px) {
+  .home-bento.has-shared { grid-template-columns: minmax(0, 1fr); }
+  .home-bento-card { padding: 9px 11px; }
+  .home-bento-head { margin-bottom: 6px; }
+  .workflow-generate .experience-layout,
+  .workflow-permissions .experience-layout,
+  .workflow-compare .experience-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 540px) {
+  .home-catalog { scroll-padding-block-start: 140px; }
+  .home-catalog .library-controls { width: 100%; }
+  .home-catalog .library-search { flex: 1; }
+  .home-catalog .library-search input { width: 100%; }
+  .tool-library .tool-list .tool-card { position: relative; }
+  .tool-library .tool-list .tool-card-open {
+    display: grid;
+    grid-template-columns: 30px minmax(0, 1fr);
+    align-items: center;
+    gap: 6px 8px;
+    padding: 8px 12px 12px;
+  }
+  .tool-library .tool-list .tool-card-open .tool-card-copy { display: contents; }
+  .tool-library .tool-list .tool-card-title { min-height: 36px; padding-inline-end: 80px; }
+  .tool-library .tool-list .tool-card p { grid-column: 1 / -1; }
+}
+/* Dual-pane Diff, Regex pattern bar, and rich native visual previews */
+#native-workbench .workflow-compare .experience-layout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+#native-workbench .workflow-compare .output-card { grid-column: 1 / -1; }
+@media (max-width: 760px) {
+  #native-workbench .workflow-compare .experience-layout { grid-template-columns: minmax(0, 1fr); }
+}
+.regex-pattern-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.regex-pattern-bar input {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font: 13px/1.4 var(--font-mono);
+}
+.regex-pattern-bar #regex-pattern { flex: 1 1 220px; min-width: 160px; }
+.regex-pattern-bar #regex-flags { width: 72px; text-align: center; }
+.regex-pattern-bar #regex-replacement { flex: 1 1 180px; min-width: 140px; }
+.native-diff-table {
+  width: 100%;
+  border-collapse: collapse;
+  font: var(--code-size, 13px)/1.6 var(--font-mono);
+}
+.native-diff-table td {
+  padding: 2px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  vertical-align: top;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.native-diff-table .diff-ln {
+  width: 40px;
+  text-align: right;
+  color: var(--subtle);
+  user-select: none;
+  border-right: 1px solid var(--line);
+}
+.native-diff-table .diff-sign { width: 22px; text-align: center; font-weight: 700; }
+.native-diff-table tr.diff-add { background: var(--diff-added-bg); color: var(--diff-added); }
+.native-diff-table tr.diff-del { background: var(--diff-deleted-bg); color: var(--diff-deleted); }
+.native-match-source {
+  margin: 0;
+  padding: 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: var(--code-size, 14px)/1.75 var(--font-mono);
+}
+.native-match-source mark {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  color: var(--text);
+  border-radius: 4px;
+  padding: 1px 2px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.native-match-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 16px 16px;
+  border-top: 1px solid var(--line);
+}
+.native-match-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font: 12px/1.4 var(--font-mono);
+  color: var(--text);
+}
+/* Shared Workspaces native view styles */
+.shared-workspace-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+.shared-item-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.shared-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.shared-item-card h3 { margin: 0; font-size: 14px; color: var(--text); }
+.shared-item-card p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+.shared-item-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: 11.5px var(--font-mono);
+  color: var(--subtle);
+}
+.shared-create-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.shared-create-bar input {
+  flex: 1 1 180px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+}
+.shared-group-title {
+  margin: 10px 0 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--subtle);
+  padding: 0 6px;
+}

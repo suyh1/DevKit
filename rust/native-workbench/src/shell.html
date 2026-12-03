@@ -1,23 +1,30 @@
-<div class="app {classes}">
+<div class="app {classes}" data-density="{density}" style="--code-size: {font_size}px">
   {backdrop}
   <aside id="sidebar" class="sidebar" aria-label="工具导航与工作台"{sidebar_attrs}>
-    <div class="native-brand-row">
-      <div class="brand"><span class="brand-mark">{brand_icon}</span><span class="brand-word"><strong>DevKit<span>.</span></strong><small>本地开发工作台</small></span></div>
-      {close_drawer}
-    </div>
+    {brand}
+    {narrow_search}
+    {workspace_nav}
     {navigation}
-    <div class="sidebar-bottom"><div class="local-badge" title="离线运行 · 数据留在本机">{shield}<div><strong>离线运行 · 数据留在本机</strong><small>无需登录，无遥测</small></div></div></div>
+    <div class="sidebar-bottom">
+      <button class="nav-item{settings_active}" id="nav-settings" data-action="nav-settings" title="设置"{settings_current}>{settings_icon}<span>偏好设置</span><small>v{version}</small></button>
+      <div class="local-badge" title="离线运行 · 数据留在本机">{shield}<div><strong>离线运行 · 数据留在本机</strong><small>无需登录，无遥测</small></div></div>
+    </div>
   </aside>
   <main{main_attrs}>
     <header class="topbar floating-navbar">
-      <div class="breadcrumb"><button id="sidebar-toggle" data-action="sidebar-toggle" class="icon-button" aria-controls="sidebar" aria-expanded="{expanded}" aria-label="{toggle_label}" title="{toggle_label}">{toggle_icon}</button><span>工作台</span><span>/</span><strong>{category}</strong></div>
-      <div class="top-actions"><button id="open-tools" data-action="open-tools" class="top-search secondary-button" aria-controls="sidebar" aria-label="打开工具列表" title="打开工具列表">{tools_icon}<span>打开工具</span></button></div>
+      <div class="breadcrumb"><button id="sidebar-toggle" data-action="sidebar-toggle" class="icon-button" aria-controls="sidebar" aria-expanded="{expanded}" aria-label="{toggle_label}" title="{toggle_label}">{toggle_icon}</button><button data-action="nav-home">工作台</button><span>/</span><strong>{breadcrumb}</strong></div>
+      <div class="top-actions">
+        <button id="open-search" data-action="open-search" data-search-capsule class="top-search secondary-button" aria-label="打开工具搜索">{search_icon}<span>搜索</span><kbd>{search_shortcut}</kbd></button>
+        <button id="restore-workspace" data-action="restore-workspace" class="text-button" aria-label="恢复工作区" title="恢复工作区">{folder_open_icon}<span>恢复</span></button>
+        <button id="save-workspace" data-action="save-workspace" class="text-button" aria-label="保存工作区" title="保存工作区"{save_disabled}>{save_icon}<span>保存工作区</span></button>
+        <button id="config-storage" data-action="config-storage" class="text-button config-storage-trigger" aria-haspopup="dialog" title="配置文件" aria-label="配置文件">{folder_cog_icon}<span>配置文件</span></button>
+        <button id="open-sharing" data-action="open-sharing" class="global-sharing-button" data-sharing-state="stopped" aria-label="局域网共享：共享未开启" aria-haspopup="dialog" title="局域网共享 · 共享未开启">{radio_icon}<span>局域网共享</span><small>未开启</small><i aria-hidden="true"></i></button>
+      </div>
     </header>
-    <div class="task-strip">
-      <button id="open-categories" data-action="open-categories" class="home-tab" aria-label="按分类选择工具" title="按分类选择工具">{grid}</button>
-      <div class="task-tabs" role="tablist" aria-label="已打开的任务">{tabs}</div>
-    </div>
-    {pane}
-    <footer class="app-statusbar"><span class="status-context">{shield_small}<span>文本任务仅保留在内存</span></span><span class="status-meta"><span class="status-shortcuts">{shortcut} 运行</span><span>{task_count} / {tool_count} 个任务 · DevKit {version}</span></span></footer>
+    {task_strip}
+    <div class="workspace-stage">{pane}<div id="pane-scrollbar" class="native-scrollbar" aria-hidden="true" hidden><i id="pane-scrollbar-thumb"></i></div></div>
+    <footer class="app-statusbar"><span class="status-context">{shield_small}{status_context}{perf_badge}</span><span class="status-meta"><span class="status-shortcuts">{shortcut} 运行 · {search_shortcut} 搜索</span><span>{task_count} / 12 个任务 · DevKit {version}</span></span></footer>
   </main>
+  {overlay}
+  {toasts}
 </div>

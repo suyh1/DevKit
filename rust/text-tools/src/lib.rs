@@ -1,10 +1,30 @@
 //! Native text transforms for the DevKit workbench.
 #![forbid(unsafe_code)]
 
+mod diff_regex;
+mod extra;
+mod geo_visual_file;
 mod radix;
 mod unicode;
+pub use diff_regex::{DiffOp, RegexMatch, diff_lines, replace_regex, run_regex, unified_diff};
+pub use extra::{
+    analyze_text_stats, check_semver, compute_hmac, csv_to_json, decode_jwt, inspect_url,
+    lookup_http_status, parse_ulid, transform_chmod, transform_html, transform_ipv4,
+    transform_json, transform_json_lines, transform_query_string, transform_text_case,
+    transform_timestamp,
+};
+pub use geo_visual_file::{
+    analyze_logs, compute_totp, convert_coords, convert_css_unit, format_css_flex,
+    format_motion_shadow, format_sql, format_xml, generate_passwords, generate_uuids,
+    inspect_cron, inspect_file_signature, inspect_http_raw, json_to_types, parse_snowflake,
+    scan_secrets, transform_env_properties, transform_geo, transform_markdown_table,
+};
 pub use radix::convert_radix;
 pub use unicode::transform_unicode;
+
+pub fn encode_base64_bytes(bytes: &[u8]) -> String {
+    STANDARD.encode(bytes)
+}
 
 use base64::engine::general_purpose::{GeneralPurpose, NO_PAD, STANDARD};
 use base64::{Engine, alphabet};
@@ -38,6 +58,47 @@ pub fn transform(tool: &str, input: &str, option: &str) -> Result<String, String
         ("hash", "SHA-384") => Ok(format!("{:x}", Sha384::digest(input))),
         ("hash", "SHA-512") => Ok(format!("{:x}", Sha512::digest(input))),
         ("hash", _) => Err("不支持的哈希算法。".into()),
+        ("json", mode) => transform_json(input, mode),
+        ("json-lines", mode) => transform_json_lines(input, mode),
+        ("csv-json", "tab") => csv_to_json(input, '\t'),
+        ("csv-json", _) => csv_to_json(input, ','),
+        ("html", mode) => Ok(transform_html(input, mode)),
+        ("jwt", _) => decode_jwt(input),
+        ("hmac", opt) => {
+            let (algo, key) = opt.split_once(':').unwrap_or(("SHA-256", opt));
+            compute_hmac(input, key, algo)
+        }
+        ("timestamp", unit) => transform_timestamp(input, unit),
+        ("text", mode) => Ok(transform_text_case(input, mode)),
+        ("text-stats", _) => Ok(analyze_text_stats(input)),
+        ("url-inspect", _) => inspect_url(input),
+        ("query-string", mode) => transform_query_string(input, mode),
+        ("chmod", _) => transform_chmod(input),
+        ("ipv4", _) => transform_ipv4(input),
+        ("http-status", _) => lookup_http_status(input),
+        ("ulid", _) => parse_ulid(input),
+        ("semver", _) => check_semver(input),
+        ("geo-coordinates", _) => transform_geo(input),
+        ("coord-convert", mode) => convert_coords(input, mode),
+        ("css-unit", _) => convert_css_unit(input),
+        ("css-flex", mode) => Ok(format_css_flex(input, mode)),
+        ("css-motion-shadow", mode) => Ok(format_motion_shadow(input, mode)),
+        ("file-signature", _) => inspect_file_signature(input),
+        ("log-analyze", _) => analyze_logs(input),
+        ("secret-scan", "redact") => Ok(scan_secrets(input, true)),
+        ("secret-scan", _) => Ok(scan_secrets(input, false)),
+        ("sql", _) => format_sql(input),
+        ("xml", "compact") => format_xml(input, true),
+        ("xml", _) => format_xml(input, false),
+        ("env", mode) | ("properties", mode) => transform_env_properties(input, mode),
+        ("markdown-table", mode) => transform_markdown_table(input, mode),
+        ("json-code", lang) => json_to_types(input, lang),
+        ("uuid", ver) => generate_uuids(input, ver),
+        ("password", mode) => generate_passwords(input, mode),
+        ("cron", _) => inspect_cron(input),
+        ("snowflake", epoch) => parse_snowflake(input, epoch),
+        ("otp-debug", _) => compute_totp(input),
+        ("http-raw", _) => inspect_http_raw(input),
         _ => Err("不支持的文本工具。".into()),
     }
 }
