@@ -2,6 +2,8 @@
 
 mod color_tools;
 mod highlight;
+mod file_dialogs;
+mod files;
 mod icons;
 mod motion;
 mod scroll;
@@ -9,7 +11,7 @@ mod self_check;
 mod shared_views;
 mod workbench;
 
-use anyrender_tiny_skia::TinySkiaWindowRenderer;
+use anyrender_vello_cpu::VelloCpuWindowRenderer;
 use blitz_dom::{
     DocGuard, DocGuardMut, Document, DocumentConfig, EventDriver, EventHandler, LocalName, NodeId,
 };
@@ -45,7 +47,7 @@ enum Command {
     LibrarySearchInput,
     SmartInput,
     SearchStep(isize),
-    SearchChoose,
+    SearchChoose(bool),
     Click(String),
     Activate(String),
     Select(String), // Keyboard traversal also moves focus to the new selection.
@@ -54,6 +56,7 @@ enum Command {
 
 struct Actions<'a> {
     commands: &'a mut Vec<Command>,
+    dialog: bool,
     drawer_open: bool,
     search_open: bool,
 }
@@ -68,6 +71,19 @@ impl EventHandler for Actions<'_> {
     ) {
         let dom = doc.inner();
         let command = match &event.data {
+            DomEventData::KeyDown(key) if self.dialog && key.key == Key::Named(NamedKey::Escape) && !key.is_composing => Command::Activate("dialog-close".into()),
+            DomEventData::KeyDown(key) if self.dialog && key.key == Key::Named(NamedKey::Tab) => {
+                let Ok(items) = dom.query_selector_all("#native-overlay button:not([disabled]), #native-overlay input:not([disabled])") else { return };
+                if items.is_empty() { return; }
+                let index = items.iter().position(|id| *id == event.target);
+                let next = if key.modifiers.contains(Modifiers::SHIFT) {
+                    (index.unwrap_or(0) + items.len() - 1) % items.len()
+                } else {
+                    index.map_or(0, |i| (i + 1) % items.len())
+                };
+                Command::Focus(items[next])
+            }
+            DomEventData::KeyDown(key) if self.dialog && key.modifiers == RUN_MODIFIER => return,
             DomEventData::KeyDown(key)
                 if !key.is_composing
                     && !key.is_auto_repeating
@@ -92,9 +108,24 @@ impl EventHandler for Actions<'_> {
                 Command::SearchStep(-1)
             }
             DomEventData::KeyDown(key)
-                if self.search_open && !key.is_composing && key.key == Key::Named(NamedKey::Enter) =>
+                if self.search_open && !key.is_composing && key.key == Key::Named(NamedKey::Enter) && dom.get_element_by_id("command-search-input") == Some(event.target) =>
             {
-                Command::SearchChoose
+                Command::SearchChoose(key.modifiers.contains(Modifiers::SHIFT))
+            }
+            DomEventData::KeyDown(key) if !key.is_composing && key.modifiers == RUN_MODIFIER
+                && key.key == Key::Named(NamedKey::Enter)
+                && dom.get_element_by_id("smart-open-input") == Some(event.target) => {
+                Command::Activate("smart-first".into())
+            }
+            DomEventData::KeyDown(key) if !key.is_composing && key.key == Key::Named(NamedKey::Delete)
+                && let Some(id) = dom.get_node(event.target).and_then(|n| n.attr(LocalName::from("id")))
+                && let Some(key) = id.strip_prefix("tab-") => {
+                Command::Activate(format!("dismiss-{key}"))
+            }
+            DomEventData::KeyDown(key) if self.search_open && key.key == Key::Named(NamedKey::Tab) => {
+                let id = if dom.get_element_by_id("command-search-input") == Some(event.target) { "close-search" } else { "command-search-input" };
+                let Some(node) = dom.get_element_by_id(id) else { return };
+                Command::Focus(node)
             }
             DomEventData::Input(_)
                 if dom.get_element_by_id("command-search-input") == Some(event.target) =>
@@ -266,6 +297,9 @@ impl EventHandler for Actions<'_> {
                 let Some(action) = chain.iter().find_map(|id| {
                     let node = dom.get_node(*id)?;
                     let action = node.attr(LocalName::from("data-action"))?;
+                    if node.attr(LocalName::from("id")) == Some("search-backdrop") && *id != event.target {
+                        return None;
+                    }
                     node.attr(LocalName::from("disabled"))
                         .is_none()
                         .then_some(action)
@@ -298,7 +332,14 @@ impl EventHandler for Actions<'_> {
 
 struct NativeWorkbench {
     document: HtmlDocument,
+    gestures: devkit_ui_home::gestures::DeckGestures,
+    started: std::time::Instant,
+    replace_from_clipboard: bool,
+    live_preferences: bool,
+    probe: Option<(&'static str, std::sync::mpsc::Receiver<String>)>,
+    backup: Option<std::sync::mpsc::Receiver<std::io::Result<String>>>,
     state: Workbench,
+    jobs: workbench::jobs::Jobs,
     // Key by tool, not the ephemeral Blitz node id recreated by set_inner_html.
     positions: HashMap<String, f64>,
     restore_scroll: bool,
@@ -308,9 +349,10 @@ struct NativeWorkbench {
 }
 
 impl NativeWorkbench {
-    fn new(viewport: Viewport) -> Self {
+    fn new(viewport: Viewport) -> Self { Self::with_state(viewport, Workbench::default()) }
+
+    fn with_state(viewport: Viewport, mut state: Workbench) -> Self {
         stylo_static_prefs::set_pref!("layout.css.has-selector.enabled", true);
-        let mut state = Workbench::default();
         state.set_narrow(viewport.logical_size().0 <= 760.);
         let document = HtmlDocument::from_html(
             &workbench::page(&state),
@@ -325,6 +367,13 @@ impl NativeWorkbench {
             state,
             document,
             positions: HashMap::new(),
+            jobs: Default::default(),
+            backup: None,
+            probe: None,
+            gestures: Default::default(),
+            started: std::time::Instant::now(),
+            replace_from_clipboard: false,
+            live_preferences: false,
             restore_scroll: false,
             reveal_focus: false,
             transition_spring: motion::Spring::new(1.0),
@@ -355,12 +404,15 @@ impl NativeWorkbench {
                     continue;
                 }
                 Command::TargetEdit => {
+                    let before = workbench::status(&self.state);
                     if let Some(val) = self.text_value("tool-target").map(str::to_owned) {
                         self.state.set_target_input(val);
+                        if workbench::status(&self.state) != before { self.update_task_result(false); }
                     }
                     continue;
                 }
                 Command::RegexFieldEdit(field) => {
+                    let before = workbench::status(&self.state);
                     if let Some(val) = self.text_value(field).map(str::to_owned) {
                         match field {
                             "regex-pattern" => { self.state.set_regex_pattern(val); }
@@ -368,6 +420,7 @@ impl NativeWorkbench {
                             "regex-replacement" => { self.state.set_regex_replacement(val); }
                             _ => {}
                         }
+                        if workbench::status(&self.state) != before { self.update_task_result(false); }
                     }
                     continue;
                 }
@@ -380,34 +433,44 @@ impl NativeWorkbench {
                 Command::SearchInput => {
                     if let Some(q) = self.text_value("command-search-input").map(str::to_owned) {
                         self.state.set_search_query(q);
-                        self.repaint_shell(Some("command-search-input".into()));
+                        self.replace_contents("command-body", &workbench::views::command_results(&self.state));
+                        self.sync_search_selection();
                     }
                     continue;
                 }
                 Command::LibrarySearchInput => {
                     if let Some(q) = self.text_value("library-search").map(str::to_owned) {
                         self.state.set_library_query(q);
-                        self.repaint_shell(Some("library-search".into()));
+                        let (count, rows) = workbench::views::library_results(&self.state);
+                        self.replace_contents("library-results", &rows);
+                        self.replace_contents("library-count", &count.to_string());
                     }
                     continue;
                 }
                 Command::SmartInput => {
                     if let Some(val) = self.text_value("smart-open-input").map(str::to_owned) {
-                        self.state.set_smart_input(val);
-                        self.repaint_shell(Some("smart-open-input".into()));
+                        if self.state.set_smart_input(val) { self.update_smart_controls(); }
                     }
                     continue;
                 }
                 Command::SearchStep(delta) => {
-                    if self.state.step_search_selection(delta).is_some() {
-                        self.repaint_shell(Some("command-search-input".into()));
+                    let count = self.document.query_selector_all("#command-results [role=option]").map_or(0, |v| v.len());
+                    if let Some((old, next)) = self.state.step_search_selection(delta, count) {
+                        for (i, selected) in [(old, false), (next, true)] {
+                            let id = format!("command-{i}");
+                            self.element_attr(&id, "class", Some(if selected { "command-result selected" } else { "command-result" }));
+                            self.element_attr(&id, "aria-selected", Some(if selected { "true" } else { "false" }));
+                        }
+                        self.sync_search_selection();
+                        if let Some(id) = self.document.get_element_by_id(&format!("command-{next}")) {
+                            scroll::reveal(&mut self.document, id);
+                        }
                     }
                     continue;
                 }
-                Command::SearchChoose => {
-                    if let Some(tool_id) = self.state.selected_search_tool() {
+                Command::SearchChoose(fresh) => {
+                    if let Some(act) = workbench::views::selected_action(&self.state, fresh) {
                         let input = self.state.saved_input().to_owned();
-                        let act = format!("tool-{tool_id}");
                         if self.state.apply(&act, &input) {
                             let focus = self.state.shell_focus(&act);
                             self.repaint_shell(focus);
@@ -426,14 +489,45 @@ impl NativeWorkbench {
                 }
                 _ => unreachable!(),
             };
-            if action == "paste-input" {
-                self.state.notify_paste_hint();
-                self.repaint_shell(Some("tool-input".into()));
+            if matches!(action, "overview-launch" | "overview-library") {
+                self.gestures.switched(self.started.elapsed().as_secs_f64() * 1000.0);
+            }
+            if let Some(scope) = action.strip_prefix("scope-") {
+                self.state.set_scope(scope);
+                self.replace_contents("command-body", &workbench::views::command_results(&self.state));
+                self.sync_search_selection();
+                self.focus_element("command-search-input");
+                continue;
+            }
+            if action == "open-sharing" {
+                self.state.toasts.push("局域网共享由独立项目中心服务提供，请在共享主机上启动该服务。", motion::ToastKind::Info, None);
+                self.update_notices();
                 continue;
             }
             if action == "smart-paste" {
+                self.focus_element("smart-open-input");
+                continue;
+            }
+            if action == "paste-input" {
+                self.focus_element("tool-input");
+                self.replace_from_clipboard = self.document.shell_provider.request_clipboard_text().is_ok();
                 self.state.notify_paste_hint();
+                self.update_notices();
+                continue;
+            }
+            if action == "smart-clear" {
+                self.state.set_smart_input(String::new());
                 self.repaint_shell(Some("smart-open-input".into()));
+                continue;
+            }
+            if matches!(action, "smart-detect" | "smart-first") {
+                self.state.apply("smart-detect", "");
+                if action == "smart-first" && let Some(act) = self.state.first_smart_action() {
+                    self.state.apply(&act, "");
+                    self.repaint_shell(Some("tool-input".into()));
+                } else {
+                    self.update_smart_controls();
+                }
                 continue;
             }
             // Sync secondary inputs (diff target / regex fields) if present in the DOM.
@@ -462,12 +556,70 @@ impl NativeWorkbench {
                 self.input().unwrap_or_else(|| self.state.saved_input())
             }
             .to_owned();
+            if action == "run" && self.jobs.schedule(&mut self.state, &input) {
+                self.update_task_result(clicked);
+                self.document.shell_provider.request_redraw();
+                continue;
+            }
+            if action == "shared-probe" && let Some(module) = self.state.shared_page() {
+                if self.probe.is_some() {
+                    self.state.toasts.push("正在检查连通性，请稍候。", motion::ToastKind::Info, None);
+                    self.update_notices();
+                } else {
+                    let target = self.state.shared.probe_target(module);
+                    let shell = self.document.shell_provider.clone();
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    let job = std::thread::Builder::new().name("endpoint-status".into()).spawn(move || {
+                        let result = shared_views::SharedStore::probe_endpoint(&target);
+                        let _ = tx.send(result);
+                        shell.request_redraw();
+                    });
+                    let message = match job {
+                        Ok(_) => {
+                            self.probe = Some((module, rx));
+                            "正在检查连通性…".to_owned()
+                        }
+                        Err(error) => format!("无法开始检查：{error}"),
+                    };
+                    self.state.shared.probe_status.insert(module.to_owned(), message);
+                    self.repaint_shell(None);
+                }
+                continue;
+            }
+            if let Some(result) = self.file_action(action) {
+                if let Err(e) = result {
+                    self.state.toasts.push(e.to_string(), motion::ToastKind::Error, None);
+                    self.update_notices();
+                }
+                continue;
+            }
+            let local_overlay = self.state.can_update_overlay() && matches!(action,
+                "open-search" | "close-search" | "theme-library" | "config-storage" | "save-workspace" | "dialog-close" | "include-sensitive");
+            let return_focus = self.state.dialog;
             let changed = self
                 .state
                 .result_action(action, &input, |text| {
                     self.document.shell_provider.set_clipboard_text(text)
                 })
                 .unwrap_or_else(|| self.state.apply(action, &input));
+            if changed && local_overlay {
+                self.replace_contents("native-overlay", &self.state.overlay());
+                self.element_attr("native-main", "inert", (self.state.dialog.is_some() || self.state.search_open()).then_some(""));
+                self.element_attr("sidebar", "inert", self.state.sidebar_inert().then_some(""));
+                let focus = match action {
+                    "dialog-close" => return_focus.map(str::to_owned),
+                    "include-sensitive" => Some(action.into()),
+                    _ => self.state.shell_focus(action),
+                };
+                if let Some(id) = focus { self.focus_element(&id); }
+                continue;
+            }
+            if matches!(action, "copy-number" | "copy-result") { self.update_notices(); }
+            if changed && (action.starts_with("set-") || action.starts_with("font-") || action.starts_with("library-view-")
+                || action.starts_with("fav-") || action == "toggle-favorite") && self.live_preferences
+                && let Err(e) = self.state.save_preferences() {
+                self.state.toasts.push(format!("偏好设置保存失败：{e}"), motion::ToastKind::Error, None);
+            }
             if editing
                 && let Some(text) = self
                     .document
@@ -481,73 +633,20 @@ impl NativeWorkbench {
             if !changed {
                 continue;
             }
-            if (editing || action == "run") && self.state.is_task_page() {
-                let status_val = workbench::status(&self.state);
-                if let Some(id) = self.document.get_element_by_id("active-task-tab") {
-                    self.document.mutate().set_attribute(
-                        id,
-                        blitz_dom::QualName::new(
-                            None,
-                            blitz_dom::Namespace::from(""),
-                            LocalName::from("data-status"),
-                        ),
-                        status_val,
-                    );
-                }
-                if let Some(dot_id) = self
-                    .document
-                    .query_selector("#active-task-tab i")
-                    .ok()
-                    .flatten()
-                {
-                    let dot_class = match status_val {
-                        "success" => "tab-state-success",
-                        "error" => "tab-state-error",
-                        "stale" => "tab-state-stale",
-                        _ => "",
-                    };
-                    self.document.mutate().set_attribute(
-                        dot_id,
-                        blitz_dom::QualName::new(
-                            None,
-                            blitz_dom::Namespace::from(""),
-                            LocalName::from("class"),
-                        ),
-                        dot_class,
-                    );
-                }
-                if let Some(run_id) = self.document.get_element_by_id("run") {
-                    self.document.mutate().set_attribute(
-                        run_id,
-                        blitz_dom::QualName::new(
-                            None,
-                            blitz_dom::Namespace::from(""),
-                            LocalName::from("data-motion-feedback"),
-                        ),
-                        workbench::motion_feedback(&self.state),
-                    );
-                    if clicked && action == "run" {
-                        self.document.set_focus_to(run_id);
-                    }
-                }
-                if let Some(id) = self.document.get_element_by_id("tool-feedback") {
-                    self.document
-                        .mutate()
-                        .set_inner_html(id, &workbench::feedback(&self.state));
-                }
-                if let Some(id) = self.document.get_element_by_id("output-card") {
-                    let attr = blitz_dom::QualName::new(
-                        None,
-                        blitz_dom::Namespace::from(""),
-                        LocalName::from("data-result-state"),
-                    );
-                    let mut dom = self.document.mutate();
-                    dom.set_attribute(id, attr, status_val);
-                    dom.set_inner_html(id, &workbench::output(&self.state));
+            if (editing || action == "run" || action.starts_with("result-page-")) && self.state.is_task_page() {
+                self.update_task_result(clicked && action == "run");
+                if action.starts_with("result-page-") {
+                    let id = self.document.get_element_by_id(action).filter(|id| {
+                        self.document.get_node(*id).is_some_and(|n| n.attr(LocalName::from("disabled")).is_none())
+                    });
+                    if let Some(id) = id { self.document.set_focus_to(id); }
+                    else { self.focus_element(if action == "result-page-prev" { "result-page-next" } else { "result-page-prev" }); }
                 }
                 continue;
             }
-            let focused = if action.starts_with("result-to-") || action.starts_with("smart-open-") {
+            let focused = if action == "dialog-close" {
+                return_focus.map(str::to_owned)
+            } else if action.starts_with("result-to-") || action.starts_with("smart-open-") {
                 Some("tool-input".into())
             } else if let Some(id) = self.state.shell_focus(action) {
                 Some(id)
@@ -565,7 +664,111 @@ impl NativeWorkbench {
         }
     }
 
+    fn update_task_result(&mut self, focus_run: bool) {
+        let status_val = workbench::status(&self.state);
+        if let Some(id) = self.document.get_element_by_id("active-task-tab") {
+            self.document.mutate().set_attribute(
+                id,
+                blitz_dom::QualName::new(
+                    None,
+                    blitz_dom::Namespace::from(""),
+                    LocalName::from("data-status"),
+                ),
+                status_val,
+            );
+        }
+        if let Some(dot_id) = self
+            .document
+            .query_selector("#active-task-tab i")
+            .ok()
+            .flatten()
+        {
+            let dot_class = match status_val {
+                "success" => "tab-state-success",
+                "error" => "tab-state-error",
+                "stale" => "tab-state-stale",
+                _ => "",
+            };
+            self.document.mutate().set_attribute(
+                dot_id,
+                blitz_dom::QualName::new(
+                    None,
+                    blitz_dom::Namespace::from(""),
+                    LocalName::from("class"),
+                ),
+                dot_class,
+            );
+        }
+        if let Some(run_id) = self.document.get_element_by_id("run") {
+            self.document.mutate().set_attribute(
+                run_id,
+                blitz_dom::QualName::new(
+                    None,
+                    blitz_dom::Namespace::from(""),
+                    LocalName::from("data-motion-feedback"),
+                ),
+                workbench::motion_feedback(&self.state),
+            );
+            if focus_run {
+                self.document.set_focus_to(run_id);
+            }
+        }
+        if let Some(id) = self.document.get_element_by_id("tool-feedback") {
+            self.document
+                .mutate()
+                .set_inner_html(id, &workbench::feedback(&self.state));
+        }
+        if let Some(id) = self.document.get_element_by_id("output-card") {
+            let attr = blitz_dom::QualName::new(
+                None,
+                blitz_dom::Namespace::from(""),
+                LocalName::from("data-result-state"),
+            );
+            let mut dom = self.document.mutate();
+            dom.set_attribute(id, attr, status_val);
+            dom.set_inner_html(id, &workbench::output(&self.state));
+        }
+    }
+
+    fn replace_contents(&mut self, id: &str, html: &str) {
+        if let Some(node) = self.document.get_element_by_id(id) {
+            self.document.mutate().set_inner_html(node, html);
+        }
+    }
+
+    fn element_attr(&mut self, id: &str, attr: &str, value: Option<&str>) {
+        let Some(node) = self.document.get_element_by_id(id) else { return };
+        let name = blitz_dom::QualName::new(None, blitz_dom::Namespace::from(""), LocalName::from(attr));
+        let mut doc = self.document.mutate();
+        if let Some(value) = value {
+            doc.set_attribute(node, name, value);
+        } else {
+            doc.clear_attribute(node, name);
+        }
+    }
+
+    fn focus_element(&mut self, id: &str) {
+        if let Some(node) = self.document.get_element_by_id(id) { self.document.set_focus_to(node); }
+    }
+
+    fn sync_search_selection(&mut self) {
+        let id = format!("command-{}", self.state.search_index());
+        let exists = self.document.get_element_by_id(&id).is_some();
+        self.element_attr("command-search-input", "aria-activedescendant", exists.then_some(id.as_str()));
+    }
+
+    fn update_smart_controls(&mut self) {
+        let (buttons, rows) = workbench::views::smart_controls(&self.state);
+        self.replace_contents("smart-actions", &buttons);
+        self.replace_contents("smart-results", &rows);
+    }
+
+    fn update_notices(&mut self) {
+        self.replace_contents("native-notices", &self.state.toasts.render());
+    }
+
     fn repaint_shell(&mut self, focused: Option<String>) {
+        self.replace_from_clipboard = false;
         if let Some((tool, y)) = self.pane_position() {
             self.positions.insert(tool, y);
         }
@@ -640,7 +843,7 @@ impl NativeWorkbench {
             return true;
         }
         // Match shared/scrollbars.css: 12px track, min-height 32px, 4px transparent border inset.
-        let outer_h = ((client_h * client_h) / scroll_h).clamp(32.0, client_h);
+        let outer_h = ((client_h * client_h) / scroll_h).clamp(32.0_f64.min(client_h), client_h);
         let inner_h = (outer_h - 8.0).max(16.0);
         let max_scroll = (scroll_h - client_h).max(1.0);
         let top = (top_offset + (scroll_y / max_scroll).clamp(0.0, 1.0) * (client_h - outer_h) + 4.0).round();
@@ -700,6 +903,29 @@ impl Document for NativeWorkbench {
         self.document.inner_mut()
     }
     fn resolve_and_settle(&mut self, time: f64, waker: Option<&Waker>) {
+        if let Some(slot) = self.jobs.poll(&mut self.state, &self.document.shell_provider) {
+            if self.state.is_active_slot(slot) {
+                self.update_task_result(false);
+            } else {
+                self.replace_contents("native-task-tabs", &self.state.task_tabs());
+            }
+        }
+        self.check_backup();
+        if let Some((module, rx)) = &self.probe {
+            let module = *module;
+            let result = match rx.try_recv() {
+                Ok(text) => Some(text),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => Some("检查未完成。".into()),
+                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            };
+            if let Some(text) = result {
+                self.probe = None;
+                self.state.shared.probe_status.insert(module.to_owned(), text.clone());
+                if self.state.shared_page() == Some(module) {
+                    self.replace_contents("shared-probe-status", &workbench::escape(&text));
+                }
+            }
+        }
         if self.transition_spring.active {
             let dt = if self.last_frame_time > 0.0 && time > self.last_frame_time {
                 time - self.last_frame_time
@@ -714,7 +940,7 @@ impl Document for NativeWorkbench {
         }
         self.last_frame_time = time;
         if self.state.has_toasts() && self.state.prune_toasts() {
-            self.repaint_shell(None);
+            self.update_notices();
         }
         if self
             .state
@@ -765,23 +991,101 @@ impl Document for NativeWorkbench {
         {
             scroll::reveal(&mut self.document, id);
         }
-        if self.sync_scrollbar() {
+        let mut home_changed = false;
+        if let Some(id) = self.document.get_element_by_id("overview-title")
+            && let Some(node) = self.document.get_element_by_id("overview-pane").and_then(|id| self.document.get_node(id))
+        {
+            let size = (f64::from(node.client_width()) * 0.031).clamp(25., 36.);
+            let style = format!("--native-home-title:{size:.3}px");
+            if self.document.get_node(id).and_then(|n| n.attr(LocalName::from("style"))) != Some(&style) {
+                self.element_attr("overview-title", "style", Some(&style));
+                home_changed = true;
+            }
+        }
+        if self.sync_scrollbar() || home_changed {
             self.document.resolve_and_settle(time, waker);
         }
     }
     fn handle_ui_event(&mut self, event: UiEvent) {
+        if self.replace_from_clipboard {
+            if let UiEvent::Paste(text) = &event {
+                self.replace_from_clipboard = false;
+                if self.state.is_task_page() && self.document.get_focussed_node_id() == self.document.get_element_by_id("tool-input") {
+                    if !text.is_empty() {
+                        self.state.replace_input(text.to_string());
+                        self.repaint_shell(Some("tool-input".into()));
+                    }
+                    self.document.shell_provider.request_redraw();
+                    return;
+                }
+            } else if matches!(&event, UiEvent::KeyDown(_) | UiEvent::PointerDown(_)) {
+                self.replace_from_clipboard = false;
+            }
+        }
+        if let UiEvent::Paste(text) = &event
+            && let Some(id) = self.document.get_focussed_node_id()
+            && Some(id) == self.document.get_element_by_id("smart-open-input")
+            && let Some(input) = self.document.get_node(id).and_then(|n| n.element_data()).and_then(|e| e.text_input_data())
+        {
+            let editor = &input.editor;
+            let retained = editor.raw_text().encode_utf16().count()
+                - editor.selected_text().unwrap_or("").encode_utf16().count();
+            if retained + text.encode_utf16().count() > 200_000 {
+                self.replace_contents("smart-results", r#"<p role="alert" class="smart-open-error">内容超过 200,000 字符，请直接在目标工具中导入。</p>"#);
+                self.document.shell_provider.request_redraw();
+                return;
+            }
+        }
+        if let UiEvent::Wheel(wheel) = &event
+            && wheel.mods.is_empty()
+            && let Some(target) = self.document.get_hover_node_id()
+            && self.document.get_element_by_id("overview-title").is_some()
+            && let Some(pane) = self.document.get_element_by_id("overview-pane")
+        {
+            use devkit_ui_home::gestures::WheelAction;
+            let ancestors = self.document.node_element_ancestors(target);
+            let (dx, dy) = wheel.delta.to_pixels(16.0);
+            if ancestors.contains(&pane) && dy.abs() > dx.abs() {
+                let down = dy < 0.0;
+                let can_scroll = ancestors.iter().filter_map(|id| self.document.get_node(*id)).any(|node| {
+                    if !node.is_scroll_container() { return false; }
+                    let offset = node.scroll_offset().y;
+                    let max = f64::from(node.scroll_height()) - f64::from(node.client_height());
+                    if down { offset + 1.0 < max } else { offset > 1.0 }
+                });
+                let library = self.document.get_element_by_id("overview-library-title").is_some();
+                let now = self.started.elapsed().as_secs_f64() * 1000.0;
+                match self.gestures.wheel(now, -dy, 0, library, can_scroll) {
+                    WheelAction::Switch => {
+                        let action = if library { "overview-launch" } else { "overview-library" };
+                        self.refresh(vec![Command::Activate(action.to_owned())]);
+                        self.document.shell_provider.request_redraw();
+                        return;
+                    }
+                    WheelAction::Prevent => return,
+                    WheelAction::Scroll => {}
+                }
+            }
+        }
         self.reveal_focus |= matches!(&event, UiEvent::KeyDown(k) if matches!(k.key, Key::Named(NamedKey::Tab | NamedKey::ArrowLeft | NamedKey::ArrowRight | NamedKey::End | NamedKey::Home)));
+        let smart_paste = matches!(&event, UiEvent::Paste(_))
+            && self.document.get_element_by_id("smart-open-input").is_some_and(|id| Some(id) == self.document.get_focussed_node_id());
         let mut commands = Vec::new();
         EventDriver::new(
             &mut self.document,
             Actions {
                 commands: &mut commands,
+                dialog: self.state.dialog.is_some(),
                 drawer_open: self.state.drawer_open(),
                 search_open: self.state.search_open(),
             },
         )
         .handle_ui_event(event);
         self.refresh(commands);
+        if smart_paste {
+            self.state.apply("smart-detect", "");
+            self.update_smart_controls();
+        }
     }
     fn poll(&mut self, _: Option<Context<'_>>) -> bool {
         if !self.document.has_pending_events() {
@@ -792,6 +1096,7 @@ impl Document for NativeWorkbench {
             &mut self.document,
             Actions {
                 commands: &mut commands,
+                dialog: self.state.dialog.is_some(),
                 drawer_open: self.state.drawer_open(),
                 search_open: self.state.search_open(),
             },
@@ -853,11 +1158,18 @@ fn main() -> Result<(), Box<dyn Error>> {
     let (proxy, receiver) = BlitzShellProxy::new(event_loop.create_proxy());
     let mut app = BlitzApplication::new(proxy, receiver);
     let attrs = WindowAttributes::default()
-        .with_title("DevKit")
-        .with_surface_size(LogicalSize::new(1080, 720));
+        .with_title("DevKit · 本地开发工作台")
+        .with_surface_size(LogicalSize::new(1360, 880))
+        .with_min_surface_size(LogicalSize::new(800, 600));
+    let mut state = Workbench::default();
+    if let Err(e) = state.load_preferences() {
+        state.toasts.push(format!("无法读取偏好设置：{e}"), motion::ToastKind::Error, None);
+    }
+    let mut workbench = NativeWorkbench::with_state(viewport, state);
+    workbench.live_preferences = true;
     app.add_window(WindowConfig::with_attributes(
-        Box::new(NativeWorkbench::new(viewport)),
-        TinySkiaWindowRenderer::new(),
+        Box::new(workbench),
+        VelloCpuWindowRenderer::new(),
         attrs,
     ));
     event_loop.run_app(app)?;

@@ -23,7 +23,7 @@
     "test": "vitest run",
     "test:java": "node scripts/check-java.mjs",
     "prepare:ssh-node": "node scripts/stage-ssh-node.mjs",
-    "desktop": "cargo run --locked --manifest-path rust/native-workbench/Cargo.toml --",
+    "desktop": "cargo run --release --locked --manifest-path rust/native-workbench/Cargo.toml --",
     "bundle:windows": "node scripts/package-desktop.mjs --platform=win32 --arch=x64 --format=nsis",
     "bundle:linux": "node scripts/package-desktop.mjs --platform=linux --arch=x64 --format=deb",
     "bundle:linux:arm64": "node scripts/package-desktop.mjs --platform=linux --arch=arm64 --format=deb",

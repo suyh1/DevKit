@@ -5,7 +5,6 @@ pub(super) struct Category {
     pub name: &'static str,
     pub description: &'static str,
     pub icon: &'static str,
-    pub catalog_count: usize,
 }
 
 pub(super) const CATEGORIES: [Category; 7] = [
@@ -14,49 +13,42 @@ pub(super) const CATEGORIES: [Category; 7] = [
         name: "结构化数据",
         description: "整理数据与配置文件",
         icon: "braces",
-        catalog_count: 23,
     },
     Category {
         key: "code",
         name: "代码与查询",
         description: "转换类型、生成请求代码与整理查询",
         icon: "code-2",
-        catalog_count: 27,
     },
     Category {
         key: "encode",
         name: "编码与解析",
         description: "编码转换与地址解析",
         icon: "binary",
-        catalog_count: 11,
     },
     Category {
         key: "text",
         name: "文本与匹配",
         description: "比较、匹配与清理文本",
         icon: "case-sensitive",
-        catalog_count: 10,
     },
     Category {
         key: "utility",
         name: "时间与数值",
         description: "时间、数字、子网与地理坐标的计算",
         icon: "clock-3",
-        catalog_count: 9,
     },
     Category {
         key: "security",
         name: "安全与标识",
         description: "摘要、权限、令牌与安全随机数",
         icon: "shield-check",
-        catalog_count: 11,
     },
     Category {
         key: "color",
         name: "颜色与设计",
         description: "取色、搭配与视觉探索",
         icon: "palette",
-        catalog_count: 17,
     },
 ];
 
@@ -429,7 +421,7 @@ pub(super) const TOOLS: [Tool; 49] = [
     // ---------- Dual-pane Diff & Regex ----------
     Tool {
         id: "diff",
-        name: "文本 / JSON 差异对比",
+        name: "文本与 JSON 差异",
         english: "Dual-Pane Diff",
         category_key: "text",
         workflow: "compare",

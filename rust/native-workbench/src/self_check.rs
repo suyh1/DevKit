@@ -1,5 +1,5 @@
 use crate::{NativeWorkbench, RUN_MODIFIER, scroll};
-use anyrender_tiny_skia::TinySkiaImageRenderer;
+use anyrender_vello_cpu::VelloCpuImageRenderer;
 use blitz_dom::{BoundingRect, Document, NodeId};
 use blitz_traits::events::{
     BlitzKeyEvent, BlitzPointerEvent, BlitzPointerId, KeyState, MouseEventButton,
@@ -192,7 +192,17 @@ fn check_navigation(app: &mut NativeWorkbench, width: u32) -> CheckResult<()> {
         }
     }
     click(app, "#open-tools")?;
-    click(app, "#tool-unicode")?;
+    click(app, ".task-create [data-action=open-search]")?;
+    click(app, "#command-search-input")?;
+    let editor = target(app, "#command-search-input")?;
+    app.handle_ui_event(UiEvent::Paste("uni".into()));
+    app.resolve_and_settle(0.0, None);
+    app.handle_ui_event(UiEvent::Paste("code".into()));
+    if app.document.get_focussed_node_id() != Some(editor) || app.text_value("command-search-input") != Some("unicode") {
+        return Err("search lost focus or query while typing".into());
+    }
+    app.resolve_and_settle(0.0, None);
+    key(app, Key::Named(NamedKey::Enter), Modifiers::empty());
     click(app, "#tool-input")?;
     app.handle_ui_event(UiEvent::Paste("你好 · Rust".into()));
     click(app, "#tab-radix")?;
@@ -209,7 +219,7 @@ fn check_navigation(app: &mut NativeWorkbench, width: u32) -> CheckResult<()> {
     {
         return Err("sending the result did not open and focus the destination input".into());
     }
-    click(app, "#undo")?;
+    click(app, "#tab-unicode")?;
     if app.input() != Some("你好 · Rust") {
         return Err("routing discarded destination draft".into());
     }
@@ -219,6 +229,8 @@ fn check_navigation(app: &mut NativeWorkbench, width: u32) -> CheckResult<()> {
 pub fn run(viewport: Viewport, capture: Option<&Path>) -> CheckResult<()> {
     let (w, h) = viewport.window_size;
     let mut app = NativeWorkbench::new(viewport);
+    app.state.apply("tool-radix", "");
+    app.repaint_shell(None);
     app.resolve_and_settle(0.0, None);
     click(&mut app, "#from-10")?;
     for (direction, expected) in [
@@ -283,7 +295,7 @@ pub fn run(viewport: Viewport, capture: Option<&Path>) -> CheckResult<()> {
     click(&mut app, "#run")?;
     let geometry = check_scroll_and_wrap(&mut app, w);
     if let Some(path) = capture {
-        let pixels = anyrender::render_to_buffer::<TinySkiaImageRenderer, _>(
+        let pixels = anyrender::render_to_buffer::<VelloCpuImageRenderer, _>(
             |scene| blitz_paint::paint_scene(scene, &mut app.document, 1.0, w, h, 0, 0),
             w,
             h,
@@ -341,7 +353,7 @@ pub fn run(viewport: Viewport, capture: Option<&Path>) -> CheckResult<()> {
 }
 
 fn render_png(app: &mut NativeWorkbench, w: u32, h: u32, path: Option<&Path>) -> CheckResult<Vec<u8>> {
-    let pixels = anyrender::render_to_buffer::<TinySkiaImageRenderer, _>(
+    let pixels = anyrender::render_to_buffer::<VelloCpuImageRenderer, _>(
         |scene| blitz_paint::paint_scene(scene, &mut app.document, 1.0, w, h, 0, 0),
         w,
         h,
@@ -437,6 +449,7 @@ fn check_multi_views() -> CheckResult<()> {
         app.state.apply("nav-settings", "");
         app.repaint_shell(None);
         app.resolve_and_settle(0.0, None);
+        click(&mut app, "#theme-library")?;
         let cards = app.document.query_selector_all(".theme-option").map_err(|_| "selector error")?;
         if cards.len() != 12 {
             return Err(format!("expected 12 theme style cards, found {}", cards.len()).into());

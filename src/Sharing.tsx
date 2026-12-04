@@ -27,6 +27,7 @@ const serviceCatalog = [
     description: "项目入口、环境档案与方案对比",
     permissions: [
       { key: "edit", label: "编辑项目与档案", detail: "允许新增、修改、删除、导入及备份恢复" },
+      { key: "configBackup", label: "下载工作台配置备份", detail: "整包包含所有工作台配置、访问凭据和密钥，仅授予可信的备份人员" },
       { key: "probe", label: "检测项目入口", detail: "允许由主机探测项目地址的可达性" },
     ],
   },
@@ -812,7 +813,7 @@ function SharingPanel({
                   {(draft.visitors || []).map((visitor, index) => {
                     const change = (next: typeof visitor) => setDraft({ ...draft, visitors: draft.visitors!.map((row, position) => position === index ? next : row) });
                     const existing = visitor.hasPassword === true;
-                    const labels: Record<string, string> = { sync: '同步远端', backend: '包含 npm、可执行程序与解释器脚本', edit: '编辑', probe: '检测', control: '运行', send: '发送请求', jar: '服务日志', nginx: 'Nginx 日志', export: '导出', raw: '读原始日志', diagnose: '连接诊断', terminal: 'SSH / Telnet 终端', files: 'SFTP / FTP 文件', discover: '发现主机', wake: '网络唤醒', rdp: '远程桌面' };
+                    const labels: Record<string, string> = { configBackup: '下载工作台配置备份', sync: '同步远端', backend: '包含 npm、可执行程序与解释器脚本', edit: '编辑', probe: '检测', control: '运行', send: '发送请求', jar: '服务日志', nginx: 'Nginx 日志', export: '导出', raw: '读原始日志', diagnose: '连接诊断', terminal: 'SSH / Telnet 终端', files: 'SFTP / FTP 文件', discover: '发现主机', wake: '网络唤醒', rdp: '远程桌面' };
                     const effective = visitorServices(draft.services, visitor.services);
                     const grants = workspaceModules.flatMap(item => {
                       const service = effective[item.id];

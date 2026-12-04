@@ -12,6 +12,7 @@ import {
   writeFile,
   readFile,
   realpath,
+  symlink,
   rm,
 } from "node:fs/promises";
 import { createProjectStore } from "./project-store.mjs";
@@ -216,7 +217,7 @@ test("fresh defaults, migration and environment overrides never grant hidden ser
     nginxControl: true,
   });
   assert.deepEqual(old, {
-    projects: { enabled: true, edit: true, probe: true },
+    projects: { enabled: true, edit: true, probe: true, configBackup: false },
     knowledge: { enabled: false, edit: false },
     'dev-docs': { enabled: false, edit: false },
     'project-todos': { enabled: false, edit: false },
@@ -268,7 +269,7 @@ test("fresh defaults, migration and environment overrides never grant hidden ser
     },
     { services: old },
   );
-  assert.deepEqual(cli.projects, { enabled: false, edit: false, probe: false });
+  assert.deepEqual(cli.projects, { enabled: false, edit: false, probe: false, configBackup: false });
   assert.deepEqual(cli.http, { enabled: true, edit: false, send: true });
   assert.deepEqual(cli['lan-hosts'], { ...old['lan-hosts'], enabled: true });
   assert.deepEqual(cli['file-shares'], { enabled: true });
@@ -578,3 +579,32 @@ test('logout is idempotent for anonymous and invalidated sessions, including clo
   assert.equal(anonymous.status,200);
   assert.equal((await (await call('/api/sharing/session')).json()).authenticated,false);
 }));
+
+test('whole-workbench ZIP requires its own grant and contains the host configs tree', () =>
+  fixture(async ({ start, call, store }) => {
+    const services = emptySharingServices();
+    Object.assign(services.projects, { enabled: true, edit: true });
+    await start(services);
+    const route = '/api/sharing/configs.zip';
+    assert.equal((await call(route, undefined, 'GET', '')).status, 401);
+    assert.equal((await call(route)).status, 403);
+    services.projects.configBackup = true;
+    await start(services);
+    await mkdir(path.join(store.directory, '自定义', '空目录'), { recursive: true });
+    await writeFile(path.join(store.directory, '自定义', '备注.txt'), '备份内容');
+    if (process.platform !== 'win32') {
+      await symlink(path.dirname(store.directory), path.join(store.directory, '外部目录'));
+    }
+    const response = await call(route);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), 'application/zip');
+    const { default: JSZip } = await import('jszip');
+    const zip = await JSZip.loadAsync(await response.arrayBuffer());
+    assert.equal(await zip.file('configs/自定义/备注.txt').async('text'), '备份内容');
+    assert.ok(zip.files['configs/自定义/空目录/'].dir);
+    assert.ok(zip.file('configs/sharing/sharing.json'));
+    assert.equal(zip.file('configs/.lock'), null);
+    assert.ok(!Object.keys(zip.files).some(name => name.startsWith('configs/外部目录')));
+    const { saveConfigArchive } = await import('./config-archive.mjs');
+    await assert.rejects(saveConfigArchive(store.directory, path.join(store.directory, '自定义', 'backup.zip')), /以外的位置/);
+  }));

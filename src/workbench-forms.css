@@ -46,13 +46,12 @@ input[type=checkbox]:is(.form-check,.liquid-toggle):focus-visible { outline:var(
 }
 .number-stepper button:hover:enabled { background:var(--tint); }
 .number-stepper button:disabled { opacity:.4; }
-.compact-options .options { align-items:end; }
-.tool-parameters .option, .compact-options .option {
+.toolbar > .options, .compact-options .options { align-items:end; }
+.toolbar > .options .option, .compact-options .option {
   display:grid; gap:4px; min-width:0; max-width:100%; align-content:start;
 }
 .options .option > :is(span,label):first-child { font:500 12px/1.5 var(--font-ui); white-space:normal; color:var(--muted); }
-.option > .segmented-control { max-width:100%; min-width:0; flex-wrap:wrap; }
-.option > .segmented-control > button { padding-inline:8px; }
+.option > .segmented-control { max-width:100%; min-width:0; }
 .options .option > :is(input,select) { max-width:100%; min-width:0; }
 .options .option > input:not([type=number]) { width:clamp(9rem,18vw,18rem); }
 .visual-controls .option > :is(select,.number-stepper) { width:100%; }

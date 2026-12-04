@@ -1,5 +1,5 @@
 const fields = {
-  projects: ["edit", "probe"],
+  projects: ["edit", "probe", "configBackup"],
   git: ['edit', 'sync'],
   knowledge: ['edit'],
   'dev-docs': ['edit'],
@@ -97,6 +97,7 @@ export function sharingServices(value = {}) {
     enabled: value.shareProjects !== false,
     edit: value.shareProjects !== false && edit,
     probe: value.shareProjects !== false && edit,
+    configBackup: false,
   };
   result.nginx = {
     enabled: value.shareNginx === true,

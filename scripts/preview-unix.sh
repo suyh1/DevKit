@@ -13,4 +13,4 @@ if ! command -v cargo >/dev/null 2>&1; then
   echo 'Building the native desktop from source requires Cargo on PATH.' >&2
   exit 1
 fi
-exec cargo run --locked --manifest-path rust/native-workbench/Cargo.toml -- "$@"
+exec cargo run --release --locked --manifest-path rust/native-workbench/Cargo.toml -- "$@"

@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto";
 import { acquireProjectLock } from "./project-lock.mjs";
 import { readProjectEnvelope, profileFilename } from "./project-store.mjs";
 
+import { configDirectory } from '../shared/config-directory.mjs';
 import { configGroup, organizeConfigs } from './config-layout.mjs';
 
 const exists = async (file) => {
@@ -26,10 +27,10 @@ const exists = async (file) => {
 };
 const instructions = `DevKit 配置目录
 
-projects/  项目索引、档案、快照、迁移记录与待恢复的保存
-sharing/   共享权限、访问口令哈希、审计记录、文件共享与快传链接
-planning/  待办清单与知识库
-jar/、nginx/、http/、monitor/、lan-hosts/、collaboration/  各栏目的数据
+${configDirectory.map(group => [
+  group.path + '  ' + group.title,
+  ...Object.entries(group.files).map(([name, detail]) => '  ' + name + '  ' + detail),
+].join('\n')).join('\n\n')}
 
 复制前请关闭两台电脑上的 DevKit 或独立服务，备份目标 configs，再复制整个目录。
 目录含有共享凭据。仅迁移项目时可使用界面的 JSON 导出和合并导入。

@@ -106,23 +106,23 @@
 #native-workbench .home-overview[data-screen="library"] .overview-deck { display: flex; flex-direction: column; height: 100%; transform: none; }
 #native-workbench .home-overview[data-screen="library"] .home-launch { display: none; }
 #native-workbench .home-overview[data-screen="library"] .home-catalog { flex: 1; min-height: 0; overflow-y: auto; }
-#native-workbench .home-launch-layout { padding: 0 28px 20px; min-height: 100%; }
-#native-workbench .home-heading h1 { font-size: 32px; }
-@media (max-width: 760px) {
-  #native-workbench .home-launch-layout { padding: 0 14px 14px; }
-  #native-workbench .home-heading h1 { font-size: 25px; }
+#native-workbench .home-launch-layout {
+  position: relative;
+  z-index: 1;
+  padding: 0 clamp(14px, 4.5%, 42px) clamp(12px, 3.2vh, 28px);
 }
-/* Ensure Overview Aurora renders cleanly in Tiny-Skia without mask-image suppression */
-#native-workbench .home-launch::before {
-  mask-image: none;
-  z-index: 0;
-  opacity: 0.28;
-}
-#native-workbench .home-launch-layout { position: relative; z-index: 1; }
-:root[data-theme=dark] #native-workbench .home-launch::before {
-  filter: none;
-  mix-blend-mode: normal;
-  opacity: 0.14;
+#native-workbench .home-heading h1 { font-size: var(--native-home-title, 26px); }
+#native-workbench .smart-open-input textarea { height: 74px; }
+#native-workbench .home-launch::before { z-index: 0; }
+#native-workbench .sidebar-bottom .nav-item small { white-space: nowrap; }
+/* Keep the reference frame at rest between interactions on the CPU renderer. */
+#native-workbench .home-launch .smart-open::after,
+#native-workbench .tool-grid .tool-card,
+#native-workbench .tool-grid .tool-card::before { animation: none; }
+#native-workbench button[data-action]:active:not(:disabled) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  box-shadow: inset 0 2px 5px #06132038;
 }
 /* Viewport-width equivalents for @container rules in overview.css & tool-experience.css (Blitz/Stylo gap) */
 @media (max-width: 760px) {
@@ -287,3 +287,19 @@
   color: var(--subtle);
   padding: 0 6px;
 }
+/* Blitz does not composite the release CSS filter chain. This WebP applies
+   invert(1), hue-rotate(166deg), saturate(1.45) and screen to the source
+   aurora on the default dark canvas. Keep the release mask and opacity. */
+:root[data-theme=dark][data-theme-style=default] #native-workbench .home-launch::before {
+  background-image: url(native-dark-aurora);
+  filter: none;
+  mix-blend-mode: normal;
+}
+
+#native-workbench .native-theme-trigger {
+  width: 100%; text-align: start; border: 0; background: transparent; color: var(--text);
+}
+
+.native-paged-result { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.native-paged-result > nav { flex: none; align-items: center; gap: .5rem; padding: .5rem; }
+.native-paged-result > pre { flex: 1; min-height: 0; overflow: auto; }

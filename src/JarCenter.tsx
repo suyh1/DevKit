@@ -3,13 +3,14 @@ import { TextArea, TextInput } from './TextControl';
 import type { ServiceDraft } from './detection';
 import Skeleton from './Skeleton';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { ServerCog, Plus, RefreshCw, Play, Square, Settings2, Trash2, FileText, FolderOpen, Upload, X, Search } from 'lucide-react';
+import { ServerCog, Plus, RefreshCw, Play, Square, Settings2, Trash2, FileCode, FileText, FolderOpen, Upload, X, Search } from 'lucide-react';
 import { MotionButton } from './Motion';
 import { useBeforeUnload, useConfirmation } from './Confirmation';
 import SegmentedControl from './SegmentedControl';
 import { jarRequest, serviceLocation, type BackendKind } from './jar-api';
 import JarRuntimeSettings, { npmSearchPath, runtimeDraft, runtimePayload } from './JarRuntimeSettings';
 import ServiceProjects from './ServiceProjects';
+import ConfigFilesDialog from './ConfigFilesDialog';
 import JarReplaceDialog from './JarReplaceDialog';
 import JarStartupDialog from './JarStartupDialog';
 import JarConsole from './JarConsole';
@@ -244,6 +245,7 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
   const [narrow, setNarrow] = useState(() => matchMedia('(max-width: 920px)').matches);
   const workspace = useRef<HTMLElement>(null);
   const [projectService, setProjectService] = useState<JarInstance | null>(null);
+  const [configService, setConfigService] = useState<JarInstance | null>(null);
   const [replacement, setReplacement] = useState<JarInstance | null>(null);
   const [startup, setStartup] = useState<JarInstance | null>(null);
   const [viewerId, setViewerId] = useState('');
@@ -406,6 +408,7 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
           <button className="text-button" disabled={busy || !control || !stopped || status.fileMissing} onClick={() => void command(item, 'start')}><Play size={14} />启动</button>
           <button className="text-button" disabled={busy || !control || (!running && !supervised && !status?.canStopGroup)} onClick={() => void command(item, 'stop')}><Square size={14} />停止</button>
           {item.kind !== 'npm' && (item.hostId ? group.fileReplacement : state?.fileReplacement) && <button className="text-button" disabled={busy || !write || !control} onClick={() => setReplacement(item)}><Upload size={14} />替换服务文件</button>}
+          {write && <button className="text-button" disabled={busy} data-service-config={item.id} aria-haspopup="dialog" onClick={() => setConfigService(item)}><FileCode size={14} />配置文件</button>}
           {readLogs && <button className="text-button" disabled={busy} data-service-output={item.id} aria-haspopup="dialog" onClick={() => openViewer(item.id)}><FileText size={14} />{item.logMode === 'console' ? '控制台' : '日志'}</button>}
           {item.logMode !== 'silent' && <button className="text-button" onClick={() => guard('logs', 'jar') && openWorkspaceLink('logs', `instance:${item.id}`)}>日志中心</button>}
         </div><FloatingDetails className="jar-advanced"><summary>更多操作与运行详情</summary>{narrow && <><p>{serviceLocation(item)}</p><p>运行 {duration(status?.uptime)} · PID {status?.pid ?? '—'} · 内存 {bytes(status?.memory)} · CPU {status?.cpu === undefined ? '—' : `${status.cpu.toFixed(1)}%`}</p></>}<div className="jar-row-actions">{extraActions}</div><p>启动程序：{item.kind === 'npm' ? (item.nodePath ? 'npm · ' + item.nodePath : 'npm · 按 PATH 选择 Node.js') : item.program || status?.executable || item.executable || '自动检测'}</p>{item.kind && status?.businessPid && <p>入口进程 PID：{status.businessPid} · 资源统计取自此进程</p>}<p>PID 文件：{status?.pidPath}</p><p>日志：{status?.logPath}</p><p>健康：{status?.health?.detail || '未配置'}{status?.health?.checkedAt ? ` · ${new Date(status.health.checkedAt).toLocaleTimeString()}` : ''}</p>
@@ -430,6 +433,7 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
     <p className="jar-help jar-footer">路径、进程和文件均属于各应用登记的主机。关闭控制台或网页后，服务会继续运行。只读访客无法查看环境变量值和启动参数。</p>
     {form && state && <JarForm active={active} seed={formSeed} instance={form === 'new' ? undefined : form} state={state} close={closeForm} saved={() => { closeForm(); void task(refresh); }} />}
     {projectService && <ServiceProjects service={projectService} close={() => setProjectService(null)} />}
+    {configService && canEdit(configService) && <ConfigFilesDialog item={{ ...configService, path: serviceLocation(configService) }} editable close={() => setConfigService(null)} />}
     {replacement && <JarReplaceDialog item={replacement} canRestore={!!(replacement.hostId ? targetGroup(state?.groups, replacement.hostId)?.backupRestore : state?.backupRestore)} host={targetGroup(state?.groups, replacement.hostId)?.name || (remoteAccess() ? '共享主机' : '本机')} close={() => { setReplacement(null); void task(refresh); }} />}
     {startup && <JarStartupDialog item={startup} control={canControl(startup)} platform={targetGroup(state?.groups, startup.hostId)?.platform ?? state?.platform ?? ''} close={() => setStartup(null)} />}
   </section>;

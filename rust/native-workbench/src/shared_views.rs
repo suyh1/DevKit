@@ -5,6 +5,7 @@
 use crate::icons;
 use std::collections::BTreeMap;
 use std::fmt::Write;
+use std::io;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -73,7 +74,7 @@ pub struct SharedStore {
     pub draft_title: String,
     pub draft_endpoint: String,
     pub draft_summary: String,
-    pub last_probe: Option<String>,
+    pub probe_status: BTreeMap<String, String>,
 }
 
 impl Default for SharedStore {
@@ -95,17 +96,19 @@ impl SharedStore {
             draft_title: String::new(),
             draft_endpoint: String::new(),
             draft_summary: String::new(),
-            last_probe: None,
+            probe_status: BTreeMap::new(),
         }
     }
+
+    pub fn directory(&self) -> &Path { &self.data_dir }
 
     pub fn items(&self, module: &str) -> &[SharedRecord] {
         self.records.get(module).map(Vec::as_slice).unwrap_or(&[])
     }
 
-    pub fn add_record(&mut self, module: &str) -> bool {
+    pub fn add_record(&mut self, module: &str) -> io::Result<bool> {
         let Some(meta) = find_module(module) else {
-            return false;
+            return Ok(false);
         };
         let title = if self.draft_title.trim().is_empty() {
             format!("{}记录 #{}", meta.name, self.items(module).len() + 1)
@@ -122,8 +125,13 @@ impl SharedStore {
         } else {
             self.draft_summary.trim().to_owned()
         };
-        let list = self.records.entry(module.to_owned()).or_default();
-        let id = format!("{}-{}", module, now_secs() % 100_000 + list.len() as u64 + 1);
+        let mut list = self.items(module).to_vec();
+        let mut serial = now_secs();
+        let id = loop {
+            let id = format!("{module}-{serial}");
+            if list.iter().all(|item| item.id != id) { break id; }
+            serial += 1;
+        };
         list.push(SharedRecord {
             id,
             title,
@@ -132,37 +140,35 @@ impl SharedStore {
             endpoint,
             updated_at: now_secs(),
         });
-        let snapshot = list.clone();
-        self.persist(module, &snapshot);
+        self.persist(module, &list)?;
+        self.records.insert(module.to_owned(), list);
         self.draft_title.clear();
         self.draft_endpoint.clear();
         self.draft_summary.clear();
-        true
+        Ok(true)
     }
 
-    pub fn remove_record(&mut self, module: &str, id: &str) -> bool {
-        let Some(list) = self.records.get_mut(module) else {
-            return false;
-        };
-        let before = list.len();
-        list.retain(|r| r.id != id);
-        if list.len() == before {
-            return false;
-        }
-        let snapshot = list.clone();
-        self.persist(module, &snapshot);
-        true
+    pub fn remove_record(&mut self, module: &str, id: &str) -> io::Result<bool> {
+        let mut list = self.items(module).to_vec();
+        let Some(index) = list.iter().position(|r| r.id == id) else { return Ok(false) };
+        list.remove(index);
+        self.persist(module, &list)?;
+        self.records.insert(module.to_owned(), list);
+        Ok(true)
     }
 
-    pub fn probe_endpoint(&mut self, module: &str) -> bool {
-        let target = if !self.draft_endpoint.trim().is_empty() {
+    pub fn probe_target(&self, module: &str) -> String {
+        if !self.draft_endpoint.trim().is_empty() {
             self.draft_endpoint.trim().to_owned()
         } else {
             self.items(module)
                 .first()
                 .map(|r| r.endpoint.clone())
                 .unwrap_or_else(|| "127.0.0.1:8080".into())
-        };
+        }
+    }
+
+    pub fn probe_endpoint(target: &str) -> String {
         let host_port = target
             .trim_start_matches("http://")
             .trim_start_matches("https://")
@@ -175,24 +181,19 @@ impl SharedStore {
             format!("{host_port}:80")
         };
         let start = Instant::now();
-        let outcome = match addr_str.to_socket_addrs().ok().and_then(|mut it| it.next()) {
+        match addr_str.to_socket_addrs().ok().and_then(|mut it| it.next()) {
             Some(sock) => match TcpStream::connect_timeout(&sock, Duration::from_millis(400)) {
                 Ok(_) => format!("连通成功：{addr_str}（耗时 {} ms）", start.elapsed().as_millis()),
                 Err(e) => format!("连接未就绪：{addr_str}（{e}）"),
             },
             None => format!("无法解析地址：{addr_str}"),
-        };
-        self.last_probe = Some(outcome);
-        true
+        }
     }
 
-    fn persist(&self, module: &str, items: &[SharedRecord]) {
+    fn persist(&self, module: &str, items: &[SharedRecord]) -> io::Result<()> {
         let dir = self.data_dir.join("rust-shared");
-        if std::fs::create_dir_all(&dir).is_err() {
-            return;
-        }
+        std::fs::create_dir_all(&dir)?;
         let path = dir.join(format!("{module}.tsv"));
-        let tmp = dir.join(format!("{module}.tsv.tmp"));
         let mut content = String::new();
         for it in items {
             let clean = |s: &str| s.replace(['\t', '\r', '\n'], " ");
@@ -207,9 +208,7 @@ impl SharedStore {
                 it.updated_at
             );
         }
-        if std::fs::write(&tmp, content).is_ok() {
-            let _ = std::fs::rename(&tmp, &path);
-        }
+        crate::files::save_text(&path, &content)
     }
 }
 
@@ -321,9 +320,9 @@ pub fn render_shared_pane(store: &SharedStore, module_id: &str) -> String {
         }
     }
 
-    let probe_banner = match &store.last_probe {
+    let probe_banner = match store.probe_status.get(meta.id) {
         Some(msg) => format!(
-            r#"<div class="stale-banner" role="status" style="margin-top:0;"><span>{}</span></div>"#,
+            r#"<div class="stale-banner" role="status" style="margin-top:0;"><span id="shared-probe-status">{}</span></div>"#,
             esc(msg)
         ),
         None => String::new(),

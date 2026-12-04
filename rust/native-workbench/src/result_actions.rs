@@ -25,8 +25,35 @@ fn routable(output: &str) -> bool {
     output.len() <= ROUTE_LIMIT || output.encode_utf16().nth(ROUTE_LIMIT).is_none()
 }
 
-fn destination(source: &Tool, target: &Tool) -> bool {
-    target.id != source.id && matches!(target.id, "base64" | "url" | "unicode")
+fn json_output(source: &Tool, draft: &Draft) -> bool {
+    matches!(source.id, "json" | "csv-json")
+        || (draft.output.len() <= 300_000 && serde_json::from_str::<serde_json::Value>(&draft.output).is_ok())
+}
+
+fn destination(source: &Tool, target: &Tool, draft: &Draft, json: bool) -> bool {
+    match target.id {
+        "base64" | "url" | "html" | "hash" | "text" | "text-stats" | "xml"
+            | "gzip" | "regex" | "diff" | "unicode" | "code-format" | "type-json" => true,
+        "json" | "json-code" | "json-csv" | "yaml" | "json-path" | "json-schema" => json,
+        "json-lines" => json && draft.output.trim_start().starts_with('['),
+        "csv-json" => source.id == "json-csv" || (source.id == "markdown-table" && draft.active_mode(source) == "csv"),
+        "markdown-table" => source.id == "json-csv",
+        _ => false,
+    }
+}
+
+fn destination_mode(source: &Tool, mode: &str, target: &Tool) -> Option<&'static str> {
+    let next = match target.id {
+        "json-lines" => "lines",
+        "yaml" => "json-yaml",
+        "markdown-table" if source.id == "json-csv" => "md",
+        "base64" | "url" | "html" | "unicode" if source.id == target.id =>
+            if mode == "encode" { "decode" } else { "encode" },
+        "json" if source.id == "json" && mode == "escape" => "unescape",
+        "json" if source.id == "json" && mode == "unescape" => "escape",
+        _ => return None,
+    };
+    target.modes.iter().find(|(id, _)| *id == next).map(|(id, _)| *id)
 }
 
 // Installed lucide-react Copy and Send, v0.468.0; see rust/ui-home/LICENSE-lucide.
@@ -76,7 +103,8 @@ pub(super) fn action_details(html: &mut String, draft: &Draft, source: &Tool) {
             // In-flow disclosure: the chooser stays attached to the result and never gets
             // clipped inside the card or covers the text the user is about to send.
             html.push_str(r#"<div class="result-routing" id="result-targets"><span>发送到任务输入区（可撤销）</span>"#);
-            for target in TOOLS.iter().filter(|target| destination(source, target)) {
+            let json = json_output(source, draft);
+            for target in TOOLS.iter().filter(|target| destination(source, target, draft, json)) {
                 let _ = write!(html, r#"<button type="button" id="result-to-{id}" data-action="result-to-{id}" class="secondary-button">{name}</button>"#, id = target.id, name = target.name);
             }
             html.push_str("</div>");
@@ -102,7 +130,8 @@ impl Workbench {
         {
             return None;
         }
-        let tool = &TOOLS[self.active];
+        if !self.is_task_page() { return Some(false); }
+        let tool = self.active_tool();
         let draft = &mut self.drafts[self.active];
         let changed = draft.sync_input(input);
         if !matches!(draft.status, Status::Success) {
@@ -119,6 +148,7 @@ impl Workbench {
             }
             let next = if copy(draft.output.clone()).is_ok() {
                 // Blitz's window shell queued the write; do not claim an OS acknowledgement.
+                self.toasts.push("已发送到系统剪贴板", crate::motion::ToastKind::Success, None);
                 ResultUi::Closed
             } else {
                 ResultUi::ClipboardUnavailable
@@ -139,23 +169,26 @@ impl Workbench {
         if draft.result_ui != ResultUi::Destinations {
             return Some(false);
         }
+        let json = json_output(tool, draft);
         let Some(target) = TOOLS
             .iter()
-            .find(|target| Some(target.id) == to && destination(tool, target))
+            .find(|target| Some(target.id) == to && destination(tool, target, draft, json))
         else {
             return Some(false);
         };
+        let next_mode = destination_mode(tool, draft.active_mode(tool), target);
         let text = draft.output.clone();
         draft.result_ui.reset();
-        self.apply(&format!("tool-{}", target.id), input);
+        let index = TOOLS.iter().position(|tool| tool.id == target.id).unwrap();
+        if !self.open_task(index, true) { return Some(true); }
         let target = &mut self.drafts[self.active];
-        // Native navigation keeps one tab per tool. Make replacing its draft reversible.
+        // The destination has its own draft, even if another tab uses the same tool.
         target.undo = Some((
             std::mem::replace(&mut target.input, text),
             target.bases,
             target.mode,
         ));
-        target.mode = None; // arbitrary text is always a valid default/encoder input
+        target.mode = next_mode;
         target.expanded = None;
         target.result_ui.reset();
         target.invalidate();
@@ -166,7 +199,7 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::workbench::{content, output, page, status};
+    use crate::workbench::{output, page, status};
     use blitz_dom::DocumentConfig;
     use blitz_html::HtmlDocument;
     use blitz_traits::shell::{ColorScheme, ShellProvider, Viewport};
@@ -190,7 +223,7 @@ mod tests {
 
     #[test]
     fn copy_uses_exact_result_not_live_input_or_markup() {
-        let mut w = Workbench::default();
+        let mut w = Workbench::radix_task();
         let clipboard = MemoryShell::default();
         let copy = |text| clipboard.set_clipboard_text(text);
         assert_eq!(w.result_action("edit", "123", copy), None);
@@ -241,7 +274,7 @@ mod tests {
 
     #[test]
     fn clipboard_provider_failure_is_not_a_transform_failure() {
-        let mut w = Workbench::default();
+        let mut w = Workbench::radix_task();
         w.apply("run", "31");
         assert_eq!(
             w.result_action("copy-result", "31", |_| Err(ClipboardError)),
@@ -254,8 +287,8 @@ mod tests {
     }
 
     #[test]
-    fn send_opens_a_real_task_in_encode_mode_and_keeps_undo() {
-        let mut w = Workbench::default();
+    fn send_opens_an_independent_task_in_encode_mode() {
+        let mut w = Workbench::radix_task();
         w.apply("tool-base64", "255");
         w.apply("mode-decode", "aGk=");
         w.apply("run", "aGk=");
@@ -270,15 +303,15 @@ mod tests {
             assert!(!result_action(&mut w, &format!("result-to-{excluded}")));
         }
         assert!(result_action(&mut w, "result-to-base64"));
-        assert!(content(&w).contains(r#"aria-labelledby="tab-base64""#));
+        assert_eq!(w.nav.tasks.iter().filter(|tab| TOOLS[tab.tool].id == "base64").count(), 2);
         let received = w.saved_input().to_owned();
         assert_eq!(received, w.drafts[0].output);
         assert_eq!(w.drafts[w.active].mode, None);
-        assert_eq!(status(&w), "stale");
+        assert_eq!(status(&w), "idle");
         assert!(!output(&w).contains(r#"id="result-to-url""#));
         w.apply("run", &received);
         assert_eq!(status(&w), "success");
-        w.apply("undo", &received);
+        w.apply("tab-base64", &received);
         assert_eq!(w.saved_input(), "aGk=");
         assert_eq!(w.drafts[w.active].mode, Some("decode"));
         w.apply("tab-radix", "aGk=");
@@ -288,7 +321,7 @@ mod tests {
 
     #[test]
     fn old_menu_cannot_send_stale_or_oversized_data() {
-        let mut w = Workbench::default();
+        let mut w = Workbench::radix_task();
         w.apply("run", "12");
         assert!(result_action(&mut w, "result-destinations"));
         assert_eq!(
@@ -309,7 +342,7 @@ mod tests {
     #[test]
     fn preview_toolbar_actions_share_one_row_and_wrap_below_the_view_switch_on_phones() {
         for width in [390, 1080] {
-            let mut w = Workbench::default();
+            let mut w = Workbench::radix_task();
             w.set_narrow(width == 390);
             w.apply("run", "255");
             let mut doc = HtmlDocument::from_html(

@@ -449,8 +449,26 @@ details.floating-details.setting-theme-library > .floating-details-panel > .floa
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px 14px;
-  color: var(--muted);
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--soft) 68%, var(--surface));
+}
+.theme-picker-summary {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.theme-picker-summary strong {
   font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.theme-picker-summary p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
 }
 .theme-picker-mode {
   flex: none;
@@ -463,24 +481,26 @@ details.floating-details.setting-theme-library > .floating-details-panel > .floa
 }
 .theme-options {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
-  gap: 4px 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
 }
 .theme-option {
   position: relative;
-  display: grid;
-  grid-template-columns: min(6rem, 31%) minmax(0, 1fr);
-  align-items: center;
-  gap: 12px;
-  padding: 8px;
-  border: 1px solid transparent;
-  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface);
   cursor: pointer;
   min-width: 0;
-  transition: border-color 150ms, background-color 150ms;
+  transition: border-color 150ms, box-shadow 150ms, transform 180ms var(--ease-out);
 }
 .theme-option:hover {
-  background: var(--soft);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  box-shadow: var(--shadow);
+  transform: translateY(-1px);
 }
 .theme-option:has(input:focus-visible) {
   outline: var(--focus-outline);
@@ -489,6 +509,7 @@ details.floating-details.setting-theme-library > .floating-details-panel > .floa
 .theme-option[data-selected=true] {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--tint) 68%, var(--surface));
+  box-shadow: 0 0 0 1px var(--accent), 0 6px 18px var(--button-shadow);
 }
 .theme-option input[type=radio] {
   position: absolute;
@@ -506,18 +527,51 @@ details.floating-details.setting-theme-library > .floating-details-panel > .floa
   padding-inline: 2px;
   min-width: 0;
 }
+.theme-option-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.theme-option-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
 .theme-option strong {
-  font-size: .875rem;
+  font-size: 13px;
   font-weight: 600;
-  line-height: 1.45;
   color: var(--text);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.theme-option-tag {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.55;
+}
+.theme-option[data-selected=true] .theme-option-tag {
+  border-color: color-mix(in srgb, var(--accent) 32%, transparent);
+  background: var(--surface);
+  color: var(--accent);
 }
 .theme-option small {
   color: var(--muted);
-  font-size: var(--type-meta);
+  font-size: 11.5px;
   line-height: 1.5;
-  text-wrap: pretty;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 .theme-swatches {
   display: inline-flex;
@@ -738,7 +792,16 @@ details.floating-details.setting-theme-library > .floating-details-panel > .floa
   background: linear-gradient(135deg, var(--pv-bg) 0%, color-mix(in srgb, var(--pv-accent) 24%, var(--pv-bg)) 100%);
 }
 
+@media (max-width: 720px) {
+  .theme-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
 @media (max-width: 440px) {
+  .theme-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .theme-picker-mode {
     width: 100%;
   }
@@ -747,4 +810,5 @@ details.floating-details.setting-theme-library > .floating-details-panel > .floa
 .portal-appearance { display: flex; flex-wrap: wrap; gap: 6px; }
 @media (prefers-reduced-motion: reduce) {
   .theme-option, .theme-option-check { transition: none; }
+  .theme-option:hover { transform: none; }
 }

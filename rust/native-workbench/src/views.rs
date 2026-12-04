@@ -283,33 +283,17 @@ fn escape_html(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-pub(super) fn overview_pane(state: &Workbench) -> String {
+fn library(state: &Workbench) -> String {
     let nav = &state.nav;
     let is_home = nav.page == Page::Home;
-    let paste_kbd = if cfg!(target_os = "macos") { "⌘ V" } else { "Ctrl V" };
-    let search_kbd = if cfg!(target_os = "macos") { "⌘ K" } else { "Ctrl K" };
-    let run_kbd = if cfg!(target_os = "macos") { "⌘ ↵" } else { "Ctrl ↵" };
-
     // Filter tools for library / favorites / recent
-    let ranked = rank_tools(&nav.library_query, &nav.favorites, &nav.recent);
-    let scoped: Vec<usize> = ranked
-        .into_iter()
-        .filter(|&i| match nav.page {
-            Page::Favorites => nav.favorites.iter().any(|f| f == TOOLS[i].id),
-            Page::Recent => nav.recent.iter().any(|r| r == TOOLS[i].id),
-            _ => true,
-        })
-        .collect();
-    let visible: Vec<usize> = scoped
-        .iter()
-        .copied()
-        .filter(|&i| nav.library_category == "all" || TOOLS[i].category_key == nav.library_category)
-        .collect();
+    let scoped: Vec<usize> = (0..TOOLS.len()).filter(|&i| in_scope(state, i)).collect();
+    let (count, results) = library_results(state);
 
     let mut lib = String::new();
     let _ = write!(
         lib,
-        r#"<section class="tool-library"><div class="library-toolbar"><div class="library-heading"><div{}>"#,
+        r#"<section class="tool-library"><div class="library-heading"><div{}>"#,
         if is_home { r#" class="home-library-title""# } else { "" }
     );
     if is_home {
@@ -321,9 +305,9 @@ pub(super) fn overview_pane(state: &Workbench) -> String {
     }
     let _ = write!(
         lib,
-        r#"<h2>{}<span role="status">{}</span></h2></div><div class="library-controls"><div class="library-search">{}<input id="library-search" type="text" aria-label="筛选工具库" placeholder="搜索名称、用途或别名…" value="{}"><kbd>/</kbd></div><div class="segmented-control view-toggle" role="group" aria-label="工具展示方式"><button type="button" data-action="library-view-grid" aria-pressed="{}" aria-label="卡片视图">{}</button><button type="button" data-action="library-view-list" aria-pressed="{}" aria-label="列表视图">{}</button></div></div></div>"#,
+        r#"<h2 id="overview-library-title" tabindex="-1">{}<span role="status" id="library-count">{}</span></h2></div><div class="library-controls"><div class="library-search">{}<input id="library-search" type="text" aria-label="筛选工具库" placeholder="搜索名称、用途或别名…" value="{}"><kbd>/</kbd></div><div class="segmented-control view-toggle" role="group" aria-label="工具展示方式"><button type="button" data-action="library-view-grid" aria-pressed="{}" aria-label="卡片视图">{}</button><button type="button" data-action="library-view-list" aria-pressed="{}" aria-label="列表视图">{}</button></div></div></div>"#,
         if is_home { "工具库" } else { "工具" },
-        visible.len(),
+        count,
         icons::svg("search", 16),
         escape_html(&nav.library_query),
         nav.library_grid,
@@ -350,8 +334,25 @@ pub(super) fn overview_pane(state: &Workbench) -> String {
             cat.name
         );
     }
-    lib.push_str("</div></div>");
+    lib.push_str("</div>");
 
+    let _ = write!(lib, r#"<div id="library-results">{results}</div></section>"#);
+    lib
+}
+
+fn in_scope(state: &Workbench, index: usize) -> bool {
+    match state.nav.page {
+        Page::Favorites => state.nav.favorites.iter().any(|id| id == TOOLS[index].id),
+        Page::Recent => state.nav.recent.iter().any(|id| id == TOOLS[index].id),
+        _ => true,
+    }
+}
+
+pub(crate) fn library_results(state: &Workbench) -> (usize, String) {
+    let nav = &state.nav;
+    let visible: Vec<_> = rank_tools(&nav.library_query, &nav.favorites, &nav.recent)
+        .into_iter().filter(|&i| in_scope(state, i) && (nav.library_category == "all" || TOOLS[i].category_key == nav.library_category)).collect();
+    let mut lib = String::new();
     let _ = write!(
         lib,
         r#"<div class="tool-grid{}">"#,
@@ -360,23 +361,19 @@ pub(super) fn overview_pane(state: &Workbench) -> String {
     for idx in &visible {
         let tool = &TOOLS[*idx];
         let is_fav = nav.favorites.iter().any(|f| f == tool.id);
-        let is_open = nav.tasks.contains(idx);
+        let open_count = nav.tasks.iter().filter(|tab| tab.tool == *idx).count();
         let _ = write!(
             lib,
-            r#"<article class="tool-card category-{key}"><button type="button" id="card-tool-{id}" data-action="tool-{id}" class="tool-card-open"><div class="tool-card-top"><span class="tool-icon">{icon}</span>{badge}</div><div class="tool-card-copy"><div class="tool-card-title"><h3 class="catalog-tool-name">{name}</h3>{list_badge}<span class="card-english">{en}</span></div><p>{hint}</p></div></button><footer><span>{cat_name}</span><div><button type="button" class="card-star{fav_cls}" data-action="fav-{id}" aria-pressed="{is_fav}" aria-label="{fav_label}">{star}</button></div></footer></article>"#,
+            r#"<article class="tool-card category-{key}"><button type="button" id="card-tool-{id}" data-action="tool-{id}" class="tool-card-open"><div class="tool-card-top"><span class="tool-icon">{icon}</span>{badge}</div><div class="tool-card-copy"><div class="tool-card-title"><h3 class="catalog-tool-name">{name}</h3><span class="card-english">{en}</span></div><p>{hint}</p></div></button><footer><span>{cat_name}</span><div><button type="button" class="card-star" title="新建独立任务" aria-label="新建{name}任务" data-action="fresh-{id}">{plus}</button><button type="button" class="card-star{fav_cls}" data-action="fav-{id}" aria-pressed="{is_fav}" aria-label="{fav_label}">{star}</button></div></footer></article>"#,
             key = tool.category_key,
             id = tool.id,
             icon = catalog::icon(tool.id, 20),
-            badge = if nav.library_grid && is_open {
-                r#"<span class="card-open-badge">已开 1</span>"#
+            badge = if open_count > 0 {
+                format!(r#"<span class="card-open-badge">已开 {open_count}</span>"#)
             } else {
-                ""
+                icons::svg("arrow-up-right", 16)
             },
-            list_badge = if !nav.library_grid && is_open {
-                r#"<span class="card-open-badge">已开 1</span>"#
-            } else {
-                ""
-            },
+            plus = icons::svg("plus", 15),
             name = tool.name,
             en = tool.english,
             hint = tool.hint,
@@ -387,11 +384,23 @@ pub(super) fn overview_pane(state: &Workbench) -> String {
         );
     }
     lib.push_str("</div>");
-    if visible.is_empty() {
-        lib.push_str(r#"<div class="library-empty"><h3>没有匹配的工具</h3><p>试试其他关键词，或切换回全部分类。</p><button type="button" class="secondary-button" data-action="libcat-all">显示全部工具</button></div>"#);
+    if visible.is_empty() && nav.page == Page::Recent && nav.recent.is_empty() {
+        lib.push_str(r#"<div class="library-empty"><h3>暂无最近使用的工具</h3><p>打开工具后，这里会记录本次会话使用过的工具。</p><button data-action="overview-library">浏览工具库</button></div>"#);
+    } else if visible.is_empty() && nav.page == Page::Favorites && nav.favorites.is_empty() {
+        lib.push_str(r#"<div class="library-empty"><h3>把常用工具收藏到这里</h3><p>在工具库点击星标，即可在这里找到收藏的工具。</p><button data-action="overview-library">浏览工具库</button></div>"#);
+    } else if visible.is_empty() {
+        lib.push_str(r#"<div class="library-empty"><h3>没有匹配的工具</h3><p>试试其他关键词，或切换回全部分类。</p><button type="button" class="secondary-button" data-action="clear-library-filter">清除筛选</button></div>"#);
     }
-    lib.push_str("</section>");
+    (visible.len(), lib)
+}
 
+pub(super) fn overview_pane(state: &Workbench) -> String {
+    let nav = &state.nav;
+    let is_home = nav.page == Page::Home;
+    let search_kbd = if cfg!(target_os = "macos") { "⌘ K" } else { "Ctrl K" };
+    let run_kbd = if cfg!(target_os = "macos") { "⌘ ↵" } else { "Ctrl ↵" };
+
+    let lib = if !is_home || nav.overview_library { library(state) } else { String::new() };
     if !is_home {
         let heading = if nav.page == Page::Favorites { "我的收藏" } else { "最近使用" };
         return format!(
@@ -400,31 +409,14 @@ pub(super) fn overview_pane(state: &Workbench) -> String {
     }
 
     // Home Launch Screen + Library Deck
-    let matches = detect_content(&nav.smart_input);
-    let mut smart_results = String::new();
-    if !matches.is_empty() {
-        smart_results.push_str(r#"<div class="smart-open-results" role="region" aria-label="识别结果">"#);
-        for (i, m) in matches.iter().enumerate() {
-            if let Some(tool) = TOOLS.iter().find(|t| t.id == m.tool_id) {
-                let _ = write!(
-                    smart_results,
-                    r#"<button type="button" class="smart-open-match" id="smart-match-{i}" data-action="smart-open-{id}"><span class="tool-icon category-{key}">{icon}</span><span class="smart-open-copy"><strong>{name}</strong><small>{reason}</small></span></button>"#,
-                    id = tool.id,
-                    key = tool.category_key,
-                    icon = catalog::icon(tool.id, 16),
-                    name = tool.name,
-                    reason = m.reason,
-                );
-            }
-        }
-        smart_results.push_str("</div>");
-    }
+    let (smart_actions, smart_results) = smart_controls(state);
 
     let mut quick_buttons = String::new();
     if !nav.tasks.is_empty() {
-        for &idx in nav.tasks.iter().rev().take(3) {
-            let tool = &TOOLS[idx];
-            let dot = match state.drafts[idx].status {
+        for tab in nav.tasks.iter().rev().take(3) {
+            let tool = &TOOLS[tab.tool];
+            let dot = match state.drafts[tab.slot].status {
+                Status::Running(_) => "dot-running",
                 Status::Success => "dot-success",
                 Status::Error(_) => "dot-error",
                 Status::Stale => "dot-stale",
@@ -433,13 +425,17 @@ pub(super) fn overview_pane(state: &Workbench) -> String {
             let _ = write!(
                 quick_buttons,
                 r#"<button type="button" data-action="tab-{id}"><i class="bento-dot {dot}" aria-hidden="true"></i>{icon}<span>{name}</span></button>"#,
-                id = tool.id,
+                id = tab.id,
                 icon = catalog::icon(tool.id, 14),
                 name = tool.name
             );
         }
     } else {
-        for tool in TOOLS.iter().take(3) {
+        let mut shortcuts = Vec::new();
+        for id in nav.favorites.iter().map(String::as_str).chain(["json", "diff", "timestamp"]) {
+            if !shortcuts.contains(&id) { shortcuts.push(id); }
+        }
+        for tool in shortcuts.into_iter().filter_map(|id| TOOLS.iter().find(|t| t.id == id)).take(3) {
             let _ = write!(
                 quick_buttons,
                 r#"<button type="button" data-action="tool-{id}">{icon}<span>{name}</span></button>"#,
@@ -452,17 +448,15 @@ pub(super) fn overview_pane(state: &Workbench) -> String {
 
     let screen = if nav.overview_library { "library" } else { "launch" };
     let primary_head = if !nav.tasks.is_empty() {
-        format!(r#"<span>继续工作</span><small>{} 个任务</small>"#, nav.tasks.len())
+        format!(r#"<span>继续工作</span><small>{} 个进行中</small>"#, nav.tasks.len())
     } else {
-        r#"<span>常用工具</span>"#.to_owned()
+        format!("<span>常用工具</span><small>共 {} 个工具</small>", TOOLS.len())
     };
-    let smart_disabled = if nav.smart_input.trim().is_empty() { " disabled" } else { "" };
+
 
     format!(
-        r#"<div class="workspace overview-workspace" id="overview-pane"><div class="overview home-overview" data-screen="{screen}"><div class="overview-deck"><section class="home-launch" aria-labelledby="overview-title"><div class="home-launch-layout"><div class="home-launch-content"><header class="overview-heading home-heading"><h1 id="overview-title">开发工作台</h1><p>粘贴内容，本机即时匹配工具与共享栏目</p></header><div class="smart-open"><div class="smart-open-input"><textarea id="smart-open-input" rows="3" aria-label="粘贴内容以匹配工具" placeholder="粘贴 JSON、JWT、时间戳、URL、Base64、进制整数、IPv4 网段或文本…">{smart_val}</textarea></div><div class="smart-open-actions"><button type="button" class="secondary-button smart-open-paste motion-button" data-action="smart-paste">{paste_icon}<span>输入内容</span><kbd>{paste_kbd}</kbd></button><button type="button" class="run-button motion-button" data-action="smart-detect"{smart_disabled}>{scan_icon}<span>识别内容</span></button></div>{smart_results}</div><div class="home-bento has-shared"><div class="home-bento-card home-bento-primary"><div class="home-bento-head">{primary_head}</div><div class="quick-start" role="group">{quick_buttons}</div></div><div class="home-bento-card home-bento-shared"><div class="home-bento-head"><span>常用置顶 · 共享栏目</span><button type="button" class="home-bento-link" data-action="open-search" aria-label="打开全局搜索"><kbd>{search_kbd}</kbd></button></div><div class="home-shared-shortcuts" role="group"><button type="button" data-action="shared-projects">{folder_icon}<span>项目中心</span></button><button type="button" data-action="shared-http">{send_icon}<span>HTTP 调试</span></button><button type="button" data-action="shared-jar">{cog_icon}<span>服务管理</span></button><button type="button" data-action="shared-logs">{list_icon}<span>日志中心</span></button><button type="button" data-action="shared-lan-hosts">{term_icon}<span>局域网主机</span></button></div></div></div></div><button type="button" class="overview-library-entry" data-action="overview-library" title="向下滚动或点击浏览工具库">浏览工具库{down_icon}</button></div></section><section id="overview-library" class="home-catalog">{lib}</section></div></div></div>"#,
+        r#"<div class="workspace overview-workspace" id="overview-pane"><div class="overview home-overview" data-screen="{screen}"><div class="overview-deck"><section class="home-launch" aria-labelledby="overview-title"><div class="home-launch-layout"><div class="home-launch-content"><header class="overview-heading home-heading"><h1 id="overview-title">开发工作台</h1><p>粘贴内容，本机即时匹配工具与共享栏目</p></header><section class="smart-open" aria-label="内容识别"><div class="smart-open-input"><textarea id="smart-open-input" rows="3" aria-label="待识别内容" maxlength="200000" placeholder="粘贴 JSON、JWT、色值、时间戳、链接、配置片段或工具名…">{smart_val}</textarea><div class="smart-open-actions" id="smart-actions">{smart_actions}</div></div><div id="smart-results">{smart_results}</div></section><div class="home-bento has-shared"><div class="home-bento-card home-bento-primary"><div class="home-bento-head">{primary_head}</div><div class="quick-start" role="group">{quick_buttons}</div></div><div class="home-bento-card home-bento-shared"><div class="home-bento-head"><span>常用置顶 · 共享栏目</span><button type="button" class="home-bento-link" data-action="open-search" aria-label="打开全局搜索"><kbd>{search_kbd}</kbd></button></div><div class="home-shared-shortcuts" role="group"><button type="button" data-action="shared-projects">{folder_icon}<span>项目中心</span></button><button type="button" data-action="shared-http">{send_icon}<span>HTTP 调试</span></button><button type="button" data-action="shared-jar">{cog_icon}<span>服务管理</span></button><button type="button" data-action="shared-logs">{list_icon}<span>日志中心</span></button><button type="button" data-action="shared-lan-hosts">{term_icon}<span>局域网主机</span></button></div></div></div></div><button type="button" class="overview-library-entry" data-action="overview-library" title="向下滚动或点击浏览工具库">浏览工具库{down_icon}</button></div></section><section id="overview-library" class="home-catalog">{lib}</section></div></div></div>"#,
         smart_val = escape_html(&nav.smart_input),
-        paste_icon = icons::svg("paste", 14),
-        scan_icon = icons::svg("scan-line", 15),
         folder_icon = icons::svg("folder-open", 14),
         send_icon = icons::svg("send", 14),
         cog_icon = icons::svg("settings", 14),
@@ -472,17 +466,57 @@ pub(super) fn overview_pane(state: &Workbench) -> String {
     )
 }
 
-pub(super) fn settings_pane(state: &Workbench) -> String {
-    let nav = &state.nav;
-    let search_kbd = if cfg!(target_os = "macos") { "⌘ K" } else { "Ctrl K" };
-    let run_kbd = if cfg!(target_os = "macos") { "⌘ ↵" } else { "Ctrl ↵" };
+pub(super) fn named_suggestion(input: &str) -> Option<(String, &'static str, &'static str)> {
+    let text = input.trim();
+    if text.is_empty() || text.len() > 300 { return None; }
+    if let Some(tool) = TOOLS.iter().find(|tool| [tool.id, tool.name, tool.english].iter().any(|v| v.eq_ignore_ascii_case(text))) {
+        return Some((format!("tool-{}", tool.id), tool.name, "本机工具"));
+    }
+    let module = crate::shared_views::SHARED_MODULES.iter().find(|m| m.id.eq_ignore_ascii_case(text) || m.name == text)?;
+    Some((format!("shared-{}", module.id), module.name, "共享栏目"))
+}
 
+pub(crate) fn smart_controls(state: &Workbench) -> (String, String) {
+    let nav = &state.nav;
+    let paste = icons::svg("paste", 14);
+    let scan = icons::svg("scan-line", 15);
+    let modifier = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" };
+    let mut actions = format!(r#"<button type="button" class="secondary-button smart-open-paste motion-button" data-action="smart-paste">{paste}输入内容<kbd>{modifier} V</kbd></button>"#);
+    let named = nav.smart_inspected.then(|| named_suggestion(&nav.smart_input)).flatten();
+    let matches = if named.is_none() && nav.smart_inspected { detect_content(&nav.smart_input) } else { Vec::new() };
+    let mut rows = String::new();
+    if let Some((action, name, group)) = &named {
+        let _ = write!(actions, r#"<span class="smart-open-match-pill">已匹配 1 项 · {modifier} ↵ 打开首项</span>"#);
+        let _ = write!(rows, r#"<section class="smart-open-results" aria-label="{group}"><p role="status">{group} <span>1</span></p><div class="smart-suggestions"><button class="smart-suggestion" id="smart-match-0" data-action="{action}"><span><strong>{name}</strong><small>打开{name}</small></span>{}</button></div></section>"#, icons::svg("arrow-right", 15));
+    }
+    if !matches.is_empty() {
+        let _ = write!(actions, r#"<span class="smart-open-match-pill">已匹配 {} 项 · {modifier} ↵ 打开首项</span>"#, matches.len());
+        let _ = write!(rows, r#"<section class="smart-open-results" aria-label="本机工具"><p role="status">本机工具 <span>{}</span></p><div class="smart-suggestions">"#, matches.len());
+        for (i, m) in matches.iter().enumerate() {
+            let Some(tool) = TOOLS.iter().find(|t| t.id == m.tool_id) else { continue };
+            let _ = write!(rows, r#"<button type="button" class="smart-suggestion" id="smart-match-{i}" data-action="smart-open-{}"><span><strong>{}</strong><small>{}</small></span>{}</button>"#, tool.id, tool.name, m.reason, icons::svg("arrow-right", 15));
+        }
+        rows.push_str("</div></section>");
+    }
+    if nav.smart_inspected && named.is_none() && !nav.smart_input.trim().is_empty() && matches.is_empty() {
+        rows.push_str(r#"<p role="status" class="preview-note">未找到匹配项，可通过搜索选择工具。</p>"#);
+    }
+    if !nav.smart_input.is_empty() {
+        actions.push_str(r#"<button class="text-button" data-action="smart-clear">清空</button>"#);
+    }
+    let disabled = if nav.smart_input.trim().is_empty() { " disabled" } else { "" };
+    let _ = write!(actions, r#"<button class="run-button motion-button" data-action="smart-detect"{disabled}>{scan}识别内容</button>"#);
+    (actions, rows)
+}
+
+pub(super) fn theme_dialog(state: &Workbench) -> String {
+    let nav = &state.nav;
     let mut style_cards = String::new();
     for style in &THEME_STYLES {
         let selected = nav.theme_style == style.id;
         let _ = write!(
             style_cards,
-            r#"<button type="button" class="theme-option" data-action="set-style-{id}" data-preview-style="{id}" data-selected="{selected}"><span class="theme-preview" aria-hidden="true" style="--pv-l-bg:{l_bg};--pv-l-surface:{l_surface};--pv-l-accent:{l_accent};--pv-l-line:{l_line};--pv-l-text:{l_text};--pv-d-bg:{d_bg};--pv-d-surface:{d_surface};--pv-d-accent:{d_accent};--pv-d-line:{d_line};--pv-d-text:{d_text};"><i class="pv-side"></i><span class="pv-main"><i class="pv-bar"></i><i class="pv-card"></i></span><span class="theme-option-check">{check}</span></span><span class="theme-option-body"><strong>{name}</strong><small>{desc}</small></span></button>"#,
+            r#"<button type="button" class="theme-option" id="set-style-{id}" data-action="set-style-{id}" data-preview-style="{id}" data-selected="{selected}"><span class="theme-preview" aria-hidden="true" style="--pv-l-bg:{l_bg};--pv-l-surface:{l_surface};--pv-l-accent:{l_accent};--pv-l-line:{l_line};--pv-l-text:{l_text};--pv-d-bg:{d_bg};--pv-d-surface:{d_surface};--pv-d-accent:{d_accent};--pv-d-line:{d_line};--pv-d-text:{d_text};"><i class="pv-side"></i><span class="pv-main"><i class="pv-bar"></i><i class="pv-card"></i></span><span class="theme-option-check">{check}</span></span><span class="theme-option-body"><strong>{name}</strong><small>{desc}</small></span></button>"#,
             id = style.id,
             l_bg = style.l_bg,
             l_surface = style.l_surface,
@@ -500,31 +534,41 @@ pub(super) fn settings_pane(state: &Workbench) -> String {
         );
     }
 
+    format!(r#"<div class="native-modal-backdrop"><section role="dialog" aria-modal="true" aria-labelledby="theme-dialog-title" class="pc-dialog config-storage-dialog"><header><h2 id="theme-dialog-title">主题风格</h2><button id="config-close" data-action="dialog-close" class="icon-button" aria-label="关闭">{}</button></header><div class="pc-modal-body"><div class="theme-options">{style_cards}</div></div></section></div>"#, icons::svg("close", 17))
+}
+
+pub(super) fn settings_pane(state: &Workbench) -> String {
+    let nav = &state.nav;
+    let search_kbd = if cfg!(target_os = "macos") { "⌘ K" } else { "Ctrl K" };
+    let run_kbd = if cfg!(target_os = "macos") { "⌘ ↵" } else { "Ctrl ↵" };
+
+    let chosen = THEME_STYLES.iter().find(|s| s.id == nav.theme_style).unwrap_or(&THEME_STYLES[0]);
     let theme_btn = |val: &str, label: &str| {
         let active = nav.theme_pref == val;
         format!(
-            r#"<button type="button" data-action="set-theme-{val}" aria-pressed="{active}" tabindex="{}">{label}</button>"#,
+            r#"<button type="button" id="set-theme-{val}" data-action="set-theme-{val}" aria-pressed="{active}" tabindex="{}">{label}</button>"#,
             if active { 0 } else { -1 }
         )
     };
     let density_btn = |val: &str, label: &str| {
         let active = nav.density == val;
         format!(
-            r#"<button type="button" data-action="set-density-{val}" aria-pressed="{active}" tabindex="{}">{label}</button>"#,
+            r#"<button type="button" id="set-density-{val}" data-action="set-density-{val}" aria-pressed="{active}" tabindex="{}">{label}</button>"#,
             if active { 0 } else { -1 }
         )
     };
     let mode_btn = |val: &str, label: &str| {
         let active = nav.display_mode == val;
         format!(
-            r#"<button type="button" data-action="set-mode-{val}" aria-pressed="{active}" tabindex="{}">{label}</button>"#,
+            r#"<button type="button" id="set-mode-{val}" data-action="set-mode-{val}" aria-pressed="{active}" tabindex="{}">{label}</button>"#,
             if active { 0 } else { -1 }
         )
     };
 
     format!(
-        r#"<div class="workspace" id="settings-pane"><div class="settings-page"><div class="settings-heading"><h1>偏好设置</h1><p>偏好设置保存在本机，任务内容默认只留在内存中。</p></div><section class="settings-section"><h2>{settings_icon}外观</h2><div class="setting-row"><span><strong>明暗模式</strong><small>跟随系统时会自动响应系统主题变化</small></span><div class="segmented-control" role="group" aria-label="明暗模式">{t_sys}{t_light}{t_dark}</div></div><div class="setting-row" style="flex-direction:column;align-items:stretch;gap:12px;"><span><strong>主题风格</strong><small>共 12 套风格，独立适配浅色与深色</small></span><div class="theme-options">{style_cards}</div></div><div class="setting-row"><span><strong>界面密度</strong><small>调整工具列表和工作区的留白</small></span><div class="segmented-control" role="group" aria-label="界面密度">{d_comf}{d_comp}</div></div></section><section class="settings-section"><h2>编辑器</h2><div class="setting-row"><span><strong>代码字号</strong><small>应用到所有任务和结果区域（12–18 px）</small></span><div class="number-stepper"><button type="button" data-action="font-dec" aria-label="减小字号"{dec_dis}>−</button><span style="display:grid;place-items:center;font-variant-numeric:tabular-nums;">{font_size} px</span><button type="button" data-action="font-inc" aria-label="增大字号"{inc_dis}>+</button></div></div></section><section class="settings-section"><h2>性能</h2><div class="setting-row"><span><strong>运行模式</strong><small>性能模式减少动效与背景模糊，直接呈现最终状态。</small></span><div class="segmented-control" role="group" aria-label="运行模式">{m_norm}{m_perf}</div></div></section><section class="settings-section"><h2>{shield_icon}原生 Rust 运行时</h2><p>当前窗口由纯 Rust（Blitz + Stylo + Tiny-Skia + Winit）直接渲染，无 Electron / Chromium / Node 桌面依赖。共内置 {tool_count} 款原生离线工具与 23 个原生共享栏目。</p></section><section class="settings-section"><h2>键盘操作</h2><dl class="shortcut-list"><div><dt>全局搜索</dt><dd><kbd>{search_kbd}</kbd></dd></div><div><dt>执行当前任务</dt><dd><kbd>{run_kbd}</kbd></dd></div><div><dt>任务标签导航</dt><dd>方向键 / Home / End</dd></div><div><dt>关闭抽屉或搜索</dt><dd><kbd>Esc</kbd></dd></div></dl></section></div></div>"#,
-        settings_icon = icons::svg("settings", 17),
+        r#"<div class="workspace" id="settings-pane"><div class="settings-page"><div class="settings-heading"><h1>偏好设置</h1><p>偏好设置保存在本机，任务内容默认只留在内存中。</p></div><section class="settings-section"><h2>{settings_icon}外观</h2><div class="setting-row"><span><strong>明暗模式</strong><small>跟随系统时会自动响应系统主题变化</small></span><div class="segmented-control" role="group" aria-label="明暗模式">{t_sys}{t_light}{t_dark}</div></div><button type="button" class="setting-row native-theme-trigger" id="theme-library" data-action="theme-library" aria-haspopup="dialog"><span class="setting-theme-label"><strong>主题风格</strong><small>共 12 套风格，独立适配浅色与深色</small></span><span class="setting-theme-pill"><span class="theme-swatches" aria-hidden="true"><i style="background:{bg}"></i><i style="background:{surface}"></i><i style="background:{accent}"></i></span>{theme_name} ›</span></button><div class="setting-row"><span><strong>界面密度</strong><small>调整工具列表和工作区的留白</small></span><div class="segmented-control" role="group" aria-label="界面密度">{d_comf}{d_comp}</div></div></section><section class="settings-section"><h2>编辑器</h2><div class="setting-row"><span><strong>代码字号</strong><small>应用到所有任务和结果区域（12–18 px）</small></span><div class="number-stepper"><button type="button" data-action="font-dec" aria-label="减小字号"{dec_dis}>−</button><span style="display:grid;place-items:center;font-variant-numeric:tabular-nums;">{font_size} px</span><button type="button" data-action="font-inc" aria-label="增大字号"{inc_dis}>+</button></div></div></section><section class="settings-section"><h2>性能</h2><div class="setting-row"><span><strong>运行模式</strong><small>性能模式减少动效与背景模糊，直接呈现最终状态。</small></span><div class="segmented-control" role="group" aria-label="运行模式">{m_norm}{m_perf}</div></div></section><section class="settings-section"><h2>{shield_icon}原生 Rust 运行时</h2><p>当前窗口由纯 Rust（Blitz + Stylo + Vello CPU + Winit）直接渲染，无 Electron / Chromium / Node 桌面依赖。共内置 {tool_count} 款原生离线工具与 23 个原生共享栏目。</p></section><section class="settings-section"><h2>键盘操作</h2><dl class="shortcut-list"><div><dt>全局搜索</dt><dd><kbd>{search_kbd}</kbd></dd></div><div><dt>执行当前任务</dt><dd><kbd>{run_kbd}</kbd></dd></div><div><dt>任务标签导航</dt><dd>方向键 / Home / End</dd></div><div><dt>关闭抽屉或搜索</dt><dd><kbd>Esc</kbd></dd></div></dl></section></div></div>"#,
+        theme_name = chosen.name, bg = chosen.l_bg, surface = chosen.l_surface, accent = chosen.l_accent,
+        settings_icon = icons::svg("monitor", 17),
         shield_icon = icons::svg("shield", 17),
         t_sys = theme_btn("system", "跟随系统"),
         t_light = theme_btn("light", "浅色"),
@@ -540,64 +584,74 @@ pub(super) fn settings_pane(state: &Workbench) -> String {
     )
 }
 
-pub(super) fn command_palette(state: &Workbench) -> String {
+#[derive(Clone, Copy)]
+pub(crate) enum SearchItem {
+    Tool(usize),
+    Shared(&'static crate::shared_views::SharedModule),
+}
+
+impl SearchItem {
+    pub(crate) fn action(self, fresh: bool) -> String {
+        match self {
+            Self::Tool(i) => format!("{}-{}", if fresh { "fresh" } else { "tool" }, TOOLS[i].id),
+            Self::Shared(module) => format!("shared-{}", module.id),
+        }
+    }
+}
+
+fn search_items(state: &Workbench) -> (Vec<SearchItem>, usize, usize) {
     let nav = &state.nav;
-    if !nav.search_open {
-        return String::new();
+    let tools = rank_tools(&nav.search_query, &nav.favorites, &nav.recent);
+    let query = nav.search_query.to_lowercase();
+    let shared: Vec<_> = crate::shared_views::SHARED_MODULES.iter().filter(|m| {
+        if nav.fresh_search { return false; }
+        let text = format!("{} {} {} {}", m.name, m.id, m.group, m.description).to_lowercase();
+        query.split_whitespace().all(|word| text.contains(word))
+    }).collect();
+    let counts = (tools.len(), shared.len());
+    let mut items = Vec::new();
+    if nav.search_scope != "shared" { items.extend(tools.into_iter().map(SearchItem::Tool)); }
+    if nav.search_scope != "tool" { items.extend(shared.into_iter().map(SearchItem::Shared)); }
+    (items, counts.0, counts.1)
+}
+
+pub(crate) fn command_results(state: &Workbench) -> String {
+    let nav = &state.nav;
+    let (items, tools, shared) = search_items(state);
+    let mut html = String::new();
+    if !nav.fresh_search {
+        html.push_str(r#"<div class="command-scopes" role="group" aria-label="搜索范围">"#);
+        for (id, label, count) in [("all", "全部", tools + shared), ("tool", "本机工具", tools), ("shared", "共享与资源", shared)] {
+            let selected = id == nav.search_scope;
+            let class = if selected { "selected" } else { "" };
+            let _ = write!(html, r#"<button tabindex="-1" data-action="scope-{id}" class="{class}" aria-pressed="{selected}">{label} ({count})</button>"#);
+        }
+        html.push_str("</div>");
     }
-    let matches = rank_tools(&nav.search_query, &nav.favorites, &nav.recent);
-    let mut rows = String::new();
-    for (pos, &idx) in matches.iter().take(24).enumerate() {
-        let tool = &TOOLS[idx];
-        let sel = pos == nav.search_index.min(matches.len().saturating_sub(1));
-        let _ = write!(
-            rows,
-            r#"<button type="button" id="command-{pos}" data-action="tool-{id}" role="option" aria-selected="{sel}" class="command-result{cls}"><span class="tool-icon category-{key}">{icon}</span><span class="command-result-copy"><strong>{name}</strong><small>{en} · {hint}</small></span><span class="command-category">{cat}</span></button>"#,
-            id = tool.id,
-            cls = if sel { " selected" } else { "" },
-            key = tool.category_key,
-            icon = catalog::icon(tool.id, 18),
-            name = tool.name,
-            en = tool.english,
-            hint = tool.hint,
-            cat = tool.category().name,
-        );
+    let label = if nav.search_query.is_empty() { "快速打开".into() } else { format!("找到 {} 项", items.len()) };
+    let _ = write!(html, r#"<div class="command-section-label">{label}</div><div class="command-results" id="command-results" role="listbox" aria-label="搜索结果">"#);
+    for (i, item) in items.iter().enumerate() {
+        let (name, detail, icon, icon_class, category) = match item {
+            SearchItem::Tool(i) => {
+                let t = &TOOLS[*i];
+                (t.name, t.english, catalog::icon(t.id, 18), format!(" category-{}", t.category_key), format!(r#"<span class="command-category">{}</span>"#, t.category().name))
+            }
+            SearchItem::Shared(m) => (m.name, m.description, icons::svg(m.icon, 18), String::new(), String::new()),
+        };
+        let sel = i == nav.search_index;
+        let class = if sel { " selected" } else { "" };
+        let _ = write!(html, r#"<button tabindex="-1" id="command-{i}" data-action="{}" role="option" aria-selected="{sel}" class="command-result{class}"><span class="tool-icon{icon_class}">{icon}</span><span><strong>{name}</strong><small>{detail}</small></span>{category}{}</button>"#, item.action(nav.fresh_search), icons::svg("enter", 15));
     }
-    let q_lower = nav.search_query.trim().to_lowercase();
-    let shared_matches: Vec<&crate::shared_views::SharedModule> = crate::shared_views::SHARED_MODULES
-        .iter()
-        .filter(|m| {
-            q_lower.is_empty()
-                || m.name.to_lowercase().contains(&q_lower)
-                || m.id.contains(&q_lower)
-                || m.group.to_lowercase().contains(&q_lower)
-                || m.description.to_lowercase().contains(&q_lower)
-        })
-        .take(if q_lower.is_empty() { 5 } else { 10 })
-        .collect();
-    for m in &shared_matches {
-        let _ = write!(
-            rows,
-            r#"<button type="button" data-action="shared-{id}" role="option" aria-selected="false" class="command-result"><span class="tool-icon category-code">{icon}</span><span class="command-result-copy"><strong>{name}</strong><small>{group} · {desc}</small></span><span class="command-category">共享栏目</span></button>"#,
-            id = m.id,
-            icon = icons::svg(m.icon, 18),
-            name = m.name,
-            group = m.group,
-            desc = m.description,
-        );
-    }
-    if rows.is_empty() {
-        rows.push_str(r#"<div class="command-empty"><strong>暂时没有匹配结果</strong></div>"#);
-    }
-    format!(
-        r#"<div class="native-modal-backdrop" data-action="close-search"><div class="native-command-dialog" role="dialog" aria-modal="true" aria-label="搜索工具与资源"><div class="command-search">{search}<input id="command-search-input" type="text" aria-label="搜索全部工具" placeholder="搜索工具、英文名或别名…" value="{q}"><button type="button" class="icon-button" data-action="close-search" aria-label="关闭搜索">{close}</button></div><div class="command-section-label" style="padding:8px 16px 4px;color:var(--subtle);">{section}</div><div class="command-results" id="command-results" role="listbox">{rows}</div><div class="command-footer"><span>↑ ↓ 选择 · Enter 打开</span><span><kbd>Esc</kbd> 关闭</span></div></div></div>"#,
-        search = icons::svg("search", 18),
-        q = escape_html(&nav.search_query),
-        close = icons::svg("close", 17),
-        section = if nav.search_query.trim().is_empty() {
-            format!("快速打开（{} 款原生工具）", matches.len())
-        } else {
-            format!("找到 {} 项", matches.len())
-        },
-    )
+    if items.is_empty() { html.push_str(r#"<div class="command-empty"><strong>暂时没有匹配结果</strong></div>"#); }
+    html.push_str("</div>");
+    html
+}
+
+pub(crate) fn selected_action(state: &Workbench, fresh: bool) -> Option<String> {
+    search_items(state).0.get(state.nav.search_index).map(|item| item.action(fresh || state.nav.fresh_search))
+}
+
+pub(super) fn command_palette(state: &Workbench) -> String {
+    if !state.nav.search_open { return String::new(); }
+    format!(r#"<div id="search-backdrop" class="native-modal-backdrop" data-action="close-search"><div class="command-dialog" role="dialog" aria-modal="true" aria-label="搜索工具与资源"><div class="command-search">{}<input id="command-search-input" role="combobox" aria-expanded="true" aria-controls="command-results" aria-label="搜索全部工具" placeholder="搜索工具、共享栏目或资源…" value="{}"><button id="close-search" class="icon-button" data-action="close-search" aria-label="关闭搜索">{}</button></div><div id="command-body">{}</div><div class="command-footer"><span>↑ ↓ 选择</span><span>↵ 打开</span><span><kbd>Esc</kbd>关闭</span></div></div></div>"#, icons::svg("search", 20), escape_html(&state.nav.search_query), icons::svg("close", 17), command_results(state))
 }

@@ -10,7 +10,7 @@
       <div class="local-badge" title="离线运行 · 数据留在本机">{shield}<div><strong>离线运行 · 数据留在本机</strong><small>无需登录，无遥测</small></div></div>
     </div>
   </aside>
-  <main{main_attrs}>
+  <main id="native-main"{main_attrs}>
     <header class="topbar floating-navbar">
       <div class="breadcrumb"><button id="sidebar-toggle" data-action="sidebar-toggle" class="icon-button" aria-controls="sidebar" aria-expanded="{expanded}" aria-label="{toggle_label}" title="{toggle_label}">{toggle_icon}</button><button data-action="nav-home">工作台</button><span>/</span><strong>{breadcrumb}</strong></div>
       <div class="top-actions">
@@ -18,13 +18,11 @@
         <button id="restore-workspace" data-action="restore-workspace" class="text-button" aria-label="恢复工作区" title="恢复工作区">{folder_open_icon}<span>恢复</span></button>
         <button id="save-workspace" data-action="save-workspace" class="text-button" aria-label="保存工作区" title="保存工作区"{save_disabled}>{save_icon}<span>保存工作区</span></button>
         <button id="config-storage" data-action="config-storage" class="text-button config-storage-trigger" aria-haspopup="dialog" title="配置文件" aria-label="配置文件">{folder_cog_icon}<span>配置文件</span></button>
-        <button id="open-sharing" data-action="open-sharing" class="global-sharing-button" data-sharing-state="stopped" aria-label="局域网共享：共享未开启" aria-haspopup="dialog" title="局域网共享 · 共享未开启">{radio_icon}<span>局域网共享</span><small>未开启</small><i aria-hidden="true"></i></button>
+        <button id="open-sharing" data-action="open-sharing" class="global-sharing-button" data-sharing-state="stopped" aria-label="局域网共享：共享未开启" title="局域网共享 · 共享未开启">{radio_icon}<span>局域网共享</span><small>未开启</small><i aria-hidden="true"></i></button>
       </div>
     </header>
     {task_strip}
     <div class="workspace-stage">{pane}<div id="pane-scrollbar" class="native-scrollbar" aria-hidden="true" hidden><i id="pane-scrollbar-thumb"></i></div></div>
     <footer class="app-statusbar"><span class="status-context">{shield_small}{status_context}{perf_badge}</span><span class="status-meta"><span class="status-shortcuts">{shortcut} 运行 · {search_shortcut} 搜索</span><span>{task_count} / 12 个任务 · DevKit {version}</span></span></footer>
   </main>
-  {overlay}
-  {toasts}
-</div>
+</div><div id="native-overlay">{overlay}</div><div id="native-notices">{toasts}</div>

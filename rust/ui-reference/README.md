@@ -1,5 +1,7 @@
 # 进制转换：原版整窗基线与原生像素验收
 
+3.1.3 正式版总览有独立的[六组 Linux 原图、像素差异统计和复核命令](overview-3.1.3.md)。
+
 验收只启动调用方指定的 `devkit-native-workbench`。基线是[四份已录制的 Windows x64 窗口和原始元数据](fixtures/radix-win32-x64/)；浅检出也可以使用。不需要旧版源码、Git 历史或 Electron，没有重新录制、补装依赖或在失败时切换渲染器的路径。
 
 在 Windows x64，从仓库根目录运行。需要 Node.js 及**当前项目**锁定的开发依赖 `pngjs`、Rust 工具链和原生构建依赖。若使用 `CARGO_TARGET_DIR`，将 `--exe` 换成实际生成的可执行文件路径。
@@ -28,7 +30,7 @@ node --test rust/ui-reference/native-radix.check.cjs
 
 ## 如何读失败报告
 
-比较器为每组单独调用 `--capture <新 PNG 路径> <宽> 720 <主题>`；不把原版截图或几何传给程序。原生程序检查实际输入、点击、键盘、滚动及结果，在捕获时打印 `geometry <JSON>` 并保存 Tiny-Skia 原生内容帧。标准输出的结果、进程退出状态、几何记录与图像分别检查，不用日志替代像素。
+比较器为每组单独调用 `--capture <新 PNG 路径> <宽> 720 <主题>`；不把原版截图或几何传给程序。原生程序检查实际输入、点击、键盘、滚动及结果，在捕获时打印 `geometry <JSON>` 并保存当前 Rust 渲染器的原生内容帧。标准输出的结果、进程退出状态、几何记录与图像分别检查，不用日志替代像素。
 
 每次运行在 `artifacts/rust-ui-fidelity/radix/native/run-*/` 下新建目录，保留实际写出的 `native-*.png`、可以比较时的 `diff-*.png` 和 `comparison.json`。可用 `--out-root` 指定输出父目录。`--reference` 只接受同样八份不可变文件的副本，不能改用其它基线。
 

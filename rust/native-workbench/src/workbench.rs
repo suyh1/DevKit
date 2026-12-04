@@ -7,12 +7,18 @@ use std::time::Instant;
 
 #[path = "tool_catalog.rs"]
 mod catalog;
+#[path = "jobs.rs"]
+pub(crate) mod jobs;
 #[path = "result_actions.rs"]
 mod result_actions;
 #[path = "shell.rs"]
 mod shell;
+#[path = "workspace_files.rs"]
+mod workspace_files;
+#[path = "preferences.rs"]
+mod preferences;
 #[path = "views.rs"]
-mod views;
+pub(crate) mod views;
 
 use catalog::{TOOLS, Tool};
 use shell::Page;
@@ -64,7 +70,10 @@ fn theme_css() -> &'static str {
             "url('data:image/webp;base64,{}')",
             devkit_text_tools::encode_base64_bytes(AURORA_WEBP)
         );
+        let dark = format!("url('data:image/webp;base64,{}')",
+            devkit_text_tools::encode_base64_bytes(include_bytes!("aurora-dark.webp")));
         RAW_THEME.replace("url('./assets/workbench-aurora.webp')", &aurora)
+            .replace("url(native-dark-aurora)", &dark)
     })
 }
 
@@ -85,6 +94,7 @@ enum Status {
     #[default]
     Idle,
     Success,
+    Running(u64),
     Stale,
     Error(String),
 }
@@ -98,6 +108,7 @@ struct Draft {
     regex_replacement: String,
     bases: Bases,
     output: String,
+    result_page: usize,
     status: Status,
     elapsed: Option<u128>,
     undo: Option<(String, Bases, Option<&'static str>)>,
@@ -136,6 +147,9 @@ impl Panel {
 }
 
 pub struct Workbench {
+    pub(crate) dialog: Option<&'static str>,
+    pub(crate) include_sensitive: bool,
+    pub(crate) backing_up: bool,
     active: usize,
     drafts: Vec<Draft>,
     nav: shell::Navigation,
@@ -145,11 +159,14 @@ pub struct Workbench {
 
 impl Default for Workbench {
     fn default() -> Self {
-        let mut drafts = Vec::with_capacity(TOOLS.len());
-        for _ in 0..TOOLS.len() {
+        let mut drafts = Vec::with_capacity(shell::MAX_TASKS);
+        for _ in 0..shell::MAX_TASKS {
             drafts.push(Draft::default());
         }
         Self {
+            dialog: None,
+            include_sensitive: false,
+            backing_up: false,
             active: 0,
             drafts,
             nav: shell::Navigation::default(),
@@ -160,6 +177,56 @@ impl Default for Workbench {
 }
 
 impl Workbench {
+    fn active_tab(&self) -> &shell::TaskTab {
+        self.nav.tasks.iter().find(|tab| tab.slot == self.active).expect("task page has an active tab")
+    }
+
+    fn active_tool(&self) -> &'static Tool {
+        &TOOLS[self.active_tab().tool]
+    }
+
+    fn open_task(&mut self, tool: usize, fresh: bool) -> bool {
+        let existing = self.nav.tasks.iter().find(|tab| tab.tool == tool);
+        let slot = if let Some(tab) = existing.filter(|_| !fresh) {
+            tab.slot
+        } else {
+            let Some(slot) = (0..shell::MAX_TASKS).find(|slot| self.nav.tasks.iter().all(|tab| tab.slot != *slot)) else {
+                self.toasts.push("最多打开 12 个任务，请先关闭不需要的任务。", ToastKind::Info, None);
+                return false;
+            };
+            let base = TOOLS[tool].id;
+            let id = if self.nav.tasks.iter().any(|t| t.id == base) { format!("{base}-{slot}") } else { base.to_owned() };
+            self.drafts[slot] = Draft::default();
+            self.nav.tasks.push(shell::TaskTab { slot, tool, id });
+            slot
+        };
+        self.active = slot;
+        self.nav.page = Page::Task;
+        self.nav.drawer = false;
+        self.nav.library = None;
+        self.nav.search_open = false;
+        self.nav.record_recent(TOOLS[tool].id);
+        true
+    }
+
+    #[cfg(test)]
+    fn radix_task() -> Self {
+        let mut state = Self::default();
+        state.open_task(0, false);
+        state
+    }
+
+    pub fn current_result(&self) -> Option<(&'static str, &str)> {
+        let draft = &self.drafts[self.active];
+        (self.is_task_page() && matches!(draft.status, Status::Success)).then(|| (self.active_tool().id, draft.output.as_str()))
+    }
+
+    pub fn replace_input(&mut self, text: String) {
+        let d = &mut self.drafts[self.active];
+        d.undo = Some((std::mem::replace(&mut d.input, text), d.bases, d.mode));
+        d.invalidate();
+    }
+
     pub fn saved_input(&self) -> &str {
         &self.drafts[self.active].input
     }
@@ -207,6 +274,21 @@ impl Workbench {
             _ => {}
         }
     }
+    pub fn first_smart_action(&self) -> Option<String> {
+        if let Some((action, _, _)) = views::named_suggestion(&self.nav.smart_input) { return Some(action); }
+        views::detect_content(&self.nav.smart_input).first().map(|m| format!("smart-open-{}", m.tool_id))
+    }
+
+    pub fn is_active_slot(&self, slot: usize) -> bool { self.is_task_page() && self.active == slot }
+
+    pub fn task_tabs(&self) -> String { shell::tabs(self) }
+
+    pub fn shared_page(&self) -> Option<&'static str> {
+        if let Page::Shared(id) = self.nav.page { Some(id) } else { None }
+    }
+
+    pub fn search_index(&self) -> usize { self.nav.search_index }
+
     pub fn input_hidden(&self) -> bool {
         self.nav.page != Page::Task || self.drafts[self.active].expanded == Some(Panel::Output)
     }
@@ -236,6 +318,7 @@ impl Workbench {
             return false;
         }
         if action == "smart-detect" {
+            self.nav.smart_inspected = true;
             return true;
         }
         if let Some(tool_id) = action.strip_prefix("smart-open-") {
@@ -244,18 +327,10 @@ impl Workbench {
                 let matched = views::detect_content(&smart_text)
                     .into_iter()
                     .find(|m| m.tool_id == tool_id);
-                if !self.nav.tasks.contains(&index) {
-                    if self.nav.tasks.len() < shell::MAX_TASKS {
-                        self.nav.tasks.push(index);
-                    } else {
-                        self.nav.tasks.remove(0);
-                        self.nav.tasks.push(index);
-                    }
+                if !self.open_task(index, true) {
+                    return true;
                 }
-                self.active = index;
-                self.nav.page = Page::Task;
-                self.nav.record_recent(tool_id);
-                let draft = &mut self.drafts[index];
+                let draft = &mut self.drafts[self.active];
                 draft.undo = Some((std::mem::take(&mut draft.input), draft.bases, draft.mode));
                 draft.input = smart_text;
                 if let Some(m) = matched {
@@ -273,6 +348,13 @@ impl Workbench {
             }
             return false;
         }
+        if let Some(id) = action.strip_prefix("undo-tab-") {
+            let Some(tab) = self.nav.tasks.iter().find(|tab| tab.id == id) else { return false };
+            let draft = &mut self.drafts[tab.slot];
+            let input = draft.input.clone();
+            self.toasts.dismiss_undo(action);
+            return draft.apply(&TOOLS[tab.tool], "undo", &input);
+        }
         let is_task = self.nav.page == Page::Task;
         let prev_active = self.active;
         let dismissed = if is_task {
@@ -281,45 +363,96 @@ impl Workbench {
         } else {
             false
         };
-        if let Some(changed) = self.nav.apply(action, &mut self.active) {
-            if is_task {
-                return self.drafts[prev_active].sync_input(input) || changed || dismissed;
+        if is_task && action != "edit" {
+            self.drafts[prev_active].sync_input(input);
+        }
+        match action {
+            "config-storage" | "save-workspace" | "theme-library" => {
+                self.dialog = Some(match action { "config-storage" => "config-storage", "theme-library" => "theme-library", _ => "save-workspace" });
+                self.include_sensitive = false;
+                self.nav.search_open = false;
+                return true;
             }
-            return changed;
+            "dialog-close" => { self.dialog = None; return true; }
+            "include-sensitive" => { self.include_sensitive = !self.include_sensitive; return true; }
+            _ => {}
+        }
+        if action == "task-menu" {
+            self.nav.task_menu = !self.nav.task_menu;
+            return true;
+        }
+        self.nav.task_menu = false;
+        if action == "new-task" && is_task {
+            self.open_task(self.active_tab().tool, true);
+            return true;
+        }
+        if let Some(name) = action.strip_prefix("tool-").or_else(|| action.strip_prefix("fresh-"))
+            && let Some(tool) = TOOLS.iter().position(|t| t.id == name)
+        {
+            let fresh = action.starts_with("fresh-") || (self.nav.search_open && self.nav.fresh_search);
+            self.open_task(tool, fresh);
+            return true;
+        }
+        if let Some(id) = action.strip_prefix("tab-") {
+            let Some(tab) = self.nav.tasks.iter().find(|tab| tab.id == id) else { return false };
+            self.active = tab.slot;
+            self.nav.page = Page::Task;
+            self.nav.library = None;
+            self.nav.drawer = false;
+            return true;
+        }
+        if let Some(id) = action.strip_prefix("dismiss-") {
+            let Some(index) = self.nav.tasks.iter().position(|tab| tab.id == id) else { return false };
+            let tab = self.nav.tasks.remove(index);
+            self.toasts.dismiss_undo(&format!("undo-tab-{}", tab.id));
+            self.drafts[tab.slot] = Draft::default();
+            if tab.slot == self.active {
+                if let Some(next) = self.nav.tasks.get(index).or(self.nav.tasks.last()) {
+                    self.active = next.slot;
+                } else {
+                    self.nav.page = Page::Home;
+                    self.nav.overview_library = false;
+                }
+            }
+            return true;
+        }
+        if action == "toggle-favorite" && is_task {
+            self.nav.toggle_favorite(self.active_tool().id);
+            return true;
+        }
+        if let Some(changed) = self.nav.apply(action) {
+            return changed || dismissed;
         }
         if let Page::Shared(mod_id) = self.nav.page {
-            if action == "shared-add" {
-                let ok = self.shared.add_record(mod_id);
-                if ok {
-                    self.toasts.push("已保存共享栏目记录", ToastKind::Success, None);
-                }
-                return ok;
-            }
-            if action == "shared-probe" {
-                return self.shared.probe_endpoint(mod_id);
-            }
-            if let Some(id) = action.strip_prefix("shared-del-") {
-                let ok = self.shared.remove_record(mod_id, id);
-                if ok {
-                    self.toasts.push("已删除记录", ToastKind::Info, None);
-                }
-                return ok;
-            }
-            return false;
+            let (result, message) = if action == "shared-add" {
+                (self.shared.add_record(mod_id), "已保存共享栏目记录")
+            } else if let Some(id) = action.strip_prefix("shared-del-") {
+                (self.shared.remove_record(mod_id, id), "已删除记录")
+            } else {
+                return false;
+            };
+            return match result {
+                Ok(true) => { self.toasts.push(message, ToastKind::Success, None); true }
+                Ok(false) => false,
+                Err(error) => { self.toasts.push(format!("保存失败：{error}"), ToastKind::Error, None); true }
+            };
         }
         if !is_task {
             return false;
         }
-        if action == "clear" && !input.is_empty() {
+        if action == "sample" {
+            self.toasts.push("已填入示例", ToastKind::Info, None);
+        } else if action == "clear" && !input.is_empty() {
             self.toasts.push(
                 "已清空输入内容",
                 ToastKind::Info,
-                Some("undo".to_owned()),
+                Some(format!("undo-tab-{}", self.active_tab().id)),
             );
         } else if action == "undo" {
-            self.toasts.dismiss_undo("undo");
+            self.toasts.dismiss_undo(&format!("undo-tab-{}", self.active_tab().id));
         }
-        self.drafts[self.active].apply(&TOOLS[self.active], action, input) || dismissed
+        let tool = self.active_tool();
+        self.drafts[self.active].apply(tool, action, input) || dismissed
     }
 }
 
@@ -343,7 +476,7 @@ impl Draft {
         if input == self.input {
             return false;
         }
-        let feedback_changed = matches!(self.status, Status::Success | Status::Error(_))
+        let feedback_changed = matches!(self.status, Status::Success | Status::Running(_) | Status::Error(_))
             || self.input.is_empty() != input.is_empty();
         self.input.clear();
         self.input.push_str(input);
@@ -356,6 +489,12 @@ impl Draft {
         let changed = self.sync_input(input);
         match action {
             "edit" => return changed,
+            "result-page-next" | "result-page-prev" => {
+                let last = self.output.len().saturating_sub(1) / RESULT_PAGE_BYTES;
+                self.result_page = if action == "result-page-next" {
+                    (self.result_page + 1).min(last)
+                } else { self.result_page.saturating_sub(1) };
+            }
             "focus-input" | "focus-output" => {
                 let target = if action == "focus-input" {
                     Panel::Input
@@ -366,14 +505,8 @@ impl Draft {
             }
             "run" => {
                 let start = Instant::now();
-                match self.transform(tool) {
-                    Ok(result) => {
-                        self.output = result;
-                        self.elapsed = Some((start.elapsed().as_micros() + 500) / 1000);
-                        self.status = Status::Success;
-                    }
-                    Err(error) => self.status = Status::Error(error),
-                }
+                let result = self.transform(tool);
+                self.finish(result, start.elapsed().as_millis());
             }
             "sample" | "clear" => {
                 self.undo = Some((std::mem::take(&mut self.input), self.bases, self.mode));
@@ -443,6 +576,18 @@ impl Draft {
         true
     }
 
+    fn finish(&mut self, result: Result<String, String>, elapsed: u128) {
+        match result {
+            Ok(text) => {
+                self.output = text;
+                self.result_page = 0;
+                self.elapsed = Some(elapsed);
+                self.status = Status::Success;
+            }
+            Err(message) => self.status = Status::Error(message),
+        }
+    }
+
     fn transform(&self, tool: &Tool) -> Result<String, String> {
         let mode = self.active_mode(tool);
         match tool.id {
@@ -505,7 +650,7 @@ impl Draft {
     }
 }
 
-fn escape(value: &str) -> String {
+pub(crate) fn escape(value: &str) -> String {
     value
         .replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -551,6 +696,7 @@ fn segment(field: &str, label: &str, current: u8) -> String {
 
 pub fn status(state: &Workbench) -> &'static str {
     match state.drafts[state.active].status {
+        Status::Running(_) => "running",
         Status::Idle => "idle",
         Status::Stale => "stale",
         Status::Error(_) => "error",
@@ -570,6 +716,7 @@ pub fn feedback(state: &Workbench) -> String {
     let class = status(state);
     let state = &state.drafts[state.active];
     let label = match state.status {
+        Status::Running(_) => "正在处理…",
         Status::Idle => "等待处理",
         Status::Stale => "结果待更新",
         Status::Error(_) => "处理失败",
@@ -738,8 +885,20 @@ fn syntax_lang(tool_id: &str, mode: &str) -> (&'static str, &'static str) {
     }
 }
 
+const RESULT_PAGE_BYTES: usize = 16_384;
+
+fn paged_output(html: &mut String, draft: &Draft) {
+    let pages = draft.output.len().div_ceil(RESULT_PAGE_BYTES);
+    let page = draft.result_page.min(pages - 1);
+    let start = draft.output.floor_char_boundary(page * RESULT_PAGE_BYTES);
+    let end = draft.output.floor_char_boundary(((page + 1) * RESULT_PAGE_BYTES).min(draft.output.len()));
+    let prev = if page == 0 { " disabled" } else { "" };
+    let next = if page + 1 == pages { " disabled" } else { "" };
+    let _ = write!(html, r#"<div class="native-paged-result"><nav class="editor-actions" aria-label="结果分页"><button id="result-page-prev" class="secondary-button" data-action="result-page-prev"{prev}>上一页</button><span role="status">第 {} / {pages} 页</span><button id="result-page-next" class="secondary-button" data-action="result-page-next"{next}>下一页</button></nav><pre class="raw-result" id="tool-output">{}</pre></div>"#, page + 1, escape(&draft.output[start..end]));
+}
+
 pub fn output(state: &Workbench) -> String {
-    let tool = &TOOLS[state.active];
+    let tool = state.active_tool();
     let state = &state.drafts[state.active];
     let mode = state.active_mode(tool);
     let current = matches!(state.status, Status::Success);
@@ -798,6 +957,8 @@ pub fn output(state: &Workbench) -> String {
             html.push_str(r#"<div class="empty-state-actions"><button id="empty-sample" data-action="sample" class="secondary-button">填入示例</button></div>"#);
         }
         html.push_str("</div>");
+    } else if state.output.len() > 65_536 {
+        paged_output(&mut html, state);
     } else if current && !state.source_view && tool.id == "radix" {
         if state.output.len() > result_actions::NUMBER_PREVIEW_LIMIT {
             html.push_str(r#"<div class="result-preview"><p class="preview-note">结果较大，请使用源码视图查看完整内容。</p></div>"#);
@@ -902,7 +1063,7 @@ pub fn content(state: &Workbench) -> String {
 
 fn task_pane(state: &Workbench) -> String {
     let draft = &state.drafts[state.active];
-    let tool = &TOOLS[state.active];
+    let tool = state.active_tool();
     let undo = if draft.undo.is_some() {
         format!(
             r#"<button id="undo" data-action="undo">{}撤销</button>"#,
@@ -999,6 +1160,7 @@ fn task_pane(state: &Workbench) -> String {
     let fav_label = format!("{}{}", if is_fav { "取消收藏" } else { "收藏" }, tool.name);
     format!(
         include_str!("tool-pane.html"),
+        tab_id = state.active_tab().id,
         id = tool.id,
         cat_key = tool.category_key,
         name = tool.name,
@@ -1043,7 +1205,7 @@ fn task_pane(state: &Workbench) -> String {
 
 pub fn page(state: &Workbench) -> String {
     format!(
-        r#"<!doctype html><html lang="zh-CN" data-theme="light" data-theme-style="{}" data-display-mode="{}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DevKit</title><style>{}</style></head><body><div id="native-workbench">{}</div></body></html>"#,
+        r#"<!doctype html><html lang="zh-CN" data-theme="light" data-theme-style="{}" data-display-mode="{}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DevKit · 本地开发工作台</title><style>{}</style></head><body><div id="native-workbench">{}</div></body></html>"#,
         state.nav.theme_style,
         state.nav.display_mode,
         theme_css(),
@@ -1056,8 +1218,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn home_matches_names_and_clear_undo_stays_with_the_source_task() {
+        let mut w = Workbench::default();
+        for (input, action) in [("项目中心", "shared-projects"), ("Unicode Escape", "tool-unicode")] {
+            w.set_smart_input(input.to_owned());
+            assert_eq!(w.first_smart_action().as_deref(), Some(action));
+        }
+        w.apply("tool-radix", "");
+        w.apply("clear", "42");
+        w.apply("new-task", "");
+        w.apply("edit", "17");
+        w.apply("undo-tab-radix", "17");
+        assert_eq!(w.saved_input(), "17");
+        w.apply("tab-radix", "17");
+        assert_eq!(w.saved_input(), "42");
+        for _ in 0..12 { w.apply("new-task", "42"); }
+        assert_eq!(w.nav.tasks.len(), 12);
+        assert!(w.toasts.render().contains("最多打开 12 个任务"));
+    }
+
+    #[test]
     fn workbench_actions_keep_drafts_and_previous_results() {
-        let mut state = Workbench::default();
+        let mut state = Workbench::radix_task();
         for action in ["from-16", "to-10", "run"] {
             state.apply(action, "-0x20000000000001");
         }
@@ -1075,7 +1257,7 @@ mod tests {
 
     #[test]
     fn user_input_stays_text_and_counts_utf16() {
-        let mut state = Workbench::default();
+        let mut state = Workbench::radix_task();
         state.apply("edit", "\" < &");
         assert!(content(&state).contains(r#"value="&quot; &lt; &amp;""#));
         state.apply("tool-unicode", "\" < &");
@@ -1087,7 +1269,7 @@ mod tests {
 
     #[test]
     fn tool_tabs_restore_inputs_modes_and_outputs() {
-        let mut state = Workbench::default();
+        let mut state = Workbench::radix_task();
         state.apply("tool-base64", "54");
         state.apply("mode-decode", "SGVsbG8=");
         state.apply("run", "SGVsbG8=");
@@ -1110,7 +1292,7 @@ mod tests {
 
     #[test]
     fn empty_success_and_decode_sample_follow_original_editor() {
-        let mut state = Workbench::default();
+        let mut state = Workbench::radix_task();
         state.apply("tool-unicode", "");
         state.apply("mode-decode", "");
         state.apply("run", "");
@@ -1125,10 +1307,12 @@ mod tests {
 
     #[test]
     fn native_json_hash_jwt_and_overview_smart_open_work() {
-        let mut state = Workbench::default();
+        let mut state = Workbench::radix_task();
         state.apply("nav-home", "");
         assert!(content(&state).contains("开发工作台"));
         state.set_smart_input(r#"{"id":9007199254740993,"ok":true}"#.into());
+        assert!(!content(&state).contains("smart-open-json"));
+        state.apply("smart-detect", "");
         assert!(content(&state).contains("smart-open-json"));
         state.apply("smart-open-json", "");
         assert!(state.is_task_page());
@@ -1148,7 +1332,7 @@ mod tests {
 
     #[test]
     fn diff_regex_color_highlight_geo_and_visual_tools_work() {
-        let mut state = Workbench::default();
+        let mut state = Workbench::radix_task();
 
         // 1. Dual-pane Diff + swap + preview table + highlighted unified diff source
         state.apply("tool-diff", "");
@@ -1182,6 +1366,7 @@ mod tests {
             ("color-contrast", "WCAG 2.2"),
             ("color-mix", "100%"),
         ] {
+            let mut state = Workbench::default();
             state.apply(&format!("tool-{id}"), "");
             state.apply("sample", "");
             let v = state.saved_input().to_owned();
@@ -1206,6 +1391,7 @@ mod tests {
             ("xml", "syntax-keyword"),
             ("env", "syntax-key"),
         ] {
+            let mut state = Workbench::default();
             state.apply(&format!("tool-{id}"), "");
             state.apply("sample", "");
             let v = state.saved_input().to_owned();
@@ -1228,7 +1414,7 @@ mod tests {
     fn all_23_shared_workspaces_open_and_persist_records() {
         let tmp = std::env::temp_dir().join("devkit-native-shared-ui-test");
         let _ = std::fs::remove_dir_all(&tmp);
-        let mut state = Workbench::default();
+        let mut state = Workbench::radix_task();
         state.shared = crate::shared_views::SharedStore::open(tmp.clone());
 
         // Sidebar shared panel lists all 23 modules

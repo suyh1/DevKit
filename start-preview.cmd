@@ -7,7 +7,7 @@ where cargo.exe >nul 2>&1 || (
     echo Building the native desktop from source requires Cargo on PATH. 1>&2
     goto failed
 )
-cargo.exe run --locked --manifest-path rust/native-workbench/Cargo.toml -- %*
+cargo.exe run --release --locked --manifest-path rust/native-workbench/Cargo.toml -- %*
 if errorlevel 1 goto failed
 popd
 exit /b 0

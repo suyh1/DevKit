@@ -20,18 +20,28 @@ pub(super) enum Page {
     Shared(&'static str),
 }
 
+pub(super) struct TaskTab {
+    pub slot: usize,
+    pub tool: usize,
+    pub id: String,
+}
+
 pub(super) struct Navigation {
     pub narrow: bool,
     pub rail: bool,
     pub drawer: bool,
     pub page: Page,
     pub library: Option<&'static str>,
-    pub tasks: Vec<usize>,
+    pub tasks: Vec<TaskTab>,
+    pub fresh_search: bool,
+    pub task_menu: bool,
     pub favorites: Vec<String>,
     pub recent: Vec<String>,
     pub drawer_trigger: &'static str,
     pub search_open: bool,
     pub search_query: String,
+    pub search_scope: &'static str,
+    pub smart_inspected: bool,
     pub search_index: usize,
     pub smart_input: String,
     pub overview_library: bool,
@@ -51,20 +61,24 @@ impl Default for Navigation {
             narrow: false,
             rail: false,
             drawer: false,
-            page: Page::Task,
+            page: Page::Home,
             library: None,
-            tasks: vec![0],
+            tasks: Vec::new(),
+            fresh_search: false,
+            task_menu: false,
             favorites: vec!["json".into(), "timestamp".into()],
-            recent: vec!["radix".into()],
+            recent: Vec::new(),
             drawer_trigger: "sidebar-toggle",
             search_open: false,
             search_query: String::new(),
+            search_scope: "all",
+            smart_inspected: false,
             search_index: 0,
             smart_input: String::new(),
             overview_library: false,
             library_query: String::new(),
             library_category: "all",
-            library_grid: false,
+            library_grid: true,
             theme_pref: "system",
             theme_style: "default",
             density: "comfortable",
@@ -102,7 +116,7 @@ impl Navigation {
     }
 
     // None => not a navigation action. Some(false) => recognized but no-op.
-    pub(super) fn apply(&mut self, action: &str, active: &mut usize) -> Option<bool> {
+    pub(super) fn apply(&mut self, action: &str) -> Option<bool> {
         match action {
             "sidebar-toggle" => {
                 self.drawer_trigger = "sidebar-toggle";
@@ -127,8 +141,11 @@ impl Navigation {
                 }
                 self.library = None;
             }
-            "open-search" => {
-                self.search_open = !self.search_open;
+            "open-search" | "fresh-search" => {
+                self.search_open = true;
+                self.search_query.clear();
+                self.search_scope = "all";
+                self.fresh_search = action == "fresh-search";
                 self.search_index = 0;
                 self.library = None;
                 if self.narrow {
@@ -186,10 +203,11 @@ impl Navigation {
             }
             "library-view-grid" => self.library_grid = true,
             "library-view-list" => self.library_grid = false,
-            "libcat-all" => {
+            "clear-library-filter" => {
                 self.library_category = "all";
                 self.library_query.clear();
             }
+            "libcat-all" => self.library_category = "all",
             "set-theme-system" => self.theme_pref = "system",
             "set-theme-light" => self.theme_pref = "light",
             "set-theme-dark" => self.theme_pref = "dark",
@@ -211,10 +229,6 @@ impl Navigation {
             }
             "nav-all" => self.show_library(Some("all")),
             "nav-tasks" => self.show_library(Some("tasks")),
-            "toggle-favorite" => {
-                let id = TOOLS[*active].id;
-                self.toggle_favorite(id);
-            }
             "category-shared" => {
                 let next = (self.library != Some("shared")).then_some("shared");
                 self.show_library(next);
@@ -262,45 +276,7 @@ impl Navigation {
                 let next = (self.library != Some(cat.key)).then_some(cat.key);
                 self.show_library(next);
             }
-            _ => {
-                let (verb, name) = action.split_once('-')?;
-                if !matches!(verb, "tool" | "tab" | "dismiss") {
-                    return None;
-                }
-                let Some(index) = TOOLS.iter().position(|t| t.id == name) else {
-                    return Some(false);
-                };
-                if verb == "dismiss" {
-                    let Some(pos) = self.tasks.iter().position(|&i| i == index) else {
-                        return Some(false);
-                    };
-                    if self.tasks.len() == 1 {
-                        return Some(false);
-                    }
-                    self.tasks.remove(pos);
-                    if *active == index {
-                        *active = self.tasks[pos.min(self.tasks.len() - 1)];
-                    }
-                } else {
-                    if !self.tasks.contains(&index) {
-                        if verb == "tab" {
-                            return Some(false);
-                        }
-                        if self.tasks.len() < MAX_TASKS {
-                            self.tasks.push(index);
-                        } else {
-                            self.tasks.remove(0);
-                            self.tasks.push(index);
-                        }
-                    }
-                    *active = index;
-                    self.page = Page::Task;
-                    self.record_recent(TOOLS[index].id);
-                }
-                self.drawer = false;
-                self.library = None;
-                self.search_open = false;
-            }
+            _ => return None,
         }
         Some(true)
     }
@@ -321,6 +297,18 @@ impl Workbench {
 
     pub fn drawer_open(&self) -> bool {
         self.nav.drawer
+    }
+
+    pub fn can_update_overlay(&self) -> bool {
+        !self.nav.drawer && self.nav.library.is_none() && !self.nav.task_menu
+    }
+
+    pub fn sidebar_inert(&self) -> bool {
+        self.nav.narrow || self.nav.search_open || self.dialog.is_some()
+    }
+
+    pub fn overlay(&self) -> String {
+        if self.dialog.is_some() { self.dialog_html() } else { views::command_palette(self) }
     }
 
     pub fn search_open(&self) -> bool {
@@ -352,25 +340,25 @@ impl Workbench {
         self.nav.library_query = query;
     }
 
-    pub fn set_smart_input(&mut self, input: String) {
+    pub fn set_smart_input(&mut self, input: String) -> bool {
+        let changed = self.nav.smart_inspected
+            || self.nav.smart_input.is_empty() != input.is_empty()
+            || self.nav.smart_input.trim().is_empty() != input.trim().is_empty();
         self.nav.smart_input = input;
+        self.nav.smart_inspected = false;
+        changed
     }
 
-    pub fn step_search_selection(&mut self, delta: isize) -> Option<&'static str> {
-        let matches = views::rank_tools(&self.nav.search_query, &self.nav.favorites, &self.nav.recent);
-        if matches.is_empty() {
-            return None;
-        }
-        let len = matches.len().min(24) as isize;
-        let next = (self.nav.search_index as isize + delta).rem_euclid(len) as usize;
+    pub fn step_search_selection(&mut self, delta: isize, count: usize) -> Option<(usize, usize)> {
+        let old = self.nav.search_index;
+        let next = old.saturating_add_signed(delta).min(count.checked_sub(1)?);
         self.nav.search_index = next;
-        Some(TOOLS[matches[next]].id)
+        (next != old).then_some((old, next))
     }
 
-    pub fn selected_search_tool(&self) -> Option<&'static str> {
-        let matches = views::rank_tools(&self.nav.search_query, &self.nav.favorites, &self.nav.recent);
-        let idx = *matches.get(self.nav.search_index.min(matches.len().saturating_sub(1)))?;
-        Some(TOOLS[idx].id)
+    pub fn set_scope(&mut self, scope: &str) {
+        self.nav.search_scope = match scope { "tool" => "tool", "shared" => "shared", _ => "all" };
+        self.nav.search_index = 0;
     }
 
     /// Preferred focus after native DOM replacement; return IDs without '#'.
@@ -379,8 +367,11 @@ impl Workbench {
             "sidebar-close" => self.nav.drawer_trigger,
             "sidebar-toggle" if self.drawer_open() => "sidebar-close",
             "open-categories" => "category-encode",
-            "open-search" if self.nav.search_open => "command-search-input",
+            "open-search" | "fresh-search" if self.nav.search_open => "command-search-input",
             "close-search" => "open-search",
+            "config-storage" | "save-workspace" | "theme-library" => "config-close",
+            "new-task" => return Some(format!("tab-{}", self.active_tab().id)),
+            "overview-library" => "overview-library-title",
             "open-tools" | "nav-all" | "nav-tasks" => {
                 let group = self.nav.library?;
                 let index = (0..TOOLS.len()).find(|&i| matches_library(&self.nav, group, i))?;
@@ -395,11 +386,11 @@ impl Workbench {
                 return Some(format!("tool-{}", TOOLS[index].id));
             }
             other
-                if ["tab-", "tool-", "dismiss-"]
+                if ["tab-", "tool-", "dismiss-", "fresh-"]
                     .iter()
                     .any(|p| other.starts_with(p)) =>
             {
-                return Some(format!("tab-{}", TOOLS[self.active].id));
+                return Some(self.nav.tasks.iter().find(|tab| tab.slot == self.active).map_or_else(|| "sidebar-toggle".to_owned(), |tab| format!("tab-{}", tab.id)));
             }
             _ => return None,
         };
@@ -410,7 +401,7 @@ impl Workbench {
 fn matches_library(nav: &Navigation, group: &str, index: usize) -> bool {
     match group {
         "all" => true,
-        "tasks" => nav.tasks.contains(&index),
+        "tasks" => nav.tasks.iter().any(|tab| tab.tool == index),
         cat_key => TOOLS[index].category_key == cat_key,
     }
 }
@@ -434,7 +425,7 @@ fn workspace_nav(state: &Workbench) -> String {
         return String::new();
     }
     let items: [(Page, &str, &str, &str, Option<usize>); 3] = [
-        (Page::Home, "nav-home", "工作台", "grid", None),
+        (Page::Home, "nav-home", "工作台", "grid", Some(TOOLS.len())),
         (
             Page::Favorites,
             "nav-favorites",
@@ -475,7 +466,7 @@ fn navigation(state: &Workbench) -> String {
         return String::new();
     }
     let active_cat = if nav.page == Page::Task {
-        Some(TOOLS[state.active].category_key)
+        Some(state.active_tool().category_key)
     } else {
         None
     };
@@ -516,7 +507,7 @@ fn navigation(state: &Workbench) -> String {
             if is_open { " is-open" } else { "" },
             key = cat.key,
             name = cat.name,
-            count = cat.catalog_count,
+            count = TOOLS.iter().filter(|t| t.category_key == cat.key).count(),
             glyph = icons::svg(cat.icon, 17),
             arrow = icons::svg_class("chevron-right", 14, "category-trigger-arrow"),
         );
@@ -568,7 +559,7 @@ fn navigation(state: &Workbench) -> String {
                 .filter(|(i, _)| matches_library(nav, group, *i))
             {
                 count += 1;
-                let active = nav.page == Page::Task && index == state.active;
+                let active = nav.page == Page::Task && index == state.active_tab().tool;
                 let _ = write!(
                     html,
                     r#"<div class="category-tool-row"><button id="tool-{id}" data-action="tool-{id}" class="category-tool{selected}"{current}><span class="tool-icon category-{key}">{glyph}</span><span class="category-tool-copy"><strong>{name}</strong><small>{hint}</small></span></button></div>"#,
@@ -595,12 +586,16 @@ fn navigation(state: &Workbench) -> String {
     html
 }
 
-fn tabs(state: &Workbench) -> String {
+pub(super) fn tabs(state: &Workbench) -> String {
     let mut html = String::new();
-    for &index in &state.nav.tasks {
-        let tool = &TOOLS[index];
+    for (position, tab) in state.nav.tasks.iter().enumerate() {
+        let index = tab.slot;
+        let tool = &TOOLS[tab.tool];
+        let ordinal = state.nav.tasks[..=position].iter().filter(|t| t.tool == tab.tool).count();
+        let suffix = if ordinal > 1 { format!(" {ordinal}") } else { String::new() };
         let selected = state.nav.page == Page::Task && index == state.active;
         let dot = match state.drafts[index].status {
+            Status::Running(_) => "running",
             Status::Success => "success",
             Status::Error(_) => "error",
             Status::Stale => "stale",
@@ -615,9 +610,11 @@ fn tabs(state: &Workbench) -> String {
         };
         let _ = write!(
             html,
-            r#"<div class="task-tab{}"{active_id} data-status="{dot}"><button role="tab" id="tab-{id}" data-action="tab-{id}" aria-controls="tool-pane" aria-selected="{selected}">{icon}<span>{name}</span>{dot_markup}</button><button id="dismiss-{id}" data-action="dismiss-{id}" class="tab-close" aria-label="关闭{name}任务" title="关闭任务">{close}</button></div>"#,
+            r#"<div class="task-tab{}"{active_id} data-status="{dot}"><button role="tab" id="tab-{id}" data-action="tab-{id}" aria-controls="tool-pane" tabindex="{tabstop}" aria-selected="{selected}">{icon}<span>{name}{suffix}</span>{dot_markup}</button><button id="dismiss-{id}" data-action="dismiss-{id}" class="tab-close" tabindex="{close_stop}" aria-label="关闭{name}任务" title="关闭任务">{close}</button></div>"#,
             if selected { " selected" } else { "" },
-            id = tool.id,
+            id = tab.id,
+            tabstop = if selected || (state.nav.page != Page::Task && position == 0) { 0 } else { -1 },
+            close_stop = if selected { 0 } else { -1 },
             name = tool.name,
             icon = catalog::icon(tool.id, 14),
             active_id = if selected {
@@ -665,7 +662,7 @@ pub(super) fn render(state: &Workbench, pane: &str) -> String {
         String::new()
     };
     let breadcrumb = match nav.page {
-        Page::Task => TOOLS[state.active].category().name,
+        Page::Task => state.active_tool().category().name,
         Page::Home => "总览",
         Page::Favorites => "我的收藏",
         Page::Recent => "最近使用",
@@ -678,7 +675,7 @@ pub(super) fn render(state: &Workbench, pane: &str) -> String {
         String::new()
     } else {
         format!(
-            r#"<div class="task-strip"><button id="open-categories" data-action="open-categories" class="home-tab{}" aria-label="工作台总览" title="工作台总览">{}</button><div class="task-tabs" role="tablist" aria-label="已打开的任务">{}</div><div class="task-create"><button id="open-tools" data-action="open-tools" class="icon-button" aria-label="新建任务" title="新建任务">{}</button></div></div>"#,
+            r#"<div class="task-strip"><button id="home-tab" data-action="nav-home" class="home-tab{}" aria-label="工作台总览" title="工作台总览">{}</button><div id="native-task-tabs" class="task-tabs" role="tablist" aria-label="已打开的任务">{}</div><div class="task-create"><button id="open-tools" data-action="task-menu" class="icon-button" aria-expanded="{menu_open}" aria-label="新建任务" title="新建任务">{}</button>{menu}</div></div>"#,
             if nav.page != Page::Task {
                 " selected"
             } else {
@@ -687,6 +684,8 @@ pub(super) fn render(state: &Workbench, pane: &str) -> String {
             icons::svg("grid", 16),
             tabs(state),
             icons::svg("plus", 16),
+            menu_open = nav.task_menu,
+            menu = if nav.task_menu { r#"<div class="action-popover"><button data-action="open-search">打开工具</button><button data-action="fresh-search">新建独立任务</button></div>"# } else { "" },
         )
     };
     let status_context = if nav.page == Page::Task {
@@ -699,7 +698,7 @@ pub(super) fn render(state: &Workbench, pane: &str) -> String {
     } else {
         ""
     };
-    let overlay = views::command_palette(state);
+    let overlay = state.overlay();
     let toasts = state.toasts.render();
     format!(
         include_str!("shell.html"),
@@ -719,12 +718,12 @@ pub(super) fn render(state: &Workbench, pane: &str) -> String {
         },
         sidebar_attrs = if nav.drawer {
             r#" role="dialog" aria-modal="true""#
-        } else if nav.narrow {
+        } else if nav.narrow || nav.search_open || state.dialog.is_some() {
             " inert"
         } else {
             ""
         },
-        main_attrs = if nav.drawer { " inert" } else { "" },
+        main_attrs = if nav.drawer || nav.search_open || state.dialog.is_some() { " inert" } else { "" },
         brand = brand,
         narrow_search = narrow_search,
         workspace_nav = workspace_nav(state),
@@ -753,7 +752,7 @@ pub(super) fn render(state: &Workbench, pane: &str) -> String {
         search_icon = icons::svg("search", 15),
         search_shortcut = search_shortcut,
         folder_open_icon = icons::svg("folder-open", 15),
-        save_disabled = if nav.tasks.is_empty() { " disabled" } else { "" },
+        save_disabled = if nav.tasks.iter().all(|tab| TOOLS[tab.tool].id.starts_with("color-")) { " disabled" } else { "" },
         save_icon = icons::svg("save", 15),
         folder_cog_icon = icons::svg("folder-cog", 16),
         radio_icon = icons::svg("radio", 15),
@@ -780,7 +779,7 @@ mod tests {
     #[test]
     fn rendered_navigation_and_drawer_backdrop_hit_their_visible_controls() {
         for (width, theme) in [(1080, ColorScheme::Light), (390, ColorScheme::Dark)] {
-            let mut state = Workbench::default();
+            let mut state = Workbench::radix_task();
             state.set_narrow(width <= 760);
             state.apply("open-tools", "42");
             let mut doc = HtmlDocument::from_html(
@@ -814,7 +813,7 @@ mod tests {
 
     #[test]
     fn categories_and_all_tools_have_only_catalog_entries_and_unique_task_ids() {
-        let mut state = Workbench::default();
+        let mut state = Workbench::radix_task();
         let first = content(&state);
         assert_eq!(first.matches(r#"role="tab""#).count(), 1);
         assert!(first.contains(r#"id="tab-radix""#));
@@ -845,14 +844,14 @@ mod tests {
         state.apply("dismiss-unicode", "\\u4F60");
         assert_eq!(state.nav.tasks.len(), 3);
         state.apply("tool-unicode", "other draft");
-        assert_eq!(state.saved_input(), "\\u4F60");
+        assert_eq!(state.saved_input(), "");
         state.apply("tab-radix", "\\u4F60");
         assert_eq!(state.saved_input(), "42");
     }
 
     #[test]
     fn desktop_rail_is_independent_of_drawer_and_its_return_focus() {
-        let mut state = Workbench::default();
+        let mut state = Workbench::radix_task();
         state.apply("sidebar-toggle", "255");
         assert!(content(&state).contains("sidebar-collapsed"));
         assert!(state.set_narrow(true));
@@ -866,7 +865,7 @@ mod tests {
             state.apply(action, "255");
             assert!(state.drawer_open());
             assert_eq!(state.shell_focus(action).as_deref(), Some(focus));
-            assert!(content(&state).contains("<main inert>"));
+            assert!(content(&state).contains(r#"<main id="native-main" inert>"#));
             state.apply("sidebar-close", "255");
             assert_eq!(state.shell_focus("sidebar-close").as_deref(), Some(action));
         }

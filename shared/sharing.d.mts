@@ -1,5 +1,5 @@
 export type SharingServices = {
-  projects: { enabled: boolean; edit: boolean; probe: boolean };
+  projects: { enabled: boolean; edit: boolean; probe: boolean; configBackup?: boolean };
   git: { enabled: boolean; edit: boolean; sync: boolean };
   knowledge: { enabled: boolean; edit: boolean };
   'dev-docs': { enabled: boolean; edit: boolean };

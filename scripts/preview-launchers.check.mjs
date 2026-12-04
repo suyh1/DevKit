@@ -123,7 +123,7 @@ test('prepare-preview-rust handles edited and deleted Rust files, exact wasm-bin
   }
 });
 
-const nativeArgs = ['run', '--locked', '--manifest-path', 'rust/native-workbench/Cargo.toml', '--'];
+const nativeArgs = ['run', '--release', '--locked', '--manifest-path', 'rust/native-workbench/Cargo.toml', '--'];
 const binPath = value => process.platform === 'win32' ? `/${value[0].toLowerCase()}${value.slice(2).replaceAll('\\', '/')}` : value;
 
 // Run the actual launchers from outside the checkout. Hermetic PATH contains only a

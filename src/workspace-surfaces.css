@@ -10,7 +10,7 @@
   background: linear-gradient(100deg, color-mix(in srgb, var(--tint) 38%, var(--surface)) 0%, var(--surface) 44%);
   box-shadow: 0 2px 4px #00000005;
 }
-.workspace-banner h1 { margin-block: 0; font-size: 1.5rem; line-height: 1.25; font-weight: 600; letter-spacing: -.02em; }
+.workspace-banner h1 { margin-block: 0; font-size: 21px; line-height: 1.25; font-weight: 600; letter-spacing: -.02em; }
 .workspace-banner p { margin-block: 6px 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .workspace-banner :is(.eyebrow, .jar-eyebrow) { margin-block-end: 4px; color: var(--muted); font-size: 11px; letter-spacing: 0; }
 .workspace-banner :is(.pc-brand > svg, .git-heading > div:first-child > svg, .monitor-brand > svg, .log-heading > div > svg, .ng-heading-icon) {
@@ -139,7 +139,7 @@
 
 @media (max-width: 760px) {
   .workspace-banner { padding: 8px 10px; }
-  .workspace-banner h1 { font-size: 1.375rem; }
+  .workspace-banner h1 { font-size: 22px; }
   .workspace-banner p { font-size: 12px; }
   .task-pane .editor-footer { font-size: 11px; }
 }
@@ -160,7 +160,7 @@
   border-radius: var(--work-panel-radius);
 }
 :is(.collab-page,.td-workspace,.planning-workspace) .workspace-banner:is(.collab-header,.td-heading,.pl-page-head) { padding: 8px clamp(10px, 1.5vw, 18px); background: linear-gradient(100deg, color-mix(in srgb, var(--tint) 38%, var(--surface)) 0%, var(--surface) 44%); border: 1px solid var(--line); }
-:is(.collab-page,.td-workspace,.planning-workspace) .workspace-banner:is(.collab-header,.td-heading,.pl-page-head) h1 { font-size: 1.5625rem; font-weight: 600; }
+:is(.collab-page,.td-workspace,.planning-workspace) .workspace-banner:is(.collab-header,.td-heading,.pl-page-head) h1 { font-size: clamp(18px, 2vw, 22px); font-weight: 600; }
 .skeleton-list { min-height: 0; padding: 16px; border: 1px solid var(--line); border-radius: var(--work-panel-radius); }
 .skeleton-list .skeleton-lines { gap: 10px; }
 .skeleton-list .skeleton-lines span { margin: 0; max-width: 100%; height: 9px; }

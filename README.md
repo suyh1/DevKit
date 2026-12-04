@@ -10,7 +10,7 @@
 
 **桌面启动路径已不再使用 Electron**，也不会回退到旧桌面或自动启动网页服务。安装原生桌面不等于安装项目中心。旧版完整工具库、托盘、原生文件桥接、桌面发布面板和已有项目数据均不能据此视作已迁移；[迁移清单](https://github.com/suyh1/DevKit/blob/rust-build/rust/MAP.md)区分了功能、真实交互、像素和安装验证。
 
-桌面底部状态栏显示实际打开的任务数和原生程序版本。升版时保持 `package.json` 与 `rust/native-workbench/Cargo.toml` 的版本相同；打包入口会检验这一点。
+桌面从总览启动，底部状态栏显示当前任务数。点击工具打开任务，使用任务栏的加号可为同一工具另开一份草稿。搜索时可用方向键选择，Enter 打开，Shift+Enter 新建任务。工具栏可导入文本、保存结果，以及保存和恢复支持的文本任务。较大的文本任务在后台运行，状态栏提示处理进度。较长结果可分页查看，复制与导出保留完整内容。主题、密度和收藏保存在本机。升版时保持 `package.json` 与 `rust/native-workbench/Cargo.toml` 的版本相同；打包入口会检验这一点。
 
 ## 启动原生桌面
 
@@ -24,7 +24,7 @@
 | Linux amd64 / ARM64 | `./start-preview-linux.sh` | `./start-preview-linux.sh --self-check` |
 | macOS Apple Silicon | `./start-preview-mac.command` | `./start-preview-mac.command --self-check` |
 
-脚本用 Cargo 按 `rust/native-workbench/Cargo.lock` 构建并启动。源码构建需本机 Rust 工具链、链接器和构建依赖（包括供 Stylo 生成样式表的 Python 3）；首次需取得锁定的依赖。**安装包用户不需要 Cargo、Node.js 或 Python 来运行原生窗口。** `npm run dev`、`npm run preview`、`npm run desktop` 也都启动同一个 Rust 入口，不是浏览器命令。
+脚本用 Cargo 以 release 优化模式按 `rust/native-workbench/Cargo.lock` 构建并启动。源码构建需本机 Rust 工具链、链接器和构建依赖（包括供 Stylo 生成样式表的 Python 3）；首次需取得锁定的依赖。**安装包用户不需要 Cargo、Node.js 或 Python 来运行原生窗口。** `npm run dev`、`npm run preview`、`npm run desktop` 也都启动同一个 Rust 入口，不是浏览器命令。
 
 例如在「进制转换」选择十六进制输入、十进制输出，输入 `FF` 并按 Enter，应得 `255`。输入新的非法值后，页面提示错误，并保留上次的结果供对照。还可切换至 Base64、URL 或 Unicode 工具处理文本。`npm run test:desktop` 运行原生控件自检；通过它不能证明整窗逐像素相同，也不能代替真实系统上的安装、中文输入法和窗口交互验收。
 
