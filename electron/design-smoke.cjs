@@ -190,11 +190,11 @@ module.exports = async function designSmoke(window, output) {
     window.webContents.setZoomFactor(1);
     await settle();
   }
-  const expectsCapsule = await js('!matchMedia("(prefers-reduced-motion: reduce)").matches && document.documentElement.dataset.displayMode !== "performance"');
+  const allowsMotion = await js('!matchMedia("(prefers-reduced-motion: reduce)").matches && document.documentElement.dataset.displayMode !== "performance"');
   await js('document.querySelector(".top-search").focus();document.querySelector(".top-search").click()');
   await wait('!!document.querySelector(".command-dialog[open] input")');
   assert.equal(await js('document.activeElement.matches(".command-dialog input")'), true);
-  assert.equal(await js('document.querySelector(".command-dialog").hasAttribute("data-capsule")'), expectsCapsule);
+  assert.equal(await js('document.querySelector(".command-dialog").hasAttribute("data-capsule")'), allowsMotion);
   window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
   window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
   await wait('!document.querySelector(".command-dialog[open]")');
@@ -251,7 +251,8 @@ module.exports = async function designSmoke(window, output) {
     button.click();
     return getComputedStyle(button.closest('.tool-card')).viewTransitionName;
   })()`);
-  assert.equal(expanding, 'tool-detail');
+  const supportsTransitions = await js('typeof document.startViewTransition === "function"');
+  assert.equal(expanding, allowsMotion && supportsTransitions ? 'tool-detail' : 'none');
   await wait('document.querySelector(".task-pane:not([hidden]) h1")?.textContent === "调色板与色阶"');
   await wait('!document.documentElement.hasAttribute("data-expanding-card")');
   await js('document.querySelector(".task-tab.selected .tab-close").click()');
