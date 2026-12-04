@@ -35,6 +35,8 @@ export function KnowledgeReader({
         .at(-1);
     target?.scrollIntoView({ block: 'center' });
     if (target) {
+      target.tabIndex = -1;
+      target.focus({ preventScroll: true });
       target.classList.add('kb-location');
       return () => target.classList.remove('kb-location');
     }

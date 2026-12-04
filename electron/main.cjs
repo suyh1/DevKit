@@ -20,7 +20,7 @@ if (previewProfile) {
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' };
 let window;
 let saving = false;
-let projectStore, projectHost, projectError = '', closing = false;
+let projectStore, projectHost, gatewayDeployment, projectError = '', closing = false, shutdownComplete = false;
 let nginxManager, nginxError = '';
 let jarManager, jarError = '';
 let lan, lanError = '';
@@ -354,7 +354,7 @@ app.whenReady().then(async () => {
     } catch (error) { return { error: error.message || 'Nginx 操作失败。' }; }
   });
   const trustedDesktop = event => window && !window.isDestroyed() && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame && isAppUrl(event.senderFrame.url);
-  let directSave, gatewayDeployment;
+  let directSave;
   function getGatewayDeployment() {
     gatewayDeployment ??= import('./server/relay-gateway-deployment.mjs').then(({ createGatewayDeployment }) =>
       createGatewayDeployment(path.join(app.getPath('userData'), 'gateway-deployment.json'), lan)
@@ -618,8 +618,24 @@ app.whenReady().then(async () => {
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', event => {
   if (window && !window.isDestroyed() && !closeAllowed) { event.preventDefault(); requestQuit(); return; }
-  if ((!projectStore && !nginxManager && !apiWorkspace && !jarManager && !monitorManager) || closing) return;
-  event.preventDefault(); closing = true;
-  (async () => { try { await projectHost?.stop(); await transferLinks?.close(); await collab?.close(); await gatewayDeployment?.then(service => service.settled()).catch(() => {}); await dbWorkbench?.close(); await containersManager?.close(); await cronManager?.close(); await opsHub?.close(); await fileShares?.close(); await projectTodos?.close(); await knowledge?.close(); await developmentDocs?.close(); lan?.close(); await monitorManager?.close(); await projectStore?.close(); await nginxManager?.close(); await jarManager?.close(); await apiWorkspace?.close(); } finally { app.quit(); } })().catch(() => app.exit(1));
+  if (shutdownComplete) return;
+  event.preventDefault();
+  if (closing) return;
+  closing = true;
+  (async () => {
+    try {
+      await projectHost?.stop();
+      await gatewayDeployment?.then(service => service.settled());
+    } catch (error) {
+      console.error('停止共享服务时发生错误', error);
+    }
+    for (const manager of [transferLinks, collab, dbWorkbench, containersManager, cronManager, opsHub,
+      fileShares, projectTodos, knowledge, developmentDocs, lan, monitorManager, projectStore, nginxManager, jarManager, apiWorkspace]) {
+      try { await manager?.close(); }
+      catch (error) { console.error('关闭工作区时发生错误', error); }
+    }
+    shutdownComplete = true;
+    app.quit();
+  })();
 });
 app.on('will-quit', () => tray?.destroy());

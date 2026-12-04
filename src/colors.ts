@@ -121,9 +121,13 @@ export function paletteExport(colors: Color[], labels?: string[], format = 'css'
   const entries = colors.map((color, index) => [`color-${labels?.[index] || index + 1}`, hexColor(color)]);
   return format === 'json' ? JSON.stringify(Object.fromEntries(entries), null, 2) : ':root {\n' + entries.map(([name, value]) => `  --${name}: ${value};`).join('\n') + '\n}';
 }
-export function gradientCss(colors: Color[], angle = 135, type = 'linear'): string {
+export function gradientCss(colors: Color[], angle = 135, type = 'linear', positions?: number[]): string {
   if (colors.length < 2 || colors.length > 5 || !Number.isFinite(angle)) throw new Error('渐变需要 2–5 个有效色标和有效角度。');
-  const stops = colors.map((color, index) => `${hexColor(color)} ${rounded(index / (colors.length - 1) * 100)}%`).join(', ');
+  const offsets = positions ?? colors.map((_, index) => index / (colors.length - 1) * 100);
+  if (offsets.length !== colors.length || offsets.some((n, i) => !Number.isFinite(n) || n < 0 || n > 100 || (i > 0 && n < offsets[i - 1]))) {
+    throw new Error('色标位置应在 0–100% 之间并依次递增。');
+  }
+  const stops = colors.map((color, index) => `${hexColor(color)} ${rounded(offsets[index])}%`).join(', ');
   return type === 'radial' ? `radial-gradient(circle, ${stops})` : `linear-gradient(${rounded(angle)}deg, ${stops})`;
 }
 export function colorTransform(id: ColorToolId, input: string, options: Record<string, string>): string {

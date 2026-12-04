@@ -121,12 +121,12 @@ function page(share, base, relative, rows, { name, parent, archive, query = '', 
 <style>
   :root {
     color-scheme: light dark;
-    --surface: light-dark(#fff, #1c1e22);
-    --canvas: light-dark(#f5f6f8, #141518);
+    --surface: light-dark(#fff, #1e2733);
+    --canvas: light-dark(#f3f5f7, #161c24);
     --line: light-dark(#dce0e7, #34373e);
-    --ink: light-dark(#252934, #e8e9ed);
-    --muted: light-dark(#616877, #acafb9);
-    --link: light-dark(#3d5fad, #a6b8f4);
+    --ink: light-dark(#192536, #ecf1f6);
+    --muted: light-dark(#495b70, #b9c6d6);
+    --link: light-dark(#20599a, #9cc7ff);
     --accent: var(--link);
     --accent-ink: light-dark(#fff, #171d30);
     --wash: light-dark(#f0f2f5, #22252a);
@@ -166,6 +166,7 @@ function page(share, base, relative, rows, { name, parent, archive, query = '', 
   button { white-space: nowrap; }
   button, .primary { cursor: pointer; }
   .pages { justify-content: space-between; margin-top: 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  @media (pointer: coarse) { a, button, input { min-height: 44px; } .item-name { display: grid; align-content: center; } }
   @media (max-width: 580px) {
     li { grid-template-columns: 16px minmax(0, 1fr) auto; }
     .item-type { display: none; }

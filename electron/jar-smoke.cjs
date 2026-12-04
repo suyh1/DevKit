@@ -436,7 +436,7 @@ module.exports = async (window, output) => {
         assert.equal(statuses.find(status => status.id === live.id).state, 'running');
         await click('关闭', replacement);
       } finally { await js(`window.devkitJar.request('command',{id:${JSON.stringify(live.id)},command:'force-stop'})`); }
-      await verifyLanHost(window, folder, liveJar, java.executable, click, wait);
+      await verifyLanHost(window, folder, liveJar, java.executable, click, wait, output);
     }
     console.log('JAR desktop smoke passed: local and remote registration, Java launch, configuration preview and backup, performance mode, logs, themes and narrow layout.');
   } finally {
@@ -546,7 +546,7 @@ async function verifyHostEditor(window, output, click, wait) {
   }
 }
 
-async function verifyLanHost(window, folder, jar, executable, click, wait) {
+async function verifyLanHost(window, folder, jar, executable, click, wait, output) {
   const { createProjectHost } = await import('../server/project-host.mjs');
   const { createProjectStore } = await import('../server/project-store.mjs');
   const { createJarManager } = await import('../server/jar-manager.mjs');

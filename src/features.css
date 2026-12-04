@@ -41,8 +41,14 @@
 }
 .pc-comparison small, .pc-comparison code { display: block; margin-top: 6px; white-space: pre-wrap; }
 .pc-comparison th { background: var(--surface); }
-.pc-compare-profile { display: none; }
+.pc-compare-profile, .pc-compare-pair { display: none; }
+.pc-comparison thead th { position: sticky; top: 0; z-index: 1; }
+.pc-comparison tbody th { position: sticky; left: 0; }
 @container (max-width: 620px) {
+  .pc-compare-pair { display: flex; flex-wrap: wrap; gap: 8px; margin-block-end: 10px; }
+  .pc-compare-pair label { display: grid; gap: 4px; flex: 1; min-width: 0; }
+  .pc-compare-pair select { width: 100%; }
+  .pc-comparison td[data-pair="false"] { display: none; }
   .pc-comparison table, .pc-comparison tbody { display: block; }
   .pc-comparison thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .pc-comparison tbody tr { display: grid; grid-template-columns: minmax(0, 1fr); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }

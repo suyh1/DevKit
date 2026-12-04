@@ -38,7 +38,14 @@ export default function TableFields({
     .filter(Boolean);
   return (
     <details className="analysis-file">
-      <summary>从表头选择字段</summary>
+      <summary>从表头选择字段{keys.length > 0 && ` · ${keys.join(' → ')}`}</summary>
+      {keys.length > 0 && <ol className="ordered-fields" aria-label="已选字段顺序">{keys.map((key, i) =>
+        <li key={i}><span>{key}</span><button type="button" className="text-button" disabled={i === 0}
+          aria-label={'前移字段 ' + key} onClick={() => {
+            const next = [...keys];
+            [next[i - 1], next[i]] = [next[i], next[i - 1]];
+            onChange('keys', next.join(','));
+          }}>前移</button></li>)}</ol>}
       <div className="analysis-fields field-choices disclosure-scroll">
         {header.map((name, i) => (
           <label key={i}>

@@ -37,6 +37,7 @@ export default function ActionPopover({
         ) + 'px';
     }
     place();
+    menu.querySelector<HTMLElement>('button:not(:disabled), select:not(:disabled), input:not(:disabled)')?.focus({ preventScroll: true });
     const observer = new ResizeObserver(place);
     observer.observe(menu);
     window.addEventListener('resize', place);
@@ -66,6 +67,17 @@ export default function ActionPopover({
         role="group"
         aria-label={label}
         onToggle={(event) => setOpen((event.nativeEvent as ToggleEvent).newState === 'open')}
+        onKeyDown={event => {
+          if (!(event.target instanceof HTMLButtonElement)) return;
+          if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+          const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
+          if (!items.length) return;
+          event.preventDefault();
+          const at = items.indexOf(document.activeElement as HTMLButtonElement);
+          const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+            : (at + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
+          items[next].focus();
+        }}
         onClickCapture={(event) => {
           if (event.target instanceof Element && event.target.closest('button') && panel.current?.matches(':popover-open')) {
             panel.current.hidePopover();

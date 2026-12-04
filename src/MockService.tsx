@@ -444,6 +444,7 @@ export function MockService({ active, edit, origin }: PageProps & { origin?: str
                 </details>
                 {row.dataset ? (
                   <MockDatasetEditor
+                    project={row.project}
                     dataset={row.dataset}
                     saved={!!row.id}
                     size={saved?.size}

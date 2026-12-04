@@ -24,7 +24,10 @@ async function xml(input: string, options: Options) {
   const config = { strictMode: true, throwOnFailure: true, collapseContent: true, lineSeparator: '\n' };
   try {
     return options.mode === 'compact' ? format.minify(input, config) : format(input, { ...config, indentation: options.indent === '4' ? '    ' : '  ' });
-  } catch (error) { throw new Error(`XML 无法解析：${error instanceof Error ? error.message : String(error)}`); }
+  } catch (error) {
+    const detail = error instanceof Error ? (typeof error.cause === 'string' ? error.cause : error.message) : String(error);
+    throw new Error('XML 无法解析：' + detail);
+  }
 }
 
 function encode64(bytes: Uint8Array) {

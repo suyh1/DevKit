@@ -202,6 +202,7 @@ function BoardEditor({ id, active, edit, refreshList }: PageProps & { id: string
   const [preview, setPreview] = useState<Brush>(),
     [history, setHistory] = useState<string[]>([]),
     [zoom, setZoom] = useState(false);
+  const [selectedMark, setSelectedMark] = useState('');
   const [compare, setCompare] = useState(false), [split, setSplit] = useState(50);
   const [decodeAttempt, setDecodeAttempt] = useState(0);
   const comparePointer = useRef<number | null>(null);
@@ -244,7 +245,21 @@ function BoardEditor({ id, active, edit, refreshList }: PageProps & { id: string
       ctx.fillStyle = 'white'; ctx.fillRect(0,0,edge,board.height); ctx.drawImage(image,0,0); ctx.restore();
       ctx.fillStyle = '#147d64'; ctx.fillRect(edge,0,2,board.height);
     }
-  }, [board, image, preview, compare, split]);
+    const selected = board.marks.find(mark => mark.id === selectedMark);
+    if (selected?.points.length) {
+      let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+      for (const [x, y] of selected.points) {
+        left = Math.min(left, x); top = Math.min(top, y);
+        right = Math.max(right, x); bottom = Math.max(bottom, y);
+      }
+      ctx.save();
+      ctx.lineWidth = 3; ctx.strokeStyle = '#fff';
+      const frame = [left - 5, top - 5, Math.max(10, right - left + 10), Math.max(10, bottom - top + 10)] as const;
+      ctx.strokeRect(...frame);
+      ctx.lineWidth = 2; ctx.strokeStyle = '#132639'; ctx.setLineDash([5, 4]); ctx.strokeRect(...frame);
+      ctx.restore();
+    }
+  }, [board, image, preview, compare, split, selectedMark]);
   function point(e: PointerEvent<HTMLCanvasElement>): Point {
     const r = e.currentTarget.getBoundingClientRect();
     return [
@@ -334,11 +349,17 @@ function BoardEditor({ id, active, edit, refreshList }: PageProps & { id: string
             }
           >
             <Download size={16} />
-            导出 PNG
+            {board ? '导出 PNG · ' + board.name : '导出 PNG'}
           </button>
         </div>
       </div>
       {(op.message || live.error || imageError) && <p role="status">{op.message || live.error || imageError}</p>}
+      {board && board.marks.length > 0 && <label className="board-record-picker">标注记录 · {board.marks.length}
+        <select value={board.marks.some(mark => mark.id === selectedMark) ? selectedMark : ''}
+          onChange={e => setSelectedMark(e.target.value)}>
+          <option value="">选择要定位的标注</option>
+          {board.marks.map((mark, i) => <option key={mark.id} value={mark.id}>{i + 1}. {tools[mark.tool]} · {mark.author}{mark.text && ' · ' + mark.text.slice(0, 40)}</option>)}
+        </select></label>}
       {compare && <label className="board-comparison">原图 / 标注<input type="range" min={0} max={100} aria-label="原图对照分界" value={split} onChange={e => setSplit(Number(e.target.value))} /><output>{Math.round(split)}%</output></label>}
       {imageError && <button onClick={() => { setImageError(''); setDecodeAttempt(n => n + 1); }}>重试读取截图</button>}
       <div className="board-stage">

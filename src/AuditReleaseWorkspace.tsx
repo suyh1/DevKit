@@ -1,3 +1,4 @@
+import { useDirectoryDetail } from './useDirectoryDetail';
 import { useCallback, useEffect, useState } from 'react';
 import { ClipboardCheck, Plus, RefreshCw, Search, ShieldAlert, Trash2 } from 'lucide-react';
 import SegmentedControl from './SegmentedControl';
@@ -26,6 +27,7 @@ export default function AuditReleaseWorkspace({ active, canEdit = true }: { acti
   const [tab, setTab] = useState<'releases' | 'audit'>('releases');
   const [releases, setReleases] = useState<ReleaseTicket[]>([]);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
+  const directory = useDirectoryDetail('发布单列表');
   const [selectedId, setSelectedId] = useState('');
   const [auditQuery, setAuditQuery] = useState('');
   const [editing, setEditing] = useState<ReleaseTicket | null>(null);
@@ -97,12 +99,12 @@ export default function AuditReleaseWorkspace({ active, canEdit = true }: { acti
         onChange={(v) => setTab(v as 'releases' | 'audit')} />
 
       {loading ? <Skeleton kind="list" label="加载发布与审计数据" /> : tab === 'releases' ? (
-        <div className="ops-split">
+        <div className="ops-split" {...directory.split}>
           <aside className="ops-card">
             {releases.length ? (
               <div className="ops-list">
                 {releases.map((r) => (
-                  <button key={r.id} className="ops-list-item" aria-current={r.id === selectedId} onClick={() => setSelectedId(r.id)}>
+                  <button key={r.id} className="ops-list-item" aria-current={r.id === selectedId} onClick={(e) => { directory.open(e.currentTarget); setSelectedId(r.id); }}>
                     <div className="ops-list-item-head">
                       <strong>{r.title}</strong>
                       <span className="ops-badge" data-tone={statusMeta[r.status].tone}>{statusMeta[r.status].label}</span>
@@ -114,6 +116,7 @@ export default function AuditReleaseWorkspace({ active, canEdit = true }: { acti
             ) : <div className="ops-empty">尚未创建发布单。</div>}
           </aside>
           <div className="ops-card">
+            {directory.back}
             {!current ? <div className="ops-empty">选择左侧发布单查看核查清单和回滚预案。</div> : (
               <>
                 <div className="ops-toolbar">
@@ -144,10 +147,9 @@ export default function AuditReleaseWorkspace({ active, canEdit = true }: { acti
                   ))}
                 </div>
                 {current.rollbackPlan && (
-                  <>
-                    <strong>回滚预案</strong>
+                  <details><summary>回滚预案</summary>
                     <pre className="ops-pre">{current.rollbackPlan}</pre>
-                  </>
+                  </details>
                 )}
                 {current.notes && (
                   <>
@@ -175,7 +177,7 @@ export default function AuditReleaseWorkspace({ active, canEdit = true }: { acti
                       <td><small>{entry.at ? new Date(entry.at).toLocaleString('zh-CN', { hour12: false }) : '-'}</small></td>
                       <td>{entry.visitor || '共享口令 / 本机'}</td>
                       <td><code>{entry.action}</code></td>
-                      <td>{entry.detail || '-'}</td>
+                      <td>{(entry.detail?.length ?? 0) > 64 ? <details><summary>查看操作详情</summary><pre className="ops-pre">{entry.detail}</pre></details> : entry.detail || '-'}</td>
                       <td><span className="ops-badge" data-tone={entry.outcome === 'ok' ? 'ok' : 'danger'}>{entry.outcome}</span></td>
                     </tr>
                   ))}

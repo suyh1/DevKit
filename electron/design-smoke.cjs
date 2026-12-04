@@ -56,10 +56,10 @@ module.exports = async function designSmoke(window, output) {
       assert.equal(geometry.workspaceOverflow, false, `${theme} ${width}: workspace overflow`);
       assert.equal(geometry.navbarOutside, false, `${theme} ${width}: navbar outside viewport`);
       assert.equal(geometry.floating, true);
-      assert.equal(geometry.background, theme === 'dark' ? '#161d28' : '#eef2f6');
-      assert.equal(geometry.panel, theme === 'dark' ? 'rgb(32, 42, 56)' : 'rgb(255, 255, 255)');
-      assert.equal(geometry.text, theme === 'dark' ? 'rgb(237, 242, 251)' : 'rgb(32, 51, 78)');
-      assert.equal(geometry.accent, theme === 'dark' ? '#b4caff' : '#365fae');
+      assert.equal(geometry.background, theme === 'dark' ? '#161c24' : '#f3f5f7');
+      assert.equal(geometry.panel, theme === 'dark' ? 'rgb(30, 39, 51)' : 'rgb(255, 255, 255)');
+      assert.equal(geometry.text, theme === 'dark' ? 'rgb(236, 241, 246)' : 'rgb(25, 37, 54)');
+      assert.equal(geometry.accent, theme === 'dark' ? '#9cc7ff' : '#20599a');
       assert.equal(geometry.appGradient, 'none');
       assert.equal(geometry.catalogHidden, true, `${theme} ${width}: library is off-screen and inert on arrival`);
       assert.equal(geometry.launchScrollbar, 'none');
@@ -121,7 +121,7 @@ module.exports = async function designSmoke(window, output) {
   })()`);
   assert.equal(await js('document.querySelector(".home-launch").inert'), true);
   assert.equal(await js('document.querySelector(".home-catalog .category-filters, .home-catalog .library-scope")'), null);
-  assert.equal(await js('document.querySelectorAll(".tool-card").length'), 95);
+  assert.equal(await js('document.querySelectorAll(".tool-card").length'), 108);
   const firstCard = await js(`(() => {
     const rect = document.querySelector('.home-catalog .tool-card').getBoundingClientRect();
     return { x: Math.round(rect.left + rect.width * .7), y: Math.round(rect.top + rect.height * .35) };
@@ -211,14 +211,14 @@ module.exports = async function designSmoke(window, output) {
   // Resizing can leave the OS pointer over the run button; compare its base color.
   window.webContents.sendInputEvent({ type: 'mouseMove', x: 1, y: 1 });
   await settle();
-  assert.equal(await js('getComputedStyle(document.querySelector(".task-pane:not([hidden]) .status-success")).color'), 'rgb(138, 197, 160)');
-  assert.equal(await js('getComputedStyle(document.querySelector(".task-pane:not([hidden]) .run-button")).backgroundColor'), 'rgb(180, 202, 255)');
+  assert.equal(await js('getComputedStyle(document.querySelector(".task-pane:not([hidden]) .status-success")).color'), 'rgb(149, 216, 180)');
+  assert.equal(await js('getComputedStyle(document.querySelector(".task-pane:not([hidden]) .run-button")).backgroundColor'), 'rgb(156, 199, 255)');
   assert.equal(await js('getComputedStyle(document.querySelector(".task-pane:not([hidden]) .cm-gutters")).backgroundColor'), 'rgb(38, 49, 65)');
   await fs.writeFile(path.join(output, 'design-editor-dark.png'), (await window.webContents.capturePage()).toPNG());
   await js("document.documentElement.dataset.theme = 'light'");
   await settle();
-  assert.equal(await js('getComputedStyle(document.querySelector(".task-pane:not([hidden]) .status-success")).color'), 'rgb(40, 119, 70)');
-  assert.equal(await js('getComputedStyle(document.querySelector(".task-pane:not([hidden]) .run-button")).backgroundColor'), 'rgb(54, 95, 174)');
+  assert.equal(await js('getComputedStyle(document.querySelector(".task-pane:not([hidden]) .status-success")).color'), 'rgb(33, 100, 66)');
+  assert.equal(await js('getComputedStyle(document.querySelector(".task-pane:not([hidden]) .run-button")).backgroundColor'), 'rgb(32, 89, 154)');
   assert.equal(await js('getComputedStyle(document.querySelector(".task-pane:not([hidden]) .cm-gutters")).backgroundColor'), 'rgb(248, 249, 251)');
   await fs.writeFile(path.join(output, 'design-editor-light.png'), (await window.webContents.capturePage()).toPNG());
   await js('document.querySelector(".task-tab.selected .tab-close").click()');
@@ -245,7 +245,7 @@ module.exports = async function designSmoke(window, output) {
   await wait('!!document.querySelector(".project-workspace:not([hidden]) .pc-shell")');
   await js("document.documentElement.dataset.theme = 'dark'");
   await settle();
-  assert.equal(await js('getComputedStyle(document.querySelector(".pc-shell")).backgroundColor'), 'rgb(32, 42, 56)');
+  assert.equal(await js('getComputedStyle(document.querySelector(".pc-shell")).backgroundColor'), 'rgb(30, 39, 51)');
   await fs.writeFile(path.join(output, 'design-projects-dark.png'), (await window.webContents.capturePage()).toPNG());
   await js("document.documentElement.dataset.theme = 'light'");
   await js('document.querySelector(\'.sidebar button[title="我的收藏"]\').click()');

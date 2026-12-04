@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { copyText } from './motion-primitives';
 import FloatingDetails from './FloatingDetails';
 import type { ApiEndpoint, ApiProject } from "../shared/api-workspace.mjs";
 import ApiSchemaView from "./ApiSchemaView";
@@ -9,6 +11,11 @@ export default function ApiDocumentation({
   project: ApiProject;
   endpoint: ApiEndpoint;
 }) {
+  const [copyStatus, setCopyStatus] = useState('');
+  async function copyExample(text: string) {
+    try { await copyText(text); setCopyStatus('已复制示例'); }
+    catch { setCopyStatus('复制失败，可在示例中选取文本。'); }
+  }
   return (
     <article className="api-documentation">
       <div className="api-doc-heading">
@@ -47,6 +54,7 @@ export default function ApiDocumentation({
                 <thead>
                   <tr>
                     <th>名称</th>
+                    <th>位置</th>
                     <th>类型</th>
                     <th>必填</th>
                     <th>说明</th>
@@ -60,6 +68,7 @@ export default function ApiDocumentation({
                         <strong>{row.name}</strong>
                         {!row.enabled && <small>已停用</small>}
                       </td>
+                      <td>{row.location}</td>
                       <td>{row.type}</td>
                       <td>
                         {row.required || row.location === "path" ? "是" : "否"}
@@ -87,6 +96,7 @@ export default function ApiDocumentation({
       {endpoint.bodyKind !== "none" && (
         <section className="api-section">
           <h3>请求正文 · {endpoint.bodyKind.toUpperCase()}</h3>
+          {endpoint.body && <button type="button" className="text-button" onClick={() => void copyExample(endpoint.body)}>复制请求示例</button>}
           <div className="api-code-editor">
             <CodeEditor
               label="文档请求示例"
@@ -145,7 +155,7 @@ export default function ApiDocumentation({
               )}
               {row.example && (
                 <div>
-                  <h4>示例</h4>
+                  <h4>示例</h4><button type="button" className="text-button" onClick={() => void copyExample(row.example)}>复制 {row.status} 响应示例</button>
                   <div className="api-code-editor">
                     <CodeEditor
                       label={`文档${row.status}响应示例`}
@@ -162,6 +172,7 @@ export default function ApiDocumentation({
         ))}
         {!endpoint.responses.length && <p>暂无响应定义。</p>}
       </section>
+      {copyStatus && <small role="status">{copyStatus}</small>}
     </article>
   );
 }

@@ -183,6 +183,7 @@ describe('推荐顺序和打开方式', () => {
   });
   it('按原始输入设置 TSV、YAML、经纬度、数值和正则选项', () => {
     expect(detectTools('name\tqty\n一\t2')[0]).toMatchObject({ id: 'csv-json', options: { delimiter: 'tab' } });
+    expect(detectTools('[app]\nport = 1420')).toContainEqual(expect.objectContaining({ id: 'yaml', options: { mode: 'toml-yaml' } }));
     expect(detectTools('name: 工具')[0]).toMatchObject({ id: 'yaml', options: { mode: 'yaml-json' } });
     expect(detectTools('116.5,39.9')[0]).toMatchObject({ options: { lon: '116.5', lat: '39.9' } });
     expect(detectTools('1.25rem')[0]).toMatchObject({ id: 'css-unit', options: { from: 'rem', to: 'px' } });

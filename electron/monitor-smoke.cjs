@@ -55,7 +55,7 @@ module.exports = async (window, output) => {
     await remote.webContents.executeJavaScript(`document.querySelector('.portal-login button[type=submit]').click()`, true);
     await wait(remote.webContents, `document.querySelector('.monitor-card .monitor-status')?.textContent==='正常'`);
     assert.equal(await remote.webContents.executeJavaScript(`!![...document.querySelectorAll('.monitor-center button')].find(e=>e.textContent==='添加监控'||e.textContent==='立即检测')`), false, 'Read-only visitor cannot edit or run checks');
-    assert.equal(await remote.webContents.executeJavaScript(`document.querySelectorAll('.portal-sidebar nav button').length`), 1, 'Only monitoring service is exposed');
+    assert.equal(await remote.webContents.executeJavaScript(`[...document.querySelectorAll('.portal-sidebar .portal-nav-row > button:first-of-type')].map(button => button.title).join(',')`), '监控中心', 'Only monitoring service is exposed');
     for (const action of ['check', 'upsert', 'toggle', 'remove']) {
       assert.equal(await remote.webContents.executeJavaScript(`fetch('/api/monitor/${action}',{method:'POST',headers:{'Content-Type':'application/json'},body:${JSON.stringify(JSON.stringify({ id, revision: state.revision }))}}).then(r=>r.status)`), 403, 'Read-only API rejects ' + action);
     }

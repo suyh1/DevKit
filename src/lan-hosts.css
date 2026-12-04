@@ -377,3 +377,8 @@
 
 .pc-dialog.lan-rdp-active:has(.lan-rdp-maximized) { inset: 0; margin: 0; padding: 0; width: 100vw; max-width: none; height: 100dvh; max-height: none; transform: none; border-radius: 0; }
 .pc-dialog:has(.lan-rdp-maximized) > header { display: none; }
+
+@media (max-width: 520px) {
+  .lan-platform .segmented-control { display: flex; flex-wrap: wrap; min-width: 0; }
+  .lan-platform .segmented-control button { flex: 1 1 auto; min-width: 0; }
+}

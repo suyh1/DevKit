@@ -67,8 +67,8 @@ export default function GitDelivery({
       )}
       {open && ready && (
         <Modal
-          title="推送预览"
-          description={state.branch + ' → ' + (state.upstream || remote + '/' + state.branch)}
+          title={'推送预览 · ' + state.branch + ' → ' + (state.upstream || remote + '/' + state.branch)}
+          description="核对待推送的提交后确认。"
           closeLabel="关闭推送预览"
           close={() => setOpen(false)}
           busy={busy}

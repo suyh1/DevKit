@@ -11,6 +11,7 @@ export const orderDataset: Dataset = {
 };
 export default function MockDatasetEditor({
   dataset,
+  project,
   size,
   saved,
   disabled,
@@ -18,6 +19,7 @@ export default function MockDatasetEditor({
   reset,
 }: {
   dataset: Dataset;
+  project?: string;
   size?: number;
   saved: boolean;
   disabled: boolean;
@@ -27,7 +29,7 @@ export default function MockDatasetEditor({
   return (
     <section className="mock-response-editor">
       <div className="mock-response-bar">
-        <strong>项目数据集</strong>
+        <strong>{project || '未分组'} · 项目数据集</strong>
         <small>{saved ? (size ?? 0) + ' 条记录' : '首次保存时生成'}</small>
       </div>
       <div className="mock-code-panel">

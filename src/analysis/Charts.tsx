@@ -3,12 +3,15 @@ import { useMemo, useRef, useState } from 'react';
 import { parseCsv } from '../practical';
 export function PlanTree({ text }: { text: string }) {
   const rows = useMemo(() => parseCsv(text, ',').slice(1), [text]),
-    [hidden, setHidden] = useState<string[]>([]);
+    [hidden, setHidden] = useState<string[]>([]),
+    [nodeId, setNodeId] = useState('');
   const childParents = new Set(rows.map((r) => r[0].split('.').slice(0, -1).join('.')));
   const tree = rows.filter((r) => !hidden.some((k) => r[0].startsWith(k + '.')));
+  const current = tree.find(row => row[0] === nodeId) ?? tree[0];
   return (
     <MotionDetails className="workbench-disclosure" open>
       <summary>执行计划树</summary>
+      {current && <div className="analysis-node-readout" role="status"><strong>{current[1].trim()}</strong> · {current[2]} · {current[3] ? current[3] + ' ms' : '估计成本 ' + current[4]} · 实际 {current[6] || '—'} 行 · 估计 {current[5] || '—'} 行</div>}
       <div className="analysis-plan">
         {tree.slice(0, 400).map((r, i) => {
           const expandable = childParents.has(r[0]),
@@ -28,7 +31,7 @@ export function PlanTree({ text }: { text: string }) {
               ) : (
                 <span>·</span>
               )}
-              <strong>{r[1].trim()}</strong> {r[2]} <small>{r[3] ? r[3] + ' ms' : '成本 ' + r[4]}</small>
+              <button type="button" className="text-button" aria-pressed={current?.[0] === r[0]} onClick={() => setNodeId(r[0])}>{r[1].trim()}</button> {r[2]} <small>{r[3] ? r[3] + ' ms' : '成本 ' + r[4]}</small>
               {r[3] && (
                 <meter
                   min={0}
@@ -54,7 +57,11 @@ export function PauseChart({ text }: { text: string }) {
       [text],
     ),
     [at, setAt] = useState(0),
-    rows = all.slice(at, at + 200);
+    [cursor, setCursor] = useState(0),
+    start = Math.min(at, Math.max(0, all.length - 200)),
+    rows = all.slice(start, start + 200),
+    selected = Math.min(cursor, rows.length - 1),
+    event = rows[selected];
   const max = Math.max(1, ...rows.map((r) => +r[3]));
   return (
     <MotionDetails className="workbench-disclosure" open>
@@ -64,12 +71,13 @@ export function PauseChart({ text }: { text: string }) {
           const height = (+r[3] / max) * 118;
           return (
             <rect
-              key={r[0]}
+              key={i}
+              onPointerEnter={() => setCursor(i)} onClick={() => setCursor(i)}
               x={(800 * i) / rows.length}
               y={125 - height}
               height={Math.max(1, height)}
               width={Math.max(1, 800 / rows.length - 1)}
-              fill="var(--accent)"
+              fill={i === selected ? 'var(--text)' : 'var(--accent)'}
             >
               <title>
                 {r[1]} · {r[2]} · {r[3]} ms · {r[4]}
@@ -78,12 +86,17 @@ export function PauseChart({ text }: { text: string }) {
           );
         })}
       </svg>
+      {event && <label className="analysis-cursor">选中事件
+        <input type="range" min={0} max={rows.length - 1} value={selected}
+          onChange={e => setCursor(Number(e.target.value))} />
+        <output>第 {start + selected + 1} 次 · {event.slice(1, 3).join(' · ')} · {event[3]} ms · {event.slice(4).filter(Boolean).join(' · ')}</output>
+      </label>}
       {all.length > 200 && (
         <label>
-          起始事件 {at + 1}
+          起始事件 {start + 1}
           <input
             type="range"
-            value={at}
+            value={start}
             min={0}
             max={all.length - 200}
             onChange={(e) => setAt(+e.target.value)}
@@ -151,18 +164,17 @@ export function GridPreview({
   input,
   options,
   change,
+  onSelectArea,
 }: {
   input: string;
   options: Record<string, string>;
+  onSelectArea?: (from: number, to: number) => void;
   change: (value: string) => void;
 }) {
+  const [area, setArea] = useState('');
   const stage = useRef<HTMLDivElement>(null),
     drag = useRef<{ index: number; x: number; before: number[]; width: number } | null>(null);
   const tracks = options.tracks.trim().split(/\s+/).map(Number),
-    rows = input
-      .trim()
-      .split(/\r?\n/)
-      .map((l) => l.trim().split(/\s+/)),
     sum = tracks.reduce((n, x) => n + x, 0);
   if (!input.trim() || tracks.some((n) => !Number.isFinite(n) || n <= 0) || sum <= 0) return null;
   function setPair(before: number[], i: number, n: number) {
@@ -182,12 +194,12 @@ export function GridPreview({
         gap: Math.max(0, Math.min(Number(options.gap) || 0, 100)),
       }}
     >
-      {rows
-        .flat()
-        .slice(0, 500)
-        .map((n, i) => (
-          <span key={i}>{n}</span>
-        ))}
+      {Array.from(input.matchAll(/\S+/g)).slice(0, 500).map(match => (
+        <button key={match.index} type="button" className="grid-area-cell" aria-pressed={area === match[0]}
+          onClick={() => { setArea(match[0]); onSelectArea?.(match.index!, match.index! + match[0].length); }}>
+          {match[0]}
+        </button>
+      ))}
       {tracks.slice(0, -1).map((n, i) => (
         <button
           key={'bar' + i}

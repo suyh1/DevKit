@@ -242,11 +242,17 @@ export async function upgrade(id: string, input: string, o: Opt) {
       const toml = await import('smol-toml'),
         yaml = await import('yaml');
       const warning = /(^|\s)#/.test(input) ? '# 转换时原注释未保留\n' : '';
-      if (o.direction === 'toml-yaml') return warning + yaml.stringify(toml.parse(input));
-      const obj = yaml.parse(input, { schema: 'core' });
+      if (o.direction === 'toml-yaml') return warning + yaml.stringify(toml.parse(input, { integersAsBigInt: 'asNeeded' }));
+      const obj = yaml.parse(input, { schema: 'core', intAsBigInt: true });
+      const ancestors = new Set<object>();
       function check(v: unknown, path: string) {
         if (v === null) throw Error('TOML 无法表示 null：' + path);
-        if (typeof v === 'object') for (const [k, x] of Object.entries(v as object)) check(x, path + '.' + k);
+        if (typeof v === 'object') {
+          if (ancestors.has(v)) throw Error('TOML 无法表示循环引用：' + path);
+          ancestors.add(v);
+          for (const [k, x] of Object.entries(v)) check(x, path + '.' + k);
+          ancestors.delete(v);
+        }
       }
       check(obj, '$');
       return warning + toml.stringify(obj);

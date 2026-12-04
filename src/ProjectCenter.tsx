@@ -645,7 +645,7 @@ export default function ProjectCenter({
             <div className="pc-entry-actions">{canProbe && !!profile.projects.length && <button className="secondary-button" disabled={busy}
               title="检测当前档案全部已启用项目，包含筛选外项目，跳过停用项目"
               onClick={() => void action(() => probe(profile.projects))}>
-              <ShieldCheck size={15} />全部探活
+              <ShieldCheck size={15} />检测档案全部启用项（{profile.projects.filter(project => project.enabled).length}）
             </button>}
             {canEdit && (
               <MotionButton outcome={error ? "error" : ""} busy={busy}

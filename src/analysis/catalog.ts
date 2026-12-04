@@ -4,6 +4,9 @@ export interface AnalysisSpec {
   id: string;
   name: string;
   english: string;
+  inputLabel: string;
+  outputLabel: string;
+  action: string;
   category: string;
   description: string;
   sample: string;
@@ -16,6 +19,7 @@ const define = <K extends string>(spec: AnalysisSpec & { id: K }) => spec;
 export const analysisTools = [
   define({
     id: 'reconcile',
+    inputLabel: '基准表', outputLabel: '对账明细', action: '核对两表',
     name: '双表业务键对账',
     english: 'Table Reconciliation',
     category: '结构化数据',
@@ -28,6 +32,7 @@ export const analysisTools = [
   }),
   define({
     id: 'csv-health',
+    inputLabel: '待检查表格', outputLabel: '质量问题与源行', action: '检查数据',
     name: 'CSV 数据体检',
     english: 'CSV Quality',
     category: '结构化数据',
@@ -40,6 +45,7 @@ export const analysisTools = [
   }),
   define({
     id: 'pivot',
+    inputLabel: '源数据', outputLabel: '分组汇总', action: '生成透视表',
     name: '分类数据透视',
     english: 'Pivot Table',
     category: '结构化数据',
@@ -62,6 +68,7 @@ export const analysisTools = [
   }),
   define({
     id: 'json-map',
+    inputLabel: '来源对象', outputLabel: '映射结果', action: '应用字段映射',
     name: 'JSON 字段映射',
     english: 'JSON Mapping',
     category: '结构化数据',
@@ -74,6 +81,7 @@ export const analysisTools = [
   }),
   define({
     id: 'pseudonym',
+    inputLabel: '原始记录', outputLabel: '脱敏副本', action: '生成脱敏副本',
     name: '稳定替名脱敏',
     english: 'Stable Pseudonyms',
     category: '结构化数据',
@@ -86,6 +94,7 @@ export const analysisTools = [
   }),
   define({
     id: 'mybatis-sql',
+    inputLabel: 'MyBatis 日志', outputLabel: '还原查询', action: '还原查询',
     name: 'MyBatis 日志还原 SQL',
     english: 'MyBatis SQL',
     category: '代码与查询',
@@ -98,6 +107,7 @@ export const analysisTools = [
   }),
   define({
     id: 'pg-plan',
+    inputLabel: 'EXPLAIN JSON', outputLabel: '执行计划与耗时', action: '分析执行计划',
     name: 'PostgreSQL 执行计划',
     english: 'PostgreSQL EXPLAIN',
     category: '代码与查询',
@@ -111,6 +121,7 @@ export const analysisTools = [
   }),
   define({
     id: 'maven-path',
+    inputLabel: '依赖树', outputLabel: '版本与引入路径', action: '查找依赖来源',
     name: 'Maven 依赖来源',
     english: 'Maven Dependency Tree',
     category: '代码与查询',
@@ -124,6 +135,7 @@ export const analysisTools = [
   }),
   define({
     id: 'invisible',
+    inputLabel: '待检查文本', outputLabel: '码点、位置与上下文', action: '定位不可见字符',
     name: '隐形字符定位',
     english: 'Invisible Characters',
     category: '文本与匹配',
@@ -136,6 +148,7 @@ export const analysisTools = [
   }),
   define({
     id: 'intervals',
+    inputLabel: '第一组时间区间', outputLabel: '交集、并集与空档', action: '计算区间',
     name: '时间区间集合',
     english: 'Time Interval Sets',
     category: '时间与数值',
@@ -148,6 +161,7 @@ export const analysisTools = [
   }),
   define({
     id: 'git-ignore',
+    inputLabel: '忽略规则', outputLabel: '路径与命中规则', action: '检查路径',
     name: 'Git 忽略规则解释',
     english: 'gitignore',
     category: '代码与查询',
@@ -160,6 +174,7 @@ export const analysisTools = [
   }),
   define({
     id: 'npm-lock-diff',
+    inputLabel: '基准 package-lock.json', outputLabel: '依赖版本差异', action: '比较依赖版本',
     name: 'npm 依赖版本比较',
     english: 'package-lock diff',
     category: '代码与查询',
@@ -175,6 +190,7 @@ export const analysisTools = [
   }),
   define({
     id: 'changelog',
+    inputLabel: '提交记录', outputLabel: 'Markdown 更新说明', action: '整理更新说明',
     name: 'Git 中文更新说明',
     english: 'Conventional Changelog',
     category: '代码与查询',
@@ -187,6 +203,7 @@ export const analysisTools = [
   }),
   define({
     id: 'sbom-diff',
+    inputLabel: '基准 CycloneDX 清单', outputLabel: '组件与许可证差异', action: '比较组件',
     name: 'SBOM 组件比较',
     english: 'CycloneDX Diff',
     category: '代码与查询',
@@ -203,6 +220,7 @@ export const analysisTools = [
   }),
   define({
     id: 'proto-diff',
+    inputLabel: '基准消息定义', outputLabel: '字段兼容性报告', action: '检查字段兼容性',
     name: 'Protobuf 字段兼容性',
     english: 'Protobuf Wire Compatibility',
     category: '代码与查询',
@@ -215,6 +233,7 @@ export const analysisTools = [
   }),
   define({
     id: 'rrule',
+    inputLabel: '重复日程规则', outputLabel: 'UTC 与当地时间', action: '展开日程',
     name: '重复日程预览',
     english: 'iCalendar RRULE',
     category: '时间与数值',
@@ -227,6 +246,7 @@ export const analysisTools = [
   }),
   define({
     id: 'tokens',
+    inputLabel: '源设计令牌', outputLabel: '目标令牌与命名检查', action: '转换令牌',
     name: '设计令牌转换',
     english: 'Design Tokens',
     category: '颜色与设计',
@@ -244,6 +264,7 @@ export const analysisTools = [
   }),
   define({
     id: 'i18n-diff',
+    inputLabel: '基准语言资源', outputLabel: '字段与消息差异', action: '校对资源',
     name: '多语言资源校对',
     english: 'ICU Locale Diff',
     category: '结构化数据',
@@ -256,6 +277,7 @@ export const analysisTools = [
   }),
   define({
     id: 'markdown-lint',
+    inputLabel: 'Markdown 文档', outputLabel: '问题与源行', action: '检查文档',
     name: 'Markdown 文档体检',
     english: 'Markdown Lint',
     category: '文本与匹配',
@@ -268,6 +290,7 @@ export const analysisTools = [
   }),
   define({
     id: 'ast-search',
+    inputLabel: 'JS 或 TS 源码', outputLabel: '匹配位置与捕获变量', action: '检索语法模板',
     name: 'JS/TS 语法模板检索',
     english: 'AST Pattern Search',
     category: '代码与查询',
@@ -280,6 +303,7 @@ export const analysisTools = [
   }),
   define({
     id: 'spring-config',
+    inputLabel: '基础配置', outputLabel: '生效值与覆盖来源', action: '分析覆盖来源',
     name: 'Spring 配置覆盖溯源',
     english: 'Spring Profile YAML',
     category: '结构化数据',
@@ -292,6 +316,7 @@ export const analysisTools = [
   }),
   define({
     id: 'thread-dump',
+    inputLabel: '线程转储', outputLabel: '线程状态与调用栈', action: '分析线程',
     name: 'Java 线程栈分析',
     english: 'Java Thread Dump',
     category: '代码与查询',
@@ -305,6 +330,7 @@ export const analysisTools = [
   }),
   define({
     id: 'gc-pauses',
+    inputLabel: 'GC 日志', outputLabel: '停顿时间线', action: '分析停顿',
     name: 'GC 停顿时间线',
     english: 'JVM GC Pauses',
     category: '代码与查询',
@@ -318,6 +344,7 @@ export const analysisTools = [
   }),
   define({
     id: 'source-map',
+    inputLabel: '本地 Source Map', outputLabel: '原始帧与映射位置', action: '映射堆栈',
     name: 'Source Map 堆栈定位',
     english: 'Source Map Stacktrace',
     category: '代码与查询',
@@ -331,6 +358,7 @@ export const analysisTools = [
   }),
   define({
     id: 'har-waterfall',
+    inputLabel: 'HAR 记录', outputLabel: '请求耗时', action: '分析请求',
     name: 'HAR 请求瀑布',
     english: 'HAR Network Waterfall',
     category: '代码与查询',
@@ -351,6 +379,7 @@ export const analysisTools = [
   }),
   define({
     id: 'openapi-diff',
+    inputLabel: '基准接口契约', outputLabel: '操作兼容性报告', action: '比较接口契约',
     name: 'OpenAPI 兼容性比较',
     english: 'API Contract Diff',
     category: '代码与查询',
@@ -363,6 +392,7 @@ export const analysisTools = [
   }),
   define({
     id: 'cpu-profile',
+    inputLabel: 'V8 CPU 采样', outputLabel: '调用栈与采样耗时', action: '分析采样',
     name: 'CPU 采样火焰图',
     english: 'V8 CPU Profile',
     category: '代码与查询',
@@ -380,6 +410,7 @@ export const analysisTools = [
   }),
   define({
     id: 'bundle-size',
+    inputLabel: '基准构建统计', outputLabel: '构建体积差异', action: '比较构建体积',
     name: '构建体积归因',
     english: 'Webpack esbuild Stats',
     category: '代码与查询',
@@ -400,6 +431,7 @@ export const analysisTools = [
   }),
   define({
     id: 'http-cache',
+    inputLabel: '缓存响应头', outputLabel: '有效期限与条件请求', action: '计算缓存期限',
     name: 'HTTP 缓存计算',
     english: 'HTTP Cache Freshness',
     category: '代码与查询',
@@ -419,6 +451,7 @@ export const analysisTools = [
   }),
   define({
     id: 'cookie-context',
+    inputLabel: 'Set-Cookie 响应头', outputLabel: '发送判定与依据', action: '检查发送条件',
     name: 'Cookie 发送条件',
     english: 'Cookie Request Context',
     category: '代码与查询',
@@ -446,6 +479,7 @@ export const analysisTools = [
   }),
   define({
     id: 'geojson-map',
+    inputLabel: '地理要素', outputLabel: '地图与几何检查', action: '绘制地图',
     name: 'GeoJSON 离线地图',
     english: 'GeoJSON Viewer',
     category: '时间与数值',
@@ -458,6 +492,7 @@ export const analysisTools = [
   }),
   define({
     id: 'svg-optimize',
+    inputLabel: '原始 SVG', outputLabel: '优化图与源码', action: '优化 SVG',
     name: 'SVG 图像优化',
     english: 'SVG Optimizer',
     category: '颜色与设计',
@@ -471,6 +506,7 @@ export const analysisTools = [
   }),
   define({
     id: 'css-grid',
+    inputLabel: '具名网格区域', outputLabel: '布局与 CSS', action: '生成网格 CSS',
     name: 'CSS Grid 布局',
     english: 'Grid Template Areas',
     category: '颜色与设计',
@@ -483,6 +519,7 @@ export const analysisTools = [
   }),
   define({
     id: 'mermaid-diagram',
+    inputLabel: 'Mermaid 图表定义', outputLabel: '图表预览', action: '绘制图表',
     name: 'Mermaid 离线绘图',
     english: 'Mermaid Diagram',
     category: '颜色与设计',
@@ -495,6 +532,7 @@ export const analysisTools = [
   }),
   define({
     id: 'encoding-repair',
+    inputLabel: '源文件或乱码文本', outputLabel: '编码诊断与修复副本', action: '修复编码',
     name: '中文乱码诊断修复',
     english: 'Text Encoding',
     category: '编码与解析',
@@ -507,6 +545,7 @@ export const analysisTools = [
   }),
   define({
     id: 'pixel-diff',
+    inputLabel: '原始截图', outputLabel: '像素差异与热图', action: '比较截图',
     name: '截图像素对比',
     english: 'Screenshot Pixel Diff',
     category: '颜色与设计',
@@ -519,6 +558,7 @@ export const analysisTools = [
   }),
   define({
     id: 'excel-inspect',
+    inputLabel: '工作簿', outputLabel: '工作表与单元格', action: '检查工作簿',
     name: 'Excel 工作簿检查',
     english: 'Excel Workbook',
     category: '结构化数据',
@@ -531,6 +571,7 @@ export const analysisTools = [
   }),
   define({
     id: 'parquet-view',
+    inputLabel: 'Parquet 文件', outputLabel: '列结构与记录', action: '读取所选列',
     name: 'Parquet 数据查看',
     english: 'Apache Parquet',
     category: '结构化数据',
@@ -543,6 +584,7 @@ export const analysisTools = [
   }),
   define({
     id: 'jar-inspect',
+    inputLabel: 'JAR 或 WAR 文件', outputLabel: '归档目录与清单', action: '检查归档',
     name: 'JAR 内容检查',
     english: 'Java Archive',
     category: '代码与查询',
@@ -555,6 +597,7 @@ export const analysisTools = [
   }),
   define({
     id: 'cert-inspect',
+    inputLabel: '证书文件', outputLabel: '证书与域名判定', action: '检查证书',
     name: '证书与域名检查',
     english: 'X.509 PEM DER',
     category: '安全与标识',
@@ -567,6 +610,7 @@ export const analysisTools = [
   }),
   define({
     id: 'image-compress',
+    inputLabel: '源图片', outputLabel: '压缩图片与体积', action: '压缩图片',
     name: '图片压缩对照',
     english: 'Image Compression',
     category: '颜色与设计',
@@ -579,6 +623,7 @@ export const analysisTools = [
   }),
   define({
     id: 'favicon-kit',
+    inputLabel: '图标母图', outputLabel: '图标与打包清单', action: '生成图标包',
     name: '站点图标包',
     english: 'Favicon ICO PWA',
     category: '颜色与设计',
@@ -591,6 +636,7 @@ export const analysisTools = [
   }),
   define({
     id: 'file-signature',
+    inputLabel: '待识别文件', outputLabel: '签名字节与类型', action: '识别文件类型',
     name: '文件签名识别',
     english: 'File Magic Bytes',
     category: '编码与解析',
@@ -603,6 +649,7 @@ export const analysisTools = [
   }),
   define({
     id: 'zip-inventory',
+    inputLabel: '基准归档', outputLabel: '条目清单与差异', action: '读取归档清单',
     name: 'ZIP 清单与比较',
     english: 'ZIP Inventory',
     category: '结构化数据',
@@ -615,6 +662,7 @@ export const analysisTools = [
   }),
   define({
     id: 'sqlite-inspect',
+    inputLabel: '数据库文件', outputLabel: '表结构与行数据', action: '读取数据表',
     name: 'SQLite 数据库离线查看器',
     english: 'SQLite Browser',
     category: '结构化数据',
@@ -627,6 +675,7 @@ export const analysisTools = [
   }),
   define({
     id: 'sql-dialect',
+    inputLabel: '源方言 SQL', outputLabel: '目标 SQL 与待核对项', action: '转换方言',
     name: '国产/多数据库 SQL 方言对照转换',
     english: 'SQL Dialect Converter',
     category: '代码与查询',
@@ -656,6 +705,7 @@ export const analysisTools = [
   }),
   define({
     id: 'http-raw',
+    inputLabel: '原始 HTTP 报文', outputLabel: '头部、正文与分段', action: '拆解报文',
     name: 'HTTP 原始报文 / Multipart / SSE 拆解器',
     english: 'HTTP Raw Multipart SSE',
     category: '编码与解析',
@@ -675,6 +725,7 @@ export const analysisTools = [
   }),
   define({
     id: 'template-render',
+    inputLabel: '模板文本', outputLabel: '逐条渲染结果', action: '渲染模板',
     name: '模板批量渲染生成器',
     english: 'Batch Template Renderer',
     category: '文本与匹配',
@@ -697,6 +748,7 @@ export const analysisTools = [
   }),
   define({
     id: 'log-analyze',
+    inputLabel: '日志记录', outputLabel: '日志统计与明细', action: '分析日志',
     name: '离线日志文件结构化分析',
     english: 'Offline Log Analyzer',
     category: '文本与匹配',
@@ -723,6 +775,7 @@ export const analysisTools = [
   }),
   define({
     id: 'route-match',
+    inputLabel: '匹配规则', outputLabel: '路径命中与依据', action: '测试匹配',
     name: '路由与通配符匹配测试',
     english: 'Route & Glob Matcher',
     category: '文本与匹配',
@@ -741,6 +794,7 @@ export const analysisTools = [
   }),
   define({
     id: 'secret-scan',
+    inputLabel: '待检查内容', outputLabel: '命中位置与掩码', action: '检查敏感字段',
     name: '敏感信息与密钥泄露扫描',
     english: 'Secret & PII Scanner',
     category: '文本与匹配',
@@ -762,6 +816,7 @@ export const analysisTools = [
   }),
   define({
     id: 'coord-convert',
+    inputLabel: '来源坐标', outputLabel: '目标坐标', action: '转换坐标',
     name: '多坐标系离线转换',
     english: 'WGS84 GCJ02 BD09 WKT Polyline',
     category: '时间与数值',
@@ -796,6 +851,7 @@ export const analysisTools = [
   }),
   define({
     id: 'snowflake',
+    inputLabel: 'ID 或生成参数', outputLabel: '标识与位段', action: '解析 ID',
     name: '雪花 ID（Snowflake）解析与生成',
     english: 'Snowflake ID Inspector',
     category: '安全与标识',
@@ -825,6 +881,7 @@ export const analysisTools = [
   }),
   define({
     id: 'cors-csp',
+    inputLabel: '策略头部', outputLabel: '策略判定与依据', action: '检查策略',
     name: 'CORS / CSP 安全策略检查与模拟',
     english: 'CORS CSP Inspector',
     category: '安全与标识',
@@ -851,6 +908,7 @@ export const analysisTools = [
   }),
   define({
     id: 'otp-debug',
+    inputLabel: '密钥或 otpauth URI', outputLabel: '口令与校验结果', action: '计算口令',
     name: 'TOTP / HOTP 动态口令调试',
     english: 'TOTP HOTP MFA Authenticator',
     category: '安全与标识',
@@ -884,6 +942,7 @@ export const analysisTools = [
   }),
   define({
     id: 'font-inspect',
+    inputLabel: '字体文件', outputLabel: '字体信息与样字', action: '检查字体',
     name: '字体文件检查器',
     english: 'Font TTF OTF WOFF2 Inspector',
     category: '颜色与设计',

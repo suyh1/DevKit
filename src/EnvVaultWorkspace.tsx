@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useDirectoryDetail } from './useDirectoryDetail';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Copy, Download, Eye, EyeOff, GitCompareArrows, KeySquare, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react';
 import { MotionButton } from './Motion';
 import { Modal } from './project-components';
@@ -13,8 +14,12 @@ type EnvSet = { id: string; name: string; project: string; env: string; entries:
 
 export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = true }: { active: boolean; canEdit?: boolean; canReveal?: boolean }) {
   const [sets, setSets] = useState<EnvSet[]>([]);
+  const directory = useDirectoryDetail('配置集列表');
   const [selectedId, setSelectedId] = useState('');
-  const [revealed, setRevealed] = useState(false);
+  const [shown, setShown] = useState<{ id: string; key: string; value: string } | null>(null);
+  const revealRequest = useRef(0);
+  const [exportSecrets, setExportSecrets] = useState(false);
+  const [comparison, setComparison] = useState('全部');
   const [filter, setFilter] = useState('');
   const [compareId, setCompareId] = useState('');
   const [draft, setDraft] = useState<EnvSet | null>(null);
@@ -23,23 +28,41 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  const load = useCallback(async (reveal = false) => {
+  const load = useCallback(async () => {
+    revealRequest.current++; setShown(null);
     setLoading(true);
     try {
-      const data = await opsRequest<{ sets: EnvSet[] }>('env-vault', 'get', { reveal });
+      const data = await opsRequest<{ sets: EnvSet[] }>('env-vault', 'get');
       setSets(data.sets);
-      setRevealed(reveal);
       setSelectedId((prev) => (prev && data.sets.some((s) => s.id === prev) ? prev : data.sets[0]?.id || ''));
       setError('');
     } catch (e) { setError((e as Error).message); }
     finally { setLoading(false); }
   }, []);
 
-  useEffect(() => { if (active) void load(false); }, [active, load]);
+  useEffect(() => { if (active) void load(); }, [active, load]);
+
+  useEffect(() => {
+    setShown(null); setExportSecrets(false);
+    return () => { revealRequest.current++; };
+  }, [selectedId, canReveal, active]);
+
+  async function toggleValue(key: string, localValue?: string, id = selectedId) {
+    const request = ++revealRequest.current;
+    setShown(null);
+    if (shown?.key === key && shown.id === id) return;
+    if (localValue !== undefined) { setShown({ id, key, value: localValue }); return; }
+    try {
+      const data = await opsRequest<{ sets: EnvSet[] }>('env-vault', 'get', { reveal: true, setId: selectedId, key });
+      const entry = data.sets.find((set) => set.id === selectedId)?.entries.find((item) => item.key === key);
+      if (request === revealRequest.current && entry && !entry.masked) setShown({ id: selectedId, key, value: entry.value });
+    } catch (e) { if (request === revealRequest.current) setError((e as Error).message); }
+  }
 
   const current = sets.find((s) => s.id === selectedId);
   useEffect(() => {
-    setDraft(current ? { ...current, entries: current.entries.map((e) => ({ ...e })) } : null);
+    if (current) setDraft({ ...current, entries: current.entries.map((e) => ({ ...e })) });
+    else setDraft((previous) => previous?.id ? null : previous);
   }, [current]);
 
   const visible = sets.filter((s) => `${s.name} ${s.project} ${s.env}`.toLowerCase().includes(filter.trim().toLowerCase()));
@@ -50,7 +73,7 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
     try {
       const res = await opsRequest<{ sets: EnvSet[] }>('env-vault', 'upsert', draft);
       setSets(res.sets);
-      setRevealed(false);
+      revealRequest.current++; setShown(null);
       if (!selectedId && res.sets[0]) setSelectedId(res.sets[0].id);
       setNotice('配置集已保存并生成历史快照。');
     } catch (e) { setError((e as Error).message); }
@@ -74,7 +97,7 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
     const right = new Map(compareTarget.entries.map((e) => [e.key, e]));
     return [...new Set([...left.keys(), ...right.keys()])].sort().map((key) => {
       const a = left.get(key); const b = right.get(key);
-      const status = !a ? '仅对比集' : !b ? '仅当前集' : a.value === b.value ? '一致' : '不同';
+      const status = !a ? '仅对比集' : !b ? '仅当前集' : a.masked || b.masked ? '已掩码' : a.value === b.value ? '一致' : '不同';
       return { key, a: a?.value ?? '-', b: b?.value ?? '-', status };
     });
   })() : [];
@@ -90,14 +113,10 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
           </div>
         </div>
         <div className="ops-header-actions">
-          <button className="secondary-button" onClick={() => void load(false)} disabled={busy}><RefreshCw size={14} />刷新</button>
-          {canReveal && (
-            <button className="secondary-button" disabled={busy} onClick={() => void load(!revealed)}>
-              {revealed ? <EyeOff size={14} /> : <Eye size={14} />}{revealed ? '重新掩码' : '显示明文密钥'}
-            </button>
-          )}
+          <button className="secondary-button" onClick={() => void load()} disabled={busy}><RefreshCw size={14} />刷新</button>
           {canEdit && (
-            <MotionButton className="run-button" onClick={() => {
+            <MotionButton className="run-button" onClick={(event) => {
+              directory.open(event.currentTarget);
               setSelectedId('');
               setDraft({ id: '', name: '', project: '', env: 'dev', entries: [{ key: 'APP_PORT', value: '8080', secret: false, note: '' }], updatedAt: '' });
             }}><Plus size={14} />新建配置集</MotionButton>
@@ -108,13 +127,13 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
       {error && <div className="ops-banner-note" data-tone="error" role="alert">{error}</div>}
       {notice && <div className="ops-banner-note" role="status">{notice}</div>}
 
-      <div className="ops-split">
+      <div className="ops-split" {...directory.split}>
         <aside className="ops-card">
           <div className="ops-search"><Search size={14} /><input placeholder="按项目 / 环境搜索…" value={filter} onChange={(e) => setFilter(e.target.value)} /></div>
           {loading ? <Skeleton kind="list" label="读取环境配置" /> : visible.length ? (
             <div className="ops-list">
               {visible.map((s) => (
-                <button key={s.id} className="ops-list-item" aria-current={s.id === selectedId} onClick={() => setSelectedId(s.id)}>
+                <button key={s.id} className="ops-list-item" aria-current={s.id === selectedId} onClick={(e) => { directory.open(e.currentTarget); setSelectedId(s.id); }}>
                   <div className="ops-list-item-head">
                     <strong>{s.name}</strong>
                     <span className="ops-badge" data-tone={s.env === 'prod' ? 'danger' : 'accent'}>{s.env}</span>
@@ -123,12 +142,14 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
                 </button>
               ))}
             </div>
-          ) : <div className="ops-empty">暂无环境配置集。</div>}
+          ) : <div className="ops-empty">{filter.trim() ? <>没有匹配的配置集。<button type="button" className="text-button" onClick={() => setFilter('')}>清除筛选</button></> : '暂无环境配置集。'}</div>}
         </aside>
 
         <div className="ops-card">
+            {directory.back}
           {!draft ? <div className="ops-empty">选择左侧配置集查看或编辑，或点击右上角新建。</div> : (
             <>
+              <h2>{draft.project || '未关联项目'} · {draft.name || '新配置集'} · {draft.env}</h2>
               <div className="ops-form-grid">
                 <label className="ops-field">配置集名称<input readOnly={!canEdit} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="例如：核心后端服务" /></label>
                 <label className="ops-field">所属项目<input readOnly={!canEdit} value={draft.project} onChange={(e) => setDraft({ ...draft, project: e.target.value })} placeholder="项目名称" /></label>
@@ -143,8 +164,9 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
                 <div className="ops-row-actions" style={{ alignSelf: 'end' }}>
                   {current && (
                     <>
-                      <button className="secondary-button" onClick={() => void exportSet('env', revealed)}><Download size={14} />导出 .env</button>
-                      <button className="secondary-button" onClick={() => void exportSet('json', revealed)}><Download size={14} />导出 JSON</button>
+                      {canReveal && <label><input type="checkbox" checked={exportSecrets} onChange={(e) => setExportSecrets(e.target.checked)} />导出包含明文密钥</label>}
+                      <button className="secondary-button" onClick={() => void exportSet('env', canReveal && exportSecrets)}><Download size={14} />导出 .env</button>
+                      <button className="secondary-button" onClick={() => void exportSet('json', canReveal && exportSecrets)}><Download size={14} />导出 JSON</button>
                       {sets.length > 1 && <button className="secondary-button" onClick={() => setCompareId(sets.find((s) => s.id !== current.id)?.id || '')}><GitCompareArrows size={14} />环境对比</button>}
                     </>
                   )}
@@ -153,6 +175,7 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
 
               <div className="ops-toolbar">
                 <strong>变量清单 ({draft.entries.length})</strong>
+                {canEdit && <MotionButton className="run-button" busy={busy} onClick={() => void saveDraft()}><Save size={14} />保存配置集</MotionButton>}
                 {canEdit && <button className="secondary-button" onClick={() => setDraft({ ...draft, entries: [...draft.entries, { key: '', value: '', secret: false, note: '' }] })}><Plus size={14} />添加变量</button>}
               </div>
 
@@ -160,17 +183,23 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
                 {draft.entries.map((entry, idx) => (
                   <div key={idx} className="ops-kv-row">
                     <input style={{ padding: '6px 8px', border: '1px solid var(--line)', borderRadius: 8, background: 'var(--surface)', color: 'var(--text)', fontFamily: 'var(--font-mono)', fontSize: 12 }}
-                      readOnly={!canEdit} placeholder="KEY_NAME" value={entry.key}
+                      readOnly={!canEdit || entry.masked} title={entry.masked ? '先替换敏感值即可更名' : undefined} aria-label={'变量名称，第 ' + (idx + 1) + ' 行'} placeholder="KEY_NAME" value={entry.key}
                       onChange={(e) => setDraft({ ...draft, entries: draft.entries.map((x, i) => (i === idx ? { ...x, key: e.target.value } : x)) })} />
                     <input style={{ padding: '6px 8px', border: '1px solid var(--line)', borderRadius: 8, background: 'var(--surface)', color: 'var(--text)', fontFamily: 'var(--font-mono)', fontSize: 12 }}
-                      readOnly={!canEdit} placeholder="值" value={entry.value}
+                      type={entry.secret && !(canReveal && active && shown?.id === draft.id && shown.key === entry.key) ? 'password' : 'text'}
+                      autoComplete="off" aria-label={entry.key + ' 的值'} readOnly={!canEdit} placeholder="值"
+                      value={canReveal && active && shown?.id === draft.id && shown?.key === entry.key && entry.masked ? shown.value : entry.value}
                       onChange={(e) => setDraft({ ...draft, entries: draft.entries.map((x, i) => (i === idx ? { ...x, value: e.target.value, masked: false } : x)) })} />
                     <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--muted)' }}>
-                      <input type="checkbox" className="form-check" disabled={!canEdit} checked={entry.secret}
+                      <input type="checkbox" className="form-check" disabled={!canEdit || (entry.secret && !canReveal)} checked={entry.secret}
                         onChange={(e) => setDraft({ ...draft, entries: draft.entries.map((x, i) => (i === idx ? { ...x, secret: e.target.checked } : x)) })} />
                       敏感
                     </label>
-                    <button type="button" className="icon-button" title="复制值" disabled={entry.masked} onClick={() => void copyText(entry.value)}><Copy size={13} /></button>
+                    {canReveal && entry.secret && <button type="button" className="icon-button" aria-label={'显示或隐藏 ' + entry.key}
+                      aria-pressed={shown?.id === draft.id && shown.key === entry.key} onClick={() => void toggleValue(entry.key, entry.masked ? undefined : entry.value, draft.id)}>
+                      {shown?.key === entry.key ? <EyeOff size={14} /> : <Eye size={14} />}</button>}
+                    <button type="button" className="icon-button" title="复制值" disabled={entry.secret && !(active && canReveal && shown?.id === draft.id && shown.key === entry.key)}
+                      onClick={() => void copyText(entry.masked && active && canReveal && shown?.id === draft.id && shown.key === entry.key ? shown.value : entry.value)}><Copy size={13} /></button>
                     {canEdit && <button type="button" className="icon-button" aria-label="删除变量" onClick={() => setDraft({ ...draft, entries: draft.entries.filter((_, i) => i !== idx) })}><Trash2 size={13} /></button>}
                   </div>
                 ))}
@@ -178,7 +207,6 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
 
               {canEdit && (
                 <div className="ops-toolbar">
-                  <MotionButton className="run-button" busy={busy} onClick={() => void saveDraft()}><Save size={14} />保存配置集</MotionButton>
                   {current && <button className="text-button" onClick={() => void opsRequest<{ sets: EnvSet[] }>('env-vault', 'remove', { id: current.id }).then((r) => { setSets(r.sets); setSelectedId(r.sets[0]?.id || ''); })}><Trash2 size={14} />删除配置集</button>}
                 </div>
               )}
@@ -197,11 +225,14 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
               {sets.filter((s) => s.id !== current.id).map((s) => <option key={s.id} value={s.id}>{s.name} ({s.env})</option>)}
             </select>
           </label>
+          <label className="ops-field">差异类型<select value={comparison} onChange={(e) => setComparison(e.target.value)}>
+            {['全部', '仅当前集', '仅对比集', '不同', '一致', '已掩码'].map((value) => <option key={value}>{value}</option>)}
+          </select></label>
           <div className="ops-table-wrap">
             <table className="ops-table">
               <thead><tr><th>键名</th><th>状态</th><th>当前值</th><th>对比值</th></tr></thead>
               <tbody>
-                {diffRows.map((r) => (
+                {diffRows.filter((r) => comparison === '全部' || r.status === comparison).map((r) => (
                   <tr key={r.key}>
                     <td><code>{r.key}</code></td>
                     <td><span className="ops-badge" data-tone={r.status === '一致' ? 'ok' : 'warn'}>{r.status}</span></td>

@@ -141,6 +141,26 @@ jobs:
         with:
           name: frontend
           path: dist
+      - name: Verify desktop and narrow workspace layouts
+        if: inputs.full_regression
+        shell: bash
+        run: |
+          npm rebuild electron --no-audit
+          if [[ "$RUNNER_OS" == "Linux" ]]; then
+            xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/smoke-desktop.mjs --workspace-pages-only
+          else
+            node scripts/smoke-desktop.mjs --workspace-pages-only
+          fi
+      - name: Save workspace verification captures
+        if: inputs.full_regression
+        uses: actions/upload-artifact@v4
+        with:
+          name: workspace-layouts-${{ matrix.artifact }}
+          path: |
+            artifacts/electron-smoke/workspace-pages.json
+            artifacts/electron-smoke/workspace-*.png
+          if-no-files-found: error
+          retention-days: 7
       - name: LAN sharing settings, file downloads and Todo integration
         if: runner.os == 'Windows' && inputs.full_regression
         run: node scripts/smoke-desktop.mjs --sharing-settings-only

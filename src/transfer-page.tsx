@@ -4,6 +4,7 @@ import { ArrowLeftRight } from 'lucide-react';
 import { ConfirmationProvider } from './Confirmation';
 import { QuickTransfer } from './QuickTransfer';
 import './theme-tokens.css';
+import './workspace-surfaces.css';
 import '../shared/scrollbars.css';
 import './collaboration.css';
 import './segmented-control.css';

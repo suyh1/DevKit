@@ -47,7 +47,7 @@ module.exports = async function checkManualProbes(window, fixture, output) {
     assert.match(await js(`document.querySelector('.pc-card').textContent`), /正常 · HTTP 200/);
     await js(`{const e=document.querySelector('input[aria-label="搜索项目"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'探活项目 0');e.dispatchEvent(new Event('input',{bubbles:true}));}`);
     await wait('document.querySelectorAll(".pc-card").length===1');
-    await js(`[...document.querySelectorAll('.pc-environment button')].find(e=>e.textContent.includes('全部探活')).click()`);
+    await js(`[...document.querySelectorAll('.pc-environment button')].find(e=>e.textContent.includes('检测档案全部启用项')).click()`);
     await wait(`document.querySelector('.pc-probe-progress')?.textContent.includes('主机探活中')`);
     assert.equal(await js(`document.querySelector('button[aria-label="探活 探活项目 0"]').disabled`), true);
     await wait(`document.querySelector('.pc-probe-progress')?.textContent.includes('25/25')`);

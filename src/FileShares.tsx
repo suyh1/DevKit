@@ -26,7 +26,7 @@ function ShareSearch({ query, change }: { query: string; change: (value: string)
 function ShareRoots({ roots }: { roots: { label: string; directory: boolean; path?: string }[] }) {
   return <ul className="pl-share-roots pl-lines">{roots.map((root, index) => <li key={root.path || index}>
     {root.directory ? <Folder size={16} /> : <File size={16} />}
-    <div><strong>{root.label}</strong>{root.path && <code title={root.path}>{root.path}</code>}</div>
+    <div><strong>{root.label}</strong>{root.path && <details><summary>本机路径</summary><code>{root.path}</code></details>}</div>
     <small>{root.directory ? '文件夹' : '文件'}</small>
   </li>)}</ul>;
 }
@@ -63,7 +63,7 @@ export function PublishedFileShares({ active }: { active: boolean }) {
           </button><a className="pl-button pl-download" href={item.href} aria-label={`浏览与下载 ${item.name}`}><ArrowUpRight size={15} />下载</a></li>)}</ul> : <p className="pl-panel-empty">{shares.length ? '找不到匹配的共享。' : '主机暂无已发布的文件共享。'}</p>}
         </section>
         {share && <section className="pl-surface pl-share-detail">
-          <header><div><small>共享详情</small><h2>{share.name}</h2></div></header>
+          <header><div><h2>{share.name}</h2><small>共享范围 · {scopeLabel(share.roots)}</small></div></header>
           <div className="pl-share-detail-body">
             <div className="pl-share-detail-title"><h3>共享范围</h3><small>{scopeLabel(share.roots)}</small></div>
             <CreateRelated from="file-shares" page="project-todos" resource={share.id}>新建引用此共享的待办清单</CreateRelated>
@@ -170,13 +170,13 @@ export default function FileShares({ active }: { active: boolean }) {
             <div className="pl-share-labels" aria-hidden="true"><span>名称</span><span>端口</span><span>状态</span></div>
             <ul className="pl-lines file-share-list">{visible.map(item => <li key={item.id}><button className="pl-share-row pl-share-row-admin" type="button"
               aria-pressed={item.id === share?.id} onClick={() => setSelected(item.id)}>
-              <span className="pl-share-row-name"><Folder size={16} /><span><strong>{item.name}</strong><small>{scopeLabel(item.roots)}</small></span></span>
+              <span className="pl-share-row-name"><Folder size={16} /><span><strong>{item.name}</strong></span></span>
               <code className="pl-share-port">:{item.port}</code><span className="pl-state" data-tone={shareTone(item)}><i />{shareStatus(item)}</span>
             </button></li>)}</ul>
           </div> : <p className="pl-panel-empty">{shares.length ? '找不到匹配的共享。' : '新建共享后，可添加需要下载的文件和文件夹。'}</p>}
         </section>
         {share && <section className="pl-surface pl-share-detail">
-          <header><div><small>共享详情</small><h2>{share.name}</h2></div>
+          <header><div><h2>{share.name}</h2><small>共享范围 · {scopeLabel(share.roots)}</small></div>
             <div className="pl-actions"><button className="pl-icon" type="button" title="编辑共享" aria-label={`编辑共享 ${share.name}`} disabled={busy} onClick={() => edit(share)}><Pencil size={16} /></button>
               <button className="pl-icon" type="button" title="移除共享" aria-label={`移除共享 ${share.name}`} disabled={busy} onClick={() => void remove(share)}><Trash2 size={16} /></button></div>
           </header>
@@ -201,7 +201,8 @@ export default function FileShares({ active }: { active: boolean }) {
     </>}
     {editor && draft && <Modal title={editor.id ? '编辑文件共享' : '新建文件共享'} closeLabel="关闭文件共享编辑"
       close={() => setEditor(null)} draft={draft} busy={busy || choosing} className="planning-editor-dialog">
-      <ModalForm footer={<footer className="pc-form-footer"><ModalCancel /><button className="pl-button pl-primary" disabled={!draft.paths.length}>保存共享</button></footer>} className="planning-form" onSubmit={event => {
+      <ModalForm footer={<footer className="pc-form-footer"><small className="pl-meta">本机所选 {draft.paths.length} 项 · {draft.published ? '发布到访客工作台' : '未发布到访客工作台'}</small>
+        <ModalCancel /><button className="pl-button pl-primary" disabled={!draft.paths.length}>保存共享</button></footer>} className="planning-form" onSubmit={event => {
         event.preventDefault();
         void mutate('save', { id: editor.id, revision: editor.revision, value: { ...draft, port: Number(draft.port) } }, '文件共享已保存');
       }}>

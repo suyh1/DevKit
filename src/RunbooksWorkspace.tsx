@@ -1,3 +1,4 @@
+import { useDirectoryDetail } from './useDirectoryDetail';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Copy, Play, Plus, RefreshCw, Search, TerminalSquare, Trash2 } from 'lucide-react';
 import { MotionButton } from './Motion';
@@ -20,6 +21,7 @@ function extractTemplateParams(tpl: string): string[] {
 
 export default function RunbooksWorkspace({ active, canEdit = true, canRun = true }: { active: boolean; canEdit?: boolean; canRun?: boolean }) {
   const [items, setItems] = useState<Runbook[]>([]);
+  const directory = useDirectoryDetail('手册列表');
   const [selectedId, setSelectedId] = useState('');
   const [filter, setFilter] = useState('');
   const [values, setValues] = useState<Record<string, string>>({});
@@ -55,6 +57,7 @@ export default function RunbooksWorkspace({ active, canEdit = true, canRun = tru
     return current.template.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_, k) => values[k] ?? '');
   }, [current, values]);
 
+  const missing = current?.params.filter(p => p.required && !values[p.name]?.trim()) ?? [];
   const visible = items.filter((i) => `${i.name} ${i.category} ${i.description}`.toLowerCase().includes(filter.trim().toLowerCase()));
 
   async function saveRunbook() {
@@ -111,7 +114,7 @@ export default function RunbooksWorkspace({ active, canEdit = true, canRun = tru
       {error && <div className="ops-banner-note" data-tone="error" role="alert">{error}</div>}
       {notice && <div className="ops-banner-note" role="status">{notice}</div>}
 
-      <div className="ops-split">
+      <div className="ops-split" {...directory.split}>
         <aside className="ops-card">
           <div className="ops-search"><Search size={14} /><input placeholder="筛选脚本或分类…" value={filter} onChange={(e) => setFilter(e.target.value)} /></div>
           {loading ? <Skeleton kind="list" label="加载运维脚本库" /> : visible.length ? (
@@ -119,7 +122,7 @@ export default function RunbooksWorkspace({ active, canEdit = true, canRun = tru
               {visible.map((item) => {
                 const badge = riskBadge(item.risk);
                 return (
-                  <button key={item.id} className="ops-list-item" aria-current={item.id === selectedId} onClick={() => setSelectedId(item.id)}>
+                  <button key={item.id} className="ops-list-item" disabled={busy} aria-current={item.id === selectedId} onClick={(e) => { directory.open(e.currentTarget); setSelectedId(item.id); }}>
                     <div className="ops-list-item-head">
                       <strong>{item.name}</strong>
                       <span className="ops-badge" data-tone={badge.tone}>{badge.label}</span>
@@ -129,10 +132,11 @@ export default function RunbooksWorkspace({ active, canEdit = true, canRun = tru
                 );
               })}
             </div>
-          ) : <div className="ops-empty">暂无运维脚本模板。</div>}
+          ) : <div className="ops-empty">{filter.trim() ? <>没有匹配的模板。<button type="button" className="text-button" onClick={() => setFilter('')}>清除筛选</button></> : '暂无运维脚本模板。'}</div>}
         </aside>
 
         <div className="ops-card">
+            {directory.back}
           {!current ? <div className="ops-empty">选择左侧运维脚本填写参数并生成命令。</div> : (
             <>
               <div className="ops-toolbar">
@@ -153,17 +157,17 @@ export default function RunbooksWorkspace({ active, canEdit = true, canRun = tru
                   {current.params.map((p) => (
                     <label key={p.name} className="ops-field">
                       {p.label} ({p.name})
-                      <input value={values[p.name] ?? ''} onChange={(e) => setValues((old) => ({ ...old, [p.name]: e.target.value }))} />
+                      <input required={p.required} aria-invalid={p.required && !values[p.name]?.trim() || undefined} value={values[p.name] ?? ''} onChange={(e) => setValues((old) => ({ ...old, [p.name]: e.target.value }))} />
                     </label>
                   ))}
                 </div>
               )}
 
               <div className="ops-toolbar">
-                <strong>生成的最终命令</strong>
+                <strong>生成的最终命令</strong>{missing.length > 0 && <small>待填参数：{missing.map(p => p.label || p.name).join('、')}</small>}
                 <div className="ops-row-actions">
                   <MotionButton className="secondary-button" variant="copy" onClick={() => void copyText(rendered).then(() => setNotice('最终命令已复制。'))}><Copy size={14} />复制命令</MotionButton>
-                  {canRun && <MotionButton className="run-button" busy={busy} onClick={() => void runOnHost()}><Play size={14} />在共享主机执行</MotionButton>}
+                  {canRun && <MotionButton className="run-button" busy={busy} disabled={missing.length > 0} onClick={() => void runOnHost()}><Play size={14} />在共享主机执行</MotionButton>}
                 </div>
               </div>
               <pre className="ops-pre">{rendered}</pre>
@@ -171,7 +175,7 @@ export default function RunbooksWorkspace({ active, canEdit = true, canRun = tru
               {execResult && (
                 <div className="ops-card" style={{ background: 'var(--soft)' }}>
                   <div className="ops-toolbar">
-                    <strong>执行输出</strong>
+                    <strong>{current.name} · 执行输出</strong>
                     <span className="ops-badge" data-tone={execResult.exitCode === 0 ? 'ok' : 'danger'}>exit {execResult.exitCode} · {execResult.durationMs} ms</span>
                   </div>
                   <pre className="ops-pre">{execResult.output || '(无输出)'}</pre>

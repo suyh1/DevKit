@@ -2,6 +2,7 @@ import { TextArea } from '../TextControl';
 import { MotionButton, MotionDetails } from '../Motion';
 import { useEffect, useMemo, useState } from 'react';
 import { PlanTree, PauseChart, Calendar, GridPreview } from './Charts';
+import { jsonMap, selectField } from './tabular';
 import { parseCsv } from '../practical';
 import { shapes } from './visual';
 import { saveText } from '../files';
@@ -34,6 +35,9 @@ function MapPreview({ source }: { source: string }) {
       })),
     [source],
   );
+  const [selected, setSelected] = useState(0);
+  const index = Math.min(selected, features.length - 1);
+  const feature = features[index];
   let minX = Infinity,
     maxX = -Infinity,
     minY = Infinity,
@@ -52,13 +56,17 @@ function MapPreview({ source }: { source: string }) {
     125 - (y - (maxY + minY) / 2) * scale,
   ];
   return (
+    <section>
+    {feature && <label className="analysis-cursor">地图要素<select value={index} onChange={e => setSelected(Number(e.target.value))}>
+      {features.map((item, i) => <option key={i} value={i}>{i + 1}. {item.name} · {item.type}</option>)}
+    </select><output>{feature.paths.reduce((count, path) => count + path.length, 0)} 个点 · 首点经纬度 {feature.paths[0]?.[0]?.join(', ') || '无有效坐标'}</output></label>}
     <svg viewBox="0 0 600 250" role="img" aria-label="经纬坐标平面预览">
-      {features.map(({ type, paths, name }) =>
+      {features.map(({ type, paths, name }, i) =>
         type === 'Point' && paths.length ? (
-          <circle key={name} cx={pt(paths[0][0])[0]} cy={pt(paths[0][0])[1]} r="4" fill="var(--accent)" />
+          <circle key={i} onClick={() => setSelected(i)} cx={pt(paths[0][0])[0]} cy={pt(paths[0][0])[1]} r={index === i ? 6 : 4} fill={index === i ? "var(--text)" : "var(--accent)"} />
         ) : (
           <path
-            key={name}
+            key={i} onClick={() => setSelected(i)}
             d={paths
               .map(
                 (path) =>
@@ -68,7 +76,7 @@ function MapPreview({ source }: { source: string }) {
             fill={type === 'Polygon' ? 'var(--soft)' : 'none'}
             fillRule="evenodd"
             stroke="var(--accent)"
-            strokeWidth="2"
+            strokeWidth={i === index ? 4 : 2}
           >
             <title>
               {name} · {type}
@@ -76,11 +84,12 @@ function MapPreview({ source }: { source: string }) {
           </path>
         ),
       )}
-    </svg>
+    </svg></section>
   );
 }
 function Timeline({ source, cpu }: { source: string; cpu: boolean }) {
   const [head, ...rows] = useMemo(() => parseCsv(source, ',', true, Number.MAX_SAFE_INTEGER), [source]);
+  const [cursor, setCursor] = useState(0);
   if (!cpu && !head.includes('起点 ms')) return null;
   const timeline = cpu && head[0] === '起点 ms',
     stackIdx = cpu ? (timeline ? 2 : 3) : 0;
@@ -92,20 +101,27 @@ function Timeline({ source, cpu }: { source: string; cpu: boolean }) {
   }));
   const total = bars.reduce((n, r) => Math.max(n, r.start + r.duration), 1),
     palette = ['#71899c', '#816cb1', '#4390ae', '#c38b49', '#4d9273', '#577ac2'];
+  const selected = Math.min(cursor, bars.length - 1);
+  const current = bars[selected];
+  const readout = current && <label className="analysis-cursor">{cpu ? '采样' : '请求'}
+    <input type="range" min={0} max={bars.length - 1} value={selected} onChange={e => setCursor(Number(e.target.value))} />
+    <output>{selected + 1}. {current.label} · 起点 {current.start} ms · 用时 {current.duration} ms</output>
+  </label>;
   if (cpu && timeline) {
     const depth = Math.min(
       35,
       bars.reduce((n, b) => Math.max(n, b.label.split(' → ').length), 0),
     );
     return (
-      <svg viewBox={'0 0 1000 ' + Math.max(1, depth * 20)} role="img" aria-label="调用栈火焰图">
+      <section>{readout}<svg viewBox={'0 0 1000 ' + Math.max(1, depth * 20)} role="img" aria-label="调用栈火焰图">
         {bars.flatMap((bar, i) =>
           bar.label
             .split(' → ')
             .slice(0, depth)
             .map((name, j) => (
               <rect
-                key={i + '-' + j}
+                key={i + '-' + j} onPointerEnter={() => setCursor(i)} onClick={() => setCursor(i)}
+                stroke={i === selected ? 'var(--text)' : 'none'}
                 x={(bar.start / total) * 1000}
                 y={j * 20}
                 width={(bar.duration / total) * 1000}
@@ -118,7 +134,7 @@ function Timeline({ source, cpu }: { source: string; cpu: boolean }) {
               </rect>
             )),
         )}
-      </svg>
+      </svg></section>
     );
   }
   return (
@@ -126,10 +142,11 @@ function Timeline({ source, cpu }: { source: string; cpu: boolean }) {
       <summary>
         {cpu ? '采样自身用时' : '请求瀑布'} · 前 {bars.length} 项
       </summary>
+      {readout}
       {!cpu && <small>阶段依次为阻塞、DNS、连接、发送、首字节等待、下载</small>}
       <div className="analysis-bars">
         {bars.map((r, i) => (
-          <div key={i}>
+          <div key={i} onClick={() => setCursor(i)} onPointerEnter={() => setCursor(i)}>
             <small title={r.label}>{r.label}</small>
             <span>
               {r.parts.map((n, j) => (
@@ -146,13 +163,61 @@ function Timeline({ source, cpu }: { source: string; cpu: boolean }) {
     </MotionDetails>
   );
 }
+function ThreadGroups({ text }: { text: string }) {
+  const rows = useMemo(() => parseCsv(text, ',', true, Number.MAX_SAFE_INTEGER).slice(1), [text]);
+  const [selected, select] = useState(0);
+  const row = rows[selected] ?? rows[0];
+  if (!row) return null;
+  return <div className="thread-inspector">
+    <label>线程状态与同栈组<select value={rows.indexOf(row)} onChange={e => select(Number(e.target.value))}>
+      {rows.map((group, i) => <option key={i} value={i}>{group[0]} · {group[1]} 个线程 · {group[2].split('\n')[0]}</option>)}
+    </select></label>
+    <section aria-label="线程详情"><h3>{row[0]} · {row[1]} 个线程</h3>
+      <dl><dt>线程名</dt><dd><pre>{row[2]}</pre></dd>
+        <dt>等待锁 → 持有者</dt><dd><pre>{row[3] || '无已记录的等待锁'}</pre></dd>
+        <dt>调用栈</dt><dd><pre>{row[4] || '无可用栈帧'}</pre></dd></dl></section>
+  </div>;
+}
+
+function MappingPreview({ source, mapping }: { source: string; mapping: string }) {
+  const [chosen, choose] = useState('');
+  const parsed = useMemo(() => {
+    try {
+      const data = JSON.parse(source), rules = JSON.parse(mapping);
+      return { record: Array.isArray(data) ? data[0] : data, rules: Object.entries(rules) };
+    } catch { return null; }
+  }, [source, mapping]);
+  if (!parsed || parsed.record === undefined || !parsed.rules.length) return null;
+  const [dest, path] = parsed.rules.find(([key]) => key === chosen) ?? parsed.rules[0];
+  let original = '';
+  let result: string;
+  try {
+    original = JSON.stringify(selectField(parsed.record, String(path)), null, 2);
+    result = jsonMap(JSON.stringify(parsed.record), { mapping: JSON.stringify({ [dest]: path }) });
+  } catch (error) { result = (error as Error).message; }
+  return <details className="workbench-disclosure"><summary>核对字段映射 · {parsed.rules.length} 项</summary>
+    <label>目标字段<select value={dest} onChange={e => choose(e.target.value)}>
+      {parsed.rules.map(([key]) => <option key={key}>{key}</option>)}
+    </select></label>
+    <dl><dt>来源路径</dt><dd><code>{String(path)}</code>{String(path).includes('[]') && ' · 数组投影'}</dd>
+      <dt>首条记录的来源值</dt><dd><pre>{original}</pre></dd><dt>首条记录的目标值</dt><dd><pre>{result}</pre></dd></dl>
+  </details>;
+}
+function DiagramPreview({ text }: { text: string }) {
+  const [zoom, setZoom] = useState(100);
+  return <section><label className="analysis-cursor">图表缩放 {zoom}%
+    <input type="range" min={25} max={250} step={25} value={zoom} onChange={e => setZoom(Number(e.target.value))} />
+  </label><div className="diagram-scroll" role="region" aria-label="Mermaid 图表" tabIndex={0}>
+    <div style={{ width: zoom + '%' }}><SvgImage text={text} alt="Mermaid 图" /></div>
+  </div></section>;
+}
 function EditableNotes({ text }: { text: string }) {
   const [draft, set] = useState(text);
   const [status, setStatus] = useState('');
   useEffect(() => set(text), [text]);
   return (
     <section className="workbench-disclosure editable-notes">
-      <label>编辑更新说明<TextArea rows={10} value={draft} onChange={(e) => { set(e.target.value); setStatus(''); }} /></label>
+      <label>编辑更新说明{draft !== text && <small> · 已编辑</small>}<TextArea rows={10} value={draft} onChange={(e) => { set(e.target.value); setStatus(''); }} /></label>
       <MotionButton className="secondary-button" onClick={() => void saveText(draft, '更新说明.md').then(setStatus).catch(e => setStatus(String(e)))}>保存编辑后的 Markdown</MotionButton>
       {status && <small role="status">{status}</small>}
     </section>
@@ -164,17 +229,23 @@ export default function VisualResults({
   output,
   options,
   onOption,
+  onSelectArea,
 }: {
   id: string;
   input: string;
   output: string;
   options: Record<string, string>;
+  onSelectArea?: (from: number, to: number) => void;
   onOption: (key: string, val: string) => void;
 }) {
   if (id === 'css-grid')
-    return <GridPreview input={input} options={options} change={(v) => onOption('tracks', v)} />;
+    return <GridPreview onSelectArea={onSelectArea} input={input} options={options} change={(v) => onOption('tracks', v)} />;
+  if (id === 'json-map') return <MappingPreview source={input} mapping={options.mapping} />;
   if (!output) return null;
-  if (id === 'mermaid-diagram') return <SvgImage text={output} alt="Mermaid 图" />;
+  if (id === 'mermaid-diagram') return <DiagramPreview text={output} />;
+  if (id === 'http-cache') return <p className="preview-note">收到 {options.received} → 观察 {options.at} · {options.cache === 'shared' ? '共享缓存' : '浏览器缓存'}</p>;
+  if (id === 'pivot') return <p className="preview-note">按 {options.keys} 分组 · {options.aggregate === 'count' ? '统计记录数' : options.value + ' · ' + ({ sum: '求和', min: '最小值', max: '最大值', avg: '平均值' }[options.aggregate] ?? options.aggregate)}</p>;
+  if (id === 'thread-dump') return <ThreadGroups text={output} />;
   if (id === 'pg-plan') return <PlanTree text={output} />;
   if (id === 'gc-pauses') return <PauseChart text={output} />;
   if (id === 'rrule') return <Calendar output={output} zone={options.zone} />;

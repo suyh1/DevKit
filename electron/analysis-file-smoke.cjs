@@ -2,6 +2,24 @@ const assert = require('node:assert/strict');
 const { rootCertificates } = require('node:tls');
 const { nativeImage } = require('electron');
 async function fixture(id) {
+  if (id === 'sqlite-inspect') {
+    const { DatabaseSync } = require('node:sqlite');
+    const fs = require('node:fs/promises');
+    const path = require('node:path');
+    const dir = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'devkit-ui-sqlite-'));
+    const file = path.join(dir, 'sample.sqlite');
+    try {
+      const db = new DatabaseSync(file);
+      try { db.exec("CREATE TABLE inventory (name TEXT); INSERT INTO inventory VALUES ('fixture');"); }
+      finally { db.close(); }
+      return ['sample.sqlite', await fs.readFile(file), 'inventory'];
+    } finally { await fs.unlink(file); await fs.rmdir(dir); }
+  }
+  if (id === 'font-inspect') {
+    const path = require('node:path');
+    const font = path.join(path.dirname(require.resolve('katex')), 'fonts', 'KaTeX_Main-Regular.ttf');
+    return ['sample.ttf', await require('node:fs/promises').readFile(font), 'KaTeX'];
+  }
   if (id === 'cert-inspect') return ['issuer.pem', Buffer.from(rootCertificates[0]), 'SHA-256'];
   if (id === 'parquet-view') {
     const { parquetWriteBuffer } = await import('hyparquet-writer');
@@ -91,11 +109,15 @@ module.exports = async (window, pane, id) => {
   for (let i = 0; i < 220; i++) {
     const text = await js(root + '.innerText');
     if (text.includes(expected)) {
+      if (id === 'font-inspect' && !await js(root + '.querySelector(".font-preview-waterfall") !== null')) {
+        await new Promise(resolve => setTimeout(resolve, 60));
+        continue;
+      }
       if (['favicon-kit', 'pixel-diff', 'image-compress'].includes(id)) {
         const data = await js(
           '(async()=>{const root=' +
             root +
-            ';let blob,name;const create=URL.createObjectURL,click=HTMLAnchorElement.prototype.click;URL.createObjectURL=b=>{blob=b;return create.call(URL,b)};HTMLAnchorElement.prototype.click=function(){name=this.download};try{[...root.querySelectorAll("button")].find(b=>b.textContent==="下载结果").click();return {name,bytes:Array.from(new Uint8Array(await blob.arrayBuffer()))};}finally{URL.createObjectURL=create;HTMLAnchorElement.prototype.click=click;}})()',
+            ';let blob,name;const create=URL.createObjectURL,click=HTMLAnchorElement.prototype.click;URL.createObjectURL=b=>{blob=b;return create.call(URL,b)};HTMLAnchorElement.prototype.click=function(){name=this.download};try{[...root.querySelectorAll("button")].find(b=>b.textContent==="下载结果" || b.textContent==="下载图标 ZIP").click();return {name,bytes:Array.from(new Uint8Array(await blob.arrayBuffer()))};}finally{URL.createObjectURL=create;HTMLAnchorElement.prototype.click=click;}})()',
         );
         const bytes = Buffer.from(data.bytes);
         if (id === 'favicon-kit') {

@@ -656,15 +656,15 @@ function SharingPanel({
                     <span className="sharing-summary-pill">已选 {enabledCount} / {serviceCatalog.length} · {grantedPermCount} 项扩展权限</span>
                   </div>
                   <p className="pc-hint">
-                    可使用下方一键方案快速配置，再按需微调单项权限；关闭服务会清除该项已选权限。
+                    快捷方案作用于全部 {serviceCatalog.length} 个栏目或已选栏目，包含筛选框隐藏的项目。常用协作包含 {serviceCatalog.filter(service => collaborationPresetIds.has(service.id)).map(service => service.name).join('、')}。保存配置后生效。
                   </p>
                 </div>
                 <div className="sharing-batch-bar" role="group" aria-label="快捷批量授权">
                   <div className="sharing-batch-presets">
-                    <button type="button" className="secondary-button" title="开启全部 16 个栏目，仅允许安全查看与下载" onClick={() => applyBatchServices(buildAllServices('readonly'), true)}><Shield size={13} />全部只读</button>
-                    <button type="button" className="secondary-button" title="开启项目、文档、知识库、待办、Git、HTTP、快传、模拟与白板，授予协作编辑（不含主机运维执行）" onClick={() => applyBatchServices(buildAllServices('collab'), true)}><Sparkles size={13} />常用协作</button>
+                    <button type="button" className="secondary-button" title={`开启全部 ${serviceCatalog.length} 个栏目，仅允许已开放的查看与下载`} onClick={() => applyBatchServices(buildAllServices('readonly'), true)}><Shield size={13} />全部只读</button>
+                    <button type="button" className="secondary-button" title={`协作范围（${collaborationPresetIds.size} 项）：${serviceCatalog.filter(service => collaborationPresetIds.has(service.id)).map(service => service.name).join("、")}`} onClick={() => applyBatchServices(buildAllServices('collab'), true)}><Sparkles size={13} />常用协作</button>
                     <button type="button" className="secondary-button" title="为已选栏目（若未选则全选）授予编辑与常规诊断权限，不含主机启停/终端/原始日志" onClick={() => applyBatchServices(buildAllServices('edit', draft.services), true)}><CheckCheck size={13} />{enabledCount ? '已选授编辑' : '全选授编辑'}</button>
-                    <button type="button" className="secondary-button sharing-batch-full" title="开启全部 16 个栏目及所有编辑、主机运行与终端权限（适合个人多设备全控）" onClick={() => applyBatchServices(buildAllServices('full'), true)}><CheckCheck size={13} />全选全部权限</button>
+                    <button type="button" className="secondary-button sharing-batch-full" title={`开启全部 ${serviceCatalog.length} 个栏目及其扩展权限，包括主机运行与终端权限`} onClick={() => applyBatchServices(buildAllServices('full'), true)}><CheckCheck size={13} />全选全部权限</button>
                     {grantedPermCount > 0 && <button type="button" className="text-button" onClick={keepEnabledReadonly}>清除扩展权限</button>}
                     {enabledCount > 0 && <button type="button" className="text-button" onClick={() => { setCollapsedServices({}); setDraft({ ...draft, services: emptySharingServices() }); }}><RotateCcw size={13} />全部关闭</button>}
                   </div>

@@ -47,6 +47,25 @@ async function live(window, id, output) {
     await fill('textarea', '文'.repeat(3000));
     await wait('二维码容量提示', async () => (await text('.visual-preview')).includes('缩短文本'));
     assert.equal(await run(s => !!document.querySelector(s), pane + 'canvas'), false);
+  } else if (id === 'css-motion-shadow') {
+    await click('.ms-presets button:nth-child(2)');
+    assert.match(await text('.visual-preview pre'), /cubic-bezier/);
+    await click('button[value=shadow]');
+    await click('.ms-presets button:nth-child(2)');
+    await wait('三层阴影', () => run(s => document.querySelectorAll(s).length === 3, pane + '.ms-layer-card'));
+    await click('.ms-layer-card:last-child button');
+    await wait('删除阴影层', () => run(s => document.querySelectorAll(s).length === 2, pane + '.ms-layer-card'));
+    for (let count = 3; count <= 6; count++) {
+      await click('.visual-controls .visual-export button');
+      await wait('新增第 ' + count + ' 层', () => run(s => document.querySelectorAll(s).length, pane + '.ms-layer-card').then(total => total === count));
+    }
+    const endLayer = '.ms-layer-card:last-child input[type=range]';
+    await fill(endLayer, '23');
+    await wait('第六层可编辑', async () => (await text('.visual-preview pre')).includes('23px'));
+    await click('.visual-preview .visual-export button');
+    const displayed = (await text('.visual-preview pre')).replace(/\r\n/g, '\n');
+    assert.match(displayed, /box-shadow/);
+    await wait('复制当前阴影 CSS', async () => (await clipboard.readText()).replace(/\r\n/g, '\n') === displayed);
   } else {
     await fill('.field-width input', '190');
     await wait('容器实时换行', () => run(s => {
@@ -139,8 +158,12 @@ async function basicTools(window, output) {
   const envDiff = JSON.parse(await result());
   assert.deepEqual(envDiff['仅左侧'], ['KEY']);
   assert.deepEqual(envDiff['仅右侧'], ['REGION']);
-  await click('.result-preview details summary');
-  assert.ok((await text('.result-preview details')).includes('secret'));
+  await click('.env-changes button[value="仅左侧"]');
+  await click('.env-change summary');
+  await wait('展开左侧 KEY', async () => (await text('.env-change')).includes('••••••••'));
+  assert.ok(!(await text('.env-change')).includes('secret'));
+  await click('.result-preview details button[aria-pressed=false]');
+  await wait('显式显示左侧 KEY 的值', async () => (await text('.env-change')).includes('secret'));
   await close();
 
   await open('timestamp');

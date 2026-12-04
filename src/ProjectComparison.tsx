@@ -27,6 +27,10 @@ export default function ProjectComparison({
   });
   const [onlyChanged, setOnlyChanged] = useState(true),
     [error, setError] = useState("");
+  const [basePick, setBasePick] = useState('');
+  const [otherPick, setOtherPick] = useState('');
+  const base = ids.includes(basePick) ? basePick : ids[0];
+  const other = ids.includes(otherPick) && otherPick !== base ? otherPick : ids.find(id => id !== base);
   const report = ids.length >= 2 ? compareProfiles(data, ids) : null;
   const actions = (
     <footer>
@@ -43,7 +47,7 @@ export default function ProjectComparison({
           ).catch((error) => setError(String(error)))
         }
       >
-        导出差异报告
+        导出差异报告{report && ` · ${report.profiles.map(profile => profile.name).join("、")}`}
       </button>
     </footer>
   );
@@ -92,6 +96,14 @@ export default function ProjectComparison({
       {!report && <p role="status">请选择至少两个方案。</p>}
       {report && (
         <div className="pc-comparison" id="project-comparison-result">
+          <div className="pc-compare-pair">
+            <label>基准档案<select value={base} onChange={e => setBasePick(e.target.value)}>
+              {report.profiles.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select></label>
+            <label>对照档案<select value={other} onChange={e => setOtherPick(e.target.value)}>
+              {report.profiles.filter(p => p.id !== base).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select></label>
+          </div>
           <table>
             <thead>
               <tr>
@@ -114,7 +126,7 @@ export default function ProjectComparison({
                   <tr key={`v:${row.key}`}>
                     <th scope="row">变量 · {row.key}</th>
                     {row.values.map((value, index) => (
-                      <td key={index}>
+                      <td key={index} data-pair={report.profiles[index].id === base || report.profiles[index].id === other}>
                         <strong className="pc-compare-profile" aria-hidden="true">{report.profiles[index].name}</strong>
                         {value === undefined ? (
                           <strong className="pc-invalid">未定义</strong>
@@ -133,7 +145,7 @@ export default function ProjectComparison({
                 <tr key={`p:${row.code}`}>
                     <th scope="row">项目 · {row.code}</th>
                     {row.values.map((value, index) => (
-                      <td key={index}>
+                      <td key={index} data-pair={report.profiles[index].id === base || report.profiles[index].id === other}>
                         <strong className="pc-compare-profile" aria-hidden="true">{report.profiles[index].name}</strong>
                         {value === null ? (
                           <strong className="pc-invalid">此方案无此项目</strong>

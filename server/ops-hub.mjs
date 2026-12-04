@@ -92,7 +92,7 @@ function renderRunbookTemplate(template, params) {
   return template.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_, key) => String(params[key] ?? ''));
 }
 
-export async function createOpsHub(directory) {
+export async function createOpsHub(directory, { hostsPath = systemHostsPath() } = {}) {
   const folder = path.join(directory, 'ops-hub');
   await mkdir(folder, { recursive: true });
   const envFile = path.join(folder, 'env-vault.json');
@@ -133,13 +133,14 @@ export async function createOpsHub(directory) {
     return filtered.slice(0, 250);
   }
 
-  function sanitizeEnvSet(set, reveal) {
+  function sanitizeEnvSet(set, reveal, key) {
     return {
       ...set,
+      revisions: (set.revisions || []).map(({ at, by, count }) => ({ at, by, count })),
       entries: (set.entries || []).map((e) => ({
         ...e,
-        value: e.secret && !reveal ? '••••••••' : e.value,
-        masked: e.secret && !reveal,
+        value: e.secret && (!reveal || (key !== undefined && key !== e.key)) ? '••••••••' : e.value,
+        masked: e.secret && (!reveal || (key !== undefined && key !== e.key)),
       })),
     };
   }
@@ -155,7 +156,7 @@ export async function createOpsHub(directory) {
         if (action === 'get') {
           const reveal = payload.reveal === true && access.reveal === true;
           if (reveal) await recordAudit(actor, 'env-vault', 'reveal', payload.setId || 'all');
-          return { sets: envSets.map((s) => sanitizeEnvSet(s, reveal)), canReveal: access.reveal === true };
+          return { sets: envSets.map((s) => sanitizeEnvSet(s, reveal && (!payload.setId || payload.setId === s.id), payload.key)), canReveal: access.reveal === true };
         }
         if (action === 'upsert') {
           if (!access.edit) throw fail('未授予环境配置编辑权限。', 403);
@@ -166,7 +167,9 @@ export async function createOpsHub(directory) {
           const entries = (Array.isArray(payload.entries) ? payload.entries : []).map((item) => {
             const key = String(item.key || '').trim();
             const prev = existing?.entries?.find((e) => e.key === key);
-            const value = item.masked && prev ? prev.value : String(item.value ?? '');
+            if (item.masked && !prev?.secret) throw fail('更名时请先填写新的敏感值。');
+            if (prev?.secret && !item.secret && !access.reveal) throw fail('取消密钥标记需要查看敏感值权限。', 403);
+            const value = item.masked ? prev.value : String(item.value ?? '');
             return { key, value, secret: item.secret === true, note: String(item.note || '').slice(0, 120) };
           }).filter((e) => e.key);
           const revisions = existing?.revisions ? [...existing.revisions] : [];
@@ -323,7 +326,6 @@ export async function createOpsHub(directory) {
 
       // ── 4. Network & Local Environment Diagnostics (Hosts + Ports) ─────────
       if (module === 'net-diag') {
-        const hostsPath = systemHostsPath();
         if (action === 'get') {
           const [systemHosts, ports] = await Promise.all([
             readFile(hostsPath, 'utf8').catch(() => ''),
@@ -355,11 +357,16 @@ export async function createOpsHub(directory) {
           await atomicFile(hostsFile, JSON.stringify({ profiles: hostProfiles }, null, 2));
           return { profiles: hostProfiles };
         }
-        if (action === 'apply-hosts') {
+        if (action === 'preview-hosts' || action === 'apply-hosts') {
           if (!access.control) throw fail('应用系统 Hosts 需要运行控制权限。', 403);
-          const current = await readFile(hostsPath, 'utf8').catch(() => '');
+          const current = await readFile(hostsPath, 'utf8');
+          const enabled = hostProfiles.filter((p) => p.enabled);
+          const merged = mergeHostsContent(current, enabled);
+          if (action === 'preview-hosts') return { current, merged, hostsPath, names: enabled.map(p => p.name) };
+          if (payload.expected !== undefined && (payload.expected !== merged || payload.before !== current)) {
+            throw fail('系统文件或已启用方案已变化，请重新预览。', 409);
+          }
           await atomicFile(path.join(folder, 'hosts.backup.txt'), current);
-          const merged = mergeHostsContent(current, hostProfiles.filter((p) => p.enabled));
           try {
             await atomicFile(hostsPath, merged, 0o644);
           } catch (err) {

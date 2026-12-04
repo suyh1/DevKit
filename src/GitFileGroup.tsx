@@ -15,6 +15,7 @@ const statusNames: Record<string, string> = {
 
 export default function GitFileGroup({
   files,
+  allFiles,
   filtered,
   staged,
   activePath,
@@ -26,6 +27,7 @@ export default function GitFileGroup({
   onDiscard,
 }: {
   files: Change[];
+  allFiles: Change[];
   filtered: boolean;
   staged: boolean;
   activePath?: string;
@@ -53,13 +55,13 @@ export default function GitFileGroup({
   const all = useRef<HTMLInputElement>(null);
   const eligible = files.filter((file) => !file.conflict).map((file) => file.path);
   useEffect(() => {
-    const remaining = new Set(files.filter((file) => !file.conflict).map((file) => file.path));
+    const remaining = new Set(allFiles.filter((file) => !file.conflict).map((file) => file.path));
     setChecked((previous) =>
       previous.every((path) => remaining.has(path)) ? previous : previous.filter((path) => remaining.has(path)),
     );
-  }, [files]);
+  }, [allFiles]);
   const picked = new Set(checked);
-  const selected = eligible.filter((path) => picked.has(path));
+  const selected = allFiles.filter(file => !file.conflict && picked.has(file.path)).map(file => file.path);
   const onPage = shown.filter((file) => !file.conflict).map((file) => file.path);
   const pagePicked = onPage.filter((path) => picked.has(path)).length;
   const name = staged ? '已暂存' : '未暂存';
@@ -98,9 +100,9 @@ export default function GitFileGroup({
           />
         )}
         <h4 ref={headingRef} tabIndex={-1}>
-          {staged ? <Layers size={14} /> : <CircleDot size={14} />} {name} <small>{files.length}</small>
+          {staged ? <Layers size={14} /> : <CircleDot size={14} />} {name} <small>本页 {shown.length} · {filtered ? '匹配' : '共'} {files.length} · 已选 {selected.length}</small>
         </h4>
-        {edit && eligible.length > 0 && (
+        {edit && targets.length > 0 && (
           <button
             type="button"
             className="text-button git-batch-action"
@@ -111,7 +113,7 @@ export default function GitFileGroup({
             {scope}
           </button>
         )}
-        {edit && !staged && eligible.length > 0 && (
+        {edit && !staged && targets.length > 0 && (
           <button
             type="button"
             className="icon-button git-file-action"

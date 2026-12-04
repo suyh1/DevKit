@@ -8,7 +8,7 @@ import ResultView from './ResultView';
 import ResultPager from './ResultPager';
 import SegmentedControl from './SegmentedControl';
 import { ResultTable } from './analysis/AnalysisTable';
-import { parseEnvSide } from './developer';
+import { parseEnvSide, selectJsonMatches } from './developer';
 import { parseCsv } from './practical';
 import { digestMatches } from './tool-experience';
 import { jsonObjectFields } from './result-model';
@@ -29,6 +29,7 @@ function TimeScrubber({ times, zone }: { times: string[]; zone: string }) {
 function EnvChanges({ text, source, target }: { text: string; source: string; target: string }) {
   const groups = useMemo(() => JSON.parse(text) as Record<string, string[]>, [text]);
   const values = useMemo(() => [parseEnvSide(source, '左侧'), parseEnvSide(target, '右侧')], [source, target]);
+  const [revealed, setRevealed] = useState<string | null>(null);
   const [group, setGroup] = useState(() => Object.keys(groups).find(name => groups[name].length) ?? Object.keys(groups)[0]);
   const [page, setPage] = useState(0);
   const keys = groups[group] ?? [];
@@ -37,12 +38,13 @@ function EnvChanges({ text, source, target }: { text: string; source: string; ta
   return <div className="env-changes">
     <SegmentedControl label="差异类型" value={group}
       options={Object.entries(groups).map(([name, items]) => ({ value: name, label: name + ' · ' + items.length }))}
-      onChange={name => { setGroup(name); setPage(0); }} />
+      onChange={name => { setRevealed(null); setGroup(name); setPage(0); }} />
     {keys.slice(current * 50, current * 50 + 50).map(key => <MotionDetails key={key} className="workbench-disclosure env-change">
       <summary><code>{key}</code></summary>
+      <button type="button" className="text-button" aria-pressed={revealed === key} onClick={() => setRevealed(revealed === key ? null : key)}>{revealed === key ? '隐藏两侧值' : '显示两侧值'}</button>
       <dl className="disclosure-scroll">{values.map((side, i) => <div key={i}>
         <dt>{i === 0 ? '左侧' : '右侧'}</dt>
-        <dd><code>{Object.hasOwn(side, key) ? JSON.stringify(side[key]) : '缺失'}</code></dd>
+        <dd><code>{Object.hasOwn(side, key) ? revealed === key ? JSON.stringify(side[key]) : '••••••••' : '缺失'}</code></dd>
       </div>)}</dl>
     </MotionDetails>)}
     {!keys.length && <p className="preview-note" role="status">此组没有差异</p>}
@@ -53,6 +55,12 @@ export default function ToolResult({ id, text, source, options, expected, onExpe
   const fallback = <ResultView toolId={id} text={text} source={source} onCopy={onCopy} initialView={id === 'csv-json' ? 'table' : 'tree'} />;
   // Large results retain the bounded structured preview or raw editor.
   if (text.length > 300_000) return <p className="preview-note">结果较大，请使用源码视图或导出文件查看完整内容。</p>;
+  if (id === 'json-path') {
+    const matches = selectJsonMatches(source, options.path || '$');
+    return <section><p className="preview-note">命中 {matches.length} 项</p>
+      <ResultTable records={[[ '来源路径', '原始值' ], ...matches.map(({ path, node }) => [path, node.raw])]} />
+    </section>;
+  }
   if (id === 'env' && options.mode === 'compare') return <EnvChanges text={text} source={source} target={options.target ?? ''} />;
   if (id === 'timestamp' && options.mode === 'batch') return <ResultTable columnLimit={30} records={parseCsv(text, '\t')} />;
   if (id === 'markdown-table') return <ResultTable columnLimit={30} records={parseCsv(options.mode === 'delimited' ? text : source, options.delimiter === 'tab' ? '\t' : ',')} />;

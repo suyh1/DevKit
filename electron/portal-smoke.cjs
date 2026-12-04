@@ -265,13 +265,13 @@ app
       await button('排序', '.portal-sidebar button');
       await wait('document.querySelectorAll(".shared-order-list li").length === 3');
       await selector('.shared-order-list [aria-label="上移Nginx 配置"]');
-      await button('保存顺序', '.shared-order-dialog button');
+      await button('保存设置', '.shared-order-dialog button');
       await wait('document.querySelector(".portal-sidebar nav button")?.textContent === "Nginx 配置"');
       await window.loadURL(fixture.url + '?audit=order#projects');
       await wait('document.querySelector(".portal-sidebar nav button")?.textContent === "Nginx 配置"');
       await button('排序', '.portal-sidebar button');
       await button('恢复默认', '.shared-order-dialog button');
-      await button('保存顺序', '.shared-order-dialog button');
+      await button('保存设置', '.shared-order-dialog button');
       await wait('document.querySelector(".portal-sidebar nav button")?.textContent === "项目中心"');
       await selector('[aria-label="搜索共享资源"]');
       assert.equal(await js("document.querySelectorAll('.command-dialog').length"), 1);

@@ -1,3 +1,4 @@
+import { useDirectoryDetail } from './useDirectoryDetail';
 import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Container, FolderOpen, Play, Plus, RefreshCw, RotateCw, Save, ScrollText, Square, Trash2 } from 'lucide-react';
 import SegmentedControl from './SegmentedControl';
@@ -17,6 +18,7 @@ export default function ContainersWorkspace({ active, canEdit = true, canControl
   const [runtimeError, setRuntimeError] = useState('');
   const [projects, setProjects] = useState<ComposeProject[]>([]);
   const [containers, setContainers] = useState<ContainerRow[]>([]);
+  const directory = useDirectoryDetail('项目列表');
   const [selectedId, setSelectedId] = useState('');
   const [composePath, setComposePath] = useState('');
   const [composeText, setComposeText] = useState('');
@@ -47,9 +49,12 @@ export default function ContainersWorkspace({ active, canEdit = true, canControl
 
   useEffect(() => {
     if (!selectedId) { setComposePath(''); setComposeText(''); return; }
+    let current = true;
+    setComposeText(''); setComposePath('');
     void opsRequest<{ path: string; content: string }>('containers', 'read-compose', { id: selectedId })
-      .then((res) => { setComposePath(res.path); setComposeText(res.content); })
-      .catch((e) => setError((e as Error).message));
+      .then(res => { if (current) { setComposePath(res.path); setComposeText(res.content); } })
+      .catch(e => { if (current) setError((e as Error).message); });
+    return () => { current = false; };
   }, [selectedId]);
 
   async function saveCompose() {
@@ -142,12 +147,12 @@ export default function ContainersWorkspace({ active, canEdit = true, canControl
         onChange={(v) => setTab(v as 'compose' | 'containers')} />
 
       {loading ? <Skeleton kind="list" label="读取容器与编排状态" /> : tab === 'compose' ? (
-        <div className="ops-split">
+        <div className="ops-split" {...directory.split}>
           <aside className="ops-card">
             {projects.length ? (
               <div className="ops-list">
                 {projects.map((p) => (
-                  <button key={p.id} className="ops-list-item" aria-current={p.id === selectedId} onClick={() => setSelectedId(p.id)}>
+                  <button key={p.id} className="ops-list-item" disabled={busy} aria-current={p.id === selectedId} onClick={(e) => { directory.open(e.currentTarget); setSelectedId(p.id); }}>
                     <div className="ops-list-item-head"><strong>{p.name}</strong><span className="ops-badge">{p.file}</span></div>
                     <small title={p.directory}>{p.directory}</small>
                   </button>
@@ -156,17 +161,18 @@ export default function ContainersWorkspace({ active, canEdit = true, canControl
             ) : <div className="ops-empty">尚未登记 Compose 项目目录。</div>}
           </aside>
           <div className="ops-card">
+            {directory.back}
             {!currentProject ? <div className="ops-empty">选择左侧 Compose 项目查看或编辑编排文件。</div> : (
               <>
                 <div className="ops-toolbar">
                   <div><strong>{currentProject.name}</strong> <small style={{ color: 'var(--muted)' }}>{composePath}</small></div>
                   <div className="ops-row-actions">
-                    {canEdit && <MotionButton className="secondary-button" busy={busy} onClick={() => void saveCompose()}><Save size={14} />备份并保存</MotionButton>}
+                    {canEdit && <MotionButton className="secondary-button" busy={busy} disabled={!composePath} onClick={() => void saveCompose()}><Save size={14} />备份并保存文件</MotionButton>}
                     {canControl && runtime?.compose && (
                       <>
                         <button className="secondary-button" disabled={busy} onClick={() => void runCompose('config')}><CheckCircle2 size={14} />校验语法</button>
-                        <button className="run-button" disabled={busy} onClick={() => void runCompose('up')}><Play size={14} />启动 / 重建</button>
-                        <button className="secondary-button" disabled={busy} onClick={() => void runCompose('restart')}><RotateCw size={14} />重启</button>
+                        <button className="run-button" disabled={busy} onClick={() => void runCompose('up')}><Play size={14} />启动 / 重建整栈</button>
+                        <button className="secondary-button" disabled={busy} onClick={() => void runCompose('restart')}><RotateCw size={14} />重启整栈</button>
                         <button className="secondary-button" disabled={busy} onClick={() => void runCompose('down')}><Square size={14} />停止栈</button>
                       </>
                     )}

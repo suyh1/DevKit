@@ -41,7 +41,11 @@ function jsonValue(value: unknown, depth = 0, seen = new Set<object>(), budget =
   seen.delete(value); return result;
 }
 async function convertYaml(input: string, options: Options): Promise<string> {
-  if (!input.trim()) throw new Error('请输入要转换的 JSON 或 YAML。');
+  if (!input.trim()) throw new Error('请输入要转换的配置内容。');
+  if (options.mode === 'yaml-toml' || options.mode === 'toml-yaml') {
+    const { upgrade } = await import('./analysis/upgrades');
+    return upgrade('yaml', input, { direction: options.mode });
+  }
   const { parseDocument, stringify } = await import('yaml');
   if (options.mode === 'json-yaml') JSON.parse(input);
   const document = parseDocument(input, { intAsBigInt: true, uniqueKeys: true, schema: 'core', strict: true });

@@ -39,6 +39,7 @@ const accept: Record<string, string> = {
   'font-inspect': '.ttf,.otf,.woff,.woff2,.ttc',
 };
 export default function FileWorkbench({ id, preset }: { id: string; preset?: Record<string, string> }) {
+  const spec = byAnalysis.get(id);
   const [file, setFile] = useState<File>(),
     [right, setRight] = useState<File>(),
     [o, options] = useState<Record<string, string>>({});
@@ -47,6 +48,7 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [sheetNames, setSheets] = useState<string[]>([]);
+  const [columnFilter, setColumnFilter] = useState('');
   const [columnNames, setColumns] = useState<string[]>([]);
   const [idx, choose] = useState(0),
     [split, slider] = useState(50),
@@ -60,13 +62,12 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
     out = useUrl(chosen?.blob);
   const [fontFamily, setFontFamily] = useState('');
   useEffect(() => {
-    if (id !== 'font-inspect' || !original || typeof FontFace === 'undefined') { setFontFamily(''); return; }
+    if (id !== 'font-inspect' || !file || typeof FontFace === 'undefined') { setFontFamily(''); return; }
     const name = `devkit-font-preview-${Date.now()}`;
     let active = true;
     let loaded: FontFace | null = null;
     try {
-      const face = new FontFace(name, `url(${original})`);
-      void face.load().then((f) => {
+      void file.arrayBuffer().then(bytes => new FontFace(name, bytes).load()).then((f) => {
         if (!active) return;
         loaded = f;
         document.fonts.add(f);
@@ -77,7 +78,7 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
       active = false;
       if (loaded) document.fonts.delete(loaded);
     };
-  }, [id, original]);
+  }, [id, file]);
   function reset() {
     seq.current++;
     worker.current?.terminate();
@@ -95,14 +96,16 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
     reset();
     options({ ...o, [k]: v });
   }
+  const selectedColumns = o.columns?.trim() ? o.columns.split(',').map(name => name.trim()) : columnNames;
+  const visibleColumns = columnNames.filter(name => name.toLocaleLowerCase().includes(columnFilter.trim().toLocaleLowerCase()));
   function pick(f: File | undefined, other = false) {
     reset();
     if (other) setRight(f);
     else {
       setFile(f);
       setSheets([]);
-      setColumns([]);
-      options((old) => ({ ...old, sheet: '' }));
+      setColumns([]); setColumnFilter('');
+      options((old) => ({ ...old, sheet: '', columns: '', offset: '0' }));
     }
   }
   useEffect(
@@ -238,7 +241,7 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
         <section className="file-input-panel">
           <div className="file-panel-title">
             <FileInput size={18} />
-            <h2>{isKit ? '制作图标包' : '文件输入'}</h2>
+            <h2>{spec?.inputLabel ?? '二维码图片'}</h2>
           </div>
           <div className="file-sources">
             {field()}
@@ -276,33 +279,19 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
                 {text('columns', '导出列（默认全部）', 'id,name')}
                 {text('offset', '起始行偏移', '0')}
                 {text('limit', '读取行数', '按单元格上限自动读取')}
-                {columnNames.length > 0 && (
-                  <label>
-                    选择导出列
-                    <select
-                      multiple
-                      value={o.columns?.trim() ? o.columns.split(',') : columnNames}
-                      onChange={(e) =>
-                        option('columns', Array.from(e.target.selectedOptions, (x) => x.value).join(','))
-                      }
-                    >
-                      {columnNames.map((n) => (
-                        <option key={n}>{n}</option>
-                      ))}
+                {columnNames.length > 0 && <>
+                  <label>查找列名<input type="search" value={columnFilter} onChange={e => setColumnFilter(e.target.value)} /></label>
+                  <label>选择导出列 · {selectedColumns.length} / {columnNames.length}
+                    <select multiple value={selectedColumns} onChange={e => {
+                      const next = new Set(selectedColumns.filter(name => !visibleColumns.includes(name)));
+                      for (const opt of e.target.selectedOptions) next.add(opt.value);
+                      option('columns', columnNames.filter(name => next.has(name)).join(','));
+                    }}>
+                      {visibleColumns.map(name => <option key={name}>{name}</option>)}
                     </select>
                   </label>
-                )}
-              </>
-            )}
-            {id === 'excel-inspect' &&
-              sheetNames.length > 0 &&
-              select('sheet', '工作表', sheetNames, o.sheet || sheetNames[0])}
-            {id === 'sqlite-inspect' && (
-              <>
-                {sheetNames.length > 0 && select('sheet', '查看数据表', sheetNames, o.sheet || sheetNames[0])}
-                {text('query', '行内容筛选（可选）', '关键词')}
-                {text('offset', '起始行偏移', '0')}
-                {text('limit', '每批行数（最多 5000）', '500')}
+                  {!visibleColumns.length && <small>无匹配列名</small>}
+                </>}
               </>
             )}
             {id === 'font-inspect' && (
@@ -374,7 +363,7 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
               onClick={() => void run()}
             >
               <Play size={15} />
-              {busy ? '处理中…' : isKit ? '生成图标包' : '开始处理'}
+              {busy ? '处理中…' : id === 'zip-inventory' && right ? '比较归档' : spec?.action ?? '识别二维码'}
             </MotionButton>
             {busy && (
               <button className="secondary-button" onClick={reset}>
@@ -384,7 +373,7 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
           </div>
           <details className="file-guide"><summary>文件格式与使用说明</summary>
           <p className="file-description">
-            {byAnalysis.get(id)?.description ?? '选择二维码图片，或聚焦此区域后粘贴截图。'}
+            {spec?.description ?? '选择二维码图片，或聚焦此区域后粘贴截图。'}
           </p>
           </details>
         </section>
@@ -398,9 +387,22 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
           ) : (
             <div className="file-panel-title">
               <FileSearch size={18} />
-              <h2>处理结果</h2>
+              <h2>{spec?.outputLabel ?? '识别结果'}</h2>
             </div>
           )}
+          {(id === 'excel-inspect' || id === 'sqlite-inspect') && file && <div className="analysis-fields file-options">
+            {id === 'excel-inspect' &&
+              sheetNames.length > 0 &&
+              select('sheet', '工作表', sheetNames, o.sheet || sheetNames[0])}
+            {id === 'sqlite-inspect' && (
+              <>
+                {sheetNames.length > 0 && select('sheet', '查看数据表', sheetNames, o.sheet || sheetNames[0])}
+                {text('query', '行内容筛选（可选）', '关键词')}
+                {text('offset', '起始行偏移', '0')}
+                {text('limit', '每批行数（最多 5000）', '500')}
+              </>
+            )}
+          </div>}
           {error && (
             <p className="file-error" role="alert">
               {error}
@@ -488,8 +490,8 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
                 </div>
               </div>
               <div className="image-compare-legend">
-                <span>原图</span>
-                <span>{id === 'pixel-diff' ? '第二张截图' : '压缩结果'}</span>
+                <span>原图 · {file?.size.toLocaleString()} 字节</span>
+                <span>{id === 'pixel-diff' ? '第二张截图 · ' + (right?.size ?? 0).toLocaleString() : '压缩结果 · ' + (chosen?.blob.size ?? 0).toLocaleString()} 字节</span>
               </div>
               {id === 'pixel-diff' && <img className="analysis-heatmap" src={out} alt="不同像素热图" />}
             </>
@@ -511,12 +513,12 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
                 onClick={() =>
                   downloadBlob(
                     chosen?.blob ?? report?.blob ?? new Blob([exportText ?? '']),
-                    chosen?.name ?? (file?.name ?? 'result') + '.' + (report?.ext ?? 'csv'),
+                    chosen?.name ?? [file?.name ?? 'result', ['excel-inspect', 'sqlite-inspect'].includes(id) ? (o.sheet || sheetNames[0])?.replace(/[\\/:*?"<>|]/g, '_') : ''].filter(Boolean).join('-') + '.' + (report?.ext ?? 'csv'),
                   )
                 }
               >
                 <Download size={15} />
-                下载结果
+                {isKit ? '下载图标 ZIP' : '下载结果'}
               </MotionButton>
             )}
           </div>

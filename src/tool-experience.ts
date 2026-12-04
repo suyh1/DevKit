@@ -7,7 +7,7 @@ const entry = (workflow: Workflow, input: string, output: string, action: string
 
 // Explicit coverage: each tool chooses its interaction according to its data flow.
 export const toolExperiences: Record<ToolId, Experience> = {
-  ...mapAnalysis(s => entry(s.second ? 'compare' : 'convert', s.name + '输入', s.name + '结果', '开始处理', s.description)),
+  ...mapAnalysis(s => entry(s.second ? 'compare' : 'convert', s.inputLabel, s.outputLabel, s.action, s.description)),
   'json-lines': entry('convert', '记录或数组', '转换结果', '转换记录', '每行一条 JSON 记录。选择转换方向与空行处理方式。'),
   'markdown-table': entry('table', '源表格', '表格结果', '转换表格', '以首行为表头。单元格换行转为 <br>，反向恢复为换行；字面量 <br> 按文本转义。'),
   'qr-code': entry('convert', '文本或链接', '二维码', '生成二维码', '使用 UTF-8 编码并在本机导出 PNG。'),
@@ -62,15 +62,42 @@ export const toolExperiences: Record<ToolId, Experience> = {
   'color-mix': entry('color', '混色参数', '色阶与混色', '混合颜色', '调整比例和色彩空间，实时检查插值色阶。'),
 };
 
+type Conversion = [source: string, result: string, forward: string, inverse: string, forwardMode: string];
+const conversions: Partial<Record<ToolId, Conversion>> = {
+  base64: ['UTF-8 文本', 'Base64', '编码为 Base64', '解码为文本', 'encode'],
+  gzip: ['UTF-8 文本', 'GZip Base64', '压缩文本', '解压文本', 'compress'],
+  html: ['纯文本', 'HTML 实体', '转义为实体', '还原纯文本', 'encode'],
+  url: ['参数文本', '百分号编码', '编码参数', '解码参数', 'encode'],
+  unicode: ['文本', 'Unicode 转义序列', '转义 Unicode', '还原 Unicode', 'encode'],
+  'query-string': ['查询参数串', 'JSON 对象', '解析查询参数', '生成查询串', 'decode'],
+  properties: ['Properties', 'JSON', '解析 Properties', '生成 Properties', 'decode'],
+  env: ['.env', 'JSON', '解析 .env', '生成 .env', 'decode'],
+  yaml: ['YAML', 'JSON', '转换为 JSON', '转换为 YAML', 'yaml-json'],
+  'json-lines': ['逐行 JSON 记录', 'JSON 数组', '合并为数组', '拆分为逐行记录', 'array'],
+  'markdown-table': ['分隔表', 'Markdown 表格', '生成 Markdown 表格', '生成分隔表', 'markdown'],
+};
+
 export function experienceFor(id: ToolId, options: Options): Experience {
+  if (id === 'yaml' && (options.mode === 'toml-yaml' || options.mode === 'yaml-toml')) {
+    const [from, to] = options.mode.toUpperCase().split('-');
+    return entry('convert', from, to, '转换为 ' + to, '转换后可复制或导出。TOML 无法表示 null。');
+  }
   if (id === 'timestamp' && options.mode === 'batch') return entry('table', '时间戳或 ISO 日期', '时区换算表', '批量转换', '每行一个值，错误保留在原行。复制或导出 TSV。');
   if (id === 'json-schema' && options.mode === 'validate') return entry('compare', 'JSON 样本', '校验报告', '校验样本', '在右侧编辑 Draft 2020-12 Schema，再校验左侧样本。');
   if (id === 'env' && options.mode === 'compare') return entry('compare', '左侧配置', '键名差异', '比较配置', '展开单项可查看两侧值。复制和导出仅含键名。');
+  const conversion = conversions[id];
+  if (conversion) {
+    const [source, result, forward, inverse, mode] = conversion;
+    return options.mode === mode ? { ...toolExperiences[id], input: source, output: result, action: forward } :
+      { ...toolExperiences[id], input: result, output: source, action: inverse };
+  }
   if (id === 'regex' && options.mode === 'replace') return entry('match', '测试文本', '替换全文', '执行替换', '模板支持 $1、$<名称>、$& 和 $$。留空可删除匹配内容。');
   if (id === 'json' && options.mode === 'parse') return entry('convert', 'JSON 字符串', 'JSON 文档', '解析字符串', '粘贴包含外层双引号的 JSON 字符串，解开一层转义后按所选缩进显示。');
   if (id === 'json' && options.mode === 'stringify') return entry('convert', 'JSON 文档', 'JSON 字符串', '转为字符串', '将整份 JSON 原文编码为带双引号的字符串，保留原文中的空格和换行。');
   if (id === 'diff' && options.mode === 'json') return entry('compare', '原始 JSON', '字段差异', '对比结构', '按字段路径比较结构，对象键顺序忽略；数字按原文比较（1 与 1.0 视为不同）。对象数组可按指定字段匹配，缺失或重复标识会报错。');
   if (id === 'ulid' && options.mode === 'parse') return entry('inspect', 'ULID（每行一个）', '时间与随机段', '解析 ULID', '逐项查看标识中编码的 UTC 时间和随机段。');
+  if (id === 'snowflake' && options.mode === 'generate') return { ...toolExperiences[id], action: '生成雪花 ID', input: '生成数量', output: '雪花 ID 列表' };
+  if (id === 'otp-debug' && options.verify?.trim()) return { ...toolExperiences[id], action: '校验口令' };
   return toolExperiences[id];
 }
 

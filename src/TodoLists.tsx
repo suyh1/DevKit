@@ -222,7 +222,7 @@ export default function TodoLists({ active, portal = false, canEdit = !portal, o
       </aside>
       {sheet ? <div className="td-sheet">
         <header className="td-sheet-head">
-          <div><h2>{sheet.name}</h2><small>{portal ? canEdit ? '可编辑' : '只读' : sheet.published ? '已发布到共享工作台' : '仅本机'}</small></div>
+          <div><h2>{sheet.name}</h2><small>{dirty ? '草稿 · 未保存' : '已保存'} · </small><small>{portal ? canEdit ? '可编辑' : '只读' : sheet.published ? '已发布到共享工作台' : '仅本机'}</small></div>
           <div className="td-actions">
             <button className="td-secondary" type="button" title="导出当前文本为 .todo 文件" onClick={() => void exportList()}><Download size={16} />导出清单</button>
             {canEdit && <button className="td-icon" type="button" aria-label="清单设置" title="清单设置" disabled={busy || outdated} onClick={() => {

@@ -346,7 +346,10 @@ module.exports = async function collaborationSmoke(window, output) {
     await openWorkspace('局域网快传');
     await web('location.hash="transfer"');
     await click(web, current, '凭密码取件');
-    assert.equal(await web('!!document.querySelector(".transfer-link-settings")'), false);
+    await web('document.querySelector(".transfer-link-settings summary").click()');
+    await wait(web, '!!document.querySelector(".transfer-portal-links-head")');
+    assert.equal(await web('!!document.querySelector(".transfer-link-settings .transfer-port-fields")'), false);
+    await web('document.querySelector(".transfer-link-settings summary").click()');
     assert.equal(await web('document.querySelector(' + JSON.stringify(current + '[aria-label="发送方式"] button[aria-pressed=true]') + ').value'), 'direct');
     await fill(web, current + 'input[aria-label="输入取件密码"]', 'bad');
     await click(web, current, '确认取件');
@@ -564,7 +567,7 @@ module.exports = async function collaborationSmoke(window, output) {
     })()`);
     await wait(
       web,
-      `[...document.querySelectorAll(${JSON.stringify(current + 'button')})].some(b=>b.textContent==='导出 PNG' && !b.disabled)`,
+      `[...document.querySelectorAll(${JSON.stringify(current + 'button')})].some(b=>b.textContent.startsWith('导出 PNG · ') && !b.disabled)`,
     );
     await wait(web, '!!document.querySelector("canvas[aria-label=共享标注画布]")');
     const boardId = await web('location.hash.split("/")[1]');
@@ -608,6 +611,11 @@ module.exports = async function collaborationSmoke(window, output) {
     await click(web, current, '原图对照');
     await wait(web, canvasPixels + ' === ' + JSON.stringify(annotated));
 
+    const record = "document.querySelector('.board-record-picker select')";
+    await web(`(() => { const select = ${record}; select.selectedIndex = 1; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await wait(web, canvasPixels + ' !== ' + JSON.stringify(annotated));
+    await web(`(() => { const select = ${record}; select.selectedIndex = 0; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await wait(web, canvasPixels + ' === ' + JSON.stringify(annotated));
     const exported = path.join(output, 'collab-export.png');
     const done = new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('PNG export timed out')), 8000);
@@ -619,7 +627,7 @@ module.exports = async function collaborationSmoke(window, output) {
         });
       });
     });
-    await Promise.all([done, click(web, current, '导出 PNG')]);
+    await Promise.all([done, click(web, current, '导出 PNG · 同步标注')]);
     const png = await fs.readFile(exported);
     assert.equal(png.readUInt32BE(16), 800);
     assert.equal(png.readUInt32BE(20), 420);

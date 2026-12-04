@@ -72,13 +72,13 @@ export default function CommandPalette({ open, onClose, onChoose, favorites = []
     }} /><button className="icon-button" aria-label="关闭搜索" onClick={onClose}><X size={17} /></button></div>
     {showScopes && <div className="command-scopes" role="group" aria-label="搜索范围">
       {([['all', `全部 (${allMatches.length + allShared.length})`], ['tool', `本机工具 (${allMatches.length})`], ['shared', `共享与资源 (${allShared.length})`]] as const).map(([value, label]) => (
-        <button key={value} type="button" tabIndex={-1} className={scope === value ? 'selected' : ''} aria-pressed={scope === value}
+        <button key={value} type="button" className={scope === value ? 'selected' : ''} aria-pressed={scope === value}
           onMouseDown={event => event.preventDefault()} onClick={() => { setScope(value); setIndex(0); input.current?.focus(); }}>{label}</button>
       ))}
     </div>}
     <div className="command-section-label">{query ? `找到 ${total} 项` : '快速打开'}{matches[index] && ` · ${shiftEnterShortcut()} 新建任务`}</div>
     <MotionReveal><MotionGroup groupRef={results} className="command-results" id="command-results" role="listbox" aria-label="搜索结果">
-      {!total && <div className="command-empty"><SearchX size={30} /><strong>暂时没有匹配结果</strong></div>}
+      {!total && <div className="command-empty"><SearchX size={30} /><strong>暂时没有匹配结果</strong>{showScopes && scope !== 'all' && <button type="button" onClick={() => { setScope('all'); setIndex(0); input.current?.focus(); }}>搜索全部范围</button>}</div>}
       {matches.map((tool, position) => { const Icon = toolIcons[tool.id]; return <button key={tool.id} id={`command-${position}`} role="option" tabIndex={-1} onMouseDown={event => event.preventDefault()} aria-selected={index === position} className={`command-result ${index === position ? 'selected' : ''}`} onMouseMove={() => setIndex(position)} onClick={() => choose(position)}><span className={`tool-icon category-${categoryMeta[tool.category].key}`}><Icon size={18} /></span><span><strong>{tool.name}</strong><small>{tool.english}</small></span><span className="command-category">{tool.category}</span><CornerDownLeft size={15} /></button>; })}
       {shared.map((resource, offset) => {
         const position = matches.length + offset, { Icon } = workspaceModuleNav[resource.page];

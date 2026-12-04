@@ -1,0 +1,108 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+
+module.exports = async function workspacePages(window, output) {
+  const js = code => window.webContents.executeJavaScript(code, true);
+  const paint = () => js('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  const { openWorkspace } = require('./navigation-helpers.cjs')(window);
+  const size = window.getSize(), minimum = window.getMinimumSize();
+  const report = [];
+  let count = 2;
+  const fixtures = () => Array.from({ length: count }, (_, i) => {
+    const name = '长目录项目 ' + i + ' / ' + '跨平台'.repeat(14);
+    return { id: 'item-' + i, name, title: name, entries: [], params: [], checklist: [], updatedAt: '2026-01-01',
+      content: '127.0.0.1 localhost', enabled: false, risk: 'low', env: 'dev', status: 'draft',
+      engine: 'sqlite', readOnly: true, file: 'compose.yml', template: '', category: '演示' };
+  });
+  window.webContents.ipc.handle('devkit:ops', (_event, module, action) => {
+    const rows = fixtures();
+    if (action === 'read-compose') return { data: { content: 'services: {}', path: '/fixture/compose.yml' } };
+    assert.equal(action, 'get', module + ' must only read fixtures');
+    const data = {
+      'env-vault': { sets: rows }, 'net-diag': { hostsPath: '/fixture/hosts', systemHosts: '', profiles: rows, ports: [] },
+      containers: { runtime: { available: false }, projects: rows, containers: [] }, runbooks: { items: rows },
+      'audit-release': { releases: rows, audit: [] }, 'db-workbench': { connections: rows, savedQueries: [] },
+      'cron-jobs': { jobs: [], history: [] },
+    };
+    return { data: data[module] };
+  });
+  const active = '.workspace-stage > .workspace:not([hidden])';
+  try {
+    window.setMinimumSize(360, 580);
+    window.setContentSize(1340, 844);
+    await js(`document.querySelector('.topbar [aria-label="展开导航"]')?.click()`);
+    await js('document.querySelector(".shared-sidebar-trigger").click()');
+    await paint();
+    const names = await js('[...document.querySelectorAll("#shared-sidebar-panel .category-tool[title]")].map(b => b.title)');
+    assert.equal(new Set(names).size, 23);
+    await js('document.querySelector(".shared-sidebar-trigger").click()');
+    async function checkDirectory(name, width, total) {
+      const selector = active + ' .ops-split aside .ops-list-item';
+      const pick = (index) => js(`(() => {
+        const row = document.querySelectorAll('${selector}')[${index}];
+        const button = row.matches('button') ? row : row.querySelector('button');
+        button.focus(); button.click(); return button.textContent;
+      })()`);
+      for (const index of [0, total - 1]) {
+        await pick(index);
+        await paint();
+        const detail = active + ' .ops-split > aside + .ops-card';
+        assert.ok(await js(`document.querySelector('${detail}').checkVisibility()`), name);
+        const selected = '长目录项目 ' + index + ' /';
+        assert.ok(await js(`[document.querySelector('${detail}').innerText, ...[...document.querySelectorAll('${detail} input')].map(el => el.value)].some(text => text.includes(${JSON.stringify(selected)}))`), name + ' selected detail');
+        if (width === 390) {
+          await js(`document.querySelector('${detail} .ops-directory-back').click()`);
+          await paint();
+          assert.ok(await js(`document.querySelectorAll('${selector}')[${index}].contains(document.activeElement)`), name + ' focus restored');
+        }
+      }
+    }
+    const splitNames = [];
+    for (const name of names) {
+      await openWorkspace(name);
+      for (const width of [1340, 390]) {
+        window.setContentSize(width, 844);
+        await paint();
+        const result = await js(`(() => {
+          const page = document.querySelector('${active}');
+          return { title: page?.querySelector('h1, h2')?.textContent,
+            controls: [...(page?.querySelectorAll('button, input, select, textarea, summary') || [])].filter(el => el.getClientRects().length).length,
+            width: innerWidth, pageWidth: document.documentElement.scrollWidth };
+        })()`);
+        assert.ok(result.title && result.controls > 0, name + ' ' + JSON.stringify(result));
+        assert.ok(result.pageWidth <= result.width + 1, name + ' horizontal overflow');
+        const rows = await js(`document.querySelectorAll('${active} .ops-split aside .ops-list-item').length`);
+        if (rows) {
+          assert.equal(rows, count, name);
+          await checkDirectory(name, width, count);
+          if (!splitNames.includes(name)) splitNames.push(name);
+        }
+        const capture = 'workspace-' + name + '-' + width + '.png';
+        await fs.writeFile(path.join(output, capture), (await window.webContents.capturePage()).toPNG());
+        const theme = await js('document.documentElement.dataset.theme || "system"');
+        report.push({ name, rows, ...result, capture, theme, requestedWidth: width });
+      }
+      window.setContentSize(1340, 844);
+      await paint();
+    }
+    assert.equal(splitNames.length, 6);
+    count = 200;
+    for (const name of splitNames) {
+      await openWorkspace(name);
+      for (const width of [1340, 390]) {
+        window.setContentSize(width, 844);
+        await paint();
+        await checkDirectory(name, width, count);
+        report.push({ name, rows: count, width, firstAndLast: true });
+      }
+      window.setContentSize(1340, 844); await paint();
+    }
+    await fs.writeFile(path.join(output, 'workspace-pages.json'), JSON.stringify(report, null, 2));
+    console.log(`Verified ${names.length} workspace pages at 1340 and 390 px.`);
+  } finally {
+    window.webContents.ipc.removeHandler('devkit:ops');
+    window.setMinimumSize(...minimum);
+    window.setSize(...size);
+  }
+};

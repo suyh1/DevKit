@@ -38,23 +38,23 @@ function columns(header: string[], keys: string[]) {
     return i;
   });
 }
+export function indexByKeys(data: ReturnType<typeof table>, keys: string[]) {
+  const indices = columns(data.header, keys),
+    groups = new Map<string, string[][]>();
+  for (const row of data.rows) {
+    const key = JSON.stringify(indices.map((i) => row[i]));
+    const group = groups.get(key);
+    if (group) group.push(row);
+    else groups.set(key, [row]);
+  }
+  return groups;
+}
+
 export function reconcile(input: string, options: Opt) {
   const left = table(input),
     right = table(options.target),
     keys = names(options.keys);
-  function index(data: ReturnType<typeof table>) {
-    const indices = columns(data.header, keys),
-      groups = new Map<string, string[][]>();
-    for (const row of data.rows) {
-      const key = JSON.stringify(indices.map((i) => row[i]));
-      const group = groups.get(key);
-      if (group) group.push(row);
-      else groups.set(key, [row]);
-    }
-    return groups;
-  }
-  const a = index(left),
-    b = index(right);
+  const a = indexByKeys(left, keys), b = indexByKeys(right, keys);
   const fields = [...new Set([...left.header, ...right.header])].filter((k) => !keys.includes(k));
   const indices = fields.map((k) => [left.header.indexOf(k), right.header.indexOf(k)]);
   const report: unknown[][] = [['状态', ...keys, '字段', '左表', '右表']];
@@ -148,6 +148,9 @@ function readPath(obj: unknown, keys: string[]): unknown {
     return value.map((item) => readPath(item, tail));
   }
   return readPath(value, tail);
+}
+export function selectField(record: unknown, path: string) {
+  return readPath(record, parts(path));
 }
 export function jsonMap(input: string, o: Opt) {
   const rules = JSON.parse(o.mapping),

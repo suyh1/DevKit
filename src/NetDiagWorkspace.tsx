@@ -1,5 +1,8 @@
+import { useDirectoryDetail } from './useDirectoryDetail';
 import { useCallback, useEffect, useState } from 'react';
 import { Check, Copy, Plus, Radar, RefreshCw, Save, Search, Skull, Trash2 } from 'lucide-react';
+import ChangePreview from './ChangePreview';
+import { Modal } from './project-components';
 import SegmentedControl from './SegmentedControl';
 import { MotionButton } from './Motion';
 import Skeleton from './Skeleton';
@@ -9,6 +12,7 @@ import { opsRequest } from './ops-api';
 import './ops-workspaces.css';
 
 type HostProfile = { id: string; name: string; enabled: boolean; content: string; updatedAt: string };
+type HostsPreview = { current: string; merged: string; hostsPath: string; names: string[] };
 type PortRow = { protocol: string; address: string; port: number; pid: number; process: string };
 
 export default function NetDiagWorkspace({ active, canEdit = true, canControl = true }: { active: boolean; canEdit?: boolean; canControl?: boolean }) {
@@ -18,8 +22,11 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
   const [systemHosts, setSystemHosts] = useState('');
   const [profiles, setProfiles] = useState<HostProfile[]>([]);
   const [ports, setPorts] = useState<PortRow[]>([]);
+  const directory = useDirectoryDetail('方案列表');
   const [selectedId, setSelectedId] = useState('');
   const [draft, setDraft] = useState<HostProfile | null>(null);
+  const [sampledAt, setSampledAt] = useState('');
+  const [preview, setPreview] = useState<HostsPreview | null>(null);
   const [portFilter, setPortFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -33,7 +40,7 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
       setHostsPath(data.hostsPath);
       setSystemHosts(data.systemHosts);
       setProfiles(data.profiles);
-      setPorts(data.ports);
+      setPorts(data.ports); setSampledAt(new Date().toLocaleTimeString());
       setSelectedId((prev) => (prev && data.profiles.some((p) => p.id === prev) ? prev : data.profiles[0]?.id || ''));
       setError('');
     } catch (e) { setError((e as Error).message); }
@@ -43,7 +50,7 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
   useEffect(() => { if (active) void load(); }, [active, load]);
 
   const current = profiles.find((p) => p.id === selectedId);
-  useEffect(() => { setDraft(current ? { ...current } : null); }, [current]);
+  useEffect(() => { setDraft((previous) => current ? { ...current } : previous?.id ? null : previous); }, [current]);
 
   async function saveProfile(item = draft) {
     if (!item) return;
@@ -57,10 +64,19 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
     finally { setBusy(false); }
   }
 
+  async function previewHosts() {
+    setBusy(true); setError('');
+    try { setPreview(await opsRequest<HostsPreview>('net-diag', 'preview-hosts')); }
+    catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
   async function applyHosts() {
+    if (!preview) return;
     setBusy(true); setError(''); setNotice('');
     try {
-      const res = await opsRequest<{ systemHosts: string }>('net-diag', 'apply-hosts', {});
+      const res = await opsRequest<{ systemHosts: string }>('net-diag', 'apply-hosts', { expected: preview.merged, before: preview.current });
+      setPreview(null);
       setSystemHosts(res.systemHosts);
       setNotice(`已自动备份原文件并应用已启用的 Hosts 方案至 ${hostsPath}`);
     } catch (e) { setError((e as Error).message); }
@@ -69,7 +85,7 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
 
   async function killPort(row: PortRow) {
     const ok = await confirm({
-      title: `终止占用端口 ${row.port} 的进程？`,
+      title: `终止 ${row.process || '进程'}（PID ${row.pid}，端口 ${row.port}）？`,
       detail: `将向 PID ${row.pid}（${row.process || '未知进程'}）发送 SIGTERM 信号。请确认该进程不是关键系统服务。`,
       confirm: '终止进程',
       context: '网络与本机环境诊断',
@@ -99,17 +115,27 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
         <div className="ops-header-actions">
           <button className="secondary-button" onClick={() => void load()} disabled={busy}><RefreshCw size={14} />刷新状态</button>
           {tab === 'hosts' && canEdit && (
-            <MotionButton className="secondary-button" onClick={() => {
+            <MotionButton className="secondary-button" onClick={(event) => {
+              directory.open(event.currentTarget);
               setSelectedId('');
               setDraft({ id: '', name: '', enabled: true, content: '127.0.0.1 api.dev.local\n127.0.0.1 admin.dev.local', updatedAt: '' });
             }}><Plus size={14} />新建 Hosts 方案</MotionButton>
           )}
           {tab === 'hosts' && canControl && (
-            <MotionButton className="run-button" busy={busy} onClick={() => void applyHosts()}><Check size={14} />应用启用方案到系统</MotionButton>
+            <MotionButton className="run-button" busy={busy} onClick={() => void previewHosts()}><Check size={14} />预览系统 Hosts 变更</MotionButton>
           )}
         </div>
       </header>
 
+      {preview && <Modal title="核对系统 Hosts 变更" closeLabel="关闭变更预览" close={() => setPreview(null)} busy={busy}
+        footer={<footer><button className="text-button" onClick={() => setPreview(null)}>取消</button>
+          <MotionButton className="run-button" busy={busy} disabled={preview.current === preview.merged}
+            onClick={() => void applyHosts()}>备份并写入系统</MotionButton></footer>}>
+        <p>{window.location.hostname || '本机'} · <code>{preview.hostsPath}</code></p>
+        <p>已启用 {preview.names.length} 个方案{preview.names.length > 0 && ' · ' + preview.names.join('、')}。写入前会备份当前文件。</p>
+        <ChangePreview before={preview.current} after={preview.merged} />
+        {error && <p role="alert">{error}</p>}
+      </Modal>}
       {error && <div className="ops-banner-note" data-tone="error" role="alert">{error}</div>}
       {notice && <div className="ops-banner-note" role="status">{notice}</div>}
 
@@ -118,15 +144,15 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
         onChange={(v) => setTab(v as 'hosts' | 'ports')} />
 
       {loading ? <Skeleton kind="list" label="读取系统 Hosts 与监听端口" /> : tab === 'hosts' ? (
-        <div className="ops-split">
+        <div className="ops-split" {...directory.split}>
           <aside className="ops-card">
             <small style={{ color: 'var(--muted)' }}>系统路径：{hostsPath}</small>
             {profiles.length ? (
               <div className="ops-list">
                 {profiles.map((p) => (
-                  <div key={p.id} className="ops-list-item" aria-current={p.id === selectedId} onClick={() => setSelectedId(p.id)}>
+                  <div key={p.id} className="ops-list-item" aria-current={p.id === selectedId}>
                     <div className="ops-list-item-head">
-                      <strong>{p.name}</strong>
+                      <button type="button" className="text-button" onClick={(e) => { directory.open(e.currentTarget); setSelectedId(p.id); }}>{p.name}</button>
                       <label onClick={(e) => e.stopPropagation()} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
                         <input type="checkbox" className="form-check" disabled={!canEdit} checked={p.enabled}
                           onChange={(e) => void saveProfile({ ...p, enabled: e.target.checked })} />
@@ -140,6 +166,7 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
             ) : <div className="ops-empty">暂无 Hosts 方案，可新建开发/测试域名方案并一键切换。</div>}
           </aside>
           <div className="ops-card">
+            {directory.back}
             {draft ? (
               <>
                 <div className="ops-form-grid">
@@ -171,7 +198,7 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
         <div className="ops-card">
           <div className="ops-toolbar">
             <div className="ops-search"><Search size={14} /><input placeholder="按端口号、PID 或进程名搜索（如 8080、node、nginx）…" value={portFilter} onChange={(e) => setPortFilter(e.target.value)} /></div>
-            <span className="ops-badge">共 {visiblePorts.length} 个监听端口</span>
+            <span className="ops-badge">{window.devkitOps ? '桌面本机' : location.host} · 采样 {sampledAt} · {visiblePorts.length} 个监听端口</span>
           </div>
           {visiblePorts.length ? (
             <div className="ops-table-wrap">

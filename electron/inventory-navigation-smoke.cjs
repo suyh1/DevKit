@@ -5,7 +5,15 @@ const path = require('node:path');
 // Exercise the real renderer at inventory limits without starting services or connecting to hosts.
 module.exports = async function inventoryNavigation(window, output) {
   const contents = window.webContents;
-  const js = code => contents.executeJavaScript(code, true);
+  contents.setBackgroundThrottling(false);
+  const js = async code => {
+    let timeout;
+    try {
+      return await Promise.race([contents.executeJavaScript(code, true), new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('库存窗口未响应 · ' + code.slice(0, 140))), 10000);
+      })]);
+    } finally { clearTimeout(timeout); }
+  };
   const { openWorkspace } = require('./navigation-helpers.cjs')(window);
   const size = window.getSize(), minimum = window.getMinimumSize();
   const previousTheme = await js('document.documentElement.getAttribute("data-theme")');
@@ -42,9 +50,19 @@ module.exports = async function inventoryNavigation(window, output) {
       if (await js('Boolean(' + expr + ')')) return;
       await new Promise(resolve => setTimeout(resolve, 50));
     }
-    throw Error('Inventory navigation failed: ' + expr);
+    const context = await js(`(() => {
+      const target = document.querySelector('.lan-host-list [data-selected=true] .lan-connection-select');
+      const rect = target?.getBoundingClientRect();
+      const hit = rect && document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      return { width: innerWidth, active: document.activeElement?.outerHTML.slice(0, 140),
+        rect: rect?.toJSON(), hit: hit?.outerHTML.slice(0, 160), tabs: document.querySelectorAll('.lan-terminal-tabs [role=tab]').length };
+    })()`);
+    throw Error('Inventory navigation failed: ' + expr + ' ' + JSON.stringify(context));
   }
-  const painted = () => js('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  const painted = () => js(`new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('未收到绘制帧 · ' + document.visibilityState)), 5000);
+    requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); resolve(); }));
+  })`);
   const element = selector => 'document.querySelector(' + JSON.stringify(selector) + ')';
   async function click(selector) {
     const el = element(selector);
@@ -266,6 +284,9 @@ module.exports = async function inventoryNavigation(window, output) {
         assert.equal(await js(`getComputedStyle(${rowAddress}).whiteSpace`), 'nowrap');
         assert.ok(await js(`${rowAddress}.clientWidth >= ${rowAddress}.scrollWidth`), 'A localhost SSH address fits on one line');
         await js("document.documentElement.dataset.theme = " + JSON.stringify(count === 2 ? 'light' : 'dark'));
+        await js(`Promise.allSettled(document.querySelector('.lan-layout').getAnimations({ subtree: true })
+          .filter(animation => animation.playState === 'running' && animation.effect?.getComputedTiming().endTime < 1000)
+          .map(animation => Promise.race([animation.finished, new Promise(resolve => setTimeout(resolve, 1000))])))`);
         await painted();
         const {x, y, width: w, height: h} = await js('document.querySelector(".lan-layout").getBoundingClientRect().toJSON()');
         if (x >= 0 && y >= 0 && h > 0) {
@@ -319,9 +340,11 @@ module.exports = async function inventoryNavigation(window, output) {
           await click('.lan-session-controls button[aria-pressed=false]');
           await wait('!document.querySelector(".lan-connections").checkVisibility() && document.querySelector(".lan-xterm")?.clientHeight > innerHeight / 2');
           await click('.lan-session-controls .secondary-button');
-          await wait('document.fullscreenElement === document.querySelector(".lan-terminal-area")');
+          await wait('document.fullscreenElement === document.querySelector(".lan-terminal-area") && document.querySelector(".lan-session-controls .secondary-button")?.textContent === "退出全屏"');
+          await painted();
           await click('.lan-session-controls .secondary-button');
-          await wait('!document.fullscreenElement');
+          await wait('!document.fullscreenElement && document.querySelector(".lan-session-controls .secondary-button")?.textContent !== "退出全屏"');
+          await painted();
           pastedText = '';
           await js('[...document.querySelectorAll(".lan-ssh-session button")].find(b => b.textContent === "粘贴").click()');
           for (let i = 0; i < 40 && !pastedText; i++) await new Promise(resolve => setTimeout(resolve, 25));

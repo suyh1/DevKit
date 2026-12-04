@@ -27,7 +27,7 @@ module.exports = async (window, output) => {
     assert.equal(await js(`document.querySelector('.shared-sidebar-trigger').getAttribute('aria-expanded')`), 'false', 'Shared sidebar starts collapsed');
     await js(`document.querySelector('.shared-sidebar-trigger').click()`);
     await wait(window.webContents, `!!document.querySelector('#shared-sidebar-panel:popover-open')`);
-    const sidebarModules = await js(`[...document.querySelectorAll('#shared-sidebar-panel nav button')].map(button => button.title).sort()`);
+    const sidebarModules = await js(`[...document.querySelectorAll('#shared-sidebar-panel .category-tool strong')].map(label => label.textContent).sort()`);
     assert.ok(sidebarModules.includes('Git 仓库管理') && sidebarModules.includes('服务管理'));
     assert.equal(await js(`!!document.querySelector('#shared-sidebar-panel [title="局域网主机"]')`), true);
     await js(`document.querySelector('#shared-sidebar-panel [title="日志中心"]').click()`);
@@ -41,8 +41,10 @@ module.exports = async (window, output) => {
       const geometry = await js(`(()=>{const p=document.querySelector('.shared-nav-panel'),r=p.getBoundingClientRect();return {fits:r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight,hit:p.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}})()`);
       assert.deepEqual(await js(`[...document.querySelectorAll('.shared-nav-item strong')].map(label => label.textContent).sort()`), sidebarModules);
       assert.equal(geometry.fits && geometry.hit, true, 'Shared submenu fits and receives input at ' + width);
-      window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'ArrowDown' }); window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'ArrowDown' });
-      assert.equal(await js(`document.activeElement.getAttribute('role')==='menuitem'`), true);
+      window.show(); window.focus(); window.webContents.focus();
+      await wait(window.webContents, `document.activeElement === document.querySelector('.shared-nav-panel input[type=search]')`);
+      window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Down' }); window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Down' });
+      await wait(window.webContents, `document.activeElement.getAttribute('role')==='menuitem'`);
       if (width === 1440) { window.show(); window.focus(); await delay(200); await fs.writeFile(path.join(output, 'shared-secondary-navigation.png'), (await window.webContents.capturePage()).toPNG()); }
       window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
       await wait(window.webContents, `!document.querySelector('.shared-nav-panel')&&document.activeElement.classList.contains('shared-nav-trigger')`);
@@ -95,7 +97,7 @@ module.exports = async (window, output) => {
       ['新建主机', '添加服务来源', '添加 Nginx 来源'].includes(button.textContent.trim()) && !button.disabled && button.getClientRects().length)`),
       false, 'Read-only visitors have no actionable creation controls');
     assert.equal(await remote.webContents.executeJavaScript(`document.querySelectorAll('.portal-bar .portal-navigation').length`), 0);
-    assert.equal(await remote.webContents.executeJavaScript(`document.querySelectorAll('.portal-sidebar .portal-navigation button').length`), 7);
+    assert.equal(await remote.webContents.executeJavaScript(`document.querySelectorAll('.portal-sidebar .portal-navigation .portal-nav-row').length`), 7);
     await remote.webContents.executeJavaScript(`document.querySelector('.log-source-list input').click()`, true); await wait(remote.webContents, `document.querySelector('.log-pane pre')?.textContent.includes('rotated-marker')`);
     assert.equal(await remote.webContents.executeJavaScript(`document.querySelectorAll('.log-pane button[title^="导出"]').length`), 0);
     const id = (await ipc('devkitLogs', 'sources')).sources[0].id;
@@ -117,7 +119,7 @@ module.exports = async (window, output) => {
       }
       if (width <= 780) {
         await remote.webContents.executeJavaScript(`document.querySelector('[aria-label="打开共享导航"]').click()`, true); await wait(remote.webContents, `!!document.querySelector('.portal-drawer[open]')`);
-        assert.equal(await remote.webContents.executeJavaScript(`document.querySelectorAll('.portal-drawer .portal-navigation button').length`), 7);
+        assert.equal(await remote.webContents.executeJavaScript(`document.querySelectorAll('.portal-drawer .portal-navigation .portal-nav-row').length`), 7);
         remote.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); remote.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); await wait(remote.webContents, `!document.querySelector('.portal-drawer[open]')`);
       }
       remote.show(); remote.focus(); await fs.writeFile(path.join(output, `logs-shared-${width}.png`), (await remote.webContents.capturePage()).toPNG());

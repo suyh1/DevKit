@@ -97,7 +97,7 @@
   color: var(--accent);
   font-weight: 600;
 }
-.project-center .pc-content .pc-card { box-shadow: 0 2px 8px #00000008; }
+.project-center .pc-content .pc-card { padding-block: 8px; box-shadow: 0 2px 8px #00000008; }
 .project-center .pc-content .pc-card:hover { border-color: color-mix(in srgb, var(--accent) 32%, var(--line)); }
 .project-center :is(.pc-section-title, .pc-role) { font-size: 12px; }
 .project-center .pc-environment h2 { font-weight: 600; }
@@ -240,3 +240,41 @@
 .workspace .workspace-banner.page-heading { margin-bottom: 10px !important; }
 .workspace-banner .collab-emblem { width: 32px; height: 32px; }
 .workspace-banner.collab-header { margin-block-end: 10px; }
+
+/* The object title and action bar stay visually separate from editable content. */
+.workspace-banner h1, .ops-title-group h1, .collab-header h1 {
+  font: 600 1.375rem/1.36 var(--font-ui);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.workspace-banner, .ops-header, .collab-header { row-gap: .75rem; }
+.workspace .editor-title, .ops-card, .file-input-panel, .file-output-panel { background-color: var(--surface); }
+.workspace-menu { display: inline-flex; }
+.workspace-menu > button { display: inline-flex; align-items: center; gap: .375rem; }
+.workspace-menu .action-popover { min-width: 10rem; }
+.tool-card footer > div { margin-inline-start: auto; }
+.task-pane .editor-label strong, .analysis-table-tools, .ops-list small, .theme-preview-mode {
+  font-size: .8125rem;
+}
+.analysis-table-scroll thead th { position: sticky; top: 0; z-index: 1; background: var(--surface); }
+.analysis-table-scroll tbody td:first-child { font-weight: 550; }
+.task-tab [role=tab] span { max-width: 18ch; overflow: hidden; text-overflow: ellipsis; }
+.ops-card, .editor-card, .file-input-panel, .file-output-panel { min-width: 0; }
+.ops-list-item[aria-current=true] { box-shadow: inset 3px 0 0 var(--accent); }
+.ops-workspace .ops-badge[data-tone=ok] { color: var(--success); background: var(--success-tint); }
+.ops-workspace .ops-badge[data-tone=warn] { color: var(--warning); background: var(--warning-tint); }
+.ops-workspace .ops-badge[data-tone=danger] { color: var(--error); background: var(--error-tint); }
+
+.lan-connect-selected { display: none; }
+@media (max-width: 760px), (pointer: coarse) {
+  .lan-host-list header:has(.lan-connect-selected) { min-width:0; }
+  .lan-host-list .lan-connect-selected { display: inline-flex; align-items: center; white-space: normal; max-width: 7em; }
+
+}
+
+.color-stop-position { display:flex; align-items:center; gap:.35em; font-size:.875rem; }
+.color-stop-position input { width:4.5em; font-variant-numeric:tabular-nums; }
+.color-swatch :is(strong, code) { background:var(--surface); color:var(--text); border-radius:3px; padding:1px 4px; }
+
+.board-record-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.board-record-picker select { min-width: 0; max-width: 100%; }

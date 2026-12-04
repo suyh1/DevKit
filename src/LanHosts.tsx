@@ -251,7 +251,8 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
     requestAnimationFrame(() => {
       const target = connections.current?.querySelector<HTMLElement>(`[data-host-id="${CSS.escape(id)}"] .lan-connection-select`)
         ?? connections.current?.querySelector<HTMLInputElement>('.lan-search input');
-      target?.focus();
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     });
   }
   const [tabs, setTabs] = useState<Tab[]>([]), [selected, setSelected] = useState<number>();
@@ -437,7 +438,7 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
                 if (event.clientX || event.clientY) showMenu(event.clientX, event.clientY); else showMenu();
               }}>
           <header data-selected={focusedHost === host.id}><button type="button" className="lan-connection-select"
-            aria-current={focusedHost === host.id || undefined} title={blocked || '双击连接，右键管理'}
+            aria-current={focusedHost === host.id || undefined} title={blocked || '选择主机或双击连接，更多操作在行末菜单'}
             onClick={event => { setFocusedHost(host.id); if (event.detail === 0) launch(); }}
             onDoubleClick={launch}
             onKeyDown={event => {
@@ -450,6 +451,8 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
               <small title={endpoint(host)}>{endpoint(host)}</small>
             </span>
           </button>
+          {focusedHost === host.id && <button type="button" className="text-button lan-connect-selected"
+            disabled={!!blocked} title={blocked || launchLabel} onClick={launch}>{launchLabel}</button>}
           <button type="button" className="icon-button lan-host-more" aria-label={`管理 ${host.name}`} aria-haspopup="menu" aria-expanded={open}
             onClick={() => open ? setMenu(null) : showMenu()}><Ellipsis size={16} /></button>
           </header>
@@ -515,7 +518,7 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
             </button>
             <button type="button" className="icon-button" aria-label={`关闭 ${tab.host.name} 的会话`} onClick={() => closeTab(tab.id)}><X size={14} /></button>
           </div>)}
-        </div> : <div className="lan-terminal-empty"><Monitor size={24} aria-hidden="true" /><div><h2>远程会话</h2><p>双击主机打开会话，或使用行末菜单。</p></div></div>}
+        </div> : <div className="lan-terminal-empty"><Monitor size={24} aria-hidden="true" /><div><h2>远程会话</h2><p>选择主机后可从行末菜单连接，也可在桌面双击主机。</p></div></div>}
         {tabs.map(tab => <div key={tab.id} id={`lan-tab-${tab.id}`} role="tabpanel" aria-label={tab.host.name} hidden={selected !== tab.id}>
           <Suspense fallback={<Skeleton kind="editor" label="正在加载会话…" />}>
             {tab.host.mode === 'vnc' && allowed('rdp') && <VncSession id={tab.host.id} portal={portal} onHostsChanged={setHosts} />}

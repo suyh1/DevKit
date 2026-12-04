@@ -200,11 +200,11 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
               {openCount > 0 ? <span className="card-open-badge" aria-label={`已打开 ${openCount} 个任务`}>已开 {openCount}</span> : <ArrowUpRight className="card-arrow" size={16} aria-hidden="true" />}
             </div>
             <div className="tool-card-copy">
-              <div className="tool-card-title"><h3>{tool.name}</h3><span className="card-english">{tool.english}</span></div>
+              <div className="tool-card-title"><h3>{tool.name}</h3></div>
               <p>{tool.description}</p>
             </div>
           </button>
-          <footer><span>{tool.category}</span><div>
+          <footer>{category === '全部' && <span>{tool.category}</span>}<div>
             <button type="button" className="card-star" title="新建独立任务" aria-label={`新建${tool.name}任务`} onClick={() => onChoose(tool.id, true)}><Plus size={15} /></button>
             <button type="button" className={`card-star ${favorite ? 'is-favorite' : ''}`} aria-label={`${favorite ? '取消收藏' : '收藏'}${tool.name}`}
               aria-pressed={favorite} onClick={event => {

@@ -39,6 +39,14 @@ export function editTask(task: Task, patch: Partial<Task>): Task {
 export function changeToolOption(task: Task, key: string, value: string): Partial<Task> {
   const options = { ...task.options, [key]: value };
   if (task.toolId === 'json-schema' && key === 'mode' && value === 'validate' && task.status === 'success' && task.options.mode !== 'validate' && !options.schema) options.schema = task.output;
+  if (task.toolId === 'yaml' && key === 'mode' && task.options.mode !== value) {
+    options['draft-' + task.options.mode] = task.input;
+    const [oldSource, oldTarget] = task.options.mode.split('-');
+    const source = value.split('-')[0];
+    const compatible = oldSource === source ? task.input : task.status === 'success' && oldTarget === source ? task.output : '';
+    const input = options['draft-' + value] ?? compatible;
+    return { input, options, fileName: undefined, encoding: undefined };
+  }
   if (task.toolId !== 'ulid' || key !== 'mode' || value === task.options.mode) return { options };
   const from = task.options.mode === 'parse' ? 'parseInput' : 'generateInput';
   const to = value === 'parse' ? 'parseInput' : 'generateInput';

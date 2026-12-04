@@ -1,14 +1,71 @@
 import { TextInput } from '../TextControl';
 import { Modal } from '../project-components';
-import { Fragment, useId, useMemo, useState } from 'react';
+import { type ReactNode, Fragment, useId, useMemo, useState } from 'react';
 import { AppWindow, ChevronRight, Search } from 'lucide-react';
 import ResultPager from '../ResultPager';
+import { indexByKeys, selectField, table } from './tabular';
 import { parseCsv } from '../practical';
 
-export default function AnalysisTable({ text }: { text: string }) {
+export default function AnalysisTable({ text, tool, reconcile }: { text: string; tool?: string; reconcile?: { left: string; right: string } }) {
   const records = useMemo(() => parseCsv(text, ',', true, Number.MAX_SAFE_INTEGER), [text]);
-  return <ResultTable records={records} />;
+  const comparison = useMemo(() => {
+    if (!reconcile) return null;
+    const [header, ...rows] = records;
+    const keys = header.slice(1, -3);
+    const sources = [reconcile.left, reconcile.right].map(input => {
+      const data = table(input);
+      return { header: data.header, groups: indexByKeys(data, keys) };
+    });
+    const rowKeys = new Map<string[], string>();
+    const presentation = rows.map(row => {
+      const parts = row.slice(1, 1 + keys.length);
+      const display = [parts.map((value, i) => keys[i] + '=' + value).join(' · '), row[0], ...row.slice(1 + keys.length)];
+      rowKeys.set(display, JSON.stringify(parts));
+      return display;
+    });
+    function details(row: string[]) {
+      const key = rowKeys.get(row)!;
+      return sources.map(({ header, groups }, i) => {
+        const matches = groups.get(key) || [];
+        return <section key={i}><h3>{i === 0 ? '左表' : '右表'} · {matches.length} 条源记录</h3>
+          {matches.length > 0 ? matches.map((source, n) => <RecordFields key={n} header={header} row={source} />) : <p>没有相同业务键的记录</p>}
+        </section>;
+      });
+    }
+    return { records: [['组合业务键', '状态', ...header.slice(-3)], ...presentation], details };
+  }, [records, reconcile?.left, reconcile?.right]);
+  if (tool === 'spring-config' || tool === 'source-map') {
+    const config = tool === 'spring-config';
+    const mainColumns = config ? [0, 1, 2, 6] : [0, 1, 2, 3, 4, 5];
+    const secondary = config ? [3, 4, 5] : [6];
+    const project = (row: string[]) => [...mainColumns, ...secondary].map(index => row[index] ?? '');
+    return <ResultTable records={records.map(project)} columnLimit={mainColumns.length}
+      inlineDetailLabel={config ? '查看覆盖顺序' : '查看帧详情'}
+      moreFields={secondary.length} />;
+  }
+  return <ResultTable records={comparison?.records ?? records} details={comparison?.details} />;
 }
+
+export function AliasPreview({ text, fields, namespace }: { text: string; fields: string; namespace: string }) {
+  const projection = useMemo(() => {
+    const keys = [...new Set(fields.split(/[,，]/).map(key => key.trim()).filter(Boolean))];
+    let rows: unknown[][];
+    if (/^\s*[[{]/.test(text)) {
+      const data = JSON.parse(text);
+      rows = (Array.isArray(data) ? data : [data]).map(record => keys.map(key => selectField(record, key)));
+    } else {
+      const data = table(text);
+      const indices = keys.map(key => data.header.indexOf(key));
+      rows = data.rows.map(row => indices.map(index => row[index]));
+    }
+    const affected = rows.filter(row => row.some(value => value !== '' && value != null)).length;
+    return { records: [keys, ...rows.map(row => row.map(value => value == null || value === '' ? '空值' : String(value)))], affected };
+  }, [text, fields]);
+  return <section><p>脱敏副本 · {fields} · 命名空间 {namespace || '（空）'} · {projection.affected} 行包含替名</p>
+    <ResultTable records={projection.records} /></section>;
+}
+
+const collator = new Intl.Collator('zh-CN', { numeric: true });
 
 function fitsInline(header: string[], row: string[]) {
   return header.length <= 4 && header.every((label, i) => {
@@ -24,21 +81,40 @@ function RecordFields({ header, row }: { header: string[]; row: string[] }) {
   </div>)}</dl>;
 }
 
-export function ResultTable({ records, columnLimit }: { records: string[][]; columnLimit?: number }) {
+export function ResultTable({ records, columnLimit, details, inlineDetailLabel, moreFields = 0 }: { records: string[][]; columnLimit?: number; inlineDetailLabel?: string; moreFields?: number; details?: (row: string[]) => ReactNode }) {
   const [query, setQuery] = useState('');
+  const [facet, setFacet] = useState('');
+  const [sort, setSort] = useState<{ column: number; descending: boolean } | null>(null);
   const [page, setPage] = useState(0);
   const [selected, select] = useState<{ index: number; row: string[] } | null>(null);
   const detailId = useId();
   const [columns = [], ...rows] = records;
   const header = columns.slice(0, columnLimit);
+  const detailHeader = moreFields ? columns : header;
+  const inlineRecord = (row: string[]) => !details && (inlineDetailLabel ? row.join('').length <= 1800 : fitsInline(header, row));
   const needle = query.trim().toLocaleLowerCase();
-  const visible = needle
-    ? rows.filter((row) =>
+  const facetColumn = header.findIndex(label => ['问题', '状态', '差异', '严重程度', '变更类型', '结论', '问题类型', '差异类型', '类型变化'].includes(label));
+  const facetValue = (row: string[]) => {
+    const value = row[facetColumn] ?? '';
+    return header[facetColumn] === '问题' ? value.split('：', 1)[0] : value;
+  };
+  const counts = new Map<string, number>();
+  if (facetColumn >= 0) for (const row of rows) {
+    const value = facetValue(row);
+    if (value) counts.set(value, (counts.get(value) ?? 0) + 1);
+  }
+  const filtered = facet && counts.has(facet) ? rows.filter(row => facetValue(row) === facet) : rows;
+  const matches = needle
+    ? filtered.filter((row) =>
         row.some(
           (cell, i) => (columnLimit === undefined || i < columnLimit) && cell.toLocaleLowerCase().includes(needle),
         ),
       )
-    : rows;
+    : filtered;
+  const visible = sort ? [...matches].sort((a, b) => {
+    const order = collator.compare(a[sort.column] || '', b[sort.column] || '');
+    return sort.descending ? -order : order;
+  }) : matches;
   const pages = Math.max(1, Math.ceil(visible.length / 50));
   const current = Math.min(page, pages - 1);
   const pageRows = visible.slice(current * 50, current * 50 + 50);
@@ -68,9 +144,16 @@ export function ResultTable({ records, columnLimit }: { records: string[][]; col
             }}
           />
         </label>
+        {counts.size > 0 && counts.size <= 20 && <label>{header[facetColumn]}
+          <select value={counts.has(facet) ? facet : ''} onChange={event => { setFacet(event.target.value); move(0); }}>
+            <option value="">全部（{rows.length}）</option>
+            {[...counts].map(([value, count]) => <option key={value} value={value}>{value}（{count}）</option>)}
+          </select>
+        </label>}
         <span role="status">
-          {needle ? visible.length + ' / ' + rows.length + ' 条匹配' : '共 ' + rows.length + ' 条'}
-          {header.length < columns.length && ' · 预览前 ' + header.length + ' 列'}
+          {needle || (facet && counts.has(facet)) ? visible.length + ' / ' + rows.length + ' 条匹配' : '共 ' + rows.length + ' 条'}
+          {pages > 1 && ` · 当前第 ${current * 50 + 1}–${current * 50 + pageRows.length} 条`}
+          {!moreFields && header.length < columns.length && ' · 预览前 ' + header.length + ' 列'}
         </span>
       </div>
       <div className="analysis-table-scroll" key={current}>
@@ -78,8 +161,10 @@ export function ResultTable({ records, columnLimit }: { records: string[][]; col
           <thead>
             <tr>
               {header.map((label, i) => (
-                <th scope="col" key={i}>
-                  {label || '空列名'}
+                <th scope="col" key={i} aria-sort={sort?.column === i ? (sort.descending ? 'descending' : 'ascending') : undefined}>
+                  <button type="button" onClick={() => {
+                    setSort({ column: i, descending: sort?.column === i && !sort.descending }); move(0);
+                  }}>{label || '空列名'}{sort?.column === i ? (sort.descending ? ' ↓' : ' ↑') : ''}</button>
                 </th>
               ))}
             </tr>
@@ -87,7 +172,7 @@ export function ResultTable({ records, columnLimit }: { records: string[][]; col
           <tbody>
             {pageRows.map((row, index) => {
               const open = selected?.index === index && selectedRow === row;
-              const inline = fitsInline(header, row);
+              const inline = inlineRecord(row);
               const Icon = inline ? ChevronRight : AppWindow;
               return (
                 <Fragment key={index}>
@@ -103,8 +188,10 @@ export function ResultTable({ records, columnLimit }: { records: string[][]; col
                             onClick={() => select(open ? null : { index, row })}
                           >
                             <Icon size={14} aria-hidden="true" />
-                            {value || '查看记录'}
+                            {value || '查看记录'}{inlineDetailLabel && <small>{inlineDetailLabel}</small>}
                           </button>
+                        ) : details && i >= 3 ? (
+                          <button className="text-button" aria-haspopup="dialog" onClick={() => select({ index, row })}>{value || '空值'}</button>
                         ) : (
                           value
                         )}
@@ -112,7 +199,7 @@ export function ResultTable({ records, columnLimit }: { records: string[][]; col
                     ))}
                   </tr>
                   {open && inline && <tr id={detailId} className="analysis-row-detail">
-                    <td colSpan={header.length}><RecordFields header={header} row={row} /></td>
+                    <td colSpan={header.length}><RecordFields header={detailHeader} row={row} /></td>
                   </tr>}
                 </Fragment>
               );
@@ -121,10 +208,11 @@ export function ResultTable({ records, columnLimit }: { records: string[][]; col
         </table>
         {!visible.length && <p className="analysis-table-empty">{needle ? '没有匹配的记录' : '没有记录'}</p>}
       </div>
-      {selectedRow && !fitsInline(header, selectedRow) && (
+      {selectedRow && !inlineRecord(selectedRow) && (
         <Modal title="记录详情" closeLabel="关闭记录详情" close={() => select(null)}>
           <div className="analysis-row-detail" id={detailId}>
-            <RecordFields header={header} row={selectedRow} />
+            <RecordFields header={detailHeader} row={selectedRow} />
+            {details?.(selectedRow)}
           </div>
         </Modal>
       )}

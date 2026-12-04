@@ -61,6 +61,6 @@ export default function JarConsole({ id, name, active, stop, control = canOperat
       <button className="run-button" disabled={busy || !control || !snapshot?.lease?.mine || !snapshot?.inputOpen} type="submit">发送</button>
       <button className="text-button" disabled={busy || !control || !snapshot?.lease?.mine || !snapshot?.inputOpen} type="button" onClick={() => void (async () => { if (await confirm({ title: '结束此应用的标准输入？', detail: '向应用发送 EOF，输入管道需要重新启动应用才能恢复。', confirm: '结束输入' })) await task(async () => { await jarRequest('console-eof', payload()); setSnapshot(current => current && ({ ...current, inputOpen: false, lease: null })); }); })()}>结束输入</button>
     </form>
-    <p className="jar-help">关闭控制台后服务继续运行，输入控制权随视图关闭释放。断线或停止查看 20 秒后也会释放。UTF-8 标准输入输出最多在内存中保留 1 Mi 字符。多人可同步查看，不提供 PTY 或全屏终端。</p>
+    <details className="jar-help"><summary>输入控制权与输出保留范围</summary><p>关闭控制台后服务继续运行，输入控制权随视图关闭释放。断线或停止查看 20 秒后也会释放。UTF-8 标准输入输出最多在内存中保留 1 Mi 字符。多人可同步查看，不提供 PTY 或全屏终端。</p></details>
   </section>;
 }

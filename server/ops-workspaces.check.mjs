@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { createDbWorkbench } from './db-workbench.mjs';
 import { createContainersManager } from './containers-manager.mjs';
@@ -95,7 +95,9 @@ test('cron-manager validates Cron schedule, previews next runs, and runs cross-p
 test('ops-hub covers env-vault masking/reveal, runbooks execution, audit-release, and net-diag', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'devkit-ops-'));
   try {
-    const hub = await createOpsHub(dir);
+    const hostsPath = path.join(dir, 'fixture-hosts');
+    await writeFile(hostsPath, '127.0.0.1 localhost\n');
+    const hub = await createOpsHub(dir, { hostsPath });
     // Env Vault
     const createdEnv = await hub.request('env-vault', 'upsert', {
       name: '核心接口', project: 'Demo', env: 'prod',
@@ -106,9 +108,27 @@ test('ops-hub covers env-vault masking/reveal, runbooks execution, audit-release
     });
     const setId = createdEnv.sets[0].id;
     assert.equal(createdEnv.sets[0].entries[1].value, '••••••••');
+    const hidden = createdEnv.sets[0].entries[1];
+    await assert.rejects(() => hub.request('env-vault', 'upsert', {
+      ...createdEnv.sets[0], entries: [{ ...hidden, key: 'RENAMED' }],
+    }), /更名/);
+    await assert.rejects(() => hub.request('env-vault', 'upsert', {
+      ...createdEnv.sets[0], entries: [{ ...hidden, secret: false }],
+    }, { access: { edit: true, reveal: false } }), /查看敏感值权限/);
     const revealed = await hub.request('env-vault', 'get', { reveal: true, setId }, { access: { edit: true, reveal: true } });
     assert.equal(revealed.sets[0].entries[1].value, 'TopSecret123');
     await assert.rejects(() => hub.request('env-vault', 'export', { id: setId, includeSecrets: true }, { access: { edit: false, reveal: false } }), /查看敏感值权限/);
+
+    await hub.request('env-vault', 'upsert', {
+      ...createdEnv.sets[0],
+      entries: [...createdEnv.sets[0].entries, { key: 'SECOND_SECRET', value: 'another-value', secret: true }],
+    });
+    const scoped = await hub.request('env-vault', 'get', { reveal: true, setId, key: 'DB_PASS' });
+    assert.equal(scoped.sets[0].entries[1].value, 'TopSecret123');
+    assert.equal(scoped.sets[0].entries[2].masked, true);
+    assert.equal('entries' in scoped.sets[0].revisions[0], false);
+    const masked = await hub.request('env-vault', 'get', { reveal: true, setId, key: 'DB_PASS' }, { access: { reveal: false } });
+    assert.equal(JSON.stringify(masked).includes('TopSecret123'), false);
 
     // Runbooks
     const rb = await hub.request('runbooks', 'upsert', {
@@ -133,6 +153,15 @@ test('ops-hub covers env-vault masking/reveal, runbooks execution, audit-release
     assert.ok(Array.isArray(netState.ports));
     const savedProfile = await hub.request('net-diag', 'save-profile', { name: '内网测试', enabled: true, content: '127.0.0.1 test.local' });
     assert.equal(savedProfile.profiles.length, 1);
+    const preview = await hub.request('net-diag', 'preview-hosts', {});
+    assert.equal(preview.current, await readFile(hostsPath, 'utf8'));
+    assert.match(preview.merged, /test\.local/);
+    assert.deepEqual(preview.names, ['内网测试']);
+    await writeFile(hostsPath, preview.current + '# changed\n');
+    await assert.rejects(() => hub.request('net-diag', 'apply-hosts', { expected: preview.merged, before: preview.current }), /重新预览/);
+    const refreshed = await hub.request('net-diag', 'preview-hosts', {});
+    await hub.request('net-diag', 'apply-hosts', { expected: refreshed.merged, before: refreshed.current });
+    assert.equal(await readFile(hostsPath, 'utf8'), refreshed.merged);
     // Sharing services include all 7 new modules
     const allServices = sharingServices({});
     for (const id of ['db-workbench', 'containers', 'cron-jobs', 'env-vault', 'runbooks', 'audit-release', 'net-diag']) {

@@ -44,6 +44,44 @@ module.exports = async function analysisWorkflows(window) {
         ')',
     );
   }
+  async function runSample(id) {
+    await open(id);
+    await js(`[...document.querySelectorAll('${pane} .editor-footer button')].find(button => button.textContent.includes('示例')).click()`);
+    await js(find('.run-button') + '.click()');
+    await wait(id + '生成结果', '!!' + find('.status-success'));
+  }
+  await runSample('reconcile');
+  await wait('组合业务键表头', find('.analysis-data th') + '?.textContent.includes("组合业务键")');
+  await js(find('.analysis-data th button') + '.click()');
+  await js(find('.analysis-data tr td:nth-child(4) button') + '.click()');
+  await wait('排序后同一订单的两条源记录', `(() => {
+    const body = ${find('dialog[open] .analysis-row-detail')};
+    return body?.innerText.includes('订单=001') && body.innerText.includes('左表 · 1 条源记录')
+      && body.innerText.includes('右表 · 1 条源记录') && body.innerText.includes('18') && body.innerText.includes('19');
+  })()`);
+  await js(find('button[aria-label=关闭记录详情]') + '.click()');
+  await runSample('pseudonym');
+  await wait('脱敏预览与命名空间', find('.result-preview') + '?.textContent.includes("行包含替名")');
+  assert.match(await js(find('.analysis-data tbody') + '.innerText'), /匿名-/);
+  await runSample('spring-config');
+  await js(find('.analysis-row-toggle') + '.click()');
+  await wait('配置来源与覆盖顺序', find('tr.analysis-row-detail') + '?.innerText.includes("Profile YAML")');
+  await open('yaml');
+  await js(find('button[value=toml-yaml]') + '.click()');
+  await js(`[...document.querySelectorAll('${pane} .editor-footer button')].find(button => button.textContent.includes('示例')).click()`);
+  await js(find('.run-button') + '.click()');
+  await wait('TOML 样例转成 YAML', find('.output-card .cm-content') + '?.textContent.includes("ports:")');
+  await js(find('button[value=yaml-toml]') + '.click()');
+  await js(find('.run-button') + '.click()');
+  await wait('转换结果作为反方向输入', find('.output-card .cm-content') + '?.textContent.includes("[app]")');
+  await open('xml');
+  await wait('XML 输入区', '!!' + find('.input-card .cm-content'));
+  await js(find('.input-card .cm-content') + '.focus()');
+  await window.webContents.insertText('<root>\n<item></root>');
+  await js(find('.run-button') + '.click()');
+  await wait('XML 文法错误可以定位', find('.task-error') + '?.textContent.includes("定位到原文")');
+  await clickLabel('.task-error', '定位到原文');
+  await wait('定位后键盘可在原文修正', 'document.activeElement === ' + find('.input-card .cm-content'));
   await open('json-csv');
   const records = Array.from({ length: 52 }, (_, i) => ({ id: i, name: i === 51 ? '长文本'.repeat(100) : '简短值' }));
   await wait('JSON 输入编辑器', '!!' + find('.input-card .cm-content'));
@@ -157,7 +195,7 @@ module.exports = async function analysisWorkflows(window) {
       find('[data-file-tool=qr-code]') +
       '.dispatchEvent(new ClipboardEvent("paste",{clipboardData:dt,bubbles:true}));})()',
   );
-  await clickLabel('[data-file-tool=qr-code]', '开始处理');
+  await clickLabel('[data-file-tool=qr-code]', '识别二维码');
   await wait('截图解码', find('[data-file-tool=qr-code]') + '.innerText.includes("local-qr-check")');
   await open('mermaid-diagram');
   // Drive the editor through the same sample/run actions as a normal task.
@@ -204,7 +242,7 @@ module.exports = async function analysisWorkflows(window) {
       root +
       '.querySelectorAll("select")[1];s.value="gb18030";s.dispatchEvent(new Event("change",{bubbles:true}));}',
   );
-  await clickLabel('[data-file-tool=encoding-repair]', '开始处理');
+  await clickLabel('[data-file-tool=encoding-repair]', '修复编码');
   await wait('GB18030 编码副本', root + '.innerText.includes("下载结果")');
 
   await open('color-contrast');

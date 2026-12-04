@@ -86,7 +86,7 @@ export function ResourceFields({
   );
 }
 
-type Card = { module: Module; id: string; name: string; detail: string; fault?: string };
+type Card = { module: Module; id: string; name: string; detail: string; fault?: string; host?: string; unavailable?: boolean };
 const states: Record<string, string> = {
   running: '运行中',
   stopped: '已停止',
@@ -112,6 +112,7 @@ export function ProjectOverview({
     [revision, setRevision] = useState(0),
     [loading, setLoading] = useState(false);
   const [cards, setCards] = useState<Card[]>([]);
+  const [readAt, setReadAt] = useState('');
   const grid = useRef<HTMLDivElement>(null);
   useCardLight(grid, open && !loading && cards.length > 0, '[data-resource-card]');
   const links = project.resources;
@@ -143,7 +144,7 @@ export function ProjectOverview({
               new Date(m.incidents[0].start).toLocaleString() + ' · ' + m.incidents[0].detail,
           }));
         if (id && !cards.some((c) => c.id === id))
-          return [...cards, { module, id, name: labels[module], detail: '已移除或无权查看' }];
+          return [...cards, { module, id, name: labels[module], detail: '已移除或无权查看', unavailable: true }];
         return cards;
       }
       if (!id) return [];
@@ -154,7 +155,7 @@ export function ProjectOverview({
             module,
             id,
             name: api?.name || labels[module],
-            detail: api ? api.endpoints.length + ' 个接口' : '已移除或无权查看',
+            detail: api ? api.endpoints.length + ' 个接口' : '已移除或无权查看', unavailable: !api,
           },
         ];
       }
@@ -166,7 +167,7 @@ export function ProjectOverview({
           ? await jarRequest<JarState>('get', scope)
           : await nginxRequest<NginxState>('get', scope);
       const instance = inventory.instances.find((item) => item.id === id);
-      if (!instance) return [{ module, id, name: labels[module], detail: '已移除或当前不可用' }];
+      if (!instance) return [{ module, id, name: labels[module], detail: '已移除或当前不可用', unavailable: true, host: scope.hostId }];
       const statuses =
         module === 'jar'
           ? await jarRequest<JarStatus[]>('statuses', scope)
@@ -176,6 +177,7 @@ export function ProjectOverview({
           module,
           id,
           name: instance.name,
+          host: scope.hostId,
           detail: states[statuses.find((s) => s.id === id)?.state || 'unknown'] || '状态不可用',
         },
       ];
@@ -183,12 +185,13 @@ export function ProjectOverview({
     void Promise.all(
       modules.map((module) =>
         load(module).catch(() => [
-          { module, id: links?.[module] || '', name: labels[module], detail: '读取失败，请刷新重试' },
+          { module, id: links?.[module] || '', name: labels[module], detail: '读取失败，请刷新重试', unavailable: true },
         ]),
       ),
     ).then((all) => {
       if (live) {
         setCards(all.flat());
+        setReadAt(new Date().toLocaleTimeString());
         setLoading(false);
       }
     });
@@ -215,15 +218,16 @@ export function ProjectOverview({
                 {cards.map((card) => (
                   <section data-resource-card key={card.module + card.id}>
                     <strong>{card.name}</strong>
+                    <small>{card.host || window.location.hostname || '本机'} · 读取于 {readAt}</small>
                     <p>{card.detail}</p>
                     {card.fault && <p>最近故障 · {card.fault}</p>}
-                    {card.id && (
+                    {card.id && !card.unavailable && (
                       <RelatedLink onOpen={() => setOpen(false)} page={card.module} id={card.id}>
                         打开{labels[card.module]}
                       </RelatedLink>
                     )}
                     {(card.module === 'jar' || card.module === 'nginx') &&
-                      card.id &&
+                      card.id && !card.unavailable &&
                       canReadWorkspaceLogs(card.module) && (
                         <RelatedLink onOpen={() => setOpen(false)} page="logs" id={'instance:' + card.id}>
                           查看日志

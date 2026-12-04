@@ -59,13 +59,7 @@ export default function Settings({ preferences, onChange, favorites, onFavorites
               <strong>当前主题：{activeTheme.name}</strong>
               <p>每套均适配浅色、深色与跟随系统，缩略图实时联动。</p>
             </div>
-            <SegmentedControl
-              className="theme-picker-mode"
-              label="主题预览明暗模式"
-              value={preferences.theme}
-              onChange={(theme) => update({ theme })}
-              options={[{ value: 'system', label: '跟随系统' }, { value: 'light', label: '浅色' }, { value: 'dark', label: '深色' }]}
-            />
+            <span className="theme-preview-mode">预览采用{preferences.theme === 'system' ? '系统明暗' : preferences.theme === 'dark' ? '深色' : '浅色'}</span>
           </div>
           <div className="theme-options">{themeStyles.map(style => {
             const selected = preferences.themeStyle === style.id;

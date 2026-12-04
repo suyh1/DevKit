@@ -210,11 +210,13 @@
   overflow: auto;
   align-content: stretch;
 }
-.analysis-grid > span {
+.analysis-grid .grid-area-cell {
+  color: var(--text); border: 1px solid var(--line); border-radius: 4px;
   background: var(--soft);
   padding: 10px;
   text-align: center;
 }
+.grid-area-cell[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: -2px; }
 .analysis-grid .grid-divider {
   position: absolute;
   top: 0;
@@ -343,3 +345,25 @@ details.analysis-file[open] > :not(summary) { margin-block-start: 12px; }
 @container (max-width: 700px) {
   .file-workbench .file-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 }
+
+.analysis-table-scroll th button { font:inherit; color:inherit; background:transparent; border:0; text-align:start; padding:.25rem; }
+.analysis-table-scroll tbody tr:not(.analysis-row-detail) td:first-child { position:sticky; inset-inline-start:0; z-index:1; background:var(--surface); }
+.analysis-table-scroll thead th:first-child { position:sticky; inset-inline-start:0; z-index:2; }
+.analysis-table-tools label { display:inline-flex; align-items:center; gap:.4rem; }
+.analysis-cursor { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; color:var(--text); }
+.analysis-cursor output { overflow-wrap:anywhere; }
+
+.diagram-scroll { overflow:auto; max-height:60dvh; border:1px solid var(--line); border-radius:8px; }
+.diagram-scroll .analysis-heatmap { width:100%; max-height:none; }
+.analysis-node-readout { position:sticky; top:0; padding:.5rem; background:var(--surface); }
+
+.ordered-fields { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; list-style: none; counter-reset: field; }
+.ordered-fields li { display: inline-flex; align-items: center; gap: 6px; padding-inline: 8px; border: 1px solid var(--line); border-radius: 8px; counter-increment: field; }
+.ordered-fields li::before { content: counter(field); color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.thread-inspector { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 2fr); gap: 12px; align-items: start; }
+.thread-inspector label { display: grid; gap: 6px; }
+.thread-inspector select { min-width: 0; width: 100%; }
+.thread-inspector dd { margin-inline-start: 0; }
+.thread-inspector pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 18rem; overflow: auto; }
+@media (max-width: 760px) { .thread-inspector { grid-template-columns: minmax(0, 1fr); } }

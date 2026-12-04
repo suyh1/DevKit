@@ -1,3 +1,4 @@
+import { useDeferredValue, useMemo, useRef } from 'react';
 import { TextArea, TextInput } from './TextControl';
 import SegmentedControl from './SegmentedControl';
 import { newProjectId } from './project-api';
@@ -331,10 +332,43 @@ export default function ApiEndpointEditor({
   onChange: (value: ApiEndpoint) => void;
   onError: (message: string) => void;
 }) {
+  const panels = useRef<HTMLDivElement>(null);
+  const draft = useDeferredValue(endpoint);
+  const sections = useMemo(() => {
+    const invalidSchema = (value: string) => {
+      try { parseApiSchema(value); return 0; } catch { return 1; }
+    };
+    const parameterKeys = new Set<string>();
+    let parameters = 0;
+    for (const row of draft.parameters) {
+      const key = row.location + ':' + (row.location === 'header' ? row.name.toLowerCase() : row.name);
+      parameters += Number(!row.name.trim()) + invalidSchema(row.schema ?? '');
+      if (row.location !== 'query' && parameterKeys.has(key)) parameters++;
+      parameterKeys.add(key);
+    }
+    const statuses = new Set<string>();
+    let responses = 0;
+    for (const row of draft.responses) {
+      responses += Number(!/^(?:[1-5][0-9]{2}|[1-5]XX|default)$/.test(row.status) || statuses.has(row.status)) + invalidSchema(row.schema);
+      statuses.add(row.status);
+    }
+    return [
+      { name: '基本信息', errors: Number(!draft.name.trim()) + Number(!draft.path.trim()) },
+      { name: '参数', errors: parameters }, { name: '鉴权', errors: 0 }, { name: '请求正文', errors: 0 },
+      ...(draft.bodyKind === 'none' ? [] : [{ name: '请求 Schema', errors: invalidSchema(draft.requestSchema) }]),
+      { name: '响应定义', errors: responses },
+    ];
+  }, [draft]);
   const patch = (change: Partial<ApiEndpoint>) =>
     onChange({ ...endpoint, ...change });
   return (
-    <div className="api-definition">
+    <div className="api-editor-with-index">
+      <nav className="api-editor-index" aria-label="本接口编辑目录">{sections.map((item, index) =>
+        <button key={item.name} type="button" className="text-button" onClick={() => {
+          const heading = panels.current?.querySelectorAll(':scope > section')[index]?.querySelector<HTMLElement>('h3');
+          if (heading) { heading.tabIndex = -1; heading.focus(); heading.scrollIntoView({ block: 'nearest' }); }
+        }}>{item.name}{item.errors > 0 && <span> · {item.errors} 项待修正</span>}</button>)}</nav>
+      <div ref={panels} className="api-definition">
       <section className="api-section">
         <h3>基本信息</h3>
         <div className="api-form-grid">
@@ -621,6 +655,7 @@ export default function ApiEndpointEditor({
           </p>
         )}
       </section>
+      </div>
     </div>
   );
 }

@@ -158,8 +158,10 @@ module.exports = async function navigationSmoke(window, output) {
   assert.equal(await js(`document.activeElement.matches('${sharedTrigger}')`), true);
   await key('Enter');
   await wait(`!!document.querySelector('${sharedPanel}:popover-open')`);
+  await key('Down');
   await key('End');
-  assert.equal(await js('document.activeElement.title'), '局域网主机');
+  assert.equal(await js('document.activeElement === [...document.querySelectorAll("#shared-sidebar-panel .category-tool")].at(-1)'), true);
+  await js('document.querySelector(`#shared-sidebar-panel .category-tool[title="局域网主机"]`).focus()');
   await key('Enter');
   await wait('document.querySelector(".workspace:not([hidden]) .lan-heading h1")?.textContent === "局域网主机"');
   await wait(`!document.querySelector('${sharedPanel}')`);
@@ -226,8 +228,8 @@ module.exports = async function navigationSmoke(window, output) {
 
   const orderDialog = '.shared-order-dialog';
   const dialogOpen = `!!document.querySelector('${orderDialog}[open]')`;
-  const listOrder = menu => `[...document.querySelectorAll('${menu} strong')].map(item => item.textContent)`;
-  const draftOrder = '[...document.querySelectorAll(".shared-order-name")].map(item => item.textContent)';
+  const listOrder = menu => `[...document.querySelectorAll('${menu} :is(.category-tool, .shared-nav-item) strong')].map(item => item.textContent)`;
+  const draftOrder = '[...document.querySelectorAll(".shared-order-name strong")].map(item => item.textContent)';
   const handle = name => `[aria-label="拖动${name}排序"]`;
   const position = name => `[aria-label="${name}的位置"]`;
   const focus = selector => js(`document.querySelector(${JSON.stringify(selector)}).focus()`);
@@ -253,9 +255,10 @@ module.exports = async function navigationSmoke(window, output) {
   await click('.topbar button[aria-label="收起导航"]');
   await click('.shared-nav-trigger');
   await wait(`!!document.querySelector('${topMenu}:popover-open')`);
+  await click(topMenu + ' button[value=custom]');
   const defaultOrder = await js(listOrder(topMenu));
-  await key('Home');
-  assert.equal(await js('document.activeElement.textContent'), '排序');
+  assert.equal(new Set(defaultOrder).size, 23);
+  await focus(topMenu + ' .shared-sort-action');
   await key('Enter');
   await wait(dialogOpen);
   await settle();
@@ -287,9 +290,9 @@ module.exports = async function navigationSmoke(window, output) {
   await key('Home');
   assert.deepEqual(await js(draftOrder), [last, ...keyboardOrder.slice(0, -1)], 'The position selector can jump to the first row');
   assert.equal(await js('document.activeElement.getAttribute("aria-label")'), `${last}的位置`);
-  await focus('[aria-label="上移监控中心"]');
+  await focus(`[aria-label="上移${keyboardOrder[0]}"]`);
   await key('Enter');
-  assert.equal(await js('document.activeElement.getAttribute("aria-label")'), '上移监控中心');
+  assert.equal(await js('document.activeElement.getAttribute("aria-label")'), `上移${keyboardOrder[0]}`);
   await fs.writeFile(path.join(output, 'shared-order-desktop.png'), (await window.webContents.capturePage()).toPNG());
   await js('document.querySelector(".shared-order-footer .run-button").focus()');
   await key('Enter');

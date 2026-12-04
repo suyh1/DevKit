@@ -108,7 +108,7 @@ export default function CategoryNavigation({
     const list = root.current?.querySelector('.category-list');
     list?.addEventListener('scroll', place);
     const preferred = shared && !narrow
-      ? (filterInput.current ?? surface.querySelector<HTMLButtonElement>('[aria-current="page"]') ?? surface.querySelector<HTMLButtonElement>('.shared-pinned-tile, .category-tool'))
+      ? (surface.querySelector<HTMLButtonElement>('.category-tool[aria-current="page"]') ?? filterInput.current ?? surface.querySelector<HTMLButtonElement>('.shared-pinned-tile, .category-tool'))
       : (surface.querySelector<HTMLButtonElement>('[aria-current="page"]') ?? surface.querySelector<HTMLButtonElement>('.category-tool'));
     preferred?.focus({ preventScroll: true });
     const toolList = surface.querySelector<HTMLElement>('.category-tool-list');
@@ -215,7 +215,19 @@ export default function CategoryNavigation({
         </button>;
       })}
     </nav>
-    <MotionPresence kind="popover" present={!!title}>{title && <section id={shared ? 'shared-sidebar-panel' : 'category-tool-panel'} popover={narrow ? undefined : 'manual'} className={`category-panel ${narrow ? 'category-panel-inline' : ''} ${shared ? 'shared-category-panel' : ''}`} ref={panel} aria-labelledby="category-panel-title">
+    <MotionPresence kind="popover" present={!!title}>{title && <section id={shared ? 'shared-sidebar-panel' : 'category-tool-panel'} popover={narrow ? undefined : 'manual'} className={`category-panel ${narrow ? 'category-panel-inline' : ''} ${shared ? 'shared-category-panel' : ''}`} ref={panel} aria-labelledby="category-panel-title"
+      onKeyDown={event => {
+        if (narrow || event.key !== 'Tab' || event.shiftKey) return;
+        const tabbable = [...event.currentTarget.querySelectorAll<HTMLElement>('button, input, summary, [tabindex]')]
+          .filter(item => item.tabIndex >= 0 && !item.matches(':disabled') && item.getClientRects().length);
+        if (document.activeElement !== tabbable.at(-1)) return;
+        const next = root.current?.closest('aside')?.querySelector<HTMLButtonElement>('.sidebar-bottom button');
+        if (next) {
+          event.preventDefault();
+          close();
+          next.focus();
+        }
+      }}>
       <header className="category-panel-heading">
         {narrow && <button className="icon-button category-back" aria-label={shared ? '返回侧栏导航' : '返回工具分类'} onClick={() => close(true)}><ArrowLeft size={18} /></button>}
         <div><h2 id="category-panel-title">{title}{category ? <small>{groupedTools.length} 个工具</small> : <small>{sharedModules.length} 个栏目</small>}</h2>{category && <p>{category.description}</p>}</div>
@@ -335,7 +347,7 @@ export default function CategoryNavigation({
               {onFavorite && <button type="button" tabIndex={-1} className={`icon-button ${favorite ? 'is-favorite' : ''}`} title={favorite ? '取消收藏' : '收藏工具'} aria-label={`${favorite ? '取消收藏' : '收藏'}${tool.name}`} onClick={() => onFavorite(tool.id)}><Star size={14} fill={favorite ? 'currentColor' : 'none'} /></button>}
             </div>}
           </div>;
-        }) : <p className="category-filter-empty">没有匹配的工具</p>)}
+        }) : <p className="category-filter-empty">没有匹配的工具<button type="button" className="text-button" onClick={() => { setFilter(''); filterInput.current?.focus(); }}>清除筛选</button></p>)}
       </nav>
       <footer className="category-panel-footer">{narrow ? `选择${shared ? '栏目' : '工具'}后返回工作区` : '↑ ↓ 选择 · Enter 打开 · Esc 关闭'}</footer>
     </section>}</MotionPresence>

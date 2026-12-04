@@ -4,10 +4,10 @@ export const themeStyles = [
     name: '默认主题',
     tag: '标准',
     description: '雾蓝底色、深灰蓝与清晰的选中态',
-    colors: ['#eef2f6', '#365fae', '#161d28'],
+    colors: ['#f3f5f7', '#20599a', '#161c24'],
     preview: {
-      light: { bg: '#eef2f6', surface: '#ffffff', accent: '#365fae', line: '#d1dce8', text: '#20334e' },
-      dark: { bg: '#161d28', surface: '#202a38', accent: '#b4caff', line: '#39475d', text: '#edf2fb' },
+      light: { bg: '#f3f5f7', surface: '#ffffff', accent: '#20599a', line: '#ccd4dc', text: '#192536' },
+      dark: { bg: '#161c24', surface: '#1e2733', accent: '#9cc7ff', line: '#455363', text: '#ecf1f6' },
     },
   },
   {

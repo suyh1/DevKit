@@ -14,6 +14,12 @@ describe('practical offline tools', () => {
     expect(await transform('yaml', encoded)).toBe(json);
     expect(await transform('yaml', '[1,true,"中文"]', { mode: 'json-yaml' })).toContain('中文');
   });
+  it('round-trips TOML on the main conversion control with exact large integers', async () => {
+    const yaml = await transform('yaml', '[app]\nid = 9007199254740993', { mode: 'toml-yaml' });
+    expect(yaml).toContain('9007199254740993');
+    expect(await transform('yaml', yaml, { mode: 'yaml-toml' })).toContain('9007199254740993');
+    await expect(transform('yaml', 'app: null', { mode: 'yaml-toml' })).rejects.toThrow('null');
+  });
   it('rejects duplicate keys, non-JSON values, cycles, aliases and excessive depth', async () => {
     for (const yaml of ['a: 1\na: 2', 'a: .inf', 'a: .nan', 'a: !unknown value', '1: value', '&a [*a]', 'a: 1\n---\nb: 2', ' '.repeat(0)]) {
       await expect(transform('yaml', yaml)).rejects.toThrow();

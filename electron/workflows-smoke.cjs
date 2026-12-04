@@ -24,8 +24,9 @@ module.exports = async function workflowsSmoke(window, output) {
   window.setMinimumSize(360, 600);
   window.setSize(1440, 1000);
   const { catalog, openTool } = require('./navigation-helpers.cjs')(window);
-  const names = (await catalog()).map(tool => tool.name);
-  assert.equal(names.length, 95);
+  const registry = await catalog();
+  const names = registry.map(tool => tool.name);
+  assert.equal(names.length, 108);
   const report = [];
   const audit = require('./interaction-audit-smoke.cjs')(window, output);
   for (const name of names) {
@@ -162,7 +163,7 @@ module.exports = async function workflowsSmoke(window, output) {
       assert.equal(await js(`!!document.querySelector('${pane} .color-formats button')`), false);
       assert.equal(await js(`!!document.querySelector('${pane} .color-export button')`), false);
       await fill(primary, original);
-      report.push({ name, workflow: 'color', status: 'verified', interaction: { inputPreserved: true, actualCopyOrContrast: true, invalidatedResults: true, imagePixel: name === '取色器' } });
+      report.push({ name, id: registry.find(tool => tool.name === name).id, workflow: 'color', status: 'verified', interaction: { inputPreserved: true, actualCopyOrContrast: true, invalidatedResults: true, imagePixel: name === '取色器' } });
     }
     await js('document.querySelector(".task-tab.selected .tab-close").click()');
     await wait('document.querySelectorAll(".task-tab").length === 0');
@@ -170,5 +171,5 @@ module.exports = async function workflowsSmoke(window, output) {
   await js("document.documentElement.dataset.theme = 'light'");
   window.setSize(...size); window.setMinimumSize(...minimum);
   await fs.writeFile(path.join(output, 'workflow-report.json'), JSON.stringify(report, null, 2));
-  console.log('All 95 tool UIs checked.');
+  console.log(`All ${report.length} tool UIs checked.`);
 };

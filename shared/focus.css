@@ -36,3 +36,19 @@
     --field-mark: none;
   }
 }
+
+@media (pointer: coarse) {
+  :is(.workspace, .portal-page, .collab-page, .workspace-portal, dialog) :is(.icon-button, .secondary-button, .run-button, .text-button, .segmented-control button) {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root { --glass: var(--surface); }
+  .sidebar, .floating-navbar, .action-popover, .category-panel { backdrop-filter: none; background: var(--surface); }
+  .home-launch::before, .smart-open::after { display: none; }
+}
+@media (forced-colors: active) {
+  :focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+  [aria-current=page], [aria-selected=true], [aria-pressed=true] { border-color: Highlight; }
+}

@@ -336,6 +336,7 @@ function documentRules(text: string, lines: string[], r: Rules) {
   }
   const regex = /^\/([^\r\n]+)\/([dgimsuy]*)$/.exec(text);
   if (regex) tool('regex', '带入正则表达式，填写测试文本', { pattern: regex[1], flags: regex[2] }, '');
+  if (/^\s*\[[\w.-]+\]\s*\r?\n[ \t]*[\w.-]+\s*=/.test(text)) tool('yaml', '将 TOML 配置转为 YAML', { mode: 'toml-yaml' });
   if (/^(?:[\w.-]+:(?:[ \t]|$)|- \S)/m.test(text)) tool('yaml', '将 YAML 转为 JSON', { mode: 'yaml-json' });
 
   if (lines.length > 1) {

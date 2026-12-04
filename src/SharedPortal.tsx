@@ -323,6 +323,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   }
   function navigate(next: Page, push = true) {
     setDrawerOpen(false);
+    if (drawerOpen) requestAnimationFrame(() => content.current?.focus({ preventScroll: true }));
     if (content.current) positions.current[page] = content.current.scrollTop;
     if (push && location.hash !== workspaceHash(next)) location.hash = workspaceHash(next);
     setPage(next);
@@ -549,7 +550,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
         <label htmlFor="visitor-login-password">访问口令</label>
         <div className="portal-login-secret">
           <TextInput id="visitor-login-password" type={showPassword ? "text" : "password"} autoComplete="current-password"
-            required value={password} onChange={event => setPassword(event.target.value)} />
+            aria-describedby={message ? "portal-login-error" : undefined} required value={password} onChange={event => setPassword(event.target.value)} />
           <button type="button" aria-label="显示口令" aria-pressed={showPassword}
             title={showPassword ? "隐藏口令" : "显示口令"} onClick={() => setShowPassword(!showPassword)}>
             {showPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
@@ -560,7 +561,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
         {busy ? "正在连接…" : "登录"}
       </button>
       {message && (
-        <p role="alert" className="pc-error">
+        <p role="alert" id="portal-login-error" className="pc-error">
           {message}
         </p>
       )}
@@ -642,7 +643,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
             setPinned(mergedPinned);
           }} />}
       </>}
-      <div key={workspaceEpoch} data-page={page} className={`portal-content ${session?.authenticated && page === 'projects' ? 'portal-projects-content' : ''}`} ref={attachContent}>
+      <div key={workspaceEpoch} tabIndex={-1} data-page={page} className={`portal-content ${session?.authenticated && page === 'projects' ? 'portal-projects-content' : ''}`} ref={attachContent}>
         {!session?.authenticated ? (
           <section className="portal-login" aria-labelledby="portal-login-title">
             <div className="portal-login-host">
@@ -703,7 +704,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
             )}
             {available.length === 0 && (
               <section className="portal-empty">
-                <h1>尚无可访问的服务</h1>
+                <h1>当前访客无可访问栏目</h1>
                 <p>请联系主机管理者检查服务开放设置。</p>
               </section>
             )}
@@ -878,7 +879,7 @@ function PortalNavigation({ modules, page, navigate, pinned, recent, view, onVie
         </div>
       </div>
     )}
-    {!visible.length ? <p className="category-filter-empty">没有匹配的共享栏目</p>
+    {!visible.length ? <p className="category-filter-empty">没有匹配的共享栏目{filter && <button type="button" className="text-button" onClick={() => setFilter('')}>清除筛选</button>}</p>
       : (view === 'grouped' && !q && modules.length >= 6) ? (
         sharedModuleGroups.map(group => {
           const items = visible.filter(m => (group.ids as readonly string[]).includes(m.id));

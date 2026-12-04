@@ -1,6 +1,6 @@
-import { TextInput } from './TextControl';
+import { TextArea, TextInput } from './TextControl';
 import { mapAnalysis } from './analysis/catalog';
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import SegmentedControl from './SegmentedControl';
 import NumberStepper from './NumberStepper';
 import { ShieldCheck } from 'lucide-react';
@@ -43,7 +43,7 @@ const fields: Partial<Record<ToolId, Field[]>> = {
     { key: 'to', label: '输出单位', entries: [['rem', 'rem'], ['px', 'px'], ['em', 'em'], ['vw', 'vw']] },
     { key: 'base', label: '字体基准 px', placeholder: '16' }, { key: 'viewport', label: '视口宽度 px', placeholder: '1440' },
   ],
-  yaml: [{ key: 'mode', label: '转换方向', entries: [['yaml-json', 'YAML → JSON'], ['json-yaml', 'JSON → YAML']] }],
+  yaml: [{ key: 'mode', label: '转换方向', entries: [['yaml-json', 'YAML → JSON'], ['json-yaml', 'JSON → YAML'], ['yaml-toml', 'YAML → TOML'], ['toml-yaml', 'TOML → YAML']] }],
   'csv-json': [
     { key: 'delimiter', label: '分隔符', entries: [['comma', '逗号 CSV'], ['tab', '制表符 TSV']] },
     { key: 'headers', label: '首行', entries: [['first', '作为表头'], ['none', '无表头（数组）']] },
@@ -74,8 +74,31 @@ const fields: Partial<Record<ToolId, Field[]>> = {
   regex: [{ key: 'mode', label: '处理方式', entries: [['match', '匹配'], ['replace', '替换']] }, { key: 'pattern', label: '表达式', placeholder: '输入 JavaScript 正则' }, { key: 'flags', label: '标志', placeholder: 'gim' }],
 };
 
-export default function ToolOptions({ toolId, options, busy, onChange }: { toolId: ToolId; options: Options; busy: boolean; onChange: (key: string, value: string) => void }) {
+// Place options beside the document they describe. Modes that switch the layout stay accessible in the toolbar.
+const inputFields: Partial<Record<ToolId, string[]>> = {
+  xml: ['mode', 'indent'],
+  'cookie-context': ['origin', 'page'], 'spring-config': ['env'], 'http-cache': ['received', 'at'],
+  'csv-json': ['delimiter', 'headers', 'types'], 'code-format': ['language'], sql: ['dialect'],
+  'type-json': ['language', 'rootName'], 'json-code': ['language', 'rootName'],
+  'ast-search': ['pattern'], 'route-match': ['mode'], 'coord-convert': ['from', 'order'],
+  'sql-dialect': ['source'], radix: ['from'], 'log-analyze': ['format'], semver: ['range'],
+};
+const outputFields: Partial<Record<ToolId, string[]>> = {
+  'cookie-context': ['url', 'method', 'context'], 'http-cache': ['cache'],
+  'http-code': ['style'], 'sql-dialect': ['targetDialect'], 'json-csv': ['delimiter', 'excelSafe'],
+  'coord-convert': ['to', 'format'], 'bundle-size': ['mode'], 'cpu-profile': ['mode'],
+  'har-waterfall': ['sort'], 'type-json': ['arrayLength', 'optional'], radix: ['to'],
+  'hmac': ['algorithm', 'format'], 'rrule': ['zone', 'count'],
+};
+export function hasPanelOptions(id: ToolId, area: 'input' | 'output') {
+  return !!(area === 'input' ? inputFields : outputFields)[id];
+}
+export default function ToolOptions({ toolId, options, busy, onChange, area = 'all' }: {
+  toolId: ToolId; options: Options; busy: boolean; onChange: (key: string, value: string) => void;
+  area?: 'all' | 'input' | 'output' | 'toolbar';
+}) {
   const zoneList = useId();
+  const [showSecret, setShowSecret] = useState(false);
   const visibleFields: Field[] = [...(fields[toolId] ?? []), ...(toolId === 'regex' && options.mode === 'replace' ? [{ key: 'replacement', label: '替换模板', placeholder: '留空删除匹配文本' }] : []), ...(toolId === 'ulid' && options.mode !== 'parse' ? [{ key: 'timestamp', label: '毫秒时间戳', placeholder: '留空使用当前时间' } as Field] : []), ...(toolId === 'json-code' ? options.language === 'java' ? [
     { key: 'javaStyle', label: '生成风格', entries: [['pojo', 'POJO'], ['record', 'Record (Java 16+)']] } as Field,
     { key: 'annotations', label: '字段映射', entries: [['none', '无依赖'], ['jackson', 'Jackson 注解']] } as Field,
@@ -85,7 +108,31 @@ export default function ToolOptions({ toolId, options, busy, onChange }: { toolI
   ] : toolId === 'type-json' && options.language !== 'java' ? [{ key: 'optional', label: '可选字段', entries: [['include', '包含示例'], ['exclude', '忽略']] } as Field] : [])];
   const showIndent = toolId !== 'json' || !['stringify', 'compact'].includes(options.mode);
   const notice = toolId === 'type-json' ? '生成示例值 · 不执行源码或还原真实数据' : toolId === 'hmac' ? '密钥仅在内存，默认不保存工作区' : toolId === 'http-code' ? '只生成代码，不发送请求' : toolId === 'cron' ? 'UTC · 五字段 Unix Cron' : toolId === 'jwt' ? '仅解码，不验证签名或可信性' : toolId === 'url-inspect' ? '保留重复参数，不访问地址' : toolId === 'uuid' ? '安全随机 UUID v4 · 最多 1,000 个' : '';
-  return <div className="options">{visibleFields.filter(field => field.key !== 'blank' || options.mode !== 'lines').filter(field => showIndent || field.key !== 'indent').filter(field => toolId !== 'diff' || (!['arrayKey', 'ignorePaths'].includes(field.key) || options.mode === 'json') && (field.key !== 'ignoreWhitespace' || options.mode !== 'json')).map(field => {
+  const applicable = visibleFields.filter(field => {
+    const location = inputFields[toolId]?.includes(field.key) ? 'input' :
+      outputFields[toolId]?.includes(field.key) ? 'output' : 'toolbar';
+    if (area !== 'all' && area !== location) return false;
+    if (toolId === 'css-unit' && field.key === 'viewport') return [options.from, options.to].includes('vw');
+    if (toolId === 'css-unit' && field.key === 'base') return [options.from, options.to].some(unit => unit === 'em' || unit === 'rem');
+    if (toolId === 'cors-csp' && ['resource', 'testUrl'].includes(field.key)) return options.mode === 'csp';
+    if (toolId === 'cors-csp' && ['method', 'reqHeaders', 'credentials'].includes(field.key)) return options.mode === 'cors';
+    if (toolId === 'pivot' && field.key === 'value') return options.aggregate !== 'count';
+    if (toolId === 'otp-debug' && field.key === 'counter') return options.mode === 'hotp';
+    if (toolId === 'otp-debug' && ['period', 'timestamp'].includes(field.key)) return options.mode !== 'hotp';
+    if (toolId === 'snowflake' && ['epoch', 'dcBits', 'workerBits', 'seqBits'].includes(field.key)) return options.preset === 'custom';
+    if (toolId === 'snowflake' && ['datacenter', 'worker'].includes(field.key)) return options.mode === 'generate';
+    return true;
+  });
+  return <div className="options">{applicable.filter(field => field.key !== 'blank' || options.mode !== 'lines').filter(field => showIndent || field.key !== 'indent').filter(field => toolId !== 'diff' || (!['arrayKey', 'ignorePaths'].includes(field.key) || options.mode === 'json') && (field.key !== 'ignoreWhitespace' || options.mode !== 'json')).map(field => {
+    if (toolId === 'spring-config' && field.key === 'env') return <label key={field.key} className="option field-env">
+      <span>环境变量覆盖</span><TextArea rows={2} aria-label={field.label} value={options.env} disabled={busy}
+        onChange={e => onChange('env', e.target.value)} placeholder="每行一个 KEY=value" /></label>;
+    if (field.secret) return <div key={field.key} className={`option field-${field.key}`}>
+      <label htmlFor={zoneList + field.key}>{field.label}</label>
+      <TextInput id={zoneList + field.key} disabled={busy} type={showSecret ? 'text' : 'password'} autoComplete="off" spellCheck={false}
+        value={options[field.key]} placeholder={field.placeholder} onChange={event => onChange(field.key, event.target.value)} />
+      <button type="button" className="text-button" aria-pressed={showSecret} onClick={() => setShowSecret(!showSecret)}>{showSecret ? '隐藏密钥' : '显示密钥'}</button>
+    </div>;
     if (field.min !== undefined) return <NumberStepper key={field.key} className={`option field-${field.key}`}
       label={field.label} min={field.min} max={field.max} disabled={busy} value={options[field.key] ?? ''}
       onChange={value => onChange(field.key, value)} />;
@@ -98,7 +145,7 @@ export default function ToolOptions({ toolId, options, busy, onChange }: { toolI
       </div>;
     }
     return <label className={`option field-${field.key}`} key={field.key}><span>{field.label}</span>{field.entries ? <select disabled={busy} value={options[field.key]} onChange={event => onChange(field.key, event.target.value)}>{field.entries.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select> : <TextInput disabled={busy} type={field.secret ? 'password' : 'text'} autoComplete={field.secret ? 'off' : undefined} spellCheck={field.secret ? false : undefined} value={options[field.key]} placeholder={field.placeholder} onChange={event => onChange(field.key, event.target.value)} />}</label>;
-  })}{toolId === 'timestamp' && options.mode === 'batch' && <label className="option"><span>目标 IANA 时区</span><TextInput list={zoneList} disabled={busy} value={options.zone ?? 'UTC'} onChange={e => onChange('zone', e.target.value)} /><datalist id={zoneList}>{['UTC','Asia/Shanghai','Asia/Tokyo','Europe/London','Europe/Berlin','America/New_York','America/Los_Angeles'].map(zone => <option key={zone}>{zone}</option>)}</datalist></label>}{notice && <span className="toolbar-hint"><ShieldCheck size={14} />{notice}</span>}</div>;
+  })}{(area === 'all' || area === 'toolbar') && toolId === 'timestamp' && options.mode === 'batch' && <label className="option"><span>目标 IANA 时区</span><TextInput list={zoneList} disabled={busy} value={options.zone ?? 'UTC'} onChange={e => onChange('zone', e.target.value)} /><datalist id={zoneList}>{['UTC','Asia/Shanghai','Asia/Tokyo','Europe/London','Europe/Berlin','America/New_York','America/Los_Angeles'].map(zone => <option key={zone}>{zone}</option>)}</datalist></label>}{notice && (area === 'toolbar' || area === 'all') && <span className="toolbar-hint"><ShieldCheck size={14} />{notice}</span>}</div>;
 }
 
 

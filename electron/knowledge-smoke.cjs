@@ -60,11 +60,21 @@ module.exports = async function knowledgeSmoke(desktop, portal, wait, output) {
       await until('document.querySelector(".kb-header .run-button")?.disabled===false');
     }
     async function snapshot(name) {
-      await run('new Promise(resolve=>setTimeout(resolve,320))');
-      await fs.writeFile(
-        path.join(output, 'knowledge-' + (narrow ? 'narrow' : 'desktop') + '-' + name + '.png'),
-        (await wc.capturePage()).toPNG(),
-      );
+      const file = path.join(output, 'knowledge-' + (narrow ? 'narrow' : 'desktop') + '-' + name + '.png');
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (window.isMinimized()) window.restore();
+        window.show(); window.focus();
+        await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+        try {
+          const capture = await wc.capturePage();
+          assert.ok(!capture.isEmpty(), 'Empty knowledge capture: ' + name);
+          await fs.writeFile(file, capture.toPNG());
+          return;
+        } catch (error) {
+          if (attempt === 2 || !String(error).includes('UnknownVizError')) throw error;
+          await new Promise(resolve => setTimeout(resolve, 250));
+        }
+      }
     }
     async function viewMode(mode) {
       await click('.kb-writing-tools', mode);

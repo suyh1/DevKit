@@ -14,11 +14,13 @@ type CronJob = {
 };
 type RunRecord = { id: string; jobId: string; jobName: string; trigger: string; startedAt: string; status: string; exitCode: number | null; durationMs: number; output: string };
 
+const runStates: Record<string, string> = { idle: '尚未执行', running: '执行中', success: '成功', failed: '失败', timeout: '已超时' };
 const emptyJob = { id: '', name: '', schedule: '0 2 * * *', timezone: 'Asia/Shanghai', command: '', cwd: '', project: '', timeoutSec: 60, enabled: false };
 
 export default function CronJobsWorkspace({ active, canEdit = true, canControl = true }: { active: boolean; canEdit?: boolean; canControl?: boolean }) {
   const [tab, setTab] = useState<'jobs' | 'history'>('jobs');
   const [jobs, setJobs] = useState<CronJob[]>([]);
+  const [historyOrder, setHistoryOrder] = useState('time');
   const [history, setHistory] = useState<RunRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -112,16 +114,17 @@ export default function CronJobsWorkspace({ active, canEdit = true, canControl =
                     <tr key={job.id}>
                       <td><strong>{job.name}</strong>{job.project && <div><span className="ops-badge">{job.project}</span></div>}</td>
                       <td><code>{job.schedule}</code>{job.timezone && <div><small style={{ color: 'var(--muted)' }}>{job.timezone}</small></div>}</td>
-                      <td><code>{job.command.slice(0, 64)}</code></td>
+                      <td>{job.command.length > 64 ? <details><summary><code>{job.command.slice(0, 64)}…</code></summary>
+                        <pre className="ops-pre">{job.command}</pre></details> : <code>{job.command}</code>}</td>
                       <td>
                         <span className="ops-badge" data-tone={job.enabled ? 'ok' : undefined}>{job.enabled ? '调度中' : '已暂停'}</span>{' '}
-                        {job.lastStatus !== 'idle' && <span className="ops-badge" data-tone={job.lastStatus === 'success' ? 'ok' : 'danger'}>{job.lastStatus}</span>}
+                        <span className="ops-badge" data-tone={job.running ? 'accent' : job.lastStatus === 'success' ? 'ok' : job.lastStatus === 'idle' ? undefined : 'danger'}>{job.running ? '执行中' : runStates[job.lastStatus] || job.lastStatus}</span>
                       </td>
                       <td><small>{job.nextRunAt ? new Date(job.nextRunAt).toLocaleString('zh-CN', { hour12: false }) : '-'}</small></td>
                       <td>
                         <div className="ops-row-actions">
                           {canControl && <button className="text-button" disabled={busy} onClick={() => void toggleJob(job.id)}><Power size={13} />{job.enabled ? '暂停' : '启用'}</button>}
-                          {canControl && <button className="text-button" disabled={busy || job.running} onClick={() => void runNow(job.id)}><Play size={13} />立即执行</button>}
+                          {canControl && <button className="text-button" disabled={busy || job.running} aria-label={'立即执行「' + job.name + '」'} onClick={() => void runNow(job.id)}><Play size={13} />立即执行</button>}
                           <button className="text-button" onClick={() => void opsRequest<Record<string, string>>('cron-jobs', 'snippet', { id: job.id }).then(setSnippets)}><Code2 size={13} />系统片段</button>
                           {canEdit && <button className="text-button" onClick={() => { setEditing({ ...job }); setPreviewRuns([]); }}>编辑</button>}
                           {canEdit && <button className="text-button" onClick={() => void opsRequest<{ jobs: CronJob[]; history: RunRecord[] }>('cron-jobs', 'remove', { id: job.id }).then((r) => { setJobs(r.jobs); setHistory(r.history); })}><Trash2 size={13} />删除</button>}
@@ -136,15 +139,24 @@ export default function CronJobsWorkspace({ active, canEdit = true, canControl =
         </div>
       ) : (
         <div className="ops-card">
+          {history.length > 0 && <label className="ops-toolbar">运行记录 · {history.length} 条
+            <select aria-label="运行记录排序" value={historyOrder} onChange={e => setHistoryOrder(e.target.value)}>
+              <option value="time">最近开始</option><option value="status">按执行结果</option><option value="duration">耗时最长</option>
+            </select></label>}
           {history.length ? (
             <div className="ops-list">
-              {history.map((rec) => (
+              {[...history].sort((a, b) => {
+                const newest = b.startedAt.localeCompare(a.startedAt);
+                if (historyOrder === 'duration') return b.durationMs - a.durationMs || newest;
+                if (historyOrder === 'status') return a.status.localeCompare(b.status) || newest;
+                return newest;
+              }).map((rec) => (
                 <details key={rec.id} className="ops-list-item">
                   <summary style={{ cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                     <span><strong>{rec.jobName}</strong> · <small>{new Date(rec.startedAt).toLocaleString('zh-CN', { hour12: false })}</small></span>
                     <span className="ops-row-actions">
                       <span className="ops-badge">{rec.trigger === 'manual' ? '手动' : '定时'}</span>
-                      <span className="ops-badge" data-tone={rec.status === 'success' ? 'ok' : rec.status === 'running' ? 'accent' : 'danger'}>{rec.status} ({rec.durationMs}ms, exit {rec.exitCode ?? '-'})</span>
+                      <span className="ops-badge" data-tone={rec.status === 'success' ? 'ok' : rec.status === 'running' ? 'accent' : 'danger'}>{runStates[rec.status] || rec.status} · {rec.durationMs} ms · 退出码 {rec.exitCode ?? '待返回'}</span>
                     </span>
                   </summary>
                   <pre className="ops-pre" style={{ marginTop: 8 }}>{rec.output || '(无输出)'}</pre>

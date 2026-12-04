@@ -48,12 +48,19 @@ module.exports = async function httpSmoke(window, output) {
     await js('new Promise(resolve=>requestAnimationFrame(resolve))');
   };
   const edit = async (selector, text) => {
-    await wait(`!!document.querySelector(${JSON.stringify(selector)})`);
-    await js(`document.querySelector(${JSON.stringify(selector)}).focus()`);
+    window.show(); window.focus(); window.webContents.focus();
+    const element = `document.querySelector(${JSON.stringify(selector)})`;
+    if (selector.includes('.request-json') && !await js(element + '?.checkVisibility()')) {
+      await js(`[...document.querySelectorAll('.http-request .request-input-tabs button')].find(button => button.textContent.includes('配置 JSON')).click()`);
+    }
+    await wait(element + '?.checkVisibility()');
+    await js(element + '.scrollIntoView({block:"nearest"});' + element + '.focus()');
+    await wait('document.activeElement === ' + element);
     window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'A', modifiers: ['control'] });
     window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'A', modifiers: ['control'] });
+    await wait(`getSelection().toString().replace(/[\\r\\n]/g, '') === ${element}.textContent.replace(/[\\r\\n]/g, '')`);
     await window.webContents.insertText(text);
-    await js('new Promise(resolve=>requestAnimationFrame(resolve))');
+    await wait(`${element}.textContent.replace(/[\\r\\n]/g, '') === ${JSON.stringify(text.replace(/[\r\n]/g, ''))}`);
   };
   const requests = [], requestBodies = [];
   const server = http.createServer(async (req, res) => {

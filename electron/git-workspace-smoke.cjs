@@ -198,6 +198,9 @@ module.exports = async function gitSmoke(window, installation, output) {
     await assert.rejects(fs.stat(path.join(repo, 'discard-b.txt')), { code: 'ENOENT' });
     await filterFiles('one.txt');
     await click(desktop, '[aria-label="全选本页未暂存文件"]');
+    await filterFiles('no-such-smoke-file');
+    await wait(desktop, `[...document.querySelectorAll('.git-file-group h4')].some(h => h.textContent.includes('匹配 0 · 已选 1'))`);
+    await filterFiles('one.txt');
     await chooseText(desktop, '暂存所选（1）');
     await wait(desktop, 'document.querySelector(\'.git-file-row [aria-label="取消暂存 one.txt"]\')');
     assert.equal(git('diff', '--cached', '--name-only').toString().trim(), 'one.txt');
@@ -362,7 +365,7 @@ module.exports = async function gitSmoke(window, installation, output) {
     await chooseText(web, '工作区');
     for (const execute of [desktop, web]) {
       await click(execute, '[aria-label="刷新仓库"]');
-      await wait(execute, 'document.querySelector(\'.git-file-group[aria-label="已暂存"] h4 small\')?.textContent === "1000"');
+      await wait(execute, 'document.querySelector(\'.git-file-group[aria-label="已暂存"] h4 small\')?.textContent === "本页 50 · 共 1000 · 已选 0"');
       await wait(execute, 'document.querySelector(".git-diff")?.textContent.includes("long diff")');
       const metrics = await execute(`(() => {
         const box = selector => document.querySelector(selector).getBoundingClientRect();

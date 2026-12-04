@@ -383,9 +383,10 @@ function Changes({
           )}
         </header>
         <div className="git-file-groups">
-          {groups.map(({ staged, visible }) => (
+          {groups.map(({ staged, visible, all }) => (
             <GitFileGroup
-              key={JSON.stringify([staged, query])}
+              key={String(staged)}
+              allFiles={all}
               files={visible}
               filtered={!!query}
               staged={staged}

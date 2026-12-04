@@ -42,23 +42,28 @@ async function formatCode(input: string, options: Options) {
   if (!plugins) throw new Error('请选择支持的代码语言。');
   return prettier.format(input, { parser: language, plugins, tabWidth: options.indent === '4' ? 4 : 2, singleQuote: options.quotes !== 'double', printWidth: 100, embeddedLanguageFormatting: 'off' });
 }
-function selectJson(input: string, path: string): string {
+export function selectJsonMatches(input: string, path: string) {
   if (!path.startsWith('$') || path.length > 2000) throw new Error('路径必须从 $ 开始，且不超过 2,000 字符。');
-  let nodes = [jsonTree(input)], position = 1;
+  let nodes = [{ node: jsonTree(input), path: '$' }], position = 1;
   while (position < path.length) {
     const match = /^(?:\.([A-Za-z_$][\w$]*)|\[(0|[1-9]\d*|\*|"(?:\\.|[^"\\])*")\])/.exec(path.slice(position));
     if (!match) throw new Error(`不支持的路径语法：${path.slice(position)}。支持 .field、[0]、["key"]、[*]。`);
     position += match[0].length;
     const token = match[1] ?? match[2];
-    nodes = nodes.flatMap(node => {
-      if (token === '*' && !match[1]) return node.children.map(child => child.node);
+    nodes = nodes.flatMap(({ node, path: parent }) => {
+      const location = (child: JsonNode['children'][number]) => ({ node: child.node, path: parent + '[' + (node.kind === 'array' ? child.key : JSON.stringify(child.key)) + ']' });
+      if (token === '*' && !match[1]) return node.children.map(location);
       const key = match[1] ?? (token.startsWith('"') ? JSON.parse(token) as string : token);
       if (node.kind === 'value' || (node.kind === 'array' && (match[1] || token.startsWith('"')))) return [];
       if (!match[1] && /^\d/.test(token) && node.kind !== 'array') return [];
-      return node.children.filter(child => child.key === key).map(child => child.node);
+      return node.children.filter(child => child.key === key).map(location);
     });
   }
-  return `[${nodes.length ? '\n' + nodes.map(node => node.raw).join(',\n') + '\n' : ''}]`;
+  return nodes;
+}
+function selectJson(input: string, path: string): string {
+  const nodes = selectJsonMatches(input, path);
+  return `[${nodes.length ? '\n' + nodes.map(({ node }) => node.raw).join(',\n') + '\n' : ''}]`;
 }
 type Schema = { type?: string; properties?: Record<string, Schema>; required?: string[]; items?: Schema; anyOf?: Schema[] };
 function inferSchema(nodes: JsonNode[], depth = 0): Schema {

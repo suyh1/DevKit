@@ -1,3 +1,4 @@
+import { useDirectoryDetail } from './useDirectoryDetail';
 import { useCallback, useEffect, useState } from 'react';
 import { Copy, Database, FolderOpen, Play, Plus, RefreshCw, Save, Search, Trash2, Zap } from 'lucide-react';
 import SegmentedControl from './SegmentedControl';
@@ -27,6 +28,7 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
 }) {
   const [connections, setConnections] = useState<Connection[]>([]);
   const [savedQueries, setSavedQueries] = useState<SavedQuery[]>([]);
+  const directory = useDirectoryDetail('连接列表');
   const [selectedId, setSelectedId] = useState('');
   const [tab, setTab] = useState<'browse' | 'query'>('browse');
   const [loading, setLoading] = useState(true);
@@ -162,7 +164,7 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
       {error && <div className="ops-banner-note" data-tone="error" role="alert">{error}</div>}
       {notice && <div className="ops-banner-note" role="status">{notice}</div>}
 
-      <div className="ops-split">
+      <div className="ops-split" {...directory.split}>
         <aside className="ops-card">
           <div className="ops-search">
             <Search size={14} />
@@ -171,7 +173,8 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
           {loading ? <Skeleton kind="list" label="加载数据库连接" /> : visibleConnections.length ? (
             <div className="ops-list">
               {visibleConnections.map((c) => (
-                <button key={c.id} className="ops-list-item" aria-current={c.id === selectedId} onClick={() => {
+                <button key={c.id} className="ops-list-item" aria-current={c.id === selectedId} disabled={busy} onClick={(e) => {
+                  directory.open(e.currentTarget);
                   setSelectedId(c.id); setSchema(null); setRedisItem(null); setQueryResult(null);
                   setSql(c.engine === 'redis' ? 'INFO server' : 'SELECT 1;');
                 }}>
@@ -187,22 +190,27 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
                 </button>
               ))}
             </div>
-          ) : <div className="ops-empty">暂无连接档案，点击右上角「新增连接」开始。</div>}
+          ) : <div className="ops-empty">{filter.trim() ? <>没有匹配的连接档案。<button type="button" className="text-button" onClick={() => setFilter('')}>清除筛选</button></> : '暂无连接档案，点击右上角「新增连接」开始。'}</div>}
 
           {savedQueries.length > 0 && (
             <>
               <strong style={{ fontSize: 12, color: 'var(--muted)' }}>已收藏查询 ({savedQueries.length})</strong>
               <div className="ops-list" style={{ maxHeight: 180 }}>
                 {savedQueries.map((q) => (
-                  <div key={q.id} className="ops-list-item" onClick={() => { setSql(q.sql); setTab('query'); }}>
+                  <div key={q.id} className="ops-list-item">
                     <div className="ops-list-item-head">
-                      <strong>{q.title}</strong>
+                      <button type="button" className="text-button" disabled={busy || !(q.connectionId ? connections.some(c => c.id === q.connectionId) : current)} onClick={(e) => {
+                        directory.open(e.currentTarget);
+                        setSelectedId(q.connectionId || selectedId);
+                        setSchema(null); setRedisItem(null); setQueryResult(null); setPage(1);
+                        setSql(q.sql); setTab('query');
+                      }}>{q.title}</button>
                       {canEdit && <button type="button" className="icon-button" aria-label="删除收藏" onClick={(e) => {
                         e.stopPropagation();
                         void opsRequest<{ savedQueries: SavedQuery[] }>('db-workbench', 'remove-query', { id: q.id }).then((r) => setSavedQueries(r.savedQueries));
                       }}><Trash2 size={13} /></button>}
                     </div>
-                    <small>{q.sql.slice(0, 60)}</small>
+                    <small>{q.connectionId ? connections.find((c) => c.id === q.connectionId)?.name || '原连接已移除' : '未绑定连接 · ' + (current?.name || '请先选择连接')} · {q.sql.slice(0, 60)}</small>
                   </div>
                 ))}
               </div>
@@ -211,6 +219,7 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
         </aside>
 
         <div className="ops-card">
+            {directory.back}
           {!current ? <div className="ops-empty">请在左侧选择一个数据库连接档案。</div> : (
             <>
               <div className="ops-toolbar">
