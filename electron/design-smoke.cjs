@@ -190,10 +190,11 @@ module.exports = async function designSmoke(window, output) {
     window.webContents.setZoomFactor(1);
     await settle();
   }
-  await js('document.querySelector(".top-search").click()');
+  const expectsCapsule = await js('!matchMedia("(prefers-reduced-motion: reduce)").matches && document.documentElement.dataset.displayMode !== "performance"');
+  await js('document.querySelector(".top-search").focus();document.querySelector(".top-search").click()');
   await wait('!!document.querySelector(".command-dialog[open] input")');
   assert.equal(await js('document.activeElement.matches(".command-dialog input")'), true);
-  assert.equal(await js('document.querySelector(".command-dialog").hasAttribute("data-capsule")'), true);
+  assert.equal(await js('document.querySelector(".command-dialog").hasAttribute("data-capsule")'), expectsCapsule);
   window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
   window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
   await wait('!document.querySelector(".command-dialog[open]")');

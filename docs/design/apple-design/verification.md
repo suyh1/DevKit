@@ -256,7 +256,7 @@ GitHub Actions 的手动完整回归为四个桌面目标分别保存共享栏�
 
 初次完整回归时，macOS 进程管理器未能核实部分服务的 PID 身份。经批准扩展修复后，Apple Silicon 在 `ea5a6ca` 上重新执行并通过真实 Java 服务启动、停止和重开，共享控制台，独立监督进程，以及可执行程序和 npm 进程树四组检查。系统参数中空格、空参数和中文均保持边界，同一秒内启动的不同进程也能区分。该次回归已完成 macOS 镜像校验。[Apple Silicon 实机日志](https://github.com/suyh1/DevKit/actions/runs/47383359511/job/145217476370)
 
-macOS 的服务身份用例纳入[独立无窗口回归](../../../.github/workflows/macos-service-identity.yml)，调整相关代码时自动执行。
+macOS 的服务身份用例纳入[独立无窗口回归](../../../.github/workflows/macos-service-identity.yml)，调整相关代码时自动执行。最终复测共 32 项，其中 29 项通过、3 项按平台跳过；另核实服务进程离开原进程组后会被排除。[针对进程组与身份的复测结果](https://github.com/suyh1/DevKit/actions/runs/47384421778)
 
 ## 验收边界
 
