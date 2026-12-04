@@ -245,4 +245,6 @@ GitHub Actions 的手动完整回归为四个桌面目标分别保存共享栏�
 
 ## 验收边界
 
+macOS 验证本机客户端和页面窗口。回环部署测试需要执行 Windows PE 或 Linux ELF 目标程序，由对应系统的运行器验证。
+
 真实屏幕阅读器、移动设备软键盘和不同桌面系统的窗口管理行为需要在对应设备验证。Windows 的截图与 Electron 的键盘断言不能代替 NVDA、VoiceOver 或 Orca 的朗读检查。

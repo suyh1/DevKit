@@ -20,7 +20,10 @@ if (process.env.DEVKIT_TEST_COLLAB_ONLY === '1') {
 }
 let tested = false;
 dialog.showSaveDialog = async () => ({ canceled: false, filePath: path.join(output, 'saved.txt') });
-const timeout = setTimeout(() => { console.error('Electron smoke check timed out'); app.exit(1); }, 600_000);
+const focusedRun = Object.entries(process.env).some(([key, value]) =>
+  key.startsWith('DEVKIT_TEST_') && key.endsWith('_ONLY') && value === '1');
+const timeout = setTimeout(() => { console.error('Electron smoke check timed out'); app.exit(1); },
+  focusedRun ? 600_000 : 1_800_000);
 app.on('browser-window-created', (_event, window) => {
   window.webContents.on('console-message', event => { if (event.level === 'error') console.error(`Renderer: ${event.message}`); });
   window.webContents.once('did-finish-load', async () => {

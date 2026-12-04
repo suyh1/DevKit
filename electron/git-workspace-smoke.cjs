@@ -260,7 +260,7 @@ module.exports = async function gitSmoke(window, installation, output) {
     services.git.enabled = true;
     const start = await desktop(
       'window.devkitProjects.request("start",' +
-        JSON.stringify({ host: '127.0.0.1', port, password: 'git-smoke-only', services }) +
+        JSON.stringify({ host: '127.0.0.1', port, password: 'git-smoke-only', services, visitors: [{ name: '审阅访客', password: 'review-only-test', services }] }) +
         ')',
     );
     assert.equal(start.error, undefined);
@@ -305,7 +305,7 @@ module.exports = async function gitSmoke(window, installation, output) {
     await desktop('document.querySelector(' + JSON.stringify(grants) + ').focus()');
     await click(desktop, grants);
     await wait(desktop, 'document.querySelector(".git-grants-dialog:modal")');
-    await wait(desktop, 'document.querySelector(".git-grants-dialog")?.innerText.includes("在局域网共享设置中")');
+    await wait(desktop, 'document.querySelector(".git-visitor-policy")?.innerText.includes("生效权限 · 仅提交历史")');
     await desktop('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
     await desktop('Promise.allSettled(document.querySelector(".git-grants-dialog").getAnimations({subtree:true}).map(animation => animation.finished)).then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))');
     await fs.writeFile(path.join(output, 'git-repository-permissions.png'), (await window.webContents.capturePage()).toPNG());
@@ -319,6 +319,9 @@ module.exports = async function gitSmoke(window, installation, output) {
     await desktop(
       '(()=>{const field=document.querySelector("select[aria-label=默认仓库权限]");field.value="collaborate";field.dispatchEvent(new Event("change",{bubbles:true}));})()',
     );
+    await wait(desktop, 'document.querySelector(".git-visitor-policy")?.innerText.includes("查看历史、工作区和贮藏")');
+    await desktop('(()=>{const field=document.querySelector(".git-visitor-policy select");field.value="none";field.dispatchEvent(new Event("change",{bubbles:true}));})()');
+    await wait(desktop, 'document.querySelector(".git-visitor-policy")?.innerText.includes("生效权限 · 不可访问")');
     await chooseText(desktop, '保存仓库权限');
     await wait(desktop, 'document.body.innerText.includes("仓库授权已保存")');
     services.git.edit = true;

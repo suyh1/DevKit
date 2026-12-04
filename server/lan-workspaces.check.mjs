@@ -519,7 +519,11 @@ test('shared host editing and SSH/SFTP use write-only credentials and private se
   assert.deepEqual((await data('list')).hosts, []);
 });
 
-test('SSH verifies host identity, runs a PTY, and deploys portable Node through SFTP and SSH exec', { timeout: process.platform === 'win32' ? 360_000 : 150_000 }, async t => {
+test('SSH verifies host identity, runs a PTY, and deploys portable Node through SFTP and SSH exec', {
+  // The remote fixture executes the deployed PE or ELF binary on this runner.
+  skip: process.platform === 'darwin' && 'Loopback target deployment requires Windows or Linux',
+  timeout: process.platform === 'win32' ? 360_000 : 150_000,
+}, async t => {
   const folder = await mkdtemp(path.join(tmpdir(), 'devkit-lan-ssh-'));
   const lan = await createLanWorkspaces(path.join(folder, 'coordinator'));
   const clients = new Set(), processes = new Set();
@@ -622,7 +626,7 @@ test('SSH verifies host identity, runs a PTY, and deploys portable Node through 
   const diagnosis = await lan.hostRequest('diagnose', { id });
   assert.deepEqual(diagnosis.checks.map(item => [item.name, item.state]), [
     ['地址解析', 'pass'], ['TCP 端口', 'pass'], ['SSH 主机指纹', 'pass'], ['SSH 登录', 'pass'], ['部署通道', 'pass'], ['远程运行时', 'pass'], ['Java', 'pass'], ['Nginx', 'fail'],
-  ]);
+  ], JSON.stringify(diagnosis.checks));
   assert.match(diagnosis.checks[5].detail, new RegExp(`${process.platform}-${process.arch}`));
   const shell = await lan.hostRequest('terminal-open', { id, cols: 80, rows: 24 });
   await lan.hostRequest('terminal-resize', { id: shell.id, cols: 100, rows: 33 });

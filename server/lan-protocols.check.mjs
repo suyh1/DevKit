@@ -55,11 +55,15 @@ test('VNC remembers passwords per endpoint across restarts and protects newer cr
 
 test('Telnet negotiates interrupted IAC sequences, resizes and writes configured line endings', async t => {
   const { lan } = await setup(t);
-  let peer;
+  const accepted = Promise.withResolvers();
   const received = [];
-  const port = await listen(t, socket => { peer = socket; socket.on('data', data => received.push(data)); });
+  const port = await listen(t, socket => {
+    socket.on('data', data => received.push(data));
+    accepted.resolve(socket);
+  });
   const [host] = await lan.hostRequest('save', { name: 'console', mode: 'telnet', address: '127.0.0.1', port, terminalType: 'vt100', lineEnding: 'cr' });
   const session = await lan.hostRequest('terminal-open', { id: host.id, cols: 100, rows: 40 });
+  const peer = await accepted.promise;
   peer.write(Buffer.from([255,253]));
   await delay(10);
   peer.write(Buffer.from([24,255,250,24,1,255,240,255,253,31,65,13,0,66]));

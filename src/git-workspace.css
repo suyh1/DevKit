@@ -206,9 +206,14 @@
 .git-visitor-grants { margin-block: 18px 14px; border-top: 1px solid var(--line); }
 .git-visitor-grants h3 { display: flex; align-items: center; gap: 7px; margin: 16px 0 8px; }
 .git-visitor-grants h3 svg { color: var(--accent); }
-.git-visitor-grants label { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; padding: 6px 0; }
-.git-visitor-grants label span { overflow-wrap: anywhere; }
+.git-visitor-policy { display: grid; grid-template-columns: minmax(76px,1fr) minmax(120px,1.3fr) minmax(96px,1fr); gap: 6px 12px; align-items: center; justify-content: space-between; padding: 6px 0; }
+.git-visitor-policy span { overflow-wrap: anywhere; }
 .git-visitor-grants select { max-width: 100%; }
+.git-visitor-policy small { color: var(--muted); overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .git-visitor-policy { grid-template-columns: minmax(0,1fr) minmax(0,1.6fr); }
+  .git-visitor-policy small { grid-column: 1 / -1; }
+}
 .git-grants-note { padding: 8px 10px; border-radius: 6px; background: var(--soft); }
 
 .pc-dialog:is(.git-clone-dialog,.git-push-dialog){width:min(480px,calc(100vw - 24px));}

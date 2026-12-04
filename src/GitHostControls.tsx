@@ -4,6 +4,7 @@ import { gitRequest, type Repository, type RepoLevel, type RepoPolicy } from './
 import { Modal, ModalCancel, ModalForm } from './project-components';
 import { pathSuffix } from './PathSummary';
 import { projectRequest, type Sharing } from './project-api';
+import { visitorServices } from '../shared/sharing.mjs';
 const labels: Record<RepoLevel, string> = {
   none: '不可访问',
   history: '仅提交历史',
@@ -27,7 +28,7 @@ export function RepoGrants({ repo, onSaved }: { repo: Repository; onSaved: () =>
 
 function GrantsDialog({ repo, close, onSaved }: { repo: Repository; close: () => void; onSaved: () => void }) {
   const [policy, setPolicy] = useState<RepoPolicy>(repo.policy ?? { default: 'history', visitors: [] });
-  const [visitors, setVisitors] = useState<string[]>();
+  const [sharing, setSharing] = useState<Sharing>();
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [saveError, setSaveError] = useState('');
@@ -35,7 +36,7 @@ function GrantsDialog({ repo, close, onSaved }: { repo: Repository; close: () =>
     let live = true;
     projectRequest<Sharing>('sharing').then(
       (s) => {
-        if (live) setVisitors((s.visitors || []).map((v) => v.name));
+        if (live) setSharing(s);
       },
       (e) => {
         if (live) setLoadError(e.message);
@@ -45,7 +46,21 @@ function GrantsDialog({ repo, close, onSaved }: { repo: Repository; close: () =>
       live = false;
     };
   }, []);
-  const names = [...new Set([...(visitors ?? []), ...policy.visitors.map((v) => v.name)])];
+  const names = [...new Set([...(sharing?.visitors ?? []).map(v => v.name), ...policy.visitors.map(v => v.name)])];
+  function effectiveGrant(name: string, level: RepoLevel) {
+    if (!sharing) return '共享权限待读取';
+    const visitor = sharing.visitors?.find(item => item.name === name);
+    if (!visitor) return '访客未登记';
+    if (!repo.published) return '仓库未共享';
+    const limits = visitorServices(sharing.services, visitor.services).git;
+    if (!limits.enabled || level === 'none') return labels.none;
+    if (level === 'history') return labels.history;
+    const edit = limits.edit && (level === 'edit' || level === 'collaborate');
+    const sync = limits.sync && (level === 'sync' || level === 'collaborate');
+    if (edit && sync) return labels.collaborate;
+    if (edit) return labels.edit;
+    return sync ? labels.sync : labels.worktree;
+  }
   const options = Object.entries(labels).map(([value, label]) => (
     <option key={value} value={value}>
       {label}
@@ -103,12 +118,13 @@ function GrantsDialog({ repo, close, onSaved }: { repo: Repository; close: () =>
             <Users size={16} />
             访客例外
           </h3>
-          {names.map((name) => (
-            <label key={name}>
+          {names.map(name => {
+            const override = policy.visitors.find(v => v.name === name)?.level;
+            return <div className="git-visitor-policy" key={name}>
               <span>{name}</span>
               <select
                 aria-label={name + '的仓库权限'}
-                value={policy.visitors.find((v) => v.name === name)?.level ?? ''}
+                value={override ?? ''}
                 onChange={(e) => {
                   const level = e.target.value as RepoLevel | '';
                   setPolicy({
@@ -120,13 +136,14 @@ function GrantsDialog({ repo, close, onSaved }: { repo: Repository; close: () =>
                 <option value="">继承默认权限</option>
                 {options}
               </select>
-            </label>
-          ))}
+              <small>生效权限 · {effectiveGrant(name, override ?? policy.default)}</small>
+            </div>;
+          })}
           {loadError ? (
             <p role="alert">{loadError}</p>
           ) : (
             !names.length && (
-              <p>{visitors ? '在局域网共享设置中添加命名访客后，可在这里逐人授权。' : '正在读取访客…'}</p>
+              <p>{sharing ? '在局域网共享设置中添加命名访客后，可在这里逐人授权。' : '正在读取访客…'}</p>
             )
           )}
         </section>

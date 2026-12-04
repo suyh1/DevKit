@@ -127,16 +127,6 @@ jobs:
           } finally {
             Remove-Job -Job $sshRuntimes -Force
           }
-      - name: Extended platform regression
-        if: inputs.full_regression
-        shell: bash
-        run: |
-          npm run test:desktop
-          npm run test:nginx
-          npm run test:jar
-          npm run test:monitor
-          npm run test:logs
-          npm run test:java
       - uses: actions/download-artifact@v4
         with:
           name: frontend
@@ -163,6 +153,16 @@ jobs:
             artifacts/electron-smoke/workspace-*.png
           if-no-files-found: error
           retention-days: 7
+      - name: Extended platform regression
+        if: inputs.full_regression
+        shell: bash
+        run: |
+          npm run test:desktop
+          npm run test:nginx
+          npm run test:jar
+          npm run test:monitor
+          npm run test:logs
+          npm run test:java
       - name: LAN sharing settings, file downloads and Todo integration
         if: runner.os == 'Windows' && inputs.full_regression
         run: node scripts/smoke-desktop.mjs --sharing-settings-only
