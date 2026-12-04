@@ -56,5 +56,7 @@ export async function verifyRuntime(root, archive, version) {
 export function validateIdentity(identity, target, version, bytes, buildSha256) {
   if (identity.version !== version || identity.platform !== target.platform || identity.arch !== target.arch || identity.name !== target.name || identity.format !== target.format) throw new Error(`Wrong package identity: ${target.name}`);
   if (identity.buildSha256 !== buildSha256) throw new Error(`Package contains a different build: ${target.name}`);
-  if (identity.sha256 !== sha256(bytes) || identity.bytes !== bytes.length) throw new Error(`Package checksum / size mismatch: ${target.name}`);
+  const digest = sha256(bytes);
+  if (identity.sha256 !== digest || identity.bytes !== bytes.length) throw new Error(`Package checksum / size mismatch: ${target.name}`);
+  return digest;
 }

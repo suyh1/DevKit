@@ -140,7 +140,9 @@ export async function cleanArtifacts({ directory = root, includeWork = false, de
         const aggregateFiles = releases.get(`release-${version}`).files;
         if ([file.name, receipt].every(name => aggregateFiles.some(entry => entry.isFile() && entry.name === name))
             && target.files.some(entry => entry.isFile() && entry.name === receipt)) {
-          redundant = await maybeRead(`${duplicate}.build.json`) === await maybeRead(`${filename}.build.json`)
+          const receiptText = await maybeRead(`${filename}.build.json`);
+          redundant = !!receiptText && receiptText === await maybeRead(`${duplicate}.build.json`)
+            && (await lstat(duplicate)).size === (await lstat(filename)).size
             && await digest(duplicate) === await digest(filename);
         }
       }

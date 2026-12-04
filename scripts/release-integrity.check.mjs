@@ -11,7 +11,7 @@ import { cleanArtifacts } from './clean-artifacts.mjs';
 test('release collection rejects modified, stale and wrong-architecture packages', () => {
   const bytes = Buffer.from('installer'), target = releaseTargets('1.4.0')[2];
   const identity = { ...target, version: '1.4.0', buildSha256: 'build', sha256: sha256(bytes), bytes: bytes.length };
-  validateIdentity(identity, target, '1.4.0', bytes, 'build');
+  assert.equal(validateIdentity(identity, target, '1.4.0', bytes, 'build'), sha256(bytes));
   for (const change of [{ arch: 'x64' }, { version: '1.3.0' }, { name: '../wrong.deb' }, { format: 'dir' }, { buildSha256: 'old' }, { bytes: 0 }, { sha256: 'corrupted' }]) assert.throws(() => validateIdentity({ ...identity, ...change }, target, '1.4.0', bytes, 'build'));
   assert.throws(() => validateIdentity(identity, target, '1.4.0', Buffer.from('changed'), 'build'));
   const macTarget = releaseTargets('1.4.0')[3];

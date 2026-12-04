@@ -1,6 +1,5 @@
 import { execFileSync } from 'node:child_process';
 import { access, readFile, mkdir, copyFile, writeFile } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { root } from './desktop-files.mjs';
 import { buildFingerprint, releaseTargets, validateIdentity } from './release-integrity.mjs';
@@ -29,9 +28,9 @@ for (const target of targets) {
       source = path.join(output, target.name);
     }
   }
-  const bytes = await readFile(source), sha256 = createHash('sha256').update(bytes).digest('hex');
+  const bytes = await readFile(source);
   const identity = JSON.parse(await readFile(`${source}.build.json`, 'utf8'));
-  validateIdentity(identity, target, manifest.version, bytes, buildSha256);
+  const sha256 = validateIdentity(identity, target, manifest.version, bytes, buildSha256);
   if (identity.electron !== manifest.devDependencies.electron) throw new Error(`Wrong Electron version: ${target.name}`);
   sources.push({ source, target });
   checksums.push(`${sha256}  ${target.name}`);

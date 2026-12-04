@@ -47,16 +47,33 @@ jobs:
           python scripts/test-deb-packaging.py
   frontend:
     runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      prepared-run: ${{ steps.plan.outputs.run }}
+      artifact-ids: ${{ steps.plan.outputs.ids }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Select release build
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-build-plan.mjs
       - uses: actions/setup-node@v4
+        if: steps.plan.outputs.run == ''
         with:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts --no-audit
+        if: steps.plan.outputs.run == ''
       - run: npm exec -- vite build
+        if: steps.plan.outputs.run == ''
       - uses: actions/upload-artifact@v4
-        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        if: steps.plan.outputs.build == 'true'
         with:
           name: frontend
           path: dist/
@@ -65,7 +82,7 @@ jobs:
           retention-days: 14
 
   package:
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    if: needs.frontend.outputs.build == 'true'
     needs: frontend
     strategy:
       fail-fast: false
@@ -98,7 +115,24 @@ jobs:
         if: runner.os == 'Windows'
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
+      - name: Select preinstalled Node.js 24 on Windows
+        if: runner.os == 'Windows'
+        id: windows-node
+        shell: pwsh
+        run: |
+          $versions = Get-ChildItem (Join-Path $env:RUNNER_TOOL_CACHE node) -Directory -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '^24\.\d+\.\d+$' } | Sort-Object { [version]$_.Name } -Descending
+          foreach ($version in $versions) {
+            $bin = Join-Path $version.FullName x64
+            if ((Test-Path "$bin/node.exe") -and (Test-Path "$bin/npm.cmd") -and
+                ((& "$bin/node.exe" -p 'process.versions.node') -eq $version.Name)) {
+              $bin >> $env:GITHUB_PATH
+              "found=true" >> $env:GITHUB_OUTPUT
+              break
+            }
+          }
       - uses: actions/setup-node@v4
+        if: steps.windows-node.outputs.found != 'true'
         with:
           node-version: 24
           cache: ${{ runner.os != 'Windows' && 'npm' || '' }}
@@ -250,7 +284,7 @@ jobs:
           retention-days: 14
 
   project-server:
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    if: needs.frontend.outputs.build == 'true'
     needs: frontend
     runs-on: ubuntu-22.04
     steps:
@@ -289,11 +323,16 @@ jobs:
           retention-days: 14
 
   publish:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [checks, package, project-server]
+    needs: [checks, frontend, package, project-server]
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref_type == 'tag' &&
+      needs.checks.result == 'success' && needs.frontend.result == 'success' &&
+      ((needs.package.result == 'success' && needs.project-server.result == 'success') ||
+       (needs.frontend.outputs.prepared-run != '' && needs.package.result == 'skipped' && needs.project-server.result == 'skipped'))
     runs-on: ubuntu-22.04
     permissions:
       contents: write
+      actions: read
     concurrency:
       group: release-${{ github.ref }}
       cancel-in-progress: false
@@ -319,6 +358,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.frontend.outputs.prepared-run || github.run_id }}
+          artifact-ids: ${{ needs.frontend.outputs.artifact-ids }}
+          pattern: '{frontend,windows-x64,linux-x64,linux-arm64,macos-arm64,project-center-node24}'
       - name: Collect and verify release assets
         env:
           VERSION: ${{ steps.version.outputs.value }}
