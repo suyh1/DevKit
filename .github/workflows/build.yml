@@ -154,6 +154,9 @@ jobs:
             artifacts/electron-smoke/workspace-*.png
           if-no-files-found: error
           retention-days: 7
+      - name: Portal native interaction and LAN clipboard regression
+        if: runner.os == 'Windows' && inputs.full_regression
+        run: node scripts/smoke-portal.mjs
       - name: Extended platform regression
         if: inputs.full_regression
         shell: bash
@@ -185,9 +188,6 @@ jobs:
       - name: Logs and responsive workspace navigation
         if: runner.os == 'Windows' && inputs.full_regression
         run: node scripts/smoke-desktop.mjs --logs-only
-      - name: Portal native interaction and LAN clipboard regression
-        if: runner.os == 'Windows' && inputs.full_regression
-        run: node scripts/smoke-portal.mjs
       - run: node scripts/package-desktop.mjs --platform=${{ matrix.platform }} --arch=${{ matrix.arch }} --format=${{ matrix.format }}
         env:
           DEVKIT_KEEP_PACKAGE_RUNTIME: ${{ (runner.os == 'Windows' && inputs.full_regression) && '1' || '0' }}

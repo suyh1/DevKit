@@ -244,8 +244,15 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
   }, [active, linked, linkedExists]);
   useEffect(() => { if (active && linked && focusedHost === linked) linkedRow.current?.scrollIntoView({ block: 'nearest' }); }, [active, linked, focusedHost, query]);
   const connections = useRef<HTMLElement>(null), terminalArea = useRef<HTMLElement>(null);
-  function focusSession() {
-    requestAnimationFrame(() => terminalArea.current?.querySelector<HTMLButtonElement>('[role=tab][aria-selected=true]')?.focus());
+  function focusSession(terminalInput = false) {
+    requestAnimationFrame(() => {
+      const area = terminalArea.current;
+      const tab = area?.querySelector<HTMLElement>('[role=tab][aria-selected=true]');
+      if (!terminalInput) { tab?.focus(); return; }
+      const input = area?.querySelector<HTMLElement>('[role=tabpanel]:not([hidden]) .xterm-helper-textarea');
+      if (input) input.focus();
+      else tab?.scrollIntoView({ block: 'nearest' });
+    });
   }
   function focusHost(id: string) {
     requestAnimationFrame(() => {
@@ -357,7 +364,8 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
   }
   function openTab(host: LanHost) {
     const id = nextTab++;
-    setTabs(items => [...items, { id, host }]); setSelected(id); focusSession();
+    setTabs(items => [...items, { id, host }]); setSelected(id);
+    focusSession(['ssh', 'telnet', 'serial'].includes(host.mode));
   }
   function canConnect(mode: HostDraft['mode']) {
     if (mode === 'share') return false;

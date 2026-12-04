@@ -886,6 +886,8 @@ app
       await button('信任并连接', 'dialog[open] button');
       await wait('document.querySelector(".lan-terminal-message [role=status]")?.textContent==="已连接"');
       await wait('document.querySelector(".xterm-rows")?.textContent.includes("portal ssh ready")');
+      window.focus(); window.webContents.focus();
+      await wait('document.hasFocus() && document.activeElement?.matches(".lan-ssh-session .xterm-helper-textarea")');
       await window.webContents.insertText('browser-echo');
       await wait('document.querySelector(".xterm-rows")?.textContent.includes("browser-echo")');
       await selectHost('网页 SSH 已编辑');
