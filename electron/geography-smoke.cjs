@@ -10,23 +10,28 @@ module.exports = async function geographySmoke(window, output) {
   const click = async label => { await js(`document.querySelector('${pane} [aria-label=${JSON.stringify(label)}]').click()`); };
   const set = async (label, value) => { await js(`{ const el = document.querySelector('${pane} [aria-label=${JSON.stringify(label)}]'); if (el.getAttribute('role') === 'group') { [...el.querySelectorAll('button')].find(button => button.value === ${JSON.stringify(value)}).click(); } else { const proto = el.tagName === 'SELECT' ? HTMLSelectElement : el.tagName === 'TEXTAREA' ? HTMLTextAreaElement : HTMLInputElement; Object.getOwnPropertyDescriptor(proto.prototype,'value').set.call(el,${JSON.stringify(value)}); el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input',{bubbles:true})); } }`); };
   const run = async () => { await js(`document.querySelector('${pane} .run-button').click()`); await wait(`!!document.querySelector('${pane} .status-success')`); };
-  const copy = async label => {
+  const copy = async (label, expected, prefix = false) => {
     window.focus(); window.webContents.focus();
     await wait('document.hasFocus()');
-    await js('document.querySelector(\'button[aria-label="关闭通知"]\')?.click()');
-    await wait('!document.querySelector(".app-toast")');
-    await clipboard.clear(); await click(label);
+    await clipboard.clear();
+    await click(label);
     await wait(`document.querySelector('.app-toast')?.textContent.includes('已复制坐标')`);
-    return (await clipboard.readText()).replace(/\r\n/g, '\n');
+    let text = '';
+    for (let n = 0; n < 100; n++) {
+      text = (await clipboard.readText()).replace(/\r\n/g, '\n');
+      if (prefix ? text.startsWith(expected) : text === expected) return text;
+      await new Promise(resolve => setTimeout(resolve, 40));
+    }
+    assert.fail(label + ' clipboard mismatch: ' + JSON.stringify(text));
   };
   assert.match(await js(`document.querySelector('${pane} .geo-output').textContent`), /116°23′28.68″E/);
-  assert.equal(await copy('复制全部坐标'), '116.391300,39.907500');
-  assert.equal(await copy('复制经度十进制度'), '116.391300');
+  await copy('复制全部坐标', '116.391300,39.907500');
+  await copy('复制经度十进制度', '116.391300');
   await js("document.querySelector('.task-pane:not([hidden]) .geo-output .geo-format > summary').click()");
   await wait("!!document.querySelector('.task-pane:not([hidden]) .geo-output .geo-format[open]')");
   await set('复制格式', 'dms');
-  assert.equal(await copy('复制纬度度分秒'), '39°54′27.00″N');
-  assert.equal(await copy('复制纬度十进制度'), '39.907500', 'single-value copy is tied to its visible format');
+  await copy('复制纬度度分秒', '39°54′27.00″N');
+  await copy('复制纬度十进制度', '39.907500');
   await set('粘贴坐标对', 'N39°54′27″ E116°23′28.68″');
   await js(`[...document.querySelectorAll('${pane} button')].find(b=>b.textContent==='填入经纬字段').click()`);
   assert.equal(await js(`document.querySelector('${pane} input[aria-label="经度"]').value`), 'E116°23′28.68″');
@@ -52,10 +57,10 @@ module.exports = async function geographySmoke(window, output) {
   await run();
   assert.equal(await js(`document.querySelectorAll('${pane} .geo-table tbody tr').length`), 3);
   await set('复制格式', 'decimal');
-  assert.equal(await copy('复制纬度列'), '39.907500\n31.230500\n39.907500');
-  assert.equal(await copy('复制经度列'), '116.391300\n121.473667\n116.391300');
+  await copy('复制纬度列', '39.907500\n31.230500\n39.907500');
+  await copy('复制经度列', '116.391300\n121.473667\n116.391300');
   await set('复制顺序', 'lat-lon'); await set('分隔符', 'tab'); await set('表头', 'on');
-  const all = await copy('复制全部坐标');
+  const all = await copy('复制全部坐标', '纬度\t经度\n', true);
   assert.ok(all.startsWith('纬度\t经度\n39.907500\t116.391300'));
   assert.equal(all.includes('点位'), false);
   assert.match(await js(`document.querySelector('${pane} .geo-issues').textContent`), /180/);

@@ -377,7 +377,7 @@ app
         await wait('!!document.querySelector(".api-workspace")');
         assert.deepEqual(
           await js(
-            '[...document.querySelectorAll(".portal-sidebar nav button")].map(button=>button.textContent.trim())',
+            '[...document.querySelectorAll(".portal-sidebar nav .portal-nav-row > button:first-child")].map(button=>button.textContent.trim())',
           ),
           ["HTTP 调试"],
         );
@@ -469,7 +469,7 @@ app
         );
         assert.equal(
           await js(
-            'document.querySelectorAll(".portal-sidebar nav button").length',
+            'document.querySelectorAll(".portal-sidebar nav .portal-nav-row > button:first-child").length',
           ),
           1,
         );
