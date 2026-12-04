@@ -284,7 +284,7 @@ module.exports = async (window, output) => {
     assert.equal(await js(`(() => {
       const row = document.querySelector('.jar-instance'), bounds = row.getBoundingClientRect();
       const actions = [...row.querySelectorAll('td > .jar-row-actions button')];
-      return bounds.right <= innerWidth && ['启动', '停止', '替换服务文件', '日志'].every(label => actions.some(button => button.textContent.trim() === label))
+      return bounds.right <= innerWidth && ['启动', '停止', '替换服务文件', '配置文件', '日志'].every(label => actions.some(button => button.textContent.trim() === label))
         && actions.every(button => button.offsetWidth > 0 && button.getBoundingClientRect().right <= bounds.right) && !row.querySelector('details').open;
     })()`), true, 'Narrow JAR cards expose replacement and other primary actions without horizontal scrolling');
     await js('document.querySelector(".jar-instance").scrollIntoView({ block: "center", behavior: "instant" })');
@@ -292,8 +292,23 @@ module.exports = async (window, output) => {
     window.setMinimumSize(...cardMinimum); window.setSize(...cardSize);
     await wait('innerWidth > 920');
     await js('document.querySelector(".top-actions [aria-label=配置文件]").click()');
-    await wait('document.querySelector(".config-source select")?.options.length > 1');
-    await js('document.querySelector(".config-source select").selectedIndex = 1; document.querySelector(".config-source select").dispatchEvent(new Event("change",{bubbles:true}))');
+    await wait('document.querySelector(".config-storage-dialog .pc-path code")?.textContent.endsWith("configs")');
+    assert.equal(await js('document.querySelector(".config-storage-dialog select")'), null);
+    await js('document.querySelector(".config-directory-list details:nth-child(2) summary").click()');
+    await js('Promise.all(document.querySelector(".config-storage-dialog").getAnimations().map(animation => animation.finished))');
+    await fs.writeFile(path.join(output, 'workbench-configs.png'), (await window.webContents.capturePage()).toPNG());
+    const backupPath = path.join(folder, 'DevKit-configs.zip');
+    const previousSave = dialog.showSaveDialog;
+    try {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: backupPath });
+      await click('下载 configs ZIP', '.config-storage-dialog');
+      await wait('document.querySelector(".config-storage-dialog [role=status]")?.textContent.includes("已保存到")');
+      assert.equal((await fs.readFile(backupPath)).subarray(0, 2).toString(), 'PK');
+    } finally { dialog.showSaveDialog = previousSave; }
+    await click('知道了', '.config-storage-dialog');
+    await wait('!document.querySelector(".config-storage-dialog")');
+    await fs.writeFile(path.join(output, 'service-config-entry.png'), (await window.webContents.capturePage()).toPNG());
+    await js('document.querySelector(' + JSON.stringify('[data-service-config="' + item.id + '"]') + ').click()');
     await wait("!!document.querySelector('.jar-configs option[value=\"application.yml\"]')");
     assert.equal(await js(`{
       const toolbar = document.querySelector('.jar-config-source .pc-field-action');
@@ -645,6 +660,8 @@ async function verifyLanHost(window, folder, jar, executable, click, wait) {
     await when(window, '[...document.querySelectorAll(".jar-table tbody")].some(group => group.textContent.includes("远程测试主机") && group.textContent.includes("远端 Java") && group.textContent.includes("已停止"))');
     id = (await jvm.request('get')).instances[0].id;
     assert.equal(await js(window, `window.devkitJar.request('get').then(result => result.data.instances.some(item => item.jar === ${JSON.stringify(remoteJar)}))`), false);
+    services.projects.enabled = true;
+    services.projects.configBackup = true;
     const started = await js(window, `window.devkitProjects.request('start', ${JSON.stringify({ host: '127.0.0.1', port: gatewayPort, services, password: 'devkit-gateway-smoke' })})`);
     assert.ok(!started.error, started.error);
     gatewayStarted = true;
@@ -657,8 +674,12 @@ async function verifyLanHost(window, folder, jar, executable, click, wait) {
     const group = 'Array.from(document.querySelectorAll(".jar-table tbody")).find(group => group.textContent.includes("远程测试主机"))';
     await when(gatewayWindow, `${group}?.querySelector('.jar-status')?.textContent === '已停止'`);
     await js(gatewayWindow, 'document.querySelector(".portal-account [aria-label=配置文件]").click()');
-    await when(gatewayWindow, 'document.querySelector(".config-source select")?.options.length > 1');
-    await js(gatewayWindow, `{const select=document.querySelector('.config-source select');const name=(${group}).querySelector('.jar-instance-title strong').textContent;select.value=[...select.options].find(o=>o.textContent.endsWith(' · '+name)).value;select.dispatchEvent(new Event('change',{bubbles:true}));}`);
+    await when(gatewayWindow, '!!document.querySelector(".config-storage-dialog a[download]")');
+    assert.equal(await js(gatewayWindow, 'document.querySelector(".config-storage-dialog a[download]").pathname'), '/api/sharing/configs.zip');
+    await js(gatewayWindow, 'Promise.all(document.querySelector(".config-storage-dialog").getAnimations().map(animation => animation.finished))');
+    await fs.writeFile(path.join(output, 'portal-configs.png'), (await gatewayWindow.webContents.capturePage()).toPNG());
+    await js(gatewayWindow, 'document.querySelector(".config-storage-dialog footer button").click()');
+    await js(gatewayWindow, `(${group}).querySelector('[data-service-config]').click()`);
     await when(gatewayWindow, "!!document.querySelector('.jar-configs option[value=\"remote.yml\"]')");
     await js(gatewayWindow, `{
       const field = document.querySelector('.jar-configs select');

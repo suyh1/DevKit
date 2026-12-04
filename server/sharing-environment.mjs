@@ -23,6 +23,7 @@ export function sharingFromEnvironment(env, saved = {}) {
       enabled: "DEVKIT_SHARE_PROJECTS",
       edit: "DEVKIT_PROJECT_EDIT",
       probe: "DEVKIT_PROJECT_PROBE",
+      configBackup: "DEVKIT_CONFIG_BACKUP",
     },
     nginx: {
       enabled: "DEVKIT_SHARE_NGINX",

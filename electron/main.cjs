@@ -279,6 +279,13 @@ app.whenReady().then(async () => {
     try {
       if (action === 'session') return { data: { authenticated: true, role: 'owner' } };
       if (action === 'storage') return { data: { ...projectStorage, error: projectError } };
+      if (action === 'download-configs') {
+        const result = await dialog.showSaveDialog(window, { title: '保存工作台配置备份', defaultPath: 'DevKit-configs.zip', filters: [{ name: 'ZIP', extensions: ['zip'] }] });
+        if (result.canceled || !result.filePath) return { data: '' };
+        const { saveConfigArchive } = await import('./server/config-archive.mjs');
+        await saveConfigArchive(projectStorage.directory, result.filePath);
+        return { data: '已保存到 ' + result.filePath };
+      }
       if (action === 'open-configs') {
         const failure = await shell.openPath(projectStorage.directory);
         if (failure) throw new Error(failure);

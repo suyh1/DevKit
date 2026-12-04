@@ -135,8 +135,6 @@
 .service-projects li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-block: 8px; border-bottom: 1px solid var(--line); }
 .service-projects strong { flex: 1 1 10rem; overflow-wrap: anywhere; }
 
-.config-source label { display: grid; gap: 6px; }
-.config-source select { width: 100%; }
 .jar-dialog .jar-path-input { gap: 6px; padding: 4px; border: 1px solid var(--line); background: var(--surface); border-radius: 10px; }
 .jar-dialog .jar-path-input .text-control { flex: 1; min-width: 0; border-color: transparent; background: transparent; }
 .jar-dialog .jar-path-input .file-pick-button { background: var(--tint); border-color: transparent; }

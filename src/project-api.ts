@@ -10,6 +10,7 @@ export type ProjectAction =
   | "snapshot"
   | "storage"
   | "open-configs"
+  | "download-configs"
   | "backup"
   | "restore"
   | "probe"

@@ -1203,22 +1203,18 @@ body:has(.pc-login) {
   user-select: text;
   margin-bottom: 12px;
 }
-.pc-file-list > div {
-  display: flex;
-  gap: 15px;
-  flex-wrap: wrap;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--line);
-  font-size: 12px;
-}
-.pc-file-list dt {
-  width: 105px;
-  font-family: Consolas, monospace;
-}
-.pc-file-list dd {
-  margin: 0;
-  color: var(--muted);
-}
+.config-storage-dialog .pc-actions { flex-wrap: wrap; }
+.config-storage-dialog a.run-button { text-decoration: none; }
+.config-storage-dialog .pc-modal-body > h3 { margin: 16px 0 4px; }
+.config-storage-dialog .pc-modal-body > p { color: var(--muted); line-height: 1.6; margin: 4px 0; }
+.config-directory-list { margin-top: 8px; border-top: 1px solid var(--line); }
+.config-directory-list details { border-bottom: 1px solid var(--line); }
+.config-directory-list summary { padding: 9px 0; cursor: pointer; }
+.config-directory-list summary code { margin-inline: 4px 12px; }
+.config-directory-list summary span, .config-directory-list dd { color: var(--muted); }
+.config-directory-list dl { margin: 0 0 10px; padding: 8px 12px; background: var(--soft); border-radius: 8px; }
+.config-directory-list dl > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 2px 12px; padding: 4px 0; overflow-wrap: anywhere; }
+.config-directory-list dd { margin: 0; }
 .pc-transfer-steps {
   color: var(--muted);
   padding-left: 22px;

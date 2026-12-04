@@ -150,6 +150,7 @@ module.exports = async function inventoryNavigation(window, output) {
     handle('devkit:jar', (action, payload) => {
       if (action === 'get') return inventory(payload, jar);
       if (action === 'statuses') return [];
+      if (action === 'config-list') return { directory: '/fixture/' + payload.id, files: ['application.yml'] };
       if (action === 'log-tail') return { text: (payload.id + ' log\n').repeat(400) + 'revision ' + (++logRevision), path: '/fixture/log' };
       if (action === 'console-read') return { available: true, inputOpen: true, lease: null, cursor: 1, end: 1,
         ...(!payload.cursor && {reset: true, text: (payload.id + ' console\n').repeat(400)}) };
@@ -191,9 +192,9 @@ module.exports = async function inventoryNavigation(window, output) {
         await resize(width);
         await checkHostProgress('.jar-center');
         await click('.config-storage-trigger');
-        await checkDisclosure('.config-source .notice-list', 'ul', hostCount());
-        await wait(visible('.config-source select'));
-        await click('dialog:has(.config-source) footer button');
+        await wait(visible('.config-storage-dialog .pc-path button'));
+        assert.equal(await js(element('.config-storage-dialog select')), null);
+        await click('.config-storage-dialog footer button');
         if (count === 100 && width === 1340) {
           const next = '[aria-label=服务列表分页] [aria-label=下一页]';
           for (let page = 1; page < 5; page++) { await click(next); await painted(); }
@@ -201,6 +202,13 @@ module.exports = async function inventoryNavigation(window, output) {
         assert.equal(await js('document.querySelectorAll(".jar-instance").length'), Math.min(20, count));
         const table = element('.jar-table-scroll');
         assert.ok(await js(`${table}.scrollHeight <= ${table}.clientHeight + 1`), 'Service rows scroll with the workspace');
+        for (const index of [Math.max(0, count - 20), count - 1]) {
+          const trigger = '[data-service-config="service-' + index + '"]';
+          await click(trigger);
+          await wait(element('.jar-config-directory code') + '?.textContent === "/fixture/service-' + index + '"');
+          await click('.jar-config-dialog header button');
+          await wait('document.activeElement === ' + element(trigger));
+        }
         await serviceOutput(count - 2);
         await serviceOutput(count - 1);
       }

@@ -262,6 +262,22 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           }
           if (!authorized)
             return json(401, { error: "请先登录共享工作台。" });
+          if (url.pathname === '/api/sharing/configs.zip' && request.method === 'GET') {
+            if (!services.projects.configBackup) return json(403, { error: '未授予下载工作台配置备份的权限。' });
+            const { configArchive } = await import('./config-archive.mjs');
+            const closed = new AbortController();
+            response.once('close', () => closed.abort());
+            const signal = AbortSignal.any([session.abort.signal, closed.signal]);
+            const archive = await configArchive(store.directory, signal);
+            try {
+              ensureCurrentSession();
+              response.setHeader('Content-Type', 'application/zip');
+              response.setHeader('Content-Disposition', 'attachment; filename="DevKit-configs.zip"');
+              await pipeline(archive, response, { signal });
+              audit.record(session.visitor, 'configs.download', 'ok');
+            } finally { archive.destroy(); }
+            return;
+          }
           const download = /^\/api\/transfer\/download\/([a-f0-9-]{36})$/.exec(url.pathname);
           if (download) {
             if (!services.transfer.enabled) return json(404, { error: '局域网快传未开放。' });

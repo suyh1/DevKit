@@ -610,8 +610,8 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
           </div>
         )}
         <div className="portal-account">
+          {session?.authenticated && <ConfigStorage key={workspaceEpoch} portal canDownload={services.projects.configBackup === true} />}
           {session?.authenticated && <button data-search-capsule className="secondary-button" aria-label="搜索共享资源" onClick={event => { event.currentTarget.focus({ preventScroll: true }); setSearchOpen(true); }}><Search size={16} /></button>}
-          {session?.authenticated && services.jar.enabled && services.jar.edit && <ConfigStorage key={workspaceEpoch} portal />}
           <PortalTheme mode={mode} setMode={setMode} onAbout={() => setAboutOpen(true)} />
           {session?.authenticated && (
             <button
