@@ -66,6 +66,8 @@ GitHub 提交旁的检查状态来自 `.github/workflows/build.yml`。公共检�
 
 3.1.4 从标签到可下载耗时 8 分 22 秒。关键路径依次为前端准备 30 秒、macOS 运行器排队 5 分 02 秒、macOS 任务执行 1 分 15 秒、汇总及公开 1 分 35 秒。DMG 制作本身是 34 秒，Windows 和两种 Linux 架构均在 macOS 开始前完成。排查同类问题时，用各 job 的 `started_at - created_at` 计算排队，用打包步骤起止时间计算制作时间；并行任务不能相加。[3.1.4 工作流](https://github.com/suyh1/DevKit/actions/runs/47402940784)
 
+3.1.5 正式发布实测：升版准备 2 分 23 秒，准备完成至标签触发间隔 14 秒，标签触发至公开下载 2 分 09 秒。包含准备阶段在内共 4 分 46 秒。五个包各自通过下载检查，GitHub 资产 SHA-256 与两份校验清单逐一匹配。[准备记录](https://github.com/suyh1/DevKit/actions/runs/47406116072) · [标签工作流](https://github.com/suyh1/DevKit/actions/runs/47406578291) · [正式下载](https://github.com/suyh1/DevKit/releases/tag/3.1.5)
+
 若下载暂时失败，可完成相应的独立打包命令后执行 `node scripts/package-all.mjs --collect-only` 汇总已生成的当前版本文件。该选项不重新编译，请先确认四个桌面包均来自当前源码；任一文件缺失仍会报错。
 
 Windows 使用安装包或完整 `artifacts/desktop-runtime/DevKit-win32-x64/` 解压目录，不能单独拷贝 exe。Linux 包已包含 Chromium，无需系统 WebKitGTK；真实麒麟安装和启动仍需在目标机验证。参见 [麒麟离线安装](kylin-offline-install.md)。
