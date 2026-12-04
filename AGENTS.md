@@ -19,7 +19,11 @@
 - 根目录 `README.md` 由 `scripts/update-readme.mjs` 生成，不直接编辑。
 - 新增、删除或调整工具时，维护工具注册表中的名称、description 和 `src/catalog.ts` 分类；生成器读取与界面相同的注册表。
 - 修改工作台、项目中心、存储、部署或打包功能时，同步更新 `docs/README.template.md` 中对应说明及相关专题文档。生成器不会从算法代码推断使用说明。
-- 正式发行统一由 GitHub Actions 打包、校验和发布，覆盖 **Windows x64（`.exe`）、Linux amd64（`.deb`）、Linux ARM64（`.deb`）、macOS Apple Silicon / M 系列 ARM64（`.dmg`，当前无签名附 ad-hoc 签名）** 四个桌面目标及 Node.js 24 独立服务 ZIP。将版本更新提交到 `main`，再推送与 `package.json` 版本一致的附注标签（如 `1.23.0`）；从 GitHub Releases 下载安装包和独立服务 ZIP。本地开发使用源码预览（`start-preview.cmd` / `start-preview-mac.command` / `start-preview-linux.sh`），打包命令供构建和排查使用。
+- 正式发行统一由 GitHub Actions 打包、校验并发布到 GitHub Releases。按以下顺序发版：
+  1. 将升版提交推送到 `origin/main`，记下该提交的完整 SHA。
+  2. 等该 SHA 对应的 [Build and release DevKit](.github/workflows/build.yml) 工作流成功，确认本次运行已构建并上传全部五个产物：Windows x64 安装包（`.exe`）、Linux amd64 和 Linux ARM64 安装包（各一份 `.deb`）、macOS Apple Silicon 安装包（`.dmg`，使用 ad-hoc 签名）和 Node.js 24 独立服务 ZIP。
+  3. 给**通过上述验证的同一 SHA** 创建附注标签，标签名与该提交的 `package.json` 版本一致，再推送该标签到 `origin`。若发布内容有后续修改，先在最终提交上重新运行工作流，待五个产物全部成功后再给该提交打标签。
+- 本地开发使用源码预览（`start-preview.cmd` / `start-preview-mac.command` / `start-preview-linux.sh`），打包命令供构建和排查使用。
 - 以后所有修改或新增功能，必须同时考虑 **Windows x64、Linux amd64、Linux ARM64、macOS Apple Silicon (ARM64)** 四个平台：
   - 涉及路径、配置目录（macOS 打包版位于 `~/Library/Application Support/DevKit/configs/`，不写入 `.app` 内部）、进程探测与进程组管理（macOS 无 `/proc`，需使用 `ps`/`lsof`/`sysctl`）、可执行文件格式检查（PE / ELF / Mach-O）、系统自启（任务计划 / systemd / LaunchAgent）、原生依赖 prebuilds（如 `@serialport/bindings-cpp` 在 macOS 使用 `darwin-x64+arm64`）、托盘图标尺寸、系统快捷键及系统客户端调用时，必须在同一变更中补齐四平台分支或给出明确的平台提示与降级。
   - 新增平台相关能力或调整打包流程后，同步检查并更新 `scripts/release-integrity.mjs`、`scripts/clean-artifacts.mjs`、`.github/workflows/build.yml`、对应单测及 `docs/README.template.md`。
