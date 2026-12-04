@@ -7,7 +7,7 @@ import { createServer } from "node:net";
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
 
-export async function portalFixture(root) {
+export async function portalFixture(root, { bindAddress = "0.0.0.0" } = {}) {
   const load = (file) => import(pathToFileURL(path.join(root, file)).href);
   const [
     { createProjectStore },
@@ -166,7 +166,7 @@ export async function portalFixture(root) {
     const port = portServer.address().port;
     await new Promise((resolve) => portServer.close(resolve));
     const options = {
-      host: "0.0.0.0",
+      host: bindAddress,
       port,
       password: "portal-test-only",
       services: {

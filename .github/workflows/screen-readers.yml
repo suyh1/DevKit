@@ -1,0 +1,49 @@
+name: Real screen readers
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/verify-native-readers]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: ${{ matrix.reader }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, reader: nvda, browser: chromium }
+          - { os: macos-15, reader: voiceover, browser: chromium }
+          - { os: ubuntu-26.04, reader: orca, browser: firefox }
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit
+      - run: npm exec vite build
+      - name: Install test drivers outside the application
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/readers"
+          cd "$RUNNER_TEMP/readers"
+          npm install --no-audit @guidepup/setup@0.30.0 @guidepup/guidepup@0.41.0 playwright@1.65.2
+          npx --no-install guidepup setup --ci
+          npx --no-install guidepup install ${{ matrix.reader }}
+          npx playwright install ${{ matrix.browser }}
+      - name: Exercise the portal and JSON tool with the native reader
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a dbus-run-session -- node scripts/check-screen-reader.mjs
+          else
+            node scripts/check-screen-reader.mjs
+          fi
