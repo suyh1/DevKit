@@ -309,7 +309,7 @@ npm run dev       # 浏览器开发
 npm run desktop   # 构建后启动 Electron
 ```
 
-桌面运行时当前使用 Electron {{ELECTRON_VERSION}}。安装包包含 Chromium，Linux 包不添加系统软件源、不替换系统库；依赖以 `.deb` 控制文件为准。Linux 安装包推荐使用 `fonts-noto-cjk` 显示中文。麒麟实际安装和启动需要在目标系统验收。
+桌面运行时当前使用 Electron {{ELECTRON_VERSION}}。安装包包含 Chromium，Linux 包不添加系统软件源、不替换系统库；依赖以 `.deb` 控制文件为准。macOS 服务管理通过系统自带的 Ruby/Fiddle 读取内核提供的进程路径、参数和启动时间；若系统接口不可用，会保留进程记录并阻止停止操作。Linux 安装包推荐使用 `fonts-noto-cjk` 显示中文。麒麟实际安装和启动需要在目标系统验收。
 
 {{PACKAGE_TABLE}}
 

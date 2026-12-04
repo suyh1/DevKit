@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { effectiveEnvironment } from './jar-policies.mjs';
-import { matchesJar, pathKey } from './jar-process.mjs';
+import { matchesJar, pathKey, sameProcessBirth } from './jar-process.mjs';
 
 export const isJar = item => !item.kind || item.kind === 'jar';
 export const serviceDirectory = item => isJar(item) ? path.dirname(item.jar) : item.workDir;
@@ -205,6 +205,6 @@ export function launchIdentity(item, spec) {
 export function matchesService(item, info, identity) {
   if (isJar(item)) return matchesJar(item, info, identity);
   return !!identity && !!info?.executable && !info.unknown && identity.serviceId === item.id && identity.kind === item.kind &&
-    identity.pid === info.pid && identity.created === info.created && pathKey(identity.executable) === pathKey(info.executable) &&
+    identity.pid === info.pid && sameProcessBirth(identity, info) && pathKey(identity.executable) === pathKey(info.executable) &&
     Array.isArray(info.args) && identity.argsHash === argsHash(info.args.slice(1));
 }

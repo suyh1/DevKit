@@ -25,12 +25,23 @@ export async function groupMembers(group) {
   catch (error) { if (error.code === 'ESRCH') return []; throw error; }
   const members = [];
   if (process.platform === 'darwin') {
-    const { stdout } = await execute('ps', ['-axo', 'pid=,pgid=,stat=,lstart='], { timeout: 3500, maxBuffer: 512 * 1024, env: { ...process.env, LC_ALL: 'C' } });
-    for (const line of stdout.split('\n')) {
-      const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+([A-Z][a-z]{2}\s+[A-Z][a-z]{2}\s+\d+\s+\d+:\d+:\d+\s+\d{4})\s*$/.exec(line);
-      if (!match || Number(match[2]) !== group || match[3].startsWith('Z')) continue;
-      const startMs = Date.parse(match[4]);
-      if (Number.isFinite(startMs)) members.push({ pid: Number(match[1]), created: String(Math.floor(startMs / 1000)) });
+    const { stdout } = await execute('/bin/ps', ['-axo', 'pid=,pgid=,stat='],
+      { timeout: 3500, maxBuffer: 512 * 1024, env: { LC_ALL: 'C' } });
+    const pids = [];
+    for (const line of stdout.trim().split('\n')) {
+      const [pid, pgid, status] = line.trim().split(/\s+/);
+      if (Number(pgid) === group && !status.startsWith('Z')) pids.push(Number(pid));
+    }
+    if (pids.length) {
+      const { darwinGroupBirths } = await import('./darwin-process.mjs');
+      for (const [pid, birth] of await darwinGroupBirths(pids)) {
+        if (birth === 'zombie') continue;
+        if (birth) members.push({ pid, created: birth[0], birthId: birth[1] });
+        else {
+          try { process.kill(pid, 0); } catch (error) { if (error.code === 'ESRCH') continue; throw error; }
+          throw new Error('无法核实业务进程组成员的启动时间。');
+        }
+      }
     }
     return members;
   }
@@ -47,7 +58,10 @@ export async function groupMembers(group) {
 }
 
 export function hasGroupWitness(identity, members) {
-  const recorded = new Map((identity.stopWitnesses || []).map(member => [member.pid, member.created]));
-  recorded.set(identity.business.pid, identity.business.created);
-  return members.some(member => recorded.get(member.pid) === member.created);
+  const recorded = new Map((identity.stopWitnesses || []).map(member => [member.pid, member]));
+  if (!recorded.has(identity.business.pid)) recorded.set(identity.business.pid, identity.business);
+  return members.some(member => {
+    const witness = recorded.get(member.pid);
+    return witness?.created === member.created && (!witness.birthId || witness.birthId === member.birthId);
+  });
 }

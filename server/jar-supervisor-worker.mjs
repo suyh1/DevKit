@@ -23,7 +23,7 @@ const endpointFile = supervisorPath(item), token = randomBytes(32).toString('hex
 if (await supervisorRequest(item)) process.exit(0);
 const ownIdentity = await inspectJava(process.pid);
 if (!ownIdentity || ownIdentity.unknown) throw new Error('无法核实守护进程身份。');
-const endpoint = { pid: process.pid, port: 0, token, id, created: ownIdentity.created };
+const endpoint = { pid: process.pid, port: 0, token, id, created: ownIdentity.created, birthId: ownIdentity.birthId };
 // Reserve before creating the shadow manager, so two launches cannot control one JAR.
 await writeFile(endpointFile, JSON.stringify(endpoint), { flag: 'wx', mode: 0o600 });
 let manager, writer, server, monitor, pruneTimer, retryTimer, currentChild, currentDrain, startPromise, operation = Promise.resolve();

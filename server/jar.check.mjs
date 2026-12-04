@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, realpath, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { promisify } from 'node:util';
 import { createJarManager, jarPaths } from './jar-manager.mjs';
-import { windowsArguments, detectJava, matchesJar } from './jar-process.mjs';
+import { windowsArguments, detectJava, matchesJar, inspectJava, sameProcessBirth } from './jar-process.mjs';
 
 async function fixture(run, dependencies = {}, { ascii = false } = {}) {
   const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'devkit-jar-')));
@@ -259,4 +260,32 @@ test('real Java lifecycle on the current OS, including manager reopen and spaced
       assert.equal((await manager.request('statuses'))[0].state, 'exited');
     } finally { await manager.request('command', { id: item.id, command: 'force-stop' }).catch(() => {}); }
   }, {}, { ascii: process.platform === 'win32' });
+});
+
+test('precise birth IDs reject PID reuse within the same second', () => {
+  const record = { created: '1700000000', birthId: '1700000000100000' };
+  assert.ok(sameProcessBirth(record, { ...record }));
+  assert.equal(sameProcessBirth(record, { ...record, birthId: '1700000000200000' }), false);
+  assert.equal(sameProcessBirth(record, { ...record, unknown: true }), false);
+  const legacy = { created: record.created, startedAt: '2023-11-14T22:13:20.150Z' };
+  assert.ok(sameProcessBirth(legacy, record));
+  assert.equal(sameProcessBirth(legacy, { ...record, birthId: '1700000000200000' }), false);
+});
+
+test('Apple Silicon reports kernel argv boundaries and a stable birth identity', { skip: process.platform !== 'darwin' }, async () => {
+  const args = ['-e', 'setInterval(() => {}, 10000)', '--', 'two words', '', '中文 路径', '--option=value with spaces'];
+  const child = spawn(process.execPath, args, { stdio: 'ignore' });
+  const exited = once(child, 'exit');
+  try {
+    await once(child, 'spawn');
+    const identity = await inspectJava(child.pid);
+    assert.deepEqual(identity?.args?.slice(1), args);
+    assert.equal(identity.executable, await realpath(process.execPath));
+    assert.match(identity.birthId, /^\d+$/);
+    assert.ok(sameProcessBirth(identity, await inspectJava(child.pid)));
+  } finally {
+    child.kill();
+    await exited;
+  }
+  assert.equal(await inspectJava(child.pid), null);
 });

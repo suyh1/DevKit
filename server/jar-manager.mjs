@@ -4,7 +4,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { acquireProjectLock } from './project-lock.mjs';
-import { detectJava, inspectJava, launchJar, signalJava, pathKey } from './jar-process.mjs';
+import { detectJava, inspectJava, launchJar, signalJava, pathKey, sameProcessBirth } from './jar-process.mjs';
 import { normalizePolicies, effectiveEnvironment, probeHealth } from './jar-policies.mjs';
 import { supervisorPath, supervisorRequest, launchSupervisor } from './jar-supervisor-client.mjs';
 import { createJarAutostart } from './jar-autostart.mjs';
@@ -165,14 +165,14 @@ export async function createJarManager(directory, dependencies = {}) {
         const businessPid = identity.business.pid, live = await runtime.inspect(businessPid);
         if (raw !== null && (process.platform === 'linux' || process.platform === 'darwin') && !isJar(item) && identity.pid === pid &&
             identity.serviceId === item.id && identity.kind === item.kind && /^\d+$/.test(identity.business.created) &&
-            (!live || live.created === identity.business.created || identity.stopWitnesses)) {
+            (!live || sameProcessBirth(identity.business, live) || identity.stopWitnesses)) {
           const members = await groupMembers(businessPid);
           if (hasGroupWitness(identity, members) && await launchedThisBoot(identity))
             return { ...base, state: 'unknown', pid, businessPid, canStopGroup: true, detail: `启动进程已退出，已核实业务进程组 ${businessPid}。点击“停止”结束该组后即可重新启动。` };
           if (members.length)
             return { ...base, state: 'unknown', pid, businessPid, detail: `业务进程组 ${businessPid} 仍有成员，当前身份无法核实，请在目标主机检查进程树。` };
         }
-        if (live && (live.unknown || live.created === identity.business.created))
+        if (live && (live.unknown || sameProcessBirth(identity.business, live)))
           return { ...base, state: 'unknown', pid, businessPid, detail: `启动进程已退出。请在目标主机核对业务进程 PID ${businessPid} 的工作目录与进程树，通过该服务的停止方式结束后刷新。` };
       }
       if (raw === null)
@@ -183,7 +183,7 @@ export async function createJarManager(directory, dependencies = {}) {
       }
       if (!matchesService(item, info, identity)) return { ...base, state: 'unknown', pid, detail: '进程身份不匹配或无法核实（旧脚本 PID、权限不足或 PID 复用），拒绝启动和终止。' };
       const business = identity.business && await runtime.inspect(identity.business.pid);
-      const sample = identity.business ? (business?.created === identity.business.created ? business : {}) : info;
+      const sample = identity.business ? (sameProcessBirth(identity.business, business) ? business : {}) : info;
       const previous = samples.get(item.id), now = Date.now();
       let cpu;
       if (previous && previous.created === sample.created && now > previous.at && Number.isFinite(sample.cpuSeconds)) cpu = Math.max(0, (sample.cpuSeconds - previous.seconds) / ((now - previous.at) / 1000) * 100);
@@ -236,7 +236,7 @@ export async function createJarManager(directory, dependencies = {}) {
       for (let attempt = 0; attempt < 12; attempt++) {
         const info = await runtime.inspect(child.pid);
         if (info && !info.unknown) {
-          identity = { pid: child.pid, ...identityFields, executable: spec.executable, created: info.created, startedAt, stopped: false };
+          identity = { pid: child.pid, ...identityFields, executable: spec.executable, created: info.created, birthId: info.birthId, startedAt, stopped: false };
           if (!matchesService(item, info, identity)) throw new Error('启动的进程身份不符。');
           break;
         }
@@ -246,7 +246,7 @@ export async function createJarManager(directory, dependencies = {}) {
       if (!identity) throw new Error('启动后进程已退出或无法核实身份，请检查服务入口、启动参数和日志。');
       if (child.businessPid) {
         const business = await runtime.inspect(child.businessPid);
-        if (business?.created) identity.business = { pid: child.businessPid, created: business.created };
+        if (business?.created) identity.business = { pid: child.businessPid, created: business.created, birthId: business.birthId };
       }
       await atomic(paths.identityPath, identity);
       await runtime.delay(700);
@@ -302,7 +302,7 @@ export async function createJarManager(directory, dependencies = {}) {
     const deadline = Date.now() + item.stopTimeout * 1000;
     for (let attempt = 0; attempt < item.stopTimeout * 4 && Date.now() < deadline; attempt++) {
       const live = await runtime.inspect(current.pid);
-      if (!live || (!live.unknown && live.created !== identity.created)) {
+      if (!live || (!live.unknown && !sameProcessBirth(identity, live))) {
         // A launcher may crash during a requested stop, leaving its group alive.
         if ((process.platform === 'linux' || process.platform === 'darwin') && identity.business && (await groupMembers(identity.business.pid)).length) {
           const remaining = await status(item);
@@ -314,7 +314,7 @@ export async function createJarManager(directory, dependencies = {}) {
         samples.delete(item.id);
         return { status: await status(item), output: force ? '已强制终止进程。' : '进程已停止。' };
       }
-      if (!matchesService(item, live, identity)) throw new Error('等待停止时进程身份无法核实，保留 PID 文件。');
+      if (!live.unknown && !matchesService(item, live, identity)) throw new Error('等待停止时进程身份无法核实，保留 PID 文件。');
       await runtime.delay(250);
     }
     throw new Error(`等待 ${item.stopTimeout} 秒仍未退出；可核对日志后选择“强制终止”。`);

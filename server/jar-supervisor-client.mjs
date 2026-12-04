@@ -5,7 +5,7 @@ import path from 'node:path';
 import { serviceDirectory } from './backend-launch.mjs';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { inspectJava } from './jar-process.mjs';
+import { sameProcessBirth, inspectJava } from './jar-process.mjs';
 
 export const supervisorPath = item => path.join(serviceDirectory(item), `${item.pidName}.supervisor.json`);
 export const workerPath = fileURLToPath(new URL('./jar-supervisor-worker.mjs', import.meta.url));
@@ -35,7 +35,7 @@ export async function supervisorRequest(item, command = 'status', timeout = 8000
       process.kill(record.pid, 0);
       if (record.created) {
         const info = await inspectJava(record.pid);
-        if (info && !info.unknown && info.created !== record.created) {
+        if (info && !info.unknown && !sameProcessBirth(record, info)) {
           if (await readFile(file, 'utf8').catch(() => '') === raw) await unlink(file); return null;
         }
       }
