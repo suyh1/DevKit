@@ -147,7 +147,7 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
 
         <div className="ops-card">
             {directory.back}
-          {!draft ? <div className="ops-empty">选择左侧配置集查看或编辑，或点击右上角新建。</div> : (
+          {!draft ? <div className="ops-empty">选择一个配置集查看或编辑，或选择「新建配置集」。</div> : (
             <>
               <h2>{draft.project || '未关联项目'} · {draft.name || '新配置集'} · {draft.env}</h2>
               <div className="ops-form-grid">

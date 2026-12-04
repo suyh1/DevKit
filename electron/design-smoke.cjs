@@ -122,14 +122,34 @@ module.exports = async function designSmoke(window, output) {
   assert.equal(await js('document.querySelector(".home-launch").inert'), true);
   assert.equal(await js('document.querySelector(".home-catalog .category-filters, .home-catalog .library-scope")'), null);
   assert.equal(await js('document.querySelectorAll(".tool-card").length'), 108);
+  await js('document.querySelector(".home-catalog .tool-card").scrollIntoView({block:"nearest",behavior:"instant"})');
+  await settle();
   const firstCard = await js(`(() => {
-    const rect = document.querySelector('.home-catalog .tool-card').getBoundingClientRect();
-    return { x: Math.round(rect.left + rect.width * .7), y: Math.round(rect.top + rect.height * .35) };
+    const card = document.querySelector('.home-catalog .tool-card');
+    const rect = card.getBoundingClientRect();
+    const x = Math.round(rect.left + rect.width * .7), y = Math.round(rect.top + rect.height * .35);
+    return { x, y, hit: card.contains(document.elementFromPoint(x, y)) };
   })()`);
-  window.webContents.sendInputEvent({ type: 'mouseMove', ...firstCard });
-  await wait('!!document.querySelector(".tool-card[data-lit]")');
-  window.webContents.sendInputEvent({ type: 'mouseMove', x: 1, y: 1 });
-  await wait('!document.querySelector(".tool-card[data-lit]")');
+  assert.ok(firstCard.hit, 'The pointer must reach the first visible card');
+  const inspector = window.webContents.debugger;
+  const display = await js('document.documentElement.dataset.displayMode');
+  inspector.attach('1.3');
+  try {
+    await js('document.documentElement.dataset.displayMode = "normal"');
+    for (const pref of ['no-preference', 'reduce']) {
+      await inspector.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: pref }] });
+      await inspector.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
+      await inspector.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: firstCard.x, y: firstCard.y });
+      await wait((pref === 'reduce' ? '!' : '!!') + 'document.querySelector(".tool-card[data-lit]")');
+    }
+    await inspector.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
+    await wait('!document.querySelector(".tool-card[data-lit]")');
+  } finally {
+    await inspector.sendCommand('Emulation.setEmulatedMedia', { features: [] });
+    inspector.detach();
+    if (display === undefined) await js('delete document.documentElement.dataset.displayMode');
+    else await js('document.documentElement.dataset.displayMode = ' + JSON.stringify(display));
+  }
   await fs.writeFile(path.join(output, 'design-library-light.png'), (await window.webContents.capturePage()).toPNG());
   await settle();
   await wheel(320);

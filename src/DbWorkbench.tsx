@@ -190,7 +190,7 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
                 </button>
               ))}
             </div>
-          ) : <div className="ops-empty">{filter.trim() ? <>没有匹配的连接档案。<button type="button" className="text-button" onClick={() => setFilter('')}>清除筛选</button></> : '暂无连接档案，点击右上角「新增连接」开始。'}</div>}
+          ) : <div className="ops-empty">{filter.trim() ? <>没有匹配的连接档案。<button type="button" className="text-button" onClick={() => setFilter('')}>清除筛选</button></> : '暂无连接档案。选择「新增连接」保存第一个连接。'}</div>}
 
           {savedQueries.length > 0 && (
             <>

@@ -135,7 +135,7 @@ export default function CronJobsWorkspace({ active, canEdit = true, canControl =
                 </tbody>
               </table>
             </div>
-          ) : <div className="ops-empty">尚未创建定时任务，点击右上角「新建定时任务」开始。</div>}
+          ) : <div className="ops-empty">暂无定时任务。选择「新建定时任务」设置执行计划。</div>}
         </div>
       ) : (
         <div className="ops-card">
