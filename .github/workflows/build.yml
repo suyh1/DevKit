@@ -170,9 +170,19 @@ jobs:
       - name: LAN sharing settings, file downloads and Todo integration
         if: runner.os == 'Windows' && inputs.full_regression
         run: node scripts/smoke-desktop.mjs --sharing-settings-only
-      - name: Electron integration smoke
+      - name: Windows service registration, settings and sessions
         if: runner.os == 'Windows' && inputs.full_regression
-        run: node scripts/smoke-desktop.mjs --without-sharing-settings
+        run: node scripts/smoke-desktop.mjs --jar-only
+      - name: Workbench design, navigation and all local tools
+        if: runner.os == 'Windows' && inputs.full_regression
+        run: node scripts/smoke-desktop.mjs --workbench-only --without-sharing-settings
+      - name: Verify each shared workspace in a fresh desktop session
+        if: runner.os == 'Windows' && inputs.full_regression
+        shell: bash
+        run: |
+          for suite in projects nginx features vnc inventory http-close git dev-docs components; do
+            node scripts/smoke-desktop.mjs "--${suite}-only"
+          done
       - name: Offline API workspace integration
         if: runner.os == 'Windows' && inputs.full_regression
         run: node scripts/smoke-desktop.mjs --api-only

@@ -45,7 +45,7 @@ module.exports = function navigationHelpers(window) {
   async function openWorkspace(name) {
     await expand();
     const selector = `#shared-sidebar-panel [title="${name}"]`;
-    await js('document.querySelector(".shared-sidebar-trigger").click()');
+    await js('{ const trigger = document.querySelector(".shared-sidebar-trigger"); if (trigger.getAttribute("aria-expanded") !== "true") trigger.click(); }');
     await wait(`!!document.querySelector(${JSON.stringify(selector)})`);
     await js(`document.querySelector(${JSON.stringify(selector)}).click()`);
     await wait('!document.querySelector("#shared-sidebar-panel")');

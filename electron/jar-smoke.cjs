@@ -1,3 +1,4 @@
+const navigation = require('./navigation-helpers.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -51,13 +52,6 @@ public class Picker {
   assert.equal(cancelled, true, 'The browser delivered a trusted file-input cancel event');
 }
 
-async function openShared(window, name, wait) {
-  const selector = `#shared-sidebar-panel [title="${name}"]`;
-  await window.webContents.executeJavaScript('document.querySelector(".shared-sidebar-trigger").click()');
-  await wait(`!!document.querySelector(${JSON.stringify(selector)})`);
-  await window.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(selector)}).click()`);
-}
-
 module.exports = async (window, output) => {
   const js = source => window.webContents.executeJavaScript(source, true);
   async function checkServiceHeader() {
@@ -93,7 +87,7 @@ module.exports = async (window, output) => {
     window.webContents.setBackgroundThrottling(false);
     await verifyHostEditor(window, output, click, wait);
     await js('document.documentElement.dataset.theme="light"');
-    await openShared(window, '服务管理', wait);
+    await navigation(window).openWorkspace('服务管理');
     await wait('!document.querySelector(".jar-center button.run-button").disabled');
     await checkServiceHeader();
     const project = path.join(folder, 'npm project');
@@ -385,7 +379,7 @@ module.exports = async (window, output) => {
     await js(`document.querySelector('.settings-page button[value="performance"]').click()`);
     await wait('document.documentElement.dataset.displayMode === "performance"');
     assert.equal(await js('JSON.parse(localStorage.getItem("devkit:preferences")).displayMode'), 'performance');
-    await openShared(window, '服务管理', wait);
+    await navigation(window).openWorkspace('服务管理');
     await wait('document.querySelector(".jar-summary").textContent.includes("每 15 秒")');
     window.show();
     window.focus();
@@ -466,7 +460,7 @@ async function verifyHostEditor(window, output, click, wait) {
   }
   try {
     window.show(); window.focus();
-    await openShared(window, '局域网主机', wait);
+    await navigation(window).openWorkspace('局域网主机');
     await js('document.documentElement.dataset.theme="dark"');
     await click('添加主机', '.lan-center');
     await wait(visible);
@@ -543,6 +537,8 @@ async function verifyHostEditor(window, output, click, wait) {
     window.setMinimumSize(...minimum);
     window.setSize(width, height);
     await js(`document.documentElement.dataset.theme=${JSON.stringify(theme)};`);
+    await wait(`matchMedia('(max-width:760px)').matches === ${width <= 760}`);
+    await painted();
   }
 }
 
@@ -584,7 +580,7 @@ async function verifyLanHost(window, folder, jar, executable, click, wait, outpu
   }
   const input = (target, selector, value) => js(target, `{const field=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,${JSON.stringify(value)});field.dispatchEvent(new Event('input',{bubbles:true}));}`);
   let id, gatewayWindow, gatewayStarted = false;
-  const go = name => openShared(window, name, wait);
+  const { openWorkspace: go } = navigation(window);
   try {
     await host.start({ host: '127.0.0.1', port, services, password: 'devkit-lan-smoke' });
     await go('局域网主机');

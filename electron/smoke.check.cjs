@@ -23,7 +23,7 @@ dialog.showSaveDialog = async () => ({ canceled: false, filePath: path.join(outp
 const focusedRun = Object.entries(process.env).some(([key, value]) =>
   key.startsWith('DEVKIT_TEST_') && key.endsWith('_ONLY') && value === '1');
 const timeout = setTimeout(() => { console.error('Electron smoke check timed out'); app.exit(1); },
-  focusedRun ? 600_000 : 1_800_000);
+  focusedRun && process.env.DEVKIT_TEST_WORKBENCH_ONLY !== '1' ? 600_000 : 1_800_000);
 app.on('browser-window-created', (_event, window) => {
   window.webContents.on('console-message', event => { if (event.level === 'error') console.error(`Renderer: ${event.message}`); });
   window.webContents.once('did-finish-load', async () => {
@@ -276,6 +276,10 @@ app.on('browser-window-created', (_event, window) => {
       dialog.showSaveDialog = async () => ({ canceled: true });
       assert.equal(await window.webContents.executeJavaScript('window.devkitDesktop.saveText("cancel", "cancel.txt")'), '已取消保存');
       await fs.writeFile(path.join(output, 'preview-electron.png'), (await window.webContents.capturePage()).toPNG());
+      if (process.env.DEVKIT_TEST_WORKBENCH_ONLY === '1') {
+        console.log('Workbench navigation, all tool workflows, native save and cancellation passed.');
+        clearTimeout(timeout); app.exit(0); return;
+      }
       await require('./projects-smoke.cjs')(window, output, staging);
       await require('./nginx-smoke.cjs')(window, output);
       await require('./jar-smoke.cjs')(window, output);
