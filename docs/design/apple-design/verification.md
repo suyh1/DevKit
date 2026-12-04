@@ -2,6 +2,8 @@
 
 对照 [本机工具方案](tools.md)、[共享栏目方案](workspaces.md) 和[平台验收矩阵](acceptance.md)。以下记录对应 Electron/React 的 main 分支。
 
+**最终自动验收通过。** 实现提交 `42f29bd` 的完整回归在 Windows x64、Linux amd64、Linux ARM64 和 macOS Apple Silicon 上均通过，独立 Node.js 服务 ZIP 也通过构建校验。Windows 运行了 108 个本机工具、独立共享栏目、访客授权、原生剪贴板和终端输入，并在打包产物上复测 API、局域网共享和浏览器门户。人工设备验收范围列在文末。[最终完整回归与各平台产物](https://github.com/suyh1/DevKit/actions/runs/47395561175)
+
 ## 本机工具
 
 Windows x64 的 Electron 从工具库逐项新建任务。文本任务使用各自的样例，核对实际剪贴板、下载字节、发送给下一工具的输入和过期状态。文件工具读取实际格式的文件。图形工具和色彩工具操作预览或导出控件。下表列出每个工具的实测范围。
