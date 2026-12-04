@@ -585,7 +585,7 @@ details.motion-details {
   overflow: clip;
 }
 details.motion-details > summary > svg {
-  transition: transform 180ms var(--ease-out);
+  transition: transform 260ms cubic-bezier(0.18, 0.89, 0.32, 1.15);
 }
 details.motion-details[data-motion-expanding="true"] > summary > svg,
 details.motion-details[open] > summary > svg {
@@ -729,7 +729,7 @@ details.motion-details[data-motion-expanding="false"] > :not(summary) {
   display: contents;
 }
 .motion-skeleton-content {
-  animation: motion-skeleton-arrive 180ms var(--ease-out) both;
+  animation: motion-skeleton-arrive 340ms var(--ease-spring) both;
 }
 .code-editor.motion-skeleton-content {
   filter: none !important;

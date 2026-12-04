@@ -1198,7 +1198,6 @@
 }
 @container collaboration (max-width: 720px) {
   .relay-workspace .relay-panels { grid-template-columns: minmax(0, 1fr); }
-  .relay-workspace > .relay-note { padding-inline: 0.5rem; }
 }
 @container collaboration (max-width: 480px) {
   .relay-topology { align-items: flex-start; }

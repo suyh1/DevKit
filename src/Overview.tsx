@@ -1,6 +1,6 @@
 import { TextInput } from './TextControl';
 import { animate } from './motion-primitives';
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type TouchEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type TouchEvent } from 'react';
 import { ArrowUp, ArrowUpRight, ChevronDown, Clock3, LayoutGrid, List, Plus, Search, SearchX, Star } from 'lucide-react';
 import { MotionGroup, useMotionList } from './Motion';
 import { expandToolCard, useCardLight } from './tool-card-motion';
@@ -14,17 +14,14 @@ import { categoryMeta, categoryOrder, toolIcons, workspaceModuleNav } from './ui
 import type { Task } from './workbench';
 import { modShortcut } from './platform-keys';
 
-export type OverviewMode = 'home' | 'favorites' | 'recent';
 export type OverviewScreen = 'launch' | 'library';
 
 type Props = {
   onDetect: (match: Suggestion) => void;
   onChoose: (id: ToolId, fresh?: boolean) => void;
-  onCatalogChoose: (id: ToolId, fresh?: boolean) => void;
-  active: boolean;
   favorites: ToolId[];
   onFavorite: (id: ToolId) => void;
-  mode: OverviewMode;
+  mode: 'home' | 'favorites' | 'recent';
   homeVisit: { screen: OverviewScreen };
   onBrowse: () => void;
   recent: ToolId[];
@@ -43,26 +40,20 @@ function canScroll(element: HTMLElement | null, delta: number) {
   return delta < 0 ? element.scrollTop > 1 : element.scrollTop + element.clientHeight < element.scrollHeight - 1;
 }
 
-export default function Overview({ onDetect, onChoose, onCatalogChoose, active, favorites, onFavorite, mode, homeVisit, onBrowse, recent, tasks, onResume, sharedModules = [], pinnedShared = [], onOpenWorkspace, onOpenSearch, library, onLibrary }: Props) {
+export default function Overview({ onDetect, onChoose, favorites, onFavorite, mode, homeVisit, onBrowse, recent, tasks, onResume, sharedModules = [], pinnedShared = [], onOpenWorkspace, onOpenSearch, library, onLibrary }: Props) {
   const [screen, setScreen] = useState<OverviewScreen>(homeVisit.screen);
   const [category, setCategory] = useState('全部');
   const [query, setQuery] = useState('');
-  const [resultHistory, setResultHistory] = useState<ToolId[] | null>(null);
   const home = mode === 'home';
   const catalogOpen = screen === 'library';
   const scopeIds = mode === 'favorites' ? favorites : mode === 'recent' ? recent : null;
   const scopedTools = scopeIds ? tools.filter(tool => scopeIds.includes(tool.id)) : tools;
-  const browse = home && !query.trim();
-  const grouped = browse && category === '全部';
-  const results = browse ? tools : searchTools(query, favorites, resultHistory ?? recent);
-  const matches = results.filter(tool =>
+  const visible = searchTools(query, favorites, recent).filter(tool =>
     (!scopeIds || scopeIds.includes(tool.id)) && (category === '全部' || tool.category === category));
-  const visible = grouped ? categoryOrder.flatMap(name => matches.filter(tool => tool.category === name)) : matches;
-  const origin = useRef<HTMLButtonElement | null>(null);
   const grid = useRef<HTMLDivElement>(null);
   const libraryVisible = !home || catalogOpen;
-  useCardLight(grid, active && libraryVisible && library === 'grid');
-  useMotionList(grid, visible.map(tool => tool.id).join('|') + library, !!query, active && libraryVisible && library === 'grid');
+  useCardLight(grid, libraryVisible && library === 'grid');
+  useMotionList(grid, visible.map(tool => tool.id).join('|') + library, !!query, libraryVisible);
 
   const viewport = useRef<HTMLDivElement>(null);
   const launchPane = useRef<HTMLElement>(null);
@@ -83,8 +74,6 @@ export default function Overview({ onDetect, onChoose, onCatalogChoose, active, 
   }, [screen]);
 
   useLayoutEffect(() => {
-    origin.current = null;
-    setResultHistory(null);
     setScreen(homeVisit.screen);
     if (homeVisit.screen === 'library') focusAfterSwitch.current = 'heading';
   }, [homeVisit]);
@@ -96,17 +85,6 @@ export default function Overview({ onDetect, onChoose, onCatalogChoose, active, 
     const target = catalogOpen ? focus === 'search' ? search.current : libraryTitle.current : launchLink.current;
     target?.focus({ preventScroll: true });
   }, [catalogOpen, home]);
-
-  useLayoutEffect(() => {
-    const button = origin.current;
-    if (!active || !button) return;
-    if (button.isConnected) {
-      button.focus({ preventScroll: true });
-      button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    } else {
-      search.current?.focus({ preventScroll: true });
-    }
-  }, [active]);
 
   useEffect(() => {
     function focusSearch(event: KeyboardEvent) {
@@ -175,84 +153,67 @@ export default function Overview({ onDetect, onChoose, onCatalogChoose, active, 
     if (distance >= 55 && distance > Math.abs(start.x - touch.clientX)) changeScreen(catalogOpen ? 'launch' : 'library');
   }
 
-  function rememberOrigin(button: HTMLButtonElement) {
-    origin.current = button;
-    // Opening a task updates recent tools. Keep the current result order on return.
-    setResultHistory(current => current ?? recent);
-  }
-
   const toolLibrary = <section className="tool-library">
-      <div className="library-toolbar">
-        <div className="library-heading">
-          <div className={home ? 'home-library-title' : undefined}>
-            {home && <button className="overview-back icon-button" type="button" aria-label="回到总览" title="回到总览" onClick={() => changeScreen('launch')}><ArrowUp size={17} aria-hidden="true" /></button>}
-            <h2 id={home ? 'overview-library-title' : undefined} ref={libraryTitle} tabIndex={home ? -1 : undefined}>{home ? '工具库' : '工具'}<span role="status" aria-label={`匹配 ${visible.length} 个工具`}>{visible.length}</span></h2>
-          </div>
-          <div className="library-controls">
-            <div className="library-search">
-              <Search size={16} aria-hidden="true" />
-              <TextInput embedded ref={search} aria-label="筛选工具库" placeholder="搜索名称、用途或别名…" value={query} onChange={event => {
-                if (libraryPane.current) libraryPane.current.scrollTop = 0;
-                setResultHistory(null);
-                setQuery(event.target.value);
-              }} />
-              <kbd>/</kbd>
-            </div>
-            <SegmentedControl label="工具展示方式" className="view-toggle" value={library} onChange={onLibrary} options={[
-              { value: 'grid', label: '卡片视图', content: <LayoutGrid size={15} /> },
-              { value: 'list', label: '列表视图', content: <List size={15} /> },
-            ]} />
-          </div>
+      <div className="library-heading">
+        <div className={home ? 'home-library-title' : undefined}>
+          {home && <button className="overview-back icon-button" type="button" aria-label="回到总览" title="回到总览" onClick={() => changeScreen('launch')}><ArrowUp size={17} aria-hidden="true" /></button>}
+          <h2 id={home ? 'overview-library-title' : undefined} ref={libraryTitle} tabIndex={home ? -1 : undefined}>{home ? '工具库' : '工具'}<span>{visible.length}</span></h2>
         </div>
-        <MotionGroup className={home ? 'library-category-strip' : 'category-filters'} role="group" aria-label="按工具分类筛选">
+        <div className="library-controls">
+          <div className="library-search">
+            <Search size={16} aria-hidden="true" />
+            <TextInput embedded ref={search} aria-label="筛选工具库" placeholder="搜索名称、用途或别名…" value={query} onChange={event => {
+              if (libraryPane.current) libraryPane.current.scrollTop = 0;
+              setQuery(event.target.value);
+            }} />
+            <kbd>/</kbd>
+          </div>
+          <SegmentedControl label="工具展示方式" className="view-toggle" value={library} onChange={onLibrary} options={[
+            { value: 'grid', label: '卡片视图', content: <LayoutGrid size={15} /> },
+            { value: 'list', label: '列表视图', content: <List size={15} /> },
+          ]} />
+        </div>
+      </div>
+      {home ? <MotionGroup className="library-category-strip" role="group" aria-label="按工具分类筛选">
           {['全部', ...categoryOrder].map(name => <button type="button" key={name} aria-pressed={category === name}
             className={category === name ? 'selected' : ''} onClick={() => {
               if (libraryPane.current) libraryPane.current.scrollTop = 0;
-              setResultHistory(null);
               setCategory(name);
             }}>
             {name}<span>{name === '全部' ? scopedTools.length : scopedTools.filter(tool => tool.category === name).length}</span>
           </button>)}
-        </MotionGroup>
-      </div>
-      <div ref={grid} className={`tool-grid ${library === 'list' ? 'tool-list' : ''}`}>{visible.map((tool, index) => {
+      </MotionGroup> : <MotionGroup className="category-filters" role="group" aria-label="按类别筛选">
+          {['全部', ...categoryOrder].map(name => <button type="button" key={name} aria-pressed={category === name}
+            className={category === name ? 'selected' : ''} onClick={() => setCategory(name)}>
+            {name}<span>{name === '全部' ? scopedTools.length : scopedTools.filter(tool => tool.category === name).length}</span>
+          </button>)}
+      </MotionGroup>}
+      <div ref={grid} className={`tool-grid ${library === 'list' ? 'tool-list' : ''}`}>{visible.map(tool => {
         const Icon = toolIcons[tool.id];
         const meta = categoryMeta[tool.category];
         const favorite = favorites.includes(tool.id);
         const openCount = tasks.filter(task => task.toolId === tool.id).length;
-        const ToolHeading = grouped ? 'h4' : 'h3';
-        return <Fragment key={tool.id}>
-          {grouped && visible[index - 1]?.category !== tool.category &&
-            <h3 className="catalog-category-title">{tool.category}</h3>}
-          <article className={`tool-card category-${meta.key}`} data-motion-key={tool.id}>
-            <button type="button" className="tool-card-open" aria-label={openCount ? `${tool.name}，已打开 ${openCount} 个任务` : tool.name} aria-describedby={`tool-description-${tool.id}`}
-              onClick={event => {
-                rememberOrigin(event.currentTarget);
-                expandToolCard(event.currentTarget.closest('article')!, () => onCatalogChoose(tool.id));
-              }}>
-              <div className="tool-card-top">
-                <span className="tool-icon"><Icon size={20} aria-hidden="true" /></span>
-                {library === 'grid' && (openCount > 0 ? <span className="card-open-badge" aria-label={`已打开 ${openCount} 个任务`}>已开 {openCount}</span> : <ArrowUpRight className="card-arrow" size={16} aria-hidden="true" />)}
-              </div>
-              <div className="tool-card-copy">
-                <div className="tool-card-title"><ToolHeading className="catalog-tool-name">{tool.name}</ToolHeading>{library === 'list' && openCount > 0 && <span className="card-open-badge">已开 {openCount}</span>}<span className="card-english">{tool.english}</span></div>
-                <p title={tool.description} id={`tool-description-${tool.id}`}>{tool.description}</p>
-              </div>
-            </button>
-            <footer>{!grouped && category === '全部' && <span>{tool.category}</span>}<div>
-              <button type="button" className="card-star" title="新建独立任务" aria-label={`新建${tool.name}任务`} onClick={event => {
-                rememberOrigin(event.currentTarget);
-                onCatalogChoose(tool.id, true);
-              }}><Plus size={15} /></button>
-              <button type="button" className={`card-star ${favorite ? 'is-favorite' : ''}`} aria-label={`${favorite ? '取消收藏' : '收藏'}${tool.name}`}
-                aria-pressed={favorite} onClick={event => {
-                  const star = event.currentTarget.querySelector('svg');
-                  if (star) animate(star, [{transform:'scale(1)'}, {transform:favorite ? 'scale(.8)' : 'scale(1.25) rotate(-12deg)'}, {transform:'scale(1)'}], {duration:220});
-                  onFavorite(tool.id);
-                }}><Star size={15} fill={favorite ? 'currentColor' : 'none'} /></button>
-            </div></footer>
-          </article>
-        </Fragment>;
+        return <article className={`tool-card category-${meta.key}`} key={tool.id} data-motion-key={tool.id}>
+          <button type="button" className="tool-card-open" onClick={event => expandToolCard(event.currentTarget.closest('article')!, () => onChoose(tool.id))}>
+            <div className="tool-card-top">
+              <span className="tool-icon"><Icon size={20} aria-hidden="true" /></span>
+              {openCount > 0 ? <span className="card-open-badge" aria-label={`已打开 ${openCount} 个任务`}>已开 {openCount}</span> : <ArrowUpRight className="card-arrow" size={16} aria-hidden="true" />}
+            </div>
+            <div className="tool-card-copy">
+              <div className="tool-card-title"><h3>{tool.name}</h3><span className="card-english">{tool.english}</span></div>
+              <p>{tool.description}</p>
+            </div>
+          </button>
+          <footer><span>{tool.category}</span><div>
+            <button type="button" className="card-star" title="新建独立任务" aria-label={`新建${tool.name}任务`} onClick={() => onChoose(tool.id, true)}><Plus size={15} /></button>
+            <button type="button" className={`card-star ${favorite ? 'is-favorite' : ''}`} aria-label={`${favorite ? '取消收藏' : '收藏'}${tool.name}`}
+              aria-pressed={favorite} onClick={event => {
+                const star = event.currentTarget.querySelector('svg');
+                if (star) animate(star, [{transform:'scale(1)'}, {transform:favorite ? 'scale(.8)' : 'scale(1.25) rotate(-12deg)'}, {transform:'scale(1)'}], {duration:220});
+                onFavorite(tool.id);
+              }}><Star size={15} fill={favorite ? 'currentColor' : 'none'} /></button>
+          </div></footer>
+        </article>;
       })}</div>
       {!visible.length && !scopedTools.length ? <div className="library-empty">
         {mode === 'favorites' ? <Star size={32} aria-hidden="true" /> : <Clock3 size={32} aria-hidden="true" />}
@@ -263,7 +224,7 @@ export default function Overview({ onDetect, onChoose, onCatalogChoose, active, 
         <SearchX size={32} aria-hidden="true" />
         <h3>没有匹配的工具</h3>
         <p>{home ? '试试“令牌”“表格”或“驼峰”等关键词，或切换回全部分类。' : '试试其他关键词，或调整分类。'}</p>
-        <button type="button" onClick={() => { setResultHistory(null); setCategory('全部'); setQuery(''); }}>清除筛选</button>
+        <button type="button" onClick={() => { setCategory('全部'); setQuery(''); }}>清除筛选</button>
       </div>}
   </section>;
 
@@ -295,7 +256,7 @@ export default function Overview({ onDetect, onChoose, onCatalogChoose, active, 
               <div className="home-bento-card home-bento-primary">
                 <div className="home-bento-head">
                   <span>{tasks.length ? '继续工作' : '常用工具'}</span>
-                  {tasks.length > 0 && <small>{tasks.length} 个任务</small>}
+                  <small>{tasks.length ? `${tasks.length} 个进行中` : `共 ${tools.length} 个工具`}</small>
                 </div>
                 <div className="quick-start" role="group" aria-label={tasks.length ? '继续工作' : '常用工具'}>
                   {shortcuts.map(({ id, toolId, open, detail, status, running }) => {
@@ -313,7 +274,7 @@ export default function Overview({ onDetect, onChoose, onCatalogChoose, active, 
               {topShared.length > 0 && onOpenWorkspace && <div className="home-bento-card home-bento-shared">
                 <div className="home-bento-head">
                   <span>{pinnedShared.length ? '常用置顶 · 共享栏目' : '常用共享栏目'}</span>
-                  {onOpenSearch && <button type="button" className="home-bento-link" aria-label="打开全局搜索" title="全局搜索" onClick={onOpenSearch}><kbd>{modShortcut('K')}</kbd></button>}
+                  {onOpenSearch && <button type="button" className="home-bento-link" onClick={onOpenSearch}><kbd>{modShortcut('K')}</kbd></button>}
                 </div>
                 <div className="home-shared-shortcuts" role="group" aria-label="常用共享栏目快捷入口">
                   {topShared.map(item => {

@@ -55,7 +55,10 @@ export default function Settings({ preferences, onChange, favorites, onFavorites
         <fieldset className="theme-picker">
           <legend className="sr-only">主题风格</legend>
           <div className="theme-picker-header">
-            <span>明暗模式</span>
+            <div className="theme-picker-summary">
+              <strong>当前主题：{activeTheme.name}</strong>
+              <p>每套均适配浅色、深色与跟随系统，缩略图实时联动。</p>
+            </div>
             <SegmentedControl
               className="theme-picker-mode"
               label="主题预览明暗模式"
@@ -89,7 +92,15 @@ export default function Settings({ preferences, onChange, favorites, onFavorites
                 <span className="theme-option-check"><Check size={11} strokeWidth={3} /></span>
               </span>
               <span className="theme-option-body">
-                <strong>{style.name}</strong>
+                <span className="theme-option-head">
+                  <span className="theme-option-title">
+                    <strong>{style.name}</strong>
+                    <span className="theme-option-tag">{style.tag}</span>
+                  </span>
+                  <span className="theme-swatches" aria-hidden="true">
+                    {style.colors.map(color => <i key={color} style={{ background: color }} />)}
+                  </span>
+                </span>
                 <small>{style.description}</small>
               </span>
             </label>;

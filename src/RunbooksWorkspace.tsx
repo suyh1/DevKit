@@ -113,7 +113,7 @@ export default function RunbooksWorkspace({ active, canEdit = true, canRun = tru
 
       <div className="ops-split">
         <aside className="ops-card">
-          <div className="ops-search"><Search size={14} /><input aria-label="筛选运维脚本或分类" placeholder="筛选脚本或分类…" value={filter} onChange={(e) => setFilter(e.target.value)} /></div>
+          <div className="ops-search"><Search size={14} /><input placeholder="筛选脚本或分类…" value={filter} onChange={(e) => setFilter(e.target.value)} /></div>
           {loading ? <Skeleton kind="list" label="加载运维脚本库" /> : visible.length ? (
             <div className="ops-list">
               {visible.map((item) => {
@@ -129,11 +129,11 @@ export default function RunbooksWorkspace({ active, canEdit = true, canRun = tru
                 );
               })}
             </div>
-          ) : <div className="ops-empty">{items.length ? '没有匹配的脚本模板，请调整筛选条件。' : '暂无运维脚本模板。'}</div>}
+          ) : <div className="ops-empty">暂无运维脚本模板。</div>}
         </aside>
 
         <div className="ops-card">
-          {!current ? <div className="ops-empty">选择脚本后可填写参数、预览命令。</div> : (
+          {!current ? <div className="ops-empty">选择左侧运维脚本填写参数并生成命令。</div> : (
             <>
               <div className="ops-toolbar">
                 <div>

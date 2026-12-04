@@ -470,7 +470,7 @@ function DocumentLibrary({ active, portal = false, canEdit = !portal, visitor = 
                 : visible.map(documentCard)}
             </div>
           </aside>
-          <article className="kb-reader" aria-label={page?.title || "文档正文"} tabIndex={0}>
+          <article className="kb-reader">
             {page ? (
               <>
                 <small>

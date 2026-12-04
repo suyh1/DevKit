@@ -11,23 +11,7 @@ export function nginxStarter({ mainName = 'nginx.conf', commonName = 'common_pro
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('监听端口必须是 1–65535 的整数。');
   const main = `# DevKit 创建的跨平台配置；相对路径以实例运行目录为准。\nworker_processes 1;\npid logs/nginx.pid;\nerror_log logs/error.log;\n\nevents {\n    worker_connections 1024;\n}\n\nhttp {\n    # 常用静态类型内联，无需另外准备 mime.types。\n    types {\n        text/html html htm;\n        text/css css;\n        application/javascript js;\n        application/json json;\n        image/png png;\n        image/jpeg jpg jpeg;\n        image/svg+xml svg;\n    }\n    default_type application/octet-stream;\n    access_log logs/access.log;\n    sendfile on;\n    keepalive_timeout 65;\n    client_max_body_size 100M;\n    client_body_temp_path temp/client_body;\n    proxy_temp_path temp/proxy;\n    fastcgi_temp_path temp/fastcgi;\n    uwsgi_temp_path temp/uwsgi;\n    scgi_temp_path temp/scgi;\n\n    server {\n        # 如需局域网访问，可在字段中改成 ${port} 或指定网卡地址。\n        listen 127.0.0.1:${port};\n        server_name localhost;\n\n        location / {\n            root html;\n            index index.html;\n            try_files $uri $uri/ /index.html;\n        }\n\n        include ${JSON.stringify(commonName)};\n    }\n}\n`;
   const common = '# 公共代理规则；主文件在 server 块中 include 本文件。\n# 按需修改后端地址与路径，保存后检查并重载实例。\nlocation /api/ {\n    proxy_pass http://127.0.0.1:9000;\n    proxy_set_header Host $host;\n    proxy_set_header X-Real-IP $remote_addr;\n    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n    proxy_set_header X-Forwarded-Proto $scheme;\n}\n';
-  const index = `<!doctype html>
-<html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Nginx ready · 静态站点</title>
-  <style>
-    :root { color-scheme: light dark; font: 100%/1.6 system-ui, sans-serif; }
-    main { max-width: 40rem; margin: 10vh auto; padding: 0 1rem; }
-    h1 { font-size: 1.5rem; }
-  </style>
-</head>
-<body><main>
-  <h1>Nginx 正在提供静态文件</h1>
-  <p>此配置的监听端口为 <code>${port}</code>。替换实例目录中的 <code>html/index.html</code> 即可显示你的网站首页。</p>
-</main></body>
-</html>\n`;
+  const index = '<!doctype html>\n<html lang="zh-CN"><meta charset="utf-8"><title>Nginx ready</title><h1>Nginx ready</h1><p>配置已由 DevKit 创建。请在字段配置中调整静态目录和公共代理。</p></html>\n';
   return { mainName, commonName, main, common, index };
 }
 const exists = async file => { try { return await lstat(file); } catch (error) { if (error.code === 'ENOENT') return null; throw error; } };

@@ -11,14 +11,17 @@
 .file-pick-button:hover, input[type=file]::file-selector-button:hover { background: var(--tint); border-color: var(--accent); }
 .local-file-picker .file-picker-symbol { display: grid; place-items: center; color: var(--accent); }
 .local-file-picker[data-expanded=true] .file-drop-target {
-  display: grid; grid-template-columns: auto minmax(0,1fr); gap: 4px 16px;
-  align-content: center; align-items: center; justify-items: start; width: 100%;
-  min-height: 100px; padding: 16px 20px; text-align: start;
-  border: 1px dashed color-mix(in srgb, var(--accent) 40%, var(--line)); border-radius: 8px;
-  background: color-mix(in srgb, var(--tint) 30%, var(--surface));
+  display: flex; flex-direction: column; width: 100%; min-height: 166px; padding: 20px 12px;
+  border: 1px dashed color-mix(in srgb, var(--accent) 40%, var(--line)); border-radius: 12px;
+  background-color: color-mix(in srgb, var(--tint) 30%, var(--surface));
+  background-image: radial-gradient(color-mix(in srgb, var(--accent) 17%, transparent) .8px, transparent .9px);
+  background-size: 12px 12px; text-align: center;
 }
-.local-file-picker[data-expanded=true] .file-picker-symbol { grid-row: 1 / span 2; }
-.local-file-picker[data-expanded=true] small { grid-column: 2; }
+.local-file-picker[data-expanded=true] .file-picker-symbol {
+  width: 56px; height: 56px; margin-bottom: 4px; border-radius: 14px;
+  border: 1px solid var(--line); background: var(--surface);
+  box-shadow: 3px 3px 0 var(--tint), 4px 4px 0 var(--line);
+}
 .local-file-picker small { color: var(--muted); font-size: 12px; font-weight: 400; }
 .local-file-picker .file-drop-target:is(:hover, [data-dragging=true]) { border-color: var(--accent); }
 .local-file-picker .file-drop-target:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }

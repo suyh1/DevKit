@@ -114,7 +114,7 @@ export default function AuditReleaseWorkspace({ active, canEdit = true }: { acti
             ) : <div className="ops-empty">尚未创建发布单。</div>}
           </aside>
           <div className="ops-card">
-            {!current ? <div className="ops-empty">选择发布单查看核查清单和回滚预案。</div> : (
+            {!current ? <div className="ops-empty">选择左侧发布单查看核查清单和回滚预案。</div> : (
               <>
                 <div className="ops-toolbar">
                   <div>
@@ -162,7 +162,7 @@ export default function AuditReleaseWorkspace({ active, canEdit = true }: { acti
       ) : (
         <div className="ops-card">
           <div className="ops-toolbar">
-            <div className="ops-search"><Search size={14} /><input aria-label="筛选操作审计记录" placeholder="按操作人、模块、动作或状态筛选…" value={auditQuery} onChange={(e) => setAuditQuery(e.target.value)} /></div>
+            <div className="ops-search"><Search size={14} /><input placeholder="按操作人、模块、动作或状态筛选…" value={auditQuery} onChange={(e) => setAuditQuery(e.target.value)} /></div>
             <span className="ops-badge"><ShieldAlert size={12} />显示最近最多 250 条审计事件</span>
           </div>
           {audit.length ? (

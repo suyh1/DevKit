@@ -173,11 +173,8 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
       <TextInput value={o[key] ?? ''} placeholder={example} onChange={(e) => option(key, e.target.value)} />
     </label>
   );
-  const description = byAnalysis.get(id)?.description ?? '选择二维码图片，或聚焦此区域后粘贴截图。';
   const isImage = imageTools.has(id);
   const isKit = id === 'favicon-kit';
-  const hasSource = Boolean(file || (id === 'encoding-repair' && pasteText));
-  const ready = hasSource && (id !== 'pixel-diff' || Boolean(right));
   const hasSecond = ['zip-inventory', 'pixel-diff', 'bundle-size', 'source-map'].includes(id);
   const sourceLabel = isKit ? '图标母图' : id === 'pixel-diff' ? '原始截图' : isImage ? '源图片' : '源文件';
   const secondLabels: Record<string, string> = {
@@ -371,7 +368,9 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
             <MotionButton
               className="run-button"
               busy={busy}
-              disabled={busy || !ready}
+              disabled={
+                busy || !(file || (id === 'encoding-repair' && pasteText)) || (id === 'pixel-diff' && !right)
+              }
               onClick={() => void run()}
             >
               <Play size={15} />
@@ -385,7 +384,7 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
           </div>
           <details className="file-guide"><summary>文件格式与使用说明</summary>
           <p className="file-description">
-            {description}
+            {byAnalysis.get(id)?.description ?? '选择二维码图片，或聚焦此区域后粘贴截图。'}
           </p>
           </details>
         </section>
@@ -408,9 +407,15 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
             </p>
           )}
           {!isKit && !busy && !summary && !error && (
-            <p className="file-result-empty" role="status">
-              {ready ? '输入已就绪，点击“开始处理”查看结果。' : description}
-            </p>
+            <div className="file-result-empty">
+              <FileSearch size={32} strokeWidth={1.4} />
+              <strong>{file || pasteText ? '等待处理' : '等待输入'}</strong>
+              <span>
+                {id === 'pixel-diff'
+                  ? '选择两张截图后可查看对照和像素差异。'
+                  : '处理完成后可在此查看和导出结果。'}
+              </span>
+            </div>
           )}
           {busy && <Skeleton kind="list" label="正在分析本地文件" />}
           {id === 'font-inspect' && fontFamily && (

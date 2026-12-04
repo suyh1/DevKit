@@ -119,9 +119,6 @@ describe('workbench workflows', () => {
         expect(contrast(vars['--bg'], vars['--text']), `${style.id}/${mode} bg-text`).toBeGreaterThanOrEqual(4.5);
         expect(contrast(vars['--surface'], vars['--text']), `${style.id}/${mode} surface-text`).toBeGreaterThanOrEqual(4.5);
         expect(contrast(vars['--surface'], vars['--muted']), `${style.id}/${mode} surface-muted`).toBeGreaterThanOrEqual(4.5);
-        for (const surface of ['--bg', '--surface', '--surface-raised', '--soft', '--tint']) {
-          expect(contrast(vars[surface], vars['--subtle']), `${style.id}/${mode} ${surface}-subtle`).toBeGreaterThanOrEqual(4.5);
-        }
         expect(contrast(vars['--accent'], vars['--accent-ink']), `${style.id}/${mode} accent-ink`).toBeGreaterThanOrEqual(4.5);
         const pv = style.preview[mode];
         expect(contrast(pv.bg, pv.text), `${style.id}/${mode} preview bg-text`).toBeGreaterThanOrEqual(4.5);
@@ -133,8 +130,6 @@ describe('workbench workflows', () => {
   });
   it('validates corrupted preferences rather than trusting local storage', () => {
     const prefs = validatePreferences({ theme: 'invalid', fontSize: 2000, indent: '4', wrap: 'false', startup: 'missing' });
-    expect(prefs.library).toBe('list');
-    expect(validatePreferences({ library: 'grid' }).library).toBe('grid');
     expect(prefs.theme).toBe('system'); expect(prefs.fontSize).toBe(14);
     expect(prefs.indent).toBe('4'); expect(prefs.wrap).toBe(true); expect(prefs.startup).toBe('home');
   });

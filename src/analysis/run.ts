@@ -11,14 +11,7 @@ const handlers: Record<string, (input: string, options: Opt) => Promise<string> 
   'sql-dialect': sqlDialect,
   'http-raw': httpRaw,
   'template-render': templateRender,
-  'log-analyze': async (input, options) => {
-    if (['auto', 'jsonl'].includes(options.format || 'auto') && (options.view || 'paths') === 'paths') {
-      const { jsonLogText } = await import('../wasm/reports');
-      const result = jsonLogText(input);
-      if (result !== undefined) return result;
-    }
-    return logAnalyze(input, options);
-  },
+  'log-analyze': logAnalyze,
   'route-match': routeMatch,
   'secret-scan': secretScan,
   'coord-convert': coordConvert,

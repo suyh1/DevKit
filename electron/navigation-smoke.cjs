@@ -21,8 +21,7 @@ module.exports = async function navigationSmoke(window, output) {
   const open = async category => {
     await js(`document.querySelector('.category-trigger[data-category="${category}"]').click()`);
     await wait('!!document.querySelector(".category-panel")');
-    await js(`Promise.all(document.querySelector('.category-panel').getAnimations()
-      .map(animation => animation.finished)).then(() => true)`);
+    await settle();
   };
   const size = window.getSize(), minimum = window.getMinimumSize();
   window.setMinimumSize(360, 600);
@@ -45,7 +44,7 @@ module.exports = async function navigationSmoke(window, output) {
       })()`);
       assert.equal(layer.topLayer, true, `${style} ${theme}: native top layer`);
       assert.equal(layer.hit, true, `${style} ${theme}: the panel receives pointer input across its surface`);
-      assert.ok(Math.abs(layer.left-layer.sidebarRight-10) < 1, `${style} ${theme}: viewport positioning ${JSON.stringify(layer)}`);
+      assert.ok(Math.abs(layer.left-layer.sidebarRight-10) < 1, `${style} ${theme}: viewport positioning`);
       report.push(layer);
       if (style === 'glass') await fs.writeFile(path.join(output, `navigation-glass-${theme}.png`), (await window.webContents.capturePage()).toPNG());
       await key('Escape');
@@ -159,10 +158,6 @@ module.exports = async function navigationSmoke(window, output) {
   assert.equal(await js(`document.activeElement.matches('${sharedTrigger}')`), true);
   await key('Enter');
   await wait(`!!document.querySelector('${sharedPanel}:popover-open')`);
-  await wait('document.activeElement.matches(".shared-panel-search input")');
-  await window.webContents.insertText('局域网主机');
-  await wait('document.querySelectorAll("#shared-sidebar-panel .category-tool").length === 1');
-  await key('Down');
   await key('End');
   assert.equal(await js('document.activeElement.title'), '局域网主机');
   await key('Enter');
@@ -170,8 +165,7 @@ module.exports = async function navigationSmoke(window, output) {
   await wait(`!document.querySelector('${sharedPanel}')`);
   await js(`document.querySelector('${sharedTrigger}').click()`);
   await wait(`document.querySelector('${sharedPanel}')?.contains(document.activeElement)`);
-  assert.equal(await js('document.activeElement.matches(".shared-panel-search input")'), true);
-  assert.ok(await js('!!document.querySelector("#shared-sidebar-panel [aria-current=page]")'));
+  assert.equal(await js('document.activeElement.getAttribute("aria-current")'), 'page');
   await key('Escape');
   await wait(`!document.querySelector('${sharedPanel}')`);
 
@@ -232,8 +226,8 @@ module.exports = async function navigationSmoke(window, output) {
 
   const orderDialog = '.shared-order-dialog';
   const dialogOpen = `!!document.querySelector('${orderDialog}[open]')`;
-  const listOrder = menu => `[...document.querySelectorAll('${menu} .shared-group-section strong')].map(item => item.textContent)`;
-  const draftOrder = '[...document.querySelectorAll(".shared-order-name strong")].map(item => item.textContent)';
+  const listOrder = menu => `[...document.querySelectorAll('${menu} strong')].map(item => item.textContent)`;
+  const draftOrder = '[...document.querySelectorAll(".shared-order-name")].map(item => item.textContent)';
   const handle = name => `[aria-label="拖动${name}排序"]`;
   const position = name => `[aria-label="${name}的位置"]`;
   const focus = selector => js(`document.querySelector(${JSON.stringify(selector)}).focus()`);
@@ -259,9 +253,9 @@ module.exports = async function navigationSmoke(window, output) {
   await click('.topbar button[aria-label="收起导航"]');
   await click('.shared-nav-trigger');
   await wait(`!!document.querySelector('${topMenu}:popover-open')`);
-  await click(`${topMenu} button[aria-label="自定义顺序"]`);
   const defaultOrder = await js(listOrder(topMenu));
-  await focus(`${topMenu} .shared-sort-action`);
+  await key('Home');
+  assert.equal(await js('document.activeElement.textContent'), '排序');
   await key('Enter');
   await wait(dialogOpen);
   await settle();
@@ -283,16 +277,9 @@ module.exports = async function navigationSmoke(window, output) {
   await key('Escape');
   assert.equal(await js(dialogOpen), true, 'Esc cancels the active drag before closing the dialog');
   assert.deepEqual(await js(draftOrder), draggedOrder);
-  await wait('!document.querySelector(".shared-order-preview") && !document.querySelector(".shared-order-list [data-dragging]")');
-  await focus(handle(first));
   await key('Space');
-  await wait('!!document.querySelector(".shared-order-preview")');
-  const previewTop = 'document.querySelector(".shared-order-preview").getBoundingClientRect().top';
-  const startTop = await js(previewTop);
   await key('Up');
-  await wait(`${previewTop} < ${startTop} - 1`);
   await key('Space');
-  await wait('!document.querySelector(".shared-order-preview")');
   const keyboardOrder = [...defaultOrder.slice(1, 4), first, ...defaultOrder.slice(4)];
   assert.deepEqual(await js(draftOrder), keyboardOrder, 'Keyboard dragging can move a row');
 
@@ -300,10 +287,9 @@ module.exports = async function navigationSmoke(window, output) {
   await key('Home');
   assert.deepEqual(await js(draftOrder), [last, ...keyboardOrder.slice(0, -1)], 'The position selector can jump to the first row');
   assert.equal(await js('document.activeElement.getAttribute("aria-label")'), `${last}的位置`);
-  const moveUp = `上移${keyboardOrder[0]}`;
-  await focus(`[aria-label="${moveUp}"]`);
+  await focus('[aria-label="上移监控中心"]');
   await key('Enter');
-  assert.equal(await js('document.activeElement.getAttribute("aria-label")'), moveUp);
+  assert.equal(await js('document.activeElement.getAttribute("aria-label")'), '上移监控中心');
   await fs.writeFile(path.join(output, 'shared-order-desktop.png'), (await window.webContents.capturePage()).toPNG());
   await js('document.querySelector(".shared-order-footer .run-button").focus()');
   await key('Enter');

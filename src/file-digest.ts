@@ -1,22 +1,16 @@
+import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 
 export async function fileDigest(file: Blob, progress?: (bytes: number) => void, cancelled?: () => boolean) {
-  const { FileHash } = await import('./wasm/file-hash');
-  const hash = new FileHash();
-  let consumed = false;
-  try {
-    const chunkSize = 1024 * 1024;
-    for (let offset = 0; offset < file.size; offset += chunkSize) {
-      if (cancelled?.()) throw new Error('已暂停读取文件。');
-      const chunk = await file.slice(offset, offset + chunkSize).arrayBuffer();
-      hash.update(new Uint8Array(chunk));
-      progress?.(offset + chunk.byteLength);
-    }
-    consumed = true;
-    return hash.finish();
-  } finally {
-    if (!consumed) hash.free();
+  const hash = sha256.create();
+  const chunkSize = 1024 * 1024;
+  for (let offset = 0; offset < file.size; offset += chunkSize) {
+    if (cancelled?.()) throw new Error('已暂停读取文件。');
+    const chunk = await file.slice(offset, offset + chunkSize).arrayBuffer();
+    hash.update(new Uint8Array(chunk));
+    progress?.(offset + chunk.byteLength);
   }
+  return bytesToHex(hash.digest());
 }
 
 const memory = new Map<string, string>();

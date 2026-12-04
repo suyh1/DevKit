@@ -1,9 +1,284 @@
 import { csv, type Opt } from './tabular';
 import type { FileReport } from './file-analysis';
 
-export async function inspectSqlite(bytes: ArrayBuffer, options: Opt): Promise<FileReport> {
-  const { sqliteReport } = await import('../wasm/reports');
-  return sqliteReport(bytes, options);
+// ── SQLite 3 Pure-TS B-tree Reader ──────────────────────────────────────────
+// Parses SQLite 3 database files (format spec: https://www.sqlite.org/fileformat.html)
+// offline without native addons or WASM.
+
+type SqliteValue = null | number | bigint | string | Uint8Array;
+
+function readVarint(data: Uint8Array, offset: number): [number, number] {
+  let value = 0;
+  let pos = offset;
+  for (let i = 0; i < 8; i++) {
+    if (pos >= data.length) throw Error('SQLite 变长整数超出页面边界');
+    const byte = data[pos++];
+    value = value * 128 + (byte & 0x7f);
+    if ((byte & 0x80) === 0) return [value, pos];
+  }
+  if (pos >= data.length) throw Error('SQLite 变长整数超出页面边界');
+  const last = data[pos++];
+  value = value * 256 + last;
+  return [value, pos];
+}
+
+function readSignedInt(view: DataView, offset: number, bytes: number): number | bigint {
+  if (bytes === 1) return view.getInt8(offset);
+  if (bytes === 2) return view.getInt16(offset, false);
+  if (bytes === 3) {
+    const raw = (view.getUint8(offset) << 16) | (view.getUint8(offset + 1) << 8) | view.getUint8(offset + 2);
+    return raw & 0x800000 ? raw | ~0xffffff : raw;
+  }
+  if (bytes === 4) return view.getInt32(offset, false);
+  if (bytes === 6) {
+    const hi = view.getInt16(offset, false);
+    const lo = view.getUint32(offset + 2, false);
+    return hi * 4294967296 + lo;
+  }
+  if (bytes === 8) return view.getBigInt64(offset, false);
+  return 0;
+}
+
+function decodeSqliteText(bytes: Uint8Array, encoding: number): string {
+  const label = encoding === 2 ? 'utf-16le' : encoding === 3 ? 'utf-16be' : 'utf-8';
+  return new TextDecoder(label).decode(bytes);
+}
+
+function formatSqliteValue(v: SqliteValue): string {
+  if (v === null) return '';
+  if (typeof v === 'bigint') return v.toString();
+  if (v instanceof Uint8Array) {
+    const preview = Array.from(v.subarray(0, 24), (b) => b.toString(16).padStart(2, '0')).join('');
+    return `BLOB(${v.length}B: 0x${preview}${v.length > 24 ? '…' : ''})`;
+  }
+  return String(v);
+}
+
+function extractColumnsFromDdl(sql: string): string[] {
+  const start = sql.indexOf('(');
+  const end = sql.lastIndexOf(')');
+  if (start < 0 || end <= start) return [];
+  const body = sql.slice(start + 1, end);
+  const parts: string[] = [];
+  let depth = 0;
+  let quote = '';
+  let chunk = '';
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    if (quote) {
+      chunk += ch;
+      if (ch === quote && body[i - 1] !== '\\') quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`' || ch === '[') {
+      quote = ch === '[' ? ']' : ch;
+      chunk += ch;
+      continue;
+    }
+    if (ch === '(') depth++;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    else if (ch === ',' && depth === 0) {
+      parts.push(chunk.trim());
+      chunk = '';
+      continue;
+    }
+    chunk += ch;
+  }
+  if (chunk.trim()) parts.push(chunk.trim());
+  const cols: string[] = [];
+  const tableConstraint = /^(?:CONSTRAINT|PRIMARY\s+KEY|UNIQUE|CHECK|FOREIGN\s+KEY)\b/i;
+  for (const part of parts) {
+    const clean = part.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '').trim();
+    if (!clean || tableConstraint.test(clean)) continue;
+    const m = /^(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|([A-Za-z_\u4e00-\u9fa5][\w$\u4e00-\u9fa5]*))/.exec(clean);
+    if (m) cols.push(m[1] || m[2] || m[3] || m[4]);
+  }
+  return cols;
+}
+
+export function inspectSqlite(bytes: ArrayBuffer, o: Opt): FileReport {
+  const raw = new Uint8Array(bytes);
+  if (raw.length < 100) throw Error('文件过小，不是有效的 SQLite 3 数据库');
+  const magic = new TextDecoder('ascii').decode(raw.subarray(0, 16));
+  if (magic !== 'SQLite format 3\0') throw Error('文件头不是 SQLite format 3');
+  const view = new DataView(bytes);
+  const rawPageSize = view.getUint16(16, false);
+  const pageSize = rawPageSize === 1 ? 65536 : rawPageSize;
+  if (pageSize < 512 || (pageSize & (pageSize - 1)) !== 0) throw Error(`SQLite 页面大小无效：${pageSize}`);
+  const reserved = raw[20];
+  const usableSize = pageSize - reserved;
+  const pageCount = view.getUint32(28, false) || Math.floor(raw.length / pageSize);
+  const freelistCount = view.getUint32(36, false);
+  const schemaCookie = view.getUint32(40, false);
+  const encoding = view.getUint32(56, false) || 1;
+  const userVersion = view.getUint32(60, false);
+  const appId = view.getUint32(68, false);
+  const sqliteVersion = view.getUint32(96, false);
+  const verStr = `${Math.floor(sqliteVersion / 1_000_000)}.${Math.floor((sqliteVersion % 1_000_000) / 1000)}.${sqliteVersion % 1000}`;
+  const encodingName = encoding === 2 ? 'UTF-16LE' : encoding === 3 ? 'UTF-16BE' : 'UTF-8';
+
+  function readPayload(pageStart: number, pos: number, totalSize: number): Uint8Array {
+    const maxLocal = usableSize - 35;
+    if (totalSize <= maxLocal) {
+      return raw.subarray(pos, pos + totalSize);
+    }
+    const minLocal = Math.floor(((usableSize - 12) * 32) / 255) - 23;
+    const k = minLocal + ((totalSize - minLocal) % (usableSize - 4));
+    const localSize = k <= maxLocal ? k : minLocal;
+    const out = new Uint8Array(totalSize);
+    out.set(raw.subarray(pos, pos + localSize), 0);
+    let copied = localSize;
+    let nextPage = view.getUint32(pos + localSize, false);
+    let guard = 0;
+    while (copied < totalSize && nextPage > 0 && nextPage <= pageCount && guard++ < 4096) {
+      const ovStart = (nextPage - 1) * pageSize;
+      if (ovStart + usableSize > raw.length) break;
+      nextPage = view.getUint32(ovStart, false);
+      const take = Math.min(usableSize - 4, totalSize - copied);
+      out.set(raw.subarray(ovStart + 4, ovStart + 4 + take), copied);
+      copied += take;
+    }
+    void pageStart;
+    return out;
+  }
+
+  function decodeRecord(payload: Uint8Array): SqliteValue[] {
+    const [headerSize, headerPosStart] = readVarint(payload, 0);
+    let pos = headerPosStart;
+    const types: number[] = [];
+    while (pos < headerSize && pos < payload.length) {
+      const [serial, next] = readVarint(payload, pos);
+      types.push(serial);
+      pos = next;
+    }
+    let dataPos = headerSize;
+    const pv = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+    const values: SqliteValue[] = [];
+    for (const serial of types) {
+      if (serial === 0) values.push(null);
+      else if (serial === 1) { values.push(readSignedInt(pv, dataPos, 1)); dataPos += 1; }
+      else if (serial === 2) { values.push(readSignedInt(pv, dataPos, 2)); dataPos += 2; }
+      else if (serial === 3) { values.push(readSignedInt(pv, dataPos, 3)); dataPos += 3; }
+      else if (serial === 4) { values.push(readSignedInt(pv, dataPos, 4)); dataPos += 4; }
+      else if (serial === 5) { values.push(readSignedInt(pv, dataPos, 6)); dataPos += 6; }
+      else if (serial === 6) { values.push(readSignedInt(pv, dataPos, 8)); dataPos += 8; }
+      else if (serial === 7) { values.push(pv.getFloat64(dataPos, false)); dataPos += 8; }
+      else if (serial === 8) values.push(0);
+      else if (serial === 9) values.push(1);
+      else if (serial >= 12 && serial % 2 === 0) {
+        const len = (serial - 12) / 2;
+        values.push(payload.slice(dataPos, dataPos + len));
+        dataPos += len;
+      } else if (serial >= 13 && serial % 2 === 1) {
+        const len = (serial - 13) / 2;
+        values.push(decodeSqliteText(payload.subarray(dataPos, dataPos + len), encoding));
+        dataPos += len;
+      } else {
+        values.push(null);
+      }
+    }
+    return values;
+  }
+
+  function scanTable(rootPage: number, maxRows = 50000): { rowid: number; values: SqliteValue[] }[] {
+    const records: { rowid: number; values: SqliteValue[] }[] = [];
+    const visited = new Set<number>();
+    function walk(pageNum: number) {
+      if (records.length >= maxRows || pageNum < 1 || pageNum > pageCount || visited.has(pageNum)) return;
+      visited.add(pageNum);
+      const pageStart = (pageNum - 1) * pageSize;
+      const hdrOffset = pageNum === 1 ? 100 : 0;
+      if (pageStart + hdrOffset + 8 > raw.length) return;
+      const pageType = raw[pageStart + hdrOffset];
+      const cellCount = view.getUint16(pageStart + hdrOffset + 3, false);
+      if (pageType === 0x05) {
+        // Interior table b-tree
+        const rightMost = view.getUint32(pageStart + hdrOffset + 8, false);
+        const ptrBase = pageStart + hdrOffset + 12;
+        for (let i = 0; i < cellCount; i++) {
+          if (records.length >= maxRows) return;
+          const cellOffset = view.getUint16(ptrBase + i * 2, false);
+          const childPage = view.getUint32(pageStart + cellOffset, false);
+          walk(childPage);
+        }
+        walk(rightMost);
+      } else if (pageType === 0x0d) {
+        // Leaf table b-tree
+        const ptrBase = pageStart + hdrOffset + 8;
+        for (let i = 0; i < cellCount; i++) {
+          if (records.length >= maxRows) return;
+          const cellOffset = view.getUint16(ptrBase + i * 2, false);
+          let pos = pageStart + cellOffset;
+          const [payloadSize, p1] = readVarint(raw, pos);
+          const [rowid, p2] = readVarint(raw, p1);
+          const payload = readPayload(pageStart, p2, payloadSize);
+          records.push({ rowid, values: decodeRecord(payload) });
+        }
+      }
+    }
+    walk(rootPage);
+    return records;
+  }
+
+  const masterRows = scanTable(1, 5000);
+  const objects = masterRows.map((r) => ({
+    type: String(r.values[0] ?? ''),
+    name: String(r.values[1] ?? ''),
+    tblName: String(r.values[2] ?? ''),
+    rootpage: Number(r.values[3] ?? 0),
+    sql: String(r.values[4] ?? ''),
+  }));
+  const tables = objects.filter((item) => item.type === 'table' && item.rootpage > 0);
+  const schemaRows: unknown[][] = [
+    ['类型', '名称', '所属表', '根页', '列数', 'DDL 定义'],
+    ...objects.map((item) => [
+      item.type,
+      item.name,
+      item.tblName,
+      item.rootpage,
+      item.type === 'table' ? extractColumnsFromDdl(item.sql).length : '',
+      item.sql.replace(/\s+/g, ' ').trim(),
+    ]),
+  ];
+
+  const chosenName = o.sheet && tables.some((t) => t.name === o.sheet) ? o.sheet : tables[0]?.name ?? '';
+  const chosenTable = tables.find((t) => t.name === chosenName);
+  const offset = Math.max(0, Number.parseInt(o.offset || '0', 10) || 0);
+  const limit = Math.min(5000, Math.max(1, Number.parseInt(o.limit || '500', 10) || 500));
+  const filter = (o.query || '').trim().toLowerCase();
+
+  let tableDataCsv = '';
+  let tableCountInfo = '';
+  if (chosenTable) {
+    const cols = extractColumnsFromDdl(chosenTable.sql);
+    const allRows = scanTable(chosenTable.rootpage, 50000);
+    const colCount = Math.max(cols.length, allRows[0]?.values.length ?? 0);
+    const headers = Array.from({ length: colCount }, (_, i) => cols[i] || `col_${i + 1}`);
+    const formatted = allRows.map((r) => {
+      const cells = Array.from({ length: colCount }, (_, i) => {
+        const val = r.values[i];
+        if (val === null && i === 0 && /INTEGER\s+PRIMARY\s+KEY/i.test(chosenTable.sql)) return String(r.rowid);
+        return formatSqliteValue(val ?? null);
+      });
+      return cells;
+    });
+    const matched = filter ? formatted.filter((cells) => cells.some((c) => c.toLowerCase().includes(filter))) : formatted;
+    const sliced = matched.slice(offset, offset + limit);
+    tableDataCsv = csv([headers, ...sliced]);
+    tableCountInfo = `当前表 ${chosenTable.name}：共 ${allRows.length} 行${filter ? `（筛选命中 ${matched.length} 行）` : ''}，导出第 ${offset + 1}–${offset + sliced.length} 行`;
+  }
+
+  return {
+    summary: [
+      `SQLite ${verStr} · ${encodingName} · 页大小 ${pageSize} B · 共 ${pageCount} 页（空闲页 ${freelistCount}）`,
+      `表 ${tables.length} 张 · 索引 ${objects.filter((x) => x.type === 'index').length} 个 · 视图 ${objects.filter((x) => x.type === 'view').length} 个 · 触发器 ${objects.filter((x) => x.type === 'trigger').length} 个 · user_version=${userVersion} · app_id=${appId} · schema=${schemaCookie}`,
+      tableCountInfo,
+    ].filter(Boolean).join('\n'),
+    choices: tables.map((t) => t.name),
+    rows: csv(schemaRows),
+    data: tableDataCsv || undefined,
+    ext: 'csv',
+  };
 }
 
 // ── Font File Inspector (TTF / OTF / WOFF / WOFF2) ──────────────────────────

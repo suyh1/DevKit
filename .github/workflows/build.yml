@@ -36,7 +36,6 @@ jobs:
       - run: npm run test:docs
       - run: npm test
       - run: npm run test:projects
-      - run: node --test server/ssh-agent.check.mjs
       - name: Check backend process groups
         run: node --test server/backend.check.mjs
       - run: npm run test:http

@@ -115,7 +115,7 @@ function buildMinimalTtf(): ArrayBuffer {
 }
 
 describe('13 new local offline tools', () => {
-  it('sqlite-inspect reads real SQLite 3 schema and table rows offline', async () => {
+  it('sqlite-inspect reads real SQLite 3 schema and table rows offline', () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'devkit-sqlite-'));
     try {
       const dbPath = path.join(dir, 'sample.sqlite');
@@ -125,7 +125,7 @@ describe('13 new local offline tools', () => {
       db.close();
       const buf = readFileSync(dbPath);
       const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
-      const report = await inspectSqlite(ab, { sheet: 'users', query: '张三' });
+      const report = inspectSqlite(ab, { sheet: 'users', query: '张三' });
       expect(report.summary).toContain('SQLite');
       expect(report.choices).toContain('users');
       expect(report.rows).toContain('CREATE TABLE users');

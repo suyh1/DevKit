@@ -110,7 +110,7 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
 
       <div className="ops-split">
         <aside className="ops-card">
-          <div className="ops-search"><Search size={14} /><input aria-label="按项目或环境筛选配置集" placeholder="按项目 / 环境搜索…" value={filter} onChange={(e) => setFilter(e.target.value)} /></div>
+          <div className="ops-search"><Search size={14} /><input placeholder="按项目 / 环境搜索…" value={filter} onChange={(e) => setFilter(e.target.value)} /></div>
           {loading ? <Skeleton kind="list" label="读取环境配置" /> : visible.length ? (
             <div className="ops-list">
               {visible.map((s) => (
@@ -123,11 +123,11 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
                 </button>
               ))}
             </div>
-          ) : <div className="ops-empty">{sets.length ? '没有匹配的配置集，请调整筛选条件。' : '暂无环境配置集。'}</div>}
+          ) : <div className="ops-empty">暂无环境配置集。</div>}
         </aside>
 
         <div className="ops-card">
-          {!draft ? <div className="ops-empty">选择配置集查看变量。</div> : (
+          {!draft ? <div className="ops-empty">选择左侧配置集查看或编辑，或点击右上角新建。</div> : (
             <>
               <div className="ops-form-grid">
                 <label className="ops-field">配置集名称<input readOnly={!canEdit} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="例如：核心后端服务" /></label>

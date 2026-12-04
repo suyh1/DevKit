@@ -14,9 +14,9 @@
 .sidebar .category-list { display: flex; flex-direction: column; gap: 4px; padding: 5px 4px 6px; scroll-padding-block: 5px; overflow-y: auto; }
 .category-trigger { position: relative; display: flex; align-items: center; gap: 9px; width: 100%; min-height: 44px; flex-shrink: 0; padding: 6px 9px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--muted); text-align: left; transition: background-color 150ms, border-color 150ms, color 150ms; }
 .category-trigger:hover { background: var(--soft); color: var(--text); }
-.category-trigger-name { flex: 1; white-space: nowrap; font-size: .8125rem; font-weight: 500; }
+.category-trigger-name { flex: 1; white-space: nowrap; font-size: 13px; font-weight: 500; }
 .category-trigger-icon { display: grid; place-items: center; width: 28px; height: 28px; flex-shrink: 0; border-radius: 8px; color: var(--category-color, var(--muted)); background: var(--category-tint, var(--soft)); transition: background-color 150ms, color 150ms, box-shadow 150ms; }
-.category-trigger > small { min-width: 18px; text-align: end; font-size: var(--type-meta); color: var(--subtle); font-variant-numeric: tabular-nums; }
+.category-trigger > small { min-width: 18px; text-align: center; font-size: 11.5px; color: var(--subtle); font-variant-numeric: tabular-nums; }
 .category-trigger-arrow { opacity: .48; transition: opacity 150ms, transform 150ms; }
 .category-trigger:hover .category-trigger-arrow { opacity: .82; }
 .category-trigger.current-category { color: var(--text); background: color-mix(in srgb, var(--category-tint, var(--tint)) 64%, transparent); font-weight: 600; }
