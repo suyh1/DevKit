@@ -488,7 +488,7 @@ npm run dev       # 浏览器开发
 npm run desktop   # 构建后启动 Electron
 ```
 
-桌面运行时当前使用 Electron 45.0.0。安装包包含 Chromium，Linux 包不添加系统软件源、不替换系统库；依赖以 `.deb` 控制文件为准。麒麟实际安装和启动需要在目标系统验收。
+桌面运行时当前使用 Electron 45.0.0。安装包包含 Chromium，Linux 包不添加系统软件源、不替换系统库；依赖以 `.deb` 控制文件为准。Linux 安装包推荐使用 `fonts-noto-cjk` 显示中文。麒麟实际安装和启动需要在目标系统验收。
 
 | 目标 | 命令 | 输出 |
 | --- | --- | --- |

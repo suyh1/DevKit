@@ -264,7 +264,14 @@ app
       }
       await button('排序', '.portal-sidebar button');
       await wait('document.querySelectorAll(".shared-order-list li").length === 3');
-      await selector('.shared-order-list [aria-label="上移Nginx 配置"]');
+      const moveNginxUp = '.shared-order-list [aria-label="上移Nginx 配置"]';
+      const orderIndex = "Array.from(document.querySelectorAll('.shared-order-list li')).findIndex(row => row.querySelector('[aria-label=\"上移Nginx 配置\"]'))";
+      const startIndex = await js(orderIndex);
+      assert.ok(startIndex > 0);
+      for (let index = startIndex; index > 0; index--) {
+        await selector(moveNginxUp);
+        await wait(orderIndex + ' === ' + (index - 1));
+      }
       await button('保存设置', '.shared-order-dialog button');
       await wait('document.querySelector(".portal-sidebar nav button")?.textContent === "Nginx 配置"');
       await window.loadURL(fixture.url + '?audit=order#projects');

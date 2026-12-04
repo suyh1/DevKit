@@ -69,6 +69,7 @@ def verify(source):
         preinst = archive.extractfile('./preinst').read().decode()
         postinst = archive.extractfile('./postinst').read().decode()
         dependencies = re.search(r'^Depends: (.*)$', control, re.MULTILINE)[1]
+        assert 'Recommends: fonts-noto-cjk' in control.splitlines()
         assert not re.search(r'webkit|javascriptcore|libsoup', dependencies, re.IGNORECASE)
         assert not re.search(r'\b(apt|apt-get|curl|wget)\b', preinst)
         assert not re.search(r'\b(apt|apt-get|curl|wget)\b', postinst)

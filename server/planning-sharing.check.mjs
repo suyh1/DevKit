@@ -161,7 +161,7 @@ test('portal enforces file, knowledge and TODO permissions and serializes concur
     const commands = new Set();
     for (const chapter of manual.pages) {
       assert.equal(chapter.folder, 'Linux 命令大全');
-      const sections = chapter.body.split(/^## /m).slice(1);
+      const sections = chapter.body.replace(/\r\n/g, '\n').split(/^## /m).slice(1);
       assert.ok(sections.length > 0, chapter.title);
       for (const section of sections) {
         const [command, ...lines] = section.split('\n');

@@ -26,7 +26,6 @@ app.on('browser-window-created', (_event, window) => {
   window.webContents.once('did-finish-load', async () => {
     if (tested) return;
     tested = true;
-    window.webContents.setBackgroundThrottling(false);
     try {
       await fs.mkdir(output, { recursive: true });
       const settings = window.webContents.getLastWebPreferences();
@@ -126,6 +125,7 @@ app.on('browser-window-created', (_event, window) => {
         clearTimeout(timeout); app.exit(0); return;
       }
       if (process.env.DEVKIT_TEST_GEOGRAPHY_ONLY === '1') {
+        window.webContents.setBackgroundThrottling(false);
         window.setMinimumSize(360, 600); window.setSize(1440, 1000);
         await window.webContents.executeJavaScript('document.querySelector(".overview-library-entry").click()');
         await waitFor('!document.querySelector(".home-catalog").inert');

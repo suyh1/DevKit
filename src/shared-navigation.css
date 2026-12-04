@@ -171,6 +171,9 @@
 .portal-nav-row:hover .portal-nav-pin, .portal-nav-pin.is-pinned, .portal-nav-pin:focus-visible { opacity:1; }
 .portal-nav-pin:hover { background:var(--soft); color:var(--text); }
 .portal-nav-pin.is-pinned { color:var(--accent); }
+@media (max-width: 600px) {
+  .portal-current .portal-group-crumb { display:none; }
+}
 .portal-group-crumb { display:inline-block; padding:1px 7px; margin-right:7px; border-radius:999px; background:var(--tint); border:1px solid color-mix(in srgb, var(--accent) 24%, var(--line)); font-size:11px; font-weight:550; color:var(--accent); vertical-align:middle; }
 
 /* Portal top-bar quick pinned switcher (wide screens) */

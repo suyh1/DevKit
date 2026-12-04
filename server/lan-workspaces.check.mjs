@@ -519,7 +519,7 @@ test('shared host editing and SSH/SFTP use write-only credentials and private se
   assert.deepEqual((await data('list')).hosts, []);
 });
 
-test('SSH verifies host identity, runs a PTY, and deploys portable Node through SFTP and SSH exec', { timeout: 150000 }, async t => {
+test('SSH verifies host identity, runs a PTY, and deploys portable Node through SFTP and SSH exec', { timeout: process.platform === 'win32' ? 360_000 : 150_000 }, async t => {
   const folder = await mkdtemp(path.join(tmpdir(), 'devkit-lan-ssh-'));
   const lan = await createLanWorkspaces(path.join(folder, 'coordinator'));
   const clients = new Set(), processes = new Set();

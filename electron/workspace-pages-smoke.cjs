@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 
 module.exports = async function workspacePages(window, output) {
+  window.webContents.setBackgroundThrottling(false);
   const js = code => window.webContents.executeJavaScript(code, true);
   const paint = () => js('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
   const { openWorkspace } = require('./navigation-helpers.cjs')(window);
@@ -58,12 +59,26 @@ module.exports = async function workspacePages(window, output) {
         }
       }
     }
+    async function resizePage(width) {
+      window.setContentSize(width, 844);
+      for (let frame = 0; frame < 120; frame++) {
+        await paint();
+        const ready = await js(`(() => {
+          const side = document.querySelector('.sidebar');
+          const rect = side.getBoundingClientRect();
+          return Math.abs(innerWidth - ${width}) <= 1 && (${width} > 760
+            ? !side.inert && rect.left >= 0
+            : side.inert && rect.right <= 0);
+        })()`);
+        if (ready) return;
+      }
+      throw Error('Sidebar did not settle at viewport width ' + width);
+    }
     const splitNames = [];
     for (const name of names) {
       await openWorkspace(name);
       for (const width of [1340, 390]) {
-        window.setContentSize(width, 844);
-        await paint();
+        await resizePage(width);
         const result = await js(`(() => {
           const page = document.querySelector('${active}');
           return { title: page?.querySelector('h1, h2')?.textContent,
@@ -91,8 +106,7 @@ module.exports = async function workspacePages(window, output) {
     for (const name of splitNames) {
       await openWorkspace(name);
       for (const width of [1340, 390]) {
-        window.setContentSize(width, 844);
-        await paint();
+        await resizePage(width);
         await checkDirectory(name, width, count);
         report.push({ name, rows: count, width, firstAndLast: true });
       }

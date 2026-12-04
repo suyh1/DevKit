@@ -145,7 +145,7 @@ def build_package(runtime, version, arch, root):
     control = '\n'.join([
         'Package: devkit', f'Version: {version}', f'Architecture: {deb_arch}',
         f'Maintainer: {author["name"]} <{author["email"]}>', 'Section: devel', 'Priority: optional',
-        f'Installed-Size: {installed_kib}', f'Depends: {dependencies}',
+        f'Installed-Size: {installed_kib}', f'Depends: {dependencies}', 'Recommends: fonts-noto-cjk',
         'Conflicts: devkit-kylin', 'Replaces: devkit-kylin',
         'Description: DevKit offline developer workbench with bundled Chromium',
         ' Includes Chromium. Does not require WebKitGTK or download software during installation.', '',
