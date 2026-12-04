@@ -16,12 +16,13 @@ module KernelInfo
   extern 'int proc_pidinfo(int, int, unsigned long long, void*, int)'
   extern 'int proc_pidpath(int, void*, unsigned int)'
 end
-def birth(pid)
+def birth(pid, expected_group = nil)
   # proc_bsdinfo on Apple Silicon: pid at 12, start timeval at 120.
   info = "\0".b * 136
   n = KernelInfo.proc_pidinfo(pid, 3, 0, info, info.bytesize)
   return nil unless n == info.bytesize
   return nil unless info.byteslice(12, 4).unpack1('L') == pid
+  return :moved if expected_group && info.byteslice(100, 4).unpack1('L') != expected_group
   return :zombie if info.byteslice(4, 4).unpack1('L') == 5 # SZOMB
   sec, usec = info.byteslice(120, 16).unpack('Q2')
   raise 'invalid process start' unless sec > 0 && usec < 1_000_000
@@ -35,7 +36,8 @@ def system_value(mib, capacity)
   out.byteslice(0, size.unpack1('J'))
 end
 if ARGV.shift == 'group'
-  puts JSON.generate(ARGV.map { |id| [id.to_i, birth(id.to_i)] })
+  group = Integer(ARGV.shift)
+  puts JSON.generate(ARGV.map { |id| [id.to_i, birth(id.to_i, group)] })
   exit
 end
 pid = Integer(ARGV.fetch(0))
@@ -72,6 +74,6 @@ export async function darwinIdentity(pid) {
   return { executable: await realpath(file), args, created, birthId };
 }
 
-export async function darwinGroupBirths(pids) {
-  return new Map(await query('group', pids));
+export async function darwinGroupBirths(group, pids) {
+  return new Map(await query('group', [group, ...pids]));
 }

@@ -16,7 +16,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.workflow }}-${{ github.ref }}
+  # Keep an explicitly requested platform regression running while main receives follow-up commits.
+  group: build-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:

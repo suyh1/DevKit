@@ -34,8 +34,8 @@ export async function groupMembers(group) {
     }
     if (pids.length) {
       const { darwinGroupBirths } = await import('./darwin-process.mjs');
-      for (const [pid, birth] of await darwinGroupBirths(pids)) {
-        if (birth === 'zombie') continue;
+      for (const [pid, birth] of await darwinGroupBirths(group, pids)) {
+        if (birth === 'zombie' || birth === 'moved') continue;
         if (birth) members.push({ pid, created: birth[0], birthId: birth[1] });
         else {
           try { process.kill(pid, 0); } catch (error) { if (error.code === 'ESRCH') continue; throw error; }
@@ -62,6 +62,6 @@ export function hasGroupWitness(identity, members) {
   if (!recorded.has(identity.business.pid)) recorded.set(identity.business.pid, identity.business);
   return members.some(member => {
     const witness = recorded.get(member.pid);
-    return witness?.created === member.created && (!witness.birthId || witness.birthId === member.birthId);
+    return !!witness && !!member.created && witness.created === member.created && (!witness.birthId || witness.birthId === member.birthId);
   });
 }

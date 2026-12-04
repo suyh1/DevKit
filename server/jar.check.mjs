@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { groupMembers, hasGroupWitness } from './backend-group.mjs';
 import { promisify } from 'node:util';
 import { createJarManager, jarPaths } from './jar-manager.mjs';
 import { windowsArguments, detectJava, matchesJar, inspectJava, sameProcessBirth } from './jar-process.mjs';
@@ -274,7 +275,7 @@ test('precise birth IDs reject PID reuse within the same second', () => {
 
 test('Apple Silicon reports kernel argv boundaries and a stable birth identity', { skip: process.platform !== 'darwin' }, async () => {
   const args = ['-e', 'setInterval(() => {}, 10000)', '--', 'two words', '', '中文 路径', '--option=value with spaces'];
-  const child = spawn(process.execPath, args, { stdio: 'ignore' });
+  const child = spawn(process.execPath, args, { detached: true, stdio: 'ignore' });
   const exited = once(child, 'exit');
   try {
     await once(child, 'spawn');
@@ -283,6 +284,11 @@ test('Apple Silicon reports kernel argv boundaries and a stable birth identity',
     assert.equal(identity.executable, await realpath(process.execPath));
     assert.match(identity.birthId, /^\d+$/);
     assert.ok(sameProcessBirth(identity, await inspectJava(child.pid)));
+    const members = await groupMembers(child.pid);
+    assert.ok(hasGroupWitness({ business: identity }, members));
+    assert.equal(hasGroupWitness({ business: { ...identity, birthId: 'stale' } }, members), false);
+    const { darwinGroupBirths } = await import('./darwin-process.mjs');
+    assert.equal((await darwinGroupBirths(child.pid + 1, [child.pid])).get(child.pid), 'moved');
   } finally {
     child.kill();
     await exited;
