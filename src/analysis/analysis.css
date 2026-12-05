@@ -367,3 +367,7 @@ details.analysis-file[open] > :not(summary) { margin-block-start: 12px; }
 .thread-inspector dd { margin-inline-start: 0; }
 .thread-inspector pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 18rem; overflow: auto; }
 @media (max-width: 760px) { .thread-inspector { grid-template-columns: minmax(0, 1fr); } }
+
+[data-file-tool="pixel-diff"] .file-source .file-drop-target { width:100%; min-height:44px; justify-content:flex-start; }
+.pixel-file-hint { color:var(--muted); }
+[data-file-tool="pixel-diff"] .file-selected, [data-file-tool="pixel-diff"] .file-meta { min-width:0; }

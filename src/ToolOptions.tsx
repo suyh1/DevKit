@@ -76,6 +76,7 @@ const fields: Partial<Record<ToolId, Field[]>> = {
 
 // Place options beside the document they describe. Modes that switch the layout stay accessible in the toolbar.
 const inputFields: Partial<Record<ToolId, string[]>> = {
+  json: ['indent'],
   xml: ['mode', 'indent'],
   'cookie-context': ['origin', 'page'], 'spring-config': ['env'], 'http-cache': ['received', 'at'],
   'csv-json': ['delimiter', 'headers', 'types'], 'code-format': ['language'], sql: ['dialect'],
@@ -136,7 +137,7 @@ export default function ToolOptions({ toolId, options, busy, onChange, area = 'a
     if (field.min !== undefined) return <NumberStepper key={field.key} className={`option field-${field.key}`}
       label={field.label} min={field.min} max={field.max} disabled={busy} value={options[field.key] ?? ''}
       onChange={value => onChange(field.key, value)} />;
-    if (field.entries && field.entries.length <= 4) {
+    if (field.entries && field.entries.length <= 4 && !(toolId === 'json' && field.key === 'mode')) {
       return <div className={`option field-${field.key}`} key={field.key}>
         <span>{field.label}</span>
         <SegmentedControl label={field.label} disabled={busy} value={options[field.key]}

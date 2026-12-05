@@ -30,3 +30,17 @@
 .ms-shadow-card { width:min(100%, 240px); padding:26px 20px; background:var(--surface); border:1px solid color-mix(in srgb, var(--line) 65%, transparent); text-align:center; display:grid; gap:6px; }
 .ms-shadow-card strong { font-size:15px; }
 .ms-shadow-card small { font-size:12px; color:var(--muted); }
+
+.ms-curve-layout .ms-motion-stage { gap:8px; padding:10px; }
+.ms-curve-layout .ms-track { grid-template-columns:6.5rem minmax(0,1fr); align-items:center; }
+.ms-curve-layout .ms-rail { container-type:inline-size; }
+.ms-curve-layout .ms-ball.at-end { transform:translateX(calc(100cqw - 26px)); }
+.ms-curve-layout .ms-num-grid input { min-width:0; width:100%; }
+@media (max-width:720px) {
+  .ms-curve-layout .visual-controls { gap:8px; }
+  .ms-curve-layout .ms-curve-svg { max-width:170px; }
+  .ms-curve-layout .ms-track { grid-template-columns:6rem minmax(0,1fr); }
+}
+
+.visual-layout.ms-curve-layout { grid-template-columns:repeat(2,minmax(0,1fr)); }
+@container (max-width:730px) { .visual-layout.ms-curve-layout { grid-template-columns:minmax(0,1fr); gap:8px; } }

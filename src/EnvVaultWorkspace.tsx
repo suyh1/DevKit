@@ -1,3 +1,4 @@
+import { useConfirmation } from './Confirmation';
 import { useDirectoryDetail } from './useDirectoryDetail';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Copy, Download, Eye, EyeOff, GitCompareArrows, KeySquare, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react';
@@ -24,6 +25,7 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
   const [compareId, setCompareId] = useState('');
   const [draft, setDraft] = useState<EnvSet | null>(null);
   const [loading, setLoading] = useState(true);
+  const confirm = useConfirmation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -101,6 +103,15 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
       return { key, a: a?.value ?? '-', b: b?.value ?? '-', status };
     });
   })() : [];
+
+  async function removeItem(item: EnvSet) {
+    if (!await confirm({ title: "移除配置集「" + item.name + "」？", detail: "将移除配置集、变量和它保存的历史版本。", confirm: "移除配置集", cancel: "取消" })) return;
+    try {
+      const r = await opsRequest<{ sets: EnvSet[] }>('env-vault', 'remove', { id: item.id });
+      setSets(r.sets);
+      setSelectedId(prev => r.sets.some(entry => entry.id === prev) ? prev : r.sets[0]?.id || '');
+    } catch (e) { setError((e as Error).message); }
+  }
 
   return (
     <section className="ops-workspace">
@@ -207,7 +218,7 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
 
               {canEdit && (
                 <div className="ops-toolbar">
-                  {current && <button className="text-button" onClick={() => void opsRequest<{ sets: EnvSet[] }>('env-vault', 'remove', { id: current.id }).then((r) => { setSets(r.sets); setSelectedId(r.sets[0]?.id || ''); })}><Trash2 size={14} />删除配置集</button>}
+                  {current && <button className="text-button" onClick={() => void removeItem(current)}><Trash2 size={14} />移除配置集</button>}
                 </div>
               )}
               {current?.revisions && current.revisions.length > 0 && (

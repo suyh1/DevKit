@@ -71,8 +71,16 @@ export function validatePreferences(value: unknown): Preferences {
     sharedNavView: choose('sharedNavView', ['grouped', 'custom']),
   };
 }
+const sensitiveToolIds = ['password', 'jwt', 'hmac', 'otp-debug'] as const;
+const sensitiveTools = new Set<ToolId>(sensitiveToolIds);
+export function sensitiveTaskSummary(tasks: Task[]) {
+  return sensitiveToolIds.flatMap(id => {
+    const count = tasks.filter(task => task.toolId === id).length;
+    return count ? [{ name: tools.find(tool => tool.id === id)!.name, count }] : [];
+  });
+}
 export function snapshotTasks(tasks: Task[], includeSensitive: boolean) {
-  return tasks.filter(task => !task.toolId.startsWith('color-') && (includeSensitive || !['password', 'jwt', 'hmac', 'otp-debug'].includes(task.toolId)));
+  return tasks.filter(task => !task.toolId.startsWith('color-') && (includeSensitive || !sensitiveTools.has(task.toolId)));
 }
 export function workspaceSnapshot(tasks: Task[], activeId: string | null, includeSensitive = false): string {
   const saved = snapshotTasks(tasks, includeSensitive);

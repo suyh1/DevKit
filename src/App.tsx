@@ -48,7 +48,7 @@ import CommandPalette from './CommandPalette';
 import { openWorkspaceLink, parseWorkspaceLink } from './workspace-links';
 import CategoryNavigation from './CategoryNavigation';
 import { toolIcons, categoryMeta } from './ui';
-import { createTask, defaultPreferences, editTask, importWorkspace, normalizeFavorites, MAX_TASKS, validatePreferences, snapshotTasks, workspaceSnapshot } from './workbench';
+import { createTask, defaultPreferences, editTask, importWorkspace, normalizeFavorites, MAX_TASKS, validatePreferences, sensitiveTaskSummary, snapshotTasks, workspaceSnapshot } from './workbench';
 import type { Preferences, Task } from './workbench';
 import { saveText } from './files';
 import packageInfo from '../package.json';
@@ -107,6 +107,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   const activeTask = tasks.find(task => task.id === activeId);
   const currentTool = tools.find(tool => tool.id === activeTask?.toolId);
   const sharedModules = preferences.sharedModuleOrder.map(id => workspaceModules.find(item => item.id === id)!);
+  const sensitiveTasks = sensitiveTaskSummary(tasks);
   const snapshotCount = snapshotTasks(tasks, includeSensitive).length;
   const runningTasks = tasks.filter(task => task.status === 'running');
   function notice(message: string, kind: NoticeKind = 'info', undo?: () => void) {
@@ -299,7 +300,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
         <button data-search-capsule className="top-search secondary-button" aria-label="打开工具搜索" onClick={event => { event.currentTarget.focus({ preventScroll: true }); setSearchOpen(true); }}><Search size={15} /><span>搜索</span><kbd>{searchShortcut}</kbd></button>
         <ActionPopover className="workspace-menu" label="工作区" triggerClassName="text-button" trigger={<><FolderOpen size={15} /><span>工作区</span></>}>
         <button className="text-button" onClick={() => workspaceFile.current?.click()} aria-label="恢复工作区" title="恢复工作区"><FolderOpen size={15} /><span>恢复工作区</span></button>
-        <button className="text-button" disabled={!tasks.some(task => !isColorTool(task.toolId))} onClick={() => { setIncludeSensitive(false); setSaveOpen(true); }} aria-label="保存工作区" title="保存工作区"><Save size={15} /><span>保存工作区</span></button>
+        <button className="text-button" disabled={!tasks.length} onClick={() => { setIncludeSensitive(false); setSaveOpen(true); }} aria-label="保存工作区" title="保存工作区"><Save size={15} /><span>保存工作区</span></button>
         </ActionPopover>
         <ConfigStorage />
         <SharingButton />
@@ -345,7 +346,9 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     }} />}
     <input ref={workspaceFile} type="file" hidden aria-label="恢复工作区文件" accept=".json" onChange={event => { void restoreWorkspace(event.target.files?.[0]); event.target.value = ''; }} />
     <CommandPalette open={searchOpen} onClose={() => { setSearchOpen(false); setFreshSearch(false); }} onChoose={(id, fresh) => openTool(id, freshSearch || fresh)} favorites={favorites} recent={recent} pages={freshSearch ? [] : workspaceModules.map(item => item.id)} />
-    <dialog className="save-dialog motion-native" ref={saveDialog} aria-labelledby="save-title" onCancel={() => setSaveOpen(false)}><div className="dialog-heading"><h2 id="save-title">保存当前工作区</h2><button className="icon-button" aria-label="关闭保存窗口" onClick={() => setSaveOpen(false)}><X size={17} /></button></div><p>文件将包含文本任务的输入、参数和结果。请妥善保管，文件未加密。</p><div className="snapshot-summary"><strong>{snapshotCount}</strong> 个文本任务将被保存</div>{!snapshotCount && <p role="status">当前仅有默认排除的任务。勾选包含敏感任务，或打开其他文本任务后保存。</p>}<label className="sensitive-toggle"><input className="form-check" type="checkbox" checked={includeSensitive} onChange={event => setIncludeSensitive(event.target.checked)} />同时包含密码、JWT 和 HMAC 任务（可能含敏感信息）</label><p className="preview-note">颜色任务、图片和正在执行的任务状态不保存。恢复后请重新运行验证结果。</p><MotionButton className="run-button" disabled={!snapshotCount} onClick={async () => { try { const snapshot = workspaceSnapshot(tasksRef.current, activeId, includeSensitive); setSaveOpen(false); await saveText(snapshot, 'devkit-workspace.json', notice); } catch (error) { notice(`保存失败：${String(error)}`, 'error'); } }}><Save size={15} />选择位置并保存</MotionButton></dialog>
+    <dialog className="save-dialog motion-native" ref={saveDialog} aria-labelledby="save-title" onCancel={() => setSaveOpen(false)}><div className="dialog-heading"><h2 id="save-title">保存当前工作区</h2><button className="icon-button" aria-label="关闭保存窗口" onClick={() => setSaveOpen(false)}><X size={17} /></button></div><p>文件将包含文本任务的输入、参数和结果。请妥善保管，文件未加密。</p><div className="snapshot-summary"><strong>{snapshotCount}</strong> 个文本任务将被保存</div>{!snapshotCount && <p role="status">{sensitiveTasks.length ? '敏感任务默认排除，当前没有其他可保存的文本任务。' : '当前只有颜色任务。打开文本任务后即可保存工作区。'}</p>}
+      {!!sensitiveTasks.length && <><label className="sensitive-toggle"><input className="form-check" type="checkbox" checked={includeSensitive} aria-describedby="sensitive-task-summary" onChange={event => setIncludeSensitive(event.target.checked)} />包含敏感任务</label>
+        <p className="preview-note" id="sensitive-task-summary">{sensitiveTasks.map(item => item.name + ' × ' + item.count).join('、')}。输入或参数可能包含口令、令牌或生成密钥。</p></>}<p className="preview-note">颜色任务、图片和正在执行的任务状态不保存。恢复后请重新运行验证结果。</p><MotionButton className="run-button" disabled={!snapshotCount} onClick={async () => { try { const snapshot = workspaceSnapshot(tasksRef.current, activeId, includeSensitive); setSaveOpen(false); await saveText(snapshot, 'devkit-workspace.json', notice); } catch (error) { notice(`保存失败：${String(error)}`, 'error'); } }}><Save size={15} />选择位置并保存</MotionButton></dialog>
     <ToastStack items={notices} dismiss={id => setNotices(old => old.filter(item => item.id !== id))} />
   </div>;
 }

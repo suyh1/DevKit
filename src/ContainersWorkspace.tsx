@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Container, FolderOpen, Play, Plus, RefreshCw, RotateCw, Save, ScrollText, Square, Trash2 } from 'lucide-react';
 import SegmentedControl from './SegmentedControl';
 import { MotionButton } from './Motion';
-import { Modal } from './project-components';
+import { OpsEditor, EditorInput, EditorAction } from './OpsEditor';
 import Skeleton from './Skeleton';
 import { isOpsDesktop, opsRequest } from './ops-api';
 import './ops-workspaces.css';
@@ -100,15 +100,11 @@ export default function ContainersWorkspace({ active, canEdit = true, canControl
 
   async function saveProject() {
     if (!editing) return;
-    setBusy(true); setError('');
-    try {
-      const res = await opsRequest<{ projects: ComposeProject[] }>('containers', 'save-project', editing);
-      setProjects(res.projects);
-      setEditing(null);
-      if (!selectedId && res.projects[0]) setSelectedId(res.projects[0].id);
-      setNotice('Compose 项目已登记。');
-    } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
+    const res = await opsRequest<{ projects: ComposeProject[] }>('containers', 'save-project', editing);
+    setProjects(res.projects);
+    setEditing(null);
+    if (!selectedId && res.projects[0]) setSelectedId(res.projects[0].id);
+    setNotice('Compose 项目已登记。');
   }
 
   const currentProject = projects.find((p) => p.id === selectedId);
@@ -225,23 +221,19 @@ export default function ContainersWorkspace({ active, canEdit = true, canControl
       )}
 
       {editing && (
-        <Modal title="登记 Compose 编排项目" closeLabel="关闭" close={() => setEditing(null)}>
+        <OpsEditor title="登记 Compose 编排项目" draft={editing} save={saveProject} saveLabel="保存登记" fieldForError={message => message.includes("绝对目录") ? "directory" : undefined} close={() => setEditing(null)}>
           <div className="ops-form-grid">
-            <label className="ops-field full">项目名称<input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="例如：核心中间件栈" /></label>
+            <label className="ops-field full">项目名称<EditorInput name="name" required data-required="请填写项目名称。" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="例如：核心中间件栈" /></label>
             <label className="ops-field full">Compose 绝对目录
               <div className="ops-row-actions">
-                <input style={{ flex: 1 }} value={editing.directory} onChange={(e) => setEditing({ ...editing, directory: e.target.value })} placeholder="/srv/docker/app" />
-                {isOpsDesktop() && <button type="button" className="secondary-button" onClick={() => void opsRequest<string>('containers', 'pick-directory').then((p) => { if (p) setEditing((old) => old && { ...old, directory: p }); })}><FolderOpen size={14} />选择目录</button>}
+                <EditorInput name="directory" required data-required="请填写 Compose 绝对目录路径。" style={{ flex: 1 }} value={editing.directory} onChange={(e) => setEditing({ ...editing, directory: e.target.value })} placeholder="/srv/docker/app" />
+                {isOpsDesktop() && <EditorAction className="secondary-button" run={() => opsRequest<string>('containers', 'pick-directory').then((p) => { if (p) setEditing((old) => old && { ...old, directory: p }); })}><FolderOpen size={14} />选择目录</EditorAction>}
               </div>
             </label>
             <label className="ops-field">文件名<input value={editing.file} onChange={(e) => setEditing({ ...editing, file: e.target.value })} /></label>
             <label className="ops-field">关联项目<input value={editing.project} onChange={(e) => setEditing({ ...editing, project: e.target.value })} /></label>
           </div>
-          <footer>
-            <button className="secondary-button" onClick={() => setEditing(null)}>取消</button>
-            <MotionButton className="run-button" busy={busy} onClick={() => void saveProject()}>保存登记</MotionButton>
-          </footer>
-        </Modal>
+        </OpsEditor>
       )}
     </section>
   );

@@ -919,3 +919,15 @@
   .api-editor-index { position: static; display: flex; overflow-x: auto; }
   .api-editor-index .text-button { flex-shrink: 0; }
 }
+
+.api-shell[data-empty] { grid-template-columns:minmax(0,1fr); align-content:start; gap:0; height:auto; min-height:0; }
+.api-shell[data-empty] .api-first-project { min-height:0; align-items:flex-start; text-align:start; gap:12px; padding:clamp(16px,3vw,36px); }
+.api-first-project p { margin:0; }
+.api-shell[data-empty] .api-sidebar { min-height:0; max-height:none; border-inline-end:0; border-top:1px solid var(--line); }
+.api-shell[data-empty] .api-storage-note { margin:0; }
+.api-first-project .api-actions { justify-content:flex-start; flex-wrap:wrap; }
+
+.api-topline[data-empty] { flex-direction:row; align-items:center; }
+.api-topline[data-empty] > .api-actions { width:auto; }
+.api-shell[data-empty] .api-storage-note { display:grid; }
+.api-first-project .api-actions > .run-button { margin:0; }

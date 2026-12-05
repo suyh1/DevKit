@@ -1,9 +1,10 @@
+import { useConfirmation } from './Confirmation';
 import { useDirectoryDetail } from './useDirectoryDetail';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Copy, Database, FolderOpen, Play, Plus, RefreshCw, Save, Search, Trash2, Zap } from 'lucide-react';
 import SegmentedControl from './SegmentedControl';
 import { MotionButton } from './Motion';
-import { Modal } from './project-components';
+import { OpsEditor, EditorInput, EditorAction } from './OpsEditor';
 import Skeleton from './Skeleton';
 import { copyText } from './motion-primitives';
 import { isOpsDesktop, opsRequest } from './ops-api';
@@ -48,89 +49,102 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
   const [editing, setEditing] = useState<typeof emptyDraft | null>(null);
   const [saveTitle, setSaveTitle] = useState('');
 
+  const confirm = useConfirmation();
+  const selected = useRef<Connection | undefined>(undefined);
+  const readVersion = useRef(0);
+  const listVersion = useRef(0);
+  const [reading, setReading] = useState(false);
+  const selectConnection = useCallback((connection?: Connection, query?: string) => {
+    readVersion.current++;
+    selected.current = connection;
+    setSelectedId(connection?.id || '');
+    setReading(false);
+    setSchema(null);
+    setRedisItem(null);
+    setQueryResult(null);
+    setPage(1);
+    setPattern('*');
+    setSaveTitle('');
+    setError('');
+    setNotice('');
+    setSql(query ?? (connection?.engine === 'redis' ? 'INFO server' : 'SELECT 1;'));
+    if (query !== undefined) setTab('query');
+  }, []);
   const load = useCallback(async () => {
+    const version = ++listVersion.current;
     setLoading(true);
     try {
       const data = await opsRequest<{ connections: Connection[]; savedQueries: SavedQuery[] }>('db-workbench', 'get');
+      if (version !== listVersion.current) return;
       setConnections(data.connections);
       setSavedQueries(data.savedQueries);
-      setSelectedId((prev) => (prev && data.connections.some((c) => c.id === prev) ? prev : data.connections[0]?.id || ''));
+      const next = data.connections.find(c => c.id === selected.current?.id) || data.connections[0];
+      if (next?.id !== selected.current?.id || next?.updatedAt !== selected.current?.updatedAt) selectConnection(next);
       setError('');
-    } catch (e) { setError((e as Error).message); }
-    finally { setLoading(false); }
-  }, []);
+    } catch (e) { if (version === listVersion.current) setError((e as Error).message); }
+    finally { if (version === listVersion.current) setLoading(false); }
+  }, [selectConnection]);
 
   useEffect(() => { if (active) void load(); }, [active, load]);
 
   const current = connections.find((c) => c.id === selectedId);
   const visibleConnections = connections.filter((c) => `${c.name} ${c.engine} ${c.host} ${c.project}`.toLowerCase().includes(filter.trim().toLowerCase()));
 
-  async function testConn(id: string) {
-    setBusy(true); setError(''); setNotice('');
+  async function readConnection<T>(action: string, payload: Record<string, unknown>, apply: (data: T) => void) {
+    if (!canQuery || !selected.current) return;
+    const version = ++readVersion.current;
+    setReading(true); setError(''); setNotice('');
     try {
-      const res = await opsRequest<{ detail: string }>('db-workbench', 'test', { id });
-      setNotice(res.detail);
-    } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
+      const data = await opsRequest<T>('db-workbench', action, { ...payload, id: selected.current.id });
+      if (version === readVersion.current) apply(data);
+    } catch (e) {
+      if (version === readVersion.current) setError((e as Error).message);
+    } finally {
+      if (version === readVersion.current) setReading(false);
+    }
   }
 
-  async function loadSchema(id = selectedId) {
-    if (!id) return;
-    setBusy(true); setError(''); setRedisItem(null);
-    try {
-      const data = await opsRequest<SchemaResult>('db-workbench', 'schema', { id, pattern });
-      setSchema(data);
-    } catch (e) { setError((e as Error).message); setSchema(null); }
-    finally { setBusy(false); }
+  function loadSchema() {
+    setRedisItem(null);
+    setSchema(null);
+    return readConnection<SchemaResult>('schema', { pattern }, setSchema);
   }
 
-  async function inspectRedisKey(key: string) {
-    if (!selectedId) return;
-    setBusy(true); setError('');
-    try {
-      setRedisItem(await opsRequest('db-workbench', 'redis-get', { id: selectedId, key }));
-    } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
-  }
-
-  async function runQuery(customSql?: string) {
-    if (!selectedId) return;
-    const text = customSql ?? sql;
-    setBusy(true); setError(''); setNotice(''); setPage(1);
-    try {
-      const res = await opsRequest<QueryResult>('db-workbench', 'query', { id: selectedId, sql: text });
-      setQueryResult(res);
-      setTab('query');
-    } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
+  function runQuery(customSql?: string) {
+    if (busy || reading) return;
+    return readConnection<QueryResult>('query', { sql: customSql ?? sql }, result => {
+      setQueryResult(result); setPage(1); setTab('query');
+    });
   }
 
   async function saveConnection() {
     if (!editing) return;
-    setBusy(true); setError('');
-    try {
-      const res = await opsRequest<{ connections: Connection[]; savedQueries: SavedQuery[] }>('db-workbench', 'save-connection', editing);
-      setConnections(res.connections);
-      setEditing(null);
-      setNotice('连接档案已保存。');
-      if (!selectedId && res.connections[0]) setSelectedId(res.connections[0].id);
-    } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
+    const res = await opsRequest<{ connections: Connection[]; savedQueries: SavedQuery[] }>('db-workbench', 'save-connection', editing);
+    ++listVersion.current;
+    setLoading(false);
+    setConnections(res.connections);
+    setEditing(null);
+    if (!selected.current || editing.id === selected.current.id) selectConnection(res.connections.find(c => c.id === editing.id) || res.connections[0]);
+    setNotice('连接档案已保存。');
   }
 
-  async function removeConnection(id: string) {
+  async function removeConnection(connection: Connection) {
+    const { id, name } = connection;
+    if (!await confirm({ title: "移除连接档案「" + name + "」？", detail: "将删除 DevKit 保存的连接配置。数据库文件和数据会保留，关联收藏将显示原连接已移除。", confirm: "移除连接档案", cancel: "取消" })) return;
     setBusy(true); setError('');
     try {
       const res = await opsRequest<{ connections: Connection[] }>('db-workbench', 'remove-connection', { id });
+      ++listVersion.current;
+      setLoading(false);
       setConnections(res.connections);
-      if (selectedId === id) setSelectedId(res.connections[0]?.id || '');
+      if (selected.current?.id === id) selectConnection(res.connections[0]);
       setNotice('已删除连接档案。');
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
 
   async function saveCurrentQuery() {
-    if (!saveTitle.trim() || !sql.trim()) return;
+    if (busy || !saveTitle.trim() || !sql.trim()) return;
     setBusy(true); setError('');
     try {
       const res = await opsRequest<{ savedQueries: SavedQuery[] }>('db-workbench', 'save-query', { title: saveTitle, connectionId: selectedId, sql });
@@ -175,8 +189,7 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
               {visibleConnections.map((c) => (
                 <button key={c.id} className="ops-list-item" aria-current={c.id === selectedId} disabled={busy} onClick={(e) => {
                   directory.open(e.currentTarget);
-                  setSelectedId(c.id); setSchema(null); setRedisItem(null); setQueryResult(null);
-                  setSql(c.engine === 'redis' ? 'INFO server' : 'SELECT 1;');
+                  selectConnection(c);
                 }}>
                   <div className="ops-list-item-head">
                     <strong>{c.name}</strong>
@@ -201,13 +214,11 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
                     <div className="ops-list-item-head">
                       <button type="button" className="text-button" disabled={busy || !(q.connectionId ? connections.some(c => c.id === q.connectionId) : current)} onClick={(e) => {
                         directory.open(e.currentTarget);
-                        setSelectedId(q.connectionId || selectedId);
-                        setSchema(null); setRedisItem(null); setQueryResult(null); setPage(1);
-                        setSql(q.sql); setTab('query');
+                        selectConnection(connections.find(c => c.id === (q.connectionId || selectedId)), q.sql);
                       }}>{q.title}</button>
                       {canEdit && <button type="button" className="icon-button" aria-label="删除收藏" onClick={(e) => {
                         e.stopPropagation();
-                        void opsRequest<{ savedQueries: SavedQuery[] }>('db-workbench', 'remove-query', { id: q.id }).then((r) => setSavedQueries(r.savedQueries));
+                        void opsRequest<{ savedQueries: SavedQuery[] }>('db-workbench', 'remove-query', { id: q.id }).then((r) => setSavedQueries(r.savedQueries)).catch(e => setError(String(e)));
                       }}><Trash2 size={13} /></button>}
                     </div>
                     <small>{q.connectionId ? connections.find((c) => c.id === q.connectionId)?.name || '原连接已移除' : '未绑定连接 · ' + (current?.name || '请先选择连接')} · {q.sql.slice(0, 60)}</small>
@@ -229,9 +240,9 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
                   <span className="ops-badge">{current.readOnly || !canWrite ? '只读执行' : '可读写'}</span>
                 </div>
                 <div className="ops-row-actions">
-                  {canQuery && <button className="secondary-button" disabled={busy} onClick={() => void testConn(current.id)}><Zap size={14} />测试连通</button>}
+                  {canQuery && <button className="secondary-button" disabled={busy || reading} onClick={() => void readConnection<{ detail: string }>('test', {}, result => setNotice(result.detail))}><Zap size={14} />测试连通</button>}
                   {canEdit && <button className="secondary-button" onClick={() => setEditing({ ...current, password: '' })}>编辑档案</button>}
-                  {canEdit && <button className="text-button" onClick={() => void removeConnection(current.id)}><Trash2 size={14} />删除</button>}
+                  {canEdit && <button className="text-button" onClick={() => void removeConnection(current)}><Trash2 size={14} />移除连接档案</button>}
                 </div>
               </div>
 
@@ -245,7 +256,7 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
                     {current.engine === 'redis' && (
                       <div className="ops-search"><Search size={14} /><input value={pattern} onChange={(e) => setPattern(e.target.value)} placeholder="Key 前缀通配，如 user:*" /></div>
                     )}
-                    <MotionButton className="run-button" disabled={busy || !canQuery} onClick={() => void loadSchema(current.id)}>
+                    <MotionButton className="run-button" disabled={busy || reading || !canQuery} onClick={() => void loadSchema()}>
                       <RefreshCw size={14} />{current.engine === 'redis' ? '扫描 Key（最多 150 条）' : '读取表清单'}
                     </MotionButton>
                   </div>
@@ -259,7 +270,7 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
                               <td><code>{item.key}</code></td>
                               <td><span className="ops-badge">{item.type}</span></td>
                               <td>{item.ttl === -1 ? '永不过期' : item.ttl}</td>
-                              <td><button className="text-button" onClick={() => void inspectRedisKey(item.key)}>查看值</button></td>
+                              <td><button className="text-button" onClick={() => void readConnection<NonNullable<typeof redisItem>>('redis-get', { key: item.key }, setRedisItem)}>查看值</button></td>
                             </tr>
                           ))}
                         </tbody>
@@ -303,18 +314,18 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
                     <textarea value={sql} onChange={(e) => setSql(e.target.value)} onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); void runQuery(); } }} />
                   </label>
                   <div className="ops-toolbar">
-                    <MotionButton className="run-button" busy={busy} disabled={!canQuery} onClick={() => void runQuery()}><Play size={14} />执行</MotionButton>
+                    <MotionButton className="run-button" busy={reading} disabled={busy || reading || !canQuery} onClick={() => void runQuery()}><Play size={14} />执行</MotionButton>
                     {canEdit && (
                       <div className="ops-row-actions">
                         <input style={{ padding: '6px 8px', border: '1px solid var(--line)', borderRadius: 8, background: 'var(--surface)', color: 'var(--text)', fontSize: 12 }} placeholder="收藏名称…" value={saveTitle} onChange={(e) => setSaveTitle(e.target.value)} />
-                        <button className="secondary-button" disabled={!saveTitle.trim()} onClick={() => void saveCurrentQuery()}><Save size={14} />收藏查询</button>
+                        <button className="secondary-button" disabled={busy || !saveTitle.trim()} onClick={() => void saveCurrentQuery()}><Save size={14} />收藏查询</button>
                       </div>
                     )}
                   </div>
                   {queryResult && (
                     <>
                       <div className="ops-pager">
-                        <span>耗时 {queryResult.elapsedMs} ms · 返回 {queryResult.rows.length} 行{queryResult.truncated ? '（已按 500 行截断）' : ''}</span>
+                        <span>来源：{current.name} · 耗时 {queryResult.elapsedMs} ms · 返回 {queryResult.rows.length} 行{queryResult.truncated ? '（已按 500 行截断）' : ''}</span>
                         <div className="ops-row-actions">
                           <button className="secondary-button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>上一页</button>
                           <span>{page} / {totalPages}</span>
@@ -339,9 +350,9 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
       </div>
 
       {editing && (
-        <Modal title={editing.id ? '编辑数据库连接' : '新增数据库连接'} closeLabel="关闭" close={() => setEditing(null)} wide>
+        <OpsEditor title={editing.id ? '编辑数据库连接' : '新增数据库连接'} draft={editing} save={saveConnection} saveLabel="保存连接" fieldForError={message => message.includes("连接名称") ? "name" : message.includes("文件路径") ? "filePath" : undefined} close={() => setEditing(null)} wide>
           <div className="ops-form-grid">
-            <label className="ops-field">连接名称<input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="例如：测试环境 Redis" /></label>
+            <label className="ops-field">连接名称<EditorInput name="name" required data-required="请填写连接名称。" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="例如：测试环境 Redis" /></label>
             <label className="ops-field">引擎类型
               <select value={editing.engine} onChange={(e) => {
                 const eng = e.target.value as Connection['engine'];
@@ -357,8 +368,8 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
             {editing.engine === 'sqlite' ? (
               <label className="ops-field full">数据库文件绝对路径
                 <div className="ops-row-actions">
-                  <input style={{ flex: 1 }} value={editing.filePath} onChange={(e) => setEditing({ ...editing, filePath: e.target.value })} placeholder="/path/to/app.sqlite" />
-                  {isOpsDesktop() && <button type="button" className="secondary-button" onClick={() => void opsRequest<string>('db-workbench', 'pick-sqlite').then((p) => { if (p) setEditing((old) => old && { ...old, filePath: p }); })}><FolderOpen size={14} />选择文件</button>}
+                  <EditorInput name="filePath" required data-required="请填写 SQLite 数据库文件路径。" style={{ flex: 1 }} value={editing.filePath} onChange={(e) => setEditing({ ...editing, filePath: e.target.value })} placeholder="/path/to/app.sqlite" />
+                  {isOpsDesktop() && <EditorAction className="secondary-button" run={() => opsRequest<string>('db-workbench', 'pick-sqlite').then((p) => { if (p) setEditing((old) => old && { ...old, filePath: p }); })}><FolderOpen size={14} />选择文件</EditorAction>}
                 </div>
               </label>
             ) : (
@@ -378,11 +389,7 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
               <span>启用只读保护（阻止写操作与 DDL 变更）</span>
             </label>
           </div>
-          <footer>
-            <button className="secondary-button" onClick={() => setEditing(null)}>取消</button>
-            <MotionButton className="run-button" busy={busy} onClick={() => void saveConnection()}>保存连接</MotionButton>
-          </footer>
-        </Modal>
+        </OpsEditor>
       )}
     </section>
   );

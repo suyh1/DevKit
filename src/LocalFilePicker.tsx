@@ -8,13 +8,14 @@ import './local-file-picker.css';
 type Props = {
   label: string;
   hint?: string;
+  showSelection?: boolean;
   accept?: string;
   disabled?: boolean;
   directory?: boolean;
   onFiles: (files: File[]) => void;
 };
 
-export default function LocalFilePicker({ label, hint, accept, disabled, directory, onFiles }: Props) {
+export default function LocalFilePicker({ label, hint, showSelection = true, accept, disabled, directory, onFiles }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const hintId = useId();
   const [dragging, setDragging] = useState(false);
@@ -24,7 +25,7 @@ export default function LocalFilePicker({ label, hint, accept, disabled, directo
   function select(files: File[]) {
     if (disabled || !files.length) return;
     const [first] = files;
-    if (!hint)
+    if (!hint && showSelection)
       setSelection({
         name: directory ? first.webkitRelativePath.split('/')[0] || first.name : first.name,
         detail: directory ? files.length + ' 个文件' : first.size.toLocaleString() + ' 字节',

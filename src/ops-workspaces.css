@@ -56,3 +56,9 @@
 
 .ops-list .ops-list-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 .ops-search input::placeholder { color: var(--muted); opacity: 1; }
+
+.ops-editor-footer { flex-wrap: wrap; }
+.ops-editor-footer > p { flex-basis: 100%; margin: 0; }
+.ops-field-error { color: var(--error); overflow-wrap: anywhere; }
+.ops-field .ops-row-actions:has(.ops-field-error) { flex-wrap: wrap; }
+.ops-row-actions > .ops-field-error { flex-basis: 100%; }

@@ -16,7 +16,14 @@ module.exports = async function workspacePages(window, output) {
       content: '127.0.0.1 localhost', enabled: false, risk: 'low', env: 'dev', status: 'draft',
       engine: 'sqlite', readOnly: true, file: 'compose.yml', template: '', category: '演示' };
   });
-  window.webContents.ipc.handle('devkit:ops', (_event, module, action) => {
+  let queryStarted, finishQuery;
+  window.webContents.ipc.handle('devkit:ops', async (_event, module, action, payload) => {
+    if (module === 'db-workbench' && action === 'query' && queryStarted) {
+      const blocked = new Promise(resolve => { finishQuery = resolve; });
+      queryStarted();
+      await blocked;
+      return { data: { elapsedMs: 1, columns: ['连接'], rows: [[payload.id]] } };
+    }
     const rows = fixtures();
     if (action === 'read-compose') return { data: { content: 'services: {}', path: '/fixture/compose.yml' } };
     assert.equal(action, 'get', module + ' must only read fixtures');
@@ -112,6 +119,22 @@ module.exports = async function workspacePages(window, output) {
       }
       window.setContentSize(1340, 844); await paint();
     }
+    // A late response from the first connection must not populate the last connection.
+    await openWorkspace('数据库与缓存工作台');
+    const rows = active + ' aside button.ops-list-item';
+    await js(`document.querySelector('${rows}').click()`);
+    await paint();
+    await js(`[...document.querySelectorAll('${active} button')].find(b => b.textContent === 'SQL 查询台').click()`);
+    await paint();
+    const started = new Promise(resolve => { queryStarted = resolve; });
+    await js(`[...document.querySelectorAll('${active} button')].find(b => b.textContent === '执行').click()`);
+    await started;
+    await js(`[...document.querySelectorAll('${rows}')].at(-1).click()`);
+    await paint();
+    finishQuery();
+    await paint();
+    await paint();
+    assert.equal(await js(`document.querySelector('${active} .ops-pager') === null`), true);
     await fs.writeFile(path.join(output, 'workspace-pages.json'), JSON.stringify(report, null, 2));
     console.log(`Verified ${names.length} workspace pages at 1340 and 390 px.`);
   } finally {

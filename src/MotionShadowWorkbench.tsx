@@ -110,9 +110,11 @@ export default function MotionShadowWorkbench({ task, onEdit, onNotice }: { task
 
   function handleSvgPointer(e: React.PointerEvent<SVGSVGElement>) {
     if (!dragging) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = Math.max(0, Math.min(1, (e.clientX - rect.left - 30) / 180));
-    const y = Math.max(-0.5, Math.min(1.6, 1 - (e.clientY - rect.top - 40) / 160));
+    const matrix = e.currentTarget.getScreenCTM();
+    if (!matrix) return;
+    const point = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
+    const x = Math.max(0, Math.min(1, (point.x - 30) / 180));
+    const y = Math.max(-0.5, Math.min(1.6, 1 - (point.y - 40) / 160));
     const next = [...p] as [number, number, number, number];
     if (dragging === 1) { next[0] = Number(x.toFixed(2)); next[1] = Number(y.toFixed(2)); }
     else { next[2] = Number(x.toFixed(2)); next[3] = Number(y.toFixed(2)); }
@@ -156,7 +158,7 @@ export default function MotionShadowWorkbench({ task, onEdit, onNotice }: { task
         />
       </div>
       {tab === 'motion' ? (
-        <div className="visual-layout">
+        <div className="visual-layout ms-curve-layout">
           <section className="editor-card visual-controls">
             <h2 className="visual-title"><Sparkles size={17} />贝塞尔曲线与预设</h2>
             <div className="ms-presets" role="group" aria-label="动效预设">
@@ -189,21 +191,8 @@ export default function MotionShadowWorkbench({ task, onEdit, onNotice }: { task
               <circle cx={sx(p[2])} cy={sy(p[3])} r="8" className="ms-point p2"
                 onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setDragging(2); }} />
             </svg>
-            <div className="ms-num-grid">
-              {(['x1', 'y1', 'x2', 'y2'] as const).map((label, idx) => (
-                <label key={label}>
-                  {label}
-                  <input type="number" step="0.02" min={idx % 2 === 0 ? 0 : -0.6} max={idx % 2 === 0 ? 1 : 1.8}
-                    value={p[idx]} onChange={(e) => updatePoint(idx as 0 | 1 | 2 | 3, Number(e.target.value))} />
-                </label>
-              ))}
-            </div>
-            <label>
-              时长 {duration} ms
-              <input type="range" min="100" max="1500" step="20" value={duration} onChange={(e) => setDuration(Number(e.target.value))} />
-            </label>
           </section>
-          <section className="editor-card visual-preview">
+          <section className="editor-card visual-preview ms-playback">
             <div className="visual-export">
               <h2 className="visual-title"><Play size={17} />动效实时预览</h2>
               <div className="ms-inline-actions">
@@ -227,8 +216,26 @@ export default function MotionShadowWorkbench({ task, onEdit, onNotice }: { task
                 </div>
               </div>
             </div>
+          </section>
+          <section className="editor-card visual-controls">
+            <h2 className="visual-title">精确参数</h2>
+            <div className="ms-num-grid">
+              {(['x1', 'y1', 'x2', 'y2'] as const).map((label, idx) => (
+                <label key={label}>
+                  {label}
+                  <input type="number" step="0.02" min={idx % 2 === 0 ? 0 : -0.6} max={idx % 2 === 0 ? 1 : 1.8}
+                    value={p[idx]} onChange={(e) => updatePoint(idx as 0 | 1 | 2 | 3, Number(e.target.value))} />
+                </label>
+              ))}
+            </div>
+            <label>
+              时长 {duration} ms
+              <input type="range" min="100" max="1500" step="20" value={duration} onChange={(e) => setDuration(Number(e.target.value))} />
+            </label>
+          </section>
+          <section className="editor-card visual-preview">
             <div className="visual-export">
-              <h3 className="visual-title"><Code2 size={16} />CSS 代码</h3>
+              <h2 className="visual-title"><Code2 size={16} />CSS 代码</h2>
               <MotionButton className="secondary-button" variant="copy" onClick={() => void copy(motionCss)}><Copy size={14} />复制 CSS</MotionButton>
             </div>
             <pre>{motionCss}</pre>

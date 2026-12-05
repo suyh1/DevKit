@@ -120,3 +120,14 @@ input[type=checkbox]:is(.form-check,.liquid-toggle):focus-visible { outline:var(
 @container (max-width:350px) {
   .env-change dl { grid-template-columns:minmax(0,1fr); }
 }
+
+.text-workbench[data-tool="json"] .toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px; }
+.text-workbench[data-tool="json"] .toolbar > .options { flex:0 1 auto; }
+.text-workbench[data-tool="json"] .toolbar .field-mode { display:flex; align-items:center; gap:8px; }
+.text-workbench[data-tool="json"] .document-tabs, .json-document-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.json-document-actions { margin-inline-start:auto; }
+@media (max-width:720px) {
+  .text-workbench[data-tool="json"] .toolbar .field-mode > span { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }
+  .text-workbench[data-tool="json"] .toolbar .run-actions { flex:0 1 auto; }
+  .text-workbench[data-tool="json"] .document-tabs { padding-block:4px; }
+}

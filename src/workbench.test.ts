@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { themeStyles } from './themes';
-import { createTask, editTask, importWorkspace, validatePreferences, workspaceSnapshot } from './workbench';
+import { createTask, editTask, importWorkspace, validatePreferences, sensitiveTaskSummary, workspaceSnapshot } from './workbench';
 import { searchTools } from './discovery';
 import { categories, workspaceModules } from './catalog';
 import { tools } from './tools';
@@ -41,6 +41,17 @@ describe('workbench workflows', () => {
     const explicit = JSON.parse(workspaceSnapshot(tasks, tasks[2].id, true));
     expect(explicit.tasks).toHaveLength(3);
     expect(explicit.active).toBe(2);
+  });
+  it('counts only sensitive text tasks and keeps input values out of the export summary', () => {
+    const ids = ['password', 'jwt', 'hmac', 'otp-debug', 'otp-debug'] as const;
+    const sensitive = ids.map(id => ({ ...createTask(id), input: 'private-fixture' }));
+    for (const tasks of [[createTask('color-picker')], [sensitive[3]], sensitive, [...sensitive, createTask('json')]]) {
+      const summary = sensitiveTaskSummary(tasks);
+      const count = (include: boolean) => JSON.parse(workspaceSnapshot(tasks, null, include)).tasks.length;
+      expect(summary.reduce((total, item) => total + item.count, 0)).toBe(count(true) - count(false));
+      expect(JSON.stringify(summary)).not.toContain('private-fixture');
+    }
+    expect(sensitiveTaskSummary(sensitive).map(item => item.count)).toEqual([1, 1, 1, 2]);
   });
   it('restores validated tasks with fresh IDs and untrusted results marked stale', () => {
     const task = { ...createTask('diff'), input: 'before', output: 'old result' };

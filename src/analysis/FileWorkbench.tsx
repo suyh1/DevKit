@@ -179,8 +179,9 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
   const isImage = imageTools.has(id);
   const isKit = id === 'favicon-kit';
   const hasSecond = ['zip-inventory', 'pixel-diff', 'bundle-size', 'source-map'].includes(id);
-  const sourceLabel = isKit ? '图标母图' : id === 'pixel-diff' ? '原始截图' : isImage ? '源图片' : '源文件';
+  const sourceLabel = isKit ? '图标母图' : id === 'pixel-diff' ? '原图' : isImage ? '源图片' : '源文件';
   const secondLabels: Record<string, string> = {
+    'pixel-diff': '对照图',
     'zip-inventory': '对照归档（可选）',
     'source-map': '堆栈文件（可选）',
     'bundle-size': '新版构建统计',
@@ -195,10 +196,11 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
     const format = isImage ? '图片' : accept[id]?.replaceAll('.', '').split(',').join(' / ').toUpperCase();
     return (
       <div className="file-source">
-        {hasSecond && <strong>{label}</strong>}
+        {hasSecond && id !== 'pixel-diff' && <strong>{label}</strong>}
         <LocalFilePicker
+          showSelection={id !== 'pixel-diff'}
           label={(selected ? '更换' : '选择') + label.replace('（可选）', '')}
-          hint={['或拖入此处', format, isImage ? '≤ 64 MiB' : '≤ 128 MiB'].filter(Boolean).join(' · ')}
+          hint={id === 'pixel-diff' ? undefined : ['或拖入此处', format, isImage ? '≤ 64 MiB' : '≤ 128 MiB'].filter(Boolean).join(' · ')}
           accept={isImage ? 'image/*' : accept[id]}
           onFiles={(files) => drop(files, other)}
         />
@@ -241,8 +243,9 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
         <section className="file-input-panel">
           <div className="file-panel-title">
             <FileInput size={18} />
-            <h2>{spec?.inputLabel ?? '二维码图片'}</h2>
+            <h2>{id === 'pixel-diff' ? '待比较的截图' : spec?.inputLabel ?? '二维码图片'}</h2>
           </div>
+          {id === 'pixel-diff' && <small className="pixel-file-hint">选择或拖入两张图片，每张最多 64 MiB。</small>}
           <div className="file-sources">
             {field()}
             {hasSecond && field(true)}

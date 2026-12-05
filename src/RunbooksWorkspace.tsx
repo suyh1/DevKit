@@ -1,8 +1,9 @@
+import { useConfirmation } from './Confirmation';
 import { useDirectoryDetail } from './useDirectoryDetail';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Copy, Play, Plus, RefreshCw, Search, TerminalSquare, Trash2 } from 'lucide-react';
 import { MotionButton } from './Motion';
-import { Modal } from './project-components';
+import { OpsEditor, EditorInput, EditorTextArea } from './OpsEditor';
 import Skeleton from './Skeleton';
 import { copyText } from './motion-primitives';
 import { opsRequest } from './ops-api';
@@ -28,6 +29,7 @@ export default function RunbooksWorkspace({ active, canEdit = true, canRun = tru
   const [execResult, setExecResult] = useState<{ exitCode: number; durationMs: number; output: string } | null>(null);
   const [editing, setEditing] = useState<Runbook | null>(null);
   const [loading, setLoading] = useState(true);
+  const confirm = useConfirmation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -62,20 +64,16 @@ export default function RunbooksWorkspace({ active, canEdit = true, canRun = tru
 
   async function saveRunbook() {
     if (!editing) return;
-    setBusy(true); setError('');
-    try {
-      const detected = extractTemplateParams(editing.template);
-      const params = detected.map((name) => {
-        const existing = editing.params.find((p) => p.name === name);
-        return existing || { name, label: name, defaultValue: '', required: true };
-      });
-      const res = await opsRequest<{ items: Runbook[] }>('runbooks', 'upsert', { ...editing, params });
-      setItems(res.items);
-      setEditing(null);
-      if (!selectedId && res.items[0]) setSelectedId(res.items[0].id);
-      setNotice('运维手册模板已保存。');
-    } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
+    const detected = extractTemplateParams(editing.template);
+    const params = detected.map((name) => {
+      const existing = editing.params.find((p) => p.name === name);
+      return existing || { name, label: name, defaultValue: '', required: true };
+    });
+    const res = await opsRequest<{ items: Runbook[] }>('runbooks', 'upsert', { ...editing, params });
+    setItems(res.items);
+    setEditing(null);
+    if (!selectedId && res.items[0]) setSelectedId(res.items[0].id);
+    setNotice('运维手册模板已保存。');
   }
 
   async function runOnHost() {
@@ -90,6 +88,15 @@ export default function RunbooksWorkspace({ active, canEdit = true, canRun = tru
   }
 
   const riskBadge = (risk: Runbook['risk']) => ({ low: { label: '低风险', tone: 'ok' }, medium: { label: '中风险', tone: 'warn' }, high: { label: '高风险', tone: 'danger' } }[risk]);
+
+  async function removeItem(item: Runbook) {
+    if (!await confirm({ title: "移除手册模板「" + item.name + "」？", detail: "将从手册库移除模板及其参数定义。", confirm: "移除手册模板", cancel: "取消" })) return;
+    try {
+      const r = await opsRequest<{ items: Runbook[] }>('runbooks', 'remove', { id: item.id });
+      setItems(r.items);
+      setSelectedId(prev => r.items.some(entry => entry.id === prev) ? prev : r.items[0]?.id || '');
+    } catch (e) { setError((e as Error).message); }
+  }
 
   return (
     <section className="ops-workspace">
@@ -147,7 +154,7 @@ export default function RunbooksWorkspace({ active, canEdit = true, canRun = tru
                 </div>
                 <div className="ops-row-actions">
                   {canEdit && <button className="secondary-button" onClick={() => setEditing({ ...current })}>编辑模板</button>}
-                  {canEdit && <button className="text-button" onClick={() => void opsRequest<{ items: Runbook[] }>('runbooks', 'remove', { id: current.id }).then((r) => { setItems(r.items); setSelectedId(r.items[0]?.id || ''); })}><Trash2 size={14} />删除</button>}
+                  {canEdit && <button className="text-button" onClick={() => void removeItem(current)}><Trash2 size={14} />移除手册模板</button>}
                 </div>
               </div>
               {current.description && <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>{current.description}</p>}
@@ -187,9 +194,9 @@ export default function RunbooksWorkspace({ active, canEdit = true, canRun = tru
       </div>
 
       {editing && (
-        <Modal title={editing.id ? '编辑运维手册模板' : '新建运维手册模板'} closeLabel="关闭" close={() => setEditing(null)} wide>
+        <OpsEditor title={editing.id ? '编辑运维手册模板' : '新建运维手册模板'} draft={editing} save={saveRunbook} saveLabel="保存模板" close={() => setEditing(null)} wide>
           <div className="ops-form-grid">
-            <label className="ops-field">模板名称<input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></label>
+            <label className="ops-field">模板名称<EditorInput name="name" required data-required="请填写模板名称。" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></label>
             <label className="ops-field">分类<input value={editing.category} onChange={(e) => setEditing({ ...editing, category: e.target.value })} /></label>
             <label className="ops-field">风险等级
               <select value={editing.risk} onChange={(e) => setEditing({ ...editing, risk: e.target.value as Runbook['risk'] })}>
@@ -200,14 +207,10 @@ export default function RunbooksWorkspace({ active, canEdit = true, canRun = tru
             </label>
             <label className="ops-field">用途说明<input value={editing.description} onChange={(e) => setEditing({ ...editing, description: e.target.value })} /></label>
             <label className="ops-field full">命令/脚本模板（使用 {'{{变量名}}'} 自动生成参数输入框）
-              <textarea style={{ minHeight: 160 }} value={editing.template} onChange={(e) => setEditing({ ...editing, template: e.target.value })} />
+              <EditorTextArea name="template" required data-required="请填写命令或脚本模板。" style={{ minHeight: 160 }} value={editing.template} onChange={(e) => setEditing({ ...editing, template: e.target.value })} />
             </label>
           </div>
-          <footer>
-            <button className="secondary-button" onClick={() => setEditing(null)}>取消</button>
-            <MotionButton className="run-button" busy={busy} onClick={() => void saveRunbook()}>保存模板</MotionButton>
-          </footer>
-        </Modal>
+        </OpsEditor>
       )}
     </section>
   );

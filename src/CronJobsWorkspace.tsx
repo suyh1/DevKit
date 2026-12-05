@@ -1,8 +1,10 @@
+import { useConfirmation } from './Confirmation';
 import { useCallback, useEffect, useState } from 'react';
 import { CalendarClock, Code2, Copy, FolderOpen, Play, Plus, Power, RefreshCw, Trash2 } from 'lucide-react';
 import SegmentedControl from './SegmentedControl';
 import { MotionButton } from './Motion';
 import { Modal } from './project-components';
+import { OpsEditor, EditorInput, EditorTextArea, EditorAction } from './OpsEditor';
 import Skeleton from './Skeleton';
 import { copyText } from './motion-primitives';
 import { isOpsDesktop, opsRequest } from './ops-api';
@@ -23,6 +25,7 @@ export default function CronJobsWorkspace({ active, canEdit = true, canControl =
   const [historyOrder, setHistoryOrder] = useState('time');
   const [history, setHistory] = useState<RunRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const confirm = useConfirmation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -45,19 +48,14 @@ export default function CronJobsWorkspace({ active, canEdit = true, canControl =
     try {
       const res = await opsRequest<{ nextRuns: string[] }>('cron-jobs', 'preview', { schedule, timezone });
       setPreviewRuns(res.nextRuns);
-      setError('');
-    } catch (e) { setPreviewRuns([]); setError((e as Error).message); }
+    } catch (e) { setPreviewRuns([]); throw e; }
   }
 
   async function saveJob() {
     if (!editing) return;
-    setBusy(true); setError('');
-    try {
-      const res = await opsRequest<{ jobs: CronJob[]; history: RunRecord[] }>('cron-jobs', 'upsert', editing);
-      setJobs(res.jobs); setHistory(res.history); setEditing(null); setPreviewRuns([]);
-      setNotice('定时任务已保存。');
-    } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
+    const res = await opsRequest<{ jobs: CronJob[]; history: RunRecord[] }>('cron-jobs', 'upsert', editing);
+    setJobs(res.jobs); setHistory(res.history); setEditing(null); setPreviewRuns([]);
+    setNotice('定时任务已保存。');
   }
 
   async function toggleJob(id: string) {
@@ -78,6 +76,14 @@ export default function CronJobsWorkspace({ active, canEdit = true, canControl =
       setTab('history');
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
+  }
+
+  async function removeItem(item: CronJob) {
+    if (!await confirm({ title: "移除定时任务「" + item.name + "」？", detail: "将移除这项调度，后续不再自动触发。已有运行历史会保留。", confirm: "移除定时任务", cancel: "取消" })) return;
+    try {
+      const r = await opsRequest<{ jobs: CronJob[]; history: RunRecord[] }>('cron-jobs', 'remove', { id: item.id });
+      setJobs(r.jobs); setHistory(r.history);
+    } catch (e) { setError((e as Error).message); }
   }
 
   return (
@@ -127,7 +133,7 @@ export default function CronJobsWorkspace({ active, canEdit = true, canControl =
                           {canControl && <button className="text-button" disabled={busy || job.running} aria-label={'立即执行「' + job.name + '」'} onClick={() => void runNow(job.id)}><Play size={13} />立即执行</button>}
                           <button className="text-button" onClick={() => void opsRequest<Record<string, string>>('cron-jobs', 'snippet', { id: job.id }).then(setSnippets)}><Code2 size={13} />系统片段</button>
                           {canEdit && <button className="text-button" onClick={() => { setEditing({ ...job }); setPreviewRuns([]); }}>编辑</button>}
-                          {canEdit && <button className="text-button" onClick={() => void opsRequest<{ jobs: CronJob[]; history: RunRecord[] }>('cron-jobs', 'remove', { id: job.id }).then((r) => { setJobs(r.jobs); setHistory(r.history); })}><Trash2 size={13} />删除</button>}
+                          {canEdit && <button className="text-button" onClick={() => void removeItem(job)}><Trash2 size={13} />移除定时任务</button>}
                         </div>
                       </td>
                     </tr>
@@ -168,22 +174,22 @@ export default function CronJobsWorkspace({ active, canEdit = true, canControl =
       )}
 
       {editing && (
-        <Modal title={editing.id ? '编辑定时任务' : '新建定时任务'} closeLabel="关闭" close={() => setEditing(null)} wide>
+        <OpsEditor title={editing.id ? '编辑定时任务' : '新建定时任务'} draft={editing} save={saveJob} saveLabel="保存任务" fieldForError={message => /time zone|时区/i.test(message) ? "timezone" : /Cron|字段|步长|范围|触发时间/.test(message) ? "schedule" : undefined} close={() => setEditing(null)} wide>
           <div className="ops-form-grid">
-            <label className="ops-field">任务名称<input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="例如：每日数据库逻辑备份" /></label>
+            <label className="ops-field">任务名称<EditorInput name="name" required data-required="请填写任务名称。" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="例如：每日数据库逻辑备份" /></label>
             <label className="ops-field">关联项目<input value={editing.project} onChange={(e) => setEditing({ ...editing, project: e.target.value })} /></label>
             <label className="ops-field">Cron 表达式 (5 或 6 字段)
               <div className="ops-row-actions">
-                <input style={{ flex: 1 }} value={editing.schedule} onChange={(e) => setEditing({ ...editing, schedule: e.target.value })} />
-                <button type="button" className="secondary-button" onClick={() => void previewCron(editing.schedule, editing.timezone)}>预览触发</button>
+                <EditorInput name="schedule" required data-required="请填写 Cron 表达式。" style={{ flex: 1 }} value={editing.schedule} onChange={(e) => setEditing({ ...editing, schedule: e.target.value })} />
+                <EditorAction className="secondary-button" run={() => previewCron(editing.schedule, editing.timezone)}>预览触发</EditorAction>
               </div>
             </label>
-            <label className="ops-field">IANA 时区<input value={editing.timezone} onChange={(e) => setEditing({ ...editing, timezone: e.target.value })} placeholder="Asia/Shanghai" /></label>
-            <label className="ops-field full">执行命令（Windows 使用 PowerShell，Linux/macOS 使用 /bin/sh）<textarea value={editing.command} onChange={(e) => setEditing({ ...editing, command: e.target.value })} /></label>
+            <label className="ops-field">IANA 时区<EditorInput name="timezone" value={editing.timezone} onChange={(e) => setEditing({ ...editing, timezone: e.target.value })} placeholder="Asia/Shanghai" /></label>
+            <label className="ops-field full">执行命令（Windows 使用 PowerShell，Linux/macOS 使用 /bin/sh）<EditorTextArea name="command" required data-required="请填写执行命令。" value={editing.command} onChange={(e) => setEditing({ ...editing, command: e.target.value })} /></label>
             <label className="ops-field">工作目录（可选）
               <div className="ops-row-actions">
                 <input style={{ flex: 1 }} value={editing.cwd} onChange={(e) => setEditing({ ...editing, cwd: e.target.value })} />
-                {isOpsDesktop() && <button type="button" className="secondary-button" onClick={() => void opsRequest<string>('cron-jobs', 'pick-cwd').then((p) => { if (p) setEditing((old) => old && { ...old, cwd: p }); })}><FolderOpen size={14} /></button>}
+                {isOpsDesktop() && <EditorAction className="secondary-button" run={() => opsRequest<string>('cron-jobs', 'pick-cwd').then((p) => { if (p) setEditing((old) => old && { ...old, cwd: p }); })}><FolderOpen size={14} /></EditorAction>}
               </div>
             </label>
             <label className="ops-field">超时上限（秒，5–600）<input type="number" min="5" max="600" value={editing.timeoutSec} onChange={(e) => setEditing({ ...editing, timeoutSec: Number(e.target.value) })} /></label>
@@ -192,11 +198,7 @@ export default function CronJobsWorkspace({ active, canEdit = true, canControl =
           {previewRuns.length > 0 && (
             <pre className="ops-pre">未来 6 次触发预览：\n{previewRuns.map((t) => new Date(t).toLocaleString('zh-CN', { hour12: false })).join('\n')}</pre>
           )}
-          <footer>
-            <button className="secondary-button" onClick={() => setEditing(null)}>取消</button>
-            <MotionButton className="run-button" busy={busy} onClick={() => void saveJob()}>保存任务</MotionButton>
-          </footer>
-        </Modal>
+        </OpsEditor>
       )}
 
       {snippets && (

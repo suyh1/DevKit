@@ -143,9 +143,13 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
   };
   const inputHidden = focus === "output" || workflow === "format" && !focus && documentTab === "output";
   const outputHidden = focus === "input" || workflow === "format" && !focus && documentTab === "input";
+  const jsonSettings = active === 'json' && <ActionPopover className="json-editor-settings" label="编辑器设置" triggerClassName="secondary-button" trigger="编辑器设置">
+        {optionArea('input')}<label className="sensitive-toggle"><input type="checkbox" checked={wrapping} onChange={event => setWrap(event.target.checked)} />自动换行</label>
+      </ActionPopover>;
+  const status = <span className={`task-status status-${task.status}`} role="status"><span />{statusLabels[task.status]}{task.elapsed !== null && ` · ${task.elapsed || '<1'} ms`}</span>;
   const inputPanel = <section aria-busy={fileBusy || busy} data-mode-hidden={inputHidden} inert={inputHidden} className={`editor-card input-card ${dragging ? 'dragging' : ''}`} onDragOver={event => { event.preventDefault(); if (!busy && !fileBusy && !generated) setDragging(true); }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }} onDropCapture={event => dropFile(event)}>
     <MotionDrop active={dragging} /><div className="editor-title"><div className="editor-label"><span className="panel-dot" /><strong key={swaps} className={swaps ? "swap-left" : undefined}>{experience.input}</strong>{!compact && !generated && <small>{inputLanguage.toUpperCase()}</small>}</div><div className="editor-actions">{inputActions}{maximize('input')}</div></div>
-    {panelOptions('input')}
+    {active !== 'json' && panelOptions('input')}
     <input ref={inputFile} type="file" hidden aria-label="选择输入文件" accept={analysis ? undefined : ".json,.jsonl,.ndjson,.yaml,.yml,.csv,.tsv,.sql,.txt,.log,.xml,.md,.js,.ts,.java,.css,.html,.patch,.env,.properties,.scss,.jsx,.tsx,.sh"} onChange={event => { void load(event.target.files?.[0]); event.target.value = ''; }} />
     {generated ? <div className="generator-config"><h2>{active === 'password' ? '按需构造随机密码' : '批量生成唯一标识'}</h2>{options}{active !== 'password' && <label>生成数量<input aria-label={`${active.toUpperCase()} 生成数量`} type="number" min="1" max="1000" disabled={busy} value={task.input} onChange={event => editInput(event.target.value)} /><small>每次 1–1,000 个</small></label>}{run}<small>{active === 'ulid' ? 'ULID 含可见时间，不用于密码或令牌。' : '使用系统安全随机源，生成结果默认不落盘。'}</small></div> : <>
       {task.fileName && <FileMeta name={task.fileName} encoding={task.encoding || '文本'} />}
@@ -175,7 +179,7 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
       const view = sourceEditor.current;
       if (view) view.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true });
     }} id={active} input={task.input} output={currentResult?task.output:''} options={task.options} onOption={(key,value)=>onEdit({options:{...task.options,[key]:value}})}/>}
-    <div className="workbench-controls"><span className={`task-status status-${task.status}`} role="status"><span />{statusLabels[task.status]}{task.elapsed !== null && ` · ${task.elapsed || '<1'} ms`}</span><div>{!compact && !generated && <button className="text-button" onClick={() => setWrap(!wrapping)} aria-pressed={wrapping}><WrapText size={14} />换行</button>}{adjustable && <button className="text-button" onClick={() => setLayout(arrangement === 'split' ? 'stack' : 'split')} aria-label="切换编辑区布局">{arrangement === 'split' ? <Rows2 size={14} /> : <Columns2 size={14} />}{arrangement === 'split' ? '上下布局' : '左右布局'}</button>}</div></div>
+    {(active !== 'json' || workflow !== 'format') && <div className="workbench-controls">{status}<div>{jsonSettings}{active !== 'json' && !compact && !generated && <button className="text-button" onClick={() => setWrap(!wrapping)} aria-pressed={wrapping}><WrapText size={14} />换行</button>}{adjustable && <button className="text-button" onClick={() => setLayout(arrangement === 'split' ? 'stack' : 'split')} aria-label="切换编辑区布局">{arrangement === 'split' ? <Rows2 size={14} /> : <Columns2 size={14} />}{arrangement === 'split' ? '上下布局' : '左右布局'}</button>}</div></div>}
     <MotionPresence kind="panel" present={!!(task.status === 'stale' && task.output)}>{task.status === 'stale' && task.output && <div className="stale-banner"><span>输入或配置已变化。此处保留上次结果，重新处理后更新。</span><button type="button" className="secondary-button" disabled={busy || fileBusy} onClick={onRun}>重新处理<kbd>{runShortcut}</kbd></button></div>}</MotionPresence>
     <MotionPresence kind="panel" present={!!(task.error)}>{task.error && <div className="task-error" role="alert"><AlertCircle size={17} /><div><strong>本次处理失败</strong><p>{task.error}</p></div>{errorOffset !== null && <button className="text-button" onClick={() => {
       setDocumentTab('input');
@@ -185,7 +189,7 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
       });
     }}>定位到原文</button>}<button className="text-button" onClick={onRun}>重试</button></div>}</MotionPresence>
     {workflow === 'format' && <div className="document-tabs"><SegmentedControl label="文档视图" value={documentTab}
-      options={[{ value: 'input', label: '编辑原文' }, { value: 'output', label: '查看结果' }]} onChange={value => { setDocumentTab(value); setFocus(''); }} /><small>原始文档与处理结果分别保留</small></div>}
+      options={[{ value: 'input', label: '编辑原文' }, { value: 'output', label: '查看结果' }]} onChange={value => { setDocumentTab(value); setFocus(''); }} />{active === 'json' ? <div className="json-document-actions">{status}{jsonSettings}</div> : <small>原始文档与处理结果分别保留</small>}</div>}
     <div className={`editors experience-layout ${adjustable ? `editors-${arrangement}` : ''}`} data-focus={focus || undefined} data-document={documentTab} ref={split} style={{ '--split': `${ratio}%` } as CSSProperties}>
       {inputPanel}
       {workflow === 'compare' && <section className="editor-card target-card"

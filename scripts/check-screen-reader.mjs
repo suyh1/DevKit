@@ -77,6 +77,30 @@ try {
   await input.fill('{"reader":true}');
   await hear('JSON success', () => run.click(), /已完成/);
   await page.locator('.status-success:visible').waitFor();
+  // Keep the host offline while exercising the same modal and focus paths as desktop IPC.
+  await page.addInitScript(() => {
+    window.devkitOps = { request: async (_module, action) => action === 'get'
+      ? { data: { connections: [], savedQueries: [], jobs: [], history: [], runtime: null, projects: [], containers: [], items: [] } }
+      : { error: '暂时无法保存，请稍后重试。' } };
+  });
+  for (const [route, opener, fieldMessage, required] of [
+    ['db-workbench', '新增连接', '请填写连接名称', { filePath: '/fixture/sample.sqlite' }],
+    ['cron-jobs', '新建定时任务', '请填写任务名称', { command: 'echo sample' }],
+    ['containers', '登记 Compose', '请填写项目名称', { directory: '/fixture' }],
+    ['runbooks', '新建手册模板', '请填写模板名称', {}],
+  ]) {
+    await page.goto(server.resolvedUrls.local[0] + '#' + route);
+    await page.reload();
+    await page.getByRole('button', { name: opener, exact: true }).click();
+    const dialog = page.locator('.pc-dialog[open]');
+    const submit = dialog.locator('button[type=submit]');
+    await hear(opener + '必填项', () => submit.click(), new RegExp(fieldMessage));
+    await dialog.locator('[name=name]').fill('读屏样本');
+    for (const [name, value] of Object.entries(required)) await dialog.locator('[name=' + name + ']').fill(value);
+    await hear(opener + '服务失败', () => submit.click(), /暂时无法保存/);
+    await dialog.getByRole('button', { name: '取消', exact: true }).click();
+    await dialog.getByRole('button', { name: '放弃更改', exact: true }).click();
+  }
   assert.deepEqual(failures, [], 'Missing screen reader announcements');
 } finally {
   try {

@@ -323,16 +323,18 @@ export default function ApiWorkspace({
         .toLowerCase()
         .includes(query),
     ) || [];
+  const emptyLibrary = !!library && !state.projects.length;
+  const canManage = canWriteWorkspace('http') && !!(window.devkitHttp || remoteAccess());
   const unsaved = !!draft && !saved;
   return (
     <section className="api-workspace" aria-busy={busy}>
-      <div className="api-topline workspace-banner">
+      <div className="api-topline workspace-banner" data-empty={emptyLibrary || undefined}>
         <div>
           <h1>HTTP 调试</h1>
           {remoteAccess() && <small>接口定义保存在共享主机</small>}
         </div>
         <div className="api-actions">
-          <button
+          {!emptyLibrary && <><button
             className="secondary-button"
             disabled={!canWriteWorkspace('http') || busy || sending || (!window.devkitHttp && !remoteAccess())}
             onClick={() => openProject()}
@@ -347,7 +349,7 @@ export default function ApiWorkspace({
           >
             <Upload size={15} />
             导入
-          </button>
+          </button></>}
           <button
             className="icon-button"
             aria-label="刷新API工作区"
@@ -396,9 +398,45 @@ export default function ApiWorkspace({
         </div>
       )}
       {library && (
-        <div className="api-shell">
+        <div className="api-shell" data-empty={emptyLibrary || undefined}>
+            {emptyLibrary && (
+              <div className="api-blank api-first-project">
+                <FolderPlus size={36} />
+                <h2>{remoteAccess() ? "建立共享接口项目" : "建立本地接口项目"}</h2>
+                <p>
+                  创建一个项目来管理接口、环境和调试文档，或导入已有的接口定义。
+                </p>
+                <div className="api-actions">
+                  <button className="run-button" disabled={!canManage || busy || sending} onClick={() => openProject()}>
+                    新建API项目
+                  </button>
+                  <button
+                    className="file-pick-button" disabled={!canManage || busy || sending}
+                    onClick={() => file.current?.click()}
+                  >
+                    导入OpenAPI / Swagger / Postman
+                  </button>
+                </div>
+                <button
+                  className="text-button" disabled={!canManage || busy || sending}
+                  onClick={() => {
+                    try {
+                      const previous = readPreference("devkit:http-collection");
+                      if (!previous)
+                        throw new Error("没有已保存的旧请求集合。");
+                      stageImport(previous);
+                    } catch (error) {
+                      setError(String(error));
+                    }
+                  }}
+                >
+                  迁入原HTTP请求集合
+                </button>
+              </div>
+            )}
+
           <aside className="api-sidebar">
-            <label className="api-project-select">
+            {!emptyLibrary && <label className="api-project-select">
               API项目
               <select
                 aria-label="选择API项目"
@@ -418,7 +456,7 @@ export default function ApiWorkspace({
                   </option>
                 ))}
               </select>
-            </label>
+            </label>}
             {project && (
               <>
                 <div className="api-section-heading">
@@ -584,7 +622,7 @@ export default function ApiWorkspace({
                 </div>
               </>
             )}
-            <section className="api-session-history">
+            {(!emptyLibrary || history.length > 0) && <section className="api-session-history">
               <div className="api-section-heading">
                 <h3>
                   会话历史 <small>{history.length}/20</small>
@@ -630,7 +668,7 @@ export default function ApiWorkspace({
               {!history.length && (
                 <p className="api-empty-note">发送后记录，仅留在内存。</p>
               )}
-            </section>
+            </section>}
             <div className="api-storage-note">
               <code>{library.directory}</code>
               <span>版本 {state.revision} · {remoteAccess() ? "共享主机存储" : "本机存储"}</span>
@@ -660,42 +698,7 @@ export default function ApiWorkspace({
               </button>
             </div>
           </aside>
-          <div className="api-main" ref={main}>
-            {!project && (
-              <div className="api-blank">
-                <FolderPlus size={36} />
-                <h2>{remoteAccess() ? "建立共享接口项目" : "建立本地接口项目"}</h2>
-                <p>
-                  按目录管理接口，通过环境变量切换服务，设计定义自动生成文档，并可直接调试。
-                </p>
-                <div className="api-actions">
-                  <button className="run-button" onClick={() => openProject()}>
-                    新建API项目
-                  </button>
-                  <button
-                    className="file-pick-button"
-                    onClick={() => file.current?.click()}
-                  >
-                    导入OpenAPI / Swagger / Postman
-                  </button>
-                </div>
-                <button
-                  className="text-button"
-                  onClick={() => {
-                    try {
-                      const previous = readPreference("devkit:http-collection");
-                      if (!previous)
-                        throw new Error("没有已保存的旧请求集合。");
-                      stageImport(previous);
-                    } catch (error) {
-                      setError(String(error));
-                    }
-                  }}
-                >
-                  迁入原HTTP请求集合
-                </button>
-              </div>
-            )}
+          <div className="api-main" hidden={emptyLibrary} ref={main}>
             {project && !draft && (
               <div className="api-blank">
                 <FileText size={36} />
