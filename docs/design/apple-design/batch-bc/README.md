@@ -41,5 +41,7 @@
 - Redis 使用 2／150 个 Key，桌面与窄屏分别打开首末项的短值、结构化值。断言短值在原行可见，长值关闭后焦点返回原触发器。画板使用 2／80 项检查首末项选择、标题及原行焦点。
 - 总览使用 0／1／12 个任务，混合空闲、运行中、成功、失败、过期、取消。访客与可写空库分别检查创建入口，模拟粗指针、强制颜色及 320／390 宽的短视口。
 - 对七个代表工具检查 390、800、1000、1340 宽与 200% 缩放。HTTP 原始报文、雪花 ID 在 390 宽的标题不超过两行。测试读取 Chromium 实际用于中文标题的系统字体。
-- 四平台均通过上述专项回归。Windows x64 标题实际使用 Microsoft YaHei UI，Linux amd64 和 ARM64 使用 Noto Sans CJK SC，macOS Apple Silicon 使用蘋方-簡。两处长标题在四平台均为两行。测试用标题元素的实际行高计算行数，避免把同一行中西文字体的不同基线算成额外行。[四平台运行与各平台截图](https://github.com/suyh1/DevKit/actions/runs/47471449444)
+- 四平台均通过上述专项回归。Windows x64 标题实际使用 Microsoft YaHei UI，Linux amd64 和 ARM64 使用 Noto Sans CJK SC，macOS Apple Silicon 使用蘋方-簡。两处长标题在四平台均为两行。测试用标题元素的实际行高计算行数，避免把同一行中西文字体的不同基线算成额外行。[四平台运行与各平台截图](https://github.com/suyh1/DevKit/actions/runs/47473343871)
+- Windows NVDA、macOS VoiceOver、Linux Orca 均完成实际播报检查，覆盖访客名称与口令标签、登录失败、共享搜索入口、JSON 成功／失败，以及四个运维表单中的必填字段提示和服务端保存失败。空字段出现错误时保留修正说明与输入示例。[三种原生读屏器的实测日志](https://github.com/suyh1/DevKit/actions/runs/47472975153)
+- 本机 108 个工具的 Electron 工作流和 23 个共享栏目双宽度检查已通过。文档检查 8 项、单元测试 450 项通过。[功能提交的持续集成记录](https://github.com/suyh1/DevKit/actions/runs/47473342527)
 - 输入法事件和短视口为自动化模拟。手机系统软键盘遮挡和真实拼音候选窗口仍需设备实测。
