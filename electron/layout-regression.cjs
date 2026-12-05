@@ -135,9 +135,13 @@ async function verify() {
     for(const [width,zoom] of [[1340,1],[1000,1],[800,1],[390,1],[1340,2]]) {
       win.setContentSize(width,844);win.webContents.setZoomFactor(zoom);
       await delay(120);
-      const metrics=await web(`(()=>{const pane=q('.task-pane:not([hidden])'),h=pane.querySelector('h1'),range=document.createRange();range.selectNodeContents(h);return {overflow:pane.scrollWidth-pane.clientWidth,lines:new Set([...range.getClientRects()].map(r=>Math.round(r.top))).size}})()`);
+      const metrics=await web(`(()=>{const pane=q('.task-pane:not([hidden])'),h=pane.querySelector('h1');return {overflow:pane.scrollWidth-pane.clientWidth,lines:Math.round(h.getBoundingClientRect().height/parseFloat(getComputedStyle(h).lineHeight))}})()`);
       assert.ok(metrics.overflow<=1, id+' 横向溢出 '+width+' '+zoom+' '+metrics.overflow);
-      if(width===390 && ['http-raw','snowflake'].includes(id)) assert.ok(metrics.lines<=2, id+' 标题行数 '+metrics.lines);
+      if(width===390 && ['http-raw','snowflake'].includes(id)) {
+        await capture(id+'-390');
+        console.log(id, '390px 标题行数',metrics.lines);
+        assert.ok(metrics.lines<=2, id+' 标题行数 '+metrics.lines);
+      }
     }
   }
   console.log('通过 390/800/1000/1340 和 200% 缩放检查。',process.platform,process.arch);

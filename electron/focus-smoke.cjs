@@ -38,6 +38,7 @@ module.exports = async function focusSmoke(wc, wait, output, narrow) {
   }
   const renderedColors = new Set();
   try {
+    if (narrow) await run("document.querySelector('.kb-reader-switch[aria-expanded=false]')?.click()");
     await click(search);
     await wait(wc, 'document.activeElement.matches(".kb-search input")');
     assert.equal(await run('getComputedStyle(document.activeElement).outlineStyle'), 'none');

@@ -303,3 +303,7 @@
   .compact-color-sample { display:flex; overflow:hidden; border-radius:6px; }
   .compact-color-sample span { flex:1; min-height:32px; display:grid; place-items:center; font:12px var(--font-mono); }
 }
+
+@media(max-width:420px) {
+  .task-pane .page-heading .page-icon {display:none;}
+}

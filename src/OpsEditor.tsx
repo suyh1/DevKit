@@ -66,7 +66,6 @@ export function OpsEditor({ title, draft, close, wide, save, saveLabel, fieldFor
     for (const element of event.currentTarget.elements) {
       if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement)) continue;
       if (element.required && !element.value.trim()) {
-        element.focus();
         setError({ field: element.name, message: element.dataset.required || '请填写此项。' });
         return;
       }
