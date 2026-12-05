@@ -116,14 +116,17 @@ export function workspaceSearch(pages: WorkspacePage[], add: (results: Workspace
       const catalog = await logsRequest<LogCatalog>('sources', { scope: 'inventory-local' });
       const publish = (result: LogCatalog) => add(result.sources.map(item => perModule('logs', item.id, item.name, item.hostName || item.path || '日志来源')));
       publish(catalog);
-      await eachRemoteLogCatalog(catalog.hosts, () => true, (_host, result) => publish(result), () => {});
+      let failed = false;
+      await eachRemoteLogCatalog(catalog.hosts, () => true, (_host, result) => publish(result), () => { failed = true; });
+      if (failed) throw new Error('部分日志来源读取失败');
     },
   };
   async function inventory(page: 'jar' | 'nginx', request: (action: 'get', value: unknown) => Promise<JarState | NginxState>) {
     const base = await request('get', { scope: 'inventory-local' });
     const publish = (state: JarState | NginxState, host = window.devkitDesktop ? '本机' : '共享主机') => add(state.instances.map(item => ({ ...perModule(page, item.id, item.name, [host, 'main' in item ? item.main : serviceLocation(item)].join(' · ')), host })));
     publish(base);
-    await Promise.allSettled((base.groups || []).filter(group => group.id).map(async group => publish(await request('get', { scope: 'inventory-host', hostId: group.id }), group.name)));
+    const hosts = await Promise.allSettled((base.groups || []).filter(group => group.id).map(async group => publish(await request('get', { scope: 'inventory-host', hostId: group.id }), group.name)));
+    if (hosts.some(host => host.status === 'rejected')) throw new Error('部分主机目录读取失败');
   }
   return Promise.allSettled(modules.map(item => jobs[item.id]?.()));
 }

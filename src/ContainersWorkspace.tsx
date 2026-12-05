@@ -116,7 +116,7 @@ export default function ContainersWorkspace({ active, canEdit = true, canControl
           <span className="tool-icon"><Container size={20} /></span>
           <div>
             <h1>容器与 Compose 管理</h1>
-            <p>集中维护 Docker / Podman Compose 编排文件、检查语法、查看容器状态与限量日志</p>
+            <details className="ops-intro"><summary>容器运行环境说明</summary><p>集中维护 Docker / Podman Compose 编排文件、检查语法、查看容器状态与限量日志</p></details>
           </div>
         </div>
         <div className="ops-header-actions">

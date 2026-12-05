@@ -1,3 +1,4 @@
+import { useNarrowWorkspace } from './useNarrowWorkspace';
 import { Modal as WorkspaceDialog } from './project-components';
 import { TextInput } from './TextControl';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -77,6 +78,8 @@ function DocumentLibrary({ active, portal = false, canEdit = !portal, visitor = 
       live = false;
     };
   }, [related, active]);
+  const narrow = useNarrowWorkspace();
+  const [browsing,setBrowsing] = useState(false);
   const [pages, setPages] = useState<KnowledgePage[]>(),
     [directories, setDirectories] = useState<string[]>([]);
   const [folder, setFolder] = useState<string | null>(null),
@@ -234,10 +237,11 @@ function DocumentLibrary({ active, portal = false, canEdit = !portal, visitor = 
         className="kb-card"
         aria-current={page?.id === row.id ? 'page' : undefined}
         onClick={() => {
+          setBrowsing(false);
           selectedHere.current = row.id;
           setJump(hit ? { id: row.id, line: hit.line } : undefined);
           navigate(row.id);
-          if (developer && !hit)
+          if ((developer || narrow) && !hit)
             requestAnimationFrame(() => {
               readerHeading.current?.focus({ preventScroll: true });
               readerHeading.current?.scrollIntoView({ block: 'nearest' });
@@ -320,7 +324,15 @@ function DocumentLibrary({ active, portal = false, canEdit = !portal, visitor = 
       {!pages && !error && <Skeleton kind="list" label={developer ? "正在读取开发文档" : "正在读取知识库"} />}
       {pages && (
         <div className="kb-layout">
-          <aside className="kb-library">
+          {narrow && id && page && <button className="secondary-button kb-reader-switch" aria-expanded={browsing} onClick={() => {
+            setBrowsing(!browsing);
+            requestAnimationFrame(() => { if (browsing) readerHeading.current?.focus(); else {
+              const selected = grid.current?.querySelector<HTMLButtonElement>('[aria-current="page"]');
+              const group = selected?.closest('details'); if (group) group.open = true;
+              (selected ?? grid.current?.closest('aside')?.querySelector('input'))?.focus();
+            } });
+          }}>{browsing ? '返回正文' : '文档目录'}</button>}
+          <aside className="kb-library" hidden={narrow && !!id && !!page && !browsing}>
             <label className="kb-search">
               <Search size={16} />
               <TextInput
@@ -470,7 +482,7 @@ function DocumentLibrary({ active, portal = false, canEdit = !portal, visitor = 
                 : visible.map(documentCard)}
             </div>
           </aside>
-          <article className="kb-reader">
+          <article className="kb-reader" hidden={narrow && !!page && (browsing || !id)}>
             {page ? (
               <>
                 <small>
@@ -479,11 +491,11 @@ function DocumentLibrary({ active, portal = false, canEdit = !portal, visitor = 
                 <h2 ref={readerHeading} tabIndex={-1}>
                   {page.title}
                 </h2>
-                <div className="kb-meta">
+                <details className="kb-document-actions" open={!narrow || undefined} key={page.id + String(narrow)}><summary>文档操作与版本</summary><div className="kb-meta">
                   v{page.revision} · {page.actor} · {new Date(page.updated).toLocaleString()}
                 </div>
                 <div className="kb-actions">
-                  {developer && (
+                  {developer && !narrow && (
                     <button
                       className="text-button"
                       onClick={() => {
@@ -537,6 +549,7 @@ function DocumentLibrary({ active, portal = false, canEdit = !portal, visitor = 
                     </>
                   )}
                 </div>
+                </details>
                 <KnowledgeReader page={page} anchor={anchor} jump={jump ?? seededJump} />
                 {!!backlinks.length && (
                   <aside className="kb-backlinks">

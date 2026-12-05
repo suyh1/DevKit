@@ -18,6 +18,7 @@ module.exports = async function knowledgeSmoke(desktop, portal, wait, output) {
       q(name) +
       ' && b.getClientRects().length))';
     async function click(root, name) {
+      if (root === '.kb-actions') await run("document.querySelector('.kb-document-actions:not([open]) > summary')?.click()");
       const target = btn(root, name);
       await until(target + ' && !' + target + '.disabled');
       await run(target + '.click()');

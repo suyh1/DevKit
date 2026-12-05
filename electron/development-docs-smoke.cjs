@@ -29,7 +29,7 @@ module.exports = async function developmentDocsSmoke(desktop) {
     for (const index of [0, readOnly ? 23 : 22]) {
       await run(`document.querySelectorAll(${cards})[${index}].click()`);
       await wait(contents, `document.activeElement === document.querySelector('${library} .kb-reader h2')`);
-      await run(`[...document.querySelectorAll('${library} .kb-actions button')].find(b => b.textContent === '返回文档目录').click()`);
+      await run(`(document.querySelector('${library} .kb-reader-switch') ?? [...document.querySelectorAll('${library} .kb-actions button')].find(b => b.textContent === '返回文档目录')).click()`);
       await wait(contents, `document.activeElement === document.querySelectorAll(${cards})[${index}]`);
     }
     const field = library + ' input[type=search]';

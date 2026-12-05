@@ -229,3 +229,8 @@ kbd { min-height: 20px; padding: 1px 6px; font-size: 11px; border-radius: 5px; f
   .setting-row .segmented-control { width: 100%; }
   .pc-state-filter.segmented-control > button { padding-inline: 6px; }
 }
+
+.command-more { align-self:center; margin:4px auto; }
+@media (pointer:coarse) { .command-scopes > button,.command-result,.command-more,.command-search .icon-button { min-height:44px; }
+  .command-search .icon-button { min-width:44px; } .command-key-hint,.command-footer { display:none; } }
+@media(max-width:520px) { .command-scopes {flex-wrap:wrap;gap:4px;padding:4px 8px;} .command-scopes > button { padding-inline:8px; } }

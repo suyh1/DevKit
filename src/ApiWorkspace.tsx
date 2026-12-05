@@ -1,3 +1,4 @@
+import { useNarrowWorkspace } from './useNarrowWorkspace';
 import { TextInput } from './TextControl';
 import type { Notify } from './ToastStack';
 import { navigateTabList } from './tab-navigation';
@@ -94,6 +95,8 @@ export default function ApiWorkspace({
       typeof importApiProject
     > | null>(null),
     [history, setHistory] = useState<ApiHistory[]>([]);
+  const narrow = useNarrowWorkspace();
+  const [directoryOpen,setDirectoryOpen] = useState<boolean>();
   const main = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null),
     lock = useRef(false),
@@ -245,6 +248,10 @@ export default function ApiWorkspace({
     void allowChange().then((allowed) => {
       if (allowed) {
         changeDraft(structuredClone(endpoint));
+        if (narrow) {
+          setDirectoryOpen(false);
+          requestAnimationFrame(() => (main.current?.querySelector<HTMLElement>(".api-endpoint-header h2") || main.current?.querySelector<HTMLElement>("h2"))?.focus());
+        }
         setError("");
       }
     });
@@ -323,6 +330,7 @@ export default function ApiWorkspace({
         .toLowerCase()
         .includes(query),
     ) || [];
+  const showDirectory = directoryOpen ?? !narrow;
   const emptyLibrary = !!library && !state.projects.length;
   const canManage = canWriteWorkspace('http') && !!(window.devkitHttp || remoteAccess());
   const unsaved = !!draft && !saved;
@@ -334,6 +342,7 @@ export default function ApiWorkspace({
           {remoteAccess() && <small>接口定义保存在共享主机</small>}
         </div>
         <div className="api-actions">
+          {project && <button className="secondary-button" aria-expanded={showDirectory} onClick={() => setDirectoryOpen(!showDirectory)}>接口目录</button>}
           {!emptyLibrary && <><button
             className="secondary-button"
             disabled={!canWriteWorkspace('http') || busy || sending || (!window.devkitHttp && !remoteAccess())}
@@ -398,7 +407,7 @@ export default function ApiWorkspace({
         </div>
       )}
       {library && (
-        <div className="api-shell" data-empty={emptyLibrary || undefined}>
+        <div className="api-shell" data-single={!!project && !showDirectory || undefined} data-empty={emptyLibrary || undefined}>
             {emptyLibrary && (
               <div className="api-blank api-first-project">
                 <FolderPlus size={36} />
@@ -435,7 +444,7 @@ export default function ApiWorkspace({
               </div>
             )}
 
-          <aside className="api-sidebar">
+          <aside className="api-sidebar" hidden={!!project && !showDirectory}>
             {!emptyLibrary && <label className="api-project-select">
               API项目
               <select
@@ -702,7 +711,7 @@ export default function ApiWorkspace({
             {project && !draft && (
               <div className="api-blank">
                 <FileText size={36} />
-                <h2>{project.name}</h2>
+                <h2 tabIndex={-1}>{project.name}</h2>
                 <p className="api-prose">
                   {project.description || "这个项目尚未添加接口。"}
                 </p>
@@ -719,7 +728,7 @@ export default function ApiWorkspace({
                       <small>
                         {project.name} / {draft.group || "未分组"}
                       </small>
-                      <h2>
+                      <h2 tabIndex={-1}>
                         {draft.name || "未命名接口"}
                         {dirty && (
                           <span className="api-draft-badge">未保存</span>

@@ -1,8 +1,9 @@
+import { useNarrowWorkspace } from './useNarrowWorkspace';
 import { OptionalPanel } from './project-components';
 import FloatingDetails from './FloatingDetails';
 import { TextInput } from './TextControl';
 import SegmentedControl from './SegmentedControl';
-import { useCallback, useEffect, useId, useRef, useState, type PointerEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useId, useRef, useState, type PointerEvent } from 'react';
 import { collab, useLive, useCollabList, useOperation, type PageProps } from './collab-api';
 import { drawMark, prepareScreenshot, type Board, type BoardInfo, type Brush, type Point } from './board-canvas';
 import { openWorkspaceLink, useWorkspaceResource } from './workspace-links';
@@ -36,8 +37,22 @@ const tools: Record<Brush['tool'], string> = {
 };
 export function ScreenshotBoard({ active, edit }: PageProps) {
   const list = useCollabList<BoardInfo>('whiteboard', active);
-  const resource = useWorkspaceResource('whiteboard'),
-    selected = resource || list.value?.[0]?.id;
+  const narrow = useNarrowWorkspace();
+  const resource = useWorkspaceResource('whiteboard');
+  const library = useRef<HTMLElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const anchor = useRef({ index:0, scroll:0 });
+  const goToTitle = useRef('');
+  const libraryButton = useRef<HTMLButtonElement>(null);
+  const previousSelection = useRef<string | undefined>(undefined);
+  const selected = list.value?.some(row => row.id === resource) ? resource :
+    list.value?.[Math.min(anchor.current.index, list.value.length - 1)]?.id;
+  function enterBoard(id: string) {
+    goToTitle.current = id;
+    anchor.current.index = Math.max(0, list.value?.findIndex(row => row.id === id) ?? 0);
+    setLibraryOpen(false);
+    openWorkspaceLink('whiteboard', id);
+  }
   const [aspect, setAspect] = useState('landscape');
   const previewId = useId();
   const blankSize = aspect === 'portrait' ? { width:800,height:1280 } : aspect === 'square' ? { width:1024,height:1024 } : { width:1280,height:800 };
@@ -47,6 +62,31 @@ export function ScreenshotBoard({ active, edit }: PageProps) {
   const picker = useRef<HTMLInputElement>(null),
     op = useOperation();
   const matches = list.value?.filter(board => board.name.toLowerCase().includes(query.toLowerCase()));
+  useLayoutEffect(() => {
+    const position = list.value?.findIndex(board => board.id === selected) ?? -1;
+    if (position >= 0) anchor.current.index = position;
+  }, [selected, list.value]);
+  useLayoutEffect(() => {
+    if (!active) return;
+    if (libraryOpen && !selected) {
+      setLibraryOpen(false);
+      return;
+    }
+    let target: HTMLElement | null | undefined;
+    if (libraryOpen) {
+      const index = library.current?.querySelector<HTMLElement>('.board-rows');
+      if (index) index.scrollTop = anchor.current.scroll;
+      target = Array.from(index?.querySelectorAll<HTMLButtonElement>('[data-board-id]') || []).find(el => el.dataset.boardId === selected) ||
+        index?.querySelector('button') || library.current?.querySelector('input');
+    } else if (goToTitle.current === selected || (previousSelection.current && !list.value?.some(b => b.id === previousSelection.current))) {
+      target = root.current?.querySelector('.board-name h2, .board-create .file-pick-button, .board-waiting');
+      goToTitle.current = '';
+    }
+    previousSelection.current = selected;
+    if (!target) return;
+    const frame = requestAnimationFrame(() => { target.focus({preventScroll:true}); target.scrollIntoView({block:'nearest'}); });
+    return () => cancelAnimationFrame(frame);
+  }, [active, selected, libraryOpen, narrow]);
   function create(file?: File) {
     if (!edit) return;
     void op.run(async () => {
@@ -56,14 +96,57 @@ export function ScreenshotBoard({ active, edit }: PageProps) {
         name: title.trim() || file?.name || '未命名白板',
       });
       setTitle('');
-      setLibraryOpen(false);
-      openWorkspaceLink('whiteboard', board.id);
       await list.refresh();
+      enterBoard(board.id);
     });
   }
+  const creation = <div className="board-create">
+      <h2 className="section-title">
+        <PanelsTopLeft />
+        {selected ? '新建画板' : '画板库'}
+      </h2>
+      <button className="file-pick-button board-drop-start" disabled={op.busy} onClick={() => picker.current?.click()}>
+        <ImagePlus size={24} /><strong>从截图新建</strong><small>拖入或粘贴 PNG、JPEG、WebP</small>
+      </button>
+      <label>
+        画板名称（可选）
+        <TextInput
+          aria-label="新画板名称"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          maxLength={100}
+          placeholder="未命名白板"
+        />
+      </label>
+      <details className="board-blank-options"><summary>新建空白画板</summary>
+      <label className="board-ratio">空白画板比例
+        <select aria-label="空白画板比例" aria-describedby={previewId} value={aspect} onChange={e => setAspect(e.target.value)}>
+          <option value="landscape">横屏</option><option value="square">方形</option><option value="portrait">竖屏</option>
+        </select>
+        <span className="board-size-preview" id={previewId}>
+          <i aria-hidden="true" style={{ aspectRatio: blankSize.width / blankSize.height }} />
+          {blankSize.width} × {blankSize.height} 像素
+        </span>
+      </label>
+      <button disabled={op.busy} onClick={() => create()}>
+        <Plus size={17} />
+        创建空白画板
+      </button>
+      </details>
+      <input
+        ref={picker}
+        type="file"
+        hidden
+        accept="image/png,image/jpeg,image/webp"
+        onChange={(e) => {
+          if (e.target.files?.[0]) create(e.target.files[0]);
+          e.target.value = '';
+        }}
+      />
+    </div>;
   return (
     <div
-      className="board-layout"
+      ref={root} className="board-layout" data-library={libraryOpen || undefined}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
@@ -78,7 +161,7 @@ export function ScreenshotBoard({ active, edit }: PageProps) {
     >
       {selected && (
         <div className="board-library-bar">
-          <button
+          <button ref={libraryButton}
             aria-expanded={libraryOpen}
             aria-controls="board-library-panel"
             onClick={() => setLibraryOpen(!libraryOpen)}
@@ -89,57 +172,11 @@ export function ScreenshotBoard({ active, edit }: PageProps) {
           </button>
         </div>
       )}
-      {(!selected || libraryOpen) && (
-        <OptionalPanel open={libraryOpen} title="画板列表" close={() => setLibraryOpen(false)}><aside id="board-library-panel" className="board-library">
-          <div className="board-create">
-            <h2 className="section-title">
-              <PanelsTopLeft />
-              {selected ? '新建画板' : '画板库'}
-            </h2>
-            {edit && (
-              <>
-                <label>
-                  画板名称
-                  <TextInput
-                    aria-label="新画板名称"
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    maxLength={100}
-                    placeholder="为这次讨论起个名字（可选）"
-                  />
-                </label>
-                <button className="file-pick-button" disabled={op.busy} onClick={() => picker.current?.click()}>
-                  <ImagePlus size={17} />
-                  从截图新建
-                </button>
-                <label className="board-ratio">空白画板比例
-                  <select aria-label="空白画板比例" aria-describedby={previewId} value={aspect} onChange={e => setAspect(e.target.value)}>
-                    <option value="landscape">横屏</option><option value="square">方形</option><option value="portrait">竖屏</option>
-                  </select>
-                  <span className="board-size-preview" id={previewId}>
-                    <i aria-hidden="true" style={{ aspectRatio: blankSize.width / blankSize.height }} />
-                    {blankSize.width} × {blankSize.height} 像素
-                  </span>
-                </label>
-                <button disabled={op.busy} onClick={() => create()}>
-                  <Plus size={17} />
-                  新建空白画板
-                </button>
-                <small>也可拖入或粘贴截图</small>
-                <input
-                  ref={picker}
-                  type="file"
-                  hidden
-                  accept="image/png,image/jpeg,image/webp"
-                  onChange={(e) => {
-                    if (e.target.files?.[0]) create(e.target.files[0]);
-                    e.target.value = '';
-                  }}
-                />
-              </>
-            )}
-          </div>
-          <div className="board-index">
+      {((!selected && edit) || libraryOpen) && (
+        <OptionalPanel open={libraryOpen && narrow} title="画板列表" close={() => setLibraryOpen(false)}><aside ref={library} id="board-library-panel" className="board-library" onKeyDown={event => {
+          if (libraryOpen && !narrow && event.key === 'Escape') { setLibraryOpen(false); libraryButton.current?.focus(); }
+        }}>
+          {!!list.value?.length && <div className="board-index">
             <h2>已有画板</h2>
             <label className="collab-search">
               <Search size={16} />
@@ -150,15 +187,13 @@ export function ScreenshotBoard({ active, edit }: PageProps) {
                 onChange={(e) => setQuery(e.target.value)}
               />
             </label>
+            <div className="board-rows" onScroll={event => { anchor.current.scroll = event.currentTarget.scrollTop; }}>
             {matches?.map((b) => (
                 <button
                   className="collab-record"
                   aria-pressed={b.id === selected}
-                  key={b.id}
-                  onClick={() => {
-                    setLibraryOpen(false);
-                    openWorkspaceLink('whiteboard', b.id);
-                  }}
+                  data-board-id={b.id} key={b.id}
+                  onClick={() => enterBoard(b.id)}
                 >
                   <strong>{b.name}</strong>
                   <small>
@@ -166,16 +201,17 @@ export function ScreenshotBoard({ active, edit }: PageProps) {
                   </small>
                 </button>
               ))}
+            </div>
             {!!list.value?.length && !matches?.length && <p className="collab-muted" role="status">没有匹配的画板。</p>}
-            {!list.value?.length && <p className="collab-muted">暂无画板</p>}
-          </div>
+          </div>}
+          {edit && (selected ? <details className="board-add"><summary>新建画板</summary>{creation}</details> : creation)}
           {(op.message || list.error) && <p role="status">{op.message || list.error}</p>}
         </aside></OptionalPanel>
       )}
       {selected ? (
-        <BoardEditor key={selected} id={selected} active={active} edit={edit} refreshList={list.refresh} />
-      ) : (
-        <div className="board-waiting">
+        <BoardEditor key={selected} name={list.value?.find(b => b.id === selected)?.name} id={selected} active={active} edit={edit} refreshList={list.refresh} />
+      ) : !edit && (
+        <div tabIndex={-1} className="board-waiting">
           <ImageIcon size={36} />
           <strong>{edit ? '拖入截图，开始标注' : '等待共享画板'}</strong>
           {edit && <span>支持 PNG、JPEG、WebP，也可以直接粘贴</span>}
@@ -184,7 +220,7 @@ export function ScreenshotBoard({ active, edit }: PageProps) {
     </div>
   );
 }
-function BoardEditor({ id, active, edit, refreshList }: PageProps & { id: string; refreshList: () => Promise<void> }) {
+function BoardEditor({ id, name, active, edit, refreshList }: PageProps & { id: string; name?:string; refreshList: () => Promise<void> }) {
   const cache = useRef<Board | undefined>(undefined);
   const load = useCallback(async () => {
     const board = await collab<Board | null>('whiteboard', 'read', { id, revision: cache.current?.revision });
@@ -318,7 +354,7 @@ function BoardEditor({ id, active, edit, refreshList }: PageProps & { id: string
     <section className="collab-detail board-editor">
       <div className="collab-bar">
         <div className="board-name">
-          <h2>{board?.name || '画板'}</h2>
+          <h2 tabIndex={-1}>{board?.name || name || '画板'}</h2>
           {board && (
             <small>
               {board.width} × {board.height} px

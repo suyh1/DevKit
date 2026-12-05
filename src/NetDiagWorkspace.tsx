@@ -109,7 +109,7 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
           <span className="tool-icon"><Radar size={20} /></span>
           <div>
             <h1>网络与本机环境诊断</h1>
-            <p>Hosts 多方案切换（自动备份系统 hosts）与四平台实时监听端口占用排查</p>
+            <p>{tab === 'hosts' ? '管理 Hosts 方案，写入前可预览变更。' : '查看本机监听端口及占用进程。'}</p>
           </div>
         </div>
         <div className="ops-header-actions">

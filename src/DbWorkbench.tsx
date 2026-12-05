@@ -1,6 +1,7 @@
 import { useConfirmation } from './Confirmation';
 import { useDirectoryDetail } from './useDirectoryDetail';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Modal } from './project-components';
+import { Fragment, useLayoutEffect, useCallback, useEffect, useRef, useState } from 'react';
 import { Copy, Database, FolderOpen, Play, Plus, RefreshCw, Save, Search, Trash2, Zap } from 'lucide-react';
 import SegmentedControl from './SegmentedControl';
 import { MotionButton } from './Motion';
@@ -42,6 +43,15 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
   const [schema, setSchema] = useState<SchemaResult | null>(null);
   const [redisItem, setRedisItem] = useState<{ key: string; type: string; ttl: number; value: unknown } | null>(null);
 
+  const [keyError, setKeyError] = useState<{ key:string; message:string } | null>(null);
+  const keyTrigger = useRef<HTMLButtonElement | null>(null);
+  const inlineValue = useRef<HTMLTableRowElement>(null);
+  const valueText = redisItem ? typeof redisItem.value === 'string' ? redisItem.value : JSON.stringify(redisItem.value, null, 2) ?? '' : '';
+  const expandedValue = !!redisItem && (typeof redisItem.value === 'object' && redisItem.value !== null || valueText.length > 180 || valueText.split('\n').length > 3);
+  useLayoutEffect(() => {
+    if (document.activeElement === keyTrigger.current) inlineValue.current?.scrollIntoView({ block:'nearest' });
+  }, [redisItem, keyError]);
+
   const [sql, setSql] = useState('SELECT name, type FROM sqlite_master LIMIT 50;');
   const [queryResult, setQueryResult] = useState<QueryResult | null>(null);
   const [page, setPage] = useState(1);
@@ -60,7 +70,7 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
     setSelectedId(connection?.id || '');
     setReading(false);
     setSchema(null);
-    setRedisItem(null);
+    setRedisItem(null); setKeyError(null);
     setQueryResult(null);
     setPage(1);
     setPattern('*');
@@ -85,12 +95,15 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
     finally { if (version === listVersion.current) setLoading(false); }
   }, [selectConnection]);
 
-  useEffect(() => { if (active) void load(); }, [active, load]);
+  useEffect(() => {
+    if (active) void load();
+    else { ++readVersion.current; setReading(false); setRedisItem(null); }
+  }, [active, load]);
 
   const current = connections.find((c) => c.id === selectedId);
   const visibleConnections = connections.filter((c) => `${c.name} ${c.engine} ${c.host} ${c.project}`.toLowerCase().includes(filter.trim().toLowerCase()));
 
-  async function readConnection<T>(action: string, payload: Record<string, unknown>, apply: (data: T) => void) {
+  async function readConnection<T>(action: string, payload: Record<string, unknown>, apply: (data: T) => void, fail: (message: string) => void = setError) {
     if (!canQuery || !selected.current) return;
     const version = ++readVersion.current;
     setReading(true); setError(''); setNotice('');
@@ -98,14 +111,14 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
       const data = await opsRequest<T>('db-workbench', action, { ...payload, id: selected.current.id });
       if (version === readVersion.current) apply(data);
     } catch (e) {
-      if (version === readVersion.current) setError((e as Error).message);
+      if (version === readVersion.current) fail((e as Error).message);
     } finally {
       if (version === readVersion.current) setReading(false);
     }
   }
 
   function loadSchema() {
-    setRedisItem(null);
+    setRedisItem(null); setKeyError(null);
     setSchema(null);
     return readConnection<SchemaResult>('schema', { pattern }, setSchema);
   }
@@ -166,7 +179,7 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
           <span className="tool-icon"><Database size={20} /></span>
           <div>
             <h1>数据库与缓存工作台</h1>
-            <p>支持 Redis 原生 RESP、SQLite 内置引擎及 MySQL / PostgreSQL 档案与受控只读查询</p>
+            <p>浏览当前连接的结构、键值与查询结果。</p>
           </div>
         </div>
         <div className="ops-header-actions">
@@ -248,7 +261,13 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
 
               <SegmentedControl label="数据库工作台视图" value={tab}
                 options={[{ value: 'browse', label: current.engine === 'redis' ? 'Key 浏览器' : '表结构浏览' }, { value: 'query', label: current.engine === 'redis' ? 'Redis 命令台' : 'SQL 查询台' }]}
-                onChange={(v) => setTab(v as 'browse' | 'query')} />
+                onChange={v => {
+                  ++readVersion.current;
+                  setReading(false);
+                  setRedisItem(null);
+                  setKeyError(null);
+                  setTab(v as 'browse' | 'query');
+                }} />
 
               {tab === 'browse' ? (
                 <>
@@ -263,29 +282,36 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
                   {schema?.keys && (
                     <div className="ops-table-wrap">
                       <table className="ops-table">
-                        <thead><tr><th>Key</th><th>类型</th><th>TTL (秒)</th><th>操作</th></tr></thead>
+                        <thead><tr><th>Key</th><th>类型</th><th>TTL (秒)</th></tr></thead>
                         <tbody>
                           {schema.keys.map((item) => (
-                            <tr key={item.key}>
-                              <td><code>{item.key}</code></td>
+                            <Fragment key={item.key}><tr>
+                              <td><code>{item.key}</code><button className="text-button redis-value-toggle"
+                                aria-expanded={redisItem?.key === item.key} aria-label={(redisItem?.key === item.key ? '收起值 ' : '查看值 ') + item.key}
+                                onClick={event => {
+                                  keyTrigger.current = event.currentTarget;
+                                  setKeyError(null); setRedisItem(null);
+                                  if (redisItem?.key !== item.key) void readConnection<NonNullable<typeof redisItem>>('redis-get', { key:item.key }, setRedisItem, message => setKeyError({ key:item.key, message }));
+                                }}>{redisItem?.key === item.key ? '收起值' : '查看值'}</button></td>
                               <td><span className="ops-badge">{item.type}</span></td>
                               <td>{item.ttl === -1 ? '永不过期' : item.ttl}</td>
-                              <td><button className="text-button" onClick={() => void readConnection<NonNullable<typeof redisItem>>('redis-get', { key: item.key }, setRedisItem)}>查看值</button></td>
                             </tr>
+                            {keyError?.key === item.key && <tr ref={inlineValue}><td colSpan={3} role="alert">{keyError.message}</td></tr>}
+                            {redisItem?.key === item.key && !expandedValue && <tr ref={inlineValue}><td colSpan={3}>
+                              <code className="redis-inline-value">{valueText || '（空字符串）'}</code>
+                              <button className="text-button" onClick={() => void copyText(valueText)}><Copy size={13}/>复制值</button>
+                            </td></tr>}</Fragment>
                           ))}
                         </tbody>
                       </table>
                     </div>
                   )}
-                  {redisItem && (
-                    <div className="ops-card" style={{ background: 'var(--soft)' }}>
-                      <div className="ops-toolbar">
-                        <strong>{redisItem.key} ({redisItem.type}, TTL: {redisItem.ttl})</strong>
-                        <button className="secondary-button" onClick={() => void copyText(typeof redisItem.value === 'string' ? redisItem.value : JSON.stringify(redisItem.value, null, 2))}><Copy size={13} />复制值</button>
-                      </div>
-                      <pre className="ops-pre">{typeof redisItem.value === 'string' ? redisItem.value : JSON.stringify(redisItem.value, null, 2)}</pre>
-                    </div>
-                  )}
+                  {expandedValue && redisItem && <Modal title={'Redis 值 · ' + redisItem.key} active={active} closeLabel="关闭值详情" close={() => {
+                    setRedisItem(null); requestAnimationFrame(() => keyTrigger.current?.focus());
+                  }} wide>
+                    <button type="button" className="secondary-button" onClick={() => void copyText(valueText)}><Copy size={14}/>复制值</button>
+                    <pre className="ops-pre" tabIndex={0}>{valueText}</pre>
+                  </Modal>}
                   {schema?.tables && (
                     <div className="ops-table-wrap">
                       <table className="ops-table">

@@ -234,8 +234,14 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
     <footer className="overview-footer"><span><span />所有处理在本地完成</span><span><kbd>{modShortcut('K')}</kbd> 快速打开 <i /> <kbd>{modShortcut('↵')}</kbd> 运行</span></footer>
   </div>;
 
+  const runningCount = tasks.filter(task => task.status === 'running').length;
+  const stateText = { idle:'待处理', running:'运行中', success:'已完成', error:'失败', stale:'需重新运行', cancelled:'已取消' };
   const shortcuts = tasks.length
-    ? tasks.slice(-3).reverse().map(task => ({ id: task.id, toolId: task.toolId, open: () => onResume(task.id), detail: task.fileName, status: task.status, running: task.status === 'running' }))
+    ? tasks.slice(-3).reverse().map(task => {
+        const siblings = tasks.filter(item => item.toolId === task.toolId && item.fileName === task.fileName);
+        const ordinal = siblings.length > 1 ? '任务 ' + (siblings.findIndex(item => item.id === task.id) + 1) : '';
+        return { id:task.id, toolId:task.toolId, open:() => onResume(task.id), detail:[task.fileName, ordinal].filter(Boolean).join(' · '), status:task.status, running:task.status === 'running' };
+      })
     : [...new Set<ToolId>([...favorites, 'json', 'diff', 'timestamp'])].slice(0, 3).map(toolId => ({ id: toolId, toolId, open: () => onChoose(toolId), detail: undefined, status: 'idle' as const, running: false }));
   const topShared = pinnedShared.length
     ? pinnedShared.map(id => sharedModules.find(m => m.id === id)).filter((m): m is WorkspaceModule => !!m).slice(0, 6)
@@ -256,7 +262,7 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
               <div className="home-bento-card home-bento-primary">
                 <div className="home-bento-head">
                   <span>{tasks.length ? '继续工作' : '常用工具'}</span>
-                  <small>{tasks.length ? `${tasks.length} 个进行中` : `共 ${tools.length} 个工具`}</small>
+                  <small>{tasks.length ? `已打开 ${tasks.length} 个${runningCount ? ` · 其中 ${runningCount} 个运行中` : ''}` : `共 ${tools.length} 个工具`}</small>
                 </div>
                 <div className="quick-start" role="group" aria-label={tasks.length ? '继续工作' : '常用工具'}>
                   {shortcuts.map(({ id, toolId, open, detail, status, running }) => {
@@ -266,7 +272,7 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
                       {tasks.length > 0 && <i className={`bento-dot dot-${status}`} aria-hidden="true" />}
                       <Icon size={14} aria-hidden="true" />
                       <span>{tool.name}</span>
-                      {detail && <small className="bento-detail">{detail}</small>}
+                      {tasks.length > 0 && <small className="bento-detail">{[detail, stateText[status]].filter(Boolean).join(' · ')}</small>}
                     </button>;
                   })}
                 </div>
@@ -274,7 +280,7 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
               {topShared.length > 0 && onOpenWorkspace && <div className="home-bento-card home-bento-shared">
                 <div className="home-bento-head">
                   <span>{pinnedShared.length ? '常用置顶 · 共享栏目' : '常用共享栏目'}</span>
-                  {onOpenSearch && <button type="button" className="home-bento-link" onClick={onOpenSearch}><kbd>{modShortcut('K')}</kbd></button>}
+                  {onOpenSearch && <button type="button" className="home-bento-link" onClick={onOpenSearch}>搜索 <kbd>{modShortcut('K')}</kbd></button>}
                 </div>
                 <div className="home-shared-shortcuts" role="group" aria-label="常用共享栏目快捷入口">
                   {topShared.map(item => {

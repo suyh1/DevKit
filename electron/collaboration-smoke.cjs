@@ -477,7 +477,7 @@ module.exports = async function collaborationSmoke(window, output) {
     }
     await capture('collab-transfer');
     await web('location.hash="mock"');
-    await click(web, current, '新建接口');
+    await click(web, current, '创建第一个接口');
     await fill(web, current + '.collab-fields input', '订单列表');
     await web('document.querySelectorAll(' + JSON.stringify(current + '.collab-check input') + ')[1].click()');
     await click(web, current, '保存接口');

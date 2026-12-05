@@ -61,3 +61,13 @@
 .ops-editor-footer > p { flex-basis: 100%; margin: 0; }
 .ops-field-error { color: var(--error); overflow-wrap: anywhere; }
 .ops-field-error:empty { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+
+.redis-value-toggle { display:block; min-height:32px; }
+.ops-table:has(.redis-value-toggle) { table-layout:fixed;width:100%;min-width:0; }
+.ops-table:has(.redis-value-toggle) th:first-child { width:56%; }
+.ops-table:has(.redis-value-toggle) td { white-space:normal;overflow-wrap:anywhere; }
+.redis-inline-value { white-space:pre-wrap;margin-inline-end:8px; }
+
+.ops-intro { color:var(--muted); font-size:var(--text-sm, 13px); }
+.ops-intro summary { cursor:pointer; }
+.ops-list-item-head.env-config-name strong { white-space:normal; overflow-wrap:anywhere; }

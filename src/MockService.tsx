@@ -237,7 +237,7 @@ export function MockService({ active, edit, origin }: PageProps & { origin?: str
           <h2>
             接口列表 <span className="collab-count">{list.value?.length ?? 0}</span>
           </h2>
-          {edit && (
+          {edit && !!list.value?.length && (
             <button onClick={() => void start(sample())}>
               <Plus size={15} />
               新建接口

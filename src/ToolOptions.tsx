@@ -77,9 +77,9 @@ const fields: Partial<Record<ToolId, Field[]>> = {
 // Place options beside the document they describe. Modes that switch the layout stay accessible in the toolbar.
 const inputFields: Partial<Record<ToolId, string[]>> = {
   json: ['indent'],
-  xml: ['mode', 'indent'],
+  xml: ['indent'],
   'cookie-context': ['origin', 'page'], 'spring-config': ['env'], 'http-cache': ['received', 'at'],
-  'csv-json': ['delimiter', 'headers', 'types'], 'code-format': ['language'], sql: ['dialect'],
+  'csv-json': ['delimiter', 'headers', 'types'], 'code-format': ['indent', 'quotes'], sql: ['keywordCase', 'indent'],
   'type-json': ['language', 'rootName'], 'json-code': ['language', 'rootName'],
   'ast-search': ['pattern'], 'route-match': ['mode'], 'coord-convert': ['from', 'order'],
   'sql-dialect': ['source'], radix: ['from'], 'log-analyze': ['format'], semver: ['range'],

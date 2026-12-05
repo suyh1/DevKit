@@ -15,9 +15,14 @@
 .qr-proof { display:grid; place-items:center; min-height:180px; padding:20px; }
 .qr-proof canvas { display:block; width:min(100%, 240px); height:auto; image-rendering:pixelated; box-shadow:0 3px 8px #0001; }
 .flex-scroll { width:100%; overflow:auto; padding:16px; }
-.flex-stage { outline:1px dashed var(--accent); outline-offset:-1px; background:color-mix(in srgb, var(--surface) 78%, transparent); }
-.flex-stage > div { box-sizing:border-box; flex:none; width:92px; min-height:36px; display:grid; place-items:center; background:var(--tint); border:1px solid color-mix(in srgb,var(--accent) 48%,var(--line)); color:var(--accent); border-radius:6px; font:600 15px/1.4 var(--font-mono); }
-.flex-stage > div:nth-child(2) { min-height:52px; }
+:is(.flex-stage,.flex-mini-stage) { outline:1px dashed var(--accent); outline-offset:-1px; background:color-mix(in srgb, var(--surface) 78%, transparent); }
+:is(.flex-stage,.flex-mini-stage) > div { box-sizing:border-box; flex:none; width:92px; min-height:36px; display:grid; place-items:center; background:var(--tint); border:1px solid color-mix(in srgb,var(--accent) 48%,var(--line)); color:var(--accent); border-radius:6px; font:600 15px/1.4 var(--font-mono); }
+:is(.flex-stage,.flex-mini-stage) > div:nth-child(2) { min-height:52px; }
 .visual-preview pre { min-width:0; margin:0; padding:14px; border-radius:7px; background:var(--soft); color:var(--text); font:12px/1.65 var(--font-mono); white-space:pre-wrap; }
 .visual-empty { display:grid; place-content:center; min-height:160px; margin:0; padding:16px; border:1px dashed var(--line); border-radius:8px; color:var(--muted); text-align:center; font-size:13px; }
 @container(max-width:730px) { .visual-layout { grid-template-columns:minmax(0,1fr); } }
+
+.flex-miniature {display:none;} @container(max-width:730px){ .flex-miniature {display:block;position:sticky;top:0;z-index:1;background:var(--surface);padding-block:4px;overflow:hidden;} }
+
+.qr-settings[open] { display:grid; gap:12px; }
+@media(min-width:781px){.qr-settings>summary{display:none;}}

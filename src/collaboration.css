@@ -1204,3 +1204,12 @@
   .relay-workspace button, .pc-dialog .relay-form .pc-modal-actions button,
   .collab-page[data-module='relay'] .segmented-control > button { min-height: 44px; }
 }
+
+.board-create .board-drop-start { grid-column:1/-1; min-height:88px; display:flex; flex-wrap:wrap; justify-content:center; border-style:dashed; }
+.board-drop-start small { flex-basis:100%; color:var(--muted); }
+.board-blank-options { grid-column:1/-1; } .board-blank-options summary { cursor:pointer; padding-block:8px; }
+.board-rows { display:grid; gap:6px; max-height:48dvh; overflow:auto; }
+.board-add summary {cursor:pointer; padding:8px 0;}
+.board-add .section-title {display:none;}
+.board-library:not(:has(.board-index)) { grid-template-columns:minmax(0,1fr); }
+@media(min-width:781px) { .board-layout[data-library] { grid-template-columns:minmax(230px,32%) minmax(0,1fr);align-items:start; } .board-library-bar {grid-column:1/-1;} .board-layout[data-library] .board-library {grid-template-columns:minmax(0,1fr);} }

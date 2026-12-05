@@ -371,3 +371,5 @@ details.analysis-file[open] > :not(summary) { margin-block-start: 12px; }
 [data-file-tool="pixel-diff"] .file-source .file-drop-target { width:100%; min-height:44px; justify-content:flex-start; }
 .pixel-file-hint { color:var(--muted); }
 [data-file-tool="pixel-diff"] .file-selected, [data-file-tool="pixel-diff"] .file-meta { min-width:0; }
+
+.file-advanced summary {cursor:pointer; padding:6px 0;} .file-advanced[open] > label {margin-top:8px;} @media(max-width:780px){[data-file-tool="parquet-view"] .file-drop-target {min-height:80px;padding:8px;} [data-file-tool="parquet-view"] .file-picker-symbol {display:none;}}

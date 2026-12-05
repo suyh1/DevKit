@@ -72,7 +72,8 @@ export default function AuditReleaseWorkspace({ active, canEdit = true }: { acti
           <span className="tool-icon"><ClipboardCheck size={20} /></span>
           <div>
             <h1>发布单与操作审计中心</h1>
-            <p>跨模块聚合共享访问与运维变更审计记录，维护带核查清单与回滚预案的团队发布单</p>
+            <p>{tab === 'releases' ? '团队发布单' : '共享访问与运维变更记录'}</p>
+            <details className="ops-intro"><summary>流程说明</summary><p>跨模块聚合共享访问与运维变更审计记录，维护带核查清单与回滚预案的团队发布单</p></details>
           </div>
         </div>
         <div className="ops-header-actions">

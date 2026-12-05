@@ -178,6 +178,7 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
   );
   const isImage = imageTools.has(id);
   const isKit = id === 'favicon-kit';
+  const [compareZip,setCompareZip] = useState(false);
   const hasSecond = ['zip-inventory', 'pixel-diff', 'bundle-size', 'source-map'].includes(id);
   const sourceLabel = isKit ? '图标母图' : id === 'pixel-diff' ? '原图' : isImage ? '源图片' : '源文件';
   const secondLabels: Record<string, string> = {
@@ -248,12 +249,12 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
           {id === 'pixel-diff' && <small className="pixel-file-hint">选择或拖入两张图片，每张最多 64 MiB。</small>}
           <div className="file-sources">
             {field()}
-            {hasSecond && field(true)}
+            {hasSecond && (id === 'zip-inventory' ? <div><label><input type="checkbox" checked={compareZip || !!right} onChange={e => { setCompareZip(e.target.checked); if (!e.target.checked) pick(undefined,true); }} /> 比较两份归档</label>{(compareZip || right) && field(true)}</div> : field(true))}
           </div>
           <div className="analysis-fields file-options">
             {id === 'encoding-repair' && (
               <>
-                {select('encoding', '源编码', ['auto', 'utf-8', 'gb18030', 'utf-16le', 'utf-16be'], 'auto')}
+                <details className="file-advanced"><summary>编码与修复选项</summary>{select('encoding', '源编码', ['auto', 'utf-8', 'gb18030', 'utf-16le', 'utf-16be'], 'auto')}
                 {select('dest', '导出编码', ['utf-8', 'gb18030', 'utf-16le', 'utf-16be'], 'utf-8')}
                 <label>
                   文本修复
@@ -263,6 +264,7 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
                     <option value="latin1">还原被当作 Latin-1 读取的 UTF-8</option>
                   </select>
                 </label>
+                </details>
                 <label>
                   或粘贴乱码文本
                   <TextArea

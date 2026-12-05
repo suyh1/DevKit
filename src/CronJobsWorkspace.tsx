@@ -93,7 +93,7 @@ export default function CronJobsWorkspace({ active, canEdit = true, canControl =
           <span className="tool-icon"><CalendarClock size={20} /></span>
           <div>
             <h1>定时任务调度中心</h1>
-            <p>跨平台内置 Cron 调度器、手动触发、执行历史留痕及 Linux / Windows / macOS 定时片段导出</p>
+            <p>按 Cron 计划运行任务，查看执行历史。</p>
           </div>
         </div>
         <div className="ops-header-actions">
@@ -131,7 +131,7 @@ export default function CronJobsWorkspace({ active, canEdit = true, canControl =
                         <div className="ops-row-actions">
                           {canControl && <button className="text-button" disabled={busy} onClick={() => void toggleJob(job.id)}><Power size={13} />{job.enabled ? '暂停' : '启用'}</button>}
                           {canControl && <button className="text-button" disabled={busy || job.running} aria-label={'立即执行「' + job.name + '」'} onClick={() => void runNow(job.id)}><Play size={13} />立即执行</button>}
-                          <button className="text-button" onClick={() => void opsRequest<Record<string, string>>('cron-jobs', 'snippet', { id: job.id }).then(setSnippets)}><Code2 size={13} />系统片段</button>
+                          <button className="text-button" title="导出 Linux、Windows 或 macOS 的系统定时片段" onClick={() => void opsRequest<Record<string, string>>('cron-jobs', 'snippet', { id: job.id }).then(setSnippets)}><Code2 size={13} />系统片段</button>
                           {canEdit && <button className="text-button" onClick={() => { setEditing({ ...job }); setPreviewRuns([]); }}>编辑</button>}
                           {canEdit && <button className="text-button" onClick={() => void removeItem(job)}><Trash2 size={13} />移除定时任务</button>}
                         </div>

@@ -1,3 +1,4 @@
+import { useNarrowWorkspace } from './useNarrowWorkspace';
 import FloatingDetails from './FloatingDetails';
 import { TextArea } from './TextControl';
 import FileWorkbench from './analysis/FileWorkbench';
@@ -17,6 +18,7 @@ import './visual-workbench.css';
 type Props = { task: Task; onEdit: (patch: Partial<Task>) => void; onNotice: Notify };
 
 function QrPanel({ task, onEdit, onNotice }: Props) {
+  const narrow = useNarrowWorkspace();
   const canvas = useRef<HTMLCanvasElement>(null);
   const [loading, setLoading] = useState(false);
   const size = Number(task.options.size);
@@ -48,8 +50,9 @@ function QrPanel({ task, onEdit, onNotice }: Props) {
     <section className="editor-card visual-controls" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); void importFile(e.dataTransfer.files[0]); }}>
       <h2 className="visual-title"><SlidersHorizontal size={17} />二维码内容与尺寸</h2>
       <label>文本或链接<TextArea maxLength={2_000_000} value={task.input} disabled={loading} onChange={e => onEdit({ input: e.target.value })} /></label>
-      <LocalFilePicker label="导入文本文件" disabled={loading} onFiles={files => void importFile(files[0])} />
+      <details className="qr-settings" open={!narrow || undefined}><summary>导入与二维码设置</summary><LocalFilePicker label="导入文本文件" disabled={loading} onFiles={files => void importFile(files[0])} />
       <ToolOptions toolId="qr-code" options={task.options} busy={loading} onChange={(key, value) => onEdit({ options: { ...task.options, [key]: value } })} />
+      </details>
     </section>
     <section className="editor-card visual-preview">
       <h2 className="visual-title"><QrCode size={17} />二维码预览</h2>
@@ -69,7 +72,7 @@ function FlexPanel({ task, onEdit, onNotice }: Props) {
   try { style = flexStyle(options) as CSSProperties; css = flexCss(options); }
   catch (e) { error = e instanceof Error ? e.message : '参数无效'; }
   return <>
-    <section className="editor-card visual-controls"><h2 className="visual-title"><SlidersHorizontal size={17} />布局参数</h2><ToolOptions toolId="css-flex" options={options} busy={false} onChange={(key, value) => onEdit({ options: { ...options, [key]: value } })} /></section>
+    <section className="editor-card visual-controls"><h2 className="visual-title"><SlidersHorizontal size={17} />布局参数</h2>{!error && <div className="flex-miniature" aria-hidden="true"><div className="flex-mini-stage" style={{ ...style, zoom: Math.min(.4, 240 / parseInt(String(style.width),10)) }}>{['A','B','C'].map(letter => <div key={letter}>{letter}</div>)}</div></div>}<ToolOptions toolId="css-flex" options={options} busy={false} onChange={(key, value) => onEdit({ options: { ...options, [key]: value } })} /></section>
     <section className="editor-card visual-preview"><h2 className="visual-title"><PanelsTopLeft size={17} />容器预览</h2>{error ? <p className="visual-empty" role="alert">{error}</p> : <>
       <div className="flex-axis" aria-label="主轴方向">主轴 {({ row: '从左向右 →', 'row-reverse': '从右向左 ←', column: '从上向下 ↓', 'column-reverse': '从下向上 ↑' })[options.direction as 'row' | 'row-reverse' | 'column' | 'column-reverse']}</div>
       <div className="flex-scroll" tabIndex={0} role="region" aria-label="布局预览画布"><div className="flex-stage" style={style} aria-label="Flex 容器">{['A', 'B', 'C'].map(letter => <div key={letter}>{letter}</div>)}</div></div>

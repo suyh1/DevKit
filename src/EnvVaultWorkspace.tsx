@@ -145,7 +145,7 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
             <div className="ops-list">
               {visible.map((s) => (
                 <button key={s.id} className="ops-list-item" aria-current={s.id === selectedId} onClick={(e) => { directory.open(e.currentTarget); setSelectedId(s.id); }}>
-                  <div className="ops-list-item-head">
+                  <div className="ops-list-item-head env-config-name">
                     <strong>{s.name}</strong>
                     <span className="ops-badge" data-tone={s.env === 'prod' ? 'danger' : 'accent'}>{s.env}</span>
                   </div>
@@ -160,7 +160,7 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
             {directory.back}
           {!draft ? <div className="ops-empty">选择一个配置集查看或编辑，或选择「新建配置集」。</div> : (
             <>
-              <h2>{draft.project || '未关联项目'} · {draft.name || '新配置集'} · {draft.env}</h2>
+              <h2>{draft.env} · {draft.name || '新配置集'} · {draft.project || '未关联项目'}</h2>
               <div className="ops-form-grid">
                 <label className="ops-field">配置集名称<input readOnly={!canEdit} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="例如：核心后端服务" /></label>
                 <label className="ops-field">所属项目<input readOnly={!canEdit} value={draft.project} onChange={(e) => setDraft({ ...draft, project: e.target.value })} placeholder="项目名称" /></label>

@@ -105,7 +105,6 @@ export default function RunbooksWorkspace({ active, canEdit = true, canRun = tru
           <span className="tool-icon"><TerminalSquare size={20} /></span>
           <div>
             <h1>运维脚本库与参数化手册</h1>
-            <p>团队共享排障脚本与巡检命令，使用 {'{{参数}}'} 自动生成参数表单并支持授权执行留痕</p>
           </div>
         </div>
         <div className="ops-header-actions">
@@ -195,6 +194,7 @@ export default function RunbooksWorkspace({ active, canEdit = true, canRun = tru
 
       {editing && (
         <OpsEditor title={editing.id ? '编辑运维手册模板' : '新建运维手册模板'} draft={editing} save={saveRunbook} saveLabel="保存模板" close={() => setEditing(null)} wide>
+          {!editing.id && <p>团队共享排障脚本与巡检命令，使用 {'{{参数}}'} 自动生成参数表单并支持授权执行留痕</p>}
           <div className="ops-form-grid">
             <EditorInput label="模板名称" name="name" required data-required="请填写模板名称。" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
             <label className="ops-field">分类<input value={editing.category} onChange={(e) => setEditing({ ...editing, category: e.target.value })} /></label>

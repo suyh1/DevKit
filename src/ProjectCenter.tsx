@@ -1,3 +1,4 @@
+import { useNarrowWorkspace } from './useNarrowWorkspace';
 import FloatingDetails from './FloatingDetails';
 import { TextInput } from './TextControl';
 import { MotionDetails, useMotionList, useSkeletonMorph, MotionButton, MotionPresence } from './Motion';
@@ -96,6 +97,8 @@ export default function ProjectCenter({
 }) {
   const [loadedSession, setSession] = useState<Session | null>(null),
     [data, setData] = useState<ProjectState | null>(null);
+  const narrow = useNarrowWorkspace();
+  const [profilesOpen,setProfilesOpen] = useState(false);
   const [active, setActive] = useState(
       () => projectPreference("devkit:project-profile") || "",
     ),
@@ -525,7 +528,8 @@ export default function ProjectCenter({
       )}
 
       <div className="pc-shell">
-        <aside className="pc-profiles" tabIndex={0} aria-label="配置档案">
+        {narrow && <button className="secondary-button pc-profile-switch" aria-expanded={profilesOpen} onClick={() => setProfilesOpen(!profilesOpen)}>当前档案 · {profile.name}　切换或管理</button>}
+        <aside hidden={narrow && !profilesOpen} className="pc-profiles" tabIndex={0} aria-label="配置档案">
           <div className="pc-section-title">
             <strong>配置档案</strong>
             <MotionButton outcome={error ? "error" : ""} busy={busy}
@@ -554,7 +558,8 @@ export default function ProjectCenter({
               aria-pressed={profile.id === item.id}
               disabled={busy}
               onClick={() => {
-                setActive(item.id);
+                setActive(item.id); setProfilesOpen(false);
+                if (narrow) requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(".pc-profile-switch")?.focus());
                 setGroup("");
               }}
             >

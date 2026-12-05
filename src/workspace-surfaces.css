@@ -278,3 +278,28 @@
 
 .board-record-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .board-record-picker select { min-width: 0; max-width: 100%; }
+
+.pc-profiles[hidden], .kb-library[hidden], .kb-reader[hidden], .log-sources[hidden] {display:none;}
+.pc-profile-switch { text-align:start; overflow-wrap:anywhere; white-space:normal; }
+.kb-document-actions > summary {cursor:pointer;color:var(--muted);padding-block:6px;}
+@media(min-width:781px){.kb-document-actions > summary {display:none;}}
+@media(min-width:861px){.ops-split > .ops-card > .ops-directory-back {display:none;}}
+@media(max-width:780px){.kb-layout:has(.kb-reader[hidden]), .kb-layout:has(.kb-library[hidden]) {display:grid;grid-template-columns:minmax(0,1fr);}.kb-reader .kb-document-actions {margin-block:4px 8px;} .log-layout:has(.log-sources[hidden]) > .source-resizer {display:none;}}
+
+.task-heading-menu { flex:none;margin-inline-start:auto; }
+.task-heading-menu .action-popover button { width:100%;justify-content:flex-start; }
+.task-heading-menu .action-popover .icon-button {width:100%;}
+@media(max-width:780px) { .task-pane .page-heading {display:flex;flex-wrap:nowrap;} .task-pane .page-title {flex:1;min-width:0;} .task-pane .page-heading h1 {overflow-wrap:anywhere;text-wrap:pretty;}
+ .text-workbench:is([data-tool="css-unit"],[data-tool="cron"],[data-tool="chmod"]) .compact-form {gap:8px;} .text-workbench:is([data-tool="css-unit"],[data-tool="cron"],[data-tool="chmod"]) .compact-options .options {gap:6px 10px;} }
+
+.gradient-stop-sample {display:none;} @media(max-width:780px){.gradient-stop-sample{display:block;height:32px;position:sticky;top:4px;border-radius:7px;border:1px solid var(--line);z-index:1;}}
+
+.log-filter-options[open] {display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+@media(min-width:781px){.log-filter-options>summary{display:none;}}
+@media(max-width:780px){.log-filter-options[open]>summary{width:100%;}}
+
+.compact-color-sample { display:none; }
+@media(max-width:780px) {
+  .compact-color-sample { display:flex; overflow:hidden; border-radius:6px; }
+  .compact-color-sample span { flex:1; min-height:32px; display:grid; place-items:center; font:12px var(--font-mono); }
+}

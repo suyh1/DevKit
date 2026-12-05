@@ -210,3 +210,11 @@ details.portal-access { display: block; margin-bottom: 10px; }
   .portal-account .config-storage-trigger span { display:none; }
   .portal-account .config-storage-trigger { padding:7px; }
 }
+
+@media(max-width:680px),(max-height:540px) {
+  .portal-login {grid-template-columns:minmax(0,1fr);}
+  .portal-login-host {display:block;} .portal-login-host .portal-login-art {display:none;}
+  .portal-host-caption {padding:8px 16px;} .portal-host-caption > div {display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;}
+  .portal-login-body {padding:16px;} .portal-login-body > p {margin:6px 0 14px;}
+  .portal-login-form {gap:12px;}
+}

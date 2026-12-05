@@ -931,3 +931,5 @@
 .api-topline[data-empty] > .api-actions { width:auto; }
 .api-shell[data-empty] .api-storage-note { display:grid; }
 .api-first-project .api-actions > .run-button { margin:0; }
+
+.api-shell[data-single] {grid-template-columns:minmax(0,1fr);} .api-sidebar[hidden] {display:none;}
