@@ -176,16 +176,12 @@ export default function CronJobsWorkspace({ active, canEdit = true, canControl =
       {editing && (
         <OpsEditor title={editing.id ? '编辑定时任务' : '新建定时任务'} draft={editing} save={saveJob} saveLabel="保存任务" fieldForError={message => /time zone|时区/i.test(message) ? "timezone" : /Cron|字段|步长|范围|触发时间/.test(message) ? "schedule" : undefined} close={() => setEditing(null)} wide>
           <div className="ops-form-grid">
-            <label className="ops-field">任务名称<EditorInput name="name" required data-required="请填写任务名称。" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="例如：每日数据库逻辑备份" /></label>
+            <EditorInput label="任务名称" name="name" required data-required="请填写任务名称。" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="例如：每日数据库逻辑备份" />
             <label className="ops-field">关联项目<input value={editing.project} onChange={(e) => setEditing({ ...editing, project: e.target.value })} /></label>
-            <label className="ops-field">Cron 表达式 (5 或 6 字段)
-              <div className="ops-row-actions">
-                <EditorInput name="schedule" required data-required="请填写 Cron 表达式。" style={{ flex: 1 }} value={editing.schedule} onChange={(e) => setEditing({ ...editing, schedule: e.target.value })} />
-                <EditorAction className="secondary-button" run={() => previewCron(editing.schedule, editing.timezone)}>预览触发</EditorAction>
-              </div>
-            </label>
-            <label className="ops-field">IANA 时区<EditorInput name="timezone" value={editing.timezone} onChange={(e) => setEditing({ ...editing, timezone: e.target.value })} placeholder="Asia/Shanghai" /></label>
-            <label className="ops-field full">执行命令（Windows 使用 PowerShell，Linux/macOS 使用 /bin/sh）<EditorTextArea name="command" required data-required="请填写执行命令。" value={editing.command} onChange={(e) => setEditing({ ...editing, command: e.target.value })} /></label>
+            <EditorInput label="Cron 表达式 (5 或 6 字段)" name="schedule" required data-required="请填写 Cron 表达式。" style={{ flex: 1 }} value={editing.schedule} onChange={(e) => setEditing({ ...editing, schedule: e.target.value })}
+                action={<EditorAction className="secondary-button" run={() => previewCron(editing.schedule, editing.timezone)}>预览触发</EditorAction>} />
+            <EditorInput label="IANA 时区" name="timezone" value={editing.timezone} onChange={(e) => setEditing({ ...editing, timezone: e.target.value })} placeholder="Asia/Shanghai" />
+            <EditorTextArea label="执行命令（Windows 使用 PowerShell，Linux/macOS 使用 /bin/sh）" full name="command" required data-required="请填写执行命令。" value={editing.command} onChange={(e) => setEditing({ ...editing, command: e.target.value })} />
             <label className="ops-field">工作目录（可选）
               <div className="ops-row-actions">
                 <input style={{ flex: 1 }} value={editing.cwd} onChange={(e) => setEditing({ ...editing, cwd: e.target.value })} />

@@ -223,13 +223,9 @@ export default function ContainersWorkspace({ active, canEdit = true, canControl
       {editing && (
         <OpsEditor title="登记 Compose 编排项目" draft={editing} save={saveProject} saveLabel="保存登记" fieldForError={message => message.includes("绝对目录") ? "directory" : undefined} close={() => setEditing(null)}>
           <div className="ops-form-grid">
-            <label className="ops-field full">项目名称<EditorInput name="name" required data-required="请填写项目名称。" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="例如：核心中间件栈" /></label>
-            <label className="ops-field full">Compose 绝对目录
-              <div className="ops-row-actions">
-                <EditorInput name="directory" required data-required="请填写 Compose 绝对目录路径。" style={{ flex: 1 }} value={editing.directory} onChange={(e) => setEditing({ ...editing, directory: e.target.value })} placeholder="/srv/docker/app" />
-                {isOpsDesktop() && <EditorAction className="secondary-button" run={() => opsRequest<string>('containers', 'pick-directory').then((p) => { if (p) setEditing((old) => old && { ...old, directory: p }); })}><FolderOpen size={14} />选择目录</EditorAction>}
-              </div>
-            </label>
+            <EditorInput label="项目名称" full name="name" required data-required="请填写项目名称。" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="例如：核心中间件栈" />
+            <EditorInput label="Compose 绝对目录" full name="directory" required data-required="请填写 Compose 绝对目录路径。" style={{ flex: 1 }} value={editing.directory} onChange={(e) => setEditing({ ...editing, directory: e.target.value })} placeholder="/srv/docker/app"
+                action={isOpsDesktop() && <EditorAction className="secondary-button" run={() => opsRequest<string>('containers', 'pick-directory').then((p) => { if (p) setEditing((old) => old && { ...old, directory: p }); })}><FolderOpen size={14} />选择目录</EditorAction>} />
             <label className="ops-field">文件名<input value={editing.file} onChange={(e) => setEditing({ ...editing, file: e.target.value })} /></label>
             <label className="ops-field">关联项目<input value={editing.project} onChange={(e) => setEditing({ ...editing, project: e.target.value })} /></label>
           </div>

@@ -6,24 +6,27 @@ import { MotionButton } from './Motion';
 type Failure = { message: string; field?: string };
 type Operation = () => Promise<void>;
 const EditorContext = createContext<{
-  error: Failure | null; errorId: string; perform: (operation: Operation) => void;
+  error: Failure | null; perform: (operation: Operation) => void;
 } | null>(null);
 
-function useField(name: string) {
+type FieldProps = { name: string; label: ReactNode; full?: boolean; action?: ReactNode };
+type FieldAttributes = { name: string; id: string; 'aria-invalid'?: boolean; 'aria-describedby': string };
+function EditorField({ name, label, full, action, children }: FieldProps & { children: (attrs: FieldAttributes) => ReactNode }) {
   const editor = useContext(EditorContext)!;
+  const id = useId(), hint = id + '-hint';
   const message = editor.error?.field === name ? editor.error.message : undefined;
-  return {
-    attributes: { name, 'aria-invalid': message ? true : undefined, 'aria-describedby': message ? editor.errorId : undefined },
-    hint: <small className="ops-field-error" aria-live="assertive" aria-atomic="true" id={message ? editor.errorId : undefined}>{message}</small>,
-  };
+  const control = children({ name, id, 'aria-invalid': message ? true : undefined, 'aria-describedby': hint });
+  return <div className={full ? 'ops-field full' : 'ops-field'}>
+    <label htmlFor={id}>{label}</label>
+    {action ? <div className="ops-row-actions">{control}{action}</div> : control}
+    <small className="ops-field-error" aria-live="assertive" aria-atomic="true" id={hint}>{message}</small>
+  </div>;
 }
-export function EditorInput({ name, ...props }: ComponentProps<'input'> & { name: string }) {
-  const { attributes, hint } = useField(name);
-  return <><input {...props} {...attributes} />{hint}</>;
+export function EditorInput({ label, name, full, action, ...props }: ComponentProps<'input'> & FieldProps) {
+  return <EditorField {...{ label, name, full, action }}>{attrs => <input {...props} {...attrs} />}</EditorField>;
 }
-export function EditorTextArea({ name, ...props }: ComponentProps<'textarea'> & { name: string }) {
-  const { attributes, hint } = useField(name);
-  return <><textarea {...props} {...attributes} />{hint}</>;
+export function EditorTextArea({ label, name, full, ...props }: ComponentProps<'textarea'> & FieldProps) {
+  return <EditorField {...{ label, name, full }}>{attrs => <textarea {...props} {...attrs} />}</EditorField>;
 }
 export function EditorAction({ run, children, ...props }: ComponentProps<'button'> & { run: Operation }) {
   const editor = useContext(EditorContext)!;
@@ -37,13 +40,13 @@ export function OpsEditor({ title, draft, close, wide, save, saveLabel, fieldFor
   const [error, setError] = useState<Failure | null>(null);
   const [pending, setPending] = useState<'save' | 'action' | null>(null);
   const locked = useRef(false);
-  const errorId = useId();
   const summary = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => {
     if (!error) return;
     const form = summary.current?.closest('form');
     const field = error.field && form?.elements.namedItem(error.field);
-    (field instanceof HTMLElement ? field : summary.current)?.focus();
+    const target = field instanceof HTMLElement ? field : summary.current;
+    if (target !== document.activeElement) target?.focus();
   }, [error]);
 
   async function perform(operation: Operation, kind: 'save' | 'action') {
@@ -63,6 +66,7 @@ export function OpsEditor({ title, draft, close, wide, save, saveLabel, fieldFor
     for (const element of event.currentTarget.elements) {
       if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement)) continue;
       if (element.required && !element.value.trim()) {
+        element.focus();
         setError({ field: element.name, message: element.dataset.required || '请填写此项。' });
         return;
       }
@@ -70,8 +74,8 @@ export function OpsEditor({ title, draft, close, wide, save, saveLabel, fieldFor
     void perform(save, 'save');
   }
   return <Modal title={title} draft={draft} close={close} closeLabel="关闭" wide={wide} busy={!!pending}>
-    <EditorContext.Provider value={{ error, errorId, perform: operation => void perform(operation, 'action') }}>
-      <ModalForm onSubmit={submit} noValidate onChange={() => setError(null)} footer={<footer className="pc-form-footer ops-editor-footer">
+    <EditorContext.Provider value={{ error, perform: operation => void perform(operation, 'action') }}>
+      <ModalForm aria-label={title} onSubmit={submit} noValidate onChange={() => setError(null)} footer={<footer className="pc-form-footer ops-editor-footer">
         {error && <p ref={summary} tabIndex={-1} className="ops-field-error">{error.field ? '请修正标记的字段。' : error.message}</p>}
         <ModalCancel /><MotionButton type="submit" className="run-button" busy={!!pending}>{pending === 'save' ? '正在保存…' : saveLabel}</MotionButton>
       </footer>}>{children}</ModalForm>

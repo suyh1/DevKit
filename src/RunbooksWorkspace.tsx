@@ -196,7 +196,7 @@ export default function RunbooksWorkspace({ active, canEdit = true, canRun = tru
       {editing && (
         <OpsEditor title={editing.id ? '编辑运维手册模板' : '新建运维手册模板'} draft={editing} save={saveRunbook} saveLabel="保存模板" close={() => setEditing(null)} wide>
           <div className="ops-form-grid">
-            <label className="ops-field">模板名称<EditorInput name="name" required data-required="请填写模板名称。" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></label>
+            <EditorInput label="模板名称" name="name" required data-required="请填写模板名称。" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
             <label className="ops-field">分类<input value={editing.category} onChange={(e) => setEditing({ ...editing, category: e.target.value })} /></label>
             <label className="ops-field">风险等级
               <select value={editing.risk} onChange={(e) => setEditing({ ...editing, risk: e.target.value as Runbook['risk'] })}>
@@ -206,9 +206,7 @@ export default function RunbooksWorkspace({ active, canEdit = true, canRun = tru
               </select>
             </label>
             <label className="ops-field">用途说明<input value={editing.description} onChange={(e) => setEditing({ ...editing, description: e.target.value })} /></label>
-            <label className="ops-field full">命令/脚本模板（使用 {'{{变量名}}'} 自动生成参数输入框）
-              <EditorTextArea name="template" required data-required="请填写命令或脚本模板。" style={{ minHeight: 160 }} value={editing.template} onChange={(e) => setEditing({ ...editing, template: e.target.value })} />
-            </label>
+            <EditorTextArea label="命令/脚本模板（使用 {{变量名}} 自动生成参数输入框）" full name="template" required data-required="请填写命令或脚本模板。" style={{ minHeight: 160 }} value={editing.template} onChange={(e) => setEditing({ ...editing, template: e.target.value })} />
           </div>
         </OpsEditor>
       )}

@@ -61,5 +61,3 @@
 .ops-editor-footer > p { flex-basis: 100%; margin: 0; }
 .ops-field-error { color: var(--error); overflow-wrap: anywhere; }
 .ops-field-error:empty { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
-.ops-field .ops-row-actions:has(.ops-field-error:not(:empty)) { flex-wrap: wrap; }
-.ops-row-actions > .ops-field-error { flex-basis: 100%; }

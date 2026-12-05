@@ -352,7 +352,7 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
       {editing && (
         <OpsEditor title={editing.id ? '编辑数据库连接' : '新增数据库连接'} draft={editing} save={saveConnection} saveLabel="保存连接" fieldForError={message => message.includes("连接名称") ? "name" : message.includes("文件路径") ? "filePath" : undefined} close={() => setEditing(null)} wide>
           <div className="ops-form-grid">
-            <label className="ops-field">连接名称<EditorInput name="name" required data-required="请填写连接名称。" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="例如：测试环境 Redis" /></label>
+            <EditorInput label="连接名称" name="name" required data-required="请填写连接名称。" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="例如：测试环境 Redis" />
             <label className="ops-field">引擎类型
               <select value={editing.engine} onChange={(e) => {
                 const eng = e.target.value as Connection['engine'];
@@ -366,12 +366,8 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
               </select>
             </label>
             {editing.engine === 'sqlite' ? (
-              <label className="ops-field full">数据库文件绝对路径
-                <div className="ops-row-actions">
-                  <EditorInput name="filePath" required data-required="请填写 SQLite 数据库文件路径。" style={{ flex: 1 }} value={editing.filePath} onChange={(e) => setEditing({ ...editing, filePath: e.target.value })} placeholder="/path/to/app.sqlite" />
-                  {isOpsDesktop() && <EditorAction className="secondary-button" run={() => opsRequest<string>('db-workbench', 'pick-sqlite').then((p) => { if (p) setEditing((old) => old && { ...old, filePath: p }); })}><FolderOpen size={14} />选择文件</EditorAction>}
-                </div>
-              </label>
+              <EditorInput label="数据库文件绝对路径" full name="filePath" required data-required="请填写 SQLite 数据库文件路径。" style={{ flex: 1 }} value={editing.filePath} onChange={(e) => setEditing({ ...editing, filePath: e.target.value })} placeholder="/path/to/app.sqlite"
+                action={isOpsDesktop() && <EditorAction className="secondary-button" run={() => opsRequest<string>('db-workbench', 'pick-sqlite').then((p) => { if (p) setEditing((old) => old && { ...old, filePath: p }); })}><FolderOpen size={14} />选择文件</EditorAction>} />
             ) : (
               <>
                 <label className="ops-field">主机地址<input value={editing.host} onChange={(e) => setEditing({ ...editing, host: e.target.value })} /></label>
