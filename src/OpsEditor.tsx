@@ -10,16 +10,16 @@ const EditorContext = createContext<{
 } | null>(null);
 
 type FieldProps = { name: string; label: ReactNode; full?: boolean; action?: ReactNode };
-type FieldAttributes = { name: string; id: string; 'aria-invalid'?: boolean; 'aria-describedby': string };
+type FieldAttributes = { name: string; id: string; 'aria-invalid'?: boolean; 'aria-describedby'?: string };
 function EditorField({ name, label, full, action, children }: FieldProps & { children: (attrs: FieldAttributes) => ReactNode }) {
   const editor = useContext(EditorContext)!;
   const id = useId(), hint = id + '-hint';
   const message = editor.error?.field === name ? editor.error.message : undefined;
-  const control = children({ name, id, 'aria-invalid': message ? true : undefined, 'aria-describedby': hint });
+  const control = children({ name, id, 'aria-invalid': message ? true : undefined, 'aria-describedby': message ? hint : undefined });
   return <div className={full ? 'ops-field full' : 'ops-field'}>
     <label htmlFor={id}>{label}</label>
     {action ? <div className="ops-row-actions">{control}{action}</div> : control}
-    <small className="ops-field-error" aria-live="assertive" aria-atomic="true" id={hint}>{message}</small>
+    <small className="ops-field-error" id={hint}>{message}</small>
   </div>;
 }
 export function EditorInput({ label, name, full, action, ...props }: ComponentProps<'input'> & FieldProps) {
@@ -46,7 +46,10 @@ export function OpsEditor({ title, draft, close, wide, save, saveLabel, fieldFor
     const form = summary.current?.closest('form');
     const field = error.field && form?.elements.namedItem(error.field);
     const target = field instanceof HTMLElement ? field : summary.current;
-    if (target !== document.activeElement) target?.focus();
+    const frame = requestAnimationFrame(() => {
+      if (target?.isConnected && target !== document.activeElement) target.focus();
+    });
+    return () => cancelAnimationFrame(frame);
   }, [error]);
 
   async function perform(operation: Operation, kind: 'save' | 'action') {
@@ -75,7 +78,7 @@ export function OpsEditor({ title, draft, close, wide, save, saveLabel, fieldFor
   return <Modal title={title} draft={draft} close={close} closeLabel="关闭" wide={wide} busy={!!pending}>
     <EditorContext.Provider value={{ error, perform: operation => void perform(operation, 'action') }}>
       <ModalForm aria-label={title} onSubmit={submit} noValidate onChange={() => setError(null)} footer={<footer className="pc-form-footer ops-editor-footer">
-        {error && <p ref={summary} tabIndex={-1} className="ops-field-error">{error.field ? '请修正标记的字段。' : error.message}</p>}
+        <p ref={summary} role="alert" aria-atomic="true" tabIndex={-1} className="ops-field-error">{error?.message}</p>
         <ModalCancel /><MotionButton type="submit" className="run-button" busy={!!pending}>{pending === 'save' ? '正在保存…' : saveLabel}</MotionButton>
       </footer>}>{children}</ModalForm>
     </EditorContext.Provider>

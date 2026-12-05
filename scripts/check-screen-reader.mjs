@@ -38,12 +38,16 @@ try {
       await action();
       await delay(1200);
     }, { capture: true, timeout: 10000 });
-    const phrases = [...new Set([capture.spokenPhrase, ...await reader.spokenPhraseLog()].filter(Boolean))];
+    const phrases = new Set([capture.spokenPhrase, ...await reader.spokenPhraseLog()].filter(Boolean));
+    for (let attempt = 0; attempt < 8 && ![...phrases].some(phrase => pattern.test(phrase)); attempt++) {
+      await delay(250);
+      for (const phrase of await reader.spokenPhraseLog()) if (phrase) phrases.add(phrase);
+    }
     for (const phrase of phrases) {
       assert.ok(![wrongPassword, fixture.options.password].some(p => phrase.includes(p)), 'Protected password was spoken');
     }
-    if (phrases.some(p => pattern.test(p))) {
-      console.log(label, JSON.stringify(phrases));
+    if ([...phrases].some(p => pattern.test(p))) {
+      console.log(label, JSON.stringify([...phrases]));
       return;
     }
     failures.push(label);
@@ -53,11 +57,9 @@ try {
   const visitor = page.locator('#visitor-login-name');
   const password = page.locator('#visitor-login-password');
   await hear('Visitor name', () => visitor.focus(), /访客名称/);
-  await hear('Protected password', async () => {
-    await page.keyboard.press('Tab');
-    await delay(450);
-    await password.fill(wrongPassword);
-  }, /访问口令/);
+  await hear('Protected password', () => page.keyboard.press('Tab'), /访问口令/);
+  assert.equal(await password.evaluate(input => input === document.activeElement), true);
+  await password.fill(wrongPassword);
   assert.equal(await password.getAttribute('type'), 'password');
   await hear('Credential error', () => password.press('Enter'), /口令不正确/);
   assert.match(await page.locator('#portal-login-error').innerText(), /口令不正确/);
