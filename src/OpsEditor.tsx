@@ -9,14 +9,15 @@ const EditorContext = createContext<{
   error: Failure | null; perform: (operation: Operation) => void;
 } | null>(null);
 
-type FieldProps = { name: string; label: ReactNode; full?: boolean; action?: ReactNode };
-type FieldAttributes = { name: string; id: string; 'aria-invalid'?: boolean; 'aria-labelledby'?: string; 'aria-describedby'?: string };
-function EditorField({ name, label, full, action, children }: FieldProps & { children: (attrs: FieldAttributes) => ReactNode }) {
+type FieldProps = { name: string; label: ReactNode; full?: boolean; action?: ReactNode; placeholder?:string };
+type FieldAttributes = { name: string; id: string; placeholder?:string; 'aria-invalid'?: boolean; 'aria-labelledby'?: string; 'aria-describedby'?: string };
+function EditorField({ name, label, full, action, placeholder, children }: FieldProps & { children: (attrs: FieldAttributes) => ReactNode }) {
   const editor = useContext(EditorContext)!;
   const id = useId(), hint = id + '-hint';
   const message = editor.error?.field === name ? editor.error.message : undefined;
   const control = children({
-    name, id, 'aria-invalid': message ? true : undefined,
+    name, id, placeholder:message ? [message, placeholder].filter(Boolean).join(' ') : placeholder,
+    'aria-invalid': message ? true : undefined,
     'aria-labelledby': message ? id + '-label ' + hint : undefined,
     'aria-describedby': message ? hint : undefined,
   });
@@ -26,11 +27,11 @@ function EditorField({ name, label, full, action, children }: FieldProps & { chi
     <small className="ops-field-error" id={hint}>{message}</small>
   </div>;
 }
-export function EditorInput({ label, name, full, action, ...props }: ComponentProps<'input'> & FieldProps) {
-  return <EditorField {...{ label, name, full, action }}>{attrs => <input {...props} {...attrs} />}</EditorField>;
+export function EditorInput({ label, name, full, action, placeholder, ...props }: ComponentProps<'input'> & FieldProps) {
+  return <EditorField {...{ label, name, full, action, placeholder }}>{attrs => <input {...props} {...attrs} />}</EditorField>;
 }
-export function EditorTextArea({ label, name, full, ...props }: ComponentProps<'textarea'> & FieldProps) {
-  return <EditorField {...{ label, name, full }}>{attrs => <textarea {...props} {...attrs} />}</EditorField>;
+export function EditorTextArea({ label, name, full, placeholder, ...props }: ComponentProps<'textarea'> & FieldProps) {
+  return <EditorField {...{ label, name, full, placeholder }}>{attrs => <textarea {...props} {...attrs} />}</EditorField>;
 }
 export function EditorAction({ run, children, ...props }: ComponentProps<'button'> & { run: Operation }) {
   const editor = useContext(EditorContext)!;
