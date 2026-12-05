@@ -93,8 +93,11 @@ async function verify() {
   await wait("q('.ops-table [role=alert]')?.textContent==='测试读取失败'");
   await web("finishOldRead()");
   assert.ok(await web("!q('.redis-inline-value') && q('.ops-table [role=alert]').closest('tr').previousElementSibling.innerText.includes('sample:149')"));
-  await web(`window.boardCount=2;window.boards=()=>Array.from({length:boardCount},(_,i)=>({id:'b'+i,name:'画板样本 '+i,revision:1,count:0,width:1280,height:800,marks:[]}));
-    window.devkitCollab={request:async(m,a,v)=>({data:a==='list'?{version:String(boardCount),items:boards()}:boards().find(b=>b.id===v?.id)})};location.hash='#whiteboard'`);
+  await web(`window.boardCount=2;window.createdBoard=null;window.boards=()=>createdBoard ? [createdBoard] : Array.from({length:boardCount},(_,i)=>({id:'b'+i,name:'画板样本 '+i,revision:1,count:0,width:1280,height:800,marks:[]}));
+    window.devkitCollab={request:async(m,a,v)=>{
+      if(a==='create') { createdBoard={...v,id:'keyboard-board',revision:1,count:0,marks:[]}; boardCount=1; return {data:createdBoard}; }
+      return {data:a==='list'?{version:String(boardCount),items:boards()}:boards().find(b=>b.id===v?.id)};
+    }};location.hash='#whiteboard'`);
   for(const n of [2,80]) {
     await web("boardCount="+n);
     for(const width of [1340,390]) {
@@ -123,6 +126,29 @@ async function verify() {
   await wait("q('.board-index input')?.value==='样本 78' && document.activeElement.dataset.boardId==='b78'");
   await web("document.activeElement.click()");
   console.log('通过搜索 0/1/70/71/100 项、组合键、Redis 2/150 键与画板 2/80 项首末焦点检查。');
+  await web("boardCount=0");
+  await wait("q('.board-drop-start') && !q('.board-library-bar')");
+  for(const width of [1340,390]) {
+    win.setContentSize(width,844);
+    await delay(150);
+    await capture('whiteboard-empty-'+width);
+  }
+  win.setContentSize(320,460);
+  const press = async keyCode => {
+    win.webContents.sendInputEvent({type:'keyDown',keyCode});
+    win.webContents.sendInputEvent({type:'keyUp',keyCode});
+    await delay(80);
+  };
+  await web("q('.board-drop-start').focus()");
+  await press('Tab');
+  await wait("document.activeElement.matches('input[aria-label=新画板名称]')");
+  await win.webContents.insertText('键盘建板');
+  await press('Tab');
+  await wait("document.activeElement.matches('.board-blank-options summary')");
+  await press('Space'); await press('Tab'); await press('Tab');
+  await wait("document.activeElement.matches('.board-blank-options button')");
+  await press('Space');
+  await wait("q('.board-name h2')?.textContent==='键盘建板' && document.activeElement===q('.board-name h2')");
   await web("location.hash=''");
   const nav = require('./navigation-helpers.cjs')(win);
   win.setContentSize(1340,844);
@@ -180,7 +206,7 @@ async function verify() {
   await wait(search+".querySelectorAll('[role=option]').length===100");
   const hit=await web(search+".querySelector('.command-result').getBoundingClientRect().height");
   assert.ok(hit>=44, '粗指针结果行高度 '+hit);
-  await web("boardCount=0;fixture.board(false)");
+  await web("createdBoard=null;boardCount=0;fixture.board(false)");
   await wait("document.querySelector('body>main .board-waiting')");
   assert.equal(await web("document.querySelectorAll('body>main .board-create').length"),0);
   await web("fixture.board(true)");

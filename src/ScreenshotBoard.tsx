@@ -80,13 +80,16 @@ export function ScreenshotBoard({ active, edit }: PageProps) {
         index?.querySelector('button') || library.current?.querySelector('input');
     } else if (goToTitle.current === selected || (previousSelection.current && !list.value?.some(b => b.id === previousSelection.current))) {
       target = root.current?.querySelector('.board-name h2, .board-create .file-pick-button, .board-waiting');
-      goToTitle.current = '';
     }
     previousSelection.current = selected;
     if (!target) return;
-    const frame = requestAnimationFrame(() => { target.focus({preventScroll:true}); target.scrollIntoView({block:'nearest'}); });
+    const frame = requestAnimationFrame(() => {
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:'nearest'});
+      if (!libraryOpen && goToTitle.current === selected) goToTitle.current = '';
+    });
     return () => cancelAnimationFrame(frame);
-  }, [active, selected, libraryOpen, narrow]);
+  }, [active, selected, resource, libraryOpen, narrow]);
   function create(file?: File) {
     if (!edit) return;
     void op.run(async () => {

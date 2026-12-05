@@ -11,6 +11,8 @@
 | 桌面 1340 × 800 | [打开原图](redis-before-1340.png) | [打开原图](redis-after-1340.png) |
 | 窄屏 390 × 800 | [打开原图（旧基线高 740）](redis-before-390.png) | [打开原图](redis-after-390.png) |
 
+空画板库优先显示截图入口。纯键盘在 320 × 460 的短视口中可填写名称、展开规格、创建空白画板，随后焦点进入新画板标题。[原窄屏](../evidence-3.1.5/whiteboard-empty.png) · [现窄屏](whiteboard-empty-390.png) · [现桌面](whiteboard-empty-1340.png)
+
 ## 窄屏标题对照
 
 在 390 × 844 窗口中，两个完整工具名都从三行缩到两行，新建同类任务和收藏移到「操作」。
