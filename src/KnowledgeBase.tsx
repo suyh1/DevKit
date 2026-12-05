@@ -178,6 +178,7 @@ function DocumentLibrary({ active, portal = false, canEdit = !portal, visitor = 
   );
   useCardLight(grid, active && !!pages && !initial, '[data-resource-card]');
   useEffect(() => {
+    setBrowsing(false);
     if ((seedQuery !== undefined || seedFolder !== undefined || selectedHere.current !== id) && !token) {
       setQuery(seedQuery ?? '');
       setFolder(seedFolder ?? null);

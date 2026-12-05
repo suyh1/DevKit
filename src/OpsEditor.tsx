@@ -42,6 +42,7 @@ export function OpsEditor({ title, draft, close, wide, save, saveLabel, fieldFor
   fieldForError?: (message: string) => string | undefined; children: ReactNode;
 }) {
   const [error, setError] = useState<Failure | null>(null);
+  const [announced, setAnnounced] = useState<Failure | null>(null);
   const [pending, setPending] = useState<'save' | 'action' | null>(null);
   const locked = useRef(false);
   const summary = useRef<HTMLParagraphElement>(null);
@@ -50,10 +51,13 @@ export function OpsEditor({ title, draft, close, wide, save, saveLabel, fieldFor
     const form = summary.current?.closest('form');
     const field = error.field && form?.elements.namedItem(error.field);
     const target = field instanceof HTMLElement ? field : summary.current;
+    let announce: ReturnType<typeof setTimeout> | undefined;
     const frame = requestAnimationFrame(() => {
       if (target?.isConnected && target !== document.activeElement) target.focus();
+      // Focus changes can interrupt a live message in the same accessibility update.
+      if (field) announce = setTimeout(() => setAnnounced(error), 200);
     });
-    return () => cancelAnimationFrame(frame);
+    return () => { cancelAnimationFrame(frame); clearTimeout(announce); };
   }, [error]);
 
   async function perform(operation: Operation, kind: 'save' | 'action') {
@@ -82,7 +86,7 @@ export function OpsEditor({ title, draft, close, wide, save, saveLabel, fieldFor
   return <Modal title={title} draft={draft} close={close} closeLabel="关闭" wide={wide} busy={!!pending}>
     <EditorContext.Provider value={{ error, perform: operation => void perform(operation, 'action') }}>
       <ModalForm aria-label={title} onSubmit={submit} noValidate onChange={() => setError(null)} footer={<footer className="pc-form-footer ops-editor-footer">
-        <p ref={summary} role="alert" aria-atomic="true" tabIndex={-1} className="ops-field-error">{error?.message}</p>
+        <p ref={summary} role="alert" aria-atomic="true" tabIndex={-1} className="ops-field-error">{(!error?.field || announced === error) && error?.message}</p>
         <ModalCancel /><MotionButton type="submit" className="run-button" busy={!!pending}>{pending === 'save' ? '正在保存…' : saveLabel}</MotionButton>
       </footer>}>{children}</ModalForm>
     </EditorContext.Provider>

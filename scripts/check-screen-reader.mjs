@@ -54,6 +54,12 @@ try {
     console.error(label, 'missing speech', JSON.stringify([...phrases]));
   }
 
+  async function settleFocus(control) {
+    // Let the reader finish the preceding field or dialog announcement before the next action.
+    await reader.capture(async () => { await control.focus(); await delay(700); }, { capture: true, timeout:10000 });
+    assert.equal(await control.evaluate(node => node === document.activeElement), true);
+  }
+
   const visitor = page.locator('#visitor-login-name');
   const password = page.locator('#visitor-login-password');
   await hear('Visitor name', () => visitor.focus(), /访客名称/);
@@ -74,10 +80,12 @@ try {
   const input = task.getByRole('textbox', { name: '输入内容' });
   const run = task.getByRole('button', { name: '整理 JSON', exact: true });
   await input.fill('invalid json token');
-  await hear('JSON error', () => run.click(), /处理失败|本次处理失败/);
+  await settleFocus(run);
+  await hear('JSON error', () => run.press('Enter'), /处理失败|本次处理失败/);
   await page.locator('.task-error:visible').waitFor();
   await input.fill('{"reader":true}');
-  await hear('JSON success', () => run.click(), /已完成/);
+  await settleFocus(run);
+  await hear('JSON success', () => run.press('Enter'), /已完成/);
   await page.locator('.status-success:visible').waitFor();
   // Keep the host offline while exercising the same modal and focus paths as desktop IPC.
   await page.addInitScript(() => {
@@ -96,8 +104,13 @@ try {
     await page.getByRole('button', { name: opener, exact: true }).click();
     const dialog = page.locator('.pc-dialog[open]');
     const submit = dialog.locator('button[type=submit]');
-    await submit.focus();
-    await hear(opener + '必填项', () => submit.press('Enter'), new RegExp(fieldMessage));
+    await settleFocus(submit);
+    await hear(opener + '必填项', async () => {
+      await submit.press('Enter');
+      const invalid = dialog.locator('[aria-invalid=true]');
+      assert.equal(await invalid.getAttribute('name'), 'name');
+      assert.ok((await invalid.ariaSnapshot()).includes(fieldMessage));
+    }, new RegExp(fieldMessage));
     await dialog.locator('[name=name]').fill('读屏样本');
     for (const [name, value] of Object.entries(required)) await dialog.locator('[name=' + name + ']').fill(value);
     await hear(opener + '服务失败', () => submit.click(), /暂时无法保存/);
