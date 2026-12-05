@@ -275,6 +275,8 @@ module.exports = async function knowledgeSmoke(desktop, portal, wait, output) {
       JSON.stringify(label) +
       ')';
     await run('location.hash=' + JSON.stringify(stored[0].glossaryHash));
+    await wait(wc, '!!document.querySelector(".kb-document-actions")');
+    await run("document.querySelector('.kb-document-actions:not([open]) > summary')?.click()");
     await wait(wc, '!!(' + button('编辑文档') + ')');
     await run('(' + button('编辑文档') + ').click()');
     await wait(wc, '!!document.querySelector(".kb-source-pane .cm-content")');

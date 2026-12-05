@@ -10,14 +10,18 @@ const EditorContext = createContext<{
 } | null>(null);
 
 type FieldProps = { name: string; label: ReactNode; full?: boolean; action?: ReactNode };
-type FieldAttributes = { name: string; id: string; 'aria-invalid'?: boolean; 'aria-describedby'?: string };
+type FieldAttributes = { name: string; id: string; 'aria-invalid'?: boolean; 'aria-labelledby'?: string; 'aria-describedby'?: string };
 function EditorField({ name, label, full, action, children }: FieldProps & { children: (attrs: FieldAttributes) => ReactNode }) {
   const editor = useContext(EditorContext)!;
   const id = useId(), hint = id + '-hint';
   const message = editor.error?.field === name ? editor.error.message : undefined;
-  const control = children({ name, id, 'aria-invalid': message ? true : undefined, 'aria-describedby': message ? hint : undefined });
+  const control = children({
+    name, id, 'aria-invalid': message ? true : undefined,
+    'aria-labelledby': message ? id + '-label ' + hint : undefined,
+    'aria-describedby': message ? hint : undefined,
+  });
   return <div className={full ? 'ops-field full' : 'ops-field'}>
-    <label htmlFor={id}>{label}</label>
+    <label id={id + '-label'} htmlFor={id}>{label}</label>
     {action ? <div className="ops-row-actions">{control}{action}</div> : control}
     <small className="ops-field-error" id={hint}>{message}</small>
   </div>;
