@@ -94,7 +94,8 @@ try {
     await page.getByRole('button', { name: opener, exact: true }).click();
     const dialog = page.locator('.pc-dialog[open]');
     const submit = dialog.locator('button[type=submit]');
-    await hear(opener + '必填项', () => submit.click(), new RegExp(fieldMessage));
+    await submit.focus();
+    await hear(opener + '必填项', () => submit.press('Enter'), new RegExp(fieldMessage));
     await dialog.locator('[name=name]').fill('读屏样本');
     for (const [name, value] of Object.entries(required)) await dialog.locator('[name=' + name + ']').fill(value);
     await hear(opener + '服务失败', () => submit.click(), /暂时无法保存/);

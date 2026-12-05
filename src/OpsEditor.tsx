@@ -14,7 +14,7 @@ function useField(name: string) {
   const message = editor.error?.field === name ? editor.error.message : undefined;
   return {
     attributes: { name, 'aria-invalid': message ? true : undefined, 'aria-describedby': message ? editor.errorId : undefined },
-    hint: message && <small className="ops-field-error" id={editor.errorId}>{message}</small>,
+    hint: <small className="ops-field-error" aria-live="assertive" aria-atomic="true" id={message ? editor.errorId : undefined}>{message}</small>,
   };
 }
 export function EditorInput({ name, ...props }: ComponentProps<'input'> & { name: string }) {
