@@ -1,0 +1,40 @@
+name: Shared workspace live services
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  connections:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: devkit
+          POSTGRES_PASSWORD: devkit-ci-local
+          POSTGRES_DB: devkit
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 30
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
+          MYSQL_USER: devkit
+          MYSQL_PASSWORD: devkit-ci-local
+          MYSQL_DATABASE: devkit
+        ports: ['3306:3306']
+        options: --health-cmd "mysqladmin ping -h 127.0.0.1" --health-interval 3s --health-timeout 3s --health-retries 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: sudo apt-get update -qq && sudo apt-get install -y mysql-client postgresql-client
+      - run: docker pull nginx:stable-alpine
+      - run: node --test server/shared-services-live.check.mjs
+        env:
+          DEVKIT_LIVE_SERVICES: '1'
+          DEVKIT_DB_TEST_PASSWORD: devkit-ci-local
