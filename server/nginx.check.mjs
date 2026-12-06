@@ -311,7 +311,7 @@ async function unusedPort() {
 test('real nginx: isolated prefix, syntax test, start, HTTP response, reload and graceful stop', { skip: !process.env.DEVKIT_NGINX_TEST_EXECUTABLE, timeout: 45000 }, async () => {
   const dir = await realpath(await mkdtemp(path.join(tmpdir(), 'devkit-nginx-real-')));
   const executable = process.env.DEVKIT_NGINX_TEST_EXECUTABLE, main = path.join(dir, 'nginx.conf'), port = await unusedPort();
-  const original = `worker_processes 1;\npid logs/real.pid;\nerror_log logs/error.log;\nevents { worker_connections 32; }\nhttp { access_log off; server { listen 127.0.0.1:${port}; location / { return 200 "before"; } } }\n`;
+  const original = `worker_processes 1;\npid logs/real.pid;\nerror_log logs/error.log;\nevents { worker_connections 32; }\nhttp { client_body_temp_path temp/body; access_log off; server { listen 127.0.0.1:${port}; location / { return 200 "before"; } } }\n`;
   await writeFile(main, original);
   const manager = await createNginxManager(path.join(dir, 'configs'));
   let id;
@@ -320,7 +320,7 @@ test('real nginx: isolated prefix, syntax test, start, HTTP response, reload and
     const state = await manager.request('upsert', { revision: 0, instance: { name: 'real', main, prefix: dir, files: [], executable, platform: process.platform } }); id = state.instances[0].id;
     const checked = await manager.request('command', { id, command: 'test' }); assert.equal(checked.ok, true, JSON.stringify(checked));
     assert.ok(checked.createdDirectories.includes(path.join(dir, 'logs')));
-    assert.ok((await readdir(dir)).includes('temp') || (await readdir(dir)).includes('client_body_temp'));
+    assert.ok((await readdir(path.join(dir, 'temp'))).includes('body'));
     const start = await manager.request('command', { id, command: 'start' }); assert.equal(start.ok, true, JSON.stringify(start));
     assert.equal(await (await fetch(`http://127.0.0.1:${port}/`)).text(), 'before');
     const doc = (await manager.request('documents', { id })).files[0];

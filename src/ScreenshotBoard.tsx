@@ -175,6 +175,10 @@ export function ScreenshotBoard({ active, edit }: PageProps) {
           </button>
         </div>
       )}
+      {(op.message || list.error) && <div role="status" className="board-feedback">
+        {list.error || op.message}
+        {list.error && <button className="secondary-button" onClick={() => void list.refresh()}>重新读取画板</button>}
+      </div>}
       {((!selected && edit) || libraryOpen) && (
         <OptionalPanel open={libraryOpen && narrow} title="画板列表" close={() => setLibraryOpen(false)}><aside ref={library} id="board-library-panel" className="board-library" onKeyDown={event => {
           if (libraryOpen && !narrow && event.key === 'Escape') { setLibraryOpen(false); libraryButton.current?.focus(); }
@@ -210,10 +214,6 @@ export function ScreenshotBoard({ active, edit }: PageProps) {
           {edit && (selected ? <details className="board-add"><summary>新建画板</summary>{creation}</details> : creation)}
         </aside></OptionalPanel>
       )}
-      {(op.message || list.error) && <div role="status" className="board-feedback">
-        {op.message || list.error}
-        {list.error && <button className="secondary-button" onClick={() => void list.refresh()}>重新读取画板</button>}
-      </div>}
       {selected ? (
         <BoardEditor key={selected} name={list.value?.find(b => b.id === selected)?.name} id={selected} active={active} edit={edit} refreshList={list.refresh} />
       ) : !edit && !list.error && (
@@ -394,7 +394,9 @@ function BoardEditor({ id, name, active, edit, refreshList }: PageProps & { id: 
           </button>
         </div>
       </div>
-      {(op.message || live.error || imageError) && <p role="status">{op.message || live.error || imageError}</p>}
+      {(op.message || live.error || imageError) && <p role="status">{live.error || imageError || op.message}
+        {live.error && <button className="secondary-button" onClick={() => void live.refresh()}>重新读取画板内容</button>}
+      </p>}
       {board && board.marks.length > 0 && <label className="board-record-picker">标注记录 · {board.marks.length}
         <select value={board.marks.some(mark => mark.id === selectedMark) ? selectedMark : ''}
           onChange={e => setSelectedMark(e.target.value)}>

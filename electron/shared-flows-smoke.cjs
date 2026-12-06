@@ -8,7 +8,7 @@ const { BrowserWindow } = require('electron');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const createControls = {
   projects:'添加项目', knowledge:'新建文档', 'dev-docs':'新建文档', 'project-todos':'新建清单',
-  http:'新建API项目', mock:'创建第一个接口', nginx:'添加实例', jar:'添加服务', monitor:'添加监控',
+  http:'新建API项目', mock:'创建第一个接口', relay:'新建规则', nginx:'添加实例', jar:'添加服务', monitor:'添加监控',
   'lan-hosts':'添加主机', 'db-workbench':'新增连接', containers:'登记 Compose', 'cron-jobs':'新建定时任务',
   'env-vault':'新建配置集', runbooks:'新建手册模板', 'audit-release':'新建发布单', 'net-diag':'新建 Hosts 方案',
 };
@@ -135,9 +135,10 @@ module.exports = async function sharedFlows(desktop, output) {
             assert.ok(info.fits, visitor.name + '/' + id + '/' + width);
             const control = createControls[id];
             if (control) {
-              const find = `[...document.querySelectorAll(${JSON.stringify(scope + ' button')})].find(b => b.checkVisibility() && !b.disabled && [b.textContent.trim(),b.getAttribute('aria-label'),b.title].includes(${JSON.stringify(control)}))`;
+              const find = `[...document.querySelectorAll(${JSON.stringify(scope + ' button')})].find(b => b.checkVisibility() && !b.disabled && [b.innerText.trim(), b.textContent.trim(), b.getAttribute('aria-label'),b.title].includes(${JSON.stringify(control)}))`;
               if (visitor.name === 'reader') assert.ok(!await js('Boolean(' + find + ')'), 'read-only action: ' + id);
-              else if (await js('Boolean(' + find + ')')) {
+              else {
+                await wait(win,find);
                 await js(find + '.click()');
                 await wait(win, `document.querySelector('dialog[open]') || document.querySelector(${JSON.stringify(scope + ' input:not([readonly]), ' + scope + ' textarea:not([readonly])')})`);
               }
