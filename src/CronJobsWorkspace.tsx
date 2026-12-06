@@ -58,6 +58,12 @@ export default function CronJobsWorkspace({ active, canEdit = true, canControl =
     setNotice('定时任务已保存。');
   }
 
+  async function showSnippets(id: string) {
+    setError('');
+    try { setSnippets(await opsRequest<Record<string, string>>('cron-jobs', 'snippet', { id })); }
+    catch (failure) { setError((failure as Error).message); }
+  }
+
   async function toggleJob(id: string) {
     setBusy(true); setError('');
     try {
@@ -131,7 +137,7 @@ export default function CronJobsWorkspace({ active, canEdit = true, canControl =
                         <div className="ops-row-actions">
                           {canControl && <button className="text-button" disabled={busy} onClick={() => void toggleJob(job.id)}><Power size={13} />{job.enabled ? '暂停' : '启用'}</button>}
                           {canControl && <button className="text-button" disabled={busy || job.running} aria-label={'立即执行「' + job.name + '」'} onClick={() => void runNow(job.id)}><Play size={13} />立即执行</button>}
-                          <button className="text-button" title="导出 Linux、Windows 或 macOS 的系统定时片段" onClick={() => void opsRequest<Record<string, string>>('cron-jobs', 'snippet', { id: job.id }).then(setSnippets)}><Code2 size={13} />系统片段</button>
+                          <button className="text-button" title="导出 Linux、Windows 或 macOS 的系统定时片段" onClick={() => void showSnippets(job.id)}><Code2 size={13} />系统片段</button>
                           {canEdit && <button className="text-button" onClick={() => { setEditing({ ...job }); setPreviewRuns([]); }}>编辑</button>}
                           {canEdit && <button className="text-button" onClick={() => void removeItem(job)}><Trash2 size={13} />移除定时任务</button>}
                         </div>
@@ -141,7 +147,7 @@ export default function CronJobsWorkspace({ active, canEdit = true, canControl =
                 </tbody>
               </table>
             </div>
-          ) : <div className="ops-empty">暂无定时任务。选择「新建定时任务」设置执行计划。</div>}
+          ) : <div className="ops-empty">{canEdit ? '暂无定时任务。选择「新建定时任务」设置执行计划。' : '当前没有可查看的定时任务。'}</div>}
         </div>
       ) : (
         <div className="ops-card">

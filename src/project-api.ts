@@ -1,6 +1,6 @@
 import type { ProjectState } from "../shared/projects.mjs";
 import type { SharingServices } from '../shared/sharing.mjs';
-import { remoteAccess } from './workspace-remote';
+import { fetchSharedHost, remoteAccess } from './workspace-remote';
 
 export type ProjectAction =
   | "session"
@@ -112,7 +112,7 @@ export async function projectRequest<T>(
   const route = routes[action];
   if (!route) throw new Error("此操作仅可在主机桌面端进行。");
   const requestAccess = remoteAccess();
-  const response = await fetch(`/api/${['session', 'login', 'logout'].includes(action) ? 'sharing' : 'projects'}/${route[0]}`, {
+  const response = await fetchSharedHost(`/api/${['session', 'login', 'logout'].includes(action) ? 'sharing' : 'projects'}/${route[0]}`, {
     method: route[1],
     credentials: "same-origin",
     headers:

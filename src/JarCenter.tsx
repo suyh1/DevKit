@@ -376,7 +376,7 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
     {desktop && state && <LegacySshImport module="jar" groups={state.groups} disabled={busy} refresh={() => void task(refresh)} />}
     <div className="jar-summary" ref={summary}><strong>{state?.instances.length || 0}</strong> 个应用<span>运行中 {statuses.filter(item => item.state === 'running').length}</span><span>已退出 {statuses.filter(item => item.state === 'exited').length}</span><small>{auto ? `状态每 ${statusSeconds} 秒刷新` : '自动刷新已关闭'} · CPU 为采样间隔占用，可超过 100%</small></div>
     {!state && available && !error && <Skeleton kind="list" label="正在读取服务列表…" />}
-    {state && !state.instances.length && <div className="jar-empty"><ServerCog size={35} /><h2>添加第一个应用服务</h2><p>选择主机和启动方式，登记服务后即可启动并查看状态。</p><button className="secondary-button" disabled={!write} onClick={() => setForm('new')}><Plus size={15} />登记服务</button></div>}
+    {state && !state.instances.length && <div className="jar-empty"><ServerCog size={35} /><h2>{write ? '添加第一个应用服务' : '暂无已共享的应用服务'}</h2>{write && <><p>选择主机和启动方式，登记服务后即可查看状态。</p><button className="secondary-button" onClick={() => setForm('new')}><Plus size={15} />登记服务</button></>}</div>}
     {!!state?.instances.length && !filtered.length && <p className="jar-help">没有匹配的服务。</p>}
     <ResultPager label="服务列表分页" page={page} pages={pages} onPage={next => {
       setPage(next);

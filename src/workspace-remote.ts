@@ -15,9 +15,18 @@ export const canOperateJar = () => !access || !!(access.services?.jar.enabled &&
 export const canReadWorkspaceLogs = (module: 'jar' | 'nginx') => !access || !!(access.services?.logs.enabled && access.services.logs[module]);
 export const canOperateNginx = () => !access || (access.services ? access.services.nginx.enabled && access.services.nginx.control : access.role !== 'viewer' && access.nginxControl === true);
 export const canSendHttp = () => !access || (access.services ? access.services.http.enabled && access.services.http.send : access.role !== 'viewer');
+export async function fetchSharedHost(path: string, options: RequestInit) {
+  try {
+    return await fetch(path, { ...options, credentials: 'same-origin' });
+  } catch (failure) {
+    if (options.signal?.aborted || !(failure instanceof TypeError)) throw failure;
+    throw new Error('与共享主机的连接已中断。请检查连接后重试。', { cause: failure });
+  }
+}
+
 export async function remoteResponse(path: string, options: RequestInit) {
   const requestAccess = access;
-  const response = await fetch(path, { ...options, credentials: 'same-origin' });
+  const response = await fetchSharedHost(path, options);
   if (response.status === 401 && requestAccess === access) window.dispatchEvent(new Event('devkit:session-required'));
   if (!response.ok) {
     const result = await response.json().catch(() => ({}));

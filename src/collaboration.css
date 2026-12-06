@@ -748,6 +748,7 @@
 .mock-empty {
   min-height: 320px;
 }
+.board-feedback { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .board-layout {
   display: grid;
   gap: 12px;

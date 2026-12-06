@@ -22,6 +22,8 @@ export default function ContainersWorkspace({ active, canEdit = true, canControl
   const [selectedId, setSelectedId] = useState('');
   const [composePath, setComposePath] = useState('');
   const [composeText, setComposeText] = useState('');
+  const [readAttempt, setReadAttempt] = useState(0);
+  const [readError, setReadError] = useState('');
   const [output, setOutput] = useState('');
   const [logText, setLogText] = useState('');
   const [logTarget, setLogTarget] = useState('');
@@ -48,14 +50,15 @@ export default function ContainersWorkspace({ active, canEdit = true, canControl
   useEffect(() => { if (active) void load(); }, [active, load]);
 
   useEffect(() => {
+    setReadError('');
     if (!selectedId) { setComposePath(''); setComposeText(''); return; }
     let current = true;
     setComposeText(''); setComposePath('');
     void opsRequest<{ path: string; content: string }>('containers', 'read-compose', { id: selectedId })
       .then(res => { if (current) { setComposePath(res.path); setComposeText(res.content); } })
-      .catch(e => { if (current) setError((e as Error).message); });
+      .catch(e => { if (current) setReadError((e as Error).message); });
     return () => { current = false; };
-  }, [selectedId]);
+  }, [selectedId, readAttempt]);
 
   async function saveCompose() {
     if (!selectedId) return;
@@ -95,6 +98,15 @@ export default function ContainersWorkspace({ active, canEdit = true, canControl
       const res = await opsRequest<{ text: string }>('containers', 'logs', { containerId, tail: 150 });
       setLogText(res.text || '(无日志输出)');
     } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function removeProject(id: string) {
+    setBusy(true); setError('');
+    try {
+      const result = await opsRequest<{ projects: ComposeProject[] }>('containers', 'remove-project', { id });
+      setProjects(result.projects); setSelectedId(result.projects[0]?.id ?? '');
+    } catch (failure) { setError((failure as Error).message); }
     finally { setBusy(false); }
   }
 
@@ -158,7 +170,7 @@ export default function ContainersWorkspace({ active, canEdit = true, canControl
           </aside>
           <div className="ops-card">
             {directory.back}
-            {!currentProject ? <div className="ops-empty">选择左侧 Compose 项目查看或编辑编排文件。</div> : (
+            {!currentProject ? <div className="ops-empty">{canEdit ? '登记项目后，可在这里查看、编辑和备份编排文件。' : '主机登记项目后，可在这里查看编排文件。'}</div> : (
               <>
                 <div className="ops-toolbar">
                   <div><strong>{currentProject.name}</strong> <small style={{ color: 'var(--muted)' }}>{composePath}</small></div>
@@ -172,12 +184,15 @@ export default function ContainersWorkspace({ active, canEdit = true, canControl
                         <button className="secondary-button" disabled={busy} onClick={() => void runCompose('down')}><Square size={14} />停止栈</button>
                       </>
                     )}
-                    {canEdit && <button className="text-button" onClick={() => void opsRequest<{ projects: ComposeProject[] }>('containers', 'remove-project', { id: currentProject.id }).then((r) => { setProjects(r.projects); setSelectedId(r.projects[0]?.id || ''); })}><Trash2 size={14} />移除登记</button>}
+                    {canEdit && <button className="text-button" disabled={busy} onClick={() => void removeProject(currentProject.id)}><Trash2 size={14} />移除登记</button>}
                   </div>
                 </div>
+                {readError && <div className="ops-banner-note" role="alert" data-tone="error">
+                  {readError}<button className="secondary-button" onClick={() => setReadAttempt(attempt => attempt + 1)}>重新读取编排文件</button>
+                </div>}
                 <label className="ops-field">
                   Compose YAML 内容
-                  <textarea style={{ minHeight: 280 }} readOnly={!canEdit} value={composeText} onChange={(e) => setComposeText(e.target.value)} />
+                  <textarea style={{ minHeight: 280 }} readOnly={!canEdit || !composePath} value={composeText} onChange={(e) => setComposeText(e.target.value)} />
                 </label>
                 {output && <pre className="ops-pre">{output}</pre>}
               </>

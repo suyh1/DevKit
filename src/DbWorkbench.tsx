@@ -216,7 +216,7 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
                 </button>
               ))}
             </div>
-          ) : <div className="ops-empty">{filter.trim() ? <>没有匹配的连接档案。<button type="button" className="text-button" onClick={() => setFilter('')}>清除筛选</button></> : '暂无连接档案。选择「新增连接」保存第一个连接。'}</div>}
+          ) : <div className="ops-empty">{filter.trim() ? <>没有匹配的连接档案。<button type="button" className="text-button" onClick={() => setFilter('')}>清除筛选</button></> : canEdit ? '暂无连接档案。选择「新增连接」保存第一个连接。' : '当前没有可查看的数据库连接。'}</div>}
 
           {savedQueries.length > 0 && (
             <>
@@ -244,7 +244,7 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
 
         <div className="ops-card">
             {directory.back}
-          {!current ? <div className="ops-empty">请在左侧选择一个数据库连接档案。</div> : (
+          {!current ? <div className="ops-empty">{canEdit ? '保存连接档案后，可在这里检查连接信息。' : '主机添加数据库连接后，可在这里查看连接信息。'}</div> : (
             <>
               <div className="ops-toolbar">
                 <div>

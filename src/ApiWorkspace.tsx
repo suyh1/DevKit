@@ -537,7 +537,7 @@ export default function ApiWorkspace({
                 })}
                 {!visible.length && (
                   <p className="api-empty-note">
-                    {query ? "没有匹配的接口。" : unsaved ? "当前有未保存草稿，请在右侧继续编辑。" : "点击 + 添加第一个接口。"}
+                    {query ? "没有匹配的接口。" : unsaved ? "当前有未保存草稿，请在右侧继续编辑。" : canManage ? "点击 + 添加第一个接口。" : "此项目尚未发布接口。"}
                   </p>
                 )}
                 <div className="api-sidebar-actions">

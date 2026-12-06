@@ -1,10 +1,11 @@
 import electron from 'electron';
 import { spawn } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { root, prepareDesktop } from './desktop-files.mjs';
 
-const staging = process.argv.includes('--packaged') ? path.join(root, 'artifacts', 'desktop-runtime', `DevKit-${process.platform}-${process.arch}`, 'resources', 'app.asar') : (await prepareDesktop(process.platform, process.arch)).staging;
-const environment = { ...process.env, DEVKIT_TEST_APP: staging, DEVKIT_TEST_OUTPUT: path.join(root, 'artifacts', 'electron-smoke') };
+const environment = { ...process.env, DEVKIT_TEST_OUTPUT: path.join(root, 'artifacts', 'electron-smoke') };
 environment.DEVKIT_TEST_ANALYSIS_ONLY = process.argv.includes('--analysis-only') ? '1' : '';
 environment.DEVKIT_TEST_BASIC_TOOLS_ONLY = process.argv.includes('--basic-tools-only') ? '1' : '';
 environment.DEVKIT_TEST_DEV_DOCS_ONLY = process.argv.includes('--dev-docs-only') ? '1' : '';
@@ -25,11 +26,22 @@ environment.DEVKIT_TEST_FEATURES_ONLY = process.argv.includes('--features-only')
 environment.DEVKIT_TEST_NGINX_ONLY = process.argv.includes('--nginx-only') ? '1' : '';
 environment.DEVKIT_TEST_VNC_ONLY = process.argv.includes('--vnc-only') ? '1' : '';
 environment.DEVKIT_TEST_WORKSPACE_PAGES_ONLY = process.argv.includes('--workspace-pages-only') ? '1' : '';
+environment.DEVKIT_TEST_SHARED_FLOWS_ONLY = process.argv.includes('--shared-flows-only') ? '1' : '';
 environment.DEVKIT_TEST_INVENTORY_ONLY = process.argv.includes('--inventory-only') ? '1' : '';
 environment.DEVKIT_TEST_JAR_ONLY = process.argv.includes('--jar-only') ? '1' : '';
 environment.DEVKIT_TEST_MONITOR_ONLY = process.argv.includes('--monitor-only') ? '1' : '';
 environment.DEVKIT_TEST_LOGS_ONLY = process.argv.includes('--logs-only') ? '1' : '';
 delete environment.ELECTRON_RUN_AS_NODE;
-const child = spawn(electron, [path.join(root, 'electron', 'smoke.check.cjs')], { stdio: 'inherit', windowsHide: true, env: environment });
-child.on('error', error => { console.error(error); process.exitCode = 1; });
-child.on('exit', code => { process.exitCode = code ?? 1; });
+const stageRoot = process.argv.includes('--packaged') ? null : await mkdtemp(path.join(tmpdir(), 'devkit-smoke-'));
+try {
+  environment.DEVKIT_TEST_APP = stageRoot
+    ? (await prepareDesktop(process.platform, process.arch, stageRoot)).staging
+    : path.join(root, 'artifacts', 'desktop-runtime', `DevKit-${process.platform}-${process.arch}`, 'resources', 'app.asar');
+  const child = spawn(electron, [path.join(root, 'electron', 'smoke.check.cjs')], {stdio:'inherit', windowsHide:true, env:environment});
+  process.exitCode = await new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', code => resolve(code ?? 1));
+  });
+} finally {
+  if (stageRoot) await rm(stageRoot, {recursive:true, force:true, maxRetries:3});
+}

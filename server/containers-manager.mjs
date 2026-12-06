@@ -131,7 +131,10 @@ export async function createContainersManager(directory) {
         if (content.length > 2_000_000) throw fail('Compose 文件超过 2 MB 限制。');
         const target = await resolveComposeFile(project);
         await mkdir(path.dirname(target), { recursive: true });
-        const previous = await readFile(target, 'utf8').catch(() => '');
+        const previous = await readFile(target, 'utf8').catch(err => {
+          if (err.code === 'ENOENT') return '';
+          throw err;
+        });
         if (previous) {
           await atomicFile(path.join(folder, `${project.id}.bak.yml`), previous);
         }

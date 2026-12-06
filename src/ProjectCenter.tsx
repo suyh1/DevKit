@@ -180,7 +180,7 @@ export default function ProjectCenter({
     (session?.services
       ? session.services.projects.enabled && session.services.projects.probe
       : session?.role === "editor");
-  const canEdit = session?.role !== "viewer",
+  const canEdit = session?.role === "owner" || (session?.services ? session.services.projects.edit : session?.role === "editor"),
     owner = session?.role === "owner";
   const [variableFocus, setVariableFocus] = useState<string | null>(null);
   const profile =
@@ -409,7 +409,7 @@ export default function ProjectCenter({
       </MotionButton>
     </div>
   );
-  if (!session && !error) return <section ref={stage} className="project-center"><Skeleton kind="projects" /></section>;
+  if (!session) return <section ref={stage} className="project-center">{error ? errorBox : <Skeleton kind="projects" />}</section>;
   if (!session?.authenticated)
     return (
       <section className="project-center pc-login">
@@ -449,7 +449,7 @@ export default function ProjectCenter({
     return (
       <section ref={stage} className="project-center">
         {errorBox}
-        {error ? <p>项目中心暂不可用，请处理上面的配置目录问题后重新启动。其他工具仍可使用。</p> : <Skeleton kind="projects" />}
+        {error ? <p>项目数据暂不可用。恢复连接或处理上面的错误后，选择「刷新共享数据」。</p> : <Skeleton kind="projects" />}
 
       </section>
     );
@@ -835,12 +835,12 @@ export default function ProjectCenter({
             <div className="pc-empty">
               <FolderKanban size={34} />
               <h3>
-                {profile.projects.length ? "没有匹配的项目" : "添加第一个项目入口"}
+                {profile.projects.length ? "没有匹配的项目" : canEdit ? "添加第一个项目入口" : "当前档案没有项目入口"}
               </h3>
               <p>
                 {profile.projects.length
                   ? "试试其他关键词或清除分组、状态筛选。"
-                  : "在当前档案添加项目。各档案独立保存，地址可引用 {{host}} 等变量。"}
+                  : canEdit ? "在当前档案添加项目。各档案独立保存，地址可引用 {{host}} 等变量。" : "可切换档案，查看其他已共享的项目。"}
               </p>
               {profile.projects.length > 0 && (
                 <button

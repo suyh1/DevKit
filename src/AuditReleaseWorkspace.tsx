@@ -1,5 +1,5 @@
 import { useDirectoryDetail } from './useDirectoryDetail';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ClipboardCheck, Plus, RefreshCw, Search, ShieldAlert, Trash2 } from 'lucide-react';
 import SegmentedControl from './SegmentedControl';
 import { MotionButton } from './Motion';
@@ -36,21 +36,36 @@ export default function AuditReleaseWorkspace({ active, canEdit = true }: { acti
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  const requestVersion = useRef(0);
   const load = useCallback(async (query = '') => {
+    const version = ++requestVersion.current;
     setLoading(true);
     try {
       const data = await opsRequest<{ releases: ReleaseTicket[]; audit: AuditEntry[] }>('audit-release', 'get', { query });
+      if (version !== requestVersion.current) return;
       setReleases(data.releases);
       setAudit(data.audit);
       setSelectedId((prev) => (prev && data.releases.some((r) => r.id === prev) ? prev : data.releases[0]?.id || ''));
       setError('');
-    } catch (e) { setError((e as Error).message); }
-    finally { setLoading(false); }
+    } catch (e) { if (version === requestVersion.current) setError((e as Error).message); }
+    finally { if (version === requestVersion.current) setLoading(false); }
   }, []);
 
-  useEffect(() => { if (active) void load(auditQuery); }, [active, load, auditQuery]);
+  useEffect(() => {
+    if (active) void load(auditQuery);
+    return () => { requestVersion.current++; };
+  }, [active, load, auditQuery]);
 
   const current = releases.find((r) => r.id === selectedId);
+
+  async function removeRelease(id: string) {
+    setBusy(true); setError('');
+    try {
+      const data = await opsRequest<{ releases: ReleaseTicket[]; audit: AuditEntry[] }>('audit-release', 'remove', { id });
+      setReleases(data.releases); setAudit(data.audit); setSelectedId(data.releases[0]?.id ?? '');
+    } catch (failure) { setError((failure as Error).message); }
+    finally { setBusy(false); }
+  }
 
   async function saveRelease(ticket: ReleaseTicket) {
     setBusy(true); setError('');
@@ -59,7 +74,7 @@ export default function AuditReleaseWorkspace({ active, canEdit = true }: { acti
       setReleases(data.releases);
       setAudit(data.audit);
       setEditing(null);
-      if (!selectedId && data.releases[0]) setSelectedId(data.releases[0].id);
+      setSelectedId(ticket.id || data.releases[0]?.id || '');
       setNotice('发布单已更新。');
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
@@ -92,7 +107,7 @@ export default function AuditReleaseWorkspace({ active, canEdit = true }: { acti
         </div>
       </header>
 
-      {error && <div className="ops-banner-note" data-tone="error" role="alert">{error}</div>}
+      {error && !editing && <div className="ops-banner-note" data-tone="error" role="alert">{error}</div>}
       {notice && <div className="ops-banner-note" role="status">{notice}</div>}
 
       <SegmentedControl label="发布与审计视图" value={tab}
@@ -118,7 +133,7 @@ export default function AuditReleaseWorkspace({ active, canEdit = true }: { acti
           </aside>
           <div className="ops-card">
             {directory.back}
-            {!current ? <div className="ops-empty">选择左侧发布单查看核查清单和回滚预案。</div> : (
+            {!current ? <div className="ops-empty">{canEdit ? '新建发布单可记录版本、核查项和回滚预案。' : '主机创建发布单后，可在这里核对版本和发布进度。'}</div> : (
               <>
                 <div className="ops-toolbar">
                   <div>
@@ -128,7 +143,7 @@ export default function AuditReleaseWorkspace({ active, canEdit = true }: { acti
                   </div>
                   <div className="ops-row-actions">
                     {canEdit && <button className="secondary-button" onClick={() => setEditing({ ...current, checklist: current.checklist.map((c) => ({ ...c })) })}>编辑发布单</button>}
-                    {canEdit && <button className="text-button" onClick={() => void opsRequest<{ releases: ReleaseTicket[]; audit: AuditEntry[] }>('audit-release', 'remove', { id: current.id }).then((d) => { setReleases(d.releases); setAudit(d.audit); setSelectedId(d.releases[0]?.id || ''); })}><Trash2 size={14} />删除</button>}
+                    {canEdit && <button className="text-button" disabled={busy} onClick={() => void removeRelease(current.id)}><Trash2 size={14} />删除</button>}
                   </div>
                 </div>
                 <small style={{ color: 'var(--muted)' }}>
@@ -190,7 +205,11 @@ export default function AuditReleaseWorkspace({ active, canEdit = true }: { acti
       )}
 
       {editing && (
-        <Modal title={editing.id ? '编辑发布单' : '新建发布单'} closeLabel="关闭" close={() => setEditing(null)} wide>
+        <Modal title={editing.id ? '编辑发布单' : '新建发布单'} closeLabel="关闭" close={() => setEditing(null)} busy={busy} wide footer={<footer>
+          <button className="secondary-button" onClick={() => setEditing(null)}>取消</button>
+          <MotionButton className="run-button" busy={busy} onClick={() => void saveRelease(editing)}>保存发布单</MotionButton>
+        </footer>}>
+          {error && <p className="ops-banner-note" data-tone="error" role="alert">{error}</p>}
           <div className="ops-form-grid">
             <label className="ops-field full">发布单标题<input value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} placeholder="例如：订单中心 v3.2.0 生产发版" /></label>
             <label className="ops-field">版本号<input value={editing.version} onChange={(e) => setEditing({ ...editing, version: e.target.value })} placeholder="v3.2.0" /></label>
@@ -207,10 +226,6 @@ export default function AuditReleaseWorkspace({ active, canEdit = true }: { acti
             <label className="ops-field full">回滚预案<textarea value={editing.rollbackPlan} onChange={(e) => setEditing({ ...editing, rollbackPlan: e.target.value })} placeholder="服务备份回退步骤与 Nginx 恢复说明…" /></label>
             <label className="ops-field full">变更备注<textarea value={editing.notes} onChange={(e) => setEditing({ ...editing, notes: e.target.value })} /></label>
           </div>
-          <footer>
-            <button className="secondary-button" onClick={() => setEditing(null)}>取消</button>
-            <MotionButton className="run-button" busy={busy} onClick={() => void saveRelease(editing)}>保存发布单</MotionButton>
-          </footer>
         </Modal>
       )}
     </section>

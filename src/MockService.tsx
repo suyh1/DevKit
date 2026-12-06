@@ -1,6 +1,7 @@
 import type { HttpDraft } from './http-model';
 import { OptionalPanel } from './project-components';
 import FloatingDetails from './FloatingDetails';
+import Skeleton from './Skeleton';
 import { scenarioRules, validField, type FieldHint, type Rule } from '../shared/mock-request.mjs';
 import { resolveSchemaObject } from '../shared/mock-schema.mjs';
 import MockScenarioRules from './MockScenarioRules';
@@ -311,9 +312,10 @@ export function MockService({ active, edit, origin, onPrepareHttp }: PageProps &
         {notice && (
           <p className="mock-notice" role="status">
             {notice}
+            {(list.error || detail.error) && <button type="button" onClick={() => void (list.error ? list.refresh() : detail.refresh())}>重新读取接口</button>}
           </p>
         )}
-        {!row || !scenario ? (
+        {!row && !list.value ? !list.error && <Skeleton kind="list" label="正在读取模拟接口" /> : !row || !scenario ? (
           <div className="collab-empty mock-empty">
             <ListTree size={40} />
             <strong>{list.value?.length ? '选择一个接口' : '还没有模拟接口'}</strong>

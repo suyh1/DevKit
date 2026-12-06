@@ -52,6 +52,15 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
   const current = profiles.find((p) => p.id === selectedId);
   useEffect(() => { setDraft((previous) => current ? { ...current } : previous?.id ? null : previous); }, [current]);
 
+  async function removeProfile(id: string) {
+    setBusy(true); setError('');
+    try {
+      const data = await opsRequest<{ profiles: HostProfile[] }>('net-diag', 'remove-profile', { id });
+      setProfiles(data.profiles); setSelectedId(data.profiles[0]?.id ?? '');
+    } catch (failure) { setError((failure as Error).message); }
+    finally { setBusy(false); }
+  }
+
   async function saveProfile(item = draft) {
     if (!item) return;
     setBusy(true); setError(''); setNotice('');
@@ -163,7 +172,7 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
                   </div>
                 ))}
               </div>
-            ) : <div className="ops-empty">暂无 Hosts 方案，可新建开发/测试域名方案并一键切换。</div>}
+            ) : <div className="ops-empty">{canEdit ? '暂无 Hosts 方案，可新建域名映射方案。' : '当前没有可查看的 Hosts 方案。'}</div>}
           </aside>
           <div className="ops-card">
             {directory.back}
@@ -182,14 +191,14 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
                 {canEdit && (
                   <div className="ops-toolbar">
                     <MotionButton className="run-button" busy={busy} onClick={() => void saveProfile()}><Save size={14} />保存方案</MotionButton>
-                    {current && <button className="text-button" onClick={() => void opsRequest<{ profiles: HostProfile[] }>('net-diag', 'remove-profile', { id: current.id }).then((r) => { setProfiles(r.profiles); setSelectedId(r.profiles[0]?.id || ''); })}><Trash2 size={14} />删除方案</button>}
+                    {current && <button className="text-button" disabled={busy} onClick={() => void removeProfile(current.id)}><Trash2 size={14} />删除方案</button>}
                   </div>
                 )}
               </>
-            ) : <div className="ops-empty">在左侧选择或新建 Hosts 方案。</div>}
+            ) : <div className="ops-empty">{canEdit ? '选择已有的 Hosts 方案，或新建方案。' : '可以在此查看系统 Hosts 内容。'}</div>}
             <div className="ops-toolbar">
               <strong>当前系统 Hosts 内容</strong>
-              <button className="secondary-button" onClick={() => void copyText(systemHosts).then(() => setNotice('系统 Hosts 已复制。'))}><Copy size={13} />复制</button>
+              <button className="secondary-button" onClick={() => void copyText(systemHosts).then(() => setNotice('系统 Hosts 已复制。')).catch(e => setError((e as Error).message))}><Copy size={13} />复制</button>
             </div>
             <pre className="ops-pre">{systemHosts || '(空或无读取权限)'}</pre>
           </div>

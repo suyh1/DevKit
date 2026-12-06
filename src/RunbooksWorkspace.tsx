@@ -143,7 +143,7 @@ export default function RunbooksWorkspace({ active, canEdit = true, canRun = tru
 
         <div className="ops-card">
             {directory.back}
-          {!current ? <div className="ops-empty">选择左侧运维脚本填写参数并生成命令。</div> : (
+          {!current ? <div className="ops-empty">{canEdit ? '新建手册模板后，可填写参数并预览命令。' : '主机添加手册后，可在这里查看模板与命令预览。'}</div> : (
             <>
               <div className="ops-toolbar">
                 <div>
@@ -172,7 +172,7 @@ export default function RunbooksWorkspace({ active, canEdit = true, canRun = tru
               <div className="ops-toolbar">
                 <strong>生成的最终命令</strong>{missing.length > 0 && <small>待填参数：{missing.map(p => p.label || p.name).join('、')}</small>}
                 <div className="ops-row-actions">
-                  <MotionButton className="secondary-button" variant="copy" onClick={() => void copyText(rendered).then(() => setNotice('最终命令已复制。'))}><Copy size={14} />复制命令</MotionButton>
+                  <MotionButton className="secondary-button" variant="copy" onClick={() => void copyText(rendered).then(() => setNotice('最终命令已复制。')).catch(e => setError((e as Error).message))}><Copy size={14} />复制命令</MotionButton>
                   {canRun && <MotionButton className="run-button" busy={busy} disabled={missing.length > 0} onClick={() => void runOnHost()}><Play size={14} />在共享主机执行</MotionButton>}
                 </div>
               </div>

@@ -208,16 +208,18 @@ export function ScreenshotBoard({ active, edit }: PageProps) {
             {!!list.value?.length && !matches?.length && <p className="collab-muted" role="status">没有匹配的画板。</p>}
           </div>}
           {edit && (selected ? <details className="board-add"><summary>新建画板</summary>{creation}</details> : creation)}
-          {(op.message || list.error) && <p role="status">{op.message || list.error}</p>}
         </aside></OptionalPanel>
       )}
+      {(op.message || list.error) && <div role="status" className="board-feedback">
+        {op.message || list.error}
+        {list.error && <button className="secondary-button" onClick={() => void list.refresh()}>重新读取画板</button>}
+      </div>}
       {selected ? (
         <BoardEditor key={selected} name={list.value?.find(b => b.id === selected)?.name} id={selected} active={active} edit={edit} refreshList={list.refresh} />
-      ) : !edit && (
+      ) : !edit && !list.error && (
         <div tabIndex={-1} className="board-waiting">
           <ImageIcon size={36} />
-          <strong>{edit ? '拖入截图，开始标注' : '等待共享画板'}</strong>
-          {edit && <span>支持 PNG、JPEG、WebP，也可以直接粘贴</span>}
+          <strong>{list.value ? '等待共享画板' : '正在读取画板…'}</strong>
         </div>
       )}
     </div>

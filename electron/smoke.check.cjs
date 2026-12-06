@@ -45,6 +45,10 @@ app.on('browser-window-created', (_event, window) => {
         throw new Error(`UI condition not met: ${expression}`);
       };
       await waitFor('[...document.querySelectorAll("button")].some(button => button.getAttribute("aria-label") === "新建JSON 格式化任务")');
+      if (process.env.DEVKIT_TEST_SHARED_FLOWS_ONLY === '1') {
+        await require('./shared-flows-smoke.cjs')(window, output);
+        clearTimeout(timeout); app.exit(0); return;
+      }
       if (process.env.DEVKIT_TEST_WORKSPACE_PAGES_ONLY === '1') {
         await require('./workspace-pages-smoke.cjs')(window, output);
         clearTimeout(timeout); app.exit(0); return;

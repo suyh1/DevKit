@@ -103,7 +103,7 @@ function ServiceWorkspace({ active, edit, resource }: PageProps & { resource?: s
   return <div className="relay-workspace">
     <div className="relay-topology"><div><h2>跨网服务转发</h2><p>为一个服务建立访问入口。客户端连接入口地址和端口，即可访问目标服务。</p></div>
       {edit && <button className={rules?.length ? undefined : 'primary-button'} onClick={() => setEditor({ ...empty })}>新建规则</button>}</div>
-    {list.error && <p role="alert">{list.error}</p>}
+    {list.error && <p role="alert">{list.error} <button onClick={() => void list.refresh()}>重新读取规则</button></p>}
     {!list.value && !list.error && <Skeleton kind="projects" label="正在读取服务规则" />}
     {list.value && !selected && <p>暂无服务规则。{edit ? '新建规则后可检测现场支持的连接方式。' : '等待主机管理者添加规则。'}</p>}
     {selected && <><label>服务规则<select value={selected.id} onChange={e => { op.clear(); openWorkspaceLink('relay', e.target.value); }}>{rules?.map(rule => <option value={rule.id} key={rule.id}>{rule.name} · {rule.target}:{rule.targetPort}</option>)}</select></label>
