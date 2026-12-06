@@ -148,7 +148,7 @@
 .portal-drawer .portal-pinned-list { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px; }
 .portal-pinned-row { position:relative; display:flex; align-items:center; min-width:0; }
 .portal-pinned-btn { display:flex; align-items:center; gap:8px; width:100%; min-width:0; padding:7px 9px; border:1px solid color-mix(in srgb, var(--line) 85%, transparent); border-radius:9px; background:var(--surface); color:var(--text); text-align:left; font-size:12.5px; font-weight:550; cursor:pointer; transition:border-color 140ms, background-color 140ms, box-shadow 140ms, color 140ms; }
-.portal-pinned-btn > span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.portal-pinned-btn > .portal-pinned-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .portal-pinned-btn:hover { border-color:color-mix(in srgb, var(--accent) 42%, var(--line)); background:var(--surface-raised, var(--surface)); }
 .portal-pinned-btn[aria-current=page] { border-color:var(--accent); background:color-mix(in srgb, var(--tint) 72%, var(--surface)); color:var(--accent); font-weight:600; box-shadow:0 2px 8px color-mix(in srgb, var(--accent) 16%, transparent); }
 .portal-pinned-btn[aria-current=page] .shared-pinned-icon { background:var(--accent); color:var(--accent-ink, #fff); }

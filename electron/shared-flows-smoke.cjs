@@ -97,9 +97,20 @@ module.exports = async function sharedFlows(desktop, output) {
         const session = await js(`fetch('/api/sharing/login', {method:'POST',headers:{'Content-Type':'application/json'},
           body:JSON.stringify(${JSON.stringify({visitor:visitor.name,password:visitor.password})})}).then(r=>r.json())`);
         assert.deepEqual(session.services, visitor.services);
-        await win.loadURL(url);
         for (const width of [1340,390]) {
           await require('./shared-viewport.cjs')(win,width);
+          await win.loadURL(url + '?navigation=' + width);
+          const narrow = width < 780;
+          if (narrow) {
+            const trigger = 'document.querySelector(\'[aria-label="打开共享导航"]\')';
+            await wait(win,trigger + '?.checkVisibility()');
+            await js(trigger + '.click()');
+          }
+          const nav = narrow ? '.portal-drawer[open]' : '.portal-sidebar';
+          const icons = '[...document.querySelectorAll(' + JSON.stringify(nav + ' .portal-pinned-btn .shared-pinned-icon') + ')]';
+          await wait(win,icons + '.some(icon=>icon.checkVisibility())');
+          assert.ok(await js(icons + '.every(icon=>Math.abs(icon.clientWidth-icon.clientHeight)<=1)'), 'pinned icon width ' + width);
+          if (narrow) await js('document.querySelector(\'.portal-drawer[open] [aria-label="关闭共享导航"]\').click()');
           for (const id of Object.keys(services)) {
             const scope = '.portal-content[data-page="' + id + '"] .portal-page:not([hidden])';
             const entry = url + '?case=' + visitor.name + '-' + width + '-' + id + '#' + (id === 'relay' ? 'relay/services' : id);

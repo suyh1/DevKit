@@ -117,6 +117,10 @@ module.exports = async (window, output) => {
       }
       if (width <= 780) {
         await remote.webContents.executeJavaScript(`document.querySelector('[aria-label="打开共享导航"]').click()`, true); await wait(remote.webContents, `!!document.querySelector('.portal-drawer[open]')`);
+        assert.ok(await remote.webContents.executeJavaScript(`(() => {
+          const icons = [...document.querySelectorAll('.portal-drawer[open] .portal-pinned-btn .shared-pinned-icon')];
+          return icons.length > 0 && icons.every(icon => Math.abs(icon.clientWidth - icon.clientHeight) <= 1);
+        })()`), 'Pinned icons leave the rest of each drawer row for its label');
         assert.equal(await remote.webContents.executeJavaScript(`document.querySelectorAll('.portal-drawer .portal-navigation .portal-nav-row').length`), 7);
         remote.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); remote.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); await wait(remote.webContents, `!document.querySelector('.portal-drawer[open]')`);
       }
