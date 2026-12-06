@@ -124,6 +124,13 @@ module.exports = async function designSmoke(window, output) {
     }
   }
   const atLibrary = '!!document.querySelector(".home-overview[data-screen=library]")';
+  const atLaunchEnd = '(() => { const pane = document.querySelector(".home-launch"); return pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1; })()';
+  if (!await js(atLaunchEnd)) {
+    await wheel(2400);
+    await wait(atLaunchEnd);
+    assert.ok(!await js(atLibrary), 'Scrolling to the directory leaves the launch screen open');
+    await settle();
+  }
   await wheel(120);
   await wait(atLibrary);
   await wait(`(() => {
