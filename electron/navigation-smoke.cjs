@@ -167,7 +167,28 @@ module.exports = async function navigationSmoke(window, output) {
   await wait(`!document.querySelector('${sharedPanel}')`);
   await js(`document.querySelector('${sharedTrigger}').click()`);
   await wait(`document.querySelector('${sharedPanel}')?.contains(document.activeElement)`);
-  assert.equal(await js('document.activeElement.getAttribute("aria-current")'), 'page');
+  assert.ok(await js('document.activeElement.matches(\'.category-tool[aria-current="page"]\')'), 'Reopening from a directory row returns to that row');
+  async function checkPinnedReturn(name, narrow = false) {
+    const tile = `#shared-sidebar-panel .shared-pinned-tile[title^="${name} ·"]`;
+    await js(`document.querySelector(${JSON.stringify(tile)}).click()`);
+    await wait(`!document.querySelector('${sharedPanel}')`);
+    if (narrow) {
+      await wait('document.querySelector(".sidebar").inert');
+      await js('document.querySelector(\'.topbar button[aria-label="展开导航"]\').click()');
+      await settle();
+    }
+    await js(`document.querySelector('${sharedTrigger}').click()`);
+    await wait(`document.querySelector('${sharedPanel}')?.contains(document.activeElement)`);
+    await settle();
+    assert.ok(await js(`(() => {
+      const button = document.querySelector(${JSON.stringify(tile)});
+      const list = button.closest('.category-tool-list').getBoundingClientRect(), rect = button.getBoundingClientRect();
+      return document.activeElement === button && button.getAttribute('aria-current') === 'page' &&
+        rect.top >= list.top - 1 && rect.bottom <= list.bottom + 1;
+    })()`), name + ' must reopen on its visible pinned tile');
+  }
+  await checkPinnedReturn('项目中心');
+  await checkPinnedReturn('局域网主机');
   await key('Escape');
   await wait(`!document.querySelector('${sharedPanel}')`);
 
@@ -189,6 +210,7 @@ module.exports = async function navigationSmoke(window, output) {
     await wait(`!!document.querySelector('${sharedPanel}.category-panel-inline')`);
     assert.equal(await js(`document.querySelector('${sharedTrigger}').getClientRects().length`), 0);
     assert.equal(await js('document.querySelector(".category-list").getClientRects().length'), 0);
+    await checkPinnedReturn('项目中心', true);
     await js('document.querySelector(\'button[aria-label="返回侧栏导航"]\').click()');
     await wait(`!document.querySelector('${sharedPanel}')`);
     assert.equal(await js(`document.activeElement.matches('${sharedTrigger}')`), true);

@@ -38,6 +38,7 @@ export default function CategoryNavigation({
   const root = useRef<HTMLDivElement>(null), panel = useRef<HTMLElement>(null), filterInput = useRef<HTMLInputElement>(null);
   const triggers = useRef(new Map<string, HTMLButtonElement>());
   const restoreFocusTo = useRef<string | null>(null);
+  const lastSharedRow = useRef<WorkspaceModuleId | null>(null);
   const shared = openKey === 'shared';
   const category = categories.find(item => item.key === openKey);
   const selectedCategory = tools.find(tool => tool.id === activeToolId)?.category;
@@ -63,6 +64,9 @@ export default function CategoryNavigation({
   useMotionHeight(panel, openKey);
   useEffect(() => { setOpenKey(null); }, [dismissKey, narrow]);
   useEffect(() => { setFilter(''); }, [openKey]);
+  useEffect(() => {
+    if (lastSharedRow.current !== page) lastSharedRow.current = null;
+  }, [page]);
 
   function close(restoreFocus = false) {
     if (restoreFocus) restoreFocusTo.current = openKey;
@@ -77,6 +81,12 @@ export default function CategoryNavigation({
   function openSortDialog() {
     const anchor = triggers.current.get('shared');
     if (anchor) { close(); onEditSharedOrder(anchor); }
+  }
+
+  function chooseShared(id: WorkspaceModuleId, fromDirectory = false) {
+    lastSharedRow.current = fromDirectory ? id : null;
+    close(true);
+    onChooseWorkspace(id);
   }
 
   useLayoutEffect(() => {
@@ -106,9 +116,11 @@ export default function CategoryNavigation({
     window.addEventListener('resize', place);
     const list = root.current?.querySelector('.category-list');
     list?.addEventListener('scroll', place);
-    const preferred = shared && !narrow
-      ? (surface.querySelector<HTMLButtonElement>('.category-tool[aria-current="page"]') ?? filterInput.current ?? surface.querySelector<HTMLButtonElement>('.shared-pinned-tile, .category-tool'))
-      : (surface.querySelector<HTMLButtonElement>('[aria-current="page"]') ?? surface.querySelector<HTMLButtonElement>('.category-tool'));
+    const currentSelector = shared && lastSharedRow.current === page
+      ? '.category-tool[aria-current="page"]' : 'button[aria-current="page"]';
+    const preferred = surface.querySelector<HTMLButtonElement>(currentSelector)
+      ?? (shared && !narrow ? filterInput.current : null)
+      ?? surface.querySelector<HTMLButtonElement>('.category-tool');
     preferred?.focus({ preventScroll: true });
     const toolList = surface.querySelector<HTMLElement>('.category-tool-list');
     if (preferred && toolList && preferred !== filterInput.current) {
@@ -121,7 +133,7 @@ export default function CategoryNavigation({
       window.removeEventListener('resize', place);
       list?.removeEventListener('scroll', place);
     };
-  }, [openKey, narrow, shared]);
+  }, [openKey, narrow, shared, page]);
 
   useEffect(() => {
     if (!openKey) return;
@@ -161,7 +173,7 @@ export default function CategoryNavigation({
     const pinned = pinnedShared.includes(item.id);
     return <div key={item.id} className="category-tool-row">
       <button className={`category-tool ${item.id === page ? 'active' : ''}`} title={item.name}
-        aria-current={item.id === page ? 'page' : undefined} onClick={() => { close(true); onChooseWorkspace(item.id); }}>
+        aria-current={item.id === page ? 'page' : undefined} onClick={() => chooseShared(item.id, true)}>
         <span className="tool-icon"><Icon size={17} /></span>
         <span className="category-tool-copy"><strong>{item.name}</strong><small>{hint}</small></span>
       </button>
@@ -286,7 +298,7 @@ export default function CategoryNavigation({
                       return <div key={item.id} className="shared-pinned-tile-wrap">
                         <button className={`shared-pinned-tile ${item.id === page ? 'active' : ''}`}
                           aria-current={item.id === page ? 'page' : undefined} title={`${item.name} · ${group.name}`}
-                          onClick={() => { close(true); onChooseWorkspace(item.id); }}>
+                          onClick={() => chooseShared(item.id)}>
                           <span className="shared-pinned-icon"><Icon size={15} /></span>
                           <span className="shared-pinned-copy"><strong>{item.name}</strong><small>{group.name}</small></span>
                         </button>
@@ -309,7 +321,7 @@ export default function CategoryNavigation({
                 <div className="shared-chip-grid">
                   {recentList.map(item => {
                     const { Icon } = workspaceModuleNav[item.id];
-                    return <button key={item.id} className="shared-chip" onClick={() => { close(true); onChooseWorkspace(item.id); }}>
+                    return <button key={item.id} className="shared-chip" onClick={() => chooseShared(item.id)}>
                       <Icon size={13} /><span>{item.name}</span>
                     </button>;
                   })}
