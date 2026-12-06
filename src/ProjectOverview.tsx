@@ -115,6 +115,8 @@ export function ProjectOverview({
   const [readAt, setReadAt] = useState('');
   const grid = useRef<HTMLDivElement>(null);
   useCardLight(grid, open && !loading && cards.length > 0, '[data-resource-card]');
+  const trigger = useRef<HTMLButtonElement>(null);
+  const origin = { name: project.name, id: profileId + ':' + project.id, opener: trigger.current };
   const links = project.resources;
   useEffect(() => {
     if (!open) return;
@@ -201,7 +203,7 @@ export function ProjectOverview({
   }, [open, revision, links, profileId, project.id]);
   return (
     <>
-      <button className="text-button pc-overview-trigger" onClick={() => setOpen(true)}>
+      <button ref={trigger} className="text-button pc-overview-trigger" onClick={() => setOpen(true)}>
         运维总览
       </button>
       {open && (
@@ -222,14 +224,14 @@ export function ProjectOverview({
                     <p>{card.detail}</p>
                     {card.fault && <p>最近故障 · {card.fault}</p>}
                     {card.id && !card.unavailable && (
-                      <RelatedLink onOpen={() => setOpen(false)} page={card.module} id={card.id}>
+                      <RelatedLink project={origin} onOpen={() => setOpen(false)} page={card.module} id={card.id}>
                         打开{labels[card.module]}
                       </RelatedLink>
                     )}
                     {(card.module === 'jar' || card.module === 'nginx') &&
                       card.id && !card.unavailable &&
                       canReadWorkspaceLogs(card.module) && (
-                        <RelatedLink onOpen={() => setOpen(false)} page="logs" id={'instance:' + card.id}>
+                        <RelatedLink project={origin} onOpen={() => setOpen(false)} page="logs" id={'instance:' + card.id}>
                           查看日志
                         </RelatedLink>
                       )}

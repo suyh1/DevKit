@@ -1,0 +1,102 @@
+const assert = require('node:assert/strict');
+
+// Exercise the same entry points in the desktop shell and the four-platform layout run.
+module.exports = async function taskChain(win, capture) {
+  const js = code => win.webContents.executeJavaScript(code, true);
+  const wait = async expression => {
+    for (let i = 0; i < 150; i++) {
+      if (await js(expression)) return;
+      await new Promise(resolve => setTimeout(resolve, 80));
+    }
+    throw Error('任务链检查失败 ' + expression);
+  };
+  const pane = 'document.querySelector(".task-pane:not([hidden])")';
+  const title = name => wait(pane + '?.querySelector("h1")?.textContent === ' + JSON.stringify(name));
+  const run = async () => {
+    await js(pane + '.querySelector(".run-button").click()');
+    await wait(pane + '.querySelector(".output-card")?.dataset.resultState === "success"');
+  };
+  const closeChain = async () => {
+    for (let remaining = 2; remaining >= 0; remaining--) {
+      await js('document.querySelector(".task-tab.selected .tab-close").click()');
+      await wait('document.querySelectorAll(".task-tab").length === ' + remaining);
+    }
+  };
+  for (const width of [1340, 375]) {
+    win.setContentSize(width, 844);
+    await wait('!!document.querySelector(".smart-open input[type=file]")');
+    await capture?.('workbench-' + width);
+    await js('document.querySelector(".directory-index button:last-child").click()');
+    await wait('!document.querySelector(".home-catalog").inert && [...document.querySelectorAll(".home-catalog .tool-card")].every(e=>e.classList.contains("category-color"))');
+    await js('document.querySelector(".overview-back").click()');
+    await wait('document.activeElement === document.querySelector(".directory-index button:last-child")');
+    await js(`{
+      const data = new DataTransfer();
+      data.items.add(new File(['{"items":[{"name":"one","count":3},{"name":"two","count":8}]}'], 'report.json'));
+      document.querySelector('.smart-open').dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:data}));
+    }`);
+    await wait('document.querySelector(".intake-file")?.textContent.includes("report.json")');
+    await js('[...document.querySelectorAll(".smart-suggestion")].find(b=>b.querySelector("strong").textContent==="JSON 格式化").click()');
+    await title('JSON 格式化');
+    await run();
+    await js(pane + '.querySelector(".result-next").click()');
+    await title('JSON 路径提取');
+    await run();
+    await js(pane + '.querySelector(".result-next").click()');
+    await title('JSON 转 CSV');
+    await run();
+    assert.ok(await js(pane + '.querySelector(".task-trail").textContent.includes("report.json")'));
+    assert.equal(await js(pane + '.querySelectorAll(".trail-step").length'), 3);
+    assert.ok(await js(pane + '.scrollWidth <= ' + pane + '.clientWidth + 1'));
+    await capture?.('task-chain-' + width);
+    await js(pane + '.querySelector(".trail-step button").click()');
+    await title('JSON 格式化');
+    await js('[...'+pane+'.querySelectorAll(".document-tabs button")].find(b=>b.textContent==="编辑原文")?.click()');
+    await js('[...'+pane+'.querySelectorAll(".editor-footer button")].find(b=>b.textContent==="示例").click()');
+    await js('document.querySelector(".top-search").click()');
+    await wait('!!document.querySelector(".command-dialog[open] input")');
+    await js(`{
+      const input = document.querySelector('.command-search input');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'report.json CSV');
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    }`);
+    await wait('document.querySelector(".command-result.selected")?.textContent.includes("继续任务")');
+    await js('document.querySelector(".command-search input").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}))');
+    await title('JSON 转 CSV');
+    await wait('!!' + pane + '.querySelector(".trail-changed")');
+    // The browser fixture captures the download chosen by the user, then imports those exact bytes.
+    const browser = await js('!window.devkitDesktop');
+    if (browser) {
+      await js(`window.savedWorkspace = undefined;
+        const create = URL.createObjectURL;
+        URL.createObjectURL = function(blob) { URL.createObjectURL = create; window.savedWorkspace = blob; return create.call(URL, blob); };
+        const click = HTMLAnchorElement.prototype.click;
+        HTMLAnchorElement.prototype.click = function() {
+          if (this.download !== 'devkit-workspace.json') return click.call(this);
+          HTMLAnchorElement.prototype.click = click;
+        };
+        document.querySelector('.workspace-menu button').click();`);
+      await js(`document.querySelector('button[aria-label="保存工作区"]').click()`);
+      await wait('document.querySelector(".save-dialog[open] .run-button")');
+      await js('document.querySelector(".save-dialog .run-button").click()');
+      await wait('!!window.savedWorkspace');
+    }
+    await closeChain();
+    if (browser) {
+      await js(`(async()=> {
+        const input = document.querySelector('input[aria-label="恢复工作区文件"]');
+        const data = new DataTransfer();
+        data.items.add(new File([window.savedWorkspace], 'restored.json'));
+        input.files = data.files;
+        input.dispatchEvent(new Event('change',{bubbles:true}));
+      })()`);
+      await title('JSON 转 CSV');
+      assert.equal(await js(pane + '.querySelectorAll(".trail-step").length'), 3);
+      assert.equal(await js(pane + '.querySelector(".output-card").dataset.resultState'), 'stale');
+      await closeChain();
+    }
+    await js('document.querySelector(".smart-open-actions .text-button")?.click()');
+    await js(`document.querySelectorAll('button[aria-label="关闭通知"]').forEach(button => button.click())`);
+  }
+  console.log('通过文件导入、JSON 记录提取、CSV、来源变化与任务搜索。');
+};

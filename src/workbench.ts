@@ -10,6 +10,10 @@ import type { WorkspaceModuleId } from './catalog';
 export type TaskStatus = 'idle' | 'running' | 'success' | 'error' | 'stale' | 'cancelled';
 export type Task = {
   id: string; toolId: ToolId; input: string; output: string; options: Options;
+  revision?: number;
+  source?: { id: string; revision: number; toolId: ToolId };
+  originFile?: string;
+  sensitiveOrigin?: boolean;
   matchCount?: number; error: string; elapsed: number | null; status: TaskStatus; fileName?: string; encoding?: string;
 };
 export type Preferences = {
@@ -34,7 +38,7 @@ export function createTask(toolId: ToolId, indent = '2', input?: string): Task {
   return { id: crypto.randomUUID(), toolId, input: input ?? (['uuid', 'ulid'].includes(toolId) ? '5' : ''), output: '', options: { ...defaultOptions[toolId], ...(['json', 'xml', 'sql', 'code-format'].includes(toolId) ? { indent } : {}) }, error: '', elapsed: null, status: 'idle' };
 }
 export function editTask(task: Task, patch: Partial<Task>): Task {
-  return { ...task, ...patch, error: '', status: task.elapsed !== null || task.output !== '' ? 'stale' : 'idle' };
+  return { ...task, ...patch, revision: (task.revision ?? 0) + 1, error: '', status: task.elapsed !== null || task.output !== '' ? 'stale' : 'idle' };
 }
 export function changeToolOption(task: Task, key: string, value: string): Partial<Task> {
   const options = { ...task.options, [key]: value };
@@ -73,18 +77,45 @@ export function validatePreferences(value: unknown): Preferences {
 }
 const sensitiveToolIds = ['password', 'jwt', 'hmac', 'otp-debug'] as const;
 const sensitiveTools = new Set<ToolId>(sensitiveToolIds);
+export function transferOrigin(task: Task): Pick<Task, 'source' | 'originFile' | 'sensitiveOrigin'> {
+  return {
+    source: { id: task.id, revision: task.revision ?? 0, toolId: task.toolId },
+    originFile: task.fileName || task.originFile,
+    sensitiveOrigin: task.sensitiveOrigin || sensitiveTools.has(task.toolId),
+  };
+}
+export function taskAncestors(task: Task, tasks: Task[]) {
+  const path = [task];
+  const seen = new Set([task.id]);
+  let current = task;
+  while (current.source) {
+    const parent = tasks.find(item => item.id === current.source!.id);
+    if (!parent || seen.has(parent.id)) break;
+    path.unshift(parent);
+    seen.add(parent.id);
+    current = parent;
+  }
+  return path;
+}
 export function sensitiveTaskSummary(tasks: Task[]) {
-  return sensitiveToolIds.flatMap(id => {
+  const summary = sensitiveToolIds.flatMap(id => {
     const count = tasks.filter(task => task.toolId === id).length;
     return count ? [{ name: tools.find(tool => tool.id === id)!.name, count }] : [];
   });
+  const derived = tasks.filter(task => task.sensitiveOrigin && !sensitiveTools.has(task.toolId)).length;
+  if (derived) summary.push({ name: '敏感结果的后续任务', count: derived });
+  return summary;
 }
 export function snapshotTasks(tasks: Task[], includeSensitive: boolean) {
-  return tasks.filter(task => !task.toolId.startsWith('color-') && (includeSensitive || !sensitiveTools.has(task.toolId)));
+  return tasks.filter(task => !task.toolId.startsWith('color-') && (includeSensitive || (!task.sensitiveOrigin && !sensitiveTools.has(task.toolId))));
 }
 export function workspaceSnapshot(tasks: Task[], activeId: string | null, includeSensitive = false): string {
   const saved = snapshotTasks(tasks, includeSensitive);
-  const snapshot = JSON.stringify({ format: 'devkit-workspace', version: 1, active: saved.findIndex(task => task.id === activeId), tasks: saved.map(({ toolId, input, output, options, elapsed, fileName, encoding }) => ({ toolId, input, output, options, elapsed, fileName, encoding })) }, null, 2);
+  const snapshot = JSON.stringify({ format: 'devkit-workspace', version: 1, active: saved.findIndex(task => task.id === activeId), tasks: saved.map(task => {
+    const { toolId, input, output, options, elapsed, fileName, encoding, originFile, revision, sensitiveOrigin, source } = task;
+    return { toolId, input, output, options, elapsed, fileName, encoding, originFile, revision, sensitiveOrigin,
+      source: source && { index: saved.findIndex(parent => parent.id === source.id), toolId: source.toolId, revision: source.revision } };
+  }) }, null, 2);
   if (snapshot.length > 12_000_000) throw new Error('工作区超过 12,000,000 字符，请分别导出结果并关闭部分任务后再保存。');
   return snapshot;
 }
@@ -92,7 +123,7 @@ export function importWorkspace(text: string): { tasks: Task[]; active: number }
   if (text.length > 12_000_000) throw new Error('工作区文件超过 12 MB 字符限制。');
   const source = JSON.parse(text);
   if (source?.format !== 'devkit-workspace' || source.version !== 1 || !Array.isArray(source.tasks) || source.tasks.length > MAX_TASKS) throw new Error('不是受支持的 DevKit 工作区（最多 12 个任务）。');
-  const tasks = source.tasks.map((item: unknown) => {
+  const tasks: Task[] = source.tasks.map((item: unknown) => {
     if (!item || typeof item !== 'object') throw new Error('工作区任务格式无效。');
     const entry = item as Record<string, unknown>;
     const toolId = normalizeToolId(entry.toolId);
@@ -115,8 +146,29 @@ export function importWorkspace(text: string): { tasks: Task[]; active: number }
       validateGeoOptions(options);
       if (entry.input.length > 300_000) throw new Error('经纬度文本超过 300,000 字符。');
     }
-    return { ...task, input: entry.input, output: entry.output, options, elapsed: null, status: 'stale' as const, encoding: typeof entry.encoding === 'string' ? entry.encoding.slice(0, 32) : undefined, fileName: typeof entry.fileName === 'string' ? entry.fileName.slice(0, 200) : undefined };
+    return { ...task, originFile: typeof entry.originFile === 'string' ? entry.originFile.slice(0, 200) : undefined,
+      revision: readRevision(entry.revision), sensitiveOrigin: entry.sensitiveOrigin === true, input: entry.input, output: entry.output, options, elapsed: null, status: 'stale' as const, encoding: typeof entry.encoding === 'string' ? entry.encoding.slice(0, 32) : undefined, fileName: typeof entry.fileName === 'string' ? entry.fileName.slice(0, 200) : undefined };
   });
+  tasks.forEach((task, index) => {
+    const link = source.tasks[index].source;
+    if (link === undefined) return;
+    if (!link || !Number.isInteger(link.index) || link.index < -1 || link.index >= tasks.length || !isToolId(link.toolId))
+      throw new Error('工作区任务来源无效。');
+    const parent = tasks[link.index];
+    if (parent && parent.toolId !== link.toolId) throw new Error('工作区任务来源不匹配。');
+    task.source = { id: parent?.id ?? crypto.randomUUID(), revision: readRevision(link.revision), toolId: link.toolId };
+  });
+  for (const task of tasks) {
+    const ancestors = taskAncestors(task, tasks);
+    if (tasks.some(item => item.id === ancestors[0].source?.id)) throw new Error('工作区任务来源存在循环。');
+    if (ancestors.some(item => item.sensitiveOrigin || (item.source && sensitiveTools.has(item.source.toolId)))) task.sensitiveOrigin = true;
+  }
   return { tasks, active: Number.isInteger(source.active) && source.active >= 0 && source.active < tasks.length ? source.active : 0 };
 }
 
+
+function readRevision(value: unknown): number {
+  if (value === undefined) return 0;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > 1e12) throw new Error('工作区任务修订号无效。');
+  return value;
+}

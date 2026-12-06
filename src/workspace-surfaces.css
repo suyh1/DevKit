@@ -307,3 +307,29 @@
 @media(max-width:420px) {
   .task-pane .page-heading .page-icon {display:none;}
 }
+
+/* File and task context stays adjacent to the editor in both threaded and independent work. */
+.task-trail { flex: none; display: grid; gap: 6px; padding: 8px 12px; border-inline-start: 3px solid var(--accent); background: var(--surface); font-size: 12px; }
+.trail-path, .trail-step, .trail-file, .trail-branches, .trail-changed { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.trail-path, .trail-branches, .trail-changed { flex-wrap: wrap; }
+.trail-path > svg, .trail-step svg, .trail-file svg { flex: none; color: var(--subtle); }
+.trail-file { max-width: 100%; }
+.task-trail button, .project-return, .result-next { padding: 4px 8px; border-radius: 5px; background: var(--tint); color: var(--accent); font: 550 12px/1.5 var(--font-ui); }
+.trail-branches, .trail-file { color: var(--muted); }
+.trail-changed { color: var(--warning); }
+.project-return { align-self: flex-start; max-width: 100%; margin-block: 2px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.result-next { display: inline-flex; align-items: center; gap: 4px; }
+.mobile-task-actions { display: none; }
+@media (max-width: 760px) {
+  .mobile-task-actions { position: sticky; bottom: 0; z-index: 3; display: flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+  .mobile-task-actions button { min-height: 36px; padding: 4px 12px; border-radius: 6px; background: var(--soft); color: var(--text); }
+  .mobile-task-actions button:last-child { margin-inline-start: auto; color: var(--accent-ink); background: var(--accent); }
+  .task-pane .editor-title { flex-wrap: wrap; gap: 4px 8px; }
+}
+@media (pointer: coarse) { .mobile-task-actions button, .intake-import { min-height: 44px; } }
+
+.workspace-banner .task-document-name { margin: 2px 0 0; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 12px/1.4 var(--font-mono); }
+.task-pane .editor-title { border-block-start: 2px solid var(--line); }
+.task-pane .input-card > .editor-title { border-block-start-color: var(--accent); }
+.task-pane .output-card[data-result-state=success] > .editor-title { border-block-start-color: var(--success); }
+.task-pane .output-card[data-result-state=stale] > .editor-title { border-block-start-color: var(--warning); }

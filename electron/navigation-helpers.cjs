@@ -49,6 +49,7 @@ module.exports = function navigationHelpers(window) {
     await wait(`!!document.querySelector(${JSON.stringify(selector)})`);
     await js(`document.querySelector(${JSON.stringify(selector)}).click()`);
     await wait('!document.querySelector("#shared-sidebar-panel")');
+    await wait('!document.querySelector(".workspace:not([hidden]) > .loading-skeleton")');
   }
   return { catalog, openTool, openWorkspace };
 };

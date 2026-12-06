@@ -314,6 +314,13 @@ app
         await button("项目中心", ".portal-navigation button");
         await wait('document.querySelectorAll(".pc-card").length===24');
         await delay(350);
+        for (const index of [0, 23]) {
+          await js(`window.returnTrigger = document.querySelectorAll('.pc-card .pc-overview-trigger')[${index}]; returnTrigger.scrollIntoView({block:'center'}); returnTrigger.focus(); returnTrigger.click()`);
+          await button('打开API 项目', 'dialog[open] button');
+          await wait('location.hash === "#http/fixture-project" && !!document.querySelector(".project-return")');
+          await selector('.project-return');
+          await wait('location.hash === "#projects" && document.activeElement === returnTrigger');
+        }
         if (width === 390) {
           const shell = await js(`(() => {
             const pane = document.querySelector('.pc-shell');
@@ -520,7 +527,11 @@ app
         const el = document.querySelector(${JSON.stringify(selector)});
         return !!el && el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1;
       })()`);
+      const directoryToggle = '.api-workspace button[aria-expanded]';
+      const closedDirectory = await js('document.querySelector(".api-sidebar").hidden');
+      if (closedDirectory) await button('接口目录', directoryToggle);
       assert.ok(await fits('.api-project-select select'), 'Long project name fits the closed picker');
+      if (closedDirectory) await button('接口目录', directoryToggle);
       assert.ok(await fits('.api-parameters .api-table-scroll'), 'Parameter fields and remove action fit together');
       await button("接口文档", ".api-tabs button");
       assert.ok(await fits('.api-documentation > h2'), 'Document title wraps in full');

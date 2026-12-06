@@ -29,6 +29,8 @@ async function verify() {
   };
   await win.loadURL(url);
   await wait("document.querySelector('[data-search-capsule]')");
+  await require('./task-chain-smoke.cjs')(win, capture);
+  win.setContentSize(1340,844);
   await web(`window.q=s=>document.querySelector(s); window.qa=s=>[...document.querySelectorAll(s)];
     window.btn=t=>qa('button').find(e=>e.textContent.trim()===t && e.checkVisibility());
     window.setText=(e,v)=>{ Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value').set.call(e,v);e.dispatchEvent(new Event('input',{bubbles:true}));};
@@ -77,7 +79,7 @@ async function verify() {
           await web("q('dialog[open]').dispatchEvent(new Event('cancel',{cancelable:true}))");
         } else {
           await wait("q('.redis-inline-value')?.textContent==='示例值 sample:"+i+"'");
-          assert.ok(await web("(()=>{const e=q('.redis-inline-value'),r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.left+2,r.top+r.height/2))})()"));
+          await wait("(()=>{const e=q('.redis-inline-value'),r=e?.getBoundingClientRect();return r && e.contains(document.elementFromPoint(r.left+2,r.top+r.height/2))})()");
           if(count===150 && i===0) await capture('redis-'+width);
           await web("trigger.click()");
         }

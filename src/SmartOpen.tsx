@@ -1,23 +1,40 @@
 import { TextArea } from './TextControl';
 import { useRef, useState } from 'react';
-import { ArrowRight, ClipboardPaste, ScanLine } from 'lucide-react';
+import { ArrowRight, Braces, ClipboardPaste, FileUp, ListChecks, Pipette, ScanLine } from 'lucide-react';
 import { MotionButton } from './Motion';
 import { DETECTION_LIMIT, detectTools, type Suggestion } from './detection';
 import { defaultOptions } from './tools';
 import { experienceFor } from './tool-experience';
 import { modShortcut } from './platform-keys';
 
-export default function SmartOpen({ onOpen }: { onOpen: (match: Suggestion) => void }) {
+import FileMeta from './FileMeta';
+import { readText } from './files';
+
+export type DetectedFile = { fileName: string; encoding: string };
+export type OpenDetection = (match: Suggestion, file?: DetectedFile) => void;
+const samples = [
+  { label: 'JSON', text: '{"items":[{"name":"DevKit","count":3}]}', Icon: Braces },
+  { label: '色值', text: '#1984ae', Icon: Pipette },
+  { label: '待办', text: '- [ ] 核对发布说明', Icon: ListChecks },
+];
+
+export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
   const [input, setInput] = useState('');
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [error, setError] = useState('');
   const root = useRef<HTMLElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const generation = useRef(0);
+  const [source, setSource] = useState<DetectedFile>();
+  function openMatch(match: Suggestion) { onOpen(match, source); }
   const desktop = window.devkitDesktop;
   const pasteShortcut = modShortcut('V');
   const runShortcut = modShortcut('↵');
 
   function updateInput(value: string) {
+    generation.current++;
+    setSource(undefined);
     setInput(value);
     setSuggestions([]);
     setError('');
@@ -36,15 +53,34 @@ export default function SmartOpen({ onOpen }: { onOpen: (match: Suggestion) => v
     }
   }
 
+  async function importFile(file?: File) {
+    if (!file) return;
+    const generationAtStart = ++generation.current;
+    try {
+      const { text, encoding } = await readText(file, { maxBytes: DETECTION_LIMIT * 4, maxCharacters: DETECTION_LIMIT });
+      if (generationAtStart !== generation.current) return;
+      setInput(text);
+      setSource({ fileName: file.name, encoding });
+      inspect(text);
+      if (!text.trim()) setError('文件中没有可识别的文本。');
+      editor.current?.focus();
+    } catch (failure) {
+      if (generationAtStart === generation.current) setError(failure instanceof Error ? failure.message : '读取文件失败');
+    }
+  }
+
   async function pasteAndInspect() {
+    const attempt = ++generation.current;
     let text: string;
     try {
       text = await navigator.clipboard.readText();
     } catch {
+      if (attempt !== generation.current) return;
       editor.current?.focus();
       setError(`无法读取剪贴板，请在文本框内按 ${pasteShortcut}。`);
       return;
     }
+    if (attempt !== generation.current) return;
     if (!text.trim()) {
       setError('剪贴板中没有文本，请直接输入内容。');
       return;
@@ -53,11 +89,18 @@ export default function SmartOpen({ onOpen }: { onOpen: (match: Suggestion) => v
       setError('剪贴板超过 200,000 字符，请直接在目标工具中导入。');
       return;
     }
-    setInput(text);
+    updateInput(text);
     inspect(text);
   }
 
-  return <section ref={root} className="smart-open" aria-label="内容识别" onKeyDown={event => {
+  return <section ref={root} className="smart-open" aria-label="内容识别" onDragOver={event => {
+    if (event.dataTransfer.types.includes('Files')) event.preventDefault();
+  }} onDrop={event => {
+    if (!event.dataTransfer.files.length) return;
+    event.preventDefault();
+    if (event.dataTransfer.files.length === 1) void importFile(event.dataTransfer.files[0]);
+    else { generation.current++; setError('每次请选择一个文本文件。'); }
+  }} onKeyDown={event => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     const items = [...(root.current?.querySelectorAll<HTMLButtonElement>('.smart-suggestion') ?? [])]
       .filter(item => item.getClientRects().length);
@@ -74,14 +117,19 @@ export default function SmartOpen({ onOpen }: { onOpen: (match: Suggestion) => v
     const next = event.key === 'ArrowUp' ? (index < 0 ? items.length - 1 : index - 1) : index + 1;
     items[(next + items.length) % items.length].focus();
   }}>
+    <header className="intake-heading"><div><ScanLine size={17} /><h2>内容识别</h2></div>
+      <button className="intake-import" type="button" onClick={() => picker.current?.click()}><FileUp size={15} />导入文本文件</button>
+      <input ref={picker} type="file" hidden aria-label="导入待识别文件" onChange={event => { void importFile(event.target.files?.[0]); event.target.value = ''; }} />
+    </header>
     <div className="smart-open-input">
+      {source && <div className="intake-file"><FileMeta name={source.fileName} encoding={source.encoding} /></div>}
       <TextArea embedded ref={editor} aria-label="待识别内容" rows={3} maxLength={DETECTION_LIMIT} value={input}
-        placeholder="粘贴 JSON、JWT、色值、时间戳、链接、配置片段或工具名…" spellCheck={false}
+        placeholder="粘贴内容，或拖入文本文件…" spellCheck={false}
         onKeyDown={event => {
-          if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && input.trim()) {
+          if (!event.nativeEvent.isComposing && (event.ctrlKey || event.metaKey) && event.key === 'Enter' && input.trim()) {
             event.preventDefault();
             const matches = suggestions.length ? suggestions : inspect(input);
-            if (matches[0]) onOpen(matches[0]);
+            if (matches[0]) openMatch(matches[0]);
           }
         }}
         onPaste={event => {
@@ -97,6 +145,9 @@ export default function SmartOpen({ onOpen }: { onOpen: (match: Suggestion) => v
           updateInput(value);
           if (event.nativeEvent instanceof InputEvent && event.nativeEvent.inputType === 'insertFromPaste') inspect(value);
         }} />
+      {!input && <div className="intake-samples" role="group" aria-label="载入识别示例"><span>试用示例</span>
+        {samples.map(({ label, text, Icon }) => <button type="button" key={label} onClick={() => { updateInput(text); inspect(text); editor.current?.focus(); }}><Icon size={14} />{label}</button>)}
+      </div>}
       <div className="smart-open-actions">
         {desktop ? <MotionButton className="secondary-button smart-open-paste" onClick={() => editor.current?.focus()}>
           <ClipboardPaste size={14} />输入内容<kbd>{pasteShortcut}</kbd>
@@ -104,7 +155,7 @@ export default function SmartOpen({ onOpen }: { onOpen: (match: Suggestion) => v
           <ClipboardPaste size={14} />粘贴并识别
         </MotionButton>}
         {suggestions.length > 0 && <span className="smart-open-match-pill">已匹配 {suggestions.length} 项 · Alt + ↓ 选择 · {runShortcut} 打开首项</span>}
-        {input && <button type="button" className="text-button" onClick={() => updateInput('')}>清空</button>}
+        {input && <button type="button" className="text-button" onClick={() => { updateInput(''); editor.current?.focus(); }}>清空</button>}
         <MotionButton className="run-button" disabled={!input.trim()} onClick={() => inspect(input)}><ScanLine size={15} aria-hidden="true" />识别内容</MotionButton>
       </div>
     </div>
@@ -112,7 +163,7 @@ export default function SmartOpen({ onOpen }: { onOpen: (match: Suggestion) => v
     {(['tool', 'workspace'] as const).map(kind => {
       const matches = suggestions.filter(match => match.kind === kind);
       if (!matches.length) return null;
-      const button = (match: Suggestion) => <button type="button" className="smart-suggestion" key={match.id} onClick={() => onOpen(match)}>
+      const button = (match: Suggestion) => <button type="button" className="smart-suggestion" key={match.id} onClick={() => openMatch(match)}>
         <span><strong>{match.name}</strong><small>{match.reason}</small>{match.kind === 'tool' && match.input !== undefined && <small className="smart-target">{experienceFor(match.id, { ...defaultOptions[match.id], ...match.options }).action}</small>}</span><ArrowRight size={15} aria-hidden="true" />
       </button>;
       return <section key={kind} className="smart-open-results" aria-label={kind === 'tool' ? '本机工具' : '共享栏目'}>

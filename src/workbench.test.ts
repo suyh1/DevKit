@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { themeStyles } from './themes';
-import { createTask, editTask, importWorkspace, validatePreferences, sensitiveTaskSummary, workspaceSnapshot } from './workbench';
+import { transferOrigin, taskAncestors, createTask, editTask, importWorkspace, validatePreferences, sensitiveTaskSummary, workspaceSnapshot } from './workbench';
 import { searchTools } from './discovery';
 import { categories, workspaceModules } from './catalog';
 import { tools } from './tools';
@@ -62,6 +62,31 @@ describe('workbench workflows', () => {
     expect(restored.tasks[0].status).toBe('stale');
     expect(restored.tasks[0].elapsed).toBeNull();
     expect(editTask(restored.tasks[0], { input: 'edited' }).status).toBe('stale');
+  });
+  it('remaps branches on restore, including closed and changed parents', () => {
+    const root = { ...createTask('json'), fileName: 'items.json', revision: 3 };
+    const first = { ...createTask('json-path'), ...transferOrigin(root) };
+    const branch = { ...createTask('yaml'), ...transferOrigin(root) };
+    const csv = { ...createTask('json-csv'), ...transferOrigin(first) };
+    const restored = importWorkspace(workspaceSnapshot([csv, editTask(root, { input: '{}' }), branch, first], csv.id)).tasks;
+    expect(taskAncestors(restored[0], restored).map(t => t.toolId)).toEqual(['json', 'json-path', 'json-csv']);
+    expect(restored[0].originFile).toBe('items.json');
+    expect(restored[2].source?.id).toBe(restored[1].id);
+    expect(restored[2].source?.revision).not.toBe(restored[1].revision);
+    const orphan = importWorkspace(workspaceSnapshot([csv], null)).tasks[0];
+    expect(orphan.source?.toolId).toBe('json-path');
+    expect(taskAncestors(orphan, [orphan])).toEqual([orphan]);
+    const fixture = JSON.parse(workspaceSnapshot([first, csv], null));
+    fixture.tasks[0].source = { index: 1, toolId: 'json-csv' };
+    expect(() => importWorkspace(JSON.stringify(fixture))).toThrow('循环');
+  });
+  it('excludes sensitive descendants even after closing their source', () => {
+    const first = { ...createTask('base64'), ...transferOrigin(createTask('password')) };
+    const second = { ...createTask('text'), ...transferOrigin(first) };
+    expect(JSON.parse(workspaceSnapshot([second], null)).tasks).toEqual([]);
+    const [restored] = importWorkspace(workspaceSnapshot([second], null, true)).tasks;
+    expect(restored.sensitiveOrigin).toBe(true);
+    expect(sensitiveTaskSummary([restored])[0].count).toBe(1);
   });
   it('rejects invalid and oversized workspace imports and drops unknown option keys', () => {
     expect(() => importWorkspace('{"tasks":[]}')).toThrow();

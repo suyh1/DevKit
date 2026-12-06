@@ -44,10 +44,37 @@ export function useWorkspaceGuard() {
   };
 }
 
-export function RelatedLink({ page, id, children, onOpen }: { page: WorkspaceModuleId; id?: string; children: ReactNode; onOpen?: () => void }) {
+type ProjectOrigin = { name: string; id: string; opener?: HTMLElement | null };
+type ProjectVisit = ProjectOrigin & { destination: string };
+
+export function ProjectReturn({ page }: { page: string }) {
+  const [visit, setVisit] = useState<ProjectVisit | null>(null);
+  useEffect(() => {
+    const remember = (event: Event) => setVisit((event as CustomEvent<ProjectVisit>).detail);
+    const follow = () => setVisit(current => current?.destination === location.hash ? current : null);
+    window.addEventListener('devkit-project-visit', remember);
+    window.addEventListener('hashchange', follow);
+    return () => { window.removeEventListener('devkit-project-visit', remember); window.removeEventListener('hashchange', follow); };
+  }, []);
+  if (!visit || visit.destination !== location.hash || parseWorkspaceLink(visit.destination)?.page !== page) return null;
+  return <button className="project-return" title={visit.name} onClick={() => {
+    const anchor = visit.opener?.isConnected ? visit.opener : null;
+    openWorkspaceLink('projects', anchor ? undefined : visit.id);
+    if (anchor) requestAnimationFrame(() => { anchor.focus({ preventScroll: true }); anchor.scrollIntoView({ block: 'nearest' }); });
+    setVisit(null);
+  }}>返回项目 · {visit.name}</button>;
+}
+
+export function RelatedLink({ page, id, children, onOpen, project }: { project?: ProjectOrigin; page: WorkspaceModuleId; id?: string; children: ReactNode; onOpen?: () => void }) {
   const guard = useWorkspaceGuard();
-  return <button type="button" className="text-button" onClick={() => {
-    if (guard(page)) { onOpen?.(); openWorkspaceLink(page, id); }
+  return <button type="button" className="text-button" onClick={event => {
+    if (!guard(page)) return;
+    const opener = project?.opener ?? event.currentTarget;
+    onOpen?.();
+    openWorkspaceLink(page, id);
+    if (project) window.dispatchEvent(new CustomEvent<ProjectVisit>('devkit-project-visit', {
+      detail: { ...project, opener, destination: location.hash },
+    }));
   }}>{children}</button>;
 }
 

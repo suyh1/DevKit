@@ -42,6 +42,17 @@ function contract(r: Rules, comparable: boolean) {
   r.workspace('mock', '可根据接口定义配置模拟响应');
 }
 
+export function suggestedRecordPath(data: unknown) {
+  const isRows = (value: unknown) => Array.isArray(value) && value.length > 0 && value.every(record);
+  if (isRows(data)) return '$[*]';
+  if (!record(data)) return '$';
+  const fields = Object.entries(data).filter(([, value]) => isRows(value));
+  if (fields.length !== 1) return '$';
+  const key = fields[0][0];
+  const path = '$[' + JSON.stringify(key) + '][*]';
+  return path.length <= 2000 ? path : '$';
+}
+
 function jsonRules(data: unknown, text: string, r: Rules) {
   const { tool, workspace } = r;
   const first = Array.isArray(data) ? data[0] : data;
@@ -80,7 +91,8 @@ function jsonRules(data: unknown, text: string, r: Rules) {
   if (rows) tool('json-csv', '对象数组可导出为表格');
   tool('yaml', '将 JSON 转为 YAML', { mode: 'json-yaml' });
   if (Array.isArray(data)) tool('json-lines', '将数组拆为逐行记录', { mode: 'lines' });
-  tool('json-path', '按路径提取字段', { path: '$' });
+  const path = suggestedRecordPath(data);
+  tool('json-path', path === '$' ? '按路径提取字段' : '提取记录 ' + path, { path });
   tool('json-schema', '从样本推断 JSON Schema');
   tool('mock-data', '从样本生成测试记录');
   if (record(data) || rows) {

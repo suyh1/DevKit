@@ -1,3 +1,6 @@
+import WorkspacePane, {
+  HttpWorkbench, ProjectCenter, KnowledgeBase, GitWorkspace, TodoLists, NginxCenter, JarCenter, LanHosts, MonitorCenter, LogCenter, DbWorkbench, ContainersWorkspace, CronJobsWorkspace, EnvVaultWorkspace, RunbooksWorkspace, AuditReleaseWorkspace, NetDiagWorkspace, CollaborationPage, PublishedFileShares
+} from './WorkspacePane';
 import ConfigStorage from './ConfigStorage';
 import AboutDetails from './AboutDetails';
 import { TextInput } from './TextControl';
@@ -14,30 +17,11 @@ import {
 import { SunMoon, LogOut, Copy, Download, Menu, X, Search, ListOrdered, ChevronRight, Info, Code2, Eye, EyeOff, Server, Pin, Clock3 } from "lucide-react";
 import { workspaceModuleNav } from './ui';
 import { defaultPinnedSharedModules, normalizeSharedModuleOrder, sharedGroupFor, sharedModuleGroups, workspaceModules } from './catalog';
-import { WorkspaceFeedback } from './related-workspaces';
+import { ProjectReturn, WorkspaceFeedback } from './related-workspaces';
 import SharedWorkspaceOrder from './SharedWorkspaceOrder';
 import CommandPalette from './CommandPalette';
 import NavigationSheet from './NavigationSheet';
 import { openWorkspaceLink, parseWorkspaceLink, workspaceHash } from './workspace-links';
-import ProjectCenter from "./ProjectCenter";
-import { CollaborationPage } from './CollaborationPage';
-import KnowledgeBase from './KnowledgeBase';
-import GitWorkspace from './GitWorkspace';
-import TodoLists from './TodoLists';
-import { PublishedFileShares } from './FileShares';
-import NginxCenter from "./NginxCenter";
-import JarCenter from './JarCenter';
-import MonitorCenter from './MonitorCenter';
-import LogCenter from './LogCenter';
-import LanHosts from './LanHosts';
-import HttpWorkbench from "./HttpWorkbench";
-import DbWorkbench from './DbWorkbench';
-import ContainersWorkspace from './ContainersWorkspace';
-import CronJobsWorkspace from './CronJobsWorkspace';
-import EnvVaultWorkspace from './EnvVaultWorkspace';
-import RunbooksWorkspace from './RunbooksWorkspace';
-import AuditReleaseWorkspace from './AuditReleaseWorkspace';
-import NetDiagWorkspace from './NetDiagWorkspace';
 import { useConfirmation, useResetOverlays } from "./Confirmation";
 import { projectRequest } from "./project-api";
 import type { Session } from "./project-api";
@@ -582,6 +566,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
         {session?.authenticated && <button className="portal-menu-button secondary-button" aria-label="打开共享导航" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}><Menu size={18} /></button>}
         {session?.authenticated ? (
           <>
+            <span className="portal-workspace-mark" aria-hidden="true"><Code2 size={21} /></span>
             <div className="portal-current">
               <strong><span className="portal-group-crumb">{sharedGroupFor(page).name}</span>{modules.find(item => item.id === page)?.name || '共享工作台'}</strong>
               <small><span title={summary}>{summary}</span>{session.visitor && <span title={session.visitor}>{session.visitor}</span>}</small>
@@ -661,7 +646,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
           </section>
         ) : (
           <WorkspaceFeedback>
-            {active?.enabled && <div className="portal-context-row"><details className="portal-access">
+            {active?.enabled && <div className="portal-context-row"><ProjectReturn page={page} /><details className="portal-access">
               <summary>主机与权限 <span>{location.host}</span></summary>
               <p>{summary}。{{
                 projects: '从当前浏览器打开入口，检测由共享主机发起。',
@@ -709,55 +694,52 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
               </section>
             )}
             {services.projects.enabled && (
-              <div
+              <WorkspacePane
                 className="portal-page portal-projects-page"
                 hidden={page !== "projects"}
-                inert={page !== "projects"}
               >
                 <ProjectCenter visible={page === 'projects'} portal portalSession={session} />
-              </div>
+              </WorkspacePane>
             )}
-            {services['dev-docs']?.enabled && page === 'dev-docs' && <div className="portal-page"><KnowledgeBase active section="dev-docs" portal visitor={session?.visitor || ''} canEdit={services['dev-docs'].edit} /></div>}
-            {services.knowledge?.enabled && <div className="portal-page" hidden={page !== 'knowledge'} inert={page !== 'knowledge'}><KnowledgeBase active={page === 'knowledge'} portal visitor={session?.visitor || ''} canEdit={services.knowledge.edit} /></div>}
-            {services.git.enabled && <div className="portal-page" hidden={page !== 'git'} inert={page !== 'git'}><GitWorkspace active={page === 'git'} portal edit={services.git.edit} sync={services.git.sync} /></div>}
-            {services['project-todos'].enabled && <div className="portal-page" hidden={page !== 'project-todos'} inert={page !== 'project-todos'}><TodoLists portal active={page === 'project-todos'} canEdit={services['project-todos'].edit} /></div>}
-            {(['transfer', 'mock', 'whiteboard', 'relay'] as const).map(id => services[id]?.enabled && <div key={id} className="portal-page" hidden={page !== id} inert={page !== id}><CollaborationPage module={id} active={page === id} edit={services[id].edit} portalActions={collaborationActions} /></div>)}
-            {services['file-shares'].enabled && <div className="portal-page" hidden={page !== 'file-shares'} inert={page !== 'file-shares'}><PublishedFileShares active={page === 'file-shares'} /></div>}
+            {services['dev-docs']?.enabled && page === 'dev-docs' && <WorkspacePane className="portal-page"><KnowledgeBase active section="dev-docs" portal visitor={session?.visitor || ''} canEdit={services['dev-docs'].edit} /></WorkspacePane>}
+            {services.knowledge?.enabled && <WorkspacePane className="portal-page" hidden={page !== 'knowledge'}><KnowledgeBase active={page === 'knowledge'} portal visitor={session?.visitor || ''} canEdit={services.knowledge.edit} /></WorkspacePane>}
+            {services.git.enabled && <WorkspacePane className="portal-page" hidden={page !== 'git'}><GitWorkspace active={page === 'git'} portal edit={services.git.edit} sync={services.git.sync} /></WorkspacePane>}
+            {services['project-todos'].enabled && <WorkspacePane className="portal-page" hidden={page !== 'project-todos'}><TodoLists portal active={page === 'project-todos'} canEdit={services['project-todos'].edit} /></WorkspacePane>}
+            {(['transfer', 'mock', 'whiteboard', 'relay'] as const).map(id => services[id]?.enabled && <WorkspacePane key={id} className="portal-page" hidden={page !== id}><CollaborationPage module={id} active={page === id} edit={services[id].edit} portalActions={collaborationActions} /></WorkspacePane>)}
+            {services['file-shares'].enabled && <WorkspacePane className="portal-page" hidden={page !== 'file-shares'}><PublishedFileShares active={page === 'file-shares'} /></WorkspacePane>}
             {services.nginx.enabled && (
-              <div
+              <WorkspacePane
                 className="portal-page"
                 hidden={page !== "nginx"}
-                inert={page !== "nginx"}
               >
                 <NginxCenter
                   active={page === "nginx"}
                   scrollRoot={scrollRoot}
                 />
-              </div>
+              </WorkspacePane>
             )}
-            {services.jar.enabled && <div className="portal-page" hidden={page !== 'jar'} inert={page !== 'jar'}><JarCenter active={page === 'jar'} /></div>}
-            {services.monitor.enabled && <div className="portal-page" hidden={page !== 'monitor'} inert={page !== 'monitor'}><MonitorCenter active={page === 'monitor'} /></div>}
-            {services.logs.enabled && <div className="portal-page" hidden={page !== 'logs'} inert={page !== 'logs'}><LogCenter active={page === 'logs'} /></div>}
-            {services['lan-hosts'].enabled && <div className="portal-page" hidden={page !== 'lan-hosts'} inert={page !== 'lan-hosts'}><LanHosts portal active={page === 'lan-hosts'} onOpenMonitor={id => openWorkspaceLink('monitor', id)} /></div>}
-            {services['db-workbench'].enabled && <div className="portal-page" hidden={page !== 'db-workbench'} inert={page !== 'db-workbench'}><DbWorkbench active={page === 'db-workbench'} canEdit={services['db-workbench'].edit} canQuery={services['db-workbench'].query} canWrite={services['db-workbench'].write} /></div>}
-            {services.containers.enabled && <div className="portal-page" hidden={page !== 'containers'} inert={page !== 'containers'}><ContainersWorkspace active={page === 'containers'} canEdit={services.containers.edit} canControl={services.containers.control} /></div>}
-            {services['cron-jobs'].enabled && <div className="portal-page" hidden={page !== 'cron-jobs'} inert={page !== 'cron-jobs'}><CronJobsWorkspace active={page === 'cron-jobs'} canEdit={services['cron-jobs'].edit} canControl={services['cron-jobs'].control} /></div>}
-            {services['env-vault'].enabled && <div className="portal-page" hidden={page !== 'env-vault'} inert={page !== 'env-vault'}><EnvVaultWorkspace active={page === 'env-vault'} canEdit={services['env-vault'].edit} canReveal={services['env-vault'].reveal} /></div>}
-            {services.runbooks.enabled && <div className="portal-page" hidden={page !== 'runbooks'} inert={page !== 'runbooks'}><RunbooksWorkspace active={page === 'runbooks'} canEdit={services.runbooks.edit} canRun={services.runbooks.run} /></div>}
-            {services['audit-release'].enabled && <div className="portal-page" hidden={page !== 'audit-release'} inert={page !== 'audit-release'}><AuditReleaseWorkspace active={page === 'audit-release'} canEdit={services['audit-release'].edit} /></div>}
-            {services['net-diag'].enabled && <div className="portal-page" hidden={page !== 'net-diag'} inert={page !== 'net-diag'}><NetDiagWorkspace active={page === 'net-diag'} canEdit={services['net-diag'].edit} canControl={services['net-diag'].control} /></div>}
+            {services.jar.enabled && <WorkspacePane className="portal-page" hidden={page !== 'jar'}><JarCenter active={page === 'jar'} /></WorkspacePane>}
+            {services.monitor.enabled && <WorkspacePane className="portal-page" hidden={page !== 'monitor'}><MonitorCenter active={page === 'monitor'} /></WorkspacePane>}
+            {services.logs.enabled && <WorkspacePane className="portal-page" hidden={page !== 'logs'}><LogCenter active={page === 'logs'} /></WorkspacePane>}
+            {services['lan-hosts'].enabled && <WorkspacePane className="portal-page" hidden={page !== 'lan-hosts'}><LanHosts portal active={page === 'lan-hosts'} onOpenMonitor={id => openWorkspaceLink('monitor', id)} /></WorkspacePane>}
+            {services['db-workbench'].enabled && <WorkspacePane className="portal-page" hidden={page !== 'db-workbench'}><DbWorkbench active={page === 'db-workbench'} canEdit={services['db-workbench'].edit} canQuery={services['db-workbench'].query} canWrite={services['db-workbench'].write} /></WorkspacePane>}
+            {services.containers.enabled && <WorkspacePane className="portal-page" hidden={page !== 'containers'}><ContainersWorkspace active={page === 'containers'} canEdit={services.containers.edit} canControl={services.containers.control} /></WorkspacePane>}
+            {services['cron-jobs'].enabled && <WorkspacePane className="portal-page" hidden={page !== 'cron-jobs'}><CronJobsWorkspace active={page === 'cron-jobs'} canEdit={services['cron-jobs'].edit} canControl={services['cron-jobs'].control} /></WorkspacePane>}
+            {services['env-vault'].enabled && <WorkspacePane className="portal-page" hidden={page !== 'env-vault'}><EnvVaultWorkspace active={page === 'env-vault'} canEdit={services['env-vault'].edit} canReveal={services['env-vault'].reveal} /></WorkspacePane>}
+            {services.runbooks.enabled && <WorkspacePane className="portal-page" hidden={page !== 'runbooks'}><RunbooksWorkspace active={page === 'runbooks'} canEdit={services.runbooks.edit} canRun={services.runbooks.run} /></WorkspacePane>}
+            {services['audit-release'].enabled && <WorkspacePane className="portal-page" hidden={page !== 'audit-release'}><AuditReleaseWorkspace active={page === 'audit-release'} canEdit={services['audit-release'].edit} /></WorkspacePane>}
+            {services['net-diag'].enabled && <WorkspacePane className="portal-page" hidden={page !== 'net-diag'}><NetDiagWorkspace active={page === 'net-diag'} canEdit={services['net-diag'].edit} canControl={services['net-diag'].control} /></WorkspacePane>}
             {services.http.enabled && (
-              <div
+              <WorkspacePane
                 className="portal-page"
                 hidden={page !== "http"}
-                inert={page !== "http"}
               >
                 <HttpWorkbench active={page === 'http'}
                   initial={null}
                   onNotice={notify}
                   onGenerate={setSource}
                 />
-              </div>
+              </WorkspacePane>
             )}
             {reauth && (
               <Modal

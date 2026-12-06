@@ -48,6 +48,14 @@ describe('总览匹配清单', () => {
 
 describe('推荐顺序和打开方式', () => {
   it.each([
+    ['[{"id":1}]', '$[*]'],
+    ['{"items":[{"id":1}],"total":1}', '$["items"][*]'],
+    ['{"a.b":[{"id":1}]}', '$["a.b"][*]'],
+    ['{"one":[{"id":1}],"two":[{"id":2}]}', '$'],
+  ])('从 %s 提取对象记录并保留原文', (source, path) => {
+    expect(detectTools(source)).toContainEqual(expect.objectContaining({ id: 'json-path', input: source, options: { path } }));
+  });
+  it.each([
     ['SFTP 上传文件夹', { mode: 'sftp', port: 22 }],
     ['FileZilla', { mode: 'sftp', port: 22 }],
     ['vnc 10.190.11.17:1', { mode: 'vnc', address: '10.190.11.17', port: 5901 }],

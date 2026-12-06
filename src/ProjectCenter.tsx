@@ -947,7 +947,7 @@ export default function ProjectCenter({
                     </small>
                   )}
                   <div className="pc-card-actions">
-                    <RelatedLink page="monitor" id={`source:projects:${profile.id}:${project.id}`}>关联监控</RelatedLink>
+                    <RelatedLink project={{ name: project.name, id: profile.id + ':' + project.id }} page="monitor" id={`source:projects:${profile.id}:${project.id}`}>关联监控</RelatedLink>
                     <ResourceLink compact page="projects" id={`${profile.id}:${project.id}`} />
                     {canProbe && <button className="secondary-button"
                       aria-label={`探活 ${project.name}`} disabled={busy || !project.enabled || !!result.error}

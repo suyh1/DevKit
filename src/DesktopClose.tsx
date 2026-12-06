@@ -116,7 +116,7 @@ export function WindowCloseSetting() {
     }
   }
   return (
-    <section className="settings-section">
+    <section id="preference-window" tabIndex={-1} className="settings-section">
       <h2>
         <Monitor size={17} />
         窗口与托盘

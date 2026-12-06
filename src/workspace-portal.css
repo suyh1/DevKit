@@ -218,3 +218,9 @@ details.portal-access { display: block; margin-bottom: 10px; }
   .portal-login-body {padding:16px;} .portal-login-body > p {margin:6px 0 14px;}
   .portal-login-form {gap:12px;}
 }
+
+.portal-workspace-mark { display: grid; place-items: center; flex: none; width: 36px; height: 36px; background: var(--text); color: var(--surface); border-radius: 9px; }
+.portal-sidebar .portal-nav-heading { padding: 10px 8px; border-block-end: 1px solid var(--line); }
+.portal-sidebar .portal-nav-caption { padding-inline: 0; color: var(--text); font-size: 14px; font-weight: 600; }
+.portal-nav-row > button:first-child[aria-current=page] { box-shadow: inset 3px 0 var(--accent); background: var(--tint); }
+@media(max-width: 780px) { .portal-workspace-mark { display: none; } }

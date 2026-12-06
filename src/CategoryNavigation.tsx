@@ -1,16 +1,15 @@
 import { MotionPresence, useMotionHeight } from './Motion';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { ArrowLeft, Binary, Braces, CaseSensitive, ChevronRight, Clock3, Code2, Globe, ListOrdered, Palette, Pin, Plus, Search, ShieldCheck, Star, X } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Clock3, Globe, ListOrdered, Pin, Plus, Search, Star, X } from 'lucide-react';
 import { categories, defaultPinnedSharedModules, sharedGroupFor, sharedModuleGroups } from './catalog';
 import type { WorkspaceModule, WorkspaceModuleId } from './catalog';
 import SegmentedControl from './SegmentedControl';
 import { tools } from './tools';
 import type { ToolId } from './tools';
-import { toolIcons, workspaceModuleNav } from './ui';
+import { categoryIcons, toolIcons, workspaceModuleNav } from './ui';
 import type { Task } from './workbench';
 
-const categoryIcons = { data: Braces, code: Code2, encode: Binary, text: CaseSensitive, utility: Clock3, security: ShieldCheck, color: Palette };
 
 export default function CategoryNavigation({
   activeToolId, tasks, narrow, onChoose, favorites = [], onFavorite, page, onChooseWorkspace, dismissKey,

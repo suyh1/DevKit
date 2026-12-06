@@ -44,6 +44,7 @@ export async function portalFixture(root, { bindAddress = "0.0.0.0" } = {}) {
     data.profiles[0].projects = Array.from({ length: 24 }, (_, index) => ({
       id: "project-" + index,
       code: "P" + index,
+      resources: { http: "fixture-project" },
       name: "浏览器项目 " + index,
       group: index % 2 ? "分组A" : "分组B",
       description: "长页面与缺变量定位测试",
