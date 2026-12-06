@@ -1,3 +1,4 @@
+import type { HttpDraft } from './http-model';
 import WorkspacePane, {
   HttpWorkbench, ProjectCenter, KnowledgeBase, GitWorkspace, TodoLists, NginxCenter, JarCenter, LanHosts, MonitorCenter, LogCenter, DbWorkbench, ContainersWorkspace, CronJobsWorkspace, EnvVaultWorkspace, RunbooksWorkspace, AuditReleaseWorkspace, NetDiagWorkspace, CollaborationPage, PublishedFileShares
 } from './WorkspacePane';
@@ -268,6 +269,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
       () =>
         hashPage() || (preference("devkit:portal-page", "projects") as Page),
     );
+  const [httpInitial, setHttpInitial] = useState<HttpDraft | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [visitor, setVisitor] = useState(''), [password, setPassword] = useState(""),
     [message, setMessage] = useState(""),
@@ -387,6 +389,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
       if (!normalized.authenticated || session.visitor !== normalized.visitor) clearPortalPickups();
       if (history.state?.creation) history.replaceState(null, '');
       setWorkspaceEpoch(epoch => epoch + 1);
+      setHttpInitial(null);
       resetOverlays();
       setSearchOpen(false);
       setSource(null);
@@ -705,7 +708,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
             {services.knowledge?.enabled && <WorkspacePane className="portal-page" hidden={page !== 'knowledge'}><KnowledgeBase active={page === 'knowledge'} portal visitor={session?.visitor || ''} canEdit={services.knowledge.edit} /></WorkspacePane>}
             {services.git.enabled && <WorkspacePane className="portal-page" hidden={page !== 'git'}><GitWorkspace active={page === 'git'} portal edit={services.git.edit} sync={services.git.sync} /></WorkspacePane>}
             {services['project-todos'].enabled && <WorkspacePane className="portal-page" hidden={page !== 'project-todos'}><TodoLists portal active={page === 'project-todos'} canEdit={services['project-todos'].edit} /></WorkspacePane>}
-            {(['transfer', 'mock', 'whiteboard', 'relay'] as const).map(id => services[id]?.enabled && <WorkspacePane key={id} className="portal-page" hidden={page !== id}><CollaborationPage module={id} active={page === id} edit={services[id].edit} portalActions={collaborationActions} /></WorkspacePane>)}
+            {(['transfer', 'mock', 'whiteboard', 'relay'] as const).map(id => services[id]?.enabled && <WorkspacePane key={id} className="portal-page" hidden={page !== id}><CollaborationPage module={id} active={page === id} edit={services[id].edit} onPrepareHttp={setHttpInitial} portalActions={collaborationActions} /></WorkspacePane>)}
             {services['file-shares'].enabled && <WorkspacePane className="portal-page" hidden={page !== 'file-shares'}><PublishedFileShares active={page === 'file-shares'} /></WorkspacePane>}
             {services.nginx.enabled && (
               <WorkspacePane
@@ -735,7 +738,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
                 hidden={page !== "http"}
               >
                 <HttpWorkbench active={page === 'http'}
-                  initial={null}
+                  initial={httpInitial}
                   onNotice={notify}
                   onGenerate={setSource}
                 />

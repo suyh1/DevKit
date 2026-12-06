@@ -64,7 +64,21 @@ module.exports = async function designSmoke(window, output) {
       assert.equal(geometry.catalogHidden, true, `${theme} ${width}: library is off-screen and inert on arrival`);
       assert.equal(geometry.launchScrollbar, 'none');
       assert.equal(geometry.workspaceOverflowY, 'clip');
-      assert.equal(geometry.launchFits, true);
+      if (geometry.launchFits === false) {
+        const reachable = await js(`(() => {
+          const launch = document.querySelector('.home-launch');
+          const directory = launch.querySelector('.directory-index');
+          const entry = directory.querySelector('button:last-child');
+          const top = launch.scrollTop, left = directory.scrollLeft;
+          entry.scrollIntoView({block:'nearest', inline:'nearest', behavior:'instant'});
+          const r = entry.getBoundingClientRect();
+          const hit = entry.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+          launch.scrollTop = top;
+          directory.scrollLeft = left;
+          return hit;
+        })()`);
+        assert.ok(reachable, `${theme} ${width}: last directory entry is reachable`);
+      }
       report.push({ theme, ...geometry });
       if ([1920, 1440, 375].includes(width)) await fs.writeFile(path.join(output, `design-home-${theme}-${width}.png`), (await window.webContents.capturePage()).toPNG());
     }

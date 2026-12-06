@@ -1,3 +1,4 @@
+import type { HttpDraft } from './http-model';
 import { OptionalPanel } from './project-components';
 import FloatingDetails from './FloatingDetails';
 import { scenarioRules, validField, type FieldHint, type Rule } from '../shared/mock-request.mjs';
@@ -125,7 +126,7 @@ function mockTemplate(projectName: string, endpoint: ApiEndpoint): Route {
   return next;
 }
 
-export function MockService({ active, edit, origin }: PageProps & { origin?: string }) {
+export function MockService({ active, edit, origin, onPrepareHttp }: PageProps & { origin?: string; onPrepareHttp: (draft: HttpDraft) => void }) {
   const guard = useWorkspaceGuard();
   const list = useCollabList<Summary>('mock', active);
   const resource = useWorkspaceResource('mock');
@@ -202,18 +203,9 @@ export function MockService({ active, edit, origin }: PageProps & { origin?: str
   function openRequest(entry?: Log) {
     if (!saved || !href || !guard('http', 'send')) return;
     const url = entry?.path ? new URL('/mock/' + saved.key + entry.path, href).href : href;
+    const config = JSON.stringify({ method: entry?.method ?? saved.method, url, headers: entry?.headers ?? {}, body: entry?.body }, null, 2);
+    onPrepareHttp({ name: saved.name, config });
     openWorkspaceLink('http');
-    window.dispatchEvent(
-      new CustomEvent('devkit:prepare-http-request', {
-        detail: {
-          name: saved.name,
-          method: entry?.method ?? saved.method,
-          url,
-          headers: entry?.headers,
-          body: entry?.body,
-        },
-      }),
-    );
   }
   const matches = (list.value || []).filter((item) =>
     (item.name + item.path + (item.project || '')).toLowerCase().includes(query.toLowerCase()),

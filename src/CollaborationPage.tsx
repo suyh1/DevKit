@@ -1,3 +1,4 @@
+import type { HttpDraft } from './http-model';
 import { Modal as WorkspaceDialog } from './project-components';
 import { createPortal } from 'react-dom';
 import { useMemo, useState } from 'react';
@@ -16,8 +17,9 @@ import { ScreenshotBoard } from './ScreenshotBoard';
 import { CreateRelated } from './related-workspaces';
 import './collaboration.css';
 
-export function CollaborationPage({ module, active, edit, portalActions }: PageProps & {
+export function CollaborationPage({ module, active, edit, onPrepareHttp, portalActions }: PageProps & {
   module: CollabModule;
+  onPrepareHttp: (draft: HttpDraft) => void;
   portalActions?: HTMLElement | null;
 }) {
   const status = useSharingStatus(),
@@ -135,7 +137,7 @@ export function CollaborationPage({ module, active, edit, portalActions }: PageP
       {module === 'transfer' ? (
         <QuickTransfer origin={origin} active={active} edit={edit} directory={window.devkitCollab ? status?.directory : undefined} />
       ) : module === 'mock' ? (
-        <MockService active={active} edit={edit} origin={origin} />
+        <MockService onPrepareHttp={onPrepareHttp} active={active} edit={edit} origin={origin} />
       ) : module === 'relay' ? (
         <RelayWorkspace active={active} edit={edit} resource={resource} />
       ) : (

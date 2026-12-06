@@ -96,7 +96,7 @@ app
             await delay(60);
             return;
           }
-          const panel = await js(`(()=>{const e=(${expression})?.closest('.portal-navigation,.pc-profiles,.pc-content');if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,above:(${expression}).getBoundingClientRect().top<r.top}})()`);
+          const panel = await js(`(()=>{const e=(${expression})?.closest('.portal-navigation,.pc-profiles,.pc-content,.log-source-list');if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,above:(${expression}).getBoundingClientRect().top<r.top}})()`);
           await wheel((panel?.above ?? hit.above) ? -400 : 400, panel?.x ?? (hit.sidebar ? hit.x : undefined), panel?.y);
         }
         throw Error("Target cannot be reached by scrolling: " + expression);
@@ -573,6 +573,7 @@ app
       await selector('.portal-appearance summary');
       await button("运行调试", ".api-tabs button");
       await fill('input[aria-label="参数1示例"]', "temporary-request");
+      if (await js('document.querySelector(".api-sidebar").hidden')) await button('接口目录', directoryToggle);
       await selector('button[aria-label="新增API接口"]');
       await wait('!!document.querySelector(".confirm-dialog[open]")');
       await button("继续编辑", ".confirm-dialog button");

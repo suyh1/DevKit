@@ -16,7 +16,7 @@ import type { MultipartField } from './HttpMultipart';
 import { useWorkspaceResource } from './workspace-links';
 import CodeEditor from './CodeEditor';
 import { parseHttpConfig, savedHttpConfig, readHttpCollection, collectionText } from './http-model';
-import type { HttpEntry, HttpResponse } from './http-model';
+import type { HttpDraft, HttpEntry, HttpResponse } from './http-model';
 import { sendHttp, cancelHttp } from './http-api';
 import { saveText } from './files';
 import { useBeforeUnload, useConfirmation } from './Confirmation';
@@ -42,7 +42,7 @@ export default function HttpWorkbench({
   onGenerate
 }: {
   active: boolean;
-  initial: { config: string; key: number } | null;
+  initial: HttpDraft | null;
   onNotice: Notify;
   onGenerate: (config: string) => void;
 }) {
@@ -143,27 +143,14 @@ export default function HttpWorkbench({
     );
   }
   useEffect(() => {
-    const prepare = (event: Event) => {
-      if (!canSendHttp()) return;
-      if (apiBusy) { onNotice('请先完成当前接口操作。'); return; }
-      const { name, method, url, headers = {}, body } = (event as CustomEvent<{ name: string; method: string; url: string; headers?: Record<string,string>; body?: string }>).detail;
-      void allowReplace().then(allowed => {
-        if (allowed) {
-          setWorkspaceMode('quick');
-          reset(JSON.stringify({ method, url, headers, body }, null, 2), name);
-        }
-      });
-    };
-    window.addEventListener('devkit:prepare-http-request', prepare);
-    return () => window.removeEventListener('devkit:prepare-http-request', prepare);
-  }, [apiBusy, onNotice, confirm]);
-  useEffect(() => {
-    if (initial) { setWorkspaceMode('quick'); }
-    if (initial)
-      void allowReplace().then((allow) => {
-        if (allow) reset(initial.config, '从代码生成器导入');
-      });
-  }, [initial?.key]);
+    if (!initial) return;
+    if (apiBusy) { onNotice('请先完成当前接口操作。'); return; }
+    void allowReplace().then(allow => {
+      if (!allow) return;
+      setWorkspaceMode('quick');
+      reset(initial.config, initial.name);
+    });
+  }, [initial]);
   function persist(next: HttpEntry[]) {
     const text = collectionText(next);
     readHttpCollection(text);
