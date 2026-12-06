@@ -5,7 +5,7 @@ module.exports = async function taskChain(win, capture) {
   const js = code => win.webContents.executeJavaScript(code, true);
   const wait = async expression => {
     for (let i = 0; i < 150; i++) {
-      if (await js(expression)) return;
+      if (await js('Boolean(' + expression + ')')) return;
       await new Promise(resolve => setTimeout(resolve, 80));
     }
     throw Error('任务链检查失败 ' + expression);
@@ -67,7 +67,7 @@ module.exports = async function taskChain(win, capture) {
     // The browser fixture captures the download chosen by the user, then imports those exact bytes.
     const browser = await js('!window.devkitDesktop');
     if (browser) {
-      await js(`window.savedWorkspace = undefined;
+      await js(`{ window.savedWorkspace = undefined;
         const create = URL.createObjectURL;
         URL.createObjectURL = function(blob) { URL.createObjectURL = create; window.savedWorkspace = blob; return create.call(URL, blob); };
         const click = HTMLAnchorElement.prototype.click;
@@ -75,7 +75,7 @@ module.exports = async function taskChain(win, capture) {
           if (this.download !== 'devkit-workspace.json') return click.call(this);
           HTMLAnchorElement.prototype.click = click;
         };
-        document.querySelector('.workspace-menu button').click();`);
+        document.querySelector('.workspace-menu button').click(); }`);
       await js(`document.querySelector('button[aria-label="保存工作区"]').click()`);
       await wait('document.querySelector(".save-dialog[open] .run-button")');
       await js('document.querySelector(".save-dialog .run-button").click()');
