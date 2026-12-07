@@ -1,4 +1,4 @@
-import { SessionTools } from './SessionDock';
+import { SessionTools, SessionToolGroup } from './SessionDock';
 import { useEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -81,14 +81,14 @@ export default function SshTerminal({ id, active, allowFiles, portal }: { id: st
       if (disposed) { await close(); return; }
       setMessage('');
       await lanRequest('terminal-resize', { id: session, cols: terminal.cols, rows: terminal.rows });
-      if (!disposed) { setConnectionId(session); if (node.offsetWidth && !document.activeElement?.closest('dialog, .lan-terminal-tabs')) terminal.focus(); void poll(); }
+      if (!disposed) { setConnectionId(session); if (node.offsetWidth && !document.activeElement?.closest('dialog, .lan-session-dock')) terminal.focus(); void poll(); }
     }).catch(error => { if (!disposed) { setConnectionId(''); setMessage(error.message); } void close(); });
     return () => { disposed = true; clearTimeout(timer); void close(); controls.current = null; fitAddon.current = null; observer.disconnect(); cancelAnimationFrame(frame); themeObserver.disconnect(); resize.dispose(); input.dispose(); selected.dispose(); terminal.dispose(); };
   }, [id, generation, running]);
   useEffect(() => {
     if (active) {
       fitAddon.current?.fit();
-      if (!document.activeElement?.closest('dialog, .lan-terminal-tabs')) controls.current?.focus();
+      if (!document.activeElement?.closest('dialog, .lan-session-dock')) controls.current?.focus();
     }
   }, [active]);
   useEffect(() => {
@@ -99,20 +99,26 @@ export default function SshTerminal({ id, active, allowFiles, portal }: { id: st
   const [filesOpened, setFilesOpened] = useState(false);
   return <div className="lan-ssh-session">
     <SessionTools><div className="lan-terminal-message"><span role="status">{message || feedback || <span className="lan-live-dot" title="已连接"><span className="sr-only">已连接</span></span>}</span>
-      {message && message !== '正在连接…' && <button type="button" className="text-button" onClick={() => { setFeedback(''); setSelection(false); setMessage('正在连接…'); setGeneration(value => value + 1); setRunning(true); }}>重新连接</button>}
-      {running && (connectionId || message === '正在连接…') && <button type="button" className="text-button" onClick={() => {
-        setRunning(false); setConnectionId(''); setSelection(false); setMessage('会话已断开');
-      }}>断开连接</button>}
-      <button type="button" className="text-button" disabled={!selection} onClick={() => void copyText(controls.current?.getSelection() || '').then(() => setFeedback('已复制选区'), () => setFeedback('复制失败'))}>复制选区</button>
-      <button type="button" className="text-button" disabled={!connectionId} onClick={async () => {
-        const terminal = controls.current;
-        try {
-          const text = await readSessionClipboard();
-          if (terminal && terminal === controls.current) { terminal.paste(text); terminal.focus(); }
-        } catch { setFeedback('请在终端内按 Ctrl+V 或 ⌘V 粘贴'); controls.current?.focus(); }
-      }}>粘贴</button>
-      <button type="button" className="text-button" onClick={() => { controls.current?.clear(); controls.current?.focus(); }}>清空显示</button>
-      {allowFiles && <button type="button" className="text-button" aria-pressed={filesOpen} disabled={!connectionId} onClick={() => { setFilesOpened(true); setFilesOpen(value => !value); }}>SFTP 文件</button>}
+      <SessionToolGroup label="剪贴板">
+        <button type="button" className="text-button" disabled={!selection} onClick={() => void copyText(controls.current?.getSelection() || '').then(() => setFeedback('已复制选区'), () => setFeedback('复制失败'))}>复制选区</button>
+        <button type="button" className="text-button" disabled={!connectionId} onClick={async () => {
+          const terminal = controls.current;
+          try {
+            const text = await readSessionClipboard();
+            if (terminal && terminal === controls.current) { terminal.paste(text); terminal.focus(); }
+          } catch { setFeedback('请在终端内按 Ctrl+V 或 ⌘V 粘贴'); controls.current?.focus(); }
+        }}>粘贴</button>
+      </SessionToolGroup>
+      <SessionToolGroup label="终端">
+        <button type="button" className="text-button" onClick={() => { controls.current?.clear(); controls.current?.focus(); }}>清空显示</button>
+        {allowFiles && <button type="button" className="text-button" aria-pressed={filesOpen} disabled={!connectionId} onClick={() => { setFilesOpened(true); setFilesOpen(value => !value); }}>SFTP 文件</button>}
+      </SessionToolGroup>
+      <SessionToolGroup label="连接">
+        {message && message !== '正在连接…' && <button type="button" className="text-button" onClick={() => { setFeedback(''); setSelection(false); setMessage('正在连接…'); setGeneration(value => value + 1); setRunning(true); }}>重新连接</button>}
+        {running && (connectionId || message === '正在连接…') && <button type="button" className="text-button" onClick={() => {
+          setRunning(false); setConnectionId(''); setSelection(false); setMessage('会话已断开');
+        }}>断开连接</button>}
+      </SessionToolGroup>
     </div></SessionTools>
     <div className="lan-terminal-content">
       <div className="lan-xterm" ref={container} />

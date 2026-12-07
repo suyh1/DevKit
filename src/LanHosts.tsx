@@ -1,5 +1,6 @@
 import { measureDirectoryRoom } from './directory-room';
 import { SessionDock, SessionToolTarget } from './SessionDock';
+import FullscreenSessions from './FullscreenSessions';
 import { createPortal } from 'react-dom';
 import { ToastStack, type Notice, type NoticeKind, type Notify } from './ToastStack';
 import SessionProtocolFields, { SerialAddress } from './SessionProtocolFields';
@@ -362,8 +363,8 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
     const remaining = tabs.filter(tab => tab.id !== id);
     setTabs(remaining);
     if (selected === id) setSelected(remaining.at(-1)?.id);
-    if (remaining.length) focusSession();
-    else if (tabs[0]) returnToList(tabs[0].host.id);
+    if (remaining.length && !fullscreen) focusSession();
+    else if (!remaining.length && tabs[0]) returnToList(tabs[0].host.id);
   }
   function openTab(host: LanHost) {
     const id = nextTab++;
@@ -515,23 +516,27 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
       </aside>
       {showSessions && <section ref={terminalArea} className="lan-terminal-area" aria-label="远程会话">
         {!!tabs.length ? <SessionDock full={fullscreen}>
-          <div className="lan-session-controls">
-            <button className="text-button" onClick={() => returnToList(tabs.find(item => item.id === selected)?.host.id)}>返回主机列表</button>
-            {!fullscreen && <button className="text-button" aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? <Minimize size={14} /> : <Maximize size={14} />}{expanded ? '还原布局' : '展开工作区'}</button>}
-            {document.fullscreenEnabled && <button className="secondary-button" onClick={() => {
-              void (document.fullscreenElement === terminalArea.current ? document.exitFullscreen() : terminalArea.current?.requestFullscreen())?.catch(() => { setExpanded(true); setNotice('已展开工作区。'); });
-            }}>{fullscreen ? '退出全屏' : '会话全屏'}</button>}
-          </div>
-          <div role="tablist" onKeyDown={navigateTabList} aria-label="远程会话标签" className="lan-terminal-tabs">
-            {tabs.map(tab => <div key={tab.id} className={selected === tab.id ? 'selected' : ''}>
-              <button type="button" role="tab" aria-selected={selected === tab.id} tabIndex={selected === tab.id ? 0 : -1}
-                aria-controls={`lan-tab-${tab.id}`} onClick={() => setSelected(tab.id)}>
-                <strong>{protocolName[tab.host.mode]}</strong><span title={tab.host.name}>{tab.host.name}</span><small>{endpoint(tab.host)}</small>
-              </button>
-              <button type="button" className="icon-button" aria-label={`关闭 ${tab.host.name} 的会话`} onClick={() => closeTab(tab.id)}><X size={14} /></button>
-            </div>)}
-          </div>
-          {fullscreen && <div ref={setToolTarget} className="lan-dock-tools" />}
+          {fullscreen ? <FullscreenSessions entries={tabs.map(({ id, host }) => ({
+            id, name: host.name, protocol: protocolName[host.mode], address: endpoint(host),
+          }))} selected={selected} select={setSelected} close={closeTab} tools={setToolTarget}
+            back={() => returnToList(tabs.find(tab => tab.id === selected)?.host.id)} exit={() => void document.exitFullscreen()} /> : <>
+            <div className="lan-session-controls">
+              <button className="text-button" onClick={() => returnToList(tabs.find(item => item.id === selected)?.host.id)}>返回主机列表</button>
+              <button className="text-button" aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? <Minimize size={14} /> : <Maximize size={14} />}{expanded ? '还原布局' : '展开工作区'}</button>
+              {document.fullscreenEnabled && <button className="secondary-button" onClick={() => {
+                void terminalArea.current?.requestFullscreen().catch(() => { setExpanded(true); setNotice('已展开工作区。'); });
+              }}>会话全屏</button>}
+            </div>
+            <div role="tablist" onKeyDown={navigateTabList} aria-label="远程会话标签" className="lan-terminal-tabs">
+              {tabs.map(tab => <div key={tab.id} className={selected === tab.id ? 'selected' : ''}>
+                <button type="button" role="tab" aria-selected={selected === tab.id} tabIndex={selected === tab.id ? 0 : -1}
+                  aria-controls={`lan-tab-${tab.id}`} onClick={() => setSelected(tab.id)}>
+                  <strong>{protocolName[tab.host.mode]}</strong><span title={tab.host.name}>{tab.host.name}</span><small>{endpoint(tab.host)}</small>
+                </button>
+                <button type="button" className="icon-button" aria-label={`关闭 ${tab.host.name} 的会话`} onClick={() => closeTab(tab.id)}><X size={14} /></button>
+              </div>)}
+            </div>
+          </>}
         </SessionDock> : <div className="lan-terminal-empty"><Monitor size={24} aria-hidden="true" /><div><h2>远程会话</h2><p>选择主机后可从行末菜单连接，也可在桌面双击主机。</p></div></div>}
         {tabs.map(tab => <div key={tab.id} id={`lan-tab-${tab.id}`} role="tabpanel" aria-label={tab.host.name} hidden={selected !== tab.id}>
           <SessionToolTarget.Provider value={fullscreen && selected === tab.id ? toolTarget : null}>

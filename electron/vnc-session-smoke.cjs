@@ -159,7 +159,7 @@ module.exports = async function checkVncSession(window, waitFor) {
     await wait(cursor + ' === ' + JSON.stringify(dot));
     await js('document.querySelector(".lan-dock-handle").click()');
     await wait('!document.querySelector(".lan-dock-panel").inert');
-    await click('.lan-dock-panel', '退出全屏');
+    await js('document.querySelector(".lan-dock-exits [aria-label=退出全屏]").click()');
     await waitConnected();
     await require('./remote-clipboard-smoke.cjs').checkClipboard(window, '.lan-vnc-screen canvas', {
       text: longText, selection,

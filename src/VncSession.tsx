@@ -1,4 +1,4 @@
-import { SessionTools } from './SessionDock';
+import { SessionTools, SessionToolGroup } from './SessionDock';
 import { useEffect, useRef, useState } from 'react';
 import RFB from './vnc-rfb';
 import { dibToPng, pngToDib } from './vnc-bitmap';
@@ -77,7 +77,7 @@ export default function VncSession({ id, portal = false, onHostsChanged }: { id:
         if (pendingPassword) persistPassword(pendingPassword);
         pendingPassword = ''; savedPassword.current = '';
         requestAnimationFrame(() => {
-          if (!disposed && !document.activeElement?.closest('dialog, .lan-terminal-tabs, input, textarea, select')) rfb.focus({ preventScroll: true });
+          if (!disposed && !document.activeElement?.closest('dialog, .lan-session-dock, input, textarea, select')) rfb.focus({ preventScroll: true });
         });
       }
     });
@@ -144,18 +144,22 @@ export default function VncSession({ id, portal = false, onHostsChanged }: { id:
   useEffect(() => { if (client.current) { client.current.scaleViewport = scale; client.current.viewOnly = viewOnly; if (viewOnly) shortcuts.current?.reset(); } }, [scale, viewOnly]);
   return <div className="lan-vnc-session">
     <SessionTools><div className="lan-terminal-message"><span role="status">{message}</span>
-      {running ? <button className="text-button" onClick={() => { setRunning(false); setMessage('已断开连接'); }}>断开连接</button> :
-        <button className="secondary-button" onClick={() => setRunning(true)}>重新连接</button>}
       {running && connected && <>
-        <SegmentedControl label="桌面缩放" value={scale ? 'fit' : 'original'} options={[{ value: 'fit', label: '适应窗口' }, { value: 'original', label: '原始大小' }]} onChange={value => setScale(value === 'fit')} />
-        <label><input type="checkbox" checked={viewOnly} onChange={event => setViewOnly(event.target.checked)} />仅查看</label>
-        <label title="把 Ctrl+C 和 Ctrl+V 转为远端终端使用的 Ctrl+Shift+C 和 Ctrl+Shift+V"><input type="checkbox" checked={terminal} disabled={viewOnly} onChange={event => { setTerminal(event.target.checked); client.current?.focus(); }} />终端复制粘贴</label>
-        <button className="text-button" onClick={() => {
-          const rfb = client.current;
-          if (rfb) void copyScreen(new Promise((resolve, reject) => rfb.toBlob(blob => blob ? resolve(blob) : reject(), 'image/png')), setMessage);
-        }}>复制画面</button>
-        <button disabled={viewOnly} className="text-button" onClick={() => { client.current?.sendCtrlAltDel(); client.current?.focus(); }}>发送 Ctrl+Alt+Del</button>
+        <SessionToolGroup label="画面">
+          <SegmentedControl label="桌面缩放" value={scale ? 'fit' : 'original'} options={[{ value: 'fit', label: '适应窗口' }, { value: 'original', label: '原始大小' }]} onChange={value => setScale(value === 'fit')} />
+          <button className="text-button" onClick={() => {
+            const rfb = client.current;
+            if (rfb) void copyScreen(new Promise((resolve, reject) => rfb.toBlob(blob => blob ? resolve(blob) : reject(), 'image/png')), setMessage);
+          }}>复制画面</button>
+        </SessionToolGroup>
+        <SessionToolGroup label="远端输入">
+          <label><input type="checkbox" checked={viewOnly} onChange={event => setViewOnly(event.target.checked)} />仅查看</label>
+          <label title="把 Ctrl+C 和 Ctrl+V 转为远端终端使用的 Ctrl+Shift+C 和 Ctrl+Shift+V"><input type="checkbox" checked={terminal} disabled={viewOnly} onChange={event => { setTerminal(event.target.checked); client.current?.focus(); }} />终端复制粘贴</label>
+          <button disabled={viewOnly} className="text-button" onClick={() => { client.current?.sendCtrlAltDel(); client.current?.focus(); }}>发送 Ctrl+Alt+Del</button>
+        </SessionToolGroup>
       </>}
+      <SessionToolGroup label="连接">{running ? <button className="text-button" onClick={() => { setRunning(false); setMessage('已断开连接'); }}>断开连接</button> :
+        <button className="secondary-button" onClick={() => setRunning(true)}>重新连接</button>}</SessionToolGroup>
     </div></SessionTools>
     {running && fields.length > 0 && <form className="lan-vnc-login" onSubmit={event => {
       event.preventDefault();
