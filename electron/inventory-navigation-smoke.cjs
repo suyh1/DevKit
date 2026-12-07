@@ -391,6 +391,11 @@ module.exports = async function inventoryNavigation(window, output) {
       }
       await resize(1340);
       if (count > 2) {
+        async function revealDock() {
+          await painted();
+          await js("window.dispatchEvent(new KeyboardEvent('keydown', {code:'KeyM', altKey:true, shiftKey:true}))");
+          await wait(visible('.lan-dock-button[aria-controls$=sessions]'));
+        }
         await click('[data-host-id="host-0"] .lan-connection-select');
         await wait('document.querySelector(".lan-ssh-session .xterm")');
         await click('[data-host-id="host-2"] .lan-connection-select');
@@ -406,18 +411,20 @@ module.exports = async function inventoryNavigation(window, output) {
           for (const width of [1340, 390]) {
             await contents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', {width, height: 844, deviceScaleFactor: 1, mobile: false});
             await wait('innerWidth === ' + width);
-            await painted();
+            await revealDock();
+            await wait(visible('.lan-quick-tabs [role=tab]:last-child'));
             assert.ok(await js(`[...document.querySelectorAll(".lan-quick-tabs button")].length === 2 &&
               [...document.querySelectorAll(".lan-quick-tabs button")].every(b => {
                 const r = b.getBoundingClientRect();
                 return b.scrollWidth <= b.clientWidth+1 && b.scrollHeight <= b.clientHeight+1 &&
                   [r.left+3,r.right-3].every(x=>b.contains(document.elementFromPoint(x, r.y+r.height/2)));
-              })`));
+              })`), 'Both session tabs have a complete hit area at ' + width + 'px');
           }
         } finally {
           await contents.debugger.sendCommand('Emulation.clearDeviceMetricsOverride');
           contents.debugger.detach();
         }
+        await revealDock();
         await click('.lan-quick-tabs [role=tab]');
         await wait('document.querySelector(".lan-dock-tools")?.textContent.includes("复制选区")');
         await click('.lan-dock-exits [aria-label=返回主机列表]');
@@ -437,6 +444,7 @@ module.exports = async function inventoryNavigation(window, output) {
           for (const width of [1340, 390]) {
             await contents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', {width, height: 844, deviceScaleFactor: 1, mobile: false});
             await wait('innerWidth === ' + width);
+            await revealDock();
             await click(all);
             await wait('document.activeElement === ' + element('.lan-dock-search input'));
             assert.equal(await js('document.querySelectorAll("' + rows + '").length'), 16);
@@ -465,6 +473,7 @@ module.exports = async function inventoryNavigation(window, output) {
           await contents.debugger.sendCommand('Emulation.clearDeviceMetricsOverride');
           contents.debugger.detach();
         }
+        await revealDock();
         await click(all);
         await click(rows + ':last-child [aria-label^=关闭]');
         await wait('document.querySelectorAll("' + rows + '").length === 15');

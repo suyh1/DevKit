@@ -391,6 +391,10 @@
   box-shadow: 0 1px 5px #0004; cursor: pointer; z-index: 1;
 }
 .lan-dock-handle span { width: 32px; height: 3px; border-radius: 2px; background: currentColor; }
+.lan-session-dock[data-open=false] .lan-dock-handle { opacity: 0; pointer-events: none; }
+@media (any-pointer: coarse) {
+  .lan-session-dock[data-open=false] .lan-dock-handle { height: 20px; pointer-events: auto; }
+}
 .lan-session-dock[data-floating=true] .lan-dock-panel {
   width: 100%; max-width: 100%; height: auto; min-height: 0; max-height: calc(85dvh - 16px);
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; overflow: auto;

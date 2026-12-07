@@ -157,7 +157,38 @@ module.exports = async function checkVncSession(window, waitFor) {
     transparent[20] = 0;
     socket.write(transparent);
     await wait(cursor + ' === ' + JSON.stringify(dot));
-    await js('document.querySelector(".lan-dock-handle").click()');
+    const dockHidden = 'document.querySelector(".lan-dock-panel").inert && getComputedStyle(document.querySelector(".lan-dock-handle")).opacity === "0"';
+    await wait(dockHidden);
+    const topCenter = await js('Math.round(innerWidth/2)');
+    const zoom = window.webContents.getZoomFactor();
+    const move = y => window.webContents.sendInputEvent({type:'mouseMove', x:Math.round(topCenter*zoom), y:Math.round(y*zoom)});
+    if (!await js("matchMedia('(any-pointer: coarse)').matches")) {
+      assert.ok(await js('!!document.elementFromPoint(innerWidth/2, 2)?.closest(".lan-vnc-session")'), 'A hidden mouse handle passes the top edge through to VNC');
+    }
+    move(2); move(60);
+    await new Promise(resolve => setTimeout(resolve, 240));
+    assert.ok(await js(dockHidden), 'Crossing the edge briefly keeps the dock hidden');
+    move(2);
+    await wait('!document.querySelector(".lan-dock-panel").inert');
+    move(220);
+    await wait(dockHidden);
+    const debug = window.webContents.debugger;
+    debug.attach('1.3');
+    try {
+      await debug.sendCommand('Emulation.setTouchEmulationEnabled', {enabled:true});
+      const tap = async y => {
+        await debug.sendCommand('Input.dispatchTouchEvent', {type:'touchStart', touchPoints:[{x:topCenter, y}]});
+        await debug.sendCommand('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
+      };
+      await tap(6);
+      await wait('!document.querySelector(".lan-dock-panel").inert');
+      await tap(220);
+      await wait(dockHidden);
+    } finally {
+      await debug.sendCommand('Emulation.setTouchEmulationEnabled', {enabled:false});
+      debug.detach();
+    }
+    move(2);
     await wait('!document.querySelector(".lan-dock-panel").inert');
     await js('document.querySelector(".lan-dock-exits [aria-label=退出全屏]").click()');
     await waitConnected();

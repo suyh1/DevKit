@@ -36,69 +36,86 @@ export function SessionTools({ children }: { children: ReactNode }) {
 export function SessionDock({ full, children }: { full: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [pane, setPane] = useState<Pane | null>(null);
-  const keyboard = useRef(false);
   const dock = useRef<HTMLDivElement>(null), handle = useRef<HTMLButtonElement>(null);
   const id = useId();
   useEffect(() => {
     setOpen(false); setPane(null);
     const element = dock.current;
     if (!full || !element) return;
-    // Session tools render through a portal. Listen on the actual panel so
-    // moving between a tab and its tools is one continuous hover.
-    function hide() { setOpen(false); setPane(null); }
-    function enter(event: PointerEvent) { if (event.pointerType === 'mouse') { keyboard.current = false; setOpen(true); } }
-    function leave(event: PointerEvent) {
-      if (!element || event.pointerType !== 'mouse' || keyboard.current && element.contains(document.activeElement)) return;
-      if (element.contains(document.activeElement)) {
-        element.parentElement?.querySelector<HTMLElement>(
+    const surface = element.parentElement;
+    if (!surface) return;
+    let reveal: number | undefined;
+    function cancelReveal() { window.clearTimeout(reveal); reveal = undefined; }
+    function hide() { cancelReveal(); setOpen(false); setPane(null); }
+    function returnToSurface() {
+      if (element?.contains(document.activeElement)) {
+        surface?.querySelector<HTMLElement>(
           '[role=tabpanel]:not([hidden]) :is(.xterm-helper-textarea, .lan-vnc-screen canvas), .lan-rdp-viewport [tabindex]'
         )?.focus({ preventScroll: true });
       }
       hide();
     }
+    // Observe the remote surface without putting a mouse target over its title bar.
+    function move(event: PointerEvent) {
+      if (event.pointerType !== 'mouse') return;
+      if (element?.dataset.open === 'true') {
+        if (!element.contains(event.target as Node)) returnToSurface();
+        return;
+      }
+      const edge = handle.current?.getBoundingClientRect();
+      if (event.buttons || !edge || event.clientX < edge.left || event.clientX >= edge.right ||
+          event.clientY < edge.top || event.clientY >= edge.top + 4) {
+        cancelReveal(); return;
+      }
+      if (reveal === undefined) reveal = window.setTimeout(() => { reveal = undefined; setOpen(true); }, 150);
+    }
+    function leave(event: PointerEvent) {
+      if (event.pointerType === 'mouse') returnToSurface();
+    }
     function blur(event: FocusEvent) {
       if (event.relatedTarget && !element?.contains(event.relatedTarget as Node) && !element?.matches(':hover')) hide();
     }
     function outside(event: PointerEvent) {
-      if (!dock.current?.contains(event.target as Node)) hide();
+      cancelReveal();
+      if (element?.dataset.open === 'true' && !element.contains(event.target as Node)) hide();
     }
     function shortcut(event: KeyboardEvent) {
       if (!event.altKey || !event.shiftKey || event.code !== 'KeyM') return;
       event.preventDefault();
       event.stopPropagation();
-      keyboard.current = true;
+      cancelReveal();
       setOpen(true);
       handle.current?.focus();
     }
-    function pointerMove() { keyboard.current = false; }
     function keyDown(event: KeyboardEvent) {
-      keyboard.current = true;
       if (event.key !== 'Escape') return;
       const trigger = element?.querySelector<HTMLButtonElement>('.lan-dock-button[aria-expanded=true]');
       if (!trigger) return;
       event.preventDefault(); event.stopPropagation();
       trigger.focus(); setPane(null);
     }
-    element.addEventListener('pointermove', pointerMove);
+    surface.addEventListener('pointermove', move, true);
+    surface.addEventListener('pointerleave', leave);
     element.addEventListener('keydown', keyDown);
-    element.addEventListener('pointerenter', enter);
-    element.addEventListener('pointerleave', leave);
     element.addEventListener('focusout', blur);
     document.addEventListener('pointerdown', outside, true);
+    window.addEventListener('blur', hide);
     window.addEventListener('keydown', shortcut, true);
     return () => {
-      element.removeEventListener('pointermove', pointerMove);
+      cancelReveal();
+      surface.removeEventListener('pointermove', move, true);
+      surface.removeEventListener('pointerleave', leave);
       element.removeEventListener('keydown', keyDown);
-      element.removeEventListener('pointerenter', enter);
-      element.removeEventListener('pointerleave', leave);
       element.removeEventListener('focusout', blur);
       document.removeEventListener('pointerdown', outside, true);
+      window.removeEventListener('blur', hide);
       window.removeEventListener('keydown', shortcut, true);
     };
   }, [full]);
   return <div ref={dock} className="lan-session-dock" data-floating={full} data-open={open}>
-    {full && <button ref={handle} className="lan-dock-handle" aria-label="会话控制栏" title="会话控制栏（Alt+Shift+M）"
+    {full && <button ref={handle} className="lan-dock-handle" aria-label="会话控制栏"
       aria-controls={id} aria-expanded={open} aria-keyshortcuts="Alt+Shift+M"
+      onFocus={event => { if (event.currentTarget.matches(':focus-visible')) setOpen(true); }}
       onClick={() => { setOpen(value => !value); setPane(null); }}><span /></button>}
     <div id={id} className={full ? 'lan-dock-panel floating-navbar' : 'lan-dock-panel'} inert={full && !open}>
       <DockPanels.Provider value={{ pane, setPane, id }}>{children}</DockPanels.Provider>
