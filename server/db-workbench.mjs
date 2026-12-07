@@ -78,7 +78,10 @@ async function redisExec(profile, commands, timeoutMs = 6000) {
     const prefixCount = queue.length;
     queue.push(...commands);
 
+    let settled = false;
     const finish = (err, val) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       socket.destroy();
       if (err) reject(err);
@@ -86,6 +89,8 @@ async function redisExec(profile, commands, timeoutMs = 6000) {
     };
 
     socket.once('error', (err) => finish(fail(`Redis 连接失败：${err.message}`, 502)));
+    socket.once('end', () => finish(fail('Redis 连接提前关闭，请检查端口、TLS 设置或服务端状态。', 502)));
+    socket.once('close', () => finish(fail('Redis 连接已意外断开。', 502)));
     socket.once('connect', () => {
       for (const cmd of queue) socket.write(encodeResp(cmd));
     });
@@ -109,12 +114,56 @@ async function redisExec(profile, commands, timeoutMs = 6000) {
   });
 }
 
-function isReadOnlySql(sql) {
-  const stripped = sql.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '').trim();
-  if (!stripped) return false;
-  if (stripped.replace(/;\s*$/, '').includes(';')) return false;
-  return /^(?:SELECT|PRAGMA|EXPLAIN|SHOW|DESCRIBE|DESC|WITH)\b/i.test(stripped)
-    && !/\b(?:INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|REPLACE|GRANT|REVOKE|ATTACH|DETACH|VACUUM)\b/i.test(stripped);
+function stripSqlLiteralsAndComments(sql) {
+  let out = '';
+  let i = 0;
+  while (i < sql.length) {
+    const ch = sql[i];
+    const next = sql[i + 1];
+    if (ch === '-' && next === '-') {
+      while (i < sql.length && sql[i] !== '\n') i++;
+      out += ' ';
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i < sql.length && !(sql[i] === '*' && sql[i + 1] === '/')) i++;
+      i += 2;
+      out += ' ';
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const quote = ch;
+      i++;
+      while (i < sql.length) {
+        if (sql[i] === quote) {
+          if (sql[i + 1] === quote) { i += 2; continue; }
+          i++;
+          break;
+        }
+        if (sql[i] === '\\' && quote !== '"') { i += 2; continue; }
+        i++;
+      }
+      out += ' ';
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+export function isReadOnlySql(sql) {
+  const cleaned = stripSqlLiteralsAndComments(String(sql || '')).trim();
+  if (!cleaned) return false;
+  if (cleaned.replace(/;\s*$/, '').includes(';')) return false;
+  if (/^PRAGMA\b/i.test(cleaned)) {
+    return !cleaned.includes('=');
+  }
+  if (!/^(?:SELECT|EXPLAIN|SHOW|DESCRIBE|DESC|WITH)\b/i.test(cleaned)) return false;
+  // Strip function calls like REPLACE(...) so SQL string functions don't trigger write keyword detection.
+  const withoutFuncCalls = cleaned.replace(/\bREPLACE\s*\(/gi, 'FUNC(');
+  return !/\b(?:INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|REPLACE|GRANT|REVOKE|ATTACH|DETACH|VACUUM|MERGE|CALL|DO|COPY)\b/i.test(withoutFuncCalls);
 }
 
 function tcpProbe(host, port, timeoutMs = 4000) {
@@ -350,20 +399,35 @@ export async function createDbWorkbench(directory) {
 
         if (conn.engine === 'postgresql') {
           const env = { ...process.env, ...(conn.password ? { PGPASSWORD: conn.password } : {}) };
-          const { stdout } = await execFileAsync('psql', ['-h', conn.host, '-p', String(conn.port), '-U', conn.username || 'postgres', '-d', conn.database || 'postgres', '-A', '-F', '\t', '-c', sql], { env, timeout: 15000, maxBuffer: 4 * 1024 * 1024 });
-          const lines = stdout.trim().split(/\r?\n/).filter(Boolean);
-          const header = lines[0]?.split('\t') || ['结果'];
-          const body = lines.slice(1).filter((l) => !/^\(\d+ rows?\)$/.test(l)).slice(0, 500).map((l) => l.split('\t'));
-          return { elapsedMs: Date.now() - start, columns: header, rows: body, total: body.length, truncated: lines.length > 502 };
+          const psqlArgs = ['-h', conn.host, '-p', String(conn.port), '-U', conn.username || 'postgres', '-d', conn.database || 'postgres', '-A', '-F', '\t', '-P', 'footer=off', '-v', 'ON_ERROR_STOP=1'];
+          if (!canWrite) {
+            psqlArgs.push('-c', 'BEGIN TRANSACTION READ ONLY', '-c', sql, '-c', 'COMMIT');
+          } else {
+            psqlArgs.push('-c', sql);
+          }
+          try {
+            const { stdout } = await execFileAsync('psql', psqlArgs, { env, timeout: 15000, maxBuffer: 4 * 1024 * 1024 });
+            const rawLines = stdout.trim().split(/\r?\n/).filter((l) => l !== '' && l !== 'BEGIN' && l !== 'COMMIT');
+            const header = rawLines[0]?.split('\t') || ['结果'];
+            const body = rawLines.slice(1, 501).map((l) => l.split('\t'));
+            return { elapsedMs: Date.now() - start, columns: header, rows: body, total: Math.max(0, rawLines.length - 1), truncated: rawLines.length > 501 };
+          } catch (err) {
+            throw fail(err.code === 'ENOENT' ? '当前主机未安装 psql 客户端，安装 PostgreSQL CLI 后可直接执行查询。' : `PostgreSQL 查询失败：${(err.stderr || err.message || '').trim()}`);
+          }
         }
 
         if (conn.engine === 'mysql') {
           const env = { ...process.env, ...(conn.password ? { MYSQL_PWD: conn.password } : {}) };
-          const { stdout } = await execFileAsync('mysql', ['-h', conn.host, '-P', String(conn.port), '-u', conn.username || 'root', ...(conn.database ? [conn.database] : []), '-B', '-e', sql], { env, timeout: 15000, maxBuffer: 4 * 1024 * 1024 });
-          const lines = stdout.trim().split(/\r?\n/).filter(Boolean);
-          const header = lines[0]?.split('\t') || ['结果'];
-          const body = lines.slice(1, 501).map((l) => l.split('\t'));
-          return { elapsedMs: Date.now() - start, columns: header, rows: body, total: body.length, truncated: lines.length > 501 };
+          const execSql = !canWrite ? `SET SESSION TRANSACTION READ ONLY; ${sql}` : sql;
+          try {
+            const { stdout } = await execFileAsync('mysql', ['-h', conn.host, '-P', String(conn.port), '-u', conn.username || 'root', ...(conn.database ? [conn.database] : []), '-B', '-e', execSql], { env, timeout: 15000, maxBuffer: 4 * 1024 * 1024 });
+            const lines = stdout.trim().split(/\r?\n/).filter(Boolean);
+            const header = lines[0]?.split('\t') || ['结果'];
+            const body = lines.slice(1, 501).map((l) => l.split('\t'));
+            return { elapsedMs: Date.now() - start, columns: header, rows: body, total: Math.max(0, lines.length - 1), truncated: lines.length > 501 };
+          } catch (err) {
+            throw fail(err.code === 'ENOENT' ? '当前主机未安装 mysql 客户端，安装 MySQL CLI 后可直接执行查询。' : `MySQL 查询失败：${(err.stderr || err.message || '').trim()}`);
+          }
         }
       }
       throw fail('未知的数据库工作台操作。', 404);

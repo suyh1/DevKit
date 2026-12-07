@@ -50,7 +50,7 @@ export function createRelay(lan, changed) {
   const runs = new Map();
   const lastError = new Map();
   async function connectHub(rule, access) {
-    if (access.sshAllowed === false) fail(403, '使用 A 的 SSH 档案需要局域网主机终端权限。');
+    if (access.sshAllowed === false) fail(403, '使用 A 的 SSH 档案需要远程主机与终端权限。');
     if (!lan) fail(503, 'SSH 主机档案暂不可用。');
     access.authorize?.();
     return lan.openRelay(rule.hub, rule.sshPort, rule.user);
@@ -188,7 +188,7 @@ export function createRelay(lan, changed) {
       const rule = requireRecord(rows, input.id);
       checkRevision(rule, input.revision);
       if (action === 'verify') {
-        if (!access.desktopAdmin && !access.routingControl) fail(403, '需要跨网互联的检测权限。');
+        if (!access.desktopAdmin && !access.routingControl) fail(403, '需要跨网路由与隧道的检测权限。');
         if (rule.kind !== 'routing' || rule.pending) fail(400, '请先选择已完成的互通方案。');
         return verifyRouting(rule, input.ports, lan, access, routingManagementSession);
       }

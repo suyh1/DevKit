@@ -1,13 +1,71 @@
 import { csv, type Opt } from './tabular';
 import { parseCsv } from '../practical';
 
-// ── 1. 国产/多数据库 SQL 方言对照转换 ───────────────────────────────────────
+// ── 1. 多数据库 SQL 方言转换 ───────────────────────────────────────
 
 type Dialect = 'mysql' | 'postgresql' | 'oracle' | 'dm8' | 'kingbase' | 'sqlite';
 
 function quoteIdent(name: string, target: Dialect): string {
   const clean = name.replace(/^[`"\[]|[`"\]]$/g, '');
   return target === 'mysql' ? `\`${clean}\`` : `"${clean}"`;
+}
+
+function normalizeSqlIdentifiers(input: string, target: Dialect): string {
+  let out = '';
+  let i = 0;
+  while (i < input.length) {
+    const ch = input[i];
+    // Preserve single-quoted string literals verbatim
+    if (ch === "'") {
+      let j = i + 1;
+      while (j < input.length) {
+        if (input[j] === "'" && input[j + 1] === "'") { j += 2; continue; }
+        if (input[j] === '\\') { j += 2; continue; }
+        if (input[j] === "'") { j++; break; }
+        j++;
+      }
+      out += input.slice(i, j);
+      i = j;
+      continue;
+    }
+    // Preserve line/block comments verbatim
+    if (ch === '-' && input[i + 1] === '-') {
+      const end = input.indexOf('\n', i);
+      const next = end < 0 ? input.length : end + 1;
+      out += input.slice(i, next);
+      i = next;
+      continue;
+    }
+    if (ch === '/' && input[i + 1] === '*') {
+      const end = input.indexOf('*/', i + 2);
+      const next = end < 0 ? input.length : end + 2;
+      out += input.slice(i, next);
+      i = next;
+      continue;
+    }
+    if (ch === '`' || ch === '"') {
+      const end = input.indexOf(ch, i + 1);
+      if (end > i + 1) {
+        out += quoteIdent(input.slice(i + 1, end), target);
+        i = end + 1;
+        continue;
+      }
+    }
+    // Only treat [ident] as identifier when it looks like a T-SQL/SQLite identifier, not numeric array subscript [0]
+    if (ch === '[') {
+      const end = input.indexOf(']', i + 1);
+      const inner = end > i + 1 ? input.slice(i + 1, end) : '';
+      const prev = i > 0 ? input[i - 1] : '';
+      if (end > i + 1 && /^[A-Za-z_\u4e00-\u9fa5][\w$\u4e00-\u9fa5 ]*$/.test(inner) && !/[A-Za-z0-9_)\]'"]/.test(prev)) {
+        out += quoteIdent(inner, target);
+        i = end + 1;
+        continue;
+      }
+    }
+    out += ch;
+    i++;
+  }
+  return out;
 }
 
 export function sqlDialect(input: string, o: Opt): string {
@@ -17,8 +75,8 @@ export function sqlDialect(input: string, o: Opt): string {
   let sql = input;
   const notes: string[] = [];
 
-  // Normalize identifier quotes
-  sql = sql.replace(/`([^`]+)`|"([^"]+)"|\[([^\]]+)\]/g, (_, a, b, c) => quoteIdent(a || b || c, target));
+  // Normalize identifier quotes without touching string literals or array subscripts
+  sql = normalizeSqlIdentifiers(sql, target);
 
   // Auto-increment / Identity / Serial
   if (/\bAUTO_INCREMENT\b/i.test(sql)) {
@@ -132,12 +190,22 @@ export function sqlDialect(input: string, o: Opt): string {
 
   // GROUP_CONCAT <-> STRING_AGG <-> LISTAGG
   if (/\bGROUP_CONCAT\s*\(/i.test(sql) && target !== 'mysql' && target !== 'sqlite') {
-    sql = sql.replace(/\bGROUP_CONCAT\s*\(\s*([^)]+?)\s*\)/gi, (_, expr) =>
-      target === 'oracle' || target === 'dm8'
-        ? `LISTAGG(${expr}, ',') WITHIN GROUP (ORDER BY ${expr})`
-        : `STRING_AGG(CAST(${expr} AS TEXT), ',')`,
-    );
-    notes.push('GROUP_CONCAT 已转换为目标方言聚合函数，请核对排序列与分隔符');
+    sql = sql.replace(/\bGROUP_CONCAT\s*\(\s*([^)]+?)\s*\)/gi, (_, body: string) => {
+      const sepMatch = /\bSEPARATOR\s+('(?:''|[^'])*')/i.exec(body);
+      const sep = sepMatch ? sepMatch[1] : "','";
+      const withoutSep = sepMatch ? body.slice(0, sepMatch.index).trim() : body.trim();
+      const orderMatch = /\bORDER\s+BY\s+([\s\S]+)$/i.exec(withoutSep);
+      const orderClause = orderMatch ? orderMatch[1].trim() : '';
+      const rawExpr = (orderMatch ? withoutSep.slice(0, orderMatch.index) : withoutSep).trim();
+      const distinct = /^DISTINCT\s+/i.test(rawExpr);
+      const cleanExpr = rawExpr.replace(/^DISTINCT\s+/i, '').trim();
+      if (target === 'oracle' || target === 'dm8') {
+        const orderBy = orderClause || cleanExpr;
+        return `LISTAGG(${distinct ? 'DISTINCT ' : ''}${cleanExpr}, ${sep}) WITHIN GROUP (ORDER BY ${orderBy})`;
+      }
+      return `STRING_AGG(${distinct ? 'DISTINCT ' : ''}CAST(${cleanExpr} AS TEXT), ${sep}${orderClause ? ` ORDER BY ${orderClause}` : ''})`;
+    });
+    notes.push('GROUP_CONCAT 已转换为目标方言聚合函数，请核对去重、排序列与分隔符');
   }
 
   // Pagination: LIMIT offset, count <-> LIMIT count OFFSET offset <-> FETCH FIRST
@@ -168,26 +236,40 @@ export function sqlDialect(input: string, o: Opt): string {
   return header + sql.replace(/[ \t]+\n/g, '\n').trim();
 }
 
-// ── 2. HTTP 原始报文 / Multipart / SSE 拆解器 ───────────────────────────────
+// ── 2. HTTP 原始报文解析 ───────────────────────────────
 
 function decodeChunked(body: string): string {
-  const out: string[] = [];
+  const raw = new TextEncoder().encode(body);
+  const parts: Uint8Array[] = [];
   let pos = 0;
-  while (pos < body.length) {
-    const crlf = body.indexOf('\r\n', pos);
-    const lf = body.indexOf('\n', pos);
-    const sep = crlf >= 0 ? crlf : lf;
+  while (pos < raw.length) {
+    let sep = -1;
+    let sepLen = 1;
+    for (let i = pos; i < raw.length; i++) {
+      if (raw[i] === 0x0d && raw[i + 1] === 0x0a) { sep = i; sepLen = 2; break; }
+      if (raw[i] === 0x0a) { sep = i; sepLen = 1; break; }
+    }
     if (sep < 0) break;
-    const sizeHex = body.slice(pos, sep).split(';')[0].trim();
+    const sizeHex = new TextDecoder().decode(raw.subarray(pos, sep)).split(';')[0].trim();
     const size = Number.parseInt(sizeHex, 16);
-    if (!Number.isFinite(size) || size === 0) break;
-    pos = sep + (crlf >= 0 ? 2 : 1);
-    out.push(body.slice(pos, pos + size));
+    if (!Number.isFinite(size) || size < 0) break;
+    if (size === 0) break;
+    pos = sep + sepLen;
+    if (pos + size > raw.length) {
+      parts.push(raw.subarray(pos));
+      break;
+    }
+    parts.push(raw.subarray(pos, pos + size));
     pos += size;
-    if (body.startsWith('\r\n', pos)) pos += 2;
-    else if (body[pos] === '\n') pos += 1;
+    if (raw[pos] === 0x0d && raw[pos + 1] === 0x0a) pos += 2;
+    else if (raw[pos] === 0x0a) pos += 1;
   }
-  return out.length ? out.join('') : body;
+  if (!parts.length) return body;
+  const total = parts.reduce((sum, p) => sum + p.length, 0);
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const p of parts) { merged.set(p, offset); offset += p.length; }
+  return new TextDecoder().decode(merged);
 }
 
 function parseMultipart(raw: string, explicitBoundary?: string) {
@@ -361,10 +443,62 @@ function applyHelper(fn: string, val: unknown): string {
   }
 }
 
+function splitTopLevelElse(body: string, kind: string): [string, string] {
+  const tagRe = /\{\{(#(?:if|unless|each)\b[^}]*|\/(?:if|unless|each)|else)\}\}/g;
+  let depth = 0;
+  let m: RegExpExecArray | null;
+  while ((m = tagRe.exec(body))) {
+    const tok = m[1];
+    if (tok.startsWith('#')) depth++;
+    else if (tok.startsWith('/')) depth = Math.max(0, depth - 1);
+    else if (tok === 'else' && depth === 0) {
+      return [body.slice(0, m.index), body.slice(m.index + m[0].length)];
+    }
+  }
+  void kind;
+  return [body, ''];
+}
+
+function replaceMatchedBlocks(template: string, kind: 'each' | 'if' | 'unless', onMatch: (key: string, body: string) => string): string {
+  const openRe = new RegExp(`\\{\\{#${kind}\\s+([\\w.@]+)\\}\\}`, 'g');
+  const tokenRe = new RegExp(`\\{\\{(#${kind}\\b[^}]*|\\/${kind})\\}\\}`, 'g');
+  let out = '';
+  let pos = 0;
+  while (pos < template.length) {
+    openRe.lastIndex = pos;
+    const open = openRe.exec(template);
+    if (!open) { out += template.slice(pos); break; }
+    out += template.slice(pos, open.index);
+    const contentStart = open.index + open[0].length;
+    tokenRe.lastIndex = contentStart;
+    let depth = 1;
+    let closeStart = -1;
+    let closeEnd = -1;
+    let tok: RegExpExecArray | null;
+    while ((tok = tokenRe.exec(template))) {
+      if (tok[1].startsWith('#')) depth++;
+      else {
+        depth--;
+        if (depth === 0) {
+          closeStart = tok.index;
+          closeEnd = tok.index + tok[0].length;
+          break;
+        }
+      }
+    }
+    if (closeStart < 0) {
+      out += template.slice(open.index);
+      break;
+    }
+    out += onMatch(open[1], template.slice(contentStart, closeStart));
+    pos = closeEnd;
+  }
+  return out;
+}
+
 function renderTemplateOnce(template: string, ctx: Record<string, unknown>, depth = 0): string {
   if (depth > 12) throw Error('模板嵌套超过 12 层');
-  // {{#each key}}...{{/each}}
-  let out = template.replace(/\{\{#each\s+([\w.@]+)\}\}([\s\S]*?)\{\{\/each\}\}/g, (_, key, body) => {
+  let out = replaceMatchedBlocks(template, 'each', (key, body) => {
     const list = resolvePath(ctx, key);
     if (!Array.isArray(list)) return '';
     return list.map((item, idx) => {
@@ -374,14 +508,15 @@ function renderTemplateOnce(template: string, ctx: Record<string, unknown>, dept
       return renderTemplateOnce(body, child, depth + 1);
     }).join('');
   });
-  // {{#if key}}...{{else}}...{{/if}}
-  out = out.replace(/\{\{#(if|unless)\s+([\w.@]+)\}\}([\s\S]*?)\{\{\/\1\}\}/g, (_, kind, key, body) => {
-    const val = resolvePath(ctx, key);
-    const truthy = Array.isArray(val) ? val.length > 0 : Boolean(val) && val !== 'false' && val !== '0';
-    const [yes, no = ''] = body.split(/\{\{else\}\}/);
-    const picked = (kind === 'if' ? truthy : !truthy) ? yes : no;
-    return renderTemplateOnce(picked, ctx, depth + 1);
-  });
+  for (const kind of ['if', 'unless'] as const) {
+    out = replaceMatchedBlocks(out, kind, (key, body) => {
+      const val = resolvePath(ctx, key);
+      const truthy = Array.isArray(val) ? val.length > 0 : Boolean(val) && val !== 'false' && val !== '0';
+      const [yes, no] = splitTopLevelElse(body, kind);
+      const picked = (kind === 'if' ? truthy : !truthy) ? yes : no;
+      return renderTemplateOnce(picked, ctx, depth + 1);
+    });
+  }
   // {{helper key}} or {{key}}
   out = out.replace(/\{\{\s*(?:(upper|lower|trim|json|camel|snake|kebab)\s+)?([\w.@]+)\s*\}\}/g, (_, helper, key) => {
     const val = resolvePath(ctx, key);

@@ -52,7 +52,7 @@ test('LAN monitoring follows saved targets and restricts associations without ho
   const [status] = await manager.request('lan-statuses');
   assert.deepEqual([status.hostId, status.id, status.state], [source.source.id, monitor.id, 'up']);
   assert.ok(status.checkedAt);
-  await assert.rejects(manager.request('upsert', { revision: 1, monitor: config({ source: source.source }) }, { allowLan: false }), /局域网主机/);
+  await assert.rejects(manager.request('upsert', { revision: 1, monitor: config({ source: source.source }) }, { allowLan: false }), /远程主机与终端/);
   targets = [];
   await manager.request('check', { id: monitor.id });
   const state = await manager.request('get');

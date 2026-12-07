@@ -40,6 +40,7 @@ jobs:
       - name: Check backend process groups
         run: node --test server/backend.check.mjs
       - run: npm run test:http
+      - run: npm run test:ops
       - name: Check packaging scripts
         if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         run: |

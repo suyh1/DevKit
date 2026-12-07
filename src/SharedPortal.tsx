@@ -1,6 +1,6 @@
 import type { HttpDraft } from './http-model';
 import WorkspacePane, {
-  HttpWorkbench, ProjectCenter, KnowledgeBase, GitWorkspace, TodoLists, NginxCenter, JarCenter, LanHosts, MonitorCenter, LogCenter, DbWorkbench, ContainersWorkspace, CronJobsWorkspace, EnvVaultWorkspace, RunbooksWorkspace, AuditReleaseWorkspace, NetDiagWorkspace, CollaborationPage, PublishedFileShares
+  HttpWorkbench, ProjectCenter, KnowledgeBase, GitWorkspace, TodoLists, NginxCenter, JarCenter, LanHosts, MonitorCenter, LogCenter, DbWorkbench, ContainersWorkspace, CronJobsWorkspace, EnvVaultWorkspace, RunbooksWorkspace, AuditReleaseWorkspace, NetDiagWorkspace, TrafficProxyWorkspace, IncidentBlackboxWorkspace, ProtocolLabWorkspace, FleetRadarWorkspace, CollaborationPage, PublishedFileShares
 } from './WorkspacePane';
 import ConfigStorage from './ConfigStorage';
 import AboutDetails from './AboutDetails';
@@ -9,13 +9,15 @@ import SegmentedControl from './SegmentedControl';
 import { clearPortalPickups } from './publisher-pickups';
 import { themeStyles, normalizeThemeStyle } from './themes';
 import {
+  Suspense,
+  lazy,
   useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
-import { SunMoon, LogOut, Copy, Download, Menu, X, Search, ListOrdered, ChevronRight, Info, Code2, Eye, EyeOff, Server, Pin, Clock3 } from "lucide-react";
+import { SunMoon, LogOut, Copy, Download, Menu, X, Search, ListOrdered, ChevronRight, Info, Code2, Eye, EyeOff, Server, Pin, Clock3, BookOpen } from "lucide-react";
 import { workspaceModuleNav } from './ui';
 import { defaultPinnedSharedModules, normalizeSharedModuleOrder, sharedGroupFor, sharedModuleGroups, workspaceModules } from './catalog';
 import { ProjectReturn, WorkspaceFeedback } from './related-workspaces';
@@ -37,7 +39,8 @@ import { saveText } from "./files";
 import { DisplayModeProvider } from './DisplayMode';
 import type { DisplayMode } from './DisplayMode';
 
-const portalOrder = ['projects', 'git', 'env-vault', 'project-todos', 'audit-release', 'http', 'mock', 'db-workbench', 'jar', 'nginx', 'containers', 'cron-jobs', 'monitor', 'logs', 'lan-hosts', 'net-diag', 'relay', 'dev-docs', 'knowledge', 'runbooks', 'transfer', 'file-shares', 'whiteboard'] as const satisfies readonly Page[];
+const UserGuideModal = lazy(() => import('./UserGuideModal'));
+const portalOrder = ['projects', 'git', 'env-vault', 'project-todos', 'audit-release', 'http', 'mock', 'traffic-proxy', 'protocol-lab', 'db-workbench', 'jar', 'nginx', 'containers', 'cron-jobs', 'monitor', 'logs', 'incident-blackbox', 'lan-hosts', 'fleet-radar', 'net-diag', 'relay', 'dev-docs', 'knowledge', 'runbooks', 'transfer', 'file-shares', 'whiteboard'] as const satisfies readonly Page[];
 const modules = portalOrder.map(id => workspaceModules.find(item => item.id === id)!);
 type Page = keyof SharingServices;
 type Theme = "system" | "light" | "dark";
@@ -68,7 +71,7 @@ function remember(key: string, value: string) {
   }
 }
 
-function PortalTheme({ mode, setMode, onAbout }: { mode: DisplayMode; setMode: (value: DisplayMode) => void; onAbout: () => void }) {
+function PortalTheme({ mode, setMode, onGuide, onAbout }: { mode: DisplayMode; setMode: (value: DisplayMode) => void; onGuide: () => void; onAbout: () => void }) {
   const details = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     function closeOutside(event: PointerEvent) {
@@ -123,6 +126,13 @@ function PortalTheme({ mode, setMode, onAbout }: { mode: DisplayMode; setMode: (
       <SegmentedControl label="共享页面主题" value={theme}
         options={[{ value: 'system', label: '跟随系统' }, { value: 'light', label: '浅色主题' }, { value: 'dark', label: '深色主题' }]} onChange={setTheme} />
       </div>
+      <button type="button" className="portal-about" aria-haspopup="dialog" onClick={() => {
+        if (details.current) {
+          details.current.open = false;
+          details.current.querySelector('summary')?.focus({ preventScroll: true });
+        }
+        onGuide();
+      }}>使用说明<ChevronRight size={14} aria-hidden="true" /></button>
       <button type="button" className="portal-about" aria-haspopup="dialog" onClick={() => {
         if (details.current) {
           details.current.open = false;
@@ -258,6 +268,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   const [orderTrigger, setOrderTrigger] = useState<HTMLButtonElement | null>(null);
   const [collaborationActions, setCollaborationActions] = useState<HTMLDivElement | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   useEffect(() => {
     const desktop = matchMedia('(min-width:781px)'), resize = () => { if (desktop.matches) setDrawerOpen(false); };
@@ -497,7 +508,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     : [
         page === 'git' ? '按仓库授权' : ('edit' in active && active.edit)
           ? "可编辑"
-          : { 'dev-docs': '开发文档只读', knowledge: '文档只读', projects: "项目只读", 'project-todos': '清单只读', 'file-shares': '可下载', transfer: '可复制和下载', mock: '可查看接口', relay: '可查看转发规则', whiteboard: '可查看和导出', nginx: "配置只读", http: "接口定义只读", jar: '实例设置只读', monitor: '监控只读', logs: '日志只读', 'lan-hosts': '主机清单只读', 'db-workbench': '连接档案只读', containers: '容器与编排只读', 'cron-jobs': '定时任务只读', 'env-vault': '环境配置只读', runbooks: '脚本模板只读', 'audit-release': '发布与审计只读', 'net-diag': '网络诊断只读' }[
+          : { 'dev-docs': '开发文档只读', knowledge: '文档只读', projects: "项目只读", 'project-todos': '清单只读', 'file-shares': '可下载', transfer: '可复制和下载', mock: '可查看接口', relay: '可查看转发规则', whiteboard: '可查看和导出', nginx: "配置只读", http: "接口定义只读", jar: '实例设置只读', monitor: '监控只读', logs: '日志只读', 'lan-hosts': '主机清单只读', 'db-workbench': '连接档案只读', containers: '容器与编排只读', 'cron-jobs': '定时任务只读', 'env-vault': '环境配置只读', runbooks: '脚本模板只读', 'audit-release': '发布与审计只读', 'net-diag': '网络诊断只读', 'traffic-proxy': '抓包记录只读', 'incident-blackbox': '故障快照只读', 'protocol-lab': '报文流只读', 'fleet-radar': '漂移矩阵只读' }[
               page
             ],
         page === "relay" && services.relay.control ? "可检测和启停转发" : "",
@@ -510,6 +521,10 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
         page === 'env-vault' && services['env-vault'].reveal ? '可查看明文密钥' : '',
         page === 'runbooks' && services.runbooks.run ? '可在主机执行脚本' : '',
         page === 'net-diag' && services['net-diag'].control ? '可应用 Hosts 与终止进程' : '',
+        page === 'traffic-proxy' && services['traffic-proxy'].control ? '可启停代理与清空流量' : '',
+        page === 'incident-blackbox' && services['incident-blackbox'].capture ? '可触发一键现场快照' : '',
+        page === 'protocol-lab' && services['protocol-lab'].connect ? '可建立实时连接与发送帧' : '',
+        page === 'fleet-radar' && services['fleet-radar'].scan ? '可执行多机基线扫描' : '',
         page === 'lan-hosts' && services['lan-hosts'].terminal ? '可使用 SSH / Telnet 终端' : '',
         page === 'lan-hosts' && services['lan-hosts'].rdp ? '可连接远程桌面' : '',
         page === 'lan-hosts' && services['lan-hosts'].files ? '可用 SFTP' : '',
@@ -601,7 +616,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
         <div className="portal-account">
           {session?.authenticated && <ConfigStorage key={workspaceEpoch} portal canDownload={services.projects.configBackup === true} />}
           {session?.authenticated && <button data-search-capsule className="secondary-button" aria-label="搜索共享资源" onClick={event => { event.currentTarget.focus({ preventScroll: true }); setSearchOpen(true); }}><Search size={16} /></button>}
-          <PortalTheme mode={mode} setMode={setMode} onAbout={() => setAboutOpen(true)} />
+          <PortalTheme mode={mode} setMode={setMode} onGuide={() => setGuideOpen(true)} onAbout={() => setAboutOpen(true)} />
           {session?.authenticated && (
             <button
               className="text-button portal-logout"
@@ -614,6 +629,18 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
         </div>
       </header>
       {aboutOpen && <PortalAbout close={() => setAboutOpen(false)} />}
+      {guideOpen && (
+        <Suspense fallback={null}>
+          <UserGuideModal
+            portal
+            close={() => setGuideOpen(false)}
+            currentModuleId={session?.authenticated && active?.enabled ? page : undefined}
+            initialModuleId={session?.authenticated && active?.enabled ? page : undefined}
+            availableModules={session?.authenticated ? available.map((m) => m.id) : []}
+            onOpenWorkspace={(id) => navigate(id)}
+          />
+        </Suspense>
+      )}
       {session?.authenticated && <CommandPalette key={`search-${workspaceEpoch}`} open={searchOpen} onClose={() => setSearchOpen(false)} pages={available.map(item => item.id)} />}
       {session?.authenticated && <>
         <aside className="portal-sidebar"><div className="portal-nav-heading"><span className="portal-nav-caption">共享工作台 ({available.length})</span>{sortAction}</div><PortalNavigation modules={available} page={page} navigate={navigate} pinned={pinned} recent={recentPages} view={navView} onViewChange={changeNavView} onTogglePin={togglePin} onManageOrder={event => setOrderTrigger(event.currentTarget)} /><p>共享主机 <strong>{location.host}</strong></p></aside>
@@ -675,8 +702,12 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
                 runbooks: '运维脚本模板保存在共享主机，授权后可直接执行并记录结果。',
                 'audit-release': '发布单保存在共享主机，审计时间线汇总近期跨模块操作。',
                 'net-diag': 'Hosts 与监听端口检测针对共享主机执行，应用前自动备份。',
+                'traffic-proxy': '流量代理运行在共享主机，局域网设备接入同一代理端口即可实时共享抓包瀑布。',
+                'incident-blackbox': '故障快照保存在共享主机，日志已自动脱敏且绝不采集明文密钥。',
+                'protocol-lab': '实时协议连接由共享主机发起，访客可实时围观收发帧与位域解码。',
+                'fleet-radar': '基线巡检在共享主机与受控 SSH 目标上执行，环境变量仅对比哈希指纹。',
               }[page]}</p>
-            </details><div className="portal-module-actions" ref={setCollaborationActions} /></div>}
+            </details><button type="button" className="text-button portal-guide-trigger" aria-haspopup="dialog" onClick={() => setGuideOpen(true)}><BookOpen size={14} aria-hidden="true" /><span>本栏使用说明</span></button><div className="portal-module-actions" ref={setCollaborationActions} /></div>}
             {notice && (
               <div className="portal-notice" role="status">
                 <span>{notice}</span>
@@ -732,6 +763,10 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
             {services.runbooks.enabled && <WorkspacePane className="portal-page" hidden={page !== 'runbooks'}><RunbooksWorkspace active={page === 'runbooks'} canEdit={services.runbooks.edit} canRun={services.runbooks.run} /></WorkspacePane>}
             {services['audit-release'].enabled && <WorkspacePane className="portal-page" hidden={page !== 'audit-release'}><AuditReleaseWorkspace active={page === 'audit-release'} canEdit={services['audit-release'].edit} /></WorkspacePane>}
             {services['net-diag'].enabled && <WorkspacePane className="portal-page" hidden={page !== 'net-diag'}><NetDiagWorkspace active={page === 'net-diag'} canEdit={services['net-diag'].edit} canControl={services['net-diag'].control} /></WorkspacePane>}
+            {services['traffic-proxy'].enabled && <WorkspacePane className="portal-page" hidden={page !== 'traffic-proxy'}><TrafficProxyWorkspace active={page === 'traffic-proxy'} canEdit={services['traffic-proxy'].edit} canControl={services['traffic-proxy'].control} /></WorkspacePane>}
+            {services['incident-blackbox'].enabled && <WorkspacePane className="portal-page" hidden={page !== 'incident-blackbox'}><IncidentBlackboxWorkspace active={page === 'incident-blackbox'} canEdit={services['incident-blackbox'].edit} canCapture={services['incident-blackbox'].capture} /></WorkspacePane>}
+            {services['protocol-lab'].enabled && <WorkspacePane className="portal-page" hidden={page !== 'protocol-lab'}><ProtocolLabWorkspace active={page === 'protocol-lab'} canEdit={services['protocol-lab'].edit} canConnect={services['protocol-lab'].connect} /></WorkspacePane>}
+            {services['fleet-radar'].enabled && <WorkspacePane className="portal-page" hidden={page !== 'fleet-radar'}><FleetRadarWorkspace active={page === 'fleet-radar'} canEdit={services['fleet-radar'].edit} canScan={services['fleet-radar'].scan} /></WorkspacePane>}
             {services.http.enabled && (
               <WorkspacePane
                 className="portal-page"

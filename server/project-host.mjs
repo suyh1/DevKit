@@ -386,7 +386,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             request.method === "GET"
           )
             return json(200, await store.get());
-          const opsRoute = /^\/api\/(db-workbench|containers|cron-jobs|env-vault|runbooks|audit-release|net-diag)\/([a-z-]+)$/.exec(url.pathname);
+          const opsRoute = /^\/api\/(db-workbench|containers|cron-jobs|env-vault|runbooks|audit-release|net-diag|traffic-proxy|incident-blackbox|protocol-lab|fleet-radar)\/([a-z-]+)$/.exec(url.pathname);
           if (opsRoute) {
             const [, module, action] = opsRoute;
             const access = services[module];
@@ -407,13 +407,29 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
               const mgr = managers.cronJobs?.();
               if (!mgr) return json(503, { error: '定时任务调度中心暂不可用。' });
               result = await mgr.request(action, payload, access);
+            } else if (module === 'traffic-proxy') {
+              const mgr = managers.trafficProxy?.();
+              if (!mgr) return json(503, { error: 'HTTP 代理与故障注入暂不可用。' });
+              result = await mgr.request(action, payload, access);
+            } else if (module === 'incident-blackbox') {
+              const mgr = managers.incidentBlackbox?.();
+              if (!mgr) return json(503, { error: '故障快照与复盘暂不可用。' });
+              result = await mgr.request(action, payload, access, session.visitor || '共享访客');
+            } else if (module === 'protocol-lab') {
+              const mgr = managers.protocolLab?.();
+              if (!mgr) return json(503, { error: '网络与串口协议调试暂不可用。' });
+              result = await mgr.request(action, payload, access);
+            } else if (module === 'fleet-radar') {
+              const mgr = managers.fleetRadar?.();
+              if (!mgr) return json(503, { error: '多机环境基线比对暂不可用。' });
+              result = await mgr.request(action, payload, access);
             } else {
               const hub = managers.opsHub?.();
               if (!hub) return json(503, { error: '运维协作工作台暂不可用。' });
               result = await hub.request(module, action, payload, { actor: session.visitor || '共享访客', access });
             }
             ensureCurrentSession();
-            if (!['get', 'preview', 'snippet', 'read-compose', 'logs', 'schema', 'redis-get'].includes(action)) {
+            if (!['get', 'preview', 'snippet', 'read-compose', 'logs', 'schema', 'redis-get', 'detail', 'frames', 'list-serial-ports', 'export-har', 'export-markdown', 'export-bundle', 'export-report', 'export-baseline', 'revisions'].includes(action)) {
               audit.record(session.visitor, `${module}.${action}`, 'ok');
             }
             return json(200, result ?? null);

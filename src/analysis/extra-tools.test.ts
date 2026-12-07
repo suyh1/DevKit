@@ -131,6 +131,19 @@ describe('13 new local offline tools', () => {
       expect(report.rows).toContain('CREATE TABLE users');
       expect(report.data).toContain('张三');
       expect(report.data).not.toContain('Alice');
+
+      // Regression: non-first INTEGER PRIMARY KEY and WITHOUT ROWID table
+      const db2 = new DatabaseSync(dbPath);
+      db2.exec('CREATE TABLE t_mid (tag TEXT, id INTEGER PRIMARY KEY); INSERT INTO t_mid (tag, id) VALUES (NULL, 42);');
+      db2.exec('CREATE TABLE t_wor (k TEXT PRIMARY KEY, v INT) WITHOUT ROWID; INSERT INTO t_wor (k, v) VALUES (\'alpha\', 7);');
+      db2.close();
+      const buf2 = readFileSync(dbPath);
+      const ab2 = buf2.buffer.slice(buf2.byteOffset, buf2.byteOffset + buf2.byteLength);
+      const midReport = inspectSqlite(ab2, { sheet: 't_mid' });
+      expect(midReport.data).toContain(',42');
+      expect(midReport.data).not.toContain('42,42');
+      const worReport = inspectSqlite(ab2, { sheet: 't_wor' });
+      expect(worReport.data).toContain('alpha,7');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -153,6 +166,12 @@ describe('13 new local offline tools', () => {
     expect(dm).not.toContain('ENGINE=InnoDB');
     const ora = await runAnalysis('sql-dialect', src, { source: 'mysql', targetDialect: 'oracle' });
     expect(ora).toContain('OFFSET 10 ROWS FETCH NEXT 20 ROWS ONLY');
+    // Regression: preserve string literals, array subscripts [0], and complex GROUP_CONCAT
+    const tricky = "SELECT arr[0], 'keep `raw` [1]', GROUP_CONCAT(DISTINCT tag ORDER BY id SEPARATOR '|') FROM t;";
+    const pg = await runAnalysis('sql-dialect', tricky, { source: 'mysql', targetDialect: 'postgresql' });
+    expect(pg).toContain('arr[0]');
+    expect(pg).toContain("'keep `raw` [1]'");
+    expect(pg).toContain("STRING_AGG(DISTINCT CAST(tag AS TEXT), '|' ORDER BY id)");
   });
 
   it('http-raw dissects raw HTTP, multipart, and SSE', async () => {
@@ -166,6 +185,12 @@ describe('13 new local offline tools', () => {
     const mpOut = JSON.parse(await runAnalysis('http-raw', mp, { mode: 'auto' }));
     expect(mpOut.kind).toBe('multipart');
     expect(mpOut.parts[0].filename).toBe('a.txt');
+    // Regression: UTF-8 multi-byte chunked body decoded by byte length
+    const chunkPayload = '你好世界';
+    const chunkHex = new TextEncoder().encode(chunkPayload).length.toString(16);
+    const chunkedRes = `HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n${chunkHex}\r\n${chunkPayload}\r\n0\r\n\r\n`;
+    const chunkOut = JSON.parse(await runAnalysis('http-raw', chunkedRes, { mode: 'http' }));
+    expect(chunkOut.body).toBe('你好世界');
   });
 
   it('template-render renders CSV rows with helpers and conditionals', async () => {
@@ -174,6 +199,12 @@ describe('13 new local offline tools', () => {
       target: '{{camel name}}:{{#if active}}ON{{else}}OFF{{/if}}',
     });
     expect(out).toBe('userA:ON\nuserB:OFF');
+    // Regression: nested {{#each}} and {{#if}}
+    const nested = await runAnalysis('template-render', '[{"group":"G1","items":[{"k":"a","ok":true},{"k":"b","ok":false}]}]', {
+      separator: 'newline',
+      target: '{{group}}:[{{#each items}}{{#if ok}}{{k}}{{/if}}{{/each}}]',
+    });
+    expect(nested).toBe('G1:[a]');
   });
 
   it('log-analyze summarizes Nginx access logs with latencies', async () => {
@@ -223,6 +254,10 @@ describe('13 new local offline tools', () => {
     const firstId = gen.split('\n')[1].split(',')[1];
     const parsed = await runAnalysis('snowflake', firstId, { mode: 'parse', preset: 'twitter' });
     expect(parsed).toContain(',2,5,0,');
+    // Regression: Sonyflake puts 8-bit sequence above 16-bit machine ID
+    const sonyId = ((100n << 24n) | (7n << 16n) | 513n).toString();
+    const sonyParsed = await runAnalysis('snowflake', sonyId, { mode: 'parse', preset: 'sonyflake' });
+    expect(sonyParsed).toContain(',-,513,7,');
   });
 
   it('cors-csp audits CSP risks and simulates CORS preflight', async () => {
@@ -236,6 +271,12 @@ describe('13 new local offline tools', () => {
     });
     expect(corsOut).toContain('浏览器拦截');
     expect(corsOut).toContain('禁止使用通配符 *');
+    // Regression: Authorization is never matched by wildcard * and Content-Type (non-simple) triggers preflight
+    const authWildcard = await runAnalysis('cors-csp', 'Access-Control-Allow-Origin: *\nAccess-Control-Allow-Methods: POST\nAccess-Control-Allow-Headers: *', {
+      mode: 'cors', origin: 'https://web.example.com', method: 'POST', reqHeaders: 'Content-Type, Authorization', credentials: 'off',
+    });
+    expect(authWildcard).toContain('浏览器拦截');
+    expect(authWildcard).toContain('Authorization');
   });
 
   it('otp-debug computes RFC 6238 TOTP & RFC 4226 HOTP test vectors', async () => {

@@ -24,6 +24,17 @@ const intents: Partial<Record<ToolId, string[]>> = {
   'otp-debug': ['totp', 'hotp', '动态口令', '2fa'],
   'secret-scan': ['敏感信息扫描', '密钥扫描', '扫描密钥'],
   'coord-convert': ['坐标系转换', '火星坐标', '百度坐标'],
+  'binary-struct': ['二进制解析', '二进制解剖', '位域解析', 'hex 解析', 'modbus 解析'],
+  'ddl-impact': ['ddl 评估', '锁表评估', '变更风险'],
+  'repro-anonymize': ['保形脱敏', '可逆脱敏', '复现脱敏', 'sql 脱敏'],
+  'state-rbac-verify': ['状态机验证', '权限策略验证', 'rbac 验证'],
+  'trace-stitch': ['调用链分析', '链路拼装', '因果链路', '多源日志'],
+  'vision-sim': ['色盲模拟', '色盲仿真', '视觉无障碍'],
+  'har-waterfall': ['har 瀑布', 'har 耗时'],
+  pseudonym: ['稳定替名脱敏', '替名脱敏'],
+  invisible: ['隐形字符', '不可见字符'],
+  'http-raw': ['http 拆解', 'multipart 拆解', 'sse 拆解'],
+  'sql-dialect': ['国产 sql 转换', '达梦 sql', '金仓 sql'],
 };
 
 type Rules = {
@@ -129,9 +140,13 @@ function fileRules(text: string, r: Rules) {
   if (/^(png|jpe?g|webp|bmp)$/i.test(extension)) {
     r.open('image-compress', '选择原图比较压缩结果');
     r.open('pixel-diff', '选择两张图片核对像素');
+    r.open('vision-sim', '仿真色盲、低视力与强光屏下的界面效果');
     r.open('favicon-kit', '从母图制作站点图标');
     r.open('color-picker', '选择图片并从像素取色');
     r.workspace('whiteboard', '可将图片导入画板协作标注');
+  }
+  if (/^(bin|elf|so|dll|exe|dylib|o|hex|pcap|raw)$/i.test(extension)) {
+    r.open('binary-struct', '按 ELF / PE / Mach-O / 位域模板解剖二进制结构');
   }
   if (extension === 'xlsx') r.open('excel-inspect', '选择 Excel 工作簿查看工作表');
   if (/^(sqlite3?|db3?)$/.test(extension)) {
@@ -259,10 +274,23 @@ function codeRules(text: string, lines: string[], r: Rules) {
   if (/^(?:openapi|swagger):\s*\S+/m.test(text) && /^paths:\s*/m.test(text)) contract(r, /^openapi:/m.test(text));
   if (/^(?:spring|server|management):\s*$/m.test(text)) tool('spring-config', '识别到 Spring YAML 配置', { target: '', env: '' });
   if (/^services:\s*$/m.test(text) && /^\s+image:\s+\S+/m.test(text)) r.workspace('containers', '识别到 Docker Compose 编排配置');
-  if (/^(?:SELECT\b|INSERT\s+INTO\b|UPDATE\s+\S+\s+SET\b|DELETE\s+FROM\b|CREATE\s+(?:TABLE|INDEX|VIEW)\b|WITH\s+\w+\s+AS\b)/i.test(text)) {
+  if (/^(?:SELECT\b|INSERT\s+INTO\b|UPDATE\s+\S+\s+SET\b|DELETE\s+FROM\b|CREATE\s+(?:TABLE|INDEX|VIEW)\b|ALTER\s+TABLE\b|DROP\s+TABLE\b|TRUNCATE\b|WITH\s+\w+\s+AS\b)/i.test(text)) {
     tool('sql', '整理 SQL 语句');
     tool('sql-dialect', '转换 MySQL / PG / Oracle / 达梦 / 金仓方言');
+    if (/\b(?:ALTER\s+TABLE|CREATE\s+(?:UNIQUE\s+)?INDEX|DROP\s+TABLE|TRUNCATE\s+TABLE)\b/i.test(text)) {
+      tool('ddl-impact', '评估 DDL 锁表与截断风险并生成回滚草案');
+    }
+    tool('repro-anonymize', '保形脱敏表名与敏感字段并生成可逆字典');
     r.workspace('db-workbench', '在数据库工作台中执行或收藏查询');
+  }
+  if (/^\s*(?:initial|start)\s*[:=]/im.test(text) && /->/.test(text)) {
+    tool('state-rbac-verify', '验证状态机死胡同、不可达态与环路', { mode: 'fsm' });
+  }
+  if (/^\s*\{[\s\S]*"rules"\s*:\s*\[[\s\S]*"effect"\s*:\s*"(?:allow|deny)"/i.test(text)) {
+    tool('state-rbac-verify', '检测 RBAC 权限规则冲突并模拟命中链路', { mode: 'rbac' });
+  }
+  if (/(?:traceId|trace_id|requestId|req_id)[=:"']\s*[\w-]{3,}/i.test(text) && /\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}/.test(text)) {
+    tool('trace-stitch', '按 TraceId 拼装多服务因果链路与时钟诊断');
   }
   if (/cubic-bezier\s*\(|\bbox-shadow\s*:/i.test(text)) r.open('css-motion-shadow', '可视化编辑 CSS 动效曲线与阴影');
   if (/\{\{[#/\s]?[\w.@ ]+\}\}/.test(text)) tool('template-render', '识别到模板占位符，可批量渲染数据', { target: text }, '');
@@ -318,8 +346,12 @@ function serviceRules(text: string, first: string, { tool, workspace }: Rules) {
     if (/^(?:postgres(?:ql)?|mysql|redis|rediss):\/\//i.test(text)) workspace('db-workbench', '可在数据库与缓存工作台建立连接');
   }
   if (/^(?:docker\s+(?:compose|ps|logs)|podman\s+(?:compose|ps))/i.test(text)) workspace('containers', '管理本机容器与 Compose 项目');
-  if (/^(?:127\.0\.0\.1|::1|\d{1,3}(?:\.\d{1,3}){3})\s+[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}(?:\s|$)/im.test(text)) workspace('net-diag', '可在网络诊断中管理 Hosts 方案');
-  if (/^(?:curl\s|(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\S+)/i.test(text)) workspace('http', '识别到 HTTP 请求');
+  if (/^(?:127\.0\.0\.1|::1|\d{1,3}(?:\.\d{1,3}){3})\s+[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}(?:\s|$)/im.test(text)) workspace('net-diag', '可在 Hosts 与端口进程管理中维护 Hosts 方案');
+  if (/^(?:wss?:\/\/|udp:\/\/)/i.test(text)) workspace('protocol-lab', '在网络与串口协议调试中建立实时 WebSocket / UDP 会话并解码帧');
+  if (/^(?:curl\s|(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\S+)/i.test(text)) {
+    workspace('http', '识别到 HTTP 请求');
+    workspace('traffic-proxy', '可通过 HTTP 代理与故障注入抓包或注入混沌故障');
+  }
   if (/(?:^|[\s;{])(?:server\s*\{|upstream\s+[\w.-]+\s*\{|proxy_pass\s+\S+)/m.test(text)) workspace('nginx', '识别到 Nginx 配置指令');
   if (text === first) {
     const args = first.match(/"[^"]*"|'[^']*'|[^\s"']+/g)?.map(token => token.replace(/^(["'])(.*)\1$/, '$2')) || [];
@@ -382,13 +414,19 @@ export function detectTools(input: string): Suggestion[] {
         rules.open(t.id, '打开' + t.name);
     }
     for (const w of workspaceModules) if (w.name === text || w.id === key || (w.id === 'jar' && ['后端管理', '替换服务文件', '替换 JAR', '恢复服务备份', '恢复 JAR 备份'].includes(text))) rules.workspace(w.id, '进入' + w.name);
-    if (/^(?:redis|数据库连接|数据库工作台|查库|sqlite\s*工作台)$/i.test(text)) rules.workspace('db-workbench', '进入数据库与缓存工作台');
+    if (/^(?:redis(?:\s*客户端)?|数据库连接|数据库工作台|查库|sqlite\s*工作台)$/i.test(text)) rules.workspace('db-workbench', '进入数据库与缓存工作台');
     if (/^(?:docker|compose|容器管理|容器编排)$/i.test(text)) rules.workspace('containers', '进入容器与 Compose 管理');
     if (/^(?:定时任务|任务调度|cron\s*调度|批处理)$/i.test(text)) rules.workspace('cron-jobs', '进入定时任务调度中心');
     if (/^(?:环境配置|密钥中心|配置中心|env\s*中心)$/i.test(text)) rules.workspace('env-vault', '进入团队环境配置与密钥中心');
     if (/^(?:运维脚本|运维手册|runbook|排障脚本)$/i.test(text)) rules.workspace('runbooks', '进入运维脚本库与参数化手册');
     if (/^(?:发布单|操作审计|审计日志|发布审计)$/i.test(text)) rules.workspace('audit-release', '进入发布单与操作审计中心');
-    if (/^(?:hosts|hosts\s*切换|端口占用|端口排查|网络诊断)$/i.test(text)) rules.workspace('net-diag', '进入网络与本机环境诊断');
+    if (/^(?:hosts|hosts\s*切换|端口占用|端口排查|网络诊断|网络与本机环境诊断)$/i.test(text)) rules.workspace('net-diag', '进入 Hosts 与端口进程管理');
+    if (/^(?:流量时光机|流量代理|抓包代理|混沌注入|故障代理|故障注入|chaos\s*proxy)$/i.test(text)) rules.workspace('traffic-proxy', '进入 HTTP 代理与故障注入');
+    if (/^(?:故障黑匣子|黑匣子|现场快照|故障快照|故障复盘|incident)$/i.test(text)) rules.workspace('incident-blackbox', '进入故障快照与复盘');
+    if (/^(?:协议工坊|协议调试|websocket\s*调试|tcp\s*调试|udp\s*调试|串口调试|protocol\s*lab)$/i.test(text)) rules.workspace('protocol-lab', '进入网络与串口协议调试');
+    if (/^(?:漂移雷达|环境漂移|多机巡检|环境基线|基线比对|fleet\s*radar)$/i.test(text)) rules.workspace('fleet-radar', '进入多机环境基线比对');
+    if (/^(?:局域网主机|ssh\s*终端|远程终端)$/i.test(text)) rules.workspace('lan-hosts', '进入远程主机与终端');
+    if (/^(?:跨网互联|跨网路由|wireguard\s*隧道)$/i.test(text)) rules.workspace('relay', '进入跨网路由与隧道');
     if (/^linux\s*命令(?:大全|手册)$/i.test(text)) rules.workspace('dev-docs', '查阅 Linux 命令分类文档', undefined, 'folder:Linux 命令大全');
     if (text === '快速链接设置' || text === '快传链接设置') rules.workspace('transfer', '进入局域网快传管理快速链接');
     if (matches.size) return [...matches.values()];
@@ -396,19 +434,19 @@ export function detectTools(input: string): Suggestion[] {
   if (/^(?:跨网转发|服务转发|检测\s*A\s*的能力)$/i.test(text)) rules.workspace('relay', '检测单机部署可用的转发方式', undefined, 'services');
   if (/^(?:一键接入(?:网段|局域网)|取消网段部署|网段互联|子网互通|跨网段互通|局域网互通|经\s*A\s*访问局域网|[BC]\s*(?:经|通过)\s*A\s*(?:访问|连接)\s*(?:[BC]|对方网段)|访问\s*A\s*(?:能访问|可达)的(?:所有)?(?:网段|IP(?:和服务)?))$/i.test(text))
     rules.workspace('relay', '经 A 访问局域网中的主机和服务', undefined, 'gateway');
-  const hubIp = /^(?:A\s*[:=：]\s*|(?:跳板机\s*A?|网段互联|跨网互联)\s+)([\d.]+)$/i.exec(text)?.[1];
+  const hubIp = /^(?:A\s*[:=：]\s*|(?:跳板机\s*A?|网段互联|跨网互联|跨网路由)\s+)([\d.]+)$/i.exec(text)?.[1];
   const usableRelayIp = (ip:string) => /^(?:0|[1-9]\d{0,2})(?:\.(?:0|[1-9]\d{0,2})){3}$/.test(ip) &&
     ip.split('.').every(n => Number(n) <= 255) && !/^(0|127)\./.test(ip) && Number(ip.split('.')[0]) < 224;
   if (hubIp && usableRelayIp(hubIp)) rules.workspace('relay', '带入 A 的地址并读取网段', undefined, 'gateway/' + hubIp);
-  if (/^(?:原\s*IP\s*(?:双向)?(?:整机)?互通|跨网互联\s*(?:补录|补全)\s*SSH\s*(?:管理)?档案|B\s*经\s*A\s*补录\s*C|C\s*经\s*A\s*补录\s*B|检测双向互通|双向路由|整机互通|B\s*(?:与|和|、|↔)\s*C\s*(?:(?:双向|双方)?互通|(?:想)?互相访问))$/i.test(text))
+  if (/^(?:原\s*IP\s*(?:双向)?(?:整机)?互通|(?:跨网互联|跨网路由)\s*(?:补录|补全)\s*SSH\s*(?:管理)?档案|B\s*经\s*A\s*补录\s*C|C\s*经\s*A\s*补录\s*B|检测双向互通|双向路由|整机互通|B\s*(?:与|和|、|↔)\s*C\s*(?:(?:双向|双方)?互通|(?:想)?互相访问))$/i.test(text))
     rules.workspace('relay', '按原 IPv4 配置两端路由', undefined, 'routing');
   const triple = /^A\s*[:=：]\s*([\d.]+)[,，\s]+B\s*[:=：]\s*([\d.]+)[,，\s]+C\s*[:=：]\s*([\d.]+)$/i.exec(text)?.slice(1);
   if (triple && new Set(triple).size === 3 && triple.every(usableRelayIp))
     rules.workspace('relay', '带入三台设备并识别 A 的接口', undefined, 'routing/new/' + triple.join('/'));
-  const relayTarget = /^(?:跨网互联|跨网转发|服务转发|转发)\s+([a-z\d][\w.-]{0,200}):(\d{1,5})$/i.exec(text);
+  const relayTarget = /^(?:跨网互联|跨网路由|跨网转发|服务转发|转发)\s+([a-z\d][\w.-]{0,200}):(\d{1,5})$/i.exec(text);
   if (relayTarget && Number(relayTarget[2]) > 0 && Number(relayTarget[2]) <= 65535)
     rules.workspace('relay', '带入目标服务并选择安装位置', undefined, 'new/' + relayTarget[1] + '/' + relayTarget[2]);
-  if (/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff\u00a0]/.test(input)) rules.tool('invisible', '定位隐形字符与方向控制符');
+  if (/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff\u00a0]/.test(input)) rules.tool('invisible', '检测不可见字符与方向控制符');
   if (/^[[{]/.test(text)) {
     let data: unknown;
     try { data = JSON.parse(text); } catch { /* Possibly NDJSON or a different format. */ }

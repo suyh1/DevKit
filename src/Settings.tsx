@@ -3,8 +3,9 @@ import type { NoticeKind } from './ToastStack';
 import SegmentedControl from './SegmentedControl';
 import { themeStyles } from './themes';
 import { useRef, type CSSProperties } from 'react';
-import { Monitor, Download, Upload, RotateCcw, ShieldCheck, Keyboard, Info, Check } from 'lucide-react';
+import { Monitor, Download, Upload, RotateCcw, ShieldCheck, Keyboard, Info, Check, BookOpen, ArrowUpRight } from 'lucide-react';
 import { tools } from './tools';
+import { sharedModuleGroups, workspaceModules, type SharedModuleGroupId, type WorkspaceModuleId } from './catalog';
 import { defaultPreferences, validatePreferences, normalizeFavorites } from './workbench';
 import type { Preferences } from './workbench';
 import type { ToolId } from './tools';
@@ -13,7 +14,13 @@ import { WindowCloseSetting } from './DesktopClose';
 import AboutDetails from './AboutDetails';
 import { modShortcut } from './platform-keys';
 
-export default function Settings({ preferences, onChange, favorites, onFavorites, onNotice }: { preferences: Preferences; onChange: (value: Preferences) => void; favorites: ToolId[]; onFavorites: (value: ToolId[]) => void; onNotice: (message: string, kind?: NoticeKind, undo?: () => void) => void }) {
+export type GuideLaunchOptions = {
+  tab?: 'shared' | 'tools';
+  group?: SharedModuleGroupId | 'all';
+  moduleId?: WorkspaceModuleId;
+};
+
+export default function Settings({ preferences, onChange, favorites, onFavorites, onNotice, onOpenGuide }: { preferences: Preferences; onChange: (value: Preferences) => void; favorites: ToolId[]; onFavorites: (value: ToolId[]) => void; onNotice: (message: string, kind?: NoticeKind, undo?: () => void) => void; onOpenGuide?: (options?: GuideLaunchOptions) => void }) {
   const file = useRef<HTMLInputElement>(null);
   const update = (patch: Partial<Preferences>) => onChange({ ...preferences, ...patch });
   const activeTheme = themeStyles.find(style => style.id === preferences.themeStyle) ?? themeStyles[0];
@@ -34,7 +41,7 @@ export default function Settings({ preferences, onChange, favorites, onFavorites
   }
   const sections = [
     ['appearance', '外观'], ['editor', '编辑器'], ...(window.devkitDesktop ? [['window', '窗口与托盘']] : []),
-    ['performance', '性能'], ['data', '数据与偏好'], ['keys', '键盘操作'], ['about', '关于'],
+    ['performance', '性能'], ['data', '数据与偏好'], ['keys', '键盘操作'], ['guide', '使用说明'], ['about', '关于'],
   ];
   return <div className="settings-page"><div className="settings-heading"><h1>偏好设置</h1><p>偏好设置保存在本机，任务内容默认只留在内存中。</p></div>
     <nav className="settings-index" aria-label="偏好设置目录">{sections.map(([key, label]) =>
@@ -139,6 +146,41 @@ export default function Settings({ preferences, onChange, favorites, onFavorites
     </section>
     <section id="preference-data" tabIndex={-1} className="settings-section"><h2><ShieldCheck size={17} />数据与偏好</h2><p>主题、编辑器设置、共享栏目顺序和收藏会自动保存。任务需通过顶部“保存工作区”主动导出，恢复时作为新任务打开。密码、JWT、HMAC、一次性验证码及从这些结果派生的任务默认从工作区文件中排除；颜色任务与图片不写入工作区文件。</p><div className="settings-buttons"><button className="secondary-button" onClick={() => void exportSettings()}><Download size={14} />导出设置与收藏</button><button className="file-pick-button" onClick={() => file.current?.click()}><Upload size={14} />导入设置</button><button className="text-button" onClick={() => { const old = preferences; onChange(defaultPreferences); onNotice('偏好设置已恢复默认', 'success', () => onChange(old)); }}><RotateCcw size={14} />恢复默认偏好</button></div><input ref={file} hidden type="file" accept=".json" aria-label="导入设置文件" onChange={event => { void importSettings(event.target.files?.[0]); event.target.value = ''; }} /></section>
     <section id="preference-keys" tabIndex={-1} className="settings-section"><h2><Keyboard size={17} />键盘操作</h2><dl className="shortcut-list"><div><dt>搜索工具、任务文件与共享资源</dt><dd><kbd>{modShortcut('K')}</kbd></dd></div><div><dt>执行当前任务</dt><dd><kbd>{modShortcut('↵')}</kbd></dd></div><div><dt>查找文本</dt><dd>编辑器内 <kbd>{modShortcut('F')}</kbd></dd></div><div><dt>新建同类任务</dt><dd>点击工具标题旁的 ＋</dd></div><div><dt>任务标签导航</dt><dd>方向键 / Home / End，Delete 或中键关闭</dd></div><div><dt>离开编辑区</dt><dd>Esc，然后 Tab</dd></div></dl></section>
+    <section id="preference-guide" tabIndex={-1} className="settings-section" aria-labelledby="devkit-guide-heading">
+      <h2 id="devkit-guide-heading"><BookOpen size={17} aria-hidden="true" />使用说明</h2>
+      <div className="settings-guide-card">
+        <div className="setting-row">
+          <span>
+            <strong>全部共享栏目使用指南与实战接入方案</strong>
+            <small>包含 {workspaceModules.length} 个共享栏目的详细步骤、通用接入配置、权限说明与栏目直达（与共享网页共用同一份说明）；本地工具说明暂为占位。</small>
+          </span>
+          <button type="button" className="run-button" aria-haspopup="dialog" onClick={() => onOpenGuide?.({ tab: 'shared' })}>
+            <BookOpen size={14} aria-hidden="true" />
+            <span>打开使用说明</span>
+          </button>
+        </div>
+        <div className="settings-guide-chips" role="group" aria-label="按分组打开使用说明">
+          {sharedModuleGroups.map((grp) => (
+            <button
+              key={grp.id}
+              type="button"
+              className="secondary-button"
+              onClick={() => onOpenGuide?.({ tab: 'shared', group: grp.id })}
+            >
+              <span>{grp.name} ({grp.ids.length})</span>
+              <ArrowUpRight size={13} aria-hidden="true" />
+            </button>
+          ))}
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => onOpenGuide?.({ tab: 'tools' })}
+          >
+            本地工具说明（占位）
+          </button>
+        </div>
+      </div>
+    </section>
     <section id="preference-about" tabIndex={-1} className="settings-section" aria-labelledby="devkit-about-heading">
       <h2 id="devkit-about-heading"><Info size={17} aria-hidden="true" />关于 DevKit</h2>
       <AboutDetails onNotice={onNotice} />

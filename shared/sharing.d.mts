@@ -22,6 +22,10 @@ export type SharingServices = {
   runbooks: { enabled: boolean; edit: boolean; run: boolean };
   'audit-release': { enabled: boolean; edit: boolean };
   'net-diag': { enabled: boolean; edit: boolean; control: boolean };
+  'traffic-proxy': { enabled: boolean; edit: boolean; control: boolean };
+  'incident-blackbox': { enabled: boolean; edit: boolean; capture: boolean };
+  'protocol-lab': { enabled: boolean; edit: boolean; connect: boolean };
+  'fleet-radar': { enabled: boolean; edit: boolean; scan: boolean };
 };
 export function emptySharingServices(): SharingServices;
 export function hasLegacySharing(value?: unknown): boolean;

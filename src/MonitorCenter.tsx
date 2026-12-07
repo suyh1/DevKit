@@ -15,7 +15,7 @@ import { CreateRelated, RelatedLink, useWorkspaceGuard } from './related-workspa
 import { missingResourceLink, ResourceLink, useWorkspaceResource } from './workspace-links';
 
 const labels: Record<string, string> = { up: '正常', down: '故障', pending: '待确认', unknown: '待检测 / 已过期', paused: '已暂停', maintenance: '维护中' };
-const sourceLabels = { project: '关联项目入口', jar: '关联应用服务健康检查', lan: '关联局域网主机端口' };
+const sourceLabels = { project: '关联项目入口', jar: '关联应用服务健康检查', lan: '关联远程主机端口' };
 const time = (at?: string | null) => at ? new Date(at).toLocaleString() : '尚无记录';
 const localDate = (at?: string) => at ? new Date(Date.parse(at) - new Date(at).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
 const empty = (): MonitorConfig => ({ id: '', name: '', type: 'http', url: '', host: '', port: 80, status: 200, interval: 60, timeout: 5, failures: 2, enabled: false, source: null, maintenance: null });

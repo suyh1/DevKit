@@ -1,0 +1,443 @@
+import http from 'node:http';
+import https from 'node:https';
+import os from 'node:os';
+import path from 'node:path';
+import { mkdir, readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+import { atomicFile } from './atomic-file.mjs';
+
+const fail = (message, status = 400) => Object.assign(new Error(message), { status });
+const MAX_CAPTURES = 200;
+const MAX_BODY_CAPTURE = 64 * 1024;
+
+function lanAddresses(listenHost, port) {
+  if (!port) return [];
+  if (listenHost && listenHost !== '0.0.0.0' && listenHost !== '::') {
+    return [`http://${listenHost}:${port}`];
+  }
+  const urls = [`http://127.0.0.1:${port}`];
+  const nets = os.networkInterfaces();
+  for (const entries of Object.values(nets)) {
+    for (const info of entries || []) {
+      if (info.family === 'IPv4' && !info.internal) urls.push(`http://${info.address}:${port}`);
+    }
+  }
+  return [...new Set(urls)];
+}
+
+function matchFaultRule(rule, method, reqPath) {
+  if (!rule.enabled) return false;
+  if (Array.isArray(rule.methods) && rule.methods.length && !rule.methods.includes('*') && !rule.methods.includes(method.toUpperCase())) {
+    return false;
+  }
+  const pattern = String(rule.pathPattern || '').trim();
+  if (pattern && pattern !== '*') {
+    try {
+      if (!new RegExp(pattern, 'i').test(reqPath)) return false;
+    } catch {
+      if (!reqPath.includes(pattern)) return false;
+    }
+  }
+  const rate = Math.max(0, Math.min(100, Number(rule.rate ?? 100)));
+  if (rate <= 0) return false;
+  if (rate < 100 && Math.random() * 100 >= rate) return false;
+  return true;
+}
+
+function buildHar(entries) {
+  return {
+    log: {
+      version: '1.2',
+      creator: { name: 'DevKit Traffic Time-Machine', version: '3.1' },
+      entries: entries.map((e) => ({
+        startedDateTime: e.startedAt,
+        time: e.durationMs,
+        request: {
+          method: e.method,
+          url: e.targetUrl,
+          httpVersion: 'HTTP/1.1',
+          headers: Object.entries(e.reqHeaders || {}).map(([name, value]) => ({ name, value: String(value) })),
+          queryString: [],
+          headersSize: -1,
+          bodySize: e.reqBytes || 0,
+          ...(e.reqBody ? { postData: { mimeType: String(e.reqHeaders?.['content-type'] || 'text/plain'), text: e.reqBody } } : {}),
+        },
+        response: {
+          status: e.status || 0,
+          statusText: e.statusText || '',
+          httpVersion: 'HTTP/1.1',
+          headers: Object.entries(e.resHeaders || {}).map(([name, value]) => ({ name, value: String(value) })),
+          content: {
+            size: e.resBytes || 0,
+            mimeType: String(e.resHeaders?.['content-type'] || 'application/octet-stream'),
+            text: e.resBody || '',
+          },
+          headersSize: -1,
+          bodySize: e.resBytes || 0,
+        },
+        cache: {},
+        timings: { send: 0, wait: e.durationMs, receive: 0 },
+      })),
+    },
+  };
+}
+
+export async function createTrafficProxy(directory, { collab } = {}) {
+  const folder = path.join(directory, 'traffic-proxy');
+  const file = path.join(folder, 'state.json');
+  await mkdir(folder, { recursive: true });
+
+  let state = {
+    config: {
+      listenHost: '127.0.0.1',
+      port: 18080,
+      targetOrigin: 'http://127.0.0.1:8080',
+      stripPrefix: '',
+    },
+    rules: [],
+  };
+
+  try {
+    const parsed = JSON.parse(await readFile(file, 'utf8'));
+    if (parsed.config && typeof parsed.config === 'object') state.config = { ...state.config, ...parsed.config };
+    if (Array.isArray(parsed.rules)) state.rules = parsed.rules;
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+  }
+
+  let server = null;
+  let activePort = 0;
+  let activeHost = '';
+  const sockets = new Set();
+  const captures = [];
+
+  async function persist() {
+    await atomicFile(file, JSON.stringify(state, null, 2));
+  }
+
+  function recordCapture(entry) {
+    captures.unshift(entry);
+    if (captures.length > MAX_CAPTURES) captures.length = MAX_CAPTURES;
+  }
+
+  function statusSummary() {
+    return {
+      running: Boolean(server && activePort),
+      listenHost: activeHost || state.config.listenHost,
+      port: activePort || state.config.port,
+      addresses: server && activePort ? lanAddresses(activeHost, activePort) : [],
+      config: state.config,
+      rules: state.rules,
+      captures,
+    };
+  }
+
+  async function handleProxyRequest(req, res) {
+    const startedAt = new Date().toISOString();
+    const t0 = Date.now();
+    const method = req.method || 'GET';
+    const rawUrl = req.url || '/';
+    let reqPath = rawUrl;
+    const prefix = String(state.config.stripPrefix || '').trim();
+    if (prefix && reqPath.startsWith(prefix)) reqPath = reqPath.slice(prefix.length) || '/';
+
+    let targetUrl;
+    try {
+      targetUrl = new URL(reqPath, state.config.targetOrigin);
+      if (!['http:', 'https:'].includes(targetUrl.protocol)) throw new Error('仅支持 HTTP(S) 上游');
+    } catch {
+      res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: '无效的上游目标地址' }));
+      return;
+    }
+
+    const reqChunks = [];
+    let reqBytes = 0;
+    for await (const chunk of req) {
+      reqBytes += chunk.length;
+      if (reqBytes <= MAX_BODY_CAPTURE) reqChunks.push(chunk);
+    }
+    const reqBuf = Buffer.concat(reqChunks);
+    const reqBody = reqBuf.toString('utf8');
+    const reqHeaders = { ...req.headers };
+
+    const matchedRule = state.rules.find((r) => matchFaultRule(r, method, rawUrl));
+    const faultLabel = matchedRule ? `${matchedRule.name} (${matchedRule.kind})` : '';
+
+    try {
+      if (matchedRule && matchedRule.kind === 'delay') {
+        const base = Math.max(0, Math.min(30_000, Number(matchedRule.delayMs) || 0));
+        const jitter = Math.max(0, Math.min(15_000, Number(matchedRule.jitterMs) || 0));
+        const waitMs = base + (jitter ? Math.floor(Math.random() * jitter) : 0);
+        if (waitMs > 0) await delay(waitMs);
+      }
+
+      if (matchedRule && matchedRule.kind === 'reset') {
+        recordCapture({
+          id: randomUUID(), startedAt, method, path: rawUrl, targetUrl: targetUrl.href,
+          status: 0, statusText: 'TCP_RESET', durationMs: Date.now() - t0,
+          reqBytes, resBytes: 0, reqHeaders, resHeaders: {}, reqBody, resBody: '',
+          fault: faultLabel, error: '已注入 TCP Reset 断流故障',
+        });
+        req.socket?.destroy();
+        res.socket?.destroy();
+        return;
+      }
+
+      if (matchedRule && matchedRule.kind === 'status') {
+        const code = Math.max(200, Math.min(599, Number(matchedRule.statusCode) || 503));
+        const bodyText = String(matchedRule.responseBody || JSON.stringify({ error: 'DevKit Chaos Fault Injected', rule: matchedRule.name }));
+        const outHeaders = { 'content-type': 'application/json; charset=utf-8', 'x-devkit-chaos': encodeURIComponent(matchedRule.name) };
+        res.writeHead(code, outHeaders);
+        res.end(bodyText);
+        recordCapture({
+          id: randomUUID(), startedAt, method, path: rawUrl, targetUrl: targetUrl.href,
+          status: code, statusText: 'CHAOS_INJECTED', durationMs: Date.now() - t0,
+          reqBytes, resBytes: Buffer.byteLength(bodyText), reqHeaders, resHeaders: outHeaders,
+          reqBody, resBody: bodyText.slice(0, MAX_BODY_CAPTURE), fault: faultLabel, error: '',
+        });
+        return;
+      }
+
+      const forwardHeaders = { ...reqHeaders, host: targetUrl.host };
+      delete forwardHeaders['accept-encoding']; // keep response readable for inspection/patching
+      const transport = targetUrl.protocol === 'https:' ? https : http;
+
+      const upstreamRes = await new Promise((resolve, reject) => {
+        const proxyReq = transport.request(targetUrl, {
+          method,
+          headers: forwardHeaders,
+          rejectUnauthorized: false,
+          timeout: 20_000,
+        }, resolve);
+        proxyReq.once('timeout', () => { proxyReq.destroy(new Error('上游请求超时')); });
+        proxyReq.once('error', reject);
+        if (reqBuf.length) proxyReq.write(reqBuf);
+        proxyReq.end();
+      });
+
+      const resChunks = [];
+      let resBytes = 0;
+      for await (const chunk of upstreamRes) {
+        resBytes += chunk.length;
+        resChunks.push(chunk);
+      }
+      let outBuf = Buffer.concat(resChunks);
+      const resHeaders = { ...upstreamRes.headers };
+      delete resHeaders['transfer-encoding'];
+
+      if (matchedRule && matchedRule.kind === 'patch-json' && matchedRule.jsonPatch) {
+        try {
+          const parsedBody = JSON.parse(outBuf.toString('utf8'));
+          const patch = JSON.parse(matchedRule.jsonPatch);
+          if (parsedBody && typeof parsedBody === 'object' && patch && typeof patch === 'object') {
+            const merged = Array.isArray(parsedBody) ? parsedBody : { ...parsedBody, ...patch };
+            outBuf = Buffer.from(JSON.stringify(merged), 'utf8');
+            resHeaders['content-type'] = 'application/json; charset=utf-8';
+            resHeaders['x-devkit-chaos'] = encodeURIComponent(matchedRule.name);
+          }
+        } catch { /* non-JSON body passes through */ }
+      }
+
+      resHeaders['content-length'] = String(outBuf.length);
+      res.writeHead(upstreamRes.statusCode || 502, resHeaders);
+
+      if (matchedRule && matchedRule.kind === 'throttle') {
+        const kbps = Math.max(1, Math.min(10_000, Number(matchedRule.throttleKbps) || 16));
+        const chunkSize = Math.max(512, Math.floor((kbps * 1024) / 10));
+        for (let off = 0; off < outBuf.length; off += chunkSize) {
+          if (res.destroyed) break;
+          res.write(outBuf.subarray(off, off + chunkSize));
+          if (off + chunkSize < outBuf.length) await delay(100);
+        }
+        res.end();
+      } else {
+        res.end(outBuf);
+      }
+
+      recordCapture({
+        id: randomUUID(), startedAt, method, path: rawUrl, targetUrl: targetUrl.href,
+        status: upstreamRes.statusCode || 502, statusText: upstreamRes.statusMessage || '',
+        durationMs: Date.now() - t0, reqBytes, resBytes: outBuf.length,
+        reqHeaders, resHeaders, reqBody,
+        resBody: outBuf.subarray(0, MAX_BODY_CAPTURE).toString('utf8'),
+        fault: faultLabel, error: '',
+      });
+    } catch (err) {
+      if (!res.headersSent) {
+        res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ error: `上游转发失败：${err.message}` }));
+      }
+      recordCapture({
+        id: randomUUID(), startedAt, method, path: rawUrl, targetUrl: targetUrl.href,
+        status: 502, statusText: 'BAD_GATEWAY', durationMs: Date.now() - t0,
+        reqBytes, resBytes: 0, reqHeaders, resHeaders: {}, reqBody, resBody: '',
+        fault: faultLabel, error: err.message,
+      });
+    }
+  }
+
+  async function stopServer() {
+    if (!server) return;
+    const closing = server;
+    server = null;
+    activePort = 0;
+    activeHost = '';
+    for (const sock of sockets) sock.destroy();
+    sockets.clear();
+    await new Promise((resolve) => closing.close(() => resolve()));
+  }
+
+  async function startServer() {
+    await stopServer();
+    let target;
+    try {
+      target = new URL(state.config.targetOrigin);
+      if (!['http:', 'https:'].includes(target.protocol)) throw new Error();
+    } catch {
+      throw fail('请填写有效的 HTTP(S) 上游基础地址（如 http://127.0.0.1:8080）。');
+    }
+    const host = state.config.listenHost === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1';
+    const port = Number(state.config.port);
+    if (!Number.isInteger(port) || port < 0 || port > 65535) throw fail('代理端口需为 0–65535 的整数。');
+
+    const srv = http.createServer((req, res) => { void handleProxyRequest(req, res); });
+    srv.on('connection', (sock) => {
+      sockets.add(sock);
+      sock.once('close', () => sockets.delete(sock));
+    });
+    await new Promise((resolve, reject) => {
+      srv.once('error', (err) => reject(fail(`代理端口 ${port} 启动失败：${err.message}`, 409)));
+      srv.listen(port, host, () => resolve());
+    });
+    server = srv;
+    activePort = srv.address().port;
+    activeHost = host;
+  }
+
+  return {
+    async request(action, payload = {}, access = { edit: true, control: true }) {
+      if (action === 'get') return statusSummary();
+
+      if (action === 'save-config') {
+        if (!access.edit) throw fail('未授予代理配置编辑权限。', 403);
+        const targetOrigin = String(payload.targetOrigin || '').trim();
+        let parsed;
+        try { parsed = new URL(targetOrigin); } catch { throw fail('上游目标地址必须是有效的 HTTP(S) URL。'); }
+        if (!['http:', 'https:'].includes(parsed.protocol)) throw fail('仅支持 HTTP/HTTPS 上游目标。');
+        const port = Number(payload.port);
+        if (!Number.isInteger(port) || port < 0 || port > 65535) throw fail('监听端口无效（0–65535）。');
+        state.config = {
+          listenHost: payload.listenHost === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1',
+          port,
+          targetOrigin: parsed.origin,
+          stripPrefix: String(payload.stripPrefix || '').trim().slice(0, 120),
+        };
+        await persist();
+        return statusSummary();
+      }
+
+      if (action === 'start') {
+        if (!access.control) throw fail('未授予代理启停控制权限。', 403);
+        await startServer();
+        return statusSummary();
+      }
+
+      if (action === 'stop') {
+        if (!access.control) throw fail('未授予代理启停控制权限。', 403);
+        await stopServer();
+        return statusSummary();
+      }
+
+      if (action === 'upsert-rule') {
+        if (!access.edit) throw fail('未授予混沌规则编辑权限。', 403);
+        const name = String(payload.name || '').trim().slice(0, 80);
+        if (!name) throw fail('请填写规则名称。');
+        const kind = ['delay', 'status', 'throttle', 'reset', 'patch-json'].includes(payload.kind) ? payload.kind : 'delay';
+        if (kind === 'patch-json' && payload.jsonPatch) {
+          try { JSON.parse(String(payload.jsonPatch)); } catch { throw fail('JSON 改写补丁不是合法 JSON。'); }
+        }
+        const existing = payload.id ? state.rules.find((r) => r.id === payload.id) : null;
+        const rule = {
+          id: existing?.id || randomUUID(),
+          name,
+          enabled: payload.enabled !== false,
+          pathPattern: String(payload.pathPattern || '/api/').trim().slice(0, 200),
+          methods: Array.isArray(payload.methods) ? payload.methods.map((m) => String(m).toUpperCase()) : ['*'],
+          rate: Math.max(0, Math.min(100, Number(payload.rate ?? 100))),
+          kind,
+          delayMs: Math.max(0, Math.min(30_000, Number(payload.delayMs) || 800)),
+          jitterMs: Math.max(0, Math.min(15_000, Number(payload.jitterMs) || 200)),
+          statusCode: Math.max(200, Math.min(599, Number(payload.statusCode) || 503)),
+          responseBody: String(payload.responseBody || '').slice(0, 16_000),
+          throttleKbps: Math.max(1, Math.min(10_000, Number(payload.throttleKbps) || 16)),
+          jsonPatch: String(payload.jsonPatch || '').slice(0, 16_000),
+          updatedAt: new Date().toISOString(),
+        };
+        if (existing) Object.assign(existing, rule);
+        else state.rules.unshift(rule);
+        await persist();
+        return statusSummary();
+      }
+
+      if (action === 'remove-rule') {
+        if (!access.edit) throw fail('未授予混沌规则删除权限。', 403);
+        state.rules = state.rules.filter((r) => r.id !== payload.id);
+        await persist();
+        return statusSummary();
+      }
+
+      if (action === 'clear') {
+        if (!access.control) throw fail('未授予清空流量记录权限。', 403);
+        captures.length = 0;
+        return statusSummary();
+      }
+
+      if (action === 'export-har') {
+        const subset = payload.id ? captures.filter((c) => c.id === payload.id) : captures;
+        return { text: JSON.stringify(buildHar(subset), null, 2), count: subset.length };
+      }
+
+      if (action === 'save-to-mock') {
+        if (!access.edit) throw fail('未授予转存 Mock 权限。', 403);
+        const cap = captures.find((c) => c.id === payload.id);
+        if (!cap) throw fail('未找到指定抓包记录。', 404);
+        const pathOnly = cap.path.split('?')[0];
+        const mockDraft = {
+          name: `抓包固化 ${cap.method} ${pathOnly}`,
+          method: cap.method,
+          path: pathOnly,
+          status: cap.status || 200,
+          contentType: String(cap.resHeaders?.['content-type'] || 'application/json'),
+          body: cap.resBody || '{}',
+        };
+        const collabStore = collab?.();
+        if (collabStore) {
+          try {
+            await collabStore.request('mock', 'save', {
+              name: mockDraft.name,
+              method: mockDraft.method,
+              path: mockDraft.path,
+              scenarios: [{
+                id: randomUUID(),
+                name: '来自 HTTP 代理',
+                status: mockDraft.status,
+                headers: { 'Content-Type': mockDraft.contentType },
+                body: mockDraft.body,
+                delayMs: 0,
+              }],
+            }, { actor: 'HTTP 代理', desktopAdmin: true });
+            return { savedToMock: true, mockDraft };
+          } catch { /* fall back to returning draft */ }
+        }
+        return { savedToMock: false, mockDraft };
+      }
+
+      throw fail('未知的流量代理操作。', 404);
+    },
+    async close() {
+      await stopServer();
+    },
+  };
+}

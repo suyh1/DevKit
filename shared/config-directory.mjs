@@ -42,7 +42,7 @@ export const configDirectory = [
   { path: 'monitor/', title: '监控中心', files: {
     'monitors.json': '监控项、采样结果和故障事件。',
   } },
-  { path: 'lan-hosts/', title: '局域网主机与凭据', files: {
+  { path: 'lan-hosts/', title: '远程主机与终端凭据', files: {
     'connections.json': '主机连接、信任记录与加密凭据。',
     'credentials.key': '解密连接凭据的密钥，请与连接档案一起保管。',
   } },
@@ -71,5 +71,18 @@ export const configDirectory = [
     'hosts-profiles.json': '系统 hosts 配置方案。',
     'hosts.backup.txt': '应用方案前的系统 hosts 文件。',
     'ops-audit.jsonl': '运维操作审计记录。',
+  } },
+  { path: 'traffic-proxy/', title: 'HTTP 代理与故障注入', files: {
+    'state.json': '反向代理监听设置与混沌故障注入规则。',
+  } },
+  { path: 'incident-blackbox/', title: '故障快照与复盘', files: {
+    'index.json': '故障快照索引。',
+    'snapshot-*.json': '按次采集的脱敏现场快照、时间线与协作批注。',
+  } },
+  { path: 'protocol-lab/', title: '网络与串口协议调试', files: {
+    'state.json': 'WS/SSE/TCP/UDP/串口端点档案、二进制帧模板与自动应答规则。',
+  } },
+  { path: 'fleet-radar/', title: '多机环境基线比对', files: {
+    'state.json': '多机巡检方案与历史漂移矩阵快照。',
   } },
 ];

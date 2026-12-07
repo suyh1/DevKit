@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { access, mkdir, readFile } from 'node:fs/promises';
+import { access, mkdir, readFile, realpath } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { atomicFile } from './atomic-file.mjs';
@@ -49,12 +49,73 @@ export async function createContainersManager(directory) {
     await atomicFile(file, JSON.stringify({ projects }, null, 2));
   }
 
-  async function resolveComposeFile(project) {
-    for (const candidate of [project.file, 'compose.yaml', 'compose.yml', 'docker-compose.yml', 'docker-compose.yaml'].filter(Boolean)) {
-      const full = path.isAbsolute(candidate) ? candidate : path.join(project.directory, candidate);
-      try { await access(full); return full; } catch { /* next */ }
+  async function assertInsideDirectory(baseDir, fileInput) {
+    const clean = String(fileInput || '').trim();
+    if (!clean) throw fail('Compose 文件名不能为空。');
+    if (path.isAbsolute(clean) || /^[/\\]/.test(clean) || /^[a-zA-Z]:/.test(clean)) {
+      throw fail('Compose 文件名必须位于登记的项目目录内，不允许使用绝对路径。');
     }
-    return path.join(project.directory, project.file || 'docker-compose.yml');
+    const resolvedBase = path.resolve(baseDir);
+    const resolvedTarget = path.resolve(resolvedBase, clean);
+    const rel = path.relative(resolvedBase, resolvedTarget);
+    if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+      throw fail('Compose 文件路径不允许超出项目目录。');
+    }
+    const realBase = await realpath(resolvedBase).catch(() => resolvedBase);
+    const realTarget = await realpath(resolvedTarget).catch(async () => {
+      const realParent = await realpath(path.dirname(resolvedTarget)).catch(() => path.dirname(resolvedTarget));
+      return path.join(realParent, path.basename(resolvedTarget));
+    });
+    const realRel = path.relative(realBase, realTarget);
+    if (!realRel || realRel === '..' || realRel.startsWith(`..${path.sep}`) || path.isAbsolute(realRel)) {
+      throw fail('Compose 文件路径不允许通过符号链接超出项目目录。');
+    }
+    return resolvedTarget;
+  }
+
+  async function resolveComposeFile(project, { forSave = false } = {}) {
+    const defaultCandidates = ['compose.yaml', 'compose.yml', 'docker-compose.yml', 'docker-compose.yaml'];
+    const explicit = String(project.file || '').trim();
+    if (explicit) {
+      const target = await assertInsideDirectory(project.directory, explicit);
+      if (forSave) return target;
+      try { await access(target); return target; } catch { /* fallthrough only if default name */ }
+      if (!defaultCandidates.includes(explicit)) return target;
+    }
+    if (!forSave) {
+      for (const candidate of defaultCandidates) {
+        const full = await assertInsideDirectory(project.directory, candidate);
+        try { await access(full); return full; } catch { /* next */ }
+      }
+    }
+    return assertInsideDirectory(project.directory, explicit || 'docker-compose.yml');
+  }
+
+  function parseContainerList(stdout) {
+    const trimmed = String(stdout || '').trim();
+    if (!trimmed) return [];
+    let rawItems = [];
+    if (trimmed.startsWith('[')) {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) rawItems = parsed;
+    } else {
+      rawItems = trimmed.split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line));
+    }
+    return rawItems.map((item) => {
+      const rawName = Array.isArray(item.Names) ? item.Names.join(', ') : String(item.Names || item.Name || '');
+      const rawPorts = Array.isArray(item.Ports)
+        ? item.Ports.map((p) => (typeof p === 'string' ? p : `${p.host_ip || ''}:${p.host_port || ''}->${p.container_port || ''}/${p.protocol || 'tcp'}`)).join(', ')
+        : String(item.Ports || '');
+      return {
+        id: String(item.ID || item.Id || ''),
+        name: rawName.replace(/^\//, ''),
+        image: String(item.Image || ''),
+        state: String(item.State || ''),
+        status: String(item.Status || ''),
+        ports: rawPorts,
+        created: String(item.CreatedAt || item.Created || ''),
+      };
+    });
   }
 
   return {
@@ -66,18 +127,7 @@ export async function createContainersManager(directory) {
         if (runtime.available) {
           try {
             const { stdout } = await execFileAsync(runtime.binary, ['ps', '-a', '--format', '{{json .}}'], { timeout: 6000, maxBuffer: 4 * 1024 * 1024 });
-            containers = stdout.trim().split(/\r?\n/).filter(Boolean).map((line) => {
-              const item = JSON.parse(line);
-              return {
-                id: item.ID || '',
-                name: (item.Names || '').replace(/^\//, ''),
-                image: item.Image || '',
-                state: item.State || '',
-                status: item.Status || '',
-                ports: item.Ports || '',
-                created: item.CreatedAt || '',
-              };
-            });
+            containers = parseContainerList(stdout);
           } catch (err) {
             runtimeError = (err.stderr || err.message || '容器引擎未启动').trim();
           }
@@ -90,12 +140,14 @@ export async function createContainersManager(directory) {
         const name = String(payload.name || '').trim().slice(0, 80);
         const dir = String(payload.directory || '').trim();
         if (!name || !dir || !path.isAbsolute(dir)) throw fail('请填写项目名称和 Compose 绝对目录路径。');
+        const fileName = String(payload.file || 'docker-compose.yml').trim().slice(0, 120);
+        await assertInsideDirectory(dir, fileName);
         const existing = payload.id ? projects.find((p) => p.id === payload.id) : null;
         const item = {
           id: existing?.id || randomUUID(),
           name,
           directory: dir,
-          file: String(payload.file || 'docker-compose.yml').trim().slice(0, 120),
+          file: fileName,
           project: String(payload.project || '').trim().slice(0, 80),
           updatedAt: new Date().toISOString(),
         };
@@ -129,7 +181,7 @@ export async function createContainersManager(directory) {
         if (!project) throw fail('未找到编排项目。', 404);
         const content = String(payload.content ?? '');
         if (content.length > 2_000_000) throw fail('Compose 文件超过 2 MB 限制。');
-        const target = await resolveComposeFile(project);
+        const target = await resolveComposeFile(project, { forSave: true });
         await mkdir(path.dirname(target), { recursive: true });
         const previous = await readFile(target, 'utf8').catch(err => {
           if (err.code === 'ENOENT') return '';

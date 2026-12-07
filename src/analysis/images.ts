@@ -1,5 +1,6 @@
 import type { Opt } from './tabular';
-export const imageTools = new Set(['pixel-diff', 'image-compress', 'favicon-kit', 'qr-code']);
+import { transformVisionPixels, type VisionMode } from './vision-sim';
+export const imageTools = new Set(['pixel-diff', 'image-compress', 'favicon-kit', 'qr-code', 'vision-sim']);
 export const faviconSizes = [16, 32, 48, 180, 192, 512] as const;
 export type ImageReport = { summary: string; files: { name: string; blob: Blob }[]; text?: string };
 export function canvas(w: number, h: number) {
@@ -54,6 +55,20 @@ export async function imageReport(id: string, file: File, o: Opt, right?: File):
     return {
       summary: count.toLocaleString() + ' 个不同像素 · ' + ((count / (w * h)) * 100).toFixed(4) + '%',
       files: [{ name: 'diff.png', blob: await encode(result) }],
+    };
+  }
+  if (id === 'vision-sim') {
+    const mode = (o.mode || 'deuteranopia') as VisionMode;
+    const pixels = source.getContext('2d')!.getImageData(0, 0, w, h);
+    const { data, stats } = transformVisionPixels(pixels.data, w, h, mode);
+    const result = canvas(w, h);
+    const ctx = result.getContext('2d')!;
+    const outImg = ctx.createImageData(w, h);
+    outImg.data.set(data);
+    ctx.putImageData(outImg, 0, 0);
+    return {
+      summary: stats,
+      files: [{ name: `vision-${mode}.png`, blob: await encode(result) }],
     };
   }
   if (id === 'image-compress') {

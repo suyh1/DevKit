@@ -161,9 +161,9 @@ module.exports = async function navigationSmoke(window, output) {
   await key('Down');
   await key('End');
   assert.equal(await js('document.activeElement === [...document.querySelectorAll("#shared-sidebar-panel .category-tool")].at(-1)'), true);
-  await js('document.querySelector(`#shared-sidebar-panel .category-tool[title="局域网主机"]`).focus()');
+  await js('document.querySelector(`#shared-sidebar-panel .category-tool[title="远程主机与终端"]`).focus()');
   await key('Enter');
-  await wait('document.querySelector(".workspace:not([hidden]) .lan-heading h1")?.textContent === "局域网主机"');
+  await wait('document.querySelector(".workspace:not([hidden]) .lan-heading h1")?.textContent === "远程主机与终端"');
   await wait(`!document.querySelector('${sharedPanel}')`);
   await js(`document.querySelector('${sharedTrigger}').click()`);
   await wait(`document.querySelector('${sharedPanel}')?.contains(document.activeElement)`);
@@ -189,7 +189,7 @@ module.exports = async function navigationSmoke(window, output) {
     })()`), name + ' must reopen on its visible pinned tile');
   }
   await checkPinnedReturn('项目中心');
-  await checkPinnedReturn('局域网主机');
+  await checkPinnedReturn('远程主机与终端');
   await key('Escape');
   await wait(`!document.querySelector('${sharedPanel}')`);
 
@@ -280,7 +280,7 @@ module.exports = async function navigationSmoke(window, output) {
   await wait(`!!document.querySelector('${topMenu}:popover-open')`);
   await click(topMenu + ' button[value=custom]');
   const defaultOrder = await js(listOrder(topMenu));
-  assert.equal(new Set(defaultOrder).size, 23);
+  assert.equal(new Set(defaultOrder).size, 27);
   assert.equal(await js(`document.querySelector('${topMenu} .shared-pinned-grid button:not(.shared-pinned-tile)')`), null);
   await focus(topMenu + ' .shared-section-action');
   await key('Enter');

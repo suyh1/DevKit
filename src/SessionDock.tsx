@@ -90,9 +90,9 @@ export function SessionDock({ full, children }: { full: boolean; children: React
     function keyDown(event: KeyboardEvent) {
       if (event.key !== 'Escape') return;
       const trigger = element?.querySelector<HTMLButtonElement>('.lan-dock-button[aria-expanded=true]');
-      if (!trigger) return;
       event.preventDefault(); event.stopPropagation();
-      trigger.focus(); setPane(null);
+      if (trigger) { trigger.focus(); setPane(null); return; }
+      if (element?.dataset.open === 'true') returnToSurface();
     }
     surface.addEventListener('pointermove', move, true);
     surface.addEventListener('pointerleave', leave);

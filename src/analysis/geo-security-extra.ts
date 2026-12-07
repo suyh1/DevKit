@@ -180,12 +180,13 @@ export function coordConvert(input: string, o: Opt): string {
 
 // ── 8. 雪花 ID（Snowflake）解析与生成 ────────────────────────────────────────
 
-type SnowflakeLayout = { epoch: bigint; dcBits: bigint; workerBits: bigint; seqBits: bigint; unitMs: bigint };
+type SnowflakeLayout = { epoch: bigint; dcBits: bigint; workerBits: bigint; seqBits: bigint; unitMs: bigint; seqBeforeWorker?: boolean };
 
 function snowflakeLayout(o: Opt): SnowflakeLayout {
   const preset = o.preset || 'twitter';
   if (preset === 'discord') return { epoch: 1420070400000n, dcBits: 5n, workerBits: 5n, seqBits: 12n, unitMs: 1n };
-  if (preset === 'sonyflake') return { epoch: 1409529600000n, dcBits: 0n, workerBits: 16n, seqBits: 8n, unitMs: 10n };
+  // Official Sonyflake: 39-bit time (10ms) | 8-bit sequence | 16-bit machine ID
+  if (preset === 'sonyflake') return { epoch: 1409529600000n, dcBits: 0n, workerBits: 16n, seqBits: 8n, unitMs: 10n, seqBeforeWorker: true };
   if (preset === 'custom') {
     const epoch = BigInt(o.epoch || '1288834974657');
     const dcBits = BigInt(o.dcBits || '5');
@@ -195,6 +196,23 @@ function snowflakeLayout(o: Opt): SnowflakeLayout {
     return { epoch, dcBits, workerBits, seqBits, unitMs: 1n };
   }
   return { epoch: 1288834974657n, dcBits: 5n, workerBits: 5n, seqBits: 12n, unitMs: 1n };
+}
+
+function formatSnowflakeBinary(id: bigint, layout: SnowflakeLayout): string {
+  const bin = id.toString(2).padStart(64, '0');
+  const tailBits = Number(layout.dcBits + layout.workerBits + layout.seqBits);
+  const timeEnd = 64 - tailBits;
+  const parts = [bin.slice(0, 1), bin.slice(1, timeEnd)];
+  let pos = timeEnd;
+  if (layout.seqBeforeWorker) {
+    if (layout.seqBits > 0n) { parts.push(bin.slice(pos, pos + Number(layout.seqBits))); pos += Number(layout.seqBits); }
+    if (layout.workerBits > 0n) { parts.push(bin.slice(pos, pos + Number(layout.workerBits))); pos += Number(layout.workerBits); }
+  } else {
+    if (layout.dcBits > 0n) { parts.push(bin.slice(pos, pos + Number(layout.dcBits))); pos += Number(layout.dcBits); }
+    if (layout.workerBits > 0n) { parts.push(bin.slice(pos, pos + Number(layout.workerBits))); pos += Number(layout.workerBits); }
+    if (layout.seqBits > 0n) { parts.push(bin.slice(pos, pos + Number(layout.seqBits))); }
+  }
+  return parts.join(' ');
 }
 
 export function snowflakeTool(input: string, o: Opt): string {
@@ -220,7 +238,9 @@ export function snowflakeTool(input: string, o: Opt): string {
       const seq = BigInt(i) & maxSeq;
       const tickOffset = BigInt(i) >> seqBits;
       const delta = baseDelta + tickOffset;
-      const id = (delta << (dcBits + workerBits + seqBits)) | (dc << (workerBits + seqBits)) | (worker << seqBits) | seq;
+      const id = layout.seqBeforeWorker
+        ? (delta << (workerBits + seqBits)) | (seq << workerBits) | worker
+        : (delta << (dcBits + workerBits + seqBits)) | (dc << (workerBits + seqBits)) | (worker << seqBits) | seq;
       const ts = Number(epoch + delta * unitMs);
       rows.push([i + 1, id.toString(), new Date(ts).toISOString(), dc.toString(), worker.toString(), seq.toString()]);
     }
@@ -237,13 +257,12 @@ export function snowflakeTool(input: string, o: Opt): string {
     if (!/^\d+$/.test(raw)) throw Error(`无效的雪花 ID：${raw}`);
     const id = BigInt(raw);
     if (id < 0n || id > 0xffffffffffffffffn) throw Error(`超出 64 位无符号整数范围：${raw}`);
-    const seq = id & seqMask;
-    const worker = (id >> seqBits) & workerMask;
-    const dc = (id >> (seqBits + workerBits)) & dcMask;
+    const seq = layout.seqBeforeWorker ? (id >> workerBits) & seqMask : id & seqMask;
+    const worker = layout.seqBeforeWorker ? id & workerMask : (id >> seqBits) & workerMask;
+    const dc = layout.seqBeforeWorker ? 0n : (id >> (seqBits + workerBits)) & dcMask;
     const delta = id >> (seqBits + workerBits + dcBits);
     const ms = Number(epoch + delta * unitMs);
     const date = new Date(ms);
-    const bin = id.toString(2).padStart(64, '0');
     rows.push([
       raw,
       Number.isNaN(date.getTime()) ? '时间越界' : date.toISOString(),
@@ -252,7 +271,7 @@ export function snowflakeTool(input: string, o: Opt): string {
       dcBits > 0n ? dc.toString() : '-',
       worker.toString(),
       seq.toString(),
-      `${bin.slice(0, 1)} ${bin.slice(1, 42)} ${bin.slice(42, 52)} ${bin.slice(52)}`,
+      formatSnowflakeBinary(id, layout),
     ]);
   }
   return csv(rows);
@@ -341,8 +360,22 @@ export function corsCsp(input: string, o: Opt): string {
   const reqHeaders = (o.reqHeaders || 'Content-Type, Authorization').split(',').map((h) => h.trim()).filter(Boolean);
   const creds = (o.credentials || 'off') === 'on';
   const simpleMethods = new Set(['GET', 'HEAD', 'POST']);
-  const simpleHeaders = new Set(['accept', 'accept-language', 'content-language', 'content-type']);
-  const needsPreflight = !simpleMethods.has(method) || reqHeaders.some((h) => !simpleHeaders.has(h.toLowerCase()));
+  const simpleContentTypes = new Set(['text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data']);
+  const simpleHeaders = new Set(['accept', 'accept-language', 'content-language']);
+  const isSafelistedHeader = (raw: string) => {
+    const colon = raw.indexOf(':');
+    const name = (colon >= 0 ? raw.slice(0, colon) : raw).trim().toLowerCase();
+    const val = colon >= 0 ? raw.slice(colon + 1).trim().toLowerCase().split(';')[0].trim() : '';
+    if (simpleHeaders.has(name)) return true;
+    // Per Fetch spec, Content-Type is only safelisted for the three simple MIME types.
+    if (name === 'content-type') return val !== '' && simpleContentTypes.has(val);
+    return false;
+  };
+  const headerNames = reqHeaders.map((raw) => {
+    const colon = raw.indexOf(':');
+    return (colon >= 0 ? raw.slice(0, colon) : raw).trim();
+  });
+  const needsPreflight = !simpleMethods.has(method) || reqHeaders.some((h) => !isSafelistedHeader(h));
 
   const allowOrigin = headers.get('access-control-allow-origin') || '';
   const allowCreds = (headers.get('access-control-allow-credentials') || '').toLowerCase() === 'true';
@@ -356,9 +389,17 @@ export function corsCsp(input: string, o: Opt): string {
   if (needsPreflight) {
     const methodOk = allowMethods.includes(method) || (allowMethods.includes('*') && !creds) || simpleMethods.has(method);
     checks.push(['预检方法 (Allow-Methods)', methodOk, methodOk ? `允许方法 ${method}` : `未包含 ${method}（当前：${allowMethods.join(', ') || '缺失'}）`]);
-    const customHeaders = reqHeaders.filter((h) => !simpleHeaders.has(h.toLowerCase()));
-    const missing = customHeaders.filter((h) => !allowHeaders.includes(h.toLowerCase()) && !(allowHeaders.includes('*') && !creds));
-    checks.push(['预检请求头 (Allow-Headers)', missing.length === 0, missing.length === 0 ? '全部自定义请求头已放行' : `以下请求头未放行：${missing.join(', ')}`]);
+    const customHeaders = headerNames.filter((_, idx) => !isSafelistedHeader(reqHeaders[idx]));
+    const missing = customHeaders.filter((h) => {
+      const lower = h.toLowerCase();
+      if (allowHeaders.includes(lower)) return false;
+      // Per Fetch spec, wildcard '*' does NOT match Authorization.
+      if (lower === 'authorization') return true;
+      return !(allowHeaders.includes('*') && !creds);
+    });
+    const authWildcardHint = missing.some((h) => h.toLowerCase() === 'authorization') && allowHeaders.includes('*')
+      ? '（规范要求 Authorization 必须显式列出，不能用 * 通配）' : '';
+    checks.push(['预检请求头 (Allow-Headers)', missing.length === 0, missing.length === 0 ? '全部自定义请求头已放行' : `以下请求头未放行：${missing.join(', ')}${authWildcardHint}`]);
   }
   const passed = checks.every((c) => c[1]);
   return csv([

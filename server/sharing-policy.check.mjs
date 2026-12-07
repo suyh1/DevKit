@@ -240,6 +240,10 @@ test("fresh defaults, migration and environment overrides never grant hidden ser
     runbooks: { enabled: false, edit: false, run: false },
     'audit-release': { enabled: false, edit: false },
     'net-diag': { enabled: false, edit: false, control: false },
+    'traffic-proxy': { enabled: false, edit: false, control: false },
+    'incident-blackbox': { enabled: false, edit: false, capture: false },
+    'protocol-lab': { enabled: false, edit: false, connect: false },
+    'fleet-radar': { enabled: false, edit: false, scan: false },
   });
   const disabled = emptySharingServices();
   const retired = { enabled: true, edit: true };

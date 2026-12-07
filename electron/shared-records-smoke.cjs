@@ -53,7 +53,7 @@ module.exports = async function records(desktop, url, visitors, results, wait) {
           const button = (label, selector='button') => buttons(selector) + '.find(b => b.checkVisibility() && !b.disabled && (b.textContent.trim().includes(' + JSON.stringify(label) + ') || b.getAttribute("aria-label")===' + JSON.stringify(label) + '))';
           const click = async expr => { await wait(win,expr); await js(expr + '.click()'); };
           const title = {'db-workbench':'数据库与缓存工作台',containers:'容器与 Compose 管理','cron-jobs':'定时任务调度中心',
-            'env-vault':'团队环境配置与密钥中心',runbooks:'运维脚本库与参数化手册','audit-release':'发布单与操作审计中心','net-diag':'网络与本机环境诊断'}[id];
+            'env-vault':'团队环境配置与密钥中心',runbooks:'运维脚本库与参数化手册','audit-release':'发布单与操作审计中心','net-diag':'Hosts 与端口进程管理'}[id];
           const composeFile = path.join(directory,'compose','compose.yml');
           const failRead = id === 'containers' && width === 1340;
           if (failRead) {

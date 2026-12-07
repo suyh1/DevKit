@@ -122,6 +122,8 @@ export default function ToolOptions({ toolId, options, busy, onChange, area = 'a
     if (toolId === 'otp-debug' && ['period', 'timestamp'].includes(field.key)) return options.mode !== 'hotp';
     if (toolId === 'snowflake' && ['epoch', 'dcBits', 'workerBits', 'seqBits'].includes(field.key)) return options.preset === 'custom';
     if (toolId === 'snowflake' && ['datacenter', 'worker'].includes(field.key)) return options.mode === 'generate';
+    if (toolId === 'repro-anonymize' && ['namespace', 'terms', 'outputPart'].includes(field.key)) return options.mode !== 'restore';
+    if (toolId === 'state-rbac-verify' && field.key === 'outputPart') return options.mode !== 'rbac';
     return true;
   });
   return <div className="options">{applicable.filter(field => field.key !== 'blank' || options.mode !== 'lines').filter(field => showIndent || field.key !== 'indent').filter(field => toolId !== 'diff' || (!['arrayKey', 'ignorePaths'].includes(field.key) || options.mode === 'json') && (field.key !== 'ignoreWhitespace' || options.mode !== 'json')).map(field => {

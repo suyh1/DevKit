@@ -116,7 +116,7 @@ module.exports = async function collaborationSmoke(window, output) {
     await fill(web, '.portal-login input[type=password]', settings.password);
     await click(web, '.portal-login ', '登录');
     await wait(web, '!!document.querySelector(".portal-page:not([hidden])")');
-    await openWorkspace('跨网互联');
+    await openWorkspace('跨网路由与隧道');
     if (process.env.DEVKIT_TEST_COLLAB_ONLY === '1') {
       await click(desktop,main,'取消部署');
       await wait(desktop,'document.querySelector(".relay-deployment [role=status]")?.textContent.includes("已恢复")');

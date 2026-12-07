@@ -50,24 +50,39 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
   useEffect(() => { if (active) void load(); }, [active, load]);
 
   const current = profiles.find((p) => p.id === selectedId);
-  useEffect(() => { setDraft((previous) => current ? { ...current } : previous?.id ? null : previous); }, [current]);
+  useEffect(() => {
+    setDraft((previous) => {
+      if (!current) return previous?.id ? null : previous;
+      if (previous?.id === current.id) return previous;
+      return { ...current };
+    });
+  }, [current]);
 
-  async function removeProfile(id: string) {
+  async function removeProfile(profile: HostProfile) {
+    if (!await confirm({ title: `删除 Hosts 方案「${profile.name}」？`, detail: '将从 DevKit 移除此方案配置，系统当前 hosts 文件保持不变直到重新应用。', confirm: '删除方案', cancel: '取消' })) return;
     setBusy(true); setError('');
     try {
-      const data = await opsRequest<{ profiles: HostProfile[] }>('net-diag', 'remove-profile', { id });
-      setProfiles(data.profiles); setSelectedId(data.profiles[0]?.id ?? '');
+      const data = await opsRequest<{ profiles: HostProfile[] }>('net-diag', 'remove-profile', { id: profile.id });
+      setProfiles(data.profiles);
+      const next = data.profiles[0] || null;
+      setSelectedId(next?.id ?? '');
+      setDraft(next ? { ...next } : null);
     } catch (failure) { setError((failure as Error).message); }
     finally { setBusy(false); }
   }
 
-  async function saveProfile(item = draft) {
+  async function saveProfile(item = draft, toggleOnly = false) {
     if (!item) return;
     setBusy(true); setError(''); setNotice('');
     try {
       const res = await opsRequest<{ profiles: HostProfile[] }>('net-diag', 'save-profile', item);
       setProfiles(res.profiles);
-      if (!selectedId && res.profiles[0]) setSelectedId(res.profiles[0].id);
+      if (toggleOnly) {
+        setDraft((prev) => (prev && prev.id === item.id ? { ...prev, enabled: item.enabled } : prev));
+      } else {
+        const saved = res.profiles.find((p) => p.id === (item.id || res.profiles[0]?.id)) || res.profiles[0];
+        if (saved) { setSelectedId(saved.id); setDraft({ ...saved }); }
+      }
       setNotice('Hosts 方案已保存。');
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
@@ -97,7 +112,7 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
       title: `终止 ${row.process || '进程'}（PID ${row.pid}，端口 ${row.port}）？`,
       detail: `将向 PID ${row.pid}（${row.process || '未知进程'}）发送 SIGTERM 信号。请确认该进程不是关键系统服务。`,
       confirm: '终止进程',
-      context: '网络与本机环境诊断',
+      context: 'Hosts 与端口进程管理',
     });
     if (!ok) return;
     setBusy(true); setError(''); setNotice('');
@@ -117,7 +132,7 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
         <div className="ops-title-group">
           <span className="tool-icon"><Radar size={20} /></span>
           <div>
-            <h1>网络与本机环境诊断</h1>
+            <h1>Hosts 与端口进程管理</h1>
             <p>{tab === 'hosts' ? '管理 Hosts 方案，写入前可预览变更。' : '查看本机监听端口及占用进程。'}</p>
           </div>
         </div>
@@ -164,7 +179,7 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
                       <button type="button" className="text-button" onClick={(e) => { directory.open(e.currentTarget); setSelectedId(p.id); }}>{p.name}</button>
                       <label onClick={(e) => e.stopPropagation()} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
                         <input type="checkbox" className="form-check" disabled={!canEdit} checked={p.enabled}
-                          onChange={(e) => void saveProfile({ ...p, enabled: e.target.checked })} />
+                          onChange={(e) => void saveProfile({ ...p, enabled: e.target.checked }, true)} />
                         {p.enabled ? '启用' : '停用'}
                       </label>
                     </div>
@@ -191,7 +206,7 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
                 {canEdit && (
                   <div className="ops-toolbar">
                     <MotionButton className="run-button" busy={busy} onClick={() => void saveProfile()}><Save size={14} />保存方案</MotionButton>
-                    {current && <button className="text-button" disabled={busy} onClick={() => void removeProfile(current.id)}><Trash2 size={14} />删除方案</button>}
+                    {current && <button className="text-button" disabled={busy} onClick={() => void removeProfile(current)}><Trash2 size={14} />删除方案</button>}
                   </div>
                 )}
               </>

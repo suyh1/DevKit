@@ -417,13 +417,13 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
   const showSessions = allowed('terminal') || tabs.some(tab => tab.host.mode === 'vnc' && allowed('rdp'));
   const grouped = groupLanHosts(hosts, query, host => protocolName[host.mode] + ' ' + endpoint(host));
   return <section className="lan-center">
-    <header className="lan-heading workspace-banner"><div><h1>局域网主机</h1></div>{available && <div className="lan-heading-actions">
+    <header className="lan-heading workspace-banner"><div><h1>远程主机与终端</h1></div>{available && <div className="lan-heading-actions">
       {portal && <button className="secondary-button" disabled={busy} onClick={() => void task(() => load())}>刷新</button>}
       {allowed('discover') && <button className="secondary-button" disabled={busy} onClick={() => setDiscovering(true)}><Radar size={15} />发现主机</button>}
       {allowed('edit') && <><button className="secondary-button" disabled={busy} onClick={() => setImporting(true)}><Upload size={15} />导入主机</button>
       <button className="run-button" disabled={busy || !loaded} onClick={() => { setError(''); setSeed(undefined); setEditing('new'); }}><Plus size={16} />添加主机</button></>}
     </div>}</header>
-    {!available ? <p className="lan-note">局域网主机暂不可用。</p> : <div ref={measureDirectoryRoom} className={`lan-layout${expanded && tabs.length ? ' lan-layout-expanded' : ''}${showSessions ? '' : ' lan-layout-list'}`}>
+    {!available ? <p className="lan-note">远程主机与终端暂不可用。</p> : <div ref={measureDirectoryRoom} className={`lan-layout${expanded && tabs.length ? ' lan-layout-expanded' : ''}${showSessions ? '' : ' lan-layout-list'}`}>
       <aside ref={connections} className="lan-connections" aria-label="保存的主机连接">
         <div className="lan-directory-heading"><h2>保存的连接</h2><span aria-label={`${hosts.length} 个连接`}>{hosts.length}</span></div>
         <label className="lan-search"><Search size={16} /><TextInput embedded aria-label="搜索主机" placeholder="搜索连接" title="按名称、协议、地址或标签搜索" value={query} onChange={event => { setMenu(null); setQuery(event.target.value); }} /></label>

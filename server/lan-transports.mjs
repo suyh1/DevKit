@@ -3,7 +3,7 @@ import { openSshAgent } from './lan-ssh.mjs';
 import { readJsonLines } from './ssh-lines.mjs';
 
 export async function sshTransport(host, _password, connect, stage) {
-  if (!host.fingerprint) throw new Error('请在局域网主机中测试连接并确认 SSH 主机指纹。');
+  if (!host.fingerprint) throw new Error('请在远程主机与终端中测试连接并确认 SSH 主机指纹。');
   const { client, stream, platform } = await openSshAgent(await connect(), host.platform, { stage });
   const waiting = new Map();
   let closed = false, stderr = '', ready;
@@ -49,7 +49,7 @@ export function shareTransport(host, password) {
     return response;
   }
   async function authenticate() {
-    if (!password) throw new Error('请在局域网主机中保存目标 DevKit 的共享口令。');
+    if (!password) throw new Error('请在远程主机与终端中保存目标 DevKit 的共享口令。');
     const response = await call('sharing/login', { visitor: host.visitor, password }, '', 12000);
     if (!response.ok) throw new Error(`目标 DevKit 登录失败（${response.status}）。请检查共享地址和口令。`);
     const cookie = /^devkit_project_session=[a-f0-9]{64}(?=;|$)/.exec(response.headers.get('set-cookie') || '')?.[0];

@@ -138,11 +138,11 @@ export async function createLanHostStore(directory) {
     if (key) return key;
     if (create) await writeFile(keyFile, randomBytes(32), { flag: 'wx', mode: 0o600 }).catch(error => { if (error.code !== 'EEXIST') throw error; });
     key = await readFile(keyFile);
-    if (key.length !== 32) { key = undefined; throw new Error('局域网主机凭据密钥无效。'); }
+    if (key.length !== 32) { key = undefined; throw new Error('远程主机与终端凭据密钥无效。'); }
     return key;
   }
   const stored = await readFile(registry, 'utf8').then(JSON.parse).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
-  if (!Array.isArray(stored)) throw new Error('局域网主机连接档案格式无效。');
+  if (!Array.isArray(stored)) throw new Error('远程主机与终端连接档案格式无效。');
   let hosts = stored, queue = Promise.resolve();
   function update(change, ensureCurrent) {
     const pending = queue.then(async () => {

@@ -1,6 +1,7 @@
 import { largeReport, largeReports } from './large-reports';
 import { csv, type Opt } from './tabular';
 import { inspectSqlite, inspectFont } from './sqlite-font';
+import { inspectBinaryStruct } from './binary-struct';
 export type FileReport = {
   summary: string;
   rows: string;
@@ -332,5 +333,6 @@ export async function analyzeFile(id: string, file: File, o: Opt, right?: File):
   }
   if (id === 'sqlite-inspect') return inspectSqlite(bytes, o);
   if (id === 'font-inspect') return inspectFont(bytes, file.name);
+  if (id === 'binary-struct') return inspectBinaryStruct(bytes, o);
   throw Error('不支持的文件处理方式');
 }

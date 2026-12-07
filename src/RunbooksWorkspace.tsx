@@ -78,6 +78,16 @@ export default function RunbooksWorkspace({ active, canEdit = true, canRun = tru
 
   async function runOnHost() {
     if (!current) return;
+    if (current.risk === 'high') {
+      const ok = await confirm({
+        title: `确认执行高风险运维脚本「${current.name}」？`,
+        detail: `即将在主机执行：\n${rendered.slice(0, 260)}${rendered.length > 260 ? '…' : ''}`,
+        confirm: '确认执行',
+        cancel: '取消',
+        context: '运维脚本库与参数化手册',
+      });
+      if (!ok) return;
+    }
     setBusy(true); setError(''); setNotice('');
     try {
       const res = await opsRequest<{ exitCode: number; durationMs: number; output: string }>('runbooks', 'run', { id: current.id, values });

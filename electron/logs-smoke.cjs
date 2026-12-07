@@ -29,7 +29,7 @@ module.exports = async (window, output) => {
     await wait(window.webContents, `!!document.querySelector('#shared-sidebar-panel:popover-open')`);
     const sidebarModules = await js(`[...document.querySelectorAll('#shared-sidebar-panel .category-tool strong')].map(label => label.textContent).sort()`);
     assert.ok(sidebarModules.includes('Git 仓库管理') && sidebarModules.includes('服务管理'));
-    assert.equal(await js(`!!document.querySelector('#shared-sidebar-panel [title="局域网主机"]')`), true);
+    assert.equal(await js(`!!document.querySelector('#shared-sidebar-panel [title="远程主机与终端"]')`), true);
     await js(`document.querySelector('#shared-sidebar-panel [title="日志中心"]').click()`);
     await wait(window.webContents, `!document.querySelector('#shared-sidebar-panel:popover-open')`);
     const minimum = window.getMinimumSize(); window.setMinimumSize(360, 600);

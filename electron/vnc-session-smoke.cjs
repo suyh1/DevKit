@@ -106,7 +106,7 @@ module.exports = async function checkVncSession(window, waitFor) {
   try {
     const port = server.address().port;
     const { openWorkspace } = require('./navigation-helpers.cjs')(window);
-    await openWorkspace('局域网主机');
+    await openWorkspace('远程主机与终端');
     await click('.lan-heading-actions', '添加主机');
     await js('document.querySelector(".lan-protocol input[value=vnc]").click()');
     assert.equal(await js('document.querySelector(".lan-port input").value'), '5900');

@@ -1,3 +1,4 @@
+import { useConfirmation } from './Confirmation';
 import { useDirectoryDetail } from './useDirectoryDetail';
 import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Container, FolderOpen, Play, Plus, RefreshCw, RotateCw, Save, ScrollText, Square, Trash2 } from 'lucide-react';
@@ -28,6 +29,7 @@ export default function ContainersWorkspace({ active, canEdit = true, canControl
   const [logText, setLogText] = useState('');
   const [logTarget, setLogTarget] = useState('');
   const [loading, setLoading] = useState(true);
+  const confirm = useConfirmation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -101,10 +103,11 @@ export default function ContainersWorkspace({ active, canEdit = true, canControl
     finally { setBusy(false); }
   }
 
-  async function removeProject(id: string) {
+  async function removeProject(project: ComposeProject) {
+    if (!await confirm({ title: `移除 Compose 登记「${project.name}」？`, detail: '仅从 DevKit 移除项目登记，不会删除磁盘上的编排文件或正在运行的容器。', confirm: '移除登记', cancel: '取消' })) return;
     setBusy(true); setError('');
     try {
-      const result = await opsRequest<{ projects: ComposeProject[] }>('containers', 'remove-project', { id });
+      const result = await opsRequest<{ projects: ComposeProject[] }>('containers', 'remove-project', { id: project.id });
       setProjects(result.projects); setSelectedId(result.projects[0]?.id ?? '');
     } catch (failure) { setError((failure as Error).message); }
     finally { setBusy(false); }
@@ -184,7 +187,7 @@ export default function ContainersWorkspace({ active, canEdit = true, canControl
                         <button className="secondary-button" disabled={busy} onClick={() => void runCompose('down')}><Square size={14} />停止栈</button>
                       </>
                     )}
-                    {canEdit && <button className="text-button" disabled={busy} onClick={() => void removeProject(currentProject.id)}><Trash2 size={14} />移除登记</button>}
+                    {canEdit && <button className="text-button" disabled={busy} onClick={() => void removeProject(currentProject)}><Trash2 size={14} />移除登记</button>}
                   </div>
                 </div>
                 {readError && <div className="ops-banner-note" role="alert" data-tone="error">

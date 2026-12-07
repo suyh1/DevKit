@@ -158,7 +158,7 @@ export async function discoverGateway(input, lan, access, interfaces = networkIn
   const local = Object.values(interfaces).some(records => records?.some(r => r.address === a));
   let profile;
   if (!local) {
-    if (!access.desktopAdmin && !access.sshAllowed) fail(403, '读取远程 A 的路由表需要局域网主机的 SSH 终端权限。');
+    if (!access.desktopAdmin && !access.sshAllowed) fail(403, '读取远程 A 的路由表需要远程主机与终端的 SSH 终端权限。');
     const matches = (await lan?.hostRequest('list') || []).filter(h => h.mode === 'ssh' && h.address === a && h.fingerprint);
     profile = input.profile && access.desktopAdmin ? matches.find(h => h.id === input.profile) : matches.length === 1 && matches[0];
     if (!profile) {

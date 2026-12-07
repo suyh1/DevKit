@@ -18,7 +18,7 @@ export const resourceNames: Record<ResourceKind, string> = {
   jar: '应用服务',
   nginx: 'Nginx 实例',
   projects: '项目入口',
-  'lan-hosts': '局域网主机',
+  'lan-hosts': '远程主机与终端',
   http: '接口',
   monitor: '监控项',
 };

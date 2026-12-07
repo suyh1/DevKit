@@ -391,7 +391,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
       stream?.on('error', onClosed); stream?.once('close', onClosed); client.once?.('close', onClosed);
       return { id };
     }
-    throw new Error('未知局域网主机操作。');
+    throw new Error('未知远程主机与终端操作。');
   }
   return {
     request, hostRequest, release, rdpTarget,
@@ -403,10 +403,10 @@ export async function createLanWorkspaces(directory, transports = { share: share
     },
     async openRelay(hostname, port, user) {
       const matches = store.list().filter(host => host.mode === 'ssh' && host.address.toLowerCase() === hostname.toLowerCase() && host.port === port && (!user || host.user === user));
-      if (!matches.length) throw Object.assign(new Error('请在局域网主机登记 A 的 SSH 地址、账号并确认指纹。'), { code:'NO_RELAY_PROFILE' });
+      if (!matches.length) throw Object.assign(new Error('请在远程主机与终端登记 A 的 SSH 地址、账号并确认指纹。'), { code:'NO_RELAY_PROFILE' });
       if (matches.length > 1) throw new Error('多个档案匹配，请填写 A 的 SSH 用户名。');
       const host = matches[0], route = jumpRoute(host, find);
-      if (!host.fingerprint) throw new Error('请在局域网主机核对并确认 A 的 SSH 指纹。');
+      if (!host.fingerprint) throw new Error('请在远程主机与终端核对并确认 A 的 SSH 指纹。');
       const client = await openHost(host, {}, route);
       const chain = [...route, host];
       if (closed || !routeCurrent(chain)) { client.destroy(); throw new Error('SSH 档案已更新。'); }

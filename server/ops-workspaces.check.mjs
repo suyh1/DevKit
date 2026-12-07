@@ -5,10 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
-import { createDbWorkbench } from './db-workbench.mjs';
+import { createDbWorkbench, isReadOnlySql } from './db-workbench.mjs';
 import { createContainersManager } from './containers-manager.mjs';
-import { createCronManager } from './cron-manager.mjs';
+import { createCronManager, computeNextRuns } from './cron-manager.mjs';
 import { createOpsHub } from './ops-hub.mjs';
+import { decodeShellOutput } from './shell-output.mjs';
 import { sharingServices } from '../shared/sharing.mjs';
 
 test('db-workbench handles SQLite read-only guard and Redis RESP client', async () => {
@@ -29,6 +30,12 @@ test('db-workbench handles SQLite read-only guard and Redis RESP client', async 
     assert.equal(schema.tables[0].name, 'items');
     const query = await mgr.request('query', { id, sql: 'SELECT * FROM items ORDER BY id' });
     assert.equal(query.rows.length, 2);
+    // Regression: REPLACE() function and write keywords inside string literals stay read-only
+    assert.equal(isReadOnlySql("SELECT REPLACE(name, 'a', 'A') FROM items WHERE name <> 'DELETE;DROP'"), true);
+    assert.equal(isReadOnlySql("PRAGMA table_info('items')"), true);
+    assert.equal(isReadOnlySql("PRAGMA writable_schema = ON"), false);
+    const fnQuery = await mgr.request('query', { id, sql: "SELECT REPLACE(name, 'a', 'A') AS v FROM items ORDER BY id" });
+    assert.equal(fnQuery.rows[0][0], 'AlphA');
     await assert.rejects(() => mgr.request('query', { id, sql: "DELETE FROM items" }, { edit: true, query: true, write: false }), /只读 SQL/);
 
     // Mock minimal Redis RESP server
@@ -65,6 +72,14 @@ test('containers-manager registers Compose projects and writes backups safely', 
     await mgr.request('save-compose', { id, content: 'services:\n  web:\n    image: nginx:alpine\n' });
     const loaded = await mgr.request('read-compose', { id });
     assert.match(loaded.content, /nginx:alpine/);
+    // Regression: path traversal & absolute file rejected; explicit new file does not overwrite existing compose.yml
+    await assert.rejects(() => mgr.request('save-project', { name: 'BadAbs', directory: composeDir, file: path.join(dir, 'outside.yml') }), /绝对路径/);
+    await assert.rejects(() => mgr.request('save-project', { name: 'BadRel', directory: composeDir, file: '../escape.yml' }), /超出项目目录/);
+    const prod = await mgr.request('save-project', { name: 'Prod', directory: composeDir, file: 'compose.prod.yml' });
+    const prodId = prod.projects[0].id;
+    await mgr.request('save-compose', { id: prodId, content: 'services:\n  api:\n    image: node:24\n' });
+    assert.match((await mgr.request('read-compose', { id })).content, /nginx:alpine/);
+    assert.match((await mgr.request('read-compose', { id: prodId })).content, /node:24/);
     await mgr.close();
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -77,15 +92,30 @@ test('cron-manager validates Cron schedule, previews next runs, and runs cross-p
     const mgr = await createCronManager(dir);
     const prev = await mgr.request('preview', { schedule: '*/15 * * * *' });
     assert.equal(prev.nextRuns.length, 6);
-    const saved = await mgr.request('upsert', { name: '输出检查', schedule: '0 * * * *', command: 'echo devkit-cron-ok', enabled: false });
+    const saved = await mgr.request('upsert', { name: '输出检查', schedule: '0 * * * *', command: 'echo "devkit-cron-ok 中文任务"', enabled: false });
     const id = saved.jobs[0].id;
     const run = await mgr.request('run-now', { id });
     assert.equal(run.record.status, 'success');
-    assert.match(run.record.output, /devkit-cron-ok/);
+    assert.match(run.record.output, /devkit-cron-ok 中文任务/);
+    assert.equal(run.record.output.includes('\uFFFD'), false);
     const snippets = await mgr.request('snippet', { id });
     assert.match(snippets.linuxCron, /devkit-cron-ok/);
     assert.match(snippets.windowsSchtasks, /schtasks/);
-    assert.match(snippets.macosLaunchd, /plist/);
+    assert.match(snippets.macosLaunchd, /StartCalendarInterval/);
+    // Regression: XML escaping in macOS plist + exact next run across day/month boundary
+    const xmlJob = await mgr.request('upsert', { name: 'xml', schedule: '15 0 * * 1', command: 'echo a && echo b > out.log', enabled: false });
+    const xmlSnip = await mgr.request('snippet', { id: xmlJob.jobs[0].id });
+    assert.match(xmlSnip.macosLaunchd, /&amp;&amp;/);
+    assert.match(xmlSnip.macosLaunchd, /&gt;/);
+    // Sunday 2026-12-06T20:39:00Z -> next "15 0 * * 1" must be Monday 2026-12-07T00:15:00Z (not skipped!)
+    const nextMon = computeNextRuns('15 0 * * 1', 'UTC', 1, Date.parse('2026-12-06T20:39:00Z'));
+    assert.equal(nextMon[0], '2026-12-07T00:15:00.000Z');
+    // Dec 7 20:39Z -> next "0 8 1 1 *" must be Jan 1 2027 08:00Z (not skipped!)
+    const nextJan = computeNextRuns('0 8 1 1 *', 'UTC', 1, Date.parse('2026-12-07T20:39:00Z'));
+    assert.equal(nextJan[0], '2027-01-01T08:00:00.000Z');
+    // Disabling an enabled job via upsert requires control permission
+    await mgr.request('toggle', { id });
+    await assert.rejects(() => mgr.request('upsert', { id, name: '输出检查', schedule: '0 * * * *', command: 'echo devkit-cron-ok', enabled: false }, { edit: true, control: false }), /运行控制权限/);
     await mgr.close();
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -129,15 +159,33 @@ test('ops-hub covers env-vault masking/reveal, runbooks execution, audit-release
     assert.equal('entries' in scoped.sets[0].revisions[0], false);
     const masked = await hub.request('env-vault', 'get', { reveal: true, setId, key: 'DB_PASS' }, { access: { reveal: false } });
     assert.equal(JSON.stringify(masked).includes('TopSecret123'), false);
+    // Regression: env-vault revisions view & restore
+    const revs = await hub.request('env-vault', 'revisions', { id: setId });
+    assert.equal(revs.revisions.length, 1);
+    assert.equal(revs.revisions[0].entries[1].value, '••••••••');
+    const restored = await hub.request('env-vault', 'restore-revision', { id: setId, index: 0 });
+    assert.equal(restored.sets[0].entries.length, 2);
 
     // Runbooks
     const rb = await hub.request('runbooks', 'upsert', {
-      name: '回显测试', category: '排障', risk: 'low', template: 'echo hello-{{who}}',
-      params: [{ name: 'who', label: '对象', defaultValue: 'devkit' }],
+      name: '回显测试', category: '排障', risk: 'low', template: 'echo "检查服务 {{who}} 端口 {{port}}"',
+      params: [
+        { name: 'who', label: '对象', defaultValue: 'devkit' },
+        { name: 'port', label: '端口', defaultValue: '80' },
+      ],
     });
-    const rbRun = await hub.request('runbooks', 'run', { id: rb.items[0].id, values: { who: 'world' } });
+    await assert.rejects(() => hub.request('runbooks', 'run', { id: rb.items[0].id, values: {} }), /缺少必填参数/);
+    const rbRun = await hub.request('runbooks', 'run', { id: rb.items[0].id, values: { who: '1', port: '80' } });
     assert.equal(rbRun.exitCode, 0);
-    assert.match(rbRun.output, /hello-world/);
+    assert.match(rbRun.output, /检查服务 1 端口 80/);
+    assert.equal(rbRun.output.includes('\uFFFD'), false);
+
+    // Shell output decoder: split UTF-8 chunks + mixed UTF-8/GB18030 lines on Windows
+    const utf8Bytes = Buffer.from('检查服务 1 端口 80', 'utf8');
+    assert.equal(decodeShellOutput([utf8Bytes.subarray(0, 4), utf8Bytes.subarray(4)], 'win32'), '检查服务 1 端口 80');
+    // GBK bytes for "中文" = d6 d0 ce c4
+    const mixed = Buffer.concat([Buffer.from('UTF8行：正常\n', 'utf8'), Buffer.from([0xd6, 0xd0, 0xce, 0xc4])]);
+    assert.equal(decodeShellOutput(mixed, 'win32'), 'UTF8行：正常\n中文');
 
     // Audit & Release
     const rel = await hub.request('audit-release', 'upsert', {

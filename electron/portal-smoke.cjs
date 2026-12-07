@@ -845,7 +845,7 @@ app
       await wait('location.hash === "#monitor" && document.querySelector("dialog[open] .monitor-form input[maxlength]")?.value === "source draft"');
       await button('取消', '.monitor-form button');
       await button('放弃更改', '.pc-discard button');
-      await button('局域网主机', '.portal-navigation button');
+      await button('远程主机与终端', '.portal-navigation button');
       const inventory = '.lan-host-list';
       const selectHost = name => pointer(`[...document.querySelectorAll('.lan-host-more')].find(button => button.getAttribute('aria-label') === ${JSON.stringify('管理 ' + name)})`);
       await wait(`document.querySelector('${inventory}')?.textContent.includes('慢速目标')`);
@@ -863,7 +863,7 @@ app
       await wait(`document.querySelector('${inventory}')?.textContent.includes('端口可达')`);
       await button('监控历史', `${inventory} button`);
       await wait('location.hash.startsWith("#monitor/lan-")');
-      await button('局域网主机', '.portal-sidebar button');
+      await button('远程主机与终端', '.portal-sidebar button');
       await selectHost('慢速目标');
       await button('查看日志', `${inventory} button`);
       await wait('document.querySelector(".log-source-list")?.textContent.includes("远程延迟日志")');

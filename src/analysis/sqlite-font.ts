@@ -54,10 +54,10 @@ function formatSqliteValue(v: SqliteValue): string {
   return String(v);
 }
 
-function extractColumnsFromDdl(sql: string): string[] {
+function extractColumnMetaFromDdl(sql: string): { names: string[]; integerPkIndex: number } {
   const start = sql.indexOf('(');
   const end = sql.lastIndexOf(')');
-  if (start < 0 || end <= start) return [];
+  if (start < 0 || end <= start) return { names: [], integerPkIndex: -1 };
   const body = sql.slice(start + 1, end);
   const parts: string[] = [];
   let depth = 0;
@@ -86,14 +86,25 @@ function extractColumnsFromDdl(sql: string): string[] {
   }
   if (chunk.trim()) parts.push(chunk.trim());
   const cols: string[] = [];
+  let integerPkIndex = -1;
   const tableConstraint = /^(?:CONSTRAINT|PRIMARY\s+KEY|UNIQUE|CHECK|FOREIGN\s+KEY)\b/i;
   for (const part of parts) {
     const clean = part.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '').trim();
     if (!clean || tableConstraint.test(clean)) continue;
     const m = /^(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|([A-Za-z_\u4e00-\u9fa5][\w$\u4e00-\u9fa5]*))/.exec(clean);
-    if (m) cols.push(m[1] || m[2] || m[3] || m[4]);
+    if (m) {
+      const idx = cols.length;
+      cols.push(m[1] || m[2] || m[3] || m[4]);
+      if (/\bINTEGER\s+PRIMARY\s+KEY\b/i.test(clean) && !/\bWITHOUT\s+ROWID\b/i.test(sql)) {
+        integerPkIndex = idx;
+      }
+    }
   }
-  return cols;
+  return { names: cols, integerPkIndex };
+}
+
+function extractColumnsFromDdl(sql: string): string[] {
+  return extractColumnMetaFromDdl(sql).names;
 }
 
 export function inspectSqlite(bytes: ArrayBuffer, o: Opt): FileReport {
@@ -117,8 +128,8 @@ export function inspectSqlite(bytes: ArrayBuffer, o: Opt): FileReport {
   const verStr = `${Math.floor(sqliteVersion / 1_000_000)}.${Math.floor((sqliteVersion % 1_000_000) / 1000)}.${sqliteVersion % 1000}`;
   const encodingName = encoding === 2 ? 'UTF-16LE' : encoding === 3 ? 'UTF-16BE' : 'UTF-8';
 
-  function readPayload(pageStart: number, pos: number, totalSize: number): Uint8Array {
-    const maxLocal = usableSize - 35;
+  function readPayload(pageStart: number, pos: number, totalSize: number, isIndex = false): Uint8Array {
+    const maxLocal = isIndex ? Math.floor(((usableSize - 12) * 64) / 255) - 23 : usableSize - 35;
     if (totalSize <= maxLocal) {
       return raw.subarray(pos, pos + totalSize);
     }
@@ -202,6 +213,31 @@ export function inspectSqlite(bytes: ArrayBuffer, o: Opt): FileReport {
           walk(childPage);
         }
         walk(rightMost);
+      } else if (pageType === 0x02) {
+        // Interior index b-tree (used by WITHOUT ROWID tables)
+        const rightMost = view.getUint32(pageStart + hdrOffset + 8, false);
+        const ptrBase = pageStart + hdrOffset + 12;
+        for (let i = 0; i < cellCount; i++) {
+          if (records.length >= maxRows) return;
+          const cellOffset = view.getUint16(ptrBase + i * 2, false);
+          const childPage = view.getUint32(pageStart + cellOffset, false);
+          walk(childPage);
+          if (records.length >= maxRows) return;
+          const [payloadSize, p1] = readVarint(raw, pageStart + cellOffset + 4);
+          const payload = readPayload(pageStart, p1, payloadSize, true);
+          records.push({ rowid: records.length + 1, values: decodeRecord(payload) });
+        }
+        walk(rightMost);
+      } else if (pageType === 0x0a) {
+        // Leaf index b-tree (used by WITHOUT ROWID tables)
+        const ptrBase = pageStart + hdrOffset + 8;
+        for (let i = 0; i < cellCount; i++) {
+          if (records.length >= maxRows) return;
+          const cellOffset = view.getUint16(ptrBase + i * 2, false);
+          const [payloadSize, p1] = readVarint(raw, pageStart + cellOffset);
+          const payload = readPayload(pageStart, p1, payloadSize, true);
+          records.push({ rowid: records.length + 1, values: decodeRecord(payload) });
+        }
       } else if (pageType === 0x0d) {
         // Leaf table b-tree
         const ptrBase = pageStart + hdrOffset + 8;
@@ -250,14 +286,14 @@ export function inspectSqlite(bytes: ArrayBuffer, o: Opt): FileReport {
   let tableDataCsv = '';
   let tableCountInfo = '';
   if (chosenTable) {
-    const cols = extractColumnsFromDdl(chosenTable.sql);
+    const { names: cols, integerPkIndex } = extractColumnMetaFromDdl(chosenTable.sql);
     const allRows = scanTable(chosenTable.rootpage, 50000);
     const colCount = Math.max(cols.length, allRows[0]?.values.length ?? 0);
     const headers = Array.from({ length: colCount }, (_, i) => cols[i] || `col_${i + 1}`);
     const formatted = allRows.map((r) => {
       const cells = Array.from({ length: colCount }, (_, i) => {
         const val = r.values[i];
-        if (val === null && i === 0 && /INTEGER\s+PRIMARY\s+KEY/i.test(chosenTable.sql)) return String(r.rowid);
+        if (val === null && i === integerPkIndex) return String(r.rowid);
         return formatSqliteValue(val ?? null);
       });
       return cells;

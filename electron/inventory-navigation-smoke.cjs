@@ -285,7 +285,7 @@ module.exports = async function inventoryNavigation(window, output) {
       await js("location.hash = '#nginx/ng-0'");
       await wait('document.activeElement.matches(".ng-instance-heading h2") && document.activeElement.textContent.includes("网关 0")');
       await resize(1340);
-      await openWorkspace('局域网主机');
+      await openWorkspace('远程主机与终端');
       await wait('document.querySelectorAll(".lan-host-list [data-host-id]").length === ' + hostCount());
       for (const width of [1340, 390]) {
         await resize(width);
@@ -492,8 +492,8 @@ module.exports = async function inventoryNavigation(window, output) {
       const picker = '[...document.querySelectorAll(".kb-writing-tools button")].find(button => button.checkVisibility() && button.textContent.trim() === "插入资源")';
       await wait(picker);
       await js(picker + '.click()');
-      await js("[...document.querySelectorAll('.kb-filters label')].find(label => label.textContent === '局域网主机').click()");
-      const choices = "[...document.querySelectorAll('.kb-choices label')].filter(label => label.querySelector('small').textContent.startsWith('局域网主机'))";
+      await js("[...document.querySelectorAll('.kb-filters label')].find(label => label.textContent === '远程主机与终端').click()");
+      const choices = "[...document.querySelectorAll('.kb-choices label')].filter(label => label.querySelector('small').textContent.startsWith('远程主机与终端'))";
       await wait(choices + '.length === ' + hostCount());
       await js(choices + ".forEach(label => label.querySelector('input').click())");
       for (const width of [1340, 390]) {

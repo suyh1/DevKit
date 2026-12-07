@@ -21,14 +21,18 @@ import { createDbWorkbench } from './db-workbench.mjs';
 import { createContainersManager } from './containers-manager.mjs';
 import { createCronManager } from './cron-manager.mjs';
 import { createOpsHub } from './ops-hub.mjs';
+import { createTrafficProxy } from './traffic-proxy.mjs';
+import { createIncidentBlackbox } from './incident-blackbox.mjs';
+import { createProtocolLab } from './protocol-lab.mjs';
+import { createFleetRadar } from './fleet-radar.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const directory = path.resolve(process.env.DEVKIT_PROJECT_DATA || path.join(root, 'configs'));
 await prepareProjectConfigs(directory, [path.join(root, 'data/project-center')]);
 const store = await createProjectStore(directory);
-let gitWorkspace, collab, transferLinks, nginx, library, jar, monitor, lan, fileShares, projectTodos, knowledge, developmentDocs, dbWorkbench, containers, cronJobs, opsHub;
+let gitWorkspace, collab, transferLinks, nginx, library, jar, monitor, lan, fileShares, projectTodos, knowledge, developmentDocs, dbWorkbench, containers, cronJobs, opsHub, trafficProxy, incidentBlackbox, protocolLab, fleetRadar;
 const logs = createLogCenter({ nginx: () => nginx, jar: () => jar, lan: () => lan });
-const host = await createProjectHost(store, path.join(root, "dist"), { git: () => gitWorkspace, nginx: () => nginx, library: () => library, jar: () => jar, monitor: () => monitor, logs: () => logs, lan: () => lan, fileShares: () => fileShares, projectTodos: () => projectTodos, knowledge: () => knowledge, 'dev-docs': () => developmentDocs, collab: () => collab, transferLinks: () => transferLinks, dbWorkbench: () => dbWorkbench, containers: () => containers, cronJobs: () => cronJobs, opsHub: () => opsHub });
+const host = await createProjectHost(store, path.join(root, "dist"), { git: () => gitWorkspace, nginx: () => nginx, library: () => library, jar: () => jar, monitor: () => monitor, logs: () => logs, lan: () => lan, fileShares: () => fileShares, projectTodos: () => projectTodos, knowledge: () => knowledge, 'dev-docs': () => developmentDocs, collab: () => collab, transferLinks: () => transferLinks, dbWorkbench: () => dbWorkbench, containers: () => containers, cronJobs: () => cronJobs, opsHub: () => opsHub, trafficProxy: () => trafficProxy, incidentBlackbox: () => incidentBlackbox, protocolLab: () => protocolLab, fleetRadar: () => fleetRadar });
 try {
   lan = await createLanWorkspaces(directory);
   const saved = await store.settings();
@@ -62,6 +66,10 @@ try {
   if (services.containers.enabled) containers = await createContainersManager(directory);
   if (services['cron-jobs'].enabled) cronJobs = await createCronManager(directory);
   if (services['env-vault'].enabled || services.runbooks.enabled || services['audit-release'].enabled || services['net-diag'].enabled) opsHub = await createOpsHub(directory);
+  if (services['traffic-proxy'].enabled) trafficProxy = await createTrafficProxy(directory, { collab: () => collab });
+  if (services['incident-blackbox'].enabled) incidentBlackbox = await createIncidentBlackbox(directory, { jar: () => jar, nginx: () => nginx, monitor: () => monitor, containers: () => containers, opsHub: () => opsHub, git: () => gitWorkspace, projects: () => store, knowledge: () => knowledge });
+  if (services['protocol-lab'].enabled) protocolLab = await createProtocolLab(directory);
+  if (services['fleet-radar'].enabled) fleetRadar = await createFleetRadar(directory, { lan: () => lan });
   if (!publishWorkspaces && transferLinks?.status().some(link => link.addresses.length)) {
     console.log('DevKit 快速链接已启动，数据目录', directory);
   } else {
@@ -87,6 +95,10 @@ try {
   await containers?.close();
   await cronJobs?.close();
   await opsHub?.close();
+  await trafficProxy?.close();
+  await incidentBlackbox?.close();
+  await protocolLab?.close();
+  await fleetRadar?.close();
   await fileShares?.close();
   await projectTodos?.close();
   await knowledge?.close();
@@ -108,6 +120,14 @@ for (const signal of ["SIGINT", "SIGTERM"])
     await host.stop();
     await transferLinks?.close();
     await collab?.close();
+    await dbWorkbench?.close();
+    await containers?.close();
+    await cronJobs?.close();
+    await opsHub?.close();
+    await trafficProxy?.close();
+    await incidentBlackbox?.close();
+    await protocolLab?.close();
+    await fleetRadar?.close();
     await fileShares?.close();
     await projectTodos?.close();
     await knowledge?.close();

@@ -22,13 +22,14 @@
 | CSV 数据体检（`csv-health`） | 带表头的 CSV、TSV，可检查缺列与重复记录 |
 | 分类数据透视（`pivot`） | CSV、TSV，打开后选择分组字段 |
 | JSON 字段映射（`json-map`） | JSON 对象或对象数组，可设置字段映射 |
-| 稳定替名脱敏（`pseudonym`） | CSV、TSV 或 JSON 记录，可指定替名字段 |
+| 字段一致性脱敏（`pseudonym`） | CSV、TSV 或 JSON 记录，可指定替名字段 |
 | 多语言资源校对（`i18n-diff`） | 含 ICU 占位符的 JSON 语言包 |
 | Spring 配置覆盖溯源（`spring-config`） | 含 server、spring 等顶层配置键的 YAML |
 | Excel 工作簿检查（`excel-inspect`） | 工作簿文件名，如 report.xlsx |
 | Parquet 数据查看（`parquet-view`） | 文件名后缀 .parquet 或 .pq |
 | ZIP 清单与比较（`zip-inventory`） | 文件名后缀 .zip 或 .jar |
 | SQLite 数据库离线查看器（`sqlite-inspect`） | 文件名后缀 .sqlite、.sqlite3、.db 或 .db3 |
+| SQL/JSON 可逆保形脱敏（`repro-anonymize`） | SQL、JSON 或日志文本，或输入“保形脱敏”“可逆脱敏” |
 
 ## 代码与查询
 
@@ -53,14 +54,15 @@
 | Java 线程栈分析（`thread-dump`） | 带 java.lang.Thread.State 的线程转储 |
 | GC 停顿时间线（`gc-pauses`） | 带 GC 停顿标记的 JVM 日志 |
 | Source Map 堆栈定位（`source-map`） | 含 sources 和 mappings 的 v3 Source Map |
-| HAR 请求瀑布（`har-waterfall`） | 含 log.entries 的 HAR 文件内容 |
+| HAR 请求耗时分析（`har-waterfall`） | 含 log.entries 的 HAR 文件内容 |
 | OpenAPI 兼容性比较（`openapi-diff`） | 含 openapi 和 paths 的 JSON 或 YAML 契约 |
 | CPU 采样火焰图（`cpu-profile`） | 含 nodes、samples 的 V8 CPU 采样 |
 | 构建体积归因（`bundle-size`） | 含 outputs 的 esbuild 统计或含 assets、modules 的 Webpack 统计 |
 | HTTP 缓存计算（`http-cache`） | Cache-Control、Age、ETag 等响应头 |
 | Cookie 发送条件（`cookie-context`） | Set-Cookie 响应头 |
 | JAR 内容检查（`jar-inspect`） | 文件名后缀 .jar、.war 或 .zip |
-| 国产/多数据库 SQL 方言对照转换（`sql-dialect`） | 以 SELECT、CREATE TABLE 等开头的 SQL 语句 |
+| 多数据库 SQL 方言转换（`sql-dialect`） | 以 SELECT、CREATE TABLE 等开头的 SQL 语句 |
+| DDL 变更风险与锁表评估（`ddl-impact`） | 含 ALTER TABLE、CREATE INDEX、DROP TABLE 或 TRUNCATE 的变更脚本 |
 
 ## 编码、文本与标识
 
@@ -76,17 +78,19 @@
 | 离线二维码生成（`qr-code`） | HTTP(S) 链接或 500 字符以内的自由文本 |
 | 中文乱码诊断修复（`encoding-repair`） | 文本文件名，如 notes.txt 或 data.csv，打开后选择原文件 |
 | 文件签名识别（`file-signature`） | 带扩展名的文件名，如 sample.bin |
-| HTTP 原始报文 / Multipart / SSE 拆解器（`http-raw`） | 原始 HTTP/1.1 请求响应、带 Content-Disposition 的 Multipart 或 `data:` 开头的 SSE 流 |
+| 二进制结构解析（`binary-struct`） | `.bin`/`.elf`/`.exe`/`.so`/`.dylib`/`.pcap` 文件名，或输入“二进制解析”“位域解析” |
+| HTTP 原始报文解析（`http-raw`） | 原始 HTTP/1.1 请求响应、带 Content-Disposition 的 Multipart 或 `data:` 开头的 SSE 流 |
 | 文本与 JSON 差异（`diff`） | 多行文本或 JSON，作为对比左侧 |
 | 正则测试（`regex`） | 正则字面量，如 /订单\d+/g，带入表达式和标志 |
 | 文本与命名转换（`text`） | 下划线、短横线、驼峰命名或多行文本 |
 | 文本统计（`text-stats`） | 自由文本或格式不明的内容 |
-| 隐形字符定位（`invisible`） | 含 BOM、零宽、不换行空格或方向控制字符 |
+| 不可见字符检测（`invisible`） | 含 BOM、零宽、不换行空格或方向控制字符 |
 | Markdown 文档体检（`markdown-lint`） | Markdown 标题、代码围栏、复选框或表格 |
 | 模板批量渲染生成器（`template-render`） | 含 `{{字段}}` 占位符的模板文本 |
 | 离线日志文件结构化分析（`log-analyze`） | Nginx/Apache Access 日志行，或直接导入大日志文件 |
 | 路由与通配符匹配测试（`route-match`） | Nginx `location` 规则或带 `:param` 的 Express 路由 |
 | 敏感信息与密钥泄露扫描（`secret-scan`） | 含私钥头、云厂商 AK、含密码数据库连接串的文本，或输入“敏感信息扫描” |
+| 多源日志调用链分析（`trace-stitch`） | 含 ISO 时间戳与 `traceId`/`requestId` 的多服务日志，或输入“调用链分析”“链路拼装” |
 | 哈希计算（`hash`） | 自由文本作为摘要原文，也可输入“计算哈希” |
 | 随机密码生成（`password`） | 输入“生成密码”或“随机密码” |
 | JWT 解码（`jwt`） | 形似 JWT 的三段编码令牌 |
@@ -98,6 +102,7 @@
 | HMAC 签名（`hmac`） | 自由文本作为签名原文，打开后补充密钥，也可输入“HMAC 签名” |
 | chmod 权限换算（`chmod`） | 八进制权限或 rwx 权限串 |
 | 证书与域名检查（`cert-inspect`） | 证书文件名 .pem、.der、.crt 或 .cer |
+| 状态机与权限策略验证（`state-rbac-verify`） | 含 `initial:` 与 `->` 的状态机定义、含 `rules` 与 `effect` 的 RBAC JSON，或输入“状态机验证” |
 
 ## 时间、数值与设计
 
@@ -129,6 +134,7 @@
 | 站点图标包（`favicon-kit`） | 图片文件名，如 icon.png |
 | CSS 动效曲线与阴影可视化（`css-motion-shadow`） | 含 `cubic-bezier(` 或 `box-shadow:` 的 CSS，或输入“动效曲线”“阴影生成” |
 | 字体文件检查器（`font-inspect`） | 字体文件名后缀 .ttf、.otf、.woff、.woff2 或 .ttc |
+| 色盲与视觉无障碍模拟（`vision-sim`） | 图片文件名（如 screen.png），或输入“色盲模拟”“视觉无障碍” |
 
 ## 共享栏目
 
@@ -145,20 +151,24 @@
 | 团队知识库（`knowledge`） | Markdown 文档 |
 | 待办清单（`project-todos`） | Markdown 复选框或 ☐、✔、✘ 任务行 |
 | 本机文件共享管理（`file-shares`） | 本地绝对路径或 UNC 共享路径 |
-| 跨网互联（`relay`） | “跨网互联”“网段互联”“一键接入网段”“取消网段部署”“局域网互通”“B 通过 A 访问 C”“访问 A 可达的所有网段”打开网段模式；“A=192.0.2.1”“跳板机 A 192.0.2.1”“跨网互联 192.0.2.1”预填 A。单独的 IPv4、CIDR 或普通 SSH 命令保留原有主机或本机工具匹配。“检测 A 的能力”“服务转发”打开服务模式，“跨网转发 c.example:8080”预填目标。“B 和 C 想互相访问”“B、C 双向互通”“原 IP 整机互通”“检测双向互通”“双向路由”“跨网互联补录 SSH 管理档案”“B 经 A 补录 C”“C 经 A 补录 B”打开双主机方案；“A=192.0.2.1 B=192.0.2.2 C=192.0.2.6”带入三个地址。 |
+| 跨网路由与隧道（`relay`） | “跨网路由与隧道”“跨网互联”“网段互联”“一键接入网段”“取消网段部署”“局域网互通”“B 通过 A 访问 C”“访问 A 可达的所有网段”打开网段模式；“A=192.0.2.1”“跳板机 A 192.0.2.1”“跨网路由 192.0.2.1”预填 A。单独的 IPv4、CIDR 或普通 SSH 命令保留原有主机或本机工具匹配。“检测 A 的能力”“服务转发”打开服务模式，“跨网转发 c.example:8080”预填目标。“B 和 C 想互相访问”“B、C 双向互通”“原 IP 整机互通”“检测双向互通”“双向路由”“跨网路由补录 SSH 管理档案”“B 经 A 补录 C”“C 经 A 补录 B”打开双主机方案；“A=192.0.2.1 B=192.0.2.2 C=192.0.2.6”带入三个地址。 |
 | 局域网快传（`transfer`） | 文件名、本地路径或 HTTP(S) 链接。输入“快速链接设置”或“快传链接设置”可进入该栏目，在标题栏管理快传端口。 |
 | 接口模拟服务（`mock`） | OpenAPI/Swagger 定义或 JSON Schema |
 | 截图协作白板（`whiteboard`） | 图片文件名，如 screenshot.png |
 | Nginx 配置（`nginx`） | server、upstream 配置块或 proxy_pass 指令 |
 | 服务管理（`jar`） | JAR、可执行程序或脚本路径，java -jar、npm run、python3 main.py 或 node server.mjs 启动命令；打开相应登记表单并带入入口、JVM 参数、npm 脚本或应用参数。输入“替换服务文件”“替换 JAR”“恢复服务备份”或“恢复 JAR 备份”打开服务列表，从中选择已登记实例 |
-| 局域网主机（`lan-hosts`） | 单个 IPv4 地址可带入 SSH 档案；SSH、SFTP、VNC、RDP、Telnet、FTP 和 FTPS 连接 URI（如 `vnc://[::1]:5901`、`sftp://dev@host:2222`）、`新建 VNC 会话`、`ssh -p 2222 dev@host` 或 `sftp -P 2222 dev@host` 打开对应的新建表单并预填地址、端口及适用的用户名。`SFTP 上传文件夹`、`SFTP 文件传输` 或 `FileZilla` 打开 SFTP 档案，连接后进入双栏文件工作区。`vnc desk.local:1` 按显示号预填 TCP 端口 5901。`rdp://desk.local:3390` 可预填远程桌面的自定义端口。双击已保存的主机可直接打开其协议会话，右键或点行末「…」可查看完整地址和管理操作。连接后选择「会话全屏」，可在上沿直接切换会话，也可用「全部会话」按名称、协议或地址查找，再用「工具」操作当前会话。进入会话后可传长文本；`vnc://desktop.local` 走桌面 VNC 的位图协商，`rdp://desktop.local` 的网页连接可使用已启用的会话中转盘。例如 `telnet switch.local 2323` 带入终端端口，`ftps://dev@nas/backups` 带入隐式 TLS 和起始目录，`COM3 115200` 或 `/dev/ttyUSB0` 带入桌面串口设备及波特率。CIDR 进入子网计算。 |
+| 远程主机与终端（`lan-hosts`） | 单个 IPv4 地址可带入 SSH 档案；SSH、SFTP、VNC、RDP、Telnet、FTP 和 FTPS 连接 URI（如 `vnc://[::1]:5901`、`sftp://dev@host:2222`）、`新建 VNC 会话`、`ssh -p 2222 dev@host` 或 `sftp -P 2222 dev@host` 打开对应的新建表单并预填地址、端口及适用的用户名。`SFTP 上传文件夹`、`SFTP 文件传输` 或 `FileZilla` 打开 SFTP 档案，连接后进入双栏文件工作区。`vnc desk.local:1` 按显示号预填 TCP 端口 5901。`rdp://desk.local:3390` 可预填远程桌面的自定义端口。双击已保存的主机可直接打开其协议会话，右键或点行末「…」可查看完整地址和管理操作。连接后选择「会话全屏」，可在上沿直接切换会话，也可用「全部会话」按名称、协议或地址查找，再用「工具」操作当前会话。进入会话后可传长文本；`vnc://desktop.local` 走桌面 VNC 的位图协商，`rdp://desktop.local` 的网页连接可使用已启用的会话中转盘。例如 `telnet switch.local 2323` 带入终端端口，`ftps://dev@nas/backups` 带入隐式 TLS 和起始目录，`COM3 115200` 或 `/dev/ttyUSB0` 带入桌面串口设备及波特率。CIDR 进入子网计算。 |
 | 数据库与缓存工作台（`db-workbench`） | SQLite 文件名（`.sqlite`/`.db`）、SQL 语句、`redis://`/`mysql://`/`postgres://` 连接串，或输入“数据库连接”“Redis 客户端” |
 | 容器与 Compose 管理（`containers`） | `docker-compose.yml` 文件名、含 `services:` 与 `image:` 的 Compose YAML、`docker compose` / `docker ps` 命令或输入“容器管理” |
 | 定时任务调度中心（`cron-jobs`） | 五字段 Cron 表达式，或输入“定时任务”“任务调度” |
 | 团队环境配置与密钥中心（`env-vault`） | `.env` 环境变量赋值行，或输入“环境配置”“密钥中心” |
 | 运维脚本库与参数化手册（`runbooks`） | 输入“运维脚本”“运维手册”“runbook”或“排障脚本” |
 | 发布单与操作审计中心（`audit-release`） | 输入“发布单”“操作审计”或“审计日志” |
-| 网络与本机环境诊断（`net-diag`） | Hosts 映射行（如 `127.0.0.1 api.local`），或输入“Hosts 切换”“端口占用”“网络诊断” |
+| Hosts 与端口进程管理（`net-diag`） | Hosts 映射行（如 `127.0.0.1 api.local`），或输入“Hosts 切换”“端口占用”“网络诊断” |
+| HTTP 代理与故障注入（`traffic-proxy`） | HTTP 请求行、cURL 命令，或输入“流量代理”“抓包代理”“故障注入”“故障代理” |
+| 故障快照与复盘（`incident-blackbox`） | 输入“故障快照”“现场快照”或“故障复盘” |
+| 网络与串口协议调试（`protocol-lab`） | `ws://`/`wss://`/`udp://` 地址，或输入“协议调试”“WebSocket 调试”“TCP 调试”“串口调试” |
+| 多机环境基线比对（`fleet-radar`） | 输入“基线比对”“环境漂移”“多机巡检”或“环境基线” |
 
 识别结果带入输入时显示目标工具在该模式下的操作名。键盘可从输入末尾按 ↓ 转到首个可见候选，也可从任意光标位置按 Alt+↓，使用方向键及 Enter 打开。以工具名检索时仍直接打开原工具。
 

@@ -36,6 +36,10 @@ let dbWorkbench, dbWorkbenchError = '';
 let containersManager, containersError = '';
 let cronManager, cronError = '';
 let opsHub, opsHubError = '';
+let trafficProxy, trafficProxyError = '';
+let incidentBlackbox, incidentBlackboxError = '';
+let protocolLab, protocolLabError = '';
+let fleetRadar, fleetRadarError = '';
 let closeAllowed = false, reloadAllowed = false, closeIntent = false, pendingUnload = null;
 const desktopPreferences = require('./desktop-preferences.cjs').createDesktopPreferences(path.join(app.getPath('userData'), 'desktop-settings.json'));
 let tray, choosingClose = false, quitRequested = false, rememberQuit = false;
@@ -160,14 +164,19 @@ async function createWindow() {
   if (previewProfile) window.on('page-title-updated', event => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => { if (isMainFrame && !isInPlace) { httpClient?.cancelAll(); lan?.closeTerminals(); } });
-  window.webContents.on('render-process-gone', () => lan?.closeTerminals());
+  window.webContents.on('render-process-gone', () => {
+    lan?.closeTerminals();
+    choosingClose = false;
+    pendingUnload = null;
+    closeAllowed = true;
+  });
   window.on('closed', () => {
     httpClient?.close();
     lan?.closeTerminals();
     if (rememberQuit) { try { desktopPreferences.set('quit'); } catch (error) { dialog.showErrorBox('关闭偏好未保存', error.message); } rememberQuit = false; }
   });
   window.on('close', event => {
-    if (closeAllowed || quitRequested) { closeIntent = true; return; }
+    if (closeAllowed || quitRequested || window.webContents.isCrashed()) { closeIntent = true; return; }
     event.preventDefault();
     if (choosingClose || pendingUnload) return;
     const action = desktopPreferences.get().closeAction;
@@ -228,7 +237,15 @@ app.whenReady().then(async () => {
     catch (error) { cronError = error.message; }
     try { opsHub = await (await import('./server/ops-hub.mjs')).createOpsHub(projectStorage.directory); }
     catch (error) { opsHubError = error.message; }
-    projectHost = await createProjectHost(projectStore, path.join(__dirname, 'dist'), { git: () => gitWorkspace, nginx: () => nginxManager, library: () => apiWorkspace, jar: () => jarManager, monitor: () => monitorManager, logs: () => logCenter, lan: () => lan, fileShares: () => fileShares, projectTodos: () => projectTodos, knowledge: () => knowledge, 'dev-docs': () => developmentDocs, collab: () => collab, transferLinks: () => transferLinks, dbWorkbench: () => dbWorkbench, containers: () => containersManager, cronJobs: () => cronManager, opsHub: () => opsHub });
+    try { trafficProxy = await (await import('./server/traffic-proxy.mjs')).createTrafficProxy(projectStorage.directory, { collab: () => collab }); }
+    catch (error) { trafficProxyError = error.message; }
+    try { incidentBlackbox = await (await import('./server/incident-blackbox.mjs')).createIncidentBlackbox(projectStorage.directory, { jar: () => jarManager, nginx: () => nginxManager, monitor: () => monitorManager, containers: () => containersManager, opsHub: () => opsHub, git: () => gitWorkspace, projects: () => projectStore, knowledge: () => knowledge }); }
+    catch (error) { incidentBlackboxError = error.message; }
+    try { protocolLab = await (await import('./server/protocol-lab.mjs')).createProtocolLab(projectStorage.directory); }
+    catch (error) { protocolLabError = error.message; }
+    try { fleetRadar = await (await import('./server/fleet-radar.mjs')).createFleetRadar(projectStorage.directory, { lan: () => lan }); }
+    catch (error) { fleetRadarError = error.message; }
+    projectHost = await createProjectHost(projectStore, path.join(__dirname, 'dist'), { git: () => gitWorkspace, nginx: () => nginxManager, library: () => apiWorkspace, jar: () => jarManager, monitor: () => monitorManager, logs: () => logCenter, lan: () => lan, fileShares: () => fileShares, projectTodos: () => projectTodos, knowledge: () => knowledge, 'dev-docs': () => developmentDocs, collab: () => collab, transferLinks: () => transferLinks, dbWorkbench: () => dbWorkbench, containers: () => containersManager, cronJobs: () => cronManager, opsHub: () => opsHub, trafficProxy: () => trafficProxy, incidentBlackbox: () => incidentBlackbox, protocolLab: () => protocolLab, fleetRadar: () => fleetRadar });
     const sharing = await projectStore.settings();
     if (sharing.autoStart) {
       try { await projectHost.start(sharing); }
@@ -454,9 +471,9 @@ app.whenReady().then(async () => {
     } catch (error) { return { error: error.message, status: error.status }; }
   });
   ipcMain.handle('devkit:lan-hosts', async (event, action, value) => {
-    if (!trustedDesktop(event)) throw new Error('拒绝未知页面的局域网主机请求。');
+    if (!trustedDesktop(event)) throw new Error('拒绝未知页面的远程主机与终端请求。');
     try {
-      if (!lan) throw new Error(lanError || '局域网主机管理器尚未准备好。');
+      if (!lan) throw new Error(lanError || '远程主机与终端管理器尚未准备好。');
       if (action === 'clipboard-write') {
         if (typeof value !== 'string' || Buffer.byteLength(value) > 4 * 1024 * 1024) throw new Error('剪贴板文本超过限制。');
         await clipboard.writeText(value); return { data: true };
@@ -582,6 +599,22 @@ app.whenReady().then(async () => {
         if (!cronManager) throw new Error(cronError || '定时任务调度中心尚未准备好。');
         return { data: await cronManager.request(action, value) };
       }
+      if (module === 'traffic-proxy') {
+        if (!trafficProxy) throw new Error(trafficProxyError || 'HTTP 代理与故障注入尚未准备好。');
+        return { data: await trafficProxy.request(action, value) };
+      }
+      if (module === 'incident-blackbox') {
+        if (!incidentBlackbox) throw new Error(incidentBlackboxError || '故障快照与复盘尚未准备好。');
+        return { data: await incidentBlackbox.request(action, value, { edit: true, capture: true }, '本机') };
+      }
+      if (module === 'protocol-lab') {
+        if (!protocolLab) throw new Error(protocolLabError || '网络与串口协议调试尚未准备好。');
+        return { data: await protocolLab.request(action, value) };
+      }
+      if (module === 'fleet-radar') {
+        if (!fleetRadar) throw new Error(fleetRadarError || '多机环境基线比对尚未准备好。');
+        return { data: await fleetRadar.request(action, value) };
+      }
       if (!opsHub) throw new Error(opsHubError || '运维协作工作台尚未准备好。');
       return { data: await opsHub.request(module, action, value, { actor: '本机' }) };
     } catch (error) { return { error: error.message || '操作失败。', status: error.status }; }
@@ -630,6 +663,7 @@ app.on('before-quit', event => {
       console.error('停止共享服务时发生错误', error);
     }
     for (const manager of [transferLinks, collab, dbWorkbench, containersManager, cronManager, opsHub,
+      trafficProxy, incidentBlackbox, protocolLab, fleetRadar,
       fileShares, projectTodos, knowledge, developmentDocs, lan, monitorManager, projectStore, nginxManager, jarManager, apiWorkspace]) {
       try { await manager?.close(); }
       catch (error) { console.error('关闭工作区时发生错误', error); }

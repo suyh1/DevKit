@@ -1,7 +1,7 @@
 import { useConfirmation } from './Confirmation';
 import { useDirectoryDetail } from './useDirectoryDetail';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Copy, Download, Eye, EyeOff, GitCompareArrows, KeySquare, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react';
+import { Copy, Download, Eye, EyeOff, GitCompareArrows, History, KeySquare, Plus, RefreshCw, RotateCcw, Save, Search, Trash2 } from 'lucide-react';
 import { MotionButton } from './Motion';
 import { Modal } from './project-components';
 import Skeleton from './Skeleton';
@@ -11,6 +11,7 @@ import { opsRequest } from './ops-api';
 import './ops-workspaces.css';
 
 type EnvEntry = { key: string; value: string; secret: boolean; note: string; masked?: boolean };
+type EnvRevisionDetail = { index: number; at: string; by: string; count: number; entries: EnvEntry[] };
 type EnvSet = { id: string; name: string; project: string; env: string; entries: EnvEntry[]; revisions?: { at: string; by: string; count: number }[]; updatedAt: string; updatedBy?: string };
 
 export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = true }: { active: boolean; canEdit?: boolean; canReveal?: boolean }) {
@@ -23,6 +24,7 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
   const [comparison, setComparison] = useState('全部');
   const [filter, setFilter] = useState('');
   const [compareId, setCompareId] = useState('');
+  const [historyList, setHistoryList] = useState<EnvRevisionDetail[] | null>(null);
   const [draft, setDraft] = useState<EnvSet | null>(null);
   const [loading, setLoading] = useState(true);
   const confirm = useConfirmation();
@@ -104,6 +106,36 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
     });
   })() : [];
 
+  async function openHistory() {
+    if (!current) return;
+    setBusy(true); setError('');
+    try {
+      const res = await opsRequest<{ revisions: EnvRevisionDetail[] }>('env-vault', 'revisions', { id: current.id });
+      setHistoryList(res.revisions);
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function restoreRevision(rev: EnvRevisionDetail) {
+    if (!current) return;
+    const ok = await confirm({
+      title: `恢复配置集「${current.name}」到 ${new Date(rev.at).toLocaleString('zh-CN', { hour12: false })}？`,
+      detail: `将恢复该历史版本的 ${rev.count} 项变量，当前内容会自动先保存为新的历史快照。`,
+      confirm: '恢复此版本',
+      cancel: '取消',
+    });
+    if (!ok) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const res = await opsRequest<{ sets: EnvSet[] }>('env-vault', 'restore-revision', { id: current.id, index: rev.index });
+      setSets(res.sets);
+      setHistoryList(null);
+      revealRequest.current++; setShown(null);
+      setNotice('已恢复至所选历史版本。');
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
   async function removeItem(item: EnvSet) {
     if (!await confirm({ title: "移除配置集「" + item.name + "」？", detail: "将移除配置集、变量和它保存的历史版本。", confirm: "移除配置集", cancel: "取消" })) return;
     try {
@@ -179,6 +211,7 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
                       <button className="secondary-button" onClick={() => void exportSet('env', canReveal && exportSecrets)}><Download size={14} />导出 .env</button>
                       <button className="secondary-button" onClick={() => void exportSet('json', canReveal && exportSecrets)}><Download size={14} />导出 JSON</button>
                       {sets.length > 1 && <button className="secondary-button" onClick={() => setCompareId(sets.find((s) => s.id !== current.id)?.id || '')}><GitCompareArrows size={14} />环境对比</button>}
+                      {(current.revisions?.length ?? 0) > 0 && <button className="secondary-button" disabled={busy} onClick={() => void openHistory()}><History size={14} />版本历史 ({current.revisions?.length})</button>}
                     </>
                   )}
                 </div>
@@ -254,6 +287,40 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
               </tbody>
             </table>
           </div>
+        </Modal>
+      )}
+      {historyList && current && (
+        <Modal title={`版本历史：${current.name} (${current.env})`} closeLabel="关闭" close={() => setHistoryList(null)} wide>
+          {historyList.length ? (
+            <div className="ops-list">
+              {historyList.map((rev) => (
+                <details key={`${rev.index}-${rev.at}`} className="ops-list-item">
+                  <summary style={{ cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <span><strong>{new Date(rev.at).toLocaleString('zh-CN', { hour12: false })}</strong> · {rev.by} · {rev.count} 项变量</span>
+                    {canEdit && (
+                      <button type="button" className="secondary-button" disabled={busy} onClick={(e) => { e.preventDefault(); e.stopPropagation(); void restoreRevision(rev); }}>
+                        <RotateCcw size={13} />恢复此版本
+                      </button>
+                    )}
+                  </summary>
+                  <div className="ops-table-wrap" style={{ marginTop: 8 }}>
+                    <table className="ops-table">
+                      <thead><tr><th>键名</th><th>值（敏感项自动掩码）</th><th>备注</th></tr></thead>
+                      <tbody>
+                        {rev.entries.map((entry, idx) => (
+                          <tr key={`${entry.key}-${idx}`}>
+                            <td><code>{entry.key}</code></td>
+                            <td><code>{entry.value}</code></td>
+                            <td>{entry.note || '-'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+              ))}
+            </div>
+          ) : <div className="ops-empty">暂无历史版本快照。</div>}
         </Modal>
       )}
     </section>

@@ -22,6 +22,10 @@ const fields = {
   runbooks: ['edit', 'run'],
   'audit-release': ['edit'],
   'net-diag': ['edit', 'control'],
+  'traffic-proxy': ['edit', 'control'],
+  'incident-blackbox': ['edit', 'capture'],
+  'protocol-lab': ['edit', 'connect'],
+  'fleet-radar': ['edit', 'scan'],
 };
 const retiredServices = new Set(['releases', 'snippets', 'wireguard']);
 const own = (value, key) => Object.hasOwn(value, key);

@@ -1,14 +1,14 @@
 import type { HttpDraft } from './http-model';
 import WorkspacePane, {
-  HttpWorkbench, ProjectCenter, KnowledgeBase, GitWorkspace, TodoLists, NginxCenter, JarCenter, LanHosts, MonitorCenter, LogCenter, DbWorkbench, ContainersWorkspace, CronJobsWorkspace, EnvVaultWorkspace, RunbooksWorkspace, AuditReleaseWorkspace, NetDiagWorkspace, CollaborationPage, FileShares
+  HttpWorkbench, ProjectCenter, KnowledgeBase, GitWorkspace, TodoLists, NginxCenter, JarCenter, LanHosts, MonitorCenter, LogCenter, DbWorkbench, ContainersWorkspace, CronJobsWorkspace, EnvVaultWorkspace, RunbooksWorkspace, AuditReleaseWorkspace, NetDiagWorkspace, TrafficProxyWorkspace, IncidentBlackboxWorkspace, ProtocolLabWorkspace, FleetRadarWorkspace, CollaborationPage, FileShares
 } from './WorkspacePane';
 import ActionPopover from './ActionPopover';
 import { ToastStack, type Notice, type NoticeKind } from './ToastStack';
 import { SharingProvider, SharingButton } from './Sharing';
 import { MotionPresence, useMotionList, MotionGroup, MotionButton } from './Motion';
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { Search, Star, ShieldCheck, PanelLeftClose, PanelLeftOpen, Code2, LayoutGrid, Clock3, Settings2, Plus, X, Save, FolderOpen, CopyPlus, LoaderCircle } from 'lucide-react';
+import { Search, Star, ShieldCheck, PanelLeftClose, PanelLeftOpen, Code2, LayoutGrid, Clock3, Settings2, Plus, X, Save, FolderOpen, CopyPlus, LoaderCircle, BookOpen } from 'lucide-react';
 import { tools } from './tools';
 import type { Options, ToolId } from './tools';
 import { isColorTool } from './colors';
@@ -21,7 +21,7 @@ import ToolWorkspace from './ToolWorkspace';
 import GeoWorkbench from './GeoWorkbench';
 import { mergeGeoOutput } from './geography';
 import Overview, { type OverviewScreen } from './Overview';
-import Settings from './Settings';
+import Settings, { type GuideLaunchOptions } from './Settings';
 import ConfigStorage from './ConfigStorage';
 import { migrateLanHosts } from './lan-api';
 import SharedWorkspaceNavigation from './SharedWorkspaceNavigation';
@@ -43,6 +43,7 @@ import { ConfirmationProvider } from './Confirmation';
 import { DisplayModeProvider } from './DisplayMode';
 import { modShortcut } from './platform-keys';
 
+const UserGuideModal = lazy(() => import('./UserGuideModal'));
 type Page = 'home' | 'favorites' | 'recent' | 'settings' | 'task' | WorkspaceModuleId;
 type Job = { worker?: Worker; timeout: ReturnType<typeof setTimeout> };
 function readPreference(key: string): unknown { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; } }
@@ -74,6 +75,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   const [collapsed, setCollapsed] = useState(() => window.matchMedia('(max-width: 760px)').matches);
   const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 760px)').matches);
   const [searchOpen, setSearchOpen] = useState(false), [saveOpen, setSaveOpen] = useState(false), [includeSensitive, setIncludeSensitive] = useState(false);
+  const [guideConfig, setGuideConfig] = useState<GuideLaunchOptions | null>(null);
   const [sharedOrderSource, setSharedOrderSource] = useState<HTMLButtonElement | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
   const noticeId = useRef(0);
@@ -96,6 +98,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   const activeTask = tasks.find(task => task.id === activeId);
   const currentTool = tools.find(tool => tool.id === activeTask?.toolId);
   const sharedModules = preferences.sharedModuleOrder.map(id => workspaceModules.find(item => item.id === id)!);
+  const currentSharedId = workspaceModules.some(item => item.id === page) ? (page as WorkspaceModuleId) : undefined;
   const sensitiveTasks = sensitiveTaskSummary(tasks);
   const snapshotCount = snapshotTasks(tasks, includeSensitive).length;
   const runningTasks = tasks.filter(task => task.status === 'running');
@@ -297,6 +300,16 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
         <button className="text-button" disabled={!tasks.length} onClick={() => { setIncludeSensitive(false); setSaveOpen(true); }} aria-label="保存工作区" title="保存工作区"><Save size={15} /><span>保存工作区</span></button>
         </ActionPopover>
         <ConfigStorage />
+        {currentSharedId && (
+          <button
+            className="text-button"
+            aria-haspopup="dialog"
+            title="查看当前共享栏目使用说明"
+            onClick={() => setGuideConfig({ tab: 'shared', moduleId: currentSharedId })}
+          >
+            <BookOpen size={15} /><span>本栏说明</span>
+          </button>
+        )}
         <SharingButton />
       </div>
     </header>
@@ -323,6 +336,10 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
         <WorkspacePane data-motion-page hidden={page !== 'runbooks'} className="workspace"><RunbooksWorkspace active={page === 'runbooks'} /></WorkspacePane>
         <WorkspacePane data-motion-page hidden={page !== 'audit-release'} className="workspace"><AuditReleaseWorkspace active={page === 'audit-release'} /></WorkspacePane>
         <WorkspacePane data-motion-page hidden={page !== 'net-diag'} className="workspace"><NetDiagWorkspace active={page === 'net-diag'} /></WorkspacePane>
+        <WorkspacePane data-motion-page hidden={page !== 'traffic-proxy'} className="workspace"><TrafficProxyWorkspace active={page === 'traffic-proxy'} /></WorkspacePane>
+        <WorkspacePane data-motion-page hidden={page !== 'incident-blackbox'} className="workspace"><IncidentBlackboxWorkspace active={page === 'incident-blackbox'} /></WorkspacePane>
+        <WorkspacePane data-motion-page hidden={page !== 'protocol-lab'} className="workspace"><ProtocolLabWorkspace active={page === 'protocol-lab'} /></WorkspacePane>
+        <WorkspacePane data-motion-page hidden={page !== 'fleet-radar'} className="workspace"><FleetRadarWorkspace active={page === 'fleet-radar'} /></WorkspacePane>
         <div data-motion-page inert={!['home', 'favorites', 'recent'].includes(page)} hidden={!['home', 'favorites', 'recent'].includes(page)} className="workspace overview-workspace"><Overview onDetect={(match, file) => {
           if (match.kind === 'workspace') { setServiceSeed(match.service); setHostDraft(match.hostDraft); if (match.gitMode) setGitSeed(match.gitSeed??{ mode: match.gitMode }); if (match.resourceId) openWorkspaceLink(match.id, match.resourceId); else navigate(match.id); }
           else openTool(match.id, true, match.input, match.options, match.input !== undefined ? file : undefined);
@@ -330,7 +347,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
           const openedId = openTool(id, fresh);
           if (openedId && trigger) libraryOrigins.current.set(openedId, trigger);
         }} favorites={favorites} onFavorite={toggleFavorite} recent={recent} tasks={tasks} onResume={focusTask} sharedModules={sharedModules} pinnedShared={preferences.pinnedSharedModules} onOpenWorkspace={navigate} onOpenSearch={() => setSearchOpen(true)} library={preferences.library} onLibrary={library => setPreferences(current => ({ ...current, library }))} /></div>
-        <div data-motion-page inert={page !== 'settings'} hidden={page !== 'settings'} className="workspace"><Settings preferences={preferences} onChange={setPreferences} favorites={favorites} onFavorites={setFavorites} onNotice={notice} /></div>
+        <div data-motion-page inert={page !== 'settings'} hidden={page !== 'settings'} className="workspace"><Settings preferences={preferences} onChange={setPreferences} favorites={favorites} onFavorites={setFavorites} onNotice={notice} onOpenGuide={(opts) => setGuideConfig(opts ?? { tab: 'shared' })} /></div>
 {tasks.map(task => { const tool = tools.find(item => item.id === task.toolId)!, Icon = toolIcons[task.toolId]; const opener = libraryOrigins.current.get(task.id);
           const headingActions = <>{opener?.isConnected && <button className="secondary-button" onClick={() => {
             setPage(overviewMode);
@@ -347,6 +364,18 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
       notice('共享栏目顺序与置顶已保存', 'success');
     }} />}
     <input ref={workspaceFile} type="file" hidden aria-label="恢复工作区文件" accept=".json" onChange={event => { void restoreWorkspace(event.target.files?.[0]); event.target.value = ''; }} />
+    {guideConfig && (
+      <Suspense fallback={null}>
+        <UserGuideModal
+          close={() => setGuideConfig(null)}
+          initialTab={guideConfig.tab ?? 'shared'}
+          initialGroup={guideConfig.group ?? 'all'}
+          initialModuleId={guideConfig.moduleId}
+          currentModuleId={currentSharedId}
+          onOpenWorkspace={(id) => navigate(id)}
+        />
+      </Suspense>
+    )}
     <CommandPalette tasks={freshSearch ? [] : tasks} onResume={focusTask} open={searchOpen} onClose={() => { setSearchOpen(false); setFreshSearch(false); }} onChoose={(id, fresh) => openTool(id, freshSearch || fresh)} favorites={favorites} recent={recent} pages={freshSearch ? [] : workspaceModules.map(item => item.id)} />
     <dialog className="save-dialog motion-native" ref={saveDialog} aria-labelledby="save-title" onCancel={() => setSaveOpen(false)}><div className="dialog-heading"><h2 id="save-title">保存当前工作区</h2><button className="icon-button" aria-label="关闭保存窗口" onClick={() => setSaveOpen(false)}><X size={17} /></button></div><p>文件将包含文本任务的输入、参数和结果。请妥善保管，文件未加密。</p><div className="snapshot-summary"><strong>{snapshotCount}</strong> 个文本任务将被保存</div>{!snapshotCount && <p role="status">{sensitiveTasks.length ? '敏感任务默认排除，当前没有其他可保存的文本任务。' : '当前只有颜色任务。打开文本任务后即可保存工作区。'}</p>}
       {!!sensitiveTasks.length && <><label className="sensitive-toggle"><input className="form-check" type="checkbox" checked={includeSensitive} aria-describedby="sensitive-task-summary" onChange={event => setIncludeSensitive(event.target.checked)} />包含敏感任务</label>

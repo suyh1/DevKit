@@ -460,7 +460,7 @@ async function verifyHostEditor(window, output, click, wait) {
   }
   try {
     window.show(); window.focus();
-    await navigation(window).openWorkspace('局域网主机');
+    await navigation(window).openWorkspace('远程主机与终端');
     await js('document.documentElement.dataset.theme="dark"');
     await click('添加主机', '.lan-center');
     await wait(visible);
@@ -583,7 +583,7 @@ async function verifyLanHost(window, folder, jar, executable, click, wait, outpu
   const { openWorkspace: go } = navigation(window);
   try {
     await host.start({ host: '127.0.0.1', port, services, password: 'devkit-lan-smoke' });
-    await go('局域网主机');
+    await go('远程主机与终端');
     await click('添加主机', '.lan-center');
     await wait('!!document.querySelector("dialog[open] .lan-host-form")');
     await js(window, 'document.querySelector(\'.lan-host-form input[value="share"]\').click()');
@@ -610,7 +610,7 @@ async function verifyLanHost(window, folder, jar, executable, click, wait, outpu
     await selectRemoteHost();
     await click('启用端口监控', '.lan-host-list');
     await when(window, 'document.querySelector(".workspace:not([hidden]) .monitor-detail h2")?.textContent === "远程测试主机"');
-    await go('局域网主机');
+    await go('远程主机与终端');
     await when(window, 'document.querySelector(".lan-monitor-status")?.textContent.includes("端口可达")', 22_000);
     await click('导入主机', '.lan-heading');
     await when(window, '!!document.querySelector("dialog[open] textarea")');

@@ -1,9 +1,10 @@
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
-import { appendFile, mkdir, readFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { atomicFile } from './atomic-file.mjs';
+import { buildShellCommand, decodeShellOutput } from './shell-output.mjs';
 
 const execFileAsync = promisify(execFile);
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -17,25 +18,64 @@ export function systemHostsPath(platform = process.platform) {
     : '/etc/hosts';
 }
 
+function sanitizeProfileContent(content) {
+  return String(content || '')
+    .split(/\r?\n/)
+    .filter((line) => line.trim() !== HOSTS_MARKER_START && line.trim() !== HOSTS_MARKER_END)
+    .join('\n')
+    .trim();
+}
+
 function mergeHostsContent(baseText, activeProfiles) {
   const pattern = new RegExp(`\\r?\\n?${HOSTS_MARKER_START}[\\s\\S]*?${HOSTS_MARKER_END}\\r?\\n?`, 'g');
   const cleaned = baseText.replace(pattern, '').trimEnd();
   if (!activeProfiles.length) return cleaned + '\n';
   const block = [
     HOSTS_MARKER_START,
-    ...activeProfiles.flatMap((p) => [`# Profile: ${p.name}`, p.content.trim()]),
+    ...activeProfiles.flatMap((p) => [`# Profile: ${p.name}`, sanitizeProfileContent(p.content)]),
     HOSTS_MARKER_END,
   ].join('\n');
   return `${cleaned}\n\n${block}\n`;
 }
 
+function parseLsofListening(stdout) {
+  const rows = [];
+  for (const line of String(stdout || '').split(/\r?\n/).slice(1)) {
+    const parts = line.trim().split(/\s+/);
+    if (parts.length < 9) continue;
+    const rawName = parts[8] === '(LISTEN)' ? parts[7] : parts[8];
+    const addrPort = rawName.replace(/->.*$/, '');
+    const idx = addrPort.lastIndexOf(':');
+    const port = idx >= 0 ? Number(addrPort.slice(idx + 1)) : 0;
+    const proto = /udp/i.test(parts[7] || '') ? 'UDP' : 'TCP';
+    if (port > 0) rows.push({ protocol: proto, address: addrPort.slice(0, idx), port, pid: Number(parts[1]) || 0, process: parts[0] });
+  }
+  return rows;
+}
+
+function killProcessTree(child) {
+  if (!child?.pid) return;
+  if (process.platform === 'win32') {
+    try {
+      const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+      killer.unref?.();
+    } catch { /* fallback below */ }
+    try { child.kill(); } catch { /* ignore */ }
+    return;
+  }
+  try { process.kill(-child.pid, 'SIGTERM'); } catch {
+    try { child.kill('SIGTERM'); } catch { /* ignore */ }
+  }
+}
+
 async function listListeningPorts() {
   const ports = [];
   if (process.platform === 'win32') {
-    const [{ stdout: netOut }, { stdout: taskOut }] = await Promise.all([
+    const [{ stdout: netOut }, { stdout: taskOutBuf }] = await Promise.all([
       execFileAsync('netstat', ['-ano'], { timeout: 6000, maxBuffer: 4 * 1024 * 1024 }).catch(() => ({ stdout: '' })),
-      execFileAsync('tasklist', ['/FO', 'CSV', '/NH'], { timeout: 6000, maxBuffer: 4 * 1024 * 1024 }).catch(() => ({ stdout: '' })),
+      execFileAsync('tasklist', ['/FO', 'CSV', '/NH'], { timeout: 6000, maxBuffer: 4 * 1024 * 1024, encoding: 'buffer' }).catch(() => ({ stdout: Buffer.alloc(0) })),
     ]);
+    const taskOut = decodeShellOutput(taskOutBuf);
     const pidNames = new Map();
     for (const line of taskOut.split(/\r?\n/)) {
       const m = /^"([^"]+)","(\d+)"/.exec(line.trim());
@@ -58,28 +98,27 @@ async function listListeningPorts() {
     }
   } else if (process.platform === 'darwin') {
     const { stdout } = await execFileAsync('lsof', ['-iTCP', '-sTCP:LISTEN', '-P', '-n'], { timeout: 6000, maxBuffer: 4 * 1024 * 1024 }).catch(() => ({ stdout: '' }));
-    for (const line of stdout.split(/\r?\n/).slice(1)) {
-      const parts = line.trim().split(/\s+/);
-      if (parts.length < 9) continue;
-      const addrPort = parts[8];
-      const idx = addrPort.lastIndexOf(':');
-      const port = idx >= 0 ? Number(addrPort.slice(idx + 1)) : 0;
-      if (port > 0) ports.push({ protocol: 'TCP', address: addrPort.slice(0, idx), port, pid: Number(parts[1]) || 0, process: parts[0] });
-    }
+    ports.push(...parseLsofListening(stdout));
   } else {
     // Linux (amd64 / ARM64 / Kylin)
-    const { stdout } = await execFileAsync('ss', ['-tulpn'], { timeout: 6000, maxBuffer: 4 * 1024 * 1024 }).catch(async () =>
-      execFileAsync('lsof', ['-i', '-P', '-n', '-sTCP:LISTEN'], { timeout: 6000, maxBuffer: 4 * 1024 * 1024 }).catch(() => ({ stdout: '' })),
-    );
-    for (const line of stdout.split(/\r?\n/).slice(1)) {
-      const parts = line.trim().split(/\s+/);
-      if (parts.length < 5) continue;
-      if (/^(?:tcp|udp)/i.test(parts[0])) {
-        const local = parts[4];
-        const idx = local.lastIndexOf(':');
-        const port = idx >= 0 ? Number(local.slice(idx + 1)) : 0;
-        const procM = /"([^"]+)",pid=(\d+)/.exec(line);
-        if (port > 0) ports.push({ protocol: parts[0].toUpperCase(), address: local.slice(0, idx), port, pid: procM ? Number(procM[2]) : 0, process: procM ? procM[1] : '' });
+    let usedLsof = false;
+    const { stdout } = await execFileAsync('ss', ['-tulpn'], { timeout: 6000, maxBuffer: 4 * 1024 * 1024 }).catch(async () => {
+      usedLsof = true;
+      return execFileAsync('lsof', ['-i', '-P', '-n', '-sTCP:LISTEN'], { timeout: 6000, maxBuffer: 4 * 1024 * 1024 }).catch(() => ({ stdout: '' }));
+    });
+    if (usedLsof) {
+      ports.push(...parseLsofListening(stdout));
+    } else {
+      for (const line of stdout.split(/\r?\n/).slice(1)) {
+        const parts = line.trim().split(/\s+/);
+        if (parts.length < 5) continue;
+        if (/^(?:tcp|udp)/i.test(parts[0])) {
+          const local = parts[4];
+          const idx = local.lastIndexOf(':');
+          const port = idx >= 0 ? Number(local.slice(idx + 1)) : 0;
+          const procM = /"([^"]+)",pid=(\d+)/.exec(line);
+          if (port > 0) ports.push({ protocol: parts[0].toUpperCase(), address: local.slice(0, idx), port, pid: procM ? Number(procM[2]) : 0, process: procM ? procM[1] : '' });
+        }
       }
     }
   }
@@ -211,6 +250,44 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath() } 
           if (payload.format === 'json') return { text: JSON.stringify(Object.fromEntries(rows), null, 2) };
           return { text: rows.map(([k, v]) => `${k}=${/[\s#"'$]/.test(v) ? JSON.stringify(v) : v}`).join('\n') };
         }
+        if (action === 'revisions') {
+          const set = envSets.find((s) => s.id === payload.id);
+          if (!set) throw fail('未找到配置集。', 404);
+          return {
+            revisions: (set.revisions || []).map((rev, index) => ({
+              index,
+              at: rev.at,
+              by: rev.by || '本机',
+              count: rev.count ?? (rev.entries?.length || 0),
+              entries: (rev.entries || []).map((e) => ({
+                key: e.key,
+                secret: e.secret === true,
+                note: e.note || '',
+                masked: e.secret === true,
+                value: e.secret ? '••••••••' : e.value,
+              })),
+            })),
+          };
+        }
+        if (action === 'restore-revision') {
+          if (!access.edit) throw fail('未授予环境配置编辑权限。', 403);
+          const set = envSets.find((s) => s.id === payload.id);
+          if (!set) throw fail('未找到配置集。', 404);
+          const index = Number(payload.index);
+          const rev = Number.isInteger(index) ? set.revisions?.[index] : null;
+          if (!rev || !Array.isArray(rev.entries)) throw fail('未找到指定的历史版本。', 404);
+          const nextRevisions = [
+            { at: set.updatedAt, by: set.updatedBy || '本机', count: set.entries.length, entries: set.entries },
+            ...(set.revisions || []),
+          ].slice(0, 15);
+          set.entries = rev.entries.map((e) => ({ ...e }));
+          set.revisions = nextRevisions;
+          set.updatedAt = new Date().toISOString();
+          set.updatedBy = actor;
+          await atomicFile(envFile, JSON.stringify({ sets: envSets }, null, 2));
+          await recordAudit(actor, 'env-vault', 'restore-revision', `${set.name} (${set.env}) ← ${rev.at}`);
+          return { sets: envSets.map((s) => sanitizeEnvSet(s, false)) };
+        }
         throw fail('未知的环境配置操作。', 404);
       }
 
@@ -257,20 +334,35 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath() } 
           if (!access.run) throw fail('未授予执行运维脚本权限。', 403);
           const item = runbooks.find((r) => r.id === payload.id);
           if (!item) throw fail('未找到运维脚本。', 404);
-          const rendered = renderRunbookTemplate(item.template, payload.values || {});
-          const shell = process.platform === 'win32'
-            ? { bin: 'powershell.exe', args: ['-NoProfile', '-Command', rendered] }
-            : { bin: '/bin/sh', args: ['-c', rendered] };
+          const values = payload.values && typeof payload.values === 'object' ? payload.values : {};
+          const missing = (item.params || []).filter((p) => p.required !== false && !String(values[p.name] ?? '').trim());
+          if (missing.length) throw fail(`缺少必填参数：${missing.map((p) => p.label || p.name).join('、')}`);
+          const rendered = renderRunbookTemplate(item.template, values);
+          const shell = buildShellCommand(rendered);
           const started = Date.now();
           const result = await new Promise((resolve) => {
-            const child = spawn(shell.bin, shell.args, { windowsHide: true });
-            let out = '';
-            const add = (c) => { if (out.length < 32_000) out += c.toString('utf8').slice(0, 32_000 - out.length); };
+            const child = spawn(shell.bin, shell.args, { windowsHide: true, detached: process.platform !== 'win32' });
+            const chunks = [];
+            let bytes = 0;
+            const MAX_BYTES = 96_000;
+            let settled = false;
+            const formatOutput = (suffix = '') => {
+              const text = decodeShellOutput(chunks).slice(0, 32_000);
+              return (text + suffix).trim();
+            };
+            const done = (val) => { if (settled) return; settled = true; clearTimeout(timer); resolve(val); };
+            const add = (c) => {
+              if (bytes >= MAX_BYTES) return;
+              const buf = Buffer.isBuffer(c) ? c : Buffer.from(c);
+              const slice = bytes + buf.length > MAX_BYTES ? buf.subarray(0, MAX_BYTES - bytes) : buf;
+              chunks.push(slice);
+              bytes += slice.length;
+            };
             child.stdout?.on('data', add);
             child.stderr?.on('data', add);
-            const timer = setTimeout(() => { child.kill(); resolve({ exitCode: -1, output: out + '\n[超时终止 (30s)]', durationMs: Date.now() - started }); }, 30_000);
-            child.once('error', (err) => { clearTimeout(timer); resolve({ exitCode: -1, output: err.message, durationMs: Date.now() - started }); });
-            child.once('close', (code) => { clearTimeout(timer); resolve({ exitCode: code ?? -1, output: out.trim(), durationMs: Date.now() - started }); });
+            const timer = setTimeout(() => { killProcessTree(child); done({ exitCode: -1, output: formatOutput('\n[超时终止 (30s)]'), durationMs: Date.now() - started }); }, 30_000);
+            child.once('error', (err) => done({ exitCode: -1, output: err.message, durationMs: Date.now() - started }));
+            child.once('close', (code) => done({ exitCode: code ?? -1, output: formatOutput(), durationMs: Date.now() - started }));
           });
           await recordAudit(actor, 'runbooks', 'run', `${item.name} (exit ${result.exitCode})`, result.exitCode === 0 ? 'ok' : 'failed');
           return { rendered, ...result };
@@ -368,9 +460,10 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath() } 
           }
           await atomicFile(path.join(folder, 'hosts.backup.txt'), current);
           try {
-            await atomicFile(hostsPath, merged, 0o644);
+            // Write in place so OS-managed ACLs, symlinks, and container bind mounts stay intact.
+            await writeFile(hostsPath, merged, 'utf8');
           } catch (err) {
-            if (['EACCES', 'EPERM'].includes(err.code)) {
+            if (['EACCES', 'EPERM', 'EROFS'].includes(err.code)) {
               throw fail(process.platform === 'win32'
                 ? `无权写入 ${hostsPath}，请以管理员身份运行 DevKit，或复制预览内容手动更新。`
                 : `无权写入 ${hostsPath}，请使用具备写入权限的账号（如 sudo）或复制预览内容手动应用。`, 403);

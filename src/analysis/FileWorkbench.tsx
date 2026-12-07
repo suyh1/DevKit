@@ -13,6 +13,7 @@ import { byAnalysis } from './catalog';
 import { downloadBlob } from '../files';
 import { copyText } from '../motion-primitives';
 import type { FileReport } from './file-analysis';
+import { parseHexInput } from './binary-struct';
 import { imageReport, imageTools, type ImageReport } from './images';
 import './analysis.css';
 
@@ -118,10 +119,20 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
   async function run() {
     reset();
     const job = seq.current;
-    const source =
-      file ?? (id === 'encoding-repair' && pasteText ? new File([pasteText], '粘贴文本.txt') : undefined);
+    let source: File | undefined = file;
+    if (!source && id === 'encoding-repair' && pasteText) {
+      source = new File([pasteText], '粘贴文本.txt');
+    } else if (!source && id === 'binary-struct' && pasteText.trim()) {
+      try {
+        const bytes = parseHexInput(pasteText);
+        source = new File([bytes.buffer as ArrayBuffer], 'hex-slice.bin');
+      } catch (err) {
+        setError((err as Error).message);
+        return;
+      }
+    }
     if (!source) {
-      setError('请先选择本地文件');
+      setError(id === 'binary-struct' ? '请先选择本地文件或粘贴十六进制字节' : '请先选择本地文件');
       return;
     }
     setBusy(true);
@@ -353,6 +364,60 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
                 </label>
               </>
             )}
+            {id === 'binary-struct' && (
+              <>
+                <label>
+                  结构模板
+                  <select value={o.template ?? 'auto'} onChange={(e) => option('template', e.target.value)}>
+                    <option value="auto">自动识别魔数（ELF / PE / Mach-O / PNG / IPv4-TCP / Modbus）</option>
+                    <option value="elf">ELF 可执行/动态库头</option>
+                    <option value="pe">Windows PE / COFF 头</option>
+                    <option value="macho">macOS Mach-O / Universal 头</option>
+                    <option value="png">PNG 数据块与 CRC32 校验</option>
+                    <option value="ipv4-tcp">IPv4 / TCP / UDP 报文头</option>
+                    <option value="modbus-rtu">Modbus RTU 帧与 CRC16 校验</option>
+                    <option value="custom">自定义 JSON 位域模板</option>
+                  </select>
+                </label>
+                {o.template === 'custom' && (
+                  <label>
+                    自定义位域模板 JSON
+                    <TextArea
+                      rows={4}
+                      value={o.spec ?? '[{"name":"magic","type":"u16be"},{"name":"flags","type":"bits","bits":["ACK","ENC","FIN"]},{"name":"len","type":"u16le"},{"name":"payload","type":"ascii","length":4},{"name":"crc","type":"crc16-modbus"}]'}
+                      onChange={(e) => option('spec', e.target.value)}
+                    />
+                  </label>
+                )}
+                <label>
+                  或直接粘贴十六进制字节（如 Modbus / 协议帧）
+                  <TextArea
+                    rows={3}
+                    placeholder="例如：01 03 00 00 00 02 C4 0B"
+                    value={pasteText}
+                    onChange={(e) => {
+                      reset();
+                      setText(e.target.value);
+                      setFile(undefined);
+                    }}
+                  />
+                </label>
+              </>
+            )}
+            {id === 'vision-sim' && (
+              <label>
+                视觉障碍 / 极端屏仿真模式
+                <select value={o.mode ?? 'deuteranopia'} onChange={(e) => option('mode', e.target.value)}>
+                  <option value="deuteranopia">绿色盲 (Deuteranopia · 最常见)</option>
+                  <option value="protanopia">红色盲 (Protanopia)</option>
+                  <option value="tritanopia">蓝黄色盲 (Tritanopia)</option>
+                  <option value="achromatopsia">全色盲 / 灰度打印</option>
+                  <option value="heatmap">红绿色盲色度坍塌风险热图</option>
+                  <option value="low-vision">低视力模糊 (3px 失焦)</option>
+                  <option value="sunlight">户外强光低对比度反光屏</option>
+                </select>
+              </label>
+            )}
             {id === 'favicon-kit' && text('name', '应用名称', '应用')}
           </div>
           {id === 'encoding-repair' && !file && pasteText && (
@@ -363,7 +428,7 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
               className="run-button"
               busy={busy}
               disabled={
-                busy || !(file || (id === 'encoding-repair' && pasteText)) || (id === 'pixel-diff' && !right)
+                busy || !(file || (['encoding-repair', 'binary-struct'].includes(id) && pasteText.trim())) || (id === 'pixel-diff' && !right)
               }
               onClick={() => void run()}
             >
@@ -459,7 +524,7 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
           ) : (
             chosen && <FileMeta name={chosen.name} encoding={chosen.blob.size.toLocaleString() + ' 字节'} />
           )}
-          {images && ['pixel-diff', 'image-compress'].includes(id) && (
+          {images && ['pixel-diff', 'image-compress', 'vision-sim'].includes(id) && (
             <>
               <div className="analysis-fields">
                 <label>
@@ -496,7 +561,7 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
               </div>
               <div className="image-compare-legend">
                 <span>原图 · {file?.size.toLocaleString()} 字节</span>
-                <span>{id === 'pixel-diff' ? '第二张截图 · ' + (right?.size ?? 0).toLocaleString() : '压缩结果 · ' + (chosen?.blob.size ?? 0).toLocaleString()} 字节</span>
+                <span>{id === 'pixel-diff' ? '第二张截图 · ' + (right?.size ?? 0).toLocaleString() : id === 'vision-sim' ? '仿真视图 · ' + (chosen?.blob.size ?? 0).toLocaleString() : '压缩结果 · ' + (chosen?.blob.size ?? 0).toLocaleString()} 字节</span>
               </div>
               {id === 'pixel-diff' && <img className="analysis-heatmap" src={out} alt="不同像素热图" />}
             </>

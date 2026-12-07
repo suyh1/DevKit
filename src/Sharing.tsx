@@ -72,11 +72,11 @@ const serviceCatalog = [
   },
   {
     id: 'relay',
-    name: '跨网互联',
+    name: '跨网路由与隧道',
     description: '查看 A 可达的网段、主机路由与服务转发规则',
     permissions: [
       { key: 'edit', label: '维护转发规则', detail: '保存和移除已停止的规则。' },
-      { key: 'control', label: '检测与启停转发', detail: '从本机检测指定服务、建立和停止转发。使用 SSH 档案还需局域网主机终端授权。' },
+      { key: 'control', label: '检测与启停转发', detail: '从本机检测指定服务、建立和停止转发。使用 SSH 档案还需远程主机与终端授权。' },
     ],
   },
   {
@@ -141,7 +141,7 @@ const serviceCatalog = [
   },
   {
     id: 'lan-hosts',
-    name: '局域网主机',
+    name: '远程主机与终端',
     description: '主机清单、连接档案和远程会话',
     permissions: [
       { key: 'edit', label: '管理主机档案', detail: '添加、编辑、移除、置顶和导入主机。可提交连接凭据，已保存的凭据留在共享主机。' },
@@ -209,11 +209,47 @@ const serviceCatalog = [
   },
   {
     id: 'net-diag',
-    name: '网络与本机环境诊断',
+    name: 'Hosts 与端口进程管理',
     description: 'Hosts 多方案切换与实时监听端口占用排查',
     permissions: [
       { key: 'edit', label: '维护 Hosts 方案', detail: '新增、编辑、切换或删除 Hosts 映射方案草稿。' },
       { key: 'control', label: '应用系统 Hosts 与终止端口进程', detail: '允许写入主机系统 hosts 文件（自动备份）或终止占用端口的进程。' },
+    ],
+  },
+  {
+    id: 'traffic-proxy',
+    name: 'HTTP 代理与故障注入',
+    description: '局域网共享的本地反向调试代理与混沌故障注入台',
+    permissions: [
+      { key: 'edit', label: '管理上游配置、混沌规则与转存 Mock', detail: '修改上游目标、增删故障注入规则并将抓包固化到 Mock。' },
+      { key: 'control', label: '启停代理监听与清空抓包', detail: '允许启动/停止主机代理端口或清空实时流量缓冲。' },
+    ],
+  },
+  {
+    id: 'incident-blackbox',
+    name: '故障快照与复盘',
+    description: '一键冻结跨模块脱敏现场快照与时钟校准复盘时间线',
+    permissions: [
+      { key: 'capture', label: '触发一键现场快照采集', detail: '允许并发抓取当前主机各模块的脱敏状态与时间线。' },
+      { key: 'edit', label: '协作批注、编辑根因与写入知识库', detail: '追加复盘批注、校准时钟偏移、删除快照或推送到知识库。' },
+    ],
+  },
+  {
+    id: 'protocol-lab',
+    name: '网络与串口协议调试',
+    description: '实时非 HTTP 协议连接、二进制帧解码与自动应答 Mock',
+    permissions: [
+      { key: 'edit', label: '维护端点档案、帧模板与自动应答', detail: '创建或修改协议连接档案、位域模板及自动回复规则。' },
+      { key: 'connect', label: '建立连接、监听端口与发送帧', detail: '允许发起实时连接、启动 TCP 模拟服务端或发送数据帧。' },
+    ],
+  },
+  {
+    id: 'fleet-radar',
+    name: '多机环境基线比对',
+    description: '本机、SSH 主机与离线基线横向漂移矩阵对比',
+    permissions: [
+      { key: 'edit', label: '维护巡检方案与关注项', detail: '新增、编辑或删除多机巡检方案、关注环境变量与目录。' },
+      { key: 'scan', label: '执行实时基线采集与离线对比', detail: '允许触发本机/SSH 主机只读基线采集并生成漂移矩阵。' },
     ],
   },
 ] as const;

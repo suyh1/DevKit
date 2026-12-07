@@ -294,7 +294,7 @@ test('shared LAN inventory omits connection secrets and combines per-visitor hos
   assert.equal((await api('lan-hosts/terminal-open', full, { id: host.id }))[0], 403);
   assert.equal((await api('monitor/sources', inventory))[0], 404);
   assert.deepEqual(await api('monitor/sources', monitoring), [200, []]);
-  assert.deepEqual(await api('monitor/sources', full), [200, [{ label: '局域网主机 / Saved system', source }]]);
+  assert.deepEqual(await api('monitor/sources', full), [200, [{ label: '远程主机与终端 / Saved system', source }]]);
   assert.deepEqual(await api('lan-hosts/list', inventory), [200, { statuses: [], hosts: [{
     id: host.id, name: host.name, mode: host.mode, address: host.address, port: host.port, group: host.group, tags: host.tags, pinned: true, hasLogs: false,
   }] }]);

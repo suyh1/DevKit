@@ -8,7 +8,7 @@
   },
   "license": "PolyForm-Noncommercial-1.0.0",
   "homepage": "https://github.com/suyh1/DevKit",
-  "version": "3.1.10",
+  "version": "3.2.0",
   "type": "module",
   "scripts": {
     "docs:update": "node scripts/update-readme.mjs",
@@ -38,6 +38,7 @@
     "test:nginx": "node --test server/nginx.check.mjs server/nginx-inspection.check.mjs",
     "test:monitor": "node --test server/monitor.check.mjs",
     "test:logs": "node --test server/log-center.check.mjs",
+    "test:ops": "node --test server/ops-workspaces.check.mjs server/creative-workspaces.check.mjs",
     "test:jar": "node --test server/backend.check.mjs server/jar.check.mjs server/jar-policies.check.mjs server/jar-supervisor.check.mjs server/jar-console.check.mjs server/jar-sharing.check.mjs",
     "serve:projects": "npm run prepare:ssh-node && node server/start.mjs",
     "bundle:project-server": "npm run build && node scripts/package-project-server.mjs",

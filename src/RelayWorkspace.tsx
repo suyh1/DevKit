@@ -23,7 +23,7 @@ function Guidance({ rule, mode }: { rule: Rule; mode: Mode }) {
   return <details><summary>如何配置和验证</summary>
     {mode === 'direct' ? <p>在目标设备检查服务是否监听 {endpoint}（Linux 用 <code>ss -lnt</code>，Windows 用 <code>Get-NetTCPConnection -State Listen</code>）。在目标防火墙放行来自 DevKit 主机的 TCP {rule.targetPort}。若由 A 做路由，A 需启用转发，并为 B、C 配置经过 A 的去程及回程路由。</p>
     : mode === 'http' || mode === 'socks' ? <p>在 A 的现有代理中确认 {modes[mode]} 监听 {mode === 'http' ? rule.httpPort : rule.socksPort}，允许来自 B 的地址连接 {endpoint}。此入口支持免口令、按来源授权的代理；若代理要求账号认证，可选 A 的 SSH 档案。在 C 允许代理主机 A 访问目标端口。</p>
-    : <><p>在 A 确认系统已有的 SSH 服务正在监听 TCP {rule.sshPort}，防火墙允许安装 DevKit 的设备登录。在「局域网主机」登记 A 的账号，并核对指纹。在 A 的 sshd_config 中为专用账号配置下列选项，替换示例账号。</p>
+    : <><p>在 A 确认系统已有的 SSH 服务正在监听 TCP {rule.sshPort}，防火墙允许安装 DevKit 的设备登录。在「远程主机与终端」登记 A 的账号，并核对指纹。在 A 的 sshd_config 中为专用账号配置下列选项，替换示例账号。</p>
       <p>若 A 已安装 OpenSSH Server 但服务未启动，Linux 可用 <code>systemctl start sshd</code>（Debian / Ubuntu 使用 <code>systemctl start ssh</code>），Windows 可在管理员 PowerShell 使用 <code>Start-Service sshd</code>。</p>
       <pre>{mode === 'reverse' ? `Match User 转发账号\n    AllowTcpForwarding remote\n    GatewayPorts clientspecified\n    PermitListen ${rule.bind}:${rule.listenPort}` : `Match User 转发账号\n    AllowTcpForwarding local\n    PermitOpen ${endpoint}`}</pre>
       <p>检查该账号及其 authorized_keys 的转发限制。Linux 通常使用 /etc/ssh/sshd_config，以 sshd -t 校验后重载 sshd（部分发行版服务名为 ssh）。Windows 使用 %ProgramData%\ssh\sshd_config，以 sshd.exe -t 校验后在管理员 PowerShell 运行 Restart-Service sshd。</p>

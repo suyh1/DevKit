@@ -7,7 +7,12 @@ import { har, cache, cookie, contract } from './network';
 import { profile, bundles, optimizeSvg, grid, geojson } from './visual';
 import { sqlDialect, httpRaw, templateRender, logAnalyze, routeMatch, secretScan } from './dev-tools-extra';
 import { coordConvert, snowflakeTool, corsCsp, otpDebug } from './geo-security-extra';
+import { ddlImpact, reproAnonymize, stateRbacVerify, traceStitch } from './creative-tools';
 const handlers: Record<string, (input: string, options: Opt) => Promise<string> | string> = {
+  'ddl-impact': ddlImpact,
+  'repro-anonymize': reproAnonymize,
+  'state-rbac-verify': stateRbacVerify,
+  'trace-stitch': traceStitch,
   'sql-dialect': sqlDialect,
   'http-raw': httpRaw,
   'template-render': templateRender,

@@ -3,6 +3,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { atomicFile } from './atomic-file.mjs';
+import { buildShellCommand, decodeShellOutput } from './shell-output.mjs';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 
@@ -37,7 +38,7 @@ function zonedParts(date, tz) {
   return { min: Number(parts.minute), hour: Number(parts.hour) % 24, dom: Number(parts.day), mon: Number(parts.month), dow: dowMap[parts.weekday] ?? 0 };
 }
 
-function computeNextRuns(expr, tz = '', count = 5) {
+export function computeNextRuns(expr, tz = '', count = 5, fromMs = Date.now()) {
   const tokens = expr.trim().split(/\s+/);
   if (tokens.length !== 5 && tokens.length !== 6) throw new Error('支持 5 字段或 6 字段 Cron 表达式');
   const [minF, hourF, domF, monF, dowF] = tokens.length === 6 ? tokens.slice(1) : tokens;
@@ -50,16 +51,25 @@ function computeNextRuns(expr, tz = '', count = 5) {
   const dowAny = dowF === '*';
   if (tz) new Intl.DateTimeFormat('en-US', { timeZone: tz });
   const runs = [];
-  const cursor = new Date(Date.now());
+  const cursor = new Date(fromMs);
   cursor.setSeconds(0, 0);
   cursor.setMinutes(cursor.getMinutes() + 1);
   const maxSteps = 525_600; // up to 1 year minute scan
   for (let step = 0; step < maxSteps && runs.length < count; step++) {
     const p = zonedParts(cursor, tz);
-    if (!mons.has(p.mon)) { cursor.setUTCMinutes(cursor.getUTCMinutes() + 60 * 24); continue; }
+    if (!mons.has(p.mon)) {
+      // Advance to the start of the next day (00:00 in target timezone, conservative for DST).
+      const skip = Math.max(1, 24 * 60 - (p.hour * 60 + p.min) - 60);
+      cursor.setUTCMinutes(cursor.getUTCMinutes() + (p.hour < 23 ? skip : 60 - p.min));
+      continue;
+    }
     const dayMatch = domAny && dowAny ? true : domAny ? dows.has(p.dow) : dowAny ? doms.has(p.dom) : (doms.has(p.dom) || dows.has(p.dow));
-    if (!dayMatch) { cursor.setUTCMinutes(cursor.getUTCMinutes() + 60); continue; }
-    if (!hours.has(p.hour)) { cursor.setUTCMinutes(cursor.getUTCMinutes() + 60 - p.min); continue; }
+    if (!dayMatch) {
+      const skip = Math.max(1, 24 * 60 - (p.hour * 60 + p.min) - 60);
+      cursor.setUTCMinutes(cursor.getUTCMinutes() + (p.hour < 23 ? skip : 60 - p.min));
+      continue;
+    }
+    if (!hours.has(p.hour)) { cursor.setUTCMinutes(cursor.getUTCMinutes() + Math.max(1, 60 - p.min)); continue; }
     if (mins.has(p.min)) runs.push(cursor.toISOString());
     cursor.setUTCMinutes(cursor.getUTCMinutes() + 1);
   }
@@ -67,13 +77,49 @@ function computeNextRuns(expr, tz = '', count = 5) {
   return runs;
 }
 
+function escapeXml(value) {
+  return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+}
+
+function cronToLaunchdCalendar(expr) {
+  const tokens = String(expr || '').trim().split(/\s+/);
+  const [minF, hourF, domF, monF, dowF] = tokens.length === 6 ? tokens.slice(1) : tokens;
+  const entries = [];
+  if (/^\d+$/.test(minF)) entries.push(`    <key>Minute</key><integer>${minF}</integer>`);
+  if (/^\d+$/.test(hourF)) entries.push(`    <key>Hour</key><integer>${hourF}</integer>`);
+  if (/^\d+$/.test(domF)) entries.push(`    <key>Day</key><integer>${domF}</integer>`);
+  if (/^\d+$/.test(monF)) entries.push(`    <key>Month</key><integer>${monF}</integer>`);
+  if (/^\d+$/.test(dowF)) entries.push(`    <key>Weekday</key><integer>${Number(dowF) === 7 ? 0 : Number(dowF)}</integer>`);
+  return entries.length
+    ? `  <key>StartCalendarInterval</key>\n  <dict>\n${entries.join('\n')}\n  </dict>\n`
+    : `  <!-- 复杂 Cron 表达式 (${escapeXml(expr)}) 请按需拆分为 StartCalendarInterval 数组 -->\n`;
+}
+
+function cronToSchtasksSchedule(expr) {
+  const tokens = String(expr || '').trim().split(/\s+/);
+  const [minF = '0', hourF = '0', domF = '*', , dowF = '*'] = tokens.length === 6 ? tokens.slice(1) : tokens;
+  const pad = (v) => String(v).padStart(2, '0');
+  if (/^\*\/(\d+)$/.test(minF) && hourF === '*') {
+    return `/SC MINUTE /MO ${minF.slice(2)}`;
+  }
+  const st = `/ST ${/^\d+$/.test(hourF) ? pad(hourF) : '02'}:${/^\d+$/.test(minF) ? pad(minF) : '00'}`;
+  if (/^\d+$/.test(dowF) && domF === '*') {
+    const days = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+    return `/SC WEEKLY /D ${days[Number(dowF)] || 'MON'} ${st}`;
+  }
+  if (/^\d+$/.test(domF)) return `/SC MONTHLY /D ${domF} ${st}`;
+  return `/SC DAILY ${st}`;
+}
+
 function buildPlatformSnippets(job) {
   const safeName = job.name.replace(/[^a-zA-Z0-9_-]+/g, '-').slice(0, 40) || 'devkit-job';
+  const cwd = job.cwd || '';
+  const sch = cronToSchtasksSchedule(job.schedule);
   return {
-    linuxCron: `${job.schedule} cd "${job.cwd || '.'}" && ${job.command}`,
-    systemdTimer: `[Unit]\nDescription=${job.name}\n\n[Service]\nType=oneshot\nWorkingDirectory=${job.cwd || '/tmp'}\nExecStart=/bin/sh -c "${job.command.replace(/"/g, '\\"')}"`,
-    windowsSchtasks: `schtasks /Create /TN "DevKit\\${safeName}" /TR "powershell.exe -NoProfile -Command \\"${job.command.replace(/"/g, '\\"')}\\"" /SC DAILY /ST 02:00 /F`,
-    macosLaunchd: `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>\n  <key>Label</key><string>com.devkit.${safeName}</string>\n  <key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string><string>${job.command}</string></array>\n</dict></plist>`,
+    linuxCron: `${job.schedule} cd "${(cwd || '.').replace(/"/g, '\\"')}" && ${job.command}`,
+    systemdTimer: `[Unit]\nDescription=${job.name}\n\n[Service]\nType=oneshot\nWorkingDirectory=${cwd || '/tmp'}\nExecStart=/bin/sh -c "${job.command.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"\n\n# 配套 .timer 请根据 Cron "${job.schedule}" 配置 OnCalendar=`,
+    windowsSchtasks: `REM 原始 Cron: ${job.schedule}\nschtasks /Create /TN "DevKit\\${safeName}" /TR "powershell.exe -NoProfile -Command \\"${job.command.replace(/"/g, '\\"')}\\"" ${sch} /F`,
+    macosLaunchd: `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>\n  <key>Label</key><string>com.devkit.${escapeXml(safeName)}</string>\n${cwd ? `  <key>WorkingDirectory</key><string>${escapeXml(cwd)}</string>\n` : ''}  <key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string><string>${escapeXml(job.command)}</string></array>\n${cronToLaunchdCalendar(job.schedule)}</dict></plist>`,
   };
 }
 
@@ -90,6 +136,17 @@ export async function createCronManager(directory) {
     if (err.code !== 'ENOENT') throw err;
   }
 
+  // Advance stale nextRunAt on startup so offline missed runs do not trigger a catch-up storm.
+  const startupNow = Date.now();
+  for (const job of state.jobs) {
+    if (!job.enabled) continue;
+    const nextTs = job.nextRunAt ? Date.parse(job.nextRunAt) : 0;
+    if (!nextTs || nextTs <= startupNow) {
+      try { job.nextRunAt = computeNextRuns(job.schedule, job.timezone, 1, startupNow)[0]; }
+      catch { /* skip invalid schedule */ }
+    }
+  }
+
   const running = new Map();
   let saveChain = Promise.resolve();
   const persist = () => {
@@ -102,17 +159,21 @@ export async function createCronManager(directory) {
     const runId = randomUUID();
     const startedAt = new Date().toISOString();
     const t0 = Date.now();
-    const shell = process.platform === 'win32'
-      ? { bin: 'powershell.exe', args: ['-NoProfile', '-Command', job.command] }
-      : { bin: '/bin/sh', args: ['-c', job.command] };
+    const shell = buildShellCommand(job.command);
     const child = spawn(shell.bin, shell.args, {
       cwd: job.cwd || process.cwd(),
       windowsHide: true,
       env: { ...process.env, ...(job.env || {}) },
     });
-    let output = '';
+    const chunks = [];
+    let bytes = 0;
+    const MAX_BYTES = 72_000;
     const append = (chunk) => {
-      if (output.length < 24_000) output += chunk.toString('utf8').slice(0, 24_000 - output.length);
+      if (bytes >= MAX_BYTES) return;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      const slice = bytes + buf.length > MAX_BYTES ? buf.subarray(0, MAX_BYTES - bytes) : buf;
+      chunks.push(slice);
+      bytes += slice.length;
     };
     child.stdout?.on('data', append);
     child.stderr?.on('data', append);
@@ -129,13 +190,17 @@ export async function createCronManager(directory) {
     running.set(job.id, { child, timer, runId });
 
     const done = new Promise((resolve) => {
+      let settled = false;
       const finalize = (code, errMsg) => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timer);
         running.delete(job.id);
         record.durationMs = Date.now() - t0;
         record.exitCode = code ?? -1;
         record.status = timedOut ? 'timeout' : code === 0 ? 'success' : 'failed';
-        record.output = (errMsg ? `[error] ${errMsg}\n` : '') + output.trim();
+        const decoded = decodeShellOutput(chunks).slice(0, 24_000).trim();
+        record.output = (errMsg ? `[error] ${errMsg}\n` : '') + decoded;
         job.lastRunAt = startedAt;
         job.lastStatus = record.status;
         void persist();
@@ -197,9 +262,11 @@ export async function createCronManager(directory) {
         let nextRunAt = '';
         try { nextRunAt = computeNextRuns(schedule, payload.timezone || '', 1)[0]; }
         catch (err) { throw fail(`Cron 表达式无效：${err.message}`); }
-        const enabled = payload.enabled === true;
-        if (enabled && !access.control) throw fail('启用定时调度需要运行控制权限。', 403);
         const existing = payload.id ? state.jobs.find((j) => j.id === payload.id) : null;
+        const enabled = payload.enabled === true;
+        if ((enabled || existing?.enabled) && existing?.enabled !== enabled && !access.control) {
+          throw fail('启用或停用定时调度需要运行控制权限。', 403);
+        }
         const job = {
           id: existing?.id || randomUUID(),
           name,

@@ -1,0 +1,174 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createTrafficProxy } from './traffic-proxy.mjs';
+import { createIncidentBlackbox } from './incident-blackbox.mjs';
+import { createProtocolLab, decodeFrameWithSpec } from './protocol-lab.mjs';
+import { createFleetRadar } from './fleet-radar.mjs';
+import { createOpsHub } from './ops-hub.mjs';
+
+test('W01 traffic-proxy forwards live HTTP, injects chaos status & JSON patch, and exports HAR', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'devkit-proxy-'));
+  const upstream = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, path: req.url, price: 100 }));
+  });
+  await new Promise((r) => upstream.listen(0, '127.0.0.1', r));
+  const upPort = upstream.address().port;
+  const mgr = await createTrafficProxy(dir);
+  try {
+    await mgr.request('save-config', { listenHost: '127.0.0.1', port: 0, targetOrigin: `http://127.0.0.1:${upPort}` });
+    const started = await mgr.request('start');
+    assert.equal(started.running, true);
+    const proxyUrl = `http://127.0.0.1:${started.port}`;
+
+    // 1. Clean pass-through
+    const r1 = await fetch(`${proxyUrl}/api/orders`);
+    const b1 = await r1.json();
+    assert.equal(r1.status, 200);
+    assert.equal(b1.price, 100);
+
+    // 2. Chaos JSON patch rule
+    await mgr.request('upsert-rule', {
+      name: '改写价格', enabled: true, pathPattern: '/api/orders', methods: ['GET'], rate: 100,
+      kind: 'patch-json', jsonPatch: '{"price":999,"injected":true}',
+    });
+    const r2 = await fetch(`${proxyUrl}/api/orders`);
+    const b2 = await r2.json();
+    assert.equal(b2.price, 999);
+    assert.equal(b2.injected, true);
+
+    // 3. Chaos 503 status fault
+    await mgr.request('upsert-rule', {
+      name: '模拟限流', enabled: true, pathPattern: '/api/pay', methods: ['POST'], rate: 100,
+      kind: 'status', statusCode: 429, responseBody: '{"error":"rate-limited"}',
+    });
+    const r3 = await fetch(`${proxyUrl}/api/pay`, { method: 'POST', body: '{}' });
+    assert.equal(r3.status, 429);
+
+    // 4. Captures & HAR export & permission check
+    const state = await mgr.request('get');
+    assert.equal(state.captures.length, 3);
+    const har = await mgr.request('export-har');
+    const parsedHar = JSON.parse(har.text);
+    assert.equal(parsedHar.log.entries.length, 3);
+    await assert.rejects(() => mgr.request('stop', {}, { edit: false, control: false }), /启停控制权限/);
+  } finally {
+    await mgr.close();
+    await new Promise((r) => upstream.close(() => r()));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('W02 incident-blackbox captures redacted multi-module snapshot, aligns timeline, and exports Markdown', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'devkit-blackbox-'));
+  try {
+    const hostsPath = path.join(dir, 'hosts');
+    await writeFile(hostsPath, '127.0.0.1 localhost\n');
+    const opsHub = await createOpsHub(dir, { hostsPath });
+    await opsHub.request('env-vault', 'upsert', {
+      name: '生产配置', env: 'prod', project: 'Order',
+      entries: [{ key: 'API_KEY', value: 'ULTRA_SECRET_XYZ', secret: true }],
+    });
+    const mgr = await createIncidentBlackbox(dir, { opsHub: () => opsHub });
+    const captured = await mgr.request('capture', { title: '支付超时排查', severity: 'P1', project: 'Order' }, { edit: true, capture: true }, '测试员');
+    assert.equal(captured.items.length, 1);
+    const snapId = captured.snapshot.id;
+    // Secrets must NEVER appear in blackbox snapshot
+    assert.equal(JSON.stringify(captured.snapshot).includes('ULTRA_SECRET_XYZ'), false);
+    assert.equal(captured.snapshot.sections.envSets[0].keys[0].key, 'API_KEY');
+
+    // Annotate + adjust clock offset + export Markdown
+    await mgr.request('annotate', { id: snapId, tag: '根因', text: '连接池耗尽导致上游 502' }, { edit: true, capture: true }, '测试员');
+    const updated = await mgr.request('update-meta', { id: snapId, rootCause: '连接池过小', clockOffsets: { 运维审计: 5000 } });
+    assert.equal(updated.snapshot.rootCause, '连接池过小');
+    const md = await mgr.request('export-markdown', { id: snapId });
+    assert.match(md.text, /故障复盘报告 · 支付超时排查/);
+    assert.match(md.text, /连接池耗尽导致上游 502/);
+    await assert.rejects(() => mgr.request('capture', {}, { edit: false, capture: false }), /采集权限/);
+    await mgr.close();
+    await opsHub.close();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('W03 protocol-lab exchanges TCP frames with auto-reply mock and decodes binary Modbus spec', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'devkit-proto-'));
+  const mgr = await createProtocolLab(dir);
+  try {
+    // Verify binary frame decoder with Modbus RTU frame (01 03 00 00 00 02 C4 0B)
+    const modbusFields = decodeFrameWithSpec(Buffer.from('010300000002C40B', 'hex'), [
+      { name: 'slave', type: 'u8' },
+      { name: 'func', type: 'u8' },
+      { name: 'addr', type: 'u16be' },
+      { name: 'qty', type: 'u16be' },
+      { name: 'crc16', type: 'crc16-modbus' },
+    ]);
+    assert.equal(modbusFields[0].value, '1');
+    assert.match(modbusFields[4].value, /OK/);
+
+    // Launch live TCP Mock Server with auto-reply rule
+    const srvRes = await mgr.request('save-profile', {
+      name: 'TCP 模拟设备', protocol: 'tcp-server', host: '127.0.0.1', port: 0,
+      autoReplies: [{ enabled: true, matchMode: 'text', match: 'PING', replyMode: 'text', reply: 'PONG-OK', delayMs: 10 }],
+    });
+    const srvId = srvRes.profiles[0].id;
+    const srvConn = await mgr.request('connect', { id: srvId });
+    const boundPort = srvConn.profiles.find((p) => p.id === srvId).port;
+    assert.ok(boundPort > 0);
+
+    // Connect TCP Client and send PING -> should receive PONG-OK automatically
+    const cliRes = await mgr.request('save-profile', {
+      name: 'TCP 客户端', protocol: 'tcp-client', host: '127.0.0.1', port: boundPort,
+    });
+    const cliId = cliRes.profiles.find((p) => p.protocol === 'tcp-client').id;
+    await mgr.request('connect', { id: cliId });
+    await mgr.request('send', { id: cliId, mode: 'text', data: 'PING' });
+    await new Promise((r) => setTimeout(r, 120));
+    const cliFrames = await mgr.request('frames', { id: cliId });
+    assert.ok(cliFrames.frames.some((f) => f.dir === 'rx' && f.text.includes('PONG-OK')));
+    await assert.rejects(() => mgr.request('connect', { id: cliId }, { edit: true, connect: false }), /连接权限/);
+  } finally {
+    await mgr.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('W04 fleet-radar scans local baseline, compares imported offline host, and flags drift', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'devkit-fleet-'));
+  try {
+    const watchDir = path.join(dir, 'watch');
+    await writeFile(path.join(dir, 'dummy.txt'), 'hello');
+    const mgr = await createFleetRadar(dir);
+    const baselineExport = await mgr.request('export-baseline');
+    const localBaseline = JSON.parse(baselineExport.text);
+    assert.equal(localBaseline.reachable, true);
+    assert.ok(localBaseline.metrics.node.startsWith('v'));
+
+    // Scan local vs simulated drifted air-gapped host (different arch + 20s clock skew + low ulimit)
+    const fakeRemote = {
+      name: '麒麟 ARM64 现场机',
+      address: '10.10.0.88',
+      collectedAtMs: Date.now() - 25_000,
+      metrics: { ...localBaseline.metrics, arch: 'arm64-custom', node: 'v18.19.0', ulimitNofile: '1024' },
+      envHashes: { NODE_ENV: 'MISSING' },
+      files: {},
+    };
+    const scanRes = await mgr.request('scan', { id: 'default-local', externalBaseline: fakeRemote });
+    assert.equal(scanRes.scan.hosts.length, 2);
+    assert.ok(scanRes.scan.matrix.driftCount >= 3);
+    const clockRow = scanRes.scan.matrix.rows.find((r) => r.key === 'clockSkew');
+    assert.equal(clockRow.status, 'warn');
+    const report = await mgr.request('export-report', { id: scanRes.scan.id });
+    assert.match(report.text, /多机环境漂移巡检报告/);
+    assert.match(report.text, /麒麟 ARM64 现场机/);
+    void watchDir;
+    await mgr.close();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

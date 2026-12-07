@@ -63,14 +63,14 @@ export function createSharedWorkspaces({ nginx, library, jar, monitor, logs, lan
       const allowLan = services['lan-hosts'].enabled;
       if (module === 'lan-hosts') {
         const access = services['lan-hosts'];
-        if (!allowLan) fail(404, '未开放局域网主机共享。');
+        if (!allowLan) fail(404, '未开放远程主机与终端共享。');
         if (action !== 'list') {
           const permission = lanActions.get(action);
           if (!permission) fail(404, '接口不存在。');
           if (!access[permission] || (permission === 'files' && !access.terminal) ||
-            (action === 'reset-trust' || action === 'test' && payload?.fingerprint) && !access.edit) fail(403, '未授予此局域网主机操作权限。');
+            (action === 'reset-trust' || action === 'test' && payload?.fingerprint) && !access.edit) fail(403, '未授予此远程主机与终端操作权限。');
         }
-        const coordinator = lan?.(); if (!coordinator) fail(503, '局域网主机档案不可用。');
+        const coordinator = lan?.(); if (!coordinator) fail(503, '远程主机与终端档案不可用。');
         const hosts = () => coordinator.sharedHosts(services.logs, access);
         if (action === 'list') {
           const statuses = services.monitor.enabled ? await monitor?.()?.request('lan-statuses', {}, { allowLan }) || [] : [];

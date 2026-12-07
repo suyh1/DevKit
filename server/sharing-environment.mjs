@@ -49,6 +49,10 @@ export function sharingFromEnvironment(env, saved = {}) {
     runbooks: { enabled: 'DEVKIT_SHARE_RUNBOOKS', edit: 'DEVKIT_RUNBOOKS_EDIT', run: 'DEVKIT_RUNBOOKS_RUN' },
     'audit-release': { enabled: 'DEVKIT_SHARE_AUDIT_RELEASE', edit: 'DEVKIT_AUDIT_RELEASE_EDIT' },
     'net-diag': { enabled: 'DEVKIT_SHARE_NET_DIAG', edit: 'DEVKIT_NET_DIAG_EDIT', control: 'DEVKIT_NET_DIAG_CONTROL' },
+    'traffic-proxy': { enabled: 'DEVKIT_SHARE_TRAFFIC_PROXY', edit: 'DEVKIT_TRAFFIC_PROXY_EDIT', control: 'DEVKIT_TRAFFIC_PROXY_CONTROL' },
+    'incident-blackbox': { enabled: 'DEVKIT_SHARE_INCIDENT_BLACKBOX', edit: 'DEVKIT_INCIDENT_BLACKBOX_EDIT', capture: 'DEVKIT_INCIDENT_BLACKBOX_CAPTURE' },
+    'protocol-lab': { enabled: 'DEVKIT_SHARE_PROTOCOL_LAB', edit: 'DEVKIT_PROTOCOL_LAB_EDIT', connect: 'DEVKIT_PROTOCOL_LAB_CONNECT' },
+    'fleet-radar': { enabled: 'DEVKIT_SHARE_FLEET_RADAR', edit: 'DEVKIT_FLEET_RADAR_EDIT', scan: 'DEVKIT_FLEET_RADAR_SCAN' },
   }))
     for (const [key, variable] of Object.entries(variables))
       services[id][key] = read(variable, services[id][key]);

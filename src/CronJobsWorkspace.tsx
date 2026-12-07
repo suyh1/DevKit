@@ -1,6 +1,6 @@
 import { useConfirmation } from './Confirmation';
 import { useCallback, useEffect, useState } from 'react';
-import { CalendarClock, Code2, Copy, FolderOpen, Play, Plus, Power, RefreshCw, Trash2 } from 'lucide-react';
+import { CalendarClock, Code2, Copy, FolderOpen, Play, Plus, Power, RefreshCw, Square, Trash2 } from 'lucide-react';
 import SegmentedControl from './SegmentedControl';
 import { MotionButton } from './Motion';
 import { Modal } from './project-components';
@@ -84,6 +84,16 @@ export default function CronJobsWorkspace({ active, canEdit = true, canControl =
     finally { setBusy(false); }
   }
 
+  async function stopRun(job: CronJob) {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const res = await opsRequest<{ stopped: boolean }>('cron-jobs', 'stop-run', { id: job.id });
+      setNotice(res.stopped ? `已请求停止任务「${job.name}」。` : `任务「${job.name}」当前未在运行。`);
+      await load();
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
   async function removeItem(item: CronJob) {
     if (!await confirm({ title: "移除定时任务「" + item.name + "」？", detail: "将移除这项调度，后续不再自动触发。已有运行历史会保留。", confirm: "移除定时任务", cancel: "取消" })) return;
     try {
@@ -137,6 +147,7 @@ export default function CronJobsWorkspace({ active, canEdit = true, canControl =
                         <div className="ops-row-actions">
                           {canControl && <button className="text-button" disabled={busy} onClick={() => void toggleJob(job.id)}><Power size={13} />{job.enabled ? '暂停' : '启用'}</button>}
                           {canControl && <button className="text-button" disabled={busy || job.running} aria-label={'立即执行「' + job.name + '」'} onClick={() => void runNow(job.id)}><Play size={13} />立即执行</button>}
+                          {canControl && job.running && <button className="text-button" disabled={busy} aria-label={'停止「' + job.name + '」'} onClick={() => void stopRun(job)}><Square size={13} />停止</button>}
                           <button className="text-button" title="导出 Linux、Windows 或 macOS 的系统定时片段" onClick={() => void showSnippets(job.id)}><Code2 size={13} />系统片段</button>
                           {canEdit && <button className="text-button" onClick={() => { setEditing({ ...job }); setPreviewRuns([]); }}>编辑</button>}
                           {canEdit && <button className="text-button" onClick={() => void removeItem(job)}><Trash2 size={13} />移除定时任务</button>}

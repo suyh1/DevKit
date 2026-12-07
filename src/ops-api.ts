@@ -7,7 +7,11 @@ export type OpsModule =
   | 'env-vault'
   | 'runbooks'
   | 'audit-release'
-  | 'net-diag';
+  | 'net-diag'
+  | 'traffic-proxy'
+  | 'incident-blackbox'
+  | 'protocol-lab'
+  | 'fleet-radar';
 
 declare global {
   interface Window {

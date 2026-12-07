@@ -141,7 +141,7 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
     }
     if (monitor.source.type === 'lan') {
       const target = lan?.()?.monitorTargets().find(item => item.id === monitor.source.id);
-      if (!target) fail('关联的局域网主机已移除或不可用。');
+      if (!target) fail('关联的远程主机已移除或不可用。');
       return { ...monitor, type: 'tcp', host: target.address, port: target.port };
     }
     if (monitor.source.type === 'jar' && monitor.source.id.includes(':')) return { remoteJar: monitor.source.id };
@@ -151,7 +151,7 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
     return { ...monitor, ...item.health, timeout: monitor.timeout };
   }
   function runRestriction(source, access) {
-    if (source?.type === 'lan' && access.allowLan === false) return '运行此端口监控需要局域网主机访问权限。';
+    if (source?.type === 'lan' && access.allowLan === false) return '运行此端口监控需要远程主机与终端访问权限。';
     if (source?.type === 'jar' && source.id.includes(':') && access.allowRemoteJar === false) return '检测远程应用服务需要服务管理的运行权限。';
     return '';
   }
@@ -280,7 +280,7 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
     if (access.allowProjects !== false) for (const profile of (await projects?.()?.get())?.profiles || []) for (const project of profile.projects) result.push({ label: `${profile.name} / ${project.name}`, source: { type: 'project', profileId: profile.id, projectId: project.id } });
     if (access.allowJar !== false) for (const item of (await jar?.()?.request('get', {}, { allowEdit: false, allowBackend: access.allowBackend !== false }))?.instances || []) result.push({ label: `后端 / ${item.name}`, source: { type: 'jar', id: item.id } });
     if (access.allowRemoteJar !== false && access.allowJar !== false) result.push(...await lan?.()?.monitorJarSources?.(access.session, access.allowBackend !== false) || []);
-    if (access.allowLan !== false) for (const item of lan?.()?.monitorTargets?.() || []) result.push({ label: `局域网主机 / ${item.name}`, source: { type: 'lan', id: item.id } });
+    if (access.allowLan !== false) for (const item of lan?.()?.monitorTargets?.() || []) result.push({ label: `远程主机与终端 / ${item.name}`, source: { type: 'lan', id: item.id } });
     return result;
   }
   async function tick() {
@@ -320,8 +320,8 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
           // Editing may configure a future target, but does not authorize outbound checks.
           if (monitor.source?.type === 'lan') {
             const retained = index >= 0 && next.monitors[index].source?.type === 'lan' && next.monitors[index].source.id === monitor.source.id;
-            if (!retained && access.allowLan === false) throw Object.assign(new Error('关联监控需要局域网主机访问权限。'), { status: 403 });
-            if ((!retained || monitor.enabled) && !lan?.()?.monitorTargets().some(item => item.id === monitor.source.id)) fail('关联的局域网主机不存在或不可用。');
+            if (!retained && access.allowLan === false) throw Object.assign(new Error('关联监控需要远程主机与终端访问权限。'), { status: 403 });
+            if ((!retained || monitor.enabled) && !lan?.()?.monitorTargets().some(item => item.id === monitor.source.id)) fail('关联的远程主机不存在或不可用。');
           } else if (monitor.source) {
             const remote = monitor.source.type === 'jar' && monitor.source.id.includes(':');
             const candidates = await sources({ ...access, allowRemoteJar: remote && access.allowRemoteJar !== false, allowLan: false });

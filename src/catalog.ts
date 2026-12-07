@@ -5,7 +5,7 @@ import type { ToolId } from './tools';
 // Both the main navigation and README generator read this registry.
 export const workspaceModules = [
   { id: 'logs', name: '日志中心', description: '按主机聚合应用服务日志、控制台输出及 Nginx 日志，支持四窗独立追踪、筛选、主机端脱敏、故障时段联查和限量导出。', category: '工作台', badge: '共享' },
-  { id: 'monitor', name: '监控中心', description: '定时 HTTP/TCP 检测，可关联项目、本机与远程应用服务或局域网主机，支持维护窗口、故障恢复记录、HTTPS 证书到期提醒与 Webhook 通知。', category: '工作台', badge: '共享' },
+  { id: 'monitor', name: '监控中心', description: '定时 HTTP/TCP 检测，可关联项目、本机与远程应用服务或远程主机，支持维护窗口、故障恢复记录、HTTPS 证书到期提醒与 Webhook 通知。', category: '工作台', badge: '共享' },
   { id: 'http', name: 'HTTP 调试', description: '可局域网共享的 API 项目、接口设计、文档与调试，支持快速请求、multipart 字段与文件上传、环境变量、接口集合回归、响应 Schema 校验及 OpenAPI/Swagger 导入导出。', category: '工作台', badge: '共享' },
   { id: 'projects', name: '项目中心', description: '管理项目入口与环境档案，关联 API、应用服务、Nginx 和监控，查看项目运维总览。', category: '工作台', badge: '共享' },
   { id: 'git', name: 'Git 仓库管理', description: '选择文件批量暂存或按差异块暂存，提交并预览推送，在提交图查看分叉、合并、分支与标签。支持克隆、冲突处理和逐仓库授权。', category: '工作台', badge: '共享' },
@@ -15,24 +15,28 @@ export const workspaceModules = [
   { id: 'file-shares', name: '本机文件共享管理', description: '通过共享清单和详情查看状态、端口和文件范围，管理多项只读共享并在网页下载文件或文件夹 ZIP。', category: '工作台', badge: '共享' },
   { id: 'transfer', name: '局域网快传', description: '电脑与手机之间、两台电脑之间均可传送文件。默认凭密码在线直传，需要离线取件或发送文字、链接时可选支持断点续传的主机暂存。支持通过局域网 IP 和端口直接打开快传页。', category: '工作台', badge: '共享' },
   { id: 'mock', name: '接口模拟服务', description: '按 Schema 或模板生成局域网 HTTP 响应，按请求字段切换场景，查看命中原因并重放请求。项目基础地址支持共享数据集的增删改查。', category: '工作台', badge: '共享' },
-  { id: 'relay', name: '跨网互联', description: '填写跳板机 A 的 IPv4，一键为访问设备配置网段路由或 WireGuard 隧道，用原 IP 访问局域网服务。可取消部署并恢复网络设置。也支持双主机路由和指定服务转发。', category: '工作台', badge: '共享' },
+  { id: 'relay', name: '跨网路由与隧道', description: '填写跳板机 A 的 IPv4，一键为访问设备配置网段路由或 WireGuard 隧道，用原 IP 访问局域网服务。可取消部署并恢复网络设置。也支持双主机路由和指定服务转发。', category: '工作台', badge: '共享' },
   { id: 'whiteboard', name: '截图协作白板', description: '在共享截图或空白画布上同步绘制、圈选、连箭头和文字标注，可导出 PNG。', category: '工作台', badge: '共享' },
   { id: 'nginx', name: 'Nginx 配置', description: '按主机分组管理本机和远程 Windows / Linux 实例，支持配置草稿检查、影响确认、备份、应用及失败恢复。', category: '工作台', badge: '共享' },
   { id: 'jar', name: '服务管理', description: '按主机管理 Java JAR、npm 项目、可执行程序和解释器脚本，关联项目中心入口，替换服务文件并管理启停、日志、健康检查和系统自启。', category: '工作台', badge: '共享', group: 'ops' },
-  { id: 'lan-hosts', name: '局域网主机', description: '创建 SSH、Telnet、串口、FTP/FTPS、SFTP、VNC、RDP 和 DevKit 共享会话，支持内嵌远程桌面、SFTP 双栏文件传输与队列、主机发现、端口监控与网络唤醒。', category: '工作台', badge: '共享', group: 'ops' },
+  { id: 'lan-hosts', name: '远程主机与终端', description: '创建 SSH、Telnet、串口、FTP/FTPS、SFTP、VNC、RDP 和 DevKit 共享会话，支持内嵌远程桌面、SFTP 双栏文件传输与队列、主机发现、端口监控与网络唤醒。', category: '工作台', badge: '共享', group: 'ops' },
   { id: 'db-workbench', name: '数据库与缓存工作台', description: '管理 Redis、SQLite、MySQL 与 PostgreSQL 连接档案，支持前缀 Key 浏览、表结构检查、只读 SQL/命令执行、结果分页与查询收藏，写操作独立授权。', category: '工作台', badge: '共享', group: 'api-data' },
   { id: 'containers', name: '容器与 Compose 管理', description: '登记 Docker / Podman Compose 项目目录，编辑与备份编排 YAML，查看容器状态与限量日志，按授权执行启停、重建与拉取。', category: '工作台', badge: '共享', group: 'ops' },
   { id: 'cron-jobs', name: '定时任务调度中心', description: '统一管理跨平台定时脚本与批处理任务，预览未来触发时间，支持手动触发、超时控制、执行历史留痕及四平台系统调度片段导出。', category: '工作台', badge: '共享', group: 'ops' },
   { id: 'env-vault', name: '团队环境配置与密钥中心', description: '按项目与环境集中维护变量与密钥，支持敏感值默认掩码、授权明文查看审计、版本历史、环境差异对照与 .env / JSON 导出。', category: '工作台', badge: '共享', group: 'dev' },
   { id: 'runbooks', name: '运维脚本库与参数化手册', description: '沉淀团队排障与巡检模板，使用 {{参数}} 表单动态生成最终命令并标注风险等级，支持授权后在主机执行并记录结果。', category: '工作台', badge: '共享', group: 'collab' },
   { id: 'audit-release', name: '发布单与操作审计中心', description: '汇总跨模块共享与运维操作审计时间线，维护包含核查清单、关联模块与回滚预案的团队发布单。', category: '工作台', badge: '共享', group: 'dev' },
-  { id: 'net-diag', name: '网络与本机环境诊断', description: '维护可切换的多套 Hosts 方案并自动备份系统 hosts，实时查看 Windows / Linux / macOS 监听端口与占用进程并支持授权终止。', category: '工作台', badge: '共享', group: 'ops' },
+  { id: 'net-diag', name: 'Hosts 与端口进程管理', description: '维护可切换的多套 Hosts 方案并自动备份系统 hosts，实时查看 Windows / Linux / macOS 监听端口与占用进程并支持授权终止。', category: '工作台', badge: '共享', group: 'ops' },
+  { id: 'traffic-proxy', name: 'HTTP 代理与故障注入', description: '可局域网共享的本地反向调试代理，实时查看联调流量，按路径注入延迟抖动、状态码、弱网限速、TCP 断流或 JSON 改写，一键导出 HAR 或固化为 Mock。', category: '工作台', badge: '共享', group: 'api-data' },
+  { id: 'incident-blackbox', name: '故障快照与复盘', description: '一键并发采集脱敏日志、应用服务、监控、容器、监听端口与配置键快照，支持多源时钟校准时间线、团队协作批注及一键沉淀复盘到知识库。', category: '工作台', badge: '共享', group: 'ops' },
+  { id: 'protocol-lab', name: '网络与串口协议调试', description: '统一调试 WebSocket、SSE、TCP 客户端/模拟服务端、UDP 与本机串口，内置声明式二进制帧位域解码与非 HTTP 自动应答 Mock 引擎。', category: '工作台', badge: '共享', group: 'api-data' },
+  { id: 'fleet-radar', name: '多机环境基线比对', description: '并发采集本机、SSH 远程主机或离线导入的环境基线指纹，以横向矩阵标红 OS/glibc/运行时/时钟偏移与目录哈希漂移，并导出验收报告。', category: '工作台', badge: '共享', group: 'ops' },
 ] as const;
 
 export const sharedModuleGroups = [
   { id: 'dev', name: '项目与研发', description: '项目入口、代码仓库、配置密钥与发布追踪', ids: ['projects', 'git', 'env-vault', 'project-todos', 'audit-release'] as const },
-  { id: 'api-data', name: '接口与数据', description: 'API 调试、接口模拟与数据库缓存查询', ids: ['http', 'mock', 'db-workbench'] as const },
-  { id: 'ops', name: '运维与基础设施', description: '应用服务、容器、定时调度、监控日志与主机网络', ids: ['jar', 'nginx', 'containers', 'cron-jobs', 'monitor', 'logs', 'lan-hosts', 'net-diag', 'relay'] as const },
+  { id: 'api-data', name: '接口与数据', description: 'API 调试、接口模拟、流量代理、实时协议与数据库查询', ids: ['http', 'mock', 'traffic-proxy', 'protocol-lab', 'db-workbench'] as const },
+  { id: 'ops', name: '运维与基础设施', description: '应用服务、容器、定时调度、监控日志、故障快照与主机网络', ids: ['jar', 'nginx', 'containers', 'cron-jobs', 'monitor', 'logs', 'incident-blackbox', 'lan-hosts', 'fleet-radar', 'net-diag', 'relay'] as const },
   { id: 'collab', name: '协作与文档', description: '开发手册、知识库、脚本模板与局域网传输', ids: ['dev-docs', 'knowledge', 'runbooks', 'transfer', 'file-shares', 'whiteboard'] as const },
 ] as const;
 
@@ -62,6 +66,15 @@ export const categories = [
 ];
 
 export const aliases: Partial<Record<ToolId, string>> = {
+  'binary-struct': '二进制 hex 结构体 位域 elf pe macho png modbus crc16 解析 解剖',
+  'ddl-impact': 'ddl alter 锁表 变更 风险 迁移 回滚 达梦 金仓 mysql postgresql',
+  'repro-anonymize': '保形 脱敏 可逆 复现 替换 字典 匿名化 sql json 日志',
+  'state-rbac-verify': '状态机 fsm 死胡同 环路 rbac 权限 策略 冲突 越权 验证',
+  'trace-stitch': '多源 日志 调用链 链路 trace 甘特 时钟 倒挂 重试 因果 拼装',
+  'vision-sim': '色盲 无障碍 视觉 模拟 仿真 灰度 强光 低视力 热图 deuteranopia',
+  'har-waterfall': 'har 请求 耗时 瀑布 性能 waterfall',
+  pseudonym: '脱敏 一致性 替名 假名 匿名化',
+  invisible: '不可见 隐形 零宽 控制字符 zwsp bom',
   'sqlite-inspect': 'sqlite db sqlite3 数据库 离线 表结构 查看',
   'sql-dialect': 'sql 方言 达梦 dm8 金仓 kingbase oracle mysql postgresql 迁移 ddl',
   'http-raw': 'http 原始报文 multipart form-data sse event-stream chunked 抓包',
