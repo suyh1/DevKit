@@ -30,6 +30,7 @@ export default function VncSession({ id, portal = false, onHostsChanged }: { id:
     const channel = new VncChannel(id, message => { failure ||= message; }, portal);
     const rfb = new RFB(viewport.current, channel);
     client.current = rfb;
+    rfb.showDotCursor = true;
     rfb.scaleViewport = options.current.scale;
     rfb.viewOnly = options.current.viewOnly;
     let ready = false, disconnected = false;

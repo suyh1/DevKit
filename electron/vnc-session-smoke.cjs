@@ -118,9 +118,45 @@ module.exports = async function checkVncSession(window, waitFor) {
     await click('.lan-host-form', '保存并连接');
     await wait('!document.querySelector(".lan-host-dialog[open]") && document.querySelector(".lan-connection-select")');
     await submitPassword();
+    const cursor = `(() => {
+      const display = document.querySelector('.lan-vnc-screen canvas');
+      const style = getComputedStyle(display).cursor;
+      if (style.startsWith('url(')) return style;
+      const root = document.fullscreenElement || document.body;
+      const layer = [...root.querySelectorAll('canvas')].find(c => c.style.position === 'fixed' && c.style.pointerEvents === 'none');
+      return layer?.width && layer.checkVisibility({visibilityProperty:true}) ? layer.toDataURL() : '';
+    })()`;
+    async function pointAtDisplay() {
+      const point = await js(`(() => {
+        const r = document.querySelector('.lan-vnc-screen canvas').getBoundingClientRect();
+        return {x:r.x+r.width/2, y:r.y+r.height/2};
+      })()`);
+      const zoom = window.webContents.getZoomFactor();
+      window.webContents.sendInputEvent({type:'mouseMove', x:Math.round(point.x*zoom), y:Math.round(point.y*zoom)});
+      await wait(cursor);
+    }
+    await pointAtDisplay();
+    const dot = await js(cursor);
     await click('.lan-session-controls', '会话全屏');
     await wait('document.fullscreenElement && document.querySelector(".lan-dock-tools [role=status]")?.textContent === "VNC 已连接"');
     assert.ok(await js('document.querySelector(".lan-vnc-screen").clientHeight >= innerHeight - 1'));
+    await pointAtDisplay();
+    assert.equal(await js(cursor), dot);
+    const socket = [...sockets][0];
+    // RFB Cursor rectangle: one white pixel followed by its visibility mask.
+    const shape = Buffer.alloc(21);
+    shape.writeUInt16BE(1, 2);
+    shape.writeUInt16BE(1, 8);
+    shape.writeUInt16BE(1, 10);
+    shape.writeInt32BE(-239, 12);
+    shape.fill(255, 16, 19);
+    shape[20] = 0x80;
+    socket.write(shape);
+    await wait(cursor + ' && ' + cursor + ' !== ' + JSON.stringify(dot));
+    const transparent = Buffer.from(shape);
+    transparent[20] = 0;
+    socket.write(transparent);
+    await wait(cursor + ' === ' + JSON.stringify(dot));
     await js('document.querySelector(".lan-dock-handle").click()');
     await wait('!document.querySelector(".lan-dock-panel").inert');
     await click('.lan-dock-panel', '退出全屏');
@@ -132,7 +168,6 @@ module.exports = async function checkVncSession(window, waitFor) {
     assert.equal(await js('!!document.querySelector(".lan-session-clipboard")'), false);
     assert.deepEqual(pasted, [longText]);
     // Clipboard errors must leave the screen usable.
-    const socket = [...sockets][0];
     const truncatedCaps = extendedCut(0x1f000001);
     socket.write(truncatedCaps.subarray(0, 6));
     await new Promise(resolve => setTimeout(resolve, 30));

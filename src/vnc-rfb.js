@@ -14,6 +14,30 @@ function decodeClassicCutText(bytes) {
 // noVNC handles the display and keyboard. An oversized clipboard frame can span
 // several reads, so drain its declared payload before parsing the next RFB message.
 export default class ClipboardRFB extends RFB {
+  _connect() {
+    super._connect();
+    // On touch-capable devices noVNC paints the cursor in a fixed canvas
+    // under body. Only descendants of the fullscreen element are visible.
+    const layer = this._cursor._canvas;
+    if (layer.parentNode !== document.body) return;
+    const place = () => {
+      const parent = document.fullscreenElement?.contains(this._target) ? this._target : document.body;
+      if (layer.parentNode !== parent) parent.appendChild(layer);
+    };
+    place();
+    document.addEventListener('fullscreenchange', place);
+    this._releaseCursorLayer = () => {
+      document.removeEventListener('fullscreenchange', place);
+      // noVNC detaches its cursor from body on disconnect.
+      if (layer.parentNode !== document.body) document.body.appendChild(layer);
+    };
+  }
+
+  _disconnect() {
+    this._releaseCursorLayer?.();
+    super._disconnect();
+  }
+
   prepareClipboardChord(releaseMeta = false) {
     if (this._rfbConnectionState !== 'connected' || this._viewOnly || !this._keyboard) return;
     // Flush Windows AltGr delayed ControlLeft before sending Ctrl+C / Ctrl+V.

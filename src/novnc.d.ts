@@ -2,6 +2,7 @@ declare module '@novnc/novnc' {
   export default class RFB extends EventTarget {
     constructor(viewport: HTMLElement, channel: import('./vnc-channel').VncChannel);
     scaleViewport: boolean;
+    showDotCursor: boolean;
     viewOnly: boolean;
     toBlob(callback: BlobCallback, type: string): void;
     focus(options?: FocusOptions): void;
