@@ -1,4 +1,5 @@
 import SegmentedControl from './SegmentedControl';
+import { SessionDock } from './SessionDock';
 import SessionClipboard from './SessionClipboard';
 import { TextInput } from './TextControl';
 import { useEffect, useRef, useState } from 'react';
@@ -16,6 +17,9 @@ export default function RemoteDesktop({ host, close, direct }: { host: LanHost; 
   const viewport = useRef<HTMLDivElement>(null);
   const screen = useRef<HTMLElement>(null);
   const [maximized, setMaximized] = useState(false), [full, setFull] = useState(false);
+  useEffect(() => {
+    if (full || maximized) viewport.current?.querySelector<HTMLElement>('[tabindex]')?.focus({ preventScroll: true });
+  }, [full, maximized]);
   const [remote, setRemote] = useState(''), [notice, setNotice] = useState('');
   useEffect(() => {
     const update = () => setFull(!!screen.current && document.fullscreenElement === screen.current);
@@ -64,7 +68,7 @@ export default function RemoteDesktop({ host, close, direct }: { host: LanHost; 
       <footer className="pc-form-footer"><ModalCancel /><button className="run-button">{vnc ? (route === 'direct' ? '从共享主机直连 VNC' : '通过网关连接') : '连接'}</button></footer>
     </form>
     <section ref={screen} className={maximized ? 'lan-rdp-view lan-rdp-maximized' : 'lan-rdp-view'} hidden={phase === 'idle'} aria-label="远程桌面会话">
-      <div className="lan-rdp-toolbar"><span role="status">{phase === 'connecting' ? '正在连接目标远程桌面…' : notice || '远程桌面已连接'}</span><div>
+      <SessionDock full={full || maximized}><div className="lan-rdp-toolbar"><span role="status">{phase === 'connecting' ? '正在连接目标远程桌面…' : notice || '远程桌面已连接'}</span><div>
         <button type="button" className="text-button" onClick={() => {
           if (full) void document.exitFullscreen();
           else if (maximized) setMaximized(false);
@@ -81,6 +85,7 @@ export default function RemoteDesktop({ host, close, direct }: { host: LanHost; 
         <button type="button" className="secondary-button" onClick={disconnect}>断开连接</button>
       </div></div>
       {!vnc && phase === 'connected' && <SessionClipboard protocol="web-rdp" remote={remote} send={text => session.current?.paste(text)} />}
+      </SessionDock>
       <div className="lan-rdp-viewport" ref={viewport} />
     </section>
   </Modal>;

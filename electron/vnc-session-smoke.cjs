@@ -118,6 +118,13 @@ module.exports = async function checkVncSession(window, waitFor) {
     await click('.lan-host-form', '保存并连接');
     await wait('!document.querySelector(".lan-host-dialog[open]") && document.querySelector(".lan-connection-select")');
     await submitPassword();
+    await click('.lan-session-controls', '会话全屏');
+    await wait('document.fullscreenElement && document.querySelector(".lan-dock-tools [role=status]")?.textContent === "VNC 已连接"');
+    assert.ok(await js('document.querySelector(".lan-vnc-screen").clientHeight >= innerHeight - 1'));
+    await js('document.querySelector(".lan-dock-handle").click()');
+    await wait('!document.querySelector(".lan-dock-panel").inert');
+    await click('.lan-dock-panel', '退出全屏');
+    await waitConnected();
     await require('./remote-clipboard-smoke.cjs').checkClipboard(window, '.lan-vnc-screen canvas', {
       text: longText, selection,
       pasted: () => applications.length === 1 && applications[0] === longText,

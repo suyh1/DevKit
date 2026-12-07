@@ -1,3 +1,4 @@
+import { SessionTools } from './SessionDock';
 import { useEffect, useState } from 'react';
 import { lanRequest } from './lan-api';
 import SftpWorkbench from './SftpWorkbench';
@@ -30,7 +31,7 @@ export default function SftpSession({ id, portal, label = 'SFTP' }: { label?: st
     }).catch(failed);
     return () => { disposed = true; clearTimeout(timer); close(); };
   }, [id, running, label]);
-  return <div className="lan-file-session"><div className="lan-terminal-message"><span role="status">{status}</span>
+  return <div className="lan-file-session"><SessionTools><div className="lan-terminal-message"><span role="status">{status}</span>
     <button className="text-button" onClick={() => { if (running) { setStatus('已断开连接'); setSession(''); } setRunning(!running); }}>{running ? '断开连接' : '重新连接'}</button>
-  </div>{label === 'SFTP' ? opened && <SftpWorkbench session={running ? session : ''} portal={portal}/> : running && session && <SftpPanel label={label} key={session} session={session} portal={portal} />}</div>;
+  </div></SessionTools>{label === 'SFTP' ? opened && <SftpWorkbench session={running ? session : ''} portal={portal}/> : running && session && <SftpPanel label={label} key={session} session={session} portal={portal} />}</div>;
 }

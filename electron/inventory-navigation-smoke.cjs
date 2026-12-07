@@ -113,16 +113,23 @@ module.exports = async function inventoryNavigation(window, output) {
     await click(summary);
   }
   async function hoverHost(summary) {
-    const rect = await js(`(() => {
+    await js(element(summary) + ".scrollIntoView({block:'nearest', behavior:'instant'})");
+    await painted();
+    const locate = () => js(`(() => {
       const target = ${element(summary)};
-      target.scrollIntoView({block:'nearest'});
       const {x,y,width,height} = target.getBoundingClientRect();
       return {x: Math.round(x + width / 2), y: Math.round(y + height / 2)};
     })()`);
     const layout = () => js(`(() => { const list = document.querySelector('.lan-host-list');
       return [list.clientHeight, list.scrollHeight, list.scrollTop, ${element(summary)}.offsetHeight, ${element(summary)}.closest('li').innerText]; })()`);
     const before = await layout();
-    contents.sendInputEvent({type: 'mouseMove', ...rect});
+    let rect;
+    for (let frame = 0; frame < 20; frame++) {
+      rect = await locate();
+      contents.sendInputEvent({type: 'mouseMove', ...rect});
+      await painted();
+      if (await js(element(summary) + '.matches(":hover")')) break;
+    }
     await wait(element(summary) + '.matches(":hover")');
     await painted();
     assert.deepEqual(await layout(), before, 'Hover keeps host content, height and scroll position stable');
@@ -187,7 +194,7 @@ module.exports = async function inventoryNavigation(window, output) {
     });
     handle('devkit:lan-hosts', (action, payload) => {
       if (action === 'list') return Array.from({length: Math.min(50, count)}, (_, i) => ({
-        id: 'host-' + i, name: i === 0 ? 'localhost' : i === 1 ? '开发服务器' : '生产应用服务器 ' + i, mode: 'ssh',
+        id: 'host-' + i, name: i === 0 ? 'localhost' : i === 1 ? '开发服务器' : '生产应用服务器 ' + i, mode: i === 2 ? 'sftp' : 'ssh',
         address: i === 0 ? 'localhost' : 'application-worker-' + i + '.internal.example.test', port: 22, user: i === 0 ? 'admin' : 'deploy', platform: 'linux',
         fingerprint: i === 0 && count === 2 ? '' : 'fixture', auth: 'key', modules: {}, group: '', tags: [],
       }));
@@ -195,6 +202,11 @@ module.exports = async function inventoryNavigation(window, output) {
         if (failNextConnection) { failNextConnection = false; throw Error('SSH 连接失败：目标端口拒绝连接'); }
         return { message: 'SSH 已连接。' };
       }
+      if (action === 'file-open') return { id: 'fixture-files' };
+      if (action === 'file-status') return { closed: false };
+      if (action === 'file-list' || action === 'local-list') return { directory: '/', parent: '/', entries: fixtures(i => ({
+        name: 'file-' + i, path: '/file-' + i, kind: 'file', size: i,
+      })) };
       if (action === 'terminal-open') return { id: 'fixture-session-' + ++terminalOpens };
       if (action === 'clipboard-read') return 'paste test';
       if (action === 'terminal-input') pastedText = payload.text;
@@ -278,7 +290,10 @@ module.exports = async function inventoryNavigation(window, output) {
       for (const width of [1340, 390]) {
         await resize(width);
         const list = element('.lan-host-list');
-        assert.ok(await js(list + '.clientHeight') <= (width < 500 ? 240 : 360));
+        if (count > 2) {
+          const gap = await js(`innerHeight - ${list}.getBoundingClientRect().bottom`);
+          assert.ok(gap < 75 && gap >= 0, 'Long host directory uses the remaining height: ' + gap);
+        }
         assert.equal(await js(list + '.scrollHeight > ' + list + '.clientHeight'), count > 2);
         const rowAddress = element('.lan-connection-select small');
         assert.equal(await js(`getComputedStyle(${rowAddress}).whiteSpace`), 'nowrap');
@@ -341,7 +356,24 @@ module.exports = async function inventoryNavigation(window, output) {
           await wait('!document.querySelector(".lan-connections").checkVisibility() && document.querySelector(".lan-xterm")?.clientHeight > innerHeight / 2');
           await click('.lan-session-controls .secondary-button');
           await wait('document.fullscreenElement === document.querySelector(".lan-terminal-area") && document.querySelector(".lan-session-controls .secondary-button")?.textContent === "退出全屏"');
-          await painted();
+          const dock = element('.lan-session-dock[data-floating=true]');
+          const screen = element('.lan-xterm');
+          await wait(dock + '?.querySelector(".lan-dock-panel").inert');
+          assert.ok(await js(screen + '.clientHeight >= innerHeight - 1'), 'Terminal reaches the screen edges');
+          contents.sendInputEvent({type: 'mouseMove', x: await js('Math.round(innerWidth / 2)'), y: 2});
+          await wait(visible('.lan-dock-panel .lan-terminal-message button'));
+          assert.ok(await js(screen + '.clientHeight >= innerHeight - 1'), 'Opening the dock does not resize the session');
+          const toolPoint = await js(`(() => {
+            const r = document.querySelector('.lan-dock-tools button').getBoundingClientRect();
+            return {x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2)};
+          })()`);
+          contents.sendInputEvent({type: 'mouseMove', ...toolPoint});
+          await wait(element('.lan-dock-tools button') + '.matches(":hover")');
+          if (count === 2 && id === 0) await fs.writeFile(path.join(output, 'lan-fullscreen-dock-' + width + '.png'), (await contents.capturePage()).toPNG());
+          contents.sendInputEvent({type: 'mouseMove', x: 4, y: 420});
+          await wait(dock + '.querySelector(".lan-dock-panel").inert');
+          await js("window.dispatchEvent(new KeyboardEvent('keydown', {code:'KeyM', altKey:true, shiftKey:true}))");
+          await wait('document.activeElement === ' + element('.lan-dock-handle') + ' && !' + dock + '.querySelector(".lan-dock-panel").inert');
           await click('.lan-session-controls .secondary-button');
           await wait('!document.fullscreenElement && document.querySelector(".lan-session-controls .secondary-button")?.textContent !== "退出全屏"');
           await painted();
@@ -355,6 +387,22 @@ module.exports = async function inventoryNavigation(window, output) {
         }
       }
       await resize(1340);
+      if (count > 2) {
+        await click('[data-host-id="host-0"] .lan-connection-select');
+        await wait('document.querySelector(".lan-ssh-session .xterm")');
+        await click('[data-host-id="host-2"] .lan-connection-select');
+        await wait('document.querySelector(".sftp-entry")');
+        await click('.lan-session-controls .secondary-button');
+        await wait('document.fullscreenElement && document.querySelector(".lan-dock-tools")?.textContent.includes("SFTP 已连接")');
+        await wait('document.querySelector(".sftp-entries").clientHeight > 360');
+        assert.ok(await js('document.querySelector(".sftp-queue > header").getBoundingClientRect().bottom <= innerHeight'));
+        await js('document.querySelector(".lan-dock-handle").click()');
+        await click('.lan-terminal-tabs [role=tab]');
+        await wait('document.querySelector(".lan-dock-tools")?.textContent.includes("复制选区")');
+        await click('.lan-session-controls button:first-child');
+        await wait('!document.fullscreenElement && document.activeElement.closest("[data-host-id]")?.dataset.hostId === "host-0"');
+        while (await js('!!document.querySelector(".lan-terminal-tabs .icon-button")')) await click('.lan-terminal-tabs .icon-button');
+      }
       await openWorkspace(count === 2 ? '团队知识库' : '开发文档管理');
       const create = '[...document.querySelectorAll(".kb-header button")].find(button => button.checkVisibility() && button.textContent.trim() === "新建文档")';
       await wait(create + ' && !' + create + '.disabled');

@@ -996,6 +996,10 @@ app
         await wait('document.querySelector(".lan-session-clipboard [role=status]").textContent.includes("已发送")');
         await button('会话全屏', '.lan-rdp-toolbar button');
         await wait('!!(document.fullscreenElement || document.querySelector(".lan-rdp-maximized"))');
+        await wait('document.querySelector(".lan-rdp-view .lan-dock-panel").inert');
+        assert.ok(await js('document.querySelector(".lan-rdp-viewport").clientHeight >= innerHeight - 1'));
+        window.webContents.sendInputEvent({type: 'mouseMove', x: Math.round(await js('innerWidth / 2') * window.webContents.getZoomFactor()), y: 2});
+        await wait('!document.querySelector(".lan-rdp-view .lan-dock-panel").inert');
         await button('退出全屏', '.lan-rdp-toolbar button');
         const fixtureConnection = rdp.connections.at(-1);
         assert.deepEqual([fixtureConnection.hostname, fixtureConnection.port, fixtureConnection.username], ['192.0.2.45', '3391', 'portal-rdp-user']);

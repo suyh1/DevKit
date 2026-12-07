@@ -1,3 +1,4 @@
+import { SessionTools } from './SessionDock';
 import { useEffect, useRef, useState } from 'react';
 import RFB from './vnc-rfb';
 import { dibToPng, pngToDib } from './vnc-bitmap';
@@ -141,7 +142,7 @@ export default function VncSession({ id, portal = false, onHostsChanged }: { id:
   }, [id, running, portal, onHostsChanged]);
   useEffect(() => { if (client.current) { client.current.scaleViewport = scale; client.current.viewOnly = viewOnly; if (viewOnly) shortcuts.current?.reset(); } }, [scale, viewOnly]);
   return <div className="lan-vnc-session">
-    <div className="lan-terminal-message"><span role="status">{message}</span>
+    <SessionTools><div className="lan-terminal-message"><span role="status">{message}</span>
       {running ? <button className="text-button" onClick={() => { setRunning(false); setMessage('已断开连接'); }}>断开连接</button> :
         <button className="secondary-button" onClick={() => setRunning(true)}>重新连接</button>}
       {running && connected && <>
@@ -154,7 +155,7 @@ export default function VncSession({ id, portal = false, onHostsChanged }: { id:
         }}>复制画面</button>
         <button disabled={viewOnly} className="text-button" onClick={() => { client.current?.sendCtrlAltDel(); client.current?.focus(); }}>发送 Ctrl+Alt+Del</button>
       </>}
-    </div>
+    </div></SessionTools>
     {running && fields.length > 0 && <form className="lan-vnc-login" onSubmit={event => {
       event.preventDefault();
       const form = event.currentTarget;

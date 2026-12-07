@@ -10,6 +10,10 @@
 .ops-split { display:grid; grid-template-columns:minmax(240px, 300px) minmax(0, 1fr); gap:16px; align-items:start; min-width:0; }
 .ops-card { border:1px solid var(--line); border-radius:12px; background:var(--surface); padding:14px; display:grid; gap:12px; min-width:0; }
 .ops-list { display:grid; gap:6px; max-height:min(540px, 60dvh); overflow:auto; overscroll-behavior:contain; padding-right:2px; }
+.ops-split > aside.ops-card { display:flex; flex-direction:column; max-height:var(--directory-room, 80dvh); }
+.ops-split > aside > :not(.ops-list) { flex:none; }
+.ops-split > aside > .ops-list { min-height:0; max-height:none; align-content:start; }
+.ops-split > aside.ops-card:where(:has(.ops-list ~ .ops-list)) { display:grid; grid-template-rows:auto minmax(0, auto) auto minmax(0, auto); }
 .ops-list-item { display:grid; gap:4px; text-align:left; width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:9px; background:var(--surface); color:var(--text); cursor:pointer; }
 .ops-list-item:hover { background:var(--soft); }
 .ops-list-item[aria-current="true"] { border-color:var(--accent); background:var(--tint); }

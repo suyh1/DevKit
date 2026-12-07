@@ -221,7 +221,7 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
           {savedQueries.length > 0 && (
             <>
               <strong style={{ fontSize: 12, color: 'var(--muted)' }}>已收藏查询 ({savedQueries.length})</strong>
-              <div className="ops-list" style={{ maxHeight: 180 }}>
+              <div className="ops-list">
                 {savedQueries.map((q) => (
                   <div key={q.id} className="ops-list-item">
                     <div className="ops-list-item-head">

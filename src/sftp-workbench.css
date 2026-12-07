@@ -188,6 +188,21 @@
     display: none;
   }
 }
+:is(.lan-terminal-area:fullscreen, .lan-layout-expanded) .lan-file-session > .sftp-workbench {
+  flex: 1; min-height: 0; display: flex; flex-direction: column;
+}
+:is(.lan-terminal-area:fullscreen, .lan-layout-expanded) .lan-file-session .sftp-sites {
+  flex: 1 0 auto;
+}
+:is(.lan-terminal-area:fullscreen, .lan-layout-expanded) .lan-file-session .sftp-site {
+  display: flex; flex-direction: column;
+}
+:is(.lan-terminal-area:fullscreen, .lan-layout-expanded) .lan-file-session .sftp-entries {
+  flex: 1 1 0; min-height: 96px; height: auto;
+}
+:is(.lan-terminal-area:fullscreen, .lan-layout-expanded) .lan-file-session .sftp-queue {
+  flex: none;
+}
 @container (max-width:440px) {
   .sftp-sites {
     grid-template-columns: minmax(0, 1fr);

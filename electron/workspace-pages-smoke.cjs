@@ -35,6 +35,14 @@ module.exports = async function workspacePages(window, output) {
     };
     return { data: data[module] };
   });
+  window.webContents.ipc.handle('devkit:project-todos', () => ({ data: {
+    documents: fixtures().map(row => ({ id: row.id, name: row.name, body: '一项待办', published: false, revision: 1 })),
+  } }));
+  window.webContents.ipc.handle('devkit:file-shares', () => ({ data: {
+    revision: 1, shares: fixtures().slice(0, 40).map((row, index) => ({
+      id: row.id, name: row.name, port: 8780 + index, roots: [], links: [], running: false,
+    })),
+  } }));
   const active = '.workspace-stage > .workspace:not([hidden])';
   try {
     window.setMinimumSize(360, 580);
@@ -52,6 +60,18 @@ module.exports = async function workspacePages(window, output) {
         const button = row.matches('button') ? row : row.querySelector('button');
         button.focus(); button.click(); return button.textContent;
       })()`);
+      if (width === 390) {
+        await js(`document.querySelector('${active} .ops-split[data-detail-open=true] .ops-directory-back')?.click()`);
+        await paint();
+      }
+      const metrics = await js(`(() => {
+        const rows = document.querySelector('${selector}').closest('.ops-list');
+        return { room: rows.clientHeight, content: rows.scrollHeight, bottom: rows.getBoundingClientRect().bottom };
+      })()`);
+      if (total > 2) {
+        assert.ok(metrics.content > metrics.room, name + ' scrolls within the directory ' + width + ' ' + JSON.stringify(metrics));
+        assert.ok(metrics.bottom > 844 - 85, name + ' uses the remaining height at ' + width + ': ' + metrics.bottom);
+      } else assert.ok(metrics.room <= metrics.content + 1 && metrics.room < 300, name + ' short directory stays compact');
       for (const index of [0, total - 1]) {
         await pick(index);
         await paint();
@@ -119,6 +139,29 @@ module.exports = async function workspacePages(window, output) {
       }
       window.setContentSize(1340, 844); await paint();
     }
+    for (count of [2, 200]) {
+      for (const [name, selector] of [['待办清单', '.td-documents nav'], ['本机文件共享管理', '.file-share-list']]) {
+        await openWorkspace(name);
+        for (const width of [1340, 390]) {
+          await resizePage(width);
+          const metrics = await js(`(() => {
+            const list = document.querySelector('${active} ${selector}');
+            return { height: list.clientHeight, count: list.children.length, overflow: list.scrollHeight > list.clientHeight,
+              bottom: list.getBoundingClientRect().bottom };
+          })()`);
+          const todo = name === '待办清单';
+          assert.equal(metrics.count, todo ? count : Math.min(count, 40));
+          if (todo && width === 390) {
+            assert.equal(metrics.height, 0);
+            assert.ok(await js(`document.querySelector('${active} .td-document-picker select').checkVisibility()`));
+          } else {
+            assert.equal(metrics.overflow, count > 2, name + ' ' + width + ' ' + JSON.stringify(metrics));
+            if (count > 2 && width > 390) assert.ok(metrics.bottom > 760, name + ' uses available desktop height');
+          }
+        }
+      }
+    }
+    await resizePage(1340);
     // A late response from the first connection must not populate the last connection.
     await openWorkspace('数据库与缓存工作台');
     const rows = active + ' aside button.ops-list-item';
@@ -138,7 +181,7 @@ module.exports = async function workspacePages(window, output) {
     await fs.writeFile(path.join(output, 'workspace-pages.json'), JSON.stringify(report, null, 2));
     console.log(`Verified ${names.length} workspace pages at 1340 and 390 px.`);
   } finally {
-    window.webContents.ipc.removeHandler('devkit:ops');
+    for (const channel of ['devkit:ops', 'devkit:project-todos', 'devkit:file-shares']) window.webContents.ipc.removeHandler(channel);
     window.setMinimumSize(...minimum);
     window.setSize(...size);
   }

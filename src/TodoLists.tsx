@@ -3,6 +3,7 @@ import { TextInput } from './TextControl';
 import Skeleton from './Skeleton';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, Check, Code2, Download, FileText, Link2, ListPlus, ListTree, Plus, RefreshCw, Save, Settings2, Trash2, Upload, X } from 'lucide-react';
+import { measureDirectoryRoom } from './directory-room';
 import { useBeforeUnload, useConfirmation } from './Confirmation';
 import { readText, saveText } from './files';
 import { fileShareRequest, publishedShares, todoRequest } from './planning-share-api';
@@ -207,7 +208,7 @@ export default function TodoLists({ active, portal = false, canEdit = !portal, o
     {!documents && !error && <Skeleton kind="list" label="正在读取清单…" />}
     {error && <p className="td-alert" role="alert">{error}{dirty && <button type="button" onClick={() => void clearDraft()} disabled={busy}>载入主机版本</button>}</p>}
     {outdated && !error && <p className="td-alert" role="status">主机上的清单已变更。可先导出当前草稿，再载入主机版本。<button type="button" onClick={() => void clearDraft()} disabled={busy}>载入主机版本</button></p>}
-    {documents && <div className="td-shell">
+    {documents && <div ref={measureDirectoryRoom} className="td-shell">
       <aside className="td-documents" aria-label="清单文档">
         <header><h2>清单</h2></header>
         {documents.length > 0 && <label className="td-document-picker"><span className="sr-only">切换清单</span>

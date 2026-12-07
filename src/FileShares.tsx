@@ -1,6 +1,7 @@
 import { TextInput } from './TextControl';
 import Skeleton from './Skeleton';
 import SegmentedControl from './SegmentedControl';
+import { measureDirectoryRoom } from './directory-room';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Copy, File, Files, Folder, FolderOpen, Globe2, Pencil, Plus, RefreshCw, Search, Server, Trash2, X } from 'lucide-react';
 import { useConfirmation } from './Confirmation';
@@ -54,7 +55,7 @@ export function PublishedFileShares({ active }: { active: boolean }) {
     {shares && <>
       <div className="pl-share-summary"><FolderOpen size={16} aria-hidden="true" /><div><strong>{shares.length}</strong><span>项可访问共享</span></div>
         <span className="pl-state pl-summary-access" data-tone="doing"><i />只读下载</span></div>
-      <div className="pl-share-shell">
+      <div ref={measureDirectoryRoom} className="pl-share-shell">
         <section className="pl-surface pl-share-inventory">
           <header><h2>共享目录</h2><ShareSearch query={query} change={setQuery} /></header>
           {visible.length > 0 ? <ul className="pl-lines file-share-list">{visible.map(item => <li key={item.id}><button className="pl-share-row" type="button"
@@ -161,7 +162,7 @@ export default function FileShares({ active }: { active: boolean }) {
       <div className="pl-share-summary"><Server size={16} aria-hidden="true" />
         <div><strong>{running}</strong><span>运行中</span></div><div><strong>{published}</strong><span>已发布</span></div><div><strong>{shares.length}</strong><span>全部共享</span></div>
       </div>
-      <div className="pl-share-shell">
+      <div ref={measureDirectoryRoom} className="pl-share-shell">
         <section className="pl-surface pl-share-inventory">
           <header><h2>共享清单</h2><div className="pl-actions"><ShareSearch query={query} change={setQuery} />
             <SegmentedControl label="筛选共享状态" value={filter}

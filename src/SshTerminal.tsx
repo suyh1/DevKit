@@ -1,3 +1,4 @@
+import { SessionTools } from './SessionDock';
 import { useEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -97,7 +98,7 @@ export default function SshTerminal({ id, active, allowFiles, portal }: { id: st
   }, [feedback]);
   const [filesOpened, setFilesOpened] = useState(false);
   return <div className="lan-ssh-session">
-    <div className="lan-terminal-message"><span role="status">{message || feedback || <span className="lan-live-dot" title="已连接"><span className="sr-only">已连接</span></span>}</span>
+    <SessionTools><div className="lan-terminal-message"><span role="status">{message || feedback || <span className="lan-live-dot" title="已连接"><span className="sr-only">已连接</span></span>}</span>
       {message && message !== '正在连接…' && <button type="button" className="text-button" onClick={() => { setFeedback(''); setSelection(false); setMessage('正在连接…'); setGeneration(value => value + 1); setRunning(true); }}>重新连接</button>}
       {running && (connectionId || message === '正在连接…') && <button type="button" className="text-button" onClick={() => {
         setRunning(false); setConnectionId(''); setSelection(false); setMessage('会话已断开');
@@ -112,7 +113,7 @@ export default function SshTerminal({ id, active, allowFiles, portal }: { id: st
       }}>粘贴</button>
       <button type="button" className="text-button" onClick={() => { controls.current?.clear(); controls.current?.focus(); }}>清空显示</button>
       {allowFiles && <button type="button" className="text-button" aria-pressed={filesOpen} disabled={!connectionId} onClick={() => { setFilesOpened(true); setFilesOpen(value => !value); }}>SFTP 文件</button>}
-    </div>
+    </div></SessionTools>
     <div className="lan-terminal-content">
       <div className="lan-xterm" ref={container} />
     </div>

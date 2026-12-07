@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { measureDirectoryRoom } from './directory-room';
+import { useCallback, useRef, useState } from 'react';
 
 // Keep both panes mounted so returning to a long directory preserves its filter and scroll.
 export function useDirectoryDetail(label: string) {
@@ -6,6 +7,10 @@ export function useDirectoryDetail(label: string) {
   const opener = useRef<HTMLElement | null>(null);
   const rowIndex = useRef(0);
   const root = useRef<HTMLDivElement>(null);
+  const measureSplit = useCallback((node: HTMLDivElement | null) => {
+    root.current = node;
+    return measureDirectoryRoom(node);
+  }, []);
   const back = useRef<HTMLButtonElement>(null);
 
   function open(source: HTMLElement) {
@@ -29,7 +34,7 @@ export function useDirectoryDetail(label: string) {
   }
 
   return {
-    split: { ref: root, 'data-detail-open': showDetail },
+    split: { ref: measureSplit, 'data-detail-open': showDetail },
     open,
     back: <button ref={back} type="button" className="secondary-button ops-directory-back"
       onClick={returnToList}>返回{label}</button>,

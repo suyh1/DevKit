@@ -327,9 +327,11 @@
 .host-directory-list button:is(:hover,:focus-visible) { background:var(--tint); }
 .host-directory footer { display:flex; align-items:center; gap:8px; justify-content:flex-end; }
 .lan-connections .lan-host-list { padding-inline: 2px; }
-.lan-layout:not(.lan-layout-list) .lan-host-list { max-height: min(42dvh, 360px); overflow-y: auto; overscroll-behavior: contain; }
+.lan-connections { display: flex; flex-direction: column; max-height: var(--directory-room, 80dvh); }
+.lan-connections > :not(.lan-host-list) { flex: none; }
+.lan-host-list { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
 @media (max-width: 760px) {
-  .lan-layout:not(.lan-layout-list) .lan-host-list { max-height: min(30dvh, 240px); overscroll-behavior-y: auto; }
+  .lan-layout:has([role=tabpanel]) .lan-host-list { max-height: min(30dvh, 240px); overscroll-behavior-y: auto; }
 }
 
 .lan-host-actions { flex-wrap: wrap; justify-content: flex-end; }
@@ -371,12 +373,52 @@
 .lan-session-clipboard > div { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; max-height: 28dvh; overflow: auto; padding-block: 5px; }
 .lan-session-clipboard label { display: grid; flex: 1 1 145px; gap: 3px; }
 .lan-session-clipboard textarea { min-width: 0; width: 100%; resize: vertical; }
-.lan-rdp-view:fullscreen, .lan-rdp-view.lan-rdp-maximized { padding: 8px; display: flex; flex-direction: column; background: var(--surface); }
+.lan-rdp-view:fullscreen, .lan-rdp-view.lan-rdp-maximized { padding: 0; display: flex; flex-direction: column; background: var(--surface); }
 .lan-rdp-view.lan-rdp-maximized { position: fixed; inset: 0; z-index: 2; }
-.lan-rdp-view:is(:fullscreen,.lan-rdp-maximized) .lan-rdp-viewport { flex: 1; min-height: 0; }
+.lan-rdp-view:is(:fullscreen,.lan-rdp-maximized) .lan-rdp-viewport { flex: 1; min-height: 0; border-radius: 0; }
 
 .pc-dialog.lan-rdp-active:has(.lan-rdp-maximized) { inset: 0; margin: 0; padding: 0; width: 100vw; max-width: none; height: 100dvh; max-height: none; transform: none; border-radius: 0; }
 .pc-dialog:has(.lan-rdp-maximized) > header { display: none; }
+
+.lan-session-dock[data-floating=true] {
+  position: absolute; inset-block-start: 0; inset-inline-start: 50%; translate: -50% 0;
+  z-index: 8; width: min(760px, calc(100% - 12px));
+  display: grid; justify-items: center; pointer-events: none;
+}
+.lan-dock-handle {
+  width: 88px; height: 16px; display: grid; place-items: center; pointer-events: auto;
+  border: 0; border-radius: 0 0 10px 10px; background: var(--surface); color: var(--muted);
+  box-shadow: 0 1px 5px #0004; cursor: pointer; z-index: 1;
+}
+.lan-dock-handle span { width: 32px; height: 3px; border-radius: 2px; background: currentColor; }
+.lan-session-dock[data-floating=true] .lan-dock-panel {
+  width: 100%; max-width: 100%; height: auto; min-height: 0; max-height: calc(85dvh - 16px);
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; overflow: auto;
+  padding: 6px; margin: 0; border-radius: 12px; background: var(--surface); color: var(--text);
+  box-shadow: 0 8px 28px #0003; opacity: 0; transform: translateY(-12px);
+  visibility: hidden; transition: transform 170ms ease-out, opacity 140ms ease-out, visibility 0s 170ms;
+}
+.lan-session-dock[data-floating=true][data-open=true] .lan-dock-panel {
+  pointer-events: auto; visibility: visible; opacity: 1; transform: none; transition-delay: 0s;
+}
+.lan-dock-panel.floating-navbar .lan-session-controls { padding: 2px 4px 5px; }
+.lan-dock-panel.floating-navbar .lan-terminal-tabs { border-radius: 7px; padding: 3px; }
+.lan-dock-panel.floating-navbar .lan-terminal-message,
+.lan-dock-panel.floating-navbar .lan-rdp-toolbar { padding: 4px; gap: 6px; }
+.lan-dock-panel.floating-navbar .lan-terminal-message > [role=status] { margin-inline-end: auto; }
+.lan-dock-tools { min-width: 0; }
+@media (min-width: 620px) {
+  .lan-session-dock[data-floating=true] .lan-dock-panel:has(.lan-terminal-tabs) {
+    grid-template-columns: auto minmax(0, 1fr); align-items: center;
+  }
+  .lan-dock-panel.floating-navbar .lan-session-controls { padding: 0 4px; border: 0; }
+  .lan-dock-tools { grid-column: 1 / -1; border-top: 1px solid var(--line); }
+}
+.lan-terminal-area:fullscreen .lan-xterm { padding: 0; }
+@media (pointer: coarse) { .lan-dock-handle { height: 26px; } }
+@media (prefers-reduced-motion: reduce) {
+  .lan-session-dock[data-floating=true] .lan-dock-panel { transition: none; }
+}
 
 @media (max-width: 520px) {
   .lan-platform .segmented-control { display: flex; flex-wrap: wrap; min-width: 0; }

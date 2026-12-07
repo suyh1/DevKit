@@ -1,3 +1,5 @@
+import { measureDirectoryRoom } from './directory-room';
+import { SessionDock, SessionToolTarget } from './SessionDock';
 import { createPortal } from 'react-dom';
 import { ToastStack, type Notice, type NoticeKind, type Notify } from './ToastStack';
 import SessionProtocolFields, { SerialAddress } from './SessionProtocolFields';
@@ -340,6 +342,7 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
       else feedback(`此主机没有向当前访客提供${titles[module]}实例列表。`);
     });
   }
+  const [toolTarget, setToolTarget] = useState<HTMLDivElement | null>(null);
   const [expanded, setExpanded] = useState(false), [fullscreen, setFullscreen] = useState(false);
   useEffect(() => {
     const update = () => setFullscreen(!!document.fullscreenElement && document.fullscreenElement === terminalArea.current);
@@ -419,7 +422,7 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
       {allowed('edit') && <><button className="secondary-button" disabled={busy} onClick={() => setImporting(true)}><Upload size={15} />导入主机</button>
       <button className="run-button" disabled={busy || !loaded} onClick={() => { setError(''); setSeed(undefined); setEditing('new'); }}><Plus size={16} />添加主机</button></>}
     </div>}</header>
-    {!available ? <p className="lan-note">局域网主机暂不可用。</p> : <div className={`lan-layout${expanded && tabs.length ? ' lan-layout-expanded' : ''}${showSessions ? '' : ' lan-layout-list'}`}>
+    {!available ? <p className="lan-note">局域网主机暂不可用。</p> : <div ref={measureDirectoryRoom} className={`lan-layout${expanded && tabs.length ? ' lan-layout-expanded' : ''}${showSessions ? '' : ' lan-layout-list'}`}>
       <aside ref={connections} className="lan-connections" aria-label="保存的主机连接">
         <div className="lan-directory-heading"><h2>保存的连接</h2><span aria-label={`${hosts.length} 个连接`}>{hosts.length}</span></div>
         <label className="lan-search"><Search size={16} /><TextInput embedded aria-label="搜索主机" placeholder="搜索连接" title="按名称、协议、地址或标签搜索" value={query} onChange={event => { setMenu(null); setQuery(event.target.value); }} /></label>
@@ -511,28 +514,33 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
         </li>; })}</Fragment>)}</ul>
       </aside>
       {showSessions && <section ref={terminalArea} className="lan-terminal-area" aria-label="远程会话">
-        {!!tabs.length && <div className="lan-session-controls">
-          <button className="text-button" onClick={() => returnToList(tabs.find(item => item.id === selected)?.host.id)}>返回主机列表</button>
-          {!fullscreen && <button className="text-button" aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? <Minimize size={14} /> : <Maximize size={14} />}{expanded ? '还原布局' : '展开工作区'}</button>}
-          {document.fullscreenEnabled && <button className="secondary-button" onClick={() => {
-            void (document.fullscreenElement === terminalArea.current ? document.exitFullscreen() : terminalArea.current?.requestFullscreen())?.catch(() => { setExpanded(true); setNotice('已展开工作区。'); });
-          }}>{fullscreen ? '退出全屏' : '会话全屏'}</button>}
-        </div>}
-        {!!tabs.length ? <div role="tablist" onKeyDown={navigateTabList} aria-label="远程会话标签" className="lan-terminal-tabs">
-          {tabs.map(tab => <div key={tab.id} className={selected === tab.id ? 'selected' : ''}>
-            <button type="button" role="tab" aria-selected={selected === tab.id} tabIndex={selected === tab.id ? 0 : -1}
-              aria-controls={`lan-tab-${tab.id}`} onClick={() => setSelected(tab.id)}>
-              <strong>{protocolName[tab.host.mode]}</strong><span title={tab.host.name}>{tab.host.name}</span><small>{endpoint(tab.host)}</small>
-            </button>
-            <button type="button" className="icon-button" aria-label={`关闭 ${tab.host.name} 的会话`} onClick={() => closeTab(tab.id)}><X size={14} /></button>
-          </div>)}
-        </div> : <div className="lan-terminal-empty"><Monitor size={24} aria-hidden="true" /><div><h2>远程会话</h2><p>选择主机后可从行末菜单连接，也可在桌面双击主机。</p></div></div>}
+        {!!tabs.length ? <SessionDock full={fullscreen}>
+          <div className="lan-session-controls">
+            <button className="text-button" onClick={() => returnToList(tabs.find(item => item.id === selected)?.host.id)}>返回主机列表</button>
+            {!fullscreen && <button className="text-button" aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? <Minimize size={14} /> : <Maximize size={14} />}{expanded ? '还原布局' : '展开工作区'}</button>}
+            {document.fullscreenEnabled && <button className="secondary-button" onClick={() => {
+              void (document.fullscreenElement === terminalArea.current ? document.exitFullscreen() : terminalArea.current?.requestFullscreen())?.catch(() => { setExpanded(true); setNotice('已展开工作区。'); });
+            }}>{fullscreen ? '退出全屏' : '会话全屏'}</button>}
+          </div>
+          <div role="tablist" onKeyDown={navigateTabList} aria-label="远程会话标签" className="lan-terminal-tabs">
+            {tabs.map(tab => <div key={tab.id} className={selected === tab.id ? 'selected' : ''}>
+              <button type="button" role="tab" aria-selected={selected === tab.id} tabIndex={selected === tab.id ? 0 : -1}
+                aria-controls={`lan-tab-${tab.id}`} onClick={() => setSelected(tab.id)}>
+                <strong>{protocolName[tab.host.mode]}</strong><span title={tab.host.name}>{tab.host.name}</span><small>{endpoint(tab.host)}</small>
+              </button>
+              <button type="button" className="icon-button" aria-label={`关闭 ${tab.host.name} 的会话`} onClick={() => closeTab(tab.id)}><X size={14} /></button>
+            </div>)}
+          </div>
+          {fullscreen && <div ref={setToolTarget} className="lan-dock-tools" />}
+        </SessionDock> : <div className="lan-terminal-empty"><Monitor size={24} aria-hidden="true" /><div><h2>远程会话</h2><p>选择主机后可从行末菜单连接，也可在桌面双击主机。</p></div></div>}
         {tabs.map(tab => <div key={tab.id} id={`lan-tab-${tab.id}`} role="tabpanel" aria-label={tab.host.name} hidden={selected !== tab.id}>
-          <Suspense fallback={<Skeleton kind="editor" label="正在加载会话…" />}>
-            {tab.host.mode === 'vnc' && allowed('rdp') && <VncSession id={tab.host.id} portal={portal} onHostsChanged={setHosts} />}
-            {['ftp','sftp'].includes(tab.host.mode) && allowed('files') && <SftpSession label={protocolName[tab.host.mode]} id={tab.host.id} portal={portal} />}
-            {['ssh','telnet','serial'].includes(tab.host.mode) && allowed('terminal') && <SshTerminal id={tab.host.id} active={active && selected === tab.id} allowFiles={tab.host.mode === 'ssh' && allowed('files')} portal={portal} />}
-          </Suspense>
+          <SessionToolTarget.Provider value={fullscreen && selected === tab.id ? toolTarget : null}>
+            <Suspense fallback={<Skeleton kind="editor" label="正在加载会话…" />}>
+              {tab.host.mode === 'vnc' && allowed('rdp') && <VncSession id={tab.host.id} portal={portal} onHostsChanged={setHosts} />}
+              {['ftp','sftp'].includes(tab.host.mode) && allowed('files') && <SftpSession label={protocolName[tab.host.mode]} id={tab.host.id} portal={portal} />}
+              {['ssh','telnet','serial'].includes(tab.host.mode) && allowed('terminal') && <SshTerminal id={tab.host.id} active={active && selected === tab.id} allowFiles={tab.host.mode === 'ssh' && allowed('files')} portal={portal} />}
+            </Suspense>
+          </SessionToolTarget.Provider>
         </div>)}
       </section>}
     </div>}
