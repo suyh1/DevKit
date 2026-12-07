@@ -170,6 +170,7 @@ module.exports = async function navigationSmoke(window, output) {
   assert.ok(await js('document.activeElement.matches(\'.category-tool[aria-current="page"]\')'), 'Reopening from a directory row returns to that row');
   async function checkPinnedReturn(name, narrow = false) {
     const tile = `#shared-sidebar-panel .shared-pinned-tile[title^="${name} ·"]`;
+    assert.equal(await js('document.querySelector(".shared-pinned-grid button:not(.shared-pinned-tile)")'), null);
     await js(`document.querySelector(${JSON.stringify(tile)}).click()`);
     await wait(`!document.querySelector('${sharedPanel}')`);
     if (narrow) {
@@ -280,12 +281,14 @@ module.exports = async function navigationSmoke(window, output) {
   await click(topMenu + ' button[value=custom]');
   const defaultOrder = await js(listOrder(topMenu));
   assert.equal(new Set(defaultOrder).size, 23);
-  await focus(topMenu + ' .shared-sort-action');
+  assert.equal(await js(`document.querySelector('${topMenu} .shared-pinned-grid button:not(.shared-pinned-tile)')`), null);
+  await focus(topMenu + ' .shared-section-action');
   await key('Enter');
   await wait(dialogOpen);
   await settle();
 
   const first = defaultOrder[0], last = defaultOrder.at(-1);
+  await click(orderDialog + ' [aria-label="取消置顶项目中心"]');
   const target = await center(handle(defaultOrder[4]));
   await startDrag(await center(handle(first)));
   mouse('mouseMove', target);
@@ -324,6 +327,7 @@ module.exports = async function navigationSmoke(window, output) {
   await click(sharedTrigger);
   await wait(`!!document.querySelector('${sharedPanel}:popover-open')`);
   assert.deepEqual(await js(listOrder(sharedPanel)), updatedOrder);
+  assert.equal(await js(`document.querySelector('${sharedPanel} .shared-pinned-tile[title^="项目中心 ·"]')`), null);
 
   const reloaded = new Promise(resolve => window.webContents.once('did-finish-load', resolve));
   window.webContents.reload();

@@ -40,7 +40,6 @@
 .shared-section-action:hover { background:color-mix(in srgb, var(--accent) 12%, transparent); color:var(--accent); }
 
 .shared-pinned-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px; }
-.shared-pinned-tile-wrap { position:relative; min-width:0; }
 .shared-pinned-tile { display:flex; align-items:center; gap:8px; width:100%; min-width:0; padding:7px 9px; border:1px solid color-mix(in srgb, var(--line) 85%, transparent); border-radius:10px; background:var(--surface); color:var(--text); text-align:left; cursor:pointer; transition:border-color 140ms, background-color 140ms, box-shadow 140ms, transform 120ms; }
 .shared-pinned-tile:hover { border-color:color-mix(in srgb, var(--accent) 42%, var(--line)); background:var(--surface-raised, var(--surface)); box-shadow:0 2px 8px color-mix(in srgb, var(--text) 6%, transparent); }
 .shared-pinned-tile.active,
@@ -50,9 +49,6 @@
 .shared-pinned-copy { flex:1; min-width:0; display:grid; gap:1px; }
 .shared-pinned-copy strong { display:block; font-size:12.5px; font-weight:600; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .shared-pinned-copy small { display:block; font-size:10.5px; color:var(--muted); line-height:1.25; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.shared-pinned-unpin { position:absolute; top:4px; right:4px; width:20px; height:20px; display:grid; place-items:center; border:0; border-radius:6px; background:color-mix(in srgb, var(--surface) 88%, transparent); color:var(--muted); opacity:0; transition:opacity 120ms, background-color 120ms, color 120ms; cursor:pointer; }
-.shared-pinned-tile-wrap:is(:hover, :has(:focus-visible)) .shared-pinned-unpin { opacity:1; }
-.shared-pinned-unpin:hover { background:var(--soft); color:var(--text); }
 .shared-pinned-empty { margin:0; padding:8px 6px; border:1px dashed color-mix(in srgb, var(--accent) 28%, var(--line)); border-radius:8px; font-size:11.5px; color:var(--muted); text-align:center; line-height:1.5; }
 
 /* ── Recent Strip (Secondary Lightweight Row) ─────────────────────────────── */
@@ -146,14 +142,11 @@
 :root[data-theme=dark] .portal-pinned-section { background:color-mix(in srgb, var(--tint) 24%, var(--surface)); border-color:color-mix(in srgb, var(--accent) 32%, var(--line)); }
 .portal-pinned-list { display:grid; gap:4px; }
 .portal-drawer .portal-pinned-list { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px; }
-.portal-pinned-row { position:relative; display:flex; align-items:center; min-width:0; }
 .portal-pinned-btn { display:flex; align-items:center; gap:8px; width:100%; min-width:0; padding:7px 9px; border:1px solid color-mix(in srgb, var(--line) 85%, transparent); border-radius:9px; background:var(--surface); color:var(--text); text-align:left; font-size:12.5px; font-weight:550; cursor:pointer; transition:border-color 140ms, background-color 140ms, box-shadow 140ms, color 140ms; }
 .portal-pinned-btn > .portal-pinned-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .portal-pinned-btn:hover { border-color:color-mix(in srgb, var(--accent) 42%, var(--line)); background:var(--surface-raised, var(--surface)); }
 .portal-pinned-btn[aria-current=page] { border-color:var(--accent); background:color-mix(in srgb, var(--tint) 72%, var(--surface)); color:var(--accent); font-weight:600; box-shadow:0 2px 8px color-mix(in srgb, var(--accent) 16%, transparent); }
 .portal-pinned-btn[aria-current=page] .shared-pinned-icon { background:var(--accent); color:var(--accent-ink, #fff); }
-.portal-pinned-row:is(:hover, :has(:focus-visible)) .portal-pinned-btn { padding-right:28px; }
-.portal-pinned-row .shared-pinned-unpin { top:50%; transform:translateY(-50%); right:5px; }
 
 .portal-nav-group { display:grid; gap:2px; margin-bottom:4px; }
 .portal-nav-group > summary { display:flex; align-items:center; justify-content:space-between; list-style:none; cursor:pointer; padding:6px 8px; border-radius:8px; font-size:11.5px; font-weight:600; color:var(--muted); user-select:none; transition:background-color 130ms, color 130ms; }

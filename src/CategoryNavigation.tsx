@@ -295,17 +295,12 @@ export default function CategoryNavigation({
                     {pinnedList.map(item => {
                       const { Icon } = workspaceModuleNav[item.id];
                       const group = sharedGroupFor(item.id);
-                      return <div key={item.id} className="shared-pinned-tile-wrap">
-                        <button className={`shared-pinned-tile ${item.id === page ? 'active' : ''}`}
-                          aria-current={item.id === page ? 'page' : undefined} title={`${item.name} · ${group.name}`}
-                          onClick={() => chooseShared(item.id)}>
-                          <span className="shared-pinned-icon"><Icon size={15} /></span>
-                          <span className="shared-pinned-copy"><strong>{item.name}</strong><small>{group.name}</small></span>
-                        </button>
-                        {onTogglePinShared && <button type="button" tabIndex={-1} className="shared-pinned-unpin"
-                          title={`取消置顶${item.name}`} aria-label={`取消置顶${item.name}`}
-                          onClick={() => onTogglePinShared(item.id)}><X size={12} /></button>}
-                      </div>;
+                      return <button key={item.id} className={`shared-pinned-tile ${item.id === page ? 'active' : ''}`}
+                        aria-current={item.id === page ? 'page' : undefined} title={`${item.name} · ${group.name}`}
+                        onClick={() => chooseShared(item.id)}>
+                        <span className="shared-pinned-icon"><Icon size={15} /></span>
+                        <span className="shared-pinned-copy"><strong>{item.name}</strong><small>{group.name}</small></span>
+                      </button>;
                     })}
                   </div>
                 ) : (

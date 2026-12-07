@@ -834,14 +834,10 @@ function PortalNavigation({ modules, page, navigate, pinned, recent, view, onVie
           <div className="portal-pinned-list">
             {pinnedItems.map(item => {
               const { Icon } = workspaceModuleNav[item.id];
-              return <div key={item.id} className="portal-pinned-row">
-                <button className="portal-pinned-btn" aria-current={page === item.id ? 'page' : undefined} title={item.name} onClick={() => navigate(item.id)}>
-                  <span className="shared-pinned-icon"><Icon size={14} /></span>
-                  <span className="portal-pinned-name">{item.name}</span>
-                </button>
-                <button type="button" tabIndex={-1} className="shared-pinned-unpin" title={`取消置顶${item.name}`}
-                  aria-label={`取消置顶${item.name}`} onClick={() => onTogglePin(item.id)}><X size={11} /></button>
-              </div>;
+              return <button key={item.id} className="portal-pinned-btn" aria-current={page === item.id ? 'page' : undefined} title={item.name} onClick={() => navigate(item.id)}>
+                <span className="shared-pinned-icon"><Icon size={14} /></span>
+                <span className="portal-pinned-name">{item.name}</span>
+              </button>;
             })}
           </div>
         ) : (

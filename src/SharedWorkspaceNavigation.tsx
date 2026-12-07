@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { LayoutGrid, ChevronDown, ChevronRight, ListOrdered, Pin, Search, Clock3, X } from 'lucide-react';
+import { LayoutGrid, ChevronDown, ChevronRight, ListOrdered, Pin, Search, Clock3 } from 'lucide-react';
 import { defaultPinnedSharedModules, sharedGroupFor, sharedModuleGroups } from './catalog';
 import type { WorkspaceModule, WorkspaceModuleId } from './catalog';
 import SegmentedControl from './SegmentedControl';
@@ -148,16 +148,11 @@ export default function SharedWorkspaceNavigation({
                 {pinnedModules.map(item => {
                   const { Icon } = workspaceModuleNav[item.id];
                   const group = sharedGroupFor(item.id);
-                  return <div key={item.id} className="shared-pinned-tile-wrap">
-                    <button role="menuitem" className={`shared-pinned-tile ${page === item.id ? 'active' : ''}`}
-                      aria-current={page === item.id ? 'page' : undefined} onClick={() => { close(true); onChoose(item.id); }}>
-                      <span className="shared-pinned-icon"><Icon size={15} /></span>
-                      <span className="shared-pinned-copy"><strong>{item.name}</strong><small>{group.name}</small></span>
-                    </button>
-                    {onTogglePin && <button type="button" tabIndex={-1} className="shared-pinned-unpin"
-                      title={`取消置顶${item.name}`} aria-label={`取消置顶${item.name}`}
-                      onClick={() => onTogglePin(item.id)}><X size={12} /></button>}
-                  </div>;
+                  return <button key={item.id} role="menuitem" className={`shared-pinned-tile ${page === item.id ? 'active' : ''}`}
+                    aria-current={page === item.id ? 'page' : undefined} onClick={() => { close(true); onChoose(item.id); }}>
+                    <span className="shared-pinned-icon"><Icon size={15} /></span>
+                    <span className="shared-pinned-copy"><strong>{item.name}</strong><small>{group.name}</small></span>
+                  </button>;
                 })}
               </div>
             ) : (

@@ -109,6 +109,7 @@ module.exports = async function sharedFlows(desktop, output) {
           const nav = narrow ? '.portal-drawer[open]' : '.portal-sidebar';
           const icons = '[...document.querySelectorAll(' + JSON.stringify(nav + ' .portal-pinned-btn .shared-pinned-icon') + ')]';
           await wait(win,icons + '.some(icon=>icon.checkVisibility())');
+          assert.equal(await js(`document.querySelector('${nav} .portal-pinned-list button:not(.portal-pinned-btn)')`), null);
           assert.ok(await js(icons + '.every(icon=>Math.abs(icon.clientWidth-icon.clientHeight)<=1)'), 'pinned icon width ' + width);
           if (narrow) await js('document.querySelector(\'.portal-drawer[open] [aria-label="关闭共享导航"]\').click()');
           for (const id of Object.keys(services)) {
