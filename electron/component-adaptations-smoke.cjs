@@ -14,6 +14,13 @@ module.exports = async function componentAdaptations(window) {
   const before = await count();
   await js('document.querySelector(\'button[aria-label="新建JSON 格式化任务"]\').click()');
   await wait(`document.querySelectorAll('${tabs}').length === ${before + 1}`);
+  const toolTab = await js("document.querySelector('.task-tab.selected [role=tab]').id");
+  await js("location.hash = '#projects'");
+  await wait("document.querySelector('#tab-projects')?.getAttribute('aria-selected') === 'true'");
+  await js(`document.getElementById(${JSON.stringify(toolTab)}).click()`);
+  await wait(`document.getElementById(${JSON.stringify(toolTab)}).getAttribute('aria-selected') === 'true'`);
+  await js("document.querySelector('#tab-projects').parentElement.querySelector('.tab-close').click()");
+  await wait("!document.getElementById('tab-projects')");
   for (let index = 0; index < 2; index++) {
     await js("document.querySelector('.task-create > button').click()");
     await wait(

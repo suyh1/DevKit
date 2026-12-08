@@ -1,6 +1,7 @@
 .workspace-portal { width:100%; max-width:1680px; height:100dvh; margin:0 auto; padding:0 24px; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); column-gap:22px; min-width:0; background:var(--bg); }
 .workspace-portal.portal-authenticated { grid-template-columns:clamp(218px,18vw,252px) minmax(0,1fr); }
-.portal-bar { grid-column:1 / -1; }
+.portal-heading { grid-column:1 / -1; min-width:0; }
+.portal-tab-strip { min-width:0; margin-top:4px; }
 .portal-content { min-width:0; }
 .portal-sidebar { grid-row:2; grid-column:1; display:grid; grid-template-rows:auto minmax(0,1fr) auto; padding:clamp(10px,2vh,18px) 8px 12px 0; border-right:1px solid var(--line); min-height:0; min-width:0; }
 .portal-sidebar>.portal-navigation { min-height:0; overflow-y:auto; overscroll-behavior-y:contain; scrollbar-gutter:stable; padding:5px 8px 6px 4px; scroll-padding-block:5px; margin-left:-4px; }

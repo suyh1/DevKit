@@ -229,6 +229,14 @@ app
         await wait("!document.querySelector('.portal-appearance').open");
         if (process.argv.includes('--select-only')) return;
       }
+      await button('HTTP 调试', '.portal-navigation button');
+      await wait("document.querySelector('#tab-http')?.getAttribute('aria-selected') === 'true'");
+      await selector('#tab-projects');
+      await button('HTTP 调试', '.portal-navigation button');
+      assert.equal(await js("document.querySelectorAll('.portal-tab-strip [role=tab]').length"), 2);
+      await selector('#tab-http');
+      key('Delete');
+      await wait("location.hash === '#projects' && !document.querySelector('.portal-tab-strip')");
       {
         const [width, height] = window.getContentSize();
         const list = "document.querySelector('.portal-sidebar .portal-navigation')";
@@ -242,10 +250,6 @@ app
         await wait(`${list}.scrollHeight === ${list}.clientHeight`);
         const rowWidth = () => js(`${list}.firstElementChild.getBoundingClientRect().width`);
         const fullHeightWidth = await rowWidth();
-        const pinBar = "document.querySelector('.portal-pinned-bar')";
-        const pinNames = () => js(`[...${pinBar}.querySelectorAll('button[title]')].map(b => b.title).sort()`);
-        const widePins = await pinNames();
-        assert.ok(widePins.length > 1);
         window.setContentSize(width, 280);
         await wait(`${list}.clientHeight > 0 && ${list}.scrollHeight > ${list}.clientHeight`);
         assert.equal(await rowWidth(), fullHeightWidth, 'A scrollbar must not narrow the module buttons');
@@ -262,15 +266,6 @@ app
         await wait(`innerWidth > 780 && innerWidth < 840 && ${list}.clientWidth > 0`);
         assert.ok(await rowWidth() < fullHeightWidth, 'The navigation gives space back to the page on a narrow desktop');
         assert.ok(await js(`${list}.scrollWidth === ${list}.clientWidth && document.documentElement.scrollWidth <= innerWidth`));
-        assert.deepEqual(await pinNames(), widePins, 'Every pinned destination remains available');
-        assert.ok(await js(`(() => {
-          const nav = ${pinBar}, bounds = nav.getBoundingClientRect();
-          const buttons = [...nav.querySelectorAll('button.portal-pin-chip')];
-          return bounds.width > 0 && buttons.length > 0 && buttons.every(button => {
-            const r = button.getBoundingClientRect();
-            return r.left >= bounds.left - 0.5 && r.right <= bounds.right + 0.5;
-          });
-        })()`), 'Narrow desktop shows whole shortcuts or the More button');
         window.setContentSize(width, height);
         await wait(`${list}.firstElementChild.getBoundingClientRect().width === ${fullHeightWidth} && ${list}.scrollHeight === ${list}.clientHeight`);
         console.log('Portal navigation button width with and without a scrollbar:', fullHeightWidth);

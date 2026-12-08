@@ -35,6 +35,12 @@
 .task-strip { display:flex; flex-shrink:0; align-items:center; min-height:42px; padding:0 12px; gap:7px; background:var(--soft); border-bottom:1px solid var(--line); }
 .home-tab { display:grid; place-items:center; width:34px; height:30px; border-radius:6px; background:transparent; color:var(--muted); flex-shrink:0; }
 .home-tab.selected { background:var(--surface); color:var(--accent); border:1px solid var(--line); }
+.workspace-tabs-group { display:flex; align-items:center; flex:1; min-width:0; }
+.open-tabs-menu { flex:none; }
+.open-tabs-menu .action-popover { width:max-content; max-width:min(28rem,calc(100vw - 12px)); max-height:min(65dvh,28rem); overflow:auto; }
+.open-tabs-menu .action-popover button { display:flex; align-items:center; gap:8px; white-space:normal; overflow-wrap:anywhere; }
+.open-tabs-menu .action-popover svg { flex:none; }
+.open-tabs-menu button[aria-current=page] { color:var(--accent); background:var(--tint); }
 .task-tabs { display:flex; align-items:stretch; flex:1; min-width:0; overflow:auto; gap:3px; padding-top:5px; }
 .task-tab { display:flex; align-items:center; border:1px solid transparent; border-bottom:0; border-radius:7px 7px 0 0; min-width:140px; max-width:230px; flex-shrink:0; color:var(--muted); }
 .task-tab.selected { background:var(--surface); border-color:color-mix(in srgb, var(--accent) 24%, var(--line)); color:var(--text); box-shadow:0 -1px 4px color-mix(in srgb, var(--text) 4%, transparent); }
