@@ -157,7 +157,7 @@ module.exports = async function httpSmoke(window, output) {
     const query = new URL(requests[0].url, base).searchParams;
     assert.deepEqual(query.getAll('tag'), ['a']);
     assert.equal(query.get('中文'), 'a+b & c');
-    assert.ok(await js('document.querySelector(".http-response .cm-content").textContent.includes("9007199254740993")'));
+    assert.ok(await js('document.querySelector(".http-response .json-data-scroll").textContent.includes("9007199254740993")'));
     await click('原始正文');
     await click('格式化');
     await click('响应头');

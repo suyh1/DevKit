@@ -1,12 +1,12 @@
 export type JsonNode = { raw: string; start: number; end: number; kind: 'object' | 'array' | 'value'; children: { key: string; node: JsonNode }[] };
 
-export function jsonTree(text: string, limits = { length: 300_000, nodes: 8000 }): JsonNode {
+export function jsonTree(text: string, limits: { length: number; nodes: number; depth?: number } = { length: 300_000, nodes: 8000 }): JsonNode {
   if (text.length > limits.length) throw new Error(`结构化处理支持 ${limits.length.toLocaleString('en-US')} 字符以内的内容，请缩小输入。`);
   JSON.parse(text);
   const tokens = [...text.matchAll(/"(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null|[{}\[\]:,]/g)];
   let position = 0, budget = limits.nodes;
   function parse(depth: number): JsonNode {
-    if (--budget < 0 || depth > 100) throw new Error('结构化预览节点过多，请使用源码视图。');
+    if (--budget < 0 || depth > (limits.depth ?? 100)) throw new Error('结构化预览节点过多，请使用源码视图。');
     const first = tokens[position++];
     const start = first.index!;
     const opening = first[0];

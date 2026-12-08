@@ -1,3 +1,5 @@
+import { jsonTree, type JsonNode } from '../result-model';
+import { formatJson } from '../json-format';
 import { parseCsv } from '../practical';
 export type Opt = Record<string, string>;
 export function csv(rows: unknown[][]) {
@@ -152,33 +154,62 @@ function readPath(obj: unknown, keys: string[]): unknown {
 export function selectField(record: unknown, path: string) {
   return readPath(record, parts(path));
 }
+export function parseMappingInput(input: string) {
+  // Mapping consumes the full document; field-tree display limits apply to the resulting preview.
+  return jsonTree(input, { length: input.length, nodes: input.length, depth: Infinity });
+}
+
+// The mapping preview and transformation both select the original JSON tokens.
+export function selectFieldText(record: JsonNode, path: string): string {
+  const keys = parts(path);
+  function select(node: JsonNode, index: number): string {
+    if (index === keys.length) return node.raw;
+    const part = keys[index], name = part.replace(/\[\]$/, '');
+    // JSON.parse resolves duplicate property names to the last occurrence.
+    let child: JsonNode | undefined;
+    for (let i = node.children.length - 1; i >= 0; i--) {
+      if (node.children[i].key === name) { child = node.children[i].node; break; }
+    }
+    if (!child) {
+      if (node.kind === 'array' && name === 'length' && index + 1 === keys.length && part === name) return String(node.children.length);
+      throw Error('缺少字段：' + name);
+    }
+    if (!part.endsWith('[]')) return select(child, index + 1);
+    if (child.kind !== 'array') throw Error(name + ' 应为数组');
+    return '[' + child.children.map(item => select(item.node, index + 1)).join(',') + ']';
+  }
+  return select(record, 0);
+}
+
 export function jsonMap(input: string, o: Opt) {
   const rules = JSON.parse(o.mapping),
-    data = JSON.parse(input);
+    data = parseMappingInput(input);
   if (!rules || typeof rules !== 'object' || Array.isArray(rules) || !Object.keys(rules).length)
     throw Error('请输入非空的映射对象');
-  const map = (record: unknown) => {
-    const out: Record<string, unknown> = Object.create(null);
+  type Fields = { [key: string]: Fields | string };
+  function serialize(fields: Fields): string {
+    return '{' + Object.entries(fields).map(([key, value]) =>
+      JSON.stringify(key) + ':' + (typeof value === 'string' ? value : serialize(value))).join(',') + '}';
+  }
+  const map = (record: JsonNode) => {
+    const out: Fields = Object.create(null);
     for (const [dest, src] of Object.entries(rules)) {
       if (typeof src !== 'string') throw Error('来源路径必须为字符串');
       const path = parts(dest),
         last = path.pop()!;
       let owner = out;
       for (const key of path) {
-        if (
-          Object.hasOwn(owner, key) &&
-          (!owner[key] || typeof owner[key] !== 'object' || Object.getPrototypeOf(owner[key]) !== null)
-        )
-          throw Error('目标路径冲突：' + dest);
+        if (typeof owner[key] === 'string') throw Error('目标路径冲突：' + dest);
         owner[key] ??= Object.create(null);
-        owner = owner[key] as Record<string, unknown>;
+        owner = owner[key] as Fields;
       }
       if (Object.hasOwn(owner, last)) throw Error('目标路径冲突：' + dest);
-      owner[last] = readPath(record, parts(src));
+      owner[last] = selectFieldText(record, src);
     }
-    return out;
+    return serialize(out);
   };
-  return JSON.stringify(Array.isArray(data) ? data.map(map) : map(data), null, 2);
+  const mapped = data.kind === 'array' ? '[' + data.children.map(child => map(child.node)).join(',') + ']' : map(data);
+  return formatJson(mapped, { indent: '2' }, Infinity);
 }
 export async function pseudonym(input: string, o: Opt) {
   const keys = names(o.keys),

@@ -1,8 +1,9 @@
+import { JsonValuePreview } from '../JsonViewer';
 import { TextArea } from '../TextControl';
 import { MotionButton, MotionDetails } from '../Motion';
 import { useEffect, useMemo, useState } from 'react';
 import { PlanTree, PauseChart, Calendar, GridPreview } from './Charts';
-import { jsonMap, selectField } from './tabular';
+import { jsonMap, parseMappingInput, selectFieldText } from './tabular';
 import { parseCsv } from '../practical';
 import { shapes } from './visual';
 import { saveText } from '../files';
@@ -183,8 +184,8 @@ function MappingPreview({ source, mapping }: { source: string; mapping: string }
   const [chosen, choose] = useState('');
   const parsed = useMemo(() => {
     try {
-      const data = JSON.parse(source), rules = JSON.parse(mapping);
-      return { record: Array.isArray(data) ? data[0] : data, rules: Object.entries(rules) };
+      const data = parseMappingInput(source), rules = JSON.parse(mapping);
+      return { record: data.kind === 'array' ? data.children[0]?.node : data, rules: Object.entries(rules) };
     } catch { return null; }
   }, [source, mapping]);
   if (!parsed || parsed.record === undefined || !parsed.rules.length) return null;
@@ -192,15 +193,15 @@ function MappingPreview({ source, mapping }: { source: string; mapping: string }
   let original = '';
   let result: string;
   try {
-    original = JSON.stringify(selectField(parsed.record, String(path)), null, 2);
-    result = jsonMap(JSON.stringify(parsed.record), { mapping: JSON.stringify({ [dest]: path }) });
+    original = selectFieldText(parsed.record, String(path));
+    result = jsonMap(parsed.record.raw, { mapping: JSON.stringify({ [dest]: path }) });
   } catch (error) { result = (error as Error).message; }
   return <details className="workbench-disclosure"><summary>核对字段映射 · {parsed.rules.length} 项</summary>
     <label>目标字段<select value={dest} onChange={e => choose(e.target.value)}>
       {parsed.rules.map(([key]) => <option key={key}>{key}</option>)}
     </select></label>
     <dl><dt>来源路径</dt><dd><code>{String(path)}</code>{String(path).includes('[]') && ' · 数组投影'}</dd>
-      <dt>首条记录的来源值</dt><dd><pre>{original}</pre></dd><dt>首条记录的目标值</dt><dd><pre>{result}</pre></dd></dl>
+      <dt>首条记录的来源值</dt><dd><JsonValuePreview text={original}><pre>{original}</pre></JsonValuePreview></dd><dt>首条记录的目标值</dt><dd><JsonValuePreview text={result}><pre>{result}</pre></JsonValuePreview></dd></dl>
   </details>;
 }
 function DiagramPreview({ text }: { text: string }) {

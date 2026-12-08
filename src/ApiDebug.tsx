@@ -1,3 +1,5 @@
+import { JsonViewer } from './JsonViewer';
+import { readJsonPreview } from './json-view-model';
 import FloatingDetails from './FloatingDetails';
 import { TextInput } from './TextControl';
 import type { Notify } from './ToastStack';
@@ -233,6 +235,7 @@ export default function ApiDebug({
     onBusy(false);
     setError("请求已取消。");
   }
+  const responseJson = useMemo(() => response && !response.binary ? readJsonPreview(response.body) : null, [response]);
   let body = response?.body || "";
   if (response && !response.binary && pretty && body.length <= 1_000_000)
     try {
@@ -416,7 +419,7 @@ export default function ApiDebug({
           {tab === "body" && (
             <>
               <div className="api-section-heading">
-                <div className="api-actions">
+                {!responseJson && <div className="api-actions">
                   <button
                     className="text-button"
                     aria-pressed={pretty}
@@ -431,7 +434,7 @@ export default function ApiDebug({
                   >
                     原始正文
                   </button>
-                </div>
+                </div>}
                 <button
                   className="text-button"
                   disabled={response.binary || !canWriteWorkspace('http')}
@@ -478,6 +481,9 @@ export default function ApiDebug({
               {response.binary && (
                 <p className="api-empty-note">二进制正文以Base64展示。</p>
               )}
+              {!response.binary && response.body && !responseJson && response.headers.some(([name, value]) => name.toLowerCase() === 'content-type' && /json/i.test(value)) &&
+                    <p className="preview-note">此正文无法生成字段树，已显示文本。</p>}
+              {responseJson ? <JsonViewer key={response.body} node={responseJson} text={response.body} format label="API响应正文" onModeChange={mode => setPretty(mode !== 'raw')} /> :
               <div className="api-response-code">
                 <CodeEditor
                   label="API响应正文"
@@ -486,7 +492,7 @@ export default function ApiDebug({
                   readOnly
                   wrap
                 />
-              </div>
+              </div>}
             </>
           )}
           {tab === "headers" && (

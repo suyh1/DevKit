@@ -1,3 +1,5 @@
+import { JsonViewer } from './JsonViewer';
+import { readJsonPreview } from './json-view-model';
 import { OptionalPanel } from './project-components';
 import ResultPager from './ResultPager';
 import { TextInput } from './TextControl';
@@ -72,6 +74,7 @@ export default function HttpWorkbench({
   const [history, setHistory] = useState<
     { id: string; config: string; name: string; timeout: number; method: string; url: string; status: string; time: string }[]
   >([]);
+  const responseJson = useMemo(() => response && !response.binary ? readJsonPreview(response.body) : null, [response]);
   const responseBody = useMemo(() => {
     if (!response || response.binary || !pretty || response.body.length > 1_000_000) return response?.body ?? '';
     try {
@@ -547,7 +550,9 @@ export default function HttpWorkbench({
                     {stale && <p className="stale-banner">请求已修改，此处为上次发送的响应。</p>}
                   </MotionPresence>
                   {response.binary && responseTab === 'body' && <p className="preview-note">二进制或无法解码的正文以 Base64 展示。</p>}
-                  <div className="http-response-controls">
+                  {responseTab === 'body' && !response.binary && response.body && !responseJson && response.headers.some(([name, value]) => name.toLowerCase() === 'content-type' && /json/i.test(value)) &&
+                    <p className="preview-note">此正文无法生成字段树，已显示文本。</p>}
+                  {(!responseJson || responseTab === 'headers') && <div className="http-response-controls">
                     {responseTab === 'body' ? (
                       <>
                         <button className="text-button" aria-pressed={pretty} onClick={() => setPretty(true)}>
@@ -566,7 +571,7 @@ export default function HttpWorkbench({
                         onChange={(event) => setHeaderFilter(event.target.value)}
                       />
                     )}
-                  </div>
+                  </div>}
                   {responseTab === 'headers' ? (
                     <div className="http-headers-table">
                       <table aria-label="HTTP 响应头">
@@ -581,6 +586,8 @@ export default function HttpWorkbench({
                       </table>
                       {!responseHeaders.length && <p className="preview-note">没有匹配的响应头。</p>}
                     </div>
+                  ) : responseJson ? (
+                    <JsonViewer key={response.body} node={responseJson} text={response.body} format label="HTTP 响应正文" onModeChange={mode => setPretty(mode !== 'raw')} />
                   ) : (
                     <div className="http-response-editor">
                       <CodeEditor

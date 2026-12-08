@@ -1,3 +1,4 @@
+import { JsonValuePreview } from './JsonViewer';
 import { useCallback, useEffect, useState } from 'react';
 import { Cable, Play, Plus, RefreshCw, Send, Square, Trash2 } from 'lucide-react';
 import { useConfirmation } from './Confirmation';
@@ -255,7 +256,8 @@ export default function ProtocolLabWorkspace({ active, canEdit = true, canConnec
                           <small>{new Date(f.at).toLocaleTimeString('zh-CN', { hour12: false })} · {f.bytes} B · {f.peer}</small>
                         </span>
                       </div>
-                      <pre className="ops-pre" style={{ marginTop: 6 }}>{viewMode === 'hex' ? f.hex : f.text}</pre>
+                      {viewMode === 'hex' || f.bytes > 4096 ? <pre className="ops-pre" style={{ marginTop: 6 }}>{viewMode === 'hex' ? f.hex : f.text}</pre>
+                        : <JsonValuePreview text={f.text}><pre className="ops-pre">{f.text}</pre></JsonValuePreview>}
                       {f.decoded.length > 0 && (
                         <div className="ops-row-actions" style={{ flexWrap: 'wrap', marginTop: 6 }}>
                           {f.decoded.map((d, i) => (

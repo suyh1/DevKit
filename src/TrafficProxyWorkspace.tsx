@@ -8,7 +8,7 @@ import { Modal } from './project-components';
 import Skeleton from './Skeleton';
 import { copyText } from './motion-primitives';
 import { saveText } from './files';
-import { JsonResultView } from './ResultView';
+import { JsonViewer } from './JsonViewer';
 import { jsonTree } from './result-model';
 import { formatJson } from './tools';
 import { opsRequest } from './ops-api';
@@ -78,10 +78,12 @@ function CaptureMessage({ capture }: { capture: CaptureEntry }) {
     </details>
     <div className="ops-toolbar">
       <strong>{label}正文{preview && ' · JSON'}</strong>
-      {preview && <button className="text-button" onClick={() => setRaw(!raw)}>{raw ? '结构化展示' : '查看原文'}</button>}
+      {preview?.formatted && <button className="text-button" onClick={() => setRaw(!raw)}>{raw ? '结构化展示' : '查看原文'}</button>}
     </div>
     {note && <small className="traffic-body-note">{note}</small>}
-    {!raw && preview?.node ? <JsonResultView key={side} node={preview.node} onCopy={copyText} />
+    {!note && body && !preview?.node && /json/i.test(String((request ? capture.reqHeaders : capture.resHeaders)['content-type'])) &&
+      <small className="traffic-body-note">{preview?.formatted ? '结构超出字段树预览范围，已显示文本。' : '无法生成字段树，已显示原文。'}</small>}
+    {preview?.node ? <JsonViewer key={side} node={preview.node} text={body} />
       : body ? <pre className="ops-pre traffic-body">{raw ? body : preview?.formatted ?? body}</pre>
       : !note && <div className="ops-empty">无{label}正文</div>}
   </>;

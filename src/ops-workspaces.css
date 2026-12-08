@@ -87,7 +87,7 @@
 .traffic-addresses { justify-content:flex-start; min-width:0; }
 .traffic-workspace .ops-split { align-items:stretch; }
 .traffic-workspace .ops-split > .ops-card { box-sizing:border-box; height:var(--directory-room, 65dvh); min-height:0; }
-.traffic-detail { align-content:start; overflow:auto; overflow-wrap:anywhere; }
+.traffic-detail { grid-auto-rows:max-content; align-content:start; overflow:auto; overflow-wrap:anywhere; }
 .traffic-headers { padding-block:4px; border-block:1px solid var(--line); }
 .traffic-headers dl { margin:4px 0; font:12px/1.5 var(--font-mono); }
 .traffic-headers dl > div { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:12px; padding:5px 4px; }

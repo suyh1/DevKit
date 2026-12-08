@@ -113,7 +113,7 @@ module.exports = async function featuresSmoke(window, output) {
     const config = JSON.stringify({ method: 'POST', url: base + '/echo?token=secret-test', headers: { Authorization: 'Bearer secret-test' } }).slice(0, -1) + ',"body":{"id":9007199254740993,"name":"中文"}}';
     await editor('.http-request .cm-content', config); await fill('input[aria-label="请求名称"]', '本地回显');
     await click('发送请求', '.http-main'); await wait('document.querySelector(".http-response")?.textContent.includes("201")');
-    assert.ok(await js('document.querySelector(".http-response .cm-content").textContent.includes("9007199254740993")'));
+    assert.ok(await js('document.querySelector(".http-response .json-data-scroll").textContent.includes("9007199254740993")'));
     await click('保存请求', '.http-main'); await wait('document.querySelectorAll(".http-collection [data-motion-key]").length===1');
     assert.ok(await js(`(() => {
       const panel = document.querySelector('.http-collection');

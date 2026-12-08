@@ -1,3 +1,5 @@
+import { formatJson } from './json-format';
+export { formatJson } from './json-format';
 import { analysisTools, byAnalysis, mapAnalysis, type AnalysisId } from './analysis/catalog';
 import { jsonToJava, jsonToTypescript } from './generators';
 import { categoryFor } from './catalog';
@@ -75,34 +77,6 @@ const definitions: { id: ToolId; name: string; english: string; category: string
 ];
 
 export const tools = definitions.map(tool => ({ ...tool, category: categoryFor(tool.id) }));
-
-// Validate with the native parser, but format the original tokens so large numbers,
-// exponent notation and duplicate keys are never silently rewritten.
-export function formatJson(input: string, options: Options): string {
-  JSON.parse(input);
-  const tokens = input.match(/"(?:\\.|[^"\\])*"|[^\s]/g) || [];
-  if (options.mode === 'compact') return tokens.join('');
-  const indent = options.indent === '4' ? 4 : 2;
-  let depth = 0;
-  const chunks: string[] = [];
-  const newline = () => '\n' + ' '.repeat(depth * indent);
-  for (let index = 0; index < tokens.length; index++) {
-    const token = tokens[index];
-    if (token === '{' || token === '[') {
-      chunks.push(token);
-      if (tokens[index + 1] !== (token === '{' ? '}' : ']')) {
-        if (++depth > 100) throw new Error('JSON 嵌套超过 100 层，请缩小输入结构。');
-        chunks.push(newline());
-      }
-    } else if (token === '}' || token === ']') {
-      if (tokens[index - 1] !== (token === '}' ? '{' : '[')) { depth--; chunks.push(newline()); }
-      chunks.push(token);
-    } else if (token === ',') chunks.push(',', newline());
-    else if (token === ':') chunks.push(': ');
-    else chunks.push(token);
-  }
-  return chunks.join('');
-}
 
 export async function transform(id: ToolId | LegacyToolId, input: string, options: Options = {}, onMatchCount?: (count: number) => void): Promise<string> {
   if (id === 'mock-data') return (await import('./mock-data')).generateMock(input, options);

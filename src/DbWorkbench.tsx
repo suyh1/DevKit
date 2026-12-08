@@ -1,3 +1,4 @@
+import { JsonValuePreview } from './JsonViewer';
 import { useConfirmation } from './Confirmation';
 import { useDirectoryDetail } from './useDirectoryDetail';
 import { Modal } from './project-components';
@@ -298,7 +299,7 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
                             </tr>
                             {keyError?.key === item.key && <tr ref={inlineValue}><td colSpan={3} role="alert">{keyError.message}</td></tr>}
                             {redisItem?.key === item.key && !expandedValue && <tr ref={inlineValue}><td colSpan={3}>
-                              <code className="redis-inline-value">{valueText || '（空字符串）'}</code>
+                              <JsonValuePreview text={valueText}><code className="redis-inline-value">{valueText || '（空字符串）'}</code></JsonValuePreview>
                               <button className="text-button" onClick={() => void copyText(valueText)}><Copy size={13}/>复制值</button>
                             </td></tr>}</Fragment>
                           ))}
@@ -310,7 +311,7 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
                     setRedisItem(null); requestAnimationFrame(() => keyTrigger.current?.focus());
                   }} wide>
                     <button type="button" className="secondary-button" onClick={() => void copyText(valueText)}><Copy size={14}/>复制值</button>
-                    <pre className="ops-pre" tabIndex={0}>{valueText}</pre>
+                    <JsonValuePreview text={valueText}><pre className="ops-pre" tabIndex={0}>{valueText}</pre></JsonValuePreview>
                   </Modal>}
                   {schema?.tables && (
                     <div className="ops-table-wrap">
