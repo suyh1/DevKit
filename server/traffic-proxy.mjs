@@ -85,50 +85,137 @@ function buildHar(entries) {
   };
 }
 
+const defaultConfig = {
+  listenHost: '127.0.0.1', port: 18080, targetOrigin: 'http://127.0.0.1:8080', stripPrefix: '',
+};
+
+function proxyName(value) {
+  const name = String(value ?? '').trim().slice(0, 80);
+  if (!name) throw fail('请填写代理名称。');
+  return name;
+}
+
+function proxyConfig(payload) {
+  const targetOrigin = String(payload.targetOrigin || '').trim();
+  let parsed;
+  try { parsed = new URL(targetOrigin); } catch { throw fail('上游目标地址必须是有效的 HTTP(S) URL。'); }
+  if (!['http:', 'https:'].includes(parsed.protocol)) throw fail('仅支持 HTTP/HTTPS 上游目标。');
+  const port = Number(payload.port);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw fail('监听端口无效（0–65535）。');
+  return {
+    listenHost: payload.listenHost === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1',
+    port,
+    targetOrigin: parsed.origin,
+    stripPrefix: String(payload.stripPrefix || '').trim().slice(0, 120),
+  };
+}
+
 export async function createTrafficProxy(directory, { collab } = {}) {
   const folder = path.join(directory, 'traffic-proxy');
   const file = path.join(folder, 'state.json');
   await mkdir(folder, { recursive: true });
-
-  let state = {
-    config: {
-      listenHost: '127.0.0.1',
-      port: 18080,
-      targetOrigin: 'http://127.0.0.1:8080',
-      stripPrefix: '',
-    },
-    rules: [],
-  };
-
+  let saved = {};
   try {
-    const parsed = JSON.parse(await readFile(file, 'utf8'));
-    if (parsed.config && typeof parsed.config === 'object') state.config = { ...state.config, ...parsed.config };
-    if (Array.isArray(parsed.rules)) state.rules = parsed.rules;
+    saved = JSON.parse(await readFile(file, 'utf8'));
   } catch (err) {
     if (err.code !== 'ENOENT') throw err;
   }
 
+  // Files from the single-listener version become the first named proxy.
+  const initialProfiles = saved.proxies ?? [{
+    id: 'default', name: '默认代理', config: { ...defaultConfig, ...saved.config }, rules: Array.isArray(saved.rules) ? saved.rules : [],
+  }];
+  const proxies = new Map();
+  const profiles = () => Array.from(proxies.values(), proxy => proxy.profile);
+  function persist(next) {
+    return atomicFile(file, JSON.stringify({ proxies: next }, null, 2));
+  }
+  function register(profile) {
+    const proxy = createListener(profile, collab, async changes => {
+      const updated = { ...profile, ...changes };
+      await persist(profiles().map(item => item === profile ? updated : item));
+      Object.assign(profile, changes);
+    });
+    proxies.set(profile.id, proxy);
+    return proxy;
+  }
+  initialProfiles.forEach(register);
+
+  function summary(proxy) {
+    return {
+      ...(proxy ? proxy.status() : { running: false, addresses: [], config: defaultConfig, rules: [], captures: [], port: 0 }),
+      proxyId: proxy?.profile.id ?? '',
+      proxies: Array.from(proxies.values(), item => ({
+        id: item.profile.id, name: item.profile.name, config: item.profile.config, ...item.endpoint(),
+      })),
+    };
+  }
+
+  async function request(action, payload, access) {
+    const first = proxies.values().next().value;
+    const proxy = payload.proxyId === undefined ? first : proxies.get(payload.proxyId);
+    if (action === 'get') return summary(proxy ?? first);
+    if (action === 'create-proxy') {
+      if (!access.edit) throw fail('未授予代理配置编辑权限。', 403);
+      const profile = { id: randomUUID(), name: proxyName(payload.name), config: proxyConfig(payload), rules: [] };
+      await persist([...profiles(), profile]);
+      return summary(register(profile));
+    }
+    if (!proxy || (action === 'remove-proxy' && !payload.proxyId)) throw fail('代理不存在，请刷新代理列表。', 404);
+    if (action === 'remove-proxy') {
+      if (!access.edit) throw fail('未授予代理配置编辑权限。', 403);
+      if (proxy.status().running && !access.control) throw fail('未授予代理启停控制权限。', 403);
+      await persist(profiles().filter(item => item !== proxy.profile));
+      await proxy.close();
+      proxies.delete(proxy.profile.id);
+      return summary(proxies.values().next().value);
+    }
+    const result = await proxy.request(action, payload, access);
+    return result ?? summary(proxy);
+  }
+
+  // Serialize management calls so concurrent edits share one durable configuration
+  // and overlapping start/stop requests cannot orphan a listener.
+  let pending = Promise.resolve();
+  function enqueue(task) {
+    const result = pending.then(task);
+    pending = result.catch(() => {});
+    return result;
+  }
+  return {
+    request(action, payload = {}, access = { edit: true, control: true }) {
+      return enqueue(() => request(action, payload, access));
+    },
+    close() {
+      return enqueue(() => Promise.all(Array.from(proxies.values(), proxy => proxy.close())));
+    },
+  };
+}
+
+function createListener(state, collab, update) {
   let server = null;
   let activePort = 0;
   let activeHost = '';
   const sockets = new Set();
   const captures = [];
 
-  async function persist() {
-    await atomicFile(file, JSON.stringify(state, null, 2));
-  }
-
   function recordCapture(entry) {
     captures.unshift(entry);
     if (captures.length > MAX_CAPTURES) captures.length = MAX_CAPTURES;
   }
 
-  function statusSummary() {
+  function endpoint() {
     return {
       running: Boolean(server && activePort),
       listenHost: activeHost || state.config.listenHost,
       port: activePort || state.config.port,
       addresses: server && activePort ? lanAddresses(activeHost, activePort) : [],
+    };
+  }
+
+  function statusSummary() {
+    return {
+      ...endpoint(),
       config: state.config,
       rules: state.rules,
       captures,
@@ -339,37 +426,26 @@ export async function createTrafficProxy(directory, { collab } = {}) {
   }
 
   return {
-    async request(action, payload = {}, access = { edit: true, control: true }) {
-      if (action === 'get') return statusSummary();
-
+    profile: state,
+    status: statusSummary,
+    endpoint,
+    async request(action, payload, access) {
       if (action === 'save-config') {
         if (!access.edit) throw fail('未授予代理配置编辑权限。', 403);
-        const targetOrigin = String(payload.targetOrigin || '').trim();
-        let parsed;
-        try { parsed = new URL(targetOrigin); } catch { throw fail('上游目标地址必须是有效的 HTTP(S) URL。'); }
-        if (!['http:', 'https:'].includes(parsed.protocol)) throw fail('仅支持 HTTP/HTTPS 上游目标。');
-        const port = Number(payload.port);
-        if (!Number.isInteger(port) || port < 0 || port > 65535) throw fail('监听端口无效（0–65535）。');
-        state.config = {
-          listenHost: payload.listenHost === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1',
-          port,
-          targetOrigin: parsed.origin,
-          stripPrefix: String(payload.stripPrefix || '').trim().slice(0, 120),
-        };
-        await persist();
-        return statusSummary();
+        await update({ name: proxyName(payload.name ?? state.name), config: proxyConfig(payload) });
+        return;
       }
 
       if (action === 'start') {
         if (!access.control) throw fail('未授予代理启停控制权限。', 403);
         await startServer();
-        return statusSummary();
+        return;
       }
 
       if (action === 'stop') {
         if (!access.control) throw fail('未授予代理启停控制权限。', 403);
         await stopServer();
-        return statusSummary();
+        return;
       }
 
       if (action === 'upsert-rule') {
@@ -397,23 +473,20 @@ export async function createTrafficProxy(directory, { collab } = {}) {
           jsonPatch: String(payload.jsonPatch || '').slice(0, 16_000),
           updatedAt: new Date().toISOString(),
         };
-        if (existing) Object.assign(existing, rule);
-        else state.rules.unshift(rule);
-        await persist();
-        return statusSummary();
+        await update({ rules: existing ? state.rules.map(item => item === existing ? rule : item) : [rule, ...state.rules] });
+        return;
       }
 
       if (action === 'remove-rule') {
         if (!access.edit) throw fail('未授予混沌规则删除权限。', 403);
-        state.rules = state.rules.filter((r) => r.id !== payload.id);
-        await persist();
-        return statusSummary();
+        await update({ rules: state.rules.filter(r => r.id !== payload.id) });
+        return;
       }
 
       if (action === 'clear') {
         if (!access.control) throw fail('未授予清空流量记录权限。', 403);
         captures.length = 0;
-        return statusSummary();
+        return;
       }
 
       if (action === 'export-har') {

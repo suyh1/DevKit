@@ -28,7 +28,7 @@ const workspaces: Record<WorkspaceModuleId, string> = {
   relay: 'B 通过 A 访问 C', whiteboard: '设计稿.png', nginx: 'server { listen 80; }', jar: 'java -jar app.jar', 'lan-hosts': 'ssh dev@server',
   'db-workbench': 'app.sqlite', containers: 'docker compose up -d', 'cron-jobs': '*/15 * * * *',
   'env-vault': 'APP_PORT=8080', runbooks: '运维脚本', 'audit-release': '发布单', 'net-diag': '127.0.0.1 api.dev.local',
-  'traffic-proxy': '流量代理', 'incident-blackbox': '故障快照', 'protocol-lab': 'ws://127.0.0.1:8080/ws', 'fleet-radar': '多机巡检',
+  'traffic-proxy': '多代理抓包', 'incident-blackbox': '故障快照', 'protocol-lab': 'ws://127.0.0.1:8080/ws', 'fleet-radar': '多机巡检',
 };
 
 describe('总览匹配清单', () => {

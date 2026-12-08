@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, Download, Play, Plus, Radio, RefreshCw, Save, Search, ShieldAlert, Square, Trash2, Workflow } from 'lucide-react';
+import { Copy, Download, Play, Plus, Radio, RefreshCw, Settings, Search, ShieldAlert, Square, Trash2, Workflow } from 'lucide-react';
 import { useConfirmation } from './Confirmation';
 import { useDirectoryDetail } from './useDirectoryDetail';
 import SegmentedControl from './SegmentedControl';
 import { MotionButton } from './Motion';
+import ProxySettings from './TrafficProxySettings';
 import { Modal } from './project-components';
 import Skeleton from './Skeleton';
 import { copyText } from './motion-primitives';
@@ -15,6 +16,8 @@ import { opsRequest } from './ops-api';
 import './ops-workspaces.css';
 
 type ProxyConfig = { listenHost: string; port: number; targetOrigin: string; stripPrefix: string };
+export type ProxyProfile = { id: string; name: string; config: ProxyConfig; running: boolean; port: number; addresses: string[] };
+
 type ChaosRule = {
   id: string; name: string; enabled: boolean; pathPattern: string; methods: string[];
   rate: number; kind: 'delay' | 'status' | 'throttle' | 'reset' | 'patch-json';
@@ -28,7 +31,8 @@ type CaptureEntry = {
   reqBodyNote?: string; resBodyNote?: string; reqBodyIncomplete?: boolean; reqBodyBase64?: string;
   reqBody: string; resBody: string; fault: string; error: string;
 };
-type ProxyState = {
+export type ProxyState = {
+  proxyId: string; proxies: ProxyProfile[];
   running: boolean; listenHost: string; port: number; addresses: string[];
   config: ProxyConfig; rules: ChaosRule[]; captures: CaptureEntry[];
 };
@@ -94,7 +98,9 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
 }) {
   const [tab, setTab] = useState<'captures' | 'rules'>('captures');
   const [state, setState] = useState<ProxyState | null>(null);
-  const [configDraft, setConfigDraft] = useState<ProxyConfig>({ listenHost: '127.0.0.1', port: 18080, targetOrigin: 'http://127.0.0.1:8080', stripPrefix: '' });
+  const [managing, setManaging] = useState(false);
+  const proxyId = useRef('');
+  const revision = useRef(0);
   const [selectedId, setSelectedId] = useState('');
   const [filter, setFilter] = useState('');
   const [editingRule, setEditingRule] = useState<ChaosRule | null>(null);
@@ -102,57 +108,61 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const detailPane = useRef<HTMLDivElement>(null);
   const directory = useDirectoryDetail('抓包记录');
   const confirm = useConfirmation();
 
-  const applyState = useCallback((next: ProxyState, syncConfig = false) => {
+  const applyState = useCallback((next: ProxyState) => {
+    revision.current++;
+    if (next.proxyId !== proxyId.current) {
+      setFilter('');
+      setEditingRule(null);
+      setNotice('');
+    }
+    proxyId.current = next.proxyId;
     setState(next);
-    if (syncConfig) setConfigDraft(next.config);
-    setSelectedId((prev) => (prev && next.captures.some((c) => c.id === prev) ? prev : next.captures[0]?.id || ''));
+    setSelectedId(prev => next.captures.some(c => c.id === prev) ? prev : next.captures[0]?.id || '');
   }, []);
 
-  const load = useCallback(async (syncConfig = false) => {
+  const load = useCallback(async (id = proxyId.current, background = false) => {
+    const version = ++revision.current;
+    if (!background) { setLoading(true); setError(''); }
     try {
-      const data = await opsRequest<ProxyState>('traffic-proxy', 'get');
-      applyState(data, syncConfig);
-      setError('');
-    } catch (e) { setError((e as Error).message); }
-    finally { setLoading(false); }
+      const next = await opsRequest<ProxyState>('traffic-proxy', 'get', { proxyId: id });
+      if (version === revision.current) applyState(next);
+    } catch (e) { if (version === revision.current) setError((e as Error).message); }
+    finally { if (!background) setLoading(false); }
   }, [applyState]);
 
   useEffect(() => {
-    if (!active) return;
-    setLoading(true);
-    void load(true);
+    if (active) void load();
+    return () => { revision.current++; };
   }, [active, load]);
 
   useEffect(() => {
-    if (!active || !state?.running) return;
-    const timer = window.setInterval(() => { void load(false); }, 2500);
-    return () => window.clearInterval(timer);
-  }, [active, state?.running, load]);
-
-  async function saveConfig() {
-    setBusy(true); setError(''); setNotice('');
-    try {
-      const next = await opsRequest<ProxyState>('traffic-proxy', 'save-config', configDraft);
-      applyState(next, true);
-      setNotice('代理监听与上游目标配置已保存。');
-    } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
-  }
+    if (!active || !state?.running || loading || busy || managing || editingRule) return;
+    let cancelled = false;
+    let timer = window.setTimeout(poll, 2500);
+    async function poll() {
+      await load(proxyId.current, true);
+      if (!cancelled) timer = window.setTimeout(poll, 2500);
+    }
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [active, state?.running, loading, busy, managing, editingRule, load]);
 
   async function toggleProxy(start: boolean) {
     setBusy(true); setError(''); setNotice('');
     try {
-      if (start && canEdit) {
-        await opsRequest<ProxyState>('traffic-proxy', 'save-config', configDraft);
-      }
-      const next = await opsRequest<ProxyState>('traffic-proxy', start ? 'start' : 'stop');
-      applyState(next, false);
+      const next = await opsRequest<ProxyState>('traffic-proxy', start ? 'start' : 'stop', { proxyId: state?.proxyId });
+      applyState(next);
       setNotice(start ? `流量代理已启动（端口 ${next.port}）。` : '流量代理已停止。');
     } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function clearCaptures() {
+    setBusy(true); setError('');
+    try { applyState(await opsRequest<ProxyState>('traffic-proxy', 'clear', { proxyId: state?.proxyId })); }
+    catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
 
@@ -160,8 +170,8 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
     if (!editingRule) return;
     setBusy(true); setError(''); setNotice('');
     try {
-      const next = await opsRequest<ProxyState>('traffic-proxy', 'upsert-rule', editingRule);
-      applyState(next, false);
+      const next = await opsRequest<ProxyState>('traffic-proxy', 'upsert-rule', { ...editingRule, proxyId: state?.proxyId });
+      applyState(next);
       setEditingRule(null);
       setNotice('混沌故障规则已保存。');
     } catch (e) { setError((e as Error).message); }
@@ -172,8 +182,8 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
     if (!await confirm({ title: `删除混沌规则「${rule.name}」？`, detail: '删除后该路径不再触发此故障注入。', confirm: '删除规则', cancel: '取消' })) return;
     setBusy(true); setError('');
     try {
-      const next = await opsRequest<ProxyState>('traffic-proxy', 'remove-rule', { id: rule.id });
-      applyState(next, false);
+      const next = await opsRequest<ProxyState>('traffic-proxy', 'remove-rule', { proxyId: state?.proxyId, id: rule.id });
+      applyState(next);
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
@@ -181,7 +191,7 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
   async function exportHar(id?: string) {
     setBusy(true); setError('');
     try {
-      const res = await opsRequest<{ text: string; count: number }>('traffic-proxy', 'export-har', id ? { id } : {});
+      const res = await opsRequest<{ text: string; count: number }>('traffic-proxy', 'export-har', { id, proxyId: state?.proxyId });
       await saveText(res.text, `devkit-traffic-${Date.now()}.har`);
       setNotice(`已导出 ${res.count} 条记录为 HAR 文件。`);
     } catch (e) { setError((e as Error).message); }
@@ -191,7 +201,7 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
   async function saveToMock(cap: CaptureEntry) {
     setBusy(true); setError(''); setNotice('');
     try {
-      const res = await opsRequest<{ savedToMock: boolean; mockDraft: { name: string; body: string } }>('traffic-proxy', 'save-to-mock', { id: cap.id });
+      const res = await opsRequest<{ savedToMock: boolean; mockDraft: { name: string; body: string } }>('traffic-proxy', 'save-to-mock', { proxyId: state?.proxyId, id: cap.id });
       setNotice(res.savedToMock ? `已将「${res.mockDraft.name}」固化到接口模拟服务。` : '已生成 Mock 规则草案，可前往接口模拟服务导入。');
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
@@ -223,12 +233,18 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
           </div>
         </div>
         <div className="ops-header-actions">
-          <span className="ops-badge" data-tone={state?.running ? 'ok' : undefined}>{state?.running ? `运行中 :${state.port}` : '已停止'}</span>
-          <button className="secondary-button" onClick={() => void load(false)} disabled={busy}><RefreshCw size={14} />刷新</button>
-          {canControl && (
-            state?.running
-              ? <MotionButton className="secondary-button" busy={busy} onClick={() => void toggleProxy(false)}><Square size={14} />停止代理</MotionButton>
-              : <MotionButton className="run-button" busy={busy} onClick={() => void toggleProxy(true)}><Play size={14} />启动代理</MotionButton>
+          {state?.proxies.length ? <select className="traffic-switch" aria-label="当前代理" value={state.proxyId}
+            disabled={busy || loading} onChange={e => void load(e.target.value)}>
+            {state.proxies.map(p => <option key={p.id} value={p.id}>{p.name} · {p.running ? '运行中' : '已停止'}{p.port ? ' :' + p.port : ''}</option>)}
+          </select> : null}
+          <button className="secondary-button" disabled={!state || busy || loading} onClick={() => setManaging(true)}><Settings size={14} />代理管理</button>
+          <button className="secondary-button" onClick={() => void load()} disabled={busy || loading}><RefreshCw size={14} />刷新</button>
+          {state?.running && state.addresses.length > 0 && <button className="text-button" title={state.addresses.join(' · ')}
+            onClick={() => void copyText(state.addresses[state.addresses.length - 1]).then(() => setNotice('代理接入地址已复制。'))}><Copy size={13} />复制地址</button>}
+          {canControl && state?.proxyId && (
+            state.running
+              ? <MotionButton className="secondary-button" busy={busy} disabled={loading} onClick={() => void toggleProxy(false)}><Square size={14} />停止代理</MotionButton>
+              : <MotionButton className="run-button" busy={busy} disabled={loading} onClick={() => void toggleProxy(true)}><Play size={14} />启动代理</MotionButton>
           )}
         </div>
       </header>
@@ -236,51 +252,24 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
       {error && <div className="ops-banner-note" data-tone="error" role="alert">{error}</div>}
       {notice && <div className="ops-banner-note" role="status">{notice}</div>}
 
-      <div className="traffic-connection">
-        <details className="traffic-config">
-          <summary>代理设置 <code title={state?.config.targetOrigin}>{state?.config.targetOrigin}</code></summary>
-          <div className="ops-form-grid">
-            <label className="ops-field">上游目标地址
-              <input readOnly={!canEdit} value={configDraft.targetOrigin} onChange={(e) => setConfigDraft({ ...configDraft, targetOrigin: e.target.value })} placeholder="http://127.0.0.1:8080" />
-            </label>
-            <label className="ops-field">监听网卡
-              <select disabled={!canEdit} value={configDraft.listenHost} onChange={(e) => setConfigDraft({ ...configDraft, listenHost: e.target.value })}>
-                <option value="127.0.0.1">仅本机 (127.0.0.1)</option>
-                <option value="0.0.0.0">局域网开放 (0.0.0.0 · 手机/测试机可连)</option>
-              </select>
-            </label>
-            <label className="ops-field">代理端口
-              <input type="number" min="0" max="65535" readOnly={!canEdit} value={configDraft.port} onChange={(e) => setConfigDraft({ ...configDraft, port: Number(e.target.value) })} />
-            </label>
-            <div className="ops-row-actions" style={{ alignSelf: 'end' }}>
-              {canEdit && <button className="secondary-button" disabled={busy} onClick={() => void saveConfig()}><Save size={14} />保存设置</button>}
-            </div>
-          </div>
-        </details>
-        {state?.running && state.addresses.length > 0 && (
-          <div className="ops-toolbar traffic-addresses">
-            <small>联调接入地址：{state.addresses.map((a) => <code key={a} style={{ marginRight: 8 }}>{a}</code>)}</small>
-            <button className="text-button" onClick={() => void copyText(state.addresses[state.addresses.length - 1]).then(() => setNotice('代理接入地址已复制。'))}><Copy size={13} />复制地址</button>
-          </div>
-        )}
-      </div>
-
       <SegmentedControl label="流量代理视图" value={tab}
         options={[{ value: 'captures', label: `实时流量 (${captures.length})` }, { value: 'rules', label: `混沌故障规则 (${rules.length})` }]}
         onChange={(v) => setTab(v as 'captures' | 'rules')} />
 
-      {loading ? <Skeleton kind="list" label="读取代理状态" /> : tab === 'captures' ? (
+      {loading ? <Skeleton kind="list" label="读取代理状态" /> : !state?.proxyId ? (
+        <div className="ops-empty">{state ? '暂无代理。' + (canEdit ? '打开「代理管理」即可新增代理。' : '') : '暂时无法读取代理状态。'}</div>
+      ) : tab === 'captures' ? (
         <div className="ops-split" {...directory.split}>
           <aside className="ops-card">
             <div className="ops-toolbar">
               <div className="ops-search" style={{ flex: 1 }}><Search size={14} /><input placeholder="按方法、路径、状态码筛选…" value={filter} onChange={(e) => setFilter(e.target.value)} /></div>
               {captures.length > 0 && <button className="secondary-button" onClick={() => void exportHar()}><Download size={13} />HAR</button>}
-              {canControl && captures.length > 0 && <button className="text-button" onClick={() => void opsRequest<ProxyState>('traffic-proxy', 'clear').then((s) => applyState(s, false))}>清空</button>}
+              {canControl && captures.length > 0 && <button className="text-button" disabled={busy} onClick={() => void clearCaptures()}>清空</button>}
             </div>
             {visibleCaptures.length ? (
               <div className="ops-list">
                 {visibleCaptures.map((c) => (
-                  <button key={c.id} className="ops-list-item" aria-current={c.id === selectedId} onClick={(e) => { directory.open(e.currentTarget); setSelectedId(c.id); detailPane.current?.scrollTo(0, 0); }}>
+                  <button key={c.id} className="ops-list-item" aria-current={c.id === selectedId} onClick={(e) => { directory.open(e.currentTarget); setSelectedId(c.id); }}>
                     <div className="ops-list-item-head">
                       <strong><code>{c.method}</code> {c.path}</strong>
                       <span className="ops-badge" data-tone={c.status >= 500 || c.status === 0 ? 'danger' : c.status >= 400 ? 'warn' : 'ok'}>{c.status || 'RST'}</span>
@@ -289,10 +278,10 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
                   </button>
                 ))}
               </div>
-            ) : <div className="ops-empty">启动代理后将请求发往上方代理地址，即可实时查看联调流量。</div>}
+            ) : <div className="ops-empty">启动代理后将请求发往该代理的接入地址，即可实时查看联调流量。</div>}
           </aside>
 
-          <div className="ops-card traffic-detail" ref={detailPane}>
+          <div className="ops-card traffic-detail">
             {directory.back}
             {!selected ? <div className="ops-empty">选择一条抓包记录查看完整请求/响应头、正文与混沌注入详情。</div> : (
               <>
@@ -348,6 +337,9 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
           ) : <div className="ops-empty">暂无混沌故障规则，点击「新增混沌规则」开始模拟弱网与异常。</div>}
         </div>
       )}
+
+      {managing && state && <ProxySettings state={state} canEdit={canEdit} canControl={canControl} close={() => setManaging(false)}
+        onSaved={(next, message) => { applyState(next); setManaging(false); setError(''); setNotice(message); }} />}
 
       {editingRule && (
         <Modal title={editingRule.id ? '编辑混沌故障规则' : '新增混沌故障规则'} closeLabel="关闭" close={() => setEditingRule(null)} wide

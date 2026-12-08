@@ -27,7 +27,7 @@ export const workspaceModules = [
   { id: 'runbooks', name: '运维脚本库与参数化手册', description: '沉淀团队排障与巡检模板，使用 {{参数}} 表单动态生成最终命令并标注风险等级，支持授权后在主机执行并记录结果。', category: '工作台', badge: '共享', group: 'collab' },
   { id: 'audit-release', name: '发布单与操作审计中心', description: '汇总跨模块共享与运维操作审计时间线，维护包含核查清单、关联模块与回滚预案的团队发布单。', category: '工作台', badge: '共享', group: 'dev' },
   { id: 'net-diag', name: 'Hosts 与端口进程管理', description: '维护可切换的多套 Hosts 方案并自动备份系统 hosts，实时查看 Windows / Linux / macOS 监听端口与占用进程并支持授权终止。', category: '工作台', badge: '共享', group: 'ops' },
-  { id: 'traffic-proxy', name: 'HTTP 代理与故障注入', description: '可局域网共享的本地反向调试代理，实时查看联调流量，按路径注入延迟抖动、状态码、弱网限速、TCP 断流或 JSON 改写，一键导出 HAR 或固化为 Mock。', category: '工作台', badge: '共享', group: 'api-data' },
+  { id: 'traffic-proxy', name: 'HTTP 代理与故障注入', description: '管理多个可同时运行的 HTTP 反向代理，按代理查看联调流量，按路径注入延迟抖动、状态码、弱网限速、TCP 断流或 JSON 改写，一键导出 HAR 或固化为 Mock。', category: '工作台', badge: '共享', group: 'api-data' },
   { id: 'incident-blackbox', name: '故障快照与复盘', description: '一键并发采集脱敏日志、应用服务、监控、容器、监听端口与配置键快照，支持多源时钟校准时间线、团队协作批注及一键沉淀复盘到知识库。', category: '工作台', badge: '共享', group: 'ops' },
   { id: 'protocol-lab', name: '网络与串口协议调试', description: '统一调试 WebSocket、SSE、TCP 客户端/模拟服务端、UDP 与本机串口，内置声明式二进制帧位域解码与非 HTTP 自动应答 Mock 引擎。', category: '工作台', badge: '共享', group: 'api-data' },
   { id: 'fleet-radar', name: '多机环境基线比对', description: '并发采集本机、SSH 远程主机或离线导入的环境基线指纹，以横向矩阵标红 OS/glibc/运行时/时钟偏移与目录哈希漂移，并导出验收报告。', category: '工作台', badge: '共享', group: 'ops' },

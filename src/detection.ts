@@ -421,7 +421,7 @@ export function detectTools(input: string): Suggestion[] {
     if (/^(?:运维脚本|运维手册|runbook|排障脚本)$/i.test(text)) rules.workspace('runbooks', '进入运维脚本库与参数化手册');
     if (/^(?:发布单|操作审计|审计日志|发布审计)$/i.test(text)) rules.workspace('audit-release', '进入发布单与操作审计中心');
     if (/^(?:hosts|hosts\s*切换|端口占用|端口排查|网络诊断|网络与本机环境诊断)$/i.test(text)) rules.workspace('net-diag', '进入 Hosts 与端口进程管理');
-    if (/^(?:流量时光机|流量代理|抓包代理|混沌注入|故障代理|故障注入|chaos\s*proxy)$/i.test(text)) rules.workspace('traffic-proxy', '进入 HTTP 代理与故障注入');
+    if (/^(?:流量时光机|流量代理|抓包代理|多代理抓包|混沌注入|故障代理|故障注入|chaos\s*proxy)$/i.test(text)) rules.workspace('traffic-proxy', '进入 HTTP 代理与故障注入');
     if (/^(?:故障黑匣子|黑匣子|现场快照|故障快照|故障复盘|incident)$/i.test(text)) rules.workspace('incident-blackbox', '进入故障快照与复盘');
     if (/^(?:协议工坊|协议调试|websocket\s*调试|tcp\s*调试|udp\s*调试|串口调试|protocol\s*lab)$/i.test(text)) rules.workspace('protocol-lab', '进入网络与串口协议调试');
     if (/^(?:漂移雷达|环境漂移|多机巡检|环境基线|基线比对|fleet\s*radar)$/i.test(text)) rules.workspace('fleet-radar', '进入多机环境基线比对');

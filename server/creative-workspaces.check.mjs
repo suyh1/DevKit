@@ -4,7 +4,7 @@ import http from 'node:http';
 import { gzipSync, deflateSync, brotliCompressSync, zstdCompressSync } from 'node:zlib';
 import os from 'node:os';
 import path from 'node:path';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createTrafficProxy } from './traffic-proxy.mjs';
 import { createIncidentBlackbox } from './incident-blackbox.mjs';
 import { createProtocolLab, decodeFrameWithSpec } from './protocol-lab.mjs';
@@ -62,6 +62,63 @@ test('W01 traffic-proxy forwards live HTTP, injects chaos status & JSON patch, a
     await new Promise((r) => upstream.close(() => r()));
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('multiple HTTP proxies migrate legacy settings and isolate live traffic, rules and lifecycle', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'devkit-proxies-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const upstream = http.createServer((req, res) => res.end(req.url));
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => upstream.close(resolve)));
+  const config = { listenHost: '127.0.0.1', targetOrigin: 'http://127.0.0.1:' + upstream.address().port, port: 0, stripPrefix: '' };
+  const rule = { id: 'legacy', name: '维护', kind: 'status', enabled: true, pathPattern: '/orders', statusCode: 503 };
+  await mkdir(path.join(dir, 'traffic-proxy'));
+  await writeFile(path.join(dir, 'traffic-proxy', 'state.json'), JSON.stringify({ config, rules: [rule] }));
+  const mgr = await createTrafficProxy(dir);
+  t.after(() => mgr.close());
+  const original = await mgr.request('start');
+  assert.deepEqual(original.config, config);
+  assert.deepEqual(original.rules, [rule]);
+  const draft = { ...config, name: '第二个代理' };
+  const editOnly = { edit: true, control: false };
+  await assert.rejects(mgr.request('create-proxy', draft, { edit: false }), { status: 403 });
+  const { proxyId } = await mgr.request('create-proxy', { ...draft, port: original.port });
+  await assert.rejects(mgr.request('start', { proxyId }), { status: 409 });
+  assert.equal((await mgr.request('get')).running, true);
+  await Promise.all([
+    mgr.request('save-config', { ...draft, proxyId, stripPrefix: '/test' }),
+    mgr.request('save-config', { ...config, proxyId: original.proxyId, name: '订单' }),
+  ]);
+  const second = await mgr.request('start', { proxyId });
+  assert.notEqual(second.port, original.port);
+  const [failed, forwarded] = await Promise.all([
+    fetch(original.addresses[0] + '/orders'), fetch(second.addresses[0] + '/test/orders'),
+  ]);
+  assert.equal(failed.status, 503);
+  assert.equal(await forwarded.text(), '/orders');
+  assert.deepEqual((await mgr.request('get', { proxyId })).rules, []);
+  const har = await mgr.request('export-har', { proxyId });
+  assert.deepEqual(JSON.parse(har.text).log.entries.map(e => e.response.status), [200]);
+  const originalCapture = (await mgr.request('get')).captures[0];
+  await assert.rejects(mgr.request('save-to-mock', { proxyId, id: originalCapture.id }), { status: 404 });
+  assert.equal((await mgr.request('clear', { proxyId })).captures.length, 0);
+  assert.equal((await mgr.request('get')).captures[0].id, originalCapture.id);
+  await mgr.request('stop', { proxyId });
+  assert.equal((await fetch(original.addresses[0] + '/orders')).status, 503);
+  const restored = await createTrafficProxy(dir);
+  t.after(() => restored.close());
+  const state = await restored.request('get');
+  assert.deepEqual(state.proxies.map(p => [p.name, p.running]), [['订单', false], [draft.name, false]]);
+  assert.deepEqual(state.rules, [rule]);
+  assert.equal((await restored.request('get', { proxyId })).config.stripPrefix, '/test');
+  await assert.rejects(mgr.request('remove-proxy', { proxyId: original.proxyId }, editOnly), { status: 403 });
+  await mgr.request('start', { proxyId });
+  const remaining = await mgr.request('remove-proxy', { proxyId: original.proxyId });
+  assert.equal(remaining.proxyId, proxyId);
+  assert.equal(remaining.running, true);
+  await assert.rejects(mgr.request('clear', { proxyId: original.proxyId }), { status: 404 });
+  assert.equal((await mgr.request('remove-proxy', { proxyId })).proxies.length, 0);
+  assert.equal((await mgr.request('create-proxy', draft)).proxies.length, 1);
 });
 
 test('traffic previews decode compressed and legacy text without changing forwarded bytes', async t => {
