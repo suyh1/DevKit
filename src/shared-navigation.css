@@ -143,7 +143,7 @@
 .portal-pinned-list { display:grid; gap:4px; }
 .portal-drawer .portal-pinned-list { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px; }
 .portal-pinned-btn { display:flex; align-items:center; gap:8px; width:100%; min-width:0; padding:7px 9px; border:1px solid color-mix(in srgb, var(--line) 85%, transparent); border-radius:9px; background:var(--surface); color:var(--text); text-align:left; font-size:12.5px; font-weight:550; cursor:pointer; transition:border-color 140ms, background-color 140ms, box-shadow 140ms, color 140ms; }
-.portal-pinned-btn > .portal-pinned-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.portal-pinned-btn > .portal-pinned-name { flex:1; min-width:0; white-space:normal; overflow-wrap:anywhere; }
 .portal-pinned-btn:hover { border-color:color-mix(in srgb, var(--accent) 42%, var(--line)); background:var(--surface-raised, var(--surface)); }
 .portal-pinned-btn[aria-current=page] { border-color:var(--accent); background:color-mix(in srgb, var(--tint) 72%, var(--surface)); color:var(--accent); font-weight:600; box-shadow:0 2px 8px color-mix(in srgb, var(--accent) 16%, transparent); }
 .portal-pinned-btn[aria-current=page] .shared-pinned-icon { background:var(--accent); color:var(--accent-ink, #fff); }
@@ -169,13 +169,23 @@
 }
 .portal-group-crumb { display:inline-block; padding:1px 7px; margin-right:7px; border-radius:999px; background:var(--tint); border:1px solid color-mix(in srgb, var(--accent) 24%, var(--line)); font-size:11px; font-weight:550; color:var(--accent); vertical-align:middle; }
 
-/* Portal top-bar quick pinned switcher (wide screens) */
-.portal-bar .portal-pinned-bar { display:flex; flex:0 1 auto; flex-wrap:nowrap; align-items:center; gap:4px; padding:3px; border:1px solid var(--line); border-radius:10px; background:color-mix(in srgb, var(--soft) 65%, var(--surface)); max-width:min(540px, 44vw); overflow-x:auto; scrollbar-width:none; }
-.portal-bar .portal-pinned-bar::-webkit-scrollbar { display:none; }
-.portal-bar .portal-pinned-bar > button { display:inline-flex; align-items:center; gap:5px; flex:none; padding:5px 10px; border:1px solid transparent; border-radius:7px; background:transparent; color:var(--muted); font-size:12px; font-weight:500; white-space:nowrap; cursor:pointer; transition:background-color 130ms, color 130ms, border-color 130ms; }
-.portal-bar .portal-pinned-bar > button:hover { background:var(--surface); color:var(--text); }
-.portal-bar .portal-pinned-bar > button[aria-current=page] { background:var(--surface); color:var(--accent); border-color:color-mix(in srgb, var(--accent) 30%, var(--line)); font-weight:600; box-shadow:0 1px 3px color-mix(in srgb, var(--text) 8%, transparent); }
-@media(max-width:1100px) { .portal-bar .portal-pinned-bar { display:none; } }
+/* The slot takes the space between the page title and the account controls.
+   Measure full-size chips independently of the subset currently on screen. */
+.portal-bar .portal-pinned-bar { position:relative; display:flex; flex:1 1 0; min-width:5rem; flex-wrap:nowrap; justify-content:flex-end; }
+.portal-pin-row { display:flex; align-items:center; gap:4px; padding:3px; border:1px solid var(--line); border-radius:10px; background:color-mix(in srgb, var(--soft) 65%, var(--surface)); }
+.portal-pin-measure { position:absolute; inset:0; visibility:hidden; overflow:hidden; pointer-events:none; }
+.portal-pin-chip { display:inline-flex; align-items:center; gap:5px; flex:none; padding:5px 10px; border:1px solid transparent; border-radius:7px; background:transparent; color:var(--muted); font:500 12px/1.5 var(--font-ui); white-space:nowrap; }
+button.portal-pin-chip:hover { background:var(--surface); color:var(--text); }
+.portal-pin-row .portal-pin-chip[aria-current=page] { background:var(--surface); color:var(--accent); border-color:color-mix(in srgb, var(--accent) 30%, var(--line)); }
+.portal-pin-more .action-popover { width:max-content; max-width:min(24rem,calc(100vw - 12px)); max-height:min(70dvh,28rem); overflow-y:auto; }
+.portal-pin-more .action-popover button { display:flex; align-items:center; gap:8px; white-space:normal; overflow-wrap:anywhere; }
+.portal-pin-more .action-popover svg { flex:none; }
+@media(min-width:781px) {
+  .portal-authenticated .portal-bar { flex-wrap:nowrap; }
+  .portal-bar:has(.portal-pinned-bar) .portal-current { flex:0 1 auto; max-width:30%; }
+  .portal-account { flex:none; flex-wrap:nowrap; }
+}
+@media(max-width:780px) { .portal-bar .portal-pinned-bar { display:none; } }
 
 :root[data-theme=dark] :is(.shared-nav-panel[popover], .shared-order-dialog) { box-shadow:none; }
 @media(max-width:420px) {

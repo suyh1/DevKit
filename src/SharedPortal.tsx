@@ -21,6 +21,7 @@ import { SunMoon, LogOut, Copy, Download, Menu, X, Search, ListOrdered, ChevronR
 import { workspaceModuleNav } from './ui';
 import { defaultPinnedSharedModules, normalizeSharedModuleOrder, sharedGroupFor, sharedModuleGroups, workspaceModules } from './catalog';
 import { ProjectReturn, WorkspaceFeedback } from './related-workspaces';
+import PortalPinnedBar from './PortalPinnedBar';
 import SharedWorkspaceOrder from './SharedWorkspaceOrder';
 import CommandPalette from './CommandPalette';
 import NavigationSheet from './NavigationSheet';
@@ -501,6 +502,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   const services = session?.services || emptySharingServices(),
     active = services[page],
     available = orderedModules.filter(module => services[module.id].enabled);
+  const quickPinned = pinned.map(id => available.find(module => module.id === id)).filter(module => module !== undefined);
   const sortAction = available.length > 1 && <button type="button" className="shared-sort-action" aria-haspopup="dialog"
     onClick={event => setOrderTrigger(event.currentTarget)}><ListOrdered size={16} />排序</button>;
   const summary = !active?.enabled
@@ -589,22 +591,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
               <strong><span className="portal-group-crumb">{sharedGroupFor(page).name}</span>{modules.find(item => item.id === page)?.name || '共享工作台'}</strong>
               <small><span title={summary}>{summary}</span>{session.visitor && <span title={session.visitor}>{session.visitor}</span>}</small>
             </div>
-            {available.length > 1 && (() => {
-              const quickPinned = pinned
-                .map(id => available.find(m => m.id === id))
-                .filter((m): m is typeof available[number] => !!m)
-                .slice(0, 5);
-              return quickPinned.length > 0 ? (
-                <nav className="portal-pinned-bar" aria-label="常用置顶快捷切换">
-                  {quickPinned.map(item => {
-                    const { Icon } = workspaceModuleNav[item.id];
-                    return <button key={item.id} aria-current={page === item.id ? 'page' : undefined} title={`${item.name}（常用置顶）`} onClick={() => navigate(item.id)}>
-                      <Icon size={14} aria-hidden="true" /><span>{item.name}</span>
-                    </button>;
-                  })}
-                </nav>
-              ) : null;
-            })()}
+            {available.length > 1 && quickPinned.length > 0 && <PortalPinnedBar items={quickPinned} page={page} navigate={navigate} />}
           </>
         ) : (
           <div className="portal-login-brand">

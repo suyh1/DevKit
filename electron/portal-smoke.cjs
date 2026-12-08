@@ -242,6 +242,10 @@ app
         await wait(`${list}.scrollHeight === ${list}.clientHeight`);
         const rowWidth = () => js(`${list}.firstElementChild.getBoundingClientRect().width`);
         const fullHeightWidth = await rowWidth();
+        const pinBar = "document.querySelector('.portal-pinned-bar')";
+        const pinNames = () => js(`[...${pinBar}.querySelectorAll('button[title]')].map(b => b.title).sort()`);
+        const widePins = await pinNames();
+        assert.ok(widePins.length > 1);
         window.setContentSize(width, 280);
         await wait(`${list}.clientHeight > 0 && ${list}.scrollHeight > ${list}.clientHeight`);
         assert.equal(await rowWidth(), fullHeightWidth, 'A scrollbar must not narrow the module buttons');
@@ -258,6 +262,15 @@ app
         await wait(`innerWidth > 780 && innerWidth < 840 && ${list}.clientWidth > 0`);
         assert.ok(await rowWidth() < fullHeightWidth, 'The navigation gives space back to the page on a narrow desktop');
         assert.ok(await js(`${list}.scrollWidth === ${list}.clientWidth && document.documentElement.scrollWidth <= innerWidth`));
+        assert.deepEqual(await pinNames(), widePins, 'Every pinned destination remains available');
+        assert.ok(await js(`(() => {
+          const nav = ${pinBar}, bounds = nav.getBoundingClientRect();
+          const buttons = [...nav.querySelectorAll('button.portal-pin-chip')];
+          return bounds.width > 0 && buttons.length > 0 && buttons.every(button => {
+            const r = button.getBoundingClientRect();
+            return r.left >= bounds.left - 0.5 && r.right <= bounds.right + 0.5;
+          });
+        })()`), 'Narrow desktop shows whole shortcuts or the More button');
         window.setContentSize(width, height);
         await wait(`${list}.firstElementChild.getBoundingClientRect().width === ${fullHeightWidth} && ${list}.scrollHeight === ${list}.clientHeight`);
         console.log('Portal navigation button width with and without a scrollbar:', fullHeightWidth);
