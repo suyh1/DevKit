@@ -229,8 +229,15 @@ app
         await wait("!document.querySelector('.portal-appearance').open");
         if (process.argv.includes('--select-only')) return;
       }
+      const navTop = await js("document.querySelector('.portal-sidebar').getBoundingClientRect().top");
       await button('HTTP 调试', '.portal-navigation button');
       await wait("document.querySelector('#tab-http')?.getAttribute('aria-selected') === 'true'");
+      const tabLayout = await js(`(() => {
+        const rect = selector => document.querySelector(selector).getBoundingClientRect();
+        const sidebar = rect('.portal-sidebar'), tabs = rect('.portal-tab-strip'), content = rect('.portal-content');
+        return { navTop: sidebar.top, separate: sidebar.right <= tabs.left, aligned: tabs.left === content.left && tabs.right === content.right };
+      })()`);
+      assert.deepEqual(tabLayout, { navTop, separate: true, aligned: true });
       await selector('#tab-projects');
       await button('HTTP 调试', '.portal-navigation button');
       assert.equal(await js("document.querySelectorAll('.portal-tab-strip [role=tab]').length"), 2);

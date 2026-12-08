@@ -291,8 +291,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     [source, setSource] = useState<string | null>(null);
   const confirm = useConfirmation();
   const resetOverlays = useResetOverlays();
-  const bar = useRef<HTMLDivElement>(null),
-    content = useRef<HTMLDivElement | null>(null),
+  const content = useRef<HTMLDivElement | null>(null),
     positions = useRef<Partial<Record<Page, number>>>({});
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null),
     [notice, setNotice] = useState("");
@@ -349,17 +348,13 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     if (scrollRoot) scrollRoot.scrollTop = positions.current[page] || 0;
   }, [page, scrollRoot]);
   useLayoutEffect(() => {
-    const header = bar.current;
-    if (!header) return;
-    const resize = new ResizeObserver(() =>
-      header.parentElement?.style.setProperty(
-        "--portal-bar-height",
-        header.getBoundingClientRect().height + "px",
-      ),
-    );
-    resize.observe(header);
+    if (!scrollRoot) return;
+    const resize = new ResizeObserver(() => {
+      scrollRoot.style.setProperty("--portal-content-height", scrollRoot.clientHeight + "px");
+    });
+    resize.observe(scrollRoot);
     return () => resize.disconnect();
-  }, []);
+  }, [scrollRoot]);
   useEffect(() => {
     if (!session?.authenticated) return;
     const changed = () => {
@@ -587,7 +582,6 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   );
   return (
     <main className={`workspace-portal ${session?.authenticated ? 'portal-authenticated' : 'portal-guest'}`}>
-      <div className="portal-heading" ref={bar}>
       <header className="portal-bar">
         {session?.authenticated && <button className="portal-menu-button secondary-button" aria-label="打开共享导航" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}><Menu size={18} /></button>}
         {session?.authenticated ? (
@@ -620,10 +614,6 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
           )}
         </div>
       </header>
-      {session?.authenticated && openTabs.length > 1 && <div className="task-strip portal-tab-strip">
-        <WorkspaceTabs items={openTabs} active={page} label="已打开的共享栏目" fallbackFocus={() => content.current} />
-      </div>}
-      </div>
       {aboutOpen && <PortalAbout close={() => setAboutOpen(false)} />}
       {guideOpen && (
         <Suspense fallback={null}>
@@ -654,6 +644,9 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
             setPinned(mergedPinned);
           }} />}
       </>}
+      {session?.authenticated && openTabs.length > 1 && <div className="task-strip portal-tab-strip">
+        <WorkspaceTabs items={openTabs} active={page} label="已打开的共享栏目" fallbackFocus={() => content.current} />
+      </div>}
       <div key={workspaceEpoch} tabIndex={-1} data-page={page} className={`portal-content ${session?.authenticated && page === 'projects' ? 'portal-projects-content' : ''}`} ref={attachContent}>
         {!session?.authenticated ? (
           <section className="portal-login" aria-labelledby="portal-login-title">
