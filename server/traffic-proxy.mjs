@@ -1,3 +1,4 @@
+import { captureBody, captureLimit } from './traffic-body.mjs';
 import http from 'node:http';
 import https from 'node:https';
 import os from 'node:os';
@@ -9,7 +10,6 @@ import { atomicFile } from './atomic-file.mjs';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const MAX_CAPTURES = 200;
-const MAX_BODY_CAPTURE = 64 * 1024;
 
 function lanAddresses(listenHost, port) {
   if (!port) return [];
@@ -61,6 +61,7 @@ function buildHar(entries) {
           queryString: [],
           headersSize: -1,
           bodySize: e.reqBytes || 0,
+          ...(e.reqBodyNote ? { comment: e.reqBodyNote } : {}),
           ...(e.reqBody ? { postData: { mimeType: String(e.reqHeaders?.['content-type'] || 'text/plain'), text: e.reqBody } } : {}),
         },
         response: {
@@ -71,7 +72,8 @@ function buildHar(entries) {
           content: {
             size: e.resBytes || 0,
             mimeType: String(e.resHeaders?.['content-type'] || 'application/octet-stream'),
-            text: e.resBody || '',
+            ...(e.resBody || !e.resBodyNote ? { text: e.resBody || '' } : {}),
+            ...(e.resBodyNote ? { comment: e.resBodyNote } : {}),
           },
           headersSize: -1,
           bodySize: e.resBytes || 0,
@@ -154,13 +156,22 @@ export async function createTrafficProxy(directory, { collab } = {}) {
 
     const reqChunks = [];
     let reqBytes = 0;
-    for await (const chunk of req) {
-      reqBytes += chunk.length;
-      if (reqBytes <= MAX_BODY_CAPTURE) reqChunks.push(chunk);
-    }
-    const reqBuf = Buffer.concat(reqChunks);
-    const reqBody = reqBuf.toString('utf8');
     const reqHeaders = { ...req.headers };
+    function captureChunk(chunk) {
+      const remaining = captureLimit - reqBytes;
+      if (remaining > 0) reqChunks.push(chunk.subarray(0, remaining));
+      reqBytes += chunk.length;
+    }
+
+    async function requestFields() {
+      const raw = Buffer.concat(reqChunks);
+      const preview = await captureBody(raw, reqHeaders, reqBytes);
+      return {
+        reqBytes, reqHeaders, reqBody: preview.text, reqBodyNote: preview.note,
+        reqBodyIncomplete: !req.complete || raw.length < reqBytes,
+        reqBodyBase64: raw.length === reqBytes && !Buffer.from(preview.text).equals(raw) ? raw.toString('base64') : undefined,
+      };
+    }
 
     const matchedRule = state.rules.find((r) => matchFaultRule(r, method, rawUrl));
     const faultLabel = matchedRule ? `${matchedRule.name} (${matchedRule.kind})` : '';
@@ -173,11 +184,15 @@ export async function createTrafficProxy(directory, { collab } = {}) {
         if (waitMs > 0) await delay(waitMs);
       }
 
+      if (matchedRule?.kind === 'reset' || matchedRule?.kind === 'status') {
+        for await (const chunk of req) captureChunk(chunk);
+      }
+
       if (matchedRule && matchedRule.kind === 'reset') {
         recordCapture({
           id: randomUUID(), startedAt, method, path: rawUrl, targetUrl: targetUrl.href,
           status: 0, statusText: 'TCP_RESET', durationMs: Date.now() - t0,
-          reqBytes, resBytes: 0, reqHeaders, resHeaders: {}, reqBody, resBody: '',
+          ...await requestFields(), resBytes: 0, resHeaders: {}, resBody: '',
           fault: faultLabel, error: '已注入 TCP Reset 断流故障',
         });
         req.socket?.destroy();
@@ -194,8 +209,8 @@ export async function createTrafficProxy(directory, { collab } = {}) {
         recordCapture({
           id: randomUUID(), startedAt, method, path: rawUrl, targetUrl: targetUrl.href,
           status: code, statusText: 'CHAOS_INJECTED', durationMs: Date.now() - t0,
-          reqBytes, resBytes: Buffer.byteLength(bodyText), reqHeaders, resHeaders: outHeaders,
-          reqBody, resBody: bodyText.slice(0, MAX_BODY_CAPTURE), fault: faultLabel, error: '',
+          ...await requestFields(), resBytes: Buffer.byteLength(bodyText), resHeaders: outHeaders,
+          resBody: bodyText, fault: faultLabel, error: '',
         });
         return;
       }
@@ -213,33 +228,41 @@ export async function createTrafficProxy(directory, { collab } = {}) {
         }, resolve);
         proxyReq.once('timeout', () => { proxyReq.destroy(new Error('上游请求超时')); });
         proxyReq.once('error', reject);
-        if (reqBuf.length) proxyReq.write(reqBuf);
-        proxyReq.end();
+        req.once('error', error => proxyReq.destroy(error));
+        req.on('data', captureChunk);
+        req.pipe(proxyReq);
       });
 
       const resChunks = [];
-      let resBytes = 0;
       for await (const chunk of upstreamRes) {
-        resBytes += chunk.length;
         resChunks.push(chunk);
       }
       let outBuf = Buffer.concat(resChunks);
       const resHeaders = { ...upstreamRes.headers };
       delete resHeaders['transfer-encoding'];
 
-      if (matchedRule && matchedRule.kind === 'patch-json' && matchedRule.jsonPatch) {
+      let preview = await captureBody(outBuf, resHeaders);
+      if (matchedRule?.kind === 'patch-json' && matchedRule.jsonPatch && (!preview.note || !resHeaders['content-encoding'])) {
         try {
-          const parsedBody = JSON.parse(outBuf.toString('utf8'));
+          // Larger uncompressed JSON can still be patched beyond the preview limit.
+          const charset = /charset\s*=\s*["']?([^;\s"']+)/i.exec(resHeaders['content-type'] || '')?.[1] || 'utf-8';
+          const fullText = preview.note
+            ? new TextDecoder(charset, { fatal: true }).decode(outBuf)
+            : preview.text;
+          const parsedBody = JSON.parse(fullText);
           const patch = JSON.parse(matchedRule.jsonPatch);
           if (parsedBody && typeof parsedBody === 'object' && patch && typeof patch === 'object') {
             const merged = Array.isArray(parsedBody) ? parsedBody : { ...parsedBody, ...patch };
             outBuf = Buffer.from(JSON.stringify(merged), 'utf8');
             resHeaders['content-type'] = 'application/json; charset=utf-8';
+            delete resHeaders['content-encoding'];
             resHeaders['x-devkit-chaos'] = encodeURIComponent(matchedRule.name);
+            preview = await captureBody(outBuf, resHeaders);
           }
         } catch { /* non-JSON body passes through */ }
       }
 
+      const requestCapture = await requestFields();
       resHeaders['content-length'] = String(outBuf.length);
       res.writeHead(upstreamRes.statusCode || 502, resHeaders);
 
@@ -259,9 +282,8 @@ export async function createTrafficProxy(directory, { collab } = {}) {
       recordCapture({
         id: randomUUID(), startedAt, method, path: rawUrl, targetUrl: targetUrl.href,
         status: upstreamRes.statusCode || 502, statusText: upstreamRes.statusMessage || '',
-        durationMs: Date.now() - t0, reqBytes, resBytes: outBuf.length,
-        reqHeaders, resHeaders, reqBody,
-        resBody: outBuf.subarray(0, MAX_BODY_CAPTURE).toString('utf8'),
+        durationMs: Date.now() - t0, ...requestCapture, resBytes: outBuf.length,
+        resHeaders, resBody: preview.text, resBodyNote: preview.note,
         fault: faultLabel, error: '',
       });
     } catch (err) {
@@ -272,7 +294,7 @@ export async function createTrafficProxy(directory, { collab } = {}) {
       recordCapture({
         id: randomUUID(), startedAt, method, path: rawUrl, targetUrl: targetUrl.href,
         status: 502, statusText: 'BAD_GATEWAY', durationMs: Date.now() - t0,
-        reqBytes, resBytes: 0, reqHeaders, resHeaders: {}, reqBody, resBody: '',
+        ...await requestFields(), resBytes: 0, resHeaders: {}, resBody: '',
         fault: faultLabel, error: err.message,
       });
     }
@@ -403,13 +425,14 @@ export async function createTrafficProxy(directory, { collab } = {}) {
         if (!access.edit) throw fail('未授予转存 Mock 权限。', 403);
         const cap = captures.find((c) => c.id === payload.id);
         if (!cap) throw fail('未找到指定抓包记录。', 404);
+        if (cap.resBodyNote) throw fail('仅完整的文本响应可转存为 Mock。');
         const pathOnly = cap.path.split('?')[0];
         const mockDraft = {
           name: `抓包固化 ${cap.method} ${pathOnly}`,
           method: cap.method,
           path: pathOnly,
           status: cap.status || 200,
-          contentType: String(cap.resHeaders?.['content-type'] || 'application/json'),
+          contentType: String(cap.resHeaders?.['content-type'] || 'application/json').replace(/(;\s*charset\s*=)[^;]+/i, '$1utf-8'),
           body: cap.resBody || '{}',
         };
         const collabStore = collab?.();

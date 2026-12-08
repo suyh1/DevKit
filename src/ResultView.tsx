@@ -2,7 +2,7 @@ import { TextInput } from './TextControl';
 import ResultPager from './ResultPager';
 import SegmentedControl from './SegmentedControl';
 import { MotionButton, MotionDetails } from './Motion';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, Search, ChevronDown, ChevronUp } from 'lucide-react';
 import { diffRows, jsonTree, nodePath } from './result-model';
 import type { JsonNode } from './result-model';
@@ -71,7 +71,6 @@ function TableView({ node, query }: { node: JsonNode; query: string }) {
 }
 
 export default function ResultView({ toolId, text, source, onCopy, initialView = 'tree' }: { toolId: ToolId; text: string; source: string; onCopy: (text: string) => void; initialView?: string }) {
-  const [query, setQuery] = useState(''), [view, setView] = useState(initialView);
   const parsed = useMemo(() => {
     if (['diff', 'password', 'uuid', 'regex'].includes(toolId)) return {};
     try { return { node: jsonTree(text) }; } catch (error) { return { error: error instanceof Error ? error.message : '无法生成预览' }; }
@@ -83,7 +82,14 @@ export default function ResultView({ toolId, text, source, onCopy, initialView =
     return <MatchView text={text} source={source} />;
   }
   if (!parsed.node) return <p className="preview-note">{parsed.error}</p>;
-  const filter = query.trim().toLowerCase();
-  const table = parsed.node.kind === 'array' && view === 'table';
-  return <div className="structured-preview"><div className="preview-toolbar"><label><Search size={14} /><TextInput aria-label="搜索结果节点" placeholder="搜索字段或值…" value={query} onChange={event => setQuery(event.target.value)} /></label>{parsed.node.kind === 'array' && <SegmentedControl label="预览方式" value={view} options={[{ value: 'tree', label: '结构视图' }, { value: 'table', label: '表格视图' }]} onChange={setView} />}<small>{table ? '原始精度' : '原始精度 · $ 复制路径'}</small></div>{table ? <TableView key={filter} node={parsed.node} query={filter} /> : filter && !'$'.includes(filter) && !parsed.node.raw.toLowerCase().includes(filter) ? <p role="status" className="preview-note">没有匹配的节点。</p> : <div className="json-tree"><TreeNode node={parsed.node} label="$" path="$" depth={0} query={filter} onCopy={onCopy} /></div>}</div>;
+  return <JsonResultView node={parsed.node} onCopy={onCopy} initialView={initialView} />;
 }
+
+export const JsonResultView = memo(function JsonResultView({ node, onCopy, initialView = 'tree' }: {
+  node: JsonNode; onCopy: (text: string) => void; initialView?: string;
+}) {
+  const [query, setQuery] = useState(''), [view, setView] = useState(initialView);
+  const filter = query.trim().toLowerCase();
+  const table = node.kind === 'array' && view === 'table';
+  return <div className="structured-preview"><div className="preview-toolbar"><label><Search size={14} /><TextInput aria-label="搜索结果节点" placeholder="搜索字段或值…" value={query} onChange={event => setQuery(event.target.value)} /></label>{node.kind === 'array' && <SegmentedControl label="预览方式" value={view} options={[{ value: 'tree', label: '结构视图' }, { value: 'table', label: '表格视图' }]} onChange={setView} />}<small>{table ? '原始精度' : '原始精度 · $ 复制路径'}</small></div>{table ? <TableView key={filter} node={node} query={filter} /> : filter && !'$'.includes(filter) && !node.raw.toLowerCase().includes(filter) ? <p role="status" className="preview-note">没有匹配的节点。</p> : <div className="json-tree"><TreeNode node={node} label="$" path="$" depth={0} query={filter} onCopy={onCopy} /></div>}</div>;
+});

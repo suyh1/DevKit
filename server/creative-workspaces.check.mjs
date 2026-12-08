@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { gzipSync, deflateSync, brotliCompressSync, zstdCompressSync } from 'node:zlib';
 import os from 'node:os';
 import path from 'node:path';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -60,6 +61,74 @@ test('W01 traffic-proxy forwards live HTTP, injects chaos status & JSON patch, a
     await mgr.close();
     await new Promise((r) => upstream.close(() => r()));
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('traffic previews decode compressed and legacy text without changing forwarded bytes', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'devkit-traffic-body-'));
+  const mgr = await createTrafficProxy(dir);
+  const json = '{"name":"中文"}';
+  const gbk = Buffer.from('7b226e616d65223a22d6d0cec4227d', 'hex');
+  const limit = 64 * 1024;
+  const large = 'a'.repeat(limit - 1) + '中文';
+  const upstream = http.createServer(async (req, res) => {
+    const parts = [];
+    for await (const chunk of req) parts.push(chunk);
+    const raw = Buffer.concat(parts);
+    res.writeHead(200, {
+      'content-type': req.headers['content-type'],
+      ...(req.headers['content-encoding'] ? { 'content-encoding': req.headers['content-encoding'] } : {}),
+    });
+    res.end(raw);
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    await mgr.close();
+    await new Promise(resolve => upstream.close(resolve));
+    await rm(dir, { recursive: true, force: true });
+  });
+  await mgr.request('save-config', { port: 0, targetOrigin: 'http://127.0.0.1:' + upstream.address().port });
+  const { port } = await mgr.request('start');
+
+  async function echo(raw, mime, encoding) {
+    const headers = { 'content-type': mime, 'content-length': raw.length };
+    if (encoding) headers['content-encoding'] = encoding;
+    const response = await new Promise((resolve, reject) => {
+      const request = http.request({ hostname: '127.0.0.1', port, path: '/echo', method: 'POST', headers }, resolve);
+      request.on('error', reject);
+      request.end(raw);
+    });
+    const chunks = [];
+    for await (const chunk of response) chunks.push(chunk);
+    assert.deepEqual(Buffer.concat(chunks), raw);
+    assert.equal(response.headers['content-encoding'], encoding);
+    const [entry] = (await mgr.request('get')).captures;
+    assert.equal(entry.reqBytes, raw.length);
+    assert.equal(entry.resBytes, raw.length);
+    return entry;
+  }
+
+  for (const [encoding, encode] of [['gzip', gzipSync], ['deflate', deflateSync], ['br', brotliCompressSync], ['zstd', zstdCompressSync]]) {
+    const encoded = encode(gbk);
+    const entry = await echo(encoded, 'application/json; charset="GBK"', encoding);
+    assert.equal(entry.reqBody, json);
+    assert.equal(entry.resBody, json);
+    assert.equal(entry.reqBodyBase64, encoded.toString('base64'));
+  }
+  assert.equal((await echo(gbk, 'application/json')).resBody, json);
+  for (const encoding of [undefined, 'gzip']) {
+    const raw = Buffer.from(large);
+    const entry = await echo(encoding ? gzipSync(raw) : raw, 'text/plain', encoding);
+    assert.equal(entry.reqBody, 'a'.repeat(limit - 1));
+    assert.equal(entry.resBody, entry.reqBody);
+    assert.match(entry.resBodyNote, /64 KiB/);
+    assert.equal(entry.reqBodyIncomplete, !encoding);
+    await assert.rejects(() => mgr.request('save-to-mock', { id: entry.id }), /完整的文本/);
+  }
+  for (const [mime, encoding] of [['image/png', undefined], ['text/plain', 'bad-encoding'], ['text/plain', 'gzip'], ['text/plain; charset=utf-8', undefined]]) {
+    const entry = await echo(Buffer.from([0xff, 0x80, 0]), mime, encoding);
+    assert.equal(entry.resBody, '');
+    assert.ok(entry.resBodyNote);
   }
 });
 

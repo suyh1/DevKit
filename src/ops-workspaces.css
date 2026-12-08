@@ -75,3 +75,23 @@
 .ops-intro { color:var(--muted); font-size:var(--text-sm, 13px); }
 .ops-intro summary { cursor:pointer; }
 .ops-list-item-head.env-config-name strong { white-space:normal; overflow-wrap:anywhere; }
+
+.traffic-workspace { gap:10px; min-width:0; }
+.traffic-connection { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 14px; padding:6px 12px; border:1px solid var(--line); border-radius:10px; background:var(--surface); }
+.traffic-config { min-width:0; max-width:100%; }
+.traffic-config[open] { flex-basis:100%; }
+.traffic-config > summary, .traffic-headers > summary { cursor:pointer; padding-block:4px; font-size:13px; }
+.traffic-config summary code, .traffic-addresses small, .traffic-body-note { color:var(--muted); overflow-wrap:anywhere; }
+.traffic-config summary code { margin-inline-start:8px; }
+.traffic-config .ops-form-grid { margin-block:10px; }
+.traffic-addresses { justify-content:flex-start; min-width:0; }
+.traffic-workspace .ops-split { align-items:stretch; }
+.traffic-workspace .ops-split > .ops-card { box-sizing:border-box; height:var(--directory-room, 65dvh); min-height:0; }
+.traffic-detail { align-content:start; overflow:auto; overflow-wrap:anywhere; }
+.traffic-headers { padding-block:4px; border-block:1px solid var(--line); }
+.traffic-headers dl { margin:4px 0; font:12px/1.5 var(--font-mono); }
+.traffic-headers dl > div { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:12px; padding:5px 4px; }
+.traffic-headers dl > div:nth-child(odd) { background:var(--soft); }
+.traffic-headers dt { color:var(--muted); }
+.traffic-headers dd { margin:0; white-space:pre-wrap; }
+.traffic-body { max-height:none; overflow:visible; line-height:1.55; }

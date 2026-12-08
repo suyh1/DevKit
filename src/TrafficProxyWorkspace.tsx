@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, Download, Play, Plus, Radio, RefreshCw, Save, Search, ShieldAlert, Square, Trash2, Workflow } from 'lucide-react';
 import { useConfirmation } from './Confirmation';
 import { useDirectoryDetail } from './useDirectoryDetail';
@@ -8,6 +8,9 @@ import { Modal } from './project-components';
 import Skeleton from './Skeleton';
 import { copyText } from './motion-primitives';
 import { saveText } from './files';
+import { JsonResultView } from './ResultView';
+import { jsonTree } from './result-model';
+import { formatJson } from './tools';
 import { opsRequest } from './ops-api';
 import './ops-workspaces.css';
 
@@ -21,7 +24,8 @@ type ChaosRule = {
 type CaptureEntry = {
   id: string; startedAt: string; method: string; path: string; targetUrl: string;
   status: number; statusText: string; durationMs: number; reqBytes: number; resBytes: number;
-  reqHeaders: Record<string, string>; resHeaders: Record<string, string>;
+  reqHeaders: Record<string, string | string[]>; resHeaders: Record<string, string | string[]>;
+  reqBodyNote?: string; resBodyNote?: string; reqBodyIncomplete?: boolean; reqBodyBase64?: string;
   reqBody: string; resBody: string; fault: string; error: string;
 };
 type ProxyState = {
@@ -43,6 +47,46 @@ const emptyRule: ChaosRule = {
   responseBody: '{"error":"chaos injected"}', throttleKbps: 16, jsonPatch: '{"debugInjected":true}',
 };
 
+function CaptureMessage({ capture }: { capture: CaptureEntry }) {
+  const [side, setSide] = useState<'request' | 'response'>('response');
+  const [raw, setRaw] = useState(false);
+  const request = side === 'request';
+  const label = request ? '请求' : '响应';
+  const headers = Object.entries(request ? capture.reqHeaders : capture.resHeaders);
+  const body = request ? capture.reqBody : capture.resBody;
+  const note = request ? capture.reqBodyNote : capture.resBodyNote;
+  const preview = useMemo(() => {
+    if (!body || note) return null;
+    try { return { node: jsonTree(body, { length: 65536, nodes: 1200 }) }; }
+    catch {
+      // Large JSON can still be indented without mounting a control for every field.
+      try { return { formatted: formatJson(body, { indent: '2' }) }; }
+      catch { return null; }
+    }
+  }, [body, note]);
+
+  return <>
+    <SegmentedControl label="抓包报文" value={side} options={[
+      { value: 'response', label: `响应 (${capture.resBytes} B)` },
+      { value: 'request', label: `请求 (${capture.reqBytes} B)` },
+    ]} onChange={setSide} />
+    <details className="traffic-headers">
+      <summary>{label}头 ({headers.length})</summary>
+      <dl>{headers.map(([name, value]) => <div key={name}>
+        <dt>{name}</dt><dd>{Array.isArray(value) ? value.join('\n') : value}</dd>
+      </div>)}</dl>
+    </details>
+    <div className="ops-toolbar">
+      <strong>{label}正文{preview && ' · JSON'}</strong>
+      {preview && <button className="text-button" onClick={() => setRaw(!raw)}>{raw ? '结构化展示' : '查看原文'}</button>}
+    </div>
+    {note && <small className="traffic-body-note">{note}</small>}
+    {!raw && preview?.node ? <JsonResultView key={side} node={preview.node} onCopy={copyText} />
+      : body ? <pre className="ops-pre traffic-body">{raw ? body : preview?.formatted ?? body}</pre>
+      : !note && <div className="ops-empty">无{label}正文</div>}
+  </>;
+}
+
 export default function TrafficProxyWorkspace({ active, canEdit = true, canControl = true }: {
   active: boolean; canEdit?: boolean; canControl?: boolean;
 }) {
@@ -56,6 +100,7 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const detailPane = useRef<HTMLDivElement>(null);
   const directory = useDirectoryDetail('抓包记录');
   const confirm = useConfirmation();
 
@@ -151,12 +196,14 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
   }
 
   function toCurl(cap: CaptureEntry) {
+    const quote = (value: string) => "'" + value.replace(/'/g, "'\\''") + "'";
     const hdrs = Object.entries(cap.reqHeaders || {})
-      .filter(([k]) => !['host', 'content-length'].includes(k.toLowerCase()))
-      .map(([k, v]) => `-H '${k}: ${String(v).replace(/'/g, "'\\''")}'`)
-      .join(' ');
-    const body = cap.reqBody ? ` --data '${cap.reqBody.replace(/'/g, "'\\''")}'` : '';
-    return `curl -X ${cap.method} '${cap.targetUrl}' ${hdrs}${body}`.trim();
+      .filter(([k]) => !['host', 'content-length', 'transfer-encoding'].includes(k.toLowerCase()))
+      .map(([k, v]) => `-H ${quote(k + ': ' + v)}`);
+    const args = ['curl', '-X', cap.method, quote(cap.targetUrl), ...hdrs];
+    if (cap.reqBodyBase64) return `printf %s ${quote(cap.reqBodyBase64)} | base64 -d | ${args.join(' ')} --data-binary @-`;
+    if (cap.reqBody) args.push('--data-raw', quote(cap.reqBody));
+    return args.join(' ');
   }
 
   const captures = state?.captures || [];
@@ -165,16 +212,16 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
   const selected = captures.find((c) => c.id === selectedId);
 
   return (
-    <section className="ops-workspace">
+    <section className="ops-workspace traffic-workspace">
       <header className="ops-header workspace-banner">
         <div className="ops-title-group">
           <span className="tool-icon"><Radio size={20} /></span>
           <div>
             <h1>HTTP 代理与故障注入</h1>
-            <p>可局域网共享的本地反向调试代理，实时回放联调流量、按路径注入弱网/异常故障，并一键固化为 Mock 或 HAR。</p>
           </div>
         </div>
         <div className="ops-header-actions">
+          <span className="ops-badge" data-tone={state?.running ? 'ok' : undefined}>{state?.running ? `运行中 :${state.port}` : '已停止'}</span>
           <button className="secondary-button" onClick={() => void load(false)} disabled={busy}><RefreshCw size={14} />刷新</button>
           {canControl && (
             state?.running
@@ -187,27 +234,29 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
       {error && <div className="ops-banner-note" data-tone="error" role="alert">{error}</div>}
       {notice && <div className="ops-banner-note" role="status">{notice}</div>}
 
-      <div className="ops-card">
-        <div className="ops-form-grid">
-          <label className="ops-field">上游目标地址
-            <input readOnly={!canEdit} value={configDraft.targetOrigin} onChange={(e) => setConfigDraft({ ...configDraft, targetOrigin: e.target.value })} placeholder="http://127.0.0.1:8080" />
-          </label>
-          <label className="ops-field">监听网卡
-            <select disabled={!canEdit} value={configDraft.listenHost} onChange={(e) => setConfigDraft({ ...configDraft, listenHost: e.target.value })}>
-              <option value="127.0.0.1">仅本机 (127.0.0.1)</option>
-              <option value="0.0.0.0">局域网开放 (0.0.0.0 · 手机/测试机可连)</option>
-            </select>
-          </label>
-          <label className="ops-field">代理端口
-            <input type="number" min="0" max="65535" readOnly={!canEdit} value={configDraft.port} onChange={(e) => setConfigDraft({ ...configDraft, port: Number(e.target.value) })} />
-          </label>
-          <div className="ops-row-actions" style={{ alignSelf: 'end' }}>
-            {canEdit && <button className="secondary-button" disabled={busy} onClick={() => void saveConfig()}><Save size={14} />保存设置</button>}
-            <span className="ops-badge" data-tone={state?.running ? 'ok' : undefined}>{state?.running ? `运行中 :${state.port}` : '已停止'}</span>
+      <div className="traffic-connection">
+        <details className="traffic-config">
+          <summary>代理设置 <code title={state?.config.targetOrigin}>{state?.config.targetOrigin}</code></summary>
+          <div className="ops-form-grid">
+            <label className="ops-field">上游目标地址
+              <input readOnly={!canEdit} value={configDraft.targetOrigin} onChange={(e) => setConfigDraft({ ...configDraft, targetOrigin: e.target.value })} placeholder="http://127.0.0.1:8080" />
+            </label>
+            <label className="ops-field">监听网卡
+              <select disabled={!canEdit} value={configDraft.listenHost} onChange={(e) => setConfigDraft({ ...configDraft, listenHost: e.target.value })}>
+                <option value="127.0.0.1">仅本机 (127.0.0.1)</option>
+                <option value="0.0.0.0">局域网开放 (0.0.0.0 · 手机/测试机可连)</option>
+              </select>
+            </label>
+            <label className="ops-field">代理端口
+              <input type="number" min="0" max="65535" readOnly={!canEdit} value={configDraft.port} onChange={(e) => setConfigDraft({ ...configDraft, port: Number(e.target.value) })} />
+            </label>
+            <div className="ops-row-actions" style={{ alignSelf: 'end' }}>
+              {canEdit && <button className="secondary-button" disabled={busy} onClick={() => void saveConfig()}><Save size={14} />保存设置</button>}
+            </div>
           </div>
-        </div>
+        </details>
         {state?.running && state.addresses.length > 0 && (
-          <div className="ops-toolbar">
+          <div className="ops-toolbar traffic-addresses">
             <small>联调接入地址：{state.addresses.map((a) => <code key={a} style={{ marginRight: 8 }}>{a}</code>)}</small>
             <button className="text-button" onClick={() => void copyText(state.addresses[state.addresses.length - 1]).then(() => setNotice('代理接入地址已复制。'))}><Copy size={13} />复制地址</button>
           </div>
@@ -229,7 +278,7 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
             {visibleCaptures.length ? (
               <div className="ops-list">
                 {visibleCaptures.map((c) => (
-                  <button key={c.id} className="ops-list-item" aria-current={c.id === selectedId} onClick={(e) => { directory.open(e.currentTarget); setSelectedId(c.id); }}>
+                  <button key={c.id} className="ops-list-item" aria-current={c.id === selectedId} onClick={(e) => { directory.open(e.currentTarget); setSelectedId(c.id); detailPane.current?.scrollTo(0, 0); }}>
                     <div className="ops-list-item-head">
                       <strong><code>{c.method}</code> {c.path}</strong>
                       <span className="ops-badge" data-tone={c.status >= 500 || c.status === 0 ? 'danger' : c.status >= 400 ? 'warn' : 'ok'}>{c.status || 'RST'}</span>
@@ -241,7 +290,7 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
             ) : <div className="ops-empty">启动代理后将请求发往上方代理地址，即可实时查看联调流量。</div>}
           </aside>
 
-          <div className="ops-card">
+          <div className="ops-card traffic-detail" ref={detailPane}>
             {directory.back}
             {!selected ? <div className="ops-empty">选择一条抓包记录查看完整请求/响应头、正文与混沌注入详情。</div> : (
               <>
@@ -253,19 +302,14 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
                     {selected.fault && <span className="ops-badge" data-tone="warn"><ShieldAlert size={12} />{selected.fault}</span>}
                   </div>
                   <div className="ops-row-actions">
-                    <button className="secondary-button" onClick={() => void copyText(toCurl(selected)).then(() => setNotice('cURL 已复制。'))}><Copy size={13} />复制 cURL</button>
+                    <button className="secondary-button" disabled={selected.reqBodyIncomplete} title={selected.reqBodyIncomplete ? '请求正文超出采集范围' : undefined} onClick={() => void copyText(toCurl(selected)).then(() => setNotice('cURL 已复制。'))}><Copy size={13} />复制 cURL</button>
                     <button className="secondary-button" onClick={() => void exportHar(selected.id)}><Download size={13} />导出 HAR</button>
-                    {canEdit && <button className="run-button" disabled={busy} onClick={() => void saveToMock(selected)}><Workflow size={13} />一键转存 Mock</button>}
+                    {canEdit && <button className="run-button" disabled={busy || !!selected.resBodyNote} title={selected.resBodyNote} onClick={() => void saveToMock(selected)}><Workflow size={13} />一键转存 Mock</button>}
                   </div>
                 </div>
                 <small style={{ color: 'var(--muted)' }}>上游：{selected.targetUrl} · 时间：{new Date(selected.startedAt).toLocaleString('zh-CN', { hour12: false })}</small>
                 {selected.error && <div className="ops-banner-note" data-tone="error">{selected.error}</div>}
-                <details open><summary>请求头与正文 ({selected.reqBytes} B)</summary>
-                  <pre className="ops-pre">{JSON.stringify(selected.reqHeaders, null, 2)}{selected.reqBody ? `\n\n${selected.reqBody}` : ''}</pre>
-                </details>
-                <details open><summary>响应头与正文 ({selected.resBytes} B)</summary>
-                  <pre className="ops-pre">{JSON.stringify(selected.resHeaders, null, 2)}{selected.resBody ? `\n\n${selected.resBody}` : ''}</pre>
-                </details>
+                <CaptureMessage key={selected.id} capture={selected} />
               </>
             )}
           </div>
