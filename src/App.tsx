@@ -36,7 +36,7 @@ import CategoryNavigation from './CategoryNavigation';
 import { toolIcons, categoryMeta } from './ui';
 import { ProjectReturn } from './related-workspaces';
 import TaskTrail from './TaskTrail';
-import { transferOrigin, createTask, defaultPreferences, editTask, importWorkspace, normalizeFavorites, MAX_TASKS, validatePreferences, sensitiveTaskSummary, snapshotTasks, workspaceSnapshot } from './workbench';
+import { transferOrigin, createTask, defaultPreferences, editTask, importWorkspace, normalizeFavorites, validatePreferences, sensitiveTaskSummary, snapshotTasks, workspaceSnapshot } from './workbench';
 import type { Preferences, Task } from './workbench';
 import { saveText } from './files';
 import packageInfo from '../package.json';
@@ -121,7 +121,6 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     let openedId = existing?.id;
     if (existing) focusTask(existing.id);
     else {
-      if (tasksRef.current.length >= MAX_TASKS) { notice('最多打开 12 个任务，请先关闭不需要的任务。'); return; }
       const task = { ...createTask(toolId, preferences.indent, input), ...origin };
       if (toolId === 'yaml' && input !== undefined) task.options.mode = 'json-yaml';
       if (options) task.options = { ...task.options, ...options };
@@ -176,7 +175,6 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     if (activeId === id) { const next = tasks[index + 1] || tasks[index - 1]; setActiveId(next?.id ?? null); }
     notice(`已关闭 ${tools.find(tool => tool.id === task.toolId)!.name}${isColorTool(task.toolId) ? '，图片与颜色面板临时状态已释放' : ''}`, 'success', isColorTool(task.toolId) ? undefined : () => {
       if (tasksRef.current.some(item => item.id === id)) { focusTask(id); return; }
-      if (tasksRef.current.length >= MAX_TASKS) { notice('任务已满，暂时无法恢复。'); return; }
       setTasks(current => [...current.slice(0, index), { ...task, status: task.status === 'running' ? 'cancelled' : task.status }, ...current.slice(index)]); focusTask(id);
     });
   }
@@ -221,7 +219,6 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     try {
       if (file.size > 24_000_000) throw new Error('工作区文件超过大小限制。');
       const restored = importWorkspace(await file.text());
-      if (tasksRef.current.length + restored.tasks.length > MAX_TASKS) throw new Error('恢复后超过 12 个任务，请先关闭部分任务。');
       if (!restored.tasks.length) { notice('工作区没有可恢复的文本任务。'); return; }
       setTasks(current => [...current, ...restored.tasks]); focusTask(restored.tasks[restored.active].id);
       setRecent(current => [...new Set([...restored.tasks.map(task => task.toolId), ...current])]);
@@ -271,9 +268,11 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     return () => { document.removeEventListener('keydown', trap); if (previous instanceof HTMLElement && previous.isConnected) previous.focus(); };
   }, [narrow, collapsed]);
   useEffect(() => { if (saveOpen) saveDialog.current?.showModal(); else saveDialog.current?.close(); }, [saveOpen]);
-  const taskTabs: WorkspaceTab[] = tasks.map((task, index) => {
+  const toolCounts = new Map<ToolId, number>();
+  const taskTabs: WorkspaceTab[] = tasks.map(task => {
     const tool = tools.find(item => item.id === task.toolId)!, Icon = toolIcons[task.toolId];
-    const sequence = tasks.slice(0, index + 1).filter(item => item.toolId === task.toolId).length;
+    const sequence = (toolCounts.get(task.toolId) ?? 0) + 1;
+    toolCounts.set(task.toolId, sequence);
     const dot = task.status === 'error' ? 'error' : task.status === 'success' ? 'success' : ['stale', 'idle'].includes(task.status) && task.input ? 'stale' : '';
     return { id: task.id, name: task.fileName || tool.name + (sequence > 1 ? ' ' + sequence : ''), panel: 'task-' + task.id,
       icon: task.status === 'running' ? <LoaderCircle size={14} className="spin" /> : <Icon size={14} />,
@@ -363,9 +362,9 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
           const headingActions = <>{opener?.isConnected && <button className="secondary-button" onClick={() => {
             setPage(overviewMode);
             requestAnimationFrame(() => { opener.focus({ preventScroll: true }); opener.scrollIntoView({ block: 'nearest' }); });
-          }}>返回工具列表</button>}<button className="secondary-button" title="新建同类独立任务" onClick={() => openTool(task.toolId, true)}><CopyPlus size={14} /><span>新任务</span></button><button className={`icon-button ${favorites.includes(task.toolId) ? 'is-favorite' : ''}`} title="收藏工具" aria-label={`${favorites.includes(task.toolId) ? '取消收藏' : '收藏'}${tool.name}`} aria-pressed={favorites.includes(task.toolId)} onClick={() => toggleFavorite(task.toolId)}><Star size={17} fill={favorites.includes(task.toolId) ? 'currentColor' : 'none'} />{narrow && (favorites.includes(task.toolId) ? '取消收藏' : '收藏工具')}</button></>; return <div data-motion-page inert={page !== 'task' || task.id !== activeId} key={task.id} id={`task-${task.id}`} role="tabpanel" aria-labelledby={`tab-${task.id}`} hidden={page !== 'task' || task.id !== activeId} className={`workspace task-pane ${isColorTool(task.toolId) ? 'color-workspace-shell' : 'text-workspace-shell'}`}><div className="page-heading workspace-banner"><span className={`tool-icon page-icon category-${categoryMeta[tool.category].key}`}><Icon size={20} /></span><div className="page-title"><h1>{tool.name}</h1>{(task.fileName || task.originFile) && <p className="task-document-name" title={task.fileName || task.originFile}>{task.fileName || task.originFile}</p>}</div>{narrow ? <ActionPopover className="task-heading-menu" label="任务操作" triggerClassName="secondary-button" trigger="操作">{headingActions}</ActionPopover> : headingActions}</div><TaskTrail task={task} tasks={tasks} onFocus={focusTask} onBranch={parent => openTool(task.toolId, true, parent.output, task.options, transferOrigin(parent))} />{byAnalysis.get(task.toolId)?.ext === 'file' ? <FileWorkbench id={task.toolId}/> : isColorTool(task.toolId) ? <ColorWorkbench mode={task.toolId} primary={sharedColor} onPrimary={setSharedColor} favorites={colorFavorites} onFavorites={setColorFavorites} /> : task.toolId === 'geo-coordinates' ? <GeoWorkbench task={task} onEdit={values => edit(task.id, values)} onRun={() => run(task.id)} onCancel={() => cancel(task.id)} onNotice={notice} /> : task.toolId === 'css-motion-shadow' ? <MotionShadowWorkbench task={task} onEdit={values => edit(task.id, values)} onNotice={notice} /> : ['qr-code', 'css-flex'].includes(task.toolId) ? <VisualWorkbench task={task} onEdit={values => edit(task.id, values)} onNotice={notice} /> : <ToolWorkspace onDebug={config => { setHttpInitial({ config, name: '从代码生成器导入' }); navigate('http'); }} task={task} preferences={preferences} onEdit={values => edit(task.id, values)} onRun={() => run(task.id)} onCancel={() => cancel(task.id)} onNotice={notice} onSend={(toolId, text, options) => openTool(toolId, true, text, options, transferOrigin(task))} />}</div>; })}
+          }}>返回工具列表</button>}<button className="secondary-button" title="新建同类独立任务" onClick={() => openTool(task.toolId, true)}><CopyPlus size={14} /><span>新任务</span></button><button className={`icon-button ${favorites.includes(task.toolId) ? 'is-favorite' : ''}`} title="收藏工具" aria-label={`${favorites.includes(task.toolId) ? '取消收藏' : '收藏'}${tool.name}`} aria-pressed={favorites.includes(task.toolId)} onClick={() => toggleFavorite(task.toolId)}><Star size={17} fill={favorites.includes(task.toolId) ? 'currentColor' : 'none'} />{narrow && (favorites.includes(task.toolId) ? '取消收藏' : '收藏工具')}</button></>; return <WorkspacePane data-motion-page key={task.id} id={`task-${task.id}`} role="tabpanel" aria-labelledby={`tab-${task.id}`} hidden={page !== 'task' || task.id !== activeId} className={`workspace task-pane ${isColorTool(task.toolId) ? 'color-workspace-shell' : 'text-workspace-shell'}`}><div className="page-heading workspace-banner"><span className={`tool-icon page-icon category-${categoryMeta[tool.category].key}`}><Icon size={20} /></span><div className="page-title"><h1>{tool.name}</h1>{(task.fileName || task.originFile) && <p className="task-document-name" title={task.fileName || task.originFile}>{task.fileName || task.originFile}</p>}</div>{narrow ? <ActionPopover className="task-heading-menu" label="任务操作" triggerClassName="secondary-button" trigger="操作">{headingActions}</ActionPopover> : headingActions}</div><TaskTrail task={task} tasks={tasks} onFocus={focusTask} onBranch={parent => openTool(task.toolId, true, parent.output, task.options, transferOrigin(parent))} />{byAnalysis.get(task.toolId)?.ext === 'file' ? <FileWorkbench id={task.toolId}/> : isColorTool(task.toolId) ? <ColorWorkbench mode={task.toolId} primary={sharedColor} onPrimary={setSharedColor} favorites={colorFavorites} onFavorites={setColorFavorites} /> : task.toolId === 'geo-coordinates' ? <GeoWorkbench task={task} onEdit={values => edit(task.id, values)} onRun={() => run(task.id)} onCancel={() => cancel(task.id)} onNotice={notice} /> : task.toolId === 'css-motion-shadow' ? <MotionShadowWorkbench task={task} onEdit={values => edit(task.id, values)} onNotice={notice} /> : ['qr-code', 'css-flex'].includes(task.toolId) ? <VisualWorkbench task={task} onEdit={values => edit(task.id, values)} onNotice={notice} /> : <ToolWorkspace onDebug={config => { setHttpInitial({ config, name: '从代码生成器导入' }); navigate('http'); }} task={task} preferences={preferences} onEdit={values => edit(task.id, values)} onRun={() => run(task.id)} onCancel={() => cancel(task.id)} onNotice={notice} onSend={(toolId, text, options) => openTool(toolId, true, text, options, transferOrigin(task))} />}</WorkspacePane>; })}
       </div>
-      <footer className="app-statusbar">{runningTasks.length > 0 && <ActionPopover className="running-tasks" label="运行中的任务" above trigger={`运行中 · ${runningTasks.length}`}>{runningTasks.map(task => <button key={task.id} onClick={() => focusTask(task.id)}>{tools.find(tool => tool.id === task.toolId)?.name}</button>)}</ActionPopover>}<span className="status-context"><ShieldCheck size={13} />{page === 'task' && currentTool && !isColorTool(currentTool.id) ? '文本任务仅保留在内存，主动保存除外' : page === 'knowledge' ? '知识库文档保存到知识库，写作草稿保存在本机' : '本地开发工作台'}{preferences.displayMode === 'performance' && <button type="button" className="status-perf-badge" onClick={() => navigate('settings')}>性能模式</button>}</span><span className="status-meta"><span className="status-shortcuts">{runShortcut} 运行 · {searchShortcut} 搜索</span><span>{tasks.length} / {MAX_TASKS} 个任务 · DevKit {packageInfo.version}</span></span></footer>
+      <footer className="app-statusbar">{runningTasks.length > 0 && <ActionPopover className="running-tasks" label="运行中的任务" above trigger={`运行中 · ${runningTasks.length}`}>{runningTasks.map(task => <button key={task.id} onClick={() => focusTask(task.id)}>{tools.find(tool => tool.id === task.toolId)?.name}</button>)}</ActionPopover>}<span className="status-context"><ShieldCheck size={13} />{page === 'task' && currentTool && !isColorTool(currentTool.id) ? '文本任务仅保留在内存，主动保存除外' : page === 'knowledge' ? '知识库文档保存到知识库，写作草稿保存在本机' : '本地开发工作台'}{preferences.displayMode === 'performance' && <button type="button" className="status-perf-badge" onClick={() => navigate('settings')}>性能模式</button>}</span><span className="status-meta"><span className="status-shortcuts">{runShortcut} 运行 · {searchShortcut} 搜索</span><span>{openTabs.length} 个已打开标签 · DevKit {packageInfo.version}</span></span></footer>
     </main>
     {sharedOrderSource && <SharedWorkspaceOrder modules={sharedModules} pinned={preferences.pinnedSharedModules} onClose={() => {
       setSharedOrderSource(null);

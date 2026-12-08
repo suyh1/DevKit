@@ -25,7 +25,6 @@ export type Preferences = {
 };
 const defaultSharedModuleOrder = workspaceModules.map(module => module.id);
 export const defaultPreferences: Preferences = { themeStyle: 'default', theme: 'system', fontSize: 14, indent: '2', wrap: true, layout: 'split', density: 'comfortable', library: 'grid', startup: 'home', displayMode: 'normal', sharedModuleOrder: defaultSharedModuleOrder, pinnedSharedModules: [...defaultPinnedSharedModules], sharedNavView: 'grouped' };
-export const MAX_TASKS = 12;
 export function isToolId(value: unknown): value is ToolId { return tools.some(tool => tool.id === value); }
 export function normalizeToolId(value: unknown): ToolId | undefined {
   if (value === 'json-java' || value === 'json-ts') return 'json-code';
@@ -111,10 +110,11 @@ export function snapshotTasks(tasks: Task[], includeSensitive: boolean) {
 }
 export function workspaceSnapshot(tasks: Task[], activeId: string | null, includeSensitive = false): string {
   const saved = snapshotTasks(tasks, includeSensitive);
+  const indices = new Map(saved.map((task, index) => [task.id, index]));
   const snapshot = JSON.stringify({ format: 'devkit-workspace', version: 1, active: saved.findIndex(task => task.id === activeId), tasks: saved.map(task => {
     const { toolId, input, output, options, elapsed, fileName, encoding, originFile, revision, sensitiveOrigin, source } = task;
     return { toolId, input, output, options, elapsed, fileName, encoding, originFile, revision, sensitiveOrigin,
-      source: source && { index: saved.findIndex(parent => parent.id === source.id), toolId: source.toolId, revision: source.revision } };
+      source: source && { index: indices.get(source.id) ?? -1, toolId: source.toolId, revision: source.revision } };
   }) }, null, 2);
   if (snapshot.length > 12_000_000) throw new Error('工作区超过 12,000,000 字符，请分别导出结果并关闭部分任务后再保存。');
   return snapshot;
@@ -122,7 +122,7 @@ export function workspaceSnapshot(tasks: Task[], activeId: string | null, includ
 export function importWorkspace(text: string): { tasks: Task[]; active: number } {
   if (text.length > 12_000_000) throw new Error('工作区文件超过 12 MB 字符限制。');
   const source = JSON.parse(text);
-  if (source?.format !== 'devkit-workspace' || source.version !== 1 || !Array.isArray(source.tasks) || source.tasks.length > MAX_TASKS) throw new Error('不是受支持的 DevKit 工作区（最多 12 个任务）。');
+  if (source?.format !== 'devkit-workspace' || source.version !== 1 || !Array.isArray(source.tasks)) throw new Error('不是受支持的 DevKit 工作区。');
   const tasks: Task[] = source.tasks.map((item: unknown) => {
     if (!item || typeof item !== 'object') throw new Error('工作区任务格式无效。');
     const entry = item as Record<string, unknown>;
@@ -158,10 +158,23 @@ export function importWorkspace(text: string): { tasks: Task[]; active: number }
     if (parent && parent.toolId !== link.toolId) throw new Error('工作区任务来源不匹配。');
     task.source = { id: parent?.id ?? crypto.randomUUID(), revision: readRevision(link.revision), toolId: link.toolId };
   });
+  const byId = new Map(tasks.map(task => [task.id, task]));
+  const resolved = new Set<Task>();
   for (const task of tasks) {
-    const ancestors = taskAncestors(task, tasks);
-    if (tasks.some(item => item.id === ancestors[0].source?.id)) throw new Error('工作区任务来源存在循环。');
-    if (ancestors.some(item => item.sensitiveOrigin || (item.source && sensitiveTools.has(item.source.toolId)))) task.sensitiveOrigin = true;
+    if (resolved.has(task)) continue;
+    const path = new Set<Task>();
+    let parent: Task | undefined = task;
+    while (parent && !resolved.has(parent)) {
+      if (path.has(parent)) throw new Error('工作区任务来源存在循环。');
+      path.add(parent);
+      parent = parent.source && byId.get(parent.source.id);
+    }
+    let sensitive = parent?.sensitiveOrigin === true;
+    for (const step of [...path].reverse()) {
+      sensitive ||= step.sensitiveOrigin === true || (step.source !== undefined && sensitiveTools.has(step.source.toolId));
+      if (sensitive) step.sensitiveOrigin = true;
+      resolved.add(step);
+    }
   }
   return { tasks, active: Number.isInteger(source.active) && source.active >= 0 && source.active < tasks.length ? source.active : 0 };
 }

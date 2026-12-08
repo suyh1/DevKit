@@ -97,8 +97,12 @@ describe('workbench workflows', () => {
     expect(() => importWorkspace(JSON.stringify(fixture))).toThrow();
     fixture.tasks[0].toolId = 'json'; fixture.tasks[0].input = 'a'.repeat(2_000_001);
     expect(() => importWorkspace(JSON.stringify(fixture))).toThrow();
-    fixture.tasks = Array.from({ length: 13 }, () => ({ ...createTask('json') }));
-    expect(() => importWorkspace(JSON.stringify(fixture))).toThrow();
+  });
+  it('round-trips more than twelve independent tasks and restores the active tab', () => {
+    const tasks = Array.from({ length: 24 }, (_, i) => createTask('json', '2', String(i)));
+    const restored = importWorkspace(workspaceSnapshot(tasks, tasks[23].id));
+    expect(restored.tasks.map(task => task.input)).toEqual(tasks.map(task => task.input));
+    expect(restored.active).toBe(23);
   });
   it('migrates old appearance settings and preserves paired style and brightness on import', () => {
     expect(validatePreferences({ theme: 'dark' }).themeStyle).toBe('default');

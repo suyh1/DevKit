@@ -17,8 +17,7 @@ export async function readReadmeInputs(directory = root) {
   try {
     const { tools } = await server.ssrLoadModule('/src/tools.ts');
     const { categories, workspaceModules = [] } = await server.ssrLoadModule('/src/catalog.ts');
-    const { MAX_TASKS: maxTasks } = await server.ssrLoadModule('/src/workbench.ts');
-    return { manifest, tools, categories, workspaceModules, maxTasks };
+    return { manifest, tools, categories, workspaceModules };
   } finally {
     await server.close();
   }
@@ -26,8 +25,8 @@ export async function readReadmeInputs(directory = root) {
 
 const cell = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('|', '&#124;').replace(/\r?\n/g, '<br>');
 
-export function renderReadme(template, { manifest, tools, categories, workspaceModules = [], maxTasks }) {
-  if (!manifest.version || !manifest.devDependencies?.electron || !Number.isInteger(maxTasks) || maxTasks < 1) throw new Error('README 元数据不完整');
+export function renderReadme(template, { manifest, tools, categories, workspaceModules = [] }) {
+  if (!manifest.version || !manifest.devDependencies?.electron) throw new Error('README 元数据不完整');
   if (!tools.length || !categories.length) throw new Error('README 工具注册表为空');
   const byId = new Map();
   for (const tool of tools) {
@@ -63,7 +62,7 @@ export function renderReadme(template, { manifest, tools, categories, workspaceM
     PROJECT_AUTHOR: manifest.author?.name || '',
     PROJECT_EMAIL: manifest.author?.email || '',
     PROJECT_LICENSE: manifest.license || '',
-    TOOL_COUNT: tools.length, CATEGORY_COUNT: categories.length, MAX_TASKS: maxTasks,
+    TOOL_COUNT: tools.length, CATEGORY_COUNT: categories.length,
     TOOL_CATALOG: catalog,
     WORKSPACE_MODULES: ['| 模块 | 分类 | 功能 |', '| --- | --- | --- |', ...workspaceModules.map(item => {
       if (!item.id || !item.name || !item.description || !item.category) throw new Error('README 工作台模块定义不完整');

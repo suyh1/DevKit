@@ -23,7 +23,6 @@ async function fixture(run, projectLocal = false) {
     await mkdir(path.join(directory, 'docs'));
     await writeFile(path.join(directory, 'package.json'), JSON.stringify(manifest));
     await writeFile(path.join(directory, 'docs/README.template.md'), template);
-    await writeFile(path.join(directory, 'src/workbench.ts'), 'export const MAX_TASKS = 12;');
     await writeFile(path.join(directory, 'src/catalog.ts'), `export const categories = ${JSON.stringify(category(['one', 'two']))};`);
     // Exercise real imported/spread definitions rather than extracting text with regexes.
     await writeFile(path.join(directory, 'src/more.ts'), `export const more = ${JSON.stringify([tool('two', '旧工具')])};`);
@@ -36,7 +35,7 @@ async function fixture(run, projectLocal = false) {
   }
 }
 
-test('README follows added/removed/renamed tools, categories, descriptions, version and task limits', async () => fixture(async directory => {
+test('README follows added/removed/renamed tools, categories, descriptions and version', async () => fixture(async directory => {
   await assert.rejects(updateReadme({ directory, check: true }), /docs:update/);
   assert.equal(await updateReadme({ directory }), true);
   const filename = path.join(directory, 'README.md');
@@ -47,7 +46,6 @@ test('README follows added/removed/renamed tools, categories, descriptions, vers
   assert.equal((await stat(filename, { bigint: true })).mtimeNs, before.mtimeNs);
 
   await writeFile(path.join(directory, 'package.json'), JSON.stringify({ ...manifest, version: '9.8.7', devDependencies: { ...manifest.devDependencies, electron: '99.0.0' } }));
-  await writeFile(path.join(directory, 'src/workbench.ts'), 'export const MAX_TASKS = 3;');
   await writeFile(path.join(directory, 'src/more.ts'), `export const more = ${JSON.stringify([tool('two', '重命名工具', '甲 | 乙\n<script> & {{host}}'), tool('three', '新增工具')])};`);
   await writeFile(path.join(directory, 'src/tools.ts'), "export { more as tools } from './more';");
   await writeFile(path.join(directory, 'src/catalog.ts'), `export const categories = ${JSON.stringify(category(['three', 'two']))};`);
@@ -61,7 +59,6 @@ test('README follows added/removed/renamed tools, categories, descriptions, vers
   assert.match(current, /DevKit_9\.8\.7_arm64\.dmg/);
   assert.match(current, /release-9\.8\.7/);
   assert.match(current, /Electron 99\.0\.0/);
-  assert.match(current, /最多 3 个任务/);
   assert.match(current, /甲 &#124; 乙<br>&lt;script&gt; &amp; \{\{host\}\}/);
   assert.ok(current.indexOf('| 新增工具 |') < current.indexOf('| 重命名工具 |'));
   assert.doesNotMatch(current, /首个工具|旧工具/);
