@@ -81,6 +81,8 @@ For browser development, run `npm ci` followed by `npm run dev`. Use `npm run de
 
 Write commit messages in English and Simplified Chinese. For a release, add matching **English** and **简体中文** sections to `docs/releases/<version>.md`. Describe what changed for users and where to find it. Push the version commit to `main`, wait for GitHub Actions to build and verify all four desktop installers and the standalone server ZIP, then push an annotated version tag on that same commit.
 
+If Apple Silicon runners are busy, manually run the build workflow with `macos_packaging_on_intel` to build the ARM64 DMG on an Intel macOS runner. Packaging verifies the app architecture, ad-hoc signature, and disk image. Full window regression still runs on Apple Silicon.
+
 Both READMEs are generated. Edit the corresponding templates under `docs/` and keep English catalog entries in `scripts/readme-en.json` in sync with the tool and workspace registries. Run `npm run docs:update`, `npm run docs:check` and `npm run test:docs` before committing.
 
 ### Further reading

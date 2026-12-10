@@ -64,6 +64,11 @@ try {
   } else if (format === 'dmg') {
     if (process.platform !== 'darwin') throw new Error('Building macOS .dmg requires a macOS host');
     const appBundle = path.join(destination, 'DevKit.app');
+    const executable = path.join(appBundle, 'Contents', 'MacOS', 'DevKit');
+    const packagedArch = execFileSync('lipo', ['-archs', executable], { encoding: 'utf8' }).trim();
+    const targetArch = arch === 'x64' ? 'x86_64' : arch;
+    if (packagedArch !== targetArch) throw new Error(`Incorrect macOS executable architecture: ${packagedArch}; expected ${targetArch}`);
+    console.log(`Verified macOS executable architecture: ${packagedArch}`);
     const unpacked = path.join(appBundle, 'Contents', 'Resources', 'app.asar.unpacked');
     for (const entry of await readdir(unpacked, { withFileTypes: true, recursive: true }).catch(() => [])) {
       if (entry.isFile() && entry.name.endsWith('.node')) {

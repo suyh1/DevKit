@@ -11,6 +11,10 @@ on:
         description: Run the full platform and Electron window regression suite
         type: boolean
         default: false
+      macos_packaging_on_intel:
+        description: Package the Apple Silicon DMG on a macOS Intel runner (packaging only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -104,7 +108,7 @@ jobs:
             arch: arm64
             format: deb
             artifact: linux-arm64
-          - os: macos-15
+          - os: ${{ inputs.macos_packaging_on_intel && !inputs.full_regression && 'macos-15-intel' || 'macos-15' }}
             platform: darwin
             arch: arm64
             format: dmg

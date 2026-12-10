@@ -331,6 +331,8 @@ DEVKIT_PROJECT_PASSWORD='替换为独立访问口令' DEVKIT_SHARE_PROJECTS=true
 
 手动运行工作流可生成供验证的构建产物。需要回归桌面窗口或平台相关功能时，可勾选 `full_regression`；常规构建和正式发行默认关闭此选项。完整回归会在四个桌面目标生成 28 个共享栏目的宽屏与窄屏截图，并以 `workspace-layouts-<平台>` 保存 7 天。本地验证同一布局可运行 `npm run build` 和 `node scripts/smoke-desktop.mjs --workspace-pages-only`。本地验证待办和共享可用 `npm run test:electron -- --sharing-settings-only`。
 
+Apple Silicon runner 排队时，可手动勾选 `macos_packaging_on_intel` 使用 Intel macOS runner 制作 ARM64 DMG。打包会验证应用架构、临时签名和磁盘镜像。完整窗口回归始终在 Apple Silicon runner 上执行。
+
 ### 开发与构建命令
 
 构建机使用 Node.js 24 和 `tar`，Linux / macOS 构建机还需 `unzip`。制作 `.deb` 或独立服务 ZIP 需 Python 3.10+；制作 macOS `.dmg` 需在 macOS 主机运行（使用系统自带 `codesign` 与 `hdiutil`）。首次构建会获取并校验 Electron 和 SSH 目标机用的便携 Node.js，构建完成后可在离线环境部署。可提供本地官方 Node.js 发布归档，通过 `DEVKIT_SSH_NODE_DIST_DIR` 指定所在目录。

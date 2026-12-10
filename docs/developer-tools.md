@@ -64,6 +64,8 @@ GitHub 提交旁的检查状态来自 `.github/workflows/build.yml`。公共检�
 
 标签只接受来自本仓库 main、同一提交、同一成功构建的前端和五份产物。缺件、过期或查询失败会走标签的完整打包流程。无论哪条路径，标签上的自动检查、桌面构建凭据比对、安装包和服务 ZIP 的 SHA-256 校验通过后才会公开 Release。
 
+Apple Silicon runner 排队过久时，可在目标提交上手动运行工作流并勾选 `macos_packaging_on_intel`。Intel macOS runner 仍会生成 ARM64 DMG，并验证应用架构、临时签名和磁盘镜像。开启 `full_regression` 后，macOS 作业会在 Apple Silicon runner 上运行。
+
 3.1.4 从标签到可下载耗时 8 分 22 秒。关键路径依次为前端准备 30 秒、macOS 运行器排队 5 分 02 秒、macOS 任务执行 1 分 15 秒、汇总及公开 1 分 35 秒。DMG 制作本身是 34 秒，Windows 和两种 Linux 架构均在 macOS 开始前完成。排查同类问题时，用各 job 的 `started_at - created_at` 计算排队，用打包步骤起止时间计算制作时间；并行任务不能相加。[3.1.4 工作流](https://github.com/suyh1/DevKit/actions/runs/47402940784)
 
 3.1.5 正式发布实测：升版准备 2 分 23 秒，准备完成至标签触发间隔 14 秒，标签触发至公开下载 2 分 09 秒。包含准备阶段在内共 4 分 46 秒。五个包各自通过下载检查，GitHub 资产 SHA-256 与两份校验清单逐一匹配。[准备记录](https://github.com/suyh1/DevKit/actions/runs/47406116072) · [标签工作流](https://github.com/suyh1/DevKit/actions/runs/47406578291) · [正式下载](https://github.com/suyh1/DevKit/releases/tag/3.1.5)
