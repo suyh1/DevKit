@@ -491,8 +491,13 @@ test('shared host editing and SSH/SFTP use write-only credentials and private se
     await delay(25);
   }
   assert.equal(result.status,'完成',result.error);
-  assert.equal((await stat(path.join(directory,result.saved,result.products[0].name))).size,result.products[0].size);
-  await rm(path.join(directory,result.saved),{recursive:true});
+  const [product] = result.products;
+  assert.equal(result.saved, path.posix.join('/files', product.name));
+  const savedArchive = path.join(directory, result.saved);
+  const savedInfo = await stat(savedArchive);
+  assert.ok(savedInfo.isFile());
+  assert.equal(savedInfo.size, product.size);
+  await rm(savedArchive);
   await rm(path.join(directory,'files','project'),{recursive:true});
   const filesOnly = await data('file-open', { id: filesHost.id });
   assert.equal((await request('terminal-input', { ...filesOnly, text: 'unused' })).status, 400);
