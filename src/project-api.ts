@@ -11,6 +11,8 @@ export type ProjectAction =
   | "storage"
   | "open-configs"
   | "download-configs"
+  | "restore-configs"
+  | "cancel-restore-configs"
   | "backup"
   | "restore"
   | "probe"
@@ -53,6 +55,8 @@ export type ProjectStorage = {
   directory: string;
   portable: boolean;
   migratedFrom: string;
+  pending?: { filename: string; files: number; backup: string };
+  restoredConfig?: { filename: string; backup: string };
   error?: string;
 };
 export type Session = {

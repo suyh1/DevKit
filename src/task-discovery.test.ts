@@ -21,6 +21,8 @@ describe('offline task search and recommendations', () => {
   });
 
   it.each([
+    ['把 TSV 表格变成 JSON 数组', 'csv-json', { delimiter: 'tab' }],
+    ['怎么把 CSV 转为 JSON', 'csv-json', { delimiter: 'comma' }],
     ['把 YAML 文档变成 JSON', 'yaml', { mode: 'yaml-json' }],
     ['把 JSON 文件变成 YML', 'yaml', { mode: 'json-yaml' }],
     ['两份 JSON 配置有哪些差别', 'diff', { mode: 'json' }],

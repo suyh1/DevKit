@@ -28,7 +28,27 @@ import { createFleetRadar } from './fleet-radar.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const directory = path.resolve(process.env.DEVKIT_PROJECT_DATA || path.join(root, 'configs'));
-await prepareProjectConfigs(directory, [path.join(root, 'data/project-center')]);
+if (process.argv[2] === '--restore-configs') {
+  if (process.argv.length !== 4) throw new Error('用法：node server/start.mjs --restore-configs <备份.zip>');
+  const { applyConfigRestore, cancelConfigRestore, prepareConfigRestore } = await import('./config-restore.mjs');
+  const prepared = await prepareConfigRestore(directory, path.resolve(process.argv[3]));
+  try {
+    console.log(`恢复 ${prepared.filename}（${prepared.files} 个文件）到 ${prepared.destination}。原配置备份位置为 ${prepared.backup}。`);
+    await prepared.queue();
+    let restored;
+    try { restored = await applyConfigRestore(directory); }
+    catch (error) {
+      await cancelConfigRestore(directory, prepared.backup).catch(() => {});
+      throw error;
+    }
+    console.log(`已恢复 ${restored.filename}。${restored.backup ? '原配置保存在 ' + restored.backup + '。' : ''} 现在可以正常启动独立服务。`);
+  } finally {
+    await prepared.discard();
+  }
+  process.exit(0);
+}
+const storage = await prepareProjectConfigs(directory, [path.join(root, 'data/project-center')]);
+if (storage.restoredConfig) console.log(`已恢复 ${storage.restoredConfig.filename}。原配置保存在 ${storage.restoredConfig.backup}。`);
 const store = await createProjectStore(directory);
 let projectArchive, gitWorkspace, collab, transferLinks, nginx, library, jar, monitor, lan, fileShares, projectTodos, knowledge, developmentDocs, dbWorkbench, containers, cronJobs, opsHub, trafficProxy, incidentBlackbox, protocolLab, fleetRadar;
 const logs = createLogCenter({ nginx: () => nginx, jar: () => jar, lan: () => lan });

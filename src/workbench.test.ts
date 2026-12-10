@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { themeStyles } from './themes';
-import { transferOrigin, taskAncestors, createTask, editTask, importWorkspace, validatePreferences, sensitiveTaskSummary, workspaceSnapshot } from './workbench';
+import { transferOrigin, taskAncestors, createTask, editTask, hasUnsavedTask, importWorkspace, validatePreferences, sensitiveTaskSummary, workspaceFileByteLimit, workspaceSnapshot } from './workbench';
 import { searchTools, searchWorkspaceModules } from './discovery';
 import { categories, workspaceModules } from './catalog';
 import { tools } from './tools';
@@ -144,6 +144,24 @@ describe('workbench workflows', () => {
     const restored = importWorkspace(workspaceSnapshot(tasks, tasks[23].id));
     expect(restored.tasks.map(task => task.input)).toEqual(tasks.map(task => task.input));
     expect(restored.active).toBe(23);
+  });
+  it('round-trips a valid Chinese workspace above the former byte limit', () => {
+    const input = '{"note":"' + '中'.repeat(900_000) + '"}';
+    const tasks = Array.from({ length: 5 }, () => ({ ...createTask('json', '2', input), output: input }));
+    const saved = workspaceSnapshot(tasks, tasks[2].id);
+    expect(Buffer.byteLength(saved)).toBeGreaterThan(24_000_000);
+    expect(Buffer.byteLength(saved)).toBeLessThanOrEqual(workspaceFileByteLimit);
+    expect(importWorkspace(saved).tasks.map(task => task.input)).toEqual(tasks.map(task => task.input));
+  });
+  it('counts only restorable tasks and protects edited content until it is saved', () => {
+    const json = createTask('json');
+    const edited = editTask(json, { input: '{}' });
+    expect(hasUnsavedTask(json)).toBe(false);
+    expect(hasUnsavedTask(createTask('uuid'))).toBe(false);
+    expect(hasUnsavedTask(edited)).toBe(true);
+    expect(hasUnsavedTask({ ...edited, saved: true })).toBe(false);
+    expect(hasUnsavedTask(editTask({ ...edited, saved: true }, { input: '[]' }))).toBe(true);
+    expect(importWorkspace(workspaceSnapshot([edited, createTask('zip-inventory'), createTask('pixel-diff')], edited.id)).tasks.map(task => task.toolId)).toEqual(['json']);
   });
   it('migrates old appearance settings and preserves paired style and brightness on import', () => {
     expect(validatePreferences({ theme: 'dark' }).themeStyle).toBe('default');

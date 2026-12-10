@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, BookOpen, Check, Copy, RotateCcw, Search, Wrench } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, BookOpen, Check, Copy, RotateCcw, Search } from 'lucide-react';
 import { categories, sharedGroupFor, sharedModuleGroups, workspaceModules, type SharedModuleGroupId, type WorkspaceModuleId } from './catalog';
 import { workspaceModuleNav } from './ui';
 import { sharedWorkspaceGuides } from './shared-workspace-guides';
 import { Modal } from './project-components';
 import SegmentedControl from './SegmentedControl';
 import { copyText } from './motion-primitives';
+import { defaultOptions, tools, type ToolId } from './tools';
+import { searchToolResults } from './discovery';
+import { experienceFor } from './tool-experience';
+import { byAnalysis } from './analysis/catalog';
 import './user-guide.css';
 
 export interface UserGuideModalProps {
@@ -17,6 +21,7 @@ export interface UserGuideModalProps {
   availableModules?: readonly WorkspaceModuleId[];
   portal?: boolean;
   onOpenWorkspace?: (id: WorkspaceModuleId) => void;
+  onOpenTool?: (id: ToolId) => void;
 }
 
 // Keep interactive checklist progress during the current session so users can switch
@@ -34,6 +39,7 @@ export default function UserGuideModal({
   availableModules,
   portal = false,
   onOpenWorkspace,
+  onOpenTool,
 }: UserGuideModalProps) {
   const availableSet = useMemo(
     () => (availableModules ? new Set<WorkspaceModuleId>(availableModules) : null),
@@ -103,7 +109,13 @@ export default function UserGuideModal({
   const selectedGroup = sharedGroupFor(selectedModule.id);
   const SelectedIcon = workspaceModuleNav[selectedModule.id].Icon;
   const canJumpSelected = Boolean(onOpenWorkspace && (!availableSet || availableSet.has(selectedModule.id)));
-  const totalTools = useMemo(() => categories.reduce((sum, c) => sum + c.ids.length, 0), []);
+  const [toolQuery, setToolQuery] = useState('');
+  const [toolCategory, setToolCategory] = useState('all');
+  const toolMatches = useMemo(() => {
+    const matches = toolQuery.trim() ? searchToolResults(toolQuery).map(result => result.item) : tools;
+    const category = categories.find(entry => entry.key === toolCategory);
+    return category ? matches.filter(tool => category.ids.includes(tool.id)) : matches;
+  }, [toolCategory, toolQuery]);
 
   function selectModule(id: WorkspaceModuleId, openDetail = true) {
     setSelectedId(id);
@@ -160,7 +172,7 @@ export default function UserGuideModal({
             onChange={(value) => setTab(value as 'shared' | 'tools')}
             options={[
               { value: 'shared', label: `共享栏目使用说明 (${workspaceModules.length})` },
-              { value: 'tools', label: `本地工具使用说明 (占位)` },
+              { value: 'tools', label: `本地工具使用说明 (${tools.length})` },
             ]}
           />
           <div className="user-guide-topbar-meta">
@@ -484,25 +496,30 @@ export default function UserGuideModal({
             </article>
           </div>
         ) : (
-          <div className="user-guide-placeholder">
-            <div className="user-guide-placeholder-banner">
-              <h3><Wrench size={16} aria-hidden="true" style={{ verticalAlign: '-2px', marginRight: 6 }} />本地离线工具使用说明（规划占位）</h3>
-              <p>
-                当前版本已内置 <strong>{categories.length} 大类、共 {totalTools} 个</strong>纯本地离线工具；各工具的逐项详细使用说明将在后续版本中统一补充。
-                现在你可以直接在桌面端工作台总览粘贴内容自动匹配工具、按 <code>Ctrl/Cmd + K</code> 搜索中英文名称，或进入工具后点击「载入示例」立即体验。
-              </p>
+          <div className="user-guide-tools">
+            <div className="user-guide-tools-filters">
+              <label className="user-guide-search"><Search size={14} aria-hidden="true" />
+                <input type="search" aria-label="搜索本地工具说明" placeholder="搜索工具名或用途…" value={toolQuery} onChange={event => setToolQuery(event.target.value)} />
+              </label>
+              <select aria-label="工具分类" value={toolCategory} onChange={event => setToolCategory(event.target.value)}>
+                <option value="all">全部工具</option>
+                {categories.map(category => <option key={category.key} value={category.key}>{category.name}</option>)}
+              </select>
             </div>
-            <div className="user-guide-tool-grid">
-              {categories.map((cat) => (
-                <div className="user-guide-tool-card" key={cat.key}>
-                  <div className="user-guide-tool-card-head">
-                    <strong>{cat.name}</strong>
-                    <span className="user-guide-tag" data-tone="accent">{cat.ids.length} 个工具</span>
-                  </div>
-                  <small>{cat.description}</small>
-                  <small>详细说明：待补充</small>
-                </div>
-              ))}
+            {portal && <p>可在这里查阅用法，在 DevKit 桌面端打开对应工具。</p>}
+            <div className="user-guide-tools-list">
+              {!toolMatches.length && <p role="status">没有匹配的工具。可以换个用途或选择全部工具。</p>}
+              {toolMatches.map(tool => {
+                const experience = experienceFor(tool.id, defaultOptions[tool.id]);
+                const file = byAnalysis.get(tool.id)?.ext === 'file';
+                return <details key={tool.id}>
+                  <summary>{tool.name} <small>{tool.english}</small></summary>
+                  <p>{tool.description}</p>
+                  <p>{file ? '选择文件' : experience.input} → {experience.action} → {experience.output}</p>
+                  {experience.hint && <p>{experience.hint}</p>}
+                  {!!onOpenTool && <button className="secondary-button" type="button" onClick={() => { close(); onOpenTool(tool.id); }}><ArrowUpRight size={14} />打开{tool.name}</button>}
+                </details>;
+              })}
             </div>
           </div>
         )}

@@ -1,4 +1,5 @@
 import { normalizeThemeStyle } from './themes';
+import { byAnalysis } from './analysis/catalog';
 import type { ThemeStyle } from './themes';
 import { defaultOptions, tools } from './tools';
 import type { Options, ToolId } from './tools';
@@ -15,6 +16,7 @@ export type Task = {
   originFile?: string;
   sensitiveOrigin?: boolean;
   matchCount?: number; error: string; elapsed: number | null; status: TaskStatus; fileName?: string; encoding?: string;
+  saved?: boolean;
 };
 export type Preferences = {
   themeStyle: ThemeStyle; theme: 'system' | 'light' | 'dark'; fontSize: number; indent: '2' | '4'; wrap: boolean;
@@ -37,7 +39,7 @@ export function createTask(toolId: ToolId, indent = '2', input?: string): Task {
   return { id: crypto.randomUUID(), toolId, input: input ?? (['uuid', 'ulid'].includes(toolId) ? '5' : ''), output: '', options: { ...defaultOptions[toolId], ...(['json', 'xml', 'sql', 'code-format'].includes(toolId) ? { indent } : {}) }, error: '', elapsed: null, status: 'idle' };
 }
 export function editTask(task: Task, patch: Partial<Task>): Task {
-  return { ...task, ...patch, revision: (task.revision ?? 0) + 1, error: '', status: task.elapsed !== null || task.output !== '' ? 'stale' : 'idle' };
+  return { ...task, ...patch, saved: false, revision: (task.revision ?? 0) + 1, error: '', status: task.elapsed !== null || task.output !== '' ? 'stale' : 'idle' };
 }
 export function changeToolOption(task: Task, key: string, value: string): Partial<Task> {
   const options = { ...task.options, [key]: value };
@@ -106,21 +108,39 @@ export function sensitiveTaskSummary(tasks: Task[]) {
   return summary;
 }
 export function snapshotTasks(tasks: Task[], includeSensitive: boolean) {
-  return tasks.filter(task => !task.toolId.startsWith('color-') && (includeSensitive || (!task.sensitiveOrigin && !sensitiveTools.has(task.toolId))));
+  return tasks.filter(task => canSaveTask(task.toolId) && (includeSensitive || (!task.sensitiveOrigin && !sensitiveTools.has(task.toolId))));
 }
+const canSaveTask = (id: ToolId) => !id.startsWith('color-') && byAnalysis.get(id)?.ext !== 'file';
+const workspaceCharacterLimit = 12_000_000;
+// Each UTF-16 code unit needs at most three UTF-8 bytes. Also accept a UTF-8 BOM.
+export const workspaceFileByteLimit = workspaceCharacterLimit * 3 + 3;
+const taskInputLimit = 2_000_000;
+const taskOutputLimit = 4_000_000;
+const taskOptionLimit = 2_000_000;
+
+export function hasUnsavedTask(task: Task) {
+  const initialInput = task.toolId === 'uuid' || task.toolId === 'ulid' ? '5' : '';
+  return task.status === 'running' ||
+    (!task.saved && (task.input !== initialInput || !!task.output || !!task.fileName || !!task.revision));
+}
+
 export function workspaceSnapshot(tasks: Task[], activeId: string | null, includeSensitive = false): string {
   const saved = snapshotTasks(tasks, includeSensitive);
+  if (saved.some(task => task.input.length > (task.toolId === 'geo-coordinates' ? 300_000 : taskInputLimit) ||
+    task.output.length > taskOutputLimit || Object.values(task.options).some(value => value.length > taskOptionLimit))) {
+    throw new Error('有任务的输入、参数或结果超过工作区恢复上限。请单独导出该任务的内容后再保存工作区。');
+  }
   const indices = new Map(saved.map((task, index) => [task.id, index]));
   const snapshot = JSON.stringify({ format: 'devkit-workspace', version: 1, active: saved.findIndex(task => task.id === activeId), tasks: saved.map(task => {
     const { toolId, input, output, options, elapsed, fileName, encoding, originFile, revision, sensitiveOrigin, source } = task;
     return { toolId, input, output, options, elapsed, fileName, encoding, originFile, revision, sensitiveOrigin,
       source: source && { index: indices.get(source.id) ?? -1, toolId: source.toolId, revision: source.revision } };
   }) }, null, 2);
-  if (snapshot.length > 12_000_000) throw new Error('工作区超过 12,000,000 字符，请分别导出结果并关闭部分任务后再保存。');
+  if (snapshot.length > workspaceCharacterLimit) throw new Error('工作区超过 12,000,000 字符，请分别导出结果并关闭部分任务后再保存。');
   return snapshot;
 }
 export function importWorkspace(text: string): { tasks: Task[]; active: number } {
-  if (text.length > 12_000_000) throw new Error('工作区文件超过 12 MB 字符限制。');
+  if (text.length > workspaceCharacterLimit) throw new Error('工作区文件超过 12,000,000 字符。');
   const source = JSON.parse(text);
   if (source?.format !== 'devkit-workspace' || source.version !== 1 || !Array.isArray(source.tasks)) throw new Error('不是受支持的 DevKit 工作区。');
   const tasks: Task[] = source.tasks.map((item: unknown) => {
@@ -128,7 +148,7 @@ export function importWorkspace(text: string): { tasks: Task[]; active: number }
     const entry = item as Record<string, unknown>;
     const toolId = normalizeToolId(entry.toolId);
     if (!toolId || toolId.startsWith('color-')) throw new Error('工作区包含不支持的工具。');
-    if (typeof entry.input !== 'string' || typeof entry.output !== 'string' || entry.input.length > 2_000_000 || entry.output.length > 4_000_000) throw new Error('工作区输入或结果超出限制。');
+    if (typeof entry.input !== 'string' || typeof entry.output !== 'string' || entry.input.length > taskInputLimit || entry.output.length > taskOutputLimit) throw new Error('工作区输入或结果超出限制。');
     if (!entry.options || typeof entry.options !== 'object' || Array.isArray(entry.options)) throw new Error('工作区参数无效。');
     const task = createTask(toolId);
     const options = { ...task.options };
@@ -139,7 +159,7 @@ export function importWorkspace(text: string): { tasks: Task[]; active: number }
     }
     for (const [key, value] of Object.entries(incoming)) {
       if (!Object.hasOwn(task.options, key)) continue;
-      if (typeof value !== 'string' || value.length > 2_000_000) throw new Error('工作区参数超出限制。');
+      if (typeof value !== 'string' || value.length > taskOptionLimit) throw new Error('工作区参数超出限制。');
       options[key] = value;
     }
     if (toolId === 'geo-coordinates') {

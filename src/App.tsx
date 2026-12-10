@@ -37,11 +37,11 @@ import CategoryNavigation from './CategoryNavigation';
 import { toolIcons, categoryMeta } from './ui';
 import { ProjectReturn } from './related-workspaces';
 import TaskTrail from './TaskTrail';
-import { transferOrigin, createTask, defaultPreferences, editTask, importWorkspace, normalizeFavorites, validatePreferences, sensitiveTaskSummary, snapshotTasks, workspaceSnapshot } from './workbench';
+import { transferOrigin, createTask, defaultPreferences, editTask, hasUnsavedTask, importWorkspace, normalizeFavorites, validatePreferences, sensitiveTaskSummary, snapshotTasks, workspaceFileByteLimit, workspaceSnapshot } from './workbench';
 import type { Preferences, Task } from './workbench';
 import { saveText } from './files';
 import packageInfo from '../package.json';
-import { ConfirmationProvider } from './Confirmation';
+import { ConfirmationProvider, useBeforeUnload } from './Confirmation';
 import { DisplayModeProvider } from './DisplayMode';
 import { modShortcut } from './platform-keys';
 
@@ -80,6 +80,8 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   const [collapsed, setCollapsed] = useState(() => window.matchMedia('(max-width: 760px)').matches);
   const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 760px)').matches);
   const [searchOpen, setSearchOpen] = useState(false), [saveOpen, setSaveOpen] = useState(false), [includeSensitive, setIncludeSensitive] = useState(false);
+  const [savingWorkspace, setSavingWorkspace] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const [guideConfig, setGuideConfig] = useState<GuideLaunchOptions | null>(null);
   const [sharedOrderSource, setSharedOrderSource] = useState<HTMLButtonElement | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
@@ -107,12 +109,19 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   const sensitiveTasks = sensitiveTaskSummary(tasks);
   const snapshotCount = snapshotTasks(tasks, includeSensitive).length;
   const runningTasks = tasks.filter(task => task.status === 'running');
+  useBeforeUnload(tasks.some(hasUnsavedTask));
   function notice(message: string, kind: NoticeKind = 'info', undo?: () => void) {
     if (!message.trim()) return;
     const entry = { id: ++noticeId.current, message, kind, undo };
     setNotices(old => [...old, entry].slice(-3));
   }
-  function patch(id: string, values: Partial<Task>) { setTasks(current => current.map(task => task.id === id ? { ...task, ...values, revision: values.status === 'success' && values.output !== task.output ? (task.revision ?? 0) + 1 : task.revision } : task)); }
+  function patch(id: string, values: Partial<Task>) {
+    setTasks(current => current.map(task => {
+      if (task.id !== id) return task;
+      const changed = values.status === 'success' && values.output !== task.output;
+      return { ...task, ...values, saved: changed ? false : task.saved, revision: changed ? (task.revision ?? 0) + 1 : task.revision };
+    }));
+  }
   function edit(id: string, values: Partial<Task>) {
     // An asynchronous paste/import may finish after a keyboard-triggered run starts.
     stop(id);
@@ -142,6 +151,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
       return;
     }
     if (match.archivePath) setArchiveSeed({ path: match.archivePath });
+    if (match.httpDraft) setHttpInitial(match.httpDraft);
     setServiceSeed(match.service);
     setHostDraft(match.hostDraft);
     if (match.gitMode) setGitSeed(match.gitSeed ?? { mode: match.gitMode });
@@ -235,13 +245,29 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   async function restoreWorkspace(file?: File) {
     if (!file) return;
     try {
-      if (file.size > 24_000_000) throw new Error('工作区文件超过大小限制。');
+      if (file.size > workspaceFileByteLimit) throw new Error('工作区文件超过大小限制。');
       const restored = importWorkspace(await file.text());
       if (!restored.tasks.length) { notice('工作区没有可恢复的文本任务。'); return; }
-      setTasks(current => [...current, ...restored.tasks]); focusTask(restored.tasks[restored.active].id);
+      setTasks(current => [...current, ...restored.tasks.map(task => ({ ...task, saved: true }))]);
+      focusTask(restored.tasks[restored.active].id);
       setRecent(current => [...new Set([...restored.tasks.map(task => task.toolId), ...current])]);
       notice(`已恢复 ${restored.tasks.length} 个任务。导入结果标记为待更新，请重新处理。`, 'success');
     } catch (error) { notice(`恢复失败：${error instanceof Error ? error.message : String(error)}`, 'error'); }
+  }
+  async function saveWorkspace() {
+    if (savingWorkspace) return;
+    setSavingWorkspace(true);
+    setSaveError('');
+    try {
+      const current = tasksRef.current;
+      const saved = new Set(snapshotTasks(current, includeSensitive));
+      const snapshot = workspaceSnapshot(current, activeId, includeSensitive);
+      const result = await saveText(snapshot, 'devkit-workspace.json', notice);
+      if (result === '已取消保存') return;
+      setTasks(latest => latest.map(task => saved.has(task) ? { ...task, saved: true } : task));
+      setSaveOpen(false);
+    } catch (error) { setSaveError(`保存失败：${error instanceof Error ? error.message : String(error)}`); }
+    finally { setSavingWorkspace(false); }
   }
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
@@ -320,7 +346,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
         <button data-search-capsule className="top-search secondary-button" aria-label="打开工具搜索" onClick={event => { event.currentTarget.focus({ preventScroll: true }); setSearchOpen(true); }}><Search size={15} /><span>搜索</span><kbd>{searchShortcut}</kbd></button>
         <ActionPopover className="workspace-menu" label="工作区" triggerClassName="text-button" trigger={<><FolderOpen size={15} /><span>工作区</span></>}>
         <button className="text-button" onClick={() => workspaceFile.current?.click()} aria-label="恢复工作区" title="恢复工作区"><FolderOpen size={15} /><span>恢复工作区</span></button>
-        <button className="text-button" disabled={!tasks.length} onClick={() => { setIncludeSensitive(false); setSaveOpen(true); }} aria-label="保存工作区" title="保存工作区"><Save size={15} /><span>保存工作区</span></button>
+        <button className="text-button" disabled={!tasks.length} onClick={() => { setIncludeSensitive(false); setSaveError(''); setSaveOpen(true); }} aria-label="保存工作区" title="保存工作区"><Save size={15} /><span>保存工作区</span></button>
         </ActionPopover>
         <ConfigStorage />
         {currentSharedId && (
@@ -399,13 +425,22 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
           initialModuleId={guideConfig.moduleId}
           currentModuleId={currentSharedId}
           onOpenWorkspace={(id) => navigate(id)}
+          onOpenTool={(id) => openTool(id)}
         />
       </Suspense>
     )}
     <CommandPalette tasks={freshSearch ? [] : tasks} onResume={focusTask} open={searchOpen} onClose={() => { setSearchOpen(false); setFreshSearch(false); }} onChoose={(id, fresh, options) => openTool(id, freshSearch || fresh, undefined, options)} favorites={favorites} recent={recent} pages={freshSearch ? [] : workspaceModules.map(item => item.id)} />
-    <dialog className="save-dialog motion-native" ref={saveDialog} aria-labelledby="save-title" onCancel={() => setSaveOpen(false)}><div className="dialog-heading"><h2 id="save-title">保存当前工作区</h2><button className="icon-button" aria-label="关闭保存窗口" onClick={() => setSaveOpen(false)}><X size={17} /></button></div><p>文件将包含文本任务的输入、参数和结果。请妥善保管，文件未加密。</p><div className="snapshot-summary"><strong>{snapshotCount}</strong> 个文本任务将被保存</div>{!snapshotCount && <p role="status">{sensitiveTasks.length ? '敏感任务默认排除，当前没有其他可保存的文本任务。' : '当前只有颜色任务。打开文本任务后即可保存工作区。'}</p>}
-      {!!sensitiveTasks.length && <><label className="sensitive-toggle"><input className="form-check" type="checkbox" checked={includeSensitive} aria-describedby="sensitive-task-summary" onChange={event => setIncludeSensitive(event.target.checked)} />包含敏感任务</label>
-        <p className="preview-note" id="sensitive-task-summary">{sensitiveTasks.map(item => item.name + ' × ' + item.count).join('、')}。输入或参数可能包含口令、令牌或生成密钥。</p></>}<p className="preview-note">颜色任务、图片和正在执行的任务状态不保存。恢复后请重新运行验证结果。</p><MotionButton className="run-button" disabled={!snapshotCount} onClick={async () => { try { const snapshot = workspaceSnapshot(tasksRef.current, activeId, includeSensitive); setSaveOpen(false); await saveText(snapshot, 'devkit-workspace.json', notice); } catch (error) { notice(`保存失败：${String(error)}`, 'error'); } }}><Save size={15} />选择位置并保存</MotionButton></dialog>
+    <dialog className="save-dialog motion-native" ref={saveDialog} aria-labelledby="save-title" onCancel={event => { if (savingWorkspace) event.preventDefault(); else setSaveOpen(false); }}>
+      <div className="dialog-heading"><h2 id="save-title">保存当前工作区</h2><button className="icon-button" aria-label="关闭保存窗口" disabled={savingWorkspace} onClick={() => setSaveOpen(false)}><X size={17} /></button></div>
+      <p>将保存为 devkit-workspace.json，包含文本任务的输入、参数和结果。文件未加密，请妥善保管。</p>
+      <div className="snapshot-summary"><strong>{snapshotCount}</strong> 个文本任务将被保存</div>
+      {!snapshotCount && <p role="status">{sensitiveTasks.length ? '敏感任务默认排除，当前没有其他可保存的文本任务。' : '当前没有可保存的文本任务。'}</p>}
+      {!!sensitiveTasks.length && <><label className="sensitive-toggle"><input className="form-check" type="checkbox" checked={includeSensitive} disabled={savingWorkspace} aria-describedby="sensitive-task-summary" onChange={event => setIncludeSensitive(event.target.checked)} />包含敏感任务</label>
+        <p className="preview-note" id="sensitive-task-summary">{sensitiveTasks.map(item => item.name + ' × ' + item.count).join('、')}。输入或参数可能包含口令、令牌或生成密钥。</p></>}
+      <p className="preview-note">文件分析、图片和颜色工具的结果请在各工具内单独导出。恢复文本任务后，请重新运行核对结果。</p>
+      {saveError && <p className="task-error" role="alert">{saveError}</p>}
+      <MotionButton className="run-button" busy={savingWorkspace} disabled={!snapshotCount || savingWorkspace} onClick={() => void saveWorkspace()}><Save size={15} />{savingWorkspace ? '正在保存…' : '选择位置并保存'}</MotionButton>
+    </dialog>
     <ToastStack items={notices} dismiss={id => setNotices(old => old.filter(item => item.id !== id))} />
   </div>;
 }

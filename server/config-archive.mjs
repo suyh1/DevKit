@@ -6,6 +6,8 @@ import { ZipFile } from 'yazl';
 import { atomicFile } from './atomic-file.mjs';
 
 const lockDirectories = new Set(['', 'http', 'jar', 'monitor', 'nginx']);
+export const configRestoreDirectory = '.devkit-restore';
+export const configArchiveEntryLimit = 100_000;
 const changed = () => new Error('打包期间配置文件发生变化，请稍后重新下载。');
 
 async function openMember({ filename, stat }) {
@@ -28,10 +30,12 @@ export async function configArchive(directory, signal) {
     const folder = path.join(root, relative);
     if (await realpath(folder) !== folder) throw changed();
     directories.push(path.posix.join('configs', relative));
+    if (directories.length + files.length > configArchiveEntryLimit) throw new Error('配置文件和目录过多，无法导出。');
     for (const entry of await readdir(folder, { withFileTypes: true })) {
       if (!entry.isDirectory() && !entry.isFile()) continue;
+      if (!relative && entry.name.toLowerCase() === configRestoreDirectory) continue;
       if (relative === 'sharing' && entry.name === 'archive-products') continue;
-      if (entry.name === '.lock' && lockDirectories.has(relative)) continue;
+      if (entry.name.toLowerCase() === '.lock' && lockDirectories.has(relative)) continue;
       if (/^\.devkit-[a-f0-9-]{36}\.tmp$/.test(entry.name)) continue;
       if (entry.name.includes('\\')) throw new Error('文件名包含反斜线，无法安全打包：' + entry.name);
       const member = path.posix.join(relative, entry.name);
@@ -40,6 +44,7 @@ export async function configArchive(directory, signal) {
       const stat = await lstat(filename, { bigint: true });
       if (!stat.isFile()) throw changed();
       files.push({ name: 'configs/' + member, filename, stat });
+      if (directories.length + files.length > configArchiveEntryLimit) throw new Error('配置文件和目录过多，无法导出。');
     }
   }
   await collect('');

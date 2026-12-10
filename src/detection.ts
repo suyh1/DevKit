@@ -7,13 +7,19 @@ import { ipv4 } from './extended';
 import { sessionSeed } from './lan-protocols';
 import { parseWorkspaceLink } from './workspace-link-format';
 import { findTaskAction } from './task-discovery';
+import { parseHttpConfig, type HttpDraft } from './http-model';
+import { byAnalysis } from './analysis/catalog';
 
 export type ServiceDraft = { kind: 'jar' | 'npm' | 'program' | 'script'; jar?: string; program?: string; script?: string; name?: string; jvm?: string; args?: string };
 
 export type Suggestion =
   | { kind: 'tool'; id: ToolId; name: string; reason: string; input?: string; options?: Options }
-  | { kind: 'workspace'; id: WorkspaceModuleId; name: string; reason: string; service?: ServiceDraft; hostDraft?: Partial<import('./lan-api').HostDraft>; resourceId?: string; archivePath?: string; gitMode?: import('./git-api').GitMode;gitSeed?:import('./git-api').GitSeed; options?: never };
+  | { kind: 'workspace'; id: WorkspaceModuleId; name: string; reason: string; service?: ServiceDraft; hostDraft?: Partial<import('./lan-api').HostDraft>; resourceId?: string; archivePath?: string; gitMode?: import('./git-api').GitMode;gitSeed?:import('./git-api').GitSeed; httpDraft?: HttpDraft; options?: never };
 export const DETECTION_LIMIT = 200_000;
+
+export function matchingFileTools(name: string) {
+  return detectTools(name).filter(match => match.kind === 'tool' && match.input === undefined && byAnalysis.get(match.id)?.ext === 'file');
+}
 
 const toolNames = new Map(tools.map(t => [t.id, t.name]));
 const workspaceNames = new Map(workspaceModules.map(w => [w.id, w.name]));
@@ -41,7 +47,7 @@ const intents: Partial<Record<ToolId, string[]>> = {
 
 type Rules = {
   tool: (id: ToolId, reason: string, options?: Options, input?: string) => void;
-  workspace: (id: WorkspaceModuleId, reason: string, service?: ServiceDraft, resourceId?: string) => void;
+  workspace: (id: WorkspaceModuleId, reason: string, service?: ServiceDraft, resourceId?: string, httpDraft?: HttpDraft) => void;
   open: (id: ToolId, reason: string) => void;
 };
 
@@ -91,7 +97,8 @@ function jsonRules(data: unknown, text: string, r: Rules) {
     if (/:\s*"[^"\n]*\{[\w.-]+[,}]/.test(text)) tool('i18n-diff', '发现翻译消息占位符', { target: '' });
     if (typeof data.url === 'string' && /^https?:\/\//i.test(data.url)) {
       tool('http-code', '从请求配置生成客户端代码');
-      workspace('http', '识别到 HTTP 请求配置');
+      const draft = requestDraft(text);
+      if (draft) workspace('http', '带入 HTTP 请求配置', undefined, undefined, draft);
     }
     if (data.$schema || (data.type === 'object' && record(data.properties))) {
       tool('mock-data', '按 Schema 生成示例记录', { source: 'schema' });
@@ -180,6 +187,13 @@ function colorRules(text: string, r: Rules) {
   r.tool('color-mix', '以此颜色作为第一种混合色', undefined, color);
 }
 
+function requestDraft(config: string): HttpDraft | undefined {
+  try {
+    parseHttpConfig(config);
+    return { config, name: '从总览带入的请求' };
+  } catch { return undefined; }
+}
+
 function webAddressRules(text: string, { tool, workspace }: Rules) {
   if (/^https?:\/\/\S+$/i.test(text)) {
     try {
@@ -190,7 +204,8 @@ function webAddressRules(text: string, { tool, workspace }: Rules) {
       tool('url-inspect', '拆解地址与查询参数');
       tool('qr-code', '为链接生成二维码');
       tool('url', '对完整地址进行百分号编码');
-      workspace('http', '可在 HTTP 调试中测试此地址');
+      const draft = requestDraft(JSON.stringify({ method: 'GET', url: text }, null, 2));
+      if (draft) workspace('http', '将此地址带入快速请求', undefined, undefined, draft);
       workspace('monitor', '可设置 HTTP 可用性检测');
       workspace('projects', '可将链接设为项目入口');
       workspace('transfer', '可通过快传分享链接');
@@ -407,7 +422,7 @@ export function detectTools(input: string): Suggestion[] {
   const rules: Rules = {
     tool: (id, reason, options, source = input) => add({ kind: 'tool', id, name: toolNames.get(id)!, reason, options, input: source }),
     open: (id, reason) => add({ kind: 'tool', id, name: toolNames.get(id)!, reason }),
-    workspace: (id, reason, service, resourceId) => add({ kind: 'workspace', id, name: workspaceNames.get(id)!, reason, ...(service && { service }), ...(resourceId && { resourceId }), ...(id === 'lan-hosts' && /^[\d.]+$/.test(text) && { hostDraft: { mode: 'ssh', address: text, port: 22 } }) }),
+    workspace: (id, reason, service, resourceId, httpDraft) => add({ kind: 'workspace', id, name: workspaceNames.get(id)!, reason, ...(service && { service }), ...(resourceId && { resourceId }), ...(httpDraft && { httpDraft }), ...(id === 'lan-hosts' && /^[\d.]+$/.test(text) && { hostDraft: { mode: 'ssh', address: text, port: 22 } }) }),
   };
   const archive = /^(?:代码项目打包|打包代码项目|项目打包|打包项目)[ \t]+(["']?)((?:\/|[a-z]:[\\/]|\\\\)[^\r\n]*)\1$/i.exec(text);
   if (archive) add({kind:'workspace', id:'project-archive', name:'代码项目打包', reason:'带入项目目录', archivePath:archive[2]});

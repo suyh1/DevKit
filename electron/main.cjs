@@ -20,6 +20,7 @@ if (previewProfile) {
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' };
 let window;
 let saving = false;
+let preparingConfigRestore = false;
 let projectStore, projectHost, gatewayDeployment, projectError = '', closing = false, shutdownComplete = false;
 let nginxManager, nginxError = '';
 let jarManager, jarError = '';
@@ -298,7 +299,46 @@ app.whenReady().then(async () => {
     if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || !isAppUrl(event.senderFrame.url)) throw new Error('拒绝未知页面的项目中心请求。');
     try {
       if (action === 'session') return { data: { authenticated: true, role: 'owner' } };
-      if (action === 'storage') return { data: { ...projectStorage, error: projectError } };
+      if (action === 'storage') {
+        const { pendingConfigRestore } = await import('./server/config-restore.mjs');
+        const pending = await pendingConfigRestore(projectStorage.directory);
+        return { data: { ...projectStorage, pending, error: projectError } };
+      }
+      if (action === 'restore-configs') {
+        if (preparingConfigRestore) throw new Error('正在读取配置备份，请稍候。');
+        preparingConfigRestore = true;
+        let prepared;
+        try {
+          const selected = await dialog.showOpenDialog(window, {
+            title: '选择 DevKit 配置备份',
+            properties: ['openFile'],
+            filters: [{ name: 'DevKit 配置 ZIP', extensions: ['zip'] }],
+          });
+          if (selected.canceled || !selected.filePaths.length) return { data: '已取消恢复。' };
+          const { prepareConfigRestore } = await import('./server/config-restore.mjs');
+          prepared = await prepareConfigRestore(projectStorage.directory, selected.filePaths[0]);
+          const choice = await dialog.showMessageBox(window, {
+            type: 'warning',
+            title: '恢复工作台配置',
+            message: `下次启动时恢复 ${prepared.filename}？`,
+            detail: `备份中有 ${prepared.files} 个文件，将替换 ${prepared.destination}。\n现有配置会完整保留在 ${prepared.backup}。\n备份可能包含共享设置、任务定义和凭据，请确认来源可信。`,
+            buttons: ['取消', '安排恢复'],
+            defaultId: 0,
+            cancelId: 0,
+          });
+          if (choice.response !== 1) return { data: '已取消恢复。' };
+          await prepared.queue();
+          return { data: `已安排恢复 ${prepared.filename}。退出后重新打开 DevKit 即可生效。` };
+        } finally {
+          try { await prepared?.discard(); }
+          finally { preparingConfigRestore = false; }
+        }
+      }
+      if (action === 'cancel-restore-configs') {
+        const { cancelConfigRestore } = await import('./server/config-restore.mjs');
+        await cancelConfigRestore(projectStorage.directory);
+        return { data: '已取消下次启动时的配置恢复。' };
+      }
       if (action === 'download-configs') {
         const result = await dialog.showSaveDialog(window, { title: '保存工作台配置备份', defaultPath: 'DevKit-configs.zip', filters: [{ name: 'ZIP', extensions: ['zip'] }] });
         if (result.canceled || !result.filePath) return { data: '' };

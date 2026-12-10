@@ -48,7 +48,7 @@ export function CloseChoice({ onDone }: { onDone: () => void }) {
         </span>
         <h2 id={heading}>关闭 DevKit</h2>
       </div>
-      <p id={description}>可以退出软件，或最小化到系统托盘继续运行。托盘模式会保留当前草稿、请求和项目共享服务。</p>
+      <p id={description}>最小化到托盘会继续保留当前草稿、请求和共享服务。需要把文本任务留到下次使用时，可在退出前通过顶部「工作区」保存。</p>
       <label className="close-remember">
         <input className="form-check" type="checkbox" checked={remember} disabled={busy} onChange={(event) => setRemember(event.target.checked)} />
         记住我的选择，可在“偏好设置”中修改

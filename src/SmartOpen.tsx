@@ -2,7 +2,7 @@ import { TextArea } from './TextControl';
 import { useRef, useState } from 'react';
 import { ArrowRight, Braces, ClipboardPaste, FileUp, ListChecks, Pipette, ScanLine } from 'lucide-react';
 import { MotionButton } from './Motion';
-import { DETECTION_LIMIT, detectTools, type Suggestion } from './detection';
+import { DETECTION_LIMIT, detectTools, matchingFileTools, type Suggestion } from './detection';
 import { defaultOptions } from './tools';
 import { experienceFor } from './tool-experience';
 import { modShortcut } from './platform-keys';
@@ -12,7 +12,7 @@ import FileMeta from './FileMeta';
 import { readText } from './files';
 
 export type DetectedFile = { fileName: string; encoding: string };
-export type OpenDetection = (match: Suggestion, file?: DetectedFile, archives?: readonly File[]) => void;
+export type OpenDetection = (match: Suggestion, file?: DetectedFile, selectedFiles?: readonly File[]) => void;
 const samples = [
   { label: 'JSON', text: '{"items":[{"name":"DevKit","count":3}]}', Icon: Braces },
   { label: '色值', text: '#1984ae', Icon: Pipette },
@@ -28,8 +28,8 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
   const picker = useRef<HTMLInputElement>(null);
   const generation = useRef(0);
   const [source, setSource] = useState<DetectedFile>();
-  const [archives, setArchives] = useState<readonly File[]>();
-  function openMatch(match: Suggestion) { onOpen(match, source, archives); }
+  const [selectedFiles, setSelectedFiles] = useState<readonly File[]>();
+  function openMatch(match: Suggestion) { onOpen(match, source, selectedFiles); }
   const desktop = window.devkitDesktop;
   const pasteShortcut = modShortcut('V');
   const runShortcut = modShortcut('↵');
@@ -37,7 +37,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
   function updateInput(value: string) {
     generation.current++;
     setSource(undefined);
-    setArchives(undefined);
+    setSelectedFiles(undefined);
     setInput(value);
     setSuggestions([]);
     setError('');
@@ -59,11 +59,14 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
   async function importFiles(files: File[]) {
     if (!files.length) return;
     const generationAtStart = ++generation.current;
-    if (supportsArchiveIntake(files)) {
+    function showFileTools(matches: Suggestion[]) {
       updateInput('');
-      setArchives(files);
-      setSuggestions([actionSuggestion(files.length === 2 ? archiveActions.compare : archiveActions.list)]);
+      setSelectedFiles(files);
+      setSuggestions(matches);
       editor.current?.focus();
+    }
+    if (supportsArchiveIntake(files)) {
+      showFileTools([actionSuggestion(files.length === 2 ? archiveActions.compare : archiveActions.list)]);
       return;
     }
     if (files.length > 1) {
@@ -71,17 +74,24 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
       return;
     }
     const [file] = files;
+    const fileTools = matchingFileTools(file.name);
+    if (fileTools.some(match => match.id !== 'encoding-repair' && match.id !== 'file-signature')) {
+      showFileTools(fileTools);
+      return;
+    }
     try {
       const { text, encoding } = await readText(file, { maxBytes: DETECTION_LIMIT * 4, maxCharacters: DETECTION_LIMIT });
       if (generationAtStart !== generation.current) return;
-      setArchives(undefined);
+      setSelectedFiles(undefined);
       setInput(text);
       setSource({ fileName: file.name, encoding });
       inspect(text);
       if (!text.trim()) setError('文件中没有可识别的文本。');
       editor.current?.focus();
     } catch (failure) {
-      if (generationAtStart === generation.current) setError(failure instanceof Error ? failure.message : '读取文件失败');
+      if (generationAtStart !== generation.current) return;
+      if (fileTools.length) showFileTools(fileTools);
+      else setError(failure instanceof Error ? failure.message : '读取文件失败');
     }
   }
 
@@ -138,7 +148,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
     </header>
     <div className="smart-open-input">
       {source && <div className="intake-file"><FileMeta name={source.fileName} encoding={source.encoding} /></div>}
-      {archives?.map((file, index) => <div className="intake-file" key={index}><FileMeta name={file.name} encoding={file.size.toLocaleString() + ' 字节'} /></div>)}
+      {selectedFiles?.map((file, index) => <div className="intake-file" key={index}><FileMeta name={file.name} encoding={file.size.toLocaleString() + ' 字节'} /></div>)}
       <TextArea embedded ref={editor} aria-label="待识别内容" rows={3} maxLength={DETECTION_LIMIT} value={input}
         placeholder="描述要做的事、粘贴内容，或拖入文件…" spellCheck={false}
         onKeyDown={event => {
@@ -161,7 +171,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
           updateInput(value);
           if (event.nativeEvent instanceof InputEvent && event.nativeEvent.inputType === 'insertFromPaste') inspect(value);
         }} />
-      {!input && <div className="intake-samples" role="group" aria-label="载入识别示例"><span>试用示例</span>
+      {!input && !selectedFiles && <div className="intake-samples" role="group" aria-label="载入识别示例"><span>试用示例</span>
         {samples.map(({ label, text, Icon }) => <button type="button" key={label} onClick={() => { updateInput(text); inspect(text); editor.current?.focus(); }}><Icon size={14} />{label}</button>)}
       </div>}
       <div className="smart-open-actions">
@@ -171,7 +181,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
           <ClipboardPaste size={14} />粘贴并识别
         </MotionButton>}
         {suggestions.length > 0 && <span className="smart-open-match-pill">已匹配 {suggestions.length} 项 · Alt + ↓ 选择 · {runShortcut} 打开首项</span>}
-        {(input || archives) && <button type="button" className="text-button" onClick={() => { updateInput(''); editor.current?.focus(); }}>清空</button>}
+        {(input || selectedFiles) && <button type="button" className="text-button" onClick={() => { updateInput(''); editor.current?.focus(); }}>清空</button>}
         <MotionButton className="run-button" disabled={!input.trim()} onClick={() => inspect(input)}><ScanLine size={15} aria-hidden="true" />识别内容</MotionButton>
       </div>
     </div>

@@ -15,6 +15,7 @@ import { readProjectEnvelope, profileFilename } from "./project-store.mjs";
 
 import { configDirectory } from '../shared/config-directory.mjs';
 import { configGroup, organizeConfigs } from './config-layout.mjs';
+import { applyConfigRestore } from './config-restore.mjs';
 
 const exists = async (file) => {
   try {
@@ -32,14 +33,17 @@ ${configDirectory.map(group => [
   ...Object.entries(group.files).map(([name, detail]) => '  ' + name + '  ' + detail),
 ].join('\n')).join('\n\n')}
 
-复制前请关闭两台电脑上的 DevKit 或独立服务，备份目标 configs，再复制整个目录。
-目录含有共享凭据。仅迁移项目时可使用界面的 JSON 导出和合并导入。
+桌面顶栏「配置文件」可下载 configs ZIP，或安排下次启动时恢复备份。
+独立服务停止后可运行 node server/start.mjs --restore-configs <备份.zip>。
+原配置会保存在 .devkit-restore 下。目录含有共享凭据，请妥善保管。
+仅迁移项目时可使用项目中心的 JSON 导出和合并导入。
 `;
 
 export async function prepareProjectConfigs(directory, legacyDirectories = []) {
   directory = path.resolve(directory);
   let release;
   try {
+    const restoredConfig = await applyConfigRestore(directory);
     await mkdir(directory, { recursive: true });
     release = await acquireProjectLock(directory);
     await organizeConfigs(directory);
@@ -120,7 +124,7 @@ export async function prepareProjectConfigs(directory, legacyDirectories = []) {
     await writeFile(path.join(directory, "README.txt"), instructions, {
       mode: 0o600,
     });
-    return { directory, portable: true, migratedFrom };
+    return { directory, portable: true, migratedFrom, restoredConfig };
   } catch (error) {
     if (["EACCES", "EPERM", "EROFS"].includes(error.code))
       throw new Error(

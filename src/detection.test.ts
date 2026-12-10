@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { detectTools } from './detection';
+import { detectTools, matchingFileTools } from './detection';
+import { parseHttpConfig } from './http-model';
 import { findArchiveFolder } from './archive-path';
 import { tools, type ToolId } from './tools';
 import { workspaceModules, type WorkspaceModuleId } from './catalog';
@@ -250,5 +251,22 @@ describe('推荐顺序和打开方式', () => {
     expect(detectTools('999.2.1.1/34').map(s => s.id)).not.toContain('ipv4');
     expect(detectTools('//8=').map(s => s.id)).not.toContain('base64');
     expect(detectTools('\uFEFF{"id":1}').map(s => s.id)).toContain('invisible');
+  });
+});
+
+describe('总览导入交接', () => {
+  it('将 HTTP 地址和请求配置带入快速请求并保留方法与正文', () => {
+    const url = 'https://example.test/health';
+    const config = '{"url":"https://example.test/service","method":"POST","body":{"id":9007199254740993}}';
+    const draft = (text: string) => detectTools(text).flatMap(match =>
+      match.kind === 'workspace' && match.id === 'http' && match.httpDraft ? [match.httpDraft] : [])[0];
+    expect(parseHttpConfig(draft(url).config)).toMatchObject({ url, method: 'GET' });
+    expect(parseHttpConfig(draft(config).config)).toMatchObject({ method: 'POST', body: '{"id":9007199254740993}' });
+  });
+  it.each([
+    ['screen.png', 'pixel-diff'], ['report.XLSX', 'excel-inspect'], ['example.pem', 'cert-inspect'],
+    ['sample.parquet', 'parquet-view'], ['fixture.sqlite', 'sqlite-inspect'],
+  ])('allows passing a selected %s to %s', (name, id) => {
+    expect(matchingFileTools(name).map(match => match.id)).toContain(id);
   });
 });

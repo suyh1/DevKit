@@ -163,6 +163,8 @@ jobs:
           } finally {
             Remove-Job -Job $sshRuntimes -Force
           }
+      - name: Verify configuration backup and restore
+        run: node --test server/config-restore.check.mjs
       - uses: actions/download-artifact@v4
         with:
           name: frontend

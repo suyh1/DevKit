@@ -223,7 +223,7 @@ module.exports = async function archiveRules(window, installation, wait) {
         await wait(`document.querySelector('.ar-projects input[maxlength]').value === '交付规则 ${index}'`);
         assert.equal(await js("document.querySelector('.ar-project-path').textContent"), roots[index % roots.length].label);
       }
-      assert.equal(await js("document.querySelectorAll('.ar-dir').length"), 50);
+      await wait("document.querySelectorAll('.ar-dir').length === 50");
       const page = "document.querySelector('#panel-project-archive')";
       const directory = "document.querySelector('.ar-directory-list')";
       await js(page + '.scrollTop = 0');
@@ -252,6 +252,15 @@ module.exports = async function archiveRules(window, installation, wait) {
       await click('上一级');
       await wait(row('source-99') + ' === document.activeElement');
       await click('取消');
+      await setName('未保存的交付规则');
+      await click('新建规则');
+      await confirmation('当前规则还有未保存的内容', 'confirm-cancel');
+      await wait("document.querySelector('.ar-projects input[maxlength]').value === '未保存的交付规则'");
+      await click('切换规则');
+      await wait("document.querySelectorAll('.ar-preset').length === 1000");
+      await js("document.querySelector('.ar-preset button').click()");
+      await confirmation('当前规则还有未保存的内容', 'confirm-discard');
+      await wait("document.querySelector('.ar-projects input[maxlength]').value === '交付规则 0'");
     }
     console.log('Verified folder grants, inline rule editing, path changes, execution results and large lists at 1340 and 390 px.');
   } finally {

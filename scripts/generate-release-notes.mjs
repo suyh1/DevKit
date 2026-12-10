@@ -24,7 +24,7 @@ const previousTag = git('tag', '--merged', `${ref(tag)}^{commit}`).trim().split(
 
 const notesPath = `docs/releases/${version(tag)}.md`;
 const notes = git('show', `${ref(tag)}:${notesPath}`).trim();
-const bilingual = compareVersions(tag, '3.3.3') > 0; // Last release published with Chinese-only notes.
+const bilingual = compareVersions(tag, '3.3.3') > 0; // Last tag whose source notes are Chinese-only.
 const prose = section => section.split(/\r?\n/).filter(line => !/^\s*#/.test(line)).join('\n');
 if (bilingual) {
   const sections = notes.split(/^## (English|简体中文)[ \t]*\r?$/m);

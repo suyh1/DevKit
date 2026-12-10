@@ -152,7 +152,7 @@ export default function Settings({ preferences, onChange, favorites, onFavorites
         <div className="setting-row">
           <span>
             <strong>全部共享栏目使用指南与实战接入方案</strong>
-            <small>包含 {workspaceModules.length} 个共享栏目的详细步骤、通用接入配置、权限说明与栏目直达（与共享网页共用同一份说明）；本地工具说明暂为占位。</small>
+            <small>查阅 {workspaceModules.length} 个共享栏目的操作与权限，或按工具名称和用途搜索本地工具说明。</small>
           </span>
           <button type="button" className="run-button" aria-haspopup="dialog" onClick={() => onOpenGuide?.({ tab: 'shared' })}>
             <BookOpen size={14} aria-hidden="true" />
@@ -176,7 +176,7 @@ export default function Settings({ preferences, onChange, favorites, onFavorites
             className="text-button"
             onClick={() => onOpenGuide?.({ tab: 'tools' })}
           >
-            本地工具说明（占位）
+            本地工具说明
           </button>
         </div>
       </div>

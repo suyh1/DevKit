@@ -10,10 +10,10 @@
 ## Get started
 
 1. Download the `.exe` installer for Windows, the `.deb` for your Linux architecture, or the `arm64.dmg` for an Apple Silicon Mac. The desktop app includes Electron 45.0.0 and Chromium. The interface is in Simplified Chinese.
-2. Open **总览** (Overview) and paste JSON, a URL or a log snippet to see matching tools. Try dropping two ZIP or JAR files together. DevKit opens the archive comparison with both files loaded and lists the paths that changed.
+2. Open **总览** (Overview) and paste JSON, a URL or a log snippet to see matching tools. A URL can open as a quick HTTP request. Select the archive comparison recommendation after dropping two ZIP or JAR files, or open a screenshot, spreadsheet or certificate in a matching tool.
 3. Press **Ctrl+K** on Windows or Linux, or **Cmd+K** on macOS, to search. Try a format such as `HAR` or `Parquet`, open a sample, then import your file. You can copy the result, export it or send it to another tool.
 
-Tool inputs and results stay in memory by default. Preferences, favorites, saved API collections and project settings persist locally. The app works offline. Sharing a workspace, connecting to a host, monitoring an endpoint or sending a request uses the network.
+Tool inputs and results stay in memory by default. DevKit warns about unsaved text tasks before exit or reload. Use **工作区** (Workspace) to save and reopen those tasks. Find the built-in tool directory under **偏好设置 → 使用说明** (Preferences → User Guide). Preferences, favorites, saved API collections and project settings persist locally. Sharing a workspace, connecting to a host, monitoring an endpoint or sending a request uses the network.
 
 ## Offline tools
 
@@ -249,7 +249,7 @@ node server/start.mjs
 DEVKIT_PROJECT_PASSWORD='replace-with-your-password' DEVKIT_SHARE_PROJECTS=true node server/start.mjs
 ```
 
-From another device on the same trusted LAN, open `http://<host-ip>:8765` and enter the password. On the first start, enable at least one workspace. The host stores its configuration in `configs/` beside `server/`. To migrate it, stop both installations, back up the destination and copy the entire directory. The desktop toolbar’s **配置文件** (Configuration Files) shows the active location and offers a ZIP backup.
+From another device on the same trusted LAN, open `http://<host-ip>:8765` and enter the password. On the first start, enable at least one workspace. The host stores its configuration in `configs/` beside `server/`. Open **配置文件** (Configuration Files) on the desktop to download a ZIP or queue a restore for the next launch. The existing configuration is kept in a backup folder. To restore a stopped standalone server, run `node server/start.mjs --restore-configs <backup.zip>` with the same data directory setting you use for the service. See the [backup and import guide](docs/project-center.md#从-zip-恢复配置).
 
 ## Develop from source
 

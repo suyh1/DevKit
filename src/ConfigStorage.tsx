@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom';
 import { useEffect, useState } from 'react';
-import { Copy, Download, FolderOpen, FolderCog } from 'lucide-react';
+import { Copy, Download, FolderOpen, FolderCog, Upload } from 'lucide-react';
 import { configDirectory } from '../shared/config-directory.mjs';
 import { Modal, ModalCancel } from './project-components';
 import { copyText } from './motion-primitives';
@@ -18,6 +18,7 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
   const [storage, setStorage] = useState<ProjectStorage>();
   const [feedback, setFeedback] = useState('');
   const [saving, setSaving] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   useEffect(() => {
     if (portal) return;
     let active = true;
@@ -34,7 +35,17 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
     catch (error) { setFeedback((error as Error).message); }
     finally { setSaving(false); }
   }
-  return <Modal title="工作台配置目录" icon={<FolderCog size={19} />} close={close} className="config-storage-dialog" feedback={feedback}
+  async function restore(action: 'restore-configs' | 'cancel-restore-configs') {
+    setRestoring(true);
+    setFeedback('');
+    try {
+      const message = await projectRequest<string>(action);
+      setStorage(await projectRequest<ProjectStorage>('storage'));
+      setFeedback(message);
+    } catch (error) { setFeedback((error as Error).message); }
+    finally { setRestoring(false); }
+  }
+  return <Modal title="工作台配置目录" icon={<FolderCog size={19} />} close={close} busy={restoring} className="config-storage-dialog" feedback={feedback}
     footer={<footer><ModalCancel>知道了</ModalCancel></footer>}>
     {storage?.error && <p className="pc-error" role="alert">{storage.error}</p>}
     <div className="pc-path">
@@ -44,6 +55,7 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
           ? <a className="run-button" href="/api/sharing/configs.zip" download="DevKit-configs.zip"><Download size={15} />下载 configs ZIP</a>
           : <button className="run-button" disabled={!canDownload || saving} onClick={() => void save()}><Download size={15} />{saving ? '正在保存…' : '下载 configs ZIP'}</button>}
         {!portal && <>
+          <button className="secondary-button" disabled={!storage || !!storage.pending || saving} onClick={() => void restore('restore-configs')}><Upload size={15} />恢复 configs ZIP</button>
           <button className="secondary-button" onClick={() => void projectRequest('open-configs').catch(e => setFeedback(e.message))}><FolderOpen size={15} />打开目录</button>
           <button className="secondary-button" disabled={!storage} onClick={() => void copyText(storage!.directory).then(() => setFeedback('路径已复制'), e => setFeedback(e.message))}><Copy size={15} />复制路径</button>
         </>}
@@ -51,7 +63,14 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
       {portal && !canDownload && <p>下载需要主机授予“下载工作台配置备份”权限。</p>}
     </div>
     <h3>备份与迁移</h3>
-    <p>备份前请保存修改。ZIP 包含整个 configs 下的数据和凭据，请妥善保管。恢复时先关闭目标端的 DevKit 或独立服务，备份原目录，再用解压出的 configs 替换。</p>
+    <p>备份前请保存修改。ZIP 包含工作台数据和凭据，请妥善保管。</p>
+    <p>{portal ? '请在共享主机的 DevKit 桌面端恢复配置。独立服务可在主机使用恢复命令。' : '选择 DevKit 导出的 ZIP 后可查看将替换的位置。恢复在下次启动时生效，原配置会保存在当前目录下的备份文件夹。'}</p>
+    {storage?.pending && <div className="pc-path">
+      <p role="status">等待恢复 {storage.pending.filename}（{storage.pending.files} 个文件）。退出后重新打开 DevKit 即可生效。</p>
+      <p>原配置将保留在 <code>{storage.pending.backup}</code>。</p>
+      <button className="text-button" onClick={() => void restore('cancel-restore-configs')}>取消待恢复备份</button>
+    </div>}
+    {storage?.restoredConfig && <p role="status">已恢复 {storage.restoredConfig.filename}。{storage.restoredConfig.backup && <>原配置位于 <code>{storage.restoredConfig.backup}</code>。</>}</p>}
     <p>服务程序、服务目录中的配置原件、外部私钥等位于 configs 之外的文件需另行备份。</p>
     {storage?.migratedFrom && <p>已从 {storage.migratedFrom} 迁入旧版项目。</p>}
     <h3>目录与文件说明</h3>

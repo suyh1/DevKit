@@ -91,10 +91,12 @@ export const taskActions: readonly TaskAction[] = [
   {
     ...tool('json-csv', '把 JSON 转成表格', ['JSON 数据导成 CSV 表格', '把 JSON 变成表格', '把对象数组变成表格', '把 JSON 数据转换成 CSV']),
     accepts: direction(/对象数组|\bjson\b/, table),
+    resolve: query => ({ kind: 'tool', id: 'json-csv', options: { delimiter: /\btsv\b/.test(query) ? 'tab' : 'comma' } }),
   },
   {
     ...tool('csv-json', '把表格转成 JSON', ['怎么把 CSV 转为 JSON', 'CSV 表格转换成 JSON', '把 TSV 表格变成 JSON 数组']),
     accepts: direction(table, json),
+    resolve: query => ({ kind: 'tool', id: 'csv-json', options: { delimiter: /\btsv\b/.test(query) ? 'tab' : 'comma' } }),
   },
   {
     ...tool('json', '压缩 JSON 格式', ['把 JSON 压成一行', '去掉 JSON 里的空行缩进', '缩小 JSON 文本体积'], { mode: 'compact' }),

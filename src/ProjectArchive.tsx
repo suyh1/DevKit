@@ -29,7 +29,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { Modal } from './project-components';
-import { useConfirmation } from './Confirmation';
+import { useBeforeUnload, useConfirmation } from './Confirmation';
 import { ArchiveJobs, ArchivePreview, ArchiveSearch, type Job, type Preview } from './ArchiveResults';
 import './project-archive.css';
 
@@ -140,6 +140,7 @@ export default function ProjectArchive({
     [busy, setBusy] = useState(false),
     [loading, setLoading] = useState(false),
     [error, setError] = useState(''),
+    [loadError, setLoadError] = useState(''),
     [notice, setNotice] = useState('');
   const [filter, setFilter] = useState(''),
     [page, setPage] = useState(0),
@@ -160,7 +161,19 @@ export default function ProjectArchive({
   const [presetId, setPresetId] = useState('');
   const [presetFilter, setPresetFilter] = useState('');
   const root = state?.roots.find((r) => r.id === rule.rootId);
+  const selected = state?.presets.find((p) => p.id === presetId);
+  const baseline = selected?.rule ?? defaultRule();
+  const modified = presetName.trim() !== (selected?.name ?? '') ||
+    (Object.keys(rule) as (keyof Rule)[]).some(key => JSON.stringify(rule[key]) !== JSON.stringify(baseline[key]));
+  const dirty = create && (modified || !!password);
+  useBeforeUnload(dirty);
+  const allowReplace = useCallback(() => !dirty || confirm({
+    title: '放弃当前打包规则的修改？',
+    detail: '当前规则还有未保存的内容。可以继续编辑，或放弃这些修改后打开另一条规则。',
+    confirm: '放弃修改',
+  }), [confirm, dirty]);
   const stateRead = useRef(0);
+  const [stateAttempt, retryState] = useState(0);
   const update = (fields: Partial<Rule>) => {
     setRule((r) => ({ ...r, ...fields }));
     setPreview(undefined);
@@ -184,6 +197,7 @@ export default function ProjectArchive({
       try {
         const data = await request<ArchiveState>('get');
         if (!disposed && version === stateRead.current) {
+          setLoadError('');
           setState(data);
           setRule((r) => {
             if (!r.rootId || data.roots.some((item) => item.id === r.rootId)) return r;
@@ -191,7 +205,7 @@ export default function ProjectArchive({
           });
         }
       } catch (e) {
-        if (!disposed) setError((e as Error).message);
+        if (!disposed && version === stateRead.current) setLoadError((e as Error).message);
       }
     };
     void load();
@@ -200,26 +214,29 @@ export default function ProjectArchive({
       disposed = true;
       clearInterval(timer);
     };
-  }, [active, hasJobs]);
+  }, [active, hasJobs, stateAttempt]);
   useEffect(() => {
     if (!active || !state || !seed || lastSeed.current === seed) return;
     lastSeed.current = seed;
     const match = findArchiveFolder(state.roots, seed.path);
-    setSection('projects');
-    setChoosingPath(false);
-    setError('');
-    setNotice('');
-    if (match) {
+    if (!match) {
+      if (admin) setAuthorizationPath(seed.path);
+      return;
+    }
+    void (async () => {
+      if (!await allowReplace() || lastSeed.current !== seed) return;
+      setSection('projects');
+      setChoosingPath(false);
+      setError('');
+      setNotice('');
       setPresetId('');
       setPresetName('');
       setPassword('');
       setPreview(undefined);
       setRule({ ...defaultRule(match.root), folder: match.folder });
       setAuthorizationPath(undefined);
-    } else if (admin) {
-      setAuthorizationPath(seed.path);
-    }
-  }, [active, admin, seed, state]);
+    })();
+  }, [active, admin, allowReplace, seed, state]);
   const folderKey = JSON.stringify(rule.folder);
   const browseKey = JSON.stringify([rule.rootId, rule.folder]);
   useEffect(() => {
@@ -412,14 +429,6 @@ export default function ProjectArchive({
       setNotice('文件夹授权已撤销。');
     });
   }
-  const selected = state?.presets.find((p) => p.id === presetId);
-  const modified =
-    selected &&
-    (selected.name !== presetName.trim() ||
-      Object.keys(rule).some((key) => {
-        const k = key as keyof Rule;
-        return JSON.stringify(rule[k]) !== JSON.stringify(selected.rule[k]);
-      }));
   const count = rule.mode === 'current' ? 1 : rule.projects.length;
   const ready = !!root && listedPath === browseKey && !loading && count > 0;
   function savedProjectPath(rule: Rule) {
@@ -512,14 +521,18 @@ export default function ProjectArchive({
           {notice}
         </p>
       )}
-      {!state && !error && <Skeleton kind="list" label="正在读取打包规则…" />}
+      {loadError && <p className="ar-alert" role="alert">{loadError}{' '}
+        <button className="text-button" onClick={() => { setLoadError(''); retryState(value => value + 1); }}>重新读取</button>
+      </p>}
+      {!state && !loadError && <Skeleton kind="list" label="正在读取打包规则…" />}
       {create && state && (
         <>
           <div className="ar-toolbar" role="group" aria-label="打包规则操作">
             <div className="ar-actions">
               <button
                 disabled={busy}
-                onClick={() => {
+                onClick={async () => {
+                  if (!await allowReplace()) return;
                   focusName.current = true;
                   newDraft();
                 }}
@@ -940,7 +953,9 @@ export default function ProjectArchive({
                   .filter((p) => p.name.toLowerCase().includes(presetFilter.trim().toLowerCase()))
                   .map((p) => (
                     <div className="ar-preset" key={p.id}>
-                      <button disabled={busy} onClick={() => resetPreset(p)}>
+                      <button disabled={busy} onClick={async () => {
+                        if (await allowReplace()) resetPreset(p);
+                      }}>
                         <Bookmark />
                         <span>
                           <strong>{p.name}</strong>
@@ -956,7 +971,8 @@ export default function ProjectArchive({
                         disabled={busy}
                         aria-label={'执行规则 ' + p.name}
                         title="执行规则"
-                        onClick={() => {
+                        onClick={async () => {
+                          if (!await allowReplace()) return;
                           resetPreset(p);
                           if (p.rule.encrypt) setPanel('options');
                           else void act(() => start(p.rule, p.name));
