@@ -3,11 +3,12 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-export async function atomicFile(filename, bytes, mode = 0o600, { beforeReplace, owner } = {}) {
+export async function atomicFile(filename, bytes, mode = 0o600, { beforeReplace, owner, onOpen } = {}) {
   const temporary = path.join(path.dirname(filename), `.devkit-${randomUUID()}.tmp`);
   const handle = await open(temporary, 'wx', mode);
   try {
     try {
+      onOpen?.();
       await handle.writeFile(bytes);
       if (owner && process.platform !== 'win32') {
         const created = await handle.stat();

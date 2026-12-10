@@ -52,7 +52,11 @@ node server/start.mjs
 DEVKIT_PROJECT_PASSWORD='replace-with-your-password' DEVKIT_SHARE_PROJECTS=true node server/start.mjs
 ```
 
-From another device on the same trusted LAN, open `http://<host-ip>:8765` and enter the password. On the first start, enable at least one workspace. The host stores its configuration in `configs/` beside `server/`. Open **配置文件** (Configuration Files) on the desktop to download or restore a ZIP. Check the full destination and backup paths, then choose **恢复并重启** (Restore and Restart). DevKit restarts automatically and shows the result and the backup location. To restore a stopped standalone server, run `node server/start.mjs --restore-configs <backup.zip>` with the same data directory setting you use for the service. See the [backup and import guide](docs/project-center.md#从-zip-恢复配置).
+From another device on the same trusted LAN, open `http://<host-ip>:8765` and enter the password. On the first start, enable at least one workspace. The host stores its configuration in `configs/` beside `server/`. Open **配置文件** (Configuration Files) on the desktop to download or restore a ZIP. Check the full destination and backup paths, then choose **恢复并重启** (Restore and Restart). DevKit restarts automatically and shows the result and the backup location. To restore a stopped standalone server, run `node server/start.mjs --restore-configs <backup.zip>` with the same data directory setting you use for the service. Rerun the command with the same ZIP to resume an interrupted restore. See the [backup and import guide](docs/project-center.md#从-zip-恢复配置).
+
+SSH management supports Windows x64, Linux amd64, Linux ARM64 and macOS on Apple Silicon. The first three targets can use the bundled Node.js runtime. Mac targets need Node.js 24 or later. The standalone server shares the desktop app’s permission checks and operations workspaces.
+
+The Containers workspace can restore the previous Compose file. Scheduled jobs support second-level schedules and can run in the background. Host configuration ZIPs also contain saved database passwords and sensitive environment values. Restrict access to those backups.
 
 ## Develop from source
 

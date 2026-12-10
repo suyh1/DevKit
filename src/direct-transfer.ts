@@ -72,6 +72,7 @@ async function serve(pc: RTCPeerConnection, offer: Offer, file: File) {
 
 export class DirectSender {
   private files = new Map<string, File>();
+  get hasFiles() { return this.files.size > 0; }
   private peers = new Map<string, { id: string; pc: RTCPeerConnection }>();
   private timer?: ReturnType<typeof setTimeout>;
   private polling = false;
@@ -128,13 +129,16 @@ export async function receiveDirect(item: Item, ticket: string, signal: AbortSig
   const picker = (window as Window & { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
   // Browsers on ordinary LAN HTTP do not expose the native file picker. Hand completed Blob blocks to their download manager.
   if (typeof RTCPeerConnection === 'undefined') throw new Error('当前浏览器不支持 WebRTC 直传。');
-  let writer: { write(block: Blob): Promise<void>; close(): Promise<void>; abort(): Promise<void> } | undefined;
+  let writer: { write(block: Blob): Promise<void>; close(): Promise<void | string>; abort(): Promise<void> } | undefined;
+  if (!window.devkitCollab && (!picker || !window.isSecureContext) && item.size > 64 * 1024 * 1024) {
+    throw new Error('当前浏览器最多直传 64 MiB。较大的文件可用 DevKit 桌面端接收，或请发送方改用主机暂存。');
+  }
   if (window.devkitCollab) {
     const key = await call<string | null>('directsave', { name, size: item.size });
     if (!key) return '已取消取件';
     writer = {
       write: async (block) => call<void>('directwrite', { key, bytes: new Uint8Array(await block.arrayBuffer()) }),
-      close: () => call<void>('directfinish', { key }),
+      close: () => call<string>('directfinish', { key }),
       abort: () => call<void>('directabort', { key }),
     };
   } else if (picker && window.isSecureContext) {
@@ -237,8 +241,7 @@ export async function receiveDirect(item: Item, ticket: string, signal: AbortSig
     void negotiate().catch(fail);
     await complete;
     if (writer) {
-      await writer.close();
-      return '文件已保存';
+      return await writer.close() || `已保存：${name}`;
     }
     return downloadBlob(new Blob(blobs), name);
   } catch (error) {

@@ -7,6 +7,7 @@ import './theme-tokens.css';
 import './workspace-surfaces.css';
 import '../shared/scrollbars.css';
 import './collaboration.css';
+import './projects.css';
 import './segmented-control.css';
 import './motion.css';
 import './adaptations.css';

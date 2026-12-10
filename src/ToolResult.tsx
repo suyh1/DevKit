@@ -52,11 +52,15 @@ function EnvChanges({ text, source, target }: { text: string; source: string; ta
   </div>;
 }
 export default function ToolResult({ id, text, source, options, expected, onExpected, onCopy }: Props) {
+  const jsonMatches = useMemo(() => {
+    if (id !== 'json-path' || text.length > 300_000) return [];
+    try { return selectJsonMatches(source, options.path || '$'); } catch { return []; }
+  }, [id, source, options.path, text.length]);
   const fallback = <ResultView toolId={id} text={text} source={source} onCopy={onCopy} initialView={id === 'csv-json' ? 'table' : 'tree'} />;
   // Large results retain the bounded structured preview or raw editor.
   if (text.length > 300_000) return <p className="preview-note">结果较大，请使用源码视图或导出文件查看完整内容。</p>;
   if (id === 'json-path') {
-    const matches = selectJsonMatches(source, options.path || '$');
+    const matches = jsonMatches;
     return <section><p className="preview-note">命中 {matches.length} 项</p>
       <ResultTable records={[[ '来源路径', '原始值' ], ...matches.map(({ path, node }) => [path, node.raw])]} />
     </section>;

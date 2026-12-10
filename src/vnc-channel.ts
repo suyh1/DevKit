@@ -56,7 +56,7 @@ export class VncChannel {
     });
     this.id = response.headers.get('X-DevKit-RDP-Session') || '';
     if (!this.id || !response.body) throw new Error('VNC 显示通道不可用。');
-    if (this.controller.signal.aborted) return;
+    if (this.controller.signal.aborted) { void remoteRequest('lan-hosts', 'rdp-close', { id: this.id }).catch(() => {}); return; }
     const reader = response.body.getReader();
     this.readyState = 'open';
     this.onopen();
@@ -94,7 +94,10 @@ export class VncChannel {
     if (this.readyState === 'closed') return;
     this.readyState = 'closed';
     this.controller.abort();
-    if (!this.portal && this.id) void lanRequest('vnc-close', { id: this.id }).catch(() => {});
+    if (this.id) {
+      const close = this.portal ? remoteRequest('lan-hosts', 'rdp-close', { id: this.id }) : lanRequest('vnc-close', { id: this.id });
+      void close.catch(() => {});
+    }
     queueMicrotask(() => this.onclose({ code: 1000, reason: '', wasClean: true }));
   }
 }

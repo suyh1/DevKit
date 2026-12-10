@@ -2,7 +2,7 @@ import { csv, type Opt } from './tabular';
 const numType = /^(?:Long|Integer|Short|Byte|Double|Float|BigDecimal|BigInteger)$/i;
 function params(text: string) {
   if (!text.trim()) return [];
-  return text.split(/(?<=\([A-Za-z.$\d]+\)|\bnull),\s*/).map((raw) => {
+  return text.trimEnd().split(/(?<=\((?:[a-z][\w$]*\.)*[A-Z][\w$]*\)|\bnull),\s*/).map((raw) => {
     if (raw === 'null') return 'NULL';
     const match = /^([\s\S]*)\(([\w.$]+)\)$/.exec(raw);
     if (!match) throw Error('无法识别参数：' + raw);

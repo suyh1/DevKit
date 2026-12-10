@@ -1,99 +1,13 @@
 import os from 'node:os';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile } from 'node:fs/promises';
 import { atomicFile } from './atomic-file.mjs';
+import { displayLocalTimestamp, localFileTimestamp } from '../shared/file-timestamp.mjs';
 
-const execFileAsync = promisify(execFile);
+import { collectBaseline } from './fleet-baseline.mjs';
+import { readSshBaseline } from './ssh-workspace-deploy.mjs';
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
-
-async function cmdVersion(bin, args = ['--version']) {
-  try {
-    const { stdout, stderr } = await execFileAsync(bin, args, { timeout: 3500, maxBuffer: 512 * 1024 });
-    const first = String(stdout || stderr || '').trim().split(/\r?\n/)[0] || '';
-    return first.slice(0, 100);
-  } catch {
-    return '';
-  }
-}
-
-async function hashDirectoryManifest(dirPath) {
-  const result = {};
-  const clean = String(dirPath || '').trim();
-  if (!clean) return result;
-  try {
-    const entries = await readdir(clean, { withFileTypes: true });
-    let count = 0;
-    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      if (!entry.isFile() || count >= 50) continue;
-      const full = path.join(clean, entry.name);
-      const info = await stat(full).catch(() => null);
-      if (!info || info.size > 16 * 1024 * 1024) continue;
-      const bytes = await readFile(full);
-      result[entry.name] = createHash('sha256').update(bytes).digest('hex').slice(0, 12);
-      count++;
-    }
-  } catch { /* directory inaccessible */ }
-  return result;
-}
-
-async function collectLocalBaseline({ envKeys = [], watchDir = '' } = {}) {
-  const [nodeV, javaV, pyV, nginxV, dockerV, gitV, glibcV, ulimitV, diskPct] = await Promise.all([
-    Promise.resolve(process.version),
-    cmdVersion('java', ['-version']),
-    cmdVersion(process.platform === 'win32' ? 'python' : 'python3', ['--version']).then((v) => v || cmdVersion('python', ['--version'])),
-    cmdVersion('nginx', ['-v']),
-    cmdVersion('docker', ['--version']).then((v) => v || cmdVersion('podman', ['--version'])),
-    cmdVersion('git', ['--version']),
-    process.platform === 'linux' ? cmdVersion('ldd', ['--version']) : Promise.resolve(process.platform === 'darwin' ? 'macOS libSystem' : 'Windows CRT'),
-    process.platform === 'win32'
-      ? Promise.resolve('Windows N/A')
-      : execFileAsync('/bin/sh', ['-c', 'ulimit -n'], { timeout: 2500 }).then((r) => r.stdout.trim()).catch(() => ''),
-    process.platform === 'win32'
-      ? execFileAsync('powershell.exe', ['-NoProfile', '-Command', '$d=Get-PSDrive C; [math]::Round(($d.Used/($d.Used+$d.Free))*100,1)'], { timeout: 4000 }).then((r) => `${r.stdout.trim()}%`).catch(() => '')
-      : execFileAsync('df', ['-Pk', '/'], { timeout: 3000 }).then((r) => {
-          const line = r.stdout.trim().split(/\r?\n/)[1] || '';
-          return line.trim().split(/\s+/)[4] || '';
-        }).catch(() => ''),
-  ]);
-
-  const envHashes = {};
-  for (const rawKey of envKeys) {
-    const key = String(rawKey || '').trim();
-    if (!key) continue;
-    const val = process.env[key];
-    envHashes[key] = val === undefined ? 'MISSING' : `SET#${createHash('sha256').update(val).digest('hex').slice(0, 8)}`;
-  }
-
-  const files = watchDir ? await hashDirectoryManifest(watchDir) : {};
-  return {
-    id: 'local',
-    name: `本机 (${os.hostname()})`,
-    address: '127.0.0.1',
-    reachable: true,
-    error: '',
-    collectedAtMs: Date.now(),
-    metrics: {
-      os: `${process.platform} ${os.release()}`,
-      arch: process.arch,
-      glibc: glibcV || '-',
-      cpus: `${os.cpus().length} 核`,
-      memoryGb: `${(os.totalmem() / (1024 ** 3)).toFixed(1)} GB`,
-      diskRoot: diskPct || '-',
-      ulimitNofile: ulimitV || '-',
-      node: nodeV || '未安装',
-      java: javaV || '未安装',
-      python: pyV || '未安装',
-      nginx: nginxV || '未安装',
-      containerRuntime: dockerV || '未安装',
-      git: gitV || '未安装',
-    },
-    envHashes,
-    files,
-  };
-}
 
 export function buildDriftMatrix(hosts, referenceId) {
   const valid = hosts.filter((h) => h.reachable);
@@ -123,8 +37,13 @@ export function buildDriftMatrix(hosts, referenceId) {
   let clockStatus = 'match';
   for (const h of hosts) {
     if (!h.reachable) { clockValues[h.id] = '不可达'; clockStatus = 'warn'; continue; }
-    const skewSec = Number(((h.collectedAtMs - ref.collectedAtMs) / 1000).toFixed(1));
-    clockValues[h.id] = h.id === ref.id ? '基准 (0s)' : `${skewSec >= 0 ? '+' : ''}${skewSec}s`;
+    if (h.id === ref.id) { clockValues[h.id] = '基准 (0s)'; continue; }
+    if (!Number.isFinite(h.clockOffsetMs) || !Number.isFinite(ref.clockOffsetMs)) {
+      clockValues[h.id] = '未测量';
+      continue;
+    }
+    const skewSec = Number(((h.clockOffsetMs - ref.clockOffsetMs) / 1000).toFixed(1));
+    clockValues[h.id] = `${skewSec >= 0 ? '+' : ''}${skewSec}s`;
     if (Math.abs(skewSec) >= 5) clockStatus = 'warn';
   }
   rows.push({ key: 'clockSkew', label: '相对基准时钟偏移', category: '系统', status: clockStatus, values: clockValues });
@@ -183,13 +102,14 @@ export function buildDriftMatrix(hosts, referenceId) {
   return { referenceId: ref.id, rows, driftCount };
 }
 
-function buildMarkdownMatrix(scan) {
+const driftLabels = { match: '一致', missing: '缺失', drift: '有差异', warn: '需检查', unreachable: '不可达' };
+function buildMarkdownMatrix(scan, timeZone) {
   const hosts = scan.hosts || [];
   const header = ['检查维度', '分类', '状态', ...hosts.map((h) => h.name)];
   const lines = [
     `# 多机环境漂移巡检报告 · ${scan.profileName}`,
     '',
-    `- **扫描时间**：${scan.scannedAt}`,
+    `- **扫描时间**：${displayLocalTimestamp(new Date(scan.scannedAt), timeZone)}`,
     `- **参与主机**：${hosts.length} 台（基准：${hosts.find((h) => h.id === scan.matrix.referenceId)?.name || '-'}）`,
     `- **漂移 / 告警项**：${scan.matrix.driftCount} / ${scan.matrix.rows.length}`,
     '',
@@ -197,7 +117,7 @@ function buildMarkdownMatrix(scan) {
     `| ${header.map(() => '---').join(' | ')} |`,
   ];
   for (const row of scan.matrix.rows) {
-    lines.push(`| ${row.label} | ${row.category} | ${row.status} | ${hosts.map((h) => String(row.values[h.id] ?? '-').replace(/\|/g, '\\|')).join(' | ')} |`);
+    lines.push(`| ${row.label} | ${row.category} | ${driftLabels[row.status] || '需检查'} | ${hosts.map((h) => String(row.values[h.id] ?? '-').replace(/\|/g, '\\|')).join(' | ')} |`);
   }
   return lines.join('\n') + '\n';
 }
@@ -299,52 +219,22 @@ export async function createFleetRadar(directory, { lan } = {}) {
 
         for (const hostId of profile.hostIds) {
           if (hostId === 'local') {
-            hosts.push(await collectLocalBaseline({ envKeys: profile.envKeys, watchDir: profile.watchDir }));
+            hosts.push(await collectBaseline({ envKeys: profile.envKeys, watchDir: profile.watchDir }));
             continue;
           }
           const info = available.find((h) => h.id === hostId);
-          // Remote SSH probe via lan-workspaces diagnose/probe when available; graceful report if offline/unsupported
-          let reachable = false;
-          let error = '未连接到远程 SSH 主机（可在远程主机与终端中验证连接后重试）';
-          const metrics = {};
+          const identity = { id: hostId, name: info?.name || '已移除的主机', address: info?.address || '-' };
           try {
-            const lanCoord = lan?.();
-            if (lanCoord && info) {
-              const diag = await lanCoord.hostRequest('diagnose', { id: hostId });
-              if (diag?.ok || diag?.steps?.some?.((s) => s.ok)) {
-                reachable = true;
-                error = '';
-                metrics.os = diag.os || 'SSH 远程主机';
-                metrics.arch = diag.arch || '-';
-                metrics.glibc = '-';
-                metrics.cpus = '-';
-                metrics.memoryGb = '-';
-                metrics.diskRoot = '-';
-                metrics.ulimitNofile = '-';
-                metrics.node = diag.nodeVersion || '-';
-                metrics.java = diag.javaVersion || '-';
-                metrics.python = '-';
-                metrics.nginx = '-';
-                metrics.containerRuntime = '-';
-                metrics.git = '-';
-              } else {
-                error = diag?.summary || diag?.error || error;
-              }
-            }
-          } catch (err) {
-            error = err.message || error;
+            if (!info) throw new Error('远程 SSH 档案已移除，请更新巡检方案。');
+            if (access.allowSsh === false) throw new Error('未授予远程主机诊断权限。');
+            const { client, platform } = await lan().routingSession(hostId);
+            try {
+              const baseline = await readSshBaseline(client, platform, { envKeys: profile.envKeys, watchDir: profile.watchDir });
+              hosts.push({ ...baseline, ...identity });
+            } finally { client.destroy(); }
+          } catch (error) {
+            hosts.push({ ...identity, reachable: false, error: error.message, metrics: {}, envHashes: {}, files: {} });
           }
-          hosts.push({
-            id: hostId,
-            name: info?.name || hostId,
-            address: info?.address || '-',
-            reachable,
-            error,
-            collectedAtMs: Date.now(),
-            metrics,
-            envHashes: {},
-            files: {},
-          });
         }
 
         // Allow importing an external baseline JSON snapshot for offline air-gapped comparison
@@ -356,6 +246,7 @@ export async function createFleetRadar(directory, { lan } = {}) {
             reachable: true,
             error: '',
             collectedAtMs: Number(payload.externalBaseline.collectedAtMs) || Date.now(),
+            clockOffsetMs: null,
             metrics: payload.externalBaseline.metrics,
             envHashes: payload.externalBaseline.envHashes || {},
             files: payload.externalBaseline.files || {},
@@ -378,15 +269,16 @@ export async function createFleetRadar(directory, { lan } = {}) {
       }
 
       if (action === 'export-baseline') {
+        if (!access.scan) throw fail('未授予采集环境基线的权限。', 403);
         const profile = state.profiles.find((p) => p.id === payload.id) || state.profiles[0];
-        const baseline = await collectLocalBaseline({ envKeys: profile?.envKeys || [], watchDir: profile?.watchDir || '' });
-        return { text: JSON.stringify(baseline, null, 2), filename: `devkit-baseline-${os.hostname()}.json` };
+        const baseline = await collectBaseline({ envKeys: profile?.envKeys || [], watchDir: profile?.watchDir || '' });
+        return { text: JSON.stringify(baseline, null, 2), filename: `环境基线-${os.hostname()}-${localFileTimestamp(new Date(), payload.timeZone)}.json` };
       }
 
       if (action === 'export-report') {
         const scan = state.scans.find((s) => s.id === payload.id) || state.scans[0];
         if (!scan) throw fail('暂无可导出的巡检结果，请先执行一次扫描。', 404);
-        return { text: buildMarkdownMatrix(scan), filename: `fleet-drift-${scan.id.slice(0, 8)}.md` };
+        return { text: buildMarkdownMatrix(scan, payload.timeZone), filename: `环境巡检-${localFileTimestamp(new Date(scan.scannedAt), payload.timeZone)}.md` };
       }
 
       throw fail('未知的多机环境基线比对操作。', 404);

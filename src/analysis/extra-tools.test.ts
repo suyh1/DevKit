@@ -205,6 +205,10 @@ describe('13 new local offline tools', () => {
       target: '{{group}}:[{{#each items}}{{#if ok}}{{k}}{{/if}}{{/each}}]',
     });
     expect(nested).toBe('G1:[a]');
+    const literal = await runAnalysis('template-render', '{"姓名":"{{secret}}","secret":"敏感值","user-name":"读者"}', {
+      target: '{{#if user-name}}{{姓名}}：{{user-name}}{{/if}}',
+    });
+    expect(literal).toBe('{{secret}}：读者');
   });
 
   it('log-analyze summarizes Nginx access logs with latencies', async () => {

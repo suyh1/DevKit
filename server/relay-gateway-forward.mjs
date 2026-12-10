@@ -1,3 +1,19 @@
+export const requireMacNatAnchor = `
+pf_main_nat=$(pfctl -s nat 2>/dev/null)
+if ! printf '%s\\n' "$pf_main_nat" | grep -Fq 'nat-anchor "com.apple/*"'; then
+  pf_main_rules=$(pfctl -s rules 2>/dev/null)
+  if [ -n "$pf_main_nat" ] || [ -n "$pf_main_rules" ]; then
+    echo '现有 PF 规则未引用 com.apple/* 的 NAT 锚点。请由管理员核对主规则集后重试。' >&2
+    exit 1
+  fi
+  pfctl -nf /etc/pf.conf
+  pfctl -f /etc/pf.conf
+  pfctl -s nat 2>/dev/null | grep -Fq 'nat-anchor "com.apple/*"' || {
+    echo 'PF 主规则集缺少 com.apple/* 的 NAT 锚点。' >&2; exit 1;
+  }
+fi
+`;
+
 // Both exported scripts complete their read-only checks before the first write.
 export function gatewayForwarding(addresses, tunnel) {
   const ips = [...new Set(tunnel ? [...addresses, tunnel.address] : addresses)];
@@ -86,23 +102,26 @@ ${tunnel ? `  if (!$nat.Count) { New-NetNat -Name 'DevKit-Gateway' -InternalIPIn
 `;
   const macos = `#!/bin/sh
 set -efu
+umask 077
+state=/var/run/devkit-gateway-export
+if ! mkdir "$state"; then echo '已有手动部署记录，请先运行 rollback-macos.sh。' >&2; exit 1; fi
+rollback() {
+  /bin/sh "$rollback_script" || echo '自动撤回失败，请重试 rollback-macos.sh。' >&2
+}
+rollback_script="$(cd "$(dirname "$0")" && pwd)/rollback-macos.sh"
+trap rollback EXIT
+trap 'exit 1' HUP INT TERM
 for address in ${ips.join(' ')}; do
   ifconfig -a | grep -Fq "inet $address " || { echo "未找到 A 的接口地址 $address" >&2; exit 1; }
 done
 before=$(sysctl -n net.inet.ip.forwarding)
-changed=0
-rollback() {
-  if [ "$changed" = 1 ]; then sysctl -qw net.inet.ip.forwarding=0 || echo '请复核 macOS 的转发状态' >&2; fi
-}
-trap rollback EXIT
-trap 'exit 1' HUP INT TERM
+printf '%s\\n' "$before" > "$state/forwarding"
 if [ "$before" = 0 ]; then
-  changed=1
   sysctl -qw net.inet.ip.forwarding=1
 fi
 ${tunnel ? `utun=$(cat /var/run/wireguard/devkit-a.name 2>/dev/null || true)
-rules=$(mktemp /tmp/devkit-pf.XXXXXX)
-trap 'rm -f "$rules"; rollback' EXIT
+rules="$state/pf.nat"
+: > "$rules"
 for iface in $(ifconfig -l); do
   case "$iface" in lo*|"$utun") continue;; esac
   if ifconfig "$iface" 2>/dev/null | grep -q 'inet '; then
@@ -110,10 +129,28 @@ for iface in $(ifconfig -l); do
   fi
 done
 [ -s "$rules" ] || { echo '未找到可用于 NAT 的物理网卡' >&2; exit 1; }
-pfctl -E >/dev/null 2>&1 || true
-pfctl -a 'com.apple/devkit-gateway' -f "$rules"
-rm -f "$rules"
+${requireMacNatAnchor}
+pf_output=$(pfctl -E 2>&1)
+token=$(printf '%s\\n' "$pf_output" | awk '/^Token[[:space:]]*:/ { print $NF; exit }')
+case "$token" in ''|*[!0-9]*) echo "$pf_output" >&2; exit 1;; esac
+printf '%s\\n' "$token" > "$state/pf.token"
+pfctl -a 'com.apple/devkit-gateway-export' -f "$rules"
 ` : ''}trap - EXIT HUP INT TERM
 `;
-  return { 'A/forward.sh': linux, 'A/forward-macos.sh': macos, 'A/forward.ps1': windows };
+  const rollbackMacos = `#!/bin/sh
+set -eu
+state=/var/run/devkit-gateway-export
+[ -d "$state" ] || exit 0
+if [ -f "$state/pf.token" ]; then
+  pfctl -a 'com.apple/devkit-gateway-export' -F nat
+  pfctl -X "$(cat "$state/pf.token")"
+  rm -f "$state/pf.token"
+fi
+if [ -f "$state/forwarding" ] && [ "$(cat "$state/forwarding")" = 0 ]; then
+  sysctl -qw net.inet.ip.forwarding=0
+fi
+rm -f "$state/forwarding" "$state/pf.nat"
+rmdir "$state"
+`;
+  return { 'A/forward.sh': linux, 'A/forward-macos.sh': macos, 'A/rollback-macos.sh': rollbackMacos, 'A/forward.ps1': windows };
 }

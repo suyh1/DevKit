@@ -56,8 +56,13 @@ function optionsFor(target, input) {
     credentials[key] = value;
   }
   if (target.protocol !== 'vnc' && !credentials.username.trim()) fail(400, '请填写远程桌面用户名。');
+  let timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  if (typeof input.timeZone === 'string' && input.timeZone.length <= 100) {
+    try { timeZone = new Intl.DateTimeFormat('en', { timeZone: input.timeZone }).resolvedOptions().timeZone; }
+    catch { /* Use the host timezone if the viewer timezone is unavailable. */ }
+  }
   return {
-    hostname: target.address, port: target.port, ...credentials,
+    hostname: target.address, port: target.port, timeZone, ...credentials,
     width: bounded(input.width, 640, 2560, 1280), height: bounded(input.height, 480, 1600, 800), dpi: 96,
     'cert-tofu': target.protocol !== 'vnc' && input.trustCertificate === true ? 'true' : '',
     'resize-method': 'display-update', 'disable-audio': 'true', 'disable-copy': 'false', 'disable-paste': 'false',
@@ -102,7 +107,7 @@ async function connectGateway(endpoint, options, signal, protocol) {
     socket.write([
       instruction('size', options.width, options.height, options.dpi), instruction('audio'), instruction('video'),
       instruction('image', 'image/png', 'image/jpeg', 'image/webp'),
-      timezone ? instruction('timezone', 'UTC') : '', name ? instruction('name', 'DevKit') : '',
+      timezone ? instruction('timezone', options.timeZone) : '', name ? instruction('name', 'DevKit') : '',
       instruction('connect', ...args.map((argument, index) => {
         if (index === 0 && versioned) return name ? 'VERSION_1_5_0' : timezone ? 'VERSION_1_1_0' : 'VERSION_1_0_0';
         return Object.hasOwn(options, argument) ? options[argument] : '';

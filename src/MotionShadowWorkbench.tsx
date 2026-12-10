@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import { Code2, Copy, Layers, Play, Plus, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
 import SegmentedControl from './SegmentedControl';
 import { MotionButton } from './Motion';
-import { copyText } from './motion-primitives';
+import { copyText, reducedMotion } from './motion-primitives';
+import { usePerformanceMode } from './DisplayMode';
 import type { Task } from './workbench';
 import type { Notify } from './ToastStack';
 import './motion-shadow.css';
@@ -83,16 +84,36 @@ export function formatMotionCss(p: [number, number, number, number], duration: n
 
 export default function MotionShadowWorkbench({ task, onEdit, onNotice }: { task: Task; onEdit: (patch: Partial<Task>) => void; onNotice: Notify }) {
   const tab = task.options.mode === 'shadow' ? 'shadow' : 'motion';
-  const [p, setP] = useState<[number, number, number, number]>([0.22, 0.82, 0.23, 1]);
-  const [duration, setDuration] = useState(320);
+  const p = useMemo(() => {
+    const values = task.options.points?.split(',').map(Number);
+    return values?.length === 4 && values.every((value, index) => Number.isFinite(value) && (index % 2 === 0 ? value >= 0 && value <= 1 : value >= -4 && value <= 5))
+      ? values as [number, number, number, number] : easingPresets[0].points;
+  }, [task.options.points]);
+  const duration = Number(task.options.duration) || 320;
   const [playing, setPlaying] = useState(false);
-  const [playCount, setPlayCount] = useState(0);
   const [dragging, setDragging] = useState<1 | 2 | null>(null);
+  const [pointDraft, setPointDraft] = useState<{ index: number; value: string }>();
+  const performanceMode = usePerformanceMode();
 
-  const [layers, setLayers] = useState<ShadowLayer[]>(() =>
-    shadowPresets[0].layers.map((l, idx) => ({ ...l, id: `layer-${idx}` })),
-  );
-  const [radius, setRadius] = useState(16);
+  const layers = useMemo<ShadowLayer[]>(() => {
+    try {
+      const list = JSON.parse(task.options.layers || 'null');
+      if (Array.isArray(list)) return list.slice(0, 8).filter(layer => layer && typeof layer.id === 'string' &&
+        typeof layer.inset === 'boolean' && /^#[a-f0-9]{6}$/i.test(layer.color) &&
+        [layer.x, layer.y, layer.blur, layer.spread, layer.alpha].every(Number.isFinite));
+    } catch { /* Older workspaces have no saved shadow settings. */ }
+    return shadowPresets[0].layers.map((layer, index) => ({ ...layer, id: 'layer-' + index }));
+  }, [task.options.layers]);
+  const radius = Number(task.options.radius ?? 16);
+  function editOptions(next: Record<string, string>) {
+    onEdit({ options: { ...task.options, ...next } });
+  }
+  const setP = (next: number[]) => editOptions({ points: next.join(',') });
+  const setDuration = (value: number) => editOptions({ duration: String(value) });
+  const setRadius = (value: number) => editOptions({ radius: String(value) });
+  function setLayers(next: ShadowLayer[] | ((previous: ShadowLayer[]) => ShadowLayer[])) {
+    editOptions({ layers: JSON.stringify(typeof next === 'function' ? next(layers) : next) });
+  }
 
   const motionCss = useMemo(() => formatMotionCss(p, duration), [p, duration]);
   const shadowValue = useMemo(
@@ -122,8 +143,11 @@ export default function MotionShadowWorkbench({ task, onEdit, onNotice }: { task
   }
 
   function triggerPlay() {
+    if (performanceMode || reducedMotion()) {
+      onNotice('当前显示设置已减少动效。曲线和参数仍可编辑。');
+      return;
+    }
     setPlaying((old) => !old);
-    setPlayCount((n) => n + 1);
   }
 
   function updateLayer(id: string, patch: Partial<ShadowLayer>) {
@@ -143,6 +167,8 @@ export default function MotionShadowWorkbench({ task, onEdit, onNotice }: { task
   // SVG coordinate mapping: origin (30, 200), width 180, height 160 (y up)
   const sx = (v: number) => 30 + v * 180;
   const sy = (v: number) => 200 - v * 160;
+  const top = Math.min(-105, sy(Math.max(p[1], p[3])) - 12);
+  const bottom = Math.max(315, sy(Math.min(p[1], p[3])) + 12);
 
   return (
     <div className="visual-workbench motion-shadow-workbench" data-live-tool="css-motion-shadow">
@@ -164,14 +190,14 @@ export default function MotionShadowWorkbench({ task, onEdit, onNotice }: { task
             <div className="ms-presets" role="group" aria-label="动效预设">
               {easingPresets.map((preset) => (
                 <button key={preset.name} type="button" className="secondary-button ms-preset-btn"
-                  onClick={() => { setP(preset.points); setDuration(preset.duration); triggerPlay(); }}>
+                  onClick={() => { editOptions({ points: preset.points.join(','), duration: String(preset.duration) }); triggerPlay(); }}>
                   {preset.name}
                 </button>
               ))}
             </div>
             <svg
               className="ms-curve-svg"
-              viewBox="0 0 240 240"
+              viewBox={`0 ${top} 240 ${bottom - top}`}
               role="img"
               aria-label="贝塞尔缓动曲线编辑器，可拖动两个控制点"
               onPointerMove={handleSvgPointer}
@@ -196,8 +222,8 @@ export default function MotionShadowWorkbench({ task, onEdit, onNotice }: { task
             <div className="visual-export">
               <h2 className="visual-title"><Play size={17} />动效实时预览</h2>
               <div className="ms-inline-actions">
-                <MotionButton className="run-button" onClick={triggerPlay}><Play size={14} />播放对比 ({playCount})</MotionButton>
-                <button type="button" className="secondary-button" onClick={() => { setP([0.22, 0.82, 0.23, 1]); setDuration(320); }}><RotateCcw size={14} />重置</button>
+                <MotionButton className="run-button" onClick={triggerPlay}><Play size={14} />播放对比</MotionButton>
+                <button type="button" className="secondary-button" onClick={() => editOptions({ points: '', duration: '320' })}><RotateCcw size={14} />重置</button>
               </div>
             </div>
             <div className="ms-motion-stage">
@@ -224,7 +250,10 @@ export default function MotionShadowWorkbench({ task, onEdit, onNotice }: { task
                 <label key={label}>
                   {label}
                   <input type="number" step="0.02" min={idx % 2 === 0 ? 0 : -0.6} max={idx % 2 === 0 ? 1 : 1.8}
-                    value={p[idx]} onChange={(e) => updatePoint(idx as 0 | 1 | 2 | 3, Number(e.target.value))} />
+                    value={pointDraft?.index === idx ? pointDraft.value : p[idx]} onChange={event => {
+                      setPointDraft({ index: idx, value: event.target.value });
+                      if (Number.isFinite(event.target.valueAsNumber)) updatePoint(idx as 0 | 1 | 2 | 3, event.target.valueAsNumber);
+                    }} onBlur={() => setPointDraft(undefined)} />
                 </label>
               ))}
             </div>

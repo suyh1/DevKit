@@ -77,7 +77,29 @@ def write_bundle(bundle):
     for guide in sorted((root / 'docs').rglob('*.md')):
         if guide.name not in readme_templates:
             bundle.write(guide, guide.relative_to(root).as_posix())
-    bundle.writestr('README.txt', 'DevKit Shared Workspaces\nRequires Node.js 24+ on the HOST only. Clients need only a modern browser.\nNo npm install, build, Python or Electron needed for this ZIP.\n\nWindows PowerShell:\n$env:DEVKIT_PROJECT_PASSWORD="replace-with-a-separate-password"\n$env:DEVKIT_SHARE_PROJECTS="true"\nnode server/start.mjs\n\nLinux:\nDEVKIT_PROJECT_PASSWORD="replace-with-a-separate-password" DEVKIT_SHARE_PROJECTS=true node server/start.mjs\n\nDefault: 0.0.0.0:8765. Select at least one service on first start.\nHOST, PORT, DEVKIT_PROJECT_DATA and DEVKIT_PROJECT_EDIT=true are optional.\nDEVKIT_SHARE_NGINX=true, DEVKIT_SHARE_HTTP=true, DEVKIT_SHARE_JAR=true DEVKIT_SHARE_MONITOR=true and DEVKIT_SHARE_LOGS=true opt in to more workspaces.\nDEVKIT_SHARE_DEV_DOCS=true shares the developer documentation library; DEVKIT_DEV_DOCS_EDIT=true grants editing.\nDEVKIT_PROJECT_PROBE=true permits project probes.\nDEVKIT_NGINX_EDIT=true / DEVKIT_NGINX_CONTROL=true grant Nginx edit / execution independently.\nDEVKIT_HTTP_EDIT=true / DEVKIT_HTTP_SEND=true grant HTTP edit / sending independently.\nDEVKIT_JAR_EDIT=true / DEVKIT_JAR_CONTROL=true grant JAR edit / execution (including console input and system startup) independently.\nDEVKIT_MONITOR_EDIT=true / DEVKIT_MONITOR_CONTROL=true grant monitor edit / scheduling controls independently.\nDEVKIT_LOGS_JAR=true / DEVKIT_LOGS_NGINX=true grant log source categories; DEVKIT_LOGS_EXPORT=true grants bounded exports.\nDEVKIT_JAR_BACKEND=true extends JAR edit / execution grants to npm projects, executable programs and interpreter scripts. Java services require Java; npm services require Node.js and npm on the target host.\nLater starts reuse saved choices; explicit true/false environment variables override individual choices.\nPaths and HTTP requests refer to this host. See docs/workspace-sharing.md.\nData defaults to ./configs beside server/. Close both hosts before copying configs between installations. No user data is included in this archive.\nOnly for trusted LANs; HTTP is not encrypted. See GUIDE.zh-CN.md.\n')
+    bundle.writestr('README.txt', '''DevKit Shared Workspaces
+Requires Node.js 24+ on the host. Clients only need a modern browser.
+No npm install, build, Python, or Electron is needed for this ZIP.
+
+Windows PowerShell
+$env:DEVKIT_PROJECT_PASSWORD="replace-with-a-separate-password"
+$env:DEVKIT_SHARE_PROJECTS="true"
+node server/start.mjs
+
+Linux and macOS
+DEVKIT_PROJECT_PASSWORD="replace-with-a-separate-password" DEVKIT_SHARE_PROJECTS=true node server/start.mjs
+
+The default address is 0.0.0.0:8765. Enable at least one shared workspace on the
+first start. Saved settings are reused; explicit true/false environment values
+override individual settings. See docs/workspace-sharing.md for the complete
+workspace and permission matrix, HTTPS settings, and visitor access controls.
+
+Configuration defaults to ./configs beside server/. To restore a ZIP, stop
+the server and run node server/start.mjs --restore-configs <backup.zip> with
+the same DEVKIT_PROJECT_DATA setting used at launch. If interrupted, rerun
+the command with the same backup. Keep copies containing secrets private.
+No user data is included in this archive. See GUIDE.zh-CN.md for setup.
+''')
 
 
 with tempfile.TemporaryDirectory(prefix='project-server-', dir=output) as directory:

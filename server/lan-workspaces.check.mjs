@@ -33,14 +33,14 @@ async function port() {
 }
 
 test('SSH discovers Linux x64 and ARM64 from the target even with a Windows host preference', async () => {
-  function target(machine) {
+  function target(machine, platform = 'linux') {
     return { exec(command, callback) {
       const channel = new EventEmitter();
       channel.stderr = new EventEmitter();
       channel.destroy = () => { channel.destroyed = true; };
       channel.end = () => queueMicrotask(() => {
         if (command.startsWith('sh ')) {
-          channel.emit('data', Buffer.from(`DEVKIT_ARCH ${machine}\nDEVKIT_HOME /home/测试 用户\n`));
+          channel.emit('data', Buffer.from(`DEVKIT_PLATFORM ${platform}\nDEVKIT_ARCH ${machine}\nDEVKIT_HOME /home/测试 用户\n`));
           channel.emit('close', 0);
         } else channel.emit('close', 1);
       });
@@ -51,6 +51,7 @@ test('SSH discovers Linux x64 and ARM64 from the target even with a Windows host
     platform: 'linux', arch: 'arm64', home: '/home/测试 用户', key: 'linux-arm64',
   });
   assert.equal((await detectSshTarget(target('x86_64'))).key, 'linux-x64');
+  assert.equal((await detectSshTarget(target('arm64', 'darwin'), 'darwin')).key, 'darwin-arm64');
 });
 
 test('local inventory and a fast host remain accessible while another host is deploying', async t => {

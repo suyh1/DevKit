@@ -1,3 +1,4 @@
+import { decodeLogText } from './log-text.mjs';
 import { open } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
@@ -28,17 +29,30 @@ export async function readLogFile(filename, cursor, { initial = 128 * 1024, chun
     const buffer = Buffer.alloc(Math.min(reset ? initial : chunk, Math.max(0, info.size - offset)));
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, offset);
     let end = bytesRead;
+
     // A leading byte announces 2–4 bytes. Do not consume an incomplete final sequence.
-    if (end) {
+    if (end && (reset || cursor.encoding !== 'gb18030')) {
       let start = end - 1; while (start > 0 && (buffer[start] & 0xc0) === 0x80) start--;
       const byte = buffer[start], expected = byte >= 0xf0 && byte <= 0xf4 ? 4 : byte >= 0xe0 && byte <= 0xef ? 3 : byte >= 0xc2 && byte <= 0xdf ? 2 : 1;
       if (expected > end - start) end = start;
     }
     let bytes = buffer.subarray(0, end);
-    if (truncated) { const newline = bytes.indexOf(10); bytes = newline < 0 ? Buffer.alloc(0) : bytes.subarray(newline + 1); }
+    let encoding = !reset ? cursor.encoding : undefined;
+    let text;
+    if (process.platform === 'win32' && (encoding === 'gb18030' || bytes.toString('utf8').includes('�'))) {
+      const legacy = new TextDecoder('gb18030', { fatal: true });
+      for (let final = bytesRead; final >= Math.max(0, bytesRead - 3); final--) {
+        try {
+          text = legacy.decode(buffer.subarray(0, final));
+          encoding = 'gb18030'; end = final; bytes = buffer.subarray(0, end);
+          break;
+        } catch { /* Leave a partial character for the next batch. */ }
+      }
+    }
+    if (truncated) { const newline = bytes.indexOf(10); bytes = newline < 0 ? Buffer.alloc(0) : bytes.subarray(newline + 1); text = undefined; }
     offset += end;
     const anchor = Buffer.alloc(Math.min(64, offset)), checked = await handle.read(anchor, 0, anchor.length, offset - anchor.length);
-    return { text: bytes.toString('utf8'), cursor: { kind: 'file', identity, offset, anchor: digest(anchor.subarray(0, checked.bytesRead)) }, reset, truncated, startsMidline, size: info.size, more: info.size > offset, checkedAt: new Date().toISOString() };
+    return { text: text ?? decodeLogText(bytes, encoding === 'gb18030'), cursor: { kind: 'file', identity, offset, encoding, anchor: digest(anchor.subarray(0, checked.bytesRead)) }, reset, truncated, startsMidline, size: info.size, more: info.size > offset, checkedAt: new Date().toISOString() };
   } finally { await handle.close(); }
 }
 

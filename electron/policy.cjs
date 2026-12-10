@@ -21,9 +21,13 @@ function assetPath(root, value) {
 }
 
 function validateSave(value) {
-  if (!value || typeof value !== 'object' || typeof value.text !== 'string' || value.text.length > 16_000_000) throw new Error('保存内容无效或超过 16,000,000 字符。');
-  if (typeof value.filename !== 'string' || !value.filename || value.filename.length > 180 || /[\\/:*?"<>|\x00-\x1f]/.test(value.filename) || /^\.+$/.test(value.filename)) throw new Error('保存文件名无效。');
-  return { text: value.text, filename: value.filename };
+  if (!value || typeof value !== 'object') throw new Error('保存内容无效。');
+  const { text, bytes, filename } = value;
+  if (bytes === undefined ? typeof text !== 'string' || text.length > 16_000_000
+    : !(bytes instanceof Uint8Array) || bytes.byteLength > 128 * 1024 * 1024 || text !== undefined)
+    throw new Error('保存内容无效或超过大小上限。');
+  if (typeof filename !== 'string' || !filename || filename.length > 180 || /[\\/:*?"<>|\x00-\x1f]/.test(filename) || /[. ]$/.test(filename)) throw new Error('保存文件名无效。');
+  return bytes === undefined ? { text, filename } : { bytes, filename };
 }
 
 function lanPortalUrl(address, module) {

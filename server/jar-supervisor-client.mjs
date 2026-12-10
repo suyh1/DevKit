@@ -8,6 +8,19 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { sameProcessBirth, inspectJava } from './jar-process.mjs';
 
 export const supervisorPath = item => path.join(serviceDirectory(item), `${item.pidName}.supervisor.json`);
+export const supervisorResultPath = item => supervisorPath(item).replace(/\.json$/, '-result.json');
+export async function readSupervisorResult(item) {
+  const file = supervisorResultPath(item);
+  try {
+    const info = await lstat(file);
+    if (!info.isFile() || info.size > 65536) return null;
+    const result = JSON.parse(await readFile(file, 'utf8'));
+    return result.id === item.id && ['exited', 'exhausted'].includes(result.supervision?.state) ? result : null;
+  } catch { return null; }
+}
+export async function clearSupervisorResult(item) {
+  await unlink(supervisorResultPath(item)).catch(error => { if (error.code !== 'ENOENT') throw error; });
+}
 export const workerPath = fileURLToPath(new URL('./jar-supervisor-worker.mjs', import.meta.url));
 export async function supervisorRequest(item, command = 'status', timeout = 8000, payload = {}) {
   const file = supervisorPath(item); let raw, record;

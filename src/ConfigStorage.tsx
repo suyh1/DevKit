@@ -5,6 +5,7 @@ import { configDirectory } from '../shared/config-directory.mjs';
 import { Modal, ModalCancel } from './project-components';
 import { useConfirmation } from './Confirmation';
 import { copyText } from './motion-primitives';
+import { downloadBlob } from './files';
 import { isProjectDesktop, projectRequest, type ConfigRestorePreview, type ProjectStorage } from './project-api';
 
 export default function ConfigStorage({ portal = false, canDownload = true } = {}) {
@@ -29,6 +30,7 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
   const [saving, setSaving] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [restartRequested, setRestartRequested] = useState(false);
+  const restoreInProgress = useRef(false);
   const restoreButton = useRef<HTMLButtonElement>(null);
   const pendingButton = useRef<HTMLButtonElement>(null);
   const confirm = useConfirmation();
@@ -44,11 +46,24 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
   async function save() {
     setSaving(true);
     setFeedback('');
-    try { setFeedback(await projectRequest<string>('download-configs')); }
+    try {
+      if (!portal) setFeedback(await projectRequest<string>('download-configs'));
+      else {
+        const response = await fetch('/api/sharing/configs.zip', { cache: 'no-store' });
+        if (response.status === 401) throw new Error('请重新登录后下载配置备份。');
+        if (response.status === 403) throw new Error('主机未授予下载配置备份的权限。');
+        if (!response.ok || !response.headers.get('content-type')?.startsWith('application/zip'))
+          throw new Error('配置备份下载失败，请重试。');
+        const filename = /filename="([^"]+)"/i.exec(response.headers.get('content-disposition') || '')?.[1] || 'DevKit-configs.zip';
+        setFeedback(downloadBlob(await response.blob(), filename));
+      }
+    }
     catch (error) { setFeedback((error as Error).message); }
     finally { setSaving(false); }
   }
   async function restore(action: 'select' | 'retry' | 'cancel' = 'select') {
+    if (restoreInProgress.current) return;
+    restoreInProgress.current = true;
     setRestoring(true);
     setFeedback('');
     try {
@@ -81,6 +96,7 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
       setFeedback(message);
     } catch (error) { setFeedback((error as Error).message); }
     finally {
+      restoreInProgress.current = false;
       setRestoring(false);
       setRestartRequested(false);
       requestAnimationFrame(async () => {
@@ -92,17 +108,15 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
       });
     }
   }
-  return <Modal title="工作台配置目录" icon={<FolderCog size={19} />} close={close} busy={restoring} className="config-storage-dialog" feedback={restartRequested ? '正在准备重启 DevKit…' : feedback}
+  return <Modal title="工作台配置目录" closeLabel="关闭工作台配置目录" icon={<FolderCog size={19} />} close={close} busy={restoring} className="config-storage-dialog" feedback={restartRequested ? '正在准备重启 DevKit…' : feedback}
     footer={<footer><ModalCancel>知道了</ModalCancel></footer>}>
     {storage?.error && <p className="pc-error" role="alert">{storage.error}</p>}
     <div className="pc-path">
       <code>{portal ? '共享主机 / configs/' : storage?.directory}</code>
       <div className="pc-actions">
-        {portal && canDownload
-          ? <a className="run-button" href="/api/sharing/configs.zip" download="DevKit-configs.zip"><Download size={15} />下载 configs ZIP</a>
-          : <button className="run-button" disabled={!canDownload || saving} onClick={() => void save()}><Download size={15} />{saving ? '正在保存…' : '下载 configs ZIP'}</button>}
+        <button className="run-button" disabled={!canDownload || saving || restoring} onClick={() => void save()}><Download size={15} />{saving ? '正在保存…' : '下载 configs ZIP'}</button>
         {!portal && <>
-          <button ref={restoreButton} className="secondary-button" disabled={!storage || !!storage.pending || saving} onClick={() => void restore()}><Upload size={15} />{restoring && !restartRequested && !storage?.pending ? '正在检查备份…' : '恢复 configs ZIP'}</button>
+          <button ref={restoreButton} className="secondary-button" disabled={!storage || !!storage.pending || saving || restoring} onClick={() => void restore()}><Upload size={15} />{restoring && !restartRequested && !storage?.pending ? '正在检查备份…' : '恢复 configs ZIP'}</button>
           <button className="secondary-button" onClick={() => void projectRequest('open-configs').catch(e => setFeedback(e.message))}><FolderOpen size={15} />打开目录</button>
           <button className="secondary-button" disabled={!storage} onClick={() => void copyText(storage!.directory).then(() => setFeedback('路径已复制'), e => setFeedback(e.message))}><Copy size={15} />复制路径</button>
         </>}
@@ -116,8 +130,8 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
       <p role="status">等待恢复 {storage.pending.filename}（{storage.pending.files} 个文件）。</p>
       <p>原配置将保留在 <code>{storage.pending.backup}</code>。</p>
       <div className="pc-actions">
-        <button ref={pendingButton} className="secondary-button" disabled={saving} onClick={() => void restore('retry')}>继续恢复</button>
-        <button className="text-button" disabled={saving} onClick={() => void restore('cancel')}>取消待恢复备份</button>
+        <button ref={pendingButton} className="secondary-button" disabled={saving || restoring} onClick={() => void restore('retry')}>继续恢复</button>
+        <button className="text-button" disabled={saving || restoring} onClick={() => void restore('cancel')}>取消待恢复备份</button>
       </div>
     </div>}
     {storage?.restoredConfig && <p role="status">已恢复 {storage.restoredConfig.filename}。{storage.restoredConfig.backup && <>原配置位于 <code>{storage.restoredConfig.backup}</code>。</>}</p>}

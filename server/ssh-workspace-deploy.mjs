@@ -10,10 +10,11 @@ import { sshNodeAsset, sshNodeVersion } from './ssh-node-runtimes.mjs';
 
 const managerFiles = [
   'server/nginx-draft.mjs', 'server/backend-launch.mjs', 'server/runtime-discovery.mjs', 'server/backend-job.mjs', 'server/backend-group.mjs', 'server/backend-job.ps1',
-  'server/log-center.mjs', 'server/log-redaction.mjs',
+  'server/log-center.mjs', 'server/log-text.mjs', 'server/log-redaction.mjs',
   'server/ssh-workspace-agent.mjs', 'server/ssh-windows-process.mjs', 'server/ssh-lines.mjs', 'server/managed-workspace.mjs', 'server/project-lock.mjs', 'server/atomic-file.mjs',
   ...['manager', 'process', 'policies', 'supervisor-client', 'supervisor-worker', 'autostart', 'replacement', 'configs', 'log-writer', 'console'].map(name => `server/jar-${name}.mjs`),
-  ...['manager', 'process', 'create', 'inspection', 'directories'].map(name => `server/nginx-${name}.mjs`), 'shared/nginx.mjs',
+  ...['manager', 'process', 'create', 'inspection', 'directories'].map(name => `server/nginx-${name}.mjs`),
+  'server/darwin-process.mjs', 'server/fleet-baseline.mjs', 'shared/nginx.mjs', 'shared/file-timestamp.mjs',
 ];
 let bundle;
 function managerBundle() {
@@ -33,22 +34,28 @@ const ps = script => {
 };
 
 const probes = {
-  linux: sh(`if [ "$(uname -s)" = Linux ]; then printf 'DEVKIT_ARCH %s\\nDEVKIT_HOME %s\\n' "$(uname -m)" "$HOME"; fi`),
+  unix: sh(`case "$(uname -s)" in
+    Linux) platform=linux ;;
+    Darwin) platform=darwin ;;
+    *) exit 1 ;;
+  esac
+  printf 'DEVKIT_PLATFORM %s\\nDEVKIT_ARCH %s\\nDEVKIT_HOME %s\\n' "$platform" "$(uname -m)" "$HOME"`),
   win32: ps(`$arch = $env:PROCESSOR_ARCHITEW6432; if (!$arch) { $arch = $env:PROCESSOR_ARCHITECTURE }\n[Console]::WriteLine('DEVKIT_ARCH ' + $arch)\n[Console]::WriteLine('DEVKIT_HOME ' + $env:USERPROFILE)`),
 };
 const architectures = new Map([['x86_64', 'x64'], ['amd64', 'x64'], ['aarch64', 'arm64'], ['arm64', 'arm64']]);
 
 export async function detectSshTarget(client, preferred = 'linux') {
-  const order = preferred === 'win32' ? ['win32', 'linux'] : ['linux', 'win32'];
-  for (const platform of order) {
-    const output = await sshExec(client, probes[platform], { timeout: 7000 }).catch(() => '');
+  const order = preferred === 'win32' ? ['win32', 'unix'] : ['unix', 'win32'];
+  for (const probe of order) {
+    const output = await sshExec(client, probes[probe], { timeout: 7000 }).catch(() => '');
+    const platform = probe === 'win32' ? probe : /^DEVKIT_PLATFORM (linux|darwin)\r?$/m.exec(output)?.[1];
     const machine = /^DEVKIT_ARCH ([\w-]+)\r?$/m.exec(output)?.[1]?.toLowerCase();
     const home = /^DEVKIT_HOME ([^\r\n\0]+)\r?$/m.exec(output)?.[1];
-    if (!machine || !home || !(platform === 'win32' ? path.win32.isAbsolute(home) : path.posix.isAbsolute(home))) continue;
+    if (!platform || !machine || !home || !(platform === 'win32' ? path.win32.isAbsolute(home) : path.posix.isAbsolute(home))) continue;
     const arch = architectures.get(machine) || machine;
     return { platform, arch, home, key: `${platform}-${arch}` };
   }
-  throw new Error('无法识别 SSH 目标系统。请确认该账号可以执行 Linux shell 或 Windows PowerShell 命令。');
+  throw new Error('无法识别 SSH 目标系统。请确认该账号可以执行 Linux、macOS 或 Windows PowerShell 命令。');
 }
 
 export async function trySftp(client) {
@@ -69,6 +76,7 @@ export async function closeSftp(channel) {
 
 function remoteCommands(client, target) {
   const windows = target.platform === 'win32';
+  const darwin = target.platform === 'darwin';
   const fileHash = `function Get-DevKitHash([string]$filename) {
   $algorithm = [Security.Cryptography.SHA256]::Create()
   try {
@@ -78,14 +86,14 @@ function remoteCommands(client, target) {
 }`;
   const make = (linux, win) => windows
     ? ps(`Set-Location -LiteralPath $env:USERPROFILE\n[Environment]::CurrentDirectory = (Get-Location).ProviderPath\n${fileHash}\n${win}`)
-    : sh(`umask 077\ncd "$HOME"\n${linux}`);
+    : sh(`umask 077\ncd "$HOME"\n${darwin ? 'export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:$PATH"\n' : ''}${linux}`);
   const run = (linux, win, options) => sshExec(client, make(linux, win), options);
   const sftpPath = relative => {
     const absolute = windows ? path.win32.join(target.home, relative).replaceAll('\\', '/') : path.posix.join(target.home, relative);
     return windows && !absolute.startsWith('/') ? `/${absolute}` : absolute;
   };
   function checksum(relative, sha) {
-    return [`set -- $(sha256sum < ${shQuote(relative)})\n[ "$1" = ${shQuote(sha)} ]`,
+    return [`set -- $(${darwin ? 'shasum -a 256' : 'sha256sum'} < ${shQuote(relative)})\n[ "$1" = ${shQuote(sha)} ]`,
       `(Get-DevKitHash ${psQuote(relative)}) -eq ${psQuote(sha)}`];
   }
   return {
@@ -135,7 +143,7 @@ if ([IO.File]::Exists(${target})) {
   };
 }
 
-export async function deploySshWorkspace(client, preferred, { loadRuntime = sshNodeAsset, stage } = {}) {
+async function prepareSshWorkspace(client, preferred, { loadRuntime = sshNodeAsset, stage } = {}) {
   const target = await detectSshTarget(client, preferred);
   const node = await loadRuntime(target.key);
   const remote = remoteCommands(client, target);
@@ -194,5 +202,21 @@ export async function deploySshWorkspace(client, preferred, { loadRuntime = sshN
       filename: `${folder}/${name}`, stream: () => Readable.from([bytes]), sha256: createHash('sha256').update(bytes).digest('hex'),
     })));
   }
-  return { platform: target.platform, stream: await sshCall(client, 'exec', remote.executable(runner, [`${folder}/server/ssh-workspace-agent.mjs`], !!node)) };
+  return { platform: target.platform, folder, command: args => remote.executable(runner, args, !!node) };
+}
+
+export async function deploySshWorkspace(client, preferred, options) {
+  const { platform, folder, command } = await prepareSshWorkspace(client, preferred, options);
+  return { platform, stream: await sshCall(client, 'exec', command([`${folder}/server/ssh-workspace-agent.mjs`])) };
+}
+
+export async function readSshBaseline(client, preferred, input) {
+  const { folder, command } = await prepareSshWorkspace(client, preferred);
+  const before = Date.now();
+  const sample = Number(await sshExec(client, command(['-p', 'Date.now()'])));
+  const after = Date.now();
+  if (!Number.isSafeInteger(sample) || sample <= 0) throw new Error('目标主机未返回有效的时钟时间。');
+  const encoded = Buffer.from(JSON.stringify(input), 'utf8').toString('base64url');
+  const baseline = await sshExec(client, command([`${folder}/server/fleet-baseline.mjs`, encoded]), { timeout: 20_000, maxOutput: 96_000 });
+  return { ...JSON.parse(baseline), clockOffsetMs: Math.round(sample - (before + after) / 2) };
 }

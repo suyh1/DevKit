@@ -35,6 +35,23 @@ const workspaces: Record<WorkspaceModuleId, string> = {
 };
 
 describe('总览匹配清单', () => {
+  it('保留结构化敏感匹配并带入共享栏目草稿', () => {
+    const rules = '{"rules":[{"effect":"allow","action":"read"}],"password":"example"}';
+    expect(detectTools(rules)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'state-rbac-verify', options: expect.objectContaining({ mode: 'rbac' }) }),
+      expect.objectContaining({ id: 'repro-anonymize' }),
+    ]));
+    for (const [id, input] of [
+      ['db-workbench', 'postgresql://reader@db.example/app'],
+      ['cron-jobs', '0,30 * * * * *'],
+      ['containers', 'services:\n  web:\n    image: nginx'],
+      ['net-diag', '127.0.0.1 api.local'],
+      ['protocol-lab', 'udp://127.0.0.1:9000'],
+      ['env-vault', 'APP_PORT=8080'],
+    ]) {
+      expect(detectTools(input), input).toContainEqual(expect.objectContaining({ kind: 'workspace', id, workspaceInput: input }));
+    }
+  });
   const guide = readFileSync(new URL('../docs/overview-matching.md', import.meta.url), 'utf8');
   it.each(tools)('$name 有内容或操作示例，清单与名称入口均可用', t => {
     const source = examples[t.id] ?? t.sample;

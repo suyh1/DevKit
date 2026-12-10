@@ -1,3 +1,4 @@
+import { modShortcut } from './platform-keys';
 import FloatingDetails from './FloatingDetails';
 import { TextArea, TextInput } from './TextControl';
 import type { Notify } from './ToastStack';
@@ -86,7 +87,7 @@ export default function GeoWorkbench({ task, onEdit, onRun, onCancel, onNotice }
         {select('seconds', '秒的小数位', Array.from({ length: 7 }, (_, i) => [String(i), String(i)]))}
         {select('style', '度分秒样式', [['symbols', '符号 + E/W/N/S'], ['chinese', '中文度分秒']])}
       </div></MotionDetails>
-      <div className="editor-footer geo-run-row"><div><button disabled={busy} onClick={sample}><FlaskConical size={14} />示例</button>{undo && <button disabled={busy} onClick={() => { onEdit({ input: undo.input, options: undo.options, fileName: undo.fileName, encoding: undo.encoding }); setUndo(null); }}><Undo2 size={14} />撤销填入/示例/导入</button>}</div><div className="run-actions">{busy && <button className="secondary-button" onClick={onCancel}><Square size={13} />取消</button>}<MotionButton trackBusy outcome={task.status === "success" ? "success" : task.status === "error" ? "error" : ""} busy={busy} className="run-button" disabled={busy} onClick={onRun}><ArrowRight size={15} />{busy ? '正在处理' : mode === 'convert' ? '转换坐标' : mode === 'circle' ? '计算圆周点' : '提取坐标'}<kbd>Ctrl ↵</kbd></MotionButton></div></div>
+      <div className="editor-footer geo-run-row"><div><button disabled={busy} onClick={sample}><FlaskConical size={14} />示例</button>{undo && <button disabled={busy} onClick={() => { onEdit({ input: undo.input, options: undo.options, fileName: undo.fileName, encoding: undo.encoding }); setUndo(null); }}><Undo2 size={14} />撤销填入/示例/导入</button>}</div><div className="run-actions">{busy && <button className="secondary-button" onClick={onCancel}><Square size={13} />取消</button>}<MotionButton trackBusy outcome={task.status === "success" ? "success" : task.status === "error" ? "error" : ""} busy={busy} className="run-button" disabled={busy} onClick={onRun}><ArrowRight size={15} />{busy ? '正在处理' : mode === 'convert' ? '转换坐标' : mode === 'circle' ? '计算圆周点' : '提取坐标'}<kbd>{modShortcut('↵')}</kbd></MotionButton></div></div>
     </section>
     <div className="geo-inline"><span role="status" className={`task-status status-${status}`}><span />{statuses[status]}{task.status === 'success' && task.elapsed !== null && ` · ${task.elapsed} ms`}</span>{result && !current && <span className="preview-note">保留上次结果，请重新处理后复制。</span>}</div>
     <MotionPresence kind="panel" present={!!(task.error)}>{task.error && <div className="task-error" role="alert">{task.error}</div>}</MotionPresence>
@@ -119,6 +120,6 @@ export default function GeoWorkbench({ task, onEdit, onRun, onCancel, onNotice }
         {result.issues.length > 200 && <p>仅展示前 200 项，请缩小输入以逐项核对。</p>}
       </IssueDetails>}
     </section>
-    <UpgradePanel id="geo-coordinates" current={task.input}/>
+    <UpgradePanel id="geo-coordinates" current={task.options.mode === 'extract' ? task.input : [task.options.lon, task.options.lat].every(value => value?.trim()) ? `${task.options.lon},${task.options.lat}` : undefined}/>
   </div>;
 }

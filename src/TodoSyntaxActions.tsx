@@ -114,14 +114,14 @@ export default function TodoSyntaxActions({ active, model, editor, line, locked,
             options={[{ value: '共享', label: '文件共享' }, { value: '工具', label: '工作台栏目或桌面工具' }]} onChange={option => update({ option })} /></div>
           {fields.option === '共享' ? <>
             <button type="button" className="text-button" onClick={() => void loadShares()}>选择文件共享</button>
-            {shares && (shares.length ? <label className="pc-field">可引用的共享<select value={shares.some(item => item.id === fields.primary) ? fields.primary : ''} onChange={event => update({ primary: event.target.value })}>
-              <option value="">选择共享</option>{shares.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            {shares && (shares.length ? <label className="pc-field">可引用的共享<select value={shares.some(item => item.name === fields.primary) ? fields.primary : ''} onChange={event => update({ primary: event.target.value })}>
+              <option value="">选择共享</option>{shares.map(item => <option key={item.id} value={item.name}>{item.name}</option>)}
             </select></label> : <p>暂无可引用的共享。</p>)}
             <RelatedLink page="file-shares">查看文件共享</RelatedLink>
-          </> : <label className="pc-field">工作台栏目<select value={workspaceModules.some(item => item.id === fields.primary) ? fields.primary : ''} onChange={event => update({ primary: event.target.value })}>
-            <option value="">选择栏目</option>{workspaceModules.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </> : <label className="pc-field">工作台栏目<select value={workspaceModules.some(item => item.name === fields.primary) ? fields.primary : ''} onChange={event => update({ primary: event.target.value })}>
+            <option value="">选择栏目</option>{workspaceModules.map(item => <option key={item.id} value={item.name}>{item.name}</option>)}
           </select></label>}
-          {input('引用名称或 ID', fields.option === '共享' ? '例如 发布材料' : '例如 JSON 格式化')}
+          {input('引用名称', fields.option === '共享' ? '例如 发布材料' : '例如 JSON 格式化')}
         </>}
         {action === 'wait' && <label className="pc-field">等待对象<TextInput maxLength={240} list={peopleList} value={fields.primary} onChange={e => update({ primary: e.target.value })} /><datalist id={peopleList}>{[...new Set(tasks.map(({task}) => task.waiting?.person).filter(Boolean))].map(person => <option key={person} value={person} />)}</datalist></label>}
         {action === 'repeat' && <label className="pc-field">重复周期<select required value={fields.option} onChange={event => update({ option: event.target.value })}>

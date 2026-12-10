@@ -4,15 +4,17 @@ import { csv, type Opt } from './tabular';
 
 type Dialect = 'mysql' | 'postgresql' | 'oracle' | 'dm8' | 'kingbase' | 'sqlite';
 
-function splitStatements(sql: string): string[] {
+function splitStatements(sql: string, separator = ';'): string[] {
   const out: string[] = [];
   let cur = '';
   let quote = '';
+  let depth = 0;
   for (let i = 0; i < sql.length; i++) {
     const ch = sql[i];
     if (quote) {
       cur += ch;
-      if (ch === quote && sql[i - 1] !== '\\') quote = '';
+      if (ch === quote && sql[i + 1] === quote) cur += sql[++i];
+      else if (ch === quote && sql[i - 1] !== '\\') quote = '';
       continue;
     }
     if (ch === "'" || ch === '"' || ch === '`') {
@@ -24,9 +26,17 @@ function splitStatements(sql: string): string[] {
       const end = sql.indexOf('\n', i);
       if (end < 0) break;
       i = end;
+      cur += ' ';
       continue;
     }
-    if (ch === ';') {
+    if (ch === '/' && sql[i + 1] === '*') {
+      const end = sql.indexOf('*/', i + 2);
+      if (end < 0) break;
+      i = end + 1; cur += ' '; continue;
+    }
+    if (ch === '(') depth++;
+    if (ch === ')') depth = Math.max(0, depth - 1);
+    if (ch === separator && !depth) {
       if (cur.trim()) out.push(cur.trim());
       cur = '';
       continue;
@@ -65,7 +75,12 @@ export function ddlImpact(input: string, o: Opt): string {
   const rows: unknown[][] = [['序号', '目标对象', '变更动作', '风险等级', '锁表 / 兼容评估', '建议与回滚草案']];
   const rollbacks: string[] = [];
 
-  stmts.forEach((stmt, idx) => {
+  const alterHeader = /^(ALTER\s+TABLE\s+[\x60"[]?[\w.]+[\x60"\]]?)\s+([\s\S]+)$/i;
+  const clauses = stmts.flatMap((stmt, idx) => {
+    const command = alterHeader.exec(stmt);
+    return command ? splitStatements(command[2], ',').map(clause => ({ idx, stmt: command[1] + ' ' + clause })) : [{ idx, stmt }];
+  });
+  clauses.forEach(({ stmt, idx }) => {
     const oneLine = stmt.replace(/\s+/g, ' ').trim();
     const dropTbl = /^DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?[`"[]?([\w.]+)[`"\]]?/i.exec(oneLine);
     if (dropTbl) {
@@ -102,7 +117,7 @@ export function ddlImpact(input: string, o: Opt): string {
       const body = alter[2];
       const oldCols = oldTables.get(tbl.toLowerCase().split('.').at(-1)!);
 
-      const addCol = /ADD\s+(?:COLUMN\s+)?[`"[]?(\w+)[`"\]]?\s+([^,]+)/i.exec(body);
+      const addCol = /^ADD\s+(?!(?:INDEX|KEY|CONSTRAINT|UNIQUE|PRIMARY|FOREIGN|CHECK|FULLTEXT|SPATIAL)\b)(?:COLUMN\s+)?[`"[]?(\w+)[`"\]]?\s+(.+)$/i.exec(body);
       if (addCol) {
         const col = addCol[1];
         const def = addCol[2];
@@ -122,7 +137,7 @@ export function ddlImpact(input: string, o: Opt): string {
         return;
       }
 
-      const dropCol = /DROP\s+(?:COLUMN\s+)?[`"[]?(\w+)[`"\]]?/i.exec(body);
+      const dropCol = /^DROP\s+(?!(?:INDEX|KEY|CONSTRAINT|PRIMARY|FOREIGN|CHECK)\b)(?:COLUMN\s+)?[`"[]?(\w+)[`"\]]?/i.exec(body);
       if (dropCol) {
         const col = dropCol[1];
         const oldDef = oldCols?.get(col.toLowerCase());
@@ -131,7 +146,7 @@ export function ddlImpact(input: string, o: Opt): string {
         return;
       }
 
-      const modCol = /(?:MODIFY|ALTER)\s+(?:COLUMN\s+)?[`"[]?(\w+)[`"\]]?\s+(?:TYPE\s+)?(.+)$/i.exec(body);
+      const modCol = /^(?:MODIFY|ALTER)\s+(?:COLUMN\s+)?[`"[]?(\w+)[`"\]]?\s+(?:TYPE\s+)?(.+)$/i.exec(body);
       if (modCol) {
         const col = modCol[1];
         const newDef = modCol[2];
@@ -151,13 +166,18 @@ export function ddlImpact(input: string, o: Opt): string {
         return;
       }
 
-      const addIdx = /ADD\s+(?:UNIQUE\s+)?(?:INDEX|KEY)\s+[`"[]?(\w+)[`"\]]?/i.exec(body);
+      const addIdx = /^ADD\s+(?:(?:UNIQUE|FULLTEXT|SPATIAL)\s+)?(?:INDEX|KEY)\s+[`"[]?(\w+)[`"\]]?/i.exec(body);
       if (addIdx) {
         rows.push([idx + 1, `${tbl}.${addIdx[1]}`, 'ADD INDEX', '中（在线建索引）', '大表建索引会引起主从延迟与磁盘 IO 抖动，建议显式附加 ALGORITHM=INPLACE, LOCK=NONE。', `回滚：ALTER TABLE ${tbl} DROP INDEX ${addIdx[1]};`]);
         rollbacks.push(`ALTER TABLE ${tbl} DROP INDEX ${addIdx[1]};`);
         return;
       }
 
+      if (/^ADD\s+(?:CONSTRAINT|PRIMARY\s+KEY|UNIQUE|FOREIGN\s+KEY|CHECK)\b/i.test(body)) {
+        rows.push([idx + 1, tbl, 'ADD CONSTRAINT', '中至高', '添加约束可能扫描存量数据并持有表锁。请先在验证库检查数据和并发影响。', '请根据约束类型核对回滚语句。']);
+        rollbacks.push(`-- 人工核对约束回滚：${oneLine}`);
+        return;
+      }
       rows.push([idx + 1, tbl, 'ALTER TABLE', '中', `检测到表结构变更（${dialect.toUpperCase()}），请在影子库实测锁等待时间。`, `-- 请人工核对回滚：${oneLine.slice(0, 80)}`]);
       return;
     }
@@ -198,12 +218,23 @@ export function reproAnonymize(input: string, o: Opt): string {
       throw Error('映射字典不是有效的 JSON');
     }
     const entries = Object.entries(parsed).sort((a, b) => b[0].length - a[0].length);
-    let out = input;
-    for (const [alias, real] of entries) {
-      if (!alias) continue;
-      out = out.split(alias).join(real);
+    const restore = (value: string) => {
+      let out = value;
+      for (const [alias, real] of entries) {
+        if (!alias) continue;
+        out = out.split(alias).join(real);
+      }
+      return out;
+    };
+    if (/^\s*[\[{]/.test(input)) {
+      try {
+        const decoded = JSON.parse(input, (_key, val) => typeof val === 'string'
+          ? restore(val) : val);
+        return JSON.stringify(decoded, null, 2);
+      } catch { /* reports may contain non-JSON output */ }
     }
-    return out;
+    return restore(input);
+
   }
 
   const forward = new Map<string, string>();
@@ -224,6 +255,29 @@ export function reproAnonymize(input: string, o: Opt): string {
   };
 
   let out = input;
+
+  // Mask sensitive JSON fields before scanning the remaining text.
+  if (/^\s*[\[{]/.test(out)) {
+    try {
+      const parsed = JSON.parse(out);
+      const sensitiveKey = /(?:name|user|phone|mobile|tel|email|addr|address|company|org|corp|secret|token|password|key|account|card|order|merchant|customer|姓名|手机|地址|公司|商户|客户)/i;
+      const walk = (node: unknown, parentKey = ''): unknown => {
+        if (Array.isArray(node)) return node.map((item) => walk(item, parentKey));
+        if (node && typeof node === 'object') {
+          const next: Record<string, unknown> = Object.create(null);
+          for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+            next[k] = walk(v, k);
+          }
+          return next;
+        }
+        if (typeof node === 'string' && node.trim() && sensitiveKey.test(parentKey)) {
+          return mapToken('field', node, (i) => `${parentKey.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8) || 'val'}_${i}`);
+        }
+        return node;
+      };
+      out = JSON.stringify(walk(parsed), null, 2);
+    } catch { /* not strict JSON, keep text replacements */ }
+  }
 
   // 1. Emails (preserve domain structure)
   out = out.replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, (m) =>
@@ -249,34 +303,17 @@ export function reproAnonymize(input: string, o: Opt): string {
   // 5. SQL table identifiers after FROM / JOIN / INTO / UPDATE / TABLE
   const sqlKeywords = new Set(['select', 'where', 'set', 'values', 'inner', 'left', 'right', 'outer', 'on', 'as', 'and', 'or', 'null', 'dual', 'if', 'not', 'exists']);
   if (/\b(?:SELECT|INSERT|UPDATE|DELETE|CREATE\s+TABLE|ALTER\s+TABLE)\b/i.test(out)) {
-    out = out.replace(/\b(FROM|JOIN|INTO|UPDATE|TABLE)\s+([`"]?)([A-Za-z_][\w$]*)\2/gi, (full, kw, q, ident) => {
-      if (sqlKeywords.has(ident.toLowerCase())) return full;
-      const alias = mapToken('table', ident, (i) => `tbl_entity_${i}`);
-      return `${kw} ${q}${alias}${q}`;
+    const tables = new Map<string, string>();
+    const identifier = /'([^']|'')*'|--[^\r\n]*|\/\*[\s\S]*?\*\/|(\b(?:FROM|JOIN|INTO|UPDATE|TABLE)\s+)([`"]?)([A-Za-z_][\w$]*)\3/gi;
+    out = out.replace(identifier, (full, _literal, prefix, quote, name) => {
+      if (!name || sqlKeywords.has(name.toLowerCase())) return full;
+      const alias = mapToken('table', name, i => 'tbl_entity_' + i);
+      tables.set(name, alias);
+      return prefix + quote + alias + quote;
     });
-  }
+    out = out.replace(/'(?:[^']|'')*'|--[^\r\n]*|\/\*[\s\S]*?\*\/|(?<![\w$])([`"]?)([A-Za-z_][\w$]*)\1(?=\s*\.)/g,
+      (full, quote, name) => tables.has(name) ? quote + tables.get(name) + quote : full);
 
-  // 6. Sensitive JSON string values (keys containing name/phone/user/token/secret/company/addr/order)
-  if (/^\s*[\[{]/.test(out)) {
-    try {
-      const parsed = JSON.parse(out);
-      const sensitiveKey = /(?:name|user|phone|mobile|tel|email|addr|address|company|org|corp|secret|token|password|key|account|card|order|merchant|customer|姓名|手机|地址|公司|商户|客户)/i;
-      const walk = (node: unknown, parentKey = ''): unknown => {
-        if (Array.isArray(node)) return node.map((item) => walk(item, parentKey));
-        if (node && typeof node === 'object') {
-          const next: Record<string, unknown> = {};
-          for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
-            next[k] = walk(v, k);
-          }
-          return next;
-        }
-        if (typeof node === 'string' && node.trim() && sensitiveKey.test(parentKey)) {
-          return mapToken('field', node, (i) => `${parentKey.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8) || 'val'}_${i}`);
-        }
-        return node;
-      };
-      out = JSON.stringify(walk(parsed), null, 2);
-    } catch { /* not strict JSON, keep text replacements */ }
   }
 
   // 7. Custom extra terms (comma-separated in options.terms)
@@ -569,7 +606,7 @@ export function traceStitch(input: string, o: Opt): string {
   let currentService = 'service-default';
   const allSpans: SpanEvent[] = [];
   lines.forEach((line, idx) => {
-    const header = /^---\s*([^\s-]+(?:\s+[^\s-]+)*)\s*---$/.exec(line.trim());
+    const header = /^---\s+(\S.*)\s+---$/.exec(line.trim());
     if (header) { currentService = header[1].trim(); return; }
     const span = parseSpanLine(line, currentService, idx + 1);
     if (span) allSpans.push(span);
@@ -587,7 +624,7 @@ export function traceStitch(input: string, o: Opt): string {
   const startMs = Math.min(...spans.map((s) => s.tsMs));
   const endMs = Math.max(...spans.map((s) => s.tsMs + Math.max(1, s.durationMs)));
   const totalWindow = Math.max(1, endMs - startMs);
-  const skewThreshold = Math.max(0, Number(o.skewMs) || 5);
+  const skewThreshold = Math.max(0, Number(o.skewMs?.trim() || '5'));
 
   // Detect retries (same service + same op appearing >= 2 times)
   const opCount = new Map<string, number>();

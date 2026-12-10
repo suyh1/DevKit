@@ -6,10 +6,11 @@ import path from 'node:path';
 import { createJarManager, jarPaths, normalizeJar } from './jar-manager.mjs';
 import { createJarLogWriter } from './jar-log-writer.mjs';
 import { effectiveEnvironment, probeHealth, retryDecision } from './jar-policies.mjs';
-import { supervisorPath, supervisorRequest } from './jar-supervisor-client.mjs';
+import { clearSupervisorResult, supervisorPath, supervisorRequest, supervisorResultPath } from './jar-supervisor-client.mjs';
 import { inspectJava, protectSupervisorFile, detectJava, waitForLaunch } from './jar-process.mjs';
 import { StringDecoder } from 'node:string_decoder';
 import { createJarConsole } from './jar-console.mjs';
+import { atomicFile } from './atomic-file.mjs';
 
 const args = process.argv.slice(2);
 const option = name => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
@@ -26,12 +27,13 @@ if (!ownIdentity || ownIdentity.unknown) throw new Error('无法核实守护进�
 const endpoint = { pid: process.pid, port: 0, token, id, created: ownIdentity.created, birthId: ownIdentity.birthId };
 // Reserve before creating the shadow manager, so two launches cannot control one JAR.
 await writeFile(endpointFile, JSON.stringify(endpoint), { flag: 'wx', mode: 0o600 });
-let manager, writer, server, monitor, pruneTimer, retryTimer, currentChild, currentDrain, startPromise, operation = Promise.resolve();
+let manager, writer, server, monitor, pruneTimer, retryTimer, retireTimer, currentChild, currentDrain, startPromise, operation = Promise.resolve();
 let desired = true, terminating = false, attempts = 0, startedAt = 0, lastExit, retryAt, phase = 'starting', lastError = '', logError = '';
 let health = { state: item.health?.type === 'none' ? 'disabled' : 'starting', detail: '等待启动' }, failures = 0, nextHealth = 0, probing = false;
 const paths = jarPaths(item);
 const consoleIO = createJarConsole();
-function info() { return { id, supervision: { active: true, state: phase, attempts, nextRetryAt: retryAt ? new Date(retryAt).toISOString() : undefined, lastError, logError, profile: item.profile || '', pid: process.pid }, health }; }
+const terminal = () => phase === 'exited' || phase === 'exhausted';
+function info() { return { id, supervision: { active: !terminal(), state: phase, attempts, nextRetryAt: retryAt ? new Date(retryAt).toISOString() : undefined, lastError, logError, profile: item.profile || '', pid: process.pid }, health }; }
 function serialize(action) { const result = operation.then(action); operation = result.catch(() => {}); return result; }
 function cancelRetry() { clearTimeout(retryTimer); retryTimer = undefined; retryAt = undefined; }
 function schedule(exit) {
@@ -40,11 +42,23 @@ function schedule(exit) {
   const decision = retryDecision(item.restart, attempts, exit, startedAt);
   attempts = decision.attempts; phase = decision.state; retryAt = decision.nextRetryAt;
   health = { state: item.health.type === 'none' ? 'disabled' : 'stopped', detail: '服务进程未运行' };
+  if (terminal()) {
+    retireTimer = setTimeout(() => { void serialize(async () => {
+      if (!terminal() || terminating) return;
+      const [status] = await manager.request('statuses');
+      if (!['stopped', 'exited'].includes(status?.state)) {
+        phase = 'blocked'; desired = false; lastError = status?.detail || '请确认服务进程已经退出。';
+        return;
+      }
+      await atomicFile(supervisorResultPath(item), JSON.stringify(info()));
+      await closeAfterStop();
+    }).catch(error => { lastError = error.message; }); }, item.logMode === 'console' ? 60_000 : 5000);
+  }
   if (phase === 'backoff') retryTimer = setTimeout(() => { retryTimer = undefined; retryAt = undefined; void serialize(() => attemptStart(false)).catch(error => { lastError = error.message; }); }, Math.max(0, retryAt - Date.now()));
 }
 async function attemptStart(manual) {
   if (startPromise) return startPromise;
-  if (manual) { desired = true; attempts = 0; cancelRetry(); }
+  if (manual) { desired = true; attempts = 0; cancelRetry(); clearTimeout(retireTimer); }
   const previous = (await manager.request('statuses'))[0];
   if (previous?.state === 'running') {
     if (currentChild?.pid === previous.pid) return { output: '服务已在运行。', ...info() };
@@ -70,7 +84,7 @@ async function attemptStart(manual) {
   return startPromise;
 }
 async function closeAfterStop() {
-  terminating = true; cancelRetry(); clearInterval(monitor); clearInterval(pruneTimer);
+  terminating = true; cancelRetry(); clearTimeout(retireTimer); clearInterval(monitor); clearInterval(pruneTimer);
   if (currentDrain) {
     let timer;
     try { await Promise.race([currentDrain, new Promise(resolve => { timer = setTimeout(resolve, 5000); })]); } finally { clearTimeout(timer); }
@@ -107,6 +121,13 @@ async function handle(command, payload = {}) {
     if (phase === 'running' || phase === 'backoff') return { output: phase === 'running' ? '服务已启动，独立守护已启用。' : `启动失败，等待第 ${attempts} 次重试。`, ...info() };
     throw new Error(lastError || '服务未能启动。');
   }
+  if (command === 'retire') {
+    if (!terminal()) throw new Error('服务状态已变化，请刷新后重试。');
+    const current = (await manager.request('statuses'))[0];
+    if (!['stopped', 'exited'].includes(current?.state)) throw new Error('请先确认服务进程已经退出。');
+    await closeAfterStop();
+    return { id };
+  }
   if (command === 'health-check') { await checkHealth(true); return info(); }
   if (command === 'start') return attemptStart(true);
   if (command === 'stop' || command === 'force-stop' || command === 'restart') {
@@ -116,7 +137,7 @@ async function handle(command, payload = {}) {
       phase = 'stopped';
       if (command === 'restart') return attemptStart(true);
       // Remove endpoint before replying, so subsequent edits cannot use an obsolete worker.
-      await closeAfterStop(); return { ...result, id, supervision: { active: false, state: 'stopped', attempts }, health: { state: 'stopped', detail: '进程已停止' } };
+      await clearSupervisorResult(item); await closeAfterStop(); return { ...result, id, supervision: { active: false, state: 'stopped', attempts }, health: { state: 'stopped', detail: '进程已停止' } };
     } catch (error) { phase = 'blocked'; lastError = error.message; throw error; }
   }
   throw new Error('未知守护命令。');
@@ -156,7 +177,13 @@ try {
         const decoder = new StringDecoder('utf8');
         stream.on('data', chunk => {
           if (item.logMode === 'console') consoleIO.append(decoder.write(chunk));
-          else { stream.pause(); writer.write(chunk).then(() => stream.resume(), error => { logError = error.message; }); }
+          else {
+            stream.pause();
+            void writer.write(chunk).then(
+              () => { logError = ''; },
+              error => { logError = error.message; },
+            ).finally(() => stream.resume());
+          }
         });
         stream.on('end', () => { if (item.logMode === 'console') consoleIO.append(decoder.end()); });
       }
@@ -183,6 +210,7 @@ try {
   });
   server.requestTimeout = 5000; server.headersTimeout = 5000;
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+  await clearSupervisorResult(item);
   await writeFile(endpointFile, JSON.stringify({ ...endpoint, port: server.address().port }), { mode: 0o600 });
   monitor = setInterval(() => {
     if (phase === 'running' && lastExit && desired) { void serialize(async () => { if (phase === 'running' && lastExit && desired) schedule(lastExit); }); return; }

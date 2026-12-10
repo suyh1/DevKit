@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { mkdtemp, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import test from 'node:test';
 import { saveConfigArchive, configRestoreDirectory } from './config-archive.mjs';
@@ -66,7 +69,13 @@ test('resumes after an interruption while replacing files', async t => {
   await mkdir(path.join(pending, 'installing'));
   await rename(path.join(pending, 'configs', 'second.txt'), path.join(destination, 'second.txt'));
   await assert.rejects(cancelConfigRestore(destination), /恢复已经开始/);
-  assert.equal((await applyConfigRestore(destination)).backup, prepared.backup);
+  const { stdout } = await promisify(execFile)(process.execPath, [fileURLToPath(new URL('./start.mjs', import.meta.url)), '--restore-configs', zip], {
+    env: { ...process.env, DEVKIT_PROJECT_DATA: destination },
+    timeout: 15000,
+  });
+  assert.match(stdout, /继续恢复 DevKit-configs\.zip/);
+  assert.match(stdout, /已恢复 DevKit-configs\.zip/);
+  assert.equal(await pendingConfigRestore(destination), undefined);
   assert.equal(await readFile(path.join(destination, 'second.txt'), 'utf8'), 'second');
   assert.equal(await readFile(path.join(prepared.backup, 'original.txt'), 'utf8'), 'original');
 });

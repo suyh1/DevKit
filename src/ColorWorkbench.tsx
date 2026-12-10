@@ -48,7 +48,7 @@ export default function ColorWorkbench({ mode, primary, onPrimary: setPrimary, f
   const [secondary, setSecondary] = useState('#FFFFFF');
   const [message, setMessage] = useState('');
   const [harmony, setHarmony] = useState('analogous'), [exportFormat, setExportFormat] = useState('css');
-  const [gradientType, setGradientType] = useState('linear'), [angle, setAngle] = useState(135), [extraStops, setExtraStops] = useState<{ id: string; value: string; position: number }[]>([]);
+  const [gradientType, setGradientType] = useState('linear'), [angle, setAngle] = useState(135), [extraStops, setExtraStops] = useState<{ id: string; value: string; position: number; positionDraft?: string }[]>([]);
   const [dragging, setDragging] = useState(false);
   const [amount, setAmount] = useState(50), [space, setSpace] = useState('srgb');
   const [imageInfo, setImageInfo] = useState<{ name: string; width: number; height: number } | null>(null);
@@ -177,10 +177,19 @@ export default function ColorWorkbench({ mode, primary, onPrimary: setPrimary, f
         {mode === 'color-gradient' && gradient && <div className="gradient-stop-sample" style={{background:gradient}} aria-label="当前渐变预览" />}
         {mode === 'color-gradient' && <><div className="choice-field color-select"><span>渐变类型</span><SegmentedControl label="渐变类型" value={gradientType}
           options={[{ value: 'linear', label: '线性渐变' }, { value: 'radial', label: '径向渐变' }]} onChange={setGradientType} /></div><label className="color-range">方向 <strong>{angle}°</strong><input aria-label="渐变角度" type="range" min="0" max="360" value={angle} disabled={gradientType === 'radial'} onChange={event => setAngle(Number(event.target.value))} /></label><div ref={stopList} className="color-stop-list">{extraStops.map((stop, index) => <div className="color-extra-stop" key={stop.id} data-motion-key={stop.id}><ColorField label={`中间色 ${index + 1}`} value={stop.value} onChange={next => setExtraStops(old => old.map(item => item.id === stop.id ? { ...item, value: next } : item))} /><label className="color-stop-position">位置 %
-            <input type="number" aria-label={`中间色 ${index + 1} 的位置`} value={stop.position}
+            <input type="number" aria-label={`中间色 ${index + 1} 的位置`} value={stop.positionDraft ?? stop.position}
               min={extraStops[index - 1]?.position ?? 0} max={extraStops[index + 1]?.position ?? 100}
-              onChange={e => { const value = e.target.valueAsNumber; if (Number.isFinite(value)) setExtraStops(old => old.map((item, i) => i === index
-                ? { ...item, position: Math.max(old[i - 1]?.position ?? 0, Math.min(old[i + 1]?.position ?? 100, value)) } : item)); }} /></label>
+              onChange={event => {
+                const positionDraft = event.target.value;
+                setExtraStops(old => old.map(item => item.id === stop.id ? { ...item, positionDraft } : item));
+              }}
+              onBlur={event => {
+                const value = event.target.valueAsNumber;
+                setExtraStops(old => old.map((item, i) => item.id === stop.id ? {
+                  ...item, positionDraft: undefined, position: Number.isFinite(value)
+                    ? Math.max(old[i - 1]?.position ?? 0, Math.min(old[i + 1]?.position ?? 100, value)) : item.position,
+                } : item));
+              }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></label>
             <button className="icon-button" aria-label={`删除中间色 ${index + 1}`} onClick={() => setExtraStops(old => old.filter(item => item.id !== stop.id))}><Minus size={16} /></button></div>)}</div><button className="color-secondary-button" disabled={extraStops.length >= 3} onClick={() => setExtraStops(old => [...old, { id: crypto.randomUUID(), value: randomColor(), position: Math.round(((old.at(-1)?.position ?? 0) + 100) / 2) }])}><Plus size={14} />添加色标（最多 5 个）</button></>}
         {mode === 'color-mix' && <><label className="color-range">终点颜色占比 <strong>{amount}%</strong><input aria-label="混色比例" type="range" min="0" max="100" value={amount} onChange={event => setAmount(Number(event.target.value))} /></label><div className="choice-field color-select"><span>混合空间</span><SegmentedControl label="混合空间" value={space}
           options={[{ value: 'srgb', label: 'sRGB 通道混合' }, { value: 'linear', label: '线性光混合' }]} onChange={setSpace} /></div><p className="color-note">按透明度预乘后混合；线性光模式先校正 sRGB 伽马。</p></>}

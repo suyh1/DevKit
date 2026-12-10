@@ -1,6 +1,6 @@
 import { useConfirmation } from './Confirmation';
 import { useDirectoryDetail } from './useDirectoryDetail';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Copy, Play, Plus, RefreshCw, Search, TerminalSquare, Trash2 } from 'lucide-react';
 import { MotionButton } from './Motion';
 import { OpsEditor, EditorInput, EditorTextArea } from './OpsEditor';
@@ -26,11 +26,13 @@ export default function RunbooksWorkspace({ active, canEdit = true, canRun = tru
   const [selectedId, setSelectedId] = useState('');
   const [filter, setFilter] = useState('');
   const [values, setValues] = useState<Record<string, string>>({});
-  const [execResult, setExecResult] = useState<{ exitCode: number; durationMs: number; output: string } | null>(null);
+  const [execResult, setExecResult] = useState<{ exitCode: number; durationMs: number; output: string; cancelled?: boolean } | null>(null);
   const [editing, setEditing] = useState<Runbook | null>(null);
   const [loading, setLoading] = useState(true);
   const confirm = useConfirmation();
   const [busy, setBusy] = useState(false);
+  const [runId, setRunId] = useState('');
+  const [stopping, setStopping] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -54,11 +56,6 @@ export default function RunbooksWorkspace({ active, canEdit = true, canRun = tru
     setExecResult(null);
   }, [current]);
 
-  const rendered = useMemo(() => {
-    if (!current) return '';
-    return current.template.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_, k) => values[k] ?? '');
-  }, [current, values]);
-
   const missing = current?.params.filter(p => p.required && !values[p.name]?.trim()) ?? [];
   const visible = items.filter((i) => `${i.name} ${i.category} ${i.description}`.toLowerCase().includes(filter.trim().toLowerCase()));
 
@@ -81,20 +78,27 @@ export default function RunbooksWorkspace({ active, canEdit = true, canRun = tru
     if (current.risk === 'high') {
       const ok = await confirm({
         title: `确认执行高风险运维脚本「${current.name}」？`,
-        detail: `即将在主机执行：\n${rendered.slice(0, 260)}${rendered.length > 260 ? '…' : ''}`,
+        detail: `将在主机上用当前填写的参数执行「${current.name}」。`,
         confirm: '确认执行',
         cancel: '取消',
         context: '运维脚本库与参数化手册',
       });
       if (!ok) return;
     }
-    setBusy(true); setError(''); setNotice('');
+    const runId = crypto.randomUUID();
+    setRunId(runId); setBusy(true); setError(''); setNotice('');
     try {
-      const res = await opsRequest<{ exitCode: number; durationMs: number; output: string }>('runbooks', 'run', { id: current.id, values });
+      const res = await opsRequest<{ exitCode: number; durationMs: number; output: string; cancelled?: boolean }>('runbooks', 'run', { id: current.id, values, runId });
       setExecResult(res);
-      setNotice(`执行结束（exit ${res.exitCode}，耗时 ${res.durationMs} ms）`);
+      setNotice(res.cancelled ? '执行已停止。' : `执行结束（退出码 ${res.exitCode}，耗时 ${res.durationMs} ms）`);
     } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setRunId(''); setStopping(false); }
+  }
+
+  async function stopRun() {
+    setStopping(true); setError('');
+    try { await opsRequest('runbooks', 'cancel-run', { runId }); }
+    catch (failure) { setError((failure as Error).message); setStopping(false); }
   }
 
   const riskBadge = (risk: Runbook['risk']) => ({ low: { label: '低风险', tone: 'ok' }, medium: { label: '中风险', tone: 'warn' }, high: { label: '高风险', tone: 'danger' } }[risk]);
@@ -180,13 +184,14 @@ export default function RunbooksWorkspace({ active, canEdit = true, canRun = tru
               )}
 
               <div className="ops-toolbar">
-                <strong>生成的最终命令</strong>{missing.length > 0 && <small>待填参数：{missing.map(p => p.label || p.name).join('、')}</small>}
+                <strong>脚本模板</strong>{missing.length > 0 && <small>待填参数：{missing.map(p => p.label || p.name).join('、')}</small>}
                 <div className="ops-row-actions">
-                  <MotionButton className="secondary-button" variant="copy" onClick={() => void copyText(rendered).then(() => setNotice('最终命令已复制。')).catch(e => setError((e as Error).message))}><Copy size={14} />复制命令</MotionButton>
-                  {canRun && <MotionButton className="run-button" busy={busy} disabled={missing.length > 0} onClick={() => void runOnHost()}><Play size={14} />在共享主机执行</MotionButton>}
+                  <MotionButton className="secondary-button" variant="copy" onClick={() => void copyText(current.template).then(() => setNotice('脚本模板已复制。')).catch(e => setError((e as Error).message))}><Copy size={14} />复制模板</MotionButton>
+                  {canRun && <MotionButton className="run-button" busy={busy} disabled={missing.length > 0} onClick={() => void runOnHost()}><Play size={14} />在主机执行</MotionButton>}
+                  {runId && <button className="secondary-button" disabled={stopping} onClick={() => void stopRun()}>{stopping ? '正在停止…' : '停止执行'}</button>}
                 </div>
               </div>
-              <pre className="ops-pre">{rendered}</pre>
+              <pre className="ops-pre">{current.template}</pre>
 
               {execResult && (
                 <div className="ops-card" style={{ background: 'var(--soft)' }}>
@@ -217,6 +222,18 @@ export default function RunbooksWorkspace({ active, canEdit = true, canRun = tru
             </label>
             <label className="ops-field">用途说明<input value={editing.description} onChange={(e) => setEditing({ ...editing, description: e.target.value })} /></label>
             <EditorTextArea label="命令/脚本模板（使用 {{变量名}} 自动生成参数输入框）" full name="template" required data-required="请填写命令或脚本模板。" style={{ minHeight: 160 }} value={editing.template} onChange={(e) => setEditing({ ...editing, template: e.target.value })} />
+            {extractTemplateParams(editing.template).map(name => {
+              const parameter = editing.params.find(item => item.name === name) ?? { name, label: name, defaultValue: '', required: true };
+              const patch = (change: Partial<RunbookParam>) => setEditing({ ...editing, params: [
+                ...editing.params.filter(item => item.name !== name), { ...parameter, ...change },
+              ] });
+              return <fieldset key={name} className="ops-field full">
+                <legend>{name}</legend>
+                <label>显示名称<input value={parameter.label} onChange={event => patch({ label: event.target.value })} /></label>
+                <label>默认值<input value={parameter.defaultValue} onChange={event => patch({ defaultValue: event.target.value })} /></label>
+                <label><input type="checkbox" checked={parameter.required} onChange={event => patch({ required: event.target.checked })} />必填</label>
+              </fieldset>;
+            })}
           </div>
         </OpsEditor>
       )}

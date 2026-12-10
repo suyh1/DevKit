@@ -81,6 +81,38 @@ test('an interrupted deploy starts recovery when reopened and never reapplies th
   assert.deepEqual(f.events,[['add','forward'],['add','route'],['undo','route'],['undo','forward']]);
 });
 
+test('local gateway steps use one elevation and preserve items that were already present', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'gateway-batch-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const calls = [], file = join(folder, 'record.json');
+  const manager = await createGatewayDeployment(file, { hostRequest: async () => [profile] }, {
+    interfaces: () => ({ lan: [{ address: '192.0.2.42' }] }),
+    plan: async () => ({ mode: 'direct', steps: [
+      ...steps, { role: 'B', kind: 'route', cidr: '198.18.0.0/16' },
+    ] }),
+    command: (_platform, op, action) => action + ' ' + op.kind + ' ' + (op.cidr || op.ip),
+    connect: async (_lan, id) => ({
+      platform: 'linux', batchLocal: !id, close() {},
+      async run(script, options) {
+        if (id) return 'present';
+        calls.push({ script, options });
+        if (script.includes('DEVKIT_ADDED')) return 'DEVKIT_ADDED 1';
+        return '';
+      },
+    }),
+  });
+  const { id } = manager.start(input);
+  assert.equal((await manager.settled()).phase, 'active');
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].options.privileged);
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')).pending.map(item => item.cidr), ['198.18.0.0/16']);
+  manager.cancel(id);
+  assert.equal((await manager.settled()).phase, 'restored');
+  assert.equal(calls.length, 2);
+  assert.match(calls[1].script, /undo route 198\.18\.0\.0\/16/);
+  assert.doesNotMatch(calls[1].script, /undo route 198\.51\.100/);
+});
+
 test('tunnel plan opens A firewall before starting B tunnel on Linux and Windows, and validates port upfront', async t => {
   const f = await fixture(t);
   assert.throws(() => f.manager.start({ ...input, port: 0 }), /UDP 端口/);

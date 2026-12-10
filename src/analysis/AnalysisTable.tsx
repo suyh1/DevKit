@@ -7,9 +7,12 @@ import { indexByKeys, selectField, table } from './tabular';
 import { parseCsv } from '../practical';
 
 export default function AnalysisTable({ text, tool, reconcile }: { text: string; tool?: string; reconcile?: { left: string; right: string } }) {
-  const records = useMemo(() => parseCsv(text, ',', true, Number.MAX_SAFE_INTEGER), [text]);
+  const records = useMemo(() => {
+    try { return parseCsv(text, ',', true, Number.MAX_SAFE_INTEGER); }
+    catch { return null; }
+  }, [text]);
   const comparison = useMemo(() => {
-    if (!reconcile) return null;
+    if (!reconcile || !records?.length) return null;
     const [header, ...rows] = records;
     const keys = header.slice(1, -3);
     const sources = [reconcile.left, reconcile.right].map(input => {
@@ -34,6 +37,7 @@ export default function AnalysisTable({ text, tool, reconcile }: { text: string;
     }
     return { records: [['组合业务键', '状态', ...header.slice(-3)], ...presentation], details };
   }, [records, reconcile?.left, reconcile?.right]);
+  if (!records) return <><p role="status">无法显示表格预览，以下为原始结果。</p><pre>{text}</pre></>;
   if (tool === 'spring-config' || tool === 'source-map') {
     const config = tool === 'spring-config';
     const mainColumns = config ? [0, 1, 2, 6] : [0, 1, 2, 3, 4, 5];

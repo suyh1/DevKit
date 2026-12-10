@@ -18,6 +18,12 @@ export function checkName(name) {
   return name;
 }
 
+function sourceName(name) {
+  if (typeof name !== 'string' || !name || name === '.' || name === '..' || /[\\/\x00-\x1f]/.test(name))
+    throw new Error('来源名称无效。');
+  return name;
+}
+
 export function remoteDirectory(value, platform) {
   const dir = platform === 'win32' ? value.replaceAll('\\', '/').replace(/^([a-z]:\/)/i, '/$1') : value;
   if (!dir.startsWith('/') || dir.split('/').includes('..') || /[\x00-\x1f]/.test(dir))
@@ -172,7 +178,7 @@ export function archiveRule(value) {
     saveOutput: value.saveOutput === true,
     excludes: value.excludes.map(({ name, scope }) => {
       if (!['first', 'any'].includes(scope)) throw new Error('排除深度无效。');
-      return { name: checkName(name), scope };
+      return { name: sourceName(name), scope };
     }),
   };
 }

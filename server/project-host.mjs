@@ -325,13 +325,14 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             const owner = session.visitor ? 'visitor:' + session.visitor : 'session:' + createHash('sha256').update(token).digest('hex');
             const presetOwner = !session.visitor && /^[a-f0-9-]{36}$/.test(input.presetDevice) ? 'device:' + createHash('sha256').update(input.presetDevice).digest('hex') : owner;
             const ctx = {...access, owner, presetOwner, named:!!session.visitor, localOnly:input.scope === 'local', signal:session.abort.signal, authorize:ensureCurrentSession};
+            try {
             if (action === 'download') {
               const file = await manager.download(input, ctx);
               try {
                 ensureCurrentSession();
                 response.setHeader('Content-Type','application/octet-stream');
                 response.setHeader('Content-Length', String(file.size));
-                response.setHeader('Content-Disposition',"attachment; filename*=UTF-8''" + encodeURIComponent(file.name));
+                response.setHeader('Content-Disposition',"attachment; filename*=UTF-8''" + encodeURIComponent(file.name).replace(/['()*]/g, char => '%' + char.charCodeAt(0).toString(16).toUpperCase()));
                 await pipeline(file.stream, response, {signal:ctx.signal});
               } finally {file.stream.destroy();}
               audit.record(session.visitor,'project-archive.download','ok');
@@ -341,6 +342,19 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             ensureCurrentSession();
             if (['start','cancel','retry-output','create-preset','save-preset','delete-preset'].includes(action)) audit.record(session.visitor,'project-archive.' + action,'ok');
             return json(200,result);
+            } catch (error) {
+              if (response.destroyed) return;
+              if (response.headersSent) { response.destroy(); return; }
+              response.removeHeader('Content-Length');
+              response.removeHeader('Content-Disposition');
+              response.removeHeader('Content-Type');
+              const status = Number.isInteger(error.status) ? error.status : 500;
+              const detail = status === 403 ? '当前访客缺少打包操作权限。'
+                : status === 404 ? '找不到授权目录、规则或成品，请刷新后重试。'
+                : status === 409 ? '打包数据已变化，请刷新后重试。'
+                : '打包操作未完成，请检查所选项目、排除规则和成品状态。';
+              return json(status, { error: detail });
+            }
           }
           if (url.pathname.startsWith('/api/file-shares/')) {
             if (!services['file-shares'].enabled) return json(404, { error: '未开放本机文件共享。' });
@@ -422,45 +436,59 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             if (request.method !== 'POST') return json(405, { error: '需要 POST 请求。' });
             const payload = await body();
             ensureCurrentSession();
-            let result;
-            if (module === 'db-workbench') {
-              const mgr = managers.dbWorkbench?.();
-              if (!mgr) return json(503, { error: '数据库工作台暂不可用。' });
-              result = await mgr.request(action, payload, access);
-            } else if (module === 'containers') {
-              const mgr = managers.containers?.();
-              if (!mgr) return json(503, { error: '容器管理暂不可用。' });
-              result = await mgr.request(action, payload, access);
-            } else if (module === 'cron-jobs') {
-              const mgr = managers.cronJobs?.();
-              if (!mgr) return json(503, { error: '定时任务调度中心暂不可用。' });
-              result = await mgr.request(action, payload, access);
-            } else if (module === 'traffic-proxy') {
-              const mgr = managers.trafficProxy?.();
-              if (!mgr) return json(503, { error: 'HTTP 代理与故障注入暂不可用。' });
-              result = await mgr.request(action, payload, access, session.visitor || '共享访客');
-            } else if (module === 'incident-blackbox') {
-              const mgr = managers.incidentBlackbox?.();
-              if (!mgr) return json(503, { error: '故障快照与复盘暂不可用。' });
-              result = await mgr.request(action, payload, access, session.visitor || '共享访客');
-            } else if (module === 'protocol-lab') {
-              const mgr = managers.protocolLab?.();
-              if (!mgr) return json(503, { error: '网络与串口协议调试暂不可用。' });
-              result = await mgr.request(action, payload, access);
-            } else if (module === 'fleet-radar') {
-              const mgr = managers.fleetRadar?.();
-              if (!mgr) return json(503, { error: '多机环境基线比对暂不可用。' });
-              result = await mgr.request(action, payload, access);
-            } else {
-              const hub = managers.opsHub?.();
-              if (!hub) return json(503, { error: '运维协作工作台暂不可用。' });
-              result = await hub.request(module, action, payload, { actor: session.visitor || '共享访客', access });
+            try {
+              const requireTargetEdit = (target, label) => {
+                ensureCurrentSession();
+                if (!services[target]?.enabled || !services[target].edit)
+                  throw Object.assign(new Error(`需要${label}编辑权限。`), { status: 403 });
+              };
+              let result, recorded = false;
+              if (module === 'db-workbench') {
+                const mgr = managers.dbWorkbench?.();
+                if (!mgr) return json(503, { error: '数据库工作台暂不可用。' });
+                result = await mgr.request(action, payload, access);
+              } else if (module === 'containers') {
+                const mgr = managers.containers?.();
+                if (!mgr) return json(503, { error: '容器管理暂不可用。' });
+                result = await mgr.request(action, payload, access);
+              } else if (module === 'cron-jobs') {
+                const mgr = managers.cronJobs?.();
+                if (!mgr) return json(503, { error: '定时任务调度中心暂不可用。' });
+                result = await mgr.request(action, payload, access);
+              } else if (module === 'traffic-proxy') {
+                const mgr = managers.trafficProxy?.();
+                if (!mgr) return json(503, { error: 'HTTP 代理与故障注入暂不可用。' });
+                const authorize = () => requireTargetEdit('mock', '接口模拟服务');
+                if (action === 'save-to-mock') authorize();
+                result = await mgr.request(action, payload, { ...access, authorize }, session.visitor || '共享访客');
+              } else if (module === 'incident-blackbox') {
+                const mgr = managers.incidentBlackbox?.();
+                if (!mgr) return json(503, { error: '故障快照与复盘暂不可用。' });
+                const authorize = () => requireTargetEdit('knowledge', '团队知识库');
+                if (action === 'save-to-knowledge') authorize();
+                result = await mgr.request(action, payload, { ...access, sources: services, authorize }, session.visitor || '共享访客');
+              } else if (module === 'protocol-lab') {
+                const mgr = managers.protocolLab?.();
+                if (!mgr) return json(503, { error: '网络与串口协议调试暂不可用。' });
+                result = await mgr.request(action, payload, access);
+              } else if (module === 'fleet-radar') {
+                const mgr = managers.fleetRadar?.();
+                if (!mgr) return json(503, { error: '多机环境基线比对暂不可用。' });
+                result = await mgr.request(action, payload, { ...access, allowSsh: services['lan-hosts'].enabled && services['lan-hosts'].diagnose });
+              } else {
+                const hub = managers.opsHub?.();
+                if (!hub) return json(503, { error: '运维协作工作台暂不可用。' });
+                result = await hub.request(module, action, payload, { actor: session.visitor || '共享访客', session: token, access, audit: { record(...args) { recorded = true; return audit.record(...args); } } });
+              }
+              ensureCurrentSession();
+              if (!recorded && !['get', 'preview', 'snippet', 'read-compose', 'logs', 'schema', 'table-details', 'redis-get', 'detail', 'capture-detail', 'frames', 'list-serial-ports', 'export-har', 'export-markdown', 'export-bundle', 'export-report', 'export-baseline', 'revisions'].includes(action)) {
+                audit.record(session.visitor, `${module}.${action}`, 'ok');
+              }
+              return json(200, result ?? null);
+            } catch (error) {
+              if (error.status === 403) audit.record(session.visitor, module + '.' + action, 'denied');
+              throw error;
             }
-            ensureCurrentSession();
-            if (!['get', 'preview', 'snippet', 'read-compose', 'logs', 'schema', 'redis-get', 'detail', 'capture-detail', 'frames', 'list-serial-ports', 'export-har', 'export-markdown', 'export-bundle', 'export-report', 'export-baseline', 'revisions'].includes(action)) {
-              audit.record(session.visitor, `${module}.${action}`, 'ok');
-            }
-            return json(200, result ?? null);
           }
           const workspaceRoute = /^\/api\/(nginx|http|jar|monitor|logs|lan-hosts)\/([a-z-]+)$/.exec(url.pathname);
           if (workspaceRoute) {

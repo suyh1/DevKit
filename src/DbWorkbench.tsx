@@ -10,6 +10,9 @@ import { OpsEditor, EditorInput, EditorAction } from './OpsEditor';
 import Skeleton from './Skeleton';
 import { copyText } from './motion-primitives';
 import { isOpsDesktop, opsRequest } from './ops-api';
+import { saveText } from './files';
+import { csv } from './analysis/tabular';
+import { useInputSeed, type InputSeed } from './useInputSeed';
 import './ops-workspaces.css';
 
 type Connection = {
@@ -18,16 +21,16 @@ type Connection = {
   db: number; tls: boolean; project: string; readOnly: boolean; hasPassword: boolean; updatedAt: string;
 };
 type SavedQuery = { id: string; title: string; connectionId: string; sql: string; updatedAt: string };
-type SchemaResult = { engine: string; dbsize?: number; keys?: { key: string; type: string; ttl: number }[]; tables?: { name: string; type: string; sql?: string }[] };
+type SchemaResult = { engine: string; dbsize?: number; cursor?: string; keys?: { key: string; type: string; ttl: number }[]; tables?: { name: string; type: string; sql?: string; schema?: string; table?: string }[] };
 type QueryResult = { elapsedMs: number; columns: string[]; rows: string[][]; total?: number; truncated?: boolean };
 
 const emptyDraft = {
   id: '', name: '', engine: 'sqlite' as Connection['engine'], host: '127.0.0.1', port: 6379,
-  username: '', password: '', database: '', filePath: '', db: 0, tls: false, project: '', readOnly: true,
+  username: '', password: '', clearPassword: false, database: '', filePath: '', db: 0, tls: false, project: '', readOnly: true,
 };
 
-export default function DbWorkbench({ active, canEdit = true, canQuery = true, canWrite = true }: {
-  active: boolean; canEdit?: boolean; canQuery?: boolean; canWrite?: boolean;
+export default function DbWorkbench({ active, seed, canEdit = true, canQuery = true, canWrite = true }: {
+  active: boolean; seed?: InputSeed; canEdit?: boolean; canQuery?: boolean; canWrite?: boolean;
 }) {
   const [connections, setConnections] = useState<Connection[]>([]);
   const [savedQueries, setSavedQueries] = useState<SavedQuery[]>([]);
@@ -42,6 +45,8 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
 
   const [pattern, setPattern] = useState('*');
   const [schema, setSchema] = useState<SchemaResult | null>(null);
+  const [tableDetails, setTableDetails] = useState<{ title: string; columns: string[][]; indexes: string[][] } | null>(null);
+  const [tableSearch, setTableSearch] = useState('');
   const [redisItem, setRedisItem] = useState<{ key: string; type: string; ttl: number; value: unknown } | null>(null);
 
   const [keyError, setKeyError] = useState<{ key:string; message:string } | null>(null);
@@ -54,6 +59,7 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
   }, [redisItem, keyError]);
 
   const [sql, setSql] = useState('SELECT name, type FROM sqlite_master LIMIT 50;');
+  const pendingSql = useRef('');
   const [queryResult, setQueryResult] = useState<QueryResult | null>(null);
   const [page, setPage] = useState(1);
 
@@ -70,7 +76,7 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
     selected.current = connection;
     setSelectedId(connection?.id || '');
     setReading(false);
-    setSchema(null);
+    setSchema(null); setTableDetails(null);
     setRedisItem(null); setKeyError(null);
     setQueryResult(null);
     setPage(1);
@@ -78,8 +84,10 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
     setSaveTitle('');
     setError('');
     setNotice('');
-    setSql(query ?? (connection?.engine === 'redis' ? 'INFO server' : 'SELECT 1;'));
-    if (query !== undefined) setTab('query');
+    const incoming = query ?? (pendingSql.current || undefined);
+    setSql(incoming ?? (connection?.engine === 'redis' ? 'INFO server' : 'SELECT 1;'));
+    if (connection) pendingSql.current = '';
+    if (incoming !== undefined) setTab('query');
   }, []);
   const load = useCallback(async () => {
     const version = ++listVersion.current;
@@ -100,6 +108,23 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
     if (active) void load();
     else { ++readVersion.current; setReading(false); setRedisItem(null); }
   }, [active, load]);
+  useInputSeed(active && !loading && !editing, seed, text => {
+    if (/^(?:postgres(?:ql)?|mysql|redis|rediss):\/\//i.test(text)) {
+      try {
+        const url = new URL(text);
+        const engine = url.protocol.startsWith('postgres') ? 'postgresql' : url.protocol.startsWith('redis') ? 'redis' : 'mysql';
+        const path = decodeURIComponent(url.pathname.slice(1));
+        setEditing({ ...emptyDraft, engine, name: url.hostname, host: url.hostname,
+          port: Number(url.port) || { postgresql: 5432, mysql: 3306, redis: 6379 }[engine],
+          username: decodeURIComponent(url.username), password: decodeURIComponent(url.password),
+          database: engine === 'redis' ? '' : path, db: engine === 'redis' ? Number(path) || 0 : 0, tls: url.protocol === 'rediss:' });
+      } catch { setError('数据库连接地址无法解析。'); }
+    } else {
+      if (!selected.current) pendingSql.current = text;
+      setSql(text); setQueryResult(null); setTab('query');
+      setNotice(selected.current ? '已将查询带入编辑器。' : '已带入查询。选择或创建连接后可执行。');
+    }
+  });
 
   const current = connections.find((c) => c.id === selectedId);
   const visibleConnections = connections.filter((c) => `${c.name} ${c.engine} ${c.host} ${c.project}`.toLowerCase().includes(filter.trim().toLowerCase()));
@@ -118,10 +143,10 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
     }
   }
 
-  function loadSchema() {
+  function loadSchema(cursor?: string) {
     setRedisItem(null); setKeyError(null);
     setSchema(null);
-    return readConnection<SchemaResult>('schema', { pattern }, setSchema);
+    return readConnection<SchemaResult>('schema', { pattern, cursor }, setSchema);
   }
 
   function runQuery(customSql?: string) {
@@ -255,7 +280,7 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
                 </div>
                 <div className="ops-row-actions">
                   {canQuery && <button className="secondary-button" disabled={busy || reading} onClick={() => void readConnection<{ detail: string }>('test', {}, result => setNotice(result.detail))}><Zap size={14} />测试连通</button>}
-                  {canEdit && <button className="secondary-button" onClick={() => setEditing({ ...current, password: '' })}>编辑档案</button>}
+                  {canEdit && <button className="secondary-button" onClick={() => setEditing({ ...current, password: '', clearPassword: false })}>编辑档案</button>}
                   {canEdit && <button className="text-button" onClick={() => void removeConnection(current)}><Trash2 size={14} />移除连接档案</button>}
                 </div>
               </div>
@@ -274,12 +299,14 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
                 <>
                   <div className="ops-toolbar">
                     {current.engine === 'redis' && (
-                      <div className="ops-search"><Search size={14} /><input value={pattern} onChange={(e) => setPattern(e.target.value)} placeholder="Key 前缀通配，如 user:*" /></div>
+                      <div className="ops-search"><Search size={14} /><input value={pattern} onChange={(e) => { setPattern(e.target.value); setSchema(null); ++readVersion.current; setReading(false); }} placeholder="Key 前缀通配，如 user:*" /></div>
                     )}
                     <MotionButton className="run-button" disabled={busy || reading || !canQuery} onClick={() => void loadSchema()}>
-                      <RefreshCw size={14} />{current.engine === 'redis' ? '扫描 Key（最多 150 条）' : '读取表清单'}
+                      <RefreshCw size={14} />{current.engine === 'redis' ? '扫描 Key' : '读取表清单'}
                     </MotionButton>
+                    {schema?.cursor && schema.cursor !== '0' && <button className="secondary-button" disabled={reading} onClick={() => void loadSchema(schema.cursor)}>扫描下一批</button>}
                   </div>
+                  {schema?.keys?.length === 0 && <p role="status">{schema.cursor === '0' ? '没有匹配的 Key。' : '本批没有匹配的 Key，可继续扫描。'}</p>}
                   {schema?.keys && (
                     <div className="ops-table-wrap">
                       <table className="ops-table">
@@ -314,24 +341,33 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
                     <JsonValuePreview text={valueText}><pre className="ops-pre" tabIndex={0}>{valueText}</pre></JsonValuePreview>
                   </Modal>}
                   {schema?.tables && (
+                    <section>
+                    <label className="ops-field">筛选表和视图<input value={tableSearch} onChange={event => setTableSearch(event.target.value)} /></label>
                     <div className="ops-table-wrap">
                       <table className="ops-table">
                         <thead><tr><th>对象名称</th><th>类型</th><th>操作</th></tr></thead>
                         <tbody>
-                          {schema.tables.map((t) => (
+                          {schema.tables.filter(table => table.name.toLowerCase().includes(tableSearch.trim().toLowerCase())).map((t) => (
                             <tr key={t.name}>
                               <td><code>{t.name}</code></td>
                               <td>{t.type}</td>
                               <td><button className="text-button" onClick={() => {
-                                const q = `SELECT * FROM ${t.name} LIMIT 100;`;
+                                const quote = current.engine === 'mysql' ? '`' : '"';
+                                const identifier = (name: string) => quote + name.replaceAll(quote, quote + quote) + quote;
+                                const table = t.schema && t.table ? identifier(t.schema) + '.' + identifier(t.table) : identifier(t.name);
+                                const q = `SELECT * FROM ${table} LIMIT 100;`;
                                 setSql(q);
                                 void runQuery(q);
-                              }}>预览前 100 行</button></td>
+                              }}>预览前 100 行</button>
+                                <button className="text-button" disabled={reading} onClick={() => void readConnection<{ columns: string[][]; indexes: string[][] }>(
+                                  'table-details', { table: t.table || t.name, schema: t.schema }, result => setTableDetails({ title: t.name, ...result }),
+                                )}>字段与索引</button></td>
                             </tr>
                           ))}
                         </tbody>
                       </table>
                     </div>
+                    </section>
                   )}
                 </>
               ) : (
@@ -354,6 +390,11 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
                       <div className="ops-pager">
                         <span>来源：{current.name} · 耗时 {queryResult.elapsedMs} ms · 返回 {queryResult.rows.length} 行{queryResult.truncated ? '（已按 500 行截断）' : ''}</span>
                         <div className="ops-row-actions">
+                          <button className="secondary-button" onClick={() => {
+                            const safe = (cell: string) => /^\s*[=+\-@]/.test(cell) && !/^[+-]?\d+(?:\.\d+)?$/.test(cell) ? "'" + cell : cell;
+                            void saveText(csv([queryResult.columns, ...queryResult.rows].map(row => row.map(safe))), `查询结果-${new Date().toLocaleDateString('sv-SE')}.csv`)
+                              .then(setNotice, error => setError(error.message));
+                          }}>导出返回结果 CSV</button>
                           <button className="secondary-button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>上一页</button>
                           <span>{page} / {totalPages}</span>
                           <button className="secondary-button" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>下一页</button>
@@ -376,6 +417,18 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
         </div>
       </div>
 
+      {tableDetails && <Modal title={tableDetails.title + ' · 字段与索引'} wide closeLabel="关闭结构" close={() => setTableDetails(null)}>
+        {[
+          { name: '字段', headers: ['名称', '类型', '必填', '默认值'], rows: tableDetails.columns },
+          { name: '索引', headers: ['名称', '唯一', '字段或定义'], rows: tableDetails.indexes },
+        ].map(section => <section key={section.name}>
+          <h3>{section.name}</h3>
+          {section.rows.length ? <div className="ops-table-wrap"><table className="ops-table">
+            <thead><tr>{section.headers.map(header => <th key={header}>{header}</th>)}</tr></thead>
+            <tbody>{section.rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j}>{cell}</td>)}</tr>)}</tbody>
+          </table></div> : <p className="preview-note">暂无记录</p>}
+        </section>)}
+      </Modal>}
       {editing && (
         <OpsEditor title={editing.id ? '编辑数据库连接' : '新增数据库连接'} draft={editing} save={saveConnection} saveLabel="保存连接" fieldForError={message => message.includes("连接名称") ? "name" : message.includes("文件路径") ? "filePath" : undefined} close={() => setEditing(null)} wide>
           <div className="ops-form-grid">
@@ -400,7 +453,10 @@ export default function DbWorkbench({ active, canEdit = true, canQuery = true, c
                 <label className="ops-field">主机地址<input value={editing.host} onChange={(e) => setEditing({ ...editing, host: e.target.value })} /></label>
                 <label className="ops-field">端口<input type="number" value={editing.port} onChange={(e) => setEditing({ ...editing, port: Number(e.target.value) })} /></label>
                 <label className="ops-field">用户名（可选）<input value={editing.username} onChange={(e) => setEditing({ ...editing, username: e.target.value })} /></label>
-                <label className="ops-field">密码（留空则保留原密码）<input type="password" value={editing.password} onChange={(e) => setEditing({ ...editing, password: e.target.value })} /></label>
+                <label className="ops-field">密码（留空则保留原密码）<input type="password" value={editing.password} disabled={editing.clearPassword} onChange={(e) => setEditing({ ...editing, password: e.target.value })} /></label>
+                {!!editing.id && <label className="ops-check-row"><input type="checkbox" checked={editing.clearPassword} onChange={event => setEditing({ ...editing, clearPassword: event.target.checked })} />清除已保存的密码</label>}
+                {editing.engine === 'redis' && <label className="ops-check-row"><input type="checkbox" checked={editing.tls} onChange={event => setEditing({ ...editing, tls: event.target.checked })} />使用 TLS</label>}
+                <p className="full">连接凭据以明文保存在主机上，并随完整配置备份导出。</p>
                 {editing.engine === 'redis'
                   ? <label className="ops-field">DB 编号 (0–15)<input type="number" min="0" max="15" value={editing.db} onChange={(e) => setEditing({ ...editing, db: Number(e.target.value) })} /></label>
                   : <label className="ops-field">默认库名<input value={editing.database} onChange={(e) => setEditing({ ...editing, database: e.target.value })} /></label>}

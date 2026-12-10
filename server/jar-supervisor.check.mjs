@@ -57,8 +57,8 @@ test('independent supervisor: env profiles, live log rotation, health failure, r
     await manager.request('command', { id: item.id, command: 'start' });
     const exhausted = await wait(status => status.supervision?.state === 'exhausted');
     assert.equal(exhausted.supervision.attempts, 2); assert.equal(await readFile(path.join(folder, 'crash-count'), 'utf8'), '3');
-    await assert.rejects(save({ profile: '' }), /先停止/);
-    await manager.request('command', { id: item.id, command: 'stop' });
+    assert.equal(exhausted.supervision.active, false);
+    await save({ profile: '' });
     await save({ restart: { enabled: true, maxRetries: 5, delay: 2, maxDelay: 2, stable: 60 } });
     await manager.request('command', { id: item.id, command: 'start' });
     await wait(status => status.supervision?.state === 'backoff');

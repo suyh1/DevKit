@@ -8,6 +8,7 @@ import { OpsEditor, EditorInput, EditorTextArea, EditorAction } from './OpsEdito
 import Skeleton from './Skeleton';
 import { copyText } from './motion-primitives';
 import { isOpsDesktop, opsRequest } from './ops-api';
+import { useInputSeed, type InputSeed } from './useInputSeed';
 import './ops-workspaces.css';
 
 type CronJob = {
@@ -16,10 +17,10 @@ type CronJob = {
 };
 type RunRecord = { id: string; jobId: string; jobName: string; trigger: string; startedAt: string; status: string; exitCode: number | null; durationMs: number; output: string };
 
-const runStates: Record<string, string> = { idle: '尚未执行', running: '执行中', success: '成功', failed: '失败', timeout: '已超时' };
-const emptyJob = { id: '', name: '', schedule: '0 2 * * *', timezone: 'Asia/Shanghai', command: '', cwd: '', project: '', timeoutSec: 60, enabled: false };
+const runStates: Record<string, string> = { idle: '尚未执行', running: '执行中', success: '成功', failed: '失败', timeout: '已超时', cancelled: '已停止' };
+const emptyJob = { id: '', name: '', schedule: '0 2 * * *', timezone: '', command: '', cwd: '', project: '', timeoutSec: 60, enabled: false };
 
-export default function CronJobsWorkspace({ active, canEdit = true, canControl = true }: { active: boolean; canEdit?: boolean; canControl?: boolean }) {
+export default function CronJobsWorkspace({ active, seed, canEdit = true, canControl = true }: { active: boolean; seed?: InputSeed; canEdit?: boolean; canControl?: boolean }) {
   const [tab, setTab] = useState<'jobs' | 'history'>('jobs');
   const [jobs, setJobs] = useState<CronJob[]>([]);
   const [historyOrder, setHistoryOrder] = useState('time');
@@ -43,6 +44,24 @@ export default function CronJobsWorkspace({ active, canEdit = true, canControl =
   }, []);
 
   useEffect(() => { if (active) void load(); }, [active, load]);
+  useInputSeed(active && canEdit && !editing, seed, text => setEditing({ ...emptyJob, schedule: text }));
+  const running = jobs.some(job => job.running);
+  useEffect(() => {
+    if (!active || !running) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const next = await opsRequest<{ jobs: CronJob[]; history: RunRecord[] }>('cron-jobs', 'get');
+        if (!stopped) { setJobs(next.jobs); setHistory(next.history); }
+      } catch (failure) {
+        if (!stopped) setError((failure as Error).message);
+      }
+      if (!stopped) timer = setTimeout(() => void poll(), 1500);
+    }
+    timer = setTimeout(() => void poll(), 1500);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [active, running]);
 
   async function previewCron(schedule: string, timezone: string) {
     try {
@@ -76,10 +95,9 @@ export default function CronJobsWorkspace({ active, canEdit = true, canControl =
   async function runNow(id: string) {
     setBusy(true); setError(''); setNotice('');
     try {
-      const res = await opsRequest<{ record: RunRecord; jobs: CronJob[]; history: RunRecord[] }>('cron-jobs', 'run-now', { id });
+      const res = await opsRequest<{ record: RunRecord; jobs: CronJob[]; history: RunRecord[] }>('cron-jobs', 'run-now', { id, background: true });
       setJobs(res.jobs); setHistory(res.history);
-      setNotice(`任务「${res.record.jobName}」执行结束（${res.record.status}，耗时 ${res.record.durationMs} ms）`);
-      setTab('history');
+      setNotice(`已开始执行「${res.record.jobName}」。`);
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
@@ -216,7 +234,7 @@ export default function CronJobsWorkspace({ active, canEdit = true, canControl =
 
       {snippets && (
         <Modal title="四平台系统级定时任务片段" closeLabel="关闭" close={() => setSnippets(null)} wide>
-          {Object.entries({ linuxCron: 'Linux / macOS crontab', systemdTimer: 'Linux systemd Service', windowsSchtasks: 'Windows 任务计划 (schtasks)', macosLaunchd: 'macOS LaunchAgent plist' }).map(([k, label]) => (
+          {Object.entries({ linuxCron: 'Linux crontab', systemdTimer: 'Linux systemd .timer', systemdService: 'Linux systemd .service', windowsSchtasks: 'Windows 任务计划 (schtasks)', macosLaunchd: 'macOS LaunchAgent plist' }).map(([k, label]) => (
             <div key={k} style={{ display: 'grid', gap: 6 }}>
               <div className="ops-toolbar"><strong>{label}</strong><button className="secondary-button" onClick={() => void copyText(snippets[k] || '')}><Copy size={13} />复制</button></div>
               <pre className="ops-pre">{snippets[k]}</pre>

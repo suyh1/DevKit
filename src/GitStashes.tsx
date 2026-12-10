@@ -113,7 +113,7 @@ export default function GitStashes({
               <span>
                 <strong title={s.message}>{s.message}</strong>
                 <small>
-                  {s.ref} · {s.date.slice(0, 10)}
+                  {s.ref} · {new Date(s.date).toLocaleString('zh-CN', { hour12: false })}
                 </small>
               </span>
             </button>

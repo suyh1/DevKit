@@ -1,4 +1,7 @@
 import net from 'node:net';
+import path from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { atomicFile } from './atomic-file.mjs';
 import { checkRevision, fail, newRecord, requireRecord, shortText } from './collab-record.mjs';
 import { sshCall } from './ssh-exec.mjs';
 import { withDeadline } from './lan-probe.mjs';
@@ -6,7 +9,7 @@ import { listen, openDestination, sshBanner, tcp } from './relay-transport.mjs';
 
 import { normalizeRouting, inspectRouting, routingDraft, routingSteps } from './relay-routing.mjs';
 import { discoverRouting } from './relay-routing-discovery.mjs';
-import { applyRouting, routingManagementSession } from './relay-routing-apply.mjs';
+import { applyRouting, routingManagementSession, routingUndoSteps } from './relay-routing-apply.mjs';
 import { verifyRouting } from './relay-routing-verify.mjs';
 import { discoverGateway } from './relay-gateway.mjs';
 
@@ -47,6 +50,38 @@ function ports(rule) {
   return pairs;
 }
 export function createRelay(lan, changed) {
+  const routingJobs = new Set();
+  const receiptPath = (folder, id) => path.join(folder, 'routing-' + id + '.json');
+  async function readReceipt(folder, id) {
+    if (!folder) return null;
+    try { return JSON.parse(await readFile(receiptPath(folder, id), 'utf8')); }
+    catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  }
+  async function runRouting(action, rule, folder, suppliedProfiles) {
+    if (routingJobs.has(rule.id)) fail(409, '此方案正在变更，请等待操作完成。');
+    routingJobs.add(rule.id);
+    try {
+      const previous = await readReceipt(folder, rule.id);
+      if (action === 'rollback' && !previous?.operations?.length) fail(404, '没有可撤回的自动配置记录。');
+      if (action === 'apply' && previous?.operations?.length) fail(409, '此方案已有配置记录，请先撤回再重新配置。');
+      const profileIds = action === 'rollback' ? previous.profiles : suppliedProfiles;
+      const inventory = await lan?.hostRequest('list') ?? [];
+      const identities = Object.fromEntries(['A', 'B', 'C'].filter(role => role !== rule.role).map(role => {
+        const item = inventory.find(host => host.id === profileIds?.[role] && host.mode === 'ssh' && host.fingerprint);
+        if (!item) fail(409, '请核对设备 ' + role + ' 的 SSH 管理档案和指纹。');
+        return [role, { address: item.address, port: item.port, fingerprint: item.fingerprint }];
+      }));
+      if (action === 'rollback' && JSON.stringify(identities) !== JSON.stringify(previous.identities))
+        fail(409, '管理档案地址或指纹已变化，请恢复原设备的连接档案后重试。');
+      return await applyRouting(rule, profileIds, lan, routingManagementSession, {
+        receipt: action === 'rollback' ? previous.operations : undefined,
+        async saveReceipt(operations) {
+          await atomicFile(receiptPath(folder, rule.id), JSON.stringify({ profiles: profileIds, identities, operations }), 0o600);
+          changed();
+        },
+      });
+    } finally { routingJobs.delete(rule.id); }
+  }
   const runs = new Map();
   const lastError = new Map();
   async function connectHub(rule, access) {
@@ -152,7 +187,7 @@ export function createRelay(lan, changed) {
     } catch (e) { stop(run, e.message); throw e; }
   }
   return {
-    async request({ rows, commit, action, input, access }) {
+    async request({ rows, commit, action, input, access, folder }) {
       if (action === 'gateway') return discoverGateway(input, lan, access);
       if (action === 'discover') {
         if (access.desktopAdmin) return discoverRouting(input, lan);
@@ -164,14 +199,22 @@ export function createRelay(lan, changed) {
         const side = value => value?.ip ? { ip:value.ip } : {};
         return { role:found.role, ab:side(found.ab), ac:side(found.ac) };
       }
-      if (action === 'list') return rows.map(row => {
-        if (row.kind === 'routing') return row.pending ? row : { ...row, steps: routingSteps(row) };
+      if (action === 'list') return Promise.all(rows.map(async row => {
+        if (row.kind === 'routing') {
+          if (row.pending) return row;
+          const owned = (await readReceipt(folder, row.id))?.operations?.length || 0;
+          const steps = routingSteps(row), rollback = routingUndoSteps(row);
+          for (const [role, commands] of Object.entries(rollback)) Object.assign(steps[role], commands);
+          return { ...row, steps, canRollback: owned > 0 };
+        }
         const run = runs.get(row.id);
         return { ...row, mode: run?.mode, connected: !!run?.connected, error: lastError.get(row.id) || '' };
-      });
+      }));
       if (action === 'save') {
         const before = input.id ? requireRecord(rows, input.id) : null;
         if (before) checkRevision(before, input.revision);
+        if (before?.kind === 'routing' && (routingJobs.has(before.id) || (await readReceipt(folder, before.id))?.operations?.length))
+          fail(409, '请先撤回此方案的自动配置。');
         if (before && runs.has(before.id)) fail(409, '请先停止转发再修改规则。');
         const sameKind = rows.filter(item => (item.kind === 'routing') === (input.kind === 'routing'));
         if (!before && sameKind.length >= 64) fail(400, input.kind === 'routing' ? '最多保存 64 项互通方案。' : '最多保存 64 项服务规则。');
@@ -196,8 +239,8 @@ export function createRelay(lan, changed) {
         if (rule.pending) fail(409, '这是草稿，请先完成地址识别。');
         const plan = normalizeRouting(rule);
         if (action === 'detect') return inspectRouting(plan);
-        if (action !== 'apply' || !access.desktopAdmin) fail(403, '一键配置仅限 DevKit 桌面主机。');
-        return applyRouting(plan, input.profiles, lan);
+        if (!['apply', 'rollback'].includes(action) || !access.desktopAdmin) fail(403, '一键配置和撤回仅限 DevKit 桌面主机。');
+        return runRouting(action, rule, folder, input.profiles);
       }
       switch (action) {
         case 'detect': return detect(rule, access);
@@ -205,6 +248,8 @@ export function createRelay(lan, changed) {
         case 'stop': if (runs.has(rule.id)) stop(runs.get(rule.id)); break;
         case 'remove':
           if (runs.has(rule.id)) fail(409, '请先停止转发。');
+          if (rule.kind === 'routing' && (routingJobs.has(rule.id) || (await readReceipt(folder, rule.id))?.operations?.length))
+            fail(409, '请先撤回此方案的自动配置。');
           await commit(rows.filter(r => r.id !== rule.id)); lastError.delete(rule.id); break;
         default: fail(404, '未知转发操作。');
       }

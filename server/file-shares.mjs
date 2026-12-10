@@ -26,7 +26,7 @@ function directListener(share, active, protectedRoot) {
     try {
       const host = request.headers.host;
       const ips = share.lan ? addresses() : ['127.0.0.1'];
-      if (!['localhost', ...ips].some(ip => host === `${ip}:${share.port}`)) fail(403, '请使用主机提供的共享地址。');
+      if (!['localhost', ...ips].some(ip => host === `${ip}:${share.port}` || (share.port === 80 && host === ip))) fail(403, '请使用主机提供的共享地址。');
       const origin = 'http://' + host;
       const url = new URL(request.url, origin);
       const current = active();

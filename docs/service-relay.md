@@ -47,7 +47,7 @@ B、C 表示访问端与服务端。上述端口规则按访问方向配置。�
 
 DevKit 先检查三台设备的接口、权限、路由冲突和持久化条件，然后在 A 的指定接口启用 IPv4 转发，在 B 和 C 各保存一条目的为对方原地址的 /32 路由。本机自动触发交互式管理员授权（Windows UAC / Linux pkexec / macOS 系统授权），远程设备复用已确认指纹的 SSH 档案。Linux 端点支持由 NetworkManager 或 systemd-networkd 管理的接口，A 使用 sysctl.d；Windows 使用 NetTCPIP；macOS 使用 `sysctl` / `route` 与 `/Library/LaunchDaemons/` 持久化。等效配置会保留，写入失败会尝试撤回本次变更。A 启用的是接口级转发，流量继续受现场防火墙和网络 ACL 约束。公网 NAT、重叠地址或云平台源/目标检查可能需要网管处理。
 
-完成后，B、C 分别用对方的原 IP 和原端口访问已开放服务。DevKit 退出后系统路由仍有效。配置后的新 TCP 或 UDP 服务沿用同一路由。可在 Linux 用 `ip route get 对端IP`、在 Windows 用 `Find-NetRoute -RemoteIPAddress 对端IP` 检查选路，再从双方分别访问实际服务。方案页提供本机检测和手工撤回说明，移除方案记录仅删除 DevKit 保存的数据。[Linux 内核转发选项](https://docs.kernel.org/networking/ip-sysctl.html) · [Windows 主机路由](https://learn.microsoft.com/en-us/powershell/module/nettcpip/new-netroute)
+完成后，B、C 分别用对方的原 IP 和原端口访问已开放服务。DevKit 退出后系统路由仍有效。配置后的新 TCP 或 UDP 服务沿用同一路由。可在 Linux 用 `ip route get 对端IP`、在 Windows 用 `Find-NetRoute -RemoteIPAddress 对端IP` 检查选路，再从双方分别访问实际服务。方案页提供本机检测和各平台的手动撤回命令。桌面端的「一键撤回」按部署记录恢复本次新增设置，并保留部署前已存在的配置。管理档案的地址或指纹变化后，可恢复原档案再重试。[Linux 内核转发选项](https://docs.kernel.org/networking/ip-sysctl.html) · [Windows 主机路由](https://learn.microsoft.com/en-us/powershell/module/nettcpip/new-netroute)
 
 ### 检查 B 和 C 是否能互访
 

@@ -1,11 +1,12 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { access, mkdir, readFile, realpath } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { atomicFile } from './atomic-file.mjs';
 
 const execFileAsync = promisify(execFile);
+const accessFile = file => access(file).then(() => true, () => false);
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 
 async function detectRuntime() {
@@ -91,6 +92,15 @@ export async function createContainersManager(directory) {
     return assertInsideDirectory(project.directory, explicit || 'docker-compose.yml');
   }
 
+  async function composeBackup(project, target, writing = false) {
+    const key = createHash('sha256').update(process.platform === 'win32' ? target.toLowerCase() : target).digest('hex').slice(0, 16);
+    const next = path.join(folder, `${project.id}-${key}.bak.yml`);
+    if (writing || await accessFile(next)) return next;
+    const legacy = path.join(folder, `${project.id}.bak.yml`);
+    if (project.legacyBackupTarget && project.legacyBackupTarget !== target) return next;
+    return await accessFile(legacy) ? legacy : next;
+  }
+
   function parseContainerList(stdout) {
     const trimmed = String(stdout || '').trim();
     if (!trimmed) return [];
@@ -118,10 +128,26 @@ export async function createContainersManager(directory) {
     });
   }
 
+  let detection;
+  let checkedAt = 0;
+  function runtimeInfo(refresh = false) {
+    if (!detection || refresh || Date.now() - checkedAt > 30_000) {
+      checkedAt = Date.now();
+      detection = detectRuntime();
+    }
+    return detection;
+  }
+  const changes = new Map();
+  function queueFileChange(id, change) {
+    const next = (changes.get(id) || Promise.resolve()).catch(() => {}).then(change);
+    changes.set(id, next);
+    return next.finally(() => { if (changes.get(id) === next) changes.delete(id); });
+  }
+
   return {
     async request(action, payload = {}, access = { edit: true, control: true }) {
-      const runtime = await detectRuntime();
       if (action === 'get') {
+        const runtime = await runtimeInfo(payload.refresh === true);
         let containers = [];
         let runtimeError = '';
         if (runtime.available) {
@@ -151,8 +177,13 @@ export async function createContainersManager(directory) {
           project: String(payload.project || '').trim().slice(0, 80),
           updatedAt: new Date().toISOString(),
         };
-        if (existing) Object.assign(existing, item);
-        else projects.unshift(item);
+        if (existing) {
+          if (!existing.legacyBackupTarget && (dir !== existing.directory || fileName !== existing.file) &&
+              await accessFile(path.join(folder, `${existing.id}.bak.yml`))) {
+            item.legacyBackupTarget = await resolveComposeFile(existing);
+          }
+          Object.assign(existing, item);
+        } else projects.unshift(item);
         await persist();
         return { projects };
       }
@@ -172,29 +203,40 @@ export async function createContainersManager(directory) {
           if (err.code === 'ENOENT') return '';
           throw err;
         });
-        return { path: target, content };
+        const backup = await composeBackup(project, target);
+        const backupPath = access.edit && await accessFile(backup) ? backup : '';
+        return { path: target, content, backupPath };
       }
 
-      if (action === 'save-compose') {
+      if (action === 'save-compose' || action === 'restore-compose') {
         if (!access.edit) throw fail('未授予编排文件保存权限。', 403);
         const project = projects.find((p) => p.id === payload.id);
         if (!project) throw fail('未找到编排项目。', 404);
-        const content = String(payload.content ?? '');
-        if (content.length > 2_000_000) throw fail('Compose 文件超过 2 MB 限制。');
-        const target = await resolveComposeFile(project, { forSave: true });
-        await mkdir(path.dirname(target), { recursive: true });
-        const previous = await readFile(target, 'utf8').catch(err => {
-          if (err.code === 'ENOENT') return '';
-          throw err;
+        return queueFileChange(project.id, async () => {
+          const target = await resolveComposeFile(project);
+          const backup = await composeBackup(project, target, action === 'save-compose');
+          const content = action === 'restore-compose' ? await readFile(backup, 'utf8').catch(err => {
+            if (err.code === 'ENOENT') throw fail('该项目还没有可恢复的编排备份。', 404);
+            throw err;
+          }) : String(payload.content ?? '');
+          if (content.length > 2_000_000) throw fail('Compose 文件超过 2 MB 限制。');
+          await mkdir(path.dirname(target), { recursive: true });
+          const previous = await readFile(target, 'utf8').catch(err => {
+            if (err.code === 'ENOENT') return null;
+            throw err;
+          });
+          if (typeof payload.original === 'string' && (previous ?? '') !== payload.original) {
+            throw fail('编排文件已在其他位置修改。请重新读取后核对并重试。', 409);
+          }
+          if (action === 'save-compose' && previous !== null && previous !== content) await atomicFile(backup, previous);
+          await atomicFile(target, content, 0o644);
+          const available = await composeBackup(project, target);
+          return { path: target, saved: true, content, backupPath: await accessFile(available) ? available : '' };
         });
-        if (previous) {
-          await atomicFile(path.join(folder, `${project.id}.bak.yml`), previous);
-        }
-        await atomicFile(target, content, 0o644);
-        return { path: target, saved: true };
       }
 
       if (action === 'logs') {
+        const runtime = await runtimeInfo();
         if (!runtime.available) throw fail('当前主机未安装容器引擎。', 503);
         const containerId = String(payload.containerId || '').trim();
         if (!/^[a-zA-Z0-9_.-]{1,128}$/.test(containerId)) throw fail('容器标识无效。');
@@ -205,6 +247,7 @@ export async function createContainersManager(directory) {
 
       if (action === 'container-action') {
         if (!access.control) throw fail('未授予容器运行控制权限。', 403);
+        const runtime = await runtimeInfo();
         if (!runtime.available) throw fail('当前主机未安装容器引擎。', 503);
         const containerId = String(payload.containerId || '').trim();
         const op = String(payload.op || '');
@@ -215,6 +258,7 @@ export async function createContainersManager(directory) {
 
       if (action === 'compose-action') {
         if (!access.control) throw fail('未授予 Compose 运行控制权限。', 403);
+        const runtime = await runtimeInfo();
         if (!runtime.available || !runtime.compose) throw fail('当前主机未检测到 docker/podman compose。', 503);
         const project = projects.find((p) => p.id === payload.id);
         if (!project) throw fail('未找到编排项目。', 404);

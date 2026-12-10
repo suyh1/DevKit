@@ -5,7 +5,7 @@ import { useDirectoryDetail } from './useDirectoryDetail';
 import SegmentedControl from './SegmentedControl';
 import { MotionButton } from './Motion';
 import ProxySettings from './TrafficProxySettings';
-import { Modal } from './project-components';
+import { Modal, ModalCancel } from './project-components';
 import Skeleton from './Skeleton';
 import { copyText } from './motion-primitives';
 import { saveText } from './files';
@@ -173,7 +173,7 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
   }, [active, load]);
 
   useEffect(() => {
-    if (!active || !state?.proxyId || loading || busy || managing || editingRule) return;
+    if (!active || !state?.proxyId || !state.running || loading || busy || managing || editingRule) return;
     let cancelled = false;
     let timer = window.setTimeout(poll, 2500);
     async function poll() {
@@ -181,7 +181,7 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
       if (!cancelled) timer = window.setTimeout(poll, 2500);
     }
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [active, state?.proxyId, loading, busy, managing, editingRule, load]);
+  }, [active, state?.proxyId, state?.running, loading, busy, managing, editingRule, load]);
 
   const currentProxyId = state?.proxyId;
   const captures = state?.captures ?? [];
@@ -189,7 +189,11 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
   const rules = state?.rules ?? [];
   const captureList = tab === 'marked' ? markedCaptures : captures;
   const visibleCaptures = filterCaptures(captureList, filter, statusGroup);
-  const selectedRow = selectedId ? visibleCaptures.find(c => c.id === selectedId) : visibleCaptures[0];
+  const selectedRow = selectedId ? visibleCaptures.find(c => c.id === selectedId) : undefined;
+  const firstCapture = visibleCaptures[0]?.id;
+  useEffect(() => {
+    if (firstCapture && !selectedId && tab !== 'rules') setSelectedId(firstCapture);
+  }, [firstCapture, selectedId, tab]);
   const detailId = tab === 'rules' ? undefined : selectedRow?.id;
   const currentDetail = detail?.proxyId === currentProxyId && detail?.id === detailId ? detail : null;
 
@@ -269,8 +273,7 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
     setBusy(true); setError('');
     try {
       const res = await opsRequest<{ text: string; count: number }>('traffic-proxy', 'export-har', { id, proxyId: state?.proxyId });
-      await saveText(res.text, `devkit-traffic-${localFileTimestamp()}.har`);
-      setNotice(`已导出 ${res.count} 条记录为 HAR 文件。`);
+      setNotice(await saveText(res.text, `devkit-traffic-${localFileTimestamp()}.har`));
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
@@ -278,8 +281,8 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
   async function saveToMock(cap: CaptureEntry) {
     setBusy(true); setError(''); setNotice('');
     try {
-      const res = await opsRequest<{ savedToMock: boolean; mockDraft: { name: string; body: string } }>('traffic-proxy', 'save-to-mock', { proxyId: state?.proxyId, id: cap.id });
-      setNotice(res.savedToMock ? `已将「${res.mockDraft.name}」固化到接口模拟服务。` : '已生成 Mock 规则草案，可前往接口模拟服务导入。');
+      const saved = await opsRequest<{ name: string }>('traffic-proxy', 'save-to-mock', { proxyId: state?.proxyId, id: cap.id });
+      setNotice(`已在接口模拟服务中创建「${saved.name}」。`);
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
@@ -455,8 +458,8 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
         onSaved={(next, message) => { applyState(next); setManaging(false); setError(''); setNotice(message); }} />}
 
       {editingRule && (
-        <Modal title={editingRule.id ? '编辑混沌故障规则' : '新增混沌故障规则'} closeLabel="关闭" close={() => setEditingRule(null)} wide
-          footer={<footer><button className="secondary-button" onClick={() => setEditingRule(null)}>取消</button><MotionButton className="run-button" busy={busy} onClick={() => void saveRule()}>保存规则</MotionButton></footer>}>
+        <Modal title={editingRule.id ? '编辑混沌故障规则' : '新增混沌故障规则'} closeLabel="关闭" close={() => setEditingRule(null)} draft={editingRule} busy={busy} feedback={error} wide
+          footer={<footer><ModalCancel>取消</ModalCancel><MotionButton className="run-button" busy={busy} onClick={() => void saveRule()}>保存规则</MotionButton></footer>}>
           <div className="ops-form-grid">
             <label className="ops-field">规则名称<input value={editingRule.name} onChange={(e) => setEditingRule({ ...editingRule, name: e.target.value })} placeholder="例如：支付接口随机 503" /></label>
             <label className="ops-field">路径正则或前缀<input value={editingRule.pathPattern} onChange={(e) => setEditingRule({ ...editingRule, pathPattern: e.target.value })} placeholder="/api/pay" /></label>

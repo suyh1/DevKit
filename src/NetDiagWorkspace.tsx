@@ -7,16 +7,18 @@ import SegmentedControl from './SegmentedControl';
 import { MotionButton } from './Motion';
 import Skeleton from './Skeleton';
 import { copyText } from './motion-primitives';
-import { useConfirmation } from './Confirmation';
+import { useBeforeUnload, useConfirmation } from './Confirmation';
 import { opsRequest } from './ops-api';
 import { parseWorkspaceLink } from './workspace-link-format';
+import { isOpsDesktop } from './ops-api';
+import { useInputSeed, type InputSeed } from './useInputSeed';
 import './ops-workspaces.css';
 
 type HostProfile = { id: string; name: string; enabled: boolean; content: string; updatedAt: string };
 type HostsPreview = { current: string; merged: string; hostsPath: string; names: string[] };
 type PortRow = { protocol: string; address: string; port: number; pid: number; process: string };
 
-export default function NetDiagWorkspace({ active, canEdit = true, canControl = true }: { active: boolean; canEdit?: boolean; canControl?: boolean }) {
+export default function NetDiagWorkspace({ active, seed, canEdit = true, canControl = true }: { active: boolean; seed?: InputSeed; canEdit?: boolean; canControl?: boolean }) {
   const confirm = useConfirmation();
   const [tab, setTab] = useState<'hosts' | 'ports'>('hosts');
   const [hostsPath, setHostsPath] = useState('');
@@ -68,6 +70,11 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
   }, [active]);
 
   const current = profiles.find((p) => p.id === selectedId);
+  const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(current);
+  useBeforeUnload(canEdit && dirty);
+  const allowSwitch = () => !dirty || confirm({
+    title: '放弃 Hosts 方案草稿？', detail: '当前方案有未保存的更改。', confirm: '放弃并继续', cancel: '返回编辑',
+  });
   useEffect(() => {
     setDraft((previous) => {
       if (!current) return previous?.id ? null : previous;
@@ -75,6 +82,14 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
       return { ...current };
     });
   }, [current]);
+  useInputSeed(active && canEdit && !loading, seed, text => {
+    void Promise.resolve(allowSwitch()).then(allow => {
+      if (!allow) return;
+      setTab('hosts');
+    setSelectedId('');
+    setDraft({ id: '', name: '从总览带入', enabled: false, content: text, updatedAt: '' });
+    });
+  });
 
   async function removeProfile(profile: HostProfile) {
     if (!await confirm({ title: `删除 Hosts 方案「${profile.name}」？`, detail: '将从 DevKit 移除此方案配置，系统当前 hosts 文件保持不变直到重新应用。', confirm: '删除方案', cancel: '取消' })) return;
@@ -128,16 +143,16 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
   async function killPort(row: PortRow) {
     const ok = await confirm({
       title: `终止 ${row.process || '进程'}（PID ${row.pid}，端口 ${row.port}）？`,
-      detail: `将向 PID ${row.pid}（${row.process || '未知进程'}）发送 SIGTERM 信号。请确认该进程不是关键系统服务。`,
+      detail: `将在主机上请求停止 PID ${row.pid}（${row.process || '未知进程'}）。该进程的连接可能中断。`,
       confirm: '终止进程',
       context: 'Hosts 与端口进程管理',
     });
     if (!ok) return;
     setBusy(true); setError(''); setNotice('');
     try {
-      const res = await opsRequest<{ ports: PortRow[] }>('net-diag', 'kill-port', { pid: row.pid });
+      const res = await opsRequest<{ ports: PortRow[]; exited: boolean }>('net-diag', 'kill-port', { pid: row.pid });
       setPorts(res.ports);
-      setNotice(`已请求终止 PID ${row.pid}。`);
+      setNotice(res.exited ? `PID ${row.pid} 已退出。` : `已请求终止 PID ${row.pid}，进程仍未退出。`);
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
@@ -159,8 +174,10 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
         <div className="ops-header-actions">
           <button className="secondary-button" onClick={() => void load()} disabled={busy}><RefreshCw size={14} />刷新状态</button>
           {tab === 'hosts' && canEdit && (
-            <MotionButton className="secondary-button" onClick={(event) => {
-              directory.open(event.currentTarget);
+            <MotionButton className="secondary-button" onClick={async (event) => {
+              const button = event.currentTarget;
+              if (!await allowSwitch()) return;
+              directory.open(button);
               setSelectedId('');
               setDraft({ id: '', name: '', enabled: true, content: '127.0.0.1 api.dev.local\n127.0.0.1 admin.dev.local', updatedAt: '' });
             }}><Plus size={14} />新建 Hosts 方案</MotionButton>
@@ -175,12 +192,13 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
         footer={<footer><button className="text-button" onClick={() => setPreview(null)}>取消</button>
           <MotionButton className="run-button" busy={busy} disabled={preview.current === preview.merged}
             onClick={() => void applyHosts()}>备份并写入系统</MotionButton></footer>}>
-        <p>{window.location.hostname || '本机'} · <code>{preview.hostsPath}</code></p>
+        <p>{isOpsDesktop() ? '本机' : window.location.hostname} · <code>{preview.hostsPath}</code></p>
+        <button className="secondary-button" onClick={() => void copyText(preview.merged).then(() => setNotice('已复制合并后的 Hosts 内容。'), failure => setError(failure.message))}><Copy size={14} />复制合并内容</button>
         <p>已启用 {preview.names.length} 个方案{preview.names.length > 0 && ' · ' + preview.names.join('、')}。写入前会备份当前文件。</p>
         <ChangePreview before={preview.current} after={preview.merged} />
         {error && <p role="alert">{error}</p>}
       </Modal>}
-      {error && <div className="ops-banner-note" data-tone="error" role="alert">{error}</div>}
+      {error && !preview && <div className="ops-banner-note" data-tone="error" role="alert">{error}</div>}
       {notice && <div className="ops-banner-note" role="status">{notice}</div>}
 
       <SegmentedControl label="网络诊断功能" value={tab}
@@ -196,7 +214,11 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
                 {profiles.map((p) => (
                   <div key={p.id} className="ops-list-item" aria-current={p.id === selectedId}>
                     <div className="ops-list-item-head">
-                      <button type="button" className="text-button" onClick={(e) => { directory.open(e.currentTarget); setSelectedId(p.id); }}>{p.name}</button>
+                      <button type="button" className="text-button" onClick={async (event) => {
+                        const button = event.currentTarget;
+                        if (p.id !== selectedId && !await allowSwitch()) return;
+                        directory.open(button); setSelectedId(p.id);
+                      }}>{p.name}</button>
                       <label onClick={(e) => e.stopPropagation()} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
                         <input type="checkbox" className="form-check" disabled={!canEdit} checked={p.enabled}
                           onChange={(e) => void saveProfile({ ...p, enabled: e.target.checked }, true)} />

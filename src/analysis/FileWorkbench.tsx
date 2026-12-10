@@ -10,11 +10,11 @@ import FileMeta from '../FileMeta';
 import Skeleton from '../Skeleton';
 import AnalysisTable from './AnalysisTable';
 import { byAnalysis } from './catalog';
-import { downloadBlob } from '../files';
+import { saveBlob } from '../files';
 import { copyText } from '../motion-primitives';
 import type { FileReport } from './file-analysis';
 import { parseHexInput } from './binary-struct';
-import { imageReport, imageTools, type ImageReport } from './images';
+import { exportImageSource, imageReport, imageTools, type ImageReport } from './images';
 import './analysis.css';
 
 function useUrl(blob?: Blob) {
@@ -30,6 +30,7 @@ function useUrl(blob?: Blob) {
   }, [blob]);
   return url;
 }
+const customBinarySpec = '[{"name":"magic","type":"u16be"},{"name":"flags","type":"bits","bits":["ACK","ENC","FIN"]},{"name":"len","type":"u16le"},{"name":"payload","type":"ascii","length":4},{"name":"crc","type":"crc16-modbus"}]';
 const accept: Record<string, string> = {
   'excel-inspect': '.xlsx',
   'jar-inspect': '.jar,.war,.zip',
@@ -39,16 +40,18 @@ const accept: Record<string, string> = {
   'sqlite-inspect': '.sqlite,.sqlite3,.db,.db3',
   'font-inspect': '.ttf,.otf,.woff,.woff2,.ttc',
 };
-export default function FileWorkbench({ id, preset, initialFiles, onFilesOpened }: {
-  id: string; preset?: Record<string, string>; initialFiles?: readonly File[]; onFilesOpened?: () => void;
+export type FileAnalysisDraft = { file?: File; right?: File; options?: Record<string, string>; pasteText?: string };
+export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
+  id: string; preset?: Record<string, string>; initialDraft?: FileAnalysisDraft; onDraft?: (draft: FileAnalysisDraft) => void;
 }) {
   const spec = byAnalysis.get(id);
-  const [file, setFile] = useState(initialFiles?.[0]),
-    [right, setRight] = useState(initialFiles?.[1]),
-    [o, options] = useState<Record<string, string>>({});
+  const [file, setFile] = useState(initialDraft?.file),
+    [right, setRight] = useState(initialDraft?.right),
+    [o, options] = useState<Record<string, string>>(initialDraft?.options ?? {});
   const [report, setReport] = useState<FileReport>(),
     [images, setImages] = useState<ImageReport>(),
     [error, setError] = useState(''),
+    [saveMessage, setSaveMessage] = useState(''),
     [busy, setBusy] = useState(false),
     [sheetNames, setSheets] = useState<string[]>([]);
   const [columnFilter, setColumnFilter] = useState('');
@@ -56,7 +59,7 @@ export default function FileWorkbench({ id, preset, initialFiles, onFilesOpened 
   const [idx, choose] = useState(0),
     [split, slider] = useState(50),
     [zoom, magnify] = useState(100),
-    [pasteText, setText] = useState('');
+    [pasteText, setText] = useState(initialDraft?.pasteText ?? '');
   const seq = useRef(0),
     worker = useRef<Worker | null>(null);
   const original = useUrl(file),
@@ -64,7 +67,7 @@ export default function FileWorkbench({ id, preset, initialFiles, onFilesOpened 
     chosen = images?.files[idx],
     out = useUrl(chosen?.blob);
   const [fontFamily, setFontFamily] = useState('');
-  useEffect(() => { onFilesOpened?.(); }, [onFilesOpened]);
+  useEffect(() => { onDraft?.({ file, right, options: o, pasteText }); }, [onDraft, file, right, o, pasteText]);
   useEffect(() => {
     if (id !== 'font-inspect' || !file || typeof FontFace === 'undefined') { setFontFamily(''); return; }
     const name = `devkit-font-preview-${Date.now()}`;
@@ -97,8 +100,10 @@ export default function FileWorkbench({ id, preset, initialFiles, onFilesOpened 
     reset();
   }, [preset]);
   function option(k: string, v: string) {
-    reset();
-    options({ ...o, [k]: v });
+    if (k !== 'previewText') reset();
+    options(current => ({
+      ...current, ...(k === 'template' && v === 'custom' && current.spec === undefined ? { spec: customBinarySpec } : {}), [k]: v,
+    }));
   }
   const selectedColumns = o.columns?.trim() ? o.columns.split(',').map(name => name.trim()) : columnNames;
   const visibleColumns = columnNames.filter(name => name.toLocaleLowerCase().includes(columnFilter.trim().toLocaleLowerCase()));
@@ -141,7 +146,21 @@ export default function FileWorkbench({ id, preset, initialFiles, onFilesOpened 
     setBusy(true);
     try {
       if (imageTools.has(id)) {
-        const result = await imageReport(id, source, o, right);
+        const needsWorker = (id === 'pixel-diff' || id === 'vision-sim') && typeof OffscreenCanvas === 'function';
+        let result: ImageReport;
+        if (needsWorker) {
+          const [leftImage, rightImage] = await Promise.all([exportImageSource(source), right ? exportImageSource(right) : undefined]);
+          if (job !== seq.current) return;
+          const w = new Worker(new URL('./image.worker.ts', import.meta.url), { type: 'module' });
+          worker.current = w;
+          result = await new Promise<ImageReport>((resolve, reject) => {
+            w.onmessage = event => event.data.error ? reject(Error(event.data.error)) : resolve(event.data.report);
+            w.onerror = () => reject(Error('图片处理模块加载失败'));
+            w.postMessage({ id, file: leftImage, options: o, right: rightImage });
+          });
+        } else {
+          result = await imageReport(id, source, o, right);
+        }
         if (job !== seq.current) return;
         setImages(result);
         if (id === 'image-compress')
@@ -157,7 +176,9 @@ export default function FileWorkbench({ id, preset, initialFiles, onFilesOpened 
         const data = await new Promise<FileReport>((resolve, reject) => {
           w.onmessage = (e) => (e.data.error ? reject(Error(e.data.error)) : resolve(e.data.report));
           w.onerror = () => reject(Error('文件处理模块加载失败'));
-          w.postMessage({ id, file: source, right, options: { ...preset, ...o } });
+          const effective = { ...preset, ...o };
+          if (id === 'binary-struct' && effective.template === 'custom' && effective.spec === undefined) effective.spec = customBinarySpec;
+          w.postMessage({ id, file: source, right, options: effective });
         });
         if (job !== seq.current) return;
         setReport(data);
@@ -386,7 +407,7 @@ export default function FileWorkbench({ id, preset, initialFiles, onFilesOpened 
                     自定义位域模板 JSON
                     <TextArea
                       rows={4}
-                      value={o.spec ?? '[{"name":"magic","type":"u16be"},{"name":"flags","type":"bits","bits":["ACK","ENC","FIN"]},{"name":"len","type":"u16le"},{"name":"payload","type":"ascii","length":4},{"name":"crc","type":"crc16-modbus"}]'}
+                      value={o.spec ?? customBinarySpec}
                       onChange={(e) => option('spec', e.target.value)}
                     />
                   </label>
@@ -502,10 +523,14 @@ export default function FileWorkbench({ id, preset, initialFiles, onFilesOpened 
               ))}
             </div>
           )}
+          {saveMessage && <p role="status">{saveMessage}</p>}
           {summary && <pre role="status">{summary}</pre>}
           {report?.rows && <AnalysisTable text={report.rows} />}
+          {report?.data && ['excel-inspect', 'parquet-view', 'sqlite-inspect'].includes(id) && <section aria-label="行数据">
+            <h3>行数据</h3><AnalysisTable text={report.data} />
+          </section>}
           {report?.sourceText && <pre>{report.sourceText}</pre>}
-          {report?.data && (
+          {report?.data && !['excel-inspect', 'parquet-view', 'sqlite-inspect'].includes(id) && (
             <FloatingDetails>
               <summary>查看导出数据</summary>
               <pre>{report.data.slice(0, 16000)}</pre>
@@ -582,12 +607,15 @@ export default function FileWorkbench({ id, preset, initialFiles, onFilesOpened 
             {(report || chosen) && (
               <MotionButton
                 className="secondary-button"
-                onClick={() =>
-                  downloadBlob(
-                    chosen?.blob ?? report?.blob ?? new Blob([exportText ?? '']),
-                    chosen?.name ?? [file?.name ?? 'result', ['excel-inspect', 'sqlite-inspect'].includes(id) ? (o.sheet || sheetNames[0])?.replace(/[\\/:*?"<>|]/g, '_') : ''].filter(Boolean).join('-') + '.' + (report?.ext ?? 'csv'),
-                  )
-                }
+                onClick={() => {
+                  const extension = report?.ext ?? 'csv';
+                  const stem = file?.name.replace(/\.[^.]+$/, '') || 'result';
+                  const table = ['excel-inspect', 'sqlite-inspect'].includes(id) ? o.sheet || sheetNames[0] : '';
+                  const filename = chosen?.name ?? [stem, table].filter(Boolean).join('-') + '.' + extension;
+                  setSaveMessage('');
+                  void saveBlob(chosen?.blob ?? report?.blob ?? new Blob([exportText ?? '']), filename)
+                    .then(setSaveMessage, error => setError(error.message));
+                }}
               >
                 <Download size={15} />
                 {isKit ? '下载图标 ZIP' : '下载结果'}

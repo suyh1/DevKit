@@ -4,13 +4,19 @@ import { Readable } from 'node:stream';
 import { sshExec } from './ssh-exec.mjs';
 import { normalizeRouting } from './relay-routing.mjs';
 import { pingDirection } from './relay-routing-verify.mjs';
+import { buildRoutingBatch } from './relay-routing-batch.mjs';
 
 const roles = ['A', 'B', 'C'];
 function localCommand(file, args, { input, timeout, maxBuffer = 65536 }) {
   return new Promise((resolve, reject) => {
     const child = execFile(file, args, { windowsHide: true, timeout, maxBuffer }, (err, stdout, stderr) => {
       if (err?.killed) reject(new Error('系统路由命令超时（' + timeout / 1000 + ' 秒）。'));
-      else if (err) reject(new Error(stderr.trim() || err.message));
+      else if (err) {
+        const cancelled = /__DEVKIT_ELEVATION_CANCELLED__|\(-128\)/.test(stderr) ||
+          (process.platform === 'linux' && err.code === 126 && /polkit|pkexec|authentication|not authorized/i.test(stderr));
+        reject(cancelled ? Object.assign(new Error('已取消管理员授权。'), { code: 'DEVKIT_ELEVATION_CANCELLED' })
+          : new Error(stderr.trim() || err.message));
+      }
       else resolve(stdout.trim());
     });
     child.stdin.on('error', () => {});
@@ -24,7 +30,7 @@ export async function routingManagementSession(lan, id, { elevated = true, inter
   const defaultTimeout = platform === 'win32' ? 45000 : 15000;
   if (!['linux', 'win32', 'darwin'].includes(platform)) { remote?.client.destroy(); throw new Error('自动配置支持 Windows、Linux 和 macOS。'); }
   return {
-    platform, close: () => remote?.client.destroy(),
+    platform, batchLocal: interactive && !remote, close: () => remote?.client.destroy(),
     run(script, { timeout = defaultTimeout, privileged = elevated } = {}) {
       if (platform === 'win32') {
         // Put the body on stdin to keep private configs out of process listings and avoid cmd.exe's length limit.
@@ -34,10 +40,12 @@ export async function routingManagementSession(lan, id, { elevated = true, inter
         const args = ['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(command,'utf16le').toString('base64')];
         return remote ? sshExec(remote.client, 'powershell.exe ' + args.join(' '), { input:Readable.from([input]), timeout, maxOutput }) : localCommand('powershell.exe', args, { input, timeout:interactive && privileged ? 0 : timeout, maxBuffer:maxOutput });
       }
-      const input = 'set -eu\nexport LC_ALL=C\n' + script + '\n';
+      const pathPrelude = platform === 'darwin' ? 'export PATH=/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:/usr/sbin:/sbin:$PATH\n' : '';
+      const input = 'set -eu\nexport LC_ALL=C\n' + pathPrelude + script + '\n';
       const darwinElevate = `if sudo -n true 2>/dev/null; then exec sudo -n /bin/sh -s; else tmp=$(mktemp "\${TMPDIR:-/tmp}/devkit-elevate.XXXXXX"); chmod 600 "$tmp"; trap 'rm -f "$tmp"' EXIT; cat > "$tmp"; osascript -e 'on run argv' -e 'do shell script "/bin/sh " & quoted form of (item 1 of argv) with administrator privileges' -e 'end run' "$tmp"; fi`;
       const linuxElevate = 'if sudo -n true 2>/dev/null; then exec sudo -n /bin/sh -s; else exec pkexec /bin/sh -s; fi';
-      const elevate = interactive && !remote ? (platform === 'darwin' ? darwinElevate : linuxElevate) : 'exec sudo -n /bin/sh -s';
+      const sudoRemote = "if ! sudo -n /bin/sh -c 'exit 0' 2>/dev/null; then echo '远程 SSH 账号无法非交互执行管理员操作。请使用管理员档案或改用导出的手动部署脚本。' >&2; exit 1; fi; exec sudo -n /bin/sh -s";
+      const elevate = interactive && !remote ? (platform === 'darwin' ? darwinElevate : linuxElevate) : sudoRemote;
       const command = privileged ? 'if [ "$(id -u)" = 0 ]; then exec /bin/sh -s; else ' + elevate + '; fi' : 'exec /bin/sh -s';
       return remote ? sshExec(remote.client, command, { input: Readable.from([input]), timeout, maxOutput }) : localCommand('sh', ['-c', command], { input, timeout: interactive && privileged ? 0 : timeout, maxBuffer:maxOutput });
     },
@@ -164,12 +172,27 @@ function windowsOperations(plan, role) {
     add: admin + '\nNew-NetRoute ' + args + ' | Out-Null', undo: admin + '\nRemove-NetRoute ' + args + ' -Confirm:$false' }];
 }
 
+export function routingUndoSteps(plan) {
+  const platforms = [['undoLinux', linuxOperations], ['undoWindows', windowsOperations], ['undoMacos', darwinOperations]];
+  return Object.fromEntries(roles.map(role => [role, Object.fromEntries(platforms.map(([key, make]) => [
+    key, make(plan, role).reverse().map(op => '# ' + op.label + '\n' + op.init + '\n' + op.undo).join('\n\n'),
+  ]))]));
+}
+
+function batchRouting(host, operations, action) {
+  return host.run(buildRoutingBatch(host.platform, operations, action, (_platform, op, phase) => op.script(phase === 'owned' ? 'state' : phase)), { privileged: true });
+}
+
 // The caller selects every management identity. All three preflights complete before the first write.
-export async function applyRouting(input, profiles, lan, connect = routingManagementSession) {
+export async function applyRouting(input, profiles, lan, connect = routingManagementSession, { receipt, saveReceipt } = {}) {
   const plan = normalizeRouting(input), sessions = [], operations = [], added = [];
+  const rollback = !!receipt?.length;
+  const owned = [...(receipt || [])];
+  const localBatches = new Set();
   let current = '', writing = false;
   try {
     for (const role of roles) {
+      if (rollback && !owned.some(entry => entry.label.startsWith(role + ' · '))) continue;
       current = role;
       const id = role === plan.role ? undefined : profiles?.[role];
       if (role !== plan.role && !/^[a-f0-9-]{36}$/.test(id || '')) throw new Error('请选择该设备已确认指纹的 SSH 档案。');
@@ -177,18 +200,81 @@ export async function applyRouting(input, profiles, lan, connect = routingManage
       sessions.push(host);
       const ops = host.platform === 'win32' ? windowsOperations : host.platform === 'darwin' ? darwinOperations : linuxOperations;
       for (const op of ops(plan, role)) {
-        const run = key => host.run(op.init + '\n' + op[key], { privileged: key !== 'state' });
+        const script = key => op.init + '\n' + op[key];
+        const run = key => host.run(script(key), { privileged: key !== 'state' });
         current = role + ' · ' + op.label;
-        const state = await run('state');
-        if (!['missing','present'].includes(state)) throw new Error('无法确认当前配置。');
-        operations.push({ role, label:current, run });
+        if (!rollback) {
+          const state = await run('state');
+          if (!['missing','present'].includes(state)) throw new Error('无法确认当前配置。');
+        }
+        operations.push({ role, label: current, platform: host.platform, host, script, run });
       }
+    }
+    if (rollback) {
+      const failures = [];
+      for (const entry of [...owned].reverse()) {
+        const op = operations.find(candidate => candidate.label === entry.label && candidate.platform === entry.platform);
+        try {
+          if (!op) throw new Error('设备系统或操作已变化。');
+          if (op.host.batchLocal) {
+            if (localBatches.has(op.role)) continue;
+            localBatches.add(op.role);
+            const group = [...owned].reverse().map(item => operations.find(candidate =>
+              candidate.label === item.label && candidate.platform === item.platform)).filter(candidate => candidate?.role === op.role);
+            await batchRouting(op.host, group, 'undo');
+            for (const candidate of group) owned.splice(owned.findIndex(item => item.label === candidate.label), 1);
+            await saveReceipt(owned);
+            continue;
+          }
+          if (await op.run('state') === 'present') await op.run('undo');
+          if (await op.run('state') !== 'missing') throw new Error('仍检测到本次配置。');
+          owned.splice(owned.indexOf(entry), 1);
+          await saveReceipt(owned);
+        } catch (error) { failures.push(entry.label + '：' + error.message); }
+      }
+      if (failures.length) throw new Error('部分路由未撤回，可重试。' + failures.join('；'));
+      return '已撤回 DevKit 本次添加的持久设置和路由。';
     }
     for (const op of operations) {
       current = op.label;
+      if (op.host.batchLocal) {
+        if (localBatches.has(op.role)) continue;
+        localBatches.add(op.role);
+        const group = [];
+        for (const candidate of operations.filter(item => item.role === op.role)) {
+          const state = await candidate.run('state');
+          if (state === 'missing') group.push(candidate);
+          else if (state !== 'present') throw new Error('配置状态发生变化。');
+        }
+        if (!group.length) continue;
+        const entries = group.map(item => ({ label: item.label, platform: item.platform }));
+        owned.push(...entries);
+        await saveReceipt?.(owned);
+        writing = true;
+        try {
+          const output = await batchRouting(op.host, group, 'add');
+          writing = false;
+          const indices = new Set([...output.matchAll(/^DEVKIT_ADDED (\d+)\r?$/gm)].map(match => Number(match[1])));
+          group.forEach((item, i) => {
+            if (indices.has(i)) added.push(item);
+            else owned.splice(owned.indexOf(entries[i]), 1);
+          });
+          await saveReceipt?.(owned);
+        } catch (error) {
+          if (error.code === 'DEVKIT_ELEVATION_CANCELLED') {
+            writing = false;
+            for (const entry of entries) owned.splice(owned.indexOf(entry), 1);
+            await saveReceipt?.(owned);
+          }
+          throw error;
+        }
+        continue;
+      }
       const state = await op.run('state');
       if (state === 'present') continue;
       if (state !== 'missing') throw new Error('配置状态发生变化。');
+      owned.push({ label: op.label, platform: op.platform });
+      await saveReceipt?.(owned);
       writing = true;
       await op.run('add');
       writing = false;
@@ -202,7 +288,13 @@ export async function applyRouting(input, profiles, lan, connect = routingManage
   } catch (error) {
     const failures = [];
     for (const op of added.reverse()) {
-      try { await op.run('undo'); if (await op.run('state') !== 'missing') throw new Error(); } catch { failures.push(op.label); }
+      try {
+        await op.run('undo');
+        if (await op.run('state') !== 'missing') throw new Error();
+        const index = owned.findIndex(entry => entry.label === op.label);
+        if (index >= 0) owned.splice(index, 1);
+        await saveReceipt?.(owned);
+      } catch { failures.push(op.label); }
     }
     throw new Error(current + '：' + error.message + (writing ? '。写入返回失败，请复核此项的最终状态' : '') + (failures.length ? '。撤回未确认：' + failures.join('、') : added.length ? '。已撤回本次已确认的更改。' : ''));
   } finally { for (const host of sessions) host.close(); }

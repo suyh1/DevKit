@@ -1,5 +1,6 @@
 import { captureBody, captureLimit } from './traffic-body.mjs';
 import http from 'node:http';
+import { once } from 'node:events';
 import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,6 +16,13 @@ const correlationHeaders = [
   'x-request-id', 'request-id', 'x-correlation-id', 'correlation-id',
   'traceparent', 'x-trace-id', 'trace-id', 'x-b3-traceid', 'b3',
 ];
+
+function stripHopHeaders(headers) {
+  const out = { ...headers };
+  for (const key of [...String(headers.connection || '').split(',').map(name => name.trim().toLowerCase()),
+    'connection', 'keep-alive', 'transfer-encoding', 'proxy-connection', 'upgrade', 'te', 'trailer']) delete out[key];
+  return out;
+}
 
 function captureRow(capture, mark) {
   const { id, startedAt, method, path, status, durationMs, resBytes, fault, traceIds } = capture;
@@ -280,12 +288,14 @@ function createListener(state, collab, update) {
     const matchedRule = state.rules.find((r) => matchFaultRule(r, method, rawUrl));
     const faultLabel = matchedRule ? `${matchedRule.name} (${matchedRule.kind})` : '';
 
+    const controller = new AbortController();
+    res.once('close', () => { if (!res.writableFinished) controller.abort(); });
     try {
       if (matchedRule && matchedRule.kind === 'delay') {
         const base = Math.max(0, Math.min(30_000, Number(matchedRule.delayMs) || 0));
         const jitter = Math.max(0, Math.min(15_000, Number(matchedRule.jitterMs) || 0));
         const waitMs = base + (jitter ? Math.floor(Math.random() * jitter) : 0);
-        if (waitMs > 0) await delay(waitMs);
+        if (waitMs > 0) await delay(waitMs, undefined, { signal: controller.signal });
       }
 
       if (matchedRule?.kind === 'reset' || matchedRule?.kind === 'status') {
@@ -319,7 +329,7 @@ function createListener(state, collab, update) {
         return;
       }
 
-      const forwardHeaders = { ...reqHeaders, host: targetUrl.host };
+      const forwardHeaders = { ...stripHopHeaders(reqHeaders), host: targetUrl.host };
       delete forwardHeaders['accept-encoding']; // keep response readable for inspection/patching
       const transport = targetUrl.protocol === 'https:' ? https : http;
 
@@ -329,6 +339,7 @@ function createListener(state, collab, update) {
           headers: forwardHeaders,
           rejectUnauthorized: false,
           timeout: 20_000,
+          signal: controller.signal,
         }, resolve);
         proxyReq.once('timeout', () => { proxyReq.destroy(new Error('上游请求超时')); });
         proxyReq.once('error', reject);
@@ -337,64 +348,82 @@ function createListener(state, collab, update) {
         req.pipe(proxyReq);
       });
 
-      const resChunks = [];
-      for await (const chunk of upstreamRes) {
-        resChunks.push(chunk);
-      }
-      let outBuf = Buffer.concat(resChunks);
-      const resHeaders = { ...upstreamRes.headers };
-      delete resHeaders['transfer-encoding'];
-
-      let preview = await captureBody(outBuf, resHeaders);
-      if (matchedRule?.kind === 'patch-json' && matchedRule.jsonPatch && (!preview.note || !resHeaders['content-encoding'])) {
-        try {
-          // Larger uncompressed JSON can still be patched beyond the preview limit.
-          const charset = /charset\s*=\s*["']?([^;\s"']+)/i.exec(resHeaders['content-type'] || '')?.[1] || 'utf-8';
-          const fullText = preview.note
-            ? new TextDecoder(charset, { fatal: true }).decode(outBuf)
-            : preview.text;
-          const parsedBody = JSON.parse(fullText);
-          const patch = JSON.parse(matchedRule.jsonPatch);
-          if (parsedBody && typeof parsedBody === 'object' && patch && typeof patch === 'object') {
-            const merged = Array.isArray(parsedBody) ? parsedBody : { ...parsedBody, ...patch };
-            outBuf = Buffer.from(JSON.stringify(merged), 'utf8');
-            resHeaders['content-type'] = 'application/json; charset=utf-8';
-            delete resHeaders['content-encoding'];
-            resHeaders['x-devkit-chaos'] = encodeURIComponent(matchedRule.name);
-            preview = await captureBody(outBuf, resHeaders);
+      const headers = stripHopHeaders(upstreamRes.headers);
+      if (/^text\/event-stream(?:\s*;|$)/i.test(String(headers['content-type'] || ''))) upstreamRes.socket.setTimeout(0);
+      const status = upstreamRes.statusCode || 502;
+      const responsePreview = [];
+      let bytes = 0;
+      let patchBytes = 0;
+      let pending = [];
+      let patchable = matchedRule?.kind === 'patch-json' && matchedRule.jsonPatch &&
+        !headers['content-encoding'] && /[/+]json(?:\s*;|$)/i.test(String(headers['content-type'] || ''));
+      const patchLimit = 1024 * 1024;
+      const responseStarted = Date.now();
+      const throttle = matchedRule?.kind === 'throttle' ? Math.max(1, Math.min(10_000, Number(matchedRule.throttleKbps) || 16)) * 1024 : 0;
+      let sent = 0;
+      async function forward(chunk) {
+        if (!res.headersSent) res.writeHead(status, headers);
+        const step = throttle ? Math.min(chunk.length, Math.max(1, Math.floor(throttle / 10))) : chunk.length;
+        for (let offset = 0; offset < chunk.length; offset += step) {
+          const part = chunk.subarray(offset, offset + step);
+          if (throttle) {
+            const wait = responseStarted + Math.floor(sent / throttle * 1000) - Date.now();
+            if (wait > 0) await delay(wait, undefined, { signal: controller.signal });
           }
-        } catch { /* non-JSON body passes through */ }
-      }
-
-      const requestCapture = await requestFields();
-      resHeaders['content-length'] = String(outBuf.length);
-      res.writeHead(upstreamRes.statusCode || 502, resHeaders);
-
-      if (matchedRule && matchedRule.kind === 'throttle') {
-        const kbps = Math.max(1, Math.min(10_000, Number(matchedRule.throttleKbps) || 16));
-        const chunkSize = Math.max(512, Math.floor((kbps * 1024) / 10));
-        for (let off = 0; off < outBuf.length; off += chunkSize) {
-          if (res.destroyed) break;
-          res.write(outBuf.subarray(off, off + chunkSize));
-          if (off + chunkSize < outBuf.length) await delay(100);
+          controller.signal.throwIfAborted();
+          if (!res.write(part)) await once(res, 'drain', { signal: controller.signal });
+          sent += part.length;
         }
-        res.end();
-      } else {
-        res.end(outBuf);
       }
-
+      function captureResponse(chunk) {
+        if (bytes < captureLimit) responsePreview.push(chunk.subarray(0, captureLimit - bytes));
+        bytes += chunk.length;
+      }
+      if (!patchable) { res.writeHead(status, headers); res.flushHeaders(); }
+      for await (const chunk of upstreamRes) {
+        if (patchable && patchBytes + chunk.length <= patchLimit) {
+          pending.push(chunk); patchBytes += chunk.length;
+          continue;
+        }
+        if (patchable) {
+          patchable = false;
+          for (const buffered of pending) { captureResponse(buffered); await forward(buffered); }
+          pending = [];
+        }
+        captureResponse(chunk);
+        await forward(chunk);
+      }
+      if (patchable) {
+        let body = Buffer.concat(pending);
+        try {
+          const charset = /charset\s*=\s*["']?([^;\s"']+)/i.exec(String(headers['content-type'] || ''))?.[1] || 'utf-8';
+          const original = JSON.parse(new TextDecoder(charset, { fatal: true }).decode(body));
+          const patch = JSON.parse(matchedRule.jsonPatch);
+          if (original && typeof original === 'object' && !Array.isArray(original) && patch && typeof patch === 'object') {
+            body = Buffer.from(JSON.stringify({ ...original, ...patch }));
+            headers['content-type'] = 'application/json; charset=utf-8';
+            headers['content-length'] = String(body.length);
+            headers['x-devkit-chaos'] = encodeURIComponent(matchedRule.name);
+          }
+        } catch { /* Forward the original response if it cannot be patched. */ }
+        captureResponse(body);
+        await forward(body);
+      }
+      const preview = await captureBody(Buffer.concat(responsePreview), headers, bytes);
       recordCapture({
         id: randomUUID(), startedAt, method, path: rawUrl, targetUrl: targetUrl.href,
-        status: upstreamRes.statusCode || 502, statusText: upstreamRes.statusMessage || '',
-        durationMs: Date.now() - t0, ...requestCapture, resBytes: outBuf.length,
-        resHeaders, resBody: preview.text, resBodyNote: preview.note,
+        status, statusText: upstreamRes.statusMessage || '', durationMs: Date.now() - t0,
+        ...await requestFields(), resBytes: bytes, resHeaders: headers, resBody: preview.text, resBodyNote: preview.note,
         fault: faultLabel, error: '',
       });
+      if (!res.headersSent) res.writeHead(status, headers);
+      res.end();
     } catch (err) {
+      if (controller.signal.aborted) return;
       if (!res.headersSent) {
         res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ error: `上游转发失败：${err.message}` }));
-      }
+      } else res.destroy();
       recordCapture({
         id: randomUUID(), startedAt, method, path: rawUrl, targetUrl: targetUrl.href,
         status: 502, statusText: 'BAD_GATEWAY', durationMs: Date.now() - t0,
@@ -503,8 +532,8 @@ function createListener(state, collab, update) {
           methods: Array.isArray(payload.methods) ? payload.methods.map((m) => String(m).toUpperCase()) : ['*'],
           rate: Math.max(0, Math.min(100, Number(payload.rate ?? 100))),
           kind,
-          delayMs: Math.max(0, Math.min(30_000, Number(payload.delayMs) || 800)),
-          jitterMs: Math.max(0, Math.min(15_000, Number(payload.jitterMs) || 200)),
+          delayMs: Math.max(0, Math.min(30_000, Number.isFinite(Number(payload.delayMs)) ? Number(payload.delayMs) : 800)),
+          jitterMs: Math.max(0, Math.min(15_000, Number.isFinite(Number(payload.jitterMs)) ? Number(payload.jitterMs) : 200)),
           statusCode: Math.max(200, Math.min(599, Number(payload.statusCode) || 503)),
           responseBody: String(payload.responseBody || '').slice(0, 16_000),
           throttleKbps: Math.max(1, Math.min(10_000, Number(payload.throttleKbps) || 16)),
@@ -539,34 +568,21 @@ function createListener(state, collab, update) {
         if (!cap) throw fail('未找到指定抓包记录。', 404);
         if (cap.resBodyNote) throw fail('仅完整的文本响应可转存为 Mock。');
         const pathOnly = cap.path.split('?')[0];
-        const mockDraft = {
-          name: `抓包固化 ${cap.method} ${pathOnly}`,
+        const collabStore = collab?.();
+        if (!collabStore) throw fail('接口模拟服务暂不可用。', 503);
+        const body = cap.resBody ?? '';
+        let format = 'text';
+        if (/[/+]json\b/i.test(String(cap.resHeaders?.['content-type'] || ''))) {
+          try { JSON.parse(body); format = 'json'; } catch { /* keep the captured text */ }
+        }
+        const rule = await collabStore.request('mock', 'create', {
+          name: `抓包固化 ${cap.method} ${pathOnly}`.slice(0, 100),
           method: cap.method,
           path: pathOnly,
-          status: cap.status || 200,
-          contentType: String(cap.resHeaders?.['content-type'] || 'application/json').replace(/(;\s*charset\s*=)[^;]+/i, '$1utf-8'),
-          body: cap.resBody || '{}',
-        };
-        const collabStore = collab?.();
-        if (collabStore) {
-          try {
-            await collabStore.request('mock', 'save', {
-              name: mockDraft.name,
-              method: mockDraft.method,
-              path: mockDraft.path,
-              scenarios: [{
-                id: randomUUID(),
-                name: '来自 HTTP 代理',
-                status: mockDraft.status,
-                headers: { 'Content-Type': mockDraft.contentType },
-                body: mockDraft.body,
-                delayMs: 0,
-              }],
-            }, { actor: 'HTTP 代理', desktopAdmin: true });
-            return { savedToMock: true, mockDraft };
-          } catch { /* fall back to returning draft */ }
-        }
-        return { savedToMock: false, mockDraft };
+          active: 0,
+          scenarios: [{ name: '来自 HTTP 代理', status: cap.status, format, body, delay: 0 }],
+        }, { authorize: access.authorize });
+        return { id: rule.id, name: rule.name };
       }
 
       throw fail('未知的流量代理操作。', 404);

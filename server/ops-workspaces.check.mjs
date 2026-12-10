@@ -28,6 +28,9 @@ test('db-workbench handles SQLite read-only guard and Redis RESP client', async 
     assert.equal(probe.ok, true);
     const schema = await mgr.request('schema', { id });
     assert.equal(schema.tables[0].name, 'items');
+    const details = await mgr.request('table-details', { id, table: 'items' });
+    assert.deepEqual(details.columns.map(column => column[0]), ['id', 'name']);
+    await assert.rejects(() => mgr.request('table-details', { id, table: 'items' }, { query: false }), /未授予/);
     const query = await mgr.request('query', { id, sql: 'SELECT * FROM items ORDER BY id' });
     assert.equal(query.rows.length, 2);
     // Regression: REPLACE() function and write keywords inside string literals stay read-only
@@ -72,6 +75,12 @@ test('containers-manager registers Compose projects and writes backups safely', 
     await mgr.request('save-compose', { id, content: 'services:\n  web:\n    image: nginx:alpine\n' });
     const loaded = await mgr.request('read-compose', { id });
     assert.match(loaded.content, /nginx:alpine/);
+    const changed = await mgr.request('save-compose', { id, original: loaded.content, content: 'services: {}\n' });
+    assert.ok(changed.backupPath);
+    await assert.rejects(() => mgr.request('restore-compose', { id }, { edit: false }), /未授予/);
+    await assert.rejects(() => mgr.request('save-compose', { id, original: loaded.content, content: 'outdated' }), /已在其他位置修改/);
+    const restored = await mgr.request('restore-compose', { id, original: changed.content });
+    assert.equal(restored.content, loaded.content);
     // Regression: path traversal & absolute file rejected; explicit new file does not overwrite existing compose.yml
     await assert.rejects(() => mgr.request('save-project', { name: 'BadAbs', directory: composeDir, file: path.join(dir, 'outside.yml') }), /绝对路径/);
     await assert.rejects(() => mgr.request('save-project', { name: 'BadRel', directory: composeDir, file: '../escape.yml' }), /超出项目目录/);
@@ -102,6 +111,17 @@ test('cron-manager validates Cron schedule, previews next runs, and runs cross-p
     assert.match(snippets.linuxCron, /devkit-cron-ok/);
     assert.match(snippets.windowsSchtasks, /schtasks/);
     assert.match(snippets.macosLaunchd, /StartCalendarInterval/);
+    const weekly = await mgr.request('upsert', { name: 'weekday', schedule: '30 9 * * 1-5', command: 'echo ok', enabled: false });
+    const weeklySnippet = await mgr.request('snippet', { id: weekly.jobs[0].id });
+    assert.match(weeklySnippet.windowsSchtasks, /WEEKLY \/D MON,TUE,WED,THU,FRI \/ST 09:30/);
+    assert.equal((weeklySnippet.macosLaunchd.match(/<key>Weekday<\/key>/g) || []).length, 5);
+    assert.match(weeklySnippet.systemdTimer, /\[Timer\]\nOnCalendar=Mon,Tue,Wed,Thu,Fri \*-\*-\* 09:30:00/);
+    assert.match(weeklySnippet.systemdService, /ExecStart=\/bin\/sh/);
+    const seconds = await mgr.request('upsert', { name: 'seconds', schedule: '0,30 * * * * *', timezone: 'UTC', command: 'echo ok', enabled: false });
+    const secondsSnippet = await mgr.request('snippet', { id: seconds.jobs[0].id });
+    assert.match(secondsSnippet.systemdTimer, /00,30 UTC/);
+    assert.match(secondsSnippet.linuxCron, /秒级触发/);
+    assert.doesNotMatch(secondsSnippet.windowsSchtasks, /\/Create/);
     // Regression: XML escaping in macOS plist + exact next run across day/month boundary
     const xmlJob = await mgr.request('upsert', { name: 'xml', schedule: '15 0 * * 1', command: 'echo a && echo b > out.log', enabled: false });
     const xmlSnip = await mgr.request('snippet', { id: xmlJob.jobs[0].id });
@@ -179,6 +199,18 @@ test('ops-hub covers env-vault masking/reveal, runbooks execution, audit-release
     assert.equal(rbRun.exitCode, 0);
     assert.match(rbRun.output, /检查服务 1 端口 80/);
     assert.equal(rbRun.output.includes('\uFFFD'), false);
+    const argument = "中国 路径 & #1; $name '";
+    const literalRun = await hub.request('runbooks', 'run', { id: rb.items[0].id, values: { who: argument, port: '80' } }, { access: { run: true } });
+    assert.equal(literalRun.exitCode, 0);
+    assert.equal(literalRun.output, '检查服务 ' + argument + ' 端口 80');
+    const waiting = await hub.request('runbooks', 'upsert', {
+      name: '停止测试', template: process.platform === 'win32' ? 'Start-Sleep -Seconds 8' : 'sleep 8',
+    });
+    const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+    const running = hub.request('runbooks', 'run', { id: waiting.items[0].id, runId }, { session: 'first' });
+    await assert.rejects(() => hub.request('runbooks', 'cancel-run', { runId }, { session: 'other' }), /找不到当前会话/);
+    await hub.request('runbooks', 'cancel-run', { runId }, { session: 'first' });
+    assert.equal((await running).cancelled, true);
 
     // Shell output decoder: split UTF-8 chunks + mixed UTF-8/GB18030 lines on Windows
     const utf8Bytes = Buffer.from('检查服务 1 端口 80', 'utf8');

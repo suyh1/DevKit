@@ -1,6 +1,6 @@
 import { tools, type Options, type ToolId } from './tools';
 import { workspaceModules, type WorkspaceModuleId } from './catalog';
-import { parseColor } from './colors';
+import { hexColor, parseColor } from './colors';
 import { parseCsv } from './practical';
 import { timestampDate } from './time-conversion';
 import { ipv4 } from './extended';
@@ -14,7 +14,7 @@ export type ServiceDraft = { kind: 'jar' | 'npm' | 'program' | 'script'; jar?: s
 
 export type Suggestion =
   | { kind: 'tool'; id: ToolId; name: string; reason: string; input?: string; options?: Options }
-  | { kind: 'workspace'; id: WorkspaceModuleId; name: string; reason: string; service?: ServiceDraft; hostDraft?: Partial<import('./lan-api').HostDraft>; resourceId?: string; archivePath?: string; gitMode?: import('./git-api').GitMode;gitSeed?:import('./git-api').GitSeed; httpDraft?: HttpDraft; options?: never };
+  | { kind: 'workspace'; id: WorkspaceModuleId; name: string; reason: string; service?: ServiceDraft; hostDraft?: Partial<import('./lan-api').HostDraft>; resourceId?: string; archivePath?: string; gitMode?: import('./git-api').GitMode;gitSeed?:import('./git-api').GitSeed; httpDraft?: HttpDraft; workspaceInput?: string; options?: never };
 export const DETECTION_LIMIT = 200_000;
 
 export function matchingFileTools(name: string) {
@@ -49,10 +49,54 @@ type Rules = {
   tool: (id: ToolId, reason: string, options?: Options, input?: string) => void;
   workspace: (id: WorkspaceModuleId, reason: string, service?: ServiceDraft, resourceId?: string, httpDraft?: HttpDraft) => void;
   open: (id: ToolId, reason: string) => void;
+  paste: (id: WorkspaceModuleId, reason: string, input: string) => void;
 };
 
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function cssShadowOptions(text: string): Options | undefined {
+  const value = /\bbox-shadow\s*:\s*([^;}]+)/i.exec(text)?.[1].trim();
+  if (!value) return;
+  const layers = value === 'none' ? [] : value.split(/,(?![^()]*\))/);
+  if (layers.length > 6) return;
+  try {
+    const parsed = layers.map((layer, index) => {
+      const tokens: string[] = layer.trim().match(/[\w-]+\([^)]*\)|\S+/g) || [];
+      const inset = tokens.includes('inset');
+      const dimensions = tokens.filter(token => /^[-+]?(?:\d+(?:\.\d+)?|\.\d+)px$|^0$/i.test(token));
+      const paint = tokens.filter(token => token !== 'inset' && !dimensions.includes(token));
+      const [x, y, blur = 0, spread = 0] = dimensions.map(token => Number.parseFloat(token));
+      if (dimensions.length < 2 || dimensions.length > 4 || paint.length > 1 || blur < 0) throw new Error();
+      const color = parseColor(paint[0] || '#000');
+      return { id: 'layer-' + index, inset, x, y, blur, spread, color: hexColor(color, false), alpha: color.a };
+    });
+    return { mode: 'shadow', layers: JSON.stringify(parsed) };
+  } catch { return; }
+}
+
+function flexOptions(text: string): Options {
+  const options: Options = {};
+  const declarations = { 'flex-direction': 'direction', 'flex-wrap': 'wrap', 'justify-content': 'justify', 'align-items': 'align', gap: 'gap', width: 'width' };
+  for (const [property, key] of Object.entries(declarations)) {
+    const value = new RegExp('(?:^|[;{\\s])' + property + '\\s*:\\s*([^;}]+)', 'i').exec(text)?.[1].trim();
+    if (!value) continue;
+    if (key === 'width' || key === 'gap') {
+      const pixels = /^(\d+)px$/.exec(value)?.[1] || (value === '0' ? '0' : '');
+      if (pixels && Number(pixels) >= (key === 'width' ? 120 : 0) && Number(pixels) <= (key === 'width' ? 1200 : 100)) options[key] = pixels;
+    } else if (({
+      direction: ['row', 'row-reverse', 'column', 'column-reverse'],
+      wrap: ['nowrap', 'wrap', 'wrap-reverse'],
+      justify: ['flex-start', 'center', 'flex-end', 'space-between', 'space-around', 'space-evenly'],
+      align: ['stretch', 'flex-start', 'center', 'flex-end'],
+    }[key] || []).includes(value)) options[key] = value;
+  }
+  return options;
+}
+
+function secretMaterial(text: string) {
+  return /(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|LTAI[a-zA-Z0-9]{12,}|(?:postgres(?:ql)?|mysql|redis|rediss|mongodb):\/\/[^:\s/@]+:[^@\s]+@|"(?:password|secret|token|api[_-]?key)"\s*:\s*"[^"]+")/i.test(text);
 }
 
 function contract(r: Rules, comparable: boolean) {
@@ -76,6 +120,12 @@ function jsonRules(data: unknown, text: string, r: Rules) {
   const { tool, workspace } = r;
   const first = Array.isArray(data) ? data[0] : data;
   const rows = Array.isArray(data) && data.length > 0 && data.every(record);
+  if (record(data) && Array.isArray(data.rules) && data.rules.some(rule => record(rule) && ['allow', 'deny'].includes(String(rule.effect)))) {
+    tool('state-rbac-verify', '检测 RBAC 权限规则冲突并模拟命中链路', { mode: 'rbac' });
+  }
+  if (secretMaterial(text)) tool('secret-scan', '检测到疑似密钥或凭据，建议扫描并脱敏');
+  if (/"(?:name|user|email|phone|mobile|address|secret|token|password|api[_-]?key|姓名|手机|地址)"\s*:/i.test(text) || secretMaterial(text))
+    tool('repro-anonymize', '保形脱敏 JSON 敏感字段并生成可逆字典');
   if (record(first) && record(first.Plan) && typeof first.Plan['Node Type'] === 'string')
     tool('pg-plan', '识别到 PostgreSQL 执行计划');
   if (record(data)) {
@@ -215,7 +265,7 @@ function webAddressRules(text: string, { tool, workspace }: Rules) {
   return false;
 }
 
-function scalarRules(text: string, lines: string[], { tool, workspace }: Rules) {
+function scalarRules(text: string, lines: string[], { tool, workspace, paste }: Rules) {
   const first = lines[0];
   if (/^eyJ[\w-]*\.[\w-]+\.[\w-]*$/.test(text)) tool('jwt', '识别到 JWT，可查看载荷');
   if (/^H4sI[A-Za-z0-9+/=\s]*$/.test(text)) tool('gzip', '疑似 GZip Base64', { mode: 'decompress' });
@@ -249,9 +299,9 @@ function scalarRules(text: string, lines: string[], { tool, workspace }: Rules) 
   if (/^otpauth:\/\/(?:totp|hotp)\//i.test(text)) tool('otp-debug', '解析 otpauth 链接并计算动态口令');
   if (/^\d{17,19}$/.test(text) && BigInt(text) > 4_000_000_000_000_000n) tool('snowflake', '解析 64 位雪花 ID 的时间与节点', { mode: 'parse' });
   if (/^(?:POINT|LINESTRING|POLYGON)\s*\(/i.test(text)) tool('coord-convert', '转换 WKT 坐标系或转为 GeoJSON', { format: 'wkt' });
-  if (/^(?:[\d*/,-]+\s+){4}[\d*/,-]+$/.test(text) && !text.includes('\n')) {
-    tool('cron', '识别到五字段 Cron 表达式');
-    workspace('cron-jobs', '创建跨平台定时调度任务');
+  if (/^(?:[\d*/,-]+\s+){4,5}[\d*/,-]+$/.test(text) && !text.includes('\n')) {
+    if (text.split(/\s+/).length === 5) tool('cron', '识别到五字段 Cron 表达式');
+    paste('cron-jobs', '带入 Cron 表达式创建调度草稿', text);
   }
   if (lines.every(line => /^v?\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(line.trim()))) tool('semver', '检查语义版本和范围');
   const pairRe = /^([+-]?\d+(?:\.\d+)?)\s*[,，]\s*([+-]?\d+(?:\.\d+)?)$/;
@@ -284,13 +334,13 @@ function codeRules(text: string, lines: string[], r: Rules) {
   if (/\\u(?:[\da-f]{4}|\{[\da-f]{1,6}\})/i.test(text)) tool('unicode', '解码 Unicode 转义', { mode: 'decode' });
   if (/^(?:export\s+)?[A-Z_][A-Z_\d]*=/m.test(text)) {
     tool('env', '识别到环境变量赋值');
-    r.workspace('env-vault', '可保存到团队环境配置与密钥中心');
+    r.paste('env-vault', '带入环境变量创建配置集草稿', text);
   }
   if (/^[\w-]+(?:\.[\w-]+)+\s*[=:]/m.test(text)) tool('properties', '识别到点分配置键');
   if (/^\??[\w.%~-]+=[^\s&]*(?:&[\w.%~-]+=[^\s&]*)*$/.test(text)) tool('query-string', '识别到查询参数串');
   if (/^(?:openapi|swagger):\s*\S+/m.test(text) && /^paths:\s*/m.test(text)) contract(r, /^openapi:/m.test(text));
   if (/^(?:spring|server|management):\s*$/m.test(text)) tool('spring-config', '识别到 Spring YAML 配置', { target: '', env: '' });
-  if (/^services:\s*$/m.test(text) && /^\s+image:\s+\S+/m.test(text)) r.workspace('containers', '识别到 Docker Compose 编排配置');
+  if (/^services:\s*$/m.test(text) && /^\s+(?:image|build):\s*\S+/m.test(text)) r.paste('containers', '带入 Docker Compose 编排草稿', text);
   if (/^(?:SELECT\b|INSERT\s+INTO\b|UPDATE\s+\S+\s+SET\b|DELETE\s+FROM\b|CREATE\s+(?:TABLE|INDEX|VIEW)\b|ALTER\s+TABLE\b|DROP\s+TABLE\b|TRUNCATE\b|WITH\s+\w+\s+AS\b)/i.test(text)) {
     tool('sql', '整理 SQL 语句');
     tool('sql-dialect', '转换 MySQL / PG / Oracle / 达梦 / 金仓方言');
@@ -298,7 +348,7 @@ function codeRules(text: string, lines: string[], r: Rules) {
       tool('ddl-impact', '评估 DDL 锁表与截断风险并生成回滚草案');
     }
     tool('repro-anonymize', '保形脱敏表名与敏感字段并生成可逆字典');
-    r.workspace('db-workbench', '在数据库工作台中执行或收藏查询');
+    r.paste('db-workbench', '带入数据库工作台的查询编辑器', text);
   }
   if (/^\s*(?:initial|start)\s*[:=]/im.test(text) && /->/.test(text)) {
     tool('state-rbac-verify', '验证状态机死胡同、不可达态与环路', { mode: 'fsm' });
@@ -309,7 +359,11 @@ function codeRules(text: string, lines: string[], r: Rules) {
   if (/(?:traceId|trace_id|requestId|req_id)[=:"']\s*[\w-]{3,}/i.test(text) && /\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}/.test(text)) {
     tool('trace-stitch', '按 TraceId 拼装多服务因果链路与时钟诊断');
   }
-  if (/cubic-bezier\s*\(|\bbox-shadow\s*:/i.test(text)) r.open('css-motion-shadow', '可视化编辑 CSS 动效曲线与阴影');
+  const bezier = /cubic-bezier\(\s*([^)]+)\)/i.exec(text)?.[1].split(',').map(Number);
+  const shadow = cssShadowOptions(text);
+  if (shadow) tool('css-motion-shadow', '带入多层阴影参数', shadow);
+  else if (bezier?.length === 4 && bezier.every(Number.isFinite) && [bezier[0], bezier[2]].every(x => x >= 0 && x <= 1))
+    tool('css-motion-shadow', '带入贝塞尔曲线参数', { mode: 'motion', points: bezier.join(',') });
   if (/\{\{[#/\s]?[\w.@ ]+\}\}/.test(text)) tool('template-render', '识别到模板占位符，可批量渲染数据', { target: text }, '');
 
   const ts = /^(?:export\s+)?(?:interface|type)\s+\w+/m.test(text);
@@ -319,7 +373,7 @@ function codeRules(text: string, lines: string[], r: Rules) {
   const css = /^[.#:@\w-][^{}\n]{0,200}\{\s*[\w-]+\s*:/.test(text);
   if (ts || js || css || html) tool('code-format', '整理识别到的前端代码', { language: ts ? 'typescript' : js ? 'babel' : html ? 'html' : 'css' });
   if (ts || js) tool('ast-search', '按语法模板检索 JS / TS');
-  if (/\bdisplay:\s*(?:inline-)?flex\b/i.test(text)) r.open('css-flex', '打开 Flex 参数预览');
+  if (/\bdisplay:\s*(?:inline-)?flex\b/i.test(text)) tool('css-flex', '带入 Flex 布局参数', flexOptions(text));
   const gridRow = /^[a-zA-Z_.][\w.-]*(?: +[a-zA-Z_.][\w.-]*)+$/;
   const gridWidth = first.split(/ +/).length;
   if (lines.length > 1 && lines.every(line => gridRow.test(line) && line.split(/ +/).length === gridWidth))
@@ -331,7 +385,7 @@ function codeRules(text: string, lines: string[], r: Rules) {
   if (/(?:\+-|\\-)\s+[\w.-]+:[\w.-]+:[\w.-]+:/.test(text)) tool('maven-path', '识别到 Maven 依赖树');
 }
 
-function serviceRules(text: string, first: string, { tool, workspace }: Rules) {
+function serviceRules(text: string, first: string, { tool, workspace, paste }: Rules) {
   if (/Preparing:\s*\S/.test(text) && /Parameters:/.test(text)) {
     tool('mybatis-sql', '配对 SQL 预编译语句与参数');
     workspace('logs', '可在日志中心追踪服务输出');
@@ -358,13 +412,13 @@ function serviceRules(text: string, first: string, { tool, workspace }: Rules) {
   }
   if (/^location\s+(?:=|\^~|~\*|~|\/)/m.test(text)) tool('route-match', '测试 Nginx location 匹配优先级', { mode: 'nginx' });
   if (/^\/[\w/-]*:[a-zA-Z_]\w*/m.test(text) && !/\s/.test(first)) tool('route-match', '测试 Express 路由参数匹配', { mode: 'route' });
-  if (/(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|LTAI[a-zA-Z0-9]{12,}|(?:postgres(?:ql)?|mysql|redis|rediss|mongodb):\/\/[^:\s/@]+:[^@\s]+@)/i.test(text)) {
+  if (secretMaterial(text)) {
     tool('secret-scan', '检测到疑似密钥或凭据，建议扫描并脱敏');
-    if (/^(?:postgres(?:ql)?|mysql|redis|rediss):\/\//i.test(text)) workspace('db-workbench', '可在数据库与缓存工作台建立连接');
   }
+  if (/^(?:postgres(?:ql)?|mysql|redis|rediss):\/\/\S+$/i.test(text)) paste('db-workbench', '带入数据库连接配置', text);
   if (/^(?:docker\s+(?:compose|ps|logs)|podman\s+(?:compose|ps))/i.test(text)) workspace('containers', '管理本机容器与 Compose 项目');
-  if (/^(?:127\.0\.0\.1|::1|\d{1,3}(?:\.\d{1,3}){3})\s+[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}(?:\s|$)/im.test(text)) workspace('net-diag', '可在 Hosts 与端口进程管理中维护 Hosts 方案');
-  if (/^(?:wss?:\/\/|udp:\/\/)/i.test(text)) workspace('protocol-lab', '在网络与串口协议调试中建立实时 WebSocket / UDP 会话并解码帧');
+  if (/^(?:127\.0\.0\.1|::1|\d{1,3}(?:\.\d{1,3}){3})\s+[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}(?:\s|$)/im.test(text)) paste('net-diag', '带入 Hosts 方案草稿', text);
+  if (/^(?:wss?:\/\/|udp:\/\/)\S+$/i.test(text)) paste('protocol-lab', '带入连接地址创建协议端点草稿', text);
   if (/^(?:curl\s|(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\S+)/i.test(text)) {
     workspace('http', '识别到 HTTP 请求');
     workspace('traffic-proxy', '可通过 HTTP 代理与故障注入抓包或注入混沌故障');
@@ -415,7 +469,7 @@ function documentRules(text: string, lines: string[], r: Rules) {
 // Only inspect the explicitly supplied string. File and workspace matches are navigation.
 export function detectTools(input: string): Suggestion[] {
   if (input.length > DETECTION_LIMIT) throw new Error('内容识别最多支持 200,000 字符，请直接导入目标工具处理更大的内容。');
-  const text = input.trim();
+  const text = input.trim().replace(/^[\u202a\u202b\u202d\u202e\u2066-\u2068]+|[\u202c\u2069]+$/g, '').trim();
   if (!text && !/[\ufeff\u00a0]/.test(input)) return [];
   const matches = new Map<string, Suggestion>();
   const add = (s: Suggestion) => { if (!matches.has(s.id)) matches.set(s.id, s); };
@@ -423,6 +477,7 @@ export function detectTools(input: string): Suggestion[] {
     tool: (id, reason, options, source = input) => add({ kind: 'tool', id, name: toolNames.get(id)!, reason, options, input: source }),
     open: (id, reason) => add({ kind: 'tool', id, name: toolNames.get(id)!, reason }),
     workspace: (id, reason, service, resourceId, httpDraft) => add({ kind: 'workspace', id, name: workspaceNames.get(id)!, reason, ...(service && { service }), ...(resourceId && { resourceId }), ...(httpDraft && { httpDraft }), ...(id === 'lan-hosts' && /^[\d.]+$/.test(text) && { hostDraft: { mode: 'ssh', address: text, port: 22 } }) }),
+    paste: (id, reason, workspaceInput) => add({ kind: 'workspace', id, name: workspaceNames.get(id)!, reason, workspaceInput }),
   };
   const archive = /^(?:代码项目打包|打包代码项目|项目打包|打包项目)[ \t]+(["']?)((?:\/|[a-z]:[\\/]|\\\\)[^\r\n]*)\1$/i.exec(text);
   if (archive) add({kind:'workspace', id:'project-archive', name:'代码项目打包', reason:'带入项目目录', archivePath:archive[2]});
@@ -518,8 +573,8 @@ export function detectTools(input: string): Suggestion[] {
   documentRules(text, lines, rules);
   const commandHelp = /^(?:sudo\s+)?(ls|df|du|find|grep|awk|sed|tar|chmod|chown|systemctl|journalctl|free|lsblk|lscpu|vmstat|ps|ss|ip|man)(?:\s+[^\n]+)?$/.exec(text);
   if (commandHelp) rules.workspace('dev-docs', '查阅命令的中文用法和示例', undefined, 'search:' + commandHelp[1]);
-  if (!matches.size) fileRules(text, rules);
-  if (!matches.size) {
+  if (!matches.size || matches.size === 1 && matches.has('invisible')) fileRules(text, rules);
+  if (!matches.size || matches.size === 1 && matches.has('invisible')) {
     const action = findTaskAction(text);
     if (action) return [action];
   }

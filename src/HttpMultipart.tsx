@@ -37,7 +37,7 @@ export default function HttpMultipart({ fields, change, disabled }: { fields: Mu
     <legend>请求体上传</legend>
     <label><input role="switch" className="liquid-toggle" type="checkbox" checked={!!fields} onChange={event => change(event.target.checked ? [multipartField()] : null)} /> multipart/form-data</label>
     {fields && <>
-      <p className="preview-note">发送时使用以下表单字段和文件。选中的内容仅保留在当前页面。每项最多 1 MB，整份表单最多 2 MB。</p>
+      <p className="preview-note">发送时使用以下表单字段和文件。保存请求时会记录字段结构。勾选保存明文正文可保留文本值，附件需要重新选择。每项最多 1 MB，整份表单最多 2 MB。</p>
       {fields.map((row, index) => <div className="http-multipart-row" key={index}>
         <TextInput aria-label={`表单字段名称 ${index + 1}`} placeholder="字段名" value={row.name} maxLength={255} onChange={event => patch(index, { name: event.target.value })} />
         <select aria-label={`表单字段类型 ${index + 1}`} value={row.kind} onChange={event => patch(index, { kind: event.target.value === 'file' ? 'file' : 'text', file: undefined })}><option value="text">文本</option><option value="file">文件</option></select>

@@ -4,7 +4,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ClipboardCheck, Plus, RefreshCw, Search, ShieldAlert, Trash2 } from 'lucide-react';
 import SegmentedControl from './SegmentedControl';
 import { MotionButton } from './Motion';
-import { Modal } from './project-components';
+import { Modal, ModalCancel } from './project-components';
+import { auditAction, auditOutcome } from './audit-labels';
+import { workspaceModules } from './catalog';
+import { RelatedLink } from './related-workspaces';
 import Skeleton from './Skeleton';
 import { opsRequest } from './ops-api';
 import './ops-workspaces.css';
@@ -41,6 +44,9 @@ export default function AuditReleaseWorkspace({ active, canEdit = true }: { acti
 
   const requestVersion = useRef(0);
   const initialized = useRef(false);
+  const saving = useRef(false);
+  const latestQuery = useRef('');
+  latestQuery.current = auditQuery;
   const load = useCallback(async (query = '', initial = false) => {
     const version = ++requestVersion.current;
     if (initial || !initialized.current) setLoading(true);
@@ -76,25 +82,28 @@ export default function AuditReleaseWorkspace({ active, canEdit = true }: { acti
 
   async function removeRelease(ticket: ReleaseTicket) {
     if (!await confirm({ title: `删除发布单「${ticket.title}」？`, detail: '删除后该发布单及其核查清单无法恢复，审计日志仍会保留。', confirm: '删除发布单', cancel: '取消' })) return;
-    setBusy(true); setError('');
+    if (saving.current) return;
+    saving.current = true; requestVersion.current++; setBusy(true); setError('');
     try {
       const data = await opsRequest<{ releases: ReleaseTicket[]; audit: AuditEntry[] }>('audit-release', 'remove', { id: ticket.id });
-      setReleases(data.releases); setAudit(data.audit); setSelectedId(data.releases[0]?.id ?? '');
+      setReleases(data.releases); setSelectedId(data.releases[0]?.id ?? '');
+      await load(latestQuery.current);
     } catch (failure) { setError((failure as Error).message); }
-    finally { setBusy(false); }
+    finally { saving.current = false; setBusy(false); }
   }
 
   async function saveRelease(ticket: ReleaseTicket) {
-    setBusy(true); setError('');
+    if (saving.current) return;
+    saving.current = true; requestVersion.current++; setBusy(true); setError('');
     try {
       const data = await opsRequest<{ releases: ReleaseTicket[]; audit: AuditEntry[] }>('audit-release', 'upsert', ticket);
       setReleases(data.releases);
-      setAudit(data.audit);
       setEditing(null);
+      await load(latestQuery.current);
       setSelectedId(ticket.id || data.releases[0]?.id || '');
       setNotice('发布单已更新。');
     } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
+    finally { saving.current = false; setBusy(false); }
   }
 
   return (
@@ -168,16 +177,19 @@ export default function AuditReleaseWorkspace({ active, canEdit = true }: { acti
                 </small>
                 <strong>发版核查清单 ({current.checklist.filter((c) => c.done).length}/{current.checklist.length})</strong>
                 <div className="ops-list">
-                  {current.checklist.map((item) => (
-                    <label key={item.id} className="ops-check-row">
-                      <input type="checkbox" className="form-check" disabled={!canEdit} checked={item.done} onChange={(e) => {
+                  {current.checklist.map((item) => {
+                    const module = workspaceModules.find(entry => entry.id === item.module || entry.name === item.module);
+                    return <div key={item.id} className="ops-check-row">
+                      <label className="ops-check-row">
+                      <input type="checkbox" className="form-check" disabled={!canEdit || busy || searching} checked={item.done} onChange={(e) => {
                         const updated = { ...current, checklist: current.checklist.map((c) => (c.id === item.id ? { ...c, done: e.target.checked } : c)) };
                         void saveRelease(updated);
                       }} />
                       <span style={{ textDecoration: item.done ? 'line-through' : undefined, opacity: item.done ? 0.65 : 1 }}>{item.label}</span>
-                      {item.module && <span className="ops-badge" style={{ marginLeft: 'auto' }}>{item.module}</span>}
-                    </label>
-                  ))}
+                      </label>
+                      {module && <RelatedLink page={module.id}>{module.name}</RelatedLink>}
+                    </div>;
+                  })}
                 </div>
                 {current.rollbackPlan && (
                   <details><summary>回滚预案</summary>
@@ -209,9 +221,9 @@ export default function AuditReleaseWorkspace({ active, canEdit = true }: { acti
                     <tr key={idx}>
                       <td><small>{entry.at ? new Date(entry.at).toLocaleString('zh-CN', { hour12: false }) : '-'}</small></td>
                       <td>{entry.visitor || '共享口令 / 本机'}</td>
-                      <td><code>{entry.action}</code></td>
+                      <td>{auditAction(entry.action)}</td>
                       <td>{(entry.detail?.length ?? 0) > 64 ? <details><summary>查看操作详情</summary><pre className="ops-pre">{entry.detail}</pre></details> : entry.detail || '-'}</td>
-                      <td><span className="ops-badge" data-tone={entry.outcome === 'ok' ? 'ok' : 'danger'}>{entry.outcome}</span></td>
+                      <td><span className="ops-badge" data-tone={entry.outcome === 'ok' ? 'ok' : 'danger'}>{auditOutcome(entry.outcome)}</span></td>
                     </tr>
                   ))}
                 </tbody>
@@ -222,12 +234,11 @@ export default function AuditReleaseWorkspace({ active, canEdit = true }: { acti
       )}
 
       {editing && (
-        <Modal title={editing.id ? '编辑发布单' : '新建发布单'} closeLabel="关闭" close={() => setEditing(null)} busy={busy} wide footer={<footer>
-          <button className="secondary-button" onClick={() => setEditing(null)}>取消</button>
+        <Modal title={editing.id ? '编辑发布单' : '新建发布单'} closeLabel="关闭" close={() => setEditing(null)} draft={editing} busy={busy} feedback={error} wide footer={<footer>
+          <ModalCancel />
           <MotionButton className="run-button" busy={busy} onClick={() => void saveRelease(editing)}>保存发布单</MotionButton>
         </footer>}>
-          {error && <p className="ops-banner-note" data-tone="error" role="alert">{error}</p>}
-          <div className="ops-form-grid">
+           <div className="ops-form-grid">
             <label className="ops-field full">发布单标题<input value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} placeholder="例如：订单中心 v3.2.0 生产发版" /></label>
             <label className="ops-field">版本号<input value={editing.version} onChange={(e) => setEditing({ ...editing, version: e.target.value })} placeholder="v3.2.0" /></label>
             <label className="ops-field">关联项目<input value={editing.project} onChange={(e) => setEditing({ ...editing, project: e.target.value })} /></label>
@@ -257,10 +268,13 @@ export default function AuditReleaseWorkspace({ active, canEdit = true }: { acti
                       ...editing,
                       checklist: editing.checklist.map((c, i) => (i === idx ? { ...c, label: e.target.value } : c)),
                     })} />
-                    <input style={{ flex: 1 }} placeholder="关联模块（可选）" value={item.module} onChange={(e) => setEditing({
+                    <select style={{ flex: 1 }} aria-label="关联栏目" value={workspaceModules.find(module => module.name === item.module)?.id ?? item.module} onChange={(event) => setEditing({
                       ...editing,
-                      checklist: editing.checklist.map((c, i) => (i === idx ? { ...c, module: e.target.value } : c)),
-                    })} />
+                      checklist: editing.checklist.map((c, i) => (i === idx ? { ...c, module: event.target.value } : c)),
+                    })}>
+                      <option value="">无关联栏目</option>
+                      {workspaceModules.map(module => <option key={module.id} value={module.id}>{module.name}</option>)}
+                    </select>
                     <button type="button" className="icon-button" aria-label="删除核查项" onClick={() => setEditing({
                       ...editing,
                       checklist: editing.checklist.filter((_, i) => i !== idx),

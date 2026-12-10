@@ -11,6 +11,7 @@ import { findTaskAction } from './task-discovery';
 import { openWorkspaceLink, parseWorkspaceLink, workspaceSearch } from './workspace-links';
 import type { WorkspacePage, WorkspaceResult } from './workspace-links';
 import { workspaceModuleNav } from './ui';
+import { workspaceModules } from './catalog';
 import { shiftEnterShortcut } from './platform-keys';
 
 export default function CommandPalette({ open, onClose, onChoose, favorites = [], recent = [], pages = [], tasks = [], onResume }: { open: boolean; onClose: () => void; onChoose?: (id: ToolId, fresh?: boolean, options?: Options) => void; favorites?: ToolId[]; recent?: ToolId[]; pages?: WorkspacePage[]; tasks?: Task[]; onResume?: (id: string) => void }) {
@@ -42,7 +43,7 @@ export default function CommandPalette({ open, onClose, onChoose, favorites = []
     const hashAt = query.indexOf('#');
     const pasted = hashAt >= 0 ? parseWorkspaceLink(query.slice(hashAt).trim()) : undefined;
     const allShared: (WorkspaceResult & { taskMatch?: boolean })[] = pasted && pages.includes(pasted.page)
-      ? [{ ...pasted, label: '打开资源链接', detail: pasted.page, taskMatch: true }]
+      ? [{ ...pasted, label: '打开资源链接', detail: workspaceModules.find(module => module.id === pasted.page)?.name || '共享资源', taskMatch: true }]
       : [
         ...searchWorkspaceResults(query, suggested).filter(({ item }) => pages.includes(item.id))
           .map(({ item, action }) => ({
@@ -50,7 +51,7 @@ export default function CommandPalette({ open, onClose, onChoose, favorites = []
             id: action?.kind === 'workspace' ? action.resourceId : undefined,
           })),
         ...resources.filter(item => item.id && pages.includes(item.page) && normalized &&
-          terms.every(term => (item.label + ' ' + item.detail + ' ' + item.page).normalize('NFKC').toLowerCase().includes(term))),
+          terms.every(term => (item.label + ' ' + item.detail + ' ' + (workspaceModules.find(module => module.id === item.page)?.name ?? '') + ' ' + item.page).normalize('NFKC').toLowerCase().includes(term))),
       ];
     const taskResults = onResume ? tasks.flatMap((task, index) => {
       const tool = tools.find(item => item.id === task.toolId)!;

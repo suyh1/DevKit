@@ -1,9 +1,11 @@
 import { jsonObjectFields } from './result-model';
+import { multipartLimits } from '../shared/http-multipart.mjs';
 
 export type HttpInput = { url: string; method: string; headers: Record<string, string>; body: string; timeout: number; multipart?: { name: string; value?: string; file?: { name: string; type: string; data: string } }[] };
 export type HttpResponse = { url: string; method: string; status: number; statusText: string; headers: [string, string][]; body: string; binary: boolean; bytes: number; transferredBytes: number; elapsed: number; redirected: boolean };
 export type HttpDraft = { config: string; name: string };
-export type HttpEntry = { id: string; name: string; config: string; timeout: number; sensitive: boolean };
+export type HttpStoredPart = { name: string; kind: 'text' | 'file'; value: string };
+export type HttpEntry = { id: string; name: string; config: string; timeout: number; sensitive: boolean; multipart?: HttpStoredPart[] };
 export function parseHttpConfig(text: string, timeout = 15000): HttpInput {
   if (!Number.isInteger(timeout) || timeout < 100 || timeout > 120000) throw new Error('超时必须是 100–120,000 毫秒。');
   const fields = jsonObjectFields(text);
@@ -25,8 +27,8 @@ export function parseHttpConfig(text: string, timeout = 15000): HttpInput {
     }
   }
   const node = fields.get('body');
-  const body = node ? node.raw.startsWith('"') ? JSON.parse(node.raw) as string : node.raw : '';
-  if (node && !node.raw.startsWith('"') && !Object.keys(headers).some(key => key.toLowerCase() === 'content-type')) headers['Content-Type'] = 'application/json';
+  const body = node && node.raw !== 'null' ? node.raw.startsWith('"') ? JSON.parse(node.raw) as string : node.raw : '';
+  if (body && node && !node.raw.startsWith('"') && !Object.keys(headers).some(key => key.toLowerCase() === 'content-type')) headers['Content-Type'] = 'application/json';
   if (body && ['GET', 'HEAD'].includes(method)) throw new Error('GET/HEAD 不支持请求体。');
   return { url, method, headers, body, timeout };
 }
@@ -47,7 +49,17 @@ export function readHttpCollection(text: string): HttpEntry[] {
   return source.entries.map((entry: HttpEntry) => {
     if (!entry || typeof entry.id !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(entry.id) || ids.has(entry.id) || typeof entry.name !== 'string' || !entry.name.trim() || entry.name.length > 100 || typeof entry.config !== 'string' || entry.config.length > 2_000_000 || typeof entry.sensitive !== 'boolean' || !Number.isInteger(entry.timeout) || entry.timeout < 100 || entry.timeout > 120000) throw new Error('请求集合条目无效。');
     ids.add(entry.id); parseHttpConfig(entry.config, entry.timeout);
-    return { id: entry.id, name: entry.name.trim(), config: entry.sensitive ? entry.config : savedHttpConfig(entry.config, false), timeout: entry.timeout, sensitive: entry.sensitive };
+    const parts = entry.multipart;
+    if (parts !== undefined && (!Array.isArray(parts) || parts.length > multipartLimits.rows ||
+      parts.some(part => !part || typeof part.name !== 'string' || part.name.length > 255 ||
+        !['text', 'file'].includes(part.kind) || typeof part.value !== 'string' || part.value.length > multipartLimits.part))) {
+      throw new Error('请求集合中的表单字段无效。');
+    }
+    return {
+      id: entry.id, name: entry.name.trim(), config: entry.sensitive ? entry.config : savedHttpConfig(entry.config, false),
+      timeout: entry.timeout, sensitive: entry.sensitive,
+      ...(parts && { multipart: parts.map(({ name, kind, value }) => ({ name, kind, value: entry.sensitive && kind === 'text' ? value : '' })) }),
+    };
   });
 }
 export const collectionText = (entries: HttpEntry[]) => JSON.stringify({ format: 'devkit-http-collection', version: 1, entries }, null, 2);

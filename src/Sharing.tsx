@@ -19,6 +19,22 @@ import { Modal, ModalForm, Field } from "./project-components";
 import { MotionButton, MotionPresence } from "./Motion";
 import { copyText } from "./motion-primitives";
 import "./sharing.css";
+import { auditAction, auditOutcome } from './audit-labels';
+
+const opsReadLabels: Record<string, string> = {
+  'project-archive': '已有打包任务与成品信息',
+  'db-workbench': '数据库与缓存连接档案',
+  containers: '容器状态和 Compose 项目',
+  'cron-jobs': '任务定义和执行记录',
+  'env-vault': '环境配置与脱敏后的字段值',
+  runbooks: '运维脚本与参数模板',
+  'audit-release': '发布检查单与审计记录',
+  'net-diag': 'Hosts 方案和监听端口',
+  'traffic-proxy': 'HTTP 代理和抓包记录',
+  'incident-blackbox': '故障快照和复盘时间线',
+  'protocol-lab': '协议端点和收发记录',
+  'fleet-radar': '基线方案和巡检结果',
+};
 
 const serviceCatalog = [
   {
@@ -418,6 +434,12 @@ function SharingPanel({
     [message, setMessage] = useState(""),
     [saved, setSaved] = useState(0);
   const [audit, setAudit] = useState<SharingAudit[] | null>(null);
+  const [auditError, setAuditError] = useState('');
+  async function loadAudit() {
+    setAudit(null); setAuditError('');
+    try { setAudit(await projectRequest<SharingAudit[]>('sharing-audit')); }
+    catch (error) { setAuditError((error as Error).message); }
+  }
   const [serviceFilter, setServiceFilter] = useState('');
   const [onlyEnabled, setOnlyEnabled] = useState(false);
   const [collapsedServices, setCollapsedServices] = useState<Record<string, boolean>>({});
@@ -795,7 +817,7 @@ function SharingPanel({
                                   : service.id === 'whiteboard' ? '白板、截图和全部标注'
                                   : service.id === 'file-shares' ? '和下载已发布的文件与文件夹'
                                   : service.id === 'git' ? '已发布仓库的代码差异、分支、标签与提交历史'
-                                  : service.id === 'dev-docs' ? '全部开发文档及历史版本' : service.id === 'knowledge' ? '全部团队文档及历史版本' : service.id === 'project-todos' ? '已发布的待办清单' : "项目与档案"}
+                                  : service.id === 'dev-docs' ? '全部开发文档及历史版本' : service.id === 'knowledge' ? '全部团队文档及历史版本' : service.id === 'project-todos' ? '已发布的待办清单' : opsReadLabels[service.id] || "项目与档案"}
                               。
                             </p>
                             {permCount >= 2 && (
@@ -851,12 +873,13 @@ function SharingPanel({
                   {(draft.visitors || []).map((visitor, index) => {
                     const change = (next: typeof visitor) => setDraft({ ...draft, visitors: draft.visitors!.map((row, position) => position === index ? next : row) });
                     const existing = visitor.hasPassword === true;
-                    const labels: Record<string, string> = { configBackup: '下载工作台配置备份', sync: '同步远端', backend: '包含 npm、可执行程序与解释器脚本', edit: '编辑', probe: '检测', control: '运行', send: '发送请求', jar: '服务日志', nginx: 'Nginx 日志', export: '导出', raw: '读原始日志', diagnose: '连接诊断', terminal: 'SSH / Telnet 终端', files: 'SFTP / FTP 文件', discover: '发现主机', wake: '网络唤醒', rdp: '远程桌面' };
+                    const permissionLabel = (module: string, key: string) =>
+                      serviceCatalog.find(service => service.id === module)?.permissions.find(permission => permission.key === key)?.label || '附加权限';
                     const effective = visitorServices(draft.services, visitor.services);
                     const grants = workspaceModules.flatMap(item => {
                       const service = effective[item.id];
                       if (!service.enabled) return [];
-                      const extra = Object.entries(service).filter(([key, granted]) => key !== 'enabled' && granted).map(([key]) => labels[key]);
+                      const extra = Object.entries(service).filter(([key, granted]) => key !== 'enabled' && granted).map(([key]) => permissionLabel(item.id, key));
                       const read = item.id === 'file-shares' ? '下载' : '查看';
                       return [`${item.name}（${[read, ...extra].join('、')}）`];
                     });
@@ -891,7 +914,7 @@ function SharingPanel({
                         const name = item.id, service = visitor.services[name];
                         const patch = (key: string, value: boolean) => change({ ...visitor, services: { ...visitor.services, [name]: { ...service, [key]: value } } });
                         return <div className="sharing-visitor-service" key={name}><label><input className="form-check" type="checkbox" checked={service.enabled} disabled={!draft.services[name].enabled} onChange={event => patch('enabled', event.target.checked)} />{item.name}</label>
-                          {service.enabled && Object.entries(service).filter(([key]) => key !== 'enabled').map(([key, granted]) => <label key={key}><input className="form-check" type="checkbox" checked={granted} disabled={!((draft.services[name] as Record<string, boolean>)[key])} onChange={event => patch(key, event.target.checked)} />{labels[key]}</label>)}
+                          {service.enabled && Object.entries(service).filter(([key]) => key !== 'enabled').map(([key, granted]) => <label key={key}><input className="form-check" type="checkbox" checked={granted} disabled={!((draft.services[name] as Record<string, boolean>)[key])} onChange={event => patch(key, event.target.checked)} />{permissionLabel(name, key)}</label>)}
                         </div>;
                       })}
                       <p className="sharing-effective"><strong>生效权限</strong> {grants.length ? grants.join('；') : '暂无可访问的栏目'}</p>
@@ -902,9 +925,11 @@ function SharingPanel({
                 </FloatingDetails>
                 <FloatingDetails className="sharing-production" onToggle={event => {
                   if (!event.currentTarget.open) return;
-                  void projectRequest<SharingAudit[]>('sharing-audit').then(setAudit).catch(failure => setError(failure.message));
+                  void loadAudit();
                 }}><summary>访问记录</summary>
-                  {audit ? <ul className="sharing-audit">{audit.map((item, index) => <li key={index}><time>{new Date(item.at).toLocaleString()}</time> · {item.visitor || '通用口令'} · {item.action} · {({ ok: '成功', failed: '失败', denied: '拒绝', revoked: '会话撤销' })[item.outcome] || item.outcome}</li>)}</ul> : <p>正在读取审计记录…</p>}
+                  {auditError ? <p role="alert">{auditError} <button type="button" className="text-button" onClick={() => void loadAudit()}>重新读取</button></p>
+                    : audit ? <ul className="sharing-audit">{audit.map((item, index) => <li key={index}><time>{new Date(item.at).toLocaleString()}</time> · {item.visitor || '通用口令'} · {auditAction(item.action)} · {auditOutcome(item.outcome)}</li>)}</ul>
+                    : <p>正在读取审计记录…</p>}
                   {audit?.length === 0 && <p>暂无访问记录。</p>}
                 </FloatingDetails>
                 <label className="pc-check">

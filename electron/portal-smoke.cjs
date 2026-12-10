@@ -80,7 +80,7 @@ app
       const pointer = async (expression, clicks = 1) => {
         for (let i = 0; i < 45; i++) {
           const hit = await js(
-            `(()=>{const e=${expression};if(!e||!e.getClientRects().length)return null;const r=e.getBoundingClientRect(),p={x:r.x+r.width/2,y:r.y+r.height/2};return {...p,disabled:!!e.disabled,above:p.y<(e.closest('.portal-bar')?0:document.querySelector('.portal-bar').getBoundingClientRect().bottom),hit:p.y>0&&p.y<innerHeight-12&&e.contains(document.elementFromPoint(p.x,p.y)),sidebar:!!e.closest('.api-sidebar')};})()`,
+            `(()=>{const e=${expression};if(!e||!e.getClientRects().length)return null;const r=e.getBoundingClientRect(),p={x:r.x+r.width/2,y:r.y+r.height/2};const bar=e.closest('.portal-bar')?0:document.querySelector('.portal-bar').getBoundingClientRect().bottom;const dock=e.closest('.ng-detail')?.querySelector('.ng-control-dock[data-stuck="true"]');const visibleTop=dock&&!dock.contains(e)?Math.max(bar,dock.getBoundingClientRect().bottom):bar;return {...p,disabled:!!e.disabled,above:p.y<visibleTop,scroll:Math.max(50,Math.min(400,Math.abs(p.y-(visibleTop+innerHeight)/2))),hit:p.y>0&&p.y<innerHeight-12&&e.contains(document.elementFromPoint(p.x,p.y)),sidebar:!!e.closest('.api-sidebar')};})()`,
           );
           if (!hit) {
             await delay(50);
@@ -97,7 +97,7 @@ app
             return;
           }
           const panel = await js(`(()=>{const e=(${expression})?.closest('.portal-navigation,.pc-profiles,.pc-content,.log-source-list');if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,above:(${expression}).getBoundingClientRect().top<r.top}})()`);
-          await wheel((panel?.above ?? hit.above) ? -400 : 400, panel?.x ?? (hit.sidebar ? hit.x : undefined), panel?.y);
+          await wheel((panel?.above ?? hit.above) ? -hit.scroll : hit.scroll, panel?.x ?? (hit.sidebar ? hit.x : undefined), panel?.y);
         }
         throw Error("Target cannot be reached by scrolling: " + expression);
       };
@@ -139,6 +139,12 @@ app
         );
       const login = async () => {
         await wait('!!document.querySelector("input[type=password]")');
+        if (await js('!!document.querySelector("#visitor-login-name")?.value')) {
+          await selector('#visitor-login-name');
+          key('A', ['control']);
+          key('Backspace');
+          await wait('document.querySelector("#visitor-login-name").value === ""');
+        }
         await fill("input[type=password]", fixture.options.password);
         await button("登录");
         await wait('!!document.querySelector(".portal-navigation")');
@@ -491,7 +497,7 @@ app
         const { version, author, homepage } = require('../package.json');
         const about = '.portal-about-dialog[open]';
         assert.equal(await js("getComputedStyle(document.querySelector('.portal-about')).fontSize"), await js("getComputedStyle(document.querySelector('.portal-theme > span')).fontSize"));
-        await selector('.portal-about');
+        await button('关于 DevKit', '.portal-appearance-options button');
         await wait(`!!document.querySelector('${about}') && !document.querySelector('.portal-appearance').open`);
         assert.deepEqual(await js(`[...document.querySelectorAll('${about} dt')].map(term => term.textContent)`),
           ['版本', '软件许可', '作者', '联系邮箱', '项目地址']);
@@ -822,6 +828,7 @@ app
       await fixture.host.start(fixture.options);
       await fixture.host.start(shared);
       await window.loadURL(fixture.url + '?audit=streams#logs');
+      await wait(`document.querySelector("#visitor-login-name")?.value === ${JSON.stringify(mobileVisitor)}`);
       await login();
       const gate = Promise.withResolvers();
       fixture.faults.logGate = gate.promise;

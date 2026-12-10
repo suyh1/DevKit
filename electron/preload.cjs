@@ -1,18 +1,25 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+async function desktopRequest(channel, ...args) {
+  const result = await ipcRenderer.invoke(channel, ...args);
+  if (result?.error) throw new Error(result.error);
+  return result?.data;
+}
+
 contextBridge.exposeInMainWorld('devkitDesktop', {
   platform: process.platform,
   openLanHost: (address, module) => ipcRenderer.invoke('devkit:lan-host', address, module),
   lanHosts: (action, value) => ipcRenderer.invoke('devkit:lan-hosts', action, value),
-  saveText: (text, filename) => ipcRenderer.invoke('devkit:save-text', { text, filename }),
+  saveText: (text, filename) => desktopRequest('devkit:save-text', { text, filename }),
+  saveFile: (bytes, filename) => desktopRequest('devkit:save-text', { bytes, filename }),
   onCloseRequest: listener => {
     const handler = (_event, intent, error) => listener(intent, error);
     ipcRenderer.on('devkit:close-request', handler);
     return () => ipcRenderer.removeListener('devkit:close-request', handler);
   },
   answerClose: allow => ipcRenderer.send('devkit:answer-close', allow === true),
-  closeSettings: (action, value) => ipcRenderer.invoke('devkit:desktop-settings', action, value),
-  chooseClose: (action, remember) => ipcRenderer.invoke('devkit:choose-close', action, remember),
+  closeSettings: (action, value) => desktopRequest('devkit:desktop-settings', action, value),
+  chooseClose: (action, remember) => desktopRequest('devkit:choose-close', action, remember),
 });
 contextBridge.exposeInMainWorld('devkitProjects', {
   request: (action, payload) => ipcRenderer.invoke('devkit:projects', action, payload),

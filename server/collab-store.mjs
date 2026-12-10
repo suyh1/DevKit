@@ -56,7 +56,7 @@ export async function createCollabStore(directory, lan) {
       }
       return handlers[name](args);
     };
-    if (name === 'relay' && ['list', 'gateway', 'discover', 'detect', 'verify', 'apply', 'stop', 'start'].includes(action)) {
+    if (name === 'relay' && ['list', 'gateway', 'discover', 'detect', 'verify', 'apply', 'rollback', 'stop', 'start'].includes(action)) {
       return perform();
     }
     const result = state.queue.then(perform);

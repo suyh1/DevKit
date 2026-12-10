@@ -13,7 +13,7 @@ import { OverflowName } from './FileMeta';
 type Role = 'A' | 'B' | 'C';
 type Draft = { kind: 'routing'; pending?:boolean; id?: string; revision?: number; name: string; role: Role; a?: string; b: string; c: string; ab: string; ac: string };
 type Steps = { linux: string; windows: string; macos?: string; persist: string; nm?: string; undoLinux?: string; undoWindows?: string; undoMacos?: string };
-type Plan = Draft & { pending?:false; id: string; revision: number; steps: Record<Role, Steps> };
+type Plan = Draft & { pending?:false; id: string; revision: number; canRollback?: boolean; steps: Record<Role, Steps> };
 type PendingPlan = Pick<Plan, 'kind'|'id'|'revision'|'name'|'b'|'c'> & { pending:true; a:string };
 const roles: Role[] = ['A', 'B', 'C'];
 const empty: Draft = { kind: 'routing', name: '', role: 'A', b: '', c: '', ab: '', ac: '' };
@@ -171,7 +171,7 @@ function ApplyDialog({ plan, preset, close, done }: { plan: Saved; preset:Profil
       {role === plan.role ? <p>当前 DevKit 所在设备，使用本机系统权限。</p> : <label>管理档案<select required value={ids[role] || ''} onChange={e => selectProfiles(hosts,{ ...ids, [role]:e.target.value })}>
         <option value="">选择已确认指纹的 SSH 档案</option>{available[role].map(h => <option key={h.id} value={h.id}>{h.name} · {h.user}@{h.address}:{h.port}</option>)}</select></label>}
       {role !== plan.role && <button type="button" disabled={op.busy || (plan.role !== 'A' && role !== 'A' && !ids.A)} onClick={() => setEnroll(role)}>补全 {role} 的 SSH 档案</button>}</div>)}
-    <p>缺少管理连接时，可在这里填写账号、密码并确认 SSH 指纹。Windows 使用管理员会话，Linux 使用 root 或已获非交互 sudo 权限的账号。</p>
+    <p>缺少管理连接时，可在这里填写账号、密码并确认 SSH 指纹。Windows 使用管理员会话，Linux 和 macOS 使用 root 或已获非交互 sudo 权限的账号。</p>
     {(error || op.message) && <p role="alert">{error || op.message}</p>}
   </ModalForm></Modal>;
 }
@@ -245,7 +245,13 @@ export default function RoutingWorkspace({ active, edit, resource }: PageProps &
           <div><dt><b>A</b>中转端</dt><dd><span>B 连接 A</span><code>{plan.ab}</code><span>C 连接 A</span><code>{plan.ac}</code></dd></div>
           <div><dt><b>C</b>互通端</dt><dd><code>{plan.c}</code></dd></div>
         </dl>
-        <div className="collab-actions">{desktop && <button className="primary-button" disabled={op.busy} onClick={() => { setPreset({}); setApply(plan); }}>一键配置</button>}
+        <div className="collab-actions">{desktop && (plan.canRollback
+          ? <button className="primary-button" disabled={op.busy} onClick={() => void op.run(async () => {
+            if (!await confirm({ title: '撤回本次双向路由配置？', detail: '依赖这些新增路由的连接会中断。部署前已存在的设置会保留。', confirm: '撤回配置', cancel: '保持连接' })) return;
+            const text = await collab<string>('relay', 'rollback', { id: plan.id, revision: plan.revision });
+            setReport({ ...plan, text }); await list.refresh();
+          })}>一键撤回</button>
+          : <button className="primary-button" disabled={op.busy} onClick={() => { setPreset({}); setApply(plan); }}>一键配置</button>)}
           {control && <button disabled={op.busy} onClick={() => void op.run(async () => {
             const lines = await collab<string[]>('relay','detect',{ id:plan.id, revision:plan.revision });
             setReport({ ...plan, text:lines.join('\n') });
@@ -261,8 +267,11 @@ export default function RoutingWorkspace({ active, edit, resource }: PageProps &
           <><p>使用 systemd-networkd 时，将此节加入对应接口的 .network 配置。使用 NetworkManager 时，在现有连接上用 nmcli connection modify 追加该路由。</p>
           <pre>{plan.steps[role].persist}</pre><pre>{plan.steps[role].nm}</pre></>}</details>
         {plan.steps[role].macos && <details><summary>macOS</summary><pre>{plan.steps[role].macos}</pre></details>}
-        <details><summary>撤回此项配置</summary>{role === 'A' ? <><p>将本次启用的接口转发恢复为原值，并移除对应的持久设置。保留其他业务所需的转发。</p>{plan.steps.A.undoMacos && <pre>{plan.steps.A.undoMacos}</pre>}</> :
-          <><pre>{plan.steps[role].undoWindows}</pre><pre>{plan.steps[role].undoLinux}</pre>{plan.steps[role].undoMacos && <pre>{plan.steps[role].undoMacos}</pre>}<p>Linux / macOS 同时移除对应的持久配置或 LaunchDaemon。</p></>}</details>
+        <details><summary>手动撤回</summary>
+          <p>使用管理员权限。对照部署前的记录，仅执行要撤回的步骤。命令包含自动部署使用的持久化配置位置。</p>
+          {([['undoWindows', 'Windows PowerShell'], ['undoLinux', 'Linux'], ['undoMacos', 'macOS']] as const).map(([key, label]) =>
+            plan.steps[role][key] && <details key={key}><summary>{label}</summary><pre>{plan.steps[role][key]}</pre></details>)}
+        </details>
       </details>)}</section></div></>}
     {op.message && <p role="status">{op.message}</p>}
     {editor && edit && <Editor initial={editor} close={() => {
@@ -274,9 +283,9 @@ export default function RoutingWorkspace({ active, edit, resource }: PageProps &
       if (roles.some(role => role !== row.role && !profiles[role])) { setPreset(profiles); setApply(row); return; }
       await op.run(async () => {
         const text = await collab<string>('relay','apply',{ id:row.id, revision:row.revision, profiles });
-        setReport({ ...row, text });
+        setReport({ ...row, text }); await list.refresh();
       });
     }}/>}
-    {apply && desktop && <ApplyDialog plan={apply} preset={preset} close={() => setApply(null)} done={text => { setReport({ ...apply, text }); setApply(null); }}/>}
+    {apply && desktop && <ApplyDialog plan={apply} preset={preset} close={() => setApply(null)} done={text => { setReport({ ...apply, text }); setApply(null); void list.refresh(); }}/>}
   </div>;
 }

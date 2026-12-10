@@ -6,7 +6,7 @@ import CodeEditor, { type EditorLanguage } from '../CodeEditor';
 import LocalFilePicker from '../LocalFilePicker';
 import { MotionButton } from '../Motion';
 import SegmentedControl from '../SegmentedControl';
-import { saveText, readText, downloadBlob } from '../files';
+import { saveText, readText, saveBlob } from '../files';
 import { copyText } from '../motion-primitives';
 import { clampValues, type MergeBlock } from './upgrades';
 import type { Opt } from './tabular';
@@ -108,6 +108,7 @@ export function Base64Files() {
   const [value, setValue] = useState(''),
     [name, setName] = useState('decoded.bin'),
     [error, setError] = useState(''),
+    [savedFile, setSavedFile] = useState(''),
     [dataUrl, asUrl] = useState(true);
   const seq = useRef(0);
   async function encode(file?: File) {
@@ -129,12 +130,13 @@ export function Base64Files() {
       setError((e as Error).message);
     }
   }
-  function restore() {
+  async function restore() {
+    setSavedFile('');
     try {
       const m = /^data:([^,]*);base64,/i.exec(value.trim()),
         body = (m ? value.trim().slice(m[0].length) : value).replace(/\s/g, '');
       const bytes = Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
-      downloadBlob(new Blob([bytes], { type: m?.[1] || 'application/octet-stream' }), name || 'decoded.bin');
+      setSavedFile(await saveBlob(new Blob([bytes], { type: m?.[1] || 'application/octet-stream' }), name || 'decoded.bin'));
       setError('');
     } catch (e) {
       setError('无法恢复：' + (e as Error).message);
@@ -163,9 +165,10 @@ export function Base64Files() {
       </label>
       <div className="analysis-actions">
         <MotionButton className="secondary-button" disabled={!value} onClick={() => void copyText(value).catch(() => setError('复制失败'))}>复制编码</MotionButton>
-        <MotionButton className="secondary-button" onClick={restore}>还原并下载</MotionButton>
+        <MotionButton className="secondary-button" onClick={() => void restore()}>还原并保存</MotionButton>
       </div>
       {error && <p role="alert">{error}</p>}
+      {savedFile && <p role="status">{savedFile}</p>}
     </FloatingDetails>
   );
 }
@@ -191,7 +194,8 @@ export default function UpgradePanel({ id, current }: { id: string; current?: st
     [o, options] = useState<Opt>({}),
     [result, setResult] = useState(''),
     [error, setError] = useState(''),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [savedReport, setSavedReport] = useState('');
   const [chosen, choose] = useState<Record<number, 'a' | 'b' | 'o'>>({}),
     [width, resize] = useState(768);
   const worker = useRef<Worker | null>(null);
@@ -283,7 +287,7 @@ export default function UpgradePanel({ id, current }: { id: string; current?: st
           >
             填入示例
           </button>
-          {current !== undefined && id !== 'css-unit' && (
+          {!!current?.trim() && id !== 'css-unit' && (
             <button
               className="secondary-button"
               onClick={() => updateSource(current)}
@@ -351,6 +355,7 @@ export default function UpgradePanel({ id, current }: { id: string; current?: st
         {busy ? '处理中…' : '运行'}
       </button>
       {error && <p role="alert">{error}</p>}
+      {savedReport && <p role="status">{savedReport}</p>}
       {blocks.map(
         (b, i) =>
           b.conflict && (
@@ -380,7 +385,7 @@ export default function UpgradePanel({ id, current }: { id: string; current?: st
             <button
               disabled={!ready}
               onClick={() =>
-                void saveText(output, id + '-result.' + spec.ext).catch((e) => setError(String(e)))
+                void saveText(output, id + '-result.' + spec.ext).then(setSavedReport).catch((e) => setError(String(e)))
               }
             >
               导出结果

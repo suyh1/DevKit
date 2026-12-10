@@ -75,9 +75,18 @@ export default function NavigationSheet({ open, close, children }: { open: boole
     suppressClick.current = gesture.moved;
     const { low, high } = anchors.current;
     const velocity = event.timeStamp - gesture.lastTime > 90 ? 0 : gesture.velocity;
+    if (!cancelled && gesture.moved && !expanded.current && (gesture.start - low + event.clientY - gesture.y > 85 || velocity > 0.65)) {
+      close();
+      return;
+    }
     snap(cancelled || !gesture.moved ? expanded.current : expandedOnRelease(spring.current!.getValue(), velocity, low, high));
   }
-  return <dialog className="portal-drawer" ref={dialog} aria-label="共享导航" onCancel={event => { event.preventDefault(); close(); }}>
+  return <dialog className="portal-drawer" ref={dialog} aria-label="共享导航" onCancel={event => { event.preventDefault(); close(); }}
+    onClick={event => {
+      if (event.target !== event.currentTarget) return;
+      const bounds = event.currentTarget.getBoundingClientRect();
+      if (event.clientY < bounds.top || event.clientX < bounds.left || event.clientX > bounds.right) close();
+    }}>
     <button type="button" className="sheet-handle" aria-label={full ? '收至半屏' : '展开导航面板'} aria-expanded={full}
       onPointerDown={event => {
         if (!event.isPrimary || event.button !== 0 || !spring.current) return;

@@ -90,13 +90,20 @@ function haversineMeters(lng1: number, lat1: number, lng2: number, lat2: number)
 function decodePolyline(encoded: string): [number, number][] {
   const points: [number, number][] = [];
   let index = 0, lat = 0, lng = 0;
+  const read = () => {
+    let result = 0;
+    for (let shift = 0; shift <= 30 && index < encoded.length; shift += 5) {
+      const byte = encoded.charCodeAt(index++) - 63;
+      if (byte < 0 || byte > 63) break;
+      result += (byte & 31) * 2 ** shift;
+      if (byte < 32) return result % 2 ? -(result + 1) / 2 : result / 2;
+    }
+    throw Error('折线路径编码无效或不完整');
+  };
   while (index < encoded.length) {
-    let shift = 0, result = 0, b: number;
-    do { b = encoded.charCodeAt(index++) - 63; result |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20 && index < encoded.length);
-    lat += result & 1 ? ~(result >> 1) : result >> 1;
-    shift = 0; result = 0;
-    do { b = encoded.charCodeAt(index++) - 63; result |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20 && index < encoded.length);
-    lng += result & 1 ? ~(result >> 1) : result >> 1;
+    lat += read();
+    lng += read();
+    if (Math.abs(lat) > 9_000_000 || Math.abs(lng) > 18_000_000) throw Error('折线路径中的经纬度超出范围');
     points.push([lng / 1e5, lat / 1e5]);
   }
   return points;
@@ -162,7 +169,7 @@ export function coordConvert(input: string, o: Opt): string {
   const converted: [number, number][] = [];
   const rows: unknown[][] = [['行号', `源经度 (${from.toUpperCase()})`, `源纬度 (${from.toUpperCase()})`, `目标经度 (${to.toUpperCase()})`, `目标纬度 (${to.toUpperCase()})`, '偏移距离 m']];
   lines.forEach((line, idx) => {
-    const parts = line.split(/[,\t\s]+/).map(Number);
+    const parts = line.split(/[,，\t\s]+/).map(Number);
     if (parts.length < 2 || !Number.isFinite(parts[0]) || !Number.isFinite(parts[1])) {
       throw Error(`第 ${idx + 1} 行坐标格式无效（应为 经度,纬度）`);
     }
@@ -223,7 +230,7 @@ export function snowflakeTool(input: string, o: Opt): string {
   if (mode === 'generate') {
     const count = Number.parseInt(input.trim() || '5', 10);
     if (!Number.isInteger(count) || count < 1 || count > 1000) throw Error('生成数量需为 1 到 1,000 之间的整数');
-    const dc = BigInt(Number.parseInt(o.datacenter || '1', 10) || 0);
+    const dc = dcBits === 0n ? 0n : BigInt(Number.parseInt(o.datacenter || '1', 10) || 0);
     const worker = BigInt(Number.parseInt(o.worker || '1', 10) || 0);
     const maxDc = (1n << dcBits) - 1n;
     const maxWorker = (1n << workerBits) - 1n;
@@ -289,11 +296,18 @@ function matchCspSource(source: string, targetUrl: URL, pageOrigin: string): boo
       const normalized = source.replace('*.', 'wildcard-sub.');
       const u = new URL(normalized);
       if (u.protocol !== targetUrl.protocol) return false;
+      const sourcePath = source.replace(/^[a-z]+:\/\/[^/]+/i, '');
+      const parts = sourcePath.split('/');
+      const targetParts = targetUrl.pathname.split('/');
+      const directory = parts.at(-1) === '';
+      if (directory) parts.pop();
+      if (sourcePath && ((!directory && parts.length !== targetParts.length) ||
+        parts.length > targetParts.length || parts.some((part, index) => decodeURIComponent(part) !== decodeURIComponent(targetParts[index])))) return false;
       if (source.includes('*.')) {
         const suffix = u.hostname.replace(/^wildcard-sub/, '');
-        return targetUrl.hostname.endsWith(suffix) && targetUrl.hostname.length > suffix.length;
+        return u.port === targetUrl.port && targetUrl.hostname.endsWith(suffix) && targetUrl.hostname.length > suffix.length;
       }
-      return u.host === targetUrl.host && targetUrl.pathname.startsWith(u.pathname);
+      return u.host === targetUrl.host;
     }
     if (source.startsWith('*.')) {
       const suffix = source.slice(1);
@@ -355,9 +369,14 @@ export function corsCsp(input: string, o: Opt): string {
     const idx = line.indexOf(':');
     if (idx > 0) headers.set(line.slice(0, idx).trim().toLowerCase(), line.slice(idx + 1).trim());
   }
-  const reqOrigin = (o.origin || 'https://web.example.com').trim();
+  const origin = (o.origin || 'https://web.example.com').trim();
+  let reqOrigin = origin;
+  if (origin !== 'null') {
+    try { reqOrigin = new URL(origin).origin; }
+    catch { throw Error('请输入有效的页面来源地址。'); }
+  }
   const method = (o.method || 'POST').trim().toUpperCase();
-  const reqHeaders = (o.reqHeaders || 'Content-Type, Authorization').split(',').map((h) => h.trim()).filter(Boolean);
+  const reqHeaders = (o.reqHeaders ?? 'Content-Type, Authorization').split(',').map((h) => h.trim()).filter(Boolean);
   const creds = (o.credentials || 'off') === 'on';
   const simpleMethods = new Set(['GET', 'HEAD', 'POST']);
   const simpleContentTypes = new Set(['text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data']);
@@ -469,6 +488,8 @@ export function otpDebug(input: string, o: Opt): string {
     if (url.searchParams.get('counter')) counter = BigInt(url.searchParams.get('counter')!);
   }
 
+  algorithm = algorithm.replace(/^SHA-(1|256|512)$/, 'SHA$1');
+  if (!['SHA1', 'SHA256', 'SHA512'].includes(algorithm)) throw Error('动态口令算法仅支持 SHA-1、SHA-256 和 SHA-512。');
   if (![6, 7, 8].includes(digits)) throw Error('口令位数仅支持 6、7 或 8 位');
   if (period < 5 || period > 300) throw Error('TOTP 步长周期需在 5–300 秒之间');
   const secretBytes = decodeBase32(secretText);

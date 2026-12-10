@@ -46,7 +46,7 @@ SSH 终端支持多会话标签、调整尺寸、交互式命令和断线重连�
 
 发行包内置 Windows x64、Linux x64 和 Linux ARM64 的 Node.js 24 LTS。自动识别以远端的实际系统和架构为准，优先用 SFTP 传输，也可通过 SSH 命令的二进制标准输入传输。目标机可离线部署。Node 按版本缓存在目标用户的 `~/.devkit-ssh/runtimes/`，脚本位于 `~/.devkit-ssh/workspaces/`，注册表和备份位于 `~/.devkit-ssh/managed/`。旧运行时保留给已启动的守护进程及自启项。
 
-Linux x64 和 ARM64 使用官方 glibc 发行版，适用于满足官方系统库要求的麒麟 ARM64。Windows 使用系统 PowerShell 和 CIM，SSH 账号需能查询和创建本机进程。其它架构可使用 SSH 会话 PATH 中的 Node.js 24+。 [Node.js 24 平台要求](https://github.com/nodejs/node/blob/v24.x/BUILDING.md#platform-list)
+Linux x64 和 ARM64 使用官方 glibc 发行版，适用于满足官方系统库要求的麒麟 ARM64。Windows 使用系统 PowerShell 和 CIM，SSH 账号需能查询和创建本机进程。macOS Apple Silicon 使用目标机已安装的 Node.js 24+，会搜索 SSH 环境的 PATH 和常见的 Homebrew 目录。 [Node.js 24 平台要求](https://github.com/nodejs/node/blob/v24.x/BUILDING.md#platform-list)
 
 独立 Node 服务支持在网页配置和使用连接。也可停掉两端，并复制 `configs/lan-hosts/` 迁移已有档案。凭据密文和存储密钥都在该目录内，桌面引用的私钥文件需与配置分开迁移。
 

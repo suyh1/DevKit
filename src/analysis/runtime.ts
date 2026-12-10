@@ -15,7 +15,7 @@ export async function spring(input: string, o: Opt) {
   walk(parse(o.target), '', 'Profile');
   const env = new Map<string, string>();
   for (const line of o.env
-    .split(/[\n,]/)
+    .split(/\r?\n|,(?=\s*[A-Za-z_][A-Za-z0-9_]*\s*=)/)
     .map((x) => x.trim())
     .filter(Boolean)) {
     const at = line.indexOf('=');
@@ -137,7 +137,7 @@ export async function sourceMap(input: string, o: Opt) {
   const rows: unknown[][] = [['堆栈帧', '状态', '源文件', '行', '列', '符号', '附近源码']];
   for (const frame of o.target.split(/\r?\n/).filter(Boolean)) {
     const m = /([^\s()@]+):(\d+):(\d+)\)?\s*$/.exec(frame);
-    if (!m || (raw.file && m[1].split(/[?#]/)[0].split('/').at(-1) !== raw.file.split('/').at(-1))) {
+    if (!m || (raw.file && m[1].split(/[?#]/)[0].split(/[/\\]/).at(-1) !== raw.file.split(/[/\\]/).at(-1))) {
       rows.push([frame, '未匹配']);
       continue;
     }

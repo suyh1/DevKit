@@ -274,6 +274,9 @@ function generate(definitions: Map<string, Definition>, options: Options): Json 
             return [String(key === '' && keyShape.kind !== 'literal' ? 'key' : key), next(shape.args[1])];
           }));
         }
+        if (name === 'Partial' && shape.args.length === 1) {
+          return options.optional === 'exclude' ? {} : next(shape.args[0]);
+        }
         if (['Optional', 'Readonly', 'Required'].includes(name) && shape.args.length === 1) return next(shape.args[0]);
         return unsupported(`无法解析类型 ${shape.name}；请同时粘贴引用的定义`);
       }

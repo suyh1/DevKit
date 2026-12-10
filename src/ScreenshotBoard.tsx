@@ -25,7 +25,7 @@ import {
   Image as ImageIcon,
   Search,
 } from 'lucide-react';
-import { downloadBlob } from './files';
+import { saveBlob } from './files';
 
 const brushIcons = { pen: Pencil, rect: Square, ellipse: Circle, arrow: ArrowUpRight, text: Type };
 const tools: Record<Brush['tool'], string> = {
@@ -248,6 +248,7 @@ function BoardEditor({ id, name, active, edit, refreshList }: PageProps & { id: 
   const [decodeAttempt, setDecodeAttempt] = useState(0);
   const comparePointer = useRef<number | null>(null);
   const [rename, setRename] = useState<string>();
+  const textField = useRef<HTMLInputElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null),
     stroke = useRef<{ pointer: number; brush: Brush } | null>(null);
   const confirm = useConfirmation(),
@@ -272,13 +273,16 @@ function BoardEditor({ id, name, active, edit, refreshList }: PageProps & { id: 
       alive = false;
     };
   }, [id, board?.image, active, image, decodeAttempt]);
-  useEffect(() => {
-    const ctx = canvas.current?.getContext('2d');
-    if (!ctx || !board) return;
+  function drawBoard(ctx: CanvasRenderingContext2D, board: Board, image?: HTMLImageElement) {
     ctx.fillStyle = 'white';
     ctx.fillRect(0, 0, board.width, board.height);
     if (image) ctx.drawImage(image, 0, 0);
     for (const mark of board.marks) drawMark(ctx, mark);
+  }
+  useEffect(() => {
+    const ctx = canvas.current?.getContext('2d');
+    if (!ctx || !board) return;
+    drawBoard(ctx, board, image);
     if (preview) drawMark(ctx, preview);
     if (compare && image) {
       const edge = Math.round(board.width * split / 100);
@@ -310,6 +314,7 @@ function BoardEditor({ id, name, active, edit, refreshList }: PageProps & { id: 
   }
   function begin(e: PointerEvent<HTMLCanvasElement>) {
     if (compare && board && e.button === 0) { comparePointer.current = e.pointerId; e.currentTarget.setPointerCapture(e.pointerId); setSplit(point(e)[0] / board.width * 100); return; }
+    if (edit && tool === 'text' && !text.trim() && e.button === 0) { textField.current?.focus(); return; }
     if (
       !edit ||
       op.busy ||
@@ -376,16 +381,17 @@ function BoardEditor({ id, name, active, edit, refreshList }: PageProps & { id: 
             disabled={!ready || !!preview}
             onClick={() =>
               void op.run(async () => {
-                let output = canvas.current!;
-                if (compare && board && image) {
-                  output = document.createElement('canvas'); output.width = board.width; output.height = board.height;
-                  const ctx = output.getContext('2d')!; ctx.fillStyle = 'white'; ctx.fillRect(0,0,board.width,board.height); ctx.drawImage(image,0,0);
-                  for (const mark of board.marks) drawMark(ctx,mark);
-                }
+                if (!board || !image) throw new Error('截图尚未加载，请稍后导出。');
+                const output = document.createElement('canvas');
+                output.width = board.width;
+                output.height = board.height;
+                const ctx = output.getContext('2d');
+                if (!ctx) throw new Error('无法创建用于导出的画布。');
+                drawBoard(ctx, board, image);
                 const blob = await new Promise<Blob>((resolve, reject) =>
                   output.toBlob((b) => (b ? resolve(b) : reject(new Error('导出失败。'))), 'image/png'),
                 );
-                return downloadBlob(blob, board!.name + '.png');
+                return saveBlob(blob, board.name + '.png');
               })
             }
           >
@@ -405,6 +411,12 @@ function BoardEditor({ id, name, active, edit, refreshList }: PageProps & { id: 
         </select></label>}
       {compare && <label className="board-comparison">原图 / 标注<input type="range" min={0} max={100} aria-label="原图对照分界" value={split} onChange={e => setSplit(Number(e.target.value))} /><output>{Math.round(split)}%</output></label>}
       {imageError && <button onClick={() => { setImageError(''); setDecodeAttempt(n => n + 1); }}>重试读取截图</button>}
+      {edit && tool === 'text' && (
+        <label className="brush-options">标注文字
+          <TextInput ref={textField} autoFocus aria-label="标注文字" placeholder="输入文字，再点画布定位"
+            maxLength={240} value={text} onChange={event => setText(event.target.value)} />
+        </label>
+      )}
       <div className="board-stage">
         {edit && (
           <div className="board-tools" inert={compare} role="group" aria-label="绘图工具">
@@ -482,16 +494,6 @@ function BoardEditor({ id, name, active, edit, refreshList }: PageProps & { id: 
             <SegmentedControl label="线宽" value={String(width)}
               options={[{ value: '2', label: '2 px' }, { value: '4', label: '4 px' }, { value: '8', label: '8 px' }]} onChange={value => setWidth(Number(value))} />
           </div>
-          {tool === 'text' && (
-            <TextInput
-              autoFocus
-              aria-label="标注文字"
-              placeholder="输入文字，再点画布定位"
-              maxLength={240}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-            />
-          )}
         </div>
       )}
       {board && (

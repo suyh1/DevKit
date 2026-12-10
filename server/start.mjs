@@ -30,21 +30,22 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const directory = path.resolve(process.env.DEVKIT_PROJECT_DATA || path.join(root, 'configs'));
 if (process.argv[2] === '--restore-configs') {
   if (process.argv.length !== 4) throw new Error('用法：node server/start.mjs --restore-configs <备份.zip>');
-  const { applyConfigRestore, cancelConfigRestore, prepareConfigRestore } = await import('./config-restore.mjs');
-  const prepared = await prepareConfigRestore(directory, path.resolve(process.argv[3]));
-  try {
-    console.log(`恢复 ${prepared.filename}（${prepared.files} 个文件）到 ${prepared.destination}。原配置备份位置为 ${prepared.backup}。`);
-    await prepared.queue();
-    let restored;
-    try { restored = await applyConfigRestore(directory); }
-    catch (error) {
-      await cancelConfigRestore(directory, prepared.backup).catch(() => {});
-      throw error;
-    }
-    console.log(`已恢复 ${restored.filename}。${restored.backup ? '原配置保存在 ' + restored.backup + '。' : ''} 现在可以正常启动独立服务。`);
-  } finally {
-    await prepared.discard();
+  const { applyConfigRestore, pendingConfigRestore, prepareConfigRestore } = await import('./config-restore.mjs');
+  const source = path.resolve(process.argv[3]);
+  const pending = await pendingConfigRestore(directory);
+  if (pending && pending.filename !== path.basename(source))
+    throw new Error(`正在恢复「${pending.filename}」。请用同一份备份的文件名重试。`);
+  if (!pending) {
+    const prepared = await prepareConfigRestore(directory, source);
+    try {
+      console.log(`恢复 ${prepared.filename}（${prepared.files} 个文件）到 ${prepared.destination}。原配置备份位置为 ${prepared.backup}。`);
+      await prepared.queue();
+    } finally { await prepared.discard(); }
+  } else {
+    console.log(`继续恢复 ${pending.filename} 到 ${directory}。原配置备份位置为 ${pending.backup}。`);
   }
+  const restored = await applyConfigRestore(directory);
+  if (restored) console.log(`已恢复 ${restored.filename}。原配置保存在 ${restored.backup}。`);
   process.exit(0);
 }
 const storage = await prepareProjectConfigs(directory, [path.join(root, 'data/project-center')]);
@@ -53,12 +54,21 @@ const store = await createProjectStore(directory);
 let projectArchive, gitWorkspace, collab, transferLinks, nginx, library, jar, monitor, lan, fileShares, projectTodos, knowledge, developmentDocs, dbWorkbench, containers, cronJobs, opsHub, trafficProxy, incidentBlackbox, protocolLab, fleetRadar;
 const logs = createLogCenter({ nginx: () => nginx, jar: () => jar, lan: () => lan });
 const host = await createProjectHost(store, path.join(root, "dist"), { git: () => gitWorkspace, nginx: () => nginx, library: () => library, jar: () => jar, monitor: () => monitor, logs: () => logs, lan: () => lan, projectArchive: () => projectArchive, fileShares: () => fileShares, projectTodos: () => projectTodos, knowledge: () => knowledge, 'dev-docs': () => developmentDocs, collab: () => collab, transferLinks: () => transferLinks, dbWorkbench: () => dbWorkbench, containers: () => containers, cronJobs: () => cronJobs, opsHub: () => opsHub, trafficProxy: () => trafficProxy, incidentBlackbox: () => incidentBlackbox, protocolLab: () => protocolLab, fleetRadar: () => fleetRadar });
+async function closeWorkspaces() {
+  const resources = [transferLinks, trafficProxy, incidentBlackbox, protocolLab, fleetRadar, dbWorkbench,
+    containers, cronJobs, opsHub, projectArchive, fileShares, projectTodos, knowledge, developmentDocs,
+    collab, monitor, lan, nginx, library, jar, store];
+  for (const close of [() => host.stop(), ...resources.map(resource => () => resource?.close?.())]) {
+    try { await close(); }
+    catch (error) { console.error('停止工作台失败：' + error.message); process.exitCode = 1; }
+  }
+}
 try {
   lan = await createLanWorkspaces(directory);
   const saved = await store.settings();
   const services = sharingFromEnvironment(process.env, saved);
   const publishWorkspaces = Object.values(services).some(service => service.enabled);
-  if (services.relay.enabled || services.transfer.enabled || services.whiteboard.enabled || services.mock.enabled) collab = await createCollabStore(directory, lan);
+  if (services.relay.enabled || services.transfer.enabled || services.whiteboard.enabled || services.mock.enabled || services['traffic-proxy'].enabled) collab = await createCollabStore(directory, lan);
   try {
     const configured = await stat(path.join(directory, transferLinksFile)).catch(error => {
       if (error.code !== 'ENOENT') throw error;
@@ -72,7 +82,7 @@ try {
     if (!publishWorkspaces) throw error;
     console.error('快速链接配置：' + error.message);
   }
-  if (services.nginx.enabled || services.logs.nginx) nginx = await createNginxManager(directory);
+  if (services.nginx.enabled || services.logs.nginx || services['incident-blackbox'].enabled) nginx = await createNginxManager(directory);
   if (services.http.enabled) library = await createApiWorkspace(directory);
   jar = await createJarManager(directory);
   monitor = await createMonitorManager(directory, { projects: () => store, jar: () => jar, lan: () => lan });
@@ -88,13 +98,13 @@ try {
   }
   if (services.git.enabled) gitWorkspace = await createGitWorkspace(directory);
   if (services['dev-docs'].enabled) developmentDocs = await createKnowledgeBase(directory, 'dev-docs');
-  if (services.knowledge.enabled) knowledge = await createKnowledgeBase(directory);
+  if (services.knowledge.enabled || services['incident-blackbox'].enabled) knowledge = await createKnowledgeBase(directory);
   if (services['project-todos'].enabled)
     projectTodos = await createTodoLists(directory).catch(error => console.error(`待办清单配置：${error.message}`));
   if (services['db-workbench'].enabled) dbWorkbench = await createDbWorkbench(directory);
-  if (services.containers.enabled) containers = await createContainersManager(directory);
+  if (services.containers.enabled || services['incident-blackbox'].enabled) containers = await createContainersManager(directory);
   if (services['cron-jobs'].enabled) cronJobs = await createCronManager(directory);
-  if (services['env-vault'].enabled || services.runbooks.enabled || services['audit-release'].enabled || services['net-diag'].enabled) opsHub = await createOpsHub(directory);
+  if (services['env-vault'].enabled || services.runbooks.enabled || services['audit-release'].enabled || services['net-diag'].enabled || services['incident-blackbox'].enabled) opsHub = await createOpsHub(directory);
   if (services['traffic-proxy'].enabled) trafficProxy = await createTrafficProxy(directory, { collab: () => collab });
   if (services['incident-blackbox'].enabled) incidentBlackbox = await createIncidentBlackbox(directory, { jar: () => jar, nginx: () => nginx, monitor: () => monitor, containers: () => containers, opsHub: () => opsHub, git: () => gitWorkspace, projects: () => store, knowledge: () => knowledge });
   if (services['protocol-lab'].enabled) protocolLab = await createProtocolLab(directory);
@@ -118,27 +128,7 @@ try {
     );
   }
 } catch (error) {
-  await transferLinks?.close();
-  await collab?.close();
-  await dbWorkbench?.close();
-  await containers?.close();
-  await cronJobs?.close();
-  await opsHub?.close();
-  await trafficProxy?.close();
-  await incidentBlackbox?.close();
-  await protocolLab?.close();
-  await fleetRadar?.close();
-  await projectArchive?.close();
-  await fileShares?.close();
-  await projectTodos?.close();
-  await knowledge?.close();
-  await developmentDocs?.close();
-  lan?.close();
-  await monitor?.close();
-  await nginx?.close();
-  await library?.close();
-  await jar?.close();
-  await store.close();
+  await closeWorkspaces();
   console.error(error.message);
   process.exitCode = 1;
 }
@@ -147,26 +137,5 @@ for (const signal of ["SIGINT", "SIGTERM"])
   process.on(signal, async () => {
     if (closing) return;
     closing = true;
-    await host.stop();
-    await transferLinks?.close();
-    await collab?.close();
-    await dbWorkbench?.close();
-    await containers?.close();
-    await cronJobs?.close();
-    await opsHub?.close();
-    await trafficProxy?.close();
-    await incidentBlackbox?.close();
-    await protocolLab?.close();
-    await fleetRadar?.close();
-    await projectArchive?.close();
-    await fileShares?.close();
-    await projectTodos?.close();
-    await knowledge?.close();
-    await developmentDocs?.close();
-    lan?.close();
-    await monitor?.close();
-    await nginx?.close();
-    await library?.close();
-    await jar?.close();
-    await store.close();
+    await closeWorkspaces();
   });

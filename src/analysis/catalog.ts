@@ -725,7 +725,7 @@ export const analysisTools = [
   }),
   define({
     id: 'template-render',
-    inputLabel: '模板文本', outputLabel: '逐条渲染结果', action: '渲染模板',
+    inputLabel: 'CSV、TSV 或 JSON 数据', outputLabel: '逐条渲染结果', action: '渲染模板',
     name: '模板批量渲染生成器',
     english: 'Batch Template Renderer',
     category: '文本与匹配',

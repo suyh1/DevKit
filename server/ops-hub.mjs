@@ -1,10 +1,12 @@
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { atomicFile } from './atomic-file.mjs';
 import { buildShellCommand, decodeShellOutput } from './shell-output.mjs';
+import { createAuditLog } from './sharing-visitors.mjs';
 
 const execFileAsync = promisify(execFile);
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -58,12 +60,13 @@ function killProcessTree(child) {
   if (process.platform === 'win32') {
     try {
       const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+      killer.once('error', () => { try { child.kill(); } catch { /* Process already exited. */ } });
       killer.unref?.();
     } catch { /* fallback below */ }
     try { child.kill(); } catch { /* ignore */ }
     return;
   }
-  try { process.kill(-child.pid, 'SIGTERM'); } catch {
+  try { process.kill(-child.pid, 'SIGKILL'); } catch {
     try { child.kill('SIGTERM'); } catch { /* ignore */ }
   }
 }
@@ -97,8 +100,9 @@ async function listListeningPorts() {
       ports.push({ protocol: proto, address, port, pid, process: pidNames.get(pid) || `PID ${pid}` });
     }
   } else if (process.platform === 'darwin') {
-    const { stdout } = await execFileAsync('lsof', ['-iTCP', '-sTCP:LISTEN', '-P', '-n'], { timeout: 6000, maxBuffer: 4 * 1024 * 1024 }).catch(() => ({ stdout: '' }));
-    ports.push(...parseLsofListening(stdout));
+    const results = await Promise.all([['-iTCP', '-sTCP:LISTEN'], ['-iUDP']].map(args =>
+      execFileAsync('lsof', ['-n', '-P', ...args], { timeout: 6000, maxBuffer: 4 * 1024 * 1024 }).catch(error => ({ stdout: error.stdout || '' }))));
+    for (const { stdout } of results) ports.push(...parseLsofListening(stdout));
   } else {
     // Linux (amd64 / ARM64 / Kylin)
     let usedLsof = false;
@@ -127,8 +131,35 @@ async function listListeningPorts() {
   return [...unique.values()].sort((a, b) => a.port - b.port);
 }
 
-function renderRunbookTemplate(template, params) {
-  return template.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_, key) => String(params[key] ?? ''));
+function runbookCommand(template, params, platform = process.platform) {
+  const windows = platform === 'win32';
+  const environment = {};
+  const names = new Map();
+  const prefix = 'DEVKIT_RUNBOOK_' + randomUUID().replaceAll('-', '') + '_';
+  const placeholder = /\{\{\s*([\w.-]+)\s*\}\}/g;
+  const reference = (_, key) => {
+    if (!names.has(key)) {
+      const value = String(Object.hasOwn(params, key) ? params[key] ?? '' : '');
+      if (value.includes('\0')) throw fail('脚本参数不能包含空字符。');
+      const name = prefix + names.size;
+      environment[name] = value;
+      names.set(key, name);
+    }
+    return (windows ? '${env:' : '${') + names.get(key) + '}';
+  };
+  // The shell parses the saved template. Parameter values travel separately.
+  const tokens = windows
+    ? /`[\s\S]|'(?:[^']|'')*'|"(?:[^"`]|`[\s\S])*"|\{\{\s*([\w.-]+)\s*\}\}/g
+    : /\\[\s\S]|'[^']*'|"(?:[^"\\]|\\[\s\S])*"|\{\{\s*([\w.-]+)\s*\}\}/g;
+  const command = template.replace(tokens, (token, key) => {
+    if (key !== undefined) return '"' + reference(token, key) + '"';
+    if (token.startsWith('"')) return token.replace(placeholder, reference);
+    if (!token.startsWith("'") || !token.includes('{{')) return token;
+    if (!windows) return token.replace(placeholder, (match, name) => '\'"' + reference(match, name) + '"\'');
+    const content = token.slice(1, -1).replaceAll("''", "'").replace(/[`"$]/g, char => '`' + char);
+    return '"' + content.replace(placeholder, reference) + '"';
+  });
+  return { ...buildShellCommand(command, platform), env: { ...process.env, ...environment } };
 }
 
 export async function createOpsHub(directory, { hostsPath = systemHostsPath() } = {}) {
@@ -151,13 +182,11 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath() } 
   let releases = (await loadJson(releaseFile, { items: [] })).items || [];
   let hostProfiles = (await loadJson(hostsFile, { profiles: [] })).profiles || [];
 
-  async function recordAudit(actor, module, action, detail, outcome = 'ok') {
-    const entry = JSON.stringify({ at: new Date().toISOString(), visitor: actor || '本机', action: `${module}.${action}`, detail: String(detail || '').slice(0, 200), outcome }) + '\n';
-    await appendFile(opsAuditFile, entry, { mode: 0o600 }).catch(() => {});
-  }
+  const localAudit = createAuditLog(opsAuditFile);
 
   async function readCombinedAudit(query = '') {
-    const files = [sharingAuditFile + '.previous', sharingAuditFile, opsAuditFile];
+    await localAudit.flush();
+    const files = [sharingAuditFile + '.previous', sharingAuditFile, opsAuditFile + '.previous', opsAuditFile];
     const chunks = await Promise.all(files.map((f) => readFile(f, 'utf8').catch(() => '')));
     const entries = [];
     for (const chunk of chunks) {
@@ -183,12 +212,21 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath() } 
       })),
     };
   }
+  function sensitiveHistory(set) {
+    return new Set([set.entries, ...(set.revisions || []).map(revision => revision.entries || [])]
+      .flat().filter(entry => entry.secret).map(entry => entry.key));
+  }
 
+  const runningScripts = new Map();
+  const scriptResults = new Set();
   return {
-    recordAudit,
+    recordAudit: (actor, module, action, detail, outcome = 'ok') => localAudit.record(actor, `${module}.${action}`, outcome, String(detail || '').slice(0, 200)),
     async request(module, action, payload = {}, context = {}) {
       const actor = context.actor || '本机';
       const access = context.access || { edit: true, reveal: true, run: true, control: true };
+      const audit = context.audit || localAudit;
+      const recordAudit = (visitor, section, method, detail, outcome = 'ok') =>
+        audit.record(visitor, `${section}.${method}`, outcome, String(detail || '').slice(0, 200));
 
       // ── 1. Env Vault ───────────────────────────────────────────────────────
       if (module === 'env-vault') {
@@ -253,6 +291,7 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath() } 
         if (action === 'revisions') {
           const set = envSets.find((s) => s.id === payload.id);
           if (!set) throw fail('未找到配置集。', 404);
+          const sensitive = sensitiveHistory(set);
           return {
             revisions: (set.revisions || []).map((rev, index) => ({
               index,
@@ -261,10 +300,10 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath() } 
               count: rev.count ?? (rev.entries?.length || 0),
               entries: (rev.entries || []).map((e) => ({
                 key: e.key,
-                secret: e.secret === true,
+                secret: sensitive.has(e.key),
                 note: e.note || '',
-                masked: e.secret === true,
-                value: e.secret ? '••••••••' : e.value,
+                masked: sensitive.has(e.key),
+                value: sensitive.has(e.key) ? '••••••••' : e.value,
               })),
             })),
           };
@@ -276,11 +315,14 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath() } 
           const index = Number(payload.index);
           const rev = Number.isInteger(index) ? set.revisions?.[index] : null;
           if (!rev || !Array.isArray(rev.entries)) throw fail('未找到指定的历史版本。', 404);
+          const sensitive = sensitiveHistory(set);
+          if (!access.reveal && [...set.entries, ...rev.entries].some(entry => sensitive.has(entry.key)))
+            throw fail('恢复涉及敏感变量的版本需要查看敏感值权限。', 403);
           const nextRevisions = [
             { at: set.updatedAt, by: set.updatedBy || '本机', count: set.entries.length, entries: set.entries },
             ...(set.revisions || []),
           ].slice(0, 15);
-          set.entries = rev.entries.map((e) => ({ ...e }));
+          set.entries = rev.entries.map((e) => ({ ...e, secret: sensitive.has(e.key) }));
           set.revisions = nextRevisions;
           set.updatedAt = new Date().toISOString();
           set.updatedBy = actor;
@@ -325,23 +367,34 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath() } 
         }
         if (action === 'remove') {
           if (!access.edit) throw fail('未授予运维脚本删除权限。', 403);
-          runbooks = runbooks.filter((r) => r.id !== payload.id);
+          const removed = runbooks.find(r => r.id === payload.id);
+          if (!removed) throw fail('未找到运维脚本。', 404);
+          runbooks = runbooks.filter(r => r !== removed);
           await atomicFile(runbookFile, JSON.stringify({ items: runbooks }, null, 2));
-          await recordAudit(actor, 'runbooks', 'remove', payload.id);
+          await recordAudit(actor, 'runbooks', 'remove', removed.name);
           return { items: runbooks };
+        }
+        const owner = context.session || 'local';
+        if (action === 'cancel-run') {
+          if (!access.run) throw fail('未授予执行运维脚本权限。', 403);
+          const entry = runningScripts.get(payload.runId);
+          if (!entry || entry.owner !== owner) throw fail('找不到当前会话正在执行的脚本。', 404);
+          entry.stop('cancelled');
+          return { cancelled: true };
         }
         if (action === 'run') {
           if (!access.run) throw fail('未授予执行运维脚本权限。', 403);
           const item = runbooks.find((r) => r.id === payload.id);
           if (!item) throw fail('未找到运维脚本。', 404);
           const values = payload.values && typeof payload.values === 'object' ? payload.values : {};
-          const missing = (item.params || []).filter((p) => p.required !== false && !String(values[p.name] ?? '').trim());
+          const missing = (item.params || []).filter((p) => p.required !== false && !String(Object.hasOwn(values, p.name) ? values[p.name] ?? '' : '').trim());
           if (missing.length) throw fail(`缺少必填参数：${missing.map((p) => p.label || p.name).join('、')}`);
-          const rendered = renderRunbookTemplate(item.template, values);
-          const shell = buildShellCommand(rendered);
+          const runId = /^[a-f0-9-]{36}$/.test(String(payload.runId || '')) ? payload.runId : randomUUID();
+          if (runningScripts.has(runId) || runningScripts.size >= 8) throw fail('已有脚本正在执行，请稍后重试。', 409);
+          const shell = runbookCommand(item.template, values);
           const started = Date.now();
-          const result = await new Promise((resolve) => {
-            const child = spawn(shell.bin, shell.args, { windowsHide: true, detached: process.platform !== 'win32' });
+          const execution = new Promise((resolve) => {
+            const child = spawn(shell.bin, shell.args, { env: shell.env, windowsHide: true, detached: process.platform !== 'win32' });
             const chunks = [];
             let bytes = 0;
             const MAX_BYTES = 96_000;
@@ -350,7 +403,19 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath() } 
               const text = decodeShellOutput(chunks).slice(0, 32_000);
               return (text + suffix).trim();
             };
-            const done = (val) => { if (settled) return; settled = true; clearTimeout(timer); resolve(val); };
+            let termination = '', forced;
+            const done = (val) => {
+              if (settled) return;
+              settled = true; clearTimeout(timer); clearTimeout(forced);
+              runningScripts.delete(runId);
+              resolve({ ...val, cancelled: termination === 'cancelled' });
+            };
+            const stop = (reason) => {
+              if (settled || termination) return;
+              termination = reason;
+              killProcessTree(child);
+              forced = setTimeout(() => done({ exitCode: -1, output: formatOutput('\n[终止返回超时]'), durationMs: Date.now() - started }), 5000);
+            };
             const add = (c) => {
               if (bytes >= MAX_BYTES) return;
               const buf = Buffer.isBuffer(c) ? c : Buffer.from(c);
@@ -360,12 +425,19 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath() } 
             };
             child.stdout?.on('data', add);
             child.stderr?.on('data', add);
-            const timer = setTimeout(() => { killProcessTree(child); done({ exitCode: -1, output: formatOutput('\n[超时终止 (30s)]'), durationMs: Date.now() - started }); }, 30_000);
+            const timer = setTimeout(() => stop('timeout'), 30_000);
+            runningScripts.set(runId, { owner, stop });
             child.once('error', (err) => done({ exitCode: -1, output: err.message, durationMs: Date.now() - started }));
-            child.once('close', (code) => done({ exitCode: code ?? -1, output: formatOutput(), durationMs: Date.now() - started }));
+            child.once('close', (code) => done({
+              exitCode: termination ? -1 : code ?? -1,
+              output: formatOutput(termination === 'cancelled' ? '\n[已停止]' : termination === 'timeout' ? '\n[运行超时，已终止]' : ''),
+              durationMs: Date.now() - started,
+            }));
           });
+          scriptResults.add(execution);
+          const result = await execution.finally(() => scriptResults.delete(execution));
           await recordAudit(actor, 'runbooks', 'run', `${item.name} (exit ${result.exitCode})`, result.exitCode === 0 ? 'ok' : 'failed');
-          return { rendered, ...result };
+          return result;
         }
         throw fail('未知的运维脚本操作。', 404);
       }
@@ -408,9 +480,11 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath() } 
         }
         if (action === 'remove') {
           if (!access.edit) throw fail('未授予发布单删除权限。', 403);
-          releases = releases.filter((r) => r.id !== payload.id);
+          const removed = releases.find(r => r.id === payload.id);
+          if (!removed) throw fail('未找到发布单。', 404);
+          releases = releases.filter(r => r !== removed);
           await atomicFile(releaseFile, JSON.stringify({ items: releases }, null, 2));
-          await recordAudit(actor, 'audit-release', 'remove', payload.id);
+          await recordAudit(actor, 'audit-release', 'remove', removed.title);
           return { releases, audit: await readCombinedAudit() };
         }
         throw fail('未知的发布审计操作。', 404);
@@ -480,16 +554,25 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath() } 
           try {
             process.kill(pid, 'SIGTERM');
           } catch (err) {
-            throw fail(`终止进程 ${pid} 失败：${err.message}`);
+            if (err.code !== 'ESRCH') throw fail('无法终止此进程，请检查主机上的运行权限。');
+          }
+          let exited = false;
+          for (let attempt = 0; attempt < 20; attempt++) {
+            try { process.kill(pid, 0); }
+            catch (error) { if (error.code === 'ESRCH') exited = true; break; }
+            await delay(100);
           }
           await recordAudit(actor, 'net-diag', 'kill-port', `PID ${pid}`);
-          return { killed: pid, ports: await listListeningPorts().catch(() => []) };
+          return { killed: pid, exited, ports: await listListeningPorts() };
         }
         throw fail('未知的网络诊断操作。', 404);
       }
 
       throw fail('未知的工作台模块。', 404);
     },
-    async close() {},
+    async close() {
+      for (const run of runningScripts.values()) run.stop('cancelled');
+      await Promise.allSettled(scriptResults);
+    },
   };
 }

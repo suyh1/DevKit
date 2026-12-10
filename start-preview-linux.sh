@@ -21,13 +21,18 @@ for candidate in \
     PATH="$candidate:$PATH"
   fi
 done
-if ! command -v node >/dev/null 2>&1 && [ -s "${NVM_DIR:-$HOME/.nvm}/nvm.sh" ]; then
+supported_node() {
+  node -e "process.exit(Number(process.versions.node.split('.')[0]) < 24 ? 1 : 0)" >/dev/null 2>&1
+}
+if ! supported_node && [ -s "${NVM_DIR:-$HOME/.nvm}/nvm.sh" ]; then
   # shellcheck disable=SC1090
-  . "${NVM_DIR:-$HOME/.nvm}/nvm.sh" >/dev/null 2>&1 || true
+  if . "${NVM_DIR:-$HOME/.nvm}/nvm.sh" --no-use >/dev/null 2>&1; then
+    nvm use 24 >/dev/null 2>&1 || nvm use default >/dev/null 2>&1 || true
+  fi
 fi
 export PATH
 
-if ! command -v node >/dev/null 2>&1 || ! node -e "process.exit(Number(process.versions.node.split('.')[0]) < 24 ? 1 : 0)" >/dev/null 2>&1; then
+if ! supported_node; then
   fail "Install Node.js 24 or newer and make sure it is available on PATH."
 fi
 

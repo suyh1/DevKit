@@ -123,6 +123,6 @@ export default function SshTerminal({ id, active, allowFiles, portal }: { id: st
     <div className="lan-terminal-content">
       <div className="lan-xterm" ref={container} />
     </div>
-    {allowFiles && filesOpened && connectionId && <div hidden={!filesOpen}><SftpWorkbench key={connectionId} session={connectionId} portal={portal}/></div>}
+    {allowFiles && filesOpened && <div hidden={!filesOpen}><SftpWorkbench session={connectionId} portal={portal}/></div>}
   </div>;
 }

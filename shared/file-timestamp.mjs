@@ -1,3 +1,15 @@
+export function displayLocalTimestamp(date, timeZone) {
+  try {
+    return new Intl.DateTimeFormat('sv-SE', {
+      timeZone: typeof timeZone === 'string' && timeZone.length <= 100 ? timeZone : undefined,
+      dateStyle: 'short', timeStyle: 'medium', hour12: false,
+    }).format(date);
+  } catch {
+    if (timeZone) return displayLocalTimestamp(date);
+    return '时间未知';
+  }
+}
+
 export function localFileTimestamp(date = new Date(), timeZone) {
   const options = {
     year: 'numeric', month: '2-digit', day: '2-digit',

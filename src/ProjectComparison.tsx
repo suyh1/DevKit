@@ -26,7 +26,7 @@ export default function ProjectComparison({
     ];
   });
   const [onlyChanged, setOnlyChanged] = useState(true),
-    [error, setError] = useState("");
+    [error, setError] = useState(""), [message, setMessage] = useState('');
   const [basePick, setBasePick] = useState('');
   const [otherPick, setOtherPick] = useState('');
   const base = ids.includes(basePick) ? basePick : ids[0];
@@ -44,7 +44,7 @@ export default function ProjectComparison({
           void saveText(
             JSON.stringify(report, null, 2),
             "devkit-scheme-comparison.json",
-          ).catch((error) => setError(String(error)))
+          ).then(setMessage, error => setError(error.message))
         }
       >
         导出差异报告{report && ` · ${report.profiles.map(profile => profile.name).join("、")}`}
@@ -52,7 +52,7 @@ export default function ProjectComparison({
     </footer>
   );
   return (
-    <Modal title="对比方案" close={close} wide footer={actions}>
+    <Modal title="对比方案" close={close} wide footer={actions} feedback={error || message}>
       <p className="pc-muted">
         选择 2–4
         个独立档案，按项目编码对齐，比较项目有无、名称、分组、说明、启停、地址模板、查询参数和最终入口，以及各方案的变量。这里只读取已保存的数据。

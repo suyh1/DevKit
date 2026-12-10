@@ -1,5 +1,6 @@
 import { gatewayNetworks } from './relay-gateway.mjs';
 import { routingAddress } from './relay-routing.mjs';
+import { requireMacNatAnchor } from './relay-gateway-forward.mjs';
 
 // Pinned official Windows installers from Microsoft's WireGuard.WireGuard manifest.
 // Administrative extraction leaves the system's installed applications untouched.
@@ -154,12 +155,15 @@ for iface in $(ifconfig -l); do
   fi
 done
 [ -s "$rules" ] || { echo '未找到可用于 NAT 的物理网卡' >&2; exit 1; }
-token=$(pfctl -E 2>&1 | sed -n 's/^Token : //p' | head -1)
-[ -n "$token" ] && printf '%s\\n' "$token" > "$dir/pf.token"
+${requireMacNatAnchor}
+pf_output=$(pfctl -E 2>&1)
+token=$(printf '%s\\n' "$pf_output" | awk '/^Token[[:space:]]*:/ { print $NF; exit }')
+case "$token" in ''|*[!0-9]*) echo "$pf_output" >&2; exit 1;; esac
+printf '%s\\n' "$token" > "$dir/pf.token"
 pfctl -a '${anchor}' -f "$rules"`,
-        undo:`pfctl -a '${anchor}' -F all >/dev/null 2>&1 || true
+        undo:`pfctl -a '${anchor}' -F nat >/dev/null
 if [ -f "$dir/pf.token" ]; then
-  pfctl -X "$(cat "$dir/pf.token")" >/dev/null 2>&1 || true
+  pfctl -X "$(cat "$dir/pf.token")" >/dev/null
   rm -f -- "$dir/pf.token"
 fi`,
       })[action];

@@ -123,7 +123,10 @@ export default function TodoLists({ active, portal = false, canEdit = !portal, o
     setMessage('');
   }
   const finishCreation = useRelatedCreation('project-todos', active && !!documents && canEdit && !busy, (_from, share) => {
-    if (share) void newList(`[[共享:${share}]]`);
+    if (share) {
+      const name = share.replace(/[\[\]\r\n]/g, ' ').trim();
+      if (name) void newList(`[[共享:${name}]]`);
+    }
   });
   function closeSettingsForm() { setSettings(null); finishCreation(); }
   async function newList(reference?: string) {

@@ -136,7 +136,11 @@ export default function UserGuideModal({
   }
 
   async function handleCopy(key: string, text: string) {
-    await copyText(text);
+    try { await copyText(text); }
+    catch {
+      setFeedback('剪贴板不可用，请选中代码手动复制。');
+      return;
+    }
     setCopiedKey(key);
     setFeedback('配置片段已复制到剪贴板');
     if (copyTimer.current) window.clearTimeout(copyTimer.current);
@@ -322,7 +326,6 @@ export default function UserGuideModal({
                     <h3>{selectedModule.name}</h3>
                     <div className="user-guide-hero-meta">
                       <span className="user-guide-tag" data-tone="accent">{selectedGroup.name}</span>
-                      <code>{selectedModule.id}</code>
                       {selectedModule.id === currentModuleId && (
                         <span className="user-guide-tag" data-tone="ok">正在查看此栏目</span>
                       )}

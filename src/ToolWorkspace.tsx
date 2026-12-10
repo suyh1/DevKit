@@ -74,11 +74,15 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
   const secondKey = active === 'json-schema' ? 'schema' : 'target';
   const analysis = byAnalysis.get(active);
   const compareFiles = active === 'diff' || (active === 'env' && task.options.mode === 'compare') || !!analysis?.second;
-  const tableOutput = analysis?.ext === 'csv' || (analysis?.ext === 'auto' && !/^\s*[[{]/.test(task.output));
+  const analysisExtension = active === 'secret-scan' && task.options.mode === 'redact' ? 'txt'
+    : active === 'ddl-impact' && task.options.outputMode === 'rollback' ? 'sql'
+    : active === 'state-rbac-verify' && task.options.mode !== 'rbac' && task.options.outputPart === 'mermaid' ? 'mmd'
+    : analysis?.ext === 'auto' ? /^\s*[[{]/.test(task.output) ? 'json' : 'csv' : analysis?.ext;
+  const tableOutput = analysisExtension === 'csv';
   const secondLabel = analysis?.second || ( active === 'json-schema' ? 'JSON Schema' : active === 'env' ? '右侧配置' : '修改后文本');
   const presentation = developerPresentation(active, task.options);
   const inputLanguage: EditorLanguage = presentation?.input ?? (active === 'yaml' ? task.options.mode === 'toml-yaml' ? 'toml' : task.options.mode === 'json-yaml' ? 'json' : 'yaml' : active === 'sql' ? 'sql' : ['json', 'json-code', 'json-csv'].includes(active) ? 'json' : 'text');
-  const outputLanguage: EditorLanguage = presentation?.output ?? (active === 'yaml' ? task.options.mode === 'yaml-toml' ? 'toml' : task.options.mode === 'yaml-json' ? 'json' : 'yaml' : active === 'sql' ? 'sql' : active === 'diff' ? 'diff' : ['json', 'jwt', 'regex', 'csv-json', 'url-inspect'].includes(active) ? 'json' : 'text');
+  const outputLanguage: EditorLanguage = presentation?.output ?? (active === 'yaml' ? task.options.mode === 'yaml-toml' ? 'toml' : task.options.mode === 'yaml-json' ? 'json' : 'yaml' : active === 'sql' || analysisExtension === 'sql' ? 'sql' : active === 'diff' ? 'diff' : analysisExtension === 'json' || ['json', 'jwt', 'regex', 'csv-json', 'url-inspect'].includes(active) ? 'json' : 'text');
   const canPreview = (active === 'pseudonym' || tableOutput || (presentation?.preview ?? previewTools.includes(active))) && !(active === 'yaml' && outputLanguage !== 'json') && !!task.output;
   const currentResult = task.status === 'success';
   const showPreview = preview && canPreview && currentResult;
@@ -135,7 +139,7 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
     if (!generated) void load(file, right);
   }
   async function download() {
-    const extension = (active==='tokens'&&task.options.format==='json'?'json':undefined) ?? (analysis?.ext === 'auto' ? tableOutput ? 'csv' : 'json' : analysis?.ext) ?? presentation?.extension ?? (active === 'json-csv' ? task.options.delimiter === 'tab' ? 'tsv' : 'csv' : outputLanguage === 'typescript' ? 'ts' : outputLanguage === 'diff' ? 'patch' : outputLanguage === 'text' ? 'txt' : outputLanguage);
+    const extension = (active==='tokens'&&task.options.format==='json'?'json':undefined) ?? analysisExtension ?? presentation?.extension ?? (active === 'json-csv' ? task.options.delimiter === 'tab' ? 'tsv' : 'csv' : outputLanguage === 'typescript' ? 'ts' : outputLanguage === 'diff' ? 'patch' : outputLanguage === 'text' ? 'txt' : outputLanguage);
     const root = /^[A-Za-z_$][A-Za-z\d_$]*$/.test(task.options.rootName || '') ? task.options.rootName : 'Root';
     try { await saveText(task.output, `${active === 'json-code' ? root : `devkit-${active}`}.${extension}`, onNotice); }
     catch (error) { onNotice(`保存失败：${String(error)}`, 'error'); }
@@ -143,7 +147,24 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
   function editInput(input: string) { onEdit({ input }); }
   function sample() {
     setUndo(task); setDocumentTab('input');
-    onEdit({ input: presentation?.sample ?? (active === 'yaml' && task.options.mode === 'json-yaml' ? '{"name":"DevKit","offline":true}' : active === 'yaml' && task.options.mode === 'toml-yaml' ? '[app]\nname = "DevKit"\nports = [80, 81]' : tool.sample), ...(active === 'diff' && task.options.mode === 'json' ? { options: { ...task.options, targetFileName: '', targetEncoding: '', target: '{"id":9007199254740993,"name":"李四","enabled":true}' } } : {}), fileName: undefined, encoding: undefined });
+    const alternate: Record<string, string> = {
+      'json:parse': JSON.stringify('{"name":"DevKit","offline":true}'),
+      'base64:decode': '5L2g5aW9IERldktpdA==', 'url:decode': '%E4%BD%A0%E5%A5%BD%20DevKit',
+      'html:decode': '&lt;strong&gt;DevKit &amp; 你好&lt;/strong&gt;',
+      'unicode:decode': '\\u4F60\\u597D DevKit', 'gzip:decompress': 'H4sIAAAAAAACA/NIzcnJBwCCidH3BQAAAA==',
+      'query-string:encode': '{"name":"开发者","tag":["java","react"]}',
+      'env:encode': '{"APP_NAME":"DevKit","PORT":"8080"}',
+      'properties:encode': '{"app.name":"DevKit","welcome":"你好"}',
+      'yaml:json-yaml': '{"name":"DevKit","offline":true}',
+      'yaml:toml-yaml': '[app]\nname = "DevKit"\nports = [80, 81]',
+      'diff:json': '{"id":9007199254740993,"name":"张三","enabled":false}',
+      'state-rbac-verify:rbac': '{"rules":[{"effect":"allow","role":"开发者","action":"read","resource":"文档"}]}',
+      'log-analyze:jsonl': '{"level":"INFO","method":"GET","path":"/health","status":200,"latencyMs":42}',
+      'log-analyze:logfmt': 'level=INFO method=GET path=/health status=200 latency_ms=42',
+      'log-analyze:syslog': '2026-11-29 10:00:00 INFO Health check completed in 42 ms',
+    };
+    const variant = active + ':' + (active === 'log-analyze' ? task.options.format : task.options.mode);
+    onEdit({ input: alternate[variant] ?? presentation?.sample ?? tool.sample, ...(active === 'diff' && task.options.mode === 'json' ? { options: { ...task.options, targetFileName: '', targetEncoding: '', target: '{"id":9007199254740993,"name":"李四","enabled":true}' } } : {}), fileName: undefined, encoding: undefined });
   }
   const runShortcut = modShortcut('↵');
   const findShortcut = modShortcut('F');
@@ -165,7 +186,7 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
   const inputHidden = focus === "output" || workflow === "format" && !focus && documentTab === "output";
   const outputHidden = focus === "input" || workflow === "format" && !focus && documentTab === "input";
   const formatSettings = ['json','sql','xml','code-format'].includes(active);
-  const editorSettings = formatSettings && <ActionPopover className="json-editor-settings" label="编辑器设置" triggerClassName="secondary-button" trigger="编辑器设置">
+  const editorSettings = formatSettings && <ActionPopover className="json-editor-settings" label="编辑器设置" triggerClassName="secondary-button" trigger="编辑器设置" keepOpen>
         {optionArea('input')}<label className="sensitive-toggle"><input type="checkbox" checked={wrapping} onChange={event => setWrap(event.target.checked)} />自动换行</label>
       </ActionPopover>;
   const status = <span className={`task-status status-${task.status}`} role="status"><span />{statusLabels[task.status]}{task.elapsed !== null && ` · ${task.elapsed || '<1'} ms`}</span>;

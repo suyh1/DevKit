@@ -4,4 +4,18 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import './theme.css';
 
-ReactDOM.createRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>);
+class AppBoundary extends React.Component<React.PropsWithChildren, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() { return { failed: true }; }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return <main className="empty-state" role="alert">
+      <strong>工作台显示中断</strong>
+      <button className="secondary-button" onClick={() => this.setState({ failed: false })}>重新打开工作台</button>
+    </main>;
+  }
+}
+
+ReactDOM.createRoot(document.getElementById('root')!).render(<React.StrictMode><AppBoundary><App /></AppBoundary></React.StrictMode>);

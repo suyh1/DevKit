@@ -113,7 +113,8 @@ export function openRemoteDesktop(viewport: HTMLElement, hostId: string, credent
     try {
       const response = await remoteResponse('/api/lan-hosts/rdp-open', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
-        body: JSON.stringify({ id: hostId, ...credentials, width: viewport.clientWidth || window.innerWidth - 48, height: viewport.clientHeight || window.innerHeight - 170 }),
+        body: JSON.stringify({ id: hostId, ...credentials, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          width: viewport.clientWidth || window.innerWidth - 48, height: viewport.clientHeight || window.innerHeight - 170 }),
       });
       if (disposed) return;
       drivePermitted = response.headers.get('X-DevKit-RDP-Drive') === '1';

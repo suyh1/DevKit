@@ -104,6 +104,7 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
     if (!home || !element) return;
     function handleWheel(event: WheelEvent) {
       if (event.ctrlKey || event.metaKey || event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+      if (event.target instanceof Element && event.target.closest('.disclosure-scroll')) return;
       const now = performance.now();
       const direction = Math.sign(event.deltaY);
       let run = gesture.current;

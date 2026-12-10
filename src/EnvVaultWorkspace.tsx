@@ -1,4 +1,4 @@
-import { useConfirmation } from './Confirmation';
+import { useBeforeUnload, useConfirmation } from './Confirmation';
 import { useDirectoryDetail } from './useDirectoryDetail';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Copy, Download, Eye, EyeOff, GitCompareArrows, History, KeySquare, Plus, RefreshCw, RotateCcw, Save, Search, Trash2 } from 'lucide-react';
@@ -7,14 +7,17 @@ import { Modal } from './project-components';
 import Skeleton from './Skeleton';
 import { copyText } from './motion-primitives';
 import { saveText } from './files';
+import { parseEnvSide } from './developer';
+import { OpsEditor, EditorTextArea } from './OpsEditor';
 import { opsRequest } from './ops-api';
+import { useInputSeed, type InputSeed } from './useInputSeed';
 import './ops-workspaces.css';
 
 type EnvEntry = { key: string; value: string; secret: boolean; note: string; masked?: boolean };
 type EnvRevisionDetail = { index: number; at: string; by: string; count: number; entries: EnvEntry[] };
 type EnvSet = { id: string; name: string; project: string; env: string; entries: EnvEntry[]; revisions?: { at: string; by: string; count: number }[]; updatedAt: string; updatedBy?: string };
 
-export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = true }: { active: boolean; canEdit?: boolean; canReveal?: boolean }) {
+export default function EnvVaultWorkspace({ active, seed, canEdit = true, canReveal = true }: { active: boolean; seed?: InputSeed; canEdit?: boolean; canReveal?: boolean }) {
   const [sets, setSets] = useState<EnvSet[]>([]);
   const directory = useDirectoryDetail('配置集列表');
   const [selectedId, setSelectedId] = useState('');
@@ -26,6 +29,7 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
   const [compareId, setCompareId] = useState('');
   const [historyList, setHistoryList] = useState<EnvRevisionDetail[] | null>(null);
   const [draft, setDraft] = useState<EnvSet | null>(null);
+  const [dotenv, setDotenv] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const confirm = useConfirmation();
   const [busy, setBusy] = useState(false);
@@ -64,12 +68,34 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
   }
 
   const current = sets.find((s) => s.id === selectedId);
+  const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(current);
+  useBeforeUnload(canEdit && dirty);
+  const allowSwitch = () => !dirty || confirm({
+    title: '放弃配置集草稿？', detail: '当前配置集有未保存的变量或备注。', confirm: '放弃并继续', cancel: '返回编辑',
+  });
   useEffect(() => {
     if (current) setDraft({ ...current, entries: current.entries.map((e) => ({ ...e })) });
     else setDraft((previous) => previous?.id ? null : previous);
   }, [current]);
+  useInputSeed(active && canEdit && !loading && dotenv === null, seed, text => {
+    if (!draft) setDraft({ id: '', name: '', project: '', env: 'dev', entries: [], updatedAt: '' });
+    setDotenv(text);
+  });
 
   const visible = sets.filter((s) => `${s.name} ${s.project} ${s.env}`.toLowerCase().includes(filter.trim().toLowerCase()));
+  async function importDotenv() {
+    if (!draft || dotenv === null) return;
+    const imported = Object.entries(parseEnvSide(dotenv, '.env'));
+    if (!imported.length) throw new Error('请粘贴至少一个 .env 变量。');
+    const merged = new Map(draft.entries.filter(entry => entry.key).map(entry => [entry.key, entry]));
+    for (const [key, value] of imported) {
+      const existing = merged.get(key);
+      merged.set(key, { key, value, secret: existing?.secret || /(?:secret|token|password|credential|key)/i.test(key), note: existing?.note || '' });
+    }
+    setDraft({ ...draft, entries: [...merged.values()] });
+    setDotenv(null);
+    setNotice(`已将 ${imported.length} 项变量加入草稿，请检查后保存。`);
+  }
 
   async function saveDraft() {
     if (!draft) return;
@@ -89,8 +115,7 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
     setBusy(true); setError('');
     try {
       const res = await opsRequest<{ text: string }>('env-vault', 'export', { id: current.id, format, includeSecrets });
-      await saveText(res.text, `${current.name}-${current.env}.${format === 'json' ? 'json' : 'env'}`);
-      setNotice(`已导出 ${format.toUpperCase()} 文件。`);
+      setNotice(await saveText(res.text, `${current.name}-${current.env}.${format === 'json' ? 'json' : 'env'}`));
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
@@ -152,14 +177,16 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
           <span className="tool-icon"><KeySquare size={20} /></span>
           <div>
             <h1>团队环境配置与密钥中心</h1>
-            <p>按项目与环境集中维护变量与密钥，敏感值默认掩码，明文查看与导出自动写入审计日志</p>
+            <p>敏感值在界面中默认掩码。配置与密钥以明文保存在主机上，并随完整配置备份导出。</p>
           </div>
         </div>
         <div className="ops-header-actions">
-          <button className="secondary-button" onClick={() => void load()} disabled={busy}><RefreshCw size={14} />刷新</button>
+          <button className="secondary-button" onClick={async () => { if (await allowSwitch()) await load(); }} disabled={busy}><RefreshCw size={14} />刷新</button>
           {canEdit && (
-            <MotionButton className="run-button" onClick={(event) => {
-              directory.open(event.currentTarget);
+            <MotionButton className="run-button" onClick={async (event) => {
+              const button = event.currentTarget;
+              if (!await allowSwitch()) return;
+              directory.open(button);
               setSelectedId('');
               setDraft({ id: '', name: '', project: '', env: 'dev', entries: [{ key: 'APP_PORT', value: '8080', secret: false, note: '' }], updatedAt: '' });
             }}><Plus size={14} />新建配置集</MotionButton>
@@ -176,7 +203,11 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
           {loading ? <Skeleton kind="list" label="读取环境配置" /> : visible.length ? (
             <div className="ops-list">
               {visible.map((s) => (
-                <button key={s.id} className="ops-list-item" aria-current={s.id === selectedId} onClick={(e) => { directory.open(e.currentTarget); setSelectedId(s.id); }}>
+                <button key={s.id} className="ops-list-item" aria-current={s.id === selectedId} onClick={async (event) => {
+                  const button = event.currentTarget;
+                  if (s.id !== selectedId && !await allowSwitch()) return;
+                  directory.open(button); setSelectedId(s.id);
+                }}>
                   <div className="ops-list-item-head env-config-name">
                     <strong>{s.name}</strong>
                     <span className="ops-badge" data-tone={s.env === 'prod' ? 'danger' : 'accent'}>{s.env}</span>
@@ -221,6 +252,7 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
                 <strong>变量清单 ({draft.entries.length})</strong>
                 {canEdit && <MotionButton className="run-button" busy={busy} onClick={() => void saveDraft()}><Save size={14} />保存配置集</MotionButton>}
                 {canEdit && <button className="secondary-button" onClick={() => setDraft({ ...draft, entries: [...draft.entries, { key: '', value: '', secret: false, note: '' }] })}><Plus size={14} />添加变量</button>}
+                {canEdit && <button className="secondary-button" onClick={() => setDotenv('')}>粘贴 .env</button>}
               </div>
 
               <div className="ops-list" style={{ maxHeight: 340 }}>
@@ -245,6 +277,8 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
                     <button type="button" className="icon-button" title="复制值" disabled={entry.secret && !(active && canReveal && shown?.id === draft.id && shown.key === entry.key)}
                       onClick={() => void copyText(entry.masked && active && canReveal && shown?.id === draft.id && shown.key === entry.key ? shown.value : entry.value)}><Copy size={13} /></button>
                     {canEdit && <button type="button" className="icon-button" aria-label="删除变量" onClick={() => setDraft({ ...draft, entries: draft.entries.filter((_, i) => i !== idx) })}><Trash2 size={13} /></button>}
+                    <input className="env-entry-note" aria-label={(entry.key || '新变量') + ' 的备注'} placeholder="备注" readOnly={!canEdit} maxLength={120}
+                      value={entry.note} onChange={event => setDraft({ ...draft, entries: draft.entries.map((item, index) => index === idx ? { ...item, note: event.target.value } : item) })} />
                   </div>
                 ))}
               </div>
@@ -262,6 +296,10 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
         </div>
       </div>
 
+      {dotenv !== null && <OpsEditor title="粘贴 .env 变量" draft={{ dotenv }} save={importDotenv} saveLabel="加入配置集草稿" close={() => setDotenv(null)}>
+        <p>同名变量会更新值，保留已有备注与敏感标记。</p>
+        <EditorTextArea label=".env 内容" name="dotenv" required value={dotenv} onChange={event => setDotenv(event.target.value)} />
+      </OpsEditor>}
       {compareId && current && (
         <Modal title={`环境差异对比：${current.name} (${current.env})`} closeLabel="关闭" close={() => setCompareId('')} wide>
           <label className="ops-field">对比目标配置集
@@ -298,7 +336,7 @@ export default function EnvVaultWorkspace({ active, canEdit = true, canReveal = 
                   <summary style={{ cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                     <span><strong>{new Date(rev.at).toLocaleString('zh-CN', { hour12: false })}</strong> · {rev.by} · {rev.count} 项变量</span>
                     {canEdit && (
-                      <button type="button" className="secondary-button" disabled={busy} onClick={(e) => { e.preventDefault(); e.stopPropagation(); void restoreRevision(rev); }}>
+                      <button type="button" className="secondary-button" disabled={busy || !canReveal && [...current.entries, ...rev.entries].some(entry => entry.secret)} onClick={(e) => { e.preventDefault(); e.stopPropagation(); void restoreRevision(rev); }}>
                         <RotateCcw size={13} />恢复此版本
                       </button>
                     )}

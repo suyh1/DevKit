@@ -240,9 +240,10 @@ test('identity edits to a shared attachment respect every registered instance us
   let info;
   await fixture(async ({ dir, common, executable, manager, add }) => {
     const id = (await add()).instances[0].id;
-    const secondMain = path.join(dir, 'second.conf'); await writeFile(secondMain, 'pid logs/two.pid; events {}');
+    const secondMain = path.join(dir, 'second.conf'); await writeFile(secondMain, 'include common.conf; events {}');
+    await writeFile(path.join(dir, 'more.conf'), 'pid logs/changed.pid;');
     await add({ name: '共享文件的运行实例', main: secondMain });
-    await writeFile(path.join(dir, 'logs/two.pid'), '4243');
+    await writeFile(path.join(dir, 'logs/nginx.pid'), '4243');
     info = { pid: 4243, executable, commandLine: `"${executable}" -c "${secondMain}"` };
     const doc = (await manager.request('documents', { id })).files.find(doc => doc.path === common);
     await assert.rejects(manager.request('save-files', { id, files: [{ ...doc, content: doc.content + 'include more.conf;\n' }] }), /共享文件的运行实例/);

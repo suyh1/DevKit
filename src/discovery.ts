@@ -78,7 +78,14 @@ function indexEntry<T extends { id: string; name: string; description: string }>
 }
 
 const toolIndex = tools.map(tool => indexEntry(tool, tool.english, aliases[tool.id], tool.category));
-const workspaceIndex = workspaceModules.map(module => indexEntry(module));
+const workspaceAliases: Record<string, string> = {
+  'traffic-proxy': '抓包 混沌 故障注入 联调代理',
+  'incident-blackbox': '黑匣子 现场快照 故障复盘',
+  'fleet-radar': '多机巡检 环境漂移',
+  'lan-hosts': 'FileZilla 远程文件 SFTP FTP',
+  relay: '跨网互联 网段接入 隧道',
+};
+const workspaceIndex = workspaceModules.map(module => indexEntry(module, '', workspaceAliases[module.id]));
 
 function ordered(terms: string[], text: string[]) {
   let offset = 0;

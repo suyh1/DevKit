@@ -26,7 +26,7 @@ export const defaultOptions: Record<ToolId, Options> = {
   'json-lines': { mode: 'array', blank: 'skip' }, 'markdown-table': { mode: 'markdown', delimiter: 'comma' },
   'qr-code': { level: 'M', size: '384' }, semver: { range: '^1.2.3' },
   'css-flex': { direction: 'row', wrap: 'wrap', justify: 'flex-start', align: 'center', width: '360', gap: '12' },
-  'css-motion-shadow': { mode: 'motion' },
+  'css-motion-shadow': { mode: 'motion', points: '', duration: '320', layers: '', radius: '16' },
   ...mapAnalysis(s => s.options),
   ...practicalDefaults,
   ...developerDefaults,

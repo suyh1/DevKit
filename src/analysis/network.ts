@@ -9,16 +9,17 @@ type HarEntry = {
 export function har(input: string, o: Opt) {
   const entries: HarEntry[] = JSON.parse(input).log?.entries;
   if (!Array.isArray(entries)) throw Error('需要 HAR log.entries 列表');
-  const points = entries.map((e) => ({
-    url: e.request.url,
-    method: e.request.method ?? '',
-    host: new URL(e.request.url).hostname,
-    start: Date.parse(e.startedDateTime),
-    time: e.time,
-    bytes: Math.max(0, e.response._transferSize ?? e.response.bodySize),
-    status: e.response.status,
-    t: e.timings,
-  }));
+  const points = entries.map((e, index) => {
+    const url = e?.request?.url ?? '';
+    let host = '未知域名';
+    try { host = new URL(url).hostname || host; } catch { /* Retain the rest of the entry. */ }
+    return {
+      url: url || `第 ${index + 1} 条缺少请求地址`, method: e?.request?.method ?? '', host,
+      start: Date.parse(e?.startedDateTime), time: Number.isFinite(e?.time) ? e.time : 0,
+      bytes: Math.max(0, Number(e?.response?._transferSize ?? e?.response?.bodySize) || 0),
+      status: e?.response?.status ?? '', t: e?.timings ?? {},
+    };
+  });
   if (o.sort === 'domain') {
     const groups = new Map<string, number[]>();
     for (const p of points) {
@@ -33,7 +34,7 @@ export function har(input: string, o: Opt) {
       ...[...groups].sort((a, b) => b[1][1] - a[1][1]).map(([k, v]) => [k, ...v]),
     ]);
   }
-  const start = points.reduce((min, p) => Math.min(min, p.start), Infinity);
+  const start = points.reduce((min, p) => Number.isFinite(p.start) ? Math.min(min, p.start) : min, Infinity);
   points.sort((a, b) =>
     o.sort === 'slow' ? b.time - a.time : o.sort === 'large' ? b.bytes - a.bytes : a.start - b.start,
   );
@@ -56,7 +57,7 @@ export function har(input: string, o: Opt) {
       p.url,
       p.method,
       p.status,
-      p.start - start,
+      Number.isFinite(p.start) ? p.start - start : '',
       p.time,
       p.bytes,
       ...['blocked', 'dns', 'connect', 'send', 'wait', 'receive'].map((k) => (p.t[k] >= 0 ? p.t[k] : '')),
@@ -64,12 +65,15 @@ export function har(input: string, o: Opt) {
   ]);
 }
 export function cache(input: string, o: Opt) {
-  const headers = new Headers();
+  const headers = new Map<string, string>();
   for (const line of input.trim().split(/\r?\n/)) {
-    if (line.startsWith('HTTP/')) continue;
+    if (!line.trim() || line.startsWith('HTTP/')) continue;
     const at = line.indexOf(':');
     if (at < 1) throw Error('无效响应头：' + line);
-    headers.append(line.slice(0, at).trim(), line.slice(at + 1).trim());
+    const name = line.slice(0, at).trim().toLowerCase();
+    if (!/^[!#$%&'*+.^_`|~0-9a-z-]+$/.test(name)) throw Error('响应头名称包含无效字符');
+    const value = line.slice(at + 1).trim();
+    headers.set(name, headers.has(name) ? headers.get(name) + ', ' + value : value);
   }
   const directives = new Map(
     (headers.get('cache-control') ?? '').split(',').map((s) => {
@@ -85,11 +89,12 @@ export function cache(input: string, o: Opt) {
   const date = Number.isFinite(parsedDate) ? parsedDate : received,
     shared = o.cache === 'shared';
   const age =
-    Math.max(0, (received - date) / 1000, Number(headers.get('age') ?? 0)) + (now - received) / 1000;
+    Math.max(0, (received - date) / 1000, Number(headers.get('age') ?? 0) || 0) + (now - received) / 1000;
   const directive = shared && directives.has('s-maxage') ? 's-maxage' : 'max-age';
   const expires = Date.parse(headers.get('expires') ?? '');
-  const lifetime = directives.has(directive)
-    ? Number(directives.get(directive))
+  const configuredAge = directives.get(directive);
+  const lifetime = configuredAge && /^\d+$/.test(configuredAge) && Number.isFinite(Number(configuredAge))
+    ? Number(configuredAge)
     : Number.isFinite(expires)
       ? Math.max(0, (expires - date) / 1000)
       : null;
@@ -194,7 +199,8 @@ export async function contract(input: string, o: Opt) {
     const seen = new Set<string>();
     while (cur && typeof cur === 'object' && '$ref' in cur && typeof cur.$ref === 'string') {
       const ref = cur.$ref;
-      if (!ref.startsWith('#/') || seen.has(ref)) break;
+      if (seen.has(ref)) break;
+      if (!ref.startsWith('#/')) throw Error('兼容性比较只支持文档内部引用：' + ref);
       seen.add(ref);
       cur = root;
       for (const part of ref.slice(2).split('/')) {
@@ -204,6 +210,7 @@ export async function contract(input: string, o: Opt) {
             ? (cur as Record<string, unknown>)[key]
             : undefined;
       }
+      if (!cur || typeof cur !== 'object') throw Error('OpenAPI 引用无法解析：' + ref);
     }
     return cur as T;
   }
@@ -227,6 +234,8 @@ export async function contract(input: string, o: Opt) {
         y = deref(y, b);
         if (!x || !y || seen.has(x)) return;
         const trail = new Set([...seen, x]);
+        if (x.type && y.type && JSON.stringify(x.type) !== JSON.stringify(y.type))
+          issues.push((request ? '请求' : '响应') + '字段类型变更 ' + location + '：' + x.type + ' → ' + y.type);
         if (request)
           for (const k of y.required ?? [])
             if (!x.required?.includes(k)) issues.push('请求新增必填字段 ' + location + '.' + k);

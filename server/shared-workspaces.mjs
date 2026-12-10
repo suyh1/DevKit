@@ -166,7 +166,8 @@ export function createSharedWorkspaces({ nginx, library, jar, monitor, logs, lan
         if (!workspace) fail(503, "主机 API 工作区不可用。");
         if (action === "get-library") {
           const result = await workspace.get();
-          return services.http.edit || services.http.send ? result : apiSharingView(result);
+          const publicResult = { ...result, directory: '' };
+          return services.http.edit || services.http.send ? publicResult : apiSharingView(publicResult);
         }
         if (action === "save-library")
           return workspace.save(payload?.data, payload?.revision);

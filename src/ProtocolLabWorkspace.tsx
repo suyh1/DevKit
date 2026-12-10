@@ -5,9 +5,10 @@ import { useConfirmation } from './Confirmation';
 import { useDirectoryDetail } from './useDirectoryDetail';
 import SegmentedControl from './SegmentedControl';
 import { MotionButton } from './Motion';
-import { Modal } from './project-components';
+import { Modal, ModalCancel } from './project-components';
 import Skeleton from './Skeleton';
 import { opsRequest } from './ops-api';
+import { useInputSeed, type InputSeed } from './useInputSeed';
 import './ops-workspaces.css';
 
 type AutoReply = { id: string; enabled: boolean; matchMode: 'text' | 'hex'; match: string; replyMode: 'text' | 'hex'; reply: string; delayMs: number };
@@ -20,7 +21,7 @@ type ProtocolProfile = {
 };
 type FrameSpec = { id: string; name: string; fields: { name: string; type: string; length?: number; bits?: string[] }[] };
 type FrameEntry = {
-  id: string; at: string; dir: 'tx' | 'rx'; peer: string; bytes: number; hex: string; text: string;
+  id: string; at: string; dir: 'tx' | 'rx'; peer: string; bytes: number; hex: string; text: string; truncated?: boolean;
   decoded: { name: string; offset: number; value: string; hex: string }[];
 };
 
@@ -33,8 +34,8 @@ const emptyProfile: ProtocolProfile = {
   serialPath: '', baudRate: 9600, dataBits: 8, stopBits: 1, parity: 'none', specId: '', autoReplies: [],
 };
 
-export default function ProtocolLabWorkspace({ active, canEdit = true, canConnect = true }: {
-  active: boolean; canEdit?: boolean; canConnect?: boolean;
+export default function ProtocolLabWorkspace({ active, seed, canEdit = true, canConnect = true }: {
+  active: boolean; seed?: InputSeed; canEdit?: boolean; canConnect?: boolean;
 }) {
   const [profiles, setProfiles] = useState<ProtocolProfile[]>([]);
   const [specs, setSpecs] = useState<FrameSpec[]>([]);
@@ -71,6 +72,16 @@ export default function ProtocolLabWorkspace({ active, canEdit = true, canConnec
   }, [active, load]);
 
   const current = profiles.find((p) => p.id === selectedId);
+  const [listQuery, setListQuery] = useState('');
+  const filtered = profiles.filter(p => (`${p.name} ${p.url} ${p.host} ${p.serialPath}`).toLowerCase().includes(listQuery.trim().toLowerCase()));
+  useInputSeed(active && canEdit && !editing, seed, text => {
+    try {
+      const url = new URL(text);
+      const profile = { ...emptyProfile, name: url.hostname };
+      if (url.protocol === 'udp:') setEditing({ ...profile, protocol: 'udp', host: url.hostname, port: Number(url.port) || 0 });
+      else setEditing({ ...profile, protocol: 'ws', url: text });
+    } catch { setError('无法解析连接地址，请核对协议和端口。'); }
+  });
 
   const pollFrames = useCallback(async (id: string) => {
     try {
@@ -101,12 +112,12 @@ export default function ProtocolLabWorkspace({ active, canEdit = true, canConnec
     if (!editing) return;
     setBusy(true); setError(''); setNotice('');
     try {
-      const res = await opsRequest<{ profiles: ProtocolProfile[]; specs: FrameSpec[] }>('protocol-lab', 'save-profile', editing);
+      const res = await opsRequest<{ profiles: ProtocolProfile[]; specs: FrameSpec[]; reconfigured: boolean }>('protocol-lab', 'save-profile', editing);
       setProfiles(res.profiles);
       setSpecs(res.specs);
       if (!selectedId && res.profiles[0]) setSelectedId(res.profiles[0].id);
       setEditing(null);
-      setNotice('协议端点档案已保存。');
+      setNotice(res.reconfigured ? '端点已保存，旧连接已断开。点击连接可使用新参数。' : '协议端点档案已保存。');
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
@@ -144,6 +155,16 @@ export default function ProtocolLabWorkspace({ active, canEdit = true, canConnec
     finally { setBusy(false); }
   }
 
+  async function removeSpec(spec: FrameSpec) {
+    if (!await confirm({ title: `删除帧模板「${spec.name}」？`, detail: '使用它的端点将显示原始报文。', confirm: '删除模板', cancel: '取消' })) return;
+    setBusy(true);
+    try {
+      const data = await opsRequest<{ specs: FrameSpec[]; profiles: ProtocolProfile[] }>('protocol-lab', 'remove-spec', { id: spec.id });
+      setSpecs(data.specs); setProfiles(data.profiles); setNotice('帧模板已删除。');
+    } catch (failure) { setError((failure as Error).message); }
+    finally { setBusy(false); }
+  }
+
   async function saveSpec() {
     if (!editingSpec) return;
     setBusy(true); setError('');
@@ -169,11 +190,18 @@ export default function ProtocolLabWorkspace({ active, canEdit = true, canConnec
         </div>
         <div className="ops-header-actions">
           <button className="secondary-button" onClick={() => void load()} disabled={busy}><RefreshCw size={14} />刷新</button>
-          {canEdit && (
+          {canEdit && (<>
             <button className="secondary-button" onClick={() => setEditingSpec({
               name: '', json: JSON.stringify([{ name: 'head', type: 'u16be' }, { name: 'cmd', type: 'u8' }, { name: 'len', type: 'u8' }, { name: 'crc', type: 'crc16-modbus' }], null, 2),
             })}>新建帧模板</button>
-          )}
+            {!!specs.length && <details className="ops-intro"><summary>管理帧模板</summary>
+              <div className="ops-list">{specs.map(spec => <div className="ops-row-actions" key={spec.id}>
+                <span>{spec.name}</span>
+                <button disabled={busy} className="text-button" onClick={() => setEditingSpec({ id: spec.id, name: spec.name, json: JSON.stringify(spec.fields, null, 2) })}>编辑</button>
+                <button disabled={busy} className="text-button" onClick={() => void removeSpec(spec)}>删除</button>
+              </div>)}</div>
+            </details>}
+          </>)}
           {canEdit && <MotionButton className="run-button" onClick={() => void openEditor(emptyProfile)}><Plus size={14} />新建端点</MotionButton>}
         </div>
       </header>
@@ -183,9 +211,10 @@ export default function ProtocolLabWorkspace({ active, canEdit = true, canConnec
 
       <div className="ops-split" {...directory.split}>
         <aside className="ops-card">
-          {loading ? <Skeleton kind="list" label="读取协议端点" /> : profiles.length ? (
+          <label className="ops-field">筛选端点<input value={listQuery} onChange={event => setListQuery(event.target.value)} /></label>
+          {loading ? <Skeleton kind="list" label="读取协议端点" /> : filtered.length ? (
             <div className="ops-list">
-              {profiles.map((p) => (
+              {filtered.map((p) => (
                 <button key={p.id} className="ops-list-item" aria-current={p.id === selectedId} onClick={(e) => { directory.open(e.currentTarget); setSelectedId(p.id); }}>
                   <div className="ops-list-item-head">
                     <strong>{p.name}</strong>
@@ -197,7 +226,7 @@ export default function ProtocolLabWorkspace({ active, canEdit = true, canConnec
                 </button>
               ))}
             </div>
-          ) : <div className="ops-empty">暂无协议端点。可新建 WebSocket、TCP 模拟服务端、UDP 或串口连接。</div>}
+          ) : <div className="ops-empty">{listQuery.trim() ? "没有匹配项。" : "暂无协议端点。可新建 WebSocket、TCP 模拟服务端、UDP 或串口连接。"}</div>}
         </aside>
 
         <div className="ops-card">
@@ -253,7 +282,7 @@ export default function ProtocolLabWorkspace({ active, canEdit = true, canConnec
                       <div className="ops-list-item-head">
                         <span>
                           <span className="ops-badge" data-tone={f.dir === 'tx' ? 'accent' : 'ok'}>{f.dir === 'tx' ? '发送 TX' : '接收 RX'}</span>{' '}
-                          <small>{new Date(f.at).toLocaleTimeString('zh-CN', { hour12: false })} · {f.bytes} B · {f.peer}</small>
+                          <small>{new Date(f.at).toLocaleTimeString('zh-CN', { hour12: false })} · {f.bytes} B · {f.peer}{f.truncated && (viewMode === 'hex' || f.bytes > 4096) && ' · 预览已截断'}</small>
                         </span>
                       </div>
                       {viewMode === 'hex' || f.bytes > 4096 ? <pre className="ops-pre" style={{ marginTop: 6 }}>{viewMode === 'hex' ? f.hex : f.text}</pre>
@@ -275,8 +304,8 @@ export default function ProtocolLabWorkspace({ active, canEdit = true, canConnec
       </div>
 
       {editing && (
-        <Modal title={editing.id ? '编辑协议端点' : '新建协议端点'} closeLabel="关闭" close={() => setEditing(null)} wide
-          footer={<footer><button className="secondary-button" onClick={() => setEditing(null)}>取消</button><MotionButton className="run-button" busy={busy} onClick={() => void saveProfile()}>保存端点</MotionButton></footer>}>
+        <Modal title={editing.id ? '编辑协议端点' : '新建协议端点'} closeLabel="关闭" close={() => setEditing(null)} draft={editing} busy={busy} feedback={error} wide
+          footer={<footer><ModalCancel>取消</ModalCancel><MotionButton className="run-button" busy={busy} onClick={() => void saveProfile()}>保存端点</MotionButton></footer>}>
           <div className="ops-form-grid">
             <label className="ops-field">端点名称<input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="例如：物联网传感器模拟服务端" /></label>
             <label className="ops-field">协议类型
@@ -298,6 +327,7 @@ export default function ProtocolLabWorkspace({ active, canEdit = true, canConnec
                 <label className="ops-field">{editing.protocol === 'tcp-server' ? '监听端口 (0 为自动)' : '目标端口'}<input type="number" value={editing.port} onChange={(e) => setEditing({ ...editing, port: Number(e.target.value) })} /></label>
               </>
             )}
+            {editing.protocol === 'udp' && <label className="ops-field">本地端口 (0 为自动)<input type="number" min="0" max="65535" value={editing.localPort} onChange={event => setEditing({ ...editing, localPort: Number(event.target.value) })} /></label>}
             {editing.protocol === 'serial' && (
               <>
                 <label className="ops-field">串口设备
@@ -305,6 +335,15 @@ export default function ProtocolLabWorkspace({ active, canEdit = true, canConnec
                   <datalist id="devkit-serial-list">{serialPorts.map((sp) => <option key={sp.path} value={sp.path}>{sp.manufacturer}</option>)}</datalist>
                 </label>
                 <label className="ops-field">波特率<input type="number" value={editing.baudRate} onChange={(e) => setEditing({ ...editing, baudRate: Number(e.target.value) })} /></label>
+                <label className="ops-field">数据位<select value={editing.dataBits} onChange={event => setEditing({ ...editing, dataBits: Number(event.target.value) })}>
+                  {[5, 6, 7, 8].map(value => <option key={value}>{value}</option>)}
+                </select></label>
+                <label className="ops-field">停止位<select value={editing.stopBits} onChange={event => setEditing({ ...editing, stopBits: Number(event.target.value) })}>
+                  <option>1</option><option>2</option>
+                </select></label>
+                <label className="ops-field">校验位<select value={editing.parity} onChange={event => setEditing({ ...editing, parity: event.target.value as ProtocolProfile['parity'] })}>
+                  <option value="none">无校验</option><option value="even">偶校验</option><option value="odd">奇校验</option>
+                </select></label>
               </>
             )}
             <label className="ops-field full">二进制帧解码模板（可选）
@@ -323,7 +362,10 @@ export default function ProtocolLabWorkspace({ active, canEdit = true, canConnec
               </div>
               {editing.autoReplies.map((rule, idx) => (
                 <div key={rule.id || idx} className="ops-row-actions" style={{ flexWrap: 'wrap' }}>
-                  <select value={rule.matchMode} onChange={(e) => setEditing({ ...editing, autoReplies: editing.autoReplies.map((r, i) => i === idx ? { ...r, matchMode: e.target.value as 'text' | 'hex' } : r) })}>
+                  <label><input type="checkbox" checked={rule.enabled} onChange={event => setEditing({
+                    ...editing, autoReplies: editing.autoReplies.map((row, i) => i === idx ? { ...row, enabled: event.target.checked } : row),
+                  })} />启用应答</label>
+                  <select aria-label="匹配格式" value={rule.matchMode} onChange={(e) => setEditing({ ...editing, autoReplies: editing.autoReplies.map((r, i) => i === idx ? { ...r, matchMode: e.target.value as 'text' | 'hex' } : r) })}>
                     <option value="text">匹配文本</option><option value="hex">匹配 HEX</option>
                   </select>
                   <input style={{ flex: 1 }} placeholder="收到内容包含" value={rule.match} onChange={(e) => setEditing({ ...editing, autoReplies: editing.autoReplies.map((r, i) => i === idx ? { ...r, match: e.target.value } : r) })} />
@@ -340,8 +382,8 @@ export default function ProtocolLabWorkspace({ active, canEdit = true, canConnec
       )}
 
       {editingSpec && (
-        <Modal title="定义二进制帧解码模板" closeLabel="关闭" close={() => setEditingSpec(null)} wide
-          footer={<footer><button className="secondary-button" onClick={() => setEditingSpec(null)}>取消</button><MotionButton className="run-button" busy={busy} onClick={() => void saveSpec()}>保存模板</MotionButton></footer>}>
+        <Modal title="定义二进制帧解码模板" closeLabel="关闭" close={() => setEditingSpec(null)} draft={editingSpec} busy={busy} feedback={error} wide
+          footer={<footer><ModalCancel>取消</ModalCancel><MotionButton className="run-button" busy={busy} onClick={() => void saveSpec()}>保存模板</MotionButton></footer>}>
           <div className="ops-form-grid">
             <label className="ops-field full">模板名称<input value={editingSpec.name} onChange={(e) => setEditingSpec({ ...editingSpec, name: e.target.value })} placeholder="例如：自定义传感器上报帧" /></label>
             <label className="ops-field full">字段数组 JSON（支持 u8/i8/u16be/u16le/u32be/u32le/f32le/ascii/utf8/bytes/bits/crc16-modbus）

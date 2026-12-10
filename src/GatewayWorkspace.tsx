@@ -5,8 +5,9 @@ import { remoteAccess } from './workspace-remote';
 import SegmentedControl from './SegmentedControl';
 import RoutingProfileDialog from './RoutingProfileDialog';
 import Skeleton from './Skeleton';
+import { useConfirmation } from './Confirmation';
 
-type Deployment = { id?:string; a?:string; mode?:string; phase:string; message:string };
+type Deployment = { id?:string; a?:string; client?:string; networks?:string[]; mode?:string; phase:string; message:string };
 type Snapshot = { a:string; local?:boolean; profile?:string; links:{ address:string; network:string; device:string }[]; networks:string[]; routes:{ network:string; device:string; gateway?:string; metric:number }[]; previousTunnel?:string };
 type Profiles = { profiles:{ id:string; label:string }[] };
 const prefixes = (text:string) => [...new Set(text.trim().split(/[\s,，]+/).filter(Boolean))];
@@ -22,6 +23,7 @@ export default function GatewayWorkspace({ active, initial }: { active: boolean;
   const [localB,setLocalB] = useState(''), [localC,setLocalC] = useState('');
   const [client,setClient] = useState(''), [enrollClient,setEnrollClient] = useState(false);
   const read = useOperation(), save = useOperation();
+  const confirm = useConfirmation();
   const deployment = useLive(desktop && active,useCallback(() => collab<Deployment>('relay','gateway-status'),[]),1000);
   const current = deployment.value;
   const locked = !!current && !['idle','restored'].includes(current.phase);
@@ -72,7 +74,9 @@ export default function GatewayWorkspace({ active, initial }: { active: boolean;
     {read.message && <p role="alert">{read.message}</p>}
     {desktop && current?.id && <div className="relay-deployment" aria-label="部署状态">
       <p role="status"><strong>A · {current.a}</strong>　{current.message}</p>
+      <p>{[current.client && '访问设备 ' + current.client, current.mode === 'direct' ? '直连网关' : current.mode === 'tunnel' ? '三层隧道' : '自动选择', current.networks?.join('、')].filter(Boolean).join(' · ')}</p>
       {locked && <button type="button" disabled={save.busy || ['cancelling','restoring'].includes(current.phase)} onClick={() => void save.run(async () => {
+        if (!await confirm({ title: '取消当前部署？', detail: 'DevKit 将撤回本次添加的路由和隧道。经 A 建立的连接会中断。', confirm: '取消部署', cancel: '继续使用' })) return;
         await collab('relay','gateway-cancel',{ id:current.id }); await deployment.refresh();
       })}>{current.phase === 'cancelling' ? '正在取消…' : current.phase === 'restoring' ? '正在恢复…' : current.phase === 'cleanup' ? '重试取消部署' : '取消部署'}</button>}
     </div>}
@@ -87,6 +91,7 @@ export default function GatewayWorkspace({ active, initial }: { active: boolean;
         onChange={value => { setMode(value); save.clear(); }} disabled={save.busy || locked}/>
       <p>{mode === 'tunnel' ? 'DevKit 会准备 WireGuard、配置两端并验证握手。' : mode === 'direct' ?
         'DevKit 在 A 开启转发并为访问设备添加路由。目标侧需要有回程路由。' : 'DevKit 根据访问设备到 A 的路由选择直连或 WireGuard 隧道。'}</p>
+      {desktop && <p className="relay-note">远程 Linux 和 macOS 需要 SSH 管理员账号或可非交互执行系统配置命令的权限。</p>}
       {desktop && mode !== 'auto' && <button disabled={save.busy || !networks.length || locked} onClick={() => void save.run(() =>
         collab<string>('relay','exportgateway',{ ...snapshot, mode, networks, discovered:snapshot.networks, ...(mode === 'tunnel' ? { port:validatedPort(), local:{ B:prefixes(localB), C:prefixes(localC) } } : {}) })
       )}>{mode === 'direct' ? '导出网关路由' : '导出 A、B、C 隧道配置'}</button>}

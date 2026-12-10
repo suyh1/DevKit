@@ -192,7 +192,7 @@ kbd { min-height: 20px; padding: 1px 6px; font-size: 11px; border-radius: 5px; f
 
 @media (min-width: 1700px) { .tool-grid:not(.tool-list) { grid-template-columns: repeat(4, minmax(0, 1fr)); } .workspace { padding: 20px 28px 28px; } }
 @media (max-width: 1250px) { .sidebar { width: 208px; } .offline-status { display: none; } .breadcrumb > button:not(.icon-button), .breadcrumb > span { display: none; } }
-@media (max-width: 1080px) { .floating-navbar { padding: 0 10px; } .top-actions { flex-shrink: 0; } .top-actions > .text-button > span { display: none; } .tool-grid:not(.tool-list) { grid-template-columns: repeat(2, minmax(0, 1fr)); } .library-heading { flex-wrap: wrap; } .library-controls { margin-left: auto; } .app-statusbar .status-shortcuts { display: none; } }
+@media (max-width: 1080px) { .floating-navbar { padding: 0 10px; } .top-actions { flex-shrink: 0; } .top-actions :is(.text-button, .top-search, .global-sharing-button) > span { display: none; } .tool-grid:not(.tool-list) { grid-template-columns: repeat(2, minmax(0, 1fr)); } .library-heading { flex-wrap: wrap; } .library-controls { margin-left: auto; } .app-statusbar .status-shortcuts { display: none; } }
 @media (max-width: 760px) {
   .app { padding: 8px; gap: 0; }
   .sidebar { top: 8px; left: 8px; height: calc(100% - 16px); width: min(264px, calc(100% - 28px)); box-shadow: 12px 0 40px #17203324; }

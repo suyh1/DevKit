@@ -4,6 +4,7 @@ import { timestampDate } from '../time-conversion';
 import { httpCode } from '../http-code';
 export type MergeBlock = { ok?: string[]; conflict?: { a: string[]; o: string[]; b: string[] } };
 export function curlConfig(input: string) {
+  input = input.replace(/\r\n/g, '\n');
   const tokens: string[] = [];
   let quote = '',
     part = '',

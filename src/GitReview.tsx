@@ -4,7 +4,8 @@ import { Check, GitMerge, Layers, Minus, Plus } from 'lucide-react';
 import { useGitRead, type Change, type GitMutation } from './git-api';
 import Skeleton from './Skeleton';
 import FileMeta from './FileMeta';
-import { useConfirmation } from './Confirmation';
+import { useBeforeUnload, useConfirmation } from './Confirmation';
+import { remoteAccess } from './workspace-remote';
 
 export function DiffText({
   text,
@@ -203,9 +204,23 @@ export function ConflictReview(props: Props) {
     </article>
   );
 }
-function ConflictEditor({ data, file, busy, edit, mutate }: Props & { data: Conflict }) {
-  const [draft, setDraft] = useState(data.merged || ''),
-    confirm = useConfirmation();
+function ConflictEditor({ data, file, busy, edit, mutate, id, portal }: Props & { data: Conflict }) {
+  const draftKey = 'devkit.git.conflict:' + JSON.stringify([portal ? remoteAccess()?.visitor || '共享口令' : '本机', id, file.path, data.token]);
+  const [draft, setDraft] = useState(() => {
+    try { return sessionStorage.getItem(draftKey) ?? data.merged ?? ''; }
+    catch { return data.merged ?? ''; }
+  });
+  const [draftError, setDraftError] = useState('');
+  const confirm = useConfirmation();
+  useBeforeUnload(!!draftError && draft !== data.merged);
+  function updateDraft(value: string) {
+    setDraft(value);
+    try {
+      if (value === data.merged) sessionStorage.removeItem(draftKey);
+      else sessionStorage.setItem(draftKey, value);
+      setDraftError('');
+    } catch { setDraftError('浏览器无法保存草稿。离开前请先保存冲突处理结果。'); }
+  }
   const resolve = async (side: 'ours' | 'theirs' | 'manual') => {
     const label = side === 'manual' ? '保存编辑结果' : side === 'ours' ? '采用当前版本' : '采用合入版本';
     if (
@@ -216,11 +231,12 @@ function ConflictEditor({ data, file, busy, edit, mutate }: Props & { data: Conf
       }))
     )
       return;
-    await mutate(
+    const saved = await mutate(
       'resolve',
       { path: file.path, token: data.token, side, ...(side === 'manual' ? { text: draft } : {}) },
       '已解决文件冲突',
     );
+    if (saved) try { sessionStorage.removeItem(draftKey); } catch { /* Storage unavailable. */ }
   };
   return (
     <div className="git-conflict-editor">
@@ -240,7 +256,8 @@ function ConflictEditor({ data, file, busy, edit, mutate }: Props & { data: Conf
       {edit && data.merged !== null && (
         <label>
           编辑合并结果
-          <TextArea value={draft} onChange={(e) => setDraft(e.target.value)} spellCheck={false} />
+          <TextArea value={draft} onChange={(e) => updateDraft(e.target.value)} spellCheck={false} />
+          {draftError && <p role="alert">{draftError}</p>}
           <button className="run-button" disabled={busy} onClick={() => void resolve('manual')}>
             <Check size={15} />
             保存并标记已解决

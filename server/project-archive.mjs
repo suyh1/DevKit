@@ -30,7 +30,7 @@ const publicJob = (j, admin = true) => ({
   omitted: j.omitted,
   products: j.products,
   saved: j.saved && (admin ? j.saved : '规则设置的保存目录'),
-  error: j.error,
+  error: admin ? j.error : j.error && '打包未完成，请核对目录、排除规则和存储空间，或联系主机管理员。',
   created: j.created,
   finished: j.finished,
 });
@@ -574,8 +574,8 @@ export async function createProjectArchive(directory, lan) {
           const dirs = [];
           for (const name of await source.list(rule.folder)) {
             if (isArchiveOutput(name) || (rule.hidden && name.startsWith('.'))) continue;
-            checkName(name);
-            if ((await source.inspect([...rule.folder, name])).kind === 'directory') dirs.push(name);
+            if ((await source.inspect([...rule.folder, name])).kind !== 'directory') continue;
+            try { dirs.push(checkName(name)); } catch { /* The directory cannot be used for cross-platform archives. */ }
             if (dirs.length > 5000) throw new Error('目录超过 5000 项，请选择更具体的根目录。');
           }
           return dirs;

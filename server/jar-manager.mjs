@@ -1,3 +1,4 @@
+import { decodeLogText } from './log-text.mjs';
 import { mkdir, readFile, writeFile, rename, unlink, open, stat, realpath, lstat } from 'node:fs/promises';
 import { randomUUID, createHash } from 'node:crypto';
 import path from 'node:path';
@@ -6,7 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { acquireProjectLock } from './project-lock.mjs';
 import { detectJava, inspectJava, launchJar, signalJava, pathKey, sameProcessBirth } from './jar-process.mjs';
 import { normalizePolicies, effectiveEnvironment, probeHealth } from './jar-policies.mjs';
-import { supervisorPath, supervisorRequest, launchSupervisor } from './jar-supervisor-client.mjs';
+import { clearSupervisorResult, readSupervisorResult, supervisorPath, supervisorRequest, supervisorResultPath, launchSupervisor } from './jar-supervisor-client.mjs';
 import { createJarAutostart } from './jar-autostart.mjs';
 import { discoverRuntimes } from './runtime-discovery.mjs';
 import { groupMembers, hasGroupWitness, launchedThisBoot } from './backend-group.mjs';
@@ -71,7 +72,7 @@ function validatePaths(instances) {
       jars.add(pathKey(item.jar));
     }
     const { pidPath, logPath, identityPath, supervisorPath } = jarPaths(item);
-    for (const filename of [pidPath, logPath, identityPath, supervisorPath]) {
+    for (const filename of [pidPath, logPath, identityPath, supervisorPath, supervisorResultPath(item)]) {
       const key = pathKey(filename);
       if (entries.has(key) || files.has(key)) throw new Error('服务入口或运行文件路径冲突。');
       files.add(key);
@@ -147,7 +148,7 @@ export async function createJarManager(directory, dependencies = {}) {
     const paths = jarPaths(item), base = { id: item.id, ...paths, checkedAt: new Date().toISOString() };
     try {
       if (runtime.supervised) {
-        const supervisor = await supervisorRequest(item);
+        const supervisor = await supervisorRequest(item) || await readSupervisorResult(item);
         if (supervisor) { base.supervision = supervisor.supervision; base.health = supervisor.health; }
         else base.health = { state: item.health.type === 'none' ? 'disabled' : 'unknown', detail: '启动或重启后启用独立健康监视' };
       }
@@ -198,7 +199,7 @@ export async function createJarManager(directory, dependencies = {}) {
       handle = await open(logPath, 'r'); const info = await handle.stat();
       const length = Math.min(info.size, 128 * 1024), start = info.size - length, bytes = Buffer.alloc(length);
       const { bytesRead } = await handle.read(bytes, 0, length, start);
-      let text = bytes.subarray(0, bytesRead).toString('utf8');
+      let text = decodeLogText(bytes.subarray(0, bytesRead));
       if (start > 0) { const line = text.indexOf('\n'); if (line >= 0) text = text.slice(line + 1); }
       return { path: logPath, text, size: info.size, truncated: start > 0 };
     } catch (error) {
@@ -287,7 +288,12 @@ export async function createJarManager(directory, dependencies = {}) {
         return { status: current, output: supervised.output };
       }
     }
-    return stopProcess(item, force);
+    const result = await stopProcess(item, force);
+    if (runtime.supervised && result.status?.supervision?.active === false) {
+      await clearSupervisorResult(item);
+      result.status = await status(item);
+    }
+    return result;
   }
   async function stopProcess(item, force, requireDeletedExecutable = false) {
     const current = await status(item);
@@ -422,6 +428,10 @@ export async function createJarManager(directory, dependencies = {}) {
         if (!['stopped', 'exited'].includes(current.state) || current.supervision?.active) throw new Error('请先停止并确认进程状态后再移除。');
         const startup = await autostart.get(item);
         if (startup.enabled || startup.target || startup.error) throw new Error('请先关闭此服务的系统自启，再移除记录。');
+        if (runtime.supervised && current.supervision?.active === false) {
+          await supervisorRequest(item, 'retire', 15000);
+          await clearSupervisorResult(item);
+        }
         return commit(state.instances.filter(item => item.id !== value.id), options);
       }
       const item = normalize(value.instance), existing = state.instances.find(old => old.id === item.id);
@@ -447,6 +457,10 @@ export async function createJarManager(directory, dependencies = {}) {
       }
       if (!(await stat(serviceEntry(item))).isFile()) throw new Error('服务入口不是普通文件。');
       validatePaths([...state.instances.filter(old => old.id !== item.id), item]);
+      if (runtime.supervised && existing && previous?.supervision?.active === false) {
+        await supervisorRequest(existing, 'retire', 15000);
+        await clearSupervisorResult(existing);
+      }
       return commit(existing ? state.instances.map(old => old.id === item.id ? item : old) : [...state.instances, item], options);
     }
     if (action === 'command') {
@@ -475,7 +489,8 @@ export async function createJarManager(directory, dependencies = {}) {
     if (action === 'startup-install') {
       const item = find(value.id);
       const spec = await launchSpec(item, runtime.detect);
-      return autostart.install(isJar(item) ? { ...item, executable: spec.executable } : item, value.mode);
+      return autostart.install(isJar(item) ? { ...item, executable: spec.executable }
+        : item.kind === 'npm' && process.platform !== 'win32' ? { ...item, startupPath: spec.env.PATH } : item, value.mode);
     }
     if (action === 'startup-remove') return autostart.remove(find(value.id));
     throw new Error('未知服务操作。');

@@ -87,8 +87,8 @@ const sample = (): Route => ({
 function mockTemplate(projectName: string, endpoint: ApiEndpoint): Route {
   const next: Route = {
     ...sample(),
-    project: projectName,
-    name: projectName + ' / ' + endpoint.name,
+    project: projectName.slice(0, 60),
+    name: (projectName + ' / ' + endpoint.name).slice(0, 100),
     method: endpoint.method,
     path: endpoint.path.split('?')[0],
   };
@@ -363,7 +363,8 @@ export function MockService({ active, edit, origin, onPrepareHttp }: PageProps &
                   </button>
                   {dirty && (
                     <button
-                      onClick={() => {
+                      onClick={async () => {
+                        if (!await confirm({ title: '放弃模拟接口草稿？', detail: '当前未保存的接口配置会被清除。', confirm: '放弃草稿', cancel: '继续编辑' })) return;
                         setDirty(false);
                         finishCreation();
                       }}

@@ -10,6 +10,8 @@ import { createIncidentBlackbox } from './incident-blackbox.mjs';
 import { createProtocolLab, decodeFrameWithSpec } from './protocol-lab.mjs';
 import { createFleetRadar } from './fleet-radar.mjs';
 import { createOpsHub } from './ops-hub.mjs';
+import { createKnowledgeBase } from './knowledge-base.mjs';
+import { createCollabStore } from './collab-store.mjs';
 
 test('W01 traffic-proxy forwards live HTTP, injects chaos status & JSON patch, and exports HAR', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'devkit-proxy-'));
@@ -19,7 +21,8 @@ test('W01 traffic-proxy forwards live HTTP, injects chaos status & JSON patch, a
   });
   await new Promise((r) => upstream.listen(0, '127.0.0.1', r));
   const upPort = upstream.address().port;
-  const mgr = await createTrafficProxy(dir);
+  const collab = await createCollabStore(dir);
+  const mgr = await createTrafficProxy(dir, { collab: () => collab });
   try {
     await mgr.request('save-config', { listenHost: '127.0.0.1', port: 0, targetOrigin: `http://127.0.0.1:${upPort}` });
     const started = await mgr.request('start');
@@ -53,14 +56,47 @@ test('W01 traffic-proxy forwards live HTTP, injects chaos status & JSON patch, a
     // 4. Captures & HAR export & permission check
     const state = await mgr.request('get');
     assert.equal(state.captures.length, 3);
+    const capture = state.captures.find(item => item.method === 'GET' && item.status === 200);
+    const saved = await mgr.request('save-to-mock', { id: capture.id });
+    const rule = await collab.request('mock', 'read', { id: saved.id });
+    assert.equal(rule.path, '/api/orders');
+    assert.equal(rule.scenarios[0].format, 'json');
+    assert.equal(JSON.parse(rule.scenarios[0].body).ok, true);
     const har = await mgr.request('export-har');
     const parsedHar = JSON.parse(har.text);
     assert.equal(parsedHar.log.entries.length, 3);
     await assert.rejects(() => mgr.request('stop', {}, { edit: false, control: false }), /启停控制权限/);
   } finally {
     await mgr.close();
+    await collab.close();
     await new Promise((r) => upstream.close(() => r()));
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('proxy sends SSE frames before the upstream closes', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'devkit-proxy-sse-'));
+  const upstream = http.createServer((_request, response) => {
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    response.write('data: first\n\n');
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  const manager = await createTrafficProxy(directory);
+  try {
+    const state = await manager.request('save-config', { listenHost: '127.0.0.1', targetOrigin: 'http://127.0.0.1:' + upstream.address().port, port: 0 });
+    const result = await manager.request('start', { proxyId: state.proxyId });
+    const response = await fetch('http://127.0.0.1:' + result.port + '/events', { signal: AbortSignal.timeout(3500) });
+    const reader = response.body.getReader();
+    const { value, done } = await reader.read();
+    assert.equal(done, false);
+    assert.match(new TextDecoder().decode(value), /data: first/);
+    await reader.cancel();
+  } finally {
+    await manager.close();
+    upstream.closeAllConnections();
+    await new Promise(resolve => upstream.close(resolve));
+    await rm(directory, { recursive: true, force: true });
   }
 });
 
@@ -267,7 +303,8 @@ test('W02 incident-blackbox captures redacted multi-module snapshot, aligns time
       name: '生产配置', env: 'prod', project: 'Order',
       entries: [{ key: 'API_KEY', value: 'ULTRA_SECRET_XYZ', secret: true }],
     });
-    const mgr = await createIncidentBlackbox(dir, { opsHub: () => opsHub });
+    const kb = await createKnowledgeBase(dir);
+    const mgr = await createIncidentBlackbox(dir, { opsHub: () => opsHub, knowledge: () => kb });
     const captured = await mgr.request('capture', { title: '支付超时排查', severity: 'P1', project: 'Order' }, { edit: true, capture: true }, '测试员');
     assert.equal(captured.items.length, 1);
     const snapId = captured.snapshot.id;
@@ -282,6 +319,10 @@ test('W02 incident-blackbox captures redacted multi-module snapshot, aligns time
     const md = await mgr.request('export-markdown', { id: snapId });
     assert.match(md.text, /故障复盘报告 · 支付超时排查/);
     assert.match(md.text, /连接池耗尽导致上游 502/);
+    const published = await mgr.request('save-to-knowledge', { id: snapId });
+    const page = (await kb.request('library')).pages.find(page => page.id === published.documentId);
+    assert.equal(page.folder, '故障复盘');
+    assert.equal(page.body, md.text);
     await assert.rejects(() => mgr.request('capture', {}, { edit: false, capture: false }), /采集权限/);
     await mgr.close();
     await opsHub.close();
@@ -343,7 +384,7 @@ test('W04 fleet-radar scans local baseline, compares imported offline host, and 
     assert.equal(localBaseline.reachable, true);
     assert.ok(localBaseline.metrics.node.startsWith('v'));
 
-    // Scan local vs simulated drifted air-gapped host (different arch + 20s clock skew + low ulimit)
+    // Offline capture time does not measure the remote clock's offset.
     const fakeRemote = {
       name: '麒麟 ARM64 现场机',
       address: '10.10.0.88',
@@ -354,9 +395,9 @@ test('W04 fleet-radar scans local baseline, compares imported offline host, and 
     };
     const scanRes = await mgr.request('scan', { id: 'default-local', externalBaseline: fakeRemote });
     assert.equal(scanRes.scan.hosts.length, 2);
-    assert.ok(scanRes.scan.matrix.driftCount >= 3);
+    assert.ok(scanRes.scan.matrix.driftCount >= 2);
     const clockRow = scanRes.scan.matrix.rows.find((r) => r.key === 'clockSkew');
-    assert.equal(clockRow.status, 'warn');
+    assert.equal(clockRow.values[scanRes.scan.hosts[1].id], '未测量');
     const report = await mgr.request('export-report', { id: scanRes.scan.id });
     assert.match(report.text, /多机环境漂移巡检报告/);
     assert.match(report.text, /麒麟 ARM64 现场机/);

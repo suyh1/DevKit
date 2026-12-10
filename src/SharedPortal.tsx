@@ -284,7 +284,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   const sharedTabs = useSharedTabs();
   const [httpInitial, setHttpInitial] = useState<HttpDraft | null>(null);
   const [showPassword, setShowPassword] = useState(false);
-  const [visitor, setVisitor] = useState(''), [password, setPassword] = useState(""),
+  const [visitor, setVisitor] = useState(() => preference('devkit:portal-visitor', '')), [password, setPassword] = useState(""),
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(true),
     [reauth, setReauth] = useState(false),
@@ -301,7 +301,10 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   useEffect(() => {
     if (!session?.authenticated) { setSearchOpen(false); return; }
     const key = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); setSearchOpen(true); }
+      if ((!event.ctrlKey && !event.metaKey) || event.key.toLowerCase() !== 'k' || event.isComposing) return;
+      if (document.querySelector('dialog[open]:not(.command-dialog)')) return;
+      event.preventDefault();
+      setSearchOpen(open => !open);
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
@@ -411,6 +414,8 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     setRemoteAccess(normalized.authenticated ? normalized : null);
     setSession(normalized);
     if (normalized.authenticated) {
+      setVisitor(normalized.visitor || '');
+      remember('devkit:portal-visitor', normalized.visitor || '');
       const linked = hashPage();
       const requested = linked || page;
       if (linked && !normalized.services?.[linked]?.enabled) setNotice(`目标主机未开放${modules.find(module => module.id === linked)?.name || '所选服务'}。`);
@@ -624,7 +629,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
             close={() => setGuideOpen(false)}
             currentModuleId={session?.authenticated && active?.enabled ? page : undefined}
             initialModuleId={session?.authenticated && active?.enabled ? page : undefined}
-            availableModules={session?.authenticated ? available.map((m) => m.id) : []}
+            availableModules={session?.authenticated ? available.map((m) => m.id) : undefined}
             onOpenWorkspace={(id) => navigate(id)}
           />
         </Suspense>

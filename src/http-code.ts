@@ -39,14 +39,14 @@ export function httpCode(input: string, options: Options) {
     throw new Error("headers 必须为合法名称与单行字符串值的对象。");
   const bodyRaw = fields.get("body")?.raw;
   const body =
-    bodyRaw === undefined ||
+    bodyRaw === undefined || config.body === null ||
     (config.body === "" && ["GET", "HEAD"].includes(method))
       ? undefined
       : typeof config.body === "string"
         ? config.body
         : bodyRaw;
   if (
-    bodyRaw !== undefined &&
+    body !== undefined &&
     typeof config.body !== "string" &&
     !Object.keys(headers).some((key) => key.toLowerCase() === "content-type")
   )

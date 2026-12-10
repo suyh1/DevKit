@@ -679,7 +679,7 @@ export default function ApiWorkspace({
               )}
             </section>}
             <div className="api-storage-note">
-              <code>{library.directory}</code>
+              {library.directory && <code>{library.directory}</code>}
               <span>版本 {state.revision} · {remoteAccess() ? "共享主机存储" : "本机存储"}</span>
               <button
                 className="text-button"
@@ -715,9 +715,9 @@ export default function ApiWorkspace({
                 <p className="api-prose">
                   {project.description || "这个项目尚未添加接口。"}
                 </p>
-                <button className="run-button" onClick={() => addEndpoint()}>
+                {canManage && <button className="run-button" onClick={() => addEndpoint()}>
                   添加第一个接口
-                </button>
+                </button>}
               </div>
             )}
             {project && draft && (

@@ -79,6 +79,15 @@ for entry in ${entries.map(s => "'" + s + "'").join(' ')}; do
   for next_hop do
     case " $local_ips " in *" $next_hop "*) continue 2;; esac
   done
+  expected_mask=$(printf '%s\\n' "$prefix" | awk -F/ '{ n=$2; for (i=0;i<4;i++) { b=n-i*8; if (b>8) b=8; if (b<0) b=0; printf "%s%d", i ? "." : "", 256-2^(8-b) }}')
+  existing=$(route -n get -net "$prefix" 2>/dev/null || true)
+  dest=$(printf '%s\\n' "$existing" | awk '/destination:/ { print $2; exit }')
+  mask=$(printf '%s\\n' "$existing" | awk '/mask:/ { print $2; exit }')
+  via=$(printf '%s\\n' "$existing" | awk '/gateway:/ { print $2; exit }')
+  if [ "$dest" = "\${prefix%/*}" ] && [ "$mask" = "$expected_mask" ]; then
+    if [ -z "$via" ] || [ "$via" = '${gateway}' ]; then continue; fi
+    echo "已有不同的路由，请核对 $prefix" >&2; exit 1
+  fi
   pending="$pending $prefix"
 done
 added=''
@@ -316,6 +325,7 @@ PersistentKeepalive = 25
       '混合现场可仅给隔着其他网关的一端分发隧道配置，另一端按直连网关方式部署。局域网中其他设备若也要主动经隧道访问，可在该侧网关部署客户端并为来自 LAN 的流量配置源 NAT，或规划站点间返回路由与 WireGuard 的来源前缀。',
       '停用接入时关闭对应隧道。Linux 可按 forward.sh 中 nat_rule 的参数，用 -D 撤回本次新增的 MASQUERADE 规则；Windows 可移除本次新建的 DevKit-Gateway NAT。接口转发按部署前状态恢复。');
   }
+  instructions.push('', 'macOS 撤回：在 A 上运行 sudo sh A/rollback-macos.sh，恢复本次转发设置并释放本次 PF 引用。若使用 WireGuard，请在各设备停用本次隧道。直连网关模式只删除本次新增的路由，例如 sudo route -n delete -net <目的前缀> <A 的下一跳地址>。');
   files['部署说明.txt'] = instructions.join('\n') + '\n';
   return files;
 }

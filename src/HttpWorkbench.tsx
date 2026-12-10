@@ -64,7 +64,7 @@ export default function HttpWorkbench({
     [response, setResponse] = useState<HttpResponse | null>(null),
     [running, setRunning] = useState('');
   const [responseTab, setResponseTab] = useState<'body' | 'headers'>('body'),
-    [baseline, setBaseline] = useState({ config: example, name: '新请求', timeout: 15000, includeSensitive: false });
+    [baseline, setBaseline] = useState({ config: example, name: '新请求', timeout: 15000, includeSensitive: false, multipart: null as MultipartField[] | null });
   const [editorKey, setEditorKey] = useState(0);
   const [stale, setStale] = useState(false),
     [invalidDraft, setInvalidDraft] = useState(false);
@@ -95,7 +95,7 @@ export default function HttpWorkbench({
   const collectionBody = useRef<HTMLElement>(null);
   const confirm = useConfirmation();
   const dirty =
-    invalidDraft || !!multipart ||
+    invalidDraft || multipart !== baseline.multipart ||
     config !== baseline.config ||
     name !== baseline.name ||
     timeout !== baseline.timeout ||
@@ -108,12 +108,12 @@ export default function HttpWorkbench({
       if (liveRequest.current) void cancelHttp(liveRequest.current);
     };
   }, []);
-  function reset(config: string, name = '新请求', timeout = 15000, id = '', sensitive = false) {
+  function reset(config: string, name = '新请求', timeout = 15000, id = '', sensitive = false, fields: MultipartField[] | null = null) {
     if (collection.current?.contains(document.activeElement) && collectionToggle.current?.getClientRects().length) {
       collectionToggle.current.focus({ preventScroll: true });
     }
     setCollectionOpen(false);
-    setMultipart(null);
+    setMultipart(fields);
     setEditorKey((key) => key + 1);
     setInvalidDraft(false);
     setConfig(config);
@@ -125,7 +125,7 @@ export default function HttpWorkbench({
     setStale(false);
     setError('');
     onNotice('');
-    setBaseline({ config, name, timeout, includeSensitive: sensitive });
+    setBaseline({ config, name, timeout, includeSensitive: sensitive, multipart: fields });
   }
   const latest = useRef({ dirty, running });
   latest.current = { dirty, running };
@@ -217,13 +217,17 @@ export default function HttpWorkbench({
       if (!name.trim() || name.trim().length > 100) throw new Error('请求名称需要 1–100 字符。');
       const stored = savedHttpConfig(config, includeSensitive),
         id = selected || newProjectId();
-      const entry = { id, name: name.trim(), config: stored, timeout, sensitive: includeSensitive };
+      const entry: HttpEntry = {
+        id, name: name.trim(), config: stored, timeout, sensitive: includeSensitive,
+        ...(multipart && { multipart: multipart.map(({ name, kind, value }) => ({ name, kind, value: includeSensitive && kind === 'text' ? value : '' })) }),
+      };
       const next = entries.some((item) => item.id === id) ? entries.map((item) => (item.id === id ? entry : item)) : [...entries, entry];
       persist(next);
       setSelected(id);
       setError('');
-      setBaseline({ config, name, timeout, includeSensitive });
-      onNotice(includeSensitive ? '请求已保存；集合中包含明文 Headers、正文和参数。' : '请求已保存；鉴权头、常见敏感参数和正文已排除。', 'success');
+      setBaseline({ config, name, timeout, includeSensitive, multipart });
+      const scope = includeSensitive ? '包含明文请求头、正文和参数。' : '已排除鉴权头、敏感参数和正文。';
+      onNotice('请求已保存。' + scope + (multipart?.some(part => part.kind === 'file') ? '再次打开时需要重新选择附件。' : ''), 'success');
       feedback(true);
     } catch (error) {
       setError((error as Error).message);
@@ -244,7 +248,7 @@ export default function HttpWorkbench({
       persist(entries.filter((item) => item.id !== entry.id));
       if (selected === entry.id) {
         setSelected('');
-        setBaseline({ config: '', name, timeout, includeSensitive });
+        setBaseline({ config: '', name, timeout, includeSensitive, multipart: null });
       }
     } catch (error) {
       setError(String(error));
@@ -307,7 +311,7 @@ export default function HttpWorkbench({
               className="text-button"
               disabled={!entries.length}
               onClick={() =>
-                void saveText(collectionText(entries), 'devkit-http-collection.json').catch((error) => setError(String(error)))
+                void saveText(collectionText(entries), 'devkit-http-collection.json', onNotice).catch((error) => setError(String(error)))
               }
             >
               <Download size={14} />
@@ -358,7 +362,7 @@ export default function HttpWorkbench({
                   disabled={!!running}
                   onClick={() =>
                     void allowReplace().then((allow) => {
-                      if (allow) reset(entry.config, entry.name, entry.timeout, entry.id, entry.sensitive);
+                      if (allow) reset(entry.config, entry.name, entry.timeout, entry.id, entry.sensitive, entry.multipart ?? null);
                     })
                   }
                 >
@@ -476,6 +480,7 @@ export default function HttpWorkbench({
           </label>
           {dirty && <p className="preview-note">请求草稿尚未保存。</p>}
           {!window.devkitHttp && !remoteAccess() && <p>请在桌面端或已登录的共享工作台发送请求。</p>}
+          {remoteAccess() && !canSendHttp() && <p className="preview-note">当前访客缺少发送 HTTP 请求的权限。</p>}
           <div className="http-request">
             <HttpMultipart fields={multipart} change={rows => { setMultipart(rows); if (response) setStale(true); }} disabled={!!running} />
             <HttpRequestInput
@@ -539,7 +544,8 @@ export default function HttpWorkbench({
                       onClick={() =>
                         void saveText(
                           responseTab === 'body' ? responseBody : responseHeaders.map((row) => row.join(': ')).join('\n'),
-                          responseTab === 'body' && response.binary ? 'http-response.base64.txt' : 'http-response.txt'
+                          responseTab === 'body' && response.binary ? 'http-response.base64.txt' : 'http-response.txt',
+                          onNotice,
                         ).catch((error) => setError(String(error)))
                       }
                     >

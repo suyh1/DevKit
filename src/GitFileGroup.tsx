@@ -61,7 +61,7 @@ export default function GitFileGroup({
     );
   }, [allFiles]);
   const picked = new Set(checked);
-  const selected = allFiles.filter(file => !file.conflict && picked.has(file.path)).map(file => file.path);
+  const selected = eligible.filter(path => picked.has(path));
   const onPage = shown.filter((file) => !file.conflict).map((file) => file.path);
   const pagePicked = onPage.filter((path) => picked.has(path)).length;
   const name = staged ? '已暂存' : '未暂存';
@@ -90,7 +90,7 @@ export default function GitFileGroup({
             checked={!!onPage.length && pagePicked === onPage.length}
             title={'选择本页' + name + '文件'}
             onChange={(e) => {
-              const next = new Set(selected);
+              const next = new Set(checked);
               for (const path of onPage) {
                 if (e.target.checked) next.add(path);
                 else next.delete(path);

@@ -30,17 +30,21 @@ export function updateVisitors(input, previous = []) {
   });
 }
 export function createSharingAudit(directory) {
-  const file = path.join(directory, 'sharing', 'sharing-audit.jsonl');
+  return createAuditLog(path.join(directory, 'sharing', 'sharing-audit.jsonl'));
+}
+
+export function createAuditLog(file) {
   let writes = Promise.resolve();
   return {
     flush: () => writes,
-    record(visitor, action, outcome) {
-      const entry = JSON.stringify({ at: new Date().toISOString(), visitor, action, outcome }) + '\n';
+    record(visitor, action, outcome, detail) {
+      const entry = JSON.stringify({ at: new Date().toISOString(), visitor, action, outcome, detail }) + '\n';
       writes = writes.then(async () => {
         const info = await stat(file).catch(error => { if (error.code !== 'ENOENT') throw error; });
         if (info?.size >= 256 * 1024) await rename(file, file + '.previous');
         await appendFile(file, entry, { mode: 0o600 });
       }).catch(() => {});
+      return writes;
     },
     async recent() {
       await writes;

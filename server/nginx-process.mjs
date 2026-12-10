@@ -41,9 +41,11 @@ export async function detectNginx({ executable = '', main = '', prefix = '' } = 
       if (!result.ok || !/nginx version:\s*nginx\//i.test(result.output)) continue;
       const compiledPrefix = result.output.match(/--prefix=(?:'([^']*)'|"([^"]*)"|(\S+))/);
       const compiledPid = result.output.match(/--pid-path=(?:'([^']*)'|"([^"]*)"|(\S+))/);
+      const compiledConfig = result.output.match(/--conf-path=(?:'([^']*)'|"([^"]*)"|(\S+))/);
       return { found: true, executable: resolved, version: result.output.split(/\r?\n/)[0], output: result.output,
         prefix: process.platform === 'win32' ? path.dirname(resolved) : (compiledPrefix?.slice(1).find(Boolean) || '/usr/local/nginx'),
-        pid: compiledPid?.slice(1).find(Boolean) || 'logs/nginx.pid', platform: process.platform };
+        pid: compiledPid?.slice(1).find(Boolean) || 'logs/nginx.pid',
+        defaultConfig: compiledConfig?.slice(1).find(Boolean) || 'conf/nginx.conf', platform: process.platform };
     } catch { /* Continue to the next installation. */ }
   }
   return { found: false, executable: '', prefix: '', pid: '', version: '', platform: process.platform, output: executable ? '指定文件不是可执行的 nginx，请检查路径与权限。' : '未检测到 nginx，请选择 nginx 可执行文件或填写绝对路径。' };
@@ -83,9 +85,10 @@ export async function inspectNginxProcess(pid) {
     }
     if (process.platform === 'win32') {
       // PID is validated as an integer; no user-supplied script or shell command is accepted.
-      const script = `$p=Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}'; if($p){@{pid=$p.ProcessId;executable=$p.ExecutablePath;commandLine=$p.CommandLine}|ConvertTo-Json -Compress}`;
+      const script = `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); $ErrorActionPreference = 'Stop'; $p=Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}'; if($p){@{pid=$p.ProcessId;executable=$p.ExecutablePath;commandLine=$p.CommandLine}|ConvertTo-Json -Compress}`;
       const { stdout } = await execute(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { windowsHide: true, timeout: 5000, maxBuffer: 65536 });
-      return JSON.parse(stdout.replace(/^\uFEFF/, ''));
+      const output = stdout.trim();
+      return output ? JSON.parse(output) : null;
     }
     return { pid, unknown: true };
   } catch (error) {
@@ -97,7 +100,7 @@ export async function inspectNginxWorkers(pid, executable) {
   if (!Number.isSafeInteger(pid) || pid <= 1) return null;
   try {
     if (process.platform === 'win32') {
-      const script = `$children = @(Get-CimInstance Win32_Process -Filter 'ParentProcessId=${pid}' | Select-Object ProcessId, ExecutablePath); ConvertTo-Json -InputObject $children -Compress`;
+      const script = `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); $ErrorActionPreference = 'Stop'; $children = @(Get-CimInstance Win32_Process -Filter 'ParentProcessId=${pid}' | Select-Object ProcessId, ExecutablePath); ConvertTo-Json -InputObject $children -Compress`;
       const { stdout } = await execute(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { windowsHide: true, timeout: 3500, maxBuffer: 65536 });
       return JSON.parse(stdout.replace(/^\uFEFF/, '')).filter(item => item.ExecutablePath && pathKey(item.ExecutablePath) === pathKey(executable)).map(item => item.ProcessId);
     }
@@ -126,5 +129,11 @@ export function processMatches(instance, info) {
   const command = process.platform === 'win32' ? info.commandLine.replaceAll('\\', '/').toLowerCase() : info.commandLine;
   const main = process.platform === 'win32' ? instance.main.replaceAll('\\', '/').toLowerCase() : instance.main;
   const escaped = main.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?:^|\\s)-c\\s+(?:"${escaped}"|'${escaped}'|${escaped})(?=\\s|$)`).test(command);
+  if (/(?:^|\s)-c/.test(command))
+    return new RegExp(`(?:^|\\s)-c\\s+(?:"${escaped}"|'${escaped}'|${escaped})(?=\\s|$)`).test(command);
+  if (!instance.defaultConfig || !instance.defaultPrefix || /(?:^|\s)-g(?:\s|$)/.test(command) && /\bpid\s+/.test(command)) return false;
+  const prefixArg = /(?:^|\s)-p\s+(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(command)?.slice(1).find(Boolean);
+  const prefix = prefixArg || instance.defaultPrefix;
+  if (!path.isAbsolute(prefix) || pathKey(prefix) !== pathKey(instance.prefix)) return false;
+  return pathKey(path.resolve(prefix, instance.defaultConfig)) === pathKey(instance.main);
 }

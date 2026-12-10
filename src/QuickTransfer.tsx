@@ -85,7 +85,7 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
   const page = Math.min(queuePage, Math.max(0, queuePages - 1));
   const [dragging, setDragging] = useState(false);
   const [fileIssue, setFileIssue] = useState<{ file: File; message: string }>();
-  const [direct, setDirect] = useState(true);
+  const [direct, setDirect] = useState(false);
   const stagedInvite = useRef('');
   const finishInvite = useRelatedCreation('transfer', active && edit && !quickLink && !op.busy, (_from, invite) => {
     if (!invite) return;
@@ -102,6 +102,15 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
   const [ready, setReady] = useState<{ id: string; ticket: string }>();
   const [receiving, setReceiving] = useState('');
   const receiver = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const protectTransfer = (event: BeforeUnloadEvent) => {
+      if (!op.busy && !sender.hasFiles && !receiver.current) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', protectTransfer);
+    return () => window.removeEventListener('beforeunload', protectTransfer);
+  }, [op.busy, sender]);
   useEffect(() => {
     const close = () => {
       sender.close();

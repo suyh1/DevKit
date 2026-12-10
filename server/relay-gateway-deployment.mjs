@@ -2,6 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
 import { atomicFile } from './atomic-file.mjs';
+import { buildRoutingBatch } from './relay-routing-batch.mjs';
 import { routingAddress } from './relay-routing.mjs';
 import { routingManagementSession } from './relay-routing-apply.mjs';
 import { gatewayInventory, gatewayNetworks, gatewaySnapshot, usableGatewayBlock } from './relay-gateway.mjs';
@@ -11,7 +12,11 @@ import { directClient, gatewayOperation, tunnelAddress } from './relay-gateway-o
 
 const labels = { forward:'启用接口转发', route:'配置访问路由', files:'准备 WireGuard 组件', tunnel:'启用隧道', nat:'配置回程地址转换', firewall:'放行隧道端口', handshake:'验证隧道握手' };
 const device = role => role === 'A' ? 'A' : '访问设备';
-const brief = row => row ? { id:row.id, a:row.a, phase:row.phase, message:row.message, mode:row.mode } : { phase:'idle', message:'' };
+const brief = row => row ? {
+  id:row.id, a:row.a, phase:row.phase, message:row.message, mode:row.mode,
+  client: row.devices?.B?.address || row.client, networks: row.networks,
+} : { phase:'idle', message:'' };
+
 
 export async function planGateway(input, hosts, check) {
   const inspect = host => ({ platform:host.platform, run:script => host.run(script,{ privileged:false }) });
@@ -85,6 +90,7 @@ export async function createGatewayDeployment(file, lan, {
   });
   async function undo() {
     const hosts = {}, failed = new Set(), messages = [];
+    const handledBatches = new Set();
     const original = row.reason || '已取消部署';
     row.phase = 'restoring'; row.message = '正在恢复部署前的网络设置…'; await save();
     try {
@@ -93,6 +99,15 @@ export async function createGatewayDeployment(file, lan, {
         if (failed.has(op.role)) continue;
         try {
           const host = hosts[op.role] ??= await open(op.role);
+          if (host.batchLocal) {
+            if (handledBatches.has(op.role)) continue;
+            handledBatches.add(op.role);
+            const group = [...row.pending].reverse().filter(item => item.role === op.role);
+            await host.run(buildRoutingBatch(host.platform, group, 'undo', command), { privileged: true });
+            row.pending = row.pending.filter(item => item.role !== op.role);
+            await save();
+            continue;
+          }
           const state = await runStep(host,op,'owned');
           if (state === 'present' || state === 'partial') {
             await runStep(host,op,'undo');
@@ -121,10 +136,37 @@ export async function createGatewayDeployment(file, lan, {
       row.message = '正在检查 A 和访问设备的路由…';
       const result = await plan(input,hosts,check);
       row.mode = result.mode;
-      for (const step of result.steps) {
-        const op = { ...step };
-        if (op.kind === 'route') op.metric = randomInt(1,65536);
-        if (op.kind === 'forward') op.owner = row.id;
+      const steps = result.steps.map(step => ({
+        ...step,
+        ...(step.kind === 'route' ? { metric: randomInt(1, 65536) } : {}),
+        ...(step.kind === 'forward' ? { owner: row.id } : {}),
+      }));
+      const localBatches = new Set();
+      for (const op of steps) {
+        const local = hosts[op.role];
+        if (local.batchLocal) {
+          if (localBatches.has(op.role)) continue;
+          localBatches.add(op.role);
+          const group = steps.filter(step => step.role === op.role);
+          const additions = group.filter(step => step.kind !== 'handshake');
+          check();
+          row.message = device(op.role) + ' · 应用本机网络配置';
+          row.pending.push(...additions); await save(); check();
+          try {
+            const output = await local.run(buildRoutingBatch(local.platform, group, 'add', command, result.configs), { privileged: true });
+            const changed = new Set([...output.matchAll(/^DEVKIT_ADDED (\d+)\r?$/gm)].map(match => Number(match[1])));
+            row.pending = row.pending.filter(step => !additions.includes(step) || changed.has(group.indexOf(step)));
+            await save();
+          }
+          catch (error) {
+            if (error.code === 'DEVKIT_ELEVATION_CANCELLED') {
+              row.pending = row.pending.filter(item => !additions.includes(item));
+              await save();
+            }
+            throw error;
+          }
+          continue;
+        }
         check();
         row.message = device(op.role) + ' · ' + labels[op.kind] + (op.cidr ? ' ' + op.cidr : '');
         const host = hosts[op.role];
@@ -174,7 +216,7 @@ export async function createGatewayDeployment(file, lan, {
       if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('A 的 UDP 端口须为 1 至 65535 的整数。');
       const localNetworks = input.mode === 'direct' ? [] : gatewayNetworks(input.localNetworks ?? []);
       cancelled = false;
-      row = { id:randomUUID(), a, mode:input.mode, phase:'deploying', message:'正在检查 A 和访问设备的网络…', devices:{}, pending:[] };
+      row = { id:randomUUID(), a, mode:input.mode, client: input.client, networks, phase:'deploying', message:'正在检查 A 和访问设备的网络…', devices:{}, pending:[] };
       work(async () => { await save(); await deploy({ ...input, a, networks, port, localNetworks }); });
       return brief(row);
     },

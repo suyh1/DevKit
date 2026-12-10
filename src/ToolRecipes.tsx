@@ -1,4 +1,5 @@
 import FloatingDetails from './FloatingDetails';
+import { useConfirmation } from './Confirmation';
 import { TextInput } from './TextControl';
 import { useEffect, useRef, useState } from 'react';
 import { defaultOptions, tools, type Options, type ToolId } from './tools';
@@ -30,6 +31,15 @@ const prefix = 'devkit:recipe:';
 type Step = { tool: ToolId; options: Options };
 const makeStep = (tool: ToolId): Step => ({ tool, options: { ...defaultOptions[tool] } });
 const label = (id: ToolId) => tools.find((t) => t.id === id)!.name;
+
+function DeleteRecipe({ name, onDelete }: { name: string; onDelete: (name: string) => void }) {
+  const confirm = useConfirmation();
+  return <button className="text-button" onClick={async () => {
+    if (await confirm({
+      title: `删除流程「${name}」？`, detail: '删除本机保存的流程，当前编辑内容仍会保留。', confirm: '删除流程', cancel: '取消',
+    })) onDelete(name);
+  }}>删除已存流程</button>;
+}
 
 export default function ToolRecipes({ input }: { input: string }) {
   const [open, setOpen] = useState(false);
@@ -67,6 +77,7 @@ export default function ToolRecipes({ input }: { input: string }) {
     setReport([]);
   }
   function load(key: string) {
+    if (!key) return;
     try {
       const saved = JSON.parse(localStorage.getItem(prefix + key) || 'null');
       const data: Step[] = Array.isArray(saved) ? saved : saved?.steps;
@@ -205,6 +216,10 @@ export default function ToolRecipes({ input }: { input: string }) {
               >
                 保存流程
               </button>
+              {names.includes(name.trim()) && <DeleteRecipe name={name.trim()} onDelete={key => {
+                try { localStorage.removeItem(prefix + key); refresh(); setMessage('已删除保存的流程。'); }
+                catch { setMessage('无法删除，浏览器会话未授权访问本机存储。'); }
+              }} />}
             </div>
           </div>
           <div className="recipe-actions">

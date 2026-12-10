@@ -169,7 +169,8 @@ export function ProjectOverview({
           ? await jarRequest<JarState>('get', scope)
           : await nginxRequest<NginxState>('get', scope);
       const instance = inventory.instances.find((item) => item.id === id);
-      if (!instance) return [{ module, id, name: labels[module], detail: '已移除或当前不可用', unavailable: true, host: scope.hostId }];
+      const host = scope.hostId ? inventory.groups?.find(group => group.id === scope.hostId)?.name || '远程主机' : '本机';
+      if (!instance) return [{ module, id, name: labels[module], detail: '已移除或当前不可用', unavailable: true, host }];
       const statuses =
         module === 'jar'
           ? await jarRequest<JarStatus[]>('statuses', scope)
@@ -179,7 +180,7 @@ export function ProjectOverview({
           module,
           id,
           name: instance.name,
-          host: scope.hostId,
+          host,
           detail: states[statuses.find((s) => s.id === id)?.state || 'unknown'] || '状态不可用',
         },
       ];

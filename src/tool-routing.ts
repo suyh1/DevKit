@@ -5,6 +5,7 @@ import type { EditorLanguage } from './CodeEditor';
 export function resultInputOptions(source: ToolId, options: Options, target: ToolId, language: EditorLanguage): Options {
   // The YAML destination is offered only for results confirmed to be JSON,
   // including decoded text whose editor language is still plain text.
+  if (target === 'diff') return { mode: language === 'json' ? 'json' : 'text', target: '' };
   if (target === 'json-lines') return { mode: 'lines' };
   if (source === 'json-csv' && target === 'markdown-table') return { mode: 'markdown', delimiter: options.delimiter };
   if (source === 'markdown-table' && target === 'csv-json') return { delimiter: options.delimiter };

@@ -531,7 +531,7 @@ export const sharedWorkspaceGuides: Record<WorkspaceModuleId, SharedWorkspaceGui
       { key: '执行只读查询', detail: '允许查看表结构、浏览 Key 及执行只读 SQL/Redis 读命令。' },
       { key: '允许写操作', detail: '高危权限，仅在连接自身取消只读且显式授予此权限时才放行写语句。' },
     ],
-    storage: 'configs/db-workbench/connections.json（敏感密码绝不返回给前端浏览器）。',
+    storage: 'configs/db-workbench/state.json。连接密码以明文存于主机配置及配置备份，浏览器接口隐藏密码。',
     tips: [
       '切换或移除连接档案时会自动清空上一个连接的查询结果，防止看混不同环境的数据。',
     ],
@@ -639,7 +639,7 @@ export const sharedWorkspaceGuides: Record<WorkspaceModuleId, SharedWorkspaceGui
     ],
     steps: [
       { title: '登记 Compose 项目', detail: '点击「登记项目」，填写项目名、Compose 目录绝对路径与相对文件名（如 compose.yml，严禁路径穿越）。' },
-      { title: '编辑与备份编排文件', detail: '在详情区直接编辑 YAML 并保存（每次保存前自动在目录备份副本）；若读取失败可就地点击重读。' },
+      { title: '编辑与备份编排文件', detail: '在详情区编辑并保存 YAML。覆盖已有文件时，主机在 DevKit 配置目录保留原文件备份，可从详情选择「恢复上次备份」。读取失败可就地重试。' },
       { title: '查看容器与限量日志', detail: '实时列出当前项目/本机的容器状态与端口映射，点击任意容器可拉取最近 N 行日志排查启动报错。' },
       { title: '执行编排动作', detail: '具备运行控制权限时可执行启动重建（up -d）、停止（stop）、重启（restart）或拉取最新镜像（pull）。' },
     ],
@@ -670,7 +670,7 @@ export const sharedWorkspaceGuides: Record<WorkspaceModuleId, SharedWorkspaceGui
   'cron-jobs': {
     id: 'cron-jobs',
     tagline: '跨平台定时脚本调度、未来触发时间预览、历史留痕与四平台系统调度导出',
-    summary: '统一管理定时备份、巡检、清理脚本，内置五字段 Cron 解析与未来 6 次触发预览，支持立即手动触发、运行中随时停止、超时保护与执行日志留痕，并可一键导出四平台原生系统调度配置。',
+    summary: '统一管理定时备份、巡检、清理脚本，支持五字段或带秒的六字段 Cron，并预览未来 6 次触发，支持立即手动触发、运行中随时停止、超时保护与执行日志留痕，并可一键导出四平台原生系统调度配置。',
     scenarios: [
       '开发/测试主机定时执行数据库备份、日志归档、接口巡检脚本并留存每次退出码与输出。',
       '不确定 Cron 表达式是否写对时，先预览未来触发时间，再生成系统级调度配置交给运维部署。',
@@ -832,7 +832,7 @@ export const sharedWorkspaceGuides: Record<WorkspaceModuleId, SharedWorkspaceGui
       { key: '编辑复盘与批注', detail: '允许修改事件结论、添加团队批注、删除快照及沉淀到知识库。' },
       { key: '采集现场快照', detail: '允许在主机上触发并发采集操作。' },
     ],
-    storage: 'configs/incident-blackbox/incidents.json（敏感文本与日志自动脱敏，配置仅存键名不含明文密钥）。',
+    storage: 'configs/incident-blackbox/index.json 及各快照文件。采集日志自动脱敏，环境变量采集仅保留键名。',
     tips: [
       '结合「发布单与操作审计中心」一起查看，可迅速判断故障前几分钟是否有人动过配置或重启过服务。',
     ],

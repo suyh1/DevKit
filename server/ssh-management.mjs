@@ -33,7 +33,7 @@ function hostArguments(host) {
   if (typeof address !== 'string' || address.length > 253 ||
     (!isIP(address) && !/^[a-z0-9][a-z0-9.-]*$/i.test(address))) throw new Error('SSH 主机地址无效。');
   if (typeof user !== 'string' || !/^[a-z0-9_.@\\-]{1,120}$/i.test(user) || !Number.isInteger(port) || port < 1 || port > 65535) throw new Error('SSH 用户名或端口无效。');
-  if (!['linux', 'win32'].includes(platform)) throw new Error('请选择远端系统。');
+  if (!['linux', 'darwin', 'win32'].includes(platform)) throw new Error('请选择远端系统。');
   return ['-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ClearAllForwardings=yes',
     '-o', 'ConnectTimeout=5', '-o', 'ServerAliveInterval=5', '-o', 'ServerAliveCountMax=2',
     '-p', String(port), '-l', user, '--', address];

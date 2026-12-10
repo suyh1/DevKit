@@ -255,6 +255,7 @@ function Changes({
               已暂存内容会保留。
             </p>
             {discard.untracked > 0 && <p>其中 {discard.untracked} 个未跟踪文件将从磁盘删除。</p>}
+            {discard.files.length > 1 && <ul className="disclosure-scroll" tabIndex={0}>{discard.files.map(file => <li key={file.path}><code>{file.path}</code></li>)}</ul>}
             {discardPlan.error && <p role="alert">{discardPlan.error}</p>}
           </div>
           <footer className="pc-form-footer">
@@ -284,6 +285,7 @@ function Changes({
           closeLabel="关闭提交窗口"
           className="git-commit-dialog"
           close={() => setComposing(false)}
+          draft={{ message: commitMessage }}
           busy={busy}
         >
           <ModalForm

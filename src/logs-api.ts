@@ -28,3 +28,35 @@ export async function eachRemoteLogCatalog(
     }
   }));
 }
+
+type PendingLogRead = {
+  id: string; cursor: LogCursor | null; raw: boolean; signal: AbortSignal;
+  resolve: (value: LogRead) => void; reject: (error: unknown) => void;
+};
+let pendingReads: PendingLogRead[] = [];
+
+export function readLiveLog(id: string, cursor: LogCursor | null, raw: boolean, signal: AbortSignal) {
+  return new Promise<LogRead>((resolve, reject) => {
+    pendingReads.push({ id, cursor, raw, signal, resolve, reject });
+    if (pendingReads.length === 1) window.setTimeout(flushLiveReads, 30);
+  });
+}
+
+function flushLiveReads() {
+  const reads = pendingReads;
+  pendingReads = [];
+  const batches = new Map<string, PendingLogRead[]>();
+  for (const item of reads) {
+    if (item.signal.aborted) { item.reject(item.signal.reason); continue; }
+    const key = String(item.raw) + (item.id.includes(':') ? 'remote' : 'local');
+    const group = batches.get(key) ?? [];
+    group.push(item); batches.set(key, group);
+  }
+  for (const group of batches.values()) for (let start = 0; start < group.length; start += 4) {
+    const part = group.slice(start, start + 4);
+    void logsRequest<{ results: LogRead[] }>('read', { raw: part[0].raw, sources: part.map(({ id, cursor }) => ({ id, cursor })) })
+      .then(({ results }) => {
+        for (const item of part) item.resolve(results.find(result => result.id === item.id) || { id: item.id, error: '主机未返回日志来源。' });
+      }, error => { for (const item of part) item.reject(error); });
+  }
+}

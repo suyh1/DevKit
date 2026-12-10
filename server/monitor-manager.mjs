@@ -330,12 +330,11 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
           if (index < 0) { if (next.monitors.length >= 100) fail('监控最多 100 项。'); next.monitors.push(monitor); }
           else next.monitors[index] = monitor;
           const previousRuntime = next.runtime[id];
-          // Configuration changes begin a new series; keep old incident records as closed history.
-          if (previousRuntime) {
-            const sameTarget = previous.url === monitor.url && JSON.stringify(previous.source) === JSON.stringify(monitor.source);
+          const sameTarget = previous && ['type', 'url', 'host', 'port', 'status'].every(key => previous[key] === monitor[key]) &&
+            JSON.stringify(previous.source) === JSON.stringify(monitor.source);
+          if (previousRuntime && !sameTarget) {
             next.runtime[id] = {
               ...blank(),
-              ...(sameTarget && previousRuntime.certificate ? { certificate: previousRuntime.certificate } : {}),
               incidents: previousRuntime.incidents.map(item => ({
                 jarId: previous.source?.type === 'jar' ? previous.source.id : null, ...item,
                 ...(!item.end ? { end: new Date(now()).toISOString(), reason: '配置已变更' } : {}),

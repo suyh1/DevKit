@@ -488,7 +488,15 @@ export async function createGitWorkspace(directory) {
         if (portal && !error.status) fail(409, '仓库文件已变化或读取失败，请刷新后重试。');
         if (error.gitFailure && /non-fast-forward|fetch first|rejected.*behind/i.test(error.message))
           fail(409, '远端分支已推进，请获取更新、比较并整合后重试。');
-        if (portal && error.gitFailure) fail(400, 'Git 拒绝了操作，请由主机检查身份、凭据、分支和文件状态。');
+        if (portal && error.gitFailure) {
+          if (/authentication failed|permission denied|publickey|could not read username/i.test(error.message))
+            fail(400, '远端未接受当前凭据，请让主机核对该仓库的访问权限。');
+          if (/resolve host|unable to access|connection refused|no route to host/i.test(error.message))
+            fail(400, 'Git 无法连接远端，请让主机核对地址和网络。');
+          if (/conflict|unmerged|would be overwritten/i.test(error.message))
+            fail(409, 'Git 检测到文件冲突或未保存的改动，请刷新仓库状态。');
+          fail(400, 'Git 未完成操作，请先刷新并检查当前分支与文件状态。');
+        }
         throw error;
       } finally {
         if (mutation) writing.delete(repo.id);

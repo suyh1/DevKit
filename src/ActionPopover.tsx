@@ -7,6 +7,7 @@ export default function ActionPopover({
   children,
   className,
   triggerClassName,
+  keepOpen = false,
 }: {
   label: string;
   trigger: ReactNode;
@@ -14,6 +15,7 @@ export default function ActionPopover({
   children: ReactNode;
   className: string;
   triggerClassName?: string;
+  keepOpen?: boolean;
 }) {
   const id = useId(),
     anchor = useRef<HTMLButtonElement>(null),
@@ -79,7 +81,7 @@ export default function ActionPopover({
           items[next].focus();
         }}
         onClickCapture={(event) => {
-          if (event.target instanceof Element && event.target.closest('button') && panel.current?.matches(':popover-open')) {
+          if (!keepOpen && event.target instanceof Element && event.target.closest('button') && panel.current?.matches(':popover-open')) {
             panel.current.hidePopover();
             anchor.current?.focus({ preventScroll: true });
           }

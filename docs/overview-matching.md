@@ -140,6 +140,8 @@
 
 ## 共享栏目
 
+从内容打开栏目时，Compose YAML 可载入已登记项目的编辑区，`.env` 进入变量批量导入，Hosts 映射进入方案草稿，Cron 进入新增任务的计划字段。数据库工具将连接串（允许省略密码）填入连接草稿，把 SQL 带入查询编辑区。WebSocket 和 UDP URI 进入对应协议的端点草稿。含敏感字段的结构化 JSON 也会推荐保形脱敏或密钥扫描，RBAC JSON 会打开权限模式。
+
 带有共享栏目片段的 HTTP(S) 链接也会推荐对应栏目，并保留链接指向的资源。例如，`#jar/服务ID` 定位到服务所在页，`#logs/instance%3A服务ID` 打开服务日志，`#nginx/主机ID%3A实例ID` 和 `#lan-hosts/主机ID` 分别定位到实例和主机。
 
 | 工具或栏目 | 输入特征及用法 |
@@ -163,7 +165,7 @@
 | 远程主机与终端（`lan-hosts`） | 单个 IPv4 地址可带入 SSH 档案；SSH、SFTP、VNC、RDP、Telnet、FTP 和 FTPS 连接 URI（如 `vnc://[::1]:5901`、`sftp://dev@host:2222`）、`新建 VNC 会话`、`ssh -p 2222 dev@host` 或 `sftp -P 2222 dev@host` 打开对应的新建表单并预填地址、端口及适用的用户名。`SFTP 上传文件夹`、`SFTP 文件传输` 或 `FileZilla` 打开 SFTP 档案，连接后进入双栏文件工作区。`vnc desk.local:1` 按显示号预填 TCP 端口 5901。`rdp://desk.local:3390` 可预填远程桌面的自定义端口。双击已保存的主机可直接打开其协议会话，右键或点行末「…」可查看完整地址和管理操作。连接后选择「会话全屏」，可在上沿直接切换会话，也可用「全部会话」按名称、协议或地址查找，再用「工具」操作当前会话。进入会话后可传长文本；`vnc://desktop.local` 走桌面 VNC 的位图协商，`rdp://desktop.local` 的网页连接可使用已启用的会话中转盘。例如 `telnet switch.local 2323` 带入终端端口，`ftps://dev@nas/backups` 带入隐式 TLS 和起始目录，`COM3 115200` 或 `/dev/ttyUSB0` 带入桌面串口设备及波特率。CIDR 进入子网计算。 |
 | 数据库与缓存工作台（`db-workbench`） | SQLite 文件名（`.sqlite`/`.db`）、SQL 语句、`redis://`/`mysql://`/`postgres://` 连接串，或输入“数据库连接”“Redis 客户端” |
 | 容器与 Compose 管理（`containers`） | `docker-compose.yml` 文件名、含 `services:` 与 `image:` 的 Compose YAML、`docker compose` / `docker ps` 命令或输入“容器管理” |
-| 定时任务调度中心（`cron-jobs`） | 五字段 Cron 表达式，或输入“定时任务”“任务调度” |
+| 定时任务调度中心（`cron-jobs`） | 五字段或带秒的六字段 Cron 表达式可带入新增任务的计划字段；也可输入“定时任务”“任务调度”打开列表 |
 | 团队环境配置与密钥中心（`env-vault`） | `.env` 环境变量赋值行，或输入“环境配置”“密钥中心” |
 | 运维脚本库与参数化手册（`runbooks`） | 输入“运维脚本”“运维手册”“runbook”或“排障脚本” |
 | 发布单与操作审计中心（`audit-release`） | 输入“发布单”“操作审计”或“审计日志” |

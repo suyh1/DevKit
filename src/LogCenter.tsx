@@ -5,7 +5,7 @@ import NoticeList from './NoticeList';
 import Skeleton from './Skeleton';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ScrollText, RefreshCw, Search, Pause, Play, Download, Copy, X, Eraser, ArrowDown } from 'lucide-react';
-import { logsRequest, canExportLogs, canReadRawLogs, eachRemoteLogCatalog } from './logs-api';
+import { readLiveLog, logsRequest, canExportLogs, canReadRawLogs, eachRemoteLogCatalog } from './logs-api';
 import type { LogCatalog, LogCursor, LogSource, LogRead } from './logs-api';
 import { copyText } from './motion-primitives';
 import { saveText } from './files';
@@ -120,7 +120,9 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
     try {
       const result = (await logsRequest<{ results: LogRead[] }>('export', { raw: rawAllowed, sources: [{ id: source.id }] })).results[0];
       if (result.error) throw new Error(result.error);
-      setMessage(await saveText(rawAllowed ? result.text || '' : mask(result.text || ''), `devkit-log-${source.id.slice(-12)}.txt`));
+      const saved = await saveText(rawAllowed ? result.text || '' : mask(result.text || ''), `${source.name}-${new Date().toLocaleDateString('sv-SE')}.txt`);
+      const boundary = source.mode === 'file' ? '已达到单次导出 1 MiB 上限，文件包含最近一段。' : '控制台仅保留最近输出，较早内容已截断。';
+      setMessage((result.truncated || result.more) && !saved.includes('取消') ? saved + '。' + boundary : saved);
     } catch (failure) { setError((failure as Error).message); }
   }
   const matching = catalog.sources.filter(item => (!hostFilter || (item.hostId || 'local') === hostFilter) && `${item.name} ${item.path} ${item.hostName || ''}`.toLowerCase().includes(search.toLowerCase()));
@@ -213,8 +215,7 @@ function LogPane({ source, focused, tracking, refreshSeconds, query, regex, leve
     async function read() {
       try {
         if (document.hidden) return;
-        const { results } = await logsRequest<{ results: LogRead[] }>('read', { raw: !redact, sources: [{ id, cursor: cursor.current }] }, controller.signal);
-        update(results[0] || { id, error: '主机未返回日志来源。' });
+        update(await readLiveLog(id, cursor.current, !redact, controller.signal));
       } catch (failure) { update({ id, error: (failure as Error).message }); }
       finally { if (!controller.signal.aborted) timer = setTimeout(() => void read(), refreshSeconds * 1000); }
     }

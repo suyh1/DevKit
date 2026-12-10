@@ -202,7 +202,8 @@ export async function analyzeFile(id: string, file: File, o: Opt, right?: File):
   if (id === 'cert-inspect') {
     await import('reflect-metadata');
     const { X509Certificate, SubjectAlternativeNameExtension } = await import('@peculiar/x509');
-    const cert = new X509Certificate(raw[0] === 45 ? new TextDecoder().decode(raw) : bytes),
+    const pem = new TextDecoder().decode(raw).match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/);
+    const cert = new X509Certificate(pem?.[0] ?? bytes),
       sans = cert.getExtension(SubjectAlternativeNameExtension)?.names.items ?? [];
     const host = (o.host ?? '').toLowerCase().replace(/\.$/, ''),
       match = sans.some((s) => {

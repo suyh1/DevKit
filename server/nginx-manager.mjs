@@ -101,13 +101,14 @@ export async function createNginxManager(directory, dependencies = {}) {
     if (!detected.found) throw new Error(detected.output);
     versions.set(key, detected); return detected;
   }
-  async function configuredPid(instance) {
+  async function configuredPid(instance, changes) {
     const expanded = new Set();
     async function roots(file, depth = 0) {
       if (depth > 32 || expanded.size > 100) throw new Error('顶层 include 过深或过多。');
       if (expanded.has(pathKey(file))) return [];
       expanded.add(pathKey(file));
-      const nodes = parseNginx((await readDocument(file)).content), result = [];
+      const source = changes?.get(pathKey(file))?.content ?? (await readDocument(file)).content;
+      const nodes = parseNginx(source), result = [];
       for (const node of nodes) {
         if (node.name !== 'include') { result.push(node); continue; }
         if (node.values.length !== 1 || node.values[0].includes('$')) throw new Error('无法确定顶层 include，不能安全定位 PID。');
@@ -119,10 +120,10 @@ export async function createNginxManager(directory, dependencies = {}) {
     if (pidNodes.length > 1 || pidNodes.some(node => node.values.length !== 1 || node.values[0].includes('$'))) throw new Error('无法确定唯一 PID 文件，请检查顶层 pid 指令。');
     return pidNodes[0] ? path.resolve(instance.prefix, pidNodes[0].values[0]) : '';
   }
-  async function effective(instance) {
+  async function effective(instance, changes) {
     const detected = await binary(instance);
-    const pidPath = await configuredPid(instance) || path.resolve(instance.prefix, detected.pid || 'logs/nginx.pid');
-    return { ...instance, executable: detected.executable, pidPath };
+    const pidPath = await configuredPid(instance, changes) || path.resolve(instance.prefix, detected.pid || 'logs/nginx.pid');
+    return { ...instance, executable: detected.executable, pidPath, defaultConfig: detected.defaultConfig, defaultPrefix: detected.prefix };
   }
   async function validateDirectories(instance, bound) {
     let preparation;
@@ -211,9 +212,14 @@ export async function createNginxManager(directory, dependencies = {}) {
     const pending = await collectChanges(instance, changes);
     // A live master must keep its PID address stable so that -s quit still reaches it.
     const identityChanges = new Set(pending.filter(change => identityDirectives(change.content) !== identityDirectives(change.before.content)).map(change => pathKey(change.path)));
-    for (const affected of state.instances.filter(item => !recovery && [item.main, ...item.files].some(file => identityChanges.has(pathKey(file))))) {
+    for (const affected of !recovery && identityChanges.size ? await affectedInstances(instance, identityChanges) : []) {
+      if (affected.platform !== 'any' && affected.platform !== process.platform) continue;
+      const next = new Map(pending.map(change => [pathKey(change.path), change]));
+      const beforePid = await configuredPid(affected);
+      const afterPid = await configuredPid(affected, next);
+      if (beforePid === afterPid) continue;
       const beforeStatus = await status(affected);
-      if (beforeStatus.state === 'running' || beforeStatus.state === 'unknown') throw new Error(`实例“${affected.name}”运行状态未确认停止，请先停止实例并由有运行权限的管理者确认，再修改共享文件中的 pid / include。`);
+      if (beforeStatus.state === 'running' || beforeStatus.state === 'unknown') throw new Error(`实例“${affected.name}”的 PID 路径将改变且尚未确认停止，请先停止实例再保存。`);
     }
     const backupId = `${Date.now()}-${randomUUID()}`;
     const backupDir = path.join(folder, 'backups', backupId);
@@ -348,8 +354,10 @@ export async function createNginxManager(directory, dependencies = {}) {
         const work = await mkdtemp(path.join(temporary, 'instance-'));
         const staged = await stageNginxDraft(item, changes, work, readDocument);
         for (const doc of staged.sources) stagedDocs.set(doc.path, doc.hash);
-        const bound = { ...item, main: staged.main, executable: (await binary(item)).executable };
-        const result = await runtime.run(bound.executable, nginxArgs(bound, 'test'), bound.prefix);
+        const bound = await effective(item, changes);
+        if (currentStatus.state === 'running' && pathKey(bound.pidPath) !== pathKey(currentStatus.pidPath))
+          throw new Error(`实例“${item.name}”的 PID 路径将改变，请确认停止后再应用。`);
+        const { result } = await validateDirectories(item, { ...bound, main: staged.main });
         if (!result.ok) throw new Error(`${item.name}\n${result.output}`);
       }
       if (!payload.confirmed) return report(true, '临时草稿检查通过。');

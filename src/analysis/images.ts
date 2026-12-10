@@ -10,15 +10,38 @@ export function canvas(w: number, h: number) {
   c.height = h;
   return c;
 }
-const encode = (c: HTMLCanvasElement, type = 'image/png', quality?: number) =>
-  new Promise<Blob>((resolve, reject) =>
-    c.toBlob((b) => (b ? resolve(b) : reject(Error('图像编码失败'))), type, quality),
-  );
+function processingCanvas(w: number, h: number) {
+  if (typeof document !== 'undefined') return canvas(w, h);
+  if (!w || !h || w * h > 24_000_000) throw Error('单幅图片上限为 2400 万像素');
+  return new OffscreenCanvas(w, h);
+}
+function encode(c: HTMLCanvasElement | OffscreenCanvas, type = 'image/png', quality?: number) {
+  if ('convertToBlob' in c) return c.convertToBlob({ type, quality });
+  return new Promise<Blob>((resolve, reject) =>
+    c.toBlob((b) => b ? resolve(b) : reject(Error('图像编码失败')), type, quality));
+}
+const isSvg = (file: File) => file.type === 'image/svg+xml' || /\.svg$/i.test(file.name);
+
+export async function exportImageSource(file: File) {
+  if (!isSvg(file)) return file;
+  return new File([await encode(await load(file))], file.name.replace(/\.svg$/i, '') + '.png', { type: 'image/png' });
+}
 async function load(file: File) {
   if (file.size > 64 * 1024 * 1024) throw Error('图片不得超过 64 MiB');
-  const img = await createImageBitmap(file);
+  if (isSvg(file)) {
+    const url = URL.createObjectURL(file.type === 'image/svg+xml' ? file : new Blob([file], { type: 'image/svg+xml' }));
+    try {
+      const svg = new Image();
+      svg.src = url;
+      await svg.decode().catch(() => { throw Error('无法读取 SVG，请检查文件内容和尺寸'); });
+      const c = canvas(svg.naturalWidth, svg.naturalHeight);
+      c.getContext('2d')!.drawImage(svg, 0, 0);
+      return c;
+    } finally { URL.revokeObjectURL(url); }
+  }
+  const img = await createImageBitmap(file).catch(() => { throw Error('无法解码图片，请确认文件格式和内容完整'); });
   try {
-    const c = canvas(img.width, img.height);
+    const c = processingCanvas(img.width, img.height);
     c.getContext('2d')!.drawImage(img, 0, 0);
     return c;
   } finally {
@@ -44,7 +67,7 @@ export async function imageReport(id: string, file: File, o: Opt, right?: File):
     const { default: pixelmatch } = await import('pixelmatch');
     const a = source.getContext('2d')!.getImageData(0, 0, w, h),
       b = other.getContext('2d')!.getImageData(0, 0, w, h),
-      result = canvas(w, h),
+      result = processingCanvas(w, h),
       ctx = result.getContext('2d')!,
       diff = ctx.createImageData(w, h);
     const count = pixelmatch(a.data, b.data, diff.data, w, h, {
@@ -61,7 +84,7 @@ export async function imageReport(id: string, file: File, o: Opt, right?: File):
     const mode = (o.mode || 'deuteranopia') as VisionMode;
     const pixels = source.getContext('2d')!.getImageData(0, 0, w, h);
     const { data, stats } = transformVisionPixels(pixels.data, w, h, mode);
-    const result = canvas(w, h);
+    const result = processingCanvas(w, h);
     const ctx = result.getContext('2d')!;
     const outImg = ctx.createImageData(w, h);
     outImg.data.set(data);

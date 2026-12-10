@@ -4,6 +4,7 @@ declare global {
     openLanHost?: (address: string, module: 'jar' | 'nginx') => Promise<{ error?: string }>;
     lanHosts?: (action: string, value?: unknown) => Promise<{ data?: unknown; error?: string }>;
     saveText: (text: string, filename: string) => Promise<string>;
+    saveFile?: (bytes: Uint8Array, filename: string) => Promise<string>;
     onCloseRequest: (listener: (intent: 'close' | 'reload' | 'choose' | 'restore', error?: string) => void) => () => void;
     answerClose: (allow: boolean) => void;
     closeSettings: (action: 'get' | 'set', value?: 'ask' | 'tray' | 'quit') => Promise<{ closeAction: 'ask' | 'tray' | 'quit' }>;
@@ -11,9 +12,22 @@ declare global {
   } }
 }
 
+export function safeFilename(filename: string): string {
+  const clean = filename.trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/[. ]+$/, '');
+  const reserved = /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i;
+  const safe = reserved.test(clean) ? '_' + clean : clean || 'devkit';
+  const extension = /\.[a-z0-9_-]{1,15}$/i.exec(safe)?.[0] || '';
+  return safe.length > 180 ? safe.slice(0, 180 - extension.length).replace(/[. ]+$/, '') + extension : safe;
+}
+
+export async function saveBlob(blob: Blob, filename: string): Promise<string> {
+  if (!window.devkitDesktop?.saveFile) return downloadBlob(blob, filename);
+  if (blob.size > 128 * 1024 * 1024) throw new Error('单个导出文件最多 128 MiB。');
+  return window.devkitDesktop.saveFile(new Uint8Array(await blob.arrayBuffer()), safeFilename(filename));
+}
 export async function saveText(text: string, filename: string, notify?: (message: string, kind: 'info' | 'success') => void): Promise<string> {
   const message = window.devkitDesktop
-    ? await window.devkitDesktop.saveText(text, filename)
+    ? await window.devkitDesktop.saveText(text, safeFilename(filename))
     : downloadBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), filename);
   notify?.(message, message === '已取消保存' ? 'info' : 'success');
   return message;
@@ -22,9 +36,9 @@ export async function saveText(text: string, filename: string, notify?: (message
 export function downloadBlob(blob: Blob, filename: string): string {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
-  anchor.href = url; anchor.download = filename; anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-  return `已请求浏览器下载 ${filename}`;
+  anchor.href = url; anchor.download = safeFilename(filename); anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return `已请求浏览器下载 ${anchor.download}`;
 }
 
 export async function readText(file: File, { maxBytes = 8_000_000, maxCharacters = 2_000_000 } = {}): Promise<{ text: string; encoding: string }> {

@@ -5,7 +5,7 @@ import FileWorkbench from './analysis/FileWorkbench';
 import LocalFilePicker from './LocalFilePicker';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { downloadBlob, readText } from './files';
+import { saveBlob, readText } from './files';
 import { copyText } from './motion-primitives';
 import { MotionButton } from './Motion';
 import { Code2, Copy, Download, PanelsTopLeft, QrCode, SlidersHorizontal } from 'lucide-react';
@@ -59,7 +59,7 @@ function QrPanel({ task, onEdit, onNotice }: Props) {
       {result.qr && validSize ? <><div className="qr-proof"><canvas ref={canvas} width={size} height={size} aria-label="二维码预览" /></div>
         <div className="visual-export"><code>{size} × {size} px</code>
         <MotionButton className="secondary-button" onClick={() => canvas.current?.toBlob(blob => {
-          if (blob) { downloadBlob(blob, 'devkit-qr.png'); onNotice('已请求保存 PNG', 'success'); }
+          if (blob) void saveBlob(blob, 'devkit-qr.png').then(onNotice, error => onNotice(error.message, 'error'));
           else onNotice('PNG 编码失败', 'error');
         }, 'image/png')}><Download size={15} />保存 PNG</MotionButton></div></> : <p className="visual-empty" role="status">{result.error || (!validSize ? '请选择图片尺寸。' : '输入内容后预览二维码。')}</p>}
     </section>

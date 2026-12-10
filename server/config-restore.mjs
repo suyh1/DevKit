@@ -37,7 +37,8 @@ function memberParts(name, directory) {
 }
 
 async function extract(source, destination, parent) {
-  const { BlobReader, ZipReader } = await import('@zip.js/zip.js');
+  const zip = await import('@zip.js/zip.js');
+  const { BlobReader, ZipReader } = zip;
   const reader = new ZipReader(new BlobReader(await openAsBlob(source)), { strictness: 'strict', useWebWorkers: false });
   const entries = [], names = new Set(), files = new Set();
   const disk = await statfs(parent, { bigint: true });
@@ -92,6 +93,10 @@ async function extract(source, destination, parent) {
       }
     }
     return fileCount;
+  } catch (error) {
+    if (!error.code && Object.entries(zip).some(([key, message]) => key.startsWith('ERR_') && typeof message === 'string' && error.message.startsWith(message)))
+      throw new Error('无法读取配置备份。请重新下载完整的 DevKit configs ZIP 后重试。');
+    throw error;
   } finally {
     await reader.close();
   }

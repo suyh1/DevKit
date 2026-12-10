@@ -276,7 +276,7 @@ export function GitHistory({
                 </span>
                 <small>
                   <RefLabels refs={refsByCommit.get(c.id)} head={c.id === state.head} />
-                  <code>{c.id.slice(0, 7)}</code> · {c.author} · {c.date.slice(0, 10)}
+                  <code>{c.id.slice(0, 7)}</code> · {c.author} · {new Date(c.date).toLocaleString('zh-CN', { hour12: false })}
                 </small>
               </span>
             </button>
@@ -320,7 +320,7 @@ export function GitHistory({
             </small>
             <h4>{current.subject || '无标题提交'}</h4>
             <span>
-              {current.author} · {current.date.slice(0, 10)}
+              {current.author} · {new Date(current.date).toLocaleString('zh-CN', { hour12: false })}
             </span>
             <div>
               <RefLabels refs={refsByCommit.get(current.id)} head={current.id === state.head} />

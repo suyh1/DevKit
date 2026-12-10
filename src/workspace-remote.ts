@@ -3,6 +3,7 @@ export type RemoteAccess = {
   services?: SharingServices;
   role: "viewer" | "editor" | "owner";
   nginxControl?: boolean;
+  visitor?: string;
 };
 let access: RemoteAccess | null = null;
 export const setRemoteAccess = (value: RemoteAccess | null) => {

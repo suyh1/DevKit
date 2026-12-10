@@ -1,9 +1,20 @@
 const { app, clipboard, ClipboardItem, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, protocol, session, shell, Tray, Menu } = require('electron');
-const { readFile, writeFile } = require('node:fs/promises');
+const { readFile } = require('node:fs/promises');
 const { createHash, randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { origin, csp, isAppUrl, assetPath, validateSave, lanPortalUrl } = require('./policy.cjs');
+
+if (process.platform === 'darwin') {
+  const home = app.getPath('home');
+  const current = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
+  const system = ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];
+  const development = [
+    '/opt/homebrew/bin', '/opt/homebrew/sbin', '/usr/local/bin', '/usr/local/sbin',
+    ...['.orbstack/bin', '.docker/bin', '.volta/bin', '.asdf/shims', '.local/share/mise/shims', '.local/bin'].map(directory => path.join(home, directory)),
+  ];
+  process.env.PATH = [...new Set([...current.filter(directory => !system.includes(directory)), ...development, ...system])].join(path.delimiter);
+}
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'devkit', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]);
 app.enableSandbox();
@@ -56,12 +67,15 @@ function trustedMessage(event) {
     ? desktopMessages.get(event.sender) : undefined;
 }
 
-function showDesktopMessage(options, parent) {
+async function showDesktopMessage(options, parent) {
   const modal = !!parent && !parent.isDestroyed();
+  const savedTheme = window && !window.isDestroyed() && isAppUrl(window.webContents.getURL())
+    ? await window.webContents.executeJavaScript("document.documentElement.dataset.theme").catch(() => '')
+    : '';
   const popup = new BrowserWindow({
     width: 498, height: 360, minWidth: 360, minHeight: 280,
     show: false, frame: false, skipTaskbar: modal, modal, parent: modal ? parent : undefined,
-    title: options.title, backgroundColor: nativeTheme.shouldUseDarkColors ? '#141518' : '#f6f7fa',
+    title: options.title, backgroundColor: (savedTheme ? savedTheme === 'dark' : nativeTheme.shouldUseDarkColors) ? '#141518' : '#f6f7fa',
     webPreferences: { preload: path.join(__dirname, 'desktop-message-preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   const contents = popup.webContents;
@@ -75,7 +89,13 @@ function showDesktopMessage(options, parent) {
       desktopMessages.delete(contents);
       resolve(answer);
     });
-    popup.once('ready-to-show', () => popup.show());
+    contents.once('did-finish-load', () => {
+      void contents.executeJavaScript("document.body.hasAttribute('data-desktop-message')").then(valid => {
+        if (popup.isDestroyed()) return;
+        if (valid && contents.getURL() === messageUrl) popup.show();
+        else popup.destroy();
+      }, () => { if (!popup.isDestroyed()) popup.destroy(); });
+    });
     void popup.loadURL(messageUrl).catch(error => {
       console.error(options.title, options.detail, error.message);
       if (!popup.isDestroyed()) popup.destroy();
@@ -119,10 +139,15 @@ async function closeWorkspaces() {
   for (const remote of lanWindows.values()) {
     const closed = await new Promise(resolve => {
       remote.resolveClose = resolve;
+      if (remote.window.isMinimized()) remote.window.restore();
       remote.window.show();
       remote.window.close();
     });
-    if (!closed) { rememberQuit = false; showWindow(); return false; }
+    if (!closed) {
+      rememberQuit = false;
+      if (!remote.window.isDestroyed()) remote.window.focus();
+      return false;
+    }
   }
   const target = window;
   return new Promise(resolve => {
@@ -156,7 +181,12 @@ async function restartForRestore(rollback) {
 function hideToTray() {
   if (!tray || tray.isDestroyed()) {
     const iconPath = path.join(__dirname, 'tray-icon.png');
-    const trayIcon = process.platform === 'darwin' ? nativeImage.createFromPath(iconPath).resize({ width: 18, height: 18 }) : iconPath;
+    let trayIcon = iconPath;
+    if (process.platform === 'darwin') {
+      const source = nativeImage.createFromPath(iconPath);
+      trayIcon = source.resize({ width: 18, height: 18 });
+      trayIcon.addRepresentation({ scaleFactor: 2, buffer: source.resize({ width: 36, height: 36 }).toPNG() });
+    }
     const created = new Tray(trayIcon);
     try {
       created.setToolTip('DevKit · 本地开发工作台');
@@ -372,6 +402,15 @@ app.whenReady().then(async () => {
     const { prepareProjectConfigs } = await import('./server/project-configs.mjs');
     projectStorage = { ...(await prepareProjectConfigs(projectStorage.directory, [path.join(app.getPath('userData'), 'project-center')])), portable: !app.isPackaged || process.platform !== 'darwin' };
     projectStore = await createProjectStore(projectStorage.directory);
+    try { nginxManager = await (await import('./server/nginx-manager.mjs')).createNginxManager(projectStorage.directory); }
+    catch (error) { nginxError = error.message; }
+    try { jarManager = await (await import('./server/jar-manager.mjs')).createJarManager(projectStorage.directory); }
+    catch (error) { jarError = error.message; }
+    try { monitorManager = await (await import('./server/monitor-manager.mjs')).createMonitorManager(projectStorage.directory, { projects: () => projectStore, jar: () => jarManager, lan: () => lan }); }
+    catch (error) { monitorError = error.message; }
+    logCenter = (await import('./server/log-center.mjs')).createLogCenter({ jar: () => jarManager, nginx: () => nginxManager, lan: () => lan });
+    try { apiWorkspace = await (await import('./server/api-workspace.mjs')).createApiWorkspace(projectStorage.directory); }
+    catch (error) { apiWorkspaceError = error.message; }
     try { lan = await (await import('./server/lan-workspaces.mjs')).createLanWorkspaces(projectStorage.directory); }
     catch (error) { lanError = error.message; }
     try { gitWorkspace = await (await import('./server/git-workspace.mjs')).createGitWorkspace(projectStorage.directory); }
@@ -417,31 +456,21 @@ app.whenReady().then(async () => {
       catch (error) { sharingStartupError = error.message; }
     }
   } catch (error) { projectError = error.message; }
-  try {
-    const { createNginxManager } = await import('./server/nginx-manager.mjs');
-    nginxManager = await createNginxManager(projectStorage.directory);
-  } catch (error) { nginxError = error.message; }
-  try {
-    jarManager = await (await import('./server/jar-manager.mjs')).createJarManager(projectStorage.directory);
-  } catch (error) { jarError = error.message; }
-  try {
-    monitorManager = await (await import('./server/monitor-manager.mjs')).createMonitorManager(projectStorage.directory, { projects: () => projectStore, jar: () => jarManager, lan: () => lan });
-  } catch (error) { monitorError = error.message; }
-  logCenter = (await import('./server/log-center.mjs')).createLogCenter({ jar: () => jarManager, nginx: () => nginxManager, lan: () => lan });
-  try {
-    apiWorkspace = await (await import('./server/api-workspace.mjs')).createApiWorkspace(projectStorage.directory);
-  } catch (error) { apiWorkspaceError = error.message; }
   ipcMain.handle('devkit:save-text', async (event, value) => {
-    if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || !isAppUrl(event.senderFrame.url)) throw new Error('拒绝未知页面的保存请求。');
-    const { text, filename } = validateSave(value);
-    if (saving) throw new Error('请先完成当前保存操作。');
+    if (!trustedDesktop(event)) return { error: '拒绝未知页面的保存请求。' };
+    if (saving) return { error: '请先完成当前保存操作。' };
+    let file;
+    try { file = validateSave(value); } catch (error) { return { error: error.message }; }
     saving = true;
     try {
-      const extension = path.extname(filename).slice(1);
-      const result = await dialog.showSaveDialog(window, { defaultPath: filename, filters: extension ? [{ name: '文件', extensions: [extension] }] : [] });
-      if (result.canceled || !result.filePath) return '已取消保存';
-      await writeFile(result.filePath, text, 'utf8');
-      return `已保存：${result.filePath}`;
+      const extension = path.extname(file.filename).slice(1);
+      const result = await dialog.showSaveDialog(window, { defaultPath: file.filename, filters: extension ? [{ name: '文件', extensions: [extension] }] : [] });
+      if (result.canceled || !result.filePath) return { data: '已取消保存' };
+      const { atomicFile } = await import('./server/atomic-file.mjs');
+      await atomicFile(result.filePath, file.bytes ?? file.text);
+      return { data: `已保存：${result.filePath}` };
+    } catch (error) {
+      return { error: error.code === 'ENOSPC' ? '保存位置空间不足，请清理空间或选择其他目录。' : '无法保存文件，请确认目标文件未被占用且目录可写。' };
     } finally { saving = false; }
   });
   ipcMain.handle('devkit:projects', async (event, action, value) => {
@@ -554,7 +583,7 @@ app.whenReady().then(async () => {
     if (!window || window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || !isAppUrl(event.senderFrame.url)) throw new Error('拒绝未知页面的 HTTP 请求。');
     try {
       if (['get-library', 'save-library', 'restore-library'].includes(action)) {
-        if (!apiWorkspace) throw new Error(apiWorkspaceError || 'API工作区尚未准备好。');
+        if (!apiWorkspace) throw new Error(apiWorkspaceError || projectError || 'API工作区尚未准备好。');
         if (action === 'get-library') return { data: await apiWorkspace.get() };
         if (action === 'save-library') return { data: await apiWorkspace.save(value?.data, value?.revision) };
         return { data: await apiWorkspace.restore(value?.revision) };
@@ -576,7 +605,7 @@ app.whenReady().then(async () => {
         });
         return { data: result.canceled ? [] : result.filePaths };
       }
-      if (!nginxManager) throw new Error(nginxError || 'Nginx 管理器尚未准备好。');
+      if (!nginxManager) throw new Error(nginxError || projectError || 'Nginx 管理器尚未准备好。');
       if (!lan && action === 'browse') {
         if (value?.hostId) throw new Error('目标主机连接尚未准备好。');
         const { managedRequest } = await import('./server/managed-workspace.mjs');
@@ -598,7 +627,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('devkit:collab', async (event, module, action, value) => {
     if (!trustedDesktop(event)) throw new Error('拒绝未知页面的请求。');
     try {
-      if (!collab) throw new Error(collabError || '共享工具尚未准备好。');
+      if (!collab) throw new Error(collabError || projectError || '共享工具尚未准备好。');
       if (module === 'relay' && ['gateway-status','gateway-start','gateway-cancel'].includes(action)) {
         const service = await getGatewayDeployment();
         if (action === 'gateway-start') return { data:service.start(value) };
@@ -614,7 +643,7 @@ app.whenReady().then(async () => {
         return { data: '配置已保存到 ' + result.filePath };
       }
       if (module === 'transfer' && ['links-get', 'links-save'].includes(action)) {
-        if (!transferLinks) throw new Error(transferLinksError || '快速链接尚未准备好。');
+        if (!transferLinks) throw new Error(transferLinksError || projectError || '快速链接尚未准备好。');
         return { data: action === 'links-get' ? transferLinks.status() : await transferLinks.save(value) };
       }
       if (module === 'transfer' && ['directsave', 'directwrite', 'directfinish', 'directabort'].includes(action)) {
@@ -628,7 +657,7 @@ app.whenReady().then(async () => {
           if (result.canceled || !result.filePath) return { data: '已取消保存' };
           const { atomicFile } = await import('./server/atomic-file.mjs');
           await atomicFile(result.filePath, file.createReadStream());
-          return { data: '文件已保存' };
+          return { data: `已保存：${result.filePath}` };
         } finally { await file.close(); }
       }
       return { data: await collab.request(module, action, value, { owner: event.sender.id, actor: '主机', desktopAdmin: true }) };
@@ -648,7 +677,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('devkit:project-archive', async (event, action, value) => {
     if (!trustedDesktop(event)) throw new Error('拒绝未知页面的打包请求。');
     try {
-      if (!projectArchive) throw new Error(archiveError || '打包服务尚未就绪。');
+      if (!projectArchive) throw new Error(archiveError || projectError || '打包服务尚未就绪。');
       if (action === 'choose-directory') {
         const selection = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
         return { data: selection.filePaths[0] || '' };
@@ -657,8 +686,9 @@ app.whenReady().then(async () => {
         const file = await projectArchive.download(value);
         try {
           const result = await dialog.showSaveDialog(window, {defaultPath:file.name});
-          if (!result.canceled) await (await import('./server/atomic-file.mjs')).atomicFile(result.filePath,file.stream);
-          return {data:!result.canceled};
+          if (result.canceled || !result.filePath) return { data: '已取消保存' };
+          await (await import('./server/atomic-file.mjs')).atomicFile(result.filePath,file.stream);
+          return { data: `已保存：${result.filePath}` };
         } finally {file.stream.destroy();}
       }
       return {data:await projectArchive.request(action,value)};
@@ -707,7 +737,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('devkit:lan-hosts', async (event, action, value) => {
     if (!trustedDesktop(event)) throw new Error('拒绝未知页面的远程主机与终端请求。');
     try {
-      if (!lan) throw new Error(lanError || '远程主机与终端管理器尚未准备好。');
+      if (!lan) throw new Error(lanError || projectError || '远程主机与终端管理器尚未准备好。');
       if (action === 'clipboard-write') {
         if (typeof value !== 'string' || Buffer.byteLength(value) > 4 * 1024 * 1024) throw new Error('剪贴板文本超过限制。');
         await clipboard.writeText(value); return { data: true };
@@ -785,7 +815,7 @@ app.whenReady().then(async () => {
         });
         return { data: result.canceled ? [] : result.filePaths };
       }
-      if (!jarManager) throw new Error(jarError || '服务管理器尚未准备好。');
+      if (!jarManager) throw new Error(jarError || projectError || '服务管理器尚未准备好。');
       if (!lan && action === 'browse') {
         if (value?.hostId) throw new Error('目标主机连接尚未准备好。');
         const { managedRequest } = await import('./server/managed-workspace.mjs');
@@ -797,13 +827,16 @@ app.whenReady().then(async () => {
   ipcMain.handle('devkit:monitor', async (event, action, value) => {
     if (!trustedDesktop(event)) throw new Error('拒绝未知页面的监控请求。');
     try {
-      if (!monitorManager) throw new Error(monitorError || '监控管理器尚未准备好。');
+      if (!monitorManager) throw new Error(monitorError || projectError || '监控管理器尚未准备好。');
       return { data: await monitorManager.request(action, value) };
     } catch (error) { return { error: error.message || '监控操作失败。' }; }
   });
   ipcMain.handle('devkit:logs', async (event, action, value) => {
     if (!trustedDesktop(event)) throw new Error('拒绝未知页面的日志请求。');
-    try { return { data: await logCenter.request(action, value) }; }
+    try {
+      if (!logCenter) throw new Error(projectError || '日志中心尚未准备好。');
+      return { data: await logCenter.request(action, value) };
+    }
     catch (error) { return { error: error.message || '日志读取失败。' }; }
   });
   ipcMain.handle('devkit:ops', async (event, module, action, value) => {
@@ -822,50 +855,52 @@ app.whenReady().then(async () => {
         return { data: result.canceled ? '' : result.filePaths[0] || '' };
       }
       if (module === 'db-workbench') {
-        if (!dbWorkbench) throw new Error(dbWorkbenchError || '数据库工作台尚未准备好。');
+        if (!dbWorkbench) throw new Error(dbWorkbenchError || projectError || '数据库工作台尚未准备好。');
         return { data: await dbWorkbench.request(action, value) };
       }
       if (module === 'containers') {
-        if (!containersManager) throw new Error(containersError || '容器管理尚未准备好。');
+        if (!containersManager) throw new Error(containersError || projectError || '容器管理尚未准备好。');
         return { data: await containersManager.request(action, value) };
       }
       if (module === 'cron-jobs') {
-        if (!cronManager) throw new Error(cronError || '定时任务调度中心尚未准备好。');
+        if (!cronManager) throw new Error(cronError || projectError || '定时任务调度中心尚未准备好。');
         return { data: await cronManager.request(action, value) };
       }
       if (module === 'traffic-proxy') {
-        if (!trafficProxy) throw new Error(trafficProxyError || 'HTTP 代理与故障注入尚未准备好。');
+        if (!trafficProxy) throw new Error(trafficProxyError || projectError || 'HTTP 代理与故障注入尚未准备好。');
         return { data: await trafficProxy.request(action, value) };
       }
       if (module === 'incident-blackbox') {
-        if (!incidentBlackbox) throw new Error(incidentBlackboxError || '故障快照与复盘尚未准备好。');
+        if (!incidentBlackbox) throw new Error(incidentBlackboxError || projectError || '故障快照与复盘尚未准备好。');
         return { data: await incidentBlackbox.request(action, value, { edit: true, capture: true }, '本机') };
       }
       if (module === 'protocol-lab') {
-        if (!protocolLab) throw new Error(protocolLabError || '网络与串口协议调试尚未准备好。');
+        if (!protocolLab) throw new Error(protocolLabError || projectError || '网络与串口协议调试尚未准备好。');
         return { data: await protocolLab.request(action, value) };
       }
       if (module === 'fleet-radar') {
-        if (!fleetRadar) throw new Error(fleetRadarError || '多机环境基线比对尚未准备好。');
+        if (!fleetRadar) throw new Error(fleetRadarError || projectError || '多机环境基线比对尚未准备好。');
         return { data: await fleetRadar.request(action, value) };
       }
-      if (!opsHub) throw new Error(opsHubError || '运维协作工作台尚未准备好。');
+      if (!opsHub) throw new Error(opsHubError || projectError || '运维协作工作台尚未准备好。');
       return { data: await opsHub.request(module, action, value, { actor: '本机' }) };
     } catch (error) { return { error: error.message || '操作失败。', status: error.status }; }
   });
   ipcMain.handle('devkit:desktop-settings', (event, action, value) => {
-    if (!trustedDesktop(event)) throw new Error('拒绝未知页面的桌面设置请求。');
-    if (action === 'get') return desktopPreferences.get();
-    if (action === 'set') return desktopPreferences.set(value);
-    throw new Error('未知桌面设置操作。');
+    if (!trustedDesktop(event)) return { error: '拒绝未知页面的桌面设置请求。' };
+    try {
+      if (action === 'get') return { data: desktopPreferences.get() };
+      if (action === 'set' && ['ask', 'tray', 'quit'].includes(value)) return { data: desktopPreferences.set(value) };
+      return { error: '未知桌面设置操作。' };
+    } catch { return { error: '无法保存桌面设置，请确认配置目录可写后重试。' }; }
   });
   ipcMain.handle('devkit:choose-close', (event, action, remember) => {
     if (!trustedDesktop(event) || !choosingClose) return;
-    if (!['cancel', 'tray', 'quit'].includes(action) || typeof remember !== 'boolean') throw new Error('无效的关闭选择。');
+    if (!['cancel', 'tray', 'quit'].includes(action) || typeof remember !== 'boolean') return { error: '无效的关闭选择。' };
     if (action === 'tray') {
       // Establish a usable tray before persisting or hiding anything.
       try { hideToTray(); if (remember) desktopPreferences.set('tray'); }
-      catch (error) { showWindow(); throw error; }
+      catch { showWindow(); return { error: '无法最小化到托盘或保存关闭设置，请重试。' }; }
     }
     choosingClose = false;
     if (action === 'quit') { rememberQuit = remember; setImmediate(requestQuit); }

@@ -165,7 +165,7 @@
   .portal-bar .portal-menu-button { display:inline-flex; }
   .portal-bar { gap:10px; }
   .portal-bar nav { order:3; flex-basis:100%; }
-  .portal-bar { flex-wrap:nowrap; padding:9px 0; }
+  .portal-bar { flex-wrap:nowrap; padding:9px 6px; }
   .portal-account { flex-wrap:nowrap; gap:5px; }
   .portal-bar .secondary-button { padding:7px; }
   .portal-logout span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
@@ -195,6 +195,11 @@ details.portal-access { display: block; margin-bottom: 10px; }
 .portal-access > summary { cursor: pointer; width: fit-content; max-width: 100%; overflow-wrap: anywhere; }
 .portal-access > summary > span { margin-inline-start: 6px; font-family: var(--font-mono); }
 .portal-access > p { margin: 6px 0 0; }
+@media(max-width:350px) {
+  .portal-bar { gap:4px; padding-inline:4px; }
+  .portal-account { gap:3px; }
+  .portal-current strong { font-size:13px; }
+}
 @media (pointer: coarse) {
   .portal-bar .secondary-button, .portal-bar .portal-logout { min-width: 44px; min-height: 44px; }
 }

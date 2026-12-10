@@ -156,6 +156,7 @@ export default function ProjectArchive({
   const [attempt, retryBrowse] = useState(0);
   const nameInput = useRef<HTMLInputElement>(null);
   const focusName = useRef(false);
+  const [downloading, setDownloading] = useState(false);
   const [panel, setPanel] = useState<'rules' | 'exclude' | 'options' | 'preview' | null>(null);
   const [section, setSection] = useState<'projects' | 'settings'>('projects');
   const [presetId, setPresetId] = useState('');
@@ -854,17 +855,21 @@ export default function ProjectArchive({
           create={create}
           download={download}
           admin={admin}
-          busy={busy}
+          busy={busy || downloading}
           selectedId={resultId}
           select={setResultId}
           expanded={resultsOpen || !create}
           toggle={() => setResultsOpen(!resultsOpen)}
-          action={(type, id, name) =>
-            void act(async () => {
+          action={(type, id, name) => {
+            if (type === 'download') {
+              setDownloading(true); setNotice('');
+              void request<string>(type, { id, name }).then(setNotice, error => setError(error.message))
+                .finally(() => setDownloading(false));
+            } else void act(async () => {
               await request(type, { id, name });
               await refresh();
-            })
-          }
+            });
+          }}
         />
       )}
       {authorizationPath !== undefined && admin && state && (
@@ -916,11 +921,12 @@ export default function ProjectArchive({
           active={active}
           closeLabel={'关闭' + panelTitles[panel]}
           close={close}
+          busy={panel === 'preview' && busy}
           className="ar-modal"
           icon={panel === 'preview' ? <Eye /> : <SlidersHorizontal />}
           footer={
             <footer>
-              <button onClick={close}>{panel === 'options' || panel === 'exclude' ? '完成' : '关闭'}</button>
+              <button onClick={close} disabled={panel === 'preview' && busy}>{panel === 'options' || panel === 'exclude' ? '完成' : '关闭'}</button>
               {(panel === 'preview' || panel === 'options') && (
                 <button
                   className="ar-primary"

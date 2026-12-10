@@ -325,7 +325,7 @@ function fromOpenApi(root: Node): { project: ApiProject; warnings: string[] } {
             : typeof sample === "string"
               ? sample
               : json(sample);
-        endpoint.parameters.push({
+        if (!endpoint.parameters.some(row => row.location === "header" && row.name.toLowerCase() === "content-type")) endpoint.parameters.push({
           id: uid(),
           name: "Content-Type",
           location: "header",
@@ -674,7 +674,7 @@ export function exportOpenApi(project: ApiProject): string {
       : {}),
   });
   for (const [key, raw] of rawExamples)
-    output = output.replace(JSON.stringify(key), raw);
+    output = output.replace(JSON.stringify(key), () => raw);
   return output;
 }
 export const exportApiProject = (project: ApiProject) =>

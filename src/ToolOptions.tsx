@@ -7,8 +7,18 @@ import { ShieldCheck } from 'lucide-react';
 import type { Options, ToolId } from './tools';
 
 type Field = { key: string; label: string; entries?: [string, string][]; min?: number; max?: number; placeholder?: string; secret?: boolean };
+const analysisOptionLabels: Record<string, string> = {
+  aggregate: '汇总方式', sort: '排序或分组', mode: '视图', format: '输出格式',
+  cache: '缓存范围', context: '请求场景',
+  source: '源方言', targetDialect: '目标方言', separator: '分隔方式', view: '结果视图',
+  pii: '个人信息扫描', from: '源坐标系', to: '目标坐标系', order: '坐标顺序',
+  preset: '预设', credentials: '携带凭据', algorithm: '算法', digits: '动态口令位数',
+  dialect: '数据库方言', outputMode: '结果类型', outputPart: '输出内容',
+};
 const fields: Partial<Record<ToolId, Field[]>> = {
-  ...mapAnalysis(s => Object.entries(s.labels).map(([key, value]) => typeof value === 'string' ? { key, label: value } : { key, label: ({aggregate:'汇总方式',sort:'排序或分组',mode:'视图',format:'输出格式',cache:'缓存范围',context:'请求场景'} as Record<string,string>)[key] ?? key, entries: value })),
+  ...mapAnalysis(s => Object.entries(s.labels).map(([key, value]) => typeof value === 'string'
+    ? { key, label: value }
+    : { key, label: s.id === 'log-analyze' && key === 'format' ? '输入日志格式' : analysisOptionLabels[key] ?? key, entries: value })),
   'json-schema': [{ key: 'mode', label: '处理方式', entries: [['infer', '推断 Schema'], ['validate', '校验样本']] }],
   'json-lines': [{ key: 'mode', label: '转换方向', entries: [['array', '记录 → 数组'], ['lines', '数组 → 记录']] }, { key: 'blank', label: '空行', entries: [['skip', '跳过'], ['error', '报错']] }],
   'markdown-table': [{ key: 'mode', label: '转换方向', entries: [['markdown', '转 Markdown'], ['delimited', '转 CSV / TSV']] }, { key: 'delimiter', label: '分隔符', entries: [['comma', 'CSV'], ['tab', 'TSV']] }],

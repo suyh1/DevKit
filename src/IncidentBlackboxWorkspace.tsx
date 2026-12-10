@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BookOpen, Camera, Download, MessageSquarePlus, RefreshCw, Save, ShieldAlert, Trash2 } from 'lucide-react';
-import { useConfirmation } from './Confirmation';
+import { useBeforeUnload, useConfirmation } from './Confirmation';
 import { useDirectoryDetail } from './useDirectoryDetail';
 import SegmentedControl from './SegmentedControl';
 import { MotionButton } from './Motion';
-import { Modal } from './project-components';
+import { Modal, ModalCancel } from './project-components';
 import Skeleton from './Skeleton';
 import { saveText } from './files';
 import { opsRequest } from './ops-api';
@@ -12,7 +12,7 @@ import './ops-workspaces.css';
 
 type SnapshotMeta = {
   id: string; title: string; severity: 'P1' | 'P2' | 'P3' | 'info'; project: string;
-  capturedAt: string; capturedBy: string; eventCount: number; serviceCount: number; monitorCount: number; portCount: number;
+  capturedAt: string; capturedBy: string; eventCount?: number; serviceCount: number; monitorCount: number; portCount: number;
 };
 type TimelineEvent = { id: string; at: string; alignedAt: string; shiftMs: number; source: string; level: string; message: string };
 type SnapshotDetail = {
@@ -37,6 +37,8 @@ export default function IncidentBlackboxWorkspace({ active, canEdit = true, canC
   active: boolean; canEdit?: boolean; canCapture?: boolean;
 }) {
   const [items, setItems] = useState<SnapshotMeta[]>([]);
+  const [listQuery, setListQuery] = useState('');
+  const filtered = items.filter(item => (`${item.title} ${item.project} ${item.severity}`).toLowerCase().includes(listQuery.trim().toLowerCase()));
   const [selectedId, setSelectedId] = useState('');
   const [detail, setDetail] = useState<SnapshotDetail | null>(null);
   const [subTab, setSubTab] = useState<'timeline' | 'runtime' | 'logs'>('timeline');
@@ -50,6 +52,11 @@ export default function IncidentBlackboxWorkspace({ active, canEdit = true, canC
   const [notice, setNotice] = useState('');
   const directory = useDirectoryDetail('快照列表');
   const confirm = useConfirmation();
+  const dirty = !!detail && (rootCauseDraft !== (detail.rootCause ?? '') || !!noteText.trim());
+  useBeforeUnload(canEdit && dirty);
+  const allowSwitch = () => !dirty || confirm({
+    title: '放弃当前故障记录草稿？', detail: '当前快照有未保存的根因或批注。', confirm: '放弃并继续', cancel: '返回编辑',
+  });
 
   const loadList = useCallback(async () => {
     setLoading(true);
@@ -65,7 +72,8 @@ export default function IncidentBlackboxWorkspace({ active, canEdit = true, canC
   useEffect(() => { if (active) void loadList(); }, [active, loadList]);
 
   useEffect(() => {
-    if (!selectedId) { setDetail(null); return; }
+    setNoteText(''); setRootCauseDraft(''); setDetail(null);
+    if (!selectedId) return;
     let mounted = true;
     void opsRequest<{ snapshot: SnapshotDetail }>('incident-blackbox', 'detail', { id: selectedId })
       .then((res) => { if (mounted) { setDetail(res.snapshot); setRootCauseDraft(res.snapshot.rootCause || ''); } })
@@ -114,10 +122,10 @@ export default function IncidentBlackboxWorkspace({ active, canEdit = true, canC
 
   async function adjustOffset(source: string, shiftMs: number) {
     if (!detail) return;
-    const nextOffsets = { ...detail.clockOffsets, [source]: shiftMs };
+    const id = detail.id;
     try {
-      const res = await opsRequest<{ snapshot: SnapshotDetail; items: SnapshotMeta[] }>('incident-blackbox', 'update-meta', { id: detail.id, clockOffsets: nextOffsets });
-      setDetail(res.snapshot);
+      const res = await opsRequest<{ snapshot: SnapshotDetail }>('incident-blackbox', 'update-meta', { id, clockOffsets: { [source]: shiftMs } });
+      setDetail(current => current?.id === id ? res.snapshot : current);
     } catch (e) { setError((e as Error).message); }
   }
 
@@ -125,9 +133,8 @@ export default function IncidentBlackboxWorkspace({ active, canEdit = true, canC
     if (!detail) return;
     setBusy(true); setError('');
     try {
-      const res = await opsRequest<{ text: string; filename: string }>('incident-blackbox', action, { id: detail.id });
-      await saveText(res.text, res.filename);
-      setNotice(`已导出 ${res.filename}`);
+      const res = await opsRequest<{ text: string; filename: string }>('incident-blackbox', action, { id: detail.id, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+      setNotice(await saveText(res.text, res.filename));
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
@@ -136,8 +143,8 @@ export default function IncidentBlackboxWorkspace({ active, canEdit = true, canC
     if (!detail) return;
     setBusy(true); setError(''); setNotice('');
     try {
-      await opsRequest('incident-blackbox', 'save-to-knowledge', { id: detail.id });
-      setNotice('复盘报告已一键沉淀到「团队知识库」。');
+      const result = await opsRequest<{ title: string; folder: string }>('incident-blackbox', 'save-to-knowledge', { id: detail.id, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+      setNotice(`已写入团队知识库 → ${result.folder} → ${result.title}`);
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
@@ -168,7 +175,10 @@ export default function IncidentBlackboxWorkspace({ active, canEdit = true, canC
         <div className="ops-header-actions">
           <button className="secondary-button" onClick={() => void loadList()} disabled={busy}><RefreshCw size={14} />刷新</button>
           {canCapture && (
-            <MotionButton className="run-button" onClick={() => setCapturing({ title: `故障现场 ${new Date().toLocaleTimeString('zh-CN', { hour12: false })}`, severity: 'P2', project: '' })}>
+            <MotionButton className="run-button" onClick={async () => {
+              if (!await allowSwitch()) return;
+              setCapturing({ title: `故障现场 ${new Date().toLocaleString('zh-CN', { hour12: false })}`, severity: 'P2', project: '' });
+            }}>
               <Camera size={14} />一键抓取现场快照
             </MotionButton>
           )}
@@ -180,15 +190,20 @@ export default function IncidentBlackboxWorkspace({ active, canEdit = true, canC
 
       <div className="ops-split" {...directory.split}>
         <aside className="ops-card">
-          {loading ? <Skeleton kind="list" label="读取故障快照列表" /> : items.length ? (
+          <label className="ops-field">筛选故障快照<input value={listQuery} onChange={event => setListQuery(event.target.value)} /></label>
+          {loading ? <Skeleton kind="list" label="读取故障快照列表" /> : filtered.length ? (
             <div className="ops-list">
-              {items.map((item) => (
-                <button key={item.id} className="ops-list-item" aria-current={item.id === selectedId} onClick={(e) => { directory.open(e.currentTarget); setSelectedId(item.id); }}>
+              {filtered.map((item) => (
+                <button key={item.id} className="ops-list-item" aria-current={item.id === selectedId} onClick={async (event) => {
+                  const button = event.currentTarget;
+                  if (item.id !== selectedId && !await allowSwitch()) return;
+                  directory.open(button); setSelectedId(item.id);
+                }}>
                   <div className="ops-list-item-head">
                     <strong>{item.title}</strong>
                     <span className="ops-badge" data-tone={item.severity === 'P1' ? 'danger' : item.severity === 'P2' ? 'warn' : 'accent'}>{item.severity}</span>
                   </div>
-                  <small>{new Date(item.capturedAt).toLocaleString('zh-CN', { hour12: false })} · {item.eventCount} 事件 · {item.portCount} 端口</small>
+                  <small>{new Date(item.capturedAt).toLocaleString('zh-CN', { hour12: false })}{item.eventCount !== undefined && ` · ${item.eventCount} 事件`} · {item.portCount} 端口</small>
                 </button>
               ))}
             </div>
@@ -234,7 +249,14 @@ export default function IncidentBlackboxWorkspace({ active, canEdit = true, canC
                       <div className="ops-form-grid" style={{ marginTop: 8 }}>
                         {timelineSources.map((src) => (
                           <label key={src} className="ops-field">{src} 偏移 (ms)
-                            <input type="number" step="100" value={detail.clockOffsets[src] || 0} onChange={(e) => void adjustOffset(src, Number(e.target.value) || 0)} />
+                            <input key={detail.id} type="number" step="1" min={-86400000} max={86400000} defaultValue={detail.clockOffsets[src] || 0} onBlur={e => {
+                              if (!e.currentTarget.validity.valid) {
+                                setError('时钟偏移须为 ±86,400,000 毫秒以内的整数。');
+                                return;
+                              }
+                              const value = e.currentTarget.valueAsNumber || 0;
+                              if (value !== (detail.clockOffsets[src] || 0)) void adjustOffset(src, value);
+                            }} />
                           </label>
                         ))}
                       </div>
@@ -300,8 +322,8 @@ export default function IncidentBlackboxWorkspace({ active, canEdit = true, canC
       </div>
 
       {capturing && (
-        <Modal title="抓取故障现场黑匣子快照" closeLabel="关闭" close={() => setCapturing(null)}
-          footer={<footer><button className="secondary-button" onClick={() => setCapturing(null)}>取消</button><MotionButton className="run-button" busy={busy} onClick={() => void runCapture()}>立即采集现场</MotionButton></footer>}>
+        <Modal title="抓取故障现场黑匣子快照" closeLabel="关闭" close={() => setCapturing(null)} draft={capturing} busy={busy} feedback={error}
+          footer={<footer><ModalCancel>取消</ModalCancel><MotionButton className="run-button" busy={busy} onClick={() => void runCapture()}>立即采集现场</MotionButton></footer>}>
           <div className="ops-form-grid">
             <label className="ops-field full">故障标题<input value={capturing.title} onChange={(e) => setCapturing({ ...capturing, title: e.target.value })} /></label>
             <label className="ops-field">严重级别

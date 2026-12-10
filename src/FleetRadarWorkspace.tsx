@@ -3,9 +3,10 @@ import { Download, Plus, Radar, RefreshCw, ScanSearch, Trash2, Upload } from 'lu
 import { useConfirmation } from './Confirmation';
 import { useDirectoryDetail } from './useDirectoryDetail';
 import { MotionButton } from './Motion';
-import { Modal } from './project-components';
+import { Modal, ModalCancel } from './project-components';
 import Skeleton from './Skeleton';
 import { saveText } from './files';
+import { csv } from './analysis/tabular';
 import { opsRequest } from './ops-api';
 import './ops-workspaces.css';
 
@@ -112,9 +113,8 @@ export default function FleetRadarWorkspace({ active, canEdit = true, canScan = 
   async function exportBaseline() {
     setBusy(true); setError('');
     try {
-      const res = await opsRequest<{ text: string; filename: string }>('fleet-radar', 'export-baseline', { id: selectedProfileId });
-      await saveText(res.text, res.filename);
-      setNotice(`已导出本机基线指纹 ${res.filename}，可拷贝至离线环境横向对比。`);
+      const res = await opsRequest<{ text: string; filename: string }>('fleet-radar', 'export-baseline', { id: selectedProfileId, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+      setNotice(await saveText(res.text, res.filename));
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
@@ -123,14 +123,28 @@ export default function FleetRadarWorkspace({ active, canEdit = true, canScan = 
     if (!activeScanId) return;
     setBusy(true); setError('');
     try {
-      const res = await opsRequest<{ text: string; filename: string }>('fleet-radar', 'export-report', { id: activeScanId });
-      await saveText(res.text, res.filename);
-      setNotice(`已导出巡检报告 ${res.filename}`);
+      const res = await opsRequest<{ text: string; filename: string }>('fleet-radar', 'export-report', { id: activeScanId, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+      setNotice(await saveText(res.text, res.filename));
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
 
+  async function exportCsv(scan: RadarScan) {
+    const safeCell = (value: unknown) => {
+      const text = String(value ?? '');
+      return /^\s*[=+\-@]/.test(text) && !/^[+-]?\d+(?:\.\d+)?(?:\s?ms)?$/.test(text) ? "'" + text : text;
+    };
+    const rows = [
+      ['检查维度', '分类', '状态', ...scan.hosts.map(host => host.name)],
+      ...scan.matrix.rows.map(row => [row.label, row.category, statusLabel[row.status]?.text ?? '需检查', ...scan.hosts.map(host => row.values[host.id] ?? '')]),
+    ];
+    try { setNotice(await saveText(csv(rows.map(row => row.map(safeCell))), `环境巡检-${new Date(scan.scannedAt).toLocaleDateString('sv-SE')}.csv`)); }
+    catch (failure) { setError((failure as Error).message); }
+  }
+
   const currentProfile = profiles.find((p) => p.id === selectedProfileId);
+  const [listQuery, setListQuery] = useState('');
+  const filtered = profiles.filter(p => (p.name).toLowerCase().includes(listQuery.trim().toLowerCase()));
   const currentScan = scans.find((s) => s.id === activeScanId) || scans[0];
   const visibleRows = currentScan ? currentScan.matrix.rows.filter((r) => !onlyDrift || r.status !== 'match') : [];
 
@@ -161,9 +175,10 @@ export default function FleetRadarWorkspace({ active, canEdit = true, canScan = 
 
       <div className="ops-split" {...directory.split}>
         <aside className="ops-card">
-          {loading ? <Skeleton kind="list" label="读取巡检方案" /> : profiles.length ? (
+          <label className="ops-field">筛选巡检方案<input value={listQuery} onChange={event => setListQuery(event.target.value)} /></label>
+          {loading ? <Skeleton kind="list" label="读取巡检方案" /> : filtered.length ? (
             <div className="ops-list">
-              {profiles.map((p) => (
+              {filtered.map((p) => (
                 <button key={p.id} className="ops-list-item" aria-current={p.id === selectedProfileId} onClick={(e) => { directory.open(e.currentTarget); setSelectedProfileId(p.id); }}>
                   <div className="ops-list-item-head">
                     <strong>{p.name}</strong>
@@ -208,7 +223,10 @@ export default function FleetRadarWorkspace({ active, canEdit = true, canScan = 
                   </select>
                   <label className="ops-check-row"><input type="checkbox" className="form-check" checked={onlyDrift} onChange={(e) => setOnlyDrift(e.target.checked)} /><span>仅显示漂移/告警项 ({currentScan.matrix.driftCount})</span></label>
                 </div>
-                <button className="secondary-button" disabled={busy} onClick={() => void exportReport()}><Download size={13} />导出验收报告 MD</button>
+                <div className="ops-row-actions">
+                  <button className="secondary-button" disabled={busy} onClick={() => void exportReport()}><Download size={13} />导出验收报告 MD</button>
+                  <button className="secondary-button" disabled={busy} onClick={() => void exportCsv(currentScan)}><Download size={13} />导出完整矩阵 CSV</button>
+                </div>
               </div>
 
               <div className="ops-table-wrap">
@@ -221,6 +239,7 @@ export default function FleetRadarWorkspace({ active, canEdit = true, canScan = 
                         <th key={h.id}>
                           {h.name}{h.id === currentScan.matrix.referenceId ? ' (基准)' : ''}
                           <div><small style={{ color: 'var(--muted)' }}>{h.address}</small></div>
+                          {!h.reachable && <details><summary>不可达</summary><small>{h.error || '目标主机未返回状态'}</small></details>}
                         </th>
                       ))}
                     </tr>
@@ -247,8 +266,8 @@ export default function FleetRadarWorkspace({ active, canEdit = true, canScan = 
       </div>
 
       {editing && (
-        <Modal title={editing.id ? '编辑环境漂移巡检方案' : '新建巡检方案'} closeLabel="关闭" close={() => setEditing(null)} wide
-          footer={<footer><button className="secondary-button" onClick={() => setEditing(null)}>取消</button><MotionButton className="run-button" busy={busy} onClick={() => void saveProfile()}>保存方案</MotionButton></footer>}>
+        <Modal title={editing.id ? '编辑环境漂移巡检方案' : '新建巡检方案'} closeLabel="关闭" close={() => setEditing(null)} draft={editing} busy={busy} feedback={error} wide
+          footer={<footer><ModalCancel>取消</ModalCancel><MotionButton className="run-button" busy={busy} onClick={() => void saveProfile()}>保存方案</MotionButton></footer>}>
           <div className="ops-form-grid">
             <label className="ops-field full">方案名称<input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="例如：测试机 vs 麒麟 ARM64 交付验收" /></label>
             <div className="ops-field full">
@@ -265,6 +284,9 @@ export default function FleetRadarWorkspace({ active, canEdit = true, canScan = 
                 ))}
               </div>
             </div>
+            <label className="ops-field full">基准主机<select value={editing.hostIds.includes(editing.referenceHostId) ? editing.referenceHostId : editing.hostIds[0]} onChange={event => setEditing({ ...editing, referenceHostId: event.target.value })}>
+              {availableHosts.filter(host => editing.hostIds.includes(host.id)).map(host => <option key={host.id} value={host.id}>{host.name}</option>)}
+            </select></label>
             <label className="ops-field full">关注环境变量键（逗号分隔，只计算哈希指纹，绝不保存明文）
               <input value={editing.envKeysText} onChange={(e) => setEditing({ ...editing, envKeysText: e.target.value })} placeholder="NODE_ENV, JAVA_HOME, SPRING_PROFILES_ACTIVE" />
             </label>
@@ -276,13 +298,21 @@ export default function FleetRadarWorkspace({ active, canEdit = true, canScan = 
       )}
 
       {showImport && (
-        <Modal title="导入离线主机基线 JSON 横向对比" closeLabel="关闭" close={() => setShowImport(false)} wide
-          footer={<footer><button className="secondary-button" onClick={() => setShowImport(false)}>取消</button><MotionButton className="run-button" busy={busy} disabled={!importBaselineText.trim()} onClick={() => {
+        <Modal title="导入离线主机基线 JSON 横向对比" closeLabel="关闭" close={() => setShowImport(false)} draft={importBaselineText} busy={busy} feedback={error} wide
+          footer={<footer><ModalCancel>取消</ModalCancel><MotionButton className="run-button" busy={busy} disabled={!importBaselineText.trim()} onClick={() => {
             try { void runScan(JSON.parse(importBaselineText)); }
             catch { setError('导入内容不是有效的基线 JSON 文件。'); }
           }}>开始离线对比</MotionButton></footer>}>
           <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>在目标离线机器上点击「导出本机基线」获得 JSON 后，粘贴到下方即可与本机直接生成漂移矩阵。</p>
-          <textarea rows={10} placeholder='粘贴 devkit-baseline-*.json 内容…' value={importBaselineText} onChange={(e) => setImportBaselineText(e.target.value)} />
+          <label className="ops-field">选择基线 JSON 文件<input type="file" accept=".json,application/json" onChange={async event => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (!file) return;
+            if (file.size > 2 * 1024 * 1024) { setError('基线文件不得超过 2 MiB。'); return; }
+            try { setImportBaselineText(await file.text()); setError(''); }
+            catch { setError('无法读取选择的基线文件。'); }
+          }} /></label>
+          <textarea rows={10} placeholder='也可粘贴基线 JSON 内容…' value={importBaselineText} onChange={(e) => setImportBaselineText(e.target.value)} />
         </Modal>
       )}
     </section>

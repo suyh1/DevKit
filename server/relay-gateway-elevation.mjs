@@ -27,7 +27,14 @@ $out=[IO.File]::Open($paths[1],'Open','Write','ReadWrite')
 try { $b=[Text.Encoding]::UTF8.GetBytes(($reply | ConvertTo-Json -Compress)); $out.Write($b,0,$b.Length) } finally { $out.Dispose() }
 '@
   $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($child.Replace('PATHS',$paths)))
-  $p=Start-Process (Join-Path $PSHOME 'powershell.exe') -Verb RunAs -ArgumentList ('-NoProfile -NonInteractive -EncodedCommand '+$encoded) -WindowStyle Hidden -Wait -PassThru
+  try {
+    $p=Start-Process (Join-Path $PSHOME 'powershell.exe') -Verb RunAs -ArgumentList ('-NoProfile -NonInteractive -EncodedCommand '+$encoded) -WindowStyle Hidden -Wait -PassThru
+  } catch {
+    if ($_.Exception.NativeErrorCode -eq 1223 -or $_.Exception.InnerException.NativeErrorCode -eq 1223) {
+      throw '__DEVKIT_ELEVATION_CANCELLED__'
+    }
+    throw
+  }
   if ($p.ExitCode -ne 0) { throw '系统未能执行已授权的网络配置' }
   $reader=[IO.StreamReader]::new($outputFile,[Text.Encoding]::UTF8)
   $reply=ConvertFrom-Json ($reader.ReadToEnd())

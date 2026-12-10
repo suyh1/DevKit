@@ -29,6 +29,10 @@ export async function git(
 ) {
   const binary = await gitExecutable(),
     env = { ...process.env };
+  if (network && !env.GIT_SSH_COMMAND && !env.GIT_SSH &&
+      !await git(cwd, ['config', '--get', 'core.sshCommand'], { allowOne: true })) {
+    env.GIT_SSH_COMMAND = 'ssh -o BatchMode=yes';
+  }
   for (const key of [
     'GIT_DIR',
     'GIT_WORK_TREE',

@@ -6,7 +6,7 @@ export function timestampDate(input: string, unit?: string) {
     if (!Number.isSafeInteger(value)) throw new Error('时间戳超出安全整数范围。');
     date = new Date(value * (unit === 'ms' ? 1 : 1000));
   } else {
-    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/.test(text)) throw new Error('请输入整数时间戳，或带时区的 ISO 日期，例如 2025-01-01T08:00:00+08:00。');
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/.test(text)) throw new Error('请输入整数时间戳，或带时区的 ISO 日期，例如 2025-01-01T08:00:00+08:00。');
     const [year, month, day] = text.slice(0, 10).split('-').map(Number);
     const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
     const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
