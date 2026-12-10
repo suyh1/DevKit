@@ -6,6 +6,12 @@ import path from 'node:path';
 import { extractFile } from '@electron/asar';
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+export async function verifyReleaseReadmes(root, directory) {
+  for (const name of ['README.md', 'README.zh-CN.md', 'app-icon.svg', 'docs/assets/download-en.svg', 'docs/assets/download-zh-CN.svg']) {
+    const [source, packaged] = await Promise.all([root, directory].map(base => readFile(path.join(base, name), 'utf8')));
+    if (source.replaceAll('\r\n', '\n') !== packaged.replaceAll('\r\n', '\n')) throw new Error(`Stale release documentation: ${name}`);
+  }
+}
 export function releaseTargets(version) {
   return [
     { platform: 'win32', arch: 'x64', format: 'nsis', folder: 'windows-x64', name: `DevKit_${version}_x64-setup.exe` },

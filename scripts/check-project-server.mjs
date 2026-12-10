@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import net from "node:net";
 import assert from "node:assert/strict";
 import { root } from "./desktop-files.mjs";
-import { sha256 } from "./release-integrity.mjs";
+import { sha256, verifyReleaseReadmes } from "./release-integrity.mjs";
 import { sshNodeRuntimes } from '../server/ssh-node-runtimes.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -49,6 +49,7 @@ with zipfile.ZipFile(sys.argv[1]) as z:
     ],
     { windowsHide: true },
   );
+  await verifyReleaseReadmes(root, installation);
   assert.equal(typeof (await import(pathToFileURL(path.join(installation, 'node_modules/ssh2/lib/index.js')).href)).default.Client, 'function');
   assert.equal(typeof (await import(pathToFileURL(path.join(installation, 'node_modules/yazl/index.js')).href)).default.ZipFile, 'function');
   assert.equal(typeof (await import(pathToFileURL(path.join(installation, 'server/project-archive.mjs')).href)).createProjectArchive, 'function');

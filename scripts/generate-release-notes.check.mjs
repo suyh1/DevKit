@@ -78,3 +78,20 @@ test('missing, empty and English-only release descriptions stop publication', t 
     });
   }
 });
+
+test('new releases publish both language sections and reject missing translations', t => {
+  const { git, commit, notes, writeNotes } = fixture(t);
+  commit('Previous release');
+  git('tag', '3.3.3');
+  const english = '## English\n\n- Compare two archives by dropping both files.';
+  const chinese = '## 简体中文\n\n- 拖入两个压缩包即可对比。';
+  const content = `${english}\n\n${chinese}`;
+  for (const [index, body] of [english, chinese, english + '\n\n## 简体中文', '## English\n\n' + chinese, content].entries()) {
+    const version = `3.4.${index}`;
+    writeNotes(version, body);
+    commit('Document archive comparison / 说明压缩包对比');
+    git('tag', version);
+    if (body !== content) assert.throws(() => notes(version, []), /需要依次/);
+    else assert.equal(notes(version, ['3.3.3']), `${content}\n\n[Full changelog / 查看完整变更 3.3.3...${version}](https://github.com/${repository}/compare/3.3.3...${version})\n`);
+  }
+});

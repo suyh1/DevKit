@@ -24,7 +24,15 @@ const previousTag = git('tag', '--merged', `${ref(tag)}^{commit}`).trim().split(
 
 const notesPath = `docs/releases/${version(tag)}.md`;
 const notes = git('show', `${ref(tag)}:${notesPath}`).trim();
-if (!notes.split(/\r?\n/).some(line => !/^\s*#/.test(line) && /\p{Script=Han}/u.test(line))) {
+const bilingual = compareVersions(tag, '3.3.3') > 0; // Last release published with Chinese-only notes.
+const prose = section => section.split(/\r?\n/).filter(line => !/^\s*#/.test(line)).join('\n');
+if (bilingual) {
+  const sections = notes.split(/^## (English|简体中文)[ \t]*\r?$/m);
+  if (sections.length !== 5 || sections[1] !== 'English' || sections[3] !== '简体中文' ||
+      !/\b[A-Za-z]+(?:[ -]+[A-Za-z]+)+\b/.test(prose(sections[2])) || !/\p{Script=Han}/u.test(prose(sections[4]))) {
+    throw new Error(`${notesPath} 需要依次在 ## English 和 ## 简体中文 下提供相应语言的更新正文。`);
+  }
+} else if (!/\p{Script=Han}/u.test(prose(notes))) {
   throw new Error(`${notesPath} 需要用中文介绍本版本的用户可见变化。`);
 }
 
@@ -32,11 +40,11 @@ const { GITHUB_SERVER_URL, GITHUB_REPOSITORY } = process.env;
 const repository = GITHUB_SERVER_URL && GITHUB_REPOSITORY
   ? `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}`
   : '';
-const lines = ['## 本次更新', '', notes];
+const lines = bilingual ? [notes] : ['## 本次更新', '', notes];
 if (previousTag) {
   const comparison = `${previousTag}...${tag}`;
   lines.push('', repository
-    ? `[查看完整变更 ${comparison}](${repository}/compare/${comparison})`
-    : `版本范围 \`${comparison}\``);
+    ? `[${bilingual ? 'Full changelog / ' : ''}查看完整变更 ${comparison}](${repository}/compare/${comparison})`
+    : `${bilingual ? 'Version range / ' : ''}版本范围 \`${comparison}\``);
 }
 process.stdout.write(`${lines.join('\n')}\n`);

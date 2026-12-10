@@ -1,7 +1,13 @@
-<!-- README.md 自动生成；维护源为 docs/README.template.md。工具清单来自源码注册表，版本和产物名称来自 package.json / releaseTargets。
+<!-- README.zh-CN.md 自动生成；维护源为 docs/README.template.md。工具清单来自源码注册表，版本和产物名称来自 package.json / releaseTargets。
      变更工作台、项目中心、部署或数据行为时，同步修改本模板及对应专题文档，然后运行 npm run docs:update。
-     不要直接编辑根目录 README.md；每次打包都会重新生成。 -->
-# DevKit · 开发者工具箱
+     不要直接编辑根目录 README.zh-CN.md；每次打包都会重新生成。 -->
+<p align="center"><img src="app-icon.svg" alt="DevKit" width="128" height="128"></p>
+<h1 align="center">DevKit</h1>
+<p align="center">在同一个桌面工作台使用离线开发工具、调试 API，与局域网内的同事共享项目。</p>
+<p align="center"><a href="README.md" lang="en">English</a> · <strong>简体中文</strong></p>
+<p align="center"><kbd>Windows x64</kbd> <kbd>Linux amd64 / ARM64</kbd> <kbd>macOS Apple Silicon</kbd></p>
+<p align="center"><a href="https://github.com/suyh1/DevKit/releases/latest"><img src="docs/assets/download-zh-CN.svg" alt="下载 DevKit" width="214" height="48"></a></p>
+<p align="center"><a href="https://github.com/suyh1/DevKit/releases">v{{VERSION}} · 发布说明</a></p>
 
 作者 **{{PROJECT_AUTHOR}}** · 联系方式 [{{PROJECT_EMAIL}}](mailto:{{PROJECT_EMAIL}}) · [{{PROJECT_LICENSE}} 许可证](LICENSE)
 
@@ -311,7 +317,7 @@ DEVKIT_PROJECT_PASSWORD='替换为独立访问口令' DEVKIT_SHARE_PROJECTS=true
 
 正式发行统一由 GitHub Actions 构建、校验和发布。提交并推送 `main` 上的版本更新后，推送与 `package.json` 版本一致的附注标签（例如 `1.23.0`）。[GitHub Actions](https://github.com/suyh1/DevKit/actions/workflows/build.yml)
 
-每次升版时，在 `docs/releases/<版本号>.md` 用中文写明使用者能看到的变化和新功能的入口，与版本号一起提交。推送标签前可用 `node scripts/generate-release-notes.mjs <标签>` 预览。GitHub Actions 从标签对应的提交读取这份说明，缺少文件或中文正文时会停止发布。Release 末尾附有与上一已发布正式版的完整变更对比链接。
+每次提交的标题均使用英文和简体中文，有正文时也提供双语说明。升版时，在 `docs/releases/<版本号>.md` 的 `## English` 和 `## 简体中文` 两节中写明相同的用户可见变化和功能入口，与版本号一起提交。创建本地标签后、推送前可用 `node scripts/generate-release-notes.mjs <标签>` 预览。GitHub Actions 从标签对应的提交读取这份说明，新版本缺少文件或任一语言正文时会停止发布。Release 末尾附有与上一已发布正式版的完整变更对比链接。
 
 正式发行目标为 **5 分钟以内**，从版本标签触发 Actions 开始计时，直到 GitHub Release 的安装包可下载。排查耗时时可在 Actions 查看各阶段记录。
 
@@ -354,7 +360,7 @@ npm run verify:release
 
 ### README 自动维护
 
-**每次打包都会先根据当前功能生成根目录 README.md，失败时停止打包。** Windows、Linux、麒麟别名、解压版、合集（含 `--collect-only`）及独立服务 ZIP 均覆盖；直接运行打包脚本同样生效。安装包、输出目录、解压版、发行合集和独立服务 ZIP 会附带当前 README 及其链接的专题文档。
+**每次打包都会先根据当前功能生成根目录的英文 `README.md` 和简体中文 `README.zh-CN.md`，失败时停止打包。** Windows、Linux、麒麟别名、解压版、合集（含 `--collect-only`）及独立服务 ZIP 均覆盖；直接运行打包脚本同样生效。安装包、输出目录、解压版、发行合集和独立服务 ZIP 会附带两种语言的 README 及其链接的专题文档。
 
 ```sh
 npm run docs:update   # 手动同步 README
@@ -367,7 +373,7 @@ npm run test:docs     # 验证自动更新逻辑
 - `src/tools.ts` 及其引用的工具模块：自动读取实际工具名称和功能说明，新增、删除、重命名或修改说明均同步到清单。
 - `src/catalog.ts`：自动读取分类和工具顺序；工具遗漏、重复或引用失效会阻止生成。
 - `package.json`、`scripts/release-integrity.mjs`、`src/workbench.ts`：自动读取版本、Electron 版本、发行文件名、打包命令和任务数量限制。
-- `docs/README.template.md`：维护工作台、项目中心、部署和使用边界等说明。相关功能改变时同步修改模板及专题文档，再生成 README。
+- `docs/README.en.template.md`、`docs/README.template.md` 和 `scripts/readme-en.json`：分别维护英文首页、中文详版和按注册表标识匹配的英文目录。两份模板共同维护工作台、项目中心、部署和使用边界等说明。相关功能改变时同步修改模板及专题文档，再生成 README。
 
 生成不依赖在线 AI 或网络；内容相同不会重复写入，也不写入构建时间。请修改上述来源，避免直接编辑会被重新生成的根目录 README。
 
@@ -408,7 +414,7 @@ python scripts/test-deb-packaging.py
 | `electron/`、`src/files.ts` | 桌面入口、来源策略及文件保存桥接 |
 | `scripts/package-*.mjs`、`scripts/make-deb.py` | 桌面、合集与服务打包 |
 | `scripts/release-integrity.mjs`、`scripts/verify-release.mjs` | 构建内容和发行包一致性校验 |
-| `scripts/update-readme.mjs`、`docs/README.template.md` | 功能文档生成与维护源 |
+| `scripts/update-readme.mjs`、`docs/README*.template.md`、`scripts/readme-en.json` | 功能文档生成与维护源 |
 | `docs/` | 类型转换、开发工具、项目中心和麒麟部署专题说明 |
 
 共享及全局交互的审查范围、修复与验证见 [交互一致性审查记录](docs/interaction-audit.md)。

@@ -10,9 +10,10 @@ import { root } from './desktop-files.mjs';
 
 const manifest = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 const template = await readFile(path.join(root, 'docs/README.template.md'), 'utf8');
+const englishTemplate = await readFile(path.join(root, 'docs/README.en.template.md'), 'utf8');
 const execute = promisify(execFile);
-const tool = (id, name, description = '本地转换') => ({ id, name, description });
-const category = ids => [{ name: '测试分类', description: '测试用途', ids }];
+const tool = (id, name, description = '本地转换') => ({ id, name, english: `Tool ${id}`, description });
+const category = ids => [{ key: 'test', name: '测试分类', description: '测试用途', ids }];
 
 async function fixture(run, projectLocal = false) {
   const parent = projectLocal ? path.join(root, 'artifacts') : tmpdir();
@@ -20,9 +21,17 @@ async function fixture(run, projectLocal = false) {
   const directory = await mkdtemp(path.join(parent, 'devkit-readme-'));
   try {
     await mkdir(path.join(directory, 'src'));
+    await mkdir(path.join(directory, 'scripts'));
+    await writeFile(path.join(directory, 'scripts/readme-en.json'), JSON.stringify({
+      categories: { test: 'Test category' }, tools: { one: 'First task', two: 'Second task', three: 'Third task' },
+      modules: { nginx: 'Manage Nginx' },
+    }));
+    await cp(path.join(root, 'app-icon.svg'), path.join(directory, 'app-icon.svg'));
     await mkdir(path.join(directory, 'docs'));
+    await cp(path.join(root, 'docs/assets'), path.join(directory, 'docs/assets'), { recursive: true });
     await writeFile(path.join(directory, 'package.json'), JSON.stringify(manifest));
     await writeFile(path.join(directory, 'docs/README.template.md'), template);
+    await writeFile(path.join(directory, 'docs/README.en.template.md'), englishTemplate);
     await writeFile(path.join(directory, 'src/catalog.ts'), `export const categories = ${JSON.stringify(category(['one', 'two']))};`);
     // Exercise real imported/spread definitions rather than extracting text with regexes.
     await writeFile(path.join(directory, 'src/more.ts'), `export const more = ${JSON.stringify([tool('two', '旧工具')])};`);
@@ -38,8 +47,12 @@ async function fixture(run, projectLocal = false) {
 test('README follows added/removed/renamed tools, categories, descriptions and version', async () => fixture(async directory => {
   await assert.rejects(updateReadme({ directory, check: true }), /docs:update/);
   assert.equal(await updateReadme({ directory }), true);
-  const filename = path.join(directory, 'README.md');
+  const filename = path.join(directory, 'README.zh-CN.md');
   assert.match(await readFile(filename, 'utf8'), /2 个离线工具/);
+  const homepage = path.join(directory, 'README.md');
+  assert.match(await readFile(homepage, 'utf8'), /2 offline tools in 1 categories/);
+  assert.match(await readFile(homepage, 'utf8'), /href="README.zh-CN.md"/);
+  assert.match(await readFile(filename, 'utf8'), /href="README.md"/);
   const before = await stat(filename, { bigint: true });
   assert.equal(await updateReadme({ directory }), false);
   assert.equal(await updateReadme({ directory, check: true }), false);
@@ -62,6 +75,15 @@ test('README follows added/removed/renamed tools, categories, descriptions and v
   assert.match(current, /甲 &#124; 乙<br>&lt;script&gt; &amp; \{\{host\}\}/);
   assert.ok(current.indexOf('| 新增工具 |') < current.indexOf('| 重命名工具 |'));
   assert.doesNotMatch(current, /首个工具|旧工具/);
+  const english = await readFile(homepage, 'utf8');
+  assert.match(english, /DevKit_9\.8\.7_x64-setup\.exe/);
+  assert.match(english, /Third task \| 新增工具/);
+  assert.doesNotMatch(english, /First task/);
+  for (const stale of [homepage, filename]) {
+    await writeFile(stale, 'outdated');
+    await assert.rejects(updateReadme({ directory, check: true }), /docs:update/);
+    await updateReadme({ directory });
+  }
 }));
 
 test('incomplete or ambiguous registries fail without replacing the previous README', async () => fixture(async directory => {
@@ -79,11 +101,11 @@ test('full-page module names, descriptions and categories follow the same regist
   const source = modules => `export const categories = ${JSON.stringify(category(['one', 'two']))}; export const workspaceModules = ${JSON.stringify(modules)};`;
   await writeFile(path.join(directory, 'src/catalog.ts'), source([{ id: 'nginx', name: 'Nginx 配置', description: '主文件和附属文件', category: '工作台' }]));
   await updateReadme({ directory });
-  assert.match(await readFile(path.join(directory, 'README.md'), 'utf8'), /\| Nginx 配置 \| 工作台 \| 主文件和附属文件 \|/);
+  assert.match(await readFile(path.join(directory, 'README.zh-CN.md'), 'utf8'), /\| Nginx 配置 \| 工作台 \| 主文件和附属文件 \|/);
   await writeFile(path.join(directory, 'src/catalog.ts'), source([{ id: 'nginx', name: '配置管理', description: '实例与进程', category: '本机服务' }]));
   await assert.rejects(updateReadme({ directory, check: true }), /docs:update/);
   await updateReadme({ directory });
-  assert.match(await readFile(path.join(directory, 'README.md'), 'utf8'), /\| 配置管理 \| 本机服务 \| 实例与进程 \|/);
+  assert.match(await readFile(path.join(directory, 'README.zh-CN.md'), 'utf8'), /\| 配置管理 \| 本机服务 \| 实例与进程 \|/);
   await writeFile(path.join(directory, 'src/catalog.ts'), source([{ id: 'nginx', name: '配置管理' }]));
   await assert.rejects(updateReadme({ directory }), /工作台模块定义不完整/);
 }));
@@ -107,11 +129,15 @@ test('desktop documentation ships the DevKit license alongside the Electron lice
   await copyReadme(destination, 'LICENSE-DevKit');
   assert.equal(await readFile(path.join(destination, 'LICENSE'), 'utf8'), 'Electron license fixture');
   assert.equal(await readFile(path.join(destination, 'LICENSE-DevKit'), 'utf8'), await readFile(path.join(root, 'LICENSE'), 'utf8'));
-  assert.ok((await readFile(path.join(destination, 'README.md'), 'utf8')).includes(`[${manifest.license} 许可证](LICENSE-DevKit)`));
+  for (const filename of ['README.md', 'README.zh-CN.md']) {
+    const text = await readFile(path.join(destination, filename), 'utf8');
+    assert.ok(text.includes('](LICENSE-DevKit)'));
+    assert.ok(text.includes('src="app-icon.svg"'));
+  }
+  assert.deepEqual(await readFile(path.join(destination, 'app-icon.svg')), await readFile(path.join(root, 'app-icon.svg')));
 }));
 
 async function copyPackagingScripts(directory) {
-  await mkdir(path.join(directory, 'scripts'));
   for (const name of ['clean-artifacts.mjs', 'desktop-files.mjs', 'release-integrity.mjs', 'update-readme.mjs', 'package-desktop.mjs', 'package-all.mjs', 'package-project-server.mjs', 'package-project-server.py', 'server-runtime.json']) {
     await cp(path.join(root, 'scripts', name), path.join(directory, 'scripts', name));
   }
@@ -130,7 +156,7 @@ test('direct desktop and collect-only entrypoints refresh README and block on in
       assert.match(error.stderr, args[0].includes('desktop') ? /Unsupported desktop target/ : /ENOENT/);
       return true;
     });
-    assert.match(await readFile(filename, 'utf8'), /2 个离线工具/);
+    assert.match(await readFile(filename, 'utf8'), /2 offline tools/);
     await writeFile(filename, 'keep previous README');
     await writeFile(path.join(directory, 'src/catalog.ts'), 'export const categories = [];');
     await assert.rejects(execute(process.execPath, args, { cwd: directory, windowsHide: true }), error => {
@@ -187,12 +213,13 @@ for (const target of ['win32-x64', 'linux-x64', 'linux-arm64']) {
       assert.equal(await readFile(path.join(previous, 'DevKit_ProjectCenter_0.2.0_node24.zip'), 'utf8'), 'previous fixture package');
       const release = path.join(directory, `artifacts/release-${manifest.version}`);
       const expected = await readFile(path.join(directory, 'README.md'), 'utf8');
-      assert.match(expected, /2 个离线工具/);
+      assert.match(expected, /2 offline tools/);
+      assert.equal(await readFile(path.join(release, 'README.zh-CN.md'), 'utf8'), await readFile(path.join(directory, 'README.zh-CN.md'), 'utf8'));
       assert.equal(await readFile(path.join(release, 'README.md'), 'utf8'), expected);
       assert.equal(await readFile(path.join(release, 'LICENSE'), 'utf8'), await readFile(path.join(root, 'LICENSE'), 'utf8'));
       assert.equal(await readFile(path.join(release, 'docs/project-center.md'), 'utf8'), '# Fixture guide');
       const { stdout } = await execute(python, ['-c',
-        'import sys,zipfile,json\nfrom pathlib import Path\nroot=Path(sys.argv[1])\nwith zipfile.ZipFile(sys.argv[2]) as z:\n assert z.read("README.md")== (root/"README.md").read_bytes()\n assert z.read("LICENSE")== (root/"LICENSE").read_bytes()\n metadata = json.loads(z.read("package.json"))\n assert metadata["author"] == {"name": "suyh1", "email": "suyhem@163.com"}\n assert metadata["license"] == json.loads((root/"package.json").read_text(encoding="utf-8"))["license"]\n assert z.read("docs/project-center.md")== (root/"docs/project-center.md").read_bytes()\n assert "docs/README.template.md" not in z.namelist()\n assert z.read("shared/scrollbars.css") == (root/"shared/scrollbars.css").read_bytes()\n assert z.read("shared/focus.css") == (root/"shared/focus.css").read_bytes()\n assert z.read("shared/text-controls.css") == (root/"shared/text-controls.css").read_bytes()\n assert "dist/transfer.html" in z.namelist()\n assert "dist/index.html" not in z.namelist()\n assert "node_modules/socks/build/index.js" in z.namelist()\n assert "node_modules/smart-buffer/build/smartbuffer.js" in z.namelist()\n assert "node_modules/ssh2/lib/index.js" in z.namelist()\n assert not any(name.endswith(".node") for name in z.namelist())\n assert z.testzip() is None\nprint("ZIP verified")',
+        'import sys,zipfile,json\nfrom pathlib import Path\nroot=Path(sys.argv[1])\nwith zipfile.ZipFile(sys.argv[2]) as z:\n assert z.read("README.md")== (root/"README.md").read_bytes()\n assert z.read("README.zh-CN.md")== (root/"README.zh-CN.md").read_bytes()\n assert all(z.read(p)==(root/p).read_bytes() for p in ("docs/assets/download-en.svg","docs/assets/download-zh-CN.svg"))\n assert z.read("app-icon.svg")== (root/"app-icon.svg").read_bytes()\n assert "docs/README.en.template.md" not in z.namelist()\n assert z.read("LICENSE")== (root/"LICENSE").read_bytes()\n metadata = json.loads(z.read("package.json"))\n assert metadata["author"] == {"name": "suyh1", "email": "suyhem@163.com"}\n assert metadata["license"] == json.loads((root/"package.json").read_text(encoding="utf-8"))["license"]\n assert z.read("docs/project-center.md")== (root/"docs/project-center.md").read_bytes()\n assert "docs/README.template.md" not in z.namelist()\n assert z.read("shared/scrollbars.css") == (root/"shared/scrollbars.css").read_bytes()\n assert z.read("shared/focus.css") == (root/"shared/focus.css").read_bytes()\n assert z.read("shared/text-controls.css") == (root/"shared/text-controls.css").read_bytes()\n assert "dist/transfer.html" in z.namelist()\n assert "dist/index.html" not in z.namelist()\n assert "node_modules/socks/build/index.js" in z.namelist()\n assert "node_modules/smart-buffer/build/smartbuffer.js" in z.namelist()\n assert "node_modules/ssh2/lib/index.js" in z.namelist()\n assert not any(name.endswith(".node") for name in z.namelist())\n assert z.testzip() is None\nprint("ZIP verified")',
         directory, path.join(release, `DevKit_ProjectCenter_${manifest.version}_node24.zip`),
       ], { windowsHide: true });
       assert.match(stdout, /ZIP verified/);

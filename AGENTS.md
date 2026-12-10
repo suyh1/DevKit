@@ -11,15 +11,15 @@
 
 - 完整路径、简短说明和少量字段优先在当前位置展开，方便对照上下文。长输出、复杂编辑或会把主要操作推出视口的内容可使用独立面板。分别验证少量内容与大量内容时的实际占高。
 
-- 日常开发直接在本地 `main` 分支进行，提交后推送到 `origin/main`。
+- 日常开发直接在本地 `main` 分支进行，提交后推送到 `origin/main`。提交标题使用“英文摘要 / 中文摘要”，两种语言表达同一变更；有提交正文时也使用中英双语。
 
 - 遇到不熟悉的功能，不要立即从零实现。先检索 Github 上维护活跃、许可证明确、Star 星数较多的同类开源项目，比较实现思路、依赖和已知问题。优先借鉴经过验证的设计，不要直接复制不兼容或来源不明的代码。
 
 # 功能文档与打包约定
 
-- 根目录 `README.md` 由 `scripts/update-readme.mjs` 生成，不直接编辑。
-- 新增、删除或调整工具时，维护工具注册表中的名称、description 和 `src/catalog.ts` 分类；生成器读取与界面相同的注册表。
-- 修改工作台、项目中心、存储、部署或打包功能时，同步更新 `docs/README.template.md` 中对应说明及相关专题文档。生成器不会从算法代码推断使用说明。
+- 根目录英文 `README.md` 和简体中文 `README.zh-CN.md` 由 `scripts/update-readme.mjs` 生成，不直接编辑。
+- 新增、删除或调整工具时，维护工具注册表中的名称、description 和 `src/catalog.ts` 分类；生成器读取与界面相同的注册表。按分类、工具和工作台模块标识同步维护 `scripts/readme-en.json` 中的英文目录。
+- 修改工作台、项目中心、存储、部署或打包功能时，同步更新 `docs/README.en.template.md` 和 `docs/README.template.md` 中对应说明及相关专题文档。生成器不会从算法代码推断使用说明。
 - 正式发行统一由 GitHub Actions 打包、校验并发布到 GitHub Releases。按以下顺序发版：
   1. 将升版提交推送到 `origin/main`，记下该提交的完整 SHA。
   2. 等该 SHA 对应的 [Build and release DevKit](.github/workflows/build.yml) 工作流成功，确认本次运行已构建并上传全部五个产物：Windows x64 安装包（`.exe`）、Linux amd64 和 Linux ARM64 安装包（各一份 `.deb`）、macOS Apple Silicon 安装包（`.dmg`，使用 ad-hoc 签名）和 Node.js 24 独立服务 ZIP。
@@ -28,7 +28,7 @@
 - 以后所有修改或新增功能，必须同时考虑 **Windows x64、Linux amd64、Linux ARM64、macOS Apple Silicon (ARM64)** 四个平台：
   - 涉及路径、配置目录（macOS 打包版位于 `~/Library/Application Support/DevKit/configs/`，不写入 `.app` 内部）、进程探测与进程组管理（macOS 无 `/proc`，需使用 `ps`/`lsof`/`sysctl`）、可执行文件格式检查（PE / ELF / Mach-O）、系统自启（任务计划 / systemd / LaunchAgent）、原生依赖 prebuilds（如 `@serialport/bindings-cpp` 在 macOS 使用 `darwin-x64+arm64`）、托盘图标尺寸、系统快捷键及系统客户端调用时，必须在同一变更中补齐四平台分支或给出明确的平台提示与降级。
   - 新增平台相关能力或调整打包流程后，同步检查并更新 `scripts/release-integrity.mjs`、`scripts/clean-artifacts.mjs`、`.github/workflows/build.yml`、对应单测及 `docs/README.template.md`。
-- 升版时在 `docs/releases/<版本号>.md` 编写面向使用者的中文更新介绍，随版本提交。GitHub Release 使用标签对应的这份正文，并自动附上完整变更对比链接。
+- 升版时在 `docs/releases/<版本号>.md` 编写面向使用者的中英双语更新介绍，先写 `## English`，再写 `## 简体中文`，两节覆盖相同的用户可见变化和功能入口，随版本提交。GitHub Release 使用标签对应的这份正文，并自动附上完整变更对比链接。
 - 正式发行耗时目标为 5 分钟以内，以 GitHub Actions 收到版本标签触发工作流到 Release 可下载的时间为准。调整打包流程后按云端记录复核耗时。
 - 常规提交和发行默认执行无窗口检查。涉及桌面交互时，按改动范围运行对应的 Electron 测试；需要完整窗口回归时，在 GitHub Actions 手动启用 `full_regression`。
 - 所有发行打包入口必须在制作或汇总产物前完成 README 生成；生成失败应停止打包。Python 独立服务入口也应覆盖直接调用场景。

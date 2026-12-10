@@ -278,6 +278,8 @@ jobs:
             artifacts/${{ matrix.artifact }}/*.txt
             artifacts/${{ matrix.artifact }}/*.json
             artifacts/${{ matrix.artifact }}/README.md
+            artifacts/${{ matrix.artifact }}/README.zh-CN.md
+            artifacts/${{ matrix.artifact }}/app-icon.svg
             artifacts/${{ matrix.artifact }}/docs/
             artifacts/${{ matrix.artifact }}/SHA256SUMS
           if-no-files-found: error
@@ -318,6 +320,8 @@ jobs:
             ${{ steps.release-directory.outputs.path }}/project-server.json
             ${{ steps.release-directory.outputs.path }}/project-server-verification.json
             ${{ steps.release-directory.outputs.path }}/README.md
+            ${{ steps.release-directory.outputs.path }}/README.zh-CN.md
+            ${{ steps.release-directory.outputs.path }}/app-icon.svg
             ${{ steps.release-directory.outputs.path }}/docs/
           if-no-files-found: error
           compression-level: 0
