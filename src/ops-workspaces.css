@@ -79,6 +79,14 @@
 .traffic-workspace { gap:10px; min-width:0; }
 .traffic-switch { min-width:0; max-width:min(100%, 24ch); padding:6px 8px; color:var(--text); background:var(--surface); border:1px solid var(--line); border-radius:8px; }
 .traffic-workspace .ops-header-actions { max-width:100%; }
+.traffic-search { flex-basis:100%; min-width:0; max-width:none; }
+.traffic-search:focus-within { border-color:var(--accent); }
+.traffic-list-count { font-size:12px; color:var(--muted); }
+.traffic-list-row { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:4px; align-items:center; }
+.traffic-list-row .ops-list-item { grid-template-columns:minmax(0, 1fr); }
+.traffic-mark-button { display:grid; place-items:center; width:36px; min-height:36px; padding:0; }
+.traffic-mark-button[aria-disabled="true"] { opacity:.55; cursor:default; }
+.traffic-mark-icon { display:grid; place-items:center; width:23px; color:var(--accent); }
 .traffic-body-note { color:var(--muted); overflow-wrap:anywhere; }
 .traffic-headers > summary { cursor:pointer; padding-block:4px; font-size:13px; }
 .traffic-detail { align-content:start; overflow-wrap:anywhere; }

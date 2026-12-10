@@ -223,7 +223,7 @@ const serviceCatalog = [
     name: 'HTTP 代理与故障注入',
     description: '局域网共享的本地反向调试代理与混沌故障注入台',
     permissions: [
-      { key: 'edit', label: '管理上游配置、混沌规则与转存 Mock', detail: '修改上游目标、增删故障注入规则并将抓包固化到 Mock。' },
+      { key: 'edit', label: '管理上游配置、混沌规则与抓包标记', detail: '修改上游目标、增删故障规则、维护共享抓包标记以及转存 Mock。' },
       { key: 'control', label: '启停代理监听与清空抓包', detail: '允许启动/停止主机代理端口或清空实时流量缓冲。' },
     ],
   },

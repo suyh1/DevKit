@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, Download, Play, Plus, Radio, RefreshCw, Settings, Search, ShieldAlert, Square, Trash2, Workflow } from 'lucide-react';
+import { Copy, Download, Play, Plus, Radio, RefreshCw, Settings, Search, ShieldAlert, Square, Star, Trash2, Workflow } from 'lucide-react';
 import { useConfirmation } from './Confirmation';
 import { useDirectoryDetail } from './useDirectoryDetail';
 import SegmentedControl from './SegmentedControl';
@@ -13,6 +13,7 @@ import { JsonViewer } from './JsonViewer';
 import { jsonTree } from './result-model';
 import { formatJson } from './tools';
 import { opsRequest } from './ops-api';
+import { localFileTimestamp } from '../shared/file-timestamp.mjs';
 import './ops-workspaces.css';
 
 type ProxyConfig = { listenHost: string; port: number; targetOrigin: string; stripPrefix: string };
@@ -24,18 +25,45 @@ type ChaosRule = {
   delayMs: number; jitterMs: number; statusCode: number; responseBody: string;
   throttleKbps: number; jsonPatch: string;
 };
-type CaptureEntry = {
-  id: string; startedAt: string; method: string; path: string; targetUrl: string;
-  status: number; statusText: string; durationMs: number; reqBytes: number; resBytes: number;
+type CaptureRow = {
+  id: string; startedAt: string; method: string; path: string;
+  status: number; durationMs: number; resBytes: number; fault: string; traceIds: string[];
+  mark?: { by: string; at: string };
+};
+type CaptureEntry = CaptureRow & {
+  targetUrl: string; statusText: string; reqBytes: number;
   reqHeaders: Record<string, string | string[]>; resHeaders: Record<string, string | string[]>;
   reqBodyNote?: string; resBodyNote?: string; reqBodyIncomplete?: boolean; reqBodyBase64?: string;
-  reqBody: string; resBody: string; fault: string; error: string;
+  reqBody: string; resBody: string; error: string;
 };
 export type ProxyState = {
   proxyId: string; proxies: ProxyProfile[];
   running: boolean; listenHost: string; port: number; addresses: string[];
-  config: ProxyConfig; rules: ChaosRule[]; captures: CaptureEntry[];
+  config: ProxyConfig; rules: ChaosRule[]; captures: CaptureRow[]; markedCaptures: CaptureRow[];
 };
+type ProxyTab = 'captures' | 'marked' | 'rules';
+type CaptureDetailResult = { proxyId: string; id: string } & ({ entry: CaptureEntry } | { error: string });
+
+const captureTime = new Intl.DateTimeFormat('zh-CN', {
+  hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3, hour12: false,
+});
+const methods = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace', 'connect']);
+
+function filterCaptures(captures: CaptureRow[], query: string, statusGroup: string) {
+  const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  if (!terms.length && !statusGroup) return captures;
+  return captures.filter(capture => {
+    if (statusGroup && String(Math.floor(capture.status / 100)) !== statusGroup) return false;
+    const method = capture.method.toLowerCase();
+    const search = [method, capture.path, capture.status, capture.fault, capture.id, ...capture.traceIds].join(' ').toLowerCase();
+    return terms.every(term => {
+      if (methods.has(term)) return method === term;
+      if (/^[1-5]\d{2}$/.test(term)) return String(capture.status) === term;
+      if (term === 'rst') return capture.status === 0;
+      return search.includes(term);
+    });
+  });
+}
 
 const faultLabels: Record<ChaosRule['kind'], string> = {
   delay: '延迟抖动',
@@ -96,38 +124,44 @@ function CaptureMessage({ capture }: { capture: CaptureEntry }) {
 export default function TrafficProxyWorkspace({ active, canEdit = true, canControl = true }: {
   active: boolean; canEdit?: boolean; canControl?: boolean;
 }) {
-  const [tab, setTab] = useState<'captures' | 'rules'>('captures');
+  const [tab, setTab] = useState<ProxyTab>('captures');
   const [state, setState] = useState<ProxyState | null>(null);
   const [managing, setManaging] = useState(false);
   const proxyId = useRef('');
   const revision = useRef(0);
   const [selectedId, setSelectedId] = useState('');
   const [filter, setFilter] = useState('');
+  const [statusGroup, setStatusGroup] = useState('');
+  const [detail, setDetail] = useState<CaptureDetailResult | null>(null);
+  const [detailRetry, setDetailRetry] = useState(0);
   const [editingRule, setEditingRule] = useState<ChaosRule | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const directory = useDirectoryDetail('抓包记录');
+  const resetDirectory = directory.reset;
   const confirm = useConfirmation();
 
   const applyState = useCallback((next: ProxyState) => {
     revision.current++;
     if (next.proxyId !== proxyId.current) {
       setFilter('');
+      setStatusGroup('');
+      setSelectedId('');
       setEditingRule(null);
       setNotice('');
+      resetDirectory();
     }
     proxyId.current = next.proxyId;
     setState(next);
-    setSelectedId(prev => next.captures.some(c => c.id === prev) ? prev : next.captures[0]?.id || '');
-  }, []);
+  }, [resetDirectory]);
 
   const load = useCallback(async (id = proxyId.current, background = false) => {
     const version = ++revision.current;
     if (!background) { setLoading(true); setError(''); }
     try {
-      const next = await opsRequest<ProxyState>('traffic-proxy', 'get', { proxyId: id });
+      const next = await opsRequest<ProxyState>('traffic-proxy', 'get', { proxyId: id, view: 'list' });
       if (version === revision.current) applyState(next);
     } catch (e) { if (version === revision.current) setError((e as Error).message); }
     finally { if (!background) setLoading(false); }
@@ -139,7 +173,7 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
   }, [active, load]);
 
   useEffect(() => {
-    if (!active || !state?.running || loading || busy || managing || editingRule) return;
+    if (!active || !state?.proxyId || loading || busy || managing || editingRule) return;
     let cancelled = false;
     let timer = window.setTimeout(poll, 2500);
     async function poll() {
@@ -147,12 +181,55 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
       if (!cancelled) timer = window.setTimeout(poll, 2500);
     }
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [active, state?.running, loading, busy, managing, editingRule, load]);
+  }, [active, state?.proxyId, loading, busy, managing, editingRule, load]);
+
+  const currentProxyId = state?.proxyId;
+  const captures = state?.captures ?? [];
+  const markedCaptures = state?.markedCaptures ?? [];
+  const rules = state?.rules ?? [];
+  const captureList = tab === 'marked' ? markedCaptures : captures;
+  const visibleCaptures = filterCaptures(captureList, filter, statusGroup);
+  const selectedRow = selectedId ? visibleCaptures.find(c => c.id === selectedId) : visibleCaptures[0];
+  const detailId = tab === 'rules' ? undefined : selectedRow?.id;
+  const currentDetail = detail?.proxyId === currentProxyId && detail?.id === detailId ? detail : null;
+
+  useEffect(() => {
+    if (!active || !currentProxyId || !detailId) return;
+    let cancelled = false;
+    const identity = { proxyId: currentProxyId, id: detailId };
+    setDetail(null);
+    void opsRequest<CaptureEntry>('traffic-proxy', 'capture-detail', identity)
+      .then(entry => { if (!cancelled) setDetail({ ...identity, entry }); })
+      .catch((error: Error) => { if (!cancelled) setDetail({ ...identity, error: error.message }); });
+    return () => { cancelled = true; };
+  }, [active, currentProxyId, detailId, detailRetry]);
+
+  function changeTab(next: ProxyTab) {
+    if (tab === next) return;
+    setTab(next);
+    setSelectedId('');
+    resetDirectory();
+  }
+
+  async function toggleMark(capture: CaptureRow) {
+    if (busy || !currentProxyId) return;
+    setBusy(true); setError('');
+    try {
+      const action = capture.mark ? 'unmark-capture' : 'mark-capture';
+      const next = await opsRequest<ProxyState>('traffic-proxy', action, { proxyId: currentProxyId, id: capture.id, view: 'list' });
+      applyState(next);
+      if (tab === 'marked' && capture.id === selectedId) {
+        setSelectedId('');
+        directory.returnToList();
+      }
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
 
   async function toggleProxy(start: boolean) {
     setBusy(true); setError(''); setNotice('');
     try {
-      const next = await opsRequest<ProxyState>('traffic-proxy', start ? 'start' : 'stop', { proxyId: state?.proxyId });
+      const next = await opsRequest<ProxyState>('traffic-proxy', start ? 'start' : 'stop', { proxyId: currentProxyId, view: 'list' });
       applyState(next);
       setNotice(start ? `流量代理已启动（端口 ${next.port}）。` : '流量代理已停止。');
     } catch (e) { setError((e as Error).message); }
@@ -161,7 +238,7 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
 
   async function clearCaptures() {
     setBusy(true); setError('');
-    try { applyState(await opsRequest<ProxyState>('traffic-proxy', 'clear', { proxyId: state?.proxyId })); }
+    try { applyState(await opsRequest<ProxyState>('traffic-proxy', 'clear', { proxyId: currentProxyId, view: 'list' })); }
     catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
@@ -170,7 +247,7 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
     if (!editingRule) return;
     setBusy(true); setError(''); setNotice('');
     try {
-      const next = await opsRequest<ProxyState>('traffic-proxy', 'upsert-rule', { ...editingRule, proxyId: state?.proxyId });
+      const next = await opsRequest<ProxyState>('traffic-proxy', 'upsert-rule', { ...editingRule, proxyId: currentProxyId, view: 'list' });
       applyState(next);
       setEditingRule(null);
       setNotice('混沌故障规则已保存。');
@@ -182,7 +259,7 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
     if (!await confirm({ title: `删除混沌规则「${rule.name}」？`, detail: '删除后该路径不再触发此故障注入。', confirm: '删除规则', cancel: '取消' })) return;
     setBusy(true); setError('');
     try {
-      const next = await opsRequest<ProxyState>('traffic-proxy', 'remove-rule', { proxyId: state?.proxyId, id: rule.id });
+      const next = await opsRequest<ProxyState>('traffic-proxy', 'remove-rule', { proxyId: currentProxyId, id: rule.id, view: 'list' });
       applyState(next);
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
@@ -192,7 +269,7 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
     setBusy(true); setError('');
     try {
       const res = await opsRequest<{ text: string; count: number }>('traffic-proxy', 'export-har', { id, proxyId: state?.proxyId });
-      await saveText(res.text, `devkit-traffic-${Date.now()}.har`);
+      await saveText(res.text, `devkit-traffic-${localFileTimestamp()}.har`);
       setNotice(`已导出 ${res.count} 条记录为 HAR 文件。`);
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
@@ -218,10 +295,7 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
     return args.join(' ');
   }
 
-  const captures = state?.captures || [];
-  const rules = state?.rules || [];
-  const visibleCaptures = captures.filter((c) => `${c.method} ${c.path} ${c.status} ${c.fault}`.toLowerCase().includes(filter.trim().toLowerCase()));
-  const selected = captures.find((c) => c.id === selectedId);
+  const selected = currentDetail && 'entry' in currentDetail ? currentDetail.entry : undefined;
 
   return (
     <section className="ops-workspace traffic-workspace">
@@ -252,55 +326,94 @@ export default function TrafficProxyWorkspace({ active, canEdit = true, canContr
       {error && <div className="ops-banner-note" data-tone="error" role="alert">{error}</div>}
       {notice && <div className="ops-banner-note" role="status">{notice}</div>}
 
-      <SegmentedControl label="流量代理视图" value={tab}
-        options={[{ value: 'captures', label: `实时流量 (${captures.length})` }, { value: 'rules', label: `混沌故障规则 (${rules.length})` }]}
-        onChange={(v) => setTab(v as 'captures' | 'rules')} />
+      <SegmentedControl<ProxyTab> label="流量代理视图" value={tab}
+        options={[
+          { value: 'captures', label: `实时流量 (${captures.length})` },
+          { value: 'marked', label: `标记列表 (${markedCaptures.length})` },
+          { value: 'rules', label: `混沌故障规则 (${rules.length})` },
+        ]} onChange={changeTab} />
 
       {loading ? <Skeleton kind="list" label="读取代理状态" /> : !state?.proxyId ? (
         <div className="ops-empty">{state ? '暂无代理。' + (canEdit ? '打开「代理管理」即可新增代理。' : '') : '暂时无法读取代理状态。'}</div>
-      ) : tab === 'captures' ? (
+      ) : tab !== 'rules' ? (
         <div className="ops-split" {...directory.split}>
           <aside className="ops-card">
             <div className="ops-toolbar">
-              <div className="ops-search" style={{ flex: 1 }}><Search size={14} /><input placeholder="按方法、路径、状态码筛选…" value={filter} onChange={(e) => setFilter(e.target.value)} /></div>
-              {captures.length > 0 && <button className="secondary-button" onClick={() => void exportHar()}><Download size={13} />HAR</button>}
-              {canControl && captures.length > 0 && <button className="text-button" disabled={busy} onClick={() => void clearCaptures()}>清空</button>}
+              <div className="ops-search traffic-search"><Search size={14} /><input type="search" aria-label="筛选请求" placeholder="如 POST /orders 500 或请求 ID" value={filter}
+                onChange={e => { setFilter(e.target.value); setSelectedId(''); }} /></div>
+              <select className="traffic-switch" aria-label="状态码范围" value={statusGroup}
+                onChange={e => { setStatusGroup(e.target.value); setSelectedId(''); }}>
+                <option value="">全部状态</option>
+                <option value="1">1xx</option>
+                <option value="2">2xx</option>
+                <option value="3">3xx</option>
+                <option value="4">4xx</option>
+                <option value="5">5xx</option>
+                <option value="0">RST</option>
+              </select>
+              {tab === 'captures' && captures.length > 0 && <div className="ops-row-actions">
+                <button className="secondary-button" disabled={busy} onClick={() => void exportHar()} title="导出全部实时流量"><Download size={13} />HAR</button>
+                {canControl && <button className="text-button" disabled={busy} onClick={() => void clearCaptures()}>清空实时</button>}
+              </div>}
+              {(filter.trim() || statusGroup) && <small className="traffic-list-count">{visibleCaptures.length} / {captureList.length} 条</small>}
             </div>
             {visibleCaptures.length ? (
-              <div className="ops-list">
+              <div key={tab} className="ops-list">
                 {visibleCaptures.map((c) => (
-                  <button key={c.id} className="ops-list-item" aria-current={c.id === selectedId} onClick={(e) => { directory.open(e.currentTarget); setSelectedId(c.id); }}>
-                    <div className="ops-list-item-head">
-                      <strong><code>{c.method}</code> {c.path}</strong>
-                      <span className="ops-badge" data-tone={c.status >= 500 || c.status === 0 ? 'danger' : c.status >= 400 ? 'warn' : 'ok'}>{c.status || 'RST'}</span>
-                    </div>
-                    <small>{c.durationMs} ms · {c.resBytes} B{c.fault ? ` · 混沌:${c.fault}` : ''}</small>
-                  </button>
+                  <div key={c.id} className="traffic-list-row">
+                    <button type="button" className="ops-list-item" aria-current={c.id === selectedRow?.id} onClick={(e) => { directory.open(e.currentTarget); setSelectedId(c.id); }}>
+                      <div className="ops-list-item-head">
+                        <strong title={`${c.method} ${c.path}`}><code>{c.method}</code> {c.path}</strong>
+                        <span className="ops-badge" data-tone={c.status >= 500 || c.status === 0 ? 'danger' : c.status >= 400 ? 'warn' : 'ok'}>{c.status || 'RST'}</span>
+                      </div>
+                      <small><time dateTime={c.startedAt}>{captureTime.format(new Date(c.startedAt))}</time> · {c.durationMs} ms · {c.resBytes} B{c.fault ? ` · ${c.fault}` : ''}</small>
+                    </button>
+                    {canEdit ? <button type="button" className="secondary-button traffic-mark-button" aria-disabled={busy}
+                      aria-label={c.mark ? '取消标记' : '标记请求'} title={c.mark ? `取消 ${c.mark.by} 的标记` : '加入共享标记列表'}
+                      onClick={() => void toggleMark(c)}><Star size={15} fill={c.mark ? 'currentColor' : 'none'} /></button>
+                      : c.mark && <span className="traffic-mark-icon" title={`${c.mark.by} 已标记`}><Star size={15} fill="currentColor" aria-label="已标记" role="img" /></span>}
+                  </div>
                 ))}
               </div>
-            ) : <div className="ops-empty">启动代理后将请求发往该代理的接入地址，即可实时查看联调流量。</div>}
+            ) : <div className="ops-empty">{captureList.length ? '没有符合筛选条件的请求。' : tab === 'marked'
+              ? '暂无共享标记。标记实时流量中的请求后，同事可在这里查看。'
+              : '暂无抓包。将请求发往已启动代理的接入地址即可查看。'}</div>}
           </aside>
 
           <div className="ops-card traffic-detail">
             {directory.back}
-            {!selected ? <div className="ops-empty">选择一条抓包记录查看完整请求/响应头、正文与混沌注入详情。</div> : (
+            {!selectedRow ? <div className="ops-empty">{selectedId ? '这条请求已移出当前列表，请重新选择。' : '选择一条抓包记录查看请求和响应。'}</div> : (
               <>
                 <div className="ops-toolbar">
                   <div>
-                    <strong><code>{selected.method}</code> {selected.path}</strong>{' '}
-                    <span className="ops-badge" data-tone={selected.status >= 400 || !selected.status ? 'danger' : 'ok'}>{selected.status || 'TCP_RESET'}</span>{' '}
-                    <span className="ops-badge">{selected.durationMs} ms</span>
-                    {selected.fault && <span className="ops-badge" data-tone="warn"><ShieldAlert size={12} />{selected.fault}</span>}
+                    <strong><code>{selectedRow.method}</code> {selectedRow.path}</strong>{' '}
+                    <span className="ops-badge" data-tone={selectedRow.status >= 400 || !selectedRow.status ? 'danger' : 'ok'}>{selectedRow.status || 'TCP_RESET'}</span>{' '}
+                    <span className="ops-badge">{selectedRow.durationMs} ms</span>
+                    {selectedRow.fault && <span className="ops-badge" data-tone="warn"><ShieldAlert size={12} />{selectedRow.fault}</span>}
                   </div>
                   <div className="ops-row-actions">
-                    <button className="secondary-button" disabled={selected.reqBodyIncomplete} title={selected.reqBodyIncomplete ? '请求正文超出采集范围' : undefined} onClick={() => void copyText(toCurl(selected)).then(() => setNotice('cURL 已复制。'))}><Copy size={13} />复制 cURL</button>
-                    <button className="secondary-button" onClick={() => void exportHar(selected.id)}><Download size={13} />导出 HAR</button>
-                    {canEdit && <button className="run-button" disabled={busy || !!selected.resBodyNote} title={selected.resBodyNote} onClick={() => void saveToMock(selected)}><Workflow size={13} />一键转存 Mock</button>}
+                    {canEdit && <button type="button" className="secondary-button" aria-disabled={busy} onClick={() => void toggleMark(selectedRow)}>
+                      <Star size={14} fill={selectedRow.mark ? 'currentColor' : 'none'} />{selectedRow.mark ? '取消标记' : '标记请求'}
+                    </button>}
+                    <button className="secondary-button" onClick={() => void copyText(selectedRow.id).then(() => setNotice('抓包 ID 已复制。'))}><Copy size={13} />复制抓包 ID</button>
+                    {selected && <button className="secondary-button" disabled={selected.reqBodyIncomplete} title={selected.reqBodyIncomplete ? '请求正文超出采集范围' : undefined} onClick={() => void copyText(toCurl(selected)).then(() => setNotice('cURL 已复制。'))}><Copy size={13} />复制 cURL</button>}
+                    <button className="secondary-button" disabled={busy} onClick={() => void exportHar(selectedRow.id)}><Download size={13} />导出 HAR</button>
+                    {canEdit && selected && <button className="run-button" disabled={busy || !!selected.resBodyNote} title={selected.resBodyNote} onClick={() => void saveToMock(selected)}><Workflow size={13} />一键转存 Mock</button>}
                   </div>
                 </div>
-                <small style={{ color: 'var(--muted)' }}>上游：{selected.targetUrl} · 时间：{new Date(selected.startedAt).toLocaleString('zh-CN', { hour12: false })}</small>
-                {selected.error && <div className="ops-banner-note" data-tone="error">{selected.error}</div>}
-                <CaptureMessage key={selected.id} capture={selected} />
+                <small className="traffic-body-note">
+                  抓包时间 {new Date(selectedRow.startedAt).toLocaleDateString('zh-CN')} {captureTime.format(new Date(selectedRow.startedAt))}
+                  {selectedRow.mark && ` · ${selectedRow.mark.by} 于 ${new Date(selectedRow.mark.at).toLocaleString('zh-CN', { hour12: false })} 标记`}
+                  {selected && ` · 上游 ${selected.targetUrl}`}
+                </small>
+                {selected ? <>
+                  {selected.error && <div className="ops-banner-note" data-tone="error">{selected.error}</div>}
+                  <CaptureMessage key={selected.id} capture={selected} />
+                </> : currentDetail && 'error' in currentDetail ? (
+                  <div className="ops-banner-note" data-tone="error" role="alert">{currentDetail.error}
+                    <button className="secondary-button" onClick={() => setDetailRetry(value => value + 1)}>重试</button>
+                  </div>
+                ) : <Skeleton kind="list" label="读取请求和响应" />}
               </>
             )}
           </div>

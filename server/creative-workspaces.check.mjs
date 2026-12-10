@@ -189,6 +189,74 @@ test('traffic previews decode compressed and legacy text without changing forwar
   }
 });
 
+test('shared traffic marks preserve request details after rotation, clear and stop', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'devkit-traffic-marks-'));
+  const mgr = await createTrafficProxy(dir);
+  const upstream = http.createServer((req, res) => {
+    res.setHeader('x-request-id', 'upstream-order');
+    res.end('order result');
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    await mgr.close();
+    await new Promise(resolve => upstream.close(resolve));
+    await rm(dir, { recursive: true, force: true });
+  });
+  const config = { port: 0, targetOrigin: 'http://127.0.0.1:' + upstream.address().port };
+  await mgr.request('save-config', config);
+  const { proxyId, addresses: [address] } = await mgr.request('start');
+  const viewer = { edit: false, control: false };
+  const editor = { edit: true, control: false };
+  const list = { proxyId, view: 'list' };
+  const response = await fetch(address + '/orders?order=42', {
+    method: 'POST', body: 'order input', headers: { 'x-request-id': 'frontend-order' },
+  });
+  await response.text();
+  const { captures: [row] } = await mgr.request('get', list, viewer);
+  const capture = { ...list, id: row.id };
+  assert.equal(row.path, '/orders?order=42');
+  assert.deepEqual(row.traceIds, ['frontend-order', 'upstream-order']);
+  assert.equal(Object.hasOwn(row, 'reqBody'), false);
+  assert.equal(Object.hasOwn(row, 'resHeaders'), false);
+  await assert.rejects(mgr.request('mark-capture', capture, viewer), { status: 403 });
+  await Promise.all([
+    mgr.request('mark-capture', capture, editor, '前端'),
+    mgr.request('mark-capture', capture, editor, '后端'),
+  ]);
+  const marked = await mgr.request('get', list, viewer);
+  assert.equal(marked.markedCaptures.length, 1);
+  assert.equal(marked.captures[0].mark.by, '前端');
+
+  for (let i = 0; i < 200; i += 20) {
+    await Promise.all(Array.from({ length: 20 }, async (_, batchIndex) => {
+      const reply = await fetch(`${address}/other/${i + batchIndex}`);
+      await reply.text();
+    }));
+  }
+  const rotated = await mgr.request('get', list, viewer);
+  assert.equal(rotated.captures.length, 200);
+  assert.ok(rotated.captures.every(item => item.id !== row.id));
+  assert.equal(rotated.markedCaptures[0].id, row.id);
+
+  await mgr.request('clear', list);
+  await mgr.request('stop', list);
+  const remaining = await mgr.request('get', list, viewer);
+  assert.equal(remaining.captures.length, 0);
+  assert.equal(remaining.markedCaptures[0].id, row.id);
+  const detail = await mgr.request('capture-detail', capture, viewer);
+  assert.equal(detail.reqBody, 'order input');
+  assert.equal(detail.resBody, 'order result');
+  assert.equal((await mgr.request('export-har', capture, viewer)).count, 1);
+  assert.equal((await mgr.request('export-har', list, viewer)).count, 0);
+  const second = await mgr.request('create-proxy', { ...config, name: '另一组联调' });
+  assert.deepEqual(second.markedCaptures, []);
+  await assert.rejects(mgr.request('capture-detail', { ...capture, proxyId: second.proxyId }, viewer), { status: 404 });
+  await assert.rejects(mgr.request('unmark-capture', capture, viewer), { status: 403 });
+  await mgr.request('unmark-capture', capture, editor);
+  assert.deepEqual((await mgr.request('get', list, viewer)).markedCaptures, []);
+  await assert.rejects(mgr.request('capture-detail', capture, viewer), { status: 404 });
+});
+
 test('W02 incident-blackbox captures redacted multi-module snapshot, aligns timeline, and exports Markdown', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'devkit-blackbox-'));
   try {

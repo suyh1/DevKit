@@ -35,7 +35,7 @@ export default function ProxySettings({ state, canEdit, canControl, close, onSav
     setBusy(true); setError('');
     try {
       const action = remove ? 'remove-proxy' : id ? 'save-config' : 'create-proxy';
-      const next = await opsRequest<ProxyState>('traffic-proxy', action, { ...draft, proxyId: id });
+      const next = await opsRequest<ProxyState>('traffic-proxy', action, { ...draft, proxyId: id, view: 'list' });
       onSaved(next, remove ? '代理已删除。' : '代理设置已保存。');
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }

@@ -10,6 +10,7 @@ import { isInside } from './file-share-browser.mjs';
 import { openSource, archiveRule, scanArchive, checkName, remoteDirectory } from './archive-source.mjs';
 import { writeArchive } from './archive-writer.mjs';
 import { saveArchiveOutput } from './archive-output.mjs';
+import { archiveExtension, archiveOutputName, archiveStem, isArchiveOutput, legacyProjectName } from './archive-names.mjs';
 import { useSftp } from './lan-sftp.mjs';
 
 const ttl = 24 * 3600_000;
@@ -28,13 +29,12 @@ const publicJob = (j, admin = true) => ({
   files: j.files,
   omitted: j.omitted,
   products: j.products,
-  saved: j.saved && (admin ? j.saved : '已授权输出目录'),
+  saved: j.saved && (admin ? j.saved : '规则设置的保存目录'),
   error: j.error,
   created: j.created,
   finished: j.finished,
 });
 const productsSize = (j) => j.products.reduce((n, p) => n + p.size, 0);
-const generated = (name) => /^\.?devkit-archive-[a-f0-9-]{36}(?:\.part)?$/.test(name);
 const expires = (j) => j.finished && j.finished + ttl <= Date.now();
 
 export async function createProjectArchive(directory, lan) {
@@ -88,6 +88,8 @@ export async function createProjectArchive(directory, lan) {
         ...publicJob(j),
         owner: j.owner,
         destination: j.destination,
+        outputName: j.outputName,
+        separate: j.separate,
       }),
     );
   }
@@ -249,7 +251,7 @@ export async function createProjectArchive(directory, lan) {
     draft.roots.push(root);
   }
   function checkFolder(rule) {
-    if (rule.folder.some(generated) || rule.projects.some(generated)) denied();
+    if (rule.folder.some(isArchiveOutput) || rule.projects.some(isArchiveOutput)) denied();
   }
   function findJob(id, ctx) {
     const j = jobs.get(id);
@@ -288,6 +290,8 @@ export async function createProjectArchive(directory, lan) {
         const remote = await peer.request('project-archive', 'start', {
           ...rule,
           rootId: root.path,
+          ruleName: j.label,
+          timeZone: j.timeZone,
           saveOutput: j.destination?.peer === true,
           password,
           requestId: j.id,
@@ -306,8 +310,18 @@ export async function createProjectArchive(directory, lan) {
           });
           if (r.finished) {
             if (!r.products.length) throw new Error(r.error || '远程打包未完成。');
-            for (const product of r.products) checkName(product.name);
-            j.products = r.products;
+            const projectNames = new Set(rule.projects);
+            const remoteNames = new Map();
+            j.products = r.products.map(product => {
+              const original = checkName(product.name);
+              const name = rule.separate
+                ? projectNames.has(archiveStem(original)) ? original : legacyProjectName(original)
+                : j.outputName + archiveExtension(original);
+              if (remoteNames.has(name)) throw new Error('远端成品名称重复，请检查项目名称。');
+              remoteNames.set(name, original);
+              return { ...product, name };
+            });
+            j.remoteNames = remoteNames;
             j.saved = r.saved;
             j.error = r.error;
             if (j.destination?.output) {
@@ -336,7 +350,6 @@ export async function createProjectArchive(directory, lan) {
           if (!groups.has(key)) groups.set(key, []);
           groups.get(key).push(entry);
         }
-        const stamp = new Date(j.created).toISOString().replace(/[-:]/g, '').replace('T', '_').slice(0, 15);
         const products = [];
         for (const [name, entries] of groups) {
           check();
@@ -347,7 +360,7 @@ export async function createProjectArchive(directory, lan) {
               rule,
               password,
               directory: staging,
-              stem: checkName(name) + '_backup_' + stamp + '_' + j.id.slice(0, 8),
+              stem: rule.separate ? checkName(name) : j.outputName,
               signal,
               progress: (n) => {
                 check();
@@ -389,15 +402,21 @@ export async function createProjectArchive(directory, lan) {
     if (j.remoteId && !peer?.current()) throw new Error('远程档案已变更。');
     if (j.destination?.peer)
       return (await peer.request('project-archive', 'retry-output', { id: j.remoteId })).saved;
+    const separate = j.separate ?? (new Set(j.products.map(product => archiveStem(product.name))).size > 1);
+    const layout = { name: j.outputName || archiveOutputName(j.label, j.created), separate };
+    const products = j.products.map(product => ({
+      name: separate && !j.outputName ? legacyProjectName(product.name) : product.name,
+      sourceName: j.remoteNames?.get(product.name) ?? product.name,
+    }));
     return saveArchiveOutput(
       j.destination,
-      j.products,
-      path.join(storage, j.id),
+      layout,
+      products,
+      peer
+        ? async (item) => Readable.fromWeb(await peer.archiveDownload({ id: j.remoteId, name: item.sourceName }, signal))
+        : (item) => createReadStream(path.join(storage, j.id, item.sourceName)),
       lan,
       signal,
-      peer
-        ? async (item) => Readable.fromWeb(await peer.archiveDownload({ id: j.remoteId, name: item.name }, signal))
-        : undefined,
     );
   }
   async function request(action, v = {}, ctx = desktop) {
@@ -554,7 +573,7 @@ export async function createProjectArchive(directory, lan) {
         if (action === 'browse') {
           const dirs = [];
           for (const name of await source.list(rule.folder)) {
-            if (generated(name) || (rule.hidden && name.startsWith('.'))) continue;
+            if (isArchiveOutput(name) || (rule.hidden && name.startsWith('.'))) continue;
             checkName(name);
             if ((await source.inspect([...rule.folder, name])).kind === 'directory') dirs.push(name);
             if (dirs.length > 5000) throw new Error('目录超过 5000 项，请选择更具体的根目录。');
@@ -588,15 +607,22 @@ export async function createProjectArchive(directory, lan) {
         AbortSignal.timeout(3600_000),
         ...(ctx.signal ? [ctx.signal] : []),
       ]);
+    const preset = v.outputRef && state.presets.find(p => p.id === v.outputRef);
+    const label = typeof v.ruleName === 'string' && v.ruleName.trim() ? v.ruleName.trim().slice(0, 100) : preset?.name || root.label;
+    const created = Date.now();
+    const timeZone = typeof v.timeZone === 'string' && v.timeZone.length <= 100 ? v.timeZone : undefined;
     const j = {
       id: randomUUID(),
       requestId: v.requestId,
       rootId: root.id,
-      label: typeof v.ruleName === 'string' && v.ruleName.trim() ? v.ruleName.trim().slice(0, 100) : root.label,
+      label,
       owner: ctx.owner,
       controller,
       destination,
-      created: Date.now(),
+      created,
+      timeZone,
+      outputName: archiveOutputName(label, created, timeZone),
+      separate: rule.separate,
       bytes: 0,
       total: 0,
       products: [],
@@ -630,7 +656,7 @@ export async function createProjectArchive(directory, lan) {
         if (!peer?.current()) denied();
         stream = Readable.fromWeb(
           await peer.archiveDownload(
-            { id: j.remoteId, name: product.name },
+            { id: j.remoteId, name: j.remoteNames.get(product.name) },
             ctx.signal || AbortSignal.timeout(3600_000),
           ),
         );

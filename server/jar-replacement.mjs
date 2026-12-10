@@ -2,22 +2,26 @@ import { constants } from 'node:fs';
 import { copyFile, link, lstat, open, opendir, realpath, rename, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { localFileTimestamp } from '../shared/file-timestamp.mjs';
 
 export const replacementActions = ['replace-begin', 'replace-chunk', 'replace-finish', 'replace-cancel', 'replace-backups', 'replace-restore'];
 const chunkLimit = 2 * 1024 * 1024;
 function isBackup(target, name) {
   const prefix = path.basename(target) + '.';
   return typeof name === 'string' && name.startsWith(prefix) &&
-    /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.[a-f0-9]{8}\.bak$/.test(name.slice(prefix.length)) &&
+    /^(?:\d{14}|\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)\.[a-f0-9]{8}\.bak$/.test(name.slice(prefix.length)) &&
     path.basename(name) === name && !/[\r\n]/.test(name);
 }
 
 async function listBackups(target) {
-  const names = [];
-  for await (const entry of await opendir(path.dirname(target))) {
-    if (entry.isFile() && isBackup(target, entry.name)) names.push(entry.name);
+  const directory = path.dirname(target);
+  const backups = [];
+  for await (const entry of await opendir(directory)) {
+    if (!entry.isFile() || !isBackup(target, entry.name)) continue;
+    const info = await entryInfo(path.join(directory, entry.name));
+    if (info?.isFile()) backups.push({ name: entry.name, modified: info.mtimeMs });
   }
-  return names.sort().reverse();
+  return backups.sort((a, b) => b.modified - a.modified || b.name.localeCompare(a.name)).map(item => item.name);
 }
 
 async function entryInfo(target) {
@@ -150,7 +154,7 @@ export function createReplacements({ enqueue, stop, status, start, targetFor }) 
       await upload.file.sync();
       await upload.file.close();
       if (value.backup && info) {
-        backup = target + '.' + new Date().toISOString().replace(/[:.]/g, '-') + '.' + randomUUID().slice(0, 8) + '.bak';
+        backup = target + '.' + localFileTimestamp(new Date(), value.timeZone) + '.' + randomUUID().slice(0, 8) + '.bak';
         await copyFile(target, backup, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
       }
       await checkOriginal(upload);

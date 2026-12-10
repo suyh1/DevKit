@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, mkdir, writeFile, readFile, rm, rmdir, realpath, stat } from 'node:fs/promises';
+import { createWriteStream } from 'node:fs';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rename, rm, rmdir, realpath, stat, unlink } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { gunzipSync } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
@@ -13,10 +14,12 @@ import { createProjectStore } from './project-store.mjs';
 import { createLanWorkspaces } from './lan-workspaces.mjs';
 import { emptySharingServices } from '../shared/sharing.mjs';
 import { buffer } from 'node:stream/consumers';
+import { Readable } from 'node:stream';
 import { ZipReader, Uint8ArrayReader, Uint8ArrayWriter } from '@zip.js/zip.js';
 import { unpackTar } from 'modern-tar';
 import { createProjectArchive } from './project-archive.mjs';
 import { remoteDirectory } from './archive-source.mjs';
+import { saveArchiveOutput } from './archive-output.mjs';
 
 const projects = ['comm', 'logistics', 'politics', 'template', 'testing', 'water'];
 async function fixture(t) {
@@ -73,11 +76,15 @@ async function product(manager, job, p, ctx) {
 }
 
 test('六项目两种排除深度、合包或分包、持久规则及成品', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse('2025-12-31T18:04:05Z'));
   const { manager, rule, output, cfg } = await fixture(t);
   await manager.request('save-preset', { ...rule, name: '前端六项目', password: 'never-save-me' });
-  const job = await finish(manager, { ...rule, outputPath: output });
-  assert.equal(job.products.length, 1);
-  assert.ok(job.saved.startsWith(output + path.sep));
+  const naming = { ruleName: '前端六项目', timeZone: 'Asia/Shanghai', outputPath: output };
+  const name = 'code-bak-前端六项目-20260101020405';
+  const job = await finish(manager, { ...rule, ...naming });
+  assert.deepEqual(job.products.map(product => product.name), [name + '.zip']);
+  assert.equal(job.saved, path.join(output, name + '.zip'));
+  assert.deepEqual(await readdir(output), [name + '.zip']);
   const reader = new ZipReader(new Uint8ArrayReader(await product(manager, job, job.products[0])));
   const entries = await reader.getEntries();
   for (const p of projects) {
@@ -97,7 +104,7 @@ test('六项目两种排除深度、合包或分包、持久规则及成品', as
   await reader.close();
   const native = path.join(output, 'unpacked');
   await mkdir(native);
-  const zipPath = path.join(job.saved, job.products[0].name);
+  const zipPath = job.saved;
   if (process.platform === 'win32') {
     const script = [
       '$shell=New-Object -ComObject Shell.Application',
@@ -117,12 +124,15 @@ test('六项目两种排除深度、合包或分包、持久规则及成品', as
   assert.equal(await readFile(path.join(native, 'water', 'package.json'), 'utf8'), 'water');
   const recursive = {
     ...rule,
+    ...naming,
     excludes: [{ name: 'node_modules', scope: 'any' }],
     format: 'tar.gz',
     separate: true,
   };
   const six = await finish(manager, recursive);
-  assert.equal(six.products.length, 6);
+  assert.equal(six.saved, path.join(output, name));
+  assert.deepEqual(six.products.map(product => product.name), projects.map(project => project + '.tar.gz'));
+  assert.deepEqual((await readdir(six.saved)).sort(), six.products.map(product => product.name).sort());
   for (const p of six.products) {
     const tar = await unpackTar(gunzipSync(await product(manager, six, p)));
     const names = tar.map((e) => e.header.name);
@@ -154,7 +164,8 @@ test('同一授权下每条规则独立保存，重启后的保存重试使用�
   const b = await manager.request('create-preset', { ...rule, name: '乙', outputPath: other });
   const jobB = await finish(manager, b.rule);
   assert.equal(path.dirname(jobB.saved), other);
-  assert.ok((await stat(path.join(jobB.saved, jobB.products[0].name))).isFile());
+  assert.ok((await stat(jobB.saved)).isFile());
+  assert.match(path.basename(jobB.saved), /^code-bak-乙-\d{14}\.zip$/);
   await rmdir(output);
   const failed = await finish(manager, a.rule, undefined, '保存失败');
   await manager.request('save-preset', { ...rule, id: a.id, name: '甲', outputPath: other });
@@ -165,10 +176,72 @@ test('同一授权下每条规则独立保存，重启后的保存重试使用�
     const retried = await reopened.request('retry-output', { id: failed.id });
     assert.equal(retried.status, '完成', retried.error);
     assert.equal(path.dirname(retried.saved), output);
-    assert.ok((await stat(path.join(retried.saved, retried.products[0].name))).isFile());
+    assert.ok((await stat(retried.saved)).isFile());
+    assert.equal(path.basename(retried.saved), failed.products[0].name);
   } finally {
     await reopened.close();
   }
+});
+
+test('同秒执行保留旧成品，保存到来源目录时跳过打包成品', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse('2025-12-31T18:04:05Z'));
+  const { manager, rule, code } = await fixture(t);
+  const input = { ...rule, ruleName: '日报/前端', timeZone: 'Asia/Shanghai', outputPath: code };
+  const stem = 'code-bak-日报_前端-20260101020405';
+  const first = await finish(manager, { ...input, mode: 'current' });
+  const oldZip = await readFile(first.saved);
+  assert.equal(first.saved, path.join(code, stem + '.zip'));
+  await writeFile(path.join(code, 'comm', 'new-source'), 'fresh');
+  const second = await finish(manager, { ...input, mode: 'current' });
+  assert.equal(second.saved, path.join(code, stem + '-2.zip'));
+  assert.deepEqual(await readFile(first.saved), oldZip);
+  assert.notDeepEqual(await readFile(second.saved), oldZip);
+  const one = await finish(manager, { ...input, projects: ['comm'], separate: true });
+  const two = await finish(manager, { ...input, projects: ['comm'], separate: true });
+  assert.equal(one.saved, path.join(code, stem));
+  assert.equal(two.saved, path.join(code, stem + '-2'));
+  assert.deepEqual(await readdir(two.saved), ['comm.zip']);
+  const preview = await manager.request('preview', { ...input, mode: 'current' });
+  assert.ok(preview.names.every(name => !name.includes(stem)));
+  assert.equal(preview.skipped.filter(entry => entry.reason === '打包成品').length, 4);
+});
+
+test('SFTP 保存整体分卷时不覆盖同名卷，分别打包保留项目名称', async t => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'devkit-sftp-products-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const base = '/backup';
+  const local = target => path.join(directory, path.posix.relative(base, target));
+  const at = action => (target, ...args) => {
+    const cb = args.pop();
+    action(local(target), ...args).then(result => cb(null, result), error => {
+      if (error.code === 'ENOENT') error.code = 2;
+      cb(error);
+    });
+  };
+  const sftp = {
+    realpath: (target, cb) => cb(null, target),
+    lstat: at(stat), mkdir: at(mkdir), rmdir: at(rmdir), unlink: at(unlink),
+    rename: at((source, target) => rename(source, local(target))),
+    createWriteStream: (target, options) => createWriteStream(local(target), options),
+  };
+  const lan = { archiveSftp: async () => ({ client: { sftp: cb => cb(null, sftp), destroy() {} }, platform: 'linux' }) };
+  const destination = { output: base, outputCanonical: base, hostId: 'fixture' };
+  const signal = new AbortController().signal;
+  const name = 'code-bak-远端-20260101020405';
+  await writeFile(local(`${base}/${name}.zip`), 'existing');
+  const openProduct = item => Readable.from([item.name]);
+  const combined = await saveArchiveOutput(destination, { name, separate: false }, [
+    { name: name + '.z01' }, { name: name + '.zip' },
+  ], openProduct, lan, signal);
+  assert.equal(combined, `${base}/${name}-2.zip`);
+  assert.deepEqual((await readdir(directory)).sort(), [name + '-2.z01', name + '-2.zip', name + '.zip']);
+  assert.equal(await readFile(local(combined), 'utf8'), name + '.zip');
+  assert.equal(await readFile(local(`${base}/${name}.zip`), 'utf8'), 'existing');
+  const separate = await saveArchiveOutput(destination, { name, separate: true }, [
+    { name: '前端.tar.gz' }, { name: '后端.tar.gz' },
+  ], openProduct, lan, signal);
+  assert.equal(separate, `${base}/${name}`);
+  assert.deepEqual((await readdir(local(separate))).sort(), ['前端.tar.gz', '后端.tar.gz']);
 });
 
 test('升级时把旧保存目录迁移到已启用另存的规则，清除来源固定排除项', async (t) => {
@@ -198,7 +271,7 @@ test('升级时把旧保存目录迁移到已启用另存的规则，清除来�
 });
 
 test('AES ZIP 分卷可解密，内容一致，错误口令失败', async (t) => {
-  const { manager, rule, code } = await fixture(t);
+  const { manager, rule, code, output } = await fixture(t);
   const payload = randomBytes(2 * 1024 ** 2 + 512);
   await writeFile(path.join(code, 'comm', 'large.bin'), payload);
   const job = await finish(manager, {
@@ -208,10 +281,13 @@ test('AES ZIP 分卷可解密，内容一致，错误口令失败', async (t) =>
     encrypt: true,
     password: 'sample-pass',
     splitMiB: 1,
+    outputPath: output,
   });
   assert.equal(job.products.length, 3);
   assert.match(job.products[0].name, /\.z01$/);
   assert.match(job.products.at(-1).name, /\.zip$/);
+  assert.deepEqual((await readdir(output)).sort(), job.products.map(item => item.name).sort());
+  assert.equal(job.saved, path.join(output, job.products.at(-1).name));
   const readers = await Promise.all(
     job.products.map(async (p) => new Uint8ArrayReader(await product(manager, job, p))),
   );
@@ -346,7 +422,8 @@ test('DevKit 间使用目标机本地目录和会话，原地生成后经中心�
     const preview = await center.request('preview', { ...rule, rootId: r.id });
     assert.equal(preview.files, 24);
     const job = await finish(center, { ...rule, rootId: r.id, outputPath: parent });
-    assert.equal((await stat(path.join(job.saved, job.products[0].name))).size, job.products[0].size);
+    assert.equal((await stat(job.saved)).size, job.products[0].size);
+    assert.match(path.basename(job.saved), /^code-bak-前端项目-\d{14}\.zip$/);
     const zip = new ZipReader(new Uint8ArrayReader(await product(center, job, job.products[0])));
     assert.ok((await zip.getEntries()).some((e) => e.filename === 'water/package.json'));
     await zip.close();

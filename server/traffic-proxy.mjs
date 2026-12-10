@@ -10,6 +10,16 @@ import { atomicFile } from './atomic-file.mjs';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const MAX_CAPTURES = 200;
+const MAX_MARKED_CAPTURES = 200;
+const correlationHeaders = [
+  'x-request-id', 'request-id', 'x-correlation-id', 'correlation-id',
+  'traceparent', 'x-trace-id', 'trace-id', 'x-b3-traceid', 'b3',
+];
+
+function captureRow(capture, mark) {
+  const { id, startedAt, method, path, status, durationMs, resBytes, fault, traceIds } = capture;
+  return { id, startedAt, method, path, status, durationMs, resBytes, fault, traceIds, mark };
+}
 
 function lanAddresses(listenHost, port) {
   if (!port) return [];
@@ -141,9 +151,9 @@ export async function createTrafficProxy(directory, { collab } = {}) {
   }
   initialProfiles.forEach(register);
 
-  function summary(proxy) {
+  function summary(proxy, view) {
     return {
-      ...(proxy ? proxy.status() : { running: false, addresses: [], config: defaultConfig, rules: [], captures: [], port: 0 }),
+      ...(proxy ? proxy.status(view) : { running: false, addresses: [], config: defaultConfig, rules: [], captures: [], markedCaptures: [], port: 0 }),
       proxyId: proxy?.profile.id ?? '',
       proxies: Array.from(proxies.values(), item => ({
         id: item.profile.id, name: item.profile.name, config: item.profile.config, ...item.endpoint(),
@@ -151,15 +161,15 @@ export async function createTrafficProxy(directory, { collab } = {}) {
     };
   }
 
-  async function request(action, payload, access) {
+  async function request(action, payload, access, actor) {
     const first = proxies.values().next().value;
     const proxy = payload.proxyId === undefined ? first : proxies.get(payload.proxyId);
-    if (action === 'get') return summary(proxy ?? first);
+    if (action === 'get') return summary(proxy ?? first, payload.view);
     if (action === 'create-proxy') {
       if (!access.edit) throw fail('未授予代理配置编辑权限。', 403);
       const profile = { id: randomUUID(), name: proxyName(payload.name), config: proxyConfig(payload), rules: [] };
       await persist([...profiles(), profile]);
-      return summary(register(profile));
+      return summary(register(profile), payload.view);
     }
     if (!proxy || (action === 'remove-proxy' && !payload.proxyId)) throw fail('代理不存在，请刷新代理列表。', 404);
     if (action === 'remove-proxy') {
@@ -168,10 +178,10 @@ export async function createTrafficProxy(directory, { collab } = {}) {
       await persist(profiles().filter(item => item !== proxy.profile));
       await proxy.close();
       proxies.delete(proxy.profile.id);
-      return summary(proxies.values().next().value);
+      return summary(proxies.values().next().value, payload.view);
     }
-    const result = await proxy.request(action, payload, access);
-    return result ?? summary(proxy);
+    const result = await proxy.request(action, payload, access, actor);
+    return result ?? summary(proxy, payload.view);
   }
 
   // Serialize management calls so concurrent edits share one durable configuration
@@ -183,8 +193,8 @@ export async function createTrafficProxy(directory, { collab } = {}) {
     return result;
   }
   return {
-    request(action, payload = {}, access = { edit: true, control: true }) {
-      return enqueue(() => request(action, payload, access));
+    request(action, payload = {}, access = { edit: true, control: true }, actor = '本机') {
+      return enqueue(() => request(action, payload, access, actor));
     },
     close() {
       return enqueue(() => Promise.all(Array.from(proxies.values(), proxy => proxy.close())));
@@ -198,10 +208,16 @@ function createListener(state, collab, update) {
   let activeHost = '';
   const sockets = new Set();
   const captures = [];
+  const marked = new Map();
 
   function recordCapture(entry) {
-    captures.unshift(entry);
+    const traceIds = correlationHeaders.flatMap(name => [entry.reqHeaders[name], entry.resHeaders[name]]);
+    captures.unshift({ ...entry, traceIds: [...new Set(traceIds.flat().filter(Boolean))] });
     if (captures.length > MAX_CAPTURES) captures.length = MAX_CAPTURES;
+  }
+
+  function findCapture(id) {
+    return marked.get(id)?.capture ?? captures.find(capture => capture.id === id);
   }
 
   function endpoint() {
@@ -213,12 +229,13 @@ function createListener(state, collab, update) {
     };
   }
 
-  function statusSummary() {
+  function statusSummary(view) {
     return {
       ...endpoint(),
       config: state.config,
       rules: state.rules,
-      captures,
+      captures: view === 'list' ? captures.map(capture => captureRow(capture, marked.get(capture.id)?.mark)) : [...captures],
+      markedCaptures: Array.from(marked.values(), ({ capture, mark }) => captureRow(capture, mark)).reverse(),
     };
   }
 
@@ -429,7 +446,28 @@ function createListener(state, collab, update) {
     profile: state,
     status: statusSummary,
     endpoint,
-    async request(action, payload, access) {
+    async request(action, payload, access, actor) {
+      if (action === 'capture-detail') {
+        const capture = findCapture(payload.id);
+        if (!capture) throw fail('这条抓包记录已不可用，请选择其他请求。', 404);
+        return capture;
+      }
+
+      if (action === 'mark-capture' || action === 'unmark-capture') {
+        if (!access.edit) throw fail('未授予抓包标记编辑权限。', 403);
+        const { id } = payload;
+        if (action === 'unmark-capture') {
+          marked.delete(id);
+          return;
+        }
+        if (marked.has(id)) return;
+        const capture = findCapture(id);
+        if (!capture) throw fail('这条请求已移出实时流量，无法标记。', 404);
+        if (marked.size >= MAX_MARKED_CAPTURES) throw fail(`每个代理最多标记 ${MAX_MARKED_CAPTURES} 条请求，请先取消部分标记。`, 409);
+        marked.set(id, { capture, mark: { by: actor, at: new Date().toISOString() } });
+        return;
+      }
+
       if (action === 'save-config') {
         if (!access.edit) throw fail('未授予代理配置编辑权限。', 403);
         await update({ name: proxyName(payload.name ?? state.name), config: proxyConfig(payload) });
@@ -490,13 +528,14 @@ function createListener(state, collab, update) {
       }
 
       if (action === 'export-har') {
-        const subset = payload.id ? captures.filter((c) => c.id === payload.id) : captures;
+        const capture = payload.id ? findCapture(payload.id) : undefined;
+        const subset = payload.id ? (capture ? [capture] : []) : captures;
         return { text: JSON.stringify(buildHar(subset), null, 2), count: subset.length };
       }
 
       if (action === 'save-to-mock') {
         if (!access.edit) throw fail('未授予转存 Mock 权限。', 403);
-        const cap = captures.find((c) => c.id === payload.id);
+        const cap = findCapture(payload.id);
         if (!cap) throw fail('未找到指定抓包记录。', 404);
         if (cap.resBodyNote) throw fail('仅完整的文本响应可转存为 Mock。');
         const pathOnly = cap.path.split('?')[0];

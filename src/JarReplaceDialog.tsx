@@ -42,10 +42,11 @@ export default function JarReplaceDialog({ item, host, canRestore, close }: { it
     pending.current = true;
     setError('');
     try {
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
       if (restoring) {
         if (!selected) return;
         setProgress(start ? '正在停止服务、恢复备份并启动…' : '正在停止服务并恢复备份…');
-        setResult(await jarRequest<Result>('replace-restore', { id, expectedPath: target, name: selected, backup, start }));
+        setResult(await jarRequest<Result>('replace-restore', { id, expectedPath: target, name: selected, backup, start, timeZone }));
         return;
       }
       if (!ready) {
@@ -70,7 +71,7 @@ export default function JarReplaceDialog({ item, host, canRestore, close }: { it
       }
       if (!mounted.current) return;
       setProgress(start ? '正在替换文件并启动服务…' : '正在替换文件…');
-      const completed = await jarRequest<Result>('replace-finish', { ...session, size: file.size, backup, start });
+      const completed = await jarRequest<Result>('replace-finish', { ...session, size: file.size, backup, start, timeZone });
       token.current = '';
       setResult(completed);
     } catch (failure) {

@@ -9,11 +9,11 @@
 
 DevKit 是中文界面的本地开发工作台，提供 **7 类、114 个离线工具**，以及可通过局域网共享的项目中心、Nginx 配置与实例管理、接口设计、文档与调试一体化工作台。桌面端基于 Electron + React + TypeScript，Windows、Linux amd64、Linux ARM64 与 macOS Apple Silicon (ARM64) 共用内置 Chromium，无需目标电脑另装 Node.js、Python、Java、WebView2 或 WebKitGTK。运行 Nginx 实例需单独安装对应系统和架构的 nginx。
 
-当前版本：**v3.3.1**。工具输入和结果默认只保存在内存中；偏好、收藏、主动保存的 API 项目、HTTP 请求集合、服务管理和项目中心配置按各自规则保存。局域网共享和远程主机连接、手动入口检测、启用的定时监控及显式发送的 HTTP 调试请求会使用网络，无遥测和远程字体。运行 JAR、npm 项目或解释器脚本时，请在目标主机安装对应的运行时。
+当前版本：**v3.3.2**。工具输入和结果默认只保存在内存中；偏好、收藏、主动保存的 API 项目、HTTP 请求集合、服务管理和项目中心配置按各自规则保存。局域网共享和远程主机连接、手动入口检测、启用的定时监控及显式发送的 HTTP 调试请求会使用网络，无遥测和远程字体。运行 JAR、npm 项目或解释器脚本时，请在目标主机安装对应的运行时。
 
 ## 开始使用
 
-1. 根据系统选择安装包：Windows 使用 `DevKit_3.3.1_x64-setup.exe`；Linux amd64 / ARM64 使用对应架构的 `.deb`；macOS Apple Silicon (M 系列芯片) 使用 `DevKit_3.3.1_arm64.dmg`。发行合集目录为 `artifacts/release-3.3.1/`。
+1. 根据系统选择安装包：Windows 使用 `DevKit_3.3.2_x64-setup.exe`；Linux amd64 / ARM64 使用对应架构的 `.deb`；macOS Apple Silicon (M 系列芯片) 使用 `DevKit_3.3.2_arm64.dmg`。发行合集目录为 `artifacts/release-3.3.2/`。
 2. 在总览粘贴内容或拖入文本文件，选择匹配动作。按 `Ctrl/Cmd + K` 打开全局搜索。工具可载入示例、粘贴文本或导入本地文件，处理后复制、导出或继续送入其他工具。
 3. 需要管理开发、测试、生产入口时，打开侧栏的“项目中心”，添加项目与配置档案；其他电脑需要访问时，使用顶部工具栏的“局域网共享”统一开放模块和设置权限。
 4. 管理其他电脑时，在“共享栏目 → 远程主机与终端”保存 DevKit 共享或 SSH 连接，并勾选所需栏目。回到服务管理或 Nginx 配置，添加实例时选择本机或已保存的目标主机。浏览远程文件时可直接打开绝对目录，也可逐级浏览。在“局域网共享”开放“远程主机与终端”后，获准的访客可查看同一份主机清单，并按监控和日志权限查看对应主机的记录。
@@ -271,7 +271,7 @@ JSON 格式化的缩进与换行位于「编辑器设置」。CSS 动效曲线�
 - **工作台外观**：总览首屏可根据色值、链接、配置、日志、文件名或操作词推荐本机工具和共享栏目，并显示匹配原因；各工具与栏目的输入示例见[总览内容匹配清单](docs/overview-matching.md)。也可拖入文本文件，或用内置示例尝试识别。下方可打开常用工具、继续工作，或按分类直接进入对应的工具库。向下滚动或点击「浏览工具库」，切换到可独立滚动的工具库，支持搜索及卡片、列表两种视图。分类、收藏、最近使用和共享栏目通过侧栏进入。多行输入框会随内容增减高度，达到上限后可在框内滚动。输入框和选择框获得焦点时，底部显示一条主题色细线。用 Tab 导航时，按钮和链接显示细轮廓。滚动条、下拉选项和字号滑杆随主题切换。浮动顶栏的「工作区」菜单提供保存与恢复，旁边可打开全局搜索和局域网共享设置。在「我的收藏」中移除工具后可从通知撤销。内容识别后按 Alt+↓ 进入候选，用方向键选择、Enter 打开。长表单只滚动正文，标题和底部操作始终可见。详见 [界面设计说明](docs/interface-design.md)。
 - **工具与共享栏目的内部界面**。工具任务和共享模块采用统一的标题、操作区和内容面板层次。工具编辑器区分输入、结果和文件状态，项目档案与实例列表突出当前项，日志和监控以状态颜色区分追踪、暂停和服务状态。详见 [界面设计说明](docs/interface-design.md)。 文档原文与结果、坐标复制选项、调色板导出格式及共享栏目的短选项支持键盘分段选择。共享列表首次读取时使用骨架占位。
 - **JSON 阅读视图**：工具结果、JWT、HTTP 客户端、API 调试和代理抓包共用字段树。左列按层级缩进，右列对齐值。可搜索字段和值、用方向键导航、就地展开长文本，并从所选行复制原值或路径。对象数组可分页切换表格，原文保留长整数、指数写法与重复字段。Redis 值、完整的协议文本帧和字段映射也可就地打开 JSON。
-- **HTTP 代理抓包**：在「代理管理」弹窗内新增、编辑或删除代理。每个代理可独立监听端口，端口填 0 时自动分配。主页下拉选择要启停或查看的代理，各自保留故障规则和最近 200 条抓包。选中流量后默认显示响应正文，可切换请求、展开头字段或切换 JSON 原文。请求与响应详情随页面滚动。JSON 默认按可折叠的字段树展示，支持搜索，较大的结构按层级缩进。预览按内容编码与字符集解码，二进制和截断正文显示提示。
+- **HTTP 代理抓包**：在「代理管理」弹窗内新增、编辑或删除代理。每个代理可独立监听端口，端口填 0 时自动分配。主页下拉选择要启停或查看的代理，各自保留故障规则和最近 200 条抓包。实时流量支持组合筛选，如 `POST /orders 500`，也可按抓包 ID、请求 ID、Trace ID 或状态码范围筛选。点击星标把请求加入该代理的共享「标记列表」，同事选择同一个代理即可查看。每个代理可标记 200 条，清空实时流量会保留标记，DevKit 主机端进程重启会清空抓包与标记。选中流量后默认显示响应正文，可切换请求、展开头字段或切换 JSON 原文。请求与响应详情随页面滚动。JSON 默认按可折叠的字段树展示，支持搜索，较大的结构按层级缩进。预览按内容编码与字符集解码，二进制和截断正文显示提示。
 - **共享栏目的窄屏导航**：数据库连接、环境配置集、容器项目、Hosts 方案、发布单、运维手册、HTTP 代理抓包、故障快照、协议调试端点与多机环境基线方案在窄屏上从目录进入详情。使用详情上沿的返回按钮可回到刚才的条目。环境配置按字段显隐、支持历史版本查看与恢复，导出前可单独选择是否包含明文密钥。系统 Hosts 写入前会显示当前内容与目标内容的差异，确认后备份再写入。
 
 - **按功能设计的工作区**：格式化使用单文档「编辑原文 / 查看结果」切换；编解码使用上下流程；代码与配置转换保留可调整分栏；差异对比使用并排双输入和下方差异。全部 114 个工具的逐项设计见 [工具交互设计说明](docs/tool-workflows.md)。
@@ -424,7 +424,7 @@ HTTPS 入口显示证书到期时间，可在 Webhook 设置中启用剩余 30 �
 
 ### 独立服务部署
 
-适合常驻主机：解压 `DevKit_ProjectCenter_3.3.1_node24.zip`，**服务端准备 Node.js 24+**，无需 `npm install`；浏览器客户端无需安装运行时。首次启动需提供口令。
+适合常驻主机：解压 `DevKit_ProjectCenter_3.3.2_node24.zip`，**服务端准备 Node.js 24+**，无需 `npm install`；浏览器客户端无需安装运行时。首次启动需提供口令。
 
 Windows PowerShell：
 
@@ -445,6 +445,8 @@ DEVKIT_PROJECT_PASSWORD='替换为独立访问口令' DEVKIT_SHARE_PROJECTS=true
 ## 代码项目打包
 
 桌面端在顶部「授权文件夹」添加允许打包的目录，可授权多个本机、SSH/SFTP 或远端 DevKit 文件夹。点「新建规则」会打开来源为空的独立规则。在左侧「规则配置」填写名称，点「选择目录」，在弹窗列表中打开授权文件夹及所需子文件夹，确认后下方目录随之更新。每条规则可单独浏览并选择成品保存目录，留空时从执行结果下载。可选择子项目、打包格式和排除深度，新规则默认保留点目录。在顶部工具栏保存整条规则，或点「执行规则」在同页查看进度并下载成品。支持 tar.gz、ZIP、AES-256 加密 ZIP 和标准 ZIP 分卷。[使用方法](docs/workspace-sharing.md#代码项目打包)
+
+整体打包会把 `code-bak-规则名-年月日时分秒.zip` 或 `.tar.gz` 直接保存到所选目录。分别打包会创建 `code-bak-规则名-年月日时分秒` 文件夹，各压缩包以项目名称命名。命名时间采用发起打包的电脑或浏览器的本地时区。
 
 ## 本机文件共享管理
 
@@ -521,14 +523,14 @@ npm run desktop   # 构建后启动 Electron
 
 | 目标 | 命令 | 输出 |
 | --- | --- | --- |
-| Windows x64 安装包 | `npm run bundle:windows` | `artifacts/windows-x64/DevKit_3.3.1_x64-setup.exe` |
-| Linux amd64 安装包 | `npm run bundle:linux` | `artifacts/linux-x64/DevKit_3.3.1-1_amd64.deb` |
-| Linux ARM64 / 麒麟安装包 | `npm run bundle:linux:arm64` | `artifacts/linux-arm64/DevKit_3.3.1-1_arm64.deb` |
-| macOS Apple Silicon (ARM64) 安装包 | `npm run bundle:macos:arm64` | `artifacts/macos-arm64/DevKit_3.3.1_arm64.dmg` |
+| Windows x64 安装包 | `npm run bundle:windows` | `artifacts/windows-x64/DevKit_3.3.2_x64-setup.exe` |
+| Linux amd64 安装包 | `npm run bundle:linux` | `artifacts/linux-x64/DevKit_3.3.2-1_amd64.deb` |
+| Linux ARM64 / 麒麟安装包 | `npm run bundle:linux:arm64` | `artifacts/linux-arm64/DevKit_3.3.2-1_arm64.deb` |
+| macOS Apple Silicon (ARM64) 安装包 | `npm run bundle:macos:arm64` | `artifacts/macos-arm64/DevKit_3.3.2_arm64.dmg` |
 | 麒麟 ARM64（命令别名） | `npm run bundle:kylin` | `同 Linux ARM64` |
-| 当前系统解压版 | `npm run bundle:host` | `artifacts/release-3.3.1/DevKit-<platform>-<arch>/` |
-| 多平台安装包合集 | `npm run bundle:all` | `artifacts/release-3.3.1/` |
-| 独立项目中心服务 | `npm run bundle:project-server` | `artifacts/release-3.3.1/DevKit_ProjectCenter_3.3.1_node24.zip` |
+| 当前系统解压版 | `npm run bundle:host` | `artifacts/release-3.3.2/DevKit-<platform>-<arch>/` |
+| 多平台安装包合集 | `npm run bundle:all` | `artifacts/release-3.3.2/` |
+| 独立项目中心服务 | `npm run bundle:project-server` | `artifacts/release-3.3.2/DevKit_ProjectCenter_3.3.2_node24.zip` |
 
 `bundle:all` 依次制作全平台安装包并汇总 `SHA256SUMS`、`release.json` 和当前 README（跨平台正式发行由 GitHub Actions 在各自系统构建后再执行 `--collect-only` 汇总）；独立服务 ZIP 使用单独的打包命令。仅汇总已经构建的安装包可运行：
 

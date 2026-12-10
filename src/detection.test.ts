@@ -51,6 +51,17 @@ describe('总览匹配清单', () => {
 });
 
 describe('推荐顺序和打开方式', () => {
+  it('联调抓包可从总览进入，原始 HTTP 请求仍匹配本机解析和共享栏目', () => {
+    for (const intent of ['联调抓包', '共享抓包']) {
+      expect(detectTools(intent)).toContainEqual(expect.objectContaining({ id: 'traffic-proxy', kind: 'workspace' }));
+    }
+    const matches = detectTools('POST /orders HTTP/1.1\nHost: localhost');
+    expect(matches).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'http-raw', kind: 'tool', options: { mode: 'http' } }),
+      expect.objectContaining({ id: 'http', kind: 'workspace' }),
+      expect.objectContaining({ id: 'traffic-proxy', kind: 'workspace' }),
+    ]));
+  });
   it.each([
     ['linux', '/srv/repos', '/srv/repos/app'],
     ['darwin', '/Users/team/repos', '/Users/team/repos/app'],

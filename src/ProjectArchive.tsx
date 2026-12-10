@@ -323,6 +323,7 @@ export default function ProjectArchive({
     const result = await request<Job>('start', {
       ...input,
       ruleName: name.trim(),
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       password: input.encrypt ? password : undefined,
       requestId: requestId(),
     });
@@ -786,11 +787,14 @@ export default function ProjectArchive({
                   <FileArchive size={18} />
                   <div>
                     <strong>
-                      预计 {rule.separate && rule.mode === 'children' ? count : count ? 1 : 0} 个归档
+                      预计 {rule.separate && rule.mode === 'children' ? count : count ? 1 : 0} 个压缩包
                     </strong>
+                    {rule.saveOutput && <small>{rule.separate && rule.mode === 'children'
+                      ? '保存到按规则名和时间命名的文件夹，压缩包以项目名命名。'
+                      : '压缩包直接保存到所选目录，以规则名和时间命名。'}</small>}
                     <small>
                       {rule.splitMiB ? '每卷 ' + rule.splitMiB + ' MiB · ' : ''}
-                      {rule.encrypt ? 'AES-256 加密 · ' : ''}成品保留 24 小时
+                      {rule.encrypt ? 'AES-256 加密 · ' : ''}执行结果中可下载 24 小时
                     </small>
                   </div>
                 </div>

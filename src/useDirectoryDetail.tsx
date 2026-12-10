@@ -12,6 +12,7 @@ export function useDirectoryDetail(label: string) {
     return measureDirectoryRoom(node);
   }, []);
   const back = useRef<HTMLButtonElement>(null);
+  const reset = useCallback(() => setShowDetail(false), []);
 
   function open(source: HTMLElement) {
     opener.current = source;
@@ -23,7 +24,7 @@ export function useDirectoryDetail(label: string) {
   }
 
   function returnToList() {
-    setShowDetail(false);
+    reset();
     requestAnimationFrame(() => {
       const rows = root.current?.querySelectorAll<HTMLButtonElement>('aside button:not(:disabled)') ?? [];
       const target = opener.current?.isConnected ? opener.current :
@@ -36,6 +37,8 @@ export function useDirectoryDetail(label: string) {
   return {
     split: { ref: measureSplit, 'data-detail-open': showDetail },
     open,
+    reset,
+    returnToList,
     back: <button ref={back} type="button" className="secondary-button ops-directory-back"
       onClick={returnToList}>返回{label}</button>,
   };

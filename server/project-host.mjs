@@ -438,7 +438,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             } else if (module === 'traffic-proxy') {
               const mgr = managers.trafficProxy?.();
               if (!mgr) return json(503, { error: 'HTTP 代理与故障注入暂不可用。' });
-              result = await mgr.request(action, payload, access);
+              result = await mgr.request(action, payload, access, session.visitor || '共享访客');
             } else if (module === 'incident-blackbox') {
               const mgr = managers.incidentBlackbox?.();
               if (!mgr) return json(503, { error: '故障快照与复盘暂不可用。' });
@@ -457,7 +457,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
               result = await hub.request(module, action, payload, { actor: session.visitor || '共享访客', access });
             }
             ensureCurrentSession();
-            if (!['get', 'preview', 'snippet', 'read-compose', 'logs', 'schema', 'redis-get', 'detail', 'frames', 'list-serial-ports', 'export-har', 'export-markdown', 'export-bundle', 'export-report', 'export-baseline', 'revisions'].includes(action)) {
+            if (!['get', 'preview', 'snippet', 'read-compose', 'logs', 'schema', 'redis-get', 'detail', 'capture-detail', 'frames', 'list-serial-ports', 'export-har', 'export-markdown', 'export-bundle', 'export-report', 'export-baseline', 'revisions'].includes(action)) {
               audit.record(session.visitor, `${module}.${action}`, 'ok');
             }
             return json(200, result ?? null);

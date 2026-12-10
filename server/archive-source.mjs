@@ -3,6 +3,7 @@ import { lstat, readdir, realpath } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { openSharedFile, isInside } from './file-share-browser.mjs';
 import { sshCall } from './lan-ssh.mjs';
+import { isArchiveOutput } from './archive-names.mjs';
 
 export function checkName(name) {
   if (
@@ -162,7 +163,7 @@ export function archiveRule(value) {
     folder: folder.map(checkName),
     mode: value.mode,
     projects: [...new Set(names.map(checkName))],
-    separate: value.separate === true,
+    separate: value.mode === 'children' && value.separate === true,
     format: value.format,
     splitMiB: split,
     encrypt: value.encrypt === true,
@@ -192,7 +193,7 @@ export async function scanArchive(source, root, rule, check) {
     check();
     if (++visited > 100_000 || depth > 64) throw new Error('超过 100000 项或 64 层，请缩小范围。');
     const leaf = rel.at(-1);
-    if (/^\.?devkit-archive-[a-f0-9-]{36}(?:\.part)?$/.test(leaf)) return skip(name, '打包成品');
+    if (isArchiveOutput(leaf)) return skip(name, '打包成品');
     const deny = rule.excludes.some((e) => e.name === leaf && (e.scope === 'any' || depth === 1));
     if (depth > 0 && (deny || (rule.env && /^\.env(?:$|\.)/.test(leaf) && leaf !== '.env.example')))
       return skip(name, '排除规则');
