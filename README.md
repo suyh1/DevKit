@@ -5,7 +5,7 @@
 <p align="center"><strong>English</strong> · <a href="README.zh-CN.md" lang="zh-CN">简体中文</a></p>
 <p align="center"><kbd>Windows x64</kbd> <kbd>Linux amd64 / ARM64</kbd> <kbd>macOS Apple Silicon</kbd></p>
 <p align="center"><a href="https://github.com/suyh1/DevKit/releases/latest"><img src="docs/assets/download-en.svg" alt="Download DevKit" width="214" height="48"></a></p>
-<p align="center"><a href="https://github.com/suyh1/DevKit/releases">v3.3.3 · Release notes</a></p>
+<p align="center"><a href="https://github.com/suyh1/DevKit/releases">v3.3.4 · Release notes</a></p>
 
 ## Get started
 
@@ -233,7 +233,7 @@ To collaborate, open **局域网共享** (LAN Sharing) in the desktop toolbar. S
 
 ### Run the standalone server
 
-To keep shared workspaces available with the desktop app closed, download and extract `DevKit_ProjectCenter_3.3.3_node24.zip`. Install Node.js 24 or later on the host. Open a terminal in the extracted directory, replace the example password and start the server.
+To keep shared workspaces available with the desktop app closed, download and extract `DevKit_ProjectCenter_3.3.4_node24.zip`. Install Node.js 24 or later on the host. Open a terminal in the extracted directory, replace the example password and start the server.
 
 **Windows PowerShell**
 
@@ -268,18 +268,18 @@ Clone the repository and run the preview script for your platform. You need Node
 For browser development, run `npm ci` followed by `npm run dev`. Use `npm run desktop` to build and launch Electron.
 
 <details>
-<summary>Packaging commands for v3.3.3</summary>
+<summary>Packaging commands for v3.3.4</summary>
 
 | Target | Command | Output |
 | --- | --- | --- |
-| Windows x64 | `npm run bundle:windows` | `artifacts/windows-x64/DevKit_3.3.3_x64-setup.exe` |
-| Linux amd64 | `npm run bundle:linux` | `artifacts/linux-x64/DevKit_3.3.3-1_amd64.deb` |
-| Linux ARM64 / Kylin | `npm run bundle:linux:arm64` | `artifacts/linux-arm64/DevKit_3.3.3-1_arm64.deb` |
-| macOS Apple Silicon | `npm run bundle:macos:arm64` | `artifacts/macos-arm64/DevKit_3.3.3_arm64.dmg` |
+| Windows x64 | `npm run bundle:windows` | `artifacts/windows-x64/DevKit_3.3.4_x64-setup.exe` |
+| Linux amd64 | `npm run bundle:linux` | `artifacts/linux-x64/DevKit_3.3.4-1_amd64.deb` |
+| Linux ARM64 / Kylin | `npm run bundle:linux:arm64` | `artifacts/linux-arm64/DevKit_3.3.4-1_arm64.deb` |
+| macOS Apple Silicon | `npm run bundle:macos:arm64` | `artifacts/macos-arm64/DevKit_3.3.4_arm64.dmg` |
 | Kylin ARM64 (alias) | `npm run bundle:kylin` | `Same as Linux ARM64` |
-| Unpacked desktop app | `npm run bundle:host` | `artifacts/release-3.3.3/DevKit-<platform>-<arch>/` |
-| Desktop release bundle | `npm run bundle:all` | `artifacts/release-3.3.3/` |
-| Standalone project server | `npm run bundle:project-server` | `artifacts/release-3.3.3/DevKit_ProjectCenter_3.3.3_node24.zip` |
+| Unpacked desktop app | `npm run bundle:host` | `artifacts/release-3.3.4/DevKit-<platform>-<arch>/` |
+| Desktop release bundle | `npm run bundle:all` | `artifacts/release-3.3.4/` |
+| Standalone project server | `npm run bundle:project-server` | `artifacts/release-3.3.4/DevKit_ProjectCenter_3.3.4_node24.zip` |
 
 </details>
 
@@ -300,4 +300,4 @@ The detailed guides are in Simplified Chinese.
 
 ## License and contact
 
-DevKit v3.3.3 is available for noncommercial use under the [PolyForm-Noncommercial-1.0.0 license](LICENSE). Contact **suyh1** for commercial licensing at [suyhem@163.com](mailto:suyhem@163.com). Code previously released under MIT retains its original license.
+DevKit v3.3.4 is available for noncommercial use under the [PolyForm-Noncommercial-1.0.0 license](LICENSE). Contact **suyh1** for commercial licensing at [suyhem@163.com](mailto:suyhem@163.com). Code previously released under MIT retains its original license.
