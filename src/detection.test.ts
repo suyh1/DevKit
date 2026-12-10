@@ -50,6 +50,9 @@ describe('总览匹配清单', () => {
 });
 
 describe('推荐顺序和打开方式', () => {
+  it.each(['/srv/repos/api', 'D:\\研发项目\\API 服务', '\\\\nas\\code\\前端'])('项目打包带入完整目录 %s', path => {
+    expect(detectTools('代码项目打包 "' + path + '"')[0]).toMatchObject({ id: 'project-archive', archivePath: path });
+  });
   it.each([
     ['[{"id":1}]', '$[*]'],
     ['{"items":[{"id":1}],"total":1}', '$["items"][*]'],

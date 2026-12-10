@@ -49,8 +49,13 @@ app.on('browser-window-created', (_event, window) => {
         await require('./shared-flows-smoke.cjs')(window, output);
         clearTimeout(timeout); app.exit(0); return;
       }
+      if (process.env.DEVKIT_TEST_ARCHIVE_ONLY === '1') {
+        await require('./archive-rules-smoke.cjs')(window, installation, waitFor);
+        clearTimeout(timeout); app.exit(0); return;
+      }
       if (process.env.DEVKIT_TEST_WORKSPACE_PAGES_ONLY === '1') {
         await require('./workspace-pages-smoke.cjs')(window, output);
+        await require('./archive-rules-smoke.cjs')(window, installation, waitFor);
         clearTimeout(timeout); app.exit(0); return;
       }
       if (process.env.DEVKIT_TEST_ANALYSIS_ONLY === '1') {

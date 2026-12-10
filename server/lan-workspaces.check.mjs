@@ -472,6 +472,13 @@ test('shared host editing and SSH/SFTP use write-only credentials and private se
   closes.push(() => archive.close());
   await mkdir(path.join(directory,'files','project'));
   await writeFile(path.join(directory,'files','project','source.js'),'export default 6;');
+  for (const id of [host.id, filesHost.id]) {
+    const listing = await archive.request('browse-host-directory', { hostId: id, directory: '/files' });
+    assert.ok(listing.entries.some(e => e.directory && e.path === '/files/project'));
+    const project = await archive.request('browse-host-directory', { hostId: id, directory: '/files/project' });
+    assert.equal(project.parent, '/files');
+    assert.deepEqual(project.entries, []);
+  }
   const archiveRoot = await archive.request('add-root',{hostId:filesHost.id,path:'/files',output:'/files'});
   const opts = {rootId:archiveRoot.id,mode:'children',projects:['project'],format:'zip',excludes:[],saveOutput:true};
   const preview = await archive.request('preview',opts);

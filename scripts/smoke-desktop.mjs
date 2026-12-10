@@ -26,6 +26,7 @@ environment.DEVKIT_TEST_FEATURES_ONLY = process.argv.includes('--features-only')
 environment.DEVKIT_TEST_NGINX_ONLY = process.argv.includes('--nginx-only') ? '1' : '';
 environment.DEVKIT_TEST_VNC_ONLY = process.argv.includes('--vnc-only') ? '1' : '';
 environment.DEVKIT_TEST_WORKSPACE_PAGES_ONLY = process.argv.includes('--workspace-pages-only') ? '1' : '';
+environment.DEVKIT_TEST_ARCHIVE_ONLY = process.argv.includes('--archive-only') ? '1' : '';
 environment.DEVKIT_TEST_SHARED_FLOWS_ONLY = process.argv.includes('--shared-flows-only') ? '1' : '';
 environment.DEVKIT_TEST_INVENTORY_ONLY = process.argv.includes('--inventory-only') ? '1' : '';
 environment.DEVKIT_TEST_JAR_ONLY = process.argv.includes('--jar-only') ? '1' : '';

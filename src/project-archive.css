@@ -188,8 +188,7 @@
   font: 600 12px/1.6 var(--font-ui);
 }
 .ar-rulebar,
-.ar-card,
-.project-archive > fieldset:not(.ar-grid) {
+.ar-card {
   border: 1px solid var(--line);
   background: var(--surface);
   border-radius: 14px;
@@ -447,17 +446,49 @@
   background: var(--success-tint);
   color: var(--success);
 }
-.ar-manage {
-  margin-bottom: 10px;
-}
-.project-archive > fieldset:not(.ar-grid) {
-  margin: 0 0 12px;
-  padding: 14px;
-}
-.project-archive > fieldset:not(.ar-grid) label {
+.ar-path-controls {
   display: grid;
-  gap: 4px;
-  margin-block: 8px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: stretch;
+}
+.ar-path-controls > :first-child {
+  width: 100%;
+}
+.ar-rule-actions {
+  flex-wrap: wrap;
+}
+.ar-source-path,
+.ar-create-hint,
+.ar-options label {
+  overflow-wrap: anywhere;
+}
+.ar-create-form {
+  display: grid;
+  gap: 14px;
+}
+.ar-create-form .ar-field {
+  margin: 0;
+}
+.ar-save-copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.ar-create-form summary {
+  cursor: pointer;
+  color: var(--text);
+}
+.ar-create-form details[open] summary {
+  margin-bottom: 8px;
+}
+.ar-create-hint {
+  color: var(--muted);
+  font-size: 13px;
+  padding: 9px 12px;
+  background: var(--soft);
+  border-radius: 8px;
 }
 .ar-jobs {
   margin-top: 2px;

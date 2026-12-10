@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import SegmentedControl from './SegmentedControl';
+import NewArchiveRule, { type NewRuleInput } from './NewArchiveRule';
 import Skeleton from './Skeleton';
 import { remoteRequest } from './workspace-remote';
 import {
   Archive,
   ArrowUp,
   Bookmark,
+  Plus,
   Check,
   ChevronDown,
   ChevronRight,
@@ -51,8 +53,10 @@ type Root = {
   output: boolean;
   path?: string;
   hostId?: string;
+  fixedExcludes?: string[];
+  outputPath?: string;
 };
-type State = {
+export type ArchiveState = {
   roots: Root[];
   hosts: { id: string; name: string; mode: string }[];
   jobs: Job[];
@@ -79,7 +83,10 @@ function presetDevice() {
 }
 async function request<T>(action: string, value: unknown = {}): Promise<T> {
   if (!window.devkitProjectArchive)
-    return remoteRequest<T>('project-archive', action, { ...(value as object), presetDevice: presetDevice() });
+    return remoteRequest<T>('project-archive', action, {
+      ...(value as object),
+      presetDevice: presetDevice(),
+    });
   const result = await window.devkitProjectArchive.request(action, value);
   if (result.error) throw new Error(result.error);
   return result.data as T;
@@ -101,7 +108,9 @@ function defaultRule(root?: Root): Rule {
   };
 }
 function requestId() {
-  const hex = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  const hex = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(
+    '',
+  );
   return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
 }
 export default function ProjectArchive({
@@ -116,7 +125,7 @@ export default function ProjectArchive({
   const admin = !!window.devkitProjectArchive,
     create = access?.create ?? admin,
     download = access?.download ?? admin;
-  const [state, setState] = useState<State>(),
+  const [state, setState] = useState<ArchiveState>(),
     [rule, setRule] = useState<Rule>(defaultRule),
     [dirs, setDirs] = useState<string[]>([]);
   const [preview, setPreview] = useState<Preview>(),
@@ -129,27 +138,20 @@ export default function ProjectArchive({
     [newName, setNewName] = useState(''),
     [presetName, setPresetName] = useState(''),
     [password, setPassword] = useState('');
-  const [hostId, setHostId] = useState(''),
-    [rootPath, setRootPath] = useState(''),
-    [output, setOutput] = useState(''),
-    [label, setLabel] = useState(''),
-    [forced, setForced] = useState('');
-  const [peerRoots, setPeerRoots] = useState<Root[]>([]),
-    [manage, setManage] = useState(false);
+  const [newRule, setNewRule] = useState<{ rootId: string; path: string }>();
   const [panel, setPanel] = useState<'rules' | 'save' | 'exclude' | 'options' | 'preview' | null>(null);
   const [view, setView] = useState<'configure' | 'jobs'>('configure');
   const [section, setSection] = useState<'projects' | 'settings'>('projects');
   const [presetId, setPresetId] = useState('');
   const [presetFilter, setPresetFilter] = useState('');
-  const root = state?.roots.find((r) => r.id === rule.rootId),
-    host = state?.hosts.find((h) => h.id === hostId);
+  const root = state?.roots.find((r) => r.id === rule.rootId);
   const update = (fields: Partial<Rule>) => {
     setRule((r) => ({ ...r, ...fields }));
     setPreview(undefined);
     setNotice('');
   };
   const refresh = useCallback(async () => {
-    const data = await request<State>('get');
+    const data = await request<ArchiveState>('get');
     setState(data);
     return data;
   }, []);
@@ -163,7 +165,7 @@ export default function ProjectArchive({
     let disposed = false;
     const load = async () => {
       try {
-        const data = await request<State>('get');
+        const data = await request<ArchiveState>('get');
         if (!disposed) {
           setState(data);
           setRule((r) => (data.roots.some((item) => item.id === r.rootId) ? r : defaultRule(data.roots[0])));
@@ -183,17 +185,22 @@ export default function ProjectArchive({
     if (!active || !state || !seed || lastSeed.current === seed) return;
     lastSeed.current = seed;
     setView('configure');
-    setPresetId('');
-    setPresetName('');
     const match = state.roots.find((r) => !r.hostId && r.path === seed.path);
-    if (match) setRule({ ...defaultRule(match), mode: 'current' });
-    else {
-      setRootPath(seed.path);
-      setHostId('');
-      setManage(true);
-      setRule((r) => ({ ...r, mode: 'current' }));
+    setSection('projects');
+    setError('');
+    setNotice('');
+    if (match) {
+      setPresetId('');
+      setPresetName('');
+      setPassword('');
+      setPreview(undefined);
+      autoSelect.current = false;
+      setRule({ ...defaultRule(match), mode: 'current' });
+      setNewRule(undefined);
+    } else if (admin) {
+      setNewRule({ rootId: '', path: seed.path });
     }
-  }, [active, seed, state]);
+  }, [active, admin, seed, state]);
   const folderKey = JSON.stringify(rule.folder);
   useEffect(() => {
     generation.current++;
@@ -255,7 +262,11 @@ export default function ProjectArchive({
   }
   async function start(input: Rule) {
     if (input.encrypt && password.length < 8) throw new Error('请输入本次 ZIP 密码（至少 8 字）。');
-    await request('start', { ...input, password: input.encrypt ? password : undefined, requestId: requestId() });
+    await request('start', {
+      ...input,
+      password: input.encrypt ? password : undefined,
+      requestId: requestId(),
+    });
     setPassword('');
     await refresh();
     setPanel(null);
@@ -264,7 +275,7 @@ export default function ProjectArchive({
   }
   const filtered = dirs.filter((n) => n.toLocaleLowerCase().includes(filter.toLocaleLowerCase()));
   const pages = Math.max(1, Math.ceil(filtered.length / 50));
-  const resetPreset = (p: State['presets'][number]) => {
+  const resetPreset = (p: ArchiveState['presets'][number]) => {
     autoSelect.current = false;
     setRule(p.rule);
     setPresetId(p.id);
@@ -276,6 +287,50 @@ export default function ProjectArchive({
     setPassword('');
     setPreview(undefined);
   };
+  async function createRule(input: NewRuleInput) {
+    const next = await request<ArchiveState['presets'][number]>('create-preset', {
+      ...defaultRule(),
+      ...input,
+      mode: 'current',
+    });
+    resetPreset(next);
+    setSection('projects');
+    setNewRule(undefined);
+    try {
+      await refresh();
+      setNotice('规则已创建。');
+    } catch (failure) {
+      setError('规则已创建，刷新列表失败：' + (failure as Error).message);
+    }
+  }
+  function removePreset(preset: ArchiveState['presets'][number]) {
+    if (!window.confirm('删除规则「' + preset.name + '」？来源目录可继续用于其他规则。')) return;
+    void act(async () => {
+      await request('delete-preset', { id: preset.id });
+      await refresh();
+      if (preset.id === presetId) {
+        setPresetId('');
+        setPresetName('');
+      }
+      setNotice('规则已删除。');
+    });
+  }
+  function removeSource(source: Root) {
+    if (
+      !window.confirm(
+        '移除来源「' +
+          source.label +
+          '」？所有使用此来源的规则将被删除，相关任务将停止，访客将失去此来源的访问权限。',
+      )
+    )
+      return;
+    void act(async () => {
+      await request('remove-root', { id: source.id });
+      const data = await refresh();
+      changeRoot(data.roots[0]);
+      setNotice('来源已移除。');
+    });
+  }
   const selected = state?.presets.find((p) => p.id === presetId);
   const modified =
     selected &&
@@ -357,7 +412,7 @@ export default function ProjectArchive({
             ]}
           />
         )}
-        {showConfig && (
+        {showConfig && root && (
           <div className="ar-actions">
             <button disabled={busy || !ready} onClick={showPreview}>
               <Eye />
@@ -391,146 +446,57 @@ export default function ProjectArchive({
             <div>
               <small>当前规则</small>
               <strong>
-                {selected?.name || '自定义配置'}
+                {selected?.name || (state.roots.length ? '临时配置' : '尚无规则')}
                 {modified && <em>已修改</em>}
               </strong>
             </div>
             <div className="ar-rule-actions">
               <button
-                disabled={busy || !state.presets.length}
-                onClick={() => {
-                  setPresetFilter('');
-                  setPanel('rules');
-                }}
+                className={!state.roots.length ? 'ar-primary' : undefined}
+                disabled={busy || (!admin && !state.roots.length)}
+                onClick={() => setNewRule({ rootId: root?.id || state.roots[0]?.id || '', path: '' })}
               >
-                <ChevronDown />
-                切换规则
+                <Plus />
+                新建规则
               </button>
-              <button disabled={busy || !ready} onClick={() => setPanel('save')}>
-                <Save />
-                保存规则
-              </button>
-            </div>
-          </div>
-          {admin && (
-            <button className="ar-manage" onClick={() => setManage(!manage)} aria-expanded={manage}>
-              <Settings2 />
-              管理来源目录
-            </button>
-          )}
-          {admin && (manage || state?.roots.length === 0) && (
-            <fieldset disabled={busy}>
-              <legend>登记允许打包的目录</legend>
-              <label>
-                来源主机
-                <select
-                  value={hostId}
-                  onChange={(e) => {
-                    const id = e.target.value;
-                    setHostId(id);
-                    setRootPath('');
-                    setOutput('');
-                    setPeerRoots([]);
-                    if (state?.hosts.find((h) => h.id === id)?.mode === 'share')
-                      void act(async () => setPeerRoots(await request('peer-roots', { hostId: id })));
+              {!!state.presets.length && (
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    setPresetFilter('');
+                    setPanel('rules');
                   }}
                 >
-                  <option value="">共享主机</option>
-                  {state?.hosts.map((h) => (
-                    <option value={h.id} key={h.id}>
-                      {h.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {host?.mode === 'share' ? (
-                <label>
-                  远端授权目录
-                  <select value={rootPath} onChange={(e) => setRootPath(e.target.value)}>
-                    <option value="">选择目录</option>
-                    {peerRoots.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : (
-                <>
-                  <label>
-                    来源绝对路径
-                    <input value={rootPath} onChange={(e) => setRootPath(e.target.value)} />
-                  </label>
-                  {!hostId && (
-                    <button
-                      onClick={() =>
-                        void act(async () => {
-                          const p = await request<string>('choose-directory');
-                          if (p) setRootPath(p);
-                        })
-                      }
-                    >
-                      浏览本机目录
-                    </button>
-                  )}
-                  <label>
-                    允许保存到（可选，来源主机绝对路径）
-                    <input value={output} onChange={(e) => setOutput(e.target.value)} />
-                  </label>
-                  <label>
-                    强制排除名称（每行一项）
-                    <textarea value={forced} onChange={(e) => setForced(e.target.value)} />
-                  </label>
-                </>
+                  <ChevronDown />
+                  切换规则
+                </button>
               )}
-              <label>
-                目录名称
-                <input value={label} onChange={(e) => setLabel(e.target.value)} />
-              </label>
-              <button
-                disabled={!rootPath}
-                onClick={() =>
-                  void act(async () => {
-                    const next = await request<Root>('add-root', {
-                      label,
-                      path: rootPath,
-                      hostId,
-                      output,
-                      excludes: host?.mode === 'share' ? [] : forced.split('\n').filter(Boolean),
-                    });
-                    await refresh();
-                    changeRoot(next);
-                    if (seed?.path === rootPath) update({ mode: 'current' });
-                    setManage(false);
-                    setRootPath('');
-                    setLabel('');
-                    setOutput('');
-                    setForced('');
-                  })
-                }
-              >
-                登记来源
-              </button>
-              {state?.roots.map((r) => (
-                <div key={r.id}>
-                  {r.host} · {r.label}{' '}
-                  <button
-                    onClick={() =>
-                      void act(async () => {
-                        if (!window.confirm('移除此来源及其规则，并停止相关任务？')) return;
-                        await request('remove-root', { id: r.id });
-                        const next = await refresh();
-                        if (r.id === rule.rootId) changeRoot(next.roots[0]);
-                      })
-                    }
-                  >
-                    移除
-                  </button>
-                </div>
-              ))}
-            </fieldset>
+              {root && (
+                <button disabled={busy || !ready} onClick={() => setPanel('save')}>
+                  <Save />
+                  保存规则
+                </button>
+              )}
+              {selected?.editable && (
+                <button
+                  disabled={busy}
+                  aria-label={'删除规则 ' + selected.name}
+                  title="删除当前规则"
+                  onClick={() => removePreset(selected)}
+                >
+                  <Trash2 />
+                  删除规则
+                </button>
+              )}
+            </div>
+          </div>
+          {!state.roots.length && (
+            <p className="ar-empty">
+              {admin
+                ? '点击「新建规则」，选择第一个要打包的项目目录。'
+                : '尚无可用来源，请联系共享主机管理员添加项目目录。'}
+            </p>
           )}
-          {!state.roots.length && <p className="ar-empty">尚未登记可用的来源目录。</p>}
           {!!state.roots.length && (
             <fieldset className="ar-grid" data-section={section} disabled={busy}>
               <div className="ar-section-picker">
@@ -552,19 +518,31 @@ export default function ProjectArchive({
                   <h2>项目选择</h2>
                   <small>{count} 个已选</small>
                 </div>
-                <label className="ar-field">
-                  来源主机与目录
-                  <select
-                    value={rule.rootId}
-                    onChange={(e) => changeRoot(state.roots.find((r) => r.id === e.target.value))}
-                  >
-                    {state.roots.map((r) => (
-                      <option value={r.id} key={r.id}>
-                        {r.host} · {r.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <div className="ar-field">
+                  <label htmlFor="archive-project-source">项目来源</label>
+                  <div className="ar-path-controls">
+                    <select
+                      id="archive-project-source"
+                      value={rule.rootId}
+                      onChange={(e) => changeRoot(state.roots.find((r) => r.id === e.target.value))}
+                    >
+                      {state.roots.map((r) => (
+                        <option value={r.id} key={r.id}>
+                          {r.host} · {r.label}
+                        </option>
+                      ))}
+                    </select>
+                    {admin && root && (
+                      <button onClick={() => removeSource(root)}>
+                        <Trash2 />
+                        移除来源
+                      </button>
+                    )}
+                  </div>
+                  {admin && root?.mode !== 'share' && root?.path && (
+                    <small className="ar-source-path">{root.path}</small>
+                  )}
+                </div>
                 <SegmentedControl
                   label="项目范围"
                   value={rule.mode}
@@ -705,7 +683,9 @@ export default function ProjectArchive({
                   <div className="ar-delivery">
                     <FileArchive size={18} />
                     <div>
-                      <strong>预计 {rule.separate && rule.mode === 'children' ? count : count ? 1 : 0} 个归档</strong>
+                      <strong>
+                        预计 {rule.separate && rule.mode === 'children' ? count : count ? 1 : 0} 个归档
+                      </strong>
                       <small>
                         {rule.splitMiB ? '每卷 ' + rule.splitMiB + ' MiB · ' : ''}
                         {rule.encrypt ? 'AES-256 加密 · ' : ''}成品保留 24 小时
@@ -715,7 +695,7 @@ export default function ProjectArchive({
                   {(rule.format === 'zip' || root?.output) && (
                     <button className="ar-link" onClick={() => setPanel('options')}>
                       <Settings2 />
-                      {rule.format === 'zip' ? '分卷与加密' : '输出选项'}
+                      {rule.format === 'zip' ? (root?.output ? '保存、分卷与加密' : '分卷与加密') : '保存选项'}
                       <ChevronRight />
                     </button>
                   )}
@@ -744,6 +724,11 @@ export default function ProjectArchive({
                   <small className="ar-footnote">
                     {[rule.hidden && '忽略点目录', rule.env && '排除环境变量文件'].filter(Boolean).join(' · ')}
                   </small>
+                  {!!root?.fixedExcludes?.length && (
+                    <small className="ar-footnote">
+                      此来源另有 {root.fixedExcludes.length} 个固定排除项，对所有规则生效。
+                    </small>
+                  )}
                 </section>
               </div>
             </fieldset>
@@ -765,6 +750,19 @@ export default function ProjectArchive({
               await refresh();
             })
           }
+        />
+      )}
+      {newRule && create && state && (
+        <NewArchiveRule
+          key={newRule.path}
+          state={state}
+          admin={admin}
+          active={active}
+          initialRoot={newRule.rootId}
+          initialPath={newRule.path}
+          request={request}
+          create={createRule}
+          close={() => setNewRule(undefined)}
         />
       )}
       {panel && create && state && (
@@ -867,21 +865,7 @@ export default function ProjectArchive({
                         <Play />
                       </button>
                       {p.editable && (
-                        <button
-                          disabled={busy}
-                          aria-label={'删除规则 ' + p.name}
-                          onClick={() =>
-                            void act(async () => {
-                              if (!window.confirm('删除规则「' + p.name + '」？')) return;
-                              await request('delete-preset', { id: p.id });
-                              await refresh();
-                              if (p.id === presetId) {
-                                setPresetId('');
-                                setPresetName('');
-                              }
-                            })
-                          }
-                        >
+                        <button disabled={busy} aria-label={'删除规则 ' + p.name} onClick={() => removePreset(p)}>
                           <Trash2 />
                         </button>
                       )}
@@ -895,6 +879,13 @@ export default function ProjectArchive({
           )}
           {panel === 'exclude' && (
             <div className="ar-excludes">
+              {(!!root?.fixedExcludes?.length || root?.mode === 'share' || !admin) && (
+                <p className="ar-create-hint">
+                  来源固定排除项对所有规则生效
+                  {root?.fixedExcludes?.length ? '：' + root.fixedExcludes.join('、') : '，由来源主机管理'}。
+                  以下设置仅用于本规则。
+                </p>
+              )}
               {rule.excludes.map((x, i) => (
                 <div className="archive-row" key={x.name}>
                   <code>{x.name}</code>
@@ -912,7 +903,9 @@ export default function ProjectArchive({
                     <option value="any">任意深度</option>
                     <option value="first">仅项目第一层</option>
                   </select>
-                  <button onClick={() => update({ excludes: rule.excludes.filter((_, k) => k !== i) })}>移除</button>
+                  <button onClick={() => update({ excludes: rule.excludes.filter((_, k) => k !== i) })}>
+                    移除
+                  </button>
                 </div>
               ))}
               <div className="archive-row">
@@ -991,7 +984,7 @@ export default function ProjectArchive({
                     checked={rule.saveOutput}
                     onChange={(e) => update({ saveOutput: e.target.checked })}
                   />
-                  另存到来源主机已登记的输出目录
+                  另存一份到{root.outputPath || '来源主机授权的保存目录'}
                 </label>
               )}
             </div>

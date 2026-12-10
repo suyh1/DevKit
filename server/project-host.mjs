@@ -339,7 +339,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             }
             const result = await manager.request(action,input,ctx);
             ensureCurrentSession();
-            if (['start','cancel','retry-output','save-preset','delete-preset'].includes(action)) audit.record(session.visitor,'project-archive.' + action,'ok');
+            if (['start','cancel','retry-output','create-preset','save-preset','delete-preset'].includes(action)) audit.record(session.visitor,'project-archive.' + action,'ok');
             return json(200,result);
           }
           if (url.pathname.startsWith('/api/file-shares/')) {

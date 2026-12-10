@@ -7,6 +7,7 @@ on:
       - 'server/archive-*.mjs'
       - 'server/project-archive*.mjs'
       - 'src/ProjectArchive.tsx'
+      - 'src/NewArchiveRule.tsx'
       - 'src/ArchiveResults.tsx'
       - 'src/project-archive.css'
       - '.github/workflows/project-archive.yml'

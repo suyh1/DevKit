@@ -171,6 +171,40 @@ test('AES ZIP 分卷可解密，内容一致，错误口令失败', async (t) =>
   await archive.close();
 });
 
+test('新建规则与来源一起保存，重名保留原配置，删除规则与撤销来源各自生效', async (t) => {
+  const { manager, rule, code, output } = await fixture(t);
+  const source = { path: code, output, excludes: ['example'] };
+  const input = { ...rule, mode: 'current', projects: [], name: '交付源码', saveOutput: true, source };
+  const results = await Promise.allSettled([
+    manager.request('create-preset', input),
+    manager.request('create-preset', input),
+  ]);
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+  assert.match(results.find((r) => r.status === 'rejected').reason.message, /同名/);
+  const state = await manager.request('get');
+  assert.equal(state.roots.length, 2);
+  assert.equal(state.presets.length, 1);
+  const preset = state.presets[0];
+  const root = state.roots.find((r) => r.id === preset.rule.rootId);
+  assert.equal(root.outputPath, output);
+  assert.deepEqual(root.fixedExcludes, ['example']);
+  assert.equal(preset.rule.saveOutput, true);
+  const preview = await manager.request('preview', preset.rule);
+  assert.ok(preview.skipped.some((entry) => entry.reason === '来源固定排除'));
+  const guest = { create: true, owner: 'visitor:test', named: true };
+  await assert.rejects(manager.request('create-preset', input, guest), /权限/);
+  await assert.rejects(manager.request('browse-host-directory', { hostId: 'ssh' }, guest), /权限/);
+  assert.ok(
+    (await manager.request('get', {}, guest)).roots.every((r) => !r.path && !r.outputPath && !r.fixedExcludes),
+  );
+  const copy = await manager.request('create-preset', { ...preset.rule, name: '我的规则' }, guest);
+  await manager.request('delete-preset', { id: preset.id });
+  assert.equal((await manager.request('get')).roots.length, 2);
+  assert.equal((await manager.request('get', {}, guest)).presets[0].id, copy.id);
+  await manager.request('remove-root', { id: root.id });
+  assert.equal((await manager.request('get', {}, guest)).presets.length, 0);
+});
+
 test('访客权限、路径边界、重复提交和主机路径', async (t) => {
   const { manager, rule } = await fixture(t);
   const ctx = { owner: 'visitor:A', named: true, create: true, download: true };

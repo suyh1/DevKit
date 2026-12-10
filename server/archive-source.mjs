@@ -193,9 +193,8 @@ export async function scanArchive(source, root, rule, check) {
     if (++visited > 100_000 || depth > 64) throw new Error('超过 100000 项或 64 层，请缩小范围。');
     const leaf = rel.at(-1);
     if (/^\.?devkit-archive-[a-f0-9-]{36}(?:\.part)?$/.test(leaf)) return skip(name, '打包成品');
-    const deny =
-      root.excludes?.includes(leaf) ||
-      rule.excludes.some((e) => e.name === leaf && (e.scope === 'any' || depth === 1));
+    if (depth > 0 && root.excludes?.includes(leaf)) return skip(name, '来源固定排除');
+    const deny = rule.excludes.some((e) => e.name === leaf && (e.scope === 'any' || depth === 1));
     if (depth > 0 && (deny || (rule.env && /^\.env(?:$|\.)/.test(leaf) && leaf !== '.env.example')))
       return skip(name, '排除规则');
     const info = await source.inspect(rel);

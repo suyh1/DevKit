@@ -10,6 +10,7 @@ import { isInside } from './file-share-browser.mjs';
 import { openSource, archiveRule, scanArchive, checkName, remoteDirectory } from './archive-source.mjs';
 import { writeArchive } from './archive-writer.mjs';
 import { saveArchiveOutput } from './archive-output.mjs';
+import { useSftp } from './lan-sftp.mjs';
 
 const ttl = 24 * 3600_000;
 const uuid = /^[a-f0-9-]{36}$/;
@@ -101,10 +102,17 @@ export async function createProjectArchive(directory, lan) {
       platform: host?.platform || root.platform || process.platform,
       output: !!root.output,
       mode: root.mode,
-      ...(admin ? { path: root.path, hostId: root.hostId } : {}),
+      ...(admin
+        ? {
+            path: root.path,
+            hostId: root.hostId,
+            fixedExcludes: root.excludes || [],
+            outputPath: root.mode !== 'share' ? root.output : undefined,
+          }
+        : {}),
     };
   }
-  async function addRoot(v) {
+  async function prepareRoot(v) {
     if (typeof v.path !== 'string' || !v.path.trim() || v.path.length > 4096)
       throw new Error('请填写来源目录或远端根目录 ID。');
     const host = v.hostId ? hostList().find((h) => h.id === v.hostId) : null;
@@ -113,6 +121,7 @@ export async function createProjectArchive(directory, lan) {
       output = v.output?.trim() || '',
       platform = host?.platform || process.platform;
     const forced = (v.excludes || []).map(checkName);
+    let peerLabel;
     if (host?.mode === 'share') {
       const peer = await lan.archivePeer(host.id);
       try {
@@ -120,6 +129,7 @@ export async function createProjectArchive(directory, lan) {
         const remote = data.roots.find((r) => r.id === base);
         if (!remote) throw new Error('目标机未开放此根目录。');
         platform = remote.platform;
+        peerLabel = remote.label;
         output = remote.output ? 'remote' : '';
         if (forced.length) throw new Error('请在目标 DevKit 登记强制排除项。');
       } finally {
@@ -145,7 +155,7 @@ export async function createProjectArchive(directory, lan) {
       path: base,
       output,
       basename,
-      label: String(v.label || basename).slice(0, 120),
+      label: String(v.label || peerLabel || basename).slice(0, 120),
       excludes: forced,
     };
     if (host) root.revision = host.revision;
@@ -172,13 +182,11 @@ export async function createProjectArchive(directory, lan) {
         }
       }
     }
-    const result = await change((s) => {
-      if (s.roots.length >= 100) throw new Error('最多登记 100 个根目录。');
-      s.roots.push(root);
-      return summary(root, true);
-    });
-    rootsLifetime.set(root.id, new AbortController());
-    return result;
+    return root;
+  }
+  function insertRoot(draft, root) {
+    if (draft.roots.length >= 100) throw new Error('最多登记 100 个根目录。');
+    draft.roots.push(root);
   }
   function checkFolder(rule, root) {
     if (
@@ -336,7 +344,26 @@ export async function createProjectArchive(directory, lan) {
       };
     if (action === 'add-root') {
       if (!ctx.admin) denied();
-      return addRoot(v);
+      const root = await prepareRoot(v);
+      await change((draft) => insertRoot(draft, root));
+      rootsLifetime.set(root.id, new AbortController());
+      return summary(root, true);
+    }
+    if (action === 'browse-host-directory') {
+      if (!ctx.admin) denied();
+      const { client, platform } = await lan.archiveSftp(v.hostId);
+      try {
+        const listing = await useSftp(client, 'file-list', { path: v.directory }, { platform });
+        return {
+          ...listing,
+          parent: listing.parent === listing.directory ? '' : listing.parent,
+          entries: listing.entries
+            .filter((e) => e.kind === 'directory')
+            .map(({ name, path }) => ({ name, path, directory: true })),
+        };
+      } finally {
+        client.destroy();
+      }
     }
     if (action === 'peer-roots') {
       if (!ctx.admin) denied();
@@ -404,24 +431,40 @@ export async function createProjectArchive(directory, lan) {
         s.presets = s.presets.filter((p) => !(p.id === v.id && p.owner === presetOwner));
         return true;
       });
-    const root = rootFor(v.rootId, ctx.localOnly);
-    const rule = archiveRule(v);
-    checkFolder(rule, root);
-    if (action === 'save-preset') {
+    if (action === 'save-preset' || action === 'create-preset') {
       if (!v.name?.trim() || v.name.length > 100) throw new Error('请输入 1–100 字的规则名称。');
       if (!ctx.admin && !ctx.named && !ctx.presetOwner?.startsWith('device:'))
         throw new Error('保存规则需要浏览器设备标识或命名访客账号。');
-      return change((s) => {
-        rootFor(root.id);
+      const addingSource = action === 'create-preset' && !!v.source;
+      if (addingSource && !ctx.admin) denied();
+      const root = addingSource ? await prepareRoot(v.source) : rootFor(v.rootId, ctx.localOnly);
+      const rule = archiveRule(
+        action === 'create-preset'
+          ? { ...v, rootId: root.id, format: root.platform === 'win32' ? 'zip' : 'tar.gz' }
+          : v,
+      );
+      checkFolder(rule, root);
+      const id = await change((s) => {
+        validateSession(ctx);
+        if (addingSource) insertRoot(s, root);
+        else rootFor(root.id, ctx.localOnly);
         const old = s.presets.find((p) => p.owner === presetOwner && p.name === v.name.trim());
-        if (old) old.rule = rule;
-        else {
-          if (s.presets.length >= 1000) throw new Error('已达规则数量上限。');
-          s.presets.push({ id: randomUUID(), owner: presetOwner, name: v.name.trim(), rule });
+        if (old) {
+          if (action === 'create-preset') throw new Error('已有同名规则，请换一个规则名称。');
+          old.rule = rule;
+          return old.id;
         }
-        return true;
+        if (s.presets.length >= 1000) throw new Error('已达规则数量上限。');
+        const id = randomUUID();
+        s.presets.push({ id, owner: presetOwner, name: v.name.trim(), rule });
+        return id;
       });
+      if (addingSource) rootsLifetime.set(root.id, new AbortController());
+      return action === 'create-preset' ? { id, name: v.name.trim(), rule, editable: true } : true;
     }
+    const root = rootFor(v.rootId, ctx.localOnly);
+    const rule = archiveRule(v);
+    checkFolder(rule, root);
     if (action === 'browse' || action === 'preview') {
       if (root.mode === 'share') return peerRequest(root, action, rule);
       const signal = AbortSignal.any([
