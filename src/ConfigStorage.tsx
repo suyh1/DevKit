@@ -9,6 +9,14 @@ import { isProjectDesktop, projectRequest, type ConfigRestorePreview, type Proje
 
 export default function ConfigStorage({ portal = false, canDownload = true } = {}) {
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (portal || !isProjectDesktop()) return;
+    let active = true;
+    void projectRequest<ProjectStorage>('storage').then(storage => {
+      if (active && (storage.restoredConfig || (storage.pending && storage.error))) setOpen(true);
+    }, () => {});
+    return () => { active = false; };
+  }, [portal]);
   if (!portal && !isProjectDesktop()) return null;
   return <><button type="button" className="text-button config-storage-trigger" aria-haspopup="dialog" title="配置文件" aria-label="配置文件" onClick={() => setOpen(true)}>
     <FolderCog size={16} /><span>配置文件</span>
@@ -20,6 +28,7 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
   const [feedback, setFeedback] = useState('');
   const [saving, setSaving] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const [restartRequested, setRestartRequested] = useState(false);
   const restoreButton = useRef<HTMLButtonElement>(null);
   const pendingButton = useRef<HTMLButtonElement>(null);
   const confirm = useConfirmation();
@@ -39,28 +48,33 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
     catch (error) { setFeedback((error as Error).message); }
     finally { setSaving(false); }
   }
-  async function restore(cancelPending = false) {
+  async function restore(action: 'select' | 'retry' | 'cancel' = 'select') {
     setRestoring(true);
     setFeedback('');
     try {
       let message: string;
-      if (cancelPending) message = await projectRequest('cancel-restore-configs');
+      if (action === 'cancel') message = await projectRequest('cancel-restore-configs');
       else {
-        const preview = await projectRequest<ConfigRestorePreview | null>('preview-config-restore');
+        const preview = action === 'retry'
+          ? storage?.pending && { ...storage.pending, destination: storage.directory }
+          : await projectRequest<ConfigRestorePreview | null>('preview-config-restore');
         if (!preview) return;
         const approved = await confirm({
           context: '恢复工作台配置',
-          title: '下次启动时恢复配置？',
+          title: '恢复配置并重启 DevKit？',
           detail: <>
             <strong>{preview.filename}</strong> · {preview.files} 个文件
             <span className="confirm-path">将替换 <code>{preview.destination}</code></span>
             <span className="confirm-path">原配置将保留在 <code>{preview.backup}</code></span>
-            备份可能包含共享设置、任务定义和凭据，请确认来源可信。
+            DevKit 会自动重启并完成恢复，当前的共享连接会断开。备份可能包含共享设置、任务定义和凭据，请确认来源可信。
           </>,
           cancel: '取消',
-          confirm: '安排恢复',
+          confirm: '恢复并重启',
         });
-        message = await projectRequest('finish-config-restore', { id: preview.id, approved });
+        if (approved) setRestartRequested(true);
+        message = 'id' in preview
+          ? await projectRequest('finish-config-restore', { id: preview.id, approved })
+          : approved ? await projectRequest('retry-config-restore', { backup: preview.backup }) : '';
         if (!approved) return;
       }
       setStorage(await projectRequest<ProjectStorage>('storage'));
@@ -68,6 +82,7 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
     } catch (error) { setFeedback((error as Error).message); }
     finally {
       setRestoring(false);
+      setRestartRequested(false);
       requestAnimationFrame(async () => {
         const closing = document.querySelector('.confirm-dialog[inert][open]');
         if (closing) await Promise.allSettled(closing.getAnimations().map(animation => animation.finished));
@@ -77,7 +92,7 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
       });
     }
   }
-  return <Modal title="工作台配置目录" icon={<FolderCog size={19} />} close={close} busy={restoring} className="config-storage-dialog" feedback={feedback}
+  return <Modal title="工作台配置目录" icon={<FolderCog size={19} />} close={close} busy={restoring} className="config-storage-dialog" feedback={restartRequested ? '正在准备重启 DevKit…' : feedback}
     footer={<footer><ModalCancel>知道了</ModalCancel></footer>}>
     {storage?.error && <p className="pc-error" role="alert">{storage.error}</p>}
     <div className="pc-path">
@@ -87,7 +102,7 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
           ? <a className="run-button" href="/api/sharing/configs.zip" download="DevKit-configs.zip"><Download size={15} />下载 configs ZIP</a>
           : <button className="run-button" disabled={!canDownload || saving} onClick={() => void save()}><Download size={15} />{saving ? '正在保存…' : '下载 configs ZIP'}</button>}
         {!portal && <>
-          <button ref={restoreButton} className="secondary-button" disabled={!storage || !!storage.pending || saving} onClick={() => void restore()}><Upload size={15} />{restoring && !storage?.pending ? '正在检查备份…' : '恢复 configs ZIP'}</button>
+          <button ref={restoreButton} className="secondary-button" disabled={!storage || !!storage.pending || saving} onClick={() => void restore()}><Upload size={15} />{restoring && !restartRequested && !storage?.pending ? '正在检查备份…' : '恢复 configs ZIP'}</button>
           <button className="secondary-button" onClick={() => void projectRequest('open-configs').catch(e => setFeedback(e.message))}><FolderOpen size={15} />打开目录</button>
           <button className="secondary-button" disabled={!storage} onClick={() => void copyText(storage!.directory).then(() => setFeedback('路径已复制'), e => setFeedback(e.message))}><Copy size={15} />复制路径</button>
         </>}
@@ -96,11 +111,14 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
     </div>
     <h3>备份与迁移</h3>
     <p>备份前请保存修改。ZIP 包含工作台数据和凭据，请妥善保管。</p>
-    <p>{portal ? '请在共享主机的 DevKit 桌面端恢复配置。独立服务可在主机使用恢复命令。' : '选择 DevKit 导出的 ZIP 后可查看将替换的位置。恢复在下次启动时生效，原配置会保存在当前目录下的备份文件夹。'}</p>
+    <p>{portal ? '请在共享主机的 DevKit 桌面端恢复配置。独立服务可在主机使用恢复命令。' : '选择 DevKit 导出的 ZIP，核对恢复位置后，DevKit 会自动重启并完成恢复。'}</p>
     {storage?.pending && <div className="pc-path">
-      <p role="status">等待恢复 {storage.pending.filename}（{storage.pending.files} 个文件）。退出后重新打开 DevKit 即可生效。</p>
+      <p role="status">等待恢复 {storage.pending.filename}（{storage.pending.files} 个文件）。</p>
       <p>原配置将保留在 <code>{storage.pending.backup}</code>。</p>
-      <button ref={pendingButton} className="text-button" onClick={() => void restore(true)}>取消待恢复备份</button>
+      <div className="pc-actions">
+        <button ref={pendingButton} className="secondary-button" disabled={saving} onClick={() => void restore('retry')}>继续恢复</button>
+        <button className="text-button" disabled={saving} onClick={() => void restore('cancel')}>取消待恢复备份</button>
+      </div>
     </div>}
     {storage?.restoredConfig && <p role="status">已恢复 {storage.restoredConfig.filename}。{storage.restoredConfig.backup && <>原配置位于 <code>{storage.restoredConfig.backup}</code>。</>}</p>}
     <p>服务程序、服务目录中的配置原件、外部私钥等位于 configs 之外的文件需另行备份。</p>

@@ -66,7 +66,12 @@ export function ConfirmationProvider({ children }: { children: ReactNode }) {
     if (intent === 'choose') { settle(false); setCloseChoice({ error }); return; }
     setCloseChoice(null);
     const reload = intent === 'reload';
-    void request({ context: '未保存的更改', title: reload ? '重新加载工作台？' : '关闭 DevKit？', detail: reload ? '当前还有未保存的更改。重新加载会放弃这些更改，已保存的文件不会受到影响。' : '当前还有未保存的更改。关闭后这些更改将被放弃，已保存的文件不会受到影响。', confirm: reload ? '放弃并重新加载' : '放弃并关闭' }).then(allow => window.devkitDesktop?.answerClose(allow));
+    const options = intent === 'restore'
+      ? { title: '有未保存的更改', detail: '恢复配置需要重启 DevKit。可以取消本次恢复并继续编辑，或放弃未保存的更改并继续恢复。', confirm: '放弃更改并恢复' }
+      : reload
+        ? { title: '重新加载工作台？', detail: '当前还有未保存的更改。重新加载会放弃这些更改，已保存的文件不会受到影响。', confirm: '放弃并重新加载' }
+        : { title: '关闭 DevKit？', detail: '当前还有未保存的更改。关闭后这些更改将被放弃，已保存的文件不会受到影响。', confirm: '放弃并关闭' };
+    void request({ context: '未保存的更改', ...options }).then(allow => window.devkitDesktop?.answerClose(allow));
   }), [request, settle]);
   return <ResetOverlayContext.Provider value={resetOverlays}><ConfirmationContext.Provider value={request}>{children}<ManualCopy key={copyEpoch} />{closeChoice ? <CloseChoice initialError={closeChoice.error} onDone={() => setCloseChoice(null)} /> : <MotionPresence kind="dialog" present={!!(options)}>{options && <ConfirmationDialog options={options} sequence={options.sequence} settle={settle} />}</MotionPresence>}</ConfirmationContext.Provider></ResetOverlayContext.Provider>;
 }

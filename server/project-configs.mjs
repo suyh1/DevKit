@@ -33,7 +33,7 @@ ${configDirectory.map(group => [
   ...Object.entries(group.files).map(([name, detail]) => '  ' + name + '  ' + detail),
 ].join('\n')).join('\n\n')}
 
-桌面顶栏「配置文件」可下载 configs ZIP，或安排下次启动时恢复备份。
+桌面顶栏「配置文件」可下载 configs ZIP，或选择备份并让 DevKit 自动重启以完成恢复。
 独立服务停止后可运行 node server/start.mjs --restore-configs <备份.zip>。
 原配置会保存在 .devkit-restore 下。目录含有共享凭据，请妥善保管。
 仅迁移项目时可使用项目中心的 JSON 导出和合并导入。

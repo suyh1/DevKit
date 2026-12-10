@@ -13,6 +13,7 @@ export type ProjectAction =
   | "download-configs"
   | "preview-config-restore"
   | "finish-config-restore"
+  | "retry-config-restore"
   | "cancel-restore-configs"
   | "backup"
   | "restore"

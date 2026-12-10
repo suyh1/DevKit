@@ -20,7 +20,7 @@ if (previewProfile) {
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' };
 let window;
 let saving = false;
-let configRestorePreview, finishingConfigRestore;
+let configRestorePreview, finishingConfigRestore, restartForConfigRestore = false;
 let sharingStartupError = '';
 let projectStore, projectHost, gatewayDeployment, projectError = '', closing = false, shutdownComplete = false;
 let nginxManager, nginxError = '';
@@ -47,7 +47,7 @@ let closeAllowed = false, reloadAllowed = false, closeIntent = false, pendingUnl
 const desktopPreferences = require('./desktop-preferences.cjs').createDesktopPreferences(path.join(app.getPath('userData'), 'desktop-settings.json'));
 let tray, choosingClose = false, quitRequested = false, rememberQuit = false;
 const lanWindows = new Map();
-let closingLanWindows = false;
+let quitAttempt, settleQuit;
 const messageUrl = `${origin}/desktop-message.html`;
 const desktopMessages = new Map();
 
@@ -108,21 +108,50 @@ function showWindow() {
   if (window.isMinimized()) window.restore();
   window.show(); window.focus();
 }
-async function requestQuit() {
-  if (!window || window.isDestroyed()) { app.quit(); return; }
-  if (closingLanWindows) return;
-  closingLanWindows = true;
+function requestQuit() {
+  if (quitAttempt) return quitAttempt;
+  if (finishingConfigRestore && !restartForConfigRestore) return Promise.resolve(false);
+  if (!window || window.isDestroyed()) { app.quit(); return Promise.resolve(true); }
+  quitAttempt = closeWorkspaces().finally(() => { quitAttempt = undefined; });
+  return quitAttempt;
+}
+async function closeWorkspaces() {
+  for (const remote of lanWindows.values()) {
+    const closed = await new Promise(resolve => {
+      remote.resolveClose = resolve;
+      remote.window.show();
+      remote.window.close();
+    });
+    if (!closed) { rememberQuit = false; showWindow(); return false; }
+  }
+  const target = window;
+  return new Promise(resolve => {
+    const closed = () => settleQuit(true);
+    settleQuit = allowed => {
+      target.removeListener('closed', closed);
+      settleQuit = undefined;
+      resolve(allowed);
+    };
+    choosingClose = false;
+    quitRequested = true;
+    showWindow();
+    target.once('closed', closed);
+    target.close();
+  });
+}
+
+async function restartForRestore(rollback) {
+  restartForConfigRestore = true;
   try {
-    for (const remote of lanWindows.values()) {
-      const closed = await new Promise(resolve => {
-        remote.resolveClose = resolve;
-        remote.window.show();
-        remote.window.close();
-      });
-      if (!closed) { rememberQuit = false; showWindow(); return; }
-    }
-  } finally { closingLanWindows = false; }
-  choosingClose = false; quitRequested = true; showWindow(); window.close();
+    if (await requestQuit()) return '正在重启 DevKit 并恢复配置。';
+  } catch (error) {
+    restartForConfigRestore = false;
+    await rollback?.();
+    throw error;
+  }
+  restartForConfigRestore = false;
+  await rollback?.();
+  return '已取消本次恢复操作，可以继续编辑。';
 }
 function hideToTray() {
   if (!tray || tray.isDestroyed()) {
@@ -155,7 +184,7 @@ app.on('second-instance', showWindow);
 app.on('activate', showWindow);
 
 async function openLanWindow(address, module) {
-  if (closingLanWindows) throw new Error('正在关闭远程窗口。');
+  if (quitAttempt) throw new Error('正在关闭远程窗口。');
   const url = lanPortalUrl(address, module);
   const key = url.href;
   const existing = lanWindows.get(key)?.window;
@@ -282,7 +311,7 @@ async function createWindow() {
   window.on('close', event => {
     if (closeAllowed || quitRequested || window.webContents.isCrashed()) { closeIntent = true; return; }
     event.preventDefault();
-    if (choosingClose || pendingUnload) return;
+    if (choosingClose || pendingUnload || finishingConfigRestore) return;
     const action = desktopPreferences.get().closeAction;
     if (action === 'quit') { setImmediate(requestQuit); return; }
     let trayError;
@@ -296,12 +325,12 @@ async function createWindow() {
     if (closeAllowed || reloadAllowed) { reloadAllowed = false; event.preventDefault(); return; }
     if (pendingUnload) return;
     choosingClose = false;
-    pendingUnload = closeIntent ? 'close' : 'reload';
+    pendingUnload = closeIntent ? restartForConfigRestore ? 'restore' : 'close' : 'reload';
     window.webContents.send('devkit:close-request', pendingUnload);
   });
   window.webContents.on('will-navigate', (event, url) => { if (!isAppUrl(url)) event.preventDefault(); });
   window.webContents.on('will-attach-webview', event => event.preventDefault());
-  window.webContents.on('did-finish-load', () => { reloadAllowed = false; closeIntent = false; pendingUnload = null; choosingClose = false; quitRequested = false; });
+  window.webContents.on('did-finish-load', () => { reloadAllowed = false; closeIntent = false; pendingUnload = null; choosingClose = false; quitRequested = false; settleQuit?.(false); });
   window.once('ready-to-show', () => window.show());
   await window.loadURL(`${origin}/index.html`);
 }
@@ -456,14 +485,28 @@ app.whenReady().then(async () => {
           if (!prepared) return '已取消恢复。';
           try {
             if (!value.approved) return '已取消恢复。';
+            if (quitAttempt || closing) throw new Error('工作台正在退出，请稍后再试。');
             await prepared.queue();
-            return `已安排恢复 ${prepared.filename}。退出后重新打开 DevKit 即可生效。`;
           } finally { await prepared.discard(); }
+          const { cancelConfigRestore } = await import('./server/config-restore.mjs');
+          return restartForRestore(() => cancelConfigRestore(projectStorage.directory, prepared.backup));
+        })();
+        try { return { data: await finishingConfigRestore }; }
+        finally { finishingConfigRestore = undefined; }
+      }
+      if (action === 'retry-config-restore') {
+        if (configRestorePreview || finishingConfigRestore || quitAttempt || closing) throw new Error('请先完成当前操作。');
+        finishingConfigRestore = (async () => {
+          const { pendingConfigRestore } = await import('./server/config-restore.mjs');
+          const pending = await pendingConfigRestore(projectStorage.directory);
+          if (!pending || pending.backup !== value?.backup) throw new Error('待恢复的配置备份已变化，请重新打开配置文件面板。');
+          return restartForRestore();
         })();
         try { return { data: await finishingConfigRestore }; }
         finally { finishingConfigRestore = undefined; }
       }
       if (action === 'cancel-restore-configs') {
+        if (finishingConfigRestore) throw new Error('正在恢复配置，请稍候。');
         const { cancelConfigRestore } = await import('./server/config-restore.mjs');
         await cancelConfigRestore(projectStorage.directory);
         return { data: '已取消下次启动时的配置恢复。' };
@@ -830,7 +873,7 @@ app.whenReady().then(async () => {
   ipcMain.on('devkit:answer-close', async (event, allow) => {
     if (!window || window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || !isAppUrl(event.senderFrame.url) || !pendingUnload) return;
     const intent = pendingUnload; pendingUnload = null;
-    if (allow !== true) { closeIntent = false; quitRequested = false; rememberQuit = false; return; }
+    if (allow !== true) { closeIntent = false; quitRequested = false; rememberQuit = false; settleQuit?.(false); return; }
     if (intent === 'reload') { reloadAllowed = true; window.webContents.reload(); }
     else {
       try { await rememberQuitChoice(window); }
@@ -872,6 +915,15 @@ app.on('before-quit', event => {
       catch (error) { console.error('关闭工作区时发生错误', error); }
     }
     shutdownComplete = true;
+    if (restartForConfigRestore) {
+      const launcherExit = !app.isPackaged && Number(process.env.DEVKIT_DESKTOP_RESTART_EXIT_CODE);
+      if (launcherExit) {
+        tray?.destroy();
+        app.exit(launcherExit);
+        return;
+      }
+      app.relaunch();
+    }
     app.quit();
   })();
 });

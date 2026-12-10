@@ -1,9 +1,9 @@
 import electron from 'electron';
-import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { root, prepareDesktop } from './desktop-files.mjs';
+import { runDesktop } from './desktop-process.mjs';
 
 const environment = { ...process.env, DEVKIT_TEST_OUTPUT: path.join(root, 'artifacts', 'electron-smoke') };
 environment.DEVKIT_TEST_ANALYSIS_ONLY = process.argv.includes('--analysis-only') ? '1' : '';
@@ -18,6 +18,7 @@ environment.DEVKIT_TEST_API_ONLY = process.argv.includes('--api-only') ? '1' : '
 environment.DEVKIT_TEST_PROJECTS_ONLY = process.argv.includes('--projects-only') ? '1' : '';
 environment.DEVKIT_TEST_HTTP_CLOSE_ONLY = process.argv.includes('--http-close-only') ? '1' : '';
 environment.DEVKIT_TEST_MESSAGES_ONLY = process.argv.includes('--messages-only') ? '1' : '';
+environment.DEVKIT_TEST_CONFIG_RESTART_ONLY = process.argv.includes('--config-restart-only') ? '1' : '';
 environment.DEVKIT_TEST_WORKBENCH_ONLY = process.argv.includes('--workbench-only') ? '1' : '';
 environment.DEVKIT_TEST_DESIGN_ONLY = process.argv.includes('--design-only') ? '1' : '';
 environment.DEVKIT_TEST_NAVIGATION_ONLY = process.argv.includes('--navigation-only') ? '1' : '';
@@ -39,10 +40,12 @@ try {
   environment.DEVKIT_TEST_APP = stageRoot
     ? (await prepareDesktop(process.platform, process.arch, stageRoot)).staging
     : path.join(root, 'artifacts', 'desktop-runtime', `DevKit-${process.platform}-${process.arch}`, 'resources', 'app.asar');
-  const child = spawn(electron, [path.join(root, 'electron', 'smoke.check.cjs')], {stdio:'inherit', windowsHide:true, env:environment});
-  process.exitCode = await new Promise((resolve, reject) => {
-    child.once('error', reject);
-    child.once('close', code => resolve(code ?? 1));
+  if (environment.DEVKIT_TEST_CONFIG_RESTART_ONLY === '1') {
+    await mkdir(environment.DEVKIT_TEST_OUTPUT, { recursive: true });
+    environment.DEVKIT_TEST_RESTART_INSTALLATION = await mkdtemp(path.join(environment.DEVKIT_TEST_OUTPUT, 'restore-restart-'));
+  }
+  process.exitCode = await runDesktop(electron, [path.join(root, 'electron', 'smoke.check.cjs')], {
+    stdio: 'inherit', windowsHide: true, env: environment,
   });
 } finally {
   if (stageRoot) await rm(stageRoot, {recursive:true, force:true, maxRetries:3});

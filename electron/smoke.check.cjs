@@ -7,7 +7,7 @@ const staging = process.env.DEVKIT_TEST_APP;
 const output = process.env.DEVKIT_TEST_OUTPUT;
 if (!staging || !output) throw new Error('Run with npm run test:electron');
 require('node:fs').mkdirSync(output, { recursive: true });
-const installation = require('node:fs').mkdtempSync(path.join(output, 'installation-'));
+const installation = process.env.DEVKIT_TEST_RESTART_INSTALLATION || require('node:fs').mkdtempSync(path.join(output, 'installation-'));
 const profile = path.join(installation, 'profile');
 // Keep installation-local configs isolated from both the real installation and source tree.
 process.env.DEVKIT_DEV_ROOT = installation;
@@ -100,6 +100,11 @@ app.on('browser-window-created', (_event, window) => {
       if (process.env.DEVKIT_TEST_PROJECTS_ONLY === '1') {
         await require('./projects-smoke.cjs')(window, output, staging);
         clearTimeout(timeout); app.exit(0); return;
+      }
+      if (process.env.DEVKIT_TEST_CONFIG_RESTART_ONLY === '1') {
+        const relaunched = await require('./desktop-messages-smoke.cjs').verifyRestart(window, installation);
+        if (relaunched) { clearTimeout(timeout); app.quit(); }
+        return;
       }
       if (process.env.DEVKIT_TEST_MESSAGES_ONLY === '1') {
         await require('./desktop-messages-smoke.cjs')(window, installation, output);

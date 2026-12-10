@@ -108,7 +108,7 @@ export async function prepareConfigRestore(directory, source) {
   await directoryExists(paths.target);
   await mkdir(paths.area, { recursive: true, mode: 0o700 });
   await directoryExists(paths.area);
-  if (await directoryExists(paths.pending)) throw new Error('已有配置备份等待恢复，请先取消或重新打开 DevKit。');
+  if (await directoryExists(paths.pending)) throw new Error('已有配置备份等待恢复，请先取消或继续恢复。');
   const temporary = await mkdtemp(path.join(paths.area, 'stage-'));
   const discard = async () => {
     if (path.dirname(temporary) !== paths.area || !path.basename(temporary).startsWith('stage-')) {
@@ -162,7 +162,7 @@ export async function cancelConfigRestore(directory, expectedBackup) {
   try {
     const pending = await readPending(paths);
     if (!pending || (expectedBackup && pending.backup !== expectedBackup)) return;
-    if (await directoryExists(pending.backup)) throw new Error('恢复已经开始，请重新打开 DevKit 完成恢复。');
+    if (await directoryExists(pending.backup)) throw new Error('恢复已经开始，请继续恢复。');
     await rm(paths.pending, { recursive: true });
   } finally {
     await release();
@@ -205,7 +205,7 @@ export async function applyConfigRestore(directory) {
       await rm(completed, { recursive: true }).catch(() => {});
       return { filename: pending.filename, backup: pending.backup };
     } catch (error) {
-      throw new Error(`${error.message}\n可以重新启动继续恢复。已有配置备份的位置：${pending.backup}`, { cause: error });
+      throw new Error(`${error.message}\n再次执行恢复时会从中断处继续。已有配置备份的位置：${pending.backup}`, { cause: error });
     } finally {
       await releaseActive();
     }

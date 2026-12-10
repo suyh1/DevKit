@@ -4,7 +4,7 @@ declare global {
     openLanHost?: (address: string, module: 'jar' | 'nginx') => Promise<{ error?: string }>;
     lanHosts?: (action: string, value?: unknown) => Promise<{ data?: unknown; error?: string }>;
     saveText: (text: string, filename: string) => Promise<string>;
-    onCloseRequest: (listener: (intent: 'close' | 'reload' | 'choose', error?: string) => void) => () => void;
+    onCloseRequest: (listener: (intent: 'close' | 'reload' | 'choose' | 'restore', error?: string) => void) => () => void;
     answerClose: (allow: boolean) => void;
     closeSettings: (action: 'get' | 'set', value?: 'ask' | 'tray' | 'quit') => Promise<{ closeAction: 'ask' | 'tray' | 'quit' }>;
     chooseClose: (action: 'cancel' | 'tray' | 'quit', remember: boolean) => Promise<void>;

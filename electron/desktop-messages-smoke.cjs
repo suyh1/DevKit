@@ -46,7 +46,7 @@ async function verifyRestore(window, installation, output) {
       await wait(() => run(window, `Math.abs(innerWidth - ${width}) <= 25`));
       await run(window, `document.documentElement.dataset.theme=${JSON.stringify(theme)}`);
       await click(window, panel, '恢复 configs ZIP');
-      await wait(() => run(window, `document.querySelector('${confirmation} h2')?.textContent === '下次启动时恢复配置？'`));
+      await wait(() => run(window, `document.querySelector('${confirmation} h2')?.textContent === '恢复配置并重启 DevKit？'`));
       const visible = await run(window, `(() => {
         const dialog = document.querySelector('${confirmation}'), rect = dialog.getBoundingClientRect();
         return {
@@ -66,17 +66,23 @@ async function verifyRestore(window, installation, output) {
         await wait(() => run(window, `document.activeElement === ${button(panel, '恢复 configs ZIP')}`));
         assert.equal((await run(window, 'window.devkitProjects.request("storage")')).data.pending, undefined);
       } else {
-        await click(window, confirmation, '安排恢复');
-        await wait(() => run(window, `document.querySelector('${panel}')?.innerText.includes('等待恢复 DevKit-configs.zip')`));
-        assert.equal((await run(window, 'window.devkitProjects.request("storage")')).data.pending.filename, 'DevKit-configs.zip');
-        await click(window, panel, '取消待恢复备份');
-        await wait(async () => !(await run(window, 'window.devkitProjects.request("storage")')).data.pending);
+        await run(window, `window.keepRestoreDraft = event => { event.preventDefault(); event.returnValue = ''; };
+          window.addEventListener('beforeunload', window.keepRestoreDraft)`);
+        try {
+          await click(window, confirmation, '恢复并重启');
+          await wait(() => run(window, `document.querySelector('${confirmation} h2')?.textContent === '有未保存的更改'`));
+          await click(window, confirmation, '继续编辑');
+          await wait(() => run(window, `document.querySelector('${panel}')?.innerText.includes('已取消本次恢复操作')`));
+          assert.equal((await run(window, 'window.devkitProjects.request("storage")')).data.pending, undefined);
+        } finally {
+          await run(window, "window.removeEventListener('beforeunload', window.keepRestoreDraft)");
+        }
       }
     }
     const staging = path.join(installation, 'configs', '.devkit-restore');
     assert.equal((await fs.readdir(staging)).some(name => name.startsWith('stage-')), false);
     await click(window, panel, '知道了');
-    console.log('Configuration restore uses the themed confirmation at desktop and narrow widths, preserves paths and focus, and queues only after approval.');
+    console.log('Configuration restore uses themed confirmation at desktop and narrow widths, preserves paths and focus, and cancels a restart when editing continues.');
   } finally {
     dialog.showOpenDialog = originalOpen;
     window.setMinimumSize(...minimum);
@@ -165,4 +171,64 @@ module.exports = async function desktopMessages(window, installation, output) {
   } finally {
     [dialog.showMessageBox, dialog.showMessageBoxSync, dialog.showErrorBox] = native;
   }
+};
+
+module.exports.verifyRestart = async function verifyRestart(window, installation) {
+  const configs = path.join(installation, 'configs');
+  const panel = '.config-storage-dialog[open]', confirmation = '.confirm-dialog[open]';
+  const previous = path.join(installation, 'process-before-restore');
+  const source = path.join(installation, 'restore-source');
+  const zip = path.join(installation, 'restart-configs.zip');
+  const markerName = 'restore-smoke.txt';
+  const previousId = await fs.readFile(previous, 'utf8').catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+  const storage = async () => (await run(window, 'window.devkitProjects.request("storage")')).data;
+  if (previousId) {
+    assert.notEqual(String(process.pid), previousId);
+    const { restoredConfig, pending, error } = await storage();
+    assert.equal(error, '');
+    assert.equal(pending, undefined);
+    assert.equal(restoredConfig.filename, 'restart-configs.zip');
+    assert.equal(await fs.readFile(path.join(configs, markerName), 'utf8'), 'restored configuration');
+    assert.equal(await fs.readFile(path.join(restoredConfig.backup, markerName), 'utf8'), 'original configuration');
+    await wait(() => run(window, `document.querySelector('${panel}')?.innerText.includes('已恢复 restart-configs.zip')`));
+    assert.ok((await run(window, `document.querySelector('${panel}').innerText`)).includes(restoredConfig.backup));
+    assert.equal(await run(window, '!!document.querySelector(".close-choice[open]")'), false);
+    console.log('DevKit reopened automatically, displayed the restoration result and kept the original config.');
+    return true;
+  }
+
+  const { saveConfigArchive } = await import('../server/config-archive.mjs');
+  await fs.mkdir(source);
+  await fs.writeFile(path.join(source, markerName), 'restored configuration');
+  await fs.writeFile(path.join(configs, markerName), 'original configuration');
+  await saveConfigArchive(source, zip);
+  dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [zip] });
+  await run(window, 'window.devkitDesktop.closeSettings("set", "tray")');
+  await run(window, 'document.querySelector(".overview-library-entry").click()');
+  await wait(() => run(window, '!document.querySelector(".home-catalog")?.inert'));
+  await run(window, "document.querySelector('button[aria-label=\"新建离线二维码生成任务\"]').click()");
+  const editor = '.task-pane:not([hidden]) textarea';
+  await wait(() => run(window, `!!document.querySelector('${editor}')`));
+  await run(window, `document.querySelector('${editor}').focus()`);
+  await window.webContents.insertText('保留的二维码草稿');
+  const chooseRestore = async () => {
+    await click(window, panel, '恢复 configs ZIP');
+    await click(window, confirmation, '恢复并重启');
+    await wait(() => run(window, `document.querySelector('${confirmation} h2')?.textContent === '有未保存的更改'`));
+  };
+  await run(window, 'document.querySelector(".config-storage-trigger").click()');
+  await chooseRestore();
+  await click(window, confirmation, '继续编辑');
+  await wait(() => run(window, `document.querySelector('${panel}')?.innerText.includes('已取消本次恢复操作')`));
+  assert.equal((await storage()).pending, undefined);
+  assert.equal(await run(window, `document.querySelector('${editor}').value`), '保留的二维码草稿');
+  assert.equal(await fs.readFile(path.join(configs, markerName), 'utf8'), 'original configuration');
+
+  await fs.writeFile(previous, String(process.pid));
+  await chooseRestore();
+  try { await click(window, confirmation, '放弃更改并恢复'); }
+  catch (error) { if (!window.isDestroyed()) throw error; }
+  return false;
 };

@@ -1,9 +1,8 @@
 import electron from 'electron';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { root, prepareDesktop } from './desktop-files.mjs';
+import { runDesktop } from './desktop-process.mjs';
 
 const environment = { ...process.env, DEVKIT_DEV_ROOT: root };
 delete environment.ELECTRON_RUN_AS_NODE;
@@ -20,9 +19,9 @@ try {
     previewStage = await mkdtemp(path.join(artifacts, 'desktop-preview-'));
   }
   const { staging } = await prepareDesktop(process.platform, process.arch, previewStage);
-  const child = spawn(electron, [staging], { stdio: 'inherit', windowsHide: !preview, env: environment });
-  const [code] = await once(child, 'exit');
-  process.exitCode = code ?? 1;
+  process.exitCode = await runDesktop(electron, [staging], {
+    stdio: 'inherit', windowsHide: !preview, env: environment,
+  });
 } finally {
   if (previewStage) {
     if (await realpath(previewStage) !== previewStage) throw new Error('Unsafe preview staging directory');
