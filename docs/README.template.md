@@ -254,7 +254,7 @@ DEVKIT_PROJECT_PASSWORD='替换为独立访问口令' DEVKIT_SHARE_PROJECTS=true
 
 ## 代码项目打包
 
-从共享主机、SSH/SFTP 或远端 DevKit 的授权根目录打包项目。可合并、逐项目打包，按名称选择“仅项目第一层”或“任意深度”排除，保存规则后重复运行。支持 tar.gz、ZIP、AES-256 加密 ZIP 和标准 ZIP 分卷。[使用方法](docs/workspace-sharing.md#代码项目打包)
+从共享主机、SSH/SFTP 或远端 DevKit 的授权根目录打包项目。可合并、逐项目打包，按名称选择“仅项目第一层”或“任意深度”排除，在工作区切换已保存规则，从顶部预览包内路径和排除原因，或直接开始打包。在「打包任务」查看进度并下载成品。支持 tar.gz、ZIP、AES-256 加密 ZIP 和标准 ZIP 分卷。[使用方法](docs/workspace-sharing.md#代码项目打包)
 
 ## 本机文件共享管理
 
