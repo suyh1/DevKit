@@ -9,6 +9,7 @@ import Skeleton from './Skeleton';
 import { copyText } from './motion-primitives';
 import { useConfirmation } from './Confirmation';
 import { opsRequest } from './ops-api';
+import { parseWorkspaceLink } from './workspace-link-format';
 import './ops-workspaces.css';
 
 type HostProfile = { id: string; name: string; enabled: boolean; content: string; updatedAt: string };
@@ -28,6 +29,7 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
   const [sampledAt, setSampledAt] = useState('');
   const [preview, setPreview] = useState<HostsPreview | null>(null);
   const [portFilter, setPortFilter] = useState('');
+  const [exactPort, setExactPort] = useState<number>();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -48,6 +50,22 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
   }, []);
 
   useEffect(() => { if (active) void load(); }, [active, load]);
+  useEffect(() => {
+    if (!active) return;
+    function followPortLink() {
+      const link = parseWorkspaceLink(location.hash);
+      const target = link?.page === 'net-diag' && /^ports(?::(\d{1,5}))?$/.exec(link.id ?? '');
+      if (!target) return;
+      const port = Number(target[1]);
+      const valid = port > 0 && port <= 65535;
+      setExactPort(valid ? port : undefined);
+      setPortFilter(valid ? String(port) : '');
+      setTab('ports');
+    }
+    followPortLink();
+    window.addEventListener('hashchange', followPortLink);
+    return () => window.removeEventListener('hashchange', followPortLink);
+  }, [active]);
 
   const current = profiles.find((p) => p.id === selectedId);
   useEffect(() => {
@@ -124,7 +142,9 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
     finally { setBusy(false); }
   }
 
-  const visiblePorts = ports.filter((p) => `${p.port} ${p.pid} ${p.process} ${p.address} ${p.protocol}`.toLowerCase().includes(portFilter.trim().toLowerCase()));
+  const visiblePorts = exactPort === undefined
+    ? ports.filter((p) => `${p.port} ${p.pid} ${p.process} ${p.address} ${p.protocol}`.toLowerCase().includes(portFilter.trim().toLowerCase()))
+    : ports.filter(row => row.port === exactPort);
 
   return (
     <section className="ops-workspace">
@@ -221,7 +241,7 @@ export default function NetDiagWorkspace({ active, canEdit = true, canControl = 
       ) : (
         <div className="ops-card">
           <div className="ops-toolbar">
-            <div className="ops-search"><Search size={14} /><input placeholder="按端口号、PID 或进程名搜索（如 8080、node、nginx）…" value={portFilter} onChange={(e) => setPortFilter(e.target.value)} /></div>
+            <div className="ops-search"><Search size={14} /><input placeholder="按端口号、PID 或进程名搜索（如 8080、node、nginx）…" value={portFilter} onChange={(e) => { setExactPort(undefined); setPortFilter(e.target.value); }} /></div>
             <span className="ops-badge">{window.devkitOps ? '桌面本机' : location.host} · 采样 {sampledAt} · {visiblePorts.length} 个监听端口</span>
           </div>
           {visiblePorts.length ? (

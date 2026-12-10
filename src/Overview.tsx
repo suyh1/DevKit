@@ -6,8 +6,8 @@ import { MotionGroup, useMotionList } from './Motion';
 import { expandToolCard, useCardLight } from './tool-card-motion';
 import SegmentedControl from './SegmentedControl';
 import SmartOpen, { type OpenDetection } from './SmartOpen';
-import { searchTools } from './discovery';
-import { tools, type ToolId } from './tools';
+import { searchToolResults } from './discovery';
+import { tools, type Options, type ToolId } from './tools';
 import { categories, type WorkspaceModule, type WorkspaceModuleId } from './catalog';
 import { categoryIcons, categoryMeta, categoryOrder, toolIcons, workspaceModuleNav } from './ui';
 import type { Task } from './workbench';
@@ -17,7 +17,7 @@ export type OverviewScreen = 'launch' | 'library';
 
 type Props = {
   onDetect: OpenDetection;
-  onChoose: (id: ToolId, fresh?: boolean, trigger?: HTMLButtonElement) => void;
+  onChoose: (id: ToolId, fresh?: boolean, trigger?: HTMLButtonElement, options?: Options) => void;
   favorites: ToolId[];
   onFavorite: (id: ToolId) => void;
   mode: 'home' | 'favorites' | 'recent';
@@ -47,12 +47,12 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
   const catalogOpen = screen === 'library';
   const scopeIds = mode === 'favorites' ? favorites : mode === 'recent' ? recent : null;
   const scopedTools = scopeIds ? tools.filter(tool => scopeIds.includes(tool.id)) : tools;
-  const matches = searchTools(query, favorites, recent).filter(tool => !scopeIds || scopeIds.includes(tool.id));
-  const visible = category === '全部' ? matches : matches.filter(tool => tool.category === category);
+  const matches = searchToolResults(query, favorites, recent).filter(({ item }) => !scopeIds || scopeIds.includes(item.id));
+  const visible = category === '全部' ? matches : matches.filter(({ item }) => item.category === category);
   const grid = useRef<HTMLDivElement>(null);
   const libraryVisible = !home || catalogOpen;
   useCardLight(grid, libraryVisible && library === 'grid');
-  useMotionList(grid, visible.map(tool => tool.id).join('|') + library, !!query, libraryVisible);
+  useMotionList(grid, visible.map(({ item }) => item.id).join('|') + library, !!query, libraryVisible);
 
   const viewport = useRef<HTMLDivElement>(null);
   const launchPane = useRef<HTMLElement>(null);
@@ -180,15 +180,16 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
               if (libraryPane.current) libraryPane.current.scrollTop = 0;
               setCategory(name);
             }}>
-            {name}<span>{name === '全部' ? matches.length : matches.filter(tool => tool.category === name).length}</span>
+            {name}<span>{name === '全部' ? matches.length : matches.filter(({ item }) => item.category === name).length}</span>
           </button>)}
       </MotionGroup> : <MotionGroup className="category-filters" role="group" aria-label="按类别筛选">
           {['全部', ...categoryOrder].map(name => <button type="button" key={name} aria-pressed={category === name}
             className={category === name ? 'selected' : ''} onClick={() => setCategory(name)}>
-            {name}<span>{name === '全部' ? matches.length : matches.filter(tool => tool.category === name).length}</span>
+            {name}<span>{name === '全部' ? matches.length : matches.filter(({ item }) => item.category === name).length}</span>
           </button>)}
       </MotionGroup>}
-      <div ref={grid} className={`tool-grid ${library === 'list' ? 'tool-list' : ''}`}>{visible.map(tool => {
+      <div ref={grid} className={`tool-grid ${library === 'list' ? 'tool-list' : ''}`}>{visible.map(({ item: tool, action }) => {
+        const options = action?.kind === 'tool' ? action.options : undefined;
         const Icon = toolIcons[tool.id];
         const meta = categoryMeta[tool.category];
         const favorite = favorites.includes(tool.id);
@@ -196,7 +197,7 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
         return <article className={`tool-card category-${meta.key}`} key={tool.id} data-motion-key={tool.id}>
           <button type="button" className="tool-card-open" onClick={event => {
             const trigger = event.currentTarget;
-            expandToolCard(trigger.closest('article')!, () => onChoose(tool.id, false, trigger));
+            expandToolCard(trigger.closest('article')!, () => onChoose(tool.id, false, trigger, options));
           }}>
             <div className="tool-card-top">
               <span className="tool-icon"><Icon size={20} aria-hidden="true" /></span>
@@ -204,11 +205,11 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
             </div>
             <div className="tool-card-copy">
               <div className="tool-card-title"><h3>{tool.name}</h3></div>
-              <p>{tool.description}</p>
+              <p>{action ? `${action.reason}。 ${tool.description}` : tool.description}</p>
             </div>
           </button>
           <footer>{category === '全部' && <span>{tool.category}</span>}<div>
-            <button type="button" className="card-star" title="新建独立任务" aria-label={`新建${tool.name}任务`} onClick={event => onChoose(tool.id, true, event.currentTarget)}><Plus size={15} /></button>
+            <button type="button" className="card-star" title="新建独立任务" aria-label={`新建${tool.name}任务`} onClick={event => onChoose(tool.id, true, event.currentTarget, options)}><Plus size={15} /></button>
             <button type="button" className={`card-star ${favorite ? 'is-favorite' : ''}`} aria-label={`${favorite ? '取消收藏' : '收藏'}${tool.name}`}
               aria-pressed={favorite} onClick={event => {
                 const star = event.currentTarget.querySelector('svg');

@@ -6,6 +6,7 @@ import { timestampDate } from './time-conversion';
 import { ipv4 } from './extended';
 import { sessionSeed } from './lan-protocols';
 import { parseWorkspaceLink } from './workspace-link-format';
+import { findTaskAction } from './task-discovery';
 
 export type ServiceDraft = { kind: 'jar' | 'npm' | 'program' | 'script'; jar?: string; program?: string; script?: string; name?: string; jvm?: string; args?: string };
 
@@ -423,7 +424,8 @@ export function detectTools(input: string): Suggestion[] {
     if (/^(?:环境配置|密钥中心|配置中心|env\s*中心)$/i.test(text)) rules.workspace('env-vault', '进入团队环境配置与密钥中心');
     if (/^(?:运维脚本|运维手册|runbook|排障脚本)$/i.test(text)) rules.workspace('runbooks', '进入运维脚本库与参数化手册');
     if (/^(?:发布单|操作审计|审计日志|发布审计)$/i.test(text)) rules.workspace('audit-release', '进入发布单与操作审计中心');
-    if (/^(?:hosts|hosts\s*切换|端口占用|端口排查|网络诊断|网络与本机环境诊断)$/i.test(text)) rules.workspace('net-diag', '进入 Hosts 与端口进程管理');
+    if (/^(?:端口占用|端口排查)$/i.test(text)) rules.workspace('net-diag', '排查端口占用', undefined, 'ports');
+    if (/^(?:hosts|hosts\s*切换|网络诊断|网络与本机环境诊断)$/i.test(text)) rules.workspace('net-diag', '进入 Hosts 与端口进程管理');
     if (/^(?:流量时光机|流量代理|抓包代理|多代理抓包|联调抓包|共享抓包|混沌注入|故障代理|故障注入|chaos\s*proxy)$/i.test(text)) rules.workspace('traffic-proxy', '进入 HTTP 代理与故障注入');
     if (/^(?:故障黑匣子|黑匣子|现场快照|故障快照|故障复盘|incident)$/i.test(text)) rules.workspace('incident-blackbox', '进入故障快照与复盘');
     if (/^(?:协议工坊|协议调试|websocket\s*调试|tcp\s*调试|udp\s*调试|串口调试|protocol\s*lab)$/i.test(text)) rules.workspace('protocol-lab', '进入网络与串口协议调试');
@@ -502,6 +504,10 @@ export function detectTools(input: string): Suggestion[] {
   const commandHelp = /^(?:sudo\s+)?(ls|df|du|find|grep|awk|sed|tar|chmod|chown|systemctl|journalctl|free|lsblk|lscpu|vmstat|ps|ss|ip|man)(?:\s+[^\n]+)?$/.exec(text);
   if (commandHelp) rules.workspace('dev-docs', '查阅命令的中文用法和示例', undefined, 'search:' + commandHelp[1]);
   if (!matches.size) fileRules(text, rules);
+  if (!matches.size) {
+    const action = findTaskAction(text);
+    if (action) return [action];
+  }
   if (!matches.size || (matches.size === 1 && matches.has('invisible'))) {
     rules.tool('text-stats', '查看文本、字节和行数统计');
     if (input.length <= 500) rules.tool('qr-code', '将这段文字做成二维码');

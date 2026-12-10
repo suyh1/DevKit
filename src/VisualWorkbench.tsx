@@ -85,5 +85,11 @@ function FlexPanel({ task, onEdit, onNotice }: Props) {
 }
 
 export default function VisualWorkbench(props: Props) {
+  if (props.task.toolId === 'qr-code' && props.task.options.view === 'scan') {
+    return <div className="visual-workbench" data-live-tool="qr-code">
+      <button className="secondary-button" type="button" onClick={() => props.onEdit({ options: { ...props.task.options, view: 'generate' } })}>生成二维码</button>
+      <FileWorkbench id="qr-code" />
+    </div>;
+  }
   return <div className="visual-workbench" data-live-tool={props.task.toolId}><div className="visual-layout">{props.task.toolId === 'qr-code' ? <><QrPanel {...props} /><FloatingDetails className="workbench-disclosure"><summary>从图片或截图识别二维码</summary><FileWorkbench id="qr-code"/></FloatingDetails></> : <FlexPanel {...props} />}</div></div>;
 }

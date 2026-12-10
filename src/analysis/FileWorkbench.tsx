@@ -39,10 +39,12 @@ const accept: Record<string, string> = {
   'sqlite-inspect': '.sqlite,.sqlite3,.db,.db3',
   'font-inspect': '.ttf,.otf,.woff,.woff2,.ttc',
 };
-export default function FileWorkbench({ id, preset }: { id: string; preset?: Record<string, string> }) {
+export default function FileWorkbench({ id, preset, initialFiles, onFilesOpened }: {
+  id: string; preset?: Record<string, string>; initialFiles?: readonly File[]; onFilesOpened?: () => void;
+}) {
   const spec = byAnalysis.get(id);
-  const [file, setFile] = useState<File>(),
-    [right, setRight] = useState<File>(),
+  const [file, setFile] = useState(initialFiles?.[0]),
+    [right, setRight] = useState(initialFiles?.[1]),
     [o, options] = useState<Record<string, string>>({});
   const [report, setReport] = useState<FileReport>(),
     [images, setImages] = useState<ImageReport>(),
@@ -62,6 +64,7 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
     chosen = images?.files[idx],
     out = useUrl(chosen?.blob);
   const [fontFamily, setFontFamily] = useState('');
+  useEffect(() => { onFilesOpened?.(); }, [onFilesOpened]);
   useEffect(() => {
     if (id !== 'font-inspect' || !file || typeof FontFace === 'undefined') { setFontFamily(''); return; }
     const name = `devkit-font-preview-${Date.now()}`;

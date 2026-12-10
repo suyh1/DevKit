@@ -3,16 +3,17 @@ import { MotionReveal, MotionGroup } from './Motion';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { animate, reducedMotion } from './motion-primitives';
 import { Search, ArrowUp, ArrowDown, CornerDownLeft, X, SearchX } from 'lucide-react';
-import { tools, type ToolId } from './tools';
+import { tools, type Options, type ToolId } from './tools';
 import type { Task } from './workbench';
 import { toolIcons, categoryMeta } from './ui';
-import { searchTools, searchWorkspaceModules } from './discovery';
+import { searchToolResults, searchWorkspaceResults } from './discovery';
+import { findTaskAction } from './task-discovery';
 import { openWorkspaceLink, parseWorkspaceLink, workspaceSearch } from './workspace-links';
 import type { WorkspacePage, WorkspaceResult } from './workspace-links';
 import { workspaceModuleNav } from './ui';
 import { shiftEnterShortcut } from './platform-keys';
 
-export default function CommandPalette({ open, onClose, onChoose, favorites = [], recent = [], pages = [], tasks = [], onResume }: { open: boolean; onClose: () => void; onChoose?: (id: ToolId, fresh?: boolean) => void; favorites?: ToolId[]; recent?: ToolId[]; pages?: WorkspacePage[]; tasks?: Task[]; onResume?: (id: string) => void }) {
+export default function CommandPalette({ open, onClose, onChoose, favorites = [], recent = [], pages = [], tasks = [], onResume }: { open: boolean; onClose: () => void; onChoose?: (id: ToolId, fresh?: boolean, options?: Options) => void; favorites?: ToolId[]; recent?: ToolId[]; pages?: WorkspacePage[]; tasks?: Task[]; onResume?: (id: string) => void }) {
   const dialog = useRef<HTMLDialogElement>(null), input = useRef<HTMLInputElement>(null), results = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState(''), [selection, setSelection] = useState('');
   const [scope, setScope] = useState<'all' | 'tool' | 'shared'>('all');
@@ -34,16 +35,20 @@ export default function CommandPalette({ open, onClose, onChoose, favorites = []
   const showScopes = !!onChoose && pages.length > 0;
   const { entries, localCount, sharedCount } = useMemo(() => {
     if (!open) return { entries: [], localCount: 0, sharedCount: 0 };
-    const allMatches = onChoose ? searchTools(query, favorites, recent) : [];
+    const suggested = findTaskAction(query) ?? null;
+    const allMatches = onChoose ? searchToolResults(query, favorites, recent, suggested) : [];
     const normalized = query.normalize('NFKC').trim().toLowerCase();
     const terms = normalized.split(/\s+/);
     const hashAt = query.indexOf('#');
     const pasted = hashAt >= 0 ? parseWorkspaceLink(query.slice(hashAt).trim()) : undefined;
-    const allShared: WorkspaceResult[] = pasted && pages.includes(pasted.page)
-      ? [{ ...pasted, label: '打开资源链接', detail: pasted.page }]
+    const allShared: (WorkspaceResult & { taskMatch?: boolean })[] = pasted && pages.includes(pasted.page)
+      ? [{ ...pasted, label: '打开资源链接', detail: pasted.page, taskMatch: true }]
       : [
-        ...searchWorkspaceModules(query).filter(item => pages.includes(item.id))
-          .map(item => ({ page: item.id, label: item.name, detail: item.description })),
+        ...searchWorkspaceResults(query, suggested).filter(({ item }) => pages.includes(item.id))
+          .map(({ item, action }) => ({
+            page: item.id, label: item.name, detail: action?.reason ?? item.description, taskMatch: !!action,
+            id: action?.kind === 'workspace' ? action.resourceId : undefined,
+          })),
         ...resources.filter(item => item.id && pages.includes(item.page) && normalized &&
           terms.every(term => (item.label + ' ' + item.detail + ' ' + item.page).normalize('NFKC').toLowerCase().includes(term))),
       ];
@@ -53,20 +58,22 @@ export default function CommandPalette({ open, onClose, onChoose, favorites = []
       const title = file || tool.name;
       const detail = [file && tool.name, '任务 ' + (index + 1)].filter(Boolean).join(' · ');
       if (!terms.every(term => (title + ' ' + detail + ' ' + tool.id).normalize('NFKC').toLowerCase().includes(term))) return [];
-      return [{ key: 'task:' + task.id, title, detail, action: '继续任务', Icon: toolIcons[task.toolId], local: true,
+      return [{ key: 'task:' + task.id, title, detail, action: '继续任务', Icon: toolIcons[task.toolId], local: true, taskMatch: false,
         category: categoryMeta[tool.category].key, choose: (fresh: boolean) => fresh ? onChoose?.(tool.id, true) : onResume(task.id) }];
     }).reverse() : [];
-    const toolResults = allMatches.map(tool => ({ key: 'tool:' + tool.id, title: tool.name,
-      detail: normalized ? tool.description : tool.category + ' · ' + tool.english,
-      action: '打开工具', local: true, category: categoryMeta[tool.category].key, Icon: toolIcons[tool.id], choose: (fresh: boolean) => onChoose?.(tool.id, fresh) }));
+    const toolResults = allMatches.map(({ item: tool, action }) => ({ key: 'tool:' + tool.id, title: tool.name,
+      detail: action?.reason ?? (normalized ? tool.description : tool.category + ' · ' + tool.english),
+      action: '打开工具', local: true, taskMatch: !!action, category: categoryMeta[tool.category].key, Icon: toolIcons[tool.id],
+      choose: (fresh: boolean) => onChoose?.(tool.id, fresh, action?.kind === 'tool' ? action.options : undefined) }));
     const sharedResults = allShared.map(item => ({ key: JSON.stringify([item.page, item.id, item.host]), title: item.label,
-      detail: item.detail, action: item.id ? '进入资源' : '打开栏目', local: false, category: '', Icon: workspaceModuleNav[item.page].Icon,
+      detail: item.detail, action: item.id && !item.taskMatch ? '进入资源' : '打开栏目', local: false, taskMatch: !!item.taskMatch, category: '', Icon: workspaceModuleNav[item.page].Icon,
       choose: () => openWorkspaceLink(item.page, item.id) }));
     const local = scope === 'shared' ? [] : normalized ? [...toolResults, ...taskResults] : [...taskResults, ...toolResults];
     const shared = scope === 'tool' ? [] : sharedResults;
     const entries = [...local, ...shared];
     if (normalized) entries.sort((a, b) =>
-      Number(b.title.normalize('NFKC').toLowerCase() === normalized) - Number(a.title.normalize('NFKC').toLowerCase() === normalized));
+      Number(b.title.normalize('NFKC').toLowerCase() === normalized) - Number(a.title.normalize('NFKC').toLowerCase() === normalized)
+      || Number(b.taskMatch) - Number(a.taskMatch));
     return { entries, localCount: taskResults.length + toolResults.length, sharedCount: sharedResults.length };
   }, [open, query, scope, tasks, onChoose, onResume, favorites, recent, pages, resources]);
   const total = entries.length;

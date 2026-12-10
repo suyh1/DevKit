@@ -215,9 +215,11 @@ export async function analyzeFile(id: string, file: File, o: Opt, right?: File):
               host.endsWith(n.slice(1))))
         );
       });
+    const now = Date.now();
+    const remaining = +cert.notAfter - now;
     return {
       summary:
-        Date.now() < +cert.notBefore ? '尚未生效' : Date.now() > +cert.notAfter ? '已过期' : '在有效期内',
+        now < +cert.notBefore ? '尚未生效' : remaining <= 0 ? '已过期' : '在有效期内',
       rows: csv([
         ['字段', '值'],
         ['主题', cert.subject],
@@ -225,6 +227,7 @@ export async function analyzeFile(id: string, file: File, o: Opt, right?: File):
         ['序列号', cert.serialNumber],
         ['生效', cert.notBefore.toISOString()],
         ['到期', cert.notAfter.toISOString()],
+        ['剩余有效期', remaining <= 0 ? '已过期' : remaining < 86_400_000 ? '不足 1 天' : Math.floor(remaining / 86_400_000) + ' 天'],
         ['SHA-256', hex(new Uint8Array(await cert.getThumbprint('SHA-256'))).replace(/ /g, ':')],
         ['SAN', sans.map((s) => s.type + ': ' + s.value).join('\n')],
         ['域名核对', host ? host + (match ? ' 匹配' : ' 不匹配') : '未指定'],

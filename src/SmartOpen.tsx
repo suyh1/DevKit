@@ -6,12 +6,13 @@ import { DETECTION_LIMIT, detectTools, type Suggestion } from './detection';
 import { defaultOptions } from './tools';
 import { experienceFor } from './tool-experience';
 import { modShortcut } from './platform-keys';
+import { actionSuggestion, archiveActions, supportsArchiveIntake } from './task-discovery';
 
 import FileMeta from './FileMeta';
 import { readText } from './files';
 
 export type DetectedFile = { fileName: string; encoding: string };
-export type OpenDetection = (match: Suggestion, file?: DetectedFile) => void;
+export type OpenDetection = (match: Suggestion, file?: DetectedFile, archives?: readonly File[]) => void;
 const samples = [
   { label: 'JSON', text: '{"items":[{"name":"DevKit","count":3}]}', Icon: Braces },
   { label: '色值', text: '#1984ae', Icon: Pipette },
@@ -27,7 +28,8 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
   const picker = useRef<HTMLInputElement>(null);
   const generation = useRef(0);
   const [source, setSource] = useState<DetectedFile>();
-  function openMatch(match: Suggestion) { onOpen(match, source); }
+  const [archives, setArchives] = useState<readonly File[]>();
+  function openMatch(match: Suggestion) { onOpen(match, source, archives); }
   const desktop = window.devkitDesktop;
   const pasteShortcut = modShortcut('V');
   const runShortcut = modShortcut('↵');
@@ -35,6 +37,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
   function updateInput(value: string) {
     generation.current++;
     setSource(undefined);
+    setArchives(undefined);
     setInput(value);
     setSuggestions([]);
     setError('');
@@ -53,12 +56,25 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
     }
   }
 
-  async function importFile(file?: File) {
-    if (!file) return;
+  async function importFiles(files: File[]) {
+    if (!files.length) return;
     const generationAtStart = ++generation.current;
+    if (supportsArchiveIntake(files)) {
+      updateInput('');
+      setArchives(files);
+      setSuggestions([actionSuggestion(files.length === 2 ? archiveActions.compare : archiveActions.list)]);
+      editor.current?.focus();
+      return;
+    }
+    if (files.length > 1) {
+      setError('一次可导入一个文本文件，或两个 ZIP / JAR 压缩包。');
+      return;
+    }
+    const [file] = files;
     try {
       const { text, encoding } = await readText(file, { maxBytes: DETECTION_LIMIT * 4, maxCharacters: DETECTION_LIMIT });
       if (generationAtStart !== generation.current) return;
+      setArchives(undefined);
       setInput(text);
       setSource({ fileName: file.name, encoding });
       inspect(text);
@@ -98,8 +114,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
   }} onDrop={event => {
     if (!event.dataTransfer.files.length) return;
     event.preventDefault();
-    if (event.dataTransfer.files.length === 1) void importFile(event.dataTransfer.files[0]);
-    else { generation.current++; setError('每次请选择一个文本文件。'); }
+    void importFiles(Array.from(event.dataTransfer.files));
   }} onKeyDown={event => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     const items = [...(root.current?.querySelectorAll<HTMLButtonElement>('.smart-suggestion') ?? [])]
@@ -118,15 +133,16 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
     items[(next + items.length) % items.length].focus();
   }}>
     <header className="intake-heading"><div><ScanLine size={17} /><h2>内容识别</h2></div>
-      <button className="intake-import" type="button" onClick={() => picker.current?.click()}><FileUp size={15} />导入文本文件</button>
-      <input ref={picker} type="file" hidden aria-label="导入待识别文件" onChange={event => { void importFile(event.target.files?.[0]); event.target.value = ''; }} />
+      <button className="intake-import" type="button" onClick={() => picker.current?.click()}><FileUp size={15} />导入文件</button>
+      <input ref={picker} type="file" hidden multiple aria-label="导入待识别文件" onChange={event => { void importFiles(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
     </header>
     <div className="smart-open-input">
       {source && <div className="intake-file"><FileMeta name={source.fileName} encoding={source.encoding} /></div>}
+      {archives?.map((file, index) => <div className="intake-file" key={index}><FileMeta name={file.name} encoding={file.size.toLocaleString() + ' 字节'} /></div>)}
       <TextArea embedded ref={editor} aria-label="待识别内容" rows={3} maxLength={DETECTION_LIMIT} value={input}
-        placeholder="粘贴内容，或拖入文本文件…" spellCheck={false}
+        placeholder="描述要做的事、粘贴内容，或拖入文件…" spellCheck={false}
         onKeyDown={event => {
-          if (!event.nativeEvent.isComposing && (event.ctrlKey || event.metaKey) && event.key === 'Enter' && input.trim()) {
+          if (!event.nativeEvent.isComposing && (event.ctrlKey || event.metaKey) && event.key === 'Enter' && (input.trim() || suggestions.length)) {
             event.preventDefault();
             const matches = suggestions.length ? suggestions : inspect(input);
             if (matches[0]) openMatch(matches[0]);
@@ -155,7 +171,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
           <ClipboardPaste size={14} />粘贴并识别
         </MotionButton>}
         {suggestions.length > 0 && <span className="smart-open-match-pill">已匹配 {suggestions.length} 项 · Alt + ↓ 选择 · {runShortcut} 打开首项</span>}
-        {input && <button type="button" className="text-button" onClick={() => { updateInput(''); editor.current?.focus(); }}>清空</button>}
+        {(input || archives) && <button type="button" className="text-button" onClick={() => { updateInput(''); editor.current?.focus(); }}>清空</button>}
         <MotionButton className="run-button" disabled={!input.trim()} onClick={() => inspect(input)}><ScanLine size={15} aria-hidden="true" />识别内容</MotionButton>
       </div>
     </div>
