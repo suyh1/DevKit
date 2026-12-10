@@ -1,20 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Archive,
-  Box,
   CheckCircle2,
-  ChevronRight,
   CircleAlert,
   Clock3,
   Download,
   FileArchive,
   FileText,
-  FolderSearch,
   ListFilter,
   Search,
 } from 'lucide-react';
 import SegmentedControl from './SegmentedControl';
-import { Modal } from './project-components';
 
 export type Job = {
   id: string;
@@ -68,7 +64,9 @@ export function ArchivePreview({ data }: { data: Preview }) {
   const [group, setGroup] = useState<'included' | 'skipped'>('included');
   const [query, setQuery] = useState('');
   const entries = group === 'included' ? data.names.map((name) => ({ name, reason: '' })) : data.skipped;
-  const matches = entries.filter((e) => (e.name + ' ' + e.reason).toLowerCase().includes(query.trim().toLowerCase()));
+  const matches = entries.filter((e) =>
+    (e.name + ' ' + e.reason).toLowerCase().includes(query.trim().toLowerCase()),
+  );
   return (
     <div className="ar-preview">
       <div className="ar-stats">
@@ -100,8 +98,8 @@ export function ArchivePreview({ data }: { data: Preview }) {
         change={setQuery}
       />
       <small>
-        匹配 {matches.length} 项 · 已载入 {entries.length} / {group === 'included' ? data.entryCount : data.omitted}{' '}
-        项
+        匹配 {matches.length} 项 · 已载入 {entries.length} /{' '}
+        {group === 'included' ? data.entryCount : data.omitted} 项
       </small>
       <div className="ar-scroll ar-file-list" key={group + query} tabIndex={0} aria-label="预览路径列表">
         {matches.map((entry) => (
@@ -134,99 +132,76 @@ export function ArchiveJobs({
   admin,
   busy,
   action,
-  active,
-  error,
+  selectedId,
+  select,
+  expanded,
+  toggle,
 }: {
   jobs: Job[];
   create: boolean;
   download: boolean;
   admin: boolean;
   busy: boolean;
-  active: boolean;
-  error: string;
   action: (type: string, id: string, name?: string) => void;
+  selectedId: string;
+  select: (id: string) => void;
+  expanded: boolean;
+  toggle: () => void;
 }) {
-  const [selected, setSelected] = useState('');
-  const [query, setQuery] = useState('');
+  const job = jobs.find((j) => j.id === selectedId) ?? jobs[0];
   const [productFilter, setProductFilter] = useState('');
-  const job = jobs.find((j) => j.id === selected);
-  const matches = jobs.filter((j) => (j.label + ' ' + j.status).toLowerCase().includes(query.trim().toLowerCase()));
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    setProductFilter('');
+    if (expanded && selectedId) heading.current?.focus();
+  }, [selectedId, expanded]);
   const products =
-    job?.products.filter((p) => p.name.toLowerCase().includes(productFilter.trim().toLowerCase())) ?? [];
+    job?.products.filter((p) => p.name.toLowerCase().includes(productFilter.trim().toLowerCase())) || [];
   return (
-    <section className="ar-card ar-jobs">
+    <section className="ar-card ar-results">
       <div className="ar-card-heading">
         <span className="ar-icon">
           <Archive />
         </span>
-        <h2>打包任务</h2>
-        <small>{jobs.length} 项</small>
-      </div>
-      {jobs.length > 0 && <ArchiveSearch label="按任务名称或状态筛选" value={query} change={setQuery} />}
-      <div className="ar-scroll ar-job-list">
-        {matches.map((j) => (
-          <button
-            className="ar-job-row"
-            key={j.id}
-            onClick={() => {
-              setSelected(j.id);
-              setProductFilter('');
-            }}
-          >
-            <span className="ar-icon">
-              <Box />
-            </span>
-            <span className="ar-job-name">
-              <strong>{j.label}</strong>
-              <small>
-                {new Date(j.created).toLocaleString()} · {j.files} 个文件 · {j.products.length} 个成品
-              </small>
-            </span>
-            <JobStatus job={j} />
-            <ChevronRight size={16} />
+        <h2 tabIndex={-1} ref={heading}>
+          执行结果
+        </h2>
+        {job && <JobStatus job={job} />}
+        {create && job && (
+          <button aria-expanded={expanded} onClick={toggle}>
+            {expanded ? '收起结果' : '查看结果'}
           </button>
-        ))}
+        )}
       </div>
-      {!matches.length && (
-        <div className="ar-empty">
-          <FolderSearch />
-          <p>{jobs.length ? '没有匹配的任务' : '暂无打包任务'}</p>
-        </div>
-      )}
-      {job && (
-        <Modal
-          title="任务详情"
-          description={job.label}
-          closeLabel="关闭任务详情"
-          active={active}
-          close={() => setSelected('')}
-          className="ar-modal"
-          icon={<FileArchive />}
-          footer={
-            <footer>
-              <JobStatus job={job} />
-              {!job.finished && create && (
-                <button disabled={busy} onClick={() => action('cancel', job.id)}>
-                  取消任务
-                </button>
-              )}
-              {job.status === '保存失败' && create && (
-                <button disabled={busy} onClick={() => action('retry-output', job.id)}>
-                  重试保存
-                </button>
-              )}
-            </footer>
-          }
-        >
-          {error && (
-            <p className="ar-alert" role="alert">
-              {error}
-            </p>
-          )}
+      {!job && <p className="ar-empty">暂无可查看的执行结果</p>}
+      {expanded && job && (
+        <>
+          <div className="ar-result-controls">
+            <label className="ar-field">
+              执行记录
+              <select value={job.id} onChange={(e) => select(e.target.value)}>
+                {jobs.map((j) => (
+                  <option key={j.id} value={j.id}>
+                    {j.label} · {new Date(j.created).toLocaleString()} · {j.status}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {!job.finished && create && (
+              <button disabled={busy} onClick={() => action('cancel', job.id)}>
+                停止执行
+              </button>
+            )}
+            {job.status === '保存失败' && create && (
+              <button disabled={busy} onClick={() => action('retry-output', job.id)}>
+                重试保存
+              </button>
+            )}
+          </div>
           <div className="ar-stats">
             <div>
               <small>源文件</small>
-              <strong>{job.files}</strong>
+              <strong>{job.files ?? 0}</strong>
             </div>
             <div>
               <small>处理大小</small>
@@ -234,13 +209,13 @@ export function ArchiveJobs({
             </div>
             <div>
               <small>排除项</small>
-              <strong>{job.omitted}</strong>
+              <strong>{job.omitted ?? 0}</strong>
             </div>
           </div>
           {!job.finished && (
             <label>
-              已处理 {bytes(job.bytes)} / {bytes(job.total)}
-              <progress max={Math.max(1, job.total)} value={job.total ? job.bytes : undefined} />
+              已处理 {bytes(job.bytes)}{job.total ? ' / ' + bytes(job.total) : ''}
+              <progress max={Math.max(1, job.total || 0)} value={job.total ? job.bytes : undefined} />
             </label>
           )}
           {job.error && <p role="alert">{job.error}</p>}
@@ -287,7 +262,7 @@ export function ArchiveJobs({
             ))}
           </div>
           {!products.length && <p className="ar-empty">{productFilter ? '没有匹配的成品' : '暂无可下载成品'}</p>}
-        </Modal>
+        </>
       )}
     </section>
   );

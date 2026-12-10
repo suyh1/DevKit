@@ -50,6 +50,7 @@ async function fixture(t) {
     rootId: root.id,
     projects,
     mode: 'children',
+    hidden: true,
     format: 'zip',
     excludes: [{ name: 'node_modules', scope: 'first' }],
   };
@@ -203,6 +204,28 @@ test('新建规则与来源一起保存，重名保留原配置，删除规则�
   assert.equal((await manager.request('get', {}, guest)).presets[0].id, copy.id);
   await manager.request('remove-root', { id: root.id });
   assert.equal((await manager.request('get', {}, guest)).presets.length, 0);
+});
+
+test('规则按 ID 改名和切换授权，保留所选格式及点目录开关', async (t) => {
+  const { manager, rule, code } = await fixture(t);
+  const { hidden, ...input } = rule;
+  const saved = await manager.request('create-preset', { ...input, format: 'tar.gz', name: '旧名称' });
+  assert.equal(saved.rule.format, 'tar.gz');
+  assert.equal(saved.rule.hidden, false);
+  assert.ok((await manager.request('preview', saved.rule)).names.includes('comm/.git/config'));
+  const other = await manager.request('add-root', { path: path.join(code, 'comm') });
+  const edited = { ...saved.rule, mode: 'current', projects: [], rootId: other.id, hidden: true, id: saved.id, name: '新名称' };
+  await manager.request('save-preset', edited);
+  const [actual] = (await manager.request('get')).presets;
+  assert.equal(actual.id, saved.id);
+  assert.equal(actual.name, edited.name);
+  assert.equal(actual.rule.rootId, other.id);
+  assert.equal(actual.rule.hidden, true);
+  await manager.request('create-preset', { ...input, name: '另一条规则' });
+  await assert.rejects(manager.request('save-preset', { ...edited, name: '另一条规则' }), /同名/);
+  await assert.rejects(manager.request('save-preset', edited, { create: true, owner: 'visitor:a', named: true }), /权限/);
+  await manager.request('remove-root', { id: input.rootId });
+  assert.deepEqual((await manager.request('get')).presets.map(p => p.id), [saved.id]);
 });
 
 test('访客权限、路径边界、重复提交和主机路径', async (t) => {

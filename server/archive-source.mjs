@@ -166,7 +166,7 @@ export function archiveRule(value) {
     format: value.format,
     splitMiB: split,
     encrypt: value.encrypt === true,
-    hidden: value.hidden !== false,
+    hidden: value.hidden === true,
     env: value.env !== false,
     saveOutput: value.saveOutput === true,
     excludes: value.excludes.map(({ name, scope }) => {

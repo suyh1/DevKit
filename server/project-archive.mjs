@@ -439,7 +439,7 @@ export async function createProjectArchive(directory, lan) {
       if (addingSource && !ctx.admin) denied();
       const root = addingSource ? await prepareRoot(v.source) : rootFor(v.rootId, ctx.localOnly);
       const rule = archiveRule(
-        action === 'create-preset'
+        addingSource
           ? { ...v, rootId: root.id, format: root.platform === 'win32' ? 'zip' : 'tar.gz' }
           : v,
       );
@@ -449,6 +449,14 @@ export async function createProjectArchive(directory, lan) {
         if (addingSource) insertRoot(s, root);
         else rootFor(root.id, ctx.localOnly);
         const old = s.presets.find((p) => p.owner === presetOwner && p.name === v.name.trim());
+        if (action === 'save-preset' && v.id) {
+          const current = s.presets.find((p) => p.id === v.id && p.owner === presetOwner);
+          if (!current) denied();
+          if (old && old.id !== current.id) throw new Error('已有同名规则，请换一个规则名称。');
+          current.name = v.name.trim();
+          current.rule = rule;
+          return current.id;
+        }
         if (old) {
           if (action === 'create-preset') throw new Error('已有同名规则，请换一个规则名称。');
           old.rule = rule;
@@ -512,7 +520,7 @@ export async function createProjectArchive(directory, lan) {
       id: randomUUID(),
       requestId: v.requestId,
       rootId: root.id,
-      label: root.label,
+      label: typeof v.ruleName === 'string' && v.ruleName.trim() ? v.ruleName.trim().slice(0, 100) : root.label,
       owner: ctx.owner,
       controller,
       created: Date.now(),

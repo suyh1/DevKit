@@ -127,11 +127,8 @@
 }
 .ar-toolbar,
 .ar-actions,
-.ar-rulebar,
-.ar-rule-actions,
 .ar-card-heading,
 .ar-list-tools,
-.ar-folder,
 .ar-pager,
 .ar-delivery,
 .ar-tags,
@@ -178,7 +175,6 @@
   box-shadow: var(--shadow);
   font-weight: 650;
 }
-.ar-toolbar b,
 .ar-card-heading > small,
 .ar-modal h3 small {
   padding: 1px 7px;
@@ -187,44 +183,22 @@
   color: var(--muted);
   font: 600 12px/1.6 var(--font-ui);
 }
-.ar-rulebar,
 .ar-card {
   border: 1px solid var(--line);
   background: var(--surface);
   border-radius: 14px;
   box-shadow: var(--shadow);
 }
-.ar-rulebar {
-  gap: 11px;
-  padding: 11px 16px;
-  margin-bottom: 13px;
-}
-.ar-rulebar > div:nth-child(2) {
-  min-width: 0;
-}
-.ar-rulebar strong,
-.ar-rulebar small,
-.ar-job-name small,
 .ar-product small,
 .ar-preset small,
 .ar-delivery small {
   display: block;
 }
-.ar-rulebar strong,
-.ar-job-name,
 .ar-product strong,
 .ar-preset strong {
   overflow-wrap: anywhere;
 }
-.ar-rulebar em {
-  font-size: 11px;
-  color: var(--warning);
-  margin-inline-start: 6px;
-  font-style: normal;
-}
-.ar-rule-actions,
-.ar-card-heading > :last-child:not(h2),
-.ar-folder button {
+.ar-card-heading > :last-child:not(h2) {
   margin-inline-start: auto;
 }
 .ar-icon {
@@ -375,12 +349,8 @@
   fill: var(--tint);
 }
 .ar-dir label span,
-.ar-folder code,
 .ar-path code {
   overflow-wrap: anywhere;
-}
-.ar-folder {
-  margin-bottom: 10px;
 }
 .ar-scroll {
   overflow: auto;
@@ -455,10 +425,6 @@
 .ar-path-controls > :first-child {
   width: 100%;
 }
-.ar-rule-actions {
-  flex-wrap: wrap;
-}
-.ar-source-path,
 .ar-create-hint,
 .ar-options label {
   overflow-wrap: anywhere;
@@ -469,12 +435,6 @@
 }
 .ar-create-form .ar-field {
   margin: 0;
-}
-.ar-save-copy {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  overflow-wrap: anywhere;
 }
 .ar-create-form summary {
   cursor: pointer;
@@ -490,27 +450,59 @@
   background: var(--soft);
   border-radius: 8px;
 }
-.ar-jobs {
-  margin-top: 2px;
+.ar-grants {
+  margin-top: 12px;
 }
-.ar-job-list {
-  max-height: min(57vh, 40rem);
-  margin-top: 8px;
+.ar-grants .ar-card-heading,
+.ar-results .ar-card-heading {
+  margin-bottom: 6px;
 }
-.project-archive .ar-job-row {
+.ar-grants summary {
+  width: fit-content;
+  color: var(--muted);
+  cursor: pointer;
+}
+.ar-grant-list {
+  list-style: none;
+  max-height: min(24vh, 13rem);
+  padding: 0;
+  margin: 6px 0 0;
+}
+.ar-grant-list li, .ar-editor-actions, .ar-result-controls {
   display: flex;
-  width: 100%;
-  gap: 12px;
-  text-align: start;
-  padding: 11px 4px;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
+  align-items: center;
+  gap: 8px;
 }
-.ar-job-name {
-  flex: 1;
+.ar-grant-list li {
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding-block: 6px;
+}
+.ar-grant-list li div { min-width: 0; overflow-wrap: anywhere; }
+.ar-grant-list small { display: block; }
+.ar-grant-list button { flex: none; }
+.ar-project-path {
   min-width: 0;
+  align-self: center;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font: 13px/1.5 var(--font-mono);
 }
+.ar-folder-picker {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  background: var(--soft);
+  border-radius: 8px;
+}
+.ar-folder-picker .ar-field { margin: 0; }
+.ar-editor-actions { margin-bottom: 14px; }
+.ar-results { margin-block: 12px; overflow-wrap: anywhere; }
+.ar-results h2 { scroll-margin-block: 8rem; }
+.ar-result-controls { flex-wrap: wrap; margin-block: 8px; }
+.ar-result-controls label { flex: 1; margin: 0; min-width: 12rem; }
+.ar-results progress { display: block; width: 100%; }
+.ar-results h3 { margin-block: 12px 4px; }
 .ar-status {
   display: inline-flex;
   align-items: center;
@@ -539,7 +531,7 @@
 .ar-modal footer .ar-status {
   margin-right: auto;
 }
-.ar-modal .ar-stats {
+.ar-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   background: var(--soft);
@@ -654,23 +646,7 @@
   .ar-toolbar button {
     padding: 5px 7px;
   }
-  .ar-toolbar .segmented-control svg,
   .ar-actions button:not(.ar-primary) svg {
-    display: none;
-  }
-  .ar-rulebar {
-    flex-wrap: wrap;
-    gap: 7px;
-    padding: 10px;
-  }
-  .ar-rulebar > div:nth-child(2) {
-    flex: 1 0 65%;
-  }
-  .ar-rule-actions {
-    width: 100%;
-    justify-content: flex-end;
-  }
-  .ar-job-row .ar-icon {
     display: none;
   }
   .ar-product {

@@ -7,7 +7,12 @@ module.exports = async function archiveRules(window, installation, wait) {
   const js = code => window.webContents.executeJavaScript(code, true);
   const { openWorkspace } = require('./navigation-helpers.cjs')(window);
   const source = path.join(installation, 'example-project'), output = path.join(installation, 'archives');
-  await fs.mkdir(source);
+  const second = path.join(installation, 'second-project');
+  await fs.mkdir(path.join(source, 'first-child'), { recursive: true });
+  const project = path.join(second, 'team', 'frontend');
+  await fs.mkdir(path.join(project, '.config'), { recursive: true });
+  await fs.mkdir(path.join(second, 'outside-project'));
+  await fs.writeFile(path.join(project, '.config', 'settings.json'), '{}');
   await fs.mkdir(output);
   const original = dialog.showOpenDialog, size = window.getSize(), minimum = window.getMinimumSize();
   const click = async text => {
@@ -17,7 +22,7 @@ module.exports = async function archiveRules(window, installation, wait) {
   };
   const setName = async name => {
     await js(`{
-      const input = document.querySelector('.ar-create-form input');
+      const input = document.querySelector('.ar-projects input[maxlength]');
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(name)});
       input.dispatchEvent(new Event('input', { bubbles: true }));
     }`);
@@ -30,44 +35,75 @@ module.exports = async function archiveRules(window, installation, wait) {
     for (const width of [1340, 390]) {
       window.setContentSize(width, 780);
       await wait('Math.abs(innerWidth - ' + width + ') <= 1');
-      const chosen = [source, output];
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [chosen.shift()] });
-      await click('新建规则');
-      await wait("!!document.querySelector('dialog[open] .ar-create-form')");
-      assert.ok(await js(`[...document.querySelectorAll('.ar-create-form .ar-path-controls')].length === 2 &&
-        [...document.querySelectorAll('.ar-create-form .ar-path-controls')].every(row => {
-          const input = row.firstElementChild.getBoundingClientRect(), browse = row.lastElementChild.getBoundingClientRect();
-          return input.width > 40 && input.right <= browse.left && Math.abs(input.top - browse.top) < 3 && browse.right <= innerWidth;
-        })`));
-      await setName('源码交付');
-      for (const [index, value] of [source, output].entries()) {
-        await js(`document.querySelectorAll('.ar-create-form .ar-path-controls button')[${index}].click()`);
-        await wait(`document.querySelectorAll('.ar-create-form .ar-path-controls input')[${index}].value === ${JSON.stringify(value)}`);
+      for (const [pathToGrant, destination] of [[source, output], [second, '']]) {
+        const chosen = [pathToGrant, destination];
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [chosen.shift()] });
+        await click('添加授权');
+        await wait("!!document.querySelector('dialog[open] .ar-create-form')");
+        assert.ok(await js(`[...document.querySelectorAll('.ar-create-form .ar-path-controls')].length === 2 &&
+          [...document.querySelectorAll('.ar-create-form .ar-path-controls')].every(row => {
+            const input = row.firstElementChild.getBoundingClientRect(), browse = row.lastElementChild.getBoundingClientRect();
+            return input.width > 40 && input.right <= browse.left && Math.abs(input.top - browse.top) < 3 && browse.right <= innerWidth;
+          })`));
+        for (const [index, value] of chosen.slice().entries()) {
+          if (!value) continue;
+          await js(`document.querySelectorAll('.ar-create-form .ar-path-controls button')[${index}].click()`);
+          await wait(`document.querySelectorAll('.ar-create-form .ar-path-controls input')[${index}].value === ${JSON.stringify(value)}`);
+        }
+        await click('确认授权');
+        await wait("!document.querySelector('.ar-create-form')");
       }
-      await js("document.querySelector('.ar-create-form details').open = true");
-      assert.ok(await js(`(() => { const button = document.querySelector('.ar-modal footer [type=submit]');
-        const r = button.getBoundingClientRect(); return !button.disabled && r.bottom <= innerHeight && r.top >= 0 &&
-          button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()`));
-      await click('创建规则');
-      await wait("document.querySelector('.ar-rulebar strong')?.textContent === '源码交付' && !document.querySelector('.ar-create-form')");
-      const state = await getState();
-      assert.equal(state.presets.length, 1);
-      assert.equal(state.presets[0].rule.saveOutput, true);
-      assert.equal(state.presets[0].rule.mode, 'current');
-      assert.equal(state.roots[0].label, path.basename(source));
+      const granted = await getState();
+      assert.equal(granted.roots.length, 2);
+      assert.equal(granted.presets.length, 0);
       await click('新建规则');
-      await setName('复用目录');
-      await js("document.querySelector('.ar-save-copy input').click()");
-      await click('创建规则');
-      await wait("document.querySelector('.ar-rulebar strong')?.textContent === '复用目录'");
-      assert.equal((await getState()).roots.length, 1);
-      assert.equal((await getState()).presets.find(p => p.name === '复用目录').rule.saveOutput, true);
-      await click('删除规则');
-      await wait("document.querySelector('.ar-rulebar strong')?.textContent === '临时配置'");
+      await wait("document.activeElement === document.querySelector('.ar-projects input[maxlength]')");
+      assert.ok(await js("!document.querySelector('dialog[open]')"));
+      await setName('源码交付');
+      await click('保存规则');
+      await wait("document.querySelector('.ar-projects .ar-card-heading small').textContent === '已保存'");
+      const first = (await getState()).presets[0];
+      await setName('改名并换路径');
+      await click('选择目录');
+      await js(`{const el = document.querySelector('#archive-project-source'); el.value = ${JSON.stringify(granted.roots[1].id)}; el.dispatchEvent(new Event('change',{bubbles:true}));}`);
+      for (const name of ['team', 'frontend']) {
+        await wait(`Array.from(document.querySelector('[aria-label="进入子文件夹"]').options).some(o => o.value === ${JSON.stringify(name)})`);
+        await js(`{ const field = document.querySelector('[aria-label="进入子文件夹"]'); field.value = ${JSON.stringify(name)}; field.dispatchEvent(new Event('change', { bubbles: true })); }`);
+      }
+      await click('完成选择');
+      assert.equal(await js("document.querySelector('.ar-project-path').textContent"), project);
+      await wait("document.querySelector('.ar-directory-list').innerText.includes('.config')");
+      assert.ok(await js("!document.querySelector('.ar-directory-list').innerText.includes('first-child')"));
+      await click('保存规则');
+      await wait("document.querySelector('.ar-projects .ar-card-heading small').textContent === '已保存'");
+      const [edited] = (await getState()).presets;
       assert.equal((await getState()).presets.length, 1);
-      await click('移除来源');
-      await wait("document.querySelector('.ar-rulebar strong')?.textContent === '尚无规则'");
-      assert.equal((await getState()).presets.length, 0);
+      assert.equal(edited.id, first.id);
+      assert.equal(edited.rule.rootId, granted.roots[1].id);
+      assert.equal(edited.name, '改名并换路径');
+      assert.equal(edited.rule.hidden, false);
+      assert.deepEqual(edited.rule.folder, ['team', 'frontend']);
+      await click('新建规则');
+      await click('切换规则');
+      await js("document.querySelector('.ar-preset button').click()");
+      await wait(`document.querySelector('.ar-project-path').textContent === ${JSON.stringify(project)}`);
+      await click('预览');
+      await wait("document.querySelector('.ar-file-list')?.innerText.includes('frontend/.config/settings.json')");
+      assert.ok(await js("!document.querySelector('.ar-file-list').innerText.includes('outside-project')"));
+      await click('关闭');
+      await click('执行规则');
+      await wait("!!document.querySelector('.ar-results .ar-product button')");
+      assert.ok(await js("document.querySelector('.ar-projects').checkVisibility() && !document.querySelector('dialog[open]')"));
+      assert.equal((await getState()).jobs[0].label, edited.name);
+      await click('删除规则');
+      await wait("document.querySelector('.ar-projects input[maxlength]').value === ''");
+      assert.equal((await getState()).roots.length, 2);
+      await js("document.querySelector('.ar-grants details').open = true");
+      for (const root of granted.roots) {
+        await js(`document.querySelector('.ar-grants button[aria-label=' + CSS.escape(${JSON.stringify('撤销授权 ')} + ${JSON.stringify(root.label)}) + ']').click()`);
+        await wait(`!document.querySelector('.ar-grants button[aria-label=' + CSS.escape(${JSON.stringify('撤销授权 ')} + ${JSON.stringify(root.label)}) + ']')`);
+      }
+      assert.equal((await getState()).roots.length, 0);
     }
     const roots = Array.from({ length: 100 }, (_, i) => ({
       id: 'source-' + i, label: '项目来源 ' + i, host: '共享主机', mode: 'local', platform: process.platform,
@@ -101,13 +137,16 @@ module.exports = async function archiveRules(window, installation, wait) {
             footer.bottom <= innerHeight && document.activeElement === button;
         })()`));
         await js(`document.querySelectorAll('.ar-preset')[${index}].querySelector('button').click()`);
-        await wait(`document.querySelector('.ar-rulebar strong').textContent === '交付规则 ${index}'`);
-        assert.equal(await js("document.querySelector('#archive-project-source').value"), roots[index % roots.length].id);
+        await wait(`document.querySelector('.ar-projects input[maxlength]').value === '交付规则 ${index}'`);
+        assert.equal(await js("document.querySelector('.ar-project-path').textContent"), roots[index % roots.length].label);
       }
       assert.equal(await js("document.querySelectorAll('.ar-dir').length"), 50);
+      await click('选择目录');
       assert.equal(await js("document.querySelector('#archive-project-source').options.length"), 100);
+      await wait(`document.querySelector('[aria-label="进入子文件夹"]')?.options.length === 5001`);
+      await click('完成选择');
     }
-    console.log('Verified archive rule creation, both directory pickers, deletion and large lists at 1340 and 390 px.');
+    console.log('Verified folder grants, inline rule editing, path changes, execution results and large lists at 1340 and 390 px.');
   } finally {
     window.webContents.ipc.removeHandler('devkit:project-archive');
     await js('window.confirm = window.archiveSmokeConfirm; delete window.archiveSmokeConfirm');
