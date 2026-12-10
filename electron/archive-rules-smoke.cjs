@@ -27,6 +27,19 @@ module.exports = async function archiveRules(window, installation, wait) {
     if (Math.abs(actual - width) > 1) window.setContentSize(width + width - actual, 780);
     await wait('Math.abs(innerWidth - ' + width + ') <= 1');
   }
+  const inspector = window.webContents.debugger;
+  const attachInspector = !inspector.isAttached();
+  async function wheel(selector, deltaY) {
+    const point = await js(`(() => {
+      const target = document.querySelector(${JSON.stringify(selector)});
+      const rect = target.getBoundingClientRect();
+      const x = Math.round(rect.left + rect.width / 2), y = Math.round(rect.top + rect.height / 2);
+      if (!target.contains(document.elementFromPoint(x, y))) throw Error('无法滚动 ' + ${JSON.stringify(selector)});
+      return {x, y};
+    })()`);
+    await inspector.sendCommand('Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaX: 0, deltaY });
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
   const setName = async name => {
     await js(`{
       const input = document.querySelector('.ar-projects input[maxlength]');
@@ -49,6 +62,7 @@ module.exports = async function archiveRules(window, installation, wait) {
   }
   await js('window.archiveSmokeConfirm = window.confirm; window.confirm = () => { throw Error("Unexpected native confirmation"); }; void 0');
   try {
+    if (attachInspector) inspector.attach();
     await openWorkspace('代码项目打包');
     window.setMinimumSize(360, 580);
     for (const width of [1340, 390]) {
@@ -98,6 +112,16 @@ module.exports = async function archiveRules(window, installation, wait) {
       assert.equal(await js("document.querySelector('.ar-project-path').textContent"), project);
       await wait("document.querySelector('.ar-directory-list').innerText.includes('.config')");
       assert.ok(await js("!document.querySelector('.ar-directory-list').innerText.includes('first-child')"));
+      if (width === 390) await click('归档与排除');
+      const format = await js(`(() => {
+        const select = document.querySelector('.ar-side select');
+        select.value = select.value === 'zip' ? 'tar.gz' : 'zip';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        return select.value;
+      })()`);
+      assert.ok(await js(`['保存规则', '删除规则'].every(label =>
+        [...document.querySelectorAll('.ar-toolbar button')].some(b =>
+          b.textContent.trim() === label && b.checkVisibility() && !b.disabled))`));
       await click('保存规则');
       await wait("document.querySelector('.ar-projects .ar-card-heading small').textContent === '已保存'");
       const [edited] = (await getState()).presets;
@@ -107,6 +131,7 @@ module.exports = async function archiveRules(window, installation, wait) {
       assert.equal(edited.name, '改名并换路径');
       assert.equal(edited.rule.hidden, false);
       assert.equal(edited.rule.outputPath, output);
+      assert.equal(edited.rule.format, format);
       assert.deepEqual(edited.rule.folder, ['team', 'frontend']);
       await click('新建规则');
       assert.equal(await js("document.querySelector('.ar-project-path').textContent"), '请选择此规则的项目文件夹');
@@ -199,6 +224,17 @@ module.exports = async function archiveRules(window, installation, wait) {
         assert.equal(await js("document.querySelector('.ar-project-path').textContent"), roots[index % roots.length].label);
       }
       assert.equal(await js("document.querySelectorAll('.ar-dir').length"), 50);
+      const page = "document.querySelector('#panel-project-archive')";
+      const directory = "document.querySelector('.ar-directory-list')";
+      await js(page + '.scrollTop = 0');
+      await wheel('.ar-hero', 2000);
+      await wait(page + '.scrollTop >= ' + page + '.scrollHeight - ' + page + '.clientHeight - 2');
+      await wheel('.ar-directory-list', 650);
+      await wait(directory + '.scrollTop > 0');
+      await wheel('.ar-directory-list', -2400);
+      await wait(directory + '.scrollTop === 0');
+      await wheel('.ar-directory-list', -1800);
+      await wait(page + '.scrollTop === 0');
       await click('选择目录');
       await wait("document.querySelectorAll('.ar-picker-list button').length === 50");
       await click('下一页');
@@ -211,12 +247,15 @@ module.exports = async function archiveRules(window, installation, wait) {
         return !picker.querySelector('select') && list.scrollHeight > list.clientHeight &&
           list.getBoundingClientRect().bottom <= footer.top && footer.bottom <= innerHeight + 1;
       })()`));
+      await wheel('.ar-picker-list', 700);
+      await wait("document.querySelector('.ar-picker-list').scrollTop > 0");
       await click('上一级');
       await wait(row('source-99') + ' === document.activeElement');
       await click('取消');
     }
     console.log('Verified folder grants, inline rule editing, path changes, execution results and large lists at 1340 and 390 px.');
   } finally {
+    if (attachInspector && inspector.isAttached()) inspector.detach();
     window.webContents.ipc.removeHandler('devkit:project-archive');
     await js('window.confirm = window.archiveSmokeConfirm; delete window.archiveSmokeConfirm');
     dialog.showOpenDialog = original;

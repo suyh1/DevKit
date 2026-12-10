@@ -514,7 +514,7 @@ export default function ProjectArchive({
       {!state && !error && <Skeleton kind="list" label="正在读取打包规则…" />}
       {create && state && (
         <>
-          <div className="ar-toolbar">
+          <div className="ar-toolbar" role="group" aria-label="打包规则操作">
             <div className="ar-actions">
               <button
                 disabled={busy}
@@ -540,6 +540,16 @@ export default function ProjectArchive({
               )}
             </div>
             <div className="ar-actions">
+              <button disabled={busy || !ready || !presetName.trim()} onClick={() => void act(saveRule)}>
+                <Save />
+                {selected && !selected.editable ? '另存为我的规则' : '保存规则'}
+              </button>
+              {selected?.editable && (
+                <button disabled={busy} onClick={() => removePreset(selected)}>
+                  <Trash2 />
+                  删除规则
+                </button>
+              )}
               <button disabled={busy || !ready} onClick={showPreview}>
                 <Eye />
                 预览
@@ -642,18 +652,6 @@ export default function ProjectArchive({
                 ) : (
                   <small className="ar-output-hint">成品可在执行结果中下载。</small>
                 ))}
-              <div className="ar-editor-actions">
-                <button disabled={!ready || !presetName.trim()} onClick={() => void act(saveRule)}>
-                  <Save />
-                  {selected && !selected.editable ? '另存为我的规则' : '保存规则'}
-                </button>
-                {selected?.editable && (
-                  <button onClick={() => removePreset(selected)}>
-                    <Trash2 />
-                    删除规则
-                  </button>
-                )}
-              </div>
               {root && (
                 <>
                   <SegmentedControl

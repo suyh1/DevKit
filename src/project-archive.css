@@ -354,7 +354,6 @@
 }
 .ar-scroll {
   overflow: auto;
-  overscroll-behavior: contain;
 }
 .ar-directory-list {
   max-height: min(35vh, 21rem);
@@ -473,7 +472,7 @@
   padding: 0;
   margin: 6px 0 0;
 }
-.ar-grant-list li, .ar-editor-actions, .ar-result-controls {
+.ar-grant-list li, .ar-result-controls {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -503,7 +502,7 @@
   border-radius: 0; padding: 9px 6px;
 }
 .ar-picker-list span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.ar-editor-actions { margin-bottom: 14px; }
+.ar-toolbar .ar-actions { flex-wrap: wrap; }
 .ar-results { margin-block: 12px; overflow-wrap: anywhere; }
 .ar-results h2 { scroll-margin-block: 8rem; }
 .ar-result-controls { flex-wrap: wrap; margin-block: 8px; }
