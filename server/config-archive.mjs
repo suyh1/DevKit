@@ -2,7 +2,6 @@ import path from 'node:path';
 import { constants } from 'node:fs';
 import { lstat, open, readdir, realpath } from 'node:fs/promises';
 import { Readable, addAbortSignal } from 'node:stream';
-import { ZipFile } from 'yazl';
 import { atomicFile } from './atomic-file.mjs';
 
 const lockDirectories = new Set(['', 'http', 'jar', 'monitor', 'nginx']);
@@ -23,6 +22,7 @@ async function openMember({ filename, stat }) {
 }
 
 export async function configArchive(directory, signal) {
+  const { ZipFile } = await import('yazl');
   const root = await realpath(directory);
   const directories = [], files = [];
   async function collect(relative) {
