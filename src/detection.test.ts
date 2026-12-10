@@ -191,6 +191,11 @@ describe('推荐顺序和打开方式', () => {
     expect(matches).toContainEqual(expect.objectContaining({ id: 'jar', service: { kind: 'jar', jar } }));
     expect(matches.map(m => m.id)).toEqual(expect.arrayContaining(['jar-inspect', 'zip-inventory', 'file-shares', 'transfer']));
   });
+  it.each(['ZIP 压缩包查看与对比', 'ZIP 清单与比较', '对比压缩包', 'build.zip'])('打开 ZIP 工具时保留文件选择入口（%s）', input => {
+    const match = detectTools(input).find(item => item.id === 'zip-inventory');
+    expect(match).toMatchObject({ kind: 'tool', id: 'zip-inventory' });
+    expect(match).not.toHaveProperty('input');
+  });
   it('从脚本命令带入启动方式、含空格的脚本路径和逐行参数', () => {
     expect(detectTools('python3 "/srv/my app/main.py" --port 9000')).toContainEqual(expect.objectContaining({
       id: 'jar', service: { kind: 'script', script: '/srv/my app/main.py', args: '--port\n9000' },

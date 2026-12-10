@@ -35,6 +35,7 @@ const intents: Partial<Record<ToolId, string[]>> = {
   invisible: ['隐形字符', '不可见字符'],
   'http-raw': ['http 拆解', 'multipart 拆解', 'sse 拆解'],
   'sql-dialect': ['国产 sql 转换', '达梦 sql', '金仓 sql'],
+  'zip-inventory': ['ZIP 清单与比较', '压缩包对比', '对比压缩包'],
 };
 
 type Rules = {
@@ -157,7 +158,7 @@ function fileRules(text: string, r: Rules) {
   if (/(?:^|[\\/])(?:docker-)?compose\.ya?ml$/i.test(text)) r.workspace('containers', '登记并管理 Docker Compose 编排');
   if (/^(parquet|pq)$/.test(extension)) r.open('parquet-view', '选择 Parquet 文件查看字段和数据');
   if (/^(pem|der|crt|cer)$/.test(extension)) r.open('cert-inspect', '选择证书文件检查有效期和域名');
-  if (/^(zip|jar)$/.test(extension)) r.open('zip-inventory', '选择归档文件查看清单');
+  if (/^(zip|jar)$/.test(extension)) r.open('zip-inventory', '选择压缩包查看文件清单，也可导入第二个压缩包进行对比');
   if (/^(jar|war|zip)$/.test(extension)) r.open('jar-inspect', '选择归档文件检查 Java 资源');
   if (extension === 'jar') r.workspace('jar', '可在服务管理中配置 JAR 服务', { kind: 'jar', jar: text });
   if (extension === 'exe') r.workspace('jar', '登记可执行程序', { kind: 'program', program: text });

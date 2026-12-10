@@ -57,7 +57,7 @@ const definitions: { id: ToolId; name: string; english: string; category: string
   { id: 'json', name: 'JSON 格式化', english: 'JSON Formatter', category: '数据处理', description: '格式化、压缩与校验 JSON，支持 JSON 文档与带转义的字符串互转。可生成并预演 RFC 6902 补丁。', sample: '{"name":"DevKit","version":"0.3.0","offline":true,"platforms":["Windows","Linux ARM64","Linux AMD64"]}' },
   { id: 'json-code', name: 'JSON 转类型', english: 'JSON to Java / TypeScript', category: '代码生成', description: '在同一工具切换 Java POJO / Record 与 TypeScript interface / type，保留各语言选项，从全部 JSON 样本推断嵌套类型。', sample: '{"id":10001,"user_name":"Alice","active":true,"profile":{"city":"上海","score":98.5},"roles":["admin","developer"],"orders":[{"id":1,"note":"加急"},{"id":2,"amount":19.9}]}' },
   { id: 'type-json', name: '类型转 JSON', english: 'Java / TypeScript to JSON', category: '代码生成', description: '从 Java 类 / Record 或 TS interface / type 生成 JSON 示例。支持嵌套、集合、本地继承与泛型；循环引用和未知值类型输出 null。不会执行源码或还原真实数据；外部类型需同时提供定义。最多 200,000 字符、500 类型、10,000 示例节点、60 层。', sample: 'export interface User {\n  id: number;\n  name: string;\n  active: boolean;\n  profile: { city: string };\n  tags: string[];\n  nickname?: string;\n}' },
-  { id: 'json-csv', name: 'JSON 转 CSV', english: 'JSON to CSV', category: '数据处理', description: '合并对象数组的所有列，支持 CSV / TSV 和表格公式转义。', sample: '[{"name":"Alice","city":"上海","note":"hello, world"},{"name":"Bob","city":"北京","active":true}]' },
+  { id: 'json-csv', name: 'JSON 转 CSV', english: 'JSON to CSV', category: '数据处理', description: '把 JSON 对象数组转成 CSV 或 TSV 表格，合并所有列，支持表格公式转义。', sample: '[{"name":"Alice","city":"上海","note":"hello, world"},{"name":"Bob","city":"北京","active":true}]' },
   { id: 'base64', name: 'Base64 编解码', english: 'Base64 Encoder', category: '编码转换', description: '在文本与 Base64 之间转换，完整支持 UTF-8 中文。文件模式可无损转换二进制和 Data URL 并下载恢复的文件。', sample: '你好，开发者！Hello, DevKit.' },
   { id: 'url', name: 'URL 编解码', english: 'URL Encoder', category: '编码转换', description: '编码或解码 URL 参数中的特殊字符。', sample: 'https://example.com/search?q=程序员&lang=中文' },
   { id: 'html', name: 'HTML 实体转换', english: 'HTML Entities', category: '编码转换', description: '转义 HTML 特殊字符；解码常见命名实体与数字实体。输出作为文本展示。', sample: '<div title="DevKit">你好 & welcome</div>' },
@@ -72,7 +72,7 @@ const definitions: { id: ToolId; name: string; english: string; category: string
   { id: 'color-convert', name: '颜色格式转换', english: 'Color Converter', category: '颜色管理', description: 'HEX、RGB、HSL 相互转换，同时查看 HSV、CMYK 与透明度。', sample: 'hsl(165 72% 28% / 80%)' },
   { id: 'color-palette', name: '调色板与色阶', english: 'Palette Generator', category: '颜色管理', description: '生成配色方案与 50–950 色阶，导出 CSS 变量和 JSON。', sample: '#147D64' },
   { id: 'color-gradient', name: '渐变生成器', english: 'Gradient Generator', category: '颜色管理', description: '搭配 2–5 个色标，实时预览线性、径向渐变并导出 CSS。', sample: '#147D64' },
-  { id: 'color-contrast', name: '颜色对比度', english: 'Contrast Checker', category: '颜色管理', description: '检查文字与背景的 WCAG 2.2 对比度，以及 AA / AAA 等级。收藏色支持 WCAG 对比度矩阵。', sample: '#147D64' },
+  { id: 'color-contrast', name: '颜色对比度', english: 'Contrast Checker', category: '颜色管理', description: '对比文字与背景颜色，检查 WCAG 2.2 对比度和 AA / AAA 等级。可用收藏色生成对比度矩阵。', sample: '#147D64' },
   { id: 'color-mix', name: '混色与插值', english: 'Color Mixer', category: '颜色管理', description: '在 sRGB 或线性光空间混合颜色，支持透明度与渐变色阶。', sample: '#147D64' },
 ];
 

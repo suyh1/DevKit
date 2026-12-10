@@ -6,7 +6,7 @@ import { Search, ArrowUp, ArrowDown, CornerDownLeft, X, SearchX } from 'lucide-r
 import { tools, type ToolId } from './tools';
 import type { Task } from './workbench';
 import { toolIcons, categoryMeta } from './ui';
-import { searchTools } from './discovery';
+import { searchTools, searchWorkspaceModules } from './discovery';
 import { openWorkspaceLink, parseWorkspaceLink, workspaceSearch } from './workspace-links';
 import type { WorkspacePage, WorkspaceResult } from './workspace-links';
 import { workspaceModuleNav } from './ui';
@@ -35,32 +35,38 @@ export default function CommandPalette({ open, onClose, onChoose, favorites = []
   const { entries, localCount, sharedCount } = useMemo(() => {
     if (!open) return { entries: [], localCount: 0, sharedCount: 0 };
     const allMatches = onChoose ? searchTools(query, favorites, recent) : [];
-    const normalized = query.trim().toLowerCase();
+    const normalized = query.normalize('NFKC').trim().toLowerCase();
     const terms = normalized.split(/\s+/);
     const hashAt = query.indexOf('#');
     const pasted = hashAt >= 0 ? parseWorkspaceLink(query.slice(hashAt).trim()) : undefined;
-    const allShared = pasted && pages.includes(pasted.page)
+    const allShared: WorkspaceResult[] = pasted && pages.includes(pasted.page)
       ? [{ ...pasted, label: '打开资源链接', detail: pasted.page }]
-      : resources.filter(item => pages.includes(item.page) && (normalized || !item.id) &&
-          terms.every(term => (item.label + ' ' + item.detail + ' ' + item.page).toLowerCase().includes(term)));
+      : [
+        ...searchWorkspaceModules(query).filter(item => pages.includes(item.id))
+          .map(item => ({ page: item.id, label: item.name, detail: item.description })),
+        ...resources.filter(item => item.id && pages.includes(item.page) && normalized &&
+          terms.every(term => (item.label + ' ' + item.detail + ' ' + item.page).normalize('NFKC').toLowerCase().includes(term))),
+      ];
     const taskResults = onResume ? tasks.flatMap((task, index) => {
       const tool = tools.find(item => item.id === task.toolId)!;
       const file = task.fileName || task.originFile;
       const title = file || tool.name;
       const detail = [file && tool.name, '任务 ' + (index + 1)].filter(Boolean).join(' · ');
-      if (!terms.every(term => (title + ' ' + detail + ' ' + tool.id).toLowerCase().includes(term))) return [];
+      if (!terms.every(term => (title + ' ' + detail + ' ' + tool.id).normalize('NFKC').toLowerCase().includes(term))) return [];
       return [{ key: 'task:' + task.id, title, detail, action: '继续任务', Icon: toolIcons[task.toolId], local: true,
         category: categoryMeta[tool.category].key, choose: (fresh: boolean) => fresh ? onChoose?.(tool.id, true) : onResume(task.id) }];
     }).reverse() : [];
-    const toolResults = allMatches.map(tool => ({ key: 'tool:' + tool.id, title: tool.name, detail: tool.category + ' · ' + tool.english,
+    const toolResults = allMatches.map(tool => ({ key: 'tool:' + tool.id, title: tool.name,
+      detail: normalized ? tool.description : tool.category + ' · ' + tool.english,
       action: '打开工具', local: true, category: categoryMeta[tool.category].key, Icon: toolIcons[tool.id], choose: (fresh: boolean) => onChoose?.(tool.id, fresh) }));
     const sharedResults = allShared.map(item => ({ key: JSON.stringify([item.page, item.id, item.host]), title: item.label,
       detail: item.detail, action: item.id ? '进入资源' : '打开栏目', local: false, category: '', Icon: workspaceModuleNav[item.page].Icon,
       choose: () => openWorkspaceLink(item.page, item.id) }));
-    const local = scope === 'shared' ? [] : [...taskResults, ...toolResults];
+    const local = scope === 'shared' ? [] : normalized ? [...toolResults, ...taskResults] : [...taskResults, ...toolResults];
     const shared = scope === 'tool' ? [] : sharedResults;
     const entries = [...local, ...shared];
-    if (normalized) entries.sort((a, b) => Number(b.title.toLowerCase() === normalized) - Number(a.title.toLowerCase() === normalized));
+    if (normalized) entries.sort((a, b) =>
+      Number(b.title.normalize('NFKC').toLowerCase() === normalized) - Number(a.title.normalize('NFKC').toLowerCase() === normalized));
     return { entries, localCount: taskResults.length + toolResults.length, sharedCount: sharedResults.length };
   }, [open, query, scope, tasks, onChoose, onResume, favorites, recent, pages, resources]);
   const total = entries.length;
@@ -104,7 +110,7 @@ export default function CommandPalette({ open, onClose, onChoose, favorites = []
     if (entry?.local) requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('.task-tab.selected [role=tab]')?.focus({ preventScroll: true }));
   }
   return <dialog ref={dialog} className="command-dialog motion-native" aria-label={onChoose ? '搜索工具与资源' : '搜索共享资源'} onCancel={event => { event.preventDefault(); if (!composing.current) onClose(); }} onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
-    <div className="command-search"><Search size={20} /><TextInput embedded ref={input} aria-label={onChoose ? '搜索全部工具' : '搜索共享资源'} role="combobox" aria-expanded="true" aria-controls="command-results" aria-activedescendant={index < total ? `command-${index}` : undefined} autoComplete="off" placeholder={onChoose ? '搜索文件名、工具、栏目或资源…' : '搜索栏目、实例、接口或监控…'} value={query} onChange={event => { setQuery(event.target.value); resetSelection(); }} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} onKeyDown={event => {
+    <div className="command-search"><Search size={20} /><TextInput embedded ref={input} aria-label={onChoose ? '搜索全部工具' : '搜索共享资源'} role="combobox" aria-expanded="true" aria-controls="command-results" aria-activedescendant={index < total ? `command-${index}` : undefined} autoComplete="off" placeholder={onChoose ? '搜用途、文件名或资源，如“压缩包对比”' : '搜索栏目、实例、接口或监控…'} value={query} onChange={event => { setQuery(event.target.value); resetSelection(); }} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} onKeyDown={event => {
       if (composing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) { event.stopPropagation(); return; }
       if (event.key === 'ArrowDown') { event.preventDefault(); if (index + 1 === keys.length && keys.length < total) showMore(); else setSelection(keys[Math.min(index + 1, keys.length - 1)] || ''); }
       if (event.key === 'ArrowUp') { event.preventDefault(); setSelection(keys[Math.max(0, index - 1)] || ''); }
@@ -124,7 +130,7 @@ export default function CommandPalette({ open, onClose, onChoose, favorites = []
           aria-selected={index === position} className={`command-result ${index === position ? 'selected' : ''}`}
           onMouseMove={() => setSelection(key)} onClick={() => choose(position)}>
           <span className={`tool-icon category-${category}`}><Icon size={18} /></span>
-          <span><strong>{title}</strong><small>{detail}</small></span><span className="command-category">{action}</span><CornerDownLeft size={15} />
+          <span><strong>{title}</strong><small className={query.trim() && action === '打开工具' ? 'command-tool-purpose' : undefined}>{detail}</small></span><span className="command-category">{action}</span><CornerDownLeft size={15} />
         </button>)}
     </MotionGroup></MotionReveal>
     {keys.length < total && <button className="secondary-button command-more" onClick={showMore}>显示更多</button>}

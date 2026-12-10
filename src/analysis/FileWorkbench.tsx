@@ -189,12 +189,11 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
   );
   const isImage = imageTools.has(id);
   const isKit = id === 'favicon-kit';
-  const [compareZip,setCompareZip] = useState(false);
   const hasSecond = ['zip-inventory', 'pixel-diff', 'bundle-size', 'source-map'].includes(id);
-  const sourceLabel = isKit ? '图标母图' : id === 'pixel-diff' ? '原图' : isImage ? '源图片' : '源文件';
+  const sourceLabel = id === 'zip-inventory' ? '第一个压缩包' : isKit ? '图标母图' : id === 'pixel-diff' ? '原图' : isImage ? '源图片' : '源文件';
   const secondLabels: Record<string, string> = {
     'pixel-diff': '对照图',
-    'zip-inventory': '对照归档（可选）',
+    'zip-inventory': '第二个压缩包（可选）',
     'source-map': '堆栈文件（可选）',
     'bundle-size': '新版构建统计',
   };
@@ -260,7 +259,7 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
           {id === 'pixel-diff' && <small className="pixel-file-hint">选择或拖入两张图片，每张最多 64 MiB。</small>}
           <div className="file-sources">
             {field()}
-            {hasSecond && (id === 'zip-inventory' ? <div><label><input type="checkbox" checked={compareZip || !!right} onChange={e => { setCompareZip(e.target.checked); if (!e.target.checked) pick(undefined,true); }} /> 比较两份归档</label>{(compareZip || right) && field(true)}</div> : field(true))}
+            {hasSecond && field(true)}
           </div>
           <div className="analysis-fields file-options">
             {id === 'encoding-repair' && (
@@ -433,7 +432,7 @@ export default function FileWorkbench({ id, preset }: { id: string; preset?: Rec
               onClick={() => void run()}
             >
               <Play size={15} />
-              {busy ? '处理中…' : id === 'zip-inventory' && right ? '比较归档' : spec?.action ?? '识别二维码'}
+              {busy ? '处理中…' : id === 'zip-inventory' && right ? '对比压缩包' : spec?.action ?? '识别二维码'}
             </MotionButton>
             {busy && (
               <button className="secondary-button" onClick={reset}>

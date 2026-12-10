@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { themeStyles } from './themes';
 import { transferOrigin, taskAncestors, createTask, editTask, importWorkspace, validatePreferences, sensitiveTaskSummary, workspaceSnapshot } from './workbench';
-import { searchTools } from './discovery';
+import { searchTools, searchWorkspaceModules } from './discovery';
 import { categories, workspaceModules } from './catalog';
 import { tools } from './tools';
 import { diffRows, jsonTree, nodePath } from './result-model';
@@ -23,6 +23,47 @@ describe('workbench workflows', () => {
     expect(searchTools('bs64')[0].id).toBe('base64');
     expect(searchTools('unlikely-nonexistent-tool')).toHaveLength(0);
     expect(searchTools('', ['hash'], ['json'])[0].id).toBe('hash');
+  });
+  it.each(['压缩', '对比'])('keeps the archive comparison visible when searching %s', query => {
+    expect(searchTools(query).slice(0, 3).map(tool => tool.id)).toContain('zip-inventory');
+  });
+  it.each([
+    ['压缩包', 'zip-inventory'],
+    ['对比两个压缩包的内容', 'zip-inventory'],
+    ['我想看看两个ＺＩＰ里面哪些文件不一样', 'zip-inventory'],
+    ['压缩包里的文件改了什么', 'zip-inventory'],
+    ['查看 ZIP 清单', 'zip-inventory'],
+    ['ZIP 清单与比较', 'zip-inventory'],
+    ['compare contents of two zip files', 'zip-inventory'],
+    ['截图找不同', 'pixel-diff'],
+    ['把图片压小一点', 'image-compress'],
+    ['截图里的二维码怎么识别', 'qr-code'],
+    ['对比两份 JSON 文件', 'diff'],
+    ['怎么把 JSON 变成表格', 'json-csv'],
+    ['怎么把表格变成JSON', 'csv-json'],
+    ['两个目录有什么不同', 'hash'],
+    ['对比 OpenAPI 接口', 'openapi-diff'],
+    ['怎么查看证书过期时间', 'cert-inspect'],
+    ['批量生成随机密码', 'password'],
+    ['文本去重', 'text'],
+    ['时间戳转日期', 'timestamp'],
+    ['看一下IP属于哪个子网', 'ipv4'],
+    ['预览颜色对比度', 'color-contrast'],
+  ])('finds the relevant tool from the task “%s”', (query, id) => {
+    expect(searchTools(query, ['json'], ['diff'])[0]?.id).toBe(id);
+  });
+  it('distinguishes archive formats and keeps multiple meaningful words in the search', () => {
+    expect(searchTools('ZIP').map(tool => tool.id)).toEqual(['zip-inventory']);
+    expect(searchTools('RAR 压缩包对比')).toEqual([]);
+    expect(searchTools('压缩 ZIP')).toEqual([]);
+    expect(searchTools('对比度').map(tool => tool.id)).not.toContain('zip-inventory');
+  });
+  it.each([
+    ['帮我看看端口被谁占用了', 'net-diag'],
+    ['压缩 ZIP', 'project-archive'],
+    ['调试 WebSocket', 'protocol-lab'],
+  ])('finds the shared workspace for “%s”', (query, id) => {
+    expect(searchWorkspaceModules(query)[0]?.id).toBe(id);
   });
   it('keeps independent duplicate tasks and preserves the last result on edit', () => {
     const first = createTask('json', '4'), second = createTask('json');

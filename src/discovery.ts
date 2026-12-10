@@ -1,23 +1,149 @@
-import { tools } from './tools';
-import type { ToolId } from './tools';
-import { aliases } from './catalog';
+import { tools, type ToolId } from './tools';
+import { aliases, workspaceModules } from './catalog';
 
-export function searchTools(query: string, favorites: ToolId[] = [], recent: ToolId[] = []) {
-  const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  return tools.map((tool, position) => {
-    const name = `${tool.name} ${tool.english} ${tool.id}`.toLowerCase();
-    const alias = (aliases[tool.id] ?? '').toLowerCase();
-    const searchable = `${name} ${tool.category} ${tool.description} ${alias}`.toLowerCase();
-    const matches = terms.every(term => searchable.includes(term) || subsequence(term, name));
-    const score = terms.reduce((total, term) => total + (alias.split(/\s+/).includes(term) ? 32 : name.includes(term) ? 30 : alias.includes(term) ? 20 : searchable.includes(term) ? 5 : 1), 0)
-      + (favorites.includes(tool.id) ? 5 : 0) + Math.max(0, 4 - recent.indexOf(tool.id)) * Number(recent.includes(tool.id));
-    return { tool, matches, score, position };
-  }).filter(item => item.matches).sort((left, right) => right.score - left.score || left.position - right.position).map(item => item.tool);
+// Describe common tasks in the vocabulary users use across the whole catalog.
+const equivalents = [
+  ['比较', '对比', '比对', '差异', '区别', '差别', '不同', '不一样', '找不同', '改了什么', '改了', 'compare', 'comparison', 'diff'],
+  ['压缩包', '归档文件', 'archive'],
+  ['压缩', '压小', '缩小体积', 'compress', 'compression', 'minify'],
+  ['解压', '解包', 'decompress', 'unzip'],
+  ['图片', '图像', 'image'],
+  ['截图', '屏幕截图', 'screenshot'],
+  ['目录', '文件夹', 'folder', 'directory'],
+  ['查看', '看看', '看一下', '看一看', '查', '浏览', '列出', '预览', 'view', 'inspect'],
+  ['转换', '转', '转成', '转为', '变成', '换成', '转换成', 'to', 'convert'],
+  ['识别', '扫码', '扫描', 'recognize'],
+  ['生成', '创建', '制作', 'generate'],
+  ['提取', '抽取', '取出', 'extract'],
+  ['校验', '验证', '核对', 'validate', 'verify'],
+  ['格式化', '美化', '排版', 'format', 'beautify'],
+  ['表格', '电子表格', 'spreadsheet'],
+  ['文件', 'file', 'files'],
+  ['证书到期', '证书过期'],
+];
+const conceptOf = new Map(equivalents.flatMap(([first, ...rest]) => [first, ...rest].map(word => [word, first] as const)));
+const filler = new Set([
+  '我想', '我要', '我想要', '我需要', '帮我', '请问', '请帮我', '怎么', '怎样', '如何', '能不能', '能否',
+  '两个', '两种', '两份', '两张', '一个', '一份', '一张', '有没有', '有什么', '有哪些', '是否', '哪些',
+  '里面', '里边', '其中', '里面的', '中的', '一点', '一下', '什么', '为什么', '哪个', '属于', '想要',
+  '的', '把', '将', '从', '里', '中', '有', '和', '与', '谁', '被', '了', '吗', '呢', '找', '能', '工具', '内容',
+  'how', 'can', 'i', 'please', 'the', 'a', 'an', 'two', 'between', 'of', 'and', 'with', 'in', 'into', 'contents', 'inside',
+]);
+const protectedWords = [...new Set([
+  ...conceptOf.keys(), ...filler, '对比度', '二维码', '数据库', '端口', '占用', '文件名',
+])].filter(word => /^[\p{Script=Han}]{2,}$/u.test(word)).sort((a, b) => b.length - a.length);
+const parts = new RegExp(`(${protectedWords.join('|')})|([a-z0-9]+(?:\\+\\+|#)?)|([\\p{Script=Han}])|.`, 'gsu');
+const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('zh', { granularity: 'word' }) : undefined;
+
+const normalize = (value: string) => value.normalize('NFKC').toLowerCase().trim();
+const compact = (value: string) => value.replace(/\s+/g, '');
+const concept = (word: string) => conceptOf.get(word) ?? word;
+const han = /\p{Script=Han}/u;
+
+function words(text: string) {
+  const result: string[] = [];
+  let pending = '';
+  function flush() {
+    if (!pending) return;
+    result.push(...(segmenter ? [...segmenter.segment(pending)].map(item => item.segment) : [pending]));
+    pending = '';
+  }
+  for (const [, phrase, latin, character] of text.matchAll(parts)) {
+    if (character) pending += character;
+    else {
+      flush();
+      if (phrase || latin) result.push(phrase || latin);
+    }
+  }
+  flush();
+  return result;
 }
 
-function subsequence(term: string, text: string): boolean {
-  if (term.length < 2) return false;
-  let position = 0;
-  for (const character of text) if (character === term[position]) position++;
-  return position === term.length;
+function indexField(value: string, weight: number) {
+  const text = compact(normalize(value));
+  const terms = words(normalize(value));
+  const concepts = terms.filter(word => !filler.has(word)).map(concept);
+  return { text, terms: new Set(terms), concepts, meanings: new Set(concepts), weight };
+}
+
+function indexEntry<T extends { id: string; name: string; description: string }>(entry: T, english = '', keywords = '', category = '') {
+  const description = entry.description.split(/[，。；;]/u)
+    .filter(part => !/^(?:暂不支持|不支持|不处理|不能|无法)/u.test(part.trim())).join(' ');
+  const names = [indexField(entry.name, 30), indexField(english, 26), indexField(entry.id, 24)];
+  const alias = indexField(keywords, 22);
+  const fields = [...names, alias, indexField(description, 16), indexField(category, 6)];
+  return { entry, names, fields, alias };
+}
+
+const toolIndex = tools.map(tool => indexEntry(tool, tool.english, aliases[tool.id], tool.category));
+const workspaceIndex = workspaceModules.map(module => indexEntry(module));
+
+function ordered(terms: string[], text: string[]) {
+  let offset = 0;
+  for (const term of terms) {
+    const next = text.indexOf(term, offset);
+    if (next < 0) return false;
+    offset = next + 1;
+  }
+  return true;
+}
+
+function subsequence(term: string, text: string) {
+  let offset = 0;
+  for (const character of text) if (character === term[offset]) offset++;
+  return offset === term.length;
+}
+
+function findEntries<T extends { id: string; name: string; description: string }>(
+  indexed: ReturnType<typeof indexEntry<T>>[],
+  query: string,
+  preference: (id: T['id']) => number = () => 0,
+) {
+  const input = normalize(query);
+  const literal = compact(input);
+  const inputWords = words(input).filter(word => !filler.has(word));
+  const significant = inputWords.length > 1
+    ? inputWords.filter(word => concept(word) !== '查看')
+    : inputWords;
+  const terms = [...new Set(significant.length ? significant : [input])];
+  const meanings = [...new Set(terms.map(concept))];
+  const results = indexed.flatMap(({ entry, names, fields, alias }) => {
+    const preferred = preference(entry.id);
+    if (!input) return [{ entry, score: preferred }];
+    if (names.some(field => field.text === literal)) return [{ entry, score: 10000 + preferred }];
+    const literalScore = fields.reduce((best, field) =>
+      field.text.includes(literal) && (han.test(input) || field.terms.has(input) || /\s/.test(input))
+        ? Math.max(best, terms.length > 1 ? field.weight : Math.ceil(field.weight / 2)) : best, 0);
+    const scores = terms.map(term => fields.reduce((best, field) => {
+      if (field.terms.has(term)) return Math.max(best, field.weight + 8);
+      if (field.meanings.has(concept(term))) return Math.max(best, field.weight + 4);
+      if (han.test(term) && (terms.length === 1 || !conceptOf.has(term)) && field.text.includes(term))
+        return Math.max(best, field.weight - 3);
+      if (/^[a-z\d]{2,}$/.test(term) && [...field.terms].some(word => word.startsWith(term)))
+        return Math.max(best, field.weight - 3);
+      return best;
+    }, 0));
+    const complete = scores.every(Boolean);
+    if (!complete && !literalScore) return [];
+    const orderBonus = meanings.length > 1 ? fields.reduce((best, field) =>
+      ordered(meanings, field.concepts) ? Math.max(best, field.weight) : best, 0) : 0;
+    // A specific alias (such as POJO) is a strong signal. Shared verbs rank by visible usage.
+    const aliasBonus = !conceptOf.has(input) && alias.terms.has(input) ? 24 : 0;
+    const score = (scores.reduce((sum, score) => sum + score, 0) + literalScore + orderBonus + aliasBonus) * 10 + preferred;
+    return [{ entry, score }];
+  }).sort((left, right) => right.score - left.score).map(item => item.entry);
+  if (results.length || !/^[a-z\d]{3,}$/.test(input)) return results;
+  return indexed.filter(({ names }) => names.some(field =>
+    [...field.terms].some(word => word.startsWith(input[0]) && subsequence(input, word)))).map(item => item.entry);
+}
+
+export function searchTools(query: string, favorites: ToolId[] = [], recent: ToolId[] = []) {
+  return findEntries(toolIndex, query, id => {
+    const position = recent.indexOf(id);
+    return (favorites.includes(id) ? 5 : 0) + (position < 0 ? 0 : Math.max(0, 4 - position));
+  });
+}
+
+export function searchWorkspaceModules(query: string) {
+  return findEntries(workspaceIndex, query);
 }

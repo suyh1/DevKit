@@ -27,7 +27,7 @@
 | Spring 配置覆盖溯源（`spring-config`） | 含 server、spring 等顶层配置键的 YAML |
 | Excel 工作簿检查（`excel-inspect`） | 工作簿文件名，如 report.xlsx |
 | Parquet 数据查看（`parquet-view`） | 文件名后缀 .parquet 或 .pq |
-| ZIP 清单与比较（`zip-inventory`） | 文件名后缀 .zip 或 .jar |
+| ZIP 压缩包查看与对比（`zip-inventory`） | 输入「压缩包对比」「对比压缩包」或 .zip / .jar 文件名。打开后可以选择一个压缩包查看文件清单，或选择两个对比文件变化。工具库和全局搜索也支持「压缩」「对比」和「两个 ZIP 里哪些文件不一样」等说法。 |
 | SQLite 数据库离线查看器（`sqlite-inspect`） | 文件名后缀 .sqlite、.sqlite3、.db 或 .db3 |
 | SQL/JSON 可逆保形脱敏（`repro-anonymize`） | SQL、JSON 或日志文本，或输入“保形脱敏”“可逆脱敏” |
 

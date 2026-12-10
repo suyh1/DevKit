@@ -47,8 +47,8 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
   const catalogOpen = screen === 'library';
   const scopeIds = mode === 'favorites' ? favorites : mode === 'recent' ? recent : null;
   const scopedTools = scopeIds ? tools.filter(tool => scopeIds.includes(tool.id)) : tools;
-  const visible = searchTools(query, favorites, recent).filter(tool =>
-    (!scopeIds || scopeIds.includes(tool.id)) && (category === '全部' || tool.category === category));
+  const matches = searchTools(query, favorites, recent).filter(tool => !scopeIds || scopeIds.includes(tool.id));
+  const visible = category === '全部' ? matches : matches.filter(tool => tool.category === category);
   const grid = useRef<HTMLDivElement>(null);
   const libraryVisible = !home || catalogOpen;
   useCardLight(grid, libraryVisible && library === 'grid');
@@ -162,7 +162,7 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
         <div className="library-controls">
           <div className="library-search">
             <Search size={16} aria-hidden="true" />
-            <TextInput embedded ref={search} aria-label="筛选工具库" placeholder="搜索名称、用途或别名…" value={query} onChange={event => {
+            <TextInput embedded ref={search} aria-label="筛选工具库" placeholder="搜工具或用途，如“压缩包对比”" value={query} onChange={event => {
               if (libraryPane.current) libraryPane.current.scrollTop = 0;
               setQuery(event.target.value);
             }} />
@@ -180,12 +180,12 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
               if (libraryPane.current) libraryPane.current.scrollTop = 0;
               setCategory(name);
             }}>
-            {name}<span>{name === '全部' ? scopedTools.length : scopedTools.filter(tool => tool.category === name).length}</span>
+            {name}<span>{name === '全部' ? matches.length : matches.filter(tool => tool.category === name).length}</span>
           </button>)}
       </MotionGroup> : <MotionGroup className="category-filters" role="group" aria-label="按类别筛选">
           {['全部', ...categoryOrder].map(name => <button type="button" key={name} aria-pressed={category === name}
             className={category === name ? 'selected' : ''} onClick={() => setCategory(name)}>
-            {name}<span>{name === '全部' ? scopedTools.length : scopedTools.filter(tool => tool.category === name).length}</span>
+            {name}<span>{name === '全部' ? matches.length : matches.filter(tool => tool.category === name).length}</span>
           </button>)}
       </MotionGroup>}
       <div ref={grid} className={`tool-grid ${library === 'list' ? 'tool-list' : ''}`}>{visible.map(tool => {
@@ -225,9 +225,11 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
         <button type="button" onClick={onBrowse}>浏览工具库</button>
       </div> : !visible.length && <div className="library-empty">
         <SearchX size={32} aria-hidden="true" />
-        <h3>没有匹配的工具</h3>
-        <p>{home ? '试试“令牌”“表格”或“驼峰”等关键词，或切换回全部分类。' : '试试其他关键词，或调整分类。'}</p>
-        <button type="button" onClick={() => { setCategory('全部'); setQuery(''); }}>清除筛选</button>
+        <h3>{matches.length ? '当前分类没有匹配的工具' : '没有找到匹配的工具'}</h3>
+        {matches.length > 0
+          ? <button type="button" onClick={() => { setCategory('全部'); search.current?.focus(); }}>查看全部分类的 {matches.length} 个结果</button>
+          : <><p>试试输入想做的事，例如“截图找不同”或“文本去重”。</p>
+            <button type="button" onClick={() => { setCategory('全部'); setQuery(''); search.current?.focus(); }}>清除筛选</button></>}
       </div>}
   </section>;
 
