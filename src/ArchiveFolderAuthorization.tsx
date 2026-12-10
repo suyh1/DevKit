@@ -5,7 +5,7 @@ import type { RemoteDirectory } from './lan-api';
 import { Modal, ModalCancel } from './project-components';
 import type { ArchiveState } from './ProjectArchive';
 
-function DirectoryField({
+export function DirectoryField({
   title,
   value,
   change,
@@ -54,10 +54,8 @@ export default function ArchiveFolderAuthorization({
 }) {
   const [hostId, setHostId] = useState(''),
     [path, setPath] = useState(initialPath);
-  const [output, setOutput] = useState(''),
-    [fixed, setFixed] = useState('');
   const [peerRoots, setPeerRoots] = useState<ArchiveState['roots']>([]);
-  const [picker, setPicker] = useState<'source' | 'output'>();
+  const [picker, setPicker] = useState(false);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const host = state.hosts.find((h) => h.id === hostId);
@@ -78,20 +76,18 @@ export default function ArchiveFolderAuthorization({
   function changeHost(id: string) {
     setHostId(id);
     setPath('');
-    setOutput('');
-    setFixed('');
     setPeerRoots([]);
     if (state.hosts.find((h) => h.id === id)?.mode === 'share')
       void run(async () => setPeerRoots(await request('peer-roots', { hostId: id })));
   }
-  function browse(target: 'source' | 'output') {
+  function browse() {
     if (hostId) {
-      setPicker(target);
+      setPicker(true);
       return;
     }
     void run(async () => {
       const selected = await request<string>('choose-directory');
-      if (selected) (target === 'source' ? setPath : setOutput)(selected);
+      if (selected) setPath(selected);
     });
   }
   const ready = !!path.trim();
@@ -105,7 +101,7 @@ export default function ArchiveFolderAuthorization({
         closeLabel="关闭授权文件夹"
         className="ar-modal"
         icon={<FolderPlus />}
-        draft={{ hostId, path, output, fixed }}
+        draft={{ hostId, path }}
         footer={
           <footer>
             <ModalCancel />
@@ -125,11 +121,6 @@ export default function ArchiveFolderAuthorization({
                 const root = await request<ArchiveState['roots'][number]>('add-root', {
                   hostId,
                   path: path.trim(),
-                  output: output.trim(),
-                  excludes: fixed
-                    .split('\n')
-                    .map((line) => line.trim())
-                    .filter(Boolean),
                 });
                 added(root);
               });
@@ -167,27 +158,9 @@ export default function ArchiveFolderAuthorization({
                   </option>
                 ))}
               </select>
-              <small>保存目录和来源固定排除项由目标 DevKit 设置。</small>
             </label>
           ) : (
-            <>
-              <DirectoryField title="授权路径" value={path} change={setPath} browse={() => browse('source')} />
-              <DirectoryField
-                title="成品保存目录（可选）"
-                value={output}
-                change={setOutput}
-                browse={() => browse('output')}
-              />
-              <small>设置后，使用此文件夹的规则可选择另存成品。留空时可在执行结果中下载。</small>
-              <details>
-                <summary>来源固定排除项（可选）</summary>
-                <label className="ar-field">
-                  始终跳过的文件或目录名，每行一个
-                  <textarea rows={3} value={fixed} onChange={(e) => setFixed(e.target.value)} />
-                  <small>此来源的所有规则都会在任意层级跳过这些名称。单条规则的排除项在规则配置中设置。</small>
-                </label>
-              </details>
-            </>
+            <DirectoryField title="授权路径" value={path} change={setPath} browse={browse} />
           )}
           <small>授权后，有打包权限的访客也可在规则中选择此文件夹。</small>
         </form>
@@ -197,10 +170,10 @@ export default function ArchiveFolderAuthorization({
           name={host?.name || ''}
           kind="directory"
           request={(directory) => request<RemoteDirectory>('browse-host-directory', { hostId, directory })}
-          close={() => setPicker(undefined)}
+          close={() => setPicker(false)}
           select={(selected) => {
-            (picker === 'source' ? setPath : setOutput)(selected);
-            setPicker(undefined);
+            setPath(selected);
+            setPicker(false);
           }}
         />
       )}

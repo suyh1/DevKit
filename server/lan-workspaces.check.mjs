@@ -479,8 +479,8 @@ test('shared host editing and SSH/SFTP use write-only credentials and private se
     assert.equal(project.parent, '/files');
     assert.deepEqual(project.entries, []);
   }
-  const archiveRoot = await archive.request('add-root',{hostId:filesHost.id,path:'/files',output:'/files'});
-  const opts = {rootId:archiveRoot.id,mode:'children',projects:['project'],format:'zip',excludes:[],saveOutput:true};
+  const archiveRoot = await archive.request('add-root',{hostId:filesHost.id,path:'/files'});
+  const opts = {rootId:archiveRoot.id,mode:'children',projects:['project'],format:'zip',excludes:[],outputPath:'/files'};
   const preview = await archive.request('preview',opts);
   assert.equal(preview.files,1);
   const job = await archive.request('start',{...opts,requestId:randomUUID()});

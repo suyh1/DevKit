@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, mkdir, writeFile, readFile, rm, realpath } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm, rmdir, realpath, stat } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { gunzipSync } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
@@ -45,7 +45,7 @@ async function fixture(t) {
     await manager.close();
     await rm(tmp, { recursive: true, force: true });
   });
-  const root = await manager.request('add-root', { path: code, output, excludes: ['keys'] });
+  const root = await manager.request('add-root', { path: code });
   const rule = {
     rootId: root.id,
     projects,
@@ -56,12 +56,12 @@ async function fixture(t) {
   };
   return { manager, rule, code, output, cfg };
 }
-async function finish(manager, rule, ctx) {
+async function finish(manager, rule, ctx, expectedStatus = '完成') {
   const { id } = await manager.request('start', { requestId: randomUUID(), ...rule }, ctx);
   for (let i = 0; i < 1000; i++) {
     const job = await manager.request('status', { id }, ctx);
     if (job.finished) {
-      assert.equal(job.status, '完成', job.error);
+      assert.equal(job.status, expectedStatus, job.error);
       return job;
     }
     await delay(10);
@@ -75,7 +75,7 @@ async function product(manager, job, p, ctx) {
 test('六项目两种排除深度、合包或分包、持久规则及成品', async (t) => {
   const { manager, rule, output, cfg } = await fixture(t);
   await manager.request('save-preset', { ...rule, name: '前端六项目', password: 'never-save-me' });
-  const job = await finish(manager, { ...rule, saveOutput: true });
+  const job = await finish(manager, { ...rule, outputPath: output });
   assert.equal(job.products.length, 1);
   assert.ok(job.saved.startsWith(output + path.sep));
   const reader = new ZipReader(new Uint8ArrayReader(await product(manager, job, job.products[0])));
@@ -146,6 +146,57 @@ test('六项目两种排除深度、合包或分包、持久规则及成品', as
   }
 });
 
+test('同一授权下每条规则独立保存，重启后的保存重试使用该次执行的位置', async (t) => {
+  const { manager, rule, output, cfg } = await fixture(t);
+  const other = path.join(path.dirname(output), 'other');
+  await mkdir(other);
+  const a = await manager.request('create-preset', { ...rule, name: '甲', outputPath: output });
+  const b = await manager.request('create-preset', { ...rule, name: '乙', outputPath: other });
+  const jobB = await finish(manager, b.rule);
+  assert.equal(path.dirname(jobB.saved), other);
+  assert.ok((await stat(path.join(jobB.saved, jobB.products[0].name))).isFile());
+  await rmdir(output);
+  const failed = await finish(manager, a.rule, undefined, '保存失败');
+  await manager.request('save-preset', { ...rule, id: a.id, name: '甲', outputPath: other });
+  await manager.close();
+  await mkdir(output);
+  const reopened = await createProjectArchive(cfg);
+  try {
+    const retried = await reopened.request('retry-output', { id: failed.id });
+    assert.equal(retried.status, '完成', retried.error);
+    assert.equal(path.dirname(retried.saved), output);
+    assert.ok((await stat(path.join(retried.saved, retried.products[0].name))).isFile());
+  } finally {
+    await reopened.close();
+  }
+});
+
+test('升级时把旧保存目录迁移到已启用另存的规则，清除来源固定排除项', async (t) => {
+  const { manager, rule, output, cfg } = await fixture(t);
+  await manager.request('create-preset', { ...rule, name: '另存' });
+  await manager.request('create-preset', { ...rule, name: '仅下载' });
+  await manager.close();
+  const file = path.join(cfg, 'sharing', 'project-archive.json');
+  const legacy = JSON.parse(await readFile(file, 'utf8'));
+  Object.assign(legacy.roots[0], { output, outputCanonical: output, excludes: ['example'] });
+  legacy.presets[0].rule.saveOutput = true;
+  await writeFile(file, JSON.stringify(legacy));
+  const reopened = await createProjectArchive(cfg);
+  try {
+    const { presets: [saved, downloadable] } = await reopened.request('get');
+    assert.equal(saved.rule.outputPath, output);
+    assert.equal(downloadable.rule.saveOutput, false);
+    const persisted = JSON.parse(await readFile(file, 'utf8'));
+    for (const field of ['output', 'outputCanonical', 'excludes']) assert.ok(!(field in persisted.roots[0]));
+    assert.ok((await reopened.request('browse', { ...saved.rule, folder: ['comm'] })).includes('example'));
+    const { names } = await reopened.request('preview', saved.rule);
+    assert.ok(names.includes('comm/example/node_modules/b'));
+    assert.ok(!names.includes('comm/node_modules/a'));
+  } finally {
+    await reopened.close();
+  }
+});
+
 test('AES ZIP 分卷可解密，内容一致，错误口令失败', async (t) => {
   const { manager, rule, code } = await fixture(t);
   const payload = randomBytes(2 * 1024 ** 2 + 512);
@@ -175,7 +226,7 @@ test('AES ZIP 分卷可解密，内容一致，错误口令失败', async (t) =>
 test('新建规则与来源一起保存，重名保留原配置，删除规则与撤销来源各自生效', async (t) => {
   const { manager, rule, code, output } = await fixture(t);
   const source = { path: code, output, excludes: ['example'] };
-  const input = { ...rule, mode: 'current', projects: [], name: '交付源码', saveOutput: true, source };
+  const input = { ...rule, mode: 'current', projects: [], name: '交付源码', outputPath: output, source };
   const results = await Promise.allSettled([
     manager.request('create-preset', input),
     manager.request('create-preset', input),
@@ -187,18 +238,21 @@ test('新建规则与来源一起保存，重名保留原配置，删除规则�
   assert.equal(state.presets.length, 1);
   const preset = state.presets[0];
   const root = state.roots.find((r) => r.id === preset.rule.rootId);
-  assert.equal(root.outputPath, output);
-  assert.deepEqual(root.fixedExcludes, ['example']);
+  assert.ok(!('output' in root) && !('fixedExcludes' in root));
+  assert.equal(preset.rule.outputPath, output);
   assert.equal(preset.rule.saveOutput, true);
   const preview = await manager.request('preview', preset.rule);
-  assert.ok(preview.skipped.some((entry) => entry.reason === '来源固定排除'));
+  assert.ok(preview.names.includes('code/comm/example/node_modules/b'));
   const guest = { create: true, owner: 'visitor:test', named: true };
   await assert.rejects(manager.request('create-preset', input, guest), /权限/);
   await assert.rejects(manager.request('browse-host-directory', { hostId: 'ssh' }, guest), /权限/);
   assert.ok(
     (await manager.request('get', {}, guest)).roots.every((r) => !r.path && !r.outputPath && !r.fixedExcludes),
   );
-  const copy = await manager.request('create-preset', { ...preset.rule, name: '我的规则' }, guest);
+  const shared = (await manager.request('get', {}, guest)).presets[0].rule;
+  assert.equal(shared.outputPath, '');
+  await assert.rejects(manager.request('start', { ...shared, outputPath: code, requestId: randomUUID() }, guest), /权限/);
+  const copy = await manager.request('create-preset', { ...shared, name: '我的规则' }, guest);
   await manager.request('delete-preset', { id: preset.id });
   assert.equal((await manager.request('get')).roots.length, 2);
   assert.equal((await manager.request('get', {}, guest)).presets[0].id, copy.id);
@@ -233,7 +287,6 @@ test('访客权限、路径边界、重复提交和主机路径', async (t) => {
   const ctx = { owner: 'visitor:A', named: true, create: true, download: true };
   await assert.rejects(manager.request('add-root', { path: '/' }, ctx), /权限/);
   await assert.rejects(manager.request('preview', { ...rule, folder: ['..'] }, ctx));
-  await assert.rejects(manager.request('preview', { ...rule, folder: ['keys'] }, ctx));
   await assert.rejects(manager.request('start', rule, { ...ctx, create: false }), /权限/);
   const requestId = randomUUID(),
     j = await finish(manager, { ...rule, requestId }, ctx);
@@ -292,7 +345,8 @@ test('DevKit 间使用目标机本地目录和会话，原地生成后经中心�
     );
     const preview = await center.request('preview', { ...rule, rootId: r.id });
     assert.equal(preview.files, 24);
-    const job = await finish(center, { ...rule, rootId: r.id });
+    const job = await finish(center, { ...rule, rootId: r.id, outputPath: parent });
+    assert.equal((await stat(path.join(job.saved, job.products[0].name))).size, job.products[0].size);
     const zip = new ZipReader(new Uint8ArrayReader(await product(center, job, job.products[0])));
     assert.ok((await zip.getEntries()).some((e) => e.filename === 'water/package.json'));
     await zip.close();

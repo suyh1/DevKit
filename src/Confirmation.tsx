@@ -1,6 +1,6 @@
 import ManualCopy from './ManualCopy';
 import { MotionPresence } from './Motion';
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { FileWarning, X } from 'lucide-react';
 import './confirmation.css';
@@ -29,9 +29,10 @@ function ConfirmationDialog({ options, settle }: { options: Options & { sequence
   const slideStart = useRef<number | null>(null);
   const dialog = useRef<HTMLDialogElement>(null), cancel = useRef<HTMLButtonElement>(null);
   const heading = useId(), description = useId();
-  useEffect(() => {
-    dialog.current?.showModal(); cancel.current?.focus();
-    return () => dialog.current?.close();
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    element?.showModal(); cancel.current?.focus();
+    return () => element?.close();
   }, [options.sequence]);
   return <dialog ref={dialog} className="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby={heading} aria-describedby={description} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); settle(false); } }} onCancel={event => { event.preventDefault(); settle(false); }}>
     <button className="icon-button confirm-close" aria-label={options.cancel || '继续编辑'} onClick={() => settle(false)}><X size={17} /></button>

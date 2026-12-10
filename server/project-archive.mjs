@@ -81,6 +81,45 @@ export async function createProjectArchive(directory, lan) {
     if (j?.id === name && !expires(j)) jobs.set(j.id, j);
     else await rm(path.join(storage, name), { recursive: true, force: true });
   }
+  function persistJob(j) {
+    return atomicFile(
+      path.join(storage, j.id, 'result.json'),
+      JSON.stringify({
+        ...publicJob(j),
+        owner: j.owner,
+        destination: j.destination,
+      }),
+    );
+  }
+  // Older installations stored the save location on the read grant. Pin it to each opted-in rule/job.
+  if (state.roots.some((r) => 'output' in r || 'excludes' in r)) {
+    const destinations = new Map(
+      state.roots
+        .filter((r) => r.output)
+        .map((r) => [
+          r.id,
+          r.mode === 'share'
+            ? { peer: true }
+            : { output: r.output, hostId: r.hostId, outputCanonical: r.outputCanonical },
+        ]),
+    );
+    for (const j of jobs.values()) {
+      if (j.status === '保存失败' && !j.destination && destinations.has(j.rootId)) {
+        j.destination = destinations.get(j.rootId);
+        await persistJob(j);
+      }
+    }
+    await change((draft) => {
+      for (const p of draft.presets) {
+        if (p.rule.saveOutput && !p.destination) p.destination = destinations.get(p.rule.rootId);
+      }
+      for (const root of draft.roots) {
+        delete root.excludes;
+        delete root.output;
+        delete root.outputCanonical;
+      }
+    });
+  }
   const timer = setInterval(() => {
     for (const j of jobs.values()) if (expires(j)) void discard(j).catch(() => {});
   }, 60_000);
@@ -100,16 +139,8 @@ export async function createProjectArchive(directory, lan) {
       label: root.label,
       host: host?.name || (root.hostId ? '远程主机' : '共享主机'),
       platform: host?.platform || root.platform || process.platform,
-      output: !!root.output,
       mode: root.mode,
-      ...(admin
-        ? {
-            path: root.path,
-            hostId: root.hostId,
-            fixedExcludes: root.excludes || [],
-            outputPath: root.mode !== 'share' ? root.output : undefined,
-          }
-        : {}),
+      ...(admin ? { path: root.path, hostId: root.hostId } : {}),
     };
   }
   async function prepareRoot(v) {
@@ -118,9 +149,7 @@ export async function createProjectArchive(directory, lan) {
     const host = v.hostId ? hostList().find((h) => h.id === v.hostId) : null;
     if (v.hostId && !host) throw new Error('主机档案无效。');
     let base = v.path,
-      output = v.output?.trim() || '',
       platform = host?.platform || process.platform;
-    const forced = (v.excludes || []).map(checkName);
     let peerLabel;
     if (host?.mode === 'share') {
       const peer = await lan.archivePeer(host.id);
@@ -130,21 +159,15 @@ export async function createProjectArchive(directory, lan) {
         if (!remote) throw new Error('目标机未开放此根目录。');
         platform = remote.platform;
         peerLabel = remote.label;
-        output = remote.output ? 'remote' : '';
-        if (forced.length) throw new Error('请在目标 DevKit 登记强制排除项。');
       } finally {
         peer.close();
       }
     } else if (host) {
       base = remoteDirectory(base, platform);
-      if (output) output = remoteDirectory(output, platform);
     } else {
-      for (const p of [base, output].filter(Boolean)) if (!path.isAbsolute(p)) throw new Error('请输入绝对目录。');
+      if (!path.isAbsolute(base)) throw new Error('请输入绝对目录。');
       base = await realpath(base);
-      if (output) output = await realpath(output);
-      for (const p of [base, output].filter(Boolean)) {
-        if (isInside(protectedRoot, p) || !(await stat(p)).isDirectory()) throw new Error('此目录不可用。');
-      }
+      if (isInside(protectedRoot, base) || !(await stat(base)).isDirectory()) throw new Error('此目录不可用。');
     }
     const basename = (host ? path.posix : path).basename(base) || 'project';
     const root = {
@@ -153,10 +176,8 @@ export async function createProjectArchive(directory, lan) {
       mode: host?.mode || 'local',
       platform,
       path: base,
-      output,
       basename,
       label: String(v.label || peerLabel || basename).slice(0, 120),
-      excludes: forced,
     };
     if (host) root.revision = host.revision;
     if (host && host.mode !== 'share') {
@@ -167,33 +188,68 @@ export async function createProjectArchive(directory, lan) {
       } finally {
         src.close();
       }
-      if (root.output) {
-        const dest = await openSource(
-          { ...root, path: root.output, canonical: undefined },
-          protectedRoot,
-          lan,
-          AbortSignal.timeout(15000),
-        );
-        try {
-          if ((await dest.inspect([])).kind !== 'directory') throw new Error('远端输出目录不可用。');
-          root.outputCanonical = dest.base;
-        } finally {
-          dest.close();
-        }
-      }
     }
     return root;
+  }
+  function visiblePreset(p, ctx) {
+    const owner = ctx.presetOwner || ctx.owner;
+    return {
+      id: p.id,
+      name: p.name,
+      editable: p.owner === owner,
+      rule: {
+        ...p.rule,
+        saveOutput: !!p.destination,
+        outputPath: ctx.admin ? p.destination?.output || '' : '',
+        outputRef: p.destination ? p.id : '',
+      },
+    };
+  }
+  async function ruleDestination(v, root, ctx) {
+    if (v.outputPath != null && typeof v.outputPath !== 'string') throw new Error('保存目录须为路径文本。');
+    const output = v.outputPath?.trim() || '';
+    if (output && !ctx.admin) denied();
+    if (v.outputRef) {
+      const saved = state.presets.find(
+        (p) =>
+          p.id === v.outputRef &&
+          p.rule.rootId === root.id &&
+          (p.owner === 'desktop' || p.owner === (ctx.presetOwner || ctx.owner)),
+      );
+      if (!saved?.destination) denied();
+      if (!output || output === saved.destination.output) return saved.destination;
+    }
+    if (!output) {
+      if (v.saveOutput) throw new Error('请在规则中重新选择成品保存目录。');
+      return undefined;
+    }
+    if (output.length > 4096) throw new Error('保存路径过长。');
+    if (root.hostId && root.mode !== 'share') {
+      const target = remoteDirectory(output, root.platform);
+      const src = await openSource(
+        { ...root, path: target, canonical: undefined },
+        protectedRoot,
+        lan,
+        AbortSignal.timeout(15000),
+      );
+      try {
+        if ((await src.inspect([])).kind !== 'directory') throw new Error('请选择远端保存目录。');
+        return { output: target, outputCanonical: src.base, hostId: root.hostId };
+      } finally {
+        src.close();
+      }
+    }
+    if (!path.isAbsolute(output)) throw new Error('请输入成品保存目录的绝对路径。');
+    const base = await realpath(output);
+    if (isInside(protectedRoot, base) || !(await stat(base)).isDirectory()) throw new Error('此保存目录不可用。');
+    return { output: base };
   }
   function insertRoot(draft, root) {
     if (draft.roots.length >= 100) throw new Error('最多登记 100 个根目录。');
     draft.roots.push(root);
   }
-  function checkFolder(rule, root) {
-    if (
-      rule.folder.some((name) => generated(name) || root.excludes?.includes(name)) ||
-      rule.projects.some(generated)
-    )
-      denied();
+  function checkFolder(rule) {
+    if (rule.folder.some(generated) || rule.projects.some(generated)) denied();
   }
   function findJob(id, ctx) {
     const j = jobs.get(id);
@@ -232,6 +288,7 @@ export async function createProjectArchive(directory, lan) {
         const remote = await peer.request('project-archive', 'start', {
           ...rule,
           rootId: root.path,
+          saveOutput: j.destination?.peer === true,
           password,
           requestId: j.id,
         });
@@ -249,9 +306,15 @@ export async function createProjectArchive(directory, lan) {
           });
           if (r.finished) {
             if (!r.products.length) throw new Error(r.error || '远程打包未完成。');
+            for (const product of r.products) checkName(product.name);
             j.products = r.products;
             j.saved = r.saved;
             j.error = r.error;
+            if (j.destination?.output) {
+              j.status = '保存中';
+              j.saved = await saveJobOutput(j, signal);
+              j.status = '完成';
+            }
             break;
           }
           await delay(500, undefined, { signal });
@@ -298,7 +361,7 @@ export async function createProjectArchive(directory, lan) {
         j.products = products;
         if (rule.saveOutput) {
           j.status = '保存中';
-          j.saved = await saveArchiveOutput(root, products, final, lan, signal);
+          j.saved = await saveJobOutput(j, signal);
         }
         j.status = '完成';
       }
@@ -318,9 +381,24 @@ export async function createProjectArchive(directory, lan) {
       source?.close();
       j.finished = Date.now();
       await rm(staging, { recursive: true, force: true });
-      if (j.products.length && !j.remoteId)
-        await atomicFile(path.join(final, 'result.json'), JSON.stringify({ ...publicJob(j), owner: j.owner }));
+      if (j.products.length && !j.remoteId) await persistJob(j);
     }
+  }
+  async function saveJobOutput(j, signal) {
+    const peer = j.remoteId && peers.get(j.id);
+    if (j.remoteId && !peer?.current()) throw new Error('远程档案已变更。');
+    if (j.destination?.peer)
+      return (await peer.request('project-archive', 'retry-output', { id: j.remoteId })).saved;
+    return saveArchiveOutput(
+      j.destination,
+      j.products,
+      path.join(storage, j.id),
+      lan,
+      signal,
+      peer
+        ? async (item) => Readable.fromWeb(await peer.archiveDownload({ id: j.remoteId, name: item.name }, signal))
+        : undefined,
+    );
   }
   async function request(action, v = {}, ctx = desktop) {
     validateSession(ctx);
@@ -331,7 +409,7 @@ export async function createProjectArchive(directory, lan) {
         hosts: ctx.admin ? hostList() : [],
         presets: state.presets
           .filter((p) => p.owner === presetOwner || p.owner === 'desktop')
-          .map(({ owner, ...p }) => ({ ...p, editable: owner === presetOwner })),
+          .map((p) => visiblePreset(p, ctx)),
         jobs: [...jobs.values()]
           .filter(
             (j) =>
@@ -396,34 +474,21 @@ export async function createProjectArchive(directory, lan) {
       return true;
     }
     if (action === 'retry-output') {
-      const j = findJob(v.id, ctx),
-        root = rootFor(j.rootId);
+      const j = findJob(v.id, ctx);
       if (j.status !== '保存失败' || !j.products.length) throw new Error('没有待重试的保存操作。');
       j.status = '保存中';
       try {
-        if (j.remoteId) {
-          const peer = peers.get(j.id);
-          if (!peer?.current()) throw new Error('远程档案已变更。');
-          j.saved = (await peer.request('project-archive', 'retry-output', { id: j.remoteId })).saved;
-        } else
-          j.saved = await saveArchiveOutput(
-            root,
-            j.products,
-            path.join(storage, j.id),
-            lan,
-            ctx.signal || AbortSignal.timeout(3600_000),
-          );
+        j.saved = await saveJobOutput(
+          j,
+          AbortSignal.any([rootsLifetime.get(j.rootId).signal, ctx.signal || AbortSignal.timeout(3600_000)]),
+        );
         j.error = '';
         j.status = '完成';
       } catch (error) {
         j.status = '保存失败';
         j.error = error.message;
       }
-      if (!j.remoteId)
-        await atomicFile(
-          path.join(storage, j.id, 'result.json'),
-          JSON.stringify({ ...publicJob(j), owner: j.owner }),
-        );
+      if (!j.remoteId) await persistJob(j);
       return publicJob(j, ctx.admin === true);
     }
     if (action === 'delete-preset')
@@ -439,11 +504,11 @@ export async function createProjectArchive(directory, lan) {
       if (addingSource && !ctx.admin) denied();
       const root = addingSource ? await prepareRoot(v.source) : rootFor(v.rootId, ctx.localOnly);
       const rule = archiveRule(
-        addingSource
-          ? { ...v, rootId: root.id, format: root.platform === 'win32' ? 'zip' : 'tar.gz' }
-          : v,
+        addingSource ? { ...v, rootId: root.id, format: root.platform === 'win32' ? 'zip' : 'tar.gz' } : v,
       );
-      checkFolder(rule, root);
+      checkFolder(rule);
+      const destination = await ruleDestination(v, root, ctx);
+      rule.saveOutput = !!destination;
       const id = await change((s) => {
         validateSession(ctx);
         if (addingSource) insertRoot(s, root);
@@ -455,24 +520,28 @@ export async function createProjectArchive(directory, lan) {
           if (old && old.id !== current.id) throw new Error('已有同名规则，请换一个规则名称。');
           current.name = v.name.trim();
           current.rule = rule;
+          current.destination = destination;
           return current.id;
         }
         if (old) {
           if (action === 'create-preset') throw new Error('已有同名规则，请换一个规则名称。');
           old.rule = rule;
+          old.destination = destination;
           return old.id;
         }
         if (s.presets.length >= 1000) throw new Error('已达规则数量上限。');
         const id = randomUUID();
-        s.presets.push({ id, owner: presetOwner, name: v.name.trim(), rule });
+        s.presets.push({ id, owner: presetOwner, name: v.name.trim(), rule, destination });
         return id;
       });
       if (addingSource) rootsLifetime.set(root.id, new AbortController());
-      return action === 'create-preset' ? { id, name: v.name.trim(), rule, editable: true } : true;
+      return action === 'create-preset'
+        ? visiblePreset({ id, name: v.name.trim(), rule, owner: presetOwner, destination }, ctx)
+        : true;
     }
     const root = rootFor(v.rootId, ctx.localOnly);
     const rule = archiveRule(v);
-    checkFolder(rule, root);
+    checkFolder(rule);
     if (action === 'browse' || action === 'preview') {
       if (root.mode === 'share') return peerRequest(root, action, rule);
       const signal = AbortSignal.any([
@@ -485,7 +554,7 @@ export async function createProjectArchive(directory, lan) {
         if (action === 'browse') {
           const dirs = [];
           for (const name of await source.list(rule.folder)) {
-            if (generated(name) || (rule.hidden && name.startsWith('.')) || root.excludes.includes(name)) continue;
+            if (generated(name) || (rule.hidden && name.startsWith('.'))) continue;
             checkName(name);
             if ((await source.inspect([...rule.folder, name])).kind === 'directory') dirs.push(name);
             if (dirs.length > 5000) throw new Error('目录超过 5000 项，请选择更具体的根目录。');
@@ -504,7 +573,10 @@ export async function createProjectArchive(directory, lan) {
     if (action !== 'start') throw new Error('未知打包操作。');
     if (rule.encrypt && (typeof v.password !== 'string' || v.password.length < 8 || v.password.length > 256))
       throw new Error('请输入 8–256 字的 ZIP 密码。');
-    if (rule.saveOutput && !root.output) throw new Error('请先登记允许写入的输出目录。');
+    const destination = await ruleDestination(v, root, ctx);
+    validateSession(ctx);
+    rootFor(root.id, ctx.localOnly);
+    rule.saveOutput = !!destination;
     if (!uuid.test(v.requestId)) throw new Error('任务请求 ID 无效。');
     const duplicate = [...jobs.values()].find((j) => j.owner === ctx.owner && j.requestId === v.requestId);
     if (duplicate) return publicJob(duplicate, ctx.admin === true);
@@ -523,6 +595,7 @@ export async function createProjectArchive(directory, lan) {
       label: typeof v.ruleName === 'string' && v.ruleName.trim() ? v.ruleName.trim().slice(0, 100) : root.label,
       owner: ctx.owner,
       controller,
+      destination,
       created: Date.now(),
       bytes: 0,
       total: 0,

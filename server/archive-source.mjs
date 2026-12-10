@@ -193,7 +193,6 @@ export async function scanArchive(source, root, rule, check) {
     if (++visited > 100_000 || depth > 64) throw new Error('超过 100000 项或 64 层，请缩小范围。');
     const leaf = rel.at(-1);
     if (/^\.?devkit-archive-[a-f0-9-]{36}(?:\.part)?$/.test(leaf)) return skip(name, '打包成品');
-    if (depth > 0 && root.excludes?.includes(leaf)) return skip(name, '来源固定排除');
     const deny = rule.excludes.some((e) => e.name === leaf && (e.scope === 'any' || depth === 1));
     if (depth > 0 && (deny || (rule.env && /^\.env(?:$|\.)/.test(leaf) && leaf !== '.env.example')))
       return skip(name, '排除规则');
@@ -218,12 +217,11 @@ export async function scanArchive(source, root, rule, check) {
   }
   if (rule.mode === 'current') {
     const name = rule.folder.at(-1) || root.basename;
-    if (root.excludes?.includes(name)) throw new Error('项目在管理员排除范围内。');
     await walk(rule.folder, name, name, 0);
   } else {
     if (!rule.projects.length) throw new Error('请至少选择一个项目。');
     for (const name of rule.projects) {
-      if (root.excludes?.includes(name) || (rule.hidden && name.startsWith('.')))
+      if (rule.hidden && name.startsWith('.'))
         throw new Error('此项目已被排除：' + name);
       const rel = [...rule.folder, name];
       if ((await source.inspect(rel)).kind !== 'directory') throw changed(name);

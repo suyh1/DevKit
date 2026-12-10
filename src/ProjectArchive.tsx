@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import SegmentedControl from './SegmentedControl';
 import { findArchiveFolder } from './archive-path';
-import ArchiveFolderAuthorization from './ArchiveFolderAuthorization';
+import ArchiveFolderAuthorization, { DirectoryField } from './ArchiveFolderAuthorization';
+import HostPathPicker from './HostPathPicker';
+import type { RemoteDirectory } from './lan-api';
 import Skeleton from './Skeleton';
+import ArchiveSourcePicker, { projectFolderPath } from './ArchiveSourcePicker';
 import { remoteRequest } from './workspace-remote';
 import {
-  ArrowUp,
   Bookmark,
   Plus,
   Check,
@@ -27,6 +29,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { Modal } from './project-components';
+import { useConfirmation } from './Confirmation';
 import { ArchiveJobs, ArchivePreview, ArchiveSearch, type Job, type Preview } from './ArchiveResults';
 import './project-archive.css';
 
@@ -43,6 +46,8 @@ type Rule = {
   encrypt: boolean;
   splitMiB: number;
   saveOutput: boolean;
+  outputPath: string;
+  outputRef: string;
 };
 type Root = {
   id: string;
@@ -50,11 +55,8 @@ type Root = {
   host: string;
   mode: string;
   platform: string;
-  output: boolean;
   path?: string;
   hostId?: string;
-  fixedExcludes?: string[];
-  outputPath?: string;
 };
 export type ArchiveState = {
   roots: Root[];
@@ -105,7 +107,12 @@ function defaultRule(root?: Root): Rule {
     encrypt: false,
     splitMiB: 0,
     saveOutput: false,
+    outputPath: '',
+    outputRef: '',
   };
+}
+function browseFolder(id: string, folder: string[]) {
+  return request<string[]>('browse', { ...defaultRule(), rootId: id, folder });
 }
 function requestId() {
   const hex = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(
@@ -122,6 +129,7 @@ export default function ProjectArchive({
   access?: { create: boolean; download: boolean };
   seed?: { path: string };
 }) {
+  const confirm = useConfirmation();
   const admin = !!window.devkitProjectArchive,
     create = access?.create ?? admin,
     download = access?.download ?? admin;
@@ -141,8 +149,8 @@ export default function ProjectArchive({
   const [authorizationPath, setAuthorizationPath] = useState<string>();
   const [resultId, setResultId] = useState('');
   const [resultsOpen, setResultsOpen] = useState(false);
+  const [outputPicker, setOutputPicker] = useState(false);
   const [choosingPath, setChoosingPath] = useState(false);
-  const pathButton = useRef<HTMLButtonElement>(null);
   const [listedPath, setListedPath] = useState('');
   const [attempt, retryBrowse] = useState(0);
   const nameInput = useRef<HTMLInputElement>(null);
@@ -178,8 +186,8 @@ export default function ProjectArchive({
         if (!disposed && version === stateRead.current) {
           setState(data);
           setRule((r) => {
-            if (data.roots.some((item) => item.id === r.rootId) || (!r.rootId && !data.roots.length)) return r;
-            return defaultRule(data.roots[0]);
+            if (!r.rootId || data.roots.some((item) => item.id === r.rootId)) return r;
+            return defaultRule();
           });
         }
       } catch (e) {
@@ -276,7 +284,33 @@ export default function ProjectArchive({
     setLoading(true);
     setDirs([]);
     setError('');
-    update({ rootId, folder, projects: [], saveOutput: rootId === rule.rootId && rule.saveOutput });
+    const next = state?.roots.find((r) => r.id === rootId);
+    const outputHost = (r?: Root) => (r?.mode === 'share' ? '' : r?.hostId || '');
+    const keepPath = admin && outputHost(root) === outputHost(next) && !!rule.outputPath;
+    update({
+      rootId,
+      folder,
+      ...(!root && { format: defaultRule(next).format }),
+      projects: [],
+      ...(rootId !== rule.rootId && {
+        outputPath: keepPath ? rule.outputPath : '',
+        outputRef: '',
+        saveOutput: keepPath,
+      }),
+    });
+  }
+  function changeOutput(outputPath: string) {
+    update({ outputPath, outputRef: '', saveOutput: !!outputPath.trim() });
+  }
+  function browseOutput() {
+    if (root?.hostId && root.mode !== 'share') {
+      setOutputPicker(true);
+      return;
+    }
+    void act(async () => {
+      const selected = await request<string>('choose-directory');
+      if (selected) changeOutput(selected);
+    });
   }
   useEffect(() => {
     if (focusName.current) {
@@ -318,35 +352,61 @@ export default function ProjectArchive({
   };
   async function saveRule() {
     const name = presetName.trim();
+    let id = presetId;
     if (selected?.editable) {
-      await request('save-preset', { ...rule, id: selected.id, name });
+      await request('save-preset', { ...rule, id, name });
     } else {
-      const saved = await request<ArchiveState['presets'][number]>('create-preset', { ...rule, name });
-      setPresetId(saved.id);
+      id = (await request<ArchiveState['presets'][number]>('create-preset', { ...rule, name })).id;
     }
-    setPresetName(name);
-    await refresh();
+    const data = await refresh();
+    const saved = data.presets.find((p) => p.id === id);
+    if (saved) {
+      setPresetId(saved.id);
+      setPresetName(saved.name);
+      setRule(saved.rule);
+    }
     setNotice('规则已保存。');
   }
-  function removePreset(preset: ArchiveState['presets'][number]) {
-    if (!window.confirm('删除规则「' + preset.name + '」？来源目录可继续用于其他规则。')) return;
+  async function removePreset(preset: ArchiveState['presets'][number]) {
+    const approved = await confirm({
+      title: '删除打包规则？',
+      detail: (
+        <>
+          将删除规则「<strong className="ar-confirm-target">{preset.name}</strong>
+          」。授权文件夹仍可供其他规则使用。
+        </>
+      ),
+      confirm: '删除规则',
+      cancel: '取消',
+    });
+    if (!approved) return;
     void act(async () => {
       await request('delete-preset', { id: preset.id });
       await refresh();
-      if (preset.id === presetId) {
-        setPresetId('');
-        setPresetName('');
-      }
+      if (preset.id === presetId) newDraft();
       setNotice('规则已删除。');
     });
   }
-  function removeSource(source: Root) {
-    if (!window.confirm('撤销文件夹「' + source.label + '」的授权？使用此授权的规则将被删除，相关执行将停止。'))
-      return;
+  async function removeSource(source: Root) {
+    const approved = await confirm({
+      title: '撤销文件夹授权？',
+      detail: (
+        <>
+          将撤销「
+          <strong className="ar-confirm-target">
+            {source.host} · {(source.mode !== 'share' && source.path) || source.label}
+          </strong>
+          」的授权。使用此授权的规则将被删除，正在进行的相关执行将停止。
+        </>
+      ),
+      confirm: '撤销授权',
+      cancel: '取消',
+    });
+    if (!approved) return;
     void act(async () => {
       await request('remove-root', { id: source.id });
       const data = await refresh();
-      if (rule.rootId === source.id) newDraft(data.roots[0]);
+      if (rule.rootId === source.id) newDraft();
       else if (presetId && !data.presets.some((p) => p.id === presetId)) setPresetId('');
       setNotice('文件夹授权已撤销。');
     });
@@ -361,11 +421,11 @@ export default function ProjectArchive({
       }));
   const count = rule.mode === 'current' ? 1 : rule.projects.length;
   const ready = !!root && listedPath === browseKey && !loading && count > 0;
-  const pathBase = (root?.mode !== 'share' && root?.path) || root?.label || '';
-  const separator = root?.platform === 'win32' && pathBase.includes('\\') ? '\\' : '/';
-  const projectPath = rule.folder.length
-    ? pathBase.replace(/[\\/]+$/, '') + separator + rule.folder.join(separator)
-    : pathBase;
+  function savedProjectPath(rule: Rule) {
+    const source = state?.roots.find((r) => r.id === rule.rootId);
+    return source ? projectFolderPath(source, rule.folder) : '';
+  }
+  const projectPath = root ? projectFolderPath(root, rule.folder) : '';
   const close = () => setPanel(null);
   function run() {
     if (rule.encrypt && password.length < 8) {
@@ -460,7 +520,7 @@ export default function ProjectArchive({
                 disabled={busy}
                 onClick={() => {
                   focusName.current = true;
-                  newDraft(root || state.roots[0]);
+                  newDraft();
                 }}
               >
                 <Plus />
@@ -524,71 +584,23 @@ export default function ProjectArchive({
                 <span id="ar-path-label">来源路径</span>
                 <div className="ar-path-controls">
                   <output className="ar-project-path" aria-labelledby="ar-path-label">
-                    {root ? projectPath : admin ? '请先在上方添加授权文件夹' : '请联系管理员授权文件夹'}
+                    {root
+                      ? projectPath
+                      : state.roots.length
+                        ? '请选择此规则的项目文件夹'
+                        : admin
+                          ? '请先在上方添加授权文件夹'
+                          : '请联系管理员授权文件夹'}
                   </output>
                   <button
-                    ref={pathButton}
                     disabled={!state.roots.length}
-                    aria-expanded={choosingPath}
-                    onClick={() => setChoosingPath(!choosingPath)}
+                    aria-haspopup="dialog"
+                    onClick={() => setChoosingPath(true)}
                   >
                     <FolderOpen />
                     选择目录
                   </button>
                 </div>
-                {choosingPath && (
-                  <div className="ar-folder-picker">
-                    <label className="ar-field">
-                      授权文件夹
-                      <select
-                        id="archive-project-source"
-                        value={rule.rootId}
-                        onChange={(e) => choosePath(e.target.value, [])}
-                      >
-                        {state.roots.map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {r.host} · {(r.mode !== 'share' && r.path) || r.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="ar-field">
-                      进入子文件夹
-                      <select
-                        aria-label="进入子文件夹"
-                        value=""
-                        disabled={loading || !dirs.length}
-                        onChange={(e) => choosePath(rule.rootId, [...rule.folder, e.target.value])}
-                      >
-                        <option value="">
-                          {loading ? '正在读取目录…' : dirs.length ? '选择下一级文件夹' : '没有子文件夹'}
-                        </option>
-                        {dirs.map((name) => (
-                          <option key={name} value={name}>
-                            {name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <div className="ar-actions">
-                      <button
-                        disabled={!rule.folder.length}
-                        onClick={() => choosePath(rule.rootId, rule.folder.slice(0, -1))}
-                      >
-                        <ArrowUp />
-                        上一级
-                      </button>
-                      <button
-                        onClick={() => {
-                          setChoosingPath(false);
-                          pathButton.current?.focus();
-                        }}
-                      >
-                        完成选择
-                      </button>
-                    </div>
-                  </div>
-                )}
                 {root && !loading && listedPath !== browseKey && (
                   <button
                     onClick={() => {
@@ -600,6 +612,36 @@ export default function ProjectArchive({
                   </button>
                 )}
               </div>
+              {root &&
+                (admin ? (
+                  <>
+                    <DirectoryField
+                      title="成品保存目录（可选）"
+                      value={rule.outputPath || ''}
+                      change={changeOutput}
+                      browse={browseOutput}
+                    />
+                    <small className="ar-output-hint">
+                      {root?.hostId && root.mode !== 'share' ? root.host : '本机'}保存；留空时在执行结果中下载。
+                    </small>
+                    {rule.saveOutput && !rule.outputPath && rule.outputRef && (
+                      <button onClick={() => changeOutput('')}>取消沿用旧远端保存位置</button>
+                    )}
+                  </>
+                ) : selected?.rule.saveOutput && selected.rule.rootId === rule.rootId ? (
+                  <label className="ar-output-choice">
+                    <input
+                      type="checkbox"
+                      checked={!!rule.saveOutput}
+                      onChange={(e) =>
+                        update({ saveOutput: e.target.checked, outputRef: e.target.checked ? selected.id : '' })
+                      }
+                    />
+                    另存到此规则的成品目录
+                  </label>
+                ) : (
+                  <small className="ar-output-hint">成品可在执行结果中下载。</small>
+                ))}
               <div className="ar-editor-actions">
                 <button disabled={!ready || !presetName.trim()} onClick={() => void act(saveRule)}>
                   <Save />
@@ -612,74 +654,80 @@ export default function ProjectArchive({
                   </button>
                 )}
               </div>
-              <SegmentedControl
-                label="项目范围"
-                value={rule.mode}
-                options={[
-                  { value: 'children', label: '勾选直属子目录' },
-                  { value: 'current', label: '整个项目文件夹' },
-                ]}
-                onChange={(mode) => update({ mode })}
-              />
-              <ArchiveSearch
-                label="筛选目录"
-                value={filter}
-                change={(q) => {
-                  setFilter(q);
-                  setPage(0);
-                }}
-              />
-              <div className="ar-list-tools">
-                <small>
-                  {filtered.length} 个直属目录
-                  {rule.mode === 'children' && ' · 已选 ' + rule.projects.length + ' 个'}
-                </small>
-                {rule.mode === 'children' && (
-                  <>
-                    <button onClick={() => update({ projects: [...new Set([...rule.projects, ...filtered])] })}>
-                      全选筛选结果
-                    </button>
-                    <button onClick={() => update({ projects: [] })}>清空选择</button>
-                  </>
-                )}
-              </div>
-              {loading && <Skeleton kind="list" label="正在扫描直属目录…" />}
-              <div className="ar-scroll ar-directory-list" key={page + ':' + filter + folderKey}>
-                {filtered.slice(page * 50, page * 50 + 50).map((name) => (
-                  <div className="ar-dir" key={name}>
-                    <label>
-                      {rule.mode === 'children' && (
-                        <input
-                          type="checkbox"
-                          checked={rule.projects.includes(name)}
-                          onChange={(e) =>
-                            update({
-                              projects: e.target.checked
-                                ? [...rule.projects, name]
-                                : rule.projects.filter((n) => n !== name),
-                            })
-                          }
-                        />
-                      )}
-                      <Folder size={18} />
-                      <span>{name}</span>
-                    </label>
+              {root && (
+                <>
+                  <SegmentedControl
+                    label="项目范围"
+                    value={rule.mode}
+                    options={[
+                      { value: 'children', label: '勾选直属子目录' },
+                      { value: 'current', label: '整个项目文件夹' },
+                    ]}
+                    onChange={(mode) => update({ mode })}
+                  />
+                  <ArchiveSearch
+                    label="筛选目录"
+                    value={filter}
+                    change={(q) => {
+                      setFilter(q);
+                      setPage(0);
+                    }}
+                  />
+                  <div className="ar-list-tools">
+                    <small>
+                      {filtered.length} 个直属目录
+                      {rule.mode === 'children' && ' · 已选 ' + rule.projects.length + ' 个'}
+                    </small>
+                    {rule.mode === 'children' && (
+                      <>
+                        <button
+                          onClick={() => update({ projects: [...new Set([...rule.projects, ...filtered])] })}
+                        >
+                          全选筛选结果
+                        </button>
+                        <button onClick={() => update({ projects: [] })}>清空选择</button>
+                      </>
+                    )}
                   </div>
-                ))}
-              </div>
-              {!loading && !filtered.length && <p className="ar-empty">没有匹配的子目录</p>}
-              {pages > 1 && (
-                <div className="ar-pager">
-                  <button disabled={!page} onClick={() => setPage(page - 1)}>
-                    上一页
-                  </button>
-                  <small>
-                    {page + 1} / {pages}
-                  </small>
-                  <button disabled={page + 1 === pages} onClick={() => setPage(page + 1)}>
-                    下一页
-                  </button>
-                </div>
+                  {loading && <Skeleton kind="list" label="正在扫描直属目录…" />}
+                  <div className="ar-scroll ar-directory-list" key={page + ':' + filter + folderKey}>
+                    {filtered.slice(page * 50, page * 50 + 50).map((name) => (
+                      <div className="ar-dir" key={name}>
+                        <label>
+                          {rule.mode === 'children' && (
+                            <input
+                              type="checkbox"
+                              checked={rule.projects.includes(name)}
+                              onChange={(e) =>
+                                update({
+                                  projects: e.target.checked
+                                    ? [...rule.projects, name]
+                                    : rule.projects.filter((n) => n !== name),
+                                })
+                              }
+                            />
+                          )}
+                          <Folder size={18} />
+                          <span>{name}</span>
+                        </label>
+                      </div>
+                    ))}
+                  </div>
+                  {!loading && !filtered.length && <p className="ar-empty">没有匹配的子目录</p>}
+                  {pages > 1 && (
+                    <div className="ar-pager">
+                      <button disabled={!page} onClick={() => setPage(page - 1)}>
+                        上一页
+                      </button>
+                      <small>
+                        {page + 1} / {pages}
+                      </small>
+                      <button disabled={page + 1 === pages} onClick={() => setPage(page + 1)}>
+                        下一页
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </section>
             <div className="ar-side">
@@ -693,6 +741,7 @@ export default function ProjectArchive({
                 <label className="ar-field">
                   打包格式
                   <select
+                    disabled={!root}
                     value={rule.format}
                     onChange={(e) => {
                       update({ format: e.target.value as Rule['format'], encrypt: false, splitMiB: 0 });
@@ -747,10 +796,10 @@ export default function ProjectArchive({
                     </small>
                   </div>
                 </div>
-                {(rule.format === 'zip' || root?.output) && (
+                {rule.format === 'zip' && (
                   <button className="ar-link" onClick={() => setPanel('options')}>
                     <Settings2 />
-                    {rule.format === 'zip' ? (root?.output ? '保存、分卷与加密' : '分卷与加密') : '保存选项'}
+                    分卷与加密
                     <ChevronRight />
                   </button>
                 )}
@@ -779,11 +828,6 @@ export default function ProjectArchive({
                 <small className="ar-footnote">
                   {[rule.hidden && '忽略点目录', rule.env && '排除环境变量文件'].filter(Boolean).join(' · ')}
                 </small>
-                {!!root?.fixedExcludes?.length && (
-                  <small className="ar-footnote">
-                    此来源另有 {root.fixedExcludes.length} 个固定排除项，对所有规则生效。
-                  </small>
-                )}
               </section>
             </div>
           </fieldset>
@@ -819,9 +863,34 @@ export default function ProjectArchive({
             stateRead.current++;
             setState((s) => s && { ...s, roots: [...s.roots.filter((r) => r.id !== added.id), added] });
             if (authorizationPath) newDraft(added);
-            else if (!root) setRule((r) => ({ ...r, rootId: added.id, format: defaultRule(added).format }));
             setAuthorizationPath(undefined);
             setNotice('文件夹已授权。');
+          }}
+        />
+      )}
+      {choosingPath && state && (
+        <ArchiveSourcePicker
+          active={active}
+          roots={state.roots}
+          browse={browseFolder}
+          close={() => setChoosingPath(false)}
+          choose={(id, folder) => {
+            setChoosingPath(false);
+            if (id !== rule.rootId || JSON.stringify(folder) !== folderKey) choosePath(id, folder);
+          }}
+        />
+      )}
+      {outputPicker && active && root?.hostId && (
+        <HostPathPicker
+          kind="directory"
+          name={root.host}
+          request={(directory) =>
+            request<RemoteDirectory>('browse-host-directory', { hostId: root.hostId, directory })
+          }
+          close={() => setOutputPicker(false)}
+          select={(path) => {
+            changeOutput(path);
+            setOutputPicker(false);
           }}
         />
       )}
@@ -876,7 +945,7 @@ export default function ProjectArchive({
                           <small>
                             {p.rule.format.toUpperCase()} ·{' '}
                             {p.rule.mode === 'current' ? '当前项目' : p.rule.separate ? '分别打包' : '整体打包'} ·{' '}
-                            {state.roots.find((r) => r.id === p.rule.rootId)?.label}
+                            {savedProjectPath(p.rule)}
                           </small>
                         </span>
                         {p.id === presetId && <Check />}
@@ -908,13 +977,6 @@ export default function ProjectArchive({
           )}
           {panel === 'exclude' && (
             <div className="ar-excludes">
-              {(!!root?.fixedExcludes?.length || root?.mode === 'share' || !admin) && (
-                <p className="ar-create-hint">
-                  来源固定排除项对所有规则生效
-                  {root?.fixedExcludes?.length ? '：' + root.fixedExcludes.join('、') : '，由来源主机管理'}。
-                  以下设置仅用于本规则。
-                </p>
-              )}
               {rule.excludes.map((x, i) => (
                 <div className="archive-row" key={x.name}>
                   <code>{x.name}</code>
@@ -1005,16 +1067,6 @@ export default function ProjectArchive({
                     <p>使用 7-Zip 等兼容工具打开 .zip。分卷需放在同一目录。加密 ZIP 的文件名仍可见。</p>
                   )}
                 </>
-              )}
-              {root?.output && (
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={rule.saveOutput}
-                    onChange={(e) => update({ saveOutput: e.target.checked })}
-                  />
-                  另存一份到{root.outputPath || '来源主机授权的保存目录'}
-                </label>
               )}
             </div>
           )}

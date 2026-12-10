@@ -453,6 +453,11 @@
 .ar-grants {
   margin-top: 12px;
 }
+.ar-output-choice { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.ar-output-hint { display: block; margin: -6px 0 12px; }
+.ar-confirm-target {
+  overflow-wrap: anywhere;
+}
 .ar-grants .ar-card-heading,
 .ar-results .ar-card-heading {
   margin-bottom: 6px;
@@ -488,14 +493,16 @@
   color: var(--text);
   font: 13px/1.5 var(--font-mono);
 }
-.ar-folder-picker {
-  display: grid;
-  gap: 8px;
-  padding: 12px;
-  background: var(--soft);
-  border-radius: 8px;
+.ar-picker-location {
+  display: flex; align-items: center; gap: 10px; margin-bottom: 10px; overflow-wrap: anywhere;
 }
-.ar-folder-picker .ar-field { margin: 0; }
+.ar-picker-location button { flex: none; }
+.ar-picker-list { max-height: min(42dvh, 24rem); margin-top: 8px; }
+.project-archive .ar-picker-list button {
+  width: 100%; justify-content: flex-start; text-align: start; border: 0; border-bottom: 1px solid var(--line);
+  border-radius: 0; padding: 9px 6px;
+}
+.ar-picker-list span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .ar-editor-actions { margin-bottom: 14px; }
 .ar-results { margin-block: 12px; overflow-wrap: anywhere; }
 .ar-results h2 { scroll-margin-block: 8rem; }
