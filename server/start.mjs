@@ -13,7 +13,6 @@ import { createLogCenter } from './log-center.mjs';
 import { sharingFromEnvironment } from './sharing-environment.mjs';
 import { createLanWorkspaces } from './lan-workspaces.mjs';
 import { createCollabStore } from './collab-store.mjs';
-import { createProjectArchive } from './project-archive.mjs';
 import { createFileShares } from './file-shares.mjs';
 import { createKnowledgeBase } from './knowledge-base.mjs';
 import { createGitWorkspace } from './git-workspace.mjs';
@@ -59,6 +58,7 @@ try {
   monitor = await createMonitorManager(directory, { projects: () => store, jar: () => jar, lan: () => lan });
   fileShares = await createFileShares(directory).catch(error => console.error(`文件共享配置：${error.message}`));
   if (services['project-archive'].enabled) {
+    const {createProjectArchive} = await import('./project-archive.mjs');
     projectArchive = await createProjectArchive(directory, lan);
     const configured = JSON.parse(process.env.DEVKIT_ARCHIVE_ROOTS || '[]');
     for (const root of configured) {

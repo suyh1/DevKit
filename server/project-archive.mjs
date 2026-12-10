@@ -17,7 +17,7 @@ const desktop = { admin: true, owner: 'desktop', create: true, download: true };
 const denied = () => {
   throw Object.assign(new Error('没有此项权限或资源已失效。'), { status: 403 });
 };
-const publicJob = (j) => ({
+const publicJob = (j, admin = true) => ({
   id: j.id,
   rootId: j.rootId,
   label: j.label,
@@ -27,7 +27,7 @@ const publicJob = (j) => ({
   files: j.files,
   omitted: j.omitted,
   products: j.products,
-  saved: j.saved,
+  saved: j.saved && (admin ? j.saved : '已授权输出目录'),
   error: j.error,
   created: j.created,
   finished: j.finished,
@@ -331,7 +331,7 @@ export async function createProjectArchive(directory, lan) {
               (ctx.admin || j.owner === ctx.owner) &&
               state.roots.some((r) => r.id === j.rootId && (!ctx.localOnly || !r.hostId)),
           )
-          .map(publicJob)
+          .map((j) => publicJob(j, ctx.admin === true))
           .reverse(),
       };
     if (action === 'add-root') {
@@ -362,7 +362,7 @@ export async function createProjectArchive(directory, lan) {
         }
       return true;
     }
-    if (action === 'status') return publicJob(findJob(v.id, ctx));
+    if (action === 'status') return publicJob(findJob(v.id, ctx), ctx.admin === true);
     if (!ctx.create) denied();
     if (action === 'cancel') {
       findJob(v.id, ctx).controller?.abort();
@@ -397,7 +397,7 @@ export async function createProjectArchive(directory, lan) {
           path.join(storage, j.id, 'result.json'),
           JSON.stringify({ ...publicJob(j), owner: j.owner }),
         );
-      return publicJob(j);
+      return publicJob(j, ctx.admin === true);
     }
     if (action === 'delete-preset')
       return change((s) => {
@@ -456,7 +456,7 @@ export async function createProjectArchive(directory, lan) {
     if (rule.saveOutput && !root.output) throw new Error('请先登记允许写入的输出目录。');
     if (!uuid.test(v.requestId)) throw new Error('任务请求 ID 无效。');
     const duplicate = [...jobs.values()].find((j) => j.owner === ctx.owner && j.requestId === v.requestId);
-    if (duplicate) return publicJob(duplicate);
+    if (duplicate) return publicJob(duplicate, ctx.admin === true);
     if (jobs.size >= 256 || [...jobs.values()].filter((j) => !j.finished).length >= 16)
       throw new Error('队列已满，请稍后再试。');
     const controller = new AbortController(),

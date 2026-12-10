@@ -4,6 +4,7 @@ import path from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
+import { ZipFile } from 'yazl';
 import { createTarPacker } from 'modern-tar';
 import { ZipWriter, SplitDataWriter } from '@zip.js/zip.js';
 
@@ -23,7 +24,32 @@ export async function writeArchive({ source, entries, rule, password, directory,
     }
   }
   try {
-    if (rule.format === 'zip') {
+    if (rule.format === 'zip' && !rule.encrypt && !rule.splitMiB) {
+      const archive = new ZipFile();
+      let current;
+      archive.on('error', (error) => archive.outputStream.destroy(error));
+      const finished = pipeline(archive.outputStream, destination(stem + '.zip'), { signal });
+      finished.catch(() => {});
+      try {
+        for (const entry of entries) {
+          const options = { mode: entry.mode & 0xffff, mtime: new Date(entry.mtime) };
+          if (entry.kind === 'directory') archive.addEmptyDirectory(entry.name, options);
+          else
+            archive.addReadStreamLazy(entry.name, { ...options, size: entry.size }, (callback) => {
+              if (signal.aborted || archive.outputStream.destroyed) return callback(new Error('打包已中断。'));
+              current = source.read(entry.rel, entry, progress);
+              current.once('error', (error) => archive.outputStream.destroy(error));
+              callback(null, current);
+            });
+        }
+        archive.end();
+        await finished;
+      } finally {
+        current?.destroy();
+        archive.outputStream.destroy();
+        await finished.catch(() => {});
+      }
+    } else if (rule.format === 'zip') {
       const sink = rule.splitMiB
         ? new SplitDataWriter(volumes(), rule.splitMiB * 1024 ** 2)
         : Writable.toWeb(destination(stem + '.zip'));

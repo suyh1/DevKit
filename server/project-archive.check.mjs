@@ -6,6 +6,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, mkdir, writeFile, readFile, rm, realpath } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { gunzipSync } from 'node:zlib';
+import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createProjectHost } from './project-host.mjs';
 import { createProjectStore } from './project-store.mjs';
@@ -93,6 +94,26 @@ test('六项目两种排除深度、合包或分包、持久规则及成品', as
     );
   }
   await reader.close();
+  const native = path.join(output, 'unpacked');
+  await mkdir(native);
+  const zipPath = path.join(job.saved, job.products[0].name);
+  if (process.platform === 'win32') {
+    const script = [
+      '$shell=New-Object -ComObject Shell.Application',
+      '$src=$shell.NameSpace($env:ARCHIVE_TEST_ZIP)',
+      '$dst=$shell.NameSpace($env:ARCHIVE_TEST_DIR)',
+      "if (!$src -or !$dst) {throw 'Explorer ZIP namespace unavailable'}",
+      '$dst.CopyHere($src.Items(),1556)',
+      "for($i=0;$i -lt 100 -and !(Test-Path (Join-Path $env:ARCHIVE_TEST_DIR 'water/package.json'));$i++){Start-Sleep -Milliseconds 100}",
+    ].join(';');
+    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      timeout: 20000,
+      env: { ...process.env, ARCHIVE_TEST_ZIP: zipPath, ARCHIVE_TEST_DIR: native },
+    });
+  } else if (process.platform === 'darwin') execFileSync('ditto', ['-x', '-k', zipPath, native]);
+  else execFileSync('unzip', ['-q', zipPath, '-d', native]);
+  assert.equal(await readFile(path.join(native, 'comm', 'src', '中文 文件.js'), 'utf8'), 'comm');
+  assert.equal(await readFile(path.join(native, 'water', 'package.json'), 'utf8'), 'water');
   const recursive = {
     ...rule,
     excludes: [{ name: 'node_modules', scope: 'any' }],
