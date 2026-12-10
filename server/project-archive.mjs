@@ -1,0 +1,526 @@
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { mkdir, readdir, readFile, realpath, rename, rm, stat, statfs } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
+import { Readable, addAbortSignal } from 'node:stream';
+import { atomicFile } from './atomic-file.mjs';
+import { configGroup } from './config-layout.mjs';
+import { isInside } from './file-share-browser.mjs';
+import { openSource, archiveRule, scanArchive, checkName, remoteDirectory } from './archive-source.mjs';
+import { writeArchive } from './archive-writer.mjs';
+import { saveArchiveOutput } from './archive-output.mjs';
+
+const ttl = 24 * 3600_000;
+const uuid = /^[a-f0-9-]{36}$/;
+const desktop = { admin: true, owner: 'desktop', create: true, download: true };
+const denied = () => {
+  throw Object.assign(new Error('没有此项权限或资源已失效。'), { status: 403 });
+};
+const publicJob = (j) => ({
+  id: j.id,
+  rootId: j.rootId,
+  label: j.label,
+  status: j.status,
+  bytes: j.bytes,
+  total: j.total,
+  files: j.files,
+  omitted: j.omitted,
+  products: j.products,
+  saved: j.saved,
+  error: j.error,
+  created: j.created,
+  finished: j.finished,
+});
+const productsSize = (j) => j.products.reduce((n, p) => n + p.size, 0);
+const generated = (name) => /^\.?devkit-archive-[a-f0-9-]{36}(?:\.part)?$/.test(name);
+const expires = (j) => j.finished && j.finished + ttl <= Date.now();
+
+export async function createProjectArchive(directory, lan) {
+  const protectedRoot = await realpath(directory),
+    configDir = await configGroup(protectedRoot, 'sharing');
+  const configPath = path.join(configDir, 'project-archive.json'),
+    storage = await configGroup(configDir, 'archive-products');
+  let state = await readFile(configPath, 'utf8').then(JSON.parse, (e) => {
+    if (e.code !== 'ENOENT') throw e;
+    return { roots: [], presets: [] };
+  });
+  const jobs = new Map(),
+    peers = new Map(),
+    queues = new Map();
+  const rootsLifetime = new Map(state.roots.map((r) => [r.id, new AbortController()]));
+  let mutations = Promise.resolve(),
+    closed = false;
+  function change(update) {
+    const next = mutations.then(async () => {
+      const draft = structuredClone(state);
+      const result = await update(draft);
+      await atomicFile(configPath, JSON.stringify(draft));
+      state = draft;
+      return result;
+    });
+    mutations = next.catch(() => {});
+    return next;
+  }
+  async function discard(j) {
+    jobs.delete(j.id);
+    peers.get(j.id)?.close();
+    peers.delete(j.id);
+    await rm(path.join(storage, j.id), { recursive: true, force: true });
+  }
+  for (const name of await readdir(storage)) {
+    if (/^[a-f0-9-]{36}\.part$/.test(name)) {
+      await rm(path.join(storage, name), { recursive: true, force: true });
+      continue;
+    }
+    if (!uuid.test(name)) continue;
+    const j = await readFile(path.join(storage, name, 'result.json'), 'utf8')
+      .then(JSON.parse)
+      .catch(() => null);
+    if (j?.id === name && !expires(j)) jobs.set(j.id, j);
+    else await rm(path.join(storage, name), { recursive: true, force: true });
+  }
+  const timer = setInterval(() => {
+    for (const j of jobs.values()) if (expires(j)) void discard(j).catch(() => {});
+  }, 60_000);
+  timer.unref();
+  const hostList = () => lan?.archiveHosts() || [];
+  function rootFor(id, localOnly) {
+    const root = state.roots.find((r) => r.id === id);
+    if (!root || (localOnly && root.hostId)) denied();
+    if (root.hostId && !hostList().some((h) => h.id === root.hostId && h.revision === root.revision))
+      throw new Error('来源档案已变更，请重新登记目录。');
+    return root;
+  }
+  function summary(root, admin) {
+    const host = root.hostId && hostList().find((h) => h.id === root.hostId);
+    return {
+      id: root.id,
+      label: root.label,
+      host: host?.name || (root.hostId ? '远程主机' : '共享主机'),
+      platform: host?.platform || root.platform || process.platform,
+      output: !!root.output,
+      mode: root.mode,
+      ...(admin ? { path: root.path, hostId: root.hostId } : {}),
+    };
+  }
+  async function addRoot(v) {
+    if (typeof v.path !== 'string' || !v.path.trim() || v.path.length > 4096)
+      throw new Error('请填写来源目录或远端根目录 ID。');
+    const host = v.hostId ? hostList().find((h) => h.id === v.hostId) : null;
+    if (v.hostId && !host) throw new Error('主机档案无效。');
+    let base = v.path,
+      output = v.output?.trim() || '',
+      platform = host?.platform || process.platform;
+    const forced = (v.excludes || []).map(checkName);
+    if (host?.mode === 'share') {
+      const peer = await lan.archivePeer(host.id);
+      try {
+        const data = await peer.request('project-archive', 'get', {});
+        const remote = data.roots.find((r) => r.id === base);
+        if (!remote) throw new Error('目标机未开放此根目录。');
+        platform = remote.platform;
+        output = remote.output ? 'remote' : '';
+        if (forced.length) throw new Error('请在目标 DevKit 登记强制排除项。');
+      } finally {
+        peer.close();
+      }
+    } else if (host) {
+      base = remoteDirectory(base, platform);
+      if (output) output = remoteDirectory(output, platform);
+    } else {
+      for (const p of [base, output].filter(Boolean)) if (!path.isAbsolute(p)) throw new Error('请输入绝对目录。');
+      base = await realpath(base);
+      if (output) output = await realpath(output);
+      for (const p of [base, output].filter(Boolean)) {
+        if (isInside(protectedRoot, p) || !(await stat(p)).isDirectory()) throw new Error('此目录不可用。');
+      }
+    }
+    const basename = (host ? path.posix : path).basename(base) || 'project';
+    const root = {
+      id: randomUUID(),
+      hostId: host?.id || '',
+      mode: host?.mode || 'local',
+      platform,
+      path: base,
+      output,
+      basename,
+      label: String(v.label || basename).slice(0, 120),
+      excludes: forced,
+    };
+    if (host) root.revision = host.revision;
+    if (host && host.mode !== 'share') {
+      const src = await openSource(root, protectedRoot, lan, AbortSignal.timeout(15000));
+      try {
+        if ((await src.inspect([])).kind !== 'directory') throw new Error('远端来源须为目录。');
+        root.canonical = src.base;
+      } finally {
+        src.close();
+      }
+      if (root.output) {
+        const dest = await openSource(
+          { ...root, path: root.output, canonical: undefined },
+          protectedRoot,
+          lan,
+          AbortSignal.timeout(15000),
+        );
+        try {
+          if ((await dest.inspect([])).kind !== 'directory') throw new Error('远端输出目录不可用。');
+          root.outputCanonical = dest.base;
+        } finally {
+          dest.close();
+        }
+      }
+    }
+    const result = await change((s) => {
+      if (s.roots.length >= 100) throw new Error('最多登记 100 个根目录。');
+      s.roots.push(root);
+      return summary(root, true);
+    });
+    rootsLifetime.set(root.id, new AbortController());
+    return result;
+  }
+  function checkFolder(rule, root) {
+    if (
+      rule.folder.some((name) => generated(name) || root.excludes?.includes(name)) ||
+      rule.projects.some(generated)
+    )
+      denied();
+  }
+  function findJob(id, ctx) {
+    const j = jobs.get(id);
+    if (!j || expires(j) || (!ctx.admin && j.owner !== ctx.owner)) denied();
+    rootFor(j.rootId, ctx.localOnly);
+    return j;
+  }
+  function validateSession(ctx) {
+    ctx.signal?.throwIfAborted();
+    ctx.authorize?.();
+    if (closed) throw new Error('打包服务已关闭。');
+  }
+  async function peerRequest(root, action, v) {
+    const peer = await lan.archivePeer(root.hostId);
+    try {
+      return await peer.request('project-archive', action, { ...v, rootId: root.path });
+    } finally {
+      peer.close();
+    }
+  }
+  async function execute(j, root, rule, password, ctx, signal) {
+    const staging = path.join(storage, j.id + '.part'),
+      final = path.join(storage, j.id);
+    function check() {
+      signal.throwIfAborted();
+      validateSession(ctx);
+      rootFor(root.id);
+    }
+    let source;
+    try {
+      check();
+      j.status = '扫描中';
+      if (root.mode === 'share') {
+        const peer = await lan.archivePeer(root.hostId);
+        peers.set(j.id, peer);
+        const remote = await peer.request('project-archive', 'start', {
+          ...rule,
+          rootId: root.path,
+          password,
+          requestId: j.id,
+        });
+        j.remoteId = remote.id;
+        for (;;) {
+          check();
+          if (!peer.current()) throw new Error('远程档案已变更。');
+          const r = await peer.request('project-archive', 'status', { id: j.remoteId });
+          Object.assign(j, {
+            bytes: r.bytes,
+            total: r.total,
+            files: r.files,
+            omitted: r.omitted,
+            status: r.status,
+          });
+          if (r.finished) {
+            if (!r.products.length) throw new Error(r.error || '远程打包未完成。');
+            j.products = r.products;
+            j.saved = r.saved;
+            j.error = r.error;
+            break;
+          }
+          await delay(500, undefined, { signal });
+        }
+      } else {
+        source = await openSource(root, protectedRoot, lan, signal);
+        const scan = await scanArchive(source, root, rule, check);
+        Object.assign(j, { total: scan.bytes, files: scan.files, omitted: scan.omitted, status: '压缩中' });
+        const disk = await statfs(storage);
+        if (
+          disk.bavail * disk.bsize < scan.bytes + 16 * 1024 ** 2 ||
+          [...jobs.values()].reduce((n, v) => n + (v.finished ? productsSize(v) : v.total), 0) > 32 * 1024 ** 3
+        )
+          throw new Error('打包空间不足或已达 32 GiB 成品配额。');
+        await mkdir(staging, { mode: 0o700 });
+        const groups = new Map();
+        for (const entry of scan.entries) {
+          const key = rule.separate ? entry.group : rule.folder.at(-1) || root.basename;
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push(entry);
+        }
+        const stamp = new Date(j.created).toISOString().replace(/[-:]/g, '').replace('T', '_').slice(0, 15);
+        const products = [];
+        for (const [name, entries] of groups) {
+          check();
+          products.push(
+            ...(await writeArchive({
+              source,
+              entries,
+              rule,
+              password,
+              directory: staging,
+              stem: checkName(name) + '_backup_' + stamp + '_' + j.id.slice(0, 8),
+              signal,
+              progress: (n) => {
+                check();
+                j.bytes += n;
+              },
+            })),
+          );
+        }
+        check();
+        await rename(staging, final);
+        j.products = products;
+        if (rule.saveOutput) {
+          j.status = '保存中';
+          j.saved = await saveArchiveOutput(root, products, final, lan, signal);
+        }
+        j.status = '完成';
+      }
+    } catch (error) {
+      j.status = signal.aborted ? '已取消' : j.products.length ? '保存失败' : '失败';
+      j.error = error.message;
+      if (j.remoteId && !j.products.length)
+        await peers
+          .get(j.id)
+          ?.request('project-archive', 'cancel', { id: j.remoteId })
+          .catch(() => {});
+      if (!j.products.length) {
+        peers.get(j.id)?.close();
+        peers.delete(j.id);
+      }
+    } finally {
+      source?.close();
+      j.finished = Date.now();
+      await rm(staging, { recursive: true, force: true });
+      if (j.products.length && !j.remoteId)
+        await atomicFile(path.join(final, 'result.json'), JSON.stringify({ ...publicJob(j), owner: j.owner }));
+    }
+  }
+  async function request(action, v = {}, ctx = desktop) {
+    validateSession(ctx);
+    const presetOwner = ctx.presetOwner || ctx.owner;
+    if (action === 'get')
+      return {
+        roots: state.roots.filter((r) => !ctx.localOnly || !r.hostId).map((r) => summary(r, ctx.admin)),
+        hosts: ctx.admin ? hostList() : [],
+        presets: state.presets
+          .filter((p) => p.owner === presetOwner || p.owner === 'desktop')
+          .map(({ owner, ...p }) => ({ ...p, editable: owner === presetOwner })),
+        jobs: [...jobs.values()]
+          .filter(
+            (j) =>
+              !expires(j) &&
+              (ctx.admin || j.owner === ctx.owner) &&
+              state.roots.some((r) => r.id === j.rootId && (!ctx.localOnly || !r.hostId)),
+          )
+          .map(publicJob)
+          .reverse(),
+      };
+    if (action === 'add-root') {
+      if (!ctx.admin) denied();
+      return addRoot(v);
+    }
+    if (action === 'peer-roots') {
+      if (!ctx.admin) denied();
+      const peer = await lan.archivePeer(v.hostId);
+      try {
+        return (await peer.request('project-archive', 'get', {})).roots;
+      } finally {
+        peer.close();
+      }
+    }
+    if (action === 'remove-root') {
+      if (!ctx.admin) denied();
+      await change((s) => {
+        s.roots = s.roots.filter((r) => r.id !== v.id);
+        s.presets = s.presets.filter((p) => p.rule.rootId !== v.id);
+      });
+      rootsLifetime.get(v.id)?.abort();
+      rootsLifetime.delete(v.id);
+      for (const j of jobs.values())
+        if (j.rootId === v.id) {
+          j.controller?.abort();
+          peers.get(j.id)?.close();
+        }
+      return true;
+    }
+    if (action === 'status') return publicJob(findJob(v.id, ctx));
+    if (!ctx.create) denied();
+    if (action === 'cancel') {
+      findJob(v.id, ctx).controller?.abort();
+      return true;
+    }
+    if (action === 'retry-output') {
+      const j = findJob(v.id, ctx),
+        root = rootFor(j.rootId);
+      if (j.status !== '保存失败' || !j.products.length) throw new Error('没有待重试的保存操作。');
+      j.status = '保存中';
+      try {
+        if (j.remoteId) {
+          const peer = peers.get(j.id);
+          if (!peer?.current()) throw new Error('远程档案已变更。');
+          j.saved = (await peer.request('project-archive', 'retry-output', { id: j.remoteId })).saved;
+        } else
+          j.saved = await saveArchiveOutput(
+            root,
+            j.products,
+            path.join(storage, j.id),
+            lan,
+            ctx.signal || AbortSignal.timeout(3600_000),
+          );
+        j.error = '';
+        j.status = '完成';
+      } catch (error) {
+        j.status = '保存失败';
+        j.error = error.message;
+      }
+      if (!j.remoteId)
+        await atomicFile(
+          path.join(storage, j.id, 'result.json'),
+          JSON.stringify({ ...publicJob(j), owner: j.owner }),
+        );
+      return publicJob(j);
+    }
+    if (action === 'delete-preset')
+      return change((s) => {
+        s.presets = s.presets.filter((p) => !(p.id === v.id && p.owner === presetOwner));
+        return true;
+      });
+    const root = rootFor(v.rootId, ctx.localOnly);
+    const rule = archiveRule(v);
+    checkFolder(rule, root);
+    if (action === 'save-preset') {
+      if (!v.name?.trim() || v.name.length > 100) throw new Error('请输入 1–100 字的规则名称。');
+      if (!ctx.admin && !ctx.named && !ctx.presetOwner?.startsWith('device:'))
+        throw new Error('保存规则需要浏览器设备标识或命名访客账号。');
+      return change((s) => {
+        rootFor(root.id);
+        const old = s.presets.find((p) => p.owner === presetOwner && p.name === v.name.trim());
+        if (old) old.rule = rule;
+        else {
+          if (s.presets.length >= 1000) throw new Error('已达规则数量上限。');
+          s.presets.push({ id: randomUUID(), owner: presetOwner, name: v.name.trim(), rule });
+        }
+        return true;
+      });
+    }
+    if (action === 'browse' || action === 'preview') {
+      if (root.mode === 'share') return peerRequest(root, action, rule);
+      const signal = AbortSignal.any([
+        rootsLifetime.get(root.id).signal,
+        AbortSignal.timeout(120_000),
+        ...(ctx.signal ? [ctx.signal] : []),
+      ]);
+      const source = await openSource(root, protectedRoot, lan, signal);
+      try {
+        if (action === 'browse') {
+          const dirs = [];
+          for (const name of await source.list(rule.folder)) {
+            if (generated(name) || (rule.hidden && name.startsWith('.')) || root.excludes.includes(name)) continue;
+            checkName(name);
+            if ((await source.inspect([...rule.folder, name])).kind === 'directory') dirs.push(name);
+            if (dirs.length > 5000) throw new Error('目录超过 5000 项，请选择更具体的根目录。');
+          }
+          return dirs;
+        }
+        const { entries, ...info } = await scanArchive(source, root, rule, () => {
+          signal.throwIfAborted();
+          validateSession(ctx);
+        });
+        return { ...info, names: entries.slice(0, 200).map((e) => e.name), entryCount: entries.length };
+      } finally {
+        source.close();
+      }
+    }
+    if (action !== 'start') throw new Error('未知打包操作。');
+    if (rule.encrypt && (typeof v.password !== 'string' || v.password.length < 8 || v.password.length > 256))
+      throw new Error('请输入 8–256 字的 ZIP 密码。');
+    if (rule.saveOutput && !root.output) throw new Error('请先登记允许写入的输出目录。');
+    if (!uuid.test(v.requestId)) throw new Error('任务请求 ID 无效。');
+    const duplicate = [...jobs.values()].find((j) => j.owner === ctx.owner && j.requestId === v.requestId);
+    if (duplicate) return publicJob(duplicate);
+    if (jobs.size >= 256 || [...jobs.values()].filter((j) => !j.finished).length >= 16)
+      throw new Error('队列已满，请稍后再试。');
+    const controller = new AbortController(),
+      signal = AbortSignal.any([
+        controller.signal,
+        AbortSignal.timeout(3600_000),
+        ...(ctx.signal ? [ctx.signal] : []),
+      ]);
+    const j = {
+      id: randomUUID(),
+      requestId: v.requestId,
+      rootId: root.id,
+      label: root.label,
+      owner: ctx.owner,
+      controller,
+      created: Date.now(),
+      bytes: 0,
+      total: 0,
+      products: [],
+      status: '排队中',
+    };
+    jobs.set(j.id, j);
+    const key = root.hostId || 'local';
+    const done = (queues.get(key) || Promise.resolve()).then(() =>
+      execute(j, root, rule, v.password, ctx, signal),
+    );
+    queues.set(
+      key,
+      done.catch((error) => {
+        j.status = '失败';
+        j.error = error.message;
+      }),
+    );
+    return publicJob(j);
+  }
+  return {
+    request,
+    async download(v, ctx = desktop) {
+      validateSession(ctx);
+      if (!ctx.download) denied();
+      const j = findJob(v.id, ctx),
+        product = j.products.find((p) => p.name === v.name);
+      if (!j.finished || !product) denied();
+      let stream;
+      if (j.remoteId) {
+        const peer = peers.get(j.id);
+        if (!peer?.current()) denied();
+        stream = Readable.fromWeb(
+          await peer.archiveDownload(
+            { id: j.remoteId, name: product.name },
+            ctx.signal || AbortSignal.timeout(3600_000),
+          ),
+        );
+      } else stream = createReadStream(path.join(storage, j.id, product.name));
+      const signals = [rootsLifetime.get(j.rootId).signal, ...(ctx.signal ? [ctx.signal] : [])];
+      return { ...product, stream: addAbortSignal(AbortSignal.any(signals), stream) };
+    },
+    async close() {
+      closed = true;
+      clearInterval(timer);
+      for (const root of rootsLifetime.values()) root.abort();
+      for (const j of jobs.values()) j.controller?.abort();
+      await Promise.allSettled([...queues.values(), mutations]);
+      for (const peer of peers.values()) peer.close();
+    },
+  };
+}

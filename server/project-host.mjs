@@ -314,6 +314,34 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             if (!readOnly && !['part', 'begin', 'cancel', 'sweep', 'presence', 'reply'].includes(action)) audit.record(session.visitor, module + '.' + action, 'ok');
             return json(200, data ?? null);
           }
+          if (url.pathname.startsWith('/api/project-archive/')) {
+            const access = services['project-archive'], manager = managers.projectArchive?.();
+            if (!access.enabled) return json(404, {error:'项目打包栏目未开放。'});
+            if (!manager) return json(503, {error:'打包服务暂不可用。'});
+            const action = url.pathname.slice('/api/project-archive/'.length);
+            if (request.method !== 'POST' && !(action === 'download' && request.method === 'GET')) return json(405,{error:'请求方法无效。'});
+            const input = request.method === 'POST' ? await body() : Object.fromEntries(url.searchParams);
+            ensureCurrentSession();
+            const owner = session.visitor ? 'visitor:' + session.visitor : 'session:' + createHash('sha256').update(token).digest('hex');
+            const presetOwner = !session.visitor && /^[a-f0-9-]{36}$/.test(input.presetDevice) ? 'device:' + createHash('sha256').update(input.presetDevice).digest('hex') : owner;
+            const ctx = {...access, owner, presetOwner, named:!!session.visitor, localOnly:input.scope === 'local', signal:session.abort.signal, authorize:ensureCurrentSession};
+            if (action === 'download') {
+              const file = await manager.download(input, ctx);
+              try {
+                ensureCurrentSession();
+                response.setHeader('Content-Type','application/octet-stream');
+                response.setHeader('Content-Length', String(file.size));
+                response.setHeader('Content-Disposition',"attachment; filename*=UTF-8''" + encodeURIComponent(file.name));
+                await pipeline(file.stream, response, {signal:ctx.signal});
+              } finally {file.stream.destroy();}
+              audit.record(session.visitor,'project-archive.download','ok');
+              return;
+            }
+            const result = await manager.request(action,input,ctx);
+            ensureCurrentSession();
+            if (['start','cancel','retry-output','save-preset','delete-preset'].includes(action)) audit.record(session.visitor,'project-archive.' + action,'ok');
+            return json(200,result);
+          }
           if (url.pathname.startsWith('/api/file-shares/')) {
             if (!services['file-shares'].enabled) return json(404, { error: '未开放本机文件共享。' });
             const shares = managers.fileShares?.();

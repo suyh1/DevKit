@@ -9,6 +9,8 @@
   "bcrypt-pbkdf",
   "safer-buffer",
   "tweetnacl",
+  "@zip.js/zip.js",
+  "modern-tar",
   "yazl",
   "buffer-crc32"
 ]

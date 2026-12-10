@@ -4,6 +4,7 @@ const fields = {
   knowledge: ['edit'],
   'dev-docs': ['edit'],
   'project-todos': ['edit'],
+  'project-archive': ['create', 'download'],
   'file-shares': [],
   transfer: ['edit'],
   mock: ['edit'],

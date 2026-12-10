@@ -31,5 +31,6 @@ export const IncidentBlackboxWorkspace = lazy(() => import('./IncidentBlackboxWo
 export const ProtocolLabWorkspace = lazy(() => import('./ProtocolLabWorkspace'));
 export const FleetRadarWorkspace = lazy(() => import('./FleetRadarWorkspace'));
 export const CollaborationPage = lazy(() => import('./CollaborationPage').then(module => ({ default: module.CollaborationPage })));
+export const ProjectArchive = lazy(() => import('./ProjectArchive'));
 export const FileShares = lazy(() => import('./FileShares'));
 export const PublishedFileShares = lazy(() => import('./FileShares').then(module => ({ default: module.PublishedFileShares })));

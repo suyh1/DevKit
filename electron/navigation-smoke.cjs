@@ -280,7 +280,7 @@ module.exports = async function navigationSmoke(window, output) {
   await wait(`!!document.querySelector('${topMenu}:popover-open')`);
   await click(topMenu + ' button[value=custom]');
   const defaultOrder = await js(listOrder(topMenu));
-  assert.equal(new Set(defaultOrder).size, 27);
+  assert.equal(new Set(defaultOrder).size, 28);
   assert.equal(await js(`document.querySelector('${topMenu} .shared-pinned-grid button:not(.shared-pinned-tile)')`), null);
   await focus(topMenu + ' .shared-section-action');
   await key('Enter');

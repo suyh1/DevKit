@@ -395,6 +395,23 @@ export async function createLanWorkspaces(directory, transports = { share: share
   }
   return {
     request, hostRequest, release, rdpTarget,
+    archiveHosts: () => store.list().filter(h => ['ssh','sftp','share'].includes(h.mode)).map(({id,name,mode,platform,revision}) => ({id,name,mode,platform,revision})),
+    async archivePeer(id) {
+      const host = find(id);
+      if (host?.mode !== 'share') throw new Error('目标 DevKit 档案不可用。');
+      const peer = shareTransport(host, await store.password(host));
+      return { ...peer, current: () => find(id) === host && !closed };
+    },
+    async archiveSftp(id) {
+      const host = find(id);
+      if (!['ssh','sftp'].includes(host?.mode) || !host.fingerprint) throw new Error('请先在远程主机档案中确认 SSH 指纹。');
+      const route = jumpRoute(host, find), chain = [...route, host];
+      const client = await openHost(host, {}, route);
+      if (closed || !routeCurrent(chain)) { client.destroy(); throw new Error('SSH 档案已更新。'); }
+      relayClients.set(client, chain);
+      client.once('close', () => relayClients.delete(client));
+      return { client, platform: host.platform };
+    },
     async routingSession(id) {
       const host = find(id);
       if (host?.mode !== 'ssh' || !host.fingerprint) throw new Error('请选择已确认指纹的 SSH 管理档案。');

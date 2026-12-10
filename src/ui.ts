@@ -33,6 +33,7 @@ export const workspaceModuleNav = {
   knowledge: { Icon: BookOpen, hint: '部署手册、排查与交接' },
   'project-todos': { Icon: ClipboardList, hint: '纯文本任务与标签' },
   git: { Icon: GitBranch, hint: '审阅改动、提交历史与分支' },
+  'project-archive': { Icon: FileArchive, hint: '打包主机上的代码项目' },
   'file-shares': { Icon: FolderUp, hint: '在浏览器下载本机文件' },
   transfer: { Icon: ArrowLeftRight, hint: '文件与文字互传' },
   mock: { Icon: Workflow, hint: '多场景响应与调用记录' },

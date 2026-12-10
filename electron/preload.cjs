@@ -20,6 +20,9 @@ contextBridge.exposeInMainWorld('devkitProjects', {
 contextBridge.exposeInMainWorld('devkitCollab', {
   request: (module, action, value) => ipcRenderer.invoke('devkit:collab', module, action, value),
 });
+contextBridge.exposeInMainWorld('devkitProjectArchive', {
+  request: (action, payload) => ipcRenderer.invoke('devkit:project-archive', action, payload),
+});
 contextBridge.exposeInMainWorld('devkitFileShares', {
   request: (action, payload) => ipcRenderer.invoke('devkit:file-shares', action, payload),
 });

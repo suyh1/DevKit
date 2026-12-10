@@ -1,6 +1,6 @@
 import type { HttpDraft } from './http-model';
 import WorkspacePane, {
-  HttpWorkbench, ProjectCenter, KnowledgeBase, GitWorkspace, TodoLists, NginxCenter, JarCenter, LanHosts, MonitorCenter, LogCenter, DbWorkbench, ContainersWorkspace, CronJobsWorkspace, EnvVaultWorkspace, RunbooksWorkspace, AuditReleaseWorkspace, NetDiagWorkspace, TrafficProxyWorkspace, IncidentBlackboxWorkspace, ProtocolLabWorkspace, FleetRadarWorkspace, CollaborationPage, PublishedFileShares
+  HttpWorkbench, ProjectCenter, KnowledgeBase, GitWorkspace, TodoLists, NginxCenter, JarCenter, LanHosts, MonitorCenter, LogCenter, DbWorkbench, ContainersWorkspace, CronJobsWorkspace, EnvVaultWorkspace, RunbooksWorkspace, AuditReleaseWorkspace, NetDiagWorkspace, TrafficProxyWorkspace, IncidentBlackboxWorkspace, ProtocolLabWorkspace, FleetRadarWorkspace, CollaborationPage, ProjectArchive, PublishedFileShares
 } from './WorkspacePane';
 import ConfigStorage from './ConfigStorage';
 import AboutDetails from './AboutDetails';
@@ -41,7 +41,7 @@ import { DisplayModeProvider } from './DisplayMode';
 import type { DisplayMode } from './DisplayMode';
 
 const UserGuideModal = lazy(() => import('./UserGuideModal'));
-const portalOrder = ['projects', 'git', 'env-vault', 'project-todos', 'audit-release', 'http', 'mock', 'traffic-proxy', 'protocol-lab', 'db-workbench', 'jar', 'nginx', 'containers', 'cron-jobs', 'monitor', 'logs', 'incident-blackbox', 'lan-hosts', 'fleet-radar', 'net-diag', 'relay', 'dev-docs', 'knowledge', 'runbooks', 'transfer', 'file-shares', 'whiteboard'] as const satisfies readonly Page[];
+const portalOrder = ['projects', 'git', 'env-vault', 'project-todos', 'audit-release', 'http', 'mock', 'traffic-proxy', 'protocol-lab', 'db-workbench', 'jar', 'nginx', 'containers', 'cron-jobs', 'monitor', 'logs', 'incident-blackbox', 'lan-hosts', 'fleet-radar', 'net-diag', 'relay', 'dev-docs', 'knowledge', 'runbooks', 'transfer', 'project-archive', 'file-shares', 'whiteboard'] as const satisfies readonly Page[];
 const modules = portalOrder.map(id => workspaceModules.find(item => item.id === id)!);
 type Page = keyof SharingServices;
 type Theme = "system" | "light" | "dark";
@@ -510,9 +510,11 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     : [
         page === 'git' ? '按仓库授权' : ('edit' in active && active.edit)
           ? "可编辑"
-          : { 'dev-docs': '开发文档只读', knowledge: '文档只读', projects: "项目只读", 'project-todos': '清单只读', 'file-shares': '可下载', transfer: '可复制和下载', mock: '可查看接口', relay: '可查看转发规则', whiteboard: '可查看和导出', nginx: "配置只读", http: "接口定义只读", jar: '实例设置只读', monitor: '监控只读', logs: '日志只读', 'lan-hosts': '主机清单只读', 'db-workbench': '连接档案只读', containers: '容器与编排只读', 'cron-jobs': '定时任务只读', 'env-vault': '环境配置只读', runbooks: '脚本模板只读', 'audit-release': '发布与审计只读', 'net-diag': '网络诊断只读', 'traffic-proxy': '抓包记录只读', 'incident-blackbox': '故障快照只读', 'protocol-lab': '报文流只读', 'fleet-radar': '漂移矩阵只读' }[
+          : { 'dev-docs': '开发文档只读', knowledge: '文档只读', projects: "项目只读", 'project-todos': '清单只读', 'project-archive': '可查看打包任务', 'file-shares': '可下载', transfer: '可复制和下载', mock: '可查看接口', relay: '可查看转发规则', whiteboard: '可查看和导出', nginx: "配置只读", http: "接口定义只读", jar: '实例设置只读', monitor: '监控只读', logs: '日志只读', 'lan-hosts': '主机清单只读', 'db-workbench': '连接档案只读', containers: '容器与编排只读', 'cron-jobs': '定时任务只读', 'env-vault': '环境配置只读', runbooks: '脚本模板只读', 'audit-release': '发布与审计只读', 'net-diag': '网络诊断只读', 'traffic-proxy': '抓包记录只读', 'incident-blackbox': '故障快照只读', 'protocol-lab': '报文流只读', 'fleet-radar': '漂移矩阵只读' }[
               page
             ],
+        page === 'project-archive' && services['project-archive'].create ? '可创建打包' : '',
+        page === 'project-archive' && services['project-archive'].download ? '可下载成品' : '',
         page === "relay" && services.relay.control ? "可检测和启停转发" : "",
         page === "nginx" && services.nginx.control ? "可管理运行" : "",
         page === 'jar' && services.jar.control ? (services.logs.enabled && services.logs.jar ? '可管理运行与控制台输入' : '可管理运行') : '',
@@ -677,6 +679,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
                 mock: '从共享主机查看模拟接口、调用地址和近期记录。',
                 relay: '检测和转发由安装 DevKit 的设备执行。',
                 whiteboard: '从共享主机查看白板、截图和全部标注。',
+                'project-archive': '按已保存规则筛选项目并打包。',
                 'file-shares': '从共享主机下载已发布的文件。',
                 'lan-hosts': '连接由共享主机发起，目标地址见各连接。',
                 logs: '只读追踪来源，导出能力由主机授权。',
@@ -729,6 +732,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
             {services.git.enabled && <WorkspacePane id="panel-git" className="portal-page" hidden={page !== 'git'}><GitWorkspace active={page === 'git'} portal edit={services.git.edit} sync={services.git.sync} /></WorkspacePane>}
             {services['project-todos'].enabled && <WorkspacePane id="panel-project-todos" className="portal-page" hidden={page !== 'project-todos'}><TodoLists portal active={page === 'project-todos'} canEdit={services['project-todos'].edit} /></WorkspacePane>}
             {(['transfer', 'mock', 'whiteboard', 'relay'] as const).map(id => services[id]?.enabled && <WorkspacePane id={'panel-' + id} key={id} className="portal-page" hidden={page !== id}><CollaborationPage module={id} active={page === id} edit={services[id].edit} onPrepareHttp={setHttpInitial} portalActions={collaborationActions} /></WorkspacePane>)}
+            {services['project-archive'].enabled && <WorkspacePane id="panel-project-archive" className="portal-page" hidden={page !== 'project-archive'}><ProjectArchive active={page === 'project-archive'} access={services['project-archive']} /></WorkspacePane>}
             {services['file-shares'].enabled && <WorkspacePane id="panel-file-shares" className="portal-page" hidden={page !== 'file-shares'}><PublishedFileShares active={page === 'file-shares'} /></WorkspacePane>}
             {services.nginx.enabled && (
               <WorkspacePane id="panel-nginx"

@@ -1,6 +1,6 @@
 import type { HttpDraft } from './http-model';
 import WorkspacePane, {
-  HttpWorkbench, ProjectCenter, KnowledgeBase, GitWorkspace, TodoLists, NginxCenter, JarCenter, LanHosts, MonitorCenter, LogCenter, DbWorkbench, ContainersWorkspace, CronJobsWorkspace, EnvVaultWorkspace, RunbooksWorkspace, AuditReleaseWorkspace, NetDiagWorkspace, TrafficProxyWorkspace, IncidentBlackboxWorkspace, ProtocolLabWorkspace, FleetRadarWorkspace, CollaborationPage, FileShares
+  HttpWorkbench, ProjectCenter, KnowledgeBase, GitWorkspace, TodoLists, NginxCenter, JarCenter, LanHosts, MonitorCenter, LogCenter, DbWorkbench, ContainersWorkspace, CronJobsWorkspace, EnvVaultWorkspace, RunbooksWorkspace, AuditReleaseWorkspace, NetDiagWorkspace, TrafficProxyWorkspace, IncidentBlackboxWorkspace, ProtocolLabWorkspace, FleetRadarWorkspace, CollaborationPage, ProjectArchive, FileShares
 } from './WorkspacePane';
 import WorkspaceTabs, { sharedTab, useSharedTabs, type WorkspaceTab } from './WorkspaceTabs';
 import ActionPopover from './ActionPopover';
@@ -59,6 +59,7 @@ export default function App() {
   return <DisplayModeProvider mode={preferences.displayMode}><ConfirmationProvider><SharingProvider><Workbench preferences={preferences} setPreferences={setPreferences} /></SharingProvider></ConfirmationProvider></DisplayModeProvider>;
 }
 function Workbench({ preferences, setPreferences }: { preferences: Preferences; setPreferences: React.Dispatch<React.SetStateAction<Preferences>> }) {
+  const [archiveSeed, setArchiveSeed] = useState<{path:string}>();
   const [gitSeed, setGitSeed] = useState<import('./git-api').GitSeed>();
   const [hostDraft, setHostDraft] = useState<Partial<import('./lan-api').HostDraft>>();
   const [serviceSeed, setServiceSeed] = useState<ServiceDraft>();
@@ -334,6 +335,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
         <WorkspacePane id="panel-knowledge" data-motion-page hidden={page !== 'knowledge'} className="workspace"><KnowledgeBase active={page === 'knowledge'} /></WorkspacePane>
         <WorkspacePane id="panel-project-todos" data-motion-page hidden={page !== 'project-todos'} className="workspace"><TodoLists active={page === 'project-todos'} onOpenTool={id => openTool(id)} /></WorkspacePane>
         {(['transfer', 'mock', 'whiteboard', 'relay'] as const).map(id => <WorkspacePane id={'panel-' + id} key={id} data-motion-page hidden={page !== id} className="workspace"><CollaborationPage module={id} active={page === id} edit onPrepareHttp={setHttpInitial} /></WorkspacePane>)}
+        <WorkspacePane id="panel-project-archive" data-motion-page hidden={page !== 'project-archive'} className="workspace"><ProjectArchive active={page === 'project-archive'} seed={archiveSeed} /></WorkspacePane>
         <WorkspacePane id="panel-file-shares" data-motion-page hidden={page !== 'file-shares'} className="workspace"><FileShares active={page === 'file-shares'} /></WorkspacePane>
         <WorkspacePane id="panel-nginx" data-motion-page hidden={page !== 'nginx'} className="workspace nginx-workspace"><NginxCenter active={page === 'nginx'} /></WorkspacePane>
         <WorkspacePane id="panel-jar" data-motion-page hidden={page !== 'jar'} className="workspace"><JarCenter active={page === 'jar'} seed={serviceSeed} consumeSeed={() => setServiceSeed(undefined)} /></WorkspacePane>
@@ -351,7 +353,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
         <WorkspacePane id="panel-protocol-lab" data-motion-page hidden={page !== 'protocol-lab'} className="workspace"><ProtocolLabWorkspace active={page === 'protocol-lab'} /></WorkspacePane>
         <WorkspacePane id="panel-fleet-radar" data-motion-page hidden={page !== 'fleet-radar'} className="workspace"><FleetRadarWorkspace active={page === 'fleet-radar'} /></WorkspacePane>
         <div data-motion-page inert={!['home', 'favorites', 'recent'].includes(page)} hidden={!['home', 'favorites', 'recent'].includes(page)} className="workspace overview-workspace"><Overview onDetect={(match, file) => {
-          if (match.kind === 'workspace') { setServiceSeed(match.service); setHostDraft(match.hostDraft); if (match.gitMode) setGitSeed(match.gitSeed??{ mode: match.gitMode }); if (match.resourceId) openWorkspaceLink(match.id, match.resourceId); else navigate(match.id); }
+          if (match.kind === 'workspace') { if (match.archivePath) setArchiveSeed({path:match.archivePath}); setServiceSeed(match.service); setHostDraft(match.hostDraft); if (match.gitMode) setGitSeed(match.gitSeed??{ mode: match.gitMode }); if (match.resourceId) openWorkspaceLink(match.id, match.resourceId); else navigate(match.id); }
           else openTool(match.id, true, match.input, match.options, match.input !== undefined ? file : undefined);
         }} key={overviewMode} mode={overviewMode} homeVisit={homeVisit} onBrowse={() => navigate('home', false, 'library')} onChoose={(id, fresh, trigger) => {
           const openedId = openTool(id, fresh);

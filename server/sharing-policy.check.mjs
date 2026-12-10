@@ -222,6 +222,7 @@ test("fresh defaults, migration and environment overrides never grant hidden ser
     'dev-docs': { enabled: false, edit: false },
     'project-todos': { enabled: false, edit: false },
     git: { enabled: false, edit: false, sync: false },
+    'project-archive': {enabled:false,create:false,download:false},
     'file-shares': { enabled: false },
     transfer: { enabled: false, edit: false },
     mock: { enabled: false, edit: false },

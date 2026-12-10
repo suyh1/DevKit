@@ -4,6 +4,7 @@ export type SharingServices = {
   knowledge: { enabled: boolean; edit: boolean };
   'dev-docs': { enabled: boolean; edit: boolean };
   'project-todos': { enabled: boolean; edit: boolean };
+  'project-archive': { enabled: boolean; create: boolean; download: boolean };
   'file-shares': { enabled: boolean };
   transfer: { enabled: boolean; edit: boolean };
   mock: { enabled: boolean; edit: boolean };

@@ -51,7 +51,8 @@ module.exports = async function workspacePages(window, output) {
     await js('document.querySelector(".shared-sidebar-trigger").click()');
     await paint();
     const names = await js('[...document.querySelectorAll("#shared-sidebar-panel .category-tool[title]")].map(b => b.title)');
-    assert.equal(new Set(names).size, 23);
+    assert.ok(names.includes('代码项目打包'));
+    assert.equal(new Set(names).size, 28);
     await js('document.querySelector(".shared-sidebar-trigger").click()');
     async function checkDirectory(name, width, total) {
       const selector = active + ' .ops-split aside .ops-list-item';

@@ -11,7 +11,7 @@ export type ServiceDraft = { kind: 'jar' | 'npm' | 'program' | 'script'; jar?: s
 
 export type Suggestion =
   | { kind: 'tool'; id: ToolId; name: string; reason: string; input?: string; options?: Options }
-  | { kind: 'workspace'; id: WorkspaceModuleId; name: string; reason: string; service?: ServiceDraft; hostDraft?: Partial<import('./lan-api').HostDraft>; resourceId?: string; gitMode?: import('./git-api').GitMode;gitSeed?:import('./git-api').GitSeed; options?: never };
+  | { kind: 'workspace'; id: WorkspaceModuleId; name: string; reason: string; service?: ServiceDraft; hostDraft?: Partial<import('./lan-api').HostDraft>; resourceId?: string; archivePath?: string; gitMode?: import('./git-api').GitMode;gitSeed?:import('./git-api').GitSeed; options?: never };
 export const DETECTION_LIMIT = 200_000;
 
 const toolNames = new Map(tools.map(t => [t.id, t.name]));
@@ -407,6 +407,8 @@ export function detectTools(input: string): Suggestion[] {
     open: (id, reason) => add({ kind: 'tool', id, name: toolNames.get(id)!, reason }),
     workspace: (id, reason, service, resourceId) => add({ kind: 'workspace', id, name: workspaceNames.get(id)!, reason, ...(service && { service }), ...(resourceId && { resourceId }), ...(id === 'lan-hosts' && /^[\d.]+$/.test(text) && { hostDraft: { mode: 'ssh', address: text, port: 22 } }) }),
   };
+  const archive = /^(?:打包代码项目|项目打包|打包项目)\s+((?:\/|[a-z]:[\\/]|\\\\)[^\r\n]+)$/i.exec(text);
+  if (archive) add({kind:'workspace', id:'project-archive', name:'代码项目打包', reason:'带入项目目录', archivePath:archive[1]});
   if (text.length <= 100) {
     const key = text.toLowerCase();
     for (const t of tools) {

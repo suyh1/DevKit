@@ -27,6 +27,7 @@ let lan, lanError = '';
 let collab, collabError = '', transferLinks, transferLinksError = '';
 let knowledge, knowledgeError = '', developmentDocs, developmentDocsError = '';
 let gitWorkspace, gitError = '';
+let projectArchive, archiveError = '';
 let fileShares, fileSharesError = '', projectTodos, projectTodosError = '';
 let monitorManager, monitorError = '';
 let logCenter;
@@ -213,6 +214,8 @@ app.whenReady().then(async () => {
     catch (error) { lanError = error.message; }
     try { gitWorkspace = await (await import('./server/git-workspace.mjs')).createGitWorkspace(projectStorage.directory); }
     catch (error) { gitError = error.message; }
+    try { projectArchive = await (await import('./server/project-archive.mjs')).createProjectArchive(projectStorage.directory, lan); }
+    catch (error) { archiveError = error.message; }
     try { fileShares = await (await import('./server/file-shares.mjs')).createFileShares(projectStorage.directory); }
     catch (error) { fileSharesError = error.message; }
     try { knowledge = await (await import('./server/knowledge-base.mjs')).createKnowledgeBase(projectStorage.directory); }
@@ -245,7 +248,7 @@ app.whenReady().then(async () => {
     catch (error) { protocolLabError = error.message; }
     try { fleetRadar = await (await import('./server/fleet-radar.mjs')).createFleetRadar(projectStorage.directory, { lan: () => lan }); }
     catch (error) { fleetRadarError = error.message; }
-    projectHost = await createProjectHost(projectStore, path.join(__dirname, 'dist'), { git: () => gitWorkspace, nginx: () => nginxManager, library: () => apiWorkspace, jar: () => jarManager, monitor: () => monitorManager, logs: () => logCenter, lan: () => lan, fileShares: () => fileShares, projectTodos: () => projectTodos, knowledge: () => knowledge, 'dev-docs': () => developmentDocs, collab: () => collab, transferLinks: () => transferLinks, dbWorkbench: () => dbWorkbench, containers: () => containersManager, cronJobs: () => cronManager, opsHub: () => opsHub, trafficProxy: () => trafficProxy, incidentBlackbox: () => incidentBlackbox, protocolLab: () => protocolLab, fleetRadar: () => fleetRadar });
+    projectHost = await createProjectHost(projectStore, path.join(__dirname, 'dist'), { git: () => gitWorkspace, nginx: () => nginxManager, library: () => apiWorkspace, jar: () => jarManager, monitor: () => monitorManager, logs: () => logCenter, lan: () => lan, projectArchive: () => projectArchive, fileShares: () => fileShares, projectTodos: () => projectTodos, knowledge: () => knowledge, 'dev-docs': () => developmentDocs, collab: () => collab, transferLinks: () => transferLinks, dbWorkbench: () => dbWorkbench, containers: () => containersManager, cronJobs: () => cronManager, opsHub: () => opsHub, trafficProxy: () => trafficProxy, incidentBlackbox: () => incidentBlackbox, protocolLab: () => protocolLab, fleetRadar: () => fleetRadar });
     const sharing = await projectStore.settings();
     if (sharing.autoStart) {
       try { await projectHost.start(sharing); }
@@ -429,6 +432,25 @@ app.whenReady().then(async () => {
       }
       return { data: await gitWorkspace.request(action, value) };
     } catch (error) { return { error: error.message, status: error.status }; }
+  });
+  ipcMain.handle('devkit:project-archive', async (event, action, value) => {
+    if (!trustedDesktop(event)) throw new Error('拒绝未知页面的打包请求。');
+    try {
+      if (!projectArchive) throw new Error(archiveError || '打包服务尚未就绪。');
+      if (action === 'choose-directory') {
+        const selection = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
+        return { data: selection.filePaths[0] || '' };
+      }
+      if (action === 'download') {
+        const file = await projectArchive.download(value);
+        try {
+          const result = await dialog.showSaveDialog(window, {defaultPath:file.name});
+          if (!result.canceled) await (await import('./server/atomic-file.mjs')).atomicFile(result.filePath,file.stream);
+          return {data:!result.canceled};
+        } finally {file.stream.destroy();}
+      }
+      return {data:await projectArchive.request(action,value)};
+    } catch (error) { return {error:error.message}; }
   });
   ipcMain.handle('devkit:file-shares', async (event, action, value) => {
     if (!trustedDesktop(event)) throw new Error('拒绝未知页面的文件共享请求。');
@@ -664,7 +686,7 @@ app.on('before-quit', event => {
     }
     for (const manager of [transferLinks, collab, dbWorkbench, containersManager, cronManager, opsHub,
       trafficProxy, incidentBlackbox, protocolLab, fleetRadar,
-      fileShares, projectTodos, knowledge, developmentDocs, lan, monitorManager, projectStore, nginxManager, jarManager, apiWorkspace]) {
+      projectArchive, fileShares, projectTodos, knowledge, developmentDocs, lan, monitorManager, projectStore, nginxManager, jarManager, apiWorkspace]) {
       try { await manager?.close(); }
       catch (error) { console.error('关闭工作区时发生错误', error); }
     }

@@ -1,0 +1,29 @@
+name: Project archive on four platforms
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'server/archive-*.mjs'
+      - 'server/project-archive*.mjs'
+      - 'src/ProjectArchive.tsx'
+      - '.github/workflows/project-archive.yml'
+permissions:
+  contents: read
+jobs:
+  archive:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-22.04, ubuntu-22.04-arm, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit
+      - run: npm run test:archive
+      - run: node --test --test-name-pattern="shared host editing and SSH/SFTP" server/lan-workspaces.check.mjs

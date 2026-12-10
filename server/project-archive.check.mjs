@@ -1,0 +1,228 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdtemp, mkdir, writeFile, readFile, rm, realpath } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
+import { gunzipSync } from 'node:zlib';
+import { createServer } from 'node:net';
+import { createProjectHost } from './project-host.mjs';
+import { createProjectStore } from './project-store.mjs';
+import { createLanWorkspaces } from './lan-workspaces.mjs';
+import { emptySharingServices } from '../shared/sharing.mjs';
+import { buffer } from 'node:stream/consumers';
+import { ZipReader, Uint8ArrayReader, Uint8ArrayWriter } from '@zip.js/zip.js';
+import { unpackTar } from 'modern-tar';
+import { createProjectArchive } from './project-archive.mjs';
+import { remoteDirectory } from './archive-source.mjs';
+
+const projects = ['comm', 'logistics', 'politics', 'template', 'testing', 'water'];
+async function fixture(t) {
+  const tmp = await realpath(await mkdtemp(path.join(os.tmpdir(), 'devkit-archive-')));
+  const cfg = path.join(tmp, 'configs'),
+    code = path.join(tmp, 'code'),
+    output = path.join(tmp, 'result');
+  await mkdir(cfg);
+  await mkdir(output);
+  for (const p of projects) {
+    for (const sub of ['node_modules', 'example/node_modules', '.git', 'src', 'empty'])
+      await mkdir(path.join(code, p, sub), { recursive: true });
+    for (const file of [
+      'node_modules/a',
+      'example/node_modules/b',
+      '.git/config',
+      '.env.production',
+      '.env.example',
+      'src/中文 文件.js',
+      'package.json',
+    ])
+      await writeFile(path.join(code, p, file), p);
+  }
+  const manager = await createProjectArchive(cfg);
+  t.after(async () => {
+    await manager.close();
+    await rm(tmp, { recursive: true, force: true });
+  });
+  const root = await manager.request('add-root', { path: code, output, excludes: ['keys'] });
+  const rule = {
+    rootId: root.id,
+    projects,
+    mode: 'children',
+    format: 'zip',
+    excludes: [{ name: 'node_modules', scope: 'first' }],
+  };
+  return { manager, rule, code, output, cfg };
+}
+async function finish(manager, rule, ctx) {
+  const { id } = await manager.request('start', { requestId: randomUUID(), ...rule }, ctx);
+  for (let i = 0; i < 1000; i++) {
+    const job = await manager.request('status', { id }, ctx);
+    if (job.finished) {
+      assert.equal(job.status, '完成', job.error);
+      return job;
+    }
+    await delay(10);
+  }
+  assert.fail('任务未结束');
+}
+async function product(manager, job, p, ctx) {
+  return buffer((await manager.download({ id: job.id, name: p.name }, ctx)).stream);
+}
+
+test('六项目两种排除深度、合包或分包、持久规则及成品', async (t) => {
+  const { manager, rule, output, cfg } = await fixture(t);
+  await manager.request('save-preset', { ...rule, name: '前端六项目', password: 'never-save-me' });
+  const job = await finish(manager, { ...rule, saveOutput: true });
+  assert.equal(job.products.length, 1);
+  assert.ok(job.saved.startsWith(output + path.sep));
+  const reader = new ZipReader(new Uint8ArrayReader(await product(manager, job, job.products[0])));
+  const entries = await reader.getEntries();
+  for (const p of projects) {
+    const names = entries.map((e) => e.filename);
+    assert.ok(names.includes(p + '/example/node_modules/b'));
+    assert.ok(!names.includes(p + '/node_modules/a'));
+    assert.ok(!names.includes(p + '/.env.production'));
+    assert.ok(names.includes(p + '/.env.example'));
+    assert.ok(names.includes(p + '/empty/'));
+    assert.equal(
+      Buffer.from(
+        await entries.find((e) => e.filename === p + '/src/中文 文件.js').getData(new Uint8ArrayWriter()),
+      ).toString(),
+      p,
+    );
+  }
+  await reader.close();
+  const recursive = {
+    ...rule,
+    excludes: [{ name: 'node_modules', scope: 'any' }],
+    format: 'tar.gz',
+    separate: true,
+  };
+  const six = await finish(manager, recursive);
+  assert.equal(six.products.length, 6);
+  for (const p of six.products) {
+    const tar = await unpackTar(gunzipSync(await product(manager, six, p)));
+    const names = tar.map((e) => e.header.name);
+    assert.ok(names.every((n) => !n.includes('node_modules')));
+    assert.equal(new Set(names.map((n) => n.split('/')[0])).size, 1);
+    assert.ok(names.some((n) => n.endsWith('/package.json')));
+  }
+  await manager.close();
+  const again = await createProjectArchive(cfg);
+  try {
+    const state = await again.request('get');
+    assert.equal(state.presets[0].name, '前端六项目');
+    assert.equal(state.presets[0].rule.excludes[0].scope, 'first');
+    assert.equal(state.jobs.length, 2);
+    assert.ok(
+      !(await readFile(path.join(cfg, 'sharing', 'project-archive.json'), 'utf8')).includes('never-save-me'),
+    );
+    assert.equal((await finish(again, state.presets[0].rule)).products.length, 1);
+  } finally {
+    await again.close();
+  }
+});
+
+test('AES ZIP 分卷可解密，内容一致，错误口令失败', async (t) => {
+  const { manager, rule, code } = await fixture(t);
+  const payload = randomBytes(2 * 1024 ** 2 + 512);
+  await writeFile(path.join(code, 'comm', 'large.bin'), payload);
+  const job = await finish(manager, {
+    ...rule,
+    mode: 'current',
+    folder: ['comm'],
+    encrypt: true,
+    password: 'sample-pass',
+    splitMiB: 1,
+  });
+  assert.equal(job.products.length, 3);
+  assert.match(job.products[0].name, /\.z01$/);
+  assert.match(job.products.at(-1).name, /\.zip$/);
+  const readers = await Promise.all(
+    job.products.map(async (p) => new Uint8ArrayReader(await product(manager, job, p))),
+  );
+  const archive = new ZipReader(readers);
+  const file = (await archive.getEntries()).find((e) => e.filename === 'comm/large.bin');
+  assert.equal(file.encrypted, true);
+  await assert.rejects(() => file.getData(new Uint8ArrayWriter(), { password: 'incorrect' }));
+  assert.deepEqual(Buffer.from(await file.getData(new Uint8ArrayWriter(), { password: 'sample-pass' })), payload);
+  await archive.close();
+});
+
+test('访客权限、路径边界、重复提交和主机路径', async (t) => {
+  const { manager, rule } = await fixture(t);
+  const ctx = { owner: 'visitor:A', named: true, create: true, download: true };
+  await assert.rejects(manager.request('add-root', { path: '/' }, ctx), /权限/);
+  await assert.rejects(manager.request('preview', { ...rule, folder: ['..'] }, ctx));
+  await assert.rejects(manager.request('preview', { ...rule, folder: ['keys'] }, ctx));
+  await assert.rejects(manager.request('start', rule, { ...ctx, create: false }), /权限/);
+  const requestId = randomUUID(),
+    j = await finish(manager, { ...rule, requestId }, ctx);
+  assert.equal((await manager.request('start', { ...rule, requestId }, ctx)).id, j.id);
+  await assert.rejects(
+    manager.download({ id: j.id, name: j.products[0].name }, { ...ctx, owner: 'visitor:B' }),
+    /权限/,
+  );
+  await assert.rejects(
+    manager.download({ id: j.id, name: j.products[0].name }, { ...ctx, download: false }),
+    /权限/,
+  );
+  assert.equal(remoteDirectory('C:\\Work Files\\code', 'win32'), '/C:/Work Files/code');
+  assert.equal(remoteDirectory('/Users/开发/code', 'darwin'), '/Users/开发/code');
+  await manager.request('remove-root', { id: rule.rootId });
+  await assert.rejects(manager.download({ id: j.id, name: j.products[0].name }, ctx), /权限/);
+});
+
+test('DevKit 间使用目标机本地目录和会话，原地生成后经中心下载', async (t) => {
+  const { manager: target, cfg, rule } = await fixture(t);
+  const parent = path.dirname(cfg),
+    a = path.join(parent, 'controller');
+  await mkdir(a);
+  const store = await createProjectStore(path.join(parent, 'settings'));
+  await mkdir(path.join(parent, '.vite'));
+  await writeFile(path.join(parent, 'portal.html'), 'fixture');
+  await writeFile(
+    path.join(parent, '.vite', 'manifest.json'),
+    JSON.stringify({ 'portal.html': { file: 'portal.html' } }),
+  );
+  const server = await createProjectHost(store, parent, { projectArchive: () => target });
+  const socket = createServer();
+  await new Promise((resolve) => socket.listen(0, '127.0.0.1', resolve));
+  const port = socket.address().port;
+  await new Promise((resolve) => socket.close(resolve));
+  const services = emptySharingServices();
+  services['project-archive'] = { enabled: true, create: true, download: true };
+  const password = 'peer-fixture-pass';
+  await server.start({ host: '127.0.0.1', port, services, password });
+  const lan = await createLanWorkspaces(a),
+    center = await createProjectArchive(a, lan);
+  try {
+    const [host] = await lan.hostRequest('save', {
+      name: 'target',
+      mode: 'share',
+      address: 'http://127.0.0.1:' + port,
+      password,
+    });
+    const r = await center.request('add-root', { hostId: host.id, path: rule.rootId, label: '前端项目' });
+    await assert.rejects(
+      center.request(
+        'preview',
+        { ...rule, rootId: r.id },
+        { owner: 'visitor:test', create: true, localOnly: true },
+      ),
+    );
+    const preview = await center.request('preview', { ...rule, rootId: r.id });
+    assert.equal(preview.files, 24);
+    const job = await finish(center, { ...rule, rootId: r.id });
+    const zip = new ZipReader(new Uint8ArrayReader(await product(center, job, job.products[0])));
+    assert.ok((await zip.getEntries()).some((e) => e.filename === 'water/package.json'));
+    await zip.close();
+    assert.equal((await target.request('get')).jobs.length, 1);
+  } finally {
+    await center.close();
+    lan.close();
+    await server.stop();
+    await store.close();
+  }
+});

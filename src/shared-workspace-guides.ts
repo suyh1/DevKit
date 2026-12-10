@@ -1183,6 +1183,17 @@ export const sharedWorkspaceGuides: Record<WorkspaceModuleId, SharedWorkspaceGui
     keywords: ['快传', '文件传输', '手机传文件', '断点续传', '短链接'],
   },
 
+  'project-archive': {
+    id:'project-archive', tagline:'按项目和排除范围生成归档',
+    summary:'选择共享主机或远程主机上的代码项目，预览排除项并合并打包或为每个项目生成独立压缩包。',
+    scenarios:['将六个前端项目合成一个归档，递归排除依赖。','只排除各项目根层的构建产物，并保存为可重复执行的规则。'],
+    prerequisites:['管理员先登记来源根目录；SSH/SFTP 档案需要已确认的主机指纹。'],
+    steps:[{title:'选择来源',detail:'选择主机根目录与项目。'},{title:'配置规则',detail:'为各排除名称选择第一层或任意深度。'},{title:'生成归档',detail:'预览后执行，可逐个下载成品或分卷。'}],
+    playbooks:[{title:'复用六项目规则',summary:'在规则中保存选择、排除深度和格式。',steps:['勾选六个项目并保存命名规则。','下次点运行；加密任务需输入本次密码。']}],
+    permissions:[{key:'create',detail:'创建打包、预览和管理自己的规则。'},{key:'download',detail:'下载所属任务的成品。'}],
+    storage:'规则随主机配置保存，临时成品保留 24 小时。', tips:['分卷 ZIP 须收齐所有卷并从 .zip 打开。'],
+    related:['file-shares','lan-hosts'],keywords:['源码','分卷','加密 ZIP'],
+  },
   'file-shares': {
     id: 'file-shares',
     tagline: '将本机指定目录或文件发布为只读网页下载站，支持文件名筛选与文件夹打包 ZIP',

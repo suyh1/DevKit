@@ -31,6 +31,8 @@ const serviceCatalog = [
       { key: "probe", label: "检测项目入口", detail: "允许由主机探测项目地址的可达性" },
     ],
   },
+  { id: 'project-archive', name: '代码项目打包', description: '在授权目录内打包源码和下载成品',
+    permissions: [{key:'create',label:'创建打包',detail:'浏览项目、保存规则和执行打包。'}, {key:'download',label:'下载成品',detail:'下载所属任务生成的归档或分卷。'}] },
   {
     id: 'file-shares',
     name: '本机文件共享管理',
@@ -257,7 +259,7 @@ const serviceCatalog = [
 type ServiceId = typeof serviceCatalog[number]['id'];
 
 const collaborationPresetIds = new Set<ServiceId>([
-  'projects', 'file-shares', 'git', 'transfer', 'mock', 'dev-docs', 'knowledge', 'whiteboard', 'project-todos', 'http', 'env-vault', 'runbooks', 'audit-release',
+  'projects', 'file-shares', 'project-archive', 'git', 'transfer', 'mock', 'dev-docs', 'knowledge', 'whiteboard', 'project-todos', 'http', 'env-vault', 'runbooks', 'audit-release',
 ]);
 const safeEditKeys = new Set(['edit', 'probe', 'send', 'jar', 'nginx', 'export', 'diagnose', 'query']);
 

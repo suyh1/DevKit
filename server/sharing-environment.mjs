@@ -14,6 +14,7 @@ export function sharingFromEnvironment(env, saved = {}) {
     'dev-docs': { enabled: 'DEVKIT_SHARE_DEV_DOCS', edit: 'DEVKIT_DEV_DOCS_EDIT' },
     knowledge: { enabled: 'DEVKIT_SHARE_KNOWLEDGE', edit: 'DEVKIT_KNOWLEDGE_EDIT' },
     'project-todos': { enabled: 'DEVKIT_SHARE_PROJECT_TODOS', edit: 'DEVKIT_PROJECT_TODOS_EDIT' },
+    'project-archive': { enabled: 'DEVKIT_SHARE_PROJECT_ARCHIVE', create: 'DEVKIT_ARCHIVE_CREATE', download: 'DEVKIT_ARCHIVE_DOWNLOAD' },
     'file-shares': { enabled: 'DEVKIT_SHARE_FILE_SHARES' },
     transfer: { enabled: 'DEVKIT_SHARE_TRANSFER', edit: 'DEVKIT_TRANSFER_EDIT' },
     mock: { enabled: 'DEVKIT_SHARE_MOCK', edit: 'DEVKIT_MOCK_EDIT' },

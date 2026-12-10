@@ -30,6 +30,7 @@ export async function configArchive(directory, signal) {
     directories.push(path.posix.join('configs', relative));
     for (const entry of await readdir(folder, { withFileTypes: true })) {
       if (!entry.isDirectory() && !entry.isFile()) continue;
+      if (relative === 'sharing' && entry.name === 'archive-products') continue;
       if (entry.name === '.lock' && lockDirectories.has(relative)) continue;
       if (/^\.devkit-[a-f0-9-]{36}\.tmp$/.test(entry.name)) continue;
       if (entry.name.includes('\\')) throw new Error('文件名包含反斜线，无法安全打包：' + entry.name);

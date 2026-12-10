@@ -345,6 +345,7 @@ function sftpFixture(stream, folder, onWrite) {
   };
   const status = (id, action) => action.then(() => stream.status(id, STATUS_CODE.OK), error => stream.status(id, error.code === 'ENOENT' ? STATUS_CODE.NO_SUCH_FILE : STATUS_CODE.FAILURE));
   stream.on('STAT', (id, file) => void stat(target(file)).then(info => stream.attrs(id, { mode: info.mode, size: info.size }), () => stream.status(id, STATUS_CODE.NO_SUCH_FILE)));
+  stream.on('FSTAT', (id, token) => void handles.get(token.toString()).stat().then(info => stream.attrs(id,{mode:info.mode,size:info.size}), () => stream.status(id, STATUS_CODE.FAILURE)));
   stream.on('LSTAT', (id, file) => void lstat(target(file)).then(info => stream.attrs(id, { mode: info.mode, size: info.size }), () => stream.status(id, STATUS_CODE.NO_SUCH_FILE)));
   stream.on('REALPATH', (id, file) => stream.name(id, [{ filename: file === '.' ? '/files' : file }]));
   stream.on('OPENDIR', (id, directory) => {
@@ -377,7 +378,7 @@ function sftpFixture(stream, folder, onWrite) {
   stream.on('CLOSE', (id, token) => { const handle = handles.get(token.toString()); handles.delete(token.toString()); void status(id, handle.close?.() || Promise.resolve()); });
 }
 
-test('shared host editing and SSH/SFTP use write-only credentials and private sessions', { timeout: 30000 }, async t => {
+test('shared host editing and SSH/SFTP use write-only credentials and private sessions', { timeout: 60000 }, async t => {
   const directory = await mkdtemp(path.join(tmpdir(), 'devkit-web-ssh-'));
   const closes = [];
   t.after(async () => {
@@ -466,6 +467,26 @@ test('shared host editing and SSH/SFTP use write-only credentials and private se
   const offered = await data('test', { id: filesHost.id });
   await data('test', { id: filesHost.id, fingerprint: offered.fingerprint });
   assert.equal((await request('file-open', { id: filesHost.id }, guest)).status, 403);
+  const {createProjectArchive} = await import('./project-archive.mjs');
+  const archive = await createProjectArchive(directory,lan);
+  closes.push(() => archive.close());
+  await mkdir(path.join(directory,'files','project'));
+  await writeFile(path.join(directory,'files','project','source.js'),'export default 6;');
+  const archiveRoot = await archive.request('add-root',{hostId:filesHost.id,path:'/files',output:'/files'});
+  const opts = {rootId:archiveRoot.id,mode:'children',projects:['project'],format:'zip',excludes:[],saveOutput:true};
+  const preview = await archive.request('preview',opts);
+  assert.equal(preview.files,1);
+  const job = await archive.request('start',{...opts,requestId:randomUUID()});
+  let result;
+  for (let i=0;i<200;i++) {
+    result = await archive.request('status',{id:job.id});
+    if(result.finished) break;
+    await delay(25);
+  }
+  assert.equal(result.status,'完成',result.error);
+  assert.equal((await stat(path.join(directory,result.saved,result.products[0].name))).size,result.products[0].size);
+  await rm(path.join(directory,result.saved),{recursive:true});
+  await rm(path.join(directory,'files','project'),{recursive:true});
   const filesOnly = await data('file-open', { id: filesHost.id });
   assert.equal((await request('terminal-input', { ...filesOnly, text: 'unused' })).status, 400);
   assert.ok(Array.isArray((await data('file-list', { ...filesOnly, path: '.' })).entries));

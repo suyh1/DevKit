@@ -12,6 +12,7 @@ export const workspaceModules = [
   { id: 'dev-docs', name: '开发文档管理', description: '按文件夹收藏与编写开发文档，离线查阅 Linux 命令大全，全文检索中文说明、命令和用法示例。', category: '工作台', badge: '共享' },
   { id: 'knowledge', name: '团队知识库', description: '按目录、项目和标签组织团队知识，在独立 Markdown 写作页编辑、恢复草稿，批量引用文档与实例，搜索正文并分享章节链接。', category: '工作台', badge: '共享' },
   { id: 'project-todos', name: '待办清单', description: '像编辑文本文件一样管理待办，支持分组、标签、快捷键、归档、清单导入导出及局域网共享。', category: '工作台', badge: '共享' },
+  { id: 'project-archive', name: '代码项目打包', description: '选择主机上的项目，按规则过滤文件，合并或分别打包为 ZIP 和 tar.gz。', category: '工作台', badge: '共享' },
   { id: 'file-shares', name: '本机文件共享管理', description: '通过共享清单和详情查看状态、端口和文件范围，管理多项只读共享并在网页下载文件或文件夹 ZIP。', category: '工作台', badge: '共享' },
   { id: 'transfer', name: '局域网快传', description: '电脑与手机之间、两台电脑之间均可传送文件。默认凭密码在线直传，需要离线取件或发送文字、链接时可选支持断点续传的主机暂存。支持通过局域网 IP 和端口直接打开快传页。', category: '工作台', badge: '共享' },
   { id: 'mock', name: '接口模拟服务', description: '按 Schema 或模板生成局域网 HTTP 响应，按请求字段切换场景，查看命中原因并重放请求。项目基础地址支持共享数据集的增删改查。', category: '工作台', badge: '共享' },
@@ -37,7 +38,7 @@ export const sharedModuleGroups = [
   { id: 'dev', name: '项目与研发', description: '项目入口、代码仓库、配置密钥与发布追踪', ids: ['projects', 'git', 'env-vault', 'project-todos', 'audit-release'] as const },
   { id: 'api-data', name: '接口与数据', description: 'API 调试、接口模拟、流量代理、实时协议与数据库查询', ids: ['http', 'mock', 'traffic-proxy', 'protocol-lab', 'db-workbench'] as const },
   { id: 'ops', name: '运维与基础设施', description: '应用服务、容器、定时调度、监控日志、故障快照与主机网络', ids: ['jar', 'nginx', 'containers', 'cron-jobs', 'monitor', 'logs', 'incident-blackbox', 'lan-hosts', 'fleet-radar', 'net-diag', 'relay'] as const },
-  { id: 'collab', name: '协作与文档', description: '开发手册、知识库、脚本模板与局域网传输', ids: ['dev-docs', 'knowledge', 'runbooks', 'transfer', 'file-shares', 'whiteboard'] as const },
+  { id: 'collab', name: '协作与文档', description: '开发手册、知识库、脚本模板与局域网传输', ids: ['dev-docs', 'knowledge', 'runbooks', 'transfer', 'project-archive', 'file-shares', 'whiteboard'] as const },
 ] as const;
 
 export type SharedModuleGroupId = typeof sharedModuleGroups[number]['id'];

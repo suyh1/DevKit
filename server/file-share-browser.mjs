@@ -39,7 +39,7 @@ async function list(target, protectedRoot) {
   return entries.filter(entry => canList(entry) && !isInside(protectedRoot, path.join(target, entry.name)));
 }
 
-async function openSharedFile(target, protectedRoot) {
+export async function openSharedFile(target, protectedRoot) {
   const before = await inspect(target, protectedRoot);
   if (!before.isFile()) throw denied();
   const handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0))

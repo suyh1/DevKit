@@ -76,6 +76,12 @@ export function shareTransport(host, password) {
   }
   return {
     request,
+    async archiveDownload(payload, signal) {
+      const { cookie } = await login();
+      const response = await call('project-archive/download', payload, cookie, 0, AbortSignal.any([signal, lifetime.signal]));
+      if (!response.ok) throw new Error('远程成品下载失败（' + response.status + '）。');
+      return response.body;
+    },
     async capabilities(module) {
       const { services } = await login();
       if (closed) throw new Error('远程共享会话已关闭。');
