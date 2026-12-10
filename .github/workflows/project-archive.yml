@@ -6,6 +6,8 @@ on:
     paths:
       - 'server/archive-*.mjs'
       - 'server/project-archive*.mjs'
+      - 'server/config-archive.mjs'
+      - 'server/config-restore*.mjs'
       - 'src/ProjectArchive.tsx'
       - 'src/ArchiveFolderAuthorization.tsx'
       - 'src/ArchiveSourcePicker.tsx'
@@ -31,4 +33,5 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts --no-audit
       - run: npm run test:archive
+      - run: node --test server/config-restore.check.mjs
       - run: node --test --test-name-pattern="shared host editing and SSH/SFTP" server/lan-workspaces.check.mjs

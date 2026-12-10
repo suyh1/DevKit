@@ -2,7 +2,6 @@ import path from 'node:path';
 import { openAsBlob } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, readFile, readdir, rename, rm, statfs, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { BlobReader, ZipReader } from '@zip.js/zip.js';
 import { acquireProjectLock } from './project-lock.mjs';
 
 import { configArchiveEntryLimit, configRestoreDirectory } from './config-archive.mjs';
@@ -38,6 +37,7 @@ function memberParts(name, directory) {
 }
 
 async function extract(source, destination, parent) {
+  const { BlobReader, ZipReader } = await import('@zip.js/zip.js');
   const reader = new ZipReader(new BlobReader(await openAsBlob(source)), { strictness: 'strict', useWebWorkers: false });
   const entries = [], names = new Set(), files = new Set();
   const disk = await statfs(parent, { bigint: true });
