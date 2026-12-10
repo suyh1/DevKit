@@ -369,7 +369,7 @@ export function SharingButton() {
   const context = useContext(SharingContext);
   if (!context || !isProjectDesktop()) return null;
   const { status, error, open } = context;
-  const state = error
+  const state = error || status?.startupError
     ? "unknown"
     : !status
       ? "loading"
@@ -382,7 +382,7 @@ export function SharingButton() {
       ? "正在读取共享状态"
       : status.running
         ? `共享中 · 端口 ${status.port}`
-        : "共享未开启";
+        : status.startupError ? "自动启动失败" : "共享未开启";
   return (
     <button
       type="button"
@@ -395,7 +395,7 @@ export function SharingButton() {
     >
       <Radio size={15} />
       <span>局域网共享</span>
-      <small>{status?.running && !error ? '运行中' : error ? '状态未知' : !status ? '读取中' : '未开启'}</small>
+      <small>{status?.running && !error ? '运行中' : error ? '状态未知' : !status ? '读取中' : status.startupError ? '启动失败' : '未开启'}</small>
       <i aria-hidden="true" />
     </button>
   );
@@ -582,9 +582,9 @@ function SharingPanel({
             void apply("start");
           }}
         >
-          {error && (
+          {(error || published?.startupError) && (
             <p className="pc-error" role="alert">
-              {error}
+              {error || `局域网共享未能自动启动。 ${published?.startupError}`}
             </p>
           )}
           {!draft ? (

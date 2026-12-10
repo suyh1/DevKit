@@ -1,10 +1,11 @@
 import { createPortal } from 'react-dom';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Copy, Download, FolderOpen, FolderCog, Upload } from 'lucide-react';
 import { configDirectory } from '../shared/config-directory.mjs';
 import { Modal, ModalCancel } from './project-components';
+import { useConfirmation } from './Confirmation';
 import { copyText } from './motion-primitives';
-import { isProjectDesktop, projectRequest, type ProjectStorage } from './project-api';
+import { isProjectDesktop, projectRequest, type ConfigRestorePreview, type ProjectStorage } from './project-api';
 
 export default function ConfigStorage({ portal = false, canDownload = true } = {}) {
   const [open, setOpen] = useState(false);
@@ -19,6 +20,9 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
   const [feedback, setFeedback] = useState('');
   const [saving, setSaving] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const restoreButton = useRef<HTMLButtonElement>(null);
+  const pendingButton = useRef<HTMLButtonElement>(null);
+  const confirm = useConfirmation();
   useEffect(() => {
     if (portal) return;
     let active = true;
@@ -35,15 +39,43 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
     catch (error) { setFeedback((error as Error).message); }
     finally { setSaving(false); }
   }
-  async function restore(action: 'restore-configs' | 'cancel-restore-configs') {
+  async function restore(cancelPending = false) {
     setRestoring(true);
     setFeedback('');
     try {
-      const message = await projectRequest<string>(action);
+      let message: string;
+      if (cancelPending) message = await projectRequest('cancel-restore-configs');
+      else {
+        const preview = await projectRequest<ConfigRestorePreview | null>('preview-config-restore');
+        if (!preview) return;
+        const approved = await confirm({
+          context: '恢复工作台配置',
+          title: '下次启动时恢复配置？',
+          detail: <>
+            <strong>{preview.filename}</strong> · {preview.files} 个文件
+            <span className="confirm-path">将替换 <code>{preview.destination}</code></span>
+            <span className="confirm-path">原配置将保留在 <code>{preview.backup}</code></span>
+            备份可能包含共享设置、任务定义和凭据，请确认来源可信。
+          </>,
+          cancel: '取消',
+          confirm: '安排恢复',
+        });
+        message = await projectRequest('finish-config-restore', { id: preview.id, approved });
+        if (!approved) return;
+      }
       setStorage(await projectRequest<ProjectStorage>('storage'));
       setFeedback(message);
     } catch (error) { setFeedback((error as Error).message); }
-    finally { setRestoring(false); }
+    finally {
+      setRestoring(false);
+      requestAnimationFrame(async () => {
+        const closing = document.querySelector('.confirm-dialog[inert][open]');
+        if (closing) await Promise.allSettled(closing.getAnimations().map(animation => animation.finished));
+        requestAnimationFrame(() => {
+          (restoreButton.current?.disabled ? pendingButton.current : restoreButton.current)?.focus({ preventScroll: true });
+        });
+      });
+    }
   }
   return <Modal title="工作台配置目录" icon={<FolderCog size={19} />} close={close} busy={restoring} className="config-storage-dialog" feedback={feedback}
     footer={<footer><ModalCancel>知道了</ModalCancel></footer>}>
@@ -55,7 +87,7 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
           ? <a className="run-button" href="/api/sharing/configs.zip" download="DevKit-configs.zip"><Download size={15} />下载 configs ZIP</a>
           : <button className="run-button" disabled={!canDownload || saving} onClick={() => void save()}><Download size={15} />{saving ? '正在保存…' : '下载 configs ZIP'}</button>}
         {!portal && <>
-          <button className="secondary-button" disabled={!storage || !!storage.pending || saving} onClick={() => void restore('restore-configs')}><Upload size={15} />恢复 configs ZIP</button>
+          <button ref={restoreButton} className="secondary-button" disabled={!storage || !!storage.pending || saving} onClick={() => void restore()}><Upload size={15} />{restoring && !storage?.pending ? '正在检查备份…' : '恢复 configs ZIP'}</button>
           <button className="secondary-button" onClick={() => void projectRequest('open-configs').catch(e => setFeedback(e.message))}><FolderOpen size={15} />打开目录</button>
           <button className="secondary-button" disabled={!storage} onClick={() => void copyText(storage!.directory).then(() => setFeedback('路径已复制'), e => setFeedback(e.message))}><Copy size={15} />复制路径</button>
         </>}
@@ -68,7 +100,7 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
     {storage?.pending && <div className="pc-path">
       <p role="status">等待恢复 {storage.pending.filename}（{storage.pending.files} 个文件）。退出后重新打开 DevKit 即可生效。</p>
       <p>原配置将保留在 <code>{storage.pending.backup}</code>。</p>
-      <button className="text-button" onClick={() => void restore('cancel-restore-configs')}>取消待恢复备份</button>
+      <button ref={pendingButton} className="text-button" onClick={() => void restore(true)}>取消待恢复备份</button>
     </div>}
     {storage?.restoredConfig && <p role="status">已恢复 {storage.restoredConfig.filename}。{storage.restoredConfig.backup && <>原配置位于 <code>{storage.restoredConfig.backup}</code>。</>}</p>}
     <p>服务程序、服务目录中的配置原件、外部私钥等位于 configs 之外的文件需另行备份。</p>

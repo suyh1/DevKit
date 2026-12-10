@@ -6,7 +6,7 @@ contextBridge.exposeInMainWorld('devkitDesktop', {
   lanHosts: (action, value) => ipcRenderer.invoke('devkit:lan-hosts', action, value),
   saveText: (text, filename) => ipcRenderer.invoke('devkit:save-text', { text, filename }),
   onCloseRequest: listener => {
-    const handler = (_event, intent) => listener(intent);
+    const handler = (_event, intent, error) => listener(intent, error);
     ipcRenderer.on('devkit:close-request', handler);
     return () => ipcRenderer.removeListener('devkit:close-request', handler);
   },

@@ -101,7 +101,13 @@ app.on('browser-window-created', (_event, window) => {
         await require('./projects-smoke.cjs')(window, output, staging);
         clearTimeout(timeout); app.exit(0); return;
       }
+      if (process.env.DEVKIT_TEST_MESSAGES_ONLY === '1') {
+        await require('./desktop-messages-smoke.cjs')(window, installation, output);
+        await require('./close-behavior-smoke.cjs')(window, output);
+        clearTimeout(timeout); app.exit(0); return;
+      }
       if (process.env.DEVKIT_TEST_HTTP_CLOSE_ONLY === '1') {
+        await require('./desktop-messages-smoke.cjs')(window, installation, output);
         await require('./close-behavior-smoke.cjs')(window, output);
         await require('./http-smoke.cjs')(window, output);
         await require('./close-smoke.cjs')(window, output);

@@ -249,7 +249,7 @@ node server/start.mjs
 DEVKIT_PROJECT_PASSWORD='replace-with-your-password' DEVKIT_SHARE_PROJECTS=true node server/start.mjs
 ```
 
-From another device on the same trusted LAN, open `http://<host-ip>:8765` and enter the password. On the first start, enable at least one workspace. The host stores its configuration in `configs/` beside `server/`. Open **配置文件** (Configuration Files) on the desktop to download a ZIP or queue a restore for the next launch. The existing configuration is kept in a backup folder. To restore a stopped standalone server, run `node server/start.mjs --restore-configs <backup.zip>` with the same data directory setting you use for the service. See the [backup and import guide](docs/project-center.md#从-zip-恢复配置).
+From another device on the same trusted LAN, open `http://<host-ip>:8765` and enter the password. On the first start, enable at least one workspace. The host stores its configuration in `configs/` beside `server/`. Open **配置文件** (Configuration Files) on the desktop to download a ZIP or queue a restore for the next launch. The confirmation appears in the workbench and shows the full destination and backup paths. To restore a stopped standalone server, run `node server/start.mjs --restore-configs <backup.zip>` with the same data directory setting you use for the service. See the [backup and import guide](docs/project-center.md#从-zip-恢复配置).
 
 ## Develop from source
 

@@ -2,11 +2,11 @@ import { useEffect, useId, useRef, useState } from 'react';
 import SegmentedControl from './SegmentedControl';
 import { Monitor, X } from 'lucide-react';
 
-export function CloseChoice({ onDone }: { onDone: () => void }) {
+export function CloseChoice({ onDone, initialError = '' }: { onDone: () => void; initialError?: string }) {
   const dialog = useRef<HTMLDialogElement>(null),
     cancel = useRef<HTMLButtonElement>(null);
   const [remember, setRemember] = useState(false),
-    [error, setError] = useState(''),
+    [error, setError] = useState(initialError),
     [busy, setBusy] = useState(false);
   const heading = useId(),
     description = useId();

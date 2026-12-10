@@ -11,7 +11,8 @@ export type ProjectAction =
   | "storage"
   | "open-configs"
   | "download-configs"
-  | "restore-configs"
+  | "preview-config-restore"
+  | "finish-config-restore"
   | "cancel-restore-configs"
   | "backup"
   | "restore"
@@ -38,6 +39,7 @@ export type Sharing = {
   shareHttp?: boolean;
   nginxControl?: boolean;
   running: boolean;
+  startupError?: string;
   port: number;
   host: string;
   canEdit: boolean;
@@ -59,6 +61,7 @@ export type ProjectStorage = {
   restoredConfig?: { filename: string; backup: string };
   error?: string;
 };
+export type ConfigRestorePreview = { id: string; filename: string; files: number; destination: string; backup: string };
 export type Session = {
   services?: SharingServices;
   shareProjects?: boolean;

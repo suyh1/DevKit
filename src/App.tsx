@@ -5,7 +5,7 @@ import WorkspacePane, {
 import WorkspaceTabs, { sharedTab, useSharedTabs, type WorkspaceTab } from './WorkspaceTabs';
 import ActionPopover from './ActionPopover';
 import { ToastStack, type Notice, type NoticeKind } from './ToastStack';
-import { SharingProvider, SharingButton } from './Sharing';
+import { SharingProvider, SharingButton, useSharingStatus } from './Sharing';
 import { MotionPresence, MotionButton } from './Motion';
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
@@ -109,12 +109,16 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   const sensitiveTasks = sensitiveTaskSummary(tasks);
   const snapshotCount = snapshotTasks(tasks, includeSensitive).length;
   const runningTasks = tasks.filter(task => task.status === 'running');
+  const sharingStartupError = useSharingStatus()?.startupError;
   useBeforeUnload(tasks.some(hasUnsavedTask));
   function notice(message: string, kind: NoticeKind = 'info', undo?: () => void) {
     if (!message.trim()) return;
     const entry = { id: ++noticeId.current, message, kind, undo };
     setNotices(old => [...old, entry].slice(-3));
   }
+  useEffect(() => {
+    if (sharingStartupError) notice(`局域网共享未能自动启动。请在共享设置中检查后重试。 ${sharingStartupError}`, 'error');
+  }, [sharingStartupError]);
   function patch(id: string, values: Partial<Task>) {
     setTasks(current => current.map(task => {
       if (task.id !== id) return task;

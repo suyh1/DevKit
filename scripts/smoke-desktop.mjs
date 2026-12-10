@@ -17,6 +17,7 @@ environment.DEVKIT_TEST_COLLAB_ONLY = process.argv.includes('--collaboration-onl
 environment.DEVKIT_TEST_API_ONLY = process.argv.includes('--api-only') ? '1' : '';
 environment.DEVKIT_TEST_PROJECTS_ONLY = process.argv.includes('--projects-only') ? '1' : '';
 environment.DEVKIT_TEST_HTTP_CLOSE_ONLY = process.argv.includes('--http-close-only') ? '1' : '';
+environment.DEVKIT_TEST_MESSAGES_ONLY = process.argv.includes('--messages-only') ? '1' : '';
 environment.DEVKIT_TEST_WORKBENCH_ONLY = process.argv.includes('--workbench-only') ? '1' : '';
 environment.DEVKIT_TEST_DESIGN_ONLY = process.argv.includes('--design-only') ? '1' : '';
 environment.DEVKIT_TEST_NAVIGATION_ONLY = process.argv.includes('--navigation-only') ? '1' : '';

@@ -53,7 +53,8 @@ module.exports = async function checkCloseBehavior(window, output) {
     await preferences('set', 'tray');
     window.close();
     await wait('!!document.querySelector(".close-choice[open]")');
-    assert.equal(trayErrors, 1);
+    assert.equal(trayErrors, 0);
+    assert.match(await js('document.querySelector(".close-choice [role=alert]").textContent'), /无法最小化到托盘.*isolated tray failure/);
     assert.equal(window.isVisible(), true);
     await button('取消');
     await wait('!document.querySelector(".close-choice")');
