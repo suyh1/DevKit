@@ -37,11 +37,11 @@ import { experienceFor } from './tool-experience';
 import { suggestedRecordPath } from './detection';
 import { resultInputOptions } from './tool-routing';
 
-type Props = { onDebug?: (config: string) => void; task: Task; preferences: Preferences; onEdit: (patch: Partial<Task>) => void; onRun: () => void; onCancel: () => void; onNotice: Notify; onSend: (tool: ToolId, text: string, options: Options) => void };
+type Props = { pluginAction?: { label: string; checking?: boolean }; onDebug?: (config: string) => void; task: Task; preferences: Preferences; onEdit: (patch: Partial<Task>) => void; onRun: () => void; onCancel: () => void; onNotice: Notify; onSend: (tool: ToolId, text: string, options: Options) => void };
 const statusLabels = { idle: '等待处理', running: '正在处理', success: '已完成', stale: '结果待更新', error: '处理失败', cancelled: '已取消' };
 const previewTools = ['json', 'yaml', 'csv-json', 'json-csv', 'jwt', 'regex', 'url-inspect', 'password', 'uuid', 'diff', 'hash', 'hmac', 'timestamp', 'radix', 'css-unit'];
 
-export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCancel, onNotice, onSend, onDebug }: Props) {
+export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCancel, onNotice, onSend, onDebug, pluginAction }: Props) {
   const active = task.toolId, busy = task.status === 'running';
   const tool = tools.find(item => item.id === active)!;
   const experience = experienceFor(active, task.options), workflow = experience.workflow;
@@ -177,7 +177,8 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
   const options = optionArea('toolbar');
   const panelOptions = (area: 'input' | 'output') => hasPanelOptions(active, area)
     ? <div className="document-options">{optionArea(area)}</div> : null;
-  const run = <div className="run-actions">{active === 'http-code' && onDebug && <button className="secondary-button" disabled={busy} onClick={() => onDebug(task.input)}>在 HTTP 调试中打开</button>}{busy && <button className="secondary-button" onClick={onCancel}><Square size={13} />取消</button>}<MotionButton trackBusy outcome={task.status === "success" ? "success" : task.status === "error" ? "error" : ""} busy={busy} className="run-button" disabled={busy || fileBusy} onClick={onRun}>{busy ? <LoaderCircle size={15} className="spin" /> : <ArrowRight size={15} />}{busy ? '正在处理' : experience.action}<kbd>{runShortcut}</kbd></MotionButton></div>;
+  const runLabel = pluginAction?.label ?? experience.action;
+  const run = <div className="run-actions">{active === 'http-code' && onDebug && <button className="secondary-button" disabled={busy} onClick={() => onDebug(task.input)}>在 HTTP 调试中打开</button>}{busy && <button className="secondary-button" onClick={onCancel}><Square size={13} />取消</button>}<MotionButton trackBusy outcome={task.status === "success" ? "success" : task.status === "error" ? "error" : ""} busy={busy} className="run-button" disabled={busy || fileBusy || pluginAction?.checking} onClick={onRun}>{busy ? <LoaderCircle size={15} className="spin" /> : <ArrowRight size={15} />}{busy ? '正在处理' : runLabel}<kbd>{runShortcut}</kbd></MotionButton></div>;
   const inputActions = !generated && <><button className="icon-button" title="导入文本文件" aria-label="导入文本文件" disabled={busy || fileBusy} onClick={() => inputFile.current?.click()}><Upload size={14} /></button><button className="icon-button" title="粘贴" aria-label="粘贴输入内容" disabled={busy || fileBusy} onClick={async () => { try { const text = await navigator.clipboard.readText(); setUndo(task); editInput(text); } catch { onNotice(`请在编辑器内使用 ${pasteShortcut} 粘贴。`); } }}><ClipboardPaste size={14} /></button><button className="icon-button" title="清空输入（可撤销）" aria-label="清空输入" disabled={busy || fileBusy} onClick={() => { setUndo(task); onEdit({ input: '', fileName: undefined, encoding: undefined }); }}><Trash2 size={14} /></button></>;
   const maximize = (area: string) => {
     const label = (focus === area ? "还原" : "最大化") + (area === "input" ? "输入区" : "结果区");
@@ -223,14 +224,14 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
       if (view) view.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true });
     }} id={active} input={task.input} output={currentResult?task.output:''} options={task.options} onOption={(key,value)=>onEdit({options:{...task.options,[key]:value}})}/>}
     {(!formatSettings || workflow !== 'format') && <div className="workbench-controls">{status}<div>{editorSettings}{!formatSettings && !compact && !generated && <button className="text-button" onClick={() => setWrap(!wrapping)} aria-pressed={wrapping}><WrapText size={14} />换行</button>}{adjustable && <button className="text-button" onClick={() => setLayout(arrangement === 'split' ? 'stack' : 'split')} aria-label="切换编辑区布局">{arrangement === 'split' ? <Rows2 size={14} /> : <Columns2 size={14} />}{arrangement === 'split' ? '上下布局' : '左右布局'}</button>}</div></div>}
-    <MotionPresence kind="panel" present={!!(task.status === 'stale' && task.output)}>{task.status === 'stale' && task.output && <div className="stale-banner"><span>输入或配置已变化。此处保留上次结果，重新处理后更新。</span><button type="button" className="secondary-button" disabled={busy || fileBusy} onClick={onRun}>重新处理<kbd>{runShortcut}</kbd></button></div>}</MotionPresence>
+    <MotionPresence kind="panel" present={!!(task.status === 'stale' && task.output)}>{task.status === 'stale' && task.output && <div className="stale-banner"><span>输入或配置已变化。此处保留上次结果，重新处理后更新。</span><button type="button" className="secondary-button" disabled={busy || fileBusy} onClick={onRun}>{pluginAction?.label ?? '重新处理'}<kbd>{runShortcut}</kbd></button></div>}</MotionPresence>
     <MotionPresence kind="panel" present={!!(task.error)}>{task.error && <div className="task-error" role="alert"><AlertCircle size={17} /><div><strong>本次处理失败</strong><p>{task.error}</p></div>{errorOffset !== null && <button className="text-button" onClick={() => {
       setDocumentTab('input');
       requestAnimationFrame(() => {
         const view = sourceEditor.current;
         if (view) { view.dispatch({ selection: { anchor: errorOffset }, scrollIntoView: true }); view.focus(); }
       });
-    }}>定位到原文</button>}<button className="text-button" onClick={onRun}>重试</button></div>}</MotionPresence>
+    }}>定位到原文</button>}<button className="text-button" disabled={pluginAction?.checking} onClick={onRun}>{pluginAction?.label ?? '重试'}</button></div>}</MotionPresence>
     {workflow === 'format' && <div className="document-tabs"><SegmentedControl label="文档视图" value={documentTab}
       options={[{ value: 'input', label: '编辑原文' }, { value: 'output', label: '查看结果' }]} onChange={value => { setDocumentTab(value); setFocus(''); }} />{formatSettings ? <div className="json-document-actions">{status}{editorSettings}</div> : <small>原始文档与处理结果分别保留</small>}</div>}
     <div className={`editors experience-layout ${adjustable ? `editors-${arrangement}` : ''}`} data-focus={focus || undefined} data-document={documentTab} ref={split} style={{ '--split': `${ratio}%` } as CSSProperties}>
@@ -266,7 +267,7 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
     <nav className="mobile-task-actions" aria-label="当前任务快捷操作"><button type="button" onClick={() => jumpTo('input')}>输入</button>
       <button type="button" onClick={() => jumpTo('output')}>结果</button>{busy
         ? <button type="button" onClick={onCancel}>取消处理</button>
-        : <button type="button" disabled={fileBusy} onClick={onRun}>{experience.action}</button>}
+        : <button type="button" disabled={fileBusy || pluginAction?.checking} onClick={onRun}>{runLabel}</button>}
     </nav>
   </div>;
 }

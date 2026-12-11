@@ -8,6 +8,8 @@ import { experienceFor } from './tool-experience';
 import { modShortcut } from './platform-keys';
 import { actionSuggestion, archiveActions, isTaskQuery, supportsArchiveIntake } from './task-discovery';
 import { useTaskSuggestion } from './useTaskSuggestion';
+import { useOfficialPlugins } from './official-plugins';
+import { diagramPluginAction } from './analysis/mermaid';
 
 import FileMeta from './FileMeta';
 import { readText } from './files';
@@ -21,6 +23,8 @@ const samples = [
 ];
 
 export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
+  const plugins = useOfficialPlugins();
+  const mermaidAction = diagramPluginAction(plugins);
   const [input, setInput] = useState('');
   const [detected, setSuggestions] = useState<Suggestion[]>([]);
   const [unmatchedQuery, setUnmatchedQuery] = useState('');
@@ -218,7 +222,10 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
       const matches = suggestions.filter(match => match.kind === kind);
       if (!matches.length) return null;
       const button = (match: Suggestion) => <button type="button" className="smart-suggestion" key={match.id} onClick={() => openMatch(match)}>
-        <span><strong>{match.taskAction ? match.reason : match.name}</strong><small>{match.taskAction ? match.name : match.reason}</small>{match.kind === 'tool' && match.input !== undefined && <small className="smart-target">{experienceFor(match.id, { ...defaultOptions[match.id], ...match.options }).action}</small>}</span><ArrowRight size={15} aria-hidden="true" />
+        <span><strong>{match.taskAction ? match.reason : match.name}</strong><small>{match.taskAction ? match.name : match.reason}</small>{match.id === 'mermaid-diagram' && mermaidAction && !mermaidAction.checking
+          ? <small className="smart-target">{mermaidAction.label}</small>
+          : match.id === 'project-todos' && plugins.ready && !plugins.installed.has('project-todos') ? <small className="smart-target">启用待办清单插件后导入</small>
+          : match.kind === 'tool' && match.input !== undefined && <small className="smart-target">{experienceFor(match.id, { ...defaultOptions[match.id], ...match.options }).action}</small>}</span><ArrowRight size={15} aria-hidden="true" />
       </button>;
       if (plainTextOnly) return <details key={unmatchedQuery} className="smart-open-results"><summary>作为普通文本处理</summary>
         <div className="smart-suggestions">{matches.map(button)}</div></details>;

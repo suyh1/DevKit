@@ -523,7 +523,7 @@ export const analysisTools = [
     name: 'Mermaid 离线绘图',
     english: 'Mermaid Diagram',
     category: '颜色与设计',
-    description: '绘制流程、时序和 ER 图，导出 SVG。',
+    description: '使用官方 Mermaid 插件离线绘制流程、时序、ER 和状态图，导出 SVG。可在绘图任务中安装插件。',
     sample: 'flowchart LR\n  A[导入] --> B[校验]\n  B --> C[导出]',
     ext: 'svg',
     options: {},

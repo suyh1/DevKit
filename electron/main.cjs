@@ -368,13 +368,18 @@ app.whenReady().then(async () => {
   if (!primary) return;
   const root = path.join(__dirname, 'dist');
   const { assetHeaders } = await import('./shared/web-assets.mjs');
+  const { configureOfficialPlugins } = await import('./server/official-plugins.mjs');
+  const plugins = configureOfficialPlugins(path.join(app.getPath('userData'), 'official-plugins'), app.isPackaged ? { devPackages: undefined } : {});
+  plugins.onChange(() => { if (window && !window.isDestroyed()) window.webContents.send('devkit:plugins-changed'); });
   protocol.handle('devkit', async request => {
     if (request.method !== 'GET') return new Response(null, { status: 405 });
     const file = assetPath(root, request.url);
     if (!file) return new Response(null, { status: 403 });
     try {
       const relative = path.relative(root, file).split(path.sep).join('/');
-      return new Response(await readFile(file), { headers: { 'Content-Security-Policy': csp, 'X-Content-Type-Options': 'nosniff', ...assetHeaders(relative) } });
+      const pluginAsset = /^official-plugins\/assets\/([a-z0-9-]+)\/([\w.-]+)$/.exec(relative);
+      const source = pluginAsset ? plugins.publicFile(pluginAsset[1], pluginAsset[2]) : file;
+      return new Response(await readFile(source), { headers: { 'Content-Security-Policy': csp, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', ...assetHeaders(relative) } });
     } catch { return new Response(null, { status: 404 }); }
   });
   session.defaultSession.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !isAppUrl(details.url) && !details.url.startsWith('blob:devkit://app/') && !details.url.startsWith('data:') }));
@@ -424,7 +429,7 @@ app.whenReady().then(async () => {
     catch (error) { knowledgeError = error.message; }
     try { developmentDocs = await (await import('./server/knowledge-base.mjs')).createKnowledgeBase(projectStorage.directory, 'dev-docs'); }
     catch (error) { developmentDocsError = error.message; }
-    try { projectTodos = await (await import('./server/todo-lists.mjs')).createTodoLists(projectStorage.directory); }
+    try { projectTodos = (await import('./server/todo-plugin-host.mjs')).createTodoPluginHost(projectStorage.directory); }
     catch (error) { projectTodosError = error.message; }
     try { collab = await (await import('./server/collab-store.mjs')).createCollabStore(projectStorage.directory, lan); }
     catch (error) { collabError = error.message; }
@@ -616,6 +621,17 @@ app.whenReady().then(async () => {
     } catch (error) { return { error: error.message || 'Nginx 操作失败。' }; }
   });
   const trustedDesktop = event => window && !window.isDestroyed() && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame && isAppUrl(event.senderFrame.url);
+  ipcMain.handle('devkit:plugins', async (event, action, id) => {
+    if (!trustedDesktop(event)) return { error: '请在 DevKit 桌面端管理官方插件。' };
+    try {
+      if (action === 'list') return { data: plugins.list() };
+      if (action === 'import') {
+        const pick = await dialog.showOpenDialog(window, { title: '导入官方插件', properties: ['openFile'], filters: [{ name: 'DevKit 官方插件', extensions: ['devkit-plugin'] }] });
+        return { data: pick.canceled ? null : await plugins.importFile(pick.filePaths[0]) };
+      }
+      return { data: action === 'install' ? await plugins.install(id) : await plugins.change(id, action) };
+    } catch (error) { return { error: error.message }; }
+  });
   let directSave;
   function getGatewayDeployment() {
     gatewayDeployment ??= import('./server/relay-gateway-deployment.mjs').then(({ createGatewayDeployment }) =>

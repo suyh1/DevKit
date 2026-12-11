@@ -6,6 +6,7 @@ import ConfigStorage from './ConfigStorage';
 import AboutDetails from './AboutDetails';
 import { TextInput } from './TextControl';
 import SegmentedControl from './SegmentedControl';
+import { refreshOfficialPlugins, useOfficialPlugins } from './official-plugins';
 import { clearPortalPickups } from './publisher-pickups';
 import { themeStyles, normalizeThemeStyle } from './themes';
 import {
@@ -250,6 +251,8 @@ export default function SharedPortal() {
 }
 
 function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: DisplayMode) => void }) {
+  const plugins = useOfficialPlugins();
+  const todosInstalled = plugins.installed.has('project-todos');
   const [order, setOrder] = useState<Page[]>(() => {
     try {
       const saved: unknown = JSON.parse(preference('devkit:portal-order', '[]'));
@@ -413,6 +416,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     }
     setRemoteAccess(normalized.authenticated ? normalized : null);
     setSession(normalized);
+    void refreshOfficialPlugins();
     if (normalized.authenticated) {
       setVisitor(normalized.visitor || '');
       remember('devkit:portal-visitor', normalized.visitor || '');
@@ -503,7 +507,8 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
       );
     }
   }
-  const services = session?.services || emptySharingServices(),
+  const grants = session?.services || emptySharingServices();
+  const services = todosInstalled ? grants : { ...grants, 'project-todos': { enabled: false, edit: false } },
     active = services[page],
     available = orderedModules.filter(module => services[module.id].enabled);
   const openTabs = sharedTabs.entries.filter(entry => services[entry.id].enabled).map(entry =>
@@ -735,7 +740,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
             {services['dev-docs']?.enabled && <WorkspacePane id="panel-dev-docs" hidden={page !== 'dev-docs'} className="portal-page"><KnowledgeBase active={page === 'dev-docs'} section="dev-docs" portal visitor={session?.visitor || ''} canEdit={services['dev-docs'].edit} /></WorkspacePane>}
             {services.knowledge?.enabled && <WorkspacePane id="panel-knowledge" className="portal-page" hidden={page !== 'knowledge'}><KnowledgeBase active={page === 'knowledge'} portal visitor={session?.visitor || ''} canEdit={services.knowledge.edit} /></WorkspacePane>}
             {services.git.enabled && <WorkspacePane id="panel-git" className="portal-page" hidden={page !== 'git'}><GitWorkspace active={page === 'git'} portal edit={services.git.edit} sync={services.git.sync} /></WorkspacePane>}
-            {services['project-todos'].enabled && <WorkspacePane id="panel-project-todos" className="portal-page" hidden={page !== 'project-todos'}><TodoLists portal active={page === 'project-todos'} canEdit={services['project-todos'].edit} /></WorkspacePane>}
+            {grants['project-todos'].enabled && <WorkspacePane id="panel-project-todos" className="portal-page" hidden={page !== 'project-todos'}><TodoLists portal active={page === 'project-todos'} canEdit={grants['project-todos'].edit} /></WorkspacePane>}
             {(['transfer', 'mock', 'whiteboard', 'relay'] as const).map(id => services[id]?.enabled && <WorkspacePane id={'panel-' + id} key={id} className="portal-page" hidden={page !== id}><CollaborationPage module={id} active={page === id} edit={services[id].edit} onPrepareHttp={setHttpInitial} portalActions={collaborationActions} /></WorkspacePane>)}
             {services['project-archive'].enabled && <WorkspacePane id="panel-project-archive" className="portal-page" hidden={page !== 'project-archive'}><ProjectArchive active={page === 'project-archive'} access={services['project-archive']} /></WorkspacePane>}
             {services['file-shares'].enabled && <WorkspacePane id="panel-file-shares" className="portal-page" hidden={page !== 'file-shares'}><PublishedFileShares active={page === 'file-shares'} /></WorkspacePane>}

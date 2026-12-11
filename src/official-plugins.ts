@@ -1,0 +1,53 @@
+import { useSyncExternalStore } from 'react';
+
+export type PluginStatus = 'available' | 'enabled' | 'disabled' | 'incompatible';
+export type OfficialPlugin = { id: string; name: string; description: string; version: string; size: number; filename: string; status: PluginStatus };
+type Action = 'install' | 'import' | 'enable' | 'disable' | 'uninstall';
+declare global {
+  interface Window {
+    devkitPlugins?: {
+      request(action: 'list'): Promise<OfficialPlugin[]>;
+      request(action: Action, id?: string): Promise<string | null>;
+      onChange(listener: () => void): () => void;
+    };
+  }
+}
+const subscribers = new Set<() => void>();
+let snapshot = { installed: new Set<string>() as ReadonlySet<string>, ready: false, plugins: [] as OfficialPlugin[], error: '' };
+let cleanup: (() => void) | undefined;
+let sequence = 0;
+export async function refreshOfficialPlugins() {
+  const revision = ++sequence;
+  let plugins: OfficialPlugin[] = [], enabled: string[] = [], error = '';
+  try {
+    if (window.devkitPlugins) {
+      plugins = await window.devkitPlugins.request('list');
+      enabled = plugins.filter(item => item.status === 'enabled').map(item => item.id);
+    } else {
+      const response = await fetch('/api/official-plugins', { cache: 'no-store' });
+      if (response.ok) enabled = (await response.json()).installed;
+      else if (response.status !== 401) throw new Error('无法读取主机插件状态。');
+    }
+  } catch (failure) { error = (failure as Error).message; }
+  if (revision !== sequence) return;
+  const next = { ready: true, plugins, installed: new Set(enabled), error };
+  if (snapshot.ready && error === snapshot.error && JSON.stringify(plugins) === JSON.stringify(snapshot.plugins)
+      && enabled.length === snapshot.installed.size && enabled.every(id => snapshot.installed.has(id))) return;
+  snapshot = next;
+  subscribers.forEach(notify => notify());
+}
+function subscribe(notify: () => void) {
+  subscribers.add(notify);
+  if (subscribers.size === 1) {
+    void refreshOfficialPlugins();
+    if (window.devkitPlugins) cleanup = window.devkitPlugins.onChange(refreshOfficialPlugins);
+    else {
+      const timer = window.setInterval(() => { if (!document.hidden) void refreshOfficialPlugins(); }, 3000);
+      cleanup = () => window.clearInterval(timer);
+    }
+  }
+  return () => { subscribers.delete(notify); if (!subscribers.size) cleanup?.(); };
+}
+export function useOfficialPlugins() { return useSyncExternalStore(subscribe, () => snapshot, () => snapshot); }
+export const pluginAssetUrl = (id: string, file: string) => new URL('/official-plugins/assets/' + encodeURIComponent(id) + '/' + encodeURIComponent(file), document.baseURI).href;
+export function openPluginManager(id?: string) { window.dispatchEvent(new CustomEvent('devkit:open-plugins', { detail: id })); }

@@ -1,0 +1,20 @@
+{
+  "win32-x64": {
+    "version": "24.22.3",
+    "size": 35124780,
+    "sha256": "5910eaf2b68ff65be648ad84c7304032423a7f89b47fa70e632f768f01489d58",
+    "filename": "ssh-node-win32-x64-5910eaf2b68ff65be648ad84c7304032423a7f89b47fa70e632f768f01489d58.devkit-plugin"
+  },
+  "linux-x64": {
+    "version": "24.22.3",
+    "size": 44806881,
+    "sha256": "75f80f062c03d71fef176dc04c3574416e56708baf09f759edaec43ca3c673a9",
+    "filename": "ssh-node-linux-x64-75f80f062c03d71fef176dc04c3574416e56708baf09f759edaec43ca3c673a9.devkit-plugin"
+  },
+  "linux-arm64": {
+    "version": "24.22.3",
+    "size": 44486199,
+    "sha256": "b1004d24fdd9bb9c807a08f2c42672225e3c0819ea21c193a4bbf1542e8ba90a",
+    "filename": "ssh-node-linux-arm64-b1004d24fdd9bb9c807a08f2c42672225e3c0819ea21c193a4bbf1542e8ba90a.devkit-plugin"
+  }
+}

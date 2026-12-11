@@ -13,7 +13,8 @@ const targetPattern = /^(windows|linux|macos)-(x64|arm64)$/;
 const workDirectories = new Set(['desktop-runtime', 'desktop-staging', 'electron-smoke', 'generated-java', 'portal-regression', 'sharing-smoke']);
 const targetMetadata = new Set(['docs', 'README.md', 'README.zh-CN.md', 'app-icon.svg', 'LICENSE', 'runtime-report.json', 'SHA256SUMS']);
 const builderFiles = new Set(['builder-debug.yml', 'builder-effective-config.yaml', 'latest.yml', 'latest-mac.yml']);
-const releaseMetadata = new Set([...targetMetadata, 'ALL-SHA256SUMS', 'PROJECT-SERVER-SHA256SUMS', 'release.json', 'project-server.json', 'project-server-verification.json']);
+const releaseMetadata = new Set([...targetMetadata, 'ALL-SHA256SUMS', 'PROJECT-SERVER-SHA256SUMS', 'release.json', 'project-server.json', 'project-server-verification.json', 'official-plugins.json']);
+const officialPluginPattern = /^(ssh-node-(?:win32-x64|linux-x64|linux-arm64)|mermaid|project-todos)-([a-f0-9]{64})\.devkit-plugin$/;
 
 function compareNumeric(left, right) {
   const a = BigInt(left), b = BigInt(right);
@@ -48,7 +49,7 @@ function packageVersion(folder, name) {
 
 function isReleaseOutput(entry, version) {
   return entry.isFile() && (entry.name.match(packagePattern)?.[1] === version
-    || entry.name === `DevKit_ProjectCenter_${version}_node24.zip`)
+    || entry.name === `DevKit_ProjectCenter_${version}_node24.zip` || officialPluginPattern.test(entry.name))
     || entry.isDirectory() && /^DevKit-(win32|linux|darwin)-(x64|arm64)$/.test(entry.name);
 }
 
@@ -66,6 +67,26 @@ async function digest(filename) {
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(filename)) hash.update(chunk);
   return hash.digest('hex');
+}
+
+async function supersededPlugins(folder, files) {
+  const names = new Set(files.filter(file => file.isFile()).map(file => file.name));
+  if (!names.has('official-plugins.json')) return [];
+  let catalog;
+  try { catalog = JSON.parse(await readFile(path.join(folder, 'official-plugins.json'), 'utf8')); }
+  catch (error) { if (error instanceof SyntaxError) return []; throw error; }
+  if (!Array.isArray(catalog?.plugins)) return [];
+  const superseded = [];
+  for (const name of names) {
+    const match = officialPluginPattern.exec(name);
+    if (!match) continue;
+    const [, id, previousHash] = match;
+    const current = catalog.plugins.find(item => item?.id === id);
+    if (!current || current.sha256 === previousHash || !/^[a-f0-9]{64}$/.test(current.sha256) ||
+        current.filename !== `${id}-${current.sha256}.devkit-plugin` || !names.has(current.filename)) continue;
+    if (await digest(path.join(folder, current.filename)) === current.sha256 && await digest(path.join(folder, name)) === previousHash) superseded.push(path.join(folder, name));
+  }
+  return superseded;
 }
 
 async function containsPortableData(filename) {
@@ -122,7 +143,10 @@ export async function cleanArtifacts({ directory = root, includeWork = false, de
 
   const kept = [...versions].sort((left, right) => compareVersions(right, left)).slice(0, 2);
   for (const [name, { version, files }] of releases) {
-    if (kept.includes(version)) continue;
+    if (kept.includes(version)) {
+      for (const filename of await supersededPlugins(path.join(base, name), files)) await remove(filename);
+      continue;
+    }
     if (files.every(item => isReleaseOutput(item, version) || isReleaseMetadata(item, version))) await remove(path.join(base, name), true);
     else protectedPaths.push(path.relative(project, path.join(base, name)));
   }

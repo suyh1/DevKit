@@ -25,7 +25,7 @@
 | 连接方式 | 目标端准备 | 操作范围 |
 | --- | --- | --- |
 | DevKit 共享 | 开启目标 DevKit 桌面或独立服务的相应栏目，保存目标共享地址和口令 | 复用目标机的实例注册表；中心桌面和网页在目标端权限内操作，也可直接打开目标工作台 |
-| SSH | 允许 SSH 执行命令，账号能写入和运行用户目录中的文件。JAR 需要 Java，npm 项目需要 Node.js 和 npm，Nginx 需要 nginx | 集中管理自动部署便携 Node.js 和管理程序，系统自启和进程控制由该账号权限决定 |
+| SSH | 允许 SSH 执行命令，账号能写入和运行用户目录中的文件。JAR 需要 Java，npm 项目需要 Node.js 和 npm，Nginx 需要 nginx | 集中管理复用目标 Node.js 24+ 或从管理端插件部署便携 Node.js，系统自启和进程控制由该账号权限决定 |
 
 主机清单在搜索框下独立滚动，窄屏会进一步缩短清单，为终端留出空间。点主机名称可查看连接详情和可用操作。「打开终端」会定位到对应会话。点「返回主机列表」可继续选择主机，关闭最后一个会话时焦点回到该主机。
 
@@ -44,7 +44,7 @@ SSH 终端支持多会话标签、调整尺寸、交互式命令和断线重连�
 - **端口监控**在主机卡片点“启用端口监控”，使用已保存的 SSH 或共享端口，从运行 DevKit 的主机发起直接 TCP 检测。卡片显示最近状态、时间和耗时，“监控历史”打开同一监控的记录。
 - **远程桌面和网络唤醒**支持在 Windows 桌面端启动 `mstsc`，共享网页可从共享主机直连 VNC，或通过 `guacd` 连接远程桌面。Windows SSH 档案默认目标端口为 3389，可自行指定。填写设备 MAC 后，可向设备所在直连 IPv4 网段发出唤醒包，目标设备需在硬件和系统设置中启用 Wake-on-LAN。
 
-发行包内置 Windows x64、Linux x64 和 Linux ARM64 的 Node.js 24 LTS。自动识别以远端的实际系统和架构为准，优先用 SFTP 传输，也可通过 SSH 命令的二进制标准输入传输。目标机可离线部署。Node 按版本缓存在目标用户的 `~/.devkit-ssh/runtimes/`，脚本位于 `~/.devkit-ssh/workspaces/`，注册表和备份位于 `~/.devkit-ssh/managed/`。旧运行时保留给已启动的守护进程及自启项。
+远程托管先复用目标机上已校验的便携运行时，再检查同一 SSH 账号的 `node --version` 是否为 v24 或更高版本。两者均不可用时，可在目标机安装 Node.js 24+，也可以在管理主机的 **偏好设置 → 官方插件** 在线安装对应 Windows x64、Linux x64 或 Linux ARM64 运行时，内网环境可从[官方插件发布页](https://github.com/suyh1/DevKit/releases/tag/official-plugins)取得与本机目录匹配的文件离线导入。诊断后可直接重试，普通 SSH 终端和 SFTP 独立可用。自动识别以远端的实际系统和架构为准，优先用 SFTP 传输，也可通过 SSH 命令的二进制标准输入传输。目标机可离线部署。Node 按版本缓存在目标用户的 `~/.devkit-ssh/runtimes/`，脚本位于 `~/.devkit-ssh/workspaces/`，注册表和备份位于 `~/.devkit-ssh/managed/`。旧运行时保留给已启动的守护进程及自启项。
 
 Linux x64 和 ARM64 使用官方 glibc 发行版，适用于满足官方系统库要求的麒麟 ARM64。Windows 使用系统 PowerShell 和 CIM，SSH 账号需能查询和创建本机进程。macOS Apple Silicon 使用目标机已安装的 Node.js 24+，会搜索 SSH 环境的 PATH 和常见的 Homebrew 目录。 [Node.js 24 平台要求](https://github.com/nodejs/node/blob/v24.x/BUILDING.md#platform-list)
 

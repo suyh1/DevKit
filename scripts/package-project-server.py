@@ -13,6 +13,9 @@ subprocess.run([os.environ.get('DEVKIT_NODE', 'node'), str(root / 'scripts/updat
 metadata = json.loads((root / 'package.json').read_text(encoding='utf-8'))
 version = metadata['version']
 manifest = json.loads((root / 'dist/.vite/manifest.json').read_text(encoding='utf-8'))
+catalog = root / 'dist/.vite/official-plugins.json'
+if not catalog.is_file():
+    subprocess.run([os.environ.get('DEVKIT_NODE', 'node'), str(root / 'scripts/official-plugins.mjs'), '--ensure'], cwd=root, check=True)
 entries, assets = {}, {'portal.html', 'transfer.html'}
 
 
@@ -42,6 +45,7 @@ readme_templates = ('README.template.md', 'README.en.template.md')
 
 
 def write_bundle(bundle):
+    bundle.write(catalog, 'official-plugins.json')
     for asset in sorted(assets):
         source = (root / 'dist' / asset).resolve()
         if not source.is_relative_to((root / 'dist').resolve()):
@@ -53,7 +57,7 @@ def write_bundle(bundle):
             bundle.write(notice, f'dist/licenses/{notice.name}')
     for folder in ['server', 'shared']:
         for source in sorted((root / folder).iterdir()):
-            if source.suffix in {'.mjs', '.sh', '.ps1'} and not source.name.endswith(('.check.mjs', '.test.mjs')):
+            if source.name != 'todo-lists.mjs' and source.suffix in {'.mjs', '.sh', '.ps1'} and not source.name.endswith(('.check.mjs', '.test.mjs')):
                 bundle.write(source, f'{folder}/{source.name}')
     for chapter in sorted((root / 'server/linux-manual').glob('*.md')):
         bundle.write(chapter, chapter.relative_to(root).as_posix())
@@ -107,20 +111,16 @@ No user data is included in this archive. See GUIDE.zh-CN.md for setup.
 
 with tempfile.TemporaryDirectory(prefix='project-server-', dir=output) as directory:
     scratch = Path(directory)
-    runtimes = scratch / 'ssh-node'
-    subprocess.run([os.environ.get('DEVKIT_NODE', 'node'), str(root / 'scripts/stage-ssh-node.mjs'), str(runtimes)], cwd=root, check=True)
     temporary_archive = scratch / archive.name
     with zipfile.ZipFile(temporary_archive, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as bundle:
         write_bundle(bundle)
-        for source in sorted(runtimes.iterdir()):
-            bundle.write(source, f'ssh-node/{source.name}', compress_type=zipfile.ZIP_STORED if source.suffix == '.gz' else zipfile.ZIP_DEFLATED)
     with zipfile.ZipFile(temporary_archive) as bundle:
         assert bundle.testzip() is None
         assert 'dist/index.html' not in bundle.namelist()
         assert not any('tool.worker-' in name for name in bundle.namelist())
-        for target in ['win32-x64', 'linux-x64', 'linux-arm64']:
-            assert bundle.getinfo(f'ssh-node/{target}.gz').file_size > 0
-            assert bundle.getinfo(f'ssh-node/{target}.LICENSE').file_size > 0
+        assert bundle.read('official-plugins.json') == catalog.read_bytes()
+        assert 'server/todo-lists.mjs' not in bundle.namelist()
+        assert not any(name.startswith('ssh-node/') or name.endswith('.devkit-plugin') or '/mermaid.min-' in name for name in bundle.namelist())
     temporary_archive.replace(archive)
 with archive.open('rb') as packaged:
     checksum = hashlib.sha256()
@@ -128,7 +128,7 @@ with archive.open('rb') as packaged:
         checksum.update(chunk)
     digest = checksum.hexdigest()
 (output / 'PROJECT-SERVER-SHA256SUMS').write_text(f'{digest}  {archive.name}\n', encoding='ascii')
-(output / 'project-server.json').write_text(json.dumps({'version': version, 'name': archive.name, 'bytes': archive.stat().st_size, 'sha256': digest, 'nodeRuntimeIncluded': False, 'requiredHostNode': '24+', 'remoteNodeRuntimeTargets': ['win32-x64', 'linux-x64', 'linux-arm64'], 'architecture': 'portable JavaScript'}, indent=2), encoding='utf-8')
+(output / 'project-server.json').write_text(json.dumps({'version': version, 'name': archive.name, 'bytes': archive.stat().st_size, 'sha256': digest, 'nodeRuntimeIncluded': False, 'requiredHostNode': '24+', 'pluginCatalogSha256': hashlib.sha256(catalog.read_bytes()).hexdigest(), 'architecture': 'portable JavaScript'}, indent=2), encoding='utf-8')
 for name in readme_files:
     shutil.copyfile(root / name, output / name)
 shutil.copytree(root / 'docs', output / 'docs', dirs_exist_ok=True, ignore=shutil.ignore_patterns(*readme_templates))

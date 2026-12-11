@@ -15,7 +15,8 @@ export async function prepareDesktop(platform, arch, stageRoot = path.join(root,
   await cp(path.join(root, 'docs', 'apache-guacamole-license.md'), path.join(staging, 'apache-guacamole-license.md'));
   for (const name of ['main.cjs', 'preload.cjs', 'desktop-message-preload.cjs', 'remote-navigation-preload.cjs', 'policy.cjs', 'desktop-preferences.cjs', 'direct-save.cjs', 'security.json']) await cp(path.join(root, 'electron', name), path.join(staging, name));
   await cp(path.join(root, 'build', 'icons', '128x128.png'), path.join(staging, 'tray-icon.png'));
-  for (const name of ['server', 'shared']) await cp(path.join(root, name), path.join(staging, name), { recursive: true, filter: filename => !/\.(?:check|test)\.m?[jt]s$|\.d\.mts$/.test(filename) });
+  for (const name of ['server', 'shared']) await cp(path.join(root, name), path.join(staging, name), { recursive: true,
+    filter: filename => !/\.(?:check|test)\.m?[jt]s$|\.d\.mts$/.test(filename) && filename !== path.join(root, 'server', 'todo-lists.mjs') });
   const packages = JSON.parse(await readFile(new URL('./server-runtime.json', import.meta.url), 'utf8'));
   const serialPackages = ['@serialport/bindings-cpp', '@serialport/stream', '@serialport/bindings-interface', '@serialport/parser-readline', '@serialport/parser-delimiter', 'node-gyp-build', 'debug', 'ms'];
   for (const name of [...packages, ...serialPackages]) {
@@ -27,8 +28,10 @@ export async function prepareDesktop(platform, arch, stageRoot = path.join(root,
   }
   const prebuild = path.join('node_modules', '@serialport', 'bindings-cpp', 'prebuilds', platform === 'darwin' ? 'darwin-x64+arm64' : `${platform}-${arch}`);
   await cp(path.join(root, prebuild), path.join(staging, prebuild), { recursive: true });
-  await cp(path.join(root, 'dist'), path.join(staging, 'dist'), { recursive: true });
-  await (await import('./stage-ssh-node.mjs')).stageSshNode(path.join(staging, 'ssh-node'));
+  const { builtPluginCatalog, ensurePluginCatalog } = await import('./official-plugins.mjs');
+  await ensurePluginCatalog();
+  await cp(path.join(root, 'dist'), path.join(staging, 'dist'), { recursive: true, filter: file => file !== builtPluginCatalog });
+  await cp(builtPluginCatalog, path.join(staging, 'official-plugins.json'));
   await writeFile(path.join(staging, 'package.json'), JSON.stringify({ name: 'devkit', productName: 'DevKit', version: manifest.version, main: 'main.cjs', description: manifest.description, author: manifest.author, license: manifest.license }, null, 2));
   return { manifest, staging };
 }

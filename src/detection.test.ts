@@ -69,6 +69,18 @@ describe('总览匹配清单', () => {
 });
 
 describe('推荐顺序和打开方式', () => {
+  it('把多行待办传给清单导入预览', () => {
+    const text = '  - [ ] 核对输入\n  - [x] 发布清单\n';
+    expect(detectTools(text)).toContainEqual(expect.objectContaining({ kind: 'workspace', id: 'project-todos', workspaceInput: text }));
+  });
+  it('Mermaid 绘图入口带入图定义，文件路径只提示选择源文件', () => {
+    for (const input of ['flowchart TD\n  A --> B', 'stateDiagram-v2\n  [*] --> Ready']) {
+      expect(detectTools(input)).toContainEqual(expect.objectContaining({ kind: 'tool', id: 'mermaid-diagram', input }));
+    }
+    const match = detectTools('/work/order-flow.mmd').find(item => item.id === 'mermaid-diagram');
+    expect(match?.kind).toBe('tool');
+    expect(match).not.toHaveProperty('input');
+  });
   it('联调抓包可从总览进入，原始 HTTP 请求仍匹配本机解析和共享栏目', () => {
     for (const intent of ['联调抓包', '共享抓包']) {
       expect(detectTools(intent)).toContainEqual(expect.objectContaining({ id: 'traffic-proxy', kind: 'workspace' }));

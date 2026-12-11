@@ -1,3 +1,4 @@
+import RuntimePluginLink from './RuntimePluginLink';
 import FloatingDetails from './FloatingDetails';
 import { TextArea, TextInput } from './TextControl';
 import type { ServiceDraft } from './detection';
@@ -183,7 +184,7 @@ function JarForm({ active, instance, seed, state, close, saved }: { seed?: Servi
         <p className="jar-help">可填 app.pid / app.log 延续脚本文件名。旧脚本启动的进程请先由原脚本停止，再通过工具启动。</p>
         <JarRuntimeSettings value={runtime} onChange={setRuntime} />
       </fieldset></div>
-      {error && <p className="jar-error" role="alert">{error}</p>}
+      {error && <p className="jar-error" role="alert">{error} <RuntimePluginLink message={error} /></p>}
       <footer><button className="text-button" type="button" disabled={busy} onClick={() => void cancel()}>取消</button><MotionButton busy={busy} className="run-button" disabled={busy} type="submit">保存服务</MotionButton></footer>
     </form>
     {picker && <HostPathPicker name={group?.name || (remoteAccess() ? '共享主机' : '本机')} systemPicker={!hostId && window.devkitJar ? () => pickSystem(picker) : undefined} kind={picker === 'directory' ? 'directory' : picker === 'jar' ? 'jar' : 'file'} request={directory => jarRequest<RemoteDirectory>('browse', { hostId, directory, kind: picker === 'directory' ? 'directory' : picker === 'jar' ? 'jar' : 'file' })} close={() => setPicker(null)} select={filename => { setPicker(null); void task(() => pickFile(picker, filename)); }} />}
@@ -225,7 +226,7 @@ function JarFileLog({ service, active, auto, interval }: { service: JarInstance;
       }}>回到底部</button><button type="button" className="text-button" onClick={() => setRefresh(value => value + 1)}><RefreshCw size={14} />刷新日志</button></div>
     </div>
     {log?.path && <p className="jar-help">{log.path}</p>}
-    {error && <p className="jar-error" role="alert">{error}</p>}
+    {error && <p className="jar-error" role="alert">{error} <RuntimePluginLink message={error} /></p>}
     <pre ref={output} tabIndex={0} data-modal-focus aria-label="服务日志内容" onScroll={event => {
       const el = event.currentTarget;
       followEnd.current = el.scrollHeight - el.clientHeight - el.scrollTop < 3;
@@ -367,7 +368,7 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
     <div className="jar-toolbar">{hostOptions.length > 1 && <label className="jar-host-filter">实例主机<select value={selectedListHost ?? "all"} onChange={event => { setListHost(event.target.value === "all" ? null : event.target.value); setPage(0); }}>
       <option value="all">全部主机</option>{hostOptions.map(host => <option key={host.id} value={host.id}>{hostRole(host)}</option>)}
     </select></label>}<label className="jar-search"><Search size={16} /><TextInput embedded aria-label="搜索服务" placeholder="搜索名称或路径" value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} /></label><div className="jar-actions"><label className="jar-auto"><input role="switch" className="liquid-toggle" type="checkbox" checked={auto} onChange={event => setAuto(event.target.checked)} />自动刷新</label><MotionButton busy={busy} className="text-button" disabled={busy || !available} onClick={() => void task(refresh)}><RefreshCw size={15} />刷新</MotionButton></div></div>
-    {error && <p className="jar-error" role="alert">{error}</p>}{notice && <p className="jar-notice" role="status">{notice}</p>}
+    {error && <p className="jar-error" role="alert">{error} <RuntimePluginLink message={error} /></p>}{notice && <p className="jar-notice" role="status">{notice}</p>}
     {monitorError && <p className="jar-warning" role="alert">状态刷新失败，以下显示上次结果：{monitorError}</p>}
     <HostProgress groups={state?.groups} retry={id => void hosts.retry(id)} />
     {hostLink && state && !hostOptions.some(host => host.id === hostLink) && <p className="pc-notice" role="status">{missingResourceLink('主机')}</p>}
@@ -427,7 +428,7 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
       description={targetGroup(state?.groups, viewer.hostId)?.name || (remoteAccess() ? '共享主机' : '本机')}
       closeLabel={viewer.logMode === 'console' ? '关闭控制台' : '关闭日志'} close={closeViewer}>
       {viewer.logMode === 'console' ? <>
-        {error && <p className="jar-error" role="alert">{error}</p>}
+        {error && <p className="jar-error" role="alert">{error} <RuntimePluginLink message={error} /></p>}
         <JarConsole id={viewer.id} name={viewer.name} control={canControl(viewer)} active={active} stop={() => void command(viewer, 'stop')} />
       </> : <JarFileLog service={viewer} active={active} auto={auto} interval={logSeconds} />}
     </Modal>}

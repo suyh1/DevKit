@@ -108,7 +108,7 @@
     "tokens": "Convert design tokens",
     "svg-optimize": "Optimize SVG images",
     "css-grid": "Preview CSS Grid layouts",
-    "mermaid-diagram": "Render Mermaid diagrams offline",
+    "mermaid-diagram": "Install the official Mermaid plugin to render diagrams offline and export SVG",
     "pixel-diff": "Compare screenshots pixel by pixel",
     "image-compress": "Compare compressed images and export a result",
     "favicon-kit": "Generate a favicon bundle from one source image",

@@ -40,7 +40,7 @@ async function fixture(run, projectLocal = false) {
   } finally {
     assert.equal(path.dirname(path.resolve(directory)), path.resolve(parent));
     assert.ok(path.basename(directory).startsWith('devkit-readme-'));
-    await rm(directory, { recursive: true, force: true });
+    await rm(directory, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 });
   }
 }
 
@@ -192,16 +192,7 @@ test('Node wrapper and direct Python server packager ship the freshly generated 
       'transfer.html': { file: 'transfer.js' }, 'search-worker': { file: 'task-search/worker.js' },
     }));
     await writeFile(path.join(directory, 'docs/project-center.md'), '# Fixture guide');
-    await writeFile(path.join(directory, 'scripts/stage-ssh-node.mjs'), `
-import { mkdir, writeFile } from 'node:fs/promises';
-import path from 'node:path';
-const directory = process.argv[2];
-await mkdir(directory, { recursive: true });
-for (const target of ['win32-x64', 'linux-x64', 'linux-arm64']) {
-  await writeFile(path.join(directory, target + '.gz'), target);
-  await writeFile(path.join(directory, target + '.LICENSE'), 'fixture license');
-}
-`);
+    await writeFile(path.join(directory, 'dist/.vite/official-plugins.json'), JSON.stringify({ plugins: [] }));
     for (const [command, args] of [
       [process.execPath, ['scripts/package-project-server.mjs']],
       [python, ['scripts/package-project-server.py']],
@@ -229,7 +220,7 @@ for (const target of ['win32-x64', 'linux-x64', 'linux-arm64']) {
       ], { windowsHide: true });
       assert.match(stdout, /ZIP verified/);
       const identity = JSON.parse(await readFile(path.join(release, 'project-server.json'), 'utf8'));
-      assert.deepEqual(identity.remoteNodeRuntimeTargets, ['win32-x64', 'linux-x64', 'linux-arm64']);
+      assert.match(identity.pluginCatalogSha256, /^[a-f0-9]{64}$/);
     }
   }, true);
 });

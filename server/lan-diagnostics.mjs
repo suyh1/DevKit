@@ -1,7 +1,6 @@
 import { hostTarget, portDetails, probePort, resolveAddress } from './lan-probe.mjs';
 import { sshOutput } from './ssh-exec.mjs';
-import { closeSftp, detectSshTarget, trySftp } from './ssh-workspace-deploy.mjs';
-import { sshNodeAsset, sshNodeVersion } from './ssh-node-runtimes.mjs';
+import { closeSftp, detectSshTarget, inspectSshRuntime, trySftp } from './ssh-workspace-deploy.mjs';
 
 export async function diagnoseHost(host, { openSsh, openShare, openPort = probePort, resolve = resolveAddress }) {
   const { address, port } = hostTarget(host);
@@ -59,10 +58,7 @@ export async function diagnoseHost(host, { openSsh, openShare, openPort = probeP
       await check('部署通道', async () => { await closeSftp(sftp); return sftp ? '优先通过 SFTP 上传' : '通过 SSH 命令通道上传'; });
       await check('远程运行时', async () => {
         const target = await detectSshTarget(client, host.platform);
-        if (await sshNodeAsset(target.key)) return `${target.key} · 内置 Node.js v${sshNodeVersion} 将在首次管理时部署`;
-        const version = await sshOutput(client, 'node --version');
-        if (Number(/^v(\d+)\./.exec(version)?.[1] || 0) < 24) throw new Error(`${target.key} 需要 SSH 会话可执行 Node.js 24+`);
-        return `${target.key} · 使用目标机 ${version}`;
+        return `${target.key} · ${(await inspectSshRuntime(client, target)).detail}`;
       });
       if (host.modules.jar) await check('Java', () => sshOutput(client, 'java -version'));
       if (host.modules.nginx) await check('Nginx', () => sshOutput(client, 'nginx -v'));

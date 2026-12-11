@@ -136,7 +136,7 @@ JSON 格式化的缩进与换行位于「编辑器设置」。CSS 动效曲线�
 
 主机清单在搜索框下独立滚动。点主机名称可查看连接详情和可用操作。服务管理和 Nginx 配置顶部默认汇总目标主机的连接状态，展开可查看每台主机的进度，并重试失败的连接。
 
-通过 SSH 集中管理时，DevKit 自动识别 Windows x64、Linux x64 和 Linux ARM64（含兼容的麒麟 ARM64），从中心端离线部署便携 Node.js 和管理程序。优先使用 SFTP，未开放时通过 SSH 命令通道上传。JAR 目标需安装适合该应用的 Java，Nginx 目标需安装 nginx。见 [连接与权限](docs/workspace-sharing.md)。
+通过 SSH 集中管理时，DevKit 优先复用目标机已部署的便携运行时或 SSH 账号可用的 Node.js 24+。缺少时可在管理端安装对应 Windows x64、Linux x64 或 Linux ARM64 的官方运行时插件，再向目标机离线部署。优先使用 SFTP，未开放时通过 SSH 命令通道上传。JAR 目标需安装适合该应用的 Java，Nginx 目标需安装 nginx。见 [连接与权限](docs/workspace-sharing.md)。
 
 ## Nginx 配置
 
@@ -262,7 +262,9 @@ DEVKIT_PROJECT_PASSWORD='替换为独立访问口令' DEVKIT_SHARE_PROJECTS=true
 
 默认监听 `0.0.0.0:8765`。首次通过 `DEVKIT_SHARE_*` 选择至少一个服务，例如用 `DEVKIT_SHARE_LAN_HOSTS=true` 开放主机清单。编辑和执行另行授权。后续复用已保存设置，明确的环境变量逐项覆盖。主机可配置 HTTPS 证书、独立访客及访问审计。同一配置目录由一个主机进程使用。停止独立服务后，可使用与启动时相同的数据目录配置，运行 `node server/start.mjs --restore-configs <备份.zip>`；同一备份中断后可重跑继续。变量、证书及会话撤销见 [共享工作台](docs/workspace-sharing.md)。
 
-远程托管支持 Windows x64、Linux amd64、Linux ARM64 与 macOS Apple Silicon。前三种目标可部署发行包自带的 Node.js，macOS 目标需预装 Node.js 24+。独立服务与桌面端共用共享权限校验和运维栏目。
+在桌面端打开 **偏好设置 → 官方插件**，选择在线安装，或导入从[官方插件发布页](https://github.com/suyh1/DevKit/releases/tag/official-plugins)取得的 `.devkit-plugin` 文件。Mermaid 绘图、待办清单及三种远程托管运行时分别安装，即时启用。卸载待办插件后，清单保留，重装可继续使用。共享访客由管理员在提供服务的主机上安装插件，并单独开放待办权限。独立服务支持在运行中执行 `node server/start.mjs --plugins list`、`--plugins install <插件 ID>`、`--plugins import <插件文件>`、`--plugins enable|disable|uninstall <插件 ID>`，请使用与运行服务相同的数据路径及账户。
+
+远程托管支持 Windows x64、Linux amd64、Linux ARM64 与 macOS Apple Silicon。macOS 目标使用预装的 Node.js 24+。独立服务与桌面端共用共享权限校验和运维栏目。
 
 容器工作台可就地恢复 Compose 备份，定时任务支持秒级计划和后台执行。运维工作台保存的数据库密码与环境变量敏感值会随主机配置 ZIP 一起备份，请限制备份文件的访问范围。
 
@@ -327,9 +329,9 @@ DEVKIT_PROJECT_PASSWORD='替换为独立访问口令' DEVKIT_SHARE_PROJECTS=true
 
 正式发行目标为 **5 分钟以内**，从版本标签触发 Actions 开始计时，直到 GitHub Release 的安装包可下载。排查耗时时可在 Actions 查看各阶段记录。
 
-普通提交和拉取请求只运行一轮无窗口检查和前端构建。推送版本标签后，工作流额外构建并校验 Windows x64、Linux amd64、Linux ARM64、macOS Apple Silicon (ARM64) 安装包及 Node.js 24 独立服务 ZIP，全部通过后自动发布。安装包和 SHA-256 校验清单可在 [GitHub Releases](https://github.com/suyh1/DevKit/releases) 下载。
+普通提交和拉取请求运行无窗口检查和前端构建。推送 main 还会在校验通过后更新独立的官方插件下载页。推送版本标签后，工作流额外构建并校验 Windows x64、Linux amd64、Linux ARM64、macOS Apple Silicon (ARM64) 安装包及 Node.js 24 独立服务 ZIP，全部通过后自动发布。安装包和 SHA-256 校验清单可在 [GitHub Releases](https://github.com/suyh1/DevKit/releases) 下载。
 
-发行时，无窗口检查与前端构建并行，各平台复用同一份前端产物。Linux 安装包用 GNU tar 保存长路径并使用快速 gzip 压缩，Windows 安装包使用 NSIS 的 ZIP 压缩，macOS 安装包使用系统 `hdiutil` 生成快速压缩的未签名 `.dmg`（附 ad-hoc 签名以支持 Apple Silicon），云端会并行准备 Windows 发行所需的运行时和构建依赖。下载文件可能因快速压缩而略大。
+发行时，无窗口检查与前端构建并行，各平台复用同一份前端产物。Linux 安装包用 GNU tar 保存长路径并使用快速 gzip 压缩，Windows 安装包使用 NSIS 的 ZIP 压缩，macOS 安装包使用系统 `hdiutil` 生成快速压缩的未签名 `.dmg`（附 ad-hoc 签名以支持 Apple Silicon），官方插件由单独的构建步骤生成并校验。下载文件可能因快速压缩而略大。
 
 手动运行工作流可生成供验证的构建产物。需要回归桌面窗口或平台相关功能时，可勾选 `full_regression`；常规构建和正式发行默认关闭此选项。完整回归会在四个桌面目标生成 28 个共享栏目的宽屏与窄屏截图，并以 `workspace-layouts-<平台>` 保存 7 天。本地验证同一布局可运行 `npm run build` 和 `node scripts/smoke-desktop.mjs --workspace-pages-only`。本地验证待办和共享可用 `npm run test:electron -- --sharing-settings-only`。
 
@@ -337,7 +339,7 @@ Apple Silicon runner 排队时，可手动勾选 `macos_packaging_on_intel` 使�
 
 ### 开发与构建命令
 
-构建机使用 Node.js 24 和 `tar`，Linux / macOS 构建机还需 `unzip`。制作 `.deb` 或独立服务 ZIP 需 Python 3.10+；制作 macOS `.dmg` 需在 macOS 主机运行（使用系统自带 `codesign` 与 `hdiutil`）。首次构建会获取并校验 Electron 和 SSH 目标机用的便携 Node.js，构建完成后可在离线环境部署。可提供本地官方 Node.js 发布归档，通过 `DEVKIT_SSH_NODE_DIST_DIR` 指定所在目录。
+构建机使用 Node.js 24 和 `tar`，Linux / macOS 构建机还需 `unzip`。制作 `.deb` 或独立服务 ZIP 需 Python 3.10+；制作 macOS `.dmg` 需在 macOS 主机运行（使用系统自带 `codesign` 与 `hdiutil`）。桌面基础包包含 Electron 和当前官方插件目录。运行 `npm run bundle:plugins` 单独生成五个离线插件文件，输出到 `artifacts/release-{{VERSION}}/`。其中便携 Node.js 由构建机获取并校验。可提供本地官方 Node.js 发布归档，通过 `DEVKIT_SSH_NODE_DIST_DIR` 指定所在目录。
 
 ```sh
 npm ci

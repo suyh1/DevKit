@@ -1,4 +1,5 @@
 import FloatingDetails from './FloatingDetails';
+import { openPluginManager } from './official-plugins';
 import type { NoticeKind } from './ToastStack';
 import SegmentedControl from './SegmentedControl';
 import { themeStyles } from './themes';
@@ -48,7 +49,7 @@ export default function Settings({ preferences, onChange, favorites, onFavorites
       <button key={key} type="button" onClick={() => {
         const section = document.getElementById('preference-' + key);
         section?.focus({ preventScroll: true }); section?.scrollIntoView({ block: 'start' });
-      }}>{label}</button>)}</nav>
+      }}>{label}</button>)}{window.devkitPlugins && <button type="button" onClick={() => openPluginManager()}>官方插件</button>}</nav>
     <section id="preference-appearance" tabIndex={-1} className="settings-section"><h2><Monitor size={17} />外观</h2>
       <div className="setting-row">
         <span><strong>明暗模式</strong><small>跟随系统时会自动响应系统主题变化</small></span>

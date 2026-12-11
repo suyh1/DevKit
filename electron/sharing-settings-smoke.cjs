@@ -332,6 +332,7 @@ module.exports = async function sharingSettingsSmoke(window, output) {
       await window.webContents.insertText('本机待办 @today');
       const todoLine = 'document.querySelectorAll(".td-editor .cm-line")[1]?.textContent.trim()';
       await wait(`${todoLine} === "☐ 本机待办 @today"`);
+      assert.equal(await js('window.dispatchEvent(new CustomEvent("devkit-plugin-before-remove", { detail: { id: "project-todos" }, cancelable: true }))'), false);
       press('Enter', [mod]);
       await wait(`${todoLine} === "本机待办 @today"`);
       press('Enter', [mod]);

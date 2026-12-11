@@ -16,7 +16,7 @@ import { createCollabStore } from './collab-store.mjs';
 import { createFileShares } from './file-shares.mjs';
 import { createKnowledgeBase } from './knowledge-base.mjs';
 import { createGitWorkspace } from './git-workspace.mjs';
-import { createTodoLists } from './todo-lists.mjs';
+import { createTodoPluginHost } from './todo-plugin-host.mjs';
 import { createDbWorkbench } from './db-workbench.mjs';
 import { createContainersManager } from './containers-manager.mjs';
 import { createCronManager } from './cron-manager.mjs';
@@ -28,6 +28,20 @@ import { createFleetRadar } from './fleet-radar.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const directory = path.resolve(process.env.DEVKIT_PROJECT_DATA || path.join(root, 'configs'));
+const { configureOfficialPlugins } = await import('./official-plugins.mjs');
+const plugins = configureOfficialPlugins(process.env.DEVKIT_PLUGIN_DIR || directory + '.plugins');
+if (process.argv[2] === '--plugins') {
+  const [, , , action = 'list', value] = process.argv;
+  try {
+    if (action === 'list') console.table(plugins.list().map(({ id, name, version, status, filename }) => ({ id, name, version, status, filename })));
+    else {
+      const id = action === 'import' ? await plugins.importFile(path.resolve(value))
+        : action === 'install' ? await plugins.install(value) : await plugins.change(value, action);
+      console.log(id, plugins.list().find(item => item.id === id)?.status, plugins.directory);
+    }
+  } catch (error) { console.error(error.message); process.exitCode = 1; }
+  process.exit(process.exitCode || 0);
+}
 if (process.argv[2] === '--restore-configs') {
   if (process.argv.length !== 4) throw new Error('用法：node server/start.mjs --restore-configs <备份.zip>');
   const { applyConfigRestore, pendingConfigRestore, prepareConfigRestore } = await import('./config-restore.mjs');
@@ -100,7 +114,7 @@ try {
   if (services['dev-docs'].enabled) developmentDocs = await createKnowledgeBase(directory, 'dev-docs');
   if (services.knowledge.enabled || services['incident-blackbox'].enabled) knowledge = await createKnowledgeBase(directory);
   if (services['project-todos'].enabled)
-    projectTodos = await createTodoLists(directory).catch(error => console.error(`待办清单配置：${error.message}`));
+    projectTodos = createTodoPluginHost(directory);
   if (services['db-workbench'].enabled) dbWorkbench = await createDbWorkbench(directory);
   if (services.containers.enabled || services['incident-blackbox'].enabled) containers = await createContainersManager(directory);
   if (services['cron-jobs'].enabled) cronJobs = await createCronManager(directory);

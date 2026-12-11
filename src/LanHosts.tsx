@@ -1,3 +1,4 @@
+import RuntimePluginLink from './RuntimePluginLink';
 import { measureDirectoryRoom } from './directory-room';
 import { SessionDock, SessionToolTarget } from './SessionDock';
 import FullscreenSessions from './FullscreenSessions';
@@ -192,7 +193,7 @@ function HostEditor({ active, host, seed, hosts, close, save, canConnect, busy, 
             <label className="lan-field"><span>设备 MAC 地址</span><TextInput value={draft.mac || ''} onChange={event => patch({ mac: event.target.value })} maxLength={17} spellCheck={false} placeholder="00:11:22:33:44:55" /></label>
           </div>
         </fieldset>}
-        {error && <p className="lan-host-error" ref={formError} tabIndex={-1} role="alert">{error}</p>}
+        {error && <p className="lan-host-error" ref={formError} tabIndex={-1} role="alert">{error} <RuntimePluginLink message={error} /></p>}
       </div>
       <footer className="lan-host-footer">
         {ssh && <span className="lan-host-security"><ShieldCheck size={15} />首次连接需核对 SSH 指纹</span>}
@@ -553,9 +554,9 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
     {diagnostic && <Modal title={`连接诊断 · ${diagnostic.host.name}`} closeLabel="关闭连接诊断" close={() => { focusHost(diagnostic.host.id); setDiagnostic(undefined); setError(''); }} busy={busy}>
       <p className="lan-note">检测时间 {new Date(diagnostic.result.checkedAt).toLocaleString()}</p>
       <ul className="lan-diagnostic" aria-label="诊断结果">{diagnostic.result.checks.map(check => <li key={check.name}>
-        <strong>{check.name}</strong><span data-state={check.state}>{check.state === 'pass' ? '通过' : check.state === 'skip' ? '跳过' : check.detail === diagnostic.result.fingerprint ? '待核对' : '失败'}</span><small>{check.detail}</small>
+        <strong>{check.name}</strong><span data-state={check.state}>{check.state === 'pass' ? '通过' : check.state === 'skip' ? '跳过' : check.detail === diagnostic.result.fingerprint ? '待核对' : '失败'}</span><small>{check.detail} <RuntimePluginLink message={check.detail} /></small>
       </li>)}</ul>
-      {error && <p className="pc-error" role="alert">{error}</p>}
+      {error && <p className="pc-error" role="alert">{error} <RuntimePluginLink message={error} /></p>}
       <footer><ModalCancel />{diagnostic.result.fingerprint && allowed('edit') && <button className="run-button" disabled={busy} onClick={() => void task(async () => {
         if (await verify(diagnostic.host)) await diagnose(diagnostic.host);
       }, true)}>核对指纹并继续</button>}</footer>

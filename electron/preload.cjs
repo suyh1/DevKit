@@ -21,6 +21,14 @@ contextBridge.exposeInMainWorld('devkitDesktop', {
   closeSettings: (action, value) => desktopRequest('devkit:desktop-settings', action, value),
   chooseClose: (action, remember) => desktopRequest('devkit:choose-close', action, remember),
 });
+contextBridge.exposeInMainWorld('devkitPlugins', {
+  request: (action, id) => desktopRequest('devkit:plugins', action, id),
+  onChange: listener => {
+    const handler = () => listener();
+    ipcRenderer.on('devkit:plugins-changed', handler);
+    return () => ipcRenderer.removeListener('devkit:plugins-changed', handler);
+  },
+});
 contextBridge.exposeInMainWorld('devkitProjects', {
   request: (action, payload) => ipcRenderer.invoke('devkit:projects', action, payload),
 });

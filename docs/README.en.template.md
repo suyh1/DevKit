@@ -56,9 +56,15 @@ DEVKIT_PROJECT_PASSWORD='replace-with-your-password' DEVKIT_SHARE_PROJECTS=true 
 
 From another device on the same trusted LAN, open `http://<host-ip>:8765` and enter the password. On the first start, enable at least one workspace. The host stores its configuration in `configs/` beside `server/`. Open **配置文件** (Configuration Files) on the desktop to download or restore a ZIP. Check the full destination and backup paths, then choose **恢复并重启** (Restore and Restart). DevKit restarts automatically and shows the result and the backup location. To restore a stopped standalone server, run `node server/start.mjs --restore-configs <backup.zip>` with the same data directory setting you use for the service. Rerun the command with the same ZIP to resume an interrupted restore. See the [backup and import guide](docs/project-center.md#从-zip-恢复配置).
 
-SSH management supports Windows x64, Linux amd64, Linux ARM64 and macOS on Apple Silicon. The first three targets can use the bundled Node.js runtime. Mac targets need Node.js 24 or later. The standalone server shares the desktop app’s permission checks and operations workspaces.
+SSH management supports Windows x64, Linux amd64, Linux ARM64 and macOS on Apple Silicon. DevKit reuses a previously deployed runtime or Node.js 24+ available to the SSH account. The first three targets also support an optional portable runtime from the managing host. macOS targets use their own Node.js 24+. The standalone server shares the desktop app’s permission checks and operations workspaces.
 
 The Containers workspace can restore the previous Compose file. Scheduled jobs support second-level schedules and can run in the background. Host configuration ZIPs also contain saved database passwords and sensitive environment values. Restrict access to those backups.
+
+## Official plugins
+
+Open **偏好设置 → 官方插件** (Preferences → Official plugins) to install Mermaid diagrams, Todo Lists or the SSH runtime for a specific target. Choose online installation or import a matching `.devkit-plugin` file downloaded from the [official plugin release](https://github.com/suyh1/DevKit/releases/tag/official-plugins). Installation and activation take effect immediately. Removing the Todo Lists plugin preserves saved lists. Install shared plugins on the serving host and grant visitor access separately.
+
+On a standalone host, run `node server/start.mjs --plugins list` with the service account and data path. Use `--plugins install <id>` or `--plugins import <file>`, and `--plugins enable|disable|uninstall <id>` to manage installed plugins while the server is running. To build offline packages from source, run `npm run bundle:plugins` and open `artifacts/release-{{VERSION}}/`.
 
 ## Develop from source
 

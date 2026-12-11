@@ -1,4 +1,5 @@
 import { TextInput } from './TextControl';
+import { useOfficialPlugins } from './official-plugins';
 import Skeleton from './Skeleton';
 import SegmentedControl from './SegmentedControl';
 import { measureDirectoryRoom } from './directory-room';
@@ -33,6 +34,7 @@ function ShareRoots({ roots }: { roots: { label: string; directory: boolean; pat
 }
 
 export function PublishedFileShares({ active }: { active: boolean }) {
+  const todosInstalled = useOfficialPlugins().installed.has('project-todos');
   const [shares, setShares] = useState<PublishedShare[] | null>(null), [selected, setSelected] = useState(''), [query, setQuery] = useState('');
   const [error, setError] = useState('');
   const resource = useWorkspaceResource('file-shares');
@@ -67,7 +69,7 @@ export function PublishedFileShares({ active }: { active: boolean }) {
           <header><div><h2>{share.name}</h2><small>共享范围 · {scopeLabel(share.roots)}</small></div></header>
           <div className="pl-share-detail-body">
             <div className="pl-share-detail-title"><h3>共享范围</h3><small>{scopeLabel(share.roots)}</small></div>
-            <CreateRelated from="file-shares" page="project-todos" resource={share.name}>新建引用此共享的待办清单</CreateRelated>
+            {todosInstalled && <CreateRelated from="file-shares" page="project-todos" resource={share.name}>新建引用此共享的待办清单</CreateRelated>}
             <ShareRoots roots={share.roots} />
           </div>
         </section>}
@@ -79,6 +81,7 @@ export function PublishedFileShares({ active }: { active: boolean }) {
 type ShareDraft = Pick<FileShare, 'name' | 'lan' | 'published' | 'enabled'> & { port: string; paths: string[] };
 type ShareEditor = { id?: string; revision: number; draft: ShareDraft };
 export default function FileShares({ active }: { active: boolean }) {
+  const todosInstalled = useOfficialPlugins().installed.has('project-todos');
   const [state, setState] = useState<FileShareState | null>(null), [editor, setEditor] = useState<ShareEditor | null>(null);
   const [error, setError] = useState(''), [editorError, setEditorError] = useState(''), [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false), [choosing, setChoosing] = useState(false);
@@ -194,7 +197,7 @@ export default function FileShares({ active }: { active: boolean }) {
                 aria-label={`复制 ${new URL(link).host} 的共享链接`} onClick={() => copy(link)}><Copy size={16} />复制链接</button></li>)}</ul>
             </details>}
             <div className="pl-share-detail-title"><h3>共享范围</h3><small>{scopeLabel(share.roots)}</small></div>
-            <CreateRelated from="file-shares" page="project-todos" resource={share.name}>新建引用此共享的待办清单</CreateRelated>
+            {todosInstalled && <CreateRelated from="file-shares" page="project-todos" resource={share.name}>新建引用此共享的待办清单</CreateRelated>}
             <ShareRoots roots={share.roots} />
           </div>
         </section>}

@@ -1,21 +1,15 @@
-import FloatingDetails from './FloatingDetails';
-import { TextInput } from './TextControl';
-import Skeleton from './Skeleton';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, Check, Code2, Download, FileText, Link2, ListPlus, ListTree, Plus, RefreshCw, Save, Settings2, Trash2, Upload, X } from 'lucide-react';
-import { measureDirectoryRoom } from './directory-room';
-import { useBeforeUnload, useConfirmation } from './Confirmation';
-import { readText, saveText } from './files';
-import { fileShareRequest, publishedShares, todoRequest } from './planning-share-api';
+import {
+  FloatingDetails, TextInput, Skeleton, measureDirectoryRoom, useBeforeUnload, useConfirmation,
+  readText, saveText, fileShareRequest, publishedShares, todoRequest, Modal, ModalCancel, ModalForm,
+  RelatedLink, useRelatedCreation, useWorkspaceFeedback, useWorkspaceGuard, openWorkspaceLink,
+  ResourceLink, useWorkspaceResource, workspaceModules, tools,
+} from './todo-plugin-api';
 import type { FileShareState, TodoDocument } from './planning-share-api';
-import { Modal, ModalCancel, ModalForm } from './project-components';
 import type { TodoEditorHandle } from './TodoTextEditor';
 import TodoOutline, { needsTodoFollowUp } from './TodoOutline';
 import TodoSyntaxActions from './TodoSyntaxActions';
-import { RelatedLink, useRelatedCreation, useWorkspaceFeedback, useWorkspaceGuard } from './related-workspaces';
-import { openWorkspaceLink, ResourceLink, useWorkspaceResource } from './workspace-links';
-import { workspaceModules } from './catalog';
-import { tools } from './tools';
 import type { ToolId } from './tools';
 import { parseTodo, todoDateKey, todoReferences, todoStorageLimit, todoTaskTitle } from '../shared/todo-text.mjs';
 import type { TodoReference } from '../shared/todo-text.mjs';
@@ -24,13 +18,15 @@ import './todo-lists.css';
 const TodoTextEditor = lazy(() => import('./TodoTextEditor'));
 type Draft = { base: TodoDocument; body: string };
 type SettingsDraft = { current?: TodoDocument; name: string; published: boolean; reference?: string; imported?: string };
-export default function TodoLists({ active, portal = false, canEdit = !portal, onOpenTool }: {
-  active: boolean; portal?: boolean; canEdit?: boolean; onOpenTool?: (tool: ToolId) => void;
+export type TodoRecovery = { draft: Draft | null; settings: SettingsDraft | null };
+export default function TodoLists({ active, portal = false, canEdit = !portal, onOpenTool, recovery, seed, consumeSeed }: {
+  active: boolean; portal?: boolean; canEdit?: boolean; onOpenTool?: (tool: ToolId) => void; recovery?: TodoRecovery;
+  seed?: { text: string }; consumeSeed?: () => void;
 }) {
   const guard = useWorkspaceGuard();
   const feedback = useWorkspaceFeedback();
-  const [documents, setDocuments] = useState<TodoDocument[] | null>(null), [selectedId, setSelected] = useState('');
-  const [draft, setDraft] = useState<Draft | null>(null), [settings, setSettings] = useState<SettingsDraft | null>(null);
+  const [documents, setDocuments] = useState<TodoDocument[] | null>(null), [selectedId, setSelected] = useState(recovery?.draft?.base.id ?? '');
+  const [draft, setDraft] = useState<Draft | null>(recovery?.draft ?? null), [settings, setSettings] = useState<SettingsDraft | null>(recovery?.settings ?? null);
   const [error, setError] = useState(''), [formError, setFormError] = useState(''), [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false), [outline, setOutline] = useState(false), [line, setLine] = useState(1);
   const [jumpTo, setJumpTo] = useState(0);
@@ -48,6 +44,15 @@ export default function TodoLists({ active, portal = false, canEdit = !portal, o
   const outdated = dirty && saved?.revision !== draft.base.revision;
   const model = useMemo(() => parseTodo(text), [text]);
   useBeforeUnload(dirty);
+  useEffect(() => {
+    if (recovery) { recovery.draft = draft; recovery.settings = settings; }
+  }, [recovery, draft, settings]);
+  useEffect(() => {
+    if (!dirty && !settings && !busy) return;
+    const protect = (event: Event) => { if ((event as CustomEvent).detail?.id === 'project-todos') event.preventDefault(); };
+    window.addEventListener('devkit-plugin-before-remove', protect);
+    return () => window.removeEventListener('devkit-plugin-before-remove', protect);
+  }, [dirty, settings, busy]);
 
   const refresh = useCallback(() => {
     setError('');
@@ -68,6 +73,15 @@ export default function TodoLists({ active, portal = false, canEdit = !portal, o
     if (!dirty) return true;
     return confirm({ title, detail: '当前清单有未保存的编辑。放弃后将载入已保存的文本。', confirm: '放弃编辑', cancel: '继续编辑' });
   }
+  const consumed = useRef<typeof seed>(undefined);
+  useEffect(() => {
+    if (!active || !canEdit || !documents || busy || settings || !seed || consumed.current === seed) return;
+    consumed.current = seed;
+    consumeSeed?.();
+    void discard('导入总览中的任务？').then(allow => {
+      if (allow) setSettings({ name: '待办清单', published: false, imported: seed.text });
+    });
+  }, [active, canEdit, documents, busy, settings, seed, consumeSeed]);
   async function select(id: string, target = 0) {
     if (sheet?.id !== id) {
       if (!await discard()) return;
@@ -290,7 +304,7 @@ export default function TodoLists({ active, portal = false, canEdit = !portal, o
         {message && <p role="status">{message}</p>}</div>}
     </div>}
     {settings && <Modal title={settings.current ? '清单设置' : settings.imported !== undefined ? '导入清单' : '新建清单'} closeLabel="关闭清单设置"
-      description={settings.imported === undefined ? undefined : portal ? '文件将作为一份新清单发布到共享工作台。' : '文件将保存为一份新清单。'}
+      description={settings.imported === undefined ? undefined : portal ? '导入的任务将作为一份新清单发布到共享工作台。' : '导入的任务将保存为本机的一份新清单。'}
       active={active} close={closeSettingsForm} draft={{ name: settings.name, published: settings.published }} busy={busy} className="td-settings-dialog">
       <ModalForm footer={<footer className="pc-form-footer"><ModalCancel /><button className="run-button" disabled={busy}>{settings.imported !== undefined ? '导入' : '保存'}</button></footer>} className="td-settings" onSubmit={event => {
         event.preventDefault();

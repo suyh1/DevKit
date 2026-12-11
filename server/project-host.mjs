@@ -14,6 +14,7 @@ import { sharingServices, sharingAliases, hasLegacySharing, visitorServices } fr
 import { gitReads } from './git-workspace.mjs';
 import { createSharingAudit, matchesPassword, passwordRecord, updateVisitors } from './sharing-visitors.mjs';
 import { webTransferLimit } from './lan-sftp.mjs';
+import { officialPlugins } from './official-plugins.mjs';
 
 const auditActions = new Set(['command', 'replace-begin', 'replace-finish', 'replace-restore', 'apply-draft', 'restore-backup', 'restore-disk', 'reload-restored', 'save-files', 'config-save', 'create', 'upsert', 'remove', 'start', 'stop', 'send', 'save-library', 'restore-library', 'startup-install', 'startup-remove', 'console-claim', 'toggle', 'export']);
 const lanAuditActions = new Set(['save', 'remove', 'import-connections', 'test', 'diagnose', 'reset-trust', 'terminal-open', 'file-open', 'file-rename', 'file-remove', 'file-mkdir', 'scan-start', 'wake', 'vnc-open', 'rdp-open', 'rdp-file-upload', 'file-upload', 'file-download']);
@@ -175,6 +176,16 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
         const services = visitor ? visitorServices(publication.services, visitor.services) : publication.services;
         const next = { services, ...sharingAliases(services) };
         const capabilities = authorized ? { ...next, visitor: session.visitor } : {};
+        if (url.pathname === '/api/official-plugins' || url.pathname.startsWith('/official-plugins/assets/')) {
+          if (!authorized) return json(401, { error: '请先登录共享工作台。' });
+          if (request.method !== 'GET') return json(405, { error: '共享访客只能查看已开放的插件。' });
+          const visible = services['project-todos'].enabled && officialPlugins?.has('project-todos');
+          if (url.pathname === '/api/official-plugins') return json(200, { installed: visible ? ['project-todos'] : [] });
+          const asset = /^\/official-plugins\/assets\/project-todos\/(ui\.js|ui\.css)$/.exec(url.pathname);
+          if (!asset || !visible) return json(404, { error: '插件未开放。' });
+          const file = officialPlugins.publicFile('project-todos', asset[1]);
+          return await serveAsset(path.dirname(file), path.basename(file), request, response);
+        }
         if (session && !authorized) revoke(token);
         function ensureCurrentSession() {
           if (!authorized || sessions.get(token) !== session || session.expires <= Date.now()) throw Object.assign(new Error('请先登录共享工作台。'), { status: 401 });
@@ -413,6 +424,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             if (!access.enabled) return json(404, { error: '未开放待办清单共享。' });
             if (request.method !== 'POST') return json(405, { error: '需要 POST 请求。' });
             const todos = managers.projectTodos?.();
+            if (todos?.available === false) return json(404, { error: '共享主机尚未启用待办清单插件。' });
             if (!todos) return json(503, { error: '待办清单暂不可用。' });
             const action = url.pathname.slice('/api/project-todos/'.length);
             if (action !== 'get' && !access.edit) return json(403, { error: '待办清单为只读模式。' });

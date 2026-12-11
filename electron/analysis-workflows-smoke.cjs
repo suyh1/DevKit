@@ -10,11 +10,12 @@ module.exports = async function analysisWorkflows(window) {
     pane = '.task-pane:not([hidden])';
   const find = (s) => 'document.querySelector(' + JSON.stringify(pane + ' ' + s) + ')';
   async function wait(label, check) {
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < (label.includes('Mermaid') ? 440 : 150); i++) {
       if (await js(check)) return;
       await new Promise((resolve) => setTimeout(resolve, 70));
     }
-    throw Error(label + ' · ' + (await js(find('[role="alert"]') + '?.innerText ?? ""')));
+    throw Error(label + ' · ' + (await js(find('[role="alert"]') + '?.innerText || ' +
+      find('.task-status') + '?.innerText + " · " + ' + find('.run-button') + '?.innerText')));
   }
   async function open(id) {
     await js('[...document.querySelectorAll(".tab-close")].reverse().forEach(b=>b.click())');
@@ -204,6 +205,7 @@ module.exports = async function analysisWorkflows(window) {
       find('.input-card') +
       '.querySelectorAll("button")].find(b=>b.textContent.includes("示例")).click()',
   );
+  await require('./mermaid-plugin-smoke.cjs')(window);
   await js(find('.run-button') + '.click()');
   await wait('Mermaid 已绘制', find('img[alt="Mermaid 图"]') + '?.naturalWidth > 0');
   for (const [source, valid] of [

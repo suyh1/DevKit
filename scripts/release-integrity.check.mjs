@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, realpath, symlink, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { gzipSync } from 'node:zlib';
 import { createPackage } from '@electron/asar';
 import { buildFingerprint, releaseTargets, sha256, validateIdentity, verifyReleaseSearch, verifyRuntime } from './release-integrity.mjs';
 import { searchStaticFiles, taskWorkerPath } from '../shared/web-assets.mjs';
@@ -73,12 +72,11 @@ test('runtime inspection detects stale lazy chunks, desktop source and app versi
     await mkdir(path.join(root, 'build', 'icons'), { recursive: true });
     await writeFile(path.join(root, 'build', 'icons', '128x128.png'), 'icon');
     await writeFile(path.join(stage, 'tray-icon.png'), 'icon');
-    const binary = Buffer.from('fixture runtime'), license = Buffer.from('fixture license');
-    const runtimeCatalog = `export const sshNodeRuntimes = ${JSON.stringify({ 'linux-arm64': { sha256: sha256(binary), licenseHash: sha256(license) } })};`;
-    for (const base of [root, stage]) await writeFile(path.join(base, 'server', 'ssh-node-runtimes.mjs'), runtimeCatalog);
-    await mkdir(path.join(stage, 'ssh-node'));
-    await writeFile(path.join(stage, 'ssh-node', 'linux-arm64.gz'), gzipSync(binary));
-    await writeFile(path.join(stage, 'ssh-node', 'linux-arm64.LICENSE'), license);
+    const catalog = JSON.stringify({ plugins: [{ id: 'project-todos' }] });
+    await mkdir(path.join(root, 'dist', '.vite'));
+    await writeFile(path.join(root, 'dist', '.vite', 'official-plugins.json'), catalog);
+    await writeFile(path.join(stage, 'official-plugins.json'), catalog);
+    await writeFile(path.join(root, 'server', 'todo-lists.mjs'), 'optional backend');
     await createPackage(stage, archive);
     const fingerprint = await verifyRuntime(root, archive, '1.4.0');
     assert.match(fingerprint, /^[a-f0-9]{64}$/);
@@ -99,10 +97,11 @@ test('runtime inspection detects stale lazy chunks, desktop source and app versi
     await writeFile(path.join(root, 'server', 'model.mjs'), 'server');
     await writeFile(path.join(root, 'electron', 'preload.cjs'), 'new bridge');
     await assert.rejects(verifyRuntime(root, archive, '1.4.0'), /preload.cjs/);
-    await writeFile(path.join(stage, 'ssh-node', 'linux-arm64.gz'), gzipSync('changed binary'));
+    await mkdir(path.join(stage, 'ssh-node'));
+    await writeFile(path.join(stage, 'ssh-node', 'linux-arm64.gz'), 'optional binary');
     const corrupted = path.join(root, 'corrupted.asar');
     await createPackage(stage, corrupted);
-    await assert.rejects(verifyRuntime(root, corrupted, '1.4.0'), /Invalid bundled SSH Node.js runtime: linux-arm64/);
+    await assert.rejects(verifyRuntime(root, corrupted, '1.4.0'), /Optional plugin payload/);
   } finally {
     assert.equal(path.dirname(path.resolve(root)), path.resolve(tmpdir()));
     assert.ok(path.basename(root).startsWith('devkit-release-check-'));
@@ -122,6 +121,11 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
   }
   try {
     const recent = await put('release-1.10.0/DevKit_1.10.0_x64-setup.exe', 'current binary');
+    const pluginFile = bytes => `mermaid-${sha256(bytes)}.devkit-plugin`;
+    const currentPlugin = await put('release-1.10.0/' + pluginFile('current'), 'current');
+    const superseded = await put('release-1.10.0/' + pluginFile('superseded'), 'superseded');
+    const changedPlugin = await put('release-1.10.0/' + pluginFile('edited'), 'unknown data');
+    await put('release-1.10.0/official-plugins.json', JSON.stringify({ plugins: [{ id: 'mermaid', filename: pluginFile('current'), sha256: sha256('current') }] }));
     await put('release-1.10.0/DevKit_1.10.0_x64-setup.exe.build.json', 'current receipt');
     const previous = await put('linux-arm64/DevKit_1.9.0-1_arm64.deb');
     const oldMac = await put('macos-arm64/DevKit_1.9.0_arm64.dmg');
@@ -143,10 +147,10 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     await readFile(old);
     const result = await cleanArtifacts(options);
     assert.deepEqual(result, preview);
-    for (const filename of [previous, oldMac, old, oldBackup, duplicate, work, testData]) {
+    for (const filename of [previous, oldMac, old, oldBackup, duplicate, work, testData, superseded]) {
       await assert.rejects(readFile(filename), { code: 'ENOENT' });
     }
-    for (const filename of [recent, recentMac, prerelease, unrelated, unknownReleaseFile, portableData, unrecognizedVersion]) await readFile(filename);
+    for (const filename of [recent, recentMac, prerelease, unrelated, unknownReleaseFile, portableData, unrecognizedVersion, currentPlugin, changedPlugin]) await readFile(filename);
     assert.deepEqual((await cleanArtifacts(options)).removed, []);
 
     const linked = path.join(fixture, 'linked-project');

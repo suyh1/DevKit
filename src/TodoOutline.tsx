@@ -1,4 +1,4 @@
-import { TextInput } from './TextControl';
+import { TextInput } from './todo-plugin-api';
 import { useState } from 'react';
 import { CalendarDays, GitBranch, ListTree, Play } from 'lucide-react';
 import { isTodoDate, todoReferences, todoTaskTitle } from '../shared/todo-text.mjs';

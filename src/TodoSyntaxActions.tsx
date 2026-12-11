@@ -1,13 +1,12 @@
-import { TextInput } from './TextControl';
-import SegmentedControl from './SegmentedControl';
+import {
+  TextInput, SegmentedControl, workspaceModules, RelatedLink, useWorkspaceGuard, fileShareRequest,
+  publishedShares, Modal, ModalCancel, ModalForm,
+} from './todo-plugin-api';
 import { useId, useMemo, useState } from 'react';
 import { CalendarDays, GitBranch, Layers, LayoutList, Link2, ListChecks, Play, Repeat2 } from 'lucide-react';
 import { todoGroupAt, todoTaskTitle } from '../shared/todo-text.mjs';
 import type { TodoModel } from '../shared/todo-text.mjs';
-import { workspaceModules } from './catalog';
-import { RelatedLink, useWorkspaceGuard } from './related-workspaces';
-import { fileShareRequest, publishedShares, type FileShareState } from './planning-share-api';
-import { Modal, ModalCancel, ModalForm } from './project-components';
+import type { FileShareState } from './planning-share-api';
 import type { TodoEditorHandle } from './TodoTextEditor';
 import { planTodoSyntax, todoRepeatRules, todoSyntaxFields, todoViewStates } from './todo-syntax-actions';
 import type { TodoSyntaxAction, TodoSyntaxFields } from './todo-syntax-actions';

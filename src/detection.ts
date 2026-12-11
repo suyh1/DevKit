@@ -209,6 +209,7 @@ function fileRules(text: string, r: Rules) {
     r.open('binary-struct', '按 ELF / PE / Mach-O / 位域模板解剖二进制结构');
   }
   if (extension === 'xlsx') r.open('excel-inspect', '选择 Excel 工作簿查看工作表');
+  if (extension === 'mmd' || extension === 'mermaid') r.open('mermaid-diagram', '选择 Mermaid 源文件绘制图表');
   if (/^(sqlite3?|db3?)$/.test(extension)) {
     r.open('sqlite-inspect', '离线浏览 SQLite 表结构与分页数据');
     r.workspace('db-workbench', '在数据库工作台中登记并查询 SQLite');
@@ -379,7 +380,7 @@ function codeRules(text: string, lines: string[], r: Rules) {
   const gridWidth = first.split(/ +/).length;
   if (lines.length > 1 && lines.every(line => gridRow.test(line) && line.split(/ +/).length === gridWidth))
     tool('css-grid', '按区域名预览网格');
-  if (/^(?:flowchart|graph)\s+(?:TD|TB|BT|LR|RL)\b|^(?:sequenceDiagram|erDiagram)\b/.test(text)) tool('mermaid-diagram', '识别到 Mermaid 图定义');
+  if (/^(?:(?:flowchart|graph)\s+(?:TD|TB|BT|LR|RL)|sequenceDiagram|erDiagram|stateDiagram(?:-v2)?)\b/.test(text)) tool('mermaid-diagram', '识别到 Mermaid 图定义');
   if (/^(?:syntax\s*=\s*["']proto[23]["']|message\s+\w+\s*\{)/m.test(text)) tool('proto-diff', '核对 Protobuf 字段兼容性', { target: '' });
   if (/^(?:[a-f0-9]{7,40}\s+)?(?:feat|fix|docs|refactor|perf|test|chore|build|ci|style|revert)(?:\([^)\n]+\))?!?:\s+\S/m.test(text)) tool('changelog', '整理规范化提交标题');
   if (/^[ \t]*(?:\*\.|!\S)/m.test(text)) tool('git-ignore', '识别到 Git 忽略规则', { target: '' });
@@ -440,10 +441,10 @@ function serviceRules(text: string, first: string, { tool, workspace, paste }: R
   }
 }
 
-function documentRules(text: string, lines: string[], r: Rules) {
+function documentRules(text: string, lines: string[], r: Rules, input: string) {
   const { tool, workspace } = r;
   const todo = /^[ \t]*(?:[-*]\s+\[[ xX]\]|[☐✔✘])\s+/m.test(text);
-  if (todo) workspace('project-todos', '识别到任务清单');
+  if (todo) r.paste('project-todos', '用这些任务新建待办清单', input);
   const mdTable = lines.some(line => /^\|?[ \t]*:?-{3,}:?[ \t]*\|[ \t]*:?-{3,}/.test(line.trimStart()));
   if (mdTable) tool('markdown-table', '将 Markdown 表格转为分隔文本', { mode: 'delimited' });
   if (todo || mdTable || /^(?:#{1,6}\s+\S|\x60{3}|~~~)/m.test(text)) {
@@ -577,7 +578,7 @@ export function inspectContent(input: string): { suggestions: Suggestion[]; plai
   colorRules(text, rules);
   codeRules(text, lines, rules);
   serviceRules(text, lines[0], rules);
-  documentRules(text, lines, rules);
+  documentRules(text, lines, rules, input);
   const commandHelp = /^(?:sudo\s+)?(ls|df|du|find|grep|awk|sed|tar|chmod|chown|systemctl|journalctl|free|lsblk|lscpu|vmstat|ps|ss|ip|man)(?:\s+[^\n]+)?$/.exec(text);
   if (commandHelp) rules.workspace('dev-docs', '查阅命令的中文用法和示例', undefined, 'search:' + commandHelp[1]);
   if (matches.size === 1 && matches.has('base64') && /^[a-z]{4,8}$/i.test(text)) {

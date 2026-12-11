@@ -13,7 +13,7 @@ export const HttpWorkbench = lazy(() => import('./HttpWorkbench'));
 export const ProjectCenter = lazy(() => import('./ProjectCenter'));
 export const KnowledgeBase = lazy(() => import('./KnowledgeBase'));
 export const GitWorkspace = lazy(() => import('./GitWorkspace'));
-export const TodoLists = lazy(() => import('./TodoLists'));
+export const TodoLists = lazy(() => import('./TodoPluginPane'));
 export const NginxCenter = lazy(() => import('./NginxCenter'));
 export const JarCenter = lazy(() => import('./JarCenter'));
 export const LanHosts = lazy(() => import('./LanHosts'));

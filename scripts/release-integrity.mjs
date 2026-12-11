@@ -1,9 +1,7 @@
 import { readFile, readdir, stat } from 'node:fs/promises';
-import { gunzipSync } from 'node:zlib';
-import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { extractFile } from '@electron/asar';
+import { extractFile, listPackage } from '@electron/asar';
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 export async function verifyReleaseSearch(root, dist) {
@@ -52,13 +50,17 @@ export async function buildFingerprint(root, archive) {
     }
   }
   await walk(path.join(root, 'dist'));
+  // The host pins official packages at its top level, outside the web asset allowlist.
+  const catalog = files.find(item => item.archive === 'dist/.vite/official-plugins.json');
+  if (!catalog) throw new Error('Missing official plugin catalog');
+  catalog.archive = 'official-plugins.json';
   for (const folder of ['server', 'shared']) {
     try { await walk(path.join(root, folder), '', folder); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
   for (const name of ['main.cjs', 'preload.cjs', 'desktop-message-preload.cjs', 'remote-navigation-preload.cjs', 'policy.cjs', 'desktop-preferences.cjs', 'direct-save.cjs', 'security.json']) files.push({ source: path.join(root, 'electron', name), archive: name });
   files.push({ source: path.join(root, 'build', 'icons', '128x128.png'), archive: 'tray-icon.png' });
   const hashes = [];
-  for (const file of files.sort((a, b) => a.archive.localeCompare(b.archive, 'en'))) {
+  for (const file of files.filter(file => file.archive !== 'server/todo-lists.mjs').sort((a, b) => a.archive.localeCompare(b.archive, 'en'))) {
     const expected = sha256(await readFile(file.source));
     if (archive && sha256(extractFile(archive, file.archive.split('/').join(path.sep))) !== expected) throw new Error(`Stale runtime content: ${archive}: ${file.archive}`);
     hashes.push(`${file.archive}\0${expected}`);
@@ -68,15 +70,9 @@ export async function buildFingerprint(root, archive) {
 export async function verifyRuntime(root, archive, version) {
   const packaged = JSON.parse(extractFile(archive, 'package.json').toString('utf8'));
   if (packaged.version !== version) throw new Error(`Stale runtime version: ${archive}`);
-  const catalog = path.join(root, 'server', 'ssh-node-runtimes.mjs');
-  if (await stat(catalog).catch(error => { if (error.code !== 'ENOENT') throw error; })) {
-    const { sshNodeRuntimes } = await import(pathToFileURL(catalog).href);
-    for (const [target, runtime] of Object.entries(sshNodeRuntimes)) {
-      const entry = name => extractFile(archive, path.join('ssh-node', name));
-      if (sha256(gunzipSync(entry(`${target}.gz`), { maxOutputLength: 160 * 1024 * 1024 })) !== runtime.sha256 ||
-          sha256(entry(`${target}.LICENSE`)) !== runtime.licenseHash) throw new Error(`Invalid bundled SSH Node.js runtime: ${target}`);
-    }
-  }
+  const optionalPayload = listPackage(archive).map(name => name.replaceAll('\\', '/')).find(name =>
+    /^\/ssh-node(?:\/|$)|^\/server\/todo-lists\.mjs$|\/mermaid\.min[-.]|\.devkit-plugin$/.test(name));
+  if (optionalPayload) throw new Error('Optional plugin payload found in desktop package: ' + optionalPayload);
   return buildFingerprint(root, archive);
 }
 export function validateIdentity(identity, target, version, bytes, buildSha256) {

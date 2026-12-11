@@ -1,30 +1,56 @@
-import diagramScript from 'mermaid/dist/mermaid.min.js?url';
+import { pluginAssetUrl, type useOfficialPlugins } from '../official-plugins';
+
+export function diagramPluginAction(plugins: ReturnType<typeof useOfficialPlugins>) {
+  if (!plugins.ready) return { label: '正在检查绘图插件', checking: true };
+  if (plugins.installed.has('mermaid')) return;
+  switch (plugins.plugins.find(plugin => plugin.id === 'mermaid')?.status) {
+    case 'available': return { label: '安装 Mermaid 绘图插件' };
+    case 'disabled': return { label: '启用 Mermaid 绘图插件' };
+    case 'incompatible': return { label: '更新 Mermaid 绘图插件' };
+    default: return { label: '查看 Mermaid 绘图插件' };
+  }
+}
+
 type Mermaid = {
   initialize: (o: Record<string, unknown>) => void;
   render: (id: string, source: string) => Promise<{ svg: string }>;
 };
 let engine: Promise<Mermaid> | undefined;
+export function releaseDiagramEngine() {
+  engine = undefined;
+}
+
 function renderer() {
-  return (engine ??= new Promise<Mermaid>((resolve, reject) => {
+  if (engine) return engine;
+  const loading = new Promise<Mermaid>((resolve, reject) => {
     const script = document.createElement('script');
-    script.src = diagramScript;
+    script.src = pluginAssetUrl('mermaid', 'mermaid.min.js');
     script.onload = () => {
-      const api = (window as unknown as { mermaid: Mermaid }).mermaid;
-      api.initialize({
-        startOnLoad: false,
-        securityLevel: 'strict',
-        suppressErrorRendering: true,
-        flowchart: { htmlLabels: false },
-        maxTextSize: 100000,
-      });
-      resolve(api);
+      try {
+        const api = (window as unknown as { mermaid: Mermaid }).mermaid;
+        api.initialize({
+          startOnLoad: false,
+          securityLevel: 'strict',
+          suppressErrorRendering: true,
+          flowchart: { htmlLabels: false },
+          maxTextSize: 100000,
+        });
+        resolve(api);
+      } catch (error) {
+        reject(error);
+      } finally {
+        script.remove();
+      }
     };
     script.onerror = () => {
-      engine = undefined;
-      reject(Error('本地图形引擎加载失败'));
+      script.remove();
+      reject(Error('无法加载 Mermaid 绘图插件，请在插件管理中检查安装状态后重试。'));
     };
     document.head.append(script);
-  }));
+  });
+  engine = loading;
+  loading.catch(() => { if (engine === loading) releaseDiagramEngine(); });
+  return loading;
 }
 
 export async function renderDiagram(source: string) {

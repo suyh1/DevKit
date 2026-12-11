@@ -37,6 +37,7 @@ module.exports = async function workflowsSmoke(window, output) {
     if (id) {
       await js(`[...document.querySelectorAll('${pane} .editor-footer button')].find(button => button.textContent.includes('示例'))?.click()`);
       if (id === 'hmac') await fill(`${pane} .field-key input`, 'key');
+      if (id === 'mermaid-diagram') await require('./mermaid-plugin-smoke.cjs')(window);
       await js(`document.querySelector('${pane} .run-button').click()`);
       await wait(`!!document.querySelector('${pane} .status-success')`, id === 'mermaid-diagram' ? 440 : 120);
       if (id === 'geo-coordinates') await require('./geography-smoke.cjs')(window, output);

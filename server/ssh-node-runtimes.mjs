@@ -1,9 +1,8 @@
 import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createGunzip } from 'node:zlib';
+import { officialPlugins } from './official-plugins.mjs';
 
 export const sshNodeVersion = '24.22.3';
 const linuxLicense = '5888dbb9a1d2b18f2c3e6c5f6af1b39de658372b402a0577b002777f14c62ace';
@@ -31,21 +30,15 @@ export const sshNodeRuntimes = {
 export const sshNodeCache = path.resolve(process.platform === 'win32'
   ? process.env.LOCALAPPDATA || homedir()
   : process.env.XDG_CACHE_HOME || path.join(homedir(), '.cache'), 'devkit', 'ssh-node', sshNodeVersion);
-const bundled = fileURLToPath(new URL('../ssh-node/', import.meta.url));
 
 export async function sshNodeAsset(target) {
   if (!Object.hasOwn(sshNodeRuntimes, target)) return null;
-  for (const folder of [bundled, sshNodeCache]) {
-    const file = path.join(folder, `${target}.gz`);
-    const info = await stat(file).catch(error => { if (error.code !== 'ENOENT') throw error; });
-    if (info?.isFile() && info.size > 0) {
-      return { ...sshNodeRuntimes[target], stream: () => {
-        const source = createReadStream(file), gunzip = createGunzip();
-        source.on('error', error => gunzip.destroy(error));
-        gunzip.once('close', () => source.destroy());
-        return source.pipe(gunzip);
-      } };
-    }
-  }
-  throw new Error(`当前 DevKit 缺少 ${target} 的便携 Node.js v${sshNodeVersion}。请使用完整发行包，源码环境可运行 npm run prepare:ssh-node。`);
+  const id = 'ssh-node-' + target;
+  if (!officialPlugins?.has(id)) return null;
+  return { ...sshNodeRuntimes[target], withPlugin: fn => officialPlugins.withPlugin(id, fn), stream: () => {
+    const source = createReadStream(officialPlugins.file(id, 'runtime.gz')), gunzip = createGunzip();
+    source.on('error', error => gunzip.destroy(error));
+    gunzip.once('close', () => source.destroy());
+    return source.pipe(gunzip);
+  } };
 }

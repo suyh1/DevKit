@@ -147,7 +147,7 @@
 | CSS Grid 布局（`css-grid`） | 多行等宽的网格区域名，如 head head / side main（用换行分隔） |
 | 设计令牌转换（`tokens`） | 含 $value 字段的设计令牌 JSON |
 | SVG 图像优化（`svg-optimize`） | SVG 根标签 |
-| Mermaid 离线绘图（`mermaid-diagram`） | flowchart、graph、sequenceDiagram 或 erDiagram 图定义 |
+| Mermaid 离线绘图（`mermaid-diagram`） | flowchart、graph、sequenceDiagram、erDiagram 或 stateDiagram-v2 图定义会带入编辑器，.mmd / .mermaid 路径提示选择源文件。首次绘图可从任务内安装官方插件，安装后继续使用当前输入。 |
 | 截图像素对比（`pixel-diff`） | 图片文件名，如 screen.png，打开后选择两张图片 |
 | 图片压缩对照（`image-compress`） | 图片文件名，如 photo.jpg |
 | 站点图标包（`favicon-kit`） | 图片文件名，如 icon.png |
@@ -170,7 +170,7 @@
 | 项目中心（`projects`） | HTTP(S) 项目入口或项目中心导出 JSON |
 | 开发文档管理（`dev-docs`） | 输入「Linux 命令大全」打开手册；`df -h`、`ls -la`、`journalctl -b` 等常用命令带入全文搜索，定位对应章节。文档链接直接打开指定文档或章节。 |
 | 团队知识库（`knowledge`） | Markdown 文档 |
-| 待办清单（`project-todos`） | Markdown 复选框或 ☐、✔、✘ 任务行 |
+| 待办清单（`project-todos`） | Markdown 复选框或 ☐、✔、✘ 任务行；将文本带入新清单导入框，命名后保存。缺少插件时可安装并继续导入 |
 | 代码项目打包（`project-archive`） | 输入 `打包代码项目 /srv/repos/api` 或 `代码项目打包 "D:\研发项目\API 服务"`。授权文件夹及其子目录直接进入当前项目模式；其他目录预填到「授权文件夹」，确认后进入规则配置。也可在来源选择弹窗改选其他已授权的项目文件夹。 |
 | 本机文件共享管理（`file-shares`） | 本地绝对路径或 UNC 共享路径 |
 | 跨网路由与隧道（`relay`） | “跨网路由与隧道”“跨网互联”“网段互联”“一键接入网段”“取消网段部署”“局域网互通”“B 通过 A 访问 C”“访问 A 可达的所有网段”打开网段模式；“A=192.0.2.1”“跳板机 A 192.0.2.1”“跨网路由 192.0.2.1”预填 A。单独的 IPv4、CIDR 或普通 SSH 命令保留原有主机或本机工具匹配。“检测 A 的能力”“服务转发”打开服务模式，“跨网转发 c.example:8080”预填目标。“B 和 C 想互相访问”“B、C 双向互通”“原 IP 整机互通”“检测双向互通”“双向路由”“跨网路由补录 SSH 管理档案”“B 经 A 补录 C”“C 经 A 补录 B”打开双主机方案；“A=192.0.2.1 B=192.0.2.2 C=192.0.2.6”带入三个地址。 |

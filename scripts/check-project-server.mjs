@@ -8,11 +8,8 @@ import net from "node:net";
 import assert from "node:assert/strict";
 import { root } from "./desktop-files.mjs";
 import { sha256, verifyReleaseReadmes, verifyReleaseSearch } from "./release-integrity.mjs";
-import { sshNodeRuntimes } from '../server/ssh-node-runtimes.mjs';
-import { createHash, randomBytes } from 'node:crypto';
-import { createReadStream } from 'node:fs';
-import { pipeline } from 'node:stream/promises';
-import { createGunzip } from 'node:zlib';
+import { randomBytes } from 'node:crypto';
+import { builtPluginCatalog } from './official-plugins.mjs';
 const manifest = JSON.parse(
   await readFile(path.join(root, "package.json"), "utf8"),
 );
@@ -54,12 +51,9 @@ with zipfile.ZipFile(sys.argv[1]) as z:
   assert.equal(typeof (await import(pathToFileURL(path.join(installation, 'node_modules/ssh2/lib/index.js')).href)).default.Client, 'function');
   assert.equal(typeof (await import(pathToFileURL(path.join(installation, 'node_modules/yazl/index.js')).href)).default.ZipFile, 'function');
   assert.equal(typeof (await import(pathToFileURL(path.join(installation, 'server/project-archive.mjs')).href)).createProjectArchive, 'function');
-  for (const [target, runtime] of Object.entries(sshNodeRuntimes)) {
-    const hash = createHash('sha256');
-    await pipeline(createReadStream(path.join(installation, 'ssh-node', `${target}.gz`)), createGunzip(), hash);
-    assert.equal(hash.digest('hex'), runtime.sha256);
-    assert.equal(sha256(await readFile(path.join(installation, 'ssh-node', `${target}.LICENSE`))), runtime.licenseHash);
-  }
+  const catalog = await readFile(path.join(installation, 'official-plugins.json'));
+  assert.deepEqual(catalog, await readFile(builtPluginCatalog));
+  assert.equal(sha256(catalog), identity.pluginCatalogSha256);
 }
 const password = "portable-check-password-only";
 async function freePort() {
@@ -85,6 +79,9 @@ async function launch(directory, reusePassword = false, excludePort) {
     DEVKIT_HTTP_EDIT: "true",
     DEVKIT_SHARE_NGINX: 'true',
     DEVKIT_SHARE_HTTP: 'true',
+    DEVKIT_SHARE_PROJECT_TODOS: 'true',
+    DEVKIT_PROJECT_TODOS_EDIT: 'true',
+    DEVKIT_PLUGIN_DIR: path.join(directory, 'configs.plugins'),
     DEVKIT_NGINX_CONTROL: 'false',
   };
   delete env.DEVKIT_PROJECT_DATA;
@@ -139,7 +136,7 @@ async function launch(directory, reusePassword = false, excludePort) {
       assert.ok(result.ok, await result.clone().text());
       return result.json();
     };
-    return { child, base, request, workspace, output: () => output };
+    return { child, base, request, workspace, authenticated: (route, method = 'GET') => fetch(base + route, { method, headers: { Cookie: cookie, Origin: base } }), output: () => output };
   } catch (error) {
     child.kill();
     throw error;
@@ -155,6 +152,23 @@ let host;
 try {
   await extractFixture();
   host = await launch(installation);
+  const plugin = JSON.parse(await readFile(path.join(installation, 'official-plugins.json'), 'utf8')).plugins.find(item => item.id === 'project-todos');
+  const configureTodo = (action, value) => execFileSync(process.execPath, [path.join(installation, 'server/start.mjs'), '--plugins', action, value], {
+    env: { ...process.env, DEVKIT_PLUGIN_DIR: path.join(installation, 'configs.plugins') }, windowsHide: true, stdio: 'pipe',
+  });
+  const asset = '/official-plugins/assets/project-todos/ui.js';
+  assert.equal((await host.authenticated(asset)).status, 404);
+  assert.equal((await host.authenticated('/api/project-todos/get', 'POST')).status, 404);
+  configureTodo('import', path.join(release, plugin.filename));
+  assert.equal((await fetch(host.base + asset)).status, 401);
+  assert.equal((await host.authenticated(asset)).status, 200);
+  assert.equal((await host.authenticated('/official-plugins/assets/project-todos/server/todo-lists.mjs')).status, 404);
+  assert.equal((await host.authenticated('/api/official-plugins', 'POST')).status, 405);
+  const todo = await host.workspace('project-todos', 'create', { name: '独立服务清单', body: '☐ 保存安装前后的数据' });
+  configureTodo('uninstall', 'project-todos');
+  assert.equal((await host.authenticated('/api/project-todos/get', 'POST')).status, 404);
+  configureTodo('import', path.join(release, plugin.filename));
+  assert.equal((await host.workspace('project-todos', 'get')).documents[0].id, todo.selectedId);
   let state = await host.request("state");
   state.profiles[0].projects.push({
     id: "portable",

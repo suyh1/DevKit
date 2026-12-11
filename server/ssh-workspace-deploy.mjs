@@ -6,7 +6,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { withDeadline } from './lan-probe.mjs';
 import { sshCall, sshExec } from './ssh-exec.mjs';
-import { sshNodeAsset, sshNodeVersion } from './ssh-node-runtimes.mjs';
+import { sshNodeAsset, sshNodeRuntimes, sshNodeVersion } from './ssh-node-runtimes.mjs';
 
 const managerFiles = [
   'server/nginx-draft.mjs', 'server/backend-launch.mjs', 'server/runtime-discovery.mjs', 'server/backend-job.mjs', 'server/backend-group.mjs', 'server/backend-job.ps1',
@@ -143,16 +143,35 @@ if ([IO.File]::Exists(${target})) {
   };
 }
 
+export async function selectSshRuntime(target, { exists, version, loadRuntime = sshNodeAsset }) {
+  const release = sshNodeRuntimes[target.key];
+  const runtimeDir = release && `.devkit-ssh/runtimes/node-v${sshNodeVersion}-${target.key}-${release.sha256.slice(0, 12)}`;
+  const portableRunner = runtimeDir && runtimeDir + (target.platform === 'win32' ? '/node.exe' : '/node');
+  if (release && await exists(portableRunner, release.sha256) && (await version(portableRunner, true)).includes('v' + sshNodeVersion))
+    return { runner: portableRunner, portable: true, detail: '复用目标机已部署的便携 Node.js v' + sshNodeVersion };
+  const systemVersion = (await version('node', false)).find(line => Number(/^v(\d+)\./.exec(line)?.[1]) >= 24);
+  if (systemVersion) return { runner: 'node', portable: false, detail: '使用目标机已有的 Node.js ' + systemVersion + '，已满足托管要求。' };
+  const node = release && await loadRuntime(target.key);
+  if (node) return { runner: portableRunner, portable: true, runtimeDir, node, detail: '将从本机插件部署 Node.js v' + sshNodeVersion };
+  const labels = { 'win32-x64': 'Windows x64', 'linux-x64': 'Linux x64', 'linux-arm64': 'Linux ARM64' };
+  const platform = labels[target.key] || target.key;
+  const hint = release ? `，也可在管理端的“官方插件”安装「远程托管运行时（${platform}）」后重试` : '';
+  throw new Error(`目标机（${platform}）需要 Node.js 24 或更高版本。请在目标机安装，并确认用同一 SSH 账号执行 node --version 可看到 v24 或更高版本${hint}。`);
+}
+
+export async function inspectSshRuntime(client, target, loadRuntime = sshNodeAsset) {
+  const remote = remoteCommands(client, target);
+  return selectSshRuntime(target, { exists: remote.exists, loadRuntime, version: async (runner, portable) =>
+    (await sshExec(client, remote.executable(runner, ['--version'], portable)).catch(() => '')).split(/\r?\n/).map(line => line.trim()) });
+}
+
 async function prepareSshWorkspace(client, preferred, { loadRuntime = sshNodeAsset, stage } = {}) {
   const target = await detectSshTarget(client, preferred);
-  const node = await loadRuntime(target.key);
+  const { runner, portable, runtimeDir, node } = await inspectSshRuntime(client, target, loadRuntime);
   const remote = remoteCommands(client, target);
   const { files, folder } = await managerBundle();
-  const runtimeDir = `.devkit-ssh/runtimes/node-v${sshNodeVersion}-${target.key}-${node?.sha256.slice(0, 12)}`;
-  const runner = node ? `${runtimeDir}/${target.platform === 'win32' ? 'node.exe' : 'node'}` : 'node';
-  const needsRuntime = node && !await remote.exists(runner, node.sha256);
   const needsScripts = !await remote.exists(`${folder}/ready`);
-  if (needsRuntime || needsScripts) stage?.('deploying');
+  if (node || needsScripts) stage?.('deploying');
   let allowSftp = true;
 
   async function install(files) {
@@ -186,15 +205,13 @@ async function prepareSshWorkspace(client, preferred, { loadRuntime = sshNodeAss
     }
   }
 
-  if (needsRuntime) {
+  if (node) {
     await remote.directories([runtimeDir]);
-    await install([{ ...node, filename: runner, executable: true }]);
-  }
-  try {
-    const version = await sshExec(client, remote.executable(runner, ['--version'], !!node));
-    if (node ? !version.split(/\r?\n/).includes(`v${sshNodeVersion}`) : !version.split(/\r?\n/).some(line => Number(/^v(\d+)\./.exec(line)?.[1]) >= 24)) throw new Error(version);
-  } catch (error) {
-    throw new Error(node ? `便携 Node.js 在 ${target.key} 无法启动。请检查目标系统运行库和用户目录执行权限。${error.message}` : `目标 ${target.key} 未提供便携 Node.js，现有连接需要 SSH 会话可执行 Node.js 24+。${error.message}`);
+    const upload = () => install([{ ...node, filename: runner, executable: true }]);
+    if (node.withPlugin) await node.withPlugin(upload); else await upload();
+    const version = await sshExec(client, remote.executable(runner, ['--version'], true)).catch(() => '');
+    if (!version.split(/\r?\n/).includes('v' + sshNodeVersion))
+      throw new Error(`便携 Node.js 在 ${target.key} 无法启动。请检查目标系统运行库和用户目录执行权限，或为 SSH 账号安装可运行的 Node.js 24+ 后重试。`);
   }
   if (needsScripts) {
     await remote.directories([`${folder}/server`, `${folder}/shared`]);
@@ -202,7 +219,7 @@ async function prepareSshWorkspace(client, preferred, { loadRuntime = sshNodeAss
       filename: `${folder}/${name}`, stream: () => Readable.from([bytes]), sha256: createHash('sha256').update(bytes).digest('hex'),
     })));
   }
-  return { platform: target.platform, folder, command: args => remote.executable(runner, args, !!node) };
+  return { platform: target.platform, folder, command: args => remote.executable(runner, args, portable) };
 }
 
 export async function deploySshWorkspace(client, preferred, options) {
