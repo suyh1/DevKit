@@ -13,6 +13,7 @@ import ssh from 'ssh2';
 import { createLanWorkspaces } from './lan-workspaces.mjs';
 import { createJarManager } from './jar-manager.mjs';
 import { detectJava } from './jar-process.mjs';
+import { supervisorRequest } from './jar-supervisor-client.mjs';
 import { createNginxManager } from './nginx-manager.mjs';
 import { createProjectHost } from './project-host.mjs';
 import { createProjectStore } from './project-store.mjs';
@@ -557,11 +558,13 @@ test('shared host editing and SSH/SFTP use write-only credentials and private se
 test('SSH verifies host identity, runs a PTY, and deploys portable Node through SFTP and SSH exec', {
   // The remote fixture executes the deployed PE or ELF binary on this runner.
   skip: process.platform === 'darwin' && 'Loopback target deployment requires Windows or Linux',
-  timeout: process.platform === 'win32' ? 360_000 : 150_000,
+  // Windows also starts PowerShell and queries CIM on both sides of each JAR restart.
+  timeout: process.platform === 'win32' ? 600_000 : 150_000,
 }, async t => {
   const folder = await mkdtemp(path.join(tmpdir(), 'devkit-lan-ssh-'));
   const lan = await createLanWorkspaces(path.join(folder, 'coordinator'));
   const clients = new Set(), processes = new Set();
+  let supervisedJar;
   const stdioHome = path.join(folder, 'no sftp 测试');
   await mkdir(stdioHome);
   const windows = process.platform === 'win32';
@@ -626,15 +629,15 @@ test('SSH verifies host identity, runs a PTY, and deploys portable Node through 
         const stream = accept(), child = spawn(windows ? path.join(systemRoot, 'System32/cmd.exe') : '/bin/sh', windows ? ['/d', '/c', info.command] : ['-c', info.command], {
           cwd: home, env: environment, windowsHide: true,
         });
-        processes.add(child);
         const ended = once(child, 'close');
+        processes.add(ended);
         child.stdin.on('error', () => {});
         stream.on('error', () => {});
         stream.pipe(child.stdin);
         child.stdout.pipe(stream, { end: false });
         child.stderr.pipe(stream.stderr, { end: false });
         stream.on('close', () => child.stdin.end());
-        void ended.then(([code]) => { processes.delete(child); stream.exit(code ?? 1); stream.end(); }, () => { processes.delete(child); stream.exit(1); stream.end(); });
+        void ended.then(([code]) => { processes.delete(ended); stream.exit(code ?? 1); stream.end(); }, () => { processes.delete(ended); stream.exit(1); stream.end(); });
       });
     });
   }).listen(0, '127.0.0.1');
@@ -642,9 +645,15 @@ test('SSH verifies host identity, runs a PTY, and deploys portable Node through 
     lan.close();
     const closed = new Promise(resolve => server.close(resolve));
     for (const client of clients) client.end();
-    await Promise.allSettled([...processes].map(child => once(child, 'close')));
-    await closed;
-    await rm(folder, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
+    try {
+      // A timeout can interrupt the SSH channel while the detached supervisor is
+      // still running. The test owns this loopback registry and can stop it locally.
+      if (supervisedJar) await supervisorRequest(supervisedJar, 'stop', 45_000);
+    } finally {
+      await Promise.allSettled(processes);
+      await closed;
+      await rm(folder, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
+    }
   });
   await once(server, 'listening');
   const wrongPlatform = windows ? 'linux' : 'win32';
@@ -756,6 +765,7 @@ test('SSH verifies host identity, runs a PTY, and deploys portable Node through 
     await run(path.join(bin, `javac${suffix}`), ['--release', '8', path.basename(javaFile)], { cwd: javaDirectory });
     await run(path.join(bin, `jar${suffix}`), ['cfe', path.basename(runnableJar), 'RemoteFixture', 'RemoteFixture.class'], { cwd: javaDirectory });
     const [example] = execRegistration.instances;
+    supervisedJar = { id: example.id.split(':')[1], jar: runnableJar, pidName: example.pidName };
     await lan.request(null, 'jar', 'upsert', { hostId: stdio.id, revision: execRegistration.revision, instance: {
       ...example, id: example.id.split(':')[1], jar: runnableJar, executable: java.executable, logMode: 'console', jvmArgs: ['-Xmx64m'],
     } });
@@ -773,7 +783,7 @@ test('SSH verifies host identity, runs a PTY, and deploys portable Node through 
         assert.fail('The remote Java console did not report readiness');
       };
       await waitForOutput();
-      const exits = [...processes].map(child => once(child, 'close'));
+      const exits = [...processes];
       lan.close();
       for (const client of clients) client.destroy?.();
       await Promise.all(exits);
@@ -823,7 +833,7 @@ test('SSH verifies host identity, runs a PTY, and deploys portable Node through 
         assert.equal(result.ok, true, result.output);
         assert.equal(result.status.id, nginxId);
       }
-      const closing = [...processes].map(child => once(child, 'close'));
+      const closing = [...processes];
       lan.close();
       await Promise.all(closing);
       assert.equal(await (await fetch(`http://127.0.0.1:${listener}`)).text(), 'ssh fixture');
