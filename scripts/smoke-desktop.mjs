@@ -20,6 +20,7 @@ environment.DEVKIT_TEST_HTTP_CLOSE_ONLY = process.argv.includes('--http-close-on
 environment.DEVKIT_TEST_MESSAGES_ONLY = process.argv.includes('--messages-only') ? '1' : '';
 environment.DEVKIT_TEST_CONFIG_RESTART_ONLY = process.argv.includes('--config-restart-only') ? '1' : '';
 environment.DEVKIT_TEST_WORKBENCH_ONLY = process.argv.includes('--workbench-only') ? '1' : '';
+environment.DEVKIT_TEST_SEARCH_ONLY = process.argv.includes('--search-only') ? '1' : '';
 environment.DEVKIT_TEST_DESIGN_ONLY = process.argv.includes('--design-only') ? '1' : '';
 environment.DEVKIT_TEST_NAVIGATION_ONLY = process.argv.includes('--navigation-only') ? '1' : '';
 environment.DEVKIT_TEST_GEOGRAPHY_ONLY = process.argv.includes('--geography-only') ? '1' : '';

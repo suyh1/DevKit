@@ -1,17 +1,10 @@
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
+import { assetHeaders } from '../shared/web-assets.mjs';
 
 export const csp =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
-const mime = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript',
-  '.css': 'text/css',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.webp': 'image/webp',
-};
 export const localAddresses = () => [
   ...new Set([
     '127.0.0.1',
@@ -43,9 +36,7 @@ export async function serveAsset(dist, file, request, response) {
   if (relative.startsWith('..') || path.isAbsolute(relative) || file.includes('\\'))
     throw Object.assign(new Error('路径无效。'), { status: 403 });
   const content = await readFile(absolute);
-  response.writeHead(200, {
-    'Content-Type': mime[path.extname(file)] || 'application/octet-stream',
-  });
+  response.writeHead(200, assetHeaders(file));
   response.end(request.method === 'HEAD' ? undefined : content);
 }
 

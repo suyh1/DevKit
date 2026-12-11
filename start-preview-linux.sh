@@ -46,7 +46,7 @@ for tool in tar unzip; do
   fi
 done
 
-if ! node -e "require.resolve('vite'); require.resolve('typescript'); require('electron')" >/dev/null 2>&1; then
+if ! node -e "require.resolve('vite'); require.resolve('typescript'); require.resolve('fuse.js'); require.resolve('@huggingface/transformers'); require('electron')" >/dev/null 2>&1; then
   echo "Installing project dependencies..."
   npm ci --include=dev || fail "Failed to install project dependencies."
 fi

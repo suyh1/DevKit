@@ -7,14 +7,15 @@ import { ipv4 } from './extended';
 import { sessionSeed } from './lan-protocols';
 import { parseWorkspaceLink } from './workspace-link-format';
 import { findTaskAction } from './task-discovery';
+import { findCatalogCorrection } from './discovery';
 import { parseHttpConfig, type HttpDraft } from './http-model';
 import { byAnalysis } from './analysis/catalog';
 
 export type ServiceDraft = { kind: 'jar' | 'npm' | 'program' | 'script'; jar?: string; program?: string; script?: string; name?: string; jvm?: string; args?: string };
 
-export type Suggestion =
+export type Suggestion = { taskAction?: true } & (
   | { kind: 'tool'; id: ToolId; name: string; reason: string; input?: string; options?: Options }
-  | { kind: 'workspace'; id: WorkspaceModuleId; name: string; reason: string; service?: ServiceDraft; hostDraft?: Partial<import('./lan-api').HostDraft>; resourceId?: string; archivePath?: string; gitMode?: import('./git-api').GitMode;gitSeed?:import('./git-api').GitSeed; httpDraft?: HttpDraft; workspaceInput?: string; options?: never };
+  | { kind: 'workspace'; id: WorkspaceModuleId; name: string; reason: string; service?: ServiceDraft; hostDraft?: Partial<import('./lan-api').HostDraft>; resourceId?: string; archivePath?: string; gitMode?: import('./git-api').GitMode;gitSeed?:import('./git-api').GitSeed; httpDraft?: HttpDraft; workspaceInput?: string; options?: never });
 export const DETECTION_LIMIT = 200_000;
 
 export function matchingFileTools(name: string) {
@@ -467,10 +468,10 @@ function documentRules(text: string, lines: string[], r: Rules) {
 }
 
 // Only inspect the explicitly supplied string. File and workspace matches are navigation.
-export function detectTools(input: string): Suggestion[] {
+export function inspectContent(input: string): { suggestions: Suggestion[]; plainText?: boolean } {
   if (input.length > DETECTION_LIMIT) throw new Error('内容识别最多支持 200,000 字符，请直接导入目标工具处理更大的内容。');
   const text = input.trim().replace(/^[\u202a\u202b\u202d\u202e\u2066-\u2068]+|[\u202c\u2069]+$/g, '').trim();
-  if (!text && !/[\ufeff\u00a0]/.test(input)) return [];
+  if (!text && !/[\ufeff\u00a0]/.test(input)) return { suggestions: [] };
   const matches = new Map<string, Suggestion>();
   const add = (s: Suggestion) => { if (!matches.has(s.id)) matches.set(s.id, s); };
   const rules: Rules = {
@@ -504,7 +505,7 @@ export function detectTools(input: string): Suggestion[] {
     if (/^(?:跨网互联|跨网路由|wireguard\s*隧道)$/i.test(text)) rules.workspace('relay', '进入跨网路由与隧道');
     if (/^linux\s*命令(?:大全|手册)$/i.test(text)) rules.workspace('dev-docs', '查阅 Linux 命令分类文档', undefined, 'folder:Linux 命令大全');
     if (text === '快速链接设置' || text === '快传链接设置') rules.workspace('transfer', '进入局域网快传管理快速链接');
-    if (matches.size) return [...matches.values()];
+    if (matches.size) return { suggestions: [...matches.values()] };
   }
   if (/^(?:跨网转发|服务转发|检测\s*A\s*的能力)$/i.test(text)) rules.workspace('relay', '检测单机部署可用的转发方式', undefined, 'services');
   if (/^(?:一键接入(?:网段|局域网)|取消网段部署|网段互联|子网互通|跨网段互通|局域网互通|经\s*A\s*访问局域网|[BC]\s*(?:经|通过)\s*A\s*(?:访问|连接)\s*(?:[BC]|对方网段)|访问\s*A\s*(?:能访问|可达)的(?:所有)?(?:网段|IP(?:和服务)?))$/i.test(text))
@@ -527,7 +528,7 @@ export function detectTools(input: string): Suggestion[] {
     try { data = JSON.parse(text); } catch { /* Possibly NDJSON or a different format. */ }
     if (Array.isArray(data) || record(data)) {
       jsonRules(data, text, rules);
-      return [...matches.values()];
+      return { suggestions: [...matches.values()] };
     }
   }
   const gitCommand = /^git\s+(status|diff|add|restore|reset|commit|log|show|branch|switch|tag|fetch|pull|push|stash|clone|merge)(?:\s|$)/i.exec(text);
@@ -564,7 +565,13 @@ export function detectTools(input: string): Suggestion[] {
   }
   const hostDraft = sessionSeed(text);
   if (hostDraft) add({ kind: 'workspace', id: 'lan-hosts', name: workspaceNames.get('lan-hosts')!, hostDraft, reason: '带入协议和主机地址创建会话' });
-  if (webAddressRules(text, rules)) return [...matches.values()];
+  if (webAddressRules(text, rules)) return { suggestions: [...matches.values()] };
+  // A socket error such as "listen EADDRINUSE: address already in use :::9020"
+  // also resembles a YAML mapping. Keep the actual structured data checks above.
+  if (!matches.size && /^(?:error:\s*)?(?:listen\s+)?(?:EADDRINUSE\b|address already in use\b)/i.test(text)) {
+    const action = findTaskAction(text);
+    if (action) return { suggestions: [action] };
+  }
   const lines = text.split(/\r?\n/);
   scalarRules(text, lines, rules);
   colorRules(text, rules);
@@ -573,12 +580,15 @@ export function detectTools(input: string): Suggestion[] {
   documentRules(text, lines, rules);
   const commandHelp = /^(?:sudo\s+)?(ls|df|du|find|grep|awk|sed|tar|chmod|chown|systemctl|journalctl|free|lsblk|lscpu|vmstat|ps|ss|ip|man)(?:\s+[^\n]+)?$/.exec(text);
   if (commandHelp) rules.workspace('dev-docs', '查阅命令的中文用法和示例', undefined, 'search:' + commandHelp[1]);
-  if (!matches.size || matches.size === 1 && matches.has('invisible')) fileRules(text, rules);
-  if (!matches.size || matches.size === 1 && matches.has('invisible')) {
-    const action = findTaskAction(text);
-    if (action) return [action];
+  if (matches.size === 1 && matches.has('base64') && /^[a-z]{4,8}$/i.test(text)) {
+    const correction = findCatalogCorrection(text);
+    if (correction) return { suggestions: [correction, ...matches.values()] };
   }
-  if (!matches.size || (matches.size === 1 && matches.has('invisible'))) {
+  if (!matches.size || matches.size === 1 && matches.has('invisible')) fileRules(text, rules);
+  const plainText = !matches.size || matches.size === 1 && matches.has('invisible');
+  if (plainText) {
+    const action = findTaskAction(text) ?? findCatalogCorrection(text);
+    if (action) return { suggestions: [action] };
     rules.tool('text-stats', '查看文本、字节和行数统计');
     if (input.length <= 500) rules.tool('qr-code', '将这段文字做成二维码');
     rules.tool('hash', '为原文计算摘要');
@@ -588,5 +598,9 @@ export function detectTools(input: string): Suggestion[] {
     rules.tool('diff', '与另一段多行文本比对', { target: '' });
     rules.tool('text', '逐行清理、去重或排序');
   }
-  return [...matches.values()];
+  return { suggestions: [...matches.values()], plainText };
+}
+
+export function detectTools(input: string): Suggestion[] {
+  return inspectContent(input).suggestions;
 }

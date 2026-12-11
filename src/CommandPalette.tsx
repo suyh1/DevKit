@@ -7,7 +7,7 @@ import { tools, type Options, type ToolId } from './tools';
 import type { Task } from './workbench';
 import { toolIcons, categoryMeta } from './ui';
 import { searchToolResults, searchWorkspaceResults } from './discovery';
-import { findTaskAction } from './task-discovery';
+import { useTaskSuggestion } from './useTaskSuggestion';
 import { openWorkspaceLink, parseWorkspaceLink, workspaceSearch } from './workspace-links';
 import type { WorkspacePage, WorkspaceResult } from './workspace-links';
 import { workspaceModuleNav } from './ui';
@@ -22,6 +22,7 @@ export default function CommandPalette({ open, onClose, onChoose, favorites = []
   const [limit, setLimit] = useState(70);
   const [indexState, setIndexState] = useState<'loading' | 'ready' | 'partial'>('loading');
   const composing = useRef(false);
+  const { action: suggested, pending, unavailable, retry } = useTaskSuggestion(open ? query : '');
   const pageKey = pages.join(',');
   useEffect(() => {
     setResources([]);
@@ -36,8 +37,7 @@ export default function CommandPalette({ open, onClose, onChoose, favorites = []
   const showScopes = !!onChoose && pages.length > 0;
   const { entries, localCount, sharedCount } = useMemo(() => {
     if (!open) return { entries: [], localCount: 0, sharedCount: 0 };
-    const suggested = findTaskAction(query) ?? null;
-    const allMatches = onChoose ? searchToolResults(query, favorites, recent, suggested) : [];
+    const allMatches = onChoose ? searchToolResults(query, favorites, recent, suggested ?? null) : [];
     const normalized = query.normalize('NFKC').trim().toLowerCase();
     const terms = normalized.split(/\s+/);
     const hashAt = query.indexOf('#');
@@ -45,9 +45,9 @@ export default function CommandPalette({ open, onClose, onChoose, favorites = []
     const allShared: (WorkspaceResult & { taskMatch?: boolean })[] = pasted && pages.includes(pasted.page)
       ? [{ ...pasted, label: '打开资源链接', detail: workspaceModules.find(module => module.id === pasted.page)?.name || '共享资源', taskMatch: true }]
       : [
-        ...searchWorkspaceResults(query, suggested).filter(({ item }) => pages.includes(item.id))
+        ...searchWorkspaceResults(query, suggested ?? null).filter(({ item }) => pages.includes(item.id))
           .map(({ item, action }) => ({
-            page: item.id, label: item.name, detail: action?.reason ?? item.description, taskMatch: !!action,
+            page: item.id, label: action?.reason ?? item.name, detail: action ? item.name : item.description, taskMatch: !!action,
             id: action?.kind === 'workspace' ? action.resourceId : undefined,
           })),
         ...resources.filter(item => item.id && pages.includes(item.page) && normalized &&
@@ -62,8 +62,8 @@ export default function CommandPalette({ open, onClose, onChoose, favorites = []
       return [{ key: 'task:' + task.id, title, detail, action: '继续任务', Icon: toolIcons[task.toolId], local: true, taskMatch: false,
         category: categoryMeta[tool.category].key, choose: (fresh: boolean) => fresh ? onChoose?.(tool.id, true) : onResume(task.id) }];
     }).reverse() : [];
-    const toolResults = allMatches.map(({ item: tool, action }) => ({ key: 'tool:' + tool.id, title: tool.name,
-      detail: action?.reason ?? (normalized ? tool.description : tool.category + ' · ' + tool.english),
+    const toolResults = allMatches.map(({ item: tool, action }) => ({ key: 'tool:' + tool.id, title: action?.reason ?? tool.name,
+      detail: action ? tool.name : (normalized ? tool.description : tool.category + ' · ' + tool.english),
       action: '打开工具', local: true, taskMatch: !!action, category: categoryMeta[tool.category].key, Icon: toolIcons[tool.id],
       choose: (fresh: boolean) => onChoose?.(tool.id, fresh, action?.kind === 'tool' ? action.options : undefined) }));
     const sharedResults = allShared.map(item => ({ key: JSON.stringify([item.page, item.id, item.host]), title: item.label,
@@ -76,7 +76,7 @@ export default function CommandPalette({ open, onClose, onChoose, favorites = []
       Number(b.title.normalize('NFKC').toLowerCase() === normalized) - Number(a.title.normalize('NFKC').toLowerCase() === normalized)
       || Number(b.taskMatch) - Number(a.taskMatch));
     return { entries, localCount: taskResults.length + toolResults.length, sharedCount: sharedResults.length };
-  }, [open, query, scope, tasks, onChoose, onResume, favorites, recent, pages, resources]);
+  }, [open, query, suggested, scope, tasks, onChoose, onResume, favorites, recent, pages, resources]);
   const total = entries.length;
   const visible = entries.slice(0, limit);
   const keys = visible.map(item => item.key);
@@ -132,7 +132,9 @@ export default function CommandPalette({ open, onClose, onChoose, favorites = []
     </div>}
     <div className="command-section-label" role="status">{keys.length < total ? `已显示 ${keys.length} / ${total}` : query ? `找到 ${total} 项` : '快速打开'}{scope !== 'tool' && (indexState === 'loading' ? ' · 正在读取资源' : indexState === 'partial' ? ' · 部分来源读取失败' : '')}{visible[index]?.local && <span className="command-key-hint"> · {shiftEnterShortcut()} 新建任务</span>}</div>
     <MotionReveal><MotionGroup groupRef={results} className="command-results" id="command-results" role="listbox" aria-label="搜索结果">
-      {!total && <div className="command-empty"><SearchX size={30} /><strong>暂时没有匹配结果</strong>{showScopes && scope !== 'all' && <button type="button" onClick={() => { setScope('all'); resetSelection(); input.current?.focus(); }}>搜索全部范围</button>}</div>}
+      {!total && <div className="command-empty"><SearchX size={30} /><strong role="status">{pending ? '正在本地匹配操作…' : '暂时没有匹配结果'}</strong>
+        {unavailable && <button type="button" onClick={retry}>重试本地语义匹配</button>}
+        {showScopes && scope !== 'all' && <button type="button" onClick={() => { setScope('all'); resetSelection(); input.current?.focus(); }}>搜索全部范围</button>}</div>}
       {visible.map(({ key, title, detail, action, Icon, category }, position) =>
         <button key={key} id={`command-${position}`} role="option" tabIndex={-1} onMouseDown={event => event.preventDefault()}
           aria-selected={index === position} className={`command-result ${index === position ? 'selected' : ''}`}

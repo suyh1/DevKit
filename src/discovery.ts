@@ -1,3 +1,4 @@
+import Fuse from 'fuse.js';
 import { tools, type ToolId } from './tools';
 import { aliases, workspaceModules } from './catalog';
 import { findTaskAction } from './task-discovery';
@@ -79,6 +80,7 @@ function indexEntry<T extends { id: string; name: string; description: string }>
 
 const toolIndex = tools.map(tool => indexEntry(tool, tool.english, aliases[tool.id], tool.category));
 const workspaceAliases: Record<string, string> = {
+  'net-diag': '端口占用 监听进程 网络诊断 port ports listening process',
   'traffic-proxy': '抓包 混沌 故障注入 联调代理',
   'incident-blackbox': '黑匣子 现场快照 故障复盘',
   'fleet-radar': '多机巡检 环境漂移',
@@ -86,6 +88,74 @@ const workspaceAliases: Record<string, string> = {
   relay: '跨网互联 网段接入 隧道',
 };
 const workspaceIndex = workspaceModules.map(module => indexEntry(module, '', workspaceAliases[module.id]));
+
+// Share spelling candidates across both scopes so a real technical term in one
+// catalog cannot be "corrected" into an unrelated term in the other.
+const spellings = new Set([...toolIndex, ...workspaceIndex].flatMap(({ names, fields }) => [
+  ...names.map(field => field.text),
+  ...fields.flatMap(field => [...field.terms]),
+]).filter(word => word.length >= 3));
+const spellingIndex = new Fuse([...spellings], { threshold: 0.5, includeScore: true, ignoreLocation: true });
+
+function differsByOneTypo(left: string, right: string) {
+  if (Math.abs(left.length - right.length) > 1) return false;
+  let at = 0;
+  while (at < left.length && left[at] === right[at]) at++;
+  if (left.length > right.length) return left.slice(at + 1) === right.slice(at);
+  if (right.length > left.length) return left.slice(at) === right.slice(at + 1);
+  return left.slice(at + 1) === right.slice(at + 1) ||
+    (left[at] === right[at + 1] && left[at + 1] === right[at] && left.slice(at + 2) === right.slice(at + 2));
+}
+
+function correctedSpelling(word: string) {
+  if (word.length < 4 || word.length > 40 || spellings.has(word)) return word;
+  const digits = word.match(/\d+/g)?.join(' ');
+  // Fuse can match a substring of a format or identifier. Require a whole-word
+  // typo and preserve all digits (e.g. sha256 and sha512 are different).
+  const candidates = spellingIndex.search(word).filter(({ item }) =>
+    item.match(/\d+/g)?.join(' ') === digits && differsByOneTypo(word, item));
+  if (!candidates.length || candidates[0].score === candidates[1]?.score) return word;
+  return candidates[0].item;
+}
+
+function correctQuery(input: string) {
+  if (input.length > 96 || !/^[\p{L}\d +#-]+$/u.test(input)) return input;
+  const whole = compact(input);
+  const name = correctedSpelling(whole);
+  if (name !== whole) return name;
+  return input.replace(/[a-z][a-z\d+#]{3,}/g, correctedSpelling);
+}
+
+export function findCatalogCorrection(query: string): Suggestion | undefined {
+  if (query.length < 4 || query.length > 96) return;
+  const input = normalize(query);
+  const typed = compact(input);
+  const corrected = compact(correctQuery(input));
+  if (corrected === typed) return;
+  // A short ordinary word such as "cash" can differ from a tool ID by one
+  // letter. Only accept a transposition for short Latin names in content intake.
+  if (typed.length <= 5 && !han.test(typed) &&
+    (typed.length !== corrected.length || [...typed].filter((letter, index) => letter !== corrected[index]).length !== 2)) return;
+  const matches: Suggestion[] = [];
+  for (const { entry, names } of toolIndex) {
+    if (names.some(name => name.text === corrected))
+      matches.push({ kind: 'tool', id: entry.id, name: entry.name, reason: '按近似名称打开' + entry.name });
+  }
+  for (const { entry, names } of workspaceIndex) {
+    if (names.some(name => name.text === corrected))
+      matches.push({ kind: 'workspace', id: entry.id, name: entry.name, reason: '按近似名称打开' + entry.name });
+  }
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+function withoutPortNumber(input: string) {
+  // Parameters are kept in the original query passed to findTaskAction.
+  return input.replace(/(?<![\w.])(\d{1,5})\s*(?:号\s*)?(?=端口|ports?\b)|((?:端口(?:号)?|\bports?\b)\s*[:=#]?\s*)(\d{1,5})(?![\w.])/gu,
+    (match, before: string | undefined, label: string | undefined, after: string | undefined) => {
+      const port = Number(before ?? after);
+      return port > 0 && port <= 65535 ? label ?? '' : match;
+    });
+}
 
 function ordered(terms: string[], text: string[]) {
   let offset = 0;
@@ -103,20 +173,19 @@ function subsequence(term: string, text: string) {
   return offset === term.length;
 }
 
-function findEntries<T extends { id: string; name: string; description: string }>(
+function rankEntries<T extends { id: string; name: string; description: string }>(
   indexed: ReturnType<typeof indexEntry<T>>[],
-  query: string,
+  input: string,
   preference: (id: T['id']) => number = () => 0,
 ) {
-  const input = normalize(query);
   const literal = compact(input);
-  const inputWords = words(input).filter(word => !filler.has(word));
+  const inputWords = words(withoutPortNumber(input)).filter(word => !filler.has(word));
   const significant = inputWords.length > 1
     ? inputWords.filter(word => concept(word) !== '查看')
     : inputWords;
   const terms = [...new Set(significant.length ? significant : [input])];
   const meanings = [...new Set(terms.map(concept))];
-  const results = indexed.flatMap(({ entry, names, fields, alias }) => {
+  return indexed.flatMap(({ entry, names, fields, alias }) => {
     const preferred = preference(entry.id);
     if (!input) return [{ entry, score: preferred }];
     if (names.some(field => field.text === literal)) return [{ entry, score: 10000 + preferred }];
@@ -141,18 +210,29 @@ function findEntries<T extends { id: string; name: string; description: string }
     const score = (scores.reduce((sum, score) => sum + score, 0) + literalScore + orderBonus + aliasBonus) * 10 + preferred;
     return [{ entry, score }];
   }).sort((left, right) => right.score - left.score).map(item => item.entry);
-  if (results.length || !/^[a-z\d]{3,}$/.test(input)) return results;
+}
+
+function findEntries<T extends { id: string; name: string; description: string }>(
+  indexed: ReturnType<typeof indexEntry<T>>[], query: string, preference?: (id: T['id']) => number,
+) {
+  const input = normalize(query);
+  const results = rankEntries(indexed, input, preference);
+  if (results.length) return results;
+  const corrected = correctQuery(input);
+  if (corrected !== input) return rankEntries(indexed, corrected, preference);
+  if (!/^(?:[a-z\d]{4,}|[a-z]\d{2})$/.test(input)) return results;
   return indexed.filter(({ names }) => names.some(field =>
     [...field.terms].some(word => word.startsWith(input[0]) && subsequence(input, word)))).map(item => item.entry);
 }
 
-function withAction<T extends { id: string; name: string }>(
+function withAction<T extends { id: string; name: string; english?: string }>(
   entries: T[], catalog: readonly T[], query: string, action?: Suggestion,
 ): { item: T; action?: Suggestion }[] {
   const records: { item: T; action?: Suggestion }[] = entries.map(item => ({ item }));
   const selected = action && catalog.find(item => item.id === action.id);
   if (!selected) return records;
-  const firstIsExact = records[0] && [records[0].item.name, records[0].item.id].some(name => normalize(name) === normalize(query));
+  const first = records[0]?.item;
+  const firstIsExact = first && [first.name, first.id, first.english].some(name => name && compact(normalize(name)) === compact(normalize(query)));
   if (firstIsExact) return records;
   return [{ item: selected, action }, ...records.filter(record => record.item.id !== selected.id)];
 }

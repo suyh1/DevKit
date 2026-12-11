@@ -1,12 +1,13 @@
 import { TextArea } from './TextControl';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Braces, ClipboardPaste, FileUp, ListChecks, Pipette, ScanLine } from 'lucide-react';
 import { MotionButton } from './Motion';
-import { DETECTION_LIMIT, detectTools, matchingFileTools, type Suggestion } from './detection';
+import { DETECTION_LIMIT, inspectContent, matchingFileTools, type Suggestion } from './detection';
 import { defaultOptions } from './tools';
 import { experienceFor } from './tool-experience';
 import { modShortcut } from './platform-keys';
-import { actionSuggestion, archiveActions, supportsArchiveIntake } from './task-discovery';
+import { actionSuggestion, archiveActions, isTaskQuery, supportsArchiveIntake } from './task-discovery';
+import { useTaskSuggestion } from './useTaskSuggestion';
 
 import FileMeta from './FileMeta';
 import { readText } from './files';
@@ -21,12 +22,19 @@ const samples = [
 
 export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
   const [input, setInput] = useState('');
-  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  const [detected, setSuggestions] = useState<Suggestion[]>([]);
+  const [unmatchedQuery, setUnmatchedQuery] = useState('');
+  const { action, pending, unavailable, retry } = useTaskSuggestion(unmatchedQuery);
+  const plainTextOnly = !!unmatchedQuery && !action;
+  const suggestions = action ? [action] : detected;
   const [error, setError] = useState('');
   const root = useRef<HTMLElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const generation = useRef(0);
+  const typingTimer = useRef<number>(undefined);
+  const composing = useRef(false);
+  useEffect(() => () => window.clearTimeout(typingTimer.current), []);
   const [source, setSource] = useState<DetectedFile>();
   const [selectedFiles, setSelectedFiles] = useState<readonly File[]>();
   function openMatch(match: Suggestion) { onOpen(match, source, selectedFiles); }
@@ -35,29 +43,43 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
   const runShortcut = modShortcut('↵');
 
   function updateInput(value: string) {
+    window.clearTimeout(typingTimer.current);
     generation.current++;
     setSource(undefined);
     setSelectedFiles(undefined);
     setInput(value);
     setSuggestions([]);
+    setUnmatchedQuery('');
     setError('');
   }
 
   function inspect(value: string): Suggestion[] {
+    window.clearTimeout(typingTimer.current);
     try {
-      const matches = detectTools(value);
+      const { suggestions: matches, plainText } = inspectContent(value);
+      const unresolved = plainText && isTaskQuery(value);
+      setUnmatchedQuery(unresolved ? value : '');
       setSuggestions(matches);
       setError('');
-      return matches;
+      return unresolved ? [] : matches;
     } catch (failure) {
       setSuggestions([]);
+      setUnmatchedQuery('');
       setError(failure instanceof Error ? failure.message : '无法识别内容');
       return [];
     }
   }
 
+  function inspectAfterTyping(value: string) {
+    window.clearTimeout(typingTimer.current);
+    if (value.trim() && value.length <= 160 && !/[\r\n]/.test(value)) {
+      typingTimer.current = window.setTimeout(() => inspect(value), 180);
+    }
+  }
+
   async function importFiles(files: File[]) {
     if (!files.length) return;
+    window.clearTimeout(typingTimer.current);
     const generationAtStart = ++generation.current;
     function showFileTools(matches: Suggestion[]) {
       updateInput('');
@@ -151,10 +173,12 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
       {selectedFiles?.map((file, index) => <div className="intake-file" key={index}><FileMeta name={file.name} encoding={file.size.toLocaleString() + ' 字节'} /></div>)}
       <TextArea embedded ref={editor} aria-label="待识别内容" rows={3} maxLength={DETECTION_LIMIT} value={input}
         placeholder="描述要做的事、粘贴内容，或拖入文件…" spellCheck={false}
+        onCompositionStart={() => { composing.current = true; window.clearTimeout(typingTimer.current); }}
+        onCompositionEnd={event => { composing.current = false; inspectAfterTyping(event.currentTarget.value); }}
         onKeyDown={event => {
           if (!event.nativeEvent.isComposing && (event.ctrlKey || event.metaKey) && event.key === 'Enter' && (input.trim() || suggestions.length)) {
             event.preventDefault();
-            const matches = suggestions.length ? suggestions : inspect(input);
+            const matches = plainTextOnly ? [] : suggestions.length ? suggestions : inspect(input);
             if (matches[0]) openMatch(matches[0]);
           }
         }}
@@ -170,6 +194,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
           const value = event.target.value;
           updateInput(value);
           if (event.nativeEvent instanceof InputEvent && event.nativeEvent.inputType === 'insertFromPaste') inspect(value);
+          else if (!composing.current) inspectAfterTyping(value);
         }} />
       {!input && !selectedFiles && <div className="intake-samples" role="group" aria-label="载入识别示例"><span>试用示例</span>
         {samples.map(({ label, text, Icon }) => <button type="button" key={label} onClick={() => { updateInput(text); inspect(text); editor.current?.focus(); }}><Icon size={14} />{label}</button>)}
@@ -180,18 +205,23 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
         </MotionButton> : <MotionButton className="secondary-button smart-open-paste" onClick={pasteAndInspect}>
           <ClipboardPaste size={14} />粘贴并识别
         </MotionButton>}
-        {suggestions.length > 0 && <span className="smart-open-match-pill">已匹配 {suggestions.length} 项 · Alt + ↓ 选择 · {runShortcut} 打开首项</span>}
+        {suggestions.length > 0 && !plainTextOnly && <span className="smart-open-match-pill">已匹配 {suggestions.length} 项 · Alt + ↓ 选择 · {runShortcut} 打开首项</span>}
         {(input || selectedFiles) && <button type="button" className="text-button" onClick={() => { updateInput(''); editor.current?.focus(); }}>清空</button>}
         <MotionButton className="run-button" disabled={!input.trim()} onClick={() => inspect(input)}><ScanLine size={15} aria-hidden="true" />识别内容</MotionButton>
       </div>
     </div>
     {error && <p role="alert" className="smart-open-error">{error}</p>}
+    {plainTextOnly && <p role="status" className="smart-open-status">{pending ? '正在本地匹配操作…'
+      : unavailable ? <>本地语义匹配暂不可用。 <button type="button" className="text-button" onClick={retry}>重试</button></>
+      : '没有找到明确匹配的操作。'}</p>}
     {(['tool', 'workspace'] as const).map(kind => {
       const matches = suggestions.filter(match => match.kind === kind);
       if (!matches.length) return null;
       const button = (match: Suggestion) => <button type="button" className="smart-suggestion" key={match.id} onClick={() => openMatch(match)}>
-        <span><strong>{match.name}</strong><small>{match.reason}</small>{match.kind === 'tool' && match.input !== undefined && <small className="smart-target">{experienceFor(match.id, { ...defaultOptions[match.id], ...match.options }).action}</small>}</span><ArrowRight size={15} aria-hidden="true" />
+        <span><strong>{match.taskAction ? match.reason : match.name}</strong><small>{match.taskAction ? match.name : match.reason}</small>{match.kind === 'tool' && match.input !== undefined && <small className="smart-target">{experienceFor(match.id, { ...defaultOptions[match.id], ...match.options }).action}</small>}</span><ArrowRight size={15} aria-hidden="true" />
       </button>;
+      if (plainTextOnly) return <details key={unmatchedQuery} className="smart-open-results"><summary>作为普通文本处理</summary>
+        <div className="smart-suggestions">{matches.map(button)}</div></details>;
       return <section key={kind} className="smart-open-results" aria-label={kind === 'tool' ? '本机工具' : '共享栏目'}>
         <p role="status">{kind === 'tool' ? '本机工具' : '共享栏目'} <span>{matches.length}</span></p>
         <div className="smart-suggestions">{matches.slice(0, 6).map(button)}</div>

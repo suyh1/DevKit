@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { root, prepareDesktop } from './desktop-files.mjs';
-import { sha256, verifyRuntime } from './release-integrity.mjs';
+import { sha256, verifyReleaseSearch, verifyRuntime } from './release-integrity.mjs';
 import { copyReadme, updateReadme } from './update-readme.mjs';
 import { cleanArtifacts } from './clean-artifacts.mjs';
 
@@ -45,6 +45,7 @@ try {
   const asarPath = platform === 'darwin'
     ? path.join(destination, 'DevKit.app', 'Contents', 'Resources', 'app.asar')
     : path.join(destination, 'resources', 'app.asar');
+  await verifyReleaseSearch(root, path.join(root, 'dist'));
   const buildSha256 = await verifyRuntime(root, asarPath, manifest.version);
   await copyReadme(destination, 'LICENSE-DevKit');
   if (format === 'deb') {

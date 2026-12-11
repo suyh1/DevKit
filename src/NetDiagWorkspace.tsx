@@ -288,7 +288,7 @@ export default function NetDiagWorkspace({ active, seed, canEdit = true, canCont
                 </tbody>
               </table>
             </div>
-          ) : <div className="ops-empty">未找到匹配的监听端口。</div>}
+          ) : !error && <div className="ops-empty">{exactPort === undefined ? '未找到匹配的监听端口。' : `当前未发现监听 ${exactPort} 的进程。`}</div>}
         </div>
       )}
     </section>

@@ -185,7 +185,12 @@ test('Node wrapper and direct Python server packager ship the freshly generated 
     await writeFile(path.join(directory, 'dist/portal.html'), '<!doctype html><title>Fixture</title>');
     await writeFile(path.join(directory, 'dist/transfer.html'), '<!doctype html><title>Transfer</title>');
     await writeFile(path.join(directory, 'dist/transfer.js'), '');
-    await writeFile(path.join(directory, 'dist/.vite/manifest.json'), JSON.stringify({ 'portal.html': { file: 'portal.html' }, 'transfer.html': { file: 'transfer.js' } }));
+    await mkdir(path.join(directory, 'dist/task-search'), { recursive: true });
+    await writeFile(path.join(directory, 'dist/task-search/worker.js'), '');
+    await writeFile(path.join(directory, 'dist/.vite/manifest.json'), JSON.stringify({
+      'portal.html': { file: 'portal.html', dynamicImports: ['search-worker'] },
+      'transfer.html': { file: 'transfer.js' }, 'search-worker': { file: 'task-search/worker.js' },
+    }));
     await writeFile(path.join(directory, 'docs/project-center.md'), '# Fixture guide');
     await writeFile(path.join(directory, 'scripts/stage-ssh-node.mjs'), `
 import { mkdir, writeFile } from 'node:fs/promises';

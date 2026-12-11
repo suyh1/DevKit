@@ -28,7 +28,6 @@ if (previewProfile) {
   app.setPath('userData', previewProfile);
   app.setPath('sessionData', previewProfile);
 }
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' };
 let window;
 let saving = false;
 let configRestorePreview, finishingConfigRestore, restartForConfigRestore = false;
@@ -368,12 +367,14 @@ async function createWindow() {
 app.whenReady().then(async () => {
   if (!primary) return;
   const root = path.join(__dirname, 'dist');
+  const { assetHeaders } = await import('./shared/web-assets.mjs');
   protocol.handle('devkit', async request => {
     if (request.method !== 'GET') return new Response(null, { status: 405 });
     const file = assetPath(root, request.url);
     if (!file) return new Response(null, { status: 403 });
     try {
-      return new Response(await readFile(file), { headers: { 'Content-Type': types[path.extname(file)] || 'application/octet-stream', 'Content-Security-Policy': csp, 'X-Content-Type-Options': 'nosniff' } });
+      const relative = path.relative(root, file).split(path.sep).join('/');
+      return new Response(await readFile(file), { headers: { 'Content-Security-Policy': csp, 'X-Content-Type-Options': 'nosniff', ...assetHeaders(relative) } });
     } catch { return new Response(null, { status: 404 }); }
   });
   session.defaultSession.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !isAppUrl(details.url) && !details.url.startsWith('blob:devkit://app/') && !details.url.startsWith('data:') }));

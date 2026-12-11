@@ -30,6 +30,8 @@ def include(key):
 
 include('portal.html')
 include('transfer.html')
+if 'task-search/worker.js' not in assets:
+    raise ValueError('Missing offline search assets. Rebuild the shared application.')
 output = root / f'artifacts/release-{version}'
 output.mkdir(parents=True, exist_ok=True)
 archive = output / f'DevKit_ProjectCenter_{version}_node24.zip'
@@ -47,7 +49,8 @@ def write_bundle(bundle):
         bundle.write(source, f'dist/{asset}')
     bundle.writestr('dist/.vite/manifest.json', json.dumps(entries, ensure_ascii=False))
     for notice in sorted((root / 'dist/licenses').glob('*.txt')):
-        bundle.write(notice, f'dist/licenses/{notice.name}')
+        if f'licenses/{notice.name}' not in assets:
+            bundle.write(notice, f'dist/licenses/{notice.name}')
     for folder in ['server', 'shared']:
         for source in sorted((root / folder).iterdir()):
             if source.suffix in {'.mjs', '.sh', '.ps1'} and not source.name.endswith(('.check.mjs', '.test.mjs')):

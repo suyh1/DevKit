@@ -14,7 +14,7 @@ if errorlevel 1 (
     goto failed
 )
 
-node -e "require.resolve('vite'); require.resolve('typescript'); require('electron')" >nul 2>&1
+node -e "require.resolve('vite'); require.resolve('typescript'); require.resolve('fuse.js'); require.resolve('@huggingface/transformers'); require('electron')" >nul 2>&1
 if errorlevel 1 (
     echo Installing project dependencies...
     call npm.cmd ci --include=dev

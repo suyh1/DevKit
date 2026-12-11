@@ -7,6 +7,7 @@ import { expandToolCard, useCardLight } from './tool-card-motion';
 import SegmentedControl from './SegmentedControl';
 import SmartOpen, { type OpenDetection } from './SmartOpen';
 import { searchToolResults } from './discovery';
+import { useTaskSuggestion } from './useTaskSuggestion';
 import { tools, type Options, type ToolId } from './tools';
 import { categories, type WorkspaceModule, type WorkspaceModuleId } from './catalog';
 import { categoryIcons, categoryMeta, categoryOrder, toolIcons, workspaceModuleNav } from './ui';
@@ -47,8 +48,11 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
   const catalogOpen = screen === 'library';
   const scopeIds = mode === 'favorites' ? favorites : mode === 'recent' ? recent : null;
   const scopedTools = scopeIds ? tools.filter(tool => scopeIds.includes(tool.id)) : tools;
-  const matches = searchToolResults(query, favorites, recent).filter(({ item }) => !scopeIds || scopeIds.includes(item.id));
+  const { action: suggestion, pending, unavailable, retry } = useTaskSuggestion(home && !catalogOpen ? '' : query);
+  const matches = searchToolResults(query, favorites, recent, suggestion ?? null).filter(({ item }) => !scopeIds || scopeIds.includes(item.id));
   const visible = category === '全部' ? matches : matches.filter(({ item }) => item.category === category);
+  const sharedAction = home && (category === '全部' || !visible.length) && suggestion?.kind === 'workspace' &&
+    sharedModules.some(module => module.id === suggestion.id) ? suggestion : undefined;
   const grid = useRef<HTMLDivElement>(null);
   const libraryVisible = !home || catalogOpen;
   useCardLight(grid, libraryVisible && library === 'grid');
@@ -189,6 +193,9 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
             {name}<span>{name === '全部' ? matches.length : matches.filter(({ item }) => item.category === name).length}</span>
           </button>)}
       </MotionGroup>}
+      {sharedAction && <button type="button" className="smart-suggestion library-shared-action" onClick={() => onDetect(sharedAction)}>
+        <span><strong>{sharedAction.reason}</strong><small>共享栏目 · {sharedAction.name}</small></span><ArrowRight size={15} />
+      </button>}
       <div ref={grid} className={`tool-grid ${library === 'list' ? 'tool-list' : ''}`}>{visible.map(({ item: tool, action }) => {
         const options = action?.kind === 'tool' ? action.options : undefined;
         const Icon = toolIcons[tool.id];
@@ -225,9 +232,10 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
         <h3>{mode === 'favorites' ? '把常用工具收藏到这里' : '暂无最近使用的工具'}</h3>
         <p>{mode === 'favorites' ? '在工具库点击星标，即可在这里找到收藏的工具。' : '打开工具后，这里会记录本次会话使用过的工具。'}</p>
         <button type="button" onClick={onBrowse}>浏览工具库</button>
-      </div> : !visible.length && <div className="library-empty">
+      </div> : !visible.length && !sharedAction && <div className="library-empty">
         <SearchX size={32} aria-hidden="true" />
-        <h3>{matches.length ? '当前分类没有匹配的工具' : '没有找到匹配的工具'}</h3>
+        <h3 role="status">{pending ? '正在本地匹配操作…' : matches.length ? '当前分类没有匹配的工具' : '没有找到匹配的工具'}</h3>
+        {unavailable && <button type="button" onClick={retry}>重试本地语义匹配</button>}
         {matches.length > 0
           ? <button type="button" onClick={() => { setCategory('全部'); search.current?.focus(); }}>查看全部分类的 {matches.length} 个结果</button>
           : <><p>试试输入想做的事，例如“截图找不同”或“文本去重”。</p>

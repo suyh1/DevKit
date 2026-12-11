@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { detectTools } from './detection';
 import { searchToolResults, searchWorkspaceResults } from './discovery';
-import { findTaskAction, supportsArchiveIntake } from './task-discovery';
+import { findTaskAction, isTaskQuery, rankTaskActions, supportsArchiveIntake, taskActions } from './task-discovery';
+import { tools } from './tools';
+import { workspaceModules } from './catalog';
 
 describe('offline task search and recommendations', () => {
   it.each([
@@ -36,6 +38,18 @@ describe('offline task search and recommendations', () => {
   });
 
   it.each([
+    ['9020端口是谁在用', 'ports:9020'],
+    ['这个口归哪个服务？端口号为 ９０２０', 'ports:9020'],
+    ['谁占用了 9020 端口？报错码 48', 'ports:9020'],
+    ['2025-01-13 记录的 PID 2398，谁在用 9020 端口', 'ports:9020'],
+    ['别终止进程，只想看看是谁在用端口 9020', 'ports:9020'],
+    ['who is using TCP port 9020, error code 48?', 'ports:9020'],
+    ['listen EADDRINUSE: address already in use [::1]:9020', 'ports:9020'],
+    ['谁在用这个端口', 'ports'],
+    ['9020、9021 端口谁在监听', 'ports'],
+    ['端口 9020 和 9021 是哪个进程占着', 'ports'],
+    ['70000 端口被哪个服务占了', 'ports'],
+    ['-1 端口是谁在用', 'ports'],
     ['哪个程序占着 8080', 'ports:8080'],
     ['９０００端口是哪个程序占的', 'ports:9000'],
     ['找找是谁在监听 3000 端口', 'ports:3000'],
@@ -43,6 +57,97 @@ describe('offline task search and recommendations', () => {
   ])('opens port inspection on the requested number for “%s”', (query, resourceId) => {
     expect(searchWorkspaceResults(query)[0]).toMatchObject({ item: { id: 'net-diag' }, action: { resourceId } });
     expect(detectTools(query)[0]).toMatchObject({ id: 'net-diag', resourceId });
+  });
+
+  it.each([
+    ['我不想查占用，我想测端口通不通', 'tcp-check'],
+    ['localhost:9020 连不上', 'tcp-check/localhost/9020'],
+    ['看看 192.0.2.45:8443 能不能连上', 'tcp-check/192.0.2.45/8443'],
+    ['TCP [2001:db8::1]:443 连接超时', 'tcp-check/2001:db8::1/443'],
+    ['9000 端口通不通', 'tcp-check//9000'],
+    ['build v1.8.2，service.local:8091 连不上', 'tcp-check/service.local/8091'],
+  ])('seeds a TCP check for “%s”', (query, resourceId) => {
+    expect(findTaskAction(query)).toMatchObject({ id: 'monitor', resourceId });
+  });
+
+  it.each(['UDP 端口 9020 连不上', '只想改一下 HTTP 服务的端口映射', '开放 9020 防火墙端口能连上吗'])(
+    'does not turn a different protocol or configuration task into a TCP check for “%s”', query => {
+      const result = findTaskAction(query);
+      expect(result?.kind === 'workspace' && result.resourceId?.startsWith('tcp-check')).toBeFalsy();
+      expect(result?.id).not.toBe('http');
+    },
+  );
+
+  it.each([
+    ['不用生成二维码，我想从截图里读出链接', 'qr-code', { view: 'scan' }],
+    ['我想要 JSON，手头是 TSV', 'csv-json', { delimiter: 'tab' }],
+    ['convert to JSON from CSV', 'csv-json', { delimiter: 'comma' }],
+    ['JSON转TSV', 'json-csv', { delimiter: 'tab' }],
+    ['结果想要 YML，源文件是 JSON', 'yaml', { mode: 'json-yaml' }],
+    ['不要生成二维码，我想读图里的码', 'qr-code', { view: 'scan' }],
+    ['不用扫码，给这个网址做个二维码', 'qr-code', { view: 'generate' }],
+  ])('resolves requested modes despite reordered or excluded clauses in “%s”', (query, id, options) => {
+    expect(findTaskAction(query)).toMatchObject({ id, options });
+  });
+
+  it.each([
+    ['帮我把这张图瘦个身', 'image-compress'],
+    ['图太沉了，发不出去', 'image-compress'],
+    ['两张图有哪些改动', 'pixel-diff'],
+    ['帮我看下这个证书哪天作废', 'cert-inspect'],
+  ])('recognizes the requested result in “%s”', (query, id) => {
+    expect(findTaskAction(query)).toMatchObject({ id });
+  });
+
+  it.each(['不要看谁在用9020端口', '我不想查占用，我想测端口通不通', '修改程序的端口为 9020',
+    '端口 9020 转发到 9030', 'test connectivity to port 9020', '这个文件谁在用',
+  ])('keeps unrelated and negated requests out of port inspection for “%s”', query => {
+    const port = taskActions.findIndex(action => action.destination.id === 'net-diag');
+    expect(findTaskAction(query, taskActions.map((_, i) => i === port ? 0.95 : 0.3))?.id).not.toBe('net-diag');
+  });
+
+  it('only promotes a semantic neighbour when its subject, score and lead agree', () => {
+    const query = '这个像素的色值是什么';
+    const picker = taskActions.findIndex(action => action.destination.id === 'color-picker');
+    const scores: number[] = taskActions.map((_, i) => i === picker ? 0.86 : 0.22);
+    expect(rankTaskActions(query, scores)[0]?.action.destination.id).toBe('color-picker');
+    expect(findTaskAction('这个设备是什么型号', scores)).toBeUndefined();
+    expect(findTaskAction('9020', scores)).toBeUndefined();
+    const unknown = '这个像素有点特别';
+    expect(findTaskAction(unknown)).toBeUndefined();
+    expect(findTaskAction(unknown, scores)?.id).toBe('color-picker');
+    scores[0] = 0.85;
+    expect(findTaskAction(unknown, scores)).toBeUndefined();
+  });
+
+  it('indexes each registered destination and grounds catalog-only semantic results in a distinctive term', () => {
+    const destinations = new Set(taskActions.map(({ destination }) => destination.kind + ':' + destination.id));
+    expect(destinations).toEqual(new Set([...tools.map(t => 'tool:' + t.id), ...workspaceModules.map(w => 'workspace:' + w.id)]));
+    const scores = taskActions.map(action => action.destination.id === 'chmod' ? 0.85 : 0.21);
+    expect(findTaskAction('我想搞清楚 chmod 是什么', scores)?.id).toBe('chmod');
+    expect(findTaskAction('这个杯子是什么型号', scores)).toBeUndefined();
+  });
+
+  it.each([
+    ['查看 Parquet 文件里面的字段', 'parquet-view', undefined],
+    ['别编码，把这份 Unicode 转义还原成原文', 'unicode', 'decode'],
+    ['想把这段 Base64 解码', 'base64', 'decode'],
+    ['把 Unicode 转义恢复成汉字', 'unicode', 'decode'],
+  ])('honours a named catalog subject and supported input mode for “%s”', (query, id, mode) => {
+    expect(findTaskAction(query)?.id).toBe(id);
+    expect(findTaskAction(query)?.options?.mode).toBe(mode);
+  });
+
+  it('preserves the time unit and both SQL dialects when explicitly requested', () => {
+    expect(findTaskAction('epoch milliseconds 对应哪一天')).toMatchObject({ id: 'timestamp', options: { unit: 'ms' } });
+    expect(findTaskAction('想在 MySQL 上跑 PostgreSQL 的查询语句')).toMatchObject({
+      id: 'sql-dialect', options: { source: 'postgresql', targetDialect: 'mysql' },
+    });
+  });
+
+  it.each(['9020', '{"port":9020}', '/tmp/archive-9020.zip', '样本.json', 'SELECT * FROM contacts',
+    'https://example.com/端口使用', '节点\n列表'])('keeps data and identifiers out of sentence search for “%s”', query => {
+    expect(isTaskQuery(query)).toBe(false);
   });
 
   it.each(['压缩', '8080', '8080端口怎么开', '对比两个 RAR 压缩包', '压缩包里要怎么解压', '这个软件还能用几天',

@@ -48,9 +48,8 @@ export function trainTaskSentenceModel(examples: readonly (readonly string[])[])
 
   return (query: string, accepts: (index: number) => boolean = () => true) => {
     const input = vector(features(query));
-    if (input.values.size < 3 || input.length === 0) return;
-    let best = { index: -1, score: 0 };
-    let runnerUp = 0;
+    const scores = new Array<number>(matrix.length).fill(0);
+    if (input.values.size < 3 || input.length === 0) return scores;
     for (let index = 0; index < matrix.length; index++) {
       if (!accepts(index)) continue;
       let peak = 0, neighbor = 0;
@@ -69,11 +68,8 @@ export function trainTaskSentenceModel(examples: readonly (readonly string[])[])
         if (similarity > peak) { neighbor = peak; peak = similarity; }
         else neighbor = Math.max(neighbor, similarity);
       }
-      const score = peak * 0.9 + neighbor * 0.1;
-      if (score > best.score) { runnerUp = best.score; best = { index, score }; }
-      else runnerUp = Math.max(runnerUp, score);
+      scores[index] = peak * 0.9 + neighbor * 0.1;
     }
-    // The examples support a suggestion only when it is a close, distinguishable match.
-    return best.score >= 0.38 && best.score - runnerUp >= 0.055 ? best.index : undefined;
+    return scores;
   };
 }

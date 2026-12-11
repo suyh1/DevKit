@@ -12,7 +12,7 @@ import { usePerformanceMode } from './DisplayMode';
 import { createSpring } from './motion-primitives';
 import './monitor.css';
 import { CreateRelated, RelatedLink, useWorkspaceGuard } from './related-workspaces';
-import { missingResourceLink, ResourceLink, useWorkspaceResource } from './workspace-links';
+import { missingResourceLink, ResourceLink, useWorkspaceResource, workspaceHash } from './workspace-links';
 
 const labels: Record<string, string> = { up: '正常', down: '故障', pending: '待确认', unknown: '待检测 / 已过期', paused: '已暂停', maintenance: '维护中' };
 const sourceLabels = { project: '关联项目入口', jar: '关联应用服务健康检查', lan: '关联远程主机端口' };
@@ -66,12 +66,13 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
     return () => { generation.current++; clearInterval(timer); };
   }, [active, statusSeconds]);
   const linked = useWorkspaceResource('monitor');
+  const tcpLink = linked === 'tcp-check' || linked?.startsWith('tcp-check/');
   const sourceFilter = linked?.startsWith('source:') ? linked : undefined;
   const guard = useWorkspaceGuard();
   useEffect(() => {
     const id = linked || focus?.id;
-    if (active && id) { setSelected(id); setSearch(''); setFilter('all'); }
-  }, [active, focus, linked]);
+    if (active && id && !tcpLink) { setSelected(id); setSearch(''); setFilter('all'); }
+  }, [active, focus, linked, tcpLink]);
   async function action(action: 'upsert' | 'remove' | 'toggle' | 'check', payload: unknown, success?: () => void) {
     if (working.current) return;
     generation.current++; working.current = true; setBusy(true); setError('');
@@ -79,12 +80,25 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
     catch (failure) { setError((failure as Error).message); }
     finally { working.current = false; setBusy(false); }
   }
-  function open(item?: Monitor, source?: MonitorSource) {
+  function open(item?: Monitor, source?: MonitorSource, tcp?: { host: string; port: number }) {
     const config = item ? structuredClone(item) : empty();
     if (source) config.source = source;
+    if (tcp) Object.assign(config, { type: 'tcp', ...tcp });
     setDraft(config); setRevision(data?.revision || 0); setStart(localDate(config.maintenance?.start)); setEnd(localDate(config.maintenance?.end)); setError('');
     setSources([]); setSourceError('');
   }
+  useEffect(() => {
+    if (!active || !tcpLink || !linked || !edit || !data || draft || remove) return;
+    const [, host = '', rawPort = ''] = linked.split('/');
+    const port = Number(rawPort);
+    // Consume the navigation once; closing or refreshing the draft must not reopen it.
+    history.replaceState(history.state, '', workspaceHash('monitor'));
+    window.dispatchEvent(new Event('hashchange'));
+    open(undefined, undefined, {
+      host: /^[\w.:[\]-]{1,253}$/.test(host) ? host : '',
+      port: /^\d{1,5}$/.test(rawPort) && port >= 1 && port <= 65535 ? port : 0,
+    });
+  }, [active, tcpLink, linked, edit, data, draft, remove]);
   const editing = !!draft;
   useEffect(() => {
     if (!active || !editing) return;
@@ -128,7 +142,8 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
     <div className="monitor-note"><ShieldCheck size={15} /><span>检测从主机发起，切换页面后继续。退出主机应用或独立服务后停止。状态每 {statusSeconds} 秒刷新。</span></div>
     {error && !draft && !remove && <p className="pc-error" role="alert">{error}</p>}
     {sourceFilter && <div className="monitor-note"><span>正在查看此来源的关联监控</span><RelatedLink page="monitor">查看全部监控</RelatedLink></div>}
-    {linked && !sourceFilter && data && !data.monitors.some(item => item.id === linked) && <p className="pc-notice" role="status">{missingResourceLink('监控')}</p>}
+    {tcpLink && !edit && <p className="pc-notice" role="status">当前账号可以查看已有监控，创建 TCP 检测需要监控编辑权限。</p>}
+    {linked && !sourceFilter && !tcpLink && data && !data.monitors.some(item => item.id === linked) && <p className="pc-notice" role="status">{missingResourceLink('监控')}</p>}
     {data?.storageError && <p className="pc-error" role="alert">监控记录保存失败：{data.storageError}。请检查主机配置目录权限与磁盘空间。</p>}
     {!!data?.monitors.length && <div className="monitor-metrics">{[['全部监控', data?.monitors.length || 0], ['正常', data?.monitors.filter(item => item.state === 'up').length || 0], ['故障 / 待确认', data?.monitors.filter(item => ['down', 'pending'].includes(item.state)).length || 0], ['暂停 / 维护', data?.monitors.filter(item => ['paused', 'maintenance'].includes(item.state)).length || 0]].map(([label, value]) => <div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>}
     {!!data?.monitors.length && <div className="monitor-toolbar"><label><Search size={15} /><TextInput embedded aria-label="搜索监控" placeholder="搜索名称或地址…" value={search} onChange={event => setSearch(event.target.value)} /></label><select aria-label="监控状态筛选" value={filter} onChange={event => setFilter(event.target.value)}><option value="all">全部状态</option>{Object.entries(labels).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select><small>最近 24 小时的已保存检测样本；最多保留 1,440 次 / 7 天</small></div>}
@@ -170,7 +185,7 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
           <CreateRelated from="monitor" page="lan-hosts">新建主机</CreateRelated>
         </div>
         {sourceError && <p role="alert">关联来源读取失败：{sourceError}。仍可填写自定义地址。</p>}
-        {!draft.source && <div className="monitor-target"><div className="pc-field choice-field"><span>检测类型</span><SegmentedControl label="检测类型" value={draft.type} options={[{ value: 'http', label: 'HTTP / HTTPS' }, { value: 'tcp', label: 'TCP 端口' }]} onChange={type => setDraft({ ...draft, type })} /></div>{draft.type === 'http' ? <Field label="检测地址"><TextInput name="url" aria-invalid={submitted && !!issues.url} aria-describedby={submitted && issues.url ? "monitor-error-url" : undefined} required type="url" placeholder="https://example.com/health" value={draft.url} onChange={event => setDraft({ ...draft, url: event.target.value })} />{submitted && issues.url && <small id="monitor-error-url" className="pc-error">{issues.url}</small>}</Field> : <div className="monitor-form-row"><Field label="主机名 / IP"><TextInput name="host" aria-invalid={submitted && !!issues.host} aria-describedby={submitted && issues.host ? "monitor-error-host" : undefined} required value={draft.host} onChange={event => setDraft({ ...draft, host: event.target.value })} />{submitted && issues.host && <small id="monitor-error-host" className="pc-error">{issues.host}</small>}</Field><Field label="端口"><input name="port" aria-invalid={submitted && !!issues.port} aria-describedby={submitted && issues.port ? "monitor-error-port" : undefined} required type="number" min={1} max={65535} value={draft.port} onChange={event => setDraft({ ...draft, port: Number(event.target.value) })} />{submitted && issues.port && <small id="monitor-error-port" className="pc-error">{issues.port}</small>}</Field></div>}</div>}
+        {!draft.source && <div className="monitor-target"><div className="pc-field choice-field"><span>检测类型</span><SegmentedControl label="检测类型" value={draft.type} options={[{ value: 'http', label: 'HTTP / HTTPS' }, { value: 'tcp', label: 'TCP 端口' }]} onChange={type => setDraft({ ...draft, type })} /></div>{draft.type === 'http' ? <Field label="检测地址"><TextInput name="url" aria-invalid={submitted && !!issues.url} aria-describedby={submitted && issues.url ? "monitor-error-url" : undefined} required type="url" placeholder="https://example.com/health" value={draft.url} onChange={event => setDraft({ ...draft, url: event.target.value })} />{submitted && issues.url && <small id="monitor-error-url" className="pc-error">{issues.url}</small>}</Field> : <div className="monitor-form-row"><Field label="主机名 / IP"><TextInput name="host" aria-invalid={submitted && !!issues.host} aria-describedby={submitted && issues.host ? "monitor-error-host" : undefined} required value={draft.host} onChange={event => setDraft({ ...draft, host: event.target.value })} />{submitted && issues.host && <small id="monitor-error-host" className="pc-error">{issues.host}</small>}</Field><Field label="端口"><input name="port" aria-invalid={submitted && !!issues.port} aria-describedby={submitted && issues.port ? "monitor-error-port" : undefined} required type="number" min={1} max={65535} value={draft.port || ''} onChange={event => setDraft({ ...draft, port: Number(event.target.value) })} />{submitted && issues.port && <small id="monitor-error-port" className="pc-error">{issues.port}</small>}</Field></div>}</div>}
         <div className="monitor-timing">
           {(draft.source?.type === 'project' || !draft.source && draft.type === 'http') && <Field label="预期 HTTP 状态码"><input name="status" aria-invalid={submitted && !!issues.status} aria-describedby={submitted && issues.status ? "monitor-error-status" : undefined} required type="number" min={100} max={599} value={draft.status} onChange={event => setDraft({ ...draft, status: Number(event.target.value) })} />{submitted && issues.status && <small id="monitor-error-status" className="pc-error">{issues.status}</small>}</Field>}
           {([{ key: 'interval', label: '检测间隔（秒）', min: 10, max: 86400 }, { key: 'timeout', label: '超时（秒）', min: 1, max: 60 }, { key: 'failures', label: '连续失败确认次数', min: 1, max: 10 }] as const).map(field => <Field label={field.label} key={field.key}><input required type="number" min={field.min} max={field.max} value={draft[field.key]} onChange={event => setDraft({ ...draft, [field.key]: Number(event.target.value) })} /></Field>)}

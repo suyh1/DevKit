@@ -39,6 +39,10 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm exec -- tsc --noEmit
       - run: npm run test:docs
+      - name: Verify offline search index
+        run: |
+          node scripts/update-task-vectors.mjs --check
+          node scripts/evaluate-task-search.mjs
       - run: npm test
       - run: npm run test:projects
       - name: Check backend process groups
@@ -181,9 +185,13 @@ jobs:
           if [[ "$RUNNER_OS" == "Linux" ]]; then
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+            xvfb-run -a node scripts/check-task-worker.cjs
+            xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/smoke-desktop.mjs --search-only
             xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/smoke-desktop.mjs --workspace-pages-only
             xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/smoke-desktop.mjs --config-restart-only
           else
+            node scripts/check-task-worker.cjs
+            node scripts/smoke-desktop.mjs --search-only
             node scripts/smoke-desktop.mjs --workspace-pages-only
             node scripts/smoke-desktop.mjs --config-restart-only
           fi

@@ -5,8 +5,42 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { createPackage } from '@electron/asar';
-import { buildFingerprint, releaseTargets, sha256, validateIdentity, verifyRuntime } from './release-integrity.mjs';
+import { buildFingerprint, releaseTargets, sha256, validateIdentity, verifyReleaseSearch, verifyRuntime } from './release-integrity.mjs';
+import { searchStaticFiles, taskWorkerPath } from '../shared/web-assets.mjs';
 import { cleanArtifacts } from './clean-artifacts.mjs';
+
+test('release search verifies the portal allowlist, tokenizer, model, index and WASM bytes', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'devkit-search-release-'));
+  async function put(file, value) {
+    const target = path.join(root, file);
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(target, value);
+  }
+  try {
+    const dist = path.join(root, 'dist');
+    const assets = [...searchStaticFiles];
+    await put('dist/' + taskWorkerPath, 'worker');
+    for (const name of assets) {
+      await put('public/' + name, 'data');
+      await put('dist/' + name, 'data');
+    }
+    for (const suffix of ['mjs', 'wasm']) {
+      const file = 'assets/ort-wasm-simd-threaded-fixture.' + suffix;
+      await put('node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.' + suffix, suffix);
+      await put('dist/' + file, suffix);
+      assets.push(file);
+    }
+    await put('dist/.vite/manifest.json', JSON.stringify({
+      'portal.html': { file: 'portal.html', dynamicImports: ['search'] }, search: { file: taskWorkerPath, assets },
+    }));
+    await verifyReleaseSearch(root, dist);
+    await put('dist/task-search/action-vectors.json', 'stale');
+    await assert.rejects(verifyReleaseSearch(root, dist), /action-vectors/);
+  } finally {
+    assert.equal(path.dirname(root), tmpdir());
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 test('release collection rejects modified, stale and wrong-architecture packages', () => {
   const bytes = Buffer.from('installer'), target = releaseTargets('1.4.0')[2];

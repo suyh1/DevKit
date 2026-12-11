@@ -15,6 +15,8 @@
 
 Tool inputs and results stay in memory by default. DevKit warns about unsaved text tasks before exit or reload. Use **工作区** (Workspace) to save and reopen those tasks. Find the built-in tool directory under **偏好设置 → 使用说明** (Preferences → User Guide). Preferences, favorites, saved API collections and project settings persist locally. Sharing a workspace, connecting to a host, monitoring an endpoint or sending a request uses the network.
 
+In Overview, type a short question and pause to see suggested actions. For example, `9020端口是谁在用` opens the listening-process view filtered to port 9020. Asking for JSON from a TSV file selects the tab delimiter, and asking to read a QR code opens the scanner. The tool library also links to a matching shared action, and global search respects the shared sections available to you. Typo matching and sentence matching run locally, including on first use. Longer text can be pasted or submitted with **识别内容**.
+
 ## Offline tools
 
 DevKit includes **{{TOOL_COUNT}} offline tools in {{CATEGORY_COUNT}} categories**. Expand a category to find a task and the label to search for in the app.
