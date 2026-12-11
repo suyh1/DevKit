@@ -73,7 +73,7 @@ app.on('browser-window-created', (_event, window) => {
         await require('./archive-rules-smoke.cjs')(window, installation, waitFor);
         clearTimeout(timeout); app.exit(0); return;
       }
-      if (process.env.DEVKIT_TEST_ANALYSIS_ONLY === '1') {
+      if (process.env.DEVKIT_TEST_ANALYSIS_ONLY === '1' || process.env.DEVKIT_TEST_DIAGRAM_ONLY === '1') {
         await require('./analysis-workflows-smoke.cjs')(window);
         clearTimeout(timeout); app.exit(0); return;
       }

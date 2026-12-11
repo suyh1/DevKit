@@ -12,16 +12,62 @@ module.exports = async function analysisWorkflows(window) {
   async function wait(label, check) {
     for (let i = 0; i < (label.includes('Mermaid') ? 440 : 150); i++) {
       if (await js(check)) return;
+      if (label === 'Mermaid 已绘制' && await js(find('.status-error') + ' !== null')) break;
       await new Promise((resolve) => setTimeout(resolve, 70));
     }
+    const renderer = label.includes('Mermaid') ? await js(`JSON.stringify({engine: typeof window.mermaid,
+      scripts: [...document.scripts].filter(script => script.src.includes('/official-plugins')).map(script => script.src),
+      assets: performance.getEntriesByType('resource').filter(entry => entry.name.includes('/official-plugins')).map(entry => [entry.duration, entry.responseStatus, entry.transferSize]),
+      diagrams: document.querySelectorAll('svg[id^="diagram"]').length})`) : '';
     throw Error(label + ' · ' + (await js(find('[role="alert"]') + '?.innerText || ' +
-      find('.task-status') + '?.innerText + " · " + ' + find('.run-button') + '?.innerText')));
+      find('.task-status') + '?.innerText + " · " + ' + find('.run-button') + '?.innerText')) + ' ' + renderer);
   }
   async function open(id) {
     await js('[...document.querySelectorAll(".tab-close")].reverse().forEach(b=>b.click())');
     await openTool(entries.find((e) => e.id === id).name);
     await wait(id, find('h1') + '?.textContent === ' + JSON.stringify(entries.find((e) => e.id === id).name));
   }
+  async function checkDiagram() {
+    await open('mermaid-diagram');
+    // Drive the editor through the same sample/run actions as a normal task.
+    await js(
+      '[...' +
+        find('.input-card') +
+        '.querySelectorAll("button")].find(b=>b.textContent.includes("示例")).click()',
+    );
+    await require('./mermaid-plugin-smoke.cjs')(window);
+    await js(find('.run-button') + '.click()');
+    await wait('Mermaid 已绘制', find('img[alt="Mermaid 图"]') + '?.naturalWidth > 0');
+    for (const [source, valid] of [
+      ['sequenceDiagram\n  A->>B: 订单', true],
+      ['erDiagram\n  USER ||--o{ ORDER : places', true],
+      ['flowchart LR\n A --[', false],
+    ]) {
+      const selector = pane + ' input[aria-label="选择输入文件"]';
+      await js(
+        '(' +
+          ((selector, source) => {
+            const el = document.querySelector(selector),
+              dt = new DataTransfer();
+            dt.items.add(new File([source], 'diagram.mmd'));
+            el.files = dt.files;
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+          }).toString() +
+          ')(' +
+          JSON.stringify(selector) +
+          ',' +
+          JSON.stringify(source) +
+          ')',
+      );
+      await wait('已导入 Mermaid 源码', find('.status-stale') + '!==null');
+      await js(find('.run-button') + '.click()');
+      await wait(
+        'Mermaid 渲染状态',
+        valid ? find('img[alt="Mermaid 图"]') + '?.naturalWidth>0' : find('.status-error') + '!==null',
+      );
+    }
+  }
+  if (process.env.DEVKIT_TEST_DIAGRAM_ONLY === '1') return checkDiagram();
   const clickLabel = (parent, label) =>
     js(
       '[...' +
@@ -198,44 +244,7 @@ module.exports = async function analysisWorkflows(window) {
   );
   await clickLabel('[data-file-tool=qr-code]', '识别二维码');
   await wait('截图解码', find('[data-file-tool=qr-code]') + '.innerText.includes("local-qr-check")');
-  await open('mermaid-diagram');
-  // Drive the editor through the same sample/run actions as a normal task.
-  await js(
-    '[...' +
-      find('.input-card') +
-      '.querySelectorAll("button")].find(b=>b.textContent.includes("示例")).click()',
-  );
-  await require('./mermaid-plugin-smoke.cjs')(window);
-  await js(find('.run-button') + '.click()');
-  await wait('Mermaid 已绘制', find('img[alt="Mermaid 图"]') + '?.naturalWidth > 0');
-  for (const [source, valid] of [
-    ['sequenceDiagram\n  A->>B: 订单', true],
-    ['erDiagram\n  USER ||--o{ ORDER : places', true],
-    ['flowchart LR\n A --[', false],
-  ]) {
-    const selector = pane + ' input[aria-label="选择输入文件"]';
-    await js(
-      '(' +
-        ((selector, source) => {
-          const el = document.querySelector(selector),
-            dt = new DataTransfer();
-          dt.items.add(new File([source], 'diagram.mmd'));
-          el.files = dt.files;
-          el.dispatchEvent(new Event('change', { bubbles: true }));
-        }).toString() +
-        ')(' +
-        JSON.stringify(selector) +
-        ',' +
-        JSON.stringify(source) +
-        ')',
-    );
-    await wait('已导入 Mermaid 源码', find('.status-stale') + '!==null');
-    await js(find('.run-button') + '.click()');
-    await wait(
-      'Mermaid 渲染状态',
-      valid ? find('img[alt="Mermaid 图"]') + '?.naturalWidth>0' : find('.status-error') + '!==null',
-    );
-  }
+  await checkDiagram();
   await open('encoding-repair');
   await require('./analysis-file-smoke.cjs')(window, pane, 'encoding-repair');
   const root = find('[data-file-tool=encoding-repair]');

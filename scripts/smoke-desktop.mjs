@@ -7,6 +7,7 @@ import { runDesktop } from './desktop-process.mjs';
 
 const environment = { ...process.env, DEVKIT_TEST_OUTPUT: path.join(root, 'artifacts', 'electron-smoke') };
 environment.DEVKIT_TEST_ANALYSIS_ONLY = process.argv.includes('--analysis-only') ? '1' : '';
+environment.DEVKIT_TEST_DIAGRAM_ONLY = process.argv.includes('--mermaid-only') ? '1' : '';
 environment.DEVKIT_TEST_BASIC_TOOLS_ONLY = process.argv.includes('--basic-tools-only') ? '1' : '';
 environment.DEVKIT_TEST_DEV_DOCS_ONLY = process.argv.includes('--dev-docs-only') ? '1' : '';
 environment.DEVKIT_TEST_GIT_ONLY = process.argv.includes('--git-only') ? '1' : '';
