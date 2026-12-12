@@ -1,0 +1,12 @@
+{
+  "@zip.js/zip.js": [
+    "package.json",
+    "LICENSE",
+    "index.js",
+    "index.cjs",
+    "lib",
+    "dist/zip-web-worker.js",
+    "dist/zip-web-worker-native.js",
+    "dist/zip-module.wasm"
+  ]
+}

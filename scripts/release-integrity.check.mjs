@@ -4,10 +4,44 @@ import { mkdtemp, mkdir, readFile, realpath, symlink, writeFile, rm, rmdir } fro
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createPackage } from '@electron/asar';
-import { buildFingerprint, desktopSources, releaseTargets, sha256, validateIdentity, verifyReleaseSearch, verifyRuntime } from './release-integrity.mjs';
+import { buildFingerprint, desktopSources, releaseTargets, sha256, validateIdentity, verifyDesktopResources, verifyReleaseSearch, verifyRuntime } from './release-integrity.mjs';
+import { desktopLocales } from './desktop-locales.mjs';
 import { cleanArtifacts } from './clean-artifacts.mjs';
 import { supportedPluginFor, validateCatalog, toolContracts, workspaceIds } from '../server/plugin-catalog.mjs';
 const catalogFile = new URL('../official-plugins.json', import.meta.url);
+
+for (const { platform, folder } of releaseTargets('1.0.0')) {
+  test(folder + ' keeps Chinese and fallback locales and excludes internal design materials', async t => {
+    const root = await mkdtemp(path.join(tmpdir(), 'devkit-locales-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const mac = platform === 'darwin';
+    const runtime = mac ? path.join(root, 'DevKit.app') : root;
+    const packs = path.join(runtime, mac ? 'Contents/Frameworks/Electron Framework.framework/Versions/A/Resources' : 'locales');
+    const file = name => path.join(packs, mac ? name + '.lproj/locale.pak' : name + '.pak');
+    await mkdir(path.join(root, 'docs'));
+    for (const name of mac ? ['en', 'zh_CN', 'zh_TW', 'zh_TW_FEMININE', 'de', 'de_NEUTER'] : ['en-US', 'zh-CN', 'zh-TW', 'de']) {
+      await mkdir(path.dirname(file(name)), { recursive: true });
+      await writeFile(file(name), name);
+      if (mac && !name.endsWith('NEUTER') && !name.endsWith('FEMININE')) {
+        await mkdir(path.join(runtime, 'Contents/Resources', name + '.lproj'), { recursive: true });
+      }
+    }
+    await writeFile(path.join(packs, 'icudtl.dat'), 'keep');
+    await assert.rejects(verifyDesktopResources(root, platform), /Unexpected Electron locale/);
+    await desktopLocales(runtime, platform, { prune: true });
+    await verifyDesktopResources(root, platform);
+    await assert.rejects(readFile(file('de')), { code: 'ENOENT' });
+    if (mac) {
+      assert.equal(await readFile(file('zh_TW_FEMININE'), 'utf8'), 'zh_TW_FEMININE');
+      await assert.rejects(readFile(file('de_NEUTER')), { code: 'ENOENT' });
+    }
+    assert.equal(await readFile(path.join(packs, 'icudtl.dat'), 'utf8'), 'keep');
+    await mkdir(path.join(root, 'docs/design'));
+    await assert.rejects(verifyDesktopResources(root, platform), /design materials/);
+    await rm(file(mac ? 'en' : 'en-US'));
+    await assert.rejects(desktopLocales(runtime, platform), /Missing Electron locale|ENOENT/);
+  });
+}
 
 test('the offline catalog is signed and contains all supported adapters', async () => {
   const doc = JSON.parse(await readFile(catalogFile, 'utf8'));
@@ -167,6 +201,9 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     const duplicate = await put('windows-x64/DevKit_1.10.0_x64-setup.exe', 'current binary');
     await put('windows-x64/DevKit_1.10.0_x64-setup.exe.build.json', 'current receipt');
     const unrelated = await put('windows-x64/custom-tools.exe');
+    const nsis7z = await put('windows-x64/DevKit-1.10.0-x64.nsis.7z');
+    const nsisZip = await put('windows-x64/devkit-1.10.0-x64.nsis.zip');
+    const unrelatedZip = await put('windows-x64/my-archive.nsis.7z');
     const unknownReleaseFile = await put('release-1.4.0/my-notes.txt');
     const portableData = await put('release-1.3.0/DevKit-win32-x64/configs/projects.json');
     const work = await put('desktop-runtime/DevKit-win32-x64/resources/app.asar');
@@ -178,6 +215,8 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     await readFile(old);
     const result = await cleanArtifacts(options);
     assert.deepEqual(result, preview);
+    for (const item of [nsis7z, nsisZip]) await assert.rejects(readFile(item), { code: 'ENOENT' });
+    await readFile(unrelatedZip);
     for (const filename of [previous, oldMac, old, oldBackup, duplicate, work, testData, superseded, oldPlugin, fixturePackage, searchPackage, excelPackage, formatterPackage]) {
       await assert.rejects(readFile(filename), { code: 'ENOENT' });
     }

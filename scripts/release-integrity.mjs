@@ -2,6 +2,7 @@ import { readFile, readdir, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { extractFile, listPackage } from '@electron/asar';
+import { desktopLocales } from './desktop-locales.mjs';
 import { validateCatalog, supportedPlugin, supportedPluginFor, toolContracts, workspaceIds } from '../server/plugin-catalog.mjs';
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -34,6 +35,12 @@ export async function verifyReleaseReadmes(root, directory) {
     if (source.replaceAll('\r\n', '\n') !== packaged.replaceAll('\r\n', '\n')) throw new Error(`Stale release documentation: ${name}`);
   }
 }
+export async function verifyDesktopResources(directory, platform) {
+  await desktopLocales(platform === 'darwin' ? path.join(directory, 'DevKit.app') : directory, platform);
+  if ((await readdir(path.join(directory, 'docs'))).includes('design')) {
+    throw new Error('Internal design materials found in desktop package');
+  }
+}
 export function releaseTargets(version) {
   return [
     { platform: 'win32', arch: 'x64', format: 'nsis', folder: 'windows-x64', name: `DevKit_${version}_x64-setup.exe` },
@@ -62,7 +69,13 @@ export async function buildFingerprint(root, archive) {
   }
   for (const name of desktopSources) files.push({ source: path.join(root, 'electron', name), archive: name });
   files.push({ source: path.join(root, 'build', 'icons', '128x128.png'), archive: 'tray-icon.png' });
+  // A previous installer can have the same app sources but different packaging inputs.
   const hashes = [];
+  for (const script of ['desktop-locales.mjs', 'desktop-files.mjs', 'package-desktop.mjs', 'make-deb.py',
+    'server-runtime.json', 'server-runtime-files.json', 'update-readme.mjs']) {
+    const source = await readFile(new URL(script, import.meta.url), 'utf8');
+    hashes.push(`${script}\0${sha256(source.replaceAll('\r\n', '\n'))}`);
+  }
   for (const file of files.filter(file => file.archive !== 'server/todo-lists.mjs').sort((a, b) => a.archive.localeCompare(b.archive, 'en'))) {
     const expected = sha256(await readFile(file.source));
     if (archive && sha256(extractFile(archive, file.archive.split('/').join(path.sep))) !== expected) throw new Error(`Stale runtime content: ${archive}: ${file.archive}`);

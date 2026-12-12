@@ -18,16 +18,26 @@ export async function prepareDesktop(platform, arch, stageRoot = path.join(root,
   await cp(path.join(root, 'build', 'icons', '128x128.png'), path.join(staging, 'tray-icon.png'));
   for (const name of ['server', 'shared']) await cp(path.join(root, name), path.join(staging, name), { recursive: true,
     filter: filename => !/\.(?:check|test)\.m?[jt]s$|\.d\.mts$/.test(filename) && filename !== path.join(root, 'server', 'todo-lists.mjs') });
+  await copyServerRuntime(staging);
+  await cp(path.join(root, 'dist'), path.join(staging, 'dist'), { recursive: true });
+  await cp(path.join(root, 'official-plugins.json'), path.join(staging, 'official-plugins.json'));
+  await writeFile(path.join(staging, 'package.json'), JSON.stringify({ name: 'devkit', productName: 'DevKit', version: manifest.version, main: 'main.cjs', description: manifest.description, author: manifest.author, license: manifest.license }, null, 2));
+  return { manifest, staging };
+}
+
+export async function copyServerRuntime(staging) {
   const packages = JSON.parse(await readFile(new URL('./server-runtime.json', import.meta.url), 'utf8'));
+  const files = JSON.parse(await readFile(new URL('./server-runtime-files.json', import.meta.url), 'utf8'));
   for (const name of packages) {
     const source = path.join(root, 'node_modules', name);
     const excluded = new Set(['node_modules', 'test', 'examples', 'prebuilds']);
     const metadata = JSON.parse(await readFile(path.join(source, 'package.json'), 'utf8'));
     if (!/^(?:\.\/)?build\//.test(metadata.main || '')) excluded.add('build');
-    await cp(source, path.join(staging, 'node_modules', name), { recursive: true, filter: filename => !path.relative(source, filename).split(path.sep).some(part => excluded.has(part) || part.endsWith('.node')) });
+    for (const entry of files[name] ?? ['.']) {
+      await cp(path.join(source, entry), path.join(staging, 'node_modules', name, entry), {
+        recursive: true,
+        filter: filename => !path.relative(source, filename).split(path.sep).some(part => excluded.has(part) || part.endsWith('.node')),
+      });
+    }
   }
-  await cp(path.join(root, 'dist'), path.join(staging, 'dist'), { recursive: true });
-  await cp(path.join(root, 'official-plugins.json'), path.join(staging, 'official-plugins.json'));
-  await writeFile(path.join(staging, 'package.json'), JSON.stringify({ name: 'devkit', productName: 'DevKit', version: manifest.version, main: 'main.cjs', description: manifest.description, author: manifest.author, license: manifest.license }, null, 2));
-  return { manifest, staging };
 }

@@ -75,7 +75,8 @@ def write_data_archive(archive, runtime, launcher, desktop, icon, report, licens
 
 def runtime_report(runtime, arch):
     executable = runtime / 'devkit'
-    contents = executable.read_bytes()
+    with executable.open('rb') as stream:
+        contents = stream.read(20)
     machine = 183 if arch == 'arm64' else 62
     if contents[:4] != b'\x7fELF' or contents[4] != 2 or contents[5] != 1 or struct.unpack_from('<H', contents, 18)[0] != machine:
         raise ValueError(f'Expected a Linux {arch} ELF executable')
@@ -203,9 +204,10 @@ def build_package(runtime, version, arch, root):
     preinst = f'#!/bin/sh\nset -eu\nif [ "$(dpkg --print-architecture)" != {deb_arch} ]; then\n  echo "DevKit requires {deb_arch}." >&2\n  exit 1\nfi\ncurrent=$(getconf GNU_LIBC_VERSION | cut -d " " -f 2)\nif ! dpkg --compare-versions "$current" ge "{report["minimumGlibc"]}"; then\n  echo "DevKit requires glibc >= {report["minimumGlibc"]}; OS libraries will not be changed." >&2\n  exit 1\nfi\n'
     with tempfile.TemporaryDirectory(prefix='devkit-deb-') as temporary:
         temporary = Path(temporary)
-        data_path = temporary / 'data.tar.gz'
-        # dpkg accepts GNU long-name entries for unpacked native modules.
-        with tarfile.open(data_path, 'w:gz', format=tarfile.GNU_FORMAT, compresslevel=1) as archive:
+        data_path = temporary / 'data.tar.xz'
+        # GNU long names and XZ work with older dpkg versions. Preset 3 keeps
+        # compression time and memory bounded for the large Chromium binaries.
+        with tarfile.open(data_path, 'w:xz', format=tarfile.GNU_FORMAT, preset=3) as archive:
             write_data_archive(archive, runtime, launcher, desktop, (root / 'build/icons/128x128.png').read_bytes(), report, (root / 'LICENSE').read_bytes())
         control_buffer = io.BytesIO()
         with tarfile.open(fileobj=control_buffer, mode='w:gz') as archive:

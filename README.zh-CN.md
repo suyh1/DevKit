@@ -608,7 +608,9 @@ Windows 安装程序会注册命令，Linux 在安装 deb 时注册。macOS 请�
 
 普通提交和拉取请求运行无窗口检查和前端构建。官方插件由 [DevKit-Plugins](https://github.com/suyh1/DevKit-Plugins) 独立构建和发布。推送版本标签后，工作流额外构建并校验 Windows x64、Linux amd64、Linux ARM64、macOS Apple Silicon (ARM64) 安装包及 Node.js 24 独立服务 ZIP，全部通过后自动发布。安装包和 SHA-256 校验清单可在 [GitHub Releases](https://github.com/suyh1/DevKit/releases) 下载。
 
-发行时，无窗口检查与前端构建并行，各平台复用同一份前端产物。Linux 安装包用 GNU tar 保存长路径并使用快速 gzip 压缩，Windows 安装包使用 NSIS 的 ZIP 压缩，macOS 安装包使用系统 `hdiutil` 生成快速压缩的未签名 `.dmg`（附 ad-hoc 签名以支持 Apple Silicon）。下载文件可能因快速压缩而略大。
+发行时，无窗口检查与前端构建并行，各平台复用同一份前端产物。Windows 的 NSIS 安装包内置 7z 压缩数据，Linux 两种架构的 DEB 使用 GNU tar 和 XZ，macOS 使用系统 `hdiutil` 生成 UDZO 磁盘映像，应用采用 ad-hoc 签名。安装 Windows 版本时无需另装解压软件。
+
+桌面安装包保留 Electron、Chromium 和 Node.js，支持离线运行。Chromium 随包提供简体中文、繁体中文和英语资源，其他系统语言下部分内置提示可能显示为英语。用户指南和许可证随包提供，设计源文件与评审截图留在源码仓库。
 
 手动运行工作流可生成供验证的构建产物。需要回归桌面窗口或平台相关功能时，可勾选 `full_regression`；常规构建和正式发行默认关闭此选项。完整回归会在四个桌面目标生成 28 个共享栏目的宽屏与窄屏截图，并以 `workspace-layouts-<平台>` 保存 7 天。本地验证同一布局可运行 `npm run build` 和 `node scripts/smoke-desktop.mjs --workspace-pages-only`。本地验证待办和共享可用 `npm run test:electron -- --sharing-settings-only`。
 

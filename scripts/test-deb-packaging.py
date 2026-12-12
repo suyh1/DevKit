@@ -1,7 +1,10 @@
 import contextlib
+import gzip
+import hashlib
 import json
 import importlib.util
 import io
+import lzma
 import struct
 import tarfile
 import tempfile
@@ -137,6 +140,8 @@ class DebPackagingTests(unittest.TestCase):
                 runtime = root / 'runtime'
                 (runtime / 'resources').mkdir(parents=True)
                 (runtime / 'locales').mkdir()
+                labels = ''.join(f'workspace.{i}=Open project {i}\n' for i in range(4096)).encode()
+                (runtime / 'locales/en-US.pak').write_bytes(labels)
                 executable = bytearray(64)
                 executable[:6] = b'\x7fELF\x02\x01'
                 struct.pack_into('<H', executable, 18, machine)
@@ -155,20 +160,48 @@ class DebPackagingTests(unittest.TestCase):
                     verifier.verify(package)
                 self.assertEqual(package.name, f'DevKit_1.1.0-1_{deb_arch}.deb')
                 self.assertIn('"emptyRootExtraction": true', output.getvalue())
-                buffer = io.BytesIO()
-                with tarfile.open(fileobj=buffer, mode='w', format=tarfile.GNU_FORMAT) as archive:
-                    builder.write_data_archive(archive, runtime, 'launcher', 'desktop', b'icon', {}, b'MIT fixture license')
-                buffer.seek(0)
-                with tarfile.open(fileobj=buffer, mode='r') as archive:
+                self.assertIn('"dataCompression": "xz"', output.getvalue())
+                digest = hashlib.sha256(package.read_bytes()).hexdigest()
+                self.assertEqual((package.parent / 'SHA256SUMS').read_text(), f'{digest}  {package.name}\n')
+                members = verifier.read_members(package)
+                self.assertEqual(list(members), ['debian-binary', 'control.tar.gz', 'data.tar.xz'])
+                payload = members['data.tar.xz']
+                tar_data = lzma.decompress(payload, format=lzma.FORMAT_XZ)
+                legacy = gzip.compress(tar_data, compresslevel=6)
+                self.assertLess(len(payload), len(legacy))
+                if shutil.which('dpkg-deb'):
+                    decoded = subprocess.check_output(['dpkg-deb', '--fsys-tarfile', str(package)])
+                    self.assertEqual(decoded, tar_data)
+                with tarfile.open(fileobj=io.BytesIO(tar_data), mode='r:') as archive:
                     destination = root / 'extracted'
                     destination.mkdir()
                     verifier.extract_data_archive(archive, destination)
-                self.assertTrue((destination / 'opt/devkit/locales').is_dir())
+                self.assertEqual((destination / 'opt/devkit/locales/en-US.pak').read_bytes(), labels)
                 self.assertEqual((destination / 'opt/devkit/resources/app.asar').read_bytes(), b'asar fixture')
                 self.assertEqual((destination / 'opt/devkit' / binding.relative_to(runtime)).read_bytes(), binding.read_bytes())
-                self.assertEqual((destination / 'opt/devkit/bin/devkit').read_text(), 'launcher')
+                self.assertEqual((destination / 'opt/devkit/bin/devkit').read_text(), builder.desktop_launcher())
                 self.assertTrue((destination / 'usr/share/icons/hicolor/128x128/apps/devkit.png').is_file())
                 self.assertEqual((destination / 'usr/share/doc/devkit/copyright').read_bytes(), b'MIT fixture license')
+
+                def alternate_package(*data_members):
+                    target = root / 'alternate.deb'
+                    with target.open('wb') as stream:
+                        stream.write(b'!<arch>\n')
+                        for name in ('debian-binary', 'control.tar.gz'):
+                            builder.add_ar(stream, name, members[name])
+                        for name, data in data_members:
+                            builder.add_ar(stream, name, data)
+                    return target
+
+                with contextlib.redirect_stdout(io.StringIO()) as legacy_output:
+                    verifier.verify(alternate_package(('data.tar.gz', legacy)))
+                self.assertIn('"dataCompression": "gzip"', legacy_output.getvalue())
+                with self.assertRaises((EOFError, lzma.LZMAError)):
+                    verifier.verify(alternate_package(('data.tar.xz', payload[:-1])))
+                with self.assertRaises(lzma.LZMAError):
+                    verifier.verify(alternate_package(('data.tar.xz', legacy)))
+                with self.assertRaisesRegex(ValueError, 'exactly one'):
+                    verifier.verify(alternate_package(('data.tar.gz', legacy), ('data.tar.xz', payload)))
 
     def test_invalid_version_rejected(self):
         for version in ['1.1.0-0', '1.1.0-../bad', '1.1', '1.1.0\n']:

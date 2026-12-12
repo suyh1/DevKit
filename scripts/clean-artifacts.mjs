@@ -14,6 +14,7 @@ const targetPattern = /^(windows|linux|macos)-(x64|arm64)$/;
 const workDirectories = new Set(['desktop-runtime', 'desktop-staging', 'electron-smoke', 'generated-java', 'portal-regression', 'sharing-smoke']);
 const targetMetadata = new Set(['docs', 'README.md', 'README.zh-CN.md', 'app-icon.svg', 'LICENSE', 'runtime-report.json', 'SHA256SUMS']);
 const builderFiles = new Set(['builder-debug.yml', 'builder-effective-config.yaml', 'latest.yml', 'latest-mac.yml']);
+const nsisPayload = new RegExp(`^DevKit-${versionPattern}-x64\\.nsis\\.(?:7z|zip)$`, 'i');
 const releaseMetadata = new Set([...targetMetadata, 'ALL-SHA256SUMS', 'PROJECT-SERVER-SHA256SUMS', 'release.json', 'project-server.json', 'project-server-verification.json', 'official-plugins.json']);
 const officialPluginIds = ['ssh-node-(?:win32-x64|linux-x64|linux-arm64)', 'mermaid', 'project-todos', 'task-search', ...toolContracts.keys(), ...workspaceIds, 'linux-manual', 'project-archive', 'file-transfer', 'telnet', 'serial-driver-(?:win32-x64|linux-x64|linux-arm64|darwin-arm64)'];
 const officialPluginPattern = new RegExp(String.raw`^(${officialPluginIds.join('|')})-(?:([a-f0-9]{64})|([1-9]\d*\.\d+\.\d+))\.devkit-plugin$`);
@@ -180,7 +181,8 @@ export async function cleanArtifacts({ directory = root, includeWork = false, de
       deleted.add(file.name);
     }
     for (const file of target.files.filter(item => item.isFile())) {
-      if (builderFiles.has(file.name) || (file.name.endsWith('.blockmap') && packageVersion(target.folder, file.name.slice(0, -9)))) await remove(path.join(target.filename, file.name));
+      if (builderFiles.has(file.name) || (target.folder === 'windows-x64' && nsisPayload.test(file.name))
+          || (file.name.endsWith('.blockmap') && packageVersion(target.folder, file.name.slice(0, -9)))) await remove(path.join(target.filename, file.name));
     }
     const remaining = target.packages.filter(file => !deleted.has(file.name));
     if (!remaining.length) {

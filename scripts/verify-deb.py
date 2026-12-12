@@ -1,5 +1,7 @@
+import gzip
 import io
 import json
+import lzma
 import re
 import shutil
 import struct
@@ -50,7 +52,7 @@ def extract_data_archive(archive, destination):
     return entries
 
 
-def verify(source):
+def read_members(source):
     with source.open('rb') as stream:
         if stream.read(8) != b'!<arch>\n':
             raise ValueError('Not a Debian ar archive')
@@ -60,9 +62,16 @@ def verify(source):
                 raise ValueError('Invalid ar header')
             name = header[:16].decode().strip().rstrip('/')
             size = int(header[48:58])
+            if name in members or size < 0:
+                raise ValueError('Invalid or duplicate ar member')
             members[name] = stream.read(size)
-            if size % 2:
-                stream.read(1)
+            if len(members[name]) != size or (size % 2 and stream.read(1) != b'\n'):
+                raise ValueError('Incomplete ar member')
+    return members
+
+
+def verify(source):
+    members = read_members(source)
     assert members['debian-binary'] == b'2.0\n'
     with tarfile.open(fileobj=io.BytesIO(members['control.tar.gz']), mode='r:gz') as archive:
         control = archive.extractfile('./control').read().decode()
@@ -77,22 +86,43 @@ def verify(source):
         assert not re.search(r'(?m)^\s*chown\s+-[^\n]*R', postinst)
         assert 'Package: devkit\n' in control
         architecture = re.search(r'^Architecture: (.+)$', control, re.MULTILINE)[1]
-    compression = 'gz' if 'data.tar.gz' in members else 'xz'
-    with tarfile.open(fileobj=io.BytesIO(members[f'data.tar.{compression}']), mode=f'r:{compression}') as archive:
-        with tempfile.TemporaryDirectory(prefix='devkit-deb-verify-') as temporary:
-            entries = extract_data_archive(archive, Path(temporary))
+    data_members = [name for name in members if name.startswith('data.tar')]
+    if data_members == ['data.tar.xz']:
+        compression = 'xz'
+        compressed = lzma.LZMAFile(io.BytesIO(members.pop('data.tar.xz')), format=lzma.FORMAT_XZ)
+    elif data_members == ['data.tar.gz']:
+        compression = 'gzip'
+        compressed = gzip.GzipFile(fileobj=io.BytesIO(members.pop('data.tar.gz')))
+    else:
+        raise ValueError('Expected exactly one data.tar.xz or data.tar.gz member')
+    # Decode once through the end of the stream (including its integrity check).
+    # Keep the full path and permissions preflight before extracting any files.
+    with tempfile.TemporaryFile() as data:
+        with compressed:
+            shutil.copyfileobj(compressed, data, length=1024 * 1024)
+        data.seek(0)
+        with tarfile.open(fileobj=data, mode='r:') as archive:
+            verify_runtime(archive, source, architecture, compression)
+
+
+def verify_runtime(archive, source, architecture, compression):
+    with tempfile.TemporaryDirectory(prefix='devkit-deb-verify-') as temporary:
+        root = Path(temporary)
+        entries = extract_data_archive(archive, root)
         sandbox = archive.getmember('./opt/devkit/chrome-sandbox')
         assert sandbox.mode == 0o4755
-        executable = archive.extractfile('./opt/devkit/devkit').read(64)
+        with (root / 'opt/devkit/devkit').open('rb') as stream:
+            executable = stream.read(64)
         assert executable[:4] == b'\x7fELF'
+        assert architecture in ('amd64', 'arm64')
         assert struct.unpack_from('<H', executable, 18)[0] == (183 if architecture == 'arm64' else 62)
-        report = json.load(archive.extractfile('./usr/share/doc/devkit/runtime-report.json'))
+        report = json.loads((root / 'usr/share/doc/devkit/runtime-report.json').read_text(encoding='utf-8'))
         assert report['webKitRequired'] is False
-        assert archive.getmember('./opt/devkit/resources/app.asar').size > 0
-        launcher = archive.extractfile('./opt/devkit/bin/devkit').read().decode()
+        assert (root / 'opt/devkit/resources/app.asar').stat().st_size > 0
+        launcher = (root / 'opt/devkit/bin/devkit').read_text(encoding='utf-8')
         assert 'ELECTRON_RUN_AS_NODE=1' in launcher and 'app.asar/server/desktop-plugin-cli.mjs' in launcher
         assert '--no-sandbox' not in launcher
-    print(json.dumps({ 'package': str(source), 'architecture': architecture, 'minimumGlibc': report['minimumGlibc'], 'files': sum(entry.isfile() for entry in entries), 'directories': sum(entry.isdir() for entry in entries), 'emptyRootExtraction': True, 'noWebKitDependency': True, 'noSystemLibraryFiles': True, 'sandboxMode': '4755 root:root' }, indent=2))
+    print(json.dumps({ 'package': str(source), 'architecture': architecture, 'dataCompression': compression, 'minimumGlibc': report['minimumGlibc'], 'files': sum(entry.isfile() for entry in entries), 'directories': sum(entry.isdir() for entry in entries), 'emptyRootExtraction': True, 'noWebKitDependency': True, 'noSystemLibraryFiles': True, 'sandboxMode': '4755 root:root' }, indent=2))
 
 
 if __name__ == '__main__':

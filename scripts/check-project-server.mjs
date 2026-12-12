@@ -1,4 +1,4 @@
-import { readFile, mkdtemp, mkdir, writeFile, cp, realpath, rm } from "node:fs/promises";
+import { readFile, readdir, mkdtemp, mkdir, writeFile, cp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawn, execFileSync } from "node:child_process";
@@ -49,6 +49,12 @@ with zipfile.ZipFile(sys.argv[1]) as z:
   );
   await verifyReleaseReadmes(root, installation);
   await verifyReleaseSearch(root, path.join(installation, 'dist'));
+  const zip = 'node_modules/@zip.js/zip.js';
+  const workers = ['zip-module.wasm', 'zip-web-worker-native.js', 'zip-web-worker.js'];
+  assert.deepEqual((await readdir(path.join(installation, zip, 'dist'))).sort(), workers);
+  for (const name of ['LICENSE', 'index.js', 'index.cjs', ...workers.map(file => 'dist/' + file)]) {
+    assert.equal(sha256(await readFile(path.join(installation, zip, name))), sha256(await readFile(path.join(root, zip, name))), name);
+  }
   assert.equal(typeof (await import(pathToFileURL(path.join(installation, 'node_modules/ssh2/lib/index.js')).href)).default.Client, 'function');
   assert.equal(typeof (await import(pathToFileURL(path.join(installation, 'node_modules/yazl/index.js')).href)).default.ZipFile, 'function');
   assert.equal(typeof (await import(pathToFileURL(path.join(installation, 'server/project-archive.mjs')).href)).createProjectArchive, 'function');

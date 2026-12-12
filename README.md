@@ -378,6 +378,10 @@ For browser development, run `npm ci` followed by `npm run dev`. Use `npm run de
 
 ### Contributing and releases
 
+The desktop packages retain Electron, Chromium and Node.js for offline use. Chromium includes Simplified Chinese, Traditional Chinese and English resources. Some built-in prompts may appear in English on other systems. User guides and licenses ship with the app. Design files and review screenshots stay in the repository.
+
+The Windows NSIS installer extracts its embedded 7z archive without additional software. Both Debian packages use GNU tar with XZ compression. The macOS disk image uses UDZO and includes the ad-hoc signed application.
+
 Write commit messages in English and Simplified Chinese. For a release, add matching **English** and **简体中文** sections to `docs/releases/<version>.md`. Describe what changed for users and where to find it. Push the version commit to `main`, wait for GitHub Actions to build and verify all four desktop installers and the standalone server ZIP, then push an annotated version tag on that same commit.
 
 If Apple Silicon runners are busy, manually run the build workflow with `macos_packaging_on_intel` to build the ARM64 DMG on an Intel macOS runner. Packaging verifies the app architecture, ad-hoc signature, and disk image. Full window regression still runs on Apple Silicon.

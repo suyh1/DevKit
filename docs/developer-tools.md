@@ -49,16 +49,11 @@ method/URL 表单编辑只替换对应的 JSON 值，body 中的大整数、指�
 
 ## 多架构交付
 
-在具备 Node.js 24、Python 3.10+ 的 Windows 构建机上：
+在具备 Node.js 24 的对应平台运行 `npm ci` 后，Windows x64 使用 `npm run bundle:windows`，Linux amd64 使用 `npm run bundle:linux`，Linux ARM64 使用 `npm run bundle:linux:arm64`，macOS Apple Silicon 使用 `npm run bundle:macos:arm64`。Linux 和独立服务打包还需要 Python 3.10+，可用 `DEVKIT_PYTHON` 指定路径。四个平台的安装包汇总到 `artifacts/release-版本号/`，同时生成 `SHA256SUMS` 与 `release.json`。
 
-```powershell
-npm ci
-# 若 python 不在 PATH，可指定实际 Python 可执行文件：
-$env:DEVKIT_PYTHON = 'C:\path\to\python.exe'
-npm run bundle:all
-```
+Windows NSIS 使用内置 7z（默认等级 5）。Linux DEB 的控制归档保留 gzip，数据归档使用 XZ 预设 3，验证器同时支持旧版 gzip。macOS 先裁剪语言资源再签名，使用 UDZO 和 zlib 等级 6。保留简体中文、繁体中文与英语资源，其他语言的 Chromium 提示可能回退到英语。裁剪仅针对打包副本，配置目录和插件库不参与打包。
 
-顺序构建 Windows x64 NSIS、Linux amd64 deb、Linux ARM64 deb。Linux 可继续使用各自的 bundle 命令，CI 保持三个目标的原生 runner。合集目录 `artifacts/release-1.2.0/` 包含三份安装包、`SHA256SUMS` 和记录架构/体积/摘要的 `release.json`；各架构目录保留运行时报告。若任一目标失败，合集命令以非零退出，只有全部成功后才汇总。
+桌面与独立服务通过 `scripts/server-runtime-files.json` 共用 ZIP 依赖文件清单。升级依赖时核对入口、编解码文件和许可证，并运行 `npm run test:release`。构建会检查语言资源和文档，原生运行器从已安装或挂载的应用内读取测试配置 ZIP 并恢复到临时目录。切换安装包压缩方式后可手动运行构建工作流，在日志中查看每个安装包的字节数。`actions/upload-artifact` 的压缩设置只影响构建产物传输。
 
 GitHub 提交旁的检查状态来自 `.github/workflows/build.yml`。公共检查在单个运行器执行一轮。版本变更推送到 main 时即准备全部平台产物。需要完整的 Electron 窗口和平台回归时，手动运行工作流并启用 `full_regression`。Windows runner 的临时目录可能使用 `RUNNER~1` 等 8.3 别名，Nginx 测试夹具通过 `realpath` 与管理器的规范路径保持一致。未配置测试用 nginx 时，桌面回归仍覆盖编辑与无运行结果的操作区；设置 `DEVKIT_NGINX_TEST_EXECUTABLE` 可进一步验证真实运行及执行反馈。
 

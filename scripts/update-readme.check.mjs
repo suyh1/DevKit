@@ -150,7 +150,7 @@ test('checked-in README matches the actual application registry and current temp
   assert.equal(await updateReadme({ check: true }), false);
 });
 
-test('desktop documentation ships the DevKit license alongside the Electron license', async () => fixture(async directory => {
+test('desktop and collected documentation preserve guides and licenses without shipping design sources', async () => fixture(async directory => {
   const destination = path.join(directory, 'runtime');
   await mkdir(destination);
   await writeFile(path.join(destination, 'LICENSE'), 'Electron license fixture');
@@ -163,11 +163,28 @@ test('desktop documentation ships the DevKit license alongside the Electron lice
     assert.ok(text.includes('src="app-icon.svg"'));
   }
   assert.deepEqual(await readFile(path.join(destination, 'app-icon.svg')), await readFile(path.join(root, 'app-icon.svg')));
+  const collected = path.join(directory, 'release');
+  await mkdir(collected);
+  await copyReadme(collected);
+  assert.deepEqual(await readFile(path.join(collected, 'LICENSE')), await readFile(path.join(root, 'LICENSE')));
+  for (const folder of [destination, collected]) {
+    for (const name of ['project-center.md', 'workspace-sharing.md', 'geographiclib-license.txt', 'faker-license.txt', 'assets/download-en.svg', 'assets/download-zh-CN.svg']) {
+      assert.deepEqual(await readFile(path.join(folder, 'docs', name)), await readFile(path.join(root, 'docs', name)));
+    }
+    for (const name of ['design', 'README.template.md', 'README.en.template.md']) {
+      await assert.rejects(stat(path.join(folder, 'docs', name)), { code: 'ENOENT' });
+    }
+  }
+  const existing = path.join(collected, 'docs/design');
+  await mkdir(existing);
+  await writeFile(path.join(existing, 'notes.md'), 'local notes');
+  await copyReadme(collected);
+  assert.equal(await readFile(path.join(existing, 'notes.md'), 'utf8'), 'local notes');
 }));
 
 async function copyPackagingScripts(directory) {
   await mkdir(path.join(directory, 'server'), { recursive: true });
-  for (const name of ['clean-artifacts.mjs', 'desktop-files.mjs', 'release-integrity.mjs', '../server/plugin-catalog.mjs', 'update-readme.mjs', 'package-desktop.mjs', 'package-all.mjs', 'package-project-server.mjs', 'package-project-server.py', 'server-runtime.json']) {
+  for (const name of ['clean-artifacts.mjs', 'desktop-files.mjs', 'desktop-locales.mjs', 'release-integrity.mjs', '../server/plugin-catalog.mjs', 'update-readme.mjs', 'package-desktop.mjs', 'package-all.mjs', 'package-project-server.mjs', 'package-project-server.py', 'server-runtime.json', 'server-runtime-files.json']) {
     await cp(path.join(root, 'scripts', name), path.join(directory, 'scripts', name));
   }
 }
@@ -218,7 +235,13 @@ test('Node wrapper and direct Python server packager ship the freshly generated 
       'portal.html': { file: 'portal.html' },
       'transfer.html': { file: 'transfer.js' },
     }));
-    await writeFile(path.join(directory, 'docs/project-center.md'), '# Fixture guide');
+    const guide = '# Fixture guide\n[Sharing](workspace-sharing.md#setup)';
+    await writeFile(path.join(directory, 'docs/project-center.md'), guide);
+    await writeFile(path.join(directory, 'docs/workspace-sharing.md'), '# Setup');
+    await writeFile(path.join(directory, 'docs/faker-license.txt'), 'Fixture license');
+    await mkdir(path.join(directory, 'docs/design/screenshots'), { recursive: true });
+    await writeFile(path.join(directory, 'docs/design/screenshots/README.md'), 'Internal notes');
+    await writeFile(path.join(directory, 'docs/design/screenshots/example.png'), 'Internal screenshot');
     for (const [command, args] of [
       [process.execPath, ['scripts/package-project-server.mjs']],
       [python, ['scripts/package-project-server.py']],
@@ -239,9 +262,42 @@ test('Node wrapper and direct Python server packager ship the freshly generated 
       assert.equal(await readFile(path.join(release, 'README.zh-CN.md'), 'utf8'), await readFile(path.join(directory, 'README.zh-CN.md'), 'utf8'));
       assert.equal(await readFile(path.join(release, 'README.md'), 'utf8'), expected);
       assert.equal(await readFile(path.join(release, 'LICENSE'), 'utf8'), await readFile(path.join(root, 'LICENSE'), 'utf8'));
-      assert.equal(await readFile(path.join(release, 'docs/project-center.md'), 'utf8'), '# Fixture guide');
+      assert.equal(await readFile(path.join(release, 'docs/project-center.md'), 'utf8'), guide);
+      assert.equal(await readFile(path.join(release, 'docs/faker-license.txt'), 'utf8'), 'Fixture license');
+      await assert.rejects(stat(path.join(release, 'docs/design')), { code: 'ENOENT' });
       const { stdout } = await execute(python, ['-c',
-        'import sys,zipfile,json\nfrom pathlib import Path\nroot=Path(sys.argv[1])\nwith zipfile.ZipFile(sys.argv[2]) as z:\n assert z.read("README.md")== (root/"README.md").read_bytes()\n assert z.read("README.zh-CN.md")== (root/"README.zh-CN.md").read_bytes()\n assert all(z.read(p)==(root/p).read_bytes() for p in ("docs/assets/download-en.svg","docs/assets/download-zh-CN.svg"))\n assert z.read("app-icon.svg")== (root/"app-icon.svg").read_bytes()\n assert "docs/README.en.template.md" not in z.namelist()\n assert z.read("LICENSE")== (root/"LICENSE").read_bytes()\n metadata = json.loads(z.read("package.json"))\n assert metadata["author"] == {"name": "suyh1", "email": "suyhem@163.com"}\n assert metadata["license"] == json.loads((root/"package.json").read_text(encoding="utf-8"))["license"]\n assert z.read("docs/project-center.md")== (root/"docs/project-center.md").read_bytes()\n assert "docs/README.template.md" not in z.namelist()\n assert z.read("shared/scrollbars.css") == (root/"shared/scrollbars.css").read_bytes()\n assert z.read("shared/focus.css") == (root/"shared/focus.css").read_bytes()\n assert z.read("shared/text-controls.css") == (root/"shared/text-controls.css").read_bytes()\n assert "dist/transfer.html" in z.namelist()\n assert "dist/index.html" not in z.namelist()\n assert "node_modules/socks/build/index.js" in z.namelist()\n assert "node_modules/smart-buffer/build/smartbuffer.js" in z.namelist()\n assert "node_modules/ssh2/lib/index.js" in z.namelist()\n assert not any(name.endswith(".node") for name in z.namelist())\n assert z.testzip() is None\nprint("ZIP verified")',
+        `import sys,zipfile,json
+from pathlib import Path
+root=Path(sys.argv[1])
+with zipfile.ZipFile(sys.argv[2]) as z:
+ assert z.read("README.md")== (root/"README.md").read_bytes()
+ assert z.read("README.zh-CN.md")== (root/"README.zh-CN.md").read_bytes()
+ assert all(z.read(p)==(root/p).read_bytes() for p in ("docs/assets/download-en.svg","docs/assets/download-zh-CN.svg"))
+ assert z.read("app-icon.svg")== (root/"app-icon.svg").read_bytes()
+ assert "docs/README.en.template.md" not in z.namelist()
+ assert z.read("LICENSE")== (root/"LICENSE").read_bytes()
+ metadata = json.loads(z.read("package.json"))
+ assert metadata["author"] == {"name": "suyh1", "email": "suyhem@163.com"}
+ assert metadata["license"] == json.loads((root/"package.json").read_text(encoding="utf-8"))["license"]
+ assert z.read("docs/project-center.md")== (root/"docs/project-center.md").read_bytes()
+ assert z.read("docs/faker-license.txt")== (root/"docs/faker-license.txt").read_bytes()
+ assert z.read("docs/workspace-sharing.md")== (root/"docs/workspace-sharing.md").read_bytes()
+ assert b"](docs/workspace-sharing.md#setup)" in z.read("GUIDE.zh-CN.md")
+ assert not any(name.startswith("docs/design/") for name in z.namelist())
+ assert "docs/README.template.md" not in z.namelist()
+ assert z.read("shared/scrollbars.css") == (root/"shared/scrollbars.css").read_bytes()
+ assert z.read("shared/focus.css") == (root/"shared/focus.css").read_bytes()
+ assert z.read("shared/text-controls.css") == (root/"shared/text-controls.css").read_bytes()
+ assert "dist/transfer.html" in z.namelist()
+ assert "dist/index.html" not in z.namelist()
+ assert "node_modules/socks/build/index.js" in z.namelist()
+ assert "node_modules/smart-buffer/build/smartbuffer.js" in z.namelist()
+ assert "node_modules/ssh2/lib/index.js" in z.namelist()
+ assert "node_modules/@zip.js/zip.js/index.js" in z.namelist()
+ assert "node_modules/@zip.js/zip.js/dist/zip.js" not in z.namelist()
+ assert not any(name.endswith(".node") for name in z.namelist())
+ assert z.testzip() is None
+print("ZIP verified")`,
         directory, path.join(release, `DevKit_ProjectCenter_${manifest.version}_node24.zip`),
       ], { windowsHide: true });
       assert.match(stdout, /ZIP verified/);

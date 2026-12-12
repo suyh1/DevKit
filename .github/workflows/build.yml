@@ -248,7 +248,7 @@ jobs:
       - run: node scripts/package-desktop.mjs --platform=${{ matrix.platform }} --arch=${{ matrix.arch }} --format=${{ matrix.format }}
         env:
           DEVKIT_KEEP_PACKAGE_RUNTIME: ${{ (runner.os == 'Windows' && inputs.full_regression) && '1' || '0' }}
-          ELECTRON_BUILDER_COMPRESSION_LEVEL: '1'
+          ELECTRON_BUILDER_COMPRESSION_LEVEL: '5'
       - name: Verify packaged offline API workspace
         if: runner.os == 'Windows' && inputs.full_regression
         run: node scripts/smoke-desktop.mjs --packaged --api-only
@@ -281,6 +281,7 @@ jobs:
             fi
             test "$(readlink /usr/bin/devkit)" = /opt/devkit/bin/devkit
             devkit plugin list --json | node scripts/check-plugin-list.mjs
+            ELECTRON_RUN_AS_NODE=1 /opt/devkit/devkit scripts/check-installed-desktop.mjs
             sudo dpkg --remove devkit
             test ! -L /usr/bin/devkit
           done
@@ -295,6 +296,7 @@ jobs:
             trap 'hdiutil detach "$mount"' EXIT
             if [[ "$(uname -m)" == arm64 ]]; then
               "$mount/DevKit.app/Contents/Resources/bin/devkit" plugin list --json | node scripts/check-plugin-list.mjs
+              ELECTRON_RUN_AS_NODE=1 "$mount/DevKit.app/Contents/MacOS/DevKit" scripts/check-installed-desktop.mjs
             fi
             hdiutil detach "$mount"
             trap - EXIT

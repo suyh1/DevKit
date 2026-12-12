@@ -3,7 +3,8 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { chmod, copyFile, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { root, prepareDesktop } from './desktop-files.mjs';
-import { sha256, verifyReleaseSearch, verifyRuntime } from './release-integrity.mjs';
+import { desktopLocales } from './desktop-locales.mjs';
+import { sha256, verifyDesktopResources, verifyReleaseSearch, verifyRuntime } from './release-integrity.mjs';
 import { copyReadme, updateReadme } from './update-readme.mjs';
 import { cleanArtifacts } from './clean-artifacts.mjs';
 
@@ -42,9 +43,9 @@ try {
     ...(platform === 'win32' ? { icon: path.join(root, 'build', 'icons', 'icon.ico') } : platform === 'darwin' ? { icon: path.join(root, 'build', 'icons', 'icon.icns') } : {}),
     asar: { unpack: '**/*.node' }, prune: false, overwrite: true,
   });
-  const asarPath = platform === 'darwin'
-    ? path.join(destination, 'DevKit.app', 'Contents', 'Resources', 'app.asar')
-    : path.join(destination, 'resources', 'app.asar');
+  const app = platform === 'darwin' ? path.join(destination, 'DevKit.app') : destination;
+  await desktopLocales(app, platform, { prune: true });
+  const asarPath = path.join(app, platform === 'darwin' ? 'Contents/Resources' : 'resources', 'app.asar');
   if (platform === 'win32' || platform === 'darwin') {
     const commandDirectory = platform === 'darwin' ? path.join(path.dirname(asarPath), 'bin') : path.join(destination, 'bin');
     await mkdir(commandDirectory, { recursive: true });
@@ -55,16 +56,18 @@ try {
   await verifyReleaseSearch(root, path.join(root, 'dist'));
   const buildSha256 = await verifyRuntime(root, asarPath, manifest.version);
   await copyReadme(destination, 'LICENSE-DevKit');
+  await verifyDesktopResources(destination, platform);
   if (format === 'deb') {
     const python = process.env.DEVKIT_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
     execFileSync(python, [path.join(root, 'scripts', 'make-deb.py'), destination, manifest.version, arch, '--defer-cleanup'], { stdio: 'inherit', cwd: root });
   } else if (format === 'nsis') {
+    process.env.ELECTRON_BUILDER_COMPRESSION_LEVEL ??= '5';
     const { build, Platform, Arch } = await import('electron-builder');
     await build({ publish: 'never', prepackaged: destination, targets: Platform.WINDOWS.createTarget(['nsis'], arch === 'arm64' ? Arch.arm64 : Arch.x64), config: {
       appId: 'io.devkit.desktop', productName: 'DevKit', directories: { output: path.join(root, 'artifacts', `windows-${arch}`), buildResources: path.join(root, 'build') },
       artifactName: 'DevKit_${version}_${arch}-setup.${ext}', npmRebuild: false,
       win: { icon: path.join(root, 'build', 'icons', 'icon.ico') },
-      nsis: { oneClick: false, perMachine: false, differentialPackage: false, useZip: true, allowToChangeInstallationDirectory: true, installerLanguages: ['zh_CN', 'en_US'], include: path.join(root, 'build/preserve-configs.nsh') },
+      nsis: { oneClick: false, perMachine: false, differentialPackage: false, useZip: false, allowToChangeInstallationDirectory: true, installerLanguages: ['zh_CN', 'en_US'], include: path.join(root, 'build/preserve-configs.nsh') },
     } });
     const name = `DevKit_${manifest.version}_${arch}-setup.exe`;
     const checksum = sha256(await readFile(path.join(root, 'artifacts', `windows-${arch}`, name)));
@@ -103,7 +106,7 @@ try {
     const name = `DevKit_${manifest.version}_${arch}.dmg`;
     const dmgPath = path.join(folder, name);
     await rm(dmgPath, { force: true });
-    execFileSync('hdiutil', ['create', '-volname', `DevKit ${manifest.version}`, '-srcfolder', dmgRoot, '-ov', '-format', 'UDZO', '-imagekey', 'zlib-level=1', dmgPath], { stdio: 'inherit' });
+    execFileSync('hdiutil', ['create', '-volname', `DevKit ${manifest.version}`, '-srcfolder', dmgRoot, '-ov', '-format', 'UDZO', '-imagekey', 'zlib-level=6', dmgPath], { stdio: 'inherit' });
     execFileSync('hdiutil', ['verify', dmgPath], { stdio: 'inherit' });
     const checksum = sha256(await readFile(dmgPath));
     await writeFile(path.join(folder, 'SHA256SUMS'), `${checksum}  ${name}\n`);
@@ -113,6 +116,7 @@ try {
     await copyReadme(folder);
     const name = format === 'nsis' ? `DevKit_${manifest.version}_${arch}-setup.exe` : format === 'dmg' ? `DevKit_${manifest.version}_${arch}.dmg` : `DevKit_${manifest.version}-1_${arch === 'x64' ? 'amd64' : 'arm64'}.deb`;
     const bytes = await readFile(path.join(folder, name));
+    console.log('Installer:', name, bytes.length, 'bytes');
     await writeFile(path.join(folder, `${name}.build.json`), JSON.stringify({ version: manifest.version, electron: manifest.devDependencies.electron, platform, arch, format, name, bytes: bytes.length, sha256: sha256(bytes), buildSha256 }, null, 2) + '\n');
   }
 } finally {

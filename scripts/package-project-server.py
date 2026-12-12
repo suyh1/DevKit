@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -40,6 +41,19 @@ package = {'name': 'devkit-project-center', 'version': version, 'private': True,
 package.update({key: metadata[key] for key in ('author', 'license')})
 readme_files = ('README.md', 'README.zh-CN.md', 'app-icon.svg', 'LICENSE')
 readme_templates = ('README.template.md', 'README.en.template.md')
+docs = root / 'docs'
+
+
+def release_documents():
+    for folder, directories, files in os.walk(docs):
+        if Path(folder) == docs and 'design' in directories:
+            directories.remove('design')
+        for name in files:
+            if name not in readme_templates and name.endswith(('.md', '-license.txt', '.svg', '.png', '.jpg', '.webp')):
+                yield Path(folder) / name
+
+
+documents = sorted(release_documents())
 
 
 def write_bundle(bundle):
@@ -59,6 +73,7 @@ def write_bundle(bundle):
                 bundle.write(source, f'{folder}/{source.name}')
     for stylesheet in ('scrollbars.css', 'focus.css', 'text-controls.css'):
         bundle.write(root / 'shared' / stylesheet, 'shared/' + stylesheet)
+    runtime_files = json.loads((root / 'scripts/server-runtime-files.json').read_text(encoding='utf-8'))
     for name in json.loads((root / 'scripts/server-runtime.json').read_text(encoding='utf-8')):
         source_folder = root / 'node_modules' / name
         if not (source_folder / 'package.json').is_file():
@@ -67,19 +82,23 @@ def write_bundle(bundle):
         entry = json.loads((source_folder / 'package.json').read_text(encoding='utf-8')).get('main', '')
         if not entry.lstrip('./').startswith('build/'):
             excluded.add('build')
-        for source in sorted(source_folder.rglob('*')):
-            parts = source.relative_to(source_folder).parts
-            if source.is_file() and not excluded.intersection(parts) and source.suffix != '.node':
-                bundle.write(source, source.relative_to(root).as_posix())
+        for relative in runtime_files.get(name, ['.']):
+            item = source_folder / relative
+            if not item.exists():
+                raise FileNotFoundError(f'Missing server runtime file: {item}')
+            sources = sorted(item.rglob('*')) if item.is_dir() else [item]
+            for source in sources:
+                parts = source.relative_to(source_folder).parts
+                if source.is_file() and not excluded.intersection(parts) and source.suffix != '.node':
+                    bundle.write(source, source.relative_to(root).as_posix())
     bundle.writestr('package.json', json.dumps(package, indent=2))
-    bundle.write(root / 'docs/project-center.md', 'GUIDE.zh-CN.md')
+    # The setup guide is also available at the ZIP root, one level above its sibling guides.
+    guide = (docs / 'project-center.md').read_text(encoding='utf-8')
+    bundle.writestr('GUIDE.zh-CN.md', re.sub(r'\]\((?=[\w.-]+\.md[#)])', '](docs/', guide))
     for name in readme_files:
         bundle.write(root / name, name)
-    for image in sorted((root / 'docs/assets').glob('*.svg')):
-        bundle.write(image, image.relative_to(root).as_posix())
-    for guide in sorted((root / 'docs').rglob('*.md')):
-        if guide.name not in readme_templates:
-            bundle.write(guide, guide.relative_to(root).as_posix())
+    for source in documents:
+        bundle.write(source, source.relative_to(root).as_posix())
     bundle.writestr('README.txt', '''DevKit Shared Workspaces
 Requires Node.js 24+ on the host. Clients only need a modern browser.
 No npm install, build, Python, or Electron is needed for this ZIP.
@@ -129,6 +148,9 @@ with archive.open('rb') as packaged:
 (output / 'project-server.json').write_text(json.dumps({'version': version, 'name': archive.name, 'bytes': archive.stat().st_size, 'sha256': digest, 'nodeRuntimeIncluded': False, 'requiredHostNode': '24+', 'pluginCatalogSha256': hashlib.sha256(catalog.read_bytes()).hexdigest(), 'architecture': 'portable JavaScript'}, indent=2), encoding='utf-8')
 for name in readme_files:
     shutil.copyfile(root / name, output / name)
-shutil.copytree(root / 'docs', output / 'docs', dirs_exist_ok=True, ignore=shutil.ignore_patterns(*readme_templates))
+for source in documents:
+    destination = output / source.relative_to(root)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, destination)
 subprocess.run([os.environ.get('DEVKIT_NODE', 'node'), str(root / 'scripts/clean-artifacts.mjs'), '--retention-only'], cwd=root, check=True)
 print(f'Built {archive.name}: {archive.stat().st_size} bytes, SHA256 {digest}')

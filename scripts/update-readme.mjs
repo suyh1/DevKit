@@ -136,9 +136,12 @@ export async function copyReadme(destination, licenseFilename = 'LICENSE') {
   }
   await copyFile(path.join(root, 'app-icon.svg'), path.join(destination, 'app-icon.svg'));
   await copyFile(path.join(root, 'LICENSE'), path.join(destination, licenseFilename));
-  // Preserve relative links to the usage and deployment guides in shipped copies.
-  await cp(path.join(root, 'docs'), path.join(destination, 'docs'), {
-    recursive: true, filter: filename => !editions.some(edition => path.basename(filename) === edition.template),
+  // Skip design sources at the directory boundary, without touching existing destination files.
+  const docs = path.join(root, 'docs');
+  const design = path.join(docs, 'design');
+  await cp(docs, path.join(destination, 'docs'), {
+    recursive: true,
+    filter: filename => filename !== design && !editions.some(edition => path.basename(filename) === edition.template),
   });
 }
 
