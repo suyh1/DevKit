@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
-const { clipboard, nativeImage } = require('electron');
+const { clipboard, dialog, nativeImage } = require('electron');
 const jsQR = require('jsqr');
 
 function controls(window) {
@@ -32,14 +33,20 @@ async function live(window, id, output) {
     await click('.field-size [value="512"]');
     await wait('二维码像素尺寸', () => run(s => document.querySelector(s)?.width === 512, pane + 'canvas'));
     const pngPath = path.join(output, 'basic-tools-qr.png');
-    const saved = new Promise((resolve, reject) => {
-      window.webContents.session.once('will-download', (_event, item) => {
-        item.setSavePath(pngPath);
-        item.once('done', (_event, state) => state === 'completed' ? resolve() : reject(new Error(state)));
-      });
-    });
-    await click('.visual-preview button');
-    await saved;
+    await fs.promises.rm(pngPath, { force: true });
+    const previous = dialog.showSaveDialog;
+    let suggestedName;
+    try {
+      dialog.showSaveDialog = async (_, options) => {
+        suggestedName = options.defaultPath;
+        return { canceled: false, filePath: pngPath };
+      };
+      await click('.visual-preview button');
+      await wait('保存二维码 PNG', () => fs.existsSync(pngPath));
+      assert.equal(suggestedName, 'devkit-qr.png');
+    } finally {
+      dialog.showSaveDialog = previous;
+    }
     const png = nativeImage.createFromPath(pngPath);
     assert.deepEqual(png.getSize(), { width: 512, height: 512 });
     const decoded = jsQR(new Uint8ClampedArray(png.toBitmap()), 512, 512);

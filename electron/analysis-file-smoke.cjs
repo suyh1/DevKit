@@ -50,6 +50,8 @@ async function fixture(id) {
     'image.png',
     png,
     {
+      'binary-struct': 'PNG 图像 (1×1)',
+      'vision-sim': '仿真视图 · ',
       'file-signature': 'image/png',
       'pixel-diff': '0 个不同像素',
       'image-compress': 'quality-',
@@ -60,6 +62,7 @@ async function fixture(id) {
 module.exports = async (window, pane, id, beforeRun) => {
   const [name, bytes, expected] = await fixture(id),
     selector = pane + ' > [data-file-tool]';
+  assert.ok(expected, id + ' 缺少文件回归用例');
   await window.webContents.executeJavaScript(
     '(' +
       ((selector, b64, name, id) => {
