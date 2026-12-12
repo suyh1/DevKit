@@ -114,6 +114,7 @@ export async function configArchive(directory, signal, plugins) {
   const root = await realpath(directory);
   const installed = await nestedPluginDirectory(directory, plugins);
   const offline = await plugins?.offlineFolder?.();
+  let offlineRoot;
   const inventory = plugins && await backupInventory(root, plugins);
   const directories = [], files = [];
   async function collect(relative) {
@@ -133,7 +134,11 @@ export async function configArchive(directory, signal, plugins) {
       const filename = path.join(root, member);
       if (installed && path.relative(installed, filename) === '') continue;
       if (entry.isDirectory()) { await collect(member); continue; }
-      if (offline && inside(offline, filename) && /^(?:official-plugins\.json|.*\.devkit-plugin)$/i.test(entry.name)) continue;
+      if (offline && /^(?:official-plugins\.json|.*\.devkit-plugin)$/i.test(entry.name)) {
+        // Compare physical paths even through aliases. Unplugged offline media must not prevent a backup.
+        offlineRoot ??= await realpath(offline).catch(() => offline);
+        if (inside(offlineRoot, filename)) continue;
+      }
       const stat = await lstat(filename, { bigint: true });
       if (!stat.isFile()) throw changed();
       files.push({ name: 'configs/' + member, filename, stat });

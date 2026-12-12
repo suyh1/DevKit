@@ -155,7 +155,10 @@ test('nested stores and offline assets stay outside the ZIP while unresolved inv
   await writeFile(path.join(media, 'other', 'official-plugins.json'), 'catalog');
   await writeFile(path.join(media, 'notes.txt'), 'ordinary document');
   await writeFile(path.join(source, 'custom', 'keep.json'), '{}');
-  const first = { directory, offlineFolder: async () => media, list: () => [
+  // A junction or an aliased temporary directory may not match the physical configs path.
+  const alias = path.join(parent, 'media-alias');
+  await symlink(media, alias, 'junction');
+  const first = { directory, offlineFolder: async () => alias, list: () => [
     { id: 'documents', version: '1.0.8', installedVersion: '1.0.1', status: 'disabled' },
     { id: 'mock-data', installedVersion: '1.0.0', status: 'enabled' },
     { id: 'relay', status: 'available' },
