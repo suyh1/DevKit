@@ -3,8 +3,16 @@ import { createGunzip } from 'node:zlib';
 import { officialPlugins } from './official-plugins.mjs';
 import { validateCatalog } from './plugin-catalog.mjs';
 
-const baseline = validateCatalog(JSON.parse(readFileSync(new URL('../official-plugins.json', import.meta.url))));
+let baseline;
 export function runtimeInfo(target) {
+  // Minimal standalone deployments can omit the optional catalog entirely.
+  if (!baseline) {
+    try { baseline = validateCatalog(JSON.parse(readFileSync(new URL('../official-plugins.json', import.meta.url)))); }
+    catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      return;
+    }
+  }
   const id = 'ssh-node-' + target;
   const fallback = baseline.find(p => p.id === id);
   if (!fallback) return;
