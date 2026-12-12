@@ -30,10 +30,18 @@ try {
   assert.equal(found.ac?.ip, plan.ac, JSON.stringify(found));
   const shared = await store.request('relay','discover',{ a, b:plan.b, c:plan.c },{ routingDiscovery:true, sshAllowed:true });
   assert.deepEqual(shared,{ role, ab:{ip:plan.ab}, ac:{ip:plan.ac} });
-  const saved = await store.request('relay','save',{ kind:'routing', name:'互通', role:found.role, a, b:plan.b, c:plan.c, ab:found.ab.ip, ac:found.ac.ip });
-  const apply = () => store.request('relay','apply',{ ...saved, profiles },{ desktopAdmin:true });
-  assert.match(await apply(),/配置已应用/);
-  assert.match(await apply(),/持久配置已就绪/);
+  const settings = { ...plan, role:found.role, a, ab:found.ab.ip, ac:found.ac.ip };
+  const saved = await store.request('relay','save',settings);
+  const apply = rule => store.request('relay','apply',{ ...rule, profiles },{ desktopAdmin:true });
+  assert.match(await apply(saved),/配置已应用/);
+  // Reapplying the owner must not overwrite its rollback record.
+  await assert.rejects(apply(saved), { status:409, message:/请先撤回/ });
+  // A separate plan must recognize the same persistent routes without claiming them.
+  const existing = await store.request('relay','save',{ ...settings, name:'检查已有路由' });
+  assert.match(await apply(existing),/持久配置已就绪/);
+  const rules = await store.request('relay','list');
+  assert.equal(rules.find(rule => rule.id === saved.id)?.canRollback, true);
+  assert.equal(rules.find(rule => rule.id === existing.id)?.canRollback, false);
   // C serves HTTP on 8000; B runs no service there. Both directions must still answer ping.
   const checks = await store.request('relay','verify',{ ...saved, ports:{ C:8000, B:8000 } },{ routingControl:true, sshAllowed:true });
   assert.deepEqual(checks.map(row => [row.from,row.to,row.status,row.tcp?.status]),[
