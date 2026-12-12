@@ -5,7 +5,7 @@
 <p align="center"><strong>English</strong> · <a href="README.zh-CN.md" lang="zh-CN">简体中文</a></p>
 <p align="center"><kbd>Windows x64</kbd> <kbd>Linux amd64 / ARM64</kbd> <kbd>macOS Apple Silicon</kbd></p>
 <p align="center"><a href="https://github.com/suyh1/DevKit/releases/latest"><img src="docs/assets/download-en.svg" alt="Download DevKit" width="214" height="48"></a></p>
-<p align="center"><a href="https://github.com/suyh1/DevKit/releases">v3.4.0 · Release notes</a></p>
+<p align="center"><a href="https://github.com/suyh1/DevKit/releases">v3.5.0 · Release notes</a></p>
 
 ## Get started
 
@@ -235,7 +235,7 @@ To collaborate, open **局域网共享** (LAN Sharing) in the desktop toolbar. S
 
 ### Run the standalone server
 
-To keep shared workspaces available with the desktop app closed, download and extract `DevKit_ProjectCenter_3.4.0_node24.zip`. Install Node.js 24 or later on the host. Open a terminal in the extracted directory, replace the example password and start the server.
+To keep shared workspaces available with the desktop app closed, download and extract `DevKit_ProjectCenter_3.5.0_node24.zip`. Install Node.js 24 or later on the host. Open a terminal in the extracted directory, replace the example password and start the server.
 
 **Windows PowerShell**
 
@@ -266,14 +266,18 @@ Windows and Debian installers register the command during installation. On macOS
 | Action | Desktop command |
 | --- | --- |
 | List IDs, versions and status | `devkit plugin list` or `devkit plugin list --json` for scripts |
+| Check for compatible updates | `devkit plugin check` or `devkit plugin check --json` |
+| Update one or all installed plugins | `devkit plugin update mermaid` or `devkit plugin update` |
 | Install online and enable | `devkit plugin install mermaid` |
 | Import and enable an offline package | `devkit plugin import "./mermaid-1.0.0.devkit-plugin"` with the actual downloaded filename |
 | Disable or enable an installed plugin | `devkit plugin disable mermaid`, `devkit plugin enable mermaid` |
 | Remove a plugin and keep its work data | `devkit plugin uninstall mermaid` |
 
-Each plugin starts at `1.0.0` and has its own version. Updates appear alongside previous versions in the same [official plugin prerelease](https://github.com/suyh1/DevKit/releases/tag/official-plugins). For offline installation, match the filename shown in the plugin manager or by `devkit plugin list --json`. Only platform-specific packages include a target, such as `ssh-node-linux-arm64-1.0.0.devkit-plugin` for Linux ARM64 hosts. DevKit checks the SHA-256 digest on import.
+Each plugin starts at `1.0.0` and has its own version. Updates appear alongside previous versions in the same [official plugin prerelease](https://github.com/suyh1/DevKit-Plugins/releases/tag/official-plugins). For offline installation, match the filename shown in the plugin manager or by `devkit plugin list --json`. Only platform-specific packages include a target, such as `ssh-node-linux-arm64-1.0.0.devkit-plugin` for Linux ARM64 hosts. For offline upgrades place the signed `official-plugins.json` from the same release beside the package.
 
-The desktop app includes the command runtime. To build offline packages from source, run `npm run bundle:plugins` and open `artifacts/release-3.4.0/`. When the desktop serves visitors, install plugins on that desktop and grant visitor access separately. The standalone server ZIP uses `node server/start.mjs --plugins list` and the same actions. Run it from the server directory with the service account and data path, including while the server is running.
+Use **检查更新** in the plugin manager, then choose **更新插件** on the relevant row. DevKit verifies catalog signatures, package hashes and compatibility. Checking leaves installed plugins unchanged. Updates preserve enabled or disabled status. Failed downloads or verification leave the current version available.
+
+The desktop app includes the command runtime. Plugin builds and releases run in [DevKit-Plugins](https://github.com/suyh1/DevKit-Plugins). The main build uses a bundled signed catalog and requires no plugin downloads. See the [developer guide](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/development.md). When the desktop serves visitors, install plugins on that desktop and grant visitor access separately. The standalone server ZIP uses `node server/start.mjs --plugins list` and the same actions. Run it from the server directory with the service account and data path, including while the server is running.
 
 ## Develop from source
 
@@ -288,18 +292,18 @@ Clone the repository and run the preview script for your platform. You need Node
 For browser development, run `npm ci` followed by `npm run dev`. Use `npm run desktop` to build and launch Electron.
 
 <details>
-<summary>Packaging commands for v3.4.0</summary>
+<summary>Packaging commands for v3.5.0</summary>
 
 | Target | Command | Output |
 | --- | --- | --- |
-| Windows x64 | `npm run bundle:windows` | `artifacts/windows-x64/DevKit_3.4.0_x64-setup.exe` |
-| Linux amd64 | `npm run bundle:linux` | `artifacts/linux-x64/DevKit_3.4.0-1_amd64.deb` |
-| Linux ARM64 / Kylin | `npm run bundle:linux:arm64` | `artifacts/linux-arm64/DevKit_3.4.0-1_arm64.deb` |
-| macOS Apple Silicon | `npm run bundle:macos:arm64` | `artifacts/macos-arm64/DevKit_3.4.0_arm64.dmg` |
+| Windows x64 | `npm run bundle:windows` | `artifacts/windows-x64/DevKit_3.5.0_x64-setup.exe` |
+| Linux amd64 | `npm run bundle:linux` | `artifacts/linux-x64/DevKit_3.5.0-1_amd64.deb` |
+| Linux ARM64 / Kylin | `npm run bundle:linux:arm64` | `artifacts/linux-arm64/DevKit_3.5.0-1_arm64.deb` |
+| macOS Apple Silicon | `npm run bundle:macos:arm64` | `artifacts/macos-arm64/DevKit_3.5.0_arm64.dmg` |
 | Kylin ARM64 (alias) | `npm run bundle:kylin` | `Same as Linux ARM64` |
-| Unpacked desktop app | `npm run bundle:host` | `artifacts/release-3.4.0/DevKit-<platform>-<arch>/` |
-| Desktop release bundle | `npm run bundle:all` | `artifacts/release-3.4.0/` |
-| Standalone project server | `npm run bundle:project-server` | `artifacts/release-3.4.0/DevKit_ProjectCenter_3.4.0_node24.zip` |
+| Unpacked desktop app | `npm run bundle:host` | `artifacts/release-3.5.0/DevKit-<platform>-<arch>/` |
+| Desktop release bundle | `npm run bundle:all` | `artifacts/release-3.5.0/` |
+| Standalone project server | `npm run bundle:project-server` | `artifacts/release-3.5.0/DevKit_ProjectCenter_3.5.0_node24.zip` |
 
 </details>
 
@@ -322,4 +326,4 @@ The detailed guides are in Simplified Chinese.
 
 ## License and contact
 
-DevKit v3.4.0 is available for noncommercial use under the [PolyForm-Noncommercial-1.0.0 license](LICENSE). Contact **suyh1** for commercial licensing at [suyhem@163.com](mailto:suyhem@163.com). Code previously released under MIT retains its original license.
+DevKit v3.5.0 is available for noncommercial use under the [PolyForm-Noncommercial-1.0.0 license](LICENSE). Contact **suyh1** for commercial licensing at [suyhem@163.com](mailto:suyhem@163.com). Code previously released under MIT retains its original license.

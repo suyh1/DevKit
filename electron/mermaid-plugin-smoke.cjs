@@ -24,9 +24,8 @@ module.exports = async function installDiagramPlugin(window) {
   assert.ok(originalInput);
   const staging = process.env.DEVKIT_TEST_APP;
   const catalog = JSON.parse(await readFile(path.join(staging, 'official-plugins.json'), 'utf8'));
-  const version = JSON.parse(await readFile(path.join(staging, 'package.json'), 'utf8')).version;
   const filename = catalog.plugins.find(plugin => plugin.id === 'mermaid').filename;
-  const archive = path.join(__dirname, '..', 'artifacts', 'release-' + version, filename);
+  const archive = path.join(__dirname, '..', 'artifacts', 'test-plugins', filename);
   const selectFile = dialog.showOpenDialog;
   try {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [archive] });

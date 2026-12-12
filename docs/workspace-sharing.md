@@ -44,7 +44,7 @@ SSH 终端支持多会话标签、调整尺寸、交互式命令和断线重连�
 - **端口监控**在主机卡片点“启用端口监控”，使用已保存的 SSH 或共享端口，从运行 DevKit 的主机发起直接 TCP 检测。卡片显示最近状态、时间和耗时，“监控历史”打开同一监控的记录。
 - **远程桌面和网络唤醒**支持在 Windows 桌面端启动 `mstsc`，共享网页可从共享主机直连 VNC，或通过 `guacd` 连接远程桌面。Windows SSH 档案默认目标端口为 3389，可自行指定。填写设备 MAC 后，可向设备所在直连 IPv4 网段发出唤醒包，目标设备需在硬件和系统设置中启用 Wake-on-LAN。
 
-远程托管先复用目标机上已校验的便携运行时，再检查同一 SSH 账号的 `node --version` 是否为 v24 或更高版本。两者均不可用时，可在目标机安装 Node.js 24+，也可以在管理主机的 **偏好设置 → 官方插件** 在线安装对应 Windows x64、Linux x64 或 Linux ARM64 运行时，内网环境可从[官方插件发布页](https://github.com/suyh1/DevKit/releases/tag/official-plugins)取得与本机目录匹配的文件离线导入。诊断后可直接重试，普通 SSH 终端和 SFTP 独立可用。自动识别以远端的实际系统和架构为准，优先用 SFTP 传输，也可通过 SSH 命令的二进制标准输入传输。目标机可离线部署。Node 按版本缓存在目标用户的 `~/.devkit-ssh/runtimes/`，脚本位于 `~/.devkit-ssh/workspaces/`，注册表和备份位于 `~/.devkit-ssh/managed/`。旧运行时保留给已启动的守护进程及自启项。
+远程托管先复用目标机上已校验的便携运行时，再检查同一 SSH 账号的 `node --version` 是否为 v24 或更高版本。两者均不可用时，可在目标机安装 Node.js 24+，也可以在管理主机的 **偏好设置 → 官方插件** 在线安装对应 Windows x64、Linux x64 或 Linux ARM64 运行时，内网环境可从[官方插件发布页](https://github.com/suyh1/DevKit-Plugins/releases/tag/official-plugins)取得与本机目录匹配的文件离线导入。诊断后可直接重试，普通 SSH 终端和 SFTP 独立可用。自动识别以远端的实际系统和架构为准，优先用 SFTP 传输，也可通过 SSH 命令的二进制标准输入传输。目标机可离线部署。Node 按版本缓存在目标用户的 `~/.devkit-ssh/runtimes/`，脚本位于 `~/.devkit-ssh/workspaces/`，注册表和备份位于 `~/.devkit-ssh/managed/`。旧运行时保留给已启动的守护进程及自启项。
 
 Linux x64 和 ARM64 使用官方 glibc 发行版，适用于满足官方系统库要求的麒麟 ARM64。Windows 使用系统 PowerShell 和 CIM，SSH 账号需能查询和创建本机进程。macOS Apple Silicon 使用目标机已安装的 Node.js 24+，会搜索 SSH 环境的 PATH 和常见的 Homebrew 目录。 [Node.js 24 平台要求](https://github.com/nodejs/node/blob/v24.x/BUILDING.md#platform-list)
 
@@ -72,9 +72,11 @@ macOS 首次从安装位置启动后，在“官方插件 → 从命令行管理
 
 例如，在桌面主机运行 `devkit plugin install project-todos`，或在独立服务主机运行 `node server/start.mjs --plugins install project-todos`。命令成功后，在 **局域网共享** 开放待办清单，并根据需要授予编辑权限。访客在已打开的共享页面中即可访问获准的清单。
 
-无外网的主机可以先运行 `devkit plugin list --json` 或 `node server/start.mjs --plugins list --json`，按清单中的 `filename` 从[官方插件发布页](https://github.com/suyh1/DevKit/releases/tag/official-plugins)下载对应文件，带到主机后执行 `import`。例如在下载目录运行 `devkit plugin import "./mermaid-1.0.0.devkit-plugin"`，将引号内的文件名替换为实际名称。
+无外网的主机可以先运行 `devkit plugin list --json` 或 `node server/start.mjs --plugins list --json`，按清单中的 `filename` 从[官方插件发布页](https://github.com/suyh1/DevKit-Plugins/releases/tag/official-plugins)下载对应文件，带到主机后执行 `import`。例如在下载目录运行 `devkit plugin import "./mermaid-1.0.0.devkit-plugin"`，将引号内的文件名替换为实际名称。
 
-插件版本从 `1.0.0` 开始，与 DevKit、Node.js 和 Mermaid 库的版本分开管理。通用包按“名称-插件版本号”命名，远程托管包按“名称-目标平台-插件版本号”命名，例如 `ssh-node-win32-x64-1.0.0.devkit-plugin`。同一个 `official-plugins` 预发布页保留历次版本。在线安装和离线导入都按当前 DevKit 自带的清单校验 SHA-256。更新 DevKit 后，若插件标为“需更新”，可点击“更新插件”或再次执行 `devkit plugin install <ID>`。
+插件版本从 `1.0.0` 开始，与 DevKit、Node.js 和 Mermaid 库的版本分开管理。通用包按“名称-插件版本号”命名，远程托管包按“名称-目标平台-插件版本号”命名，例如 `ssh-node-win32-x64-1.0.0.devkit-plugin`。同一个 `official-plugins` 预发布页保留历次版本。主程序自带已签名的离线清单，匹配该清单的包可直接导入。离线升级请同时下载发布页上的 `official-plugins.json`，放到新插件包旁边再导入。DevKit 会校验清单签名、宿主接口版本、文件大小和 SHA-256。
+
+打开 **偏好设置 → 官方插件 → 检查更新**，确认目标版本后选择“更新插件”。终端可运行 `devkit plugin check --json` 查看已安装版本和最新兼容版本，使用 `devkit plugin update project-todos` 更新单个插件，或 `devkit plugin update` 更新所有已安装插件。独立服务使用 `node server/start.mjs --plugins check` 和 `node server/start.mjs --plugins update [ID]`。更新不会开启已停用的插件。正在处理任务时请稍后重试。清单、下载或解包失败时保留原版本。早期未支持独立更新的 DevKit 仍按原内置目录工作。
 
 停用用 `disable`，恢复用 `enable`，移除插件文件用 `uninstall`，参数都是 `list` 列出的插件 ID。已保存的待办清单会保留。在当前桌面窗口或共享标签页编辑清单时，如果管理员从另一个终端停用或卸载插件，保持该页打开即可在重新启用或安装后接着编辑。停用期间也可从该页导出未保存的正文。
 

@@ -638,6 +638,9 @@ app.whenReady().then(async () => {
     if (!trustedDesktop(event)) return { error: '请在 DevKit 桌面端管理官方插件。' };
     try {
       if (action === 'list') return { data: plugins.list() };
+      if (action === 'check') return { data: await plugins.check() };
+      if (action === 'update') return { data: await plugins.install(id, true) };
+      if (action === 'install') await plugins.check();
       if (action === 'import') {
         const pick = await dialog.showOpenDialog(window, { title: '导入官方插件', properties: ['openFile'], filters: [{ name: 'DevKit 官方插件', extensions: ['devkit-plugin'] }] });
         return { data: pick.canceled ? null : await plugins.importFile(pick.filePaths[0]) };

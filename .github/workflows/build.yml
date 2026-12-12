@@ -63,7 +63,6 @@ jobs:
       build: ${{ steps.plan.outputs.build }}
       prepared-run: ${{ steps.plan.outputs.run }}
       artifact-ids: ${{ steps.plan.outputs.ids }}
-      plugin-directory: ${{ steps.plugins.outputs.directory }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -82,34 +81,6 @@ jobs:
         if: steps.plan.outputs.run == ''
       - run: npm exec -- vite build
         if: steps.plan.outputs.run == ''
-      - uses: actions/cache@v4
-        if: steps.plan.outputs.run == '' && github.event_name != 'pull_request'
-        with:
-          path: ~/.cache/devkit/ssh-node
-          key: official-ssh-node-${{ hashFiles('scripts/ssh-plugin-pins.json') }}
-      - name: Build versioned plugin packages and verify manifests and checksums
-        id: plugins
-        if: steps.plan.outputs.run == ''
-        shell: bash
-        run: |
-          printf 'directory=artifacts/release-%s\n' "$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
-          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
-            node scripts/official-plugins.mjs --catalog-only
-          else
-            node scripts/official-plugins.mjs
-            node scripts/official-plugins.mjs --verify
-          fi
-      - name: Upload official plugin packages
-        if: steps.plan.outputs.run == '' && github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v4
-        with:
-          name: official-plugins
-          path: |
-            ${{ steps.plugins.outputs.directory }}/*.devkit-plugin
-            ${{ steps.plugins.outputs.directory }}/official-plugins.json
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: steps.plan.outputs.build == 'true'
         with:
@@ -190,11 +161,14 @@ jobs:
         with:
           name: frontend
           path: dist
-      - uses: actions/download-artifact@v4
+      - name: Fetch signed fixtures for optional plugin integration tests
         if: inputs.full_regression
-        with:
-          name: official-plugins
-          path: ${{ needs.frontend.outputs.plugin-directory }}
+        run: node scripts/test-plugins.mjs
+      - name: Check the Todo plugin with guest permissions
+        if: inputs.full_regression
+        env:
+          DEVKIT_TEST_PLUGINS: '1'
+        run: node --test server/planning-sharing.check.mjs
       - name: Verify desktop and narrow workspace layouts
         if: inputs.full_regression
         shell: bash
@@ -357,12 +331,8 @@ jobs:
         with:
           name: frontend
           path: dist
-      - uses: actions/download-artifact@v4
-        with:
-          name: official-plugins
-          path: ${{ needs.frontend.outputs.plugin-directory }}
       - run: node scripts/package-project-server.mjs
-      - run: node scripts/check-project-server.mjs
+      - run: node scripts/check-project-server.mjs ${{ inputs.full_regression && '--with-plugins' || '' }}
       - name: Read release directory
         id: release-directory
         run: |
@@ -383,30 +353,6 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
-
-  publish-plugins:
-    needs: [checks, frontend]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-22.04
-    permissions:
-      contents: write
-    concurrency:
-      group: official-plugins
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - run: npm ci --ignore-scripts --no-audit
-      - uses: actions/download-artifact@v4
-        with:
-          name: official-plugins
-          path: ${{ needs.frontend.outputs.plugin-directory }}
-      - name: Append new versions to the official-plugins prerelease
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/publish-official-plugins.mjs
 
   publish:
     needs: [checks, frontend, package, project-server]
@@ -447,7 +393,7 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ needs.frontend.outputs.prepared-run || github.run_id }}
           artifact-ids: ${{ needs.frontend.outputs.artifact-ids }}
-          pattern: '{frontend,windows-x64,linux-x64,linux-arm64,macos-arm64,project-center-node24,official-plugins}'
+          pattern: '{frontend,windows-x64,linux-x64,linux-arm64,macos-arm64,project-center-node24}'
       - name: Collect and verify release assets
         env:
           VERSION: ${{ steps.version.outputs.value }}
@@ -456,10 +402,6 @@ jobs:
           node scripts/package-all.mjs --collect-only
           npm run verify:release
           release="artifacts/release-$VERSION"
-          plugins="artifacts/official-plugins"
-          cmp dist/.vite/official-plugins.json "$plugins/official-plugins.json"
-          node scripts/official-plugins.mjs --verify "$plugins"
-          cp "$plugins"/*.devkit-plugin "$plugins"/official-plugins.json "$release/"
           cp artifacts/project-center-node24/{DevKit_ProjectCenter_"$VERSION"_node24.zip,PROJECT-SERVER-SHA256SUMS,project-server.json,project-server-verification.json} "$release/"
           cd "$release"
           sha256sum --strict --check PROJECT-SERVER-SHA256SUMS
@@ -476,7 +418,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.value }}
         run: |
           cd "artifacts/release-$VERSION"
-          assets=(*.exe *.deb *.dmg *.zip *.devkit-plugin official-plugins.json SHA256SUMS PROJECT-SERVER-SHA256SUMS release.json project-server.json project-server-verification.json)
+          assets=(*.exe *.deb *.dmg *.zip SHA256SUMS PROJECT-SERVER-SHA256SUMS release.json project-server.json project-server-verification.json)
           if is_draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft); then
             if [[ "$is_draft" != true ]]; then
               echo "Release $GITHUB_REF_NAME is already published" >&2

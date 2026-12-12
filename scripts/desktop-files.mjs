@@ -29,10 +29,8 @@ export async function prepareDesktop(platform, arch, stageRoot = path.join(root,
   }
   const prebuild = path.join('node_modules', '@serialport', 'bindings-cpp', 'prebuilds', platform === 'darwin' ? 'darwin-x64+arm64' : `${platform}-${arch}`);
   await cp(path.join(root, prebuild), path.join(staging, prebuild), { recursive: true });
-  const { builtPluginCatalog, ensurePluginCatalog } = await import('./official-plugins.mjs');
-  await ensurePluginCatalog();
-  await cp(path.join(root, 'dist'), path.join(staging, 'dist'), { recursive: true, filter: file => file !== builtPluginCatalog });
-  await cp(builtPluginCatalog, path.join(staging, 'official-plugins.json'));
+  await cp(path.join(root, 'dist'), path.join(staging, 'dist'), { recursive: true });
+  await cp(path.join(root, 'official-plugins.json'), path.join(staging, 'official-plugins.json'));
   await writeFile(path.join(staging, 'package.json'), JSON.stringify({ name: 'devkit', productName: 'DevKit', version: manifest.version, main: 'main.cjs', description: manifest.description, author: manifest.author, license: manifest.license }, null, 2));
   return { manifest, staging };
 }

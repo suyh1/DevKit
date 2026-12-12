@@ -68,8 +68,8 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   const mermaidAction = diagramPluginAction(plugins);
   const todosInstalled = plugins.installed.has('project-todos');
   useEffect(() => {
-    if (plugins.ready && !mermaidInstalled) releaseDiagramEngine();
-  }, [plugins.ready, mermaidInstalled]);
+    releaseDiagramEngine();
+  }, [mermaidInstalled, plugins.revisions.mermaid]);
   const [archiveSeed, setArchiveSeed] = useState<{path:string}>();
   const [gitSeed, setGitSeed] = useState<import('./git-api').GitSeed>();
   const [hostDraft, setHostDraft] = useState<Partial<import('./lan-api').HostDraft>>();

@@ -671,8 +671,8 @@ test('SSH verifies host identity, runs a PTY, and deploys portable Node through 
   const missing = await lan.hostRequest('diagnose', { id });
   assert.match(missing.checks.find(check => check.name === '远程运行时').detail, /同一 SSH 账号.*node --version.*官方插件/);
   const plugin = plugins.list().find(item => item.id === 'ssh-node-' + process.platform + '-' + process.arch);
-  const version = JSON.parse(await readFile(new URL('../package.json', import.meta.url))).version;
-  await plugins.importFile(path.resolve('artifacts', 'release-' + version, plugin.filename));
+  const { testPackage } = await import('../scripts/test-plugins.mjs');
+  await plugins.importFile(await testPackage(plugin.id));
   const diagnosis = await lan.hostRequest('diagnose', { id });
   assert.deepEqual(diagnosis.checks.map(item => [item.name, item.state]), [
     ['地址解析', 'pass'], ['TCP 端口', 'pass'], ['SSH 主机指纹', 'pass'], ['SSH 登录', 'pass'], ['部署通道', 'pass'], ['远程运行时', 'pass'], ['Java', 'pass'], ['Nginx', 'fail'],

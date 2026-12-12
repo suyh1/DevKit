@@ -1,3 +1,4 @@
+import { signedCatalog, publicKey } from '../scripts/plugin-fixture.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -18,6 +19,8 @@ test('a separate desktop CLI and live workbench share the user profile and verif
   await mkdir(bin);
   for (const name of ['desktop-plugin-cli', 'plugin-commands', 'official-plugins', 'atomic-file', 'project-lock'])
     await cp(new URL('./' + name + '.mjs', import.meta.url), path.join(bin, name + '.mjs'));
+  const module = await readFile(new URL('./plugin-catalog.mjs', import.meta.url), 'utf8');
+  await writeFile(path.join(bin, 'plugin-catalog.mjs'), module.replace(/-----BEGIN PUBLIC KEY-----[^]+?-----END PUBLIC KEY-----/, publicKey.trim()));
   const env = { ...process.env, HOME: root, XDG_CONFIG_HOME: root, APPDATA: root };
   delete env.DEVKIT_PREVIEW_PROFILE;
   const appData = process.platform === 'darwin' ? path.join(root, 'Library', 'Application Support') : root;
@@ -28,13 +31,13 @@ test('a separate desktop CLI and live workbench share the user profile and verif
   const bytes = await zip.generateAsync({ type: 'nodebuffer' });
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   const filename = 'mermaid-1.0.0.devkit-plugin';
-  const url = 'https://github.com/suyh1/DevKit/releases/download/official-plugins/' + filename;
+  const url = 'https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/' + filename;
   const catalogFile = path.join(root, 'official-plugins.json');
-  await writeFile(catalogFile, JSON.stringify({ plugins: [{ id: 'mermaid', name: '绘图', version: '1.0.0', filename, sha256, size: bytes.length, url }] }));
+  await writeFile(catalogFile, signedCatalog({ id: 'mermaid', name: '绘图', version: '1.0.0', filename, sha256, size: bytes.length, url }));
   const offline = '本地 插件.devkit-plugin';
   await writeFile(path.join(root, offline), bytes);
   const run = (...args) => execute(process.execPath, [path.join(bin, 'desktop-plugin-cli.mjs'), 'plugin', ...args], { env, cwd: root, windowsHide: true });
-  const host = createOfficialPluginStore({ directory, catalogFile });
+  const host = createOfficialPluginStore({ publicKey, directory, catalogFile });
   assert.match((await run('--help')).stdout, /devkit plugin install/);
   await assert.rejects(run('install'), { code: 1 });
   await assert.rejects(run('enable', 'nonexistent'), { code: 1 });

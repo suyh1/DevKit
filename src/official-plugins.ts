@@ -1,13 +1,13 @@
 import { useSyncExternalStore } from 'react';
 
 export type PluginStatus = 'available' | 'enabled' | 'disabled' | 'incompatible';
-export type OfficialPlugin = { id: string; name: string; description: string; version: string; size: number; filename: string; status: PluginStatus };
+export type OfficialPlugin = { id: string; name: string; description: string; version: string; size: number; filename: string; status: PluginStatus; installedVersion?: string; installedSha256?: string; updateAvailable?: boolean };
 export type DesktopCommandStatus = { installed: boolean; message: string; path?: string };
-type Action = 'install' | 'import' | 'enable' | 'disable' | 'uninstall';
+type Action = 'update' | 'install' | 'import' | 'enable' | 'disable' | 'uninstall';
 declare global {
   interface Window {
     devkitPlugins?: {
-      request(action: 'list'): Promise<OfficialPlugin[]>;
+      request(action: 'list' | 'check'): Promise<OfficialPlugin[]>;
       request(action: Action, id?: string): Promise<string | null>;
       onChange(listener: () => void): () => void;
       commandStatus?(retry?: boolean): Promise<DesktopCommandStatus>;
@@ -15,25 +15,27 @@ declare global {
   }
 }
 const subscribers = new Set<() => void>();
-let snapshot = { installed: new Set<string>() as ReadonlySet<string>, ready: false, plugins: [] as OfficialPlugin[], error: '' };
+let snapshot = { revisions: {} as Record<string,string>, installed: new Set<string>() as ReadonlySet<string>, ready: false, plugins: [] as OfficialPlugin[], error: '' };
 let cleanup: (() => void) | undefined;
 let sequence = 0;
 export async function refreshOfficialPlugins() {
   const revision = ++sequence;
+  let revisions: Record<string,string> = {};
   let plugins: OfficialPlugin[] = [], enabled: string[] = [], error = '';
   try {
     if (window.devkitPlugins) {
       plugins = await window.devkitPlugins.request('list');
+      for (const plugin of plugins) if (plugin.installedSha256) revisions[plugin.id] = plugin.installedSha256;
       enabled = plugins.filter(item => item.status === 'enabled').map(item => item.id);
     } else {
       const response = await fetch('/api/official-plugins', { cache: 'no-store' });
-      if (response.ok) enabled = (await response.json()).installed;
+      if (response.ok) { const data = await response.json(); enabled = data.installed; revisions = data.revisions || {}; }
       else if (response.status !== 401) throw new Error('无法读取主机插件状态。');
     }
   } catch (failure) { error = (failure as Error).message; }
   if (revision !== sequence) return;
-  const next = { ready: true, plugins, installed: new Set(enabled), error };
-  if (snapshot.ready && error === snapshot.error && JSON.stringify(plugins) === JSON.stringify(snapshot.plugins)
+  const next = { revisions, ready: true, plugins, installed: new Set(enabled), error };
+  if (snapshot.ready && JSON.stringify(snapshot.revisions) === JSON.stringify(revisions) && error === snapshot.error && JSON.stringify(plugins) === JSON.stringify(snapshot.plugins)
       && enabled.length === snapshot.installed.size && enabled.every(id => snapshot.installed.has(id))) return;
   snapshot = next;
   subscribers.forEach(notify => notify());
@@ -51,5 +53,5 @@ function subscribe(notify: () => void) {
   return () => { subscribers.delete(notify); if (!subscribers.size) cleanup?.(); };
 }
 export function useOfficialPlugins() { return useSyncExternalStore(subscribe, () => snapshot, () => snapshot); }
-export const pluginAssetUrl = (id: string, file: string) => new URL('/official-plugins/assets/' + encodeURIComponent(id) + '/' + encodeURIComponent(file), document.baseURI).href;
+export const pluginAssetUrl = (id: string, file: string) => new URL('/official-plugins/assets/' + encodeURIComponent(id) + '/' + encodeURIComponent(file) + '?v=' + encodeURIComponent(snapshot.revisions[id] || ''), document.baseURI).href;
 export function openPluginManager(id?: string) { window.dispatchEvent(new CustomEvent('devkit:open-plugins', { detail: id })); }

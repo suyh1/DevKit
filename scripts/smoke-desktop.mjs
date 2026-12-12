@@ -12,6 +12,7 @@ environment.DEVKIT_TEST_BASIC_TOOLS_ONLY = process.argv.includes('--basic-tools-
 environment.DEVKIT_TEST_DEV_DOCS_ONLY = process.argv.includes('--dev-docs-only') ? '1' : '';
 environment.DEVKIT_TEST_GIT_ONLY = process.argv.includes('--git-only') ? '1' : '';
 environment.DEVKIT_TEST_COMPONENTS_ONLY = process.argv.includes('--components-only') ? '1' : '';
+environment.DEVKIT_TEST_TODO_PLUGIN_ONLY = process.argv.includes('--todo-plugin-only') ? '1' : '';
 environment.DEVKIT_TEST_SHARING_SETTINGS_ONLY = process.argv.includes('--sharing-settings-only') ? '1' : '';
 environment.DEVKIT_TEST_WITHOUT_SHARING_SETTINGS = process.argv.includes('--without-sharing-settings') ? '1' : '';
 environment.DEVKIT_TEST_COLLAB_ONLY = process.argv.includes('--collaboration-only') ? '1' : '';
@@ -37,6 +38,16 @@ environment.DEVKIT_TEST_JAR_ONLY = process.argv.includes('--jar-only') ? '1' : '
 environment.DEVKIT_TEST_MONITOR_ONLY = process.argv.includes('--monitor-only') ? '1' : '';
 environment.DEVKIT_TEST_LOGS_ONLY = process.argv.includes('--logs-only') ? '1' : '';
 delete environment.ELECTRON_RUN_AS_NODE;
+const full = !process.argv.some(arg => arg.endsWith('-only'));
+const scopes = ['design','sharing-settings','todo-plugin','shared-flows','archive','workspace-pages','navigation','search','workbench'];
+if (full || scopes.some(scope => process.argv.includes('--' + scope + '-only'))) {
+  const { testPackage } = await import('./test-plugins.mjs');
+  await testPackage('project-todos');
+}
+if (full || process.argv.includes('--analysis-only') || process.argv.includes('--mermaid-only')) {
+  const { testPackage } = await import('./test-plugins.mjs');
+  await testPackage('mermaid');
+}
 const stageRoot = process.argv.includes('--packaged') ? null : await mkdtemp(path.join(tmpdir(), 'devkit-smoke-'));
 try {
   environment.DEVKIT_TEST_APP = stageRoot

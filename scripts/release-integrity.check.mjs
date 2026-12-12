@@ -7,29 +7,14 @@ import { createPackage } from '@electron/asar';
 import { buildFingerprint, desktopSources, releaseTargets, sha256, validateIdentity, verifyReleaseSearch, verifyRuntime } from './release-integrity.mjs';
 import { searchStaticFiles, taskWorkerPath } from '../shared/web-assets.mjs';
 import { cleanArtifacts } from './clean-artifacts.mjs';
-import { pendingPluginUploads, pluginFilename, pluginReleaseUrl, pluginVersions, validatePluginCatalog } from './plugin-versions.mjs';
+import { validateCatalog } from '../server/plugin-catalog.mjs';
+const catalogFile = new URL('../official-plugins.json', import.meta.url);
 
-const samplePlugins = Object.entries(pluginVersions).map(([id, version]) => {
-  const filename = pluginFilename(id);
-  return { id, version, filename, sha256: sha256(id), size: id.length, url: pluginReleaseUrl + filename };
-});
-
-test('plugin filenames include the target only for SSH and new versions never overwrite old packages', () => {
-  assert.equal(pluginFilename('mermaid', '1.0.0'), 'mermaid-1.0.0.devkit-plugin');
-  assert.equal(pluginFilename('project-todos', '1.0.0'), 'project-todos-1.0.0.devkit-plugin');
-  for (const target of ['win32-x64', 'linux-x64', 'linux-arm64'])
-    assert.equal(pluginFilename('ssh-node-' + target, '1.0.0'), `ssh-node-${target}-1.0.0.devkit-plugin`);
-  for (const invalid of ['1', '01.0.0', '1.0.0-beta', sha256('mermaid')])
-    assert.throws(() => pluginFilename('mermaid', invalid));
-  validatePluginCatalog({ plugins: samplePlugins });
-  const [first, ...rest] = samplePlugins;
-  for (const change of [{ version: '1' }, { filename: first.id + '-' + first.sha256 + '.devkit-plugin' }, { sha256: '' }, { url: 'other' }])
-    assert.throws(() => validatePluginCatalog({ plugins: [{ ...first, ...change }, ...rest] }));
-  const assets = samplePlugins.map(item => ({ name: item.filename, size: item.size, digest: 'sha256:' + item.sha256 }));
-  assert.deepEqual(pendingPluginUploads(samplePlugins, assets), []);
-  assert.throws(() => pendingPluginUploads([{ ...first, sha256: sha256('other') }], assets), /Bump/);
-  const update = { ...first, filename: pluginFilename(first.id, '2.1.3'), version: '2.1.3' };
-  assert.deepEqual(pendingPluginUploads([update, ...rest], assets), [update]);
+test('the offline catalog is signed and contains all supported adapters', async () => {
+  const doc = JSON.parse(await readFile(catalogFile, 'utf8'));
+  assert.deepEqual(validateCatalog(doc).map(p => p.id).sort(), ['mermaid','project-todos','ssh-node-linux-arm64','ssh-node-linux-x64','ssh-node-win32-x64']);
+  doc.plugins[0].version = '99.0.0';
+  assert.throws(() => validateCatalog(doc), /签名/);
 });
 
 test('release search verifies the portal allowlist, tokenizer, model, index and WASM bytes', async () => {
@@ -96,9 +81,9 @@ test('runtime inspection detects stale lazy chunks, desktop source and app versi
     await mkdir(path.join(root, 'build', 'icons'), { recursive: true });
     await writeFile(path.join(root, 'build', 'icons', '128x128.png'), 'icon');
     await writeFile(path.join(stage, 'tray-icon.png'), 'icon');
-    const catalog = JSON.stringify({ plugins: samplePlugins });
+    const catalog = await readFile(catalogFile);
     await mkdir(path.join(root, 'dist', '.vite'));
-    await writeFile(path.join(root, 'dist', '.vite', 'official-plugins.json'), catalog);
+    await writeFile(path.join(root, 'official-plugins.json'), catalog);
     await writeFile(path.join(stage, 'official-plugins.json'), catalog);
     await writeFile(path.join(root, 'server', 'todo-lists.mjs'), 'optional backend');
     await createPackage(stage, archive);
@@ -150,6 +135,8 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     const superseded = await put('release-1.10.0/' + pluginFile('superseded'), 'superseded');
     const changedPlugin = await put('release-1.10.0/' + pluginFile('edited'), 'unknown data');
     await put('release-1.10.0/official-plugins.json', JSON.stringify({ plugins: [{ id: 'mermaid', version: '1.0.0', filename: path.basename(currentPlugin), sha256: sha256('current') }] }));
+    const fixturePackage = await put('test-plugins/mermaid-1.0.0.devkit-plugin');
+    const userFile = await put('test-plugins/my-test.devkit-plugin');
     const oldPlugin = await put('release-1.7.0/ssh-node-linux-arm64-1.0.0.devkit-plugin');
     await put('release-1.10.0/DevKit_1.10.0_x64-setup.exe.build.json', 'current receipt');
     const previous = await put('linux-arm64/DevKit_1.9.0-1_arm64.deb');
@@ -172,10 +159,10 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     await readFile(old);
     const result = await cleanArtifacts(options);
     assert.deepEqual(result, preview);
-    for (const filename of [previous, oldMac, old, oldBackup, duplicate, work, testData, superseded, oldPlugin]) {
+    for (const filename of [previous, oldMac, old, oldBackup, duplicate, work, testData, superseded, oldPlugin, fixturePackage]) {
       await assert.rejects(readFile(filename), { code: 'ENOENT' });
     }
-    for (const filename of [recent, recentMac, prerelease, unrelated, unknownReleaseFile, portableData, unrecognizedVersion, currentPlugin, changedPlugin]) await readFile(filename);
+    for (const filename of [recent, recentMac, prerelease, unrelated, unknownReleaseFile, portableData, unrecognizedVersion, currentPlugin, changedPlugin, userFile]) await readFile(filename);
     assert.deepEqual((await cleanArtifacts(options)).removed, []);
 
     const linked = path.join(fixture, 'linked-project');

@@ -1,18 +1,25 @@
 import * as React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import { useEffect, useRef, useState } from 'react';
-import type { ComponentProps } from 'react';
+import type { ComponentType } from 'react';
 import * as host from './todo-plugin-api';
-import type TodoLists from './TodoLists';
-import type { TodoRecovery } from './TodoLists';
+import type { ToolId } from './tools';
+import type { TodoDocument } from './planning-share-api';
 import { openPluginManager, pluginAssetUrl, useOfficialPlugins } from './official-plugins';
 
-type Entry = { createWorkspace(react: typeof React, jsx: typeof jsxRuntime, api: typeof host): typeof TodoLists };
+type TodoRecovery = {
+  draft: { base: TodoDocument; body: string } | null;
+  settings: { current?: TodoDocument; name: string; published: boolean; reference?: string; imported?: string } | null;
+};
+type Props = { active: boolean; portal?: boolean; canEdit?: boolean; onOpenTool?: (tool: ToolId) => void;
+  recovery?: TodoRecovery; seed?: { text: string }; consumeSeed?: () => void };
+type Entry = { createWorkspace(react: typeof React, jsx: typeof jsxRuntime, api: typeof host): ComponentType<Props> };
 
-export default function TodoPluginPane(props: ComponentProps<typeof TodoLists>) {
-  const { installed, ready } = useOfficialPlugins();
+export default function TodoPluginPane(props: Props) {
+  const { installed, ready, revisions } = useOfficialPlugins();
+  const revision = revisions['project-todos'];
   const enabled = installed.has('project-todos');
-  const [Workspace, setWorkspace] = useState<typeof TodoLists>();
+  const [Workspace, setWorkspace] = useState<ComponentType<Props>>();
   const [failure, setFailure] = useState(''), [attempt, setAttempt] = useState(0);
   const [message, setMessage] = useState('');
   const recovery = useRef<TodoRecovery>({ draft: null, settings: null });
@@ -21,6 +28,7 @@ export default function TodoPluginPane(props: ComponentProps<typeof TodoLists>) 
   host.useBeforeUnload(!enabled && unsaved);
   useEffect(() => {
     if (!enabled) { setWorkspace(undefined); setFailure(''); return; }
+    setFailure(''); setWorkspace(undefined);
     let current = true;
     const css = document.createElement('link');
     css.rel = 'stylesheet';
@@ -37,7 +45,7 @@ export default function TodoPluginPane(props: ComponentProps<typeof TodoLists>) 
       })
       .catch(error => { if (current) setFailure('无法打开待办清单。' + error.message); });
     return () => { current = false; css.remove(); };
-  }, [enabled, attempt]);
+  }, [enabled, attempt, revision]);
   if (enabled && Workspace) return <Workspace {...props} recovery={payload} />;
   if (failure && enabled) return <p role="alert">{failure} <button type="button" className="secondary-button" onClick={() => { setFailure(''); setAttempt(value => value + 1); }}>重试</button></p>;
   if (!ready || enabled) return <host.Skeleton kind="list" label="正在打开待办清单…" />;

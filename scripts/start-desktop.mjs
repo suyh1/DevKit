@@ -3,9 +3,8 @@ import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { root, prepareDesktop } from './desktop-files.mjs';
 import { runDesktop } from './desktop-process.mjs';
-import { pluginOutput } from './official-plugins.mjs';
 
-const environment = { ...process.env, DEVKIT_DEV_ROOT: root, DEVKIT_DEV_PLUGIN_DIR: pluginOutput };
+const environment = { ...process.env, DEVKIT_DEV_ROOT: root };
 delete environment.ELECTRON_RUN_AS_NODE;
 const preview = process.argv.includes('--preview');
 

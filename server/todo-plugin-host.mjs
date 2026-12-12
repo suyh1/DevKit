@@ -4,7 +4,7 @@ import { officialPlugins } from './official-plugins.mjs';
 export function createTodoPluginHost(directory, plugins = officialPlugins) {
   const id = 'project-todos';
   const requests = new Set();
-  let loading, closed = false;
+  let loading, loadedFile, closed = false;
   const unsubscribe = plugins.onChange(() => {
     // Uninstall/disable cannot run while requests are pinned. Re-installation
     // reopens the data from the config directory, independently of package files.
@@ -15,7 +15,12 @@ export function createTodoPluginHost(directory, plugins = officialPlugins) {
     request(...args) {
       if (closed || !plugins.has(id)) throw Object.assign(new Error('请先在插件管理中安装并启用「待办清单」。'), { status: 404 });
       const request = plugins.withPlugin(id, async () => {
-        loading ??= import(pathToFileURL(plugins.file(id, 'server/todo-lists.mjs')).href)
+        const file = plugins.file(id, 'server/todo-lists.mjs');
+        if (file !== loadedFile) {
+          loadedFile = file;
+          loading = undefined;
+        }
+        loading ??= import(pathToFileURL(file).href)
           .then(module => module.createTodoLists(directory))
           .catch(error => { loading = undefined; throw error; });
         return (await loading).request(...args);

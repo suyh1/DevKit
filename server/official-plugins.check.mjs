@@ -1,3 +1,4 @@
+import { signedCatalog, publicKey } from '../scripts/plugin-fixture.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -7,7 +8,9 @@ import test from 'node:test';
 import JSZip from 'jszip';
 import { createOfficialPluginStore } from './official-plugins.mjs';
 import { selectSshRuntime } from './ssh-workspace-deploy.mjs';
-import { sshNodeVersion } from './ssh-node-runtimes.mjs';
+import { runPluginCommand } from './plugin-commands.mjs';
+import { catalogUrl } from './plugin-catalog.mjs';
+import { runtimeInfo } from './ssh-node-runtimes.mjs';
 
 test('official packages install online and offline, survive retries and protect in-flight work across stores', async t => {
   const folder = await mkdtemp(path.join(tmpdir(), 'devkit-plugin-test-'));
@@ -17,17 +20,17 @@ test('official packages install online and offline, survive retries and protect 
   archive.file('mermaid.min.js', '/* fixture */');
   const packed = await archive.generateAsync({ type: 'nodebuffer' });
   const sha256 = createHash('sha256').update(packed).digest('hex'), filename = 'mermaid-1.0.0.devkit-plugin';
-  const url = 'https://github.com/suyh1/DevKit/releases/download/official-plugins/' + filename;
+  const url = 'https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/' + filename;
   const catalogFile = path.join(folder, 'official-plugins.json'), offline = path.join(folder, filename);
-  await writeFile(catalogFile, JSON.stringify({ plugins: [{ name: 'Mermaid', id: 'mermaid', version: '1.0.0', size: packed.length, sha256, filename, url }] }));
+  await writeFile(catalogFile, signedCatalog({ name: 'Mermaid', id: 'mermaid', version: '1.0.0', size: packed.length, sha256, filename, url }));
   await writeFile(offline, packed);
   const directory = path.join(folder, 'plugins');
   let corrupt = true;
-  const store = createOfficialPluginStore({ catalogFile, directory, fetchPackage: async target => {
+  const store = createOfficialPluginStore({ publicKey, catalogFile, directory, fetchPackage: async target => {
     assert.equal(target, url);
     return new Response(corrupt ? Buffer.alloc(packed.length) : packed);
   } });
-  const host = createOfficialPluginStore({ catalogFile, directory });
+  const host = createOfficialPluginStore({ publicKey, catalogFile, directory });
   await assert.rejects(store.install('mermaid'), /校验失败/);
   assert.equal(host.has('mermaid'), false);
   corrupt = false;
@@ -60,7 +63,62 @@ test('remote management reuses the target environment and suggests only a matchi
     options.loadRuntime = () => ({ sha256: 'test' });
     assert.equal((await selectSshRuntime(target, options)).portable, true);
     options.exists = async () => true;
-    options.version = async () => ['v' + sshNodeVersion];
+    options.version = async () => ['v' + runtimeInfo(key).version];
     assert.equal((await selectSshRuntime(target, options)).node, undefined);
   }
+});
+
+test('signed updates are independent, atomic, process-visible, compatible and verifiable offline', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'devkit-catalog-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const catalogFile = path.join(root, 'base.json'), directory = path.join(root, 'enabled');
+  async function fixture(version, apiVersion = 1) {
+    const zip = new JSZip();
+    zip.file('plugin.json', JSON.stringify({ id: 'mermaid', version }));
+    zip.file('mermaid.min.js', '/* ' + version + ' */');
+    const bytes = await zip.generateAsync({ type: 'nodebuffer' });
+    const filename = 'mermaid-' + version + '.devkit-plugin';
+    const item = { name:'Mermaid', id:'mermaid', version, apiVersion, filename, size: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex') };
+    const archive = path.join(root, filename);
+    await writeFile(archive, bytes);
+    return { item, archive, bytes, catalog: signedCatalog(item) };
+  }
+  const first = await fixture('1.0.0'), next = await fixture('1.0.1'), future = await fixture('2.0.0', 2);
+  await writeFile(catalogFile, first.catalog);
+  let remote = next.catalog, payload = next.bytes;
+  const options = { publicKey, catalogFile, directory, fetchPackage: async url => new Response(url === catalogUrl ? remote : payload) };
+  const cli = createOfficialPluginStore(options), host = createOfficialPluginStore(options);
+  await cli.importFile(first.archive);
+  const checked = JSON.parse(await runPluginCommand(cli, ['check','--json']));
+  assert.equal(checked[0].updateAvailable, true);
+  assert.equal(host.current('mermaid').version, '1.0.0');
+  remote = next.catalog.replace('1.0.1', '9.0.0');
+  await assert.rejects(cli.check(), /签名/);
+  assert.equal(host.list()[0].version, '1.0.1');
+  remote = first.catalog;
+  await assert.rejects(cli.check(), /过期/);
+  remote = next.catalog;
+  payload = Buffer.alloc(next.bytes.length);
+  await assert.rejects(runPluginCommand(cli, ['update']), /校验/);
+  assert.equal(await readFile(host.publicFile('mermaid','mermaid.min.js'),'utf8'), '/* 1.0.0 */');
+  payload = next.bytes;
+  await host.withPlugin('mermaid', () => assert.rejects(cli.install('mermaid', true), /正在处理任务/));
+  await host.change('mermaid','disable');
+  assert.match(await runPluginCommand(cli, ['update','mermaid']), /1.0.1/);
+  assert.equal(host.list()[0].status,'disabled');
+  await host.change('mermaid','enable');
+  assert.equal(host.current('mermaid').version, '1.0.1');
+  await assert.rejects(host.importFile(first.archive), /覆盖/);
+  remote = future.catalog;
+  assert.equal((await cli.check())[0].updateAvailable, false);
+  assert.equal(createOfficialPluginStore(options).current('mermaid').version, '1.0.1');
+  const offline = createOfficialPluginStore({ ...options, directory: path.join(root, 'offline') });
+  await assert.rejects(offline.importFile(next.archive), /official-plugins.json/);
+  await writeFile(path.join(root, 'official-plugins.json'), next.catalog);
+  await offline.importFile(next.archive);
+  assert.equal(offline.current('mermaid').version, '1.0.1');
+  await writeFile(path.join(root, 'official-plugins.json'), future.catalog);
+  await assert.rejects(offline.importFile(future.archive), /校验/);
+  assert.equal(offline.current('mermaid').version, '1.0.1');
 });

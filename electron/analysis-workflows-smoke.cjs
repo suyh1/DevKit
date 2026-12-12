@@ -36,6 +36,7 @@ module.exports = async function analysisWorkflows(window) {
         '.querySelectorAll("button")].find(b=>b.textContent.includes("示例")).click()',
     );
     await require('./mermaid-plugin-smoke.cjs')(window);
+    await wait('Mermaid 工具就绪', find('.run-button') + ' && !' + find('.run-button') + '.disabled');
     await js(find('.run-button') + '.click()');
     await wait('Mermaid 已绘制', find('img[alt="Mermaid 图"]') + '?.naturalWidth > 0');
     for (const [source, valid] of [

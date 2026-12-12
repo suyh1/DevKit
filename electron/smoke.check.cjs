@@ -45,14 +45,13 @@ app.on('browser-window-created', (_event, window) => {
         throw new Error(`UI condition not met: ${expression}`);
       };
       await waitFor('[...document.querySelectorAll("button")].some(button => button.getAttribute("aria-label") === "新建JSON 格式化任务")');
-      const usesTodos = ['DESIGN', 'SHARING_SETTINGS', 'SHARED_FLOWS', 'ARCHIVE', 'WORKSPACE_PAGES', 'NAVIGATION', 'SEARCH', 'WORKBENCH'];
+      const usesTodos = ['TODO_PLUGIN', 'DESIGN', 'SHARING_SETTINGS', 'SHARED_FLOWS', 'ARCHIVE', 'WORKSPACE_PAGES', 'NAVIGATION', 'SEARCH', 'WORKBENCH'];
       if (!focusedRun || usesTodos.some(scope => process.env['DEVKIT_TEST_' + scope + '_ONLY'] === '1')) {
         const catalog = JSON.parse(await fs.readFile(path.join(staging, 'official-plugins.json'), 'utf8'));
-        const version = JSON.parse(await fs.readFile(path.join(staging, 'package.json'), 'utf8')).version;
         const archive = catalog.plugins.find(item => item.id === 'project-todos').filename;
         const selectFile = dialog.showOpenDialog;
         try {
-          dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path.join(__dirname, '..', 'artifacts', 'release-' + version, archive)] });
+          dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path.join(__dirname, '..', 'artifacts', 'test-plugins', archive)] });
           assert.equal(await window.webContents.executeJavaScript('window.devkitPlugins.request("import")'), 'project-todos');
         } finally { dialog.showOpenDialog = selectFile; }
       }
@@ -105,6 +104,10 @@ app.on('browser-window-created', (_event, window) => {
       }
       if (process.env.DEVKIT_TEST_COLLAB_ONLY === '1') {
         await require('./collaboration-smoke.cjs')(window, output);
+        clearTimeout(timeout); app.exit(0); return;
+      }
+      if (process.env.DEVKIT_TEST_TODO_PLUGIN_ONLY === '1') {
+        await require('./sharing-settings-smoke.cjs')(window, output);
         clearTimeout(timeout); app.exit(0); return;
       }
       if (process.env.DEVKIT_TEST_SHARING_SETTINGS_ONLY === '1') {

@@ -196,6 +196,14 @@ export async function cleanArtifacts({ directory = root, includeWork = false, de
   }
 
   if (includeWork) {
+    const fixtures = entries.find(item => item.isDirectory() && item.name === 'test-plugins');
+    if (fixtures) {
+      const folder = path.join(base, fixtures.name);
+      await inside(folder);
+      for (const file of await readdir(folder, { withFileTypes:true })) {
+        if (file.isFile() && officialPluginPattern.test(file.name)) await remove(path.join(folder, file.name));
+      }
+    }
     for (const entry of entries) {
       const generated = workDirectories.has(entry.name) || /^(desktop-package|project-server-check|nsis-configs)-[\da-zA-Z]{6}$/.test(entry.name);
       if ((entry.isDirectory() && generated) || (entry.isFile() && entry.name === 'configs-installer-verification.json')) {

@@ -13,9 +13,7 @@ subprocess.run([os.environ.get('DEVKIT_NODE', 'node'), str(root / 'scripts/updat
 metadata = json.loads((root / 'package.json').read_text(encoding='utf-8'))
 version = metadata['version']
 manifest = json.loads((root / 'dist/.vite/manifest.json').read_text(encoding='utf-8'))
-catalog = root / 'dist/.vite/official-plugins.json'
-if not catalog.is_file():
-    subprocess.run([os.environ.get('DEVKIT_NODE', 'node'), str(root / 'scripts/official-plugins.mjs'), '--ensure'], cwd=root, check=True)
+catalog = root / 'official-plugins.json'
 entries, assets = {}, {'portal.html', 'transfer.html'}
 
 

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const artifactNames = ['frontend', 'windows-x64', 'linux-x64', 'linux-arm64', 'macos-arm64', 'project-center-node24', 'official-plugins'];
+const artifactNames = ['frontend', 'windows-x64', 'linux-x64', 'linux-arm64', 'macos-arm64', 'project-center-node24'];
 
 export function preparedArtifactIds(artifacts, runId, sha) {
   const ids = [];

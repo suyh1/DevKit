@@ -11,8 +11,7 @@ async function desktopPlugin(action, value = 'project-todos') {
   if (action === 'import') {
     const catalog = JSON.parse(await fs.readFile(path.join(staging, 'official-plugins.json'), 'utf8'));
     const { filename } = catalog.plugins.find(plugin => plugin.id === 'project-todos');
-    const { version } = JSON.parse(await fs.readFile(path.join(staging, 'package.json'), 'utf8'));
-    value = path.join(__dirname, '..', 'artifacts', 'release-' + version, filename);
+    value = path.join(__dirname, '..', 'artifacts', 'test-plugins', filename);
   }
   await promisify(execFile)(process.execPath, [path.join(staging, 'server', 'desktop-plugin-cli.mjs'), 'plugin', action, value], {
     cwd: app.getPath('userData'), windowsHide: true,

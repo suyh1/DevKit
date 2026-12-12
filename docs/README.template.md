@@ -275,12 +275,16 @@ Windows 安装程序会注册命令，Linux 在安装 deb 时注册。macOS 请�
 | 操作 | 桌面端命令 |
 | --- | --- |
 | 查看插件 ID、版本和状态 | `devkit plugin list`，脚本可用 `devkit plugin list --json` |
+| 检查兼容更新 | `devkit plugin check`，脚本可用 `--json` |
+| 更新单个或全部已安装插件 | `devkit plugin update mermaid` 或 `devkit plugin update` |
 | 在线安装并启用 | `devkit plugin install mermaid` |
 | 导入离线包并启用 | `devkit plugin import "./mermaid-1.0.0.devkit-plugin"`，请替换为实际下载的文件名 |
 | 停用或重新启用 | `devkit plugin disable mermaid`、`devkit plugin enable mermaid` |
 | 移除插件并保留工作数据 | `devkit plugin uninstall mermaid` |
 
-每个插件从 `1.0.0` 独立计版。更新会追加到同一个[官方插件预发布页](https://github.com/suyh1/DevKit/releases/tag/official-plugins)，旧版本保留。离线下载请以“安装命令与离线包”或 `devkit plugin list --json` 中的文件名为准。仅平台专用包带目标平台，例如 `ssh-node-linux-arm64-1.0.0.devkit-plugin` 适用于 Linux ARM64 目标机。导入时 DevKit 会校验 SHA-256。
+每个插件从 `1.0.0` 独立计版。更新会追加到同一个[官方插件预发布页](https://github.com/suyh1/DevKit-Plugins/releases/tag/official-plugins)，旧版本保留。离线下载请以“安装命令与离线包”或 `devkit plugin list --json` 中的文件名为准。仅平台专用包带目标平台，例如 `ssh-node-linux-arm64-1.0.0.devkit-plugin` 适用于 Linux ARM64 目标机。离线更新时，请把同一发布页的 `official-plugins.json` 与插件包放在同一目录。
+
+在 **偏好设置 → 官方插件** 选择“检查更新”，确认版本后点击对应的“更新插件”。DevKit 校验清单签名和插件 SHA-256，只加载兼容版本。检查更新不会替换已安装的插件。更新保留启停状态，下载或校验失败时仍可使用原版。
 
 安装包自带命令运行环境。桌面托管共享网页时，在提供服务的桌面上安装插件，并通过共享设置单独授予访客访问权限。独立服务 ZIP 使用 `node server/start.mjs --plugins list` 等对应命令，须在服务包目录使用服务账户及其数据路径执行，可在服务运行期间操作。详见[共享主机插件管理](docs/workspace-sharing.md#官方插件管理)。
 
@@ -345,9 +349,9 @@ Windows 安装程序会注册命令，Linux 在安装 deb 时注册。macOS 请�
 
 正式发行目标为 **5 分钟以内**，从版本标签触发 Actions 开始计时，直到 GitHub Release 的安装包可下载。排查耗时时可在 Actions 查看各阶段记录。
 
-普通提交和拉取请求运行无窗口检查和前端构建。推送 main 还会在校验通过后更新独立的官方插件下载页。推送版本标签后，工作流额外构建并校验 Windows x64、Linux amd64、Linux ARM64、macOS Apple Silicon (ARM64) 安装包及 Node.js 24 独立服务 ZIP，全部通过后自动发布。安装包和 SHA-256 校验清单可在 [GitHub Releases](https://github.com/suyh1/DevKit/releases) 下载。
+普通提交和拉取请求运行无窗口检查和前端构建。官方插件由 [DevKit-Plugins](https://github.com/suyh1/DevKit-Plugins) 独立构建和发布。推送版本标签后，工作流额外构建并校验 Windows x64、Linux amd64、Linux ARM64、macOS Apple Silicon (ARM64) 安装包及 Node.js 24 独立服务 ZIP，全部通过后自动发布。安装包和 SHA-256 校验清单可在 [GitHub Releases](https://github.com/suyh1/DevKit/releases) 下载。
 
-发行时，无窗口检查与前端构建并行，各平台复用同一份前端产物。Linux 安装包用 GNU tar 保存长路径并使用快速 gzip 压缩，Windows 安装包使用 NSIS 的 ZIP 压缩，macOS 安装包使用系统 `hdiutil` 生成快速压缩的未签名 `.dmg`（附 ad-hoc 签名以支持 Apple Silicon），官方插件由单独的构建步骤生成并校验。下载文件可能因快速压缩而略大。
+发行时，无窗口检查与前端构建并行，各平台复用同一份前端产物。Linux 安装包用 GNU tar 保存长路径并使用快速 gzip 压缩，Windows 安装包使用 NSIS 的 ZIP 压缩，macOS 安装包使用系统 `hdiutil` 生成快速压缩的未签名 `.dmg`（附 ad-hoc 签名以支持 Apple Silicon）。下载文件可能因快速压缩而略大。
 
 手动运行工作流可生成供验证的构建产物。需要回归桌面窗口或平台相关功能时，可勾选 `full_regression`；常规构建和正式发行默认关闭此选项。完整回归会在四个桌面目标生成 28 个共享栏目的宽屏与窄屏截图，并以 `workspace-layouts-<平台>` 保存 7 天。本地验证同一布局可运行 `npm run build` 和 `node scripts/smoke-desktop.mjs --workspace-pages-only`。本地验证待办和共享可用 `npm run test:electron -- --sharing-settings-only`。
 
@@ -355,7 +359,7 @@ Apple Silicon runner 排队时，可手动勾选 `macos_packaging_on_intel` 使�
 
 ### 开发与构建命令
 
-构建机使用 Node.js 24 和 `tar`，Linux / macOS 构建机还需 `unzip`。制作 `.deb` 或独立服务 ZIP 需 Python 3.10+；制作 macOS `.dmg` 需在 macOS 主机运行（使用系统自带 `codesign` 与 `hdiutil`）。桌面基础包包含 Electron 和当前官方插件目录。运行 `npm run bundle:plugins` 单独生成五个离线插件文件，输出到 `artifacts/release-{{VERSION}}/`。其中便携 Node.js 由构建机获取并校验。可提供本地官方 Node.js 发布归档，通过 `DEVKIT_SSH_NODE_DIST_DIR` 指定所在目录。
+构建机使用 Node.js 24 和 `tar`，Linux / macOS 构建机还需 `unzip`。制作 `.deb` 或独立服务 ZIP 需 Python 3.10+；制作 macOS `.dmg` 需在 macOS 主机运行（使用系统自带 `codesign` 与 `hdiutil`）。桌面基础包包含 Electron 和签名的离线清单。构建主程序无需获取插件源码或下载插件包。开发或构建插件请参阅[插件开发手册](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/development.zh-CN.md)。
 
 ```sh
 npm ci

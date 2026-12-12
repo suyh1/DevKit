@@ -21,7 +21,7 @@ import { fileShareRequest, publishedShares, todoRequest } from './planning-share
 import type { FileShareState } from './planning-share-api';
 import { gitRequest, type Repository } from './git-api';
 import { developmentDocsRequest, knowledgeRequest, type KnowledgePage } from './knowledge-api';
-import { parseTodo } from '../shared/todo-text.mjs';
+import { pluginAssetUrl } from './official-plugins';
 import { parseWorkspaceLink, type WorkspaceLink } from './workspace-link-format';
 
 export type WorkspacePage = typeof workspaceModules[number]['id'];
@@ -89,6 +89,10 @@ export function workspaceSearch(pages: WorkspacePage[], add: (results: Workspace
       add(pages.map(item => perModule('knowledge', item.id, item.title, [item.project, item.folder].filter(Boolean).join(' · '))));
     },
     'project-todos': async () => {
+      const url = pluginAssetUrl('project-todos', 'todo-text.js');
+      const { parseTodo } = await import(/* @vite-ignore */ url) as {
+        parseTodo(source: string): { tasks: { text: string; status: string; archived: boolean; line: number }[] };
+      };
       const state = await todoRequest(!window.devkitProjectTodos, 'get');
       add(state.documents.flatMap(sheet => [
         perModule('project-todos', sheet.id, sheet.name, '待办清单'),

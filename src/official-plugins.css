@@ -12,7 +12,7 @@
 .official-plugin-list section { display: flex; align-items: center; justify-content: space-between; gap: 15px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; padding: 12px; }
 .official-plugin-list section[data-selected=true] { border-color: var(--accent); }
 .official-plugin-list section p { margin: 3px 0; font-size: 13px; }
-.official-plugin-actions { flex-shrink: 0; }
+.official-plugin-actions { flex-shrink: 0; flex-wrap: wrap; }
 .official-plugin-list section>div:first-child { min-width: 0; }
 .official-plugin-list details { font-size: 12px; color: var(--muted); margin-top: 4px; }
 .official-plugin-list>.official-plugin-command { margin: 0 0 10px; padding: 4px 0; }

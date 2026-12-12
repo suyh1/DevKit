@@ -179,9 +179,9 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
         if (url.pathname === '/api/official-plugins' || url.pathname.startsWith('/official-plugins/assets/')) {
           if (!authorized) return json(401, { error: '请先登录共享工作台。' });
           if (request.method !== 'GET') return json(405, { error: '共享访客只能查看已开放的插件。' });
-          const visible = services['project-todos'].enabled && officialPlugins?.has('project-todos');
-          if (url.pathname === '/api/official-plugins') return json(200, { installed: visible ? ['project-todos'] : [] });
-          const asset = /^\/official-plugins\/assets\/project-todos\/(ui\.js|ui\.css)$/.exec(url.pathname);
+          const visible = services['project-todos'].enabled && officialPlugins?.current('project-todos');
+          if (url.pathname === '/api/official-plugins') return json(200, { installed: visible ? ['project-todos'] : [], revisions: visible ? { 'project-todos': visible.sha256 } : {} });
+          const asset = /^\/official-plugins\/assets\/project-todos\/(ui\.js|ui\.css|todo-text\.js)$/.exec(url.pathname);
           if (!asset || !visible) return json(404, { error: '插件未开放。' });
           const file = officialPlugins.publicFile('project-todos', asset[1]);
           return await serveAsset(path.dirname(file), path.basename(file), request, response);

@@ -69,14 +69,18 @@ Windows and Debian installers register the command during installation. On macOS
 | Action | Desktop command |
 | --- | --- |
 | List IDs, versions and status | `devkit plugin list` or `devkit plugin list --json` for scripts |
+| Check for compatible updates | `devkit plugin check` or `devkit plugin check --json` |
+| Update one or all installed plugins | `devkit plugin update mermaid` or `devkit plugin update` |
 | Install online and enable | `devkit plugin install mermaid` |
 | Import and enable an offline package | `devkit plugin import "./mermaid-1.0.0.devkit-plugin"` with the actual downloaded filename |
 | Disable or enable an installed plugin | `devkit plugin disable mermaid`, `devkit plugin enable mermaid` |
 | Remove a plugin and keep its work data | `devkit plugin uninstall mermaid` |
 
-Each plugin starts at `1.0.0` and has its own version. Updates appear alongside previous versions in the same [official plugin prerelease](https://github.com/suyh1/DevKit/releases/tag/official-plugins). For offline installation, match the filename shown in the plugin manager or by `devkit plugin list --json`. Only platform-specific packages include a target, such as `ssh-node-linux-arm64-1.0.0.devkit-plugin` for Linux ARM64 hosts. DevKit checks the SHA-256 digest on import.
+Each plugin starts at `1.0.0` and has its own version. Updates appear alongside previous versions in the same [official plugin prerelease](https://github.com/suyh1/DevKit-Plugins/releases/tag/official-plugins). For offline installation, match the filename shown in the plugin manager or by `devkit plugin list --json`. Only platform-specific packages include a target, such as `ssh-node-linux-arm64-1.0.0.devkit-plugin` for Linux ARM64 hosts. For offline upgrades place the signed `official-plugins.json` from the same release beside the package.
 
-The desktop app includes the command runtime. To build offline packages from source, run `npm run bundle:plugins` and open `artifacts/release-{{VERSION}}/`. When the desktop serves visitors, install plugins on that desktop and grant visitor access separately. The standalone server ZIP uses `node server/start.mjs --plugins list` and the same actions. Run it from the server directory with the service account and data path, including while the server is running.
+Use **检查更新** in the plugin manager, then choose **更新插件** on the relevant row. DevKit verifies catalog signatures, package hashes and compatibility. Checking leaves installed plugins unchanged. Updates preserve enabled or disabled status. Failed downloads or verification leave the current version available.
+
+The desktop app includes the command runtime. Plugin builds and releases run in [DevKit-Plugins](https://github.com/suyh1/DevKit-Plugins). The main build uses a bundled signed catalog and requires no plugin downloads. See the [developer guide](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/development.md). When the desktop serves visitors, install plugins on that desktop and grant visitor access separately. The standalone server ZIP uses `node server/start.mjs --plugins list` and the same actions. Run it from the server directory with the service account and data path, including while the server is running.
 
 ## Develop from source
 

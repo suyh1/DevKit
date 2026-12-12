@@ -138,7 +138,8 @@ test('desktop documentation ships the DevKit license alongside the Electron lice
 }));
 
 async function copyPackagingScripts(directory) {
-  for (const name of ['clean-artifacts.mjs', 'desktop-files.mjs', 'release-integrity.mjs', 'plugin-versions.mjs', 'update-readme.mjs', 'package-desktop.mjs', 'package-all.mjs', 'package-project-server.mjs', 'package-project-server.py', 'server-runtime.json']) {
+  await mkdir(path.join(directory, 'server'), { recursive: true });
+  for (const name of ['clean-artifacts.mjs', 'desktop-files.mjs', 'release-integrity.mjs', '../server/plugin-catalog.mjs', 'update-readme.mjs', 'package-desktop.mjs', 'package-all.mjs', 'package-project-server.mjs', 'package-project-server.py', 'server-runtime.json']) {
     await cp(path.join(root, 'scripts', name), path.join(directory, 'scripts', name));
   }
 }
@@ -192,7 +193,7 @@ test('Node wrapper and direct Python server packager ship the freshly generated 
       'transfer.html': { file: 'transfer.js' }, 'search-worker': { file: 'task-search/worker.js' },
     }));
     await writeFile(path.join(directory, 'docs/project-center.md'), '# Fixture guide');
-    await writeFile(path.join(directory, 'dist/.vite/official-plugins.json'), JSON.stringify({ plugins: [] }));
+    await writeFile(path.join(directory, 'official-plugins.json'), JSON.stringify({ plugins: [] }));
     for (const [command, args] of [
       [process.execPath, ['scripts/package-project-server.mjs']],
       [python, ['scripts/package-project-server.py']],

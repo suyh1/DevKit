@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { root } from "./desktop-files.mjs";
 import { sha256, verifyReleaseReadmes, verifyReleaseSearch } from "./release-integrity.mjs";
 import { randomBytes } from 'node:crypto';
-import { builtPluginCatalog } from './official-plugins.mjs';
+const builtPluginCatalog = path.join(root, 'official-plugins.json');
 const manifest = JSON.parse(
   await readFile(path.join(root, "package.json"), "utf8"),
 );
@@ -159,16 +159,20 @@ try {
   const asset = '/official-plugins/assets/project-todos/ui.js';
   assert.equal((await host.authenticated(asset)).status, 404);
   assert.equal((await host.authenticated('/api/project-todos/get', 'POST')).status, 404);
-  configureTodo('import', path.join(release, plugin.filename));
-  assert.equal((await fetch(host.base + asset)).status, 401);
-  assert.equal((await host.authenticated(asset)).status, 200);
-  assert.equal((await host.authenticated('/official-plugins/assets/project-todos/server/todo-lists.mjs')).status, 404);
-  assert.equal((await host.authenticated('/api/official-plugins', 'POST')).status, 405);
-  const todo = await host.workspace('project-todos', 'create', { name: '独立服务清单', body: '☐ 保存安装前后的数据' });
-  configureTodo('uninstall', 'project-todos');
-  assert.equal((await host.authenticated('/api/project-todos/get', 'POST')).status, 404);
-  configureTodo('import', path.join(release, plugin.filename));
-  assert.equal((await host.workspace('project-todos', 'get')).documents[0].id, todo.selectedId);
+  if (process.argv.includes('--with-plugins')) {
+    const { testPackage } = await import('./test-plugins.mjs');
+    const archive = await testPackage(plugin.id);
+    configureTodo('import', archive);
+    assert.equal((await fetch(host.base + asset)).status, 401);
+    assert.equal((await host.authenticated(asset)).status, 200);
+    assert.equal((await host.authenticated('/official-plugins/assets/project-todos/server/todo-lists.mjs')).status, 404);
+    assert.equal((await host.authenticated('/api/official-plugins', 'POST')).status, 405);
+    const todo = await host.workspace('project-todos', 'create', { name: '独立服务清单', body: '☐ 保存安装前后的数据' });
+    configureTodo('uninstall', 'project-todos');
+    assert.equal((await host.authenticated('/api/project-todos/get', 'POST')).status, 404);
+    configureTodo('import', archive);
+    assert.equal((await host.workspace('project-todos', 'get')).documents[0].id, todo.selectedId);
+  }
   let state = await host.request("state");
   state.profiles[0].projects.push({
     id: "portable",

@@ -7,7 +7,7 @@
 <p align="center"><a href="README.md" lang="en">English</a> · <strong>简体中文</strong></p>
 <p align="center"><kbd>Windows x64</kbd> <kbd>Linux amd64 / ARM64</kbd> <kbd>macOS Apple Silicon</kbd></p>
 <p align="center"><a href="https://github.com/suyh1/DevKit/releases/latest"><img src="docs/assets/download-zh-CN.svg" alt="下载 DevKit" width="214" height="48"></a></p>
-<p align="center"><a href="https://github.com/suyh1/DevKit/releases">v3.4.0 · 发布说明</a></p>
+<p align="center"><a href="https://github.com/suyh1/DevKit/releases">v3.5.0 · 发布说明</a></p>
 
 作者 **suyh1** · 联系方式 [suyhem@163.com](mailto:suyhem@163.com) · [PolyForm-Noncommercial-1.0.0 许可证](LICENSE)
 
@@ -15,11 +15,11 @@
 
 DevKit 是中文界面的本地开发工作台，提供 **7 类、114 个离线工具**，以及可通过局域网共享的项目中心、Nginx 配置与实例管理、接口设计、文档与调试一体化工作台。桌面端基于 Electron + React + TypeScript，Windows、Linux amd64、Linux ARM64 与 macOS Apple Silicon (ARM64) 共用内置 Chromium，无需目标电脑另装 Node.js、Python、Java、WebView2 或 WebKitGTK。运行 Nginx 实例需单独安装对应系统和架构的 nginx。
 
-当前版本：**v3.4.0**。工具输入和结果默认只保存在内存中；偏好、收藏、主动保存的 API 项目、HTTP 请求集合、服务管理和项目中心配置按各自规则保存。局域网共享和远程主机连接、手动入口检测、启用的定时监控及显式发送的 HTTP 调试请求会使用网络，无遥测和远程字体。运行 JAR、npm 项目或解释器脚本时，请在目标主机安装对应的运行时。
+当前版本：**v3.5.0**。工具输入和结果默认只保存在内存中；偏好、收藏、主动保存的 API 项目、HTTP 请求集合、服务管理和项目中心配置按各自规则保存。局域网共享和远程主机连接、手动入口检测、启用的定时监控及显式发送的 HTTP 调试请求会使用网络，无遥测和远程字体。运行 JAR、npm 项目或解释器脚本时，请在目标主机安装对应的运行时。
 
 ## 开始使用
 
-1. 根据系统选择安装包：Windows 使用 `DevKit_3.4.0_x64-setup.exe`；Linux amd64 / ARM64 使用对应架构的 `.deb`；macOS Apple Silicon (M 系列芯片) 使用 `DevKit_3.4.0_arm64.dmg`。发行合集目录为 `artifacts/release-3.4.0/`。
+1. 根据系统选择安装包：Windows 使用 `DevKit_3.5.0_x64-setup.exe`；Linux amd64 / ARM64 使用对应架构的 `.deb`；macOS Apple Silicon (M 系列芯片) 使用 `DevKit_3.5.0_arm64.dmg`。发行合集目录为 `artifacts/release-3.5.0/`。
 2. 在总览输入短句，停顿后即可选择匹配动作。例如「9020端口是谁在用」会打开端口占用排查并按 9020 筛选，「我想要 JSON，手头是 TSV」会打开 CSV 转 JSON 并选中制表符。也可以粘贴内容、点「识别内容」处理长文本，或拖入截图、Excel、证书和 ZIP/JAR 文件。粘贴 HTTP 地址后，可将它带入快速请求。按 `Ctrl/Cmd + K` 打开全局搜索。
 3. 需要管理开发、测试、生产入口时，打开侧栏的“项目中心”，添加项目与配置档案；其他电脑需要访问时，使用顶部工具栏的“局域网共享”统一开放模块和设置权限。
 4. 管理其他电脑时，在“共享栏目 → 远程主机与终端”保存 DevKit 共享或 SSH 连接，并勾选所需栏目。回到服务管理或 Nginx 配置，添加实例时选择本机或已保存的目标主机。浏览远程文件时可直接打开绝对目录，也可逐级浏览。在“局域网共享”开放“远程主机与终端”后，获准的访客可查看同一份主机清单，并按监控和日志权限查看对应主机的记录。
@@ -434,7 +434,7 @@ HTTPS 入口显示证书到期时间，可在 Webhook 设置中启用剩余 30 �
 
 ### 独立服务部署
 
-适合常驻主机：解压 `DevKit_ProjectCenter_3.4.0_node24.zip`，**服务端准备 Node.js 24+**，无需 `npm install`；浏览器客户端无需安装运行时。首次启动需提供口令。
+适合常驻主机：解压 `DevKit_ProjectCenter_3.5.0_node24.zip`，**服务端准备 Node.js 24+**，无需 `npm install`；浏览器客户端无需安装运行时。首次启动需提供口令。
 
 Windows PowerShell：
 
@@ -465,12 +465,16 @@ Windows 安装程序会注册命令，Linux 在安装 deb 时注册。macOS 请�
 | 操作 | 桌面端命令 |
 | --- | --- |
 | 查看插件 ID、版本和状态 | `devkit plugin list`，脚本可用 `devkit plugin list --json` |
+| 检查兼容更新 | `devkit plugin check`，脚本可用 `--json` |
+| 更新单个或全部已安装插件 | `devkit plugin update mermaid` 或 `devkit plugin update` |
 | 在线安装并启用 | `devkit plugin install mermaid` |
 | 导入离线包并启用 | `devkit plugin import "./mermaid-1.0.0.devkit-plugin"`，请替换为实际下载的文件名 |
 | 停用或重新启用 | `devkit plugin disable mermaid`、`devkit plugin enable mermaid` |
 | 移除插件并保留工作数据 | `devkit plugin uninstall mermaid` |
 
-每个插件从 `1.0.0` 独立计版。更新会追加到同一个[官方插件预发布页](https://github.com/suyh1/DevKit/releases/tag/official-plugins)，旧版本保留。离线下载请以“安装命令与离线包”或 `devkit plugin list --json` 中的文件名为准。仅平台专用包带目标平台，例如 `ssh-node-linux-arm64-1.0.0.devkit-plugin` 适用于 Linux ARM64 目标机。导入时 DevKit 会校验 SHA-256。
+每个插件从 `1.0.0` 独立计版。更新会追加到同一个[官方插件预发布页](https://github.com/suyh1/DevKit-Plugins/releases/tag/official-plugins)，旧版本保留。离线下载请以“安装命令与离线包”或 `devkit plugin list --json` 中的文件名为准。仅平台专用包带目标平台，例如 `ssh-node-linux-arm64-1.0.0.devkit-plugin` 适用于 Linux ARM64 目标机。离线更新时，请把同一发布页的 `official-plugins.json` 与插件包放在同一目录。
+
+在 **偏好设置 → 官方插件** 选择“检查更新”，确认版本后点击对应的“更新插件”。DevKit 校验清单签名和插件 SHA-256，只加载兼容版本。检查更新不会替换已安装的插件。更新保留启停状态，下载或校验失败时仍可使用原版。
 
 安装包自带命令运行环境。桌面托管共享网页时，在提供服务的桌面上安装插件，并通过共享设置单独授予访客访问权限。独立服务 ZIP 使用 `node server/start.mjs --plugins list` 等对应命令，须在服务包目录使用服务账户及其数据路径执行，可在服务运行期间操作。详见[共享主机插件管理](docs/workspace-sharing.md#官方插件管理)。
 
@@ -535,9 +539,9 @@ Windows 安装程序会注册命令，Linux 在安装 deb 时注册。macOS 请�
 
 正式发行目标为 **5 分钟以内**，从版本标签触发 Actions 开始计时，直到 GitHub Release 的安装包可下载。排查耗时时可在 Actions 查看各阶段记录。
 
-普通提交和拉取请求运行无窗口检查和前端构建。推送 main 还会在校验通过后更新独立的官方插件下载页。推送版本标签后，工作流额外构建并校验 Windows x64、Linux amd64、Linux ARM64、macOS Apple Silicon (ARM64) 安装包及 Node.js 24 独立服务 ZIP，全部通过后自动发布。安装包和 SHA-256 校验清单可在 [GitHub Releases](https://github.com/suyh1/DevKit/releases) 下载。
+普通提交和拉取请求运行无窗口检查和前端构建。官方插件由 [DevKit-Plugins](https://github.com/suyh1/DevKit-Plugins) 独立构建和发布。推送版本标签后，工作流额外构建并校验 Windows x64、Linux amd64、Linux ARM64、macOS Apple Silicon (ARM64) 安装包及 Node.js 24 独立服务 ZIP，全部通过后自动发布。安装包和 SHA-256 校验清单可在 [GitHub Releases](https://github.com/suyh1/DevKit/releases) 下载。
 
-发行时，无窗口检查与前端构建并行，各平台复用同一份前端产物。Linux 安装包用 GNU tar 保存长路径并使用快速 gzip 压缩，Windows 安装包使用 NSIS 的 ZIP 压缩，macOS 安装包使用系统 `hdiutil` 生成快速压缩的未签名 `.dmg`（附 ad-hoc 签名以支持 Apple Silicon），官方插件由单独的构建步骤生成并校验。下载文件可能因快速压缩而略大。
+发行时，无窗口检查与前端构建并行，各平台复用同一份前端产物。Linux 安装包用 GNU tar 保存长路径并使用快速 gzip 压缩，Windows 安装包使用 NSIS 的 ZIP 压缩，macOS 安装包使用系统 `hdiutil` 生成快速压缩的未签名 `.dmg`（附 ad-hoc 签名以支持 Apple Silicon）。下载文件可能因快速压缩而略大。
 
 手动运行工作流可生成供验证的构建产物。需要回归桌面窗口或平台相关功能时，可勾选 `full_regression`；常规构建和正式发行默认关闭此选项。完整回归会在四个桌面目标生成 28 个共享栏目的宽屏与窄屏截图，并以 `workspace-layouts-<平台>` 保存 7 天。本地验证同一布局可运行 `npm run build` 和 `node scripts/smoke-desktop.mjs --workspace-pages-only`。本地验证待办和共享可用 `npm run test:electron -- --sharing-settings-only`。
 
@@ -545,7 +549,7 @@ Apple Silicon runner 排队时，可手动勾选 `macos_packaging_on_intel` 使�
 
 ### 开发与构建命令
 
-构建机使用 Node.js 24 和 `tar`，Linux / macOS 构建机还需 `unzip`。制作 `.deb` 或独立服务 ZIP 需 Python 3.10+；制作 macOS `.dmg` 需在 macOS 主机运行（使用系统自带 `codesign` 与 `hdiutil`）。桌面基础包包含 Electron 和当前官方插件目录。运行 `npm run bundle:plugins` 单独生成五个离线插件文件，输出到 `artifacts/release-3.4.0/`。其中便携 Node.js 由构建机获取并校验。可提供本地官方 Node.js 发布归档，通过 `DEVKIT_SSH_NODE_DIST_DIR` 指定所在目录。
+构建机使用 Node.js 24 和 `tar`，Linux / macOS 构建机还需 `unzip`。制作 `.deb` 或独立服务 ZIP 需 Python 3.10+；制作 macOS `.dmg` 需在 macOS 主机运行（使用系统自带 `codesign` 与 `hdiutil`）。桌面基础包包含 Electron 和签名的离线清单。构建主程序无需获取插件源码或下载插件包。开发或构建插件请参阅[插件开发手册](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/development.zh-CN.md)。
 
 ```sh
 npm ci
@@ -557,14 +561,14 @@ npm run desktop   # 构建后启动 Electron
 
 | 目标 | 命令 | 输出 |
 | --- | --- | --- |
-| Windows x64 安装包 | `npm run bundle:windows` | `artifacts/windows-x64/DevKit_3.4.0_x64-setup.exe` |
-| Linux amd64 安装包 | `npm run bundle:linux` | `artifacts/linux-x64/DevKit_3.4.0-1_amd64.deb` |
-| Linux ARM64 / 麒麟安装包 | `npm run bundle:linux:arm64` | `artifacts/linux-arm64/DevKit_3.4.0-1_arm64.deb` |
-| macOS Apple Silicon (ARM64) 安装包 | `npm run bundle:macos:arm64` | `artifacts/macos-arm64/DevKit_3.4.0_arm64.dmg` |
+| Windows x64 安装包 | `npm run bundle:windows` | `artifacts/windows-x64/DevKit_3.5.0_x64-setup.exe` |
+| Linux amd64 安装包 | `npm run bundle:linux` | `artifacts/linux-x64/DevKit_3.5.0-1_amd64.deb` |
+| Linux ARM64 / 麒麟安装包 | `npm run bundle:linux:arm64` | `artifacts/linux-arm64/DevKit_3.5.0-1_arm64.deb` |
+| macOS Apple Silicon (ARM64) 安装包 | `npm run bundle:macos:arm64` | `artifacts/macos-arm64/DevKit_3.5.0_arm64.dmg` |
 | 麒麟 ARM64（命令别名） | `npm run bundle:kylin` | `同 Linux ARM64` |
-| 当前系统解压版 | `npm run bundle:host` | `artifacts/release-3.4.0/DevKit-<platform>-<arch>/` |
-| 多平台安装包合集 | `npm run bundle:all` | `artifacts/release-3.4.0/` |
-| 独立项目中心服务 | `npm run bundle:project-server` | `artifacts/release-3.4.0/DevKit_ProjectCenter_3.4.0_node24.zip` |
+| 当前系统解压版 | `npm run bundle:host` | `artifacts/release-3.5.0/DevKit-<platform>-<arch>/` |
+| 多平台安装包合集 | `npm run bundle:all` | `artifacts/release-3.5.0/` |
+| 独立项目中心服务 | `npm run bundle:project-server` | `artifacts/release-3.5.0/DevKit_ProjectCenter_3.5.0_node24.zip` |
 
 `bundle:all` 依次制作全平台安装包并汇总 `SHA256SUMS`、`release.json` 和当前 README（跨平台正式发行由 GitHub Actions 在各自系统构建后再执行 `--collect-only` 汇总）；独立服务 ZIP 使用单独的打包命令。仅汇总已经构建的安装包可运行：
 
