@@ -1,12 +1,13 @@
+import { useActiveCatalog } from './active-catalog';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, BookOpen, Check, Copy, RotateCcw, Search } from 'lucide-react';
-import { categories, sharedGroupFor, sharedModuleGroups, workspaceModules, type SharedModuleGroupId, type WorkspaceModuleId } from './catalog';
+import { sharedGroupFor, type SharedModuleGroupId, type WorkspaceModuleId } from './catalog';
 import { workspaceModuleNav } from './ui';
 import { sharedWorkspaceGuides } from './shared-workspace-guides';
 import { Modal } from './project-components';
 import SegmentedControl from './SegmentedControl';
 import { copyText } from './motion-primitives';
-import { defaultOptions, tools, type ToolId } from './tools';
+import { defaultOptions, type ToolId } from './tools';
 import { searchToolResults } from './discovery';
 import { experienceFor } from './tool-experience';
 import { byAnalysis } from './analysis/catalog';
@@ -28,9 +29,17 @@ export interface UserGuideModalProps {
 // back and forth between a live workspace and its guide without losing their place.
 const sessionStepProgress = new Map<WorkspaceModuleId, number[]>();
 
-const moduleMap = new Map(workspaceModules.map((item) => [item.id, item]));
 
-export default function UserGuideModal({
+export default function UserGuideModal(props: UserGuideModalProps) {
+  const catalog = useActiveCatalog();
+  if (!catalog.workspaceModules.length) return <Modal title="使用说明" close={props.close} closeLabel="关闭使用说明">
+    <p>当前没有可用的共享栏目。</p>
+  </Modal>;
+  return <Guide {...props} catalog={catalog} />;
+}
+
+function Guide({
+  catalog,
   close,
   initialTab = 'shared',
   initialGroup = 'all',
@@ -40,7 +49,9 @@ export default function UserGuideModal({
   portal = false,
   onOpenWorkspace,
   onOpenTool,
-}: UserGuideModalProps) {
+}: UserGuideModalProps & { catalog: ReturnType<typeof useActiveCatalog> }) {
+  const { tools, categories, workspaceModules, sharedModuleGroups, hasTool } = catalog;
+  const moduleMap = useMemo(() => new Map(workspaceModules.map(item => [item.id, item])), [workspaceModules]);
   const availableSet = useMemo(
     () => (availableModules ? new Set<WorkspaceModuleId>(availableModules) : null),
     [availableModules],
@@ -54,13 +65,14 @@ export default function UserGuideModal({
     }
     if (availableModules?.length) return availableModules[0];
     return workspaceModules[0].id;
-  }, [initialModuleId, currentModuleId, initialGroup, availableModules]);
+  }, [initialModuleId, currentModuleId, initialGroup, availableModules, moduleMap, sharedModuleGroups, workspaceModules]);
 
   const [tab, setTab] = useState<'shared' | 'tools'>(initialTab);
   const [group, setGroup] = useState<SharedModuleGroupId | 'all'>(initialGroup);
   const [query, setQuery] = useState('');
   const [onlyAvailable, setOnlyAvailable] = useState(false);
-  const [selectedId, setSelectedId] = useState<WorkspaceModuleId>(defaultModule);
+  const [selection, setSelectedId] = useState<WorkspaceModuleId>(defaultModule);
+  const selectedId = moduleMap.has(selection) ? selection : defaultModule;
   const [mobilePane, setMobilePane] = useState<'directory' | 'detail'>(initialModuleId || currentModuleId ? 'detail' : 'directory');
   const [copiedKey, setCopiedKey] = useState('');
   const [feedback, setFeedback] = useState('');
@@ -93,7 +105,7 @@ export default function UserGuideModal({
       ].join(' ').toLowerCase();
       return haystack.includes(q);
     });
-  }, [group, query, onlyAvailable, availableSet]);
+  }, [group, query, onlyAvailable, availableSet, workspaceModules]);
 
   const groupedList = useMemo(() => {
     return sharedModuleGroups
@@ -102,7 +114,7 @@ export default function UserGuideModal({
         items: filteredModules.filter((m) => (grp.ids as readonly string[]).includes(m.id)),
       }))
       .filter((entry) => entry.items.length > 0);
-  }, [filteredModules]);
+  }, [filteredModules, sharedModuleGroups]);
 
   const selectedModule = moduleMap.get(selectedId) ?? workspaceModules[0];
   const guide = sharedWorkspaceGuides[selectedModule.id];
@@ -112,10 +124,10 @@ export default function UserGuideModal({
   const [toolQuery, setToolQuery] = useState('');
   const [toolCategory, setToolCategory] = useState('all');
   const toolMatches = useMemo(() => {
-    const matches = toolQuery.trim() ? searchToolResults(toolQuery).map(result => result.item) : tools;
+    const matches = toolQuery.trim() ? searchToolResults(toolQuery).map(result => result.item).filter(item => hasTool(item.id)) : tools;
     const category = categories.find(entry => entry.key === toolCategory);
     return category ? matches.filter(tool => category.ids.includes(tool.id)) : matches;
-  }, [toolCategory, toolQuery]);
+  }, [toolCategory, toolQuery, categories, tools, hasTool]);
 
   function selectModule(id: WorkspaceModuleId, openDetail = true) {
     setSelectedId(id);
@@ -456,7 +468,7 @@ export default function UserGuideModal({
                 </ul>
               </section>
 
-              {guide.related.length > 0 && (
+              {guide.related.some(id => moduleMap.has(id)) && (
                 <section className="user-guide-section">
                   <h4>联动栏目（点击切换说明，点箭头直达栏目）</h4>
                   <div className="user-guide-related">

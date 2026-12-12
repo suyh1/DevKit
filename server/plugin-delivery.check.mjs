@@ -20,10 +20,26 @@ test('only compatible, explicitly bound UI and driver packages can load', () => 
     for (const id of workspaceIds) {
       const item = entries.find(row => row.id === id);
       assert.ok(item, id);
-      for (const change of [{version:'1.0.0'}, {kind:'tool'}, {apiVersion:3}, {capability:'other'}, {platforms:[platform]}])
+      for (const change of [{version:'1.0.0', contributes:undefined}, {kind:'tool'}, {apiVersion:3}, {capability:'other'}, {platforms:[platform]}])
         assert.equal(supportedPluginFor({...item,...change}, platform), false);
     }
   }
+});
+
+test('every package binds only its signed extension points on its supported platforms', () => {
+  for (const item of catalog) {
+    const platform = item.kind === 'driver' ? item.platforms[0] : targets[0];
+    assert.ok(supportedPluginFor(item, platform), item.id);
+    for (const contributes of [undefined, {}, { workspaces: [] }, { features: 'invalid' }, { unknown: ['slot'] },
+      { tools: ['duplicate', 'duplicate'] }, { ...item.contributes, protocols: ['ssh'] }]) {
+      assert.equal(supportedPluginFor({ ...item, contributes }, platform), false, item.id);
+    }
+  }
+  const documents = catalog.find(p => p.id === 'documents'), excel = catalog.find(p => p.id === 'excel');
+  assert.equal(supportedPlugin({ ...documents, contributes: { workspaces: ['projects'] } }), false);
+  assert.equal(supportedPlugin({ ...documents, contributes: { workspaces: ['git'] } }), false);
+  assert.equal(supportedPlugin({ ...excel, tools: ['code-format'], contributes: { tools: ['code-format'] } }), false);
+  assert.equal(supportedPlugin({ ...excel, contributes: { ...excel.contributes, ...documents.contributes } }), false);
 });
 
 test('official tools, workspaces and local drivers install from independent signed sources', {

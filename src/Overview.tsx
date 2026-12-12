@@ -1,3 +1,4 @@
+import { useActiveCatalog } from './active-catalog';
 import { TextInput } from './TextControl';
 import { animate } from './motion-primitives';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type TouchEvent } from 'react';
@@ -8,9 +9,9 @@ import SegmentedControl from './SegmentedControl';
 import SmartOpen, { type OpenDetection } from './SmartOpen';
 import { searchToolResults } from './discovery';
 import { useTaskSuggestion } from './useTaskSuggestion';
-import { tools, type Options, type ToolId } from './tools';
-import { categories, type WorkspaceModule, type WorkspaceModuleId } from './catalog';
-import { categoryIcons, categoryMeta, categoryOrder, toolIcons, workspaceModuleNav } from './ui';
+import type { Options, ToolId } from './tools';
+import type { WorkspaceModule, WorkspaceModuleId } from './catalog';
+import { categoryIcons, categoryMeta, toolIcons, workspaceModuleNav } from './ui';
 import type { Task } from './workbench';
 import { modShortcut } from './platform-keys';
 
@@ -41,6 +42,8 @@ function canScroll(element: HTMLElement | null, delta: number) {
 }
 
 export default function Overview({ onDetect, onChoose, favorites, onFavorite, mode, homeVisit, onBrowse, recent, tasks, onResume, sharedModules = [], pinnedShared = [], onOpenWorkspace, onOpenSearch, library, onLibrary }: Props) {
+  const { tools, categories, hasTool } = useActiveCatalog();
+  const categoryOrder = categories.map(item => item.name);
   const [screen, setScreen] = useState<OverviewScreen>(homeVisit.screen);
   const [category, setCategory] = useState('全部');
   const [query, setQuery] = useState('');
@@ -48,8 +51,8 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
   const catalogOpen = screen === 'library';
   const scopeIds = mode === 'favorites' ? favorites : mode === 'recent' ? recent : null;
   const scopedTools = scopeIds ? tools.filter(tool => scopeIds.includes(tool.id)) : tools;
-  const { action: suggestion, pending, unavailable, offerSearch, retry } = useTaskSuggestion(home && !catalogOpen ? '' : query);
-  const matches = searchToolResults(query, favorites, recent, suggestion ?? null).filter(({ item }) => !scopeIds || scopeIds.includes(item.id));
+  const { action: suggestion, pending, unavailable, retry } = useTaskSuggestion(home && !catalogOpen ? '' : query);
+  const matches = searchToolResults(query, favorites, recent, suggestion ?? null).filter(({ item }) => hasTool(item.id) && (!scopeIds || scopeIds.includes(item.id)));
   const visible = category === '全部' ? matches : matches.filter(({ item }) => item.category === category);
   const sharedAction = home && (category === '全部' || !visible.length) && suggestion?.kind === 'workspace' &&
     sharedModules.some(module => module.id === suggestion.id) ? suggestion : undefined;
@@ -235,7 +238,6 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
       </div> : !visible.length && !sharedAction && <div className="library-empty">
         <SearchX size={32} aria-hidden="true" />
         <h3 role="status">{pending ? '正在本地匹配操作…' : matches.length ? '当前分类没有匹配的工具' : '没有找到匹配的工具'}</h3>
-        {offerSearch && <button type="button" onClick={offerSearch}>用「离线智能搜索」增强语句匹配</button>}
         {unavailable && <button type="button" onClick={retry}>重试本地语义匹配</button>}
         {matches.length > 0
           ? <button type="button" onClick={() => { setCategory('全部'); search.current?.focus(); }}>查看全部分类的 {matches.length} 个结果</button>

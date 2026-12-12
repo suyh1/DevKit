@@ -1,20 +1,15 @@
 import { pathToFileURL } from 'node:url';
+import { pluginContract } from './plugin-catalog.mjs';
 import { officialPlugins } from './official-plugins.mjs';
 import { acquireWorkspaceLease } from './workspace-lease.mjs';
 
 const platform = process.platform + '-' + process.arch;
-const serialId = 'serial-driver-' + platform;
-const modes = new Map([
-  ['serial', [serialId, '串口驱动']],
-  ['telnet', ['telnet', 'Telnet 终端']],
-  ['ftp', ['file-transfer', 'FTP 与 FTPS']],
-]);
 const missing = message => Object.assign(new Error(message), { status: 503 });
 
 async function loadDriver(mode, plugins) {
-  if (mode === 'serial' && !['win32-x64', 'linux-x64', 'linux-arm64', 'darwin-arm64'].includes(platform))
-    throw missing('串口驱动暂不支持当前主机平台（' + platform + '）。');
-  const [id, name] = modes.get(mode);
+  const contract = pluginContract('protocols', mode);
+  if (!contract) throw missing('当前主机平台不支持该协议（' + platform + '）。');
+  const { id, name } = contract;
   if (!plugins?.has(id)) throw missing('请在主机的「官方插件」安装并启用「' + name + '」。');
   const release = await acquireWorkspaceLease(id, plugins);
   try {

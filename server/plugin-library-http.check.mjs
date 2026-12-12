@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import http from 'node:http';
 import test from 'node:test';
-import { signedCatalog } from '../scripts/plugin-fixture.mjs';
+import { pluginManifest, signedCatalog } from '../scripts/plugin-fixture.mjs';
 import { closeListener, listen } from './http-listener.mjs';
 import { archiveLimit } from './plugin-catalog.mjs';
 import { createPluginLibraryServer, fetchLibraryIndex, fetchLibraryPackage } from './plugin-library-http.mjs';
@@ -14,11 +14,11 @@ const address = port => 'http://' + host + ':' + port;
 const folder = 'C:/私有目录/插件库';
 const filename = '子目录/内部名称.devkit-plugin';
 
-function fixture(version = '1.0.0') {
+function fixture(version = '1.1.0') {
   const bytes = Buffer.from('signed package ' + version);
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   const proof = JSON.parse(signedCatalog({
-    id: 'mermaid', name: 'Mermaid', version, sha256, size: bytes.length, filename: 'mermaid-' + version + '.devkit-plugin',
+    ...pluginManifest('mermaid', version), sha256, size: bytes.length, filename: 'mermaid-' + version + '.devkit-plugin',
   }));
   const index = { folder, catalogs: [{ ...proof, source: folder }], packages: [{ sha256, filename }] };
   return { index, proof, sha256, bytes };
@@ -48,7 +48,7 @@ async function request(port, path, headers = {}, method = 'GET') {
 }
 
 test('library shares a read-only snapshot on one chosen interface and publishes changes only on refresh', async t => {
-  const first = fixture(), next = fixture('1.0.1');
+  const first = fixture(), next = fixture('1.1.1');
   let index = { folder, catalogs: [], packages: [] };
   const reads = [], selected = [];
   const library = createPluginLibraryServer({

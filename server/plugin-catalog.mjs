@@ -1,4 +1,6 @@
 import { verify } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import catalog from '../official-plugins.json' with { type: 'json' };
 
 const releases = 'https://github.com/suyh1/DevKit-Plugins/releases/download/';
 export const pluginBase = releases + 'official-plugins/';
@@ -24,50 +26,46 @@ export function compareVersion(a, b) {
   return left[0] - right[0] || left[1] - right[1] || left[2] - right[2];
 }
 
-// New signed IDs can use an existing host contract. Legacy adapters stay bound to their original IDs.
-export const toolContracts = new Map([
-  ['excel', ['excel-inspect']], ['parquet', ['parquet-view']], ['sqlite-viewer', ['sqlite-inspect']],
-  ['font-inspector', ['font-inspect']], ['svg-optimizer', ['svg-optimize']],
-  ['image-tools', ['image-compress','pixel-diff','favicon-kit']],
-  ['geography', ['geo-coordinates','coord-convert','geojson-map']],
-  ['code-format', ['code-format']],
-  ['java-diagnostics', ['thread-dump','gc-pauses','jar-inspect','maven-path']],
-  ['frontend-performance', ['source-map','cpu-profile','bundle-size']],
-  ['protobuf', ['proto-diff']], ['mock-data', ['mock-data']],
-  ['sql-analysis', ['mybatis-sql','pg-plan','sql-dialect','ddl-impact']],
-]);
-export const workspaceIds = new Set([
-  'documents','git','db-workbench','containers','cron-jobs','env-vault',
-  'runbooks','audit-release','traffic-proxy','incident-blackbox','protocol-lab','fleet-radar',
-  'whiteboard','relay','remote-desktop','terminal-tools',
-]);
-const adapters = new Map([
-  ['linux-manual', 'resource'], ['project-archive', 'workspace'],
-  ['telnet','protocol'], ['file-transfer','protocol'],
-]);
+// The signed catalog shipped with this host defines its extension points. A
+// later signed update may change the implementation, but cannot claim another
+// package's tools, routes or permissions through a cached installation marker.
+const bundled = structuredClone(validateCatalog(catalog));
+const contracts = new Map(bundled.map(item => [item.id, item]));
+// Resolve the signed owner of a host adapter even when its code is absent.
+// Callers still have to acquire a lease on that installation before executing it.
+export function pluginContract(group, slot, platform = process.platform + '-' + process.arch) {
+  return bundled.find(item => item.contributes[group]?.includes(slot) &&
+    (item.platforms.includes('all') || item.platforms.includes(platform)));
+}
+const searchContract = pluginContract('features', 'task-search-v1');
+export const toolContracts = new Map(bundled.filter(item => item.capability === 'tool-worker-v1')
+  .map(item => [item.id, item.tools.slice()]));
+export const workspaceIds = new Set(bundled.filter(item => item.capability === 'workspace-ui-v1').map(item => item.id));
+const groups = new Set(['tools', 'workspaces', 'protocols', 'features']);
+const contractFields = ['kind', 'apiVersion', 'capability', 'platforms', 'tools', 'contributes'];
+
+function validContributions(slots) {
+  if (!slots || typeof slots !== 'object' || Array.isArray(slots)) return false;
+  let count = 0;
+  for (const [group, names] of Object.entries(slots)) {
+    if (!groups.has(group) || !Array.isArray(names) || new Set(names).size !== names.length ||
+        !names.every(name => typeof name === 'string' && name.length <= 64 && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(name))) return false;
+    count += names.length;
+  }
+  return count > 0;
+}
+
 export function supportedPlugin(item) {
   return supportedPluginFor(item, process.platform + '-' + process.arch);
 }
 export function supportedPluginFor(item, platform) {
-  if (item.id.startsWith('serial-driver-')) return item.apiVersion === 4 && item.kind === 'driver' &&
-    item.capability === 'serial-driver-v1' && item.platforms?.length === 1 && item.platforms[0] === platform &&
-    item.id === 'serial-driver-' + platform && !!item.category;
-  if (workspaceIds.has(item.id) || adapters.has(item.id)) {
-    const workspace = workspaceIds.has(item.id);
-    // The initial UI bundles used CommonJS defaults and cannot render React components.
-    if (workspace && item.version === '1.0.0') return false;
-    return item.apiVersion === 4 && !!item.category && item.platforms?.length === 1 && item.platforms[0] === 'all'
-      && item.kind === (workspace ? 'workspace' : adapters.get(item.id))
-      && item.capability === (workspace ? 'workspace-ui-v1' : item.id + '-v1');
-  }
-  const contract = toolContracts.get(item.id);
-  if (contract) return item.apiVersion === 3 && item.kind === 'tool' && item.capability === 'tool-worker-v1'
-    && !!item.category && item.platforms?.length === 1 && item.platforms[0] === 'all'
-    && Array.isArray(item.tools) && item.tools.length === contract.length && contract.every(id => item.tools.includes(id));
-  if (['mermaid', 'project-todos', 'ssh-node-win32-x64', 'ssh-node-linux-x64', 'ssh-node-linux-arm64'].includes(item.id))
-    return item.apiVersion === 1;
-  return item.apiVersion === 2 && !!item.category && item.kind === 'enhancement' && item.capability === 'task-search-v1'
-    && item.platforms?.length === 1 && item.platforms[0] === 'all';
+  if (!item?.category || !semver.test(item.version) || !validContributions(item.contributes)) return false;
+  // Independent signed search providers share one extension contract.
+  const contract = contracts.get(item.id) ?? (item.kind === 'enhancement' ? searchContract : undefined);
+  if (!contract || !contractFields.every(key => isDeepStrictEqual(item[key], contract[key]))) return false;
+  if (item.kind === 'tool' && !isDeepStrictEqual(item.tools, item.contributes.tools)) return false;
+  // Drivers run on this host. SSH runtimes are selected for the remote target.
+  return item.kind !== 'driver' || item.platforms.includes(platform);
 }
 
 export function validateCatalog({ schema, plugins, signature }, publicKey = catalogKey) {
@@ -85,7 +83,7 @@ export function validateCatalog({ schema, plugins, signature }, publicKey = cata
         item.filename !== item.id + '-' + item.version + '.devkit-plugin' || !officialPackageUrl(item.url, item.filename) ||
         !Number.isSafeInteger(item.size) || item.size <= 0 || item.size > archiveLimit ||
         typeof item.name !== 'string' || typeof item.description !== 'string' ||
-        item.id.startsWith('ssh-node-') && (!hash.test(item.nodeSha256) || !semver.test(item.nodeVersion) || parseInt(item.nodeVersion) < 24))
+        item.capability === 'ssh-node-v1' && (!hash.test(item.nodeSha256) || !semver.test(item.nodeVersion) || parseInt(item.nodeVersion) < 24))
       throw new Error('官方插件清单格式无效。');
     ids.add(item.id);
   }

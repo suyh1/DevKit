@@ -14,8 +14,8 @@ module.exports = function navigationHelpers(window) {
     await js('document.querySelector(\'.topbar button[aria-label="展开导航"]\')?.click()');
     await wait('!!document.querySelector(\'.topbar button[aria-label="收起导航"]\') && !document.querySelector(".sidebar").inert');
   }
-  async function catalog() {
-    if (catalogs.has(window)) return catalogs.get(window);
+  async function catalog(refresh = false) {
+    if (!refresh && catalogs.has(window)) return catalogs.get(window);
     await expand();
     const keys = await js('[...document.querySelectorAll(".category-trigger")].map(button => button.dataset.category)');
     const entries = [];
@@ -44,14 +44,18 @@ module.exports = function navigationHelpers(window) {
     await wait(`document.querySelector('.task-pane:not([hidden]) h1')?.textContent === ${JSON.stringify(name)}`);
     await wait('!document.querySelector(".category-panel")');
   }
-  async function openWorkspace(name) {
+  async function openSharedPanel() {
     await expand();
-    const selector = `#shared-sidebar-panel [title="${name}"]`;
     await js('{ const trigger = document.querySelector(".shared-sidebar-trigger"); if (trigger.getAttribute("aria-expanded") !== "true") trigger.click(); }');
+    await wait('!!document.querySelector("#shared-sidebar-panel .category-tool")');
+  }
+  async function openWorkspace(name) {
+    await openSharedPanel();
+    const selector = `#shared-sidebar-panel [title="${name}"]`;
     await wait(`!!document.querySelector(${JSON.stringify(selector)})`);
     await js(`document.querySelector(${JSON.stringify(selector)}).click()`);
     await wait('!document.querySelector("#shared-sidebar-panel")');
     await wait('!document.querySelector(".workspace:not([hidden]) > .loading-skeleton")');
   }
-  return { catalog, openTool, openWorkspace };
+  return { catalog, openTool, openSharedPanel, openWorkspace };
 };

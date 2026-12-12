@@ -641,6 +641,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('devkit:plugins', async (event, action, id) => {
     if (!trustedDesktop(event)) return { error: '请在 DevKit 桌面端管理官方插件。' };
     try {
+      if (action === 'snapshot') return { data: plugins.snapshot() };
       if (action === 'list') return { data: plugins.list() };
       if (action === 'download-all') {
         if (downloading) throw new Error('正在下载官方插件，请等待本次下载完成。');

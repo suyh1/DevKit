@@ -23,6 +23,7 @@ test('manual is read-only, reloads by revision and never replaces personal or ed
   const docs = await createKnowledgeBase(root, 'dev-docs', plugins);
   const user = await docs.request('create', { title: '工作手册', body: '草稿', folder: 'Linux 命令大全' });
   assert.deepEqual(await docs.request('list'), [user]);
+  assert.equal((await docs.request('library')).manual, undefined);
   revision = 'a';
   const library = await docs.request('library');
   assert.deepEqual(library.manual.ids, pages.map(p => p.id));

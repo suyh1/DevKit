@@ -1,31 +1,18 @@
 import { useEffect, useState } from 'react';
-import catalog from '../official-plugins.json';
-import { pluginAssetUrl, useOfficialPlugins } from './official-plugins';
+import { pluginAssetUrl, useOfficialPlugins, type OfficialPlugin } from './official-plugins';
+import type { PluginRegistry } from '../shared/workspace-plugins.mjs';
 import type { Options } from './tools';
 import type { GeoPoint } from './geography';
 
-const providers = new Map<string, {id:string; name:string}>();
-for (const plugin of catalog.plugins) {
-  if (plugin.capability !== 'tool-worker-v1' || !('tools' in plugin)) continue;
-  for (const id of plugin.tools || []) providers.set(id, {id:plugin.id, name:plugin.name});
-}
+type WorkerState = {
+  registry: PluginRegistry;
+  plugins: readonly Pick<OfficialPlugin, 'id' | 'capability'>[];
+};
 
-export const pluginForTool = (id: string) => providers.get(id);
-
-type State = ReturnType<typeof useOfficialPlugins>;
-export function toolPluginAction(id: string, state: State) {
-  const plugin = pluginForTool(id);
-  if (!plugin || state.installed.has(plugin.id)) return;
-  if (!state.ready) return { id:plugin.id, label:'正在检查插件', checking:true };
-  const status = state.plugins.find(p => p.id === plugin.id)?.status;
-  const action = status === 'disabled' ? '启用' : status === 'incompatible' ? '更新' : '安装';
-  return { id:plugin.id, label:action + '「' + plugin.name + '」插件', checking:false };
-}
-
-export function toolWorkerUrl(id:string, state: State) {
-  const plugin = pluginForTool(id);
-  if (!plugin || !state.installed.has(plugin.id)) return;
-  return pluginAssetUrl(plugin.id,'tool.js');
+export function toolWorkerUrl(id: string, { registry, plugins }: WorkerState) {
+  const provider = registry.tools[id];
+  if (!provider || !plugins.some(plugin => plugin.id === provider && plugin.capability === 'tool-worker-v1')) return;
+  return pluginAssetUrl(provider, 'tool.js');
 }
 
 type CoordinateFields = { lon:string; lat:string };
@@ -56,6 +43,5 @@ export function useGeographyView() {
     return () => { current = false; };
   }, [url,attempt]);
   const result = loaded && loaded.url === url ? loaded : undefined;
-  return { view:result?.view, failed:!!result && !result.view, retry:() => { setLoaded(undefined); retry(i=>i+1); },
-    action:toolPluginAction('geo-coordinates', plugins) };
+  return { view:result?.view, failed:!!result && !result.view, retry:() => { setLoaded(undefined); retry(i=>i+1); } };
 }

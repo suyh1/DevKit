@@ -245,7 +245,6 @@ const statuses: [number, string, string][] = [
 ];
 export async function developerTransform(id: DeveloperToolId, input: string, options: Options): Promise<string> {
   switch (id) {
-    case 'code-format': throw Error('请在官方插件中安装并启用「前端代码格式化」。');
     case 'json-path': return selectJson(input, options.path || '$');
     case 'json-schema':
       if (options.mode === 'validate') return (await import('./schema-sample')).validateSample(options.schema, input);
@@ -265,4 +264,5 @@ export async function developerTransform(id: DeveloperToolId, input: string, opt
       return pretty(matches.map(([code, name, description]) => ({ code, name, description })));
     }
   }
+  throw Error('未知内置工具。');
 }

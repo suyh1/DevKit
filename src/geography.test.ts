@@ -1,10 +1,11 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import catalog from '../official-plugins.json';
+import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
 import { createTask, editTask, workspaceSnapshot, importWorkspace } from './workbench';
 import { geoDefaults, geoSignature } from './geo-config';
 import { readGeoCache, mergeGeoOutput } from './geography';
-import { pluginForTool, toolPluginAction } from './tool-plugins';
-import type { useOfficialPlugins } from './official-plugins';
-import { tools } from './tools';
+import { activeCatalog } from './active-catalog';
+import { toolWorkerUrl } from './tool-plugins';
 
 it('preserves geographic results and validates restored input without a plugin', () => {
   const options = { ...geoDefaults, lon:'116', lat:'39' };
@@ -26,17 +27,39 @@ it('preserves geographic results and validates restored input without a plugin',
   expect(readGeoCache('{"convert":{"mode":"convert","signature":"x","points":[null],"issues":[]}}')).toEqual({});
 });
 
-it('routes tools to the correct package and leaves core tools usable', () => {
-  const state:ReturnType<typeof useOfficialPlugins> = {plugins:[], searchId:'', ready:true, revisions:{}, installed:new Set(), error:''};
+it('shows only registered tools and keeps core tools available', () => {
+  const core = activeCatalog(createPluginRegistry([]));
+  const registry = createPluginRegistry(catalog.plugins);
+  const enabled = activeCatalog(registry);
   for (const [id, ids] of Object.entries({
     excel:['excel-inspect'], parquet:['parquet-view'], 'sqlite-viewer':['sqlite-inspect'], 'font-inspector':['font-inspect'],
     'image-tools':['image-compress','pixel-diff','favicon-kit'], geography:['geojson-map','geo-coordinates','coord-convert'],
     'svg-optimizer':['svg-optimize'], 'code-format':['code-format'],
   })) for (const tool of ids) {
-    expect(tools.some(t=>t.id === tool)).toBe(true);
-    expect(pluginForTool(tool)?.id).toBe(id);
-    expect(toolPluginAction(tool,state)?.label).toContain('安装');
-    expect(toolPluginAction(tool,{...state,installed:new Set([id])})).toBeUndefined();
+    expect(core.hasTool(tool), tool).toBe(false);
+    expect(registry.tools[tool], tool).toBe(id);
+    expect(enabled.tools.some(t => t.id === tool), tool).toBe(true);
   }
-  for (const id of ['vision-sim','qr-code','zip-inventory','csv-json','db-workbench','text','json','json-path','json-schema','type-json','json-code']) expect(pluginForTool(id)).toBeUndefined();
+  for (const id of ['vision-sim','qr-code','zip-inventory','csv-json','text','json','json-path','json-schema','type-json','json-code']) {
+    expect(core.hasTool(id), id).toBe(true);
+    expect(registry.tools[id]).toBeUndefined();
+  }
+  expect(enabled.hasTool('db-workbench')).toBe(false);
+});
+
+it('resolves worker assets from the host registration and excludes renderers', ({ onTestFinished }) => {
+  vi.stubGlobal('document', { baseURI: 'https://test.invalid/' });
+  onTestFinished(() => { vi.unstubAllGlobals(); });
+  const registry = createPluginRegistry([]);
+  const state = { registry, plugins: [
+    { id: 'coordinate-provider', capability: 'tool-worker-v1' },
+    { id: 'renderer', capability: 'mermaid-v1' },
+  ] };
+  expect(toolWorkerUrl('geo-coordinates', state)).toBeUndefined();
+  registry.tools['geo-coordinates'] = 'coordinate-provider';
+  expect(toolWorkerUrl('geo-coordinates', state)).toContain('/official-plugins/assets/coordinate-provider/tool.js?');
+  registry.tools['mermaid-diagram'] = 'renderer';
+  expect(toolWorkerUrl('mermaid-diagram', state)).toBeUndefined();
+  delete registry.tools['geo-coordinates'];
+  expect(toolWorkerUrl('geo-coordinates', state)).toBeUndefined();
 });

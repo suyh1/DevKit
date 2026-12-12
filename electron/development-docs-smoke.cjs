@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { once } = require('node:events');
 const { createServer } = require('node:net');
 const { BrowserWindow } = require('electron');
 
@@ -48,7 +49,8 @@ module.exports = async function developmentDocsSmoke(desktop) {
   await require('./navigation-helpers.cjs')(desktop).openWorkspace('开发文档管理');
   await wait(desktop.webContents, `document.querySelectorAll('${library} .kb-card').length === 23`);
   await desktop.webContents.executeJavaScript('window.devkitPlugins.request("disable", "linux-manual")');
-  await wait(desktop.webContents, `document.querySelectorAll('${library} .kb-card').length === 0 && document.querySelector('${library} [role=status]')?.textContent.includes('Linux 命令手册')`);
+  await wait(desktop.webContents, `document.querySelector('#panel-dev-docs:not([hidden]) ${library} .kb-header .run-button') && !document.querySelector('${library} .kb-card')`);
+  assert.ok(await desktop.webContents.executeJavaScript(`!document.querySelector('${library}').textContent.includes('Linux 命令手册')`));
   await desktop.webContents.executeJavaScript('window.devkitPlugins.request("enable", "linux-manual")');
   await wait(desktop.webContents, `document.querySelectorAll('${library} .kb-card').length === 23`);
   assert.ok(await desktop.webContents.executeJavaScript(`document.querySelector('${library} .kb-actions').textContent.includes('编辑副本')`));
@@ -91,7 +93,20 @@ module.exports = async function developmentDocsSmoke(desktop) {
     await exercise(web, true);
     await web.webContents.executeJavaScript(writeInput(library + ' input[type=search]', '依赖清单'));
     await wait(web.webContents, `document.querySelector('${library} .kb-card strong')?.textContent === '构建手册'`);
-    console.log('开发文档桌面与窄屏网页已验证：分类、全文检索、目录焦点与只读权限');
+    // Reload a saved link while its only authorized section is unavailable.
+    const revisit = async action => {
+      await wc.executeJavaScript(`window.devkitPlugins.request("${action}", "documents")`);
+      const loaded = once(web.webContents, 'did-finish-load');
+      web.reload();
+      await loaded;
+    };
+    await revisit('disable');
+    await wait(web.webContents, 'document.querySelector(".portal-empty")');
+    assert.ok(await web.webContents.executeJavaScript('!document.querySelector(".portal-nav-row, #tab-dev-docs, #panel-dev-docs:not([hidden]), [data-missing-plugin]")'));
+    await revisit('enable');
+    await wait(web.webContents, `document.querySelector('#panel-dev-docs:not([hidden]) ${library} .kb-card')`);
+    assert.deepEqual(await web.webContents.executeJavaScript('[...document.querySelectorAll(".portal-sidebar .portal-nav-row button:first-child")].map(item => item.title)'), ['开发文档管理']);
+    console.log('已验证开发文档桌面与窄屏网页的分类、全文检索、目录焦点、只读权限和插件可用性');
   } finally {
     web.destroy();
     await desktop.webContents.executeJavaScript('window.devkitProjects.request("stop")');

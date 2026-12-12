@@ -19,6 +19,7 @@ export async function portalFixture(root, { bindAddress = "0.0.0.0" } = {}) {
     { createLogCenter },
     { createLanWorkspaces },
     { createMonitorManager },
+    { configureOfficialPlugins },
   ] = await Promise.all([
     load("server/project-store.mjs"),
     load("server/project-host.mjs"),
@@ -29,6 +30,7 @@ export async function portalFixture(root, { bindAddress = "0.0.0.0" } = {}) {
     load("server/log-center.mjs"),
     load("server/lan-workspaces.mjs"),
     load("server/monitor-manager.mjs"),
+    load("server/official-plugins.mjs"),
   ]);
   const directory = await realpath(
     await mkdtemp(path.join(tmpdir(), "devkit-portal-")),
@@ -102,7 +104,8 @@ export async function portalFixture(root, { bindAddress = "0.0.0.0" } = {}) {
     const jarState = await jar.request('upsert', { revision: 0, instance: {
       name: '审查测试应用', jar: jarPath, logMode: 'file', logName: 'audit.log', stopTimeout: 15, jvmArgs: ['-Dpassword=audit-secret'],
     } });
-    lan = await createLanWorkspaces(directory);
+    const plugins = configureOfficialPlugins(path.join(directory, 'official-plugins'));
+    lan = await createLanWorkspaces(directory, undefined, plugins);
     const [remote] = await lan.hostRequest('save', { name: '慢速目标', mode: 'share', address: 'http://127.0.0.1:1', tags: ['测试节点'], modules: { jar: true } });
     const remoteHost = remote.id, remoteId = 'b'.repeat(64);
     monitor = await createMonitorManager(directory, { auto: false, lan: () => lan, probe: async () => 'TCP test fixture' });
@@ -217,7 +220,7 @@ export async function portalFixture(root, { bindAddress = "0.0.0.0" } = {}) {
       assert.ok(path.basename(directory).startsWith("devkit-portal-"));
       await rm(directory, { recursive: true, force: true });
     }
-    return { url, options, host, store, nginx, library, faults, calls, localLog, startSshTarget, close };
+    return { url, options, host, store, nginx, library, plugins, faults, calls, localLog, startSshTarget, close };
   } catch (error) {
     await host?.stop();
     await monitor?.close();

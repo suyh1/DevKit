@@ -6,9 +6,17 @@
 
 截至 2026-12-12，01–38 均已随 [DevKit 3.6.0](https://github.com/suyh1/DevKit/releases/tag/3.6.0) 开放使用。当前 38 项官方插件包含原有的 Mermaid、待办清单和远程托管 Node.js。多个栏目共用同一插件，平台驱动分包。
 
-- 主仓库 [DevKit](https://github.com/suyh1/DevKit) 的 `main` 负责宿主接口、工具入口、任务状态、总览匹配、安装与回归。在线列表以已验证的远端目录为准，离线列表以用户选定的文件夹为准。新增插件应在两个来源各测一次，并检查另一个来源不会多出未收录的卡片。
-- 独立仓库 [DevKit-Plugins](https://github.com/suyh1/DevKit-Plugins) 的 `main` 负责插件实现、依赖、测试、分类、双语功能说明和独立发布。两仓库本地为同级目录。先读[开发手册](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/development.md)，按需复用工具接口 3 和工作区、资源及驱动接口 4，在插件仓库验证并发布，再由主程序接入已签名的目录。不要把插件实现复制回主仓库。
+- 主仓库 [DevKit](https://github.com/suyh1/DevKit) 的 `main` 负责宿主接口、运行时注册、任务状态、总览匹配、安装与回归。在线列表以已验证的远端目录为准，离线列表以用户选定的文件夹为准。新增插件应在两个来源各测一次，并检查另一个来源不会多出未收录的卡片。
+- 独立仓库 [DevKit-Plugins](https://github.com/suyh1/DevKit-Plugins) 的 `main` 负责插件实现、入口声明、依赖、测试、分类、双语功能说明和独立发布。两仓库本地为同级目录。先读[开发手册](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/development.md)，按需复用工具接口 3 和工作区、资源及驱动接口 4，在插件仓库验证并发布，再由主程序接入已签名的目录。不要把插件实现复制回主仓库。
 - DevKit 3.5.0 支持单包导入。01–38 的插件入口、接口 2–4、分类下载与双来源管理从 [DevKit 3.6.0](releases/3.6.0.md) 开始提供。
+
+## 工作台如何显示插件功能
+
+插件通过清单中的 `contributes` 声明工具、共享栏目、协议和扩展功能。主机校验已安装的包，按当前平台和启用状态建立注册表。缺少入口声明的旧包不再加载，升级插件后可继续使用原有业务数据。在线、离线和局域网目录只用于发现和管理插件。工作台无需为尚未安装的包预留按钮或栏目。
+
+- 侧栏、总览、工具库、搜索和共享设置都按当前注册表展示。旧版收藏、置顶、排序、工作区和资源链接不能新增入口。插件启停后，当前会话同步更新。
+- 一个插件可提供多个入口。例如，`documents` 同时注册「团队知识库」和「开发文档管理」，`mock-data` 同时提供本机的「批量 Mock 数据」与共享的「接口模拟服务」。停用任一个插件时，宿主会撤销它提供的所有入口并卸载对应页面，已保存的数据保留。
+- 插件也可以只扩展现有栏目。未启用相应协议、驱动或扩展时，不注册对应操作，保留基础 SSH、SFTP 等已注册的功能。网页再按主机开放范围与访客授权筛选。
 
 ## 进度与维护
 
@@ -78,7 +86,7 @@ P1 优先考虑可独立分发的资源和工具，P2 需要共享服务契约�
 ## 每项验收
 
 - 独立仓库可单独构建、测试、签名和发布。通用包使用 `名称-版本.devkit-plugin`，平台包使用 `名称-平台-版本.devkit-plugin`，版本从 1.0.0 开始。同版内容不可替换。
-- 未安装时保留基础操作与合适的引导。检查桌面和窄屏、首末项键盘操作、真实输入、总览匹配及浏览器授权。安装、启用、停用、更新和卸载在当前会话生效，保留数据与草稿，保护运行中的任务。
+- 用全新安装和带旧偏好的配置分别验证。未注册时，目录、搜索、推荐、共享设置和标签都应隐藏相关入口。启用后用真实输入检查对应工具、栏目和操作，停用或卸载后复测旧链接和已打开标签，再次启用时验证数据和草稿。检查桌面和窄屏、首末项键盘操作、访客授权和运行中任务保护。
 - 在线和离线均验证签名、接口、文件与摘要。损坏、冲突、断网或缺依赖时可回退和重试。只允许宿主支持的官方接口。
 - 四种桌面目标与独立服务分别检查产物、依赖和平台提示。记录实测体积与测试覆盖，区分本地验证、云端验证和已发行状态。
 
@@ -112,10 +120,10 @@ P1 优先考虑可独立分发的资源和工具，P2 需要共享服务契约�
 
 ### 阶段 4 · 09 前端代码格式化
 
-- 2026-12-12 · [code-format 1.0.0](https://github.com/suyh1/DevKit-Plugins/commit/93274d9bc76251dc903baa60085a5a72f436f95c) 已通过[独立构建、签名和发布](https://github.com/suyh1/DevKit-Plugins/actions/runs/48980317683)。[通用包](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/code-format-1.0.0.devkit-plugin) 为 500,700 字节，要求主程序支持工具接口 3 及前端代码格式化入口。主程序最低版本为 3.6.0，已发行的 3.5.0 继续使用内置功能。
+- 2026-12-12 · [code-format 1.0.0](https://github.com/suyh1/DevKit-Plugins/commit/93274d9bc76251dc903baa60085a5a72f436f95c) 已通过[独立构建、签名和发布](https://github.com/suyh1/DevKit-Plugins/actions/runs/48980317683)。当时的通用包 为 500,700 字节，要求主程序支持工具接口 3 及前端代码格式化入口。主程序最低版本为 3.6.0，已发行的 3.5.0 继续使用内置功能。
 - 插件仓库运行 `npm test`、`npm run build`、`npm run verify`、`npm run docs:update` 和 `npm run test:docs`。验证 JS / JSX、TS / TSX、CSS、SCSS 和 HTML，覆盖缩进、引号、内嵌脚本与样式、语法错误及 200,000 字符边界。旧包摘要不变。签名目录包含 7 个分类、12 项插件、14 个包。主程序 README 从签名目录统计 8 个工具插件和 12 个工具入口。
 - 宿主运行 `npm test`、`npm run build`、`npm run test:release`、`npm run docs:update`、`npm run test:docs` 和 `node scripts/evaluate-task-search.mjs --core`。宿主保留基础文本、JSON、源码编辑、结果查看、复制及导出。总览按源码、文件扩展名或格式化请求选中语言。`node --test server/official-plugins.check.mjs server/desktop-plugin-cli.check.mjs` 检查工具绑定、签名和来源隔离。另用真实在线库及离线文件夹分别安装并校验 1.0.0。
-- Windows x64 运行 `node scripts/smoke-desktop.mjs --tool-plugins-only` 和 `node scripts/smoke-desktop.mjs --offline-plugins-only`。验证总览导入、安装后返回、保留源码和设置、复制与导出、窄屏报错重试、启停及卸载。离线库在 1360 和 390 像素下检查空目录、3 个真实包和 509 个损坏包、分类筛选、首末项和批量安装。
+- Windows x64 运行 `node scripts/smoke-desktop.mjs --tool-plugins-only` 和 `node scripts/smoke-desktop.mjs --offline-plugins-only`。验证总览导入、源码和设置保留、复制与导出、窄屏报错重试、启停及卸载。离线库在 1360 和 390 像素下检查空目录、3 个真实包和 509 个损坏包、分类筛选、首末项和批量安装。
 - Windows x64 运行 `node scripts/smoke-desktop.mjs --workbench-only --without-sharing-settings`，通过 114 个工具的界面回归，覆盖前端代码格式化、基础文本与 JSON 工作流、桌面保存与取消。
 - 本地检查四种目标的桌面打包目录。主程序已移除 Prettier 依赖和原有 6 个解析与排版脚本（构建后共 1,817,317 字节，未压缩）。运行 `node scripts/package-project-server.mjs` 和 `node scripts/check-project-server.mjs --with-plugins`，试打独立服务 ZIP 约 6.64 MB，解压运行后确认主机安装插件不会向共享访客开放格式化脚本。
 

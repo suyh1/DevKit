@@ -3,10 +3,42 @@ const assert = require('node:assert/strict');
 module.exports = async function toolPlugins(window, tools, install, waitFor) {
   const js = code => window.webContents.executeJavaScript(code,true);
   const {openTool,catalog} = require('./navigation-helpers.cjs')(window);
-  const entries = await catalog();
   const pane = '.task-pane:not([hidden])';
   const find = selector => 'document.querySelector(' + JSON.stringify(pane + ' ' + selector) + ')';
   const sample = () => js('[...' + find('.editor-footer') + '.querySelectorAll("button")].find(b=>b.textContent.includes("示例")).click()');
+  const change = (action, id) => js('window.devkitPlugins.request(' + JSON.stringify(action) + ',' + JSON.stringify(id) + ')');
+  const currentTab = () => js('document.querySelector(".task-tab.selected [role=tab]").id');
+  const tab = id => 'document.getElementById(' + JSON.stringify(id) + ')';
+  async function checkEntries(ids, visible) {
+    const cards = ids.map(id => `.home-catalog .tool-card[data-motion-key="${id}"]`);
+    await waitFor(`${JSON.stringify(cards)}.every(selector => !!document.querySelector(selector) === ${visible})`);
+    const entries = await catalog(true);
+    for (const id of ids) assert.equal(entries.some(entry => entry.id === id), visible, 'Sidebar entry ' + id);
+    assert.ok(entries.some(entry => entry.id === 'json'));
+    return entries;
+  }
+  async function checkHidden(plugin, taskId) {
+    await waitFor('!' + tab(taskId) + ' && !!document.querySelector(".overview-workspace:not([hidden])")');
+    await checkEntries(plugin.tools, false);
+    if (plugin.id === 'code-format') {
+      assert.equal(await js('[...document.querySelectorAll(".smart-open .smart-suggestion")].some(b => b.textContent.includes("前端代码格式化"))'), false);
+      await js('document.querySelector(".top-search").click()');
+      await waitFor('!!document.querySelector(".command-dialog[open]")');
+      await js(`{
+        const input = document.querySelector('.command-search input');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'前端代码格式化');
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+      }`);
+      assert.equal(await js('[...document.querySelectorAll(".command-result")].some(b => b.textContent.includes("前端代码格式化"))'), false);
+      await js('document.querySelector(".command-search [aria-label=关闭搜索]").click()');
+    }
+  }
+  async function resume(plugin, taskId) {
+    await checkEntries(plugin.tools, true);
+    await waitFor('!!' + tab(taskId));
+    await js(tab(taskId) + '.click()');
+    await waitFor(tab(taskId) + '?.getAttribute("aria-selected") === "true" && !!' + find('h1'));
+  }
   async function checkFormatter(beforeRun) {
     const language = find('.field-language select');
     const choose = async value => {
@@ -28,7 +60,7 @@ module.exports = async function toolPlugins(window, tools, install, waitFor) {
       el.dispatchEvent(new Event('change', {bubbles:true}));
     }`);
     const match = '[...document.querySelectorAll(".smart-suggestion")].find(b => b.querySelector("strong")?.textContent === "前端代码格式化")';
-    await waitFor(match + '?.textContent.includes("安装")');
+    await waitFor('!!' + match);
     await js(match + '.click()');
     await waitFor(input + '?.textContent === ' + JSON.stringify(source));
     assert.equal(await js(language + '.value'), 'typescript');
@@ -67,7 +99,10 @@ module.exports = async function toolPlugins(window, tools, install, waitFor) {
   window.webContents.setBackgroundThrottling(false);
   window.setMinimumSize(360,600);
   window.setSize(1440,1000);
+  await checkEntries(tools.flatMap(plugin => plugin.tools), false);
   for (const plugin of tools) {
+    await install(plugin, true);
+    const entries = await checkEntries(plugin.tools, true);
     for (const [index,id] of plugin.tools.entries()) {
       const fileTool = ['jar-inspect','excel-inspect','parquet-view','sqlite-inspect','font-inspect','pixel-diff','image-compress','favicon-kit'].includes(id);
       const button = find(fileTool ? '.file-run-actions .run-button' : '.run-button');
@@ -81,37 +116,38 @@ module.exports = async function toolPlugins(window, tools, install, waitFor) {
       }
       const beforeRun = async () => {
         if (index === 0) {
-          await waitFor(button + '?.textContent.includes("安装")');
-          await js(button + '.click()');
-          await waitFor('!!document.querySelector(\'.official-plugin-page:not([hidden]) [data-plugin-id="' + plugin.id + '"][data-selected=true]\')');
-          await install(plugin, true);
+          const taskId = await currentTab();
+          await change('disable', plugin.id);
+          await checkHidden(plugin, taskId);
+          await change('enable', plugin.id);
+          await resume(plugin, taskId);
         }
-        await waitFor(button + ' && !' + button + '.disabled && !' + button + '.textContent.includes("安装")');
+        await waitFor(button + ' && !' + button + '.disabled && !/安装|启用/.test(' + button + '.textContent)');
       };
       if (fileTool) {
         await require('./analysis-file-smoke.cjs')(window,pane,id,beforeRun);
       } else if (id === 'code-format') {
         await checkFormatter(beforeRun);
       } else {
-        if (id === 'geo-coordinates') await beforeRun();
         await waitFor('!!' + find('.editor-footer button'));
         await sample();
-        if (id !== 'geo-coordinates') await beforeRun();
+        await beforeRun();
         await js(button + '.click()');
         await waitFor('!!' + find('.status-success'));
       }
-      if (index === 0) {
-        await js('window.devkitPlugins.request("disable","' + plugin.id + '")');
-        await waitFor(button + '?.textContent.includes("启用")');
-        if (id === 'code-format') assert.ok(await js(find('.output-card .cm-content') + '.textContent.includes("<h1>DevKit</h1>")'));
-        await js('window.devkitPlugins.request("enable","' + plugin.id + '")');
-        await waitFor(button + ' && !' + button + '.disabled && !' + button + '.textContent.includes("启用")');
-        assert.equal(await js(find('h1') + '.textContent'),entries.find(e=>e.id===id).name);
-      }
+      assert.equal(await js(find('h1') + '.textContent'),entries.find(e=>e.id===id).name);
       console.log('Validated plugin tool',id);
     }
-    await js('window.devkitPlugins.request("uninstall","' + plugin.id + '")');
-    await waitFor(find('.run-button') + '?.textContent.includes("安装")');
-    if (plugin.id === 'code-format') assert.equal(await js(find('.field-language select') + '.value'), 'html');
+    const taskId = await currentTab();
+    await change('uninstall', plugin.id);
+    await checkHidden(plugin, taskId);
+    if (plugin.id === 'code-format') {
+      await install(plugin, true);
+      await resume(plugin, taskId);
+      assert.equal(await js(find('.field-language select') + '.value'), 'html');
+      assert.ok(await js(find('.output-card .cm-content') + '.textContent.includes("<h1>DevKit</h1>")'));
+      await change('uninstall', plugin.id);
+      await checkHidden(plugin, taskId);
+    }
   }
 };

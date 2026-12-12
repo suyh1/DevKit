@@ -68,15 +68,22 @@ app.on('browser-window-created', (_event, window) => {
         assert.equal(catalogRequests, 8, 'Only explicit online switches, downloads and retries should request the catalog');
         clearTimeout(timeout); app.exit(0); return;
       }
-      if (!focusedRun || ['GEOGRAPHY','ANALYSIS','FEATURES','BASIC_TOOLS','TOOL_PLUGINS','WORKBENCH'].some(scope => process.env['DEVKIT_TEST_' + scope + '_ONLY'] === '1')) {
+      if (process.env.DEVKIT_TEST_TOOL_PACKAGES) {
         const catalog = JSON.parse(await fs.readFile(path.join(staging, 'official-plugins.json'), 'utf8'));
-        const tools = catalog.plugins.filter(p => p.kind === 'tool');
+        const ids = JSON.parse(process.env.DEVKIT_TEST_TOOL_PACKAGES);
+        const tools = catalog.plugins.filter(plugin => ids.includes(plugin.id));
         const install = async (plugin, throughPage = false) => {
           const pick = dialog.showOpenDialog;
           try {
             dialog.showOpenDialog = async () => ({ canceled:false, filePaths:[path.join(__dirname,'..','artifacts','test-plugins',plugin.filename)] });
             if (throughPage) {
-              await window.webContents.executeJavaScript('document.querySelector(".official-plugin-page:not([hidden]) [title*=devkit-plugin]").click()');
+              const page = '.official-plugin-page:not([hidden])';
+              const card = page + ' [data-plugin-id="' + plugin.id + '"]';
+              await window.webContents.executeJavaScript('document.querySelector(".sidebar-workspace [title=官方插件]").click()');
+              await waitFor('!!document.querySelector(' + JSON.stringify(card + ' [data-plugin-action=install]') + ')');
+              await window.webContents.executeJavaScript('document.querySelector("' + page + ' [title*=devkit-plugin]").click()');
+              await waitFor('!!document.querySelector(' + JSON.stringify(card + '[data-selected=true] [data-plugin-action=disable]') + ')');
+              await window.webContents.executeJavaScript('document.querySelector("' + page + ' [aria-label=返回上一页]").click()');
               await waitFor('!document.querySelector(".official-plugin-page:not([hidden])")');
             } else assert.equal(await window.webContents.executeJavaScript('window.devkitPlugins.request("import")'),plugin.id);
           } finally { dialog.showOpenDialog = pick; }
@@ -85,7 +92,14 @@ app.on('browser-window-created', (_event, window) => {
           await require('./tool-plugins-smoke.cjs')(window, tools, install, waitFor);
           clearTimeout(timeout); app.exit(0); return;
         }
-        for (const plugin of tools) await install(plugin);
+        const diagram = '.tool-card[data-motion-key=mermaid-diagram]';
+        for (const plugin of tools) {
+          if (plugin.id === 'mermaid') {
+            assert.equal(await window.webContents.executeJavaScript(`!!document.querySelector("${diagram}")`), false);
+            await install(plugin, process.env.DEVKIT_TEST_DIAGRAM_ONLY === '1');
+            await waitFor(`!!document.querySelector("${diagram}")`);
+          } else await install(plugin);
+        }
       }
       if (process.env.DEVKIT_TEST_WORKSPACE_PACKAGES) {
         const ids = JSON.parse(process.env.DEVKIT_TEST_WORKSPACE_PACKAGES);

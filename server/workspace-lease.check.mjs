@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import JSZip from 'jszip';
-import { publicKey, signedCatalog } from '../scripts/plugin-fixture.mjs';
+import { pluginManifest, publicKey, signedCatalog } from '../scripts/plugin-fixture.mjs';
 import { createCronManager } from './cron-manager.mjs';
 import { createRdpSessions } from './lan-rdp.mjs';
 import { createVncSockets } from './lan-vnc.mjs';
@@ -20,14 +20,14 @@ import { createTrafficProxy } from './traffic-proxy.mjs';
 // checkout, catalog private key or installed user plugins are required.
 async function fixture(t, id) {
   const root = await mkdtemp(path.join(tmpdir(), 'devkit-session-'));
-  const zip = new JSZip(), version = '1.0.1';
-  zip.file('plugin.json', JSON.stringify({ id, version }));
+  const zip = new JSZip(), version = '1.1.1';
+  const manifest = pluginManifest(id, version);
+  zip.file('plugin.json', JSON.stringify(manifest));
   zip.file('ui.js', '/* fixture */');
   const bytes = await zip.generateAsync({ type: 'nodebuffer' });
   const options = { publicKey, catalogFile: path.join(root, 'catalog.json'), directory: path.join(root, 'plugins') };
   await writeFile(options.catalogFile, signedCatalog({
-    id, version, name: id, nameEn: id, icon: id, category: 'development', categoryName: '开发', categoryEn: 'Development',
-    kind: 'workspace', capability: 'workspace-ui-v1', platforms: ['all'], apiVersion: 4,
+    ...manifest,
     filename: id + '-' + version + '.devkit-plugin', size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'),
   }));
   const plugins = createOfficialPluginStore({ ...options, fetchPackage: async () => new Response(bytes) });

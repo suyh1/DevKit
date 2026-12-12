@@ -68,8 +68,9 @@ module.exports = async function archiveRules(window, installation, wait) {
     await wait("!!document.querySelector('.project-archive .ar-projects input[maxlength]')");
     await setName('未保存的规则');
     await js('window.devkitPlugins.request("disable", "project-archive")');
-    await wait('document.querySelector("#panel-project-archive")?.innerText.includes("本次会话保留了未保存的打包规则")');
+    await wait('!document.querySelector("#tab-project-archive, #panel-project-archive")');
     await js('window.devkitPlugins.request("enable", "project-archive")');
+    await openWorkspace('代码项目打包');
     await wait("document.querySelector('.ar-projects input[maxlength]')?.value === '未保存的规则'");
     await setName('');
     window.setMinimumSize(360, 580);

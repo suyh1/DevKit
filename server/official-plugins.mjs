@@ -1,6 +1,7 @@
+import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, watch } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, watch } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +22,38 @@ const publicFiles = {
   mermaid: ['mermaid.min.js'],
   'project-todos': ['ui.js', 'ui.css', 'todo-text.js'],
 };
+
+function requiredFiles(plugin) {
+  if (workspaceIds.has(plugin.id)) return publicFiles[plugin.id];
+  if (plugin.id === 'project-archive') return ['ui.js', 'ui.css', 'server/project-archive.mjs'];
+  if (plugin.id === 'linux-manual') return ['manual.json'];
+  if (plugin.id === 'mock-data') return ['tool.js', 'server/mock-service.mjs', 'package.json'];
+  if (plugin.kind === 'driver') return ['server/driver.mjs', 'server/serial.cjs', 'server/binding.node',
+    ...(plugin.id.includes('-linux-') ? ['server/binding-musl.node'] : [])];
+  if (plugin.apiVersion === 4) return ['server/driver.mjs'];
+  if (plugin.capability === 'tool-worker-v1') return ['tool.js'];
+  if (plugin.apiVersion === 2) return searchAssets;
+  if (plugin.kind === 'runtime') return ['runtime.gz'];
+  if (plugin.id === 'project-todos') return ['ui.js', 'ui.css', 'server/todo-lists.mjs', 'shared/todo-text.mjs'];
+  return publicFiles[plugin.id];
+}
+
+// A valid installation marker can outlive a damaged or missing package directory.
+function checkFiles(directory, plugin) {
+  if (!lstatSync(directory).isDirectory()) throw new Error('插件目录无效。');
+  for (const name of ['plugin.json', ...requiredFiles(plugin)]) {
+    const file = lstatSync(path.join(directory, name), { throwIfNoEntry: false });
+    if (!file?.isFile() || !file.size) throw new Error('插件缺少必要文件。');
+  }
+  const manifest = JSON.parse(readFileSync(path.join(directory, 'plugin.json'), 'utf8'));
+  if (['id', 'version', 'name', 'category', 'categoryName', 'kind', 'capability', 'apiVersion', 'platforms', 'tools', 'contributes']
+    .some(key => !isDeepStrictEqual(manifest[key], plugin[key]))) throw new Error('插件清单与当前官方目录不匹配。');
+}
+
+function complete(directory, plugin) {
+  try { checkFiles(directory, plugin); return true; }
+  catch { return false; }
+}
 
 function safeMember(name) {
   return typeof name === 'string' && name.length <= 240 && name.split('/').every(part =>
@@ -46,17 +79,13 @@ async function unpack(bytes, destination, plugin) {
       await writeFile(file, await entry.getData(new Uint8ArrayWriter(), { checkSignature: true }), { flag: 'wx', mode: 0o600 });
     }
   } finally { await reader.close(); }
-  const manifest = JSON.parse(await readFile(path.join(destination, 'plugin.json'), 'utf8'));
-  // Older signed packages only carried their identity. Newer ones also describe the target.
-  if (manifest.id !== plugin.id || manifest.version !== plugin.version ||
-      (manifest.category !== undefined && ['name', 'category', 'categoryName', 'kind', 'capability', 'apiVersion', 'platforms', 'tools']
-        .some(key => !isDeepStrictEqual(manifest[key], plugin[key])))) throw new Error('插件清单与当前官方目录不匹配。');
+  checkFiles(destination, plugin);
 }
 
 // All discovery paths require a verified catalog and a compatible host adapter.
 export function createOfficialPluginStore({ directory, catalogFile, devPackages, publicKey, fetchPackage = fetch }) {
   directory = path.resolve(directory);
-  let baseline, watcher, lastCache, cached;
+  let baseline, watcher, refreshTimer, lastCache, cached;
   const listeners = new Set();
   const cachePath = path.join(directory, 'catalog.json');
   const marker = id => path.join(directory, id + '.json');
@@ -102,15 +131,20 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       return cached;
     } catch { return undefined; } // Missing or damaged local cache cannot authorize new code.
   }
-  function state(plugin) {
+  function state(plugin, writing = false) {
     try {
       const data = JSON.parse(readFileSync(marker(plugin.id), 'utf8'));
-      if (!/^[0-9a-f]{64}$/.test(data.sha256) || !['enabled', 'disabled'].includes(data.status)) throw new Error('插件状态无效。');
+      if (typeof data?.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(data.sha256) ||
+          !['enabled', 'disabled'].includes(data.status)) return { status: 'incompatible' };
       return data;
-    } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+    } catch (error) {
+      if (error.code === 'ENOENT') return null;
+      if (writing && !(error instanceof SyntaxError)) throw error;
+      return { status: 'incompatible' };
+    }
   }
-  function active(plugin, data) {
-    if (!data) return;
+  function signedEntry(plugin, data) {
+    if (!data?.sha256) return;
     if (plugin.sha256 === data.sha256) return plugin;
     if (data.proof) {
       try {
@@ -118,32 +152,43 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       } catch { return undefined; }
     }
   }
+  function usable(entry) {
+    return entry && complete(path.join(directory, entry.id, entry.sha256), entry) ? entry : undefined;
+  }
   function resolve(plugin, proof = readCache()) {
     const data = state(plugin);
-    const installed = active(plugin, data);
+    const marked = signedEntry(plugin, data);
+    const installed = usable(marked);
     const available = proof?.plugins.find(p => p.id === plugin.id && supportedPlugin(p));
     let latest = plugin;
-    for (const item of [installed, available]) {
+    for (const item of [marked, available]) {
       if (item && (compareVersion(item.version, latest.version) > 0 || (item === available && item.sha256 === latest.sha256 && item.category))) latest = item;
     }
     const status = !data ? 'available' : installed ? data.status : 'incompatible';
-    return { latest, installed, status, proof: latest === available ? proof : latest === installed ? data.proof : undefined };
+    return { latest, installed, status, proof: latest === available ? proof : latest === marked ? data.proof : undefined };
   }
-  function list() {
+  function snapshot() {
+    const activePackages = [];
     const cache = readCache();
     // list() also covers local installations, but the online view must follow
     // the last verified remote catalog, including removals.
     const online = new Map(cache?.plugins.filter(supportedPlugin).map(p => [p.id, p.sha256]));
-    return [...discovered(cache).values()].map(plugin => {
+    const plugins = [...discovered(cache).values()].map(plugin => {
       const { latest, installed, status } = resolve(plugin, cache);
+      if (status === 'enabled') activePackages.push(installed);
       return { ...latest, online: online.get(latest.id) === latest.sha256, status, installedVersion: installed?.version, installedSha256: installed?.sha256,
         updateAvailable: !!installed && compareVersion(latest.version, installed.version) > 0 };
     });
+    // Bind to the verified version in use, never the newer online listing.
+    const revisions = Object.fromEntries(activePackages.map(p => [p.id, p.sha256]));
+    const styles = activePackages.filter(p => publicFiles[p.id]?.includes('ui.css')).map(p => p.id);
+    return { plugins, revisions, styles, registry: createPluginRegistry(activePackages) };
   }
+  function list() { return snapshot().plugins; }
   function current(id) {
     if (!existsSync(catalogFile)) return;
     const base = baseEntry(id), data = state(base);
-    return data?.status === 'enabled' ? active(base, data) : undefined;
+    return data?.status === 'enabled' ? usable(signedEntry(base, data)) : undefined;
   }
   function has(id) { return !!current(id); }
   function file(id, name) {
@@ -186,12 +231,17 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     // Command-line management can run alongside the standalone host.
     if (!watcher) void mkdir(directory, { recursive: true }).then(() => {
       if (watcher || !listeners.size) return;
-      watcher = watch(directory, { persistent: false }, (_event, name) => {
-        if (name && name.endsWith('.json')) notify();
+      watcher = watch(directory, { persistent: false, recursive: true }, (_event, name) => {
+        if (name && /^[^\\/]+\.json$/.test(name)) return notify();
+        // A file can also disappear without a CLI change to its marker. Ignore
+        // temporary extraction folders, leases and lock files.
+        if (name && !/^[a-z0-9-]+(?:[\\/][a-f0-9]{64}(?:[\\/]|$)|$)/.test(name)) return;
+        clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(notify, 100).unref();
       });
       watcher.on('error', () => { watcher?.close(); watcher = undefined; });
     }).catch(() => {});
-    return () => { listeners.delete(listener); if (!listeners.size) { watcher?.close(); watcher = undefined; } };
+    return () => { listeners.delete(listener); if (!listeners.size) { clearTimeout(refreshTimer); watcher?.close(); watcher = undefined; } };
   }
   async function locked(id, fn) {
     const control = path.join(directory, id);
@@ -227,27 +277,21 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     if (bytes.length !== plugin.size || createHash('sha256').update(bytes).digest('hex') !== plugin.sha256)
       throw new Error('插件校验失败，请重新下载与当前 DevKit 版本匹配的官方插件包。');
     return locked(plugin.id, async control => {
-      const previous = state(plugin), dest = path.join(control, plugin.sha256);
-      const installed = active(discovered().get(plugin.id) || plugin, previous);
+      const previous = state(plugin, true), dest = path.join(control, plugin.sha256);
+      const installed = signedEntry(discovered().get(plugin.id) || plugin, previous);
+      const intact = complete(dest, plugin);
       if (updating && !previous) throw new Error('插件已卸载。');
       // A second window or CLI may have installed (and disabled) this package since the scan.
-      if ((source === 'folder' || source === 'lan') && installed?.sha256 === plugin.sha256) return plugin.id;
+      if ((source === 'folder' || source === 'lan') && installed?.sha256 === plugin.sha256 && intact) return plugin.id;
       if (installed && (compareVersion(plugin.version, installed.version) < 0 ||
           plugin.version === installed.version && plugin.sha256 !== installed.sha256)) throw new Error('不能覆盖已安装的同版或更新版本。');
-      if (previous && previous.sha256 !== plugin.sha256) await ensureIdle(control);
-      if (!existsSync(dest)) {
+      if (!intact || (previous && previous.sha256 !== plugin.sha256)) await ensureIdle(control);
+      if (!intact) {
         const temp = await mkdtemp(path.join(control, '.install-'));
         try {
           await unpack(bytes, temp, plugin);
-          const required = workspaceIds.has(plugin.id) ? publicFiles[plugin.id]
-            : plugin.id === 'project-archive' ? ['ui.js','ui.css','server/project-archive.mjs']
-            : plugin.id === 'linux-manual' ? ['manual.json']
-            : plugin.id === 'mock-data' ? ['tool.js','server/mock-service.mjs','package.json']
-            : plugin.kind === 'driver' ? ['server/driver.mjs','server/serial.cjs','server/binding.node', ...(plugin.id.includes('-linux-') ? ['server/binding-musl.node'] : [])]
-            : plugin.apiVersion === 4 ? ['server/driver.mjs']
-            : plugin.capability === 'tool-worker-v1' ? ['tool.js'] : plugin.apiVersion === 2 ? searchAssets : plugin.id.startsWith('ssh-node-') ? ['runtime.gz'] : plugin.id === 'project-todos'
-            ? ['ui.js', 'ui.css', 'server/todo-lists.mjs', 'shared/todo-text.mjs'] : ['mermaid.min.js'];
-          for (const name of required) if (!existsSync(path.join(temp, name))) throw new Error('插件缺少必要文件。');
+          // Only replace an incomplete extraction after its replacement passes all checks.
+          if (existsSync(dest)) await rm(dest, { recursive: true, force: true, maxRetries: 3 });
           // Antivirus scanners can briefly hold the extracted files on Windows.
           for (let n = 0; ; n++) {
             try { await rename(temp, dest); break; }
@@ -259,9 +303,11 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
         }
         finally { await rm(temp, { recursive: true, force: true }); }
       }
-      const preserve = updating || (source !== 'online' && installed && installed.sha256 !== plugin.sha256);
-      await atomicFile(marker(plugin.id), JSON.stringify({ sha256: plugin.sha256, proof, status: preserve ? previous.status : 'enabled' }));
-      if (previous && previous.sha256 !== plugin.sha256) await rm(path.join(control, previous.sha256), { recursive: true, force: true }).catch(() => {});
+      const repair = !intact && installed?.sha256 === plugin.sha256;
+      const offlineUpdate = installed && source !== 'online' && installed.sha256 !== plugin.sha256;
+      const disabled = previous?.status === 'disabled' && (updating || repair || offlineUpdate);
+      await atomicFile(marker(plugin.id), JSON.stringify({ sha256: plugin.sha256, proof, status: disabled ? 'disabled' : 'enabled' }));
+      if (previous?.sha256 && previous.sha256 !== plugin.sha256) await rm(path.join(control, previous.sha256), { recursive: true, force: true }).catch(() => {});
       notify();
       return plugin.id;
     });
@@ -310,14 +356,14 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     const plugin = baseEntry(id);
     if (!['enable', 'disable', 'uninstall'].includes(action)) throw new Error('未知插件操作。');
     return locked(id, async control => {
-      const previous = state(plugin);
+      const previous = state(plugin, true);
       if (!previous) throw new Error('插件尚未安装。');
       await ensureIdle(control);
       if (action === 'uninstall') {
         await unlink(marker(id));
-        await rm(path.join(control, previous.sha256), { recursive: true, force: true });
+        if (previous.sha256) await rm(path.join(control, previous.sha256), { recursive: true, force: true });
       } else {
-        if (!active(plugin, previous)) throw new Error('请安装与当前 DevKit 匹配的插件版本。');
+        if (!usable(signedEntry(plugin, previous))) throw new Error('请安装与当前 DevKit 匹配的插件版本。');
         await atomicFile(marker(id), JSON.stringify({ ...previous, status: action === 'enable' ? 'enabled' : 'disabled' }));
       }
       notify();
@@ -339,7 +385,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     return file(id, name === 'todo-text.js' ? 'shared/todo-text.mjs' : name);
   }
   const offline = createOfflineSource({ directory, readBaseline, readCache, publicKey, list, activate });
-  return { directory, searchProvider, list, current, check, downloadAll, has, file, publicFile, withPlugin, install, importFile, change, onChange, ...offline };
+  return { directory, searchProvider, list, snapshot, current, check, downloadAll, has, file, publicFile, withPlugin, install, importFile, change, onChange, ...offline };
 }
 
 export let officialPlugins;

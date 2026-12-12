@@ -1,3 +1,5 @@
+import { useActiveCatalog } from './active-catalog';
+import { workspaceProvider } from '../shared/workspace-plugins.mjs';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -67,6 +69,7 @@ export function ProjectReturn({ page }: { page: string }) {
 
 export function RelatedLink({ page, id, children, onOpen, project }: { project?: ProjectOrigin; page: WorkspaceModuleId; id?: string; children: ReactNode; onOpen?: () => void }) {
   const guard = useWorkspaceGuard();
+  if (!useActiveCatalog().hasWorkspace(page) && workspaceProvider(page)) return null;
   return <button type="button" className="text-button" onClick={event => {
     if (!guard(page)) return;
     const opener = project?.opener ?? event.currentTarget;
@@ -84,6 +87,7 @@ type Creation = { page: CreatePage; from: WorkspaceModuleId; resource?: string; 
 // Keep the origin's resource hash and any outer creation when opening a nested form.
 export function CreateRelated({ from, page, resource, beforeOpen, children }: { beforeOpen?: () => boolean; from: WorkspaceModuleId; page: CreatePage; resource?: string; children: ReactNode }) {
   const guard = useWorkspaceGuard();
+  if (!useActiveCatalog().hasWorkspace(page) && workspaceProvider(page)) return null;
   return <button type="button" className="text-button" onClick={() => {
     if (!guard(page, 'edit') || (beforeOpen && !beforeOpen())) return;
     if (parseWorkspaceLink(location.hash)?.page !== from) history.replaceState(history.state, '', workspaceHash(from));

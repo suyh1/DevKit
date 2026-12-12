@@ -1,7 +1,8 @@
+import { useActiveCatalog } from './active-catalog';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { findTaskAction, isTaskQuery, normalizeActionQuery } from './task-discovery';
 import { requestedText } from './task-language';
-import { useOfficialPlugins, openPluginManager, pluginAssetUrl } from './official-plugins';
+import { useOfficialPlugins, pluginAssetUrl } from './official-plugins';
 import { getTaskSemanticScores, setSearchWorker } from './task-semantic';
 import type { Suggestion } from './detection';
 
@@ -9,10 +10,10 @@ import type { Suggestion } from './detection';
 export function useTaskSuggestion(query: string) {
   const direct = useMemo(() => query ? findTaskAction(query) : undefined, [query]);
   const modelInput = !direct && isTaskQuery(query) ? requestedText(normalizeActionQuery(query)) : '';
-  const { searchId, plugins } = useOfficialPlugins();
+  const { searchId } = useOfficialPlugins();
+  const { accepts } = useActiveCatalog();
   const url = searchId ? pluginAssetUrl(searchId, 'worker.js') : '';
   useEffect(() => setSearchWorker(url), [url]);
-  const optional = !url && isTaskQuery(modelInput) ? plugins.find(p => p.capability === 'task-search-v1') : undefined;
   const needsModel = !!url && isTaskQuery(modelInput);
   const [attempt, setAttempt] = useState(0);
   const retryFor = useRef('');
@@ -35,8 +36,8 @@ export function useTaskSuggestion(query: string) {
   }, [needsModel, query, modelInput, attempt, url]);
 
   const cached = needsModel && resolved?.url === url && resolved.query === query && resolved.attempt === attempt;
-  return { action: direct ?? (cached ? resolved.action : undefined), pending: needsModel && !cached,
-    offerSearch: optional ? () => openPluginManager(optional.id) : undefined,
+  const action = direct ?? (cached ? resolved.action : undefined);
+  return { action: action && accepts(action) ? action : undefined, pending: needsModel && !cached,
     unavailable: needsModel && cached && resolved.unavailable,
     retry: () => { retryFor.current = query; setAttempt(previous => previous + 1); } };
 }

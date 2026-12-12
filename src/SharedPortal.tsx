@@ -1,6 +1,7 @@
+import PluginWorkspaces from './PluginWorkspaces';
 import type { HttpDraft } from './http-model';
 import WorkspacePane, {
-  HttpWorkbench, ProjectCenter, KnowledgeBase, GitWorkspace, TodoLists, NginxCenter, JarCenter, LanHosts, MonitorCenter, LogCenter, DbWorkbench, ContainersWorkspace, CronJobsWorkspace, EnvVaultWorkspace, RunbooksWorkspace, AuditReleaseWorkspace, NetDiagWorkspace, TrafficProxyWorkspace, IncidentBlackboxWorkspace, ProtocolLabWorkspace, FleetRadarWorkspace, CollaborationPage, ProjectArchive, PublishedFileShares
+  HttpWorkbench, ProjectCenter, NginxCenter, JarCenter, LanHosts, MonitorCenter, LogCenter, NetDiagWorkspace, CollaborationPage, PublishedFileShares
 } from './WorkspacePane';
 import ConfigStorage from './ConfigStorage';
 import AboutDetails from './AboutDetails';
@@ -42,7 +43,7 @@ import { DisplayModeProvider } from './DisplayMode';
 import type { DisplayMode } from './DisplayMode';
 
 const UserGuideModal = lazy(() => import('./UserGuideModal'));
-const portalOrder = ['projects', 'git', 'env-vault', 'project-todos', 'audit-release', 'http', 'mock', 'traffic-proxy', 'protocol-lab', 'db-workbench', 'jar', 'nginx', 'containers', 'cron-jobs', 'monitor', 'logs', 'incident-blackbox', 'lan-hosts', 'fleet-radar', 'net-diag', 'relay', 'dev-docs', 'knowledge', 'runbooks', 'transfer', 'project-archive', 'file-shares', 'whiteboard'] as const satisfies readonly Page[];
+const portalOrder = sharedModuleGroups.flatMap<Page>(group => group.ids);
 const modules = portalOrder.map(id => workspaceModules.find(item => item.id === id)!);
 type Page = keyof SharingServices;
 type Theme = "system" | "light" | "dark";
@@ -252,7 +253,6 @@ export default function SharedPortal() {
 
 function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: DisplayMode) => void }) {
   const plugins = useOfficialPlugins();
-  const todosInstalled = plugins.installed.has('project-todos');
   const [order, setOrder] = useState<Page[]>(() => {
     try {
       const saved: unknown = JSON.parse(preference('devkit:portal-order', '[]'));
@@ -280,10 +280,16 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   }, []);
   const [session, setSession] = useState<Session | null>(null),
     [workspaceEpoch, setWorkspaceEpoch] = useState(0),
-    [page, setPage] = useState<Page>(
+    [selectedPage, setPage] = useState<Page>(
       () =>
         hashPage() || (preference("devkit:portal-page", "projects") as Page),
     );
+  // Keep authorized editors mounted for drafts. Only available pages can be active.
+  const services = session?.services || emptySharingServices();
+  const canOpen = (id: Page) => services[id]?.enabled && Object.hasOwn(plugins.registry.workspaces, id);
+  const available = orderedModules.filter(item => canOpen(item.id));
+  const page = canOpen(selectedPage) ? selectedPage : undefined;
+  const active = page && services[page];
   const sharedTabs = useSharedTabs();
   const [httpInitial, setHttpInitial] = useState<HttpDraft | null>(null);
   const [showPassword, setShowPassword] = useState(false);
@@ -326,9 +332,10 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     }
   }
   function navigate(next: Page, push = true, hash = workspaceHash(next)) {
+    if (!canOpen(next)) return;
     setDrawerOpen(false);
     if (drawerOpen) requestAnimationFrame(() => content.current?.focus({ preventScroll: true }));
-    if (content.current) positions.current[page] = content.current.scrollTop;
+    if (page && content.current) positions.current[page] = content.current.scrollTop;
     if (push && location.hash !== hash) location.hash = hash;
     sharedTabs.open(next, push ? hash : parseWorkspaceLink(location.hash)?.page === next ? location.hash : workspaceHash(next));
     setPage(next);
@@ -340,8 +347,8 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   function togglePin(id: Page) {
     setPinned(old => {
       const exists = old.includes(id);
-      if (!exists && old.length >= 10) { setNotice('最多置顶 10 个常用共享栏目。'); return old; }
-      const next = exists ? old.filter(item => item !== id) : [...old, id];
+      if (!exists && old.filter(canOpen).length >= 10) { setNotice('最多置顶 10 个常用共享栏目。'); return old; }
+      const next = exists ? old.filter(item => item !== id) : [...old.filter(canOpen), id, ...old.filter(item => !canOpen(item))].slice(0, 10);
       remember('devkit:portal-pinned', JSON.stringify(next));
       return next;
     });
@@ -351,7 +358,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     remember('devkit:portal-nav-view', next);
   }
   useLayoutEffect(() => {
-    if (scrollRoot) scrollRoot.scrollTop = positions.current[page] || 0;
+    if (scrollRoot && page) scrollRoot.scrollTop = positions.current[page] || 0;
   }, [page, scrollRoot]);
   useLayoutEffect(() => {
     if (!scrollRoot) return;
@@ -361,37 +368,36 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     resize.observe(scrollRoot);
     return () => resize.disconnect();
   }, [scrollRoot]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!session?.authenticated) return;
     const changed = () => {
-      const requested = hashPage(),
-        next =
-          requested && session.services?.[requested].enabled
-            ? requested
-            : orderedModules.find((module) => session.services?.[module.id].enabled)
-                ?.id;
-      if (next) {
-        if (next === page && requested === next) { sharedTabs.open(next, location.hash); return; }
-        navigate(next, false);
-        if (requested !== next) {
-          if (requested) setNotice(`目标主机未开放${modules.find(item => item.id === requested)?.name || '所选服务'}。`);
-          history.replaceState(null, "", "#" + next);
-        }
+      const requested = hashPage();
+      const next = requested && canOpen(requested) ? requested : page || available[0]?.id;
+      if (!next) return;
+      if (next !== page) navigate(next, false);
+      else {
+        sharedTabs.open(next, requested === next ? location.hash : workspaceHash(next));
+        remember("devkit:portal-page", next);
+      }
+      if (requested !== next) {
+        if (requested) setNotice('目标主机未开放所选栏目。');
+        history.replaceState(null, "", workspaceHash(next));
       }
     };
+    changed();
     window.addEventListener("popstate", changed);
     window.addEventListener("hashchange", changed);
     return () => {
       window.removeEventListener("popstate", changed);
       window.removeEventListener("hashchange", changed);
     };
-  }, [session, page, order]);
+  }, [session, page, order, plugins.registry]);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(""), 7000);
     return () => clearTimeout(timer);
   }, [notice]);
-  function adopt(value: Session) {
+  async function adopt(value: Session) {
     const normalized = value.authenticated
       ? {
           ...value,
@@ -413,27 +419,19 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
       setOrderTrigger(null);
       setNotice('');
       positions.current = {};
+      setSession(null);
+    }
+    if (normalized.authenticated) {
+      // A pre-login plugin request may have returned 401. Resolve the deep link
+      // only after refreshing the list with this visitor's permissions.
+      await refreshOfficialPlugins();
+      setVisitor(normalized.visitor || '');
+      remember('devkit:portal-visitor', normalized.visitor || '');
+    } else {
+      void refreshOfficialPlugins();
     }
     setRemoteAccess(normalized.authenticated ? normalized : null);
     setSession(normalized);
-    void refreshOfficialPlugins();
-    if (normalized.authenticated) {
-      setVisitor(normalized.visitor || '');
-      remember('devkit:portal-visitor', normalized.visitor || '');
-      const linked = hashPage();
-      const requested = linked || page;
-      if (linked && !normalized.services?.[linked]?.enabled) setNotice(`目标主机未开放${modules.find(module => module.id === linked)?.name || '所选服务'}。`);
-      const next = normalized.services?.[requested]?.enabled
-        ? requested
-        : orderedModules.find((module) => normalized.services?.[module.id].enabled)
-            ?.id;
-      if (next) {
-        sharedTabs.open(next, linked === next ? location.hash : workspaceHash(next));
-        setPage(next);
-        if (linked !== next) history.replaceState(null, "", "#" + next);
-        remember("devkit:portal-page", next);
-      }
-    }
   }
   async function connect() {
     setBusy(true);
@@ -443,9 +441,9 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
         await projectRequest("logout");
         rememberLogout(false);
       }
-      adopt(await projectRequest<Session>("session"));
+      await adopt(await projectRequest<Session>("session"));
     } catch (error) {
-      if (needsLogout.current) adopt({ authenticated: false, role: "viewer" });
+      if (needsLogout.current) await adopt({ authenticated: false, role: "viewer" });
       setMessage(connectionMessage(error));
     } finally {
       setBusy(false);
@@ -465,7 +463,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     setBusy(true);
     setMessage("");
     try {
-      adopt(await projectRequest<Session>("login", { visitor, password }));
+      await adopt(await projectRequest<Session>("login", { visitor, password }));
       setPassword(""); setShowPassword(false);
       setReauth(false);
       rememberLogout(false);
@@ -494,7 +492,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     } catch {
       offline = true;
     } finally {
-      adopt({ authenticated: false, role: "viewer" });
+      await adopt({ authenticated: false, role: "viewer" });
       setPassword(""); setShowPassword(false);
       setSource(null);
       setReauth(false);
@@ -507,15 +505,11 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
       );
     }
   }
-  const grants = session?.services || emptySharingServices();
-  const services = todosInstalled ? grants : { ...grants, 'project-todos': { enabled: false, edit: false } },
-    active = services[page],
-    available = orderedModules.filter(module => services[module.id].enabled);
-  const openTabs = sharedTabs.entries.filter(entry => services[entry.id].enabled).map(entry =>
+  const openTabs = sharedTabs.entries.filter(entry => canOpen(entry.id)).map(entry =>
     sharedTab(entry, () => navigate(entry.id, true, entry.hash), () => sharedTabs.close(entry.id)));
   const sortAction = available.length > 1 && <button type="button" className="shared-sort-action" aria-haspopup="dialog"
     onClick={event => setOrderTrigger(event.currentTarget)}><ListOrdered size={16} />排序</button>;
-  const summary = !active?.enabled
+  const summary = !page || !active?.enabled
     ? "没有可访问的服务"
     : [
         page === 'git' ? '按仓库授权' : ('edit' in active && active.edit)
@@ -539,9 +533,9 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
         page === 'incident-blackbox' && services['incident-blackbox'].capture ? '可触发一键现场快照' : '',
         page === 'protocol-lab' && services['protocol-lab'].connect ? '可建立实时连接与发送帧' : '',
         page === 'fleet-radar' && services['fleet-radar'].scan ? '可执行多机基线扫描' : '',
-        page === 'lan-hosts' && services['lan-hosts'].terminal ? '可使用 SSH / Telnet 终端' : '',
-        page === 'lan-hosts' && services['lan-hosts'].rdp ? '可连接远程桌面' : '',
-        page === 'lan-hosts' && services['lan-hosts'].files ? '可用 SFTP' : '',
+        page === 'lan-hosts' && services['lan-hosts'].terminal ? (Object.hasOwn(plugins.registry.protocols, 'telnet') ? '可使用 SSH / Telnet 终端' : '可使用 SSH 终端') : '',
+        page === 'lan-hosts' && services['lan-hosts'].rdp && Object.hasOwn(plugins.registry.protocols, 'rdp') ? '可连接远程桌面' : '',
+        page === 'lan-hosts' && services['lan-hosts'].files && services['lan-hosts'].terminal ? (Object.hasOwn(plugins.registry.protocols, 'ftp') ? '可用 SFTP / FTP / FTPS' : '可用 SFTP') : '',
         page === 'lan-hosts' && services['lan-hosts'].diagnose ? '可诊断连接' : '',
         page === 'lan-hosts' && services['lan-hosts'].discover ? '可发现主机' : '',
         page === 'lan-hosts' && services['lan-hosts'].wake ? '可唤醒主机' : '',
@@ -600,7 +594,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
           <>
             <span className="portal-workspace-mark" aria-hidden="true"><Code2 size={21} /></span>
             <div className="portal-current">
-              <strong><span className="portal-group-crumb">{sharedGroupFor(page).name}</span>{modules.find(item => item.id === page)?.name || '共享工作台'}</strong>
+              <strong>{page && <span className="portal-group-crumb">{sharedGroupFor(page).name}</span>}{modules.find(item => item.id === page)?.name || '共享工作台'}</strong>
               <small><span title={summary}>{summary}</span>{session.visitor && <span title={session.visitor}>{session.visitor}</span>}</small>
             </div>
           </>
@@ -635,7 +629,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
             currentModuleId={session?.authenticated && active?.enabled ? page : undefined}
             initialModuleId={session?.authenticated && active?.enabled ? page : undefined}
             availableModules={session?.authenticated ? available.map((m) => m.id) : undefined}
-            onOpenWorkspace={(id) => navigate(id)}
+            onOpenWorkspace={session?.authenticated ? navigate : undefined}
           />
         </Suspense>
       )}
@@ -643,14 +637,14 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
       {session?.authenticated && <>
         <aside className="portal-sidebar"><div className="portal-nav-heading"><span className="portal-nav-caption">共享工作台 ({available.length})</span>{sortAction}</div><PortalNavigation modules={available} page={page} navigate={navigate} pinned={pinned} recent={recentPages} view={navView} onViewChange={changeNavView} onTogglePin={togglePin} onManageOrder={event => setOrderTrigger(event.currentTarget)} /><p>共享主机 <strong>{location.host}</strong></p></aside>
         <NavigationSheet open={drawerOpen} close={() => setDrawerOpen(false)}><header><strong>共享工作台 ({available.length})</strong>{sortAction}<button className="secondary-button" aria-label="关闭共享导航" onClick={() => setDrawerOpen(false)}><X size={18} /></button></header><PortalNavigation modules={available} page={page} navigate={navigate} pinned={pinned} recent={recentPages} view={navView} onViewChange={changeNavView} onTogglePin={togglePin} onManageOrder={event => setOrderTrigger(event.currentTarget)} /></NavigationSheet>
-        {orderTrigger && <SharedWorkspaceOrder modules={available} defaultModules={modules.filter(item => services[item.id].enabled)} pinned={pinned}
+        {orderTrigger && <SharedWorkspaceOrder key={available.map(item => item.id).sort().join('|')} modules={available} defaultModules={modules.filter(item => canOpen(item.id))} pinned={pinned}
           onClose={() => { setOrderTrigger(null); orderTrigger.focus(); }}
           onSave={(sorted, nextPinned) => {
             let index = 0;
-            const next = order.map(id => services[id].enabled ? sorted[index++] : id);
+            const next = order.map(id => canOpen(id) ? sorted[index++] : id);
             remember('devkit:portal-order', JSON.stringify(next));
             setOrder(next);
-            const hiddenPinned = pinned.filter(id => !services[id].enabled);
+            const hiddenPinned = pinned.filter(id => !canOpen(id));
             const mergedPinned = [...new Set([...nextPinned, ...hiddenPinned])].slice(0, 10) as Page[];
             remember('devkit:portal-pinned', JSON.stringify(mergedPinned));
             setPinned(mergedPinned);
@@ -677,12 +671,12 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
           </section>
         ) : (
           <WorkspaceFeedback>
-            {active?.enabled && <div className="portal-context-row"><ProjectReturn page={page} /><details className="portal-access">
+            {page && active?.enabled && <div className="portal-context-row"><ProjectReturn page={page} /><details className="portal-access">
               <summary>主机与权限 <span>{location.host}</span></summary>
               <p>{summary}。{{
                 projects: '从当前浏览器打开入口，检测由共享主机发起。',
                 git: '仓库与上游凭据位于共享主机。',
-                'dev-docs': 'Linux 手册和自建开发文档保存在共享主机。',
+                'dev-docs': Object.hasOwn(plugins.registry.features, 'linux-manual') ? 'Linux 手册和自建开发文档保存在共享主机。' : '开发文档保存在共享主机。',
                 knowledge: '文档和历史版本保存在共享主机。',
                 'project-todos': '清单保存在共享主机。',
                 transfer: '文件、文字和链接经共享收件箱传送，受保护内容需输入取件密码。',
@@ -737,12 +731,8 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
                 <ProjectCenter visible={page === 'projects'} portal portalSession={session} />
               </WorkspacePane>
             )}
-            {services['dev-docs']?.enabled && <WorkspacePane id="panel-dev-docs" hidden={page !== 'dev-docs'} className="portal-page"><KnowledgeBase active={page === 'dev-docs'} section="dev-docs" portal visitor={session?.visitor || ''} canEdit={services['dev-docs'].edit} /></WorkspacePane>}
-            {services.knowledge?.enabled && <WorkspacePane id="panel-knowledge" className="portal-page" hidden={page !== 'knowledge'}><KnowledgeBase active={page === 'knowledge'} portal visitor={session?.visitor || ''} canEdit={services.knowledge.edit} /></WorkspacePane>}
-            {services.git.enabled && <WorkspacePane id="panel-git" className="portal-page" hidden={page !== 'git'}><GitWorkspace active={page === 'git'} portal edit={services.git.edit} sync={services.git.sync} /></WorkspacePane>}
-            {grants['project-todos'].enabled && <WorkspacePane id="panel-project-todos" className="portal-page" hidden={page !== 'project-todos'}><TodoLists portal active={page === 'project-todos'} canEdit={grants['project-todos'].edit} /></WorkspacePane>}
-            {(['transfer', 'mock', 'whiteboard', 'relay'] as const).map(id => services[id]?.enabled && <WorkspacePane id={'panel-' + id} key={id} className="portal-page" hidden={page !== id}><CollaborationPage module={id} active={page === id} edit={services[id].edit} onPrepareHttp={setHttpInitial} portalActions={collaborationActions} /></WorkspacePane>)}
-            {services['project-archive'].enabled && <WorkspacePane id="panel-project-archive" className="portal-page" hidden={page !== 'project-archive'}><ProjectArchive active={page === 'project-archive'} access={services['project-archive']} /></WorkspacePane>}
+            <PluginWorkspaces page={page} services={services} visitor={session?.visitor} onPrepareHttp={setHttpInitial} portalActions={collaborationActions} />
+            {services.transfer.enabled && <WorkspacePane id="panel-transfer" className="portal-page" hidden={page !== 'transfer'}><CollaborationPage module="transfer" active={page === 'transfer'} edit={services.transfer.edit} onPrepareHttp={setHttpInitial} portalActions={collaborationActions} /></WorkspacePane>}
             {services['file-shares'].enabled && <WorkspacePane id="panel-file-shares" className="portal-page" hidden={page !== 'file-shares'}><PublishedFileShares active={page === 'file-shares'} /></WorkspacePane>}
             {services.nginx.enabled && (
               <WorkspacePane id="panel-nginx"
@@ -759,17 +749,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
             {services.monitor.enabled && <WorkspacePane id="panel-monitor" className="portal-page" hidden={page !== 'monitor'}><MonitorCenter active={page === 'monitor'} /></WorkspacePane>}
             {services.logs.enabled && <WorkspacePane id="panel-logs" className="portal-page" hidden={page !== 'logs'}><LogCenter active={page === 'logs'} /></WorkspacePane>}
             {services['lan-hosts'].enabled && <WorkspacePane id="panel-lan-hosts" className="portal-page" hidden={page !== 'lan-hosts'}><LanHosts portal active={page === 'lan-hosts'} onOpenMonitor={id => openWorkspaceLink('monitor', id)} /></WorkspacePane>}
-            {services['db-workbench'].enabled && <WorkspacePane id="panel-db-workbench" className="portal-page" hidden={page !== 'db-workbench'}><DbWorkbench active={page === 'db-workbench'} canEdit={services['db-workbench'].edit} canQuery={services['db-workbench'].query} canWrite={services['db-workbench'].write} /></WorkspacePane>}
-            {services.containers.enabled && <WorkspacePane id="panel-containers" className="portal-page" hidden={page !== 'containers'}><ContainersWorkspace active={page === 'containers'} canEdit={services.containers.edit} canControl={services.containers.control} /></WorkspacePane>}
-            {services['cron-jobs'].enabled && <WorkspacePane id="panel-cron-jobs" className="portal-page" hidden={page !== 'cron-jobs'}><CronJobsWorkspace active={page === 'cron-jobs'} canEdit={services['cron-jobs'].edit} canControl={services['cron-jobs'].control} /></WorkspacePane>}
-            {services['env-vault'].enabled && <WorkspacePane id="panel-env-vault" className="portal-page" hidden={page !== 'env-vault'}><EnvVaultWorkspace active={page === 'env-vault'} canEdit={services['env-vault'].edit} canReveal={services['env-vault'].reveal} /></WorkspacePane>}
-            {services.runbooks.enabled && <WorkspacePane id="panel-runbooks" className="portal-page" hidden={page !== 'runbooks'}><RunbooksWorkspace active={page === 'runbooks'} canEdit={services.runbooks.edit} canRun={services.runbooks.run} /></WorkspacePane>}
-            {services['audit-release'].enabled && <WorkspacePane id="panel-audit-release" className="portal-page" hidden={page !== 'audit-release'}><AuditReleaseWorkspace active={page === 'audit-release'} canEdit={services['audit-release'].edit} /></WorkspacePane>}
             {services['net-diag'].enabled && <WorkspacePane id="panel-net-diag" className="portal-page" hidden={page !== 'net-diag'}><NetDiagWorkspace active={page === 'net-diag'} canEdit={services['net-diag'].edit} canControl={services['net-diag'].control} /></WorkspacePane>}
-            {services['traffic-proxy'].enabled && <WorkspacePane id="panel-traffic-proxy" className="portal-page" hidden={page !== 'traffic-proxy'}><TrafficProxyWorkspace active={page === 'traffic-proxy'} canEdit={services['traffic-proxy'].edit} canControl={services['traffic-proxy'].control} /></WorkspacePane>}
-            {services['incident-blackbox'].enabled && <WorkspacePane id="panel-incident-blackbox" className="portal-page" hidden={page !== 'incident-blackbox'}><IncidentBlackboxWorkspace active={page === 'incident-blackbox'} canEdit={services['incident-blackbox'].edit} canCapture={services['incident-blackbox'].capture} /></WorkspacePane>}
-            {services['protocol-lab'].enabled && <WorkspacePane id="panel-protocol-lab" className="portal-page" hidden={page !== 'protocol-lab'}><ProtocolLabWorkspace active={page === 'protocol-lab'} canEdit={services['protocol-lab'].edit} canConnect={services['protocol-lab'].connect} /></WorkspacePane>}
-            {services['fleet-radar'].enabled && <WorkspacePane id="panel-fleet-radar" className="portal-page" hidden={page !== 'fleet-radar'}><FleetRadarWorkspace active={page === 'fleet-radar'} canEdit={services['fleet-radar'].edit} canScan={services['fleet-radar'].scan} /></WorkspacePane>}
             {services.http.enabled && (
               <WorkspacePane id="panel-http"
                 className="portal-page"
@@ -807,7 +787,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
 
 function PortalNavigation({ modules, page, navigate, pinned, recent, view, onViewChange, onTogglePin, onManageOrder }: {
   modules: { id: Page; name: string }[];
-  page: Page;
+  page?: Page;
   navigate: (page: Page) => void;
   pinned: readonly Page[];
   recent: readonly Page[];
@@ -817,7 +797,7 @@ function PortalNavigation({ modules, page, navigate, pinned, recent, view, onVie
   onManageOrder: (event: React.MouseEvent<HTMLButtonElement>) => void;
 }) {
   const [filter, setFilter] = useState('');
-  const q = filter.trim().toLowerCase();
+  const q = modules.length >= 6 ? filter.trim().toLowerCase() : '';
   const visible = q
     ? modules.filter(m => `${m.name} ${m.id} ${sharedGroupFor(m.id).name} ${workspaceModuleNav[m.id].hint}`.toLowerCase().includes(q))
     : modules;

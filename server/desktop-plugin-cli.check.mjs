@@ -1,4 +1,4 @@
-import { signedCatalog, publicKey } from '../scripts/plugin-fixture.mjs';
+import { pluginManifest, publicKey, signedCatalog } from '../scripts/plugin-fixture.mjs';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -22,7 +22,8 @@ async function fixture(t) {
   for (const name of ['desktop-plugin-cli', 'plugin-commands', 'official-plugins', 'offline-plugins', 'plugin-download',
     'plugin-library-http', 'http-listener', 'atomic-file', 'project-lock'])
     await cp(new URL('./' + name + '.mjs', import.meta.url), path.join(bin, name + '.mjs'));
-  await cp(new URL('../shared/plugin-library-address.mjs', import.meta.url), path.join(root, 'shared', 'plugin-library-address.mjs'));
+  for (const name of ['plugin-library-address', 'workspace-plugins', 'sharing'])
+    await cp(new URL('../shared/' + name + '.mjs', import.meta.url), path.join(root, 'shared', name + '.mjs'));
   const module = await readFile(new URL('./plugin-catalog.mjs', import.meta.url), 'utf8');
   await writeFile(path.join(bin, 'plugin-catalog.mjs'), module.replace(/-----BEGIN PUBLIC KEY-----[^]+?-----END PUBLIC KEY-----/, publicKey.trim()));
   const env = { ...process.env, HOME: root, XDG_CONFIG_HOME: root, APPDATA: root };
@@ -31,14 +32,15 @@ async function fixture(t) {
   const appData = process.platform === 'darwin' ? path.join(root, 'Library', 'Application Support') : root;
   const directory = path.join(appData, 'DevKit', 'official-plugins');
   const zip = new JSZip();
-  zip.file('plugin.json', JSON.stringify({ id: 'mermaid', version: '1.0.0' }));
+  const manifest = pluginManifest('mermaid', '1.1.0', { name: '绘图' });
+  zip.file('plugin.json', JSON.stringify(manifest));
   zip.file('mermaid.min.js', '/* verified module */');
   const bytes = await zip.generateAsync({ type: 'nodebuffer' });
   const sha256 = createHash('sha256').update(bytes).digest('hex');
-  const filename = 'mermaid-1.0.0.devkit-plugin';
+  const filename = 'mermaid-1.1.0.devkit-plugin';
   const url = 'https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/' + filename;
   const catalogFile = path.join(root, 'official-plugins.json');
-  await writeFile(catalogFile, signedCatalog({ id: 'mermaid', name: '绘图', version: '1.0.0', filename, sha256, size: bytes.length, url }));
+  await writeFile(catalogFile, signedCatalog({ ...manifest, filename, sha256, size: bytes.length, url }));
   const offline = '本地 插件.devkit-plugin';
   await writeFile(path.join(root, offline), bytes);
   const cli = path.join(bin, 'desktop-plugin-cli.mjs');
@@ -76,7 +78,7 @@ test('a separate desktop CLI and live workbench share the user profile and verif
   assert.match((await run('offline')).stdout, /mermaid.*未安装.*本地 插件/);
   assert.equal(JSON.parse((await run('offline', '--json')).stdout).packages[0].plugin.id, 'mermaid');
   await assert.rejects(run('install', 'other', '--offline'), /没有找到/);
-  assert.match((await run('install', 'mermaid', '--offline')).stdout, /1.0.0 已启用/);
+  assert.match((await run('install', 'mermaid', '--offline')).stdout, /1.1.0 已启用/);
   assert.equal(host.has('mermaid'), true);
   await run('disable', 'mermaid');
   assert.match((await run('install', 'mermaid', '--offline')).stdout, /已停用/);
@@ -120,7 +122,7 @@ test('the sharing CLI serves a separate client profile over loopback and stops w
     assert.match((await client('lan', address)).stdout, /mermaid/);
     await assert.rejects(client('install', 'other', '--lan', address), { code: 1 });
     const result = await client('install', 'mermaid', '--lan', address);
-    assert.match(result.stdout, /mermaid.*1\.0\.0/);
+    assert.match(result.stdout, /mermaid.*1\.1\.0/);
     assert.ok(result.stdout.includes(address));
     assert.equal(await readFile(target.file('mermaid', 'mermaid.min.js'), 'utf8'), '/* verified module */');
     assert.equal(await target.offlineFolder(), '');

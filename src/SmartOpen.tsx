@@ -1,4 +1,4 @@
-import { toolPluginAction } from './tool-plugins';
+import { useActiveCatalog } from './active-catalog';
 import { TextArea } from './TextControl';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Braces, ClipboardPaste, FileUp, ListChecks, Pipette, ScanLine } from 'lucide-react';
@@ -9,8 +9,7 @@ import { experienceFor } from './tool-experience';
 import { modShortcut } from './platform-keys';
 import { actionSuggestion, archiveActions, isTaskQuery, supportsArchiveIntake } from './task-discovery';
 import { useTaskSuggestion } from './useTaskSuggestion';
-import { openPluginManager, useOfficialPlugins } from './official-plugins';
-import { diagramPluginAction } from './analysis/mermaid';
+import { openPluginManager } from './official-plugins';
 
 import FileMeta from './FileMeta';
 import { readText } from './files';
@@ -21,18 +20,17 @@ type OverviewMatch = Suggestion | PluginSuggestion | ConfigSuggestion;
 const samples = [
   { label: 'JSON', text: '{"items":[{"name":"DevKit","count":3}]}', Icon: Braces },
   { label: '色值', text: '#1984ae', Icon: Pipette },
-  { label: '待办', text: '- [ ] 核对发布说明', Icon: ListChecks },
+  { label: '待办', workspace: 'project-todos', text: '- [ ] 核对发布说明', Icon: ListChecks },
 ];
 
 export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
-  const plugins = useOfficialPlugins();
-  const mermaidAction = diagramPluginAction(plugins);
+  const { accepts, hasWorkspace } = useActiveCatalog();
   const [input, setInput] = useState('');
   const [detected, setSuggestions] = useState<OverviewMatch[]>([]);
   const [unmatchedQuery, setUnmatchedQuery] = useState('');
-  const { action, pending, unavailable, offerSearch, retry } = useTaskSuggestion(unmatchedQuery);
+  const { action, pending, unavailable, retry } = useTaskSuggestion(unmatchedQuery);
   const plainTextOnly = !!unmatchedQuery && !action;
-  const suggestions = action ? [action] : detected;
+  const suggestions = action ? [action] : detected.filter(accepts);
   const [error, setError] = useState('');
   const root = useRef<HTMLElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -44,6 +42,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
   const [source, setSource] = useState<DetectedFile>();
   const [selectedFiles, setSelectedFiles] = useState<readonly File[]>();
   function openMatch(match: OverviewMatch) {
+    if (!accepts(match)) return;
     if (match.kind === 'plugin') openPluginManager(undefined, match.view, match.intent);
     else if (match.kind === 'config') window.dispatchEvent(new Event('devkit:open-config-storage'));
     else onOpen(match, source, selectedFiles);
@@ -72,7 +71,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
       setUnmatchedQuery(unresolved ? value : '');
       setSuggestions(matches);
       setError('');
-      return unresolved ? [] : matches;
+      return unresolved ? [] : matches.filter(accepts);
     } catch (failure) {
       setSuggestions([]);
       setUnmatchedQuery('');
@@ -215,7 +214,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
           else if (!composing.current) inspectAfterTyping(value);
         }} />
       {!input && !selectedFiles && !source && <div className="intake-samples" role="group" aria-label="载入识别示例"><span>试用示例</span>
-        {samples.map(({ label, text, Icon }) => <button type="button" key={label} onClick={() => { updateInput(text); inspect(text); editor.current?.focus(); }}><Icon size={14} />{label}</button>)}
+        {samples.filter(sample => !('workspace' in sample) || hasWorkspace(sample.workspace!)).map(({ label, text, Icon }) => <button type="button" key={label} onClick={() => { updateInput(text); inspect(text); editor.current?.focus(); }}><Icon size={14} />{label}</button>)}
       </div>}
       <div className="smart-open-actions">
         {desktop ? <MotionButton className="secondary-button smart-open-paste" onClick={() => editor.current?.focus()}>
@@ -229,8 +228,8 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
       </div>
     </div>
     {error && <p role="alert" className="smart-open-error">{error}</p>}
+    {detected.length > 0 && !suggestions.length && !plainTextOnly && <p role="status" className="smart-open-status">没有找到匹配的操作。</p>}
     {plainTextOnly && <p role="status" className="smart-open-status">{pending ? '正在本地匹配操作…'
-      : offerSearch ? <>没有找到明确匹配的操作。<button type="button" className="text-button" onClick={offerSearch}>用「离线智能搜索」增强语句匹配</button></>
       : unavailable ? <>本地语义匹配暂不可用。 <button type="button" className="text-button" onClick={retry}>重试</button></>
       : '没有找到明确匹配的操作。'}</p>}
     {(['tool', 'workspace', 'plugin', 'config'] as const).map(kind => {
@@ -240,12 +239,8 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
         if (match.kind === 'plugin' || match.kind === 'config') return <button type="button" className="smart-suggestion" key={match.id} onClick={() => openMatch(match)}>
           <span><strong>{match.name}</strong><small>{match.reason}</small></span><ArrowRight size={15} aria-hidden="true" />
         </button>;
-        const action = toolPluginAction(match.id, plugins);
         return <button type="button" className="smart-suggestion" key={match.id} onClick={() => openMatch(match)}>
-        <span><strong>{match.taskAction ? match.reason : match.name}</strong><small>{match.taskAction ? match.name : match.reason}</small>{action ? <small className="smart-target">{action.label}</small> : match.id === 'mermaid-diagram' && mermaidAction && !mermaidAction.checking
-          ? <small className="smart-target">{mermaidAction.label}</small>
-          : match.id === 'project-todos' && plugins.ready && !plugins.installed.has('project-todos') ? <small className="smart-target">启用待办清单插件后导入</small>
-          : match.kind === 'tool' && match.input !== undefined && <small className="smart-target">{experienceFor(match.id, { ...defaultOptions[match.id], ...match.options }).action}</small>}</span><ArrowRight size={15} aria-hidden="true" />
+        <span><strong>{match.taskAction ? match.reason : match.name}</strong><small>{match.taskAction ? match.name : match.reason}</small>{match.kind === 'tool' && match.input !== undefined && <small className="smart-target">{experienceFor(match.id, { ...defaultOptions[match.id], ...match.options }).action}</small>}</span><ArrowRight size={15} aria-hidden="true" />
       </button>;
       };
       if (plainTextOnly) return <details key={unmatchedQuery} className="smart-open-results"><summary>作为普通文本处理</summary>

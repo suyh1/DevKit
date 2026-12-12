@@ -1,32 +1,36 @@
+import { createPluginRegistry } from '../../shared/workspace-plugins.mjs';
+import catalog from '../../official-plugins.json';
 import { expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createTask, changeToolOption, defaultPreferences, editTask, importWorkspace, pairedAnalysisSample, workspaceSnapshot } from '../workbench';
-import { pluginForTool, toolPluginAction } from '../tool-plugins';
+import { activeCatalog } from '../active-catalog';
 import { transform } from '../tools';
 import ToolWorkspace from '../ToolWorkspace';
 import { byAnalysis } from './catalog';
 import { largeReports } from './large-reports';
 import { runAnalysis } from './run';
 
-it('keeps analysis task entry points and routes their calculations only through the signed catalog', () => {
+it('exposes analysis tools only through their registered provider', () => {
   const providers = {
     'java-diagnostics': ['thread-dump', 'gc-pauses', 'jar-inspect', 'maven-path'],
     'frontend-performance': ['source-map', 'cpu-profile', 'bundle-size'],
     protobuf: ['proto-diff'],
     'sql-analysis': ['mybatis-sql', 'pg-plan', 'sql-dialect', 'ddl-impact'],
   };
-  const offline = { ready: true, plugins: [], searchId: '', error: '', revisions: {}, installed: new Set<string>() };
+  const core = activeCatalog(createPluginRegistry([]));
   for (const [plugin, tools] of Object.entries(providers)) {
+    const registry = createPluginRegistry(catalog.plugins.filter(item => item.id === plugin));
+    const enabled = activeCatalog(registry);
     for (const tool of tools) {
       const spec = byAnalysis.get(tool)!;
-      expect(pluginForTool(tool)?.id, tool).toBe(plugin);
-      expect(toolPluginAction(tool, offline)?.label).toContain('安装');
-      expect(toolPluginAction(tool, { ...offline, installed: new Set([plugin]) })).toBeUndefined();
+      expect(core.hasTool(tool), tool).toBe(false);
+      expect(registry.tools[tool], tool).toBe(plugin);
+      expect(enabled.hasTool(tool), tool).toBe(true);
       if (spec.ext !== 'file') expect(() => runAnalysis(tool, spec.sample, spec.options)).toThrow('官方插件');
     }
   }
   for (const id of providers['frontend-performance']) expect(largeReports.has(id)).toBe(true);
-  for (const id of ['sql', 'json', 'zip-inventory', 'type-json', 'spring-config', 'har-waterfall']) expect(pluginForTool(id)).toBeUndefined();
+  for (const id of ['sql', 'json', 'zip-inventory', 'type-json', 'spring-config', 'har-waterfall']) expect(core.hasTool(id), id).toBe(true);
 });
 
 it('keeps local SQL formatting available without sample values leaking into related tasks', async () => {

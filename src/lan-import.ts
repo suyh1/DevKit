@@ -1,6 +1,21 @@
 import { defaultPort } from './lan-protocols';
 import { parseCsv } from './practical';
-import type { HostDraft } from './lan-api';
+import type { HostDraft, HostImportRow } from './lan-api';
+
+// Unsupported entries must not consume the host's connection quota or change
+// which original CSV lines a checked preview row refers to.
+export async function previewHostImport(drafts: HostDraft[], modes: readonly HostDraft['mode'][], preview: (items: HostDraft[]) => Promise<HostImportRow[]>) {
+  if (drafts.length > 200) throw new Error('每次最多预览 200 条连接。');
+  const indices = drafts.flatMap(({ mode }, index) => modes.includes(mode) ? [index] : []);
+  const rows: HostImportRow[] = drafts.map((_, index) => ({ index, error: '当前连接方式不可用。' }));
+  if (indices.length) {
+    for (const row of await preview(indices.map(index => drafts[index]))) {
+      const index = indices[row.index];
+      rows[index] = { ...row, index };
+    }
+  }
+  return rows;
+}
 
 export function parseHostCsv(text: string): HostDraft[] {
   const [headers, ...rows] = parseCsv(text, ',');

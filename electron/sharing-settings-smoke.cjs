@@ -71,8 +71,11 @@ module.exports = async function sharingSettingsSmoke(window, output) {
       'document.querySelector(".global-sharing-button")?.dataset.sharingState==="stopped"',
     );
     await openShortcut(".global-sharing-button");
-    assert.deepEqual(await js('[...document.querySelectorAll(".sharing-service")].map(service => service.dataset.service).sort()'),
-      Object.keys((await import('../shared/sharing.mjs')).emptySharingServices()).sort());
+    const registered = await js('window.devkitPlugins.request("snapshot").then(s => Object.keys(s.registry.workspaces).sort())');
+    const servicesShown = await js('[...document.querySelectorAll(".sharing-service")].map(service => service.dataset.service).sort()');
+    assert.deepEqual(servicesShown, registered);
+    const documentsEnabled = await js('window.devkitPlugins.request("list").then(list => list.some(item => item.id === "documents" && item.status === "enabled"))');
+    for (const id of ['dev-docs', 'knowledge']) assert.equal(servicesShown.includes(id), documentsEnabled);
     assert.equal(
       await js(
         '[...document.querySelectorAll(".sharing-service-toggle input")].every(input=>!input.checked)',
@@ -370,19 +373,22 @@ module.exports = async function sharingSettingsSmoke(window, output) {
       await wait('document.querySelector(".td-editor .cm-content")?.textContent.includes("Archive:")');
       const sourceLines = '[...document.querySelectorAll(".td-editor .cm-line")].map(line => line.textContent)';
       const originalDraft = await js(sourceLines);
-      const retained = 'document.querySelector("#panel-project-todos")?.textContent.includes("保留了未保存的编辑")';
+      const retained = 'document.querySelector(".todo-draft-notice")?.textContent.includes("保留了未保存的编辑")';
+      const hiddenTodo = '!document.querySelector("#tab-project-todos, #panel-project-todos")';
       await desktopPlugin('disable');
-      await wait(retained);
+      await wait(`${retained} && ${hiddenTodo}`);
       await desktopPlugin('uninstall');
-      assert.ok(await js(retained));
+      assert.ok(await js(`${retained} && ${hiddenTodo}`));
       dialog.showSaveDialog = async (_parent, options) => {
         assert.equal(options.defaultPath, '本机清单.todo');
         return { canceled: false, filePath: exportedFile };
       };
-      await click('导出草稿', '#panel-project-todos button');
-      await wait('document.querySelector("#panel-project-todos [role=status]")?.textContent.includes("已保存")');
+      await click('导出草稿', '.todo-draft-notice button');
+      await wait('document.querySelector(".todo-draft-notice [role=status]")?.textContent.includes("已保存")');
       assert.equal(await fs.readFile(exportedFile, 'utf8'), originalDraft.join('\n'));
       await desktopPlugin('import');
+      await navigate('待办清单');
+      await wait('!document.querySelector(".todo-draft-notice")');
       await wait('document.querySelector(".td-sheet-head")?.textContent.includes("草稿 · 未保存")');
       await js('document.querySelector(".td-toolbar .td-more").open = true');
       if (!await js('document.querySelector(".td-toolbar [title=查看原始语法]")?.getAttribute("aria-pressed") === "true"')) {
@@ -470,8 +476,12 @@ module.exports = async function sharingSettingsSmoke(window, output) {
         input.dispatchEvent(new Event('input', { bubbles: true }));
       })()`);
       await desktopPlugin('disable');
-      await wait(retained, web);
+      await wait(`${retained} && ${hiddenTodo}`, web);
+      const todoEntry = 'document.querySelector(".portal-sidebar .portal-nav-row [title=待办清单]")';
+      assert.ok(await web('!' + todoEntry));
       await desktopPlugin('enable');
+      await wait(`!!${todoEntry} && !document.querySelector(".todo-draft-notice")`, web);
+      if (!await web('!!document.querySelector("#panel-project-todos:not([hidden])")')) await web(todoEntry + '.click()');
       await wait(nameInput + '?.value === "终端启停后继续"', web);
       await click('取消', 'dialog[open] button', web);
       browser.hide();
@@ -522,6 +532,7 @@ module.exports = async function sharingSettingsSmoke(window, output) {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(value)});
         input.dispatchEvent(new Event('input', { bubbles: true }));
       })()`);
+      await navigate('待办清单');
       await importTodo(js, syntaxBody, '桌面扩展语法');
       await click('大纲', toolbar);
       if (await js('document.querySelector(".td-toolbar [title=查看原始语法]")?.getAttribute("aria-pressed") === "true"')) {
@@ -600,7 +611,10 @@ module.exports = async function sharingSettingsSmoke(window, output) {
       await fillSyntax('input', '网页待办', web);
       await click('写入清单', '.td-syntax-form button', web);
       await wait('Array.from(document.querySelectorAll(".td-outline option")).some(option => option.textContent === "网页待办")', web);
+      // The syntax form moves the editor to the new view on the next frame.
+      await wait('document.activeElement.matches(".td-editor .cm-content") && document.querySelector(".td-editor .cm-activeLine")?.textContent.includes("网页待办")', web);
       await jump('核对下载', web);
+      await wait('document.querySelector(".td-editor .cm-activeLine")?.textContent.includes("核对下载")', web);
       await click('添加子任务', toolbar, web);
       await web(`(() => {
         const clipboardData = new DataTransfer();

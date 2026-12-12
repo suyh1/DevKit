@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { tools, transform, defaultOptions } from './tools';
 import { byAnalysis } from './analysis/catalog';
-import { pluginForTool } from './tool-plugins';
+import { pluginToolIds } from '../shared/workspace-plugins.mjs';
 
 describe('additional offline utilities', () => {
   it('runs every built-in sample with defaults and an explicit test-only HMAC key', async () => {
     expect(tools).toHaveLength(114);
-    for (const tool of tools.filter(t => byAnalysis.get(t.id)?.ext !== 'file' && t.id !== 'mermaid-diagram' && !pluginForTool(t.id))) expect(await transform(tool.id, tool.sample, { ...defaultOptions[tool.id], ...(tool.id === 'hmac' ? { key: 'test-only-key' } : {}) }), tool.id).toBeTruthy();
+    for (const tool of tools.filter(t => byAnalysis.get(t.id)?.ext !== 'file' && !pluginToolIds.has(t.id))) expect(await transform(tool.id, tool.sample, { ...defaultOptions[tool.id], ...(tool.id === 'hmac' ? { key: 'test-only-key' } : {}) }), tool.id).toBeTruthy();
   });
   it('decodes JWT fields and NumericDate claims without claiming verification', async () => {
     const token = tools.find(tool => tool.id === 'jwt')!.sample;

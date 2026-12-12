@@ -18,7 +18,7 @@ export type ServiceDraft = { kind: 'jar' | 'npm' | 'program' | 'script'; jar?: s
 
 export type Suggestion = { taskAction?: true } & (
   | { kind: 'tool'; id: ToolId; name: string; reason: string; input?: string; options?: Options }
-  | { kind: 'workspace'; id: WorkspaceModuleId; name: string; reason: string; service?: ServiceDraft; hostDraft?: Partial<import('./lan-api').HostDraft>; resourceId?: string; archivePath?: string; gitMode?: import('./git-api').GitMode;gitSeed?:import('./git-api').GitSeed; httpDraft?: HttpDraft; workspaceInput?: string; options?: never });
+  | { kind: 'workspace'; feature?: string; protocol?: string; id: WorkspaceModuleId; name: string; reason: string; service?: ServiceDraft; hostDraft?: Partial<import('./lan-api').HostDraft>; resourceId?: string; archivePath?: string; gitMode?: import('./git-api').GitMode;gitSeed?:import('./git-api').GitSeed; httpDraft?: HttpDraft; workspaceInput?: string; options?: never });
 export const DETECTION_LIMIT = 200_000;
 
 // Desktop actions stay outside the tool and shared-workspace registries.
@@ -566,6 +566,8 @@ export function inspectContent(input: string, fileName?: string): { suggestions:
   if (!text && !/[\ufeff\u00a0]/.test(input)) return { suggestions: [] };
   const matches = new Map<string, Suggestion>();
   const add = (s: Suggestion) => { if (!matches.has(s.id)) matches.set(s.id, s); };
+  const extension = (id: WorkspaceModuleId, reason: string, context: { feature?: string; protocol?: string; resourceId?: string }) =>
+    add({ ...context, kind: 'workspace', id, name: workspaceNames.get(id)!, reason });
   const rules: Rules = {
     tool: (id, reason, options, source = input) => add({ kind: 'tool', id, name: toolNames.get(id)!, reason, options, input: source }),
     open: (id, reason, options) => add({ kind: 'tool', id, name: toolNames.get(id)!, reason, options }),
@@ -596,12 +598,15 @@ export function inspectContent(input: string, fileName?: string): { suggestions:
     if (/^(?:hosts|hosts\s*切换|网络诊断|网络与本机环境诊断)$/i.test(text)) rules.workspace('net-diag', '进入 Hosts 与端口进程管理');
     if (/^(?:http\s*代理|流量时光机|流量代理|抓包代理|多代理抓包|联调抓包|共享抓包|混沌注入|故障代理|故障注入|chaos\s*proxy)$/i.test(text)) rules.workspace('traffic-proxy', '进入 HTTP 代理与故障注入');
     if (/^(?:故障黑匣子|黑匣子|现场快照|故障快照|故障复盘|incident)$/i.test(text)) rules.workspace('incident-blackbox', '进入故障快照与复盘');
-    if (/^(?:协议工坊|(?:网络)?协议调试|(?:websocket|sse|tcp|udp|串口)\s*调试|protocol\s*lab)$/i.test(text)) rules.workspace('protocol-lab', '进入网络与串口协议调试');
+    if (/^串口\s*调试$/.test(text)) extension('protocol-lab', '进入网络与串口协议调试', { protocol: 'serial' });
+    if (/^(?:协议工坊|(?:网络)?协议调试|(?:websocket|sse|tcp|udp)\s*调试|protocol\s*lab)$/i.test(text)) rules.workspace('protocol-lab', '进入网络与串口协议调试');
     if (/^(?:漂移雷达|环境漂移|多机巡检|多机基线|环境基线|基线比对|fleet\s*radar)$/i.test(text)) rules.workspace('fleet-radar', '进入多机环境基线比对');
-    if (/^(?:局域网主机|主机清单|ssh\s*终端|远程终端|远程桌面|vnc\s*与\s*rdp\s*远程桌面|ftp\s*与\s*ftps)$/i.test(text)) rules.workspace('lan-hosts', '进入远程主机与终端');
-    if (text === '高级终端') rules.workspace('lan-hosts', '打开终端会话后，在高级终端中查找或保存历史输出');
+    if (/^(?:局域网主机|主机清单|ssh\s*终端|远程终端)$/i.test(text)) rules.workspace('lan-hosts', '进入远程主机与终端');
+    if (/^(?:远程桌面|vnc\s*与\s*rdp\s*远程桌面)$/i.test(text)) extension('lan-hosts', '进入远程主机与终端', { protocol: 'rdp' });
+    if (/^ftp\s*与\s*ftps$/i.test(text)) extension('lan-hosts', '进入远程主机与终端', { protocol: 'ftp' });
+    if (text === '高级终端') extension('lan-hosts', '打开终端会话后，在高级终端中查找或保存历史输出', { feature: 'terminal-tools' });
     if (/^(?:跨网互联|跨网路由|跨网隧道|wireguard\s*隧道)$/i.test(text)) rules.workspace('relay', '进入跨网路由与隧道');
-    if (/^linux\s*命令(?:大全|手册)$/i.test(text)) rules.workspace('dev-docs', '查阅 Linux 命令分类文档', undefined, 'folder:Linux 命令大全');
+    if (/^linux\s*命令(?:大全|手册)$/i.test(text)) extension('dev-docs', '查阅 Linux 命令分类文档', { resourceId: 'folder:Linux 命令大全', feature: 'linux-manual' });
     if (text === '快速链接设置' || text === '快传链接设置') rules.workspace('transfer', '进入局域网快传管理快速链接');
     if (matches.size) return { suggestions: [...matches.values()] };
   }
@@ -680,7 +685,7 @@ export function inspectContent(input: string, fileName?: string): { suggestions:
   serviceRules(text, lines[0], rules);
   documentRules(text, lines, rules, input);
   const commandHelp = /^(?:sudo[ \t]+)?(ls|pwd|cat|tail|wc|which|df|du|find|grep|awk|sed|tar|chmod|chown|systemctl|journalctl|free|lsblk|lsusb|lscpu|uname|uptime|vmstat|top|ps|ss|ip|man)(?:[ \t]+[^\r\n]+)?$/.exec(text);
-  if (commandHelp) rules.workspace('dev-docs', '查阅命令的中文用法和示例', undefined, 'search:' + commandHelp[1]);
+  if (commandHelp) extension('dev-docs', '查阅命令的中文用法和示例', { resourceId: 'search:' + commandHelp[1], feature: 'linux-manual' });
   if (matches.size === 1 && matches.has('base64') && /^[a-z]{4,8}$/i.test(text)) {
     const correction = findCatalogCorrection(text);
     if (correction) return { suggestions: [correction, ...matches.values()] };

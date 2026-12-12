@@ -12,6 +12,10 @@ module.exports = async function navigationSmoke(window, output) {
     }
     throw new Error(`Category condition not met: ${expression}`);
   }
+  // The entrance lasts 300 ms and can start a frame after the click. Measure
+  // the panel only once Chromium has applied the final position and size.
+  const waitForLayout = selector => wait(`document.querySelector(${JSON.stringify(selector)})?.getAnimations()
+    .every(animation => !animation.pending && animation.playState === "finished")`);
   const key = async (keyCode, modifiers = []) => {
     window.webContents.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
     if (keyCode === 'Enter') window.webContents.sendInputEvent({ type: 'char', keyCode: '\r' });
@@ -21,7 +25,7 @@ module.exports = async function navigationSmoke(window, output) {
   const open = async category => {
     await js(`document.querySelector('.category-trigger[data-category="${category}"]').click()`);
     await wait('!!document.querySelector(".category-panel")');
-    await settle();
+    await waitForLayout('#category-tool-panel');
   };
   const size = window.getSize(), minimum = window.getMinimumSize();
   window.setMinimumSize(360, 600);
@@ -142,7 +146,7 @@ module.exports = async function navigationSmoke(window, output) {
   const beforeShared = await js(categoryPositions);
   await js(`document.querySelector('${sharedTrigger}').click()`);
   await wait(`!!document.querySelector('${sharedPanel}:popover-open')`);
-  await settle();
+  await waitForLayout(sharedPanel);
   assert.deepEqual(await js(categoryPositions), beforeShared, 'Opening shared navigation keeps category entrances fixed');
   assert.equal(await js(`(() => {
     const panel = document.querySelector('${sharedPanel}').getBoundingClientRect();
@@ -180,7 +184,7 @@ module.exports = async function navigationSmoke(window, output) {
     }
     await js(`document.querySelector('${sharedTrigger}').click()`);
     await wait(`document.querySelector('${sharedPanel}')?.contains(document.activeElement)`);
-    await settle();
+    await waitForLayout(sharedPanel);
     assert.ok(await js(`(() => {
       const button = document.querySelector(${JSON.stringify(tile)});
       const list = button.closest('.category-tool-list').getBoundingClientRect(), rect = button.getBoundingClientRect();
@@ -285,14 +289,14 @@ module.exports = async function navigationSmoke(window, output) {
   await focus(topMenu + ' .shared-section-action');
   await key('Enter');
   await wait(dialogOpen);
-  await settle();
+  await waitForLayout(orderDialog);
 
   const first = defaultOrder[0], last = defaultOrder.at(-1);
   await click(orderDialog + ' [aria-label="取消置顶项目中心"]');
   const target = await center(handle(defaultOrder[4]));
   await startDrag(await center(handle(first)));
   mouse('mouseMove', target);
-  await settle();
+  await wait('[...document.querySelectorAll("[role=status]")].some(status => status.textContent === "目标位置为第 5 位")');
   mouse('mouseUp', target);
   await wait('!document.querySelector(".shared-order-preview")');
   const draggedOrder = [...defaultOrder.slice(1, 5), first, ...defaultOrder.slice(5)];
@@ -336,6 +340,7 @@ module.exports = async function navigationSmoke(window, output) {
   await wait('!!document.querySelector(".shared-nav-trigger")');
   await click('.shared-nav-trigger');
   await wait(`!!document.querySelector('${topMenu}:popover-open')`);
+  await wait(`${listOrder(topMenu)}.length === ${updatedOrder.length}`);
   assert.deepEqual(await js(listOrder(topMenu)), updatedOrder);
   await key('Escape');
 

@@ -105,6 +105,11 @@ module.exports = async function workspacePages(window, output) {
     const splitNames = [];
     for (const name of names) {
       await openWorkspace(name);
+      // Lazy plugin panels can render their heading before the host data arrives.
+      for (let frame = 0; frame < 120; frame++) {
+        if (await js(`[...document.querySelector('${active}').querySelectorAll('button, input, select, textarea, summary')].some(el => el.getClientRects().length)`)) break;
+        await paint();
+      }
       for (const width of [1340, 390]) {
         await resizePage(width);
         const result = await js(`(() => {

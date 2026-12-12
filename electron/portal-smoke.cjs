@@ -295,12 +295,14 @@ app
       }
       await button('保存设置', '.shared-order-dialog button');
       await wait('document.querySelector(".portal-sidebar nav button")?.textContent === "Nginx 配置"');
+      await wait('!document.querySelector(".shared-order-dialog[open]")');
       await window.loadURL(fixture.url + '?audit=order#projects');
       await wait('document.querySelector(".portal-sidebar nav button")?.textContent === "Nginx 配置"');
       await button('排序', '.portal-sidebar button');
       await button('恢复默认', '.shared-order-dialog button');
       await button('保存设置', '.shared-order-dialog button');
       await wait('document.querySelector(".portal-sidebar nav button")?.textContent === "项目中心"');
+      await wait('!document.querySelector(".shared-order-dialog[open]")');
       await selector('[aria-label="搜索共享资源"]');
       assert.equal(await js("document.querySelectorAll('.command-dialog').length"), 1);
       await fill('.command-dialog input', '共享接口定义');
@@ -903,6 +905,8 @@ app
       key('A', ['control']); key('Backspace');
       const sshPort = await fixture.startSshTarget();
       await button('添加主机', '.lan-heading-actions button');
+      await wait('!!document.querySelector(".lan-host-dialog[open]")');
+      assert.equal(await js('document.querySelectorAll(".lan-host-form input:is([value=vnc],[value=rdp])").length'), 0);
       await fill('.lan-host-form .lan-address input', '127.0.0.1');
       await js(`(() => { const e=document.querySelector('.lan-host-form .lan-port input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e, '${sshPort}'); e.dispatchEvent(new Event('input',{bubbles:true})); })()`);
       await fill('.lan-host-form .lan-host-name input', '浏览器 SSH');
@@ -946,6 +950,9 @@ app
       await button('移除连接', 'dialog[open] button');
       await wait('!document.querySelector(".lan-host-list").textContent.includes("网页 SSH 已编辑") && !document.querySelector(".lan-terminal-tabs")');
       console.log('Portal: validating the embedded remote desktop');
+      const { testPackage } = await import('../scripts/test-plugins.mjs');
+      await fixture.plugins.importFile(await testPackage('remote-desktop'));
+      await wait('document.querySelector(".portal-current")?.textContent.includes("可连接远程桌面")');
       const rdp = await (await import('./rdp-fixture.mjs')).rdpFixture();
       const driveRoot = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'devkit-portal-drive-'));
       const gateway = { DEVKIT_RDP_DRIVE_ROOT: driveRoot, DEVKIT_GUACD_DRIVE_ROOT: '', DEVKIT_GUACD_HOST: '127.0.0.1', DEVKIT_GUACD_PORT: String(rdp.port), DEVKIT_GUACD_TLS: 'false' };

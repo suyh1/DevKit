@@ -36,7 +36,6 @@ const handlers: Record<string, (input: string, options: Opt) => Promise<string> 
   'http-cache': cache,
   'cookie-context': cookie,
   'css-grid': grid,
-  'mermaid-diagram': async (input) => (await import('./mermaid')).renderDiagram(input),
   reconcile,
   'csv-health': health,
   pivot,
@@ -49,7 +48,7 @@ export function runAnalysis(id: string, input: string, options: Opt) {
   const handler = handlers[id];
   if (!handler) {
     if (byAnalysis.get(id)?.ext === 'file') throw Error('请在工具中选择本地文件');
-    throw Error('请在 DevKit 桌面端安装或启用对应的官方插件。');
+    throw Error('此分析工具由官方插件执行。');
   }
   return handler(input, options);
 }

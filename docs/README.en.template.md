@@ -9,11 +9,13 @@
 
 ## Get started
 
+**Looking for a missing tool or workspace?** Open [Official plugins](#official-plugins) in the sidebar and enable the plugin that provides it. The workbench shows built-in features and entries that enabled plugins have registered successfully. For example, enabling **团队知识库与开发文档** (Knowledge base and developer docs) adds both team knowledge and developer docs to **共享栏目** (Shared workspaces). Disabling or uninstalling the plugin hides both entries and their tabs. Saved documents stay on the host.
+
 **Upgrading from 3.5.0?** Open [Official plugins](#official-plugins) in the sidebar to install the tools and shared workspaces you used in the previous release. Saved data stays on the host. If you use scheduled jobs, install and enable Scheduled Jobs on that host promptly. Scheduling resumes at the next planned time and skips missed runs. For offline upgrades, get the packages and signed catalog from the [plugin directory](https://github.com/suyh1/DevKit-Plugins/blob/main/README.md) in advance.
 
 1. Download the `.exe` installer for Windows, the `.deb` for your Linux architecture, or the `arm64.dmg` for an Apple Silicon Mac. The desktop app includes Electron {{ELECTRON_VERSION}} and Chromium. The interface is in Simplified Chinese.
-2. Open **总览** (Overview) and paste JSON, a URL or a log snippet to see matching tools. A URL can open as a quick HTTP request. Select the archive comparison recommendation after dropping two ZIP or JAR files, or open a screenshot, spreadsheet or certificate in a matching tool.
-3. Press **Ctrl+K** on Windows or Linux, or **Cmd+K** on macOS, to search. Try a format such as `HAR` or `Parquet`, open a sample, then import your file. You can copy the result, export it or send it to another tool.
+2. Open **总览** (Overview) and paste JSON, a URL or a log snippet to see matching tools. A URL can open as a quick HTTP request. Drop two ZIP or JAR files to compare them. Once you enable the Excel workbook inspector, you can also drop a spreadsheet here.
+3. Press **Ctrl+K** on Windows or Linux, or **Cmd+K** on macOS, to search. Try `JSON` or `CSV`, open a sample, then import your file. You can copy the result, export it or send it to another tool.
 
 Tool inputs and results stay in memory by default. DevKit warns about unsaved text tasks before exit or reload. Use **工作区** (Workspace) to save and reopen those tasks. Find the built-in tool directory under **偏好设置 → 使用说明** (Preferences → User Guide). Preferences, favorites, saved API collections and project settings persist locally. Sharing a workspace, connecting to a host, monitoring an endpoint or sending a request uses the network.
 
@@ -21,7 +23,7 @@ In Overview, type a short question and pause to see suggested actions. For examp
 
 ## Offline tools
 
-DevKit includes **{{TOOL_COUNT}} offline tools in {{CATEGORY_COUNT}} categories**. Expand a category to find a task and the label to search for in the app.
+The full catalog covers **{{TOOL_COUNT}} offline tools in {{CATEGORY_COUNT}} categories**, including optional plugins. Overview, the tool library and global search show only the tools and actions currently available on this device. Favorites, recent items, pins and settings from older versions cannot bring back unavailable entries.
 
 {{TOOL_CATALOG}}
 
@@ -29,7 +31,7 @@ DevKit includes **{{TOOL_COUNT}} offline tools in {{CATEGORY_COUNT}} categories*
 
 Open **项目中心** (Project Center) to create a project and a profile for each environment. Link its endpoints, API definitions, services, Nginx instances and monitors so you can move from a failed check to the relevant logs. In **HTTP 调试** (HTTP Debugging), you can import OpenAPI or Swagger, set environment variables, send a request and validate its response schema.
 
-To collaborate, open **局域网共享** (LAN Sharing) in the desktop toolbar. Select the workspaces to publish, choose the listening address, set visitor permissions and share the invitation link. Visitors can open it in a browser. Enable editing or execution for the people who need those actions.
+To collaborate, open **局域网共享** (LAN Sharing) in the desktop toolbar. Select the workspaces to publish, choose the listening address, set visitor permissions and share the invitation link. Visitors see only workspaces available on the host and granted to their account. Enable editing or execution for the people who need those actions.
 
 <details>
 <summary>Browse all {{MODULE_COUNT}} workspaces</summary>
@@ -66,7 +68,7 @@ The Containers workspace can restore the previous Compose file. Scheduled jobs s
 
 ## Official plugins
 
-Open **官方插件** (Official plugins) in the desktop sidebar or run `devkit plugin` in a terminal. Both manage the desktop plugins for the current user. Filter by category, name, purpose or installation status. Installed or enabled plugins become available in the running workbench.
+Open **官方插件** (Official plugins) in the desktop sidebar or run `devkit plugin` in a terminal. Both manage the desktop plugins for the current user. Filter by category, name, purpose or installation status. The workbench updates as you enable or disable plugins. Browsing a catalog, downloading a package or restoring old settings does not enable a plugin.
 
 **Online installation** reads the official online catalog when opened and shows its compatible plugins. If the request fails, a retry prompt identifies any previously verified online catalog still on display.
 
@@ -76,13 +78,15 @@ Open **官方插件** (Official plugins) in the desktop sidebar or run `devkit p
 
 **LAN installation** lets several computers use one offline library. On the computer with the packages, open **Official plugins → Offline installation → Share this library**, select its private IPv4 address and port, start sharing and copy the address. On another computer, open **Official plugins → LAN installation**, enter an address such as `http://192.168.1.10:48731` and connect. Browse by category and install one or more plugins. Only selected packages are downloaded and installed plugins work after disconnecting. Sharing is off by default. Use it only on a trusted network. The read-only HTTP endpoint offers signed catalogs and verified official packages without a password or encryption. Select **Stop sharing** or quit the desktop app to close it.
 
-**Shared workspaces** are installed on the host serving the workspace. Knowledge and developer docs share `documents` with separate permissions. Add `linux-manual` to browse the read-only reference. Both Mock tools use `mock-data`. Browser users still need the appropriate workspace and action grants. Disabling or uninstalling a plugin keeps its data. Scheduled jobs pause and resume at their next scheduled time without replaying missed runs. Finish or stop active jobs and sessions before changing a busy plugin.
+**Shared workspaces** are installed on the host serving the workspace. Knowledge and developer docs share `documents` with separate permissions. Enable `linux-manual` to add the read-only reference to developer docs. Both Mock tools use `mock-data`. Browser users still need the appropriate workspace and action grants. Disabling or uninstalling a plugin keeps its data. Scheduled jobs pause and resume at their next scheduled time without replaying missed runs. Finish or stop active jobs and sessions before changing a busy plugin.
 
 **Connections and drivers** are optional for FTP/FTPS, Telnet, VNC/RDP and advanced terminal tools. Basic SSH and SFTP work without them. Use the terminal tools to find earlier output or save the buffer as text. The terminal and protocol lab share the serial driver. Match the serial driver to the host running DevKit and the SSH runtime to the remote target. Entries without a platform are portable.
 
+**Connections and drivers** include built-in SSH and SFTP. Enable the corresponding plugin or driver to add FTP/FTPS, Telnet, VNC/RDP or serial sessions. Enable Advanced terminal to search or export terminal output.
+
 The table comes from this version’s signed catalog. See the [plugin roadmap (Chinese)](docs/plugin-roadmap.md).
 
-{{TOOL_PLUGIN_COUNT}} desktop plugins power {{PLUGIN_TOOL_COUNT}} tools. Pick a file or enter text in the tool before installing its plugin. For example, paste source code in **Code and queries → Code Formatter**, choose a language and follow the prompt to install or enable the plugin. DevKit returns you to the same task with your input and options intact. Basic text tools and JSON formatting work without plugins. Open the plugin page from the sidebar to manage several packages in a row. See the [official plugin guide](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/plugins.md) for use cases, inputs, outputs and commands.
+{{TOOL_PLUGIN_COUNT}} desktop plugins power {{PLUGIN_TOOL_COUNT}} tools. Basic text tools and JSON formatting work without plugins. To format TypeScript, install and enable **Front-end code formatter** in Official plugins, then open **代码与查询 → 前端代码格式化** (Code and queries → Front-end code formatter) or drop a `.ts` file into Overview. See the [official plugin guide](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/plugins.md) for use cases, inputs, outputs and commands.
 
 {{PLUGIN_CATALOG}}
 
@@ -102,11 +106,11 @@ Windows and Debian installers register the command during installation. On macOS
 | Share the configured folder in the foreground | `devkit plugin share 192.168.1.10 48731` with this host's LAN IP. Press Ctrl+C to stop. |
 | Browse a LAN library | `devkit plugin lan 192.168.1.10:48731` or add `--json` for scripts |
 | Install or update from a LAN library | `devkit plugin install excel --lan 192.168.1.10:48731` |
-| Import and enable an offline package | `devkit plugin import "./mermaid-1.0.0.devkit-plugin"` with the actual downloaded filename |
+| Import and enable an offline package | `devkit plugin import "./mermaid-1.1.0.devkit-plugin"` with the actual downloaded filename |
 | Disable or enable an installed plugin | `devkit plugin disable mermaid`, `devkit plugin enable mermaid` |
 | Remove a plugin and keep its work data | `devkit plugin uninstall mermaid` |
 
-Each plugin starts at `1.0.0` and has its own version. Find current versions in the [official download index](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog). Each release groups changed plugins and their platform packages. Previous download links stay valid. For offline installation, match the filename shown in the plugin manager or by `devkit plugin list --json`. Only platform-specific packages include a target, such as `ssh-node-linux-arm64-1.0.0.devkit-plugin` for Linux ARM64 hosts. For single-package upgrades place the signed `official-plugins.json` from the download index beside the package.
+Each plugin has its own version. Find current versions in the [official download index](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog). Each release groups changed plugins and their platform packages. Use packages that declare their contributions. Older packages have been withdrawn. For offline installation, match the filename shown in the plugin manager or by `devkit plugin list --json`. Only platform-specific packages include a target, such as `ssh-node-linux-arm64-1.1.0.devkit-plugin` for Linux ARM64 hosts. For single-package upgrades place the signed `official-plugins.json` from the download index beside the package.
 
 Use **检查更新** in the plugin manager, then choose **更新插件** on the relevant row. DevKit verifies catalog signatures, package hashes and compatibility. Checking leaves installed plugins unchanged. Updates preserve enabled or disabled status. Failed downloads or verification leave the current version available.
 

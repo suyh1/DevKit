@@ -20,6 +20,11 @@ module.exports = async function searchSmoke(win) {
   const home = '.breadcrumb button:nth-child(2)';
   const intake = '.smart-open textarea';
   const result = '.smart-open .smart-suggestion';
+  const withoutSemanticSearch = async () => {
+    await wait('document.querySelector(".smart-open-status")?.textContent.includes("没有找到明确匹配")');
+    assert.equal(await web('document.querySelector(".smart-open-status button") !== null'), false);
+    assert.equal(await web('document.querySelector(".smart-open-results[aria-label=共享栏目]") !== null'), false);
+  };
   const filter = '.workspace:not([hidden]) .ops-search input';
   const assertPort = async port => {
     await wait(`document.querySelector(${JSON.stringify(filter)})?.value === ${JSON.stringify(port)}`);
@@ -35,18 +40,16 @@ module.exports = async function searchSmoke(win) {
       const query = '想让手机收到电脑里的这份文件';
       await click('.top-search');
       await enter('.command-search input', query);
-      await wait('document.querySelector(".command-empty button")?.textContent.includes("离线智能搜索")');
-      await click('.command-empty button');
-      await wait('!document.querySelector("dialog[open]") && document.querySelector(".official-plugin-page:not([hidden])")');
-      await click('.official-plugin-toolbar button');
-      await wait('document.querySelector(".command-dialog[open]")');
-      assert.equal(await web('document.querySelector(".command-search input").value'), query);
+      await wait('document.querySelector(".command-empty")?.textContent.includes("暂时没有匹配结果")');
+      assert.equal(await web('document.querySelector(".command-empty button") !== null'), false);
       await click('.command-search [aria-label="关闭搜索"]');
       await enter(intake, query);
-      await wait('document.querySelector(".smart-open-status button")?.textContent.includes("离线智能搜索")');
-      await click('.smart-open-status button');
+      await withoutSemanticSearch();
+      await web('document.querySelector(".topbar button[aria-label=展开导航]")?.click()');
+      await wait('!document.querySelector(".sidebar").inert');
+      await click('.sidebar-workspace [title=官方插件]');
       const manager = '.official-plugin-page:not([hidden])';
-      await wait(`document.querySelector('${manager} [data-plugin-id="task-search"][data-selected=true]')`);
+      await wait(`document.querySelector('${manager} [data-plugin-id="task-search"] [data-plugin-action=install]')`);
       assert.equal(await web('document.querySelector("dialog[open]") !== null'), false);
       assert.ok(await web(`document.querySelector('${manager} .official-plugin-list').clientWidth > document.querySelector('${manager}').clientWidth * .9`));
       assert.equal(await web(`document.querySelectorAll('${manager} .official-plugin-group').length`), new Set(catalog.map(p=>p.category)).size);
@@ -59,12 +62,12 @@ module.exports = async function searchSmoke(win) {
       // Exercise the same virtual desktop bridge with a nearly full catalog, without installing test IDs.
       const { pathToFileURL } = require('node:url');
       const { officialPlugins } = await import(pathToFileURL(require('node:path').join(process.env.DEVKIT_TEST_APP, 'server/official-plugins.mjs')).href);
-      const list = officialPlugins.list;
-      const template = list().find(p => p.id === 'mermaid');
+      const snapshot = officialPlugins.snapshot;
+      const template = snapshot().plugins.find(p => p.id === 'mermaid');
       try {
-        officialPlugins.list = () => [...list(), ...Array.from({ length: 320 }, (_, i) => ({
+        officialPlugins.snapshot = () => ({ ...snapshot(), plugins: [...snapshot().plugins, ...Array.from({ length: 320 }, (_, i) => ({
           ...template, id: 'layout-' + i, name: '版面测试工具' + i, filename: 'layout-' + i + '-1.0.0.devkit-plugin',
-        }))];
+        }))] });
         win.webContents.send('devkit:plugins-changed');
         await wait(`document.querySelector('${manager} [data-plugin-id="layout-319"]')`);
         await enter(manager + ' input[type=search]', 'layout-');
@@ -83,7 +86,7 @@ module.exports = async function searchSmoke(win) {
         }
         await enter(manager + ' input[type=search]', '');
       } finally {
-        officialPlugins.list = list;
+        officialPlugins.snapshot = snapshot;
         win.webContents.send('devkit:plugins-changed');
       }
       await wait(`!document.querySelector('${manager} [data-plugin-id="layout-0"]')`);
@@ -99,7 +102,7 @@ module.exports = async function searchSmoke(win) {
       await wait(`document.querySelector('${result}')?.textContent.includes("快传")`);
       assert.equal(await web(`document.querySelector('${intake}').value`), query);
       await web('window.devkitPlugins.request("disable","task-search")');
-      await wait('document.querySelector(".smart-open-status button")?.textContent.includes("离线智能搜索")');
+      await withoutSemanticSearch();
       await enter(intake, '9020端口是谁在用');
       await wait(`document.querySelector('${result}')?.textContent.includes('9020')`);
       await web(`document.querySelector('${intake}').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }))`);
@@ -138,7 +141,7 @@ module.exports = async function searchSmoke(win) {
       await enter(intake, query);
       await wait(`document.querySelector('${result}')?.textContent.includes('局域网快传')`);
       await web('window.devkitPlugins.request("uninstall","task-search")');
-      await wait('document.querySelector(".smart-open-status button")?.textContent.includes("离线智能搜索")');
+      await withoutSemanticSearch();
       assert.ok(await web('document.documentElement.scrollWidth <= window.innerWidth'));
     }
   } finally {

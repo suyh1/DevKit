@@ -1,4 +1,5 @@
 import { useOfficialPlugins } from './official-plugins';
+import type { PluginRegistry } from '../shared/workspace-plugins.mjs';
 import FloatingDetails from './FloatingDetails';
 import { TextInput } from './TextControl';
 import {
@@ -6,6 +7,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -13,7 +15,6 @@ import type { ReactNode } from "react";
 import { Radio, RefreshCw, Plus, CheckCheck, Shield, Sparkles, RotateCcw, Search, ChevronDown } from "lucide-react";
 import { isProjectDesktop, projectRequest } from "./project-api";
 import type { Sharing, SharingAudit } from "./project-api";
-import { workspaceModules } from './catalog';
 import { emptySharingServices, visitorServices } from "../shared/sharing.mjs";
 import type { SharingServices } from "../shared/sharing.mjs";
 import { Modal, ModalForm, Field } from "./project-components";
@@ -37,7 +38,7 @@ const opsReadLabels: Record<string, string> = {
   'fleet-radar': '基线方案和巡检结果',
 };
 
-const servicesCatalog = [
+const servicesCatalog = ({ protocols, features }: PluginRegistry) => [
   {
     id: "projects",
     name: "项目中心",
@@ -80,7 +81,7 @@ const servicesCatalog = [
   {
     id: 'dev-docs',
     name: '开发文档管理',
-    description: '查阅 Linux 命令大全和主机上的开发文档',
+    description: Object.hasOwn(features, 'linux-manual') ? '查阅 Linux 命令大全和主机上的开发文档' : '查阅共享主机上的开发文档',
     permissions: [{ key: 'edit', label: '编辑开发文档', detail: '新建目录、编辑或删除开发文档、恢复历史版本。' }],
   },
   {
@@ -165,11 +166,15 @@ const servicesCatalog = [
     permissions: [
       { key: 'edit', label: '管理主机档案', detail: '添加、编辑、移除、置顶和导入主机。可提交连接凭据，已保存的凭据留在共享主机。' },
       { key: 'diagnose', label: '测试与诊断连接', detail: '验证目标地址、端口和已保存的登录。确认或重置 SSH 指纹还需管理主机档案权限。' },
-      { key: 'terminal', label: '使用 SSH / Telnet 终端', detail: '打开已登记的 SSH 或 Telnet 会话。SSH 目标需先确认指纹。' },
-      { key: 'files', label: 'SFTP / FTP 文件', detail: '配合终端权限浏览、上传和下载远程文件，支持 SFTP 和 FTP/FTPS。' },
+      Object.hasOwn(protocols, 'telnet')
+        ? { key: 'terminal', label: '使用 SSH / Telnet 终端', detail: '打开已登记的 SSH 或 Telnet 会话。SSH 目标需先确认指纹。' }
+        : { key: 'terminal', label: '使用 SSH 终端', detail: '打开已登记的 SSH 会话。首次连接需确认指纹。' },
+      Object.hasOwn(protocols, 'ftp')
+        ? { key: 'files', label: 'SFTP / FTP 文件', detail: '配合终端权限浏览、上传和下载远程文件，支持 SFTP 和 FTP/FTPS。' }
+        : { key: 'files', label: 'SFTP 文件', detail: '配合终端权限浏览、上传和下载远程文件。' },
       { key: 'discover', label: '发现主机', detail: '从共享主机选定的网卡检测直连网段。' },
       { key: 'wake', label: '网络唤醒', detail: '从共享主机唤醒配置了 MAC 地址的设备。' },
-      { key: 'rdp', label: '远程桌面连接', detail: '从共享主机直连已登记的 VNC 桌面，或通过 guacd 网关连接 RDP、VNC。' },
+      ...(Object.hasOwn(protocols, 'rdp') ? [{ key: 'rdp', label: '远程桌面连接', detail: '从共享主机直连已登记的 VNC 桌面，或通过 guacd 网关连接 RDP、VNC。' }] : []),
     ],
   },
   {
@@ -273,16 +278,17 @@ const servicesCatalog = [
   },
 ] as const;
 
-type ServiceId = typeof servicesCatalog[number]['id'];
+type SharingService = ReturnType<typeof servicesCatalog>[number];
+type ServiceId = SharingService['id'];
 
 const collaborationPresetIds = new Set<ServiceId>([
   'projects', 'file-shares', 'project-archive', 'git', 'transfer', 'mock', 'dev-docs', 'knowledge', 'whiteboard', 'project-todos', 'http', 'env-vault', 'runbooks', 'audit-release',
 ]);
 const safeEditKeys = new Set(['edit', 'probe', 'send', 'jar', 'nginx', 'export', 'diagnose', 'query']);
 
-function buildAllServices(mode: 'readonly' | 'collab' | 'edit' | 'full', serviceCatalog: readonly (typeof servicesCatalog[number])[], current?: SharingServices): SharingServices {
+function buildAllServices(mode: 'readonly' | 'collab' | 'edit' | 'full', serviceCatalog: readonly SharingService[], current?: SharingServices): SharingServices {
   const next = emptySharingServices();
-  const hasEnabled = current ? Object.values(current).some(item => item.enabled) : false;
+  const hasEnabled = serviceCatalog.some(({ id }) => current?.[id].enabled);
   for (const service of serviceCatalog) {
     const target = next[service.id] as unknown as Record<string, boolean>;
     if (mode === 'readonly') {
@@ -418,6 +424,20 @@ export function SharingButton() {
   );
 }
 
+export function registeredSharingServices(registry: PluginRegistry) {
+  const serviceCatalog = servicesCatalog(registry).filter(({ id }) => Object.hasOwn(registry.workspaces, id));
+  // Changing the visible services must not overwrite grants for disabled plugins.
+  function applyAvailable(current: SharingServices, next: SharingServices): SharingServices {
+    return { ...current, ...Object.fromEntries(serviceCatalog.map(({ id, permissions }) => {
+      const updates = next[id] as Record<string, boolean>;
+      const grant: Record<string, boolean> = { ...current[id], enabled: updates.enabled };
+      for (const { key } of permissions) grant[key] = updates[key];
+      return [id, grant];
+    })) };
+  }
+  return { serviceCatalog, applyAvailable };
+}
+
 function SharingPanel({
   close,
   refresh,
@@ -427,10 +447,8 @@ function SharingPanel({
   refresh: () => Promise<Sharing>;
   accept: (value: Sharing) => void;
 }) {
-  const plugins = useOfficialPlugins();
-  const todosInstalled = plugins.installed.has('project-todos');
-  const serviceCatalog = servicesCatalog.filter(item => item.id !== 'project-todos' || todosInstalled);
-  const availableModules = workspaceModules.filter(item => item.id !== 'project-todos' || todosInstalled);
+  const { registry } = useOfficialPlugins();
+  const { serviceCatalog, applyAvailable } = useMemo(() => registeredSharingServices(registry), [registry]);
   const published = useSharingStatus();
   const [draft, setDraft] = useState<Sharing | null>(null),
     [password, setPassword] = useState(""),
@@ -540,8 +558,7 @@ function SharingPanel({
 
   function applyBatchServices(next: SharingServices, collapseAll = false) {
     if (!draft) return;
-    if (!todosInstalled) next['project-todos'] = draft.services['project-todos'];
-    setDraft({ ...draft, services: next });
+    setDraft({ ...draft, services: applyAvailable(draft.services, next) });
     if (collapseAll) {
       setCollapsedServices(Object.fromEntries(serviceCatalog.map(s => [s.id, true])));
     }
@@ -553,8 +570,7 @@ function SharingPanel({
     for (const service of serviceCatalog) {
       if (draft.services[service.id].enabled) next[service.id].enabled = true;
     }
-    if (!todosInstalled) next['project-todos'] = draft.services['project-todos'];
-    setDraft({ ...draft, services: next });
+    applyBatchServices(next);
   }
 
   function setServiceAllPermissions(serviceId: ServiceId, granted: boolean) {
@@ -723,7 +739,7 @@ function SharingPanel({
                     <span className="sharing-summary-pill">已选 {enabledCount} / {serviceCatalog.length} · {grantedPermCount} 项扩展权限</span>
                   </div>
                   <p className="pc-hint">
-                    快捷方案作用于全部 {serviceCatalog.length} 个栏目或已选栏目，包含筛选框隐藏的项目。常用协作包含 {serviceCatalog.filter(service => collaborationPresetIds.has(service.id)).map(service => service.name).join('、')}。保存配置后生效。
+                    快捷方案作用于当前可用的 {serviceCatalog.length} 个栏目或其中已选的栏目，包含筛选框隐藏的项目。停用插件的授权会保留。常用协作包含 {serviceCatalog.filter(service => collaborationPresetIds.has(service.id)).map(service => service.name).join('、')}。保存配置后生效。
                   </p>
                 </div>
                 <div className="sharing-batch-bar" role="group" aria-label="快捷批量授权">
@@ -733,7 +749,7 @@ function SharingPanel({
                     <button type="button" className="secondary-button" title="为已选栏目（若未选则全选）授予编辑与常规诊断权限，不含主机启停/终端/原始日志" onClick={() => applyBatchServices(buildAllServices('edit', serviceCatalog, draft.services), true)}><CheckCheck size={13} />{enabledCount ? '已选授编辑' : '全选授编辑'}</button>
                     <button type="button" className="secondary-button sharing-batch-full" title={`开启全部 ${serviceCatalog.length} 个栏目及其扩展权限，包括主机运行与终端权限`} onClick={() => applyBatchServices(buildAllServices('full', serviceCatalog), true)}><CheckCheck size={13} />全选全部权限</button>
                     {grantedPermCount > 0 && <button type="button" className="text-button" onClick={keepEnabledReadonly}>清除扩展权限</button>}
-                    {enabledCount > 0 && <button type="button" className="text-button" onClick={() => { setCollapsedServices({}); setDraft({ ...draft, services: emptySharingServices() }); }}><RotateCcw size={13} />全部关闭</button>}
+                    {enabledCount > 0 && <button type="button" className="text-button" onClick={() => { setCollapsedServices({}); applyBatchServices(emptySharingServices()); }}><RotateCcw size={13} />全部关闭</button>}
                   </div>
                   <div className="sharing-batch-filter">
                     <div className="sharing-filter-input">
@@ -876,24 +892,22 @@ function SharingPanel({
                 )}
                 <FloatingDetails className="sharing-production">
                   <summary>访客权限{draft.visitors?.length ? `（${draft.visitors.length}）` : ''}</summary>
-                  <p>每名访客使用自己的名称和口令。共享服务设置限定访客可获得的权限。</p>
+                  <p>每名访客使用自己的名称和口令。共享服务设置限定访客可获得的权限。快捷授权和清空权限仅影响当前可用的栏目。</p>
                   {(draft.visitors || []).map((visitor, index) => {
                     const change = (next: typeof visitor) => setDraft({ ...draft, visitors: draft.visitors!.map((row, position) => position === index ? next : row) });
                     const existing = visitor.hasPassword === true;
-                    const permissionLabel = (module: string, key: string) =>
-                      serviceCatalog.find(service => service.id === module)?.permissions.find(permission => permission.key === key)?.label || '附加权限';
                     const effective = visitorServices(draft.services, visitor.services);
-                    const grants = availableModules.flatMap(item => {
-                      const service = effective[item.id];
+                    const grants = serviceCatalog.flatMap(item => {
+                      const service = effective[item.id] as Record<string, boolean>;
                       if (!service.enabled) return [];
-                      const extra = Object.entries(service).filter(([key, granted]) => key !== 'enabled' && granted).map(([key]) => permissionLabel(item.id, key));
+                      const extra = item.permissions.filter(({ key }) => service[key]).map(({ label }) => label);
                       const read = item.id === 'file-shares' ? '下载' : '查看';
                       return [`${item.name}（${[read, ...extra].join('、')}）`];
                     });
                     const setVisitorBatch = (mode: 'readonly' | 'mirror' | 'clear') => {
                       const next = emptySharingServices();
                       if (mode !== 'clear') {
-                        for (const item of availableModules) {
+                        for (const item of serviceCatalog) {
                           const globalService = draft.services[item.id] as unknown as Record<string, boolean>;
                           if (!globalService.enabled) continue;
                           const target = next[item.id] as unknown as Record<string, boolean>;
@@ -905,8 +919,7 @@ function SharingPanel({
                           }
                         }
                       }
-                      if (!todosInstalled) next['project-todos'] = visitor.services['project-todos'];
-                      change({ ...visitor, services: next });
+                      change({ ...visitor, services: applyAvailable(visitor.services, next) });
                     };
                     return <fieldset className="sharing-visitor" key={index}><legend>{visitor.name || '新访客'}</legend>
                       <div className="pc-form-grid">
@@ -918,11 +931,11 @@ function SharingPanel({
                         <button type="button" className="text-button" disabled={enabledCount === 0} onClick={() => setVisitorBatch('mirror')}>同全局全部权限</button>
                         <button type="button" className="text-button" onClick={() => setVisitorBatch('clear')}>清空权限</button>
                       </div>
-                      {availableModules.map(item => {
-                        const name = item.id, service = visitor.services[name];
+                      {serviceCatalog.map(item => {
+                        const name = item.id, service = visitor.services[name] as Record<string, boolean>;
                         const patch = (key: string, value: boolean) => change({ ...visitor, services: { ...visitor.services, [name]: { ...service, [key]: value } } });
                         return <div className="sharing-visitor-service" key={name}><label><input className="form-check" type="checkbox" checked={service.enabled} disabled={!draft.services[name].enabled} onChange={event => patch('enabled', event.target.checked)} />{item.name}</label>
-                          {service.enabled && Object.entries(service).filter(([key]) => key !== 'enabled').map(([key, granted]) => <label key={key}><input className="form-check" type="checkbox" checked={granted} disabled={!((draft.services[name] as Record<string, boolean>)[key])} onChange={event => patch(key, event.target.checked)} />{permissionLabel(name, key)}</label>)}
+                          {service.enabled && item.permissions.map(({ key, label }) => <label key={key}><input className="form-check" type="checkbox" checked={service[key]} disabled={!((draft.services[name] as Record<string, boolean>)[key])} onChange={event => patch(key, event.target.checked)} />{label}</label>)}
                         </div>;
                       })}
                       <p className="sharing-effective"><strong>生效权限</strong> {grants.length ? grants.join('；') : '暂无可访问的栏目'}</p>

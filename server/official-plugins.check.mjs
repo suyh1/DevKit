@@ -1,4 +1,4 @@
-import { signedCatalog, publicKey } from '../scripts/plugin-fixture.mjs';
+import { pluginManifest, publicKey, signedCatalog } from '../scripts/plugin-fixture.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
@@ -15,8 +15,8 @@ import { runtimeInfo } from './ssh-node-runtimes.mjs';
 test('signed catalogs allow only exact legacy and batch asset URLs in the official release repository', () => {
   const root = 'https://github.com/suyh1/DevKit-Plugins/releases/download/';
   assert.equal(catalogUrl, root + 'plugin-catalog/official-plugins.json');
-  const filename = 'mermaid-1.0.0.devkit-plugin', tag = 'plugins-20261212-abcdef012345';
-  const entry = { id: 'mermaid', name: 'Mermaid', version: '1.0.0', filename, size: 12, sha256: 'a'.repeat(64) };
+  const filename = 'mermaid-1.1.0.devkit-plugin', tag = 'plugins-20261212-abcdef012345';
+  const entry = { ...pluginManifest('mermaid', '1.1.0'), filename, size: 12, sha256: 'a'.repeat(64) };
   const validate = url => validateCatalog(JSON.parse(signedCatalog({ ...entry, url })), publicKey);
   const legacy = root + 'official-plugins/' + filename, batch = root + tag + '/' + filename;
   for (const url of [legacy, batch]) assert.equal(validate(url)[0].url, url);
@@ -35,13 +35,14 @@ test('official packages install online and offline, survive retries and protect 
   const folder = await mkdtemp(path.join(tmpdir(), 'devkit-plugin-test-'));
   t.after(() => rm(folder, { recursive: true, force: true }));
   const archive = new JSZip();
-  archive.file('plugin.json', JSON.stringify({ id: 'mermaid', version: '1.0.0' }));
+  const manifest = pluginManifest('mermaid', '1.1.0', { name: 'Mermaid' });
+  archive.file('plugin.json', JSON.stringify(manifest));
   archive.file('mermaid.min.js', '/* fixture */');
   const packed = await archive.generateAsync({ type: 'nodebuffer' });
-  const sha256 = createHash('sha256').update(packed).digest('hex'), filename = 'mermaid-1.0.0.devkit-plugin';
+  const sha256 = createHash('sha256').update(packed).digest('hex'), filename = 'mermaid-1.1.0.devkit-plugin';
   const url = 'https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/' + filename;
   const catalogFile = path.join(folder, 'official-plugins.json'), offline = path.join(folder, filename);
-  await writeFile(catalogFile, signedCatalog({ name: 'Mermaid', id: 'mermaid', version: '1.0.0', size: packed.length, sha256, filename, url }));
+  await writeFile(catalogFile, signedCatalog({ ...manifest, size: packed.length, sha256, filename, url }));
   await writeFile(offline, packed);
   const directory = path.join(folder, 'plugins');
   let corrupt = true;
@@ -93,17 +94,18 @@ test('signed updates are independent, atomic, process-visible, compatible and ve
   const catalogFile = path.join(root, 'base.json'), directory = path.join(root, 'enabled');
   async function fixture(version, apiVersion = 1) {
     const zip = new JSZip();
-    zip.file('plugin.json', JSON.stringify({ id: 'mermaid', version }));
+    const manifest = pluginManifest('mermaid', version, { name: 'Mermaid', apiVersion });
+    zip.file('plugin.json', JSON.stringify(manifest));
     zip.file('mermaid.min.js', '/* ' + version + ' */');
     const bytes = await zip.generateAsync({ type: 'nodebuffer' });
     const filename = 'mermaid-' + version + '.devkit-plugin';
-    const item = { name:'Mermaid', id:'mermaid', version, apiVersion, filename, size: bytes.length,
+    const item = { ...manifest, filename, size: bytes.length,
       sha256: createHash('sha256').update(bytes).digest('hex') };
     const archive = path.join(root, filename);
     await writeFile(archive, bytes);
     return { item, archive, bytes, catalog: signedCatalog(item) };
   }
-  const first = await fixture('1.0.0'), next = await fixture('1.0.1'), future = await fixture('2.0.0', 2);
+  const first = await fixture('1.1.0'), next = await fixture('1.1.1'), future = await fixture('2.0.0', 2);
   await writeFile(catalogFile, first.catalog);
   let remote = next.catalog, payload = next.bytes;
   const options = { publicKey, catalogFile, directory, fetchPackage: async url => new Response(url === catalogUrl ? remote : payload) };
@@ -111,54 +113,53 @@ test('signed updates are independent, atomic, process-visible, compatible and ve
   await cli.importFile(first.archive);
   const checked = JSON.parse(await runPluginCommand(cli, ['check','--json']));
   assert.equal(checked[0].updateAvailable, true);
-  assert.equal(host.current('mermaid').version, '1.0.0');
-  remote = next.catalog.replace('1.0.1', '9.0.0');
+  assert.equal(host.current('mermaid').version, '1.1.0');
+  remote = next.catalog.replace('1.1.1', '9.0.0');
   await assert.rejects(cli.check(), /签名/);
-  assert.equal(host.list()[0].version, '1.0.1');
+  assert.equal(host.list()[0].version, '1.1.1');
   remote = first.catalog;
   await assert.rejects(cli.check(), /过期/);
   remote = next.catalog;
   payload = Buffer.alloc(next.bytes.length);
   await assert.rejects(runPluginCommand(cli, ['update']), /校验/);
-  assert.equal(await readFile(host.publicFile('mermaid','mermaid.min.js'),'utf8'), '/* 1.0.0 */');
+  assert.equal(await readFile(host.publicFile('mermaid','mermaid.min.js'),'utf8'), '/* 1.1.0 */');
   payload = next.bytes;
   await host.withPlugin('mermaid', () => assert.rejects(cli.install('mermaid', true), /正在处理任务/));
   await host.change('mermaid','disable');
-  assert.match(await runPluginCommand(cli, ['update','mermaid']), /1.0.1/);
+  assert.match(await runPluginCommand(cli, ['update','mermaid']), /1.1.1/);
   assert.equal(host.list()[0].status,'disabled');
   await host.change('mermaid','enable');
-  assert.equal(host.current('mermaid').version, '1.0.1');
+  assert.equal(host.current('mermaid').version, '1.1.1');
   await assert.rejects(host.importFile(first.archive), /覆盖/);
   remote = future.catalog;
   assert.equal((await cli.check())[0].updateAvailable, false);
-  assert.equal(createOfficialPluginStore(options).current('mermaid').version, '1.0.1');
+  assert.equal(createOfficialPluginStore(options).current('mermaid').version, '1.1.1');
   const offline = createOfficialPluginStore({ ...options, directory: path.join(root, 'offline') });
   await assert.rejects(offline.importFile(next.archive), /official-plugins.json/);
   await writeFile(path.join(root, 'official-plugins.json'), next.catalog);
   await offline.importFile(next.archive);
-  assert.equal(offline.current('mermaid').version, '1.0.1');
+  assert.equal(offline.current('mermaid').version, '1.1.1');
   await writeFile(path.join(root, 'official-plugins.json'), future.catalog);
   await assert.rejects(offline.importFile(future.archive), /校验/);
-  assert.equal(offline.current('mermaid').version, '1.0.1');
+  assert.equal(offline.current('mermaid').version, '1.1.1');
 });
 
 test('new signed search providers use the existing API online and offline, including after a cache reset', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'devkit-provider-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const catalogFile = path.join(root, 'base.json');
-  const id = 'alternate-search', version = '1.0.0', filename = id + '-' + version + '.devkit-plugin';
+  const id = 'alternate-search', version = '1.1.0', filename = id + '-' + version + '.devkit-plugin';
   const archive = new JSZip();
   for (const file of ['worker.js', 'ort.wasm', 'ort.mjs','action-vectors.json',
     ...['config.json','tokenizer.json','tokenizer_config.json','onnx/model_quantized.onnx'].map(f => 'bge-small-zh-v1.5/' + f)])
     archive.file(file, 'fixture', { createFolders: false });
-  archive.file('plugin.json', JSON.stringify({ id, version }));
+  const manifest = pluginManifest('task-search', version, { id, name: '新搜索', nameEn: 'New search' });
+  archive.file('plugin.json', JSON.stringify(manifest));
   const bytes = await archive.generateAsync({ type: 'nodebuffer' });
-  const item = { id, version, apiVersion: 2, kind: 'enhancement', capability: 'task-search-v1',
-    platforms: ['all'], icon: 'search', category: 'intelligence', categoryName: '智能增强', categoryEn: 'Intelligence',
-    name: '新搜索', nameEn: 'New search', filename, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
-  const other = { name: 'Mermaid', id: 'mermaid', version, size: 1, sha256: '0'.repeat(64), filename: 'mermaid-1.0.0.devkit-plugin' };
+  const item = { ...manifest, filename, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
+  const other = { ...pluginManifest('mermaid', version), size: 1, sha256: '0'.repeat(64), filename: 'mermaid-1.1.0.devkit-plugin' };
   await writeFile(catalogFile, signedCatalog(other));
-  const catalog = signedCatalog(other, item, { ...item, id: 'future', filename: 'future-1.0.0.devkit-plugin', capability: 'unknown-v1' });
+  const catalog = signedCatalog(other, item, { ...item, id: 'future', filename: 'future-1.1.0.devkit-plugin', capability: 'unknown-v1' });
   const options = { catalogFile, publicKey, directory: path.join(root, 'online'), fetchPackage: async url => new Response(url === catalogUrl ? catalog : bytes) };
   const store = createOfficialPluginStore(options);
   assert.equal(store.list().length, 1);
@@ -205,7 +206,7 @@ async function checkToolPlugin(t, id, tool) {
   const descriptor = catalog.plugins.find(p => p.id === id);
   assert.deepEqual(descriptor.tools, [tool]);
   const archive = new JSZip();
-  archive.file('plugin.json', JSON.stringify({ id, version: descriptor.version }));
+  archive.file('plugin.json', JSON.stringify(pluginManifest(id, descriptor.version)));
   archive.file('tool.js', '/* tool worker */');
   const bytes = await archive.generateAsync({ type: 'nodebuffer' });
   const item = { ...descriptor, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
@@ -250,14 +251,15 @@ async function offlineFixture(t) {
   await mkdir(folder);
   async function pack(version, script = version) {
     const zip = new JSZip(), id = 'mermaid';
-    zip.file('plugin.json', JSON.stringify({ id, version }));
+    const manifest = pluginManifest(id, version, { name: '绘图' });
+    zip.file('plugin.json', JSON.stringify(manifest));
     zip.file('mermaid.min.js', script);
     const bytes = await zip.generateAsync({ type:'nodebuffer' });
-    const item = { id, version, name:'绘图', filename:id + '-' + version + '.devkit-plugin', size:bytes.length,
+    const item = { ...manifest, filename:id + '-' + version + '.devkit-plugin', size:bytes.length,
       sha256:createHash('sha256').update(bytes).digest('hex') };
     return { item, bytes, archive:path.join(folder, item.filename) };
   }
-  const first = await pack('1.0.0');
+  const first = await pack('1.1.0');
   await writeFile(catalogFile, signedCatalog(first.item));
   let requests = 0;
   const create = () => createOfficialPluginStore({ directory, catalogFile, publicKey,
@@ -265,6 +267,38 @@ async function offlineFixture(t) {
   t.after(() => assert.equal(requests, 0));
   return { folder, directory, proof:path.join(folder,'official-plugins.json'), pack, first, create, store:create() };
 }
+
+test('an old signed marker cannot register tools until a compatible package replaces it', async t => {
+  const { directory, first, store } = await offlineFixture(t);
+  const legacy = { ...first.item, version: '1.0.1', filename: 'mermaid-1.0.1.devkit-plugin',
+    sha256: '9'.repeat(64), contributes: undefined };
+  await mkdir(directory, { recursive: true });
+  await writeFile(path.join(directory, 'mermaid.json'), JSON.stringify({
+    status: 'enabled', sha256: legacy.sha256, proof: JSON.parse(signedCatalog(legacy)),
+  }));
+  assert.equal(store.list()[0].status, 'incompatible');
+  assert.equal(store.has('mermaid'), false);
+  assert.deepEqual(store.snapshot().registry.tools, {});
+  await assert.rejects(store.change('mermaid', 'enable'), /匹配/);
+  await writeFile(first.archive, first.bytes);
+  await store.importFile(first.archive);
+  assert.equal(store.snapshot().registry.tools['mermaid-diagram'], 'mermaid');
+  await store.change('mermaid', 'disable');
+  assert.deepEqual(store.snapshot().registry.tools, {});
+});
+
+test('a signed digest cannot activate an archive whose manifest omits the declared contributions', async t => {
+  const { first, store, proof } = await offlineFixture(t);
+  const archive = new JSZip();
+  archive.file('plugin.json', JSON.stringify({ ...first.item, contributes: undefined }));
+  archive.file('mermaid.min.js', 'fixture');
+  const bytes = await archive.generateAsync({ type: 'nodebuffer' });
+  await writeFile(first.archive, bytes);
+  await writeFile(proof, signedCatalog({ ...first.item, size: bytes.length,
+    sha256: createHash('sha256').update(bytes).digest('hex') }));
+  await assert.rejects(store.importFile(first.archive), /清单.*不匹配/);
+  assert.deepEqual(store.snapshot().registry.tools, {});
+});
 
 test('offline folder selection is persistent, recursive and read-only, even when it disappears', async t => {
   const { folder, first, create, store } = await offlineFixture(t);
@@ -310,7 +344,7 @@ test('offline installation checks changed bytes, path, plugin ID and signed cata
   await assert.rejects(store.installOffline(id, sha256, first.archive), /文件名/);
   await writeFile(first.archive, Buffer.alloc(first.bytes.length));
   await assert.rejects(store.installOffline(id, sha256, filename), /校验失败/);
-  const conflict = await pack('1.0.0', 'conflicting content');
+  const conflict = await pack('1.1.0', 'conflicting content');
   await writeFile(first.archive, conflict.bytes);
   await writeFile(proof, signedCatalog(conflict.item));
   await assert.rejects(store.installOffline(id, conflict.item.sha256, filename), /冲突/);
@@ -349,24 +383,24 @@ test('offline updates choose the highest valid package, keep disabled state and 
   await store.change(id, 'disable');
   await store.installOffline(id, first.item.sha256, first.item.filename);
   assert.equal(store.list()[0].status, 'disabled');
-  const next = await pack('1.0.1'), newest = await pack('1.0.2');
+  const next = await pack('1.1.1'), newest = await pack('1.1.2');
   await writeFile(next.archive, next.bytes);
   await writeFile(path.join(directory,'catalog.json'), signedCatalog(next.item));
-  assert.equal((await store.scanOffline()).packages[0].plugin.version, '1.0.1');
+  assert.equal((await store.scanOffline()).packages[0].plugin.version, '1.1.1');
   await writeFile(newest.archive, newest.bytes);
   await writeFile(proof, signedCatalog(newest.item));
   const { packages } = await store.scanOffline();
   assert.equal(packages.length, 1);
   assert.equal(packages[0].plugin.updateAvailable, true);
-  assert.equal(packages[0].plugin.installedVersion, '1.0.0');
-  assert.equal(packages[0].plugin.version, '1.0.2');
+  assert.equal(packages[0].plugin.installedVersion, '1.1.0');
+  assert.equal(packages[0].plugin.version, '1.1.2');
   await store.installOffline(id, newest.item.sha256, packages[0].filename);
   assert.equal(store.list()[0].status, 'disabled');
-  assert.equal(store.list()[0].installedVersion, '1.0.2');
+  assert.equal(store.list()[0].installedVersion, '1.1.2');
   await assert.rejects(store.installOffline(id, first.item.sha256, first.item.filename), /覆盖/);
   assert.match((await store.scanOffline()).packages.find(p => p.filename === first.item.filename).problem, /降级/);
   await store.clearOfflineFolder();
   await rm(folder, { recursive:true });
   await store.change(id, 'enable');
-  assert.equal(await readFile(create().publicFile(id, 'mermaid.min.js'), 'utf8'), '1.0.2');
+  assert.equal(await readFile(create().publicFile(id, 'mermaid.min.js'), 'utf8'), '1.1.2');
 });

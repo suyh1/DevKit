@@ -43,7 +43,7 @@ jobs:
         run: node scripts/evaluate-task-search.mjs --core
       - run: npm test
       - run: npm run test:projects
-      - run: node --test server/official-plugins.check.mjs server/offline-plugins.check.mjs server/plugin-library-http.check.mjs server/plugin-download.check.mjs server/plugin-delivery.check.mjs server/desktop-plugin-cli.check.mjs electron/macos-cli-registration.check.cjs
+      - run: node --test server/official-plugins.check.mjs server/plugin-files.check.mjs server/offline-plugins.check.mjs server/plugin-library-http.check.mjs server/plugin-download.check.mjs server/plugin-delivery.check.mjs server/desktop-plugin-cli.check.mjs electron/macos-cli-registration.check.cjs
       - name: Check backend process groups
         run: node --test server/backend.check.mjs
       - run: npm run test:http

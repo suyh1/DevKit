@@ -1,5 +1,5 @@
-import { toolPluginAction, toolWorkerUrl } from '../tool-plugins';
-import { useOfficialPlugins, openPluginManager } from '../official-plugins';
+import { toolWorkerUrl } from '../tool-plugins';
+import { useOfficialPlugins } from '../official-plugins';
 import FloatingDetails from '../FloatingDetails';
 import { TextArea, TextInput } from '../TextControl';
 import { useEffect, useRef, useState } from 'react';
@@ -48,8 +48,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
 }) {
   const spec = byAnalysis.get(id);
   const plugins = useOfficialPlugins();
-  const action = toolPluginAction(id,plugins);
-  const workerUrl = toolWorkerUrl(id,plugins);
+  const workerUrl = toolWorkerUrl(id, plugins);
   const [file, setFile] = useState(initialDraft?.file),
     [right, setRight] = useState(initialDraft?.right),
     [o, options] = useState<Record<string, string>>(initialDraft?.options ?? {});
@@ -130,7 +129,6 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
     [],
   );
   async function run() {
-    if (action) { openPluginManager(action.id); return; }
     reset();
     const job = seq.current;
     let source: File | undefined = file;
@@ -457,12 +455,12 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
               className="run-button"
               busy={busy}
               disabled={
-                busy || (action ? action.checking : !(file || (['encoding-repair', 'binary-struct'].includes(id) && pasteText.trim())) || (id === 'pixel-diff' && !right))
+                busy || !(file || (['encoding-repair', 'binary-struct'].includes(id) && pasteText.trim())) || (id === 'pixel-diff' && !right)
               }
               onClick={() => void run()}
             >
               <Play size={15} />
-              {busy ? '处理中…' : action ? action.label : id === 'zip-inventory' && right ? '对比压缩包' : spec?.action ?? '识别二维码'}
+              {busy ? '处理中…' : id === 'zip-inventory' && right ? '对比压缩包' : spec?.action ?? '识别二维码'}
             </MotionButton>
             {busy && (
               <button className="secondary-button" onClick={reset}>
@@ -470,7 +468,6 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
               </button>
             )}
           </div>
-          {action && !action.checking && <p className="file-description">安装或启用后即可处理，已选文件和选项会保留。</p>}
           <details className="file-guide"><summary>文件格式与使用说明</summary>
           <p className="file-description">
             {spec?.description ?? '选择二维码图片，或聚焦此区域后粘贴截图。'}

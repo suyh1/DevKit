@@ -7,18 +7,19 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import JSZip from 'jszip';
-import { publicKey, signedCatalog } from '../scripts/plugin-fixture.mjs';
+import { pluginManifest, publicKey, signedCatalog } from '../scripts/plugin-fixture.mjs';
 import { createOfficialPluginStore } from './official-plugins.mjs';
 import { runPluginCommand } from './plugin-commands.mjs';
 
 async function pack(version, metadata = {}, content = version) {
   const id = metadata.id || 'mermaid', zip = new JSZip();
-  zip.file('plugin.json', JSON.stringify({ id, version }));
+  const manifest = pluginManifest(id, version, { name: id, ...metadata });
+  zip.file('plugin.json', JSON.stringify(manifest));
   zip.file('mermaid.min.js', content);
   const bytes = await zip.generateAsync({ type: 'nodebuffer' });
   return { bytes, item: {
-    id, name: id, version, filename: id + '-' + version + '.devkit-plugin',
-    sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.length, ...metadata,
+    ...manifest, filename: id + '-' + version + '.devkit-plugin',
+    sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.length,
   } };
 }
 
@@ -43,7 +44,7 @@ async function fixture(t, ...items) {
 }
 
 test('recursive discovery combines signed catalogs across branches and selects the latest compatible release by metadata', async t => {
-  const base = await pack('1.0.0'), older = await pack('1.9.0'), latest = await pack('1.10.0');
+  const base = await pack('1.1.0'), older = await pack('1.9.0'), latest = await pack('1.10.0');
   const future = await pack('2.0.0', { apiVersion: 99 });
   const { store, put, folder } = await fixture(t, base.item);
   const filename = 'x/'.repeat(40) + '与分类无关/另存为.DEVKIT-PLUGIN';
@@ -77,7 +78,7 @@ test('recursive discovery combines signed catalogs across branches and selects t
 });
 
 test('recursive scans skip directory links and installation rejects replacements and paths outside the selected folder', async t => {
-  const { bytes, item } = await pack('1.0.0');
+  const { bytes, item } = await pack('1.1.0');
   const { root, folder, store, put } = await fixture(t, item);
   const filename = '子目录/更深一层/包.devkit-plugin';
   await put(filename, bytes);
@@ -105,7 +106,7 @@ test('recursive scans skip directory links and installation rejects replacements
 });
 
 test('root proof wins over a conflicting nested release and duplicate copies remain one install choice', async t => {
-  const base = await pack('1.0.0'), update = await pack('1.1.0'), conflict = await pack('1.1.0', {}, 'other content');
+  const base = await pack('1.1.0'), update = await pack('1.2.0'), conflict = await pack('1.2.0', {}, 'other content');
   const { store, put } = await fixture(t, base.item);
   await put('a/official-plugins.json', signedCatalog(conflict.item));
   await put('a/other.devkit-plugin', conflict.bytes);
@@ -129,7 +130,7 @@ test('verified drivers for other platforms are counted separately from corrupt f
     id: 'serial-driver-' + platform, platforms: [platform], kind: 'driver', apiVersion: 4,
     category: 'network', categoryName: '网络', categoryEn: 'Network', nameEn: 'Serial', icon: 'serial', capability: 'serial-driver-v1',
   };
-  const foreign = await pack('1.0.0', metadata), future = await pack('2.0.0', { ...metadata, apiVersion: 99 });
+  const foreign = await pack('1.1.0', metadata), future = await pack('2.0.0', { ...metadata, apiVersion: 99 });
   const { store, put } = await fixture(t, foreign.item);
   const file = '其他平台/任意名称.devkit-plugin';
   await put(file, foreign.bytes);
@@ -163,11 +164,11 @@ async function sharing(t, store) {
 
 test('a LAN library shares only verified packages, independent of the host installation and platform', async t => {
   const platform = process.platform === 'win32' ? 'darwin-arm64' : 'win32-x64';
-  const driver = await pack('1.0.0', {
+  const driver = await pack('1.1.0', {
     id: 'serial-driver-' + platform, platforms: [platform], kind: 'driver', apiVersion: 4,
     category: 'network', categoryName: '网络', categoryEn: 'Network', nameEn: 'Serial', icon: 'serial', capability: 'serial-driver-v1',
   });
-  const old = await pack('1.0.0'), newer = await pack('1.0.1'), missing = await pack('1.0.0', { id: 'project-todos' });
+  const old = await pack('1.1.0'), newer = await pack('1.1.1'), missing = await pack('1.1.0', { id: 'project-todos' });
   const { store: host, folder, root, put } = await fixture(t, old.item, driver.item, missing.item);
   const { store: client } = await fixture(t, old.item, driver.item, missing.item);
   const clientFolder = await client.offlineFolder();
@@ -231,7 +232,7 @@ test('a LAN library shares only verified packages, independent of the host insta
 });
 
 test('the LAN client verifies remote proofs and bytes independently and never falls back online', async t => {
-  const { bytes, item } = await pack('1.0.0'), { store } = await fixture(t, item);
+  const { bytes, item } = await pack('1.1.0'), { store } = await fixture(t, item);
   const proof = JSON.parse(signedCatalog(item)), paths = [];
   let forged = true;
   const server = http.createServer((req, res) => {
@@ -260,7 +261,7 @@ test('the LAN client verifies remote proofs and bytes independently and never fa
 });
 
 test('disconnect cancels an unfinished catalog read and drops the connection', { timeout: 5000 }, async t => {
-  const { item } = await pack('1.0.0'), { store } = await fixture(t, item);
+  const { item } = await pack('1.1.0'), { store } = await fixture(t, item);
   const started = Promise.withResolvers(), closed = Promise.withResolvers();
   const server = http.createServer((_req, res) => {
     res.on('close', closed.resolve);

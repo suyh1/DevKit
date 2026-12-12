@@ -584,6 +584,11 @@ module.exports = async function collaborationSmoke(window, output) {
     assert.ok(boardId);
     await web(`(() => {
       const canvas = document.querySelector('canvas[aria-label=共享标注画布]');
+      // Settle Chromium's readback mode before drawing. Switching renderers
+      // between the two PNG comparisons changes anti-aliased stroke edges.
+      const ctx = canvas.getContext('2d');
+      ctx.getImageData(0, 0, 1, 1);
+      ctx.getImageData(0, 0, 1, 1);
       const r = canvas.getBoundingClientRect();
       window.boardRect = { x: Math.round(r.left + r.width * .2), y: Math.round(r.top + r.height * .2) };
     })()`);
@@ -608,6 +613,7 @@ module.exports = async function collaborationSmoke(window, output) {
     );
     assert.deepEqual(pixels, [237, 242, 247, 255]);
     const canvasPixels = "document.querySelector('canvas[aria-label=共享标注画布]').toDataURL()";
+    await web('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
     const annotated = await web(canvasPixels);
     await click(web, current, '原图对照');
     await fill(web, current + '[aria-label="原图对照分界"]', '100');

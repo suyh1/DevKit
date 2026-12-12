@@ -3,27 +3,36 @@ import { useRef, useState } from 'react';
 import { Upload } from 'lucide-react';
 import { readText } from './files';
 import { lanRequest, type HostDraft, type HostImportRow, type LanHost } from './lan-api';
-import { parseHostCsv, parseSshHosts } from './lan-import';
+import { parseHostCsv, parseSshHosts, previewHostImport } from './lan-import';
 import { Modal, ModalCancel } from './project-components';
 
-export default function LanHostImport({ close, onImport }: { close: () => void; onImport: (hosts: LanHost[]) => void }) {
+export default function LanHostImport({ protocols, close, onImport }: { protocols: HostDraft['mode'][]; close: () => void; onImport: (hosts: LanHost[]) => void }) {
   const [format, setFormat] = useState('csv'), [source, setSource] = useState('');
-  const [rows, setRows] = useState<HostImportRow[]>(), [selected, setSelected] = useState<number[]>([]);
-  const [drafts, setDrafts] = useState<HostDraft[]>([]), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<{ rows: HostImportRow[]; drafts: HostDraft[]; signature: string }>();
+  const [selected, setSelected] = useState<number[]>([]), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const signature = protocols.join('、');
+  const columns = [
+    ...(protocols.includes('ftp') ? ['ftpSecurity', 'startDirectory'] : []),
+    ...(protocols.includes('telnet') ? ['terminalType'] : []),
+    ...(protocols.includes('telnet') || protocols.includes('serial') ? ['lineEnding'] : []),
+    ...(protocols.includes('serial') ? ['baudRate', 'dataBits', 'stopBits', 'parity', 'flowControl'] : []),
+  ];
+  const rows = preview?.signature === signature ? preview.rows : undefined;
   const file = useRef<HTMLInputElement>(null);
-  function change(text: string) { setSource(text); setRows(undefined); setError(''); }
+  function change(text: string) { setSource(text); setPreview(undefined); setError(''); }
   async function run(action: () => Promise<void>) {
     setBusy(true); setError('');
     try { await action(); } catch (failure) { setError((failure as Error).message); }
     finally { setBusy(false); }
   }
-  const actions = <footer><ModalCancel />{rows ? <button className="run-button" disabled={busy || !selected.length} onClick={() => void run(async () => {
-      onImport(await lanRequest<LanHost[]>('import-connections', drafts.filter((_, index) => selected.includes(index))));
+  const actions = <footer><ModalCancel />{preview && rows ? <button className="run-button" disabled={busy || !selected.length} onClick={() => void run(async () => {
+      onImport(await lanRequest<LanHost[]>('import-connections', preview.drafts.filter((_, index) => selected.includes(index))));
     })}>导入选中的 {selected.length} 条</button> : <button className="run-button" disabled={busy || !source.trim()} onClick={() => void run(async () => {
       const parsed = format === 'csv' ? parseHostCsv(source) : parseSshHosts(source);
       if (!parsed.length) throw new Error('没有可导入的连接。');
-      const preview = await lanRequest<HostImportRow[]>('import-preview', parsed);
-      setDrafts(parsed); setRows(preview); setSelected(preview.filter(row => !row.error).map(row => row.index));
+      const rows = await previewHostImport(parsed, protocols, items => lanRequest('import-preview', items));
+      setPreview({ drafts: parsed, rows, signature });
+      setSelected(rows.filter(row => !row.error).map(row => row.index));
     })}>预览导入</button>}</footer>;
   return <Modal title="导入主机连接" icon={<Upload size={18} />} closeLabel="关闭主机导入" close={close} busy={busy} footer={actions}>
     <div className="lan-import-fields">
@@ -38,7 +47,8 @@ export default function LanHostImport({ close, onImport }: { close: () => void; 
     </div>
     <label className="lan-field lan-import-source"><span>连接内容</span><TextArea value={source} disabled={busy} maxLength={262144} rows={6} spellCheck={false} onChange={event => change(event.target.value)}
       placeholder={format === 'csv' ? 'name,address,user,port,group,tags\n测试机,192.168.1.20,dev,22,测试,linux|api' : 'Host test\n  HostName 192.168.1.20\n  User dev\n  Port 22'} /></label>
-    <p className="lan-note">{format === 'csv' ? '必填列 address。可选列 name、mode、user、port、platform、auth、group、tags、pinned、jar、nginx。mode 可填 ssh、sftp、vnc、rdp、telnet、ftp、serial（桌面端）、share。支持协议列 ftpSecurity、startDirectory、terminalType、lineEnding、baudRate、dataBits、stopBits、parity、flowControl。省略端口时使用协议默认值。标签用 | 分隔。' : '读取 Host、HostName、User 和 Port。密钥和跳板机可在导入后配置。'}</p>
+    <p className="lan-note">{format === 'csv' ? `必填列 address。可选列 name、mode、user、port、platform、auth、group、tags、pinned、jar、nginx。mode 可填 ${signature}。${columns.length ? '支持协议列 ' + columns.join('、') + '。' : ''}省略端口时使用协议默认值。标签用 | 分隔。` : '读取 Host、HostName、User 和 Port。密钥和跳板机可在导入后配置。'}</p>
+    {preview && !rows && <p role="status" className="lan-note">可用的连接方式已变化，请重新预览。</p>}
     {rows && <ul className="lan-import-results">{rows.map(row => <li key={row.index}>
       <label><input className="form-check" type="checkbox" disabled={!!row.error || busy} checked={selected.includes(row.index)} onChange={event => setSelected(current => event.target.checked ? [...current, row.index] : current.filter(index => index !== row.index))} />
       <strong>{row.host?.name || `第 ${row.index + 1} 条`}</strong><span>{row.host?.address} {row.error}</span></label>

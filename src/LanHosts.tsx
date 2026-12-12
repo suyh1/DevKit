@@ -1,4 +1,3 @@
-import RuntimePluginLink from './RuntimePluginLink';
 import { measureDirectoryRoom } from './directory-room';
 import { SessionDock, SessionToolTarget } from './SessionDock';
 import FullscreenSessions from './FullscreenSessions';
@@ -10,7 +9,7 @@ import { TextInput } from './TextControl';
 import { navigateTabList } from './tab-navigation';
 import Skeleton from './Skeleton';
 import SegmentedControl from './SegmentedControl';
-import { Fragment, lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Cable, Ellipsis, Maximize, Minimize, Check, ServerCog, Eye, EyeOff, Globe, FolderOpen, Monitor, Pencil, Pin, Plus, Power, Radar, Search, Server, ShieldCheck, Terminal, Trash2, Upload, X } from 'lucide-react';
 import { Modal, ModalCancel } from './project-components';
 import { useConfirmation } from './Confirmation';
@@ -31,14 +30,13 @@ import './lan-hosts.css';
 
 import { defaultPort, protocolName, vncEndpoint } from './lan-protocols';
 import { workspacePlugin } from './WorkspacePlugin';
-import { useOfficialPlugins, openPluginManager } from './official-plugins';
-import pluginCatalog from '../official-plugins.json';
-const VncSession = workspacePlugin<{id:string; portal:boolean; onHostsChanged:(hosts:LanHost[])=>void}>('remote-desktop','VncSession',true);
+import { useOfficialPlugins } from './official-plugins';
+type VncSessionProps = { id: string; portal: boolean; onHostsChanged: (hosts: LanHost[]) => void };
+type RemoteDesktopProps = { host: LanHost; close: () => void; direct: () => void };
 const SftpSession = lazy(() => import('./SftpSession'));
 const protocolIcon = { ssh: Terminal, telnet: Terminal, serial: Cable, ftp: FolderOpen, sftp: FolderOpen, vnc: Monitor, rdp: Monitor, share: Globe };
 const protocolDetail = { ssh: '登录远程终端', telnet: '连接网络终端', serial: '连接本机设备', ftp: 'FTP / FTPS 文件传输', sftp: '浏览与传输文件', vnc: '控制远端屏幕', rdp: '连接远程桌面', share: '接入远程工作台' };
 const SshTerminal = lazy(() => import('./SshTerminal'));
-const RemoteDesktop = workspacePlugin<{host:LanHost; close:()=>void; direct:()=>void}>('remote-desktop','RemoteDesktop',true);
 const empty: HostDraft = { mode: 'ssh', name: '', address: '', user: '', port: 22, platform: 'linux', auth: 'password', modules: { jar: false, nginx: false } };
 const titles = { jar: '服务管理', nginx: 'Nginx 配置' };
 const endpoint = (host: LanHost) => host.mode === 'serial' ? host.address + ' · ' + host.baudRate + ' baud' : host.mode === 'share' ? host.address : `${host.user ? `${host.user}@` : ''}${host.address.includes(':') ? `[${host.address}]` : host.address}:${host.port}`;
@@ -50,10 +48,10 @@ function workbenchLink(address: string) {
     return !loopback.test(url.hostname) || loopback.test(location.hostname) ? url.origin : undefined;
   } catch { return undefined; }
 }
-type Tab = { id: number; host: LanHost };
+type Tab = { id: number; host: LanHost; provider: string };
 let nextTab = 1;
 
-function HostEditor({ active, host, seed, hosts, close, save, canConnect, busy, error, portal, newJump }: { active: boolean; newJump?: (select: (id: string) => void) => void; host?: LanHost; seed?: Partial<HostDraft>; hosts: LanHost[]; close: () => void; save: (value: HostDraft, connect?: boolean) => void; canConnect?: (mode: HostDraft['mode']) => boolean; busy: boolean; error: string; portal: boolean }) {
+function HostEditor({ active, host, seed, hosts, protocols, close, save, canConnect, busy, error, portal, newJump }: { active: boolean; newJump?: (select: (id: string) => void) => void; host?: LanHost; seed?: Partial<HostDraft>; hosts: LanHost[]; protocols: HostDraft['mode'][]; close: () => void; save: (value: HostDraft, connect?: boolean) => void; canConnect?: (mode: HostDraft['mode']) => boolean; busy: boolean; error: string; portal: boolean }) {
   const [draft, setDraft] = useState<HostDraft>({ ...empty, ...seed, ...host, password: '' });
   const [revealed, setRevealed] = useState(false);
   const [tags, setTags] = useState(host?.tags?.join('，') || '');
@@ -76,18 +74,19 @@ function HostEditor({ active, host, seed, hosts, close, save, canConnect, busy, 
   const hasCredential = sameIdentity && !!host?.hasPassword && !draft.privateKey && !draft.clearKey;
   const managesApps = draft.modules.jar || draft.modules.nginx;
   const jumps = hosts.filter(candidate => candidate.mode === 'ssh' && candidate.id !== host?.id);
-  const protocols = Object.keys(protocolIcon) as HostDraft['mode'][];
+  const available = protocols.includes(draft.mode);
+  const desktopPort = management && protocols.includes('rdp');
 
   useEffect(() => { if (error) formError.current?.focus(); }, [error]);
 
   return <Modal active={active} title={host ? '编辑主机连接' : newJump ? '添加主机连接' : '新建跳板机'} closeLabel="关闭主机设置" close={close} busy={busy} draft={{ ...draft, tags }}
     className="lan-host-dialog" icon={<ProtocolIcon size={19} />}>
-    <form className="lan-host-form" onSubmit={event => { event.preventDefault(); if (!readingKey) save({ ...draft, ...vncTarget, tags: tags.split(/[,，]/).map(tag => tag.trim()).filter(Boolean) }, ((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value === 'connect'); }}>
+    <form className="lan-host-form" onSubmit={event => { event.preventDefault(); if (available && !readingKey) save({ ...draft, ...vncTarget, tags: tags.split(/[,，]/).map(tag => tag.trim()).filter(Boolean) }, ((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value === 'connect'); }}>
       <div className="lan-host-body">
         <fieldset className="lan-host-section">
           <legend>连接方式</legend>
           <div className="lan-host-choices">
-            {protocols.filter(value => (newJump || value === 'ssh') && (!portal || value !== 'serial')).map(value => {
+            {protocols.filter(value => newJump || value === 'ssh').map(value => {
               const Icon = protocolIcon[value];
               return <label className="lan-choice lan-protocol" key={value}>
               <input type="radio" name={modeName} value={value} checked={draft.mode === value} onChange={() => {
@@ -101,6 +100,7 @@ function HostEditor({ active, host, seed, hosts, close, save, canConnect, busy, 
           </div>
         </fieldset>
 
+        {!available ? <p className="lan-note" role="status">当前连接方式已停用，已保留填写的内容。</p> : <>
         <fieldset className="lan-host-section">
           <legend>连接信息</legend>
           <div className={`lan-host-fields ${!share ? 'lan-host-fields-ssh' : ''}`}>
@@ -190,19 +190,20 @@ function HostEditor({ active, host, seed, hosts, close, save, canConnect, busy, 
           </div>
         </fieldset>
         {!serial && <fieldset className="lan-host-section">
-          <legend>{management ? '远程桌面与唤醒' : '网络唤醒'} <small>选填</small></legend>
+          <legend>{desktopPort ? '远程桌面与唤醒' : '网络唤醒'} <small>选填</small></legend>
           <div className="lan-host-fields">
-            {management && <label className="lan-field"><span>远程桌面端口</span><input type="number" min={1} max={65535} value={draft.rdpPort || ''} onChange={event => patch({ rdpPort: Number(event.target.value) || undefined })} placeholder={ssh && draft.platform === 'win32' ? '默认 3389' : '例如：3389'} /></label>}
+            {desktopPort && <label className="lan-field"><span>远程桌面端口</span><input type="number" min={1} max={65535} value={draft.rdpPort || ''} onChange={event => patch({ rdpPort: Number(event.target.value) || undefined })} placeholder={ssh && draft.platform === 'win32' ? '默认 3389' : '例如：3389'} /></label>}
             <label className="lan-field"><span>设备 MAC 地址</span><TextInput value={draft.mac || ''} onChange={event => patch({ mac: event.target.value })} maxLength={17} spellCheck={false} placeholder="00:11:22:33:44:55" /></label>
           </div>
         </fieldset>}
-        {error && <p className="lan-host-error" ref={formError} tabIndex={-1} role="alert">{error} <RuntimePluginLink message={error} /></p>}
+        {error && <p className="lan-host-error" ref={formError} tabIndex={-1} role="alert">{error}</p>}
+        </>}
       </div>
       <footer className="lan-host-footer">
         {ssh && <span className="lan-host-security"><ShieldCheck size={15} />首次连接需核对 SSH 指纹</span>}
         <div className="lan-host-actions">
           <ModalCancel />
-          <button type="submit" className="run-button" disabled={readingKey}>{busy ? '保存中…' : '保存连接'}</button>
+          <button type="submit" className="run-button" disabled={!available || readingKey}>{busy ? '保存中…' : '保存连接'}</button>
           {canConnect?.(draft.mode) && <button type="submit" value="connect" className="secondary-button" disabled={readingKey}>保存并连接</button>}
         </div>
       </footer>
@@ -212,6 +213,12 @@ function HostEditor({ active, host, seed, hosts, close, save, canConnect, busy, 
 
 export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft, consumeDraft, portal = false }: { onNotice?: Notify; initialDraft?: Partial<HostDraft>; consumeDraft?: () => void; active: boolean; onOpenMonitor: (id: string) => void; portal?: boolean }) {
   const services = remoteAccess()?.services;
+  const { registry } = useOfficialPlugins();
+  const { protocols } = registry;
+  const modes = useMemo(() => Object.keys(protocols).filter((mode): mode is HostDraft['mode'] =>
+    Object.hasOwn(protocolIcon, mode) && (!portal || mode !== 'serial')), [protocols, portal]);
+  const VncSession = useMemo(() => protocols.vnc && workspacePlugin<VncSessionProps>(protocols.vnc, 'VncSession'), [protocols.vnc]);
+  const RemoteDesktop = useMemo(() => protocols.rdp && workspacePlugin<RemoteDesktopProps>(protocols.rdp, 'RemoteDesktop'), [protocols.rdp]);
   const available = portal ? !!services?.['lan-hosts'].enabled : !!window.devkitDesktop?.lanHosts;
   const allowed = (key: 'edit' | 'diagnose' | 'terminal' | 'files' | 'discover' | 'wake' | 'rdp') => !portal || services?.['lan-hosts'][key] === true;
   const monitorAvailable = portal ? !!services?.monitor.enabled : !!window.devkitMonitor;
@@ -219,16 +226,20 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
   const feedback = useWorkspaceFeedback();
   const statusSeconds = usePerformanceMode() ? 15 : 5;
   const [statuses, setStatuses] = useState<LanMonitorStatus[]>([]);
-  const [hosts, setHosts] = useState<LanHost[]>([]);
+  const [inventory, setHosts] = useState<LanHost[]>([]);
+  const hosts = inventory.filter(host => modes.includes(host.mode));
   const [loaded, setLoaded] = useState(false);
   const [editing, setEditing] = useState<LanHost | 'new' | null>(null);
   const [selectJump, setSelectJump] = useState<((id: string) => void) | null>(null);
   const [seed, setSeed] = useState<Partial<HostDraft>>();
   useEffect(() => {
     if (active && loaded && initialDraft) {
-      setSeed(initialDraft); setError(''); setEditing('new'); consumeDraft?.();
+      consumeDraft?.();
+      if (!initialDraft.mode || modes.includes(initialDraft.mode)) {
+        setSeed(initialDraft); setError(''); setEditing('new');
+      }
     }
-  }, [active, loaded, initialDraft, consumeDraft]);
+  }, [active, loaded, initialDraft, consumeDraft, modes]);
   const [discovering, setDiscovering] = useState(false);
   const [importing, setImporting] = useState(false);
   const [diagnostic, setDiagnostic] = useState<{ host: LanHost; result: HostDiagnostic }>();
@@ -269,7 +280,9 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
       target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     });
   }
-  const [tabs, setTabs] = useState<Tab[]>([]), [selected, setSelected] = useState<number>();
+  const [sessions, setTabs] = useState<Tab[]>([]), [selectedId, setSelected] = useState<number>();
+  const tabs = sessions.filter(tab => protocols[tab.host.mode] === tab.provider);
+  const selected = tabs.some(tab => tab.id === selectedId) ? selectedId : tabs.at(-1)?.id;
   const requestVersion = useRef(0), working = useRef(false);
   const confirm = useConfirmation();
   const finishCreation = useRelatedCreation('lan-hosts', active && loaded && allowed('edit') && !busy, from => {
@@ -363,6 +376,16 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
       void document.exitFullscreen().finally(() => { if (id) focusHost(id); });
     } else if (id) focusHost(id);
   }
+  // Retire sessions when their provider leaves. Re-registering a protocol must
+  // restore the saved profiles without reconnecting to any of them.
+  useEffect(() => {
+    if (tabs.length !== sessions.length) {
+      setTabs(tabs);
+      setSelected(selected);
+      if (!tabs.length) returnToList();
+    }
+    if (!RemoteDesktop && rdpHost) setRdpHost(undefined);
+  }, [sessions, protocols, selected, rdpHost, RemoteDesktop]);
   function closeTab(id: number) {
     const remaining = tabs.filter(tab => tab.id !== id);
     setTabs(remaining);
@@ -371,31 +394,18 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
     else if (!remaining.length && tabs[0]) returnToList(tabs[0].host.id);
   }
   function openTab(host: LanHost) {
+    if (!canConnect(host.mode)) return;
     const id = nextTab++;
-    setTabs(items => [...items, { id, host }]); setSelected(id);
+    setTabs(items => [...items, { id, host, provider: protocols[host.mode] }]); setSelected(id);
     focusSession(['ssh', 'telnet', 'serial'].includes(host.mode));
   }
   function canConnect(mode: HostDraft['mode']) {
-    if (mode === 'share') return false;
+    if (mode === 'share' || !modes.includes(mode)) return false;
     if (mode === 'vnc' || mode === 'rdp') return allowed('rdp');
     return allowed('terminal') && (!['sftp','ftp'].includes(mode) || allowed('files'));
   }
-  const plugins = useOfficialPlugins();
-  function requireDriver(mode: string) {
-    if (!portal && !window.devkitPlugins) return true;
-    const driver = mode === 'ftp' ? 'file-transfer' : mode === 'telnet' ? 'telnet' :
-      mode === 'serial' ? plugins.plugins.find(p => p.id.startsWith('serial-driver-'))?.id :
-      ['rdp','vnc'].includes(mode) ? 'remote-desktop' : undefined;
-    if (mode === 'serial' && !driver) { setNotice('此平台暂未提供串口驱动。', 'info'); return false; }
-    if (!driver || plugins.installed.has(driver)) return true;
-    if (portal) {
-      const name = pluginCatalog.plugins.find(plugin => plugin.id === driver)?.name || '此协议';
-      setNotice(!plugins.ready ? '正在检查共享主机的插件，请稍后重试。' : plugins.error || '请联系共享主机管理员安装并启用「' + name + '」插件。', 'info');
-    } else openPluginManager(driver);
-    return false;
-  }
   async function openDesktop(host: LanHost) {
-    if (!requireDriver('rdp')) return;
+    if (!canConnect(host.mode === 'vnc' ? 'vnc' : 'rdp')) return;
     if (portal) setRdpHost(host);
     else if (host.mode === 'vnc') openTab(host);
     else { await lanRequest('open-rdp', { id: host.id }); setNotice('已打开 RDP 客户端。'); }
@@ -410,7 +420,6 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
     try {
       const reason = connectionBlock(host);
       if (reason) { setNotice(reason, 'info'); return; }
-      if (!requireDriver(host.mode)) return;
       if (host.mode === 'share') {
         if (portal) window.open(workbenchLink(host.address), '_blank', 'noopener,noreferrer');
         else {
@@ -511,7 +520,7 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
               if (host.hasLogs) openWorkspaceLink('logs', `host:${host.id}`);
               else feedback('此主机没有向当前访客开放的日志来源。');
             }}>查看日志</button>}
-            {host.mode !== 'rdp' && host.mode !== 'vnc' && (portal ? allowed('rdp') && host.canRdp : (!!host.rdpPort || host.platform === 'win32' && host.mode === 'ssh')) && <button role="menuitem" className="text-button" disabled={busy} onClick={() => {
+            {RemoteDesktop && host.mode !== 'rdp' && host.mode !== 'vnc' && (portal ? allowed('rdp') && host.canRdp : (!!host.rdpPort || host.platform === 'win32' && host.mode === 'ssh')) && <button role="menuitem" className="text-button" disabled={busy} onClick={() => {
               void task(() => openDesktop(host));
             }}><Monitor size={14} />{portal ? '连接远程桌面' : '远程桌面'}</button>}
             {allowed('wake') && (host.canWake || host.mac) && <button role="menuitem" className="text-button" disabled={busy} onClick={() => void task(async () => {
@@ -561,7 +570,7 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
         {tabs.map(tab => <div key={tab.id} id={`lan-tab-${tab.id}`} role="tabpanel" aria-label={tab.host.name} hidden={selected !== tab.id}>
           <SessionToolTarget.Provider value={fullscreen && selected === tab.id ? toolTarget : null}>
             <Suspense fallback={<Skeleton kind="editor" label="正在加载会话…" />}>
-              {tab.host.mode === 'vnc' && allowed('rdp') && <VncSession id={tab.host.id} portal={portal} onHostsChanged={setHosts} />}
+              {VncSession && tab.host.mode === 'vnc' && allowed('rdp') && <VncSession id={tab.host.id} portal={portal} onHostsChanged={setHosts} />}
               {['ftp','sftp'].includes(tab.host.mode) && allowed('files') && <SftpSession label={protocolName[tab.host.mode]} id={tab.host.id} portal={portal} />}
               {['ssh','telnet','serial'].includes(tab.host.mode) && allowed('terminal') && <SshTerminal id={tab.host.id} active={active && selected === tab.id} allowFiles={tab.host.mode === 'ssh' && allowed('files')} portal={portal} />}
             </Suspense>
@@ -573,16 +582,16 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
     {diagnostic && <Modal title={`连接诊断 · ${diagnostic.host.name}`} closeLabel="关闭连接诊断" close={() => { focusHost(diagnostic.host.id); setDiagnostic(undefined); setError(''); }} busy={busy}>
       <p className="lan-note">检测时间 {new Date(diagnostic.result.checkedAt).toLocaleString()}</p>
       <ul className="lan-diagnostic" aria-label="诊断结果">{diagnostic.result.checks.map(check => <li key={check.name}>
-        <strong>{check.name}</strong><span data-state={check.state}>{check.state === 'pass' ? '通过' : check.state === 'skip' ? '跳过' : check.detail === diagnostic.result.fingerprint ? '待核对' : '失败'}</span><small>{check.detail} <RuntimePluginLink message={check.detail} /></small>
+        <strong>{check.name}</strong><span data-state={check.state}>{check.state === 'pass' ? '通过' : check.state === 'skip' ? '跳过' : check.detail === diagnostic.result.fingerprint ? '待核对' : '失败'}</span><small>{check.detail}</small>
       </li>)}</ul>
-      {error && <p className="pc-error" role="alert">{error} <RuntimePluginLink message={error} /></p>}
+      {error && <p className="pc-error" role="alert">{error}</p>}
       <footer><ModalCancel />{diagnostic.result.fingerprint && allowed('edit') && <button className="run-button" disabled={busy} onClick={() => void task(async () => {
         if (await verify(diagnostic.host)) await diagnose(diagnostic.host);
       }, true)}>核对指纹并继续</button>}</footer>
     </Modal>}
-    {editing && <HostEditor active={active} newJump={select => { setError(''); setSelectJump(() => select); }} portal={portal} host={editing === 'new' ? undefined : editing} seed={editing === 'new' ? seed : undefined} hosts={hosts} error={error} busy={busy} close={closeEditor} canConnect={mode => canConnect(mode) && (!portal || !['ssh','sftp'].includes(mode) || (allowed('edit') && allowed('diagnose')))} save={(value, connect) => void task(() => saveProfile(value, connect), true)} />}
-    {importing && <LanHostImport close={() => setImporting(false)} onImport={updated => { setHosts(updated); setImporting(false); setNotice('所选主机连接已导入。'); }} />}
-    {editing && selectJump && <HostEditor active={active} portal={portal} hosts={hosts} busy={busy} error={error}
+    {editing && <HostEditor active={active} protocols={modes} newJump={select => { setError(''); setSelectJump(() => select); }} portal={portal} host={editing === 'new' ? undefined : editing} seed={editing === 'new' ? seed : undefined} hosts={hosts} error={error} busy={busy} close={closeEditor} canConnect={mode => canConnect(mode) && (!portal || !['ssh','sftp'].includes(mode) || (allowed('edit') && allowed('diagnose')))} save={(value, connect) => void task(() => saveProfile(value, connect), true)} />}
+    {importing && <LanHostImport protocols={modes} close={() => setImporting(false)} onImport={updated => { setHosts(updated); setImporting(false); setNotice('所选主机连接已导入。'); }} />}
+    {editing && selectJump && <HostEditor active={active} protocols={modes} portal={portal} hosts={hosts} busy={busy} error={error}
       close={() => { setSelectJump(null); setError(''); }}
       save={value => void task(async () => {
         const next = await lanRequest<LanHost[]>('save', value);
@@ -592,6 +601,6 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
         setSelectJump(null);
       }, true)} />}
     {discovering && <LanDiscovery close={() => setDiscovering(false)} onChoose={allowed('edit') ? draft => { setDiscovering(false); setSeed(draft); setError(''); setEditing('new'); } : undefined} />}
-    {rdpHost && active && <Suspense fallback={<p className="lan-note" role="status">正在加载远程桌面…</p>}><RemoteDesktop host={rdpHost} direct={() => { openTab(rdpHost); setRdpHost(undefined); }} close={() => setRdpHost(undefined)} /></Suspense>}
+    {RemoteDesktop && rdpHost && active && <Suspense fallback={<p className="lan-note" role="status">正在加载远程桌面…</p>}><RemoteDesktop host={rdpHost} direct={() => { openTab(rdpHost); setRdpHost(undefined); }} close={() => setRdpHost(undefined)} /></Suspense>}
   </section>;
 }

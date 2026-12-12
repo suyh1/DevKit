@@ -1,3 +1,4 @@
+import { toolProviderName } from '../shared/workspace-plugins.mjs';
 import { formatJson } from './json-format';
 export { formatJson } from './json-format';
 import { analysisTools, byAnalysis, mapAnalysis, type AnalysisId } from './analysis/catalog';
@@ -42,7 +43,7 @@ export const defaultOptions: Record<ToolId, Options> = {
   'color-contrast': { second: '#FFFFFF' }, 'color-mix': { second: '#FFFFFF', amount: '50', space: 'srgb' },
 };
 const definitions: { id: ToolId; name: string; english: string; category: string; description: string; sample: string }[] = [
-  { id: 'mock-data', name: '批量 Mock 数据', english: 'Mock Data Generator', category: '结构化数据', description: '安装「Mock 数据与接口」插件，从 JSON 示例或常用 Schema 子集生成 1–1,000 份中文测试数据，支持字段规则、固定随机种子和 JSON/CSV 导出。纯本地生成，不是完整 Schema 校验器；规则优先于样本/Schema，最多 100,000 节点、20 层。', sample: '{"id":1,"name":"张三","email":"demo@example.com","city":"北京","active":true}' },
+  { id: 'mock-data', name: '批量 Mock 数据', english: 'Mock Data Generator', category: '结构化数据', description: '从 JSON 示例或常用 Schema 子集生成 1–1,000 份中文测试数据，支持字段规则、固定随机种子和 JSON/CSV 导出。纯本地生成，不是完整 Schema 校验器；规则优先于样本/Schema，最多 100,000 节点、20 层。', sample: '{"id":1,"name":"张三","email":"demo@example.com","city":"北京","active":true}' },
   { id: 'geo-coordinates', name: '经纬度工具', english: 'Geographic Coordinates', category: '时间与数值', description: '十进制度与度分秒互转；按圆心、半径及四方向计算椭球/球面圆周点；从文本提取度分秒坐标对。结果可逐项、整列或 CSV/TSV 复制，全部离线处理。支持两点 WGS84 距离和初始方位反算。', sample: '116.3913,39.9075' },
   { id: 'json-lines', name: 'JSON Lines ↔ JSON 数组', english: 'JSON Lines NDJSON', category: '结构化数据', description: '逐行 JSON 与数组互转，保留数字原文，可选择空行策略并定位坏行。', sample: '{"id":9007199254740993}\n{"id":2}' },
   { id: 'markdown-table', name: 'Markdown 表格转换', english: 'Markdown Table CSV TSV', category: '结构化数据', description: 'CSV / TSV 与 Markdown 表格双向转换，支持竖线、空单元格与多行字段。', sample: '编号,备注\n001,"开发,测试"\n002,A|B' },
@@ -79,7 +80,8 @@ const definitions: { id: ToolId; name: string; english: string; category: string
 export const tools = definitions.map(tool => ({ ...tool, category: categoryFor(tool.id) }));
 
 export async function transform(id: ToolId | LegacyToolId, input: string, options: Options = {}, onMatchCount?: (count: number) => void): Promise<string> {
-  if (id === 'mock-data') throw Error('请在官方插件中安装并启用「Mock 数据与接口」。');
+  const provider = toolProviderName(id);
+  if (provider) throw Error('此工具由官方插件「' + provider + '」执行。');
   if (input.length > 2_000_000) throw new Error('输入超过 2 MB，请缩小内容后重试。');
   if (id === 'json-java') return jsonToJava(input, options);
   if (id === 'json-ts') return jsonToTypescript(input, options, formatJson(input, { indent: '2' }));
@@ -89,7 +91,6 @@ export async function transform(id: ToolId | LegacyToolId, input: string, option
   if (isDeveloperTool(id)) return developerTransform(id, input, options);
   if (isExtendedTool(id)) return extendedTransform(id, input, options);
   switch (id) {
-    case 'geo-coordinates': throw Error('请在经纬度工具中启用地理与坐标插件。');
     case 'json-lines': return (await import('./record-tools')).jsonLines(input, options);
     case 'markdown-table': return (await import('./record-tools')).markdownTable(input, options);
     case 'semver': return (await import('./record-tools')).checkVersions(input, options);
@@ -174,4 +175,5 @@ export async function transform(id: ToolId | LegacyToolId, input: string, option
       return JSON.stringify({ count: matches.length, limitReached: matches.length === 1000, matches }, null, 2);
     }
   }
+  throw Error('未知工具。');
 }

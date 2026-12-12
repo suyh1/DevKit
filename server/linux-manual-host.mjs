@@ -1,6 +1,7 @@
+import { pluginContract } from './plugin-catalog.mjs';
 import { readFile } from 'node:fs/promises';
 
-const id = 'linux-manual';
+const { id } = pluginContract('features', 'linux-manual');
 const folder = 'Linux 命令大全';
 
 // 3.5.0 copied every bundled chapter into the document store on the first save.
@@ -22,7 +23,7 @@ export function createManualReader(plugins) {
   return async function readManual() {
     try {
       const plugin = plugins?.current(id);
-      if (!plugin) return { pages: [], error: '安装并启用 Linux 命令手册插件后，可在此查阅命令和示例。' };
+      if (!plugin) return;
       if (cached?.revision === plugin.sha256) return cached;
       return await plugins.withPlugin(id, async () => {
         const revision = plugins.current(id).sha256;

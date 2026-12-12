@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } f
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { publicKey, signedCatalog } from '../scripts/plugin-fixture.mjs';
+import { pluginManifest, publicKey, signedCatalog } from '../scripts/plugin-fixture.mjs';
 import { catalogUrl, supportedPlugin, validateCatalog } from './plugin-catalog.mjs';
 import { createOfficialPluginStore } from './official-plugins.mjs';
 
@@ -14,10 +14,9 @@ async function fixture(t) {
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
   const catalogFile = path.join(root, 'baseline.json');
   const files = new Map();
-  async function pack(id, categoryName, version = '1.0.1', override = {}) {
+  async function pack(id, categoryName, version = '1.1.1', override = {}) {
     const filename = id + '-' + version + '.devkit-plugin';
-    const data = { id, version, categoryName, category: id, name: id, icon: 'code', kind: 'workspace',
-      capability: id, apiVersion: 1, nameEn: id, categoryEn: id, platforms: ['all'], ...override };
+    const data = pluginManifest(id, version, { categoryName, name: id, ...override });
     const archive = new JSZip();
     archive.file('plugin.json', JSON.stringify(data));
     archive.file(data.kind === 'tool' ? 'tool.js' : 'mermaid.min.js', 'fixture');
@@ -26,10 +25,10 @@ async function fixture(t) {
     return { ...data, filename, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
   }
   const other = process.platform === 'win32' ? 'linux-arm64' : 'win32-x64';
-  const old = await pack('mermaid', '图形与设计', '1.0.0');
+  const old = await pack('mermaid', '图形与设计', '1.1.0');
   await writeFile(catalogFile, signedCatalog(old));
   const latest = await pack('mermaid', '图形与设计');
-  const driver = await pack('serial-driver-' + other, '运行时与驱动', '1.0.1', {
+  const driver = await pack('serial-driver-' + other, '运行时与驱动', '1.1.1', {
     category: 'runtime', platforms: [other], kind: 'driver', capability: 'serial-driver-v1', apiVersion: 4,
   });
   const config = { proof: signedCatalog(latest, driver), corrupt: false };
@@ -49,8 +48,8 @@ test('one signed library supports legacy assets and two release batches during d
   const { store, root, catalogFile, config, latest, requests, pack } = await fixture(t);
   const releases = 'https://github.com/suyh1/DevKit-Plugins/releases/download/';
   const tool = { kind: 'tool', apiVersion: 3, capability: 'tool-worker-v1' };
-  const excel = await pack('excel', '表格', '1.0.1', { ...tool, tools: ['excel-inspect'] });
-  const format = await pack('code-format', '开发', '1.0.1', { ...tool, tools: ['code-format'] });
+  const excel = await pack('excel', '表格', '1.1.1', { ...tool, tools: ['excel-inspect'] });
+  const format = await pack('code-format', '开发', '1.1.1', { ...tool, tools: ['code-format'] });
   const items = [
     { ...latest, url: releases + 'official-plugins/' + latest.filename },
     { ...excel, url: releases + 'plugins-20261211-a10b2c3d4e5f/' + excel.filename },

@@ -1,11 +1,11 @@
+import { useActiveCatalog } from './active-catalog';
 import { MotionPresence, useMotionHeight } from './Motion';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { ArrowLeft, ChevronRight, Clock3, Globe, ListOrdered, Pin, Plus, Search, Star, X } from 'lucide-react';
-import { categories, defaultPinnedSharedModules, sharedGroupFor, sharedModuleGroups } from './catalog';
+import { defaultPinnedSharedModules, sharedGroupFor, sharedModuleGroups } from './catalog';
 import type { WorkspaceModule, WorkspaceModuleId } from './catalog';
 import SegmentedControl from './SegmentedControl';
-import { tools } from './tools';
 import type { ToolId } from './tools';
 import { categoryIcons, toolIcons, workspaceModuleNav } from './ui';
 import type { Task } from './workbench';
@@ -33,6 +33,7 @@ export default function CategoryNavigation({
   onEditSharedOrder: (trigger: HTMLButtonElement) => void;
   dismissKey?: string;
 }) {
+  const { tools, categories } = useActiveCatalog();
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
   const root = useRef<HTMLDivElement>(null), panel = useRef<HTMLElement>(null), filterInput = useRef<HTMLInputElement>(null);

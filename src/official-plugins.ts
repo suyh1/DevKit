@@ -1,3 +1,4 @@
+import { createPluginRegistry, type PluginRegistry } from '../shared/workspace-plugins.mjs';
 import { useSyncExternalStore } from 'react';
 
 export type PluginStatus = 'available' | 'enabled' | 'disabled' | 'incompatible';
@@ -24,6 +25,7 @@ type Action = 'update' | 'install' | 'import' | 'enable' | 'disable' | 'uninstal
 declare global {
   interface Window {
     devkitPlugins?: {
+      request(action: 'snapshot'): Promise<{ plugins: OfficialPlugin[]; registry: PluginRegistry; styles: string[]; revisions: Record<string,string> }>;
       request(action: 'list' | 'check'): Promise<OfficialPlugin[]>;
       request(action: 'offline-folder' | 'offline-clear'): Promise<string>;
       request(action: 'offline-choose'): Promise<string | null>;
@@ -44,30 +46,32 @@ declare global {
   }
 }
 const subscribers = new Set<() => void>();
-let snapshot = { searchId: '', revisions: {} as Record<string,string>, installed: new Set<string>() as ReadonlySet<string>, ready: false, plugins: [] as OfficialPlugin[], error: '' };
+let snapshot = { registry: createPluginRegistry([]), searchId: '', revisions: {} as Record<string,string>, styles: [] as string[], ready: false, plugins: [] as OfficialPlugin[], error: '' };
 let cleanup: (() => void) | undefined;
 let sequence = 0;
 export async function refreshOfficialPlugins() {
   const revision = ++sequence;
-  let searchId = '';
+  let registry = createPluginRegistry([]);
   let revisions: Record<string,string> = {};
-  let plugins: OfficialPlugin[] = [], enabled: string[] = [], error = '';
+  let plugins: OfficialPlugin[] = [], styles: string[] = [], error = '';
   try {
     if (window.devkitPlugins) {
-      plugins = await window.devkitPlugins.request('list');
-      for (const plugin of plugins) if (plugin.installedSha256) revisions[plugin.id] = plugin.installedSha256;
-      searchId = plugins.find(p => p.status === 'enabled' && p.capability === 'task-search-v1')?.id || '';
-      enabled = plugins.filter(item => item.status === 'enabled').map(item => item.id);
+      ({ plugins, revisions, registry, styles } = await window.devkitPlugins.request('snapshot'));
     } else {
       const response = await fetch('/api/official-plugins', { cache: 'no-store' });
-      if (response.ok) { const data = await response.json(); searchId = data.searchId || ''; enabled = data.installed; revisions = data.revisions || {}; }
+      if (response.ok) {
+        const data = await response.json();
+        if (!data.registry || !data.revisions) throw new Error('共享主机未返回插件注册表。');
+        registry = data.registry; styles = data.styles; revisions = data.revisions;
+      }
       else if (response.status !== 401) throw new Error('无法读取主机插件状态。');
     }
   } catch (failure) { error = (failure as Error).message; }
   if (revision !== sequence) return;
-  const next = { searchId, revisions, ready: true, plugins, installed: new Set(enabled), error };
-  if (snapshot.ready && snapshot.searchId === searchId && JSON.stringify(snapshot.revisions) === JSON.stringify(revisions) && error === snapshot.error && JSON.stringify(plugins) === JSON.stringify(snapshot.plugins)
-      && enabled.length === snapshot.installed.size && enabled.every(id => snapshot.installed.has(id))) return;
+  const searchId = registry.features['task-search-v1'] || '';
+  const next = { registry, searchId, revisions, ready: true, plugins, styles, error };
+  if (snapshot.ready && JSON.stringify(registry) === JSON.stringify(snapshot.registry) && JSON.stringify(snapshot.revisions) === JSON.stringify(revisions) && error === snapshot.error && JSON.stringify(plugins) === JSON.stringify(snapshot.plugins)
+      && JSON.stringify(styles) === JSON.stringify(snapshot.styles)) return;
   snapshot = next;
   subscribers.forEach(notify => notify());
 }

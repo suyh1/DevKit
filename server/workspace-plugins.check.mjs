@@ -10,7 +10,9 @@ import { configureOfficialPlugins } from './official-plugins.mjs';
 import { workspaceIds } from './plugin-catalog.mjs';
 import { createProjectHost } from './project-host.mjs';
 import { createProjectStore } from './project-store.mjs';
-import { sharedPluginRevisions, workspacePluginFor } from './workspace-plugins.mjs';
+import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
+import catalog from '../official-plugins.json' with { type: 'json' };
+import { sharedPluginSnapshot, workspacePluginFor } from './workspace-plugins.mjs';
 
 test('workspace routes keep base SSH and local tools separate from optional workspaces', () => {
   const sections = emptySharingServices();
@@ -30,10 +32,11 @@ test('workspace routes keep base SSH and local tools separate from optional work
 
 test('guest revisions use the installed digest, active status and the intersection of service and visitor grants', () => {
   const ids = [...workspaceIds, 'linux-manual', 'project-archive', 'project-todos', 'mock-data', 'telnet', 'file-transfer', 'code-format'];
-  const plugins = { list: () => ids.map(id => ({
-    id, status: id === 'whiteboard' ? 'disabled' : id === 'relay' ? 'available' : 'enabled',
-    installedSha256: 'installed-' + id, sha256: 'latest-' + id,
-  })) };
+  const active = catalog.plugins.filter(p => ids.includes(p.id) && !['whiteboard', 'relay'].includes(p.id));
+  const plugins = { snapshot: () => ({
+    registry: createPluginRegistry(active),
+    revisions: Object.fromEntries(active.map(p => [p.id, 'installed-' + p.id])),
+  }) };
   const publisher = emptySharingServices(), visitor = emptySharingServices();
   for (const grants of [publisher, visitor]) {
     for (const key of ['knowledge', 'lan-hosts', 'whiteboard', 'relay', 'git']) grants[key].enabled = true;
@@ -41,8 +44,8 @@ test('guest revisions use the installed digest, active status and the intersecti
   publisher.git.enabled = false;
   publisher['lan-hosts'].terminal = publisher['lan-hosts'].files = publisher['lan-hosts'].rdp = true;
   visitor['lan-hosts'].files = true;
-  const visible = () => sharedPluginRevisions(plugins, visitorServices(publisher, visitor));
-  assert.deepEqual(sharedPluginRevisions(undefined, publisher), {});
+  const visible = () => sharedPluginSnapshot(plugins, visitorServices(publisher, visitor)).revisions;
+  assert.deepEqual(sharedPluginSnapshot(undefined, publisher).revisions, {});
   assert.deepEqual(visible(), { documents: 'installed-documents' });
   visitor['lan-hosts'].rdp = true;
   assert.deepEqual(visible(), { documents: 'installed-documents', 'remote-desktop': 'installed-remote-desktop' });
@@ -117,7 +120,14 @@ test('a running portal serves only signed and authorized resources, preserves in
     const response = await get(catalog, cookie);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('cache-control'), 'no-store');
-    const { installed, revisions } = await response.json();
+    const { installed, revisions, registry, styles } = await response.json();
+    assert.deepEqual(registry.tools, {});
+    assert.equal(registry.workspaces['lan-hosts'], 'core');
+    assert.equal(registry.workspaces.knowledge, expected.includes('documents') && cookie !== editor ? 'documents' : undefined);
+    assert.equal(registry.workspaces['dev-docs'], expected.includes('documents') && cookie !== reader ? 'documents' : undefined);
+    assert.equal(registry.features['linux-manual'], expected.includes('linux-manual') ? 'linux-manual' : undefined);
+    assert.equal(registry.protocols.ftp, expected.includes('file-transfer') ? 'file-transfer' : undefined);
+    assert.deepEqual(styles.sort(), expected.filter(id => id === 'documents' || id === 'project-archive').sort());
     assert.deepEqual(installed.sort(), [...expected].sort());
     assert.deepEqual(revisions, Object.fromEntries(expected.map(id => [id, plugins.current(id).sha256])));
   }

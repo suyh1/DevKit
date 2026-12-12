@@ -32,12 +32,9 @@ export default function GeoWorkbench({ task, onEdit, onRun, onCancel, onNotice }
   const ready = current && !!result?.points.length;
   const status = current ? 'success' : task.status;
   useEffect(() => setPage(0), [task.output, mode]);
-  const { view, action, failed, retry } = useGeographyView();
+  const { view, failed, retry } = useGeographyView();
   if (!view) return <div className="text-workbench geo-workbench workflow-geography">
-    {action && !action.checking ? <section className="geo-panel">
-      <p>地理与坐标插件可转换坐标、计算圆周点和提取度分秒。安装或启用后会保留当前任务的输入。</p>
-      <button className="run-button" onClick={onRun}>{action.label}</button>
-    </section> : failed ? <p role="alert">未能载入坐标工具。<button className="text-button" onClick={retry}>重试</button></p>
+    {failed ? <p role="alert">未能载入坐标工具。<button className="text-button" onClick={retry}>重试</button></p>
     : <Skeleton kind="list" label="正在载入坐标工具" />}
   </div>;
   const { coordinateCells, coordinateInput, coordinatesText, decimalText, dmsText, splitCoordinatePair } = view;

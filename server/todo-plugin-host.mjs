@@ -1,8 +1,9 @@
+import { workspaceProvider } from '../shared/workspace-plugins.mjs';
 import { pathToFileURL } from 'node:url';
 import { officialPlugins } from './official-plugins.mjs';
 
 export function createTodoPluginHost(directory, plugins = officialPlugins) {
-  const id = 'project-todos';
+  const id = workspaceProvider('project-todos');
   const requests = new Set();
   let loading, loadedFile, closed = false;
   const unsubscribe = plugins.onChange(() => {

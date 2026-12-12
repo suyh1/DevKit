@@ -1,3 +1,4 @@
+import { workspaceProvider } from '../shared/workspace-plugins.mjs';
 import { finished } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
 import { officialPlugins } from './official-plugins.mjs';
@@ -8,7 +9,7 @@ import { sshCall } from './lan-ssh.mjs';
 import { useSftp } from './lan-sftp.mjs';
 import { localFileTimestamp } from '../shared/file-timestamp.mjs';
 
-const id = 'project-archive';
+const id = workspaceProvider('project-archive');
 async function load(file, directory, lan, roots) {
   const [{ createProjectArchive }, { ZipFile }, { ZipWriter, SplitDataWriter }] = await Promise.all([
     import(pathToFileURL(file).href), import('yazl'), import('@zip.js/zip.js'),

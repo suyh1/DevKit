@@ -14,7 +14,7 @@ import { sharingServices, sharingAliases, hasLegacySharing, visitorServices } fr
 import { gitReads } from './git-workspace.mjs';
 import { createSharingAudit, matchesPassword, passwordRecord, updateVisitors } from './sharing-visitors.mjs';
 import { webTransferLimit } from './lan-sftp.mjs';
-import { sharedPluginRevisions, workspacePluginFor } from './workspace-plugins.mjs';
+import { sharedPluginSnapshot, workspacePluginFor } from './workspace-plugins.mjs';
 import { officialPlugins } from './official-plugins.mjs';
 
 const auditActions = new Set(['command', 'replace-begin', 'replace-finish', 'replace-restore', 'apply-draft', 'restore-backup', 'restore-disk', 'reload-restored', 'save-files', 'config-save', 'create', 'upsert', 'remove', 'start', 'stop', 'send', 'save-library', 'restore-library', 'startup-install', 'startup-remove', 'console-claim', 'toggle', 'export']);
@@ -180,17 +180,14 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
         if (url.pathname === '/api/official-plugins' || url.pathname.startsWith('/official-plugins/assets/')) {
           if (!authorized) return json(401, { error: '请先登录共享工作台。' });
           if (request.method !== 'GET') return json(405, { error: '共享访客只能查看已开放的插件。' });
-          const revisions = sharedPluginRevisions(officialPlugins, services);
-          const search = officialPlugins?.searchProvider();
-          if (url.pathname === '/api/official-plugins') {
-            if (search) revisions[search.id] = search.sha256;
-            return json(200, { installed: Object.keys(revisions), revisions, searchId: search?.id });
-          }
-          const prefix = search && '/official-plugins/assets/' + search.id + '/';
+          const snapshot = sharedPluginSnapshot(officialPlugins, services);
+          if (url.pathname === '/api/official-plugins') return json(200, snapshot);
+          const { revisions, searchId } = snapshot;
+          const prefix = searchId && '/official-plugins/assets/' + searchId + '/';
           if (prefix && url.pathname.startsWith(prefix)) {
             const name = url.pathname.slice(prefix.length);
             let file;
-            try { file = officialPlugins.publicFile(search.id, name); }
+            try { file = officialPlugins.publicFile(searchId, name); }
             catch { return json(404, { error: '插件资源未开放。' }); }
             response.setHeader('Cache-Control', 'no-store');
             return await serveAsset(path.dirname(file), path.basename(file), request, response, url.pathname.slice(1));

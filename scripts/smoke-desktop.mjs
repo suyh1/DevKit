@@ -46,18 +46,22 @@ if (environment.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY) {
   for (let i = 0; i < plugins.length; i += 4) await Promise.all(plugins.slice(i, i + 4).map(item => testPackage(item.id)));
 }
 const full = !process.argv.some(arg => arg.endsWith('-only'));
-if (full || ['geography','analysis','features','basic-tools','tool-plugins','workbench'].some(scope=>process.argv.includes('--'+scope+'-only'))) {
+const toolTests = full || ['geography','analysis','features','basic-tools','tool-plugins','workbench','design'].some(scope => process.argv.includes('--' + scope + '-only'));
+const diagramTests = full || ['analysis','basic-tools','mermaid','workbench'].some(scope => process.argv.includes('--' + scope + '-only'));
+if (toolTests || diagramTests) {
   const { testPackage } = await import('./test-plugins.mjs');
-  const catalog = (await import('../official-plugins.json', { with:{ type:'json' } })).default;
-  await Promise.all(catalog.plugins.filter(p => p.kind === 'tool').map(p => testPackage(p.id)));
+  const { plugins } = (await import('../official-plugins.json', { with:{ type:'json' } })).default;
+  const ids = plugins.filter(p => (toolTests && p.kind === 'tool') || (diagramTests && p.id === 'mermaid')).map(p => p.id);
+  await Promise.all(ids.map(id => testPackage(id)));
+  environment.DEVKIT_TEST_TOOL_PACKAGES = JSON.stringify(ids);
 }
-const workspaceScopes = ['workspace-plugins','dev-docs','git','archive','workspace-pages','shared-flows','collaboration','vnc','inventory','design','sharing-settings','workbench','navigation','search','features'];
+const workspaceScopes = ['workspace-plugins','dev-docs','logs','git','archive','workspace-pages','shared-flows','collaboration','vnc','inventory','design','sharing-settings','workbench','navigation','search','features'];
 environment.DEVKIT_TEST_WORKSPACE_PLUGINS_ONLY = process.argv.includes('--workspace-plugins-only') ? '1' : '';
 if (full || workspaceScopes.some(scope => process.argv.includes('--' + scope + '-only'))) {
   const { testPackage } = await import('./test-plugins.mjs');
   const { supportedPlugin } = await import('../server/plugin-catalog.mjs');
   const catalog = (await import('../official-plugins.json', { with:{ type:'json' } })).default;
-  const ids = catalog.plugins.filter(p => (p.apiVersion === 4 || p.id === 'mock-data') && supportedPlugin(p)).map(p => p.id);
+  const ids = catalog.plugins.filter(p => (p.apiVersion === 4 || p.contributes.workspaces?.length && p.kind === 'tool') && supportedPlugin(p)).map(p => p.id);
   for (let start=0; start<ids.length; start+=5) await Promise.all(ids.slice(start,start+5).map(id => testPackage(id)));
   environment.DEVKIT_TEST_WORKSPACE_PACKAGES = JSON.stringify(ids);
 }
@@ -66,10 +70,6 @@ if (full || scopes.some(scope => process.argv.includes('--' + scope + '-only')))
   const { testPackage } = await import('./test-plugins.mjs');
   await testPackage('project-todos');
   if (full || process.argv.includes('--search-only')) await testPackage('task-search');
-}
-if (full || ['analysis','basic-tools','mermaid','workbench'].some(scope => process.argv.includes('--' + scope + '-only'))) {
-  const { testPackage } = await import('./test-plugins.mjs');
-  await testPackage('mermaid');
 }
 const stageRoot = process.argv.includes('--packaged') ? null : await mkdtemp(path.join(tmpdir(), 'devkit-smoke-'));
 try {

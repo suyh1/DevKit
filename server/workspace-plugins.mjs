@@ -1,34 +1,40 @@
-import { workspaceIds } from './plugin-catalog.mjs';
+import { pluginContract, workspaceIds } from './plugin-catalog.mjs';
+import { createPluginRegistry, workspaceProvider } from '../shared/workspace-plugins.mjs';
 
 // Two independently authorized libraries use the same editor. The host keeps
 // their stores, credentials, scheduler and audit trail outside the plugin tree.
 export function workspacePluginFor(section, action) {
-  if (section === 'knowledge' || section === 'dev-docs') return 'documents';
-  if (section === 'lan-hosts' && /^(?:open-rdp|vnc-open|rdp-open)$/.test(action)) return 'remote-desktop';
-  if (section === 'terminal-tools' || section === 'remote-desktop' || section === 'documents') return;
-  return workspaceIds.has(section) ? section : undefined;
+  if (section === 'lan-hosts' && /^(?:open-rdp|vnc-open|rdp-open)$/.test(action)) return pluginContract('protocols', action === 'vnc-open' ? 'vnc' : 'rdp').id;
+  const provider = workspaceProvider(section);
+  // Dedicated adapters manage their own leases.
+  return workspaceIds.has(provider) ? provider : undefined;
 }
 
-export function sharedPluginRevisions(plugins, services) {
-  if (!plugins) return {};
+// Filter the live registrations before exposing any assets to the guest.
+export function sharedPluginSnapshot(plugins, services) {
+  const { registry, revisions, styles = [] } = plugins?.snapshot() ?? { registry: createPluginRegistry([]), revisions: {} };
   const visible = new Set();
-  for (const [section, grants] of Object.entries(services)) {
-    if (!grants?.enabled) continue;
-    const id = workspacePluginFor(section);
-    if (id) visible.add(id);
-    if (section === 'dev-docs') visible.add('linux-manual');
-    if (section === 'mock') visible.add('mock-data');
-    if (section === 'project-archive' || section === 'project-todos') visible.add(section);
+  for (const [section, provider] of Object.entries(registry.workspaces)) {
+    if (!services[section]?.enabled) continue;
+    visible.add(provider);
+    if (section === 'dev-docs') visible.add(registry.features['linux-manual']);
+    if (section === 'protocol-lab') visible.add(registry.protocols.serial);
     if (section === 'lan-hosts') {
-      if (grants.rdp) visible.add('remote-desktop');
-      if (grants.terminal) visible.add('terminal-tools');
-      if (grants.terminal) visible.add('telnet');
-      if (grants.terminal && grants.files) visible.add('file-transfer');
+      const grants = services[section];
+      if (grants.rdp) visible.add(registry.protocols.rdp);
+      if (grants.terminal) visible.add(registry.features['terminal-tools']);
+      if (grants.terminal) visible.add(registry.protocols.telnet);
+      if (grants.terminal && grants.files) visible.add(registry.protocols.ftp);
     }
   }
-  const revisions = {};
-  for (const item of plugins.list()) {
-    if (item.status === 'enabled' && visible.has(item.id)) revisions[item.id] = item.installedSha256;
-  }
-  return revisions;
+  const searchId = registry.features['task-search-v1'];
+  if (searchId) visible.add(searchId);
+  const allowed = Object.fromEntries(Object.entries(revisions).filter(([id]) => visible.has(id)));
+  const project = (slots, check = () => true) => Object.fromEntries(Object.entries(slots)
+    .filter(([key, provider]) => (provider === 'core' || visible.has(provider)) && check(key)));
+  return {
+    revisions: allowed, styles: styles.filter(id => Object.hasOwn(allowed, id)), installed: Object.keys(allowed), searchId,
+    registry: { workspaces: project(registry.workspaces, id => services[id]?.enabled),
+      tools: {}, features: project(registry.features), protocols: project(registry.protocols) },
+  };
 }
