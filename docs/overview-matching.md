@@ -4,6 +4,8 @@
 
 总览、工具库和全局搜索共用本地任务索引。例如「两次截图哪里不一样」打开截图对比，「看下 SSL 证书离失效还有多久」打开证书检查。「把 TSV 表格变成 JSON 数组」会选中制表符，「怎么把 CSV 转为 JSON」会选中逗号。总览可以直接导入一个或两个 ZIP / JAR，选择推荐后把文件带入工具。恢复 DevKit 的配置备份时，从顶部「配置文件 → 恢复 configs ZIP」选入 ZIP。
 
+Excel、Parquet、SQLite、字体、图片、SVG 和地理工具保留总览匹配。桌面端缺少插件时，选中推荐仍可带入文件或文本，从任务提示进入「官方插件」安装或启用后返回原任务。CSV、在线数据库连接、白板和快传等入口独立可用。
+
 ## 自然语言检索
 
 | 自然语言示例 | 推荐与打开位置 |
@@ -134,7 +136,7 @@
 | 经纬度工具（`geo-coordinates`） | 经度、纬度数值对，或含方向和度分秒的坐标 |
 | 时间区间集合（`intervals`） | 以斜杠分隔的两个带时区 ISO 时刻 |
 | 重复日程预览（`rrule`） | iCalendar RRULE 重复规则 |
-| GeoJSON 离线地图（`geojson-map`） | 含坐标或要素的 GeoJSON 对象 |
+| GeoJSON 离线地图（`geojson-map`） | 含坐标或要素的 GeoJSON 对象或文件名，如 map.geojson |
 | 多坐标系离线转换（`coord-convert`） | 经纬度数值对、WKT（POINT/LINESTRING/POLYGON）或输入“坐标系转换” |
 | 颜色格式转换（`color-convert`） | HEX、RGB(A)、HSL(A)、工具支持的颜色名或单色 CSS 声明，如 `color: #36c;`。三、四位纯数字色值请带 `#` |
 | 取色器（`color-picker`） | 同一色值作为当前取色值 |
@@ -146,7 +148,7 @@
 | CSS Flex 布局预览（`css-flex`） | 含 display: flex 的 CSS 或“弹性布局” |
 | CSS Grid 布局（`css-grid`） | 多行等宽的网格区域名，如 head head / side main（用换行分隔） |
 | 设计令牌转换（`tokens`） | 含 $value 字段的设计令牌 JSON |
-| SVG 图像优化（`svg-optimize`） | SVG 根标签 |
+| SVG 图像优化（`svg-optimize`） | SVG 根标签或文件名，如 logo.svg |
 | Mermaid 离线绘图（`mermaid-diagram`） | flowchart、graph、sequenceDiagram、erDiagram 或 stateDiagram-v2 图定义会带入编辑器，.mmd / .mermaid 路径提示选择源文件。首次绘图可从任务内安装官方插件，安装后继续使用当前输入。 |
 | 截图像素对比（`pixel-diff`） | 图片文件名，如 screen.png，打开后选择两张图片 |
 | 图片压缩对照（`image-compress`） | 图片文件名，如 photo.jpg |

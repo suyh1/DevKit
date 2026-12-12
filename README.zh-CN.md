@@ -458,18 +458,27 @@ DEVKIT_PROJECT_PASSWORD='替换为独立访问口令' DEVKIT_SHARE_PROJECTS=true
 
 ## 官方插件
 
-在桌面端打开 **偏好设置 → 官方插件**，或从终端运行 `devkit plugin`。两种入口管理当前用户的同一组插件。可按分类、名称、用途或安装状态查找，安装或启用后在当前工作台生效。
+在桌面端侧栏打开 **官方插件**，或从终端运行 `devkit plugin`。两种入口管理当前用户的同一组插件。可按分类、名称、用途或安装状态查找，安装或启用后在当前工作台生效。
 
 下表来自本版本的签名目录。检查更新可发现兼容的官方插件。远程托管按目标机选择，其余通用包适用于全部支持的平台。拆分计划见[官方插件路线图](docs/plugin-roadmap.md)。
 
-| 分类 | 插件 | SSH 目标机 | 离线下载 |
-| --- | --- | --- | --- |
-| 智能增强 | 离线智能搜索 | — | [task-search-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/task-search-1.0.0.devkit-plugin) |
-| 图形与设计 | Mermaid 绘图 | — | [mermaid-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/mermaid-1.0.0.devkit-plugin) |
-| 文档与协作 | 待办清单 | — | [project-todos-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/project-todos-1.0.0.devkit-plugin) |
-| 运行时与驱动 | 远程托管运行时 | Windows x64 | [ssh-node-win32-x64-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/ssh-node-win32-x64-1.0.0.devkit-plugin) |
-| 运行时与驱动 | 远程托管运行时 | Linux x64 | [ssh-node-linux-x64-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/ssh-node-linux-x64-1.0.0.devkit-plugin) |
-| 运行时与驱动 | 远程托管运行时 | Linux ARM64 | [ssh-node-linux-arm64-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/ssh-node-linux-arm64-1.0.0.devkit-plugin) |
+Excel、Parquet、SQLite 离线查看、SVG 优化、图片处理、字体检查和地理与坐标由 7 个桌面插件提供，共用原有的 11 个工具入口。可先选择文件或输入内容，再按提示安装。插件页自动定位到对应插件，安装或启用成功后返回原任务，保留输入和选项。直接从侧栏管理时会留在插件页。各插件的适用场景、输入、结果和命令见[官方插件功能指南](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/plugins.zh-CN.md)。
+
+| 分类 | 插件 | 用途 | SSH 目标机 | 离线下载 |
+| --- | --- | --- | --- | --- |
+| 智能增强 | 离线智能搜索 | 在设备上理解中文问句，补充关键词未匹配到的操作。普通搜索无需安装。 | — | [task-search-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/task-search-1.0.0.devkit-plugin) |
+| 数据处理 | Excel 工作簿检查 | 切换工作表，查看隐藏表、合并区域、公式和上次保存的计算结果。不会重新计算公式。 | — | [excel-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/excel-1.0.0.devkit-plugin) |
+| 数据处理 | 地理与坐标 | 提取经纬度，转换度分秒和坐标系，计算圆周点、两点距离与方位，离线查看 GeoJSON。 | — | [geography-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/geography-1.0.0.devkit-plugin) |
+| 数据处理 | Parquet 数据查看 | 先看字段和类型，再选择列、起始行和行数，检查缺失值。 | — | [parquet-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/parquet-1.0.0.devkit-plugin) |
+| 数据库 | SQLite 离线查看器 | 只读查看本地数据库的表、索引和建表语句，按关键字筛选记录。无需配置数据库连接。 | — | [sqlite-viewer-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/sqlite-viewer-1.0.0.devkit-plugin) |
+| 图形与设计 | 字体检查 | 预览字体，核对字重和字符覆盖。WOFF2 提供容器信息与预览，完整覆盖统计请用 TTF、OTF 或 WOFF。 | — | [font-inspector-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/font-inspector-1.0.0.devkit-plugin) |
+| 图形与设计 | 图片处理工具箱 | 比较不同压缩质量，找出两张截图的像素差异，或生成网站和 PWA 所需的图标。 | — | [image-tools-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/image-tools-1.0.0.devkit-plugin) |
+| 图形与设计 | Mermaid 绘图 | 把流程、时序、状态和实体关系图的定义渲染为可导出的图形。 | — | [mermaid-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/mermaid-1.0.0.devkit-plugin) |
+| 图形与设计 | SVG 图像优化 | 清理注释和冗余属性，精简路径与颜色，保留标题、ID 和视口。 | — | [svg-optimizer-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/svg-optimizer-1.0.0.devkit-plugin) |
+| 文档与协作 | 待办清单 | 记录任务、子任务和重复事项，按权限与浏览器访客共同维护清单。 | — | [project-todos-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/project-todos-1.0.0.devkit-plugin) |
+| 运行时与驱动 | 远程托管运行时 | 当 SSH 目标机缺少可用的 Node.js 时，提供远程服务所需的便携运行时。按目标机选包，已有兼容 Node.js 时可省略。 | Windows x64 | [ssh-node-win32-x64-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/ssh-node-win32-x64-1.0.0.devkit-plugin) |
+| 运行时与驱动 | 远程托管运行时 | 当 SSH 目标机缺少可用的 Node.js 时，提供远程服务所需的便携运行时。按目标机选包，已有兼容 Node.js 时可省略。 | Linux x64 | [ssh-node-linux-x64-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/ssh-node-linux-x64-1.0.0.devkit-plugin) |
+| 运行时与驱动 | 远程托管运行时 | 当 SSH 目标机缺少可用的 Node.js 时，提供远程服务所需的便携运行时。按目标机选包，已有兼容 Node.js 时可省略。 | Linux ARM64 | [ssh-node-linux-arm64-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/ssh-node-linux-arm64-1.0.0.devkit-plugin) |
 
 例如，使用 `devkit plugin install task-search` 为总览、工具库和全局搜索增加离线语义匹配。独立服务请在主机执行 `node server/start.mjs --plugins install task-search`，已登录的访客按需加载搜索资源。停用后仍可按关键词查找。
 
@@ -487,7 +496,7 @@ Windows 安装程序会注册命令，Linux 在安装 deb 时注册。macOS 请�
 
 每个插件从 `1.0.0` 独立计版。更新会追加到同一个[官方插件预发布页](https://github.com/suyh1/DevKit-Plugins/releases/tag/official-plugins)，旧版本保留。离线下载请以“安装命令与离线包”或 `devkit plugin list --json` 中的文件名为准。仅平台专用包带目标平台，例如 `ssh-node-linux-arm64-1.0.0.devkit-plugin` 适用于 Linux ARM64 目标机。离线更新时，请把同一发布页的 `official-plugins.json` 与插件包放在同一目录。
 
-在 **偏好设置 → 官方插件** 选择“检查更新”，确认版本后点击对应的“更新插件”。DevKit 校验清单签名和插件 SHA-256，只加载兼容版本。检查更新不会替换已安装的插件。更新保留启停状态，下载或校验失败时仍可使用原版。
+在 **官方插件** 选择“检查更新”，确认版本后点击对应的“更新插件”。DevKit 校验清单签名和插件 SHA-256，只加载兼容版本。检查更新不会替换已安装的插件。更新保留启停状态，下载或校验失败时仍可使用原版。
 
 安装包自带命令运行环境。桌面托管共享网页时，在提供服务的桌面上安装插件，并通过共享设置单独授予访客访问权限。独立服务 ZIP 使用 `node server/start.mjs --plugins list` 等对应命令，须在服务包目录使用服务账户及其数据路径执行，可在服务运行期间操作。详见[共享主机插件管理](docs/workspace-sharing.md#官方插件管理)。
 

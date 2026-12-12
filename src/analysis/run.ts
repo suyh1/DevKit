@@ -4,9 +4,9 @@ import { ignorePaths, npmDiff, changelog, sbom, proto, recurrence } from './depe
 import { tokens, locale, markdown, astSearch } from './content';
 import { spring, threads, gc, sourceMap } from './runtime';
 import { har, cache, cookie, contract } from './network';
-import { profile, bundles, optimizeSvg, grid, geojson } from './visual';
+import { profile, bundles, grid } from './visual';
 import { sqlDialect, httpRaw, templateRender, logAnalyze, routeMatch, secretScan } from './dev-tools-extra';
-import { coordConvert, snowflakeTool, corsCsp, otpDebug } from './geo-security-extra';
+import { snowflakeTool, corsCsp, otpDebug } from './geo-security-extra';
 import { ddlImpact, reproAnonymize, stateRbacVerify, traceStitch } from './creative-tools';
 const handlers: Record<string, (input: string, options: Opt) => Promise<string> | string> = {
   'ddl-impact': ddlImpact,
@@ -19,7 +19,6 @@ const handlers: Record<string, (input: string, options: Opt) => Promise<string> 
   'log-analyze': logAnalyze,
   'route-match': routeMatch,
   'secret-scan': secretScan,
-  'coord-convert': coordConvert,
   snowflake: snowflakeTool,
   'cors-csp': corsCsp,
   'otp-debug': otpDebug,
@@ -43,8 +42,6 @@ const handlers: Record<string, (input: string, options: Opt) => Promise<string> 
   'bundle-size': bundles,
   'http-cache': cache,
   'cookie-context': cookie,
-  'geojson-map': geojson,
-  'svg-optimize': optimizeSvg,
   'css-grid': grid,
   'mermaid-diagram': async (input) => (await import('./mermaid')).renderDiagram(input),
   reconcile,

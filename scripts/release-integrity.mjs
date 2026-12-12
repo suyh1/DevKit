@@ -2,7 +2,7 @@ import { readFile, readdir, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { extractFile, listPackage } from '@electron/asar';
-import { validateCatalog } from '../server/plugin-catalog.mjs';
+import { validateCatalog, supportedPlugin, toolContracts } from '../server/plugin-catalog.mjs';
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 export const desktopSources = ['main.cjs', 'preload.cjs', 'desktop-message-preload.cjs', 'remote-navigation-preload.cjs', 'policy.cjs', 'desktop-preferences.cjs', 'direct-save.cjs', 'macos-cli-registration.cjs', 'security.json'];
@@ -15,6 +15,9 @@ export async function verifyReleaseSearch(root, dist) {
       throw new Error('Optional search or plugin payload found in core: ' + name);
   }
   const catalog = validateCatalog(JSON.parse(await readFile(path.join(root, 'official-plugins.json'), 'utf8')));
+  for (const id of toolContracts.keys()) {
+    if (!catalog.some(item => item.id === id && supportedPlugin(item))) throw new Error('Missing tool plugin adapter: ' + id);
+  }
   if (!catalog.some(p => p.capability === 'task-search-v1' && p.apiVersion === 2)) throw new Error('Missing search plugin entry');
 }
 export async function verifyReleaseReadmes(root, directory) {

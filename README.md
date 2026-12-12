@@ -259,18 +259,27 @@ The Containers workspace can restore the previous Compose file. Scheduled jobs s
 
 ## Official plugins
 
-Open **偏好设置 → 官方插件** (Preferences → Official plugins) or run `devkit plugin` in a terminal. Both manage the desktop plugins for the current user. Filter by category, name, purpose or installation status. Installed or enabled plugins become available in the running workbench.
+Open **官方插件** (Official plugins) in the desktop sidebar or run `devkit plugin` in a terminal. Both manage the desktop plugins for the current user. Filter by category, name, purpose or installation status. Installed or enabled plugins become available in the running workbench.
 
 The table comes from this version’s signed catalog. Check for updates to discover compatible official plugins. Select the remote runtime for the SSH target. Other packages work on all supported platforms. See the [plugin roadmap (Chinese)](docs/plugin-roadmap.md).
 
-| Category | Plugin | SSH target | Offline download |
-| --- | --- | --- | --- |
-| Intelligence | Offline smart search | — | [task-search-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/task-search-1.0.0.devkit-plugin) |
-| Graphics and design | Mermaid diagrams | — | [mermaid-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/mermaid-1.0.0.devkit-plugin) |
-| Documents and collaboration | Todo lists | — | [project-todos-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/project-todos-1.0.0.devkit-plugin) |
-| Runtimes and drivers | Remote Node.js runtime | Windows x64 | [ssh-node-win32-x64-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/ssh-node-win32-x64-1.0.0.devkit-plugin) |
-| Runtimes and drivers | Remote Node.js runtime | Linux x64 | [ssh-node-linux-x64-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/ssh-node-linux-x64-1.0.0.devkit-plugin) |
-| Runtimes and drivers | Remote Node.js runtime | Linux ARM64 | [ssh-node-linux-arm64-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/ssh-node-linux-arm64-1.0.0.devkit-plugin) |
+Seven desktop plugins provide 11 tools for Excel, Parquet, offline SQLite, SVG optimization, images, fonts and geography. Pick a file or enter text in the original tool and follow its installation prompt. The plugin page highlights the required package and returns you to your task after installation or activation, keeping the input and options. Open the page from the sidebar to manage several packages in a row. See the [official plugin guide](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/plugins.md) for use cases, inputs, outputs and commands.
+
+| Category | Plugin | What it does | SSH target | Offline download |
+| --- | --- | --- | --- | --- |
+| Intelligence | Offline smart search | Find actions from Chinese requests when keyword matching falls short. Basic search works without the plugin. | — | [task-search-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/task-search-1.0.0.devkit-plugin) |
+| Data processing | Excel workbook inspector | Inspect sheets, hidden tabs, merged cells, formulas and saved values without recalculating formulas. | — | [excel-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/excel-1.0.0.devkit-plugin) |
+| Data processing | Geography and coordinates | Extract coordinates, convert DMS and coordinate systems, calculate offsets, distances and bearings, and view GeoJSON offline. | — | [geography-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/geography-1.0.0.devkit-plugin) |
+| Data processing | Parquet viewer | Inspect schema and null counts for a selected range of rows and columns. | — | [parquet-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/parquet-1.0.0.devkit-plugin) |
+| Databases | Offline SQLite viewer | Browse tables, indexes and DDL in a local database and filter rows by keyword. No connection or writes are required. | — | [sqlite-viewer-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/sqlite-viewer-1.0.0.devkit-plugin) |
+| Graphics and design | Font inspector | Preview typefaces and inspect weights and glyph coverage. WOFF2 provides container details and preview. Use TTF, OTF or WOFF for full coverage. | — | [font-inspector-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/font-inspector-1.0.0.devkit-plugin) |
+| Graphics and design | Image toolkit | Compare compression levels, highlight changed pixels in screenshots or generate website and PWA icons. | — | [image-tools-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/image-tools-1.0.0.devkit-plugin) |
+| Graphics and design | Mermaid diagrams | Render flowcharts, sequence, state and entity relationship diagrams locally. | — | [mermaid-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/mermaid-1.0.0.devkit-plugin) |
+| Graphics and design | SVG optimizer | Remove comments, simplify paths and colors, and retain titles, IDs and the viewBox. | — | [svg-optimizer-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/svg-optimizer-1.0.0.devkit-plugin) |
+| Documents and collaboration | Todo lists | Organize tasks, subtasks and recurring work and share lists with authorized browser users. | — | [project-todos-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/project-todos-1.0.0.devkit-plugin) |
+| Runtimes and drivers | Remote Node.js runtime | Supply a portable runtime when the SSH target lacks compatible Node.js. Choose the target platform. Skip this if Node.js is already available. | Windows x64 | [ssh-node-win32-x64-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/ssh-node-win32-x64-1.0.0.devkit-plugin) |
+| Runtimes and drivers | Remote Node.js runtime | Supply a portable runtime when the SSH target lacks compatible Node.js. Choose the target platform. Skip this if Node.js is already available. | Linux x64 | [ssh-node-linux-x64-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/ssh-node-linux-x64-1.0.0.devkit-plugin) |
+| Runtimes and drivers | Remote Node.js runtime | Supply a portable runtime when the SSH target lacks compatible Node.js. Choose the target platform. Skip this if Node.js is already available. | Linux ARM64 | [ssh-node-linux-arm64-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/ssh-node-linux-arm64-1.0.0.devkit-plugin) |
 
 Run `devkit plugin install task-search` to add local semantic matching to Overview, the tool library and global search. For a standalone server, run `node server/start.mjs --plugins install task-search` on the host. Signed-in visitors load the assets on demand. Keyword search remains available when the plugin is disabled.
 

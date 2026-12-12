@@ -214,7 +214,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
         const temp = await mkdtemp(path.join(control, '.install-'));
         try {
           await unpack(bytes, temp, plugin);
-          const required = plugin.apiVersion === 2 ? searchAssets : plugin.id.startsWith('ssh-node-') ? ['runtime.gz'] : plugin.id === 'project-todos'
+          const required = plugin.capability === 'tool-worker-v1' ? ['tool.js'] : plugin.apiVersion === 2 ? searchAssets : plugin.id.startsWith('ssh-node-') ? ['runtime.gz'] : plugin.id === 'project-todos'
             ? ['ui.js', 'ui.css', 'server/todo-lists.mjs', 'shared/todo-text.mjs'] : ['mermaid.min.js'];
           for (const name of required) if (!existsSync(path.join(temp, name))) throw new Error('插件缺少必要文件。');
           await rename(temp, dest);
@@ -293,6 +293,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     }
   }
   function publicFile(id, name) {
+    if (name === 'tool.js' && current(id)?.capability === 'tool-worker-v1') return file(id, name);
     if (searchAssets.includes(name) && current(id)?.capability === 'task-search-v1') return file(id, name);
     if (!Object.hasOwn(publicFiles, id) || !publicFiles[id].includes(name)) throw new Error('未知插件资源。');
     return file(id, name === 'todo-text.js' ? 'shared/todo-text.mjs' : name);

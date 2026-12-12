@@ -16,7 +16,17 @@ export function compareVersion(a, b) {
 }
 
 // New signed IDs can use an existing host contract. Legacy adapters stay bound to their original IDs.
+export const toolContracts = new Map([
+  ['excel', ['excel-inspect']], ['parquet', ['parquet-view']], ['sqlite-viewer', ['sqlite-inspect']],
+  ['font-inspector', ['font-inspect']], ['svg-optimizer', ['svg-optimize']],
+  ['image-tools', ['image-compress','pixel-diff','favicon-kit']],
+  ['geography', ['geo-coordinates','coord-convert','geojson-map']],
+]);
 export function supportedPlugin(item) {
+  const contract = toolContracts.get(item.id);
+  if (contract) return item.apiVersion === 3 && item.kind === 'tool' && item.capability === 'tool-worker-v1'
+    && !!item.category && item.platforms?.length === 1 && item.platforms[0] === 'all'
+    && Array.isArray(item.tools) && item.tools.length === contract.length && contract.every(id => item.tools.includes(id));
   if (['mermaid', 'project-todos', 'ssh-node-win32-x64', 'ssh-node-linux-x64', 'ssh-node-linux-arm64'].includes(item.id))
     return item.apiVersion === 1;
   return item.apiVersion === 2 && !!item.category && item.kind === 'enhancement' && item.capability === 'task-search-v1'

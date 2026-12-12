@@ -1,51 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { coordinateInput, extractCoordinates, mergeGeoOutput, parseCoordinate, splitCoordinatePair } from './geography';
-import { geoDefaults } from './geo-config';
 import { jsonObjectFields, patchJsonField } from './result-model';
 import { changeToolOption, createTask, defaultPreferences, editTask, importWorkspace, workspaceSnapshot } from './workbench';
 import { defaultOptions, transform } from './tools';
 import { resultInputOptions } from './tool-routing';
 import ToolWorkspace from './ToolWorkspace';
 import ToolResult from './ToolResult';
-import GeoWorkbench from './GeoWorkbench';
 
 describe('input and result interaction audit', () => {
-  it('keeps extraction text out of empty conversion fields and reports valid per-tab caches as complete', async () => {
-    await expect(transform('geo-coordinates', '116°0′0″E,39°0′0″N', geoDefaults)).rejects.toThrow('请输入');
-    const options = { ...geoDefaults, lon: '116', lat: '39' };
-    const output = mergeGeoOutput('', await transform('geo-coordinates', '', options));
-    const task = { ...createTask('geo-coordinates'), options, output, elapsed: 10, status: 'stale' as const };
-    const html = renderToStaticMarkup(<GeoWorkbench task={task} onEdit={() => {}} onRun={() => {}} onCancel={() => {}} onNotice={() => {}} />);
-    expect(html).toContain('task-status status-success');
-    expect(html).not.toContain('参数已修改');
-  });
-  it('splits DMS, decimal and mixed pairs without converting or normalizing their source text', () => {
-    const cases = [
-      ['N39°54′27″ E116°23′28.6800″', 'lon-lat', 'E116°23′28.6800″', 'N39°54′27″'],
-      ['（东经１１６度２３分２８．６８秒，北纬３９度５４分２７秒）', 'lon-lat', '东经１１６度２３分２８．６８秒', '北纬３９度５４分２７秒'],
-      [' +116.39130000 , 39.907500 ', 'lon-lat', '+116.39130000', '39.907500'],
-      ['39°54′27″;116.391300', 'lat-lon', '116.391300', '39°54′27″'],
-      ['-116:23:28.68\t-39.907500', 'lon-lat', '-116:23:28.68', '-39.907500'],
-    ];
-    for (const [input, order, lon, lat] of cases) expect(splitCoordinatePair(input, order)).toEqual({ lon, lat });
-    for (const input of ['181,39', '116,90.01', 'E116°0′0″,W117°0′0″', '1,2,3']) expect(() => splitCoordinatePair(input)).toThrow();
-  });
-
-  it('uses original extracted angles as circle inputs while computed/legacy points retain full precision', async () => {
-    const source = '坐标（１２１°２８′２５．２００″E，３１°１３′４９．８″N）';
-    const point = extractCoordinates(source, geoDefaults).points[0];
-    const fields = coordinateInput(point);
-    expect(fields).toEqual({ lon: '１２１°２８′２５．２００″E', lat: '３１°１３′４９．８″N' });
-    for (const algorithm of ['sphere', 'ellipsoid']) {
-      const result = JSON.parse(await transform('geo-coordinates', '', { ...geoDefaults, mode: 'circle', algorithm, centerLon: fields.lon, centerLat: fields.lat }));
-      expect(result.points).toHaveLength(1);
-      const calculated = coordinateInput(result.points[0]);
-      expect(parseCoordinate(calculated.lon, 'lon')).toBe(result.points[0].lon);
-    }
-    expect(coordinateInput({ lon: 121.47366666666667, lat: 31.2, rawLon: '0' }).lon).toBe('121.47366666666667');
-  });
-
   it('keeps separate ULID drafts through mode switches and workspace restore', async () => {
     const generated = await transform('ulid', '7', defaultOptions.ulid);
     let task = { ...createTask('ulid'), input: '7', output: generated, status: 'success' as const };

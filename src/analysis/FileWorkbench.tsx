@@ -1,3 +1,5 @@
+import { toolPluginAction, toolWorkerUrl } from '../tool-plugins';
+import { useOfficialPlugins, openPluginManager } from '../official-plugins';
 import FloatingDetails from '../FloatingDetails';
 import { TextArea, TextInput } from '../TextControl';
 import { useEffect, useRef, useState } from 'react';
@@ -45,6 +47,9 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
   id: string; preset?: Record<string, string>; initialDraft?: FileAnalysisDraft; onDraft?: (draft: FileAnalysisDraft) => void;
 }) {
   const spec = byAnalysis.get(id);
+  const plugins = useOfficialPlugins();
+  const action = toolPluginAction(id,plugins);
+  const workerUrl = toolWorkerUrl(id,plugins);
   const [file, setFile] = useState(initialDraft?.file),
     [right, setRight] = useState(initialDraft?.right),
     [o, options] = useState<Record<string, string>>(initialDraft?.options ?? {});
@@ -69,7 +74,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
   const [fontFamily, setFontFamily] = useState('');
   useEffect(() => { onDraft?.({ file, right, options: o, pasteText }); }, [onDraft, file, right, o, pasteText]);
   useEffect(() => {
-    if (id !== 'font-inspect' || !file || typeof FontFace === 'undefined') { setFontFamily(''); return; }
+    if (id !== 'font-inspect' || !workerUrl || !file || typeof FontFace === 'undefined') { setFontFamily(''); return; }
     const name = `devkit-font-preview-${Date.now()}`;
     let active = true;
     let loaded: FontFace | null = null;
@@ -85,7 +90,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
       active = false;
       if (loaded) document.fonts.delete(loaded);
     };
-  }, [id, file]);
+  }, [id, file, workerUrl]);
   function reset() {
     seq.current++;
     worker.current?.terminate();
@@ -98,7 +103,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
   }
   useEffect(() => {
     reset();
-  }, [preset]);
+  }, [preset, workerUrl]);
   function option(k: string, v: string) {
     if (k !== 'previewText') reset();
     options(current => ({
@@ -125,6 +130,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
     [],
   );
   async function run() {
+    if (action) { openPluginManager(action.id); return; }
     reset();
     const job = seq.current;
     let source: File | undefined = file;
@@ -146,12 +152,12 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
     setBusy(true);
     try {
       if (imageTools.has(id)) {
-        const needsWorker = (id === 'pixel-diff' || id === 'vision-sim') && typeof OffscreenCanvas === 'function';
+        const needsWorker = workerUrl || (id === 'vision-sim' && typeof OffscreenCanvas === 'function');
         let result: ImageReport;
         if (needsWorker) {
           const [leftImage, rightImage] = await Promise.all([exportImageSource(source), right ? exportImageSource(right) : undefined]);
           if (job !== seq.current) return;
-          const w = new Worker(new URL('./image.worker.ts', import.meta.url), { type: 'module' });
+          const w = workerUrl ? new Worker(workerUrl, {type:'module'}) : new Worker(new URL('./image.worker.ts', import.meta.url), { type: 'module' });
           worker.current = w;
           result = await new Promise<ImageReport>((resolve, reject) => {
             w.onmessage = event => event.data.error ? reject(Error(event.data.error)) : resolve(event.data.report);
@@ -159,7 +165,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
             w.postMessage({ id, file: leftImage, options: o, right: rightImage });
           });
         } else {
-          result = await imageReport(id, source, o, right);
+          result = await imageReport(id, source, o);
         }
         if (job !== seq.current) return;
         setImages(result);
@@ -171,7 +177,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
             ),
           );
       } else {
-        const w = new Worker(new URL('./file.worker.ts', import.meta.url), { type: 'module' });
+        const w = workerUrl ? new Worker(workerUrl, {type:'module'}) : new Worker(new URL('./file.worker.ts', import.meta.url), { type: 'module' });
         worker.current = w;
         const data = await new Promise<FileReport>((resolve, reject) => {
           w.onmessage = (e) => (e.data.error ? reject(Error(e.data.error)) : resolve(e.data.report));
@@ -451,12 +457,12 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
               className="run-button"
               busy={busy}
               disabled={
-                busy || !(file || (['encoding-repair', 'binary-struct'].includes(id) && pasteText.trim())) || (id === 'pixel-diff' && !right)
+                busy || (action ? action.checking : !(file || (['encoding-repair', 'binary-struct'].includes(id) && pasteText.trim())) || (id === 'pixel-diff' && !right))
               }
               onClick={() => void run()}
             >
               <Play size={15} />
-              {busy ? '处理中…' : id === 'zip-inventory' && right ? '对比压缩包' : spec?.action ?? '识别二维码'}
+              {busy ? '处理中…' : action ? action.label : id === 'zip-inventory' && right ? '对比压缩包' : spec?.action ?? '识别二维码'}
             </MotionButton>
             {busy && (
               <button className="secondary-button" onClick={reset}>
@@ -464,6 +470,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
               </button>
             )}
           </div>
+          {action && !action.checking && <p className="file-description">安装或启用后即可处理，已选文件和选项会保留。</p>}
           <details className="file-guide"><summary>文件格式与使用说明</summary>
           <p className="file-description">
             {spec?.description ?? '选择二维码图片，或聚焦此区域后粘贴截图。'}

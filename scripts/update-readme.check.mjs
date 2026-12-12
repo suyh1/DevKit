@@ -51,6 +51,7 @@ test('README follows added/removed/renamed tools, categories, descriptions and v
   const filename = path.join(directory, 'README.zh-CN.md');
   assert.match(await readFile(filename, 'utf8'), /2 个离线工具/);
   const homepage = path.join(directory, 'README.md');
+  assert.match(await readFile(filename, 'utf8'), /数据处理.*Excel 工作簿检查.*切换工作表.*excel-1.0.0/);
   assert.match(await readFile(filename, 'utf8'), /智能增强.*离线智能搜索.*task-search-1.0.0/);
   assert.match(await readFile(homepage, 'utf8'), /Runtimes and drivers.*Remote Node.js runtime.*Linux ARM64/);
   assert.match(await readFile(homepage, 'utf8'), /2 offline tools in 1 categories/);

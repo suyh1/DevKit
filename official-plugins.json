@@ -16,11 +16,166 @@
       "capability": "task-search-v1",
       "nameEn": "Offline smart search",
       "name": "离线智能搜索",
-      "description": "在本机理解任务描述，增强总览和命令面板的匹配。普通搜索无需安装。",
+      "description": "在设备上理解中文问句，补充关键词未匹配到的操作。普通搜索无需安装。",
+      "descriptionEn": "Find actions from Chinese requests when keyword matching falls short. Basic search works without the plugin.",
       "platforms": [
         "all"
       ],
       "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/task-search-1.0.0.devkit-plugin"
+    },
+    {
+      "id": "excel",
+      "version": "1.0.0",
+      "filename": "excel-1.0.0.devkit-plugin",
+      "size": 258452,
+      "sha256": "2504fb3dd18ac844cd6f426bf8a41e7fd4c54b149627e5cee963ba7401373b94",
+      "apiVersion": 3,
+      "kind": "tool",
+      "category": "data",
+      "categoryName": "数据处理",
+      "categoryEn": "Data processing",
+      "icon": "sheet",
+      "capability": "tool-worker-v1",
+      "nameEn": "Excel workbook inspector",
+      "name": "Excel 工作簿检查",
+      "description": "切换工作表，查看隐藏表、合并区域、公式和上次保存的计算结果。不会重新计算公式。",
+      "descriptionEn": "Inspect sheets, hidden tabs, merged cells, formulas and saved values without recalculating formulas.",
+      "tools": [
+        "excel-inspect"
+      ],
+      "platforms": [
+        "all"
+      ],
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/excel-1.0.0.devkit-plugin"
+    },
+    {
+      "id": "geography",
+      "version": "1.0.0",
+      "filename": "geography-1.0.0.devkit-plugin",
+      "size": 19235,
+      "sha256": "965e8624ae7777d4ca516ef29d04019aae61a33882c456d874cde0d2470a1a99",
+      "apiVersion": 3,
+      "kind": "tool",
+      "category": "data",
+      "categoryName": "数据处理",
+      "categoryEn": "Data processing",
+      "icon": "map",
+      "capability": "tool-worker-v1",
+      "nameEn": "Geography and coordinates",
+      "name": "地理与坐标",
+      "description": "提取经纬度，转换度分秒和坐标系，计算圆周点、两点距离与方位，离线查看 GeoJSON。",
+      "descriptionEn": "Extract coordinates, convert DMS and coordinate systems, calculate offsets, distances and bearings, and view GeoJSON offline.",
+      "tools": [
+        "geo-coordinates",
+        "coord-convert",
+        "geojson-map"
+      ],
+      "platforms": [
+        "all"
+      ],
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/geography-1.0.0.devkit-plugin"
+    },
+    {
+      "id": "parquet",
+      "version": "1.0.0",
+      "filename": "parquet-1.0.0.devkit-plugin",
+      "size": 93317,
+      "sha256": "c3df0deebc5d817a5f021b2edd6e4bbfeaa296bc268ae60c1cce99d1aa32987e",
+      "apiVersion": 3,
+      "kind": "tool",
+      "category": "data",
+      "categoryName": "数据处理",
+      "categoryEn": "Data processing",
+      "icon": "table",
+      "capability": "tool-worker-v1",
+      "nameEn": "Parquet viewer",
+      "name": "Parquet 数据查看",
+      "description": "先看字段和类型，再选择列、起始行和行数，检查缺失值。",
+      "descriptionEn": "Inspect schema and null counts for a selected range of rows and columns.",
+      "tools": [
+        "parquet-view"
+      ],
+      "platforms": [
+        "all"
+      ],
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/parquet-1.0.0.devkit-plugin"
+    },
+    {
+      "id": "sqlite-viewer",
+      "version": "1.0.0",
+      "filename": "sqlite-viewer-1.0.0.devkit-plugin",
+      "size": 4085,
+      "sha256": "5d5147473b135171b1d81ea0279ed7fb32cf7143162e0967a9c3cf4f3bcec6c2",
+      "apiVersion": 3,
+      "kind": "tool",
+      "category": "databases",
+      "categoryName": "数据库",
+      "categoryEn": "Databases",
+      "icon": "database",
+      "capability": "tool-worker-v1",
+      "nameEn": "Offline SQLite viewer",
+      "name": "SQLite 离线查看器",
+      "description": "只读查看本地数据库的表、索引和建表语句，按关键字筛选记录。无需配置数据库连接。",
+      "descriptionEn": "Browse tables, indexes and DDL in a local database and filter rows by keyword. No connection or writes are required.",
+      "tools": [
+        "sqlite-inspect"
+      ],
+      "platforms": [
+        "all"
+      ],
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/sqlite-viewer-1.0.0.devkit-plugin"
+    },
+    {
+      "id": "font-inspector",
+      "version": "1.0.0",
+      "filename": "font-inspector-1.0.0.devkit-plugin",
+      "size": 4020,
+      "sha256": "bcd2b707504c234e7e5eedc299a1f84d68f7c7c27aebb0614af27ce98785e92d",
+      "apiVersion": 3,
+      "kind": "tool",
+      "category": "graphics",
+      "categoryName": "图形与设计",
+      "categoryEn": "Graphics and design",
+      "icon": "type",
+      "capability": "tool-worker-v1",
+      "nameEn": "Font inspector",
+      "name": "字体检查",
+      "description": "预览字体，核对字重和字符覆盖。WOFF2 提供容器信息与预览，完整覆盖统计请用 TTF、OTF 或 WOFF。",
+      "descriptionEn": "Preview typefaces and inspect weights and glyph coverage. WOFF2 provides container details and preview. Use TTF, OTF or WOFF for full coverage.",
+      "tools": [
+        "font-inspect"
+      ],
+      "platforms": [
+        "all"
+      ],
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/font-inspector-1.0.0.devkit-plugin"
+    },
+    {
+      "id": "image-tools",
+      "version": "1.0.0",
+      "filename": "image-tools-1.0.0.devkit-plugin",
+      "size": 45604,
+      "sha256": "67a58007a23654c6be53a1fe4c5c4b97c58948ba8560d048bd6146742c7701de",
+      "apiVersion": 3,
+      "kind": "tool",
+      "category": "graphics",
+      "categoryName": "图形与设计",
+      "categoryEn": "Graphics and design",
+      "icon": "image",
+      "capability": "tool-worker-v1",
+      "nameEn": "Image toolkit",
+      "name": "图片处理工具箱",
+      "description": "比较不同压缩质量，找出两张截图的像素差异，或生成网站和 PWA 所需的图标。",
+      "descriptionEn": "Compare compression levels, highlight changed pixels in screenshots or generate website and PWA icons.",
+      "tools": [
+        "image-compress",
+        "pixel-diff",
+        "favicon-kit"
+      ],
+      "platforms": [
+        "all"
+      ],
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/image-tools-1.0.0.devkit-plugin"
     },
     {
       "id": "mermaid",
@@ -37,11 +192,37 @@
       "capability": "mermaid-v1",
       "nameEn": "Mermaid diagrams",
       "name": "Mermaid 绘图",
-      "description": "使用 Mermaid 12.3.0 在工作台本地把源码渲染为图形。",
+      "description": "把流程、时序、状态和实体关系图的定义渲染为可导出的图形。",
+      "descriptionEn": "Render flowcharts, sequence, state and entity relationship diagrams locally.",
       "platforms": [
         "all"
       ],
       "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/mermaid-1.0.0.devkit-plugin"
+    },
+    {
+      "id": "svg-optimizer",
+      "version": "1.0.0",
+      "filename": "svg-optimizer-1.0.0.devkit-plugin",
+      "size": 164048,
+      "sha256": "9873fcec9c402d141d7ce1c38ba2150d9ccb252c3292fbbf936ed53f021d2072",
+      "apiVersion": 3,
+      "kind": "tool",
+      "category": "graphics",
+      "categoryName": "图形与设计",
+      "categoryEn": "Graphics and design",
+      "icon": "vector",
+      "capability": "tool-worker-v1",
+      "nameEn": "SVG optimizer",
+      "name": "SVG 图像优化",
+      "description": "清理注释和冗余属性，精简路径与颜色，保留标题、ID 和视口。",
+      "descriptionEn": "Remove comments, simplify paths and colors, and retain titles, IDs and the viewBox.",
+      "tools": [
+        "svg-optimize"
+      ],
+      "platforms": [
+        "all"
+      ],
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/svg-optimizer-1.0.0.devkit-plugin"
     },
     {
       "id": "project-todos",
@@ -58,7 +239,8 @@
       "capability": "project-todos-v1",
       "nameEn": "Todo lists",
       "name": "待办清单",
-      "description": "在桌面编辑待办，按权限共享给浏览器访客。",
+      "description": "记录任务、子任务和重复事项，按权限与浏览器访客共同维护清单。",
+      "descriptionEn": "Organize tasks, subtasks and recurring work and share lists with authorized browser users.",
       "platforms": [
         "all"
       ],
@@ -79,7 +261,8 @@
       "capability": "ssh-node-v1",
       "nameEn": "Remote Node.js runtime",
       "name": "远程托管运行时（Windows x64）",
-      "description": "为 Windows x64 SSH 目标提供便携 Node.js 24.22.3，用于托管远程服务。",
+      "description": "当 SSH 目标机缺少可用的 Node.js 时，提供远程服务所需的便携运行时。按目标机选包，已有兼容 Node.js 时可省略。",
+      "descriptionEn": "Supply a portable runtime when the SSH target lacks compatible Node.js. Choose the target platform. Skip this if Node.js is already available.",
       "platforms": [
         "win32-x64"
       ],
@@ -103,7 +286,8 @@
       "capability": "ssh-node-v1",
       "nameEn": "Remote Node.js runtime",
       "name": "远程托管运行时（Linux x64）",
-      "description": "为 Linux x64 SSH 目标提供便携 Node.js 24.22.3，用于托管远程服务。",
+      "description": "当 SSH 目标机缺少可用的 Node.js 时，提供远程服务所需的便携运行时。按目标机选包，已有兼容 Node.js 时可省略。",
+      "descriptionEn": "Supply a portable runtime when the SSH target lacks compatible Node.js. Choose the target platform. Skip this if Node.js is already available.",
       "platforms": [
         "linux-x64"
       ],
@@ -127,7 +311,8 @@
       "capability": "ssh-node-v1",
       "nameEn": "Remote Node.js runtime",
       "name": "远程托管运行时（Linux ARM64）",
-      "description": "为 Linux ARM64 SSH 目标提供便携 Node.js 24.22.3，用于托管远程服务。",
+      "description": "当 SSH 目标机缺少可用的 Node.js 时，提供远程服务所需的便携运行时。按目标机选包，已有兼容 Node.js 时可省略。",
+      "descriptionEn": "Supply a portable runtime when the SSH target lacks compatible Node.js. Choose the target platform. Skip this if Node.js is already available.",
       "platforms": [
         "linux-arm64"
       ],
@@ -137,5 +322,5 @@
       "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/ssh-node-linux-arm64-1.0.0.devkit-plugin"
     }
   ],
-  "signature": "KK3+AXIX7X2r3+XOpknknr7eU/ZPKWxuNJITf3HL4eWlUouwyNEqpGvYNm1wbTlThE4zI8soCUnim90nhqlaDw=="
+  "signature": "c7d4SAquklVqXiMGHw8qnqB16LGnTRNLMjgxrtZP/MSvbCr8MsTasklhD43qHSUq3dM/frenI9FbTGGBrNyHCw=="
 }

@@ -1,35 +1,44 @@
-.official-plugin-dialog { color: var(--text); background: var(--surface, Canvas); border: 1px solid var(--line); border-radius: 18px; padding: 0; width: min(680px, 94vw); max-height: 86dvh; box-shadow: 0 22px 70px #0003; }
-.official-plugin-dialog[open] { display: flex; flex-direction: column; }
-.official-plugin-dialog::backdrop { background: #10172666; }
-.official-plugin-dialog header,.official-plugin-toolbar,.official-plugin-dialog header>div,.official-plugin-actions { display: flex; align-items: center; gap: 10px; }
-.official-plugin-dialog header,.official-plugin-toolbar { justify-content: space-between; padding: 14px 20px; }
-.official-plugin-dialog h2,.official-plugin-dialog h3,.official-plugin-dialog p { margin: 0; }
-.official-plugin-dialog h2 { font-size: 19px; }
-.official-plugin-dialog h3 { font-size: 15px; }
-.official-plugin-dialog p,.official-plugin-dialog small { color: var(--muted); line-height: 1.5; }
-.official-plugin-toolbar { flex-wrap: wrap; font-size: 13px; padding-top: 0; }
-.official-plugin-list { overflow: auto; padding: 0 18px; }
-.official-plugin-list section { display: flex; align-items: center; justify-content: space-between; gap: 15px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; padding: 12px; }
-.official-plugin-list section[data-selected=true] { border-color: var(--accent); }
-.official-plugin-list section p { margin: 3px 0; font-size: 13px; }
-.official-plugin-actions { flex-shrink: 0; flex-wrap: wrap; }
-.official-plugin-list section>div:first-child { min-width: 0; }
-.official-plugin-list details { font-size: 12px; color: var(--muted); margin-top: 4px; }
-.official-plugin-list>.official-plugin-command { margin: 0 0 10px; padding: 4px 0; }
-.official-plugin-command p { margin-top: 6px; }
-.official-plugin-list summary { cursor: pointer; }
+.workspace.official-plugin-page:not([hidden]) {
+  display: flex; flex-direction: column; min-width: 0; container-type: inline-size;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 91%, transparent), var(--bg) 135px), url('./assets/workbench-aurora.webp') center top / 100% 240px no-repeat;
+}
+.workspace.official-plugin-page > * { width: 100%; max-width: none; }
+.official-plugin-toolbar, .official-plugin-filters, .official-plugin-actions {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.official-plugin-toolbar { margin-bottom: 14px; }
+.official-plugin-toolbar h1 { font-size: 21px; letter-spacing: -.03em; margin: 0 auto 0 0; }
+.official-plugin-filters { padding-bottom: 12px; }
+.official-plugin-filters input, .official-plugin-filters select {
+  font: inherit; font-size: 13px; color: inherit; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 8px; min-height: 36px; padding: 6px 10px;
+}
+.official-plugin-filters input { flex: 1; min-width: 145px; }
+.official-plugin-list { flex: 1; min-height: 140px; overflow: auto; overscroll-behavior: contain; padding: 3px; }
+.official-plugin-list .plugin-grid { grid-template-columns: repeat(auto-fill,minmax(min(100%,315px),1fr)); gap: 12px; margin: 0; }
+.official-plugin-group { display: contents; }
+.official-plugin-group section {
+  min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
+  padding: 14px; background: var(--surface); border-radius: 12px; border: 1px solid var(--line);
+  overflow-wrap: anywhere; scroll-margin: 4px;
+}
+.official-plugin-group section > div:first-child { align-self: start; width: 100%; min-width: 0; }
+.official-plugin-group section > details { flex: 1 1 auto; align-self: end; margin: 0; padding-block: 8px; }
+.official-plugin-group section > details[open] { flex-basis: 100%; }
+.official-plugin-group section .official-plugin-actions { align-self: end; margin-left: auto; }
+.official-plugin-group section[data-selected=true] { border-color: var(--accent); }
+.official-plugin-group h2 { display: flex; gap: 9px; align-items: center; margin: 0; font-size: 16px; }
+.official-plugin-group h2 svg { color: var(--accent); flex: none; }
+.official-plugin-list p { margin: 8px 0; font-size: 13px; line-height: 1.6; }
+.official-plugin-list small, .official-plugin-list details, .official-plugin-page footer { font-size: 12px; color: var(--muted); line-height: 1.5; }
+.official-plugin-list details { margin-top: 6px; }
+.official-plugin-list .official-plugin-command { margin: 0 0 12px; }
+.official-plugin-list summary { cursor: pointer; width: fit-content; }
 .official-plugin-list code { overflow-wrap: anywhere; user-select: all; }
-.official-plugin-dialog footer { font-size: 13px; flex-shrink: 0; padding: 8px 20px; }
-@media (max-width: 520px) { .official-plugin-list section { align-items: flex-start; flex-direction: column; gap: 6px; } }
-
-.official-plugin-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 0 18px 10px; }
-.official-plugin-filters input,.official-plugin-filters select { font: inherit; font-size: 13px; color: inherit; background: var(--surface, Canvas); border: 1px solid var(--line); border-radius: 8px; min-height: 34px; padding: 6px 9px; }
-.official-plugin-filters input { flex: 1; min-width: 140px; }
-.official-plugin-group > h3 { font-size: 13px; color: var(--muted); padding: 10px 0 6px; }
-.official-plugin-group h4 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 15px; }
-.official-plugin-group h4 svg { color: var(--accent); flex: none; }
-.official-plugin-group section,.official-plugin-dialog footer { overflow-wrap: anywhere; }
-.official-plugin-dialog footer { max-height: 18dvh; overflow: auto; }
-.official-plugin-list { min-height: 72px; overscroll-behavior: contain; }
-@media (max-width: 520px) { .official-plugin-toolbar { gap: 4px; } .official-plugin-filters .segmented-control { width: 100%; } }
-@media (max-height: 460px) { .official-plugin-dialog[open] { display: block; overflow: auto; } }
+.official-plugin-page footer { padding: 8px 3px 0; max-height: 16vh; overflow: auto; overflow-wrap: anywhere; }
+@container (max-width: 540px) {
+  .official-plugin-toolbar { gap: 4px; }
+  .official-plugin-toolbar h1 { font-size: 17px; }
+  .official-plugin-toolbar .secondary-button { font-size: 12px; padding-inline: 7px; }
+  .official-plugin-filters .segmented-control { width: 100%; }
+}

@@ -9,7 +9,7 @@ import JSZip from 'jszip';
 import { createOfficialPluginStore } from './official-plugins.mjs';
 import { selectSshRuntime } from './ssh-workspace-deploy.mjs';
 import { runPluginCommand } from './plugin-commands.mjs';
-import { catalogUrl } from './plugin-catalog.mjs';
+import { catalogUrl, supportedPlugin } from './plugin-catalog.mjs';
 import { runtimeInfo } from './ssh-node-runtimes.mjs';
 
 test('official packages install online and offline, survive retries and protect in-flight work across stores', async t => {
@@ -158,4 +158,37 @@ test('new signed search providers use the existing API online and offline, inclu
   assert.equal(offline.searchProvider(), undefined);
   assert.match(await runPluginCommand(offline, ['uninstall', id]), /新搜索.*已卸载/);
   assert.equal(offline.list().length, 1);
+});
+
+test('tool plugins bind only their own tools and expose the worker only while enabled', async t => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'devkit-tool-test-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const archive = new JSZip();
+  archive.file('plugin.json', JSON.stringify({ id: 'excel', version: '1.0.0' }));
+  archive.file('tool.js', '/* tool worker */');
+  const bytes = await archive.generateAsync({ type: 'nodebuffer' });
+  const item = {
+    id: 'excel', name: '工作簿', nameEn: 'Excel', version: '1.0.0', filename: 'excel-1.0.0.devkit-plugin',
+    category: 'data', categoryName: '数据', categoryEn: 'Data', icon: 'sheet', platforms: ['all'],
+    apiVersion: 3, kind: 'tool', capability: 'tool-worker-v1', tools: ['excel-inspect'],
+    size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'),
+  };
+  assert.ok(supportedPlugin(item));
+  for (const changes of [{tools:['sqlite-inspect']}, {tools:[]}, {id:'other'}, {apiVersion:2}, {platforms:['linux-x64']}])
+    assert.equal(supportedPlugin({ ...item, ...changes }), false);
+  const catalogFile = path.join(folder, 'official-plugins.json'), offline = path.join(folder, item.filename);
+  await writeFile(catalogFile, signedCatalog(item));
+  await writeFile(offline, bytes);
+  const store = createOfficialPluginStore({ publicKey, catalogFile, directory:path.join(folder,'plugins'), fetchPackage: async () => new Response(bytes) });
+  for (const install of [() => store.install(item.id), () => store.importFile(offline)]) {
+    await install();
+    assert.equal(await readFile(store.publicFile(item.id, 'tool.js'), 'utf8'), '/* tool worker */');
+    assert.throws(() => store.publicFile(item.id, 'plugin.json'));
+    await store.change(item.id,'disable');
+    assert.throws(() => store.publicFile(item.id, 'tool.js'));
+    await store.change(item.id,'enable');
+    assert.ok(store.publicFile(item.id, 'tool.js'));
+    await store.change(item.id,'uninstall');
+    assert.throws(() => store.publicFile(item.id, 'tool.js'));
+  }
 });

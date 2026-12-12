@@ -8,7 +8,7 @@ module.exports = async function installDiagramPlugin(window) {
   const js = code => window.webContents.executeJavaScript(code, true);
   const runButton = 'document.querySelector(".task-pane:not([hidden]) .run-button")';
   const sourceEditor = 'document.querySelector(".task-pane:not([hidden]) .input-card .cm-content")';
-  const manager = 'document.querySelector(\'dialog[aria-label="官方插件"]\')';
+  const manager = 'document.querySelector(\'.official-plugin-page:not([hidden])\')';
   async function waitFor(condition) {
     for (let attempt = 0; attempt < 160; attempt++) {
       if (await js('Boolean(' + condition + ')')) return;
@@ -30,19 +30,22 @@ module.exports = async function installDiagramPlugin(window) {
   try {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [archive] });
     await js(runButton + '.click()');
-    await waitFor(manager + '?.open');
+    await waitFor(manager);
     const importButton = '[...' + manager + '.querySelectorAll("button")].find(button => button.textContent.includes("离线导入"))';
     await waitFor(importButton);
     await js(importButton + '.click()');
     await waitFor(runButton + '?.textContent.includes("绘制图表")');
-    for (const [action, label] of [['disable', '启用 Mermaid 绘图插件'], ['enable', '绘制图表']]) {
+    await js(`document.querySelector('.sidebar-workspace [title="官方插件"]').click()`);
+    await waitFor(manager);
+    for (const action of ['disable','enable']) {
       const button = manager + '.querySelector(\'[data-plugin-id="mermaid"] [data-plugin-action="' + action + '"]\')';
       await waitFor(button + ' && !' + button + '.disabled');
       await js(button + '.click()');
-      await waitFor(runButton + '?.textContent.includes(' + JSON.stringify(label) + ')');
+      await waitFor('!' + button);
     }
-    await js(manager + '?.querySelector(\'[aria-label="关闭插件管理"]\')?.click()');
-    await waitFor('!' + manager + '?.open');
+    await js(manager + '?.querySelector(\'[aria-label="返回上一页"]\')?.click()');
+    await waitFor('!' + manager);
+    await waitFor(runButton + '?.textContent.includes("绘制图表")');
     assert.equal(await js(sourceEditor + '.textContent'), originalInput);
   } finally {
     dialog.showOpenDialog = selectFile;

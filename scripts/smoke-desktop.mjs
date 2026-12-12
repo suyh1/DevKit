@@ -38,14 +38,20 @@ environment.DEVKIT_TEST_JAR_ONLY = process.argv.includes('--jar-only') ? '1' : '
 environment.DEVKIT_TEST_MONITOR_ONLY = process.argv.includes('--monitor-only') ? '1' : '';
 environment.DEVKIT_TEST_LOGS_ONLY = process.argv.includes('--logs-only') ? '1' : '';
 delete environment.ELECTRON_RUN_AS_NODE;
+environment.DEVKIT_TEST_TOOL_PLUGINS_ONLY = process.argv.includes('--tool-plugins-only') ? '1' : '';
 const full = !process.argv.some(arg => arg.endsWith('-only'));
+if (full || ['geography','analysis','features','basic-tools','tool-plugins'].some(scope=>process.argv.includes('--'+scope+'-only'))) {
+  const { testPackage } = await import('./test-plugins.mjs');
+  const catalog = (await import('../official-plugins.json', { with:{ type:'json' } })).default;
+  await Promise.all(catalog.plugins.filter(p => p.kind === 'tool').map(p => testPackage(p.id)));
+}
 const scopes = ['design','sharing-settings','todo-plugin','shared-flows','archive','workspace-pages','navigation','search','workbench'];
 if (full || scopes.some(scope => process.argv.includes('--' + scope + '-only'))) {
   const { testPackage } = await import('./test-plugins.mjs');
   await testPackage('project-todos');
   if (full || process.argv.includes('--search-only')) await testPackage('task-search');
 }
-if (full || process.argv.includes('--analysis-only') || process.argv.includes('--mermaid-only')) {
+if (full || process.argv.includes('--analysis-only') || process.argv.includes('--basic-tools-only') || process.argv.includes('--mermaid-only')) {
   const { testPackage } = await import('./test-plugins.mjs');
   await testPackage('mermaid');
 }

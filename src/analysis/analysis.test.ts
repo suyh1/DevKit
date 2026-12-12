@@ -4,9 +4,7 @@ import { byAnalysis } from './catalog';
 import { parseCsv } from '../practical';
 import { upgrade, clampValues } from './upgrades';
 import { analyzeFile, archiveEntries } from './file-analysis';
-import { parquetWriteBuffer } from 'hyparquet-writer';
 import JSZip from 'jszip';
-import ExcelJS from 'exceljs';
 import { rootCertificates } from 'node:tls';
 
 async function run(id: string, input?: string, options: Record<string, string> = {}) {
@@ -97,9 +95,6 @@ describe('本地数据与开发诊断', () => {
     );
     expect(await run('rrule')).toContain('2026-02-27T09:00:00');
     expect(await run('intervals')).toContain('空档,2026-01-01T13:00:00.000Z,2026-01-01T15:00:00.000Z');
-    expect(await run('geojson-map', '{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1]]]}')).toContain(
-      '环未闭合',
-    );
   });
   it('识别模板结构、文档问题及视觉输出中的保留项', async () => {
     expect(parseCsv(await run('ast-search'), ',')).toHaveLength(2);
@@ -109,8 +104,6 @@ describe('本地数据与开发诊断', () => {
     expect(await run('tokens')).toContain('--space-md: 16px');
     expect(await run('css-grid')).toContain('grid-template-areas');
     await expect(run('css-grid', 'a b\nb a')).rejects.toThrow('矩形');
-    const svg = await run('svg-optimize');
-    for (const s of ['id="dot"', 'viewBox', '<title>']) expect(svg).toContain(s);
   });
 });
 describe('文件检查与无损导出', () => {
@@ -128,34 +121,6 @@ describe('文件检查与无损导出', () => {
     const report = await analyzeFile('har-waterfall', file, { sort: 'time' });
     expect(parseCsv(report.rows, ',')).toHaveLength(501);
     expect(parseCsv(report.data!, ',')).toHaveLength(721);
-  });
-  it('导入隐藏工作表、公式缓存及合并区域', async () => {
-    const book = new ExcelJS.Workbook(),
-      s = book.addWorksheet('金额');
-    s.getCell('A1').value = { formula: '1+2', result: 3 };
-    s.mergeCells('A2:B2');
-    book.addWorksheet('隐藏').state = 'hidden';
-    const file = new File([new Uint8Array(await book.xlsx.writeBuffer())], 'a.xlsx'),
-      r = await analyzeFile('excel-inspect', file, {});
-    expect(r.summary).toMatch(/hidden[\s\S]*A2:B2/);
-    expect(r.rows).toContain('A1,1+2,3');
-    expect(r.data).toMatch(/^3,/);
-  });
-  it('读取 Parquet 选列、类型和空值数', async () => {
-    const file = new File(
-      [
-        parquetWriteBuffer({
-          columnData: [
-            { name: 'id', data: ['001', '002'] },
-            { name: 'amount', type: 'INT32', data: [null, 4] },
-          ],
-        }),
-      ],
-      'a.parquet',
-    );
-    const r = await analyzeFile('parquet-view', file, { columns: 'amount' });
-    expect(r.data).toBe('amount\r\n\r\n4');
-    expect(r.rows).toContain('amount,INT32,1');
   });
   it('比较 ZIP 真正字节与清单、在 JAR 中读取入口', async () => {
     const a = new JSZip();
@@ -250,13 +215,10 @@ describe('现有工具扩展', () => {
     const gap = await upgrade('cron', '30 2 * * *', { ...opt, start: '2026-03-08T00:00Z' });
     expect(gap).not.toContain('2026-03-08T');
   });
-  it('UUID v7 时间往返、clamp 两端和 WGS84 反解', async () => {
+  it('UUID v7 时间往返和 clamp 两端', async () => {
     const id = await upgrade('uuid', '1', {});
     expect(await upgrade('uuid', id, {})).toContain(new Date().toISOString().slice(0, 10));
     const c = clampValues({ fromWidth: '320', toWidth: '1280', fromSize: '14', toSize: '22' });
     expect(c.intercept + 1280 * c.slope).toBeCloseTo(22);
-    expect(await upgrade('geo-coordinates', '0,0', { target: '1,0' })).toContain(
-      '111319.491,111.319491,90.000000',
-    );
   });
 });

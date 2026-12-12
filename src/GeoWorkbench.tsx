@@ -12,7 +12,9 @@ import type { Options } from './tools';
 import type { Task } from './workbench';
 import { geoDefaults, geoSample, geoSignature } from './geo-config';
 import type { GeoMode } from './geo-config';
-import { coordinateCells, coordinateInput, coordinatesText, decimalText, dmsText, splitCoordinatePair, readGeoCache } from './geography';
+import { readGeoCache } from './geography';
+import { useGeographyView } from './tool-plugins';
+import Skeleton from './Skeleton';
 import type { GeoPoint } from './geography';
 import { readText, saveText } from './files';
 
@@ -30,6 +32,15 @@ export default function GeoWorkbench({ task, onEdit, onRun, onCancel, onNotice }
   const ready = current && !!result?.points.length;
   const status = current ? 'success' : task.status;
   useEffect(() => setPage(0), [task.output, mode]);
+  const { view, action, failed, retry } = useGeographyView();
+  if (!view) return <div className="text-workbench geo-workbench workflow-geography">
+    {action && !action.checking ? <section className="geo-panel">
+      <p>地理与坐标插件可转换坐标、计算圆周点和提取度分秒。安装或启用后会保留当前任务的输入。</p>
+      <button className="run-button" onClick={onRun}>{action.label}</button>
+    </section> : failed ? <p role="alert">未能载入坐标工具。<button className="text-button" onClick={retry}>重试</button></p>
+    : <Skeleton kind="list" label="正在载入坐标工具" />}
+  </div>;
+  const { coordinateCells, coordinateInput, coordinatesText, decimalText, dmsText, splitCoordinatePair } = view;
   function update(patch: Options) { onEdit({ options: { ...task.options, ...patch } }); }
   async function copy(text: string) {
     try { await copyText(text); onNotice('已复制坐标', 'success'); }

@@ -1,5 +1,7 @@
 # 经纬度工具使用说明
 
+在桌面端侧栏打开「官方插件」，安装或启用「地理与坐标」，也可在原工具中按提示安装。一个插件同时提供经纬度工具、坐标系转换和 GeoJSON 离线地图。
+
 “时间与数值 → 经纬度工具”提供格式转换、圆周点计算、文本提取三个页签。全部离线处理，不请求定位或地图资源；各页签分别保留输入和结果。结果只在内存中，主动保存工作区除外。
 
 ## 格式转换
@@ -70,6 +72,6 @@ E116°23'28.68"            N39°54'27"
 
 ## 实现与验证
 
-依赖 geographiclib-geodesic / geographiclib-dms 2.2.0，均为 MIT、无运行时依赖。球面公式参考 [Movable Type](https://www.movable-type.co.uk/scripts/latlong.html)，球面半径与 [Turf helpers](https://github.com/Turfjs/turf/tree/master/packages/turf-helpers) 一致。许可见 [GeographicLib 许可](geographiclib-license.txt)。
+[地理与坐标插件](https://github.com/suyh1/DevKit-Plugins/tree/main/plugins/geography)依赖 geographiclib-geodesic / geographiclib-dms 2.2.0，均为 MIT、无运行时依赖。球面公式参考 [Movable Type](https://www.movable-type.co.uk/scripts/latlong.html)，球面半径与 [Turf helpers](https://github.com/Turfjs/turf/tree/master/packages/turf-helpers) 一致。许可见 [GeographicLib 许可](geographiclib-license.txt)。
 
 验证包含官方测地线测试向量、赤道解析结果、精度往返、日期变更线、非法输入、提取与去重、复制格式、工作区恢复；Electron 验证实际运行两个模型和三个页签，读取系统剪贴板核对内容，检查深浅主题及窄屏。

@@ -13,7 +13,8 @@ test('the offline catalog is signed and contains all supported adapters', async 
   const doc = JSON.parse(await readFile(catalogFile, 'utf8'));
   const plugins = validateCatalog(doc);
   assert.ok(plugins.every(p => supportedPlugin(p) && p.category && p.categoryName && p.categoryEn && p.icon));
-  for (const id of ['mermaid','project-todos','ssh-node-linux-arm64','ssh-node-linux-x64','ssh-node-win32-x64','task-search'])
+  for (const id of ['mermaid','project-todos','ssh-node-linux-arm64','ssh-node-linux-x64','ssh-node-win32-x64','task-search',
+    'excel','parquet','sqlite-viewer','geography','font-inspector','image-tools','svg-optimizer'])
     assert.ok(plugins.some(p => p.id === id), 'Missing adapter: ' + id);
   doc.plugins[0].version = '99.0.0';
   assert.throws(() => validateCatalog(doc), /签名/);
@@ -127,6 +128,7 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     const superseded = await put('release-1.10.0/' + pluginFile('superseded'), 'superseded');
     const changedPlugin = await put('release-1.10.0/' + pluginFile('edited'), 'unknown data');
     await put('release-1.10.0/official-plugins.json', JSON.stringify({ plugins: [{ id: 'mermaid', version: '1.0.0', filename: path.basename(currentPlugin), sha256: sha256('current') }] }));
+    const excelPackage = await put('test-plugins/excel-1.0.0.devkit-plugin');
     const searchPackage = await put('test-plugins/task-search-1.0.0.devkit-plugin');
     const fixturePackage = await put('test-plugins/mermaid-1.0.0.devkit-plugin');
     const userFile = await put('test-plugins/my-test.devkit-plugin');
@@ -152,7 +154,7 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     await readFile(old);
     const result = await cleanArtifacts(options);
     assert.deepEqual(result, preview);
-    for (const filename of [previous, oldMac, old, oldBackup, duplicate, work, testData, superseded, oldPlugin, fixturePackage, searchPackage]) {
+    for (const filename of [previous, oldMac, old, oldBackup, duplicate, work, testData, superseded, oldPlugin, fixturePackage, searchPackage, excelPackage]) {
       await assert.rejects(readFile(filename), { code: 'ENOENT' });
     }
     for (const filename of [recent, recentMac, prerelease, unrelated, unknownReleaseFile, portableData, unrecognizedVersion, currentPlugin, changedPlugin, userFile]) await readFile(filename);

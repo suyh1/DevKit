@@ -14,7 +14,7 @@ import { workspaceModuleNav } from './ui';
 import { workspaceModules } from './catalog';
 import { shiftEnterShortcut } from './platform-keys';
 
-export default function CommandPalette({ open, onClose, onChoose, favorites = [], recent = [], pages = [], tasks = [], onResume }: { open: boolean; onClose: () => void; onChoose?: (id: ToolId, fresh?: boolean, options?: Options) => void; favorites?: ToolId[]; recent?: ToolId[]; pages?: WorkspacePage[]; tasks?: Task[]; onResume?: (id: string) => void }) {
+export default function CommandPalette({ open, resumeQuery, onClose, onChoose, favorites = [], recent = [], pages = [], tasks = [], onResume }: { open: boolean; resumeQuery?: boolean; onClose: () => void; onChoose?: (id: ToolId, fresh?: boolean, options?: Options) => void; favorites?: ToolId[]; recent?: ToolId[]; pages?: WorkspacePage[]; tasks?: Task[]; onResume?: (id: string) => void }) {
   const dialog = useRef<HTMLDialogElement>(null), input = useRef<HTMLInputElement>(null), results = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState(''), [selection, setSelection] = useState('');
   const [scope, setScope] = useState<'all' | 'tool' | 'shared'>('all');
@@ -90,7 +90,8 @@ export default function CommandPalette({ open, onClose, onChoose, favorites = []
     const element = dialog.current;
     if (!element) return;
     if (!open) { if (element.open) element.close(); return; }
-    composing.current = false; setQuery(''); resetSelection(); setScope('all');
+    composing.current = false;
+    if (!resumeQuery) { setQuery(''); resetSelection(); setScope('all'); }
     const trigger = document.activeElement;
     const origin = trigger?.matches('[data-search-capsule]') && !reducedMotion() ? trigger.getBoundingClientRect() : null;
     element.toggleAttribute('data-capsule', !!origin);
@@ -109,7 +110,7 @@ export default function CommandPalette({ open, onClose, onChoose, favorites = []
       { clipPath: `inset(0px round ${getComputedStyle(element).borderRadius})`, translate: '0px 0px' },
     ], { duration: 360, easing: 'cubic-bezier(.22,.82,.23,1)' });
     return () => motion?.cancel();
-  }, [open]);
+  }, [open, resumeQuery]);
   useEffect(() => { if (dialog.current?.open) results.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' }); }, [index, query, scope]);
   function choose(position: number, fresh = false) {
     onClose();

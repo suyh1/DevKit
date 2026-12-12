@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 export type PluginStatus = 'available' | 'enabled' | 'disabled' | 'incompatible';
-export type OfficialPlugin = { id: string; category?: string; categoryName?: string; icon?: string; capability?: string; platforms?: string[]; name: string; description: string; version: string; size: number; filename: string; status: PluginStatus; installedVersion?: string; installedSha256?: string; updateAvailable?: boolean };
+export type OfficialPlugin = { id: string; category?: string; categoryName?: string; icon?: string; capability?: string; tools?: string[]; platforms?: string[]; name: string; description: string; version: string; size: number; filename: string; status: PluginStatus; installedVersion?: string; installedSha256?: string; updateAvailable?: boolean };
 export type DesktopCommandStatus = { installed: boolean; message: string; path?: string };
 type Action = 'update' | 'install' | 'import' | 'enable' | 'disable' | 'uninstall';
 declare global {

@@ -81,7 +81,6 @@ export const tools = definitions.map(tool => ({ ...tool, category: categoryFor(t
 export async function transform(id: ToolId | LegacyToolId, input: string, options: Options = {}, onMatchCount?: (count: number) => void): Promise<string> {
   if (id === 'mock-data') return (await import('./mock-data')).generateMock(input, options);
   if (input.length > 2_000_000) throw new Error('输入超过 2 MB，请缩小内容后重试。');
-  if (id === 'geo-coordinates') return (await import('./geography')).geographyTransform(input, options);
   if (id === 'json-java') return jsonToJava(input, options);
   if (id === 'json-ts') return jsonToTypescript(input, options, formatJson(input, { indent: '2' }));
   if (isAnalysisId(id)) return (await import('./analysis/run')).runAnalysis(id, input, { ...byAnalysis.get(id)!.options, ...options });
@@ -90,6 +89,7 @@ export async function transform(id: ToolId | LegacyToolId, input: string, option
   if (isDeveloperTool(id)) return developerTransform(id, input, options);
   if (isExtendedTool(id)) return extendedTransform(id, input, options);
   switch (id) {
+    case 'geo-coordinates': throw Error('请在经纬度工具中启用地理与坐标插件。');
     case 'json-lines': return (await import('./record-tools')).jsonLines(input, options);
     case 'markdown-table': return (await import('./record-tools')).markdownTable(input, options);
     case 'semver': return (await import('./record-tools')).checkVersions(input, options);

@@ -177,6 +177,7 @@ module.exports = async function analysisWorkflows(window) {
   })) {
     await open(id);
     const parent = '[data-upgrade="' + id + '"]';
+    await wait(id + ' 进阶操作', '!!' + find(parent));
     await js(find(parent) + '.open=true');
     await clickLabel(parent, '填入示例');
     await clickLabel(parent, '运行');

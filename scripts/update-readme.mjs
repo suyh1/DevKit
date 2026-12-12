@@ -12,7 +12,7 @@ export async function readReadmeInputs(directory = root) {
   const manifest = JSON.parse(await readFile(path.join(directory, 'package.json'), 'utf8'));
   const catalog = JSON.parse(await readFile(path.join(directory, 'official-plugins.json'), 'utf8'));
   const plugins = validateCatalog(catalog).filter(supportedPlugin);
-  if (!plugins.length || plugins.some(p => !p.categoryName || !p.nameEn)) throw new Error('官方插件目录不完整');
+  if (!plugins.length || plugins.some(p => !p.categoryName || !p.nameEn || !p.description || !p.descriptionEn)) throw new Error('官方插件目录不完整');
   const server = await createServer({
     root: directory, configFile: false, logLevel: 'error', appType: 'custom',
     optimizeDeps: { noDiscovery: true, include: [] },
@@ -77,10 +77,10 @@ export function renderReadme(template, { manifest, plugins, tools, categories, w
     PROJECT_EMAIL: manifest.author?.email || '',
     PROJECT_LICENSE: manifest.license || '',
     TOOL_COUNT: tools.length, CATEGORY_COUNT: categories.length, MODULE_COUNT: workspaceModules.length,
-    PLUGIN_CATALOG: [english ? '| Category | Plugin | SSH target | Offline download |' : '| 分类 | 插件 | SSH 目标机 | 离线下载 |',
-      '| --- | --- | --- | --- |', ...plugins.map(item =>
+    PLUGIN_CATALOG: [english ? '| Category | Plugin | What it does | SSH target | Offline download |' : '| 分类 | 插件 | 用途 | SSH 目标机 | 离线下载 |',
+      '| --- | --- | --- | --- | --- |', ...plugins.map(item =>
         '| ' + cell(english ? item.categoryEn : item.categoryName) + ' | ' + cell(english ? item.nameEn : item.name.replace(/（[^）]+）$/, '')) +
-        ' | ' + cell(item.targetName || '—') + ' | [' + item.filename + '](' + item.url + ') |')].join('\n'),
+        ' | ' + cell(english ? item.descriptionEn : item.description) + ' | ' + cell(item.targetName || '—') + ' | [' + item.filename + '](' + item.url + ') |')].join('\n'),
     TOOL_CATALOG: catalog,
     WORKSPACE_MODULES: [english ? '| What you can do | Find it in the app |' : '| 模块 | 分类 | 功能 |', english ? '| --- | --- |' : '| --- | --- | --- |', ...workspaceModules.map(item => {
       if (!item.id || !item.name || !item.description || !item.category) throw new Error('README 工作台模块定义不完整');

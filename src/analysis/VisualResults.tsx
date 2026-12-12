@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { PlanTree, PauseChart, Calendar, GridPreview } from './Charts';
 import { jsonMap, parseMappingInput, selectFieldText } from './tabular';
 import { parseCsv } from '../practical';
-import { shapes } from './visual';
+import { useGeographyView, type GeographyView } from '../tool-plugins';
 import { saveText } from '../files';
 function SvgImage({ text, alt }: { text: string; alt: string }) {
   const [url, set] = useState('');
@@ -17,6 +17,11 @@ function SvgImage({ text, alt }: { text: string; alt: string }) {
   return <img className="analysis-heatmap" src={url || undefined} alt={alt} />;
 }
 function MapPreview({ source }: { source: string }) {
+  const { view, failed, retry } = useGeographyView();
+  if (failed) return <button className="text-button" onClick={retry}>重新加载地图预览</button>;
+  return view ? <MapContent source={source} shapes={view.shapes} /> : null;
+}
+function MapContent({source, shapes}: {source:string; shapes:GeographyView['shapes']}) {
   const features = useMemo(
     () =>
       shapes(source).map((s) => ({
@@ -34,7 +39,7 @@ function MapPreview({ source }: { source: string }) {
           )
           .filter((path) => path.length),
       })),
-    [source],
+    [source, shapes],
   );
   const [selected, setSelected] = useState(0);
   const index = Math.min(selected, features.length - 1);

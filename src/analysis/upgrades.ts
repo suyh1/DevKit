@@ -286,22 +286,6 @@ export async function upgrade(id: string, input: string, o: Opt) {
       return uuid7(input);
     case 'css-unit':
       return clampValues(o).css;
-    case 'geo-coordinates': {
-      const { parseCoordinatePair } = await import('../geography'),
-        { default: geo } = await import('geographiclib-geodesic');
-      const a = parseCoordinatePair(input),
-        b = parseCoordinatePair(o.target);
-      const inverse = geo.Geodesic.WGS84.Inverse(+a.lat, +a.lon, +b.lat, +b.lon);
-      if (!Number.isFinite(inverse.s12)) throw Error('无效经纬度');
-      return csv([
-        ['距离（米）', '距离（公里）', '初始方位（度）'],
-        [
-          inverse.s12!.toFixed(3),
-          (inverse.s12! / 1000).toFixed(6),
-          inverse.s12 ? ((inverse.azi1! + 360) % 360).toFixed(6) : '重合点，无方位',
-        ],
-      ]);
-    }
     default:
       throw Error('未识别的操作');
   }

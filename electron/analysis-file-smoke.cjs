@@ -17,35 +17,17 @@ async function fixture(id) {
   }
   if (id === 'font-inspect') {
     const path = require('node:path');
-    const font = path.join(path.dirname(require.resolve('katex')), 'fonts', 'KaTeX_Main-Regular.ttf');
-    return ['sample.ttf', await require('node:fs/promises').readFile(font), 'KaTeX'];
+    const [font, family] = process.platform === 'win32'
+      ? [path.join(process.env.SystemRoot, 'Fonts', 'arial.ttf'), 'Arial']
+      : process.platform === 'darwin' ? ['/System/Library/Fonts/Supplemental/Arial.ttf', 'Arial']
+      : ['/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', 'DejaVu Sans'];
+    return ['sample.ttf', await require('node:fs/promises').readFile(font), family];
   }
   if (id === 'cert-inspect') return ['issuer.pem', Buffer.from(rootCertificates[0]), 'SHA-256'];
-  if (id === 'parquet-view') {
-    const { parquetWriteBuffer } = await import('hyparquet-writer');
-    return [
-      'orders.parquet',
-      Buffer.from(
-        parquetWriteBuffer({
-          columnData: [
-            { name: '订单', type: 'STRING', data: ['001', '002'] },
-            { name: '金额', type: 'INT32', data: [12, 24] },
-          ],
-        }),
-      ),
-      '2 行',
-    ];
-  }
-  if (id === 'excel-inspect') {
-    const Excel = require('exceljs'),
-      book = new Excel.Workbook(),
-      sheet = book.addWorksheet('订单');
-    sheet.addRow(['单价', '数量', '金额']);
-    sheet.getCell('A2').value = 12;
-    sheet.getCell('B2').value = 2;
-    sheet.getCell('C2').value = { formula: 'A2*B2', result: 24 };
-    book.addWorksheet('映射').state = 'hidden';
-    return ['orders.xlsx', await book.xlsx.writeBuffer(), 'A2*B2'];
+  if (id === 'parquet-view' || id === 'excel-inspect') {
+    const name = id === 'excel-inspect' ? 'orders.xlsx' : 'orders.parquet';
+    const file = require('node:path').join(__dirname,'fixtures', name);
+    return [name, await require('node:fs/promises').readFile(file), id === 'excel-inspect' ? 'A2*B2' : '2 行'];
   }
   if (['jar-inspect', 'zip-inventory'].includes(id)) {
     const Zip = require('jszip'),
@@ -75,7 +57,7 @@ async function fixture(id) {
     }[id],
   ];
 }
-module.exports = async (window, pane, id) => {
+module.exports = async (window, pane, id, beforeRun) => {
   const [name, bytes, expected] = await fixture(id),
     selector = pane + ' > [data-file-tool]';
   await window.webContents.executeJavaScript(
@@ -105,6 +87,7 @@ module.exports = async (window, pane, id) => {
     const files = await js('[...' + root + '.querySelectorAll(".file-source .file-name")].map(el => el.title)');
     assert.deepEqual(files, [name, 'second.png']);
   }
+  await beforeRun?.();
   await js(root + ".querySelector('.file-run-actions .run-button').click()");
   for (let i = 0; i < 220; i++) {
     const text = await js(root + '.innerText');
@@ -114,12 +97,29 @@ module.exports = async (window, pane, id) => {
         continue;
       }
       if (['favicon-kit', 'pixel-diff', 'image-compress'].includes(id)) {
-        const data = await js(
-          '(async()=>{const root=' +
-            root +
-            ';let blob,name;const create=URL.createObjectURL,click=HTMLAnchorElement.prototype.click;URL.createObjectURL=b=>{blob=b;return create.call(URL,b)};HTMLAnchorElement.prototype.click=function(){name=this.download};try{[...root.querySelectorAll("button")].find(b=>b.textContent==="下载结果" || b.textContent==="下载图标 ZIP").click();return {name,bytes:Array.from(new Uint8Array(await blob.arrayBuffer()))};}finally{URL.createObjectURL=create;HTMLAnchorElement.prototype.click=click;}})()',
-        );
-        const bytes = Buffer.from(data.bytes);
+        const { dialog } = require('electron');
+        const fs = require('node:fs/promises'), path = require('node:path');
+        const folder = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'devkit-image-export-'));
+        const filePath = path.join(folder, 'export');
+        const previous = dialog.showSaveDialog;
+        let name, bytes;
+        try {
+          dialog.showSaveDialog = async (_, options) => {
+            name = options.defaultPath;
+            return { canceled: false, filePath };
+          };
+          await js('[...' + root + '.querySelectorAll("button")].find(b=>b.textContent==="下载结果" || b.textContent==="下载图标 ZIP").click()');
+          for (let retry = 0; retry < 100; retry++) {
+            try { bytes = await fs.readFile(filePath); break; }
+            catch (error) { if (error.code !== 'ENOENT') throw error; }
+            await new Promise(resolve => setTimeout(resolve, 50));
+          }
+          assert.ok(bytes?.length, id + ' did not write an image');
+        } finally {
+          dialog.showSaveDialog = previous;
+          await fs.rm(filePath, { force:true });
+          await fs.rmdir(folder);
+        }
         if (id === 'favicon-kit') {
           const archive = await require('jszip').loadAsync(bytes),
             icon = await archive.file('favicon.ico').async('nodebuffer');
@@ -134,7 +134,7 @@ module.exports = async (window, pane, id) => {
         } else if (id === 'pixel-diff') assert.equal(bytes.readUInt32BE(0), 0x89504e47);
         else {
           assert.equal(bytes.toString('ascii', 8, 12), 'WEBP');
-          assert.equal(data.name, 'quality-80.webp');
+          assert.equal(name, 'quality-80.webp');
         }
       }
       return;

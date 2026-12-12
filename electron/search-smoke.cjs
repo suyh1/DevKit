@@ -31,18 +31,30 @@ module.exports = async function searchSmoke(win) {
     win.setMinimumSize(360, 600);
     for (const width of [1360, 390]) {
       win.setContentSize(width, 844);
+      const catalog = await web('window.devkitPlugins.request("list")');
       const query = '想让手机收到电脑里的这份文件';
+      await click('.top-search');
+      await enter('.command-search input', query);
+      await wait('document.querySelector(".command-empty button")?.textContent.includes("离线智能搜索")');
+      await click('.command-empty button');
+      await wait('!document.querySelector("dialog[open]") && document.querySelector(".official-plugin-page:not([hidden])")');
+      await click('.official-plugin-toolbar button');
+      await wait('document.querySelector(".command-dialog[open]")');
+      assert.equal(await web('document.querySelector(".command-search input").value'), query);
+      await click('.command-search [aria-label="关闭搜索"]');
       await enter(intake, query);
       await wait('document.querySelector(".smart-open-status button")?.textContent.includes("离线智能搜索")');
       await click('.smart-open-status button');
-      const manager = '.official-plugin-dialog[open]';
+      const manager = '.official-plugin-page:not([hidden])';
       await wait(`document.querySelector('${manager} [data-plugin-id="task-search"][data-selected=true]')`);
-      assert.equal(await web(`document.querySelectorAll('${manager} .official-plugin-group').length`), 4);
+      assert.equal(await web('document.querySelector("dialog[open]") !== null'), false);
+      assert.ok(await web(`document.querySelector('${manager} .official-plugin-list').clientWidth > document.querySelector('${manager}').clientWidth * .9`));
+      assert.equal(await web(`document.querySelectorAll('${manager} .official-plugin-group').length`), new Set(catalog.map(p=>p.category)).size);
       await enter(manager + ' input[type=search]', 'arm64');
       await wait(`document.querySelectorAll('${manager} [data-plugin-id]').length === 1`);
       assert.equal(await web(`document.querySelector('${manager} [data-plugin-id]').dataset.pluginId`), 'ssh-node-linux-arm64');
       await enter(manager + ' input[type=search]', '');
-      await wait(`document.querySelectorAll('${manager} [data-plugin-id]').length === 6`);
+      await wait(`document.querySelectorAll('${manager} [data-plugin-id]').length === ${catalog.length}`);
       assert.ok(await web(`document.querySelector('${manager} .official-plugin-list').scrollWidth <= document.querySelector('${manager} .official-plugin-list').clientWidth + 1`));
       // Exercise the same virtual desktop bridge with a nearly full catalog, without installing test IDs.
       const { pathToFileURL } = require('node:url');

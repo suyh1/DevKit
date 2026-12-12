@@ -108,24 +108,6 @@ export function bundles(input: string, o: Opt) {
       .sort((x, y) => Number(y[3]) - Number(x[3])),
   ]);
 }
-export async function optimizeSvg(input: string) {
-  if (!/<svg[\s>]/i.test(input)) throw Error('需要有效 SVG 文档');
-  const { optimize } = await import('svgo/browser');
-  return optimize(input, {
-    multipass: true,
-    plugins: [
-      'removeDoctype',
-      'removeXMLProcInst',
-      'removeComments',
-      'cleanupAttrs',
-      'cleanupNumericValues',
-      'convertColors',
-      'convertPathData',
-      'convertTransform',
-      'sortAttrs',
-    ],
-  }).data;
-}
 export function grid(input: string, o: Opt) {
   const rows = input
     .trim()
@@ -163,91 +145,4 @@ export function grid(input: string, o: Opt) {
     ';\n}\n' +
     [...bounds.keys()].map((n) => '.' + n + ' { grid-area: ' + n + '; }').join('\n')
   );
-}
-type Geometry = {
-  type: string;
-  coordinates?: unknown;
-  features?: Geometry[];
-  geometry?: Geometry;
-  geometries?: Geometry[];
-};
-export function shapes(input: string) {
-  const result: { type: string; paths: number[][][]; name: string }[] = [];
-  function visit(g: Geometry, name: string) {
-    if (!g) return;
-    if (g.type === 'FeatureCollection') {
-      g.features?.forEach((f, i) => visit(f, String(i + 1)));
-      return;
-    }
-    if (g.type === 'Feature') {
-      if (g.geometry) visit(g.geometry, name);
-      return;
-    }
-    if (g.type === 'GeometryCollection') {
-      g.geometries?.forEach((f, i) => visit(f, name + '.' + (i + 1)));
-      return;
-    }
-    const c = g.coordinates as number[][][];
-    switch (g.type) {
-      case 'MultiPoint':
-      case 'MultiLineString':
-      case 'MultiPolygon':
-        for (const [i, v] of c.entries())
-          visit({ type: g.type.slice(5), coordinates: v }, name + '.' + (i + 1));
-        return;
-      case 'Point':
-        result.push({ type: g.type, paths: [[c as unknown as number[]]], name });
-        break;
-      case 'LineString':
-        result.push({ type: g.type, paths: [c as unknown as number[][]], name });
-        break;
-      case 'Polygon':
-        result.push({ type: g.type, paths: c, name });
-        break;
-      default:
-        throw Error('未知要素：' + g.type);
-    }
-  }
-  visit(JSON.parse(input), '1');
-  return result;
-}
-export async function geojson(input: string) {
-  const { default: geo } = await import('geographiclib-geodesic'),
-    rows: unknown[][] = [['要素', '类型', '长度 / 周长（米）', '面积（平方米）', '检查']];
-  for (const shape of shapes(input)) {
-    let length = 0,
-      area = 0;
-    const issues = new Set<string>();
-    shape.paths.forEach((coords, i) => {
-      const polygon = shape.type === 'Polygon',
-        calc = geo.Geodesic.WGS84.Polygon(!polygon);
-      if (polygon && (coords.length < 4 || JSON.stringify(coords[0]) !== JSON.stringify(coords.at(-1))))
-        issues.add('环未闭合或顶点不足');
-      for (const p of coords) {
-        if (
-          !Array.isArray(p) ||
-          p.length < 2 ||
-          !Number.isFinite(p[0]) ||
-          !Number.isFinite(p[1]) ||
-          Math.abs(p[0]) > 180 ||
-          Math.abs(p[1]) > 90
-        ) {
-          issues.add('经纬度越界，请核对顺序');
-          return;
-        }
-        calc.AddPoint(p[1], p[0]);
-      }
-      const stats = calc.Compute(false, true);
-      length += stats.perimeter;
-      area += (i ? -1 : 1) * Math.abs(stats.area ?? 0);
-    });
-    rows.push([
-      shape.name,
-      shape.type,
-      issues.size ? '' : length.toFixed(2),
-      shape.type === 'Polygon' && !issues.size ? area.toFixed(2) : '',
-      [...issues].join('、') || '通过',
-    ]);
-  }
-  return csv(rows);
 }

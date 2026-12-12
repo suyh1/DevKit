@@ -299,3 +299,13 @@ describe('总览导入交接', () => {
     expect(matchingFileTools(name).map(match => match.id)).toContain(id);
   });
 });
+
+it('keeps plugin tools discoverable alongside related core and shared tools', () => {
+  for (const [input, expected] of [
+    ['logo.svg', ['svg-optimize','image-compress','pixel-diff','favicon-kit','whiteboard','transfer']],
+    ['district.geojson', ['geojson-map','transfer']], ['local.db', ['sqlite-inspect','db-workbench']],
+    ['April.XLSX',['excel-inspect','transfer']], ['report.pq',['parquet-view']], ['Text.woff2',['font-inspect']],
+  ] as const) expect(detectTools(input).map(p=>p.id),input).toEqual(expect.arrayContaining([...expected]));
+  expect(detectTools('POINT (116.3 39.9)').find(p=>p.id==='coord-convert')).toMatchObject({options:{format:'wkt'}});
+  expect(detectTools('116.3,39.9').find(p=>p.id==='geo-coordinates')).toMatchObject({options:{lon:'116.3',lat:'39.9'}});
+});

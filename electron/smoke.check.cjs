@@ -45,6 +45,25 @@ app.on('browser-window-created', (_event, window) => {
         throw new Error(`UI condition not met: ${expression}`);
       };
       await waitFor('[...document.querySelectorAll("button")].some(button => button.getAttribute("aria-label") === "新建JSON 格式化任务")');
+      if (!focusedRun || ['GEOGRAPHY','ANALYSIS','FEATURES','BASIC_TOOLS','TOOL_PLUGINS'].some(scope => process.env['DEVKIT_TEST_' + scope + '_ONLY'] === '1')) {
+        const catalog = JSON.parse(await fs.readFile(path.join(staging, 'official-plugins.json'), 'utf8'));
+        const tools = catalog.plugins.filter(p => p.kind === 'tool');
+        const install = async (plugin, throughPage = false) => {
+          const pick = dialog.showOpenDialog;
+          try {
+            dialog.showOpenDialog = async () => ({ canceled:false, filePaths:[path.join(__dirname,'..','artifacts','test-plugins',plugin.filename)] });
+            if (throughPage) {
+              await window.webContents.executeJavaScript('document.querySelector(".official-plugin-page:not([hidden]) [title*=devkit-plugin]").click()');
+              await waitFor('!document.querySelector(".official-plugin-page:not([hidden])")');
+            } else assert.equal(await window.webContents.executeJavaScript('window.devkitPlugins.request("import")'),plugin.id);
+          } finally { dialog.showOpenDialog = pick; }
+        };
+        if (process.env.DEVKIT_TEST_TOOL_PLUGINS_ONLY === '1') {
+          await require('./tool-plugins-smoke.cjs')(window, tools, install, waitFor);
+          clearTimeout(timeout); app.exit(0); return;
+        }
+        for (const plugin of tools) await install(plugin);
+      }
       const usesTodos = ['TODO_PLUGIN', 'DESIGN', 'SHARING_SETTINGS', 'SHARED_FLOWS', 'ARCHIVE', 'WORKSPACE_PAGES', 'NAVIGATION', 'SEARCH', 'WORKBENCH'];
       if (!focusedRun || usesTodos.some(scope => process.env['DEVKIT_TEST_' + scope + '_ONLY'] === '1')) {
         const catalog = JSON.parse(await fs.readFile(path.join(staging, 'official-plugins.json'), 'utf8'));
@@ -171,7 +190,7 @@ app.on('browser-window-created', (_event, window) => {
         await window.webContents.executeJavaScript('document.querySelector(".overview-library-entry").click()');
         await waitFor('!document.querySelector(".home-catalog").inert');
         await window.webContents.executeJavaScript('document.querySelector(\'button[aria-label="新建经纬度工具任务"]\').click()');
-        await waitFor('!!document.querySelector(".geo-workbench")');
+        await waitFor('!!document.querySelector(".geo-workbench .editor-footer button")');
         await window.webContents.executeJavaScript('[...document.querySelectorAll(".geo-workbench .editor-footer button")].find(b=>b.textContent.includes("示例")).click()');
         await window.webContents.executeJavaScript('document.querySelector(".geo-workbench .run-button").click()');
         await waitFor('!!document.querySelector(".geo-workbench .status-success")');

@@ -1,3 +1,5 @@
+import { toolWorkerUrl } from '../tool-plugins';
+import { useOfficialPlugins } from '../official-plugins';
 import FloatingDetails from '../FloatingDetails';
 import { TextArea, TextInput } from '../TextControl';
 import { useEffect, useRef, useState } from 'react';
@@ -189,6 +191,7 @@ function inputLanguage(id: string, source: string, direction: string): EditorLan
 }
 
 export default function UpgradePanel({ id, current }: { id: string; current?: string }) {
+  const plugins = useOfficialPlugins();
   const spec = specs[id];
   const [source, setSource] = useState(''),
     [o, options] = useState<Opt>({}),
@@ -229,7 +232,8 @@ export default function UpgradePanel({ id, current }: { id: string; current?: st
   function run() {
     clear();
     setBusy(true);
-    const w = new Worker(new URL('./upgrade.worker.ts', import.meta.url), { type: 'module' });
+    const url = id === 'geo-coordinates' && toolWorkerUrl(id,plugins);
+    const w = url ? new Worker(url, { type:'module' }) : new Worker(new URL('./upgrade.worker.ts', import.meta.url), { type: 'module' });
     worker.current = w;
     const stop = () => {
       w.terminate();
@@ -252,7 +256,7 @@ export default function UpgradePanel({ id, current }: { id: string; current?: st
       stop();
       setError('处理模块加载失败');
     };
-    w.postMessage({ id, input: source, options: opts });
+    w.postMessage({ id, input: source, options: opts, operation: url ? 'inverse' : undefined });
   }
   const blocks: MergeBlock[] = result && id === 'diff' ? JSON.parse(result) : [];
   const ready = !!result && blocks.every((b, i) => !b.conflict || !!chosen[i]);

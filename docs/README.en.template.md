@@ -62,9 +62,11 @@ The Containers workspace can restore the previous Compose file. Scheduled jobs s
 
 ## Official plugins
 
-Open **偏好设置 → 官方插件** (Preferences → Official plugins) or run `devkit plugin` in a terminal. Both manage the desktop plugins for the current user. Filter by category, name, purpose or installation status. Installed or enabled plugins become available in the running workbench.
+Open **官方插件** (Official plugins) in the desktop sidebar or run `devkit plugin` in a terminal. Both manage the desktop plugins for the current user. Filter by category, name, purpose or installation status. Installed or enabled plugins become available in the running workbench.
 
 The table comes from this version’s signed catalog. Check for updates to discover compatible official plugins. Select the remote runtime for the SSH target. Other packages work on all supported platforms. See the [plugin roadmap (Chinese)](docs/plugin-roadmap.md).
+
+Seven desktop plugins provide 11 tools for Excel, Parquet, offline SQLite, SVG optimization, images, fonts and geography. Pick a file or enter text in the original tool and follow its installation prompt. The plugin page highlights the required package and returns you to your task after installation or activation, keeping the input and options. Open the page from the sidebar to manage several packages in a row. See the [official plugin guide](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/plugins.md) for use cases, inputs, outputs and commands.
 
 {{PLUGIN_CATALOG}}
 

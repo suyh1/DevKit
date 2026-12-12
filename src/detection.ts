@@ -197,7 +197,9 @@ function fileRules(text: string, r: Rules) {
   if (path) r.workspace('file-shares', '可在本机选择此路径建立文件共享');
   if (path || extension) r.workspace('transfer', '可选择文件进行局域网传输');
   if (!extension) return;
-  if (/^(png|jpe?g|webp|bmp)$/i.test(extension)) {
+  if (extension === 'svg') r.open('svg-optimize', '导入 SVG 文件精简图形源码');
+  if (extension === 'geojson') r.open('geojson-map', '导入 GeoJSON 文件查看地图与几何信息');
+  if (/^(png|jpe?g|webp|bmp|svg)$/i.test(extension)) {
     r.open('image-compress', '选择原图比较压缩结果');
     r.open('pixel-diff', '选择两张图片核对像素');
     r.open('vision-sim', '仿真色盲、低视力与强光屏下的界面效果');
