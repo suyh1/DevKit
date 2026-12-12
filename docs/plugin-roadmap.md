@@ -4,7 +4,7 @@
 
 ## 继续开发
 
-截至 2026-12-12，01–38 已完成开发与本地验证。当前 38 项官方插件包含原有的 Mermaid、待办清单和远程托管 Node.js。多个栏目共用同一插件，平台驱动分包。后续主程序发行前，按下方验收清单复核平台产物和升级兼容性。
+截至 2026-12-12，01–38 均已随 [DevKit 3.6.0](https://github.com/suyh1/DevKit/releases/tag/3.6.0) 开放使用。当前 38 项官方插件包含原有的 Mermaid、待办清单和远程托管 Node.js。多个栏目共用同一插件，平台驱动分包。
 
 - 主仓库 [DevKit](https://github.com/suyh1/DevKit) 的 `main` 负责宿主接口、工具入口、任务状态、总览匹配、安装与回归。在线列表以已验证的远端目录为准，离线列表以用户选定的文件夹为准。新增插件应在两个来源各测一次，并检查另一个来源不会多出未收录的卡片。
 - 独立仓库 [DevKit-Plugins](https://github.com/suyh1/DevKit-Plugins) 的 `main` 负责插件实现、依赖、测试、分类、双语功能说明和独立发布。两仓库本地为同级目录。先读[开发手册](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/development.md)，按需复用工具接口 3 和工作区、资源及驱动接口 4，在插件仓库验证并发布，再由主程序接入已签名的目录。不要把插件实现复制回主仓库。
@@ -32,44 +32,44 @@ P1 优先考虑可独立分发的资源和工具，P2 需要共享服务契约�
 
 | 编号 | 优先级 | 功能 | 用途分类 | 迁移边界与专项验收 | 状态 |
 | --- | --- | --- | --- | --- | --- |
-| 01 | P1 | 离线智能搜索 | 智能增强 | 普通搜索、直接命中和内容识别常驻，按需加载本地语义模型 | 已验证 |
-| 02 | P1 | Excel 工作簿工具 | 数据处理 | 工作表、公式缓存和导出，保留 CSV 和文件入口 | 已验证 |
-| 03 | P1 | Parquet 查看器 | 数据处理 | 列式解析、分批预览和导出 | 已验证 |
-| 04 | P1 | SQLite 离线查看器 | 数据库 | 只读打开文件，区分在线数据库连接 | 已验证 |
-| 05 | P1 | SVG 工具 | 图形与设计 | 优化和预览，保留通用图标渲染 | 已验证 |
-| 06 | P1 | 图片处理工具箱 | 图形与设计 | 压缩、截图像素比较和站点图标共用编解码 | 已验证 |
-| 07 | P1 | 字体工具 | 图形与设计 | 字形预览与解析，保留系统字体显示 | 已验证 |
-| 08 | P1 | 地理与坐标 | 数据处理 | 坐标转换与地理文件识别 | 已验证 |
-| 09 | P1 | 前端代码格式化 | 开发工具 | 提取 Prettier，保留基础文本和 JSON 操作 | 已验证 |
-| 10 | P1 | Java 与 JVM 诊断 | 开发工具 | 线程栈、GC、JAR、Maven 共用诊断入口 | 已验证 |
-| 11 | P1 | 前端性能分析 | 开发工具 | Source Map、CPU 火焰图、构建体积 | 已验证 |
-| 12 | P1 | Protobuf | 开发工具 | 描述文件与消息编解码 | 已验证 |
-| 13 | P1 | Mock 数据生成 | 数据处理 | 前后端共用 Faker，与 24 协调 | 已验证 |
-| 14 | P1 | Linux 命令手册 | 文档与协作 | 内置资料与用户文档分离，保留自建内容 | 已验证 |
-| 15 | P1 | 代码项目打包 | 开发工具 | 文件选择、忽略规则、导出，保留通用压缩能力 | 已验证 |
-| 16 | P2 | 团队知识库 | 文档与协作 | 权限、附件、修订恢复 | 已验证 |
-| 17 | P2 | 开发文档 | 文档与协作 | 文档目录、版本、检索和 14 的挂载 | 已验证 |
-| 18 | P2 | 白板 | 文档与协作 | 协作同步、断线和未保存画布 | 已验证 |
-| 19 | P2 | Git 工作台 | 开发工具 | 仓库操作和凭据边界，保留项目引用 | 已验证 |
-| 20 | P2 | 数据库与缓存 | 数据库 | 连接、驱动、查询与写入确认 | 已验证 |
-| 21 | P2 | 容器与 Compose | 运维与部署 | 主机授权、日志和运行状态 | 已验证 |
-| 22 | P2 | 定时任务 | 运维与部署 | 调度恢复、重复执行保护 | 已验证 |
-| 23 | P2 | 运维脚本库 | 运维与部署 | 执行权限、取消和审计 | 已验证 |
-| 24 | P2 | Mock 接口 | 网络与通信 | 端口、规则和 13 的可用性 | 已验证 |
-| 25 | P2 | HTTP 代理与故障注入 | 网络与通信 | 代理生命周期、证书和规则恢复 | 已验证 |
-| 26 | P2 | 网络协议调试 | 网络与通信 | 活跃连接、收发记录和 33 的可选依赖 | 已验证 |
-| 27 | P2 | 多机基线 | 安全与审计 | 跨主机授权、快照比较 | 已验证 |
-| 28 | P2 | 故障复盘 | 运维与部署 | 事件记录、日志引用和导出 | 已验证 |
-| 29 | P2 | 发布单 | 运维与部署 | 审批、执行状态和回滚 | 已验证 |
-| 30 | P2 | 环境密钥 | 安全与审计 | 仅迁移管理界面和业务，底层凭据保护常驻 | 已验证 |
-| 31 | P3 | VNC | 网络与通信 | 远程桌面会话隔离和断开 | 已验证 |
-| 32 | P3 | RDP | 网络与通信 | 系统客户端探测与平台降级 | 已验证 |
-| 33 | P3 | 串口驱动 | 运行时与驱动 | 终端与协议调试共享，核对四平台原生二进制 | 已验证 |
-| 34 | P3 | FTP 与 FTPS | 网络与通信 | 传输队列、证书与断点恢复 | 已验证 |
-| 35 | P3 | Telnet | 网络与通信 | 登录与终端生命周期 | 已验证 |
-| 36 | P3 | 跨网隧道 | 网络与通信 | 端口转发和连接清理 | 已验证 |
-| 37 | P3 | 高级终端 | 运维与部署 | 保留基础 SSH，隔离扩展会话 | 已验证 |
-| 38 | P3 | 专业 SQL 分析 | 数据库 | 与 20 协作，保留基础 SQL 工具 | 已验证 |
+| 01 | P1 | 离线智能搜索 | 智能增强 | 普通搜索、直接命中和内容识别常驻，按需加载本地语义模型 | 已发布 |
+| 02 | P1 | Excel 工作簿工具 | 数据处理 | 工作表、公式缓存和导出，保留 CSV 和文件入口 | 已发布 |
+| 03 | P1 | Parquet 查看器 | 数据处理 | 列式解析、分批预览和导出 | 已发布 |
+| 04 | P1 | SQLite 离线查看器 | 数据库 | 只读打开文件，区分在线数据库连接 | 已发布 |
+| 05 | P1 | SVG 工具 | 图形与设计 | 优化和预览，保留通用图标渲染 | 已发布 |
+| 06 | P1 | 图片处理工具箱 | 图形与设计 | 压缩、截图像素比较和站点图标共用编解码 | 已发布 |
+| 07 | P1 | 字体工具 | 图形与设计 | 字形预览与解析，保留系统字体显示 | 已发布 |
+| 08 | P1 | 地理与坐标 | 数据处理 | 坐标转换与地理文件识别 | 已发布 |
+| 09 | P1 | 前端代码格式化 | 开发工具 | 提取 Prettier，保留基础文本和 JSON 操作 | 已发布 |
+| 10 | P1 | Java 与 JVM 诊断 | 开发工具 | 线程栈、GC、JAR、Maven 共用诊断入口 | 已发布 |
+| 11 | P1 | 前端性能分析 | 开发工具 | Source Map、CPU 火焰图、构建体积 | 已发布 |
+| 12 | P1 | Protobuf | 开发工具 | 描述文件与消息编解码 | 已发布 |
+| 13 | P1 | Mock 数据生成 | 数据处理 | 前后端共用 Faker，与 24 协调 | 已发布 |
+| 14 | P1 | Linux 命令手册 | 文档与协作 | 内置资料与用户文档分离，保留自建内容 | 已发布 |
+| 15 | P1 | 代码项目打包 | 开发工具 | 文件选择、忽略规则、导出，保留通用压缩能力 | 已发布 |
+| 16 | P2 | 团队知识库 | 文档与协作 | 权限、附件、修订恢复 | 已发布 |
+| 17 | P2 | 开发文档 | 文档与协作 | 文档目录、版本、检索和 14 的挂载 | 已发布 |
+| 18 | P2 | 白板 | 文档与协作 | 协作同步、断线和未保存画布 | 已发布 |
+| 19 | P2 | Git 工作台 | 开发工具 | 仓库操作和凭据边界，保留项目引用 | 已发布 |
+| 20 | P2 | 数据库与缓存 | 数据库 | 连接、驱动、查询与写入确认 | 已发布 |
+| 21 | P2 | 容器与 Compose | 运维与部署 | 主机授权、日志和运行状态 | 已发布 |
+| 22 | P2 | 定时任务 | 运维与部署 | 调度恢复、重复执行保护 | 已发布 |
+| 23 | P2 | 运维脚本库 | 运维与部署 | 执行权限、取消和审计 | 已发布 |
+| 24 | P2 | Mock 接口 | 网络与通信 | 端口、规则和 13 的可用性 | 已发布 |
+| 25 | P2 | HTTP 代理与故障注入 | 网络与通信 | 代理生命周期、证书和规则恢复 | 已发布 |
+| 26 | P2 | 网络协议调试 | 网络与通信 | 活跃连接、收发记录和 33 的可选依赖 | 已发布 |
+| 27 | P2 | 多机基线 | 安全与审计 | 跨主机授权、快照比较 | 已发布 |
+| 28 | P2 | 故障复盘 | 运维与部署 | 事件记录、日志引用和导出 | 已发布 |
+| 29 | P2 | 发布单 | 运维与部署 | 审批、执行状态和回滚 | 已发布 |
+| 30 | P2 | 环境密钥 | 安全与审计 | 仅迁移管理界面和业务，底层凭据保护常驻 | 已发布 |
+| 31 | P3 | VNC | 网络与通信 | 远程桌面会话隔离和断开 | 已发布 |
+| 32 | P3 | RDP | 网络与通信 | 系统客户端探测与平台降级 | 已发布 |
+| 33 | P3 | 串口驱动 | 运行时与驱动 | 终端与协议调试共享，核对四平台原生二进制 | 已发布 |
+| 34 | P3 | FTP 与 FTPS | 网络与通信 | 传输队列、证书与断点恢复 | 已发布 |
+| 35 | P3 | Telnet | 网络与通信 | 登录与终端生命周期 | 已发布 |
+| 36 | P3 | 跨网隧道 | 网络与通信 | 端口转发和连接清理 | 已发布 |
+| 37 | P3 | 高级终端 | 运维与部署 | 保留基础 SSH，隔离扩展会话 | 已发布 |
+| 38 | P3 | 专业 SQL 分析 | 数据库 | 与 20 协作，保留基础 SQL 工具 | 已发布 |
 
 ## 保留在主程序
 
@@ -84,13 +84,29 @@ P1 优先考虑可独立分发的资源和工具，P2 需要共享服务契约�
 
 ## 实施记录
 
-- 2026-12-12 · 基线为 [DevKit 3.5.0](https://github.com/suyh1/DevKit/releases/tag/3.5.0)。独立服务 ZIP 为 26,786,294 字节，其中搜索相关资源压缩后约 20.2 MB。该数字只用于确定优先级，实际缩减量以重新打包为准。
+### DevKit 3.6.0 正式发行
+
+2026-12-12 · [主程序 3.6.0](https://github.com/suyh1/DevKit/releases/tag/3.6.0) 已发布，沿用现有的[官方插件目录](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog)。升级后请在提供服务的主机上安装相应插件。已有定时任务在启用插件后从下一次计划时间继续，错过的任务不会补跑。
+
+[五个产物的构建与验证](https://github.com/suyh1/DevKit/actions/runs/48991423465)和[标签发布](https://github.com/suyh1/DevKit/actions/runs/48991657087)使用[同一提交](https://github.com/suyh1/DevKit/commit/c9a5092ea2b2c57f63b616c5d12a7827dba89042)。从收到标签到发布用时 147 秒。五个附件的大小和 SHA-256 与发行清单一致。内置插件目录与线上签名目录一致，43 个包均与已发布的摘要匹配，本次没有重发插件。
+
+| 发行文件 | 3.5.0（字节） | 3.6.0（字节） | 缩减 |
+| --- | ---: | ---: | ---: |
+| Windows x64 | 197,133,102 | 173,601,414 | 11.9% |
+| Linux amd64 | 170,868,684 | 146,522,840 | 14.2% |
+| Linux ARM64 | 170,938,918 | 146,604,052 | 14.2% |
+| macOS Apple Silicon | 162,157,119 | 137,778,927 | 15.0% |
+| Node.js 24 独立服务 | 26,786,294 | 5,395,556 | 79.9% |
+
+### 分阶段验证记录
+
+- 2026-12-12 · 基线为 [DevKit 3.5.0](https://github.com/suyh1/DevKit/releases/tag/3.5.0)。独立服务 ZIP 为 26,786,294 字节，其中搜索相关资源压缩后约 20.2 MB。正式发行文件的大小对比见上表。
 - 2026-12-12 · 阶段 1 已验证。[插件仓库的分类与构建变更](https://github.com/suyh1/DevKit-Plugins/commit/d6417fa)已通过[独立发布工作流](https://github.com/suyh1/DevKit-Plugins/actions/runs/48973573374)。签名目录有 4 个非空分类、6 个包。新增接口 2 的搜索提供方可被发现，其他新能力仍需宿主提供相应接口。测试覆盖签名发现、未知接口拒绝、离线导入和缓存丢失后的管理。桌面与窄屏分别检查 1、6、320 条记录的筛选、首末项和键盘操作。
-- 2026-12-12 · 阶段 2 已验证。[task-search 1.0.0](https://github.com/suyh1/DevKit-Plugins/tree/main/plugins/task-search) 已发布，20,199,300 字节。主程序最低版本为 3.6.0，要求支持插件接口 2。正式版 3.5.0 继续使用内置搜索。Windows x64 本地试打独立服务 ZIP 约 6.62 MB，比基线小约 75%。四种桌面安装包的体积待正式构建复核。
+- 2026-12-12 · 阶段 2 已验证。[task-search 1.0.0](https://github.com/suyh1/DevKit-Plugins/tree/main/plugins/task-search) 已发布，20,199,300 字节。主程序最低版本为 3.6.0，要求支持插件接口 2。正式版 3.5.0 继续使用内置搜索。Windows x64 本地试打独立服务 ZIP 约 6.62 MB，比基线小约 75%。
 - 搜索验收使用 `node scripts/evaluate-task-search.mjs --core` 和 `node scripts/evaluate-task-search.mjs`。62 条输入中基础版命中 48 条，启用插件后命中 50 条，两者均正确拒绝 12 条。另运行 `node scripts/smoke-desktop.mjs --search-only` 验证热切换，运行 `node scripts/check-project-server.mjs --with-plugins` 验证实际 ZIP 安装和访客授权。
 - 2026-12-12 · 阶段 3 已验证。[插件实现](https://github.com/suyh1/DevKit-Plugins/commit/d98758e)通过[独立构建与发布](https://github.com/suyh1/DevKit-Plugins/actions/runs/48976172498)。02–08 依次对应 excel、parquet、sqlite-viewer、svg-optimizer、image-tools、font-inspector、geography，均为 1.0.0，使用桌面工具接口 3。主程序最低版本为 3.6.0，正式版 3.5.0 继续使用内置功能。
 - [官方插件功能指南](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/plugins.zh-CN.md)按分类列出入口、输入和结果。新增或修改插件时同步维护插件仓库的 plugin.json，构建自动生成双语指南和 README，流水线检查并回写。阶段 3 完成时有 6 个分类，11 项插件，13 个包。
-- 桌面侧栏新增「官方插件」独立页面。使用 `node scripts/smoke-desktop.mjs` 分别带 `--search-only`、`--tool-plugins-only`、`--geography-only` 和 `--analysis-only` 验证宽窄屏筛选、首末项、真实离线包导入、原任务恢复、启停、卸载、图片与图标导出。使用 `node --test server/official-plugins.check.mjs` 验证在线与离线安装和工具入口绑定。独立服务 ZIP 本地试打约 6.63 MB，已验证解压运行和访客权限。桌面安装包体积待正式构建复核。
+- 桌面侧栏新增「官方插件」独立页面。使用 `node scripts/smoke-desktop.mjs` 分别带 `--search-only`、`--tool-plugins-only`、`--geography-only` 和 `--analysis-only` 验证宽窄屏筛选、首末项、真实离线包导入、原任务恢复、启停、卸载、图片与图标导出。使用 `node --test server/official-plugins.check.mjs` 验证在线与离线安装和工具入口绑定。独立服务 ZIP 本地试打约 6.63 MB，已验证解压运行和访客权限。
 - 2026-12-12 · [阶段 3 主程序接入](https://github.com/suyh1/DevKit/commit/b017909)已推送。插件管理补充已完成，详见[离线安装与共享说明](workspace-sharing.md#从离线文件夹安装)和[独立插件指南](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/plugins.zh-CN.md#从文件夹离线安装)。`devkit plugin folder "./plugins"` 设置文件夹，`devkit plugin offline` 查看离线库，`devkit plugin install excel --offline` 仅从该库安装。单包“离线导入”保留。
 - 回归使用 `node --test server/official-plugins.check.mjs server/desktop-plugin-cli.check.mjs` 验证两库独立、目录持久化、签名、安装前重新校验、版本选择、禁止降级和停用状态保持。`node scripts/smoke-desktop.mjs --offline-plugins-only` 在 1360 和 390 像素宽度分别验证空文件夹、两个真实插件包、510 个损坏包、分类与搜索、键盘操作、单装与批量、启停卸载、目录断开重试和切换来源。桌面回归的在线目录由签名清单模拟，离线操作不发出目录或包的下载请求。另用真实在线库读取 13 个包并在隔离目录安装 Excel 1.0.0。[双语指南更新](https://github.com/suyh1/DevKit-Plugins/commit/9890343)已通过[独立构建和发布](https://github.com/suyh1/DevKit-Plugins/actions/runs/48979306926)，未更改插件版本。`node scripts/check-project-server.mjs --with-plugins` 检查解压后的独立服务命令与访问权限。
 
@@ -101,7 +117,7 @@ P1 优先考虑可独立分发的资源和工具，P2 需要共享服务契约�
 - 宿主运行 `npm test`、`npm run build`、`npm run test:release`、`npm run docs:update`、`npm run test:docs` 和 `node scripts/evaluate-task-search.mjs --core`。宿主保留基础文本、JSON、源码编辑、结果查看、复制及导出。总览按源码、文件扩展名或格式化请求选中语言。`node --test server/official-plugins.check.mjs server/desktop-plugin-cli.check.mjs` 检查工具绑定、签名和来源隔离。另用真实在线库及离线文件夹分别安装并校验 1.0.0。
 - Windows x64 运行 `node scripts/smoke-desktop.mjs --tool-plugins-only` 和 `node scripts/smoke-desktop.mjs --offline-plugins-only`。验证总览导入、安装后返回、保留源码和设置、复制与导出、窄屏报错重试、启停及卸载。离线库在 1360 和 390 像素下检查空目录、3 个真实包和 509 个损坏包、分类筛选、首末项和批量安装。
 - Windows x64 运行 `node scripts/smoke-desktop.mjs --workbench-only --without-sharing-settings`，通过 114 个工具的界面回归，覆盖前端代码格式化、基础文本与 JSON 工作流、桌面保存与取消。
-- 本地检查四种目标的桌面打包目录。主程序已移除 Prettier 依赖和原有 6 个解析与排版脚本（构建后共 1,817,317 字节，未压缩）。运行 `node scripts/package-project-server.mjs` 和 `node scripts/check-project-server.mjs --with-plugins`，试打独立服务 ZIP 约 6.64 MB，解压运行后确认主机安装插件不会向共享访客开放格式化脚本。四种桌面安装包体积待正式构建复核。
+- 本地检查四种目标的桌面打包目录。主程序已移除 Prettier 依赖和原有 6 个解析与排版脚本（构建后共 1,817,317 字节，未压缩）。运行 `node scripts/package-project-server.mjs` 和 `node scripts/check-project-server.mjs --with-plugins`，试打独立服务 ZIP 约 6.64 MB，解压运行后确认主机安装插件不会向共享访客开放格式化脚本。
 
 ### 阶段 4–6 · 10–38
 
@@ -128,7 +144,7 @@ P1 优先考虑可独立分发的资源和工具，P2 需要共享服务契约�
 - 两个仓库分别运行 `npm run docs:update` 和 `npm run test:docs`。插件仓库运行 `npm test`、`npm run build` 和 `npm run verify`，验证目标包、内外元数据、摘要及双语目录。主仓库运行 `npm test`、`npm run build`、`npm run test:http`、`npm run test:ops`、`npm run test:release` 和 `node scripts/evaluate-task-search.mjs --core`。
 - 在主仓库设置 `DEVKIT_TEST_PLUGINS=1`、`DEVKIT_LIVE_CATALOG=1`，运行 `node --test server/plugin-delivery.check.mjs server/plugin-download.check.mjs server/offline-plugins.check.mjs server/official-plugins.check.mjs server/workspace-plugins.check.mjs server/workspace-lease.check.mjs`。检查真实在线下载、断网安装、混放、重复版本、损坏重试、路径替换、访问控制、运行中保护和停用后的恢复。
 - Windows x64 使用 `node scripts/smoke-desktop.mjs` 分别运行 `--tool-plugins-only`、`--workspace-plugins-only`、`--workspace-pages-only`、`--dev-docs-only`、`--git-only`、`--archive-only`、`--vnc-only`、`--collaboration-only` 和 `--offline-plugins-only`。覆盖 28 个共享栏目、1,000 个 Git 文件、5,000 个归档目录、认证失败重试和宽窄屏输入恢复。
-- Windows x64 本地逐一检查四种目标的桌面打包目录和适配的驱动。用 `node scripts/package-project-server.mjs` 试打独立服务 ZIP 约 5.38 MB，较 3.5.0 基线缩减约 80%。用 `node scripts/check-project-server.mjs --with-plugins` 验证解压运行与权限。正式安装包体积、实体串口设备和发布后真实使用量需另行核实。
+- Windows x64 本地逐一检查四种目标的桌面打包目录和适配的驱动。用 `node scripts/package-project-server.mjs` 试打独立服务 ZIP 约 5.38 MB，较 3.5.0 基线缩减约 80%。用 `node scripts/check-project-server.mjs --with-plugins` 验证解压运行与权限。实体串口设备和发布后真实使用量需另行核实。
 
 ### 分类下载目录与分批发布
 
