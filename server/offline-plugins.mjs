@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, opendir, readFile, realpath, unlink } from 'node:fs/promises';
 import path from 'node:path';
+import { createPluginLibraryServer, fetchLibraryIndex, fetchLibraryPackage } from './plugin-library-http.mjs';
 import { atomicFile } from './atomic-file.mjs';
 import { archiveLimit, catalogLimit, compareVersion, supportedPlugin, supportedPluginFor, validateCatalog } from './plugin-catalog.mjs';
 
@@ -64,7 +65,35 @@ async function readSourceFile(file, limit, sizes) {
   } finally { await handle.close(); }
 }
 
-export function createOfflineSource({ directory, entries, readCache, publicKey, list, activate }) {
+async function checkPath(folder, filename) {
+  if (!packageName(filename)) throw new Error('离线插件文件名无效。');
+  try {
+    if (await realpath(folder) !== folder) throw new Error(changed);
+    let parent = folder;
+    for (const part of filename.split('/').slice(0, -1)) {
+      parent = path.join(parent, part);
+      if (!(await lstat(parent)).isDirectory()) throw new Error(changed);
+    }
+  } catch { throw new Error(changed); }
+}
+
+// Local and network libraries apply the same installation and version policy.
+function offer(best, installed, filename, plugin, proof) {
+  const current = installed.get(plugin.id);
+  const { installedVersion, installedSha256, status = 'available' } = current || {};
+  if (installedVersion && compareVersion(plugin.version, installedVersion) < 0)
+    throw new Error('已安装更高版本 v' + installedVersion + '，无法降级。');
+  if (installedVersion === plugin.version && installedSha256 !== plugin.sha256)
+    throw new Error('插件包与已安装的同版本内容冲突。');
+  const previous = best.get(plugin.id)?.plugin;
+  if (!previous || compareVersion(plugin.version, previous.version) > 0 ||
+      (plugin.version === previous.version && filename === plugin.filename)) {
+    best.set(plugin.id, { filename, ...(proof && { proof }), plugin: { ...plugin, status, installedVersion, installedSha256,
+      updateAvailable: !!installedVersion && compareVersion(plugin.version, installedVersion) > 0 } });
+  }
+}
+
+export function createOfflineSource({ directory, readBaseline, readCache, publicKey, list, activate }) {
   // A path preference only. Nothing from the source directory is loaded as installed code.
   const preference = path.join(directory, '.offline-source.json');
   async function offlineFolder() {
@@ -78,6 +107,7 @@ export function createOfflineSource({ directory, entries, readCache, publicKey, 
     }
   }
   async function setOfflineFolder(value) {
+    ensureStopped();
     if (typeof value !== 'string' || !path.isAbsolute(value)) throw new Error('请选择离线插件文件夹的完整路径。');
     let folder;
     try {
@@ -85,17 +115,19 @@ export function createOfflineSource({ directory, entries, readCache, publicKey, 
       await (await opendir(folder)).close();
     } catch { throw new Error(folderError); }
     await mkdir(directory, { recursive: true });
+    ensureStopped();
     await atomicFile(preference, JSON.stringify({ folder }));
     return folder;
   }
   async function clearOfflineFolder() {
+    ensureStopped();
     try { await unlink(preference); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
     return '';
   }
 
-  async function source(folder, targetHash) {
-    const warnings = [], byHash = new Map(), byName = new Map(), sizes = new Set();
+  function catalogIndex() {
+    const byHash = new Map(), byName = new Map(), sizes = new Set();
     const index = (items, proof) => {
       for (const plugin of items) {
         if (byHash.has(plugin.sha256)) continue;
@@ -105,9 +137,14 @@ export function createOfflineSource({ directory, entries, readCache, publicKey, 
         sizes.add(plugin.size);
       }
     };
-    index(entries());
+    index(readBaseline().plugins);
     const cache = readCache();
     if (cache) index(cache.plugins, cache);
+    return { byHash, sizes, index };
+  }
+
+  async function source(folder, targetHash) {
+    const warnings = [], { byHash, sizes, index } = catalogIndex();
     async function loadCatalog(filename) {
       try {
         const bytes = await readSourceFile(path.join(folder, filename), catalogLimit);
@@ -130,7 +167,7 @@ export function createOfflineSource({ directory, entries, readCache, publicKey, 
     return { byHash, sizes, warnings, names };
   }
 
-  async function inspect(folder, filename, catalog) {
+  async function inspect(folder, filename, catalog, allPlatforms = false) {
     let bytes;
     try { bytes = await readSourceFile(path.join(folder, filename), archiveLimit, catalog.sizes); }
     catch (error) {
@@ -141,46 +178,41 @@ export function createOfflineSource({ directory, entries, readCache, publicKey, 
     if (!match || match.plugin.size !== bytes.length) throw new Error(unknown);
     if (match.conflict) throw new Error('插件包与已有的同版本官方清单冲突。');
     if (!supportedPlugin(match.plugin)) {
-      if (match.plugin.platforms?.some(platform => platform !== 'all' && supportedPluginFor(match.plugin, platform))) return;
-      throw new Error('当前 DevKit 不支持此插件版本。');
+      if (!match.plugin.platforms?.some(platform => platform !== 'all' && supportedPluginFor(match.plugin, platform)))
+        throw new Error('当前 DevKit 不支持此插件版本。');
+      if (!allPlatforms) return;
     }
     return { ...match, bytes };
   }
 
-  async function scanOffline() {
-    const folder = await offlineFolder();
+  async function scanFolder(folder, sharing = false) {
     if (!folder) return { folder, packages: [] };
     const catalog = await source(folder);
-    const installed = new Map(list().map(item => [item.id, item]));
+    const installed = new Map(sharing ? [] : list().map(item => [item.id, item]));
     const best = new Map(), problems = [];
     let otherPlatforms = 0;
     for (const filename of catalog.names.sort()) {
       try {
-        const found = await inspect(folder, filename, catalog);
+        const found = await inspect(folder, filename, catalog, sharing);
         if (!found) { otherPlatforms++; continue; }
         const { plugin } = found;
-        const current = installed.get(plugin.id);
-        const { installedVersion, installedSha256, status = 'available' } = current || {};
-        if (installedVersion && compareVersion(plugin.version, installedVersion) < 0)
-          throw new Error('已安装更高版本 v' + installedVersion + '，无法降级。');
-        if (installedVersion === plugin.version && installedSha256 !== plugin.sha256)
-          throw new Error('插件包与已安装的同版本内容冲突。');
-        const previous = best.get(plugin.id)?.plugin;
-        if (!previous || compareVersion(plugin.version, previous.version) > 0 ||
-            (plugin.version === previous.version && filename === plugin.filename)) {
-          best.set(plugin.id, { filename, plugin: { ...plugin, status, installedVersion, installedSha256,
-            updateAvailable: !!installedVersion && compareVersion(plugin.version, installedVersion) > 0 } });
-        }
+        offer(best, installed, filename, plugin, sharing && (found.proof || readBaseline()));
       } catch (error) { problems.push({ filename, problem: error.message }); }
     }
     // Keep the same catalog order when folders or package filenames are renamed.
     const order = new Map([...catalog.byHash.values()].map(({plugin}, i) => [plugin.id, i]));
     const verified = [...best.values()].sort((a, b) => order.get(a.plugin.id) - order.get(b.plugin.id));
+    if (sharing) return {
+      folder, catalogs: [...new Set(verified.map(item => item.proof))],
+      packages: verified.map(({ filename, plugin }) => ({ filename, sha256: plugin.sha256 })),
+    };
     const packages = [...verified, ...problems];
     if (otherPlatforms) catalog.warnings.push('已忽略 ' + otherPlatforms + ' 个适用于其他平台的插件包。');
     if (catalog.names.length > packages.length + otherPlatforms) catalog.warnings.push('同一插件有多个可用包，仅显示最高版本。');
     return { folder, packages, warning: catalog.warnings.join(' ') || undefined };
   }
+
+  async function scanOffline() { return scanFolder(await offlineFolder()); }
 
   async function installOffline(id, sha256, filename) {
     const folder = await offlineFolder();
@@ -192,20 +224,85 @@ export function createOfflineSource({ directory, entries, readCache, publicKey, 
     }
     // Do not trust scan results or renderer metadata. Verify the current bytes and their proof again.
     if (process.platform === 'win32' && typeof filename === 'string') filename = filename.replaceAll('\\', '/');
-    if (!packageName(filename)) throw new Error('离线插件文件名无效。');
-    try {
-      if (await realpath(folder) !== folder) throw new Error(changed);
-      let parent = folder;
-      for (const part of filename.split('/').slice(0, -1)) {
-        parent = path.join(parent, part);
-        if (!(await lstat(parent)).isDirectory()) throw new Error(changed);
-      }
-    } catch { throw new Error(changed); }
+    await checkPath(folder, filename);
     const found = await inspect(folder, filename, await source(folder, sha256));
     if (!found) throw new Error('此插件包不适用于当前平台。');
     const { bytes, plugin, proof } = found;
     if (plugin.id !== id || plugin.sha256 !== sha256 || await offlineFolder() !== folder) throw new Error(changed);
     return activate(bytes, plugin, proof, false, 'folder');
   }
-  return { setOfflineFolder, clearOfflineFolder, offlineFolder, scanOffline, installOffline };
+
+  // Pin sharing to the folder explicitly confirmed by the owner. A separate CLI
+  // process can change the preference, but cannot redirect a running listener.
+  const folderChanged = '离线文件夹已变更，请停止共享并重新选择要共享的文件夹。';
+  const server = createPluginLibraryServer({
+    async getIndex(folder) {
+      if (!folder || folder !== await offlineFolder()) throw new Error(folderChanged);
+      const result = await scanFolder(folder, true);
+      if (folder !== await offlineFolder()) throw new Error(folderChanged);
+      return result;
+    },
+    async readPackage(folder, { filename }) {
+      if (folder !== await offlineFolder()) throw new Error(folderChanged);
+      await checkPath(folder, filename);
+      // The transport verifies the snapshot digest again before sending any bytes.
+      return readSourceFile(path.join(folder, filename), archiveLimit);
+    },
+  });
+  let starting = false;
+  function ensureStopped() {
+    if (starting || server.status().running) throw new Error('请先停止共享插件库，再更改离线文件夹。');
+  }
+  async function start(options) {
+    ensureStopped();
+    starting = true;
+    try { return await server.start(options); }
+    finally { starting = false; }
+  }
+
+  // Never merge this transient index into the local online catalog. The remote
+  // peer only selects which signed digests are available for direct download.
+  let selection, pending;
+  function disconnect() {
+    pending?.abort();
+    pending = undefined;
+    selection = undefined;
+  }
+  async function scan(address) {
+    disconnect();
+    const request = new AbortController();
+    pending = request;
+    let index;
+    try { index = await fetchLibraryIndex(address, request.signal); }
+    finally { if (pending === request) pending = undefined; }
+    if (request.signal.aborted) throw new Error('已取消读取共享插件库。');
+    const catalog = catalogIndex();
+    for (const proof of index.catalogs) catalog.index(validateCatalog(proof, publicKey), proof);
+    const installed = new Map(list().map(item => [item.id, item]));
+    const best = new Map(), problems = [];
+    let skipped = 0;
+    for (const hash of index.hashes) {
+      const { plugin, proof, conflict } = catalog.byHash.get(hash);
+      const { filename } = plugin;
+      if (!supportedPlugin(plugin)) { skipped++; continue; }
+      try {
+        if (conflict) throw new Error('插件包与已有的同版本官方清单冲突。');
+        offer(best, installed, filename, plugin, proof);
+      } catch (error) { problems.push({ filename, problem: error.message }); }
+    }
+    selection = { address: index.address, best };
+    return {
+      address: index.address, packages: [...Array.from(best.values(), ({ filename, plugin }) => ({ filename, plugin })), ...problems],
+      warning: skipped ? '已忽略 ' + skipped + ' 个不适用于本机或当前 DevKit 版本的插件包。' : undefined,
+    };
+  }
+  async function install({ address, id, sha256 } = {}) {
+    const item = selection?.best.get(id);
+    if (!item || address !== selection.address || item.plugin.sha256 !== sha256)
+      throw new Error('请重新读取局域网插件库后选择插件。');
+    const bytes = await fetchLibraryPackage(address, sha256, item.plugin.size);
+    return activate(bytes, item.plugin, item.proof, false, 'lan');
+  }
+  const library = { start, status: server.status, refresh: server.refresh, stop: server.stop, scan, install, disconnect };
+  return { setOfflineFolder, clearOfflineFolder, offlineFolder, scanOffline, installOffline, library };
 }

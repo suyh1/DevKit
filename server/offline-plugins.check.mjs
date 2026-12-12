@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import http from 'node:http';
+import { closeListener, listen } from './http-listener.mjs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -141,4 +143,136 @@ test('verified drivers for other platforms are counted separately from corrupt f
   assert.match(packages.find(p => p.filename === '损坏包.devkit-plugin').problem, /校验失败/);
   assert.match(packages.find(p => p.filename === '未来版本.devkit-plugin').problem, /不支持/);
   await assert.rejects(store.installOffline(foreign.item.id, foreign.item.sha256, file), /不适用于当前平台/);
+});
+
+const loopback = '127.0.0.1';
+async function sharing(t, store) {
+  const socket = http.createServer();
+  await listen(socket, 0, loopback);
+  const { port } = socket.address();
+  await closeListener(socket);
+  const options = { folder: await store.offlineFolder(), port, host: loopback };
+  assert.equal(store.library.status().running, false);
+  await assert.rejects(store.library.start({ ...options, folder: path.dirname(options.folder) }), /文件夹/);
+  const status = await store.library.start(options);
+  t.after(() => store.library.stop());
+  assert.equal(status.running, true);
+  assert.deepEqual(status.addresses, ['http://127.0.0.1:' + port]);
+  return status.addresses[0];
+}
+
+test('a LAN library shares only verified packages, independent of the host installation and platform', async t => {
+  const platform = process.platform === 'win32' ? 'darwin-arm64' : 'win32-x64';
+  const driver = await pack('1.0.0', {
+    id: 'serial-driver-' + platform, platforms: [platform], kind: 'driver', apiVersion: 4,
+    category: 'network', categoryName: '网络', categoryEn: 'Network', nameEn: 'Serial', icon: 'serial', capability: 'serial-driver-v1',
+  });
+  const old = await pack('1.0.0'), newer = await pack('1.0.1'), missing = await pack('1.0.0', { id: 'project-todos' });
+  const { store: host, folder, root, put } = await fixture(t, old.item, driver.item, missing.item);
+  const { store: client } = await fixture(t, old.item, driver.item, missing.item);
+  const clientFolder = await client.offlineFolder();
+  await put('我的目录/改名.devkit-plugin', old.bytes);
+  await put('杂项/其他平台.devkit-plugin', driver.bytes);
+  await put('杂项/内部文件.txt', 'private');
+  await put('杂项/损坏.devkit-plugin', 'incomplete');
+  await put('杂项/official-plugins.json', signedCatalog(newer.item).replace('test', 'forged'));
+  const address = await sharing(t, host);
+  assert.equal(host.library.status().count, 2);
+  await assert.rejects(host.clearOfflineFolder(), /停止共享/);
+  await assert.rejects(host.setOfflineFolder(root), /停止共享/);
+  const json = await (await fetch(address + '/v1/index.json')).json();
+  assert.deepEqual(json.hashes, [old.item.sha256, driver.item.sha256]);
+  assert.doesNotMatch(JSON.stringify(json), /我的目录|改名|杂项|private|离线目录|forged/);
+  const scan = () => client.library.scan(address);
+  const first = await scan();
+  assert.match(first.warning, /1 个/);
+  assert.deepEqual(first.packages.map(p => p.filename), [old.item.filename]);
+  const install = item => client.library.install({ address, id: item.id, sha256: item.sha256 });
+  await assert.rejects(install(driver.item), /重新读取/);
+  await assert.rejects(install(missing.item), /重新读取/);
+  await assert.rejects(install(newer.item), /重新读取/);
+  await assert.rejects(client.library.install({ address: address + '/', ...old.item }), /重新读取/);
+  client.library.disconnect();
+  await assert.rejects(install(old.item), /重新读取/);
+  await scan();
+  await install(old.item);
+  await client.change('mermaid', 'disable');
+  await install(old.item);
+  assert.equal(client.has('mermaid'), false);
+  await put('签名/子目录/official-plugins.json', signedCatalog(newer.item));
+  const file = await put('更新/随意.devkit-plugin', newer.bytes);
+  assert.equal((await scan()).packages[0].plugin.version, old.item.version);
+  await host.library.refresh();
+  await assert.rejects(install(old.item), /变化|不可用/);
+  const next = (await scan()).packages[0].plugin;
+  assert.ok(next.updateAvailable);
+  assert.equal(next.status, 'disabled');
+  assert.equal(next.version, newer.item.version);
+  await writeFile(file, Buffer.alloc(newer.bytes.length));
+  await assert.rejects(install(newer.item), /变化|不可用/);
+  assert.equal(client.list()[0].installedVersion, old.item.version);
+  await writeFile(file, newer.bytes);
+  await install(newer.item);
+  assert.equal(client.list()[0].status, 'disabled');
+  assert.equal(client.list()[0].online, false);
+  assert.equal(host.has('mermaid'), false);
+  // A separate process changing the preference must not expose the new directory.
+  await writeFile(path.join(host.directory, '.offline-source.json'), JSON.stringify({ folder: root }));
+  await assert.rejects(host.library.refresh(), /文件夹已变更/);
+  await assert.rejects(install(newer.item), /变化|不可用/);
+  await host.library.stop();
+  await host.clearOfflineFolder();
+  await rm(folder, { recursive: true });
+  await assert.rejects(scan(), /无法连接/);
+  await assert.rejects(install(newer.item), /重新读取/);
+  assert.equal(await client.offlineFolder(), clientFolder);
+  await client.change('mermaid', 'enable');
+  assert.equal(await readFile(client.publicFile('mermaid', 'mermaid.min.js'), 'utf8'), newer.item.version);
+});
+
+test('the LAN client verifies remote proofs and bytes independently and never falls back online', async t => {
+  const { bytes, item } = await pack('1.0.0'), { store } = await fixture(t, item);
+  const proof = JSON.parse(signedCatalog(item)), paths = [];
+  let forged = true;
+  const server = http.createServer((req, res) => {
+    paths.push(req.url);
+    if (req.url === '/v1/index.json') {
+      res.setHeader('Content-Type', 'application/json');
+      const json = JSON.stringify({ schema: 1, catalogs: [proof], hashes: [item.sha256] });
+      res.end(forged ? json.replace('test', 'forged') : json);
+    } else {
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.end(Buffer.alloc(bytes.length));
+    }
+  });
+  await listen(server, 0, loopback);
+  t.after(() => closeListener(server));
+  const address = 'http://127.0.0.1:' + server.address().port;
+  const install = () => store.library.install({ address, id: item.id, sha256: item.sha256 });
+  await assert.rejects(store.library.scan(address), /签名/);
+  await assert.rejects(install(), /重新读取/);
+  forged = false;
+  await store.library.scan(address);
+  assert.deepEqual(paths, ['/v1/index.json', '/v1/index.json']);
+  await assert.rejects(install(), /校验失败/);
+  assert.equal(paths[2], '/v1/packages/' + item.sha256);
+  assert.equal(store.has(item.id), false);
+});
+
+test('disconnect cancels an unfinished catalog read and drops the connection', { timeout: 5000 }, async t => {
+  const { item } = await pack('1.0.0'), { store } = await fixture(t, item);
+  const started = Promise.withResolvers(), closed = Promise.withResolvers();
+  const server = http.createServer((_req, res) => {
+    res.on('close', closed.resolve);
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.write('{');
+    started.resolve();
+  });
+  await listen(server, 0, loopback);
+  t.after(() => closeListener(server));
+  const scan = store.library.scan('127.0.0.1:' + server.address().port);
+  await started.promise;
+  store.library.disconnect();
+  await assert.rejects(scan, /取消/);
+  await closed.promise;
 });

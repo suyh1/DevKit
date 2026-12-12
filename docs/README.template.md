@@ -242,7 +242,7 @@ HTTPS 入口显示证书到期时间，可在 Webhook 设置中启用剩余 30 �
 
 桌面顶栏的「配置文件」提供「下载 configs ZIP」和「恢复 configs ZIP」。核对完整路径后选择「恢复并重启」，DevKit 会自动重新打开并显示恢复结果和原配置的位置。独立服务停止后可用 `node server/start.mjs --restore-configs <备份.zip>`。共享网页按授权下载主机备份，恢复在主机操作。项目、接口、共享和其他数据的保存位置，以及各模块的导出和导入对应关系见[备份与迁移](docs/project-center.md#从-zip-恢复配置)。
 
-**迁移插件数据** 时，`configs` ZIP 会保留主机中已保存的文档、待办、接口规则和任务计划，并附带插件标识、版本与启停状态。请另外携带离线插件库，安装包和本机离线目录设置不随配置迁移。恢复前可展开差异。恢复后从“配置文件”进入在线库或离线库补齐插件。旧版 ZIP 也可恢复。系统保留本机插件版本和启停状态，已启用的服务和定时任务可能按恢复后的配置运行。独立服务可先运行 `node server/start.mjs --restore-configs <备份.zip> --preview` 核对差异。只导出项目 JSON 不会包含共享口令和历史快照。两边数据需要合并时使用界面的导入预览。
+**迁移插件数据** 时，`configs` ZIP 会保留主机中已保存的文档、待办、接口规则和任务计划，并附带插件标识、版本与启停状态。安装包、离线目录和共享地址不随配置迁移。恢复前可展开差异。恢复后从“配置文件”进入在线库、离线库或局域网库补齐插件。旧版 ZIP 也可恢复。系统保留本机插件版本和启停状态，已启用的服务和定时任务可能按恢复后的配置运行。独立服务可先运行 `node server/start.mjs --restore-configs <备份.zip> --preview` 核对差异。只导出项目 JSON 不会包含共享口令和历史快照。两边数据需要合并时使用界面的导入预览。
 
 ### 独立服务部署
 
@@ -278,6 +278,8 @@ DEVKIT_PROJECT_PASSWORD='替换为独立访问口令' DEVKIT_SHARE_PROJECTS=true
 
 **离线安装** 和在线库都按用途分组，可按名称、分类和安装状态筛选。也可以从[官方插件发布页](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog)下载所需的 `.devkit-plugin` 文件。建议将分类目录页的 [official-plugins.json](https://github.com/suyh1/DevKit-Plugins/releases/download/plugin-catalog/official-plugins.json) 一并放入文件夹，方便离线识别新版插件。打开 **官方插件 → 离线安装 → 选择文件夹**，逐个安装或勾选后点击“安装所选”。添加文件后可“重新扫描”。DevKit 递归扫描所有层级，按官方元数据归类，混放或重命名文件夹不影响识别。同一插件只展示校验通过的最高兼容版本，其他平台的串口驱动会单独计数。设置文件夹不会自动安装，离线操作不会联网下载。忘记文件夹会保留原文件和已安装的插件。只需导入一个包时仍可使用 **离线导入**。
 
+**局域网安装** 让多台电脑共用一份[离线插件库](docs/workspace-sharing.md#通过局域网共享插件库)。在存放插件的电脑上打开 **官方插件 → 离线安装 → 共享此库**，选择本机的局域网 IPv4 地址和端口，点击“开始共享”并复制地址。其他电脑打开 **官方插件 → 局域网安装**，输入例如 `http://192.168.1.10:48731`，连接后可按分类单选或批量安装。只下载选中的包，断开后仍能使用。HTTP 共享默认关闭，无密码且不加密，请仅在可信内网开启。共享范围限于签名清单和通过校验的官方插件包。点击“停止共享”或退出桌面端即可关闭。
+
 **共享栏目** 请在提供服务的主机上安装。团队知识库与开发文档共用 `documents`，两个栏目分别授权。按需安装 `linux-manual` 可查阅只读手册。批量 Mock 和接口模拟服务共用 `mock-data`。通过浏览器访问时，主机仍会检查栏目权限和每项操作的授权。停用或卸载保留工作数据。定时任务会暂停，再次启用后从下个计划时间继续，错过的任务不会补跑。运行中的任务或连接占用插件时，请先等待完成或停止后再试。
 
 **连接与驱动** 基础 SSH 与 SFTP 可直接使用。FTP/FTPS、Telnet、VNC/RDP 和高级终端可按需安装。打开终端的“工具”可查找历史输出或另存为 TXT。终端和协议调试共用串口驱动。串口驱动按运行主机选择，SSH 托管运行时按远程目标机选择。表中未标平台的是通用包。
@@ -301,6 +303,9 @@ Windows 安装程序会注册命令，Linux 在安装 deb 时注册。macOS 请�
 | 设置、查看或忘记离线文件夹 | `devkit plugin folder "./plugins"`、`devkit plugin folder`、`devkit plugin folder --clear` |
 | 扫描离线库 | `devkit plugin offline`，脚本可用 `--json` |
 | 仅从离线库安装或更新 | `devkit plugin install excel --offline` |
+| 在前台共享已设置的离线库 | `devkit plugin share 192.168.1.10 48731`，用本机局域网 IP，按 Ctrl+C 停止 |
+| 查看局域网库 | `devkit plugin lan 192.168.1.10:48731`，脚本可用 `--json` |
+| 从局域网库安装或更新 | `devkit plugin install excel --lan 192.168.1.10:48731` |
 | 导入离线包并启用 | `devkit plugin import "./mermaid-1.0.0.devkit-plugin"`，请替换为实际下载的文件名 |
 | 停用或重新启用 | `devkit plugin disable mermaid`、`devkit plugin enable mermaid` |
 | 移除插件并保留工作数据 | `devkit plugin uninstall mermaid` |

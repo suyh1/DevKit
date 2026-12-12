@@ -1,6 +1,7 @@
 import { toolPluginAction, toolWorkerUrl } from './tool-plugins';
 import type { HttpDraft } from './http-model';
 import OfficialPluginManager from './OfficialPluginManager';
+import { PluginShareNavigation, usePluginShare } from './PluginSharing';
 import WorkspacePane, {
   HttpWorkbench, ProjectCenter, KnowledgeBase, GitWorkspace, TodoLists, NginxCenter, JarCenter, LanHosts, MonitorCenter, LogCenter, DbWorkbench, ContainersWorkspace, CronJobsWorkspace, EnvVaultWorkspace, RunbooksWorkspace, AuditReleaseWorkspace, NetDiagWorkspace, TrafficProxyWorkspace, IncidentBlackboxWorkspace, ProtocolLabWorkspace, FleetRadarWorkspace, CollaborationPage, ProjectArchive, FileShares
 } from './WorkspacePane';
@@ -19,7 +20,7 @@ import ColorWorkbench, { savedColors } from './ColorWorkbench';
 import FileWorkbench, { type FileAnalysisDraft } from './analysis/FileWorkbench';
 import {byAnalysis} from './analysis/catalog';
 import { diagramPluginAction, renderDiagram, releaseDiagramEngine } from './analysis/mermaid';
-import { openPluginManager, useOfficialPlugins, type PluginView } from './official-plugins';
+import { openPluginManager, useOfficialPlugins, type PluginIntent, type PluginView } from './official-plugins';
 import VisualWorkbench from './VisualWorkbench';
 import MotionShadowWorkbench from './MotionShadowWorkbench';
 import ToolWorkspace from './ToolWorkspace';
@@ -123,15 +124,16 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   const runningTasks = tasks.filter(task => task.status === 'running');
   const sharingStartupError = useSharingStatus()?.startupError;
   useBeforeUnload(tasks.some(hasUnsavedTask));
-  const [pluginVisit, setPluginVisit] = useState<{ origin: Page; target: string; view: PluginView; resumeSearch?: boolean; opener: Element | null }>({ origin: 'home', target: '', view: 'catalog', opener: null });
+  const pluginShare = usePluginShare(page === 'plugins', notice);
+  const [pluginVisit, setPluginVisit] = useState<{ origin: Page; target: string; view: PluginView; intent?: PluginIntent; resumeSearch?: boolean; opener: Element | null }>({ origin: 'home', target: '', view: 'catalog', opener: null });
   useEffect(() => {
     if (!window.devkitPlugins) return;
     function show(event: Event) {
-      const { id: target = '', view } = (event as CustomEvent<{id?:string; view: PluginView}>).detail;
-      if (page === 'plugins' && !target) return;
+      const { id: target = '', view, intent } = (event as CustomEvent<{id?:string; view: PluginView; intent?: PluginIntent}>).detail;
+      if (page === 'plugins' && !target && !intent) return;
       const opener = document.activeElement;
       setPluginVisit(previous => ({
-        origin: page === 'plugins' ? previous.origin : page, target, view, opener, resumeSearch: !!searchOpen,
+        origin: page === 'plugins' ? previous.origin : page, target, view, intent, opener, resumeSearch: !!searchOpen,
       }));
       setSearchOpen(false);
       setPage('plugins');
@@ -415,7 +417,8 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     <aside onPointerOver={e => { if (e.pointerType !== 'touch') showSidebarHint(e.target); }} onPointerLeave={() => setHint(undefined)} onFocus={e => showSidebarHint(e.target)} onBlur={() => setHint(undefined)} onClick={() => setHint(undefined)} inert={narrow && collapsed} className="sidebar" role={narrow && !collapsed ? 'dialog' : undefined} aria-modal={narrow && !collapsed ? true : undefined} aria-label="工具导航与工作台"><button className="brand" onClick={() => navigate('home')} title="工作台总览"><span className="brand-mark"><Code2 size={22} /></span><span className="brand-word"><strong>DevKit<span>.</span></strong><small>本地开发工作台</small></span></button>
       {narrow && <button className="sidebar-search" aria-label="打开工具搜索" onClick={() => { setCollapsed(true); setSearchOpen(true); }}><Search size={15} /><span>搜索工具或用途</span><kbd>{searchShortcut}</kbd></button>}
       <div className="sidebar-workspace">{([{ id: 'home', label: '工作台', Icon: LayoutGrid, count: tools.length }, { id: 'favorites', label: '我的收藏', Icon: Star, count: favorites.length }, { id: 'recent', label: '最近使用', Icon: Clock3, count: recent.length }] as const).map(item => <button className={`nav-item ${page === item.id ? 'active' : ''}`} aria-current={page === item.id ? 'page' : undefined} title={item.label} key={item.id} onClick={() => navigate(item.id)}><item.Icon size={17} /><span>{item.label}</span><small>{item.count}</small></button>)}
-        {window.devkitPlugins && <button className={page === 'plugins' ? 'nav-item active' : 'nav-item'} aria-current={page === 'plugins' ? 'page' : undefined} title="官方插件" onClick={() => openPluginManager()}><Package size={17}/><span>官方插件</span><small>{page === 'plugins' ? (pluginVisit.view === 'offline' ? '离线' : '在线') : plugins.plugins.length || ''}</small></button>}
+        {window.devkitPlugins && <button className={page === 'plugins' ? 'nav-item active' : 'nav-item'} aria-current={page === 'plugins' ? 'page' : undefined} title="官方插件" onClick={() => openPluginManager()}><Package size={17}/><span>官方插件</span><small>{page === 'plugins' ? { catalog: '在线', offline: '离线', lan: '局域网' }[pluginVisit.view] : plugins.plugins.length || ''}</small></button>}
+        <PluginShareNavigation share={pluginShare} />
       </div>
       <CategoryNavigation dismissKey={`${collapsed}-${searchOpen}-${page}`} activeToolId={page === 'task' ? activeTask?.toolId : undefined} tasks={tasks} narrow={narrow} onChoose={openTool} favorites={favorites} onFavorite={toggleFavorite} page={page} onChooseWorkspace={navigate} sharedModules={sharedModules} pinnedShared={preferences.pinnedSharedModules} recentShared={recentShared} sharedNavView={preferences.sharedNavView} onSharedNavViewChange={sharedNavView => setPreferences(current => ({ ...current, sharedNavView }))} onTogglePinShared={togglePinShared} onEditSharedOrder={setSharedOrderSource} />
       <div className="sidebar-bottom"><button className={`nav-item ${page === 'settings' ? 'active' : ''}`} title="设置" onClick={() => navigate('settings')}><Settings2 size={17} /><span>偏好设置</span><small>v{packageInfo.version}</small></button><div className="local-badge"><ShieldCheck size={15} /><div><strong>离线运行 · 数据留在本机</strong><small>无需登录，无遥测</small></div></div></div>
@@ -452,7 +455,8 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
       </div>}</MotionPresence>
       <div className="workspace-stage">
         {window.devkitPlugins && <WorkspacePane data-motion-page className="workspace official-plugin-page" hidden={page !== 'plugins'} aria-label="官方插件">
-          <OfficialPluginManager active={page === 'plugins'} target={pluginVisit.target} view={pluginVisit.view} onView={view => setPluginVisit(current => ({ ...current, view }))} onBack={leavePlugins} />
+          <OfficialPluginManager active={page === 'plugins'} target={pluginVisit.target} view={pluginVisit.view} intent={pluginVisit.intent}
+            share={pluginShare} onView={view => setPluginVisit(current => ({ ...current, view, intent: undefined }))} onBack={leavePlugins} />
         </WorkspacePane>}
         <WorkspacePane id="panel-logs" data-motion-page hidden={page !== 'logs'} className="workspace"><LogCenter active={page === 'logs'} /></WorkspacePane>
         <WorkspacePane id="panel-http" data-motion-page hidden={page !== 'http'} className="workspace http-workspace"><HttpWorkbench active={page === 'http'} initial={httpInitial} onNotice={notice} onGenerate={config => openTool('http-code', true, config)} /></WorkspacePane>

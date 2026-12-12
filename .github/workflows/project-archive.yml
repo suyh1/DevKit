@@ -9,6 +9,7 @@ on:
       - 'server/config-archive.mjs'
       - 'server/config-restore*.mjs'
       - 'shared/plugin-recovery.mjs'
+      - 'shared/plugin-library-address.mjs'
       - 'src/ProjectArchive.tsx'
       - 'src/archive-path.ts'
       - 'official-plugins.json'
@@ -36,6 +37,6 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts --no-audit
       - run: npm run test:archive
-      - run: node --test server/lan-protocols.check.mjs server/plugin-delivery.check.mjs server/plugin-download.check.mjs server/offline-plugins.check.mjs
+      - run: node --test server/lan-protocols.check.mjs server/plugin-delivery.check.mjs server/plugin-download.check.mjs server/offline-plugins.check.mjs server/plugin-library-http.check.mjs server/desktop-plugin-cli.check.mjs
       - run: node --test server/config-restore.check.mjs server/config-plugin-cli.check.mjs server/plugin-recovery.check.mjs
       - run: node --test --test-name-pattern="shared host editing and SSH/SFTP" server/lan-workspaces.check.mjs

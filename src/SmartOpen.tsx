@@ -44,7 +44,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
   const [source, setSource] = useState<DetectedFile>();
   const [selectedFiles, setSelectedFiles] = useState<readonly File[]>();
   function openMatch(match: OverviewMatch) {
-    if (match.kind === 'plugin') openPluginManager(undefined, match.view);
+    if (match.kind === 'plugin') openPluginManager(undefined, match.view, match.intent);
     else if (match.kind === 'config') window.dispatchEvent(new Event('devkit:open-config-storage'));
     else onOpen(match, source, selectedFiles);
   }

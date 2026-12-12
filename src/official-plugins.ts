@@ -2,9 +2,15 @@ import { useSyncExternalStore } from 'react';
 
 export type PluginStatus = 'available' | 'enabled' | 'disabled' | 'incompatible';
 export type OfficialPlugin = { online?: boolean; sha256?: string; id: string; category?: string; categoryName?: string; icon?: string; capability?: string; tools?: string[]; platforms?: string[]; name: string; description: string; version: string; size: number; filename: string; status: PluginStatus; installedVersion?: string; installedSha256?: string; updateAvailable?: boolean };
-export type PluginView = 'catalog' | 'offline';
+export type PluginView = 'catalog' | 'offline' | 'lan';
+export type PluginIntent = { address?: string; share?: boolean };
 export type OfflinePackage = { filename: string; plugin?: OfficialPlugin & {sha256: string}; problem?: string };
 export type OfflineScan = { folder: string; packages: OfflinePackage[]; warning?: string };
+export type LanScan = { address: string; packages: OfflinePackage[]; warning?: string };
+export type PluginShareStatus = {
+  running: boolean; port: number; host: string; addresses: string[]; folder: string; count: number;
+  hosts: { address: string; name: string }[];
+};
 export type PluginDownloadProgress = { total: number; completed: number; name: string };
 export type PluginDownloadResult = {
   folder: string;
@@ -23,6 +29,11 @@ declare global {
       request(action: 'offline-choose'): Promise<string | null>;
       request(action: 'offline-scan'): Promise<OfflineScan>;
       request(action: 'offline-install', item: {id:string; sha256:string; filename:string}): Promise<string>;
+      request(action: 'share-status' | 'share-stop' | 'share-refresh'): Promise<PluginShareStatus>;
+      request(action: 'share-start', options: { host: string; port: number; folder: string }): Promise<PluginShareStatus>;
+      request(action: 'lan-scan', options: { address: string }): Promise<LanScan>;
+      request(action: 'lan-disconnect'): Promise<void>;
+      request(action: 'lan-install', item: { address: string; id: string; sha256: string }): Promise<string>;
       request(action: 'download-all'): Promise<PluginDownloadResult | null>;
       request(action: 'download-use'): Promise<string>;
       onDownloadProgress?(listener: (data: PluginDownloadProgress) => void): () => void;
@@ -77,10 +88,13 @@ export const pluginAssetUrl = (id: string, file: string) => new URL('/official-p
 export function rememberPluginView(view: PluginView) {
   try { localStorage.setItem('devkit:plugin-view', view); } catch { /* The folder is saved separately by the host. */ }
 }
-export function openPluginManager(id?: string, view?: PluginView) {
+export function openPluginManager(id?: string, view?: PluginView, intent?: PluginIntent) {
   if (!view) {
-    try { view = localStorage.getItem('devkit:plugin-view') === 'offline' ? 'offline' : 'catalog'; }
+    try {
+      const previous = localStorage.getItem('devkit:plugin-view');
+      view = previous === 'offline' || previous === 'lan' ? previous : 'catalog';
+    }
     catch { view = 'catalog'; }
   }
-  window.dispatchEvent(new CustomEvent('devkit:open-plugins', { detail: { id, view } }));
+  window.dispatchEvent(new CustomEvent('devkit:open-plugins', { detail: { id, view, intent } }));
 }

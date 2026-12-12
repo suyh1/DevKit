@@ -226,6 +226,13 @@ module.exports.verifyRestart = async function verifyRestart(window, installation
     await wait(() => run(window, `!!document.querySelector('${row} [data-plugin-source=offline]')`));
     await run(window, `document.querySelector('${row} [data-plugin-source=offline]').click()`);
     await wait(() => run(window, '!!document.querySelector(".official-plugin-page:not([hidden]) [data-offline=choose]")'));
+    await run(window, 'document.querySelector("button.config-storage-trigger").click()');
+    await wait(() => run(window, `!!document.querySelector('${panel} .config-plugin-toggle')`));
+    await run(window, `document.querySelector('${panel} .config-plugin-toggle').click()`);
+    await wait(() => run(window, `!!document.querySelector('${row} [data-plugin-source=lan]')`));
+    await run(window, `document.querySelector('${row} [data-plugin-source=lan]').click()`);
+    await wait(() => run(window, '!!document.querySelector(".official-plugin-page:not([hidden]) [data-lan=address]")'));
+    assert.equal(await run(window, '!!document.querySelector("[data-lan=connected]")'), false);
     console.log('DevKit reopened automatically, displayed the restoration result and kept the original config.');
     return true;
   }

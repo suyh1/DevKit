@@ -50,6 +50,7 @@ export default function ConfigPluginReview({ snapshot, onOpen }: {
               {onOpen && row.issue !== 'unknown' && <span className="config-plugin-actions">
                 <button type="button" className="text-button" data-plugin-source="catalog" aria-label={'查看在线库中的' + row.name} onClick={() => onOpen(row.id, 'catalog')}>查看在线库</button>
                 <button type="button" className="text-button" data-plugin-source="offline" aria-label={'查看离线库中的' + row.name} onClick={() => onOpen(row.id, 'offline')}>查看离线库</button>
+                <button type="button" className="text-button" data-plugin-source="lan" aria-label={'查看局域网库中的' + row.name} onClick={() => onOpen(row.id, 'lan')}>查看局域网库</button>
               </span>}
             </span>)}
           </span>

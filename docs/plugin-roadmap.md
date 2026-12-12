@@ -158,3 +158,8 @@ P1 优先考虑可独立分发的资源和工具，P2 需要共享服务契约�
 - 恢复前可展开版本、兼容性与启停差异。缺失或未知插件不阻止数据恢复，备份中的标记不会改变目标主机插件状态。已在目标主机启用的服务和定时任务可能按新配置运行。恢复后可从“配置文件”查看尚未补齐的插件并进入在线库或离线库。独立服务在原恢复命令后加 `--preview` 可先核对差异。
 - 验证使用 `npm run test:projects`、`npm run test:http`、`npm test`，并设置 `DEVKIT_TEST_PLUGINS=1` 验证文档历史、待办、Mock 和任务计划的实际 ZIP 往返，以及旧备份、无效清单、嵌套路径和中断重试。Windows 上运行 `node scripts/smoke-desktop.mjs --messages-only` 和 `--config-restart-only`，检查桌面及窄屏、首末项、草稿保护、自动重启和恢复后按插件定位两种来源。
 - 用实际打包的独立服务 ZIP（5,393,865 字节）分别在有插件和无插件的环境中下载授权配置备份，在无插件目录预览并恢复，确认没有写入插件安装目录。
+
+### 局域网离线插件库
+
+- [x] 主程序支持[通过局域网共享插件库](workspace-sharing.md#通过局域网共享插件库)。存放离线库的主机按需开放只读 HTTP 端口。接收端按类别查看、筛选和安装，独立验证签名、平台与包摘要。共享和安装不改变插件打包格式与发布流程。配置恢复后的差异清单也可转到局域网安装。
+- 使用 `node --test server/offline-plugins.check.mjs server/plugin-library-http.check.mjs server/desktop-plugin-cli.check.mjs` 检查双目录、跨平台包、断线及异常库。使用 `node scripts/smoke-desktop.mjs --offline-plugins-only` 检查宽窄屏共享、连接、按需安装与停止。测试只绑定本机回环地址。

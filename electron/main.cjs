@@ -33,7 +33,7 @@ let window;
 let saving = false;
 let configRestorePreview, finishingConfigRestore, restartForConfigRestore = false;
 let sharingStartupError = '';
-let projectStore, projectHost, gatewayDeployment, projectError = '', closing = false, shutdownComplete = false;
+let projectStore, projectHost, pluginLibrary, gatewayDeployment, projectError = '', closing = false, shutdownComplete = false;
 let nginxManager, nginxError = '';
 let jarManager, jarError = '';
 let lan, lanError = '';
@@ -371,6 +371,7 @@ app.whenReady().then(async () => {
   const { assetHeaders } = await import('./shared/web-assets.mjs');
   const { configureOfficialPlugins } = await import('./server/official-plugins.mjs');
   const plugins = configureOfficialPlugins(path.join(app.getPath('userData'), 'official-plugins'), app.isPackaged ? { devPackages: undefined } : {});
+  pluginLibrary = plugins.library;
   const registerCommand = () => require('./macos-cli-registration.cjs').registerMacCli({
     resources: process.resourcesPath, home: app.getPath('home'), env: { ...process.env, PATH: launchPath },
     shell: process.env.SHELL || '/bin/zsh',
@@ -662,6 +663,13 @@ app.whenReady().then(async () => {
         if (!latestLibrary || downloading) throw new Error('请先完成插件下载。');
         return { data: await plugins.setOfflineFolder(latestLibrary) };
       }
+      if (action === 'share-status') return { data: pluginLibrary.status() };
+      if (action === 'share-start') return { data: await pluginLibrary.start(id) };
+      if (action === 'share-refresh') return { data: await pluginLibrary.refresh() };
+      if (action === 'share-stop') return { data: await pluginLibrary.stop() };
+      if (action === 'lan-scan') return { data: await pluginLibrary.scan(id?.address) };
+      if (action === 'lan-disconnect') return { data: pluginLibrary.disconnect() };
+      if (action === 'lan-install') return { data: await pluginLibrary.install(id) };
       if (action === 'offline-folder') return { data: await plugins.offlineFolder() };
       if (action === 'offline-choose') {
         const pick = await dialog.showOpenDialog(window, {
@@ -1022,6 +1030,8 @@ app.on('before-quit', event => {
     try {
       await clearConfigRestorePreview().catch(error => console.error('清理配置预览失败', error.message));
       await finishingConfigRestore?.catch(error => console.error('安排配置恢复失败', error.message));
+      pluginLibrary?.disconnect();
+      await pluginLibrary?.stop();
       await projectHost?.stop();
       await gatewayDeployment?.then(service => service.settled());
     } catch (error) {

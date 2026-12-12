@@ -8,7 +8,8 @@ import { sessionSeed } from './lan-protocols';
 import { parseWorkspaceLink } from './workspace-link-format';
 import { findTaskAction, normalizeActionQuery } from './task-discovery';
 import { frontendLanguage, requestedText } from './task-language';
-import type { PluginView } from './official-plugins';
+import type { PluginIntent, PluginView } from './official-plugins';
+import { normalizePluginLibraryAddress } from '../shared/plugin-library-address.mjs';
 import { findCatalogCorrection } from './discovery';
 import { parseHttpConfig, type HttpDraft } from './http-model';
 import { byAnalysis } from './analysis/catalog';
@@ -21,7 +22,7 @@ export type Suggestion = { taskAction?: true } & (
 export const DETECTION_LIMIT = 200_000;
 
 // Desktop actions stay outside the tool and shared-workspace registries.
-export type PluginSuggestion = { kind: 'plugin'; id: 'official-plugins'; view: PluginView; name: string; reason: string };
+export type PluginSuggestion = { kind: 'plugin'; id: 'official-plugins'; view: PluginView; intent?: PluginIntent; name: string; reason: string };
 export type ConfigSuggestion = { kind:'config'; id:'config-storage'; name:string; reason:string };
 export function configSuggestion(input: string): ConfigSuggestion | undefined {
   if (input.length > 160 || /[\r\n]/.test(input)) return;
@@ -32,6 +33,27 @@ export function configSuggestion(input: string): ConfigSuggestion | undefined {
 export const offlinePlugins: PluginSuggestion = {
   kind: 'plugin', id: 'official-plugins', view: 'offline', name: '离线安装插件', reason: '选择插件包所在的文件夹，核对后安装',
 };
+const pluginRequest = /^(?:我想要?|我要|请?帮我|请|怎么|如何)\s*/;
+
+function lanPluginSuggestion(text: string, query: string): PluginSuggestion | undefined {
+  // Read the original address before text normalization can remove whitespace or URL punctuation.
+  const action = text.replace(pluginRequest, '');
+  const source = /^(?:从|通过|使用|用)\s*(?:(?:局域网|内网)?插件库\s*)?(\S+?)\s*(?:安装|下载)(?:官方)?插件(?:包)?$/.exec(action)
+    ?? /^(?:连接到?|访问|打开|使用)?\s*(?:局域网|内网|LAN|HTTP|共享)?\s*(?:官方)?插件库(?:地址)?\s*[:：]?\s*(\S+)$/i.exec(action);
+  const address = normalizePluginLibraryAddress(source?.[1]);
+  const connect = /^(?:打开|连接到?|访问|使用|切换到)?(?:局域网|内网|lan|http)(?:官方)?插件库$|^(?:连接到?|访问|使用)共享插件库$/.test(query);
+  const install = /^(?:从|通过|在)?(?:局域网|内网|lan)(?:插件库)?安装(?:官方)?插件$|^(?:官方)?插件局域网安装$/.test(query);
+  if (address || connect || install) {
+    return {
+      kind: 'plugin', id: 'official-plugins', view: 'lan', name: '局域网安装插件',
+      reason: address ? '带入插件库地址，确认后连接' : '填写插件库地址，确认后连接',
+      ...(address && { intent: { address } }),
+    };
+  }
+  if (/^(?:在?(?:局域网|内网))?(?:开启|开始|停止)?共享(?:本机)?(?:离线)?插件库$/.test(query)
+    || /^(?:开启|开始|停止)?(?:局域网|离线)?插件库共享$|^(?:把|将)?(?:离线)?插件库共享到(?:局域网|内网)$/.test(query))
+    return { ...offlinePlugins, intent: { share: true }, name: '共享离线插件库', reason: '在离线安装页查看共享设置' };
+}
 
 export function pluginSuggestion(input: string): PluginSuggestion | undefined {
   if (input.length > 2048 || /[\r\n]/.test(input)) return;
@@ -42,7 +64,9 @@ export function pluginSuggestion(input: string): PluginSuggestion | undefined {
     return;
   }
   if (text.length > 160) return;
-  const query = requestedText(normalizeActionQuery(text)).replace(/\s+/g, '').replace(/^(?:我想要?|我要|请?帮我|请|怎么|如何)/, '');
+  const query = requestedText(normalizeActionQuery(text)).replace(/\s+/g, '').replace(pluginRequest, '');
+  const lan = lanPluginSuggestion(text, query);
+  if (lan) return lan;
   if (/^(?:一键|批量)?(?:下载(?:全部|所有)(?:官方)?插件(?:包)?|(?:下载|导出)(?:官方)?离线插件库)$/.test(query))
     return { kind: 'plugin', id: 'official-plugins', view: 'catalog', name: '下载离线插件库', reason: '进入官方插件在线库，选择保存位置后下载全部插件' };
   if (/^(?:离线安装(?:官方)?插件|(?:官方)?插件离线安装|从(?:本地)?文件夹安装插件|(?:设置|选择|指定|更换)?(?:离线)?插件(?:文件夹|目录)|(?:打开|查看|切换到|选择)?离线插件库)$/.test(query)) return offlinePlugins;

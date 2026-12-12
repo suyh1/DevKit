@@ -15,7 +15,10 @@
 }
 .official-plugin-filters input { flex: 1; min-width: 145px; }
 .official-plugin-filters select { width: 11rem; max-width: 100%; }
-.official-plugin-list { flex: 1; min-height: 140px; overflow: auto; overscroll-behavior: contain; padding: 3px; scrollbar-gutter: stable; }
+.official-plugin-controls { overflow: auto; overscroll-behavior: contain; }
+.official-plugin-controls:has(> *) { min-height: 54px; }
+.official-plugin-controls:has(.plugin-share-setup) { min-height: 132px; }
+.official-plugin-list { flex: 1; min-height: 156px; overflow: auto; overscroll-behavior: contain; padding: 3px; scrollbar-gutter: stable; }
 .official-plugin-list .plugin-grid { grid-template-columns: minmax(0,1fr); gap: 24px; margin: 0; }
 .official-plugin-group { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,315px),1fr)); gap: 12px; min-width: 0; }
 .plugin-category-title {
@@ -104,8 +107,54 @@
 .offline-problems ul { overflow: auto; max-height: clamp(110px, 22vh, 210px); margin: 6px 0 0; padding: 0; list-style: none; overscroll-behavior: contain; }
 .offline-problems li { padding: 7px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .official-plugin-list [role=alert] { overflow-wrap: anywhere; color: var(--danger, var(--text)); }
+.nav-item.plugin-share-nav { color: var(--accent); background: var(--tint); }
+.plugin-share-banner, .plugin-lan-source {
+  flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px;
+  margin-bottom: 10px; padding: 9px 13px; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 10px;
+}
+.plugin-share-banner, .plugin-lan-source, .plugin-share-setup, .plugin-share-hint {
+  font-size: 13px; line-height: 1.55; overflow-wrap: anywhere;
+}
+.plugin-share-banner {
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 18%, var(--line));
+}
+.plugin-share-location {
+  min-width: 0; flex: 1 1 360px; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 9px;
+}
+.plugin-share-state { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.plugin-share-state > :is(svg, strong), .plugin-lan-source > svg { color: var(--accent); }
+.plugin-share-state small { color: var(--muted); font-size: 12px; }
+.plugin-share-banner code, .plugin-lan-source code { user-select: all; overflow-wrap: anywhere; }
+.plugin-share-banner details { color: var(--muted); min-width: 0; }
+.plugin-share-banner details[open] { flex-basis: 100%; max-height: 16vh; overflow: auto; }
+.plugin-share-banner summary { cursor: pointer; }
+.plugin-share-banner p, .plugin-share-setup p, .plugin-share-hint, .plugin-lan-source p {
+  margin: 0; flex-basis: 100%; color: var(--muted);
+}
+.plugin-share-banner [role=alert], .plugin-share-setup [role=alert], .plugin-lan-source [role=alert] {
+  color: var(--danger, var(--text)); max-height: 13vh; overflow: auto;
+}
+.plugin-lan-source > :is(input,code) { flex: 1 1 160px; min-width: 0; }
+.plugin-lan-source .official-plugin-actions, .plugin-share-setup .official-plugin-actions { margin-left: auto; }
+.plugin-lan-source input, .plugin-share-setup :is(input, select) {
+  min-width: 0; min-height: 34px; font: inherit; color: var(--text); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px;
+}
+.plugin-share-setup {
+  display: flex; align-items: end; flex-wrap: wrap; gap: 8px 12px; min-width: 0;
+  flex-basis: 100%; padding-top: 9px; border-top: 1px solid var(--line);
+}
+.plugin-share-setup label { display: grid; gap: 4px; min-width: 0; }
+.plugin-share-setup label:first-of-type { flex: 1; }
+.plugin-share-setup select[data-share=host] { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; max-width: 100%; }
+.plugin-share-setup select option { white-space: normal; }
+.plugin-share-setup [data-share=port] { width: 7em; }
 @container (max-width: 620px) {
   .official-plugin-toolbar { margin-bottom: 9px; }
+  .official-plugin-toolbar .segmented-control { max-width: 100%; }
+  .official-plugin-toolbar .segmented-control > button { padding-inline: 6px; }
   .official-plugin-toolbar .official-plugin-actions { width:100%; justify-content: flex-end; }
   .plugin-download-box { flex-wrap: wrap; padding: 8px 10px; margin-bottom: 9px; font-size: 12px; gap: 7px; }
   .plugin-download-summary { flex-basis: 100%; max-height: 18vh; }
@@ -115,6 +164,39 @@
   .offline-source { padding: 8px; }
   .offline-source details { flex: 1 0 calc(100% - 30px); }
   .offline-source .official-plugin-actions { margin-left: auto; }
+  .offline-source .official-plugin-actions, .plugin-share-banner .official-plugin-actions { gap: 4px; }
+  .offline-source :is(.text-button, .secondary-button), .plugin-share-banner button, .plugin-lan-source button { padding-inline: 6px; font-size: 12px; }
+  .plugin-share-banner, .plugin-lan-source, .plugin-share-setup { gap: 6px 8px; font-size: 12px; }
+  .plugin-share-banner, .plugin-lan-source { padding: 7px 9px; margin-bottom: 8px; }
+  .plugin-share-banner details { margin-left: auto; }
+  .plugin-share-location { flex-basis: 100%; }
+  .plugin-share-state { flex-basis: 100%; }
+  .plugin-share-state small { margin-left: auto; font-size: 11px; }
+  .plugin-share-location button { margin-left: auto; }
+  .plugin-share-location code { font-size: 11px; }
+  .plugin-lan-source > code { flex-basis: 100%; }
+  .plugin-lan-source:has(> code) > svg { display: none; }
+  .plugin-lan-source:has(> code) > .official-plugin-actions { margin-inline: 0; }
+  .plugin-share-setup label:first-of-type { flex-basis: calc(100% - 8em); }
   .offline-selection, .offline-selection label { font-size: 12px; gap: 5px; }
   .offline-selection .run-button { font-size: 12px; padding-inline: 8px; }
+}
+@media (max-height: 700px) {
+  .workspace.official-plugin-page { padding-block: 8px; }
+  @container (max-width: 620px) {
+    .official-plugin-controls > :last-child { margin-bottom: 3px; }
+    .official-plugin-controls:has(.plugin-share-banner) { min-height: 104px; }
+    .official-plugin-toolbar { margin-bottom: 5px; }
+    .official-plugin-page :is(.secondary-button, .text-button, .run-button) { min-height: 28px; padding-block: 4px; }
+    .plugin-share-banner, .plugin-lan-source, .offline-source { padding: 5px 7px; margin-bottom: 5px; gap: 4px; }
+    .plugin-lan-source > code { flex: 1; font-size: 11px; }
+    .plugin-lan-source button svg { display: none; }
+    .plugin-share-setup { gap: 4px 8px; padding-top: 4px; }
+    .plugin-share-setup label { gap: 1px; }
+    .official-plugin-filters { gap: 4px; padding-bottom: 6px; }
+    .official-plugin-filters :is(input, select) { min-height: 30px; padding-block: 4px; }
+    .official-plugin-filters .segmented-control > button { min-height: 26px; padding-block: 4px; }
+    .offline-selection { margin-bottom: 5px; }
+    .official-plugin-page footer { padding-top: 3px; }
+  }
 }

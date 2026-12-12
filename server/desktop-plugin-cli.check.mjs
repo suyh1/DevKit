@@ -1,8 +1,10 @@
 import { signedCatalog, publicKey } from '../scripts/plugin-fixture.mjs';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
@@ -11,18 +13,21 @@ import { createOfficialPluginStore } from './official-plugins.mjs';
 
 const execute = promisify(execFile);
 
-test('a separate desktop CLI and live workbench share the user profile and verified packages', async t => {
+async function fixture(t) {
   // Keep the fixture under the project so Node resolves the same zip reader as the desktop host.
   const root = await mkdtemp(path.resolve('.devkit cli-'));
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
   const bin = path.join(root, 'server');
   await mkdir(bin);
-  for (const name of ['desktop-plugin-cli', 'plugin-commands', 'official-plugins', 'offline-plugins', 'plugin-download', 'atomic-file', 'project-lock'])
+  for (const name of ['desktop-plugin-cli', 'plugin-commands', 'official-plugins', 'offline-plugins', 'plugin-download',
+    'plugin-library-http', 'http-listener', 'atomic-file', 'project-lock'])
     await cp(new URL('./' + name + '.mjs', import.meta.url), path.join(bin, name + '.mjs'));
+  await cp(new URL('../shared/plugin-library-address.mjs', import.meta.url), path.join(root, 'shared', 'plugin-library-address.mjs'));
   const module = await readFile(new URL('./plugin-catalog.mjs', import.meta.url), 'utf8');
   await writeFile(path.join(bin, 'plugin-catalog.mjs'), module.replace(/-----BEGIN PUBLIC KEY-----[^]+?-----END PUBLIC KEY-----/, publicKey.trim()));
   const env = { ...process.env, HOME: root, XDG_CONFIG_HOME: root, APPDATA: root };
   delete env.DEVKIT_PREVIEW_PROFILE;
+  delete env.DEVKIT_DEV_PLUGIN_DIR;
   const appData = process.platform === 'darwin' ? path.join(root, 'Library', 'Application Support') : root;
   const directory = path.join(appData, 'DevKit', 'official-plugins');
   const zip = new JSZip();
@@ -36,7 +41,15 @@ test('a separate desktop CLI and live workbench share the user profile and verif
   await writeFile(catalogFile, signedCatalog({ id: 'mermaid', name: '绘图', version: '1.0.0', filename, sha256, size: bytes.length, url }));
   const offline = '本地 插件.devkit-plugin';
   await writeFile(path.join(root, offline), bytes);
-  const run = (...args) => execute(process.execPath, [path.join(bin, 'desktop-plugin-cli.mjs'), 'plugin', ...args], { env, cwd: root, windowsHide: true });
+  const cli = path.join(bin, 'desktop-plugin-cli.mjs');
+  const command = profile => (...args) => execute(process.execPath, [cli, 'plugin', ...args], {
+    env: profile ? { ...env, DEVKIT_PREVIEW_PROFILE: profile } : env, cwd: root, windowsHide: true, timeout: 15_000,
+  });
+  return { root, env, cli, command, run: command(), directory, catalogFile, filename, sha256, offline };
+}
+
+test('a separate desktop CLI and live workbench share the user profile and verified packages', async t => {
+  const { root, run, directory, catalogFile, offline } = await fixture(t);
   const host = createOfficialPluginStore({ publicKey, directory, catalogFile });
   assert.match((await run('--help')).stdout, /devkit plugin install/);
   await assert.rejects(run('install'), { code: 1 });
@@ -74,4 +87,50 @@ test('a separate desktop CLI and live workbench share the user profile and verif
   await run('uninstall', 'mermaid');
   await run('install', offline);
   assert.equal(host.has('mermaid'), true);
+});
+
+test('the sharing CLI serves a separate client profile over loopback and stops with the process', async t => {
+  const { root, env, cli, command, run, directory, catalogFile, filename, sha256, offline } = await fixture(t);
+  const receiver = path.join(root, 'receiver'), client = command(receiver);
+  const source = createOfficialPluginStore({ publicKey, directory, catalogFile });
+  const target = createOfficialPluginStore({ publicKey, directory: path.join(receiver, 'official-plugins'), catalogFile });
+  const probe = http.createServer();
+  probe.listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const { port } = probe.address();
+  await new Promise(resolve => probe.close(resolve));
+  const address = 'http://127.0.0.1:' + port;
+  await run('folder', '.');
+  const child = spawn(process.execPath, [cli, 'plugin', 'share', '127.0.0.1', String(port)], {
+    env, cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const closed = once(child, 'close');
+  let output = '', errors = '';
+  child.stdout.setEncoding('utf8').on('data', chunk => { output += chunk; });
+  child.stderr.setEncoding('utf8').on('data', chunk => { errors += chunk; });
+  try {
+    await t.waitFor(() => assert.ok(output.includes(address), errors || output), { timeout: 10_000 });
+    const json = (await client('lan', 'localhost:' + port, '--json')).stdout;
+    const scan = JSON.parse(json);
+    assert.equal(scan.address, address);
+    assert.equal(scan.packages.length, 1);
+    assert.equal(scan.packages[0].filename, filename);
+    assert.equal(scan.packages[0].plugin.sha256, sha256);
+    assert.ok(!json.includes(offline) && !json.includes(path.basename(root)));
+    assert.match((await client('lan', address)).stdout, /mermaid/);
+    await assert.rejects(client('install', 'other', '--lan', address), { code: 1 });
+    const result = await client('install', 'mermaid', '--lan', address);
+    assert.match(result.stdout, /mermaid.*1\.0\.0/);
+    assert.ok(result.stdout.includes(address));
+    assert.equal(await readFile(target.file('mermaid', 'mermaid.min.js'), 'utf8'), '/* verified module */');
+    assert.equal(await target.offlineFolder(), '');
+    assert.equal(source.has('mermaid'), false);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+    const force = setTimeout(() => child.kill('SIGKILL'), 5000);
+    try { await closed; } finally { clearTimeout(force); }
+  }
+  if (process.platform !== 'win32') assert.equal(child.exitCode, 0, errors || output);
+  await assert.rejects(client('lan', address, '--json'), /无法连接/);
+  assert.equal(target.has('mermaid'), true);
 });

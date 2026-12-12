@@ -2,19 +2,22 @@ import { useEffect, useRef, useState } from 'react';
 import { Download, Package, Upload, ArrowLeft, RefreshCw, ListChecks, Network, Server, Search, Sheet, Table2, Database, PenTool, Images, Type, MapPin, Code2, BookOpen, Archive, Braces } from 'lucide-react';
 import { useConfirmation } from './Confirmation';
 import { refreshOfficialPlugins, rememberPluginView, useOfficialPlugins } from './official-plugins';
-import type { DesktopCommandStatus, OfficialPlugin, PluginView } from './official-plugins';
+import type { DesktopCommandStatus, OfficialPlugin, PluginIntent, PluginView } from './official-plugins';
 import { OverflowName } from './FileMeta';
 import { useCardLight } from './tool-card-motion';
 import Skeleton from './Skeleton';
 import { OfflineFolder, OfflineNotices, PluginDownloads, useOfflineLibrary } from './OfflinePluginLibrary';
+import { LanNotices, LanSource, useLanLibrary } from './LanPluginLibrary';
+import { PluginShareBanner, PluginShareSetup, type PluginShare } from './PluginSharing';
 import SegmentedControl from './SegmentedControl';
 import './official-plugins.css';
 
 const icons = new Map([['checklist', ListChecks], ['diagram', Network], ['server', Server], ['search', Search],
   ['sheet', Sheet], ['table', Table2], ['database', Database], ['vector', PenTool], ['image', Images], ['type', Type], ['map', MapPin], ['code', Code2], ['book', BookOpen], ['archive', Archive], ['mock', Braces]]);
 
-export default function OfficialPluginManager({ active, target, view, onView, onBack }: {
+export default function OfficialPluginManager({ active, target, view, intent, share, onView, onBack }: {
   active: boolean; target: string; view: PluginView; onView: (view: PluginView) => void; onBack: (message?: string) => void;
+  intent?: PluginIntent; share: PluginShare;
 }) {
   const [checking, setChecking] = useState(false);
   const [onlineError, setOnlineError] = useState('');
@@ -22,10 +25,15 @@ export default function OfficialPluginManager({ active, target, view, onView, on
   const visit = useRef(0);
   useCardLight(grid, active, '[data-plugin-id]');
   const { plugins: registered, ready, error } = useOfficialPlugins();
-  const offline = view === 'offline';
+  const offline = view === 'offline', lan = view === 'lan', fromLibrary = view !== 'catalog';
   const library = useOfflineLibrary(active && offline, registered);
-  const plugins = offline ? library.plugins : registered.filter(p => p.online);
-  const loading = !ready || (offline ? library.loading : checking && !plugins.length);
+  const network = useLanLibrary(active && lan, registered, intent);
+  const source = lan ? network : library;
+  const plugins = fromLibrary ? source.plugins : registered.filter(p => p.online);
+  const loading = !ready || (fromLibrary ? source.loading : checking && !plugins.length);
+  const loadingLabel = lan ? '正在校验共享插件库' : offline ? '正在校验离线插件包' : '正在读取在线库';
+  const missing = target && !plugins.some(p => p.id === target) ? registered.find(p => p.id === target)?.name || target : undefined;
+  const sharing = !!share.status?.running || share.busy === 'share-start';
   const [picked, setPicked] = useState(new Set<string>());
   const [failures, setFailures] = useState(new Map<string, string>());
   const confirm = useConfirmation();
@@ -48,7 +56,7 @@ export default function OfficialPluginManager({ active, target, view, onView, on
   const candidates = visible.filter(eligible);
   const chosen = candidates.filter(p => picked.has(p.id));
   const all = !!candidates.length && chosen.length === candidates.length;
-  useEffect(() => { setPicked(new Set()); }, [query, filter, category, view, active]);
+  useEffect(() => { setPicked(new Set()); }, [query, filter, category, view, active, target, intent]);
   function resetFilters() { setQuery(''); setCategory(''); setFilter('all'); }
   const [selected, setSelected] = useState(''), [busy, setBusy] = useState(''), [message, setMessage] = useState('');
   const [command, setCommand] = useState<DesktopCommandStatus>(), [registering, setRegistering] = useState(false);
@@ -77,11 +85,14 @@ export default function OfficialPluginManager({ active, target, view, onView, on
   useEffect(() => {
     visit.current++;
     if (!active) return;
-    if (!offline) void checkUpdates(true);
+    if (!fromLibrary) void checkUpdates(true);
     void refreshOfficialPlugins();
     void checkCommand();
     setMessage('');
     setFailures(new Map());
+    if (lan && !network.address) {
+      grid.current?.closest('.official-plugin-page')?.querySelector<HTMLInputElement>('[data-lan="address"]')?.focus({ preventScroll: true });
+    }
     if (target) {
       resetFilters();
       setSelected(target);
@@ -90,8 +101,8 @@ export default function OfficialPluginManager({ active, target, view, onView, on
       return () => cancelAnimationFrame(frame);
     }
     pendingFocus.current = '';
-    if (!offline) grid.current?.closest('.official-plugin-page')?.querySelector<HTMLInputElement>('input[type=search]')?.focus({ preventScroll:true });
-  }, [active, target, view]);
+    if (!fromLibrary) grid.current?.closest('.official-plugin-page')?.querySelector<HTMLInputElement>('input[type=search]')?.focus({ preventScroll:true });
+  }, [active, target, view, intent]);
   function switchSource(next: PluginView) {
     if (next === view) return;
     setMessage('');
@@ -101,6 +112,7 @@ export default function OfficialPluginManager({ active, target, view, onView, on
     pendingFocus.current = target;
   }
   async function loadFolder(action: 'scan' | 'choose' | 'clear') {
+    if (sharing && action !== 'scan') return;
     setMessage('');
     if (!await library.load(action)) return;
     setFailures(new Map());
@@ -113,7 +125,32 @@ export default function OfficialPluginManager({ active, target, view, onView, on
       setMessage('已忘记文件夹，原文件和已安装的插件均已保留。');
     }
   }
+  async function connectLan() {
+    if (busy || network.loading) return;
+    const started = visit.current;
+    setPicked(new Set());
+    setFailures(new Map());
+    setMessage('');
+    if (!network.address) {
+      resetFilters();
+      pendingFocus.current = target;
+      setSelected(target);
+    }
+    if (await network.connect() && started === visit.current) {
+      rememberPluginView('lan');
+      void refreshOfficialPlugins();
+    }
+  }
+  function disconnectLan() {
+    network.disconnect();
+    setPicked(new Set());
+    setFailures(new Map());
+    setMessage('');
+    pendingFocus.current = target;
+    requestAnimationFrame(() => grid.current?.closest('.official-plugin-page:not([hidden])')?.querySelector<HTMLInputElement>('[data-lan="address"]')?.focus());
+  }
   async function useDownload() {
+    if (sharing) return;
     const started = visit.current;
     setBusy('download-use');
     try {
@@ -145,11 +182,12 @@ export default function OfficialPluginManager({ active, target, view, onView, on
   function confirmSchedule() {
     return confirm({ title: '启用定时任务？', detail: '本机已保存或从备份恢复的计划会从下次计划时间开始执行。请先确认配置来源可信，错过的任务不会补跑。', confirm: '继续并启用', cancel: '取消' });
   }
-  async function installLocal(rows: OfficialPlugin[]) {
+  async function installFromLibrary(rows: OfficialPlugin[]) {
     const bridge = window.devkitPlugins;
-    if (!bridge || !rows.length || busy || loading) return;
-    if (rows.some(row => row.id === 'cron-jobs' && row.status === 'available') && !await confirmSchedule()) return;
+    if (!bridge || !rows.length || busy || loading || (lan && !network.address)) return;
     const started = visit.current;
+    if (rows.some(row => row.id === 'cron-jobs' && row.status === 'available') && !await confirmSchedule()) return;
+    if (started !== visit.current) return;
     const failed = new Map(failures);
     let errors = 0;
     try {
@@ -159,13 +197,15 @@ export default function OfficialPluginManager({ active, target, view, onView, on
         try {
           if (!p.sha256) throw new Error('缺少校验信息，请重新扫描。');
           if (!canReplace(p.id)) throw new Error('请先在待办清单中保存或放弃当前编辑。');
-          await bridge.request('offline-install', { id: p.id, sha256: p.sha256, filename: p.filename });
+          if (lan) await bridge.request('lan-install', { id: p.id, sha256: p.sha256, address: network.address });
+          else await bridge.request('offline-install', { id: p.id, sha256: p.sha256, filename: p.filename });
           failed.delete(p.id);
-          setPicked(previous => { const next = new Set(previous); next.delete(p.id); return next; });
+          if (started === visit.current) setPicked(previous => { const next = new Set(previous); next.delete(p.id); return next; });
         } catch (failure) {
           failed.set(p.id, (failure as Error).message);
           errors++;
         }
+        if (started !== visit.current) break;
         setFailures(new Map(failed));
       }
       await refreshOfficialPlugins();
@@ -180,13 +220,14 @@ export default function OfficialPluginManager({ active, target, view, onView, on
       setMessage(errors ? '成功 ' + (rows.length - errors) + ' 项，失败 ' + errors + ' 项。请查看插件提示后重试。'
         : rows.length === 1 ? rows[0].name + ' 已安装 v' + rows[0].version + (rows[0].status === 'disabled' ? '，仍为停用状态。' : '。')
         : '已完成 ' + rows.length + ' 项安装或更新。');
-    } catch (failure) { setMessage((failure as Error).message); }
+    } catch (failure) { if (started === visit.current) setMessage((failure as Error).message); }
     finally { setBusy(''); }
   }
   async function run(action: 'update' | 'install' | 'enable' | 'disable' | 'uninstall' | 'import', plugin?: OfficialPlugin) {
     const bridge = window.devkitPlugins;
     if (!bridge || busy) return;
-    if (offline && plugin && (action === 'install' || action === 'update')) return installLocal([plugin]);
+    if (fromLibrary && plugin && (action === 'install' || action === 'update')) return installFromLibrary([plugin]);
+    const started = visit.current;
     if (plugin?.id === 'cron-jobs' && (action === 'enable' || action === 'install') && !await confirmSchedule()) return;
     if (plugin && (action === 'uninstall' || action === 'disable' || action === 'update')) {
       if (!canReplace(plugin.id)) {
@@ -197,13 +238,14 @@ export default function OfficialPluginManager({ active, target, view, onView, on
       })) return;
       if (action === 'uninstall' && !await confirm({ title: '卸载' + plugin.name + '？', detail: (plugin.id === 'cron-jobs' ? '卸载后将暂停调度，重新启用后不会补跑错过的任务。' : '') + '将移除本机的插件文件。已保存的工作数据会保留，可重新安装后继续使用。', confirm: '卸载插件', cancel: '取消' })) return;
     }
-    const started = visit.current;
+    if (started !== visit.current) return;
     setBusy(plugin?.id || 'import'); setMessage('');
     try {
       const changed = await bridge.request(action, plugin?.id);
       await refreshOfficialPlugins();
-      if (changed) {
+      if (changed && started === visit.current) {
         const item = (await bridge.request('list')).find(item => item.id === changed);
+        if (started !== visit.current) return;
         const name = item?.name || changed;
         if (changed === target && !['disable', 'uninstall'].includes(action)
             && item?.status === 'enabled'
@@ -215,7 +257,7 @@ export default function OfficialPluginManager({ active, target, view, onView, on
         setSelected(changed);
         setMessage(name + (action === 'update' ? '已更新。' : action === 'import' ? '已导入。' : action === 'disable' ? '已停用。' : action === 'uninstall' ? '已卸载。' : '已启用，可以使用。'));
       }
-    } catch (failure) { setMessage((failure as Error).message); }
+    } catch (failure) { if (started === visit.current) setMessage((failure as Error).message); }
     finally { setBusy(''); }
   }
   return <>
@@ -223,16 +265,22 @@ export default function OfficialPluginManager({ active, target, view, onView, on
       <button className="icon-button" aria-label="返回上一页" title="返回上一页" onClick={() => onBack()}><ArrowLeft size={18}/></button>
       <h1>官方插件</h1>
       <SegmentedControl<PluginView> label="插件来源" value={view} disabled={!!busy} onChange={switchSource}
-        options={[{ value:'catalog', label:'在线安装' }, { value:'offline', label:'离线安装' }]} />
+        options={[{ value:'catalog', label:'在线安装' }, { value:'offline', label:'离线安装' }, { value:'lan', label:'局域网安装' }]} />
       <div className="official-plugin-actions">
-        {offline ? library.folder && <button className="secondary-button" data-offline="scan" disabled={!!busy || loading} onClick={() => void loadFolder('scan')}><RefreshCw size={15}/>重新扫描</button>
-          : <button className="secondary-button" disabled={!!busy || checking} onClick={() => void checkUpdates()}><RefreshCw size={15}/>{checking ? '正在刷新' : '检查更新'}</button>}
+        {offline && library.folder && <button className="secondary-button" data-offline="scan" disabled={!!busy || loading} onClick={() => void loadFolder('scan')}><RefreshCw size={15}/>重新扫描</button>}
+        {!fromLibrary && <button className="secondary-button" disabled={!!busy || checking} onClick={() => void checkUpdates()}><RefreshCw size={15}/>{checking ? '正在刷新' : '检查更新'}</button>}
         <button className="secondary-button" title="导入 .devkit-plugin 文件" disabled={!!busy} onClick={() => void run('import')}><Upload size={15}/>离线导入</button>
       </div>
     </header>
-    <PluginDownloads offline={offline} locked={!!busy || (offline && loading)} onUse={useDownload} />
-    {offline && <OfflineFolder folder={library.folder} locked={!!busy || loading} onChange={action => void loadFolder(action)} />}
-    {(!offline || !!plugins.length) && <div className="official-plugin-filters">
+    <div className="official-plugin-controls" role="region" aria-label="插件库与共享设置">
+      {share.status?.running && <PluginShareBanner share={share} />}
+      <PluginDownloads offline={fromLibrary} locked={!!busy || (fromLibrary && loading)} sharing={sharing} onUse={useDownload} />
+      {offline && <OfflineFolder folder={library.folder} locked={!!busy || loading || sharing} onChange={action => void loadFolder(action)}>
+        {active && !share.status?.running && <PluginShareSetup key={library.folder} share={share} folder={library.folder} locked={!!busy || loading} intent={intent} />}
+      </OfflineFolder>}
+      {lan && <LanSource library={network} locked={!!busy} onConnect={() => void connectLan()} onDisconnect={disconnectLan} />}
+    </div>
+    {(!fromLibrary || !!plugins.length) && <div className="official-plugin-filters">
       <input type="search" aria-label="搜索官方插件" placeholder="搜索名称、用途或 ID" value={query} onChange={e => setQuery(e.target.value)} />
       <select aria-label="插件分类" aria-controls="official-plugin-groups" value={selectedCategory} onChange={e => setCategory(e.target.value)}>
         <option value="">全部分类</option>
@@ -242,21 +290,22 @@ export default function OfficialPluginManager({ active, target, view, onView, on
         { value:'all', label:'全部' }, { value:'installed', label:'已安装' }, { value:'updates', label:'可更新' },
       ]} />
     </div>}
-    {offline && !!plugins.length && <div className="offline-selection">
-      <label><input data-offline="all" type="checkbox" checked={all} disabled={!!busy || loading || !candidates.length}
+    {fromLibrary && !!plugins.length && <div className="offline-selection">
+      <label><input data-offline={offline ? 'all' : undefined} data-lan={lan ? 'all' : undefined} type="checkbox" checked={all} disabled={!!busy || loading || !candidates.length}
         ref={el => { if (el) el.indeterminate = chosen.length > 0 && !all; }}
         onChange={() => setPicked(new Set(all ? [] : candidates.map(p => p.id)))} />全选当前可安装或更新的 {candidates.length} 项</label>
-      <button className="run-button" data-offline="batch" disabled={!!busy || loading || !chosen.length} onClick={() => void installLocal(chosen)}>安装所选（{chosen.length}）</button>
+      <button className="run-button" data-offline={offline ? 'batch' : undefined} data-lan={lan ? 'batch' : undefined} disabled={!!busy || loading || !chosen.length} onClick={() => void installFromLibrary(chosen)}>安装所选（{chosen.length}）</button>
     </div>}
     <div ref={list} className="official-plugin-list" aria-busy={!!busy || loading}>
-      {!offline && onlineError && <p role="alert">{onlineError} {plugins.length ? '当前显示上次校验过的在线目录。' : '可以切换到离线安装。'} <button className="text-button" disabled={checking} onClick={() => void checkUpdates()}>重试</button></p>}
-      {offline && !loading && <OfflineNotices library={library} openCatalog={() => switchSource('catalog')} retry={() => void loadFolder('scan')} missing={target && !plugins.some(p => p.id === target) ? registered.find(p => p.id === target)?.name : undefined} />}
+      {!fromLibrary && onlineError && <p role="alert">{onlineError} {plugins.length ? '当前显示上次校验过的在线目录。' : '可以切换到离线安装。'} <button className="text-button" disabled={checking} onClick={() => void checkUpdates()}>重试</button></p>}
+      {offline && !loading && <OfflineNotices library={library} openCatalog={() => switchSource('catalog')} retry={() => void loadFolder('scan')} missing={missing} />}
+      {lan && !loading && <LanNotices library={network} openCatalog={() => switchSource('catalog')} missing={missing} />}
       <details className="official-plugin-command"><summary>从命令行管理插件</summary>
         <p>在新终端运行 <code>devkit plugin list</code> 查看已安装状态，或用 <code>devkit plugin --help</code> 查看所有操作。</p>
         {command && <p role="status">{command.message} {command.path && <code>{command.path}</code>}
           {!command.installed && <button type="button" className="text-button" disabled={registering} onClick={() => void checkCommand(true)}>重试注册</button>}</p>}
       </details>
-      {loading && <Skeleton kind="list" label={offline ? "正在校验离线插件包" : "正在读取官方插件"} />}
+      {loading && <Skeleton kind="list" label={loadingLabel} />}
       {error && <p role="alert">{error} <button className="text-button" onClick={() => void refreshOfficialPlugins()}>重试</button></p>}
       {!loading && !error && !!plugins.length && !visible.length && <p>没有符合条件的插件。<button className="text-button" onClick={resetFilters}>清除筛选</button></p>}
       <div ref={grid} className="devkit-bento plugin-grid" id="official-plugin-groups">
@@ -266,27 +315,28 @@ export default function OfficialPluginManager({ active, target, view, onView, on
         {group.items.map(p => {
           const Icon = icons.get(p.icon || '') || Package;
           return <section data-resource-card key={p.id} tabIndex={-1} data-plugin-id={p.id} data-selected={p.id === selected}>
-            <div><h3>{offline && eligible(p) && <input className="offline-pick" type="checkbox" aria-label={'选择' + p.name} disabled={!!busy}
+            <div><h3>{fromLibrary && eligible(p) && <input className="offline-pick" type="checkbox" aria-label={'选择' + p.name} disabled={!!busy}
               checked={picked.has(p.id)} onChange={() => setPicked(previous => {
                 const next = new Set(previous);
                 if (next.has(p.id)) next.delete(p.id); else next.add(p.id);
                 return next;
               })} />}<Icon size={20} aria-hidden="true" /><OverflowName name={p.name} /></h3><p>{p.description}</p><small>v{p.installedVersion || p.version}{p.updateAvailable && ' → v' + p.version} · {p.size < 1000000 ? Math.ceil(p.size / 1000) + ' KB' : (p.size / 1000000).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' MB'} · {{ enabled: '已启用', disabled: '已停用', available: '未安装', incompatible: '需更新' }[p.status]}</small>
-            {offline && failures.has(p.id) && <p role="alert">{failures.get(p.id)}</p>}
+            {fromLibrary && failures.has(p.id) && <p role="alert">{failures.get(p.id)}</p>}
             </div>
-            <details><summary>安装命令与离线包</summary><code>devkit plugin install {p.id}{offline && ' --offline'}</code><p>{offline ? '离线包路径' : '离线包文件名'}</p><code>{p.filename}</code><p>批量安装时将 official-plugins.json 放在离线库根目录，单独导入时放在插件包旁。</p></details>
+            {lan ? <details><summary>共享插件包</summary><code>{p.filename}</code><p>安装时会重新校验插件包。如果对方更新了共享内容，请刷新后重试。</p></details>
+              : <details><summary>安装命令与离线包</summary><code>devkit plugin install {p.id}{offline && ' --offline'}</code><p>{offline ? '离线包路径' : '离线包文件名'}</p><code>{p.filename}</code><p>批量安装时将 official-plugins.json 放在离线库根目录，单独导入时放在插件包旁。</p></details>}
             <div className="official-plugin-actions">
               {p.updateAvailable && <button className="run-button" disabled={!!busy} data-plugin-action="update" onClick={() => void run('update', p)}>更新插件</button>}
               {p.status === 'enabled' || p.status === 'disabled' ? <>
                 <button className="secondary-button" disabled={!!busy} data-plugin-action={p.status === 'enabled' ? 'disable' : 'enable'} onClick={() => void run(p.status === 'enabled' ? 'disable' : 'enable', p)}>{p.status === 'enabled' ? '停用' : '启用'}</button>
                 <button className="text-button" disabled={!!busy} data-plugin-action="uninstall" onClick={() => void run('uninstall', p)}>卸载</button></> :
-                <button className="run-button" disabled={!!busy} data-plugin-action="install" onClick={() => void run('install', p)}><Download size={14}/>{busy === p.id ? '安装中…' : p.status === 'incompatible' ? '更新插件' : offline ? '离线安装' : '在线安装'}</button>}
+                <button className="run-button" disabled={!!busy} data-plugin-action="install" onClick={() => void run('install', p)}><Download size={14}/>{busy === p.id ? '安装中…' : p.status === 'incompatible' ? '更新插件' : lan ? '局域网安装' : offline ? '离线安装' : '在线安装'}</button>}
             </div>
           </section>;
         })}
       </div>)}
       </div>
     </div>
-    <footer role="status">{message || (loading ? (offline ? '正在校验离线插件包…' : '正在读取在线库…') : busy ? '正在处理，请稍候…' : '显示 ' + visible.length + ' / ' + plugins.length + ' 个插件包')}</footer>
+    <footer role="status">{message || (loading ? loadingLabel + '…' : busy ? '正在处理，请稍候…' : lan && !network.address ? '未连接共享库' : '显示 ' + visible.length + ' / ' + plugins.length + ' 个插件包')}</footer>
   </>;
 }

@@ -50,6 +50,79 @@ module.exports = async function offlinePluginsSmoke(win, output, allowDownloads)
       .every(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1)`), '离线插件列表超宽 ' + width);
   };
 
+  async function shareLibrary(width, folder, grouped) {
+    const socket = require('node:net').createServer();
+    await new Promise((resolve, reject) => socket.on('error', reject).listen(0, '127.0.0.1', resolve));
+    const { port } = socket.address();
+    await new Promise(resolve => socket.close(resolve));
+    const address = 'http://127.0.0.1:' + port;
+    await press('[data-share=open]');
+    await wait(field('[data-share=host]') + '?.matches(":enabled")');
+    await input(page + ' [data-share=host]', '127.0.0.1');
+    await input(page + ' [data-share=port]', '65536');
+    await press('[data-share=start]');
+    await wait(field('[data-share=port]') + '?.getAttribute("aria-invalid") === "true"');
+    assert.equal((await web('window.devkitPlugins.request("share-status")')).running, false);
+    await input(page + ' [data-share=port]', String(port));
+    await wait(field('[data-share=host]') + '?.value === "127.0.0.1"');
+    await assertFit(width);
+    await press('[data-share=start]');
+    await wait(field('[data-share=address]') + '?.textContent === ' + JSON.stringify(address));
+    assert.ok(await web(field('[data-offline=clear]') + '?.disabled'));
+    assert.equal((await web('window.devkitPlugins.request("share-status")')).count, signed.length);
+    await press('[data-share=refresh]');
+    await wait(field('[data-share=refresh]') + '?.matches(":enabled")');
+    await switchTo('lan');
+    await wait(field('[data-lan=address]') + ' && ' + count(0));
+    await input(page + ' [data-lan=address]', 'http://example.invalid:80');
+    await press('[data-lan=connect]');
+    await wait(field('[data-lan=retry]'));
+    await input(page + ' [data-lan=address]', '127.0.0.1:' + port);
+    await press('[data-lan=connect]');
+    await wait(field('[data-lan=connected]') + '?.textContent === ' + JSON.stringify(address) + ' && ' + count(catalog.length) + ' && ' + grouped);
+    assert.ok(!await web(first(page) + '.textContent.includes("任意文件名.devkit-plugin")'));
+    await delay(280);
+    await assertFit(width);
+    await fs.writeFile(path.join(output, 'lan-library-' + width + '.png'), (await win.webContents.capturePage()).resize({ width }).toPNG());
+    for (const index of [0, catalog.length - 1]) {
+      assert.ok(await web(`(() => {
+        const card = ${all(page + ' [data-plugin-id]')}[${index}];
+        const b = card.querySelector('button[data-plugin-action]');
+        b.focus(); b.scrollIntoView({ block:'nearest', behavior:'instant' });
+        const r = b.getBoundingClientRect();
+        return document.activeElement === b && r.top >= -1 && r.bottom <= innerHeight + 1 && r.right <= innerWidth + 1;
+      })()`), '局域网库的首末项操作不可见 ' + width + ' ' + index);
+    }
+    await press(action('code-format', 'install'));
+    await wait(field(action('code-format', 'disable')));
+    await input(page + ' select[aria-label=插件分类]', packages[0].category);
+    await press(row('excel') + ' input[type=checkbox]');
+    await press(row('geography') + ' input[type=checkbox]');
+    await press('[data-lan=batch]');
+    for (const p of packages) {
+      if (p.id !== 'code-format') await wait(field(action(p.id, 'disable')));
+    }
+    await input(page + ' select[aria-label=插件分类]', '');
+    await press('[data-lan=disconnect]');
+    await wait(field('[data-lan=address]') + ' && ' + count(0));
+    await press('[data-lan=connect]');
+    await wait(count(catalog.length));
+    await press('[data-share=stop]');
+    await wait('!' + field('[data-share=address]'));
+    await press('[data-lan=refresh]');
+    await wait(field('[data-lan=retry]') + ' && ' + count(0));
+    await press('[data-lan=retry]');
+    await wait(field('[data-lan=retry]') + ' && ' + count(0));
+    assert.equal((await web('window.devkitPlugins.request("share-status")')).running, false);
+    assert.equal(await web('window.devkitPlugins.request("offline-folder")'), folder);
+    await switchTo('offline');
+    await wait(count(catalog.length));
+    for (const p of packages) {
+      await wait(field(action(p.id, 'disable')));
+      await uninstall(p.id);
+    }
+  }
+
   const signed = JSON.parse(await fs.readFile(path.join(process.env.DEVKIT_TEST_APP, 'official-plugins.json'))).plugins;
   const catalog = await web('window.devkitPlugins.request("list")');
   const packages = ['excel', 'geography', 'code-format'].map(id => catalog.find(plugin => plugin.id === id));
@@ -218,17 +291,19 @@ module.exports = async function offlinePluginsSmoke(win, output, allowDownloads)
       await press(action('excel', 'install'));
       await wait(field(action('excel','disable')));
       await uninstall('excel');
+      await shareLibrary(width, downloaded, grouped);
       await press('[data-offline=clear]');
       await wait('!' + field('[data-offline=scan]') + ' && ' + count(0));
       await press('[aria-label="返回上一页"]');
       await wait(first('.smart-open textarea') + '?.value === "离线安装插件"');
     }
   } finally {
+    await web('window.devkitPlugins.request("share-stop")').catch(() => {});
     dialog.showOpenDialog = originalPicker;
     win.webContents.setBackgroundThrottling(throttle);
     win.setMinimumSize(...minimum);
     win.setSize(...size);
     await fs.rm(temporary, { recursive: true, force: true, maxRetries: 3 });
   }
-  console.log('通过离线插件文件夹的宽窄屏选择、筛选、安装、批量、重试与忘记文件夹检查。');
+  console.log('通过只读 HTTP 共享、局域网安装和离线插件文件夹的宽窄屏选择、筛选、安装、批量、重试与忘记文件夹检查。');
 };

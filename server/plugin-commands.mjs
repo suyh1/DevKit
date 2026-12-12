@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { isPluginLibraryIPv4 } from '../shared/plugin-library-address.mjs';
 
 const statusNames = { available: '未安装', enabled: '已启用', disabled: '已停用', incompatible: '需更新' };
 const actions = ['install', 'import', 'enable', 'disable', 'uninstall'];
@@ -12,11 +13,39 @@ export function pluginHelp(command) {
     `  ${command} folder [路径 | --clear]      查看、设置或忘记离线插件文件夹`,
     `  ${command} offline [--json]              离线扫描已设置的文件夹，查看可用包和校验结果`,
     `  ${command} install <ID> --offline       仅从已设置的文件夹安装或更新插件`,
+    `  ${command} share <IPv4> <端口>          在前台只读共享离线插件库，按 Ctrl+C 停止`,
+    `  ${command} lan <地址> [--json]           查看局域网插件库，例如 192.168.1.10:48731`,
+    `  ${command} install <ID> --lan <地址>    仅从指定局域网插件库安装或更新插件`,
     `  ${command} import "<路径>.devkit-plugin"   离线导入并启用（install 也接受文件路径）`,
     `  ${command} enable <ID>                  启用已安装的插件`,
     `  ${command} disable <ID>                 停用插件并保留文件与数据`,
     `  ${command} uninstall <ID>               移除插件文件并保留工作数据`,
   ].join('\n');
+}
+
+async function shareLibrary(plugins, host, port, command) {
+  if (!isPluginLibraryIPv4(host)) throw new Error('请指定本机局域网 IPv4 地址或 127.0.0.1。');
+  if (!/^[1-9]\d{0,4}$/.test(port) || Number(port) > 65535) throw new Error('端口必须是 1 至 65535 的整数。');
+  const folder = await plugins.offlineFolder();
+  if (!folder) throw new Error('请先运行 ' + command + ' folder "<路径>" 设置离线插件文件夹。');
+  const status = await plugins.library.start({ host, port: Number(port), folder });
+  // Both CLI entry points await this command. Keep it pending until shutdown completes.
+  const stopped = Promise.withResolvers();
+  process.on('SIGINT', stopped.resolve);
+  process.on('SIGTERM', stopped.resolve);
+  try {
+    console.log('正在只读共享插件库：' + status.addresses[0]);
+    console.log('离线插件文件夹：' + status.folder + '（' + status.count + ' 个插件包）');
+    console.log('保持此窗口打开，按 Ctrl+C 停止共享。');
+    await stopped.promise;
+  } finally {
+    try { await plugins.library.stop(); }
+    finally {
+      process.off('SIGINT', stopped.resolve);
+      process.off('SIGTERM', stopped.resolve);
+    }
+  }
+  return '已停止共享插件库。';
 }
 
 export async function runPluginCommand(plugins, args, command = 'devkit plugin') {
@@ -31,27 +60,35 @@ export async function runPluginCommand(plugins, args, command = 'devkit plugin')
     const folder = value ? await plugins.setOfflineFolder(path.resolve(value)) : await plugins.offlineFolder();
     return folder ? '离线插件文件夹：' + folder : '未设置离线插件文件夹。';
   }
+  if (action === 'share' && args.length === 3) return shareLibrary(plugins, value, args[2], command);
   const localList = action === 'offline' && (args.length === 1 || args.length === 2 && value === '--json');
   const localInstall = action === 'install' && args.length === 3 && args[2] === '--offline' && value && !value.startsWith('-');
-  if (localList || localInstall) {
-    const scan = await plugins.scanOffline();
-    if (localList && value === '--json') return JSON.stringify(scan, null, 2);
-    if (!scan.folder) throw new Error('请先运行 ' + command + ' folder "<路径>" 设置离线插件文件夹。');
-    if (localList) {
-      return ['离线插件文件夹：' + scan.folder, scan.warning,
+  const lanList = action === 'lan' && (args.length === 2 || args.length === 3 && args[2] === '--json') && value && !value.startsWith('-');
+  const lanInstall = action === 'install' && args.length === 4 && args[2] === '--lan' && /^[a-z][a-z0-9-]{0,63}$/.test(value);
+  const lan = lanList || lanInstall;
+  if (localList || localInstall || lan) {
+    const scan = lan ? await plugins.library.scan(lanList ? value : args[3]) : await plugins.scanOffline();
+    if ((localList || lanList) && args.at(-1) === '--json') return JSON.stringify(scan, null, 2);
+    if (!lan && !scan.folder) throw new Error('请先运行 ' + command + ' folder "<路径>" 设置离线插件文件夹。');
+    if (localList || lanList) {
+      return [lan ? '局域网插件库：' + scan.address : '离线插件文件夹：' + scan.folder, scan.warning,
         scan.packages.length ? 'ID\t状态\t版本\t文件' : '未找到 .devkit-plugin 文件。',
         ...scan.packages.map(({plugin: p, filename, problem}) => p && !problem
           ? [p.id, p.updateAvailable ? '可更新' : statusNames[p.status], p.version, filename].join('\t')
           : ['—', problem, '—', filename].join('\t'))].filter(Boolean).join('\n');
     }
     const item = scan.packages.find(row => !row.problem && row.plugin?.id === value);
+    if (!item && lan) throw new Error('没有找到可用的局域网插件包。请运行 ' + command + ' lan ' + scan.address + ' 查看插件和校验结果。');
     if (!item) throw new Error('没有找到可用的离线插件包。请运行 ' + command + ' offline 查看文件和校验结果。');
     const { plugin } = item;
-    if (plugin.sha256 !== plugin.installedSha256)
-      await plugins.installOffline(plugin.id, plugin.sha256, item.filename);
+    if (plugin.sha256 !== plugin.installedSha256) {
+      if (lan) await plugins.library.install({ id: plugin.id, sha256: plugin.sha256, address: scan.address });
+      else await plugins.installOffline(plugin.id, plugin.sha256, item.filename);
+    }
     const installed = plugins.list().find(p => p.id === value);
     if (!installed || installed.installedSha256 !== plugin.sha256) throw new Error('插件状态已变化，请重新扫描。');
-    return installed.name + ' (' + value + ') v' + installed.installedVersion + ' ' + statusNames[installed.status] + '\n来源：' + path.join(scan.folder, item.filename);
+    const source = lan ? scan.address : path.join(scan.folder, item.filename);
+    return installed.name + ' (' + value + ') v' + installed.installedVersion + ' ' + statusNames[installed.status] + '\n来源：' + source;
   }
   if (['list','check'].includes(action) && (args.length <= 1 || args.length === 2 && value === '--json')) {
     const entries = action === 'check' ? await plugins.check() : plugins.list();

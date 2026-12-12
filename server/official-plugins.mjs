@@ -61,13 +61,15 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   const cachePath = path.join(directory, 'catalog.json');
   const marker = id => path.join(directory, id + '.json');
   const entries = () => allEntries().filter(supportedPlugin);
-  function allEntries() {
+  function readBaseline() {
     if (!baseline) {
       const source = JSON.parse(readFileSync(catalogFile, 'utf8'));
-      baseline = validateCatalog(source, publicKey);
+      validateCatalog(source, publicKey);
+      baseline = source;
     }
     return baseline;
   }
+  function allEntries() { return readBaseline().plugins; }
   function discovered(proof = readCache()) {
     const known = new Map(entries().map(p => [p.id, p]));
     for (const p of proof?.plugins || []) if (supportedPlugin(p) && !known.has(p.id)) known.set(p.id, p);
@@ -229,7 +231,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       const installed = active(discovered().get(plugin.id) || plugin, previous);
       if (updating && !previous) throw new Error('插件已卸载。');
       // A second window or CLI may have installed (and disabled) this package since the scan.
-      if (source === 'folder' && installed?.sha256 === plugin.sha256) return plugin.id;
+      if ((source === 'folder' || source === 'lan') && installed?.sha256 === plugin.sha256) return plugin.id;
       if (installed && (compareVersion(plugin.version, installed.version) < 0 ||
           plugin.version === installed.version && plugin.sha256 !== installed.sha256)) throw new Error('不能覆盖已安装的同版或更新版本。');
       if (previous && previous.sha256 !== plugin.sha256) await ensureIdle(control);
@@ -336,7 +338,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     if (!Object.hasOwn(publicFiles, id) || !publicFiles[id].includes(name)) throw new Error('未知插件资源。');
     return file(id, name === 'todo-text.js' ? 'shared/todo-text.mjs' : name);
   }
-  const offline = createOfflineSource({ directory, entries: allEntries, readCache, publicKey, list, activate });
+  const offline = createOfflineSource({ directory, readBaseline, readCache, publicKey, list, activate });
   return { directory, searchProvider, list, current, check, downloadAll, has, file, publicFile, withPlugin, install, importFile, change, onChange, ...offline };
 }
 

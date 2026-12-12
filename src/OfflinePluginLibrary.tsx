@@ -1,13 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Download, FolderOpen, RefreshCw, X } from 'lucide-react';
 import { OverflowName } from './FileMeta';
-import { refreshOfficialPlugins, type OfflineScan, type OfficialPlugin, type PluginDownloadProgress, type PluginDownloadResult } from './official-plugins';
+import { refreshOfficialPlugins, type OfflinePackage, type OfflineScan, type OfficialPlugin, type PluginDownloadProgress, type PluginDownloadResult } from './official-plugins';
 
 type FolderAction = 'scan' | 'choose' | 'clear';
 const empty: OfflineScan = { folder: '', packages: [] };
 
-// Only the package metadata comes from the folder. Installation state stays live
-// when the CLI or another window enables, updates or removes a plugin.
 export function useOfflineLibrary(active: boolean, registered: OfficialPlugin[]) {
   const [scan, setScan] = useState<OfflineScan>(empty);
   const [error, setError] = useState('');
@@ -45,11 +43,17 @@ export function useOfflineLibrary(active: boolean, registered: OfficialPlugin[])
     return () => { generation.current++; };
   }, [active]);
 
-  const { plugins, problems } = useMemo(() => {
+  return { ...useLibraryPackages(scan.packages, registered), folder: scan.folder, warning: scan.warning, loading, error, load };
+}
+
+// Both sources supply verified package metadata. Always derive installation
+// state from this machine, including changes made by the CLI or another window.
+export function useLibraryPackages(packages: OfflinePackage[], registered: OfficialPlugin[]) {
+  return useMemo(() => {
     const installed = new Map(registered.map(p => [p.id, p]));
     const plugins: OfficialPlugin[] = [];
     const problems: { filename: string; problem: string }[] = [];
-    for (const { plugin, filename, problem } of scan.packages) {
+    for (const { plugin, filename, problem } of packages) {
       if (!plugin || problem) {
         problems.push({ filename, problem: problem || '无法识别此插件包。' });
         continue;
@@ -63,13 +67,11 @@ export function useOfflineLibrary(active: boolean, registered: OfficialPlugin[])
       plugins.push({ ...plugin, filename, status, installedVersion, installedSha256, updateAvailable: !!different });
     }
     return { plugins, problems };
-  }, [scan, registered]);
-
-  return { plugins, problems, folder: scan.folder, warning: scan.warning, loading, error, load };
+  }, [packages, registered]);
 }
 
-export function OfflineFolder({ folder, locked, onChange }: {
-  folder: string; locked: boolean; onChange: (action: FolderAction) => void;
+export function OfflineFolder({ folder, locked, onChange, children }: {
+  folder: string; locked: boolean; onChange: (action: FolderAction) => void; children?: ReactNode;
 }) {
   return <section className="offline-source" aria-label="离线插件文件夹">
     <FolderOpen size={18} aria-hidden="true" />
@@ -81,11 +83,12 @@ export function OfflineFolder({ folder, locked, onChange }: {
       {folder && <button className="text-button" data-offline="clear" disabled={locked} onClick={() => onChange('clear')}>忘记文件夹</button>}
       <button className={folder ? 'secondary-button' : 'run-button'} data-offline="choose" disabled={locked} onClick={() => onChange('choose')}>{folder ? '更换文件夹' : '选择文件夹'}</button>
     </div>
+    {children}
   </section>;
 }
 
-export function PluginDownloads({ offline, locked, onUse }: {
-  offline: boolean; locked: boolean; onUse: () => Promise<void>;
+export function PluginDownloads({ offline, locked, sharing, onUse }: {
+  offline: boolean; locked: boolean; sharing: boolean; onUse: () => Promise<void>;
 }) {
   const [downloading, setDownloading] = useState(false);
   const [using, setUsing] = useState(false);
@@ -151,13 +154,22 @@ export function PluginDownloads({ offline, locked, onUse }: {
         {retry && <button className="secondary-button" data-plugin-download="retry" disabled={disabled} onClick={() => void download()}><RefreshCw size={15}/>重试下载</button>}
         {!retry && !offline && <button className="secondary-button" data-plugin-download="all" disabled={disabled}
           aria-describedby={!result ? 'plugin-download-scope' : undefined} onClick={() => void download()}><Download size={15}/>下载全部插件</button>}
-        {result && result.downloaded + result.skipped > 0 && <button className="run-button" data-plugin-download="use" disabled={disabled}
+        {result && result.downloaded + result.skipped > 0 && <button className="run-button" data-plugin-download="use" disabled={disabled || sharing}
+          title={sharing ? '请先停止共享再切换离线库' : undefined}
           onClick={() => void useFolder()}><FolderOpen size={15}/>{using ? '正在切换…' : '使用此离线库'}</button>}
         {(result || error) && <button className="icon-button" aria-label="关闭下载结果" title="关闭下载结果" disabled={disabled}
           onClick={() => { setResult(undefined); setError(''); }}><X size={16}/></button>}
       </div>
     </>}
   </section>;
+}
+
+export function LibraryProblems({ problems }: { problems: ReturnType<typeof useLibraryPackages>['problems'] }) {
+  if (!problems.length) return null;
+  return <details className="offline-problems">
+    <summary>有 {problems.length} 个文件不可用，查看原因</summary>
+    <ul tabIndex={0}>{problems.map(({ filename, problem }, i) => <li key={i}><strong>{filename}</strong> · {problem}</li>)}</ul>
+  </details>;
 }
 
 export function OfflineNotices({ library, retry, missing, openCatalog }: {
@@ -168,10 +180,7 @@ export function OfflineNotices({ library, retry, missing, openCatalog }: {
     {error && <p role="alert">{error} <button className="text-button" onClick={retry}>重试</button></p>}
     {warning && <p role="alert">{warning}</p>}
     {missing && folder && !error && <p role="status">文件夹中没有可用的「{missing}」。请添加对应包后重新扫描，或切换到在线安装。</p>}
-    {!!problems.length && <details className="offline-problems">
-      <summary>有 {problems.length} 个文件不可用，查看原因</summary>
-      <ul>{problems.map(({ filename, problem }) => <li key={filename}><strong>{filename}</strong> · {problem}</li>)}</ul>
-    </details>}
+    <LibraryProblems problems={problems} />
     {!plugins.length && !error && <div className="offline-help">
       <h2>{folder ? '当前文件夹没有可用的插件包' : '从本地文件夹安装官方插件'}</h2>
       <p>选择 <code>DevKit-Plugins</code> 或其他存放 <code>.devkit-plugin</code> 的文件夹。插件包可以混放在任意层级的子文件夹中，分类以官方签名清单为准。</p>

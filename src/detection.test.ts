@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { configSuggestion, detectTools, inspectContent, matchingFileTools, pluginSuggestion } from './detection';
+import { isPluginLibraryIPv4, normalizePluginLibraryAddress } from '../shared/plugin-library-address.mjs';
 import { parseHttpConfig } from './http-model';
 import { findArchiveFolder } from './archive-path';
 import { tools, type ToolId } from './tools';
@@ -190,6 +191,52 @@ describe('推荐顺序和打开方式', () => {
       expect(pluginSuggestion(input), input).toBeUndefined();
     }
     expect(detectTools('plugins.zip').map(s => s.id)).toContain('zip-inventory');
+  });
+  it('桌面端总览区分连接插件库和共享本机离线库，只传入导航意图', () => {
+    for (const input of ['连接局域网插件库', '打开内网插件库', '通过局域网安装官方插件', '请帮我连接共享插件库', '局域网安装插件']) {
+      expect(pluginSuggestion(input), input).toMatchObject({ kind: 'plugin', view: 'lan' });
+      expect(pluginSuggestion(input)?.intent).toBeUndefined();
+    }
+    for (const [input, address] of [
+      ['从 192.168.0.5:48731 安装插件', 'http://192.168.0.5:48731'],
+      ['请帮我连接局域网插件库 http://192.168.1.10:48731/', 'http://192.168.1.10:48731'],
+      ['局域网插件库地址：172.16.0.7:80', 'http://172.16.0.7:80'],
+      ['从 http://10.0.0.10:1024 下载官方插件包', 'http://10.0.0.10:1024'],
+      ['连接插件库 HTTP://LOCALHOST:12345', 'http://127.0.0.1:12345'],
+    ]) {
+      const match = pluginSuggestion(input);
+      expect(match, input).toMatchObject({ kind: 'plugin', view: 'lan' });
+      expect(match?.intent).toEqual({ address });
+    }
+    for (const input of ['共享离线插件库', '共享插件库', '在局域网共享本机插件库', '把离线插件库共享到局域网', '开启插件库共享', '停止共享离线插件库']) {
+      expect(pluginSuggestion(input), input).toMatchObject({ kind: 'plugin', view: 'offline', intent: { share: true } });
+    }
+    for (const input of ['不要共享插件库', '不要连接局域网插件库', '局域网共享', '共享文件夹', '连接 192.168.0.5:48731',
+      '192.168.0.5:48731', 'localhost:48731 连不上', 'curl http://192.168.0.5:48731', 'ssh user@192.168.0.5', 'sftp://192.168.0.5:48731',
+      '不要从 192.168.0.5:48731 安装插件', '连接插件库\nhttp://192.168.0.5:48731']) {
+      expect(pluginSuggestion(input), input).toBeUndefined();
+    }
+    for (const url of ['http://192.168.0.5:48731', 'http://localhost:48731/', 'https://example.org/局域网插件库']) {
+      expect(pluginSuggestion(url)).toBeUndefined();
+      const request = detectTools(url).find(match => match.kind === 'workspace' && match.id === 'http');
+      expect(request?.kind === 'workspace' && request.httpDraft && parseHttpConfig(request.httpDraft.config)).toMatchObject({ url, method: 'GET' });
+    }
+  });
+  it('局域网插件库只接受规范私网 IPv4 或本机地址、显式端口和 HTTP 根路径', () => {
+    for (const host of ['10.0.0.1', '172.16.0.1', '172.31.255.254', '192.168.1.100', '127.0.0.1']) {
+      expect(isPluginLibraryIPv4(host)).toBe(true);
+      expect(normalizePluginLibraryAddress(host + ':65535')).toBe('http://' + host + ':65535');
+    }
+    for (const host of ['172.15.0.1', '172.32.0.1', '192.169.0.1', '8.8.8.8', '127.0.0.2', '0.0.0.0', '169.254.1.1',
+      '127.1', '0177.0.0.1', '0x7f000001', '2130706433', '192.168.01.1', '10.0.0.256', '[::1]', 'devkit.local']) {
+      expect(isPluginLibraryIPv4(host)).toBe(false);
+      expect(normalizePluginLibraryAddress(host + ':48731')).toBeUndefined();
+    }
+    for (const address of ['https://10.0.0.1:80', 'http://user@10.0.0.1:80', 'http://10.0.0.1:80/plugins', '10.0.0.1:80?x',
+      '10.0.0.1:80#', '10.0.0.1:80\\', '10.0.0.1:8 0', '10.0.0.1:0', '10.0.0.1:65536', '10.0.0.1', 'http://localhost']) {
+      expect(normalizePluginLibraryAddress(address), address).toBeUndefined();
+      expect(pluginSuggestion('连接局域网插件库 ' + address), address).toBeUndefined();
+    }
   });
   it('把多行待办传给清单导入预览', () => {
     const text = '  - [ ] 核对输入\n  - [x] 发布清单\n';
