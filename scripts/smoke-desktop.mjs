@@ -5,7 +5,10 @@ import path from 'node:path';
 import { root, prepareDesktop } from './desktop-files.mjs';
 import { runDesktop } from './desktop-process.mjs';
 
-const environment = { ...process.env, DEVKIT_TEST_OUTPUT: path.join(root, 'artifacts', 'electron-smoke') };
+const smokeRoot = path.join(root, 'artifacts', 'electron-smoke');
+await mkdir(smokeRoot, { recursive: true });
+const environment = { ...process.env, DEVKIT_TEST_OUTPUT: await mkdtemp(path.join(smokeRoot, 'run-')) };
+console.log('Electron 测试输出', environment.DEVKIT_TEST_OUTPUT);
 environment.DEVKIT_TEST_ANALYSIS_ONLY = process.argv.includes('--analysis-only') ? '1' : '';
 environment.DEVKIT_TEST_DIAGRAM_ONLY = process.argv.includes('--mermaid-only') ? '1' : '';
 environment.DEVKIT_TEST_BASIC_TOOLS_ONLY = process.argv.includes('--basic-tools-only') ? '1' : '';

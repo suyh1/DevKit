@@ -70,6 +70,12 @@ The Containers workspace can restore the previous Compose file. Scheduled jobs s
 
 Open **官方插件** (Official plugins) in the desktop sidebar or run `devkit plugin` in a terminal. Both manage the desktop plugins for the current user. Filter by category, name, purpose or installation status. The workbench updates as you enable or disable plugins. Browsing a catalog, downloading a package or restoring old settings does not enable a plugin.
 
+**Installed locally** lists plugins even when offline. You can disable or remove them here, or reimport a package to repair damaged files. Updates, repairs and repeat imports preserve a disabled state. Batch installations continue after leaving the page. Return to see each result. Review a changed online version before installing it.
+
+**Scheduled jobs** show a confirmation before the desktop starts scheduling. After a first installation or repair from the command line, review the schedules and run `devkit plugin enable cron-jobs`. If a job is paused temporarily because saving failed, check the configuration directory and retry the pause before restarting.
+
+**Editing in a shared workspace** can continue after a temporary disconnection. Reconnect or sign in with the same account and permissions. A change of identity or permissions isolates the previous session. Plugins with draft recovery keep unsaved work in the current window. Save before closing it.
+
 **Online installation** reads the official online catalog when opened and shows its compatible plugins. If the request fails, a retry prompt identifies any previously verified online catalog still on display.
 
 **Download all plugins** in the online view saves the latest official packages for every platform in `DevKit-Plugins` under the selected destination. It includes the signed catalog and groups files by category, regardless of active filters. Retry in the same location to reuse verified files. Choose **Use this offline library** or copy the whole folder to another computer. Downloading does not install plugins.

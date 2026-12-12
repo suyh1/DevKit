@@ -200,3 +200,10 @@
     .official-plugin-page footer { padding-top: 3px; }
   }
 }
+
+.official-plugin-page .plugin-batch summary { cursor: pointer; color: var(--accent); }
+.official-plugin-page .plugin-batch p { margin: 4px 0; }
+.official-plugin-page .plugin-batch ul { margin: 4px 0; padding-inline-start: 20px; }
+@container (max-width: 320px) {
+  .official-plugin-toolbar .segmented-control { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+}

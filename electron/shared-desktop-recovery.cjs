@@ -3,8 +3,6 @@ const assert = require('node:assert/strict');
 // Override only the current window's IPC endpoint. Removing the handler reconnects
 // the renderer to the real manager registered on ipcMain by the desktop application.
 module.exports = async function desktopRecovery(window, ids, results, wait) {
-  const ops = ['db-workbench','containers','cron-jobs','env-vault','runbooks','audit-release','net-diag'];
-  const collaboration = ['mock','transfer','whiteboard','relay'];
   const contents = window.webContents;
   contents.setBackgroundThrottling(false);
   window.showInactive();
@@ -19,15 +17,11 @@ module.exports = async function desktopRecovery(window, ids, results, wait) {
     await window.loadURL(home.href);
     await wait(window,'document.querySelector(".shared-sidebar-trigger")');
     for (const id of ids) {
-      const channel = 'devkit:' + (ops.includes(id) ? 'ops' : collaboration.includes(id) ? 'collab' : id);
       const message = '本机数据读取中断 ' + id;
       const failed = [];
       const open = () => js('location.hash=' + JSON.stringify(id === 'relay' ? 'relay/services' : id));
       const reported = 'document.querySelector(' + JSON.stringify(pane) + ')?.innerText.includes(' + JSON.stringify(message) + ')';
-      contents.ipc.handle(channel, (_event, module, action) => {
-        failed.push(ops.includes(id) || collaboration.includes(id) ? action : module);
-        return {error:message};
-      });
+      const restore = require('./smoke-ipc.cjs').interruptWorkspace(contents, id, message, failed);
       try {
         await open();
         await wait(window,reported);
@@ -35,7 +29,7 @@ module.exports = async function desktopRecovery(window, ids, results, wait) {
         const state = await js('({page:location.hash,hidden:document.hidden,text:document.querySelector(' + JSON.stringify(pane) + ')?.innerText.slice(0,700)})');
         throw new Error(id + ' IPC ' + JSON.stringify({failed,...state}), {cause:error});
       } finally {
-        contents.ipc.removeHandler(channel);
+        restore();
       }
       const refresh = await js(`(() => {
         const buttons = document.querySelectorAll(${JSON.stringify(pane + ' button')});

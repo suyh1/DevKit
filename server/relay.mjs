@@ -50,7 +50,8 @@ function ports(rule) {
   }
   return pairs;
 }
-export function createRelay(lan, changed, plugins) {
+export function createRelay(source, changed, plugins) {
+  const currentLan = typeof source === 'function' ? source : () => source;
   const routingJobs = new Set();
   const receiptPath = (folder, id) => path.join(folder, 'routing-' + id + '.json');
   async function readReceipt(folder, id) {
@@ -59,6 +60,7 @@ export function createRelay(lan, changed, plugins) {
     catch (error) { if (error.code === 'ENOENT') return null; throw error; }
   }
   async function runRouting(action, rule, folder, suppliedProfiles) {
+    const lan = currentLan();
     if (routingJobs.has(rule.id)) fail(409, '此方案正在变更，请等待操作完成。');
     routingJobs.add(rule.id);
     try {
@@ -86,6 +88,7 @@ export function createRelay(lan, changed, plugins) {
   const runs = new Map();
   const lastError = new Map();
   async function connectHub(rule, access) {
+    const lan = currentLan();
     if (access.sshAllowed === false) fail(403, '使用 A 的 SSH 档案需要远程主机与终端权限。');
     if (!lan) fail(503, 'SSH 主机档案暂不可用。');
     access.authorize?.();
@@ -195,6 +198,7 @@ export function createRelay(lan, changed, plugins) {
   }
   return {
     async request({ rows, commit, action, input, access, folder }) {
+      const lan = currentLan();
       if (action === 'gateway') return discoverGateway(input, lan, access);
       if (action === 'discover') {
         if (access.desktopAdmin) return discoverRouting(input, lan);

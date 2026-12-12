@@ -113,6 +113,7 @@ export const sharedWorkspaceGuides: Record<WorkspaceModuleId, SharedWorkspaceGui
     storage: '仓库登记清单位于 configs/sharing/，代码和凭据均保留在原仓库目录与本机 Git 配置中。',
     tips: [
       '工作区与暂存区每页按 50 个文件分页展示，支持跨页勾选批量操作。',
+      '查看文件或切换栏目后，可在同一会话回到原仓库和分支继续编辑提交说明。普通提交和修改上次提交分别保留草稿。',
       '可在工作台总览直接粘贴 `git status`、`git log`、`git merge topic` 等命令直达对应视图。',
     ],
     related: ['audit-release', 'projects', 'knowledge'],
@@ -134,7 +135,7 @@ export const sharedWorkspaceGuides: Record<WorkspaceModuleId, SharedWorkspaceGui
     steps: [
       { title: '新建配置集', detail: '点击「新建配置集」，填写名称、所属项目与环境（如 dev / test / staging / prod）。' },
       { title: '录入键值并标记敏感项', detail: '逐项添加 Key / Value / 备注，或直接批量粘贴 `.env` 文本导入；对密码、AK/SK、JWT Secret 勾选「敏感值」使其默认掩码显示。' },
-      { title: '查看审计与历史回滚', detail: '需要查看某个密钥时点击「显隐」触发单键授权读取（自动记入操作审计）；点击「历史版本」可浏览最近 15 份快照并一键恢复。' },
+      { title: '查看审计与历史回滚', detail: '需要查看某个密钥时点击「显隐」触发单键授权读取（自动记入操作审计）；点击「版本历史」可浏览最近 15 份快照并确认恢复。主机版本有变化时，先刷新再选择要恢复的快照。' },
       { title: '环境差异对照与导出', detail: '使用「差异对比」选择两份配置集核对新增/缺失/变更键；点击「导出 .env / JSON」按需决定是否包含明文敏感值。' },
     ],
     playbooks: [
@@ -160,6 +161,8 @@ export const sharedWorkspaceGuides: Record<WorkspaceModuleId, SharedWorkspaceGui
     ],
     storage: 'configs/ops-hub/env-vault.json（最多自动保留每个配置集最近 15 次变更历史）。',
     tips: [
+      '变量名去除首尾空格后必须唯一。按提示检查重复行，处理后再保存或导出。',
+      '刷新或返回栏目会保留编辑。遇到他人更新，可先查看主机版本，再保留草稿或放弃草稿并载入最新配置。',
       '「故障快照与复盘」采集环境配置时只记录配置键名，绝对不会把明文密钥带进快照或复盘报告。',
       '导出时默认关闭「包含明文密钥」，可先导出脱敏模板提交到仓库作为 `.env.example`。',
     ],

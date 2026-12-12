@@ -5,7 +5,7 @@ import { refreshOfficialPlugins, useOfficialPlugins, type PluginView } from './o
 import type { ConfigPluginSnapshot } from './project-api';
 
 const issues = {
-  missing: '未安装', unknown: '未收录', incompatible: '不兼容',
+  review: '原安装需核对', missing: '未安装', unknown: '未收录', incompatible: '不兼容',
   version: '版本不同', state: '启停不同', matched: '一致',
 } satisfies Record<PluginComparison['issue'], string>;
 
@@ -37,7 +37,7 @@ export default function ConfigPluginReview({ snapshot, onOpen }: {
             return count ? <span key={issue}>{label} {count}</span> : null;
           })}
         </span>
-        {actionable && <span>打开插件页后可自行选择是否安装。新安装的插件会立即启用。启用定时任务后会按恢复的计划执行，启动代理后会按恢复的规则转发流量，请先核对配置。</span>}
+        {actionable && <span>打开插件页后可自行选择是否安装。新安装的普通插件会立即启用。启用定时任务后会按恢复的计划执行，启动代理后会按恢复的规则转发流量，请先核对配置。</span>}
         {!!differences.length && <>
           <button type="button" className="text-button config-plugin-toggle" aria-expanded={expanded} aria-controls={listId}
             onClick={() => setExpanded(!expanded)}>

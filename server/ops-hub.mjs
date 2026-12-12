@@ -1,3 +1,4 @@
+import { workspaceLoader } from './workspace-loader.mjs';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -177,10 +178,28 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath() } 
     catch (err) { if (err.code === 'ENOENT') return fallback; throw err; }
   }
 
-  let envSets = (await loadJson(envFile, { sets: [] })).sets || [];
-  let runbooks = (await loadJson(runbookFile, { items: [] })).items || [];
-  let releases = (await loadJson(releaseFile, { items: [] })).items || [];
-  let hostProfiles = (await loadJson(hostsFile, { profiles: [] })).profiles || [];
+  // Legacy records get opaque identities without deriving anything from secrets.
+  // These migrate on the next successful write, never just by opening the vault.
+  const identify = (entries) => entries.map(e => ({ ...e, id: e.id || randomUUID() }));
+  let envSets, runbooks, releases, hostProfiles;
+  let envWrite = Promise.resolve();
+  const modules = new Map([
+    ['env-vault', workspaceLoader('团队环境配置', envFile, async () => {
+      envSets = ((await loadJson(envFile, { sets: [] })).sets || []).map(set => ({
+        ...set, version: set.version || randomUUID(), entries: identify(set.entries || []),
+        revisions: (set.revisions || []).map(rev => ({ ...rev, id: rev.id || randomUUID() })),
+      }));
+    })],
+    ['runbooks', workspaceLoader('脚本库', runbookFile, async () => {
+      runbooks = (await loadJson(runbookFile, { items: [] })).items || [];
+    })],
+    ['audit-release', workspaceLoader('审计和发布', releaseFile, async () => {
+      releases = (await loadJson(releaseFile, { items: [] })).items || [];
+    })],
+    ['net-diag', workspaceLoader('网络诊断', hostsFile, async () => {
+      hostProfiles = (await loadJson(hostsFile, { profiles: [] })).profiles || [];
+    })],
+  ]);
 
   const localAudit = createAuditLog(opsAuditFile);
 
@@ -201,15 +220,14 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath() } 
     return filtered.slice(0, 250);
   }
 
-  function sanitizeEnvSet(set, reveal, key) {
+  function sanitizeEnvSet(set, reveal, key, entryId) {
     return {
       ...set,
-      revisions: (set.revisions || []).map(({ at, by, count }) => ({ at, by, count })),
-      entries: (set.entries || []).map((e) => ({
-        ...e,
-        value: e.secret && (!reveal || (key !== undefined && key !== e.key)) ? '••••••••' : e.value,
-        masked: e.secret && (!reveal || (key !== undefined && key !== e.key)),
-      })),
+      revisions: set.revisions.map(({ id, at, by, count }) => ({ id, at, by, count })),
+      entries: set.entries.map(e => {
+        const masked = e.secret && (!reveal || (key !== undefined && key !== e.key) || (entryId !== undefined && entryId !== e.id));
+        return { ...e, value: masked ? '••••••••' : e.value, masked };
+      }),
     };
   }
   function sensitiveHistory(set) {
@@ -217,11 +235,92 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath() } 
       .flat().filter(entry => entry.secret).map(entry => entry.key));
   }
 
+  function uniqueEnvKeys(entries) {
+    const first = new Map();
+    for (const [i, entry] of entries.entries()) {
+      const key = String(entry.key || '').trim();
+      if (!key) continue;
+      if (first.has(key)) throw fail(`第 ${first.get(key)} 行与第 ${i + 1} 行的变量名重复，请更名或删除重复行。`);
+      first.set(key, i + 1);
+    }
+  }
+
+  function envConflict() {
+    return fail('配置集或历史版本已变更，请刷新后重新选择。', 409);
+  }
+
+  function updateEnv(action, payload, access, actor, recordAudit) {
+    const result = envWrite.then(async () => {
+      if (!access.edit) throw fail('未授予环境配置编辑权限。', 403);
+      if (action === 'restore-revision' && !payload.revisionId && Object.hasOwn(payload, 'index'))
+        throw fail('旧版历史列表无法确认所选版本。请更新环境密钥插件，刷新后重新选择。', 409);
+      const existing = envSets.find(s => s.id === payload.id);
+      if (!existing && (action !== 'upsert' || payload.id)) throw envConflict();
+      if (existing && (action === 'restore-revision' || payload.version !== undefined) && existing.version !== payload.version)
+        throw envConflict();
+
+      const snapshot = existing && {
+        id: existing.version, at: existing.updatedAt, by: existing.updatedBy || '本机',
+        count: existing.entries.length, entries: existing.entries,
+      };
+      const revisions = existing ? [snapshot, ...existing.revisions].slice(0, 15) : [];
+      const stamp = { revisions, version: randomUUID(), updatedAt: new Date().toISOString(), updatedBy: actor };
+      let next;
+      let detail;
+      if (action === 'upsert') {
+        const name = String(payload.name || '').trim().slice(0, 80);
+        const env = String(payload.env || 'dev').trim().slice(0, 32);
+        if (!name) throw fail('请填写配置集名称。');
+        const input = Array.isArray(payload.entries) ? payload.entries : [];
+        uniqueEnvKeys(input);
+        const byKey = new Map();
+        for (const entry of existing?.entries || []) {
+          if (!byKey.has(entry.key)) byKey.set(entry.key, []);
+          byKey.get(entry.key).push(entry);
+        }
+        const entries = input.map(item => {
+          const key = String(item.key || '').trim();
+          const matches = byKey.get(key) || [];
+          const prev = item.id ? matches.find(e => e.id === item.id) : matches.length === 1 ? matches[0] : undefined;
+          if (item.masked && !prev?.secret) throw fail('无法匹配原变量，请刷新，或在更名时填写新的敏感值。');
+          const secret = item.secret === true;
+          if (!secret && !access.reveal && matches.some(e => e.secret)) throw fail('取消密钥标记需要查看敏感值权限。', 403);
+          const value = item.masked ? prev.value : String(item.value ?? '');
+          return { id: prev?.id || randomUUID(), key, value, secret, note: String(item.note || '').slice(0, 120) };
+        }).filter(e => e.key);
+        next = { id: existing?.id || randomUUID(), name, project: String(payload.project || '').trim().slice(0, 80), env, entries, ...stamp };
+        detail = `${name} (${env}) · ${next.version}`;
+      } else if (action === 'restore-revision') {
+        const rev = existing.revisions.find(r => r.id === payload.revisionId);
+        if (!rev || !Array.isArray(rev.entries)) throw envConflict();
+        uniqueEnvKeys(rev.entries);
+        const sensitive = sensitiveHistory(existing);
+        if (!access.reveal && [...existing.entries, ...rev.entries].some(entry => sensitive.has(entry.key)))
+          throw fail('恢复涉及敏感变量的版本需要查看敏感值权限。', 403);
+        const entries = identify(rev.entries).map(e => ({ ...e, secret: sensitive.has(e.key) }));
+        next = { ...existing, ...stamp, entries };
+        detail = `${rev.id} → ${next.version} · ${existing.name} (${existing.env})`;
+      } else {
+        detail = existing.name;
+      }
+
+      const sets = !next ? envSets.filter(s => s !== existing)
+        : existing ? envSets.map(s => s === existing ? next : s) : [next, ...envSets];
+      await atomicFile(envFile, JSON.stringify({ sets }, null, 2));
+      envSets = sets;
+      await recordAudit(actor, 'env-vault', action, detail);
+      return { sets: sets.map(s => sanitizeEnvSet(s, false)) };
+    });
+    envWrite = result.catch(() => {});
+    return result;
+  }
+
   const runningScripts = new Map();
   const scriptResults = new Set();
   return {
     recordAudit: (actor, module, action, detail, outcome = 'ok') => localAudit.record(actor, `${module}.${action}`, outcome, String(detail || '').slice(0, 200)),
     async request(module, action, payload = {}, context = {}) {
+      await modules.get(module)?.load();
       const actor = context.actor || '本机';
       const access = context.access || { edit: true, reveal: true, run: true, control: true };
       const audit = context.audit || localAudit;
@@ -233,54 +332,15 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath() } 
         if (action === 'get') {
           const reveal = payload.reveal === true && access.reveal === true;
           if (reveal) await recordAudit(actor, 'env-vault', 'reveal', payload.setId || 'all');
-          return { sets: envSets.map((s) => sanitizeEnvSet(s, reveal && (!payload.setId || payload.setId === s.id), payload.key)), canReveal: access.reveal === true };
+          return { sets: envSets.map((s) => sanitizeEnvSet(s, reveal && (!payload.setId || payload.setId === s.id), payload.key, payload.entryId)), canReveal: access.reveal === true };
         }
-        if (action === 'upsert') {
-          if (!access.edit) throw fail('未授予环境配置编辑权限。', 403);
-          const name = String(payload.name || '').trim().slice(0, 80);
-          const env = String(payload.env || 'dev').trim().slice(0, 32);
-          if (!name) throw fail('请填写配置集名称。');
-          const existing = payload.id ? envSets.find((s) => s.id === payload.id) : null;
-          const entries = (Array.isArray(payload.entries) ? payload.entries : []).map((item) => {
-            const key = String(item.key || '').trim();
-            const prev = existing?.entries?.find((e) => e.key === key);
-            if (item.masked && !prev?.secret) throw fail('更名时请先填写新的敏感值。');
-            if (prev?.secret && !item.secret && !access.reveal) throw fail('取消密钥标记需要查看敏感值权限。', 403);
-            const value = item.masked ? prev.value : String(item.value ?? '');
-            return { key, value, secret: item.secret === true, note: String(item.note || '').slice(0, 120) };
-          }).filter((e) => e.key);
-          const revisions = existing?.revisions ? [...existing.revisions] : [];
-          if (existing) {
-            revisions.unshift({ at: existing.updatedAt, by: existing.updatedBy || '本机', count: existing.entries.length, entries: existing.entries });
-            if (revisions.length > 15) revisions.length = 15;
-          }
-          const next = {
-            id: existing?.id || randomUUID(),
-            name,
-            project: String(payload.project || '').trim().slice(0, 80),
-            env,
-            entries,
-            revisions,
-            updatedAt: new Date().toISOString(),
-            updatedBy: actor,
-          };
-          if (existing) Object.assign(existing, next);
-          else envSets.unshift(next);
-          await atomicFile(envFile, JSON.stringify({ sets: envSets }, null, 2));
-          await recordAudit(actor, 'env-vault', 'upsert', `${name} (${env})`);
-          return { sets: envSets.map((s) => sanitizeEnvSet(s, false)) };
-        }
-        if (action === 'remove') {
-          if (!access.edit) throw fail('未授予环境配置编辑权限。', 403);
-          const target = envSets.find((s) => s.id === payload.id);
-          envSets = envSets.filter((s) => s.id !== payload.id);
-          await atomicFile(envFile, JSON.stringify({ sets: envSets }, null, 2));
-          await recordAudit(actor, 'env-vault', 'remove', target?.name || payload.id);
-          return { sets: envSets.map((s) => sanitizeEnvSet(s, false)) };
-        }
+        if (['upsert', 'remove', 'restore-revision'].includes(action))
+          return updateEnv(action, payload, access, actor, recordAudit);
         if (action === 'export') {
           const set = envSets.find((s) => s.id === payload.id);
           if (!set) throw fail('未找到配置集。', 404);
+          if (payload.version !== undefined && set.version !== payload.version) throw envConflict();
+          uniqueEnvKeys(set.entries);
           const includeSecrets = payload.includeSecrets === true;
           if (includeSecrets && !access.reveal) throw fail('导出明文密钥需要查看敏感值权限。', 403);
           if (includeSecrets) await recordAudit(actor, 'env-vault', 'export-secrets', `${set.name} (${set.env})`);
@@ -293,8 +353,9 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath() } 
           if (!set) throw fail('未找到配置集。', 404);
           const sensitive = sensitiveHistory(set);
           return {
-            revisions: (set.revisions || []).map((rev, index) => ({
-              index,
+            version: set.version,
+            revisions: set.revisions.map(rev => ({
+              id: rev.id,
               at: rev.at,
               by: rev.by || '本机',
               count: rev.count ?? (rev.entries?.length || 0),
@@ -307,28 +368,6 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath() } 
               })),
             })),
           };
-        }
-        if (action === 'restore-revision') {
-          if (!access.edit) throw fail('未授予环境配置编辑权限。', 403);
-          const set = envSets.find((s) => s.id === payload.id);
-          if (!set) throw fail('未找到配置集。', 404);
-          const index = Number(payload.index);
-          const rev = Number.isInteger(index) ? set.revisions?.[index] : null;
-          if (!rev || !Array.isArray(rev.entries)) throw fail('未找到指定的历史版本。', 404);
-          const sensitive = sensitiveHistory(set);
-          if (!access.reveal && [...set.entries, ...rev.entries].some(entry => sensitive.has(entry.key)))
-            throw fail('恢复涉及敏感变量的版本需要查看敏感值权限。', 403);
-          const nextRevisions = [
-            { at: set.updatedAt, by: set.updatedBy || '本机', count: set.entries.length, entries: set.entries },
-            ...(set.revisions || []),
-          ].slice(0, 15);
-          set.entries = rev.entries.map((e) => ({ ...e, secret: sensitive.has(e.key) }));
-          set.revisions = nextRevisions;
-          set.updatedAt = new Date().toISOString();
-          set.updatedBy = actor;
-          await atomicFile(envFile, JSON.stringify({ sets: envSets }, null, 2));
-          await recordAudit(actor, 'env-vault', 'restore-revision', `${set.name} (${set.env}) ← ${rev.at}`);
-          return { sets: envSets.map((s) => sanitizeEnvSet(s, false)) };
         }
         throw fail('未知的环境配置操作。', 404);
       }

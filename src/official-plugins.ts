@@ -1,9 +1,11 @@
+import { remoteAccess, setSharedRequestError } from './workspace-remote';
+import { sharingServices } from '../shared/sharing.mjs';
 import { createPluginRegistry, type PluginRegistry } from '../shared/workspace-plugins.mjs';
 import { useSyncExternalStore } from 'react';
 
 export type PluginStatus = 'available' | 'enabled' | 'disabled' | 'incompatible';
-export type OfficialPlugin = { online?: boolean; sha256?: string; id: string; category?: string; categoryName?: string; icon?: string; capability?: string; tools?: string[]; platforms?: string[]; name: string; description: string; version: string; size: number; filename: string; status: PluginStatus; installedVersion?: string; installedSha256?: string; updateAvailable?: boolean };
-export type PluginView = 'catalog' | 'offline' | 'lan';
+export type OfficialPlugin = { online?: boolean; localOnly?: boolean; sha256?: string; id: string; category?: string; categoryName?: string; icon?: string; capability?: string; tools?: string[]; platforms?: string[]; name: string; description: string; version: string; size: number; filename: string; status: PluginStatus; preference?: 'enabled' | 'disabled'; recordedSha256?: string; recordedVersion?: string; installedVersion?: string; installedSha256?: string; updateAvailable?: boolean };
+export type PluginView = 'catalog' | 'offline' | 'lan' | 'local';
 export type PluginIntent = { address?: string; share?: boolean };
 export type OfflinePackage = { filename: string; plugin?: OfficialPlugin & {sha256: string}; problem?: string };
 export type OfflineScan = { folder: string; packages: OfflinePackage[]; warning?: string };
@@ -21,6 +23,7 @@ export type PluginDownloadResult = {
   errors: { name: string; message: string }[];
 };
 export type DesktopCommandStatus = { installed: boolean; message: string; path?: string };
+type PluginSelection = OfficialPlugin & { confirmSchedule?: boolean };
 type Action = 'update' | 'install' | 'import' | 'enable' | 'disable' | 'uninstall';
 declare global {
   interface Window {
@@ -30,64 +33,155 @@ declare global {
       request(action: 'offline-folder' | 'offline-clear'): Promise<string>;
       request(action: 'offline-choose'): Promise<string | null>;
       request(action: 'offline-scan'): Promise<OfflineScan>;
-      request(action: 'offline-install', item: {id:string; sha256:string; filename:string}): Promise<string>;
+      request(action: 'offline-install', item: PluginSelection): Promise<string>;
       request(action: 'share-status' | 'share-stop' | 'share-refresh'): Promise<PluginShareStatus>;
       request(action: 'share-start', options: { host: string; port: number; folder: string }): Promise<PluginShareStatus>;
       request(action: 'lan-scan', options: { address: string }): Promise<LanScan>;
       request(action: 'lan-disconnect'): Promise<void>;
-      request(action: 'lan-install', item: { address: string; id: string; sha256: string }): Promise<string>;
+      request(action: 'lan-install', item: PluginSelection & { address: string }): Promise<string>;
       request(action: 'download-all'): Promise<PluginDownloadResult | null>;
       request(action: 'download-use'): Promise<string>;
       onDownloadProgress?(listener: (data: PluginDownloadProgress) => void): () => void;
-      request(action: Action, id?: string): Promise<string | null>;
+      request(action: 'preview-import'): Promise<OfficialPlugin | null>;
+      request(action: Action, item: PluginSelection): Promise<string | null>;
       onChange(listener: () => void): () => void;
       commandStatus?(retry?: boolean): Promise<DesktopCommandStatus>;
     };
   }
 }
 const subscribers = new Set<() => void>();
-let snapshot = { registry: createPluginRegistry([]), searchId: '', revisions: {} as Record<string,string>, styles: [] as string[], ready: false, plugins: [] as OfficialPlugin[], error: '' };
+const emptySnapshot = () => ({
+  registry: createPluginRegistry([]), searchId: '', revisions: {} as Record<string, string>, styles: [] as string[],
+  ready: false, plugins: [] as OfficialPlugin[], error: '',
+});
+let snapshot = emptySnapshot();
 let cleanup: (() => void) | undefined;
-let sequence = 0;
-export async function refreshOfficialPlugins() {
-  const revision = ++sequence;
-  let registry = createPluginRegistry([]);
-  let revisions: Record<string,string> = {};
-  let plugins: OfficialPlugin[] = [], styles: string[] = [], error = '';
-  try {
-    if (window.devkitPlugins) {
-      ({ plugins, revisions, registry, styles } = await window.devkitPlugins.request('snapshot'));
-    } else {
-      const response = await fetch('/api/official-plugins', { cache: 'no-store' });
-      if (response.ok) {
-        const data = await response.json();
-        if (!data.registry || !data.revisions) throw new Error('共享主机未返回插件注册表。');
-        registry = data.registry; styles = data.styles; revisions = data.revisions;
-      }
-      else if (response.status !== 401) throw new Error('无法读取主机插件状态。');
-    }
-  } catch (failure) { error = (failure as Error).message; }
-  if (revision !== sequence) return;
-  const searchId = registry.features['task-search-v1'] || '';
-  const next = { registry, searchId, revisions, ready: true, plugins, styles, error };
-  if (snapshot.ready && JSON.stringify(registry) === JSON.stringify(snapshot.registry) && JSON.stringify(snapshot.revisions) === JSON.stringify(revisions) && error === snapshot.error && JSON.stringify(plugins) === JSON.stringify(snapshot.plugins)
-      && JSON.stringify(styles) === JSON.stringify(snapshot.styles)) return;
+let generation = 0;
+let pending: Promise<void> | undefined;
+let controller: AbortController | undefined;
+let timer: number | undefined;
+let locked = false;
+
+function publish(next: typeof snapshot) {
+  if (JSON.stringify(next) === JSON.stringify(snapshot)) return;
   snapshot = next;
   subscribers.forEach(notify => notify());
 }
+
+function stopPolling() {
+  generation++;
+  controller?.abort();
+  controller = undefined;
+  pending = undefined;
+  window.clearTimeout(timer);
+}
+
+// Keep the last good registry while the same visitor reauthenticates. Never
+// reuse either that registry or a pending response in a different session.
+export function changePluginSession(keepDrafts: boolean) {
+  stopPolling();
+  locked = false;
+  setSharedRequestError('');
+  if (!keepDrafts) publish(emptySnapshot());
+}
+
+export function lockPluginSession() {
+  stopPolling();
+  locked = true;
+  setSharedRequestError('共享会话已失效，请重新登录。', true);
+}
+
+async function readSnapshot(epoch: number) {
+  const desktop = window.devkitPlugins;
+  let timeout: number | undefined;
+  try {
+    let result: Pick<typeof snapshot, 'registry' | 'revisions' | 'styles'> & { plugins?: OfficialPlugin[] };
+    if (desktop) result = await desktop.request('snapshot');
+    else {
+      const access = remoteAccess();
+      if (!access) return;
+      const request = new AbortController();
+      controller = request;
+      timeout = window.setTimeout(() => request.abort(), 15_000);
+      const response = await fetch('/api/official-plugins', { cache: 'no-store', signal: request.signal });
+      if (epoch !== generation) return;
+      if (response.status === 401) {
+        window.dispatchEvent(new Event('devkit:session-required'));
+        return;
+      }
+      if (!response.ok) throw new Error('无法读取主机插件状态。');
+      const data = await response.json();
+      if (epoch !== generation) return;
+      // Cookies are shared with other tabs. Do not adopt a new identity or
+      // changed permissions in this tab without resetting the workspace.
+      if (data.access && ((data.access.visitor || '') !== (access.visitor || '') ||
+          JSON.stringify(sharingServices(data.access)) !== JSON.stringify(access.services))) {
+        window.dispatchEvent(new Event('devkit:session-required'));
+        return;
+      }
+      result = data;
+    }
+    if (epoch !== generation) return;
+    const { registry, revisions, styles = [], plugins = [] } = result;
+    if (![registry?.workspaces, registry?.features, registry?.tools, registry?.protocols, revisions].every(
+      map => map && typeof map === 'object' && !Array.isArray(map) && Object.values(map).every(value => typeof value === 'string')
+    ) || !Array.isArray(styles) || !Array.isArray(plugins)) throw new Error('未收到完整的插件状态。');
+    if (!desktop) setSharedRequestError('');
+    publish({ registry, revisions, styles, plugins, searchId: registry.features['task-search-v1'] || '', ready: true, error: '' });
+  } catch (failure) {
+    if (epoch !== generation) return;
+    const error = desktop ? (failure as Error).message : controller?.signal.aborted
+      ? '读取共享栏目超时，请检查连接后重试。' : '暂时无法读取共享栏目，将自动重试。';
+    if (!desktop) setSharedRequestError('暂时无法核对共享权限，请在连接恢复后重试。');
+    publish({ ...snapshot, ready: !!desktop || snapshot.ready, error });
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+function schedulePoll() {
+  window.clearTimeout(timer);
+  if (!subscribers.size || !remoteAccess() || locked || window.devkitPlugins) return;
+  timer = window.setTimeout(() => {
+    if (document.hidden) schedulePoll();
+    else void refreshOfficialPlugins();
+  }, 3000);
+}
+
+export function refreshOfficialPlugins(): Promise<void> {
+  if (locked) return Promise.resolve();
+  // Desktop changes are notifications of new writes, not periodic polls.
+  if (window.devkitPlugins) return readSnapshot(++generation);
+  if (pending) return pending;
+  const epoch = generation;
+  window.clearTimeout(timer);
+  pending = readSnapshot(epoch).finally(() => {
+    if (epoch !== generation) return;
+    pending = undefined;
+    controller = undefined;
+    schedulePoll();
+  });
+  return pending;
+}
+
 function subscribe(notify: () => void) {
   subscribers.add(notify);
   if (subscribers.size === 1) {
-    void refreshOfficialPlugins();
-    if (window.devkitPlugins) cleanup = window.devkitPlugins.onChange(refreshOfficialPlugins);
-    else {
-      const timer = window.setInterval(() => { if (!document.hidden) void refreshOfficialPlugins(); }, 3000);
-      cleanup = () => window.clearInterval(timer);
-    }
+    if (window.devkitPlugins) {
+      void refreshOfficialPlugins();
+      cleanup = window.devkitPlugins.onChange(refreshOfficialPlugins);
+    } else if (remoteAccess()) void refreshOfficialPlugins();
   }
-  return () => { subscribers.delete(notify); if (!subscribers.size) cleanup?.(); };
+  return () => {
+    subscribers.delete(notify);
+    if (!subscribers.size) {
+      cleanup?.();
+      stopPolling();
+    }
+  };
 }
-export function useOfficialPlugins() { return useSyncExternalStore(subscribe, () => snapshot, () => snapshot); }
+export const officialPluginStore = { subscribe, getSnapshot: () => snapshot };
+export function useOfficialPlugins() { return useSyncExternalStore(subscribe, officialPluginStore.getSnapshot, officialPluginStore.getSnapshot); }
 export const pluginAssetUrl = (id: string, file: string) => new URL('/official-plugins/assets/' + encodeURIComponent(id) + '/' + encodeURIComponent(file) + '?v=' + encodeURIComponent(snapshot.revisions[id] || ''), document.baseURI).href;
 export function rememberPluginView(view: PluginView) {
   try { localStorage.setItem('devkit:plugin-view', view); } catch { /* The folder is saved separately by the host. */ }
@@ -96,7 +190,7 @@ export function openPluginManager(id?: string, view?: PluginView, intent?: Plugi
   if (!view) {
     try {
       const previous = localStorage.getItem('devkit:plugin-view');
-      view = previous === 'offline' || previous === 'lan' ? previous : 'catalog';
+      view = previous === 'offline' || previous === 'lan' || (previous === 'local' && !id) ? previous : 'catalog';
     }
     catch { view = 'catalog'; }
   }

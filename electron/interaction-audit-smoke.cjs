@@ -1,7 +1,6 @@
 const assert = require('node:assert/strict');
 const { clipboard } = require('electron');
 const fs = require('node:fs/promises');
-const path = require('node:path');
 
 // Use real UI actions, the native save bridge and OS clipboard; no React-state injection.
 module.exports = function interactionAudit(window, output) {
@@ -16,15 +15,14 @@ module.exports = function interactionAudit(window, output) {
   };
   const snapshot = async () => {
     await js(`document.querySelector('button[aria-label="关闭通知"]')?.click()`);
-    await fs.unlink(path.join(output, 'saved.txt')).catch(error => { if (error.code !== 'ENOENT') throw error; });
     await js(`document.querySelector('.top-actions button[title="保存工作区"]').click()`);
     await wait(`document.querySelector('.save-dialog').open`);
     assert.equal(await js('document.querySelector(".save-dialog .run-button").disabled'), await js('document.querySelector(".snapshot-summary strong").textContent === "0"'));
     await js(`document.querySelector('.save-dialog .sensitive-toggle input')?.click()`);
     assert.equal(await js('document.querySelector(".save-dialog .run-button").disabled'), false);
-    await js(`document.querySelector('.save-dialog .run-button').click()`);
+    const file = await require('./smoke-ipc.cjs').saveCase(window, 'snapshot', () => js(`document.querySelector('.save-dialog .run-button').click()`));
     await wait(`!document.querySelector('.save-dialog').open && document.querySelector('.app-toast')?.textContent.includes('已保存')`);
-    return JSON.parse(await fs.readFile(path.join(output, 'saved.txt'), 'utf8'));
+    return JSON.parse(await fs.readFile(file, 'utf8'));
   };
   const run = async () => {
     await js(`document.querySelector('${pane} .run-button').click()`);
@@ -39,15 +37,9 @@ module.exports = function interactionAudit(window, output) {
     await js(`document.querySelector('${pane} button[aria-label="复制结果"]').click()`);
     await wait(`document.querySelector('.app-toast')?.textContent.includes('已复制到剪贴板')`);
     assert.equal((await clipboard.readText()).replace(/\r\n/g, '\n'), before.output.replace(/\r\n/g, '\n'), `${id}: whole result clipboard`);
-    await js(`document.querySelector('${pane} button[aria-label="导出结果文件"]').click()`);
-    await wait(`document.querySelector('.app-toast')?.textContent.includes('已保存')`);
-    // The save toast can survive a preceding snapshot; poll the real saved bytes too.
-    let exported;
-    for (let attempt = 0; attempt < 100; attempt++) {
-      exported = await fs.readFile(path.join(output, 'saved.txt'), 'utf8');
-      if (exported === before.output) break;
-      await new Promise(resolve => setTimeout(resolve, 20));
-    }
+    const file = await require('./smoke-ipc.cjs').saveCase(window, 'result', () =>
+      js(`document.querySelector('${pane} button[aria-label="导出结果文件"]').click()`));
+    const exported = await fs.readFile(file, 'utf8');
     assert.equal(exported, before.output, `${id}: exact exported result`);
     const clear = await js(`!!document.querySelector('${pane} button[aria-label="清空输入"]')`);
     if (clear) {

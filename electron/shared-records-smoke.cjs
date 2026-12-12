@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { mkdir, rename, rmdir } = require('node:fs/promises');
+const { mkdir, readFile, rename, rmdir } = require('node:fs/promises');
 const { DatabaseSync } = require('node:sqlite');
 const { BrowserWindow } = require('electron');
 const { randomUUID } = require('node:crypto');
@@ -27,8 +27,13 @@ module.exports = async function records(desktop, url, visitors, results, wait) {
   await ops('runbooks','upsert',{name,category:'验收',risk:'low',template:'echo shared-flow-ok',params:[]});
   await ops('audit-release','upsert',{title:name,version:'v1',status:'draft',checklist:[]});
   await ops('net-diag','save-profile',{name,enabled:false,content:'127.0.0.1 example.test'});
+  const initialCount = results.length;
   const ids = ['db-workbench','containers','cron-jobs','env-vault','runbooks','audit-release','net-diag'];
   desktop.setMinimumSize(360,580);
+  assert.deepEqual(visitors.map(v => v.name).sort(), ['editor', 'operator', 'reader']);
+  // Keep the expected actions independent of the accounts supplied to the service.
+  // A missing grant or an accidental extra grant must not change both sides of the check.
+  const operatorActions = { 'db-workbench': 'query', 'cron-jobs': 'control', runbooks: 'run' };
   for (const visitor of [null,...visitors]) {
     const win = visitor ? new BrowserWindow({show:false,useContentSize:true,webPreferences:{
       partition:'records-' + randomUUID(),offscreen:true,backgroundThrottling:false,sandbox:true}}) : desktop;
@@ -45,7 +50,7 @@ module.exports = async function records(desktop, url, visitors, results, wait) {
       for (const width of [1340,390]) {
         await require('./shared-viewport.cjs')(win,width);
         for (const id of ids) {
-          const granted = flag => !visitor || visitor.services[id][flag] === true;
+          const granted = flag => !visitor || role === 'editor' || (role === 'operator' && operatorActions[id] === flag);
           const editable = granted('edit');
           const scope = visitor ? '.portal-page:not([hidden]) .ops-workspace' : '.workspace:not([hidden]) .ops-workspace';
           const q = selector => 'document.querySelector(' + JSON.stringify(scope + ' ' + selector) + ')';
@@ -93,10 +98,45 @@ module.exports = async function records(desktop, url, visitors, results, wait) {
             }
             await wait(win,q('textarea') + '?.value.includes("services:")');
             assert.equal(await js(q('textarea') + '.readOnly'),!editable);
-            if (editable) { await click(button('备份并保存文件')); await wait(win,q('[role=status]') + '?.textContent.includes("已备份")'); }
+            if (editable) {
+              const project = { id: stack.projects[0].id };
+              const original = await readFile(composeFile, 'utf8');
+              const previous = (await ops('containers','read-compose',project)).backupPath;
+              const saved = () => q('.ops-banner-note[role=status]') + '?.textContent.includes("已保存")';
+              await click(button('备份并保存文件'));
+              await wait(win,saved());
+              assert.equal(await readFile(composeFile, 'utf8'), original);
+              assert.equal((await ops('containers','read-compose',project)).backupPath, previous);
+              const changed = original + '# ' + randomUUID() + '\n';
+              await js(`{const el=${q('textarea')};Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,${JSON.stringify(changed)});el.dispatchEvent(new Event('input',{bubbles:true}));}`);
+              await click(button('备份并保存文件'));
+              await wait(win,saved() + ' && ' + button('恢复上次备份'));
+              assert.equal(await readFile(composeFile, 'utf8'), changed);
+              const { backupPath } = await ops('containers','read-compose',project);
+              assert.equal(await readFile(backupPath, 'utf8'), original);
+              await click(button('恢复上次备份'));
+              await click('[...document.querySelectorAll(".confirm-dialog button")].find(b=>b.textContent.trim()==="恢复备份")');
+              await wait(win,q('.ops-banner-note[role=status]') + '?.textContent.includes("已恢复")');
+              assert.equal(await readFile(composeFile, 'utf8'), original);
+              assert.equal(await js(q('textarea') + '.value'), original);
+            } else assert.ok(!await js('Boolean(' + button('备份并保存文件') + ')'));
           } else if (id === 'cron-jobs') {
-            if (granted('control')) { await click(button('立即执行')); await wait(win,q('.ops-list summary') + '?.textContent.includes("双端验收")'); }
-            else { assert.ok(!await js('Boolean(' + button('立即执行') + ')')); await click(button('执行历史 (')); }
+            const run = button('立即执行');
+            const before = (await ops('cron-jobs','get')).history;
+            if (granted('control')) {
+              await click(run);
+              await wait(win,button('执行历史 (' + (before.length + 1) + ')'));
+            } else assert.ok(!await js('Boolean(' + run + ')'));
+            await click(button('执行历史 ('));
+            if (granted('control')) {
+              await wait(win,q('.ops-list summary') + '?.textContent.includes("退出码 0")');
+              const latest = (await ops('cron-jobs','get')).history[0];
+              assert.ok(!before.some(record => record.id === latest.id));
+              assert.equal(latest.jobName, name);
+              assert.equal(latest.trigger, 'manual');
+              assert.equal(latest.exitCode, 0);
+              assert.match(await js(q('.ops-list details') + '.textContent'), /双端验收.*shared-flow-ok/s);
+            }
           } else if (id === 'env-vault') {
             const field = q('input[aria-label="EXAMPLE 的值"]');
             await wait(win,field);
@@ -109,8 +149,12 @@ module.exports = async function records(desktop, url, visitors, results, wait) {
             } else assert.ok(!await js('Boolean(' + button('显示或隐藏 EXAMPLE') + ')'));
           } else if (id === 'runbooks') {
             await wait(win,q('pre') + '?.textContent.includes("echo shared-flow-ok")');
-            if (granted('run')) { await click(button('在共享主机执行')); await wait(win,q('[role=status]') + '?.textContent.includes("exit 0")'); }
-            else assert.ok(!await js('Boolean(' + button('在共享主机执行') + ')'));
+            const run = button('在主机执行');
+            if (granted('run')) {
+              await click(run);
+              await wait(win,q('[role=status]') + '?.textContent.includes("退出码 0")');
+              await wait(win,buttons('.ops-card .ops-badge') + '.some(b=>b.textContent.includes("exit 0") && b.closest(".ops-card").querySelector("pre")?.textContent.trim()==="shared-flow-ok")');
+            } else assert.ok(!await js('Boolean(' + run + ')'));
           } else if (id === 'audit-release') {
             if (editable) {
               await click(button('编辑'));
@@ -118,21 +162,23 @@ module.exports = async function records(desktop, url, visitors, results, wait) {
               const save = '[...document.querySelectorAll("dialog[open] button")].find(b=>b.textContent.trim()==="保存发布单").click()';
               const draft = '验收草稿 ' + role + '-' + width;
               await js(`{const el=document.querySelector('dialog[open] textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,${JSON.stringify(draft)});el.dispatchEvent(new Event('input',{bubbles:true}));}`);
+              let restore;
               if (visitor) win.webContents.session.webRequest.onBeforeRequest({urls:[url + '/api/audit-release/upsert']}, (_request,done)=>done({cancel:true}));
-              else win.webContents.ipc.handle('devkit:ops',()=>({error:'保存中断，请重试'}));
+              else restore = require('./smoke-ipc.cjs').interruptWorkspace(win.webContents, id, '保存中断，请重试', [], 'upsert');
               try {
                 await js(save);
-                await wait(win,'document.querySelector("dialog[open] [role=alert]")?.textContent.length > 0');
+                await wait(win,'document.querySelector("dialog[open] .pc-inline-feedback[role=status]")?.textContent.includes(' +
+                  JSON.stringify(visitor ? '与共享主机的连接已中断' : '保存中断，请重试') + ')');
                 assert.equal(await js('document.querySelector("dialog[open] textarea").value'),draft);
               } finally {
                 if (visitor) win.webContents.session.webRequest.onBeforeRequest(null);
-                else win.webContents.ipc.removeHandler('devkit:ops');
+                else restore();
               }
               await js(save);
               await wait(win,'!document.querySelector("dialog[open]")');
               await wait(win,q('.ops-card pre') + '?.textContent.includes(' + JSON.stringify(draft) + ') || ' +
                 q('.ops-split') + '?.innerText.includes(' + JSON.stringify(draft) + ')');
-            }
+            } else assert.ok(!await js('Boolean(' + button('编辑') + ')'));
             await click(button('操作审计日志 ('));
             await wait(win,q('input[placeholder*="操作人"]'));
             await click(button('发布单 ('));
@@ -149,4 +195,7 @@ module.exports = async function records(desktop, url, visitors, results, wait) {
       }
     } finally { if (visitor) win.destroy(); }
   }
+  const records = results.slice(initialCount);
+  assert.equal(new Set(records.map(r => JSON.stringify([r.role,r.id,r.width]))).size, ids.length * 2 * (visitors.length + 1));
+  console.log('已有记录读写与权限', records.length, '项');
 };

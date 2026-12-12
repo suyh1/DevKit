@@ -1,3 +1,4 @@
+import { DraftContext } from './plugin-drafts';
 import ManualCopy from './ManualCopy';
 import { MotionPresence } from './Motion';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useId, useRef, useState } from 'react';
@@ -6,7 +7,7 @@ import { FileWarning, X } from 'lucide-react';
 import './confirmation.css';
 import { CloseChoice } from './DesktopClose';
 
-type Options = { title: string; detail: ReactNode; confirm: string; cancel?: string; slide?: boolean; context?: string; dismissOnly?: boolean };
+type Options = { title: string; detail: ReactNode; confirm: string; cancel?: string; slide?: boolean; context?: string; dismissOnly?: boolean; alternative?: { label: string; choose: () => void } };
 type Request = (options: Options) => Promise<boolean>;
 const ConfirmationContext = createContext<Request | null>(null);
 const ResetOverlayContext = createContext(() => {});
@@ -18,12 +19,18 @@ export function useConfirmation() {
   return request;
 }
 export function useBeforeUnload(dirty: boolean) {
+  const session = useContext(DraftContext);
   useEffect(() => {
     if (!dirty) return;
+    const token = Symbol();
+    session?.guards.add(token);
     const guard = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
     window.addEventListener('beforeunload', guard);
-    return () => window.removeEventListener('beforeunload', guard);
-  }, [dirty]);
+    return () => {
+      session?.guards.delete(token);
+      window.removeEventListener('beforeunload', guard);
+    };
+  }, [dirty, session]);
 }
 export function ConfirmationDialog({ options, settle, sequence = 0 }: { options: Options; settle: (allow: boolean) => void; sequence?: number }) {
   const slideStart = useRef<number | null>(null);
@@ -39,7 +46,9 @@ export function ConfirmationDialog({ options, settle, sequence = 0 }: { options:
     <div className="confirm-heading"><span className="confirm-icon"><FileWarning size={21} /></span><div>{options.context && <small>{options.context}</small>}<h2 id={heading}>{options.title}</h2></div></div>
     <p id={description}>{options.detail}</p>
     {options.slide && <label className="slide-confirm">拖到最右端并松开以确认<input aria-label="滑动确认强制终止" type="range" min={0} max={100} defaultValue={0} onPointerDown={e => { const bounds = e.currentTarget.getBoundingClientRect(); slideStart.current = e.clientX <= bounds.left + bounds.width * .2 ? e.pointerId : null; e.currentTarget.setPointerCapture(e.pointerId); }} onPointerCancel={e => { slideStart.current = null; e.currentTarget.value = '0'; }} onPointerUp={e => { if (slideStart.current === e.pointerId && e.currentTarget.valueAsNumber === 100) settle(true); else e.currentTarget.value = '0'; slideStart.current = null; }} onKeyDown={e => { if (e.key === 'Enter' && e.currentTarget.valueAsNumber === 100) settle(true); }} /></label>}
-    <footer>{!options.dismissOnly && <button ref={cancel} className="confirm-cancel" onClick={() => settle(false)}>{options.cancel || '继续编辑'}</button>}<button ref={options.dismissOnly ? cancel : undefined} className={options.dismissOnly ? 'run-button' : 'confirm-discard'} onClick={() => settle(true)}>{options.confirm}</button></footer>
+    <footer className={options.alternative ? 'confirm-choices' : undefined}>{!options.dismissOnly && <button ref={cancel} className="confirm-cancel" onClick={() => settle(false)}>{options.cancel || '继续编辑'}</button>}
+      {options.alternative && <button className="run-button" onClick={() => { options.alternative?.choose(); settle(true); }}>{options.alternative.label}</button>}
+      <button ref={options.dismissOnly ? cancel : undefined} className={options.dismissOnly ? 'run-button' : 'confirm-discard'} onClick={() => settle(true)}>{options.confirm}</button></footer>
   </dialog>;
 }
 

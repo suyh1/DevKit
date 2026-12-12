@@ -106,8 +106,9 @@ module.exports = async (window, output) => {
     assert.equal(await js(`document.querySelector('.log-pane pre').textContent.includes('paused-marker')`), false, 'Clear retains the cursor');
     await checkFooters(window.webContents, 4);
     await fs.appendFile(path.join(folder, 'app0.log'), 'INFO next-marker\n'); await wait(window.webContents, `document.querySelector('.log-pane pre').textContent.includes('next-marker')`);
-    await js(`document.querySelector('.log-pane button[title^="导出来源"]').click()`); await wait(window.webContents, `document.querySelector('.log-center > .pc-message[role=status]')?.textContent.includes('saved.txt')`);
-    const exported = await fs.readFile(path.join(output, 'saved.txt'), 'utf8'); assert.match(exported, /INFO/); assert.equal(exported.includes('private-value'), false);
+    const file = await require('./smoke-ipc.cjs').saveCase(window, 'logs', () =>
+      js(`document.querySelector('.log-pane button[title^="导出来源"]').click()`));
+    const exported = await fs.readFile(file, 'utf8'); assert.match(exported, /INFO/); assert.equal(exported.includes('private-value'), false);
     await fs.appendFile(path.join(folder, 'app0.log'), 'a'.repeat(25000) + '!\n'); await delay(2300);
     await js(`document.querySelector('.log-toolbar input[type=checkbox]').click()`); await fill('筛选日志内容', '(a+)+$');
     await wait(window.webContents, `[...document.querySelectorAll('.log-pane-error')].some(e=>e.textContent.includes('超时'))`);

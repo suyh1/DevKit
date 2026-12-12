@@ -7,7 +7,7 @@ import ConfigStorage from './ConfigStorage';
 import AboutDetails from './AboutDetails';
 import { TextInput } from './TextControl';
 import SegmentedControl from './SegmentedControl';
-import { refreshOfficialPlugins, useOfficialPlugins } from './official-plugins';
+import { changePluginSession, lockPluginSession, refreshOfficialPlugins, useOfficialPlugins } from './official-plugins';
 import { clearPortalPickups } from './publisher-pickups';
 import { themeStyles, normalizeThemeStyle } from './themes';
 import {
@@ -286,7 +286,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     );
   // Keep authorized editors mounted for drafts. Only available pages can be active.
   const services = session?.services || emptySharingServices();
-  const canOpen = (id: Page) => services[id]?.enabled && Object.hasOwn(plugins.registry.workspaces, id);
+  const canOpen = (id: Page) => plugins.ready && services[id]?.enabled && Object.hasOwn(plugins.registry.workspaces, id);
   const available = orderedModules.filter(item => canOpen(item.id));
   const page = canOpen(selectedPage) ? selectedPage : undefined;
   const active = page && services[page];
@@ -297,6 +297,8 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(true),
     [reauth, setReauth] = useState(false),
+    [locked, setLocked] = useState(false),
+    returnFocus = useRef<HTMLElement | null>(null),
     [source, setSource] = useState<string | null>(null);
   const confirm = useConfirmation();
   const resetOverlays = useResetOverlays();
@@ -308,7 +310,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   const notify = useCallback((text: string) => setNotice(text), []);
   const [searchOpen, setSearchOpen] = useState(false);
   useEffect(() => {
-    if (!session?.authenticated) { setSearchOpen(false); return; }
+    if (!session?.authenticated || locked) { setSearchOpen(false); return; }
     const key = (event: KeyboardEvent) => {
       if ((!event.ctrlKey && !event.metaKey) || event.key.toLowerCase() !== 'k' || event.isComposing) return;
       if (document.querySelector('dialog[open]:not(.command-dialog)')) return;
@@ -317,7 +319,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [session?.authenticated]);
+  }, [session?.authenticated, locked]);
   const attachContent = useCallback((node: HTMLDivElement | null) => {
     content.current = node;
     setScrollRoot(node);
@@ -369,7 +371,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     return () => resize.disconnect();
   }, [scrollRoot]);
   useLayoutEffect(() => {
-    if (!session?.authenticated) return;
+    if (!session?.authenticated || !plugins.ready || locked) return;
     const changed = () => {
       const requested = hashPage();
       const next = requested && canOpen(requested) ? requested : page || available[0]?.id;
@@ -391,7 +393,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
       window.removeEventListener("popstate", changed);
       window.removeEventListener("hashchange", changed);
     };
-  }, [session, page, order, plugins.registry]);
+  }, [session, page, order, plugins.registry, plugins.ready, locked]);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(""), 7000);
@@ -406,7 +408,10 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
         }
       : value;
     const grants = (current: Session) => JSON.stringify(sharingServices({ services: current.services }));
-    if (session?.authenticated && (!normalized.authenticated || (session.visitor || '') !== (normalized.visitor || '') || grants(session) !== grants(normalized))) {
+    const sameScope = !!session?.authenticated && normalized.authenticated &&
+      (session.visitor || '') === (normalized.visitor || '') && session.role === normalized.role && grants(session) === grants(normalized);
+    if (session?.authenticated && !sameScope) {
+      returnFocus.current = null;
       if (!normalized.authenticated || session.visitor !== normalized.visitor) clearPortalPickups();
       if (history.state?.creation) history.replaceState(null, '');
       sharedTabs.reset();
@@ -419,19 +424,17 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
       setOrderTrigger(null);
       setNotice('');
       positions.current = {};
-      setSession(null);
+      setRecentPages([]);
     }
     if (normalized.authenticated) {
-      // A pre-login plugin request may have returned 401. Resolve the deep link
-      // only after refreshing the list with this visitor's permissions.
-      await refreshOfficialPlugins();
       setVisitor(normalized.visitor || '');
       remember('devkit:portal-visitor', normalized.visitor || '');
-    } else {
-      void refreshOfficialPlugins();
     }
     setRemoteAccess(normalized.authenticated ? normalized : null);
+    changePluginSession(sameScope);
     setSession(normalized);
+    setLocked(false);
+    setReauth(false);
   }
   async function connect() {
     setBusy(true);
@@ -453,10 +456,31 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     void connect();
   }, []);
   useEffect(() => {
-    const expired = () => setReauth(true);
+    if (!session?.authenticated || locked) return;
+    const expired = () => {
+      lockPluginSession();
+      returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      resetOverlays();
+      setDrawerOpen(false);
+      setOrderTrigger(null);
+      setGuideOpen(false);
+      setAboutOpen(false);
+      setLocked(true);
+      setReauth(true);
+    };
     window.addEventListener("devkit:session-required", expired);
+    // Register first, so even an immediate 401 on the first load locks the editor.
+    void refreshOfficialPlugins();
     return () => window.removeEventListener("devkit:session-required", expired);
-  }, []);
+  }, [session, locked, resetOverlays]);
+  useEffect(() => {
+    if (locked || !returnFocus.current) return;
+    const frame = requestAnimationFrame(() => {
+      returnFocus.current?.focus({ preventScroll: true });
+      returnFocus.current = null;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [locked]);
   async function login(event: React.FormEvent) {
     event.preventDefault();
     if (busy) return;
@@ -587,7 +611,8 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     </form>
   );
   return (
-    <main className={`workspace-portal ${session?.authenticated ? 'portal-authenticated' : 'portal-guest'}`}>
+    <>
+    <main inert={locked} aria-hidden={locked} className={`workspace-portal ${session?.authenticated ? 'portal-authenticated' : 'portal-guest'}`}>
       <header className="portal-bar">
         {session?.authenticated && <button className="portal-menu-button secondary-button" aria-label="打开共享导航" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}><Menu size={18} /></button>}
         {session?.authenticated ? (
@@ -717,7 +742,14 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
                 </button>
               </div>
             )}
-            {available.length === 0 && (
+            {plugins.error && (
+              <div role="alert" className="portal-notice">
+                <span>{plugins.error}{plugins.ready && '本次编辑已保留，连接恢复前暂停插件操作。'}</span>
+                <button type="button" className="text-button" onClick={() => void refreshOfficialPlugins()}>重试</button>
+              </div>
+            )}
+            {!plugins.ready && !plugins.error && <p className="portal-empty" role="status">正在读取可访问的共享栏目…</p>}
+            {plugins.ready && available.length === 0 && (
               <section className="portal-empty">
                 <h1>当前访客无可访问栏目</h1>
                 <p>请联系主机管理者检查服务开放设置。</p>
@@ -762,19 +794,6 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
                 />
               </WorkspacePane>
             )}
-            {reauth && (
-              <Modal
-                title="重新登录共享工作台"
-                closeLabel="关闭重新登录提示"
-                close={() => setReauth(false)}
-                busy={busy}
-              >
-                <p>
-                  会话已失效。用同一访客和权限重新登录可继续编辑。切换访客或权限后会清除当前草稿与响应。
-                </p>
-                {loginForm}
-              </Modal>
-            )}
             {source !== null && (
               <RequestCode source={source} close={() => setSource(null)} />
             )}
@@ -782,6 +801,18 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
         )}
       </div>
     </main>
+    {locked && <section className="portal-empty">
+      <h1>共享工作台已锁定</h1>
+      <button type="button" className="run-button" onClick={() => setReauth(true)}>重新登录</button>
+      <button type="button" className="text-button" onClick={() => void logout()}>退出登录</button>
+    </section>}
+    {reauth && (
+      <Modal title="重新登录共享工作台" closeLabel="关闭重新登录提示" close={() => setReauth(false)} busy={busy}>
+        <p>会话已失效。用同一访客和权限重新登录可继续编辑。切换访客或权限后会清除当前草稿与响应。</p>
+        {loginForm}
+      </Modal>
+    )}
+    </>
   );
 }
 

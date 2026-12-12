@@ -102,6 +102,18 @@ module.exports = async function toolPlugins(window, tools, install, waitFor) {
   await checkEntries(tools.flatMap(plugin => plugin.tools), false);
   for (const plugin of tools) {
     await install(plugin, true);
+    if (plugin.id === 'excel') {
+      // Corrupt the extracted worker only in this run's disposable profile.
+      const fs = require('node:fs/promises'), path = require('node:path');
+      const profile = require('electron').app.getPath('userData');
+      const worker = path.join(profile, 'official-plugins', plugin.id, plugin.sha256, 'tool.js');
+      assert.ok(worker.startsWith(path.resolve(process.env.DEVKIT_TEST_OUTPUT) + path.sep));
+      const expected = await fs.readFile(worker);
+      await fs.writeFile(worker, 'x');
+      await waitFor('window.devkitPlugins.request("list").then(list => list.find(p => p.id === "excel").status === "incompatible")');
+      await install(plugin);
+      assert.deepEqual(await fs.readFile(worker), expected);
+    }
     const entries = await checkEntries(plugin.tools, true);
     for (const [index,id] of plugin.tools.entries()) {
       const fileTool = ['jar-inspect','excel-inspect','parquet-view','sqlite-inspect','font-inspect','pixel-diff','image-compress','favicon-kit'].includes(id);

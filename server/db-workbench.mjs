@@ -6,7 +6,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { atomicFile } from './atomic-file.mjs';
+import { atomicJsonUpdates } from './atomic-file.mjs';
 
 const execFileAsync = promisify(execFile);
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -221,7 +221,7 @@ export async function createDbWorkbench(directory) {
   const folder = path.join(directory, 'db-workbench');
   const file = path.join(folder, 'state.json');
   await mkdir(folder, { recursive: true });
-  let state = { connections: [], savedQueries: [] };
+  const state = { connections: [], savedQueries: [] };
   try {
     const parsed = JSON.parse(await readFile(file, 'utf8'));
     if (Array.isArray(parsed.connections)) state.connections = parsed.connections;
@@ -230,9 +230,7 @@ export async function createDbWorkbench(directory) {
     if (err.code !== 'ENOENT') throw err;
   }
 
-  async function persist() {
-    await atomicFile(file, JSON.stringify(state, null, 2));
-  }
+  const updates = atomicJsonUpdates(file, state);
 
   function publicConnection(c) {
     return {
@@ -268,56 +266,60 @@ export async function createDbWorkbench(directory) {
         };
       }
       if (action === 'save-connection') {
-        if (!access.edit) throw fail('未授予数据库连接编辑权限。', 403);
-        const engine = payload.engine;
-        if (!['redis', 'sqlite', 'mysql', 'postgresql'].includes(engine)) throw fail('仅支持 Redis、SQLite、MySQL 或 PostgreSQL。');
-        const name = String(payload.name || '').trim().slice(0, 80);
-        if (!name) throw fail('请填写连接名称。');
-        const existing = payload.id ? state.connections.find((c) => c.id === payload.id) : null;
-        const record = {
-          id: existing?.id || randomUUID(),
-          name,
-          engine,
-          host: String(payload.host || (engine === 'sqlite' ? '' : '127.0.0.1')).trim().slice(0, 200),
-          port: Number(payload.port) || (engine === 'redis' ? 6379 : engine === 'mysql' ? 3306 : engine === 'postgresql' ? 5432 : 0),
-          username: String(payload.username || '').trim().slice(0, 120),
-          password: payload.clearPassword === true ? '' : payload.password !== undefined && payload.password !== '' ? String(payload.password) : (existing?.password || ''),
-          database: String(payload.database || '').trim().slice(0, 120),
-          filePath: String(payload.filePath || '').trim().slice(0, 500),
-          db: Math.max(0, Math.min(15, Number.parseInt(payload.db, 10) || 0)),
-          tls: payload.tls === true,
-          project: String(payload.project || '').trim().slice(0, 80),
-          readOnly: payload.readOnly !== false,
-          updatedAt: new Date().toISOString(),
-        };
-        if (engine === 'sqlite' && !record.filePath) throw fail('SQLite 连接请填写数据库文件路径。');
-        if (existing) Object.assign(existing, record);
-        else state.connections.unshift(record);
-        await persist();
+        await updates.update(draft => {
+          if (!access.edit) throw fail('未授予数据库连接编辑权限。', 403);
+          const engine = payload.engine;
+          if (!['redis', 'sqlite', 'mysql', 'postgresql'].includes(engine)) throw fail('仅支持 Redis、SQLite、MySQL 或 PostgreSQL。');
+          const name = String(payload.name || '').trim().slice(0, 80);
+          if (!name) throw fail('请填写连接名称。');
+          const existing = payload.id ? draft.connections.find((c) => c.id === payload.id) : null;
+          const record = {
+            id: existing?.id || randomUUID(),
+            name,
+            engine,
+            host: String(payload.host || (engine === 'sqlite' ? '' : '127.0.0.1')).trim().slice(0, 200),
+            port: Number(payload.port) || (engine === 'redis' ? 6379 : engine === 'mysql' ? 3306 : engine === 'postgresql' ? 5432 : 0),
+            username: String(payload.username || '').trim().slice(0, 120),
+            password: payload.clearPassword === true ? '' : payload.password !== undefined && payload.password !== '' ? String(payload.password) : (existing?.password || ''),
+            database: String(payload.database || '').trim().slice(0, 120),
+            filePath: String(payload.filePath || '').trim().slice(0, 500),
+            db: Math.max(0, Math.min(15, Number.parseInt(payload.db, 10) || 0)),
+            tls: payload.tls === true,
+            project: String(payload.project || '').trim().slice(0, 80),
+            readOnly: payload.readOnly !== false,
+            updatedAt: new Date().toISOString(),
+          };
+          if (engine === 'sqlite' && !record.filePath) throw fail('SQLite 连接请填写数据库文件路径。');
+          if (existing) Object.assign(existing, record);
+          else draft.connections.unshift(record);
+        });
         return { connections: state.connections.map(publicConnection), savedQueries: state.savedQueries };
       }
       if (action === 'remove-connection') {
-        if (!access.edit) throw fail('未授予数据库连接编辑权限。', 403);
-        state.connections = state.connections.filter((c) => c.id !== payload.id);
-        await persist();
+        await updates.update(draft => {
+          if (!access.edit) throw fail('未授予数据库连接编辑权限。', 403);
+          draft.connections = draft.connections.filter((c) => c.id !== payload.id);
+        });
         return { connections: state.connections.map(publicConnection), savedQueries: state.savedQueries };
       }
       if (action === 'save-query') {
-        if (!access.edit) throw fail('未授予保存查询权限。', 403);
-        const title = String(payload.title || '').trim().slice(0, 80);
-        const sql = String(payload.sql || '').slice(0, 50_000);
-        if (!title || !sql.trim()) throw fail('请填写查询标题与内容。');
-        const existing = payload.id ? state.savedQueries.find((q) => q.id === payload.id) : null;
-        const item = { id: existing?.id || randomUUID(), title, connectionId: payload.connectionId || '', sql, updatedAt: new Date().toISOString() };
-        if (existing) Object.assign(existing, item);
-        else state.savedQueries.unshift(item);
-        await persist();
+        await updates.update(draft => {
+          if (!access.edit) throw fail('未授予保存查询权限。', 403);
+          const title = String(payload.title || '').trim().slice(0, 80);
+          const sql = String(payload.sql || '').slice(0, 50_000);
+          if (!title || !sql.trim()) throw fail('请填写查询标题与内容。');
+          const existing = payload.id ? draft.savedQueries.find((q) => q.id === payload.id) : null;
+          const item = { id: existing?.id || randomUUID(), title, connectionId: payload.connectionId || '', sql, updatedAt: new Date().toISOString() };
+          if (existing) Object.assign(existing, item);
+          else draft.savedQueries.unshift(item);
+        });
         return { savedQueries: state.savedQueries };
       }
       if (action === 'remove-query') {
-        if (!access.edit) throw fail('未授予删除查询权限。', 403);
-        state.savedQueries = state.savedQueries.filter((q) => q.id !== payload.id);
-        await persist();
+        await updates.update(draft => {
+          if (!access.edit) throw fail('未授予删除查询权限。', 403);
+          draft.savedQueries = draft.savedQueries.filter((q) => q.id !== payload.id);
+        });
         return { savedQueries: state.savedQueries };
       }
       if (action === 'test') {
@@ -482,6 +484,6 @@ export async function createDbWorkbench(directory) {
       }
       throw fail('未知的数据库工作台操作。', 404);
     },
-    async close() {},
+    close: updates.flush,
   };
 }

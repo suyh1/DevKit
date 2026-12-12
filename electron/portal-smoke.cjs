@@ -18,7 +18,9 @@ app
       await fs.mkdir(output, { recursive: true });
       fixture = await (
         await import("./portal-fixture.mjs")
-      ).portalFixture(process.env.DEVKIT_TEST_APP || process.cwd());
+      ).portalFixture(process.env.DEVKIT_TEST_APP || process.cwd(),
+        process.argv.includes('--plugins-only') || process.env.DEVKIT_PORTAL_LOOPBACK === '1'
+          ? { bindAddress: '127.0.0.1' } : undefined);
       const scrollData = await fixture.store.get();
       scrollData.profiles.push(...Array.from({ length: 29 }, (_, index) => ({
         id: `scroll-profile-${index}`, name: `滚动档案 ${index}`, description: '独立滚动回归', variables: [], projects: [],
@@ -177,6 +179,14 @@ app
             document.head.append(style);
           });
         })()` });
+      }
+      if (!process.argv.includes('--legacy-popover') && !process.argv.includes('--select-only')) {
+        window.show();
+        window.focus();
+        window.webContents.focus();
+        await require('./portal-plugin-smoke.cjs')({ window, fixture, js, wait, login, button, fill });
+        assert.deepEqual(errors, []);
+        if (process.argv.includes('--plugins-only')) return;
       }
       await window.loadURL(fixture.url + "#projects");
       console.log('Portal: loaded');
@@ -783,7 +793,6 @@ app
       const expire = async () => {
         await fixture.host.start(shared);
         assert.equal(await js(getJar), 401);
-        await js("window.dispatchEvent(new Event('devkit:session-required'))");
         await wait('!!document.querySelector("[aria-label=关闭重新登录提示]")');
       };
       await expire();

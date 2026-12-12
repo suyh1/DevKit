@@ -58,13 +58,13 @@ export function useLibraryPackages(packages: OfflinePackage[], registered: Offic
         problems.push({ filename, problem: problem || '无法识别此插件包。' });
         continue;
       }
-      const { status = 'available', installedVersion, installedSha256 } = installed.get(plugin.id) || {};
+      const { status = 'available', installedVersion, installedSha256, preference, recordedSha256, recordedVersion } = installed.get(plugin.id) || {};
       const different = installedSha256 && installedSha256 !== plugin.sha256;
       if (different && installedVersion && installedVersion.localeCompare(plugin.version, 'en', { numeric: true }) >= 0) {
         problems.push({ filename, problem: '本机已有相同或更高版本，请重新扫描。' });
         continue;
       }
-      plugins.push({ ...plugin, filename, status, installedVersion, installedSha256, updateAvailable: !!different });
+      plugins.push({ ...plugin, filename, status, installedVersion, installedSha256, preference, recordedSha256, recordedVersion, updateAvailable: !!different });
     }
     return { plugins, problems };
   }, [packages, registered]);

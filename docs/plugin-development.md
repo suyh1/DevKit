@@ -32,6 +32,7 @@ npm run dev:plugins -- cron-jobs protobuf
 | 指定插件源码位置（PowerShell） | `$env:DEVKIT_PLUGINS_REPO = 'D:\code\DevKit-Plugins'` |
 
 - 参数使用插件仓库 `plugins/` 下的**目录名**。例如 `protobuf` 提供的工具 ID 是 `proto-diff`。协议驱动和运行时用 `serial-driver`、`ssh-node`，不要附加平台后缀。
+- `--smoke` 对所选插件的工作区和工具检查 390 和 1360 像素宽度下的可见性及横向溢出。SQLite 还会用含虚拟生成列和追加默认列的数据库，对照预览值和实际导出的 CSV。
 - `--changed` 比较插件仓库的工作目录和 HEAD，只识别 `plugins/<目录>/` 下的文件。可与手工指定的 ID 或 `--smoke` 一起使用。已经提交的修改、只改宿主、修改公共 SDK 等场景，请显式指定受影响插件。整个目录已删除时无法再构建该插件。
 - 联调使用当前源码的快照。修改后重新执行命令。如果有多个相互依赖的插件，请在同一次命令中列出。旧版脚本、缺包、同名入口、摘要不符都会报错，修正后直接重试。不会拿发布包顶替本次源码。
 - 传入串口插件时校验全部目标，按 Windows x64、Linux amd64、Linux ARM64、macOS Apple Silicon 选择本机驱动。SSH 运行时保留不同远端目标，首次构建可能要下载 Node.js 发行包，离线可预设 `DEVKIT_SSH_NODE_DIST_DIR`。注册检查不等同于真实串口、网络和远端执行测试。

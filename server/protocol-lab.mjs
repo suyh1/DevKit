@@ -3,7 +3,7 @@ import dgram from 'node:dgram';
 import path from 'node:path';
 import { mkdir, readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { atomicFile } from './atomic-file.mjs';
+import { atomicJsonUpdates } from './atomic-file.mjs';
 import { acquireWorkspaceLease } from './workspace-lease.mjs';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -78,7 +78,7 @@ export async function createProtocolLab(directory, plugins) {
   const file = path.join(folder, 'state.json');
   await mkdir(folder, { recursive: true });
 
-  let state = {
+  const state = {
     profiles: [],
     specs: [
       {
@@ -98,7 +98,10 @@ export async function createProtocolLab(directory, plugins) {
   try {
     const parsed = JSON.parse(await readFile(file, 'utf8'));
     if (Array.isArray(parsed.profiles)) state.profiles = parsed.profiles;
-    if (Array.isArray(parsed.specs) && parsed.specs.length) state.specs = parsed.specs;
+    if (Object.hasOwn(parsed, 'specs')) {
+      if (!Array.isArray(parsed.specs)) throw new Error('帧模板配置格式无效，请检查 protocol-lab/state.json。');
+      state.specs = parsed.specs;
+    }
   } catch (err) {
     if (err.code !== 'ENOENT') throw err;
   }
@@ -106,9 +109,7 @@ export async function createProtocolLab(directory, plugins) {
   const sessions = new Map(); // profileId -> { status, error, peers, send, close, frames }
   const framesByProfile = new Map();
 
-  async function persist() {
-    await atomicFile(file, JSON.stringify(state, null, 2));
-  }
+  const updates = atomicJsonUpdates(file, state);
 
   function getFrames(profileId) {
     if (!framesByProfile.has(profileId)) framesByProfile.set(profileId, []);
@@ -120,7 +121,10 @@ export async function createProtocolLab(directory, plugins) {
     return spec?.fields || [];
   }
 
-  function pushFrame(profile, dir, payloadBuf, peer = '') {
+  function pushFrame(opened, dir, payloadBuf, peer = '') {
+    // A live socket outlasts committed changes to its rules and frame layout.
+    const profile = state.profiles.find(row => row.id === opened.id);
+    if (!profile) return;
     const list = getFrames(profile.id);
     const buf = Buffer.isBuffer(payloadBuf) ? payloadBuf : Buffer.from(String(payloadBuf), 'utf8');
     const hex = bufferToHex(buf.subarray(0, 2048));
@@ -153,7 +157,7 @@ export async function createProtocolLab(directory, plugins) {
           const wait = Math.max(0, Math.min(10_000, Number(rule.delayMs) || 0));
           setTimeout(() => {
             const cur = sessions.get(profile.id);
-            if (!cur || cur.status !== 'connected') return;
+            if (cur !== active || cur.status !== 'connected') return;
             try {
               const replyBuf = rule.replyMode === 'hex' ? hexToBuffer(rule.reply) : Buffer.from(String(rule.reply || ''), 'utf8');
               void Promise.resolve(cur.send(replyBuf, peer, rule.replyMode)).catch(() => {});
@@ -170,6 +174,7 @@ export async function createProtocolLab(directory, plugins) {
     const active = sessions.get(p.id);
     return {
       ...p,
+      port: active?.boundPort || p.port,
       status: active?.status || 'disconnected',
       error: active?.error || '',
       peers: active?.peers || 0,
@@ -343,7 +348,6 @@ export async function createProtocolLab(directory, plugins) {
         srv.listen(port, host, () => {
           entry.status = 'connected';
           entry.boundPort = srv.address().port;
-          profile.port = entry.boundPort;
           resolve();
         });
       });
@@ -442,79 +446,91 @@ export async function createProtocolLab(directory, plugins) {
       }
 
       if (action === 'save-profile') {
-        if (!access.edit) throw fail('未授予协议档案编辑权限。', 403);
-        const name = String(payload.name || '').trim().slice(0, 80);
-        const protocol = payload.protocol;
-        if (!name || !['ws', 'sse', 'tcp-client', 'tcp-server', 'udp', 'serial'].includes(protocol)) {
-          throw fail('请填写端点名称并选择协议类型。');
-        }
-        const existing = payload.id ? state.profiles.find((p) => p.id === payload.id) : null;
-        const autoReplies = (Array.isArray(payload.autoReplies) ? payload.autoReplies : []).slice(0, 20).map((r) => ({
-          id: r.id || randomUUID(),
-          enabled: r.enabled !== false,
-          matchMode: r.matchMode === 'hex' ? 'hex' : 'text',
-          match: String(r.match || '').slice(0, 200),
-          replyMode: r.replyMode === 'hex' ? 'hex' : 'text',
-          reply: String(r.reply || '').slice(0, 1000),
-          delayMs: Math.max(0, Math.min(10_000, Number(r.delayMs) || 0)),
-        }));
-        const item = {
-          id: existing?.id || randomUUID(),
-          name,
-          protocol,
-          url: String(payload.url || '').trim().slice(0, 500),
-          host: String(payload.host || '127.0.0.1').trim().slice(0, 200),
-          port: Number(payload.port) || 0,
-          localPort: Number(payload.localPort) || 0,
-          serialPath: String(payload.serialPath || '').trim().slice(0, 200),
-          baudRate: Number(payload.baudRate) || 9600,
-          dataBits: Number(payload.dataBits) || 8,
-          stopBits: Number(payload.stopBits) || 1,
-          parity: ['none', 'even', 'odd'].includes(payload.parity) ? payload.parity : 'none',
-          specId: String(payload.specId || ''),
-          autoReplies,
-          updatedAt: new Date().toISOString(),
-        };
-        const reconfigured = existing && [
-          'protocol', 'url', 'host', 'port', 'localPort', 'serialPath', 'baudRate', 'dataBits', 'stopBits', 'parity',
-        ].some(key => item[key] !== existing[key]) && (sessions.has(existing.id) || connecting.has(existing.id));
-        if (reconfigured && !access.connect) throw fail('修改已连接端点的连接参数需要断开权限。', 403);
-        if (existing) Object.assign(existing, item);
-        else state.profiles.unshift(item);
-        await persist();
-        if (reconfigured) await disconnectProfile(item.id);
-        return { profiles: state.profiles.map(profileStatus), specs: state.specs, reconfigured: !!reconfigured };
+        const reconfigured = await updates.update(draft => {
+          if (!access.edit) throw fail('未授予协议档案编辑权限。', 403);
+          const name = String(payload.name || '').trim().slice(0, 80);
+          const protocol = payload.protocol;
+          if (!name || !['ws', 'sse', 'tcp-client', 'tcp-server', 'udp', 'serial'].includes(protocol)) {
+            throw fail('请填写端点名称并选择协议类型。');
+          }
+          const existing = payload.id ? draft.profiles.find((p) => p.id === payload.id) : null;
+          const autoReplies = (Array.isArray(payload.autoReplies) ? payload.autoReplies : []).slice(0, 20).map((r) => ({
+            id: r.id || randomUUID(),
+            enabled: r.enabled !== false,
+            matchMode: r.matchMode === 'hex' ? 'hex' : 'text',
+            match: String(r.match || '').slice(0, 200),
+            replyMode: r.replyMode === 'hex' ? 'hex' : 'text',
+            reply: String(r.reply || '').slice(0, 1000),
+            delayMs: Math.max(0, Math.min(10_000, Number(r.delayMs) || 0)),
+          }));
+          const item = {
+            id: existing?.id || randomUUID(),
+            name,
+            protocol,
+            url: String(payload.url || '').trim().slice(0, 500),
+            host: String(payload.host || '127.0.0.1').trim().slice(0, 200),
+            port: Number(payload.port) || 0,
+            localPort: Number(payload.localPort) || 0,
+            serialPath: String(payload.serialPath || '').trim().slice(0, 200),
+            baudRate: Number(payload.baudRate) || 9600,
+            dataBits: Number(payload.dataBits) || 8,
+            stopBits: Number(payload.stopBits) || 1,
+            parity: ['none', 'even', 'odd'].includes(payload.parity) ? payload.parity : 'none',
+            specId: String(payload.specId || ''),
+            autoReplies,
+            updatedAt: new Date().toISOString(),
+          };
+          if (existing?.port === 0 && item.port === sessions.get(existing.id)?.boundPort) item.port = 0;
+          const reconfigured = existing && [
+            'protocol', 'url', 'host', 'port', 'localPort', 'serialPath', 'baudRate', 'dataBits', 'stopBits', 'parity',
+          ].some(key => item[key] !== existing[key]) && (sessions.has(existing.id) || connecting.has(existing.id));
+          if (reconfigured && !access.connect) throw fail('修改已连接端点的连接参数需要断开权限。', 403);
+          if (existing) Object.assign(existing, item);
+          else draft.profiles.unshift(item);
+          return !!reconfigured;
+        }, async changed => {
+          if (changed) await disconnectProfile(payload.id);
+          return changed;
+        });
+        return { profiles: state.profiles.map(profileStatus), specs: state.specs, reconfigured };
       }
 
       if (action === 'remove-profile') {
-        if (!access.edit) throw fail('未授予协议档案删除权限。', 403);
-        await disconnectProfile(payload.id);
-        framesByProfile.delete(payload.id);
-        state.profiles = state.profiles.filter((p) => p.id !== payload.id);
-        await persist();
+        await updates.update(draft => {
+          if (!access.edit) throw fail('未授予协议档案删除权限。', 403);
+          if (!access.connect && (sessions.has(payload.id) || connecting.has(payload.id)))
+            throw fail('移除已连接端点需要断开权限。', 403);
+          draft.profiles = draft.profiles.filter((p) => p.id !== payload.id);
+        }, async () => {
+          await disconnectProfile(payload.id);
+          framesByProfile.delete(payload.id);
+        });
         return { profiles: state.profiles.map(profileStatus), specs: state.specs };
       }
 
       if (action === 'save-spec') {
-        if (!access.edit) throw fail('未授予帧模板编辑权限。', 403);
-        const name = String(payload.name || '').trim().slice(0, 80);
-        if (!name || !Array.isArray(payload.fields) || !payload.fields.length) throw fail('请填写帧模板名称与字段数组。');
-        const existing = payload.id ? state.specs.find((s) => s.id === payload.id) : null;
-        const spec = { id: existing?.id || randomUUID(), name, fields: payload.fields.slice(0, 64) };
-        if (existing) Object.assign(existing, spec);
-        else state.specs.unshift(spec);
-        await persist();
+        await updates.update(draft => {
+          if (!access.edit) throw fail('未授予帧模板编辑权限。', 403);
+          const name = String(payload.name || '').trim().slice(0, 80);
+          if (!name || !Array.isArray(payload.fields) || !payload.fields.length) throw fail('请填写帧模板名称与字段数组。');
+          const existing = payload.id ? draft.specs.find((s) => s.id === payload.id) : null;
+          const spec = { id: existing?.id || randomUUID(), name, fields: payload.fields.slice(0, 64) };
+          if (existing) Object.assign(existing, spec);
+          else draft.specs.unshift(spec);
+        });
         return { specs: state.specs };
       }
 
       if (action === 'remove-spec') {
-        if (!access.edit) throw fail('未授予帧模板删除权限。', 403);
-        state.specs = state.specs.filter((s) => s.id !== payload.id);
-        for (const profile of state.profiles) if (profile.specId === payload.id) profile.specId = '';
-        await persist();
+        await updates.update(draft => {
+          if (!access.edit) throw fail('未授予帧模板删除权限。', 403);
+          draft.specs = draft.specs.filter((s) => s.id !== payload.id);
+          for (const profile of draft.profiles) if (profile.specId === payload.id) profile.specId = '';
+        });
         return { specs: state.specs, profiles: state.profiles.map(profileStatus) };
       }
 
+      if (['connect', 'disconnect', 'send'].includes(action)) await updates.flush();
       if (action === 'connect') {
         if (!access.connect) throw fail('未授予实时协议连接权限。', 403);
         const profile = state.profiles.find((p) => p.id === payload.id);
@@ -559,6 +575,7 @@ export async function createProtocolLab(directory, plugins) {
       throw fail('未知的协议调试操作。', 404);
     },
     async close() {
+      await updates.flush();
       for (const id of new Set([...sessions.keys(), ...connecting.keys()])) await disconnectProfile(id);
     },
   };

@@ -1,3 +1,4 @@
+import { workspaceProvider } from '../shared/workspace-plugins.mjs';
 import type { SharingServices } from '../shared/sharing.mjs';
 export type RemoteAccess = {
   services?: SharingServices;
@@ -16,7 +17,13 @@ export const canOperateJar = () => !access || !!(access.services?.jar.enabled &&
 export const canReadWorkspaceLogs = (module: 'jar' | 'nginx') => !access || !!(access.services?.logs.enabled && access.services.logs[module]);
 export const canOperateNginx = () => !access || (access.services ? access.services.nginx.enabled && access.services.nginx.control : access.role !== 'viewer' && access.nginxControl === true);
 export const canSendHttp = () => !access || (access.services ? access.services.http.enabled && access.services.http.send : access.role !== 'viewer');
+let requestError = '', sessionLocked = false;
+export function setSharedRequestError(error: string, locked = false) {
+  requestError = error;
+  sessionLocked = locked;
+}
 export async function fetchSharedHost(path: string, options: RequestInit) {
+  if (sessionLocked && !path.startsWith('/api/sharing/')) throw new Error(requestError);
   try {
     return await fetch(path, { ...options, credentials: 'same-origin' });
   } catch (failure) {
@@ -41,6 +48,7 @@ export async function remoteRequest<T>(
   payload?: unknown,
   signal?: AbortSignal,
 ): Promise<T> {
+  if (requestError && workspaceProvider(module)) throw new Error(requestError);
   const route = module === 'transfer' ? `api/transfer/${action}` : `/api/${module}/${action}`;
   const response = await remoteResponse(route, {
     method: "POST",

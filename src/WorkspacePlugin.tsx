@@ -1,4 +1,6 @@
-import { useEffect, useState, type ComponentType } from 'react';
+import { DraftContext } from './plugin-drafts';
+import { PluginBoundary } from './PluginBoundary';
+import { useContext, useEffect, useState, type ComponentType } from 'react';
 import { openPluginManager, pluginAssetUrl, useOfficialPlugins } from './official-plugins';
 import { workspaceBindings } from './workspace-bindings';
 import Skeleton from './Skeleton';
@@ -18,6 +20,7 @@ export function workspacePlugin<T extends object>(id: string, component: string)
 export function PluginPanel({ id, component, props }: { id: string; component?: string; props: object }) {
   const { registry, revisions, styles: styledPlugins } = useOfficialPlugins();
   const revision = revisions[id];
+  const draftSession = useContext(DraftContext);
   const hasStyles = styledPlugins.includes(id);
   const [entry, setEntry] = useState<{ revision: string; Panel: ComponentType<Record<string, unknown>> }>();
   const [error, setError] = useState('');
@@ -56,6 +59,6 @@ export function PluginPanel({ id, component, props }: { id: string; component?: 
     const access = grants[id as keyof typeof grants];
     return access && 'edit' in access && access.edit;
   });
-  return <entry.Panel {...props} protocols={registry.protocols} workspaces={registry.workspaces} editableWorkspaces={editable}
-      manualRevision={revisions[manual]} onManageManual={manual && window.devkitPlugins ? () => openPluginManager(manual) : undefined} />;
+  return <PluginBoundary key={revision}><entry.Panel {...props} draftSession={draftSession} protocols={registry.protocols} workspaces={registry.workspaces} editableWorkspaces={editable}
+      manualRevision={revisions[manual]} onManageManual={manual && window.devkitPlugins ? () => openPluginManager(manual) : undefined} /></PluginBoundary>;
 }

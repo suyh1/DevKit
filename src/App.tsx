@@ -1,3 +1,4 @@
+import { oneTimeSeed, type InputSeed } from './useInputSeed';
 import PluginWorkspaces from './PluginWorkspaces';
 import { useActiveCatalog } from './active-catalog';
 import Skeleton from './Skeleton';
@@ -66,7 +67,7 @@ export default function App() {
   const [preferences, setPreferences] = useState(initialPreferences);
   const { ready } = useOfficialPlugins();
   useEffect(() => { void migrateLanHosts(); }, []);
-  if (!ready) return <Skeleton kind="list" label="正在打开工作台…" />;
+  if (!ready && window.devkitPlugins) return <Skeleton kind="list" label="正在打开工作台…" />;
   return <DisplayModeProvider mode={preferences.displayMode}><ConfirmationProvider><SharingProvider><Workbench preferences={preferences} setPreferences={setPreferences} /></SharingProvider></ConfirmationProvider></DisplayModeProvider>;
 }
 function Workbench({ preferences, setPreferences }: { preferences: Preferences; setPreferences: React.Dispatch<React.SetStateAction<Preferences>> }) {
@@ -79,7 +80,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   const [gitSeed, setGitSeed] = useState<import('./git-api').GitSeed>();
   const [hostDraft, setHostDraft] = useState<Partial<import('./lan-api').HostDraft>>();
   const [serviceSeed, setServiceSeed] = useState<ServiceDraft>();
-  const [workspaceSeed, setWorkspaceSeed] = useState<{ page: WorkspaceModuleId; text: string }>();
+  const [workspaceSeed, setWorkspaceSeed] = useState<InputSeed & { page: WorkspaceModuleId }>();
   const [httpInitial, setHttpInitial] = useState<HttpDraft | null>(null);
   const [tasks, setTasks] = useState<Task[]>(() => preferences.startup !== 'home' && hasTool(preferences.startup) ? [createTask(preferences.startup, preferences.indent)] : []);
   const [activeId, setActiveId] = useState<string | null>(tasks[0]?.id ?? null);
@@ -214,12 +215,12 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
       if (openedId && archives) fileDrafts.current.set(openedId, { file: archives[0], right: archives[1] });
       return;
     }
-    if (match.archivePath) setArchiveSeed({ path: match.archivePath });
+    if (match.archivePath) setArchiveSeed(oneTimeSeed({ path: match.archivePath }, setArchiveSeed));
     if (match.httpDraft) setHttpInitial(match.httpDraft);
-    if (match.workspaceInput !== undefined) setWorkspaceSeed({ page: match.id, text: match.workspaceInput });
+    if (match.workspaceInput !== undefined) setWorkspaceSeed(oneTimeSeed({ page: match.id, text: match.workspaceInput }, setWorkspaceSeed));
     setServiceSeed(match.service);
     setHostDraft(match.hostDraft);
-    if (match.gitMode) setGitSeed(match.gitSeed ?? { mode: match.gitMode });
+    if (match.gitMode) setGitSeed(oneTimeSeed(match.gitSeed ?? { mode: match.gitMode }, setGitSeed));
     if (match.resourceId) openWorkspaceLink(match.id, match.resourceId);
     else navigate(match.id);
   };
@@ -444,7 +445,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     <aside onPointerOver={e => { if (e.pointerType !== 'touch') showSidebarHint(e.target); }} onPointerLeave={() => setHint(undefined)} onFocus={e => showSidebarHint(e.target)} onBlur={() => setHint(undefined)} onClick={() => setHint(undefined)} inert={narrow && collapsed} className="sidebar" role={narrow && !collapsed ? 'dialog' : undefined} aria-modal={narrow && !collapsed ? true : undefined} aria-label="工具导航与工作台"><button className="brand" onClick={() => navigate('home')} title="工作台总览"><span className="brand-mark"><Code2 size={22} /></span><span className="brand-word"><strong>DevKit<span>.</span></strong><small>本地开发工作台</small></span></button>
       {narrow && <button className="sidebar-search" aria-label="打开工具搜索" onClick={() => { setCollapsed(true); setSearchOpen(true); }}><Search size={15} /><span>搜索工具或用途</span><kbd>{searchShortcut}</kbd></button>}
       <div className="sidebar-workspace">{([{ id: 'home', label: '工作台', Icon: LayoutGrid, count: catalog.tools.length }, { id: 'favorites', label: '我的收藏', Icon: Star, count: visibleFavorites.length }, { id: 'recent', label: '最近使用', Icon: Clock3, count: visibleRecent.length }] as const).map(item => <button className={`nav-item ${page === item.id ? 'active' : ''}`} aria-current={page === item.id ? 'page' : undefined} title={item.label} key={item.id} onClick={() => navigate(item.id)}><item.Icon size={17} /><span>{item.label}</span><small>{item.count}</small></button>)}
-        {window.devkitPlugins && <button className={page === 'plugins' ? 'nav-item active' : 'nav-item'} aria-current={page === 'plugins' ? 'page' : undefined} title="官方插件" onClick={() => openPluginManager()}><Package size={17}/><span>官方插件</span><small>{page === 'plugins' ? { catalog: '在线', offline: '离线', lan: '局域网' }[pluginVisit.view] : plugins.plugins.length || ''}</small></button>}
+        {window.devkitPlugins && <button className={page === 'plugins' ? 'nav-item active' : 'nav-item'} aria-current={page === 'plugins' ? 'page' : undefined} title="官方插件" onClick={() => openPluginManager()}><Package size={17}/><span>官方插件</span><small>{page === 'plugins' ? { local: '本机', catalog: '在线', offline: '离线', lan: '局域网' }[pluginVisit.view] : plugins.plugins.length || ''}</small></button>}
         <PluginShareNavigation share={pluginShare} />
       </div>
       <CategoryNavigation dismissKey={`${collapsed}-${searchOpen}-${page}`} activeToolId={page === 'task' ? activeTask?.toolId : undefined} tasks={visibleTasks} narrow={narrow} onChoose={openTool} favorites={visibleFavorites} onFavorite={toggleFavorite} page={page} onChooseWorkspace={navigate} sharedModules={sharedModules} pinnedShared={pinnedShared} recentShared={recentShared} sharedNavView={preferences.sharedNavView} onSharedNavViewChange={sharedNavView => setPreferences(current => ({ ...current, sharedNavView }))} onTogglePinShared={togglePinShared} onEditSharedOrder={setSharedOrderSource} />
@@ -489,7 +490,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
         <WorkspacePane id="panel-http" data-motion-page hidden={page !== 'http'} className="workspace http-workspace"><HttpWorkbench active={page === 'http'} initial={httpInitial} onNotice={notice} onGenerate={config => openTool('http-code', true, config)} /></WorkspacePane>
         <WorkspacePane id="panel-projects" data-motion-page hidden={page !== 'projects'} className="workspace project-workspace"><ProjectCenter visible={page === 'projects'} /></WorkspacePane>
         <PluginWorkspaces page={page} seed={workspaceSeed} gitSeed={gitSeed} archiveSeed={archiveSeed}
-          consumeSeed={() => setWorkspaceSeed(undefined)} onOpenTool={id => openTool(id)} onPrepareHttp={setHttpInitial} />
+          consumeSeed={workspaceSeed?.consume} onOpenTool={id => openTool(id)} onPrepareHttp={setHttpInitial} />
         <WorkspacePane id="panel-transfer" data-motion-page hidden={page !== 'transfer'} className="workspace"><CollaborationPage module="transfer" active={page === 'transfer'} edit onPrepareHttp={setHttpInitial} /></WorkspacePane>
         <WorkspacePane id="panel-file-shares" data-motion-page hidden={page !== 'file-shares'} className="workspace"><FileShares active={page === 'file-shares'} /></WorkspacePane>
         <WorkspacePane id="panel-nginx" data-motion-page hidden={page !== 'nginx'} className="workspace nginx-workspace"><NginxCenter active={page === 'nginx'} /></WorkspacePane>

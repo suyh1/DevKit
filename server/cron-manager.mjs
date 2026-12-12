@@ -181,8 +181,11 @@ export async function createCronManager(directory, plugins = officialPlugins) {
   let state = { jobs: [], history: [] };
   try {
     const parsed = JSON.parse(await readFile(file, 'utf8'));
-    if (Array.isArray(parsed.jobs)) state.jobs = parsed.jobs;
-    if (Array.isArray(parsed.history)) state.history = parsed.history;
+    if (!Array.isArray(parsed?.jobs) || parsed.jobs.some(job => !job || typeof job.id !== 'string' || typeof job.command !== 'string' || typeof job.schedule !== 'string') ||
+        (parsed.history !== undefined && (!Array.isArray(parsed.history) || parsed.history.some(row => !row || typeof row.startedAt !== 'string')))) {
+      throw new Error('定时任务配置格式错误。');
+    }
+    state = { jobs: parsed.jobs, history: parsed.history ?? [] };
   } catch (err) {
     if (err.code !== 'ENOENT') throw err;
   }
@@ -190,10 +193,61 @@ export async function createCronManager(directory, plugins = officialPlugins) {
   const running = new Map();
   let closed = false;
   let saveChain = Promise.resolve();
-  const persist = () => {
-    saveChain = saveChain.then(() => atomicFile(file, JSON.stringify(state, null, 2))).catch(() => {});
-    return saveChain;
-  };
+  // Keep the rejection on this request. Only the queue tail swallows errors
+  // so the next attempt can use the last *committed* configuration.
+  function enqueue(operation) {
+    const result = saveChain.then(operation);
+    saveChain = result.catch(() => {});
+    return result;
+  }
+
+  // Runtime state never publishes an uncommitted change as a saved choice.
+  const nextTimes = new Map();
+  const pendingPauses = new Set();
+  const unsavedRuns = new Map();
+  const nextTime = job => nextTimes.get(job.id) ?? job.nextRunAt;
+  const byTime = (a, b) => b.startedAt.localeCompare(a.startedAt);
+  const pauseWarning = '任务已临时停调，但暂停尚未保存。重启后可能恢复调度，请检查配置目录并重试暂停。';
+  const historyWarning = '执行历史尚未保存，重启后可能丢失。请检查配置目录并重试保存，无需重新执行任务。';
+  function snapshot() {
+    const active = [...running.values()].flatMap(run => run.record?.status === 'running' ? [run.record] : []);
+    return {
+      jobs: state.jobs.map(job => ({ ...job, nextRunAt: nextTime(job), running: running.has(job.id), pausePending: pendingPauses.has(job.id) })),
+      history: [...active, ...unsavedRuns.values(), ...state.history].sort(byTime).slice(0, 100).map(row => ({ ...row })),
+      pauseWarning: pendingPauses.size ? pauseWarning : '',
+      historyWarning: unsavedRuns.size ? historyWarning : '',
+    };
+  }
+  async function persist(candidate, resetId) {
+    const jobs = candidate.jobs.map(job => job.id === resetId ? job : { ...job, nextRunAt: nextTime(job) });
+    await atomicFile(file, JSON.stringify({ ...candidate, jobs }, null, 2));
+    state = candidate;
+    if (resetId) nextTimes.delete(resetId);
+  }
+  async function saveJob(id, replacement) {
+    const existing = state.jobs.find(job => job.id === id);
+    const pausing = existing?.enabled && replacement?.enabled === false;
+    if (pausing) pendingPauses.add(id);
+    if (replacement?.enabled && pendingPauses.has(id)) throw fail(pauseWarning, 409);
+    const jobs = !replacement ? state.jobs.filter(job => job.id !== id)
+      : existing ? state.jobs.map(job => job.id === id ? replacement : job) : [replacement, ...state.jobs];
+    try { await persist({ ...state, jobs }, id); }
+    catch { throw fail(pausing ? pauseWarning : '定时任务变更未保存。请检查配置目录并重试。', 503); }
+    pendingPauses.delete(id);
+    return snapshot();
+  }
+  async function saveHistory() {
+    if (!unsavedRuns.size) return;
+    const completed = [...unsavedRuns.values()].reverse().sort(byTime);
+    const jobs = state.jobs.map(job => {
+      const record = completed.find(row => row.jobId === job.id);
+      return record ? { ...job, lastRunAt: record.startedAt, lastStatus: record.status } : job;
+    });
+    const history = [...completed, ...state.history].sort(byTime).slice(0, 200);
+    try { await persist({ jobs, history }); }
+    catch { throw fail(historyWarning, 503); }
+    for (const row of completed) unsavedRuns.delete(row.id);
+  }
 
   // Keep one host-owned timer. Disabled or missing plugins pause the entire
   // schedule without changing individual jobs or replaying missed times.
@@ -214,13 +268,13 @@ export async function createCronManager(directory, plugins = officialPlugins) {
     const now = Date.now();
     let changed = false;
     for (const job of state.jobs) {
-      if (!job.enabled || Date.parse(job.nextRunAt) > now) continue;
+      if (!job.enabled || Date.parse(nextTime(job)) > now) continue;
       try {
-        job.nextRunAt = computeNextRuns(job.schedule, job.timezone, 1, now)[0];
+        nextTimes.set(job.id, computeNextRuns(job.schedule, job.timezone, 1, now)[0]);
         changed = true;
       } catch { /* keep invalid schedules for editing */ }
     }
-    if (changed) void persist();
+    if (changed) void enqueue(() => persist(state)).catch(() => console.error('下次计划时间未保存，将按当前计划重新计算。'));
   }
   const unsubscribe = plugins?.onChange(refreshSchedule);
   refreshSchedule();
@@ -229,7 +283,7 @@ export async function createCronManager(directory, plugins = officialPlugins) {
     if (closed) throw fail('定时任务中心已经停止。', 503);
     if (running.has(job.id)) throw fail('该任务正在执行中，请等待完成或先停止。', 409);
     // Reserve the job synchronously, before the store acquires its file lock.
-    const due = job.nextRunAt;
+    const due = nextTime(job);
     const ready = Promise.withResolvers();
     const run = { stop() { this.cancelled = true; } };
     running.set(job.id, run);
@@ -238,10 +292,11 @@ export async function createCronManager(directory, plugins = officialPlugins) {
       try {
         if (closed || run.cancelled || !state.jobs.includes(job)) throw fail('任务启动已取消。', 409);
         if (trigger === 'schedule') {
-          if (!enabled || !job.enabled || job.nextRunAt !== due) throw fail('计划已变更。', 409);
-          job.nextRunAt = computeNextRuns(job.schedule, job.timezone, 1)[0];
+          if (!enabled || !job.enabled || pendingPauses.has(job.id) || nextTime(job) !== due) throw fail('计划已变更。', 409);
+          nextTimes.set(job.id, computeNextRuns(job.schedule, job.timezone, 1)[0]);
         }
         const child = launch(job, trigger);
+        run.record = child.record;
         run.stop = child.stop;
         ready.resolve({ record: child.record, done: run.done });
         await child.done;
@@ -293,8 +348,6 @@ export async function createCronManager(directory, plugins = officialPlugins) {
     }, timeoutMs);
 
     const record = { id: runId, jobId: job.id, jobName: job.name, trigger, startedAt, status: 'running', exitCode: null, durationMs: 0, output: '' };
-    state.history.unshift(record);
-    if (state.history.length > 200) state.history = state.history.slice(0, 200);
     const done = new Promise((resolve) => {
       let settled = false;
       const finalize = (code, errMsg) => {
@@ -306,9 +359,11 @@ export async function createCronManager(directory, plugins = officialPlugins) {
         record.status = timedOut ? 'timeout' : stopped ? 'cancelled' : code === 0 ? 'success' : 'failed';
         const decoded = decodeShellOutput(chunks).slice(0, 24_000).trim();
         record.output = (errMsg ? `[error] ${errMsg}\n` : '') + decoded;
-        job.lastRunAt = startedAt;
-        job.lastStatus = record.status;
-        persist().then(() => resolve(record));
+        // Report the actual execution result even when persisting it fails.
+        // A retry must only write history, never launch the command twice.
+        unsavedRuns.set(record.id, record);
+        if (unsavedRuns.size > 200) unsavedRuns.delete(unsavedRuns.keys().next().value);
+        enqueue(saveHistory).catch(() => console.error(historyWarning)).then(() => resolve(record));
       };
       child.once('error', (err) => finalize(-1, err.message));
       if (!windows) child.once('exit', kill);
@@ -322,13 +377,13 @@ export async function createCronManager(directory, plugins = officialPlugins) {
     if (!enabled) return;
     const now = Date.now();
     for (const job of state.jobs) {
-      if (!job.enabled || running.has(job.id)) continue;
+      if (!job.enabled || pendingPauses.has(job.id) || running.has(job.id)) continue;
       try {
-        const nextTs = job.nextRunAt ? Date.parse(job.nextRunAt) : 0;
+        const nextTs = Date.parse(nextTime(job));
         if (nextTs && nextTs <= now) {
           void runJob(job, 'schedule').catch(() => refreshSchedule());
         } else if (!nextTs) {
-          job.nextRunAt = computeNextRuns(job.schedule, job.timezone, 1)[0];
+          nextTimes.set(job.id, computeNextRuns(job.schedule, job.timezone, 1)[0]);
         }
       } catch { /* invalid expression skipped */ }
     }
@@ -338,11 +393,10 @@ export async function createCronManager(directory, plugins = officialPlugins) {
   return {
     get pausedJobCount() { return pausedCount(); },
     async request(action, payload = {}, access = { edit: true, control: true }) {
-      if (action === 'get') {
-        return {
-          jobs: state.jobs.map((j) => ({ ...j, running: running.has(j.id) })),
-          history: state.history.slice(0, 100),
-        };
+      if (action === 'get') return snapshot();
+      if (action === 'retry-history') {
+        if (!access.control) throw fail('未授予任务运行控制权限。', 403);
+        return enqueue(async () => { await saveHistory(); return snapshot(); });
       }
       if (action === 'preview') {
         const schedule = String(payload.schedule || '').trim();
@@ -358,7 +412,7 @@ export async function createCronManager(directory, plugins = officialPlugins) {
         if (!job) throw fail('未找到定时任务。', 404);
         return buildPlatformSnippets(job);
       }
-      if (action === 'upsert') {
+      if (action === 'upsert') return enqueue(() => {
         if (!access.edit) throw fail('未授予定时任务编辑权限。', 403);
         const name = String(payload.name || '').trim().slice(0, 80);
         const schedule = String(payload.schedule || '').trim();
@@ -368,6 +422,7 @@ export async function createCronManager(directory, plugins = officialPlugins) {
         try { nextRunAt = computeNextRuns(schedule, payload.timezone || '', 1)[0]; }
         catch (err) { throw fail(`Cron 表达式无效：${err.message}`); }
         const existing = payload.id ? state.jobs.find((j) => j.id === payload.id) : null;
+        if (payload.id && !existing) throw fail('任务已移除，请刷新后重试。', 409);
         const enabled = payload.enabled === true;
         if ((enabled || existing?.enabled) && existing?.enabled !== enabled && !access.control) {
           throw fail('启用或停用定时调度需要运行控制权限。', 403);
@@ -387,35 +442,29 @@ export async function createCronManager(directory, plugins = officialPlugins) {
           lastStatus: existing?.lastStatus || 'idle',
           updatedAt: new Date().toISOString(),
         };
-        if (existing) Object.assign(existing, job);
-        else state.jobs.unshift(job);
-        await persist();
-        return { jobs: state.jobs.map((j) => ({ ...j, running: running.has(j.id) })), history: state.history.slice(0, 100) };
-      }
-      if (action === 'remove') {
+        return saveJob(job.id, job);
+      });
+      if (action === 'remove') return enqueue(() => {
         if (!access.edit) throw fail('未授予定时任务编辑权限。', 403);
         const job = state.jobs.find((j) => j.id === payload.id);
         if (job?.enabled && !access.control) throw fail('删除启用中的任务需要运行控制权限。', 403);
-        state.jobs = state.jobs.filter((j) => j.id !== payload.id);
-        await persist();
-        return { jobs: state.jobs.map((j) => ({ ...j, running: running.has(j.id) })), history: state.history.slice(0, 100) };
-      }
-      if (action === 'toggle') {
+        return saveJob(payload.id, null);
+      });
+      if (action === 'toggle') return enqueue(() => {
         if (!access.control) throw fail('未授予任务启停权限。', 403);
         const job = state.jobs.find((j) => j.id === payload.id);
         if (!job) throw fail('未找到定时任务。', 404);
-        job.enabled = !job.enabled;
-        if (job.enabled) job.nextRunAt = computeNextRuns(job.schedule, job.timezone, 1)[0];
-        await persist();
-        return { jobs: state.jobs.map((j) => ({ ...j, running: running.has(j.id) })), history: state.history.slice(0, 100) };
-      }
+        const enabled = typeof payload.targetEnabled === 'boolean' ? payload.targetEnabled : !job.enabled;
+        const nextRunAt = enabled ? computeNextRuns(job.schedule, job.timezone, 1)[0] : nextTime(job);
+        return saveJob(job.id, { ...job, enabled, nextRunAt });
+      });
       if (action === 'run-now') {
         if (!access.control) throw fail('未授予立即执行权限。', 403);
         const job = state.jobs.find((j) => j.id === payload.id);
         if (!job) throw fail('未找到定时任务。', 404);
         const { record, done } = await runJob(job, 'manual');
         if (payload.background !== true) await done;
-        return { record, jobs: state.jobs.map((j) => ({ ...j, running: running.has(j.id) })), history: state.history.slice(0, 100) };
+        return { record: { ...record }, ...snapshot() };
       }
       if (action === 'stop-run') {
         if (!access.control) throw fail('未授予停止任务权限。', 403);

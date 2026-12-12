@@ -1,4 +1,5 @@
 const { app, dialog } = require('electron');
+const { saveCase } = require('./smoke-ipc.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -37,7 +38,7 @@ globalThis.fetch = async (url, options) => {
   return originalFetch(url, options);
 };
 let tested = false;
-dialog.showSaveDialog = async () => ({ canceled: false, filePath: path.join(output, 'saved.txt') });
+dialog.showSaveDialog = async () => ({ canceled: false, filePath: path.join(output, require('node:crypto').randomUUID() + '.txt') });
 const focusedRun = Object.entries(process.env).some(([key, value]) =>
   key.startsWith('DEVKIT_TEST_') && key.endsWith('_ONLY') && value === '1');
 const timeout = setTimeout(() => { console.error('Electron smoke check timed out'); app.exit(1); },
@@ -79,13 +80,13 @@ app.on('browser-window-created', (_event, window) => {
             if (throughPage) {
               const page = '.official-plugin-page:not([hidden])';
               const card = page + ' [data-plugin-id="' + plugin.id + '"]';
-              await window.webContents.executeJavaScript('document.querySelector(".sidebar-workspace [title=官方插件]").click()');
+              await window.webContents.executeJavaScript('{ const open = document.querySelector(".sidebar-workspace [title=官方插件]"); open.focus(); open.click(); }');
               await waitFor('!!document.querySelector(' + JSON.stringify(card + ' [data-plugin-action=install]') + ')');
               await window.webContents.executeJavaScript('document.querySelector("' + page + ' [title*=devkit-plugin]").click()');
               await waitFor('!!document.querySelector(' + JSON.stringify(card + '[data-selected=true] [data-plugin-action=disable]') + ')');
               await window.webContents.executeJavaScript('document.querySelector("' + page + ' [aria-label=返回上一页]").click()');
-              await waitFor('!document.querySelector(".official-plugin-page:not([hidden])")');
-            } else assert.equal(await window.webContents.executeJavaScript('window.devkitPlugins.request("import")'),plugin.id);
+              await waitFor('!document.querySelector(".official-plugin-page:not([hidden])") && document.activeElement.matches(".sidebar-workspace [title=官方插件]")');
+            } else assert.equal(await window.webContents.executeJavaScript('window.devkitPlugins.request("preview-import").then(item => window.devkitPlugins.request("import", { ...item, confirmSchedule: true }))'),plugin.id);
           } finally { dialog.showOpenDialog = pick; }
         };
         if (process.env.DEVKIT_TEST_TOOL_PLUGINS_ONLY === '1') {
@@ -110,7 +111,7 @@ app.on('browser-window-created', (_event, window) => {
           const pick = dialog.showOpenDialog;
           try {
             dialog.showOpenDialog = async () => ({canceled:false,filePaths:[path.join(__dirname,'..','artifacts','test-plugins',plugin.filename)]});
-            assert.equal(await window.webContents.executeJavaScript('window.devkitPlugins.request("import")'),id);
+            assert.equal(await window.webContents.executeJavaScript('window.devkitPlugins.request("preview-import").then(item => window.devkitPlugins.request("import", { ...item, confirmSchedule: true }))'),id);
           } finally { dialog.showOpenDialog = pick; }
         };
         if (process.env.DEVKIT_TEST_WORKSPACE_PLUGINS_ONLY === '1') {
@@ -126,7 +127,7 @@ app.on('browser-window-created', (_event, window) => {
         const selectFile = dialog.showOpenDialog;
         try {
           dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path.join(__dirname, '..', 'artifacts', 'test-plugins', archive)] });
-          assert.equal(await window.webContents.executeJavaScript('window.devkitPlugins.request("import")'), 'project-todos');
+          assert.equal(await window.webContents.executeJavaScript('window.devkitPlugins.request("preview-import").then(item => window.devkitPlugins.request("import", { ...item, confirmSchedule: true }))'), 'project-todos');
         } finally { dialog.showOpenDialog = selectFile; }
       }
       if (!focusedRun || process.env.DEVKIT_TEST_SEARCH_ONLY === '1') {
@@ -379,8 +380,11 @@ app.on('browser-window-created', (_event, window) => {
       await fs.writeFile(path.join(output, 'preview-text-stats.png'), (await window.webContents.capturePage()).toPNG());
       await require('./workflows-smoke.cjs')(window, output);
       await require('./analysis-workflows-smoke.cjs')(window);
-      const saved = await window.webContents.executeJavaScript('window.devkitDesktop.saveText("本地离线保存", "saved.txt")');
-      assert.match(saved, /已保存/); assert.equal(await fs.readFile(path.join(output, 'saved.txt'), 'utf8'), '本地离线保存');
+      const file = await saveCase(window, 'workbench', async () => {
+        const saved = await window.webContents.executeJavaScript('window.devkitDesktop.saveText("本地离线保存", "saved.txt")');
+        assert.match(saved, /已保存/);
+      });
+      assert.equal(await fs.readFile(file, 'utf8'), '本地离线保存');
       dialog.showSaveDialog = async () => ({ canceled: true });
       assert.equal(await window.webContents.executeJavaScript('window.devkitDesktop.saveText("cancel", "cancel.txt")'), '已取消保存');
       await fs.writeFile(path.join(output, 'preview-electron.png'), (await window.webContents.capturePage()).toPNG());

@@ -105,14 +105,22 @@ export async function inspectNginxWorkers(pid, executable) {
       return JSON.parse(stdout.replace(/^\uFEFF/, '')).filter(item => item.ExecutablePath && pathKey(item.ExecutablePath) === pathKey(executable)).map(item => item.ProcessId);
     }
     if (process.platform === 'linux') {
-      const children = (await readFile(`/proc/${pid}/task/${pid}/children`, 'utf8')).trim().split(/\s+/).filter(id => /^\d+$/.test(id));
-      const workers = await Promise.all(children.map(async id => {
-        const line = await readFile(`/proc/${id}/cmdline`, 'utf8').catch(() => '');
-        return /^nginx: worker process(?:\s|\0|$)/.test(line) ? Number(id) : null;
-      }));
-      return workers.filter(Boolean);
+      // Some Linux kernels omit CONFIG_CHECKPOINT_RESTORE and /proc/.../children.
+      // In that case use the same parent and worker-title checks as on macOS.
+      const listing = await readFile(`/proc/${pid}/task/${pid}/children`, 'utf8').catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+        return null;
+      });
+      if (listing !== null) {
+        const children = listing.trim().split(/\s+/).filter(id => /^\d+$/.test(id));
+        const workers = await Promise.all(children.map(async id => {
+          const line = await readFile(`/proc/${id}/cmdline`, 'utf8').catch(() => '');
+          return /^nginx: worker process(?:\s|\0|$)/.test(line) ? Number(id) : null;
+        }));
+        return workers.filter(Boolean);
+      }
     }
-    if (process.platform === 'darwin') {
+    if (process.platform === 'darwin' || process.platform === 'linux') {
       const { stdout } = await execute('ps', ['-axo', 'pid=,ppid=,args='], { timeout: 3500, maxBuffer: 512 * 1024, env: { ...process.env, LC_ALL: 'C' } });
       const workers = [];
       for (const line of stdout.split('\n')) {

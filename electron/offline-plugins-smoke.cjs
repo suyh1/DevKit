@@ -150,6 +150,51 @@ module.exports = async function offlinePluginsSmoke(win, output, allowDownloads)
       await wait(field('[data-offline=scan]') + '?.matches(":enabled")');
       assert.ok(await web(count(0)));
       assert.equal(await web('window.devkitPlugins.request("offline-folder")'), saved);
+
+      // No package here depends on an online listing or on a selected library.
+      const chooseFolder = dialog.showOpenDialog;
+      const cron = catalog.find(p => p.id === 'cron-jobs');
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [fixture(cron)] });
+      try {
+        const selectFile = '[title*="devkit-plugin"]';
+        await press(selectFile);
+        await click('.confirm-dialog[open] .confirm-cancel');
+        await wait('!document.querySelector(".confirm-dialog[open]")');
+        await wait(field(selectFile) + '?.matches(":enabled")');
+        assert.equal(await web('window.devkitPlugins.request("list").then(rows => rows.find(p => p.id === "cron-jobs").status)'), 'available');
+        await press(selectFile);
+        await click('.confirm-dialog[open] .confirm-discard');
+        await wait('!document.querySelector(".confirm-dialog[open]")');
+        await wait(field(source('local')) + '?.getAttribute("aria-pressed") === "true" && ' + field(action(cron.id, 'disable')));
+        await wait('document.activeElement.dataset.pluginId === "cron-jobs"');
+        await assertFit(width);
+        await press(action(cron.id, 'disable'));
+        await click('.confirm-dialog[open] .confirm-discard');
+        await wait('!document.querySelector(".confirm-dialog[open]")');
+        await wait(field(action(cron.id, 'enable')) + '?.matches(":enabled")');
+        await press(selectFile);
+        await wait(field('footer') + '?.textContent.includes("仍为停用状态")');
+        assert.ok(await web(field(action(cron.id, 'enable')) + '?.matches(":enabled")'));
+        // A missing catalog entry must stay visible without inventing a version
+        // or offering an executable action. Only touch this run's profile.
+        const id = 'removed-package';
+        const marker = path.join(require('electron').app.getPath('userData'), 'official-plugins', id + '.json');
+        assert.ok(marker.startsWith(path.resolve(output) + path.sep));
+        await fs.writeFile(marker, JSON.stringify({ status: 'disabled' }), { flag: 'wx' });
+        await wait(field(action(id, 'repair')));
+        const text = await web(field(row(id)) + '.textContent');
+        for (const expected of ['本机版本未知', '原选择为停用', '暂无在线版本可核对']) assert.ok(text.includes(expected), text);
+        assert.ok(!await web(field(action(id, 'enable'))));
+        await assertFit(width);
+        await press(action(id, 'uninstall'));
+        await click('.confirm-dialog[open] .confirm-discard');
+        await wait('!document.querySelector(".confirm-dialog[open]") && ' + count(1));
+        await press(action(cron.id, 'uninstall'));
+        await click('.confirm-dialog[open] .confirm-discard');
+        await wait('!document.querySelector(".confirm-dialog[open]")');
+        await wait(count(0));
+        await switchTo('offline');
+      } finally { dialog.showOpenDialog = chooseFolder; }
       for (const [index, plugin] of packages.entries()) {
         await fs.copyFile(fixture(plugin), path.join(folder, plugin.filename));
         await press('[data-offline=scan]');
@@ -211,8 +256,32 @@ module.exports = async function offlinePluginsSmoke(win, output, allowDownloads)
       await uninstall('excel');
       await press('[data-offline=all]');
       await wait(all(page + ' [data-plugin-id] input[type=checkbox]:checked') + '.length === ' + packages.length);
-      await press('[data-offline=batch]');
-      for (const p of packages) await wait(field(action(p.id, 'disable')));
+      // Hold the first or last IPC call until the user has left this view.
+      const { pathToFileURL } = require('node:url');
+      const { officialPlugins } = await import(pathToFileURL(path.join(process.env.DEVKIT_TEST_APP, 'server/official-plugins.mjs')).href);
+      const originalInstall = officialPlugins.installOffline;
+      const gate = Promise.withResolvers();
+      const hold = width === 1360 ? 1 : packages.length;
+      let started = 0;
+      officialPlugins.installOffline = async (...args) => {
+        if (++started === hold) await gate.promise;
+        return originalInstall(...args);
+      };
+      try {
+        await press('[data-offline=batch]');
+        await wait(field('.plugin-batch summary') + '?.textContent.includes("' + hold + ' / ' + packages.length + '")');
+        await press('[aria-label="返回上一页"]');
+        await wait('!' + first(page));
+        gate.resolve();
+        if (width < 760) await click('.breadcrumb .icon-button');
+        await click('.sidebar-workspace [title="官方插件"]');
+        await wait(field('.plugin-batch summary') + '?.textContent.includes("成功 3 项，失败 0 项")');
+        assert.equal(started, packages.length);
+        for (const p of packages) await wait(field(action(p.id, 'disable')));
+      } finally {
+        gate.resolve();
+        officialPlugins.installOffline = originalInstall;
+      }
 
       // Simulate unplugging the removable drive. Restore its path before retrying.
       await wait(field('[data-offline=scan]') + '?.matches(":enabled")');

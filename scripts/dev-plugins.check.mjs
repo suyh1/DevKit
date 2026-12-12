@@ -94,13 +94,23 @@ test('joint checkout loads new slots and changed source at the same version', {
   for (const id of ['cron-jobs', 'demo-upper', 'demo-panel']) assert.ok(automatic.includes('已启用 ' + id + '@'));
   assert.match(automatic, new RegExp(hash(second)));
   const ui = process.env.DEVKIT_TEST_CROSS_REPO_UI === '1';
+  if (ui) await writeFile(path.join(repo, 'plugins/demo-panel/src/DemoPanel.tsx'), `
+    import { useState } from 'react';
+    export default function DemoPanel() {
+      const [failed, setFailed] = useState(false);
+      if (failed) throw Error('Injected plugin render failure');
+      return <section>Hello, DevKit!<button data-fail-panel onClick={() => setFailed(true)}>测试渲染故障</button></section>;
+    }
+  `);
   const output = await invoke(repo, ...(ui ? ['--smoke'] : []), '--changed');
   for (const id of ['cron-jobs', 'demo-upper', 'demo-panel']) assert.ok(output.includes('已启用 ' + id + '@'));
   if (ui) {
     assert.match(output, /联调计划测试/);
     assert.match(output, /Hello, DevKit!/);
+    assert.match(output, /插件渲染隔离、重试、草稿恢复及一次性总览输入通过/);
     assert.match(output, /demo-upper · 已运行/);
-    assert.equal(output.match(/390px 和 1360px/g)?.length, 2);
+    for (const id of ['cron-jobs', 'demo-panel', 'demo-upper'])
+      assert.ok(output.includes(id + ' · 390px 和 1360px 下均可见且无横向溢出'), id);
   }
   await writeFile(tool, 'invalid source %');
   await assert.rejects(invoke(repo, '--if-changed'), /插件构建失败/);

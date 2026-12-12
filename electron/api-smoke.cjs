@@ -374,14 +374,18 @@ module.exports = async function apiSmoke(window, output) {
       (await ipc("get-library")).state.projects[0].endpoints.length,
       2,
     );
-    await click("导出OpenAPI");
-    const exportedText = await fs.readFile(
-      path.join(output, "saved.txt"),
-      "utf8",
-    );
-    const exported = JSON.parse(exportedText);
-    assert.equal(exported.openapi, "3.1.0");
-    assert.equal(JSON.stringify(exported).includes("local-token"), false);
+    await fs.writeFile(path.join(output, "saved.txt"), "过期导出");
+    const { saveCase } = require("./smoke-ipc.cjs");
+    let exportedText;
+    for (const outcome of ["saved", "cancel", "denied", "slow"]) {
+      const file = await saveCase(window, "openapi", () => click("导出OpenAPI"), outcome);
+      assert.match(file, /\.openapi\.json$/);
+      if (outcome === "cancel" || outcome === "denied") continue;
+      exportedText = await fs.readFile(file, "utf8");
+      const exported = JSON.parse(exportedText);
+      assert.equal(exported.openapi, "3.1.0");
+      assert.equal(JSON.stringify(exported).includes("local-token"), false);
+    }
     // Export back into a separate project; duplicate names are made distinct in preview.
     await js(
       `{const e=document.querySelector('input[aria-label="导入API项目文件"]');const transfer=new DataTransfer();transfer.items.add(new File([${JSON.stringify(exportedText)}],'roundtrip.json',{type:'application/json'}));e.files=transfer.files;e.dispatchEvent(new Event('change',{bubbles:true}));}`,

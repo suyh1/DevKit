@@ -27,3 +27,22 @@ export async function atomicFile(filename, bytes, mode = 0o600, { beforeReplace,
     }
   } finally { await unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error; }); }
 }
+
+// Build edits inside the queue against the most recently committed JSON.
+// Keep the top-level object stable for readers and publish the new collections
+// together, only after rename succeeds. Post-commit work may touch live sessions.
+export function atomicJsonUpdates(filename, state) {
+  let tail = Promise.resolve();
+  function update(edit, committed) {
+    const result = tail.then(async () => {
+      const draft = structuredClone(state);
+      const value = await edit(draft);
+      await atomicFile(filename, JSON.stringify(draft, null, 2));
+      Object.assign(state, draft);
+      return committed ? committed(value) : value;
+    });
+    tail = result.catch(() => {});
+    return result;
+  }
+  return { update, flush: () => tail };
+}

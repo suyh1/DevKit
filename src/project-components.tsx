@@ -1,3 +1,4 @@
+import { useBeforeUnload } from './Confirmation';
 import { followSurfaceHost } from './surface-visibility';
 import { MotionButton } from './Motion';
 import {
@@ -112,15 +113,7 @@ export function Modal({
       (target?.isConnected && !target.matches(":disabled") ? target : ref.current?.querySelector<HTMLButtonElement>("header button"))?.focus();
     }
   }, [discard]);
-  useEffect(() => {
-    if (!dirty) return;
-    const protect = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", protect);
-    return () => window.removeEventListener("beforeunload", protect);
-  }, [dirty]);
+  useBeforeUnload(dirty);
   return (
     <CloseDialog.Provider value={requestClose}>
       <dialog

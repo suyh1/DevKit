@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import { access, mkdir, readFile, realpath } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { atomicFile } from './atomic-file.mjs';
+import { atomicFile, atomicJsonUpdates } from './atomic-file.mjs';
 
 const execFileAsync = promisify(execFile);
 const accessFile = file => access(file).then(() => true, () => false);
@@ -38,17 +38,15 @@ export async function createContainersManager(directory) {
   const folder = path.join(directory, 'containers');
   const file = path.join(folder, 'projects.json');
   await mkdir(folder, { recursive: true });
-  let projects = [];
+  const state = { projects: [] };
   try {
     const parsed = JSON.parse(await readFile(file, 'utf8'));
-    if (Array.isArray(parsed.projects)) projects = parsed.projects;
+    if (Array.isArray(parsed.projects)) state.projects = parsed.projects;
   } catch (err) {
     if (err.code !== 'ENOENT') throw err;
   }
 
-  async function persist() {
-    await atomicFile(file, JSON.stringify({ projects }, null, 2));
-  }
+  const updates = atomicJsonUpdates(file, state);
 
   async function assertInsideDirectory(baseDir, fileInput) {
     const clean = String(fileInput || '').trim();
@@ -158,45 +156,47 @@ export async function createContainersManager(directory) {
             runtimeError = (err.stderr || err.message || '容器引擎未启动').trim();
           }
         }
-        return { runtime, runtimeError, projects, containers };
+        return { runtime, runtimeError, projects: state.projects, containers };
       }
 
       if (action === 'save-project') {
-        if (!access.edit) throw fail('未授予容器编排编辑权限。', 403);
-        const name = String(payload.name || '').trim().slice(0, 80);
-        const dir = String(payload.directory || '').trim();
-        if (!name || !dir || !path.isAbsolute(dir)) throw fail('请填写项目名称和 Compose 绝对目录路径。');
-        const fileName = String(payload.file || 'docker-compose.yml').trim().slice(0, 120);
-        await assertInsideDirectory(dir, fileName);
-        const existing = payload.id ? projects.find((p) => p.id === payload.id) : null;
-        const item = {
-          id: existing?.id || randomUUID(),
-          name,
-          directory: dir,
-          file: fileName,
-          project: String(payload.project || '').trim().slice(0, 80),
-          updatedAt: new Date().toISOString(),
-        };
-        if (existing) {
-          if (!existing.legacyBackupTarget && (dir !== existing.directory || fileName !== existing.file) &&
-              await accessFile(path.join(folder, `${existing.id}.bak.yml`))) {
-            item.legacyBackupTarget = await resolveComposeFile(existing);
-          }
-          Object.assign(existing, item);
-        } else projects.unshift(item);
-        await persist();
-        return { projects };
+        await updates.update(async draft => {
+          if (!access.edit) throw fail('未授予容器编排编辑权限。', 403);
+          const name = String(payload.name || '').trim().slice(0, 80);
+          const dir = String(payload.directory || '').trim();
+          if (!name || !dir || !path.isAbsolute(dir)) throw fail('请填写项目名称和 Compose 绝对目录路径。');
+          const fileName = String(payload.file || 'docker-compose.yml').trim().slice(0, 120);
+          await assertInsideDirectory(dir, fileName);
+          const existing = payload.id ? draft.projects.find((p) => p.id === payload.id) : null;
+          const item = {
+            id: existing?.id || randomUUID(),
+            name,
+            directory: dir,
+            file: fileName,
+            project: String(payload.project || '').trim().slice(0, 80),
+            updatedAt: new Date().toISOString(),
+          };
+          if (existing) {
+            if (!existing.legacyBackupTarget && (dir !== existing.directory || fileName !== existing.file) &&
+                await accessFile(path.join(folder, `${existing.id}.bak.yml`))) {
+              item.legacyBackupTarget = await resolveComposeFile(existing);
+            }
+            Object.assign(existing, item);
+          } else draft.projects.unshift(item);
+        });
+        return { projects: state.projects };
       }
 
       if (action === 'remove-project') {
-        if (!access.edit) throw fail('未授予容器编排编辑权限。', 403);
-        projects = projects.filter((p) => p.id !== payload.id);
-        await persist();
-        return { projects };
+        await updates.update(draft => {
+          if (!access.edit) throw fail('未授予容器编排编辑权限。', 403);
+          draft.projects = draft.projects.filter((p) => p.id !== payload.id);
+        });
+        return { projects: state.projects };
       }
 
       if (action === 'read-compose') {
-        const project = projects.find((p) => p.id === payload.id);
+        const project = state.projects.find((p) => p.id === payload.id);
         if (!project) throw fail('未找到编排项目。', 404);
         const target = await resolveComposeFile(project);
         const content = await readFile(target, 'utf8').catch((err) => {
@@ -210,7 +210,7 @@ export async function createContainersManager(directory) {
 
       if (action === 'save-compose' || action === 'restore-compose') {
         if (!access.edit) throw fail('未授予编排文件保存权限。', 403);
-        const project = projects.find((p) => p.id === payload.id);
+        const project = state.projects.find((p) => p.id === payload.id);
         if (!project) throw fail('未找到编排项目。', 404);
         return queueFileChange(project.id, async () => {
           const target = await resolveComposeFile(project);
@@ -260,7 +260,7 @@ export async function createContainersManager(directory) {
         if (!access.control) throw fail('未授予 Compose 运行控制权限。', 403);
         const runtime = await runtimeInfo();
         if (!runtime.available || !runtime.compose) throw fail('当前主机未检测到 docker/podman compose。', 503);
-        const project = projects.find((p) => p.id === payload.id);
+        const project = state.projects.find((p) => p.id === payload.id);
         if (!project) throw fail('未找到编排项目。', 404);
         const target = await resolveComposeFile(project);
         const op = String(payload.op || '');
@@ -278,6 +278,6 @@ export async function createContainersManager(directory) {
 
       throw fail('未知的容器管理操作。', 404);
     },
-    async close() {},
+    async close() { await updates.flush(); await Promise.allSettled(changes.values()); },
   };
 }

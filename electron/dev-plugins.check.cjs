@@ -1,6 +1,7 @@
 // Development entry only. The launcher stages a test host with an ephemeral
 // signing key. Exercise its real preload, IPC, plugin store and devkit:// routes.
 const { app, dialog } = require('electron');
+require('./smoke-ipc.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -104,7 +105,7 @@ async function verify(window) {
     for (const { id, file } of packages) {
       assert.ok(path.isAbsolute(file), id + ' 缺少联调包路径。');
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
-      assert.equal(await js('window.devkitPlugins.request("import")'), id, '导入的插件与所选包不一致。');
+      assert.equal(await js('window.devkitPlugins.request("preview-import").then(item => window.devkitPlugins.request("import", { ...item, confirmSchedule: true }))'), id, '导入的插件与所选包不一致。');
     }
   } finally { dialog.showOpenDialog = select; }
 
@@ -170,7 +171,59 @@ async function verify(window) {
     const title = await js(heading + '.innerText.trim().split("\\n")[0].slice(0, 100)');
     console.log(id + ' · 已打开栏目「' + title + '」');
     if (interactive) return;
-    if (added) await checkLayout(slot, pane);
+    await checkLayout(slot, pane);
+  }
+
+  // Only the disposable cross-repository fixture declares this throw button.
+  if (await js('!!document.querySelector("#panel-demo-panel [data-fail-panel]")')) {
+    const click = selector => js(query(selector) + '.click()');
+    const fill = (selector, text) => js(`{
+      const input = ${query(selector)};
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value').set.call(input, ${JSON.stringify(text)});
+      input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' }));
+    }`);
+    const cron = '#panel-cron-jobs', dialog = cron + ' dialog[open]', name = dialog + ' input[name=name]';
+    const remount = async () => {
+      await js('window.devkitPlugins.request("disable","cron-jobs")');
+      await wait('!' + query(cron), '停用后栏目仍在');
+      await js('window.devkitPlugins.request("enable","cron-jobs")');
+      await wait(query(cron), '重新启用后未挂载栏目');
+      await js("location.hash = '#cron-jobs'");
+      await wait(query(cron + ':not([hidden]) .ops-header-actions .run-button'), '未能返回定时任务');
+    };
+    await click('.breadcrumb button:nth-child(2)');
+    await wait(query('.overview-workspace:not([hidden]) .smart-open textarea'), '未打开总览');
+    await fill('.smart-open textarea', '0 9 * * *');
+    const suggestion = '[...document.querySelectorAll(".smart-open .smart-suggestion")].find(b => b.textContent.includes("定时任务调度中心"))';
+    await wait(suggestion, '无法从总览选择定时任务');
+    await js(suggestion + '.click()');
+    await wait(query(dialog + ' input[name=schedule]') + '?.value === "0 9 * * *"', '未带入总览输入');
+    await click(dialog + ' button[aria-label=关闭]');
+    await wait('!' + query(dialog), '无法取消表单');
+    await remount();
+    await js('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
+    assert.equal(await js('!!' + query(dialog)), false, '取消后的输入被重新播放');
+    await click(cron + ' .ops-header-actions .run-button');
+    await wait(query(name), '未打开新建任务表单');
+    await fill(name, 'unsaved-review');
+    await wait(query(dialog + ' .pc-draft-state'), '未标记未保存编辑');
+    await js("location.hash = '#demo-panel'");
+    const probe = '#panel-demo-panel:not([hidden]) [data-fail-panel]';
+    await wait(query(probe), '未返回测试栏目');
+    await click(probe);
+    const retry = '#panel-demo-panel [role=alert] button';
+    await wait(query(retry), '插件未独立捕获渲染故障');
+    assert.equal(await js(query(cron + ' input[name=name]') + '?.value'), 'unsaved-review');
+    await click(retry);
+    await wait(query(probe), '插件面板重试失败');
+    assert.equal(await js(`window.dispatchEvent(new CustomEvent('devkit-plugin-before-remove', {
+      cancelable:true, detail:{ id:'cron-jobs' }
+    }))`), false, '忽略了未保存的编辑');
+    await remount();
+    await wait(query(name) + '?.value === "unsaved-review"', '外部停用后未恢复草稿');
+    await click(dialog + ' button[aria-label=关闭]');
+    await wait('!' + query(dialog), '未关闭恢复的编辑器');
+    console.log('插件渲染隔离、重试、草稿恢复及一次性总览输入通过');
   }
 
   const pane = '.task-pane:not([hidden])';
@@ -202,7 +255,7 @@ async function verify(window) {
       if (id === 'proto-diff') await wait(find('.output-card') + '?.textContent.includes("已保留编号")', 'Protobuf 示例缺少保留字段的兼容性结果');
     }
     console.log(id + ' · 已运行「' + entry.name + '」示例');
-    if (added) await checkLayout(id, pane);
+    await checkLayout(id, pane);
     await js('document.querySelector(".task-tab.selected .tab-close")?.click()');
   }
 }

@@ -22,3 +22,6 @@
 .manual-copy-dialog p { font-size:13px; line-height:1.8; color:var(--muted); }
 .manual-copy-dialog textarea { display:block; width:100%; min-height:min(120px, var(--textarea-limit)); padding:12px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--text); font-family:var(--font-mono,monospace); }
 .manual-copy-dialog footer { display:flex; justify-content:flex-end; gap:10px; margin-top:16px; }
+
+.confirm-dialog footer.confirm-choices { flex-wrap:wrap; }
+.confirm-dialog footer.confirm-choices button { flex:1 0 auto; }

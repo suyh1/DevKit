@@ -10,7 +10,12 @@ async function fixture(id) {
     const file = path.join(dir, 'sample.sqlite');
     try {
       const db = new DatabaseSync(file);
-      try { db.exec("CREATE TABLE inventory (name TEXT); INSERT INTO inventory VALUES ('fixture');"); }
+      try {
+        db.exec(`CREATE TABLE inventory(id INTEGER PRIMARY KEY, price INTEGER,
+          gross INTEGER AS (price * 2) VIRTUAL, name TEXT);
+          INSERT INTO inventory(price,name) VALUES(42,'widget');
+          ALTER TABLE inventory ADD COLUMN flag INTEGER DEFAULT 3;`);
+      }
       finally { db.close(); }
       return ['sample.sqlite', await fs.readFile(file), 'inventory'];
     } finally { await fs.unlink(file); await fs.rmdir(dir); }
@@ -95,6 +100,16 @@ module.exports = async (window, pane, id, beforeRun) => {
   for (let i = 0; i < 220; i++) {
     const text = await js(root + '.innerText');
     if (text.includes(expected)) {
+      // Released viewers predate logical column support. Exercise the
+      // regression against the selected development package in the real worker.
+      if (id === 'sqlite-inspect' && process.env.DEVKIT_DEV_SESSION) {
+        const rows = await js('[...' + root + '.querySelectorAll("section[aria-label=行数据] tr")].map(row=>[...row.cells].map(cell=>cell.textContent))');
+        assert.deepEqual(rows, [['id', 'price', 'gross', 'name', 'flag'], ['1', '42', '84', 'widget', '3']]);
+        const file = await require('./smoke-ipc.cjs').saveCase(window, 'sqlite', () =>
+          js('[...' + root + '.querySelectorAll("button")].find(b=>b.textContent==="下载结果").click()'));
+        const csv = await require('node:fs/promises').readFile(file, 'utf8');
+        assert.equal(csv.trim().replace(/\r\n/g, '\n'), 'id,price,gross,name,flag\n1,42,84,widget,3');
+      }
       if (id === 'font-inspect' && !await js(root + '.querySelector(".font-preview-waterfall") !== null')) {
         await new Promise(resolve => setTimeout(resolve, 60));
         continue;

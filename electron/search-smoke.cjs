@@ -96,7 +96,7 @@ module.exports = async function searchSmoke(win) {
       try {
         const filename = await web('window.devkitPlugins.request("list").then(items => items.find(p=>p.id==="task-search").filename)');
         dialog.showOpenDialog = async () => ({ canceled:false, filePaths:[path.join(__dirname,'..','artifacts','test-plugins',filename)] });
-        await web('window.devkitPlugins.request("import")');
+        await web('window.devkitPlugins.request("preview-import").then(item => window.devkitPlugins.request("import", { ...item, confirmSchedule: true }))');
       } finally { dialog.showOpenDialog = pick; }
       await click(manager + ' header button');
       await wait(`document.querySelector('${result}')?.textContent.includes("快传")`);

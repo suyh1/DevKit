@@ -80,7 +80,7 @@ async function checkPath(folder, filename) {
 // Local and network libraries apply the same installation and version policy.
 function offer(best, installed, filename, plugin, proof) {
   const current = installed.get(plugin.id);
-  const { installedVersion, installedSha256, status = 'available' } = current || {};
+  const { installedVersion, installedSha256, preference, recordedSha256, status = 'available' } = current || {};
   if (installedVersion && compareVersion(plugin.version, installedVersion) < 0)
     throw new Error('已安装更高版本 v' + installedVersion + '，无法降级。');
   if (installedVersion === plugin.version && installedSha256 !== plugin.sha256)
@@ -88,7 +88,7 @@ function offer(best, installed, filename, plugin, proof) {
   const previous = best.get(plugin.id)?.plugin;
   if (!previous || compareVersion(plugin.version, previous.version) > 0 ||
       (plugin.version === previous.version && filename === plugin.filename)) {
-    best.set(plugin.id, { filename, ...(proof && { proof }), plugin: { ...plugin, status, installedVersion, installedSha256,
+    best.set(plugin.id, { filename, ...(proof && { proof }), plugin: { ...plugin, status, installedVersion, installedSha256, preference, recordedSha256,
       updateAvailable: !!installedVersion && compareVersion(plugin.version, installedVersion) > 0 } });
   }
 }
@@ -137,7 +137,8 @@ export function createOfflineSource({ directory, readBaseline, readCache, public
         sizes.add(plugin.size);
       }
     };
-    index(readBaseline().plugins);
+    const baseline = readBaseline();
+    index(baseline.plugins, baseline);
     const cache = readCache();
     if (cache) index(cache.plugins, cache);
     return { byHash, sizes, index };
@@ -214,7 +215,7 @@ export function createOfflineSource({ directory, readBaseline, readCache, public
 
   async function scanOffline() { return scanFolder(await offlineFolder()); }
 
-  async function installOffline(id, sha256, filename) {
+  async function installOffline(id, sha256, filename, expected) {
     const folder = await offlineFolder();
     if (!folder) throw new Error('请先选择离线插件文件夹。');
     if (filename === undefined) {
@@ -229,7 +230,7 @@ export function createOfflineSource({ directory, readBaseline, readCache, public
     if (!found) throw new Error('此插件包不适用于当前平台。');
     const { bytes, plugin, proof } = found;
     if (plugin.id !== id || plugin.sha256 !== sha256 || await offlineFolder() !== folder) throw new Error(changed);
-    return activate(bytes, plugin, proof, false, 'folder');
+    return activate(bytes, plugin, proof, false, 'folder', expected);
   }
 
   // Pin sharing to the folder explicitly confirmed by the owner. A separate CLI
@@ -296,12 +297,12 @@ export function createOfflineSource({ directory, readBaseline, readCache, public
       warning: skipped ? '已忽略 ' + skipped + ' 个不适用于本机或当前 DevKit 版本的插件包。' : undefined,
     };
   }
-  async function install({ address, id, sha256 } = {}) {
+  async function install({ address, id, sha256, expected } = {}) {
     const item = selection?.best.get(id);
     if (!item || address !== selection.address || item.plugin.sha256 !== sha256)
       throw new Error('请重新读取局域网插件库后选择插件。');
     const bytes = await fetchLibraryPackage(address, sha256, item.plugin.size);
-    return activate(bytes, item.plugin, item.proof, false, 'lan');
+    return activate(bytes, item.plugin, item.proof, false, 'lan', expected);
   }
   const library = { start, status: server.status, refresh: server.refresh, stop: server.stop, scan, install, disconnect };
   return { setOfflineFolder, clearOfflineFolder, offlineFolder, scanOffline, installOffline, library };

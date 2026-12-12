@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { DraftContext, DraftSession, registerDraftGuard } from './plugin-drafts';
+import { PluginBoundary } from './PluginBoundary';
+import { useConfirmation } from './Confirmation';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { MotionToast } from './Motion';
@@ -35,11 +38,21 @@ function TodoDraftNotice({ draft, settings }: TodoRecovery) {
   </section>, document.body);
 }
 
+function DraftScope({ provider, session, children }: { provider: string; session: DraftSession; children: ReactNode }) {
+  const confirm = useConfirmation();
+  useLayoutEffect(() => {
+    const stop = registerDraftGuard(provider, session, confirm);
+    return () => { stop(); session.detach(); };
+  }, [provider, session, confirm]);
+  return <DraftContext.Provider value={session}>{children}</DraftContext.Provider>;
+}
+
 // Drafts belong to the session. Unregistering a route disposes its entire
 // plugin component tree, including subscriptions, styles and async loaders.
 export default function PluginWorkspaces({ page, services, visitor, seed, gitSeed, archiveSeed, consumeSeed, onOpenTool, onPrepareHttp, portalActions }: Props) {
   const { registry, revisions } = useOfficialPlugins();
   const todo = useRef<TodoRecovery>({ draft: null, settings: null });
+  const drafts = useRef(new Map<string, DraftSession>());
   const archive = useRef<{ draft?: unknown }>({});
   const portal = !!services;
   const routes = registry.workspaces;
@@ -47,7 +60,8 @@ export default function PluginWorkspaces({ page, services, visitor, seed, gitSee
     // Re-enabling a plugin does not reopen its editor until the next visit.
     const protectDrafts = (event: BeforeUnloadEvent) => {
       const { draft, settings } = todo.current;
-      if ((!draft || draft.base.body === draft.body) && !settings && !archive.current.draft) return;
+      if ((!draft || draft.base.body === draft.body) && !settings && !archive.current.draft
+          && ![...drafts.current.values()].some(session => session.dirty)) return;
       event.preventDefault();
       event.returnValue = '';
     };
@@ -65,8 +79,13 @@ export default function PluginWorkspaces({ page, services, visitor, seed, gitSee
       const permissions = Object.fromEntries(Object.entries(access ?? {}).map(([key, value]) =>
         ['can' + key[0].toUpperCase() + key.slice(1), value]));
       const input = seed?.page === id ? seed : undefined;
-      return <WorkspacePane data-plugin-pane={provider} id={'panel-' + id} key={id + ':' + revisions[provider]} hidden={!active}
+      const scope = provider + ':' + id;
+      const session = drafts.current.get(scope) ?? new DraftSession();
+      drafts.current.set(scope, session);
+      return <DraftScope key={scope + ':' + revisions[provider]} provider={provider} session={session}>
+        <WorkspacePane data-plugin-pane={provider} id={'panel-' + id} hidden={!active}
         data-motion-page={portal ? undefined : true} className={portal ? 'portal-page' : 'workspace'}>
+        <PluginBoundary>
         {id === 'project-todos' ? <TodoLists id={provider} active={active} portal={portal} canEdit={edit}
           recovery={todo.current} seed={input} consumeSeed={consumeSeed} onOpenTool={onOpenTool} />
         : id === 'project-archive' ? <ProjectArchive id={provider} active={active} access={services?.[id]} seed={archiveSeed} recovery={archive.current} />
@@ -74,7 +93,9 @@ export default function PluginWorkspaces({ page, services, visitor, seed, gitSee
           ? <CollaborationPage module={id} active={active} edit={edit} onPrepareHttp={onPrepareHttp} portalActions={portalActions} />
         : <PluginPanel id={provider} props={{ ...permissions, active, portal, visitor, section: id,
             edit, sync: services?.git.sync ?? true, seed: id === 'git' ? gitSeed : input }} />}
-      </WorkspacePane>;
+        </PluginBoundary>
+        </WorkspacePane>
+      </DraftScope>;
     })}
   </>;
 }

@@ -11,7 +11,7 @@ function lastAddress() {
   catch { return ''; }
 }
 
-export function useLanLibrary(active: boolean, registered: OfficialPlugin[], intent?: PluginIntent) {
+export function useLanLibrary(active: boolean, registered: OfficialPlugin[], intent?: PluginIntent, installing = false) {
   const [input, setInput] = useState(lastAddress);
   const [scan, setScan] = useState<LanScan>(empty);
   const [error, setError] = useState('');
@@ -29,11 +29,16 @@ export function useLanLibrary(active: boolean, registered: OfficialPlugin[], int
     setError('');
     setLoading(false);
   }
+  // A running batch owns the verified LAN selection even while the page is hidden.
   useEffect(() => {
-    disconnect();
-    if (active && intent?.address) setInput(intent.address);
-    return release;
-  }, [active, intent]);
+    if (installing) return;
+    if (!active) disconnect();
+    else if (intent?.address && intent.address !== scan.address && intent.address !== input) {
+      disconnect();
+      setInput(intent.address);
+    }
+  }, [active, intent, installing]);
+  useEffect(() => release, []);
 
   // A restored address or a suggestion from the overview is only a draft.
   // Never fetch it on page entry, on focus or after switching sources.

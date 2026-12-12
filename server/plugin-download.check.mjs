@@ -154,3 +154,57 @@ test('all live official packages form one directly usable offline library', {
   assert.deepEqual(packages.map(p=>p.plugin.id).sort(), items.filter(supportedPlugin).map(p=>p.id).sort());
   for (const {filename,plugin} of packages) assert.equal(filename, plugin.categoryName + '/' + plugin.filename);
 });
+
+test('online installs require the selected version and the same local state before and after download', async t => {
+  const { store, root, catalogFile, config, latest, files, pack, driver } = await fixture(t);
+  const { id } = latest;
+  const selected = (await store.check()).find(p => p.id === id);
+  const next = await pack(id, latest.categoryName, '1.1.2');
+  config.proof = signedCatalog(next);
+  await store.check();
+  await assert.rejects(store.install(id, false, true, selected), /版本已变化/);
+  assert.equal(store.has(id), false);
+  const updated = store.list()[0];
+  const concurrent = createOfficialPluginStore({ catalogFile, directory: path.join(root, 'online'), publicKey,
+    fetchPackage: async url => {
+      config.proof = signedCatalog(driver); // Removed while bytes were in flight.
+      await store.check();
+      return new Response(files.get(path.basename(url)));
+    } });
+  await assert.rejects(concurrent.install(id, false, true, updated), /在线库已变化/);
+  assert.equal(store.has(id), false);
+  config.proof = signedCatalog(next);
+  await store.check();
+  await store.install(id, false, true, updated);
+  const stale = store.list()[0];
+  await concurrent.change(id, 'disable');
+  await assert.rejects(store.install(id, false, true, stale), /启停状态已变化/);
+  assert.equal(store.list()[0].status, 'disabled');
+  assert.equal(store.list()[0].installedSha256, next.sha256);
+});
+
+test('partial library download retains the previous signed snapshot for a fresh disconnected receiver', async t => {
+  const { store, root, catalogFile, config, latest, files, pack, driver } = await fixture(t);
+  const { folder } = await store.downloadAll(root);
+  const next = await pack(latest.id, latest.categoryName, '1.1.2');
+  config.proof = signedCatalog(next, driver);
+  const bytes = files.get(next.filename);
+  files.set(next.filename, Buffer.alloc(bytes.length));
+  const partial = await store.downloadAll(root);
+  assert.equal(partial.errors.length, 1);
+  const receiver = createOfficialPluginStore({ publicKey, catalogFile, directory: path.join(root, 'receiver'),
+    fetchPackage: () => assert.fail('offline receiver must not use a remote catalog') });
+  await receiver.setOfflineFolder(folder);
+  const { packages } = await receiver.scanOffline();
+  assert.equal(packages[0].plugin.sha256, latest.sha256);
+  await receiver.installOffline(latest.id, latest.sha256, packages[0].filename);
+  assert.equal(receiver.current(latest.id).version, latest.version);
+  files.set(next.filename, bytes);
+  const retry = await store.downloadAll(root);
+  assert.equal(retry.downloaded, 1);
+  assert.equal(retry.skipped, 1);
+  const upgraded = (await receiver.scanOffline()).packages[0];
+  assert.equal(upgraded.plugin.sha256, next.sha256);
+  await receiver.installOffline(next.id, next.sha256, upgraded.filename);
+  assert.equal(receiver.current(next.id).version, next.version);
+});

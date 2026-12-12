@@ -72,3 +72,7 @@ Apple Silicon runner 排队过久时，可在目标提交上手动运行工作�
 若下载暂时失败，可完成相应的独立打包命令后执行 `node scripts/package-all.mjs --collect-only` 汇总已生成的当前版本文件。该选项不重新编译，请先确认四个桌面包均来自当前源码；任一文件缺失仍会报错。
 
 Windows 使用安装包或完整 `artifacts/desktop-runtime/DevKit-win32-x64/` 解压目录，不能单独拷贝 exe。Linux 包已包含 Chromium，无需系统 WebKitGTK；真实麒麟安装和启动仍需在目标机验证。参见 [麒麟离线安装](kylin-offline-install.md)。
+
+## 数据检查与导出
+
+SQLite 查看器使用离线只读查询生成预览和 CSV。生成列、追加的默认值以及无行号表按 SQLite 的查询结果排列。筛选在读取范围内生效，请留意结果中的扫描限制。Protobuf 兼容性检查按消息和字段号列出映射键、映射值、普通字段和必填规则的变化。修改定义后可用真实样例双向编解码核对。

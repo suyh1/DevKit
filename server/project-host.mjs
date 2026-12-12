@@ -158,6 +158,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             error: "未知访问地址，请使用共享面板提供的 IP 地址。",
           });
         if (url.pathname.startsWith('/mock/')) {
+          await managers.prepare?.('mock', publication.services);
           const manager = managers.collab?.();
           if (!manager || !publication.services.mock.enabled) return json(404, { error: '模拟服务未开放。' });
           return await manager.serveMock(request, response, url, () => context === activeContext && context.settings.services.mock.enabled);
@@ -181,7 +182,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           if (!authorized) return json(401, { error: '请先登录共享工作台。' });
           if (request.method !== 'GET') return json(405, { error: '共享访客只能查看已开放的插件。' });
           const snapshot = sharedPluginSnapshot(officialPlugins, services);
-          if (url.pathname === '/api/official-plugins') return json(200, snapshot);
+          if (url.pathname === '/api/official-plugins') return json(200, { ...snapshot, access: { visitor: session.visitor, services } });
           const { revisions, searchId } = snapshot;
           const prefix = searchId && '/official-plugins/assets/' + searchId + '/';
           if (prefix && url.pathname.startsWith(prefix)) {
@@ -296,6 +297,10 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           }
           return await route();
           async function route() {
+          if (managers.prepare && services[section]?.enabled) {
+            await managers.prepare(section, services, operation);
+            ensureCurrentSession();
+          }
           if (url.pathname === '/api/sharing/configs.zip' && request.method === 'GET') {
             if (!services.projects.configBackup) return json(403, { error: '未授予下载工作台配置备份的权限。' });
             const { configArchive } = await import('./config-archive.mjs');

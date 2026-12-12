@@ -1,7 +1,7 @@
 import { pluginManifest, publicKey, signedCatalog } from '../scripts/plugin-fixture.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -403,4 +403,165 @@ test('offline updates choose the highest valid package, keep disabled state and 
   await rm(folder, { recursive:true });
   await store.change(id, 'enable');
   assert.equal(await readFile(create().publicFile(id, 'mermaid.min.js'), 'utf8'), '1.1.2');
+});
+
+test('entry digests revoke non-empty, same-size and missing files and a verified reinstall repairs them', async t => {
+  const { first, store, create, directory } = await offlineFixture(t);
+  const id = first.item.id;
+  await writeFile(first.archive, first.bytes);
+  await store.importFile(first.archive);
+  const file = store.publicFile(id, 'mermaid.min.js');
+  await store.withPlugin(id, () => assert.rejects(store.importFile(first.archive), /正在处理任务/));
+  assert.equal(await readFile(file, 'utf8'), first.item.version);
+  for (const value of ['x', '9.9.9', null]) {
+    if (value === null) await rm(file);
+    else await writeFile(file, value);
+    assert.equal(store.has(id), false);
+    assert.equal(create().has(id), false);
+    assert.equal(store.list()[0].status, 'incompatible');
+    assert.deepEqual(store.snapshot().registry.tools, {});
+    await store.importFile(first.archive);
+    assert.equal(store.has(id), true);
+    assert.equal(await readFile(file, 'utf8'), first.item.version);
+  }
+  await store.change(id, 'disable');
+  await writeFile(file, 'broken');
+  await store.importFile(first.archive);
+  assert.equal(store.list()[0].status, 'disabled');
+  assert.equal(await readFile(file, 'utf8'), first.item.version);
+
+  // An earlier installation has no per-file manifest. Explicit import must
+  // replace the directory, even if its lightweight legacy checks still pass.
+  const marker = path.join(directory, id + '.json');
+  const legacy = JSON.parse(await readFile(marker));
+  delete legacy.files;
+  await writeFile(marker, JSON.stringify(legacy));
+  await writeFile(file, 'x');
+  await store.importFile(first.archive);
+  assert.equal(await readFile(file, 'utf8'), first.item.version);
+  assert.ok(JSON.parse(await readFile(marker)).files['mermaid.min.js'].sha256);
+});
+
+for (const method of ['import', 'folder']) {
+  test(method + ' keeps the signed bundled installation across host catalog changes without an online cache', async t => {
+    const { first, folder, store, create, directory, pack } = await offlineFixture(t);
+    const { id, sha256, filename } = first.item;
+    await writeFile(first.archive, first.bytes);
+    if (method === 'import') await store.importFile(first.archive);
+    else {
+      await store.setOfflineFolder(folder);
+      await store.installOffline(id, sha256, filename);
+      await store.change(id, 'disable');
+    }
+    const next = await pack('1.1.1');
+    await writeFile(path.join(directory, '..', 'base.json'), signedCatalog(next.item));
+    await rm(folder, { recursive: true });
+    const reopened = create();
+    const row = reopened.list()[0];
+    assert.equal(row.installedVersion, first.item.version);
+    assert.equal(row.updateAvailable, true);
+    assert.equal(row.status, method === 'import' ? 'enabled' : 'disabled');
+    const marker = path.join(directory, id + '.json');
+    const saved = JSON.parse(await readFile(marker));
+    saved.proof.plugins[0].description = 'changed';
+    await writeFile(marker, JSON.stringify(saved));
+    assert.equal(create().list()[0].status, 'incompatible');
+    assert.equal(create().has(id), false);
+  });
+}
+
+
+test('a failed marker commit restores the exact previous extraction and leaves it usable', {
+  skip: process.platform === 'win32' || process.getuid?.() === 0,
+}, async t => {
+  const { first, store, directory } = await offlineFixture(t);
+  const id = first.item.id;
+  await writeFile(first.archive, first.bytes);
+  await store.importFile(first.archive);
+  const directoryBefore = path.dirname(store.publicFile(id, 'mermaid.min.js'));
+  const original = path.join(directoryBefore, 'rollback-check.txt');
+  await writeFile(original, 'previous');
+  await chmod(directory, 0o555);
+  try {
+    // The package subdirectory is still writable. Only creating the new
+    // marker in its parent fails, after both directory moves.
+    await assert.rejects(store.importFile(first.archive), { code: 'EACCES' });
+    assert.equal(await readFile(original, 'utf8'), 'previous');
+    assert.equal(store.has(id), true);
+  } finally { await chmod(directory, 0o755); }
+  await store.importFile(first.archive);
+  await assert.rejects(readFile(original), { code: 'ENOENT' });
+  assert.equal(store.has(id), true);
+});
+
+test('inventory-only markers survive catalog removal but provide no install or execution authority', async t => {
+  const { first, directory } = await offlineFixture(t);
+  const id = 'cron-jobs';
+  const removed = { ...pluginManifest(id, '1.0.2'), contributes: undefined,
+    filename: id + '-1.0.2.devkit-plugin', size: 100, sha256: 'a'.repeat(64) };
+  const proof = JSON.parse(signedCatalog(removed));
+  await mkdir(directory);
+  await writeFile(path.join(directory, id + '.json'), JSON.stringify({ status: 'disabled', sha256: removed.sha256, proof }));
+  await writeFile(path.join(directory, 'documents.json'), '{');
+  const forged = { ...pluginManifest('excel', '1.1.0'), filename: 'excel-1.1.0.devkit-plugin', size: 100, sha256: 'b'.repeat(64) };
+  await writeFile(path.join(directory, 'excel.json'), JSON.stringify({
+    status: 'enabled', sha256: forged.sha256, proof: { ...proof, plugins: [forged] },
+  }));
+  const foreign = process.platform === 'win32' ? 'serial-driver-linux-arm64' : 'serial-driver-win32-x64';
+  const driver = { ...pluginManifest(foreign, '1.1.0'), filename: foreign + '-1.1.0.devkit-plugin', size: 100, sha256: 'd'.repeat(64) };
+  await writeFile(path.join(directory, foreign + '.json'), JSON.stringify({
+    status: 'enabled', sha256: driver.sha256, proof: JSON.parse(signedCatalog(driver)),
+  }));
+  const damaged = { ...pluginManifest('geography', '1.1.0'), filename: 'geography-1.1.0.devkit-plugin', size: 100, sha256: 'e'.repeat(64) };
+  await writeFile(path.join(directory, 'geography.json'), JSON.stringify({
+    status: 'invalid', sha256: damaged.sha256, proof: JSON.parse(signedCatalog(damaged)),
+  }));
+  await mkdir(path.join(directory, 'not-a-file.json'));
+  if (process.platform !== 'win32') await symlink(path.join(directory, 'documents.json'), path.join(directory, 'linked.json'));
+  const store = createOfficialPluginStore({ directory, publicKey, catalogFile: path.join(directory, '..', 'base.json'),
+    fetchPackage: async url => {
+      assert.equal(url, catalogUrl);
+      return new Response(signedCatalog(first.item));
+    } });
+  const rows = store.list().filter(item => item.localOnly);
+  assert.deepEqual(rows.map(item => item.id).sort(), [id, 'documents', 'excel', 'geography', foreign]);
+  assert.equal(rows.find(p => p.id === foreign).recordedVersion, '1.1.0');
+  assert.equal(rows.find(p => p.id === 'geography').recordedVersion, '1.1.0');
+  assert.equal(rows.find(p => p.id === 'geography').preference, undefined);
+  const old = rows.find(p => p.id === id);
+  assert.equal(old.recordedVersion, '1.0.2');
+  assert.equal(old.preference, 'disabled');
+  assert.equal(rows.find(p => p.id === 'documents').preference, undefined);
+  assert.equal(rows.find(p => p.id === 'excel').recordedVersion, undefined);
+  for (const row of rows) {
+    assert.equal(row.status, 'incompatible');
+    assert.ok(!row.online && !row.url && !row.contributes && !row.sha256);
+    assert.equal(store.has(row.id), false);
+    await assert.rejects(store.install(row.id), /未收录/);
+    await assert.rejects(store.change(row.id, 'enable'), /未收录/);
+    assert.throws(() => store.publicFile(row.id, 'ui.js'));
+  }
+  assert.deepEqual(store.snapshot().revisions, {});
+  const text = await runPluginCommand(store, ['list']);
+  assert.match(text, /cron-jobs.*停用.*1\.0\.2/);
+  assert.match(text, /documents.*启停未知.*未知/);
+  assert.match(await runPluginCommand(store, ['check']), /cron-jobs.*暂无在线版本可核对.*1\.0\.2/);
+  const updated = await runPluginCommand(store, ['update']);
+  assert.match(updated, /cron-jobs.*1\.0\.2.*停用.*在线库没有/);
+  assert.doesNotMatch(updated, /均为最新/);
+  await assert.rejects(runPluginCommand(store, ['update', id]), /cron-jobs.*1\.0\.2.*停用.*在线库没有/);
+  await assert.rejects(runPluginCommand(store, ['update', 'mermaid']), /未找到已安装/);
+  for (const row of rows) await store.change(row.id, 'uninstall', row);
+  assert.deepEqual(store.list().map(p => p.id), ['mermaid']);
+});
+
+test('a bundled version is not reported as installed when the online catalog omits an incompatible local version', async () => {
+  const rows = [{ id: 'cron-jobs', status: 'incompatible', version: '1.1.0', recordedVersion: '1.0.2', preference: 'disabled', online: false }];
+  const store = { list: () => rows, check: async () => rows };
+  for (const command of ['list', 'check', 'update']) {
+    const output = await runPluginCommand(store, [command]);
+    assert.match(output, /1\.0\.2/);
+    assert.match(output, /停用/);
+    assert.doesNotMatch(output, /1\.1\.0|均为最新|未找到已安装/);
+  }
 });

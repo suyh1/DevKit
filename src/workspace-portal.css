@@ -232,3 +232,7 @@ details.portal-access { display: block; margin-bottom: 10px; }
 .portal-sidebar .portal-nav-caption { padding-inline: 0; color: var(--text); font-size: 14px; font-weight: 600; }
 .portal-nav-row > button:first-child[aria-current=page] { box-shadow: inset 3px 0 var(--accent); background: var(--tint); }
 @media(max-width: 780px) { .portal-workspace-mark { display: none; } }
+
+/* Portalled notices and editors can live outside the inert main element. */
+.workspace-portal[inert], body:has(.workspace-portal[inert]) > :not(#root) { display:none !important; }
+.portal-notice button { flex:none; }

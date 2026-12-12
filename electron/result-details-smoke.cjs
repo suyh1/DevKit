@@ -20,19 +20,60 @@ module.exports = async function resultDetails({ js, wait, fill, click, pane }) {
     await wait(`!!${inPane('.status-success')} && !!${inPane('[role=tree]')}`);
   }
 
-  await preview('{"data":{"orderId":6432738691796608475,"total":1e+09},"items":[null]}', 'order.json');
+  await preview('{"data":{"orderId":6432738691796608475,"total":9007199254740993},"items":[null]}', 'order.json');
   const tree = pane + ' [role=tree]';
   await wait(`document.querySelector(${JSON.stringify(tree)})?.textContent.includes("6432738691796608475")`);
   const fields = await js(`[...document.querySelectorAll(${JSON.stringify(tree + ' .json-field-value')})]
     .map(el => ({ x: el.getBoundingClientRect().left, height: el.getBoundingClientRect().height }))`);
   assert.ok(fields.length >= 5 && fields.every(field => field.x === fields[0].x && field.height === 24));
-  await js(`[...document.querySelectorAll(${JSON.stringify(tree + ' .json-field-value')})]
-    .find(el => el.textContent === '6432738691796608475').click()`);
-  await wait(`${inPane('.json-path')}.textContent.includes('$.data.orderId')`);
-  await js(`${inPane('.json-more')}.click()`);
-  await click('复制原值', tree + ' .action-popover');
-  assert.equal(await clipboard.readText(), '6432738691796608475');
-
+  async function copyRaw(value, path, mode = 'normal') {
+    // A receipt must belong to this click, even when identical copies follow one another.
+    await js(`document.querySelectorAll('.app-toast [aria-label="关闭通知"]').forEach(b=>b.click())`);
+    await wait('!document.querySelector(".app-toast")');
+    const marker = require('node:crypto').randomUUID();
+    await clipboard.writeText(marker);
+    await js(`document.querySelector(${JSON.stringify(tree + ' .json-field-key[title="' + path + '"]')}).parentElement.focus()`);
+    await wait(`${inPane('.json-path')}.textContent.includes(${JSON.stringify(path)})`);
+    await js(`${inPane('.json-more')}.click()`);
+    try {
+      if (mode === 'slow') await js(`{
+        const write = navigator.clipboard.writeText.bind(navigator.clipboard);
+        navigator.clipboard.writeText = async text => {
+          await new Promise(resolve=>setTimeout(resolve,150));
+          return write(text);
+        };
+        void 0;
+      }`);
+      if (mode === 'reject') await js(`{
+        navigator.clipboard.writeText = async () => { throw Error('denied'); };
+        document.execCommand = () => false;
+        void 0;
+      }`);
+      await click('复制原值', tree + ' .action-popover');
+      if (mode === 'reject') {
+        await wait('document.querySelector(".manual-copy-dialog[open] textarea")?.value === ' + JSON.stringify(value));
+        assert.ok(await clipboard.readText() === marker, '复制失败后剪贴板被更改');
+        await js('document.querySelector(".manual-copy-dialog [aria-label=关闭手动复制]").click()');
+        return;
+      }
+      await wait('document.querySelector(".app-toast")?.textContent.includes("已复制到剪贴板")');
+      const deadline = Date.now() + 5000;
+      do {
+        if ((await clipboard.readText()).replace(/\r\n/g, '\n') === value) return;
+        await new Promise(resolve => setTimeout(resolve, 25));
+      } while (Date.now() < deadline);
+      throw new Error('已收到复制回执，但系统剪贴板未收到本次原值 ' + path);
+    } finally {
+      await js('delete navigator.clipboard.writeText; delete document.execCommand');
+    }
+  }
+  await copyRaw('6432738691796608475', '$.data.orderId');
+  await copyRaw('9007199254740993', '$.data.total', 'slow');
+  await copyRaw('6432738691796608475', '$.data.orderId', 'reject');
+  await copyRaw('6432738691796608475', '$.data.orderId', 'slow');
+  await preview('{"items":[1,2]}', 'multiline.json');
+  await wait(`${inPane('.json-field-key[title="$.items"]')}`);
+  await copyRaw(JSON.stringify({ items: [1,2] }, null, 2), '$');
   await preview('[{"a":1,"a":2},{"name":"Alice"},{"name":"Bob"}]', 'duplicate.json');
   await click('表格视图', pane + ' .preview-toolbar');
   await wait(`${inPane('.structured-preview')}.textContent.includes('同名字段')`);

@@ -12,6 +12,8 @@ import { applyConfigRestore, cancelConfigRestore, pendingConfigRestore, prepareC
 import { createCollabStore } from './collab-store.mjs';
 import { createCronManager } from './cron-manager.mjs';
 import { createKnowledgeBase } from './knowledge-base.mjs';
+import { compareRestoredPlugins } from '../shared/plugin-recovery.mjs';
+import { publicKey, signedCatalog, pluginManifest } from '../scripts/plugin-fixture.mjs';
 import { createOfficialPluginStore } from './official-plugins.mjs';
 import { acquireProjectLock } from './project-lock.mjs';
 import { createTodoPluginHost } from './todo-plugin-host.mjs';
@@ -177,8 +179,10 @@ test('nested stores and offline assets stay outside the ZIP while unresolved inv
     { id: 'documents', installedVersion: '1.0.3', status: 'enabled' },
   ] };
   const prepared = await prepareConfigRestore(destination, zip, second);
+  const unresolved = { id: 'whiteboard', version: '1.0.0', enabled: null, incompatible: true };
+  assert.match(prepared.pluginWarning, /清单不完整/);
   assert.deepEqual(prepared.pluginInventory, [
-    { id: 'documents', version: '1.0.1', enabled: false }, { id: 'mock-data', version: '1.0.0', enabled: true },
+    { id: 'documents', version: '1.0.1', enabled: false }, { id: 'mock-data', version: '1.0.0', enabled: true }, unresolved,
   ]);
   await prepared.queue();
   await assert.rejects(applyConfigRestore(destination, nested), /分开放置/);
@@ -189,8 +193,8 @@ test('nested stores and offline assets stay outside the ZIP while unresolved inv
   const again = path.join(parent, 'again.zip');
   await saveConfigArchive(destination, again, second);
   const reexported = await JSZip.loadAsync(await readFile(again));
-  assert.deepEqual(JSON.parse(await reexported.file('configs/' + inventoryName).async('text')), { schema: 1, plugins: [
-    { id: 'documents', version: '1.0.3', enabled: true }, { id: 'mock-data', version: '1.0.0', enabled: true },
+  assert.deepEqual(JSON.parse(await reexported.file('configs/' + inventoryName).async('text')), { schema: 1, warning: true, plugins: [
+    { id: 'documents', version: '1.0.3', enabled: true }, { id: 'mock-data', version: '1.0.0', enabled: true }, unresolved,
   ] });
 });
 
@@ -297,4 +301,132 @@ test('resumes after an interruption while replacing files', async t => {
   assert.equal(await pendingConfigRestore(destination), undefined);
   assert.equal(await readFile(path.join(destination, 'second.txt'), 'utf8'), 'second');
   assert.equal(await readFile(path.join(prepared.backup, 'original.txt'), 'utf8'), 'original');
+});
+
+test('backup distinguishes absent, incompatible, missing files and unreadable plugin installs without activating them', async t => {
+  const { source, destination, zip, parent } = await fixture(t);
+  const directory = path.join(parent, 'store');
+  const plugins = createOfficialPluginStore({ directory, publicKey, catalogFile: path.join(parent, 'catalog.json') });
+  const entry = (id, version, hex, extra = {}) => ({
+    ...pluginManifest(id, version, extra), filename: id + '-' + version + '.devkit-plugin', sha256: hex.repeat(64), size: 100,
+  });
+  const old = entry('cron-jobs', '1.0.2', '1', { contributes: undefined });
+  const missing = entry('documents', '1.1.1', '2');
+  await writeFile(path.join(parent, 'catalog.json'), signedCatalog(entry('cron-jobs','1.1.0','3'), missing, entry('relay','1.1.0','4')));
+  await saveConfigArchive(source, zip, plugins);
+  const empty = await prepareConfigRestore(destination, zip);
+  assert.deepEqual(empty.pluginInventory, []);
+  assert.equal(empty.pluginWarning, undefined);
+  await empty.discard();
+  await mkdir(directory);
+  await writeFile(path.join(directory, 'cron-jobs.json'), JSON.stringify({
+    status: 'disabled', sha256: old.sha256, proof: JSON.parse(signedCatalog(old)),
+  }));
+  await writeFile(path.join(directory, 'documents.json'), JSON.stringify({ status: 'enabled', sha256: missing.sha256 }));
+  await writeFile(path.join(directory, 'relay.json'), '{');
+  await saveConfigArchive(source, zip, plugins);
+  const preview = await prepareConfigRestore(destination, zip);
+  assert.match(preview.pluginWarning, /清单不完整/);
+  assert.deepEqual(preview.pluginInventory, [
+    { id: 'cron-jobs', version: '1.0.2', incompatible: true, enabled: false },
+    { id: 'documents', version: '1.1.1', incompatible: true, enabled: true },
+    { id: 'relay', version: null, incompatible: true, enabled: null },
+  ]);
+  const rows = compareRestoredPlugins(preview.pluginInventory, plugins.list());
+  assert.match(rows[0].detail, /1\.0\.2.*停用/);
+  assert.match(rows[2].detail, /版本未知.*启停未知/);
+  await preview.queue();
+  await applyConfigRestore(destination, plugins);
+  assert.ok(plugins.list().every(plugin => plugin.status === 'incompatible'));
+  assert.deepEqual((await readRestoredPlugins(destination)).pluginInventory, preview.pluginInventory);
+});
+
+test('delisted and unreadable markers survive backup without a cached catalog or a running plugin', async t => {
+  const { source, destination, zip, parent } = await fixture(t);
+  const directory = path.join(parent, 'store');
+  const catalogFile = path.join(parent, 'catalog.json');
+  const old = { ...pluginManifest('cron-jobs', '1.0.2', { contributes: undefined }),
+    filename: 'cron-jobs-1.0.2.devkit-plugin', sha256: '1'.repeat(64), size: 100 };
+  await writeFile(catalogFile, signedCatalog({ ...pluginManifest('mermaid', '1.1.0'),
+    filename: 'mermaid-1.1.0.devkit-plugin', sha256: '2'.repeat(64), size: 100 }));
+  await mkdir(directory);
+  await writeFile(path.join(directory, 'cron-jobs.json'), JSON.stringify({
+    status: 'disabled', sha256: old.sha256, proof: JSON.parse(signedCatalog(old)),
+  }));
+  await writeFile(path.join(directory, 'documents.json'), '{');
+  const plugins = createOfficialPluginStore({ directory, publicKey, catalogFile });
+  await saveConfigArchive(source, zip, plugins);
+  const preview = await prepareConfigRestore(destination, zip);
+  assert.match(preview.pluginWarning, /清单不完整/);
+  assert.deepEqual(preview.pluginInventory.toSorted((a, b) => a.id.localeCompare(b.id)), [
+    { id: 'cron-jobs', version: '1.0.2', incompatible: true, enabled: false },
+    { id: 'documents', version: null, incompatible: true, enabled: null },
+  ]);
+  await preview.discard();
+});
+
+test('cross-platform re-export keeps one local driver and three independent SSH targets', async t => {
+  const { parent, source, zip } = await fixture(t);
+  const platforms = ['win32-x64','linux-x64','linux-arm64','darwin-arm64'];
+  const installed = (id, status = 'enabled') => ({ id, status, installedVersion: '1.1.0' });
+  const remote = ['linux-x64','linux-arm64','win32-x64'].map(target => installed('ssh-node-' + target));
+  let current = source;
+  for (const [index, platform] of [...platforms, platforms[0]].entries()) {
+    const local = installed('serial-driver-' + platform, index % 2 ? 'disabled' : 'enabled');
+    const foreign = { id: 'serial-driver-' + platforms[(index + 1) % platforms.length],
+      localOnly: true, status: 'incompatible', recordedVersion: '1.0.0', preference: 'disabled' };
+    const list = () => [local, ...(index ? [] : remote), foreign];
+    const target = path.join(parent, 'migration-' + index);
+    await mkdir(target);
+    await saveConfigArchive(current, zip, { directory: path.join(parent, 'plugins'), list });
+    const preview = await prepareConfigRestore(target, zip);
+    const records = preview.pluginInventory;
+    assert.equal(records.length, 4);
+    assert.equal(records[0].id, local.id);
+    assert.equal(records[0].enabled, local.status === 'enabled');
+    if (index) assert.ok(records[0].sourceId && records[0].sourceId !== local.id);
+    assert.deepEqual(records.slice(1).map(row => row.id), remote.map(row => row.id));
+    const legacy = { ...records[0], id: 'serial-driver-' + platforms[(index + 1) % platforms.length], enabled: !records[0].enabled };
+    for (const inventory of [[legacy, ...records], [...records, legacy]]) {
+      const rows = compareRestoredPlugins(inventory, [foreign, local, ...remote]);
+      assert.equal(rows.length, 4);
+      assert.equal(rows[0].id, local.id);
+      assert.ok(rows.every(row => row.issue === 'matched'));
+    }
+    await preview.queue();
+    await applyConfigRestore(target);
+    current = target;
+  }
+});
+
+test('the last frame template stays deleted after restart and ZIP migration, with no stale endpoint binding', async t => {
+  const { createProtocolLab } = await import('./protocol-lab.mjs');
+  const { source, destination, zip } = await fixture(t);
+  const lab = await createProtocolLab(source);
+  const [builtin] = (await lab.request('get')).specs;
+  assert.equal(builtin.id, 'builtin-modbus');
+  await lab.request('save-profile', { name: 'local', protocol: 'tcp-server', specId: builtin.id });
+  const removed = await lab.request('remove-spec', { id: builtin.id });
+  assert.deepEqual(removed.specs, []);
+  assert.equal(removed.profiles[0].specId, '');
+  await lab.close();
+  async function checkEmpty(root) {
+    const reopened = await createProtocolLab(root);
+    const { specs, profiles } = await reopened.request('get');
+    assert.deepEqual(specs, []);
+    assert.equal(profiles[0].specId, '');
+    await reopened.close();
+  }
+  await checkEmpty(source);
+  await saveConfigArchive(source, zip);
+  await (await prepareConfigRestore(destination, zip)).queue();
+  await applyConfigRestore(destination);
+  await checkEmpty(destination);
+  const file = path.join(source, 'protocol-lab/state.json');
+  await writeFile(file, '{"profiles":[]}');
+  const legacy = await createProtocolLab(source);
+  assert.deepEqual((await legacy.request('get')).specs, [builtin]);
+  await legacy.close();
+  await writeFile(file, '{"specs":null}');
+  await assert.rejects(createProtocolLab(source), /帧模板配置格式无效/);
 });

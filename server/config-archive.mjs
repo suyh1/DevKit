@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { isSerialDriver, mergePluginRecords } from '../shared/plugin-recovery.mjs';
 import { constants } from 'node:fs';
 import { lstat, open, readdir, realpath } from 'node:fs/promises';
 import { Readable, addAbortSignal } from 'node:stream';
@@ -17,24 +18,27 @@ export function inventoryFields(rows, warning = false) {
   if (!Array.isArray(rows) || rows.length > 1024) return { pluginWarning: inventoryWarning };
   const seen = new Set(), pluginInventory = [];
   for (const item of rows) {
-    const { id, version, enabled } = item ?? {};
+    const { id, version, enabled, sourceId } = item ?? {};
+    const incompatible = item?.incompatible === true;
     if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(id) || seen.has(id) ||
         /^(catalog|con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(id) ||
-        typeof version !== 'string' || !/^[1-9]\d{0,7}\.(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})$/.test(version) ||
-        typeof enabled !== 'boolean') {
+        !(incompatible && version === null) && (typeof version !== 'string' || !/^[1-9]\d{0,7}\.(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})$/.test(version)) ||
+        !(incompatible && enabled === null) && typeof enabled !== 'boolean') {
       warning = true;
       continue;
     }
     seen.add(id);
-    pluginInventory.push({ id, version, enabled });
+    if (version === null || enabled === null) warning = true;
+    pluginInventory.push({ id, version, enabled, ...(incompatible && { incompatible }),
+      ...(isSerialDriver(id) && isSerialDriver(sourceId) && sourceId !== id && { sourceId }) });
   }
   return { ...((pluginInventory.length || !warning) && { pluginInventory }), ...(warning && { pluginWarning: inventoryWarning }) };
 }
 
-export function parseInventory(bytes, local = false) {
+export function parseInventory(bytes) {
   try {
     const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-    if (data.schema === 1) return inventoryFields(data.plugins, local && data.warning === true);
+    if (data.schema === 1) return inventoryFields(data.plugins, data.warning === true);
   } catch { /* Invalid inventory must not prevent a configuration restore. */ }
   return { pluginWarning: inventoryWarning };
 }
@@ -51,7 +55,7 @@ export async function readRestoredPlugins(directory) {
       if (!info.isFile() || info.ino !== stat.ino || info.dev !== stat.dev || info.size !== stat.size) throw new Error();
       const bytes = Buffer.alloc(info.size);
       if ((await handle.read(bytes)).bytesRead !== info.size) throw new Error();
-      return parseInventory(bytes, true);
+      return parseInventory(bytes);
     } finally { await handle.close(); }
   } catch (error) {
     return error.code === 'ENOENT' ? {} : { pluginWarning: inventoryWarning };
@@ -86,15 +90,26 @@ export async function nestedPluginDirectory(directory, plugins, restoring = fals
 }
 
 async function backupInventory(root, plugins) {
-  const { pluginInventory = [] } = await readRestoredPlugins(root);
-  const merged = new Map(pluginInventory.map(item => [item.id, item]));
-  for (const { id, installedVersion, status } of plugins.list()) {
-    if (!installedVersion || !['enabled', 'disabled'].includes(status)) continue;
-    merged.set(id, { id, version: installedVersion, enabled: status === 'enabled' });
+  const { pluginInventory = [], pluginWarning } = await readRestoredPlugins(root);
+  const records = [...pluginInventory];
+  const local = plugins.list();
+  // An old marker from a different OS must never replace a current installation.
+  const driver = local.find(p => !p.localOnly && isSerialDriver(p.id));
+  for (const { id, installedVersion, status, preference, recordedVersion } of local) {
+    if (status === 'incompatible') {
+      records.push({ id, version: recordedVersion ?? installedVersion ?? null,
+        enabled: preference ? preference === 'enabled' : null, incompatible: true });
+    } else if (installedVersion && ['enabled', 'disabled'].includes(status)) {
+      records.push({ id, version: installedVersion, enabled: status === 'enabled' });
+    }
   }
-  const fields = inventoryFields([...merged.values()]);
-  if (fields.pluginWarning) throw new Error('插件清单过大或格式无效，请在插件管理中核对后重试。');
-  return Buffer.from(JSON.stringify({ schema: 1, plugins: fields.pluginInventory }));
+  const merged = mergePluginRecords(records, driver?.id);
+  const fields = inventoryFields(merged, !!pluginWarning);
+  if ((fields.pluginInventory?.length ?? 0) !== merged.length)
+    throw new Error('插件清单过大或格式无效，请在插件管理中核对后重试。');
+  const bytes = Buffer.from(JSON.stringify({ schema: 1, plugins: merged, ...(fields.pluginWarning && { warning: true }) }));
+  if (bytes.length > inventoryLimit) throw new Error('插件清单过大，请在插件管理中核对后重试。');
+  return bytes;
 }
 
 async function openMember({ filename, stat }) {

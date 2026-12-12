@@ -183,7 +183,7 @@ test('ops-hub covers env-vault masking/reveal, runbooks execution, audit-release
     const revs = await hub.request('env-vault', 'revisions', { id: setId });
     assert.equal(revs.revisions.length, 1);
     assert.equal(revs.revisions[0].entries[1].value, '••••••••');
-    const restored = await hub.request('env-vault', 'restore-revision', { id: setId, index: 0 });
+    const restored = await hub.request('env-vault', 'restore-revision', { id: setId, version: revs.version, revisionId: revs.revisions[0].id });
     assert.equal(restored.sets[0].entries.length, 2);
 
     // Runbooks

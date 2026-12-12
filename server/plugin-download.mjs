@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { lstat, mkdir, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { atomicFile } from './atomic-file.mjs';
-import { fetchBytes } from './plugin-catalog.mjs';
+import { acquireProjectLock } from './project-lock.mjs';
+import { catalogLimit, fetchBytes, validateCatalog } from './plugin-catalog.mjs';
 
 // Catalog labels are display text. Only portable single directory names may become paths.
 function categoryFolder(item) {
@@ -39,11 +40,35 @@ const valid = (bytes, item) => bytes.length === item.size &&
   createHash('sha256').update(bytes).digest('hex') === item.sha256;
 
 // Use the complete, freshly verified snapshot, including drivers for other offline machines.
-export async function downloadPluginLibrary(destination, proof, fetchPackage, progress) {
+export async function downloadPluginLibrary(destination, proof, fetchPackage, progress, publicKey) {
   const folder = await subfolder(await realpath(destination), 'DevKit-Plugins');
-  const manifest = path.join(folder, 'official-plugins.json');
-  await regularFile(manifest);
-  await atomicFile(manifest, JSON.stringify(proof, null, 2) + '\n', 0o600, { beforeReplace: () => checkFolder(folder) });
+  // Before publishing a new manifest, retain the entire old signed snapshot
+  // where recursive offline scans can find it. A crash at any point leaves
+  // each completed package with its proof. Do not combine signed payloads.
+  const release = await acquireProjectLock(folder);
+  try {
+    const manifest = path.join(folder, 'official-plugins.json');
+    const existing = await regularFile(manifest);
+    if (existing && existing.size <= catalogLimit) {
+      const bytes = await readFile(manifest);
+      let previous;
+      try {
+        const source = JSON.parse(bytes);
+        validateCatalog(source, publicKey);
+        previous = source;
+      } catch { /* A broken manifest cannot validate an old package. */ }
+      if (previous && previous.signature !== proof.signature) {
+        if (previous.plugins.some(old => proof.plugins.some(item => item.filename === old.filename && item.sha256 !== old.sha256)))
+          throw new Error('离线库含有同版不同内容的插件包，请选择其他下载位置。');
+        const history = await subfolder(folder, '.catalogs');
+        const snapshot = await subfolder(history, createHash('sha256').update(bytes).digest('hex'));
+        const saved = path.join(snapshot, 'official-plugins.json');
+        await regularFile(saved);
+        await atomicFile(saved, bytes, 0o600, { beforeReplace: () => checkFolder(snapshot) });
+      }
+    }
+    await atomicFile(manifest, JSON.stringify(proof) + '\n', 0o600, { beforeReplace: () => checkFolder(folder) });
+  } finally { await release(); }
   const total = proof.plugins.length;
   const result = { folder, total, downloaded: 0, skipped: 0, errors: [] };
   let completed = 0;

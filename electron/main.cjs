@@ -637,7 +637,7 @@ app.whenReady().then(async () => {
     if (retry === true) commandRegistration = commandRegistration.then(registerCommand);
     return { data: await commandRegistration };
   });
-  let downloading = false, latestLibrary;
+  let downloading = false, latestLibrary, selectedImport;
   ipcMain.handle('devkit:plugins', async (event, action, id) => {
     if (!trustedDesktop(event)) return { error: '请在 DevKit 桌面端管理官方插件。' };
     try {
@@ -670,7 +670,10 @@ app.whenReady().then(async () => {
       if (action === 'share-stop') return { data: await pluginLibrary.stop() };
       if (action === 'lan-scan') return { data: await pluginLibrary.scan(id?.address) };
       if (action === 'lan-disconnect') return { data: pluginLibrary.disconnect() };
-      if (action === 'lan-install') return { data: await pluginLibrary.install(id) };
+      if (['lan-install', 'offline-install', 'import', 'install', 'update'].includes(action) &&
+          (!id || typeof id !== 'object' || !id.sha256 || !id.version || !id.status))
+        throw new Error('请重新选择插件包并确认当前安装状态。');
+      if (action === 'lan-install') return { data: await pluginLibrary.install({ ...id, expected: id }) };
       if (action === 'offline-folder') return { data: await plugins.offlineFolder() };
       if (action === 'offline-choose') {
         const pick = await dialog.showOpenDialog(window, {
@@ -683,18 +686,29 @@ app.whenReady().then(async () => {
       if (action === 'offline-install') {
         if (!id || ![id.id, id.sha256, id.filename].every(value => typeof value === 'string' && value.length))
           throw new Error('请重新扫描后选择离线插件包。');
-        return { data: await plugins.installOffline(id.id, id.sha256, id.filename) };
+        return { data: await plugins.installOffline(id.id, id.sha256, id.filename, id) };
       }
       if (action === 'check') return { data: await plugins.check() };
       if (action === 'install' || action === 'update') {
         await plugins.check();
-        return { data: await plugins.install(id, action === 'update', true) };
+        return { data: await plugins.install(id.id, action === 'update', true, id) };
+      }
+      if (action === 'preview-import') {
+        selectedImport = undefined;
+        const pick = await dialog.showOpenDialog(window, { title: '导入官方插件', properties: ['openFile'], filters: [{ name: 'DevKit 官方插件', extensions: ['devkit-plugin'] }] });
+        if (pick.canceled || !pick.filePaths.length) return { data: null };
+        const file = pick.filePaths[0];
+        const preview = await plugins.previewImport(file);
+        selectedImport = { file, preview };
+        return { data: preview };
       }
       if (action === 'import') {
-        const pick = await dialog.showOpenDialog(window, { title: '导入官方插件', properties: ['openFile'], filters: [{ name: 'DevKit 官方插件', extensions: ['devkit-plugin'] }] });
-        return { data: pick.canceled ? null : await plugins.importFile(pick.filePaths[0]) };
+        const selection = selectedImport;
+        selectedImport = undefined;
+        if (!selection || selection.preview.sha256 !== id.sha256) throw new Error('请重新选择离线插件包。');
+        return { data: await plugins.importFile(selection.file, { ...selection.preview, confirmSchedule: id.confirmSchedule }) };
       }
-      return { data: await plugins.change(id, action) };
+      return { data: typeof id === 'string' ? await plugins.change(id, action) : await plugins.change(id?.id, action, id) };
     } catch (error) { return { error: error.message }; }
   });
   let directSave;

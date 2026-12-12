@@ -1,3 +1,4 @@
+import { workspaceLoader } from './workspace-loader.mjs';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -9,12 +10,12 @@ import { createMockHost } from './mock-plugin-host.mjs';
 
 import { fail } from './collab-record.mjs';
 
-export async function createCollabStore(directory, lan, plugins) {
+export async function createCollabStore(directory, lan, plugins, { lazy = false } = {}) {
   const folder = path.join(directory, 'collaboration');
   await mkdir(folder, { recursive: true });
   const modules = new Map();
-  for (const name of ['transfer', 'mock', 'whiteboard', 'relay']) {
-    const file = path.join(folder, name + '.json');
+  let transfer, timer;
+  async function load(name, file) {
     let rows;
     try {
       rows = JSON.parse(await readFile(file, 'utf8'));
@@ -27,17 +28,28 @@ export async function createCollabStore(directory, lan, plugins) {
       rows.some((row) => !row || typeof row.id !== 'string' || !/^[a-f0-9-]{36}$/.test(row.id))
     )
       fail(500, '协作数据索引无效。');
-    modules.set(name, { rows, file, version: randomUUID(), queue: Promise.resolve() });
+    const state = { rows, file, version: randomUUID(), queue: Promise.resolve() };
+    if (name === 'transfer') {
+      transfer = await createTransferService(folder, rows, () => { state.version = randomUUID(); });
+      timer = setInterval(() => request('transfer', 'sweep').catch((error) => console.error(error.message)), 60_000);
+      timer.unref();
+    }
+    return state;
   }
-  const transferState = modules.get('transfer');
-  const transfer = await createTransferService(folder, transferState.rows, () => { transferState.version = randomUUID(); });
-  const mock = createMockHost(() => modules.get('mock').rows,
+  for (const [name, label] of Object.entries({ transfer: '局域网快传', mock: '接口模拟', whiteboard: '协作白板', relay: '转发' })) {
+    const file = path.join(folder, name + '.json');
+    modules.set(name, workspaceLoader(label, file, () => load(name, file)));
+  }
+  const prepare = name => modules.get(name).load();
+  if (!lazy) await prepare('transfer').catch(() => {});
+  const mock = createMockHost(() => modules.get('mock').current().rows,
     (action, input, authorize) => request('mock', action, input, { authorize }), plugins);
-  const relay = createRelay(lan, () => { modules.get('relay').version = randomUUID(); }, plugins);
-  const handlers = { relay: relay.request, transfer: transfer.request, whiteboard: boardRequest, mock: mock.request };
-  function request(name, action, input = {}, access = {}) {
-    const state = modules.get(name);
-    if (!state) fail(404, '栏目不存在。');
+  const relay = createRelay(lan, () => { modules.get('relay').current().version = randomUUID(); }, plugins);
+  const handlers = { relay: relay.request, transfer: args => transfer.request(args), whiteboard: boardRequest, mock: mock.request };
+  async function request(name, action, input = {}, access = {}) {
+    if (!modules.has(name)) fail(404, '栏目不存在。');
+    if (name === 'mock') mock.available();
+    const state = await prepare(name);
     const perform = async () => {
       access.authorize?.();
       const commit = async (rows) => {
@@ -65,19 +77,22 @@ export async function createCollabStore(directory, lan, plugins) {
     state.queue = result.catch(() => {});
     return result;
   }
-  const timer = setInterval(() => request('transfer', 'sweep').catch((error) => console.error(error.message)), 60_000);
-  timer.unref();
   return {
-    request,
-    releaseDirect(owner) { transfer.release(owner); relay.release(owner); },
+    request, prepare,
+    releaseDirect(owner) { transfer?.release(owner); relay.release(owner); },
     openTransfer: (input, access) => request('transfer', openTransferFile, input, access),
-    serveMock: mock.serve,
+    async serveMock(...args) {
+      mock.available(true);
+      await prepare('mock');
+      return mock.serve(...args);
+    },
     async close() {
+      await Promise.all([...modules.values()].map(slot => slot.settle()));
       clearInterval(timer);
       await mock.close();
-      await Promise.all([...modules.values()].map((state) => state.queue));
+      await Promise.all([...modules.values()].map(slot => slot.current()?.queue));
       await relay.close();
-      await transfer.close();
+      await transfer?.close();
     },
   };
 }
