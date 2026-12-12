@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import { root } from './desktop-files.mjs';
-import { changedPlugins, parseArgs } from './dev-plugins.mjs';
+import { autoCheckReason, changedPlugins, parseArgs } from './dev-plugins.mjs';
 
 test('development requires explicit logical plugin IDs and exactly one mode', () => {
   assert.deepEqual(parseArgs(['--smoke', 'cron-jobs', 'protobuf']).ids, ['cron-jobs', 'protobuf']);
@@ -21,7 +21,13 @@ test('changed selection includes staged, unstaged and untracked source files jus
   const repo = await mkdtemp(path.join(tmpdir(), 'devkit-changes-'));
   t.after(() => rm(repo, { recursive: true, force: true, maxRetries: 3 }));
   const git = (...args) => execute('git', args, { cwd: repo, windowsHide: true });
+  assert.match(await autoCheckReason(repo, false), /没有找到/);
   await git('init', '-q');
+  await git('remote', 'add', 'origin', 'https://github.com/other/DevKit-Plugins.git');
+  assert.match(await autoCheckReason(repo, false), /未识别/);
+  assert.match(await autoCheckReason(repo, true), /缺少构建脚本/);
+  await git('remote', 'set-url', 'origin', 'git@github.com:suyh1/DevKit-Plugins.git');
+  assert.match(await autoCheckReason(repo, false), /缺少构建脚本/);
   for (const id of ['text', 'panel', 'new-plugin']) await mkdir(path.join(repo, 'plugins', id), { recursive: true });
   const change = (file, data) => writeFile(path.join(repo, file), data);
   await change('plugins/text/tool.ts', 'one');
@@ -51,6 +57,7 @@ async function invoke(repo, ...args) {
 
 test('no fallback to a release package when the second checkout is missing', async () => {
   await assert.rejects(invoke(path.join(root, 'package.json'), 'cron-jobs'), /DEVKIT_PLUGINS_REPO/);
+  assert.match(await invoke(path.join(root, 'package.json'), '--if-changed'), /跳过插件联调/);
 });
 
 // Opt in because normal host builds and tests do not require the plugin checkout.
@@ -69,6 +76,7 @@ test('joint checkout loads new slots and changed source at the same version', {
   await git('add', 'plugins/');
   await git('-c', 'user.name=DevKit Tests', '-c', 'user.email=devkit@example.invalid',
     '-c', 'commit.gpgSign=false', 'commit', '-qm', 'base');
+  assert.match(await invoke(repo, '--if-changed'), /没有待提交/);
   for (const id of ['demo-upper', 'demo-panel'])
     await cp(path.join(source, 'examples', id), path.join(repo, 'plugins', id), { recursive: true });
   const tool = path.join(repo, 'plugins/demo-upper/tool.ts');
@@ -82,6 +90,9 @@ test('joint checkout loads new slots and changed source at the same version', {
   assert.notEqual(hash(first), hash(second));
   const panel = path.join(repo, 'plugins/cron-jobs/src/CronJobsWorkspace.tsx');
   await writeFile(panel, (await readFile(panel, 'utf8')).replace('定时任务调度中心', '联调计划测试'));
+  const automatic = await invoke(repo, '--if-changed');
+  for (const id of ['cron-jobs', 'demo-upper', 'demo-panel']) assert.ok(automatic.includes('已启用 ' + id + '@'));
+  assert.match(automatic, new RegExp(hash(second)));
   const ui = process.env.DEVKIT_TEST_CROSS_REPO_UI === '1';
   const output = await invoke(repo, ...(ui ? ['--smoke'] : []), '--changed');
   for (const id of ['cron-jobs', 'demo-upper', 'demo-panel']) assert.ok(output.includes('已启用 ' + id + '@'));
@@ -91,4 +102,6 @@ test('joint checkout loads new slots and changed source at the same version', {
     assert.match(output, /demo-upper · 已运行/);
     assert.equal(output.match(/390px 和 1360px/g)?.length, 2);
   }
+  await writeFile(tool, 'invalid source %');
+  await assert.rejects(invoke(repo, '--if-changed'), /插件构建失败/);
 });

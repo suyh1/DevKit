@@ -20,6 +20,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "test": "vitest run",
+    "posttest": "node scripts/dev-plugins.mjs --if-changed",
     "test:java": "node scripts/check-java.mjs",
     "desktop": "npm run build && node scripts/start-desktop.mjs",
     "bundle:windows": "npm run build && node scripts/package-desktop.mjs --platform=win32 --arch=x64 --format=nsis",

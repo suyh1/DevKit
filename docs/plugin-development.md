@@ -15,6 +15,12 @@ npm run dev:plugins -- cron-jobs protobuf
 
 第一条联调命令核对本次生成的插件包、签名清单、安装摘要和入口归属，正常时会列出插件 ID、版本和 SHA-256。它不需要显示器或 Electron 二进制。需要界面测试时，在有网络的准备阶段额外执行 `npm rebuild electron` 和 `node -p "require('electron')"`，并在 Linux 安装 Electron 系统依赖、Xvfb 和中文字体。无图形桌面时运行 `xvfb-run -a npm run dev:plugins -- --smoke cron-jobs protobuf`。
 
+## 自动联调
+
+两仓准备好后，在任一仓库正常运行 `npm test`，通过后会自动在主程序中检查插件库 `plugins/` 下未提交的新增和修改。已暂存文件也算在内。校验失败会使测试命令失败。没有相关改动、未找到配套仓库或缺少另一仓库的依赖时，终端会说明跳过原因。禁用 npm 生命周期脚本时不会触发 `posttest`。此时可直接运行下方命令。
+
+从 DevKit-Plugins 发起时会查找同级的 `DevKit` 或 `toolkit`。自动发现会核对 GitHub 来源。使用自己的分支仓库或其他目录结构时，显式设置受信任的绝对路径 `DEVKIT_HOST_REPO` 和 `DEVKIT_PLUGINS_REPO`。两仓的 `AGENTS.md` 提醒 Codex 在提交前联调，并在需要界面验证时加跑 Electron。普通测试不会在保存文件时弹出窗口。
+
 ## 按修改范围选择
 
 | 场景 | 在 DevKit 中执行 |
@@ -56,6 +62,8 @@ DEVKIT_TEST_CROSS_REPO=1 DEVKIT_TEST_CROSS_REPO_UI=1 xvfb-run -a npm run test:de
 ```
 
 ## English
+
+With both checkouts ready, a successful `npm test` in either repository triggers headless checks for uncommitted plugin edits through `posttest`. Failures propagate to npm. Missing checkouts, missing dependencies or clean plugin sources produce a skip message. Use the explicit commands below if lifecycle scripts are disabled. The plugin checkout looks for a sibling named DevKit or toolkit. For a trusted fork or custom layout, set `DEVKIT_HOST_REPO` and `DEVKIT_PLUGINS_REPO` to the absolute checkout paths.
 
 Check out DevKit and DevKit-Plugins side by side on Node.js 24. Run `npm ci --ignore-scripts` in each checkout. Set `DEVKIT_PLUGINS_REPO` to the plugin checkout if needed. In DevKit, run `npm run dev:plugins -- cron-jobs protobuf` for headless builds, signature, installation and registration checks. Use `--changed` for staged, unstaged and untracked files under `plugins/`. Specify IDs for committed edits and changes to the SDK or host. Run again after each edit. Use only trusted source code.
 

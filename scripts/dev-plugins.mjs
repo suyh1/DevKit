@@ -1,4 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { once } from 'node:events';
 import { promisify } from 'node:util';
 import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
@@ -21,6 +22,21 @@ const help = `用法（从 DevKit 根目录运行，Node.js 24）
 指定 plugins/ 下的目录名，可同时指定多个。默认读取 ../DevKit-Plugins，
 也可以用 DEVKIT_PLUGINS_REPO 指定插件仓库。运行前在两仓分别执行 npm ci。
 每次按当前源码重新构建，结束后删除本次临时包和配置。仅运行受信任的源码。`;
+
+const git = promisify(execFile);
+
+// npm test should not run code from an unrelated sibling with a similar name.
+// Alternate checkouts can be selected explicitly by the developer.
+export async function autoCheckReason(repo, explicit) {
+  if (!existsSync(path.join(repo, '.git'))) return '没有找到插件仓库';
+  if (!explicit) {
+    const remote = await git('git', ['remote', 'get-url', 'origin'], { cwd: repo, windowsHide: true }).catch(() => null);
+    if (!/^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)suyh1\/DevKit-Plugins(?:\.git)?\/?$/i.test(remote?.stdout.trim() ?? ''))
+      return '未识别相邻插件仓库的来源，可用 DEVKIT_PLUGINS_REPO 显式指定受信任的路径';
+  }
+  if (!existsSync(path.join(repo, 'scripts/build.mjs'))) return '插件仓库缺少构建脚本';
+  if (!existsSync(path.join(repo, 'node_modules/vite/package.json'))) return '插件依赖未就绪，请在插件仓库执行 npm ci';
+}
 
 export function parseArgs(args) {
   const ids = [];
@@ -50,7 +66,6 @@ export function parseArgs(args) {
 // Include staged, unstaged and new files. Git's NUL delimiters preserve spaces
 // and non-ASCII filenames on Windows as well as Unix.
 export async function changedPlugins(repo) {
-  const git = promisify(execFile);
   const paths = new Set();
   for (const args of [['diff', '--name-only', '-z', 'HEAD'], ['ls-files', '--others', '--exclude-standard', '-z']]) {
     const { stdout } = await git('git', [...args, '--', 'plugins/'], { cwd: repo, windowsHide: true });
@@ -109,9 +124,15 @@ async function desktop(fixture, mode) {
 }
 
 export async function runDevPlugins(args) {
-  const { ids, mode, request, changed } = parseArgs(args);
+  const automatic = args.length === 1 && args[0] === '--if-changed';
+  const { ids, mode, request, changed } = parseArgs(automatic ? ['--changed'] : args);
   const repo = path.resolve(process.env.DEVKIT_PLUGINS_REPO || path.join(root, '../DevKit-Plugins'));
+  if (automatic) {
+    const reason = await autoCheckReason(repo, Boolean(process.env.DEVKIT_PLUGINS_REPO));
+    if (reason) return console.log('跳过插件联调。' + reason + '。');
+  }
   if (changed) for (const id of await changedPlugins(repo)) if (!ids.includes(id)) ids.push(id);
+  if (automatic && !ids.length) return console.log('plugins/ 下没有待提交的插件变更，跳过联调。');
   if (!ids.length) throw Error('plugins/ 下没有待提交的插件变更。已提交改动或仅修改 SDK 时请明确指定插件目录名。');
   const sessionDir = await mkdtemp(path.join(await realpath(tmpdir()), 'devkit-joint-'));
   try {
