@@ -555,10 +555,10 @@
     },
     {
       "id": "documents",
-      "version": "1.1.0",
-      "filename": "documents-1.1.0.devkit-plugin",
-      "size": 74056,
-      "sha256": "40ea143cc45433cf56efb20d85c691b835372fe8a024db33e0acb3af80a600ee",
+      "version": "1.1.1",
+      "filename": "documents-1.1.1.devkit-plugin",
+      "size": 74100,
+      "sha256": "db27792438ca05abc90ca7d7ac6ccf25c48108661214f17ee5d605cd6d705083",
       "apiVersion": 4,
       "kind": "workspace",
       "category": "collaboration",
@@ -579,7 +579,7 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/documents-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-214ebb4404f5/documents-1.1.1.devkit-plugin"
     },
     {
       "id": "linux-manual",
@@ -1246,5 +1246,5 @@
       "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/ssh-node-linux-arm64-1.1.0.devkit-plugin"
     }
   ],
-  "signature": "oE9nHRaQFXHdH4K+IN228i9GULnmL+oaDzcyqftkILSpvN9FPcOc1olz8YhW05cbJxf9E/lSaKAO2JwwjmOcBA=="
+  "signature": "ZvuGlS8KUg0AWrMXClBZ66eSISYgccBtdtM8w0r+e8Irh1OzTazQGDTRtjZu5mUBD1QY+0r70jOcbVlnIu4ZAw=="
 }

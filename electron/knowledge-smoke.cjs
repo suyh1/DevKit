@@ -314,8 +314,11 @@ module.exports = async function knowledgeSmoke(desktop, portal, wait, output) {
   for (const kind of ['jar', 'nginx']) {
     const wc = portal.webContents,
       run = (s) => wc.executeJavaScript(s, true);
+    const query = 'document.querySelector("input[aria-label=知识库全文搜索]")?.value';
+    if (kind === 'jar') assert.equal(await run(query), '确认服务可用', 'A matching document keeps its search filter');
     await run('location.hash=' + JSON.stringify(stored[1].guideHash));
     await wait(wc, 'document.querySelector(".kb-reader h2")?.textContent==="订单服务发布指南"');
+    assert.equal(await run(query), '', 'A direct link clears a filter that excludes its target');
     await run('document.querySelector(\'.kb-reader .kb-prose a[href^="#' + kind + '/"]\').click()');
     const root = kind === 'jar' ? '.jar-instance[data-linked=true]' : '.ng-detail';
     await wait(wc, '!!document.querySelector(' + JSON.stringify(root) + ')');
