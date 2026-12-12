@@ -8,7 +8,7 @@
 
 - 主仓库 [DevKit](https://github.com/suyh1/DevKit) 的 `main` 负责宿主接口、工具入口、任务状态、总览匹配、安装与回归。在线列表以已验证的远端目录为准，离线列表以用户选定的文件夹为准。新增插件应在两个来源各测一次，并检查另一个来源不会多出未收录的卡片。
 - 独立仓库 [DevKit-Plugins](https://github.com/suyh1/DevKit-Plugins) 的 `main` 负责插件实现、依赖、测试、分类、双语功能说明和独立发布。两仓库本地为同级目录。先读[开发手册](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/development.md)，按需复用工具接口 3 和工作区、资源及驱动接口 4，在插件仓库验证并发布，再由主程序接入已签名的目录。不要把插件实现复制回主仓库。
-- 已发行的 DevKit 3.5.0 支持单包导入。离线智能搜索、接口 3、4 的新插件、分类下载与双来源管理需要后续主程序版本。发布前继续以“已验证”跟踪。
+- DevKit 3.5.0 支持单包导入。01–38 的插件入口、接口 2–4、分类下载与双来源管理从 [DevKit 3.6.0](releases/3.6.0.md) 开始提供。
 
 ## 进度与维护
 
@@ -86,9 +86,9 @@ P1 优先考虑可独立分发的资源和工具，P2 需要共享服务契约�
 
 - 2026-12-12 · 基线为 [DevKit 3.5.0](https://github.com/suyh1/DevKit/releases/tag/3.5.0)。独立服务 ZIP 为 26,786,294 字节，其中搜索相关资源压缩后约 20.2 MB。该数字只用于确定优先级，实际缩减量以重新打包为准。
 - 2026-12-12 · 阶段 1 已验证。[插件仓库的分类与构建变更](https://github.com/suyh1/DevKit-Plugins/commit/d6417fa)已通过[独立发布工作流](https://github.com/suyh1/DevKit-Plugins/actions/runs/48973573374)。签名目录有 4 个非空分类、6 个包。新增接口 2 的搜索提供方可被发现，其他新能力仍需宿主提供相应接口。测试覆盖签名发现、未知接口拒绝、离线导入和缓存丢失后的管理。桌面与窄屏分别检查 1、6、320 条记录的筛选、首末项和键盘操作。
-- 2026-12-12 · 阶段 2 已验证。[task-search 1.0.0](https://github.com/suyh1/DevKit-Plugins/tree/main/plugins/task-search) 已发布，20,199,300 字节。主程序最低版本待下次发版确定，要求支持插件接口 2。正式版 3.5.0 继续使用内置搜索。Windows x64 本地试打独立服务 ZIP 约 6.62 MB，比基线小约 75%。四种桌面安装包的体积待正式构建复核。
+- 2026-12-12 · 阶段 2 已验证。[task-search 1.0.0](https://github.com/suyh1/DevKit-Plugins/tree/main/plugins/task-search) 已发布，20,199,300 字节。主程序最低版本为 3.6.0，要求支持插件接口 2。正式版 3.5.0 继续使用内置搜索。Windows x64 本地试打独立服务 ZIP 约 6.62 MB，比基线小约 75%。四种桌面安装包的体积待正式构建复核。
 - 搜索验收使用 `node scripts/evaluate-task-search.mjs --core` 和 `node scripts/evaluate-task-search.mjs`。62 条输入中基础版命中 48 条，启用插件后命中 50 条，两者均正确拒绝 12 条。另运行 `node scripts/smoke-desktop.mjs --search-only` 验证热切换，运行 `node scripts/check-project-server.mjs --with-plugins` 验证实际 ZIP 安装和访客授权。
-- 2026-12-12 · 阶段 3 已验证。[插件实现](https://github.com/suyh1/DevKit-Plugins/commit/d98758e)通过[独立构建与发布](https://github.com/suyh1/DevKit-Plugins/actions/runs/48976172498)。02–08 依次对应 excel、parquet、sqlite-viewer、svg-optimizer、image-tools、font-inspector、geography，均为 1.0.0，使用桌面工具接口 3。主程序最低版本待下次发版确定，正式版 3.5.0 继续使用内置功能。
+- 2026-12-12 · 阶段 3 已验证。[插件实现](https://github.com/suyh1/DevKit-Plugins/commit/d98758e)通过[独立构建与发布](https://github.com/suyh1/DevKit-Plugins/actions/runs/48976172498)。02–08 依次对应 excel、parquet、sqlite-viewer、svg-optimizer、image-tools、font-inspector、geography，均为 1.0.0，使用桌面工具接口 3。主程序最低版本为 3.6.0，正式版 3.5.0 继续使用内置功能。
 - [官方插件功能指南](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/plugins.zh-CN.md)按分类列出入口、输入和结果。新增或修改插件时同步维护插件仓库的 plugin.json，构建自动生成双语指南和 README，流水线检查并回写。阶段 3 完成时有 6 个分类，11 项插件，13 个包。
 - 桌面侧栏新增「官方插件」独立页面。使用 `node scripts/smoke-desktop.mjs` 分别带 `--search-only`、`--tool-plugins-only`、`--geography-only` 和 `--analysis-only` 验证宽窄屏筛选、首末项、真实离线包导入、原任务恢复、启停、卸载、图片与图标导出。使用 `node --test server/official-plugins.check.mjs` 验证在线与离线安装和工具入口绑定。独立服务 ZIP 本地试打约 6.63 MB，已验证解压运行和访客权限。桌面安装包体积待正式构建复核。
 - 2026-12-12 · [阶段 3 主程序接入](https://github.com/suyh1/DevKit/commit/b017909)已推送。插件管理补充已完成，详见[离线安装与共享说明](workspace-sharing.md#从离线文件夹安装)和[独立插件指南](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/plugins.zh-CN.md#从文件夹离线安装)。`devkit plugin folder "./plugins"` 设置文件夹，`devkit plugin offline` 查看离线库，`devkit plugin install excel --offline` 仅从该库安装。单包“离线导入”保留。
@@ -96,7 +96,7 @@ P1 优先考虑可独立分发的资源和工具，P2 需要共享服务契约�
 
 ### 阶段 4 · 09 前端代码格式化
 
-- 2026-12-12 · [code-format 1.0.0](https://github.com/suyh1/DevKit-Plugins/commit/93274d9bc76251dc903baa60085a5a72f436f95c) 已通过[独立构建、签名和发布](https://github.com/suyh1/DevKit-Plugins/actions/runs/48980317683)。[通用包](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/code-format-1.0.0.devkit-plugin) 为 500,700 字节，要求主程序支持工具接口 3 及前端代码格式化入口。主程序最低版本待下次发版确定，已发行的 3.5.0 继续使用内置功能。
+- 2026-12-12 · [code-format 1.0.0](https://github.com/suyh1/DevKit-Plugins/commit/93274d9bc76251dc903baa60085a5a72f436f95c) 已通过[独立构建、签名和发布](https://github.com/suyh1/DevKit-Plugins/actions/runs/48980317683)。[通用包](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/code-format-1.0.0.devkit-plugin) 为 500,700 字节，要求主程序支持工具接口 3 及前端代码格式化入口。主程序最低版本为 3.6.0，已发行的 3.5.0 继续使用内置功能。
 - 插件仓库运行 `npm test`、`npm run build`、`npm run verify`、`npm run docs:update` 和 `npm run test:docs`。验证 JS / JSX、TS / TSX、CSS、SCSS 和 HTML，覆盖缩进、引号、内嵌脚本与样式、语法错误及 200,000 字符边界。旧包摘要不变。签名目录包含 7 个分类、12 项插件、14 个包。主程序 README 从签名目录统计 8 个工具插件和 12 个工具入口。
 - 宿主运行 `npm test`、`npm run build`、`npm run test:release`、`npm run docs:update`、`npm run test:docs` 和 `node scripts/evaluate-task-search.mjs --core`。宿主保留基础文本、JSON、源码编辑、结果查看、复制及导出。总览按源码、文件扩展名或格式化请求选中语言。`node --test server/official-plugins.check.mjs server/desktop-plugin-cli.check.mjs` 检查工具绑定、签名和来源隔离。另用真实在线库及离线文件夹分别安装并校验 1.0.0。
 - Windows x64 运行 `node scripts/smoke-desktop.mjs --tool-plugins-only` 和 `node scripts/smoke-desktop.mjs --offline-plugins-only`。验证总览导入、安装后返回、保留源码和设置、复制与导出、窄屏报错重试、启停及卸载。离线库在 1360 和 390 像素下检查空目录、3 个真实包和 509 个损坏包、分类筛选、首末项和批量安装。
@@ -105,7 +105,7 @@ P1 优先考虑可独立分发的资源和工具，P2 需要共享服务契约�
 
 ### 阶段 4–6 · 10–38
 
-2026-12-12 完成接入。[首批发布](https://github.com/suyh1/DevKit-Plugins/actions/runs/48985560703)、[工作区模块兼容修复](https://github.com/suyh1/DevKit-Plugins/actions/runs/48986182060)、[文档与 Git 筛选修复](https://github.com/suyh1/DevKit-Plugins/actions/runs/48987094412)和[全量元数据更新](https://github.com/suyh1/DevKit-Plugins/actions/runs/48987425760)均由插件仓库独立构建并签名。下表列出本次宿主验证的版本，主程序最低版本待下一次发版确定。已发行的 3.5.0 保持内置行为，不能直接使用新增接口。
+2026-12-12 完成接入。[首批发布](https://github.com/suyh1/DevKit-Plugins/actions/runs/48985560703)、[工作区模块兼容修复](https://github.com/suyh1/DevKit-Plugins/actions/runs/48986182060)、[文档与 Git 筛选修复](https://github.com/suyh1/DevKit-Plugins/actions/runs/48987094412)和[全量元数据更新](https://github.com/suyh1/DevKit-Plugins/actions/runs/48987425760)均由插件仓库独立构建并签名。下表列出本次宿主验证的版本，主程序最低版本为 3.6.0。已发行的 3.5.0 保持内置行为，不能直接使用新增接口。
 
 | 编号 | 插件及版本 | 宿主与插件分工 |
 | --- | --- | --- |

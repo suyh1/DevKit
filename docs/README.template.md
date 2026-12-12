@@ -19,6 +19,8 @@ DevKit 是中文界面的本地开发工作台，提供 **{{CATEGORY_COUNT}} 类
 
 ## 开始使用
 
+**从 3.5.0 升级**后，请在侧栏的[官方插件](#官方插件)按需安装原先内置的工具和共享栏目。已保存的数据仍在主机上。使用定时任务的主机请及时安装并启用“定时任务”，调度从下次计划时间继续，暂停期间不会补跑。离线电脑可提前从[分类下载页](https://github.com/suyh1/DevKit-Plugins/blob/main/README.zh-CN.md)准备插件包和签名清单。
+
 1. 根据系统选择安装包：Windows 使用 `DevKit_{{VERSION}}_x64-setup.exe`；Linux amd64 / ARM64 使用对应架构的 `.deb`；macOS Apple Silicon (M 系列芯片) 使用 `DevKit_{{VERSION}}_arm64.dmg`。发行合集目录为 `artifacts/release-{{VERSION}}/`。
 2. 在总览输入短句，停顿后即可选择匹配动作。例如「9020端口是谁在用」会打开端口占用排查并按 9020 筛选，「我想要 JSON，手头是 TSV」会打开 CSV 转 JSON 并选中制表符。也可以粘贴内容、点「识别内容」处理长文本，或拖入截图、Excel、证书和 ZIP/JAR 文件。粘贴 HTTP 地址后，可将它带入快速请求。按 `Ctrl/Cmd + K` 打开全局搜索。
 3. 需要管理开发、测试、生产入口时，打开侧栏的“项目中心”，添加项目与配置档案；其他电脑需要访问时，使用顶部工具栏的“局域网共享”统一开放模块和设置权限。

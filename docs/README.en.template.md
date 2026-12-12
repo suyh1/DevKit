@@ -9,6 +9,8 @@
 
 ## Get started
 
+**Upgrading from 3.5.0?** Open [Official plugins](#official-plugins) in the sidebar to install the tools and shared workspaces you used in the previous release. Saved data stays on the host. If you use scheduled jobs, install and enable Scheduled Jobs on that host promptly. Scheduling resumes at the next planned time and skips missed runs. For offline upgrades, get the packages and signed catalog from the [plugin directory](https://github.com/suyh1/DevKit-Plugins/blob/main/README.md) in advance.
+
 1. Download the `.exe` installer for Windows, the `.deb` for your Linux architecture, or the `arm64.dmg` for an Apple Silicon Mac. The desktop app includes Electron {{ELECTRON_VERSION}} and Chromium. The interface is in Simplified Chinese.
 2. Open **总览** (Overview) and paste JSON, a URL or a log snippet to see matching tools. A URL can open as a quick HTTP request. Select the archive comparison recommendation after dropping two ZIP or JAR files, or open a screenshot, spreadsheet or certificate in a matching tool.
 3. Press **Ctrl+K** on Windows or Linux, or **Cmd+K** on macOS, to search. Try a format such as `HAR` or `Parquet`, open a sample, then import your file. You can copy the result, export it or send it to another tool.
