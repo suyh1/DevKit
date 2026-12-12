@@ -1,0 +1,66 @@
+# DevKit 插件跨仓库联调
+
+在本地或 Codex Cloud 同时改动主程序与插件时，从 DevKit 根目录运行 `npm run dev:plugins`。命令读取两个工作目录的当前文件，未提交的代码也生效。每次运行重新构建，无需先发版、改插件版本或手工安装。只运行自己编写或审查过的源码，构建脚本和 Node 工具具有当前用户的权限。
+
+## 一次性准备
+
+两个仓库分别检出到同一父目录下的 `DevKit` 与 `DevKit-Plugins`。在 Codex Cloud 环境里把这两个 GitHub 仓库都选上，新任务开始后确认分支和提交。若目录不同，在运行时将 `DEVKIT_PLUGINS_REPO` 设为插件仓库的路径。使用 Node.js 24，在两边分别安装锁定的依赖。
+
+```sh
+# 从 DevKit 根目录开始，适用于 Linux 云端
+(cd ../DevKit-Plugins && npm ci --ignore-scripts --no-audit)
+npm ci --ignore-scripts --no-audit
+npm run dev:plugins -- cron-jobs protobuf
+```
+
+第一条联调命令核对本次生成的插件包、签名清单、安装摘要和入口归属，正常时会列出插件 ID、版本和 SHA-256。它不需要显示器或 Electron 二进制。需要界面测试时，在有网络的准备阶段额外执行 `npm rebuild electron` 和 `node -p "require('electron')"`，并在 Linux 安装 Electron 系统依赖、Xvfb 和中文字体。无图形桌面时运行 `xvfb-run -a npm run dev:plugins -- --smoke cron-jobs protobuf`。
+
+## 按修改范围选择
+
+| 场景 | 在 DevKit 中执行 |
+| --- | --- |
+| 自动检查插件仓库中已暂存、未暂存及新建的插件文件 | `npm run dev:plugins -- --changed` |
+| 只检查指定插件，可一次指定多个 | `npm run dev:plugins -- cron-jobs protobuf` |
+| 打开共享栏目、执行工具示例并检查结果状态 | `npm run dev:plugins -- --smoke cron-jobs protobuf` |
+| 亲自操作插件界面，关闭预览后清理本次配置 | `npm run dev:plugins -- --desktop cron-jobs protobuf` |
+| 指定插件源码位置（PowerShell） | `$env:DEVKIT_PLUGINS_REPO = 'D:\code\DevKit-Plugins'` |
+
+- 参数使用插件仓库 `plugins/` 下的**目录名**。例如 `protobuf` 提供的工具 ID 是 `proto-diff`。协议驱动和运行时用 `serial-driver`、`ssh-node`，不要附加平台后缀。
+- `--changed` 比较插件仓库的工作目录和 HEAD，只识别 `plugins/<目录>/` 下的文件。可与手工指定的 ID 或 `--smoke` 一起使用。已经提交的修改、只改宿主、修改公共 SDK 等场景，请显式指定受影响插件。整个目录已删除时无法再构建该插件。
+- 联调使用当前源码的快照。修改后重新执行命令。如果有多个相互依赖的插件，请在同一次命令中列出。旧版脚本、缺包、同名入口、摘要不符都会报错，修正后直接重试。不会拿发布包顶替本次源码。
+- 传入串口插件时校验全部目标，按 Windows x64、Linux amd64、Linux ARM64、macOS Apple Silicon 选择本机驱动。SSH 运行时保留不同远端目标，首次构建可能要下载 Node.js 发行包，离线可预设 `DEVKIT_SSH_NODE_DIST_DIR`。注册检查不等同于真实串口、网络和远端执行测试。
+
+## 试用未发布的新插件
+
+在插件仓库中参考 [demo-upper](https://github.com/suyh1/DevKit-Plugins/tree/main/examples/demo-upper) 和 [demo-panel](https://github.com/suyh1/DevKit-Plugins/tree/main/examples/demo-panel)。将自己的目录放在 `plugins/<id>/` 下，目录名和 `plugin.json` 中的 ID 保持一致。首次试用无需登记发行版本。下面假定已按[插件开发手册](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/development.zh-CN.md)将示例复制到独立开发副本的 `plugins/` 下。
+
+```sh
+npm run dev:plugins -- demo-upper --run demo-upper hello
+npm run dev:plugins -- --smoke demo-upper demo-panel
+```
+
+第一条会从临时安装目录启动文本工具，结果应为 `HELLO`。`--run` 后依次提供工具 ID 和一个输入字符串，适合不依赖浏览器且可使用空选项的文本工具。不要在命令行输入密钥。第二条实测新工具和工作区，检查 390 和 1360 像素下的可见性及横向溢出。
+
+联调主程序会给新声明的 `tool-worker-v1` 文本工具提供通用输入、输出和 `hello` 示例，给 `workspace-ui-v1` 工作区提供桌面栏目。不会自动注册服务端操作或授予共享权限。新工具需要专门的文件输入、选项或主程序适配时，请补齐对应实现和测试。新协议、新原生接口也要先实现宿主支持。已由内置功能或其他插件占用的入口会被拒绝。
+
+**正式接入**时还要核对工具与栏目注册、总览匹配、权限和实际数据流程。预览中的临时入口不会随主程序发布。两个仓库各自提交，插件按[发布流程](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/development.zh-CN.md)升版和签名。
+
+## 隔离与回归
+
+每次运行都在系统临时目录创建独立的包、宿主副本、安装记录和设置。开发清单使用本轮生成的临时密钥签名，私钥只在内存中存在。主程序仍按自身公钥检查正式清单。联调不写入正式安装、`dist/`、版本锁或测试包缓存。正常结束或受控失败后清理本轮目录。手动预览中主动操作的外部文件、服务和设备仍会受到实际影响。
+
+`npm run test:dev-plugins` 可在主仓库单独执行。两个仓库都准备好时，设置 `DEVKIT_TEST_CROSS_REPO=1` 可自动在独立副本中创建全新示例、修改同版源码并比较结果，无需手动复制示例。再设置 `DEVKIT_TEST_CROSS_REPO_UI=1` 会实际渲染修改后的工作区和全新入口。
+
+```sh
+DEVKIT_TEST_CROSS_REPO=1 DEVKIT_TEST_CROSS_REPO_UI=1 xvfb-run -a npm run test:dev-plugins
+```
+
+## English
+
+Check out DevKit and DevKit-Plugins side by side on Node.js 24. Run `npm ci --ignore-scripts` in each checkout. Set `DEVKIT_PLUGINS_REPO` to the plugin checkout if needed. In DevKit, run `npm run dev:plugins -- cron-jobs protobuf` for headless builds, signature, installation and registration checks. Use `--changed` for staged, unstaged and untracked files under `plugins/`. Specify IDs for committed edits and changes to the SDK or host. Run again after each edit. Use only trusted source code.
+
+For Electron, prepare the binary with `npm rebuild electron` and `node -p "require('electron')"`. Use `npm run dev:plugins -- --desktop cron-jobs` for manual testing. On headless Linux, install Electron system dependencies, Chinese fonts and Xvfb, then run `xvfb-run -a npm run dev:plugins -- --smoke cron-jobs protobuf`. The session uses an isolated profile. External operations performed in the preview still affect real resources.
+
+New text workers and workspace panels receive temporary desktop entries. See the [plugin guide](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/development.md) for examples. After copying the sample plugins, `npm run dev:plugins -- demo-upper --run demo-upper hello` returns `HELLO`. For an automated test in a disposable checkout, set `DEVKIT_TEST_CROSS_REPO=1` and run `npm run test:dev-plugins`. Include `DEVKIT_TEST_CROSS_REPO_UI=1` to test actual rendering. New backend operations, sharing permissions, native integrations and production navigation require explicit host support.
+
+Each run signs its own test catalog with an ephemeral key. Release keys, public catalogs, normal profiles and build output remain separate. Hardware and remote runtimes require additional testing on their targets. Commit changes in each repository separately and use the existing release process for distribution.

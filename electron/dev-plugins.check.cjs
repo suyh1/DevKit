@@ -1,0 +1,210 @@
+// Development entry only. The launcher stages a test host with an ephemeral
+// signing key. Exercise its real preload, IPC, plugin store and devkit:// routes.
+const { app, dialog } = require('electron');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
+
+const staging = process.env.DEVKIT_TEST_APP;
+const installation = process.env.DEVKIT_DEV_SESSION;
+const interactive = process.env.DEVKIT_DEV_INTERACTIVE === '1';
+const packages = JSON.parse(process.env.DEVKIT_DEV_PACKAGES || '[]');
+assert.ok(!app.isPackaged && path.isAbsolute(staging || '') && path.isAbsolute(installation || '')
+  && Array.isArray(packages) && packages.length, '请通过插件联调命令启动。');
+const profile = path.join(installation, 'profile');
+fs.mkdirSync(installation, { recursive: true });
+assert.ok(!fs.existsSync(path.join(installation, 'configs')), '联调需要空白的临时配置目录。');
+fs.mkdirSync(profile);
+fs.writeFileSync(path.join(profile, 'desktop-settings.json'), JSON.stringify({ closeAction: 'quit' }));
+process.env.DEVKIT_DEV_ROOT = installation;
+process.env.DEVKIT_PREVIEW_PROFILE = profile;
+app.setPath('userData', profile);
+app.setPath('sessionData', profile);
+
+function abort(error) {
+  console.error('插件联调失败', error);
+  app.exit(1);
+}
+
+const timeout = setTimeout(() => abort('工作台未能完成启动和联调。'), 90_000 + packages.length * 30_000);
+app.once('browser-window-created', (_event, window) => {
+  // Keep the newly created window hidden until the file picker is restored.
+  const show = window.show.bind(window);
+  window.show = () => {};
+  const contents = window.webContents;
+  contents.setBackgroundThrottling(false);
+  contents.once('render-process-gone', (_event, details) => abort(details.reason));
+  contents.once('did-finish-load', async () => {
+    try {
+      assert.equal(contents.getURL(), 'devkit://app/index.html', '未进入 DevKit 工作台。');
+      await verify(window);
+      clearTimeout(timeout);
+      if (!interactive) return app.exit(0);
+      window.show = show;
+      window.setTitle('DevKit · 插件联调 · 临时配置');
+      show();
+      console.log('已打开插件联调窗口。关闭窗口后结束本次联调。');
+    } catch (error) { abort(error); }
+  });
+});
+
+async function verify(window) {
+  const js = code => window.webContents.executeJavaScript(code, true);
+  const query = selector => 'document.querySelector(' + JSON.stringify(selector) + ')';
+  const wait = async (condition, label, milliseconds = 10_000) => {
+    const until = Date.now() + milliseconds;
+    do {
+      if (await js('Boolean(' + condition + ')')) return;
+      await delay(60);
+    } while (Date.now() < until);
+    const state = await js('document.querySelector(".workspace:not([hidden])")?.innerText.slice(0, 420) || document.body.innerText.slice(0, 220)');
+    throw new Error(label + '。当前页面内容为 ' + state);
+  };
+  async function checkLayout(id, selector) {
+    const size = window.getSize(), minimum = window.getMinimumSize();
+    const resize = require('./shared-viewport.cjs');
+    try {
+      window.setMinimumSize(360, 600);
+      for (const width of [390, 1360]) {
+        await resize(window, width);
+        await wait(query(selector) + '?.checkVisibility({opacityProperty:true,visibilityProperty:true})',
+          id + ' 在 ' + width + 'px 下不可见', 3000);
+        await js('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
+        const geometry = await js(`(() => {
+          const panel = ${query(selector)};
+          const rect = panel.getBoundingClientRect();
+          return {
+            visible: rect.width > 0 && rect.height > 0 && rect.top < innerHeight && rect.bottom > 0,
+            bounds: rect.toJSON(),
+            pageOverflow: document.documentElement.scrollWidth - innerWidth,
+            panelOverflow: panel.scrollWidth - panel.clientWidth,
+            left: rect.left, right: rect.right - innerWidth,
+          };
+        })()`);
+        const label = id + ' 在 ' + width + 'px 下';
+        assert.ok(geometry.visible, label + '看不到当前面板。' + JSON.stringify(geometry.bounds));
+        assert.ok(geometry.pageOverflow <= 1 && geometry.panelOverflow <= 1
+          && geometry.left >= -1 && geometry.right <= 1, label + '出现横向溢出。' + JSON.stringify(geometry));
+      }
+      console.log(id + ' · 390px 和 1360px 下均可见且无横向溢出');
+    } finally {
+      const debuggerSession = window.webContents.debugger;
+      if (debuggerSession.isAttached()) {
+        await debuggerSession.sendCommand('Emulation.clearDeviceMetricsOverride');
+        debuggerSession.detach();
+      }
+      window.setSize(...size);
+      window.setMinimumSize(...minimum);
+    }
+  }
+  await wait(query('.smart-open textarea'), '工作台加载超时');
+  const select = dialog.showOpenDialog;
+  try {
+    for (const { id, file } of packages) {
+      assert.ok(path.isAbsolute(file), id + ' 缺少联调包路径。');
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
+      assert.equal(await js('window.devkitPlugins.request("import")'), id, '导入的插件与所选包不一致。');
+    }
+  } finally { dialog.showOpenDialog = select; }
+
+  const { plugins, revisions, registry } = await js('window.devkitPlugins.request("snapshot")');
+  assert.deepEqual(revisions, Object.fromEntries(packages.map(item => [item.id, item.sha256])),
+    '实际加载的插件与本次构建不一致。');
+  const tools = [], pages = [];
+  for (const { id, sha256, newWorkspaces = [] } of packages) {
+    const plugin = plugins.find(item => item.id === id);
+    assert.ok(plugin && plugin.status === 'enabled', id + ' 未启用，请检查 server/plugin-catalog.mjs 的平台和扩展契约。');
+    assert.match(sha256, /^[a-f0-9]{64}$/);
+    assert.equal(plugin.installedSha256, sha256, id + ' 安装摘要不匹配。');
+    for (const [group, slots] of Object.entries(plugin.contributes)) {
+      for (const slot of slots) {
+        // SSH Node packages are picked by remote target, while the registry
+        // exposes a single shared feature across all target platforms.
+        if (group === 'features' && slot === 'ssh-node-v1' && plugin.kind === 'runtime') {
+          const provider = registry.features[slot];
+          assert.ok(plugins.some(item => item.id === provider && item.kind === 'runtime'
+            && item.contributes.features.includes(slot) && revisions[provider]), id + ' 未注册 SSH Node 运行时。');
+          console.log(id + ' · 已启用目标平台运行时，未连接远程主机。');
+          continue;
+        }
+        assert.equal(registry[group]?.[slot], id, id + ' 未注册 ' + group + '/' + slot
+          + '，请检查 shared/workspace-plugins.mjs、shared/sharing.mjs 和清单中的贡献项。');
+        if (group === 'tools') tools.push(slot);
+        else if (group === 'workspaces') pages.push({ id, slot, added: newWorkspaces.includes(slot) });
+        else console.log(id + ' · ' + group + '/' + slot + ' 已注册，未执行该扩展的功能测试。');
+      }
+    }
+    console.log(id + ' · 已导入并核对 SHA-256 ' + sha256);
+  }
+
+  // Check actual React state after the last plugins-changed IPC notification.
+  const card = id => '.home-catalog .tool-card[data-motion-key="' + id + '"]';
+  for (const id of tools) {
+    await wait(query(card(id)), id + ' 未出现在总览，请检查 src/tools.ts、src/catalog.ts 和 src/ui.ts', 2500);
+  }
+  for (const { id, slot } of pages) {
+    await wait(query('#panel-' + slot + '[data-plugin-pane="' + id + '"]'),
+      slot + ' 未挂载，请检查 src/PluginWorkspaces.tsx、src/catalog.ts 和 src/ui.ts', 2500);
+  }
+  const nav = require('./navigation-helpers.cjs')(window);
+  const entries = tools.length ? await nav.catalog(true).catch(cause => {
+    throw new Error('工具导航与注册数量不一致，请核对 src/tools.ts、src/analysis/catalog.ts 和 src/catalog.ts。', { cause });
+  }) : [];
+  const missing = tools.filter(id => !entries.some(item => item.id === id));
+  assert.ok(!missing.length, '缺少工具入口 ' + missing.join('、')
+    + '。请在 src/tools.ts 或 src/analysis/catalog.ts 定义工具，并在 src/catalog.ts 注册分类。');
+  for (const { id, slot, added } of pages) {
+    const pane = '#panel-' + slot + '[data-plugin-pane="' + id + '"]:not([hidden])';
+    await js('location.hash = ' + JSON.stringify('#' + slot));
+    await wait(query(pane), slot + ' 无法打开，请核对 src/catalog.ts、src/PluginWorkspaces.tsx 的栏目注册与挂载', 1500);
+    const content = { mock: '.mock-layout', whiteboard: '.board-layout', relay: '.relay-workspace',
+      'project-todos': '.td-shell', 'project-archive': '.project-archive' }[slot];
+    const heading = query(added ? pane : pane + ' h1');
+    const error = query(pane + ' > [role=alert]');
+    await wait(error + ' || (!' + query(pane + ' > .loading-skeleton') + ' && '
+      + heading + '?.innerText.trim() && ' + query(content ? pane + ' ' + content : pane) + ')',
+      slot + ' 未渲染，请检查插件入口、src/WorkspacePlugin.tsx 和 src/workspace-bindings.ts');
+    const failure = await js(error + '?.innerText');
+    assert.ok(!failure, slot + ' 加载失败。' + failure);
+    const title = await js(heading + '.innerText.trim().split("\\n")[0].slice(0, 100)');
+    console.log(id + ' · 已打开栏目「' + title + '」');
+    if (interactive) return;
+    if (added) await checkLayout(slot, pane);
+  }
+
+  const pane = '.task-pane:not([hidden])';
+  const find = selector => query(pane + ' ' + selector);
+  for (const id of tools) {
+    const entry = entries.find(item => item.id === id);
+    if (entries.filter(item => item.name === entry.name).length > 1) {
+      await js(query(card(id) + ' .card-star[title="新建独立任务"]') + '.click()');
+      await wait(find('h1') + '?.textContent === ' + JSON.stringify(entry.name), id + ' 打开工具失败');
+    } else await nav.openTool(entry.name);
+    if (interactive) return;
+    await wait(find('.run-button'), id + ' 未加载运行入口');
+    const added = packages.some(item => item.newTools?.includes(id));
+    if (await js('!!' + find('> [data-file-tool]'))) {
+      if (added) {
+        await checkLayout(id, pane);
+        console.log(id + ' · 已加载文件工具，缺少对应的文件样例，未执行。');
+        continue;
+      }
+      await require('./analysis-file-smoke.cjs')(window, pane, id);
+    } else {
+      const sample = '[...' + query(pane) + '.querySelectorAll(".editor-footer button")].find(button => button.textContent.trim() === "示例")';
+      await wait(sample, id + ' 缺少可执行的工具示例');
+      await js(sample + '.click()');
+      await wait(find('.run-button:enabled'), id + ' 未启用运行按钮');
+      await js(find('.run-button') + '.click()');
+      await wait(find('.status-success, ' + pane + ' .status-error'), id + ' 示例执行超时', 22_000);
+      assert.ok(await js('!!' + find('.status-success')), id + ' 示例失败。' + await js(query(pane) + '.innerText.slice(-380)'));
+      if (id === 'proto-diff') await wait(find('.output-card') + '?.textContent.includes("已保留编号")', 'Protobuf 示例缺少保留字段的兼容性结果');
+    }
+    console.log(id + ' · 已运行「' + entry.name + '」示例');
+    if (added) await checkLayout(id, pane);
+    await js('document.querySelector(".task-tab.selected .tab-close")?.click()');
+  }
+}
+
+require(path.join(staging, 'main.cjs'));

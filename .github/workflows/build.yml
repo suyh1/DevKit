@@ -39,6 +39,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm exec -- tsc --noEmit
       - run: npm run test:docs
+      - run: npm run test:dev-plugins
       - name: Verify core search without plugins
         run: node scripts/evaluate-task-search.mjs --core
       - run: npm test
