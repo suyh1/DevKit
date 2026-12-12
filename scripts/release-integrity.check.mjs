@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, realpath, symlink, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, symlink, writeFile, rm, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createPackage } from '@electron/asar';
@@ -14,10 +14,17 @@ test('the offline catalog is signed and contains all supported adapters', async 
   const plugins = validateCatalog(doc);
   assert.ok(plugins.every(p => supportedPlugin(p) && p.category && p.categoryName && p.categoryEn && p.icon));
   for (const id of ['mermaid','project-todos','ssh-node-linux-arm64','ssh-node-linux-x64','ssh-node-win32-x64','task-search',
-    'excel','parquet','sqlite-viewer','geography','font-inspector','image-tools','svg-optimizer'])
+    'excel','parquet','sqlite-viewer','geography','font-inspector','image-tools','svg-optimizer','code-format'])
     assert.ok(plugins.some(p => p.id === id), 'Missing adapter: ' + id);
   doc.plugins[0].version = '99.0.0';
   assert.throws(() => validateCatalog(doc), /签名/);
+});
+
+test('the desktop and standalone service have no dependency on the formatter engine', async () => {
+  const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  const runtime = JSON.parse(await readFile(new URL('./server-runtime.json', import.meta.url), 'utf8'));
+  assert.ok(!manifest.dependencies.prettier && !manifest.devDependencies.prettier);
+  assert.ok(!runtime.includes('prettier'));
 });
 
 test('release excludes optional search payloads even when unreferenced', async () => {
@@ -99,11 +106,19 @@ test('runtime inspection detects stale lazy chunks, desktop source and app versi
     await writeFile(path.join(root, 'server', 'model.mjs'), 'server');
     await writeFile(path.join(root, 'electron', 'preload.cjs'), 'new bridge');
     await assert.rejects(verifyRuntime(root, archive, '1.4.0'), /preload.cjs/);
-    await mkdir(path.join(stage, 'ssh-node'));
-    await writeFile(path.join(stage, 'ssh-node', 'linux-arm64.gz'), 'optional binary');
-    const corrupted = path.join(root, 'corrupted.asar');
-    await createPackage(stage, corrupted);
-    await assert.rejects(verifyRuntime(root, corrupted, '1.4.0'), /Optional plugin payload/);
+    for (const [file, expected] of [
+      ['node_modules/prettier/standalone.mjs', /Optional plugin payload.*node_modules\/prettier/],
+      ['ssh-node/linux-arm64.gz', /Optional plugin payload.*ssh-node/],
+    ]) {
+      const payload = path.join(stage, file);
+      await mkdir(path.dirname(payload), { recursive: true });
+      await writeFile(payload, 'optional plugin');
+      const corrupted = path.join(root, path.basename(file) + '.asar');
+      await createPackage(stage, corrupted);
+      await assert.rejects(verifyRuntime(root, corrupted, '1.4.0'), expected);
+      await rm(payload);
+      await rmdir(path.dirname(payload));
+    }
   } finally {
     assert.equal(path.dirname(path.resolve(root)), path.resolve(tmpdir()));
     assert.ok(path.basename(root).startsWith('devkit-release-check-'));
@@ -129,6 +144,7 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     const changedPlugin = await put('release-1.10.0/' + pluginFile('edited'), 'unknown data');
     await put('release-1.10.0/official-plugins.json', JSON.stringify({ plugins: [{ id: 'mermaid', version: '1.0.0', filename: path.basename(currentPlugin), sha256: sha256('current') }] }));
     const excelPackage = await put('test-plugins/excel-1.0.0.devkit-plugin');
+    const formatterPackage = await put('test-plugins/code-format-1.0.0.devkit-plugin');
     const searchPackage = await put('test-plugins/task-search-1.0.0.devkit-plugin');
     const fixturePackage = await put('test-plugins/mermaid-1.0.0.devkit-plugin');
     const userPackage = await put('my-offline-library/excel-1.0.0.devkit-plugin');
@@ -155,7 +171,7 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     await readFile(old);
     const result = await cleanArtifacts(options);
     assert.deepEqual(result, preview);
-    for (const filename of [previous, oldMac, old, oldBackup, duplicate, work, testData, superseded, oldPlugin, fixturePackage, searchPackage, excelPackage]) {
+    for (const filename of [previous, oldMac, old, oldBackup, duplicate, work, testData, superseded, oldPlugin, fixturePackage, searchPackage, excelPackage, formatterPackage]) {
       await assert.rejects(readFile(filename), { code: 'ENOENT' });
     }
     for (const filename of [recent, recentMac, prerelease, unrelated, unknownReleaseFile, portableData, unrecognizedVersion, currentPlugin, changedPlugin, userPackage, userFile]) await readFile(filename);

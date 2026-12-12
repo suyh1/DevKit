@@ -127,6 +127,7 @@ module.exports = async function designSmoke(window, output) {
   }
   const atLibrary = '!!document.querySelector(".home-overview[data-screen=library]")';
   const atLaunchEnd = '(() => { const pane = document.querySelector(".home-launch"); return pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1; })()';
+  await settle(); // Wait for the return from the shared workspace before measuring the launch pane.
   if (!await js(atLaunchEnd)) {
     await wheel(2400);
     await wait(atLaunchEnd);
@@ -144,7 +145,9 @@ module.exports = async function designSmoke(window, output) {
   })()`);
   assert.equal(await js('document.querySelector(".home-launch").inert'), true);
   assert.equal(await js('document.querySelector(".home-catalog .category-filters, .home-catalog .library-scope")'), null);
-  assert.equal(await js('document.querySelectorAll(".tool-card").length'), 108);
+  const toolCount = Number(await js('document.querySelector(".sidebar-workspace .nav-item small").textContent'));
+  assert.ok(toolCount > 0);
+  assert.equal(await js('document.querySelectorAll(".tool-card").length'), toolCount);
   await js('document.querySelector(".home-catalog .tool-card").scrollIntoView({block:"nearest",behavior:"instant"})');
   await settle();
   const firstCard = await js(`(() => {
@@ -186,8 +189,8 @@ module.exports = async function designSmoke(window, output) {
   await js('document.body.dispatchEvent(new KeyboardEvent("keydown", {key:"/", bubbles:true, cancelable:true}))');
   await wait(atLibrary);
   assert.equal(await js('document.activeElement.matches(".library-search input")'), true);
-  await window.webContents.insertText('经纬度工具');
-  await wait('document.querySelectorAll(".tool-card").length === 1');
+  await window.webContents.insertText('Prettier');
+  await wait('document.querySelectorAll(".tool-card").length === 1 && document.querySelector(".tool-card").dataset.motionKey === "code-format"');
   await js('document.querySelector(".home-catalog button[aria-label=列表视图]").click()');
   await wait('!!document.querySelector(".home-catalog .tool-list")');
   await js(`{
@@ -266,6 +269,8 @@ module.exports = async function designSmoke(window, output) {
   assert.equal(await js('getComputedStyle(document.querySelector(".task-pane:not([hidden]) .cm-gutters")).backgroundColor'), 'rgb(248, 249, 251)');
   await fs.writeFile(path.join(output, 'design-editor-light.png'), (await window.webContents.capturePage()).toPNG());
   await js('document.querySelector(".task-tab.selected .tab-close").click()');
+  // Closing the editor can return to the previously opened Todo Lists tab.
+  await js('document.querySelector(\'.sidebar button[title="工作台"]\').click()');
   await wait('!!document.querySelector(".overview-workspace:not([hidden])")');
   await js('document.querySelector(".overview-library-entry").click()');
   await wait(atLibrary);

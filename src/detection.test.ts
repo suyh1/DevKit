@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { detectTools, matchingFileTools, pluginSuggestion } from './detection';
+import { detectTools, inspectContent, matchingFileTools, pluginSuggestion } from './detection';
 import { parseHttpConfig } from './http-model';
 import { findArchiveFolder } from './archive-path';
 import { tools, type ToolId } from './tools';
@@ -69,6 +69,64 @@ describe('总览匹配清单', () => {
 });
 
 describe('推荐顺序和打开方式', () => {
+  it.each([
+    ['  const user={name:"张三"};\n', 'babel', 'ast-search'],
+    ['export default function App(){return <div>你好</div>}', 'babel', 'ast-search'],
+    ['<button onClick={save}>保存</button>', 'babel', 'ast-search'],
+    ['type User={name:string};const user:User={name:"Alice"}', 'typescript', 'type-json'],
+    ['const count: number = 10', 'typescript', 'ast-search'],
+    ['const greet = (a, b: number) => a+b', 'typescript', 'ast-search'],
+    ['const obj = { a: 1, b: 2 }', 'babel', 'ast-search'],
+    ['function count(): number { return 0 }', 'typescript', 'ast-search'],
+    ['import type { User } from "./user"', 'typescript', 'ast-search'],
+    ['const Card = ({title}: Props) => <div>{title}</div>', 'typescript', 'ast-search'],
+    ['.card{display:flex;gap:16px;color:#147d64}', 'css', 'css-flex'],
+    ['@media screen { .card { display:flex; } }', 'css', 'css-flex'],
+    ['$accent:#147d64;.card{display:flex;color:$accent;&:hover{opacity:.8}}', 'scss', 'css-flex'],
+    ['.card{display:flex;color:$accent}', 'scss', 'css-flex'],
+    ['<main>\n<script>\nconst x=1\n</script>\n</main>', 'html', 'html'],
+    ['<article><h1>标题</h1></article>', 'html', 'xml'],
+  ])('保留前端源码并选择 %s 对应的 %s 模式', (input, language, related) => {
+    const results = detectTools(input);
+    expect(results.find(match => match.id === 'code-format')).toMatchObject({ input, options: { language } });
+    expect(results.map(match => match.id)).toContain(related);
+  });
+  it.each([
+    ['export class Example { a: number=1 }', 'typescript'],
+    ['export class User { name = "A" }', 'babel'],
+    ['export default class User {}', 'babel'],
+    ['export class User { profile = { name: "A" } }', 'babel'],
+    ['/* card */\n.card{color:red}', 'css'],
+  ])('将 %s 带入前端代码格式化且不推荐 Java 类型转换', (input, language) => {
+    const matches = detectTools(input);
+    expect(matches[0]).toMatchObject({ id: 'code-format', input, options: { language } });
+    expect(matches.map(match => match.id)).not.toContain('type-json');
+  });
+  it.each([
+    ['components/Title.tsx', 'const Title=()=> <h1>Hello</h1>', 'typescript'],
+    ['D:\\样式\\card.SCSS', '.card{color:red}', 'scss'],
+    ['index.mjs', 'run()', 'babel'],
+  ])('实际导入 %s 使用扩展名消歧，单独粘贴路径不把路径当源码', (file, input, language) => {
+    const imported = inspectContent(input, file).suggestions.find(match => match.id === 'code-format');
+    expect(imported).toMatchObject({ input, options: { language } });
+    const matches = detectTools(file);
+    const path = matches.find(match => match.id === 'code-format');
+    expect(path).toMatchObject({ options: { language } });
+    expect(path).not.toHaveProperty('input');
+    expect(matches.map(match => match.id)).toContain('transfer');
+    if (language === 'babel') expect(matches).toContainEqual(expect.objectContaining({ id: 'jar', service: { kind: 'script', script: file } }));
+  });
+  it.each([
+    ['{"code":"const value=1"}', 'json'],
+    ['这是普通文本，保留原文。', 'text-stats'],
+    ['import java.util.List;\npublic class Users { private List<String> names; }', 'type-json'],
+    ['node server.js', 'jar'],
+    ['<svg viewBox="0 0 10 10"></svg>', 'svg-optimize'],
+  ])('不会把 %s 误判为前端源码', (input, related) => {
+    const matches = detectTools(input).map(match => match.id);
+    expect(matches).toContain(related);
+    expect(matches).not.toContain('code-format');
+  });
   it('桌面端总览区分官方插件和离线安装，不从输入或文件名直接执行安装', () => {
     for (const input of ['官方插件', '管理官方插件', '打开插件管理', 'DevKit 官方插件']) {
       expect(pluginSuggestion(input), input).toMatchObject({ kind: 'plugin', view: 'catalog' });

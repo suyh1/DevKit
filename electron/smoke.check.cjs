@@ -62,7 +62,7 @@ app.on('browser-window-created', (_event, window) => {
         assert.equal(catalogRequests, 4, 'Only the four explicit switches to the online catalog should fetch it');
         clearTimeout(timeout); app.exit(0); return;
       }
-      if (!focusedRun || ['GEOGRAPHY','ANALYSIS','FEATURES','BASIC_TOOLS','TOOL_PLUGINS'].some(scope => process.env['DEVKIT_TEST_' + scope + '_ONLY'] === '1')) {
+      if (!focusedRun || ['GEOGRAPHY','ANALYSIS','FEATURES','BASIC_TOOLS','TOOL_PLUGINS','WORKBENCH'].some(scope => process.env['DEVKIT_TEST_' + scope + '_ONLY'] === '1')) {
         const catalog = JSON.parse(await fs.readFile(path.join(staging, 'official-plugins.json'), 'utf8'));
         const tools = catalog.plugins.filter(p => p.kind === 'tool');
         const install = async (plugin, throughPage = false) => {
@@ -266,10 +266,6 @@ app.on('browser-window-created', (_event, window) => {
       const hash = await runWorker('hash', 'hello', { algorithm: 'SHA-256' });
       assert.equal(hash.error, undefined); assert.equal(hash.output.length, 64);
       const developerCases = [
-        ['code-format', 'const x={value:1}', { language: 'babel' }, /value: 1/],
-        ['code-format', 'type User={id:number}', { language: 'typescript' }, /id: number/],
-        ['code-format', '.a{color:red}', { language: 'css' }, /color: red/],
-        ['code-format', '<div><p>Hello</p></div>', { language: 'html' }, /Hello/],
         ['json-path', '{"items":[9007199254740993]}', { path: '$.items[0]' }, /9007199254740993/],
         ['json-schema', '{"name":"Alice"}', {}, /2020-12/],
         ['query-string', 'tag=java&tag=react', {}, /react/],

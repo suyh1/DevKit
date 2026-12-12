@@ -82,7 +82,7 @@ DevKit includes **114 offline tools in 7 categories**. Expand a category to find
 | JSON to Java / TypeScript | Generate Java or TypeScript types from JSON samples | JSON 转类型 |
 | Java / TypeScript to JSON | Generate sample JSON from Java or TypeScript declarations | 类型转 JSON |
 | SQL Formatter | Format SQL or generate batch INSERT statements | SQL 格式化 |
-| Code Formatter | Format JavaScript, TypeScript, CSS and HTML | 前端代码格式化 |
+| Code Formatter | Format JS, JSX, TS, TSX, CSS, SCSS and HTML locally with the optional Prettier plugin | 前端代码格式化 |
 | HTTP Request Snippets | Generate request code or import a cURL command | HTTP 请求代码生成 |
 | HTTP Status Reference | Look up HTTP status codes | HTTP 状态码速查 |
 | Semantic Version Range | Find versions that satisfy an npm SemVer range | SemVer 版本范围检查 |
@@ -267,11 +267,12 @@ Open **官方插件** (Official plugins) in the desktop sidebar or run `devkit p
 
 The table comes from this version’s signed catalog. Select the remote runtime for the SSH target. Other packages work on all supported platforms. See the [plugin roadmap (Chinese)](docs/plugin-roadmap.md).
 
-Seven desktop plugins provide 11 tools for Excel, Parquet, offline SQLite, SVG optimization, images, fonts and geography. Pick a file or enter text in the original tool and follow its installation prompt. The plugin page highlights the required package and returns you to your task after installation or activation, keeping the input and options. Open the page from the sidebar to manage several packages in a row. See the [official plugin guide](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/plugins.md) for use cases, inputs, outputs and commands.
+8 desktop plugins power 12 tools. Pick a file or enter text in the tool before installing its plugin. For example, paste source code in **Code and queries → Code Formatter**, choose a language and follow the prompt to install or enable the plugin. DevKit returns you to the same task with your input and options intact. Basic text tools and JSON formatting work without plugins. Open the plugin page from the sidebar to manage several packages in a row. See the [official plugin guide](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/plugins.md) for use cases, inputs, outputs and commands.
 
 | Category | Plugin | What it does | SSH target | Offline download |
 | --- | --- | --- | --- | --- |
 | Intelligence | Offline smart search | Find actions from Chinese requests when keyword matching falls short. Basic search works without the plugin. | — | [task-search-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/task-search-1.0.0.devkit-plugin) |
+| Development | Front-end code formatter | Format JavaScript, JSX, TypeScript, TSX, CSS, SCSS and HTML locally with Prettier without running the code. | — | [code-format-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/code-format-1.0.0.devkit-plugin) |
 | Data processing | Excel workbook inspector | Inspect sheets, hidden tabs, merged cells, formulas and saved values without recalculating formulas. | — | [excel-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/excel-1.0.0.devkit-plugin) |
 | Data processing | Geography and coordinates | Extract coordinates, convert DMS and coordinate systems, calculate offsets, distances and bearings, and view GeoJSON offline. | — | [geography-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/geography-1.0.0.devkit-plugin) |
 | Data processing | Parquet viewer | Inspect schema and null counts for a selected range of rows and columns. | — | [parquet-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/parquet-1.0.0.devkit-plugin) |

@@ -1,6 +1,8 @@
 # v1.2 前后端工具
 
-新增 12 个工具，总计 38 个。所有处理在本地 Worker 执行，解析器随应用打包，不加载 CDN、不执行用户代码或发送 HTTP 请求。继续使用原有任务、搜索、文件导入、结果复制/导出与工作区流程。
+本组 12 个工具在本地 Worker 处理输入，不执行用户代码，也不向外发送输入内容。任务、搜索、文件导入、结果复制与导出、工作区保存与恢复由主程序提供。
+
+在支持插件接口 3 的新版桌面端，打开「代码与查询 → 前端代码格式化」，粘贴源码或导入文件，选好语言、缩进和引号偏好。首次使用时按提示安装或启用[前端代码格式化插件](https://github.com/suyh1/DevKit-Plugins/tree/main/plugins/code-format)，返回原任务后点击「格式化代码」。也可以在侧栏「官方插件」中选择[离线安装](workspace-sharing.md#从离线文件夹安装)。停用后仍可编辑源码、查看已有结果，使用基础文本工具和 JSON 格式化。DevKit 3.5.0 已内置前端代码格式化。
 
 | 工具 | 输入与选项 | 输出与边界 |
 | --- | --- | --- |
@@ -38,7 +40,7 @@ method/URL 表单编辑只替换对应的 JSON 值，body 中的大整数、指�
 
 ## 依据
 
-- [Prettier standalone/Worker API](https://prettier.io/docs/browser)：本地按需导入解析插件。
+- [Prettier standalone/Worker API](https://prettier.io/docs/browser) 由独立插件提供，随插件安装，格式化时无需联网。
 - [Unix crontab 字段与日期规则](https://man7.org/linux/man-pages/man5/crontab.5.html)：仅实现工具说明中的数字子集。
 - [Java Properties 文本语法](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/util/Properties.html)：处理字符文本，不读取 ISO-8859-1 二进制文件。
 - [IANA HTTP 状态码登记表](https://www.iana.org/assignments/http-status-codes)：常用状态码名称参考；离线库随应用版本更新。

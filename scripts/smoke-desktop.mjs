@@ -42,10 +42,10 @@ environment.DEVKIT_TEST_TOOL_PLUGINS_ONLY = process.argv.includes('--tool-plugin
 environment.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY = process.argv.includes('--offline-plugins-only') ? '1' : '';
 if (environment.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY) {
   const { testPackage } = await import('./test-plugins.mjs');
-  await Promise.all(['excel','geography'].map(id => testPackage(id)));
+  await Promise.all(['excel','geography','code-format'].map(id => testPackage(id)));
 }
 const full = !process.argv.some(arg => arg.endsWith('-only'));
-if (full || ['geography','analysis','features','basic-tools','tool-plugins'].some(scope=>process.argv.includes('--'+scope+'-only'))) {
+if (full || ['geography','analysis','features','basic-tools','tool-plugins','workbench'].some(scope=>process.argv.includes('--'+scope+'-only'))) {
   const { testPackage } = await import('./test-plugins.mjs');
   const catalog = (await import('../official-plugins.json', { with:{ type:'json' } })).default;
   await Promise.all(catalog.plugins.filter(p => p.kind === 'tool').map(p => testPackage(p.id)));
@@ -56,7 +56,7 @@ if (full || scopes.some(scope => process.argv.includes('--' + scope + '-only')))
   await testPackage('project-todos');
   if (full || process.argv.includes('--search-only')) await testPackage('task-search');
 }
-if (full || process.argv.includes('--analysis-only') || process.argv.includes('--basic-tools-only') || process.argv.includes('--mermaid-only')) {
+if (full || ['analysis','basic-tools','mermaid','workbench'].some(scope => process.argv.includes('--' + scope + '-only'))) {
   const { testPackage } = await import('./test-plugins.mjs');
   await testPackage('mermaid');
 }

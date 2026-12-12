@@ -175,27 +175,43 @@ test('new signed search providers use the existing API online and offline, inclu
   assert.equal(offline.list().length, 1);
 });
 
-test('tool plugins bind only their own tools and expose the worker only while enabled', async t => {
+for (const [id, tool] of [['excel', 'excel-inspect'], ['code-format', 'code-format']]) {
+  test(`${id} binds only its own tool and exposes the worker only while enabled`, t => checkToolPlugin(t, id, tool));
+}
+
+async function checkToolPlugin(t, id, tool) {
   const folder = await mkdtemp(path.join(tmpdir(), 'devkit-tool-test-'));
   t.after(() => rm(folder, { recursive: true, force: true }));
+  const catalog = JSON.parse(await readFile(new URL('../official-plugins.json', import.meta.url), 'utf8'));
+  const descriptor = catalog.plugins.find(p => p.id === id);
+  assert.deepEqual(descriptor.tools, [tool]);
   const archive = new JSZip();
-  archive.file('plugin.json', JSON.stringify({ id: 'excel', version: '1.0.0' }));
+  archive.file('plugin.json', JSON.stringify({ id, version: descriptor.version }));
   archive.file('tool.js', '/* tool worker */');
   const bytes = await archive.generateAsync({ type: 'nodebuffer' });
-  const item = {
-    id: 'excel', name: '工作簿', nameEn: 'Excel', version: '1.0.0', filename: 'excel-1.0.0.devkit-plugin',
-    category: 'data', categoryName: '数据', categoryEn: 'Data', icon: 'sheet', platforms: ['all'],
-    apiVersion: 3, kind: 'tool', capability: 'tool-worker-v1', tools: ['excel-inspect'],
-    size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'),
-  };
+  const item = { ...descriptor, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
   assert.ok(supportedPlugin(item));
-  for (const changes of [{tools:['sqlite-inspect']}, {tools:[]}, {id:'other'}, {apiVersion:2}, {platforms:['linux-x64']}])
+  for (const changes of [{tools:['sqlite-inspect']}, {tools:[tool,'json']}, {tools:['text']}, {tools:[]}, {id:'other'}, {apiVersion:2}, {platforms:['linux-x64']}])
     assert.equal(supportedPlugin({ ...item, ...changes }), false);
   const catalogFile = path.join(folder, 'official-plugins.json'), offline = path.join(folder, item.filename);
-  await writeFile(catalogFile, signedCatalog(item));
+  const proof = signedCatalog(item);
+  await writeFile(catalogFile, proof);
+  const store = createOfficialPluginStore({ publicKey, catalogFile, directory:path.join(folder,'plugins'),
+    fetchPackage: async url => new Response(url === catalogUrl ? proof : bytes) });
+  await store.setOfflineFolder(folder);
+  assert.deepEqual((await store.scanOffline()).packages, []);
+  assert.ok(store.list().every(p => !p.online));
   await writeFile(offline, bytes);
-  const store = createOfficialPluginStore({ publicKey, catalogFile, directory:path.join(folder,'plugins'), fetchPackage: async () => new Response(bytes) });
-  for (const install of [() => store.install(item.id), () => store.importFile(offline)]) {
+  assert.deepEqual((await store.scanOffline()).packages.map(p => p.plugin.id), [id]);
+  await store.installOffline(id, item.sha256, item.filename);
+  assert.ok(store.has(id));
+  assert.ok(store.list().every(p => !p.online));
+  await store.change(id, 'uninstall');
+  await rm(offline);
+  assert.deepEqual((await store.check()).filter(p => p.online).map(p => p.id), [id]);
+  assert.deepEqual((await store.scanOffline()).packages, []);
+  await writeFile(offline, bytes);
+  for (const install of [() => store.install(id, false, true), () => store.importFile(offline)]) {
     await install();
     assert.equal(await readFile(store.publicFile(item.id, 'tool.js'), 'utf8'), '/* tool worker */');
     assert.throws(() => store.publicFile(item.id, 'plugin.json'));
@@ -206,7 +222,7 @@ test('tool plugins bind only their own tools and expose the worker only while en
     await store.change(item.id,'uninstall');
     assert.throws(() => store.publicFile(item.id, 'tool.js'));
   }
-});
+}
 
 async function offlineFixture(t) {
   const root = await mkdtemp(path.join(tmpdir(), 'devkit-offline-'));

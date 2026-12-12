@@ -70,7 +70,7 @@ Open **官方插件** (Official plugins) in the desktop sidebar or run `devkit p
 
 The table comes from this version’s signed catalog. Select the remote runtime for the SSH target. Other packages work on all supported platforms. See the [plugin roadmap (Chinese)](docs/plugin-roadmap.md).
 
-Seven desktop plugins provide 11 tools for Excel, Parquet, offline SQLite, SVG optimization, images, fonts and geography. Pick a file or enter text in the original tool and follow its installation prompt. The plugin page highlights the required package and returns you to your task after installation or activation, keeping the input and options. Open the page from the sidebar to manage several packages in a row. See the [official plugin guide](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/plugins.md) for use cases, inputs, outputs and commands.
+{{TOOL_PLUGIN_COUNT}} desktop plugins power {{PLUGIN_TOOL_COUNT}} tools. Pick a file or enter text in the tool before installing its plugin. For example, paste source code in **Code and queries → Code Formatter**, choose a language and follow the prompt to install or enable the plugin. DevKit returns you to the same task with your input and options intact. Basic text tools and JSON formatting work without plugins. Open the plugin page from the sidebar to manage several packages in a row. See the [official plugin guide](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/plugins.md) for use cases, inputs, outputs and commands.
 
 {{PLUGIN_CATALOG}}
 

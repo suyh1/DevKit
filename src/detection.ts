@@ -7,7 +7,7 @@ import { ipv4 } from './extended';
 import { sessionSeed } from './lan-protocols';
 import { parseWorkspaceLink } from './workspace-link-format';
 import { findTaskAction, normalizeActionQuery } from './task-discovery';
-import { requestedText } from './task-language';
+import { frontendLanguage, requestedText } from './task-language';
 import type { PluginView } from './official-plugins';
 import { findCatalogCorrection } from './discovery';
 import { parseHttpConfig, type HttpDraft } from './http-model';
@@ -72,7 +72,7 @@ const intents: Partial<Record<ToolId, string[]>> = {
 type Rules = {
   tool: (id: ToolId, reason: string, options?: Options, input?: string) => void;
   workspace: (id: WorkspaceModuleId, reason: string, service?: ServiceDraft, resourceId?: string, httpDraft?: HttpDraft) => void;
-  open: (id: ToolId, reason: string) => void;
+  open: (id: ToolId, reason: string, options?: Options) => void;
   paste: (id: WorkspaceModuleId, reason: string, input: string) => void;
 };
 
@@ -220,6 +220,8 @@ function fileRules(text: string, r: Rules) {
   if (path) r.workspace('file-shares', '可在本机选择此路径建立文件共享');
   if (path || extension) r.workspace('transfer', '可选择文件进行局域网传输');
   if (!extension) return;
+  const language = frontendLanguage(extension);
+  if (language) r.open('code-format', '导入源文件整理代码', { language });
   if (extension === 'svg') r.open('svg-optimize', '导入 SVG 文件精简图形源码');
   if (extension === 'geojson') r.open('geojson-map', '导入 GeoJSON 文件查看地图与几何信息');
   if (/^(png|jpe?g|webp|bmp|svg)$/i.test(extension)) {
@@ -349,12 +351,21 @@ function scalarRules(text: string, lines: string[], { tool, workspace, paste }: 
     tool('css-unit', '换算同一单位的 CSS 数值', { from: unit[1], to: unit[1] === 'px' ? 'rem' : 'px' });
 }
 
+function hasTypeAnnotations(text: string, exportedClass: boolean) {
+  if (/\b(?:const|let|var)\s+[\w$]+\s*:|\bimport\s+type\b/.test(text)) return true;
+  // Limit the lookback within a parameter list. An object literal alone is valid JS.
+  if (/\((?:[^(){}]{1,200},)?\s*(?:[\w$]+|\{[^{}()]{1,200}\})\??\s*:/.test(text)) return true;
+  if (/\)\s*:\s*[\w$]+[^{;\n]{0,100}(?:=>|\{)/.test(text)) return true;
+  return exportedClass && /(?:\bclass\b[^{;]{0,200}\{|;)\s*(?:(?:public|private|protected|readonly|static)\s+){0,3}[\w$]+[?!]?\s*:/.test(text);
+}
+
 function codeRules(text: string, lines: string[], r: Rules) {
   const { tool } = r;
   const first = lines[0];
   if (/^(?:<\?xml[^>]*>\s*)?<svg(?:\s|>)/i.test(text)) tool('svg-optimize', '识别到 SVG 根元素');
   if (/^<[?\w!]/.test(text) && text.endsWith('>')) tool('xml', '识别到标记文档，可检查 XML 结构');
-  const html = /^<(?:!doctype\s+html|html|div|p|span|a|body|section|button|main|input|ul|table|h[1-6])[\s>/]/i.test(text);
+  const jsx = /^<>|^<[a-zA-Z][^<>]{0,200}(?:\bclassName\s*=|=\s*\{)/.test(text);
+  const html = !jsx && /^<(?:!doctype\s+html|html|head|body|div|p|span|a|section|article|header|footer|nav|button|main|input|form|ul|table|h[1-6]|script|style|template|img)[\s>/]/i.test(text);
   if (html) tool('html', '转义 HTML 标记');
   else if (/&(?:amp|lt|gt|quot|apos|nbsp|#\d+|#x[\da-f]+);/i.test(text)) tool('html', '解码 HTML 实体', { mode: 'decode' });
   if (/%[\da-f]{2}/i.test(text)) tool('url', '解码百分号转义', { mode: 'decode' });
@@ -393,12 +404,19 @@ function codeRules(text: string, lines: string[], r: Rules) {
     tool('css-motion-shadow', '带入贝塞尔曲线参数', { mode: 'motion', points: bezier.join(',') });
   if (/\{\{[#/\s]?[\w.@ ]+\}\}/.test(text)) tool('template-render', '识别到模板占位符，可批量渲染数据', { target: text }, '');
 
-  const ts = /^(?:export\s+)?(?:interface|type)\s+\w+/m.test(text);
+  // The HTML formatter accepts a whole document, even if its scripts contain JS declarations.
+  const ts = !html && /^(?:export\s+)?(?:interface|type)\s+\w+/m.test(text);
+  const exportedClass = !html && /^export\s+(?:default\s+)?class\b/m.test(text);
   if (ts) tool('type-json', '识别到 TypeScript 类型声明', { language: 'ts' });
-  else if (/\b(?:class|record)\s+\w+\s*(?:[<{(]|extends\b|implements\b)/.test(text)) tool('type-json', '疑似 Java 类或 Record', { language: 'java' });
-  const js = /^(?:export\s+)?(?:async\s+)?(?:const|let|var|function|import)\s+\S/m.test(text);
-  const css = /^[.#:@\w-][^{}\n]{0,200}\{\s*[\w-]+\s*:/.test(text);
-  if (ts || js || css || html) tool('code-format', '整理识别到的前端代码', { language: ts ? 'typescript' : js ? 'babel' : html ? 'html' : 'css' });
+  else if (!html && !exportedClass && /\b(?:class|record)\s+\w+\s*(?:[<{(]|extends\b|implements\b)/.test(text)) tool('type-json', '疑似 Java 类或 Record', { language: 'java' });
+  const js = !html && (jsx || exportedClass || /^(?:export\s+)?(?:async\s+)?(?:const|let|var|function)\s+\S|^export\s+default\s+|^console\.\w+\(/m.test(text)
+    || /^import\b\s*(?:["'{*]|type\s|[\w$]+\s*(?:,|from\b))/m.test(text));
+  const typed = js && hasTypeAnnotations(text, exportedClass);
+  const style = text.replace(/^\/\*[\s\S]*?\*\/\s*/, '');
+  const css = /^[.#:@\w-][^{}\n]{0,200}\{\s*(?:[\w-]+\s*:|@include\b)|^@(?:media|supports|keyframes)\b[^{]{0,200}\{/.test(style);
+  const scss = /^\$[\w-]+\s*:|^@(?:mixin|include|use|forward|function)\b/.test(style) || css && /\$[\w-]+|@include\b/.test(style);
+  const language = ts || typed ? 'typescript' : js ? 'babel' : html ? 'html' : scss ? 'scss' : css ? 'css' : undefined;
+  if (language) tool('code-format', '整理识别到的前端代码', { language });
   if (ts || js) tool('ast-search', '按语法模板检索 JS / TS');
   if (/\bdisplay:\s*(?:inline-)?flex\b/i.test(text)) tool('css-flex', '带入 Flex 布局参数', flexOptions(text));
   const gridRow = /^[a-zA-Z_.][\w.-]*(?: +[a-zA-Z_.][\w.-]*)+$/;
@@ -494,7 +512,7 @@ function documentRules(text: string, lines: string[], r: Rules, input: string) {
 }
 
 // Only inspect the explicitly supplied string. File and workspace matches are navigation.
-export function inspectContent(input: string): { suggestions: Suggestion[]; plainText?: boolean } {
+export function inspectContent(input: string, fileName?: string): { suggestions: Suggestion[]; plainText?: boolean } {
   if (input.length > DETECTION_LIMIT) throw new Error('内容识别最多支持 200,000 字符，请直接导入目标工具处理更大的内容。');
   const text = input.trim().replace(/^[\u202a\u202b\u202d\u202e\u2066-\u2068]+|[\u202c\u2069]+$/g, '').trim();
   if (!text && !/[\ufeff\u00a0]/.test(input)) return { suggestions: [] };
@@ -502,7 +520,7 @@ export function inspectContent(input: string): { suggestions: Suggestion[]; plai
   const add = (s: Suggestion) => { if (!matches.has(s.id)) matches.set(s.id, s); };
   const rules: Rules = {
     tool: (id, reason, options, source = input) => add({ kind: 'tool', id, name: toolNames.get(id)!, reason, options, input: source }),
-    open: (id, reason) => add({ kind: 'tool', id, name: toolNames.get(id)!, reason }),
+    open: (id, reason, options) => add({ kind: 'tool', id, name: toolNames.get(id)!, reason, options }),
     workspace: (id, reason, service, resourceId, httpDraft) => add({ kind: 'workspace', id, name: workspaceNames.get(id)!, reason, ...(service && { service }), ...(resourceId && { resourceId }), ...(httpDraft && { httpDraft }), ...(id === 'lan-hosts' && /^[\d.]+$/.test(text) && { hostDraft: { mode: 'ssh', address: text, port: 22 } }) }),
     paste: (id, reason, workspaceInput) => add({ kind: 'workspace', id, name: workspaceNames.get(id)!, reason, workspaceInput }),
   };
@@ -599,6 +617,9 @@ export function inspectContent(input: string): { suggestions: Suggestion[]; plai
     if (action) return { suggestions: [action] };
   }
   const lines = text.split(/\r?\n/);
+  // Source files may use only syntax shared between JS/TS or CSS/SCSS.
+  const language = frontendLanguage(fileName?.match(/\.([a-z]+)$/i)?.[1] ?? '');
+  if (language) rules.tool('code-format', '按源文件类型整理代码', { language });
   scalarRules(text, lines, rules);
   colorRules(text, rules);
   codeRules(text, lines, rules);

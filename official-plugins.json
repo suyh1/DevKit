@@ -24,6 +24,31 @@
       "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/task-search-1.0.0.devkit-plugin"
     },
     {
+      "id": "code-format",
+      "version": "1.0.0",
+      "filename": "code-format-1.0.0.devkit-plugin",
+      "size": 500700,
+      "sha256": "481989e494ce9a61b1e20582770fe3a7f6825f5eb17c81fbaab0590f1d49c1ad",
+      "apiVersion": 3,
+      "kind": "tool",
+      "category": "development",
+      "categoryName": "开发工具",
+      "categoryEn": "Development",
+      "icon": "code",
+      "capability": "tool-worker-v1",
+      "nameEn": "Front-end code formatter",
+      "name": "前端代码格式化",
+      "description": "使用本地 Prettier 整理 JavaScript、JSX、TypeScript、TSX、CSS、SCSS 和 HTML，不执行代码。",
+      "descriptionEn": "Format JavaScript, JSX, TypeScript, TSX, CSS, SCSS and HTML locally with Prettier without running the code.",
+      "tools": [
+        "code-format"
+      ],
+      "platforms": [
+        "all"
+      ],
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/code-format-1.0.0.devkit-plugin"
+    },
+    {
       "id": "excel",
       "version": "1.0.0",
       "filename": "excel-1.0.0.devkit-plugin",
@@ -322,5 +347,5 @@
       "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/ssh-node-linux-arm64-1.0.0.devkit-plugin"
     }
   ],
-  "signature": "c7d4SAquklVqXiMGHw8qnqB16LGnTRNLMjgxrtZP/MSvbCr8MsTasklhD43qHSUq3dM/frenI9FbTGGBrNyHCw=="
+  "signature": "y/SKt4UsdfBPzMweOhiEm8Bt0PTx4XHvnfapnYENQ8QXtY/H1DMcX0CWGKgMVqQQXNA+BRLLJRLHGw9zXp7/BQ=="
 }

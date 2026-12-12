@@ -276,7 +276,7 @@ DEVKIT_PROJECT_PASSWORD='替换为独立访问口令' DEVKIT_SHARE_PROJECTS=true
 
 下表来自本版本的签名目录。远程托管按目标机选择，其余通用包适用于全部支持的平台。拆分计划见[官方插件路线图](docs/plugin-roadmap.md)。
 
-Excel、Parquet、SQLite 离线查看、SVG 优化、图片处理、字体检查和地理与坐标由 7 个桌面插件提供，共用原有的 11 个工具入口。可先选择文件或输入内容，再按提示安装。插件页自动定位到对应插件，安装或启用成功后返回原任务，保留输入和选项。直接从侧栏管理时会留在插件页。各插件的适用场景、输入、结果和命令见[官方插件功能指南](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/plugins.zh-CN.md)。
+{{TOOL_PLUGIN_COUNT}} 个桌面插件为 {{PLUGIN_TOOL_COUNT}} 个工具提供处理能力。可以先选择文件或输入内容，再按提示安装。例如，在「代码与查询 → 前端代码格式化」粘贴源码，选择语言后按提示安装或启用插件，即可回到原任务继续格式化。输入和选项会保留。基础文本处理和 JSON 格式化可直接使用。直接从侧栏管理时会留在插件页。各插件的适用场景、输入、结果和命令见[官方插件功能指南](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/plugins.zh-CN.md)。
 
 {{PLUGIN_CATALOG}}
 

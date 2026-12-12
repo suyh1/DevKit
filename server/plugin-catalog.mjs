@@ -21,6 +21,7 @@ export const toolContracts = new Map([
   ['font-inspector', ['font-inspect']], ['svg-optimizer', ['svg-optimize']],
   ['image-tools', ['image-compress','pixel-diff','favicon-kit']],
   ['geography', ['geo-coordinates','coord-convert','geojson-map']],
+  ['code-format', ['code-format']],
 ]);
 export function supportedPlugin(item) {
   const contract = toolContracts.get(item.id);

@@ -57,7 +57,7 @@
     "json-code": "Generate Java or TypeScript types from JSON samples",
     "type-json": "Generate sample JSON from Java or TypeScript declarations",
     "sql": "Format SQL or generate batch INSERT statements",
-    "code-format": "Format JavaScript, TypeScript, CSS and HTML",
+    "code-format": "Format JS, JSX, TS, TSX, CSS, SCSS and HTML locally with the optional Prettier plugin",
     "http-code": "Generate request code or import a cURL command",
     "http-status": "Look up HTTP status codes",
     "semver": "Find versions that satisfy an npm SemVer range",

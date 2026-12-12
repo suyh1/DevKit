@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, Package, Upload, ArrowLeft, RefreshCw, ListChecks, Network, Server, Search, Sheet, Table2, Database, PenTool, Images, Type, MapPin } from 'lucide-react';
+import { Download, Package, Upload, ArrowLeft, RefreshCw, ListChecks, Network, Server, Search, Sheet, Table2, Database, PenTool, Images, Type, MapPin, Code2 } from 'lucide-react';
 import { useConfirmation } from './Confirmation';
 import { refreshOfficialPlugins, rememberPluginView, useOfficialPlugins } from './official-plugins';
 import type { DesktopCommandStatus, OfficialPlugin, PluginView } from './official-plugins';
@@ -11,7 +11,7 @@ import SegmentedControl from './SegmentedControl';
 import './official-plugins.css';
 
 const icons = new Map([['checklist', ListChecks], ['diagram', Network], ['server', Server], ['search', Search],
-  ['sheet', Sheet], ['table', Table2], ['database', Database], ['vector', PenTool], ['image', Images], ['type', Type], ['map', MapPin]]);
+  ['sheet', Sheet], ['table', Table2], ['database', Database], ['vector', PenTool], ['image', Images], ['type', Type], ['map', MapPin], ['code', Code2]]);
 
 export default function OfficialPluginManager({ active, target, view, onView, onBack }: {
   active: boolean; target: string; view: PluginView; onView: (view: PluginView) => void; onBack: (message?: string) => void;

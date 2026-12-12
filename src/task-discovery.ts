@@ -3,7 +3,7 @@ import { tools, type Options, type ToolId } from './tools';
 import type { Suggestion } from './detection';
 import { trainTaskSentenceModel } from './task-sentence-model';
 import {
-  asksConversion, asksPortOwner, asksTcpConnectivity, compareRequest, imageObject, isTaskQuery,
+  asksConversion, asksPortOwner, asksTcpConnectivity, compareRequest, frontendLanguage, imageObject, isTaskQuery,
   makeQr, qrObject, readQr, requestedPort, requestedText, tableDelimiter, tcpCheckTarget,
 } from './task-language';
 
@@ -166,6 +166,10 @@ function catalogExamples(description: string, english?: string) {
 }
 
 function catalogOptions(id: ToolId, input: string): Options | undefined {
+  if (id === 'code-format') {
+    const language = input.split(/\W+/).map(frontendLanguage).find(Boolean);
+    if (language) return { language };
+  }
   if (['base64', 'url', 'html', 'unicode'].includes(id)) {
     if (/解码|反转义|还原|恢复(?:成|为|原文|字符|中文|汉字)|decode|unescape/.test(input)) return { mode: 'decode' };
     if (/编码|转义|encode|escape/.test(input)) return { mode: 'encode' };
@@ -240,6 +244,7 @@ function dialectDirection(input: string) {
 }
 
 const catalogTasks: Partial<Record<ToolId | WorkspaceModuleId, (input: string) => boolean>> = {
+  'code-format': input => /格式化|美化|整理|排版/.test(input) && !!catalogOptions('code-format', input),
   'trace-stitch': input => /\b(?:traceid|requestid)\b/.test(input) && /日志|调用|服务|链路/.test(input),
   'sql-dialect': input => !!dialectDirection(input) && /兼容|语句|方言|移植|迁移|跑|转换/.test(input),
   'color-palette': input => /主色|配色|调色板/.test(input) && /色阶|一组|由浅到深|方案/.test(input),

@@ -219,7 +219,9 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     if (!task || byAnalysis.get(task.toolId)?.ext === 'file' || jobs.current.has(id) || isColorTool(task.toolId) || ['qr-code', 'css-flex', 'css-motion-shadow'].includes(task.toolId)) return;
     const action = toolPluginAction(task.toolId,plugins);
     if (action) {
-      if (!action.checking) openPluginManager(action.id);
+      if (action.checking) return;
+      if (window.devkitPlugins) openPluginManager(action.id);
+      else notice('请在 DevKit 桌面端打开「官方插件」，安装或启用对应插件。当前内容仍可编辑。');
       return;
     }
     if (task.toolId === 'mermaid-diagram' && !mermaidInstalled) {

@@ -161,6 +161,14 @@ try {
   assert.equal((await host.authenticated('/api/project-todos/get', 'POST')).status, 404);
   if (process.argv.includes('--with-plugins')) {
     const { testPackage } = await import('./test-plugins.mjs');
+    const formatter = '/official-plugins/assets/code-format/tool.js';
+    configurePlugin('import', await testPackage('code-format'));
+    assert.equal((await fetch(host.base + formatter)).status, 401);
+    assert.equal((await host.authenticated(formatter)).status, 404);
+    const guestPlugins = await (await host.authenticated('/api/official-plugins')).json();
+    assert.ok(!guestPlugins.installed.includes('code-format'));
+    assert.ok(!Object.hasOwn(guestPlugins.revisions, 'code-format'));
+    configurePlugin('uninstall', 'code-format');
     const search = '/official-plugins/assets/task-search/';
     assert.equal((await host.authenticated(search + 'worker.js')).status, 404);
     configurePlugin('import', await testPackage('task-search'));

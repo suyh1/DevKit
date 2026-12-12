@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from './desktop-files.mjs';
+import { toolContracts } from '../server/plugin-catalog.mjs';
 
 const versionPattern = '(\\d+\\.\\d+\\.\\d+(?:-[\\da-zA-Z.-]+)?)';
 const releasePattern = new RegExp(`^release-${versionPattern}$`);
@@ -14,7 +15,8 @@ const workDirectories = new Set(['desktop-runtime', 'desktop-staging', 'electron
 const targetMetadata = new Set(['docs', 'README.md', 'README.zh-CN.md', 'app-icon.svg', 'LICENSE', 'runtime-report.json', 'SHA256SUMS']);
 const builderFiles = new Set(['builder-debug.yml', 'builder-effective-config.yaml', 'latest.yml', 'latest-mac.yml']);
 const releaseMetadata = new Set([...targetMetadata, 'ALL-SHA256SUMS', 'PROJECT-SERVER-SHA256SUMS', 'release.json', 'project-server.json', 'project-server-verification.json', 'official-plugins.json']);
-const officialPluginPattern = /^(ssh-node-(?:win32-x64|linux-x64|linux-arm64)|mermaid|project-todos|task-search|excel|parquet|sqlite-viewer|geography|font-inspector|image-tools|svg-optimizer)-(?:([a-f0-9]{64})|([1-9]\d*\.\d+\.\d+))\.devkit-plugin$/;
+const officialPluginIds = ['ssh-node-(?:win32-x64|linux-x64|linux-arm64)', 'mermaid', 'project-todos', 'task-search', ...toolContracts.keys()];
+const officialPluginPattern = new RegExp(String.raw`^(${officialPluginIds.join('|')})-(?:([a-f0-9]{64})|([1-9]\d*\.\d+\.\d+))\.devkit-plugin$`);
 
 function compareNumeric(left, right) {
   const a = BigInt(left), b = BigInt(right);

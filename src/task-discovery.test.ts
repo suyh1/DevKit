@@ -30,6 +30,10 @@ describe('offline task search and recommendations', () => {
     ['两份 JSON 配置有哪些差别', 'diff', { mode: 'json' }],
     ['能把 JSON 缩成一行吗', 'json', { mode: 'compact' }],
     ['去除重复的文本行', 'text', { mode: 'dedupe' }],
+    ['格式化 JSX', 'code-format', { language: 'babel' }],
+    ['帮我格式化 TSX 代码', 'code-format', { language: 'typescript' }],
+    ['整理 SCSS', 'code-format', { language: 'scss' }],
+    ['美化 HTML', 'code-format', { language: 'html' }],
     ['截图里面的二维码咋读', 'qr-code', { view: 'scan' }],
     ['给网站生成二维码', 'qr-code', { view: 'generate' }],
   ])('selects the operation and its input mode for “%s”', (query, id, options) => {

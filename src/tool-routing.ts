@@ -11,7 +11,11 @@ export function resultInputOptions(source: ToolId, options: Options, target: Too
   if (source === 'markdown-table' && target === 'csv-json') return { delimiter: options.delimiter };
   if (target === 'yaml') return { mode: 'json-yaml' };
   if (target === 'type-json') return { language: language === 'java' ? 'java' : 'ts' };
-  if (target === 'code-format') return { language: language === 'typescript' ? 'typescript' : language === 'css' ? options.language === 'scss' ? 'scss' : 'css' : language === 'html' ? 'html' : 'babel' };
+  if (target === 'code-format') {
+    if (language === 'html' || source === 'html' && options.mode === 'decode') return { language: 'html' };
+    if (language === 'css') return { language: options.language === 'scss' ? 'scss' : 'css' };
+    return { language: language === 'typescript' ? 'typescript' : 'babel' };
+  }
   if (source === 'json-csv' && target === 'csv-json') return { delimiter: options.delimiter, headers: 'first', types: 'strings' };
   if (source !== target) return {};
   if (['base64', 'url', 'html', 'unicode', 'query-string', 'env', 'properties'].includes(source)) return { mode: options.mode === 'encode' ? 'decode' : 'encode' };

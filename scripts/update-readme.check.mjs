@@ -58,6 +58,16 @@ test('README follows added/removed/renamed tools, categories, descriptions and v
   }
   assert.match(await readFile(filename, 'utf8'), /数据处理.*Excel 工作簿检查.*切换工作表.*excel-1.0.0/);
   assert.match(await readFile(filename, 'utf8'), /智能增强.*离线智能搜索.*task-search-1.0.0/);
+  const tools = JSON.parse(await readFile(path.join(directory, 'official-plugins.json'), 'utf8')).plugins.filter(p => p.kind === 'tool');
+  const count = tools.reduce((sum, item) => sum + item.tools.length, 0);
+  assert.ok((await readFile(filename, 'utf8')).includes(`${tools.length} 个桌面插件为 ${count} 个工具`));
+  assert.ok((await readFile(homepage, 'utf8')).includes(`${tools.length} desktop plugins power ${count} tools`));
+  const formatter = tools.find(p => p.id === 'code-format');
+  for (const [file, language] of [[filename, ''], [homepage, 'En']]) {
+    const row = (await readFile(file, 'utf8')).split('\n').find(line => line.includes(formatter.url));
+    for (const value of [formatter.filename, formatter[language ? 'categoryEn' : 'categoryName'], formatter['name' + language], formatter['description' + language]])
+      assert.ok(row?.includes(value), 'Missing formatter metadata: ' + value);
+  }
   assert.match(await readFile(homepage, 'utf8'), /Runtimes and drivers.*Remote Node.js runtime.*Linux ARM64/);
   assert.match(await readFile(homepage, 'utf8'), /2 offline tools in 1 categories/);
   assert.match(await readFile(homepage, 'utf8'), /href="README.zh-CN.md"/);

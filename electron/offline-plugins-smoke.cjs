@@ -51,7 +51,7 @@ module.exports = async function offlinePluginsSmoke(win, output) {
   };
 
   const catalog = await web('window.devkitPlugins.request("list")');
-  const packages = ['excel', 'geography'].map(id => catalog.find(plugin => plugin.id === id));
+  const packages = ['excel', 'geography', 'code-format'].map(id => catalog.find(plugin => plugin.id === id));
   const fixture = p => path.join(__dirname, '..', 'artifacts', 'test-plugins', p.filename);
   const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'devkit-offline-ui-'));
   const originalPicker = dialog.showOpenDialog, size = win.getSize(), minimum = win.getMinimumSize();
@@ -85,8 +85,10 @@ module.exports = async function offlinePluginsSmoke(win, output) {
       await switchTo('catalog');
       await wait(count(catalog.length));
       await switchTo('offline');
-      await wait(count(2));
+      await wait(count(packages.length));
       const search = page + ' input[type=search]', category = page + ' select[aria-label=插件分类]';
+      await input(category, 'development');
+      await wait(count(1) + ' && ' + field(row('code-format')));
       await input(category, packages[0].category);
       await wait(first(category) + '.value === ' + JSON.stringify(packages[0].category));
       await input(search, 'excel');
@@ -97,6 +99,7 @@ module.exports = async function offlinePluginsSmoke(win, output) {
       await wait(count(2));
       await wait(field('[data-offline=batch]') + '?.disabled');
       await input(category, '');
+      await wait(count(packages.length));
       await delay(350);
       await assertFit(width);
       await fs.writeFile(path.join(output, 'offline-' + width + '.png'), (await win.webContents.capturePage()).resize({ width }).toPNG());
@@ -115,7 +118,7 @@ module.exports = async function offlinePluginsSmoke(win, output) {
       await wait('!' + first(page));
       if (width < 760) await click('.breadcrumb .icon-button');
       await click('.sidebar-workspace [title="官方插件"]');
-      await wait(field(source('offline')) + '?.getAttribute("aria-pressed") === "true" && ' + count(2));
+      await wait(field(source('offline')) + '?.getAttribute("aria-pressed") === "true" && ' + count(packages.length));
       await wait(field('.offline-source') + '?.textContent.includes(' + JSON.stringify(saved) + ')');
 
       // Replace a package after the scan. The stale card must fail without falling back online.
@@ -126,14 +129,14 @@ module.exports = async function offlinePluginsSmoke(win, output) {
       assert.equal(await web('window.devkitPlugins.request("list").then(rows=>rows.find(p=>p.id==="excel").status)'), 'available');
       await fs.copyFile(fixture(packages[0]), excelPath);
       await press('[data-offline=scan]');
-      await wait(count(2) + ' && !' + field(row('excel') + ' [role=alert]'));
+      await wait(count(packages.length) + ' && !' + field(row('excel') + ' [role=alert]'));
       await press(action('excel', 'install'));
       await press(action('excel', 'disable'));
       await press(action('excel', 'enable'));
       await wait(field(action('excel', 'disable')));
       await uninstall('excel');
       await press('[data-offline=all]');
-      await wait(all(page + ' [data-plugin-id] input[type=checkbox]:checked') + '.length === 2');
+      await wait(all(page + ' [data-plugin-id] input[type=checkbox]:checked') + '.length === ' + packages.length);
       await press('[data-offline=batch]');
       for (const p of packages) await wait(field(action(p.id, 'disable')));
 
@@ -145,19 +148,20 @@ module.exports = async function offlinePluginsSmoke(win, output) {
       await wait(field('[role=alert] button'));
       await fs.rename(removed, folder);
       await press('[role=alert] button');
-      await wait(count(2) + ' && !' + field('[role=alert]'));
+      await wait(count(packages.length) + ' && !' + field('[role=alert]'));
 
-      // Two valid packages and 510 damaged ones fill the scan limit.
-      for (let start = 0; start < 510; start += 30) {
-        await Promise.all(Array.from({ length: 30 }, (_, i) =>
+      // Fill the rest of the scan limit with damaged packages.
+      const broken = 512 - packages.length;
+      for (let start = 0; start < broken; start += 30) {
+        await Promise.all(Array.from({ length: Math.min(30, broken - start) }, (_, i) =>
           fs.writeFile(path.join(folder, 'broken-' + String(start + i).padStart(3, '0') + '.devkit-plugin'), 'bad')));
       }
       await press('[data-offline=scan]');
-      await wait(field('.offline-problems summary') + '?.textContent.includes("510")');
+      await wait(field('.offline-problems summary') + '?.textContent.includes("' + broken + '")');
       await press('.offline-problems summary');
       await wait(field('.offline-problems[open]'));
-      assert.equal(await web(all(page + ' .offline-problems li') + '.length'), 510);
-      for (const index of [0, 509]) {
+      assert.equal(await web(all(page + ' .offline-problems li') + '.length'), broken);
+      for (const index of [0, broken - 1]) {
         assert.ok(await web(`(() => {
           const item = ${all(page + ' .offline-problems li')}[${index}];
           item.scrollIntoView({ block:'nearest', behavior:'instant' });
@@ -166,7 +170,7 @@ module.exports = async function offlinePluginsSmoke(win, output) {
         })()`), '问题包首末项应能在明细中查看 ' + index);
       }
       await assertFit(width);
-      assert.ok(await web(count(2)));
+      assert.ok(await web(count(packages.length)));
       await press('[data-offline=clear]');
       await wait('!' + field('[data-offline=scan]') + ' && ' + count(0));
       assert.equal(await web('window.devkitPlugins.request("offline-folder")'), '');

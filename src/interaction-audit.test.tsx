@@ -77,6 +77,8 @@ describe('input and result interaction audit', () => {
     const decoded = await transform('base64', btoa('{"name":"Alice"}'), { mode: 'decode' });
     expect(await transform('yaml', decoded, resultInputOptions('base64', { mode: 'decode' }, 'yaml', 'text'))).toContain('name: Alice');
     expect(resultInputOptions('code-format', { language: 'scss' }, 'code-format', 'css')).toEqual({ language: 'scss' });
+    expect(resultInputOptions('html', { mode: 'decode' }, 'code-format', 'text')).toEqual({ language: 'html' });
+    expect(resultInputOptions('json-code', { language: 'ts' }, 'code-format', 'typescript')).toEqual({ language: 'typescript' });
   });
 
   it('disables stale/failed/imported copy, export and routing, but allows a successful empty result', () => {

@@ -66,7 +66,7 @@ export async function verifyRuntime(root, archive, version) {
   const packaged = JSON.parse(extractFile(archive, 'package.json').toString('utf8'));
   if (packaged.version !== version) throw new Error(`Stale runtime version: ${archive}`);
   const optionalPayload = listPackage(archive).map(name => name.replaceAll('\\', '/')).find(name =>
-    /^\/ssh-node(?:\/|$)|^\/server\/todo-lists\.mjs$|\/mermaid\.min[-.]|(?:^|\/)\.offline-source\.json$|\.devkit-plugin$/.test(name));
+    /^\/ssh-node(?:\/|$)|^\/server\/todo-lists\.mjs$|\/node_modules\/prettier(?:\/|$)|\/mermaid\.min[-.]|(?:^|\/)\.offline-source\.json$|\.devkit-plugin$/.test(name));
   if (optionalPayload) throw new Error('Optional plugin payload found in desktop package: ' + optionalPayload);
   return buildFingerprint(root, archive);
 }

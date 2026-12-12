@@ -8,22 +8,16 @@ import { searchTools } from './discovery';
 
 const run = (id: ToolId, input: string, options: Options = {}) => transform(id, input, { ...defaultOptions[id], ...options });
 describe('frontend and backend tools', () => {
-  it.each([
-    ['babel', 'const x={name:"你好"}', "name: '你好'"],
-    ['typescript', 'type User={id:number;name:string}', 'id: number;'],
-    ['typescript', 'const App=()=> <div>Hello</div>', '<div>Hello</div>'],
-    ['html', '<main><h1>Hello</h1><p>Hi</p></main>', '\n  <h1>Hello</h1>'],
-    ['css', '.card{display:flex;color:red}', 'display: flex;'],
-    ['scss', '$x:red;.a{color:$x;&:hover{opacity:.5}}', '&:hover'],
-  ])('formats %s locally using real language parsers', async (language, input, expected) => {
-    const output = await run('code-format', input, { language });
-    expect(output).toContain(expected);
-    expect(await run('code-format', output, { language })).toBe(output);
-  });
-  it('rejects invalid code and size rather than corrupting input', async () => {
-    await expect(run('code-format', 'const =')).rejects.toThrow();
-    await expect(run('code-format', 'x'.repeat(200_001))).rejects.toThrow('200,000');
-    await expect(run('code-format', '', { language: 'unknown' })).rejects.toThrow();
+  it('keeps source, formatting options and previous results without the formatter plugin', async () => {
+    const options = { language: 'typescript', indent: '4', quotes: 'double' };
+    const input = 'const x:string="a"';
+    const task = { ...createTask('code-format', options.indent, input), options, output: 'const x: string = "a";\n', fileName: 'hello.ts' };
+    const restored = importWorkspace(workspaceSnapshot([task], task.id)).tasks[0];
+    expect(restored).toMatchObject({ toolId: 'code-format', input, options, fileName: task.fileName, output: task.output, status: 'stale' });
+    expect(developerPresentation(restored.toolId, restored.options)).toMatchObject({ input: 'typescript', output: 'typescript', extension: 'tsx' });
+    await expect(run('code-format', task.input, options)).rejects.toThrow('官方插件');
+    expect(await run('json', '{"id":9007199254740993}')).toBe('{\n  "id": 9007199254740993\n}');
+    expect(await run('text', 'hello world')).toBe('helloWorld');
   });
   it('selects quoted keys, arrays and wildcards without rounding numeric lexemes', async () => {
     const input = '{"a.b":[{"id":9007199254740993},{"id":1e400}],"__proto__":{"id":4}}';

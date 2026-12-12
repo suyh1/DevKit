@@ -94,7 +94,7 @@ export const aliases: Partial<Record<ToolId, string>> = {
   xml: 'xml 格式化 压缩 配置 svg pom', gzip: 'gzip gunzip 压缩 解压 base64',
   ipv4: 'ipv4 cidr subnet 子网 掩码 网络 广播 主机 ip', chmod: 'chmod unix linux 权限 八进制 rwx setuid sticky',
   ulid: 'ulid 唯一 标识 可排序 时间 生成 解析', 'text-stats': '文本 统计 分析 字数 字节 行数 emoji unicode analyzer',
-  'code-format': '前端 格式化 美化 prettier javascript typescript jsx tsx html css scss',
+  'code-format': '前端 格式化 美化 排版 prettier javascript typescript js jsx ts tsx html css scss',
   'json-path': '提取 查询 jsonpath selector', 'json-schema': '结构 校验 schema draft',
   'query-string': '参数 query params searchparams', 'http-code': '接口 请求 fetch axios curl api snippet',
   cron: '定时 调度 crontab schedule', env: '环境 变量 dotenv 配置', properties: 'java spring 配置',

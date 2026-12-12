@@ -95,7 +95,6 @@
     "modern-tar": "0.8.7",
     "node-diff3": "^4.0.0",
     "pako": "1.0.11",
-    "prettier": "^3.9.10",
     "protobufjs": "^8.8.1",
     "qrcode-generator": "2.0.4",
     "react": "^19.0.0",

@@ -13,7 +13,7 @@ export const developerDefaults: Record<DeveloperToolId, Options> = {
   'css-unit': { from: 'px', to: 'rem', base: '16', viewport: '1440' }, 'http-status': {},
 };
 export const developerTools: { id: DeveloperToolId; name: string; english: string; category: string; description: string; sample: string }[] = [
-  { id: 'code-format', name: '前端代码格式化', english: 'Code Formatter', category: '代码与查询', description: '使用本地 Prettier 整理 JS / JSX、TS / TSX、CSS / SCSS、HTML；仅格式化，不执行代码。每次最多 200,000 字符。', sample: 'const users=[{name:"Alice",active:true}];const names=users.map(user=>user.name)' },
+  { id: 'code-format', name: '前端代码格式化', english: 'Code Formatter', category: '代码与查询', description: '按需安装官方插件，用 Prettier 在本地整理 JS / JSX、TS / TSX、CSS / SCSS 和 HTML。每次最多 200,000 字符，不执行代码。', sample: 'const users=[{name:"Alice",active:true}];const names=users.map(user=>user.name)' },
   { id: 'json-path', name: 'JSON 路径提取', english: 'JSON Path Selector', category: '结构化数据', description: '支持 $.field、[0]、["字段"] 与 [*]，始终输出匹配值数组，保留数字原文。不是完整 JSONPath；最多 300,000 字符、8,000 节点。', sample: '{"users":[{"id":9007199254740993,"name":"Alice"},{"id":2,"name":"张三"}]}' },
   { id: 'json-schema', name: 'JSON Schema 生成与校验', english: 'JSON Schema Generator', category: '结构化数据', description: '从样本推断 Draft 2020-12 Schema，或独立校验样本，列出字段路径与错误原因。样本推断不代表完整业务约束；最多 300,000 字符、8,000 节点。', sample: '{"users":[{"id":1,"name":"Alice"},{"id":2,"active":true}],"next":null}' },
   { id: 'query-string', name: 'Query 参数转换', english: 'Query String Converter', category: '编码与解析', description: 'Query 与 JSON 字符串对象互转，同名参数保留为数组，+ 按空格解码。输入为参数串（可带 ?），不接受完整 URL。', sample: 'name=%E5%BC%A0%E4%B8%89&tag=java&tag=react&empty=&q=hello+world' },
@@ -33,14 +33,6 @@ function stringObject(input: string): Record<string, string> {
   const value = JSON.parse(input);
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.values(value).some(item => typeof item !== 'string')) throw new Error('请输入平面 JSON 对象，所有值必须是字符串。');
   return value;
-}
-async function formatCode(input: string, options: Options) {
-  if (input.length > 200_000) throw new Error('代码格式化最多支持 200,000 字符。');
-  const language = options.language || 'babel';
-  const prettier = await import('prettier/standalone');
-  const plugins = language === 'html' ? [await import('prettier/plugins/html')] : ['css', 'scss'].includes(language) ? [await import('prettier/plugins/postcss')] : language === 'typescript' ? [await import('prettier/plugins/typescript'), await import('prettier/plugins/estree')] : language === 'babel' ? [await import('prettier/plugins/babel'), await import('prettier/plugins/estree')] : null;
-  if (!plugins) throw new Error('请选择支持的代码语言。');
-  return prettier.format(input, { parser: language, plugins, tabWidth: options.indent === '4' ? 4 : 2, singleQuote: options.quotes !== 'double', printWidth: 100, embeddedLanguageFormatting: 'off' });
 }
 export function selectJsonMatches(input: string, path: string) {
   if (!path.startsWith('$') || path.length > 2000) throw new Error('路径必须从 $ 开始，且不超过 2,000 字符。');
@@ -253,7 +245,7 @@ const statuses: [number, string, string][] = [
 ];
 export async function developerTransform(id: DeveloperToolId, input: string, options: Options): Promise<string> {
   switch (id) {
-    case 'code-format': return formatCode(input, options);
+    case 'code-format': throw Error('请在官方插件中安装并启用「前端代码格式化」。');
     case 'json-path': return selectJson(input, options.path || '$');
     case 'json-schema':
       if (options.mode === 'validate') return (await import('./schema-sample')).validateSample(options.schema, input);

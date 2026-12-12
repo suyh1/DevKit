@@ -71,12 +71,15 @@ export function renderReadme(template, { manifest, plugins, tools, categories, w
   for (const [, command] of packageRows) {
     if (!manifest.scripts?.[command]) throw new Error(`README 打包命令不存在：${command}`);
   }
+  const toolPlugins = plugins.filter(plugin => plugin.capability === 'tool-worker-v1');
   const values = {
     VERSION: manifest.version, ELECTRON_VERSION: manifest.devDependencies.electron,
     PROJECT_AUTHOR: manifest.author?.name || '',
     PROJECT_EMAIL: manifest.author?.email || '',
     PROJECT_LICENSE: manifest.license || '',
     TOOL_COUNT: tools.length, CATEGORY_COUNT: categories.length, MODULE_COUNT: workspaceModules.length,
+    TOOL_PLUGIN_COUNT: toolPlugins.length,
+    PLUGIN_TOOL_COUNT: new Set(toolPlugins.flatMap(plugin => plugin.tools)).size,
     PLUGIN_CATALOG: [english ? '| Category | Plugin | What it does | SSH target | Offline download |' : '| 分类 | 插件 | 用途 | SSH 目标机 | 离线下载 |',
       '| --- | --- | --- | --- | --- |', ...plugins.map(item =>
         '| ' + cell(english ? item.categoryEn : item.categoryName) + ' | ' + cell(english ? item.nameEn : item.name.replace(/（[^）]+）$/, '')) +

@@ -62,11 +62,11 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
     setError('');
   }
 
-  function inspect(value: string): OverviewMatch[] {
+  function inspect(value: string, fileName?: string): OverviewMatch[] {
     window.clearTimeout(typingTimer.current);
     try {
       const plugin = window.devkitPlugins && pluginSuggestion(value);
-      const { suggestions: matches, plainText } = plugin ? { suggestions: [plugin], plainText: false } : inspectContent(value);
+      const { suggestions: matches, plainText } = plugin ? { suggestions: [plugin], plainText: false } : inspectContent(value, fileName);
       const unresolved = plainText && isTaskQuery(value);
       setUnmatchedQuery(unresolved ? value : '');
       setSuggestions(matches);
@@ -124,7 +124,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
       setSelectedFiles(undefined);
       setInput(text);
       setSource({ fileName: file.name, encoding });
-      inspect(text);
+      inspect(text, file.name);
       if (!text.trim()) setError('文件中没有可识别的文本。');
       editor.current?.focus();
     } catch (failure) {
@@ -195,7 +195,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
         onKeyDown={event => {
           if (!event.nativeEvent.isComposing && (event.ctrlKey || event.metaKey) && event.key === 'Enter' && (input.trim() || suggestions.length)) {
             event.preventDefault();
-            const matches = plainTextOnly ? [] : suggestions.length ? suggestions : inspect(input);
+            const matches = plainTextOnly ? [] : suggestions.length ? suggestions : inspect(input, source?.fileName);
             if (matches[0]) openMatch(matches[0]);
           }
         }}
@@ -224,7 +224,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
         </MotionButton>}
         {suggestions.length > 0 && !plainTextOnly && <span className="smart-open-match-pill">已匹配 {suggestions.length} 项 · Alt + ↓ 选择 · {runShortcut} 打开首项</span>}
         {(input || selectedFiles || source) && <button type="button" className="text-button" onClick={() => { updateInput(''); editor.current?.focus(); }}>清空</button>}
-        <MotionButton className="run-button" disabled={!input.trim()} onClick={() => inspect(input)}><ScanLine size={15} aria-hidden="true" />识别内容</MotionButton>
+        <MotionButton className="run-button" disabled={!input.trim()} onClick={() => inspect(input, source?.fileName)}><ScanLine size={15} aria-hidden="true" />识别内容</MotionButton>
       </div>
     </div>
     {error && <p role="alert" className="smart-open-error">{error}</p>}

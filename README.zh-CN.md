@@ -93,7 +93,7 @@ Windows 解压版需要保留整个应用目录，再运行 `devkit.exe`。Windo
 | JSON 转类型 | 在同一工具切换 Java POJO / Record 与 TypeScript interface / type，保留各语言选项，从全部 JSON 样本推断嵌套类型。 |
 | 类型转 JSON | 从 Java 类 / Record 或 TS interface / type 生成 JSON 示例。支持嵌套、集合、本地继承与泛型；循环引用和未知值类型输出 null。不会执行源码或还原真实数据；外部类型需同时提供定义。最多 200,000 字符、500 类型、10,000 示例节点、60 层。 |
 | SQL 格式化 | 整理 SQL 缩进与关键字大小写，支持常用数据库方言，仅格式化、不执行。可按字段与方言从 CSV 或 JSON 生成批量 INSERT。 |
-| 前端代码格式化 | 使用本地 Prettier 整理 JS / JSX、TS / TSX、CSS / SCSS、HTML；仅格式化，不执行代码。每次最多 200,000 字符。 |
+| 前端代码格式化 | 按需安装官方插件，用 Prettier 在本地整理 JS / JSX、TS / TSX、CSS / SCSS 和 HTML。每次最多 200,000 字符，不执行代码。 |
 | HTTP 请求代码生成 | 从 JSON 请求配置生成 Fetch、Axios 或 POSIX shell cURL 代码。支持 method、url、headers、body，全程不发送请求；cURL 不适用于 PowerShell 引号规则。可反向导入 POSIX cURL，预览请求配置与代码。 |
 | HTTP 状态码速查 | 离线查询常用 HTTP 状态码、英文名称与中文说明；输入状态码、名称或关键词。不覆盖全部扩展状态码。 |
 | SemVer 版本范围检查 | 按 npm 范围筛选版本，列出最高匹配版本、降序结果与无效行。 |
@@ -466,11 +466,12 @@ DEVKIT_PROJECT_PASSWORD='替换为独立访问口令' DEVKIT_SHARE_PROJECTS=true
 
 下表来自本版本的签名目录。远程托管按目标机选择，其余通用包适用于全部支持的平台。拆分计划见[官方插件路线图](docs/plugin-roadmap.md)。
 
-Excel、Parquet、SQLite 离线查看、SVG 优化、图片处理、字体检查和地理与坐标由 7 个桌面插件提供，共用原有的 11 个工具入口。可先选择文件或输入内容，再按提示安装。插件页自动定位到对应插件，安装或启用成功后返回原任务，保留输入和选项。直接从侧栏管理时会留在插件页。各插件的适用场景、输入、结果和命令见[官方插件功能指南](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/plugins.zh-CN.md)。
+8 个桌面插件为 12 个工具提供处理能力。可以先选择文件或输入内容，再按提示安装。例如，在「代码与查询 → 前端代码格式化」粘贴源码，选择语言后按提示安装或启用插件，即可回到原任务继续格式化。输入和选项会保留。基础文本处理和 JSON 格式化可直接使用。直接从侧栏管理时会留在插件页。各插件的适用场景、输入、结果和命令见[官方插件功能指南](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/plugins.zh-CN.md)。
 
 | 分类 | 插件 | 用途 | SSH 目标机 | 离线下载 |
 | --- | --- | --- | --- | --- |
 | 智能增强 | 离线智能搜索 | 在设备上理解中文问句，补充关键词未匹配到的操作。普通搜索无需安装。 | — | [task-search-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/task-search-1.0.0.devkit-plugin) |
+| 开发工具 | 前端代码格式化 | 使用本地 Prettier 整理 JavaScript、JSX、TypeScript、TSX、CSS、SCSS 和 HTML，不执行代码。 | — | [code-format-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/code-format-1.0.0.devkit-plugin) |
 | 数据处理 | Excel 工作簿检查 | 切换工作表，查看隐藏表、合并区域、公式和上次保存的计算结果。不会重新计算公式。 | — | [excel-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/excel-1.0.0.devkit-plugin) |
 | 数据处理 | 地理与坐标 | 提取经纬度，转换度分秒和坐标系，计算圆周点、两点距离与方位，离线查看 GeoJSON。 | — | [geography-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/geography-1.0.0.devkit-plugin) |
 | 数据处理 | Parquet 数据查看 | 先看字段和类型，再选择列、起始行和行数，检查缺失值。 | — | [parquet-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/parquet-1.0.0.devkit-plugin) |

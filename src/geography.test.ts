@@ -31,12 +31,12 @@ it('routes tools to the correct package and leaves core tools usable', () => {
   for (const [id, ids] of Object.entries({
     excel:['excel-inspect'], parquet:['parquet-view'], 'sqlite-viewer':['sqlite-inspect'], 'font-inspector':['font-inspect'],
     'image-tools':['image-compress','pixel-diff','favicon-kit'], geography:['geojson-map','geo-coordinates','coord-convert'],
-    'svg-optimizer':['svg-optimize'],
+    'svg-optimizer':['svg-optimize'], 'code-format':['code-format'],
   })) for (const tool of ids) {
     expect(tools.some(t=>t.id === tool)).toBe(true);
     expect(pluginForTool(tool)?.id).toBe(id);
     expect(toolPluginAction(tool,state)?.label).toContain('安装');
     expect(toolPluginAction(tool,{...state,installed:new Set([id])})).toBeUndefined();
   }
-  for (const id of ['vision-sim','qr-code','zip-inventory','csv-json','db-workbench']) expect(pluginForTool(id)).toBeUndefined();
+  for (const id of ['vision-sim','qr-code','zip-inventory','csv-json','db-workbench','text','json','json-path','json-schema','type-json','json-code']) expect(pluginForTool(id)).toBeUndefined();
 });

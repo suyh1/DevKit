@@ -11,6 +11,14 @@ export function isTaskQuery(raw: string) {
     || /\b(?:how|what|which|who|when|does|can|is|using|uses|listening|in use|compare|convert|from|to|into|check|generate|create|decode|scan|compress|find|show|read|make|get|inspect)\b/i.test(query) && /\s/.test(query);
 }
 
+/** Shared by explicit language requests and source file extensions. */
+export function frontendLanguage(name: string) {
+  if (/^(?:[cm]?js|jsx|javascript)$/i.test(name)) return 'babel';
+  if (/^(?:[cm]?ts|tsx|typescript)$/i.test(name)) return 'typescript';
+  if (/^html?$/i.test(name)) return 'html';
+  if (/^s?css$/i.test(name)) return name.toLowerCase();
+}
+
 // Split only at clause boundaries. Keep phrases such as “哪里不一样” and “不解压查看”
 // intact, and keep both sides of an ordinary request such as “想要 JSON，手头是 CSV”.
 export function requestedText(query: string) {

@@ -26,7 +26,7 @@ module.exports = async function workflowsSmoke(window, output) {
   const { catalog, openTool } = require('./navigation-helpers.cjs')(window);
   const registry = await catalog();
   const names = registry.map(tool => tool.name);
-  assert.equal(names.length, 108);
+  assert.ok(registry.some(tool => tool.id === 'code-format'), 'The formatter keeps its original tool entry');
   const report = [];
   const audit = require('./interaction-audit-smoke.cjs')(window, output);
   for (const name of names) {
