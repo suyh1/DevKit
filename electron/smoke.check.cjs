@@ -22,7 +22,7 @@ if (process.env.DEVKIT_TEST_COLLAB_ONLY === '1') {
 const originalFetch = globalThis.fetch;
 let catalogRequests = 0, exportRequests;
 globalThis.fetch = async (url, options) => {
-  if (String(url) === 'https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/official-plugins.json') {
+  if (String(url) === 'https://github.com/suyh1/DevKit-Plugins/releases/download/plugin-catalog/official-plugins.json') {
     catalogRequests++;
     return new Response(await fs.readFile(path.join(staging, 'official-plugins.json')));
   }

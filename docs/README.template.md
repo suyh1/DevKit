@@ -274,7 +274,7 @@ DEVKIT_PROJECT_PASSWORD='替换为独立访问口令' DEVKIT_SHARE_PROJECTS=true
 
 **下载全部插件** 位于在线安装页。选择保存位置后，DevKit 在其中创建 `DevKit-Plugins`，按用途分类保存所有平台的最新官方插件包和签名清单，不受当前筛选限制。失败后可在原位置重试，校验通过的文件会直接复用。完成后可以点击“使用此离线库”，也可以把整个文件夹复制到离线电脑。下载不会自动安装插件。
 
-**离线安装** 和在线库都按用途分组，可按名称、分类和安装状态筛选。也可以从[官方插件发布页](https://github.com/suyh1/DevKit-Plugins/releases/tag/official-plugins)下载所需的 `.devkit-plugin` 文件。建议将同一发布页的 [official-plugins.json](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/official-plugins.json) 一并放入文件夹，方便离线识别新版插件。打开 **官方插件 → 离线安装 → 选择文件夹**，逐个安装或勾选后点击“安装所选”。添加文件后可“重新扫描”。DevKit 递归扫描所有层级，按官方元数据归类，混放或重命名文件夹不影响识别。同一插件只展示校验通过的最高兼容版本，其他平台的串口驱动会单独计数。设置文件夹不会自动安装，离线操作不会联网下载。忘记文件夹会保留原文件和已安装的插件。只需导入一个包时仍可使用 **离线导入**。
+**离线安装** 和在线库都按用途分组，可按名称、分类和安装状态筛选。也可以从[官方插件发布页](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog)下载所需的 `.devkit-plugin` 文件。建议将分类目录页的 [official-plugins.json](https://github.com/suyh1/DevKit-Plugins/releases/download/plugin-catalog/official-plugins.json) 一并放入文件夹，方便离线识别新版插件。打开 **官方插件 → 离线安装 → 选择文件夹**，逐个安装或勾选后点击“安装所选”。添加文件后可“重新扫描”。DevKit 递归扫描所有层级，按官方元数据归类，混放或重命名文件夹不影响识别。同一插件只展示校验通过的最高兼容版本，其他平台的串口驱动会单独计数。设置文件夹不会自动安装，离线操作不会联网下载。忘记文件夹会保留原文件和已安装的插件。只需导入一个包时仍可使用 **离线导入**。
 
 **共享栏目** 请在提供服务的主机上安装。团队知识库与开发文档共用 `documents`，两个栏目分别授权。按需安装 `linux-manual` 可查阅只读手册。批量 Mock 和接口模拟服务共用 `mock-data`。通过浏览器访问时，主机仍会检查栏目权限和每项操作的授权。停用或卸载保留工作数据。定时任务会暂停，再次启用后从下个计划时间继续，错过的任务不会补跑。运行中的任务或连接占用插件时，请先等待完成或停止后再试。
 
@@ -303,7 +303,7 @@ Windows 安装程序会注册命令，Linux 在安装 deb 时注册。macOS 请�
 | 停用或重新启用 | `devkit plugin disable mermaid`、`devkit plugin enable mermaid` |
 | 移除插件并保留工作数据 | `devkit plugin uninstall mermaid` |
 
-每个插件从 `1.0.0` 独立计版。更新会追加到同一个[官方插件预发布页](https://github.com/suyh1/DevKit-Plugins/releases/tag/official-plugins)，旧版本保留。离线下载请以“安装命令与离线包”或 `devkit plugin list --json` 中的文件名为准。仅平台专用包带目标平台，例如 `ssh-node-linux-arm64-1.0.0.devkit-plugin` 适用于 Linux ARM64 目标机。单包导入新版时，请把同一发布页的 `official-plugins.json` 与插件包放在同一目录。
+每个插件从 `1.0.0` 独立计版。在[官方插件分类目录](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog)查找最新版，历史包保留原下载地址。新增或更新的插件按批次发布，同一插件的各平台包放在一起。离线下载请以“安装命令与离线包”或 `devkit plugin list --json` 中的文件名为准。仅平台专用包带目标平台，例如 `ssh-node-linux-arm64-1.0.0.devkit-plugin` 适用于 Linux ARM64 目标机。单包导入新版时，请把分类目录页的 `official-plugins.json` 与插件包放在同一目录。
 
 在 **官方插件** 选择“检查更新”，确认版本后点击对应的“更新插件”。DevKit 校验清单签名和插件 SHA-256，只加载兼容版本。检查更新不会替换已安装的插件。更新保留启停状态，下载或校验失败时仍可使用原版。
 

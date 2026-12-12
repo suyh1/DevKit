@@ -1,6 +1,6 @@
 # 官方插件拆分路线图
 
-以 3.5.0 为基线，2026-12-12 建立。这里跟踪候选和实施证据。实际可下载版本见[官方插件目录](../README.zh-CN.md#官方插件)和[独立发布页](https://github.com/suyh1/DevKit-Plugins/releases/tag/official-plugins)。第三方安装暂不开放。
+以 3.5.0 为基线，2026-12-12 建立。这里跟踪候选和实施证据。实际可下载版本见[官方插件目录](../README.zh-CN.md#官方插件)和[独立发布页](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog)。第三方安装暂不开放。
 
 ## 继续开发
 
@@ -130,6 +130,12 @@ P1 优先考虑可独立分发的资源和工具，P2 需要共享服务契约�
 - Windows x64 使用 `node scripts/smoke-desktop.mjs` 分别运行 `--tool-plugins-only`、`--workspace-plugins-only`、`--workspace-pages-only`、`--dev-docs-only`、`--git-only`、`--archive-only`、`--vnc-only`、`--collaboration-only` 和 `--offline-plugins-only`。覆盖 28 个共享栏目、1,000 个 Git 文件、5,000 个归档目录、认证失败重试和宽窄屏输入恢复。
 - Windows x64 本地逐一检查四种目标的桌面打包目录和适配的驱动。用 `node scripts/package-project-server.mjs` 试打独立服务 ZIP 约 5.38 MB，较 3.5.0 基线缩减约 80%。用 `node scripts/check-project-server.mjs --with-plugins` 验证解压运行与权限。正式安装包体积、实体串口设备和发布后真实使用量需另行核实。
 
-### 发布结构调整计划
+### 分类下载目录与分批发布
 
-完成插件管理与路线图验收后统一迁移。保留原 `official-plugins` 发布页、已下载的包及旧版主程序使用的签名清单。新入口提供带分类导航的双语下载页和独立的最新版签名索引。后续按变更批次创建有版本的 Release，同一插件的多个平台包一起发布。已发布的文件沿用原下载地址，未修改的插件无需重复上传。发布前校验全部引用的文件，发布后复查新旧主程序的下载与离线安装。
+在 [DevKit-Plugins](https://github.com/suyh1/DevKit-Plugins/commit/cf0086a) 引入新版分发流程。保留原 `official-plugins` 发布页、已下载的包及旧版主程序使用的签名清单。新入口提供带分类导航的双语下载页和独立的最新版签名索引。在插件仓库执行 `npm run release:prepare` 生成批次记录与分类文档。工作流按变更批次创建有版本的 Release，同一插件的多个平台包一起发布。已发布的文件沿用原下载地址，未修改的插件无需重复上传。发布前校验全部引用的文件，发布后复查新旧主程序的下载与离线安装。主程序只接受固定官方仓库原地址和 `plugins-YYYYMMDD-12位摘要` 批次的精确文件地址。
+
+[目录发布工作流](https://github.com/suyh1/DevKit-Plugins/actions/runs/48988909487)通过。新旧签名索引校验均覆盖现有 43 个包，首次迁移未重复上传插件。通过发布模拟测试验证批次首次上传、补传重试和重复执行。桌面离线库在 1360 与 390 像素下通过整库下载、重试、直接使用、重新归类与安装检查。
+
+### 后续 · 配置备份与插件迁移
+
+在发布结构完成后实施。保留现有 `configs` ZIP 数据与旧备份兼容性。新备份附带插件 ID、版本和启停状态，不复制插件代码、密钥或机器上的离线库位置。恢复前显示缺少、版本差异和状态差异，恢复后可在主机上核对并从在线库或离线库补齐。未知、缺失和不兼容的插件不阻止数据恢复。不能仅凭备份中的启用标记启动服务、调度任务或恢复外部连接。分别验证已有插件、全新主机、离线库、旧版备份和失败重试。

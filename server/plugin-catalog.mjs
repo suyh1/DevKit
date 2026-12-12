@@ -1,7 +1,8 @@
 import { verify } from 'node:crypto';
 
-export const pluginBase = 'https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/';
-export const catalogUrl = pluginBase + 'official-plugins.json';
+const releases = 'https://github.com/suyh1/DevKit-Plugins/releases/download/';
+export const pluginBase = releases + 'official-plugins/';
+export const catalogUrl = releases + 'plugin-catalog/official-plugins.json';
 export const catalogKey = `-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEAoFU87W15BSmNPTB6nzsugq95YL1atIhybEJ35zyFWn8=
 -----END PUBLIC KEY-----
@@ -10,6 +11,14 @@ export const archiveLimit = 80 * 1024 * 1024;
 export const catalogLimit = 256 * 1024;
 const semver = /^[1-9]\d{0,7}\.(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})$/;
 const hash = /^[0-9a-f]{64}$/;
+function officialPackageUrl(url, filename) {
+  if (url === pluginBase + filename) return true;
+  if (typeof url !== 'string' || !url.startsWith(releases)) return false;
+  // Compare the signed string directly. URL normalization could hide extra path components.
+  const [tag, file, extra] = url.slice(releases.length).split('/', 3);
+  return /^plugins-\d{8}-[a-f0-9]{12}$/.test(tag) && file === filename && extra === undefined;
+}
+
 export function compareVersion(a, b) {
   const left = a.split('.').map(Number), right = b.split('.').map(Number);
   return left[0] - right[0] || left[1] - right[1] || left[2] - right[2];
@@ -73,7 +82,7 @@ export function validateCatalog({ schema, plugins, signature }, publicKey = cata
           !['kind','icon','categoryName','categoryEn','nameEn','capability'].every(key => typeof item[key] === 'string' && item[key].length > 0) ||
           !Array.isArray(item.platforms) || !item.platforms.every(p => ['all','linux-arm64','linux-x64','win32-x64','darwin-arm64'].includes(p)))) || !semver.test(item.version) ||
         !Number.isInteger(item.apiVersion) || !hash.test(item.sha256) ||
-        item.filename !== item.id + '-' + item.version + '.devkit-plugin' || item.url !== pluginBase + item.filename ||
+        item.filename !== item.id + '-' + item.version + '.devkit-plugin' || !officialPackageUrl(item.url, item.filename) ||
         !Number.isSafeInteger(item.size) || item.size <= 0 || item.size > archiveLimit ||
         typeof item.name !== 'string' || typeof item.description !== 'string' ||
         item.id.startsWith('ssh-node-') && (!hash.test(item.nodeSha256) || !semver.test(item.nodeVersion) || parseInt(item.nodeVersion) < 24))

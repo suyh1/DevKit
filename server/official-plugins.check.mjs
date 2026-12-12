@@ -9,8 +9,27 @@ import JSZip from 'jszip';
 import { createOfficialPluginStore } from './official-plugins.mjs';
 import { selectSshRuntime } from './ssh-workspace-deploy.mjs';
 import { runPluginCommand } from './plugin-commands.mjs';
-import { catalogUrl, supportedPlugin } from './plugin-catalog.mjs';
+import { catalogUrl, supportedPlugin, validateCatalog } from './plugin-catalog.mjs';
 import { runtimeInfo } from './ssh-node-runtimes.mjs';
+
+test('signed catalogs allow only exact legacy and batch asset URLs in the official release repository', () => {
+  const root = 'https://github.com/suyh1/DevKit-Plugins/releases/download/';
+  assert.equal(catalogUrl, root + 'plugin-catalog/official-plugins.json');
+  const filename = 'mermaid-1.0.0.devkit-plugin', tag = 'plugins-20261212-abcdef012345';
+  const entry = { id: 'mermaid', name: 'Mermaid', version: '1.0.0', filename, size: 12, sha256: 'a'.repeat(64) };
+  const validate = url => validateCatalog(JSON.parse(signedCatalog({ ...entry, url })), publicKey);
+  const legacy = root + 'official-plugins/' + filename, batch = root + tag + '/' + filename;
+  for (const url of [legacy, batch]) assert.equal(validate(url)[0].url, url);
+  for (const url of [
+    null, [batch], batch.replace('https:', 'http:'), batch.replace('github.com', 'example.org'),
+    batch.replace('suyh1/', 'other/'), batch.replace('DevKit-Plugins/', 'DevKit/'),
+    legacy + '?download=1', batch + '#file', batch + '/', batch + '/extra',
+    batch.replace(filename, 'other.devkit-plugin'), batch.replace(filename, '../' + filename),
+    batch.replace(tag, 'plugin-catalog'), batch.replace(tag, 'plugins-2026121-abcdef012345'),
+    batch.replace(tag, 'plugins-20261212-ABCDEF012345'), batch.replace(tag, tag + 'a'),
+    batch.replace(tag, tag.slice(0, -1)), batch.replace(tag, tag + '%2fextra'),
+  ]) assert.throws(() => validate(url), /清单格式无效/, String(url));
+});
 
 test('official packages install online and offline, survive retries and protect in-flight work across stores', async t => {
   const folder = await mkdtemp(path.join(tmpdir(), 'devkit-plugin-test-'));
