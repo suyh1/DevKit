@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { atomicFile } from './atomic-file.mjs';
 import { acquireProjectLock } from './project-lock.mjs';
+import { createOfflineSource } from './offline-plugins.mjs';
 
 import { supportedPlugin, validateCatalog, compareVersion, archiveLimit, catalogLimit, catalogUrl, fetchBytes } from './plugin-catalog.mjs';
 
@@ -120,9 +121,12 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   }
   function list() {
     const cache = readCache();
+    // list() also covers local installations, but the online view must follow
+    // the last verified remote catalog, including removals.
+    const online = new Map(cache?.plugins.filter(supportedPlugin).map(p => [p.id, p.sha256]));
     return [...discovered(cache).values()].map(plugin => {
       const { latest, installed, status } = resolve(plugin, cache);
-      return { ...latest, status, installedVersion: installed?.version, installedSha256: installed?.sha256,
+      return { ...latest, online: online.get(latest.id) === latest.sha256, status, installedVersion: installed?.version, installedSha256: installed?.sha256,
         updateAvailable: !!installed && compareVersion(latest.version, installed.version) > 0 };
     });
   }
@@ -200,13 +204,15 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       throw new Error('插件正在处理任务，完成后可重试。');
     }
   }
-  async function activate(bytes, plugin, proof, updating = false, offline = false) {
+  async function activate(bytes, plugin, proof, updating = false, source = 'online') {
     if (bytes.length !== plugin.size || createHash('sha256').update(bytes).digest('hex') !== plugin.sha256)
       throw new Error('插件校验失败，请重新下载与当前 DevKit 版本匹配的官方插件包。');
     return locked(plugin.id, async control => {
       const previous = state(plugin), dest = path.join(control, plugin.sha256);
       const installed = active(discovered().get(plugin.id) || plugin, previous);
       if (updating && !previous) throw new Error('插件已卸载。');
+      // A second window or CLI may have installed (and disabled) this package since the scan.
+      if (source === 'folder' && installed?.sha256 === plugin.sha256) return plugin.id;
       if (installed && (compareVersion(plugin.version, installed.version) < 0 ||
           plugin.version === installed.version && plugin.sha256 !== installed.sha256)) throw new Error('不能覆盖已安装的同版或更新版本。');
       if (previous && previous.sha256 !== plugin.sha256) await ensureIdle(control);
@@ -221,7 +227,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
         }
         finally { await rm(temp, { recursive: true, force: true }); }
       }
-      const preserve = updating || (offline && installed && installed.sha256 !== plugin.sha256);
+      const preserve = updating || (source !== 'online' && installed && installed.sha256 !== plugin.sha256);
       await atomicFile(marker(plugin.id), JSON.stringify({ sha256: plugin.sha256, proof, status: preserve ? previous.status : 'enabled' }));
       if (previous && previous.sha256 !== plugin.sha256) await rm(path.join(control, previous.sha256), { recursive: true, force: true }).catch(() => {});
       notify();
@@ -238,23 +244,25 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     const bytes = await readLocal(filename);
     const digest = createHash('sha256').update(bytes).digest('hex');
     const base = entries().find(item => item.sha256 === digest);
-    if (base) return activate(bytes, base, undefined, false, true);
+    if (base) return activate(bytes, base, undefined, false, 'import');
     const proof = readCache();
     const match = catalog => catalog?.plugins.find(item => supportedPlugin(item) && item.sha256 === digest);
     const cached = match(proof);
-    if (cached) return activate(bytes, cached, proof, false, true);
+    if (cached) return activate(bytes, cached, proof, false, 'import');
     const sibling = path.join(path.dirname(filename), 'official-plugins.json');
     if (existsSync(sibling)) {
       if ((await stat(sibling)).size > catalogLimit) throw new Error('官方插件清单过大。');
       const offline = JSON.parse(await readFile(sibling, 'utf8'));
       validateCatalog(offline, publicKey);
       const found = match(offline);
-      if (found) return activate(bytes, found, offline, false, true);
+      if (found) return activate(bytes, found, offline, false, 'import');
     }
     throw new Error('插件校验失败。离线更新请将匹配的 official-plugins.json 和插件包放在同一目录。');
   }
-  async function install(id, updating = false) {
+  async function install(id, updating = false, onlineOnly = false) {
     const { latest: plugin, proof, status, installed } = resolve(baseEntry(id));
+    if (onlineOnly && !readCache()?.plugins.some(p => p.id === id && p.sha256 === plugin.sha256 && supportedPlugin(p)))
+      throw new Error('在线库已变化，请重新检查更新。');
     if (updating && status === 'available') throw new Error('插件尚未安装。');
     if (updating && plugin.sha256 === installed?.sha256) return id;
     if (devPackages) {
@@ -298,7 +306,8 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     if (!Object.hasOwn(publicFiles, id) || !publicFiles[id].includes(name)) throw new Error('未知插件资源。');
     return file(id, name === 'todo-text.js' ? 'shared/todo-text.mjs' : name);
   }
-  return { directory, searchProvider, list, current, check, has, file, publicFile, withPlugin, install, importFile, change, onChange };
+  const offline = createOfflineSource({ directory, entries, readCache, publicKey, list, activate });
+  return { directory, searchProvider, list, current, check, has, file, publicFile, withPlugin, install, importFile, change, onChange, ...offline };
 }
 
 export let officialPlugins;

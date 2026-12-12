@@ -51,6 +51,11 @@ test('README follows added/removed/renamed tools, categories, descriptions and v
   const filename = path.join(directory, 'README.zh-CN.md');
   assert.match(await readFile(filename, 'utf8'), /2 个离线工具/);
   const homepage = path.join(directory, 'README.md');
+  for (const source of [filename, homepage]) {
+    const guide = await readFile(source, 'utf8');
+    for (const command of ['plugin folder "./plugins"', 'plugin offline', 'plugin install excel --offline', 'plugin folder --clear'])
+      assert.ok(guide.includes('devkit ' + command), 'Missing offline instructions: ' + command);
+  }
   assert.match(await readFile(filename, 'utf8'), /数据处理.*Excel 工作簿检查.*切换工作表.*excel-1.0.0/);
   assert.match(await readFile(filename, 'utf8'), /智能增强.*离线智能搜索.*task-search-1.0.0/);
   assert.match(await readFile(homepage, 'utf8'), /Runtimes and drivers.*Remote Node.js runtime.*Linux ARM64/);

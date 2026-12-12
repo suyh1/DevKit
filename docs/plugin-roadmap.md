@@ -2,11 +2,20 @@
 
 以 3.5.0 为基线，2026-12-12 建立。这里跟踪候选和实施证据。实际可下载版本见[官方插件目录](../README.zh-CN.md#官方插件)和[独立发布页](https://github.com/suyh1/DevKit-Plugins/releases/tag/official-plugins)。第三方安装暂不开放。
 
+## 继续开发
+
+截至 2026-12-12，阶段 1–3 与插件库切换已完成开发和本地验证。**下一步从阶段 4 的 09「前端代码格式化」开始**，09–15 仍为候选。先在主程序检索 Prettier 的静态导入和动态加载点，检查格式化、预览、复制、导出及其他工具的共用路径，保留基础文本与 JSON 操作。确认边界后再把 09 标为实施中。
+
+- 主仓库 [DevKit](https://github.com/suyh1/DevKit) 的 `main` 负责宿主接口、工具入口、任务状态、总览匹配、安装与回归。在线列表以已验证的远端目录为准，离线列表以用户选定的文件夹为准。新增插件应在两个来源各测一次，并检查另一个来源不会多出未收录的卡片。
+- 独立仓库 [DevKit-Plugins](https://github.com/suyh1/DevKit-Plugins) 的 `main` 负责插件实现、依赖、测试、分类、双语功能说明和独立发布。两仓库本地为同级目录。先读[开发手册](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/development.md)，按需复用工具接口 3，在插件仓库验证并发布，再由主程序接入已签名的目录。不要把插件实现复制回主仓库。
+- 已发行的 DevKit 3.5.0 支持单包导入。离线智能搜索、7 个工具插件和双来源管理需要后续主程序版本。发布前继续以“已验证”跟踪。
+
 ## 进度与维护
 
 - [x] 阶段 1 · 分类与发现。签名目录、桌面端、命令行、两个仓库的中英文 README 和预发布正文使用同一组元数据。新条目按宿主支持的接口接入。
 - [x] 阶段 2 · 离线智能搜索（01）。迁出模型、索引、推理引擎和 Worker，验证精简包与热切换。
 - [x] 阶段 3 · 文件与图形（02–08）。宿主管理文件、任务、预览与导出，7 个独立插件提供 11 个工具的计算能力。
+- [x] 插件管理补充 · 在线库与离线文件夹库共用一套界面，支持离线批量安装和命令行。此项属于宿主，不占用候选编号。
 - [ ] 阶段 4 · 专项开发能力（09–15）。先做只读或纯计算工具，最后处理服务端共享依赖。
 - [ ] 阶段 5 · 共享栏目（16–30）。先验证数据所有权、授权与任务生命周期，再逐项迁移。
 - [ ] 阶段 6 · 协议、驱动与深度集成（31–38）。按平台验证安装、占用保护与回退。
@@ -82,4 +91,5 @@ P1 优先考虑可独立分发的资源和工具，P2 需要共享服务契约�
 - 2026-12-12 · 阶段 3 已验证。[插件实现](https://github.com/suyh1/DevKit-Plugins/commit/d98758e)通过[独立构建与发布](https://github.com/suyh1/DevKit-Plugins/actions/runs/48976172498)。02–08 依次对应 excel、parquet、sqlite-viewer、svg-optimizer、image-tools、font-inspector、geography，均为 1.0.0，使用桌面工具接口 3。主程序最低版本待下次发版确定，正式版 3.5.0 继续使用内置功能。
 - [官方插件功能指南](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/plugins.zh-CN.md)按分类列出入口、输入和结果。新增或修改插件时同步维护插件仓库的 plugin.json，构建自动生成双语指南和 README，流水线检查并回写。当前 6 个分类，11 项插件，13 个包。
 - 桌面侧栏新增「官方插件」独立页面。使用 `node scripts/smoke-desktop.mjs` 分别带 `--search-only`、`--tool-plugins-only`、`--geography-only` 和 `--analysis-only` 验证宽窄屏筛选、首末项、真实离线包导入、原任务恢复、启停、卸载、图片与图标导出。使用 `node --test server/official-plugins.check.mjs` 验证在线与离线安装和工具入口绑定。独立服务 ZIP 本地试打约 6.63 MB，已验证解压运行和访客权限。桌面安装包体积待正式构建复核。
-- 下一项为 09。先检查前端格式化和其他工具对 Prettier 的共用关系，再决定插件边界。
+- 2026-12-12 · [阶段 3 主程序接入](https://github.com/suyh1/DevKit/commit/b017909)已推送。插件管理补充已完成，详见[离线安装与共享说明](workspace-sharing.md#从离线文件夹安装)和[独立插件指南](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/plugins.zh-CN.md#从文件夹离线安装)。`devkit plugin folder "./plugins"` 设置文件夹，`devkit plugin offline` 查看离线库，`devkit plugin install excel --offline` 仅从该库安装。单包“离线导入”保留。
+- 回归使用 `node --test server/official-plugins.check.mjs server/desktop-plugin-cli.check.mjs` 验证两库独立、目录持久化、签名、安装前重新校验、版本选择、禁止降级和停用状态保持。`node scripts/smoke-desktop.mjs --offline-plugins-only` 在 1360 和 390 像素宽度分别验证空文件夹、两个真实插件包、510 个损坏包、分类与搜索、键盘操作、单装与批量、启停卸载、目录断开重试和切换来源。桌面回归的在线目录由签名清单模拟，离线操作不发出目录或包的下载请求。另用真实在线库读取 13 个包并在隔离目录安装 Excel 1.0.0。[双语指南更新](https://github.com/suyh1/DevKit-Plugins/commit/9890343)已通过[独立构建和发布](https://github.com/suyh1/DevKit-Plugins/actions/runs/48979306926)，未更改插件版本。`node scripts/check-project-server.mjs --with-plugins` 检查解压后的独立服务命令与访问权限。

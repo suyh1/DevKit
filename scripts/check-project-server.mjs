@@ -153,7 +153,7 @@ try {
   await extractFixture();
   host = await launch(installation);
   const plugin = JSON.parse(await readFile(path.join(installation, 'official-plugins.json'), 'utf8')).plugins.find(item => item.id === 'project-todos');
-  const configurePlugin = (action, value) => execFileSync(process.execPath, [path.join(installation, 'server/start.mjs'), '--plugins', action, value], {
+  const configurePlugin = (...args) => execFileSync(process.execPath, [path.join(installation, 'server/start.mjs'), '--plugins', ...args], {
     env: { ...process.env, DEVKIT_PLUGIN_DIR: path.join(installation, 'configs.plugins') }, windowsHide: true, stdio: 'pipe',
   });
   const asset = '/official-plugins/assets/project-todos/ui.js';
@@ -176,7 +176,11 @@ try {
     assert.equal((await host.authenticated(search + 'worker.js')).status, 404);
     configurePlugin('uninstall', 'task-search');
     const archive = await testPackage(plugin.id);
-    configurePlugin('import', archive);
+    configurePlugin('folder', path.dirname(archive));
+    assert.ok(JSON.parse(configurePlugin('offline', '--json')).packages.some(p => p.plugin?.id === plugin.id));
+    configurePlugin('install', plugin.id, '--offline');
+    configurePlugin('folder', '--clear');
+    assert.equal(JSON.parse(configurePlugin('offline', '--json')).folder, '');
     assert.equal((await fetch(host.base + asset)).status, 401);
     assert.equal((await host.authenticated(asset)).status, 200);
     assert.equal((await host.authenticated('/official-plugins/assets/project-todos/server/todo-lists.mjs')).status, 404);

@@ -3,13 +3,13 @@ import { TextArea } from './TextControl';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Braces, ClipboardPaste, FileUp, ListChecks, Pipette, ScanLine } from 'lucide-react';
 import { MotionButton } from './Motion';
-import { DETECTION_LIMIT, inspectContent, matchingFileTools, type Suggestion } from './detection';
+import { DETECTION_LIMIT, inspectContent, matchingFileTools, offlinePlugins, pluginSuggestion, type PluginSuggestion, type Suggestion } from './detection';
 import { defaultOptions } from './tools';
 import { experienceFor } from './tool-experience';
 import { modShortcut } from './platform-keys';
 import { actionSuggestion, archiveActions, isTaskQuery, supportsArchiveIntake } from './task-discovery';
 import { useTaskSuggestion } from './useTaskSuggestion';
-import { useOfficialPlugins } from './official-plugins';
+import { openPluginManager, useOfficialPlugins } from './official-plugins';
 import { diagramPluginAction } from './analysis/mermaid';
 
 import FileMeta from './FileMeta';
@@ -17,6 +17,7 @@ import { readText } from './files';
 
 export type DetectedFile = { fileName: string; encoding: string };
 export type OpenDetection = (match: Suggestion, file?: DetectedFile, selectedFiles?: readonly File[]) => void;
+type OverviewMatch = Suggestion | PluginSuggestion;
 const samples = [
   { label: 'JSON', text: '{"items":[{"name":"DevKit","count":3}]}', Icon: Braces },
   { label: '色值', text: '#1984ae', Icon: Pipette },
@@ -27,7 +28,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
   const plugins = useOfficialPlugins();
   const mermaidAction = diagramPluginAction(plugins);
   const [input, setInput] = useState('');
-  const [detected, setSuggestions] = useState<Suggestion[]>([]);
+  const [detected, setSuggestions] = useState<OverviewMatch[]>([]);
   const [unmatchedQuery, setUnmatchedQuery] = useState('');
   const { action, pending, unavailable, offerSearch, retry } = useTaskSuggestion(unmatchedQuery);
   const plainTextOnly = !!unmatchedQuery && !action;
@@ -42,7 +43,10 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
   useEffect(() => () => window.clearTimeout(typingTimer.current), []);
   const [source, setSource] = useState<DetectedFile>();
   const [selectedFiles, setSelectedFiles] = useState<readonly File[]>();
-  function openMatch(match: Suggestion) { onOpen(match, source, selectedFiles); }
+  function openMatch(match: OverviewMatch) {
+    if (match.kind === 'plugin') openPluginManager(undefined, match.view);
+    else onOpen(match, source, selectedFiles);
+  }
   const desktop = window.devkitDesktop;
   const pasteShortcut = modShortcut('V');
   const runShortcut = modShortcut('↵');
@@ -58,10 +62,11 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
     setError('');
   }
 
-  function inspect(value: string): Suggestion[] {
+  function inspect(value: string): OverviewMatch[] {
     window.clearTimeout(typingTimer.current);
     try {
-      const { suggestions: matches, plainText } = inspectContent(value);
+      const plugin = window.devkitPlugins && pluginSuggestion(value);
+      const { suggestions: matches, plainText } = plugin ? { suggestions: [plugin], plainText: false } : inspectContent(value);
       const unresolved = plainText && isTaskQuery(value);
       setUnmatchedQuery(unresolved ? value : '');
       setSuggestions(matches);
@@ -86,11 +91,18 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
     if (!files.length) return;
     window.clearTimeout(typingTimer.current);
     const generationAtStart = ++generation.current;
-    function showFileTools(matches: Suggestion[]) {
+    function showFileTools(matches: OverviewMatch[]) {
       updateInput('');
       setSelectedFiles(files);
       setSuggestions(matches);
       editor.current?.focus();
+    }
+    if (window.devkitPlugins && files.every(file => /\.devkit-plugin$/i.test(file.name))) {
+      updateInput('');
+      setSource({ fileName: files[0].name, encoding: '共 ' + files.length + ' 个插件包' });
+      setSuggestions([offlinePlugins]);
+      editor.current?.focus();
+      return;
     }
     if (supportsArchiveIntake(files)) {
       showFileTools([actionSuggestion(files.length === 2 ? archiveActions.compare : archiveActions.list)]);
@@ -201,7 +213,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
           if (event.nativeEvent instanceof InputEvent && event.nativeEvent.inputType === 'insertFromPaste') inspect(value);
           else if (!composing.current) inspectAfterTyping(value);
         }} />
-      {!input && !selectedFiles && <div className="intake-samples" role="group" aria-label="载入识别示例"><span>试用示例</span>
+      {!input && !selectedFiles && !source && <div className="intake-samples" role="group" aria-label="载入识别示例"><span>试用示例</span>
         {samples.map(({ label, text, Icon }) => <button type="button" key={label} onClick={() => { updateInput(text); inspect(text); editor.current?.focus(); }}><Icon size={14} />{label}</button>)}
       </div>}
       <div className="smart-open-actions">
@@ -211,7 +223,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
           <ClipboardPaste size={14} />粘贴并识别
         </MotionButton>}
         {suggestions.length > 0 && !plainTextOnly && <span className="smart-open-match-pill">已匹配 {suggestions.length} 项 · Alt + ↓ 选择 · {runShortcut} 打开首项</span>}
-        {(input || selectedFiles) && <button type="button" className="text-button" onClick={() => { updateInput(''); editor.current?.focus(); }}>清空</button>}
+        {(input || selectedFiles || source) && <button type="button" className="text-button" onClick={() => { updateInput(''); editor.current?.focus(); }}>清空</button>}
         <MotionButton className="run-button" disabled={!input.trim()} onClick={() => inspect(input)}><ScanLine size={15} aria-hidden="true" />识别内容</MotionButton>
       </div>
     </div>
@@ -220,10 +232,13 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
       : offerSearch ? <>没有找到明确匹配的操作。<button type="button" className="text-button" onClick={offerSearch}>用「离线智能搜索」增强语句匹配</button></>
       : unavailable ? <>本地语义匹配暂不可用。 <button type="button" className="text-button" onClick={retry}>重试</button></>
       : '没有找到明确匹配的操作。'}</p>}
-    {(['tool', 'workspace'] as const).map(kind => {
+    {(['tool', 'workspace', 'plugin'] as const).map(kind => {
       const matches = suggestions.filter(match => match.kind === kind);
       if (!matches.length) return null;
-      const button = (match: Suggestion) => {
+      const button = (match: OverviewMatch) => {
+        if (match.kind === 'plugin') return <button type="button" className="smart-suggestion" key={match.id} onClick={() => openMatch(match)}>
+          <span><strong>{match.name}</strong><small>{match.reason}</small></span><ArrowRight size={15} aria-hidden="true" />
+        </button>;
         const action = toolPluginAction(match.id, plugins);
         return <button type="button" className="smart-suggestion" key={match.id} onClick={() => openMatch(match)}>
         <span><strong>{match.taskAction ? match.reason : match.name}</strong><small>{match.taskAction ? match.name : match.reason}</small>{action ? <small className="smart-target">{action.label}</small> : match.id === 'mermaid-diagram' && mermaidAction && !mermaidAction.checking
@@ -234,8 +249,9 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
       };
       if (plainTextOnly) return <details key={unmatchedQuery} className="smart-open-results"><summary>作为普通文本处理</summary>
         <div className="smart-suggestions">{matches.map(button)}</div></details>;
-      return <section key={kind} className="smart-open-results" aria-label={kind === 'tool' ? '本机工具' : '共享栏目'}>
-        <p role="status">{kind === 'tool' ? '本机工具' : '共享栏目'} <span>{matches.length}</span></p>
+      const label = { tool: '本机工具', workspace: '共享栏目', plugin: '官方插件' }[kind];
+      return <section key={kind} className="smart-open-results" aria-label={label}>
+        <p role="status">{label} <span>{matches.length}</span></p>
         <div className="smart-suggestions">{matches.slice(0, 6).map(button)}</div>
         {matches.length > 6 && <details><summary>更多匹配（{matches.length - 6}）</summary>
           <div className="smart-suggestions disclosure-scroll">{matches.slice(6).map(button)}</div></details>}

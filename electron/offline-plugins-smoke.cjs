@@ -1,0 +1,190 @@
+const assert = require('node:assert/strict');
+const { dialog } = require('electron');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
+
+module.exports = async function offlinePluginsSmoke(win, output) {
+  const web = source => win.webContents.executeJavaScript(source, true);
+  const page = '.official-plugin-page:not([hidden])';
+  const row = id => `[data-plugin-id="${id}"]`;
+  const action = (id, verb) => `${row(id)} [data-plugin-action="${verb}"]`;
+  const source = value => `.official-plugin-toolbar [value="${value}"]`;
+  const all = selector => `[...document.querySelectorAll(${JSON.stringify(selector)})].filter(el => el.checkVisibility())`;
+  const first = selector => all(selector) + '[0]';
+  const field = selector => first(page + ' ' + selector);
+  const count = n => all(page + ' [data-plugin-id]') + '.length === ' + n;
+  const wait = async expression => {
+    for (let attempt = 0; attempt < 200; attempt++) {
+      if (await web('Boolean(' + expression + ')')) return;
+      await delay(60);
+    }
+    const status = await web(first(page) + '?.innerText.slice(0, 800)');
+    throw new Error('离线安装未达到预期状态 ' + expression + ' ' + status);
+  };
+  async function click(selector) {
+    await wait(first(selector) + '?.matches(":not(:disabled)")');
+    await web(first(selector) + '.click()');
+  }
+  const press = selector => click(page + ' ' + selector);
+  const switchTo = async view => {
+    await press(source(view));
+    await wait(field(source(view)) + '?.getAttribute("aria-pressed") === "true"');
+  };
+  const input = async (selector, text) => {
+    await wait(first(selector));
+    await web(`{
+      const input = ${first(selector)};
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value').set.call(input, ${JSON.stringify(text)});
+      input.dispatchEvent(new Event(input.tagName === 'SELECT' ? 'change' : 'input', { bubbles:true }));
+    }`);
+  };
+  async function uninstall(id) {
+    await press(action(id, 'uninstall'));
+    await click('.confirm-dialog[open] .confirm-discard');
+    await wait('!document.querySelector(".confirm-dialog[open]") && ' + field(action(id, 'install')));
+  }
+  const assertFit = async width => {
+    assert.ok(await web(`[${first(page)}, ${field('.official-plugin-list')}, document.documentElement]
+      .every(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1)`), '离线插件列表超宽 ' + width);
+  };
+
+  const catalog = await web('window.devkitPlugins.request("list")');
+  const packages = ['excel', 'geography'].map(id => catalog.find(plugin => plugin.id === id));
+  const fixture = p => path.join(__dirname, '..', 'artifacts', 'test-plugins', p.filename);
+  const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'devkit-offline-ui-'));
+  const originalPicker = dialog.showOpenDialog, size = win.getSize(), minimum = win.getMinimumSize();
+  const throttle = win.webContents.getBackgroundThrottling();
+  try {
+    win.webContents.setBackgroundThrottling(false);
+    win.setMinimumSize(360, 600);
+    for (const width of [1360, 390]) {
+      win.setContentSize(width, 844);
+      const folder = path.join(temporary, '我的 DevKit 插件安装包与离线备份 ' + width);
+      await fs.mkdir(folder);
+      dialog.showOpenDialog = async (_, options) => {
+        assert.ok(options.properties.includes('openDirectory'));
+        return { canceled: false, filePaths: [folder] };
+      };
+      await input('.smart-open textarea', '离线安装插件');
+      await click('.smart-open .smart-suggestion');
+      await wait(field(source('offline')) + '?.getAttribute("aria-pressed") === "true"');
+      await press('[data-offline=choose]');
+      const saved = await fs.realpath(folder);
+      await wait(field('.offline-source') + '?.textContent.includes(' + JSON.stringify(saved) + ')');
+      await wait(field('[data-offline=scan]') + '?.matches(":enabled")');
+      assert.ok(await web(count(0)));
+      assert.equal(await web('window.devkitPlugins.request("offline-folder")'), saved);
+      for (const [index, plugin] of packages.entries()) {
+        await fs.copyFile(fixture(plugin), path.join(folder, plugin.filename));
+        await press('[data-offline=scan]');
+        await wait(count(index + 1));
+        await wait(field(row(plugin.id)) + '?.textContent.includes(' + JSON.stringify(plugin.description) + ')');
+      }
+      await switchTo('catalog');
+      await wait(count(catalog.length));
+      await switchTo('offline');
+      await wait(count(2));
+      const search = page + ' input[type=search]', category = page + ' select[aria-label=插件分类]';
+      await input(category, packages[0].category);
+      await wait(first(category) + '.value === ' + JSON.stringify(packages[0].category));
+      await input(search, 'excel');
+      await wait(count(1) + ' && ' + field(row('excel')));
+      await press(row('excel') + ' input[type=checkbox]');
+      await wait(field('[data-offline=batch]') + '?.matches(":enabled")');
+      await input(search, '');
+      await wait(count(2));
+      await wait(field('[data-offline=batch]') + '?.disabled');
+      await input(category, '');
+      await delay(350);
+      await assertFit(width);
+      await fs.writeFile(path.join(output, 'offline-' + width + '.png'), (await win.webContents.capturePage()).resize({ width }).toPNG());
+      for (const plugin of packages) {
+        const button = field(action(plugin.id, 'install'));
+        assert.ok(await web(`(() => {
+          const b = ${button};
+          b.focus(); b.scrollIntoView({ block:'nearest', behavior:'instant' });
+          const r = b.getBoundingClientRect(), list = b.closest('.official-plugin-list').getBoundingClientRect();
+          return document.activeElement === b && r.top >= list.top - 1 && r.bottom <= list.bottom + 1 && r.right <= list.right + 1;
+        })()`), '键盘焦点未落在可见的安装操作 ' + plugin.id);
+      }
+
+      // Revisit via the regular entry. Neither the folder nor the chosen source needs reselecting.
+      await press('[aria-label="返回上一页"]');
+      await wait('!' + first(page));
+      if (width < 760) await click('.breadcrumb .icon-button');
+      await click('.sidebar-workspace [title="官方插件"]');
+      await wait(field(source('offline')) + '?.getAttribute("aria-pressed") === "true" && ' + count(2));
+      await wait(field('.offline-source') + '?.textContent.includes(' + JSON.stringify(saved) + ')');
+
+      // Replace a package after the scan. The stale card must fail without falling back online.
+      const excelPath = path.join(folder, packages[0].filename);
+      await fs.writeFile(excelPath, 'partial');
+      await press(action('excel', 'install'));
+      await wait(field(row('excel') + ' [role=alert]'));
+      assert.equal(await web('window.devkitPlugins.request("list").then(rows=>rows.find(p=>p.id==="excel").status)'), 'available');
+      await fs.copyFile(fixture(packages[0]), excelPath);
+      await press('[data-offline=scan]');
+      await wait(count(2) + ' && !' + field(row('excel') + ' [role=alert]'));
+      await press(action('excel', 'install'));
+      await press(action('excel', 'disable'));
+      await press(action('excel', 'enable'));
+      await wait(field(action('excel', 'disable')));
+      await uninstall('excel');
+      await press('[data-offline=all]');
+      await wait(all(page + ' [data-plugin-id] input[type=checkbox]:checked') + '.length === 2');
+      await press('[data-offline=batch]');
+      for (const p of packages) await wait(field(action(p.id, 'disable')));
+
+      // Simulate unplugging the removable drive. Restore its path before retrying.
+      await wait(field('[data-offline=scan]') + '?.matches(":enabled")');
+      const removed = path.join(temporary, 'removed-' + width);
+      await fs.rename(folder, removed);
+      await press('[data-offline=scan]');
+      await wait(field('[role=alert] button'));
+      await fs.rename(removed, folder);
+      await press('[role=alert] button');
+      await wait(count(2) + ' && !' + field('[role=alert]'));
+
+      // Two valid packages and 510 damaged ones fill the scan limit.
+      for (let start = 0; start < 510; start += 30) {
+        await Promise.all(Array.from({ length: 30 }, (_, i) =>
+          fs.writeFile(path.join(folder, 'broken-' + String(start + i).padStart(3, '0') + '.devkit-plugin'), 'bad')));
+      }
+      await press('[data-offline=scan]');
+      await wait(field('.offline-problems summary') + '?.textContent.includes("510")');
+      await press('.offline-problems summary');
+      await wait(field('.offline-problems[open]'));
+      assert.equal(await web(all(page + ' .offline-problems li') + '.length'), 510);
+      for (const index of [0, 509]) {
+        assert.ok(await web(`(() => {
+          const item = ${all(page + ' .offline-problems li')}[${index}];
+          item.scrollIntoView({ block:'nearest', behavior:'instant' });
+          const r = item.getBoundingClientRect(), box = item.parentElement.getBoundingClientRect();
+          return r.top >= box.top - 1 && r.bottom <= box.bottom + 1 && r.right <= box.right + 1;
+        })()`), '问题包首末项应能在明细中查看 ' + index);
+      }
+      await assertFit(width);
+      assert.ok(await web(count(2)));
+      await press('[data-offline=clear]');
+      await wait('!' + field('[data-offline=scan]') + ' && ' + count(0));
+      assert.equal(await web('window.devkitPlugins.request("offline-folder")'), '');
+      await switchTo('catalog');
+      for (const p of packages) {
+        assert.deepEqual(await fs.readFile(path.join(folder, p.filename)), await fs.readFile(fixture(p)));
+        await wait(field(action(p.id, 'disable')));
+        await uninstall(p.id);
+      }
+      await press('[aria-label="返回上一页"]');
+      await wait(first('.smart-open textarea') + '?.value === "离线安装插件"');
+    }
+  } finally {
+    dialog.showOpenDialog = originalPicker;
+    win.webContents.setBackgroundThrottling(throttle);
+    win.setMinimumSize(...minimum);
+    win.setSize(...size);
+    await fs.rm(temporary, { recursive: true, force: true, maxRetries: 3 });
+  }
+  console.log('通过离线插件文件夹的宽窄屏选择、筛选、安装、批量、重试与忘记文件夹检查。');
+};

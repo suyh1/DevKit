@@ -11,7 +11,7 @@ export async function verifyReleaseSearch(root, dist) {
   const allowed = await browserAssets(dist, 'portal.html');
   const files = await readdir(dist, { recursive: true });
   for (const name of [...allowed, ...files]) {
-    if (/(?:^|\/)(task-search(?:\/|$)|ort-wasm-|action-vectors\.json$)|\.onnx$|\.devkit-plugin$/.test(name.replaceAll('\\', '/')))
+    if (/(?:^|\/)(task-search(?:\/|$)|ort-wasm-|action-vectors\.json$)|\.onnx$|(?:^|\/)\.offline-source\.json$|\.devkit-plugin$/.test(name.replaceAll('\\', '/')))
       throw new Error('Optional search or plugin payload found in core: ' + name);
   }
   const catalog = validateCatalog(JSON.parse(await readFile(path.join(root, 'official-plugins.json'), 'utf8')));
@@ -66,7 +66,7 @@ export async function verifyRuntime(root, archive, version) {
   const packaged = JSON.parse(extractFile(archive, 'package.json').toString('utf8'));
   if (packaged.version !== version) throw new Error(`Stale runtime version: ${archive}`);
   const optionalPayload = listPackage(archive).map(name => name.replaceAll('\\', '/')).find(name =>
-    /^\/ssh-node(?:\/|$)|^\/server\/todo-lists\.mjs$|\/mermaid\.min[-.]|\.devkit-plugin$/.test(name));
+    /^\/ssh-node(?:\/|$)|^\/server\/todo-lists\.mjs$|\/mermaid\.min[-.]|(?:^|\/)\.offline-source\.json$|\.devkit-plugin$/.test(name));
   if (optionalPayload) throw new Error('Optional plugin payload found in desktop package: ' + optionalPayload);
   return buildFingerprint(root, archive);
 }

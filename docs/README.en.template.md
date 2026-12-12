@@ -64,7 +64,11 @@ The Containers workspace can restore the previous Compose file. Scheduled jobs s
 
 Open **官方插件** (Official plugins) in the desktop sidebar or run `devkit plugin` in a terminal. Both manage the desktop plugins for the current user. Filter by category, name, purpose or installation status. Installed or enabled plugins become available in the running workbench.
 
-The table comes from this version’s signed catalog. Check for updates to discover compatible official plugins. Select the remote runtime for the SSH target. Other packages work on all supported platforms. See the [plugin roadmap (Chinese)](docs/plugin-roadmap.md).
+**Online installation** reads the official online catalog when opened and shows its compatible plugins. If the request fails, a retry prompt identifies any previously verified online catalog still on display.
+
+**Offline installation** uses the same cards, filters, search and management controls. Only packages from the selected folder appear. Download the desired `.devkit-plugin` files from the [official release](https://github.com/suyh1/DevKit-Plugins/releases/tag/official-plugins). Include the matching [official-plugins.json](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/official-plugins.json) to recognize newer versions offline. Choose **Official plugins → Offline installation → Select folder**. Install individually or select several and choose **Install selected**. Rescan after adding files. DevKit checks up to 512 packages directly in the folder and shows the highest verified compatible version per plugin. Selecting a folder never installs anything automatically. Offline installation never downloads packages. Forgetting the folder leaves downloads and installed plugins intact. **Offline import** still accepts a single file.
+
+The table comes from this version’s signed catalog. Select the remote runtime for the SSH target. Other packages work on all supported platforms. See the [plugin roadmap (Chinese)](docs/plugin-roadmap.md).
 
 Seven desktop plugins provide 11 tools for Excel, Parquet, offline SQLite, SVG optimization, images, fonts and geography. Pick a file or enter text in the original tool and follow its installation prompt. The plugin page highlights the required package and returns you to your task after installation or activation, keeping the input and options. Open the page from the sidebar to manage several packages in a row. See the [official plugin guide](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/plugins.md) for use cases, inputs, outputs and commands.
 
@@ -80,6 +84,9 @@ Windows and Debian installers register the command during installation. On macOS
 | Check for compatible updates | `devkit plugin check` or `devkit plugin check --json` |
 | Update one or all installed plugins | `devkit plugin update mermaid` or `devkit plugin update` |
 | Install online and enable | `devkit plugin install mermaid` |
+| Set, show or forget the offline folder | `devkit plugin folder "./plugins"`, `devkit plugin folder`, `devkit plugin folder --clear` |
+| Scan the offline library | `devkit plugin offline` or add `--json` for scripts |
+| Install or update only from that folder | `devkit plugin install excel --offline` |
 | Import and enable an offline package | `devkit plugin import "./mermaid-1.0.0.devkit-plugin"` with the actual downloaded filename |
 | Disable or enable an installed plugin | `devkit plugin disable mermaid`, `devkit plugin enable mermaid` |
 | Remove a plugin and keep its work data | `devkit plugin uninstall mermaid` |

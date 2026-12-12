@@ -74,6 +74,17 @@ macOS 首次从安装位置启动后，在“官方插件 → 从命令行管理
 
 例如，在桌面主机运行 `devkit plugin install project-todos`，或在独立服务主机运行 `node server/start.mjs --plugins install project-todos`。命令成功后，在 **局域网共享** 开放待办清单，并根据需要授予编辑权限。访客在已打开的共享页面中即可访问获准的清单。
 
+### 从离线文件夹安装
+
+桌面侧栏的 **官方插件** 页面可以在在线安装与离线安装间切换。在线库只列出官方在线目录中的兼容插件。离线库只列出所选文件夹当前层通过校验的包，在两种来源中都可以按分类、名称和状态查找、安装、更新、启停或卸载。切换来源不会卸载任何插件。桌面端记住选定的来源和文件夹，命令行使用 `--offline` 明确指定从该文件夹安装。
+
+1. 在有网络的设备上下载 [官方插件包及配套签名清单](https://github.com/suyh1/DevKit-Plugins/releases/tag/official-plugins)，把所需文件放在同一文件夹，复制到主机。内置或已缓存签名清单收录的包也可以单独使用。
+2. 打开 **离线安装 → 选择文件夹**，或执行 `devkit plugin folder "./plugins"`。扫描只读当前层，最多 512 个包。同一插件仅显示最高可用版，未通过校验的文件可展开查看原因。用 `devkit plugin offline --json` 可读取清单、文件名和问题。
+3. 在对应卡片点击“离线安装”，或勾选多个后“安装所选”。全选仅包括当前筛选结果中可安装或更新的项目，修改筛选会清空勾选。独立服务可依次执行 `node server/start.mjs --plugins folder "./plugins"`、`node server/start.mjs --plugins offline` 和 `node server/start.mjs --plugins install project-todos --offline`。文件夹路径按命令运行时的工作目录解析。桌面与独立服务各自保存设置，访客无法读取主机目录。
+4. 安装前会再次校验文件，失败时保留已有版本。缺包、文件变化或移动盘断开时，请补齐文件或恢复连接后点“重新扫描”。忘记文件夹或执行 `devkit plugin folder --clear` 只清除来源设置，已安装的插件可继续使用。
+
+### 单包导入与更新
+
 无外网的主机可以先运行 `devkit plugin list --json` 或 `node server/start.mjs --plugins list --json`，按清单中的 `filename` 从[官方插件发布页](https://github.com/suyh1/DevKit-Plugins/releases/tag/official-plugins)下载对应文件，带到主机后执行 `import`。例如在下载目录运行 `devkit plugin import "./mermaid-1.0.0.devkit-plugin"`，将引号内的文件名替换为实际名称。
 
 插件版本从 `1.0.0` 开始，与 DevKit、Node.js 和 Mermaid 库的版本分开管理。通用包按“名称-插件版本号”命名，远程托管包按“名称-目标平台-插件版本号”命名，例如 `ssh-node-win32-x64-1.0.0.devkit-plugin`。同一个 `official-plugins` 预发布页保留历次版本。主程序自带已签名的离线清单，匹配该清单的包可直接导入。离线升级请同时下载发布页上的 `official-plugins.json`，放到新插件包旁边再导入。DevKit 会校验清单签名、宿主接口版本、文件大小和 SHA-256。

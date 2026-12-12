@@ -639,14 +639,30 @@ app.whenReady().then(async () => {
     if (!trustedDesktop(event)) return { error: '请在 DevKit 桌面端管理官方插件。' };
     try {
       if (action === 'list') return { data: plugins.list() };
+      if (action === 'offline-folder') return { data: await plugins.offlineFolder() };
+      if (action === 'offline-choose') {
+        const pick = await dialog.showOpenDialog(window, {
+          title: '选择离线插件文件夹', properties: ['openDirectory'],
+        });
+        return { data: pick.canceled || !pick.filePaths.length ? null : await plugins.setOfflineFolder(pick.filePaths[0]) };
+      }
+      if (action === 'offline-clear') return { data: await plugins.clearOfflineFolder() };
+      if (action === 'offline-scan') return { data: await plugins.scanOffline() };
+      if (action === 'offline-install') {
+        if (!id || ![id.id, id.sha256, id.filename].every(value => typeof value === 'string' && value.length))
+          throw new Error('请重新扫描后选择离线插件包。');
+        return { data: await plugins.installOffline(id.id, id.sha256, id.filename) };
+      }
       if (action === 'check') return { data: await plugins.check() };
-      if (action === 'update') return { data: await plugins.install(id, true) };
-      if (action === 'install') await plugins.check();
+      if (action === 'install' || action === 'update') {
+        await plugins.check();
+        return { data: await plugins.install(id, action === 'update', true) };
+      }
       if (action === 'import') {
         const pick = await dialog.showOpenDialog(window, { title: '导入官方插件', properties: ['openFile'], filters: [{ name: 'DevKit 官方插件', extensions: ['devkit-plugin'] }] });
         return { data: pick.canceled ? null : await plugins.importFile(pick.filePaths[0]) };
       }
-      return { data: action === 'install' ? await plugins.install(id) : await plugins.change(id, action) };
+      return { data: await plugins.change(id, action) };
     } catch (error) { return { error: error.message }; }
   });
   let directSave;

@@ -6,7 +6,9 @@ import { timestampDate } from './time-conversion';
 import { ipv4 } from './extended';
 import { sessionSeed } from './lan-protocols';
 import { parseWorkspaceLink } from './workspace-link-format';
-import { findTaskAction } from './task-discovery';
+import { findTaskAction, normalizeActionQuery } from './task-discovery';
+import { requestedText } from './task-language';
+import type { PluginView } from './official-plugins';
 import { findCatalogCorrection } from './discovery';
 import { parseHttpConfig, type HttpDraft } from './http-model';
 import { byAnalysis } from './analysis/catalog';
@@ -17,6 +19,27 @@ export type Suggestion = { taskAction?: true } & (
   | { kind: 'tool'; id: ToolId; name: string; reason: string; input?: string; options?: Options }
   | { kind: 'workspace'; id: WorkspaceModuleId; name: string; reason: string; service?: ServiceDraft; hostDraft?: Partial<import('./lan-api').HostDraft>; resourceId?: string; archivePath?: string; gitMode?: import('./git-api').GitMode;gitSeed?:import('./git-api').GitSeed; httpDraft?: HttpDraft; workspaceInput?: string; options?: never });
 export const DETECTION_LIMIT = 200_000;
+
+// Desktop actions stay outside the tool and shared-workspace registries.
+export type PluginSuggestion = { kind: 'plugin'; id: 'official-plugins'; view: PluginView; name: string; reason: string };
+export const offlinePlugins: PluginSuggestion = {
+  kind: 'plugin', id: 'official-plugins', view: 'offline', name: '离线安装插件', reason: '选择插件包所在的文件夹，核对后安装',
+};
+
+export function pluginSuggestion(input: string): PluginSuggestion | undefined {
+  if (input.length > 2048 || /[\r\n]/.test(input)) return;
+  const text = input.trim().replace(/^"(.+)"$/, '$1');
+  if (/\.devkit-plugin$/i.test(text)) {
+    if (/^(?:我?不|别|无需|do not\b|don't\b|git |npm |curl )/i.test(text)) return;
+    if (/^(?:[a-z]:[\\/])?[^:=<>|"*?]+\.devkit-plugin$/i.test(text)) return offlinePlugins;
+    return;
+  }
+  if (text.length > 160) return;
+  const query = requestedText(normalizeActionQuery(text)).replace(/\s+/g, '').replace(/^(?:我想要?|我要|请帮我|请|怎么|如何)/, '');
+  if (/^(?:离线安装(?:官方)?插件|(?:官方)?插件离线安装|从(?:本地)?文件夹安装插件|(?:设置|选择|指定|更换)?(?:离线)?插件(?:文件夹|目录))$/.test(query)) return offlinePlugins;
+  if (/^(?:打开|管理|查看)?(?:devkit)?(?:官方插件(?:管理)?|插件管理)$/.test(query))
+    return { kind: 'plugin', id: 'official-plugins', view: 'catalog', name: '官方插件', reason: '查找、安装和管理插件' };
+}
 
 export function matchingFileTools(name: string) {
   return detectTools(name).filter(match => match.kind === 'tool' && match.input === undefined && byAnalysis.get(match.id)?.ext === 'file');

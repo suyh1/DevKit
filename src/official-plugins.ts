@@ -1,13 +1,20 @@
 import { useSyncExternalStore } from 'react';
 
 export type PluginStatus = 'available' | 'enabled' | 'disabled' | 'incompatible';
-export type OfficialPlugin = { id: string; category?: string; categoryName?: string; icon?: string; capability?: string; tools?: string[]; platforms?: string[]; name: string; description: string; version: string; size: number; filename: string; status: PluginStatus; installedVersion?: string; installedSha256?: string; updateAvailable?: boolean };
+export type OfficialPlugin = { online?: boolean; sha256?: string; id: string; category?: string; categoryName?: string; icon?: string; capability?: string; tools?: string[]; platforms?: string[]; name: string; description: string; version: string; size: number; filename: string; status: PluginStatus; installedVersion?: string; installedSha256?: string; updateAvailable?: boolean };
+export type PluginView = 'catalog' | 'offline';
+export type OfflinePackage = { filename: string; plugin?: OfficialPlugin & {sha256: string}; problem?: string };
+export type OfflineScan = { folder: string; packages: OfflinePackage[]; warning?: string };
 export type DesktopCommandStatus = { installed: boolean; message: string; path?: string };
 type Action = 'update' | 'install' | 'import' | 'enable' | 'disable' | 'uninstall';
 declare global {
   interface Window {
     devkitPlugins?: {
       request(action: 'list' | 'check'): Promise<OfficialPlugin[]>;
+      request(action: 'offline-folder' | 'offline-clear'): Promise<string>;
+      request(action: 'offline-choose'): Promise<string | null>;
+      request(action: 'offline-scan'): Promise<OfflineScan>;
+      request(action: 'offline-install', item: {id:string; sha256:string; filename:string}): Promise<string>;
       request(action: Action, id?: string): Promise<string | null>;
       onChange(listener: () => void): () => void;
       commandStatus?(retry?: boolean): Promise<DesktopCommandStatus>;
@@ -56,4 +63,13 @@ function subscribe(notify: () => void) {
 }
 export function useOfficialPlugins() { return useSyncExternalStore(subscribe, () => snapshot, () => snapshot); }
 export const pluginAssetUrl = (id: string, file: string) => new URL('/official-plugins/assets/' + encodeURIComponent(id) + '/' + encodeURIComponent(file) + '?v=' + encodeURIComponent(snapshot.revisions[id] || ''), document.baseURI).href;
-export function openPluginManager(id?: string) { window.dispatchEvent(new CustomEvent('devkit:open-plugins', { detail: id })); }
+export function rememberPluginView(view: PluginView) {
+  try { localStorage.setItem('devkit:plugin-view', view); } catch { /* The folder is saved separately by the host. */ }
+}
+export function openPluginManager(id?: string, view?: PluginView) {
+  if (!view) {
+    try { view = localStorage.getItem('devkit:plugin-view') === 'offline' ? 'offline' : 'catalog'; }
+    catch { view = 'catalog'; }
+  }
+  window.dispatchEvent(new CustomEvent('devkit:open-plugins', { detail: { id, view } }));
+}

@@ -178,12 +178,14 @@ jobs:
             xvfb-run -a node scripts/evaluate-task-search.mjs
             xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/smoke-desktop.mjs --search-only
             xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/smoke-desktop.mjs --tool-plugins-only
+            xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/smoke-desktop.mjs --offline-plugins-only
             xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/smoke-desktop.mjs --workspace-pages-only
             xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/smoke-desktop.mjs --config-restart-only
           else
             node scripts/evaluate-task-search.mjs
             node scripts/smoke-desktop.mjs --search-only
             node scripts/smoke-desktop.mjs --tool-plugins-only
+            node scripts/smoke-desktop.mjs --offline-plugins-only
             node scripts/smoke-desktop.mjs --workspace-pages-only
             node scripts/smoke-desktop.mjs --config-restart-only
           fi

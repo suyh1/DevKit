@@ -460,7 +460,11 @@ DEVKIT_PROJECT_PASSWORD='替换为独立访问口令' DEVKIT_SHARE_PROJECTS=true
 
 在桌面端侧栏打开 **官方插件**，或从终端运行 `devkit plugin`。两种入口管理当前用户的同一组插件。可按分类、名称、用途或安装状态查找，安装或启用后在当前工作台生效。
 
-下表来自本版本的签名目录。检查更新可发现兼容的官方插件。远程托管按目标机选择，其余通用包适用于全部支持的平台。拆分计划见[官方插件路线图](docs/plugin-roadmap.md)。
+**在线安装** 打开时读取官方在线库，只展示该库中与当前 DevKit 兼容的插件。连接失败时会提示重试，如果有上次验证过的在线目录，会标明正在显示缓存。
+
+**离线安装** 使用同一套卡片、分类、搜索与管理操作，列表只来自指定文件夹。先从[官方插件发布页](https://github.com/suyh1/DevKit-Plugins/releases/tag/official-plugins)下载所需的 `.devkit-plugin` 文件。建议将同一发布页的 [official-plugins.json](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/official-plugins.json) 一并放入文件夹，方便离线识别新版插件。打开 **官方插件 → 离线安装 → 选择文件夹**，逐个安装或勾选后点击“安装所选”。添加文件后可“重新扫描”。DevKit 只扫描当前层的前 512 个包，同一插件展示校验通过的最高可用版本。设置文件夹不会自动安装，离线操作不会联网下载。忘记文件夹会保留原文件和已安装的插件。只需导入一个包时仍可使用 **离线导入**。
+
+下表来自本版本的签名目录。远程托管按目标机选择，其余通用包适用于全部支持的平台。拆分计划见[官方插件路线图](docs/plugin-roadmap.md)。
 
 Excel、Parquet、SQLite 离线查看、SVG 优化、图片处理、字体检查和地理与坐标由 7 个桌面插件提供，共用原有的 11 个工具入口。可先选择文件或输入内容，再按提示安装。插件页自动定位到对应插件，安装或启用成功后返回原任务，保留输入和选项。直接从侧栏管理时会留在插件页。各插件的适用场景、输入、结果和命令见[官方插件功能指南](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/plugins.zh-CN.md)。
 
@@ -490,6 +494,9 @@ Windows 安装程序会注册命令，Linux 在安装 deb 时注册。macOS 请�
 | 检查兼容更新 | `devkit plugin check`，脚本可用 `--json` |
 | 更新单个或全部已安装插件 | `devkit plugin update mermaid` 或 `devkit plugin update` |
 | 在线安装并启用 | `devkit plugin install mermaid` |
+| 设置、查看或忘记离线文件夹 | `devkit plugin folder "./plugins"`、`devkit plugin folder`、`devkit plugin folder --clear` |
+| 扫描离线库 | `devkit plugin offline`，脚本可用 `--json` |
+| 仅从离线库安装或更新 | `devkit plugin install excel --offline` |
 | 导入离线包并启用 | `devkit plugin import "./mermaid-1.0.0.devkit-plugin"`，请替换为实际下载的文件名 |
 | 停用或重新启用 | `devkit plugin disable mermaid`、`devkit plugin enable mermaid` |
 | 移除插件并保留工作数据 | `devkit plugin uninstall mermaid` |

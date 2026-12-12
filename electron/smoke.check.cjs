@@ -18,6 +18,18 @@ if (process.env.DEVKIT_TEST_COLLAB_ONLY === '1') {
     id:'resume-connection', a:'192.0.2.1', phase:'active', mode:'direct', message:'上次的网段接入', pending:[], devices:{},
   }));
 }
+// Serve the real signed catalog locally so a regression run does not depend on GitHub.
+const originalFetch = globalThis.fetch;
+let catalogRequests = 0;
+globalThis.fetch = async (url, options) => {
+  if (String(url) === 'https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/official-plugins.json') {
+    catalogRequests++;
+    return new Response(await fs.readFile(path.join(staging, 'official-plugins.json')));
+  }
+  if (process.env.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY && String(url).endsWith('.devkit-plugin'))
+    throw new Error('离线安装不应联网下载插件');
+  return originalFetch(url, options);
+};
 let tested = false;
 dialog.showSaveDialog = async () => ({ canceled: false, filePath: path.join(output, 'saved.txt') });
 const focusedRun = Object.entries(process.env).some(([key, value]) =>
@@ -45,6 +57,11 @@ app.on('browser-window-created', (_event, window) => {
         throw new Error(`UI condition not met: ${expression}`);
       };
       await waitFor('[...document.querySelectorAll("button")].some(button => button.getAttribute("aria-label") === "新建JSON 格式化任务")');
+      if (process.env.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY) {
+        await require('./offline-plugins-smoke.cjs')(window, output);
+        assert.equal(catalogRequests, 4, 'Only the four explicit switches to the online catalog should fetch it');
+        clearTimeout(timeout); app.exit(0); return;
+      }
       if (!focusedRun || ['GEOGRAPHY','ANALYSIS','FEATURES','BASIC_TOOLS','TOOL_PLUGINS'].some(scope => process.env['DEVKIT_TEST_' + scope + '_ONLY'] === '1')) {
         const catalog = JSON.parse(await fs.readFile(path.join(staging, 'official-plugins.json'), 'utf8'));
         const tools = catalog.plugins.filter(p => p.kind === 'tool');

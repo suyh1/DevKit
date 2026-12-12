@@ -17,7 +17,7 @@ test('a separate desktop CLI and live workbench share the user profile and verif
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
   const bin = path.join(root, 'server');
   await mkdir(bin);
-  for (const name of ['desktop-plugin-cli', 'plugin-commands', 'official-plugins', 'atomic-file', 'project-lock'])
+  for (const name of ['desktop-plugin-cli', 'plugin-commands', 'official-plugins', 'offline-plugins', 'atomic-file', 'project-lock'])
     await cp(new URL('./' + name + '.mjs', import.meta.url), path.join(bin, name + '.mjs'));
   const module = await readFile(new URL('./plugin-catalog.mjs', import.meta.url), 'utf8');
   await writeFile(path.join(bin, 'plugin-catalog.mjs'), module.replace(/-----BEGIN PUBLIC KEY-----[^]+?-----END PUBLIC KEY-----/, publicKey.trim()));
@@ -55,6 +55,23 @@ test('a separate desktop CLI and live workbench share the user profile and verif
   assert.equal(host.has('mermaid'), true);
   await run('uninstall', 'mermaid');
   assert.equal(host.list()[0].status, 'available');
+  assert.deepEqual(JSON.parse((await run('offline', '--json')).stdout).packages, []);
+  await assert.rejects(run('install', 'mermaid', '--offline'), /设置离线插件文件夹/);
+  await run('folder', '.');
+  assert.equal(await host.offlineFolder(), root);
+  assert.match((await run('folder')).stdout, /离线插件文件夹/);
+  assert.match((await run('offline')).stdout, /mermaid.*未安装.*本地 插件/);
+  assert.equal(JSON.parse((await run('offline', '--json')).stdout).packages[0].plugin.id, 'mermaid');
+  await assert.rejects(run('install', 'other', '--offline'), /没有找到/);
+  assert.match((await run('install', 'mermaid', '--offline')).stdout, /1.0.0 已启用/);
+  assert.equal(host.has('mermaid'), true);
+  await run('disable', 'mermaid');
+  assert.match((await run('install', 'mermaid', '--offline')).stdout, /已停用/);
+  assert.equal(host.has('mermaid'), false);
+  await run('folder', '--clear');
+  assert.equal(await host.offlineFolder(), '');
+  assert.equal(host.list()[0].status, 'disabled');
+  await run('uninstall', 'mermaid');
   await run('install', offline);
   assert.equal(host.has('mermaid'), true);
 });

@@ -196,6 +196,7 @@ export async function cleanArtifacts({ directory = root, includeWork = false, de
   }
 
   if (includeWork) {
+    // Only the test runner owns this directory. Never follow the configured offline library.
     const fixtures = entries.find(item => item.isDirectory() && item.name === 'test-plugins');
     if (fixtures) {
       const folder = path.join(base, fixtures.name);

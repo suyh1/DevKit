@@ -1,7 +1,7 @@
 import { signedCatalog, publicKey } from '../scripts/plugin-fixture.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -152,6 +152,21 @@ test('new signed search providers use the existing API online and offline, inclu
   const offline = createOfficialPluginStore({ ...options, directory: path.join(root, 'offline') });
   await writeFile(path.join(root, filename), bytes);
   await writeFile(path.join(root, 'official-plugins.json'), catalog);
+  const fromFolder = createOfficialPluginStore({ ...options, directory: path.join(root, 'folder-installed') });
+  await fromFolder.setOfflineFolder(root);
+  const local = await fromFolder.scanOffline();
+  assert.equal(local.packages[0].plugin.id, id);
+  assert.equal(fromFolder.list().length, 1);
+  await fromFolder.installOffline(id, item.sha256, filename);
+  assert.equal(fromFolder.searchProvider().id, id);
+  // The online source follows only the latest verified remote listing.
+  const onlyRemote = createOfficialPluginStore({ ...options, directory: fromFolder.directory, fetchPackage: async () => new Response(signedCatalog(other)) });
+  assert.deepEqual((await onlyRemote.check()).filter(p => p.online).map(p => p.id), ['mermaid']);
+  assert.deepEqual((await onlyRemote.scanOffline()).packages.map(p => p.plugin.id), [id]);
+  assert.equal(onlyRemote.has(id), true);
+  await assert.rejects(runPluginCommand(onlyRemote, ['install', id]), /在线库/);
+  assert.deepEqual((await fromFolder.check()).filter(p => p.online).map(p => p.id).sort(), [id, 'mermaid']);
+  assert.equal((await onlyRemote.check()).find(p => p.id === id).online, false);
   await offline.importFile(path.join(root, filename));
   assert.equal(offline.searchProvider().id, id);
   await offline.change(id, 'disable');
@@ -191,4 +206,132 @@ test('tool plugins bind only their own tools and expose the worker only while en
     await store.change(item.id,'uninstall');
     assert.throws(() => store.publicFile(item.id, 'tool.js'));
   }
+});
+
+async function offlineFixture(t) {
+  const root = await mkdtemp(path.join(tmpdir(), 'devkit-offline-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const folder = path.join(root, '插件 包'), catalogFile = path.join(root, 'base.json'), directory = path.join(root, 'installed');
+  await mkdir(folder);
+  async function pack(version, script = version) {
+    const zip = new JSZip(), id = 'mermaid';
+    zip.file('plugin.json', JSON.stringify({ id, version }));
+    zip.file('mermaid.min.js', script);
+    const bytes = await zip.generateAsync({ type:'nodebuffer' });
+    const item = { id, version, name:'绘图', filename:id + '-' + version + '.devkit-plugin', size:bytes.length,
+      sha256:createHash('sha256').update(bytes).digest('hex') };
+    return { item, bytes, archive:path.join(folder, item.filename) };
+  }
+  const first = await pack('1.0.0');
+  await writeFile(catalogFile, signedCatalog(first.item));
+  let requests = 0;
+  const create = () => createOfficialPluginStore({ directory, catalogFile, publicKey,
+    fetchPackage: async () => { requests++; throw new Error('offline'); } });
+  t.after(() => assert.equal(requests, 0));
+  return { folder, directory, proof:path.join(folder,'official-plugins.json'), pack, first, create, store:create() };
+}
+
+test('offline folder selection is persistent, nonrecursive and read-only, even when it disappears', async t => {
+  const { folder, first, create, store } = await offlineFixture(t);
+  assert.deepEqual(await store.scanOffline(), { folder:'', packages:[] });
+  await assert.rejects(store.setOfflineFolder('relative'), /完整路径/);
+  await store.setOfflineFolder(folder);
+  const reopened = create();
+  assert.equal(await reopened.offlineFolder(), await realpath(folder));
+  const nested = path.join(folder, 'nested.devkit-plugin');
+  await mkdir(nested);
+  await writeFile(path.join(nested, first.item.filename), first.bytes);
+  await writeFile(path.join(folder, 'plugin.txt'), first.bytes);
+  if (process.platform !== 'win32')
+    await symlink(path.join(folder, 'plugin.txt'), path.join(folder, 'link.devkit-plugin'));
+  assert.deepEqual((await reopened.scanOffline()).packages, []);
+  await writeFile(first.archive, first.bytes);
+  await assert.rejects(store.setOfflineFolder(first.archive), /重新选择/);
+  assert.equal((await reopened.scanOffline()).packages.length, 1);
+  assert.equal(store.has('mermaid'), false);
+  await reopened.clearOfflineFolder();
+  await assert.rejects(store.installOffline('mermaid', first.item.sha256, first.item.filename), /先选择/);
+  assert.deepEqual(await readFile(first.archive), first.bytes);
+  await store.setOfflineFolder(folder);
+  await rm(folder, { recursive:true });
+  await assert.rejects(reopened.scanOffline(), /重新选择文件夹/);
+  await mkdir(folder);
+  assert.deepEqual((await reopened.scanOffline()).packages, []);
+});
+
+test('offline installation checks changed bytes, path, plugin ID and signed catalogs again after scanning', async t => {
+  const { store, folder, first, proof, pack } = await offlineFixture(t);
+  await store.setOfflineFolder(folder);
+  await writeFile(first.archive, first.bytes);
+  await writeFile(path.join(folder, '损坏.devkit-plugin'), Buffer.alloc(first.bytes.length));
+  await writeFile(proof, signedCatalog(first.item).replace('绘图','替换'));
+  const result = await store.scanOffline();
+  assert.match(result.warning, /official-plugins.json/);
+  assert.equal(result.packages.length, 2);
+  assert.match(result.packages.find(p => p.filename === '损坏.devkit-plugin').problem, /校验失败/);
+  const { id, sha256, filename } = result.packages[0].plugin;
+  await assert.rejects(store.installOffline('excel', sha256, filename), /重新扫描/);
+  await assert.rejects(store.installOffline(id, sha256, '../' + filename), /文件名/);
+  await assert.rejects(store.installOffline(id, sha256, first.archive), /文件名/);
+  await writeFile(first.archive, Buffer.alloc(first.bytes.length));
+  await assert.rejects(store.installOffline(id, sha256, filename), /校验失败/);
+  const conflict = await pack('1.0.0', 'conflicting content');
+  await writeFile(first.archive, conflict.bytes);
+  await writeFile(proof, signedCatalog(conflict.item));
+  await assert.rejects(store.installOffline(id, conflict.item.sha256, filename), /冲突/);
+  const next = await pack('2.0.0');
+  await writeFile(next.archive, next.bytes);
+  await writeFile(proof, signedCatalog({ ...next.item, apiVersion:33 }));
+  assert.match((await store.scanOffline()).packages.find(p => p.filename === next.item.filename).problem, /不支持/);
+  await writeFile(proof, signedCatalog(next.item));
+  assert.equal((await store.scanOffline()).packages[0].plugin.version, '2.0.0');
+  await rm(proof);
+  await assert.rejects(store.installOffline(id, next.item.sha256, next.item.filename), /校验失败/);
+  assert.equal(store.has(id), false);
+});
+
+test('large directories report a scan limit and do not attempt to install unverified files', async t => {
+  const { store, folder } = await offlineFixture(t);
+  await store.setOfflineFolder(folder);
+  for (let i = 0; i < 513; i++) await writeFile(path.join(folder, i + '.devkit-plugin'), 'unverified');
+  const result = await store.scanOffline();
+  assert.equal(result.packages.length, 512);
+  assert.match(result.warning, /512/);
+  assert.ok(result.packages.every(p => p.problem && !p.plugin));
+  assert.equal(store.has('mermaid'), false);
+});
+
+test('offline updates choose the highest valid package, keep disabled state and do not downgrade', async t => {
+  const { store, folder, first, directory, proof, pack, create } = await offlineFixture(t);
+  await store.setOfflineFolder(folder);
+  const id = first.item.id;
+  await writeFile(first.archive, first.bytes);
+  await writeFile(path.join(folder, '另存为.devkit-plugin'), first.bytes);
+  const result = await store.scanOffline();
+  assert.equal(result.packages.length, 1);
+  assert.equal(result.packages[0].filename, first.item.filename);
+  await store.installOffline(id, first.item.sha256);
+  await store.change(id, 'disable');
+  await store.installOffline(id, first.item.sha256, first.item.filename);
+  assert.equal(store.list()[0].status, 'disabled');
+  const next = await pack('1.0.1'), newest = await pack('1.0.2');
+  await writeFile(next.archive, next.bytes);
+  await writeFile(path.join(directory,'catalog.json'), signedCatalog(next.item));
+  assert.equal((await store.scanOffline()).packages[0].plugin.version, '1.0.1');
+  await writeFile(newest.archive, newest.bytes);
+  await writeFile(proof, signedCatalog(newest.item));
+  const { packages } = await store.scanOffline();
+  assert.equal(packages.length, 1);
+  assert.equal(packages[0].plugin.updateAvailable, true);
+  assert.equal(packages[0].plugin.installedVersion, '1.0.0');
+  assert.equal(packages[0].plugin.version, '1.0.2');
+  await store.installOffline(id, newest.item.sha256, packages[0].filename);
+  assert.equal(store.list()[0].status, 'disabled');
+  assert.equal(store.list()[0].installedVersion, '1.0.2');
+  await assert.rejects(store.installOffline(id, first.item.sha256, first.item.filename), /覆盖/);
+  assert.match((await store.scanOffline()).packages.find(p => p.filename === first.item.filename).problem, /降级/);
+  await store.clearOfflineFolder();
+  await rm(folder, { recursive:true });
+  await store.change(id, 'enable');
+  assert.equal(await readFile(create().publicFile(id, 'mermaid.min.js'), 'utf8'), '1.0.2');
 });

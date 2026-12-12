@@ -39,6 +39,11 @@ environment.DEVKIT_TEST_MONITOR_ONLY = process.argv.includes('--monitor-only') ?
 environment.DEVKIT_TEST_LOGS_ONLY = process.argv.includes('--logs-only') ? '1' : '';
 delete environment.ELECTRON_RUN_AS_NODE;
 environment.DEVKIT_TEST_TOOL_PLUGINS_ONLY = process.argv.includes('--tool-plugins-only') ? '1' : '';
+environment.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY = process.argv.includes('--offline-plugins-only') ? '1' : '';
+if (environment.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY) {
+  const { testPackage } = await import('./test-plugins.mjs');
+  await Promise.all(['excel','geography'].map(id => testPackage(id)));
+}
 const full = !process.argv.some(arg => arg.endsWith('-only'));
 if (full || ['geography','analysis','features','basic-tools','tool-plugins'].some(scope=>process.argv.includes('--'+scope+'-only'))) {
   const { testPackage } = await import('./test-plugins.mjs');

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { detectTools, matchingFileTools } from './detection';
+import { detectTools, matchingFileTools, pluginSuggestion } from './detection';
 import { parseHttpConfig } from './http-model';
 import { findArchiveFolder } from './archive-path';
 import { tools, type ToolId } from './tools';
@@ -69,6 +69,20 @@ describe('总览匹配清单', () => {
 });
 
 describe('推荐顺序和打开方式', () => {
+  it('桌面端总览区分官方插件和离线安装，不从输入或文件名直接执行安装', () => {
+    for (const input of ['官方插件', '管理官方插件', '打开插件管理', 'DevKit 官方插件']) {
+      expect(pluginSuggestion(input), input).toMatchObject({ kind: 'plugin', view: 'catalog' });
+    }
+    for (const input of ['离线安装插件', '怎么离线安装官方插件？', '设置插件文件夹', '指定插件目录', '从文件夹安装插件',
+      '扩展包.devkit-plugin', '"D:\\插件 安装\\excel-1.0.0.devkit-plugin"', '/media/usb/mermaid-1.0.0.DEVKIT-PLUGIN']) {
+      expect(pluginSuggestion(input), input).toMatchObject({ kind: 'plugin', view: 'offline' });
+    }
+    for (const input of ['不要离线安装插件', '别打开插件管理', '不要安装 excel.devkit-plugin', 'plugins.zip', '官方插件.txt',
+      '插件文件夹/README.md', 'https://example.org/test.devkit-plugin', 'foo.devkit-plugin.bak', '设置新文件夹']) {
+      expect(pluginSuggestion(input), input).toBeUndefined();
+    }
+    expect(detectTools('plugins.zip').map(s => s.id)).toContain('zip-inventory');
+  });
   it('把多行待办传给清单导入预览', () => {
     const text = '  - [ ] 核对输入\n  - [x] 发布清单\n';
     expect(detectTools(text)).toContainEqual(expect.objectContaining({ kind: 'workspace', id: 'project-todos', workspaceInput: text }));

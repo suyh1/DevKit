@@ -32,7 +32,7 @@ test('release excludes optional search payloads even when unreferenced', async (
     await put('official-plugins.json', await readFile(catalogFile));
     await put('dist/.vite/manifest.json', JSON.stringify({ 'portal.html': { file: 'portal.html' } }));
     await verifyReleaseSearch(root, dist);
-    for (const name of ['assets/ort-wasm-test.wasm', 'assets/model.onnx', 'task-search/worker.js']) {
+    for (const name of ['assets/ort-wasm-test.wasm', 'assets/model.onnx', 'task-search/worker.js', 'private/.offline-source.json']) {
       await put('dist/' + name, 'stale');
       await assert.rejects(verifyReleaseSearch(root, dist), /payload/);
       await rm(path.join(dist, name));
@@ -131,6 +131,7 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     const excelPackage = await put('test-plugins/excel-1.0.0.devkit-plugin');
     const searchPackage = await put('test-plugins/task-search-1.0.0.devkit-plugin');
     const fixturePackage = await put('test-plugins/mermaid-1.0.0.devkit-plugin');
+    const userPackage = await put('my-offline-library/excel-1.0.0.devkit-plugin');
     const userFile = await put('test-plugins/my-test.devkit-plugin');
     const oldPlugin = await put('release-1.7.0/ssh-node-linux-arm64-1.0.0.devkit-plugin');
     await put('release-1.10.0/DevKit_1.10.0_x64-setup.exe.build.json', 'current receipt');
@@ -157,7 +158,7 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     for (const filename of [previous, oldMac, old, oldBackup, duplicate, work, testData, superseded, oldPlugin, fixturePackage, searchPackage, excelPackage]) {
       await assert.rejects(readFile(filename), { code: 'ENOENT' });
     }
-    for (const filename of [recent, recentMac, prerelease, unrelated, unknownReleaseFile, portableData, unrecognizedVersion, currentPlugin, changedPlugin, userFile]) await readFile(filename);
+    for (const filename of [recent, recentMac, prerelease, unrelated, unknownReleaseFile, portableData, unrecognizedVersion, currentPlugin, changedPlugin, userPackage, userFile]) await readFile(filename);
     assert.deepEqual((await cleanArtifacts(options)).removed, []);
 
     const linked = path.join(fixture, 'linked-project');
