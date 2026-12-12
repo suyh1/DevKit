@@ -8,6 +8,31 @@ module.exports = async (window, output) => {
   window.webContents.setBackgroundThrottling(false); window.show(); window.setContentSize(1440, 900);
   const js = source => window.webContents.executeJavaScript(source, true);
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+  async function checkFooters(contents, count) {
+    const panes = await contents.executeJavaScript(`(() => {
+      const visible = [...document.querySelectorAll('.log-pane')].filter(p => p.getClientRects().length);
+      return visible.map(pane => {
+        const box = pane.getBoundingClientRect();
+        const fields = [...pane.querySelectorAll('footer [role="status"], footer small, footer button')];
+        const bounds = fields.map(el => el.getBoundingClientRect());
+        const fits = fields.every((el, i) => {
+          const r = bounds[i];
+          return r.width > 0 && r.height > 0 && r.left >= box.left && r.right <= box.right && r.bottom <= box.bottom &&
+            el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1 &&
+            bounds.slice(0, i).every(other => r.left >= other.right || other.left >= r.right ||
+              r.top >= other.bottom || other.top >= r.bottom);
+        });
+        const copy = pane.querySelector('.resource-copy button');
+        copy.focus({ preventScroll: true });
+        const link = pane.querySelector('.resource-copy input').getBoundingClientRect();
+        const reachable = link.width > 0 && link.left >= box.left && link.right <= box.right && link.top >= box.top;
+        copy.blur();
+        return { width: box.width, fits, reachable, output: pane.querySelector('pre').clientHeight };
+      });
+    })()`, true);
+    assert.equal(panes.length, count);
+    for (const p of panes) assert.ok(p.fits && p.reachable && p.output > 32, 'Log controls fit without covering the output ' + JSON.stringify(p));
+  }
   const wait = async (contents, expression) => { for (let i = 0; i < 200; i++) { if (await contents.executeJavaScript(expression, true)) return; await delay(50); } throw Error('Log UI condition failed: ' + expression + '\n' + await contents.executeJavaScript('document.body.innerText')); };
   const ipc = async (module, action, value) => { const result = await js(`window.${module}.request(${JSON.stringify(action)},${JSON.stringify(value) ?? '{}'})`); assert.equal(result.error, undefined); return result.data; };
   const click = text => js(`[...document.querySelectorAll('.log-center button')].find(e=>e.textContent.trim()===${JSON.stringify(text)}).click()`);
@@ -60,9 +85,11 @@ module.exports = async (window, output) => {
     await js(`document.querySelectorAll('.log-source-list input').forEach(e=>e.click())`);
     await wait(window.webContents, `document.querySelectorAll('.log-pane').length===4&&[...document.querySelectorAll('.log-pane pre')].every(e=>e.textContent.includes('INFO'))`);
     assert.equal(await js(`document.querySelector('.log-panels').textContent.includes('private-value')`), false, 'Display masking is on by default');
+    await checkFooters(window.webContents, 4);
     window.setMinimumSize(360, 600);
     window.setContentSize(390, 780);
     await wait(window.webContents, `[...document.querySelectorAll('.log-pane')].filter(node => node.getClientRects().length).length === 1`);
+    await checkFooters(window.webContents, 1);
     await js(`document.querySelectorAll('.log-switcher button')[1].click()`);
     await wait(window.webContents, `document.querySelectorAll('.log-switcher button')[1].getAttribute('aria-pressed') === 'true' && document.querySelectorAll('.log-pane')[1].getClientRects().length > 0`);
     window.setMinimumSize(...minimum);
@@ -77,8 +104,9 @@ module.exports = async (window, output) => {
     await click('继续追踪'); await wait(window.webContents, `document.querySelector('.log-panels').textContent.includes('paused-marker')`);
     await js(`document.querySelector('.log-pane [title="清空本页显示"]').click()`); await delay(2300);
     assert.equal(await js(`document.querySelector('.log-pane pre').textContent.includes('paused-marker')`), false, 'Clear retains the cursor');
+    await checkFooters(window.webContents, 4);
     await fs.appendFile(path.join(folder, 'app0.log'), 'INFO next-marker\n'); await wait(window.webContents, `document.querySelector('.log-pane pre').textContent.includes('next-marker')`);
-    await js(`document.querySelector('.log-pane button[title^="导出来源"]').click()`); await wait(window.webContents, `!!document.querySelector('.log-center [role=status]')`);
+    await js(`document.querySelector('.log-pane button[title^="导出来源"]').click()`); await wait(window.webContents, `document.querySelector('.log-center > .pc-message[role=status]')?.textContent.includes('saved.txt')`);
     const exported = await fs.readFile(path.join(output, 'saved.txt'), 'utf8'); assert.match(exported, /INFO/); assert.equal(exported.includes('private-value'), false);
     await fs.appendFile(path.join(folder, 'app0.log'), 'a'.repeat(25000) + '!\n'); await delay(2300);
     await js(`document.querySelector('.log-toolbar input[type=checkbox]').click()`); await fill('筛选日志内容', '(a+)+$');
@@ -110,6 +138,7 @@ module.exports = async (window, output) => {
     assert.doesNotMatch(await remote.webContents.executeJavaScript(`document.querySelector('.log-center .devkit-panel pre').textContent`),/outside-window|do-not-display/);
     for (const width of [1440, 768, 390]) {
       remote.setContentSize(width, 900); await delay(250);
+      await checkFooters(remote.webContents, 1);
       assert.equal(await remote.webContents.executeJavaScript(`document.documentElement.scrollWidth<=innerWidth&&document.querySelector('.log-center').scrollWidth<=document.querySelector('.log-center').clientWidth`), true, 'Log layout fits ' + width);
       if (width === 1440) {
         const heights = await remote.webContents.executeJavaScript(`['.portal-content','.portal-page:not([hidden])','.log-center','.log-layout','.log-panels'].map(s=>{const e=document.querySelector(s);return [s,e.clientHeight,e.scrollHeight]})`);
@@ -124,6 +153,10 @@ module.exports = async (window, output) => {
         assert.equal(await remote.webContents.executeJavaScript(`document.querySelectorAll('.portal-drawer .portal-navigation .portal-nav-row').length`), 7);
         remote.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); remote.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); await wait(remote.webContents, `!document.querySelector('.portal-drawer[open]')`);
       }
+      await remote.webContents.executeJavaScript(`(async () => {
+        document.querySelector('.log-pane footer').scrollIntoView({ block: 'nearest', behavior: 'instant' });
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      })()`);
       remote.show(); remote.focus(); await fs.writeFile(path.join(output, `logs-shared-${width}.png`), (await remote.webContents.capturePage()).toPNG());
     }
     const monitors = await ipc('devkitMonitor', 'get');

@@ -236,6 +236,16 @@ function LogPane({ source, focused, tracking, refreshSeconds, query, regex, leve
     <div className="log-pane-tools"><label><input role="switch" className="liquid-toggle" type="checkbox" checked={follow} onChange={event => setFollow(event.target.checked)} />自动滚动</label><div><button title="回到底部" aria-label={`回到底部 ${source.name}`} onClick={() => { setFollow(true); if (output.current) output.current.scrollTop = output.current.scrollHeight; }}><ArrowDown size={14} /></button><button title="清空本页显示" aria-label={`清空 ${source.name}`} onClick={clear}><Eraser size={14} /></button><button title="复制已筛选显示内容" aria-label={`复制 ${source.name}`} disabled={!!filterError} onClick={() => { void copyText(filtered).then(() => setNotice('已复制当前筛选内容。')).catch(error => setNotice(error.message)); }}><Copy size={14} /></button>{canExportLogs() && <button title="导出来源最近的有界内容（不应用筛选）" aria-label={`导出 ${source.name}`} onClick={exportLog}><Download size={14} /></button>}</div></div>
     {(stream?.error || filterError) && <p className="log-pane-error" role="alert">{stream?.error || filterError}{stream?.error && stream?.text && ' 当前保留上次内容，状态可能已过期。'}</p>}
     <pre ref={output} tabIndex={0} aria-label={`${source.name} 日志内容`}>{filterError ? '' : filtered || (stream ? '暂无匹配的日志行。' : '正在连接来源…')}</pre>
-    <footer><span>{notice || stream?.notice || '只读追踪 · 不修改原文件'}</span>{source.instanceId && <RelatedLink page={source.kind} id={source.instanceId}>{source.kind === 'jar' ? '查看应用服务' : '查看 Nginx 实例'}</RelatedLink>}{source.hostId && <RelatedLink page="lan-hosts" id={source.hostId}>查看主机档案</RelatedLink>}<ResourceLink page="logs" id={source.id} /><small>{stream?.checkedAt ? new Date(stream.checkedAt).toLocaleTimeString() : '等待读取'}</small></footer>
+    <footer>
+      <div className="log-pane-status">
+        <span role="status">{notice || stream?.notice || '只读追踪 · 不修改原文件'}</span>
+        <small>{stream?.checkedAt ? new Date(stream.checkedAt).toLocaleTimeString() : '等待读取'}</small>
+      </div>
+      <div className="log-pane-links">
+        {source.instanceId && <RelatedLink page={source.kind} id={source.instanceId}>{source.kind === 'jar' ? '查看应用服务' : '查看 Nginx 实例'}</RelatedLink>}
+        {source.hostId && <RelatedLink page="lan-hosts" id={source.hostId}>查看主机档案</RelatedLink>}
+        <ResourceLink page="logs" id={source.id} compact />
+      </div>
+    </footer>
   </section>;
 }
