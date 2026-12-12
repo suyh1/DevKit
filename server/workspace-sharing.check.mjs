@@ -18,6 +18,7 @@ import { createProjectHost } from "./project-host.mjs";
 import { createProjectStore } from "./project-store.mjs";
 import { createNginxManager } from "./nginx-manager.mjs";
 import { createApiWorkspace } from "./api-workspace.mjs";
+import { createOfficialPluginStore } from './official-plugins.mjs';
 
 const freePort = async () => {
   const server = http.createServer();
@@ -33,13 +34,15 @@ test('standalone service exposes opt-in workspaces without installed npm depende
   try {
     const source = path.dirname(fileURLToPath(import.meta.url));
     for (const folder of ['server', 'shared']) await cp(path.join(source, '..', folder), path.join(directory, folder), { recursive: true, filter: file => !/\.(check|test)\.mjs$/.test(file) });
+    const catalogFile = path.join(directory, 'official-plugins.json'), pluginDir = path.join(directory, 'plugins');
+    await cp(path.join(source, '..', 'official-plugins.json'), catalogFile);
     await writeFile(path.join(directory, 'package.json'), '{"type":"module"}');
     await mkdir(path.join(directory, 'dist/.vite'), { recursive: true });
     await writeFile(path.join(directory, 'dist/portal.html'), 'shared portal');
     await writeFile(path.join(directory, 'dist/.vite/manifest.json'), JSON.stringify({ 'portal.html': { file: 'portal.html' } }));
     const origin = `http://127.0.0.1:${await freePort()}`;
     child = spawn(process.execPath, [path.join(directory, 'server/start.mjs')], { cwd: tmpdir(), windowsHide: true, env: {
-      ...process.env, HOST: '127.0.0.1', PORT: new URL(origin).port, DEVKIT_PROJECT_DATA: path.join(directory, 'configs'),
+      ...process.env, HOST: '127.0.0.1', PORT: new URL(origin).port, DEVKIT_PROJECT_DATA: path.join(directory, 'configs'), DEVKIT_PLUGIN_DIR: pluginDir,
       DEVKIT_PROJECT_PASSWORD: 'standalone-test-only', DEVKIT_SHARE_PROJECTS: 'true', DEVKIT_PROJECT_EDIT: 'true',
       DEVKIT_SHARE_NGINX: 'true', DEVKIT_SHARE_HTTP: 'true', DEVKIT_SHARE_JAR: 'true',
       DEVKIT_SHARE_LOGS: 'true', DEVKIT_LOGS_JAR: 'true', DEVKIT_LOGS_NGINX: 'true',
@@ -62,14 +65,41 @@ test('standalone service exposes opt-in workspaces without installed npm depende
     assert.equal(capabilities.shareNginx, true); assert.equal(capabilities.shareHttp, true); assert.equal(capabilities.nginxControl, false);
     assert.deepEqual(capabilities.services.jar, { enabled: true, edit: false, control: false, backend: false });
     const cookie = login.headers.get('set-cookie').split(';')[0];
+    const post = route => fetch(origin + '/api/' + route, {
+      method: 'POST', headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json' }, body: '{}',
+    });
+    const installed = async () => {
+      const response = await fetch(origin + '/api/official-plugins', { headers: { Cookie: cookie } });
+      assert.equal(response.status, 200);
+      return (await response.json()).installed.sort();
+    };
     for (const retired of ['releases', 'snippets']) {
       assert.equal(Object.hasOwn(capabilities.services, retired), false);
-      const response = await fetch(origin + '/api/' + retired + '/get', { method: 'POST', headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json' }, body: '{}' });
-      assert.equal(response.status, 404);
+      assert.equal((await post(retired + '/get')).status, 404);
     }
-    for (const route of ['/api/http/get-library', '/api/nginx/get', '/api/jar/get', '/api/monitor/get', '/api/logs/sources', '/api/transfer/list', '/api/mock/list', '/api/whiteboard/list', '/api/relay/list']) {
-      const response = await fetch(origin + route, { method: 'POST', headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json' }, body: '{}' });
+    for (const route of ['http/get-library', 'nginx/get', 'jar/get', 'monitor/get', 'logs/sources', 'transfer/list']) {
+      const response = await post(route);
       assert.equal(response.status, 200, await response.text());
+    }
+    const optional = { mock: 'mock-data', whiteboard: 'whiteboard', relay: 'relay' };
+    assert.deepEqual(await installed(), []);
+    for (const section of Object.keys(optional)) {
+      assert.equal(capabilities.services[section].enabled, true);
+      const response = await post(section + '/list');
+      assert.equal(response.status, 404, section);
+      assert.match((await response.json()).error, /启用.*插件/, section);
+    }
+    if (process.env.DEVKIT_TEST_PLUGINS === '1') {
+      // The test runner imports the signed files. The isolated server still has no node_modules.
+      const { testPackage } = await import('../scripts/test-plugins.mjs');
+      const plugins = createOfficialPluginStore({ directory: pluginDir, catalogFile });
+      for (const id of Object.values(optional)) await plugins.importFile(await testPackage(id));
+      assert.deepEqual(await installed(), Object.values(optional).sort());
+      for (const section of Object.keys(optional)) {
+        const response = await post(section + '/list');
+        assert.equal(response.status, 200, section);
+        assert.deepEqual(await response.json(), [], section);
+      }
     }
     assert.ok((await readFile(path.join(directory, 'configs/sharing/sharing.json'), 'utf8')).includes('shareHttp'));
   } finally {

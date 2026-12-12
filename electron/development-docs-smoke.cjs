@@ -46,6 +46,12 @@ module.exports = async function developmentDocsSmoke(desktop) {
   }
 
   await require('./navigation-helpers.cjs')(desktop).openWorkspace('开发文档管理');
+  await wait(desktop.webContents, `document.querySelectorAll('${library} .kb-card').length === 23`);
+  await desktop.webContents.executeJavaScript('window.devkitPlugins.request("disable", "linux-manual")');
+  await wait(desktop.webContents, `document.querySelectorAll('${library} .kb-card').length === 0 && document.querySelector('${library} [role=status]')?.textContent.includes('Linux 命令手册')`);
+  await desktop.webContents.executeJavaScript('window.devkitPlugins.request("enable", "linux-manual")');
+  await wait(desktop.webContents, `document.querySelectorAll('${library} .kb-card').length === 23`);
+  assert.ok(await desktop.webContents.executeJavaScript(`document.querySelector('${library} .kb-actions').textContent.includes('编辑副本')`));
   await desktop.webContents.executeJavaScript('location.hash = "#dev-docs/search:journalctl"');
   await wait(desktop.webContents, `document.querySelector('${library} .kb-location')?.textContent === 'journalctl'`);
   await desktop.webContents.executeJavaScript('location.hash = "#dev-docs/folder:" + encodeURIComponent("Linux 命令大全")');
@@ -61,6 +67,10 @@ module.exports = async function developmentDocsSmoke(desktop) {
   await wait(wc, 'document.querySelector(".kb-save-state")?.textContent.includes("已保存")');
   await wc.executeJavaScript('[...document.querySelectorAll(".kb-writing-bar button")].find(b => b.textContent.trim() === "开发文档管理").click()');
   await wait(wc, `document.querySelector('${library} .kb-reader h2')?.textContent === '构建手册'`);
+  await wc.executeJavaScript('window.devkitPlugins.request("disable", "linux-manual")');
+  await wait(wc, `document.querySelectorAll('${library} .kb-card').length === 1 && document.querySelector('${library} .kb-reader h2')?.textContent === '构建手册'`);
+  await wc.executeJavaScript('window.devkitPlugins.request("enable", "linux-manual")');
+  await wait(wc, `document.querySelectorAll('${library} .kb-card').length === 24`);
   const { emptySharingServices } = await import('../shared/sharing.mjs');
   const services = emptySharingServices();
   services['dev-docs'].enabled = true;

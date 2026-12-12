@@ -1,4 +1,4 @@
-name: Project archive on four platforms
+name: Project archives and official plugins on four platforms
 on:
   workflow_dispatch:
   push:
@@ -9,16 +9,18 @@ on:
       - 'server/config-archive.mjs'
       - 'server/config-restore*.mjs'
       - 'src/ProjectArchive.tsx'
-      - 'src/ArchiveFolderAuthorization.tsx'
-      - 'src/ArchiveSourcePicker.tsx'
       - 'src/archive-path.ts'
-      - 'src/ArchiveResults.tsx'
-      - 'src/project-archive.css'
+      - 'official-plugins.json'
+      - 'scripts/test-plugins.mjs'
+      - 'server/*plugin*.mjs'
+      - 'server/lan-protocols*.mjs'
       - '.github/workflows/project-archive.yml'
 permissions:
   contents: read
 jobs:
   archive:
+    env:
+      DEVKIT_TEST_PLUGINS: '1'
     strategy:
       fail-fast: false
       matrix:
@@ -33,5 +35,6 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts --no-audit
       - run: npm run test:archive
+      - run: node --test server/lan-protocols.check.mjs server/plugin-delivery.check.mjs server/plugin-download.check.mjs server/offline-plugins.check.mjs
       - run: node --test server/config-restore.check.mjs
       - run: node --test --test-name-pattern="shared host editing and SSH/SFTP" server/lan-workspaces.check.mjs

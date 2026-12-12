@@ -8,7 +8,12 @@ import { readSessionClipboard } from './remote-clipboard';
 import SftpWorkbench from './SftpWorkbench';
 import '@xterm/xterm/css/xterm.css';
 
+import { workspacePlugin } from './WorkspacePlugin';
+import { openPluginManager, useOfficialPlugins } from './official-plugins';
+
+const TerminalTools = workspacePlugin<{view: {lines:() => string[]; reveal:(row:number,column:number,length:number)=>void}; notify:(text:string)=>void}>('terminal-tools','TerminalTools',true);
 export default function SshTerminal({ id, active, allowFiles, portal }: { id: string; active: boolean; allowFiles: boolean; portal: boolean }) {
+  const tools = useOfficialPlugins().installed.has('terminal-tools');
   const container = useRef<HTMLDivElement>(null);
   const controls = useRef<Terminal | null>(null);
   const fitAddon = useRef<FitAddon | null>(null);
@@ -113,6 +118,13 @@ export default function SshTerminal({ id, active, allowFiles, portal }: { id: st
         <button type="button" className="text-button" onClick={() => { controls.current?.clear(); controls.current?.focus(); }}>清空显示</button>
         {allowFiles && <button type="button" className="text-button" aria-pressed={filesOpen} disabled={!connectionId} onClick={() => { setFilesOpened(true); setFilesOpen(value => !value); }}>SFTP 文件</button>}
       </SessionToolGroup>
+      {tools ? <TerminalTools notify={setFeedback} view={{
+        lines: () => {
+          const buffer = controls.current?.buffer.active;
+          return buffer ? Array.from({length:buffer.length}, (_, row) => buffer.getLine(row)?.translateToString(true) || '') : [];
+        },
+        reveal: (row,column,length) => { controls.current?.scrollToLine(row); controls.current?.select(column,row,length); },
+      }} /> : window.devkitPlugins && <button className="text-button" onClick={() => openPluginManager('terminal-tools')}>高级终端</button>}
       <SessionToolGroup label="连接">
         {message && message !== '正在连接…' && <button type="button" className="text-button" onClick={() => { setFeedback(''); setSelection(false); setMessage('正在连接…'); setGeneration(value => value + 1); setRunning(true); }}>重新连接</button>}
         {running && (connectionId || message === '正在连接…') && <button type="button" className="text-button" onClick={() => {

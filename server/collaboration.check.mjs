@@ -5,6 +5,7 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { createOfficialPluginStore } from './official-plugins.mjs';
 import { createCollabStore } from './collab-store.mjs';
 import { createDirectDirectory } from './direct-transfer.mjs';
 import { createTransferLinks } from './transfer-links.mjs';
@@ -33,7 +34,10 @@ test('two LAN sessions exchange protected files in both directions, switch Mock 
     await mkdir(path.join(dist, '.vite'), { recursive: true });
     await writeFile(path.join(dist, '.vite/manifest.json'), JSON.stringify({ 'portal.html': { file: 'portal.html' } }));
     store = await createProjectStore(folder);
-    manager = await createCollabStore(folder);
+    const plugins = process.env.DEVKIT_TEST_PLUGINS === '1'
+      ? createOfficialPluginStore({directory: path.join(folder, 'plugins'), catalogFile: path.resolve('official-plugins.json')})
+      : undefined;
+    manager = await createCollabStore(folder, undefined, plugins);
     host = await createProjectHost(store, dist, { collab: () => manager });
     const services = emptySharingServices(),
       viewer = emptySharingServices();
@@ -203,85 +207,130 @@ test('two LAN sessions exchange protected files in both directions, switch Mock 
       ],
     };
     assert.equal((await post('mock/create', args, reader)).status, 403);
-    const mock = await ok('mock/create', args);
-    const url = origin + '/mock/' + mock.key + '/orders/42';
-    const external = await fetch(url, { method: 'POST', headers: { Origin: 'https://example.test' } });
-    assert.equal(external.status, 201);
-    assert.deepEqual(await external.json(), { ok: true });
-    assert.equal(external.headers.get('access-control-allow-origin'), '*');
-    assert.equal((await fetch(url)).status, 405);
-    assert.equal((await fetch(url + '?mode=fail', { method: 'POST' })).status, 503);
-    const updated = await ok('mock/save', { ...mock, active: 1 }, second);
-    assert.equal((await post('mock/save', mock, first)).status, 409);
-    const busy = await fetch(url, { method: 'POST' });
-    assert.equal(busy.status, 503);
-    assert.equal(await busy.text(), 'retry');
-    assert.equal((await ok('mock/read', { id: mock.id }, reader)).history.filter(call => call.status !== 405).length, 3);
-    async function generatedOrders() {
-      const response = await fetch(url + '?mode=generate', { method: 'POST' });
-      assert.equal(response.status, 200);
-      assert.match(response.headers.get('content-type'), /application\/json/);
-      const { items, ok } = await response.json();
-      assert.equal(ok, true);
-      assert.deepEqual(items.map(item => item.number), [1, 2, 3]);
-      assert.equal(typeof items[0].value, 'number');
-      return items[0].id;
-    }
-    assert.notEqual(await generatedOrders(), await generatedOrders());
-    for (const invalid of [{ count: 101 }, { template: '"{{missing}}"' }, { template: '[' }]) {
-      assert.equal((await post('mock/save', { ...updated, active: 0, scenarios: [{ ...args.scenarios[2], ...invalid }] }, second)).status, 400);
-    }
-    const project = '商城';
-    const schema = {$defs:{recordId:{type:'integer',minimum:1}},type:'object', properties:{
-      id:{$ref:'#/$defs/recordId','x-devkit-request':'request.path.id'}, status:{enum:['new','paid']},
-      dates:{type:'array',items:{type:'string',format:'date'},minItems:2,maxItems:2}
-    }};
-    const selected = await ok('mock/create', {...args, project, scenarios:[
-      {...args.scenarios[0], format:'schema', schema:JSON.stringify(schema)},
-      {...args.scenarios[0], name:'empty', rules:[{source:'query',key:'mode',value:'empty'}], body:'[]'},
-      {...args.scenarios[0], name:'echo', format:'generated', rules:[
-        {source:'header',key:'X-Mode',value:'test'}, {source:'body',key:'order.qty',value:'0'}
-      ], template:'{"id":"{{request.path.id}}","qty":"{{request.body.order.qty}}","page":"{{request.query.page}}"}',count:1}
-    ]});
-    const base = origin + '/mock/' + selected.projectKey;
-    const endpoint = base + '/orders/42';
-    const generated = await (await fetch(endpoint,{method:'POST'})).json();
-    assert.equal(generated.id,42);
-    assert.ok(['new','paid'].includes(generated.status));
-    assert.equal(generated.dates.length,2);
-    assert.deepEqual(await (await fetch(endpoint+'?mode=empty',{method:'POST'})).json(),[]);
-    const defaultLog = (await ok('mock/read',selected)).history[1];
-    assert.match(defaultLog.reason,/mode 未提供/);
-    assert.ok(defaultLog.elapsed >= 0);
-    const call = await fetch(endpoint+'?page=3&token=private',{method:'POST',headers:{'Content-Type':'application/json','X-Mode':'test',Authorization:'private'},body:'{"order":{"qty":0},"password":"private"}'});
-    assert.deepEqual(await call.json(),{id:'42',qty:0,page:'3'});
-    const [echo] = (await ok('mock/read',selected)).history;
-    assert.equal(echo.path,'/orders/42?page=3');
-    assert.equal(echo.headers['x-mode'],'test');
-    assert.equal(echo.body,'{"order":{"qty":0}}');
-    assert.ok(echo.omitted && echo.replayable);
-    assert.ok(!JSON.stringify(echo).includes('private'));
+    assert.equal((await post('mock/create', args, first)).status, 404);
+    assert.equal((await post('mock/list', { sync:true }, reader)).status, 404);
+    let checkRestoredMock;
+    if (plugins) {
+      const { testPackage } = await import('../scripts/test-plugins.mjs');
+      const archive = await testPackage('mock-data');
+      await plugins.importFile(archive);
+      const preview = { body:'[{"n":"{{index}}"}]', count:2, context:'{}' };
+      assert.deepEqual(JSON.parse((await ok('mock/preview', preview, reader)).json), [{n:1},{n:2}]);
+      assert.equal((await post('mock/preview', preview)).status, 401);
+      assert.equal((await post('mock/preview', { ...preview, context: 'bad' }, reader)).status, 400);
+      const mock = await ok('mock/create', args);
+      const url = origin + '/mock/' + mock.key + '/orders/42';
+      const external = await fetch(url, { method: 'POST', headers: { Origin: 'https://example.test' } });
+      assert.equal(external.status, 201);
+      assert.deepEqual(await external.json(), { ok: true });
+      assert.equal(external.headers.get('access-control-allow-origin'), '*');
+      assert.equal((await fetch(url)).status, 405);
+      assert.equal((await fetch(url + '?mode=fail', { method: 'POST' })).status, 503);
+      const updated = await ok('mock/save', { ...mock, active: 1 }, second);
+      assert.equal((await post('mock/save', mock, first)).status, 409);
+      const busy = await fetch(url, { method: 'POST' });
+      assert.equal(busy.status, 503);
+      assert.equal(await busy.text(), 'retry');
+      assert.equal((await ok('mock/read', { id: mock.id }, reader)).history.filter(call => call.status !== 405).length, 3);
+      async function generatedOrders() {
+        const response = await fetch(url + '?mode=generate', { method: 'POST' });
+        assert.equal(response.status, 200);
+        assert.match(response.headers.get('content-type'), /application\/json/);
+        const { items, ok } = await response.json();
+        assert.equal(ok, true);
+        assert.deepEqual(items.map(item => item.number), [1, 2, 3]);
+        assert.equal(typeof items[0].value, 'number');
+        return items[0].id;
+      }
+      assert.notEqual(await generatedOrders(), await generatedOrders());
+      // Hold a real published request part-way through its body. The host must
+      // keep the plugin installed until the response and any writes finish.
+      const started = Promise.withResolvers(), resume = Promise.withResolvers();
+      const request = {
+        headers: { 'content-type':'application/json' }, method:'POST',
+        async *[Symbol.asyncIterator]() {
+          started.resolve();
+          await resume.promise;
+          yield Buffer.from('{}');
+        },
+      };
+      const response = { setHeader() {}, writeHead() {}, end() {} };
+      const job = manager.serveMock(request, response, new URL(url), () => true);
+      try {
+        await Promise.race([started.promise, job]);
+        await assert.rejects(plugins.change('mock-data','disable'), /正在处理任务/);
+        await assert.rejects(plugins.change('mock-data','uninstall'), /正在处理任务/);
+      } finally { resume.resolve(); await job; }
+      for (const invalid of [{ count: 101 }, { template: '"{{missing}}"' }, { template: '[' }]) {
+        assert.equal((await post('mock/save', { ...updated, active: 0, scenarios: [{ ...args.scenarios[2], ...invalid }] }, second)).status, 400);
+      }
+      const project = '商城';
+      const schema = {$defs:{recordId:{type:'integer',minimum:1}},type:'object', properties:{
+        id:{$ref:'#/$defs/recordId','x-devkit-request':'request.path.id'}, status:{enum:['new','paid']},
+        dates:{type:'array',items:{type:'string',format:'date'},minItems:2,maxItems:2}
+      }};
+      const selected = await ok('mock/create', {...args, project, scenarios:[
+        {...args.scenarios[0], format:'schema', schema:JSON.stringify(schema)},
+        {...args.scenarios[0], name:'empty', rules:[{source:'query',key:'mode',value:'empty'}], body:'[]'},
+        {...args.scenarios[0], name:'echo', format:'generated', rules:[
+          {source:'header',key:'X-Mode',value:'test'}, {source:'body',key:'order.qty',value:'0'}
+        ], template:'{"id":"{{request.path.id}}","qty":"{{request.body.order.qty}}","page":"{{request.query.page}}"}',count:1}
+      ]});
+      const base = origin + '/mock/' + selected.projectKey;
+      const endpoint = base + '/orders/42';
+      const generated = await (await fetch(endpoint,{method:'POST'})).json();
+      assert.equal(generated.id,42);
+      assert.ok(['new','paid'].includes(generated.status));
+      assert.equal(generated.dates.length,2);
+      assert.deepEqual(await (await fetch(endpoint+'?mode=empty',{method:'POST'})).json(),[]);
+      const defaultLog = (await ok('mock/read',selected)).history[1];
+      assert.match(defaultLog.reason,/mode 未提供/);
+      assert.ok(defaultLog.elapsed >= 0);
+      const call = await fetch(endpoint+'?page=3&token=private',{method:'POST',headers:{'Content-Type':'application/json','X-Mode':'test',Authorization:'private'},body:'{"order":{"qty":0},"password":"private"}'});
+      assert.deepEqual(await call.json(),{id:'42',qty:0,page:'3'});
+      const [echo] = (await ok('mock/read',selected)).history;
+      assert.equal(echo.path,'/orders/42?page=3');
+      assert.equal(echo.headers['x-mode'],'test');
+      assert.equal(echo.body,'{"order":{"qty":0}}');
+      assert.ok(echo.omitted && echo.replayable);
+      assert.ok(!JSON.stringify(echo).includes('private'));
 
-    const dataset = await ok('mock/create',{...args, method:'GET',project,path:'/products',
-      dataset:{template:'[{"id":"{{index}}","name":"{{product}}"}]',count:2,writable:true}});
-    assert.equal(dataset.projectKey,selected.projectKey);
-    const products = base+'/products';
-    const seeds = await (await fetch(products)).json();
-    assert.equal(seeds.length,2);
-    assert.deepEqual(await (await fetch(products+'/2')).json(),seeds[1]);
-    const write = (path,method,data) => fetch(products+path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
-    const writes = await Promise.all([write('','POST',{id:3}),write('','POST',{id:4})]);
-    assert.deepEqual(writes.map(res=>res.status),[201,201]);
-    assert.equal((await write('','POST',{id:3})).status,409);
-    assert.equal((await write('/2','PATCH',{price:0})).status,200);
-    assert.equal((await (await fetch(products+'/2')).json()).price,0);
-    assert.equal((await write('/4','PUT',{stock:8})).status,200);
-    assert.equal((await fetch(products+'/3',{method:'DELETE'})).status,204);
-    assert.equal((await fetch(products+'/3')).status,404);
-    assert.equal((await post('mock/reset',dataset,reader)).status,403);
-    assert.equal((await post('mock/create',{...args,project,path:'/products/:id'},first)).status,409);
-    await ok('mock/rotate', updated);
-    assert.equal((await fetch(url, { method: 'POST' })).status, 404);
+      const dataset = await ok('mock/create',{...args, method:'GET',project,path:'/products',
+        dataset:{template:'[{"id":"{{index}}","name":"{{product}}"}]',count:2,writable:true}});
+      assert.equal(dataset.projectKey,selected.projectKey);
+      const products = base+'/products';
+      const seeds = await (await fetch(products)).json();
+      assert.equal(seeds.length,2);
+      assert.deepEqual(await (await fetch(products+'/2')).json(),seeds[1]);
+      const write = (path,method,data) => fetch(products+path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+      const writes = await Promise.all([write('','POST',{id:3}),write('','POST',{id:4})]);
+      assert.deepEqual(writes.map(res=>res.status),[201,201]);
+      assert.equal((await write('','POST',{id:3})).status,409);
+      assert.equal((await write('/2','PATCH',{price:0})).status,200);
+      assert.equal((await (await fetch(products+'/2')).json()).price,0);
+      assert.equal((await write('/4','PUT',{stock:8})).status,200);
+      assert.equal((await fetch(products+'/3',{method:'DELETE'})).status,204);
+      assert.equal((await fetch(products+'/3')).status,404);
+      assert.equal((await post('mock/reset',dataset,reader)).status,403);
+      assert.equal((await post('mock/create',{...args,project,path:'/products/:id'},first)).status,409);
+      await ok('mock/rotate', updated);
+      assert.equal((await fetch(url, { method: 'POST' })).status, 404);
+      const listing = await ok('mock/list', { sync:true }, reader);
+      await plugins.change('mock-data', 'disable');
+      assert.equal((await post('mock/list', { sync:true, version:listing.version }, reader)).status, 404);
+      assert.equal((await fetch(products)).status, 404);
+      await plugins.change('mock-data', 'enable');
+      assert.equal((await fetch(products)).status, 200);
+      await plugins.change('mock-data', 'uninstall');
+      assert.equal((await fetch(products)).status, 404);
+      await plugins.importFile(archive);
+      checkRestoredMock = async () => {
+        assert.deepEqual(await (await fetch(products+'/4')).json(),{id:4,stock:8});
+        await ok('mock/reset',dataset);
+        assert.deepEqual(await (await fetch(products)).json(),seeds);
+        assert.equal((await ok('mock/read', { id: mock.id })).active, 1);
+      };
+    }
     const image = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jZQAAAABJRU5ErkJggg==';
     const snapshot = await ok('whiteboard/create', { name: 'Screenshot', width: 1, height: 1, image });
     assert.equal(await ok('whiteboard/image', snapshot, reader), image);
@@ -302,16 +351,13 @@ test('two LAN sessions exchange protected files in both directions, switch Mock 
     await ok('whiteboard/erase', { id: board.id, markId: current.marks[0].id });
     assert.equal((await post('whiteboard/remove', board, second)).status, 409);
     await manager.close();
-    manager = await createCollabStore(folder);
+    manager = await createCollabStore(folder, undefined, plugins);
     assert.equal((await ok('whiteboard/read', { id: board.id })).marks.length, 1);
     assert.equal(
       (await ok('transfer/list', {}, reader)).every((item) => item.locked),
       true,
     );
-    assert.deepEqual(await (await fetch(products+'/4')).json(),{id:4,stock:8});
-    await ok('mock/reset',dataset);
-    assert.deepEqual(await (await fetch(products)).json(),seeds);
-    assert.equal((await ok('mock/read', { id: mock.id })).active, 1);
+    await checkRestoredMock?.();
   } finally {
     await host?.stop();
     await manager?.close();

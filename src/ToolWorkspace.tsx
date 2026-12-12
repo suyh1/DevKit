@@ -30,7 +30,7 @@ import VisualResults from './analysis/VisualResults';
 import AnalysisTable, { AliasPreview } from './analysis/AnalysisTable';
 import type { Options, ToolId } from './tools';
 import type { Preferences, Task } from './workbench';
-import { changeToolOption } from './workbench';
+import { changeToolOption, pairedAnalysisSample } from './workbench';
 import { readText, saveText } from './files';
 import { developerPresentation } from './tool-presentation';
 import { experienceFor } from './tool-experience';
@@ -73,17 +73,21 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
   const rightFile = useRef<HTMLInputElement>(null);
   const secondKey = active === 'json-schema' ? 'schema' : 'target';
   const analysis = byAnalysis.get(active);
+  const protoMode = active === 'proto-diff' ? task.options.mode : undefined;
+  const protoCodec = protoMode === 'encode' || protoMode === 'decode';
   const compareFiles = active === 'diff' || (active === 'env' && task.options.mode === 'compare') || !!analysis?.second;
   const analysisExtension = active === 'secret-scan' && task.options.mode === 'redact' ? 'txt'
+    : protoCodec ? protoMode === 'encode' ? 'txt' : 'json'
     : active === 'ddl-impact' && task.options.outputMode === 'rollback' ? 'sql'
     : active === 'state-rbac-verify' && task.options.mode !== 'rbac' && task.options.outputPart === 'mermaid' ? 'mmd'
     : analysis?.ext === 'auto' ? /^\s*[[{]/.test(task.output) ? 'json' : 'csv' : analysis?.ext;
   const tableOutput = analysisExtension === 'csv';
-  const secondLabel = analysis?.second || ( active === 'json-schema' ? 'JSON Schema' : active === 'env' ? '右侧配置' : '修改后文本');
+  const secondLabel = protoMode === 'encode' ? 'JSON 消息' : protoMode === 'decode' ? 'Protobuf Base64'
+    : analysis?.second || ( active === 'json-schema' ? 'JSON Schema' : active === 'env' ? '右侧配置' : '修改后文本');
   const presentation = developerPresentation(active, task.options);
   const inputLanguage: EditorLanguage = presentation?.input ?? (active === 'yaml' ? task.options.mode === 'toml-yaml' ? 'toml' : task.options.mode === 'json-yaml' ? 'json' : 'yaml' : active === 'sql' ? 'sql' : ['json', 'json-code', 'json-csv'].includes(active) ? 'json' : 'text');
   const outputLanguage: EditorLanguage = presentation?.output ?? (active === 'yaml' ? task.options.mode === 'yaml-toml' ? 'toml' : task.options.mode === 'yaml-json' ? 'json' : 'yaml' : active === 'sql' || analysisExtension === 'sql' ? 'sql' : active === 'diff' ? 'diff' : analysisExtension === 'json' || ['json', 'jwt', 'regex', 'csv-json', 'url-inspect'].includes(active) ? 'json' : 'text');
-  const canPreview = (active === 'pseudonym' || tableOutput || (presentation?.preview ?? previewTools.includes(active))) && !(active === 'yaml' && outputLanguage !== 'json') && !!task.output;
+  const canPreview = (active === 'pseudonym' || tableOutput || protoMode === 'decode' || (presentation?.preview ?? previewTools.includes(active))) && !(active === 'yaml' && outputLanguage !== 'json') && !!task.output;
   const currentResult = task.status === 'success';
   const showPreview = preview && canPreview && currentResult;
   const wrapping = wrap ?? preferences.wrap, arrangement = layout ?? preferences.layout;
@@ -147,6 +151,8 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
   function editInput(input: string) { onEdit({ input }); }
   function sample() {
     setUndo(task); setDocumentTab('input');
+    const paired = pairedAnalysisSample(task);
+    if (paired) { onEdit(paired); return; }
     const alternate: Record<string, string> = {
       'json:parse': JSON.stringify('{"name":"DevKit","offline":true}'),
       'base64:decode': '5L2g5aW9IERldktpdA==', 'url:decode': '%E4%BD%A0%E5%A5%BD%20DevKit',
@@ -243,17 +249,17 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
           {compareFiles && <>
             <input type="file" hidden ref={rightFile} aria-label="选择右侧文件" onChange={e => { void load(e.target.files?.[0], true); e.target.value = ''; }} />
             <button className="icon-button" disabled={busy || fileBusy} aria-label="导入右侧文件" title="导入右侧文件" onClick={() => rightFile.current?.click()}><Upload size={14} /></button>
-            <button className="text-button" disabled={busy || fileBusy} onClick={() => {
+            {!protoCodec && <button className="text-button" disabled={busy || fileBusy} onClick={() => {
               setSwaps(value => value + 1); setUndo(task);
               onEdit({ input: task.options.target || '', fileName: task.options.targetFileName || undefined, encoding: task.options.targetEncoding || undefined,
                 options: { ...task.options, target: task.input, targetFileName: task.fileName ?? '', targetEncoding: task.encoding ?? '' } });
-            }}><ArrowLeftRight size={14} />交换两份文本</button></>}
+            }}><ArrowLeftRight size={14} />交换两份文本</button>}</>}
           <button className="icon-button" aria-label={'清空' + secondLabel} disabled={busy || fileBusy} onClick={() => {
             setUndo(task); onEdit({ options: { ...task.options, [secondKey]: '', ...(compareFiles ? { targetFileName: '', targetEncoding: '' } : {}) } });
           }}><Trash2 size={14} /></button>
         </div></div>
         {compareFiles && task.options.targetFileName && <FileMeta name={task.options.targetFileName} encoding={task.options.targetEncoding || '文本'} />}
-        <div className="editor-body"><CodeEditor label={secondLabel} language={active === 'json-schema' || task.options.mode === 'json' ? 'json' : 'text'}
+        <div className="editor-body"><CodeEditor label={secondLabel} language={active === 'json-schema' || task.options.mode === 'json' || protoMode === 'encode' ? 'json' : 'text'}
           value={task.options[secondKey] || ''} onChange={value => onEdit({ options: { ...task.options, [secondKey]: value } })} readOnly={busy || fileBusy} {...editorProps} /></div>
         <div className="editor-footer">{(task.options[secondKey] || '').length.toLocaleString()} 字符</div>
       </section>}

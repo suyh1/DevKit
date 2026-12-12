@@ -19,6 +19,7 @@ module.exports = async function checkVncSession(window, waitFor) {
   const longText = 'long-line '.repeat(64000), selection = 'selected-remote'.repeat(4000);
   const applications = [], terminalChords = [];
   let offeredDib, remoteDib, bitmapPaste = false, supportsDib = false;
+  let holdCopyReply = false, delayedCopyReply;
   const imageNotify = (1 << 27) | 8, imageRequest = (1 << 25) | 8, imageProvide = (1 << 28) | 8;
   const server = createServer(socket => {
     connections++; sockets.add(socket);
@@ -72,7 +73,9 @@ module.exports = async function checkVncSession(window, waitFor) {
           else if (ctrl && down && symbol === 99) {
             const selected = Buffer.from(selection), header = Buffer.alloc(8);
             header[0] = 3; header.writeUInt32BE(selected.length, 4);
-            socket.write(Buffer.concat([header, selected]));
+            const reply = Buffer.concat([header, selected]);
+            if (holdCopyReply) delayedCopyReply = reply;
+            else socket.write(reply);
           }
         } else if (type === 6 && data.readInt32BE(4) < 0) {
           const flags = data.readUInt32BE(8);
@@ -226,28 +229,25 @@ module.exports = async function checkVncSession(window, waitFor) {
       assert.equal(connections, 1);
     } finally { await restoreTerminalClipboard(); }
     await js(terminalMode + '.click()');
-    // Classic UTF-8 Chinese copy and immediate focus switch away from VNC must keep session alive and deliver clipboard.
+    // Switching focus with a classic clipboard reply in flight must not drop the selection.
     const restoreUtf8 = await preserveClipboard();
     try {
       await js('document.querySelector(".lan-vnc-screen canvas").focus()');
       await clipboard.writeText('before-remote-copy');
-      // Delay the server response slightly while focus moves to the search input immediately after Ctrl+C.
-      const originalWrite = socket.write.bind(socket);
-      let delayedPayload;
-      socket.write = (data, ...rest) => {
-        if (Buffer.isBuffer(data) && data[0] === 3 && data.readInt32BE(4) > 0) {
-          delayedPayload = Buffer.from(data);
-          setTimeout(() => originalWrite(delayedPayload), 40);
-          return true;
-        }
-        return originalWrite(data, ...rest);
-      };
+      // sendInputEvent is asynchronous. Hold the peer's reply until the actual
+      // Ctrl+C reached the server and the browser has moved focus off the canvas.
+      holdCopyReply = true;
       try {
         pressClipboardKey(window, 'C');
+        for (let i = 0; i < 100 && !delayedCopyReply; i++) await new Promise(resolve => setTimeout(resolve, 20));
+        assert.ok(delayedCopyReply, 'VNC peer should receive Ctrl+C before focus leaves the session');
         await js('document.querySelector(".lan-search input").focus()');
+        assert.ok(await js('document.activeElement === document.querySelector(".lan-search input")'));
+        assert.equal(await clipboard.readText(), 'before-remote-copy');
+        socket.write(delayedCopyReply);
         for (let i = 0; i < 80 && await clipboard.readText() !== selection; i++) await new Promise(resolve => setTimeout(resolve, 25));
-        assert.equal(await clipboard.readText(), selection, 'in-flight VNC Ctrl+C should still reach OS clipboard after focus moves');
-      } finally { socket.write = originalWrite; }
+        assert.ok(await clipboard.readText() === selection, 'in-flight VNC Ctrl+C should still reach OS clipboard after focus moves');
+      } finally { holdCopyReply = false; delayedCopyReply = undefined; }
       assert.equal(connections, 1);
       // Verify text-only server CAPS receives text-only client CAPS (no DIB bit).
       supportsDib = true;

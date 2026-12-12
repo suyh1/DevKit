@@ -164,48 +164,6 @@ export function sbom(input: string, o: Opt) {
   }
   return csv(rows);
 }
-export async function proto(input: string, o: Opt) {
-  const { parse, Type, Namespace } = await import('protobufjs');
-  const types = (source: string) => {
-    const root = parse(source, { keepCase: true }).root,
-      map = new Map<string, InstanceType<typeof Type>>();
-    const walk = (ns: InstanceType<typeof Namespace>) => {
-      for (const obj of ns.nestedArray) {
-        if (obj instanceof Type) map.set(obj.fullName, obj);
-        if (obj instanceof Namespace) walk(obj);
-      }
-    };
-    walk(root);
-    return map;
-  };
-  const a = types(input),
-    b = types(o.target),
-    rows: unknown[][] = [['消息', '字段号', '原字段', '新字段', '变化']];
-  for (const [name, old] of a) {
-    const next = b.get(name);
-    if (!next) {
-      rows.push([name, '', '', '', '消息删除']);
-      continue;
-    }
-    for (const field of old.fieldsArray) {
-      const n = next.fieldsById[field.id],
-        show = (f: typeof field) => [f.rule, f.type, f.name].filter(Boolean).join(' ');
-      const status = !n
-        ? next.isReservedId(field.id)
-          ? '字段删除（已保留编号）'
-          : '字段删除但编号未保留'
-        : [
-            n.name !== field.name ? '字段号复用或重命名' : '',
-            n.type !== field.type ? '类型变化' : '',
-            n.repeated !== field.repeated ? '重复性变化' : '',
-          ]
-            .filter(Boolean)
-            .join('、');
-      if (status) rows.push([name, field.id, show(field), n ? show(n) : '', status]);
-    }
-  }
-  return csv(rows);
-}
 export async function recurrence(input: string, o: Opt) {
   const lib = await import('rrule'),
     { rrulestr } = lib.default ?? lib;

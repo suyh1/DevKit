@@ -17,7 +17,7 @@ test('a separate desktop CLI and live workbench share the user profile and verif
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
   const bin = path.join(root, 'server');
   await mkdir(bin);
-  for (const name of ['desktop-plugin-cli', 'plugin-commands', 'official-plugins', 'offline-plugins', 'atomic-file', 'project-lock'])
+  for (const name of ['desktop-plugin-cli', 'plugin-commands', 'official-plugins', 'offline-plugins', 'plugin-download', 'atomic-file', 'project-lock'])
     await cp(new URL('./' + name + '.mjs', import.meta.url), path.join(bin, name + '.mjs'));
   const module = await readFile(new URL('./plugin-catalog.mjs', import.meta.url), 'utf8');
   await writeFile(path.join(bin, 'plugin-catalog.mjs'), module.replace(/-----BEGIN PUBLIC KEY-----[^]+?-----END PUBLIC KEY-----/, publicKey.trim()));

@@ -42,13 +42,24 @@ environment.DEVKIT_TEST_TOOL_PLUGINS_ONLY = process.argv.includes('--tool-plugin
 environment.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY = process.argv.includes('--offline-plugins-only') ? '1' : '';
 if (environment.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY) {
   const { testPackage } = await import('./test-plugins.mjs');
-  await Promise.all(['excel','geography','code-format'].map(id => testPackage(id)));
+  const { plugins } = (await import('../official-plugins.json', { with:{ type:'json' } })).default;
+  for (let i = 0; i < plugins.length; i += 4) await Promise.all(plugins.slice(i, i + 4).map(item => testPackage(item.id)));
 }
 const full = !process.argv.some(arg => arg.endsWith('-only'));
 if (full || ['geography','analysis','features','basic-tools','tool-plugins','workbench'].some(scope=>process.argv.includes('--'+scope+'-only'))) {
   const { testPackage } = await import('./test-plugins.mjs');
   const catalog = (await import('../official-plugins.json', { with:{ type:'json' } })).default;
   await Promise.all(catalog.plugins.filter(p => p.kind === 'tool').map(p => testPackage(p.id)));
+}
+const workspaceScopes = ['workspace-plugins','dev-docs','git','archive','workspace-pages','shared-flows','collaboration','vnc','inventory','design','sharing-settings','workbench','navigation','search','features'];
+environment.DEVKIT_TEST_WORKSPACE_PLUGINS_ONLY = process.argv.includes('--workspace-plugins-only') ? '1' : '';
+if (full || workspaceScopes.some(scope => process.argv.includes('--' + scope + '-only'))) {
+  const { testPackage } = await import('./test-plugins.mjs');
+  const { supportedPlugin } = await import('../server/plugin-catalog.mjs');
+  const catalog = (await import('../official-plugins.json', { with:{ type:'json' } })).default;
+  const ids = catalog.plugins.filter(p => (p.apiVersion === 4 || p.id === 'mock-data') && supportedPlugin(p)).map(p => p.id);
+  for (let start=0; start<ids.length; start+=5) await Promise.all(ids.slice(start,start+5).map(id => testPackage(id)));
+  environment.DEVKIT_TEST_WORKSPACE_PACKAGES = JSON.stringify(ids);
 }
 const scopes = ['design','sharing-settings','todo-plugin','shared-flows','archive','workspace-pages','navigation','search','workbench'];
 if (full || scopes.some(scope => process.argv.includes('--' + scope + '-only'))) {

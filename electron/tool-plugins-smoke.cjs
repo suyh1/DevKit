@@ -69,7 +69,7 @@ module.exports = async function toolPlugins(window, tools, install, waitFor) {
   window.setSize(1440,1000);
   for (const plugin of tools) {
     for (const [index,id] of plugin.tools.entries()) {
-      const fileTool = ['excel-inspect','parquet-view','sqlite-inspect','font-inspect','pixel-diff','image-compress','favicon-kit'].includes(id);
+      const fileTool = ['jar-inspect','excel-inspect','parquet-view','sqlite-inspect','font-inspect','pixel-diff','image-compress','favicon-kit'].includes(id);
       const button = find(fileTool ? '.file-run-actions .run-button' : '.run-button');
       await js('[...document.querySelectorAll(".tab-close")].reverse().forEach(b=>b.click())');
       if (id === 'code-format') {

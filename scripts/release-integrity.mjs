@@ -2,7 +2,7 @@ import { readFile, readdir, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { extractFile, listPackage } from '@electron/asar';
-import { validateCatalog, supportedPlugin, toolContracts } from '../server/plugin-catalog.mjs';
+import { validateCatalog, supportedPlugin, supportedPluginFor, toolContracts, workspaceIds } from '../server/plugin-catalog.mjs';
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 export const desktopSources = ['main.cjs', 'preload.cjs', 'desktop-message-preload.cjs', 'remote-navigation-preload.cjs', 'policy.cjs', 'desktop-preferences.cjs', 'direct-save.cjs', 'macos-cli-registration.cjs', 'security.json'];
@@ -17,6 +17,14 @@ export async function verifyReleaseSearch(root, dist) {
   const catalog = validateCatalog(JSON.parse(await readFile(path.join(root, 'official-plugins.json'), 'utf8')));
   for (const id of toolContracts.keys()) {
     if (!catalog.some(item => item.id === id && supportedPlugin(item))) throw new Error('Missing tool plugin adapter: ' + id);
+  }
+  for (const id of [...workspaceIds, 'project-archive', 'linux-manual', 'file-transfer', 'telnet']) {
+    if (!catalog.some(item => item.id === id && supportedPlugin(item))) throw new Error('Missing workspace or protocol adapter: ' + id);
+  }
+  for (const { platform, arch } of releaseTargets('1.0.0')) {
+    const target = platform + '-' + arch;
+    if (!catalog.some(item => item.id === 'serial-driver-' + target && supportedPluginFor(item, target)))
+      throw new Error('Missing serial driver: ' + target);
   }
   if (!catalog.some(p => p.capability === 'task-search-v1' && p.apiVersion === 2)) throw new Error('Missing search plugin entry');
 }
@@ -66,7 +74,7 @@ export async function verifyRuntime(root, archive, version) {
   const packaged = JSON.parse(extractFile(archive, 'package.json').toString('utf8'));
   if (packaged.version !== version) throw new Error(`Stale runtime version: ${archive}`);
   const optionalPayload = listPackage(archive).map(name => name.replaceAll('\\', '/')).find(name =>
-    /^\/ssh-node(?:\/|$)|^\/server\/todo-lists\.mjs$|\/node_modules\/prettier(?:\/|$)|\/mermaid\.min[-.]|(?:^|\/)\.offline-source\.json$|\.devkit-plugin$/.test(name));
+    /^\/ssh-node(?:\/|$)|^\/server\/(?:todo-lists\.mjs$|linux-manual\/)|\/node_modules\/(?:prettier|@faker-js|@serialport|basic-ftp|modern-tar|@novnc|protobufjs)(?:\/|$)|\/mermaid\.min[-.]|(?:^|\/)\.offline-source\.json$|\.devkit-plugin$/.test(name));
   if (optionalPayload) throw new Error('Optional plugin payload found in desktop package: ' + optionalPayload);
   return buildFingerprint(root, archive);
 }

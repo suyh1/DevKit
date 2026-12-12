@@ -21,11 +21,12 @@ module.exports = async function archiveRules(window, installation, wait) {
     await js(`{ const button = ${selector}; button.focus(); button.click(); }`);
   };
   async function resize(width) {
-    window.setContentSize(width, 780);
-    await new Promise(resolve => setTimeout(resolve, 150));
-    const actual = await js('innerWidth');
-    if (Math.abs(actual - width) > 1) window.setContentSize(width + width - actual, 780);
-    await wait('Math.abs(innerWidth - ' + width + ') <= 1');
+    for (let attempt=0; attempt<4; attempt++) {
+      window.setContentSize(width, 780);
+      await new Promise(resolve => setTimeout(resolve, 200));
+      if (Math.abs(await js('innerWidth') - width) <= 1) return;
+    }
+    throw Error('Archive viewport: expected ' + width + ', got ' + await js('innerWidth'));
   }
   const inspector = window.webContents.debugger;
   const attachInspector = !inspector.isAttached();
@@ -64,6 +65,13 @@ module.exports = async function archiveRules(window, installation, wait) {
   try {
     if (attachInspector) inspector.attach();
     await openWorkspace('代码项目打包');
+    await wait("!!document.querySelector('.project-archive .ar-projects input[maxlength]')");
+    await setName('未保存的规则');
+    await js('window.devkitPlugins.request("disable", "project-archive")');
+    await wait('document.querySelector("#panel-project-archive")?.innerText.includes("本次会话保留了未保存的打包规则")');
+    await js('window.devkitPlugins.request("enable", "project-archive")');
+    await wait("document.querySelector('.ar-projects input[maxlength]')?.value === '未保存的规则'");
+    await setName('');
     window.setMinimumSize(360, 580);
     for (const width of [1340, 390]) {
       await resize(width);

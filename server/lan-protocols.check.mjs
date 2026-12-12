@@ -8,15 +8,22 @@ import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { Readable } from 'node:stream';
 import { ftpFixture } from '../electron/ftp-fixture.mjs';
-import { MockBinding } from '@serialport/binding-mock';
-import { openSerial } from './lan-console.mjs';
+import { createOfficialPluginStore } from './official-plugins.mjs';
 import { createLanWorkspaces } from './lan-workspaces.mjs';
 
 async function setup(t) {
   const dir = await mkdtemp(path.join(tmpdir(), 'devkit-session-'));
-  const lan = await createLanWorkspaces(dir);
+  const plugins = process.env.DEVKIT_TEST_PLUGINS === '1'
+    ? createOfficialPluginStore({ directory:path.join(dir, 'drivers'), catalogFile:path.resolve('official-plugins.json') })
+    : undefined;
+  const lan = await createLanWorkspaces(dir, undefined, plugins);
   t.after(async () => { lan.close(); await rm(dir, { recursive: true, force: true }); });
-  return { dir, lan };
+  return { dir, lan, plugins };
+}
+async function install(plugins, id) {
+  const { testPackage } = await import('../scripts/test-plugins.mjs');
+  await plugins.importFile(await testPackage(id));
+  assert.throws(() => plugins.publicFile(id, 'server/driver.mjs'));
 }
 async function listen(t, accept) {
   const server = createServer(accept).listen(0, '127.0.0.1');
@@ -54,7 +61,7 @@ test('VNC remembers passwords per endpoint across restarts and protects newer cr
 });
 
 test('Telnet negotiates interrupted IAC sequences, resizes and writes configured line endings', async t => {
-  const { lan } = await setup(t);
+  const { lan, plugins } = await setup(t);
   const accepted = Promise.withResolvers();
   const received = [];
   const port = await listen(t, socket => {
@@ -62,7 +69,11 @@ test('Telnet negotiates interrupted IAC sequences, resizes and writes configured
     accepted.resolve(socket);
   });
   const [host] = await lan.hostRequest('save', { name: 'console', mode: 'telnet', address: '127.0.0.1', port, terminalType: 'vt100', lineEnding: 'cr' });
+  await assert.rejects(lan.hostRequest('terminal-open', host), /Telnet 终端/);
+  if (!plugins) return;
+  await install(plugins, 'telnet');
   const session = await lan.hostRequest('terminal-open', { id: host.id, cols: 100, rows: 40 });
+  await assert.rejects(plugins.change('telnet','disable'), /正在处理任务/);
   const peer = await accepted.promise;
   peer.write(Buffer.from([255,253]));
   await delay(10);
@@ -81,34 +92,46 @@ test('Telnet negotiates interrupted IAC sequences, resizes and writes configured
   assert.ok(wire.includes(Buffer.from([255,250,31,0,132,0,49,255,240])));
   assert.ok(wire.includes('go\r\0'));
   await lan.hostRequest('terminal-close', session);
+  await plugins.change('telnet', 'disable');
+  await assert.rejects(lan.hostRequest('terminal-open',host), /Telnet 终端/);
+  await plugins.change('telnet', 'enable');
+  const next = await lan.hostRequest('terminal-open',host);
+  await lan.hostRequest('terminal-close',next);
+  await plugins.change('telnet', 'uninstall');
+  assert.equal((await lan.hostRequest('list'))[0].id, host.id);
 });
 
 test('serial sessions use saved line settings and remain desktop-local', async t => {
-  const { lan } = await setup(t);
+  const { lan, plugins } = await setup(t);
   const [host] = await lan.hostRequest('save', { mode: 'serial', name: 'line', address: 'com3', baudRate: 9600, dataBits: 7, stopBits: 2, parity: 'odd', flowControl: 'software', lineEnding: 'lf' });
   assert.equal(host.address, 'COM3');
   assert.deepEqual(lan.sharedHosts(false, {}), []);
-  MockBinding.createPort('COM3', { echo: true });
-  const port = await openSerial(host, MockBinding);
-  const input = once(port.stream, 'data');
-  await port.input('ok\r');
-  assert.equal((await input)[0].toString(), 'ok\n');
-  assert.equal(port.stream.settings.baudRate, 9600);
-  assert.equal(port.stream.settings.xon, true);
-  const close = once(port.stream, 'close');
-  port.dispose(); await close;
-  await assert.rejects(openSerial({ ...host, address: 'COM4' }, MockBinding), /未发现/);
+  await assert.rejects(lan.hostRequest('serial-list'), /串口驱动/);
+  await assert.rejects(lan.hostRequest('terminal-open', host), /串口驱动/);
   await assert.rejects(lan.hostRequest('terminal-open', { id: host.id }, undefined, { token: 'guest', ensureCurrent() {} }), /桌面/);
+  if (!plugins) return;
+  const id = 'serial-driver-' + process.platform + '-' + process.arch;
+  await install(plugins, id);
+  try { assert.ok(Array.isArray(await lan.hostRequest('serial-list'))); }
+  catch (error) {
+    if (process.platform !== 'linux' || !error.message.includes('驱动不可用')) throw error;
+  }
+  await plugins.change(id, 'uninstall');
+  assert.equal((await lan.hostRequest('list'))[0].baudRate, 9600);
 });
 
 test('passive FTP sessions save login, start directory and transfer files through the workspace', async t => {
-  const { lan, dir } = await setup(t);
+  const { lan, dir, plugins } = await setup(t);
   const ftp = await ftpFixture(), { port, files } = ftp;
   t.after(() => ftp.close());
   const [host] = await lan.hostRequest('save', { mode: 'ftp', name: 'files', address: '127.0.0.1', port, user: 'reader', password: 'demo', startDirectory: '/incoming' });
   assert.equal(host.hasPassword, true);
   assert.equal(host.password, undefined);
+  await assert.rejects(lan.hostRequest('file-open',host), /FTP 与 FTPS/);
+  if (!plugins) return;
+  await install(plugins, 'file-transfer');
   const session = await lan.hostRequest('file-open', { id: host.id });
+  await assert.rejects(plugins.change('file-transfer', 'uninstall'), /正在处理任务/);
   assert.deepEqual(ftp.credentials(), ['reader','demo','/incoming']);
   const listing = await lan.hostRequest('file-list', session);
   assert.equal(listing.entries[0].path, '/incoming/readme.txt');
@@ -136,4 +159,6 @@ test('passive FTP sessions save login, start directory and transfer files throug
   assert.equal(files.get('/incoming/download.txt').toString(), 'uploaded');
   await assert.rejects(lan.hostRequest('file-upload', { ...session, path: listing.directory }, dest), /同名/);
   await lan.hostRequest('terminal-close', session);
+  await plugins.change('file-transfer','uninstall');
+  assert.equal((await lan.hostRequest('list'))[0].hasPassword, true);
 });

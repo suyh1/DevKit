@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { openVncDisplay } from './lan-vnc.mjs';
 import { openDrive } from './rdp-drive.mjs';
+import { acquireWorkspaceLease } from './workspace-lease.mjs';
 import { once } from 'node:events';
 import { createConnection, isIP } from 'node:net';
 import { connect as connectTls } from 'node:tls';
@@ -150,7 +151,7 @@ function encodeInput(messages) {
   }).join('');
 }
 
-export function createRdpSessions(env = process.env) {
+export function createRdpSessions(env = process.env, plugins) {
   const sessions = new Map();
   const owned = (id, token) => {
     const session = sessions.get(id);
@@ -179,8 +180,10 @@ export function createRdpSessions(env = process.env) {
       sessions.set(id, session);
       const abort = () => session.socket?.destroy();
       signal.addEventListener('abort', abort, { once: true });
-      let timer;
+      let timer, release;
       try {
+        release = await acquireWorkspaceLease('remote-desktop', plugins);
+        signal.throwIfAborted();
         if (allowFiles && protocol === 'rdp') session.drive = await openDrive(env);
         Object.assign(options, session.drive?.options);
         const { socket, display, driveEnabled } = direct
@@ -200,7 +203,8 @@ export function createRdpSessions(env = process.env) {
         signal.removeEventListener('abort', abort);
         sessions.delete(id);
         controller.abort(); session.socket?.destroy();
-        await session.drive?.close();
+        try { await session.drive?.close(); }
+        finally { await release?.(); }
       }
     },
     async vncInput(payload, token) {

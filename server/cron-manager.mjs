@@ -5,6 +5,8 @@ import path from 'node:path';
 import { atomicFile } from './atomic-file.mjs';
 import { buildShellCommand, decodeShellOutput } from './shell-output.mjs';
 import { jobRunner } from './backend-launch.mjs';
+import { officialPlugins } from './official-plugins.mjs';
+import { acquireWorkspaceLease } from './workspace-lease.mjs';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 
@@ -172,7 +174,7 @@ function buildPlatformSnippets(job) {
   };
 }
 
-export async function createCronManager(directory) {
+export async function createCronManager(directory, plugins = officialPlugins) {
   const folder = path.join(directory, 'cron-jobs');
   const file = path.join(folder, 'state.json');
   await mkdir(folder, { recursive: true });
@@ -185,17 +187,6 @@ export async function createCronManager(directory) {
     if (err.code !== 'ENOENT') throw err;
   }
 
-  // Advance stale nextRunAt on startup so offline missed runs do not trigger a catch-up storm.
-  const startupNow = Date.now();
-  for (const job of state.jobs) {
-    if (!job.enabled) continue;
-    const nextTs = job.nextRunAt ? Date.parse(job.nextRunAt) : 0;
-    if (!nextTs || nextTs <= startupNow) {
-      try { job.nextRunAt = computeNextRuns(job.schedule, job.timezone, 1, startupNow)[0]; }
-      catch { /* skip invalid schedule */ }
-    }
-  }
-
   const running = new Map();
   let closed = false;
   let saveChain = Promise.resolve();
@@ -204,9 +195,63 @@ export async function createCronManager(directory) {
     return saveChain;
   };
 
-  function runJob(job, trigger = 'schedule') {
+  // Keep one host-owned timer. Disabled or missing plugins pause the entire
+  // schedule without changing individual jobs or replaying missed times.
+  let enabled;
+  const pausedCount = () => enabled ? 0 : state.jobs.filter(job => job.enabled).length;
+  function refreshSchedule() {
+    if (closed) return;
+    let active;
+    try { active = !plugins || plugins.has('cron-jobs'); }
+    catch { active = false; }
+    if (active === enabled) return;
+    enabled = active;
+    if (!enabled) {
+      const count = pausedCount();
+      if (count) console.warn(`已有 ${count} 个定时任务暂停。安装并启用「定时任务」后将从下次计划时间恢复，不补跑错过的任务。`);
+      return;
+    }
+    const now = Date.now();
+    let changed = false;
+    for (const job of state.jobs) {
+      if (!job.enabled || Date.parse(job.nextRunAt) > now) continue;
+      try {
+        job.nextRunAt = computeNextRuns(job.schedule, job.timezone, 1, now)[0];
+        changed = true;
+      } catch { /* keep invalid schedules for editing */ }
+    }
+    if (changed) void persist();
+  }
+  const unsubscribe = plugins?.onChange(refreshSchedule);
+  refreshSchedule();
+
+  function runJob(job, trigger) {
     if (closed) throw fail('定时任务中心已经停止。', 503);
     if (running.has(job.id)) throw fail('该任务正在执行中，请等待完成或先停止。', 409);
+    // Reserve the job synchronously, before the store acquires its file lock.
+    const due = job.nextRunAt;
+    const ready = Promise.withResolvers();
+    const run = { stop() { this.cancelled = true; } };
+    running.set(job.id, run);
+    run.done = (async () => {
+      const release = await acquireWorkspaceLease('cron-jobs', plugins);
+      try {
+        if (closed || run.cancelled || !state.jobs.includes(job)) throw fail('任务启动已取消。', 409);
+        if (trigger === 'schedule') {
+          if (!enabled || !job.enabled || job.nextRunAt !== due) throw fail('计划已变更。', 409);
+          job.nextRunAt = computeNextRuns(job.schedule, job.timezone, 1)[0];
+        }
+        const child = launch(job, trigger);
+        run.stop = child.stop;
+        ready.resolve({ record: child.record, done: run.done });
+        await child.done;
+      } finally { await release(); }
+    })().finally(() => running.delete(job.id));
+    run.done.catch(ready.reject);
+    return ready.promise;
+  }
+
+  function launch(job, trigger) {
     const runId = randomUUID();
     const startedAt = new Date().toISOString();
     const t0 = Date.now();
@@ -256,7 +301,6 @@ export async function createCronManager(directory) {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        running.delete(job.id);
         record.durationMs = Date.now() - t0;
         record.exitCode = code ?? -1;
         record.status = timedOut ? 'timeout' : stopped ? 'cancelled' : code === 0 ? 'success' : 'failed';
@@ -264,28 +308,25 @@ export async function createCronManager(directory) {
         record.output = (errMsg ? `[error] ${errMsg}\n` : '') + decoded;
         job.lastRunAt = startedAt;
         job.lastStatus = record.status;
-        void persist();
-        resolve(record);
+        persist().then(() => resolve(record));
       };
       child.once('error', (err) => finalize(-1, err.message));
       if (!windows) child.once('exit', kill);
       child.once('close', (code) => finalize(code));
     });
-    running.set(job.id, { done, stop() { stopped = true; kill(); } });
-    return { record, done };
+    return { record, done, stop() { stopped = true; kill(); } };
   }
 
   // Lightweight background scheduler
   const ticker = setInterval(() => {
+    if (!enabled) return;
     const now = Date.now();
     for (const job of state.jobs) {
       if (!job.enabled || running.has(job.id)) continue;
       try {
         const nextTs = job.nextRunAt ? Date.parse(job.nextRunAt) : 0;
         if (nextTs && nextTs <= now) {
-          const [upcoming] = computeNextRuns(job.schedule, job.timezone, 1);
-          job.nextRunAt = upcoming;
-          void runJob(job, 'schedule');
+          void runJob(job, 'schedule').catch(() => refreshSchedule());
         } else if (!nextTs) {
           job.nextRunAt = computeNextRuns(job.schedule, job.timezone, 1)[0];
         }
@@ -295,6 +336,7 @@ export async function createCronManager(directory) {
   ticker.unref?.();
 
   return {
+    get pausedJobCount() { return pausedCount(); },
     async request(action, payload = {}, access = { edit: true, control: true }) {
       if (action === 'get') {
         return {
@@ -371,24 +413,25 @@ export async function createCronManager(directory) {
         if (!access.control) throw fail('未授予立即执行权限。', 403);
         const job = state.jobs.find((j) => j.id === payload.id);
         if (!job) throw fail('未找到定时任务。', 404);
-        const { record, done } = runJob(job, 'manual');
+        const { record, done } = await runJob(job, 'manual');
         if (payload.background !== true) await done;
         return { record, jobs: state.jobs.map((j) => ({ ...j, running: running.has(j.id) })), history: state.history.slice(0, 100) };
       }
       if (action === 'stop-run') {
         if (!access.control) throw fail('未授予停止任务权限。', 403);
         const active = running.get(payload.id);
-        if (active) { active.stop(); await active.done; }
+        if (active) { active.stop(); await Promise.allSettled([active.done]); }
         return { stopped: !!active };
       }
       throw fail('未知的定时任务操作。', 404);
     },
     async close() {
       closed = true;
+      unsubscribe?.();
       clearInterval(ticker);
       const active = [...running.values()];
       for (const job of active) job.stop();
-      await Promise.all(active.map(job => job.done));
+      await Promise.allSettled(active.map(job => job.done));
       await saveChain;
     },
   };

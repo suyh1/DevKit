@@ -123,6 +123,7 @@ export default function ToolOptions({ toolId, options, busy, onChange, area = 'a
     const location = inputFields[toolId]?.includes(field.key) ? 'input' :
       outputFields[toolId]?.includes(field.key) ? 'output' : 'toolbar';
     if (area !== 'all' && area !== location) return false;
+    if (toolId === 'proto-diff' && field.key === 'messageType') return options.mode === 'encode' || options.mode === 'decode';
     if (toolId === 'css-unit' && field.key === 'viewport') return [options.from, options.to].includes('vw');
     if (toolId === 'css-unit' && field.key === 'base') return [options.from, options.to].some(unit => unit === 'em' || unit === 'rem');
     if (toolId === 'cors-csp' && ['resource', 'testUrl'].includes(field.key)) return options.mode === 'csp';

@@ -1,7 +1,5 @@
 [
-  "@faker-js/faker",
   "ssh2",
-  "basic-ftp",
   "socks",
   "smart-buffer",
   "ip-address",
@@ -10,7 +8,6 @@
   "safer-buffer",
   "tweetnacl",
   "@zip.js/zip.js",
-  "modern-tar",
   "yazl",
   "buffer-crc32"
 ]

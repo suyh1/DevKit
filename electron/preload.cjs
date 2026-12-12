@@ -22,6 +22,11 @@ contextBridge.exposeInMainWorld('devkitDesktop', {
   chooseClose: (action, remember) => desktopRequest('devkit:choose-close', action, remember),
 });
 contextBridge.exposeInMainWorld('devkitPlugins', {
+  onDownloadProgress: listener => {
+    const handler = (_event, progress) => listener(progress);
+    ipcRenderer.on('devkit:plugin-download', handler);
+    return () => ipcRenderer.removeListener('devkit:plugin-download', handler);
+  },
   commandStatus: retry => desktopRequest('devkit:plugin-command-status', retry === true),
   request: (action, id) => desktopRequest('devkit:plugins', action, id),
   onChange: listener => {

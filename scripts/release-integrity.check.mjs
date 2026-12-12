@@ -6,25 +6,29 @@ import path from 'node:path';
 import { createPackage } from '@electron/asar';
 import { buildFingerprint, desktopSources, releaseTargets, sha256, validateIdentity, verifyReleaseSearch, verifyRuntime } from './release-integrity.mjs';
 import { cleanArtifacts } from './clean-artifacts.mjs';
-import { supportedPlugin, validateCatalog } from '../server/plugin-catalog.mjs';
+import { supportedPluginFor, validateCatalog, toolContracts, workspaceIds } from '../server/plugin-catalog.mjs';
 const catalogFile = new URL('../official-plugins.json', import.meta.url);
 
 test('the offline catalog is signed and contains all supported adapters', async () => {
   const doc = JSON.parse(await readFile(catalogFile, 'utf8'));
   const plugins = validateCatalog(doc);
-  assert.ok(plugins.every(p => supportedPlugin(p) && p.category && p.categoryName && p.categoryEn && p.icon));
+  const platforms = releaseTargets('1.0.0').map(({platform,arch}) => platform + '-' + arch);
+  assert.ok(plugins.every(p => platforms.some(target => supportedPluginFor(p,target)) && p.category && p.categoryName && p.categoryEn && p.icon));
   for (const id of ['mermaid','project-todos','ssh-node-linux-arm64','ssh-node-linux-x64','ssh-node-win32-x64','task-search',
-    'excel','parquet','sqlite-viewer','geography','font-inspector','image-tools','svg-optimizer','code-format'])
+    ...toolContracts.keys(), ...workspaceIds, 'project-archive','linux-manual','file-transfer','telnet', ...platforms.map(p => 'serial-driver-' + p)])
     assert.ok(plugins.some(p => p.id === id), 'Missing adapter: ' + id);
   doc.plugins[0].version = '99.0.0';
   assert.throws(() => validateCatalog(doc), /签名/);
 });
 
-test('the desktop and standalone service have no dependency on the formatter engine', async () => {
+test('the desktop and standalone service exclude optional libraries and native modules', async () => {
   const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   const runtime = JSON.parse(await readFile(new URL('./server-runtime.json', import.meta.url), 'utf8'));
   assert.ok(!manifest.dependencies.prettier && !manifest.devDependencies.prettier);
-  assert.ok(!runtime.includes('prettier'));
+  for (const name of ['prettier','@faker-js/faker','@serialport/bindings-cpp','@serialport/stream','@novnc/novnc','basic-ftp','protobufjs','markdown-it','modern-tar']) {
+    assert.ok(!manifest.dependencies[name], name);
+    assert.ok(!runtime.includes(name), name);
+  }
 });
 
 test('release excludes optional search payloads even when unreferenced', async () => {
@@ -108,6 +112,9 @@ test('runtime inspection detects stale lazy chunks, desktop source and app versi
     await assert.rejects(verifyRuntime(root, archive, '1.4.0'), /preload.cjs/);
     for (const [file, expected] of [
       ['node_modules/prettier/standalone.mjs', /Optional plugin payload.*node_modules\/prettier/],
+      ['node_modules/@serialport/binding.node', /Optional plugin payload.*serialport/],
+      ['node_modules/@faker-js/index.js', /Optional plugin payload.*faker-js/],
+      ['server/linux-manual/guide.md', /Optional plugin payload.*linux-manual/],
       ['ssh-node/linux-arm64.gz', /Optional plugin payload.*ssh-node/],
     ]) {
       const payload = path.join(stage, file);

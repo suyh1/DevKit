@@ -8,6 +8,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { atomicFile } from './atomic-file.mjs';
+import { acquireWorkspaceLease } from './workspace-lease.mjs';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const MAX_CAPTURES = 200;
@@ -128,7 +129,7 @@ function proxyConfig(payload) {
   };
 }
 
-export async function createTrafficProxy(directory, { collab } = {}) {
+export async function createTrafficProxy(directory, { collab, plugins } = {}) {
   const folder = path.join(directory, 'traffic-proxy');
   const file = path.join(folder, 'state.json');
   await mkdir(folder, { recursive: true });
@@ -153,7 +154,7 @@ export async function createTrafficProxy(directory, { collab } = {}) {
       const updated = { ...profile, ...changes };
       await persist(profiles().map(item => item === profile ? updated : item));
       Object.assign(profile, changes);
-    });
+    }, plugins);
     proxies.set(profile.id, proxy);
     return proxy;
   }
@@ -210,8 +211,9 @@ export async function createTrafficProxy(directory, { collab } = {}) {
   };
 }
 
-function createListener(state, collab, update) {
+function createListener(state, collab, update, plugins) {
   let server = null;
+  let release;
   let activePort = 0;
   let activeHost = '';
   const sockets = new Set();
@@ -442,6 +444,7 @@ function createListener(state, collab, update) {
     for (const sock of sockets) sock.destroy();
     sockets.clear();
     await new Promise((resolve) => closing.close(() => resolve()));
+    await release();
   }
 
   async function startServer() {
@@ -462,10 +465,16 @@ function createListener(state, collab, update) {
       sockets.add(sock);
       sock.once('close', () => sockets.delete(sock));
     });
-    await new Promise((resolve, reject) => {
-      srv.once('error', (err) => reject(fail(`代理端口 ${port} 启动失败：${err.message}`, 409)));
-      srv.listen(port, host, () => resolve());
-    });
+    release = await acquireWorkspaceLease('traffic-proxy', plugins);
+    try {
+      await new Promise((resolve, reject) => {
+        srv.once('error', (err) => reject(fail(`代理端口 ${port} 启动失败：${err.message}`, 409)));
+        srv.listen(port, host, () => resolve());
+      });
+    } catch (error) {
+      await release();
+      throw error;
+    }
     server = srv;
     activePort = srv.address().port;
     activeHost = host;

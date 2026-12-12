@@ -4,9 +4,11 @@
 
 总览、工具库和全局搜索共用本地任务索引。例如「两次截图哪里不一样」打开截图对比，「看下 SSL 证书离失效还有多久」打开证书检查。「把 TSV 表格变成 JSON 数组」会选中制表符，「怎么把 CSV 转为 JSON」会选中逗号。总览可以直接导入一个或两个 ZIP / JAR，选择推荐后把文件带入工具。恢复 DevKit 的配置备份时，从顶部「配置文件 → 恢复 configs ZIP」选入 ZIP。
 
-Excel、Parquet、SQLite、字体、图片、SVG、地理工具和前端代码格式化保留总览匹配。桌面端缺少插件时，选中推荐仍可带入文件或文本，从任务提示进入「官方插件」安装或启用后返回原任务。JSON 格式化、文本处理、CSV、在线数据库连接、白板和快传等入口独立可用。
+总览会推荐尚未安装的插件工具。桌面端选中推荐仍可带入文件或文本，从任务提示进入「官方插件」安装或启用后返回原任务。Java 与 JVM 诊断、前端性能分析、Protobuf、批量 Mock 数据和专业 SQL 分析也支持这种用法。数据库与缓存、白板等共享栏目由提供服务的主机安装插件。JSON、基础 SQL 格式化、文本处理、CSV、快传和基础 SSH、SFTP 仍可独立使用。
 
-桌面端总览输入「官方插件」可打开管理页。输入「离线安装插件」「设置插件文件夹」或插件包文件名（如 `excel-1.0.0.devkit-plugin`），也可以拖入插件包，选择推荐进入「官方插件 → 离线安装」。请在该页选择插件包所在的文件夹，核对后再安装。识别文件名或拖入文件不会自动授权目录或安装插件。
+桌面端总览输入「官方插件」可打开管理页。准备离线安装包时，输入「一键下载全部插件」「下载离线插件库」「批量下载所有插件」或「导出离线插件库」，选择推荐进入「官方插件 → 在线安装」。在在线库中选择保存位置后再下载。
+
+使用已有的插件包时，输入「打开离线插件库」「离线安装插件」「设置插件文件夹」或插件包文件名（如 `excel-1.0.0.devkit-plugin`），也可以拖入插件包，选择推荐进入「官方插件 → 离线安装」。请在该页选择插件包所在的文件夹，核对后再安装。总览推荐只负责导航，不会自动授权目录、下载或安装插件。
 
 ## 自然语言检索
 
@@ -16,6 +18,7 @@ Excel、Parquet、SQLite、字体、图片、SVG、地理工具和前端代码�
 | 谁占用了 9020 端口？报错码 48 | 按与端口关联的数字 9020 筛选。 |
 | localhost:9020 连不上 | 在监控中心打开 TCP 检测草稿并预填主机和端口。也可输入「测端口通不通」，再填写目标。 |
 | 我想要 JSON，手头是 TSV | CSV 转 JSON，分隔符为制表符。 |
+| Protobuf 编码 / Protobuf 解码 | 进入 Protobuf 字段兼容性工具，预选编码或解码。左侧填入消息定义，右侧填入 JSON 或 Base64。 |
 | 帮我格式化 TSX 代码 | 前端代码格式化，选中 TypeScript / TSX。也可指定 JS、JSX、CSS、SCSS 或 HTML。 |
 | 不要生成二维码，我想读图里的码 | 离线二维码工具的识别模式。 |
 | 帮我把这张图瘦个身 | 图片压缩，对应工具中选择原图。 |
@@ -37,7 +40,7 @@ Excel、Parquet、SQLite、字体、图片、SVG、地理工具和前端代码�
 | JSON 转 CSV（`json-csv`） | JSON 对象数组 |
 | JSON 路径提取（`json-path`） | JSON 对象或数组。遇到对象数组时预填 `$[*]`，对象中仅有一个非空记录数组时预填该字段路径。例如 `{"items":[{"id":1}]}` 会带入 `$["items"][*]`，提取后可直接转为 CSV |
 | JSON Schema 生成与校验（`json-schema`） | JSON 对象或数组，可据此推断 Schema |
-| 批量 Mock 数据（`mock-data`） | JSON 样本或带 type、properties 的 Schema |
+| 批量 Mock 数据（`mock-data`） | 输入「Mock 数据」或粘贴 JSON 对象、非空数组，按样本生成。带 `type: object` 与 `properties` 或 `type: array` 与 `items` 的 JSON Schema 会选中 Schema 模式，同时推荐接口模拟服务。 |
 | .env ↔ JSON（`env`） | 环境变量赋值，如 PORT=8080 |
 | Properties ↔ JSON（`properties`） | 点分键赋值，如 server.port=8080 |
 | JSON Lines ↔ JSON 数组（`json-lines`） | 逐行 JSON 记录或一个 JSON 数组，按输入选择转换方向 |
@@ -66,27 +69,27 @@ Excel、Parquet、SQLite、字体、图片、SVG、地理工具和前端代码�
 | HTTP 请求代码生成（`http-code`） | 含 HTTP(S) url 的 JSON 请求配置。该配置通过校验时，也可从「HTTP 调试」推荐带入原请求 |
 | HTTP 状态码速查（`http-status`） | 三位 HTTP 状态码，如 404 |
 | SemVer 版本范围检查（`semver`） | 单个或逐行的语义版本号 |
-| MyBatis 日志还原 SQL（`mybatis-sql`） | 配对的 Preparing 和 Parameters 日志 |
-| PostgreSQL 执行计划（`pg-plan`） | 含 Plan 和 Node Type 的 PostgreSQL JSON 计划 |
-| Maven 依赖来源（`maven-path`） | 含树形前缀和 Maven 坐标的依赖树 |
+| MyBatis 日志还原 SQL（`mybatis-sql`） | 配对的 `Preparing:` 和 `Parameters:` 日志，同时推荐日志中心 |
+| PostgreSQL 执行计划（`pg-plan`） | 含 `Plan` 和 `Node Type` 的 PostgreSQL JSON 计划，单个对象和数组均可识别 |
+| Maven 依赖来源（`maven-path`） | 带树形前缀和 Maven 坐标的依赖树，如 `[INFO] +- org.example:app:jar:1.2:compile` |
 | Git 忽略规则解释（`git-ignore`） | 通配忽略行或取反规则，如 *.log |
 | npm 依赖版本比较（`npm-lock-diff`） | 带 lockfileVersion 及依赖表的 package-lock JSON |
 | Git 中文更新说明（`changelog`） | Conventional Commit 标题，可带提交短哈希 |
 | SBOM 组件比较（`sbom-diff`） | 带 bomFormat 的 CycloneDX JSON |
-| Protobuf 字段兼容性（`proto-diff`） | Protobuf syntax 或 message 声明 |
+| Protobuf 字段兼容性（`proto-diff`） | 粘贴 `syntax="proto3";`、`syntax="proto2";` 或 `message` 声明，带入基准定义后补充新版。输入 `user.proto` 可打开导入入口。编解码也可用包含依赖的 Base64 FileDescriptorSet。 |
 | JS/TS 语法模板检索（`ast-search`） | JavaScript 或 TypeScript 声明 |
 | Java 线程栈分析（`thread-dump`） | 带 java.lang.Thread.State 的线程转储 |
-| GC 停顿时间线（`gc-pauses`） | 带 GC 停顿标记的 JVM 日志 |
-| Source Map 堆栈定位（`source-map`） | 含 sources 和 mappings 的 v3 Source Map |
+| GC 停顿时间线（`gc-pauses`） | 带 `GC(1) Pause`、`[GC` 或 `[Full GC` 标记的 JVM 日志，也可打开日志中心 |
+| Source Map 堆栈定位（`source-map`） | 含 `sources` 和 `mappings` 的 v3 Source Map 或 `app.js.map` 文件名，右侧补充异常堆栈 |
 | HAR 请求耗时分析（`har-waterfall`） | 含 log.entries 的 HAR 文件内容 |
 | OpenAPI 兼容性比较（`openapi-diff`） | 含 openapi 和 paths 的 JSON 或 YAML 契约 |
-| CPU 采样火焰图（`cpu-profile`） | 含 nodes、samples 的 V8 CPU 采样 |
-| 构建体积归因（`bundle-size`） | 含 outputs 的 esbuild 统计或含 assets、modules 的 Webpack 统计 |
+| CPU 采样火焰图（`cpu-profile`） | 含 `nodes`、`samples`、`timeDeltas` 的 V8 CPU 采样或 `.cpuprofile` 文件名 |
+| 构建体积归因（`bundle-size`） | esbuild 的 `outputs` 带字节数，或 Webpack 的 `modules` 带名称与大小时按依赖归因。只有 `assets` 时按输出文件对比。右侧补充新版统计。 |
 | HTTP 缓存计算（`http-cache`） | Cache-Control、Age、ETag 等响应头 |
 | Cookie 发送条件（`cookie-context`） | Set-Cookie 响应头 |
-| JAR 内容检查（`jar-inspect`） | 文件名后缀 .jar、.war 或 .zip |
-| 多数据库 SQL 方言转换（`sql-dialect`） | 以 SELECT、CREATE TABLE 等开头的 SQL 语句 |
-| DDL 变更风险与锁表评估（`ddl-impact`） | 含 ALTER TABLE、CREATE INDEX、DROP TABLE 或 TRUNCATE 的变更脚本 |
+| JAR 内容检查（`jar-inspect`） | 文件名后缀 .jar、.war 或 .zip。JAR 还可进入服务管理，JAR / ZIP 均保留压缩包清单与对比。 |
+| 多数据库 SQL 方言转换（`sql-dialect`） | 以 SELECT、CREATE TABLE 等开头的 SQL，保留基础 SQL 格式化和数据库工作台的查询入口 |
+| DDL 变更风险与锁表评估（`ddl-impact`） | ALTER TABLE、CREATE INDEX、CREATE UNIQUE INDEX、DROP TABLE 或 TRUNCATE 变更脚本，默认查看评估报告。可在右侧补充现有表结构。 |
 
 ## 编码、文本与标识
 
@@ -162,6 +165,8 @@ Excel、Parquet、SQLite、字体、图片、SVG、地理工具和前端代码�
 
 ## 共享栏目
 
+输入「团队知识库与开发文档」或「Mock 数据与接口」，可选择同一插件提供的两个入口。「高级终端」打开主机清单，连接终端后可查找历史输出或另存为文本。输入「VNC 远程桌面」「RDP 远程桌面」「串口驱动」「FTP 文件传输」「FTPS 文件传输」「Telnet 终端」可直接打开对应协议的会话草稿。总览不会代为连接主机或执行命令。
+
 从内容打开栏目时，Compose YAML 可载入已登记项目的编辑区，`.env` 进入变量批量导入，Hosts 映射进入方案草稿，Cron 进入新增任务的计划字段。数据库工具将连接串（允许省略密码）填入连接草稿，把 SQL 带入查询编辑区。WebSocket 和 UDP URI 进入对应协议的端点草稿。含敏感字段的结构化 JSON 也会推荐保形脱敏或密钥扫描，RBAC JSON 会打开权限模式。
 
 带有共享栏目片段的 HTTP(S) 链接也会推荐对应栏目，并保留链接指向的资源。例如，`#jar/服务ID` 定位到服务所在页，`#logs/instance%3A服务ID` 打开服务日志，`#nginx/主机ID%3A实例ID` 和 `#lan-hosts/主机ID` 分别定位到实例和主机。
@@ -173,29 +178,29 @@ Excel、Parquet、SQLite、字体、图片、SVG、地理工具和前端代码�
 | 监控中心（`monitor`） | HTTP(S) 地址或 TCP 检测地址 |
 | HTTP 调试（`http`） | HTTP(S) 地址、cURL、HTTP 请求行、请求配置或 OpenAPI/Swagger |
 | 项目中心（`projects`） | HTTP(S) 项目入口或项目中心导出 JSON |
-| 开发文档管理（`dev-docs`） | 输入「Linux 命令大全」打开手册；`df -h`、`ls -la`、`journalctl -b` 等常用命令带入全文搜索，定位对应章节。文档链接直接打开指定文档或章节。 |
-| 团队知识库（`knowledge`） | Markdown 文档 |
+| 开发文档管理（`dev-docs`） | 「开发文档」打开文档库。「Linux 命令手册」「Linux 命令大全」打开可选手册。`df -h`、`ls -la`、`tail -f /var/log/app.log`、`uname -a`、`journalctl -b` 等常用命令带入全文搜索。文档链接直接打开指定文档或章节。 |
+| 团队知识库（`knowledge`） | 输入「知识库」、Markdown 文档或 .md / .markdown 文件名，同时保留 Markdown 文档体检 |
 | 待办清单（`project-todos`） | Markdown 复选框或 ☐、✔、✘ 任务行；将文本带入新清单导入框，命名后保存。缺少插件时可安装并继续导入 |
-| 代码项目打包（`project-archive`） | 输入 `打包代码项目 /srv/repos/api` 或 `代码项目打包 "D:\研发项目\API 服务"`。授权文件夹及其子目录直接进入当前项目模式；其他目录预填到「授权文件夹」，确认后进入规则配置。也可在来源选择弹窗改选其他已授权的项目文件夹。 |
+| 代码项目打包（`project-archive`） | 输入「项目打包」选择文件夹，也可输入 `打包代码项目 /srv/repos/api` 或 `代码项目打包 "D:\研发项目\API 服务"`。授权文件夹及其子目录直接进入当前项目模式；其他目录预填到「授权文件夹」，确认后进入规则配置。也可在来源选择弹窗改选其他已授权的项目文件夹。 |
 | 本机文件共享管理（`file-shares`） | 本地绝对路径或 UNC 共享路径 |
-| 跨网路由与隧道（`relay`） | “跨网路由与隧道”“跨网互联”“网段互联”“一键接入网段”“取消网段部署”“局域网互通”“B 通过 A 访问 C”“访问 A 可达的所有网段”打开网段模式；“A=192.0.2.1”“跳板机 A 192.0.2.1”“跨网路由 192.0.2.1”预填 A。单独的 IPv4、CIDR 或普通 SSH 命令保留原有主机或本机工具匹配。“检测 A 的能力”“服务转发”打开服务模式，“跨网转发 c.example:8080”预填目标。“B 和 C 想互相访问”“B、C 双向互通”“原 IP 整机互通”“检测双向互通”“双向路由”“跨网路由补录 SSH 管理档案”“B 经 A 补录 C”“C 经 A 补录 B”打开双主机方案；“A=192.0.2.1 B=192.0.2.2 C=192.0.2.6”带入三个地址。 |
+| 跨网路由与隧道（`relay`） | “跨网隧道”“跨网路由与隧道”“跨网互联”“网段互联”“一键接入网段”“取消网段部署”“局域网互通”“B 通过 A 访问 C”“访问 A 可达的所有网段”打开网段模式；“A=192.0.2.1”“跳板机 A 192.0.2.1”“跨网路由 192.0.2.1”预填 A。单独的 IPv4、CIDR 或普通 SSH 命令保留原有主机或本机工具匹配。“检测 A 的能力”“服务转发”打开服务模式，“跨网转发 c.example:8080”预填目标。“B 和 C 想互相访问”“B、C 双向互通”“原 IP 整机互通”“检测双向互通”“双向路由”“跨网路由补录 SSH 管理档案”“B 经 A 补录 C”“C 经 A 补录 B”打开双主机方案；“A=192.0.2.1 B=192.0.2.2 C=192.0.2.6”带入三个地址。 |
 | 局域网快传（`transfer`） | 文件名、本地路径或 HTTP(S) 链接。输入“快速链接设置”或“快传链接设置”可进入该栏目，在标题栏管理快传端口。 |
-| 接口模拟服务（`mock`） | OpenAPI/Swagger 定义或 JSON Schema |
-| 截图协作白板（`whiteboard`） | 图片文件名，如 screenshot.png |
+| 接口模拟服务（`mock`） | 输入「Mock 接口」「接口模拟」或粘贴 OpenAPI / Swagger 定义、JSON Schema |
+| 截图协作白板（`whiteboard`） | 输入「白板」或图片文件名，如 screenshot.png。图片仍可进入本机对比和压缩工具。 |
 | Nginx 配置（`nginx`） | server、upstream 配置块或 proxy_pass 指令 |
 | 服务管理（`jar`） | JAR、可执行程序或脚本路径，java -jar、npm run、python3 main.py 或 node server.mjs 启动命令；打开相应登记表单并带入入口、JVM 参数、npm 脚本或应用参数。输入“替换服务文件”“替换 JAR”“恢复服务备份”或“恢复 JAR 备份”打开服务列表，从中选择已登记实例 |
-| 远程主机与终端（`lan-hosts`） | 单个 IPv4 地址可带入 SSH 档案；SSH、SFTP、VNC、RDP、Telnet、FTP 和 FTPS 连接 URI（如 `vnc://[::1]:5901`、`sftp://dev@host:2222`）、`新建 VNC 会话`、`ssh -p 2222 dev@host` 或 `sftp -P 2222 dev@host` 打开对应的新建表单并预填地址、端口及适用的用户名。`SFTP 上传文件夹`、`SFTP 文件传输` 或 `FileZilla` 打开 SFTP 档案，连接后进入双栏文件工作区。`vnc desk.local:1` 按显示号预填 TCP 端口 5901。`rdp://desk.local:3390` 可预填远程桌面的自定义端口。双击已保存的主机可直接打开其协议会话，右键或点行末「…」可查看完整地址和管理操作。连接后选择「会话全屏」，可在上沿直接切换会话，也可用「全部会话」按名称、协议或地址查找，再用「工具」操作当前会话。进入会话后可传长文本；`vnc://desktop.local` 走桌面 VNC 的位图协商，`rdp://desktop.local` 的网页连接可使用已启用的会话中转盘。例如 `telnet switch.local 2323` 带入终端端口，`ftps://dev@nas/backups` 带入隐式 TLS 和起始目录，`COM3 115200` 或 `/dev/ttyUSB0` 带入桌面串口设备及波特率。CIDR 进入子网计算。 |
-| 数据库与缓存工作台（`db-workbench`） | SQLite 文件名（`.sqlite`/`.db`）、SQL 语句、`redis://`/`mysql://`/`postgres://` 连接串，或输入“数据库连接”“Redis 客户端” |
-| 容器与 Compose 管理（`containers`） | `docker-compose.yml` 文件名、含 `services:` 与 `image:` 的 Compose YAML、`docker compose` / `docker ps` 命令或输入“容器管理” |
+| 远程主机与终端（`lan-hosts`） | 单个 IPv4 地址可带入 SSH 档案；SSH、SFTP、VNC、RDP、Telnet、FTP 和 FTPS 连接 URI（如 `vnc://[::1]:5901`、`sftp://dev@host:2222`）、`新建 VNC 会话`、`ssh -p 2222 dev@host` 或 `sftp -P 2222 dev@host` 打开对应的新建表单并预填地址、端口及适用的用户名。`SFTP 上传文件夹`、`SFTP 文件传输` 或 `FileZilla` 打开 SFTP 档案，连接后进入双栏文件工作区。`vnc desk.local:1` 按显示号预填 TCP 端口 5901。`rdp://desk.local:3390` 可预填远程桌面的自定义端口。双击已保存的主机可直接打开其协议会话，右键或点行末「…」可查看完整地址和管理操作。连接后选择「会话全屏」，可在上沿直接切换会话，也可用「全部会话」按名称、协议或地址查找，再用「工具」操作当前会话。进入会话后可传长文本；`vnc://desktop.local` 走桌面 VNC 的位图协商，`rdp://desktop.local` 的网页连接可使用已启用的会话中转盘。例如 `telnet switch.local 2323` 带入终端端口，`ftps://dev@nas/backups` 带入隐式 TLS 和起始目录，`COM3 115200`、`/dev/ttyUSB0`、`/dev/ttyAMA0` 或 `/dev/cu.usbserial-A10 9600` 带入桌面串口设备及波特率。CIDR 进入子网计算。 |
+| 数据库与缓存工作台（`db-workbench`） | SQLite 文件名（`.sqlite`/`.db`）、SQL 语句、`redis://`/`mysql://`/`postgres://` 连接串，或输入“数据库与缓存”“数据库连接”“Redis 客户端” |
+| 容器与 Compose 管理（`containers`） | `docker-compose.yml` 文件名、含 `services:` 与 `image:` 或 `build:` 的 Compose YAML、`docker compose` / `docker ps` / `podman logs` 命令或输入「容器与 Compose」「容器管理」 |
 | 定时任务调度中心（`cron-jobs`） | 五字段或带秒的六字段 Cron 表达式可带入新增任务的计划字段；也可输入“定时任务”“任务调度”打开列表 |
-| 团队环境配置与密钥中心（`env-vault`） | `.env` 环境变量赋值行，或输入“环境配置”“密钥中心” |
-| 运维脚本库与参数化手册（`runbooks`） | 输入“运维脚本”“运维手册”“runbook”或“排障脚本” |
+| 团队环境配置与密钥中心（`env-vault`） | `.env` 环境变量赋值行，或输入“环境配置”“环境密钥”“密钥中心” |
+| 运维脚本库与参数化手册（`runbooks`） | 输入“运维脚本库”“运维脚本”“运维手册”“runbook”或“排障脚本” |
 | 发布单与操作审计中心（`audit-release`） | 输入“发布单”“操作审计”或“审计日志” |
 | Hosts 与端口进程管理（`net-diag`） | Hosts 映射行（如 `127.0.0.1 api.local`），或输入「Hosts 切换」「端口占用」「网络诊断」。输入「9000 端口是哪个程序占的」会打开端口排查并按 9000 精确筛选。 |
-| HTTP 代理与故障注入（`traffic-proxy`） | HTTP 请求行、cURL 命令，或输入“流量代理”“抓包代理”“多代理抓包”“联调抓包”“共享抓包”“故障注入”“故障代理” |
+| HTTP 代理与故障注入（`traffic-proxy`） | HTTP 请求行、cURL 命令，或输入“HTTP 代理”“流量代理”“抓包代理”“多代理抓包”“联调抓包”“共享抓包”“故障注入”“故障代理” |
 | 故障快照与复盘（`incident-blackbox`） | 输入“故障快照”“现场快照”或“故障复盘” |
-| 网络与串口协议调试（`protocol-lab`） | `ws://`/`wss://`/`udp://` 地址，或输入“协议调试”“WebSocket 调试”“TCP 调试”“串口调试” |
-| 多机环境基线比对（`fleet-radar`） | 输入“基线比对”“环境漂移”“多机巡检”或“环境基线” |
+| 网络与串口协议调试（`protocol-lab`） | `ws://`、`wss://`、`udp://` 地址，或输入「网络协议调试」「WebSocket 调试」「SSE 调试」「TCP 调试」「串口调试」。单独的 `tcp://db.example:5432` 进入监控中心。 |
+| 多机环境基线比对（`fleet-radar`） | 输入“多机基线”“基线比对”“环境漂移”“多机巡检”或“环境基线” |
 
 识别结果带入输入时显示目标工具在该模式下的操作名。键盘可从输入末尾按 ↓ 转到首个可见候选，也可从任意光标位置按 Alt+↓，使用方向键及 Enter 打开。以工具名检索时仍直接打开原工具。
 

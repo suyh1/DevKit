@@ -10,6 +10,7 @@ export interface AnalysisSpec {
   category: string;
   description: string;
   sample: string;
+  sampleTarget?: string;
   ext: string;
   options: Options;
   labels: Record<string, string | [string, string][]>;
@@ -224,11 +225,18 @@ export const analysisTools = [
     name: 'Protobuf 字段兼容性',
     english: 'Protobuf Wire Compatibility',
     category: '代码与查询',
-    description: '按消息全名和字段号对比类型、名称及删除后的 reserved 区间。',
+    description: '按消息全名和字段号核对两版 .proto 定义，或按消息定义在 JSON 与 Protobuf Base64 之间编解码。',
     sample: 'syntax="proto3"; message User { string name=1; int32 age=2; }',
+    sampleTarget: 'syntax="proto3"; message User { bytes nickname=1; reserved 2; }',
     ext: 'csv',
-    options: { target: 'syntax="proto3"; message User { bytes nickname=1; reserved 2; }' },
-    labels: {},
+    options: {
+      mode: 'diff', messageType: '', target: '',
+      'draft-diff': '', 'draft-encode': '', 'draft-decode': '',
+    },
+    labels: {
+      mode: [['diff', '检查兼容性'], ['encode', '编码'], ['decode', '解码']],
+      messageType: '消息全名（单个消息可留空）',
+    },
     second: '新版 .proto',
   }),
   define({
@@ -352,7 +360,8 @@ export const analysisTools = [
     sample:
       '{"version":3,"file":"app.js","sources":["src/main.ts"],"names":[],"mappings":"AAAA","sourcesContent":["console.log(1);"]}',
     ext: 'csv',
-    options: { target: 'at main (app.js:1:1)\nat other (lib.js:2:4)' },
+    sampleTarget: 'at main (app.js:1:1)\nat other (lib.js:2:4)',
+    options: { target: '' },
     labels: {},
     second: '异常堆栈',
   }),
@@ -417,10 +426,8 @@ export const analysisTools = [
     description: '按依赖或产物比较两次构建的字节增减。',
     sample: '{"outputs":{"app.js":{"bytes":100,"inputs":{"src/app.ts":{"bytesInOutput":100}}}}}',
     ext: 'csv',
-    options: {
-      target: '{"outputs":{"app.js":{"bytes":120,"inputs":{"src/app.ts":{"bytesInOutput":120}}}}}',
-      mode: 'package',
-    },
+    sampleTarget: '{"outputs":{"app.js":{"bytes":120,"inputs":{"src/app.ts":{"bytesInOutput":120}}}}}',
+    options: { target: '', mode: 'package' },
     labels: {
       mode: [
         ['package', '依赖'],
@@ -975,7 +982,8 @@ export const analysisTools = [
     description: '离线评估 MySQL、PostgreSQL、Oracle、达梦 DM8、人大金仓与 SQLite 的 ALTER/INDEX/DROP 锁表和数据截断风险，并生成回滚 SQL 草案。',
     sample: 'ALTER TABLE orders MODIFY COLUMN amount DECIMAL(8,2) NOT NULL;\nALTER TABLE orders ADD COLUMN channel VARCHAR(32) NOT NULL;\nCREATE INDEX idx_orders_user ON orders (user_id);',
     ext: 'csv',
-    options: { dialect: 'mysql', outputMode: 'report', target: 'CREATE TABLE orders (\n  id BIGINT PRIMARY KEY,\n  amount VARCHAR(64),\n  user_id BIGINT\n);' },
+    sampleTarget: 'CREATE TABLE orders (\n  id BIGINT PRIMARY KEY,\n  amount VARCHAR(64),\n  user_id BIGINT\n);',
+    options: { dialect: 'mysql', outputMode: 'report', target: '' },
     labels: {
       dialect: [
         ['mysql', 'MySQL (InnoDB)'],

@@ -30,12 +30,15 @@ import { missingResourceLink, openWorkspaceLink, useWorkspaceResource } from './
 import './lan-hosts.css';
 
 import { defaultPort, protocolName, vncEndpoint } from './lan-protocols';
-const VncSession = lazy(() => import('./VncSession'));
+import { workspacePlugin } from './WorkspacePlugin';
+import { useOfficialPlugins, openPluginManager } from './official-plugins';
+import pluginCatalog from '../official-plugins.json';
+const VncSession = workspacePlugin<{id:string; portal:boolean; onHostsChanged:(hosts:LanHost[])=>void}>('remote-desktop','VncSession',true);
 const SftpSession = lazy(() => import('./SftpSession'));
 const protocolIcon = { ssh: Terminal, telnet: Terminal, serial: Cable, ftp: FolderOpen, sftp: FolderOpen, vnc: Monitor, rdp: Monitor, share: Globe };
 const protocolDetail = { ssh: '登录远程终端', telnet: '连接网络终端', serial: '连接本机设备', ftp: 'FTP / FTPS 文件传输', sftp: '浏览与传输文件', vnc: '控制远端屏幕', rdp: '连接远程桌面', share: '接入远程工作台' };
 const SshTerminal = lazy(() => import('./SshTerminal'));
-const RemoteDesktop = lazy(() => import('./RemoteDesktop'));
+const RemoteDesktop = workspacePlugin<{host:LanHost; close:()=>void; direct:()=>void}>('remote-desktop','RemoteDesktop',true);
 const empty: HostDraft = { mode: 'ssh', name: '', address: '', user: '', port: 22, platform: 'linux', auth: 'password', modules: { jar: false, nginx: false } };
 const titles = { jar: '服务管理', nginx: 'Nginx 配置' };
 const endpoint = (host: LanHost) => host.mode === 'serial' ? host.address + ' · ' + host.baudRate + ' baud' : host.mode === 'share' ? host.address : `${host.user ? `${host.user}@` : ''}${host.address.includes(':') ? `[${host.address}]` : host.address}:${host.port}`;
@@ -377,7 +380,22 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
     if (mode === 'vnc' || mode === 'rdp') return allowed('rdp');
     return allowed('terminal') && (!['sftp','ftp'].includes(mode) || allowed('files'));
   }
+  const plugins = useOfficialPlugins();
+  function requireDriver(mode: string) {
+    if (!portal && !window.devkitPlugins) return true;
+    const driver = mode === 'ftp' ? 'file-transfer' : mode === 'telnet' ? 'telnet' :
+      mode === 'serial' ? plugins.plugins.find(p => p.id.startsWith('serial-driver-'))?.id :
+      ['rdp','vnc'].includes(mode) ? 'remote-desktop' : undefined;
+    if (mode === 'serial' && !driver) { setNotice('此平台暂未提供串口驱动。', 'info'); return false; }
+    if (!driver || plugins.installed.has(driver)) return true;
+    if (portal) {
+      const name = pluginCatalog.plugins.find(plugin => plugin.id === driver)?.name || '此协议';
+      setNotice(!plugins.ready ? '正在检查共享主机的插件，请稍后重试。' : plugins.error || '请联系共享主机管理员安装并启用「' + name + '」插件。', 'info');
+    } else openPluginManager(driver);
+    return false;
+  }
   async function openDesktop(host: LanHost) {
+    if (!requireDriver('rdp')) return;
     if (portal) setRdpHost(host);
     else if (host.mode === 'vnc') openTab(host);
     else { await lanRequest('open-rdp', { id: host.id }); setNotice('已打开 RDP 客户端。'); }
@@ -392,6 +410,7 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
     try {
       const reason = connectionBlock(host);
       if (reason) { setNotice(reason, 'info'); return; }
+      if (!requireDriver(host.mode)) return;
       if (host.mode === 'share') {
         if (portal) window.open(workbenchLink(host.address), '_blank', 'noopener,noreferrer');
         else {

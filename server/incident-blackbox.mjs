@@ -1,3 +1,4 @@
+import { officialPlugins } from './official-plugins.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { mkdir, readFile, unlink } from 'node:fs/promises';
@@ -126,6 +127,7 @@ export async function createIncidentBlackbox(directory, deps = {}) {
     await atomicFile(file, JSON.stringify(snap, null, 2));
   }
 
+  const plugins = deps.plugins ?? officialPlugins;
   async function captureLive(payload, actor, access) {
     const capturedAt = new Date().toISOString();
     const events = [{ id: randomUUID(), at: capturedAt, source: '黑匣子', level: 'info', message: `${actor} 触发一键现场快照采集` }];
@@ -193,7 +195,7 @@ export async function createIncidentBlackbox(directory, deps = {}) {
 
     // 4. Containers
     try {
-      const cMgr = canRead(access, 'containers') && deps.containers?.();
+      const cMgr = canRead(access, 'containers') && (!plugins || plugins.has('containers')) && deps.containers?.();
       if (cMgr) {
         const res = await cMgr.request('get');
         sections.containers = (res?.containers || []).slice(0, 50);
@@ -206,7 +208,7 @@ export async function createIncidentBlackbox(directory, deps = {}) {
       if (hub) {
         const net = canRead(access, 'net-diag') && await hub.request('net-diag', 'get');
         sections.ports = (net?.ports || []).slice(0, 120);
-        const vault = canRead(access, 'env-vault') && await hub.request('env-vault', 'get', { reveal: false }, { access: { edit: false, reveal: false } });
+        const vault = canRead(access, 'env-vault') && (!plugins || plugins.has('env-vault')) && await hub.request('env-vault', 'get', { reveal: false }, { access: { edit: false, reveal: false } });
         sections.envSets = (vault?.sets || []).map((s) => ({
           name: s.name, env: s.env, project: s.project, updatedAt: s.updatedAt,
           keys: (s.entries || []).map((e) => ({ key: e.key, secret: Boolean(e.secret) })),
@@ -342,14 +344,15 @@ export async function createIncidentBlackbox(directory, deps = {}) {
       const snap = await loadSnapshot(payload.id);
       const md = buildMarkdownReport(visibleSnapshot(snap, access), payload.timeZone);
       const kb = deps.knowledge?.();
-      if (!kb) throw fail('团队知识库当前不可用，请使用导出 Markdown。', 503);
-      const created = await kb.request('create', {
+      if (!kb || (plugins && !plugins.has('documents'))) throw fail('请在主机启用「团队知识库与开发文档」，或导出 Markdown。', 503);
+      const create = () => kb.request('create', {
         folder: '故障复盘',
         title: `故障复盘：${snap.title}`.slice(0, 120),
         body: md,
         tags: ['故障复盘', snap.severity],
         project: snap.project || '',
       }, { actor, authorize: access.authorize });
+      const created = await (plugins ? plugins.withPlugin('documents', create) : create());
       return { documentId: created.id, title: created.title, folder: created.folder };
     }
 

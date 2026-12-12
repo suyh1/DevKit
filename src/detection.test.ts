@@ -66,6 +66,41 @@ describe('总览匹配清单', () => {
     expect(detectTools(w.name)[0]).toMatchObject({ id: w.id, kind: 'workspace' });
     expect(guide).toContain(w.name + '（`' + w.id + '`）');
   });
+  it.each([
+    ['项目打包', 'project-archive'], ['知识库', 'knowledge'], ['开发文档', 'dev-docs'], ['白板', 'whiteboard'],
+    ['Git 仓库管理', 'git'], ['数据库与缓存', 'db-workbench'], ['容器与 Compose', 'containers'],
+    ['定时任务', 'cron-jobs'], ['运维脚本库', 'runbooks'], ['Mock 接口', 'mock'], ['HTTP 代理', 'traffic-proxy'],
+    ['网络协议调试', 'protocol-lab'], ['多机基线', 'fleet-radar'], ['故障复盘', 'incident-blackbox'],
+    ['发布单', 'audit-release'], ['环境密钥', 'env-vault'], ['跨网隧道', 'relay'],
+    ['高级终端', 'lan-hosts'], ['VNC 与 RDP 远程桌面', 'lan-hosts'], ['FTP 与 FTPS', 'lan-hosts'],
+  ])('按插件入口「%s」进入对应的共享栏目，不预填无关会话', (source, id) => {
+    const [match] = detectTools(source);
+    expect(match).toMatchObject({ kind: 'workspace', id });
+    expect(match).not.toHaveProperty('hostDraft');
+  });
+  it('区分批量 Mock 示例、Schema 与共享接口模拟', () => {
+    const input = '[{"id":1}]';
+    const matches = detectTools(input);
+    expect(matches).toContainEqual(expect.objectContaining({ kind: 'tool', id: 'mock-data', input, options: { source: 'example' } }));
+    expect(matches.map(s => s.id)).not.toContain('mock');
+    expect(detectTools('[]').map(s => s.id)).not.toContain('mock-data');
+    const schema = '{"type":"array","items":{"type":"string"}}';
+    expect(detectTools(schema)[0]).toMatchObject({ id: 'mock-data', input: schema, options: { source: 'schema' } });
+    expect(detectTools('{"type":"object","properties":{"name":{"type":"string"}}}')[0].id).toBe('mock-data');
+    expect(detectTools(schema).map(s => s.id)).toContain('mock');
+    expect(detectTools('Mock 数据与接口').map(s => s.id)).toEqual(['mock-data', 'mock']);
+    expect(detectTools('Mock 数据')[0]).toMatchObject({ kind: 'tool', id: 'mock-data' });
+  });
+  it('保留本机的 Markdown、环境变量、Cron、HTTP 和 SQLite 工具与相关共享入口', () => {
+    for (const [input, local, workspace] of [
+      ['项目交接.md', 'markdown-lint', 'knowledge'], ['APP_PORT=8080', 'env', 'env-vault'],
+      ['*/15 * * * *', 'cron', 'cron-jobs'], ['GET /v1/status HTTP/1.1', 'http-raw', 'traffic-proxy'],
+      ['app.sqlite', 'sqlite-inspect', 'db-workbench'], ['设计稿.png', 'pixel-diff', 'whiteboard'],
+    ]) expect(detectTools(input).map(s => s.id), input).toEqual(expect.arrayContaining([local, workspace]));
+    expect(detectTools('docker psbackup').map(s => s.id)).not.toContain('containers');
+    expect(detectTools('tcp://db.example:5432')[0]).toMatchObject({ id: 'monitor' });
+    expect(detectTools('串口调试').map(s => s.id)).toEqual(['protocol-lab']);
+  });
 });
 
 describe('推荐顺序和打开方式', () => {
@@ -131,11 +166,19 @@ describe('推荐顺序和打开方式', () => {
     for (const input of ['官方插件', '管理官方插件', '打开插件管理', 'DevKit 官方插件']) {
       expect(pluginSuggestion(input), input).toMatchObject({ kind: 'plugin', view: 'catalog' });
     }
+    for (const input of ['一键下载全部插件', '下载离线插件库', '批量下载所有插件', '导出离线插件库',
+      '请帮我下载所有官方插件包', '如何下载离线插件库？', '不用离线安装插件，我要一键下载全部插件']) {
+      expect(pluginSuggestion(input), input).toMatchObject({
+        kind: 'plugin', id: 'official-plugins', view: 'catalog', name: '下载离线插件库',
+      });
+    }
     for (const input of ['离线安装插件', '怎么离线安装官方插件？', '设置插件文件夹', '指定插件目录', '从文件夹安装插件',
+      '打开离线插件库', '切换到离线插件库', '不要下载离线插件库，我要离线安装插件',
       '扩展包.devkit-plugin', '"D:\\插件 安装\\excel-1.0.0.devkit-plugin"', '/media/usb/mermaid-1.0.0.DEVKIT-PLUGIN']) {
       expect(pluginSuggestion(input), input).toMatchObject({ kind: 'plugin', view: 'offline' });
     }
     for (const input of ['不要离线安装插件', '别打开插件管理', '不要安装 excel.devkit-plugin', 'plugins.zip', '官方插件.txt',
+      '不要一键下载全部插件', '不需要导出离线插件库', '下载全部文件', '离线插件库.zip', 'https://example.org/下载离线插件库',
       '插件文件夹/README.md', 'https://example.org/test.devkit-plugin', 'foo.devkit-plugin.bak', '设置新文件夹']) {
       expect(pluginSuggestion(input), input).toBeUndefined();
     }
@@ -192,6 +235,12 @@ describe('推荐顺序和打开方式', () => {
   it.each([
     ['SFTP 上传文件夹', { mode: 'sftp', port: 22 }],
     ['FileZilla', { mode: 'sftp', port: 22 }],
+    ['VNC 远程桌面', { mode: 'vnc', port: 5900 }],
+    ['RDP 远程桌面', { mode: 'rdp', port: 3389 }],
+    ['串口驱动', { mode: 'serial', port: 0 }],
+    ['Telnet 终端', { mode: 'telnet', port: 23 }],
+    ['FTP 文件传输', { mode: 'ftp', port: 21 }],
+    ['FTPS 文件传输', { mode: 'ftp', port: 990, ftpSecurity: 'implicit' }],
     ['vnc 10.190.11.17:1', { mode: 'vnc', address: '10.190.11.17', port: 5901 }],
     ['vnc [::1]:0', { mode: 'vnc', address: '::1', port: 5900 }],
     ['vnc example.org:6100', { mode: 'vnc', address: 'example.org', port: 6100 }],
@@ -202,6 +251,9 @@ describe('推荐顺序和打开方式', () => {
     ['ftps://dev@nas/backups', { mode: 'ftp', address: 'nas', port: 990, ftpSecurity: 'implicit', user: 'dev', startDirectory: '/backups' }],
     ['COM3 9600', { mode: 'serial', address: 'COM3', port: 0, baudRate: 9600 }],
     ['/dev/ttyUSB0', { mode: 'serial', address: '/dev/ttyUSB0', port: 0, baudRate: 115200 }],
+    ['/dev/ttyAMA0', { mode: 'serial', address: '/dev/ttyAMA0', port: 0, baudRate: 115200 }],
+    ['/dev/cu.usbserial-A10 9600', { mode: 'serial', address: '/dev/cu.usbserial-A10', port: 0, baudRate: 9600 }],
+    ['serial:///dev/tty.usbmodem1421', { mode: 'serial', address: '/dev/tty.usbmodem1421', port: 0, baudRate: 115200 }],
     ['telnet://switch.local:2323', { mode: 'telnet', address: 'switch.local', port: 2323 }],
     ['ssh://admin@localhost:22', { mode: 'ssh', address: 'localhost', user: 'admin', port: 22 }],
     ['vnc://desktop.local', { mode: 'vnc', address: 'desktop.local', port: 5900 }],
@@ -216,8 +268,17 @@ describe('推荐顺序和打开方式', () => {
   ])('预填远程会话 %s', (source, hostDraft) => {
     expect(detectTools(String(source))).toContainEqual(expect.objectContaining({ id: 'lan-hosts', hostDraft }));
   });
-  it.each(['vnc://host:99999', 'vnc [::1]:66000', 'rdp://desk/logs', 'COM3 9999999', 'ftp://dev:secret@nas', 'vnc://user:secret@desk', '192.0.2.0/24'])('忽略非主机会话输入 %s', source => {
+  it.each(['vnc://host:99999', 'vnc [::1]:66000', 'rdp://desk/logs', 'COM3 9999999', '/dev/cu../test', '/dev/null',
+    'ftp://dev:secret@nas', 'vnc://user:secret@desk', '192.0.2.0/24', 'ssh://dev:secret@host', 'ssh dev@host -p 70000',
+    'sftp -p 22 dev@host', 'ftps://nas:70000'])('忽略非主机会话输入 %s', source => {
     expect(detectTools(source).map(match => match.id)).not.toContain('lan-hosts');
+  });
+  it.each([
+    ['ssh dev@server', 'ssh'], ['sftp -P 22 dev@server', 'sftp'], ['ssh://dev@server', 'ssh'], ['sftp://dev@server', 'sftp'],
+  ])('常驻协议 %s 只进入对应主机草稿', (source, mode) => {
+    expect(detectTools(source)).toEqual([expect.objectContaining({
+      id: 'lan-hosts', hostDraft: { mode, address: 'server', user: 'dev', port: 22 },
+    })]);
   });
   it('将服务地址带入单机转发，普通 SSH 命令继续匹配主机栏目', () => {
     expect(detectTools('跨网转发 c.example:8080')[0]).toMatchObject({ kind: 'workspace', id: 'relay', resourceId: 'new/c.example/8080' });
@@ -244,9 +305,10 @@ describe('推荐顺序和打开方式', () => {
     },
   );
   it('从命令或章节链接定位开发文档', () => {
-    for (const [input, term] of [['df -h', 'df'], ['sudo journalctl -b', 'journalctl']])
+    for (const [input, term] of [['df -h', 'df'], ['sudo journalctl -b', 'journalctl'], ['tail -f /var/log/app.log', 'tail'], ['uname -a', 'uname']])
       expect(detectTools(input)).toContainEqual(expect.objectContaining({ id: 'dev-docs', resourceId: 'search:' + term }));
     expect(detectTools('Linux 命令大全')[0]).toMatchObject({ id: 'dev-docs', resourceId: 'folder:Linux 命令大全' });
+    expect(detectTools('团队知识库与开发文档').map(s => s.id)).toEqual(['knowledge', 'dev-docs']);
     expect(detectTools('https://kit.example/#dev-docs/linux-storage')[0]).toMatchObject({ id: 'dev-docs', resourceId: 'linux-storage' });
     expect(detectTools('difference').map(s => s.id)).not.toContain('dev-docs');
   });
@@ -356,6 +418,46 @@ describe('推荐顺序和打开方式', () => {
 });
 
 describe('总览导入交接', () => {
+  it.each([
+    ['"worker"\n   java.lang.Thread.State: RUNNABLE', 'thread-dump', 'logs'],
+    ['[0.1s] GC(2) Pause Young 64M->8M 0.8ms', 'gc-pauses', 'logs'],
+    ['[INFO] +- org.example:app:jar:1.2:compile', 'maven-path', 'logs'],
+    ['Preparing: SELECT ?\nParameters: 1(Integer)', 'mybatis-sql', 'logs'],
+    ['[{"Plan":{"Node Type":"Seq Scan","Plan Rows":1}}]', 'pg-plan', 'json'],
+    ['{"version":3,"sources":["main.ts"],"mappings":"AAAA"}', 'source-map', 'json'],
+    ['{"nodes":[{"id":1}],"samples":[1],"timeDeltas":[10]}', 'cpu-profile', 'json'],
+  ])('分析 %s 保留原文与相关入口', (input, id, related) => {
+    const matches = detectTools(input);
+    expect(matches.find(item => item.id === id)).toMatchObject({ input });
+    expect(matches.map(item => item.id)).toContain(related);
+  });
+  it.each([
+    ['app.js.map', 'source-map'], ['app.cpuprofile', 'cpu-profile'], ['user.proto', 'proto-diff'],
+  ])('粘贴 %s 仅提示导入，不把路径当作内容', (file, id) => {
+    const match = detectTools(file).find(item => item.id === id);
+    expect(match?.kind).toBe('tool');
+    expect(match).not.toHaveProperty('input');
+  });
+  it('为构建统计和消息定义选择匹配的模式，留空对比资料', () => {
+    for (const [input, mode] of [
+      ['{"modules":[{"name":"./index.js","size":123}]}', 'package'],
+      ['{"assets":[{"name":"app.js","size":123}]}', 'output'],
+      ['{"outputs":{"app.js":{"bytes":20}}}', 'package'],
+    ]) expect(detectTools(input)[0]).toMatchObject({ id: 'bundle-size', input, options: { mode, target: '' } });
+    const schema = 'syntax="proto3"; message User { string name=1; }';
+    expect(detectTools(schema)[0]).toMatchObject({ id: 'proto-diff', input: schema, options: { mode: 'diff', target: '' } });
+    const generic = detectTools('{"nodes":[],"samples":[],"outputs":{"ok":true}}').map(item => item.id);
+    expect(generic).not.toContain('bundle-size');
+    expect(generic).not.toContain('cpu-profile');
+  });
+  it('DDL 推荐风险评估并保留基础 SQL 和数据库查询入口', () => {
+    const input = 'CREATE UNIQUE INDEX orders_ref ON orders (ref)';
+    const matches = detectTools(input);
+    expect(matches.map(item => item.id)).toEqual(expect.arrayContaining(['sql', 'sql-dialect', 'ddl-impact', 'db-workbench']));
+    expect(matches.find(item => item.id === 'ddl-impact')).toMatchObject({ input, options: { target: '', outputMode: 'report' } });
+    expect(matches.find(item => item.id === 'db-workbench')).toMatchObject({ workspaceInput: input });
+    expect(detectTools("SELECT 'DROP TABLE x'").map(item => item.id)).not.toContain('ddl-impact');
+  });
   it('将 HTTP 地址和请求配置带入快速请求并保留方法与正文', () => {
     const url = 'https://example.test/health';
     const config = '{"url":"https://example.test/service","method":"POST","body":{"id":9007199254740993}}';

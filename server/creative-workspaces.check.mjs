@@ -11,6 +11,7 @@ import { createProtocolLab, decodeFrameWithSpec } from './protocol-lab.mjs';
 import { createFleetRadar } from './fleet-radar.mjs';
 import { createOpsHub } from './ops-hub.mjs';
 import { createKnowledgeBase } from './knowledge-base.mjs';
+import { createOfficialPluginStore } from './official-plugins.mjs';
 import { createCollabStore } from './collab-store.mjs';
 
 test('W01 traffic-proxy forwards live HTTP, injects chaos status & JSON patch, and exports HAR', async () => {
@@ -21,7 +22,10 @@ test('W01 traffic-proxy forwards live HTTP, injects chaos status & JSON patch, a
   });
   await new Promise((r) => upstream.listen(0, '127.0.0.1', r));
   const upPort = upstream.address().port;
-  const collab = await createCollabStore(dir);
+  const plugins = process.env.DEVKIT_TEST_PLUGINS === '1'
+    ? createOfficialPluginStore({directory: path.join(dir, 'plugins'), catalogFile: path.resolve('official-plugins.json')})
+    : undefined;
+  const collab = await createCollabStore(dir, undefined, plugins);
   const mgr = await createTrafficProxy(dir, { collab: () => collab });
   try {
     await mgr.request('save-config', { listenHost: '127.0.0.1', port: 0, targetOrigin: `http://127.0.0.1:${upPort}` });
@@ -57,11 +61,16 @@ test('W01 traffic-proxy forwards live HTTP, injects chaos status & JSON patch, a
     const state = await mgr.request('get');
     assert.equal(state.captures.length, 3);
     const capture = state.captures.find(item => item.method === 'GET' && item.status === 200);
-    const saved = await mgr.request('save-to-mock', { id: capture.id });
-    const rule = await collab.request('mock', 'read', { id: saved.id });
-    assert.equal(rule.path, '/api/orders');
-    assert.equal(rule.scenarios[0].format, 'json');
-    assert.equal(JSON.parse(rule.scenarios[0].body).ok, true);
+    await assert.rejects(mgr.request('save-to-mock', { id: capture.id }), /Mock 数据与接口/);
+    if (plugins) {
+      const { testPackage } = await import('../scripts/test-plugins.mjs');
+      await plugins.importFile(await testPackage('mock-data'));
+      const saved = await mgr.request('save-to-mock', { id: capture.id });
+      const rule = await collab.request('mock', 'read', { id: saved.id });
+      assert.equal(rule.path, '/api/orders');
+      assert.equal(rule.scenarios[0].format, 'json');
+      assert.equal(JSON.parse(rule.scenarios[0].body).ok, true);
+    }
     const har = await mgr.request('export-har');
     const parsedHar = JSON.parse(har.text);
     assert.equal(parsedHar.log.entries.length, 3);
@@ -319,7 +328,16 @@ test('W02 incident-blackbox captures redacted multi-module snapshot, aligns time
     const md = await mgr.request('export-markdown', { id: snapId });
     assert.match(md.text, /故障复盘报告 · 支付超时排查/);
     assert.match(md.text, /连接池耗尽导致上游 502/);
-    const published = await mgr.request('save-to-knowledge', { id: snapId });
+    const optional = createOfficialPluginStore({directory:path.join(dir,'extensions'),catalogFile:path.resolve('official-plugins.json')});
+    const linked = await createIncidentBlackbox(dir, {knowledge:()=>kb, plugins:optional});
+    await assert.rejects(() => linked.request('save-to-knowledge', {id:snapId}), /启用.*导出 Markdown/);
+    if (process.env.DEVKIT_TEST_PLUGINS === '1') {
+      const { testPackage } = await import('../scripts/test-plugins.mjs');
+      await optional.importFile(await testPackage('documents'));
+    }
+    const writer = optional.has('documents') ? linked : mgr;
+    const published = await writer.request('save-to-knowledge', { id: snapId });
+    await linked.close();
     const page = (await kb.request('library')).pages.find(page => page.id === published.documentId);
     assert.equal(page.folder, '故障复盘');
     assert.equal(page.body, md.text);

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { mkdir, readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { atomicFile } from './atomic-file.mjs';
+import { acquireWorkspaceLease } from './workspace-lease.mjs';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const MAX_FRAMES = 300;
@@ -72,7 +73,7 @@ export function decodeFrameWithSpec(buf, specFields) {
   return out;
 }
 
-export async function createProtocolLab(directory) {
+export async function createProtocolLab(directory, plugins) {
   const folder = path.join(directory, 'protocol-lab');
   const file = path.join(folder, 'state.json');
   await mkdir(folder, { recursive: true });
@@ -176,15 +177,34 @@ export async function createProtocolLab(directory) {
     };
   }
 
-  async function disconnectProfile(id) {
+  const connecting = new Map();
+  async function closeProfile(id) {
     const active = sessions.get(id);
     if (!active) return;
     sessions.delete(id);
     try { await active.close(); } catch { /* ignore */ }
+    await active.release?.();
+  }
+
+  async function disconnectProfile(id) {
+    await connecting.get(id)?.catch(() => {});
+    await closeProfile(id);
   }
 
   async function connectProfile(profile) {
-    await disconnectProfile(profile.id);
+    await closeProfile(profile.id);
+    const release = await acquireWorkspaceLease('protocol-lab', plugins);
+    try {
+      await openProfile(profile, release);
+      sessions.get(profile.id).release = release;
+    } catch (error) {
+      await closeProfile(profile.id);
+      await release();
+      throw error;
+    }
+  }
+
+  async function openProfile(profile, release) {
     const kind = profile.protocol;
 
     if (kind === 'ws') {
@@ -215,7 +235,7 @@ export async function createProtocolLab(directory) {
         pushFrame(profile, 'rx', buf, url);
       });
       ws.addEventListener('error', () => { entry.status = 'error'; entry.error = 'WebSocket 通信失败'; entry.peers = 0; });
-      ws.addEventListener('close', () => { if (entry.status !== 'error') entry.status = 'disconnected'; entry.peers = 0; });
+      ws.addEventListener('close', () => { if (entry.status !== 'error') entry.status = 'disconnected'; entry.peers = 0; void release(); });
       return;
     }
 
@@ -223,7 +243,9 @@ export async function createProtocolLab(directory) {
       const url = String(profile.url || '').trim();
       if (!/^https?:\/\//i.test(url)) throw fail('SSE 地址必须以 http:// 或 https:// 开头。');
       const ac = new AbortController();
-      const res = await fetch(url, { headers: { Accept: 'text/event-stream' }, signal: ac.signal });
+      const timer = setTimeout(() => ac.abort(fail('SSE 连接超时。', 504)), 8000);
+      const res = await fetch(url, { headers: { Accept: 'text/event-stream' }, signal: ac.signal })
+        .finally(() => clearTimeout(timer));
       if (!res.ok || !res.body) {
         await res.body?.cancel();
         throw fail(`SSE 连接失败（HTTP ${res.status}）`, 502);
@@ -254,6 +276,7 @@ export async function createProtocolLab(directory) {
         } finally {
           entry.status = 'disconnected';
           entry.peers = 0;
+          void release();
         }
       })();
       return;
@@ -280,7 +303,7 @@ export async function createProtocolLab(directory) {
         sock.on('error', (err) => { clearTimeout(timer); entry.status = 'error'; entry.error = err.message; reject(fail(`TCP 连接失败：${err.message}`, 502)); });
       });
       sock.on('data', (chunk) => pushFrame(profile, 'rx', chunk, `${host}:${port}`));
-      sock.once('close', () => { if (entry.status !== 'error') entry.status = 'disconnected'; entry.peers = 0; });
+      sock.once('close', () => { if (entry.status !== 'error') entry.status = 'disconnected'; entry.peers = 0; void release(); });
       return;
     }
 
@@ -314,6 +337,7 @@ export async function createProtocolLab(directory) {
         },
       };
       sessions.set(profile.id, entry);
+      srv.once('close', release);
       await new Promise((resolve, reject) => {
         srv.on('error', (err) => { entry.status = 'error'; entry.error = err.message; reject(fail(`TCP 服务端启动失败：${err.message}`, 409)); });
         srv.listen(port, host, () => {
@@ -353,53 +377,50 @@ export async function createProtocolLab(directory) {
         peers.set(peer, info);
         pushFrame(profile, 'rx', msg, peer);
       });
-      sock.once('close', () => { if (entry.status !== 'error') entry.status = 'disconnected'; entry.peers = 0; });
+      sock.once('close', () => { if (entry.status !== 'error') entry.status = 'disconnected'; entry.peers = 0; void release(); });
       return;
     }
 
     if (kind === 'serial') {
       const devPath = String(profile.serialPath || '').trim();
       if (!devPath) throw fail('请选择或填写串口设备路径（如 COM3、/dev/ttyUSB0 或 /dev/cu.usbserial-*）。');
-      let SerialPortStream, autoDetect;
-      try {
-        ({ SerialPortStream } = await import('@serialport/stream'));
-        ({ autoDetect } = await import('@serialport/bindings-cpp'));
-      } catch (err) {
-        throw fail(`当前运行环境缺少串口原生绑定（${process.platform}/${process.arch}）：${err.message}`, 503);
-      }
-      const binding = autoDetect();
-      const sp = new SerialPortStream({
-        binding,
-        path: devPath,
+      const { openProtocol } = await import('./protocol-driver-host.mjs');
+      const opening = openProtocol({
+        mode: 'serial', address: devPath,
         baudRate: Number(profile.baudRate) || 9600,
         dataBits: Number(profile.dataBits) || 8,
         stopBits: Number(profile.stopBits) || 1,
         parity: profile.parity || 'none',
-        autoOpen: false,
-      });
+      }, {}, plugins);
       const entry = {
-        status: 'connecting', error: '', peers: 1,
+        status: 'connecting', error: '', peers: 0,
         async send(buf) {
-          await new Promise((resolve, reject) => sp.write(buf, (err) => (err ? reject(err) : resolve())));
+          await (await opening).send(buf);
           pushFrame(profile, 'tx', buf, devPath);
         },
-        async close() { if (sp.isOpen) await new Promise((r) => sp.close(() => r())); },
+        async close() { await (await opening).dispose(); },
       };
       sessions.set(profile.id, entry);
-      sp.on('error', error => {
-        entry.status = 'error';
+      let port;
+      try { port = await opening; }
+      catch (error) { entry.status = 'error'; entry.error = error.message; throw error; }
+      if (sessions.get(profile.id) !== entry) {
+        await port.dispose();
+        throw fail('串口会话已关闭。', 409);
+      }
+      entry.status = 'connected';
+      entry.peers = 1;
+      port.stream.on('error', error => {
+        entry.status = 'error'; entry.peers = 0;
+        entry.error = '串口通信失败：' + error.message;
+        void port.dispose();
+      });
+      port.stream.on('data', chunk => pushFrame(profile, 'rx', chunk, devPath));
+      port.stream.once('close', () => {
+        if (entry.status !== 'error') entry.status = 'disconnected';
         entry.peers = 0;
-        entry.error = `串口通信失败：${error.message}`;
+        void release();
       });
-      await new Promise((resolve, reject) => {
-        sp.open((err) => {
-          if (err) { entry.status = 'error'; entry.error = err.message; return reject(fail(`串口打开失败：${err.message}`, 502)); }
-          entry.status = 'connected';
-          resolve();
-        });
-      });
-      sp.on('data', (chunk) => pushFrame(profile, 'rx', chunk, devPath));
-      sp.once('close', () => { if (entry.status !== 'error') entry.status = 'disconnected'; entry.peers = 0; });
       return;
     }
 
@@ -416,13 +437,8 @@ export async function createProtocolLab(directory) {
       }
 
       if (action === 'list-serial-ports') {
-        try {
-          const { autoDetect } = await import('@serialport/bindings-cpp');
-          const ports = await autoDetect().list();
-          return { ports: ports.map((p) => ({ path: p.path, manufacturer: p.manufacturer || '', pnpId: p.pnpId || '' })) };
-        } catch {
-          return { ports: [] };
-        }
+        const { serialDevices } = await import('./protocol-driver-host.mjs');
+        return { ports: await serialDevices(plugins) };
       }
 
       if (action === 'save-profile') {
@@ -461,7 +477,7 @@ export async function createProtocolLab(directory) {
         };
         const reconfigured = existing && [
           'protocol', 'url', 'host', 'port', 'localPort', 'serialPath', 'baudRate', 'dataBits', 'stopBits', 'parity',
-        ].some(key => item[key] !== existing[key]) && sessions.has(existing.id);
+        ].some(key => item[key] !== existing[key]) && (sessions.has(existing.id) || connecting.has(existing.id));
         if (reconfigured && !access.connect) throw fail('修改已连接端点的连接参数需要断开权限。', 403);
         if (existing) Object.assign(existing, item);
         else state.profiles.unshift(item);
@@ -503,8 +519,11 @@ export async function createProtocolLab(directory) {
         if (!access.connect) throw fail('未授予实时协议连接权限。', 403);
         const profile = state.profiles.find((p) => p.id === payload.id);
         if (!profile) throw fail('未找到协议档案。', 404);
-        try { await connectProfile(profile); }
-        catch (error) { await disconnectProfile(profile.id); throw error; }
+        if (connecting.has(profile.id)) throw fail('端点正在连接，请稍后重试。', 409);
+        const opening = connectProfile(profile);
+        connecting.set(profile.id, opening);
+        try { await opening; }
+        finally { connecting.delete(profile.id); }
         return { profiles: state.profiles.map(profileStatus), frames: getFrames(profile.id) };
       }
 
@@ -540,7 +559,7 @@ export async function createProtocolLab(directory) {
       throw fail('未知的协议调试操作。', 404);
     },
     async close() {
-      for (const id of [...sessions.keys()]) await disconnectProfile(id);
+      for (const id of new Set([...sessions.keys(), ...connecting.keys()])) await disconnectProfile(id);
     },
   };
 }

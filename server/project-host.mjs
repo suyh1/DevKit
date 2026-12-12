@@ -14,6 +14,7 @@ import { sharingServices, sharingAliases, hasLegacySharing, visitorServices } fr
 import { gitReads } from './git-workspace.mjs';
 import { createSharingAudit, matchesPassword, passwordRecord, updateVisitors } from './sharing-visitors.mjs';
 import { webTransferLimit } from './lan-sftp.mjs';
+import { sharedPluginRevisions, workspacePluginFor } from './workspace-plugins.mjs';
 import { officialPlugins } from './official-plugins.mjs';
 
 const auditActions = new Set(['command', 'replace-begin', 'replace-finish', 'replace-restore', 'apply-draft', 'restore-backup', 'restore-disk', 'reload-restored', 'save-files', 'config-save', 'create', 'upsert', 'remove', 'start', 'stop', 'send', 'save-library', 'restore-library', 'startup-install', 'startup-remove', 'console-claim', 'toggle', 'export']);
@@ -179,11 +180,9 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
         if (url.pathname === '/api/official-plugins' || url.pathname.startsWith('/official-plugins/assets/')) {
           if (!authorized) return json(401, { error: '请先登录共享工作台。' });
           if (request.method !== 'GET') return json(405, { error: '共享访客只能查看已开放的插件。' });
-          const visible = services['project-todos'].enabled && officialPlugins?.current('project-todos');
+          const revisions = sharedPluginRevisions(officialPlugins, services);
           const search = officialPlugins?.searchProvider();
           if (url.pathname === '/api/official-plugins') {
-            const revisions = {};
-            if (visible) revisions[visible.id] = visible.sha256;
             if (search) revisions[search.id] = search.sha256;
             return json(200, { installed: Object.keys(revisions), revisions, searchId: search?.id });
           }
@@ -196,9 +195,12 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             response.setHeader('Cache-Control', 'no-store');
             return await serveAsset(path.dirname(file), path.basename(file), request, response, url.pathname.slice(1));
           }
-          const asset = /^\/official-plugins\/assets\/project-todos\/(ui\.js|ui\.css|todo-text\.js)$/.exec(url.pathname);
-          if (!asset || !visible) return json(404, { error: '插件未开放。' });
-          const file = officialPlugins.publicFile('project-todos', asset[1]);
+          const asset = /^\/official-plugins\/assets\/([a-z][a-z0-9-]+)\/(ui\.js|ui\.css|todo-text\.js)$/.exec(url.pathname);
+          if (!asset || !Object.hasOwn(revisions, asset[1])) return json(404, { error: '插件未开放。' });
+          let file;
+          try { file = officialPlugins.publicFile(asset[1], asset[2]); }
+          catch { return json(404, { error: '插件资源未开放。' }); }
+          response.setHeader('Cache-Control', 'no-store');
           return await serveAsset(path.dirname(file), path.basename(file), request, response);
         }
         if (session && !authorized) revoke(token);
@@ -288,6 +290,15 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           }
           if (!authorized)
             return json(401, { error: "请先登录共享工作台。" });
+          const [, , section, operation] = url.pathname.split('/');
+          const feature = workspacePluginFor(section, operation);
+          if (feature && officialPlugins) {
+            if (!services[section]?.enabled || !officialPlugins.has(feature))
+              return json(404, { error: '此栏目未开放或主机尚未启用对应插件。' });
+            return await officialPlugins.withPlugin(feature, () => { ensureCurrentSession(); return route(); });
+          }
+          return await route();
+          async function route() {
           if (url.pathname === '/api/sharing/configs.zip' && request.method === 'GET') {
             if (!services.projects.configBackup) return json(403, { error: '未授予下载工作台配置备份的权限。' });
             const { configArchive } = await import('./config-archive.mjs');
@@ -323,7 +334,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             const [, module, action] = collaboration;
             if (!services[module].enabled) return json(404, { error: '此栏目未开放。' });
             if (request.method !== 'POST') return json(405, { error: '需要 POST 请求。' });
-            const readOnly = ['list', 'read'].includes(action) || module === 'whiteboard' && action === 'image' || module === 'transfer' && ['unlock', 'claim', 'answer'].includes(action);
+            const readOnly = ['list', 'read'].includes(action) || module === 'mock' && action === 'preview' || module === 'whiteboard' && action === 'image' || module === 'transfer' && ['unlock', 'claim', 'answer'].includes(action);
             const operating = module === 'relay' && ['detect', 'verify', 'start', 'stop'].includes(action);
             if (operating && !services.relay.control) return json(403, { error: '需要检测与启停转发权限。' });
             if (!readOnly && !operating && !services[module].edit) return json(403, { error: '当前访客只有查看权限。' });
@@ -621,6 +632,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             return json(200, restored);
           }
           return json(404, { error: "接口不存在。" });
+          }
         }
         if (!["GET", "HEAD"].includes(request.method))
           return json(405, { error: "Method not allowed" });

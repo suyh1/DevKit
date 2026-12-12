@@ -635,10 +635,32 @@ app.whenReady().then(async () => {
     if (retry === true) commandRegistration = commandRegistration.then(registerCommand);
     return { data: await commandRegistration };
   });
+  let downloading = false, latestLibrary;
   ipcMain.handle('devkit:plugins', async (event, action, id) => {
     if (!trustedDesktop(event)) return { error: '请在 DevKit 桌面端管理官方插件。' };
     try {
       if (action === 'list') return { data: plugins.list() };
+      if (action === 'download-all') {
+        if (downloading) throw new Error('正在下载官方插件，请等待本次下载完成。');
+        downloading = true;
+        try {
+          const pick = await dialog.showOpenDialog(window, {
+            title: '选择保存位置，将创建 DevKit-Plugins 分类文件夹',
+            defaultPath: latestLibrary ? path.dirname(latestLibrary) : app.getPath('downloads'),
+            properties: ['openDirectory', 'createDirectory'],
+          });
+          if (pick.canceled || !pick.filePaths.length) return { data: null };
+          const result = await plugins.downloadAll(pick.filePaths[0], progress => {
+            if (!event.sender.isDestroyed()) event.sender.send('devkit:plugin-download', progress);
+          });
+          latestLibrary = result.folder;
+          return { data: result };
+        } finally { downloading = false; }
+      }
+      if (action === 'download-use') {
+        if (!latestLibrary || downloading) throw new Error('请先完成插件下载。');
+        return { data: await plugins.setOfflineFolder(latestLibrary) };
+      }
       if (action === 'offline-folder') return { data: await plugins.offlineFolder() };
       if (action === 'offline-choose') {
         const pick = await dialog.showOpenDialog(window, {
@@ -674,7 +696,18 @@ app.whenReady().then(async () => {
   }
   // Resume interrupted recovery even if the user opens another workspace first.
   void getGatewayDeployment().catch(error => console.error('网段部署恢复记录：',error.message));
-  ipcMain.handle('devkit:collab', async (event, module, action, value) => {
+  const { workspacePluginFor } = await import('./server/workspace-plugins.mjs');
+  function workspaceHandler(channel, handle) {
+    const section = channel.slice('devkit:'.length);
+    ipcMain.handle(channel, async (event, ...args) => {
+      if (!trustedDesktop(event)) throw new Error('拒绝未知页面的请求。');
+      const plugin = ['ops','collab'].includes(section) ? workspacePluginFor(args[0], args[1]) : workspacePluginFor(section, args[0]);
+      if (!plugin) return handle(event, ...args);
+      try { return await plugins.withPlugin(plugin, () => handle(event, ...args)); }
+      catch (error) { return {error: error.message}; }
+    });
+  }
+  workspaceHandler('devkit:collab', async (event, module, action, value) => {
     if (!trustedDesktop(event)) throw new Error('拒绝未知页面的请求。');
     try {
       if (!collab) throw new Error(collabError || projectError || '共享工具尚未准备好。');
@@ -713,7 +746,7 @@ app.whenReady().then(async () => {
       return { data: await collab.request(module, action, value, { owner: event.sender.id, actor: '主机', desktopAdmin: true }) };
     } catch (error) { return { error: error.message, status: error.status }; }
   });
-  ipcMain.handle('devkit:git', async (event, action, value) => {
+  workspaceHandler('devkit:git', async (event, action, value) => {
     if (!trustedDesktop(event)) throw new Error('拒绝未知页面的仓库请求。');
     try {
       if (!gitWorkspace) throw new Error(gitError || projectError || 'Git 工作台尚未准备好。');
@@ -763,14 +796,14 @@ app.whenReady().then(async () => {
       return { data: await fileShares.request(action, value) };
     } catch (error) { return { error: error.message, status: error.status }; }
   });
-  ipcMain.handle('devkit:knowledge', async (event, action, value) => {
+  workspaceHandler('devkit:knowledge', async (event, action, value) => {
     if (!trustedDesktop(event)) throw new Error('拒绝未知页面的知识库请求。');
     try {
       if (!knowledge) throw new Error(knowledgeError || projectError || '知识库尚未准备好。');
       return { data: await knowledge.request(action, value) };
     } catch (error) { return { error: error.message, status: error.status }; }
   });
-  ipcMain.handle('devkit:dev-docs', async (event, action, value) => {
+  workspaceHandler('devkit:dev-docs', async (event, action, value) => {
     if (!trustedDesktop(event)) throw new Error('拒绝未知页面的开发文档库请求。');
     try {
       if (!developmentDocs) throw new Error(developmentDocsError || projectError || '开发文档库尚未准备好。');
@@ -784,7 +817,7 @@ app.whenReady().then(async () => {
       return { data: await projectTodos.request(action, value) };
     } catch (error) { return { error: error.message, status: error.status }; }
   });
-  ipcMain.handle('devkit:lan-hosts', async (event, action, value) => {
+  workspaceHandler('devkit:lan-hosts', async (event, action, value) => {
     if (!trustedDesktop(event)) throw new Error('拒绝未知页面的远程主机与终端请求。');
     try {
       if (!lan) throw new Error(lanError || projectError || '远程主机与终端管理器尚未准备好。');
@@ -889,7 +922,7 @@ app.whenReady().then(async () => {
     }
     catch (error) { return { error: error.message || '日志读取失败。' }; }
   });
-  ipcMain.handle('devkit:ops', async (event, module, action, value) => {
+  workspaceHandler('devkit:ops', async (event, module, action, value) => {
     if (!trustedDesktop(event)) throw new Error('拒绝未知页面的运维工作台请求。');
     try {
       if (module === 'db-workbench' && action === 'pick-sqlite') {

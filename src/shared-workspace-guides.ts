@@ -453,7 +453,7 @@ export const sharedWorkspaceGuides: Record<WorkspaceModuleId, SharedWorkspaceGui
     ],
     prerequisites: [
       'WebSocket / SSE / TCP / UDP 四平台开箱即用。',
-      '本机串口依赖原生驱动（Windows / Linux amd64 / Linux ARM64 / macOS ARM64 均已内置 prebuilds）；Linux 使用串口需将当前用户加入 dialout 组。',
+      '请按运行主机安装串口驱动插件（Windows x64 / Linux amd64 / Linux ARM64 / macOS ARM64）；Linux 使用串口需将当前用户加入 dialout 组。',
     ],
     steps: [
       { title: '登记协议端点', detail: '点击「新增端点」，选择协议类型（WebSocket / SSE / TCP 客户端 / TCP 模拟服务端 / UDP / 本机串口），填写地址、端口或串口号与波特率。' },
@@ -850,7 +850,7 @@ export const sharedWorkspaceGuides: Record<WorkspaceModuleId, SharedWorkspaceGui
       '直连网段主机发现、CSV / OpenSSH config 批量导入与局域网网络唤醒（WOL）。',
     ],
     prerequisites: [
-      'SSH / Telnet / FTP / SFTP / 桌面内置 VNC 全平台内置可用；串口需系统串口权限；桌面 RDP 调用系统远程桌面客户端（Windows mstsc / Linux Remmina / macOS Windows App）。',
+      'SSH 和 SFTP 可直接使用。Telnet、FTP/FTPS、VNC 与 RDP 需要在主机上启用相应插件。串口还需匹配主机的驱动和系统权限。桌面 RDP 调用系统客户端（Windows mstsc / Linux Remmina / macOS Windows App）。',
       '共享网页连接 RDP 或经网关连接 VNC 需部署 Apache Guacamole `guacd`（或 VNC 直连共享主机模式）。',
     ],
     steps: [
@@ -1017,14 +1017,14 @@ export const sharedWorkspaceGuides: Record<WorkspaceModuleId, SharedWorkspaceGui
 
   'dev-docs': {
     id: 'dev-docs',
-    tagline: '按文件夹整理开发文档，并内置 424 个 Linux 命令与 1,253 条中文用法示例',
-    summary: '离线可用的开发文档空间，默认内置「Linux 命令大全」（23 篇分类文档、424 个命令与子命令、1,253 条中文实战示例），同时支持按文件夹自建、编辑、修订和全文检索个人/团队技术文档。',
+    tagline: '按文件夹整理开发文档，可安装 Linux 命令手册离线检索 424 个命令',
+    summary: '离线可用的开发文档空间，可以添加「Linux 命令大全」（23 篇分类文档、424 个命令与子命令、1,253 条中文实战示例），同时支持按文件夹自建、编辑、修订和全文检索个人/团队技术文档。',
     scenarios: [
       '内网/离线开发时忘掉 `tar`、`ss`、`journalctl`、`rsync`、`awk` 等命令参数，秒搜中文说明与实战例子。',
       '按项目或技术栈建文件夹沉淀常用脚本手册、接口规范和开发环境搭建笔记。',
     ],
     prerequisites: [
-      '完全离线可用；共享网页与桌面端共用同一份主机文档。',
+      '请在主机启用「团队知识库与开发文档」。需要命令示例时，再安装「Linux 命令手册」。安装后可离线使用，桌面与共享网页共用主机文档。',
     ],
     steps: [
       { title: '快速检索命令或文档', detail: '在左侧搜索框输入命令名（如 `df -h`）、参数（如 `-tulpn`）或中文用途（如「查看端口」「压缩排除目录」），点击结果直达高亮位置。' },
@@ -1043,12 +1043,12 @@ export const sharedWorkspaceGuides: Record<WorkspaceModuleId, SharedWorkspaceGui
       },
     ],
     permissions: [
-      { key: '查阅文档与命令手册', detail: '阅读内置 Linux 命令大全、自建开发文档与历史版本。' },
+      { key: '查阅文档与命令手册', detail: '阅读可选的 Linux 命令大全、自建开发文档与历史版本。' },
       { key: '编辑开发文档', detail: '允许新建文件夹、编写、修改、恢复历史版本与删除自建文档。' },
     ],
-    storage: 'configs/planning/ 目录下的开发文档存储（内置 Linux 命令大全随应用离线提供）。',
+    storage: 'configs/planning/ 目录下的开发文档存储（只读命令手册由独立插件提供）。',
     tips: [
-      '内置命令示例适配主流发行版，部分专用工具（如 `jq`、`tcpdump`）在目标机需按发行版自行安装。',
+      '手册中的示例适配主流发行版，部分专用工具（如 `jq`、`tcpdump`）在目标机需按发行版自行安装。',
     ],
     related: ['knowledge', 'runbooks', 'lan-hosts'],
     keywords: ['文档', 'linux', '命令大全', '手册', 'markdown'],

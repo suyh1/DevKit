@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FolderOpen } from 'lucide-react';
+import { Download, FolderOpen, RefreshCw, X } from 'lucide-react';
 import { OverflowName } from './FileMeta';
-import { refreshOfficialPlugins, type OfflineScan, type OfficialPlugin } from './official-plugins';
+import { refreshOfficialPlugins, type OfflineScan, type OfficialPlugin, type PluginDownloadProgress, type PluginDownloadResult } from './official-plugins';
 
 type FolderAction = 'scan' | 'choose' | 'clear';
 const empty: OfflineScan = { folder: '', packages: [] };
@@ -84,8 +84,84 @@ export function OfflineFolder({ folder, locked, onChange }: {
   </section>;
 }
 
-export function OfflineNotices({ library, retry, missing }: {
-  library: ReturnType<typeof useOfflineLibrary>; retry: () => void; missing?: string;
+export function PluginDownloads({ offline, locked, onUse }: {
+  offline: boolean; locked: boolean; onUse: () => Promise<void>;
+}) {
+  const [downloading, setDownloading] = useState(false);
+  const [using, setUsing] = useState(false);
+  const [progress, setProgress] = useState<PluginDownloadProgress>();
+  const [result, setResult] = useState<PluginDownloadResult>();
+  const [error, setError] = useState('');
+  const disabled = locked || downloading || using;
+
+  async function download() {
+    const bridge = window.devkitPlugins;
+    if (!bridge || disabled) return;
+    setDownloading(true);
+    setProgress(undefined);
+    let unsubscribe: (() => void) | undefined;
+    try {
+      unsubscribe = bridge.onDownloadProgress?.(setProgress);
+      const next = await bridge.request('download-all');
+      if (!next) return;
+      setResult(next);
+      setError('');
+      void refreshOfficialPlugins();
+    } catch (failure) {
+      setResult(undefined);
+      setError((failure as Error).message);
+    } finally {
+      unsubscribe?.();
+      setDownloading(false);
+    }
+  }
+  async function useFolder() {
+    if (disabled) return;
+    setUsing(true);
+    try {
+      await onUse();
+      setResult(undefined);
+      setError('');
+    } catch (failure) { setError((failure as Error).message); }
+    finally { setUsing(false); }
+  }
+  if (offline && !downloading && !result && !error) return null;
+  const retry = !!result?.errors.length || (!result && !!error);
+  return <section className="plugin-download-box" aria-label="下载离线插件库">
+    {downloading ? <div className="plugin-download-progress" role="status">
+      <span>{progress?.total ? `已处理 ${progress.completed} / ${progress.total} 个插件包` : '选择保存位置后将获取最新签名清单…'}</span>
+      {progress?.name && <OverflowName name={progress.name} />}
+      <progress aria-label="下载全部插件" max={progress?.total || 1} value={progress?.total ? progress.completed : undefined} />
+    </div> : <>
+      <div className="plugin-download-summary">
+        {result ? <div className="plugin-download-result">
+          <p role="status">共 {result.total} 个插件包，已下载 {result.downloaded} 个，已校验并复用 {result.skipped} 个{result.errors.length ? `，失败 ${result.errors.length} 个。` : '。'}</p>
+          <p>已保存至 <code title={result.folder}>{result.folder}</code></p>
+          {!!result.errors.length && <details>
+            <summary>查看失败原因（{result.errors.length}）</summary>
+            <ul tabIndex={0} aria-label="未下载的插件包">
+              {result.errors.map(({ name, message }, index) => <li key={index}><strong>{name}</strong> · {message}</li>)}
+            </ul>
+          </details>}
+        </div> : <p id="plugin-download-scope">下载所有分类、全部平台的插件包和最新签名清单，在所选位置的 <code>DevKit-Plugins</code> 文件夹内按中文分类存放。</p>}
+        {error && <p role="alert">{error}</p>}
+        {retry && <p>重试时选择原保存位置，已通过校验的文件会自动跳过。</p>}
+      </div>
+      <div className="official-plugin-actions">
+        {retry && <button className="secondary-button" data-plugin-download="retry" disabled={disabled} onClick={() => void download()}><RefreshCw size={15}/>重试下载</button>}
+        {!retry && !offline && <button className="secondary-button" data-plugin-download="all" disabled={disabled}
+          aria-describedby={!result ? 'plugin-download-scope' : undefined} onClick={() => void download()}><Download size={15}/>下载全部插件</button>}
+        {result && result.downloaded + result.skipped > 0 && <button className="run-button" data-plugin-download="use" disabled={disabled}
+          onClick={() => void useFolder()}><FolderOpen size={15}/>{using ? '正在切换…' : '使用此离线库'}</button>}
+        {(result || error) && <button className="icon-button" aria-label="关闭下载结果" title="关闭下载结果" disabled={disabled}
+          onClick={() => { setResult(undefined); setError(''); }}><X size={16}/></button>}
+      </div>
+    </>}
+  </section>;
+}
+
+export function OfflineNotices({ library, retry, missing, openCatalog }: {
+  library: ReturnType<typeof useOfflineLibrary>; retry: () => void; missing?: string; openCatalog: () => void;
 }) {
   const { folder, error, problems, warning, plugins } = library;
   return <>
@@ -98,8 +174,9 @@ export function OfflineNotices({ library, retry, missing }: {
     </details>}
     {!plugins.length && !error && <div className="offline-help">
       <h2>{folder ? '当前文件夹没有可用的插件包' : '从本地文件夹安装官方插件'}</h2>
-      <p>把下载的 <code>.devkit-plugin</code> 文件直接放进同一文件夹。安装新版插件时，请一并放入配套的 <code>official-plugins.json</code> 签名清单。</p>
-      <p>DevKit 会记住这个位置，只检查当前层。选好插件后再安装，原文件会保留。添加文件后可重新扫描。</p>
+      <p>选择 <code>DevKit-Plugins</code> 或其他存放 <code>.devkit-plugin</code> 的文件夹。插件包可以混放在任意层级的子文件夹中，分类以官方签名清单为准。</p>
+      <p>配套的 <code>official-plugins.json</code> 可以放在所选文件夹或其子文件夹中。DevKit 会记住这个位置并保留原文件，添加插件包后可重新扫描。</p>
+      <button className="text-button" onClick={openCatalog}>前往在线安装，下载全部插件</button>
     </div>}
   </>;
 }

@@ -3,7 +3,7 @@ import { readFile, mkdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { validateCatalog, fetchBytes } from '../server/plugin-catalog.mjs';
+import { supportedPlugin, validateCatalog, fetchBytes } from '../server/plugin-catalog.mjs';
 import { atomicFile } from '../server/atomic-file.mjs';
 
 const directory = fileURLToPath(new URL('../artifacts/test-plugins/', import.meta.url));
@@ -24,7 +24,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   const ids = process.argv.slice(2);
   const runtime = 'ssh-node-' + process.platform + '-' + process.arch;
   for (const item of catalog) {
-    if (ids.length ? ids.includes(item.id) : !item.nodeVersion || item.id === runtime)
+    if (ids.length ? ids.includes(item.id) : supportedPlugin(item) && (!item.nodeVersion || item.id === runtime))
       console.log(await testPackage(item.id));
   }
 }

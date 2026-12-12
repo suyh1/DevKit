@@ -470,38 +470,44 @@ test('shared host editing and SSH/SFTP use write-only credentials and private se
   const offered = await data('test', { id: filesHost.id });
   await data('test', { id: filesHost.id, fingerprint: offered.fingerprint });
   assert.equal((await request('file-open', { id: filesHost.id }, guest)).status, 403);
-  const {createProjectArchive} = await import('./project-archive.mjs');
-  const archive = await createProjectArchive(directory,lan);
-  closes.push(() => archive.close());
-  await mkdir(path.join(directory,'files','project'));
-  await writeFile(path.join(directory,'files','project','source.js'),'export default 6;');
-  for (const id of [host.id, filesHost.id]) {
-    const listing = await archive.request('browse-host-directory', { hostId: id, directory: '/files' });
-    assert.ok(listing.entries.some(e => e.directory && e.path === '/files/project'));
-    const project = await archive.request('browse-host-directory', { hostId: id, directory: '/files/project' });
-    assert.equal(project.parent, '/files');
-    assert.deepEqual(project.entries, []);
+  if (process.env.DEVKIT_TEST_PLUGINS === '1') {
+    const { testPackage } = await import('../scripts/test-plugins.mjs');
+    const { createOfficialPluginStore } = await import('./official-plugins.mjs');
+    const plugins = createOfficialPluginStore({ directory: path.join(directory, 'plugins'), catalogFile: path.resolve('official-plugins.json') });
+    await plugins.importFile(await testPackage('project-archive'));
+    const {createProjectArchive} = await import('./project-archive.mjs');
+    const archive = await createProjectArchive(directory, lan, plugins);
+    closes.push(() => archive.close());
+    await mkdir(path.join(directory,'files','project'));
+    await writeFile(path.join(directory,'files','project','source.js'),'export default 6;');
+    for (const id of [host.id, filesHost.id]) {
+      const listing = await archive.request('browse-host-directory', { hostId: id, directory: '/files' });
+      assert.ok(listing.entries.some(e => e.directory && e.path === '/files/project'));
+      const project = await archive.request('browse-host-directory', { hostId: id, directory: '/files/project' });
+      assert.equal(project.parent, '/files');
+      assert.deepEqual(project.entries, []);
+    }
+    const archiveRoot = await archive.request('add-root',{hostId:filesHost.id,path:'/files'});
+    const opts = {rootId:archiveRoot.id,mode:'children',projects:['project'],format:'zip',excludes:[],outputPath:'/files'};
+    const preview = await archive.request('preview',opts);
+    assert.equal(preview.files,1);
+    const job = await archive.request('start',{...opts,requestId:randomUUID()});
+    let result;
+    for (let i=0;i<200;i++) {
+      result = await archive.request('status',{id:job.id});
+      if(result.finished) break;
+      await delay(25);
+    }
+    assert.equal(result.status,'完成',result.error);
+    const [product] = result.products;
+    assert.equal(result.saved, path.posix.join('/files', product.name));
+    const savedArchive = path.join(directory, result.saved);
+    const savedInfo = await stat(savedArchive);
+    assert.ok(savedInfo.isFile());
+    assert.equal(savedInfo.size, product.size);
+    await rm(savedArchive);
+    await rm(path.join(directory,'files','project'),{recursive:true});
   }
-  const archiveRoot = await archive.request('add-root',{hostId:filesHost.id,path:'/files'});
-  const opts = {rootId:archiveRoot.id,mode:'children',projects:['project'],format:'zip',excludes:[],outputPath:'/files'};
-  const preview = await archive.request('preview',opts);
-  assert.equal(preview.files,1);
-  const job = await archive.request('start',{...opts,requestId:randomUUID()});
-  let result;
-  for (let i=0;i<200;i++) {
-    result = await archive.request('status',{id:job.id});
-    if(result.finished) break;
-    await delay(25);
-  }
-  assert.equal(result.status,'完成',result.error);
-  const [product] = result.products;
-  assert.equal(result.saved, path.posix.join('/files', product.name));
-  const savedArchive = path.join(directory, result.saved);
-  const savedInfo = await stat(savedArchive);
-  assert.ok(savedInfo.isFile());
-  assert.equal(savedInfo.size, product.size);
-  await rm(savedArchive);
-  await rm(path.join(directory,'files','project'),{recursive:true});
   const filesOnly = await data('file-open', { id: filesHost.id });
   assert.equal((await request('terminal-input', { ...filesOnly, text: 'unused' })).status, 400);
   assert.ok(Array.isArray((await data('file-list', { ...filesOnly, path: '.' })).entries));

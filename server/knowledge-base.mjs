@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { atomicFile } from './atomic-file.mjs';
+import { officialPlugins } from './official-plugins.mjs';
+import { createManualReader, splitLegacyManual } from './linux-manual-host.mjs';
 
 function fail(status, message) {
   throw Object.assign(new Error(message), { status });
@@ -37,7 +39,9 @@ function content(input) {
   };
 }
 
-export async function createKnowledgeBase(directory, section = 'knowledge') {
+export async function createKnowledgeBase(directory, section = 'knowledge', plugins = officialPlugins) {
+  const readManual = section === 'dev-docs' && createManualReader(plugins);
+  let manualIds = readManual ? null : undefined;
   const file = path.join(await configGroup(directory, 'planning'), section === 'dev-docs' ? 'dev-docs.json' : 'knowledge.json');
   let pages = [],
     folders = [];
@@ -52,16 +56,14 @@ export async function createKnowledgeBase(directory, section = 'knowledge') {
         if (!Number.isSafeInteger(entry.revision) || entry.revision < 1) fail(500, '知识库版本记录无效。');
       }
     }
-    pages = data.pages;
+    const source = readManual ? splitLegacyManual(data) : data;
+    pages = source.pages;
+    manualIds = source.manualIds;
     folders = [
-      ...new Set([...(data.folders ?? []).map(folderName), ...pages.map((p) => p.folder)].filter(Boolean)),
+      ...new Set([...(source.folders ?? []).map(folderName), ...pages.map((p) => p.folder)].filter(Boolean)),
     ];
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
-    if (section === 'dev-docs') {
-      pages = await (await import('./linux-manual.mjs')).linuxManual();
-      folders = [...new Set(pages.map(page => page.folder))];
-    }
   }
   const current = ({ history, ...entry }) => entry;
   function requirePage(id) {
@@ -109,17 +111,26 @@ export async function createKnowledgeBase(directory, section = 'knowledge') {
     return page ? current(page) : null;
   }
   async function persist(next, nextFolders, authorize) {
-    const json = JSON.stringify({ version: 2, pages: next, folders: nextFolders });
+    const json = JSON.stringify({ version: 2, pages: next, folders: nextFolders, manualIds });
     if (Buffer.byteLength(json) > 32 * 1024 * 1024) fail(413, '知识库的 32 MiB 存储空间已满。');
     await atomicFile(file, json, 0o600, { beforeReplace: authorize });
   }
   return {
     async request(action, input = {}, context = {}) {
-      if (action === 'library') return { pages: pages.map(current), folders };
-      if (action === 'list')
+      if (action === 'library' || action === 'list') {
+        const manual = readManual && await readManual();
+        const owned = new Set(pages.map(page => page.id));
+        const chapters = manual ? manual.pages.filter(page =>
+          !owned.has(page.id) && (!manualIds || manualIds.includes(page.id))) : [];
+        const all = [...pages.map(current), ...chapters];
+        if (action === 'library') return {
+          pages: all, folders: [...new Set([...folders, ...chapters.map(page => page.folder)])],
+          ...(manual && { manual: { ids: chapters.map(page => page.id), error: manual.error } }),
+        };
         return input?.summary === true
-          ? pages.map(({ id, title, project, folder, tags }) => ({ id, title, project, folder, tags }))
-          : pages.map(current);
+          ? all.map(({ id, title, project, folder, tags }) => ({ id, title, project, folder, tags }))
+          : all;
+      }
       if (action === 'history') return requirePage(input?.id).history;
       if (!['create', 'save', 'restore', 'remove', 'create-folder'].includes(action))
         fail(404, '未知的知识库操作。');

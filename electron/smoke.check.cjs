@@ -20,14 +20,20 @@ if (process.env.DEVKIT_TEST_COLLAB_ONLY === '1') {
 }
 // Serve the real signed catalog locally so a regression run does not depend on GitHub.
 const originalFetch = globalThis.fetch;
-let catalogRequests = 0;
+let catalogRequests = 0, exportRequests;
 globalThis.fetch = async (url, options) => {
   if (String(url) === 'https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/official-plugins.json') {
     catalogRequests++;
     return new Response(await fs.readFile(path.join(staging, 'official-plugins.json')));
   }
-  if (process.env.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY && String(url).endsWith('.devkit-plugin'))
-    throw new Error('离线安装不应联网下载插件');
+  if (process.env.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY && String(url).endsWith('.devkit-plugin')) {
+    if (!exportRequests) throw new Error('离线安装不应联网下载插件');
+    const filename = path.basename(new URL(url).pathname);
+    exportRequests.push(filename);
+    if (filename.startsWith('excel-') && exportRequests.filter(f => f === filename).length === 1)
+      return new Response(null, {status:503});
+    return new Response(await fs.readFile(path.join(__dirname, '..', 'artifacts', 'test-plugins', filename)));
+  }
   return originalFetch(url, options);
 };
 let tested = false;
@@ -58,8 +64,8 @@ app.on('browser-window-created', (_event, window) => {
       };
       await waitFor('[...document.querySelectorAll("button")].some(button => button.getAttribute("aria-label") === "新建JSON 格式化任务")');
       if (process.env.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY) {
-        await require('./offline-plugins-smoke.cjs')(window, output);
-        assert.equal(catalogRequests, 4, 'Only the four explicit switches to the online catalog should fetch it');
+        await require('./offline-plugins-smoke.cjs')(window, output, requests => { exportRequests = requests; });
+        assert.equal(catalogRequests, 8, 'Only explicit online switches, downloads and retries should request the catalog');
         clearTimeout(timeout); app.exit(0); return;
       }
       if (!focusedRun || ['GEOGRAPHY','ANALYSIS','FEATURES','BASIC_TOOLS','TOOL_PLUGINS','WORKBENCH'].some(scope => process.env['DEVKIT_TEST_' + scope + '_ONLY'] === '1')) {
@@ -80,6 +86,24 @@ app.on('browser-window-created', (_event, window) => {
           clearTimeout(timeout); app.exit(0); return;
         }
         for (const plugin of tools) await install(plugin);
+      }
+      if (process.env.DEVKIT_TEST_WORKSPACE_PACKAGES) {
+        const ids = JSON.parse(process.env.DEVKIT_TEST_WORKSPACE_PACKAGES);
+        const list = await window.webContents.executeJavaScript('window.devkitPlugins.request("list")');
+        const install = async id => {
+          const plugin = list.find(item => item.id === id);
+          assert.ok(plugin, 'Missing compatible plugin: ' + id);
+          const pick = dialog.showOpenDialog;
+          try {
+            dialog.showOpenDialog = async () => ({canceled:false,filePaths:[path.join(__dirname,'..','artifacts','test-plugins',plugin.filename)]});
+            assert.equal(await window.webContents.executeJavaScript('window.devkitPlugins.request("import")'),id);
+          } finally { dialog.showOpenDialog = pick; }
+        };
+        if (process.env.DEVKIT_TEST_WORKSPACE_PLUGINS_ONLY === '1') {
+          await require('./workspace-plugins-smoke.cjs')(window, ids, install, waitFor);
+          clearTimeout(timeout); app.exit(0); return;
+        }
+        for (const id of ids) if (!list.find(item => item.id === id)?.installedVersion) await install(id);
       }
       const usesTodos = ['TODO_PLUGIN', 'DESIGN', 'SHARING_SETTINGS', 'SHARED_FLOWS', 'ARCHIVE', 'WORKSPACE_PAGES', 'NAVIGATION', 'SEARCH', 'WORKBENCH'];
       if (!focusedRun || usesTodos.some(scope => process.env['DEVKIT_TEST_' + scope + '_ONLY'] === '1')) {

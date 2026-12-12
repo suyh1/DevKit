@@ -5,11 +5,11 @@ import { atomicFile } from './atomic-file.mjs';
 import { createTransferService, openTransferFile } from './quick-transfer.mjs';
 import { createRelay } from './relay.mjs';
 import { boardRequest } from './screenshot-board.mjs';
-import { createMockService, mutateDataset } from './mock-service.mjs';
+import { createMockHost } from './mock-plugin-host.mjs';
 
 import { fail } from './collab-record.mjs';
 
-export async function createCollabStore(directory, lan) {
+export async function createCollabStore(directory, lan, plugins) {
   const folder = path.join(directory, 'collaboration');
   await mkdir(folder, { recursive: true });
   const modules = new Map();
@@ -31,8 +31,9 @@ export async function createCollabStore(directory, lan) {
   }
   const transferState = modules.get('transfer');
   const transfer = await createTransferService(folder, transferState.rows, () => { transferState.version = randomUUID(); });
-  const mock = createMockService(() => modules.get('mock').rows, (input, authorize) => request('mock', mutateDataset, input, { authorize }));
-  const relay = createRelay(lan, () => { modules.get('relay').version = randomUUID(); });
+  const mock = createMockHost(() => modules.get('mock').rows,
+    (action, input, authorize) => request('mock', action, input, { authorize }), plugins);
+  const relay = createRelay(lan, () => { modules.get('relay').version = randomUUID(); }, plugins);
   const handlers = { relay: relay.request, transfer: transfer.request, whiteboard: boardRequest, mock: mock.request };
   function request(name, action, input = {}, access = {}) {
     const state = modules.get(name);
@@ -48,6 +49,7 @@ export async function createCollabStore(directory, lan) {
       };
       const args = { rows: state.rows, commit, action, input: input || {}, access, folder };
       if (action === 'list' && input?.sync === true) {
+        if (name === 'mock') mock.available();
         if (name === 'transfer') await transfer.request({ ...args, action: 'sweep' });
         if (input.version === state.version) return { version: state.version };
         args.rows = state.rows;
@@ -72,8 +74,9 @@ export async function createCollabStore(directory, lan) {
     serveMock: mock.serve,
     async close() {
       clearInterval(timer);
+      await mock.close();
       await Promise.all([...modules.values()].map((state) => state.queue));
-      relay.close();
+      await relay.close();
       await transfer.close();
     },
   };

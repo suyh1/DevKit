@@ -1,19 +1,18 @@
 import { health, jsonMap, pivot, pseudonym, reconcile, type Opt } from './tabular';
-import { intervals, invisible, maven, mybatis, pgPlan } from './diagnostics';
-import { ignorePaths, npmDiff, changelog, sbom, proto, recurrence } from './dependencies';
+import { byAnalysis } from './catalog';
+import { intervals, invisible } from './diagnostics';
+import { ignorePaths, npmDiff, changelog, sbom, recurrence } from './dependencies';
 import { tokens, locale, markdown, astSearch } from './content';
-import { spring, threads, gc, sourceMap } from './runtime';
+import { spring } from './runtime';
 import { har, cache, cookie, contract } from './network';
-import { profile, bundles, grid } from './visual';
-import { sqlDialect, httpRaw, templateRender, logAnalyze, routeMatch, secretScan } from './dev-tools-extra';
+import { grid } from './visual';
+import { httpRaw, templateRender, logAnalyze, routeMatch, secretScan } from './dev-tools-extra';
 import { snowflakeTool, corsCsp, otpDebug } from './geo-security-extra';
-import { ddlImpact, reproAnonymize, stateRbacVerify, traceStitch } from './creative-tools';
+import { reproAnonymize, stateRbacVerify, traceStitch } from './creative-tools';
 const handlers: Record<string, (input: string, options: Opt) => Promise<string> | string> = {
-  'ddl-impact': ddlImpact,
   'repro-anonymize': reproAnonymize,
   'state-rbac-verify': stateRbacVerify,
   'trace-stitch': traceStitch,
-  'sql-dialect': sqlDialect,
   'http-raw': httpRaw,
   'template-render': templateRender,
   'log-analyze': logAnalyze,
@@ -26,20 +25,14 @@ const handlers: Record<string, (input: string, options: Opt) => Promise<string> 
   'npm-lock-diff': npmDiff,
   changelog,
   'sbom-diff': sbom,
-  'proto-diff': proto,
   rrule: recurrence,
   tokens,
   'i18n-diff': locale,
   'markdown-lint': markdown,
   'ast-search': astSearch,
   'spring-config': spring,
-  'thread-dump': threads,
-  'gc-pauses': gc,
-  'source-map': sourceMap,
   'har-waterfall': har,
   'openapi-diff': contract,
-  'cpu-profile': profile,
-  'bundle-size': bundles,
   'http-cache': cache,
   'cookie-context': cookie,
   'css-grid': grid,
@@ -49,14 +42,14 @@ const handlers: Record<string, (input: string, options: Opt) => Promise<string> 
   pivot,
   'json-map': jsonMap,
   pseudonym,
-  'mybatis-sql': mybatis,
-  'pg-plan': pgPlan,
-  'maven-path': maven,
   invisible,
   intervals,
 };
 export function runAnalysis(id: string, input: string, options: Opt) {
   const handler = handlers[id];
-  if (!handler) throw Error('请在工具中选择本地文件');
+  if (!handler) {
+    if (byAnalysis.get(id)?.ext === 'file') throw Error('请在工具中选择本地文件');
+    throw Error('请在 DevKit 桌面端安装或启用对应的官方插件。');
+  }
   return handler(input, options);
 }

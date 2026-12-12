@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 
-module.exports = async function offlinePluginsSmoke(win, output) {
+module.exports = async function offlinePluginsSmoke(win, output, allowDownloads) {
   const web = source => win.webContents.executeJavaScript(source, true);
   const page = '.official-plugin-page:not([hidden])';
   const row = id => `[data-plugin-id="${id}"]`;
@@ -50,6 +50,7 @@ module.exports = async function offlinePluginsSmoke(win, output) {
       .every(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1)`), '离线插件列表超宽 ' + width);
   };
 
+  const signed = JSON.parse(await fs.readFile(path.join(process.env.DEVKIT_TEST_APP, 'official-plugins.json'))).plugins;
   const catalog = await web('window.devkitPlugins.request("list")');
   const packages = ['excel', 'geography', 'code-format'].map(id => catalog.find(plugin => plugin.id === id));
   const fixture = p => path.join(__dirname, '..', 'artifacts', 'test-plugins', p.filename);
@@ -150,8 +151,8 @@ module.exports = async function offlinePluginsSmoke(win, output) {
       await press('[role=alert] button');
       await wait(count(packages.length) + ' && !' + field('[role=alert]'));
 
-      // Fill the rest of the scan limit with damaged packages.
-      const broken = 512 - packages.length;
+      // Include more files than the old top-level scan limit.
+      const broken = 520;
       for (let start = 0; start < broken; start += 30) {
         await Promise.all(Array.from({ length: Math.min(30, broken - start) }, (_, i) =>
           fs.writeFile(path.join(folder, 'broken-' + String(start + i).padStart(3, '0') + '.devkit-plugin'), 'bad')));
@@ -180,6 +181,45 @@ module.exports = async function offlinePluginsSmoke(win, output) {
         await wait(field(action(p.id, 'disable')));
         await uninstall(p.id);
       }
+      const requests = [];
+      const categories = new Set(catalog.map(p => p.category));
+      const grouped = all(page + ' [data-plugin-category] > .plugin-category-title') + '.length === ' + categories.size;
+      await wait(grouped);
+      await assertFit(width);
+      allowDownloads(requests);
+      await press('[data-plugin-download=all]');
+      await wait(field('[data-plugin-download=retry]'));
+      await assertFit(width);
+      assert.equal(requests.length, signed.length);
+      assert.ok(await web(field('.plugin-download-result') + '.textContent.includes("失败 1 个")'));
+      await press('[data-plugin-download=retry]');
+      await wait(field('[data-plugin-download=all]') + ' && ' + field('[data-plugin-download=use]'));
+      allowDownloads(undefined);
+      assert.equal(requests.length, signed.length + 1);
+      assert.equal(requests.at(-1), packages[0].filename);
+      const downloaded = path.join(saved, 'DevKit-Plugins');
+      assert.ok(await web(field('.plugin-download-result') + '.textContent.includes(' + JSON.stringify(downloaded) + ')'));
+      assert.equal(await web('window.devkitPlugins.request("offline-folder")'), '');
+      await assertFit(width);
+      for (const item of signed) assert.equal((await fs.stat(path.join(downloaded,item.categoryName,item.filename))).size,item.size);
+      await press('[data-plugin-download=use]');
+      await wait(field(source('offline')) + '?.getAttribute("aria-pressed") === "true" && ' + count(catalog.length) + ' && ' + grouped);
+      assert.equal(await web('window.devkitPlugins.request("offline-folder")'), downloaded);
+      assert.deepEqual(await web(all(page + ' [data-plugin-category]') + '.map(el => el.dataset.pluginCategory)'), [...categories]);
+      const nested = path.join(downloaded, '混合存放', '随意命名', '多层目录');
+      await fs.mkdir(nested,{recursive:true});
+      await fs.rename(path.join(downloaded, packages[0].categoryName, packages[0].filename),path.join(nested,'任意文件名.devkit-plugin'));
+      await press('[data-offline=scan]');
+      await wait(field(row('excel')) + '?.textContent.includes("任意文件名.devkit-plugin")');
+      assert.ok(await web(field('[data-plugin-category="' + packages[0].category + '"] ' + row('excel')) + ' != null'));
+      assert.ok(await web(count(catalog.length)));
+      await assertFit(width);
+      await fs.writeFile(path.join(output, 'offline-library-' + width + '.png'), (await win.webContents.capturePage()).resize({ width }).toPNG());
+      await press(action('excel', 'install'));
+      await wait(field(action('excel','disable')));
+      await uninstall('excel');
+      await press('[data-offline=clear]');
+      await wait('!' + field('[data-offline=scan]') + ' && ' + count(0));
       await press('[aria-label="返回上一页"]');
       await wait(first('.smart-open textarea') + '?.value === "离线安装插件"');
     }

@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, Package, Upload, ArrowLeft, RefreshCw, ListChecks, Network, Server, Search, Sheet, Table2, Database, PenTool, Images, Type, MapPin, Code2 } from 'lucide-react';
+import { Download, Package, Upload, ArrowLeft, RefreshCw, ListChecks, Network, Server, Search, Sheet, Table2, Database, PenTool, Images, Type, MapPin, Code2, BookOpen, Archive, Braces } from 'lucide-react';
 import { useConfirmation } from './Confirmation';
 import { refreshOfficialPlugins, rememberPluginView, useOfficialPlugins } from './official-plugins';
 import type { DesktopCommandStatus, OfficialPlugin, PluginView } from './official-plugins';
 import { OverflowName } from './FileMeta';
 import { useCardLight } from './tool-card-motion';
 import Skeleton from './Skeleton';
-import { OfflineFolder, OfflineNotices, useOfflineLibrary } from './OfflinePluginLibrary';
+import { OfflineFolder, OfflineNotices, PluginDownloads, useOfflineLibrary } from './OfflinePluginLibrary';
 import SegmentedControl from './SegmentedControl';
 import './official-plugins.css';
 
 const icons = new Map([['checklist', ListChecks], ['diagram', Network], ['server', Server], ['search', Search],
-  ['sheet', Sheet], ['table', Table2], ['database', Database], ['vector', PenTool], ['image', Images], ['type', Type], ['map', MapPin], ['code', Code2]]);
+  ['sheet', Sheet], ['table', Table2], ['database', Database], ['vector', PenTool], ['image', Images], ['type', Type], ['map', MapPin], ['code', Code2], ['book', BookOpen], ['archive', Archive], ['mock', Braces]]);
 
 export default function OfficialPluginManager({ active, target, view, onView, onBack }: {
   active: boolean; target: string; view: PluginView; onView: (view: PluginView) => void; onBack: (message?: string) => void;
@@ -31,12 +31,19 @@ export default function OfficialPluginManager({ active, target, view, onView, on
   const confirm = useConfirmation();
   const [query, setQuery] = useState(''), [filter, setFilter] = useState('all');
   const [category, setCategory] = useState('');
-  const categories = new Map(plugins.map(p => [p.category || 'other', p.categoryName || '其他']));
+  const term = query.trim().toLowerCase();
+  const categories = new Map<string, { id: string; name: string; items: OfficialPlugin[] }>();
+  for (const p of plugins) {
+    const id = p.category || 'other';
+    if (!categories.has(id)) categories.set(id, { id, name: p.categoryName || '其他', items: [] });
+    if (filter === 'installed' && p.status === 'available') continue;
+    if (filter === 'updates' && !p.updateAvailable && p.status !== 'incompatible') continue;
+    if (term && ![p.name, p.description, p.id, p.categoryName, p.filename].join(' ').toLowerCase().includes(term)) continue;
+    categories.get(id)!.items.push(p);
+  }
   const selectedCategory = categories.has(category) ? category : '';
-  const visible = plugins.filter(p => (!selectedCategory || selectedCategory === (p.category || 'other')) &&
-    (filter === 'all' || (filter === 'installed' ? p.status !== 'available' : p.updateAvailable || p.status === 'incompatible')) &&
-    [p.name,p.description,p.id,p.categoryName,p.filename].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
-  const groups = [...categories].map(([id, name]) => ({ id, name, items: visible.filter(p => (p.category || 'other') === id) }));
+  const groups = [...categories.values()].filter(group => group.items.length && (!selectedCategory || selectedCategory === group.id));
+  const visible = groups.flatMap(group => group.items);
   const eligible = (p: OfficialPlugin) => p.status === 'available' || p.status === 'incompatible' || !!p.updateAvailable;
   const candidates = visible.filter(eligible);
   const chosen = candidates.filter(p => picked.has(p.id));
@@ -46,6 +53,10 @@ export default function OfficialPluginManager({ active, target, view, onView, on
   const [selected, setSelected] = useState(''), [busy, setBusy] = useState(''), [message, setMessage] = useState('');
   const [command, setCommand] = useState<DesktopCommandStatus>(), [registering, setRegistering] = useState(false);
   const pendingFocus = useRef('');
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (list.current) list.current.scrollTop = 0;
+  }, [query, filter, category, view]);
   function focusTarget() {
     const id = pendingFocus.current;
     if (loading || !id || !grid.current || grid.current.closest('[hidden]')) return;
@@ -101,6 +112,17 @@ export default function OfficialPluginManager({ active, target, view, onView, on
       rememberPluginView('catalog');
       setMessage('已忘记文件夹，原文件和已安装的插件均已保留。');
     }
+  }
+  async function useDownload() {
+    const started = visit.current;
+    setBusy('download-use');
+    try {
+      await window.devkitPlugins!.request('download-use');
+      if (started !== visit.current) return;
+      resetFilters();
+      if (offline) await loadFolder('scan');
+      else switchSource('offline');
+    } finally { setBusy(''); }
   }
   async function checkUpdates(automatic = false) {
     if (!window.devkitPlugins) return;
@@ -165,7 +187,10 @@ export default function OfficialPluginManager({ active, target, view, onView, on
       if (!canReplace(plugin.id)) {
         setMessage('请先在待办清单中保存或放弃当前编辑。'); return;
       }
-      if (action === 'uninstall' && !await confirm({ title: '卸载' + plugin.name + '？', detail: '将移除本机的插件文件。已保存的工作数据会保留，可重新安装后继续使用。', confirm: '卸载插件', cancel: '取消' })) return;
+      if (plugin.id === 'cron-jobs' && action === 'disable' && !await confirm({
+        title: '暂停定时任务？', detail: '停用后将暂停调度，保留已有计划。重新启用后从下一个计划时间继续，不补跑错过的任务。', confirm: '暂停并停用', cancel:'取消',
+      })) return;
+      if (action === 'uninstall' && !await confirm({ title: '卸载' + plugin.name + '？', detail: (plugin.id === 'cron-jobs' ? '卸载后将暂停调度，重新启用后不会补跑错过的任务。' : '') + '将移除本机的插件文件。已保存的工作数据会保留，可重新安装后继续使用。', confirm: '卸载插件', cancel: '取消' })) return;
     }
     const started = visit.current;
     setBusy(plugin?.id || 'import'); setMessage('');
@@ -200,12 +225,13 @@ export default function OfficialPluginManager({ active, target, view, onView, on
         <button className="secondary-button" title="导入 .devkit-plugin 文件" disabled={!!busy} onClick={() => void run('import')}><Upload size={15}/>离线导入</button>
       </div>
     </header>
+    <PluginDownloads offline={offline} locked={!!busy || (offline && loading)} onUse={useDownload} />
     {offline && <OfflineFolder folder={library.folder} locked={!!busy || loading} onChange={action => void loadFolder(action)} />}
     {(!offline || !!plugins.length) && <div className="official-plugin-filters">
       <input type="search" aria-label="搜索官方插件" placeholder="搜索名称、用途或 ID" value={query} onChange={e => setQuery(e.target.value)} />
-      <select aria-label="插件分类" value={selectedCategory} onChange={e => setCategory(e.target.value)}>
+      <select aria-label="插件分类" aria-controls="official-plugin-groups" value={selectedCategory} onChange={e => setCategory(e.target.value)}>
         <option value="">全部分类</option>
-        {[...categories].map(([id, name]) => <option value={id} key={id}>{name}</option>)}
+        {[...categories.values()].map(({ id, name, items }) => <option value={id} key={id}>{name}（{items.length}）</option>)}
       </select>
       <SegmentedControl label="插件状态" value={filter} onChange={setFilter} options={[
         { value:'all', label:'全部' }, { value:'installed', label:'已安装' }, { value:'updates', label:'可更新' },
@@ -217,9 +243,9 @@ export default function OfficialPluginManager({ active, target, view, onView, on
         onChange={() => setPicked(new Set(all ? [] : candidates.map(p => p.id)))} />全选当前可安装或更新的 {candidates.length} 项</label>
       <button className="run-button" data-offline="batch" disabled={!!busy || loading || !chosen.length} onClick={() => void installLocal(chosen)}>安装所选（{chosen.length}）</button>
     </div>}
-    <div className="official-plugin-list" aria-busy={!!busy || loading}>
+    <div ref={list} className="official-plugin-list" aria-busy={!!busy || loading}>
       {!offline && onlineError && <p role="alert">{onlineError} {plugins.length ? '当前显示上次校验过的在线目录。' : '可以切换到离线安装。'} <button className="text-button" disabled={checking} onClick={() => void checkUpdates()}>重试</button></p>}
-      {offline && !loading && <OfflineNotices library={library} retry={() => void loadFolder('scan')} missing={target && !plugins.some(p => p.id === target) ? registered.find(p => p.id === target)?.name : undefined} />}
+      {offline && !loading && <OfflineNotices library={library} openCatalog={() => switchSource('catalog')} retry={() => void loadFolder('scan')} missing={target && !plugins.some(p => p.id === target) ? registered.find(p => p.id === target)?.name : undefined} />}
       <details className="official-plugin-command"><summary>从命令行管理插件</summary>
         <p>在新终端运行 <code>devkit plugin list</code> 查看已安装状态，或用 <code>devkit plugin --help</code> 查看所有操作。</p>
         {command && <p role="status">{command.message} {command.path && <code>{command.path}</code>}
@@ -228,21 +254,22 @@ export default function OfficialPluginManager({ active, target, view, onView, on
       {loading && <Skeleton kind="list" label={offline ? "正在校验离线插件包" : "正在读取官方插件"} />}
       {error && <p role="alert">{error} <button className="text-button" onClick={() => void refreshOfficialPlugins()}>重试</button></p>}
       {!loading && !error && !!plugins.length && !visible.length && <p>没有符合条件的插件。<button className="text-button" onClick={resetFilters}>清除筛选</button></p>}
-      <div ref={grid} className="devkit-bento plugin-grid">
-      {!loading && groups.filter(group => group.items.length).map(group => <div key={group.id} className="official-plugin-group">
-
+      <div ref={grid} className="devkit-bento plugin-grid" id="official-plugin-groups">
+      {!loading && groups.map(group => <div key={group.id} className="official-plugin-group" data-plugin-category={group.id}
+        role="group" aria-labelledby={'plugin-category-' + group.id}>
+        <h2 className="plugin-category-title" id={'plugin-category-' + group.id}>{group.name}<small>{group.items.length} 个插件</small></h2>
         {group.items.map(p => {
           const Icon = icons.get(p.icon || '') || Package;
           return <section data-resource-card key={p.id} tabIndex={-1} data-plugin-id={p.id} data-selected={p.id === selected}>
-            <div><h2>{offline && eligible(p) && <input className="offline-pick" type="checkbox" aria-label={'选择' + p.name} disabled={!!busy}
+            <div><h3>{offline && eligible(p) && <input className="offline-pick" type="checkbox" aria-label={'选择' + p.name} disabled={!!busy}
               checked={picked.has(p.id)} onChange={() => setPicked(previous => {
                 const next = new Set(previous);
                 if (next.has(p.id)) next.delete(p.id); else next.add(p.id);
                 return next;
-              })} />}<Icon size={20} aria-hidden="true" /><OverflowName name={p.name} /></h2><p>{p.description}</p><small>{group.name} · v{p.installedVersion || p.version}{p.updateAvailable && ' → v' + p.version} · {p.size < 1000000 ? Math.ceil(p.size / 1000) + ' KB' : (p.size / 1000000).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' MB'} · {{ enabled: '已启用', disabled: '已停用', available: '未安装', incompatible: '需更新' }[p.status]}</small>
+              })} />}<Icon size={20} aria-hidden="true" /><OverflowName name={p.name} /></h3><p>{p.description}</p><small>v{p.installedVersion || p.version}{p.updateAvailable && ' → v' + p.version} · {p.size < 1000000 ? Math.ceil(p.size / 1000) + ' KB' : (p.size / 1000000).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' MB'} · {{ enabled: '已启用', disabled: '已停用', available: '未安装', incompatible: '需更新' }[p.status]}</small>
             {offline && failures.has(p.id) && <p role="alert">{failures.get(p.id)}</p>}
             </div>
-            <details><summary>安装命令与离线包</summary><code>devkit plugin install {p.id}{offline && ' --offline'}</code><p>离线包文件名</p><code>{p.filename}</code><p>离线更新请将官方签名清单 official-plugins.json 与插件包放在同一目录。</p></details>
+            <details><summary>安装命令与离线包</summary><code>devkit plugin install {p.id}{offline && ' --offline'}</code><p>{offline ? '离线包路径' : '离线包文件名'}</p><code>{p.filename}</code><p>批量安装时将 official-plugins.json 放在离线库根目录，单独导入时放在插件包旁。</p></details>
             <div className="official-plugin-actions">
               {p.updateAvailable && <button className="run-button" disabled={!!busy} data-plugin-action="update" onClick={() => void run('update', p)}>更新插件</button>}
               {p.status === 'enabled' || p.status === 'disabled' ? <>

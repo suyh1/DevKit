@@ -102,12 +102,8 @@ try {
   fileShares = await createFileShares(directory).catch(error => console.error(`文件共享配置：${error.message}`));
   if (services['project-archive'].enabled) {
     const {createProjectArchive} = await import('./project-archive.mjs');
-    projectArchive = await createProjectArchive(directory, lan);
     const configured = JSON.parse(process.env.DEVKIT_ARCHIVE_ROOTS || '[]');
-    for (const root of configured) {
-      const existing = (await projectArchive.request('get')).roots;
-      if (!existing.some(r => r.path === root.path && r.hostId === (root.hostId || ''))) await projectArchive.request('add-root',root);
-    }
+    projectArchive = createProjectArchive(directory, lan, plugins, configured);
   }
   if (services.git.enabled) gitWorkspace = await createGitWorkspace(directory);
   if (services['dev-docs'].enabled) developmentDocs = await createKnowledgeBase(directory, 'dev-docs');

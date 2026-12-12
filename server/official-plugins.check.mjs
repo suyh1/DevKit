@@ -247,7 +247,7 @@ async function offlineFixture(t) {
   return { folder, directory, proof:path.join(folder,'official-plugins.json'), pack, first, create, store:create() };
 }
 
-test('offline folder selection is persistent, nonrecursive and read-only, even when it disappears', async t => {
+test('offline folder selection is persistent, recursive and read-only, even when it disappears', async t => {
   const { folder, first, create, store } = await offlineFixture(t);
   assert.deepEqual(await store.scanOffline(), { folder:'', packages:[] });
   await assert.rejects(store.setOfflineFolder('relative'), /完整路径/);
@@ -260,7 +260,7 @@ test('offline folder selection is persistent, nonrecursive and read-only, even w
   await writeFile(path.join(folder, 'plugin.txt'), first.bytes);
   if (process.platform !== 'win32')
     await symlink(path.join(folder, 'plugin.txt'), path.join(folder, 'link.devkit-plugin'));
-  assert.deepEqual((await reopened.scanOffline()).packages, []);
+  assert.deepEqual((await reopened.scanOffline()).packages.map(item => item.filename), ['nested.devkit-plugin/' + first.item.filename]);
   await writeFile(first.archive, first.bytes);
   await assert.rejects(store.setOfflineFolder(first.archive), /重新选择/);
   assert.equal((await reopened.scanOffline()).packages.length, 1);
@@ -306,13 +306,13 @@ test('offline installation checks changed bytes, path, plugin ID and signed cata
   assert.equal(store.has(id), false);
 });
 
-test('large directories report a scan limit and do not attempt to install unverified files', async t => {
+test('large directories scan every package and do not install unverified files', async t => {
   const { store, folder } = await offlineFixture(t);
   await store.setOfflineFolder(folder);
   for (let i = 0; i < 513; i++) await writeFile(path.join(folder, i + '.devkit-plugin'), 'unverified');
   const result = await store.scanOffline();
-  assert.equal(result.packages.length, 512);
-  assert.match(result.warning, /512/);
+  assert.equal(result.packages.length, 513);
+  assert.equal(result.warning, undefined);
   assert.ok(result.packages.every(p => p.problem && !p.plugin));
   assert.equal(store.has('mermaid'), false);
 });

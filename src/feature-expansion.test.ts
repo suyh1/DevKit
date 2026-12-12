@@ -1,37 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { transform, defaultOptions } from './tools';
-import { parseCsv } from './practical';
+import { createTask, workspaceSnapshot, importWorkspace } from './workbench';
 import { compareProfiles } from './project-comparison';
 import { initialState } from '../shared/projects.mjs';
 import { parseHttpConfig, readHttpCollection, savedHttpConfig, collectionText } from './http-model';
 
-describe('Mock data', () => {
-  it('reproduces seeded Chinese records, varies rows and applies nested rules', async () => {
-    const options = { ...defaultOptions['mock-data'], count: '20', rules: '{"id":"sequence","profile.city":"city","tags[]":{"kind":"pick","values":["甲","乙"]}}' };
-    const input = '{"id":1,"name":"a","email":"a","profile":{"city":"a"},"tags":["a"]}';
-    const a = await transform('mock-data', input, options), b = await transform('mock-data', input, options);
-    expect(a).toBe(b); const rows = JSON.parse(a);
-    expect(rows.map((row: { id: number }) => row.id)).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
-    expect(new Set(rows.map((row: { name: string }) => row.name)).size).toBeGreaterThan(1);
-    expect(rows[0].name).toMatch(/[\u4e00-\u9fff]/);
-    expect(await transform('mock-data', input, { ...options, seed: 'other' })).not.toBe(a);
-    expect(parseCsv(await transform('mock-data', input, { ...options, format: 'csv' }), ',')).toHaveLength(21);
-  });
-  it('generates bounded Schema values and rejects unsupported claims', async () => {
-    const schema = '{"type":"object","properties":{"age":{"type":"integer","minimum":18,"maximum":22},"code":{"type":"string","minLength":2,"maxLength":4},"tags":{"type":"array","minItems":2,"maxItems":3,"items":{"type":"boolean"}}}}';
-    const options = { ...defaultOptions['mock-data'], source: 'schema' };
-    const rows = JSON.parse(await transform('mock-data', schema, options));
-    for (const row of rows) { expect(row.age).toBeGreaterThanOrEqual(18); expect(row.age).toBeLessThanOrEqual(22); expect(row.code.length).toBeGreaterThanOrEqual(2); expect(row.code.length).toBeLessThanOrEqual(4); expect(row.tags).toHaveLength(2); }
-    await expect(transform('mock-data', '{"type":"string","pattern":"a+"}', options)).rejects.toThrow('不支持');
-    await expect(transform('mock-data', '{}', { ...options, count: '1001' })).rejects.toThrow('数量');
-    await expect(transform('mock-data', '{"name":"x"}', { ...defaultOptions['mock-data'], rules: '{"unknown":"name"}' })).rejects.toThrow('未匹配');
-    await expect(transform('mock-data', '{"x":1,"x":2}', defaultOptions['mock-data'])).rejects.toThrow('重复');
-    await expect(transform('mock-data', '{"type":"integer","minimum":"1"}', options)).rejects.toThrow('数字');
-    await expect(transform('mock-data', '{"type":"string","const":3}', options)).rejects.toThrow('不兼容');
-    await expect(transform('mock-data', '{"type":"integer","enum":[1,2],"minimum":2}', options)).rejects.toThrow('叠加');
-    const negatives = JSON.parse(await transform('mock-data', '{"type":"integer","maximum":-1}', options));
-    expect(negatives.every((value: number) => value <= -1)).toBe(true);
-  });
+it('keeps the mock input, rules and previous CSV when its plugin is missing', async () => {
+  const options = { ...defaultOptions['mock-data'], count: '2', rules: '{"id":"sequence"}', format: 'csv' };
+  const input = '{"id":1}', output = 'id\r\n1\r\n2';
+  const task = { ...createTask('mock-data', '2', input), options, output };
+  expect(importWorkspace(workspaceSnapshot([task], task.id)).tasks[0]).toMatchObject({ input, options, output, status:'stale' });
+  await expect(transform('mock-data', input, options)).rejects.toThrow('Mock 数据与接口');
 });
 
 describe('scheme comparison', () => {

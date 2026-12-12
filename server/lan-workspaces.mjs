@@ -6,8 +6,7 @@ import { connectSsh, openSshShell, runSshCommand, sshCall } from './lan-ssh.mjs'
 import { requestSsh } from './ssh-management.mjs';
 import { shareTransport, sshTransport } from './lan-transports.mjs';
 import { diagnoseHost } from './lan-diagnostics.mjs';
-import { openFtp, useFtp } from './lan-ftp.mjs';
-import { openTelnet, openSerial, serialDevices } from './lan-console.mjs';
+import { openProtocol, serialDevices } from './protocol-driver-host.mjs';
 import { localChild, localFiles } from './sftp-local.mjs';
 import { useSftp } from './lan-sftp.mjs';
 import { discoverHosts, lanInterfaces } from './lan-discovery.mjs';
@@ -26,7 +25,7 @@ function stateFor(module, state, hostId, access) {
   }) };
 }
 
-export async function createLanWorkspaces(directory, transports = { share: shareTransport, ssh: sshTransport }) {
+export async function createLanWorkspaces(directory, transports = { share: shareTransport, ssh: sshTransport }, plugins) {
   const store = await createLanHostStore(directory);
   const connections = new Map(), cache = new Map(), terminals = new Map();
   const relayClients = new Map();
@@ -185,7 +184,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
 
   function closeTerminal(id) {
     const entry = terminals.get(id);
-    if (entry) { terminals.delete(id); clearTimeout(entry.idle); entry.transfer?.controller.abort(); entry.dispose(); }
+    if (entry) { terminals.delete(id); clearTimeout(entry.idle); entry.transfer?.controller.abort(); return entry.dispose(); }
   }
   function ownedTerminal(id, owner) {
     const entry = terminals.get(id);
@@ -211,7 +210,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
     const owner = web?.token || desktopSession;
     web?.ensureCurrent();
     if (action.startsWith('vnc-') && !web) return vnc.request(action, value);
-    if (action === 'serial-list' && !web) return serialDevices();
+    if (action === 'serial-list' && !web) return serialDevices(plugins);
     if (action === 'list') return store.list().map(publicHost);
     if (action === 'routing-fingerprint' || action === 'routing-enroll') {
       if (web) throw Object.assign(new Error('请在 DevKit 桌面端补录管理档案。'), { status:403 });
@@ -256,7 +255,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
     if (['save', 'import', 'remove'].includes(action)) { const result = await store[action](value, web); invalidate(); return result; }
     if (action === 'file-status') { const entry = ownedTerminal(value?.id, owner); return { closed: entry.closed || (entry.host.mode === 'ftp' && entry.client.closed), transfer: entry.transfer && { id: entry.transfer.id, bytes: entry.transfer.bytes } }; }
     if (action === 'terminal-close') {
-      if (terminals.get(value?.id)?.owner === owner) closeTerminal(value.id);
+      if (terminals.get(value?.id)?.owner === owner) await closeTerminal(value.id);
       return true;
     }
     if (!web && action.startsWith('local-')) {
@@ -276,7 +275,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
         if (!['file-list', 'file-upload', 'file-download'].includes(action)) throw new Error('请选择 SFTP 会话。');
         if (terminal.fileBusy) throw new Error('FTP 会话正在处理文件操作。');
         terminal.fileBusy = true;
-        try { return await useFtp(terminal, action, value, localFile); }
+        try { return await terminal.useFtp(terminal, action, value, localFile); }
         finally { terminal.fileBusy = false; }
       }
       if (!['sftp', 'ssh'].includes(terminal.host.mode)) throw new Error('此终端不提供文件服务。');
@@ -370,9 +369,9 @@ export async function createLanWorkspaces(directory, transports = { share: share
       openingTerminals++;
       let opened;
       try {
-        if (host.mode === 'telnet') opened = await openTelnet(host, dimensions(value));
-        else if (host.mode === 'serial') opened = await openSerial(host);
-        else if (host.mode === 'ftp') opened = await openFtp(host, await store.password(host));
+        if (host.mode === 'telnet') opened = await openProtocol(host, { size: dimensions(value) }, plugins);
+        else if (host.mode === 'serial') opened = await openProtocol(host, {}, plugins);
+        else if (host.mode === 'ftp') opened = await openProtocol(host, { password: await store.password(host) }, plugins);
         else {
           const client = await openHost(host, {}, route);
           opened = action === 'file-open' ? { client } : await openSshShell(client, dimensions(value));
@@ -380,7 +379,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
         opened.dispose ??= () => opened.client.destroy();
         web?.ensureCurrent();
         if (closed || owner === desktopSession && terminalGeneration !== generation || !terminalCurrent(host, route)) throw new Error('终端已关闭或连接档案已更新。');
-      } catch (error) { opened?.dispose?.(); throw error; }
+      } catch (error) { await opened?.dispose?.(); throw error; }
       finally { openingTerminals--; }
       const { client, stream } = opened;
       const id = randomUUID(), terminal = { owner, host, route, ...opened, output: [], bytes: 0, closed: false };
@@ -389,6 +388,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
       stream?.on('data', data => { terminal.output.push(data); terminal.bytes += data.length; if (terminal.bytes >= 256000) stream.pause(); });
       const onClosed = () => { if (!terminal.closed) { terminal.closed = true; terminal.dispose(); } };
       stream?.on('error', onClosed); stream?.once('close', onClosed); client.once?.('close', onClosed);
+      opened.connection?.once('close', onClosed);
       return { id };
     }
     throw new Error('未知远程主机与终端操作。');

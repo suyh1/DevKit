@@ -78,6 +78,11 @@ const conversions: Partial<Record<ToolId, Conversion>> = {
 };
 
 export function experienceFor(id: ToolId, options: Options): Experience {
+  if (id === 'proto-diff' && (options.mode === 'encode' || options.mode === 'decode')) {
+    const encode = options.mode === 'encode';
+    return entry('compare', '.proto 或 Base64 描述符集', encode ? 'Protobuf Base64' : 'JSON 消息', encode ? '编码消息' : '解码消息',
+      '使用自包含的 .proto 或含依赖的 FileDescriptorSet。多个消息需指定全名。');
+  }
   if (id === 'yaml' && (options.mode === 'toml-yaml' || options.mode === 'yaml-toml')) {
     const [from, to] = options.mode.toUpperCase().split('-');
     return entry('convert', from, to, '转换为 ' + to, '转换后可复制或导出。TOML 无法表示 null。');

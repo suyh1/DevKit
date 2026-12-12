@@ -12,16 +12,20 @@ import { type CollabModule, type PageProps } from './collab-api';
 import { QuickTransfer } from './QuickTransfer';
 import { TransferLinkSettings } from './TransferLinkSettings';
 import { MockService } from './MockService';
-import { RelayWorkspace } from './RelayWorkspace';
-import { ScreenshotBoard } from './ScreenshotBoard';
+import { workspacePlugin, PluginPrompt } from './WorkspacePlugin';
+import { useOfficialPlugins } from './official-plugins';
 import { CreateRelated } from './related-workspaces';
 import './collaboration.css';
+
+const RelayWorkspace = workspacePlugin('relay', 'RelayWorkspace');
+const ScreenshotBoard = workspacePlugin('whiteboard', 'ScreenshotBoard');
 
 export function CollaborationPage({ module, active, edit, onPrepareHttp, portalActions }: PageProps & {
   module: CollabModule;
   onPrepareHttp: (draft: HttpDraft) => void;
   portalActions?: HTMLElement | null;
 }) {
+  const mockEnabled = useOfficialPlugins().installed.has('mock-data');
   const status = useSharingStatus(),
     resource = useWorkspaceResource(module);
   const [invite, setInvite] = useState(false),
@@ -137,7 +141,12 @@ export function CollaborationPage({ module, active, edit, onPrepareHttp, portalA
       {module === 'transfer' ? (
         <QuickTransfer origin={origin} active={active} edit={edit} directory={window.devkitCollab ? status?.directory : undefined} />
       ) : module === 'mock' ? (
-        <MockService onPrepareHttp={onPrepareHttp} active={active} edit={edit} origin={origin} />
+        <>
+          {!mockEnabled && <PluginPrompt id="mock-data" />}
+          <div style={{display:mockEnabled ? 'contents' : 'none'}} inert={!mockEnabled}>
+            <MockService onPrepareHttp={onPrepareHttp} active={active && mockEnabled} edit={edit} origin={origin} />
+          </div>
+        </>
       ) : module === 'relay' ? (
         <RelayWorkspace active={active} edit={edit} resource={resource} />
       ) : (

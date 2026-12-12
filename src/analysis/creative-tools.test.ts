@@ -3,7 +3,7 @@ import { runAnalysis } from './run';
 import { inspectBinaryStruct, parseHexInput, crc16Modbus, crc32 } from './binary-struct';
 import { transformVisionPixels } from './vision-sim';
 
-describe('6 new creative high-craft offline tools (T01-T06)', () => {
+describe('Built-in offline inspection tools', () => {
   it('T01 binary-struct parses Modbus RTU with CRC16, ELF64 header, and custom bitfield spec', () => {
     // Valid Modbus RTU frame: slave=1, fn=3, addr=0, qty=2, crc=0x0BC4 (LE: C4 0B)
     const modbus = parseHexInput('01 03 00 00 00 02 C4 0B');
@@ -37,19 +37,6 @@ describe('6 new creative high-craft offline tools (T01-T06)', () => {
 
     // IEEE CRC32 sanity check ("123456789" -> 0xCBF43926)
     expect(crc32(new TextEncoder().encode('123456789'))).toBe(0xcbf43926);
-  });
-
-  it('T02 ddl-impact assesses locking/truncation risk and generates rollback SQL draft', async () => {
-    const migration = 'ALTER TABLE orders MODIFY COLUMN title VARCHAR(20) NOT NULL;\nALTER TABLE orders ADD COLUMN tag VARCHAR(16) NOT NULL;\nCREATE INDEX idx_u ON orders (user_id);';
-    const oldDdl = 'CREATE TABLE orders (\n  id BIGINT PRIMARY KEY,\n  title VARCHAR(120),\n  user_id BIGINT\n);';
-    const pgReport = await runAnalysis('ddl-impact', migration, { dialect: 'postgresql', outputMode: 'report', target: oldDdl });
-    expect(pgReport).toContain('数据截断');
-    expect(pgReport).toContain('CONCURRENTLY');
-    expect(pgReport).toContain('无 DEFAULT');
-    const rollback = await runAnalysis('ddl-impact', migration, { dialect: 'postgresql', outputMode: 'rollback', target: oldDdl });
-    expect(rollback).toContain('DROP INDEX idx_u');
-    expect(rollback).toContain('ALTER TABLE orders DROP COLUMN tag');
-    expect(rollback).toContain('VARCHAR(120)');
   });
 
   it('T03 repro-anonymize preserves structure/consistency and round-trips restore cleanly', async () => {

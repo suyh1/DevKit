@@ -166,6 +166,10 @@ function catalogExamples(description: string, english?: string) {
 }
 
 function catalogOptions(id: ToolId, input: string): Options | undefined {
+  if (id === 'proto-diff') {
+    if (/解码|反序列化|\bdecode\b/.test(input)) return { mode: 'decode' };
+    if (/编码|序列化|\bencode\b/.test(input)) return { mode: 'encode' };
+  }
   if (id === 'code-format') {
     const language = input.split(/\W+/).map(frontendLanguage).find(Boolean);
     if (language) return { language };
@@ -244,6 +248,7 @@ function dialectDirection(input: string) {
 }
 
 const catalogTasks: Partial<Record<ToolId | WorkspaceModuleId, (input: string) => boolean>> = {
+  'proto-diff': input => /\b(?:protobuf|proto[23]?)\b/.test(input) && !!catalogOptions('proto-diff', input),
   'code-format': input => /格式化|美化|整理|排版/.test(input) && !!catalogOptions('code-format', input),
   'trace-stitch': input => /\b(?:traceid|requestid)\b/.test(input) && /日志|调用|服务|链路/.test(input),
   'sql-dialect': input => !!dialectDirection(input) && /兼容|语句|方言|移植|迁移|跑|转换/.test(input),

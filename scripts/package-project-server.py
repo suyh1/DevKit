@@ -57,8 +57,6 @@ def write_bundle(bundle):
         for source in sorted((root / folder).iterdir()):
             if source.name != 'todo-lists.mjs' and source.suffix in {'.mjs', '.sh', '.ps1'} and not source.name.endswith(('.check.mjs', '.test.mjs')):
                 bundle.write(source, f'{folder}/{source.name}')
-    for chapter in sorted((root / 'server/linux-manual').glob('*.md')):
-        bundle.write(chapter, chapter.relative_to(root).as_posix())
     for stylesheet in ('scrollbars.css', 'focus.css', 'text-controls.css'):
         bundle.write(root / 'shared' / stylesheet, 'shared/' + stylesheet)
     for name in json.loads((root / 'scripts/server-runtime.json').read_text(encoding='utf-8')):

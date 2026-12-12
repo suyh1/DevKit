@@ -43,7 +43,7 @@ jobs:
         run: node scripts/evaluate-task-search.mjs --core
       - run: npm test
       - run: npm run test:projects
-      - run: node --test server/official-plugins.check.mjs server/desktop-plugin-cli.check.mjs electron/macos-cli-registration.check.cjs
+      - run: node --test server/official-plugins.check.mjs server/offline-plugins.check.mjs server/plugin-download.check.mjs server/plugin-delivery.check.mjs server/desktop-plugin-cli.check.mjs electron/macos-cli-registration.check.cjs
       - name: Check backend process groups
         run: node --test server/backend.check.mjs
       - run: npm run test:http
@@ -162,11 +162,11 @@ jobs:
       - name: Fetch signed fixtures for optional plugin integration tests
         if: inputs.full_regression
         run: node scripts/test-plugins.mjs
-      - name: Check the Todo plugin with guest permissions
+      - name: Check signed workspace, driver and tool plugins with guest permissions
         if: inputs.full_regression
         env:
           DEVKIT_TEST_PLUGINS: '1'
-        run: node --test server/planning-sharing.check.mjs
+        run: node --test server/planning-sharing.check.mjs server/workspace-sharing.check.mjs server/plugin-delivery.check.mjs server/workspace-plugins.check.mjs server/collaboration.check.mjs server/creative-workspaces.check.mjs server/lan-protocols.check.mjs server/project-archive.check.mjs
       - name: Verify desktop and narrow workspace layouts
         if: inputs.full_regression
         shell: bash
@@ -179,6 +179,7 @@ jobs:
             xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/smoke-desktop.mjs --search-only
             xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/smoke-desktop.mjs --tool-plugins-only
             xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/smoke-desktop.mjs --offline-plugins-only
+            xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/smoke-desktop.mjs --workspace-plugins-only
             xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/smoke-desktop.mjs --workspace-pages-only
             xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/smoke-desktop.mjs --config-restart-only
           else
@@ -186,6 +187,7 @@ jobs:
             node scripts/smoke-desktop.mjs --search-only
             node scripts/smoke-desktop.mjs --tool-plugins-only
             node scripts/smoke-desktop.mjs --offline-plugins-only
+            node scripts/smoke-desktop.mjs --workspace-plugins-only
             node scripts/smoke-desktop.mjs --workspace-pages-only
             node scripts/smoke-desktop.mjs --config-restart-only
           fi

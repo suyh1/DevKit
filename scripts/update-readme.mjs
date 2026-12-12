@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { root } from './desktop-files.mjs';
-import { validateCatalog, supportedPlugin } from '../server/plugin-catalog.mjs';
+import { validateCatalog, supportedPluginFor } from '../server/plugin-catalog.mjs';
 import { releaseTargets } from './release-integrity.mjs';
 
 // Load the same registry as the UI, including definitions spread from other modules.
@@ -11,7 +11,9 @@ import { releaseTargets } from './release-integrity.mjs';
 export async function readReadmeInputs(directory = root) {
   const manifest = JSON.parse(await readFile(path.join(directory, 'package.json'), 'utf8'));
   const catalog = JSON.parse(await readFile(path.join(directory, 'official-plugins.json'), 'utf8'));
-  const plugins = validateCatalog(catalog).filter(supportedPlugin);
+  // A README describes every supported download, independent of the build OS.
+  const platforms = releaseTargets(manifest.version).map(target => target.platform + '-' + target.arch);
+  const plugins = validateCatalog(catalog).filter(item => platforms.some(target => supportedPluginFor(item,target)));
   if (!plugins.length || plugins.some(p => !p.categoryName || !p.nameEn || !p.description || !p.descriptionEn)) throw new Error('官方插件目录不完整');
   const server = await createServer({
     root: directory, configFile: false, logLevel: 'error', appType: 'custom',
@@ -80,7 +82,7 @@ export function renderReadme(template, { manifest, plugins, tools, categories, w
     TOOL_COUNT: tools.length, CATEGORY_COUNT: categories.length, MODULE_COUNT: workspaceModules.length,
     TOOL_PLUGIN_COUNT: toolPlugins.length,
     PLUGIN_TOOL_COUNT: new Set(toolPlugins.flatMap(plugin => plugin.tools)).size,
-    PLUGIN_CATALOG: [english ? '| Category | Plugin | What it does | SSH target | Offline download |' : '| 分类 | 插件 | 用途 | SSH 目标机 | 离线下载 |',
+    PLUGIN_CATALOG: [english ? '| Category | Plugin | What it does | Platform | Offline download |' : '| 分类 | 插件 | 用途 | 适用平台 | 离线下载 |',
       '| --- | --- | --- | --- | --- |', ...plugins.map(item =>
         '| ' + cell(english ? item.categoryEn : item.categoryName) + ' | ' + cell(english ? item.nameEn : item.name.replace(/（[^）]+）$/, '')) +
         ' | ' + cell(english ? item.descriptionEn : item.description) + ' | ' + cell(item.targetName || '—') + ' | [' + item.filename + '](' + item.url + ') |')].join('\n'),

@@ -2,6 +2,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { atomicFile } from './atomic-file.mjs';
+import { acquireWorkspaceLease } from './workspace-lease.mjs';
 import { checkRevision, fail, newRecord, requireRecord, shortText } from './collab-record.mjs';
 import { sshCall } from './ssh-exec.mjs';
 import { withDeadline } from './lan-probe.mjs';
@@ -49,7 +50,7 @@ function ports(rule) {
   }
   return pairs;
 }
-export function createRelay(lan, changed) {
+export function createRelay(lan, changed, plugins) {
   const routingJobs = new Set();
   const receiptPath = (folder, id) => path.join(folder, 'routing-' + id + '.json');
   async function readReceipt(folder, id) {
@@ -130,6 +131,7 @@ export function createRelay(lan, changed) {
     run.client?.destroy();
     if (reason) lastError.set(run.id, reason);
     changed();
+    return run.release?.();
   }
   async function start(rule, mode, access) {
     if (!modes[rule.role].includes(mode)) fail(400, '所选方式不适用于此安装位置。');
@@ -155,6 +157,11 @@ export function createRelay(lan, changed) {
       }
     }
     try {
+      run.release = await acquireWorkspaceLease('relay', plugins);
+      if (run.closed) {
+        await run.release();
+        fail(409, '启动已取消。');
+      }
       if (['reverse', 'ssh'].includes(mode)) {
         const client = await connectHub(rule, access);
         if (run.closed) { client.destroy(); fail(409, '启动已取消。'); }
@@ -184,7 +191,7 @@ export function createRelay(lan, changed) {
       if (run.closed) fail(409, '启动已取消。');
       run.ready = true;
       lastError.delete(rule.id); changed();
-    } catch (e) { stop(run, e.message); throw e; }
+    } catch (e) { await stop(run, e.message); throw e; }
   }
   return {
     async request({ rows, commit, action, input, access, folder }) {
@@ -245,7 +252,7 @@ export function createRelay(lan, changed) {
       switch (action) {
         case 'detect': return detect(rule, access);
         case 'start': await start(rule, input.mode, access); break;
-        case 'stop': if (runs.has(rule.id)) stop(runs.get(rule.id)); break;
+        case 'stop': if (runs.has(rule.id)) await stop(runs.get(rule.id)); break;
         case 'remove':
           if (runs.has(rule.id)) fail(409, '请先停止转发。');
           if (rule.kind === 'routing' && (routingJobs.has(rule.id) || (await readReceipt(folder, rule.id))?.operations?.length))
@@ -256,6 +263,6 @@ export function createRelay(lan, changed) {
       return {};
     },
     release(owner) { for (const run of runs.values()) if (run.owner === owner) stop(run); },
-    close() { for (const run of runs.values()) stop(run); },
+    close() { return Promise.all(Array.from(runs.values(), run => stop(run))); },
   };
 }

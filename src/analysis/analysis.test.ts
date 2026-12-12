@@ -35,26 +35,8 @@ describe('本地数据与开发诊断', () => {
     expect(rows[1][2]).toBe('广州');
     await expect(run('json-map', undefined, { mapping: '{"__proto__.x":"order.no"}' })).rejects.toThrow();
   });
-  it('SQL 保留引号中的问号，按类型转义，缺少绑定时保留原文', async () => {
-    expect(
-      await run(
-        'mybatis-sql',
-        "==> Preparing: SELECT '?', ?, ?, ? /* ? */\n==> Parameters: O'Brien(String), null, 4(Integer)",
-      ),
-    ).toContain("'?', 'O''Brien', NULL, 4 /* ? */");
-    expect(await run('mybatis-sql', 'Preparing: select ? , ?\nParameters: 1(Integer)')).toContain(
-      '占位符 2 个',
-    );
-  });
-  it('检查日志与映射中的实际位置、时长和锁归属', async () => {
-    expect(await run('thread-dump')).toContain('0x01 → worker-2');
-    expect(await run('gc-pauses')).toContain('17.2');
-    expect(await run('maven-path')).toContain('demo:app:jar:1.0 → org.demo:api:jar:2.0:compile');
-    expect(await run('pg-plan')).toContain('25.00');
-    expect(await run('source-map')).toMatch(/src\/main.ts[\s\S]*未匹配/);
-    expect(await run('cpu-profile', undefined, { mode: 'timeline' })).toContain('1.5,main');
+  it('按域名汇总本地 HAR', async () => {
     expect(await run('har-waterfall', undefined, { sort: 'domain' })).toContain('example.org,1,256,100');
-    expect(await run('bundle-size')).toContain('100,120,20');
   });
   it('校对契约、Profile、构建依赖及 Git 忽略规则', async () => {
     const spec = (after: boolean) =>
@@ -85,7 +67,6 @@ describe('本地数据与开发诊断', () => {
     expect(await run('git-ignore', 'cache/\n!cache/keep', { target: 'cache/keep' })).toContain('忽略,1');
     expect(await run('npm-lock-diff')).toContain('升级');
     expect(await run('sbom-diff')).toMatch(/MIT.*ISC/);
-    expect(await run('proto-diff')).toMatch(/类型变化[\s\S]*已保留编号/);
     expect(await run('changelog')).toContain('## 破坏性变更');
   });
   it('缓存、Cookie、区间及月末工作日有可复核的边界', async () => {
@@ -122,7 +103,7 @@ describe('文件检查与无损导出', () => {
     expect(parseCsv(report.rows, ',')).toHaveLength(501);
     expect(parseCsv(report.data!, ',')).toHaveLength(721);
   });
-  it('比较 ZIP 真正字节与清单、在 JAR 中读取入口', async () => {
+  it('保留通用 ZIP 的目录清单与差异对比', async () => {
     const a = new JSZip();
     a.file('META-INF/MANIFEST.MF', 'Main-Class: demo.App');
     a.file('a/x', 'hello');
@@ -132,7 +113,7 @@ describe('文件检查与无损导出', () => {
     a.remove('b/x');
     a.file('lib/b.jar', 'new');
     const next = new File([await a.generateAsync({ type: 'arraybuffer' })], 'b.zip');
-    expect((await analyzeFile('jar-inspect', file, {})).summary).toContain('demo.App');
+    expect((await analyzeFile('zip-inventory', file, {})).rows).toContain('META-INF/MANIFEST.MF');
     expect((await analyzeFile('zip-inventory', file, {}, next)).rows).toMatch(
       /变更,a\/x,5,5,0[\s\S]*删除,b\/x[\s\S]*新增,lib\/b.jar/,
     );

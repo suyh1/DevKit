@@ -97,7 +97,7 @@ module.exports = async function collaborationSmoke(window, output) {
     await desktop('document.querySelector(".sharing-panel button[aria-label=关闭共享设置]").click()');
     await wait(desktop, '!document.querySelector(".sharing-panel")');
     await openWorkspace('局域网快传');
-    assert.equal(await desktop('document.querySelector(' + JSON.stringify(main + '[aria-label="发送方式"] button[aria-pressed=true]') + ').value'), 'direct');
+    assert.equal(await desktop('document.querySelector(' + JSON.stringify(main + '[aria-label="发送方式"] button[aria-pressed=true]') + ').value'), 'stored');
     await selectMode(desktop, main, 'stored');
     await fill(desktop, main + 'textarea', '跨设备取件测试');
     await fill(desktop, main + 'input[type=password]', 'case-pass');
@@ -119,6 +119,7 @@ module.exports = async function collaborationSmoke(window, output) {
     await openWorkspace('跨网路由与隧道');
     if (process.env.DEVKIT_TEST_COLLAB_ONLY === '1') {
       await click(desktop,main,'取消部署');
+      await click(desktop,'.confirm-dialog[open] ','取消部署');
       await wait(desktop,'document.querySelector(".relay-deployment [role=status]")?.textContent.includes("已恢复")');
     }
     await web('location.hash="relay"');
@@ -350,7 +351,7 @@ module.exports = async function collaborationSmoke(window, output) {
     await wait(web, '!!document.querySelector(".transfer-portal-links-head")');
     assert.equal(await web('!!document.querySelector(".transfer-link-settings .transfer-port-fields")'), false);
     await web('document.querySelector(".transfer-link-settings summary").click()');
-    assert.equal(await web('document.querySelector(' + JSON.stringify(current + '[aria-label="发送方式"] button[aria-pressed=true]') + ').value'), 'direct');
+    assert.equal(await web('document.querySelector(' + JSON.stringify(current + '[aria-label="发送方式"] button[aria-pressed=true]') + ').value'), 'stored');
     await fill(web, current + 'input[aria-label="输入取件密码"]', 'bad');
     await click(web, current, '确认取件');
     await wait(web, 'document.body.innerText.includes("取件密码不正确")');
@@ -417,7 +418,7 @@ module.exports = async function collaborationSmoke(window, output) {
           await click(receive, receiveScope, saveButton);
           await wait(
             receive,
-            'document.querySelector(".workspace:not([hidden]) .collab-inbox").innerText.includes("文件已保存")',
+            'document.querySelector(".workspace:not([hidden]) .collab-inbox").innerText.includes(' + JSON.stringify('已保存：' + target) + ')',
           );
         } finally {
           dialog.showSaveDialog = originalDialog;
@@ -462,7 +463,11 @@ module.exports = async function collaborationSmoke(window, output) {
       await click(peer, '.portal-login ', '登录');
       await wait(peer, '!!document.querySelector(".collab-compose")');
       await exchange(peer, current, web, current, browser, 'direct-between-guests.bin', true);
-      await peer('location.reload()');
+      // The sender protects open transfers. Confirm leaving and observe a real reload.
+      const reloaded = new Promise(resolve => visitor.webContents.once('did-finish-load', resolve));
+      visitor.webContents.once('will-prevent-unload', event => event.preventDefault());
+      visitor.webContents.reload();
+      await reloaded;
       await wait(web, '![...document.querySelectorAll(".collab-entry")].some(entry => entry.innerText.includes("direct-between-guests.bin"))');
     } finally {
       visitor.destroy();
@@ -671,8 +676,10 @@ module.exports = async function collaborationSmoke(window, output) {
       await wait(web, 'document.querySelector(".board-editor details summary")?.textContent.includes("（2）")');
       const updated = await desktop('window.devkitCollab.request("whiteboard","read",{id:' + JSON.stringify(boardId) + '})');
       assert.equal(updated.data.marks.at(-1).tool, 'ellipse');
+      await wait(web, getTool('.board-undo') + '?.disabled === false');
       await web(getTool('.board-undo') + '.click()');
       await wait(web, 'document.querySelector(".board-editor details summary")?.textContent.includes("（1）")');
+      await wait(web, getTool('.board-undo') + '?.disabled === false');
     }
     assert.ok(await web('document.documentElement.scrollWidth <= innerWidth'));
     await wait(
@@ -774,6 +781,8 @@ module.exports = async function collaborationSmoke(window, output) {
     assert.equal(await clipboard.readText(), quick);
     await closeQuickLinks();
     await browser.webContents.session.setProxy({ mode: 'direct' });
+    // The portal still owns a direct transfer when we leave for the standalone page.
+    browser.webContents.once('will-prevent-unload', event => event.preventDefault());
     await browser.loadURL(quick);
     const standalone = '.transfer-link-page .collab-page ';
     await wait(web, '!!document.querySelector(".transfer-link-page .collab-entry")');

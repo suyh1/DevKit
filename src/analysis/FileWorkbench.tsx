@@ -224,8 +224,8 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
   const secondLabels: Record<string, string> = {
     'pixel-diff': '对照图',
     'zip-inventory': '第二个压缩包（可选）',
-    'source-map': '堆栈文件（可选）',
-    'bundle-size': '新版构建统计',
+    'source-map': '异常堆栈（可在右侧粘贴）',
+    'bundle-size': '新版构建统计（可在右侧粘贴）',
   };
   function drop(files: File[], other = false) {
     if (files[0]) pick(files[0], other);

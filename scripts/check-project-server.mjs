@@ -38,6 +38,7 @@ from pathlib import Path
 target=Path(sys.argv[2]).resolve()
 with zipfile.ZipFile(sys.argv[1]) as z:
  assert z.testzip() is None
+ assert not any(name.startswith(('node_modules/@serialport/', 'node_modules/@faker-js/', 'node_modules/modern-tar/', 'node_modules/basic-ftp/', 'server/linux-manual/')) or name.endswith(('.node', '.devkit-plugin')) for name in z.namelist())
  for name in z.namelist():
   assert chr(92) not in name and (target/name).resolve().is_relative_to(target)
  z.extractall(target)`,

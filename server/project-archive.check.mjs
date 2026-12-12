@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
-import { mkdtemp, mkdir, writeFile, readFile, readdir, rename, rm, rmdir, realpath, stat, unlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, rmdir, realpath, stat } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { gunzipSync } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
@@ -14,12 +13,30 @@ import { createProjectStore } from './project-store.mjs';
 import { createLanWorkspaces } from './lan-workspaces.mjs';
 import { emptySharingServices } from '../shared/sharing.mjs';
 import { buffer } from 'node:stream/consumers';
-import { Readable } from 'node:stream';
 import { ZipReader, Uint8ArrayReader, Uint8ArrayWriter } from '@zip.js/zip.js';
 import { unpackTar } from 'modern-tar';
 import { createProjectArchive } from './project-archive.mjs';
-import { remoteDirectory } from './archive-source.mjs';
-import { saveArchiveOutput } from './archive-output.mjs';
+import { configureOfficialPlugins } from './official-plugins.mjs';
+
+const integration = process.env.DEVKIT_TEST_PLUGINS === '1' ? test : test.skip;
+let plugins;
+test.before(async () => {
+  if (process.env.DEVKIT_TEST_PLUGINS !== '1') return;
+  const { testPackage } = await import('../scripts/test-plugins.mjs');
+  plugins = configureOfficialPlugins(await mkdtemp(path.join(os.tmpdir(), 'devkit-archive-plugins-')));
+  await plugins.importFile(await testPackage('project-archive'));
+});
+test.after(async () => {
+  if (plugins) await rm(plugins.directory, { recursive: true, force: true });
+});
+
+test('an unavailable archive provider cannot create a root or read products', async () => {
+  const archive = createProjectArchive('', undefined, { has: () => false, onChange: () => () => {} });
+  assert.equal(archive.available, false);
+  await assert.rejects(archive.request('add-root', { path: os.tmpdir() }), { status: 404 });
+  await assert.rejects(archive.download({ id: 'missing' }), { status: 404 });
+  await archive.close();
+});
 
 const projects = ['comm', 'logistics', 'politics', 'template', 'testing', 'water'];
 async function fixture(t) {
@@ -75,7 +92,7 @@ async function product(manager, job, p, ctx) {
   return buffer((await manager.download({ id: job.id, name: p.name }, ctx)).stream);
 }
 
-test('六项目两种排除深度、合包或分包、持久规则及成品', async (t) => {
+integration('六项目两种排除深度、合包或分包、持久规则及成品', async (t) => {
   t.mock.method(Date, 'now', () => Date.parse('2025-12-31T18:04:05Z'));
   const { manager, rule, output, cfg } = await fixture(t);
   await manager.request('save-preset', { ...rule, name: '前端六项目', password: 'never-save-me' });
@@ -156,7 +173,7 @@ test('六项目两种排除深度、合包或分包、持久规则及成品', as
   }
 });
 
-test('同一授权下每条规则独立保存，重启后的保存重试使用该次执行的位置', async (t) => {
+integration('同一授权下每条规则独立保存，重启后的保存重试使用该次执行的位置', async (t) => {
   const { manager, rule, output, cfg } = await fixture(t);
   const other = path.join(path.dirname(output), 'other');
   await mkdir(other);
@@ -183,7 +200,7 @@ test('同一授权下每条规则独立保存，重启后的保存重试使用�
   }
 });
 
-test('同秒执行保留旧成品，保存到来源目录时跳过打包成品', async (t) => {
+integration('同秒执行保留旧成品，保存到来源目录时跳过打包成品', async (t) => {
   t.mock.method(Date, 'now', () => Date.parse('2025-12-31T18:04:05Z'));
   const { manager, rule, code } = await fixture(t);
   const input = { ...rule, ruleName: '日报/前端', timeZone: 'Asia/Shanghai', outputPath: code };
@@ -206,45 +223,7 @@ test('同秒执行保留旧成品，保存到来源目录时跳过打包成品',
   assert.equal(preview.skipped.filter(entry => entry.reason === '打包成品').length, 4);
 });
 
-test('SFTP 保存整体分卷时不覆盖同名卷，分别打包保留项目名称', async t => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'devkit-sftp-products-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const base = '/backup';
-  const local = target => path.join(directory, path.posix.relative(base, target));
-  const at = action => (target, ...args) => {
-    const cb = args.pop();
-    action(local(target), ...args).then(result => cb(null, result), error => {
-      if (error.code === 'ENOENT') error.code = 2;
-      cb(error);
-    });
-  };
-  const sftp = {
-    realpath: (target, cb) => cb(null, target),
-    lstat: at(stat), mkdir: at(mkdir), rmdir: at(rmdir), unlink: at(unlink),
-    rename: at((source, target) => rename(source, local(target))),
-    createWriteStream: (target, options) => createWriteStream(local(target), options),
-  };
-  const lan = { archiveSftp: async () => ({ client: { sftp: cb => cb(null, sftp), destroy() {} }, platform: 'linux' }) };
-  const destination = { output: base, outputCanonical: base, hostId: 'fixture' };
-  const signal = new AbortController().signal;
-  const name = 'code-bak-远端-20260101020405';
-  await writeFile(local(`${base}/${name}.zip`), 'existing');
-  const openProduct = item => Readable.from([item.name]);
-  const combined = await saveArchiveOutput(destination, { name, separate: false }, [
-    { name: name + '.z01' }, { name: name + '.zip' },
-  ], openProduct, lan, signal);
-  assert.equal(combined, `${base}/${name}-2.zip`);
-  assert.deepEqual((await readdir(directory)).sort(), [name + '-2.z01', name + '-2.zip', name + '.zip']);
-  assert.equal(await readFile(local(combined), 'utf8'), name + '.zip');
-  assert.equal(await readFile(local(`${base}/${name}.zip`), 'utf8'), 'existing');
-  const separate = await saveArchiveOutput(destination, { name, separate: true }, [
-    { name: '前端.tar.gz' }, { name: '后端.tar.gz' },
-  ], openProduct, lan, signal);
-  assert.equal(separate, `${base}/${name}`);
-  assert.deepEqual((await readdir(local(separate))).sort(), ['前端.tar.gz', '后端.tar.gz']);
-});
-
-test('升级时把旧保存目录迁移到已启用另存的规则，清除来源固定排除项', async (t) => {
+integration('升级时把旧保存目录迁移到已启用另存的规则，清除来源固定排除项', async (t) => {
   const { manager, rule, output, cfg } = await fixture(t);
   await manager.request('create-preset', { ...rule, name: '另存' });
   await manager.request('create-preset', { ...rule, name: '仅下载' });
@@ -270,7 +249,7 @@ test('升级时把旧保存目录迁移到已启用另存的规则，清除来�
   }
 });
 
-test('AES ZIP 分卷可解密，内容一致，错误口令失败', async (t) => {
+integration('AES ZIP 分卷可解密，内容一致，错误口令失败', async (t) => {
   const { manager, rule, code, output } = await fixture(t);
   const payload = randomBytes(2 * 1024 ** 2 + 512);
   await writeFile(path.join(code, 'comm', 'large.bin'), payload);
@@ -299,7 +278,7 @@ test('AES ZIP 分卷可解密，内容一致，错误口令失败', async (t) =>
   await archive.close();
 });
 
-test('新建规则与来源一起保存，重名保留原配置，删除规则与撤销来源各自生效', async (t) => {
+integration('新建规则与来源一起保存，重名保留原配置，删除规则与撤销来源各自生效', async (t) => {
   const { manager, rule, code, output } = await fixture(t);
   const source = { path: code, output, excludes: ['example'] };
   const input = { ...rule, mode: 'current', projects: [], name: '交付源码', outputPath: output, source };
@@ -336,7 +315,7 @@ test('新建规则与来源一起保存，重名保留原配置，删除规则�
   assert.equal((await manager.request('get', {}, guest)).presets.length, 0);
 });
 
-test('规则按 ID 改名和切换授权，保留所选格式及点目录开关', async (t) => {
+integration('规则按 ID 改名和切换授权，保留所选格式及点目录开关', async (t) => {
   const { manager, rule, code } = await fixture(t);
   const { hidden, ...input } = rule;
   const saved = await manager.request('create-preset', { ...input, format: 'tar.gz', name: '旧名称' });
@@ -358,7 +337,7 @@ test('规则按 ID 改名和切换授权，保留所选格式及点目录开关'
   assert.deepEqual((await manager.request('get')).presets.map(p => p.id), [saved.id]);
 });
 
-test('访客权限、路径边界、重复提交和主机路径', async (t) => {
+integration('访客权限、路径边界、重复提交和主机路径', async (t) => {
   const { manager, rule } = await fixture(t);
   const ctx = { owner: 'visitor:A', named: true, create: true, download: true };
   await assert.rejects(manager.request('add-root', { path: '/' }, ctx), /权限/);
@@ -375,13 +354,11 @@ test('访客权限、路径边界、重复提交和主机路径', async (t) => {
     manager.download({ id: j.id, name: j.products[0].name }, { ...ctx, download: false }),
     /权限/,
   );
-  assert.equal(remoteDirectory('C:\\Work Files\\code', 'win32'), '/C:/Work Files/code');
-  assert.equal(remoteDirectory('/Users/开发/code', 'darwin'), '/Users/开发/code');
   await manager.request('remove-root', { id: rule.rootId });
   await assert.rejects(manager.download({ id: j.id, name: j.products[0].name }, ctx), /权限/);
 });
 
-test('DevKit 间使用目标机本地目录和会话，原地生成后经中心下载', async (t) => {
+integration('DevKit 间使用目标机本地目录和会话，原地生成后经中心下载', async (t) => {
   const { manager: target, cfg, rule } = await fixture(t);
   const parent = path.dirname(cfg),
     a = path.join(parent, 'controller');

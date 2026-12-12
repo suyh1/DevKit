@@ -5,6 +5,14 @@ export type OfficialPlugin = { online?: boolean; sha256?: string; id: string; ca
 export type PluginView = 'catalog' | 'offline';
 export type OfflinePackage = { filename: string; plugin?: OfficialPlugin & {sha256: string}; problem?: string };
 export type OfflineScan = { folder: string; packages: OfflinePackage[]; warning?: string };
+export type PluginDownloadProgress = { total: number; completed: number; name: string };
+export type PluginDownloadResult = {
+  folder: string;
+  total: number;
+  downloaded: number;
+  skipped: number;
+  errors: { name: string; message: string }[];
+};
 export type DesktopCommandStatus = { installed: boolean; message: string; path?: string };
 type Action = 'update' | 'install' | 'import' | 'enable' | 'disable' | 'uninstall';
 declare global {
@@ -15,6 +23,9 @@ declare global {
       request(action: 'offline-choose'): Promise<string | null>;
       request(action: 'offline-scan'): Promise<OfflineScan>;
       request(action: 'offline-install', item: {id:string; sha256:string; filename:string}): Promise<string>;
+      request(action: 'download-all'): Promise<PluginDownloadResult | null>;
+      request(action: 'download-use'): Promise<string>;
+      onDownloadProgress?(listener: (data: PluginDownloadProgress) => void): () => void;
       request(action: Action, id?: string): Promise<string | null>;
       onChange(listener: () => void): () => void;
       commandStatus?(retry?: boolean): Promise<DesktopCommandStatus>;

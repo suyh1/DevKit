@@ -35,8 +35,10 @@ export function pluginSuggestion(input: string): PluginSuggestion | undefined {
     return;
   }
   if (text.length > 160) return;
-  const query = requestedText(normalizeActionQuery(text)).replace(/\s+/g, '').replace(/^(?:我想要?|我要|请帮我|请|怎么|如何)/, '');
-  if (/^(?:离线安装(?:官方)?插件|(?:官方)?插件离线安装|从(?:本地)?文件夹安装插件|(?:设置|选择|指定|更换)?(?:离线)?插件(?:文件夹|目录))$/.test(query)) return offlinePlugins;
+  const query = requestedText(normalizeActionQuery(text)).replace(/\s+/g, '').replace(/^(?:我想要?|我要|请?帮我|请|怎么|如何)/, '');
+  if (/^(?:一键|批量)?(?:下载(?:全部|所有)(?:官方)?插件(?:包)?|(?:下载|导出)(?:官方)?离线插件库)$/.test(query))
+    return { kind: 'plugin', id: 'official-plugins', view: 'catalog', name: '下载离线插件库', reason: '进入官方插件在线库，选择保存位置后下载全部插件' };
+  if (/^(?:离线安装(?:官方)?插件|(?:官方)?插件离线安装|从(?:本地)?文件夹安装插件|(?:设置|选择|指定|更换)?(?:离线)?插件(?:文件夹|目录)|(?:打开|查看|切换到|选择)?离线插件库)$/.test(query)) return offlinePlugins;
   if (/^(?:打开|管理|查看)?(?:devkit)?(?:官方插件(?:管理)?|插件管理)$/.test(query))
     return { kind: 'plugin', id: 'official-plugins', view: 'catalog', name: '官方插件', reason: '查找、安装和管理插件' };
 }
@@ -66,6 +68,8 @@ const intents: Partial<Record<ToolId, string[]>> = {
   invisible: ['隐形字符', '不可见字符'],
   'http-raw': ['http 拆解', 'multipart 拆解', 'sse 拆解'],
   'sql-dialect': ['国产 sql 转换', '达梦 sql', '金仓 sql'],
+  'proto-diff': ['protobuf', 'protobuf 对比'],
+  'mock-data': ['mock 数据', 'mock数据', 'mock 数据与接口'],
   'zip-inventory': ['ZIP 清单与比较', '压缩包对比', '对比压缩包'],
 };
 
@@ -147,9 +151,8 @@ function jsonRules(data: unknown, text: string, r: Rules) {
   if (record(data) && Array.isArray(data.rules) && data.rules.some(rule => record(rule) && ['allow', 'deny'].includes(String(rule.effect)))) {
     tool('state-rbac-verify', '检测 RBAC 权限规则冲突并模拟命中链路', { mode: 'rbac' });
   }
-  if (secretMaterial(text)) tool('secret-scan', '检测到疑似密钥或凭据，建议扫描并脱敏');
-  if (/"(?:name|user|email|phone|mobile|address|secret|token|password|api[_-]?key|姓名|手机|地址)"\s*:/i.test(text) || secretMaterial(text))
-    tool('repro-anonymize', '保形脱敏 JSON 敏感字段并生成可逆字典');
+  const hasSecret = secretMaterial(text);
+  if (hasSecret) tool('secret-scan', '检测到疑似密钥或凭据，建议扫描并脱敏');
   if (record(first) && record(first.Plan) && typeof first.Plan['Node Type'] === 'string')
     tool('pg-plan', '识别到 PostgreSQL 执行计划');
   if (record(data)) {
@@ -161,9 +164,13 @@ function jsonRules(data: unknown, text: string, r: Rules) {
     if (record(data.log) && Array.isArray(data.log.entries)) tool('har-waterfall', '识别到 HAR 请求记录');
     if (data.version === 3 && Array.isArray(data.sources) && typeof data.mappings === 'string')
       tool('source-map', '识别到 Source Map，请补充异常堆栈', { target: '' });
-    if (Array.isArray(data.nodes) && Array.isArray(data.samples)) tool('cpu-profile', '识别到 V8 CPU 采样');
-    if (record(data.outputs) || (Array.isArray(data.assets) && Array.isArray(data.modules)))
-      tool('bundle-size', '识别到构建体积统计', { target: '' });
+    if (Array.isArray(data.nodes) && Array.isArray(data.samples) && Array.isArray(data.timeDeltas))
+      tool('cpu-profile', '识别到 V8 CPU 采样');
+    const webpack = (items: unknown) => Array.isArray(items) && items.some(item => record(item) && typeof item.name === 'string' && typeof item.size === 'number');
+    const esbuild = record(data.outputs) && Object.values(data.outputs).some(item => record(item) && typeof item.bytes === 'number');
+    const modules = webpack(data.modules);
+    if (esbuild || modules || webpack(data.assets))
+      tool('bundle-size', '识别到构建体积统计，请补充新版统计', { target: '', mode: esbuild || modules ? 'package' : 'output' });
     if (typeof data.type === 'string' && /^(?:Feature(?:Collection)?|GeometryCollection|(?:Multi)?(?:Point|LineString|Polygon))$/.test(data.type)
       && ('coordinates' in data || 'geometry' in data || 'features' in data || 'geometries' in data))
       tool('geojson-map', '识别到 GeoJSON 几何或要素');
@@ -174,12 +181,15 @@ function jsonRules(data: unknown, text: string, r: Rules) {
       const draft = requestDraft(text);
       if (draft) workspace('http', '带入 HTTP 请求配置', undefined, undefined, draft);
     }
-    if (data.$schema || (data.type === 'object' && record(data.properties))) {
+    if (data.$schema || (data.type === 'object' && record(data.properties)) || (data.type === 'array' && record(data.items))) {
       tool('mock-data', '按 Schema 生成示例记录', { source: 'schema' });
       workspace('mock', '可按 Schema 配置接口响应');
     }
     if (data.format === 'devkit-project-center') workspace('projects', '识别到项目中心导出文件');
   }
+  // Field names such as "name" also occur in Webpack metadata and JSON Schema.
+  if (hasSecret || /"(?:name|user|email|phone|mobile|address|secret|token|password|api[_-]?key|姓名|手机|地址)"\s*:/i.test(text))
+    tool('repro-anonymize', '保形脱敏 JSON 敏感字段并生成可逆字典');
   tool('json', '识别到 JSON 对象或数组');
   tool('json-code', '从 JSON 样本生成类型');
   if (rows) tool('json-csv', '对象数组可导出为表格');
@@ -188,7 +198,7 @@ function jsonRules(data: unknown, text: string, r: Rules) {
   const path = suggestedRecordPath(data);
   tool('json-path', path === '$' ? '按路径提取字段' : '提取记录 ' + path, { path });
   tool('json-schema', '从样本推断 JSON Schema');
-  tool('mock-data', '从样本生成测试记录');
+  if (!Array.isArray(data) || data.length) tool('mock-data', '从样本生成测试记录', { source: 'example' });
   if (record(data) || rows) {
     tool('json-map', '按映射重组 JSON 字段');
     tool('pseudonym', '选择 JSON 字段做稳定替名');
@@ -223,6 +233,13 @@ function fileRules(text: string, r: Rules) {
   const language = frontendLanguage(extension);
   if (language) r.open('code-format', '导入源文件整理代码', { language });
   if (extension === 'svg') r.open('svg-optimize', '导入 SVG 文件精简图形源码');
+  if (extension === 'map') r.open('source-map', '导入 Source Map 并补充异常堆栈');
+  if (extension === 'cpuprofile') r.open('cpu-profile', '导入 V8 CPU 采样');
+  if (extension === 'proto') r.open('proto-diff', '导入 Protobuf 消息定义');
+  if (extension === 'md' || extension === 'markdown') {
+    r.open('markdown-lint', '选择 Markdown 文件检查文档结构');
+    r.workspace('knowledge', '可在知识库中编辑 Markdown 文档');
+  }
   if (extension === 'geojson') r.open('geojson-map', '导入 GeoJSON 文件查看地图与几何信息');
   if (/^(png|jpe?g|webp|bmp|svg)$/i.test(extension)) {
     r.open('image-compress', '选择原图比较压缩结果');
@@ -323,7 +340,7 @@ function scalarRules(text: string, lines: string[], { tool, workspace, paste }: 
       if (!text.includes('/')) workspace('lan-hosts', '识别到 IPv4 主机地址');
     } catch { /* Version numbers can resemble an address. */ }
   }
-  if (/^(?:ssh(?:\s+|:\/\/)|Host\s+\S+[\r\n]+\s*HostName\s+)/i.test(text)) workspace('lan-hosts', '识别到 SSH 主机信息');
+  if (/^(?:Host\s+\S+[\r\n]+\s*HostName\s+|ssh[ \t]+-[iFJLo][ \t]+\S+)/i.test(text)) workspace('lan-hosts', '识别到 SSH 主机信息');
   if (/^tcp:\/\/[\w.[\]:-]+:\d+$/i.test(text)) workspace('monitor', '可配置 TCP 端口检测');
   if (/^otpauth:\/\/(?:totp|hotp)\//i.test(text)) tool('otp-debug', '解析 otpauth 链接并计算动态口令');
   if (/^\d{17,19}$/.test(text) && BigInt(text) > 4_000_000_000_000_000n) tool('snowflake', '解析 64 位雪花 ID 的时间与节点', { mode: 'parse' });
@@ -379,11 +396,11 @@ function codeRules(text: string, lines: string[], r: Rules) {
   if (/^(?:openapi|swagger):\s*\S+/m.test(text) && /^paths:\s*/m.test(text)) contract(r, /^openapi:/m.test(text));
   if (/^(?:spring|server|management):\s*$/m.test(text)) tool('spring-config', '识别到 Spring YAML 配置', { target: '', env: '' });
   if (/^services:\s*$/m.test(text) && /^\s+(?:image|build):\s*\S+/m.test(text)) r.paste('containers', '带入 Docker Compose 编排草稿', text);
-  if (/^(?:SELECT\b|INSERT\s+INTO\b|UPDATE\s+\S+\s+SET\b|DELETE\s+FROM\b|CREATE\s+(?:TABLE|INDEX|VIEW)\b|ALTER\s+TABLE\b|DROP\s+TABLE\b|TRUNCATE\b|WITH\s+\w+\s+AS\b)/i.test(text)) {
+  if (/^(?:SELECT\b|INSERT\s+INTO\b|UPDATE\s+\S+\s+SET\b|DELETE\s+FROM\b|CREATE\s+(?:TABLE|(?:UNIQUE\s+)?INDEX|VIEW)\b|ALTER\s+TABLE\b|DROP\s+TABLE\b|TRUNCATE\b|WITH\s+\w+\s+AS\b)/i.test(text)) {
     tool('sql', '整理 SQL 语句');
     tool('sql-dialect', '转换 MySQL / PG / Oracle / 达梦 / 金仓方言');
-    if (/\b(?:ALTER\s+TABLE|CREATE\s+(?:UNIQUE\s+)?INDEX|DROP\s+TABLE|TRUNCATE\s+TABLE)\b/i.test(text)) {
-      tool('ddl-impact', '评估 DDL 锁表与截断风险并生成回滚草案');
+    if (/(?:^|;)\s*(?:ALTER\s+TABLE|CREATE\s+(?:UNIQUE\s+)?INDEX|DROP\s+TABLE|TRUNCATE)\b/i.test(text)) {
+      tool('ddl-impact', '评估 DDL 锁表与截断风险并生成回滚草案', { target: '', outputMode: 'report' });
     }
     tool('repro-anonymize', '保形脱敏表名与敏感字段并生成可逆字典');
     r.paste('db-workbench', '带入数据库工作台的查询编辑器', text);
@@ -424,7 +441,7 @@ function codeRules(text: string, lines: string[], r: Rules) {
   if (lines.length > 1 && lines.every(line => gridRow.test(line) && line.split(/ +/).length === gridWidth))
     tool('css-grid', '按区域名预览网格');
   if (/^(?:(?:flowchart|graph)\s+(?:TD|TB|BT|LR|RL)|sequenceDiagram|erDiagram|stateDiagram(?:-v2)?)\b/.test(text)) tool('mermaid-diagram', '识别到 Mermaid 图定义');
-  if (/^(?:syntax\s*=\s*["']proto[23]["']|message\s+\w+\s*\{)/m.test(text)) tool('proto-diff', '核对 Protobuf 字段兼容性', { target: '' });
+  if (/^(?:syntax\s*=\s*["']proto[23]["']|message\s+\w+\s*\{)/m.test(text)) tool('proto-diff', '核对 Protobuf 字段兼容性', { mode: 'diff', target: '' });
   if (/^(?:[a-f0-9]{7,40}\s+)?(?:feat|fix|docs|refactor|perf|test|chore|build|ci|style|revert)(?:\([^)\n]+\))?!?:\s+\S/m.test(text)) tool('changelog', '整理规范化提交标题');
   if (/^[ \t]*(?:\*\.|!\S)/m.test(text)) tool('git-ignore', '识别到 Git 忽略规则', { target: '' });
   if (/(?:\+-|\\-)\s+[\w.-]+:[\w.-]+:[\w.-]+:/.test(text)) tool('maven-path', '识别到 Maven 依赖树');
@@ -461,7 +478,7 @@ function serviceRules(text: string, first: string, { tool, workspace, paste }: R
     tool('secret-scan', '检测到疑似密钥或凭据，建议扫描并脱敏');
   }
   if (/^(?:postgres(?:ql)?|mysql|redis|rediss):\/\/\S+$/i.test(text)) paste('db-workbench', '带入数据库连接配置', text);
-  if (/^(?:docker\s+(?:compose|ps|logs)|podman\s+(?:compose|ps))/i.test(text)) workspace('containers', '管理本机容器与 Compose 项目');
+  if (/^(?:docker|podman)\s+(?:compose|ps|logs)(?:\s|$)/i.test(text)) workspace('containers', '管理本机容器与 Compose 项目');
   if (/^(?:127\.0\.0\.1|::1|\d{1,3}(?:\.\d{1,3}){3})\s+[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}(?:\s|$)/im.test(text)) paste('net-diag', '带入 Hosts 方案草稿', text);
   if (/^(?:wss?:\/\/|udp:\/\/)\S+$/i.test(text)) paste('protocol-lab', '带入连接地址创建协议端点草稿', text);
   if (/^(?:curl\s|(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\S+)/i.test(text)) {
@@ -533,20 +550,26 @@ export function inspectContent(input: string, fileName?: string): { suggestions:
         rules.open(t.id, '打开' + t.name);
     }
     for (const w of workspaceModules) if (w.name === text || w.id === key || (w.id === 'jar' && ['后端管理', '替换服务文件', '替换 JAR', '恢复服务备份', '恢复 JAR 备份'].includes(text))) rules.workspace(w.id, '进入' + w.name);
-    if (/^(?:redis(?:\s*客户端)?|数据库连接|数据库工作台|查库|sqlite\s*工作台)$/i.test(text)) rules.workspace('db-workbench', '进入数据库与缓存工作台');
-    if (/^(?:docker|compose|容器管理|容器编排)$/i.test(text)) rules.workspace('containers', '进入容器与 Compose 管理');
+    if (/^(?:项目打包|打包代码项目)$/.test(text)) rules.workspace('project-archive', '选择项目目录进行打包');
+    if (text === '知识库' || text === '团队知识库与开发文档') rules.workspace('knowledge', '进入团队知识库');
+    if (text === '开发文档' || text === '团队知识库与开发文档') rules.workspace('dev-docs', '进入开发文档管理');
+    if (text === '白板') rules.workspace('whiteboard', '进入截图协作白板');
+    if (/^(?:mock\s*(?:接口|数据与接口)|接口模拟)$/i.test(text)) rules.workspace('mock', '进入接口模拟服务');
+    if (/^(?:redis(?:\s*客户端)?|数据库连接|数据库与缓存|数据库工作台|查库|sqlite\s*工作台)$/i.test(text)) rules.workspace('db-workbench', '进入数据库与缓存工作台');
+    if (/^(?:docker|compose|容器管理|容器编排|容器与\s*compose)$/i.test(text)) rules.workspace('containers', '进入容器与 Compose 管理');
     if (/^(?:定时任务|任务调度|cron\s*调度|批处理)$/i.test(text)) rules.workspace('cron-jobs', '进入定时任务调度中心');
-    if (/^(?:环境配置|密钥中心|配置中心|env\s*中心)$/i.test(text)) rules.workspace('env-vault', '进入团队环境配置与密钥中心');
-    if (/^(?:运维脚本|运维手册|runbook|排障脚本)$/i.test(text)) rules.workspace('runbooks', '进入运维脚本库与参数化手册');
+    if (/^(?:环境配置|环境密钥|密钥中心|配置中心|env\s*中心)$/i.test(text)) rules.workspace('env-vault', '进入团队环境配置与密钥中心');
+    if (/^(?:运维脚本库?|运维手册|runbook|排障脚本)$/i.test(text)) rules.workspace('runbooks', '进入运维脚本库与参数化手册');
     if (/^(?:发布单|操作审计|审计日志|发布审计)$/i.test(text)) rules.workspace('audit-release', '进入发布单与操作审计中心');
     if (/^(?:端口占用|端口排查)$/i.test(text)) rules.workspace('net-diag', '排查端口占用', undefined, 'ports');
     if (/^(?:hosts|hosts\s*切换|网络诊断|网络与本机环境诊断)$/i.test(text)) rules.workspace('net-diag', '进入 Hosts 与端口进程管理');
-    if (/^(?:流量时光机|流量代理|抓包代理|多代理抓包|联调抓包|共享抓包|混沌注入|故障代理|故障注入|chaos\s*proxy)$/i.test(text)) rules.workspace('traffic-proxy', '进入 HTTP 代理与故障注入');
+    if (/^(?:http\s*代理|流量时光机|流量代理|抓包代理|多代理抓包|联调抓包|共享抓包|混沌注入|故障代理|故障注入|chaos\s*proxy)$/i.test(text)) rules.workspace('traffic-proxy', '进入 HTTP 代理与故障注入');
     if (/^(?:故障黑匣子|黑匣子|现场快照|故障快照|故障复盘|incident)$/i.test(text)) rules.workspace('incident-blackbox', '进入故障快照与复盘');
-    if (/^(?:协议工坊|协议调试|websocket\s*调试|tcp\s*调试|udp\s*调试|串口调试|protocol\s*lab)$/i.test(text)) rules.workspace('protocol-lab', '进入网络与串口协议调试');
-    if (/^(?:漂移雷达|环境漂移|多机巡检|环境基线|基线比对|fleet\s*radar)$/i.test(text)) rules.workspace('fleet-radar', '进入多机环境基线比对');
-    if (/^(?:局域网主机|ssh\s*终端|远程终端)$/i.test(text)) rules.workspace('lan-hosts', '进入远程主机与终端');
-    if (/^(?:跨网互联|跨网路由|wireguard\s*隧道)$/i.test(text)) rules.workspace('relay', '进入跨网路由与隧道');
+    if (/^(?:协议工坊|(?:网络)?协议调试|(?:websocket|sse|tcp|udp|串口)\s*调试|protocol\s*lab)$/i.test(text)) rules.workspace('protocol-lab', '进入网络与串口协议调试');
+    if (/^(?:漂移雷达|环境漂移|多机巡检|多机基线|环境基线|基线比对|fleet\s*radar)$/i.test(text)) rules.workspace('fleet-radar', '进入多机环境基线比对');
+    if (/^(?:局域网主机|主机清单|ssh\s*终端|远程终端|远程桌面|vnc\s*与\s*rdp\s*远程桌面|ftp\s*与\s*ftps)$/i.test(text)) rules.workspace('lan-hosts', '进入远程主机与终端');
+    if (text === '高级终端') rules.workspace('lan-hosts', '打开终端会话后，在高级终端中查找或保存历史输出');
+    if (/^(?:跨网互联|跨网路由|跨网隧道|wireguard\s*隧道)$/i.test(text)) rules.workspace('relay', '进入跨网路由与隧道');
     if (/^linux\s*命令(?:大全|手册)$/i.test(text)) rules.workspace('dev-docs', '查阅 Linux 命令分类文档', undefined, 'folder:Linux 命令大全');
     if (text === '快速链接设置' || text === '快传链接设置') rules.workspace('transfer', '进入局域网快传管理快速链接');
     if (matches.size) return { suggestions: [...matches.values()] };
@@ -625,7 +648,7 @@ export function inspectContent(input: string, fileName?: string): { suggestions:
   codeRules(text, lines, rules);
   serviceRules(text, lines[0], rules);
   documentRules(text, lines, rules, input);
-  const commandHelp = /^(?:sudo\s+)?(ls|df|du|find|grep|awk|sed|tar|chmod|chown|systemctl|journalctl|free|lsblk|lscpu|vmstat|ps|ss|ip|man)(?:\s+[^\n]+)?$/.exec(text);
+  const commandHelp = /^(?:sudo[ \t]+)?(ls|pwd|cat|tail|wc|which|df|du|find|grep|awk|sed|tar|chmod|chown|systemctl|journalctl|free|lsblk|lsusb|lscpu|uname|uptime|vmstat|top|ps|ss|ip|man)(?:[ \t]+[^\r\n]+)?$/.exec(text);
   if (commandHelp) rules.workspace('dev-docs', '查阅命令的中文用法和示例', undefined, 'search:' + commandHelp[1]);
   if (matches.size === 1 && matches.has('base64') && /^[a-z]{4,8}$/i.test(text)) {
     const correction = findCatalogCorrection(text);

@@ -1,9 +1,9 @@
 import { TextArea } from './TextControl';
 import { useEffect, useId, useState } from 'react';
 import { Braces, RefreshCw } from 'lucide-react';
-import { mockFieldNames, prepareMockResponse } from '../shared/mock-response.mjs';
-import { generateSchemaResponse, resolveSchemaObject } from '../shared/mock-schema.mjs';
-import { validField, type FieldHint, type MockContext } from '../shared/mock-request.mjs';
+import { collab } from './collab-api';
+import { resolveSchemaObject } from '../shared/mock-schema.mjs';
+import { validField, type FieldHint } from '../shared/mock-request.mjs';
 import CodeEditor from './CodeEditor';
 import SegmentedControl from './SegmentedControl';
 import Skeleton from './Skeleton';
@@ -15,6 +15,7 @@ export type ResponseBody = {
   template?: string;
   count?: number;
 };
+const mockFieldNames = ['uuid', 'index', 'name', 'email', 'phone', 'city', 'product', 'price', 'quantity', 'boolean', 'datetime'];
 const templates = [
   {
     name: '订单列表',
@@ -69,16 +70,8 @@ function Preview({
     let current = true;
     async function generate() {
       try {
-        let request: MockContext;
-        try {
-          request = JSON.parse(context);
-        } catch {
-          throw new Error('预览请求必须是有效 JSON。');
-        }
-        const data = schema
-          ? await generateSchemaResponse(body, request)
-          : await prepareMockResponse(body, count)(request);
-        if (current) setResult({ json: JSON.stringify(data, null, 2) });
+        const data = await collab<{ json:string }>('mock', 'preview', { body, count, schema, context });
+        if (current) setResult(data);
       } catch (error) {
         if (current) setResult({ error: (error as Error).message });
       }
@@ -220,7 +213,7 @@ export default function MockResponseEditor({
           ) : (
             <strong>{scenario.format === 'json' ? 'JSON' : '纯文本'}</strong>
           )}
-          <small>{dynamic ? '每次请求生成' : scenario.body.split('\n').length + ' 行'}</small>
+          <small>{dynamic ? '主机按请求生成，预览不保存' : scenario.body.split('\n').length + ' 行'}</small>
         </div>
         {dynamic && view === 'preview' ? (
           hasBody ? (

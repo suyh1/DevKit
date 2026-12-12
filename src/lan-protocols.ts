@@ -21,12 +21,13 @@ export function sessionSeed(text: string): Partial<HostDraft> | undefined {
   const viewer = /^vnc\s+(.+)$/i.exec(text);
   const endpoint = viewer && vncEndpoint(viewer[1]);
   if (endpoint) return { mode: 'vnc', ...endpoint };
-  const device = /^(?:serial:\/\/)?(COM[1-9]\d{0,4}|\/dev\/tty(?:USB|ACM|S)\d+)(?:\s+(\d{1,7}))?$/i.exec(text);
-  if (device && (!device[2] || (+device[2] > 0 && +device[2] <= 4000000))) return { mode: 'serial', address: device[1], baudRate: Number(device[2] || 115200), port: 0 };
+  const device = /^(?:serial:\/\/)?(COM[1-9]\d{0,4}|\/dev\/(?:tty(?:USB|ACM|AMA|S)\d+|(?:cu|tty)\.[\w-][\w.-]{0,200}))(?:[ \t]+(\d{1,7}))?$/i.exec(text);
+  if (device && !device[1].includes('..') && (!device[2] || (+device[2] > 0 && +device[2] <= 4000000))) return { mode: 'serial', address: device[1], baudRate: Number(device[2] || 115200), port: 0 };
   const telnet = /^telnet\s+([a-z\d.:[\]-]+)(?:\s+(\d+))?$/i.exec(text);
   if (telnet) text = 'telnet://' + telnet[1] + (telnet[2] ? ':' + telnet[2] : '');
-  if (/^(?:新建\s*)?(?:串口|serial)(?:\s*会话)?$/i.test(text)) return { mode: 'serial', port: 0 };
-  const intent = /^(?:新建\s*)?(ssh|sftp|vnc|rdp|telnet|ftp|ftps)(?:\s*(?:会话|连接))?$/i.exec(text);
+  if (/^(?:新建\s*)?(?:串口|serial)(?:\s*(?:会话|驱动))?$/i.test(text)) return { mode: 'serial', port: 0 };
+  const intent = /^(?:新建\s*)?(ssh|sftp|vnc|rdp|telnet|ftp|ftps)(?:\s*(?:会话|连接))?$/i.exec(text)
+    ?? /^(vnc|rdp)\s*远程桌面$/i.exec(text) ?? /^(telnet)\s*终端$/i.exec(text) ?? /^(ftps?)\s*文件传输$/i.exec(text);
   if (intent) {
     if (intent[1].toLowerCase() === 'ftps') return { mode: 'ftp', port: 990, ftpSecurity: 'implicit' };
     const mode = intent[1].toLowerCase() as Exclude<HostDraft['mode'], 'serial' | 'share'>;

@@ -2,7 +2,7 @@
   display: flex; flex-direction: column; min-width: 0; container-type: inline-size;
   background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 91%, transparent), var(--bg) 135px), url('./assets/workbench-aurora.webp') center top / 100% 240px no-repeat;
 }
-.workspace.official-plugin-page > * { width: 100%; max-width: none; }
+.workspace.official-plugin-page > * { width: 100%; min-width: 0; max-width: none; }
 .official-plugin-toolbar, .official-plugin-filters, .official-plugin-actions {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
 }
@@ -14,9 +14,17 @@
   border-radius: 8px; min-height: 36px; padding: 6px 10px;
 }
 .official-plugin-filters input { flex: 1; min-width: 145px; }
-.official-plugin-list { flex: 1; min-height: 140px; overflow: auto; overscroll-behavior: contain; padding: 3px; }
-.official-plugin-list .plugin-grid { grid-template-columns: repeat(auto-fill,minmax(min(100%,315px),1fr)); gap: 12px; margin: 0; }
-.official-plugin-group { display: contents; }
+.official-plugin-filters select { width: 11rem; max-width: 100%; }
+.official-plugin-list { flex: 1; min-height: 140px; overflow: auto; overscroll-behavior: contain; padding: 3px; scrollbar-gutter: stable; }
+.official-plugin-list .plugin-grid { grid-template-columns: minmax(0,1fr); gap: 24px; margin: 0; }
+.official-plugin-group { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,315px),1fr)); gap: 12px; min-width: 0; }
+.plugin-category-title {
+  display: flex; grid-column: 1 / -1; align-items: center; gap: 9px; margin: 0;
+  font-size: 15px; line-height: 1.5; overflow-wrap: anywhere;
+}
+.plugin-category-title::before { content: ''; width: 3px; height: 1em; border-radius: 2px; background: var(--accent); flex: none; }
+.plugin-category-title::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
+.plugin-category-title small { flex: none; font-weight: 400; }
 .official-plugin-group section {
   min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
   padding: 14px; background: var(--surface); border-radius: 12px; border: 1px solid var(--line);
@@ -27,8 +35,9 @@
 .official-plugin-group section > details[open] { flex-basis: 100%; }
 .official-plugin-group section .official-plugin-actions { align-self: end; margin-left: auto; }
 .official-plugin-group section[data-selected=true] { border-color: var(--accent); }
-.official-plugin-group h2 { display: flex; gap: 9px; align-items: center; margin: 0; font-size: 16px; }
-.official-plugin-group h2 svg { color: var(--accent); flex: none; }
+.official-plugin-group h3 { display: flex; gap: 9px; align-items: center; margin: 0; font-size: 16px; }
+.official-plugin-group h3 svg { color: var(--accent); flex: none; }
+.official-plugin-group h3 .file-name { min-width: 0; }
 .official-plugin-list p { margin: 8px 0; font-size: 13px; line-height: 1.6; }
 .official-plugin-list small, .official-plugin-list details, .official-plugin-page footer { font-size: 12px; color: var(--muted); line-height: 1.5; }
 .official-plugin-list details { margin-top: 6px; }
@@ -36,13 +45,41 @@
 .official-plugin-list summary { cursor: pointer; width: fit-content; }
 .official-plugin-list code { overflow-wrap: anywhere; user-select: all; }
 .official-plugin-page footer { padding: 8px 3px 0; max-height: 16vh; overflow: auto; overflow-wrap: anywhere; }
+@container (min-width: 700px) {
+  .official-plugin-group section:nth-child(2):last-child { grid-column: 1 / -1; }
+  .official-plugin-group section:nth-child(2):last-child:not(:has(details[open])) > div:first-child { flex: 1 1 310px; }
+}
 @container (max-width: 540px) {
   .official-plugin-toolbar { gap: 4px; }
   .official-plugin-toolbar h1 { font-size: 17px; }
   .official-plugin-toolbar .secondary-button { font-size: 12px; padding-inline: 7px; }
   .official-plugin-filters .segmented-control { width: 100%; }
+  .official-plugin-filters input { min-width: 0; }
+  .official-plugin-filters select { width: 46%; max-width: 11rem; }
+  .official-plugin-list .plugin-grid { gap: 16px; }
+  .official-plugin-group { gap: 8px; }
 }
 
+.plugin-download-box {
+  flex: none; display: flex; align-items: center; gap: 10px 14px; padding: 9px 13px;
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 17%, var(--line)); border-radius: 10px;
+  font-size: 13px; line-height: 1.55; margin-bottom: 12px;
+}
+.plugin-download-summary { min-width: 0; flex: 1; overflow-wrap: anywhere; max-height: 24vh; overflow: auto; }
+.plugin-download-box p { margin: 0; }
+.plugin-download-box [role=alert] { color: var(--danger, var(--text)); }
+.plugin-download-box .official-plugin-actions { justify-content: flex-end; max-width: 48%; }
+.plugin-download-box .secondary-button { color: var(--accent); }
+.plugin-download-result code { user-select: all; overflow-wrap: anywhere; font-size: 12px; color: var(--muted); }
+.plugin-download-result summary { cursor: pointer; color: var(--accent); width: fit-content; }
+.plugin-download-result ul { list-style: none; margin: 4px 0; padding: 0; }
+.plugin-download-result li { padding: 5px 0; border-top: 1px solid var(--line); }
+.plugin-download-progress {
+  display: grid; gap: 5px 12px; grid-template-columns: auto minmax(0,1fr); align-items: center; width: 100%;
+}
+.plugin-download-progress .file-name { color: var(--muted); }
+.plugin-download-progress progress { grid-column: 1 / -1; width: 100%; height: 8px; accent-color: var(--accent); }
 .offline-source, .offline-selection, .offline-selection label {
   display: flex; align-items: center; gap: 8px; font-size: 13px;
 }
@@ -70,6 +107,11 @@
 @container (max-width: 620px) {
   .official-plugin-toolbar { margin-bottom: 9px; }
   .official-plugin-toolbar .official-plugin-actions { width:100%; justify-content: flex-end; }
+  .plugin-download-box { flex-wrap: wrap; padding: 8px 10px; margin-bottom: 9px; font-size: 12px; gap: 7px; }
+  .plugin-download-summary { flex-basis: 100%; max-height: 18vh; }
+  .plugin-download-box .official-plugin-actions { margin-left: auto; max-width: 100%; gap: 5px; }
+  .plugin-download-box .official-plugin-actions button { padding-inline: 7px; font-size: 12px; }
+  .plugin-download-progress { grid-template-columns: minmax(0,1fr); }
   .offline-source { padding: 8px; }
   .offline-source details { flex: 1 0 calc(100% - 30px); }
   .offline-source .official-plugin-actions { margin-left: auto; }

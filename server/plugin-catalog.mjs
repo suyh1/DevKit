@@ -22,8 +22,35 @@ export const toolContracts = new Map([
   ['image-tools', ['image-compress','pixel-diff','favicon-kit']],
   ['geography', ['geo-coordinates','coord-convert','geojson-map']],
   ['code-format', ['code-format']],
+  ['java-diagnostics', ['thread-dump','gc-pauses','jar-inspect','maven-path']],
+  ['frontend-performance', ['source-map','cpu-profile','bundle-size']],
+  ['protobuf', ['proto-diff']], ['mock-data', ['mock-data']],
+  ['sql-analysis', ['mybatis-sql','pg-plan','sql-dialect','ddl-impact']],
+]);
+export const workspaceIds = new Set([
+  'documents','git','db-workbench','containers','cron-jobs','env-vault',
+  'runbooks','audit-release','traffic-proxy','incident-blackbox','protocol-lab','fleet-radar',
+  'whiteboard','relay','remote-desktop','terminal-tools',
+]);
+const adapters = new Map([
+  ['linux-manual', 'resource'], ['project-archive', 'workspace'],
+  ['telnet','protocol'], ['file-transfer','protocol'],
 ]);
 export function supportedPlugin(item) {
+  return supportedPluginFor(item, process.platform + '-' + process.arch);
+}
+export function supportedPluginFor(item, platform) {
+  if (item.id.startsWith('serial-driver-')) return item.apiVersion === 4 && item.kind === 'driver' &&
+    item.capability === 'serial-driver-v1' && item.platforms?.length === 1 && item.platforms[0] === platform &&
+    item.id === 'serial-driver-' + platform && !!item.category;
+  if (workspaceIds.has(item.id) || adapters.has(item.id)) {
+    const workspace = workspaceIds.has(item.id);
+    // The initial UI bundles used CommonJS defaults and cannot render React components.
+    if (workspace && item.version === '1.0.0') return false;
+    return item.apiVersion === 4 && !!item.category && item.platforms?.length === 1 && item.platforms[0] === 'all'
+      && item.kind === (workspace ? 'workspace' : adapters.get(item.id))
+      && item.capability === (workspace ? 'workspace-ui-v1' : item.id + '-v1');
+  }
   const contract = toolContracts.get(item.id);
   if (contract) return item.apiVersion === 3 && item.kind === 'tool' && item.capability === 'tool-worker-v1'
     && !!item.category && item.platforms?.length === 1 && item.platforms[0] === 'all'

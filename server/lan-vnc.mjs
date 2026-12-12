@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createConnection } from 'node:net';
+import { acquireWorkspaceLease } from './workspace-lease.mjs';
 
 // Only expose the browser input channel after the saved target sends an RFB greeting.
 export async function openVncDisplay(target, signal) {
@@ -30,39 +31,65 @@ export async function openVncDisplay(target, signal) {
 }
 
 // A pull-based desktop IPC channel. The socket's high-water mark bounds unread frames.
-export function createVncSockets(find, store) {
+export function createVncSockets(find, store, plugins) {
   const sessions = new Map();
   function close(id) {
-    sessions.get(id)?.socket.destroy();
+    const entry = sessions.get(id);
     sessions.delete(id);
+    clearTimeout(entry?.expiry);
+    entry?.socket?.destroy();
+    return entry?.release?.();
   }
   async function request(action, value) {
     if (action === 'vnc-open') {
       const host = find(value?.id);
       if (host?.mode !== 'vnc') throw new Error('请选择已保存的 VNC 会话。');
       if (sessions.size >= 8) throw new Error('最多同时打开 8 个 VNC 会话。');
-      const id = randomUUID(), socket = createConnection({ host: host.address, port: host.port });
-      const entry = { host, socket };
+      const id = randomUUID(), entry = { host };
       sessions.set(id, entry);
-      const timeout = setTimeout(() => socket.destroy(new Error('VNC 连接超时。')), 12000);
-      socket.on('error', () => {});
+      let timeout;
       try {
+        entry.release = await acquireWorkspaceLease('remote-desktop', plugins);
+        if (!sessions.has(id)) throw new Error('VNC 会话已关闭。');
+        const socket = entry.socket = createConnection({ host: host.address, port: host.port });
+        timeout = setTimeout(() => socket.destroy(new Error('VNC 连接超时。')), 12000);
+        socket.on('error', () => {});
+        socket.once('close', () => {
+          if (sessions.get(id) !== entry) return;
+          close(id);
+          // An authentication failure can arrive with FIN. Release the socket
+          // and plugin now, but let the renderer clear the rejected credential
+          // once, until its vnc-close IPC arrives. No new reads or writes.
+          if (entry.usedSavedPassword) {
+            const expiry = setTimeout(() => sessions.delete(id), 10_000).unref();
+            sessions.set(id, { host, expiry });
+          }
+        });
         await Promise.race([once(socket, 'connect'), once(socket, 'close').then(() => { throw new Error('VNC 连接已关闭。'); })]);
         socket.setNoDelay(true);
         entry.reader = socket[Symbol.asyncIterator]();
         return { id };
       } catch (error) {
-        close(id);
+        sessions.delete(id);
+        entry.socket?.destroy();
+        await entry.release?.();
+        if (!entry.release) throw error;
         throw new Error('无法连接 VNC 服务，请检查主机与端口。' + (error.code || error.message));
       } finally { clearTimeout(timeout); }
     }
     const id = value?.id, entry = sessions.get(id);
-    if (action === 'vnc-close') { close(id); return; }
+    if (action === 'vnc-close') { await close(id); return; }
+    if (entry?.expiry && action === 'vnc-password-save' && value.password === '') {
+      close(id);
+      return store.setVncPassword(entry.host, '');
+    }
     if (!entry?.reader) throw new Error('VNC 会话已关闭。');
     if (action === 'vnc-password-read') {
       const current = find(entry.host.id);
       if (current?.mode !== 'vnc' || current.secret !== entry.host.secret) throw new Error('VNC 主机或凭据已变更。');
-      return store.password(current);
+      const password = await store.password(current);
+      entry.usedSavedPassword = !!password;
+      return password;
     }
     if (action === 'vnc-password-save') return store.setVncPassword(entry.host, value.password);
     if (action === 'vnc-read') {
@@ -70,7 +97,7 @@ export function createVncSockets(find, store) {
       entry.reading = true;
       try {
         const chunk = await entry.reader.next();
-        if (chunk.done) { close(id); return null; }
+        if (chunk.done) { await close(id); return null; }
         const bytes = chunk.value;
         return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
       } finally { entry.reading = false; }
@@ -100,7 +127,7 @@ export function createVncSockets(find, store) {
     }
     throw new Error('VNC 输入通道不可用。');
   }
-  return { request, close() { for (const id of sessions.keys()) close(id); }, invalidate() {
+  return { request, close() { return Promise.all(Array.from(sessions.keys(), close)); }, invalidate() {
     for (const [id, { host }] of sessions) if (find(host.id)?.mode !== 'vnc') close(id);
   } };
 }

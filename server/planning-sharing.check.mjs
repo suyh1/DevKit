@@ -11,7 +11,7 @@ import { createProjectStore } from './project-store.mjs';
 import { createKnowledgeBase } from './knowledge-base.mjs';
 import { pathToFileURL } from 'node:url';
 import { createTodoPluginHost } from './todo-plugin-host.mjs';
-import { createOfficialPluginStore } from './official-plugins.mjs';
+import { configureOfficialPlugins, createOfficialPluginStore } from './official-plugins.mjs';
 import { emptySharingServices, sharingServices } from '../shared/sharing.mjs';
 
 async function fixture(work) {
@@ -121,16 +121,22 @@ test('portal enforces file, knowledge and TODO permissions and serializes concur
   await writeFile(file, 'portal download');
   const store = await createProjectStore(configs);
   const files = await createFileShares(configs);
-  const plugins = createOfficialPluginStore({directory: path.join(root, 'plugins'), catalogFile: path.resolve('official-plugins.json')});
+  const directory = path.join(root, 'plugins');
+  const integration = process.env.DEVKIT_TEST_PLUGINS === '1';
+  const plugins = integration
+    ? configureOfficialPlugins(directory)
+    : createOfficialPluginStore({ directory, catalogFile: path.resolve('official-plugins.json') });
   let createTodoLists;
-  if (process.env.DEVKIT_TEST_PLUGINS === '1') {
+  if (integration) {
     const { testPackage } = await import('../scripts/test-plugins.mjs');
+    await plugins.importFile(await testPackage('documents'));
     await plugins.importFile(await testPackage('project-todos'));
+    await plugins.importFile(await testPackage('linux-manual'));
     ({createTodoLists} = await import(pathToFileURL(plugins.file('project-todos', 'server/todo-lists.mjs')).href));
   }
   const todos = createTodoPluginHost(configs, plugins);
   const knowledge = await createKnowledgeBase(configs);
-  const developmentDocs = await createKnowledgeBase(configs, 'dev-docs');
+  const developmentDocs = await createKnowledgeBase(configs, 'dev-docs', plugins);
   const host = await createProjectHost(store, dist, { fileShares: () => files, projectTodos: () => todos, knowledge: () => knowledge, 'dev-docs': () => developmentDocs });
   try {
     const { shares: [share] } = await files.request('save', { revision: 0, value: {
@@ -169,30 +175,27 @@ test('portal enforces file, knowledge and TODO permissions and serializes concur
     const editor = await login('owner-test-only');
     assert.equal((await post('dev-docs/library', {})).status, 401);
     const manual = await (await post('dev-docs/library', {}, readOnly)).json();
-    assert.deepEqual(manual.folders, ['Linux 命令大全']);
-    const commands = new Set();
-    for (const chapter of manual.pages) {
-      assert.equal(chapter.folder, 'Linux 命令大全');
-      const sections = chapter.body.replace(/\r\n/g, '\n').split(/^## /m).slice(1);
-      assert.ok(sections.length > 0, chapter.title);
-      for (const section of sections) {
-        const [command, ...lines] = section.split('\n');
-        assert.ok(!commands.has(command), command);
-        commands.add(command);
-        assert.match(lines.join('\n'), /[\u4e00-\u9fff]/);
-        assert.match(section, /`{3}sh\n[^\n]+\n`{3}/);
-      }
+    assert.deepEqual(manual.folders, createTodoLists ? ['Linux 命令大全'] : []);
+    if (createTodoLists) {
+      assert.equal(manual.pages.length, 23);
+      assert.ok(manual.pages.some(page => page.body.includes('journalctl')));
+      assert.equal((await post('dev-docs/remove', manual.pages[0], editor)).status, 404);
     }
-    assert.ok(commands.size >= 400);
-    assert.equal((await post('dev-docs/remove', manual.pages[0], readOnly)).status, 403);
     const guide = await (await post('dev-docs/create', { folder: '服务手册', title: '开发环境', body: '本机配置' }, editor)).json();
     assert.equal(guide.folder, '服务手册');
     assert.deepEqual(await knowledge.request('list'), []);
-    assert.equal((await post('dev-docs/remove', manual.pages[0], editor)).status, 200);
-    const reopenedDocs = await createKnowledgeBase(configs, 'dev-docs');
+    assert.equal((await post('dev-docs/remove', guide, readOnly)).status, 403);
+    if (createTodoLists) {
+      await plugins.change('linux-manual', 'disable');
+      assert.deepEqual(await developmentDocs.request('list'), [guide]);
+      await plugins.change('linux-manual', 'enable');
+      assert.equal((await developmentDocs.request('list')).length, 24);
+      await plugins.change('linux-manual', 'uninstall');
+    }
+    const reopenedDocs = await createKnowledgeBase(configs, 'dev-docs', plugins);
     const persisted = await reopenedDocs.request('list');
     assert.ok(persisted.some(page => page.id === guide.id && page.body === '本机配置'));
-    assert.ok(!persisted.some(page => page.id === manual.pages[0].id));
+    assert.deepEqual(persisted, [guide]);
     assert.equal((await post('knowledge/create-folder', {folder:'不允许'}, readOnly)).status, 403);
     assert.equal((await post('knowledge/library', {}, readOnly)).status, 200);
     const article = { title: '部署', kind: '部署手册', body: '步骤 A' };

@@ -1,3 +1,4 @@
+:root { --workspace-aurora: url('./assets/workbench-aurora.webp'); }
 .ops-workspace { display:grid; gap:14px; padding:clamp(14px, 2vw, 22px); min-height:0; align-content:start; }
 .ops-header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; }
 .ops-title-group { display:flex; align-items:center; gap:12px; min-width:0; }

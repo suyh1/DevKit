@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, watch } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
@@ -6,14 +7,17 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { atomicFile } from './atomic-file.mjs';
 import { acquireProjectLock } from './project-lock.mjs';
+import { downloadPluginLibrary } from './plugin-download.mjs';
 import { createOfflineSource } from './offline-plugins.mjs';
 
-import { supportedPlugin, validateCatalog, compareVersion, archiveLimit, catalogLimit, catalogUrl, fetchBytes } from './plugin-catalog.mjs';
+import { workspaceIds, supportedPlugin, validateCatalog, compareVersion, archiveLimit, catalogLimit, catalogUrl, fetchBytes } from './plugin-catalog.mjs';
 
 const appRoot = fileURLToPath(new URL('../', import.meta.url));
 const searchAssets = ['worker.js', 'ort.mjs', 'ort.wasm', 'action-vectors.json',
   ...['config.json','tokenizer_config.json','tokenizer.json','onnx/model_quantized.onnx'].map(name => 'bge-small-zh-v1.5/' + name)];
 const publicFiles = {
+  ...Object.fromEntries([...workspaceIds].map(id => [id, ['documents','git'].includes(id) ? ['ui.js','ui.css'] : ['ui.js']])),
+  'project-archive': ['ui.js','ui.css'],
   mermaid: ['mermaid.min.js'],
   'project-todos': ['ui.js', 'ui.css', 'todo-text.js'],
 };
@@ -43,7 +47,10 @@ async function unpack(bytes, destination, plugin) {
     }
   } finally { await reader.close(); }
   const manifest = JSON.parse(await readFile(path.join(destination, 'plugin.json'), 'utf8'));
-  if (manifest.id !== plugin.id || manifest.version !== plugin.version) throw new Error('插件清单与当前官方目录不匹配。');
+  // Older signed packages only carried their identity. Newer ones also describe the target.
+  if (manifest.id !== plugin.id || manifest.version !== plugin.version ||
+      (manifest.category !== undefined && ['name', 'category', 'categoryName', 'kind', 'capability', 'apiVersion', 'platforms', 'tools']
+        .some(key => !isDeepStrictEqual(manifest[key], plugin[key])))) throw new Error('插件清单与当前官方目录不匹配。');
 }
 
 // All discovery paths require a verified catalog and a compatible host adapter.
@@ -53,10 +60,11 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   const listeners = new Set();
   const cachePath = path.join(directory, 'catalog.json');
   const marker = id => path.join(directory, id + '.json');
-  function entries() {
+  const entries = () => allEntries().filter(supportedPlugin);
+  function allEntries() {
     if (!baseline) {
       const source = JSON.parse(readFileSync(catalogFile, 'utf8'));
-      baseline = validateCatalog(source, publicKey).filter(supportedPlugin);
+      baseline = validateCatalog(source, publicKey);
     }
     return baseline;
   }
@@ -142,24 +150,33 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     if (!safeMember(name)) throw new Error('插件文件名无效。');
     return path.join(directory, id, plugin.sha256, name);
   }
-  async function check() {
+  async function refreshCatalog() {
     try {
       const bytes = await fetchBytes(fetchPackage, catalogUrl, catalogLimit, 15000);
       const proof = JSON.parse(bytes.toString('utf8'));
       validateCatalog(proof, publicKey);
       await locked('catalog', async () => {
-        const before = list();
+        const before = [...list(), ...allEntries(), ...(readCache()?.plugins ?? [])];
         for (const next of proof.plugins) {
-          const old = before.find(p => p.id === next.id);
-          if (!old || !supportedPlugin(next)) continue;
-          const order = compareVersion(next.version, old.version);
-          if (order < 0 || (order === 0 && next.sha256 !== old.sha256)) throw new Error('发现过期或版本冲突的插件清单。');
+          for (const old of before) {
+            if (old.id !== next.id) continue;
+            const order = compareVersion(next.version, old.version);
+            if (order < 0 || (order === 0 && next.sha256 !== old.sha256)) throw new Error('发现过期或版本冲突的插件清单。');
+          }
         }
         await atomicFile(cachePath, JSON.stringify(proof));
       });
       notify();
-      return list();
+      return proof;
     } catch (error) { throw new Error('检查插件更新失败，已保留原有版本。' + error.message); }
+  }
+  async function check() {
+    await refreshCatalog();
+    return list();
+  }
+  async function downloadAll(destination, progress = () => {}) {
+    if (typeof destination !== 'string' || !path.isAbsolute(destination)) throw new Error('请选择插件库保存位置。');
+    return downloadPluginLibrary(destination, await refreshCatalog(), fetchPackage, progress);
   }
   const notify = () => { for (const listener of listeners) listener(); };
   function onChange(listener) {
@@ -220,10 +237,23 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
         const temp = await mkdtemp(path.join(control, '.install-'));
         try {
           await unpack(bytes, temp, plugin);
-          const required = plugin.capability === 'tool-worker-v1' ? ['tool.js'] : plugin.apiVersion === 2 ? searchAssets : plugin.id.startsWith('ssh-node-') ? ['runtime.gz'] : plugin.id === 'project-todos'
+          const required = workspaceIds.has(plugin.id) ? publicFiles[plugin.id]
+            : plugin.id === 'project-archive' ? ['ui.js','ui.css','server/project-archive.mjs']
+            : plugin.id === 'linux-manual' ? ['manual.json']
+            : plugin.id === 'mock-data' ? ['tool.js','server/mock-service.mjs','package.json']
+            : plugin.kind === 'driver' ? ['server/driver.mjs','server/serial.cjs','server/binding.node', ...(plugin.id.includes('-linux-') ? ['server/binding-musl.node'] : [])]
+            : plugin.apiVersion === 4 ? ['server/driver.mjs']
+            : plugin.capability === 'tool-worker-v1' ? ['tool.js'] : plugin.apiVersion === 2 ? searchAssets : plugin.id.startsWith('ssh-node-') ? ['runtime.gz'] : plugin.id === 'project-todos'
             ? ['ui.js', 'ui.css', 'server/todo-lists.mjs', 'shared/todo-text.mjs'] : ['mermaid.min.js'];
           for (const name of required) if (!existsSync(path.join(temp, name))) throw new Error('插件缺少必要文件。');
-          await rename(temp, dest);
+          // Antivirus scanners can briefly hold the extracted files on Windows.
+          for (let n = 0; ; n++) {
+            try { await rename(temp, dest); break; }
+            catch (error) {
+              if (process.platform !== 'win32' || n >= 8 || !['EPERM','EBUSY','EACCES'].includes(error.code)) throw error;
+              await delay(35 * (n + 1));
+            }
+          }
         }
         finally { await rm(temp, { recursive: true, force: true }); }
       }
@@ -306,8 +336,8 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     if (!Object.hasOwn(publicFiles, id) || !publicFiles[id].includes(name)) throw new Error('未知插件资源。');
     return file(id, name === 'todo-text.js' ? 'shared/todo-text.mjs' : name);
   }
-  const offline = createOfflineSource({ directory, entries, readCache, publicKey, list, activate });
-  return { directory, searchProvider, list, current, check, has, file, publicFile, withPlugin, install, importFile, change, onChange, ...offline };
+  const offline = createOfflineSource({ directory, entries: allEntries, readCache, publicKey, list, activate });
+  return { directory, searchProvider, list, current, check, downloadAll, has, file, publicFile, withPlugin, install, importFile, change, onChange, ...offline };
 }
 
 export let officialPlugins;

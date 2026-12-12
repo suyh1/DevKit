@@ -51,14 +51,23 @@ test('README follows added/removed/renamed tools, categories, descriptions and v
   const filename = path.join(directory, 'README.zh-CN.md');
   assert.match(await readFile(filename, 'utf8'), /2 个离线工具/);
   const homepage = path.join(directory, 'README.md');
+  const {plugins} = JSON.parse(await readFile(path.join(directory, 'official-plugins.json'), 'utf8'));
+  assert.equal(plugins.filter(item => item.kind === 'driver').length, 4);
   for (const source of [filename, homepage]) {
     const guide = await readFile(source, 'utf8');
+    assert.ok(guide.includes(source === filename ? '下载全部插件' : 'Download all plugins'));
+    assert.ok(guide.includes(source === filename ? '递归扫描' : 'subfolders at any depth'));
+    for (const item of plugins) {
+      const line = guide.split('\n').find(text => text.includes(item.url));
+      assert.ok(line?.includes(source === filename ? item.categoryName : item.categoryEn), 'Missing category for ' + item.id);
+      assert.ok(line.includes(item.filename));
+    }
     for (const command of ['plugin folder "./plugins"', 'plugin offline', 'plugin install excel --offline', 'plugin folder --clear'])
       assert.ok(guide.includes('devkit ' + command), 'Missing offline instructions: ' + command);
   }
-  assert.match(await readFile(filename, 'utf8'), /数据处理.*Excel 工作簿检查.*切换工作表.*excel-1.0.0/);
-  assert.match(await readFile(filename, 'utf8'), /智能增强.*离线智能搜索.*task-search-1.0.0/);
-  const tools = JSON.parse(await readFile(path.join(directory, 'official-plugins.json'), 'utf8')).plugins.filter(p => p.kind === 'tool');
+  assert.match(await readFile(filename, 'utf8'), /数据处理.*Excel 工作簿检查.*切换工作表.*excel-\d+\.\d+\.\d+/);
+  assert.match(await readFile(filename, 'utf8'), /智能增强.*离线智能搜索.*task-search-\d+\.\d+\.\d+/);
+  const tools = plugins.filter(p => p.kind === 'tool');
   const count = tools.reduce((sum, item) => sum + item.tools.length, 0);
   assert.ok((await readFile(filename, 'utf8')).includes(`${tools.length} 个桌面插件为 ${count} 个工具`));
   assert.ok((await readFile(homepage, 'utf8')).includes(`${tools.length} desktop plugins power ${count} tools`));

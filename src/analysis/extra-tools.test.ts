@@ -3,22 +3,6 @@ import { runAnalysis } from './run';
 import { formatMotionCss, formatShadowCss } from '../MotionShadowWorkbench';
 
 describe('local offline tools', () => {
-  it('sql-dialect converts MySQL DDL & LIMIT to DM8 and Oracle', async () => {
-    const src = 'CREATE TABLE `orders` (`id` BIGINT AUTO_INCREMENT PRIMARY KEY, `ok` TINYINT(1)) ENGINE=InnoDB;\nSELECT IFNULL(id, 0) FROM orders LIMIT 10, 20;';
-    const dm = await runAnalysis('sql-dialect', src, { source: 'mysql', targetDialect: 'dm8' });
-    expect(dm).toContain('IDENTITY(1, 1)');
-    expect(dm).toContain('NVL(id, 0)');
-    expect(dm).not.toContain('ENGINE=InnoDB');
-    const ora = await runAnalysis('sql-dialect', src, { source: 'mysql', targetDialect: 'oracle' });
-    expect(ora).toContain('OFFSET 10 ROWS FETCH NEXT 20 ROWS ONLY');
-    // Regression: preserve string literals, array subscripts [0], and complex GROUP_CONCAT
-    const tricky = "SELECT arr[0], 'keep `raw` [1]', GROUP_CONCAT(DISTINCT tag ORDER BY id SEPARATOR '|') FROM t;";
-    const pg = await runAnalysis('sql-dialect', tricky, { source: 'mysql', targetDialect: 'postgresql' });
-    expect(pg).toContain('arr[0]');
-    expect(pg).toContain("'keep `raw` [1]'");
-    expect(pg).toContain("STRING_AGG(DISTINCT CAST(tag AS TEXT), '|' ORDER BY id)");
-  });
-
   it('http-raw dissects raw HTTP, multipart, and SSE', async () => {
     const httpOut = JSON.parse(await runAnalysis('http-raw', 'POST /a?x=1 HTTP/1.1\nContent-Type: application/json\n\n{"ok":true}', { mode: 'auto' }));
     expect(httpOut.kind).toBe('http-request');

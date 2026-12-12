@@ -45,7 +45,7 @@ export function archiveEntries(bytes: ArrayBuffer) {
 }
 const hex = (bytes: Uint8Array) =>
   Array.from(bytes, (b) => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
-async function zip(file: File, right?: File, jar = false): Promise<FileReport> {
+async function zip(file: File, right?: File): Promise<FileReport> {
   const bytes = await file.arrayBuffer(),
     a = archiveEntries(bytes);
   function groups(entries: ArchiveEntry[], base: boolean) {
@@ -60,13 +60,7 @@ async function zip(file: File, right?: File, jar = false): Promise<FileReport> {
   }
   const names = groups(a, true),
     manifest = a.find((e) => e.name.toUpperCase() === 'META-INF/MANIFEST.MF');
-  let summary = a.length + ' 个文件 · 展开后 ' + a.reduce((s, x) => s + x.size, 0).toLocaleString() + ' 字节';
-  if (jar && manifest && manifest.size <= 1048576) {
-    const { default: JSZip } = await import('jszip'),
-      pack = await JSZip.loadAsync(bytes);
-    const text = (await pack.file(manifest.name)?.async('string'))?.replace(/\r?\n /g, '') ?? '';
-    summary += '\n' + text.trim();
-  }
+  const summary = a.length + ' 个文件 · 展开后 ' + a.reduce((s, x) => s + x.size, 0).toLocaleString() + ' 字节';
   if (!right)
     return {
       summary,
@@ -77,7 +71,7 @@ async function zip(file: File, right?: File, jar = false): Promise<FileReport> {
           e.size,
           e.packed,
           e.crc.toString(16).padStart(8, '0'),
-          jar && /\.jar$/i.test(e.name) ? '嵌套依赖' : e === manifest ? 'Manifest' : '资源',
+          e === manifest ? 'Manifest' : '资源',
           names.get(e.name.split('/').at(-1)!)!.length,
         ]),
       ]),
@@ -108,7 +102,7 @@ export async function analyzeFile(id: string, file: File, o: Opt, right?: File):
   if (file.size > 128 * 1024 * 1024 || (right?.size ?? 0) > 128 * 1024 * 1024)
     throw Error('单个文件上限 128 MiB');
   if (largeReports.has(id)) return largeReport(id, file, right, o);
-  if (id === 'zip-inventory' || id === 'jar-inspect') return zip(file, right, id === 'jar-inspect');
+  if (id === 'zip-inventory') return zip(file, right);
   const bytes = await file.arrayBuffer(),
     raw = new Uint8Array(bytes);
   if (id === 'file-signature') {
