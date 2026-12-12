@@ -93,6 +93,13 @@ try {
     const dmgRoot = path.join(scratch, 'dmg-root');
     await mkdir(dmgRoot, { recursive: true });
     execFileSync('ditto', [appBundle, path.join(dmgRoot, 'DevKit.app')], { stdio: 'inherit' });
+    // The disk image is assembled separately from the unpacked runtime.
+    // Ship the guides and notices next to the app without modifying the signed bundle.
+    await copyReadme(dmgRoot, 'LICENSE-DevKit');
+    for (const notice of ['LICENSE', 'LICENSES.chromium.html']) {
+      await copyFile(path.join(destination, notice), path.join(dmgRoot, notice));
+    }
+    await verifyDesktopResources(dmgRoot, platform);
     await symlink('/Applications', path.join(dmgRoot, 'Applications'));
     await writeFile(path.join(dmgRoot, '首次打开说明.txt'), [
       `DevKit ${manifest.version} (macOS ${arch})`,
