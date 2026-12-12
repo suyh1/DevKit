@@ -262,11 +262,25 @@ DEVKIT_PROJECT_PASSWORD='替换为独立访问口令' DEVKIT_SHARE_PROJECTS=true
 
 默认监听 `0.0.0.0:8765`。首次通过 `DEVKIT_SHARE_*` 选择至少一个服务，例如用 `DEVKIT_SHARE_LAN_HOSTS=true` 开放主机清单。编辑和执行另行授权。后续复用已保存设置，明确的环境变量逐项覆盖。主机可配置 HTTPS 证书、独立访客及访问审计。同一配置目录由一个主机进程使用。停止独立服务后，可使用与启动时相同的数据目录配置，运行 `node server/start.mjs --restore-configs <备份.zip>`；同一备份中断后可重跑继续。变量、证书及会话撤销见 [共享工作台](docs/workspace-sharing.md)。
 
-在桌面端打开 **偏好设置 → 官方插件**，选择在线安装，或导入从[官方插件发布页](https://github.com/suyh1/DevKit/releases/tag/official-plugins)取得的 `.devkit-plugin` 文件。Mermaid 绘图、待办清单及三种远程托管运行时分别安装，即时启用。卸载待办插件后，清单保留，重装可继续使用。共享访客由管理员在提供服务的主机上安装插件，并单独开放待办权限。独立服务支持在运行中执行 `node server/start.mjs --plugins list`、`--plugins install <插件 ID>`、`--plugins import <插件文件>`、`--plugins enable|disable|uninstall <插件 ID>`，请使用与运行服务相同的数据路径及账户。
-
 远程托管支持 Windows x64、Linux amd64、Linux ARM64 与 macOS Apple Silicon。macOS 目标使用预装的 Node.js 24+。独立服务与桌面端共用共享权限校验和运维栏目。
 
 容器工作台可就地恢复 Compose 备份，定时任务支持秒级计划和后台执行。运维工作台保存的数据库密码与环境变量敏感值会随主机配置 ZIP 一起备份，请限制备份文件的访问范围。
+
+## 官方插件
+
+在桌面端打开 **偏好设置 → 官方插件**，或从终端运行 `devkit plugin`。两种入口管理当前用户的同一组插件。Mermaid 绘图、待办清单和三种 SSH 目标平台的远程托管运行时均可按需安装。每次安装或启用都会在当前工作台生效。
+
+Windows 安装程序会注册命令，Linux 在安装 deb 时注册。macOS 请把 DevKit.app 拖到“应用程序”并启动一次。在新终端运行 `devkit plugin --help` 查看用法。若已有同名命令，请使用[对应平台的完整路径](docs/workspace-sharing.md#官方插件管理)。
+
+| 操作 | 桌面端命令 |
+| --- | --- |
+| 查看插件 ID、版本和状态 | `devkit plugin list`，脚本可用 `devkit plugin list --json` |
+| 在线安装并启用 | `devkit plugin install mermaid` |
+| 导入离线包并启用 | `devkit plugin import "./mermaid-<SHA256>.devkit-plugin"`，请替换为实际下载的文件名 |
+| 停用或重新启用 | `devkit plugin disable mermaid`、`devkit plugin enable mermaid` |
+| 移除插件并保留工作数据 | `devkit plugin uninstall mermaid` |
+
+离线文件可从[官方插件发布页](https://github.com/suyh1/DevKit/releases/tag/official-plugins)下载。安装包自带命令运行环境。桌面托管共享网页时，在提供服务的桌面上安装插件，并通过共享设置单独授予访客访问权限。独立服务 ZIP 使用 `node server/start.mjs --plugins list` 等对应命令，须在服务包目录使用服务账户及其数据路径执行，可在服务运行期间操作。详见[共享主机插件管理](docs/workspace-sharing.md#官方插件管理)。
 
 ## 代码项目打包
 

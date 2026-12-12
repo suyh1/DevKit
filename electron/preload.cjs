@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('devkitDesktop', {
   chooseClose: (action, remember) => desktopRequest('devkit:choose-close', action, remember),
 });
 contextBridge.exposeInMainWorld('devkitPlugins', {
+  commandStatus: retry => desktopRequest('devkit:plugin-command-status', retry === true),
   request: (action, id) => desktopRequest('devkit:plugins', action, id),
   onChange: listener => {
     const handler = () => listener();

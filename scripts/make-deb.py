@@ -34,7 +34,7 @@ def write_data_archive(archive, runtime, launcher, desktop, icon, report, licens
     if any(source.is_symlink() for source in sources):
         raise ValueError('Runtime symlinks are not supported')
     extra_files = {
-        'usr/bin/devkit': (launcher, 0o755),
+        'opt/devkit/bin/devkit': (launcher, 0o755),
         'usr/share/applications/devkit.desktop': (desktop, 0o644),
         'usr/share/icons/hicolor/128x128/apps/devkit.png': (icon, 0o644),
         'usr/share/doc/devkit/runtime-report.json': (json.dumps(report, indent=2), 0o644),
@@ -121,6 +121,54 @@ if [ "$(stat -c %u "$configs")" -eq 0 ]; then
 fi
 '''
 
+command_paths = '''command=/usr/bin/devkit
+launcher=/opt/devkit/bin/devkit
+receipt=/opt/devkit/.desktop-command-link
+'''
+
+
+def install_command():
+    return command_paths + '''if [ -L "$command" ] || [ -e "$command" ]; then
+  if [ "$(readlink "$command" 2>/dev/null || true)" != "$launcher" ]; then
+    echo "An existing devkit command was preserved. Use $launcher plugin list."
+  fi
+elif ln -sT "$launcher" "$command"; then
+  printf '%s\\n' "$launcher" > "$receipt"
+else
+  echo "Could not register $command. Use $launcher plugin list." >&2
+fi
+'''
+
+
+def remove_command():
+    return '#!/bin/sh\nset -eu\n' + command_paths + '''case "${1:-}" in
+  remove|purge)
+    if [ -f "$receipt" ] && [ "$(cat "$receipt")" = "$launcher" ]; then
+      if [ -L "$command" ] && [ "$(readlink "$command")" = "$launcher" ]; then
+        rm -f "$command"
+      fi
+      rm -f "$receipt"
+    fi
+    ;;
+esac
+'''
+
+
+def desktop_launcher():
+    return '''#!/bin/sh
+case "${1:-}" in
+  plugin|--help|-h)
+    export ELECTRON_RUN_AS_NODE=1
+    exec /opt/devkit/devkit /opt/devkit/resources/app.asar/server/desktop-plugin-cli.mjs "$@"
+    ;;
+esac
+if [ "$(id -u)" -eq 0 ]; then
+  echo "Please launch DevKit as a normal desktop user, without sudo." >&2
+  exit 1
+fi
+exec /opt/devkit/devkit "$@"
+'''
+
 
 def build_package(runtime, version, arch, root):
     if arch not in ['arm64', 'x64']:
@@ -150,8 +198,8 @@ def build_package(runtime, version, arch, root):
         'Description: DevKit offline developer workbench with bundled Chromium',
         ' Includes Chromium. Does not require WebKitGTK or download software during installation.', '',
     ])
-    launcher = '#!/bin/sh\nif [ "$(id -u)" -eq 0 ]; then\n  echo "Please launch DevKit as a normal desktop user, without sudo." >&2\n  exit 1\nfi\nexec /opt/devkit/devkit "$@"\n'
-    desktop = '[Desktop Entry]\nType=Application\nName=DevKit\nName[zh_CN]=DevKit 开发工作台\nComment=Offline developer workbench\nExec=/usr/bin/devkit\nIcon=devkit\nTerminal=false\nCategories=Development;Utility;\nStartupWMClass=devkit\n'
+    launcher = desktop_launcher()
+    desktop = '[Desktop Entry]\nType=Application\nName=DevKit\nName[zh_CN]=DevKit 开发工作台\nComment=Offline developer workbench\nExec=/opt/devkit/bin/devkit\nIcon=devkit\nTerminal=false\nCategories=Development;Utility;\nStartupWMClass=devkit\n'
     preinst = f'#!/bin/sh\nset -eu\nif [ "$(dpkg --print-architecture)" != {deb_arch} ]; then\n  echo "DevKit requires {deb_arch}." >&2\n  exit 1\nfi\ncurrent=$(getconf GNU_LIBC_VERSION | cut -d " " -f 2)\nif ! dpkg --compare-versions "$current" ge "{report["minimumGlibc"]}"; then\n  echo "DevKit requires glibc >= {report["minimumGlibc"]}; OS libraries will not be changed." >&2\n  exit 1\nfi\n'
     with tempfile.TemporaryDirectory(prefix='devkit-deb-') as temporary:
         temporary = Path(temporary)
@@ -163,7 +211,8 @@ def build_package(runtime, version, arch, root):
         with tarfile.open(fileobj=control_buffer, mode='w:gz') as archive:
             add_bytes(archive, './control', control)
             add_bytes(archive, './preinst', preinst, 0o755)
-            add_bytes(archive, './postinst', configs_postinst(), 0o755)
+            add_bytes(archive, './postinst', configs_postinst() + install_command(), 0o755)
+            add_bytes(archive, './postrm', remove_command(), 0o755)
         package = destination / f'DevKit_{version}_{deb_arch}.deb'
         with package.open('wb') as output:
             output.write(b'!<arch>\n')

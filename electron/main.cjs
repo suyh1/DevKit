@@ -4,6 +4,7 @@ const { createHash, randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { origin, csp, isAppUrl, assetPath, validateSave, lanPortalUrl } = require('./policy.cjs');
+const launchPath = process.env.PATH;
 
 if (process.platform === 'darwin') {
   const home = app.getPath('home');
@@ -370,6 +371,12 @@ app.whenReady().then(async () => {
   const { assetHeaders } = await import('./shared/web-assets.mjs');
   const { configureOfficialPlugins } = await import('./server/official-plugins.mjs');
   const plugins = configureOfficialPlugins(path.join(app.getPath('userData'), 'official-plugins'), app.isPackaged ? { devPackages: undefined } : {});
+  const registerCommand = () => require('./macos-cli-registration.cjs').registerMacCli({
+    resources: process.resourcesPath, home: app.getPath('home'), env: { ...process.env, PATH: launchPath },
+    shell: process.env.SHELL || '/bin/zsh',
+  });
+  const macInstall = process.platform === 'darwin' && app.isPackaged;
+  let commandRegistration = macInstall ? registerCommand() : undefined;
   plugins.onChange(() => { if (window && !window.isDestroyed()) window.webContents.send('devkit:plugins-changed'); });
   protocol.handle('devkit', async request => {
     if (request.method !== 'GET') return new Response(null, { status: 405 });
@@ -621,6 +628,12 @@ app.whenReady().then(async () => {
     } catch (error) { return { error: error.message || 'Nginx 操作失败。' }; }
   });
   const trustedDesktop = event => window && !window.isDestroyed() && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame && isAppUrl(event.senderFrame.url);
+  ipcMain.handle('devkit:plugin-command-status', async (event, retry) => {
+    if (!trustedDesktop(event)) return { error: '请在 DevKit 桌面端查看终端命令。' };
+    if (!macInstall) return { data: { installed: false, message: '桌面安装版会注册 devkit plugin 命令。' } };
+    if (retry === true) commandRegistration = commandRegistration.then(registerCommand);
+    return { data: await commandRegistration };
+  });
   ipcMain.handle('devkit:plugins', async (event, action, id) => {
     if (!trustedDesktop(event)) return { error: '请在 DevKit 桌面端管理官方插件。' };
     try {

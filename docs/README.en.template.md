@@ -62,9 +62,19 @@ The Containers workspace can restore the previous Compose file. Scheduled jobs s
 
 ## Official plugins
 
-Open **偏好设置 → 官方插件** (Preferences → Official plugins) to install Mermaid diagrams, Todo Lists or the SSH runtime for a specific target. Choose online installation or import a matching `.devkit-plugin` file downloaded from the [official plugin release](https://github.com/suyh1/DevKit/releases/tag/official-plugins). Installation and activation take effect immediately. Removing the Todo Lists plugin preserves saved lists. Install shared plugins on the serving host and grant visitor access separately.
+Open **偏好设置 → 官方插件** (Preferences → Official plugins) or run `devkit plugin` in a terminal. Both manage the desktop plugins for the current user. Mermaid diagrams, Todo Lists and SSH runtimes for three target platforms are available individually. Installed or enabled plugins become available in the running workbench.
 
-On a standalone host, run `node server/start.mjs --plugins list` with the service account and data path. Use `--plugins install <id>` or `--plugins import <file>`, and `--plugins enable|disable|uninstall <id>` to manage installed plugins while the server is running. To build offline packages from source, run `npm run bundle:plugins` and open `artifacts/release-{{VERSION}}/`.
+Windows and Debian installers register the command during installation. On macOS, move DevKit.app to Applications and launch it once. Open a new terminal and run `devkit plugin --help`. If the name is taken, run the launcher directly from `bin\devkit.cmd` in the Windows installation folder, `/opt/devkit/bin/devkit` on Linux or `/Applications/DevKit.app/Contents/Resources/bin/devkit` on macOS.
+
+| Action | Desktop command |
+| --- | --- |
+| List IDs, versions and status | `devkit plugin list` or `devkit plugin list --json` for scripts |
+| Install online and enable | `devkit plugin install mermaid` |
+| Import and enable an offline package | `devkit plugin import "./mermaid-<SHA256>.devkit-plugin"` with the actual downloaded filename |
+| Disable or enable an installed plugin | `devkit plugin disable mermaid`, `devkit plugin enable mermaid` |
+| Remove a plugin and keep its work data | `devkit plugin uninstall mermaid` |
+
+The desktop app includes the command runtime. To obtain offline packages, download the files for the installed version from the [official plugin release](https://github.com/suyh1/DevKit/releases/tag/official-plugins), or build them from source with `npm run bundle:plugins` and open `artifacts/release-{{VERSION}}/`. When the desktop serves visitors, install plugins on that desktop and grant visitor access separately. The standalone server ZIP uses `node server/start.mjs --plugins list` and the same actions. Run it from the server directory with the service account and data path, including while the server is running.
 
 ## Develop from source
 

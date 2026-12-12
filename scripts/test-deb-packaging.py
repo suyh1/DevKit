@@ -31,6 +31,28 @@ def directory(name):
 
 
 class DebPackagingTests(unittest.TestCase):
+    @unittest.skipIf(os.name == 'nt', 'Linux installer hooks use POSIX symlinks')
+    def test_plugin_command_registration_and_removal(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            command, launcher, receipt = root / 'devkit', root / 'launcher', root / 'receipt'
+            launcher.write_text('fixture')
+            def hook(script, action):
+                isolated = script.replace('/usr/bin/devkit', str(command)).replace('/opt/devkit/bin/devkit', str(launcher))
+                isolated = isolated.replace('/opt/devkit/.desktop-command-link', str(receipt))
+                subprocess.run(['sh', '-eu', '-c', isolated, 'installer', action], check=True)
+            hook(builder.install_command(), 'configure')
+            hook(builder.install_command(), 'configure')
+            self.assertEqual(command.readlink(), launcher)
+            hook(builder.remove_command(), 'remove')
+            self.assertFalse(command.is_symlink())
+            hook(builder.install_command(), 'configure')
+            command.unlink()
+            command.write_text('other application')
+            hook(builder.remove_command(), 'remove')
+            hook(builder.install_command(), 'configure')
+            self.assertEqual(command.read_text(), 'other application')
+
     @unittest.skipUnless(shutil.which('sh'), 'Shell required for isolated postinst fixture')
     def test_configs_postinst_ownership_and_existing_data(self):
         for owner, sudo_uid, expected in [('0', '1000', '1000'), ('1001', '1000', '1001'), ('0', '0', '0'), ('0', 'invalid;command', '0')]:
@@ -144,7 +166,7 @@ class DebPackagingTests(unittest.TestCase):
                 self.assertTrue((destination / 'opt/devkit/locales').is_dir())
                 self.assertEqual((destination / 'opt/devkit/resources/app.asar').read_bytes(), b'asar fixture')
                 self.assertEqual((destination / 'opt/devkit' / binding.relative_to(runtime)).read_bytes(), binding.read_bytes())
-                self.assertEqual((destination / 'usr/bin/devkit').read_text(), 'launcher')
+                self.assertEqual((destination / 'opt/devkit/bin/devkit').read_text(), 'launcher')
                 self.assertTrue((destination / 'usr/share/icons/hicolor/128x128/apps/devkit.png').is_file())
                 self.assertEqual((destination / 'usr/share/doc/devkit/copyright').read_bytes(), b'MIT fixture license')
 

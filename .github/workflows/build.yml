@@ -45,7 +45,7 @@ jobs:
           node scripts/evaluate-task-search.mjs
       - run: npm test
       - run: npm run test:projects
-      - run: node --test server/official-plugins.check.mjs
+      - run: node --test server/official-plugins.check.mjs server/desktop-plugin-cli.check.mjs electron/macos-cli-registration.check.cjs
       - name: Check backend process groups
         run: node --test server/backend.check.mjs
       - run: npm run test:http
@@ -283,6 +283,9 @@ jobs:
       - name: Verify configs preservation in NSIS cleanup
         if: runner.os == 'Windows'
         run: node scripts/check-configs-installer.mjs
+      - name: Check installed Windows command and uninstall
+        if: runner.os == 'Windows'
+        run: ./scripts/check-windows-command.ps1
       - name: Remove packaging work directories
         if: runner.os == 'Windows'
         run: npm run clean:artifacts
@@ -294,6 +297,14 @@ jobs:
             dpkg-deb --info "$package"
             if dpkg-deb -f "$package" Depends | grep -qi webkit; then exit 1; fi
             sudo dpkg --unpack "$package"
+            if ! sudo dpkg --configure devkit; then
+              sudo apt-get update -qq
+              sudo apt-get -y --no-install-recommends --no-remove --fix-broken install
+            fi
+            test "$(readlink /usr/bin/devkit)" = /opt/devkit/bin/devkit
+            devkit plugin list --json | node -e "if(JSON.parse(require('fs').readFileSync(0)).length !== 5) process.exit(1)"
+            sudo dpkg --remove devkit
+            test ! -L /usr/bin/devkit
           done
       - name: Verify macOS disk image
         if: runner.os == 'macOS'
@@ -301,6 +312,14 @@ jobs:
         run: |
           for image in artifacts/${{ matrix.artifact }}/*.dmg; do
             hdiutil verify "$image"
+            mount="$RUNNER_TEMP/DevKitTest"
+            hdiutil attach -nobrowse -mountpoint "$mount" "$image"
+            trap 'hdiutil detach "$mount"' EXIT
+            if [[ "$(uname -m)" == arm64 ]]; then
+              "$mount/DevKit.app/Contents/Resources/bin/devkit" plugin list --json | node -e "if(JSON.parse(require('fs').readFileSync(0)).length !== 5) process.exit(1)"
+            fi
+            hdiutil detach "$mount"
+            trap - EXIT
           done
       - uses: actions/upload-artifact@v4
         with:

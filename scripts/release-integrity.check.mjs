@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, readFile, realpath, symlink, writeFile, rm } from 'node
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createPackage } from '@electron/asar';
-import { buildFingerprint, releaseTargets, sha256, validateIdentity, verifyReleaseSearch, verifyRuntime } from './release-integrity.mjs';
+import { buildFingerprint, desktopSources, releaseTargets, sha256, validateIdentity, verifyReleaseSearch, verifyRuntime } from './release-integrity.mjs';
 import { searchStaticFiles, taskWorkerPath } from '../shared/web-assets.mjs';
 import { cleanArtifacts } from './clean-artifacts.mjs';
 
@@ -66,7 +66,7 @@ test('runtime inspection detects stale lazy chunks, desktop source and app versi
     for (const [name, content] of [['index.html', 'index'], ['assets/worker.js', 'worker']]) {
       await writeFile(path.join(root, 'dist', name), content); await writeFile(path.join(stage, 'dist', name), content);
     }
-    for (const name of ['main.cjs', 'preload.cjs', 'desktop-message-preload.cjs', 'remote-navigation-preload.cjs', 'policy.cjs', 'desktop-preferences.cjs', 'direct-save.cjs', 'security.json']) {
+    for (const name of desktopSources) {
       await writeFile(path.join(root, 'electron', name), name); await writeFile(path.join(stage, name), name);
     }
     await mkdir(path.join(root, 'build', 'icons'), { recursive: true });

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { extractFile, listPackage } from '@electron/asar';
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+export const desktopSources = ['main.cjs', 'preload.cjs', 'desktop-message-preload.cjs', 'remote-navigation-preload.cjs', 'policy.cjs', 'desktop-preferences.cjs', 'direct-save.cjs', 'macos-cli-registration.cjs', 'security.json'];
 export async function verifyReleaseSearch(root, dist) {
   const { browserAssets } = await import('../server/browser-http.mjs');
   const { searchStaticFiles, taskWorkerPath } = await import('../shared/web-assets.mjs');
@@ -57,7 +58,7 @@ export async function buildFingerprint(root, archive) {
   for (const folder of ['server', 'shared']) {
     try { await walk(path.join(root, folder), '', folder); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
-  for (const name of ['main.cjs', 'preload.cjs', 'desktop-message-preload.cjs', 'remote-navigation-preload.cjs', 'policy.cjs', 'desktop-preferences.cjs', 'direct-save.cjs', 'security.json']) files.push({ source: path.join(root, 'electron', name), archive: name });
+  for (const name of desktopSources) files.push({ source: path.join(root, 'electron', name), archive: name });
   files.push({ source: path.join(root, 'build', 'icons', '128x128.png'), archive: 'tray-icon.png' });
   const hashes = [];
   for (const file of files.filter(file => file.archive !== 'server/todo-lists.mjs').sort((a, b) => a.archive.localeCompare(b.archive, 'en'))) {

@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 export type PluginStatus = 'available' | 'enabled' | 'disabled' | 'incompatible';
 export type OfficialPlugin = { id: string; name: string; description: string; version: string; size: number; filename: string; status: PluginStatus };
+export type DesktopCommandStatus = { installed: boolean; message: string; path?: string };
 type Action = 'install' | 'import' | 'enable' | 'disable' | 'uninstall';
 declare global {
   interface Window {
@@ -9,6 +10,7 @@ declare global {
       request(action: 'list'): Promise<OfficialPlugin[]>;
       request(action: Action, id?: string): Promise<string | null>;
       onChange(listener: () => void): () => void;
+      commandStatus?(retry?: boolean): Promise<DesktopCommandStatus>;
     };
   }
 }

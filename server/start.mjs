@@ -31,15 +31,14 @@ const directory = path.resolve(process.env.DEVKIT_PROJECT_DATA || path.join(root
 const { configureOfficialPlugins } = await import('./official-plugins.mjs');
 const plugins = configureOfficialPlugins(process.env.DEVKIT_PLUGIN_DIR || directory + '.plugins');
 if (process.argv[2] === '--plugins') {
-  const [, , , action = 'list', value] = process.argv;
   try {
-    if (action === 'list') console.table(plugins.list().map(({ id, name, version, status, filename }) => ({ id, name, version, status, filename })));
-    else {
-      const id = action === 'import' ? await plugins.importFile(path.resolve(value))
-        : action === 'install' ? await plugins.install(value) : await plugins.change(value, action);
-      console.log(id, plugins.list().find(item => item.id === id)?.status, plugins.directory);
-    }
-  } catch (error) { console.error(error.message); process.exitCode = 1; }
+    const { runPluginCommand } = await import('./plugin-commands.mjs');
+    const output = await runPluginCommand(plugins, process.argv.slice(3), 'node server/start.mjs --plugins');
+    await new Promise(resolve => process.stdout.write(output + '\n', resolve));
+  } catch (error) {
+    process.exitCode = 1;
+    await new Promise(resolve => process.stderr.write(error.message + '\n', resolve));
+  }
   process.exit(process.exitCode || 0);
 }
 if (process.argv[2] === '--restore-configs') {
