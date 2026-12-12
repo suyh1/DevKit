@@ -113,9 +113,7 @@ test('local gateway steps use one elevation and preserve items that were already
   assert.doesNotMatch(calls[1].script, /undo route 198\.51\.100/);
 });
 
-test('tunnel plan opens A firewall before starting B tunnel on Linux and Windows, and validates port upfront', async t => {
-  const f = await fixture(t);
-  assert.throws(() => f.manager.start({ ...input, port: 0 }), /UDP 端口/);
+async function tunnelPlan() {
   const fakeLinuxHost = (ip, net) => ({
     platform: 'linux',
     async run(cmd) {
@@ -124,14 +122,56 @@ test('tunnel plan opens A firewall before starting B tunnel on Linux and Windows
       return JSON.stringify([{ dev: 'eth0', gateway: '198.51.100.1', prefsrc: ip }]);
     },
   });
-  const planned = await planGateway(
+  return planGateway(
     { a: '192.0.2.1', mode: 'auto', networks: ['192.0.2.0/24'], port: 51821 },
     { A: fakeLinuxHost('192.0.2.1', '192.0.2.0/24'), B: fakeLinuxHost('198.51.100.2', '198.51.100.0/24') },
     () => {},
   );
+}
+
+test('tunnel plan opens A firewall before starting B tunnel on Linux and Windows, and validates port upfront', async t => {
+  const f = await fixture(t);
+  assert.throws(() => f.manager.start({ ...input, port: 0 }), /UDP 端口/);
+  const planned = await tunnelPlan();
   assert.equal(planned.mode, 'tunnel');
   const names = planned.steps.map(s => s.role + ':' + s.kind);
   assert.ok(names.includes('A:firewall'));
   assert.ok(names.indexOf('A:firewall') < names.indexOf('B:tunnel'));
   assert.ok(names.indexOf('A:tunnel') < names.indexOf('B:tunnel'));
+});
+
+test('local client waits for remote gateway before its single batch and unwinds a failed handshake', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'gateway-handshake-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const active = new Set(), batches = [];
+  const manager = await createGatewayDeployment(join(folder, 'record.json'), { hostRequest: async () => [profile] }, {
+    interfaces: () => ({ lan: [{ address: '198.51.100.2' }] }),
+    plan: tunnelPlan,
+    command: (_platform, op, action) => op.role === 'A' ? { op, action } : action + ' ' + op.kind,
+    connect: async (_lan, id) => ({
+      platform: 'linux', batchLocal: !id, close() {},
+      async run(script) {
+        if (!id) {
+          batches.push({ script, gateway: [...active].map(op => op.kind) });
+          if (script.includes('state handshake')) throw Error('simulated handshake timeout');
+          return '';
+        }
+        const { op, action } = script;
+        if (action === 'add') active.add(op);
+        if (action === 'undo') active.delete(op);
+        return active.has(op) ? 'present' : 'missing';
+      },
+    }),
+  });
+  manager.start(input);
+  const result = await manager.settled();
+  assert.equal(result.phase, 'restored');
+  assert.match(result.message, /simulated handshake timeout/);
+  assert.equal(batches.length, 2);
+  assert.match(batches[0].script, /add files.*add tunnel.*state handshake/s);
+  assert.match(batches[1].script, /undo tunnel.*undo files/s);
+  for (const { gateway } of batches) {
+    assert.ok(gateway.includes('tunnel') && gateway.includes('nat'), 'A is ready throughout client deployment and cleanup');
+  }
+  assert.equal(active.size, 0);
 });

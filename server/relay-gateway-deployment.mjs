@@ -49,11 +49,12 @@ export async function planGateway(input, hosts, check) {
   const tag = randomUUID().replaceAll('-','').slice(0,12);
   const step = (role,kind,extra) => ({ role, kind, tag, ...extra });
   return { mode:'tunnel', configs:{ A:files['A/devkit-a.conf'], B:files['B/devkit-b.conf'] }, steps:[
-    step('A','files'), step('B','files'),
+    step('A','files'),
     ...(hosts.A.platform !== 'darwin' ? [step('A','firewall',{ port:input.port ?? 51820 })] : []),
     step('A','tunnel'),
     ...forward, { role:'A', kind:'forward', ip:hub, transient:true }, step('A','nat',{ network }),
-    step('B','tunnel'),
+    // The first local step runs that device's entire batch, including the handshake.
+    step('B','files'), step('B','tunnel'),
     step('B','handshake',{ ip:hub }),
   ] };
 }
