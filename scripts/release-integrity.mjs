@@ -2,6 +2,7 @@ import { readFile, readdir, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { extractFile, listPackage } from '@electron/asar';
+import { validatePluginCatalog } from './plugin-versions.mjs';
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 export const desktopSources = ['main.cjs', 'preload.cjs', 'desktop-message-preload.cjs', 'remote-navigation-preload.cjs', 'policy.cjs', 'desktop-preferences.cjs', 'direct-save.cjs', 'macos-cli-registration.cjs', 'security.json'];
@@ -54,6 +55,7 @@ export async function buildFingerprint(root, archive) {
   // The host pins official packages at its top level, outside the web asset allowlist.
   const catalog = files.find(item => item.archive === 'dist/.vite/official-plugins.json');
   if (!catalog) throw new Error('Missing official plugin catalog');
+  validatePluginCatalog(JSON.parse(await readFile(catalog.source, 'utf8')));
   catalog.archive = 'official-plugins.json';
   for (const folder of ['server', 'shared']) {
     try { await walk(path.join(root, folder), '', folder); } catch (error) { if (error.code !== 'ENOENT') throw error; }

@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pluginOutput, verifyPluginFiles } from './official-plugins.mjs';
+import { pendingPluginUploads } from './plugin-versions.mjs';
 
 if (process.env.GITHUB_ACTIONS !== 'true' || process.env.GITHUB_EVENT_NAME !== 'push' ||
     process.env.GITHUB_REF !== 'refs/heads/main') throw new Error('Publish the official plugin channel from a verified main workflow');
@@ -22,12 +23,7 @@ try {
 }
 if (!release.prerelease || release.draft) throw new Error('Unexpected official plugin release state');
 const assets = JSON.parse(gh('api', '--paginate', '--slurp', `repos/${repo}/releases/${release.id}/assets?per_page=100`)).flat();
-const missing = [];
-for (const item of plugins) {
-  const existing = assets.find(asset => asset.name === item.filename);
-  if (!existing) missing.push(path.join(pluginOutput, item.filename));
-  else if (existing.size !== item.size || existing.digest !== 'sha256:' + item.sha256) throw new Error('Conflicting published plugin: ' + item.filename);
-}
+const missing = pendingPluginUploads(plugins, assets).map(item => path.join(pluginOutput, item.filename));
 if (missing.length) gh('release', 'upload', tag, ...missing);
 gh('release', 'upload', tag, '--clobber', catalog);
 console.log(`Published ${missing.length} new packages; ${plugins.length} catalog entries available.`);

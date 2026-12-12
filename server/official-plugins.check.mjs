@@ -13,13 +13,13 @@ test('official packages install online and offline, survive retries and protect 
   const folder = await mkdtemp(path.join(tmpdir(), 'devkit-plugin-test-'));
   t.after(() => rm(folder, { recursive: true, force: true }));
   const archive = new JSZip();
-  archive.file('plugin.json', JSON.stringify({ id: 'mermaid', version: '1' }));
+  archive.file('plugin.json', JSON.stringify({ id: 'mermaid', version: '1.0.0' }));
   archive.file('mermaid.min.js', '/* fixture */');
   const packed = await archive.generateAsync({ type: 'nodebuffer' });
-  const sha256 = createHash('sha256').update(packed).digest('hex'), filename = 'mermaid-' + sha256 + '.devkit-plugin';
+  const sha256 = createHash('sha256').update(packed).digest('hex'), filename = 'mermaid-1.0.0.devkit-plugin';
   const url = 'https://github.com/suyh1/DevKit/releases/download/official-plugins/' + filename;
   const catalogFile = path.join(folder, 'official-plugins.json'), offline = path.join(folder, filename);
-  await writeFile(catalogFile, JSON.stringify({ plugins: [{ name: 'Mermaid', id: 'mermaid', version: '1', size: packed.length, sha256, filename, url }] }));
+  await writeFile(catalogFile, JSON.stringify({ plugins: [{ name: 'Mermaid', id: 'mermaid', version: '1.0.0', size: packed.length, sha256, filename, url }] }));
   await writeFile(offline, packed);
   const directory = path.join(folder, 'plugins');
   let corrupt = true;

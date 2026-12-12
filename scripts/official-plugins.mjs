@@ -9,13 +9,13 @@ import pako from 'pako';
 import { sshNodeCache, sshNodeRuntimes, sshNodeVersion } from '../server/ssh-node-runtimes.mjs';
 import { stageSshNode } from './stage-ssh-node.mjs';
 import { updateReadme } from './update-readme.mjs';
+import { pluginFilename, pluginVersions, pluginReleaseUrl, validatePluginCatalog } from './plugin-versions.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const version = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')).version;
 export const pluginOutput = path.join(root, 'artifacts', `release-${version}`);
 export const builtPluginCatalog = path.join(root, 'dist', '.vite', 'official-plugins.json');
 const pinsFile = path.join(root, 'scripts', 'ssh-plugin-pins.json');
-const releaseUrl = 'https://github.com/suyh1/DevKit/releases/download/official-plugins/';
 const platforms = { 'win32-x64': 'Windows x64', 'linux-x64': 'Linux x64', 'linux-arm64': 'Linux ARM64' };
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const json = value => JSON.stringify(value, null, 2) + '\n';
@@ -32,7 +32,8 @@ async function publishFile(destination, bytes) {
 }
 
 // ZIP entry dates, order, metadata and JS deflate implementation are identical on every build host.
-async function pack(id, pluginVersion, files) {
+async function pack(id, files) {
+  const pluginVersion = pluginVersions[id];
   const archive = new JSZip();
   const payload = { ...files, 'plugin.json': json({ id, version: pluginVersion }) };
   for (const name of Object.keys(payload).sort()) {
@@ -40,7 +41,7 @@ async function pack(id, pluginVersion, files) {
       compression: name.endsWith('.gz') ? 'STORE' : 'DEFLATE' });
   }
   const bytes = await archive.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 6 } });
-  const sha256 = digest(bytes), filename = `${id}-${sha256}.devkit-plugin`;
+  const sha256 = digest(bytes), filename = pluginFilename(id);
   await publishFile(path.join(pluginOutput, filename), bytes);
   return { version: pluginVersion, size: bytes.length, sha256, filename };
 }
@@ -53,7 +54,7 @@ async function buildSshPlugins() {
     const license = await readFile(path.join(sshNodeCache, target + '.LICENSE'));
     // Native zlib output varies with the OS and Node version. The lockfile pins pako.
     const runtime = pako.gzip(binary, { level: 6 });
-    pins[target] = await pack('ssh-node-' + target, sshNodeVersion, { 'runtime.gz': runtime, LICENSE: license });
+    pins[target] = { nodeVersion: sshNodeVersion, ...await pack('ssh-node-' + target, { 'runtime.gz': runtime, LICENSE: license }) };
   }
   return pins;
 }
@@ -70,7 +71,7 @@ async function tree(directory, relative = '', output = {}) {
   return output;
 }
 
-const describe = (id, name, description, metadata) => ({ id, name, description, ...metadata, url: releaseUrl + metadata.filename });
+const describe = (id, name, description, metadata) => ({ id, name, description, ...metadata, url: pluginReleaseUrl + metadata.filename });
 
 export async function buildOfficialPlugins({ includeRuntimes = false } = {}) {
   await updateReadme();
@@ -78,22 +79,24 @@ export async function buildOfficialPlugins({ includeRuntimes = false } = {}) {
   if (includeRuntimes && json(await buildSshPlugins()) !== json(pins)) throw new Error('SSH plugin archives differ from their pinned hashes');
   const plugins = [];
   for (const [target, label] of Object.entries(platforms)) {
-    if (pins[target]?.version !== sshNodeVersion) throw new Error('Refresh SSH plugin pins for ' + target);
-    plugins.push(describe('ssh-node-' + target, `远程托管运行时（${label}）`, `为 ${label} SSH 目标提供便携 Node.js，用于托管远程服务。`, pins[target]));
+    if (pins[target]?.nodeVersion !== sshNodeVersion || pins[target].version !== pluginVersions['ssh-node-' + target])
+      throw new Error('Refresh SSH plugin pins for ' + target);
+    plugins.push(describe('ssh-node-' + target, `远程托管运行时（${label}）`, `为 ${label} SSH 目标提供便携 Node.js ${sshNodeVersion}，用于托管远程服务。`, pins[target]));
   }
   const mermaid = path.join(root, 'node_modules', 'mermaid');
   const mermaidVersion = JSON.parse(await readFile(path.join(mermaid, 'package.json'), 'utf8')).version;
-  plugins.push(describe('mermaid', 'Mermaid 绘图', '在工作台本地把 Mermaid 源码渲染为图形。', await pack('mermaid', mermaidVersion, {
+  plugins.push(describe('mermaid', 'Mermaid 绘图', `使用 Mermaid ${mermaidVersion} 在工作台本地把源码渲染为图形。`, await pack('mermaid', {
     'mermaid.min.js': await readFile(path.join(mermaid, 'dist', 'mermaid.min.js')), LICENSE: await readFile(path.join(mermaid, 'LICENSE')),
   })));
   const scratch = await mkdtemp(path.join(tmpdir(), 'devkit-todo-plugin-'));
   try {
     const { buildTodoPlugin } = await import('../plugins/project-todos/build.mjs');
     await buildTodoPlugin(scratch);
-    plugins.push(describe('project-todos', '待办清单', '在桌面编辑待办，按权限共享给浏览器访客。', await pack('project-todos', version, await tree(scratch))));
+    plugins.push(describe('project-todos', '待办清单', '在桌面编辑待办，按权限共享给浏览器访客。', await pack('project-todos', await tree(scratch))));
   } finally {
     await rm(scratch, { recursive: true, force: true, maxRetries: 2 });
   }
+  validatePluginCatalog({ plugins });
   const catalog = json({ plugins });
   await publishFile(builtPluginCatalog, catalog);
   await publishFile(path.join(pluginOutput, 'official-plugins.json'), catalog);
@@ -105,25 +108,26 @@ export async function buildOfficialPlugins({ includeRuntimes = false } = {}) {
 }
 
 export async function ensurePluginCatalog() {
-  try { await readFile(builtPluginCatalog); }
+  try { validatePluginCatalog(JSON.parse(await readFile(builtPluginCatalog, 'utf8'))); }
   catch (error) {
-    if (error.code !== 'ENOENT') throw error;
+    if (error.code && error.code !== 'ENOENT') throw error;
     await buildOfficialPlugins();
   }
 }
 
 export async function verifyPluginFiles(catalogFile, directory) {
   const catalog = JSON.parse(await readFile(catalogFile, 'utf8'));
-  const ids = [...Object.keys(platforms).map(target => 'ssh-node-' + target), 'mermaid', 'project-todos'];
-  if (catalog.plugins.length !== ids.length || new Set(catalog.plugins.map(plugin => plugin.id)).size !== ids.length) throw new Error('Incomplete official plugin catalog');
+  validatePluginCatalog(catalog);
   for (const item of catalog.plugins) {
-    if (!ids.includes(item.id) || !/^[a-f0-9]{64}$/.test(item.sha256) || item.filename !== `${item.id}-${item.sha256}.devkit-plugin` || item.url !== releaseUrl + item.filename) throw new Error('Invalid official plugin: ' + item.id);
     const bytes = await readFile(path.join(directory, item.filename));
     if (bytes.length !== item.size || digest(bytes) !== item.sha256) throw new Error('Plugin checksum mismatch: ' + item.filename);
+    const manifest = JSON.parse(await (await JSZip.loadAsync(bytes)).file('plugin.json').async('string'));
+    if (manifest.id !== item.id || manifest.version !== item.version) throw new Error('Plugin manifest mismatch: ' + item.filename);
   }
 }
 
 async function ensurePluginFiles() {
+  await ensurePluginCatalog();
   try { await verifyPluginFiles(builtPluginCatalog, pluginOutput); }
   catch (error) {
     if (error.code !== 'ENOENT') throw error;

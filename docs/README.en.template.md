@@ -70,11 +70,13 @@ Windows and Debian installers register the command during installation. On macOS
 | --- | --- |
 | List IDs, versions and status | `devkit plugin list` or `devkit plugin list --json` for scripts |
 | Install online and enable | `devkit plugin install mermaid` |
-| Import and enable an offline package | `devkit plugin import "./mermaid-<SHA256>.devkit-plugin"` with the actual downloaded filename |
+| Import and enable an offline package | `devkit plugin import "./mermaid-1.0.0.devkit-plugin"` with the actual downloaded filename |
 | Disable or enable an installed plugin | `devkit plugin disable mermaid`, `devkit plugin enable mermaid` |
 | Remove a plugin and keep its work data | `devkit plugin uninstall mermaid` |
 
-The desktop app includes the command runtime. To obtain offline packages, download the files for the installed version from the [official plugin release](https://github.com/suyh1/DevKit/releases/tag/official-plugins), or build them from source with `npm run bundle:plugins` and open `artifacts/release-{{VERSION}}/`. When the desktop serves visitors, install plugins on that desktop and grant visitor access separately. The standalone server ZIP uses `node server/start.mjs --plugins list` and the same actions. Run it from the server directory with the service account and data path, including while the server is running.
+Each plugin starts at `1.0.0` and has its own version. Updates appear alongside previous versions in the same [official plugin prerelease](https://github.com/suyh1/DevKit/releases/tag/official-plugins). For offline installation, match the filename shown in the plugin manager or by `devkit plugin list --json`. Only platform-specific packages include a target, such as `ssh-node-linux-arm64-1.0.0.devkit-plugin` for Linux ARM64 hosts. DevKit checks the SHA-256 digest on import.
+
+The desktop app includes the command runtime. To build offline packages from source, run `npm run bundle:plugins` and open `artifacts/release-{{VERSION}}/`. When the desktop serves visitors, install plugins on that desktop and grant visitor access separately. The standalone server ZIP uses `node server/start.mjs --plugins list` and the same actions. Run it from the server directory with the service account and data path, including while the server is running.
 
 ## Develop from source
 

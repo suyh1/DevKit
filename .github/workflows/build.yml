@@ -87,7 +87,7 @@ jobs:
         with:
           path: ~/.cache/devkit/ssh-node
           key: official-ssh-node-${{ hashFiles('scripts/ssh-plugin-pins.json') }}
-      - name: Build official packages and pin their catalog
+      - name: Build versioned plugin packages and verify manifests and checksums
         id: plugins
         if: steps.plan.outputs.run == ''
         shell: bash
@@ -403,7 +403,7 @@ jobs:
         with:
           name: official-plugins
           path: ${{ needs.frontend.outputs.plugin-directory }}
-      - name: Publish immutable official packages
+      - name: Append new versions to the official-plugins prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/publish-official-plugins.mjs

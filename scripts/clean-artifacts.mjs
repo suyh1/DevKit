@@ -14,7 +14,7 @@ const workDirectories = new Set(['desktop-runtime', 'desktop-staging', 'electron
 const targetMetadata = new Set(['docs', 'README.md', 'README.zh-CN.md', 'app-icon.svg', 'LICENSE', 'runtime-report.json', 'SHA256SUMS']);
 const builderFiles = new Set(['builder-debug.yml', 'builder-effective-config.yaml', 'latest.yml', 'latest-mac.yml']);
 const releaseMetadata = new Set([...targetMetadata, 'ALL-SHA256SUMS', 'PROJECT-SERVER-SHA256SUMS', 'release.json', 'project-server.json', 'project-server-verification.json', 'official-plugins.json']);
-const officialPluginPattern = /^(ssh-node-(?:win32-x64|linux-x64|linux-arm64)|mermaid|project-todos)-([a-f0-9]{64})\.devkit-plugin$/;
+const officialPluginPattern = /^(ssh-node-(?:win32-x64|linux-x64|linux-arm64)|mermaid|project-todos)-(?:([a-f0-9]{64})|([1-9]\d*\.\d+\.\d+))\.devkit-plugin$/;
 
 function compareNumeric(left, right) {
   const a = BigInt(left), b = BigInt(right);
@@ -79,11 +79,13 @@ async function supersededPlugins(folder, files) {
   const superseded = [];
   for (const name of names) {
     const match = officialPluginPattern.exec(name);
-    if (!match) continue;
+    // Only legacy filenames carry a verifiable digest for the old file.
+    if (!match?.[2]) continue;
     const [, id, previousHash] = match;
     const current = catalog.plugins.find(item => item?.id === id);
-    if (!current || current.sha256 === previousHash || !/^[a-f0-9]{64}$/.test(current.sha256) ||
-        current.filename !== `${id}-${current.sha256}.devkit-plugin` || !names.has(current.filename)) continue;
+    const next = officialPluginPattern.exec(current?.filename);
+    if (next?.[1] !== id || !/^[a-f0-9]{64}$/.test(current.sha256) || !names.has(current.filename) ||
+        (next[2] ? next[2] !== current.sha256 : next[3] !== current.version) || current.filename === name) continue;
     if (await digest(path.join(folder, current.filename)) === current.sha256 && await digest(path.join(folder, name)) === previousHash) superseded.push(path.join(folder, name));
   }
   return superseded;

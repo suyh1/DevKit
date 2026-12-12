@@ -276,11 +276,13 @@ Windows 安装程序会注册命令，Linux 在安装 deb 时注册。macOS 请�
 | --- | --- |
 | 查看插件 ID、版本和状态 | `devkit plugin list`，脚本可用 `devkit plugin list --json` |
 | 在线安装并启用 | `devkit plugin install mermaid` |
-| 导入离线包并启用 | `devkit plugin import "./mermaid-<SHA256>.devkit-plugin"`，请替换为实际下载的文件名 |
+| 导入离线包并启用 | `devkit plugin import "./mermaid-1.0.0.devkit-plugin"`，请替换为实际下载的文件名 |
 | 停用或重新启用 | `devkit plugin disable mermaid`、`devkit plugin enable mermaid` |
 | 移除插件并保留工作数据 | `devkit plugin uninstall mermaid` |
 
-离线文件可从[官方插件发布页](https://github.com/suyh1/DevKit/releases/tag/official-plugins)下载。安装包自带命令运行环境。桌面托管共享网页时，在提供服务的桌面上安装插件，并通过共享设置单独授予访客访问权限。独立服务 ZIP 使用 `node server/start.mjs --plugins list` 等对应命令，须在服务包目录使用服务账户及其数据路径执行，可在服务运行期间操作。详见[共享主机插件管理](docs/workspace-sharing.md#官方插件管理)。
+每个插件从 `1.0.0` 独立计版。更新会追加到同一个[官方插件预发布页](https://github.com/suyh1/DevKit/releases/tag/official-plugins)，旧版本保留。离线下载请以“安装命令与离线包”或 `devkit plugin list --json` 中的文件名为准。仅平台专用包带目标平台，例如 `ssh-node-linux-arm64-1.0.0.devkit-plugin` 适用于 Linux ARM64 目标机。导入时 DevKit 会校验 SHA-256。
+
+安装包自带命令运行环境。桌面托管共享网页时，在提供服务的桌面上安装插件，并通过共享设置单独授予访客访问权限。独立服务 ZIP 使用 `node server/start.mjs --plugins list` 等对应命令，须在服务包目录使用服务账户及其数据路径执行，可在服务运行期间操作。详见[共享主机插件管理](docs/workspace-sharing.md#官方插件管理)。
 
 ## 代码项目打包
 

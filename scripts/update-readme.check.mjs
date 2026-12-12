@@ -138,7 +138,7 @@ test('desktop documentation ships the DevKit license alongside the Electron lice
 }));
 
 async function copyPackagingScripts(directory) {
-  for (const name of ['clean-artifacts.mjs', 'desktop-files.mjs', 'release-integrity.mjs', 'update-readme.mjs', 'package-desktop.mjs', 'package-all.mjs', 'package-project-server.mjs', 'package-project-server.py', 'server-runtime.json']) {
+  for (const name of ['clean-artifacts.mjs', 'desktop-files.mjs', 'release-integrity.mjs', 'plugin-versions.mjs', 'update-readme.mjs', 'package-desktop.mjs', 'package-all.mjs', 'package-project-server.mjs', 'package-project-server.py', 'server-runtime.json']) {
     await cp(path.join(root, 'scripts', name), path.join(directory, 'scripts', name));
   }
 }

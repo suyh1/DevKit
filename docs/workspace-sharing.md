@@ -72,7 +72,9 @@ macOS 首次从安装位置启动后，在“官方插件 → 从命令行管理
 
 例如，在桌面主机运行 `devkit plugin install project-todos`，或在独立服务主机运行 `node server/start.mjs --plugins install project-todos`。命令成功后，在 **局域网共享** 开放待办清单，并根据需要授予编辑权限。访客在已打开的共享页面中即可访问获准的清单。
 
-无外网的主机可以先运行 `devkit plugin list --json` 或 `node server/start.mjs --plugins list --json`，按清单中的 `filename` 从[官方插件发布页](https://github.com/suyh1/DevKit/releases/tag/official-plugins)下载对应文件，带到主机后执行 `import`。例如在下载目录运行 `devkit plugin import "./mermaid-<SHA256>.devkit-plugin"`，将引号内的文件名替换为实际名称。
+无外网的主机可以先运行 `devkit plugin list --json` 或 `node server/start.mjs --plugins list --json`，按清单中的 `filename` 从[官方插件发布页](https://github.com/suyh1/DevKit/releases/tag/official-plugins)下载对应文件，带到主机后执行 `import`。例如在下载目录运行 `devkit plugin import "./mermaid-1.0.0.devkit-plugin"`，将引号内的文件名替换为实际名称。
+
+插件版本从 `1.0.0` 开始，与 DevKit、Node.js 和 Mermaid 库的版本分开管理。通用包按“名称-插件版本号”命名，远程托管包按“名称-目标平台-插件版本号”命名，例如 `ssh-node-win32-x64-1.0.0.devkit-plugin`。同一个 `official-plugins` 预发布页保留历次版本。在线安装和离线导入都按当前 DevKit 自带的清单校验 SHA-256。更新 DevKit 后，若插件标为“需更新”，可点击“更新插件”或再次执行 `devkit plugin install <ID>`。
 
 停用用 `disable`，恢复用 `enable`，移除插件文件用 `uninstall`，参数都是 `list` 列出的插件 ID。已保存的待办清单会保留。在当前桌面窗口或共享标签页编辑清单时，如果管理员从另一个终端停用或卸载插件，保持该页打开即可在重新启用或安装后接着编辑。停用期间也可从该页导出未保存的正文。
 

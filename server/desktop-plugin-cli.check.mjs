@@ -23,14 +23,14 @@ test('a separate desktop CLI and live workbench share the user profile and verif
   const appData = process.platform === 'darwin' ? path.join(root, 'Library', 'Application Support') : root;
   const directory = path.join(appData, 'DevKit', 'official-plugins');
   const zip = new JSZip();
-  zip.file('plugin.json', JSON.stringify({ id: 'mermaid', version: '1' }));
+  zip.file('plugin.json', JSON.stringify({ id: 'mermaid', version: '1.0.0' }));
   zip.file('mermaid.min.js', '/* verified module */');
   const bytes = await zip.generateAsync({ type: 'nodebuffer' });
   const sha256 = createHash('sha256').update(bytes).digest('hex');
-  const filename = 'mermaid-' + sha256 + '.devkit-plugin';
+  const filename = 'mermaid-1.0.0.devkit-plugin';
   const url = 'https://github.com/suyh1/DevKit/releases/download/official-plugins/' + filename;
   const catalogFile = path.join(root, 'official-plugins.json');
-  await writeFile(catalogFile, JSON.stringify({ plugins: [{ id: 'mermaid', name: '绘图', version: '1', filename, sha256, size: bytes.length, url }] }));
+  await writeFile(catalogFile, JSON.stringify({ plugins: [{ id: 'mermaid', name: '绘图', version: '1.0.0', filename, sha256, size: bytes.length, url }] }));
   const offline = '本地 插件.devkit-plugin';
   await writeFile(path.join(root, offline), bytes);
   const run = (...args) => execute(process.execPath, [path.join(bin, 'desktop-plugin-cli.mjs'), 'plugin', ...args], { env, cwd: root, windowsHide: true });
