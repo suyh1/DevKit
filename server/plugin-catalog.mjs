@@ -15,13 +15,25 @@ export function compareVersion(a, b) {
   return left[0] - right[0] || left[1] - right[1] || left[2] - right[2];
 }
 
+// New signed IDs can use an existing host contract. Legacy adapters stay bound to their original IDs.
+export function supportedPlugin(item) {
+  if (['mermaid', 'project-todos', 'ssh-node-win32-x64', 'ssh-node-linux-x64', 'ssh-node-linux-arm64'].includes(item.id))
+    return item.apiVersion === 1;
+  return item.apiVersion === 2 && !!item.category && item.kind === 'enhancement' && item.capability === 'task-search-v1'
+    && item.platforms?.length === 1 && item.platforms[0] === 'all';
+}
+
 export function validateCatalog({ schema, plugins, signature }, publicKey = catalogKey) {
   if (schema !== 1 || !Array.isArray(plugins) || !plugins.length || typeof signature !== 'string' ||
       !verify(null, Buffer.from(JSON.stringify({ schema, plugins })), publicKey, Buffer.from(signature, 'base64')))
     throw new Error('官方插件清单签名无效。');
   const ids = new Set();
   for (const item of plugins) {
-    if (!/^[a-z][a-z0-9-]{0,63}$/.test(item.id) || ids.has(item.id) || !semver.test(item.version) ||
+    if (!/^[a-z][a-z0-9-]{0,63}$/.test(item.id) || ids.has(item.id) ||
+        /^(catalog|con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(item.id) ||
+        (item.category !== undefined && (!/^[a-z][a-z-]{0,39}$/.test(item.category) ||
+          !['kind','icon','categoryName','categoryEn','nameEn','capability'].every(key => typeof item[key] === 'string' && item[key].length > 0) ||
+          !Array.isArray(item.platforms) || !item.platforms.every(p => ['all','linux-arm64','linux-x64','win32-x64','darwin-arm64'].includes(p)))) || !semver.test(item.version) ||
         !Number.isInteger(item.apiVersion) || !hash.test(item.sha256) ||
         item.filename !== item.id + '-' + item.version + '.devkit-plugin' || item.url !== pluginBase + item.filename ||
         !Number.isSafeInteger(item.size) || item.size <= 0 || item.size > archiveLimit ||

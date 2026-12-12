@@ -1,10 +1,13 @@
 // Run with node scripts/evaluate-task-search.mjs (--verbose for every result).
-import { readFile } from 'node:fs/promises';
+import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { env, pipeline } from '@huggingface/transformers';
+import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { testPackage } from './test-plugins.mjs';
 import { createServer } from 'vite';
 
 // [query, first target, mode/delimiter/port when relevant]. null means abstain.
+const optionalQueries = new Set(['想让手机收到电脑里的这份文件', '把这个项目的全部代码打成一个包']);
 const cases = [
   ['报错码 98，查下 ８４４３ 端口让谁占了', 'net-diag', 'ports:8443'],
   ['4501 和 4502 端口都被谁占着', 'net-diag', 'ports'],
@@ -71,27 +74,33 @@ const cases = [
 ];
 
 const root = resolve(import.meta.dirname, '..');
-const assets = join(root, 'public/task-search');
+const core = process.argv.includes('--core');
 const server = await createServer({ root, configFile: false, appType: 'custom',
   server: { middlewareMode: true, watch: null, ws: false }, optimizeDeps: { noDiscovery: true } });
-let encode;
+
 try {
-  const [{ taskActions, findTaskAction, isTaskQuery, normalizeActionQuery }, { requestedText }, { inspectContent },
-    { decodeActionVectors, scoreActionVectors }] = await Promise.all([
+  const [{ taskActions, findTaskAction, isTaskQuery, normalizeActionQuery }, { requestedText }, { inspectContent }] = await Promise.all([
     server.ssrLoadModule('/src/task-discovery.ts'), server.ssrLoadModule('/src/task-language.ts'),
-    server.ssrLoadModule('/src/detection.ts'), server.ssrLoadModule('/src/task-semantic-scoring.ts'),
+    server.ssrLoadModule('/src/detection.ts'),
   ]);
   const phrases = taskActions.map(action => [action.title, ...action.examples]);
   const indexed = new Set(phrases.flat().map(normalizeActionQuery));
-  const vectors = decodeActionVectors(phrases, JSON.parse(await readFile(join(assets, 'action-vectors.json'), 'utf8')));
-  env.allowRemoteModels = false;
-  env.useFSCache = false;
-  env.localModelPath = assets;
-  const started = performance.now();
-  encode = await pipeline('feature-extraction', 'bge-small-zh-v1.5', { dtype: 'q8', local_files_only: true });
-  const initMs = Math.round(performance.now() - started);
+  const queries = cases.filter(([query]) => inspectContent(query).plainText && isTaskQuery(query))
+    .map(([query]) => requestedText(normalizeActionQuery(query)));
+  let batch = [];
+  if (!core) {
+    await testPackage('task-search');
+    const folder = await mkdtemp(join(tmpdir(), 'devkit-evaluation-'));
+    try {
+      const file = join(folder, 'scores.json');
+      await writeFile(file, JSON.stringify({ queries, phrases }));
+      execFileSync(process.execPath, [join(root, 'scripts/check-task-worker.cjs'), file], { stdio:'inherit', windowsHide:true });
+      batch = JSON.parse(await readFile(file, 'utf8'));
+      if (batch.length !== queries.length || batch.some(row => row.length !== phrases.length)) throw new Error('Incomplete plugin results');
+    } finally { await rm(folder, { recursive: true, force: true }); }
+  }
   const outcomes = { correct: 0, missed: 0, wrongTarget: 0, abstained: 0, falsePositive: 0 };
-  const inferenceMs = [];
+  let modelCalls = 0, optional = 0;
   let semanticHits = 0;
   for (const [query, target, parameter] of cases) {
     if (indexed.has(normalizeActionQuery(query))) throw new Error('Evaluation query also appears in the index: ' + query);
@@ -99,17 +108,16 @@ try {
     let first = suggestions[0];
     let nearest;
     const infer = plainText && isTaskQuery(query);
-    if (infer) {
-      const at = performance.now();
-      const embedding = await encode(requestedText(normalizeActionQuery(query)), { pooling: 'cls', normalize: true });
-      const scores = scoreActionVectors(embedding.data, vectors);
-      embedding.dispose();
+    if (infer && core) {
+      first = findTaskAction(query);
+      if (!first && optionalQueries.has(query)) { optional++; continue; }
+    } else if (infer) {
+      const scores = batch[modelCalls++];
       if (process.argv.includes('--verbose')) {
         nearest = taskActions.map((action, i) => [action.title, Number(scores[i].toFixed(3))])
           .sort((a, b) => b[1] - a[1]).slice(0, 2);
       }
       first = findTaskAction(query, scores);
-      inferenceMs.push(performance.now() - at);
     }
     const actualParam = first?.resourceId ?? first?.options?.view ?? first?.options?.mode ?? first?.options?.delimiter;
     let outcome;
@@ -118,21 +126,18 @@ try {
     else if (first.id !== target || (parameter !== undefined && parameter !== actualParam)) outcome = 'wrongTarget';
     else outcome = 'correct';
     outcomes[outcome]++;
-    if (infer && outcome === 'correct') semanticHits++;
+    if (!core && infer && outcome === 'correct') semanticHits++;
     if (outcome === 'missed' || outcome === 'wrongTarget' || outcome === 'falsePositive' || process.argv.includes('--verbose')) {
       console.log(JSON.stringify({ query, target, parameter, actual: first?.id ?? null, actualParam, infer: !!infer, nearest, outcome }));
     }
   }
-  inferenceMs.sort((a, b) => a - b);
-  const p95Ms = inferenceMs.length ? Math.round(inferenceMs[Math.ceil(0.95 * inferenceMs.length) - 1]) : null;
-  console.log(JSON.stringify({ cases: cases.length, ...outcomes, semanticHits, modelCalls: inferenceMs.length, initMs, p95Ms,
+  console.log(JSON.stringify({ cases: cases.length, ...outcomes, semanticHits, modelCalls, optional,
     runtime: process.version, platform: process.platform, arch: process.arch }));
   const supported = cases.filter(([, target]) => target !== null).length;
-  if (outcomes.correct !== supported || outcomes.falsePositive || !semanticHits) {
+  if (outcomes.correct + optional !== supported || outcomes.falsePositive || (!core && !semanticHits)) {
     console.error(`Expected all ${supported} supported tasks and parameters to match, zero false positives and at least one match recovered by the model.`);
     process.exitCode = 1;
   }
 } finally {
-  await encode?.dispose();
   await server.close();
 }

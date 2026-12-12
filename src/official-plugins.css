@@ -21,3 +21,15 @@
 .official-plugin-list code { overflow-wrap: anywhere; user-select: all; }
 .official-plugin-dialog footer { font-size: 13px; flex-shrink: 0; padding: 8px 20px; }
 @media (max-width: 520px) { .official-plugin-list section { align-items: flex-start; flex-direction: column; gap: 6px; } }
+
+.official-plugin-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 0 18px 10px; }
+.official-plugin-filters input,.official-plugin-filters select { font: inherit; font-size: 13px; color: inherit; background: var(--surface, Canvas); border: 1px solid var(--line); border-radius: 8px; min-height: 34px; padding: 6px 9px; }
+.official-plugin-filters input { flex: 1; min-width: 140px; }
+.official-plugin-group > h3 { font-size: 13px; color: var(--muted); padding: 10px 0 6px; }
+.official-plugin-group h4 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 15px; }
+.official-plugin-group h4 svg { color: var(--accent); flex: none; }
+.official-plugin-group section,.official-plugin-dialog footer { overflow-wrap: anywhere; }
+.official-plugin-dialog footer { max-height: 18dvh; overflow: auto; }
+.official-plugin-list { min-height: 72px; overscroll-behavior: contain; }
+@media (max-width: 520px) { .official-plugin-toolbar { gap: 4px; } .official-plugin-filters .segmented-control { width: 100%; } }
+@media (max-height: 460px) { .official-plugin-dialog[open] { display: block; overflow: auto; } }

@@ -30,13 +30,13 @@ export async function browserAssets(dist, page) {
   return allowed;
 }
 
-export async function serveAsset(dist, file, request, response) {
+export async function serveAsset(dist, file, request, response, resource = file) {
   const absolute = path.resolve(dist, file),
     relative = path.relative(dist, absolute);
   if (relative.startsWith('..') || path.isAbsolute(relative) || file.includes('\\'))
     throw Object.assign(new Error('路径无效。'), { status: 403 });
   const content = await readFile(absolute);
-  response.writeHead(200, assetHeaders(file));
+  response.writeHead(200, assetHeaders(resource));
   response.end(request.method === 'HEAD' ? undefined : content);
 }
 

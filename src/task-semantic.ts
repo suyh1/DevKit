@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { taskActions } from './task-discovery';
 import { isTaskQuery } from './task-language';
-import { taskWorkerPath } from '../shared/web-assets.mjs';
+let workerUrl = '';
 
 export type SemanticRequest =
   | { type: 'catalog'; phrases: string[][]; assets: string }
@@ -27,14 +27,21 @@ function stopWorker() {
   inFlight.clear();
 }
 
+export function setSearchWorker(url: string) {
+  if (url === workerUrl) return;
+  stopWorker();
+  workerUrl = url;
+  retryAt = 0;
+  cache.clear();
+}
+
 function failed() {
   retryAt = Date.now() + 5000;
   stopWorker();
 }
 
 function startWorker() {
-  const workerPath = import.meta.env.DEV ? 'src/task-semantic.worker.ts' : taskWorkerPath;
-  const next = new Worker(new URL(workerPath, document.baseURI), { type: 'module', name: 'devkit-task-search' });
+  const next = new Worker(workerUrl, { type: 'module', name: 'devkit-task-search' });
   next.onerror = next.onmessageerror = () => { if (next === worker) failed(); };
   next.onmessage = ({ data }: MessageEvent<SemanticResponse>) => {
     if (worker !== next) return;
@@ -57,13 +64,13 @@ function startWorker() {
     else idleTimer = setTimeout(stopWorker, 90_000);
   };
   next.postMessage({ type: 'catalog', phrases: taskActions.map(action => [action.title, ...action.examples]),
-    assets: new URL('task-search/', document.baseURI).href } satisfies SemanticRequest);
+    assets: new URL('./', workerUrl).href } satisfies SemanticRequest);
   return next;
 }
 
 export function getTaskSemanticScores(query: string, retry = false): Promise<readonly number[] | undefined> {
   const text = query.normalize('NFKC').trim().toLowerCase();
-  if (typeof Worker === 'undefined' || typeof document === 'undefined' || !isTaskQuery(text)) return Promise.resolve(undefined);
+  if (!workerUrl || typeof Worker === 'undefined' || typeof document === 'undefined' || !isTaskQuery(text)) return Promise.resolve(undefined);
   const cached = cache.get(text);
   if (cached) return Promise.resolve(cached);
   const existing = inFlight.get(text);

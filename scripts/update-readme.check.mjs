@@ -20,6 +20,7 @@ async function fixture(run, projectLocal = false) {
   await mkdir(parent, { recursive: true });
   const directory = await mkdtemp(path.join(parent, 'devkit-readme-'));
   try {
+    await cp(path.join(root, 'official-plugins.json'), path.join(directory, 'official-plugins.json'));
     await mkdir(path.join(directory, 'src'));
     await mkdir(path.join(directory, 'scripts'));
     await writeFile(path.join(directory, 'scripts/readme-en.json'), JSON.stringify({
@@ -50,6 +51,8 @@ test('README follows added/removed/renamed tools, categories, descriptions and v
   const filename = path.join(directory, 'README.zh-CN.md');
   assert.match(await readFile(filename, 'utf8'), /2 个离线工具/);
   const homepage = path.join(directory, 'README.md');
+  assert.match(await readFile(filename, 'utf8'), /智能增强.*离线智能搜索.*task-search-1.0.0/);
+  assert.match(await readFile(homepage, 'utf8'), /Runtimes and drivers.*Remote Node.js runtime.*Linux ARM64/);
   assert.match(await readFile(homepage, 'utf8'), /2 offline tools in 1 categories/);
   assert.match(await readFile(homepage, 'utf8'), /href="README.zh-CN.md"/);
   assert.match(await readFile(filename, 'utf8'), /href="README.md"/);
@@ -186,14 +189,11 @@ test('Node wrapper and direct Python server packager ship the freshly generated 
     await writeFile(path.join(directory, 'dist/portal.html'), '<!doctype html><title>Fixture</title>');
     await writeFile(path.join(directory, 'dist/transfer.html'), '<!doctype html><title>Transfer</title>');
     await writeFile(path.join(directory, 'dist/transfer.js'), '');
-    await mkdir(path.join(directory, 'dist/task-search'), { recursive: true });
-    await writeFile(path.join(directory, 'dist/task-search/worker.js'), '');
     await writeFile(path.join(directory, 'dist/.vite/manifest.json'), JSON.stringify({
-      'portal.html': { file: 'portal.html', dynamicImports: ['search-worker'] },
-      'transfer.html': { file: 'transfer.js' }, 'search-worker': { file: 'task-search/worker.js' },
+      'portal.html': { file: 'portal.html' },
+      'transfer.html': { file: 'transfer.js' },
     }));
     await writeFile(path.join(directory, 'docs/project-center.md'), '# Fixture guide');
-    await writeFile(path.join(directory, 'official-plugins.json'), JSON.stringify({ plugins: [] }));
     for (const [command, args] of [
       [process.execPath, ['scripts/package-project-server.mjs']],
       [python, ['scripts/package-project-server.py']],

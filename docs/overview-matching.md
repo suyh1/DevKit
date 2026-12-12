@@ -19,7 +19,7 @@
 
 对含义不明确的问句，可展开「作为普通文本处理」查看文本统计等操作。工具库和全局搜索也支持工具名称的近似拼写，全局搜索只展示当前可访问的共享栏目及资源。
 
-维护匹配规则时，运行 `node scripts/evaluate-task-search.mjs` 检查真实离线模型选中的操作、参数和应当拒绝的问句。加 `--verbose` 可查看逐句结果。更新动作名称、示例或目录描述后，运行 `node scripts/update-task-vectors.mjs` 同步模型索引。
+基础搜索始终可用。用 `node scripts/evaluate-task-search.mjs --core` 检查常用问句、参数和拒绝匹配。可选的「离线智能搜索」仅用于未直接匹配的任务，安装后无需重新输入，禁用后回到普通搜索。用 `node scripts/evaluate-task-search.mjs` 检查真实官方插件在桌面和网页中的本地推理及匹配结果。加 `--verbose` 可查看逐句结果。新增短语由插件在本机补算，模型与索引在插件仓库维护。
 
 ## 结构化数据
 

@@ -48,7 +48,7 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
   const catalogOpen = screen === 'library';
   const scopeIds = mode === 'favorites' ? favorites : mode === 'recent' ? recent : null;
   const scopedTools = scopeIds ? tools.filter(tool => scopeIds.includes(tool.id)) : tools;
-  const { action: suggestion, pending, unavailable, retry } = useTaskSuggestion(home && !catalogOpen ? '' : query);
+  const { action: suggestion, pending, unavailable, offerSearch, retry } = useTaskSuggestion(home && !catalogOpen ? '' : query);
   const matches = searchToolResults(query, favorites, recent, suggestion ?? null).filter(({ item }) => !scopeIds || scopeIds.includes(item.id));
   const visible = category === '全部' ? matches : matches.filter(({ item }) => item.category === category);
   const sharedAction = home && (category === '全部' || !visible.length) && suggestion?.kind === 'workspace' &&
@@ -235,6 +235,7 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
       </div> : !visible.length && !sharedAction && <div className="library-empty">
         <SearchX size={32} aria-hidden="true" />
         <h3 role="status">{pending ? '正在本地匹配操作…' : matches.length ? '当前分类没有匹配的工具' : '没有找到匹配的工具'}</h3>
+        {offerSearch && <button type="button" onClick={offerSearch}>用「离线智能搜索」增强语句匹配</button>}
         {unavailable && <button type="button" onClick={retry}>重试本地语义匹配</button>}
         {matches.length > 0
           ? <button type="button" onClick={() => { setCategory('全部'); search.current?.focus(); }}>查看全部分类的 {matches.length} 个结果</button>

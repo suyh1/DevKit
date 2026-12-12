@@ -22,7 +22,7 @@ export default function CommandPalette({ open, onClose, onChoose, favorites = []
   const [limit, setLimit] = useState(70);
   const [indexState, setIndexState] = useState<'loading' | 'ready' | 'partial'>('loading');
   const composing = useRef(false);
-  const { action: suggested, pending, unavailable, retry } = useTaskSuggestion(open ? query : '');
+  const { action: suggested, pending, unavailable, offerSearch, retry } = useTaskSuggestion(open ? query : '');
   const pageKey = pages.join(',');
   useEffect(() => {
     setResources([]);
@@ -133,6 +133,7 @@ export default function CommandPalette({ open, onClose, onChoose, favorites = []
     <div className="command-section-label" role="status">{keys.length < total ? `已显示 ${keys.length} / ${total}` : query ? `找到 ${total} 项` : '快速打开'}{scope !== 'tool' && (indexState === 'loading' ? ' · 正在读取资源' : indexState === 'partial' ? ' · 部分来源读取失败' : '')}{visible[index]?.local && <span className="command-key-hint"> · {shiftEnterShortcut()} 新建任务</span>}</div>
     <MotionReveal><MotionGroup groupRef={results} className="command-results" id="command-results" role="listbox" aria-label="搜索结果">
       {!total && <div className="command-empty"><SearchX size={30} /><strong role="status">{pending ? '正在本地匹配操作…' : '暂时没有匹配结果'}</strong>
+        {offerSearch && <button type="button" onClick={offerSearch}>用「离线智能搜索」增强语句匹配</button>}
         {unavailable && <button type="button" onClick={retry}>重试本地语义匹配</button>}
         {showScopes && scope !== 'all' && <button type="button" onClick={() => { setScope('all'); resetSelection(); input.current?.focus(); }}>搜索全部范围</button>}</div>}
       {visible.map(({ key, title, detail, action, Icon, category }, position) =>

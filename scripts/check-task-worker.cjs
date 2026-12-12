@@ -9,10 +9,10 @@ const electron = require('electron');
 if (!process.versions.electron) {
   const profile = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'devkit-search-check-'));
   try {
-    const env = { ...process.env, DEVKIT_SEARCH_DIST: path.resolve(process.argv[2] || 'dist') };
+    const env = { ...process.env, DEVKIT_SEARCH_DIST: path.join(profile, 'site'), DEVKIT_SEARCH_BATCH: process.argv[2] || '' };
     delete env.ELECTRON_RUN_AS_NODE;
     const child = require('node:child_process').spawnSync(electron, [`--user-data-dir=${profile}`, __filename],
-      { env, windowsHide: true, stdio: 'inherit', timeout: 60_000 });
+      { env, windowsHide: true, stdio: 'inherit', timeout: 160_000 });
     if (child.error) throw child.error;
     process.exitCode = child.status ?? 1;
   } finally {
@@ -28,17 +28,24 @@ if (!process.versions.electron) {
   app.disableHardwareAcceleration();
   app.enableSandbox();
   app.whenReady().then(async () => {
-    const { assetHeaders, taskWorkerPath } = await import('../shared/web-assets.mjs');
+    const { assetHeaders } = await import('../shared/web-assets.mjs');
     const portal = await import('../server/browser-http.mjs');
-    const allowed = await portal.browserAssets(dist, 'portal.html');
-    assert.ok(allowed.has('/' + taskWorkerPath));
-    assert.ok(!(await portal.browserAssets(dist, 'transfer.html')).has('/' + taskWorkerPath));
+    const { createOfficialPluginStore } = await import('../server/official-plugins.mjs');
+    const catalogFile = path.resolve(__dirname, '../official-plugins.json');
+    const store = createOfficialPluginStore({ catalogFile, directory: path.join(dist,'plugins') });
+    const fixture = store.list().find(p => p.id === 'task-search');
+    await store.importFile(path.resolve(__dirname, '../artifacts/test-plugins', fixture.filename));
+    const prefix = 'official-plugins/assets/task-search/';
+    const source = key => {
+      assert.ok(key.startsWith(prefix));
+      return store.publicFile('task-search', key.slice(prefix.length));
+    };
     const page = '<!doctype html><meta charset="utf-8"><title>DevKit</title>';
     protocol.handle('devkit', async request => {
       const file = assetPath(dist, request.url);
       if (!file) return new Response(null, { status: 403 });
       const key = path.relative(dist, file).split(path.sep).join('/');
-      return new Response(key === 'index.html' ? page : await fs.promises.readFile(file), {
+      return new Response(key === 'index.html' ? page : await fs.promises.readFile(source(key)), {
         headers: { 'Content-Security-Policy': csp, ...assetHeaders(key) },
       });
     });
@@ -46,8 +53,9 @@ if (!process.versions.electron) {
       response.setHeader('Content-Security-Policy', portal.csp);
       if (request.url === '/') {
         response.writeHead(200, { 'Content-Type': 'text/html' }).end(page);
-      } else if (allowed.has(request.url)) {
-        await portal.serveAsset(dist, request.url.slice(1), request, response);
+      } else if (request.url.startsWith('/' + prefix)) {
+        const key = request.url.slice(1), file = source(key);
+        await portal.serveAsset(path.dirname(file), path.basename(file), request, response, key);
       } else response.writeHead(404).end();
     });
     host.listen(0, '127.0.0.1');
@@ -64,17 +72,37 @@ if (!process.versions.electron) {
       await win.loadURL(url);
       if (url === local) assert.equal(await win.webContents.executeJavaScript('isSecureContext'), false);
       const scores = await win.webContents.executeJavaScript(`new Promise((resolve, reject) => {
-        const worker = new Worker('/task-search/worker.js', {type:'module'});
+        const worker = new Worker('/official-plugins/assets/task-search/worker.js', {type:'module'});
         const timeout = setTimeout(() => reject(new Error('Search worker timed out')), 20000);
         worker.onerror = event => reject(new Error(event.message));
         worker.onmessage = event => {clearTimeout(timeout); resolve(event.data.scores); worker.terminate()};
-        worker.postMessage({type:'catalog', phrases:[['排查端口占用'], ['压小图片文件']], assets:new URL('/task-search/', location.href).href});
+        worker.postMessage({type:'catalog', phrases:[['排查端口占用'], ['压小图片文件']], assets:new URL('/official-plugins/assets/task-search/', location.href).href});
         worker.postMessage({type:'query', id:1, query:'哪个程序监听了这个端口'});
       })`);
       assert.equal(scores?.length, 2, url);
       assert.ok(scores[0] > scores[1] + 0.1, JSON.stringify(scores));
       console.log('Offline worker passed', new URL(url).protocol, scores.map(score => score.toFixed(3)).join(', '));
     }
+    const batch = process.env.DEVKIT_SEARCH_BATCH;
+    if (batch) {
+      const input = JSON.parse(fs.readFileSync(batch, 'utf8'));
+      const result = await win.webContents.executeJavaScript(`new Promise((resolve, reject) => {
+        const { phrases, queries } = ${JSON.stringify(input)};
+        const worker = new Worker('/official-plugins/assets/task-search/worker.js', {type:'module'});
+        const scores = [];
+        worker.onerror = e => reject(new Error(e.message));
+        worker.onmessage = ({data}) => {
+          if (!data.scores) return reject(new Error('No model scores'));
+          scores[data.id] = data.scores;
+          if (data.id === queries.length - 1) { worker.terminate(); resolve(scores); }
+        };
+        worker.postMessage({type:'catalog', phrases, assets:new URL('/official-plugins/assets/task-search/', location.href).href});
+        queries.forEach((query,id) => worker.postMessage({type:'query',id,query}));
+      })`);
+      fs.writeFileSync(batch,JSON.stringify(result));
+    }
+    await store.change('task-search','disable');
+    assert.throws(() => source(prefix + 'worker.js'));
     assert.deepEqual(remote, []);
     win.destroy();
     host.close();

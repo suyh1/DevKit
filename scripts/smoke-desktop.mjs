@@ -43,6 +43,7 @@ const scopes = ['design','sharing-settings','todo-plugin','shared-flows','archiv
 if (full || scopes.some(scope => process.argv.includes('--' + scope + '-only'))) {
   const { testPackage } = await import('./test-plugins.mjs');
   await testPackage('project-todos');
+  if (full || process.argv.includes('--search-only')) await testPackage('task-search');
 }
 if (full || process.argv.includes('--analysis-only') || process.argv.includes('--mermaid-only')) {
   const { testPackage } = await import('./test-plugins.mjs');

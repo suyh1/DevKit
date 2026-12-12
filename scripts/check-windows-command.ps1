@@ -12,8 +12,8 @@ if ($process.ExitCode -ne 0) { throw "Installer failed with code $($process.Exit
 $launcher = Join-Path $destination 'bin/devkit.cmd'
 $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
 if ((Get-Command devkit -CommandType Application).Source -ine $launcher) { throw 'The installer did not register devkit.cmd' }
-$catalog = devkit plugin list --json | ConvertFrom-Json
-if ($LASTEXITCODE -ne 0 -or $catalog.Count -ne 5) { throw 'Unexpected installed plugin catalog' }
+devkit plugin list --json | node scripts/check-plugin-list.mjs
+if ($LASTEXITCODE -ne 0) { throw 'Unexpected installed plugin catalog' }
 $uninstaller = Get-ChildItem -LiteralPath $destination -Filter 'Uninstall*.exe' | Select-Object -First 1
 $process = Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S /currentuser' -WindowStyle Hidden -Wait -PassThru
 if ($process.ExitCode -ne 0 -or (Test-Path -LiteralPath $launcher)) { throw 'Uninstall failed' }

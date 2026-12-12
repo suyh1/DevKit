@@ -58,6 +58,8 @@ Linux x64 和 ARM64 使用官方 glibc 发行版，适用于满足官方系统�
 
 ## 官方插件管理
 
+插件管理页和命令行按用途分类。共享主机可按需安装「离线智能搜索」（独立服务执行 `node server/start.mjs --plugins install task-search`）。只有登录后的工作台可按需加载模型，问句留在访客浏览器。停用或卸载后，已打开的网页会在下一次状态同步时恢复基础搜索。共享范围和账号权限保持不变。
+
 在提供共享服务的主机上操作。桌面安装版使用 `devkit plugin`，它与 **偏好设置 → 官方插件** 共用当前用户的插件目录。独立 Node 服务在解压目录使用 `node server/start.mjs --plugins`。如果服务设置了 `DEVKIT_PROJECT_DATA` 或 `DEVKIT_PLUGIN_DIR`，维护命令应使用同一账户和相同的变量值。
 
 安装后在新终端执行 `devkit plugin --help`。若遇到同名命令或 PATH 写入受限，可直接使用下列入口。

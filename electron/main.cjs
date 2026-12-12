@@ -384,7 +384,7 @@ app.whenReady().then(async () => {
     if (!file) return new Response(null, { status: 403 });
     try {
       const relative = path.relative(root, file).split(path.sep).join('/');
-      const pluginAsset = /^official-plugins\/assets\/([a-z0-9-]+)\/([\w.-]+)$/.exec(relative);
+      const pluginAsset = /^official-plugins\/assets\/([a-z0-9-]+)\/([\w./-]+)$/.exec(relative);
       const source = pluginAsset ? plugins.publicFile(pluginAsset[1], pluginAsset[2]) : file;
       return new Response(await readFile(source), { headers: { 'Content-Security-Policy': csp, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', ...assetHeaders(relative) } });
     } catch { return new Response(null, { status: 404 }); }
@@ -487,6 +487,7 @@ app.whenReady().then(async () => {
     } finally { saving = false; }
   });
   ipcMain.handle('devkit:projects', async (event, action, value) => {
+    if (window?.isDestroyed() || event.sender.isDestroyed()) return { error: '工作台已关闭。' };
     if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || !isAppUrl(event.senderFrame.url)) throw new Error('拒绝未知页面的项目中心请求。');
     try {
       if (action === 'session') return { data: { authenticated: true, role: 'owner' } };

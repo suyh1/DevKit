@@ -15,7 +15,7 @@
 
 Tool inputs and results stay in memory by default. DevKit warns about unsaved text tasks before exit or reload. Use **工作区** (Workspace) to save and reopen those tasks. Find the built-in tool directory under **偏好设置 → 使用说明** (Preferences → User Guide). Preferences, favorites, saved API collections and project settings persist locally. Sharing a workspace, connecting to a host, monitoring an endpoint or sending a request uses the network.
 
-In Overview, type a short question and pause to see suggested actions. For example, `9020端口是谁在用` opens the listening-process view filtered to port 9020. Asking for JSON from a TSV file selects the tab delimiter, and asking to read a QR code opens the scanner. The tool library also links to a matching shared action, and global search respects the shared sections available to you. Typo matching and sentence matching run locally, including on first use. Longer text can be pasted or submitted with **识别内容**.
+In Overview, type a short question and pause to see suggested actions. For example, `9020端口是谁在用` opens the listening-process view filtered to port 9020. Asking for JSON from a TSV file selects the tab delimiter, and asking to read a QR code opens the scanner. The tool library also links to a matching shared action, and global search respects the shared sections available to you. Typo matching and common requests work immediately. Install Offline smart search on the desktop or sharing host for additional Chinese sentence matching on the user’s device. Longer text can be pasted or submitted with **识别内容**.
 
 ## Offline tools
 
@@ -259,7 +259,20 @@ The Containers workspace can restore the previous Compose file. Scheduled jobs s
 
 ## Official plugins
 
-Open **偏好设置 → 官方插件** (Preferences → Official plugins) or run `devkit plugin` in a terminal. Both manage the desktop plugins for the current user. Mermaid diagrams, Todo Lists and SSH runtimes for three target platforms are available individually. Installed or enabled plugins become available in the running workbench.
+Open **偏好设置 → 官方插件** (Preferences → Official plugins) or run `devkit plugin` in a terminal. Both manage the desktop plugins for the current user. Filter by category, name, purpose or installation status. Installed or enabled plugins become available in the running workbench.
+
+The table comes from this version’s signed catalog. Check for updates to discover compatible official plugins. Select the remote runtime for the SSH target. Other packages work on all supported platforms. See the [plugin roadmap (Chinese)](docs/plugin-roadmap.md).
+
+| Category | Plugin | SSH target | Offline download |
+| --- | --- | --- | --- |
+| Intelligence | Offline smart search | — | [task-search-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/task-search-1.0.0.devkit-plugin) |
+| Graphics and design | Mermaid diagrams | — | [mermaid-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/mermaid-1.0.0.devkit-plugin) |
+| Documents and collaboration | Todo lists | — | [project-todos-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/project-todos-1.0.0.devkit-plugin) |
+| Runtimes and drivers | Remote Node.js runtime | Windows x64 | [ssh-node-win32-x64-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/ssh-node-win32-x64-1.0.0.devkit-plugin) |
+| Runtimes and drivers | Remote Node.js runtime | Linux x64 | [ssh-node-linux-x64-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/ssh-node-linux-x64-1.0.0.devkit-plugin) |
+| Runtimes and drivers | Remote Node.js runtime | Linux ARM64 | [ssh-node-linux-arm64-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/ssh-node-linux-arm64-1.0.0.devkit-plugin) |
+
+Run `devkit plugin install task-search` to add local semantic matching to Overview, the tool library and global search. For a standalone server, run `node server/start.mjs --plugins install task-search` on the host. Signed-in visitors load the assets on demand. Keyword search remains available when the plugin is disabled.
 
 Windows and Debian installers register the command during installation. On macOS, move DevKit.app to Applications and launch it once. Open a new terminal and run `devkit plugin --help`. If the name is taken, run the launcher directly from `bin\devkit.cmd` in the Windows installation folder, `/opt/devkit/bin/devkit` on Linux or `/Applications/DevKit.app/Contents/Resources/bin/devkit` on macOS.
 

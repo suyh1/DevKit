@@ -8,23 +8,14 @@ export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 export const desktopSources = ['main.cjs', 'preload.cjs', 'desktop-message-preload.cjs', 'remote-navigation-preload.cjs', 'policy.cjs', 'desktop-preferences.cjs', 'direct-save.cjs', 'macos-cli-registration.cjs', 'security.json'];
 export async function verifyReleaseSearch(root, dist) {
   const { browserAssets } = await import('../server/browser-http.mjs');
-  const { searchStaticFiles, taskWorkerPath } = await import('../shared/web-assets.mjs');
   const allowed = await browserAssets(dist, 'portal.html');
-  if (!allowed.has('/' + taskWorkerPath) || !(await stat(path.join(dist, taskWorkerPath))).size) {
-    throw new Error('Offline search worker is missing from the shared application.');
+  const files = await readdir(dist, { recursive: true });
+  for (const name of [...allowed, ...files]) {
+    if (/(?:^|\/)(task-search(?:\/|$)|ort-wasm-|action-vectors\.json$)|\.onnx$|\.devkit-plugin$/.test(name.replaceAll('\\', '/')))
+      throw new Error('Optional search or plugin payload found in core: ' + name);
   }
-  const sources = searchStaticFiles.map(file => [path.join('public', file), file]);
-  for (const suffix of ['mjs', 'wasm']) {
-    const asset = [...allowed].find(file => file.startsWith('/assets/ort-wasm-simd-threaded-') && file.endsWith('.' + suffix));
-    if (!asset) throw new Error('Offline search runtime missing: ' + suffix);
-    sources.push([path.join('node_modules/onnxruntime-web/dist', 'ort-wasm-simd-threaded.' + suffix), asset.slice(1)]);
-  }
-  for (const [source, file] of sources) {
-    const digest = bytes => sha256(/\.(json|txt)$/.test(file) ? bytes.toString('utf8').replaceAll('\r\n', '\n') : bytes);
-    if (!allowed.has('/' + file) || digest(await readFile(path.join(root, source))) !== digest(await readFile(path.join(dist, file)))) {
-      throw new Error('Stale offline search asset: ' + file);
-    }
-  }
+  const catalog = validateCatalog(JSON.parse(await readFile(path.join(root, 'official-plugins.json'), 'utf8')));
+  if (!catalog.some(p => p.capability === 'task-search-v1' && p.apiVersion === 2)) throw new Error('Missing search plugin entry');
 }
 export async function verifyReleaseReadmes(root, directory) {
   for (const name of ['README.md', 'README.zh-CN.md', 'app-icon.svg', 'docs/assets/download-en.svg', 'docs/assets/download-zh-CN.svg']) {

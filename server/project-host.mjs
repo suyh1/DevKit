@@ -180,7 +180,22 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           if (!authorized) return json(401, { error: '请先登录共享工作台。' });
           if (request.method !== 'GET') return json(405, { error: '共享访客只能查看已开放的插件。' });
           const visible = services['project-todos'].enabled && officialPlugins?.current('project-todos');
-          if (url.pathname === '/api/official-plugins') return json(200, { installed: visible ? ['project-todos'] : [], revisions: visible ? { 'project-todos': visible.sha256 } : {} });
+          const search = officialPlugins?.searchProvider();
+          if (url.pathname === '/api/official-plugins') {
+            const revisions = {};
+            if (visible) revisions[visible.id] = visible.sha256;
+            if (search) revisions[search.id] = search.sha256;
+            return json(200, { installed: Object.keys(revisions), revisions, searchId: search?.id });
+          }
+          const prefix = search && '/official-plugins/assets/' + search.id + '/';
+          if (prefix && url.pathname.startsWith(prefix)) {
+            const name = url.pathname.slice(prefix.length);
+            let file;
+            try { file = officialPlugins.publicFile(search.id, name); }
+            catch { return json(404, { error: '插件资源未开放。' }); }
+            response.setHeader('Cache-Control', 'no-store');
+            return await serveAsset(path.dirname(file), path.basename(file), request, response, url.pathname.slice(1));
+          }
           const asset = /^\/official-plugins\/assets\/project-todos\/(ui\.js|ui\.css|todo-text\.js)$/.exec(url.pathname);
           if (!asset || !visible) return json(404, { error: '插件未开放。' });
           const file = officialPlugins.publicFile('project-todos', asset[1]);

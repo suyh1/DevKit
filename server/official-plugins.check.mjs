@@ -122,3 +122,40 @@ test('signed updates are independent, atomic, process-visible, compatible and ve
   await assert.rejects(offline.importFile(future.archive), /校验/);
   assert.equal(offline.current('mermaid').version, '1.0.1');
 });
+
+test('new signed search providers use the existing API online and offline, including after a cache reset', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'devkit-provider-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const catalogFile = path.join(root, 'base.json');
+  const id = 'alternate-search', version = '1.0.0', filename = id + '-' + version + '.devkit-plugin';
+  const archive = new JSZip();
+  for (const file of ['worker.js', 'ort.wasm', 'ort.mjs','action-vectors.json',
+    ...['config.json','tokenizer.json','tokenizer_config.json','onnx/model_quantized.onnx'].map(f => 'bge-small-zh-v1.5/' + f)])
+    archive.file(file, 'fixture', { createFolders: false });
+  archive.file('plugin.json', JSON.stringify({ id, version }));
+  const bytes = await archive.generateAsync({ type: 'nodebuffer' });
+  const item = { id, version, apiVersion: 2, kind: 'enhancement', capability: 'task-search-v1',
+    platforms: ['all'], icon: 'search', category: 'intelligence', categoryName: '智能增强', categoryEn: 'Intelligence',
+    name: '新搜索', nameEn: 'New search', filename, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
+  const other = { name: 'Mermaid', id: 'mermaid', version, size: 1, sha256: '0'.repeat(64), filename: 'mermaid-1.0.0.devkit-plugin' };
+  await writeFile(catalogFile, signedCatalog(other));
+  const catalog = signedCatalog(other, item, { ...item, id: 'future', filename: 'future-1.0.0.devkit-plugin', capability: 'unknown-v1' });
+  const options = { catalogFile, publicKey, directory: path.join(root, 'online'), fetchPackage: async url => new Response(url === catalogUrl ? catalog : bytes) };
+  const store = createOfficialPluginStore(options);
+  assert.equal(store.list().length, 1);
+  assert.match(await runPluginCommand(store, ['check']), /【智能增强】/);
+  assert.equal(store.list().length, 2);
+  await store.install(id);
+  await rm(path.join(options.directory, 'catalog.json'));
+  assert.equal(createOfficialPluginStore(options).searchProvider().id, id);
+  assert.throws(() => store.publicFile(id, 'plugin.json'));
+  const offline = createOfficialPluginStore({ ...options, directory: path.join(root, 'offline') });
+  await writeFile(path.join(root, filename), bytes);
+  await writeFile(path.join(root, 'official-plugins.json'), catalog);
+  await offline.importFile(path.join(root, filename));
+  assert.equal(offline.searchProvider().id, id);
+  await offline.change(id, 'disable');
+  assert.equal(offline.searchProvider(), undefined);
+  assert.match(await runPluginCommand(offline, ['uninstall', id]), /新搜索.*已卸载/);
+  assert.equal(offline.list().length, 1);
+});

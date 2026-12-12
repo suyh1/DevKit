@@ -5,19 +5,21 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createPackage } from '@electron/asar';
 import { buildFingerprint, desktopSources, releaseTargets, sha256, validateIdentity, verifyReleaseSearch, verifyRuntime } from './release-integrity.mjs';
-import { searchStaticFiles, taskWorkerPath } from '../shared/web-assets.mjs';
 import { cleanArtifacts } from './clean-artifacts.mjs';
-import { validateCatalog } from '../server/plugin-catalog.mjs';
+import { supportedPlugin, validateCatalog } from '../server/plugin-catalog.mjs';
 const catalogFile = new URL('../official-plugins.json', import.meta.url);
 
 test('the offline catalog is signed and contains all supported adapters', async () => {
   const doc = JSON.parse(await readFile(catalogFile, 'utf8'));
-  assert.deepEqual(validateCatalog(doc).map(p => p.id).sort(), ['mermaid','project-todos','ssh-node-linux-arm64','ssh-node-linux-x64','ssh-node-win32-x64']);
+  const plugins = validateCatalog(doc);
+  assert.ok(plugins.every(p => supportedPlugin(p) && p.category && p.categoryName && p.categoryEn && p.icon));
+  for (const id of ['mermaid','project-todos','ssh-node-linux-arm64','ssh-node-linux-x64','ssh-node-win32-x64','task-search'])
+    assert.ok(plugins.some(p => p.id === id), 'Missing adapter: ' + id);
   doc.plugins[0].version = '99.0.0';
   assert.throws(() => validateCatalog(doc), /签名/);
 });
 
-test('release search verifies the portal allowlist, tokenizer, model, index and WASM bytes', async () => {
+test('release excludes optional search payloads even when unreferenced', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'devkit-search-release-'));
   async function put(file, value) {
     const target = path.join(root, file);
@@ -26,24 +28,14 @@ test('release search verifies the portal allowlist, tokenizer, model, index and 
   }
   try {
     const dist = path.join(root, 'dist');
-    const assets = [...searchStaticFiles];
-    await put('dist/' + taskWorkerPath, 'worker');
-    for (const name of assets) {
-      await put('public/' + name, 'data');
-      await put('dist/' + name, 'data');
-    }
-    for (const suffix of ['mjs', 'wasm']) {
-      const file = 'assets/ort-wasm-simd-threaded-fixture.' + suffix;
-      await put('node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.' + suffix, suffix);
-      await put('dist/' + file, suffix);
-      assets.push(file);
-    }
-    await put('dist/.vite/manifest.json', JSON.stringify({
-      'portal.html': { file: 'portal.html', dynamicImports: ['search'] }, search: { file: taskWorkerPath, assets },
-    }));
+    await put('official-plugins.json', await readFile(catalogFile));
+    await put('dist/.vite/manifest.json', JSON.stringify({ 'portal.html': { file: 'portal.html' } }));
     await verifyReleaseSearch(root, dist);
-    await put('dist/task-search/action-vectors.json', 'stale');
-    await assert.rejects(verifyReleaseSearch(root, dist), /action-vectors/);
+    for (const name of ['assets/ort-wasm-test.wasm', 'assets/model.onnx', 'task-search/worker.js']) {
+      await put('dist/' + name, 'stale');
+      await assert.rejects(verifyReleaseSearch(root, dist), /payload/);
+      await rm(path.join(dist, name));
+    }
   } finally {
     assert.equal(path.dirname(root), tmpdir());
     await rm(root, { recursive: true, force: true });
@@ -135,6 +127,7 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     const superseded = await put('release-1.10.0/' + pluginFile('superseded'), 'superseded');
     const changedPlugin = await put('release-1.10.0/' + pluginFile('edited'), 'unknown data');
     await put('release-1.10.0/official-plugins.json', JSON.stringify({ plugins: [{ id: 'mermaid', version: '1.0.0', filename: path.basename(currentPlugin), sha256: sha256('current') }] }));
+    const searchPackage = await put('test-plugins/task-search-1.0.0.devkit-plugin');
     const fixturePackage = await put('test-plugins/mermaid-1.0.0.devkit-plugin');
     const userFile = await put('test-plugins/my-test.devkit-plugin');
     const oldPlugin = await put('release-1.7.0/ssh-node-linux-arm64-1.0.0.devkit-plugin');
@@ -159,7 +152,7 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     await readFile(old);
     const result = await cleanArtifacts(options);
     assert.deepEqual(result, preview);
-    for (const filename of [previous, oldMac, old, oldBackup, duplicate, work, testData, superseded, oldPlugin, fixturePackage]) {
+    for (const filename of [previous, oldMac, old, oldBackup, duplicate, work, testData, superseded, oldPlugin, fixturePackage, searchPackage]) {
       await assert.rejects(readFile(filename), { code: 'ENOENT' });
     }
     for (const filename of [recent, recentMac, prerelease, unrelated, unknownReleaseFile, portableData, unrecognizedVersion, currentPlugin, changedPlugin, userFile]) await readFile(filename);

@@ -28,7 +28,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
   const [input, setInput] = useState('');
   const [detected, setSuggestions] = useState<Suggestion[]>([]);
   const [unmatchedQuery, setUnmatchedQuery] = useState('');
-  const { action, pending, unavailable, retry } = useTaskSuggestion(unmatchedQuery);
+  const { action, pending, unavailable, offerSearch, retry } = useTaskSuggestion(unmatchedQuery);
   const plainTextOnly = !!unmatchedQuery && !action;
   const suggestions = action ? [action] : detected;
   const [error, setError] = useState('');
@@ -216,6 +216,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
     </div>
     {error && <p role="alert" className="smart-open-error">{error}</p>}
     {plainTextOnly && <p role="status" className="smart-open-status">{pending ? '正在本地匹配操作…'
+      : offerSearch ? <>没有找到明确匹配的操作。<button type="button" className="text-button" onClick={offerSearch}>用「离线智能搜索」增强语句匹配</button></>
       : unavailable ? <>本地语义匹配暂不可用。 <button type="button" className="text-button" onClick={retry}>重试</button></>
       : '没有找到明确匹配的操作。'}</p>}
     {(['tool', 'workspace'] as const).map(kind => {

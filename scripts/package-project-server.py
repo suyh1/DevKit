@@ -31,8 +31,8 @@ def include(key):
 
 include('portal.html')
 include('transfer.html')
-if 'task-search/worker.js' not in assets:
-    raise ValueError('Missing offline search assets. Rebuild the shared application.')
+if any(name.startswith('task-search/') or 'ort-wasm-' in name or name.endswith(('.onnx', '.devkit-plugin', 'action-vectors.json')) for name in assets):
+    raise ValueError('Rebuild the shared application without optional plugin payloads.')
 output = root / f'artifacts/release-{version}'
 output.mkdir(parents=True, exist_ok=True)
 archive = output / f'DevKit_ProjectCenter_{version}_node24.zip'

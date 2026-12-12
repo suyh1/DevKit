@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, watch } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, watch } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,9 +7,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { atomicFile } from './atomic-file.mjs';
 import { acquireProjectLock } from './project-lock.mjs';
 
-import { validateCatalog, compareVersion, archiveLimit, catalogLimit, catalogUrl, fetchBytes } from './plugin-catalog.mjs';
+import { supportedPlugin, validateCatalog, compareVersion, archiveLimit, catalogLimit, catalogUrl, fetchBytes } from './plugin-catalog.mjs';
 
 const appRoot = fileURLToPath(new URL('../', import.meta.url));
+const searchAssets = ['worker.js', 'ort.mjs', 'ort.wasm', 'action-vectors.json',
+  ...['config.json','tokenizer_config.json','tokenizer.json','onnx/model_quantized.onnx'].map(name => 'bge-small-zh-v1.5/' + name)];
 const publicFiles = {
   mermaid: ['mermaid.min.js'],
   'project-todos': ['ui.js', 'ui.css', 'todo-text.js'],
@@ -43,7 +45,7 @@ async function unpack(bytes, destination, plugin) {
   if (manifest.id !== plugin.id || manifest.version !== plugin.version) throw new Error('插件清单与当前官方目录不匹配。');
 }
 
-// Only the catalogue delivered with this copy of DevKit can authorize executable bytes.
+// All discovery paths require a verified catalog and a compatible host adapter.
 export function createOfficialPluginStore({ directory, catalogFile, devPackages, publicKey, fetchPackage = fetch }) {
   directory = path.resolve(directory);
   let baseline, watcher, lastCache, cached;
@@ -53,12 +55,27 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   function entries() {
     if (!baseline) {
       const source = JSON.parse(readFileSync(catalogFile, 'utf8'));
-      baseline = validateCatalog(source, publicKey).filter(item => item.apiVersion === 1);
+      baseline = validateCatalog(source, publicKey).filter(supportedPlugin);
     }
     return baseline;
   }
+  function discovered(proof = readCache()) {
+    const known = new Map(entries().map(p => [p.id, p]));
+    for (const p of proof?.plugins || []) if (supportedPlugin(p) && !known.has(p.id)) known.set(p.id, p);
+    // Keep offline installs manageable even after the cached catalog is removed or superseded.
+    if (existsSync(directory)) for (const name of readdirSync(directory)) {
+      const id = name.match(/^([a-z][a-z0-9-]{0,63})\.json$/)?.[1];
+      if (!id || id === 'catalog' || known.has(id)) continue;
+      try {
+        const data = state({ id });
+        const plugin = validateCatalog(data.proof, publicKey).find(p => supportedPlugin(p) && p.id === id && p.sha256 === data.sha256);
+        if (plugin) known.set(id, plugin);
+      } catch { /* An unverified marker cannot register a plugin. */ }
+    }
+    return known;
+  }
   function baseEntry(id) {
-    const item = entries().find(plugin => plugin.id === id);
+    const item = entries().find(plugin => plugin.id === id) || discovered().get(id);
     if (!item) throw new Error('当前版本未收录此官方插件。');
     return item;
   }
@@ -86,24 +103,24 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     if (plugin.sha256 === data.sha256) return plugin;
     if (data.proof) {
       try {
-        return validateCatalog(data.proof, publicKey).find(item => item.apiVersion === 1 && item.id === plugin.id && item.sha256 === data.sha256);
+        return validateCatalog(data.proof, publicKey).find(item => supportedPlugin(item) && item.id === plugin.id && item.sha256 === data.sha256);
       } catch { return undefined; }
     }
   }
   function resolve(plugin, proof = readCache()) {
     const data = state(plugin);
     const installed = active(plugin, data);
-    const available = proof?.plugins.find(p => p.id === plugin.id && p.apiVersion === 1);
+    const available = proof?.plugins.find(p => p.id === plugin.id && supportedPlugin(p));
     let latest = plugin;
     for (const item of [installed, available]) {
-      if (item && compareVersion(item.version, latest.version) > 0) latest = item;
+      if (item && (compareVersion(item.version, latest.version) > 0 || (item === available && item.sha256 === latest.sha256 && item.category))) latest = item;
     }
     const status = !data ? 'available' : installed ? data.status : 'incompatible';
     return { latest, installed, status, proof: latest === available ? proof : latest === installed ? data.proof : undefined };
   }
   function list() {
     const cache = readCache();
-    return entries().map(plugin => {
+    return [...discovered(cache).values()].map(plugin => {
       const { latest, installed, status } = resolve(plugin, cache);
       return { ...latest, status, installedVersion: installed?.version, installedSha256: installed?.sha256,
         updateAvailable: !!installed && compareVersion(latest.version, installed.version) > 0 };
@@ -130,7 +147,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
         const before = list();
         for (const next of proof.plugins) {
           const old = before.find(p => p.id === next.id);
-          if (!old || next.apiVersion !== 1) continue;
+          if (!old || !supportedPlugin(next)) continue;
           const order = compareVersion(next.version, old.version);
           if (order < 0 || (order === 0 && next.sha256 !== old.sha256)) throw new Error('发现过期或版本冲突的插件清单。');
         }
@@ -188,7 +205,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       throw new Error('插件校验失败，请重新下载与当前 DevKit 版本匹配的官方插件包。');
     return locked(plugin.id, async control => {
       const previous = state(plugin), dest = path.join(control, plugin.sha256);
-      const installed = active(baseEntry(plugin.id), previous);
+      const installed = active(discovered().get(plugin.id) || plugin, previous);
       if (updating && !previous) throw new Error('插件已卸载。');
       if (installed && (compareVersion(plugin.version, installed.version) < 0 ||
           plugin.version === installed.version && plugin.sha256 !== installed.sha256)) throw new Error('不能覆盖已安装的同版或更新版本。');
@@ -197,7 +214,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
         const temp = await mkdtemp(path.join(control, '.install-'));
         try {
           await unpack(bytes, temp, plugin);
-          const required = plugin.id.startsWith('ssh-node-') ? ['runtime.gz'] : plugin.id === 'project-todos'
+          const required = plugin.apiVersion === 2 ? searchAssets : plugin.id.startsWith('ssh-node-') ? ['runtime.gz'] : plugin.id === 'project-todos'
             ? ['ui.js', 'ui.css', 'server/todo-lists.mjs', 'shared/todo-text.mjs'] : ['mermaid.min.js'];
           for (const name of required) if (!existsSync(path.join(temp, name))) throw new Error('插件缺少必要文件。');
           await rename(temp, dest);
@@ -223,7 +240,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     const base = entries().find(item => item.sha256 === digest);
     if (base) return activate(bytes, base, undefined, false, true);
     const proof = readCache();
-    const match = catalog => catalog?.plugins.find(item => item.apiVersion === 1 && item.sha256 === digest && entries().some(base => base.id === item.id));
+    const match = catalog => catalog?.plugins.find(item => supportedPlugin(item) && item.sha256 === digest);
     const cached = match(proof);
     if (cached) return activate(bytes, cached, proof, false, true);
     const sibling = path.join(path.dirname(filename), 'official-plugins.json');
@@ -267,11 +284,20 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       return id;
     });
   }
+  function searchProvider() {
+    if (!existsSync(catalogFile)) return;
+    for (const p of discovered().values()) {
+      if (p.capability !== 'task-search-v1') continue;
+      const plugin = current(p.id);
+      if (plugin) return plugin;
+    }
+  }
   function publicFile(id, name) {
+    if (searchAssets.includes(name) && current(id)?.capability === 'task-search-v1') return file(id, name);
     if (!Object.hasOwn(publicFiles, id) || !publicFiles[id].includes(name)) throw new Error('未知插件资源。');
     return file(id, name === 'todo-text.js' ? 'shared/todo-text.mjs' : name);
   }
-  return { directory, list, current, check, has, file, publicFile, withPlugin, install, importFile, change, onChange };
+  return { directory, searchProvider, list, current, check, has, file, publicFile, withPlugin, install, importFile, change, onChange };
 }
 
 export let officialPlugins;

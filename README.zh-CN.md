@@ -244,7 +244,7 @@ Windows 解压版需要保留整个应用目录，再运行 `devkit.exe`。Windo
 
 ### 本地开发诊断与文件分析
 
-在工具库或全局搜索输入想做的事，例如「对比两个压缩包」「截图找不同」或「把 JSON 变成表格」。也可以按名称、格式或缩写搜索，例如 HAR、Parquet、Source Map 或 MyBatis。工具库支持近似拼写，也会列出匹配的共享操作。桌面安装包和独立共享服务随附中文语义模型及运行文件，首次使用即可在本地匹配问句。共享网页只展示当前账号可访问的栏目和资源。
+在工具库或全局搜索输入想做的事，例如「对比两个压缩包」「截图找不同」或「把 JSON 变成表格」。也可以按名称、格式或缩写搜索，例如 HAR、Parquet、Source Map 或 MyBatis。工具库支持近似拼写，也会列出匹配的共享操作。名称、关键词、常用问句和内容识别开箱可用。需要理解更多中文问句时，在桌面或共享主机上安装「离线智能搜索」。模型在使用者的设备上运行。共享网页只展示当前账号可访问的栏目和资源。
 
 工具库分类标签会显示当前搜索的结果数。双表对账按表头与组合业务键匹配，支持 CSV 和 TSV，重复键会列出记录数。表格结果可以筛选、翻页、展开一行详情，下载保留完整结果。
 
@@ -458,7 +458,20 @@ DEVKIT_PROJECT_PASSWORD='替换为独立访问口令' DEVKIT_SHARE_PROJECTS=true
 
 ## 官方插件
 
-在桌面端打开 **偏好设置 → 官方插件**，或从终端运行 `devkit plugin`。两种入口管理当前用户的同一组插件。Mermaid 绘图、待办清单和三种 SSH 目标平台的远程托管运行时均可按需安装。每次安装或启用都会在当前工作台生效。
+在桌面端打开 **偏好设置 → 官方插件**，或从终端运行 `devkit plugin`。两种入口管理当前用户的同一组插件。可按分类、名称、用途或安装状态查找，安装或启用后在当前工作台生效。
+
+下表来自本版本的签名目录。检查更新可发现兼容的官方插件。远程托管按目标机选择，其余通用包适用于全部支持的平台。拆分计划见[官方插件路线图](docs/plugin-roadmap.md)。
+
+| 分类 | 插件 | SSH 目标机 | 离线下载 |
+| --- | --- | --- | --- |
+| 智能增强 | 离线智能搜索 | — | [task-search-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/task-search-1.0.0.devkit-plugin) |
+| 图形与设计 | Mermaid 绘图 | — | [mermaid-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/mermaid-1.0.0.devkit-plugin) |
+| 文档与协作 | 待办清单 | — | [project-todos-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/project-todos-1.0.0.devkit-plugin) |
+| 运行时与驱动 | 远程托管运行时 | Windows x64 | [ssh-node-win32-x64-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/ssh-node-win32-x64-1.0.0.devkit-plugin) |
+| 运行时与驱动 | 远程托管运行时 | Linux x64 | [ssh-node-linux-x64-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/ssh-node-linux-x64-1.0.0.devkit-plugin) |
+| 运行时与驱动 | 远程托管运行时 | Linux ARM64 | [ssh-node-linux-arm64-1.0.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/ssh-node-linux-arm64-1.0.0.devkit-plugin) |
+
+例如，使用 `devkit plugin install task-search` 为总览、工具库和全局搜索增加离线语义匹配。独立服务请在主机执行 `node server/start.mjs --plugins install task-search`，已登录的访客按需加载搜索资源。停用后仍可按关键词查找。
 
 Windows 安装程序会注册命令，Linux 在安装 deb 时注册。macOS 请把 DevKit.app 拖到“应用程序”并启动一次。在新终端运行 `devkit plugin --help` 查看用法。若已有同名命令，请使用[对应平台的完整路径](docs/workspace-sharing.md#官方插件管理)。
 
