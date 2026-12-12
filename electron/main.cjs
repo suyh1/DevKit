@@ -413,7 +413,7 @@ app.whenReady().then(async () => {
     const { createProjectStore } = await import('./server/project-store.mjs');
     const { createProjectHost } = await import('./server/project-host.mjs');
     const { prepareProjectConfigs } = await import('./server/project-configs.mjs');
-    projectStorage = { ...(await prepareProjectConfigs(projectStorage.directory, [path.join(app.getPath('userData'), 'project-center')])), portable: !app.isPackaged || process.platform !== 'darwin' };
+    projectStorage = { ...(await prepareProjectConfigs(projectStorage.directory, [path.join(app.getPath('userData'), 'project-center')], plugins)), portable: !app.isPackaged || process.platform !== 'darwin' };
     projectStore = await createProjectStore(projectStorage.directory);
     try { nginxManager = await (await import('./server/nginx-manager.mjs')).createNginxManager(projectStorage.directory); }
     catch (error) { nginxError = error.message; }
@@ -492,9 +492,10 @@ app.whenReady().then(async () => {
     try {
       if (action === 'session') return { data: { authenticated: true, role: 'owner' } };
       if (action === 'storage') {
-        const { pendingConfigRestore } = await import('./server/config-restore.mjs');
+        const { pendingConfigRestore, readRestoredPlugins } = await import('./server/config-restore.mjs');
         const pending = await pendingConfigRestore(projectStorage.directory);
-        return { data: { ...projectStorage, pending, error: projectError } };
+        const restored = await readRestoredPlugins(projectStorage.directory);
+        return { data: { ...projectStorage, ...restored, pending, error: projectError } };
       }
       if (action === 'preview-config-restore') {
         if (configRestorePreview || finishingConfigRestore) throw new Error('请先完成当前的配置恢复操作。');
@@ -505,15 +506,15 @@ app.whenReady().then(async () => {
           });
           if (selected.canceled || !selected.filePaths.length) return undefined;
           const { prepareConfigRestore } = await import('./server/config-restore.mjs');
-          return prepareConfigRestore(projectStorage.directory, selected.filePaths[0]);
+          return prepareConfigRestore(projectStorage.directory, selected.filePaths[0], plugins);
         })() };
         configRestorePreview = preview;
         try {
           const prepared = await preview.task;
           if (configRestorePreview !== preview) return { data: null };
           if (!prepared) { configRestorePreview = undefined; return { data: null }; }
-          const { filename, files, destination, backup } = prepared;
-          return { data: { id: preview.id, filename, files, destination, backup } };
+          const { filename, files, destination, backup, pluginInventory, pluginWarning } = prepared;
+          return { data: { id: preview.id, filename, files, destination, backup, pluginInventory, pluginWarning } };
         } catch (error) {
           if (configRestorePreview === preview) configRestorePreview = undefined;
           throw error;
@@ -558,7 +559,7 @@ app.whenReady().then(async () => {
         const result = await dialog.showSaveDialog(window, { title: '保存工作台配置备份', defaultPath: 'DevKit-configs.zip', filters: [{ name: 'ZIP', extensions: ['zip'] }] });
         if (result.canceled || !result.filePath) return { data: '' };
         const { saveConfigArchive } = await import('./server/config-archive.mjs');
-        await saveConfigArchive(projectStorage.directory, result.filePath);
+        await saveConfigArchive(projectStorage.directory, result.filePath, plugins);
         return { data: '已保存到 ' + result.filePath };
       }
       if (action === 'open-configs') {

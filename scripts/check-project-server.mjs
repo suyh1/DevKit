@@ -76,6 +76,7 @@ async function launch(directory, reusePassword = false, excludePort) {
     DEVKIT_PROJECT_PASSWORD: password,
     DEVKIT_PROJECT_EDIT: "true",
     DEVKIT_SHARE_PROJECTS: "true",
+    DEVKIT_CONFIG_BACKUP: "true",
     DEVKIT_NGINX_EDIT: "true",
     DEVKIT_HTTP_EDIT: "true",
     DEVKIT_SHARE_NGINX: 'true',
@@ -200,6 +201,22 @@ try {
     configurePlugin('import', archive);
     assert.equal((await host.workspace('project-todos', 'get')).documents[0].id, todo.selectedId);
   }
+  // Download through the authorized portal of the actual unpacked service, then
+  // preview and restore on a clean host with no installed packages.
+  const response = await host.authenticated('/api/sharing/configs.zip');
+  assert.equal(response.status, 200);
+  const source = path.join(folder, 'configs.zip'), restored = path.join(folder, 'restored');
+  await writeFile(source, new Uint8Array(await response.arrayBuffer()));
+  const restore = (...args) => execFileSync(process.execPath,
+    [path.join(installation,'server/start.mjs'),'--restore-configs',source,...args], {
+      env: { ...process.env, DEVKIT_PROJECT_DATA:restored, DEVKIT_PLUGIN_DIR:restored + '.plugins' },
+      encoding:'utf8', windowsHide:true,
+    });
+  const report = restore('--preview');
+  assert.match(report,/未替换配置/);
+  if (process.argv.includes('--with-plugins')) assert.match(report,/project-todos.*尚未安装/);
+  assert.match(restore(),/已恢复 configs.zip/);
+  await assert.rejects(realpath(restored + '.plugins'), { code:'ENOENT' });
   let state = await host.request("state");
   state.profiles[0].projects.push({
     id: "portable",

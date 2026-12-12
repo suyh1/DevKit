@@ -1,4 +1,5 @@
 import type { ProjectState } from "../shared/projects.mjs";
+import type { PluginBackupRecord } from "../shared/plugin-recovery.mjs";
 import type { SharingServices } from '../shared/sharing.mjs';
 import { fetchSharedHost, remoteAccess } from './workspace-remote';
 
@@ -54,15 +55,19 @@ export type Sharing = {
 };
 export type SharingVisitor = { name: string; services: SharingServices; password?: string; hasPassword?: boolean };
 export type SharingAudit = { at: string; visitor: string; action: string; outcome: string };
-export type ProjectStorage = {
+export type ConfigPluginSnapshot = {
+  pluginInventory?: PluginBackupRecord[];
+  pluginWarning?: string;
+};
+export type ProjectStorage = ConfigPluginSnapshot & {
   directory: string;
   portable: boolean;
   migratedFrom: string;
-  pending?: { filename: string; files: number; backup: string };
-  restoredConfig?: { filename: string; backup: string };
+  pending?: ConfigPluginSnapshot & { filename: string; files: number; backup: string };
+  restoredConfig?: ConfigPluginSnapshot & { filename: string; backup: string };
   error?: string;
 };
-export type ConfigRestorePreview = { id: string; filename: string; files: number; destination: string; backup: string };
+export type ConfigRestorePreview = ConfigPluginSnapshot & { id: string; filename: string; files: number; destination: string; backup: string };
 export type Session = {
   services?: SharingServices;
   shareProjects?: boolean;

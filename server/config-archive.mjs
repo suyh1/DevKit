@@ -7,7 +7,95 @@ import { atomicFile } from './atomic-file.mjs';
 const lockDirectories = new Set(['', 'http', 'jar', 'monitor', 'nginx']);
 export const configRestoreDirectory = '.devkit-restore';
 export const configArchiveEntryLimit = 100_000;
+export const inventoryName = '.devkit-plugin-inventory.json';
+export const inventoryLimit = 256 * 1024;
+export const inventoryWarning = '备份中的插件清单不完整或格式无效，已忽略异常内容。请在插件管理中核对所需插件。';
 const changed = () => new Error('打包期间配置文件发生变化，请稍后重新下载。');
+
+// This is a reminder for the user, never a catalog, download source or installation instruction.
+export function inventoryFields(rows, warning = false) {
+  if (!Array.isArray(rows) || rows.length > 1024) return { pluginWarning: inventoryWarning };
+  const seen = new Set(), pluginInventory = [];
+  for (const item of rows) {
+    const { id, version, enabled } = item ?? {};
+    if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(id) || seen.has(id) ||
+        /^(catalog|con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(id) ||
+        typeof version !== 'string' || !/^[1-9]\d{0,7}\.(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})$/.test(version) ||
+        typeof enabled !== 'boolean') {
+      warning = true;
+      continue;
+    }
+    seen.add(id);
+    pluginInventory.push({ id, version, enabled });
+  }
+  return { ...((pluginInventory.length || !warning) && { pluginInventory }), ...(warning && { pluginWarning: inventoryWarning }) };
+}
+
+export function parseInventory(bytes, local = false) {
+  try {
+    const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    if (data.schema === 1) return inventoryFields(data.plugins, local && data.warning === true);
+  } catch { /* Invalid inventory must not prevent a configuration restore. */ }
+  return { pluginWarning: inventoryWarning };
+}
+
+export async function readRestoredPlugins(directory) {
+  const area = path.join(directory, configRestoreDirectory), file = path.join(area, inventoryName);
+  try {
+    if (!(await lstat(area)).isDirectory()) throw new Error();
+    const stat = await lstat(file);
+    if (!stat.isFile() || stat.size > inventoryLimit) throw new Error();
+    const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0));
+    try {
+      const info = await handle.stat();
+      if (!info.isFile() || info.ino !== stat.ino || info.dev !== stat.dev || info.size !== stat.size) throw new Error();
+      const bytes = Buffer.alloc(info.size);
+      if ((await handle.read(bytes)).bytesRead !== info.size) throw new Error();
+      return parseInventory(bytes, true);
+    } finally { await handle.close(); }
+  } catch (error) {
+    return error.code === 'ENOENT' ? {} : { pluginWarning: inventoryWarning };
+  }
+}
+
+function inside(root, file) {
+  const relative = path.relative(root, file);
+  return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
+}
+
+// Resolve the parent of a not-yet-installed store as well, including through aliases.
+async function canonicalDirectory(directory) {
+  try { return await realpath(directory); }
+  catch (error) {
+    if (error.code !== 'ENOENT' || directory === path.dirname(directory)) throw error;
+    return path.join(await canonicalDirectory(path.dirname(directory)), path.basename(directory));
+  }
+}
+
+export async function nestedPluginDirectory(directory, plugins, restoring = false) {
+  if (!plugins?.directory) return;
+  const root = await realpath(directory), configured = path.resolve(plugins.directory);
+  const installed = await canonicalDirectory(configured);
+  // An in-tree link pointing outside the tree would itself be replaced by a restore.
+  if (inside(installed, root) || restoring && (
+    inside(directory, configured) || inside(root, configured) || inside(root, installed)
+  )) {
+    throw new Error('插件安装目录与配置目录重叠。请先将插件安装目录与 configs 分开放置，再重试。');
+  }
+  if (inside(root, installed)) return installed;
+}
+
+async function backupInventory(root, plugins) {
+  const { pluginInventory = [] } = await readRestoredPlugins(root);
+  const merged = new Map(pluginInventory.map(item => [item.id, item]));
+  for (const { id, installedVersion, status } of plugins.list()) {
+    if (!installedVersion || !['enabled', 'disabled'].includes(status)) continue;
+    merged.set(id, { id, version: installedVersion, enabled: status === 'enabled' });
+  }
+  const fields = inventoryFields([...merged.values()]);
+  if (fields.pluginWarning) throw new Error('插件清单过大或格式无效，请在插件管理中核对后重试。');
+  return Buffer.from(JSON.stringify({ schema: 1, plugins: fields.pluginInventory }));
+}
 
 async function openMember({ filename, stat }) {
   if (await realpath(filename) !== filename) throw changed();
@@ -21,9 +109,12 @@ async function openMember({ filename, stat }) {
   } catch (error) { await handle.close(); throw error; }
 }
 
-export async function configArchive(directory, signal) {
+export async function configArchive(directory, signal, plugins) {
   const { ZipFile } = await import('yazl');
   const root = await realpath(directory);
+  const installed = await nestedPluginDirectory(directory, plugins);
+  const offline = await plugins?.offlineFolder?.();
+  const inventory = plugins && await backupInventory(root, plugins);
   const directories = [], files = [];
   async function collect(relative) {
     signal?.throwIfAborted();
@@ -33,14 +124,16 @@ export async function configArchive(directory, signal) {
     if (directories.length + files.length > configArchiveEntryLimit) throw new Error('配置文件和目录过多，无法导出。');
     for (const entry of await readdir(folder, { withFileTypes: true })) {
       if (!entry.isDirectory() && !entry.isFile()) continue;
-      if (!relative && entry.name.toLowerCase() === configRestoreDirectory) continue;
+      if (!relative && [configRestoreDirectory, inventoryName].includes(entry.name.toLowerCase())) continue;
       if (relative === 'sharing' && entry.name === 'archive-products') continue;
       if (entry.name.toLowerCase() === '.lock' && lockDirectories.has(relative)) continue;
       if (/^\.devkit-[a-f0-9-]{36}\.tmp$/.test(entry.name)) continue;
       if (entry.name.includes('\\')) throw new Error('文件名包含反斜线，无法安全打包：' + entry.name);
       const member = path.posix.join(relative, entry.name);
-      if (entry.isDirectory()) { await collect(member); continue; }
       const filename = path.join(root, member);
+      if (installed && path.relative(installed, filename) === '') continue;
+      if (entry.isDirectory()) { await collect(member); continue; }
+      if (offline && inside(offline, filename) && /^(?:official-plugins\.json|.*\.devkit-plugin)$/i.test(entry.name)) continue;
       const stat = await lstat(filename, { bigint: true });
       if (!stat.isFile()) throw changed();
       files.push({ name: 'configs/' + member, filename, stat });
@@ -48,6 +141,7 @@ export async function configArchive(directory, signal) {
     }
   }
   await collect('');
+  if (inventory && directories.length + files.length >= configArchiveEntryLimit) throw new Error('配置文件和目录过多，无法导出。');
 
   async function* compress() {
     signal?.throwIfAborted();
@@ -57,6 +151,7 @@ export async function configArchive(directory, signal) {
     if (signal) addAbortSignal(signal, zip.outputStream);
     try {
       for (const name of directories) zip.addEmptyDirectory(name);
+      if (inventory) zip.addBuffer(inventory, 'configs/' + inventoryName, { mode: 0o600 });
       for (const file of files) {
         const options = { mtime: file.stat.mtime, mode: Number(file.stat.mode), size: Number(file.stat.size) };
         zip.addReadStreamLazy(file.name, options, callback => {
@@ -78,14 +173,14 @@ export async function configArchive(directory, signal) {
   return Readable.from(compress(), { objectMode: false });
 }
 
-export async function saveConfigArchive(directory, destination) {
+export async function saveConfigArchive(directory, destination, plugins) {
   const root = await realpath(directory);
   const parent = await realpath(path.dirname(destination));
   const relative = path.relative(root, parent);
   if (!(relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative))) {
     throw new Error('请将 ZIP 保存到 configs 目录以外的位置。');
   }
-  const archive = await configArchive(root);
+  const archive = await configArchive(root, undefined, plugins);
   try { await atomicFile(destination, archive); }
   finally { archive.destroy(); }
 }

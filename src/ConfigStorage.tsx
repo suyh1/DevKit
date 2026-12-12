@@ -7,16 +7,20 @@ import { useConfirmation } from './Confirmation';
 import { copyText } from './motion-primitives';
 import { downloadBlob } from './files';
 import { isProjectDesktop, projectRequest, type ConfigRestorePreview, type ProjectStorage } from './project-api';
+import { openPluginManager, type PluginView } from './official-plugins';
+import ConfigPluginReview from './ConfigPluginReview';
 
 export default function ConfigStorage({ portal = false, canDownload = true } = {}) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (portal || !isProjectDesktop()) return;
     let active = true;
+    const showStorage = () => setOpen(true);
+    window.addEventListener('devkit:open-config-storage', showStorage);
     void projectRequest<ProjectStorage>('storage').then(storage => {
       if (active && (storage.restoredConfig || (storage.pending && storage.error))) setOpen(true);
     }, () => {});
-    return () => { active = false; };
+    return () => { active = false; window.removeEventListener('devkit:open-config-storage', showStorage); };
   }, [portal]);
   if (!portal && !isProjectDesktop()) return null;
   return <><button type="button" className="text-button config-storage-trigger" aria-haspopup="dialog" title="配置文件" aria-label="配置文件" onClick={() => setOpen(true)}>
@@ -34,6 +38,11 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
   const restoreButton = useRef<HTMLButtonElement>(null);
   const pendingButton = useRef<HTMLButtonElement>(null);
   const confirm = useConfirmation();
+  const lastRestore = storage?.restoredConfig ?? (storage?.pluginInventory || storage?.pluginWarning ? storage : undefined);
+  function reviewPlugin(id: string, view: PluginView) {
+    close();
+    requestAnimationFrame(() => openPluginManager(id, view));
+  }
   useEffect(() => {
     if (portal) return;
     let active = true;
@@ -81,7 +90,9 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
             <strong>{preview.filename}</strong> · {preview.files} 个文件
             <span className="confirm-path">将替换 <code>{preview.destination}</code></span>
             <span className="confirm-path">原配置将保留在 <code>{preview.backup}</code></span>
-            DevKit 会自动重启并完成恢复，当前的共享连接会断开。备份可能包含共享设置、任务定义和凭据，请确认来源可信。
+            DevKit 会自动重启，当前共享连接会断开。本机已启用的服务和定时任务可能按恢复后的配置运行。备份可能包含凭据，请确认来源可信。
+            <span className="config-restore-impact">ZIP 不含插件安装包。若缺少插件，已保存的业务数据仍会恢复。备份中的启停状态仅供参考，不会自动安装插件或改变本机插件状态。</span>
+            <ConfigPluginReview snapshot={preview} />
           </>,
           cancel: '取消',
           confirm: '恢复并重启',
@@ -123,9 +134,6 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
       </div>
       {portal && !canDownload && <p>下载需要主机授予“下载工作台配置备份”权限。</p>}
     </div>
-    <h3>备份与迁移</h3>
-    <p>备份前请保存修改。ZIP 包含工作台数据和凭据，请妥善保管。</p>
-    <p>{portal ? '请在共享主机的 DevKit 桌面端恢复配置。独立服务可在主机使用恢复命令。' : '选择 DevKit 导出的 ZIP，核对恢复位置后，DevKit 会自动重启并完成恢复。'}</p>
     {storage?.pending && <div className="pc-path">
       <p role="status">等待恢复 {storage.pending.filename}（{storage.pending.files} 个文件）。</p>
       <p>原配置将保留在 <code>{storage.pending.backup}</code>。</p>
@@ -133,8 +141,14 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
         <button ref={pendingButton} className="secondary-button" disabled={saving || restoring} onClick={() => void restore('retry')}>继续恢复</button>
         <button className="text-button" disabled={saving || restoring} onClick={() => void restore('cancel')}>取消待恢复备份</button>
       </div>
+      <ConfigPluginReview snapshot={storage.pending} />
     </div>}
     {storage?.restoredConfig && <p role="status">已恢复 {storage.restoredConfig.filename}。{storage.restoredConfig.backup && <>原配置位于 <code>{storage.restoredConfig.backup}</code>。</>}</p>}
+    {lastRestore && !storage?.pending && <ConfigPluginReview snapshot={lastRestore} onOpen={window.devkitPlugins ? reviewPlugin : undefined} />}
+    <h3>备份与迁移</h3>
+    <p>备份前请保存修改。ZIP 包含已保存的工作台数据和凭据，请妥善保管。插件清单只记录版本和启停状态，不含插件安装包。</p>
+    <p>恢复配置时，备份中的启停状态仅供参考。本机插件状态保持不变，缺少的插件不会自动安装，已保存的业务数据仍会保留。</p>
+    <p>{portal ? '请在共享主机的 DevKit 桌面端恢复配置。独立服务可在主机使用恢复命令。' : '选择 DevKit 导出的 ZIP，核对恢复位置后，DevKit 会自动重启并完成恢复。'}</p>
     <p>服务程序、服务目录中的配置原件、外部私钥等位于 configs 之外的文件需另行备份。</p>
     {storage?.migratedFrom && <p>已从 {storage.migratedFrom} 迁入旧版项目。</p>}
     <h3>目录与文件说明</h3>

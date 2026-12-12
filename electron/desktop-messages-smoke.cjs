@@ -27,7 +27,9 @@ async function verifyRestore(window, installation, output) {
   const { saveConfigArchive } = await import('../server/config-archive.mjs');
   await fs.mkdir(folder);
   await fs.writeFile(path.join(folder, 'example.txt'), '配置恢复确认用例');
-  await saveConfigArchive(folder, zip);
+  const catalog = await run(window, 'window.devkitPlugins.request("list")');
+  const installed = catalog.map(({id, version}, i) => ({id, installedVersion:version, status:i%2 ? 'disabled' : 'enabled'}));
+  await saveConfigArchive(folder, zip, { list: () => installed });
   const badZip = path.join(installation, 'invalid-configs.zip');
   await fs.writeFile(badZip, '不是 ZIP');
   const originalOpen = dialog.showOpenDialog;
@@ -47,6 +49,21 @@ async function verifyRestore(window, installation, output) {
       await run(window, `document.documentElement.dataset.theme=${JSON.stringify(theme)}`);
       await click(window, panel, '恢复 configs ZIP');
       await wait(() => run(window, `document.querySelector('${confirmation} h2')?.textContent === '恢复配置并重启 DevKit？'`));
+      const review = confirmation + ' .config-plugin-review';
+      await wait(() => run(window, `!!document.querySelector('${review} .config-plugin-toggle')`));
+      await run(window, `document.querySelector('${review} .config-plugin-toggle').click()`);
+      await wait(() => run(window, `document.querySelectorAll('${review} [data-restore-plugin]').length === ${catalog.length}`));
+      assert.equal(await run(window, `document.querySelectorAll('${review} [data-plugin-source]').length`),0);
+      for (const index of [0, catalog.length - 1]) {
+        assert.ok(await run(window, `(() => {
+          const row = document.querySelectorAll('${review} [data-restore-plugin]')[${index}];
+          row.scrollIntoView({ block:'nearest', behavior:'instant' });
+          const r = row.getBoundingClientRect(), box = row.parentElement.getBoundingClientRect();
+          const b = document.querySelector('${confirmation} .confirm-discard')?.getBoundingClientRect();
+          return r.top >= box.top - 2 && r.bottom <= box.bottom + 2 && b?.bottom <= innerHeight;
+        })()`), '恢复清单首末项及操作应可见 ' + width + '/' + index);
+      }
+      await run(window, `document.querySelector('${review} .config-plugin-toggle').click()`);
       const visible = await run(window, `(() => {
         const dialog = document.querySelector('${confirmation}'), rect = dialog.getBoundingClientRect();
         return {
@@ -195,6 +212,20 @@ module.exports.verifyRestart = async function verifyRestart(window, installation
     await wait(() => run(window, `document.querySelector('${panel}')?.innerText.includes('已恢复 restart-configs.zip')`));
     assert.ok((await run(window, `document.querySelector('${panel}').innerText`)).includes(restoredConfig.backup));
     assert.equal(await run(window, '!!document.querySelector(".close-choice[open]")'), false);
+    assert.deepEqual(restoredConfig.pluginInventory.map(p=>p.id),['excel','unknown-workspace']);
+    assert.equal((await run(window, 'window.devkitPlugins.request("list")')).find(p => p.id === 'excel').status, 'available');
+    await run(window, `document.querySelector('${panel} .config-plugin-toggle').click()`);
+    const row = panel + ' [data-restore-plugin=excel]';
+    await wait(() => run(window, `!!document.querySelector('${row} [data-plugin-source=offline]')`));
+    assert.equal(await run(window, `!!document.querySelector('${panel} [data-issue=unknown] button')`),false);
+    await run(window, `document.querySelector('${row} [data-plugin-source=catalog]').click()`);
+    await wait(() => run(window, '!!document.querySelector(".official-plugin-page:not([hidden]) [data-plugin-id=excel][data-selected=true]")'));
+    await run(window, 'document.querySelector("button.config-storage-trigger").click()');
+    await wait(() => run(window, `!!document.querySelector('${panel} .config-plugin-toggle')`));
+    await run(window, `document.querySelector('${panel} .config-plugin-toggle').click()`);
+    await wait(() => run(window, `!!document.querySelector('${row} [data-plugin-source=offline]')`));
+    await run(window, `document.querySelector('${row} [data-plugin-source=offline]').click()`);
+    await wait(() => run(window, '!!document.querySelector(".official-plugin-page:not([hidden]) [data-offline=choose]")'));
     console.log('DevKit reopened automatically, displayed the restoration result and kept the original config.');
     return true;
   }
@@ -203,7 +234,10 @@ module.exports.verifyRestart = async function verifyRestart(window, installation
   await fs.mkdir(source);
   await fs.writeFile(path.join(source, markerName), 'restored configuration');
   await fs.writeFile(path.join(configs, markerName), 'original configuration');
-  await saveConfigArchive(source, zip);
+  await saveConfigArchive(source, zip, {list: () => [
+    {id:'excel',installedVersion:'1.0.0',status:'disabled'},
+    {id:'unknown-workspace',installedVersion:'1.0.0',status:'enabled'},
+  ]});
   dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [zip] });
   await run(window, 'window.devkitDesktop.closeSettings("set", "tray")');
   await run(window, 'document.querySelector(".overview-library-entry").click()');

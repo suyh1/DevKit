@@ -35,15 +35,16 @@ ${configDirectory.map(group => [
 
 桌面顶栏「配置文件」可下载 configs ZIP，或选择备份并让 DevKit 自动重启以完成恢复。
 独立服务停止后可运行 node server/start.mjs --restore-configs <备份.zip>。
+加上 --preview 可先核对插件差异。恢复后请按需安装缺少的插件。
 原配置会保存在 .devkit-restore 下。目录含有共享凭据，请妥善保管。
 仅迁移项目时可使用项目中心的 JSON 导出和合并导入。
 `;
 
-export async function prepareProjectConfigs(directory, legacyDirectories = []) {
+export async function prepareProjectConfigs(directory, legacyDirectories = [], plugins) {
   directory = path.resolve(directory);
   let release;
   try {
-    const restoredConfig = await applyConfigRestore(directory);
+    const restoredConfig = await applyConfigRestore(directory, plugins);
     await mkdir(directory, { recursive: true });
     release = await acquireProjectLock(directory);
     await organizeConfigs(directory);

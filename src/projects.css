@@ -1206,7 +1206,35 @@ body:has(.pc-login) {
 .config-storage-dialog .pc-actions { flex-wrap: wrap; }
 .config-storage-dialog a.run-button { text-decoration: none; }
 .config-storage-dialog .pc-modal-body > h3 { margin: 16px 0 4px; }
-.config-storage-dialog .pc-modal-body > p { color: var(--muted); line-height: 1.6; margin: 4px 0; }
+.config-storage-dialog .pc-modal-body > p { color: var(--muted); line-height: 1.6; margin: 4px 0; overflow-wrap:anywhere; }
+.config-storage-dialog .pc-path + .pc-path { margin-top: 12px; overflow-wrap: anywhere; }
+.confirm-dialog:has(.config-plugin-review) { width: min(550px, calc(100vw - 32px)); }
+.confirm-dialog:has(.config-plugin-review) > p { line-height: 1.65; margin: 15px 0 18px; }
+.config-restore-impact { display: block; margin-top: 8px; }
+.config-plugin-review {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px;
+  margin-block: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 9px;
+  background: var(--soft); color: var(--muted); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere;
+}
+.config-plugin-review strong { color: var(--text); }
+.config-plugin-counts, .config-plugin-heading, .config-plugin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 12px; }
+.config-plugin-counts { font-variant-numeric: tabular-nums; }
+.config-plugin-heading { justify-content: space-between; }
+.config-plugin-heading > span { color: var(--accent); font-size: 12px; }
+.config-plugin-review .text-button { display: inline-flex; align-items: center; gap: 4px; padding: 4px 0; font-size: 13px; }
+.config-plugin-toggle { justify-self: start; }
+.config-plugin-toggle[aria-expanded=true] svg { transform: rotate(180deg); }
+.config-plugin-list:not([hidden]) {
+  display: block; max-height: min(260px, 28dvh); overflow: auto; overscroll-behavior: contain;
+  scroll-padding: 8px; background: var(--surface); border-radius: 6px; border: 1px solid var(--line);
+}
+.config-plugin-list [role=listitem] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 9px 12px; }
+.config-plugin-list [role=listitem] + [role=listitem] { border-top: 1px solid var(--line); }
+@media (max-width: 480px) {
+  .config-plugin-review { padding: 9px 10px; font-size: 12px; }
+  .config-plugin-list [role=listitem] { padding: 8px; }
+  .config-plugin-actions { gap: 2px 9px; }
+}
 .config-directory-list { margin-top: 8px; border-top: 1px solid var(--line); }
 .config-directory-list details { border-bottom: 1px solid var(--line); }
 .config-directory-list summary { padding: 9px 0; cursor: pointer; }

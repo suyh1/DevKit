@@ -22,6 +22,13 @@ export const DETECTION_LIMIT = 200_000;
 
 // Desktop actions stay outside the tool and shared-workspace registries.
 export type PluginSuggestion = { kind: 'plugin'; id: 'official-plugins'; view: PluginView; name: string; reason: string };
+export type ConfigSuggestion = { kind:'config'; id:'config-storage'; name:string; reason:string };
+export function configSuggestion(input: string): ConfigSuggestion | undefined {
+  if (input.length > 160 || /[\r\n]/.test(input)) return;
+  const query = requestedText(normalizeActionQuery(input)).replace(/\s+/g, '').replace(/^(?:我想要?|我要|请?帮我|请|怎么|如何)/, '');
+  if (/^(?:(?:恢复|导入|导出|备份|下载|迁移)(?:devkit)?(?:configs(?:zip)?|工作台配置|插件配置|配置备份)|(?:核对|查看|补齐)(?:恢复后|备份中|迁移后)(?:的)?(?:缺少的)?插件(?:清单)?)$/i.test(query))
+    return {kind:'config', id:'config-storage', name:'配置文件', reason:'备份或恢复 configs ZIP，核对需要补齐的插件'};
+}
 export const offlinePlugins: PluginSuggestion = {
   kind: 'plugin', id: 'official-plugins', view: 'offline', name: '离线安装插件', reason: '选择插件包所在的文件夹，核对后安装',
 };

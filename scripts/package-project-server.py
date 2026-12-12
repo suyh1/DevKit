@@ -100,7 +100,9 @@ workspace and permission matrix, HTTPS settings, and visitor access controls.
 Configuration defaults to ./configs beside server/. To restore a ZIP, stop
 the server and run node server/start.mjs --restore-configs <backup.zip> with
 the same DEVKIT_PROJECT_DATA setting used at launch. If interrupted, rerun
-the command with the same backup. Keep copies containing secrets private.
+the command with the same backup. Add --preview to check the destination and
+plugin differences before restoring. Packages and their enabled state stay
+local. Keep copies containing secrets private.
 No user data is included in this archive. See GUIDE.zh-CN.md for setup.
 ''')
 

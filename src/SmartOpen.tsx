@@ -3,7 +3,7 @@ import { TextArea } from './TextControl';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Braces, ClipboardPaste, FileUp, ListChecks, Pipette, ScanLine } from 'lucide-react';
 import { MotionButton } from './Motion';
-import { DETECTION_LIMIT, inspectContent, matchingFileTools, offlinePlugins, pluginSuggestion, type PluginSuggestion, type Suggestion } from './detection';
+import { DETECTION_LIMIT, configSuggestion, type ConfigSuggestion, inspectContent, matchingFileTools, offlinePlugins, pluginSuggestion, type PluginSuggestion, type Suggestion } from './detection';
 import { defaultOptions } from './tools';
 import { experienceFor } from './tool-experience';
 import { modShortcut } from './platform-keys';
@@ -17,7 +17,7 @@ import { readText } from './files';
 
 export type DetectedFile = { fileName: string; encoding: string };
 export type OpenDetection = (match: Suggestion, file?: DetectedFile, selectedFiles?: readonly File[]) => void;
-type OverviewMatch = Suggestion | PluginSuggestion;
+type OverviewMatch = Suggestion | PluginSuggestion | ConfigSuggestion;
 const samples = [
   { label: 'JSON', text: '{"items":[{"name":"DevKit","count":3}]}', Icon: Braces },
   { label: '色值', text: '#1984ae', Icon: Pipette },
@@ -45,6 +45,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
   const [selectedFiles, setSelectedFiles] = useState<readonly File[]>();
   function openMatch(match: OverviewMatch) {
     if (match.kind === 'plugin') openPluginManager(undefined, match.view);
+    else if (match.kind === 'config') window.dispatchEvent(new Event('devkit:open-config-storage'));
     else onOpen(match, source, selectedFiles);
   }
   const desktop = window.devkitDesktop;
@@ -65,8 +66,8 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
   function inspect(value: string, fileName?: string): OverviewMatch[] {
     window.clearTimeout(typingTimer.current);
     try {
-      const plugin = window.devkitPlugins && pluginSuggestion(value);
-      const { suggestions: matches, plainText } = plugin ? { suggestions: [plugin], plainText: false } : inspectContent(value, fileName);
+      const desktopAction = window.devkitPlugins && (configSuggestion(value) || pluginSuggestion(value));
+      const { suggestions: matches, plainText } = desktopAction ? { suggestions: [desktopAction], plainText: false } : inspectContent(value, fileName);
       const unresolved = plainText && isTaskQuery(value);
       setUnmatchedQuery(unresolved ? value : '');
       setSuggestions(matches);
@@ -232,11 +233,11 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
       : offerSearch ? <>没有找到明确匹配的操作。<button type="button" className="text-button" onClick={offerSearch}>用「离线智能搜索」增强语句匹配</button></>
       : unavailable ? <>本地语义匹配暂不可用。 <button type="button" className="text-button" onClick={retry}>重试</button></>
       : '没有找到明确匹配的操作。'}</p>}
-    {(['tool', 'workspace', 'plugin'] as const).map(kind => {
+    {(['tool', 'workspace', 'plugin', 'config'] as const).map(kind => {
       const matches = suggestions.filter(match => match.kind === kind);
       if (!matches.length) return null;
       const button = (match: OverviewMatch) => {
-        if (match.kind === 'plugin') return <button type="button" className="smart-suggestion" key={match.id} onClick={() => openMatch(match)}>
+        if (match.kind === 'plugin' || match.kind === 'config') return <button type="button" className="smart-suggestion" key={match.id} onClick={() => openMatch(match)}>
           <span><strong>{match.name}</strong><small>{match.reason}</small></span><ArrowRight size={15} aria-hidden="true" />
         </button>;
         const action = toolPluginAction(match.id, plugins);
@@ -249,7 +250,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
       };
       if (plainTextOnly) return <details key={unmatchedQuery} className="smart-open-results"><summary>作为普通文本处理</summary>
         <div className="smart-suggestions">{matches.map(button)}</div></details>;
-      const label = { tool: '本机工具', workspace: '共享栏目', plugin: '官方插件' }[kind];
+      const label = { tool: '本机工具', workspace: '共享栏目', plugin: '官方插件', config: '备份与恢复' }[kind];
       return <section key={kind} className="smart-open-results" aria-label={label}>
         <p role="status">{label} <span>{matches.length}</span></p>
         <div className="smart-suggestions">{matches.slice(0, 6).map(button)}</div>

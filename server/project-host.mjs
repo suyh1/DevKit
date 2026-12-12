@@ -305,7 +305,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             const closed = new AbortController();
             response.once('close', () => closed.abort());
             const signal = AbortSignal.any([session.abort.signal, closed.signal]);
-            const archive = await configArchive(store.directory, signal);
+            const archive = await configArchive(store.directory, signal, officialPlugins);
             try {
               ensureCurrentSession();
               response.setHeader('Content-Type', 'application/zip');

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { detectTools, inspectContent, matchingFileTools, pluginSuggestion } from './detection';
+import { configSuggestion, detectTools, inspectContent, matchingFileTools, pluginSuggestion } from './detection';
 import { parseHttpConfig } from './http-model';
 import { findArchiveFolder } from './archive-path';
 import { tools, type ToolId } from './tools';
@@ -161,6 +161,13 @@ describe('推荐顺序和打开方式', () => {
     const matches = detectTools(input).map(match => match.id);
     expect(matches).toContain(related);
     expect(matches).not.toContain('code-format');
+  });
+  it('配置恢复与插件核对只导航到配置面板，不接管普通 ZIP 或项目导入', () => {
+    for (const input of ['恢复 configs ZIP', '导出插件配置', '迁移 DevKit 工作台配置', '核对恢复后的插件清单', '补齐备份中缺少的插件']) {
+      expect(configSuggestion(input), input).toMatchObject({ kind: 'config', id: 'config-storage' });
+    }
+    for (const input of ['不要恢复 configs ZIP','导入项目 JSON','configs.zip','导出离线插件库','备份数据库','https://host/configs'])
+      expect(configSuggestion(input), input).toBeUndefined();
   });
   it('桌面端总览区分官方插件和离线安装，不从输入或文件名直接执行安装', () => {
     for (const input of ['官方插件', '管理官方插件', '打开插件管理', 'DevKit 官方插件']) {

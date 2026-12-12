@@ -142,9 +142,13 @@ export default function OfficialPluginManager({ active, target, view, onView, on
   function canReplace(id: string) {
     return window.dispatchEvent(new CustomEvent('devkit-plugin-before-remove', { detail: { id }, cancelable: true }));
   }
+  function confirmSchedule() {
+    return confirm({ title: '启用定时任务？', detail: '本机已保存或从备份恢复的计划会从下次计划时间开始执行。请先确认配置来源可信，错过的任务不会补跑。', confirm: '继续并启用', cancel: '取消' });
+  }
   async function installLocal(rows: OfficialPlugin[]) {
     const bridge = window.devkitPlugins;
     if (!bridge || !rows.length || busy || loading) return;
+    if (rows.some(row => row.id === 'cron-jobs' && row.status === 'available') && !await confirmSchedule()) return;
     const started = visit.current;
     const failed = new Map(failures);
     let errors = 0;
@@ -183,6 +187,7 @@ export default function OfficialPluginManager({ active, target, view, onView, on
     const bridge = window.devkitPlugins;
     if (!bridge || busy) return;
     if (offline && plugin && (action === 'install' || action === 'update')) return installLocal([plugin]);
+    if (plugin?.id === 'cron-jobs' && (action === 'enable' || action === 'install') && !await confirmSchedule()) return;
     if (plugin && (action === 'uninstall' || action === 'disable' || action === 'update')) {
       if (!canReplace(plugin.id)) {
         setMessage('请先在待办清单中保存或放弃当前编辑。'); return;

@@ -4,7 +4,12 @@ import { lstat, mkdir, mkdtemp, open, readFile, readdir, rename, rm, statfs, wri
 import { randomUUID } from 'node:crypto';
 import { acquireProjectLock } from './project-lock.mjs';
 
-import { configArchiveEntryLimit, configRestoreDirectory } from './config-archive.mjs';
+import { atomicFile } from './atomic-file.mjs';
+import {
+  configArchiveEntryLimit, configRestoreDirectory, inventoryFields, inventoryLimit, inventoryName,
+  inventoryWarning, nestedPluginDirectory, parseInventory,
+} from './config-archive.mjs';
+export { readRestoredPlugins } from './config-archive.mjs';
 
 function locations(directory) {
   const target = path.resolve(directory);
@@ -36,20 +41,42 @@ function memberParts(name, directory) {
   return parts;
 }
 
+async function extractInventory(entry) {
+  if (entry.uncompressedSize > inventoryLimit) return { pluginWarning: inventoryWarning };
+  try {
+    const bytes = Buffer.alloc(entry.uncompressedSize);
+    let offset = 0;
+    await entry.getData(new WritableStream({
+      write(chunk) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+      },
+    }), { checkCrc32: true });
+    if (offset === bytes.length) return parseInventory(bytes);
+  } catch { /* The inventory is optional. Other entries still undergo full verification. */ }
+  return { pluginWarning: inventoryWarning };
+}
+
 async function extract(source, destination, parent) {
   const zip = await import('@zip.js/zip.js');
   const { BlobReader, ZipReader } = zip;
   const reader = new ZipReader(new BlobReader(await openAsBlob(source)), { strictness: 'strict', useWebWorkers: false });
   const entries = [], names = new Set(), files = new Set();
   const disk = await statfs(parent, { bigint: true });
-  let size = 0n, fileCount = 0;
+  let size = 0n, fileCount = 0, entryCount = 0, inventory;
   try {
     for await (const entry of reader.getEntriesGenerator()) {
-      if (entries.length === configArchiveEntryLimit) throw new Error('配置备份中的文件和目录过多。');
+      if (++entryCount > configArchiveEntryLimit) throw new Error('配置备份中的文件和目录过多。');
       const parts = memberParts(entry.filename, entry.directory);
       const mode = (entry.unixMode ?? 0) & 0o170000;
-      if (entry.encrypted || (mode && mode !== (entry.directory ? 0o040000 : 0o100000)) ||
-          !Number.isSafeInteger(entry.uncompressedSize) || entry.uncompressedSize < 0) {
+      const unsupported = entry.encrypted || (mode && mode !== (entry.directory ? 0o040000 : 0o100000)) ||
+        !Number.isSafeInteger(entry.uncompressedSize) || entry.uncompressedSize < 0;
+      if (parts[0]?.toLowerCase() === inventoryName) {
+        inventory = inventory || unsupported || entry.directory || parts.length !== 1
+          ? { pluginWarning: inventoryWarning } : await extractInventory(entry);
+        continue;
+      }
+      if (unsupported) {
         throw new Error('配置备份包含加密条目或不支持的文件类型。');
       }
       const normalized = parts.join('/').normalize('NFC');
@@ -92,7 +119,7 @@ async function extract(source, destination, parent) {
         await handle.close();
       }
     }
-    return fileCount;
+    return { files: fileCount, ...inventory };
   } catch (error) {
     if (!error.code && Object.entries(zip).some(([key, message]) => key.startsWith('ERR_') && typeof message === 'string' && error.message.startsWith(message)))
       throw new Error('无法读取配置备份。请重新下载完整的 DevKit configs ZIP 后重试。');
@@ -107,10 +134,11 @@ function localTimestamp(date = new Date()) {
   return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
 }
 
-export async function prepareConfigRestore(directory, source) {
+export async function prepareConfigRestore(directory, source, plugins) {
   const paths = locations(directory);
   await mkdir(paths.target, { recursive: true, mode: 0o700 });
   await directoryExists(paths.target);
+  await nestedPluginDirectory(paths.target, plugins, true);
   await mkdir(paths.area, { recursive: true, mode: 0o700 });
   await directoryExists(paths.area);
   if (await directoryExists(paths.pending)) throw new Error('已有配置备份等待恢复，请先取消或继续恢复。');
@@ -122,17 +150,18 @@ export async function prepareConfigRestore(directory, source) {
     await rm(temporary, { recursive: true, force: true });
   };
   try {
-    const files = await extract(source, path.join(temporary, 'configs'), paths.area);
+    const { files, ...inventory } = await extract(source, path.join(temporary, 'configs'), paths.area);
     const backupName = `${paths.name}-before-restore-${localTimestamp()}-${randomUUID().slice(0, 8)}`;
-    const metadata = { backupName, filename: path.basename(source), files };
+    const metadata = { backupName, filename: path.basename(source), files, ...inventory };
     await writeFile(path.join(temporary, 'restore.json'), JSON.stringify(metadata), { flag: 'wx', mode: 0o600 });
     return {
-      filename: metadata.filename, files, destination: paths.target, backup: path.join(paths.area, backupName),
+      filename: metadata.filename, files, destination: paths.target, backup: path.join(paths.area, backupName), ...inventory,
       async queue() {
         const release = await acquireProjectLock(paths.lock);
         try {
           if (await directoryExists(paths.pending)) throw new Error('已有配置备份等待恢复。');
           await rename(temporary, paths.pending);
+          return await readPending(paths);
         } finally {
           await release();
         }
@@ -155,7 +184,9 @@ async function readPending(paths) {
       typeof data.filename !== 'string' || !Number.isSafeInteger(data.files) || data.files < 1) {
     throw new Error('待恢复的配置备份信息无效。');
   }
-  return { filename: data.filename, files: data.files, backup: path.join(paths.area, data.backupName) };
+  const inventory = Object.hasOwn(data, 'pluginInventory') || Object.hasOwn(data, 'pluginWarning')
+    ? inventoryFields(data.pluginInventory, data.pluginWarning !== undefined) : {};
+  return { filename: data.filename, files: data.files, backup: path.join(paths.area, data.backupName), ...inventory };
 }
 
 export const pendingConfigRestore = directory => readPending(locations(directory));
@@ -184,9 +215,10 @@ async function moveConfigEntries(from, to, skip = new Set()) {
   }
 }
 
-export async function applyConfigRestore(directory) {
+export async function applyConfigRestore(directory, plugins) {
   const paths = locations(directory);
   if (!await readPending(paths)) return undefined;
+  await nestedPluginDirectory(paths.target, plugins, true);
   const release = await acquireProjectLock(paths.lock);
   try {
     const pending = await readPending(paths);
@@ -205,10 +237,23 @@ export async function applyConfigRestore(directory) {
         await mkdir(installing, { mode: 0o700 });
       }
       await moveConfigEntries(next, paths.target);
+      // Save a local reminder only once the files have moved. Replacement is
+      // idempotent if a crash leaves the queued restore ready for another try.
+      const record = path.join(paths.area, inventoryName);
+      const { files, ...result } = pending;
+      try {
+        if (pending.pluginInventory || pending.pluginWarning) {
+          await atomicFile(record, JSON.stringify({
+            schema: 1, plugins: pending.pluginInventory ?? [], warning: !!pending.pluginWarning,
+          }), 0o600);
+        } else await rm(record, { force: true });
+      } catch {
+        result.pluginWarning = '配置已恢复，但无法保存本次插件清单。请在插件管理中核对所需插件。';
+      }
       const completed = path.join(paths.area, 'completed-' + randomUUID());
       await rename(paths.pending, completed);
       await rm(completed, { recursive: true }).catch(() => {});
-      return { filename: pending.filename, backup: pending.backup };
+      return result;
     } catch (error) {
       throw new Error(`${error.message}\n再次执行恢复时会从中断处继续。已有配置备份的位置：${pending.backup}`, { cause: error });
     } finally {
