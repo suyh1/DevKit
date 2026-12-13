@@ -1,3 +1,4 @@
+import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 import { useActiveCatalog } from './active-catalog';
 import { TextArea } from './TextControl';
 import { useEffect, useRef, useState } from 'react';
@@ -232,7 +233,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
     </div>
     {!searchProvider && !suggestions.length && <p className="smart-open-status">
       可按名称或插件命令打开。识别内容和问句需要
-      <button type="button" className="text-button" onClick={() => openPluginManager(plugins.find(p => p.capability === 'task-search-v1')?.id)}>离线智能搜索</button>。
+      <button type="button" className="text-button" onClick={() => openPluginManager(plugins.find(p => p.capability === adapterTypes.search)?.id)}>离线智能搜索</button>。
     </p>}
     {error && <p role="alert" className="smart-open-error">{error}</p>}
     {detected.length > 0 && !suggestions.length && !plainTextOnly && <p role="status" className="smart-open-status">没有找到匹配的操作。</p>}

@@ -8,7 +8,7 @@ import { buildFingerprint, desktopSources, releaseTargets, sha256, validateIdent
 import { desktopLocales } from './desktop-locales.mjs';
 import { cleanArtifacts } from './clean-artifacts.mjs';
 import { supportedPluginFor, validateCatalog } from '../server/plugin-catalog.mjs';
-const catalogFile = new URL('../test/fixtures/v1-signed.json', import.meta.url);
+import { fixtureCatalog, publicKey } from './plugin-fixture.mjs';
 
 for (const { platform, folder } of releaseTargets('1.0.0')) {
   test(folder + ' keeps Chinese and fallback locales and excludes internal design materials', async t => {
@@ -43,16 +43,18 @@ for (const { platform, folder } of releaseTargets('1.0.0')) {
   });
 }
 
-test('the offline catalog is signed and contains all supported adapters', async () => {
-  const doc = JSON.parse(await readFile(catalogFile, 'utf8'));
-  const plugins = validateCatalog(doc);
+test('an isolated catalog is signed and covers every supported target', async () => {
+  const doc = fixtureCatalog();
+  const plugins = validateCatalog(doc,publicKey);
   const platforms = releaseTargets('1.0.0').map(({platform,arch}) => platform + '-' + arch);
   assert.ok(plugins.every(p => platforms.some(target => supportedPluginFor(p,target)) && p.category && p.categoryName && p.categoryEn && p.icon));
-  for (const id of ['mermaid','project-todos','ssh-node-linux-arm64','ssh-node-linux-x64','ssh-node-win32-x64','task-search',
-    ...plugins.filter(p=>['tool-worker-v1','workspace-ui-v1'].includes(p.capability)).map(p=>p.id), 'project-archive','linux-manual','file-transfer','telnet', ...platforms.map(p => 'serial-driver-' + p)])
-    assert.ok(plugins.some(p => p.id === id), 'Missing adapter: ' + id);
+  for (const target of platforms) {
+    const supported=plugins.filter(item=>supportedPluginFor(item,target));
+    for (const kind of ['driver','tool','workspace','enhancement','renderer','protocol'])
+      assert.ok(supported.some(p=>p.kind===kind),target+' missing '+kind);
+  }
   doc.plugins[0].version = '99.0.0';
-  assert.throws(() => validateCatalog(doc), /签名/);
+  assert.throws(() => validateCatalog(doc,publicKey), /签名/);
 });
 
 test('the desktop and standalone service exclude optional libraries and native modules', async () => {
@@ -175,18 +177,18 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
   }
   try {
     const recent = await put('release-1.10.0/DevKit_1.10.0_x64-setup.exe', 'current binary');
-    const pluginFile = bytes => `mermaid-${sha256(bytes)}.devkit-plugin`;
-    const currentPlugin = await put('release-1.10.0/mermaid-1.0.0.devkit-plugin', 'current');
+    const pluginFile = bytes => `sketch-${sha256(bytes)}.devkit-plugin`;
+    const currentPlugin = await put('release-1.10.0/sketch-1.0.0.devkit-plugin', 'current');
     const superseded = await put('release-1.10.0/' + pluginFile('superseded'), 'superseded');
     const changedPlugin = await put('release-1.10.0/' + pluginFile('edited'), 'unknown data');
-    await put('release-1.10.0/official-plugins.json', JSON.stringify({ plugins: [{ id: 'mermaid', version: '1.0.0', filename: path.basename(currentPlugin), sha256: sha256('current') }] }));
-    const excelPackage = await put('test-plugins/excel-1.0.0.devkit-plugin');
-    const formatterPackage = await put('test-plugins/code-format-1.0.0.devkit-plugin');
-    const searchPackage = await put('test-plugins/task-search-1.0.0.devkit-plugin');
-    const fixturePackage = await put('test-plugins/mermaid-1.0.0.devkit-plugin');
-    const userPackage = await put('my-offline-library/excel-1.0.0.devkit-plugin');
+    await put('release-1.10.0/official-plugins.json', JSON.stringify({ plugins: [{ id: 'sketch', version: '1.0.0', filename: path.basename(currentPlugin), sha256: sha256('current') }] }));
+    const echoPackage = await put('test-plugins/echo-1.0.0.devkit-plugin');
+    const formatterPackage = await put('test-plugins/cleaner-1.0.0.devkit-plugin');
+    const searchPackage = await put('test-plugins/matcher-1.0.0.devkit-plugin');
+    const fixturePackage = await put('test-plugins/sketch-1.0.0.devkit-plugin');
+    const userPackage = await put('my-offline-library/echo-1.0.0.devkit-plugin');
     const userFile = await put('test-plugins/my-test.devkit-plugin');
-    const oldPlugin = await put('release-1.7.0/ssh-node-linux-arm64-1.0.0.devkit-plugin');
+    const oldPlugin = await put('release-1.7.0/agent-runtime-linux-arm64-1.0.0.devkit-plugin');
     await put('release-1.10.0/DevKit_1.10.0_x64-setup.exe.build.json', 'current receipt');
     const previous = await put('linux-arm64/DevKit_1.9.0-1_arm64.deb');
     const oldMac = await put('macos-arm64/DevKit_1.9.0_arm64.dmg');
@@ -205,7 +207,7 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     const work = await put('desktop-runtime/DevKit-win32-x64/resources/app.asar');
     const testData = await put('project-server-check-AbC789/first/configs/projects.json');
     const unrecognizedVersion = await put('release-99.0.0/notes.txt');
-    const options = { pluginIds:validateCatalog(JSON.parse(await readFile(catalogFile))).map(p=>p.id), directory: fixture, includeWork: true, deduplicate: true };
+    const options = { pluginIds:validateCatalog(fixtureCatalog(),publicKey).map(p=>p.id), directory: fixture, includeWork: true, deduplicate: true };
     const preview = await cleanArtifacts({ ...options, dryRun: true });
     assert.deepEqual(preview.kept, ['1.10.0', '1.10.0-rc.1']);
     await readFile(old);
@@ -213,7 +215,7 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     assert.deepEqual(result, preview);
     for (const item of [nsis7z, nsisZip]) await assert.rejects(readFile(item), { code: 'ENOENT' });
     await readFile(unrelatedZip);
-    for (const filename of [previous, oldMac, old, oldBackup, duplicate, work, testData, superseded, oldPlugin, fixturePackage, searchPackage, excelPackage, formatterPackage]) {
+    for (const filename of [previous, oldMac, old, oldBackup, duplicate, work, testData, superseded, oldPlugin, fixturePackage, searchPackage, echoPackage, formatterPackage]) {
       await assert.rejects(readFile(filename), { code: 'ENOENT' });
     }
     for (const filename of [recent, recentMac, prerelease, unrelated, unknownReleaseFile, portableData, unrecognizedVersion, currentPlugin, changedPlugin, userPackage, userFile]) await readFile(filename);

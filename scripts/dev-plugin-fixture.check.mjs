@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import JSZip from 'jszip';
-import baseline from '../test/fixtures/v1-signed.json' with { type: 'json' };
+import { fixtureCatalog } from './plugin-fixture.mjs';
+const baseline=fixtureCatalog();
 import { pluginBase, supportedPluginFor, validateCatalog } from '../server/plugin-catalog.mjs';
 import { createOfficialPluginStore } from '../server/official-plugins.mjs';
 import { sharedPluginSnapshot } from '../server/workspace-plugins.mjs';
@@ -36,7 +37,7 @@ async function fixture(t) {
     return { ...manifest, filename, url: pluginBase + filename, size: bytes.length,
       sha256: createHash('sha256').update(bytes).digest('hex') };
   }
-  const prepare = (ids, loadHost) => prepareDevPlugins({ ids, buildDir, sessionDir, loadHost, reference:baseline });
+  const prepare = (ids, loadHost) => prepareDevPlugins({ ids, buildDir, sessionDir, loadHost, reference:baseline, referenceKey:publicKey });
   return { sessionDir, buildDir, pack, catalog, prepare };
 }
 
@@ -44,42 +45,42 @@ test('each session imports a private copy with fresh keys and no release or netw
   let lastKey;
   for (let i = 0; i < 2; i++) {
     const { pack, catalog, prepare, buildDir } = await fixture(t);
-    const docs = await pack(pluginManifest('documents', '1.1.1'), ['ui.js', 'ui.css']);
-    const excel = await pack(pluginManifest('excel', '1.1.0'), ['tool.js']);
-    await catalog([docs, excel]);
+    const docs = await pack(pluginManifest('duo', '1.1.1'), ['ui.js', 'ui.css']);
+    const echo = await pack(pluginManifest('echo', '1.1.0'), ['tool.js']);
+    await catalog([docs, echo]);
     let store;
-    const result = await prepare(['excel', 'documents'], async () => ({
+    const result = await prepare(['echo', 'duo'], async () => ({
       supportedPluginFor,
       createOfficialPluginStore: options => store = createOfficialPluginStore(options),
     }));
     assert.notEqual(result.publicKey, lastKey);
     lastKey = result.publicKey;
-    assert.deepEqual(result.revisions, { documents: docs.sha256, excel: excel.sha256 });
-    assert.equal(result.registry.workspaces.knowledge, 'documents');
-    assert.equal(result.registry.tools['excel-inspect'], 'excel');
-    assert.equal(result.registry.workspaces.git, undefined);
+    assert.deepEqual(result.revisions, { duo: docs.sha256, echo: echo.sha256 });
+    assert.equal(result.registry.workspaces.notes, 'duo');
+    assert.equal(result.registry.tools['echo-inspect'], 'echo');
+    assert.equal(result.registry.workspaces.panel, undefined);
     const signed = JSON.parse(await readFile(result.catalogFile, 'utf8'));
     assert.throws(() => validateCatalog(signed), /签名/);
     const entries = validateCatalog(signed, result.publicKey);
-    assert.deepEqual(entries.find(item => item.id === 'git'), baseline.plugins.find(item => item.id === 'git'));
-    await assert.rejects(store.install('git'), /网络下载/);
-    await assert.rejects(prepare(['excel', 'documents']), { code: 'EEXIST' });
-    await writeFile(path.join(buildDir, excel.filename), 'another build');
-    assert.equal((await readFile(path.join(result.packagesDir, excel.filename))).length, excel.size);
-    assert.equal((await readFile(store.publicFile('excel', 'tool.js'), 'utf8')), 'fixture');
+    assert.deepEqual(entries.find(item => item.id === 'panel'), baseline.plugins.find(item => item.id === 'panel'));
+    await assert.rejects(store.install('panel'), /网络下载/);
+    await assert.rejects(prepare(['echo', 'duo']), { code: 'EEXIST' });
+    await writeFile(path.join(buildDir, echo.filename), 'another build');
+    assert.equal((await readFile(path.join(result.packagesDir, echo.filename))).length, echo.size);
+    assert.equal((await readFile(store.publicFile('echo', 'tool.js'), 'utf8')), 'fixture');
   }
 });
 
 test('rejects ambiguous selections, wrong metadata, extra archives and damaged packages before loading the host', async t => {
   const { pack, catalog, prepare, buildDir } = await fixture(t);
-  const item = await pack(pluginManifest('excel', '1.1.0'), ['tool.js']);
-  const run = () => prepare(['excel'], () => assert.fail('unexpected host load'));
+  const item = await pack(pluginManifest('echo', '1.1.0'), ['tool.js']);
+  const run = () => prepare(['echo'], () => assert.fail('unexpected host load'));
   await catalog([item]);
   await assert.rejects(prepare([]), /插件 ID/);
-  await assert.rejects(prepare(['excel', 'excel']), /不重复/);
-  await assert.rejects(prepare(['serial-driver-linux-x64']), /平台名/);
-  await assert.rejects(prepare(['excel', 'git']), /缺少.*git/);
-  await assert.rejects(prepare(['git']), /未选择/);
+  await assert.rejects(prepare(['echo', 'echo']), /不重复/);
+  await assert.rejects(prepare(['socket-driver-linux-x64']), /平台名/);
+  await assert.rejects(prepare(['echo', 'panel']), /缺少.*panel/);
+  await assert.rejects(prepare(['panel']), /未选择/);
   await catalog([item, item]);
   await assert.rejects(run(), /重复/);
   for (const [change, error] of [
@@ -91,9 +92,9 @@ test('rejects ambiguous selections, wrong metadata, extra archives and damaged p
     [{ sha256: '0'.repeat(64) }, /SHA-256/],
   ]) {
     const sample = await fixture(t);
-    const copy = await sample.pack(pluginManifest('excel', '1.1.0'), ['tool.js']);
+    const copy = await sample.pack(pluginManifest('echo', '1.1.0'), ['tool.js']);
     await sample.catalog([{ ...copy, ...change }]);
-    await assert.rejects(sample.prepare(['excel'], () => assert.fail('unexpected host load')), error);
+    await assert.rejects(sample.prepare(['echo'], () => assert.fail('unexpected host load')), error);
   }
   await catalog([item]);
   await writeFile(path.join(buildDir, 'stale.devkit-plugin'), 'stale');
@@ -107,20 +108,20 @@ test('guards original ownership, core pages, native adapters and duplicate new s
     return { ...pluginManifest(base, '1.1.0', { id, contributes, tools: contributes.tools }), filename,
       url: pluginBase + filename, size: 1, sha256: '1'.repeat(64) };
   }
-  const panel = (id, slot) => descriptor(id, 'git', { workspaces: [slot] });
-  const tool = (id, slot) => descriptor(id, 'excel', { tools: [slot] });
+  const panel = (id, slot) => descriptor(id, 'panel', { workspaces: [slot] });
+  const tool = (id, slot) => descriptor(id, 'echo', { tools: [slot] });
   for (const [items, error] of [
     [[panel('demo-panel', 'projects')], /core/],
     [[panel('demo-panel', 'plugins')], /core/],
-    [[panel('demo-panel', 'dev-docs')], /documents/],
-    [[panel('git', 'other'), panel('demo-panel', 'git')], /已由 git/],
+    [[panel('demo-panel', 'articles')], /duo/],
+    [[panel('panel', 'other'), panel('demo-panel', 'panel')], /已由 panel/],
     [[tool('demo-upper', 'json')], /core/],
-    [[tool('demo-upper', 'excel-inspect')], /excel/],
+    [[tool('demo-upper', 'echo-inspect')], /echo/],
     [[tool('demo-upper', 'shared-test'), tool('other', 'shared-test')], /已由 demo-upper/],
-    [[descriptor('demo', 'git', { workspaces: ['demo'], protocols: ['ssh'] })], /扩展点/],
-    [[descriptor('demo', 'telnet', { protocols: ['telnet'] })], /不支持/],
-    [[descriptor('demo', 'excel', { tools: ['../query'] })], /无效/],
-    [[descriptor('demo', 'excel', { tools: ['upper', 'upper'] })], /重复/],
+    [[descriptor('demo', 'panel', { workspaces: ['demo'], protocols: ['ssh'] })], /扩展点/],
+    [[descriptor('demo', 'streamer', { protocols: ['streamer'] })], /不支持/],
+    [[descriptor('demo', 'echo', { tools: ['../query'] })], /无效/],
+    [[descriptor('demo', 'echo', { tools: ['upper', 'upper'] })], /重复/],
   ]) {
     await catalog(items);
     await assert.rejects(prepare(items.map(item => item.id)), error);
@@ -129,17 +130,17 @@ test('guards original ownership, core pages, native adapters and duplicate new s
 
 test('real installer refuses a mismatched inner manifest even after verification of the archive digest', async t => {
   const { pack, catalog, prepare } = await fixture(t);
-  const excel = await pack(pluginManifest('excel', '1.1.0', { contributes: { tools: ['other-tool'] } }), ['tool.js']);
-  await catalog([{ ...excel, contributes: { tools: excel.tools } }]);
-  await assert.rejects(prepare(['excel']), /清单.*不匹配/);
+  const echo = await pack(pluginManifest('echo', '1.1.0', { contributes: { tools: ['other-tool'] } }), ['tool.js']);
+  await catalog([{ ...echo, contributes: { tools: echo.tools } }]);
+  await assert.rejects(prepare(['echo']), /清单.*不匹配/);
 });
 
 test('unmodified release contracts register new signed workers, styled panels and expanded tools', async t => {
   const { pack, catalog, prepare } = await fixture(t);
-  const upper = await pack(pluginManifest('excel', '1.0.0', {
+  const upper = await pack(pluginManifest('echo', '1.0.0', {
     id: 'demo-upper', tools: ['demo-upper'], contributes: { tools: ['demo-upper'] },
   }), ['tool.js']);
-  const panel = await pack(pluginManifest('git', '1.0.0', {
+  const panel = await pack(pluginManifest('panel', '1.0.0', {
     id: 'demo-panel', contributes: { workspaces: ['demo-panel'] },
   }), ['ui.js', 'ui.css']);
   const entry = { id: 'demo-upper', group: 'tools' };
@@ -149,19 +150,19 @@ test('unmodified release contracts register new signed workers, styled panels an
   const duplicate = { ...upper, id: 'other', filename: 'other-1.0.0.devkit-plugin',
     url: pluginBase + 'other-1.0.0.devkit-plugin' };
   assert.throws(() => validateCatalog(JSON.parse(signedCatalog(upper, duplicate)), publicKey), /重复声明入口/);
-  const tools = ['excel-inspect', 'excel-preview'];
-  const excel = await pack(pluginManifest('excel', '1.1.0', { tools, contributes: { tools } }), ['tool.js']);
-  const git = await pack(pluginManifest('git', '1.1.0', { contributes: { workspaces: ['other-git'] } }), ['ui.js', 'ui.css']);
-  await catalog([upper, panel, excel, git]);
-  const result = await prepare(['demo-panel', 'demo-upper', 'excel', 'git'], loadDevHost);
+  const tools = ['echo-inspect', 'echo-preview'];
+  const echo = await pack(pluginManifest('echo', '1.1.0', { tools, contributes: { tools } }), ['tool.js']);
+  const updated = await pack(pluginManifest('panel', '1.1.0', { contributes: { workspaces: ['other-panel'] } }), ['ui.js', 'ui.css']);
+  await catalog([upper, panel, echo, updated]);
+  const result = await prepare(['demo-panel', 'demo-upper', 'echo', 'panel'], loadDevHost);
   assert.equal(result.registry.workspaces['demo-panel'], 'demo-panel');
-  assert.equal(result.registry.workspaces['other-git'], 'git');
-  assert.equal(result.registry.workspaces.git, undefined);
-  assert.deepEqual(result.registry.tools, { 'excel-inspect': 'excel', 'excel-preview': 'excel', 'demo-upper': 'demo-upper' });
+  assert.equal(result.registry.workspaces['other-panel'], 'panel');
+  assert.equal(result.registry.workspaces.panel, undefined);
+  assert.deepEqual(result.registry.tools, { 'echo-inspect': 'echo', 'echo-preview': 'echo', 'demo-upper': 'demo-upper' });
   assert.equal(result.registry.workspaces.projects, 'core');
   assert.equal(supportedPluginFor(upper, 'win32-x64'), true);
   assert.equal(supportedPluginFor(panel, 'win32-x64'), true);
-  assert.equal(supportedPluginFor(excel, 'win32-x64'), true);
+  assert.equal(supportedPluginFor(echo, 'win32-x64'), true);
   await assert.rejects(readFile(path.join(result.staging,'official-plugins.json')),{code:'ENOENT'});
   assert.notDeepEqual(JSON.parse(await readFile(result.catalogFile,'utf8')),baseline);
 });
@@ -174,7 +175,7 @@ test('installed metadata, styles and ownership follow a new panel across indepen
   const store = createOfficialPluginStore(options);
   const install = async (id, version, label, files) => {
     const entry = { group: 'workspaces', id: 'external-slot', commands: [label] };
-    const item = await pack(pluginManifest('git', version, { id, desktop: [entry],
+    const item = await pack(pluginManifest('panel', version, { id, desktop: [entry],
       contributes: { workspaces: [entry.id] } }), files);
     await writeFile(path.join(buildDir, 'official-plugins.json'), signedCatalog(item));
     await store.importFile(path.join(buildDir, item.filename));
@@ -209,11 +210,11 @@ test('logical multi-platform IDs require every target and install one local driv
     if (item.kind === 'driver' && item.id.includes('-linux-')) files.push('server/binding-musl.node');
     targets.push(await pack(pluginManifest(item.id, item.version), files));
   }
-  const ids = ['serial-driver', 'ssh-node'];
+  const ids = ['socket-driver', 'agent-runtime'];
   await catalog(targets.slice(1));
   await assert.rejects(prepare(ids), /缺少插件/);
   await catalog(targets);
-  const driver = 'serial-driver-' + process.platform + '-' + process.arch;
+  const driver = 'socket-driver-' + process.platform + '-' + process.arch;
   if (!targets.some(item => item.id === driver)) return assert.rejects(prepare(ids), /当前平台/);
   const { plugins, allPackages } = await prepare(ids);
   assert.equal(allPackages.length, 7);
@@ -236,7 +237,7 @@ test('a signed service can add a private backend, rotate, and retire without a h
       } };
     }`;
     const digest = createHash('sha256').update(source).digest('hex');
-    const item = await pack(pluginManifest('git', version, { id, contributes: { workspaces: [section] },
+    const item = await pack(pluginManifest('panel', version, { id, contributes: { workspaces: [section] },
       service: { version: 1, digest } }), ['ui.js', ['server/service.mjs', corrupt ? source + ' ' : source]]);
     await writeFile(path.join(buildDir, 'official-plugins.json'), signedCatalog(item));
     await store.importFile(path.join(buildDir, item.filename));

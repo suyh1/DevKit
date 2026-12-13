@@ -1,3 +1,4 @@
+import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 import { validatePreferences, pairedAnalysisSample, sameTaskProvider, createTask, workspaceSnapshot, importWorkspace } from './workbench';
 import { afterEach, expect, it } from 'vitest';
 import { builtInToolIds, createPluginRegistry } from '../shared/workspace-plugins.mjs';
@@ -13,8 +14,8 @@ import { findTaskAction, taskActions } from './task-discovery';
 
 const empty = createPluginRegistry([]);
 const registry = createPluginRegistry([
-  { id: 'ext', capability: 'tool-worker-v1', contributes: { tools: ['extra-text'] } },
-  { id: 'panel', capability: 'workspace-ui-v1', contributes: { workspaces: ['extra-panel'] } },
+  { id: 'ext', capability: adapterTypes.worker, contributes: { tools: ['extra-text'] } },
+  { id: 'panel', capability: adapterTypes.panel, contributes: { workspaces: ['extra-panel'] } },
 ]);
 const entries: DesktopEntry[] = [
   { provider: 'ext', group: 'tools', id: 'extra-text', name: '字符重组', description: '字符倒序处理',

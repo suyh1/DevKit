@@ -1,3 +1,4 @@
+import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 import { resolveCapabilities, validateAssets, validateTokens, validateLayout } from '../shared/plugin-contract-v2.mjs';
 import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
 import { isDeepStrictEqual } from 'node:util';
@@ -463,11 +464,11 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   // Different packages can compete for one desktop slot. Serialize registration
   // across processes while retaining the package lock for in-flight leases.
   function register(plugin, fn) {
-    return plugin.format === 2 || ['workspace-ui-v1', 'tool-worker-v1'].includes(plugin.capability)
+    return plugin.format === 2 || [adapterTypes.panel, adapterTypes.worker].includes(plugin.capability)
       ? locked('.registrations', () => locked(plugin.id, fn)) : locked(plugin.id, fn);
   }
   function checkSlots(plugin) {
-    if (plugin.format!==2 && !['workspace-ui-v1', 'tool-worker-v1'].includes(plugin.capability)) return;
+    if (plugin.format!==2 && ![adapterTypes.panel, adapterTypes.worker].includes(plugin.capability)) return;
     // Reserve temporarily hidden slots too, so a provider coming back cannot steal a route.
     const registry = createPluginRegistry(enabledRevisions());
     if (plugin.format === 2) {
@@ -632,7 +633,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   }
   function searchProvider() {
     for (const p of discovered().values()) {
-      if (p.capability !== 'task-search-v1') continue;
+      if (p.capability !== adapterTypes.search) continue;
       const plugin = current(p.id);
       if (plugin) return plugin;
     }
@@ -668,7 +669,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       if ((active?.panels || active?.kind === 'workspace') && (name === 'ui.js' || Object.hasOwn(state(active)?.files ?? {}, name)))
         return file(id, name);
     }
-    if (name === 'tool.js' && active?.capability === 'tool-worker-v1') return file(id, name);
+    if (name === 'tool.js' && active?.capability === adapterTypes.worker) return file(id, name);
     if (!active?.assets?.web.includes(name)) throw new Error('未知插件资源。');
     return file(id, name);
   }

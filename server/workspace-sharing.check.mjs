@@ -34,7 +34,7 @@ async function standaloneFixture(directory) {
   const source = path.dirname(fileURLToPath(import.meta.url));
   for (const folder of ['server', 'shared']) await cp(path.join(source, '..', folder), path.join(directory, folder), { recursive: true, filter: file => !/\.(check|test)\.mjs$/.test(file) });
   const catalogFile = path.join(directory, 'official-plugins.json'), pluginDir = path.join(directory, 'plugins');
-  await cp(path.join(source, '..', 'test/fixtures/v1-signed.json'), catalogFile);
+  if(localServices)await writeFile(catalogFile,JSON.stringify((await import('../scripts/plugin-fixture.mjs')).fixtureCatalog()));
   await writeFile(path.join(directory, 'package.json'), '{"type":"module"}');
   await mkdir(path.join(directory, 'dist/.vite'), { recursive: true });
   await writeFile(path.join(directory, 'dist/portal.html'), 'shared portal');
@@ -117,9 +117,8 @@ test('standalone service exposes opt-in workspaces without installed npm depende
     }
     if (packages && process.env.DEVKIT_TEST_PLUGINS === '1') {
       // The test runner imports the signed files. The isolated server still has no node_modules.
-      const { testPackage } = await import('../scripts/test-plugins.mjs');
       const plugins = createOfficialPluginStore({ directory: pluginDir, catalogFile, publicKey });
-      for (const id of Object.values(optional)) await plugins.importFile(packages?.[id] ?? await testPackage(id));
+      for (const id of Object.values(optional)) await plugins.importFile(packages[id]);
       assert.deepEqual(await installed(), Object.values(optional).sort());
       assert.equal((await post('whiteboard/list')).status, 503);
       assert.equal((await post('transfer/list')).status, 200);
@@ -439,7 +438,6 @@ test('standalone cold starts isolate damaged scheduler data and leave unused col
   const modes = packages ? ['missing', 'disabled', 'enabled'] : ['missing'];
   for (const mode of modes) {
     if (mode === 'disabled') {
-      const { testPackage } = await import('../scripts/test-plugins.mjs');
       await plugins.importFile(packages['cron-jobs']);
       await plugins.change('cron-jobs', 'disable');
     } else if (mode === 'enabled') await plugins.change('cron-jobs', 'enable');

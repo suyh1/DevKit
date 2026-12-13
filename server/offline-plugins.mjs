@@ -88,7 +88,7 @@ function offer(best, installed, filename, plugin, proof) {
   const previous = best.get(plugin.id)?.plugin;
   if (!previous || compareVersion(plugin.version, previous.version) > 0 ||
       (plugin.version === previous.version && filename === plugin.filename)) {
-    best.set(plugin.id, { filename, ...(proof && { proof }), plugin: { ...plugin, status, installedVersion, installedSha256, preference, recordedSha256,
+    best.set(plugin.id, { filename, proof, plugin, display: { ...plugin, status, installedVersion, installedSha256, preference, recordedSha256,
       updateAvailable: !!installedVersion && compareVersion(plugin.version, installedVersion) > 0 } });
   }
 }
@@ -207,7 +207,7 @@ export function createOfflineSource({ directory, readBaseline, readCache, public
       folder, catalogs: [...new Set(verified.map(item => item.proof))],
       packages: verified.map(({ filename, plugin }) => ({ filename, sha256: plugin.sha256 })),
     };
-    const packages = [...verified, ...problems];
+    const packages = [...verified.map(({ filename, display }) => ({ filename, plugin: display })), ...problems];
     if (otherPlatforms) catalog.warnings.push('已忽略 ' + otherPlatforms + ' 个适用于其他平台的插件包。');
     if (catalog.names.length > packages.length + otherPlatforms) catalog.warnings.push('同一插件有多个可用包，仅显示最高版本。');
     return { folder, packages, warning: catalog.warnings.join(' ') || undefined };
@@ -293,7 +293,7 @@ export function createOfflineSource({ directory, readBaseline, readCache, public
     }
     selection = { address: index.address, best };
     return {
-      address: index.address, packages: [...Array.from(best.values(), ({ filename, plugin }) => ({ filename, plugin })), ...problems],
+      address: index.address, packages: [...Array.from(best.values(), ({ filename, display }) => ({ filename, plugin: display })), ...problems],
       warning: skipped ? '已忽略 ' + skipped + ' 个不适用于本机或当前 DevKit 版本的插件包。' : undefined,
     };
   }

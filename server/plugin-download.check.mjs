@@ -1,3 +1,4 @@
+import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -19,17 +20,17 @@ async function fixture(t) {
     const data = pluginManifest(id, version, { categoryName, name: id, ...override });
     const archive = new JSZip();
     archive.file('plugin.json', JSON.stringify(data));
-    archive.file(data.kind === 'tool' ? 'tool.js' : 'mermaid.min.js', 'fixture');
+    archive.file(data.kind === 'tool' ? 'tool.js' : 'sketch.min.js', 'fixture');
     const bytes = await archive.generateAsync({ type:'nodebuffer' });
     files.set(filename, bytes);
     return { ...data, filename, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
   }
   const other = process.platform === 'win32' ? 'linux-arm64' : 'win32-x64';
-  const old = await pack('mermaid', '图形与设计', '1.1.0');
+  const old = await pack('sketch', '图形与设计', '1.1.0');
   await writeFile(catalogFile, signedCatalog(old));
-  const latest = await pack('mermaid', '图形与设计');
-  const driver = await pack('serial-driver-' + other, '运行时与驱动', '1.1.1', {
-    category: 'runtime', platforms: [other], kind: 'driver', capability: 'serial-driver-v1', apiVersion: 4,
+  const latest = await pack('sketch', '图形与设计');
+  const driver = await pack('socket-driver-' + other, '运行时与驱动', '1.1.1', {
+    category: 'runtime', platforms: [other], kind: 'driver', capability: 'socket-driver-v1', apiVersion: 4,
   });
   const config = { proof: signedCatalog(latest, driver), corrupt: false };
   const requests = [];
@@ -47,12 +48,12 @@ async function fixture(t) {
 test('one signed library supports legacy assets and two release batches during download and online and offline installation', async t => {
   const { store, root, catalogFile, config, latest, requests, pack } = await fixture(t);
   const releases = 'https://github.com/suyh1/DevKit-Plugins/releases/download/';
-  const tool = { kind: 'tool', apiVersion: 3, capability: 'tool-worker-v1' };
-  const excel = await pack('excel', '表格', '1.1.1', { ...tool, tools: ['excel-inspect'] });
-  const format = await pack('code-format', '开发', '1.1.1', { ...tool, tools: ['code-format'] });
+  const tool = { kind: 'tool', apiVersion: 3, capability: adapterTypes.worker };
+  const echo = await pack('echo', '表格', '1.1.1', { ...tool, tools: ['echo-inspect'] });
+  const format = await pack('cleaner', '开发', '1.1.1', { ...tool, tools: ['cleaner'] });
   const items = [
     { ...latest, url: releases + 'official-plugins/' + latest.filename },
-    { ...excel, url: releases + 'plugins-20261211-a10b2c3d4e5f/' + excel.filename },
+    { ...echo, url: releases + 'plugins-20261211-a10b2c3d4e5f/' + echo.filename },
     { ...format, url: releases + 'plugins-20261212-012345abcdef/' + format.filename },
   ];
   config.proof = signedCatalog(...items);
@@ -117,7 +118,7 @@ test('download snapshots all target platforms, verifies on retry and opens from 
   assert.equal(offline.current(latest.id).version, latest.version);
   config.proof = signedCatalog(old);
   await assert.rejects(store.downloadAll(root), /过期/);
-  config.proof = signedCatalog(old).replace('mermaid','changed');
+  config.proof = signedCatalog(old).replace('sketch','changed');
   await assert.rejects(store.downloadAll(root), /签名/);
   assert.equal(validateCatalog(JSON.parse(await readFile(path.join(folder,'official-plugins.json'))),publicKey).length, 2);
 });
@@ -141,7 +142,7 @@ test('all live official packages form one directly usable offline library', {
 }, async t => {
   const root = await mkdtemp(path.join(tmpdir(),'devkit-live-download-'));
   t.after(() => rm(root, { recursive:true, force:true, maxRetries:3 }));
-  const catalogFile = new URL('../test/fixtures/v1-signed.json',import.meta.url);
+  const catalogFile = path.join(root,'empty.json');
   const store = createOfficialPluginStore({catalogFile, directory:path.join(root,'online')});
   const result = await store.downloadAll(root);
   assert.deepEqual(result.errors, []);

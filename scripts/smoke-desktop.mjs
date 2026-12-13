@@ -45,7 +45,7 @@ environment.DEVKIT_TEST_TOOL_PLUGINS_ONLY = process.argv.includes('--tool-plugin
 environment.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY = process.argv.includes('--offline-plugins-only') ? '1' : '';
 if (environment.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY) {
   const { testPackage } = await import('./test-plugins.mjs');
-  const { plugins } = (await import('../test/fixtures/v1-signed.json', { with:{ type:'json' } })).default;
+  const { catalog:plugins }=await import('./test-plugins.mjs');
   for (let i = 0; i < plugins.length; i += 4) await Promise.all(plugins.slice(i, i + 4).map(item => testPackage(item.id)));
 }
 const full = !process.argv.some(arg => arg.endsWith('-only'));
@@ -53,7 +53,7 @@ const toolTests = full || ['geography','analysis','features','basic-tools','tool
 const diagramTests = full || ['analysis','basic-tools','mermaid','workbench'].some(scope => process.argv.includes('--' + scope + '-only'));
 if (toolTests || diagramTests) {
   const { testPackage } = await import('./test-plugins.mjs');
-  const { plugins } = (await import('../test/fixtures/v1-signed.json', { with:{ type:'json' } })).default;
+  const { catalog:plugins }=await import('./test-plugins.mjs');
   const ids = plugins.filter(p => (toolTests && p.kind === 'tool') || (diagramTests && p.id === 'mermaid')).map(p => p.id);
   await Promise.all(ids.map(id => testPackage(id)));
   environment.DEVKIT_TEST_TOOL_PACKAGES = JSON.stringify(ids);
@@ -63,8 +63,8 @@ environment.DEVKIT_TEST_WORKSPACE_PLUGINS_ONLY = process.argv.includes('--worksp
 if (full || workspaceScopes.some(scope => process.argv.includes('--' + scope + '-only'))) {
   const { testPackage } = await import('./test-plugins.mjs');
   const { supportedPlugin } = await import('../server/plugin-catalog.mjs');
-  const catalog = (await import('../test/fixtures/v1-signed.json', { with:{ type:'json' } })).default;
-  const ids = catalog.plugins.filter(p => (p.apiVersion === 4 || p.contributes.workspaces?.length && p.kind === 'tool') && supportedPlugin(p)).map(p => p.id);
+  const {catalog}=await import('./test-plugins.mjs');
+  const ids = catalog.filter(p => (p.apiVersion === 4 || p.contributes.workspaces?.length && p.kind === 'tool') && supportedPlugin(p)).map(p => p.id);
   for (let start=0; start<ids.length; start+=5) await Promise.all(ids.slice(start,start+5).map(id => testPackage(id)));
   environment.DEVKIT_TEST_WORKSPACE_PACKAGES = JSON.stringify(ids);
 }

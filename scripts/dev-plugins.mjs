@@ -1,3 +1,4 @@
+import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 import { execFile, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { once } from 'node:events';
@@ -91,7 +92,7 @@ export async function buildPlugins(repo, buildDir, ids) {
 
 async function runTextTool(fixture, request) {
   const provider = fixture.registry.tools[request.id];
-  const item = fixture.plugins.find(p => p.id === provider && p.capability === 'tool-worker-v1');
+  const item = fixture.plugins.find(p => p.id === provider && p.capability === adapterTypes.worker);
   if (!item) throw Error('所选插件不提供此文本工具：' + request.id);
   const file = path.join(fixture.directory, item.id, item.sha256, 'tool.js');
   const worker = new Worker(new URL('./dev-plugin-worker.mjs', import.meta.url), { workerData: { file, request } });

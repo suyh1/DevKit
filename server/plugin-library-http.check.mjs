@@ -14,11 +14,11 @@ const address = port => 'http://' + host + ':' + port;
 const folder = 'C:/私有目录/插件库';
 const filename = '子目录/内部名称.devkit-plugin';
 
-function fixture(version = '1.1.0') {
+function fixture(version = '1.1.0', metadata = {}) {
   const bytes = Buffer.from('signed package ' + version);
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   const proof = JSON.parse(signedCatalog({
-    ...pluginManifest('mermaid', version), sha256, size: bytes.length, filename: 'mermaid-' + version + '.devkit-plugin',
+    ...pluginManifest('sketch', version), ...metadata, sha256, size: bytes.length, filename: 'sketch-' + version + '.devkit-plugin',
   }));
   const index = { folder, catalogs: [{ ...proof, source: folder }], packages: [{ sha256, filename }] };
   return { index, proof, sha256, bytes };
@@ -46,6 +46,18 @@ async function request(port, path, headers = {}, method = 'GET') {
   for await (const chunk of response) body += chunk;
   return { status: response.statusCode, headers: response.headers, body };
 }
+
+test('LAN preserves the signed catalog revision independently of the transport revision', async t => {
+  const {index, proof} = fixture('1.2.0', {format:2});
+  const library = createPluginLibraryServer({getIndex:async()=>index});
+  t.after(()=>library.stop());
+  const port = await freePort();
+  index.catalogs[0].schema = 3;
+  await assert.rejects(library.start({host,port}), /清单无效/);
+  index.catalogs[0].schema = 2;
+  await library.start({host,port});
+  assert.deepEqual((await fetchLibraryIndex(address(port))).catalogs,[proof]);
+});
 
 test('library shares a read-only snapshot on one chosen interface and publishes changes only on refresh', async t => {
   const first = fixture(), next = fixture('1.1.1');

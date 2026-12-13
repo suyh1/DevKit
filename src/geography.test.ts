@@ -1,3 +1,4 @@
+import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 import { expect, it, vi } from 'vitest';
 import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
 import { createTask, workspaceSnapshot, importWorkspace } from './workbench';
@@ -24,7 +25,7 @@ it('resolves worker assets from the host registration and excludes renderers', (
   onTestFinished(() => { vi.unstubAllGlobals(); });
   const registry = createPluginRegistry([]);
   const state = { registry, plugins: [
-    { id: 'coordinate-provider', capability: 'tool-worker-v1' },
+    { id: 'coordinate-provider', capability: adapterTypes.worker },
     { id: 'renderer', capability: 'renderer-v1' },
   ] };
   expect(toolWorkerUrl('example-worker', state)).toBeUndefined();

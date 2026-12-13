@@ -11,6 +11,12 @@ export function directory(packages:OfficialPlugin[], filters:{term:string;filter
   const variants=new Map<string,OfficialPlugin[]>();
   const results=new Map<string,{plugin:OfficialPlugin;category:string;outcomes:string[]}>();
   const previous = new Map<string,Set<string>>();
+  // Respect the signed package order. Secondary entries may refer to a
+  // category before its first primary package, including in offline views.
+  for (const p of packages) {
+    const id=p.category;
+    if (id && !categories.has(id))categories.set(id,{id,name:p.translations?.categories?.[id]?.[0] || p.categoryName || '未识别分类',items:[]});
+  }
   const rows=packages.map(p=>{
     const rules=p.logicalId && p.contributes ? entries(p) : [{category:p.category||'other',domains:[] as string[],outcome:p.description}];
     for(const rule of rules) {

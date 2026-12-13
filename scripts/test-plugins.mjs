@@ -4,10 +4,11 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { supportedPlugin, validateCatalog, fetchBytes } from '../server/plugin-catalog.mjs';
+import integrationCatalog from './integration-catalog.cjs';
 import { atomicFile } from '../server/atomic-file.mjs';
 
 const directory = fileURLToPath(new URL('../artifacts/test-plugins/', import.meta.url));
-export const catalog = validateCatalog(JSON.parse(await readFile(new URL('../test/fixtures/v1-signed.json', import.meta.url))));
+export const catalog = validateCatalog(JSON.parse(await readFile(integrationCatalog)));
 export async function testPackage(id) {
   const plugin = catalog.find(p => p.id === id);
   if (!plugin) throw new Error('No integration fixture for ' + id);
@@ -22,9 +23,9 @@ export async function testPackage(id) {
 }
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const ids = process.argv.slice(2);
-  const runtime = 'ssh-node-' + process.platform + '-' + process.arch;
+  const target=process.platform+'-'+process.arch;
   for (const item of catalog) {
-    if (ids.length ? ids.includes(item.id) : supportedPlugin(item) && (!item.nodeVersion || item.id === runtime))
+    if (ids.length ? ids.includes(item.id) : supportedPlugin(item) && (item.kind!=='runtime' || item.platforms.includes(target)))
       console.log(await testPackage(item.id));
   }
 }

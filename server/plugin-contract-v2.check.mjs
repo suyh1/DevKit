@@ -1,4 +1,7 @@
+import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 import test from 'node:test';
+import http from 'node:http';
+import { listen,closeListener } from './http-listener.mjs';
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
@@ -17,7 +20,7 @@ function proof(item) {
 const id = 'sample-' + createHash('sha256').update(publicKey.export({type:'spki',format:'der'})).digest('hex').slice(0,10);
 const entry = 'tools/'+id;
 async function build(version, extra={}) {
-  const manifest = {format:2,publisher:'suyh1',logicalId:id,id,version,kind:'tool',capability:'tool-worker-v1',apiVersion:3,
+  const manifest = {format:2,publisher:'suyh1',logicalId:id,id,version,kind:'tool',capability:adapterTypes.worker,apiVersion:3,
     tools:[id],platforms:['all'],name:'转换示例',nameEn:'Convert',description:'示例说明',icon:'code',
     category:'example.new',categoryName:'新分类',categoryEn:'New',taxonomyVersion:'3.1',domains:['sample'],outcome:'转换文本',
     contributes:{tools:[id]},primaryEntry:entry,desktop:[{group:'tools',id,action:'转换',commands:['转为大写'],
@@ -31,6 +34,28 @@ async function build(version, extra={}) {
   const filename = manifest.id+'-'+version+'.devkit-plugin';
   return {bytes,item:{...manifest,filename,size:bytes.length,url:pluginBase+filename,sha256:createHash('sha256').update(bytes).digest('hex')}};
 }
+
+test('a V2 LAN install verifies the unmodified signed manifest after displaying local status', async t=>{
+  const dir = await mkdtemp(path.join(os.tmpdir(),'lan-contract-'));
+  const host = createOfficialPluginStore({directory:path.join(dir,'host'),publicKey,fetchPackage:()=>assert.fail()});
+  const client = createOfficialPluginStore({directory:path.join(dir,'client'),publicKey,fetchPackage:()=>assert.fail()});
+  t.after(async()=>{await host.library.stop(); await rm(dir,{recursive:true,force:true});});
+  const {bytes,item}=await build('1.0.0');
+  await writeFile(path.join(dir,'official-plugins.json'),JSON.stringify(proof(item)));
+  await writeFile(path.join(dir,item.filename),bytes);
+  await host.setOfflineFolder(dir);
+  const socket=http.createServer(), ip='127.0.0.1';
+  await listen(socket,0,ip);
+  const {port}=socket.address();
+  await closeListener(socket);
+  const {addresses:[address]}=await host.library.start({folder:await host.offlineFolder(),host:ip,port});
+  const scan=await client.library.scan(address);
+  assert.equal(scan.packages[0].plugin.status,'available');
+  scan.packages[0].plugin.status='disabled';
+  await client.library.install({address,id,sha256:item.sha256});
+  assert.ok(client.has(id));
+  assert.equal((await client.library.scan(address)).packages[0].plugin.status,'enabled');
+});
 
 test('signed v2 offline installation, live authorization, upgrade, rollback and uninstall without a local catalog', async t=>{
   const dir = await mkdtemp(path.join(os.tmpdir(),'contract-'));

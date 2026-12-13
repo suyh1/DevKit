@@ -33,7 +33,7 @@ function publicIndex(index) {
       !index.hashes.every(isHash)) throw new Error(invalidIndex);
   const available = new Set(index.hashes), known = new Set(), catalogs = [];
   for (const proof of index.catalogs) {
-    if (proof?.schema !== 1 || !Array.isArray(proof.plugins) || typeof proof.signature !== 'string' ||
+    if (![1, 2].includes(proof?.schema) || !Array.isArray(proof.plugins) || typeof proof.signature !== 'string' ||
         !proof.signature || Buffer.byteLength(JSON.stringify(proof)) > catalogLimit) throw new Error(invalidIndex);
     let relevant = false;
     for (const item of proof.plugins) {
@@ -46,7 +46,7 @@ function publicIndex(index) {
     // the 64-byte Ed25519 signature so unsigned text cannot travel with it.
     const signature = Buffer.from(proof.signature, 'base64');
     if (signature.length !== 64) throw new Error(invalidIndex);
-    if (relevant) catalogs.push({ schema: 1, plugins: proof.plugins, signature: signature.toString('base64') });
+    if (relevant) catalogs.push({ schema: proof.schema, plugins: proof.plugins, signature: signature.toString('base64') });
   }
   if (known.size !== available.size) throw new Error(invalidIndex);
   return { schema: 1, catalogs, hashes: [...available] };

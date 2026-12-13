@@ -1,3 +1,4 @@
+import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 import { createReadStream } from 'node:fs';
 import { createGunzip } from 'node:zlib';
 import { officialPlugins } from './official-plugins.mjs';
@@ -5,7 +6,7 @@ import { pluginContract } from './plugin-catalog.mjs';
 
 export function runtimeInfo(target,store = officialPlugins) {
   // An existing deployment can still be reused when its local package is gone.
-  const fallback = pluginContract(store?.list(), 'features', 'ssh-node-v1', target);
+  const fallback = pluginContract(store?.list(), 'features', adapterTypes.nodeRuntime, target);
   if (!fallback) return;
   const { id } = fallback;
   const item = store?.current?.(id) || fallback;
@@ -13,7 +14,7 @@ export function runtimeInfo(target,store = officialPlugins) {
 }
 
 export async function sshNodeAsset(target) {
-  const id = pluginContract(officialPlugins?.list(), 'features', 'ssh-node-v1', target)?.id;
+  const id = pluginContract(officialPlugins?.list(), 'features', adapterTypes.nodeRuntime, target)?.id;
   if (!id || !officialPlugins?.has(id)) return null;
   const runtime = runtimeInfo(target);
   const store = officialPlugins;

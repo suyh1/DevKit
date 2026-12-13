@@ -1,3 +1,4 @@
+import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 import type { Extension } from './AppearanceExtensions';
 import { syncThemes } from './themes';
 import { setToolClients } from './tool-clients';
@@ -167,7 +168,7 @@ async function readSnapshot(epoch: number) {
       map => map && typeof map === 'object' && !Array.isArray(map) && Object.values(map).every(value => typeof value === 'string')
     ) || !Array.isArray(styles) || !Array.isArray(plugins)) throw new Error('未收到完整的插件状态。');
     if (!desktop) setSharedRequestError('');
-    const searchId = registry.features['task-search-v1'];
+    const searchId = registry.features[adapterTypes.search];
     const ids = (result.clients ?? []).filter(id => desktop || id === searchId);
     const revision = JSON.stringify(ids.map(id => [id, revisions[id]]));
     let clientError = '';

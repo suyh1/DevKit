@@ -55,18 +55,19 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts --no-audit
+      - uses: ./.github/actions/integration-plugins
       - run: node node_modules/electron/install.js
       - if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y xvfb fonts-noto-cjk libgtk-3-0 libgbm1 libnss3 libasound2
       - run: npm run build
       - name: Test desktop and shared web workflows under Xvfb
         if: runner.os == 'Linux'
-        run: xvfb-run -a -s "-screen 0 1720x1080x24" node scripts/smoke-desktop.mjs --shared-flows-only
+        run: xvfb-run -a -s "-screen 0 1720x1080x24" node scripts/dev-regression.mjs shared-flows
       - name: Test desktop and shared web workflows
         if: runner.os != 'Linux'
-        run: node scripts/smoke-desktop.mjs --shared-flows-only
+        run: node scripts/dev-regression.mjs shared-flows
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: shared-flows-${{ matrix.os }}
-          path: artifacts/electron-smoke/shared-flows.json
+          path: artifacts/electron-smoke/run-*/shared-flows.json

@@ -1,3 +1,4 @@
+import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -50,8 +51,8 @@ async function checkOwnership(items, official) {
       continue;
     }
     const before = official.get(item.id);
-    const worker = item.kind === 'tool' && item.apiVersion === 3 && item.capability === 'tool-worker-v1';
-    const panel = item.kind === 'workspace' && item.apiVersion === 4 && item.capability === 'workspace-ui-v1';
+    const worker = item.kind === 'tool' && item.apiVersion === 3 && item.capability === adapterTypes.worker;
+    const panel = item.kind === 'workspace' && item.apiVersion === 4 && item.capability === adapterTypes.panel;
     const mutable = worker ? 'tools' : panel ? 'workspaces' : undefined;
     const target = before?.platforms[0] ?? 'all';
     if (!mutable) {
@@ -88,8 +89,8 @@ async function readRegular(file, limit) {
   return bytes;
 }
 
-export async function prepareDevPlugins({ buildDir, sessionDir, ids, loadHost, reference }) {
-  const official = new Map((reference ? validateCatalog(reference) : []).map(item=>[item.id,item]));
+export async function prepareDevPlugins({ buildDir, sessionDir, ids, loadHost, reference, referenceKey }) {
+  const official = new Map((reference ? validateCatalog(reference,referenceKey) : []).map(item=>[item.id,item]));
   const base = await realpath(tmpdir());
   const session = await realpath(sessionDir);
   const relative = path.relative(base, session);

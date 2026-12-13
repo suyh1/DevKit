@@ -160,6 +160,8 @@ jobs:
         with:
           name: frontend
           path: dist
+      - uses: ./.github/actions/integration-plugins
+        if: inputs.full_regression
       - name: Fetch signed fixtures for optional plugin integration tests
         if: inputs.full_regression
         run: node scripts/test-plugins.mjs
@@ -168,6 +170,10 @@ jobs:
         env:
           DEVKIT_TEST_PLUGINS: '1'
         run: node --test server/planning-sharing.check.mjs server/workspace-sharing.check.mjs server/plugin-delivery.check.mjs server/workspace-plugins.check.mjs server/collaboration.check.mjs server/creative-workspaces.check.mjs server/lan-protocols.check.mjs server/project-archive.check.mjs
+      - run: node --test .devkit-plugins/tests/delivery.host.mjs
+        if: inputs.full_regression
+        env:
+          DEVKIT_TEST_PLUGINS: '1'
       - name: Verify desktop and narrow workspace layouts
         if: inputs.full_regression
         shell: bash
@@ -177,19 +183,19 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends fonts-noto-cjk
             xvfb-run -a node scripts/evaluate-task-search.mjs
-            xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/smoke-desktop.mjs --search-only
-            xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/smoke-desktop.mjs --tool-plugins-only
-            xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/smoke-desktop.mjs --offline-plugins-only
-            xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/smoke-desktop.mjs --workspace-plugins-only
-            xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/smoke-desktop.mjs --workspace-pages-only
+            xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/dev-regression.mjs search
+            xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/dev-regression.mjs tool-plugins
+            xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/dev-regression.mjs offline-plugins
+            xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/dev-regression.mjs workspace-plugins
+            xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/dev-regression.mjs workspace-pages
             xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/smoke-desktop.mjs --config-restart-only
           else
             node scripts/evaluate-task-search.mjs
-            node scripts/smoke-desktop.mjs --search-only
-            node scripts/smoke-desktop.mjs --tool-plugins-only
-            node scripts/smoke-desktop.mjs --offline-plugins-only
-            node scripts/smoke-desktop.mjs --workspace-plugins-only
-            node scripts/smoke-desktop.mjs --workspace-pages-only
+            node scripts/dev-regression.mjs search
+            node scripts/dev-regression.mjs tool-plugins
+            node scripts/dev-regression.mjs offline-plugins
+            node scripts/dev-regression.mjs workspace-plugins
+            node scripts/dev-regression.mjs workspace-pages
             node scripts/smoke-desktop.mjs --config-restart-only
           fi
       - name: Save workspace verification captures
@@ -198,8 +204,8 @@ jobs:
         with:
           name: workspace-layouts-${{ matrix.artifact }}
           path: |
-            artifacts/electron-smoke/workspace-pages.json
-            artifacts/electron-smoke/workspace-*.png
+            artifacts/electron-smoke/run-*/workspace-pages.json
+            artifacts/electron-smoke/run-*/workspace-*.png
           if-no-files-found: error
           retention-days: 7
       - name: Portal native interaction and LAN clipboard regression
@@ -217,7 +223,7 @@ jobs:
           npm run test:java
       - name: LAN sharing settings, file downloads and Todo integration
         if: runner.os == 'Windows' && inputs.full_regression
-        run: node scripts/smoke-desktop.mjs --sharing-settings-only
+        run: node scripts/dev-regression.mjs sharing-settings
       - name: Windows service registration, settings and sessions
         if: runner.os == 'Windows' && inputs.full_regression
         run: node scripts/smoke-desktop.mjs --jar-only
@@ -339,6 +345,8 @@ jobs:
           name: frontend
           path: dist
       - run: node scripts/package-project-server.mjs
+      - uses: ./.github/actions/integration-plugins
+        if: inputs.full_regression
       - run: node scripts/check-project-server.mjs ${{ inputs.full_regression && '--with-plugins' || '' }}
       - name: Read release directory
         id: release-directory

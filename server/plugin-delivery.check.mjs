@@ -1,17 +1,17 @@
+import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { mkdtemp, readFile, mkdir, copyFile, rm } from 'node:fs/promises';
+import JSZip from 'jszip';
+import {createHash} from 'node:crypto';
+import { mkdtemp, writeFile, mkdir, rm } from 'node:fs/promises';
 import { createOfficialPluginStore } from './official-plugins.mjs';
 import { supportedPluginFor as supports, validateCatalog, catalogUrl } from './plugin-catalog.mjs';
-import { testPackage } from '../scripts/test-plugins.mjs';
+import { fixtureCatalog, publicKey, signedCatalog, pluginManifest } from '../scripts/plugin-fixture.mjs';
 
-const catalogFile = fileURLToPath(new URL('../test/fixtures/v1-signed.json', import.meta.url));
-const signed = await readFile(catalogFile);
-const catalog = validateCatalog(JSON.parse(signed));
-const workspaceIds = catalog.filter(p=>p.capability==='workspace-ui-v1').map(p=>p.id);
+const catalog = validateCatalog(fixtureCatalog(),publicKey);
+const workspaceIds = catalog.filter(p=>p.capability===adapterTypes.panel).map(p=>p.id);
 const supportedPluginFor = (item,platform)=>supports(item,platform,catalog);
 const supportedPlugin = item=>supportedPluginFor(item,process.platform+'-'+process.arch);
 const targets = ['win32-x64','linux-x64','linux-arm64','darwin-arm64'];
@@ -19,7 +19,7 @@ const targets = ['win32-x64','linux-x64','linux-arm64','darwin-arm64'];
 test('only compatible, explicitly bound UI and driver packages can load', () => {
   for (const platform of targets) {
     const entries = catalog.filter(row => supportedPluginFor(row, platform));
-    assert.deepEqual(entries.filter(row => row.kind === 'driver').map(row => row.id), ['serial-driver-' + platform]);
+    assert.deepEqual(entries.filter(row => row.kind === 'driver').map(row => row.id), ['socket-driver-' + platform]);
     for (const id of workspaceIds) {
       const item = entries.find(row => row.id === id);
       assert.ok(item, id);
@@ -38,34 +38,44 @@ test('every package binds only its signed extension points on its supported plat
       assert.equal(supportedPluginFor({ ...item, contributes }, platform), false, item.id);
     }
   }
-  const documents = catalog.find(p => p.id === 'documents'), excel = catalog.find(p => p.id === 'excel');
-  assert.equal(supportedPlugin({ ...documents, contributes: { workspaces: ['projects'] } }), false);
-  assert.equal(supportedPlugin({ ...documents, contributes: { workspaces: ['git'] } }), false);
-  assert.equal(supportedPlugin({ ...excel, tools: ['code-format'], contributes: { tools: ['code-format'] } }), false);
-  assert.equal(supportedPlugin({ ...excel, contributes: { ...excel.contributes, ...documents.contributes } }), false);
+  const duo = catalog.find(p => p.id === 'duo'), echo = catalog.find(p => p.id === 'echo');
+  assert.equal(supportedPlugin({ ...duo, contributes: { workspaces: ['projects'] } }), false);
+  assert.equal(supportedPlugin({ ...duo, contributes: { workspaces: ['panel'] } }), false);
+  assert.equal(supportedPlugin({ ...echo, tools: ['cleaner'], contributes: { tools: ['cleaner'] } }), false);
+  assert.equal(supportedPlugin({ ...echo, contributes: { ...echo.contributes, ...duo.contributes } }), false);
 });
 
-test('official tools, workspaces and local drivers install from independent signed sources', {
-  skip: process.env.DEVKIT_TEST_PLUGINS !== '1',
-}, async t => {
+test('tools, workspaces and local drivers install from independent signed sources', async t => {
   const root = await mkdtemp(path.join(tmpdir(),'devkit-signed-adapters-'));
   t.after(async () => { assert.equal(path.dirname(root),tmpdir()); await rm(root,{force:true,recursive:true,maxRetries:3}); });
-  const selected = catalog.filter(row => supportedPlugin(row) && row.apiVersion >= 3);
+  const files = new Map(), selected=[];
+  for (const row of catalog.filter(item=>supportedPlugin(item) && item.apiVersion>=3)) {
+    const zip=new JSZip();
+    zip.file('plugin.json',JSON.stringify(pluginManifest(row.id,row.version)));
+    const entry={driver:'server/driver.mjs',protocol:'server/driver.mjs',tool:'tool.js',workspace:'ui.js'}[row.kind];
+    zip.file(entry,'// '+row.id,{createFolders:false});
+    const bytes=await zip.generateAsync({type:'nodebuffer'});
+    files.set(row.id,bytes);
+    selected.push({...row,size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')});
+  }
+  assert.ok(selected.length>0);
+  const signed=signedCatalog(...selected), catalogFile=path.join(root,'catalog.json');
+  await writeFile(catalogFile,signed);
   const offlineFolder = path.join(root,'media');
   await mkdir(offlineFolder);
-  const offline = createOfficialPluginStore({catalogFile,directory:path.join(root,'offline'),fetchPackage:() => assert.fail('offline network access')});
+  const offline = createOfficialPluginStore({catalogFile,publicKey,directory:path.join(root,'offline'),fetchPackage:() => assert.fail('offline network access')});
   await offline.setOfflineFolder(offlineFolder);
-  const online = createOfficialPluginStore({catalogFile,directory:path.join(root,'online'),
-    ...(process.env.DEVKIT_LIVE_CATALOG === '1' ? {} : {fetchPackage:async url => {
+  const online = createOfficialPluginStore({catalogFile,publicKey,directory:path.join(root,'online'),
+    fetchPackage:async url => {
       if (url === catalogUrl) return new Response(signed);
       const item = selected.find(row => row.url === url);
-      return new Response(await readFile(await testPackage(item.id)));
-    }}),
+      return new Response(files.get(item.id));
+    },
   });
   const remote = await online.check();
   for (const item of selected) {
     assert.ok(remote.some(row => row.online && row.id === item.id));
-    await copyFile(await testPackage(item.id), path.join(offlineFolder,item.filename));
+    await writeFile(path.join(offlineFolder,item.filename),files.get(item.id));
     await online.install(item.id,false,true);
     assert.equal(online.current(item.id).sha256,item.sha256);
   }

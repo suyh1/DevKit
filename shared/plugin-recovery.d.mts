@@ -6,9 +6,10 @@ export type PluginComparison = PluginBackupRecord & {
   issue: 'missing' | 'unknown' | 'incompatible' | 'version' | 'state' | 'matched' | 'review';
   detail: string;
 };
-export function isSerialDriver(id: unknown): id is string;
-export function mergePluginRecords(records: readonly PluginBackupRecord[], preferredDriver?: string): PluginBackupRecord[];
+type LocalPlugin = {id:string; kind?:string; logicalId?:string; localOnly?:boolean};
+export function sameDriverFamily(id:unknown, source:unknown): boolean;
+export function mergePluginRecords(records: readonly PluginBackupRecord[], plugins?: readonly LocalPlugin[]): PluginBackupRecord[];
 export function compareRestoredPlugins(
   inventory: readonly PluginBackupRecord[],
-  plugins: ReadonlyArray<{id: string; name: string; installedVersion?: string; status: string; localOnly?: boolean}>
+  plugins: ReadonlyArray<LocalPlugin & {name: string; installedVersion?: string; status: string; localOnly?: boolean}>
 ): PluginComparison[];

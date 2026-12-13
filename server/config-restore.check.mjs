@@ -1,3 +1,4 @@
+import integrationCatalog from '../scripts/integration-catalog.cjs';
 import { fixture as serviceFixture, serviceTest } from '../scripts/service-fixture.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -31,7 +32,7 @@ async function pluginMigration(t) {
     await rm(root, { recursive: true, force: true, maxRetries: 3 });
   });
   const store = directory => createOfficialPluginStore({
-    directory, catalogFile: fileURLToPath(new URL('../test/fixtures/v1-signed.json', import.meta.url)),
+    directory, catalogFile: integrationCatalog,
     fetchPackage: () => assert.fail('restoring configs must not download plugins'),
   });
   const desktop = store(path.join(root, 'desktop', 'official-plugins')), service = store(target + '.plugins');
@@ -149,10 +150,10 @@ async function fixture(t) {
 test('nested stores and offline assets stay outside the ZIP while unresolved inventory survives a second backup', async t => {
   const { source, destination, zip, parent } = await fixture(t);
   const directory = path.join(source, 'custom', 'installed'), media = path.join(source, 'offline');
-  await mkdir(path.join(directory, 'documents', 'build'), { recursive: true });
-  await writeFile(path.join(directory, 'documents', 'build', 'ui.js'), 'plugin');
+  await mkdir(path.join(directory, 'duo', 'build'), { recursive: true });
+  await writeFile(path.join(directory, 'duo', 'build', 'ui.js'), 'plugin');
   await writeFile(path.join(directory, '.offline-source.json'), 'private path');
-  await writeFile(path.join(directory, 'documents.json'), 'private settings');
+  await writeFile(path.join(directory, 'duo.json'), 'private settings');
   await mkdir(path.join(media, 'other', 'nested'), { recursive: true });
   await writeFile(path.join(media, 'other', 'nested', 'copy.DEVKIT-PLUGIN'), 'package');
   await writeFile(path.join(media, 'other', 'official-plugins.json'), 'catalog');
@@ -162,10 +163,10 @@ test('nested stores and offline assets stay outside the ZIP while unresolved inv
   const alias = path.join(parent, 'media-alias');
   await symlink(media, alias, 'junction');
   const first = { directory, offlineFolder: async () => alias, list: () => [
-    { id: 'documents', version: '1.0.8', installedVersion: '1.0.1', status: 'disabled' },
-    { id: 'mock-data', installedVersion: '1.0.0', status: 'enabled' },
-    { id: 'relay', status: 'available' },
-    { id: 'whiteboard', installedVersion: '1.0.0', status: 'incompatible' },
+    { id: 'duo', version: '1.0.8', installedVersion: '1.0.1', status: 'disabled' },
+    { id: 'echo', installedVersion: '1.0.0', status: 'enabled' },
+    { id: 'panel', status: 'available' },
+    { id: 'unknown', installedVersion: '1.0.0', status: 'incompatible' },
   ] };
   await saveConfigArchive(source, zip, first);
   const archive = await JSZip.loadAsync(await readFile(zip));
@@ -177,13 +178,13 @@ test('nested stores and offline assets stay outside the ZIP while unresolved inv
   await assert.rejects(prepareConfigRestore(destination, zip, { directory: linked }), /分开放置/);
   await rm(linked);
   const second = { directory: destination + '.plugins', list: () => [
-    { id: 'documents', installedVersion: '1.0.3', status: 'enabled' },
+    { id: 'duo', installedVersion: '1.0.3', status: 'enabled' },
   ] };
   const prepared = await prepareConfigRestore(destination, zip, second);
-  const unresolved = { id: 'whiteboard', version: '1.0.0', enabled: null, incompatible: true };
+  const unresolved = { id: 'unknown', version: '1.0.0', enabled: null, incompatible: true };
   assert.match(prepared.pluginWarning, /清单不完整/);
   assert.deepEqual(prepared.pluginInventory, [
-    { id: 'documents', version: '1.0.1', enabled: false }, { id: 'mock-data', version: '1.0.0', enabled: true }, unresolved,
+    { id: 'duo', version: '1.0.1', enabled: false }, { id: 'echo', version: '1.0.0', enabled: true }, unresolved,
   ]);
   await prepared.queue();
   await assert.rejects(applyConfigRestore(destination, nested), /分开放置/);
@@ -195,7 +196,7 @@ test('nested stores and offline assets stay outside the ZIP while unresolved inv
   await saveConfigArchive(destination, again, second);
   const reexported = await JSZip.loadAsync(await readFile(again));
   assert.deepEqual(JSON.parse(await reexported.file('configs/' + inventoryName).async('text')), { schema: 1, warning: true, plugins: [
-    { id: 'documents', version: '1.0.3', enabled: true }, { id: 'mock-data', version: '1.0.0', enabled: true }, unresolved,
+    { id: 'duo', version: '1.0.3', enabled: true }, { id: 'echo', version: '1.0.0', enabled: true }, unresolved,
   ] });
 });
 
@@ -203,18 +204,18 @@ async function inventoryArchive(file, content, withData = true) {
   const archive = new JSZip();
   const configs = archive.folder('configs');
   configs.file(inventoryName, content);
-  if (withData) configs.file('planning/knowledge.json', 'ordinary data');
+  if (withData) configs.file('planning/notes.json', 'ordinary data');
   await writeFile(file, await archive.generateAsync({ type: 'nodebuffer' }));
 }
 
 test('inventory rows are bounded, deduplicated, sanitized and cleared on the next legacy restore', async t => {
   const { destination, zip, parent } = await fixture(t);
   const file = path.join(parent, 'with-inventory.zip');
-  const good = { id: 'documents', version: '1.0.3', enabled: false };
+  const good = { id: 'duo', version: '1.0.3', enabled: false };
   await inventoryArchive(file, JSON.stringify({ schema: 1, plugins: [
     { ...good, name: 'untrusted label', url: 'https://example.invalid/ignored' }, { ...good, enabled: true },
-    { ...good, id: '../escape' }, { ...good, id: 'a'.repeat(65) }, { ...good, id: 'relay', enabled: 1 },
-    { ...good, id: 'cron-jobs', version: 'latest' }, null,
+    { ...good, id: '../escape' }, { ...good, id: 'a'.repeat(65) }, { ...good, id: 'panel', enabled: 1 },
+    { ...good, id: 'clockwork', version: 'latest' }, null,
   ] }));
   const prepared = await prepareConfigRestore(destination, file);
   assert.deepEqual(prepared.pluginInventory, [good]);
@@ -247,7 +248,7 @@ test('invalid inventories only warn, and inventory-only ZIPs cannot replace busi
     await prepared.queue();
     await applyConfigRestore(destination);
     assert.deepEqual(await readRestoredPlugins(destination), { pluginWarning: prepared.pluginWarning });
-    assert.equal(await readFile(path.join(destination, 'planning', 'knowledge.json'), 'utf8'), 'ordinary data');
+    assert.equal(await readFile(path.join(destination, 'planning', 'notes.json'), 'utf8'), 'ordinary data');
   }
 });
 
@@ -311,27 +312,27 @@ test('backup distinguishes absent, incompatible, missing files and unreadable pl
   const entry = (id, version, hex, extra = {}) => ({
     ...pluginManifest(id, version, extra), filename: id + '-' + version + '.devkit-plugin', sha256: hex.repeat(64), size: 100,
   });
-  const old = entry('cron-jobs', '1.0.2', '1', { contributes: undefined });
-  const missing = entry('documents', '1.1.1', '2');
-  await writeFile(path.join(parent, 'catalog.json'), signedCatalog(entry('cron-jobs','1.1.0','3'), missing, entry('relay','1.1.0','4')));
+  const old = entry('clockwork', '1.0.2', '1', { contributes: undefined });
+  const missing = entry('duo', '1.1.1', '2');
+  await writeFile(path.join(parent, 'catalog.json'), signedCatalog(entry('clockwork','1.1.0','3'), missing, entry('panel','1.1.0','4')));
   await saveConfigArchive(source, zip, plugins);
   const empty = await prepareConfigRestore(destination, zip);
   assert.deepEqual(empty.pluginInventory, []);
   assert.equal(empty.pluginWarning, undefined);
   await empty.discard();
   await mkdir(directory);
-  await writeFile(path.join(directory, 'cron-jobs.json'), JSON.stringify({
+  await writeFile(path.join(directory, 'clockwork.json'), JSON.stringify({
     status: 'disabled', sha256: old.sha256, proof: JSON.parse(signedCatalog(old)),
   }));
-  await writeFile(path.join(directory, 'documents.json'), JSON.stringify({ status: 'enabled', sha256: missing.sha256 }));
-  await writeFile(path.join(directory, 'relay.json'), '{');
+  await writeFile(path.join(directory, 'duo.json'), JSON.stringify({ status: 'enabled', sha256: missing.sha256 }));
+  await writeFile(path.join(directory, 'panel.json'), '{');
   await saveConfigArchive(source, zip, plugins);
   const preview = await prepareConfigRestore(destination, zip);
   assert.match(preview.pluginWarning, /清单不完整/);
   assert.deepEqual(preview.pluginInventory, [
-    { id: 'cron-jobs', version: '1.0.2', incompatible: true, enabled: false },
-    { id: 'documents', version: '1.1.1', incompatible: true, enabled: true },
-    { id: 'relay', version: null, incompatible: true, enabled: null },
+    { id: 'clockwork', version: '1.0.2', incompatible: true, enabled: false },
+    { id: 'duo', version: '1.1.1', incompatible: true, enabled: true },
+    { id: 'panel', version: null, incompatible: true, enabled: null },
   ]);
   const rows = compareRestoredPlugins(preview.pluginInventory, plugins.list());
   assert.match(rows[0].detail, /1\.0\.2.*停用/);
@@ -346,22 +347,22 @@ test('delisted and unreadable markers survive backup without a cached catalog or
   const { source, destination, zip, parent } = await fixture(t);
   const directory = path.join(parent, 'store');
   const catalogFile = path.join(parent, 'catalog.json');
-  const old = { ...pluginManifest('cron-jobs', '1.0.2', { contributes: undefined }),
-    filename: 'cron-jobs-1.0.2.devkit-plugin', sha256: '1'.repeat(64), size: 100 };
-  await writeFile(catalogFile, signedCatalog({ ...pluginManifest('mermaid', '1.1.0'),
-    filename: 'mermaid-1.1.0.devkit-plugin', sha256: '2'.repeat(64), size: 100 }));
+  const old = { ...pluginManifest('clockwork', '1.0.2', { contributes: undefined }),
+    filename: 'clockwork-1.0.2.devkit-plugin', sha256: '1'.repeat(64), size: 100 };
+  await writeFile(catalogFile, signedCatalog({ ...pluginManifest('sketch', '1.1.0'),
+    filename: 'sketch-1.1.0.devkit-plugin', sha256: '2'.repeat(64), size: 100 }));
   await mkdir(directory);
-  await writeFile(path.join(directory, 'cron-jobs.json'), JSON.stringify({
+  await writeFile(path.join(directory, 'clockwork.json'), JSON.stringify({
     status: 'disabled', sha256: old.sha256, proof: JSON.parse(signedCatalog(old)),
   }));
-  await writeFile(path.join(directory, 'documents.json'), '{');
+  await writeFile(path.join(directory, 'duo.json'), '{');
   const plugins = createOfficialPluginStore({ directory, publicKey, catalogFile });
   await saveConfigArchive(source, zip, plugins);
   const preview = await prepareConfigRestore(destination, zip);
   assert.match(preview.pluginWarning, /清单不完整/);
   assert.deepEqual(preview.pluginInventory.toSorted((a, b) => a.id.localeCompare(b.id)), [
-    { id: 'cron-jobs', version: '1.0.2', incompatible: true, enabled: false },
-    { id: 'documents', version: null, incompatible: true, enabled: null },
+    { id: 'clockwork', version: '1.0.2', incompatible: true, enabled: false },
+    { id: 'duo', version: null, incompatible: true, enabled: null },
   ]);
   await preview.discard();
 });
@@ -370,11 +371,11 @@ test('cross-platform re-export keeps one local driver and three independent SSH 
   const { parent, source, zip } = await fixture(t);
   const platforms = ['win32-x64','linux-x64','linux-arm64','darwin-arm64'];
   const installed = (id, status = 'enabled') => ({ id, status, installedVersion: '1.1.0' });
-  const remote = ['linux-x64','linux-arm64','win32-x64'].map(target => installed('ssh-node-' + target));
+  const remote = ['linux-x64','linux-arm64','win32-x64'].map(target => installed('agent-runtime-' + target));
   let current = source;
   for (const [index, platform] of [...platforms, platforms[0]].entries()) {
-    const local = installed('serial-driver-' + platform, index % 2 ? 'disabled' : 'enabled');
-    const foreign = { id: 'serial-driver-' + platforms[(index + 1) % platforms.length],
+    const local = {...installed('socket-driver-' + platform, index % 2 ? 'disabled' : 'enabled'),kind:'driver',logicalId:'socket-driver'};
+    const foreign = { id: 'socket-driver-' + platforms[(index + 1) % platforms.length],
       localOnly: true, status: 'incompatible', recordedVersion: '1.0.0', preference: 'disabled' };
     const list = () => [local, ...(index ? [] : remote), foreign];
     const target = path.join(parent, 'migration-' + index);
@@ -387,7 +388,7 @@ test('cross-platform re-export keeps one local driver and three independent SSH 
     assert.equal(records[0].enabled, local.status === 'enabled');
     if (index) assert.ok(records[0].sourceId && records[0].sourceId !== local.id);
     assert.deepEqual(records.slice(1).map(row => row.id), remote.map(row => row.id));
-    const legacy = { ...records[0], id: 'serial-driver-' + platforms[(index + 1) % platforms.length], enabled: !records[0].enabled };
+    const legacy = { ...records[0], id: 'socket-driver-' + platforms[(index + 1) % platforms.length], enabled: !records[0].enabled };
     for (const inventory of [[legacy, ...records], [...records, legacy]]) {
       const rows = compareRestoredPlugins(inventory, [foreign, local, ...remote]);
       assert.equal(rows.length, 4);

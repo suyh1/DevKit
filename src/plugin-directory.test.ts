@@ -31,3 +31,10 @@ it('keeps a split filter restricted to the replacement categories',()=>{
   expect(result.counts.get('old.combined')?.size).toBe(1);
   expect(result.groups).toHaveLength(1);
 });
+
+it('keeps primary group order when an earlier row contributes a later secondary category',()=>{
+  const packages=[list[0],{...list[0],id:'middle',logicalId:'middle',category:'task.c'},
+    {...list[0],id:'last',logicalId:'last',category:'task.b'}];
+  const result=directory(packages,{term:'',filter:'all',category:'',domain:'',additional:''},'',{});
+  expect(result.groups.map(g=>g.id)).toEqual(['task.a','task.c','task.b']);
+});

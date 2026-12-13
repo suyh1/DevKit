@@ -21,14 +21,21 @@ test('plugin review uses current catalog names and preserves versions, local cho
   assert.doesNotMatch(JSON.stringify(rows), /untrusted/);
 });
 
-test('serial backup suggests the driver for the receiving platform while SSH targets remain unchanged', () => {
+test('device backup suggests the driver for the receiving platform while SSH targets remain unchanged', () => {
   const drivers = ['win32-x64','linux-x64','linux-arm64','darwin-arm64'];
   for (const target of drivers) {
-    const local = 'serial-driver-' + target;
-    const rows = compareRestoredPlugins(['serial-driver-win32-x64','ssh-node-linux-arm64'].map(id =>
-      ({id,version:'1.0.1',enabled:false})), [{id:local,name:target,status:'available'}]);
-    assert.deepEqual(rows.map(row=>row.id), [local,'ssh-node-linux-arm64']);
+    const local = 'sample-adapter-' + target;
+    const rows = compareRestoredPlugins(['sample-adapter-win32-x64','remote-agent-linux-arm64'].map(id =>
+      ({id,version:'1.0.1',enabled:false})), [{id:local,kind:'driver',logicalId:'sample-adapter',name:target,status:'available'}]);
+    assert.deepEqual(rows.map(row=>row.id), [local,'remote-agent-linux-arm64']);
     assert.equal(rows[0].issue, 'missing');
     assert.equal(rows[1].issue, 'unknown');
   }
+});
+
+test('different local drivers do not absorb each other, remote targets or unknown records',()=>{
+  const plugins=['first','second'].map(logicalId=>({logicalId,id:logicalId+'-linux-x64',kind:'driver'}));
+  const records=['first','second','third','fourth'].map(key=>({id:key+'-win32-x64',version:'2.0.0',enabled:true}));
+  const rows=compareRestoredPlugins(records,[...plugins,{logicalId:'third',id:'third-linux-x64',kind:'runtime'}]);
+  assert.deepEqual(rows.map(r=>r.id),['first-linux-x64','second-linux-x64','third-win32-x64','fourth-win32-x64']);
 });

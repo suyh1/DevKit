@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { isSerialDriver, mergePluginRecords } from '../shared/plugin-recovery.mjs';
+import { sameDriverFamily, mergePluginRecords } from '../shared/plugin-recovery.mjs';
 import { constants } from 'node:fs';
 import { lstat, open, readdir, realpath } from 'node:fs/promises';
 import { Readable, addAbortSignal } from 'node:stream';
@@ -30,7 +30,7 @@ export function inventoryFields(rows, warning = false) {
     seen.add(id);
     if (version === null || enabled === null) warning = true;
     pluginInventory.push({ id, version, enabled, ...(incompatible && { incompatible }),
-      ...(isSerialDriver(id) && isSerialDriver(sourceId) && sourceId !== id && { sourceId }) });
+      ...(typeof sourceId==='string' && sourceId.length<=64 && sameDriverFamily(id,sourceId) && { sourceId }) });
   }
   return { ...((pluginInventory.length || !warning) && { pluginInventory }), ...(warning && { pluginWarning: inventoryWarning }) };
 }
@@ -94,7 +94,6 @@ async function backupInventory(root, plugins) {
   const records = [...pluginInventory];
   const local = plugins.list();
   // An old marker from a different OS must never replace a current installation.
-  const driver = local.find(p => !p.localOnly && isSerialDriver(p.id));
   for (const { id, installedVersion, status, preference, recordedVersion } of local) {
     if (status === 'incompatible') {
       records.push({ id, version: recordedVersion ?? installedVersion ?? null,
@@ -103,7 +102,7 @@ async function backupInventory(root, plugins) {
       records.push({ id, version: installedVersion, enabled: status === 'enabled' });
     }
   }
-  const merged = mergePluginRecords(records, driver?.id);
+  const merged = mergePluginRecords(records, local);
   const fields = inventoryFields(merged, !!pluginWarning);
   if ((fields.pluginInventory?.length ?? 0) !== merged.length)
     throw new Error('插件清单过大或格式无效，请在插件管理中核对后重试。');

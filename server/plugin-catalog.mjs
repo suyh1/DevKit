@@ -1,3 +1,4 @@
+import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 import { validateDeclaration, validateVariants } from '../shared/plugin-contract-v2.mjs';
 import { desktopOwner } from '../shared/workspace-plugins.mjs';
 import { verify } from 'node:crypto';
@@ -103,12 +104,12 @@ export function supportedPluginFor(item, platform, reference = []) {
     ? apiVersion===4 && local===platform && slots.protocols?.length>0
     : apiVersion===1 && slots.features?.length>0);
   if (local!=='all') return false;
-  if (kind==='tool') return capability==='tool-worker-v1' && apiVersion===3 &&
+  if (kind==='tool') return capability===adapterTypes.worker && apiVersion===3 &&
     slots.tools?.length>0 && isDeepStrictEqual(item.tools,slots.tools) && !slots.protocols &&
     (!previous || isDeepStrictEqual(slots.workspaces,previous.contributes.workspaces));
-  if (kind==='workspace') return ((capability==='workspace-ui-v1' && apiVersion===4) ||
+  if (kind==='workspace') return ((capability===adapterTypes.panel && apiVersion===4) ||
       ((item.service || !item.format) && [1,4].includes(apiVersion) && capability===item.id+'-v1')) && !slots.tools;
-  if (kind==='enhancement') return apiVersion===2 && capability==='task-search-v1' && slots.features?.includes(capability);
+  if (kind==='enhancement') return apiVersion===2 && capability===adapterTypes.search && slots.features?.includes(capability);
   if (kind==='protocol') return apiVersion===4 && slots.protocols?.length>0;
   if (kind==='resource') return apiVersion===4 && slots.features?.length>0;
   if (kind==='renderer') return apiVersion===1 && slots.tools?.length>0;
@@ -136,7 +137,7 @@ export function validateCatalog({ schema, plugins, signature }, publicKey = cata
         item.filename !== item.id + '-' + item.version + '.devkit-plugin' || !officialPackageUrl(item.url, item.filename) ||
         !Number.isSafeInteger(item.size) || item.size <= 0 || item.size > archiveLimit ||
         typeof item.name !== 'string' || typeof item.description !== 'string' ||
-        item.capability === 'ssh-node-v1' && (!hash.test(item.nodeSha256) || !semver.test(item.nodeVersion) || parseInt(item.nodeVersion) < 24))
+        item.capability === adapterTypes.nodeRuntime && (!hash.test(item.nodeSha256) || !semver.test(item.nodeVersion) || parseInt(item.nodeVersion) < 24))
       throw new Error('官方插件清单格式无效。');
     for (const group of ['tools', 'workspaces']) {
       const slots = item.contributes?.[group];

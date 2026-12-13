@@ -9,7 +9,7 @@ import {prepareDevPlugins} from './dev-plugin-fixture.mjs';
 import {runDesktop} from './desktop-process.mjs';
 
 const mode=process.argv[2] || 'design';
-if(!['design','sharing-settings','navigation','workspace-pages','shared-flows','search','tool-plugins','sessions'].includes(mode))throw Error('Unknown regression');
+if(!['design','sharing-settings','navigation','workspace-pages','shared-flows','search','tool-plugins','sessions','offline-plugins','workspace-plugins'].includes(mode))throw Error('Unknown regression');
 const repo=path.resolve(process.env.DEVKIT_PLUGINS_REPO || '../DevKit-Plugins');
 const sessionDir=await mkdtemp(path.join(tmpdir(),'devkit-regression-'));
 await mkdir(path.resolve('artifacts/electron-smoke'),{recursive:true});
@@ -18,7 +18,7 @@ try {
   const ids=(await readdir(path.join(repo,'plugins'),{withFileTypes:true})).filter(d=>d.isDirectory()).map(d=>d.name);
   const buildDir=path.join(sessionDir,'build');
   await buildPlugins(repo,buildDir,ids);
-  const fixture=await prepareDevPlugins({buildDir,sessionDir,ids,loadHost:loadDevHost});
+  const fixture=await prepareDevPlugins({buildDir,sessionDir,ids,loadHost:options=>loadDevHost({...options,simulateLibrary:mode==='offline-plugins'})});
   await buildDevDesktop(fixture);
   const env={...process.env,DEVKIT_PLUGINS_REPO:repo,DEVKIT_TEST_OUTPUT:output,DEVKIT_TEST_APP:fixture.staging,DEVKIT_DEV_CATALOG:fixture.catalogFile,
     DEVKIT_TEST_PACKAGES:fixture.packagesDir,DEVKIT_TEST_TOOL_PACKAGES:JSON.stringify(fixture.plugins.filter(p=>p.kind==='tool' || (!['search','tool-plugins'].includes(mode) && p.kind==='enhancement')).map(p=>p.id)),

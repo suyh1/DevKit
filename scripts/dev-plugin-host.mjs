@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { copyServerRuntime, root } from './desktop-files.mjs';
 import { desktopSources } from './release-integrity.mjs';
 
-export async function loadDevHost({ catalogFile, publicKey, packagesDir }) {
+export async function loadDevHost({ catalogFile, publicKey, packagesDir, simulateLibrary=false }) {
   const staging = path.join(path.dirname(packagesDir), 'host');
   await mkdir(staging);
   for (const dir of ['server', 'shared']) {
@@ -22,7 +22,7 @@ export async function loadDevHost({ catalogFile, publicKey, packagesDir }) {
 import { configureOfficialPlugins as configure } from './isolated-store.mjs';
 export function configureOfficialPlugins(directory, options) {
   return configure(directory, { ...options, catalogFile: ${JSON.stringify(catalogFile)}, publicKey: ${JSON.stringify(publicKey)}, devPackages: ${JSON.stringify(packagesDir)},
-    fetchPackage: async () => { throw Error('插件联调仅使用本次构建的本地包。'); } });
+    fetchPackage: ${simulateLibrary} ? (url,options)=>globalThis.fetch(url,options) : async () => { throw Error('插件联调仅使用本次构建的本地包。'); } });
 }
 `);
   const { createOfficialPluginStore } = await import(pathToFileURL(store));

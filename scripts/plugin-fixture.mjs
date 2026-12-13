@@ -1,8 +1,56 @@
-import catalog from '../test/fixtures/v1-signed.json' with { type: 'json' };
-export {publicKey, signedCatalog} from './sign-fixture.mjs';
-// Fixture archives and their signatures exercise the same extension contracts as the host.
-export function pluginManifest(id, version, overrides = {}) {
-  const { filename, sha256, size, url, ...manifest } = catalog.plugins.find(plugin => plugin.id === id);
-  const resources = manifest.kind === 'renderer' ? {assets:{files:['mermaid.min.js'],web:['mermaid.min.js']}} : {};
-  return { ...manifest, ...resources, version, description: 'test', ...overrides };
+import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
+// Locally generated, non-publishable adapters exercise registration without a release catalog.
+import { pluginBase } from '../server/plugin-catalog.mjs';
+import { publicKey, signedCatalog } from './sign-fixture.mjs';
+export { publicKey, signedCatalog };
+
+const targets=['win32-x64','linux-x64','linux-arm64','darwin-arm64'];
+const entries=new Map();
+function define(id,kind,apiVersion,capability,contributes,extra={}) {
+  entries.set(id,{id,name:id,nameEn:id,description:'test',category:'sample',categoryName:'示例',categoryEn:'Sample',
+    icon:'sample',kind,apiVersion,capability,contributes,platforms:['all'],...extra});
+}
+for(const [id,tools] of [['echo',['echo-inspect']],['cleaner',['cleaner']],['gallery',['alpha','beta','gamma']]])
+  define(id,'tool',3,adapterTypes.worker,{tools},{tools});
+for(const [id,workspaces] of [['duo',['notes','articles']],['panel',['panel']],['clockwork',['clockwork']],['board',['board']]])
+  define(id,'workspace',4,adapterTypes.panel,{workspaces});
+define('streamer','protocol',4,'streamer-v1',{protocols:['streamer']});
+define('sketch','renderer',1,'sketch-v1',{tools:['sketch-diagram']},{assets:{files:['sketch.min.js'],web:['sketch.min.js']}});
+define('matcher','enhancement',2,adapterTypes.search,{features:[adapterTypes.search]});
+for (const target of targets) {
+  define('socket-driver-'+target,'driver',4,'socket-driver-v1',{protocols:['sample-socket']},{platforms:[target]});
+  if(target!=='darwin-arm64') define('agent-runtime-'+target,'runtime',1,adapterTypes.nodeRuntime,{features:[adapterTypes.nodeRuntime]},
+    {platforms:[target],nodeVersion:'24.1.0',nodeSha256:'e'.repeat(64)});
+}
+export function pluginManifest(id,version,overrides={}) {
+  const item=entries.get(id);
+  if(!item) throw Error('Missing fixture: '+id);
+  return {...structuredClone(item),version,...overrides};
+}
+export function fixtureCatalog() {
+  return JSON.parse(signedCatalog(...[...entries.keys()].map(id=>{
+    const version='1.2.0',filename=id+'-'+version+'.devkit-plugin';
+    return {...pluginManifest(id,version),filename,sha256:'e'.repeat(64),size:42,url:pluginBase+filename};
+  })));
+}
+
+// Exercise actual deployment in a clean host checkout with its own Node binary.
+export async function localRuntime(folder) {
+  const {readFile,writeFile}=await import('node:fs/promises');
+  const {join}=await import('node:path');
+  const {createHash}=await import('node:crypto');
+  const {gzipSync}=await import('node:zlib');
+  const {default:JSZip}=await import('jszip');
+  const hash=data=>createHash('sha256').update(data).digest('hex');
+  const node=await readFile(process.execPath),zip=new JSZip();
+  const id='agent-runtime-'+process.platform+'-'+process.arch, version='1.0.0';
+  const manifest=pluginManifest(id,version,{nodeVersion:process.versions.node,nodeSha256:hash(node)});
+  zip.file('plugin.json',JSON.stringify(manifest));
+  zip.file('runtime.gz',gzipSync(node));
+  const bytes=await zip.generateAsync({type:'nodebuffer'});
+  const filename=id+'-'+version+'.devkit-plugin',archive=join(folder,filename);
+  const catalogFile=join(folder,'catalog.json');
+  await writeFile(archive,bytes);
+  await writeFile(catalogFile,signedCatalog({...manifest,filename,size:bytes.length,sha256:hash(bytes)}));
+  return {archive,options:{catalogFile,publicKey}};
 }

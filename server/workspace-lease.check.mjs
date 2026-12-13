@@ -20,7 +20,7 @@ const { createTrafficProxy } = await serviceFixture('traffic-proxy');
 async function fixture(t, id) {
   const root = await mkdtemp(path.join(tmpdir(), 'devkit-session-'));
   const zip = new JSZip(), version = '1.1.1';
-  const manifest = pluginManifest(id, version);
+  const manifest = pluginManifest('panel', version, {id,contributes:{workspaces:[id]}});
   zip.file('plugin.json', JSON.stringify(manifest));
   zip.file('ui.js', '/* fixture */');
   const bytes = await zip.generateAsync({ type: 'nodebuffer' });

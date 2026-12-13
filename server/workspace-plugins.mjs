@@ -1,3 +1,4 @@
+import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 import { officialPlugins } from './official-plugins.mjs';
 import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
 
@@ -32,7 +33,7 @@ export function sharedPluginSnapshot(plugins, services) {
     visible.add(rule.provider);
     permitted[rule.group].add(rule.slot);
   }
-  const searchId = registry.features['task-search-v1'];
+  const searchId = registry.features[adapterTypes.search];
   if (searchId) visible.add(searchId);
   const allowed = Object.fromEntries(Object.entries(revisions).filter(([id]) => visible.has(id)));
   const project = (slots, check = () => true) => Object.fromEntries(Object.entries(slots)

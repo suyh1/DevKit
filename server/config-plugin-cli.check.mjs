@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, symlink, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -11,9 +11,10 @@ import { configRestoreDirectory } from './config-archive.mjs';
 import { pendingConfigRestore, prepareConfigRestore, readRestoredPlugins } from './config-restore.mjs';
 
 const run = promisify(execFile);
-const start = fileURLToPath(new URL('./start.mjs', import.meta.url));
+import {fixtureCatalog, publicKey} from '../scripts/plugin-fixture.mjs';
+import {catalogKey} from './plugin-catalog.mjs';
 const inventory = [
-  { id: 'documents', version: '1.0.0', enabled: true },
+  { id: 'duo', version: '1.0.0', enabled: true },
   { id: 'unknown-archive-extension', version: '2.1.3', enabled: false },
 ];
 
@@ -25,7 +26,14 @@ async function fixture(t, plugins) {
   const project = path.join(configs, 'projects', 'demo.json');
   await mkdir(path.dirname(project), { recursive: true });
   await mkdir(store);
-  const signed = await readFile(new URL('../test/fixtures/v1-signed.json',import.meta.url));
+  const signed = Buffer.from(JSON.stringify(fixtureCatalog()));
+  // The child process uses the real CLI with a disposable catalog trust root.
+  for(const dir of ['server','shared'])await cp(fileURLToPath(new URL('../'+dir+'/',import.meta.url)),path.join(root,dir),{
+    recursive:true,filter:file=>!file.endsWith('.check.mjs')
+  });
+  await symlink(fileURLToPath(new URL('../node_modules/',import.meta.url)),path.join(root,'node_modules'),'junction');
+  const start=path.join(root,'server/start.mjs'), verifier=path.join(root,'server/plugin-catalog.mjs');
+  await writeFile(verifier,(await readFile(verifier,'utf8')).replaceAll('\r\n','\n').replace(catalogKey,publicKey));
   await writeFile(path.join(store,'catalog.json'),signed);
   await writeFile(project, '{"name":"original"}');
   await writeFile(path.join(store, 'sentinel.txt'), 'untouched');
@@ -66,7 +74,7 @@ test('standalone restore previews missing and unknown plugins, then restores onl
   const restored = await cli();
   assert.match(restored, /已恢复 配置备份 test\.zip/);
   for (const report of [preview, restored]) {
-    assert.match(report, /documents[^\n]*尚未安装/);
+    assert.match(report, /duo[^\n]*尚未安装/);
     assert.match(report, /unknown-archive-extension[^\n]*未收录/);
   }
   await checkState('restored');

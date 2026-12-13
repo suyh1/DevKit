@@ -14,17 +14,17 @@ import { catalogUrl } from './plugin-catalog.mjs';
 const { createCronManager } = await serviceFixture('cron-jobs');
 import { runPluginCommand } from './plugin-commands.mjs';
 
-async function pack(version, metadata = {}, content = version) {
-  const id = metadata.id || 'mermaid', zip = new JSZip();
-  if (id === 'cron-jobs' && version === '1.1.0') {
+async function pack(version, metadata = {}, content = version, background = false) {
+  const id = metadata.id || 'sketch', zip = new JSZip();
+  if (background && version === '1.1.0') {
     const source = 'export const register = () => ({});';
     zip.file('server/service.mjs', source, { createFolders: false });
     metadata.service = { version: 1, digest: createHash('sha256').update(source).digest('hex'),
       background: true, consent: { enable: '启用后执行计划', disable: '停用后暂停计划' } };
   }
-  const manifest = pluginManifest(id, version, { name: id, ...metadata });
+  const manifest = background ? pluginManifest('clockwork',version,{id,contributes:{workspaces:[id]},...metadata}) : pluginManifest(id, version, { name: id, ...metadata });
   zip.file('plugin.json', JSON.stringify(manifest));
-  zip.file(id === 'cron-jobs' ? 'ui.js' : 'mermaid.min.js', content);
+  zip.file(background ? 'ui.js' : 'sketch.min.js', content);
   const bytes = await zip.generateAsync({ type: 'nodebuffer' });
   return { bytes, item: {
     ...manifest, filename: id + '-' + version + '.devkit-plugin',
@@ -69,7 +69,7 @@ test('recursive discovery combines signed catalogs across branches and selects t
   assert.match(warning, /official-plugins\.json/);
   assert.match(warning, /最高版本/);
   assert.deepEqual(packages.filter(p => p.plugin).map(p => [p.filename, p.plugin.id, p.plugin.version]),
-    [[filename, 'mermaid', '1.10.0']]);
+    [[filename, 'sketch', '1.10.0']]);
   assert.match(packages.find(p => p.filename === '新版本.devkit-plugin').problem, /不支持/);
   assert.match(packages.find(p => p.filename === '损坏/未完成.devkit-plugin').problem, /校验失败/);
   const install = () => store.installOffline(latest.item.id, latest.item.sha256, filename);
@@ -78,12 +78,12 @@ test('recursive discovery combines signed catalogs across branches and selects t
   await writeFile(proof, signedCatalog(latest.item));
   await writeFile(file, Buffer.alloc(latest.bytes.length));
   await assert.rejects(install(), /校验失败/);
-  assert.equal(store.has('mermaid'), false);
+  assert.equal(store.has('sketch'), false);
   await writeFile(file, latest.bytes);
-  const output = await runPluginCommand(store, ['install', 'mermaid', '--offline'], 'devkit plugin');
+  const output = await runPluginCommand(store, ['install', 'sketch', '--offline'], 'devkit plugin');
   assert.ok(output.includes(path.join(await store.offlineFolder(), filename)));
   await rm(folder, { recursive: true });
-  assert.equal(await readFile(store.publicFile('mermaid', 'mermaid.min.js'), 'utf8'), '1.10.0');
+  assert.equal(await readFile(store.publicFile('sketch', 'sketch.min.js'), 'utf8'), '1.10.0');
 });
 
 test('recursive scans skip directory links and installation rejects replacements and paths outside the selected folder', async t => {
@@ -111,7 +111,7 @@ test('recursive scans skip directory links and installation rejects replacements
   await symlink(moved, old, 'junction');
   assert.deepEqual((await store.scanOffline()).packages, []);
   await assert.rejects(install(filename), /重新扫描/);
-  assert.equal(store.has('mermaid'), false);
+  assert.equal(store.has('sketch'), false);
 });
 
 test('root proof wins over a conflicting nested release and duplicate copies remain one install choice', async t => {
@@ -128,16 +128,16 @@ test('root proof wins over a conflicting nested release and duplicate copies rem
   assert.equal(packages[0].plugin.sha256, update.item.sha256);
   assert.match(packages[1].problem, /冲突/);
   assert.match(warning, /最高版本/);
-  await assert.rejects(store.installOffline('mermaid', conflict.item.sha256, 'a/other.devkit-plugin'), /冲突/);
-  await store.installOffline('mermaid', update.item.sha256, 'a/copy.devkit-plugin');
-  assert.equal(store.current('mermaid').sha256, update.item.sha256);
+  await assert.rejects(store.installOffline('sketch', conflict.item.sha256, 'a/other.devkit-plugin'), /冲突/);
+  await store.installOffline('sketch', update.item.sha256, 'a/copy.devkit-plugin');
+  assert.equal(store.current('sketch').sha256, update.item.sha256);
 });
 
 test('verified drivers for other platforms are counted separately from corrupt files and unsupported API versions', async t => {
   const platform = process.platform === 'win32' ? 'linux-x64' : 'win32-x64';
   const metadata = {
-    id: 'serial-driver-' + platform, platforms: [platform], kind: 'driver', apiVersion: 4,
-    category: 'network', categoryName: '网络', categoryEn: 'Network', nameEn: 'Serial', icon: 'serial', capability: 'serial-driver-v1',
+    id: 'socket-driver-' + platform, platforms: [platform], kind: 'driver', apiVersion: 4,
+    category: 'network', categoryName: '网络', categoryEn: 'Network', nameEn: 'Serial', icon: 'serial', capability: 'socket-driver-v1',
   };
   const foreign = await pack('1.1.0', metadata), future = await pack('2.0.0', { ...metadata, apiVersion: 99 });
   const { store, put } = await fixture(t, foreign.item);
@@ -174,10 +174,10 @@ async function sharing(t, store) {
 test('a LAN library shares only verified packages, independent of the host installation and platform', async t => {
   const platform = process.platform === 'win32' ? 'darwin-arm64' : 'win32-x64';
   const driver = await pack('1.1.0', {
-    id: 'serial-driver-' + platform, platforms: [platform], kind: 'driver', apiVersion: 4,
-    category: 'network', categoryName: '网络', categoryEn: 'Network', nameEn: 'Serial', icon: 'serial', capability: 'serial-driver-v1',
+    id: 'socket-driver-' + platform, platforms: [platform], kind: 'driver', apiVersion: 4,
+    category: 'network', categoryName: '网络', categoryEn: 'Network', nameEn: 'Serial', icon: 'serial', capability: 'socket-driver-v1',
   });
-  const old = await pack('1.1.0'), newer = await pack('1.1.1'), missing = await pack('1.1.0', { id: 'project-todos' });
+  const old = await pack('1.1.0'), newer = await pack('1.1.1'), missing = await pack('1.1.0', { id: 'board' });
   const { store: host, folder, root, put } = await fixture(t, old.item, driver.item, missing.item);
   const { store: client } = await fixture(t, old.item, driver.item, missing.item);
   const clientFolder = await client.offlineFolder();
@@ -206,9 +206,9 @@ test('a LAN library shares only verified packages, independent of the host insta
   await assert.rejects(install(old.item), /重新读取/);
   await scan();
   await install(old.item);
-  await client.change('mermaid', 'disable');
+  await client.change('sketch', 'disable');
   await install(old.item);
-  assert.equal(client.has('mermaid'), false);
+  assert.equal(client.has('sketch'), false);
   await put('签名/子目录/official-plugins.json', signedCatalog(newer.item));
   const file = await put('更新/随意.devkit-plugin', newer.bytes);
   assert.equal((await scan()).packages[0].plugin.version, old.item.version);
@@ -225,7 +225,7 @@ test('a LAN library shares only verified packages, independent of the host insta
   await install(newer.item);
   assert.equal(client.list()[0].status, 'disabled');
   assert.equal(client.list()[0].online, false);
-  assert.equal(host.has('mermaid'), false);
+  assert.equal(host.has('sketch'), false);
   // A separate process changing the preference must not expose the new directory.
   await writeFile(path.join(host.directory, '.offline-source.json'), JSON.stringify({ folder: root }));
   await assert.rejects(host.library.refresh(), /文件夹已变更/);
@@ -236,8 +236,8 @@ test('a LAN library shares only verified packages, independent of the host insta
   await assert.rejects(scan(), /无法连接/);
   await assert.rejects(install(newer.item), /重新读取/);
   assert.equal(await client.offlineFolder(), clientFolder);
-  await client.change('mermaid', 'enable');
-  assert.equal(await readFile(client.publicFile('mermaid', 'mermaid.min.js'), 'utf8'), newer.item.version);
+  await client.change('sketch', 'enable');
+  assert.equal(await readFile(client.publicFile('sketch', 'sketch.min.js'), 'utf8'), newer.item.version);
 });
 
 test('the LAN client verifies remote proofs and bytes independently and never falls back online', async t => {
@@ -289,7 +289,7 @@ test('disconnect cancels an unfinished catalog read and drops the connection', {
 
 serviceTest('cron installs bind consent to the selected package and keep paused jobs paused across every source', async t => {
   const id = 'cron-jobs';
-  const current = await pack('1.1.0', { id }), old = await pack('1.0.2', { id, contributes: undefined });
+  const current = await pack('1.1.0', { id }, undefined, true), old = await pack('1.0.2', { id, contributes: undefined }, undefined, true);
   const { store: host, put, root, folder } = await fixture(t, current.item);
   const packageFile = await put(current.item.filename, current.bytes);
   const address = await sharing(t, host);

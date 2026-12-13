@@ -82,6 +82,6 @@ Each run signs its own test catalog with an ephemeral key. Release keys, public 
 
 ## 空宿主和离线验证
 
-桌面包和独立服务 ZIP 均不附带插件目录。新配置在首次获取目录前的插件列表为空。离线验证使用同一发布批次的签名清单和安装包。旧版签名样本位于 test/fixtures，仅用于回归校验，不参加入口分配、打包或 README 生成。开发联调的密钥随隔离环境销毁。
+桌面包和独立服务 ZIP 均不附带插件目录。新配置在首次获取目录前的插件列表为空。离线验证使用同一发布批次的签名清单和安装包。主程序以临时密钥和虚构包独立测试。历史签名样本与原始交付回归由插件仓库 tests/fixtures 和 tests/delivery.host.mjs 维护，仅跨仓测试使用。开发联调的密钥随隔离环境销毁。
 
 使用 node scripts/dev-regression.mjs sharing-settings 检查独立会话中的共享授权、草稿恢复及协作。使用 npm run dev:plugins -- --smoke 加上受影响的目录名检查工作区、示例和布局。输出中的注册、实际运行以及未连接设备分开记录。

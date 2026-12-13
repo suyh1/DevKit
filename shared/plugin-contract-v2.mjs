@@ -1,5 +1,12 @@
 // Public contract 2.0. No Node or host imports. Publisher is bound to the verified key by the caller.
 export const contractVersion = '2.0';
+// Public wire identifiers. They describe interfaces shared by all providers.
+export const adapterTypes = Object.freeze({
+  worker: 'tool-worker-v1',
+  panel: 'workspace-ui-v1',
+  search: 'task-search-v1',
+  nodeRuntime: 'ssh-node-v1',
+});
 export const groups = ['tools','workspaces','protocols','features','themes','ui','resources','providers'];
 export const slots = ['shell.layout','shell.navigation','overview.layout','overview.widgets','tool.card','shell.status'];
 const id = s => typeof s === 'string' && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(s) && s.length <= 64 &&
@@ -166,7 +173,7 @@ export function validateDeclaration(item) {
         (a.sampleTarget===undefined || (label(a.second) && typeof a.sampleTarget==='string' && a.sampleTarget.length<=65536)) &&
         (!e.fileView || a.ext==='file'),'analysis');
     }
-    if (e.fileView !== undefined) check(e.group === 'tools' && item.capability === 'tool-worker-v1' &&
+    if (e.fileView !== undefined) check(e.group === 'tools' && item.capability === adapterTypes.worker &&
       ['compare-image','table'].includes(e.fileView), 'fileView');
     if (e.grants) check(list(e.grants.map(g=>g.key),k=>permissions.some(p=>p.id===k),0,128) &&
       e.grants.every(g=>label(g.label)&&label(g.detail)), 'grants');
