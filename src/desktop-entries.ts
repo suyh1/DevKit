@@ -1,8 +1,8 @@
 import { byAnalysis } from './analysis/catalog';
-import { BookOpen, Code2 } from 'lucide-react';
+import { BookOpen } from 'lucide-react';
 import { aliases, categories, sharedModuleGroups, workspaceModules, type WorkspaceModule, type WorkspaceModuleId } from './catalog';
 import { defaultOptions, tools, syncTaskProviders, updateToolProviders, type ToolId } from './tools';
-import { toolIcons, workspaceModuleNav } from './ui';
+import { pluginIcon, toolIcons, workspaceModuleNav } from './ui';
 import { toolExperiences } from './tool-experience';
 import { sharedWorkspaceGuides } from './shared-workspace-guides';
 import { refreshDiscovery } from './discovery';
@@ -13,6 +13,8 @@ import type { PluginRegistry } from '../shared/workspace-plugins.mjs';
 export type OptionField = { key: string; label: string; default: string; hideWhen?: {key:string;value:string}; min?: number; max?: number; entries?: [string,string][] };
 export const installedFields = new Map<string,OptionField[]>();
 export type DesktopEntry = {
+  icon?:string;
+  analysis?:{ext:string;second?:string;sampleTarget?:string};
   fileView?: 'compare-image' | 'table';
   owner?:string; provider: string; group: 'tools' | 'workspaces'; id: string; name: string; description: string;
   sample?: string; input?: string; output?: string; action?: string; component?: string;
@@ -68,15 +70,18 @@ export function syncDesktopEntries(entries: DesktopEntry[], registry: PluginRegi
           else Reflect.deleteProperty(defaultOptions,id);
         });
       }
-      if (entry.fileView) {
+      const category = categories.find(c=>c.key===entry.section) ?? categories.find(c => c.key === 'text')!;
+      if (entry.fileView || entry.analysis) {
         const base = byAnalysis.get(id);
-        byAnalysis.set(id, { id, name, description, english:entry.english ?? id, category:entry.section ?? '',
+        byAnalysis.set(id, { id, name, description, english:entry.english ?? id, category:category.name,
           inputLabel:entry.input ?? '输入文件', outputLabel:entry.output ?? '输出文件', action:entry.action ?? '运行',
-          ext:'file', options:defaultOptions[id] ?? {}, sample:'', labels:{}, second:'' });
+          ext:entry.analysis?.ext ?? 'file', options:defaultOptions[id] ?? {}, sample:entry.sample ?? '',
+          labels:Object.fromEntries((entry.fields??[]).map(f=>[f.key,f.entries??f.label])),
+          sampleTarget:entry.analysis?.sampleTarget, second:entry.analysis?.second ?? '' });
         cleanup.push(()=>{if(base) byAnalysis.set(id,base); else byAnalysis.delete(id);});
       }
       if (!Object.hasOwn(toolIcons,id)) {
-        toolIcons[id] = Code2;
+        toolIcons[id] = pluginIcon(entry.icon);
         cleanup.push(()=>{ Reflect.deleteProperty(toolIcons,id); });
       }
       const existing = tools.findIndex(tool => tool.id === id);
@@ -90,13 +95,11 @@ export function syncDesktopEntries(entries: DesktopEntry[], registry: PluginRegi
         }
         continue;
       }
-      const category = categories.find(c=>c.key===entry.section) ?? categories.find(c => c.key === 'text')!;
       const tool = { id, name, description, category: category.name, english: entry.english??id, sample: entry.sample ?? 'hello' };
       tools.push(tool);
       category.ids.push(id);
       if (!entry.fields) defaultOptions[id] = {};
-      toolIcons[id] = Code2;
-      toolExperiences[id] = { workflow: 'convert', input: entry.input || '输入',
+      toolExperiences[id] = { workflow: entry.analysis?.second ? 'compare' : 'convert', input: entry.input || '输入',
         output: entry.output || '处理结果', action: entry.action || '运行', hint: entry.hint ?? description };
       cleanup.push(() => {
         remove(tools, tool);

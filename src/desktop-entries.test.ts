@@ -1,4 +1,4 @@
-import { sameTaskProvider, createTask, workspaceSnapshot, importWorkspace } from './workbench';
+import { pairedAnalysisSample, sameTaskProvider, createTask, workspaceSnapshot, importWorkspace } from './workbench';
 import { afterEach, expect, it } from 'vitest';
 import { builtInToolIds, createPluginRegistry } from '../shared/workspace-plugins.mjs';
 import fixture from '../test/fixtures/v1-signed.json';
@@ -107,4 +107,30 @@ it('keeps a disabled provider’s draft private when a different publisher claim
   const invalid=JSON.parse(file);
   invalid.tasks[0].provider='../outside';
   expect(()=>importWorkspace(JSON.stringify(invalid))).toThrow('来源');
+});
+
+it('replaces both report panes and the export format on an independent upgrade',()=>{
+  const entry={...entries[0],sample:'before',analysis:{ext:'csv',second:'目标',sampleTarget:'after'},
+    fields:[{key:'target',default:'',label:'目标'}]};
+  syncDesktopEntries([entry],registry);
+  expect(pairedAnalysisSample(createTask(entry.id))).toMatchObject({input:'before',options:{target:'after'}});
+  syncDesktopEntries([{...entry,analysis:{ext:'json'}}],registry);
+  expect(byAnalysis.get(entry.id)?.ext).toBe('json');
+  expect(pairedAnalysisSample(createTask(entry.id))).toBeUndefined();
+  syncDesktopEntries([],empty);
+  expect(byAnalysis.has(entry.id)).toBe(false);
+});
+it('never saves file tasks as empty text after a provider goes offline',()=>{
+  syncDesktopEntries([{...entries[0],analysis:{ext:'file'}}],registry);
+  const task=createTask(entries[0].id);
+  syncDesktopEntries([],empty);
+  expect(JSON.parse(workspaceSnapshot([task],task.id)).tasks).toEqual([]);
+});
+it('keeps declared view choices attached to the right entry across replacement',()=>{
+  const entry={...entries[0],analysis:{ext:'svg'},fields:[{key:'view',label:'视图',default:'list',entries:[['list','列表'] as [string,string]]}]};
+  syncDesktopEntries([entry],registry);
+  expect(byAnalysis.get(entry.id)?.labels).toEqual({view:[['list','列表']]});
+  expect(createTask(entry.id).options.view).toBe('list');
+  syncDesktopEntries([],empty);
+  expect(createTask(entry.id).options).not.toHaveProperty('view');
 });

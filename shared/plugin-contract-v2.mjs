@@ -87,6 +87,13 @@ export function validateDeclaration(item) {
     ['own','shared'].includes(a.scope) && typeof a.write === 'boolean' &&
     Number.isSafeInteger(a.maxBytes) && a.maxBytes > 0 && a.maxBytes <= 1048576, 'actions.' + a.id);
   for (const e of item.desktop ?? []) {
+    if (e.analysis !== undefined) {
+      const a=e.analysis;
+      check(e.group==='tools' && a && ['file','csv','svg','auto','sql','json','txt','md','xml'].includes(a.ext) &&
+        (a.second===undefined || label(a.second)) &&
+        (a.sampleTarget===undefined || (label(a.second) && typeof a.sampleTarget==='string' && a.sampleTarget.length<=65536)) &&
+        (!e.fileView || a.ext==='file'),'analysis');
+    }
     if (e.fileView !== undefined) check(e.group === 'tools' && item.capability === 'tool-worker-v1' &&
       ['compare-image','table'].includes(e.fileView), 'fileView');
     if (e.grants) check(list(e.grants.map(g=>g.key),k=>permissions.some(p=>p.id===k),0,128) &&

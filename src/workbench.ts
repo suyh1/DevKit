@@ -12,6 +12,7 @@ import type { WorkspaceModuleId } from './catalog';
 export type TaskStatus = 'idle' | 'running' | 'success' | 'error' | 'stale' | 'cancelled';
 export type Task = {
   id: string; toolId: ToolId; provider?:string; input: string; output: string; options: Options;
+  fileOnly?:boolean;
   revision?: number;
   source?: { id: string; revision: number; toolId: ToolId };
   originFile?: string;
@@ -40,7 +41,7 @@ export function sameTaskProvider(task: Pick<Task,'toolId'|'provider'>) {
   return !task.provider || task.provider===taskProvider(task.toolId);
 }
 export function createTask(toolId: ToolId, indent = '2', input?: string): Task {
-  return { id: crypto.randomUUID(), toolId, provider:taskProvider(toolId), input: input ?? (['uuid', 'ulid'].includes(toolId) ? '5' : ''), output: '', options: { ...defaultOptions[toolId], ...toolClient(toolId)?.defaults, ...(Object.hasOwn(defaultOptions[toolId] ?? {}, 'indent') ? { indent } : {}) }, error: '', elapsed: null, status: 'idle' };
+  return { id: crypto.randomUUID(), toolId, provider:taskProvider(toolId), fileOnly:byAnalysis.get(toolId)?.ext==='file', input: input ?? (['uuid', 'ulid'].includes(toolId) ? '5' : ''), output: '', options: { ...defaultOptions[toolId], ...toolClient(toolId)?.defaults, ...(Object.hasOwn(defaultOptions[toolId] ?? {}, 'indent') ? { indent } : {}) }, error: '', elapsed: null, status: 'idle' };
 }
 export function editTask(task: Task, patch: Partial<Task>): Task {
   return { ...task, ...patch, saved: false, revision: (task.revision ?? 0) + 1, error: '', status: task.elapsed !== null || task.output !== '' ? 'stale' : 'idle' };
@@ -133,7 +134,7 @@ export function sensitiveTaskSummary(tasks: Task[]) {
   return summary;
 }
 export function snapshotTasks(tasks: Task[], includeSensitive: boolean) {
-  return tasks.filter(task => canSaveTask(task.toolId) && (includeSensitive || (!task.sensitiveOrigin && !sensitiveTools.has(task.toolId))));
+  return tasks.filter(task => !task.fileOnly && canSaveTask(task.toolId) && (includeSensitive || (!task.sensitiveOrigin && !sensitiveTools.has(task.toolId))));
 }
 const canSaveTask = (id: ToolId) => !id.startsWith('color-') && byAnalysis.get(id)?.ext !== 'file';
 const workspaceCharacterLimit = 12_000_000;

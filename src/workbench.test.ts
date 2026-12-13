@@ -162,7 +162,7 @@ describe('workbench workflows', () => {
     expect(hasUnsavedTask(edited)).toBe(true);
     expect(hasUnsavedTask({ ...edited, saved: true })).toBe(false);
     expect(hasUnsavedTask(editTask({ ...edited, saved: true }, { input: '[]' }))).toBe(true);
-    expect(importWorkspace(workspaceSnapshot([edited, createTask('zip-inventory'), createTask('pixel-diff')], edited.id)).tasks.map(task => task.toolId)).toEqual(['json']);
+    expect(importWorkspace(workspaceSnapshot([edited, createTask('zip-inventory'), {...createTask('external-file'),fileOnly:true}], edited.id)).tasks.map(task => task.toolId)).toEqual(['json']);
   });
   it('migrates old appearance settings and preserves paired style and brightness on import', () => {
     expect(validatePreferences({ theme: 'dark' }).themeStyle).toBe('default');
