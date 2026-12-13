@@ -22,7 +22,7 @@ async function fixture(t) {
   for (const name of ['desktop-plugin-cli', 'plugin-commands', 'official-plugins', 'offline-plugins', 'plugin-download',
     'plugin-library-http', 'http-listener', 'atomic-file', 'project-lock'])
     await cp(new URL('./' + name + '.mjs', import.meta.url), path.join(bin, name + '.mjs'));
-  for (const name of ['plugin-library-address', 'workspace-plugins', 'sharing'])
+  for (const name of ['plugin-library-address', 'workspace-plugins', 'plugin-contract-v2', 'sharing'])
     await cp(new URL('../shared/' + name + '.mjs', import.meta.url), path.join(root, 'shared', name + '.mjs'));
   const module = await readFile(new URL('./plugin-catalog.mjs', import.meta.url), 'utf8');
   await writeFile(path.join(bin, 'plugin-catalog.mjs'), module.replace(/-----BEGIN PUBLIC KEY-----[^]+?-----END PUBLIC KEY-----/, publicKey.trim()));
