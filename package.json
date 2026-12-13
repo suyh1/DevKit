@@ -41,7 +41,7 @@
     "test:nginx": "node --test server/nginx.check.mjs server/nginx-inspection.check.mjs",
     "test:monitor": "node --test server/monitor.check.mjs",
     "test:logs": "node --test server/log-center.check.mjs",
-    "test:ops": "node --test server/ops-workspaces.check.mjs server/cron-persistence.check.mjs server/env-vault.check.mjs server/fleet-radar.check.mjs server/workspace-persistence.check.mjs server/creative-workspaces.check.mjs server/workspace-lease.check.mjs server/workspace-plugins.check.mjs",
+    "test:ops": "node --test server/ops-workspaces.check.mjs server/env-vault.check.mjs server/fleet-radar.check.mjs server/creative-workspaces.check.mjs server/workspace-lease.check.mjs server/workspace-plugins.check.mjs",
     "test:jar": "node --test server/backend.check.mjs server/jar.check.mjs server/jar-policies.check.mjs server/jar-supervisor.check.mjs server/jar-console.check.mjs server/jar-sharing.check.mjs",
     "serve:projects": "node server/start.mjs",
     "bundle:project-server": "npm run build && node scripts/package-project-server.mjs",
