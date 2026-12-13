@@ -49,9 +49,18 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
   const spec = byAnalysis.get(id);
   const plugins = useOfficialPlugins();
   const workerUrl = toolWorkerUrl(id, plugins);
+  const entry = plugins.desktop.find(e => e.group === 'tools' && e.id === id && e.fileView);
+  const compareImage = entry?.fileView === 'compare-image';
+  const fields = entry?.fields ?? [];
   const [file, setFile] = useState(initialDraft?.file),
     [right, setRight] = useState(initialDraft?.right),
     [o, options] = useState<Record<string, string>>(initialDraft?.options ?? {});
+  const params = Object.fromEntries(fields.map(f => {
+    const value = o[f.key] ?? f.default;
+    const valid = f.entries ? f.entries.some(([key]) => key === value)
+      : f.min === undefined || (Number.isInteger(Number(value)) && Number(value) >= f.min && Number(value) <= f.max!);
+    return [f.key, valid ? value : f.default];
+  }));
   const [report, setReport] = useState<FileReport>(),
     [images, setImages] = useState<ImageReport>(),
     [error, setError] = useState(''),
@@ -149,7 +158,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
     }
     setBusy(true);
     try {
-      if (imageTools.has(id)) {
+      if (isImage) {
         const needsWorker = workerUrl || (id === 'vision-sim' && typeof OffscreenCanvas === 'function');
         let result: ImageReport;
         if (needsWorker) {
@@ -160,27 +169,21 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
           result = await new Promise<ImageReport>((resolve, reject) => {
             w.onmessage = event => event.data.error ? reject(Error(event.data.error)) : resolve(event.data.report);
             w.onerror = () => reject(Error('图片处理模块加载失败'));
-            w.postMessage({ id, file: leftImage, options: o, right: rightImage });
+            w.postMessage({ id, file: leftImage, options: entry ? params : o, right: rightImage });
           });
         } else {
           result = await imageReport(id, source, o);
         }
         if (job !== seq.current) return;
         setImages(result);
-        if (id === 'image-compress')
-          choose(
-            Math.max(
-              0,
-              result.files.findIndex((f) => f.name.startsWith('quality-' + (o.quality ?? 80) + '.')),
-            ),
-          );
+        choose(result.selected !== undefined && result.files[result.selected] ? result.selected : 0);
       } else {
         const w = workerUrl ? new Worker(workerUrl, {type:'module'}) : new Worker(new URL('./file.worker.ts', import.meta.url), { type: 'module' });
         worker.current = w;
         const data = await new Promise<FileReport>((resolve, reject) => {
           w.onmessage = (e) => (e.data.error ? reject(Error(e.data.error)) : resolve(e.data.report));
           w.onerror = () => reject(Error('文件处理模块加载失败'));
-          const effective = { ...preset, ...o };
+          const effective = entry ? params : { ...preset, ...o };
           if (id === 'binary-struct' && effective.template === 'custom' && effective.spec === undefined) effective.spec = customBinarySpec;
           w.postMessage({ id, file: source, right, options: effective });
         });
@@ -215,7 +218,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
       <TextInput value={o[key] ?? ''} placeholder={example} onChange={(e) => option(key, e.target.value)} />
     </label>
   );
-  const isImage = imageTools.has(id);
+  const isImage = compareImage || imageTools.has(id);
   const isKit = id === 'favicon-kit';
   const hasSecond = ['zip-inventory', 'pixel-diff', 'bundle-size', 'source-map'].includes(id);
   const sourceLabel = id === 'zip-inventory' ? '第一个压缩包' : isKit ? '图标母图' : id === 'pixel-diff' ? '原图' : isImage ? '源图片' : '源文件';
@@ -365,32 +368,23 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
                 </label>
               </>
             )}
-            {id === 'image-compress' && (
-              <>
-                <div className="file-format">
-                  <span>导出格式</span>
-                  <SegmentedControl
-                    label="导出格式"
-                    value={o.format ?? 'webp'}
-                    options={[
-                      { value: 'webp', label: 'WebP' },
-                      { value: 'jpeg', label: 'JPEG' },
-                    ]}
-                    onChange={(v) => option('format', v)}
-                  />
-                </div>
-                <label>
-                  目标质量 {o.quality ?? 80}
-                  <input
-                    type="range"
-                    min="1"
-                    max="100"
-                    value={o.quality ?? 80}
-                    onChange={(e) => option('quality', e.target.value)}
-                  />
-                </label>
-              </>
-            )}
+            {fields.map(f => {
+              const value = params[f.key];
+              const change = (v: string) => option(f.key, v);
+              if (f.entries && f.entries.length <= 3 && f.entries.every(([,name]) => name.length <= 8))
+                return <div key={f.key} className="file-format">
+                  <span>{f.label}</span>
+                  <SegmentedControl label={f.label} value={value} options={f.entries.map(([value,label])=>({value,label}))} onChange={change} />
+                </div>;
+              if (f.entries) return <label key={f.key}>{f.label}
+                <select value={value} onChange={e => change(e.target.value)}>
+                  {f.entries.map(([key,label])=><option key={key} value={key}>{label}</option>)}
+                </select></label>;
+              return <label key={f.key}>{f.label}{f.min !== undefined ? ' ' + value : ''}
+                <input type={f.min !== undefined ? 'range' : 'text'} min={f.min} max={f.max}
+                  value={value} onChange={e=>change(e.target.value)} />
+              </label>;
+            })}
             {id === 'binary-struct' && (
               <>
                 <label>
@@ -555,7 +549,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
           ) : (
             chosen && <FileMeta name={chosen.name} encoding={chosen.blob.size.toLocaleString() + ' 字节'} />
           )}
-          {images && ['pixel-diff', 'image-compress', 'vision-sim'].includes(id) && (
+          {images && (compareImage || ['pixel-diff', 'vision-sim'].includes(id)) && (
             <>
               <div className="analysis-fields">
                 <label>
@@ -592,7 +586,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
               </div>
               <div className="image-compare-legend">
                 <span>原图 · {file?.size.toLocaleString()} 字节</span>
-                <span>{id === 'pixel-diff' ? '第二张截图 · ' + (right?.size ?? 0).toLocaleString() : id === 'vision-sim' ? '仿真视图 · ' + (chosen?.blob.size ?? 0).toLocaleString() : '压缩结果 · ' + (chosen?.blob.size ?? 0).toLocaleString()} 字节</span>
+                <span>{id === 'pixel-diff' ? '第二张截图 · ' + (right?.size ?? 0).toLocaleString() : id === 'vision-sim' ? '仿真视图 · ' + (chosen?.blob.size ?? 0).toLocaleString() : '处理结果 · ' + (chosen?.blob.size ?? 0).toLocaleString()} 字节</span>
               </div>
               {id === 'pixel-diff' && <img className="analysis-heatmap" src={out} alt="不同像素热图" />}
             </>

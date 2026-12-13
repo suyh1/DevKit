@@ -64,6 +64,8 @@ export function validateDeclaration(item) {
     ['own','shared'].includes(a.scope) && typeof a.write === 'boolean' &&
     Number.isSafeInteger(a.maxBytes) && a.maxBytes > 0 && a.maxBytes <= 1048576, 'actions.' + a.id);
   for (const e of item.desktop ?? []) {
+    if (e.fileView !== undefined) check(e.group === 'tools' && item.capability === 'tool-worker-v1' &&
+      ['compare-image','table'].includes(e.fileView), 'fileView');
     if (e.grants) check(list(e.grants.map(g=>g.key),k=>permissions.some(p=>p.id===k),0,128) &&
       e.grants.every(g=>label(g.label)&&label(g.detail)), 'grants');
     if (e.guide) check(e.guide.id===e.id && Array.isArray(e.guide.permissions) && Array.isArray(e.guide.related),

@@ -4,6 +4,7 @@ import fixture from '../test/fixtures/v1-signed.json';
 const pluginToolIds = new Set<string>(fixture.plugins.flatMap(p=>p.contributes.tools ?? []));
 import { syncDesktopEntries, type DesktopEntry } from './desktop-entries';
 import { activeCatalog } from './active-catalog';
+import { byAnalysis } from './analysis/catalog';
 import { tools } from './tools';
 import { searchTools, searchWorkspaceModules } from './discovery';
 import { detectTools } from './detection';
@@ -56,4 +57,15 @@ it('publishes only live entries to navigation, search, overview input and local 
   expect(taskActions.length).toBe(initialCount);
   expect(searchTools('新版重组').some(t => String(t.id) === 'extra-text')).toBe(false);
   expect(findTaskAction('给我重排这些字母')?.id).not.toBe('extra-text');
+});
+
+it('updates and disposes file view metadata for an unknown signed tool', () => {
+  const entry: DesktopEntry = {...entries[0], fileView:'compare-image', action:'绘图', input:'图层', output:'预览',
+    fields:[{key:'mode', default:'mono', label:'视图', entries:[['mono','单色']]}]};
+  syncDesktopEntries([entry], registry);
+  expect(byAnalysis.get(entry.id)).toMatchObject({ext:'file', options:{mode:'mono'}, action:'绘图', inputLabel:'图层'});
+  syncDesktopEntries([{...entry, description:'新版绘图', fields:[]}],registry);
+  expect(byAnalysis.get(entry.id)).toMatchObject({description:'新版绘图', options:{}});
+  syncDesktopEntries([],empty);
+  expect(byAnalysis.has(entry.id)).toBe(false);
 });

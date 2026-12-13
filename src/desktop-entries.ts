@@ -1,3 +1,4 @@
+import { byAnalysis } from './analysis/catalog';
 import { BookOpen, Code2 } from 'lucide-react';
 import { aliases, categories, sharedModuleGroups, workspaceModules, type WorkspaceModule, type WorkspaceModuleId } from './catalog';
 import { defaultOptions, tools, updateToolProviders, type ToolId } from './tools';
@@ -12,6 +13,7 @@ import type { PluginRegistry } from '../shared/workspace-plugins.mjs';
 export type OptionField = { key: string; label: string; default: string; min?: number; max?: number; entries?: [string,string][] };
 export const installedFields = new Map<string,OptionField[]>();
 export type DesktopEntry = {
+  fileView?: 'compare-image' | 'table';
   provider: string; group: 'tools' | 'workspaces'; id: string; name: string; description: string;
   sample?: string; input?: string; output?: string; action?: string; component?: string;
   guide?: import('./shared-workspace-guides').SharedWorkspaceGuide;
@@ -51,6 +53,13 @@ export function syncDesktopEntries(entries: DesktopEntry[], registry: PluginRegi
           if (previous) defaultOptions[id] = previous;
           else Reflect.deleteProperty(defaultOptions,id);
         });
+      }
+      if (entry.fileView) {
+        const base = byAnalysis.get(id);
+        byAnalysis.set(id, { id, name, description, english:entry.english ?? id, category:entry.section ?? '',
+          inputLabel:entry.input ?? '输入文件', outputLabel:entry.output ?? '输出文件', action:entry.action ?? '运行',
+          ext:'file', options:defaultOptions[id] ?? {}, sample:'', labels:{}, second:'' });
+        cleanup.push(()=>{if(base) byAnalysis.set(id,base); else byAnalysis.delete(id);});
       }
       const existing = tools.findIndex(tool => tool.id === id);
       if (existing >= 0) {
