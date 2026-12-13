@@ -23,7 +23,7 @@ function appearance(directory,plugin) {
   return [
     ...(plugin.contributes.themes ?? []).map(v=>({...v,provider:plugin.id,description:plugin.description,
       light:validateTokens(read(v.light)),dark:validateTokens(read(v.dark))})),
-    ...(plugin.contributes.ui ?? []).map(v=>({...v,provider:plugin.id,description:plugin.description,layout:validateLayout(v,read(v.layout))})),
+    ...(plugin.contributes.ui ?? []).map(v=>({...v,provider:plugin.id,publisher:plugin.publisher,revision:plugin.sha256,description:plugin.description,layout:validateLayout(v,read(v.layout))})),
   ];
 }
 

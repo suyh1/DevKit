@@ -280,12 +280,14 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
                 <Library size={16} />浏览工具库<ArrowRight size={15} /></button>
             </header>
             <SmartOpen onOpen={onDetect} />
-            {widgets.map(widget=>'layout' in widget && <section className="recent-extension" key={extensionKey(widget)} aria-label={widget.name}>
-              <strong>{widget.name}</strong>
-              {recent.filter(hasTool).slice(0,widget.layout.limit).map(id=>
-                <button key={id} type="button" className="secondary-button" onClick={()=>onChoose(id)}>{tools.find(t=>t.id===id)?.name}</button>)}
-              {!recent.some(hasTool) && <small>使用工具后会显示在这里</small>}
-            </section>)}
+            {widgets.map(widget=>{
+              const ids=(widget.read==='history'?recent:favorites).filter(hasTool).slice(0,widget.layout.limit);
+              return <section className="recent-extension" key={extensionKey(widget)} aria-label={widget.name}>
+                <strong>{widget.name}</strong>
+                {ids.map(id=><button key={id} type="button" className="secondary-button" onClick={()=>onChoose(id)}>{tools.find(t=>t.id===id)?.name}</button>)}
+                {!ids.length && <small>{widget.read==='history'?'使用工具后会显示在这里':'收藏工具后会显示在这里'}</small>}
+              </section>;
+            })}
             <div className={`home-bento ${topShared.length && onOpenWorkspace ? 'has-shared' : ''}`}>
               <div className="home-bento-card home-bento-primary">
                 <div className="home-bento-head">

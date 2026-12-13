@@ -17,7 +17,7 @@
 2. Open **总览** (Overview) and paste JSON, a URL or a log snippet to see matching tools. A URL can open as a quick HTTP request. Drop two ZIP or JAR files to compare them. Once you enable the Excel workbook inspector, you can also drop a spreadsheet here.
 3. Press **Ctrl+K** on Windows or Linux, or **Cmd+K** on macOS, to search. Try `JSON` or `CSV`, open a sample, then import your file. You can copy the result, export it or send it to another tool.
 
-Choose **Preferences → Appearance** to try an enabled theme for 30 seconds. Select **Apply theme** to keep it. Confirm navigation changes and access to recent tool names separately. **Restore default interface** clears both choices and returns to the built-in style.
+Choose **Preferences → Appearance** to try an enabled theme for 30 seconds. Select **Apply theme** to keep it. Try a workspace frame, navigation, overview, tool card style, widgets or status items independently. Review replacements before applying. Each widget needs your permission to show recent or favorite tool names. Reorder items, undo the last change, or reset one section. **Restore default interface** returns to the built-in theme and layout without removing installed packages.
 
 Tool inputs and results stay in memory by default. DevKit warns about unsaved text tasks before exit or reload. Use **工作区** (Workspace) to save and reopen those tasks. Find the built-in tool directory under **偏好设置 → 使用说明** (Preferences → User Guide). Preferences, favorites, saved API collections and project settings persist locally. Sharing a workspace, connecting to a host, monitoring an endpoint or sending a request uses the network.
 

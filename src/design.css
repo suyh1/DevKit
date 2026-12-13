@@ -260,3 +260,21 @@ kbd { min-height: 20px; padding: 1px 6px; font-size: 11px; border-radius: 5px; f
   .app[data-navigation=compact]:not(.sidebar-collapsed) > .sidebar { width:194px; padding-inline:8px; border-radius:8px; }
   .app[data-navigation=compact] .sidebar .nav-item { min-height:32px; gap:6px; }
 }
+
+.layout-slot { margin:0; min-width:0; padding:10px 14px; border:1px solid var(--line); border-radius:var(--control-radius,10px); }
+.layout-slot legend { padding-inline:4px; font-weight:600; }
+.layout-choice { display:grid; gap:4px; min-width:0; padding-block:5px; }
+.layout-choice .setting-row { margin:0; min-width:0; gap:12px; }
+.layout-choice span,.layout-slot button,.layout-trial,.extension-status button { min-width:0; overflow-wrap:anywhere; white-space:normal; }
+.layout-choice > button,.layout-slot > button { justify-self:start; max-width:100%; height:auto; min-height:32px; text-align:left; }
+.layout-order,.layout-trial { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.layout-order button { padding:6px 10px; border-radius:6px; background:var(--soft); color:var(--text); }
+.layout-trial { position:sticky; bottom:4px; z-index:2; padding:12px; background:var(--surface); border:1px solid var(--line); }
+.app[data-card=accent] .tool-card { border-inline-start:4px solid var(--accent); }
+.app[data-card=plain] .tool-card { box-shadow:none; }
+.app[data-overview=stack] .home-bento.has-shared { grid-template-columns:minmax(0,1fr); }
+.extension-status { flex:none; }
+@media (min-width:761px) {
+  .app[data-frame=right] > .sidebar { order:1; }
+  .app[data-navigation=spacious] .sidebar .nav-item { min-height:44px; }
+}

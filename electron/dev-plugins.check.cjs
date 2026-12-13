@@ -199,9 +199,24 @@ async function verify(window) {
       }
       if(await js(query('.setting-theme-library')+'.open'))await click('.setting-theme-library summary');
     }
+    const selected=new Map();
     for(const ext of layouts) {
       const selector='.extension-options input[data-extension="'+ext.provider+'/'+ext.id+'"]';
       await wait(query(selector),'缺少布局选项');
+      const previous=selected.get(ext.slot);
+      const readSelection=()=>js('[...document.querySelectorAll(".layout-slot input:checked")].map(el=>el.dataset.extension)');
+      const original=await readSelection();
+      await js(query(selector)+'.closest(".layout-choice").querySelector("button").click()');
+      await wait(query('.confirm-dialog[open] .confirm-discard'),'缺少试用确认');
+      if(previous && ext.mode==='replace') {
+        const warning=await js(query('.confirm-dialog[open]')+'.innerText');
+        assert.ok(warning.includes(previous.name)&&warning.includes(ext.name),'未说明待替换项');
+      }
+      await click('.confirm-dialog[open] .confirm-discard');
+      await wait(query('.layout-trial')+' && '+query(selector)+'.checked','试用未生效');
+      await click('.layout-trial .secondary-button');
+      await wait('!'+query('.layout-trial'),'无法取消试用');
+      assert.deepEqual(await readSelection(),original,'取消后组合有变化');
       await click(selector);
       await wait(query('.confirm-dialog[open] .confirm-cancel'),'缺少授权确认');
       await click('.confirm-cancel');
@@ -210,13 +225,47 @@ async function verify(window) {
       await wait(query('.confirm-dialog[open] .confirm-discard'),'缺少再次授权入口');
       await click('.confirm-discard');
       await wait(query(selector)+'.checked','授权后未启用');
-      if(ext.mode==='replace')await wait(query('.app[data-navigation]'),'导航未切换');
+      selected.set(ext.slot,ext);
+      if(ext.mode==='replace') {
+        const area={'shell.navigation':'navigation','shell.layout':'frame','overview.layout':'overview','tool.card':'card'}[ext.slot];
+        assert.ok(area);
+        await wait(query('.app')+'.dataset.'+area+'==='+JSON.stringify(ext.layout.variant),'未切换 '+ext.slot);
+      }
+    }
+    for(const slot of ['overview.widgets','shell.status']){
+      const rows=layouts.filter(e=>e.slot===slot);
+      if(rows.length<2)continue;
+      const list='.layout-slot[data-slot="'+slot+'"]';
+      const order=()=>js('[...document.querySelectorAll('+JSON.stringify(list+' input:checked')+')].map(el=>el.dataset.extension)');
+      const start=await order();
+      assert.equal(start.length,rows.length);
+      await click(list+' .layout-order button:last-child');
+      assert.deepEqual(await order(),[start[1],start[0],...start.slice(2)]);
+      await click('.extension-options > .text-button');
+      assert.deepEqual(await order(),start);
+    }
+    if(layouts.length){
+      await js('document.querySelector(".layout-slot input:checked").scrollIntoView({block:"center",behavior:"instant"})');
+      await checkLayout('布局设置','.layout-slot:has(input:checked)');
+      const original=await js('localStorage.getItem("devkit:layout:1")');
+      await js('window.saveWrite=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k==="devkit:layout:1")throw Error("simulated");return window.saveWrite.call(this,k,v)};true');
+      try {
+        await click('.layout-slot input:checked');
+        await wait(query('.extension-options [role=alert]'),'保存失败时缺少提示');
+        assert.equal(await js('localStorage.getItem("devkit:layout:1")'),original);
+      } finally {await js('Storage.prototype.setItem=window.saveWrite;delete window.saveWrite');}
     }
     await click('.sidebar .brand');
-    if(layouts.some(ext=>ext.mode==='append')) await checkLayout('总览组件','.recent-extension');
+    if(layouts.some(ext=>ext.slot==='overview.widgets')) await checkLayout('总览组件','.recent-extension');
+    if(layouts.some(ext=>ext.slot==='shell.status')) {
+      await checkLayout('状态菜单','.extension-status');
+      await click('.extension-status button');
+      await wait(query('.extension-status [popover]')+'?.matches(":popover-open")','状态菜单不可达');
+      await click('.extension-status button');
+    }
     await click(settings);
     await click('.extension-options > button');
-    await wait('document.documentElement.dataset.themeStyle==="default" && !document.querySelector(".recent-extension,.app[data-navigation]")','恢复失败');
+    await wait('document.documentElement.dataset.themeStyle==="default" && !document.querySelector(".recent-extension,.app[data-navigation],.app[data-frame],.app[data-overview],.app[data-card],.extension-status")','恢复失败');
     await click('.sidebar .brand');
     console.log('外观 · 已核对组合与恢复默认界面');
   }

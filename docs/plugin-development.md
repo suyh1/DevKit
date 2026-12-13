@@ -85,3 +85,18 @@ Each run signs its own test catalog with an ephemeral key. Release keys, public 
 桌面包和独立服务 ZIP 均不附带插件目录。新配置在首次获取目录前的插件列表为空。离线验证使用同一发布批次的签名清单和安装包。主程序以临时密钥和虚构包独立测试。历史签名样本与原始交付回归由插件仓库 tests/fixtures 和 tests/delivery.host.mjs 维护，仅跨仓测试使用。开发联调的密钥随隔离环境销毁。
 
 使用 node scripts/dev-regression.mjs sharing-settings 检查独立会话中的共享授权、草稿恢复及协作。使用 npm run dev:plugins -- --smoke 加上受影响的目录名检查工作区、示例和布局。输出中的注册、实际运行以及未连接设备分开记录。
+
+### Declarative desktop layouts
+
+Each signed UI entry has one slot, layoutVersion 1 and a layout JSON file under the package root. The public SDK validates the component, variant and exact ordered list of child mounts. The host keeps ownership of the mounted content, permissions and actions. It rejects unknown keys, missing mounts and executable content. Only desktop is implemented for these layout slots.
+
+| Slot | Component | Variants | Required children | Selection |
+| --- | --- | --- | --- | --- |
+| shell.layout | frame | left, right | navigation, content, status | replace |
+| shell.navigation | navigation | compact, spacious | entries | replace |
+| overview.layout | overview | columns, stack | search, actions | replace |
+| overview.widgets | toolLinks | history, favorites | title, links | append |
+| tool.card | card | accent, plain | icon, title, description, actions | replace |
+| shell.status | counter | opened, running | label, value | append |
+
+The toolLinks layout requires an integer limit of 1–8. Its signed entry must request read access with the exact variant. The application filters unavailable tools and binds consent to publisher, package, entry, slot and package digest. A changed payload requires new consent. Navigation and frame settings have separate scopes. Escape, cancellation, a 30-second timeout or a failed save discard the window preview.

@@ -59,6 +59,7 @@ export function validateDeclaration(item) {
       check(label(v.name) && list(v.surfaces,s=>['desktop','portal','transfer'].includes(s),1,3),group + '.surfaces');
       if (group === 'themes') check(item.kind === 'theme' && v.id !== 'default' && v.tokensVersion === 1 && asset(v.light) && asset(v.dark),group);
       else check(item.kind === 'ui' && slots.includes(v.slot) && v.layoutVersion === 1 && asset(v.layout) &&
+        (v.slot==='overview.widgets' ? ['history','favorites'].includes(v.read) : v.read===undefined) &&
         v.mode === (['overview.widgets','shell.status'].includes(v.slot)?'append':'replace'),group);
     }
   }
@@ -324,11 +325,25 @@ export function validateTokens(tokens) {
   }
   return tokens;
 }
+// Declarative, bounded trees. Children are required platform mounts, never executable markup.
+const layoutShapes = Object.freeze({
+  'shell.layout': ['frame', ['navigation','content','status'], ['left','right']],
+  'shell.navigation': ['navigation', ['entries'], ['compact','spacious']],
+  'overview.layout': ['overview', ['search','actions'], ['columns','stack']],
+  'overview.widgets': ['toolLinks', ['title','links'], ['history','favorites']],
+  'tool.card': ['card', ['icon','title','description','actions'], ['accent','plain']],
+  'shell.status': ['counter', ['label','value'], ['opened','running']],
+});
 export function validateLayout(entry,layout) {
-  const permitted = {'shell.navigation':'sidebar','overview.widgets':'recent'};
-  if (!Object.hasOwn(permitted,entry.slot) || layout.component !== permitted[entry.slot] ||
-      Object.keys(layout).some(k=>!['component','limit'].includes(k)) ||
-      (layout.component === 'recent' ? !Number.isInteger(layout.limit) || layout.limit<1 || layout.limit>8 : 'limit' in layout))
-    throw Error('Unsupported layout: '+entry.slot);
+  const invalid = () => { throw Error('Unsupported layout: '+entry.slot); };
+  if (!Object.hasOwn(layoutShapes,entry.slot) || !layout || typeof layout!=='object' || Array.isArray(layout)) invalid();
+  const [type,required,variants] = layoutShapes[entry.slot];
+  const widget = type==='toolLinks';
+  if (layout.component!==type || !variants.includes(layout.variant) ||
+      Object.keys(layout).some(k=>!['component','variant','children',...(widget?['limit']:[])].includes(k)) ||
+      !Array.isArray(layout.children) || layout.children.length!==required.length ||
+      !required.every((name,i)=>layout.children[i]===name)) invalid();
+  if (widget && (!Number.isInteger(layout.limit) || layout.limit<1 || layout.limit>8)) invalid();
+  if (entry.read !== (widget ? layout.variant : undefined)) invalid();
   return layout;
 }
