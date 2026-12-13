@@ -1,3 +1,4 @@
+import { publicThemes } from './workspace-plugins.mjs';
 import http from 'node:http';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -30,7 +31,7 @@ const operations = new Set([
 ]);
 const linkPath = (token) => '/t/' + token + '/';
 
-async function openLink({ port, token }, dist, manager, active) {
+async function openLink({ port, token }, dist, manager, active, plugins, loopback) {
   const assets = await browserAssets(dist, page);
   const legacyBase = token && linkPath(token);
   const scope = 'quick:' + randomUUID() + ':';
@@ -73,6 +74,11 @@ async function openLink({ port, token }, dist, manager, active) {
       }
       const download = /^api\/transfer\/download\/([a-f0-9-]{36})$/.exec(route);
       const action = /^api\/transfer\/([a-z]+)$/.exec(route)?.[1];
+      if (action==='themes' && request.method==='POST') {
+        if (!hasClient) fail(401, '请重新打开快速链接。');
+        if (request.headers.origin!==url.origin) fail(403, '拒绝跨来源操作。');
+        return json(200,publicThemes(plugins?.snapshot().extensions,'transfer'));
+      }
       if (!download && !operations.has(action)) fail(404, '快传接口不存在。');
       if (!hasClient) fail(401, '请重新打开快速链接。');
       const access = {
@@ -105,7 +111,7 @@ async function openLink({ port, token }, dist, manager, active) {
         json(error.status || 400, { error: error.code ? '无法读取快传数据。' : error.message });
     }
   });
-  await listen(server, port, '0.0.0.0');
+  await listen(server, port, loopback ? '127.0.0.1' : '0.0.0.0');
   return async () => {
     abort.abort();
     manager.releaseDirect(scope, true);
@@ -113,7 +119,7 @@ async function openLink({ port, token }, dist, manager, active) {
   };
 }
 
-export async function createTransferLinks(directory, dist, manager) {
+export async function createTransferLinks(directory, dist, manager, plugins, {loopback=false}={}) {
   await configGroup(directory, 'sharing');
   const filename = path.join(directory, transferLinksFile);
   let links = [];
@@ -132,7 +138,7 @@ export async function createTransferLinks(directory, dist, manager) {
     throw new Error('快速链接配置无效。');
   const running = new Map(),
     errors = new Map();
-  const open = (link) => openLink(link, dist, manager, () => running.get(link.port));
+  const open = (link) => openLink(link, dist, manager, () => running.get(link.port), plugins, loopback);
   for (const link of links) {
     try {
       running.set(link.port, { ...link, close: await open(link) });
@@ -141,7 +147,7 @@ export async function createTransferLinks(directory, dist, manager) {
     }
   }
   const status = () => {
-    const ips = localAddresses();
+    const ips = loopback ? ['127.0.0.1'] : localAddresses();
     const lan = ips.filter((ip) => !ip.startsWith('127.'));
     return links.map(({ port, token, short }) => ({
       port,

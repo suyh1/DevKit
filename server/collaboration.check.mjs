@@ -409,7 +409,8 @@ test('quick links isolate ports and clients while serving the desktop inbox with
   await links.close();
   // Model a pre-upgrade installation. Saving another port must preserve its existing access mode.
   await writeFile(path.join(directory, 'sharing', 'transfer-links.json'), JSON.stringify([{ port: portB, token: randomBytes(24).toString('hex') }]));
-  links = await createTransferLinks(directory, dist, store);
+  const theme={id:'test',provider:'ignored',revision:'not-public',name:'示例',tokensVersion:1,light:{},dark:{},surfaces:['portal','transfer'],sharedWith:['portal']};
+  links = await createTransferLinks(directory, dist, store,{snapshot:()=>({extensions:[theme]})});
   for (const invalid of [[0], [65536], [1.5], [portA, portA]]) await assert.rejects(links.save(invalid), { status: 400 });
   const configured = await links.save({ ports: [portA, portB], shorten: [] });
   const [a, b] = configured.map(link => {
@@ -423,6 +424,17 @@ test('quick links isolate ports and clients while serving the desktop inbox with
     return page.headers.get('set-cookie').split(';')[0];
   };
   const alice = await client(a), bob = await client(b), eve = await client(a);
+  const fetchThemes=(cookie,origin=a.origin)=>fetch(new URL('api/transfer/themes',a),{method:'POST',headers:{cookie,origin}});
+  assert.equal((await fetchThemes('')).status,401);
+  assert.equal((await fetchThemes(alice,b.origin)).status,403);
+  assert.deepEqual(await (await fetchThemes(alice)).json(),[]);
+  theme.sharedWith=['transfer'];
+  const published=await (await fetchThemes(alice)).json();
+  assert.equal(published.length,1);
+  assert.deepEqual(published[0].surfaces,['transfer']);
+  assert.equal(published[0].revision,undefined);
+  theme.sharedWith=[];
+  assert.deepEqual(await (await fetchThemes(alice)).json(),[]);
   assert.equal(configured[0].addresses[0], new URL(configured[0].addresses[0]).origin);
   assert.equal(a.pathname, '/');
   assert.match(b.pathname, /^\/t\/[a-f0-9]{48}\/$/);

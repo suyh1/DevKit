@@ -17,12 +17,7 @@ import './select.css';
 import '../shared/text-controls.css';
 import '../shared/focus.css';
 
-const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
-function applySystemTheme() {
-  document.documentElement.dataset.theme = systemTheme.matches ? 'dark' : 'light';
-}
-applySystemTheme();
-systemTheme.addEventListener('change', applySystemTheme);
+import {TransferAppearance} from './WebTheme';
 
 createRoot(document.getElementById('root')!).render(
   <ConfirmationProvider>
@@ -34,6 +29,7 @@ createRoot(document.getElementById('root')!).render(
           </span>
           <h1>局域网快传</h1>
         </div>
+        <TransferAppearance/>
       </header>
       <QuickTransfer active edit quickLink />
     </main>

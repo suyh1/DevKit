@@ -1,9 +1,10 @@
 import { createRoot } from 'react-dom/client';
 import { ConfirmationDialog } from './Confirmation';
-import { normalizeThemeStyle } from './themes';
+import type { Extension } from './AppearanceExtensions';
+import { normalizeThemeStyle, syncThemes } from './themes';
 import './theme.css';
 
-type Message = { title: string; detail: string; confirm: string; cancel?: string; context?: string; dismissOnly?: boolean };
+type Message = { themes?:Extension[]; title: string; detail: string; confirm: string; cancel?: string; context?: string; dismissOnly?: boolean };
 const desktop = (window as Window & {
   devkitMessage?: { get: () => Promise<Message>; answer: (allow: boolean) => void };
 }).devkitMessage;
@@ -18,6 +19,8 @@ root.dataset.displayMode = preferences.displayMode === 'performance' ? 'performa
 
 if (desktop) {
   void desktop.get().then(message => {
+    syncThemes(message.themes ?? []);
+    root.dataset.themeStyle = normalizeThemeStyle(preferences.themeStyle);
     const detail = <span className="desktop-message">{message.detail}</span>;
     createRoot(document.getElementById('root')!).render(<ConfirmationDialog options={{ ...message, detail }} settle={desktop.answer} />);
   }).catch(error => {

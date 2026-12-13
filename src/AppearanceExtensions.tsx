@@ -8,7 +8,7 @@ type Layout = Surface & {
   slot:string; publisher:string; revision:string; read?:'history'|'favorites';
   layout:{component:string;variant:string;limit?:number;children:string[]};mode:'replace'|'append'
 };
-export type Extension = Layout | (Surface & {light:Palette;dark:Palette;tokensVersion:1});
+export type Extension = Layout | (Surface & {light:Palette;dark:Palette;tokensVersion:1;revision?:string;sharedWith?:string[]});
 const titles:Record<string,string>={
   'shell.layout':'主框架','shell.navigation':'导航','overview.layout':'总览布局',
   'overview.widgets':'总览组件','tool.card':'工具卡片','shell.status':'状态栏',
@@ -125,6 +125,40 @@ export function LayoutSettings({reset}:{reset:()=>void}) {
     {undo && !testing && <button type="button" className="text-button" onClick={()=>commit(undo,false)}>撤销上次布局变更</button>}
     {error && <p role="alert">{error}</p>}
   </div>;
+}
+export function ThemeVisibility() {
+  const {extensions}=useOfficialPlugins();
+  const options=extensions.filter(e=>'tokensVersion' in e && e.revision && e.surfaces.some(s=>s!=='desktop'));
+  const [selected,select]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState('');
+  const confirm=useConfirmation();
+  const entry=options.find(e=>extensionKey(e)===selected) ?? options[0];
+  if(!entry || !('tokensVersion' in entry) || !window.devkitPlugins)return null;
+  const allowed=entry.sharedWith ?? [];
+  return <details className="web-theme-access">
+    <summary>访客可选的主题</summary>
+    <p>只提供主题名称与配色。访客各自选择，升级主题后需重新开放。</p>
+    <label>主题<select aria-label="管理访客主题" value={extensionKey(entry)} disabled={busy}
+      onChange={e=>{select(e.target.value);setMessage('')}}>
+      {options.map(e=><option key={extensionKey(e)} value={extensionKey(e)}>{e.name}</option>)}
+    </select></label>
+    {Object.entries({portal:'共享网页',transfer:'独立快传页'}).map(([surface,title])=>{
+      if(!entry.surfaces.includes(surface))return null;
+      const checked=allowed.includes(surface);
+      return <label key={surface}>{title}<input type="checkbox" data-visibility={surface} disabled={busy} checked={checked}
+        onChange={async()=>{
+          if(!checked && !await confirm({title:'允许访客选择该主题？',detail:'在'+title+'提供「'+entry.name+'」的名称与配色。不会改变访客的当前选择。',confirm:'允许',cancel:'取消'}))return;
+          setBusy(true);
+          try {
+            await window.devkitPlugins!.request('share-theme',{id:entry.provider,entry:entry.id,revision:entry.revision!,
+              surfaces:checked?allowed.filter(s=>s!==surface):[...allowed,surface]});
+            setMessage(title+(checked?'已停止提供':'已开放')+entry.name);
+          }catch(e){setMessage((e as Error).message)}finally{setBusy(false)}
+        }}/></label>;
+    })}
+    {message && <small role="status">{message}</small>}
+  </details>;
 }
 export function useThemeTrial(active:boolean) {
   const [trial,setTrial]=useState('');

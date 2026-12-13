@@ -23,6 +23,7 @@ export function pluginHelp(command) {
     `  ${command} folder [路径 | --clear]      查看、设置或忘记离线插件文件夹`,
     `  ${command} offline [--json]              离线扫描已设置的文件夹，查看可用包和校验结果`,
     `  ${command} install <ID> --offline       仅从已设置的文件夹安装或更新插件`,
+    `  ${command} theme-access <ID> <主题入口> <portal|transfer|both|none>  设置访客可选的主题`,
     `  ${command} share <IPv4> <端口>          在前台只读共享离线插件库，按 Ctrl+C 停止`,
     `  ${command} lan <地址> [--json]           查看局域网插件库，例如 192.168.1.10:48731`,
     `  ${command} install <ID> --lan <地址>    仅从指定局域网插件库安装或更新插件`,
@@ -63,6 +64,14 @@ export async function runPluginCommand(plugins, args, command = 'devkit plugin')
   const reminder = item => item?.service?.consent && item.status === 'disabled'
     ? '\n插件仍暂停。确认后运行 ' + command + ' enable ' + item.id + '。' + item.service.consent.enable : '';
   if (args.length === 1 && ['-h', '--help', 'help'].includes(action)) return pluginHelp(command);
+  if (action === 'theme-access') {
+    const choices={portal:['portal'],transfer:['transfer'],both:['portal','transfer'],none:[]};
+    if(args.length!==4 || !Object.hasOwn(choices,args[3]))throw Error('请指定插件 ID、主题入口和开放范围。');
+    const selected=plugins.snapshot().extensions?.find(e=>e.provider===value && e.tokensVersion && e.id===args[2]);
+    if(!selected)throw Error('未找到已启用的主题入口。');
+    await plugins.shareTheme({id:value,entry:selected.id,revision:selected.revision,surfaces:choices[args[3]]});
+    return selected.name+' · 访客主题范围已更新 '+args[3];
+  }
   if (action === 'folder' && args.length <= 2) {
     if (value === '--clear') {
       await plugins.clearOfflineFolder();

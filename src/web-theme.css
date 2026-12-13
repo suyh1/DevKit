@@ -1,0 +1,10 @@
+.web-theme { display:grid; min-width:0; gap:10px; }
+.web-theme .portal-theme { display:grid; gap:5px; color:var(--muted); font-size:12px; min-width:0; }
+.web-theme select,.web-theme-actions button { background:var(--surface); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:6px 8px; min-width:0; max-width:100%; }
+.web-theme-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.web-theme-actions small { width:100%; }
+.web-theme-actions button:last-child { background:var(--accent); color:var(--accent-ink); }
+.transfer-appearance { margin-inline-start:auto; position:relative; }
+.transfer-appearance summary { cursor:pointer; padding:7px 10px; color:var(--text); font-size:14px; }
+.transfer-appearance .web-theme { position:absolute; z-index:10; inset-inline-end:0; width:min(310px,calc(100vw - 56px)); max-height:65vh; overflow:auto; background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:14px; box-shadow:0 10px 32px #0002; }
+.portal-appearance-options:has(.web-theme) { max-height:calc(100dvh - 88px);overflow:auto; }

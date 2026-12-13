@@ -21,6 +21,9 @@ app
       ).portalFixture(process.env.DEVKIT_TEST_APP || process.cwd(),
         process.argv.includes('--plugins-only') || process.env.DEVKIT_PORTAL_LOOPBACK === '1'
           ? { bindAddress: '127.0.0.1' } : undefined);
+      const readSnapshot = fixture.plugins.snapshot;
+      const {samples}=require('./theme-fixtures.cjs');
+      fixture.plugins.snapshot=()=>({...readSnapshot(),extensions:samples.map(e=>({...e,sharedWith:['portal']}))});
       const scrollData = await fixture.store.get();
       scrollData.profiles.push(...Array.from({ length: 29 }, (_, index) => ({
         id: `scroll-profile-${index}`, name: `滚动档案 ${index}`, description: '独立滚动回归', variables: [], projects: [],
@@ -546,12 +549,14 @@ app
         for (const mode of ['light', 'dark']) {
           await js(`{ const style = document.querySelector('select[aria-label="共享页面主题风格"]'); style.value = '${style}'; style.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('[aria-label="共享页面主题"] button[value="${mode}"]').click(); }`);
           await wait(`document.documentElement.dataset.themeStyle === '${style}' && document.documentElement.dataset.theme === '${mode}'`);
+          await selector('.web-theme-actions button:last-child');
           assert.equal(await js('localStorage.getItem("devkit:portal-theme-style")'), style);
           window.setContentSize(390, 844); await delay(160);
           assert.equal(await js('document.documentElement.scrollWidth <= innerWidth'), true, `${style}/${mode} mobile portal fits`);
         }
       }
       await js(`{ const select = document.querySelector('select[aria-label="共享页面主题风格"]'); select.value = 'default'; select.dispatchEvent(new Event('change', { bubbles: true })); }`);
+      await selector('.web-theme-actions button:last-child');
       await selector('.portal-appearance summary');
       assert.equal(await js('document.querySelector(".portal-bar").getBoundingClientRect().height <= 90'), true);
       window.setContentSize(320, 740);

@@ -253,3 +253,40 @@ test('protocol operations enforce declared ownership, body limits and scopes',as
   assert.throws(()=>check(valid,{...grant,routes:[]}),/portalAccess/);
   assert.throws(()=>check(valid,{...grant,grants:[]}),/portalAccess/);
 });
+
+test('browser palette consent is per entry, bound to one installed digest, and never inherited',async t=>{
+  const dir=await mkdtemp(path.join(os.tmpdir(),'visual-contract-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const store=createOfficialPluginStore({directory:path.join(dir,'data'),publicKey,fetchPackage:()=>assert.fail()});
+  const key=id+'-style',kind='theme';
+  const offer={id:key,name:'试用主题',tokensVersion:1,light:'tokens/day.json',dark:'tokens/night.json',surfaces:['desktop','portal']};
+  async function install(version) {
+    const manifest={format:2,publisher:'suyh1',logicalId:key,id:key,version,kind,capability:kind+'-v1',apiVersion:1,
+      platforms:['all'],name:'试用主题',nameEn:'Palette',description:'示例说明',icon:'palette',
+      category:'example.new',categoryName:'新分类',categoryEn:'New',taxonomyVersion:'3.1',domains:['sample'],outcome:'试用颜色',
+      contributes:{themes:[offer]},primaryEntry:'themes/'+key};
+    const writer=new ZipWriter(new Uint8ArrayWriter(),{useWebWorkers:false});
+    await writer.add('plugin.json',new TextReader(JSON.stringify(manifest)));
+    const colors={bg:'#ffffff',surface:'#ffffff',text:'#111111',line:'#dddddd',muted:'#222222',accent:'#123456','accent-ink':'#ffffff'};
+    for(const name of [offer.light,offer.dark])await writer.add(name,new TextReader(JSON.stringify(colors)));
+    const bytes=await writer.close();
+    const filename=key+'-'+version+'.devkit-plugin';
+    const item={...manifest,filename,url:pluginBase+filename,size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')};
+    await writeFile(path.join(dir,'official-plugins.json'),JSON.stringify(proof(item)));
+    await writeFile(path.join(dir,filename),bytes);
+    await store.importFile(path.join(dir,filename));
+    return item.sha256;
+  }
+  const revision=await install('1.0.0');
+  const request={id:key,entry:key,revision,surfaces:['portal']};
+  const access=()=>store.snapshot().extensions[0].sharedWith;
+  assert.deepEqual(access(),[]);
+  await assert.rejects(store.shareTheme({...request,surfaces:['transfer']}));
+  await store.shareTheme(request);
+  assert.deepEqual(access(),['portal']);
+  await install('1.0.1');
+  assert.deepEqual(access(),[]);
+  await assert.rejects(store.shareTheme(request));
+  await store.change(key,'rollback');
+  assert.deepEqual(access(),[]);
+});

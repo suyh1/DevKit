@@ -9,7 +9,7 @@ import { TextInput } from './TextControl';
 import SegmentedControl from './SegmentedControl';
 import { changePluginSession, lockPluginSession, refreshOfficialPlugins, useOfficialPlugins } from './official-plugins';
 import { clearPortalPickups } from './publisher-pickups';
-import { themeStyles, normalizeThemeStyle } from './themes';
+import { WebTheme } from './WebTheme';
 import {
   Suspense,
   lazy,
@@ -44,7 +44,7 @@ import type { DisplayMode } from './DisplayMode';
 
 const UserGuideModal = lazy(() => import('./UserGuideModal'));
 type Page = import('./catalog').WorkspaceModuleId;
-type Theme = "system" | "light" | "dark";
+
 const hashPage = () => parseWorkspaceLink(location.hash)?.page;
 const pendingLogout = () => {
   try {
@@ -83,29 +83,7 @@ function PortalTheme({ mode, setMode, onGuide, onAbout }: { mode: DisplayMode; s
     return () => document.removeEventListener('pointerdown', closeOutside);
   }, []);
   const {extensions} = useOfficialPlugins();
-  const [savedStyle, setThemeStyle] = useState(() => preference("devkit:portal-theme-style", "default"));
-  const themeStyle = normalizeThemeStyle(savedStyle);
-  useEffect(() => {
-    document.documentElement.dataset.themeStyle = themeStyle;
-    remember("devkit:portal-theme-style", savedStyle);
-  }, [savedStyle,themeStyle,extensions]);
-  const [theme, setTheme] = useState<Theme>(() => {
-    const saved = preference("devkit:portal-theme", "system");
-    return ["system", "light", "dark"].includes(saved)
-      ? (saved as Theme)
-      : "system";
-  });
-  useEffect(() => {
-    const media = matchMedia("(prefers-color-scheme: dark)");
-    const apply = () => {
-      document.documentElement.dataset.theme =
-        theme === "system" ? (media.matches ? "dark" : "light") : theme;
-    };
-    apply();
-    remember("devkit:portal-theme", theme);
-    media.addEventListener("change", apply);
-    return () => media.removeEventListener("change", apply);
-  }, [theme]);
+
   return (
     <details ref={details} className="portal-appearance" onKeyDown={event => {
       if (event.key === 'Escape' && !(event.target instanceof HTMLOptionElement) && event.currentTarget.open) {
@@ -118,17 +96,7 @@ function PortalTheme({ mode, setMode, onGuide, onAbout }: { mode: DisplayMode; s
       <div className="portal-appearance-options">
       <div className="choice-field portal-theme"><span>运行模式</span><SegmentedControl label="共享页面运行模式" value={mode}
         options={[{ value: 'normal', label: '正常模式' }, { value: 'performance', label: '性能模式' }]} onChange={setMode} /></div>
-      <label className="portal-theme">
-        主题风格
-        <select aria-label="共享页面主题风格" value={themeStyle} onChange={event => setThemeStyle(normalizeThemeStyle(event.target.value))}>
-          {themeStyles.map(style => <option key={style.id} value={style.id}>{style.name}</option>)}
-        </select>
-      </label>
-      <div className="choice-field portal-theme">
-      <span>明暗主题</span>
-      <SegmentedControl label="共享页面主题" value={theme}
-        options={[{ value: 'system', label: '跟随系统' }, { value: 'light', label: '浅色主题' }, { value: 'dark', label: '深色主题' }]} onChange={setTheme} />
-      </div>
+      <WebTheme surface="portal" extensions={extensions}/>
       <button type="button" className="portal-about" aria-haspopup="dialog" onClick={() => {
         if (details.current) {
           details.current.open = false;

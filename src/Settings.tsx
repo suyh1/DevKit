@@ -1,4 +1,4 @@
-import { LayoutSettings } from './AppearanceExtensions';
+import { LayoutSettings, ThemeVisibility } from './AppearanceExtensions';
 import FloatingDetails from './FloatingDetails';
 import { openPluginManager } from './official-plugins';
 import type { NoticeKind } from './ToastStack';
@@ -124,6 +124,7 @@ export default function Settings({ trial, setTrial, preferences, onChange, favor
             <button type="button" className="primary-button" onClick={()=>{update({themeStyle:trial});setTrial?.('')}}>应用主题</button></div>}
         </fieldset>
       </FloatingDetails>
+      <ThemeVisibility/>
       <LayoutSettings reset={()=>{setTrial?.('');update({themeStyle:'default'})}} />
       <div className="setting-row">
         <span><strong>界面密度</strong><small>调整工具列表和工作区的留白</small></span>

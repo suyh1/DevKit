@@ -385,7 +385,10 @@ app.whenReady().then(async () => {
   ipcMain.handle('devkit:message:get', event => {
     const message = trustedMessage(event);
     if (!message) throw new Error('拒绝未知页面的提示请求。');
-    return message.options;
+    let themes = [];
+    try { themes = plugins.snapshot().extensions?.filter(e=>e.tokensVersion===1 && e.surfaces.includes('desktop')) ?? []; }
+    catch { /* Recovery prompts must also work if a plugin cannot be read. */ }
+    return {...message.options,themes};
   });
   ipcMain.on('devkit:message:answer', (event, allow) => trustedMessage(event)?.answer(allow === true));
   ipcMain.on('devkit:remote-navigation', (event, address, type, index) => {
@@ -423,7 +426,7 @@ app.whenReady().then(async () => {
     if (collab) {
       try {
         const { createTransferLinks } = await import('./server/transfer-links.mjs');
-        transferLinks = await createTransferLinks(projectStorage.directory, path.join(__dirname, 'dist'), collab);
+        transferLinks = await createTransferLinks(projectStorage.directory, path.join(__dirname, 'dist'), collab, plugins);
       } catch (error) { transferLinksError = error.message; }
     }
     try { opsHub = await (await import('./server/ops-hub.mjs')).createOpsHub(projectStorage.directory); }
@@ -641,6 +644,7 @@ app.whenReady().then(async () => {
         if (!latestLibrary || downloading) throw new Error('请先完成插件下载。');
         return { data: await plugins.setOfflineFolder(latestLibrary) };
       }
+      if (action === 'share-theme') return { data: await plugins.shareTheme(id) };
       if (action === 'share-status') return { data: pluginLibrary.status() };
       if (action === 'share-start') return { data: await pluginLibrary.start(id) };
       if (action === 'share-refresh') return { data: await pluginLibrary.refresh() };

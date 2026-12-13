@@ -199,6 +199,24 @@ async function verify(window) {
       }
       if(await js(query('.setting-theme-library')+'.open'))await click('.setting-theme-library summary');
     }
+    if(themes.some(e=>e.surfaces.includes('portal'))){
+      await click('.web-theme-access summary');
+      const target='.web-theme-access [data-visibility=portal]';
+      await wait(query(target),'缺少共享主题授权');
+      await click(target);
+      await wait(query('.confirm-dialog[open] .confirm-cancel'),'缺少开放确认');
+      await click('.confirm-cancel');
+      assert.equal(await js(query(target)+'.checked'),false);
+      await click(target);
+      await wait(query('.confirm-dialog[open] .confirm-discard'),'缺少授权入口');
+      await click('.confirm-discard');
+      await wait(query(target)+'.matches(":checked:enabled")','授权未保存');
+      if(await js('!!'+query('.web-theme-access [data-visibility=transfer]')))
+        assert.equal(await js(query('.web-theme-access [data-visibility=transfer]')+'.checked'),false);
+      await click(target);
+      await wait('!'+query(target)+'.checked','无法撤销开放');
+      await click('.web-theme-access summary');
+    }
     const selected=new Map();
     for(const ext of layouts) {
       const selector='.extension-options input[data-extension="'+ext.provider+'/'+ext.id+'"]';

@@ -100,3 +100,7 @@ Each signed UI entry has one slot, layoutVersion 1 and a layout JSON file under 
 | shell.status | counter | opened, running | label, value | append |
 
 The toolLinks layout requires an integer limit of 1–8. Its signed entry must request read access with the exact variant. The application filters unavailable tools and binds consent to publisher, package, entry, slot and package digest. A changed payload requires new consent. Navigation and frame settings have separate scopes. Escape, cancellation, a 30-second timeout or a failed save discard the window preview.
+
+### Browser theme access
+
+An enabled theme is private by default. Use Preferences → Appearance on the desktop or run `node server/start.mjs --plugins theme-access <package-id> <entry-id> <portal|transfer|both|none>` in a standalone service. Only the matching theme name, entry ID and validated palettes are returned. Installation of a replacement package requires a new decision. Each browser stores separate portal and quick transfer preferences. The quick transfer endpoint requires the link's session cookie and a same-origin POST.

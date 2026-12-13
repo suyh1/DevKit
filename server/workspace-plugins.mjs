@@ -17,10 +17,17 @@ export function protocolOperation(registry,section,action) {
   return {...operation,slot:rule.slot,provider:rule.provider,grants:[...rule.grants,...(operation.grants??[])]};
 }
 
+// Public visual data only. Never expose other surfaces, provider paths or installed revisions.
+export function publicThemes(extensions,surface){
+  if(!['portal','transfer'].includes(surface))return [];
+  return (extensions??[]).filter(e=>e.tokensVersion===1 && e.surfaces.includes(surface) && e.sharedWith?.includes(surface))
+    .map(({id,name,light,dark})=>({id,name,light,dark,tokensVersion:1,surfaces:[surface],description:'',provider:''}));
+}
+
 // Filter the live registrations before exposing any assets to the guest.
 export function sharedPluginSnapshot(plugins, services) {
   const { registry, revisions, styles = [], extensions = [], clients = [], resources = [], collaboration = [] } = plugins?.snapshot() ?? { registry: createPluginRegistry([]), revisions: {} };
-  const themes = extensions.filter(e=>e.tokensVersion && e.surfaces.includes('portal'));
+  const themes = publicThemes(extensions,'portal');
   const visible = new Set();
   for (const [section, provider] of Object.entries(registry.workspaces)) {
     if (!services[section]?.enabled) continue;

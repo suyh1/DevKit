@@ -161,7 +161,7 @@ try {
     if (configured) {
       const collaboration = await collab();
       await collaboration.prepare('transfer');
-      transferLinks = await createTransferLinks(directory, dist, collaboration);
+      transferLinks = await createTransferLinks(directory, dist, collaboration, plugins);
       for (const link of transferLinks.status()) if (link.error) console.error(link.error);
     }
   } catch (error) {

@@ -39,6 +39,7 @@ declare global {
     devkitPlugins?: {
       request(action: 'snapshot'): Promise<{ desktop?: DesktopEntry[]; plugins: OfficialPlugin[]; registry: PluginRegistry; styles: string[]; revisions: Record<string,string> }>;
       request(action: 'list' | 'check'): Promise<OfficialPlugin[]>;
+      request(action:'share-theme', input:{id:string;entry:string;revision:string;surfaces:string[]}): Promise<void>;
       request(action: 'offline-folder' | 'offline-clear'): Promise<string>;
       request(action: 'offline-choose'): Promise<string | null>;
       request(action: 'offline-scan'): Promise<OfflineScan>;

@@ -344,7 +344,13 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     const resources = activePackages.filter(p => p.service?.resources).flatMap(p => p.contributes.workspaces);
     const collaboration = activePackages.filter(p => p.collaboration).map(p => p.id);
     const extensions = activePackages.filter(p=>['theme','ui'].includes(p.kind))
-      .flatMap(p=>appearance(path.join(directory,p.id,p.sha256),p));
+      .flatMap(p=>{
+        const items=appearance(path.join(directory,p.id,p.sha256),p);
+        if(p.kind!=='theme')return items;
+        const record=state(p);
+        return items.map(e=>({...e,revision:p.sha256,sharedWith:e.surfaces.filter(surface=>
+          surface!=='desktop' && record?.sha256===p.sha256 && Array.isArray(record.themeAccess?.[e.id]) && record.themeAccess[e.id].includes(surface))}));
+      });
     return { plugins, revisions, styles, registry, desktop, ...(extensions.length && {extensions}), resources, collaboration, clients: activePackages.filter(p => p.client).map(p => p.id) };
   }
   function list() { return snapshot().plugins; }
@@ -592,6 +598,21 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     catch (error) { throw new Error('下载「' + plugin.name + '」失败，请重试或离线导入。' + error.message); }
     return activate(bytes, plugin, proof, updating, onlineOnly ? 'online' : 'direct', expected);
   }
+  async function shareTheme({id,revision,entry,surfaces}={}) {
+    const base=baseEntry(id);
+    return register(base,async()=>{
+      const record=state(base,true), installed=current(id);
+      const theme=installed?.kind==='theme' && installed.contributes.themes.find(e=>e.id===entry);
+      if(!theme || !record || record.sha256!==revision || installed.sha256!==revision)
+        throw Error('主题已变更，请刷新后重试。');
+      if(!Array.isArray(surfaces) || surfaces.length>2 ||
+          surfaces.some(s=>!['portal','transfer'].includes(s)||!theme.surfaces.includes(s)))
+        throw Error('主题不支持此页面。');
+      const themeAccess={...record.themeAccess,[entry]:[...new Set(surfaces)]};
+      await atomicFile(marker(id),JSON.stringify({...record,themeAccess}));
+      notify();
+    });
+  }
   async function change(id, action, expected) {
     // Unavailable installations can be removed, but may never serve as
     // candidates for activation or as a source of package paths.
@@ -674,7 +695,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     return file(id, name);
   }
   const offline = createOfflineSource({ directory, readBaseline, readCache, publicKey, list, activate });
-  return { directory, invoke, searchProvider, list, snapshot, current, check, downloadAll, has, file, publicFile, withPlugin, install, previewImport, importFile, change, onChange, ...offline };
+  return { directory, shareTheme, invoke, searchProvider, list, snapshot, current, check, downloadAll, has, file, publicFile, withPlugin, install, previewImport, importFile, change, onChange, ...offline };
 }
 
 export let officialPlugins;
