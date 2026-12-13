@@ -1,4 +1,4 @@
-import { workspaceProvider } from '../shared/workspace-plugins.mjs';
+import { builtInWorkspaces } from '../shared/workspace-plugins.mjs';
 import type { SharingServices } from '../shared/sharing.mjs';
 export type RemoteAccess = {
   services?: SharingServices;
@@ -49,7 +49,7 @@ export async function remoteRequest<T>(
   signal?: AbortSignal,
 ): Promise<T> {
   if (!/^[a-z][a-z0-9-]*$/.test(module) || !/^[a-zA-Z0-9_-]+$/.test(action)) throw Error('无效的工作区请求。');
-  if (requestError && workspaceProvider(module)) throw new Error(requestError);
+  if (requestError && !builtInWorkspaces.has(module)) throw new Error(requestError);
   const route = module === 'transfer' ? `api/transfer/${action}` : `/api/${module}/${action}`;
   const response = await remoteResponse(route, {
     method: "POST",

@@ -1,4 +1,4 @@
-import { toolProviderName } from '../shared/workspace-plugins.mjs';
+import { builtInToolIds } from '../shared/workspace-plugins.mjs';
 import { formatJson } from './json-format';
 export { formatJson } from './json-format';
 import { analysisTools, byAnalysis, mapAnalysis, type AnalysisId } from './analysis/catalog';
@@ -78,9 +78,19 @@ const definitions: { id: ToolId; name: string; english: string; category: string
 
 export const tools = definitions.map(tool => ({ ...tool, category: categoryFor(tool.id) }));
 
+const providerNames = new Map<string,string>();
+export function updateToolProviders(packages: readonly {name:string;contributes?:{tools?:readonly unknown[]}}[]) {
+  providerNames.clear();
+  for (const item of packages) for(const id of item.contributes?.tools ?? []) if(typeof id==='string') providerNames.set(id,item.name);
+}
+
+export const coreTools = tools.filter(tool=>builtInToolIds.has(tool.id));
+
 export async function transform(id: ToolId | LegacyToolId, input: string, options: Options = {}, onMatchCount?: (count: number) => void): Promise<string> {
-  const provider = toolProviderName(id);
-  if (provider) throw Error('此工具由官方插件「' + provider + '」执行。');
+  if (!builtInToolIds.has(id) && id !== 'json-java' && id !== 'json-ts') {
+    const name = providerNames.get(id);
+    throw Error(name ? '此工具由官方插件「' + name + '」执行。' : '此工具需要启用对应的官方插件。');
+  }
   if (input.length > 2_000_000) throw new Error('输入超过 2 MB，请缩小内容后重试。');
   if (id === 'json-java') return jsonToJava(input, options);
   if (id === 'json-ts') return jsonToTypescript(input, options, formatJson(input, { indent: '2' }));

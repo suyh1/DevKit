@@ -3,22 +3,21 @@ import { lstat, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import baseline from '../official-plugins.json' with { type: 'json' };
 import { archiveLimit, catalogLimit, supportedPluginFor, validateCatalog } from '../server/plugin-catalog.mjs';
 import { createOfficialPluginStore } from '../server/official-plugins.mjs';
 import { desktopOwner } from '../shared/workspace-plugins.mjs';
 
 const platform = process.platform + '-' + process.arch;
 const validName = name => typeof name === 'string' && name.length <= 64 && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(name);
-const official = new Map(validateCatalog(baseline).map(item => [item.id, item]));
-const logical = new Map();
-for (const item of official.values()) {
-  const id = ['driver', 'runtime'].includes(item.kind) ? item.id.slice(0, -item.platforms[0].length - 1) : item.id;
-  if (!logical.has(id)) logical.set(id, []);
-  logical.get(id).push(item.id);
-}
-
-function selectPackages(ids, catalog) {
+function selectPackages(ids, catalog, official) {
+  if (![1,2].includes(catalog?.schema) || !Array.isArray(catalog.plugins) || Object.hasOwn(catalog, 'signature'))
+    throw new Error('需要开发构建生成的 dev-plugins.json。');
+  const logical = new Map();
+  for (const item of (catalog?.schema===2 ? catalog.plugins : official.values())) {
+    const id = item.logicalId ?? (['driver','runtime'].includes(item.kind) ? item.id.slice(0, -item.platforms[0].length - 1) : item.id);
+    if (!logical.has(id)) logical.set(id, []);
+    logical.get(id).push(item.id);
+  }
   if (!Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length)
     throw new Error('请指定不重复的插件 ID。');
   const expected = new Set();
@@ -27,8 +26,6 @@ function selectPackages(ids, catalog) {
       throw new Error('请使用插件目录 ID，不要附加平台名：' + id);
     for (const target of logical.get(id) ?? [id]) expected.add(target);
   }
-  if (![1,2].includes(catalog?.schema) || !Array.isArray(catalog.plugins) || Object.hasOwn(catalog, 'signature'))
-    throw new Error('需要开发构建生成的 dev-plugins.json。');
   for (const item of catalog.plugins) {
     if (!expected.delete(item?.id)) throw new Error('开发清单包含重复或未选择的插件：' + item?.id);
     if (typeof item.version !== 'string' || item.filename !== item.id + '-' + item.version + '.devkit-plugin' ||
@@ -43,16 +40,22 @@ function selectPackages(ids, catalog) {
 
 // A development catalog can add UI or worker slots, never change a native
 // adapter or silently transfer another plugin's original slots to a new owner.
-async function checkOwnership(items) {
+async function checkOwnership(items, official) {
   const owners = new Map();
+  for (const item of official.values()) for (const group of ['tools','workspaces'])
+    for (const slot of item.contributes[group] ?? []) owners.set(group+'.'+slot, item.id);
   for (const item of items) {
+    if (item.format===2) {
+      if (!supportedPluginFor(item,item.platforms[0])) throw Error('宿主不支持此插件接口：'+item.id);
+      continue;
+    }
     const before = official.get(item.id);
     const worker = item.kind === 'tool' && item.apiVersion === 3 && item.capability === 'tool-worker-v1';
     const panel = item.kind === 'workspace' && item.apiVersion === 4 && item.capability === 'workspace-ui-v1';
     const mutable = worker ? 'tools' : panel ? 'workspaces' : undefined;
     const target = before?.platforms[0] ?? 'all';
     if (!mutable) {
-      if (!supportedPluginFor(item, target)) throw new Error('宿主不支持此插件接口：' + item.id);
+      if (!before || !supportedPluginFor(item, target)) throw new Error('宿主不支持此插件接口：' + item.id);
       continue;
     }
     if ((before && ['kind', 'capability', 'apiVersion'].some(key => before[key] !== item[key])) ||
@@ -85,7 +88,8 @@ async function readRegular(file, limit) {
   return bytes;
 }
 
-export async function prepareDevPlugins({ buildDir, sessionDir, ids, loadHost }) {
+export async function prepareDevPlugins({ buildDir, sessionDir, ids, loadHost, reference }) {
+  const official = new Map((reference ? validateCatalog(reference) : []).map(item=>[item.id,item]));
   const base = await realpath(tmpdir());
   const session = await realpath(sessionDir);
   const relative = path.relative(base, session);
@@ -96,12 +100,12 @@ export async function prepareDevPlugins({ buildDir, sessionDir, ids, loadHost })
   const directory = path.join(userData, 'official-plugins');
   const catalogFile = path.join(packagesDir, 'official-plugins.json');
   const data = await readRegular(path.join(buildDir, 'dev-plugins.json'), catalogLimit);
-  const allPackages = selectPackages(ids, JSON.parse(data.toString('utf8')));
-  await checkOwnership(allPackages);
+  const allPackages = selectPackages(ids, JSON.parse(data.toString('utf8')),official);
+  await checkOwnership(allPackages,official);
   const merged = new Map(allPackages.some(p=>p.format === 2) ? [] : official);
   for (const item of allPackages) merged.set(item.id, item);
   // Each invocation gets a fresh key pair. Never persist the private key.
-  const { signedCatalog, publicKey } = await import('./plugin-fixture.mjs?' + randomUUID());
+  const { signedCatalog, publicKey } = await import('./sign-fixture.mjs?' + randomUUID());
   const text = signedCatalog(...merged.values());
   validateCatalog(JSON.parse(text), publicKey);
   if (Buffer.byteLength(text) > catalogLimit) throw new Error('开发插件清单过大。');
@@ -128,8 +132,8 @@ export async function prepareDevPlugins({ buildDir, sessionDir, ids, loadHost })
     if (!host.supportedPluginFor(item, target)) throw new Error('开发宿主不支持此插件契约：' + item.id);
     if (host.supportedPluginFor(item, platform)) plugins.push(item);
   }
-  if (ids.includes('serial-driver') && !plugins.some(item => item.kind === 'driver'))
-    throw new Error('当前平台没有可用的串口驱动：' + platform);
+  if (allPackages.some(p=>p.kind==='driver' && !plugins.some(item=>item.kind==='driver' && item.logicalId===p.logicalId)))
+    throw new Error('当前平台没有可用的驱动：' + platform);
   const store = host.createOfficialPluginStore({
     directory, catalogFile, publicKey, devPackages: packagesDir,
     fetchPackage: async () => { throw new Error('开发插件测试不允许回退到网络下载。'); },

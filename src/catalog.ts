@@ -1,3 +1,4 @@
+import { builtInToolIds, builtInWorkspaces } from '../shared/workspace-plugins.mjs';
 import { analysisTools } from './analysis/catalog';
 import type { ToolId } from './tools';
 
@@ -124,3 +125,7 @@ export const aliases: Partial<Record<ToolId, string>> = {
 export function categoryFor(id: string): string {
   return categories.find(category => category.ids.includes(id))?.name ?? '结构化数据';
 }
+
+// A host build documents the same entries as a fresh profile.
+export const coreCategories = categories.map(c=>({...c,ids:c.ids.filter(id=>builtInToolIds.has(id))})).filter(c=>c.ids.length);
+export const coreWorkspaces = workspaceModules.filter(item=>builtInWorkspaces.has(item.id));

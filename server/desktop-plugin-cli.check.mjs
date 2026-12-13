@@ -41,6 +41,8 @@ async function fixture(t) {
   const url = 'https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/' + filename;
   const catalogFile = path.join(root, 'official-plugins.json');
   await writeFile(catalogFile, signedCatalog({ ...manifest, filename, sha256, size: bytes.length, url }));
+  await mkdir(directory,{recursive:true});
+  await cp(catalogFile,path.join(directory,'catalog.json'));
   const offline = '本地 插件.devkit-plugin';
   await writeFile(path.join(root, offline), bytes);
   const cli = path.join(bin, 'desktop-plugin-cli.mjs');

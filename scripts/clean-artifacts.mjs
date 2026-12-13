@@ -5,7 +5,6 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from './desktop-files.mjs';
 import { validateCatalog } from '../server/plugin-catalog.mjs';
-import baseline from '../official-plugins.json' with { type: 'json' };
 
 const versionPattern = '(\\d+\\.\\d+\\.\\d+(?:-[\\da-zA-Z.-]+)?)';
 const releasePattern = new RegExp(`^release-${versionPattern}$`);
@@ -17,8 +16,10 @@ const targetMetadata = new Set(['docs', 'README.md', 'README.zh-CN.md', 'app-ico
 const builderFiles = new Set(['builder-debug.yml', 'builder-effective-config.yaml', 'latest.yml', 'latest-mac.yml']);
 const nsisPayload = new RegExp(`^DevKit-${versionPattern}-x64\\.nsis\\.(?:7z|zip)$`, 'i');
 const releaseMetadata = new Set([...targetMetadata, 'ALL-SHA256SUMS', 'PROJECT-SERVER-SHA256SUMS', 'release.json', 'project-server.json', 'project-server-verification.json', 'official-plugins.json']);
-const officialPluginIds = validateCatalog(baseline).map(plugin => plugin.id);
-const officialPluginPattern = new RegExp(String.raw`^(${officialPluginIds.join('|')})-(?:([a-f0-9]{64})|([1-9]\d*\.\d+\.\d+))\.devkit-plugin$`);
+function knownPackages(pluginIds) {
+  const officialPluginIds = pluginIds.filter(id => /^[a-z][a-z0-9-]{0,63}$/.test(id));
+  return officialPluginIds.length ? new RegExp(String.raw`^(${officialPluginIds.join('|')})-(?:([a-f0-9]{64})|([1-9]\d*\.\d+\.\d+))\.devkit-plugin$`) : /^(?!)/;
+}
 
 function compareNumeric(left, right) {
   const a = BigInt(left), b = BigInt(right);
@@ -51,7 +52,7 @@ function packageVersion(folder, name) {
   return folder === expected ? version : undefined;
 }
 
-function isReleaseOutput(entry, version) {
+function isReleaseOutput(entry, version, officialPluginPattern) {
   return entry.isFile() && (entry.name.match(packagePattern)?.[1] === version
     || entry.name === `DevKit_ProjectCenter_${version}_node24.zip` || officialPluginPattern.test(entry.name))
     || entry.isDirectory() && /^DevKit-(win32|linux|darwin)-(x64|arm64)$/.test(entry.name);
@@ -80,6 +81,7 @@ async function supersededPlugins(folder, files) {
   try { catalog = JSON.parse(await readFile(path.join(folder, 'official-plugins.json'), 'utf8')); }
   catch (error) { if (error instanceof SyntaxError) return []; throw error; }
   if (!Array.isArray(catalog?.plugins)) return [];
+  const officialPluginPattern = knownPackages(catalog.plugins.map(p=>p?.id).filter(Boolean));
   const superseded = [];
   for (const name of names) {
     const match = officialPluginPattern.exec(name);
@@ -100,8 +102,12 @@ async function containsPortableData(filename) {
   return entries.some(entry => !entry.isFile() && ['configs', 'data'].includes(entry.name.toLowerCase()));
 }
 
-export async function cleanArtifacts({ directory = root, includeWork = false, deduplicate = false, dryRun = false } = {}) {
+export async function cleanArtifacts({ directory = root, includeWork = false, deduplicate = false, dryRun = false, pluginIds = [] } = {}) {
   const project = await realpath(directory);
+  // Cleanup never infers ownership from a filename alone. Old builds may
+  // have a verified local catalog. New builds do not require one.
+  const source = await maybeRead(path.join(project,'official-plugins.json'));
+  const officialPluginPattern = knownPackages(source ? validateCatalog(JSON.parse(source)).map(p=>p.id) : pluginIds);
   const base = path.join(project, 'artifacts');
   const info = await lstat(base).catch(error => { if (error.code !== 'ENOENT') throw error; });
   if (!info) return { kept: [], removed: [], protectedPaths: [] };
@@ -136,7 +142,7 @@ export async function cleanArtifacts({ directory = root, includeWork = false, de
     if (version) {
       await inside(filename);
       const files = await readdir(filename, { withFileTypes: true });
-      if (files.some(item => isReleaseOutput(item, version))) versions.add(version);
+      if (files.some(item => isReleaseOutput(item, version, officialPluginPattern))) versions.add(version);
       releases.set(entry.name, { version, files });
     } else if (targetPattern.test(entry.name)) {
       await inside(filename);
@@ -153,7 +159,7 @@ export async function cleanArtifacts({ directory = root, includeWork = false, de
       for (const filename of await supersededPlugins(path.join(base, name), files)) await remove(filename);
       continue;
     }
-    if (files.every(item => isReleaseOutput(item, version) || isReleaseMetadata(item, version))) await remove(path.join(base, name), true);
+    if (files.every(item => isReleaseOutput(item, version, officialPluginPattern) || isReleaseMetadata(item, version))) await remove(path.join(base, name), true);
     else protectedPaths.push(path.relative(project, path.join(base, name)));
   }
 

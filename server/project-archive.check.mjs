@@ -24,7 +24,7 @@ let plugins;
 test.before(async () => {
   if (process.env.DEVKIT_TEST_PLUGINS !== '1') return;
   const { testPackage } = await import('../scripts/test-plugins.mjs');
-  plugins = configureOfficialPlugins(await mkdtemp(path.join(os.tmpdir(), 'devkit-archive-plugins-')));
+  plugins = configureOfficialPlugins(await mkdtemp(path.join(os.tmpdir(), 'devkit-archive-plugins-')),{catalogFile:path.resolve('test/fixtures/v1-signed.json')});
   await plugins.importFile(await testPackage('project-archive'));
 });
 test.after(async () => {

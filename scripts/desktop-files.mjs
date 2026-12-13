@@ -20,7 +20,6 @@ export async function prepareDesktop(platform, arch, stageRoot = path.join(root,
     filter: filename => !/\.(?:check|test)\.m?[jt]s$|\.d\.mts$/.test(filename) && filename !== path.join(root, 'server', 'todo-lists.mjs') });
   await copyServerRuntime(staging);
   await cp(path.join(root, 'dist'), path.join(staging, 'dist'), { recursive: true });
-  await cp(path.join(root, 'official-plugins.json'), path.join(staging, 'official-plugins.json'));
   await writeFile(path.join(staging, 'package.json'), JSON.stringify({ name: 'devkit', productName: 'DevKit', version: manifest.version, main: 'main.cjs', description: manifest.description, author: manifest.author, license: manifest.license }, null, 2));
   return { manifest, staging };
 }

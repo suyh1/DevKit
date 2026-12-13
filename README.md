@@ -25,10 +25,10 @@ In Overview, type a short question and pause to see suggested actions. For examp
 
 ## Offline tools
 
-The full catalog covers **114 offline tools in 7 categories**, including optional plugins. Overview, the tool library and global search show only the tools and actions currently available on this device. Favorites, recent items, pins and settings from older versions cannot bring back unavailable entries.
+The base installation includes **88 offline tools in 7 categories**. Overview, the tool library and global search show only the tools and actions currently available on this device. Favorites, recent items, pins and settings from older versions cannot bring back unavailable entries.
 
 <details>
-<summary>Structured data (24)</summary>
+<summary>Structured data (20)</summary>
 
 | Tool | What you can do | Find it in the app |
 | --- | --- | --- |
@@ -39,10 +39,7 @@ The full catalog covers **114 offline tools in 7 categories**, including optiona
 | Stable Pseudonyms | Replace sensitive fields consistently across records | 字段一致性脱敏 |
 | ICU Locale Diff | Compare translation keys, types and ICU placeholders | 多语言资源校对 |
 | Spring Profile YAML | Trace Spring configuration overrides | Spring 配置覆盖溯源 |
-| Excel Workbook | Inspect Excel sheets, merged cells and cached formula values | Excel 工作簿检查 |
-| Apache Parquet | Browse Parquet columns and export selected rows | Parquet 数据查看 |
 | ZIP Inventory | Inspect a ZIP or JAR, or compare two archives by path | ZIP 压缩包查看与对比 |
-| SQLite Browser | Inspect tables, indexes and records in a local SQLite file | SQLite 数据库离线查看器 |
 | Structural Repro Anonymizer | Anonymize SQL and JSON while preserving relationships | SQL/JSON 可逆保形脱敏 |
 | JSON Formatter | Format, minify and validate JSON or preview a JSON Patch | JSON 格式化 |
 | JSON / YAML Converter | Convert between JSON and YAML, or YAML and TOML | JSON ↔ YAML |
@@ -51,7 +48,6 @@ The full catalog covers **114 offline tools in 7 categories**, including optiona
 | JSON to CSV | Convert a JSON array to CSV or TSV | JSON 转 CSV |
 | JSON Path Selector | Extract JSON values by path | JSON 路径提取 |
 | JSON Schema Generator | Infer a JSON Schema or validate a sample | JSON Schema 生成与校验 |
-| Mock Data Generator | Generate repeatable mock records from a sample or schema | 批量 Mock 数据 |
 | Environment Converter | Compare .env files or convert between .env and JSON | .env ↔ JSON |
 | Java Properties Converter | Convert between Java properties and JSON | Properties ↔ JSON |
 | JSON Lines NDJSON | Convert between JSON Lines and JSON arrays | JSON Lines ↔ JSON 数组 |
@@ -60,35 +56,22 @@ The full catalog covers **114 offline tools in 7 categories**, including optiona
 </details>
 
 <details>
-<summary>Code and queries (28)</summary>
+<summary>Code and queries (15)</summary>
 
 | Tool | What you can do | Find it in the app |
 | --- | --- | --- |
-| MyBatis SQL | Reconstruct SQL from MyBatis logs | MyBatis 日志还原 SQL |
-| PostgreSQL EXPLAIN | Inspect timings and row estimates in a PostgreSQL query plan | PostgreSQL 执行计划 |
-| Maven Dependency Tree | Trace dependency paths and conflicts in a Maven tree | Maven 依赖来源 |
 | gitignore | Explain which Git ignore rule matched a path | Git 忽略规则解释 |
 | package-lock diff | Compare installed versions across npm lockfiles | npm 依赖版本比较 |
 | Conventional Changelog | Draft Chinese release notes from Git commit titles | Git 中文更新说明 |
 | CycloneDX Diff | Compare components, versions and licenses in CycloneDX reports | SBOM 组件比较 |
-| Protobuf Wire Compatibility | Compare Protobuf fields or encode and decode JSON and Base64 messages | Protobuf 字段兼容性 |
 | AST Pattern Search | Search JavaScript and TypeScript by syntax pattern | JS/TS 语法模板检索 |
-| Java Thread Dump | Group Java thread stacks and inspect locks | Java 线程栈分析 |
-| JVM GC Pauses | Plot garbage collection pauses and heap usage | GC 停顿时间线 |
-| Source Map Stacktrace | Trace a browser stack frame back to its source | Source Map 堆栈定位 |
 | HAR Network Waterfall | Break down HTTP request timings from a HAR file | HAR 请求耗时分析 |
 | API Contract Diff | Find compatibility changes between OpenAPI definitions | OpenAPI 兼容性比较 |
-| V8 CPU Profile | Explore a CPU profile as a flame graph | CPU 采样火焰图 |
-| Webpack esbuild Stats | Attribute changes in build size to dependencies or outputs | 构建体积归因 |
 | HTTP Cache Freshness | Calculate HTTP cache freshness and expiry | HTTP 缓存计算 |
 | Cookie Request Context | Check when a browser will send a cookie | Cookie 发送条件 |
-| Java Archive | Inspect JAR manifests, nested dependencies and duplicate resources | JAR 内容检查 |
-| SQL Dialect Converter | Convert DDL, pagination and common functions between SQL dialects | 多数据库 SQL 方言转换 |
-| DDL Migration Impact Analyzer | Assess DDL locking and data loss risks | DDL 变更风险与锁表评估 |
 | JSON to Java / TypeScript | Generate Java or TypeScript types from JSON samples | JSON 转类型 |
 | Java / TypeScript to JSON | Generate sample JSON from Java or TypeScript declarations | 类型转 JSON |
 | SQL Formatter | Format SQL or generate batch INSERT statements | SQL 格式化 |
-| Code Formatter | Format JS, JSX, TS, TSX, CSS, SCSS and HTML locally with Prettier | 前端代码格式化 |
 | HTTP Request Snippets | Generate request code or import a cURL command | HTTP 请求代码生成 |
 | HTTP Status Reference | Look up HTTP status codes | HTTP 状态码速查 |
 | Semantic Version Range | Find versions that satisfy an npm SemVer range | SemVer 版本范围检查 |
@@ -135,19 +118,16 @@ The full catalog covers **114 offline tools in 7 categories**, including optiona
 </details>
 
 <details>
-<summary>Time, numbers and coordinates (9)</summary>
+<summary>Time, numbers and coordinates (6)</summary>
 
 | Tool | What you can do | Find it in the app |
 | --- | --- | --- |
 | Time Interval Sets | Compare sets of time intervals | 时间区间集合 |
 | iCalendar RRULE | Preview recurring calendar events | 重复日程预览 |
-| GeoJSON Viewer | Preview GeoJSON on an offline map | GeoJSON 离线地图 |
-| WGS84 GCJ02 BD09 WKT Polyline | Convert geographic coordinate systems | 多坐标系离线转换 |
 | Timestamp Converter | Convert timestamps individually or in batches | 时间戳转换 |
 | Number Base Converter | Convert numbers between bases | 进制转换 |
 | Cron Schedule Preview | Preview the times matched by a cron expression | Cron 表达式预览 |
 | IPv4 Subnet Calculator | Calculate IPv4 subnets | IPv4 子网计算 |
-| Geographic Coordinates | Convert latitude and longitude formats or calculate points on a circle | 经纬度工具 |
 
 </details>
 
@@ -172,18 +152,12 @@ The full catalog covers **114 offline tools in 7 categories**, including optiona
 </details>
 
 <details>
-<summary>Color and design (18)</summary>
+<summary>Color and design (12)</summary>
 
 | Tool | What you can do | Find it in the app |
 | --- | --- | --- |
 | Design Tokens | Convert design tokens | 设计令牌转换 |
-| SVG Optimizer | Optimize SVG images | SVG 图像优化 |
 | Grid Template Areas | Preview CSS Grid layouts | CSS Grid 布局 |
-| Mermaid Diagram | Render Mermaid diagrams offline and export SVG | Mermaid 离线绘图 |
-| Screenshot Pixel Diff | Compare screenshots pixel by pixel | 截图像素对比 |
-| Image Compression | Compare compressed images and export a result | 图片压缩对照 |
-| Favicon ICO PWA | Generate a favicon bundle from one source image | 站点图标包 |
-| Font TTF OTF WOFF2 Inspector | Inspect font files | 字体文件检查器 |
 | Color Blindness &amp; Vision Simulator | Simulate color vision differences | 色盲与视觉无障碍模拟 |
 | Color Picker | Sample colors | 取色器 |
 | Color Converter | Convert between color formats | 颜色格式转换 |
@@ -204,7 +178,7 @@ Open **项目中心** (Project Center) to create a project and a profile for eac
 To collaborate, open **局域网共享** (LAN Sharing) in the desktop toolbar. Select the workspaces to publish, choose the listening address, set visitor permissions and share the invitation link. Visitors see only workspaces available on the host and granted to their account. Enable editing or execution for the people who need those actions.
 
 <details>
-<summary>Browse all 28 workspaces</summary>
+<summary>Browse 10 built-in workspaces</summary>
 
 | What you can do | Find it in the app |
 | --- | --- |
@@ -212,30 +186,12 @@ To collaborate, open **局域网共享** (LAN Sharing) in the desktop toolbar. S
 | Schedule HTTP and TCP checks and track outages | 监控中心 |
 | Design, document and test APIs, or import an OpenAPI definition | HTTP 调试 |
 | Group project endpoints by environment and link related services | 项目中心 |
-| Stage files or hunks, inspect history and preview pushes | Git 仓库管理 |
-| Write, organize and search developer documentation | 开发文档管理 |
-| Write and share team knowledge in Markdown | 团队知识库 |
-| Edit, archive and share plain-text task lists | 待办清单 |
-| Package selected project directories as ZIP or tar.gz | 代码项目打包 |
 | Publish read-only folders for browser downloads | 本机文件共享管理 |
 | Send files between computers and phones over a LAN | 局域网快传 |
-| Serve mock APIs with scenarios and shared datasets | 接口模拟服务 |
-| Connect network segments using routes or WireGuard | 跨网路由与隧道 |
-| Annotate screenshots together and export a PNG | 截图协作白板 |
 | Validate, back up and apply Nginx configuration changes | Nginx 配置 |
 | Run applications and scripts and inspect service health | 服务管理 |
 | Open remote terminals, file transfers and desktop sessions | 远程主机与终端 |
-| Browse and query Redis, SQLite, MySQL and PostgreSQL | 数据库与缓存工作台 |
-| Manage Docker or Podman Compose projects | 容器与 Compose 管理 |
-| Schedule scripts and inspect their execution history | 定时任务调度中心 |
-| Manage secrets and compare environment variables by project | 团队环境配置与密钥中心 |
-| Build parameterized runbooks and record their results | 运维脚本库与参数化手册 |
-| Prepare release checklists and review the audit timeline | 发布单与操作审计中心 |
 | Switch hosts files and identify processes listening on a port | Hosts 与端口进程管理 |
-| Inspect reverse proxy traffic and simulate HTTP failures | HTTP 代理与故障注入 |
-| Capture diagnostic snapshots and write incident reviews | 故障快照与复盘 |
-| Test WebSocket, SSE, TCP, UDP and serial connections | 网络与串口协议调试 |
-| Compare host environments and export a drift report | 多机环境基线比对 |
 
 </details>
 
@@ -279,7 +235,7 @@ Open **官方插件** (Official plugins) in the desktop sidebar or run `devkit p
 
 **Download all plugins** in the online view saves the latest official packages for every platform in `DevKit-Plugins` under the selected destination. It includes the signed catalog and groups files by category, regardless of active filters. Retry in the same location to reuse verified files. Choose **Use this offline library** or copy the whole folder to another computer. Downloading does not install plugins.
 
-**Offline installation** groups plugins by category and supports the same search and status filters as the online view. You can also download individual `.devkit-plugin` files from the [official release](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog). Include the matching [official-plugins.json](https://github.com/suyh1/DevKit-Plugins/releases/download/plugin-catalog/official-plugins.json) to recognize newer versions offline. Choose **Official plugins → Offline installation → Select folder**. Install individually or select several and choose **Install selected**. Rescan after adding files. DevKit scans subfolders at any depth, groups verified files by their official metadata and shows the highest compatible version per plugin. Mixed files and renamed folders are supported. Serial drivers for other platforms are counted separately. Selecting a folder never installs anything automatically. Offline installation never downloads packages. Forgetting the folder leaves downloads and installed plugins intact. **Offline import** still accepts a single file.
+**Offline installation** groups plugins by category and supports the same search and status filters as the online view. You can also download individual `.devkit-plugin` files from the [official release](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog-v2). Include the matching [official-plugins.json](https://github.com/suyh1/DevKit-Plugins/releases/download/plugin-catalog/official-plugins.json) to recognize newer versions offline. Choose **Official plugins → Offline installation → Select folder**. Install individually or select several and choose **Install selected**. Rescan after adding files. DevKit scans subfolders at any depth, groups verified files by their official metadata and shows the highest compatible version per plugin. Mixed files and renamed folders are supported. Serial drivers for other platforms are counted separately. Selecting a folder never installs anything automatically. Offline installation never downloads packages. Forgetting the folder leaves downloads and installed plugins intact. **Offline import** still accepts a single file.
 
 **LAN installation** lets several computers use one offline library. On the computer with the packages, open **Official plugins → Offline installation → Share this library**, select its private IPv4 address and port, start sharing and copy the address. On another computer, open **Official plugins → LAN installation**, enter an address such as `http://192.168.1.10:48731` and connect. Browse by category and install one or more plugins. Only selected packages are downloaded and installed plugins work after disconnecting. Sharing is off by default. Use it only on a trusted network. The read-only HTTP endpoint offers signed catalogs and verified official packages without a password or encryption. Select **Stop sharing** or quit the desktop app to close it.
 
@@ -291,53 +247,7 @@ Open **官方插件** (Official plugins) in the desktop sidebar or run `devkit p
 
 The table comes from this version’s signed catalog. See the [plugin roadmap (Chinese)](docs/plugin-roadmap.md).
 
-13 desktop plugins power 25 tools. Basic text tools and JSON formatting work without plugins. To format TypeScript, install and enable **Front-end code formatter** in Official plugins, then open **代码与查询 → 前端代码格式化** (Code and queries → Front-end code formatter) or drop a `.ts` file into Overview. See the [official plugin guide](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/plugins.md) for use cases, inputs, outputs and commands.
-
-| Category | Plugin | What it does | Platform | Offline download |
-| --- | --- | --- | --- | --- |
-| Intelligence | Offline smart search | Find actions from Chinese requests when keyword matching falls short. Basic search works without the plugin. | — | [task-search-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/task-search-1.2.0.devkit-plugin) |
-| Development | Front-end code formatter | Format JavaScript, JSX, TypeScript, TSX, CSS, SCSS and HTML locally with Prettier without running the code. | — | [code-format-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/code-format-1.2.0.devkit-plugin) |
-| Development | Front-end performance analysis | Locate stack frames with source maps, analyze V8 CPU profiles and compare the size of two front-end builds. | — | [frontend-performance-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/frontend-performance-1.2.0.devkit-plugin) |
-| Development | Git workbench | Inspect history and diffs, review changes and manage repositories with the granted access. | — | [git-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/git-1.2.0.devkit-plugin) |
-| Development | Java and JVM diagnostics | Inspect thread contention and GC pauses, trace Maven dependencies and read manifests and resources inside JAR and WAR archives. | — | [java-diagnostics-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/java-diagnostics-1.2.0.devkit-plugin) |
-| Development | Source project archives | Preview files in approved folders, apply exclusions and package projects together or separately. | — | [project-archive-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/project-archive-1.2.0.devkit-plugin) |
-| Development | Protobuf | Compare Protobuf fields between schema versions or use a local message definition to encode and decode JSON and Base64. | — | [protobuf-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/protobuf-1.2.0.devkit-plugin) |
-| Data processing | Excel workbook inspector | Inspect sheets, hidden tabs, merged cells, formulas and saved values without recalculating formulas. | — | [excel-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/excel-1.2.0.devkit-plugin) |
-| Data processing | Geography and coordinates | Extract coordinates, convert DMS and coordinate systems, calculate offsets, distances and bearings, and view GeoJSON offline. | — | [geography-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/geography-1.2.0.devkit-plugin) |
-| Data processing | Mock data and APIs | Generate test records from examples or schemas and simulate HTTP APIs with response scenarios and datasets in the shared workspace. | — | [mock-data-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/mock-data-1.2.0.devkit-plugin) |
-| Data processing | Parquet viewer | Inspect schema and null counts for a selected range of rows and columns. | — | [parquet-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/parquet-1.2.0.devkit-plugin) |
-| Databases | Databases and caches | Browse schemas, query data and inspect caches. Writes require a separate grant and confirmation. | — | [db-workbench-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/db-workbench-1.2.0.devkit-plugin) |
-| Databases | Advanced SQL analysis | Reconstruct MyBatis queries, inspect PostgreSQL plans, convert SQL dialects and review DDL risks without connecting to a database. | — | [sql-analysis-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/sql-analysis-1.2.0.devkit-plugin) |
-| Databases | Offline SQLite viewer | Browse tables, indexes and DDL in a local database and filter rows by keyword. No connection or writes are required. | — | [sqlite-viewer-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/sqlite-viewer-1.2.0.devkit-plugin) |
-| Graphics and design | Font inspector | Preview typefaces and inspect weights and glyph coverage. WOFF2 provides container details and preview. Use TTF, OTF or WOFF for full coverage. | — | [font-inspector-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/font-inspector-1.2.0.devkit-plugin) |
-| Graphics and design | Image toolkit | Compare compression levels, highlight changed pixels in screenshots or generate website and PWA icons. | — | [image-tools-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/image-tools-1.2.0.devkit-plugin) |
-| Graphics and design | Mermaid diagrams | Render flowcharts, sequence, state and entity relationship diagrams locally. | — | [mermaid-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/mermaid-1.2.0.devkit-plugin) |
-| Graphics and design | SVG optimizer | Remove comments, simplify paths and colors, and retain titles, IDs and the viewBox. | — | [svg-optimizer-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/svg-optimizer-1.2.0.devkit-plugin) |
-| Documents and collaboration | Knowledge base and developer docs | Write, search and restore pages in two separate libraries and optionally mount the Linux manual. | — | [documents-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/documents-1.2.0.devkit-plugin) |
-| Documents and collaboration | Linux command reference | Browse Linux commands and examples offline in 23 Chinese chapters. Edit your own copy of a chapter. | — | [linux-manual-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/linux-manual-1.2.0.devkit-plugin) |
-| Documents and collaboration | Todo lists | Organize tasks, subtasks and recurring work and share lists with authorized browser users. | — | [project-todos-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/project-todos-1.2.0.devkit-plugin) |
-| Documents and collaboration | Whiteboard | Annotate screenshots together and save or export the canvas. | — | [whiteboard-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/whiteboard-1.2.0.devkit-plugin) |
-| Networking | FTP and FTPS | Manage FTP and FTPS transfers in the file panel. SFTP remains available separately. | — | [file-transfer-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/file-transfer-1.2.0.devkit-plugin) |
-| Networking | Protocol lab | Review messages in authorized test sessions. Serial connections also require the serial driver. | — | [protocol-lab-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/protocol-lab-1.2.0.devkit-plugin) |
-| Networking | Network relays | Review and manage authorized forwarding jobs and gateway status. | — | [relay-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/relay-1.2.0.devkit-plugin) |
-| Networking | VNC and RDP remote desktop | Use VNC or browser remote desktops in isolated sessions. Desktop RDP uses the system client. | — | [remote-desktop-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/remote-desktop-1.2.0.devkit-plugin) |
-| Networking | Telnet terminal | Open a separate Telnet terminal from the host list and release it on disconnect. | — | [telnet-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/telnet-1.2.0.devkit-plugin) |
-| Networking | HTTP proxy and fault simulation | Manage authorized local proxies, review traffic and rules, and save responses to an editable Mock service. | — | [traffic-proxy-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/traffic-proxy-1.2.0.devkit-plugin) |
-| Operations and deployment | Release requests | Record release requests, approvals, execution status and rollback details. | — | [audit-release-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/audit-release-1.2.0.devkit-plugin) |
-| Operations and deployment | Containers and Compose | Inspect container status, logs and Compose projects on authorized hosts. | — | [containers-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/containers-1.2.0.devkit-plugin) |
-| Operations and deployment | Scheduled jobs | Manage schedules and run history. Disabling the plugin pauses scheduling. Enabling it resumes at the next scheduled time. | — | [cron-jobs-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/cron-jobs-1.2.0.devkit-plugin) |
-| Operations and deployment | Incident review | Organize events, logs and snapshots, export incident reports or save them to an editable team knowledge base. | — | [incident-blackbox-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/incident-blackbox-1.2.0.devkit-plugin) |
-| Operations and deployment | Runbooks | Edit scripts and parameters and review authorized runs and audit history. | — | [runbooks-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/runbooks-1.2.0.devkit-plugin) |
-| Operations and deployment | Advanced terminal | Find previous output, jump to matching lines or save the current terminal buffer. | — | [terminal-tools-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/terminal-tools-1.2.0.devkit-plugin) |
-| Security and auditing | Environment secrets | Manage environment variables and versions. The host retains secret protection and reveal permissions. | — | [env-vault-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/env-vault-1.2.0.devkit-plugin) |
-| Security and auditing | Fleet baselines | Compare snapshots and baseline changes for authorized hosts. | — | [fleet-radar-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/fleet-radar-1.2.0.devkit-plugin) |
-| Runtimes and drivers | Serial driver | Enable local serial ports in the terminal and protocol lab. Match the host platform. | Windows x64 | [serial-driver-win32-x64-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/serial-driver-win32-x64-1.2.0.devkit-plugin) |
-| Runtimes and drivers | Serial driver | Enable local serial ports in the terminal and protocol lab. Match the host platform. | Linux x64 | [serial-driver-linux-x64-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/serial-driver-linux-x64-1.2.0.devkit-plugin) |
-| Runtimes and drivers | Serial driver | Enable local serial ports in the terminal and protocol lab. Match the host platform. | Linux ARM64 | [serial-driver-linux-arm64-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/serial-driver-linux-arm64-1.2.0.devkit-plugin) |
-| Runtimes and drivers | Serial driver | Enable local serial ports in the terminal and protocol lab. Match the host platform. | macOS Apple Silicon | [serial-driver-darwin-arm64-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/serial-driver-darwin-arm64-1.2.0.devkit-plugin) |
-| Runtimes and drivers | Remote Node.js runtime | Supply a portable runtime when the SSH target lacks compatible Node.js. Choose the target platform. Skip this if Node.js is already available. | Windows x64 | [ssh-node-win32-x64-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/ssh-node-win32-x64-1.2.0.devkit-plugin) |
-| Runtimes and drivers | Remote Node.js runtime | Supply a portable runtime when the SSH target lacks compatible Node.js. Choose the target platform. Skip this if Node.js is already available. | Linux x64 | [ssh-node-linux-x64-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/ssh-node-linux-x64-1.2.0.devkit-plugin) |
-| Runtimes and drivers | Remote Node.js runtime | Supply a portable runtime when the SSH target lacks compatible Node.js. Choose the target platform. Skip this if Node.js is already available. | Linux ARM64 | [ssh-node-linux-arm64-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/ssh-node-linux-arm64-1.2.0.devkit-plugin) |
+Open **Official plugins** to refresh the signed catalog. For an offline install, copy the selected package together with its signed catalog. See the [plugin directory](https://github.com/suyh1/DevKit-Plugins) for features, commands, supported platforms and downloads.
 
 Workspace packages include their own interface and background services. Update workspace, remote desktop, geography and search plugins alongside this migration. Earlier packages lack the new modules. Disabling a plugin stops its services and keeps saved data.
 
@@ -353,15 +263,15 @@ Windows and Debian installers register the command during installation. On macOS
 | Install online and enable | `devkit plugin install mermaid` |
 | Set, show or forget the offline folder | `devkit plugin folder "./plugins"`, `devkit plugin folder`, `devkit plugin folder --clear` |
 | Scan the offline library | `devkit plugin offline` or add `--json` for scripts |
-| Install or update only from that folder | `devkit plugin install excel --offline` |
+| Install or update only from that folder | `devkit plugin install <id> --offline` |
 | Share the configured folder in the foreground | `devkit plugin share 192.168.1.10 48731` with this host's LAN IP. Press Ctrl+C to stop. |
 | Browse a LAN library | `devkit plugin lan 192.168.1.10:48731` or add `--json` for scripts |
-| Install or update from a LAN library | `devkit plugin install excel --lan 192.168.1.10:48731` |
+| Install or update from a LAN library | `devkit plugin install <id> --lan 192.168.1.10:48731` |
 | Import and enable an offline package | `devkit plugin import "./mermaid-1.2.0.devkit-plugin"` with the actual downloaded filename |
 | Disable or enable an installed plugin | `devkit plugin disable mermaid`, `devkit plugin enable mermaid` |
 | Remove a plugin and keep its work data | `devkit plugin uninstall mermaid` |
 
-Each plugin has its own version. Find current versions in the [official download index](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog). Each release groups changed plugins and their platform packages. Use packages that declare their contributions. Older packages have been withdrawn. For offline installation, match the filename shown in the plugin manager or by `devkit plugin list --json`. Only platform-specific packages include a target, such as `ssh-node-linux-arm64-1.2.0.devkit-plugin` for Linux ARM64 hosts. For single-package upgrades place the signed `official-plugins.json` from the download index beside the package.
+Each plugin has its own version. Find current versions in the [official download index](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog-v2). Each release groups changed plugins and their platform packages. Use packages that declare their contributions. Older packages have been withdrawn. For offline installation, match the filename shown in the plugin manager or by `devkit plugin list --json`. Only platform-specific packages include a target, such as `ssh-node-linux-arm64-1.2.0.devkit-plugin` for Linux ARM64 hosts. For single-package upgrades place the signed `official-plugins.json` from the download index beside the package.
 
 Use **检查更新** in the plugin manager, then choose **更新插件** on the relevant row. DevKit verifies catalog signatures, package hashes and compatibility. Checking leaves installed plugins unchanged. Updates preserve enabled or disabled status. Failed downloads or verification leave the current version available.
 

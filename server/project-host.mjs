@@ -306,7 +306,9 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           const [, , section, operation] = url.pathname.split('/');
           if (Object.hasOwn(services,section) && !services[section].enabled)
             return json(404, {error:'此栏目未开放。'});
-          const feature = workspacePluginFor(section, operation);
+          // A service dispatcher holds its own lease, including asynchronous
+          // downloads. Avoid locking the same revision twice.
+          const feature = managers.pluginServices?.supports(section) ? undefined : workspacePluginFor(section, operation);
           if (feature && officialPlugins) {
             if (!services[section]?.enabled || !officialPlugins.has(feature))
               return json(404, { error: '此栏目未开放或主机尚未启用对应插件。' });

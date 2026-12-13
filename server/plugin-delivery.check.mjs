@@ -5,12 +5,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdtemp, readFile, mkdir, copyFile, rm } from 'node:fs/promises';
 import { createOfficialPluginStore } from './official-plugins.mjs';
-import { supportedPluginFor, supportedPlugin, validateCatalog, catalogUrl, workspaceIds } from './plugin-catalog.mjs';
+import { supportedPluginFor as supports, validateCatalog, catalogUrl } from './plugin-catalog.mjs';
 import { testPackage } from '../scripts/test-plugins.mjs';
 
-const catalogFile = fileURLToPath(new URL('../official-plugins.json', import.meta.url));
+const catalogFile = fileURLToPath(new URL('../test/fixtures/v1-signed.json', import.meta.url));
 const signed = await readFile(catalogFile);
 const catalog = validateCatalog(JSON.parse(signed));
+const workspaceIds = catalog.filter(p=>p.capability==='workspace-ui-v1').map(p=>p.id);
+const supportedPluginFor = (item,platform)=>supports(item,platform,catalog);
+const supportedPlugin = item=>supportedPluginFor(item,process.platform+'-'+process.arch);
 const targets = ['win32-x64','linux-x64','linux-arm64','darwin-arm64'];
 
 test('only compatible, explicitly bound UI and driver packages can load', () => {

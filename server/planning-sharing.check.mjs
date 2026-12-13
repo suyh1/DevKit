@@ -125,8 +125,8 @@ serviceTest('portal enforces file, knowledge and TODO permissions and serializes
   const directory = path.join(root, 'plugins');
   const integration = process.env.DEVKIT_TEST_PLUGINS === '1';
   const plugins = integration
-    ? configureOfficialPlugins(directory)
-    : createOfficialPluginStore({ directory, catalogFile: path.resolve('official-plugins.json') });
+    ? configureOfficialPlugins(directory,{catalogFile:path.resolve('test/fixtures/v1-signed.json')})
+    : createOfficialPluginStore({ directory, catalogFile: path.resolve('test/fixtures/v1-signed.json') });
   let createTodoLists;
   if (integration) {
     const { testPackage } = await import('../scripts/test-plugins.mjs');

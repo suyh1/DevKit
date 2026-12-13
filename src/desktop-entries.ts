@@ -1,6 +1,6 @@
 import { BookOpen, Code2 } from 'lucide-react';
 import { aliases, categories, sharedModuleGroups, workspaceModules, type WorkspaceModule, type WorkspaceModuleId } from './catalog';
-import { defaultOptions, tools, type ToolId } from './tools';
+import { defaultOptions, tools, updateToolProviders, type ToolId } from './tools';
 import { toolIcons, workspaceModuleNav } from './ui';
 import { toolExperiences } from './tool-experience';
 import { sharedWorkspaceGuides } from './shared-workspace-guides';
@@ -27,7 +27,8 @@ let signature = '[]';
 
 // Register the installed revision before publishing its routes to React. Restore
 // the base definitions when a provider disappears, including its search terms.
-export function syncDesktopEntries(entries: DesktopEntry[], registry: PluginRegistry) {
+export function syncDesktopEntries(entries: DesktopEntry[], registry: PluginRegistry, packages: Parameters<typeof updateToolProviders>[0] = []) {
+  updateToolProviders(packages);
   const active = entries.filter(entry => registry[entry.group]?.[entry.id] === entry.provider);
   const next = JSON.stringify(active);
   if (signature === next) return;

@@ -143,8 +143,8 @@ if ([IO.File]::Exists(${target})) {
   };
 }
 
-export async function selectSshRuntime(target, { exists, version, loadRuntime = sshNodeAsset }) {
-  const release = runtimeInfo(target.key);
+export async function selectSshRuntime(target, { exists, version, loadRuntime = sshNodeAsset, lookup = runtimeInfo }) {
+  const release = lookup(target.key);
   const sshNodeVersion = release?.version;
   const runtimeDir = release && `.devkit-ssh/runtimes/node-v${sshNodeVersion}-${target.key}-${release.sha256.slice(0, 12)}`;
   const portableRunner = runtimeDir && runtimeDir + (target.platform === 'win32' ? '/node.exe' : '/node');

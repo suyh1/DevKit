@@ -7,8 +7,8 @@ import { createPackage } from '@electron/asar';
 import { buildFingerprint, desktopSources, releaseTargets, sha256, validateIdentity, verifyDesktopResources, verifyReleaseSearch, verifyRuntime } from './release-integrity.mjs';
 import { desktopLocales } from './desktop-locales.mjs';
 import { cleanArtifacts } from './clean-artifacts.mjs';
-import { supportedPluginFor, validateCatalog, toolContracts, workspaceIds } from '../server/plugin-catalog.mjs';
-const catalogFile = new URL('../official-plugins.json', import.meta.url);
+import { supportedPluginFor, validateCatalog } from '../server/plugin-catalog.mjs';
+const catalogFile = new URL('../test/fixtures/v1-signed.json', import.meta.url);
 
 for (const { platform, folder } of releaseTargets('1.0.0')) {
   test(folder + ' keeps Chinese and fallback locales and excludes internal design materials', async t => {
@@ -49,7 +49,7 @@ test('the offline catalog is signed and contains all supported adapters', async 
   const platforms = releaseTargets('1.0.0').map(({platform,arch}) => platform + '-' + arch);
   assert.ok(plugins.every(p => platforms.some(target => supportedPluginFor(p,target)) && p.category && p.categoryName && p.categoryEn && p.icon));
   for (const id of ['mermaid','project-todos','ssh-node-linux-arm64','ssh-node-linux-x64','ssh-node-win32-x64','task-search',
-    ...toolContracts.keys(), ...workspaceIds, 'project-archive','linux-manual','file-transfer','telnet', ...platforms.map(p => 'serial-driver-' + p)])
+    ...plugins.filter(p=>['tool-worker-v1','workspace-ui-v1'].includes(p.capability)).map(p=>p.id), 'project-archive','linux-manual','file-transfer','telnet', ...platforms.map(p => 'serial-driver-' + p)])
     assert.ok(plugins.some(p => p.id === id), 'Missing adapter: ' + id);
   doc.plugins[0].version = '99.0.0';
   assert.throws(() => validateCatalog(doc), /签名/);
@@ -74,10 +74,9 @@ test('release excludes optional search payloads even when unreferenced', async (
   }
   try {
     const dist = path.join(root, 'dist');
-    await put('official-plugins.json', await readFile(catalogFile));
     await put('dist/.vite/manifest.json', JSON.stringify({ 'portal.html': { file: 'portal.html' } }));
     await verifyReleaseSearch(root, dist);
-    for (const name of ['assets/ort-wasm-test.wasm', 'assets/model.onnx', 'task-search/worker.js', 'private/.offline-source.json']) {
+    for (const name of ['assets/ort-wasm-test.wasm', 'assets/model.onnx', 'task-search/worker.js', 'private/.offline-source.json','official-plugins.json']) {
       await put('dist/' + name, 'stale');
       await assert.rejects(verifyReleaseSearch(root, dist), /payload/);
       await rm(path.join(dist, name));
@@ -119,10 +118,7 @@ test('runtime inspection detects stale lazy chunks, desktop source and app versi
     await mkdir(path.join(root, 'build', 'icons'), { recursive: true });
     await writeFile(path.join(root, 'build', 'icons', '128x128.png'), 'icon');
     await writeFile(path.join(stage, 'tray-icon.png'), 'icon');
-    const catalog = await readFile(catalogFile);
     await mkdir(path.join(root, 'dist', '.vite'));
-    await writeFile(path.join(root, 'official-plugins.json'), catalog);
-    await writeFile(path.join(stage, 'official-plugins.json'), catalog);
     await writeFile(path.join(root, 'server', 'todo-lists.mjs'), 'optional backend');
     await createPackage(stage, archive);
     const fingerprint = await verifyRuntime(root, archive, '1.4.0');
@@ -209,7 +205,7 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     const work = await put('desktop-runtime/DevKit-win32-x64/resources/app.asar');
     const testData = await put('project-server-check-AbC789/first/configs/projects.json');
     const unrecognizedVersion = await put('release-99.0.0/notes.txt');
-    const options = { directory: fixture, includeWork: true, deduplicate: true };
+    const options = { pluginIds:validateCatalog(JSON.parse(await readFile(catalogFile))).map(p=>p.id), directory: fixture, includeWork: true, deduplicate: true };
     const preview = await cleanArtifacts({ ...options, dryRun: true });
     assert.deepEqual(preview.kept, ['1.10.0', '1.10.0-rc.1']);
     await readFile(old);

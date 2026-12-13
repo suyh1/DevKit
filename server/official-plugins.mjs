@@ -5,7 +5,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, readdirSync, watch } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { atomicFile } from './atomic-file.mjs';
 import { acquireProjectLock } from './project-lock.mjs';
@@ -14,7 +13,6 @@ import { createOfflineSource } from './offline-plugins.mjs';
 
 import { supportedPlugin, validateCatalog, compareVersion, archiveLimit, catalogLimit, catalogUrl, fetchBytes } from './plugin-catalog.mjs';
 
-const appRoot = fileURLToPath(new URL('../', import.meta.url));
 const searchAssets = ['worker.js', 'ort.mjs', 'ort.wasm', 'action-vectors.json',
   ...['config.json','tokenizer_config.json','tokenizer.json','onnx/model_quantized.onnx'].map(name => 'bge-small-zh-v1.5/' + name)];
 const publicFiles = { 'mermaid-v1': ['mermaid.min.js'] };
@@ -408,7 +406,11 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       catch (error) {
         if (error.code === 'ESRCH') { await rm(path.join(control, name), { force: true }); continue; }
       }
-      throw new Error('插件正在处理任务，完成后可重试。');
+      // A different process can see the HTTP response just before the
+      // request's finally block unlinks its lease. Never remove a live pin.
+      const lease = path.join(control,name);
+      for (let retry = 0; retry < 6 && existsSync(lease); retry++) await delay(25);
+      if (existsSync(lease)) throw new Error('插件正在处理任务，完成后可重试。');
     }
   }
   // Different packages can compete for one desktop slot. Serialize registration
@@ -425,7 +427,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
         if (owner && owner !== plugin.id) throw Error('入口冲突：' + group);
       }
     }
-    if (!['workspace-ui-v1', 'tool-worker-v1'].includes(plugin.capability)) return;
+    if (plugin.format!==2 && !['workspace-ui-v1', 'tool-worker-v1'].includes(plugin.capability)) return;
     const { registry } = snapshot();
     for (const group of ['workspaces', 'tools']) for (const id of plugin.contributes[group] ?? []) {
       if (Object.hasOwn(registry[group], id) && registry[group][id] !== plugin.id)
@@ -627,8 +629,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
 
 export let officialPlugins;
 export function configureOfficialPlugins(directory, options = {}) {
-  const catalog = path.join(appRoot, 'official-plugins.json');
-  officialPlugins = createOfficialPluginStore({ directory, catalogFile: catalog,
+  officialPlugins = createOfficialPluginStore({ directory,
     devPackages: process.env.DEVKIT_DEV_PLUGIN_DIR, ...options });
   return officialPlugins;
 }

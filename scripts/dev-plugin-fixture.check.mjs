@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import JSZip from 'jszip';
-import baseline from '../official-plugins.json' with { type: 'json' };
+import baseline from '../test/fixtures/v1-signed.json' with { type: 'json' };
 import { pluginBase, supportedPluginFor, validateCatalog } from '../server/plugin-catalog.mjs';
 import { createOfficialPluginStore } from '../server/official-plugins.mjs';
 import { sharedPluginSnapshot } from '../server/workspace-plugins.mjs';
@@ -36,7 +36,7 @@ async function fixture(t) {
     return { ...manifest, filename, url: pluginBase + filename, size: bytes.length,
       sha256: createHash('sha256').update(bytes).digest('hex') };
   }
-  const prepare = (ids, loadHost) => prepareDevPlugins({ ids, buildDir, sessionDir, loadHost });
+  const prepare = (ids, loadHost) => prepareDevPlugins({ ids, buildDir, sessionDir, loadHost, reference:baseline });
   return { sessionDir, buildDir, pack, catalog, prepare };
 }
 
@@ -162,9 +162,8 @@ test('unmodified release contracts register new signed workers, styled panels an
   assert.equal(supportedPluginFor(upper, 'win32-x64'), true);
   assert.equal(supportedPluginFor(panel, 'win32-x64'), true);
   assert.equal(supportedPluginFor(excel, 'win32-x64'), true);
-  const staged = await readFile(path.join(result.staging, 'official-plugins.json'), 'utf8');
-  assert.deepEqual(JSON.parse(staged), baseline);
-  assert.notEqual(staged, await readFile(result.catalogFile, 'utf8'));
+  await assert.rejects(readFile(path.join(result.staging,'official-plugins.json')),{code:'ENOENT'});
+  assert.notDeepEqual(JSON.parse(await readFile(result.catalogFile,'utf8')),baseline);
 });
 
 test('installed metadata, styles and ownership follow a new panel across independent releases', async t => {

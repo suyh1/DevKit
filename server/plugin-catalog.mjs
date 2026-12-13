@@ -2,7 +2,6 @@ import { validateDeclaration, validateVariants } from '../shared/plugin-contract
 import { desktopOwner } from '../shared/workspace-plugins.mjs';
 import { verify } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import catalog from '../official-plugins.json' with { type: 'json' };
 
 const releases = 'https://github.com/suyh1/DevKit-Plugins/releases/download/';
 export const pluginBase = releases + 'official-plugins/';
@@ -28,22 +27,12 @@ export function compareVersion(a, b) {
   return left[0] - right[0] || left[1] - right[1] || left[2] - right[2];
 }
 
-// Keep the original adapter ownership for existing installations. Ordinary
-// desktop extensions can be installed from a newer verified catalog.
-const bundled = structuredClone(validateCatalog(catalog));
-const contracts = new Map(bundled.map(item => [item.id, item]));
-// Resolve the signed owner of a host adapter even when its code is absent.
-// Callers still have to acquire a lease on that installation before executing it.
-export function pluginContract(group, slot, platform = process.platform + '-' + process.arch) {
-  return bundled.find(item => item.contributes[group]?.includes(slot) &&
+// Resolve platform-specific implementations from verified, discovered records.
+export function pluginContract(items, group, slot, platform = process.platform + '-' + process.arch) {
+  return items?.find(item => item.contributes?.[group]?.includes(slot) &&
     (item.platforms.includes('all') || item.platforms.includes(platform)));
 }
-const searchContract = pluginContract('features', 'task-search-v1');
-export const toolContracts = new Map(bundled.filter(item => item.capability === 'tool-worker-v1')
-  .map(item => [item.id, item.tools.slice()]));
-export const workspaceIds = new Set(bundled.filter(item => item.capability === 'workspace-ui-v1').map(item => item.id));
 const groups = new Set(['tools', 'workspaces', 'protocols', 'features']);
-const contractFields = ['kind', 'apiVersion', 'capability', 'platforms', 'tools', 'contributes'];
 
 function validContributions(slots) {
   if (!slots || typeof slots !== 'object' || Array.isArray(slots)) return false;
@@ -54,23 +43,6 @@ function validContributions(slots) {
     count += names.length;
   }
   return count > 0;
-}
-
-function desktopContract(item, base) {
-  const worker = item.kind === 'tool' && item.apiVersion === 3 && item.capability === 'tool-worker-v1';
-  const panel = item.kind === 'workspace' && item.apiVersion === 4 && item.capability === 'workspace-ui-v1';
-  if ((!worker && !panel) || !isDeepStrictEqual(item.platforms, ['all'])) return false;
-  if (base && ['kind', 'apiVersion', 'capability'].some(field => base[field] !== item[field])) return false;
-  const mutable = worker ? 'tools' : 'workspaces';
-  const slots = item.contributes[mutable];
-  if (!slots?.length || !isDeepStrictEqual(item.tools, worker ? slots : undefined)) return false;
-  for (const group of groups) {
-    if (group !== mutable && !isDeepStrictEqual(item.contributes[group], base?.contributes[group])) return false;
-  }
-  return slots.every(id => {
-    const owner = desktopOwner(mutable, id);
-    return !owner || owner === item.id;
-  });
 }
 
 function validDesktop(item) {
@@ -96,12 +68,13 @@ function validDesktop(item) {
 export function supportedPlugin(item) {
   return supportedPluginFor(item, process.platform + '-' + process.arch);
 }
-export function supportedPluginFor(item, platform) {
+export function supportedPluginFor(item, platform, reference = []) {
   if (item?.format === 2) {
     try { validateDeclaration(item); } catch { return false; }
     if (item.publisher !== 'suyh1' || !semver.test(item.version)) return false;
     if (['theme','ui'].includes(item.kind)) return isDeepStrictEqual(item.platforms,['all']);
   }
+  if (item?.filename && item.filename !== item.id + '-' + item.version + '.devkit-plugin') return false;
   if (!item?.category || !semver.test(item.version) || !validContributions(item.contributes) ||
       item.id === 'core' || Object.hasOwn(Object.prototype, item.id) || !validDesktop(item)) return false;
   if (item.client !== undefined && (item.client !== true || !['tool-worker-v1', 'task-search-v1'].includes(item.capability))) return false;
@@ -114,13 +87,32 @@ export function supportedPluginFor(item, platform) {
       (item.service.publicRoute && item.contributes.workspaces?.some(id => ['api','assets','official-plugins'].includes(id))) ||
       (item.service.consent && (!item.service.background || !['enable','disable'].every(key =>
         typeof item.service.consent[key] === 'string' && item.service.consent[key].length <= 512))))) return false;
-  // Independent signed search providers share one extension contract.
-  const contract = contracts.get(item.id) ?? (item.kind === 'enhancement' ? searchContract : undefined);
-  if (!contract || !contractFields.every(key => isDeepStrictEqual(item[key], contract[key])))
-    return desktopContract(item, contract);
-  if (item.kind === 'tool' && !isDeepStrictEqual(item.tools, item.contributes.tools)) return false;
-  // Drivers run on this host. SSH runtimes are selected for the remote target.
-  return item.kind !== 'driver' || item.platforms.includes(platform);
+  // Development fixtures may supply a previously verified reference to test
+  // ownership changes independently of installation.
+  const previous = reference.find(row=>row.id===item.id);
+  if (previous && ['kind','apiVersion','capability','platforms'].some(k=>!isDeepStrictEqual(item[k],previous[k]))) return false;
+  for (const group of ['tools','workspaces']) for(const id of item.contributes[group] ?? []) {
+    if (desktopOwner(group,id) || reference.some(p=>p.id!==item.id && p.contributes[group]?.includes(id))) return false;
+  }
+  if (item.contributes.protocols?.some(id=>['ssh','sftp','share'].includes(id))) return false;
+  const {kind, capability, apiVersion, contributes: slots} = item;
+  const single = item.platforms?.length===1;
+  if (!single) return false;
+  const local = item.platforms[0];
+  if (kind==='driver' || kind==='runtime') return local!=='all' && (kind==='driver'
+    ? apiVersion===4 && local===platform && slots.protocols?.length>0
+    : apiVersion===1 && slots.features?.length>0);
+  if (local!=='all') return false;
+  if (kind==='tool') return capability==='tool-worker-v1' && apiVersion===3 &&
+    slots.tools?.length>0 && isDeepStrictEqual(item.tools,slots.tools) && !slots.protocols &&
+    (!previous || isDeepStrictEqual(slots.workspaces,previous.contributes.workspaces));
+  if (kind==='workspace') return ((capability==='workspace-ui-v1' && apiVersion===4) ||
+      ((item.service || !item.format) && [1,4].includes(apiVersion) && capability===item.id+'-v1')) && !slots.tools;
+  if (kind==='enhancement') return apiVersion===2 && capability==='task-search-v1' && slots.features?.includes(capability);
+  if (kind==='protocol') return apiVersion===4 && slots.protocols?.length>0;
+  if (kind==='resource') return apiVersion===4 && slots.features?.length>0;
+  if (kind==='renderer') return apiVersion===1 && slots.tools?.length>0;
+  return false;
 }
 
 export function validateCatalog({ schema, plugins, signature }, publicKey = catalogKey) {

@@ -24,7 +24,7 @@ serviceTest('W01 traffic-proxy forwards live HTTP, injects chaos status & JSON p
   await new Promise((r) => upstream.listen(0, '127.0.0.1', r));
   const upPort = upstream.address().port;
   const plugins = process.env.DEVKIT_TEST_PLUGINS === '1'
-    ? createOfficialPluginStore({directory: path.join(dir, 'plugins'), catalogFile: path.resolve('official-plugins.json')})
+    ? createOfficialPluginStore({directory: path.join(dir, 'plugins'), catalogFile: path.resolve('test/fixtures/v1-signed.json')})
     : undefined;
   const collab = await mockFixture(dir, plugins);
   const mgr = await createTrafficProxy(dir, { collab: () => collab });
@@ -329,7 +329,7 @@ serviceTest('W02 incident-blackbox captures redacted multi-module snapshot, alig
     const md = await mgr.request('export-markdown', { id: snapId });
     assert.match(md.text, /故障复盘报告 · 支付超时排查/);
     assert.match(md.text, /连接池耗尽导致上游 502/);
-    const optional = createOfficialPluginStore({directory:path.join(dir,'extensions'),catalogFile:path.resolve('official-plugins.json')});
+    const optional = createOfficialPluginStore({directory:path.join(dir,'extensions'),catalogFile:path.resolve('test/fixtures/v1-signed.json')});
     const linked = await createIncidentBlackbox(dir, {knowledge:()=>kb, plugins:optional});
     await assert.rejects(() => linked.request('save-to-knowledge', {id:snapId}), /启用.*导出 Markdown/);
     if (process.env.DEVKIT_TEST_PLUGINS === '1') {

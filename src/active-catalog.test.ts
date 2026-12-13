@@ -1,6 +1,6 @@
 import { hasSearch } from './search-fixture.test-helper';
 import { expect, it } from 'vitest';
-import catalog from '../official-plugins.json';
+import catalog from '../test/fixtures/v1-signed.json';
 import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
 import { activeCatalog } from './active-catalog';
 import { inspectContent } from './detection';

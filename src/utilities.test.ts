@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { tools, transform, defaultOptions } from './tools';
 import { byAnalysis } from './analysis/catalog';
-import { pluginToolIds } from '../shared/workspace-plugins.mjs';
+import fixture from '../test/fixtures/v1-signed.json';
+const pluginToolIds = new Set<string>(fixture.plugins.flatMap(p=>p.contributes.tools ?? []));
 
 describe('additional offline utilities', () => {
   it('runs every built-in sample with defaults and an explicit test-only HMAC key', async () => {

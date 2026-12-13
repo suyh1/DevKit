@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import catalog from '../official-plugins.json';
+import catalog from '../test/fixtures/v1-signed.json';
 import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
 import { createTask, workspaceSnapshot, importWorkspace } from './workbench';
 import { setToolClients } from './tool-clients';

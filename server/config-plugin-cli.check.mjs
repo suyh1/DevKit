@@ -25,6 +25,8 @@ async function fixture(t, plugins) {
   const project = path.join(configs, 'projects', 'demo.json');
   await mkdir(path.dirname(project), { recursive: true });
   await mkdir(store);
+  const signed = await readFile(new URL('../test/fixtures/v1-signed.json',import.meta.url));
+  await writeFile(path.join(store,'catalog.json'),signed);
   await writeFile(project, '{"name":"original"}');
   await writeFile(path.join(store, 'sentinel.txt'), 'untouched');
   const zip = new JSZip();
@@ -41,7 +43,8 @@ async function fixture(t, plugins) {
   };
   async function checkState(name) {
     assert.equal(await readFile(project, 'utf8'), JSON.stringify({ name }));
-    assert.deepEqual(await readdir(store), ['sentinel.txt']);
+    assert.deepEqual((await readdir(store)).sort(), ['catalog.json','sentinel.txt']);
+    assert.deepEqual(await readFile(path.join(store,'catalog.json')),signed);
     assert.equal(await readFile(path.join(store, 'sentinel.txt'), 'utf8'), 'untouched');
     await assert.rejects(readFile(path.join(configs, '.devkit-plugin-inventory.json')), { code: 'ENOENT' });
   }

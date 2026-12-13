@@ -9,7 +9,6 @@ import assert from "node:assert/strict";
 import { root } from "./desktop-files.mjs";
 import { sha256, verifyReleaseReadmes, verifyReleaseSearch } from "./release-integrity.mjs";
 import { randomBytes } from 'node:crypto';
-const builtPluginCatalog = path.join(root, 'official-plugins.json');
 const manifest = JSON.parse(
   await readFile(path.join(root, "package.json"), "utf8"),
 );
@@ -58,9 +57,7 @@ with zipfile.ZipFile(sys.argv[1]) as z:
   assert.equal(typeof (await import(pathToFileURL(path.join(installation, 'node_modules/ssh2/lib/index.js')).href)).default.Client, 'function');
   assert.equal(typeof (await import(pathToFileURL(path.join(installation, 'node_modules/yazl/index.js')).href)).default.ZipFile, 'function');
   assert.equal(typeof (await import(pathToFileURL(path.join(installation, 'server/plugin-services.mjs')).href)).createPluginServices, 'function');
-  const catalog = await readFile(path.join(installation, 'official-plugins.json'));
-  assert.deepEqual(catalog, await readFile(builtPluginCatalog));
-  assert.equal(sha256(catalog), identity.pluginCatalogSha256);
+  await assert.rejects(readFile(path.join(installation,'official-plugins.json')),{code:'ENOENT'});
 }
 const password = "portable-check-password-only";
 async function freePort() {
@@ -160,7 +157,6 @@ let host;
 try {
   await extractFixture();
   host = await launch(installation);
-  const plugin = JSON.parse(await readFile(path.join(installation, 'official-plugins.json'), 'utf8')).plugins.find(item => item.id === 'project-todos');
   const configurePlugin = (...args) => execFileSync(process.execPath, [path.join(installation, 'server/start.mjs'), '--plugins', ...args], {
     env: { ...process.env, DEVKIT_PLUGIN_DIR: path.join(installation, 'configs.plugins') }, windowsHide: true, stdio: 'pipe',
   });
@@ -168,7 +164,8 @@ try {
   assert.equal((await host.authenticated(asset)).status, 404);
   assert.equal((await host.authenticated('/api/project-todos/get', 'POST')).status, 404);
   if (process.argv.includes('--with-plugins')) {
-    const { testPackage } = await import('./test-plugins.mjs');
+    const { testPackage, catalog } = await import('./test-plugins.mjs');
+    const plugin = catalog.find(item => item.id === 'project-todos');
     const formatter = '/official-plugins/assets/code-format/tool.js';
     configurePlugin('import', await testPackage('code-format'));
     assert.equal((await fetch(host.base + formatter)).status, 401);

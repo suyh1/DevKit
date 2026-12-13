@@ -1,5 +1,7 @@
 import { afterEach, expect, it } from 'vitest';
-import { builtInToolIds, createPluginRegistry, pluginToolIds } from '../shared/workspace-plugins.mjs';
+import { builtInToolIds, createPluginRegistry } from '../shared/workspace-plugins.mjs';
+import fixture from '../test/fixtures/v1-signed.json';
+const pluginToolIds = new Set<string>(fixture.plugins.flatMap(p=>p.contributes.tools ?? []));
 import { syncDesktopEntries, type DesktopEntry } from './desktop-entries';
 import { activeCatalog } from './active-catalog';
 import { tools } from './tools';

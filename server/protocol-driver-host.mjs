@@ -7,7 +7,7 @@ const platform = process.platform + '-' + process.arch;
 const missing = message => Object.assign(new Error(message), { status: 503 });
 
 async function loadDriver(mode, plugins) {
-  const contract = pluginContract('protocols', mode);
+  const contract = pluginContract(plugins?.list?.(), 'protocols', mode);
   if (!contract) throw missing('当前主机平台不支持该协议（' + platform + '）。');
   const { id, name } = contract;
   if (!plugins?.has(id)) throw missing('请在主机的「官方插件」安装并启用「' + name + '」。');

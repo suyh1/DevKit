@@ -9,7 +9,7 @@ const { app, BrowserWindow, clipboard, dialog, shell } = require("electron");
 async function desktopPlugin(action, value = 'project-todos') {
   const staging = process.env.DEVKIT_TEST_APP;
   if (action === 'import') {
-    const catalog = JSON.parse(await fs.readFile((process.env.DEVKIT_DEV_CATALOG || path.join(staging, 'official-plugins.json')), 'utf8'));
+    const catalog = JSON.parse(await fs.readFile((process.env.DEVKIT_DEV_CATALOG || path.join(__dirname, '../test/fixtures/v1-signed.json')), 'utf8'));
     const { filename } = catalog.plugins.find(plugin => plugin.id === 'project-todos');
     value = path.join(process.env.DEVKIT_TEST_PACKAGES || path.join(__dirname, '..', 'artifacts', 'test-plugins'), filename);
   }

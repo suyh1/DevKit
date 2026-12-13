@@ -14,7 +14,6 @@ subprocess.run([os.environ.get('DEVKIT_NODE', 'node'), str(root / 'scripts/updat
 metadata = json.loads((root / 'package.json').read_text(encoding='utf-8'))
 version = metadata['version']
 manifest = json.loads((root / 'dist/.vite/manifest.json').read_text(encoding='utf-8'))
-catalog = root / 'official-plugins.json'
 entries, assets = {}, {'portal.html', 'transfer.html'}
 
 
@@ -57,7 +56,6 @@ documents = sorted(release_documents())
 
 
 def write_bundle(bundle):
-    bundle.write(catalog, 'official-plugins.json')
     for asset in sorted(assets):
         source = (root / 'dist' / asset).resolve()
         if not source.is_relative_to((root / 'dist').resolve()):
@@ -135,7 +133,7 @@ with tempfile.TemporaryDirectory(prefix='project-server-', dir=output) as direct
         assert bundle.testzip() is None
         assert 'dist/index.html' not in bundle.namelist()
         assert not any('tool.worker-' in name for name in bundle.namelist())
-        assert bundle.read('official-plugins.json') == catalog.read_bytes()
+        assert 'official-plugins.json' not in bundle.namelist()
         assert 'server/todo-lists.mjs' not in bundle.namelist()
         assert not any(name.startswith('ssh-node/') or name.endswith('.devkit-plugin') or '/mermaid.min-' in name for name in bundle.namelist())
     temporary_archive.replace(archive)
@@ -145,7 +143,7 @@ with archive.open('rb') as packaged:
         checksum.update(chunk)
     digest = checksum.hexdigest()
 (output / 'PROJECT-SERVER-SHA256SUMS').write_text(f'{digest}  {archive.name}\n', encoding='ascii')
-(output / 'project-server.json').write_text(json.dumps({'version': version, 'name': archive.name, 'bytes': archive.stat().st_size, 'sha256': digest, 'nodeRuntimeIncluded': False, 'requiredHostNode': '24+', 'pluginCatalogSha256': hashlib.sha256(catalog.read_bytes()).hexdigest(), 'architecture': 'portable JavaScript'}, indent=2), encoding='utf-8')
+(output / 'project-server.json').write_text(json.dumps({'version': version, 'name': archive.name, 'bytes': archive.stat().st_size, 'sha256': digest, 'nodeRuntimeIncluded': False, 'requiredHostNode': '24+', 'architecture': 'portable JavaScript'}, indent=2), encoding='utf-8')
 for name in readme_files:
     shutil.copyfile(root / name, output / name)
 for source in documents:

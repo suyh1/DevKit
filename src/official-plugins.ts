@@ -87,16 +87,16 @@ function applyStyles(ids: string[], revisions: Record<string, string>) {
     document.head.append(link);
   }
 }
-let syncDesktop: ((entries: DesktopEntry[], registry: PluginRegistry) => void) | undefined;
+let syncDesktop: ((entries: DesktopEntry[], registry: PluginRegistry, packages: OfficialPlugin[]) => void) | undefined;
 export function registerDesktopCatalog(sync: NonNullable<typeof syncDesktop>) {
   syncDesktop = sync;
-  sync(snapshot.desktop, snapshot.registry);
+  sync(snapshot.desktop, snapshot.registry, snapshot.plugins);
 }
 
 function publish(next: typeof snapshot) {
   if (JSON.stringify(next) === JSON.stringify(snapshot)) return;
   syncThemes(next.extensions);
-  syncDesktop?.(next.desktop, next.registry);
+  syncDesktop?.(next.desktop, next.registry, next.plugins);
   snapshot = next;
   subscribers.forEach(notify => notify());
 }

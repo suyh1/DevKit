@@ -31,7 +31,7 @@ if (!process.versions.electron) {
     const { assetHeaders } = await import('../shared/web-assets.mjs');
     const portal = await import('../server/browser-http.mjs');
     const { createOfficialPluginStore } = await import('../server/official-plugins.mjs');
-    const catalogFile = path.resolve(__dirname, '../official-plugins.json');
+    const catalogFile = path.resolve(__dirname, '../test/fixtures/v1-signed.json');
     const store = createOfficialPluginStore({ catalogFile, directory: path.join(dist,'plugins') });
     const fixture = store.list().find(p => p.id === 'task-search');
     await store.importFile(path.resolve(__dirname, '../artifacts/test-plugins', fixture.filename));

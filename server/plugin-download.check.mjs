@@ -141,7 +141,7 @@ test('all live official packages form one directly usable offline library', {
 }, async t => {
   const root = await mkdtemp(path.join(tmpdir(),'devkit-live-download-'));
   t.after(() => rm(root, { recursive:true, force:true, maxRetries:3 }));
-  const catalogFile = new URL('../official-plugins.json',import.meta.url);
+  const catalogFile = new URL('../test/fixtures/v1-signed.json',import.meta.url);
   const store = createOfficialPluginStore({catalogFile, directory:path.join(root,'online')});
   const result = await store.downloadAll(root);
   assert.deepEqual(result.errors, []);

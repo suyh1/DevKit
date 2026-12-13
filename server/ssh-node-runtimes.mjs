@@ -3,17 +3,17 @@ import { createGunzip } from 'node:zlib';
 import { officialPlugins } from './official-plugins.mjs';
 import { pluginContract } from './plugin-catalog.mjs';
 
-export function runtimeInfo(target) {
+export function runtimeInfo(target,store = officialPlugins) {
   // An existing deployment can still be reused when its local package is gone.
-  const fallback = pluginContract('features', 'ssh-node-v1', target);
+  const fallback = pluginContract(store?.list(), 'features', 'ssh-node-v1', target);
   if (!fallback) return;
   const { id } = fallback;
-  const item = officialPlugins?.current(id) || officialPlugins?.list().find(p => p.id === id) || fallback;
+  const item = store?.current?.(id) || fallback;
   return { sha256: item.nodeSha256, version: item.nodeVersion };
 }
 
 export async function sshNodeAsset(target) {
-  const id = pluginContract('features', 'ssh-node-v1', target)?.id;
+  const id = pluginContract(officialPlugins?.list(), 'features', 'ssh-node-v1', target)?.id;
   if (!id || !officialPlugins?.has(id)) return null;
   const runtime = runtimeInfo(target);
   const store = officialPlugins;

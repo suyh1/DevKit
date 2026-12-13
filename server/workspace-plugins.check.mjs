@@ -8,12 +8,14 @@ import test from 'node:test';
 import { emptySharingServices, visitorServices } from '../shared/sharing.mjs';
 const { createKnowledgeBase } = await serviceFixture('documents');
 import { configureOfficialPlugins } from './official-plugins.mjs';
-import { workspaceIds } from './plugin-catalog.mjs';
 import { createProjectHost } from './project-host.mjs';
 import { createProjectStore } from './project-store.mjs';
 import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
-import catalog from '../official-plugins.json' with { type: 'json' };
-import { sharedPluginSnapshot, workspacePluginFor } from './workspace-plugins.mjs';
+import catalog from '../test/fixtures/v1-signed.json' with { type: 'json' };
+import { sharedPluginSnapshot, workspacePluginFor as routeProvider } from './workspace-plugins.mjs';
+
+const workspaceIds = catalog.plugins.filter(p=>p.capability==='workspace-ui-v1').map(p=>p.id);
+const workspacePluginFor = (section,action) => routeProvider(section,action,createPluginRegistry(catalog.plugins));
 
 test('workspace routes keep base SSH and local tools separate from optional workspaces', () => {
   const sections = emptySharingServices();
@@ -84,6 +86,7 @@ serviceTest('a running portal serves only signed and authorized resources, prese
   await writeFile(path.join(dist, '.vite/manifest.json'), JSON.stringify({ 'portal.html': { file: 'portal.html' } }));
   const downloads = [];
   const plugins = configureOfficialPlugins(path.join(root, 'plugins'), {
+    catalogFile:path.resolve('test/fixtures/v1-signed.json'),
     fetchPackage: async url => { downloads.push(url); throw new Error('Offline portal'); },
   });
   const knowledge = await createKnowledgeBase(configs), docs = await createKnowledgeBase(configs, 'dev-docs');

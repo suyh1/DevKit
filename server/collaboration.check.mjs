@@ -36,7 +36,7 @@ serviceTest('two LAN sessions exchange protected files in both directions, switc
     await writeFile(path.join(dist, '.vite/manifest.json'), JSON.stringify({ 'portal.html': { file: 'portal.html' } }));
     store = await createProjectStore(folder);
     const plugins = process.env.DEVKIT_TEST_PLUGINS === '1'
-      ? createOfficialPluginStore({directory: path.join(folder, 'plugins'), catalogFile: path.resolve('official-plugins.json')})
+      ? createOfficialPluginStore({directory: path.join(folder, 'plugins'), catalogFile: path.resolve('test/fixtures/v1-signed.json')})
       : undefined;
     manager = await createCollabStore(folder, undefined, plugins);
     let mockStore = await mockFixture(folder, plugins);

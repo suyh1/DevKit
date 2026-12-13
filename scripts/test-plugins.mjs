@@ -7,7 +7,7 @@ import { supportedPlugin, validateCatalog, fetchBytes } from '../server/plugin-c
 import { atomicFile } from '../server/atomic-file.mjs';
 
 const directory = fileURLToPath(new URL('../artifacts/test-plugins/', import.meta.url));
-const catalog = validateCatalog(JSON.parse(await readFile(new URL('../official-plugins.json', import.meta.url))));
+export const catalog = validateCatalog(JSON.parse(await readFile(new URL('../test/fixtures/v1-signed.json', import.meta.url))));
 export async function testPackage(id) {
   const plugin = catalog.find(p => p.id === id);
   if (!plugin) throw new Error('No integration fixture for ' + id);

@@ -3,27 +3,21 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { root } from './desktop-files.mjs';
-import { validateCatalog, supportedPluginFor } from '../server/plugin-catalog.mjs';
 import { releaseTargets } from './release-integrity.mjs';
 
 // Load the same registry as the UI, including definitions spread from other modules.
 // No HTTP listener, dependency scan, tool execution or network service is started.
 export async function readReadmeInputs(directory = root) {
   const manifest = JSON.parse(await readFile(path.join(directory, 'package.json'), 'utf8'));
-  const catalog = JSON.parse(await readFile(path.join(directory, 'official-plugins.json'), 'utf8'));
-  // A README describes every supported download, independent of the build OS.
-  const platforms = releaseTargets(manifest.version).map(target => target.platform + '-' + target.arch);
-  const plugins = validateCatalog(catalog).filter(item => platforms.some(target => supportedPluginFor(item,target)));
-  if (!plugins.length || plugins.some(p => !p.categoryName || !p.nameEn || !p.description || !p.descriptionEn)) throw new Error('官方插件目录不完整');
   const server = await createServer({
     root: directory, configFile: false, logLevel: 'error', appType: 'custom',
     optimizeDeps: { noDiscovery: true, include: [] },
     server: { middlewareMode: true, hmr: false, ws: false, watch: null },
   });
   try {
-    const { tools } = await server.ssrLoadModule('/src/tools.ts');
-    const { categories, workspaceModules = [] } = await server.ssrLoadModule('/src/catalog.ts');
-    return { manifest, plugins, tools, categories, workspaceModules };
+    const { tools, coreTools = tools } = await server.ssrLoadModule('/src/tools.ts');
+    const { categories, workspaceModules = [], coreCategories = categories, coreWorkspaces = workspaceModules } = await server.ssrLoadModule('/src/catalog.ts');
+    return { manifest, tools:coreTools, categories:coreCategories, workspaceModules:coreWorkspaces };
   } finally {
     await server.close();
   }
@@ -31,7 +25,7 @@ export async function readReadmeInputs(directory = root) {
 
 const cell = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('|', '&#124;').replace(/\r?\n/g, '<br>');
 
-export function renderReadme(template, { manifest, plugins, tools, categories, workspaceModules = [] }, english) {
+export function renderReadme(template, { manifest, tools, categories, workspaceModules = [] }, english) {
   if (!manifest.version || !manifest.devDependencies?.electron) throw new Error('README 元数据不完整');
   if (!tools.length || !categories.length) throw new Error('README 工具注册表为空');
   const byId = new Map();
@@ -73,19 +67,12 @@ export function renderReadme(template, { manifest, plugins, tools, categories, w
   for (const [, command] of packageRows) {
     if (!manifest.scripts?.[command]) throw new Error(`README 打包命令不存在：${command}`);
   }
-  const toolPlugins = plugins.filter(plugin => plugin.capability === 'tool-worker-v1');
   const values = {
     VERSION: manifest.version, ELECTRON_VERSION: manifest.devDependencies.electron,
     PROJECT_AUTHOR: manifest.author?.name || '',
     PROJECT_EMAIL: manifest.author?.email || '',
     PROJECT_LICENSE: manifest.license || '',
     TOOL_COUNT: tools.length, CATEGORY_COUNT: categories.length, MODULE_COUNT: workspaceModules.length,
-    TOOL_PLUGIN_COUNT: toolPlugins.length,
-    PLUGIN_TOOL_COUNT: new Set(toolPlugins.flatMap(plugin => plugin.tools)).size,
-    PLUGIN_CATALOG: [english ? '| Category | Plugin | What it does | Platform | Offline download |' : '| 分类 | 插件 | 用途 | 适用平台 | 离线下载 |',
-      '| --- | --- | --- | --- | --- |', ...plugins.map(item =>
-        '| ' + cell(english ? item.categoryEn : item.categoryName) + ' | ' + cell(english ? item.nameEn : item.name.replace(/（[^）]+）$/, '')) +
-        ' | ' + cell(english ? item.descriptionEn : item.description) + ' | ' + cell(item.targetName || '—') + ' | [' + item.filename + '](' + item.url + ') |')].join('\n'),
     TOOL_CATALOG: catalog,
     WORKSPACE_MODULES: [english ? '| What you can do | Find it in the app |' : '| 模块 | 分类 | 功能 |', english ? '| --- | --- |' : '| --- | --- | --- |', ...workspaceModules.map(item => {
       if (!item.id || !item.name || !item.description || !item.category) throw new Error('README 工作台模块定义不完整');

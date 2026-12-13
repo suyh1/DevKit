@@ -79,3 +79,9 @@ For Electron, prepare the binary with `npm rebuild electron` and `node -p "requi
 Installed packages and isolated previews register text workers, workspace panels and overview commands through the same signed declarations. See the [plugin guide](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/development.md) for examples. After copying the sample plugins, `npm run dev:plugins -- demo-upper --run demo-upper hello` returns `HELLO`. For an automated test in a disposable checkout, set `DEVKIT_TEST_CROSS_REPO=1` and run `npm run test:dev-plugins`. Include `DEVKIT_TEST_CROSS_REPO_UI=1` to test actual rendering. Desktop entries do not grant service permissions or native access.
 
 Each run signs its own test catalog with an ephemeral key. Release keys, public catalogs, normal profiles and build output remain separate. Hardware and remote runtimes require additional testing on their targets. Keep plugin source, documentation, tests and releases in DevKit-Plugins.
+
+## 空宿主和离线验证
+
+桌面包和独立服务 ZIP 均不附带插件目录。新配置在首次获取目录前的插件列表为空。离线验证使用同一发布批次的签名清单和安装包。旧版签名样本位于 test/fixtures，仅用于回归校验，不参加入口分配、打包或 README 生成。开发联调的密钥随隔离环境销毁。
+
+使用 node scripts/dev-regression.mjs sharing-settings 检查独立会话中的共享授权、草稿恢复及协作。使用 npm run dev:plugins -- --smoke 加上受影响的目录名检查工作区、示例和布局。输出中的注册、实际运行以及未连接设备分开记录。

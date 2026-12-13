@@ -1,6 +1,5 @@
 import { compareRestoredPlugins } from '../shared/plugin-recovery.mjs';
 import { workspaceLoader } from './workspace-loader.mjs';
-import { workspaceProvider } from '../shared/workspace-plugins.mjs';
 import { stat } from 'node:fs/promises';
 import { createTransferLinks, transferLinksFile } from './transfer-links.mjs';
 import path from "node:path";
@@ -122,8 +121,8 @@ managers.transferLinks = () => transferLinks;
 async function prepare(section, services, operation) {
   if (closing) throw Object.assign(new Error('共享工作台正在停止。'), { status: 503 });
   if (!services[section]?.enabled) return;
-  const provider = workspaceProvider(section);
-  if (provider && !plugins.has(provider))
+  const provider = plugins.snapshot().registry.workspaces[section];
+  if (!provider || (provider!=='core' && !plugins.has(provider)))
     throw Object.assign(new Error('此栏目未开放或主机尚未启用对应插件。'), { status: 404 });
   if (section === 'monitor' && services.jar.enabled) await Promise.allSettled([jar()]);
   if (['monitor', 'logs', 'jar', 'nginx'].includes(section) && !managers.lan())

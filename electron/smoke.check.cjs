@@ -14,6 +14,11 @@ const profile = path.join(installation, 'profile');
 process.env.DEVKIT_DEV_ROOT = installation;
 require('node:fs').mkdirSync(profile, { recursive: true });
 app.setPath('userData', profile);
+if (!process.env.DEVKIT_DEV_CATALOG && (process.env.DEVKIT_TEST_WORKSPACE_PACKAGES || process.env.DEVKIT_TEST_TOOL_PACKAGES || process.env.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY)) {
+  const dir = path.join(profile,'official-plugins');
+  require('node:fs').mkdirSync(dir,{recursive:true});
+  require('node:fs').copyFileSync(path.join(__dirname,'../test/fixtures/v1-signed.json'),path.join(dir,'catalog.json'));
+}
 if (process.env.DEVKIT_TEST_COLLAB_ONLY === '1') {
   require('node:fs').writeFileSync(path.join(profile,'gateway-deployment.json'), JSON.stringify({
     id:'resume-connection', a:'192.0.2.1', phase:'active', mode:'direct', message:'上次的网段接入', pending:[], devices:{},
@@ -23,9 +28,9 @@ if (process.env.DEVKIT_TEST_COLLAB_ONLY === '1') {
 const originalFetch = globalThis.fetch;
 let catalogRequests = 0, exportRequests;
 globalThis.fetch = async (url, options) => {
-  if (String(url) === 'https://github.com/suyh1/DevKit-Plugins/releases/download/plugin-catalog/official-plugins.json') {
+  if (String(url) === 'https://github.com/suyh1/DevKit-Plugins/releases/download/plugin-catalog-v2/official-plugins.json') {
     catalogRequests++;
-    return new Response(await fs.readFile((process.env.DEVKIT_DEV_CATALOG || path.join(staging, 'official-plugins.json'))));
+    return new Response(await fs.readFile((process.env.DEVKIT_DEV_CATALOG || path.join(__dirname, '../test/fixtures/v1-signed.json'))));
   }
   if (process.env.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY && String(url).endsWith('.devkit-plugin')) {
     if (!exportRequests) throw new Error('离线安装不应联网下载插件');
@@ -79,7 +84,7 @@ app.on('browser-window-created', (_event, window) => {
         clearTimeout(timeout); app.exit(0); return;
       }
       if (process.env.DEVKIT_TEST_TOOL_PACKAGES) {
-        const catalog = JSON.parse(await fs.readFile((process.env.DEVKIT_DEV_CATALOG || path.join(staging, 'official-plugins.json')), 'utf8'));
+        const catalog = JSON.parse(await fs.readFile((process.env.DEVKIT_DEV_CATALOG || path.join(__dirname, '../test/fixtures/v1-signed.json')), 'utf8'));
         const ids = JSON.parse(process.env.DEVKIT_TEST_TOOL_PACKAGES);
         const tools = catalog.plugins.filter(plugin => ids.includes(plugin.id));
         const install = async (plugin, throughPage = false) => {
@@ -131,7 +136,7 @@ app.on('browser-window-created', (_event, window) => {
       }
       const usesTodos = ['TODO_PLUGIN', 'DESIGN', 'SHARING_SETTINGS', 'SHARED_FLOWS', 'ARCHIVE', 'WORKSPACE_PAGES', 'NAVIGATION', 'SEARCH', 'WORKBENCH'];
       if (!focusedRun || usesTodos.some(scope => process.env['DEVKIT_TEST_' + scope + '_ONLY'] === '1')) {
-        const catalog = JSON.parse(await fs.readFile((process.env.DEVKIT_DEV_CATALOG || path.join(staging, 'official-plugins.json')), 'utf8'));
+        const catalog = JSON.parse(await fs.readFile((process.env.DEVKIT_DEV_CATALOG || path.join(__dirname, '../test/fixtures/v1-signed.json')), 'utf8'));
         const archive = catalog.plugins.find(item => item.id === 'project-todos').filename;
         const selectFile = dialog.showOpenDialog;
         try {

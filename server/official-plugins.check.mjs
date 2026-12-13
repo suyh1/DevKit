@@ -72,9 +72,11 @@ test('official packages install online and offline, survive retries and protect 
 });
 
 test('remote management reuses the target environment and suggests only a matching optional runtime', async () => {
+  const packages = validateCatalog(JSON.parse(await readFile(new URL('../test/fixtures/v1-signed.json', import.meta.url))));
+  const lookup = key=>runtimeInfo(key,{list:()=>packages});
   for (const key of ['win32-x64', 'linux-x64', 'linux-arm64', 'darwin-arm64']) {
     const target = { key, platform: key.split('-')[0] };
-    const options = { exists: async () => false, version: async () => ['v26.0.0'], loadRuntime: () => assert.fail('already installed') };
+    const options = { lookup, exists: async () => false, version: async () => ['v26.0.0'], loadRuntime: () => assert.fail('already installed') };
     assert.equal((await selectSshRuntime(target, options)).runner, 'node');
     options.version = async () => ['v20.0.0'];
     options.loadRuntime = () => null;
@@ -83,7 +85,7 @@ test('remote management reuses the target environment and suggests only a matchi
     options.loadRuntime = () => ({ sha256: 'test' });
     assert.equal((await selectSshRuntime(target, options)).portable, true);
     options.exists = async () => true;
-    options.version = async () => ['v' + runtimeInfo(key).version];
+    options.version = async () => ['v' + lookup(key).version];
     assert.equal((await selectSshRuntime(target, options)).node, undefined);
   }
 });
@@ -202,7 +204,7 @@ for (const [id, tool] of [['excel', 'excel-inspect'], ['code-format', 'code-form
 async function checkToolPlugin(t, id, tool) {
   const folder = await mkdtemp(path.join(tmpdir(), 'devkit-tool-test-'));
   t.after(() => rm(folder, { recursive: true, force: true }));
-  const catalog = JSON.parse(await readFile(new URL('../official-plugins.json', import.meta.url), 'utf8'));
+  const catalog = JSON.parse(await readFile(new URL('../test/fixtures/v1-signed.json', import.meta.url), 'utf8'));
   const descriptor = catalog.plugins.find(p => p.id === id);
   assert.deepEqual(descriptor.tools, [tool]);
   const archive = new JSZip();

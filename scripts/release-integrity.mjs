@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { extractFile, listPackage } from '@electron/asar';
 import { desktopLocales } from './desktop-locales.mjs';
-import { validateCatalog, supportedPluginFor } from '../server/plugin-catalog.mjs';
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 export const desktopSources = ['main.cjs', 'preload.cjs', 'desktop-message-preload.cjs', 'remote-navigation-preload.cjs', 'policy.cjs', 'desktop-preferences.cjs', 'direct-save.cjs', 'macos-cli-registration.cjs', 'security.json'];
@@ -12,20 +11,9 @@ export async function verifyReleaseSearch(root, dist) {
   const allowed = await browserAssets(dist, 'portal.html');
   const files = await readdir(dist, { recursive: true });
   for (const name of [...allowed, ...files]) {
-    if (/(?:^|\/)(task-search(?:\/|$)|ort-wasm-|action-vectors\.json$)|\.onnx$|(?:^|\/)\.offline-source\.json$|\.devkit-plugin$/.test(name.replaceAll('\\', '/')))
+    if (/(?:^|\/)(task-search(?:\/|$)|ort-wasm-|action-vectors\.json$)|\.onnx$|(?:^|\/)(?:official-plugins|\.offline-source)\.json$|\.devkit-plugin$/.test(name.replaceAll('\\', '/')))
       throw new Error('Optional search or plugin payload found in core: ' + name);
   }
-  const catalog = validateCatalog(JSON.parse(await readFile(path.join(root, 'official-plugins.json'), 'utf8')));
-  const platforms = releaseTargets('1.0.0').map(({ platform, arch }) => platform + '-' + arch);
-  for (const item of catalog) {
-    if (!platforms.some(platform => supportedPluginFor(item, platform)))
-      throw new Error('Unsupported bundled contract: ' + item.id);
-  }
-  for (const target of platforms) {
-    if (!catalog.some(item => item.capability === 'serial-driver-v1' && supportedPluginFor(item, target)))
-      throw new Error('Missing serial driver: ' + target);
-  }
-  if (!catalog.some(item => item.capability === 'task-search-v1')) throw new Error('Missing search plugin entry');
 }
 export async function verifyReleaseReadmes(root, directory) {
   for (const name of ['README.md', 'README.zh-CN.md', 'app-icon.svg', 'docs/assets/download-en.svg', 'docs/assets/download-zh-CN.svg']) {
@@ -59,9 +47,6 @@ export async function buildFingerprint(root, archive) {
     }
   }
   await walk(path.join(root, 'dist'));
-  const catalog = path.join(root, 'official-plugins.json');
-  validateCatalog(JSON.parse(await readFile(catalog, 'utf8')));
-  files.push({ source: catalog, archive: 'official-plugins.json' });
   for (const folder of ['server', 'shared']) {
     try { await walk(path.join(root, folder), '', folder); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
@@ -85,7 +70,7 @@ export async function verifyRuntime(root, archive, version) {
   const packaged = JSON.parse(extractFile(archive, 'package.json').toString('utf8'));
   if (packaged.version !== version) throw new Error(`Stale runtime version: ${archive}`);
   const optionalPayload = listPackage(archive).map(name => name.replaceAll('\\', '/')).find(name =>
-    /^\/ssh-node(?:\/|$)|^\/server\/(?:todo-lists\.mjs$|linux-manual\/)|\/node_modules\/(?:prettier|@faker-js|@serialport|basic-ftp|modern-tar|@novnc|protobufjs)(?:\/|$)|\/mermaid\.min[-.]|(?:^|\/)\.offline-source\.json$|\.devkit-plugin$/.test(name));
+    /^\/ssh-node(?:\/|$)|^\/server\/(?:todo-lists\.mjs$|linux-manual\/)|\/node_modules\/(?:prettier|@faker-js|@serialport|basic-ftp|modern-tar|@novnc|protobufjs)(?:\/|$)|\/mermaid\.min[-.]|(?:^|\/)(?:official-plugins|\.offline-source)\.json$|\.devkit-plugin$/.test(name));
   if (optionalPayload) throw new Error('Optional plugin payload found in desktop package: ' + optionalPayload);
   return buildFingerprint(root, archive);
 }

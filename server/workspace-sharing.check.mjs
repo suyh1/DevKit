@@ -34,12 +34,16 @@ async function standaloneFixture(directory) {
   const source = path.dirname(fileURLToPath(import.meta.url));
   for (const folder of ['server', 'shared']) await cp(path.join(source, '..', folder), path.join(directory, folder), { recursive: true, filter: file => !/\.(check|test)\.mjs$/.test(file) });
   const catalogFile = path.join(directory, 'official-plugins.json'), pluginDir = path.join(directory, 'plugins');
-  await cp(path.join(source, '..', 'official-plugins.json'), catalogFile);
+  await cp(path.join(source, '..', 'test/fixtures/v1-signed.json'), catalogFile);
   await writeFile(path.join(directory, 'package.json'), '{"type":"module"}');
   await mkdir(path.join(directory, 'dist/.vite'), { recursive: true });
   await writeFile(path.join(directory, 'dist/portal.html'), 'shared portal');
   await writeFile(path.join(directory, 'dist/.vite/manifest.json'), JSON.stringify({ 'portal.html': { file: 'portal.html' } }));
   const fixtures = localServices ? await stageServiceTests(directory, catalogFile, ['cron-jobs', 'relay', 'whiteboard', 'mock-data']) : {};
+  if (localServices) {
+    await mkdir(pluginDir,{recursive:true});
+    await cp(path.join(directory,'fixtures','official-plugins.json'),path.join(pluginDir,'catalog.json'));
+  }
   return { catalogFile, pluginDir, ...fixtures };
 }
 

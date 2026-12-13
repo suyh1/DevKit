@@ -13,7 +13,7 @@
 
 当前版本供非商业使用，例如个人学习和非商业项目。商业用途需向作者另行取得授权。此前按 MIT 发布的代码继续适用原授权。桌面解压版包含独立的 `LICENSE-DevKit`，Electron 及附带第三方组件保留各自的许可声明。
 
-DevKit 是中文界面的本地开发工作台。内置功能与官方插件合计提供 **{{CATEGORY_COUNT}} 类、{{TOOL_COUNT}} 个离线工具**，还可在局域网共享项目中心、Nginx 配置与实例管理、接口设计、文档与调试工作台。桌面端基于 Electron + React + TypeScript，Windows、Linux amd64、Linux ARM64 与 macOS Apple Silicon (ARM64) 共用内置 Chromium，无需目标电脑另装 Node.js、Python、Java、WebView2 或 WebKitGTK。运行 Nginx 实例需单独安装对应系统和架构的 nginx。
+DevKit 是中文界面的本地开发工作台。基础安装提供 **{{CATEGORY_COUNT}} 类、{{TOOL_COUNT}} 个离线工具**，还可在局域网共享项目中心、Nginx 配置与实例管理、接口设计、文档与调试工作台。桌面端基于 Electron + React + TypeScript，Windows、Linux amd64、Linux ARM64 与 macOS Apple Silicon (ARM64) 共用内置 Chromium，无需目标电脑另装 Node.js、Python、Java、WebView2 或 WebKitGTK。运行 Nginx 实例需单独安装对应系统和架构的 nginx。
 
 当前版本：**v{{VERSION}}**。工具输入和结果默认只保存在内存中；偏好、收藏、主动保存的 API 项目、HTTP 请求集合、服务管理和项目中心配置按各自规则保存。局域网共享和远程主机连接、手动入口检测、启用的定时监控及显式发送的 HTTP 调试请求会使用网络，无遥测和远程字体。运行 JAR、npm 项目或解释器脚本时，请在目标主机安装对应的运行时。
 
@@ -98,7 +98,7 @@ JSON 格式化的缩进与换行位于「编辑器设置」。CSS 动效曲线�
 - **HTTP 代理抓包**：在「代理管理」弹窗内新增、编辑或删除代理。每个代理可独立监听端口，端口填 0 时自动分配。主页下拉选择要启停或查看的代理，各自保留故障规则和最近 200 条抓包。实时流量支持组合筛选，如 `POST /orders 500`，也可按抓包 ID、请求 ID、Trace ID 或状态码范围筛选。点击星标把请求加入该代理的共享「标记列表」，同事选择同一个代理即可查看。每个代理可标记 200 条，清空实时流量会保留标记，DevKit 主机端进程重启会清空抓包与标记。选中流量后默认显示响应正文，可切换请求、展开头字段或切换 JSON 原文。请求与响应详情随页面滚动。JSON 默认按可折叠的字段树展示，支持搜索，较大的结构按层级缩进。预览按内容编码与字符集解码，二进制和截断正文显示提示。
 - **共享栏目的窄屏导航**：数据库连接、环境配置集、容器项目、Hosts 方案、发布单、运维手册、HTTP 代理抓包、故障快照、协议调试端点与多机环境基线方案在窄屏上从目录进入详情。使用详情上沿的返回按钮可回到刚才的条目。环境配置按字段显隐、支持历史版本查看与恢复，导出前可单独选择是否包含明文密钥。系统 Hosts 写入前会显示当前内容与目标内容的差异，确认后备份再写入。
 
-- **按功能设计的工作区**：格式化使用单文档「编辑原文 / 查看结果」切换；编解码使用上下流程；代码与配置转换保留可调整分栏；差异对比使用并排双输入和下方差异。全部 {{TOOL_COUNT}} 个工具的逐项设计见 [工具交互设计说明](docs/tool-workflows.md)。
+- **按功能设计的工作区**：格式化使用单文档「编辑原文 / 查看结果」切换；编解码使用上下流程；代码与配置转换保留可调整分栏；差异对比使用并排双输入和下方差异。{{TOOL_COUNT}} 个内置工具的逐项设计见 [工具交互设计说明](docs/tool-workflows.md)。
 - **查询、计算与解析**：状态码搜索与快捷码、时间字段卡片、子网位图、chmod 权限矩阵、Cron 五字段拆解与 UTC 时间线、JWT 分区、URL 参数表、文本统计指标。HTTP 请求代码提供方法 / URL 表单与配置 JSON 切换；Headers / body 在 JSON 中编辑。
 - **编辑体验**：CodeMirror 6 提供语法高亮、行号、折叠、查找、撤销重做；对照工作区支持分栏拖动与上下布局，另有区域最大化、字体、缩进与换行设置。编辑器使用本机等宽字体和中文回退，新用户默认 14 px，可在偏好设置中调整。导入的长文件名在悬停或键盘聚焦时可读全。清空、导入和关闭文本任务支持撤销。
 - **过渡与反馈**：浏览工具库时，卡片交错入场，光影跟随指针，点击卡片可连续展开到任务页。顶部搜索胶囊展开为搜索面板，操作按钮按压后回弹。监控耗时曲线支持拖动读数，窄屏共享导航支持拖动到半屏或展开。系统启用“减少动态效果”或选择性能模式时，交互直接到位。详见[界面动效说明](docs/ui-motion.md)。
@@ -284,7 +284,7 @@ DEVKIT_PROJECT_PASSWORD='替换为独立访问口令' DEVKIT_SHARE_PROJECTS=true
 
 **下载全部插件** 位于在线安装页。选择保存位置后，DevKit 在其中创建 `DevKit-Plugins`，按用途分类保存所有平台的最新官方插件包和签名清单，不受当前筛选限制。失败后可在原位置重试，校验通过的文件会直接复用。完成后可以点击“使用此离线库”，也可以把整个文件夹复制到离线电脑。下载不会自动安装插件。
 
-**离线安装** 和在线库都按用途分组，可按名称、分类和安装状态筛选。也可以从[官方插件发布页](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog)下载所需的 `.devkit-plugin` 文件。建议将分类目录页的 [official-plugins.json](https://github.com/suyh1/DevKit-Plugins/releases/download/plugin-catalog/official-plugins.json) 一并放入文件夹，方便离线识别新版插件。打开 **官方插件 → 离线安装 → 选择文件夹**，逐个安装或勾选后点击“安装所选”。添加文件后可“重新扫描”。DevKit 递归扫描所有层级，按官方元数据归类，混放或重命名文件夹不影响识别。同一插件只展示校验通过的最高兼容版本，其他平台的串口驱动会单独计数。设置文件夹不会自动安装，离线操作不会联网下载。忘记文件夹会保留原文件和已安装的插件。只需导入一个包时仍可使用 **离线导入**。
+**离线安装** 和在线库都按用途分组，可按名称、分类和安装状态筛选。也可以从[官方插件发布页](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog-v2)下载所需的 `.devkit-plugin` 文件。建议将分类目录页的 [official-plugins.json](https://github.com/suyh1/DevKit-Plugins/releases/download/plugin-catalog/official-plugins.json) 一并放入文件夹，方便离线识别新版插件。打开 **官方插件 → 离线安装 → 选择文件夹**，逐个安装或勾选后点击“安装所选”。添加文件后可“重新扫描”。DevKit 递归扫描所有层级，按官方元数据归类，混放或重命名文件夹不影响识别。同一插件只展示校验通过的最高兼容版本，其他平台的串口驱动会单独计数。设置文件夹不会自动安装，离线操作不会联网下载。忘记文件夹会保留原文件和已安装的插件。只需导入一个包时仍可使用 **离线导入**。
 
 **局域网安装** 让多台电脑共用一份[离线插件库](docs/workspace-sharing.md#通过局域网共享插件库)。在存放插件的电脑上打开 **官方插件 → 离线安装 → 共享此库**，选择本机的局域网 IPv4 地址和端口，点击“开始共享”并复制地址。其他电脑打开 **官方插件 → 局域网安装**，输入例如 `http://192.168.1.10:48731`，连接后可按分类单选或批量安装。只下载选中的包，断开后仍能使用。HTTP 共享默认关闭，无密码且不加密，请仅在可信内网开启。共享范围限于签名清单和通过校验的官方插件包。点击“停止共享”或退出桌面端即可关闭。
 
@@ -294,9 +294,7 @@ DEVKIT_PROJECT_PASSWORD='替换为独立访问口令' DEVKIT_SHARE_PROJECTS=true
 
 下表来自本版本的签名目录。拆分计划见[官方插件路线图](docs/plugin-roadmap.md)。
 
-{{TOOL_PLUGIN_COUNT}} 个桌面插件为 {{PLUGIN_TOOL_COUNT}} 个工具提供处理能力。基础文本处理和 JSON 格式化可直接使用。如需格式化 TypeScript，先在「官方插件」安装并启用「前端代码格式化」，再打开「代码与查询 → 前端代码格式化」，或把 `.ts` 文件拖到总览。各插件的适用场景、输入、结果和命令见[官方插件功能指南](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/plugins.zh-CN.md)。
-
-{{PLUGIN_CATALOG}}
+在「官方插件」刷新签名目录。离线安装时，将所选安装包与对应的签名清单放在一起。功能入口、命令、适用平台和下载链接见[插件目录](https://github.com/suyh1/DevKit-Plugins/blob/main/README.zh-CN.md)。
 
 工作区插件包包含界面和后台服务。升级主程序后请同步更新工作区、远程桌面、地理与坐标和离线智能搜索插件。旧版插件包缺少独立运行需要的模块。停用插件会关闭相应服务，保留工作数据。
 
@@ -312,15 +310,15 @@ Windows 安装程序会注册命令，Linux 在安装 deb 时注册。macOS 请�
 | 在线安装并启用 | `devkit plugin install mermaid` |
 | 设置、查看或忘记离线文件夹 | `devkit plugin folder "./plugins"`、`devkit plugin folder`、`devkit plugin folder --clear` |
 | 扫描离线库 | `devkit plugin offline`，脚本可用 `--json` |
-| 仅从离线库安装或更新 | `devkit plugin install excel --offline` |
+| 仅从离线库安装或更新 | `devkit plugin install <id> --offline` |
 | 在前台共享已设置的离线库 | `devkit plugin share 192.168.1.10 48731`，用本机局域网 IP，按 Ctrl+C 停止 |
 | 查看局域网库 | `devkit plugin lan 192.168.1.10:48731`，脚本可用 `--json` |
-| 从局域网库安装或更新 | `devkit plugin install excel --lan 192.168.1.10:48731` |
+| 从局域网库安装或更新 | `devkit plugin install <id> --lan 192.168.1.10:48731` |
 | 导入离线包并启用 | `devkit plugin import "./mermaid-1.2.0.devkit-plugin"`，请替换为实际下载的文件名 |
 | 停用或重新启用 | `devkit plugin disable mermaid`、`devkit plugin enable mermaid` |
 | 移除插件并保留工作数据 | `devkit plugin uninstall mermaid` |
 
-每个插件独立计版。在[官方插件分类目录](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog)查找最新版。请使用带有功能声明的新版插件包，旧版插件包已下架。新增或更新的插件按批次发布，同一插件的各平台包放在一起。离线下载请以“安装命令与离线包”或 `devkit plugin list --json` 中的文件名为准。仅平台专用包带目标平台，例如 `ssh-node-linux-arm64-1.2.0.devkit-plugin` 适用于 Linux ARM64 目标机。单包导入新版时，请把分类目录页的 `official-plugins.json` 与插件包放在同一目录。
+每个插件独立计版。在[官方插件分类目录](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog-v2)查找最新版。请使用带有功能声明的新版插件包，旧版插件包已下架。新增或更新的插件按批次发布，同一插件的各平台包放在一起。离线下载请以“安装命令与离线包”或 `devkit plugin list --json` 中的文件名为准。仅平台专用包带目标平台，例如 `ssh-node-linux-arm64-1.2.0.devkit-plugin` 适用于 Linux ARM64 目标机。单包导入新版时，请把分类目录页的 `official-plugins.json` 与插件包放在同一目录。
 
 在 **官方插件** 选择“检查更新”，确认版本后点击对应的“更新插件”。DevKit 校验清单签名和插件 SHA-256，只加载兼容版本。检查更新不会替换已安装的插件。更新保留启停状态，下载或校验失败时仍可使用原版。
 

@@ -31,7 +31,7 @@ async function pluginMigration(t) {
     await rm(root, { recursive: true, force: true, maxRetries: 3 });
   });
   const store = directory => createOfficialPluginStore({
-    directory, catalogFile: fileURLToPath(new URL('../official-plugins.json', import.meta.url)),
+    directory, catalogFile: fileURLToPath(new URL('../test/fixtures/v1-signed.json', import.meta.url)),
     fetchPackage: () => assert.fail('restoring configs must not download plugins'),
   });
   const desktop = store(path.join(root, 'desktop', 'official-plugins')), service = store(target + '.plugins');

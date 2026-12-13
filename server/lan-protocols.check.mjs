@@ -14,12 +14,10 @@ import { createLanWorkspaces } from './lan-workspaces.mjs';
 
 async function setup(t) {
   const dir = await mkdtemp(path.join(tmpdir(), 'devkit-session-'));
-  const plugins = process.env.DEVKIT_TEST_PLUGINS === '1'
-    ? createOfficialPluginStore({ directory:path.join(dir, 'drivers'), catalogFile:path.resolve('official-plugins.json') })
-    : undefined;
+  const plugins = createOfficialPluginStore({ directory:path.join(dir, 'drivers'), catalogFile:path.resolve('test/fixtures/v1-signed.json') });
   const lan = await createLanWorkspaces(dir, undefined, plugins);
   t.after(async () => { lan.close(); await rm(dir, { recursive: true, force: true }); });
-  return { dir, lan, plugins };
+  return { dir, lan, plugins:process.env.DEVKIT_TEST_PLUGINS==='1' ? plugins : undefined };
 }
 async function install(plugins, id) {
   const { testPackage } = await import('../scripts/test-plugins.mjs');

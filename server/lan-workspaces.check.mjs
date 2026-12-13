@@ -476,7 +476,7 @@ serviceTest('shared host editing and SSH/SFTP use write-only credentials and pri
   if (process.env.DEVKIT_TEST_PLUGINS === '1') {
     const { testPackage } = await import('../scripts/test-plugins.mjs');
     const { createOfficialPluginStore } = await import('./official-plugins.mjs');
-    const plugins = createOfficialPluginStore({ directory: path.join(directory, 'plugins'), catalogFile: path.resolve('official-plugins.json') });
+    const plugins = createOfficialPluginStore({ directory: path.join(directory, 'plugins'), catalogFile: path.resolve('test/fixtures/v1-signed.json') });
     await plugins.importFile(await testPackage('project-archive'));
     const { createProjectArchive } = await serviceFixture('project-archive');
     const archive = await createProjectArchive(directory, lan, plugins);
@@ -676,7 +676,7 @@ test('SSH verifies host identity, runs a PTY, and deploys portable Node through 
   assert.equal(authentication, 0);
   await lan.hostRequest('test', { id, fingerprint });
   assert.ok(authentication > 0);
-  const plugins = configureOfficialPlugins(path.join(folder, 'optional-plugins'));
+  const plugins = configureOfficialPlugins(path.join(folder, 'optional-plugins'),{catalogFile:path.resolve('test/fixtures/v1-signed.json')});
   const missing = await lan.hostRequest('diagnose', { id });
   assert.match(missing.checks.find(check => check.name === '远程运行时').detail, /同一 SSH 账号.*node --version.*官方插件/);
   const plugin = plugins.list().find(item => item.id === 'ssh-node-' + process.platform + '-' + process.arch);

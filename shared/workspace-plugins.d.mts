@@ -3,9 +3,7 @@ export type SharedDeclaration = {owner?:string;id:string;name:string;description
 export type PluginRegistry = Record<'workspaces' | 'tools' | 'protocols' | 'features', Record<string, string>> &
   { sharing?: Record<string,SharedDeclaration> };
 type Package = { id: string; kind?: string; capability?: string; tools?: string[]; contributes?: Partial<Record<'workspaces' | 'tools' | 'protocols' | 'features', string[]>> };
-export function workspaceProvider(section: string): string | undefined;
-export function toolProviderName(id: string): string | undefined;
+export const builtInWorkspaces: ReadonlySet<string>;
 export const builtInToolIds: ReadonlySet<string>;
 export function desktopOwner(group: 'tools' | 'workspaces', slot: string): string | undefined;
-export const pluginToolIds: ReadonlySet<string>;
 export function createPluginRegistry(active: readonly Package[]): PluginRegistry;

@@ -1,3 +1,4 @@
+import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
 import * as records from './collab-record.mjs';
 import { sshExec } from './ssh-exec.mjs';
 import { withDeadline } from './lan-probe.mjs';
@@ -5,8 +6,6 @@ import { routingProfiles } from '../shared/routing-profiles.mjs';
 import { pathToFileURL } from 'node:url';
 import { atomicFile, atomicJsonUpdates } from './atomic-file.mjs';
 import { configGroup } from './config-layout.mjs';
-import { workspaceProvider } from '../shared/workspace-plugins.mjs';
-import { pluginContract } from './plugin-catalog.mjs';
 import { displayLocalTimestamp, localFileTimestamp } from '../shared/file-timestamp.mjs';
 import { workspaceLoader } from './workspace-loader.mjs';
 import { acquireWorkspaceLease } from './workspace-lease.mjs';
@@ -26,7 +25,7 @@ import { readSshBaseline } from './ssh-workspace-deploy.mjs';
 export function serviceBindings(officialPlugins) {
   return Object.freeze({
     ...records, webTransferLimit, sshExec, withDeadline, routingProfiles, socksBinding: () => import('socks'),
-    officialPlugins, workspaceProvider, pluginContract, acquireWorkspaceLease, workspaceLoader,
+    officialPlugins, acquireWorkspaceLease, workspaceLoader,
     atomicFile, atomicJsonUpdates, configGroup, displayLocalTimestamp, localFileTimestamp,
     buildShellCommand, decodeShellOutput, jobRunner, createAuditLog, redactLogResult,
     openSharedFile, isInside, sshCall, useSftp, openProtocol, serialDevices, collectBaseline, readSshBaseline,
@@ -59,7 +58,7 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
       if (pkg?.service && pkg.contributes.protocols?.length) return pkg;
       return;
     }
-    const id = workspaceProvider(section) ?? plugins.snapshot().registry.workspaces[section];
+    const id = plugins.snapshot().registry.workspaces[section];
     if (!id || id === 'core') return;
     const pkg = plugins.current(id);
     if (pkg?.service && pkg.contributes.workspaces.includes(section)) return pkg;
@@ -100,8 +99,11 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
   };
   function refresh() {
     if (stopped) return;
-    const { revisions, registry } = plugins.snapshot();
-    declarations = registry.sharing ?? {};
+    const { revisions, registry, plugins:available = [] } = plugins.snapshot();
+    // Bind preconfigured environment grants to a verified publisher even
+    // before installation. Only the live registry can dispatch a request.
+    const inactive = available.filter(item=>item.format===2 && item.status!=='enabled' && item.service);
+    declarations = { ...createPluginRegistry(inactive).sharing, ...registry.sharing };
     for (const [section, { key }] of active) {
       const id = section.startsWith('@') ? section.slice(1) : registry.workspaces[section];
       if (key !== id + '/' + revisions[id]) retire(section);

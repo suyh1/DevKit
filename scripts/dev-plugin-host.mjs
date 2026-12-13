@@ -5,7 +5,6 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { copyServerRuntime, root } from './desktop-files.mjs';
 import { desktopSources } from './release-integrity.mjs';
-import baseline from '../official-plugins.json' with { type: 'json' };
 
 export async function loadDevHost({ catalogFile, publicKey, packagesDir }) {
   const staging = path.join(path.dirname(packagesDir), 'host');
@@ -16,9 +15,6 @@ export async function loadDevHost({ catalogFile, publicKey, packagesDir }) {
     });
   }
   await copyServerRuntime(staging);
-  // The shipped contract baseline and all registration code remain unchanged.
-  // Only the store's catalog source and verification key are session-specific.
-  await cp(path.join(root, 'official-plugins.json'), path.join(staging, 'official-plugins.json'));
   const catalogModule = path.join(staging, 'server/plugin-catalog.mjs');
   const store = path.join(staging, 'server/official-plugins.mjs');
   await rename(store, path.join(staging, 'server/isolated-store.mjs'));
@@ -35,12 +31,10 @@ export function configureOfficialPlugins(directory, options) {
 }
 
 export function previewEntries(plugins) {
-  const known = group => new Set(baseline.plugins.flatMap(p => p.contributes[group] ?? []));
-  const tools = known('tools'), panels = known('workspaces');
   return plugins.map(p => ({
     id: p.id, sha256: p.sha256, name: p.name, description: p.description,
-    newTools: (p.contributes.tools ?? []).filter(id => !tools.has(id)),
-    newWorkspaces: (p.contributes.workspaces ?? []).filter(id => !panels.has(id)),
+    newTools: (p.contributes.tools ?? []).filter(id=>!p.desktop?.some(e=>e.id===id && e.section)),
+    newWorkspaces: (p.contributes.workspaces ?? []).filter(id=>!p.desktop?.some(e=>e.id===id && e.guide)),
   }));
 }
 

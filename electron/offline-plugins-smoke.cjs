@@ -123,7 +123,7 @@ module.exports = async function offlinePluginsSmoke(win, output, allowDownloads)
     }
   }
 
-  const signed = JSON.parse(await fs.readFile(path.join(process.env.DEVKIT_TEST_APP, 'official-plugins.json'))).plugins;
+  const signed = JSON.parse(await fs.readFile(process.env.DEVKIT_DEV_CATALOG || path.join(__dirname, '../test/fixtures/v1-signed.json'))).plugins;
   const catalog = await web('window.devkitPlugins.request("list")');
   const packages = ['excel', 'geography', 'code-format'].map(id => catalog.find(plugin => plugin.id === id));
   const fixture = p => path.join(__dirname, '..', 'artifacts', 'test-plugins', p.filename);

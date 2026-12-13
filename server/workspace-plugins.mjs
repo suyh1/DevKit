@@ -1,13 +1,12 @@
-import { pluginContract, workspaceIds } from './plugin-catalog.mjs';
-import { createPluginRegistry, workspaceProvider } from '../shared/workspace-plugins.mjs';
+import { officialPlugins } from './official-plugins.mjs';
+import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
 
-// Two independently authorized libraries use the same editor. The host keeps
-// their stores, credentials, scheduler and audit trail outside the plugin tree.
-export function workspacePluginFor(section, action) {
-  if (section === 'lan-hosts' && /^(?:open-rdp|vnc-open|rdp-open)$/.test(action)) return pluginContract('protocols', action === 'vnc-open' ? 'vnc' : 'rdp').id;
-  const provider = workspaceProvider(section);
-  // Dedicated adapters manage their own leases.
-  return workspaceIds.has(provider) ? provider : undefined;
+export function workspacePluginFor(section, action, registry = officialPlugins?.snapshot().registry) {
+  if (!registry) return;
+  const provider = section==='lan-hosts' && /^(?:open-rdp|vnc-open|rdp-open)$/.test(action)
+    ? registry.protocols[action==='vnc-open' ? 'vnc' : 'rdp']
+    : registry.workspaces[section];
+  return provider && provider!=='core' ? provider : undefined;
 }
 
 // Filter the live registrations before exposing any assets to the guest.

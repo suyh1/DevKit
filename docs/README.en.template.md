@@ -25,7 +25,7 @@ In Overview, type a short question and pause to see suggested actions. For examp
 
 ## Offline tools
 
-The full catalog covers **{{TOOL_COUNT}} offline tools in {{CATEGORY_COUNT}} categories**, including optional plugins. Overview, the tool library and global search show only the tools and actions currently available on this device. Favorites, recent items, pins and settings from older versions cannot bring back unavailable entries.
+The base installation includes **{{TOOL_COUNT}} offline tools in {{CATEGORY_COUNT}} categories**. Overview, the tool library and global search show only the tools and actions currently available on this device. Favorites, recent items, pins and settings from older versions cannot bring back unavailable entries.
 
 {{TOOL_CATALOG}}
 
@@ -36,7 +36,7 @@ Open **项目中心** (Project Center) to create a project and a profile for eac
 To collaborate, open **局域网共享** (LAN Sharing) in the desktop toolbar. Select the workspaces to publish, choose the listening address, set visitor permissions and share the invitation link. Visitors see only workspaces available on the host and granted to their account. Enable editing or execution for the people who need those actions.
 
 <details>
-<summary>Browse all {{MODULE_COUNT}} workspaces</summary>
+<summary>Browse {{MODULE_COUNT}} built-in workspaces</summary>
 
 {{WORKSPACE_MODULES}}
 
@@ -82,7 +82,7 @@ Open **官方插件** (Official plugins) in the desktop sidebar or run `devkit p
 
 **Download all plugins** in the online view saves the latest official packages for every platform in `DevKit-Plugins` under the selected destination. It includes the signed catalog and groups files by category, regardless of active filters. Retry in the same location to reuse verified files. Choose **Use this offline library** or copy the whole folder to another computer. Downloading does not install plugins.
 
-**Offline installation** groups plugins by category and supports the same search and status filters as the online view. You can also download individual `.devkit-plugin` files from the [official release](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog). Include the matching [official-plugins.json](https://github.com/suyh1/DevKit-Plugins/releases/download/plugin-catalog/official-plugins.json) to recognize newer versions offline. Choose **Official plugins → Offline installation → Select folder**. Install individually or select several and choose **Install selected**. Rescan after adding files. DevKit scans subfolders at any depth, groups verified files by their official metadata and shows the highest compatible version per plugin. Mixed files and renamed folders are supported. Serial drivers for other platforms are counted separately. Selecting a folder never installs anything automatically. Offline installation never downloads packages. Forgetting the folder leaves downloads and installed plugins intact. **Offline import** still accepts a single file.
+**Offline installation** groups plugins by category and supports the same search and status filters as the online view. You can also download individual `.devkit-plugin` files from the [official release](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog-v2). Include the matching [official-plugins.json](https://github.com/suyh1/DevKit-Plugins/releases/download/plugin-catalog/official-plugins.json) to recognize newer versions offline. Choose **Official plugins → Offline installation → Select folder**. Install individually or select several and choose **Install selected**. Rescan after adding files. DevKit scans subfolders at any depth, groups verified files by their official metadata and shows the highest compatible version per plugin. Mixed files and renamed folders are supported. Serial drivers for other platforms are counted separately. Selecting a folder never installs anything automatically. Offline installation never downloads packages. Forgetting the folder leaves downloads and installed plugins intact. **Offline import** still accepts a single file.
 
 **LAN installation** lets several computers use one offline library. On the computer with the packages, open **Official plugins → Offline installation → Share this library**, select its private IPv4 address and port, start sharing and copy the address. On another computer, open **Official plugins → LAN installation**, enter an address such as `http://192.168.1.10:48731` and connect. Browse by category and install one or more plugins. Only selected packages are downloaded and installed plugins work after disconnecting. Sharing is off by default. Use it only on a trusted network. The read-only HTTP endpoint offers signed catalogs and verified official packages without a password or encryption. Select **Stop sharing** or quit the desktop app to close it.
 
@@ -94,9 +94,7 @@ Open **官方插件** (Official plugins) in the desktop sidebar or run `devkit p
 
 The table comes from this version’s signed catalog. See the [plugin roadmap (Chinese)](docs/plugin-roadmap.md).
 
-{{TOOL_PLUGIN_COUNT}} desktop plugins power {{PLUGIN_TOOL_COUNT}} tools. Basic text tools and JSON formatting work without plugins. To format TypeScript, install and enable **Front-end code formatter** in Official plugins, then open **代码与查询 → 前端代码格式化** (Code and queries → Front-end code formatter) or drop a `.ts` file into Overview. See the [official plugin guide](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/plugins.md) for use cases, inputs, outputs and commands.
-
-{{PLUGIN_CATALOG}}
+Open **Official plugins** to refresh the signed catalog. For an offline install, copy the selected package together with its signed catalog. See the [plugin directory](https://github.com/suyh1/DevKit-Plugins) for features, commands, supported platforms and downloads.
 
 Workspace packages include their own interface and background services. Update workspace, remote desktop, geography and search plugins alongside this migration. Earlier packages lack the new modules. Disabling a plugin stops its services and keeps saved data.
 
@@ -112,15 +110,15 @@ Windows and Debian installers register the command during installation. On macOS
 | Install online and enable | `devkit plugin install mermaid` |
 | Set, show or forget the offline folder | `devkit plugin folder "./plugins"`, `devkit plugin folder`, `devkit plugin folder --clear` |
 | Scan the offline library | `devkit plugin offline` or add `--json` for scripts |
-| Install or update only from that folder | `devkit plugin install excel --offline` |
+| Install or update only from that folder | `devkit plugin install <id> --offline` |
 | Share the configured folder in the foreground | `devkit plugin share 192.168.1.10 48731` with this host's LAN IP. Press Ctrl+C to stop. |
 | Browse a LAN library | `devkit plugin lan 192.168.1.10:48731` or add `--json` for scripts |
-| Install or update from a LAN library | `devkit plugin install excel --lan 192.168.1.10:48731` |
+| Install or update from a LAN library | `devkit plugin install <id> --lan 192.168.1.10:48731` |
 | Import and enable an offline package | `devkit plugin import "./mermaid-1.2.0.devkit-plugin"` with the actual downloaded filename |
 | Disable or enable an installed plugin | `devkit plugin disable mermaid`, `devkit plugin enable mermaid` |
 | Remove a plugin and keep its work data | `devkit plugin uninstall mermaid` |
 
-Each plugin has its own version. Find current versions in the [official download index](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog). Each release groups changed plugins and their platform packages. Use packages that declare their contributions. Older packages have been withdrawn. For offline installation, match the filename shown in the plugin manager or by `devkit plugin list --json`. Only platform-specific packages include a target, such as `ssh-node-linux-arm64-1.2.0.devkit-plugin` for Linux ARM64 hosts. For single-package upgrades place the signed `official-plugins.json` from the download index beside the package.
+Each plugin has its own version. Find current versions in the [official download index](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog-v2). Each release groups changed plugins and their platform packages. Use packages that declare their contributions. Older packages have been withdrawn. For offline installation, match the filename shown in the plugin manager or by `devkit plugin list --json`. Only platform-specific packages include a target, such as `ssh-node-linux-arm64-1.2.0.devkit-plugin` for Linux ARM64 hosts. For single-package upgrades place the signed `official-plugins.json` from the download index beside the package.
 
 Use **检查更新** in the plugin manager, then choose **更新插件** on the relevant row. DevKit verifies catalog signatures, package hashes and compatibility. Checking leaves installed plugins unchanged. Updates preserve enabled or disabled status. Failed downloads or verification leave the current version available.
 
