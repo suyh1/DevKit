@@ -41,4 +41,3 @@
 .theme-sample-error { color: var(--sample-error); }
 .theme-missing { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; overflow-wrap: anywhere; }
 .theme-picker .theme-picker-summary, .setting-theme-label { overflow-wrap: anywhere; }
-.theme-picker .theme-actions { position: sticky; bottom: 0; }

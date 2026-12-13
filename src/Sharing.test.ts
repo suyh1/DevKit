@@ -24,6 +24,35 @@ function withHandbooks(manual:boolean):PluginRegistry {
 const extended=withHandbooks(false);
 
 describe('sharing grants follow registered workspaces and protocols', () => {
+  it('does not grant same-named destructive or unclassified plugin rights through edit and collaboration presets', () => {
+    const registry = withHandbooks(false);
+    const { topic, reference } = registry.sharing!;
+    topic.collaborationPreset = reference.collaborationPreset = true;
+    const modes = ['edit','collab'] as const;
+    for (const entry of [topic, reference]) entry.permissions[0].presets = [...modes];
+    topic.permissions = topic.permissions.map(p => ({ ...p,risk:'destructive' }));
+    for (const mode of modes) {
+      const result = registeredSharingServices(registry).preset(mode);
+      expect(result.topic).toMatchObject({enabled:true,edit:false});
+      expect(result.reference).toMatchObject({enabled:true,edit:true});
+      expect(result.projects).toMatchObject({enabled:true,edit:true});
+    }
+    expect(registeredSharingServices(registry).preset('full').topic).toMatchObject({enabled:true, edit:true});
+    Reflect.deleteProperty(topic.permissions[0],'risk');
+    for (const mode of ['edit','collab','full'] as const)
+      expect(registeredSharingServices(registry).preset(mode).topic).toMatchObject({enabled:true, edit:false});
+  });
+  it('uses the signed preset regardless of the field name and keeps newly discovered services off', () => {
+    const registry = withHandbooks(false);
+    const { topic } = registry.sharing!;
+    const mode = 'edit';
+    const rename = {key:'retitle', label:'改名', detail:'仅名称', risk:'write', presets:[mode]};
+    topic.permissions.push(rename);
+    const {preset} = registeredSharingServices(registry);
+    expect(preset(mode).topic).toMatchObject({enabled:true,retitle:true,edit:false});
+    expect(preset(mode,{projects:{enabled:true}} as Parameters<typeof preset>[1]).topic)
+      .toMatchObject({enabled:false,retitle:false,edit:false});
+  });
   it('offers only registered sections, permissions and descriptions', () => {
     const { serviceCatalog: base } = registeredSharingServices(core);
     expect(base.map(s => s.id)).toEqual(['projects', 'lan-hosts']);

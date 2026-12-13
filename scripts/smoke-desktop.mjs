@@ -10,10 +10,8 @@ await mkdir(smokeRoot, { recursive: true });
 const environment = { ...process.env, DEVKIT_TEST_OUTPUT: await mkdtemp(path.join(smokeRoot, 'run-')) };
 console.log('Electron 测试输出', environment.DEVKIT_TEST_OUTPUT);
 environment.DEVKIT_TEST_ANALYSIS_ONLY = process.argv.includes('--analysis-only') ? '1' : '';
-environment.DEVKIT_TEST_DIAGRAM_ONLY = process.argv.includes('--mermaid-only') ? '1' : '';
 environment.DEVKIT_TEST_BASIC_TOOLS_ONLY = process.argv.includes('--basic-tools-only') ? '1' : '';
 environment.DEVKIT_TEST_COMPONENTS_ONLY = process.argv.includes('--components-only') ? '1' : '';
-environment.DEVKIT_TEST_TODO_PLUGIN_ONLY = process.argv.includes('--todo-plugin-only') ? '1' : '';
 environment.DEVKIT_TEST_SHARING_SETTINGS_ONLY = process.argv.includes('--sharing-settings-only') ? '1' : '';
 environment.DEVKIT_TEST_WITHOUT_SHARING_SETTINGS = process.argv.includes('--without-sharing-settings') ? '1' : '';
 environment.DEVKIT_TEST_COLLAB_ONLY = process.argv.includes('--collaboration-only') ? '1' : '';
@@ -26,13 +24,10 @@ environment.DEVKIT_TEST_WORKBENCH_ONLY = process.argv.includes('--workbench-only
 environment.DEVKIT_TEST_SEARCH_ONLY = process.argv.includes('--search-only') ? '1' : '';
 environment.DEVKIT_TEST_DESIGN_ONLY = process.argv.includes('--design-only') ? '1' : '';
 environment.DEVKIT_TEST_NAVIGATION_ONLY = process.argv.includes('--navigation-only') ? '1' : '';
-environment.DEVKIT_TEST_GEOGRAPHY_ONLY = process.argv.includes('--geography-only') ? '1' : '';
 environment.DEVKIT_TEST_FEATURES_ONLY = process.argv.includes('--features-only') ? '1' : '';
 
 environment.DEVKIT_TEST_NGINX_ONLY = process.argv.includes('--nginx-only') ? '1' : '';
-environment.DEVKIT_TEST_VNC_ONLY = process.argv.includes('--vnc-only') ? '1' : '';
-environment.DEVKIT_TEST_WORKSPACE_PAGES_ONLY = process.argv.includes('--workspace-pages-only') ? '1' : '';
-environment.DEVKIT_TEST_ARCHIVE_ONLY = process.argv.includes('--archive-only') ? '1' : '';
+environment.DEVKIT_TEST_SESSIONS_ONLY = process.argv.includes('--sessions-only') ? '1' : '';
 environment.DEVKIT_TEST_SHARED_FLOWS_ONLY = process.argv.includes('--shared-flows-only') ? '1' : '';
 environment.DEVKIT_TEST_INVENTORY_ONLY = process.argv.includes('--inventory-only') ? '1' : '';
 environment.DEVKIT_TEST_JAR_ONLY = process.argv.includes('--jar-only') ? '1' : '';

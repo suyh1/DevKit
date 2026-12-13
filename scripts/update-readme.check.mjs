@@ -150,7 +150,7 @@ test('desktop and collected documentation preserve guides and licenses without s
   await copyReadme(collected);
   assert.deepEqual(await readFile(path.join(collected, 'LICENSE')), await readFile(path.join(root, 'LICENSE')));
   for (const folder of [destination, collected]) {
-    for (const name of ['project-center.md', 'workspace-sharing.md', 'geographiclib-license.txt', 'faker-license.txt', 'assets/download-en.svg', 'assets/download-zh-CN.svg']) {
+    for (const name of ['project-center.md', 'workspace-sharing.md', 'qrcode-generator-license.md', 'tool-workflows.md', 'assets/download-en.svg', 'assets/download-zh-CN.svg']) {
       assert.deepEqual(await readFile(path.join(folder, 'docs', name)), await readFile(path.join(root, 'docs', name)));
     }
     for (const name of ['design', 'README.template.md', 'README.en.template.md']) {
@@ -224,7 +224,7 @@ test('Node wrapper and direct Python server packager ship the freshly generated 
     const guide = '# Fixture guide\n[Sharing](workspace-sharing.md#setup)';
     await writeFile(path.join(directory, 'docs/project-center.md'), guide);
     await writeFile(path.join(directory, 'docs/workspace-sharing.md'), '# Setup');
-    await writeFile(path.join(directory, 'docs/faker-license.txt'), 'Fixture license');
+    await writeFile(path.join(directory, 'docs/fixture-license.txt'), 'Fixture license');
     await mkdir(path.join(directory, 'docs/design/screenshots'), { recursive: true });
     await writeFile(path.join(directory, 'docs/design/screenshots/README.md'), 'Internal notes');
     await writeFile(path.join(directory, 'docs/design/screenshots/example.png'), 'Internal screenshot');
@@ -249,7 +249,7 @@ test('Node wrapper and direct Python server packager ship the freshly generated 
       assert.equal(await readFile(path.join(release, 'README.md'), 'utf8'), expected);
       assert.equal(await readFile(path.join(release, 'LICENSE'), 'utf8'), await readFile(path.join(root, 'LICENSE'), 'utf8'));
       assert.equal(await readFile(path.join(release, 'docs/project-center.md'), 'utf8'), guide);
-      assert.equal(await readFile(path.join(release, 'docs/faker-license.txt'), 'utf8'), 'Fixture license');
+      assert.equal(await readFile(path.join(release, 'docs/fixture-license.txt'), 'utf8'), 'Fixture license');
       await assert.rejects(stat(path.join(release, 'docs/design')), { code: 'ENOENT' });
       const { stdout } = await execute(python, ['-c',
         `import sys,zipfile,json
@@ -266,7 +266,7 @@ with zipfile.ZipFile(sys.argv[2]) as z:
  assert metadata["author"] == {"name": "suyh1", "email": "suyhem@163.com"}
  assert metadata["license"] == json.loads((root/"package.json").read_text(encoding="utf-8"))["license"]
  assert z.read("docs/project-center.md")== (root/"docs/project-center.md").read_bytes()
- assert z.read("docs/faker-license.txt")== (root/"docs/faker-license.txt").read_bytes()
+ assert z.read("docs/fixture-license.txt")== (root/"docs/fixture-license.txt").read_bytes()
  assert z.read("docs/workspace-sharing.md")== (root/"docs/workspace-sharing.md").read_bytes()
  assert b"](docs/workspace-sharing.md#setup)" in z.read("GUIDE.zh-CN.md")
  assert not any(name.startswith("docs/design/") for name in z.namelist())

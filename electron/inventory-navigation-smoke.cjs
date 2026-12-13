@@ -485,26 +485,9 @@ module.exports = async function inventoryNavigation(window, output) {
         await wait('!document.fullscreenElement');
         while (await js('!!document.querySelector(".lan-terminal-tabs .icon-button")')) await click('.lan-terminal-tabs .icon-button');
       }
-      await openWorkspace(count === 2 ? '团队知识库' : '开发文档管理');
-      const create = '[...document.querySelectorAll(".kb-header button")].find(button => button.checkVisibility() && button.textContent.trim() === "新建文档")';
-      await wait(create + ' && !' + create + '.disabled');
-      await js(create + '.click()');
-      const picker = '[...document.querySelectorAll(".kb-writing-tools button")].find(button => button.checkVisibility() && button.textContent.trim() === "插入资源")';
-      await wait(picker);
-      await js(picker + '.click()');
-      await js("[...document.querySelectorAll('.kb-filters label')].find(label => label.textContent === '远程主机与终端').click()");
-      const choices = "[...document.querySelectorAll('.kb-choices label')].filter(label => label.querySelector('small').textContent.startsWith('远程主机与终端'))";
-      await wait(choices + '.length === ' + hostCount());
-      await js(choices + ".forEach(label => label.querySelector('input').click())");
-      for (const width of [1340, 390]) {
-        await resize(width);
-        await checkDisclosure('.kb-selected', 'div', hostCount());
-        await wait(visible('.kb-resource-dialog footer .run-button'));
-      }
-      await click('.kb-selected summary');
-      await click('.kb-selected button:last-child');
-      await wait(element('.kb-resource-dialog footer .run-button') + '.textContent === "插入 ' + (hostCount() - 1) + ' 项"');
-      await click('.kb-resource-dialog footer .secondary-button');
+      await require('./plugin-test-suite.cjs').desktop('catalog-samples').inventory({
+        count, openWorkspace, wait, js, hostCount, resize, checkDisclosure, visible, click, element
+      });
     }
     console.log('Desktop and narrow list/detail navigation passed with 2 entries and 100 services, 300 log sources, 100 Nginx instances and 50 hosts.');
   } finally {

@@ -81,7 +81,7 @@ export async function buildFingerprint(root, archive) {
 export async function verifyRuntime(root, archive, version) {
   const packaged = JSON.parse(extractFile(archive, 'package.json').toString('utf8'));
   if (packaged.version !== version) throw new Error(`Stale runtime version: ${archive}`);
-  const allowed = new Set([...desktopSources, 'tray-icon.png', 'package.json', 'LICENSE', 'apache-guacamole-license.md',
+  const allowed = new Set([...desktopSources, 'tray-icon.png', 'package.json', 'LICENSE',
     ...(await runtimeAssets(root)).sources]);
   for (const name of await readdir(path.join(root, 'dist'), { recursive: true })) allowed.add('dist/' + name.split(path.sep).join('/'));
   const modules = JSON.parse(await readFile(new URL('./server-runtime.json', import.meta.url), 'utf8'));

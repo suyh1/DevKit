@@ -109,7 +109,7 @@ const servicesCatalog = ({ sessions,protocolGrants }: PluginRegistry) => {
       { key:'files',label:supported('files','SFTP')+' 文件',detail:'配合终端权限浏览、上传和下载远程文件。' },
       { key: 'discover', label: '发现主机', detail: '从共享主机选定的网卡检测直连网段。' },
       { key: 'wake', label: '网络唤醒', detail: '从共享主机唤醒配置了 MAC 地址的设备。' },
-      ...Object.values(protocolGrants ?? {}),
+      ...Object.values(protocolGrants ?? {}).map(grant => ({ ...grant, extension:true })),
     ],
   },
   {
@@ -125,16 +125,23 @@ const servicesCatalog = ({ sessions,protocolGrants }: PluginRegistry) => {
 };
 
 type ServiceId = string;
+type SharingPermission = { key:string; label:string; detail:string; extension?:boolean; risk?:string; presets?:string[] };
 type SharingService = { id:ServiceId; name:string; description:string; readLabel?:string; collaborationPreset?:boolean;
-  permissions:readonly {key:string;label:string;detail:string}[] };
+  permissions:readonly SharingPermission[] };
+
+// A plug-in key may also be a built-in permission name. Presets may never
+// infer its risk from that spelling. Unknown risks remain off even in bulk.
+function allowPreset(perm:SharingPermission, full=false) {
+  return !perm.extension || perm.risk === 'write' || (full && (perm.risk === 'read' || perm.risk === 'destructive'));
+}
 
 const collaborationPresetIds = new Set<ServiceId>(['projects','file-shares','transfer','http']);
 const inCollaboration = (item:SharingService) => item.collaborationPreset ?? collaborationPresetIds.has(item.id);
-const safeEditKeys = new Set(['edit', 'probe', 'send', 'jar', 'nginx', 'export', 'diagnose', 'query']);
+const safeEditKeys = new Set(['edit', 'probe', 'send', 'jar', 'nginx', 'export', 'diagnose']);
 
 function buildAllServices(mode: 'readonly' | 'collab' | 'edit' | 'full', serviceCatalog: readonly SharingService[], current?: SharingServices): SharingServices {
   const next = emptySharingServices(serviceCatalog);
-  const hasEnabled = serviceCatalog.some(({ id }) => current?.[id].enabled);
+  const hasEnabled = serviceCatalog.some(({ id }) => current?.[id]?.enabled);
   for (const service of serviceCatalog) {
     const target = next[service.id] as unknown as Record<string, boolean>;
     if (mode === 'readonly') {
@@ -143,20 +150,20 @@ function buildAllServices(mode: 'readonly' | 'collab' | 'edit' | 'full', service
       if (inCollaboration(service)) {
         target.enabled = true;
         for (const perm of service.permissions) {
-          if (perm.key === 'edit' || perm.key === 'probe' || perm.key === 'send') target[perm.key] = true;
+          if (perm.extension ? allowPreset(perm) && perm.presets?.includes(mode) : ['edit','probe','send'].includes(perm.key)) target[perm.key] = true;
         }
       }
     } else if (mode === 'edit') {
-      const keep = hasEnabled ? current![service.id].enabled : true;
+      const keep = hasEnabled ? current?.[service.id]?.enabled === true : true;
       target.enabled = keep;
       if (keep) {
         for (const perm of service.permissions) {
-          if (safeEditKeys.has(perm.key)) target[perm.key] = true;
+          if (perm.extension ? allowPreset(perm) && perm.presets?.includes(mode) : safeEditKeys.has(perm.key)) target[perm.key] = true;
         }
       }
     } else if (mode === 'full') {
       target.enabled = true;
-      for (const perm of service.permissions) target[perm.key] = true;
+      for (const perm of service.permissions) target[perm.key] = allowPreset(perm,true);
     }
   }
   return next;
@@ -275,7 +282,7 @@ export function registeredSharingServices(registry: PluginRegistry) {
     Object.hasOwn(registry.workspaces,id) && !registry.sharing?.[id]);
   for (const item of Object.values(registry.sharing ?? {})) {
     if (Object.hasOwn(registry.workspaces,item.id))
-      serviceCatalog.push({...item,id:item.id as ServiceId});
+      serviceCatalog.push({...item,id:item.id as ServiceId, permissions:item.permissions.map(p=>({...p,extension:true}))});
   }
   // Old signed workspaces without localized grants can only edit fields
   // already recognized by the settings schema. Never infer new privileges.
@@ -284,7 +291,7 @@ export function registeredSharingServices(registry: PluginRegistry) {
     if (!Object.hasOwn(known,id) || serviceCatalog.some(s=>s.id===id)) continue;
     serviceCatalog.push({id,name:id,description:'请更新插件以查看权限说明。',readLabel:'该栏目提供的内容',
       permissions:Object.keys(known[id]).filter(k=>k!=='enabled').map(key=>({
-        key,label:key,detail:'旧版插件未提供此权限的说明。'
+        key,label:key,detail:'旧版插件未提供此权限的说明。',extension:true
       }))});
   }
   // Changing the visible services must not overwrite grants for disabled plugins.
@@ -292,11 +299,12 @@ export function registeredSharingServices(registry: PluginRegistry) {
     return { ...current, ...Object.fromEntries(serviceCatalog.map(({ id, permissions }) => {
       const updates = (next[id] ?? {enabled:false}) as Record<string, boolean>;
       const grant: SharingServices[string] = { ...current[id], enabled: updates.enabled };
-      for (const { key } of permissions) grant[key] = updates[key];
+      for (const perm of permissions) grant[perm.key] = allowPreset(perm,true) && updates[perm.key] === true;
       return [id, grant];
     })) };
   }
-  return { serviceCatalog, applyAvailable };
+  return { serviceCatalog, applyAvailable,
+    preset:(mode:Parameters<typeof buildAllServices>[0], current?:SharingServices) => buildAllServices(mode,serviceCatalog,current) };
 }
 
 function SharingPanel({
@@ -439,7 +447,7 @@ function SharingPanel({
     const service = serviceCatalog.find(s => s.id === serviceId)!;
     const updated = { ...draft.services[serviceId] } as unknown as Record<string, boolean>;
     updated.enabled = true;
-    for (const perm of service.permissions) updated[perm.key] = granted;
+    for (const perm of service.permissions) updated[perm.key] = granted && allowPreset(perm,true);
     setDraft({
       ...draft,
       services: {
@@ -711,7 +719,8 @@ function SharingPanel({
                             <label key={permission.key}>
                               <input
                                 className="form-check" type="checkbox"
-                                checked={policyMap[permission.key]}
+                                disabled={!allowPreset(permission,true)}
+                                checked={allowPreset(permission,true) && policyMap[permission.key]}
                                 onChange={(event) =>
                                   setDraft({
                                     ...draft,
@@ -727,7 +736,8 @@ function SharingPanel({
                               />
                               <span>
                                 <strong>{permission.label}</strong>
-                                <small>{permission.detail}</small>
+                                <small>{!allowPreset(permission,true) ? '缺少有效的权限风险说明，请更新插件后再授权。'
+                                  : permission.risk === 'destructive' ? '高风险操作。' + permission.detail : permission.detail}</small>
                               </span>
                             </label>
                           ))}
@@ -792,7 +802,11 @@ function SharingPanel({
                         const name = item.id, service = visitor.services[name];
                         const patch = (key: string, value: boolean) => change({ ...visitor, services: { ...visitor.services, [name]: { ...service, [key]: value } } });
                         return <div className="sharing-visitor-service" key={name}><label><input className="form-check" type="checkbox" checked={service.enabled} disabled={!draft.services[name].enabled} onChange={event => patch('enabled', event.target.checked)} />{item.name}</label>
-                          {service.enabled && item.permissions.map(({ key, label }) => <label key={key}><input className="form-check" type="checkbox" checked={service[key]} disabled={!((draft.services[name] as Record<string, boolean>)[key])} onChange={event => patch(key, event.target.checked)} />{label}</label>)}
+                          {service.enabled && item.permissions.map(permission => {
+                            const {key,label} = permission;
+                            const available = allowPreset(permission,true) && !!(draft.services[name] as Record<string, boolean>)[key];
+                            return <label key={key}><input className="form-check" type="checkbox" checked={available && service[key]} disabled={!available} onChange={event => patch(key, event.target.checked)} />{label}</label>;
+                          })}
                         </div>;
                       })}
                       <p className="sharing-effective"><strong>生效权限</strong> {grants.length ? grants.join('；') : '暂无可访问的栏目'}</p>

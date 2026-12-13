@@ -14,7 +14,9 @@ export function protocolOperation(registry,section,action) {
     r.operations && Object.hasOwn(r.operations,action) && registry.protocols[r.slot]===r.provider);
   if (!rule) return;
   const operation=rule.operations[action];
-  return {...operation,slot:rule.slot,provider:rule.provider,grants:[...rule.grants,...(operation.grants??[])]};
+  const key = Object.entries(registry.entries ?? {}).find(([name, item]) =>
+    name.split('/')[2] === 'protocols' && item.route === rule.slot && item.provider === rule.provider)?.[0];
+  return {...operation,entryKey:key,slot:rule.slot,provider:rule.provider,grants:[...rule.grants,...(operation.grants??[])]};
 }
 
 // Public visual data only. Never expose other surfaces, provider paths or installed revisions.
@@ -33,12 +35,19 @@ export function sharedPluginSnapshot(plugins, services) {
     if (!services[section]?.enabled) continue;
     visible.add(provider);
   }
+  const allowedOperations = [];
   const permitted={protocols:new Set(),features:new Set()};
   for(const rule of registry.portalAccess ?? []) {
     const rights=services[rule.section];
     if(!rights?.enabled || !rule.grants.every(key=>Object.hasOwn(rights,key) && rights[key]===true)) continue;
     visible.add(rule.provider);
     permitted[rule.group].add(rule.slot);
+    if (rule.group !== 'protocols' || registry.protocols[rule.slot] !== rule.provider) continue;
+    const { slot, provider, section } = rule;
+    for (const [action, operation] of Object.entries(rule.operations ?? {})) {
+      if ((operation.grants ?? []).every(key => Object.hasOwn(rights, key) && rights[key] === true))
+        allowedOperations.push({ slot, provider, section, action });
+    }
   }
   const searchId = registry.features[adapterTypes.search];
   if (searchId) visible.add(searchId);
@@ -67,6 +76,7 @@ export function sharedPluginSnapshot(plugins, services) {
       ...(registry.featureViews && {featureViews:registry.featureViews.filter(view=>
         permitted.features.has(view.slot) && registry.features[view.slot]===view.provider &&
         services['lan-hosts']?.enabled && services['lan-hosts']?.terminal===true)}),
+      ...(allowedOperations.length && {allowedOperations}),
       ...(registry.sessions && {sessions:Object.fromEntries(Object.entries(registry.sessions)
         .filter(([key,definition])=>permitted.protocols.has(key) && definition.kind!=='device'))}),
       protocols: project(registry.protocols,key=>registry.protocols[key]==='core' || permitted.protocols.has(key)) },

@@ -18,7 +18,6 @@
     "server/direct-transfer.mjs",
     "server/file-share-browser.mjs",
     "server/file-shares.mjs",
-    "server/fleet-baseline.mjs",
     "server/http-client.mjs",
     "server/http-listener.mjs",
     "server/jar-autostart.mjs",
@@ -111,7 +110,6 @@
     ".vite/manifest.json",
     "licenses/fuse.txt",
     "licenses/noble-hashes.txt",
-    "licenses/novnc.txt",
     "licenses/semver.txt",
     "licenses/text-controls.txt",
     ".vite/runtime-chunks.json"

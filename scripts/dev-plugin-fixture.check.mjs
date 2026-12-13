@@ -269,6 +269,9 @@ test('a signed service can add a private backend, rotate, and retire without a h
     }`;
     const digest = createHash('sha256').update(source).digest('hex');
     const item = await pack(pluginManifest('panel', version, { id, contributes: { workspaces: [section] },
+      permissions: [{ id: 'view', label: '查看', risk: 'read' }],
+      actions: [{ entry: 'workspaces/' + section, id: 'get', permission: 'view', surfaces: ['service', 'desktop'],
+        maxBytes: 64, scope: 'shared', write: false }],
       service: { version: 1, digest } }), ['ui.js', ['server/service.mjs', corrupt ? source + ' ' : source]]);
     await writeFile(path.join(buildDir, 'official-plugins.json'), signedCatalog(item));
     await store.importFile(path.join(buildDir, item.filename));
@@ -291,17 +294,17 @@ test('a signed service can add a private backend, rotate, and retire without a h
   assert.equal(observer.registry().workspaces[section], id);
   assert.throws(() => store.publicFile(id, 'server/service.mjs'));
   assert.equal(runtime.publicRoute(section), false);
-  assert.deepEqual(await Promise.all([runtime.call(section), runtime.call(section)]), ['1.0.0','1.0.0']);
+  assert.deepEqual(await Promise.all([runtime.call(section, 'get'), runtime.call(section, 'get')]), ['1.0.0','1.0.0']);
   assert.deepEqual(await events(), ['open:1.0.0']);
   assert.equal(await runtime.guest({ section, services: {}, json: status => status }), 404);
   await install('1.1.0');
   assert.deepEqual(await runtime.desktop(section, 'get'), { data: '1.1.0' });
   await store.change(id, 'disable');
   assert.equal(observer.registry().workspaces[section], undefined);
-  await assert.rejects(runtime.call(section), { status: 404 });
+  await assert.rejects(runtime.call(section, 'get'), { status: 404 });
   await store.change(id, 'enable');
   assert.equal(observer.registry().workspaces[section], id);
-  assert.equal(await runtime.call(section), '1.1.0');
+  assert.equal(await runtime.call(section, 'get'), '1.1.0');
   await store.change(id, 'uninstall');
   assert.equal(observer.registry().workspaces[section], undefined);
   await runtime.close();

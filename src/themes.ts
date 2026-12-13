@@ -57,11 +57,14 @@ export function syncThemes(extensions: Extension[]) {
   }
   themeStyles.splice(0,themeStyles.length,...base,...items);
   if(typeof document==='undefined' || !document.head) return;
-  document.getElementById('installed-theme-tokens')?.remove();
+  const previous=document.getElementById('installed-theme-tokens');
+  const css=rules.join('\n');
+  if(previous?.textContent===css)return;
+  previous?.remove();
   if(!rules.length)return;
   const style=document.createElement('style');
   style.id='installed-theme-tokens';
-  style.textContent=rules.join('\n');
+  style.textContent=css;
   document.head.append(style);
 }
 export function normalizeThemeStyle(value: unknown): ThemeStyle {

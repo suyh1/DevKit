@@ -49,10 +49,15 @@ export default function SshTerminal({ id, active, allowFiles, portal }: { id: st
       frame = requestAnimationFrame(() => { if (node.offsetWidth) fit.fit(); });
     });
     observer.observe(node);
-    const themeObserver = new MutationObserver(() => {
+    const themeObserver = new MutationObserver(records => {
+      // Updating or rolling back a palette can replace its CSS without
+      // changing the selected style or mode. Keep this session connected.
+      if (!records.some(record => record.type === 'attributes' ||
+        [...record.addedNodes, ...record.removedNodes].some(node => node instanceof Element && node.id === 'installed-theme-tokens'))) return;
       terminal.options = appearance();
       if (node.offsetWidth) fit.fit();
     });
+    themeObserver.observe(document.head, { childList: true });
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-theme-style'] });
     const app = node.closest('.app');
     if (app) themeObserver.observe(app, { attributes: true, attributeFilter: ['style'] });

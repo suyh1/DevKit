@@ -72,5 +72,5 @@ export async function imageReport(id: string, file: File, o: Opt): Promise<Image
       files: [{ name: `vision-${mode}.png`, blob: await encode(result) }],
     };
   }
-  throw Error('请在插件管理中启用图片处理工具箱');
+  throw Error('此图片操作暂不可用，请在插件管理中检查相应的图片处理插件。');
 }

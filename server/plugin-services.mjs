@@ -3,6 +3,8 @@ import { builtInWorkspaces, createPluginRegistry, localEntry, resolveEntry } fro
 import * as records from './collab-record.mjs';
 import { sshExec } from './ssh-exec.mjs';
 import { withDeadline } from './lan-probe.mjs';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { Readable } from 'node:stream';
 import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { entryKey } from '../shared/plugin-contract-v2.mjs';
@@ -14,15 +16,14 @@ import { displayLocalTimestamp, localFileTimestamp } from '../shared/file-timest
 import { workspaceLoader } from './workspace-loader.mjs';
 import { acquireWorkspaceLease } from './workspace-lease.mjs';
 import { buildShellCommand, decodeShellOutput } from './shell-output.mjs';
-import { createAuditLog } from './sharing-visitors.mjs';
+import { createAuditLog, createSharingAudit } from './sharing-visitors.mjs';
 import { jobRunner } from './backend-launch.mjs';
 import { redactLogResult } from './log-redaction.mjs';
 import { openSharedFile, isInside } from './file-share-browser.mjs';
 import { sshCall } from './lan-ssh.mjs';
 import { webTransferLimit, useSftp } from './lan-sftp.mjs';
 import { openProtocol, protocolDevices } from './protocol-driver-host.mjs';
-import { collectBaseline } from './fleet-baseline.mjs';
-import { readSshBaseline } from './ssh-workspace-deploy.mjs';
+import { prepareSshModule } from './ssh-workspace-deploy.mjs';
 
 // Only the official, signed, private server artifact can receive these bindings.
 // A renderer declaration never gets a server entry or access to a file path.
@@ -50,7 +51,9 @@ export function serviceBindings(store, owner) {
     officialPlugins, acquireWorkspaceLease, workspaceLoader,
     atomicFile, atomicJsonUpdates, configGroup, displayLocalTimestamp, localFileTimestamp,
     buildShellCommand, decodeShellOutput, jobRunner, createAuditLog, redactLogResult,
-    openSharedFile, isInside, sshCall, useSftp, collectBaseline, readSshBaseline,
+    openSharedFile, isInside, sshCall, useSftp,
+    prepareSshModule: (client, preferred, slot, check) =>
+      prepareSshModule(store, owner, client, preferred, slot, check),
     openProtocol: store ? (connection, options) => openProtocol(connection, options, store) : openProtocol,
     protocolDevices: store ? mode => protocolDevices(mode, store) : protocolDevices,
     zipBindings: kind => kind === 'zip' ? import('yazl') : import('@zip.js/zip.js'),
@@ -62,6 +65,28 @@ const unavailable = () => Object.assign(new Error('此栏目缺少可用的后�
 // The same dispatcher runs in Electron and in the standalone server. Revision
 // changes close old resources before initialization of their replacement.
 export function createPluginServices({ plugins, directory, managers = {} }) {
+  const auditLog = createSharingAudit(directory);
+  // Coalesce stream activity and anonymous traffic by signed entry and
+  // outcome. Never persist URL secrets, request values or session tokens.
+  const repeated = new Map();
+  let auditDirectory;
+  async function recordLocal(surface, key, outcome, frequent) {
+    try { await (auditDirectory ??= configGroup(directory, 'sharing')); }
+    catch { auditDirectory = undefined; console.error('后台操作审计目录不可用。'); return; }
+    const actor = surface === 'anonymous' ? '匿名访问' : surface === 'cli' ? '本机命令行' : '本机';
+    if (!frequent) return auditLog.record(actor, key, outcome);
+    const group = surface + ':' + key + ':' + outcome;
+    const previous = repeated.get(group);
+    if (previous && Date.now() - previous.at < 60_000) { previous.count++; return; }
+    if (previous?.count) auditLog.record(actor, key, outcome, '重复 ' + previous.count + ' 次');
+    if (repeated.size >= 512 && !previous) {
+      const [entry, old] = repeated.entries().next().value;
+      if (old.count) auditLog.record(old.actor, old.key, old.outcome, '重复 ' + old.count + ' 次');
+      repeated.delete(entry);
+    }
+    repeated.set(group, { at: Date.now(), count: 0, actor, key, outcome });
+    return auditLog.record(actor, key, outcome);
+  }
   const active = new Map(), closing = new Map(), requests = new Set();
   let stopped = false, background, declarations, live;
   let observed;
@@ -119,29 +144,115 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
     }
     return active.get(section).loading;
   }
-  async function invoke(section, work, activation) {
+  const callers = new AsyncLocalStorage();
+  const denied = () => { throw Object.assign(Error('此操作未获授权。'), { status: 403 }); };
+  const tooLarge = () => { throw Object.assign(Error('输入超出大小限制。'), { status: 413 }); };
+
+  // Only trusted transports construct a call. Never use client-provided
+  // access, principal, entry, size or publication flags to make a decision.
+  async function invoke(section, work, call, activation) {
     if (!section.startsWith('@') && section.includes('/'))
-      section=resolveEntry(registry(),'workspaces',section)?.route ?? section;
+      section = resolveEntry(registry(), 'workspaces', section)?.route ?? section;
     const item = !stopped && provider(section);
     if (!item) throw unavailable();
     const pending = plugins.withPlugin(item.id, async () => {
       if (activation && (stopped || started.get(section) !== activation)) return;
       if (stopped || provider(section)?.sha256 !== item.sha256) throw unavailable();
-      return work(await get(section, item));
+      if (activation) {
+        if (item.service.background && background?.(section)) return get(section, item);
+        return;
+      }
+      const { action, surface, method = 'POST', protocol, visitor, enabled, parent } = call;
+      const group = protocol ? 'protocols' : 'workspaces';
+      const local = localEntry(protocol || section);
+      const route = entryKey(item, group, local);
+      const target = resolveEntry(registry(), group, route)?.route;
+      const rule = plugins.serviceAction(item.id, item.sha256, group + '/' + local, action);
+      const actor = visitor?.session?.visitor ?? '';
+      const token = visitor?.token;
+      const operation = route + '.' + (rule?.id ?? 'unknown');
+      const profile = protocol && item.sessionProfiles?.find(s => s.slot === local);
+      const link = protocol && item.portalAccess?.find(s => s.group === 'protocols' && s.slot === local &&
+        s.operations && Object.hasOwn(s.operations, action));
+      const frequent = protocol || surface === 'anonymous' || !rule?.write;
+      let recorded = false;
+      const audit = { record(_actor, reported, ...rest) {
+        const name = String(reported).startsWith(local + '.') ? reported.slice(local.length + 1) : reported;
+        if (name === action) {
+          if (recorded) return;
+          recorded = true;
+        }
+        return visitor?.audit?.record(actor, rule ? route + '.' + name : operation, ...rest);
+      } };
+      function authorize() {
+        parent?.authorize();
+        const current = resolveEntry(registry(), group, route);
+        if (stopped || !rule?.surfaces.includes(surface) || !current || current.provider !== item.id ||
+            current.route !== target || plugins.current(item.id)?.sha256 !== item.sha256) return denied();
+        if (surface === 'anonymous' && (!item.service.publicRoute || !enabled?.())) throw unavailable();
+        if (protocol && (visitor ? !link : !profile?.localRoutes?.includes(action))) return denied();
+        if (visitor) {
+          visitor.ensureCurrentSession();
+          const access = protocol ? visitor.access : visitor.services[target];
+          if (!token || token !== visitor.token || !access?.enabled) return denied();
+          const allowed = key => Object.hasOwn(access, key) && access[key] === true;
+          if (link && (!link.grants.every(allowed) || !(link.operations[action].grants ?? []).every(allowed))) return denied();
+          if (!rule.permission.every(allowed) || rule.anyPermission.length && !rule.anyPermission.some(allowed)) return denied();
+        } else if (surface === 'portal') return denied();
+      }
+      try {
+        authorize();
+        if (!rule.methods.includes(method)) throw Object.assign(Error('请求方法无效。'), { status: 405 });
+        const input = call.read ? await call.read(rule.maxBytes) : call.input;
+        let binary = 0;
+        const text = JSON.stringify(input ?? {}, (_, value) => {
+          if (!ArrayBuffer.isView(value) && !(value instanceof ArrayBuffer)) return value;
+          binary += value.byteLength;
+          return null;
+        });
+        if (binary + Buffer.byteLength(text) > rule.maxBytes) tooLarge();
+        authorize();
+        const service = await get(section, item);
+        authorize();
+        const context = { input, authorize, audit, rule, entryKey: route,
+          owner: rule.scope === 'own' ? token : undefined };
+        const result = await callers.run({ visitor, authorize, item }, () => work(service, context));
+        authorize();
+        if (!visitor) await recordLocal(surface, operation, 'ok', frequent);
+        if (visitor?.audit && !recorded && rule.write) audit.record(actor, action, 'ok');
+        return result;
+      } catch (error) {
+        const outcome = [401,403,404].includes(error.status) ? 'denied' : 'failed';
+        if (!visitor) await recordLocal(surface, operation, outcome, frequent);
+        if (visitor?.audit && !recorded) audit.record(actor, action, outcome);
+        throw error;
+      }
     }, activation?.revision);
     requests.add(pending);
     try { return await pending; } finally { requests.delete(pending); }
   }
-  const call = (section, ...args) => invoke(section, ({ manager }) => manager.request(...args));
+  const call = (section, action, input) => invoke(section,
+    ({ manager }, { authorize }) => manager.request(action, input, { authorize, ensureCurrentSession: authorize }),
+    { surface: 'service', action, input });
   function dependencies(pkg, declared, suffix) {
     const denied = () => { throw Object.assign(Error('未声明的工作区操作。'), { status: 403 }); };
+    function checkBuiltIn(section, action) {
+      const caller = callers.getStore();
+      if (!caller?.visitor) return;
+      caller.authorize();
+      const rights = caller.visitor.services;
+      if (!rights[section]?.enabled || action === 'log-tail' && !(rights.logs?.enabled && rights.logs[section])) return denied();
+    }
     const allowed = (section, action) => Object.hasOwn(declared, section) &&
       Array.isArray(declared[section]) && declared[section].includes(action);
     const read = (section, actions) => () => {
       const manager = managers[section]?.();
       return manager && Object.freeze({
-        request: (action, ...args) => allowed(section, action) && actions.includes(action)
-          ? manager.request(action, ...args) : denied(),
+        request(action, ...args) {
+          if (!allowed(section, action) || !actions.includes(action)) return denied();
+          checkBuiltIn(section, action);
+          return manager.request(action, ...args);
+        },
       });
     };
     return Object.freeze({
@@ -158,18 +269,27 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
           return managers.prepare?.(route, { ...services, [route]: services[section] });
       },
       service: section => Object.freeze({
-        request(action, ...args) {
-          if (!allowed(section, action) || !section.includes('/')) return denied();
-          return invoke(section, ({ api, manager }) => api.dependency
-            ? api.dependency(manager, action, ...args) : manager.request(action, ...args));
+        request(action, input) {
+          const parent = callers.getStore();
+          if (!allowed(section, action) || !section.includes('/') || parent?.item.id !== pkg.id ||
+              parent.item.sha256 !== pkg.sha256) return denied();
+          const { visitor } = parent;
+          return invoke(section, ({ api, manager }, { authorize, owner }) => {
+            const actor = visitor ? visitor.session.visitor || '共享访客' : '本机';
+            const access = { authorize, ensureCurrentSession: authorize, actor, owner };
+            return api.dependency ? api.dependency(manager, action, input, access) : manager.request(action, input, access);
+          }, { surface: 'plugin', action, input, parent, visitor });
         },
       }),
       jar: read('jar', ['get', 'statuses', 'log-tail']),
       nginx: read('nginx', ['get', 'statuses']),
       monitor: read('monitor', ['get']),
       opsHub: () => Object.freeze({
-        request: (section, action, ...args) => action === 'get' && allowed(section, action)
-          ? managers.opsHub?.()?.request(section, action, ...args) : denied(),
+        request(section, action, ...args) {
+          if (!builtInWorkspaces.has(section) || action !== 'get' || !allowed(section, action)) return denied();
+          checkBuiltIn(section, action);
+          return managers.opsHub?.()?.request(section, action, ...args);
+        },
       }),
       async ensureLan() { await managers.ensureLan?.(); },
       lan: () => {
@@ -244,26 +364,26 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
         // is retried by a request or a new activation, never in a watch loop.
         const activation = {id, revision: revisions[id]};
         started.set(section, activation);
-        void invoke(section, () => {}, activation).catch(error => console.error('插件后台启动失败', section, error.message));
+        void invoke(section, undefined, undefined, activation).catch(error => console.error('插件后台启动失败', section, error.message));
       }
     }
   }
   const unsubscribe = plugins.onChange(refresh);
   return {
-    registry,
+    registry, auditLog,
     declarations() { registry(); return declarations ?? {}; },
     start(allowed = () => true) { background = allowed; refresh(); },
     call,
-    protocol(protocol, scope, ...args) {
-      const id = resolveEntry(registry(),'protocols',protocol)?.provider;
+    protocol(protocol, scope, action, input, transport) {
+      const id = resolveEntry(registry(), 'protocols', protocol)?.provider;
       if (!id || !['local','shared'].includes(scope)) throw unavailable();
-      return invoke('@' + id, ({ manager, managers }) => {
-        if (scope === 'shared' && args[2]?.coordinator) {
-          const { displayTarget } = managers.lan();
-          args[2] = { ...args[2], coordinator: Object.freeze({ displayTarget }) };
-        }
-        return manager[scope](...args);
-      });
+      const shared = scope === 'shared';
+      return invoke('@' + id, ({ manager, managers }, { authorize }) => {
+        if (!shared) return manager.local(action, input, { authorize });
+        const { displayTarget } = managers.lan();
+        return manager.shared(action, input, { ...transport, coordinator: Object.freeze({ displayTarget }),
+          ensureCurrentSession: authorize, authorize });
+      }, { surface: shared ? 'portal' : 'desktop', action, input, protocol, visitor: shared ? transport : undefined });
     },
     signalProtocol(event) {
       if (!['invalidate','disconnect'].includes(event)) return;
@@ -274,84 +394,85 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
       for (const entry of active.values()) void entry.loading.then(({ manager }) => manager.release?.(owner), () => {});
     },
     command(section, args) {
-      return invoke(section, ({ api, manager }) => {
+      return invoke(section, ({ api }, { authorize }) => {
         if (!api.command) throw Error('该插件没有命令行入口。');
+        const manager = Object.freeze({ request(action, input) {
+          return invoke(section, ({ manager }) => manager.request(action, input),
+            { action, input, surface: 'cli', parent: { authorize } });
+        } });
         return api.command(manager, args);
-      });
+      }, { surface: 'cli', action: 'command', input: args });
     },
     supports: section => !!provider(section),
     publicRoute: section => !!provider(section)?.service?.publicRoute,
-    serve(section, ...args) {
-      return invoke(section, ({ manager }) => {
-        if (!provider(section)?.service?.publicRoute) throw unavailable();
-        return manager.serve(...args);
-      });
+    serve(section, request, response, url, enabled) {
+      return invoke(section, ({ manager }, { authorize, rule }) => {
+        if (Number(request.headers['content-length']) > rule.maxBytes) tooLarge();
+        const stream = Readable.from((async function* () {
+          let size = 0;
+          for await (const chunk of request) {
+            authorize();
+            size += chunk.length;
+            if (size > rule.maxBytes) tooLarge();
+            yield chunk;
+          }
+        })(), { objectMode: false });
+        const { headers, method } = request;
+        return manager.serve(Object.assign(stream, { headers, method, url: request.url }), response, url,
+          () => { authorize(); return true; });
+      }, { surface: 'anonymous', action: 'public', method: request.method, enabled });
     },
-    desktop(section, action, value, ui) {
-      return invoke(section, async ({ api, manager, route, local }) => {
-        const context = { section: local, entryKey: route };
+    desktop(section, action, input, ui) {
+      return invoke(section, async ({ api, manager, route, local }, { authorize }) => {
+        const context = { section: local, entryKey: route, authorize, ensureCurrentSession: authorize };
         if (action === 'workspace-resources' && api.resources)
           return { data: await api.resources(manager, context) };
-        if (!api.desktop) return { data: await manager.request(action, value) };
+        if (!api.desktop) return { data: await manager.request(action, input) };
         const dialog = ui?.dialog && Object.freeze({
           showOpenDialog: options => ui.dialog.showOpenDialog(ui.window, options),
           showSaveDialog: options => ui.dialog.showSaveDialog(ui.window, options),
         });
-        return api.desktop(manager, action, value, { ...context, owner: ui?.owner, dialog });
-      });
+        return api.desktop(manager, action, input, { ...context, owner: ui?.owner, dialog });
+      }, { surface: 'desktop', action, input });
     },
-    guest(ctx) {
-      return invoke(ctx.section, async ({ api, manager, managers, route, local }) => {
-        const pkg = provider(ctx.section);
-        const action = pkg?.actions?.find(a => a.id === ctx.action);
-        const run = async request => {
-          const grants = request.services[request.section];
-          if (!grants?.enabled) return request.json(404, { error: '此栏目未开放。' });
-          const services = Object.create(null);
-          for (const id of builtInWorkspaces) {
-            if (request.services[id]) services[id] = Object.freeze({ ...request.services[id] });
-          }
-          const targets = new Map();
-          for (const key of Object.keys(api.dependencies ?? {})) {
-            if (!key.includes('/')) continue;
-            const target = resolveEntry(registry(), 'workspaces', key)?.route;
-            if (!target || !request.services[target]) continue;
-            targets.set(key, target);
-            services[key] = Object.freeze({ ...request.services[target] });
-          }
-          services[local] = Object.freeze({ ...grants });
-          const scoped = {
-            ...request, section: local, entryKey: route, services: Object.freeze(services),
-            targetEditable(key) {
-              const current = resolveEntry(registry(), 'workspaces', key)?.route;
-              return current && current === targets.get(key) && request.services[current]?.enabled === true &&
-                request.services[current]?.edit === true;
-            },
-            audit: { record(actor, operation, ...rest) {
-              const name = operation.startsWith(local + '.') ? operation.slice(local.length + 1) : operation;
-              return request.audit.record(actor, route + '.' + name, ...rest);
-            } },
-          };
-          await api.prepare?.(scoped, managers);
-          return servePluginRequest(api, manager, scoped);
-        };
-        if (!action) return run(ctx);
-        if (ctx.request.method !== 'POST') return ctx.json(405,{error:'请求方法无效。'});
-        const input = await ctx.body(action.maxBytes);
-        ctx.ensureCurrentSession();
-        return plugins.invoke(pkg.id, action.id, input, {
-          surface:'portal',
-          session() {
-            ctx.ensureCurrentSession();
-            return { principal:ctx.token, allows: (publisher, logicalId, entry, permission) =>
-              publisher === pkg.publisher && logicalId === pkg.logicalId &&
-              entry === 'workspaces/' + localEntry(ctx.section) && ctx.services[ctx.section]?.enabled === true &&
-              ctx.services[ctx.section]?.[permission] === true };
+    async guest(ctx) {
+      if (!ctx.services[ctx.section]?.enabled) return ctx.json(404, { error: '此栏目未开放。' });
+      const method = ctx.request.method;
+      return invoke(ctx.section, async ({ api, manager, managers, route, local }, { input, audit, authorize, owner }) => {
+        const permissionsByEntry = new Map();
+        for (const id of builtInWorkspaces) {
+          if (ctx.services[id]) permissionsByEntry.set(id, Object.freeze({ ...ctx.services[id] }));
+        }
+        const targets = new Map();
+        for (const key of Object.keys(api.dependencies ?? {})) {
+          if (!key.includes('/')) continue;
+          const target = resolveEntry(registry(), 'workspaces', key)?.route;
+          if (!target || !ctx.services[target]) continue;
+          targets.set(key, target);
+          permissionsByEntry.set(key, Object.freeze({ ...ctx.services[target] }));
+        }
+        const target = resolveEntry(registry(), 'workspaces', route).route;
+        permissionsByEntry.set(local, Object.freeze({ ...ctx.services[target] }));
+        const services = Object.fromEntries(permissionsByEntry);
+        const scoped = {
+          ...ctx, section: local, entryKey: route, services: Object.freeze(services), audit, owner,
+          body: async () => input, ensureCurrentSession: authorize,
+          json(status, data) {
+            authorize();
+            if (status >= 400) audit.record(ctx.session.visitor, ctx.action, status === 403 ? 'denied' : 'failed');
+            return ctx.json(status, data);
           },
-          audit: ({outcome}) => ctx.audit.record(ctx.session.visitor,route + '.' + action.id,outcome),
-        }, ({authorize}) => run({...ctx, body:async()=>input, ensureCurrentSession:authorize}));
-
-      });
+          targetGranted(key, permission) {
+            const current = resolveEntry(registry(), 'workspaces', key)?.route;
+            return current && current === targets.get(key) && ctx.services[current]?.enabled === true &&
+              Object.hasOwn(ctx.services[current], permission) && ctx.services[current][permission] === true;
+          },
+        };
+        await api.prepare?.(scoped, managers);
+        authorize();
+        return servePluginRequest(api, manager, scoped);
+      }, { surface: 'portal', action: ctx.action, method, visitor: ctx,
+        read: limit => method === 'GET' ? Object.fromEntries(ctx.url.searchParams) : ctx.body(limit) });
     },
     async close() {
       stopped = true;
@@ -359,14 +480,19 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
       await Promise.allSettled(requests);
       for (const section of active.keys()) retire(section);
       await Promise.allSettled(closing.values());
+      for (const { actor, key, outcome, count } of repeated.values()) {
+        if (count) auditLog.record(actor, key, outcome, '重复 ' + count + ' 次');
+      }
+      repeated.clear();
+      await auditLog.flush();
     },
   };
 }
 
 export async function servePluginRequest(api, manager, ctx) {
   const { section, action, request, services, json, body, session, ensureCurrentSession } = ctx;
-  const access = services[section];
-  if (!access?.enabled) return json(404, { error: '此栏目未开放。' });
+  const access = Object.freeze({ ...services[section], owner: ctx.owner, authorize: ensureCurrentSession, ensureCurrentSession });
+  if (!access.enabled) return json(404, { error: '此栏目未开放。' });
   if (request.method !== 'POST' && !(request.method === 'GET' && api.download === action))
     return json(405, { error: '请求方法无效。' });
   ensureCurrentSession();
@@ -382,14 +508,16 @@ export async function servePluginRequest(api, manager, ctx) {
   ensureCurrentSession();
   let recorded = false;
   const audit = { record(...args) { recorded = true; return ctx.audit.record(...args); } };
-  const requireTargetEdit = (target, label) => {
+  const requireTargetPermission = (target, permission, label) => {
     ensureCurrentSession();
-    if (!services[target]?.enabled || !services[target].edit || ctx.targetEditable && !ctx.targetEditable(target))
-      throw Object.assign(new Error('需要' + label + '编辑权限。'), { status: 403 });
+    const rights = services[target];
+    if (!rights?.enabled || !Object.hasOwn(rights, permission) || rights[permission] !== true ||
+        !ctx.targetGranted?.(target, permission))
+      throw Object.assign(new Error('需要' + label + '权限。'), { status: 403 });
   };
   try {
     const result = api.shared
-      ? await api.shared(manager, action, payload, { ...ctx, access, audit, requireTargetEdit })
+      ? await api.shared(manager, action, payload, { ...ctx, access, audit, requireTargetPermission })
       : await manager.request(action, payload, access);
     ensureCurrentSession();
     if (!recorded && !(api.reads ?? ['get']).includes(action)) audit.record(session.visitor, section + '.' + action, 'ok');

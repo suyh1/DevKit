@@ -63,7 +63,7 @@
   :root[data-theme-style] { --panel-color: var(--surface) !important; }
 }
 .theme-option .theme-preview { border-radius: var(--preview-radius, 10px); }
-.theme-picker .theme-actions { position: sticky; bottom: 0; background: var(--surface); padding: 8px; display:flex; gap:8px; flex-wrap:wrap; align-items:center; z-index:2; }
+.theme-picker .theme-actions { background: var(--surface); padding: 10px 4px 0; display:flex; gap:8px; flex-wrap:wrap; align-items:center; border-top: 1px solid var(--line); }
 
 /* Settings theme picker popover & cards */
 details.floating-details.setting-theme-library > .floating-details-panel[popover] {
@@ -75,15 +75,25 @@ details.floating-details.setting-theme-library > .floating-details-panel > .floa
   background: color-mix(in srgb, var(--soft) 55%, var(--surface));
 }
 details.floating-details.setting-theme-library > .floating-details-panel > .floating-details-body {
-  padding: 16px 18px 18px;
-  gap: 14px;
+  display: flex;
+  overflow: hidden;
+  padding: 12px 14px;
 }
 .theme-picker {
   min-width: 0;
-  border: 0;
-  margin: 0;
-  padding: 0;
+  min-height: 0;
+  flex: 1;
   display: grid;
+  grid-template-rows: minmax(0,1fr) auto;
+}
+.theme-picker-scroll {
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 6px;
+  padding: 4px;
+  display: grid;
+  align-content: start;
   gap: 14px;
 }
 .theme-picker-header {

@@ -1,5 +1,5 @@
 import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
-import { entryKey, entries as contributions, resolveCapabilities, validateAssets, validateTokens, themePreview, validateLayout } from '../shared/plugin-contract-v2.mjs';
+import { serviceActions, entryKey, entries as contributions, resolveCapabilities, validateAssets, validateTokens, themePreview, validateLayout } from '../shared/plugin-contract-v2.mjs';
 import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
@@ -56,6 +56,24 @@ function verifyFile(file, expected) {
   fingerprints.set(file, key);
 }
 
+// The signed archive digest pins both the policy and the manifest. Check
+// the on-disk inventory first, including on every reuse of a parsed policy.
+const policies = new Map();
+function policy(directory, plugin, files) {
+  const asset = 'server/actions.json', digest = plugin.service.actionsDigest;
+  if (digest && (files[asset]?.sha256 !== digest || files[asset].size > 128 * 1024))
+    throw Error('后台操作与签名清单不一致。');
+  const key = plugin.sha256 + '/' + files['plugin.json'].sha256;
+  if (policies.has(key)) return policies.get(key);
+  const source = digest && readFileSync(path.join(directory, asset), 'utf8');
+  const table = digest ? JSON.parse(source) : {};
+  if (digest && JSON.stringify(table) !== source) throw Error('后台操作声明格式无效。');
+  const rules = serviceActions(plugin, table);
+  if (policies.size >= 256) policies.clear();
+  policies.set(key, rules);
+  return rules;
+}
+
 function checkFiles(directory, plugin, files) {
   if (plugin.format !== 2) throw Error(legacyNotice);
   if (!lstatSync(directory).isDirectory()) throw new Error('插件目录无效。');
@@ -85,6 +103,7 @@ function checkFiles(directory, plugin, files) {
   const {filename,sha256,size,url,...declared} = plugin;
   const {entry,entryEn,input,inputEn,output,outputEn,...packaged} = manifest;
   if (!isDeepStrictEqual(packaged,declared)) throw Error('插件清单不匹配。包内声明与签名目录不一致。');
+  if (plugin.service) policy(directory, plugin, files);
   if (passive) {
     appearance(directory,plugin);
     const assets = new Set(['plugin.json',...requiredFiles(plugin)]);
@@ -731,6 +750,14 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       } catch (error) { audit('denied-or-failed'); throw error; }
     });
   }
+  function serviceAction(id, revision, entry, action) {
+    const pkg = current(id);
+    if (!pkg?.service || pkg.sha256 !== revision || typeof action !== 'string') return;
+    const [group, local] = entry.split('/');
+    if (!['workspaces','protocols'].includes(group) || !pkg.contributes[group]?.includes(local)) return;
+    const rules = policy(path.join(directory, id, revision), pkg, state(pkg).files);
+    return rules.get(entry + '/' + action);
+  }
   function publicFile(id, name) {
     const active = current(id);
     if (name === 'ui.css' && active?.client) return file(id, name);
@@ -745,7 +772,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   }
   const offline = createOfflineSource({ directory, readBaseline, readCache, publicKey, list, activate });
   const entryOwner = (group, local) => aliases()[group + '/' + local];
-  return { directory, activationStamp, entryOwner, shareTheme, invoke, searchProvider, list, snapshot, current, check, downloadAll, has, file, publicFile, withPlugin, install, previewImport, importFile, change, onChange, ...offline };
+  return { directory, activationStamp, entryOwner, serviceAction, shareTheme, invoke, searchProvider, list, snapshot, current, check, downloadAll, has, file, publicFile, withPlugin, install, previewImport, importFile, change, onChange, ...offline };
 }
 
 export let officialPlugins;

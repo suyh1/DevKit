@@ -241,7 +241,7 @@ jobs:
         if: runner.os == 'Windows' && inputs.full_regression
         shell: bash
         run: |
-          for suite in projects nginx features vnc inventory http-close components; do
+          for suite in projects nginx features sessions inventory http-close components; do
             node scripts/smoke-desktop.mjs "--${suite}-only"
           done
           node .devkit-plugins/scripts/run-desktop-suites.mjs

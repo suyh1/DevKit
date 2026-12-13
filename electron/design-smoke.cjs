@@ -112,12 +112,7 @@ module.exports = async function designSmoke(window, output) {
       await js('document.querySelector(\'.sidebar button[title="工作台"]\').click()');
       await wait('!!document.querySelector(".overview-workspace:not([hidden]) .smart-open-paste")');
       await js('document.querySelector(".smart-open-actions .text-button")?.click()');
-      await paste('- [ ] 核对输入');
-      await wait('[...document.querySelectorAll(".smart-open-results[aria-label=共享栏目] button")].some(el => el.textContent.includes("待办清单"))');
-      await js('[...document.querySelectorAll(".smart-open-results[aria-label=共享栏目] button")].find(el => el.textContent.includes("待办清单")).click()');
-      await wait('!!document.querySelector(".workspace:not([hidden]) .td-heading")');
-      await wait('document.querySelector("dialog[open] .td-settings input")?.value === "待办清单"');
-      await js('document.querySelector(\'dialog[open] [aria-label="关闭清单设置"]\').click()');
+      await require('./plugin-test-suite.cjs').desktop('catalog-samples').pasteSample({ paste, wait, js });
       await js('document.querySelector(\'.sidebar button[title="工作台"]\').click()');
       await wait('!!document.querySelector(".overview-workspace:not([hidden]) .smart-open-paste")');
     } finally {

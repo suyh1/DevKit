@@ -54,14 +54,16 @@ export function PluginPanel({ id, component, props }: { id: string; component?: 
   if (!revision) return null;
   if (error) return <div role="alert">{error} <button type="button" className="secondary-button" onClick={() => setAttempt(value => value + 1)}>重试</button></div>;
   if (!entry || entry.revision !== revision) return <Skeleton kind="list" label="正在打开工作区…" />;
-  const grants = remoteAccess()?.services;
-  const editable = Object.keys(registry.workspaces).filter(id => {
-    if (!grants) return true;
-    const access = grants[id as keyof typeof grants];
-    return access?.enabled && 'edit' in access && access.edit;
-  });
+  function workspaceGranted(key: string, permission: string) {
+    const item = live.current.entries?.[key];
+    if (!item || key.split('/')[2] !== 'workspaces' || live.current.workspaces[item.route] !== item.provider) return false;
+    const grants = remoteAccess()?.services;
+    if (!grants) return !!window.devkitPlugins;
+    const access = grants[item.route as keyof typeof grants];
+    return access?.enabled === true && Object.hasOwn(access, permission) && access[permission as keyof typeof access] === true;
+  }
   const workspaceEntries = Object.fromEntries(Object.entries(registry.entries ?? {}).filter(([key, item]) =>
     key.split('/')[2] === 'workspaces' && registry.workspaces[item.route] === item.provider));
-  return <PluginBoundary key={revision}><entry.Panel {...props} draftSession={draftSession} protocols={registry.protocols} workspaces={registry.workspaces} workspaceEntries={workspaceEntries} editableWorkspaces={editable}
+  return <PluginBoundary key={revision}><entry.Panel {...props} draftSession={draftSession} protocols={registry.protocols} workspaces={registry.workspaces} workspaceEntries={workspaceEntries} workspaceGranted={workspaceGranted}
       features={registry.features} revisions={revisions} managePlugin={window.devkitPlugins ? openPluginManager : undefined} /></PluginBoundary>;
 }

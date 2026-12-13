@@ -38,6 +38,81 @@ export function validateAssets(assets) {
         /\.(?:m?js|css|json|wasm|onnx|woff2?|png|webp)$/.test(f),0,149)) throw Error('插件资源声明无效。');
 }
 
+// External service calls always resolve a rule within one signed entry.
+// Grouping identical rules keeps policy files readable without wildcards.
+export function serviceActions(item, table = {}) {
+  const rules = new Map();
+  const fail = field => { throw Error(item.id + ': invalid service.actions.' + field); };
+  const object = value => value && typeof value === 'object' && !Array.isArray(value);
+  const entries = new Set([
+    ...(item.contributes.workspaces ?? []).map(key => 'workspaces/' + key),
+    ...(item.sessionProfiles ?? []).filter(profile => profile.kind === 'display').map(p => 'protocols/' + p.slot),
+  ]);
+  const grants = new Set((item.permissions ?? []).map(p => p.id));
+  function add(entry, action, rule) {
+    const key = entry + '/' + action;
+    if (!entries.has(entry) || !id(action) || rules.has(key) || rules.size >= 512 || !object(rule)) fail(key);
+    const { surfaces, write, scope, maxBytes, methods = ['POST'], anyPermission = [], permission: required, ...unknown } = rule;
+    if (Object.keys(unknown).length) fail(key);
+    const permission = Array.isArray(required) ? required : [required];
+    if (!list(surfaces,s => ['desktop','portal','cli','service','plugin','anonymous'].includes(s),1,6) ||
+        !list(permission,p => p === 'enabled' || grants.has(p),1,32) ||
+        !list(anyPermission,p => grants.has(p) && !permission.includes(p),0,32) ||
+        !['own','shared'].includes(scope) || typeof write !== 'boolean' ||
+        !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 16_100_000) fail(key);
+    const anonymous = surfaces.includes('anonymous');
+    if (anonymous ? !item.service?.publicRoute || action !== 'public' || surfaces.length !== 1 || !rule.methods ||
+          permission.length !== 1 || permission[0] !== 'enabled' || anyPermission.length || scope !== 'shared'
+        : action === 'public' || (action === 'command' && (surfaces.length !== 1 || surfaces[0] !== 'cli')) ||
+          (write && surfaces.some(s => s === 'portal' || s === 'plugin') &&
+            !permission.some(p => grants.has(p)) && !anyPermission.length)) fail(key);
+    if (entry.startsWith('protocols/')) {
+      const slot = entry.split('/')[1];
+      const local = item.sessionProfiles?.find(p => p.slot === slot)?.localRoutes;
+      const remote = item.portalAccess?.find(link => link.group === 'protocols' && link.slot === slot &&
+        link.operations && Object.hasOwn(link.operations, action));
+      if (!surfaces.every(s => s === 'desktop' ? local?.includes(action) : s === 'portal' && remote)) fail(key);
+    }
+    const allowed = anonymous ? ['GET','HEAD','POST','PUT','PATCH','DELETE','OPTIONS'] : ['POST','GET'];
+    if (!list(methods,method => allowed.includes(method),1,allowed.length) ||
+        !anonymous && (write && methods.includes('GET') || !methods.includes('POST'))) fail(key);
+    rules.set(key, Object.freeze({ entry, id: action, write, scope, maxBytes,
+      surfaces: Object.freeze([...surfaces]), methods: Object.freeze([...methods]),
+      permission: Object.freeze([...permission]), anyPermission: Object.freeze([...anyPermission]) }));
+  }
+  if (!item.service || !object(table)) fail('table');
+  for (const [entry, groups] of Object.entries(table)) {
+    if (!entries.has(entry) || !object(groups) || !Object.keys(groups).length) fail(entry);
+    for (const [actions, rule] of Object.entries(groups)) for (const action of actions.split(' ')) add(entry, action, rule);
+  }
+  for (const { entry, id: action, ...rule } of item.actions ?? []) {
+    if (entries.has(entry)) add(entry, action, rule);
+  }
+  if (!rules.size) fail('missing');
+  for (const entry of entries) {
+    if (![...rules.values()].some(rule => rule.entry === entry)) fail(entry);
+    if (entry.startsWith('workspaces/')) {
+      if (item.service.publicRoute && !rules.has(entry + '/public')) fail(entry + '/public');
+      if (item.service.resources && !rules.has(entry + '/workspace-resources')) fail(entry + '/workspace-resources');
+    }
+  }
+  for (const profile of item.sessionProfiles ?? []) if (profile.kind === 'display') {
+    for (const action of profile.localRoutes) {
+      const key = 'protocols/' + profile.slot + '/' + action;
+      if (!rules.get(key)?.surfaces.includes('desktop')) fail(key);
+    }
+  }
+  for (const link of item.portalAccess ?? []) if (link.group === 'protocols') {
+    for (const [action, operation] of Object.entries(link.operations ?? {})) {
+      const key = 'protocols/' + link.slot + '/' + action;
+      const rule = rules.get(key);
+      if (!rule?.surfaces.includes('portal') || operation.maxBytes !== undefined && rule.maxBytes !== operation.maxBytes ||
+          !link.grants.filter(p => grants.has(p)).every(p => rule.permission.includes(p))) fail(key);
+    }
+  }
+  return rules;
+}
+
 export function validateDeclaration(item) {
   const check = (ok, field) => { if (!ok) throw Error(item.id + ': invalid ' + field); };
   check(item.format === 2 && id(item.id) && id(item.logicalId) && id(item.publisher), 'identity');
@@ -176,7 +251,8 @@ export function validateDeclaration(item) {
   }
   const permissions = item.permissions ?? [], actions = item.actions ?? [];
   check(list(permissions.map(p=>p.id),id,0,128) && permissions.every(p=>p.id !== 'enabled' && label(p.label) &&
-    ['read','write','destructive'].includes(p.risk)), 'permissions');
+    ['read','write','destructive'].includes(p.risk) &&
+    (p.presets === undefined || (p.risk === 'write' && list(p.presets, v=>v==='edit' || v==='collab',1,2)))), 'permissions');
   for (const rule of item.portalAccess ?? []) {
     if(rule.group!=='protocols' || rule.section!=='lan-hosts') continue;
     const assigned=[...rule.grants,...Object.values(rule.operations ?? {}).flatMap(op=>op.grants ?? [])];

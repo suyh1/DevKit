@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import { generateKeyPairSync, randomUUID } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
 import { lstat, mkdtemp, mkdir, open, readFile, readdir, realpath, rename, rm, rmdir, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { connect, createServer } from 'node:net';
@@ -22,7 +22,7 @@ import { createProjectStore } from './project-store.mjs';
 import { emptySharingServices } from '../shared/sharing.mjs';
 import { discoverHosts, lanInterfaces, scanRange } from './lan-discovery.mjs';
 import { localBroadcast, magicPacket } from './lan-power.mjs';
-import { detectSshTarget } from './ssh-workspace-deploy.mjs';
+import { detectSshTarget, prepareSshModule } from './ssh-workspace-deploy.mjs';
 import { configureOfficialPlugins } from './official-plugins.mjs';
 import { createLogCenter } from './log-center.mjs';
 import { createMonitorManager } from './monitor-manager.mjs';
@@ -56,6 +56,57 @@ test('SSH discovers Linux x64 and ARM64 from the target even with a Windows host
   });
   assert.equal((await detectSshTarget(target('x86_64'))).key, 'linux-x64');
   assert.equal((await detectSshTarget(target('arm64', 'darwin'), 'darwin')).key, 'darwin-arm64');
+});
+
+test('SSH service modules are private to the active provider and verified before reuse', async t => {
+  const root = await mkdtemp(path.join(tmpdir(),'devkit-module-'));
+  t.after(() => rm(root,{recursive:true,force:true,maxRetries:3}));
+  const digest = value => createHash('sha256').update(value).digest('hex');
+  const calls = [];
+  const client = { exec(command, callback) {
+    calls.push(command);
+    const channel = new EventEmitter();
+    channel.stderr = new EventEmitter();
+    channel.end = () => {
+      channel.emit('data', Buffer.from(command.includes('DEVKIT_PLATFORM')
+        ? 'DEVKIT_PLATFORM linux\nDEVKIT_ARCH x86_64\nDEVKIT_HOME /home/test\n'
+        : command.includes('DEVKIT_PRESENT') ? 'DEVKIT_PRESENT\n' : 'v24.0.0\n'));
+      channel.emit('close',0);
+    };
+    channel.destroy = () => {};
+    callback(null,channel);
+  } };
+  let active;
+  const store = {
+    current: id => id === active?.id ? active : undefined,
+    file: (id,member) => { assert.equal(id,active.id); return path.join(root,path.basename(member)); },
+  };
+  const provider = async value => {
+    const name = 'server/ssh-sample-' + digest(value) + '.mjs';
+    active = { id:'sample', sha256:digest(name), service:{version:1}, assets:{files:[name]} };
+    await writeFile(store.file(active.id,name),value);
+    return active;
+  };
+  const select = (owner,slot='sample',authorize=()=>{}) =>
+    prepareSshModule(store,owner,client,'linux',slot,authorize);
+  const first = await provider('export default 1;');
+  await assert.rejects(select(first,'../sample'), {status:403});
+  await assert.rejects(select(first,'missing'), {status:403});
+  await assert.rejects(select({...first,id:'other'}), {status:403});
+  await assert.rejects(select(first,'sample',() => {throw Error('revoked');}), /revoked/);
+  assert.equal(calls.length,0);
+  const initial = await select(first);
+  assert.ok(calls.at(-1).includes(initial.filename));
+  const next = await provider('export default 2;');
+  await assert.rejects(select(first), {status:403});
+  const upgraded = await select(next);
+  assert.notEqual(initial.filename,upgraded.filename);
+  const count = calls.length;
+  await writeFile(store.file(next.id,next.assets.files[0]),'altered');
+  await assert.rejects(select(next), {status:403});
+  active = undefined;
+  await assert.rejects(select(next), {status:403});
+  assert.equal(calls.length,count);
 });
 
 test('local inventory and a fast host remain accessible while another host is deploying', async t => {

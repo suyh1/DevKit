@@ -61,3 +61,29 @@ describe('versioned workspace SDK', () => {
     expect(read).not.toHaveBeenCalled();
   });
 });
+
+it('uses only a provider’s own routes, including after protocol collisions and guest permission changes', async () => {
+  const display = (id: string) => ({ ...panel(id), contributes: { workspaces: ['notes'], protocols: ['sample'] } });
+  let current = createPluginRegistry([display('one'), display('two')]);
+  const protocol = 'examples/one/protocols/sample';
+  const call = vi.fn(async (method: string, input: { slot: string }) => ({ data: [method, input.slot] }));
+  vi.stubGlobal('window', { devkitDesktop: { lanHosts: call } });
+  const api = await workspaceBindings(['devkit:v1/remote', 'devkit:v1/connections'], 'one', () => current);
+  const { workspaceUrl, remoteResponse } = api['devkit:v1/remote'];
+  const { lanRequest } = api['devkit:v1/connections'];
+  expect(workspaceUrl('notes', 'download')).toBe('/api/' + encodeURIComponent(key('one')) + '/download');
+  expect(() => workspaceUrl(key('two'), 'download')).toThrow(/授权/);
+  expect(() => workspaceUrl('notes', '../other')).toThrow(/无效/);
+  expect(() => remoteResponse('/api/notes/../other', {})).toThrow(/无效/);
+  expect(() => workspaceUrl('lan-hosts', 'send-sample')).toThrow(/授权/);
+  current.allowedOperations = [{ provider: 'one', slot: protocol, section: 'lan-hosts', action: 'send-sample' }];
+  expect(workspaceUrl('lan-hosts', 'send-sample')).toBe('/api/lan-hosts/send-sample');
+  expect(() => workspaceUrl('lan-hosts', 'foreign')).toThrow(/授权/);
+  current.allowedOperations = [];
+  expect(() => workspaceUrl('lan-hosts', 'send-sample')).toThrow(/授权/);
+  await expect(lanRequest('protocol-call', { slot: 'sample', action: 'probe' })).resolves.toEqual(['protocol-call', protocol]);
+  await expect(lanRequest('protocol-call', { slot: 'examples/two/protocols/sample', action: 'probe' })).rejects.toThrow(/授权/);
+  current = createPluginRegistry([display('two')]);
+  await expect(lanRequest('protocol-call', { slot: 'sample', action: 'probe' })).rejects.toThrow(/授权/);
+  expect(call).toHaveBeenCalledTimes(1);
+});

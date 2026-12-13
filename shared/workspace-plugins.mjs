@@ -108,7 +108,7 @@ export function createPluginRegistry(active, owners = {}) {
             collaborationPreset:entry?.collaborationPreset===true, id, name:entry?.name ?? plugin.name, description:entry?.sharingDescription ?? entry?.description ?? plugin.description,
             ...(entry?.portalDescription && {portalDescription:entry.portalDescription}),
             readLabel:entry?.readLabel ?? '已授权的内容', permissions:plugin.permissions.filter(p=>!grants || grants.some(g=>g.key===p.id)).map(p=>({
-              key:p.id,label:grants?.find(g=>g.key===p.id)?.label ?? p.label,detail:grants?.find(g=>g.key===p.id)?.detail ?? p.detail ?? p.label,risk:p.risk
+              key:p.id,label:grants?.find(g=>g.key===p.id)?.label ?? p.label,detail:grants?.find(g=>g.key===p.id)?.detail ?? p.detail ?? p.label,risk:p.risk,...(p.presets && {presets:p.presets})
             })) };
         }
       }

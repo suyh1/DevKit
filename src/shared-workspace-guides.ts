@@ -99,13 +99,13 @@ export const sharedWorkspaceGuides: Partial<Record<WorkspaceModuleId, SharedWork
     ],
     playbooks: [
       {
-        title: '配合「HTTP 代理与故障注入」联调与补录文档',
+        title: '用 cURL 复现请求并补录接口文档',
         badge: '联动推荐',
         summary: '先抓真实请求，再把接口导入工作台沉淀为长期回归用例。',
         steps: [
-          '在「HTTP 代理与故障注入」抓到前端发出的真实请求，点击「复制 cURL」。',
+          '从浏览器开发者工具的「网络」面板复制请求为 cURL，检查并移除不应保存的凭据。',
           '在「HTTP 调试」导入该请求或直接粘贴到工作台总览转入，补充环境变量 {{baseUrl}} 并保存。',
-          '接口结构稳定后导出 OpenAPI 或直接导入「接口模拟服务」供前端并行开发。',
+          '接口结构稳定后导出 OpenAPI，交给前端同事联调。',
         ],
       },
     ],
@@ -116,7 +116,7 @@ export const sharedWorkspaceGuides: Partial<Record<WorkspaceModuleId, SharedWork
     ],
     storage: 'configs/http/api-workspace.json（含快照与原子写入保护）；共享网页「快速请求」集合独立保存在访客浏览器本地。',
     tips: [
-      '「HTTP 调试」作为主动发请求的客户端，适合验证单个接口；若要拦截前端/App 正在发出的流量并做故障注入，请使用「HTTP 代理与故障注入」。',
+      '「HTTP 调试」只发送你提交的请求。如果需要复现其他客户端的请求，请先复制为 cURL 再导入。',
     ],
     related: ['projects'],
     keywords: ['http', 'api', '接口调试', 'openapi', 'swagger', 'schema', 'multipart'],
@@ -234,13 +234,13 @@ export const sharedWorkspaceGuides: Partial<Record<WorkspaceModuleId, SharedWork
     ],
     playbooks: [
       {
-        title: '故障发生时一键进入「故障快照与复盘」',
-        badge: '应急联动',
-        summary: '监控发现服务不可用时，第一时间冻结多源现场快照供事后定位根因。',
+        title: '按故障时间线核对异常与恢复',
+        badge: '排查故障',
+        summary: '结合最近的响应趋势和故障记录，判断异常持续时间及影响范围。',
         steps: [
           '在「监控中心」确认告警发生时间与异常服务。',
-          '切到「故障快照与复盘」点击「采集故障快照」，并发抓取告警时刻的日志、服务状态、容器、端口与配置摘要。',
-          '结合时间线定位根因后，一键生成复盘文档沉淀到「团队知识库」。',
+          '对照关联项目、服务或远程主机的状态和同一时段的日志，确认故障范围。',
+          '修复后立即检测，在时间线上核对恢复时间，并检查后续响应是否稳定。',
         ],
       },
     ],

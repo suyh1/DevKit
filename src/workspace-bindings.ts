@@ -4,7 +4,7 @@ import exportsV1 from '../shared/sdk/workspace-exports-v1.json';
 import { localEntry, resolveEntry, type PluginRegistry } from '../shared/workspace-plugins.mjs';
 
 type Name = keyof DevKitWorkspaceV1;
-type Route = (page: string) => string;
+type Route = (page: string, operation?: string) => string;
 type OwnRoutes = (group?: "protocols" | "workspaces") => Map<string, string>;
 type Loaders = { [K in Name]: (route: Route, own: OwnRoutes, request: Route) => Promise<DevKitWorkspaceV1[K]> };
 
@@ -127,14 +127,14 @@ const loaders: Loaders = {
     return {
       workspaceUrl(page, action) {
         if (!/^[a-zA-Z0-9_-]+$/.test(action)) throw Error('无效的工作区操作。');
-        return '/api/' + encodeURIComponent(request(page)) + '/' + action;
+        return '/api/' + encodeURIComponent(request(page, action)) + '/' + action;
       },
       remoteResponse(path, options) {
         const parts = /^[/]api[/]([^/]+)[/]([a-zA-Z0-9_-]+)([?].*)?$/.exec(path);
         if (!parts) throw Error('无效的工作区地址。');
-        return remoteResponse('/api/' + encodeURIComponent(request(decodeURIComponent(parts[1]))) + '/' + parts[2] + (parts[3] ?? ''), options);
+        return remoteResponse('/api/' + encodeURIComponent(request(decodeURIComponent(parts[1]), parts[2])) + '/' + parts[2] + (parts[3] ?? ''), options);
       },
-      remoteRequest: (page, ...args) => remoteRequest(request(page), ...args),
+      remoteRequest: (page, action, ...args) => remoteRequest(request(page, action), action, ...args),
       remoteAccess() {
         const current = remoteAccess();
         if (!current) return null;
@@ -154,7 +154,7 @@ const loaders: Loaders = {
       useWorkspaceResource: page => useWorkspaceResource(route(page)),
       openWorkspaceLink: (page, id) => openWorkspaceLink(route(page), id),
       workspaceHash: (page, id) => workspaceHash(route(page), id),
-      workspaceSearch: (pages, ...args) => workspaceSearch(pages.map(route), ...args),
+      workspaceSearch: (pages, ...args) => workspaceSearch(pages.map(page => route(page)), ...args),
     };
   },
   'devkit:v1/related': async route => {
@@ -193,8 +193,11 @@ export async function workspaceBindings(names: string[], provider: string, live:
     }
     return pages;
   };
-  const request: Route = page => {
-    if (page === 'lan-hosts' && live().workspaces[page] === 'core') return page;
+  const request: Route = (page, operation) => {
+    const current = live();
+    if (operation && current.workspaces[page] === 'core' && current.allowedOperations?.some(item =>
+        item.provider === provider && item.section === page && item.action === operation &&
+        current.protocols[item.slot] === provider)) return page;
     const key = keys.find(key => key === page || localEntry(key) === page);
     const target = key && own().get(localEntry(key));
     if (!target) throw Error('工作区已停用或不再授权。');

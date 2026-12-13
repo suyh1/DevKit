@@ -33,7 +33,7 @@ function normalizeTls(tls) {
 
 export async function createProjectHost(store, dist, managers = { nginx: () => null, library: () => null }) {
   const workspaces = createSharedWorkspaces(managers);
-  const audit = createSharingAudit(store.directory);
+  const audit = managers.pluginServices?.auditLog ?? createSharingAudit(store.directory);
   let server, activeContext,
     settings = await store.settings();
   const sessions = new Map(),
@@ -431,7 +431,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
                 ensureCurrentSession();
                 response.writeHead(200, { 'Content-Type': sessionAction.mode === 'binary' ? 'application/octet-stream' : 'text/plain; charset=utf-8', 'X-DevKit-Session': id, 'X-DevKit-File-Access': drive ? '1' : '0', 'X-Accel-Buffering': 'no' });
                 response.flushHeaders();
-                audit.record(session.visitor, 'lan-hosts.' + action, 'ok');
+                audit.record(session.visitor, 'lan-hosts.' + action, 'ok', sessionAction.entryKey);
                 await pipeline(Readable.from(stream), response, { signal });
               } };
             }
@@ -462,11 +462,11 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             try {
               result = await workspaces.request(module, action, payload, { token, settings: next, declarations:schema, file, sessionStream, sessionAction, ensureCurrentSession });
             } catch (error) {
-              if (audited && (!streaming || !response.headersSent)) audit.record(session.visitor, key, error.status === 403 || error.status === 404 ? 'denied' : 'failed');
+              if (audited && (!streaming || !response.headersSent)) audit.record(session.visitor, key, error.status === 403 || error.status === 404 ? 'denied' : 'failed', sessionAction?.entryKey);
               throw error;
             }
             if (streaming) return;
-            if (audited) audit.record(session.visitor, key, result?.ok === false ? 'failed' : 'ok');
+            if (audited) audit.record(session.visitor, key, result?.ok === false ? 'failed' : 'ok', sessionAction?.entryKey);
             if (download) return;
             ensureCurrentSession();
             return json(200, result);

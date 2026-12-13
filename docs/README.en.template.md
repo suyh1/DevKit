@@ -9,19 +9,19 @@
 
 ## Get started
 
-**Looking for a missing tool or workspace?** Open [Official plugins](#official-plugins) in the sidebar and enable the plugin that provides it. The workbench shows built-in features and entries that enabled plugins have registered successfully. For example, enabling **团队知识库与开发文档** (Knowledge base and developer docs) adds both team knowledge and developer docs to **共享栏目** (Shared workspaces). Disabling or uninstalling the plugin hides both entries and their tabs. Saved documents stay on the host.
+**Looking for a missing tool or workspace?** Open [Official plugins](#official-plugins) in the sidebar and enable the plugin that provides it. The workbench shows built-in features and entries that enabled plugins have registered successfully. A plugin may add several workspaces. Disabling or uninstalling the plugin hides all of its entries and tabs. Saved data stays on the host.
 
 Install the tools and workspaces you need from [Official plugins](#official-plugins). On a shared host, review visitor permissions and saved settings before enabling background services. For offline use, download the package and its matching signed catalog together.
 
 1. Download the `.exe` installer for Windows, the `.deb` for your Linux architecture, or the `arm64.dmg` for an Apple Silicon Mac. The desktop app includes Electron {{ELECTRON_VERSION}} and Chromium. The interface is in Simplified Chinese.
-2. Open **总览** (Overview) and paste JSON, a URL or a log snippet to see matching tools. A URL can open as a quick HTTP request. Drop two ZIP or JAR files to compare them. Once you enable the Excel workbook inspector, you can also drop a spreadsheet here.
+2. Open **总览** (Overview) and paste JSON, a URL or a log snippet to see matching tools. A URL can open as a quick HTTP request. Drop two ZIP or JAR files to compare them.
 3. Press **Ctrl+K** on Windows or Linux, or **Cmd+K** on macOS, to search. Try `JSON` or `CSV`, open a sample, then import your file. You can copy the result, export it or send it to another tool.
 
 Preview light and dark samples in **Official Plugins → Themes** before installing. In **Preferences → Appearance → Theme style**, choose **Both** to use one palette set or select **Light only** and **Dark only** to assign different themes. Following system appearance switches between those choices while keeping font size and density. Try the form, table, code and error samples. Cancel, close the picker or wait 30 seconds to restore the previous look. Select **Apply theme** to save it. You can undo the last change. An unavailable theme falls back to default colors for that mode. Settings offers a link to install or enable it. Try a workspace frame, navigation, overview, tool card style, widgets or status items independently. Review replacements before applying. Each widget needs your permission to show recent or favorite tool names. Reorder items, undo the last change, or reset one section. **Restore default interface** returns to the built-in theme and layout without removing installed packages. Under **Themes for visitors**, allow a theme on the portal or a quick transfer page separately. Access is off by default and resets on upgrade. Visitors choose which modes to update under **Appearance**. The portal and transfer page save separate choices in each browser. Withdrawing access restores default colors only for the affected modes.
 
 Tool inputs and results stay in memory by default. DevKit warns about unsaved text tasks before exit or reload. Use **工作区** (Workspace) to save and reopen those tasks. Find the built-in tool directory under **偏好设置 → 使用说明** (Preferences → User Guide). Preferences, favorites, saved API collections and project settings persist locally. Sharing a workspace, connecting to a host, monitoring an endpoint or sending a request uses the network.
 
-In Overview, type a short question and pause to see suggested actions. For example, `9020端口是谁在用` opens the listening-process view filtered to port 9020. Asking for JSON from a TSV file selects the tab delimiter, and asking to read a QR code opens the scanner. The tool library also links to a matching shared action, and global search respects the shared sections available to you. Typo matching and common requests work immediately. Install Offline smart search on the desktop or sharing host for additional Chinese sentence matching on the user’s device. Longer text can be pasted or submitted with **识别内容**.
+With a compatible search plugin enabled, type a short question in Overview and pause to see suggested actions. For example, `9020端口是谁在用` opens the listening-process view filtered to port 9020. Asking for JSON from a TSV file selects the tab delimiter, and asking to read a QR code opens the scanner. The tool library also links to a matching shared action, and global search respects the shared sections available to you. Without a search plugin, use a tool name or plugin command. Longer text can be pasted or submitted with **识别内容**.
 
 ## Offline tools
 
@@ -92,7 +92,7 @@ Press Ctrl + Shift + F12 (Command + Shift + F12 on macOS) to pause the active ap
 
 Open **Official plugins** to refresh the signed catalog. For an offline install, copy the selected package together with its signed catalog. See the [plugin directory](https://github.com/suyh1/DevKit-Plugins) for features, commands, supported platforms and downloads.
 
-Workspace packages include their own interface and background services. Update workspace, remote desktop, geography and search plugins alongside this migration. Earlier packages lack the new modules. Disabling a plugin stops its services and keeps saved data.
+Workspace packages include their own interface and background services. Update any plugin that reports an incompatible interface. Disabling a plugin stops its services and keeps saved data.
 
 Windows and Debian installers register the command during installation. On macOS, move DevKit.app to Applications and launch it once. Open a new terminal and run `devkit plugin --help`. If the name is taken, run the launcher directly from `bin\devkit.cmd` in the Windows installation folder, `/opt/devkit/bin/devkit` on Linux or `/Applications/DevKit.app/Contents/Resources/bin/devkit` on macOS.
 

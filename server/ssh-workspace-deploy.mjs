@@ -14,7 +14,7 @@ const managerFiles = [
   'server/ssh-workspace-agent.mjs', 'server/ssh-windows-process.mjs', 'server/ssh-lines.mjs', 'server/managed-workspace.mjs', 'server/project-lock.mjs', 'server/atomic-file.mjs',
   ...['manager', 'process', 'policies', 'supervisor-client', 'supervisor-worker', 'autostart', 'replacement', 'configs', 'log-writer', 'console'].map(name => `server/jar-${name}.mjs`),
   ...['manager', 'process', 'create', 'inspection', 'directories'].map(name => `server/nginx-${name}.mjs`),
-  'server/darwin-process.mjs', 'server/fleet-baseline.mjs', 'shared/nginx.mjs', 'shared/file-timestamp.mjs',
+  'server/darwin-process.mjs', 'shared/nginx.mjs', 'shared/file-timestamp.mjs',
 ];
 let bundle;
 function managerBundle() {
@@ -157,7 +157,7 @@ export async function selectSshRuntime(target, { exists, version, loadRuntime = 
   if (node) return { runner: portableRunner, portable: true, runtimeDir, node, detail: '将从本机插件部署 Node.js v' + sshNodeVersion };
   const labels = { 'win32-x64': 'Windows x64', 'linux-x64': 'Linux x64', 'linux-arm64': 'Linux ARM64' };
   const platform = labels[target.key] || target.key;
-  const hint = release ? `，也可在管理端的“官方插件”安装「远程托管运行时（${platform}）」后重试` : '';
+  const hint = release ? `，也可在管理端的“官方插件”中安装适用于 ${platform} 的 Node.js 运行时后重试` : '';
   throw new Error(`目标机（${platform}）需要 Node.js 24 或更高版本。请在目标机安装，并确认用同一 SSH 账号执行 node --version 可看到 v24 或更高版本${hint}。`);
 }
 
@@ -167,16 +167,17 @@ export async function inspectSshRuntime(client, target, loadRuntime = sshNodeAss
     (await sshExec(client, remote.executable(runner, ['--version'], portable)).catch(() => '')).split(/\r?\n/).map(line => line.trim()) });
 }
 
-async function prepareSshWorkspace(client, preferred, { loadRuntime = sshNodeAsset, stage } = {}) {
+async function prepareSshWorkspace(client, preferred, { loadRuntime = sshNodeAsset, stage, module } = {}) {
   const target = await detectSshTarget(client, preferred);
   const { runner, portable, runtimeDir, node } = await inspectSshRuntime(client, target, loadRuntime);
   const remote = remoteCommands(client, target);
-  const { files, folder } = await managerBundle();
-  const needsScripts = !await remote.exists(`${folder}/ready`);
+  const { files, folder } = module ?? await managerBundle();
+  const needsScripts = module ? !await remote.exists(module.filename, module.sha256) : !await remote.exists(`${folder}/ready`);
   if (node || needsScripts) stage?.('deploying');
   let allowSftp = true;
 
   async function install(files) {
+    module?.check();
     const staged = files.map(file => ({ ...file, temporary: `${file.filename}.${randomUUID()}.tmp`, attempted: false, uploaded: false }));
     try {
       const sftp = allowSftp ? await trySftp(client) : null;
@@ -194,11 +195,13 @@ async function prepareSshWorkspace(client, preferred, { loadRuntime = sshNodeAss
       // Publish over SSH after closing SFTP so that deployment also works with
       // an SSH server that allows only one session channel per connection.
       for (const file of staged) {
+        module?.check();
         if (!file.uploaded) {
           if (file.attempted) await remote.discard(file.temporary);
           file.attempted = true;
           await remote.write(file.temporary, file.stream());
         }
+        module?.check();
         await remote.publish(file.temporary, file.filename, file.sha256, file.executable);
         file.attempted = false;
       }
@@ -215,7 +218,11 @@ async function prepareSshWorkspace(client, preferred, { loadRuntime = sshNodeAss
     if (!version.split(/\r?\n/).includes('v' + node.version))
       throw new Error(`便携 Node.js 在 ${target.key} 无法启动。请检查目标系统运行库和用户目录执行权限，或为 SSH 账号安装可运行的 Node.js 24+ 后重试。`);
   }
-  if (needsScripts) {
+  if (needsScripts && module) {
+    module.check();
+    await remote.directories([folder]);
+    await install([module]);
+  } else if (needsScripts) {
     await remote.directories([`${folder}/server`, `${folder}/shared`]);
     await install([...files, ['ready', Buffer.from('ready')]].map(([name, bytes]) => ({
       filename: `${folder}/${name}`, stream: () => Readable.from([bytes]), sha256: createHash('sha256').update(bytes).digest('hex'),
@@ -229,13 +236,29 @@ export async function deploySshWorkspace(client, preferred, options) {
   return { platform, stream: await sshCall(client, 'exec', command([`${folder}/server/ssh-workspace-agent.mjs`])) };
 }
 
-export async function readSshBaseline(client, preferred, input) {
-  const { folder, command } = await prepareSshWorkspace(client, preferred);
-  const before = Date.now();
-  const sample = Number(await sshExec(client, command(['-p', 'Date.now()'])));
-  const after = Date.now();
-  if (!Number.isSafeInteger(sample) || sample <= 0) throw new Error('目标主机未返回有效的时钟时间。');
-  const encoded = Buffer.from(JSON.stringify(input), 'utf8').toString('base64url');
-  const baseline = await sshExec(client, command([`${folder}/server/fleet-baseline.mjs`, encoded]), { timeout: 20_000, maxOutput: 96_000 });
-  return { ...JSON.parse(baseline), clockOffsetMs: Math.round(sample - (before + after) / 2) };
+// A private, content-addressed member of the calling service. The slot is
+// never a local path, a remote filename or a command supplied by a visitor.
+export async function prepareSshModule(store, owner, client, preferred, slot, authorize) {
+  const denied = () => Object.assign(Error('未授权的插件服务模块。'), { status:403 });
+  if (!store || !owner?.service || typeof slot !== 'string' || !/^[a-z][a-z0-9-]{0,47}$/.test(slot)
+      || typeof authorize !== 'function') throw denied();
+  const pattern = new RegExp('^server/ssh-' + slot + '-([a-f0-9]{64})[.]mjs$');
+  const check = () => {
+    authorize();
+    const active = store.current(owner.id);
+    if (!active?.service || active.sha256 !== owner.sha256) throw denied();
+    return active;
+  };
+  const matches = check().assets.files.filter(name => pattern.test(name));
+  if (matches.length !== 1) throw denied();
+  const [member] = matches, [,sha256] = pattern.exec(member);
+  const bytes = await readFile(store.file(owner.id,member));
+  if (createHash('sha256').update(bytes).digest('hex') !== sha256) throw denied();
+  check();
+  const folder = '.devkit-ssh/modules', filename = `${folder}/${sha256}.mjs`;
+  const { command } = await prepareSshWorkspace(client, preferred, {
+    module:{ folder, filename, sha256, stream:() => Readable.from([bytes]), check },
+  });
+  check();
+  return { filename, command };
 }

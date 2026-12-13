@@ -1,5 +1,5 @@
 import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
-import { entryKey, validateDeclaration, validateVariants } from '../shared/plugin-contract-v2.mjs';
+import { serviceActions, entryKey, validateDeclaration, validateVariants } from '../shared/plugin-contract-v2.mjs';
 import { desktopOwner } from '../shared/workspace-plugins.mjs';
 import { verify } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -84,11 +84,18 @@ export function supportedPluginFor(item, platform, reference = []) {
   if (item.collaboration !== undefined && (item.collaboration !== true || !item.contributes.workspaces?.length)) return false;
   if (item.service !== undefined && (!item.service || item.service.version !== 1 ||
       !hash.test(item.service.digest) || !(item.contributes.workspaces?.length || item.contributes.protocols?.length) ||
-      Object.keys(item.service).some(key => !['version','digest','background','publicRoute','resources','consent'].includes(key)) ||
+      Object.keys(item.service).some(key => !['version','digest','actionsDigest','background','publicRoute','resources','consent'].includes(key)) ||
       ['publicRoute','resources','background'].some(key => item.service[key] !== undefined && typeof item.service[key] !== 'boolean') ||
       (item.service.publicRoute && item.contributes.workspaces?.some(id => ['api','assets','official-plugins'].includes(id))) ||
       (item.service.consent && (!item.service.background || !['enable','disable'].every(key =>
         typeof item.service.consent[key] === 'string' && item.service.consent[key].length <= 512))))) return false;
+  if (item.service) {
+    if (!item.assets?.files.includes('server/service.mjs')) return false;
+    if (item.service.actionsDigest === undefined) {
+      if (item.assets.files.includes('server/actions.json')) return false;
+      try { serviceActions(item); } catch { return false; }
+    } else if (!hash.test(item.service.actionsDigest) || !item.assets.files.includes('server/actions.json')) return false;
+  }
   // Development fixtures may supply a previously verified reference to test
   // ownership changes independently of installation.
   const previous = reference.find(row=>row.id===item.id);

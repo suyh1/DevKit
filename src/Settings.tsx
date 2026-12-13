@@ -108,8 +108,8 @@ export default function Settings({ trial, setTrial, preferences, onChange, favor
             <span>{activeTheme.name}</span>
           </span>
         </summary>
-        <fieldset className="theme-picker">
-          <legend className="sr-only">主题风格</legend>
+        <div className="theme-picker" role="group" aria-label="主题风格">
+          <div className="theme-picker-scroll">
           <div className="theme-picker-header">
             <div className="theme-picker-summary">
               <strong>当前主题：{activeTheme.name}</strong>
@@ -159,12 +159,13 @@ export default function Settings({ trial, setTrial, preferences, onChange, favor
               </span>
             </label>;
           })}</div>
+          </div>
           {trial && <div className="theme-actions"><span>正在试用 · 30 秒后恢复</span>
             <button type="button" className="secondary-button" onClick={()=>setTrial?.('')}>取消试用</button>
             <button type="button" className="run-button primary-button" disabled={!themeStyle(trial.key)} onClick={()=>{setUndo(pair);applyTheme(preview)}}>应用主题</button></div>}
           {!trial && undo && <div className="theme-actions"><button type="button" className="text-button"
             onClick={()=>{applyTheme(undo);setUndo(undefined)}}>撤销上次主题更改</button></div>}
-        </fieldset>
+        </div>
       </FloatingDetails>
       <ThemeVisibility/>
       <LayoutSettings reset={()=>{setUndo(undefined);applyTheme({light:'default',dark:'default'})}} />

@@ -130,7 +130,7 @@ app.on('browser-window-created', (_event, window) => {
         }
         for (const id of ids) if (!list.find(item => item.id === id)?.installedVersion) await install(id);
       }
-      if (!focusedRun || process.env.DEVKIT_TEST_WORKSPACE_PACKAGES || process.env.DEVKIT_TEST_TOOL_PACKAGES || process.env.DEVKIT_TEST_TODO_PLUGIN_ONLY || process.env.DEVKIT_TEST_SEARCH_ONLY)
+      if (!focusedRun || process.env.DEVKIT_TEST_WORKSPACE_PACKAGES || process.env.DEVKIT_TEST_TOOL_PACKAGES || process.env.DEVKIT_TEST_CATALOG_ONLY || process.env.DEVKIT_TEST_SEARCH_ONLY)
         await require('./plugin-test-suite.cjs').desktop('prepare')({ window, dialog, focusedRun });
       if (!focusedRun || process.env.DEVKIT_TEST_SEARCH_ONLY === '1') {
         await require('./search-smoke.cjs')(window);
@@ -140,16 +140,11 @@ app.on('browser-window-created', (_event, window) => {
         await require('./plugin-test-suite.cjs').desktop('shared-flows-smoke')(window, output);
         clearTimeout(timeout); app.exit(0); return;
       }
-      if (process.env.DEVKIT_TEST_ARCHIVE_ONLY === '1') {
-        await require('./plugin-test-suite.cjs').desktop('archive-rules-smoke')(window, installation, waitFor);
+      if (process.env.DEVKIT_TEST_CATALOG_ONLY === '1') {
+        await require('./plugin-test-suite.cjs').desktop('catalog-samples').focused({ window, output, installation, waitFor });
         clearTimeout(timeout); app.exit(0); return;
       }
-      if (process.env.DEVKIT_TEST_WORKSPACE_PAGES_ONLY === '1') {
-        await require('./plugin-test-suite.cjs').desktop('workspace-pages-smoke')(window, output);
-        await require('./plugin-test-suite.cjs').desktop('archive-rules-smoke')(window, installation, waitFor);
-        clearTimeout(timeout); app.exit(0); return;
-      }
-      if (process.env.DEVKIT_TEST_ANALYSIS_ONLY === '1' || process.env.DEVKIT_TEST_DIAGRAM_ONLY === '1') {
+      if (process.env.DEVKIT_TEST_ANALYSIS_ONLY === '1') {
         await require('./plugin-test-suite.cjs').desktop('analysis-workflows-smoke')(window);
         clearTimeout(timeout); app.exit(0); return;
       }
@@ -179,10 +174,6 @@ app.on('browser-window-created', (_event, window) => {
       }
       if (process.env.DEVKIT_TEST_COLLAB_ONLY === '1') {
         await require('./plugin-test-suite.cjs').desktop('collaboration-smoke')(window, output);
-        clearTimeout(timeout); app.exit(0); return;
-      }
-      if (process.env.DEVKIT_TEST_TODO_PLUGIN_ONLY === '1') {
-        await require('./plugin-test-suite.cjs').desktop('sharing-settings-smoke')(window, output);
         clearTimeout(timeout); app.exit(0); return;
       }
       if (process.env.DEVKIT_TEST_SHARING_SETTINGS_ONLY === '1') {
@@ -220,7 +211,7 @@ app.on('browser-window-created', (_event, window) => {
         await require('./close-smoke.cjs')(window, output);
         clearTimeout(timeout); return;
       }
-      if (process.env.DEVKIT_TEST_VNC_ONLY === '1') {
+      if (process.env.DEVKIT_TEST_SESSIONS_ONLY === '1') {
         await require('./plugin-test-suite.cjs')('session-smoke')(window, waitFor, {electron:require('electron'),remote:require('./remote-clipboard-smoke.cjs'),navigation:require('./navigation-helpers.cjs')});
         clearTimeout(timeout); app.exit(0); return;
       }
@@ -238,10 +229,6 @@ app.on('browser-window-created', (_event, window) => {
       }
       if (process.env.DEVKIT_TEST_LOGS_ONLY === '1') {
         await require('./logs-smoke.cjs')(window, output);
-        clearTimeout(timeout); app.exit(0); return;
-      }
-      if (process.env.DEVKIT_TEST_GEOGRAPHY_ONLY === '1') {
-        await require('./plugin-test-suite.cjs').desktop('geography-smoke').standalone(window, output, waitFor);
         clearTimeout(timeout); app.exit(0); return;
       }
       if (process.env.DEVKIT_TEST_WITHOUT_SHARING_SETTINGS !== '1') {
@@ -329,13 +316,7 @@ app.on('browser-window-created', (_event, window) => {
       }
       // Exercise the visible tool workspace, not only the worker transform API.
       const { openTool } = require('./navigation-helpers.cjs')(window);
-      await openTool('前端代码格式化');
-      await waitFor('document.querySelector(".task-pane:not([hidden]) h1")?.textContent === "前端代码格式化"');
-      await window.webContents.executeJavaScript('[...document.querySelectorAll(".task-pane:not([hidden]) .editor-footer button")].find(button => button.textContent.includes("示例")).click()');
-      await window.webContents.executeJavaScript('document.querySelector(".task-pane:not([hidden]) .run-button").click()');
-      await waitFor('document.querySelector(".task-pane:not([hidden]) .status-success") !== null');
-      await waitFor('document.querySelector(".task-pane:not([hidden]) .output-card .cm-content")?.textContent.includes("const users")');
-      await fs.writeFile(path.join(output, 'preview-developer-tools.png'), (await window.webContents.capturePage()).toPNG());
+      await require('./plugin-test-suite.cjs').desktop('catalog-samples').formatSample({ window, openTool, waitFor, fs, path, output });
       const option = async (key, value) => {
         await window.webContents.executeJavaScript(`document.querySelector('.task-pane:not([hidden]) .field-${key} button[value=${JSON.stringify(value)}]').click()`);
         await waitFor(`document.querySelector('.task-pane:not([hidden]) .field-${key} button[aria-pressed=true]')?.value === ${JSON.stringify(value)}`);

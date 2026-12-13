@@ -31,3 +31,20 @@ test('reject duplicate routes and ignore unowned declarations',()=>{
   const unowned=createPluginRegistry([{...provider,contributes:{protocols:['third']}}]);
   assert.equal(workspacePluginFor('projects','send-sample',unowned),undefined);
 });
+
+test('guest operation names follow the signed protocol, surface and additional per-operation rights', () => {
+  const linked = { ...provider, portalAccess: [{
+    ...binding('alpha', ['read'], ['read-sample','send-sample']),
+    operations: { 'read-sample': { mode: 'json' }, 'send-sample': { mode: 'upload', grants: ['share'] } },
+  }] };
+  const registry = createPluginRegistry([linked]);
+  const projected = grants => sharedPluginSnapshot({ snapshot: () => ({ registry, revisions: { sample: 'installed' } }) },
+    { projects: { enabled: true, ...grants } }).registry;
+  const link = { section: 'projects', provider: 'sample', slot: 'alpha' };
+  assert.equal(projected({ share: true }).allowedOperations, undefined);
+  assert.deepEqual(projected({ read: true }).allowedOperations, [{ ...link, action: 'read-sample' }]);
+  const visible = projected({ read: true, share: true });
+  assert.deepEqual(visible.allowedOperations, [{ ...link, action: 'read-sample' }, { ...link, action: 'send-sample' }]);
+  assert.equal(visible.portalAccess, undefined);
+  assert.equal(projected({ read: true, share: true, enabled: false }).allowedOperations, undefined);
+});

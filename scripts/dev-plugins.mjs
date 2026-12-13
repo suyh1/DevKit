@@ -15,11 +15,11 @@ import { prepareDevPlugins } from './dev-plugin-fixture.mjs';
 import { buildDevDesktop, loadDevHost } from './dev-plugin-host.mjs';
 
 const help = `用法（从 DevKit 根目录运行，Node.js 24）
-  npm run dev:plugins -- cron-jobs protobuf           构建、校验并在临时宿主安装
+  npm run dev:plugins -- <目录名> [目录名…]           构建、校验并在临时宿主安装
   npm run dev:plugins -- --changed                   检查插件库里尚未提交的新增或修改
   npm run dev:plugins -- demo-upper --run demo-upper hello
-  npm run dev:plugins -- --smoke cron-jobs protobuf   使用 Electron 运行界面回归
-  npm run dev:plugins -- --desktop cron-jobs          打开隔离的桌面预览
+  npm run dev:plugins -- --smoke <目录名> [目录名…]   使用 Electron 运行界面回归
+  npm run dev:plugins -- --desktop <目录名>          打开隔离的桌面预览
 
 指定 plugins/ 下的目录名，可同时指定多个。默认读取 ../DevKit-Plugins，
 也可以用 DEVKIT_PLUGINS_REPO 指定插件仓库。运行前在两仓分别执行 npm ci。
