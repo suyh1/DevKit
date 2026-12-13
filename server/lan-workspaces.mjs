@@ -6,7 +6,7 @@ import { connectSsh, openSshShell, runSshCommand, sshCall } from './lan-ssh.mjs'
 import { requestSsh } from './ssh-management.mjs';
 import { shareTransport, sshTransport } from './lan-transports.mjs';
 import { diagnoseHost } from './lan-diagnostics.mjs';
-import { openProtocol, serialDevices } from './protocol-driver-host.mjs';
+import { openProtocol, protocolDevices } from './protocol-driver-host.mjs';
 import { localChild, localFiles } from './sftp-local.mjs';
 import { useSftp } from './lan-sftp.mjs';
 import { discoverHosts, lanInterfaces } from './lan-discovery.mjs';
@@ -212,7 +212,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
       if (!protocolServices) throw Error('请先启用远程桌面插件。');
       return protocolServices.protocol(action === 'open-rdp' ? 'rdp' : 'vnc', 'local', action, value);
     }
-    if (action === 'serial-list' && !web) return serialDevices(plugins);
+    if (action === 'protocol-devices' && !web) return protocolDevices(value?.mode, plugins);
     if (action === 'list') return store.list().map(publicHost);
     if (action === 'routing-fingerprint' || action === 'routing-enroll') {
       if (web) throw Object.assign(new Error('请在 DevKit 桌面端补录管理档案。'), { status:403 });
@@ -255,7 +255,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
     if (action === 'import-preview') return store.previewImport(value, !!web);
     if (action === 'import-connections') { const result = await store.importConnections(value, web); invalidate(); return result; }
     if (['save', 'import', 'remove'].includes(action)) { const result = await store[action](value, web); invalidate(); return result; }
-    if (action === 'file-status') { const entry = ownedTerminal(value?.id, owner); return { closed: entry.closed || (entry.host.mode === 'ftp' && entry.client.closed), transfer: entry.transfer && { id: entry.transfer.id, bytes: entry.transfer.bytes } }; }
+    if (action === 'file-status') { const entry = ownedTerminal(value?.id, owner); return { closed: entry.closed || (!!entry.transferFile && entry.client.closed), transfer: entry.transfer && { id: entry.transfer.id, bytes: entry.transfer.bytes } }; }
     if (action === 'terminal-close') {
       if (terminals.get(value?.id)?.owner === owner) await closeTerminal(value.id);
       return true;
@@ -273,11 +273,11 @@ export async function createLanWorkspaces(directory, transports = { share: share
         if (terminal.transfer?.id && terminal.transfer.id === value.transferId) terminal.transfer.controller.abort();
         return true;
       }
-      if (terminal.host.mode === 'ftp') {
+      if (terminal.transferFile) {
         if (!['file-list', 'file-upload', 'file-download'].includes(action)) throw new Error('请选择 SFTP 会话。');
-        if (terminal.fileBusy) throw new Error('FTP 会话正在处理文件操作。');
+        if (terminal.fileBusy) throw new Error('当前会话正在处理文件操作。');
         terminal.fileBusy = true;
-        try { return await terminal.useFtp(terminal, action, value, localFile); }
+        try { return await terminal.transferFile(terminal, action, value, localFile); }
         finally { terminal.fileBusy = false; }
       }
       if (!['sftp', 'ssh'].includes(terminal.host.mode)) throw new Error('此终端不提供文件服务。');
@@ -363,7 +363,8 @@ export async function createLanWorkspaces(directory, transports = { share: share
         return { message: 'SSH 登录成功。' };
       } catch (error) { if (error.fingerprint) throw new Error(`${error.message} 当前指纹：${error.fingerprint}`); throw error; }
     }
-    if ((action === 'terminal-open' && ['ssh', 'telnet', 'serial'].includes(host.mode)) || (action === 'file-open' && ['sftp', 'ftp'].includes(host.mode))) {
+    const external = !['ssh','sftp','share'].includes(host.mode);
+    if (action === 'terminal-open' && (external || host.mode === 'ssh') || action === 'file-open' && (external || host.mode === 'sftp')) {
       if (['ssh','sftp'].includes(host.mode) && !host.fingerprint) throw new Error('请先测试连接并确认 SSH 主机指纹。');
       if (terminals.size + openingTerminals >= 16) throw new Error('最多同时打开 16 个终端。');
       const generation = terminalGeneration;
@@ -371,10 +372,11 @@ export async function createLanWorkspaces(directory, transports = { share: share
       openingTerminals++;
       let opened;
       try {
-        if (host.mode === 'telnet') opened = await openProtocol(host, { size: dimensions(value) }, plugins);
-        else if (host.mode === 'serial') opened = await openProtocol(host, {}, plugins);
-        else if (host.mode === 'ftp') opened = await openProtocol(host, { password: await store.password(host) }, plugins);
-        else {
+        if (external) {
+          opened = await openProtocol(host, { size: dimensions(value), portal: !!web,
+            session: action === 'file-open' ? 'files' : 'terminal',
+            password: host.secret ? await store.password(host) : undefined }, plugins);
+        } else {
           const client = await openHost(host, {}, route);
           opened = action === 'file-open' ? { client } : await openSshShell(client, dimensions(value));
         }

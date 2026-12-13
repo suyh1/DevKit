@@ -24,20 +24,25 @@ async function loadDriver(mode, plugins) {
   }
 }
 
-export async function serialDevices(plugins = officialPlugins) {
-  const { driver, release } = await loadDriver('serial', plugins);
-  try { return await driver.serialDevices(); }
-  finally { await release(); }
+export async function protocolDevices(mode, plugins = officialPlugins) {
+  const { driver, release } = await loadDriver(mode, plugins);
+  try {
+    if (driver.sessionKind !== 'device' || typeof driver.listDevices !== 'function') throw missing('请更新设备驱动插件。');
+    return await driver.listDevices();
+  } finally { await release(); }
 }
 
 // A session owns its lease from the start of connection setup until both the
 // transport and any active file transfer have finished, including cleanup.
-export async function openProtocol(host, { size, password } = {}, plugins = officialPlugins) {
+export async function openProtocol(host, { size, password, session, portal = false } = {}, plugins = officialPlugins) {
   const { driver, release } = await loadDriver(host.mode, plugins);
   try {
-    const opened = host.mode === 'serial' ? await driver.openSerial(host)
-      : host.mode === 'ftp' ? await driver.openFtp(host, password)
-      : await driver.openTelnet(host, size);
+    const kind = driver.sessionKind;
+    if (!['terminal','device','files'].includes(kind) || typeof driver.openSession !== 'function' ||
+        kind === 'files' && typeof driver.transferFile !== 'function') throw missing('请更新连接插件。');
+    if (portal && kind === 'device') throw Error('此设备只允许从桌面端连接。');
+    if (session && session !== (kind === 'files' ? 'files' : 'terminal')) throw Error('此插件不提供所选会话类型。');
+    const opened = await driver.openSession(host, { size, password });
     const connection = opened.connection ?? opened.client;
     let transfer, closing;
     const dispose = () => closing ??= Promise.resolve().then(async () => {
@@ -54,9 +59,9 @@ export async function openProtocol(host, { size, password } = {}, plugins = offi
     }
     return {
       ...opened, dispose,
-      ...(host.mode === 'ftp' && {
-        useFtp(entry, action, value, file) {
-          transfer = driver.useFtp(entry, action, value, file);
+      ...(driver.sessionKind === 'files' && {
+        transferFile(entry, action, value, file) {
+          transfer = driver.transferFile(entry, action, value, file);
           return transfer;
         },
       }),

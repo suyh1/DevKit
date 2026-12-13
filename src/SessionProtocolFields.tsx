@@ -10,10 +10,10 @@ export function SerialAddress({ draft, patch }: Props) {
   useEffect(() => {
     let active = true;
     setError(''); setDevices(undefined);
-    void lanRequest<NonNullable<typeof devices>>('serial-list').then(rows => { if (active) setDevices(rows); })
+    void lanRequest<NonNullable<typeof devices>>('protocol-devices', { mode: draft.mode }).then(rows => { if (active) setDevices(rows); })
       .catch(error => { if (active) setError(error.message); });
     return () => { active = false; };
-  }, [refresh]);
+  }, [draft.mode, refresh]);
   return <div className="lan-field lan-address"><label htmlFor={list + '-input'}>串口设备</label>
     <div className="lan-device-picker"><TextInput id={list + '-input'} data-modal-focus list={list} required value={draft.address} placeholder="COM3 或 /dev/ttyUSB0" onChange={e => patch({ address: e.target.value })} />
       <button type="button" className="icon-button" aria-label="刷新串口设备" onClick={() => setRefresh(i => i + 1)}><RefreshCw size={15} /></button></div>

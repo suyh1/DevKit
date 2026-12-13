@@ -78,13 +78,13 @@ async function verify(window) {
           const rect = panel.getBoundingClientRect();
           return {
             visible: rect.width > 0 && rect.height > 0 && rect.top < innerHeight && rect.bottom > 0,
-            bounds: rect.toJSON(),
+            bounds: rect.toJSON(), panelClass:panel.className, children:[...panel.children].map(el=>[el.className,el.scrollWidth,el.clientWidth]),
             pageOverflow: document.documentElement.scrollWidth - innerWidth,
             panelOverflow: panel.scrollWidth - panel.clientWidth,
             ...(panel.scrollWidth>panel.clientWidth+1 && {outside:[...panel.querySelectorAll('*')].flatMap(el=>{
               const box=el.getBoundingClientRect();
-              if(!box.width || (box.right<=rect.right+1 && box.left>=rect.left-1)) return [];
-              return [[el.tagName,el.getAttribute('class'),Math.round(box.left),Math.round(box.width),getComputedStyle(el).overflowX]];
+              if(!box.width || (box.right<=rect.right+1 && box.left>=rect.left-1 && el.scrollWidth<=el.clientWidth+1)) return [];
+              return [[el.tagName,el.getAttribute('class'),Math.round(box.left),Math.round(box.width),el.scrollWidth,el.clientWidth,getComputedStyle(el).overflowX,getComputedStyle(el).whiteSpace]];
             }).slice(0,20)}),
             left: rect.left, right: rect.right - innerWidth,
           };

@@ -16,7 +16,7 @@ import { redactLogResult } from './log-redaction.mjs';
 import { openSharedFile, isInside } from './file-share-browser.mjs';
 import { sshCall } from './lan-ssh.mjs';
 import { webTransferLimit, useSftp } from './lan-sftp.mjs';
-import { openProtocol, serialDevices } from './protocol-driver-host.mjs';
+import { openProtocol, protocolDevices } from './protocol-driver-host.mjs';
 import { collectBaseline } from './fleet-baseline.mjs';
 import { readSshBaseline } from './ssh-workspace-deploy.mjs';
 
@@ -28,7 +28,7 @@ export function serviceBindings(officialPlugins) {
     officialPlugins, acquireWorkspaceLease, workspaceLoader,
     atomicFile, atomicJsonUpdates, configGroup, displayLocalTimestamp, localFileTimestamp,
     buildShellCommand, decodeShellOutput, jobRunner, createAuditLog, redactLogResult,
-    openSharedFile, isInside, sshCall, useSftp, openProtocol, serialDevices, collectBaseline, readSshBaseline,
+    openSharedFile, isInside, sshCall, useSftp, openProtocol, protocolDevices, collectBaseline, readSshBaseline,
     zipBindings: kind => kind === 'zip' ? import('yazl') : import('@zip.js/zip.js'),
   });
 }
