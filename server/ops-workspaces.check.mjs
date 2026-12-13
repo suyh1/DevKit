@@ -1,3 +1,4 @@
+import { fixture as serviceFixture, serviceTest, createOpsHub } from '../scripts/service-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
@@ -5,14 +6,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
-import { createDbWorkbench, isReadOnlySql } from './db-workbench.mjs';
-import { createContainersManager } from './containers-manager.mjs';
-import { createCronManager, computeNextRuns } from './cron-manager.mjs';
-import { createOpsHub } from './ops-hub.mjs';
+const { createDbWorkbench, isReadOnlySql } = await serviceFixture('db-workbench');
+const { createContainersManager } = await serviceFixture('containers');
+const { createCronManager, computeNextRuns } = await serviceFixture('cron-jobs');
+
 import { decodeShellOutput } from './shell-output.mjs';
 import { sharingServices } from '../shared/sharing.mjs';
 
-test('db-workbench handles SQLite read-only guard and Redis RESP client', async () => {
+serviceTest('db-workbench handles SQLite read-only guard and Redis RESP client', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'devkit-db-'));
   let redisServer;
   try {
@@ -63,7 +64,7 @@ test('db-workbench handles SQLite read-only guard and Redis RESP client', async 
   }
 });
 
-test('containers-manager registers Compose projects and writes backups safely', async () => {
+serviceTest('containers-manager registers Compose projects and writes backups safely', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'devkit-containers-'));
   try {
     const composeDir = path.join(dir, 'demo-stack');
@@ -95,7 +96,7 @@ test('containers-manager registers Compose projects and writes backups safely', 
   }
 });
 
-test('cron-manager validates Cron schedule, previews next runs, and runs cross-platform command', async () => {
+serviceTest('cron-manager validates Cron schedule, previews next runs, and runs cross-platform command', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'devkit-cron-'));
   try {
     const mgr = await createCronManager(dir);
@@ -142,7 +143,7 @@ test('cron-manager validates Cron schedule, previews next runs, and runs cross-p
   }
 });
 
-test('ops-hub covers env-vault masking/reveal, runbooks execution, audit-release, and net-diag', async () => {
+serviceTest('ops-hub covers env-vault masking/reveal, runbooks execution, audit-release, and net-diag', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'devkit-ops-'));
   try {
     const hostsPath = path.join(dir, 'fixture-hosts');

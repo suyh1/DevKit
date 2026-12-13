@@ -7,9 +7,9 @@ import { DETECTION_LIMIT, configSuggestion, type ConfigSuggestion, inspectConten
 import { defaultOptions } from './tools';
 import { experienceFor } from './tool-experience';
 import { modShortcut } from './platform-keys';
-import { actionSuggestion, archiveActions, isTaskQuery, supportsArchiveIntake } from './task-discovery';
+import { isTaskQuery, matchFiles, searchProvider } from './task-discovery';
 import { useTaskSuggestion } from './useTaskSuggestion';
-import { openPluginManager } from './official-plugins';
+import { openPluginManager, useOfficialPlugins } from './official-plugins';
 
 import FileMeta from './FileMeta';
 import { readText } from './files';
@@ -17,13 +17,11 @@ import { readText } from './files';
 export type DetectedFile = { fileName: string; encoding: string };
 export type OpenDetection = (match: Suggestion, file?: DetectedFile, selectedFiles?: readonly File[]) => void;
 type OverviewMatch = Suggestion | PluginSuggestion | ConfigSuggestion;
-const samples = [
-  { label: 'JSON', text: '{"items":[{"name":"DevKit","count":3}]}', Icon: Braces },
-  { label: '色值', text: '#1984ae', Icon: Pipette },
-  { label: '待办', workspace: 'project-todos', text: '- [ ] 核对发布说明', Icon: ListChecks },
-];
+const sampleIcons = { data: Braces, color: Pipette, tasks: ListChecks };
 
 export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
+  const { plugins, revisions } = useOfficialPlugins();
+  const samples = searchProvider?.samples ?? [];
   const { accepts, hasWorkspace } = useActiveCatalog();
   const [input, setInput] = useState('');
   const [detected, setSuggestions] = useState<OverviewMatch[]>([]);
@@ -41,6 +39,10 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
   useEffect(() => () => window.clearTimeout(typingTimer.current), []);
   const [source, setSource] = useState<DetectedFile>();
   const [selectedFiles, setSelectedFiles] = useState<readonly File[]>();
+  useEffect(() => {
+    if (input && !selectedFiles) inspect(input, source?.fileName);
+    else if (selectedFiles) setSuggestions(matchFiles(selectedFiles) ? [matchFiles(selectedFiles)!] : []);
+  }, [revisions]);
   function openMatch(match: OverviewMatch) {
     if (!accepts(match)) return;
     if (match.kind === 'plugin') openPluginManager(undefined, match.view, match.intent);
@@ -104,12 +106,13 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
       editor.current?.focus();
       return;
     }
-    if (supportsArchiveIntake(files)) {
-      showFileTools([actionSuggestion(files.length === 2 ? archiveActions.compare : archiveActions.list)]);
+    const suggestion = matchFiles(files);
+    if (suggestion) {
+      showFileTools([suggestion]);
       return;
     }
     if (files.length > 1) {
-      setError('一次可导入一个文本文件，或两个 ZIP / JAR 压缩包。');
+      setError('当前无法匹配这组文件，请先导入一个文件。');
       return;
     }
     const [file] = files;
@@ -189,7 +192,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
       {source && <div className="intake-file"><FileMeta name={source.fileName} encoding={source.encoding} /></div>}
       {selectedFiles?.map((file, index) => <div className="intake-file" key={index}><FileMeta name={file.name} encoding={file.size.toLocaleString() + ' 字节'} /></div>)}
       <TextArea embedded ref={editor} aria-label="待识别内容" rows={3} maxLength={DETECTION_LIMIT} value={input}
-        placeholder="描述要做的事、粘贴内容，或拖入文件…" spellCheck={false}
+        placeholder={searchProvider ? "描述要做的事、粘贴内容，或拖入文件…" : "输入工具名称或插件命令…"} spellCheck={false}
         onCompositionStart={() => { composing.current = true; window.clearTimeout(typingTimer.current); }}
         onCompositionEnd={event => { composing.current = false; inspectAfterTyping(event.currentTarget.value); }}
         onKeyDown={event => {
@@ -213,8 +216,8 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
           if (event.nativeEvent instanceof InputEvent && event.nativeEvent.inputType === 'insertFromPaste') inspect(value);
           else if (!composing.current) inspectAfterTyping(value);
         }} />
-      {!input && !selectedFiles && !source && <div className="intake-samples" role="group" aria-label="载入识别示例"><span>试用示例</span>
-        {samples.filter(sample => !('workspace' in sample) || hasWorkspace(sample.workspace!)).map(({ label, text, Icon }) => <button type="button" key={label} onClick={() => { updateInput(text); inspect(text); editor.current?.focus(); }}><Icon size={14} />{label}</button>)}
+      {samples.length > 0 && !input && !selectedFiles && !source && <div className="intake-samples" role="group" aria-label="载入识别示例"><span>试用示例</span>
+        {samples.filter(sample => !('workspace' in sample) || hasWorkspace(sample.workspace!)).map(({ label, text, icon }) => { const Icon = sampleIcons[icon] ?? Braces; return <button type="button" key={label} onClick={() => { updateInput(text); inspect(text); editor.current?.focus(); }}><Icon size={14} />{label}</button>; })}
       </div>}
       <div className="smart-open-actions">
         {desktop ? <MotionButton className="secondary-button smart-open-paste" onClick={() => editor.current?.focus()}>
@@ -227,6 +230,10 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
         <MotionButton className="run-button" disabled={!input.trim()} onClick={() => inspect(input, source?.fileName)}><ScanLine size={15} aria-hidden="true" />识别内容</MotionButton>
       </div>
     </div>
+    {!searchProvider && !suggestions.length && <p className="smart-open-status">
+      可按名称或插件命令打开。识别内容和问句需要
+      <button type="button" className="text-button" onClick={() => openPluginManager(plugins.find(p => p.capability === 'task-search-v1')?.id)}>离线智能搜索</button>。
+    </p>}
     {error && <p role="alert" className="smart-open-error">{error}</p>}
     {detected.length > 0 && !suggestions.length && !plainTextOnly && <p role="status" className="smart-open-status">没有找到匹配的操作。</p>}
     {plainTextOnly && <p role="status" className="smart-open-status">{pending ? '正在本地匹配操作…'

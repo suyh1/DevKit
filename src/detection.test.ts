@@ -1,9 +1,9 @@
+import { hasSearch } from './search-fixture.test-helper';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { configSuggestion, detectTools, inspectContent, matchingFileTools, pluginSuggestion } from './detection';
 import { isPluginLibraryIPv4, normalizePluginLibraryAddress } from '../shared/plugin-library-address.mjs';
 import { parseHttpConfig } from './http-model';
-import { findArchiveFolder } from './archive-path';
 import { tools, type ToolId } from './tools';
 import { workspaceModules, type WorkspaceModuleId } from './catalog';
 
@@ -27,7 +27,7 @@ const examples: Partial<Record<ToolId, string>> = {
 const workspaces: Record<WorkspaceModuleId, string> = {
   logs: '[WARN] cache unavailable', http: 'GET /hello HTTP/1.1', monitor: 'tcp://localhost:8080',
   'dev-docs': 'df -h', git: 'git status', projects: '{"format":"devkit-project-center"}', knowledge: '# 交接记录', 'project-todos': '- [ ] 核对订单',
-  'project-archive': '打包代码项目 /srv/repos/api',
+  'project-archive': '代码项目打包',
   'file-shares': 'D:\\资料\\年度报告', transfer: 'report.xlsx', mock: '{"type":"object","properties":{}}',
   relay: 'B 通过 A 访问 C', whiteboard: '设计稿.png', nginx: 'server { listen 80; }', jar: 'java -jar app.jar', 'lan-hosts': 'ssh dev@server',
   'db-workbench': 'app.sqlite', containers: 'docker compose up -d', 'cron-jobs': '*/15 * * * *',
@@ -35,7 +35,7 @@ const workspaces: Record<WorkspaceModuleId, string> = {
   'traffic-proxy': '多代理抓包', 'incident-blackbox': '故障快照', 'protocol-lab': 'ws://127.0.0.1:8080/ws', 'fleet-radar': '多机巡检',
 };
 
-describe('总览匹配清单', () => {
+describe.runIf(hasSearch)('总览匹配清单', () => {
   it('保留结构化敏感匹配并带入共享栏目草稿', () => {
     const rules = '{"rules":[{"effect":"allow","action":"read"}],"password":"example"}';
     expect(detectTools(rules)).toEqual(expect.arrayContaining([
@@ -68,7 +68,7 @@ describe('总览匹配清单', () => {
     expect(guide).toContain(w.name + '（`' + w.id + '`）');
   });
   it.each([
-    ['项目打包', 'project-archive'], ['知识库', 'knowledge'], ['开发文档', 'dev-docs'], ['白板', 'whiteboard'],
+    ['代码项目打包', 'project-archive'], ['知识库', 'knowledge'], ['开发文档', 'dev-docs'], ['白板', 'whiteboard'],
     ['Git 仓库管理', 'git'], ['数据库与缓存', 'db-workbench'], ['容器与 Compose', 'containers'],
     ['定时任务', 'cron-jobs'], ['运维脚本库', 'runbooks'], ['Mock 接口', 'mock'], ['HTTP 代理', 'traffic-proxy'],
     ['网络协议调试', 'protocol-lab'], ['多机基线', 'fleet-radar'], ['故障复盘', 'incident-blackbox'],
@@ -104,7 +104,7 @@ describe('总览匹配清单', () => {
   });
 });
 
-describe('推荐顺序和打开方式', () => {
+describe.runIf(hasSearch)('推荐顺序和打开方式', () => {
   it.each([
     ['  const user={name:"张三"};\n', 'babel', 'ast-search'],
     ['export default function App(){return <div>你好</div>}', 'babel', 'ast-search'],
@@ -262,23 +262,6 @@ describe('推荐顺序和打开方式', () => {
     ]));
   });
   it.each([
-    ['linux', '/srv/repos', '/srv/repos/app'],
-    ['darwin', '/Users/team/repos', '/Users/team/repos/app'],
-    ['win32', 'D:\\源码', 'D:\\源码\\app'],
-    ['win32', '\\\\nas\\code', '\\\\nas\\code\\app'],
-  ])('总览项目路径复用最具体的本机授权 %s %s', (platform, path, target) => {
-    const root = { path, platform }, nested = { path: target, platform };
-    const suggestion = detectTools('项目打包 "' + target + '"')[0];
-    expect(suggestion).toMatchObject({ id: 'project-archive', archivePath: target });
-    expect(findArchiveFolder([root], target)).toEqual({ root, folder: ['app'] });
-    expect(findArchiveFolder([root, nested], target)).toEqual({ root: nested, folder: [] });
-    expect(findArchiveFolder([root], path + '-other')).toBeUndefined();
-    expect(findArchiveFolder([{ ...root, hostId: 'ssh' }], target)).toBeUndefined();
-  });
-  it.each(['/srv/repos/api', 'D:\\研发项目\\API 服务', '\\\\nas\\code\\前端'])('项目打包带入完整目录 %s', path => {
-    expect(detectTools('代码项目打包 "' + path + '"')[0]).toMatchObject({ id: 'project-archive', archivePath: path });
-  });
-  it.each([
     ['[{"id":1}]', '$[*]'],
     ['{"items":[{"id":1}],"total":1}', '$["items"][*]'],
     ['{"a.b":[{"id":1}]}', '$["a.b"][*]'],
@@ -368,7 +351,7 @@ describe('推荐顺序和打开方式', () => {
   });
   it('按 Git 输入打开正确视图，并保留本机工具匹配', () => {
     for (const [source, gitMode] of [['git status', 'changes'], ['diff --git a/a b/a', 'changes'], ['git log --graph', 'history'], ['git switch demo', 'refs'], ['git stash list', 'stash']])
-      expect(detectTools(source)).toContainEqual(expect.objectContaining({ id: 'git', gitMode }));
+      expect(detectTools(source)).toContainEqual(expect.objectContaining({ id: 'git', payload: expect.objectContaining({mode:gitMode}) }));
     for (const [input, seed] of [
       ['git add -- "src/file name.ts"', { mode: 'changes', path: 'src/file name.ts' }],
       ['git restore --staged src/unit.ts', { mode: 'changes', staged: true, path: 'src/unit.ts' }],
@@ -384,12 +367,12 @@ describe('推荐顺序和打开方式', () => {
     ] as const) {
       const match = detectTools(input)[0];
       expect(match.id).toBe('git');
-      expect(match.kind === 'workspace' && match.gitSeed).toEqual(seed);
+      expect(match.kind === 'workspace' && match.payload).toEqual(seed);
     }
     expect(detectTools('feat: 完成搜索').map(s => s.id)).toContain('changelog');
     expect(detectTools('*.log').map(s => s.id)).not.toContain('git');
     for(const [command,seed] of [['git push',{mode:'changes',push:true}],['git merge feature/demo',{mode:'refs',branch:'feature/demo'}],['git clone https://git.example/team/demo.git',{mode:'changes',clone:'https://git.example/team/demo.git'}],['git log -- "src/file name.ts"',{mode:'history',path:'src/file name.ts'}]] as const)
-      expect(detectTools(command)[0]).toMatchObject({id:'git',gitSeed:seed});
+      expect(detectTools(command)[0]).toMatchObject({id:'git',payload:seed});
     const id = 'ffb7a698-c851-4294-94f4-5651e4b33fe9';
     expect(detectTools('https://kit.example/#git/' + id)[0]).toMatchObject({ id: 'git', resourceId: id });
     expect(detectTools('digital art').map(s => s.id)).not.toContain('git');
@@ -471,7 +454,7 @@ describe('推荐顺序和打开方式', () => {
   });
 });
 
-describe('总览导入交接', () => {
+describe.runIf(hasSearch)('总览导入交接', () => {
   it.each([
     ['"worker"\n   java.lang.Thread.State: RUNNABLE', 'thread-dump', 'logs'],
     ['[0.1s] GC(2) Pause Young 64M->8M 0.8ms', 'gc-pauses', 'logs'],
@@ -528,7 +511,7 @@ describe('总览导入交接', () => {
   });
 });
 
-it('keeps plugin tools discoverable alongside related core and shared tools', () => {
+it.runIf(hasSearch)('keeps plugin tools discoverable alongside related core and shared tools', () => {
   for (const [input, expected] of [
     ['logo.svg', ['svg-optimize','image-compress','pixel-diff','favicon-kit','whiteboard','transfer']],
     ['district.geojson', ['geojson-map','transfer']], ['local.db', ['sqlite-inspect','db-workbench']],

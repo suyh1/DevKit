@@ -1,3 +1,4 @@
+import { hasSearch } from './search-fixture.test-helper';
 import { afterEach, expect, it, vi } from 'vitest';
 import { taskActions } from './task-discovery';
 
@@ -6,7 +7,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('coalesces identical requests and releases stalled requests for retry', async () => {
+it.runIf(hasSearch)('coalesces identical requests and releases stalled requests for retry', async () => {
   vi.useFakeTimers();
   const instances: WorkerStub[] = [];
   class WorkerStub {

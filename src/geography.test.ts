@@ -1,30 +1,24 @@
 import { expect, it, vi } from 'vitest';
 import catalog from '../official-plugins.json';
 import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
-import { createTask, editTask, workspaceSnapshot, importWorkspace } from './workbench';
-import { geoDefaults, geoSignature } from './geo-config';
-import { readGeoCache, mergeGeoOutput } from './geography';
+import { createTask, workspaceSnapshot, importWorkspace } from './workbench';
+import { setToolClients } from './tool-clients';
 import { activeCatalog } from './active-catalog';
 import { toolWorkerUrl } from './tool-plugins';
 
-it('preserves geographic results and validates restored input without a plugin', () => {
-  const options = { ...geoDefaults, lon:'116', lat:'39' };
-  const point = { lon:116, lat:39 };
-  const converted = JSON.stringify({mode:'convert',signature:geoSignature('', options),points:[point],issues:[],removed:0});
-  const circle = JSON.stringify({mode:'circle',signature:'circle',points:[point],issues:[],removed:0});
-  const merged = mergeGeoOutput(mergeGeoOutput('',converted),circle);
-  const original = { ...createTask('geo-coordinates'), options, output:merged, elapsed:1, status:'success' as const };
-  const restored = importWorkspace(workspaceSnapshot([original], original.id)).tasks[0];
-  expect(restored.options).toEqual(options);
-  expect(restored.elapsed).toBeNull();
-  expect(restored.status).toBe('stale');
-  expect(readGeoCache(merged).circle?.points).toEqual([point]);
-  const changed = editTask(original, {options:{ ...options, lon:'115' }});
-  expect(geoSignature('',changed.options)).not.toBe(readGeoCache(merged).convert!.signature);
-  const corrupt = JSON.parse(workspaceSnapshot([original],original.id));
-  corrupt.tasks[0].options.mode = 'script';
-  expect(() => importWorkspace(JSON.stringify(corrupt))).toThrow();
-  expect(readGeoCache('{"convert":{"mode":"convert","signature":"x","points":[null],"issues":[]}}')).toEqual({});
+it('delegates task restore and validation to the registered provider', () => {
+  setToolClients([['demo', { tools: { json: { defaults: { custom: 'one' }, validate: o => {
+    if (o.custom !== 'one') throw Error('invalid mode');
+  } } } }]], { json: 'demo' });
+  try {
+    const original = createTask('json');
+    const snapshot = workspaceSnapshot([original], original.id);
+    expect(importWorkspace(snapshot).tasks[0].options.custom).toBe('one');
+    const corrupt = JSON.parse(snapshot);
+    corrupt.tasks[0].options.custom = 'other';
+    expect(() => importWorkspace(JSON.stringify(corrupt))).toThrow('invalid mode');
+  } finally { setToolClients([], {}); }
+  expect(createTask('json').options.custom).toBeUndefined();
 });
 
 it('shows only registered tools and keeps core tools available', () => {

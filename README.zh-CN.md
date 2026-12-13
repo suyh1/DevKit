@@ -248,11 +248,11 @@ Windows 解压版需要保留整个应用目录，再运行 `devkit.exe`。Windo
 
 ### 本地开发诊断与文件分析
 
-在工具库或全局搜索输入想做的事，例如「对比两个压缩包」「截图找不同」或「把 JSON 变成表格」。也可以按名称、格式或缩写搜索，例如 HAR、Parquet、Source Map 或 MyBatis。工具库支持近似拼写，也会列出匹配的共享操作。名称、关键词、常用问句和内容识别开箱可用。需要理解更多中文问句时，在桌面或共享主机上安装「离线智能搜索」。模型在使用者的设备上运行。共享网页只展示当前账号可访问的栏目和资源。
+启用「离线智能搜索」后，在工具库或全局搜索输入想做的事，例如「对比两个压缩包」「截图找不同」或「把 JSON 变成表格」。也可以按名称、格式或缩写搜索，例如 HAR、Parquet、Source Map 或 MyBatis。工具库支持近似拼写，也会列出匹配的共享操作。按名称、关键词和插件声明的命令查找无需安装搜索插件。要识别粘贴的内容或理解问句，在桌面或共享主机上安装「离线智能搜索」。模型在使用者的设备上运行。共享网页只展示当前账号可访问的栏目和资源。
 
 工具库分类标签会显示当前搜索的结果数。双表对账按表头与组合业务键匹配，支持 CSV 和 TSV，重复键会列出记录数。表格结果可以筛选、翻页、展开一行详情，下载保留完整结果。
 
-工具和栏目搜索使用本地任务索引，启用「离线智能搜索」后还会按语义匹配可用操作。搜「哪个程序占着 8080」可打开端口排查并筛选该端口，搜「这个证书还能用几天」可打开证书检查，导入后查看剩余有效期。搜索和任务推荐可离线使用。
+「离线智能搜索」在本机识别内容、解析参数，并按语义匹配可用操作。搜「哪个程序占着 8080」可打开端口排查并筛选该端口，搜「这个证书还能用几天」可打开证书检查，导入后查看剩余有效期。搜索和任务推荐可离线使用。
 
 HAR、CPU Profile、Source Map 和构建体积工具还提供「直接分析大文件」入口。单个文件可达 128 MiB，预览前 500 条记录，导出完整报告。Parquet 支持按列与行范围读取，每批最多 100 万个单元格。中文乱码诊断可在 UTF-8、GB18030 和 UTF-16 间转换，导出时另存副本。
 
@@ -532,7 +532,9 @@ DEVKIT_PROJECT_PASSWORD='替换为独立访问口令' DEVKIT_SHARE_PROJECTS=true
 | 运行时与驱动 | 远程托管运行时 | 当 SSH 目标机缺少可用的 Node.js 时，提供远程服务所需的便携运行时。按目标机选包，已有兼容 Node.js 时可省略。 | Linux x64 | [ssh-node-linux-x64-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/ssh-node-linux-x64-1.2.0.devkit-plugin) |
 | 运行时与驱动 | 远程托管运行时 | 当 SSH 目标机缺少可用的 Node.js 时，提供远程服务所需的便携运行时。按目标机选包，已有兼容 Node.js 时可省略。 | Linux ARM64 | [ssh-node-linux-arm64-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/ssh-node-linux-arm64-1.2.0.devkit-plugin) |
 
-例如，使用 `devkit plugin install task-search` 为总览、工具库和全局搜索增加离线语义匹配。独立服务请在主机执行 `node server/start.mjs --plugins install task-search`，已登录的访客按需加载搜索资源。停用后仍可按关键词查找。
+工作区插件包包含界面和后台服务。升级主程序后请同步更新工作区、远程桌面、地理与坐标和离线智能搜索插件。旧版插件包缺少独立运行需要的模块。停用插件会关闭相应服务，保留工作数据。
+
+使用 `devkit plugin install task-search` 为总览、工具库和全局搜索增加内容识别、参数解析与离线语义匹配。独立服务请在主机执行 `node server/start.mjs --plugins install task-search`，已登录的访客按需加载搜索资源。停用后仍可按关键词查找。
 
 Windows 安装程序会注册命令，Linux 在安装 deb 时注册。macOS 请把 DevKit.app 拖到“应用程序”并启动一次。在新终端运行 `devkit plugin --help` 查看用法。若已有同名命令，请使用[对应平台的完整路径](docs/workspace-sharing.md#官方插件管理)。
 

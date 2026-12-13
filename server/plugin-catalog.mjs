@@ -98,6 +98,16 @@ export function supportedPlugin(item) {
 export function supportedPluginFor(item, platform) {
   if (!item?.category || !semver.test(item.version) || !validContributions(item.contributes) ||
       item.id === 'core' || Object.hasOwn(Object.prototype, item.id) || !validDesktop(item)) return false;
+  if (item.client !== undefined && (item.client !== true || !['tool-worker-v1', 'task-search-v1'].includes(item.capability))) return false;
+  if (item.panels !== undefined && (item.panels !== true || item.kind !== 'tool')) return false;
+  if (item.collaboration !== undefined && (item.collaboration !== true || !item.contributes.workspaces?.length)) return false;
+  if (item.service !== undefined && (!item.service || item.service.version !== 1 ||
+      !hash.test(item.service.digest) || !(item.contributes.workspaces?.length || item.contributes.protocols?.length) ||
+      Object.keys(item.service).some(key => !['version','digest','background','publicRoute','resources','consent'].includes(key)) ||
+      ['publicRoute','resources','background'].some(key => item.service[key] !== undefined && typeof item.service[key] !== 'boolean') ||
+      (item.service.publicRoute && item.contributes.workspaces?.some(id => ['api','assets','official-plugins'].includes(id))) ||
+      (item.service.consent && (!item.service.background || !['enable','disable'].every(key =>
+        typeof item.service.consent[key] === 'string' && item.service.consent[key].length <= 512))))) return false;
   // Independent signed search providers share one extension contract.
   const contract = contracts.get(item.id) ?? (item.kind === 'enhancement' ? searchContract : undefined);
   if (!contract || !contractFields.every(key => isDeepStrictEqual(item[key], contract[key])))

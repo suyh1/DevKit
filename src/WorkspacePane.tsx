@@ -11,7 +11,6 @@ export default function WorkspacePane({ hidden = false, children, ...props }: HT
 
 export const HttpWorkbench = lazy(() => import('./HttpWorkbench'));
 export const ProjectCenter = lazy(() => import('./ProjectCenter'));
-export const TodoLists = lazy(() => import('./TodoPluginPane'));
 export const NginxCenter = lazy(() => import('./NginxCenter'));
 export const JarCenter = lazy(() => import('./JarCenter'));
 export const LanHosts = lazy(() => import('./LanHosts'));
@@ -19,6 +18,5 @@ export const MonitorCenter = lazy(() => import('./MonitorCenter'));
 export const LogCenter = lazy(() => import('./LogCenter'));
 export const NetDiagWorkspace = lazy(() => import('./NetDiagWorkspace'));
 export const CollaborationPage = lazy(() => import('./CollaborationPage').then(module => ({ default: module.CollaborationPage })));
-export const ProjectArchive = lazy(() => import('./ProjectArchive'));
 export const FileShares = lazy(() => import('./FileShares'));
 export const PublishedFileShares = lazy(() => import('./FileShares').then(module => ({ default: module.PublishedFileShares })));

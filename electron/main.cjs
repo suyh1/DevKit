@@ -2,7 +2,6 @@ const { app, clipboard, ClipboardItem, BrowserWindow, dialog, ipcMain, nativeIma
 const { readFile } = require('node:fs/promises');
 const { createHash, randomUUID } = require('node:crypto');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
 const { origin, csp, isAppUrl, assetPath, validateSave, lanPortalUrl } = require('./policy.cjs');
 const launchPath = process.env.PATH;
 
@@ -33,27 +32,17 @@ let window;
 let saving = false;
 let configRestorePreview, finishingConfigRestore, restartForConfigRestore = false;
 let sharingStartupError = '';
-let projectStore, projectHost, pluginLibrary, gatewayDeployment, projectError = '', closing = false, shutdownComplete = false;
+let projectStore, projectHost, pluginLibrary, projectError = '', closing = false, shutdownComplete = false;
 let nginxManager, nginxError = '';
 let jarManager, jarError = '';
 let lan, lanError = '';
 let collab, collabError = '', transferLinks, transferLinksError = '';
-let knowledge, knowledgeError = '', developmentDocs, developmentDocsError = '';
-let gitWorkspace, gitError = '';
-let projectArchive, archiveError = '';
-let fileShares, fileSharesError = '', projectTodos, projectTodosError = '';
+let fileShares, fileSharesError = '', pluginServices;
 let monitorManager, monitorError = '';
 let logCenter;
 let httpClient;
 let apiWorkspace, apiWorkspaceError = '';
-let dbWorkbench, dbWorkbenchError = '';
-let containersManager, containersError = '';
-let cronManager, cronError = '';
 let opsHub, opsHubError = '';
-let trafficProxy, trafficProxyError = '';
-let incidentBlackbox, incidentBlackboxError = '';
-let protocolLab, protocolLabError = '';
-let fleetRadar, fleetRadarError = '';
 let closeAllowed = false, reloadAllowed = false, closeIntent = false, pendingUnload = null;
 const desktopPreferences = require('./desktop-preferences.cjs').createDesktopPreferences(path.join(app.getPath('userData'), 'desktop-settings.json'));
 let tray, choosingClose = false, quitRequested = false, rememberQuit = false;
@@ -427,18 +416,8 @@ app.whenReady().then(async () => {
     catch (error) { apiWorkspaceError = error.message; }
     try { lan = await (await import('./server/lan-workspaces.mjs')).createLanWorkspaces(projectStorage.directory); }
     catch (error) { lanError = error.message; }
-    try { gitWorkspace = await (await import('./server/git-workspace.mjs')).createGitWorkspace(projectStorage.directory); }
-    catch (error) { gitError = error.message; }
-    try { projectArchive = await (await import('./server/project-archive.mjs')).createProjectArchive(projectStorage.directory, lan); }
-    catch (error) { archiveError = error.message; }
     try { fileShares = await (await import('./server/file-shares.mjs')).createFileShares(projectStorage.directory); }
     catch (error) { fileSharesError = error.message; }
-    try { knowledge = await (await import('./server/knowledge-base.mjs')).createKnowledgeBase(projectStorage.directory); }
-    catch (error) { knowledgeError = error.message; }
-    try { developmentDocs = await (await import('./server/knowledge-base.mjs')).createKnowledgeBase(projectStorage.directory, 'dev-docs'); }
-    catch (error) { developmentDocsError = error.message; }
-    try { projectTodos = (await import('./server/todo-plugin-host.mjs')).createTodoPluginHost(projectStorage.directory); }
-    catch (error) { projectTodosError = error.message; }
     try { collab = await (await import('./server/collab-store.mjs')).createCollabStore(projectStorage.directory, lan); }
     catch (error) { collabError = error.message; }
     if (collab) {
@@ -447,23 +426,21 @@ app.whenReady().then(async () => {
         transferLinks = await createTransferLinks(projectStorage.directory, path.join(__dirname, 'dist'), collab);
       } catch (error) { transferLinksError = error.message; }
     }
-    try { dbWorkbench = await (await import('./server/db-workbench.mjs')).createDbWorkbench(projectStorage.directory); }
-    catch (error) { dbWorkbenchError = error.message; }
-    try { containersManager = await (await import('./server/containers-manager.mjs')).createContainersManager(projectStorage.directory); }
-    catch (error) { containersError = error.message; }
-    try { cronManager = await (await import('./server/cron-manager.mjs')).createCronManager(projectStorage.directory); }
-    catch (error) { cronError = error.message; }
     try { opsHub = await (await import('./server/ops-hub.mjs')).createOpsHub(projectStorage.directory); }
     catch (error) { opsHubError = error.message; }
-    try { trafficProxy = await (await import('./server/traffic-proxy.mjs')).createTrafficProxy(projectStorage.directory, { collab: () => collab }); }
-    catch (error) { trafficProxyError = error.message; }
-    try { incidentBlackbox = await (await import('./server/incident-blackbox.mjs')).createIncidentBlackbox(projectStorage.directory, { jar: () => jarManager, nginx: () => nginxManager, monitor: () => monitorManager, containers: () => containersManager, opsHub: () => opsHub, git: () => gitWorkspace, projects: () => projectStore, knowledge: () => knowledge }); }
-    catch (error) { incidentBlackboxError = error.message; }
-    try { protocolLab = await (await import('./server/protocol-lab.mjs')).createProtocolLab(projectStorage.directory); }
-    catch (error) { protocolLabError = error.message; }
-    try { fleetRadar = await (await import('./server/fleet-radar.mjs')).createFleetRadar(projectStorage.directory, { lan: () => lan }); }
-    catch (error) { fleetRadarError = error.message; }
-    projectHost = await createProjectHost(projectStore, path.join(__dirname, 'dist'), { git: () => gitWorkspace, nginx: () => nginxManager, library: () => apiWorkspace, jar: () => jarManager, monitor: () => monitorManager, logs: () => logCenter, lan: () => lan, projectArchive: () => projectArchive, fileShares: () => fileShares, projectTodos: () => projectTodos, knowledge: () => knowledge, 'dev-docs': () => developmentDocs, collab: () => collab, transferLinks: () => transferLinks, dbWorkbench: () => dbWorkbench, containers: () => containersManager, cronJobs: () => cronManager, opsHub: () => opsHub, trafficProxy: () => trafficProxy, incidentBlackbox: () => incidentBlackbox, protocolLab: () => protocolLab, fleetRadar: () => fleetRadar });
+    const managers = {
+      nginx: () => nginxManager, library: () => apiWorkspace, jar: () => jarManager,
+      monitor: () => monitorManager, logs: () => logCenter, lan: () => lan,
+      fileShares: () => fileShares, collab: () => collab, transferLinks: () => transferLinks,
+      projects: () => projectStore, opsHub: () => opsHub,
+    };
+    const { createPluginServices } = await import('./server/plugin-services.mjs');
+    managers.profile = app.getPath('userData');
+    pluginServices = createPluginServices({ plugins, directory: projectStorage.directory, managers });
+    managers.pluginServices = pluginServices;
+    lan?.bindProtocolServices(pluginServices);
+    pluginServices.start();
+    projectHost = await createProjectHost(projectStore, path.join(__dirname, 'dist'), managers);
     const sharing = await projectStore.settings();
     if (sharing.autoStart) {
       try { await projectHost.start(sharing); }
@@ -712,14 +689,6 @@ app.whenReady().then(async () => {
     } catch (error) { return { error: error.message }; }
   });
   let directSave;
-  function getGatewayDeployment() {
-    gatewayDeployment ??= import('./server/relay-gateway-deployment.mjs').then(({ createGatewayDeployment }) =>
-      createGatewayDeployment(path.join(app.getPath('userData'), 'gateway-deployment.json'), lan)
-    ).catch(error => { gatewayDeployment = undefined; throw error; });
-    return gatewayDeployment;
-  }
-  // Resume interrupted recovery even if the user opens another workspace first.
-  void getGatewayDeployment().catch(error => console.error('网段部署恢复记录：',error.message));
   const { workspacePluginFor } = await import('./server/workspace-plugins.mjs');
   function workspaceHandler(channel, handle) {
     const section = channel.slice('devkit:'.length);
@@ -735,20 +704,8 @@ app.whenReady().then(async () => {
     if (!trustedDesktop(event)) throw new Error('拒绝未知页面的请求。');
     try {
       if (!collab) throw new Error(collabError || projectError || '共享工具尚未准备好。');
-      if (module === 'relay' && ['gateway-status','gateway-start','gateway-cancel'].includes(action)) {
-        const service = await getGatewayDeployment();
-        if (action === 'gateway-start') return { data:service.start(value) };
-        if (action === 'gateway-cancel') return { data:service.cancel(value.id) };
-        return { data:service.status() };
-      }
-      if (module === 'relay' && action === 'exportgateway') {
-        const { gatewayArchive } = await import('./server/relay-gateway-config.mjs');
-        const { atomicFile } = await import('./server/atomic-file.mjs');
-        const result = await dialog.showSaveDialog(window, { title: '保存网段接入配置', defaultPath: value.mode === 'direct' ? '网关路由.zip' : 'WireGuard-私密配置.zip', filters: [{ name: 'ZIP', extensions: ['zip'] }] });
-        if (result.canceled || !result.filePath) return { data: '已取消保存' };
-        await atomicFile(result.filePath, await gatewayArchive(value));
-        return { data: '配置已保存到 ' + result.filePath };
-      }
+      if (pluginServices?.supports(module))
+        return await pluginServices.desktop(module, action, value, { dialog, window, owner: event.sender.id });
       if (module === 'transfer' && ['links-get', 'links-save'].includes(action)) {
         if (!transferLinks) throw new Error(transferLinksError || projectError || '快速链接尚未准备好。');
         return { data: action === 'links-get' ? transferLinks.status() : await transferLinks.save(value) };
@@ -770,37 +727,6 @@ app.whenReady().then(async () => {
       return { data: await collab.request(module, action, value, { owner: event.sender.id, actor: '主机', desktopAdmin: true }) };
     } catch (error) { return { error: error.message, status: error.status }; }
   });
-  workspaceHandler('devkit:git', async (event, action, value) => {
-    if (!trustedDesktop(event)) throw new Error('拒绝未知页面的仓库请求。');
-    try {
-      if (!gitWorkspace) throw new Error(gitError || projectError || 'Git 工作台尚未准备好。');
-      if (action === 'choose' || action === 'choose-parent') {
-        const selection = await dialog.showOpenDialog(window, { title: action === 'choose-parent' ? '选择克隆目标父目录' : '选择 Git 工作目录', properties: ['openDirectory'] });
-        return { data: selection.filePaths[0] || '' };
-      }
-      return { data: await gitWorkspace.request(action, value) };
-    } catch (error) { return { error: error.message, status: error.status }; }
-  });
-  ipcMain.handle('devkit:project-archive', async (event, action, value) => {
-    if (!trustedDesktop(event)) throw new Error('拒绝未知页面的打包请求。');
-    try {
-      if (!projectArchive) throw new Error(archiveError || projectError || '打包服务尚未就绪。');
-      if (action === 'choose-directory') {
-        const selection = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
-        return { data: selection.filePaths[0] || '' };
-      }
-      if (action === 'download') {
-        const file = await projectArchive.download(value);
-        try {
-          const result = await dialog.showSaveDialog(window, {defaultPath:file.name});
-          if (result.canceled || !result.filePath) return { data: '已取消保存' };
-          await (await import('./server/atomic-file.mjs')).atomicFile(result.filePath,file.stream);
-          return { data: `已保存：${result.filePath}` };
-        } finally {file.stream.destroy();}
-      }
-      return {data:await projectArchive.request(action,value)};
-    } catch (error) { return {error:error.message}; }
-  });
   ipcMain.handle('devkit:file-shares', async (event, action, value) => {
     if (!trustedDesktop(event)) throw new Error('拒绝未知页面的文件共享请求。');
     try {
@@ -818,27 +744,6 @@ app.whenReady().then(async () => {
         return { data: true };
       }
       return { data: await fileShares.request(action, value) };
-    } catch (error) { return { error: error.message, status: error.status }; }
-  });
-  workspaceHandler('devkit:knowledge', async (event, action, value) => {
-    if (!trustedDesktop(event)) throw new Error('拒绝未知页面的知识库请求。');
-    try {
-      if (!knowledge) throw new Error(knowledgeError || projectError || '知识库尚未准备好。');
-      return { data: await knowledge.request(action, value) };
-    } catch (error) { return { error: error.message, status: error.status }; }
-  });
-  workspaceHandler('devkit:dev-docs', async (event, action, value) => {
-    if (!trustedDesktop(event)) throw new Error('拒绝未知页面的开发文档库请求。');
-    try {
-      if (!developmentDocs) throw new Error(developmentDocsError || projectError || '开发文档库尚未准备好。');
-      return { data: await developmentDocs.request(action, value) };
-    } catch (error) { return { error: error.message, status: error.status }; }
-  });
-  ipcMain.handle('devkit:project-todos', async (event, action, value) => {
-    if (!trustedDesktop(event)) throw new Error('拒绝未知页面的待办清单请求。');
-    try {
-      if (!projectTodos) throw new Error(projectTodosError || projectError || '待办清单尚未准备好。');
-      return { data: await projectTodos.request(action, value) };
     } catch (error) { return { error: error.message, status: error.status }; }
   });
   workspaceHandler('devkit:lan-hosts', async (event, action, value) => {
@@ -874,21 +779,6 @@ app.whenReady().then(async () => {
       if (action === 'pick-ssh-key') {
         const result = await dialog.showOpenDialog(window, { title: '选择 SSH 私钥', properties: ['openFile', 'showHiddenFiles'] });
         return { data: result.canceled ? null : result.filePaths[0] };
-      }
-      if (action === 'open-rdp') {
-        const linux = process.platform === 'linux';
-        const mac = process.platform === 'darwin';
-        if (!linux && !mac && process.platform !== 'win32') throw new Error('当前平台不支持打开系统 RDP 客户端。');
-        const endpoint = await lan.hostRequest('rdp-target', value);
-        const executable = linux ? 'remmina' : mac ? 'open' : path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'mstsc.exe');
-        const args = linux ? ['-c', `rdp://${endpoint}`] : mac ? [`rdp://full%20address=s:${endpoint}`] : [`/v:${endpoint}`, '/f'];
-        await new Promise((resolve, reject) => {
-          const child = spawn(executable, args, { detached: true, stdio: 'ignore' });
-          child.once('error', error => reject(new Error(linux ? '无法打开 Remmina，请安装 Remmina 及其 RDP 插件。' : mac ? '无法打开系统 RDP 客户端，请安装 Windows App（Microsoft Remote Desktop）。' : `无法打开 Windows 远程桌面：${error.message}`)));
-          if (mac) child.once('exit', code => code === 0 ? resolve() : reject(new Error('未找到可用的 macOS RDP 客户端，请安装 Windows App（Microsoft Remote Desktop）。')));
-          else child.once('spawn', () => { child.unref(); resolve(); });
-        });
-        return { data: true };
       }
       let localFile;
       if (action === 'file-upload') {
@@ -949,48 +839,12 @@ app.whenReady().then(async () => {
   workspaceHandler('devkit:ops', async (event, module, action, value) => {
     if (!trustedDesktop(event)) throw new Error('拒绝未知页面的运维工作台请求。');
     try {
-      if (module === 'db-workbench' && action === 'pick-sqlite') {
-        const result = await dialog.showOpenDialog(window, { title: '选择 SQLite 数据库文件', properties: ['openFile'], filters: [{ name: 'SQLite 数据库', extensions: ['sqlite', 'sqlite3', 'db', 'db3'] }] });
-        return { data: result.canceled ? '' : result.filePaths[0] || '' };
+      if (module === 'net-diag') {
+        if (!opsHub) throw new Error(opsHubError || projectError || '工作台尚未准备好。');
+        return { data: await opsHub.request(module, action, value, { actor: '本机' }) };
       }
-      if (module === 'containers' && action === 'pick-directory') {
-        const result = await dialog.showOpenDialog(window, { title: '选择 Compose 项目目录', properties: ['openDirectory'] });
-        return { data: result.canceled ? '' : result.filePaths[0] || '' };
-      }
-      if (module === 'cron-jobs' && action === 'pick-cwd') {
-        const result = await dialog.showOpenDialog(window, { title: '选择任务工作目录', properties: ['openDirectory'] });
-        return { data: result.canceled ? '' : result.filePaths[0] || '' };
-      }
-      if (module === 'db-workbench') {
-        if (!dbWorkbench) throw new Error(dbWorkbenchError || projectError || '数据库工作台尚未准备好。');
-        return { data: await dbWorkbench.request(action, value) };
-      }
-      if (module === 'containers') {
-        if (!containersManager) throw new Error(containersError || projectError || '容器管理尚未准备好。');
-        return { data: await containersManager.request(action, value) };
-      }
-      if (module === 'cron-jobs') {
-        if (!cronManager) throw new Error(cronError || projectError || '定时任务调度中心尚未准备好。');
-        return { data: await cronManager.request(action, value) };
-      }
-      if (module === 'traffic-proxy') {
-        if (!trafficProxy) throw new Error(trafficProxyError || projectError || 'HTTP 代理与故障注入尚未准备好。');
-        return { data: await trafficProxy.request(action, value) };
-      }
-      if (module === 'incident-blackbox') {
-        if (!incidentBlackbox) throw new Error(incidentBlackboxError || projectError || '故障快照与复盘尚未准备好。');
-        return { data: await incidentBlackbox.request(action, value, { edit: true, capture: true }, '本机') };
-      }
-      if (module === 'protocol-lab') {
-        if (!protocolLab) throw new Error(protocolLabError || projectError || '网络与串口协议调试尚未准备好。');
-        return { data: await protocolLab.request(action, value) };
-      }
-      if (module === 'fleet-radar') {
-        if (!fleetRadar) throw new Error(fleetRadarError || projectError || '多机环境基线比对尚未准备好。');
-        return { data: await fleetRadar.request(action, value) };
-      }
-      if (!opsHub) throw new Error(opsHubError || projectError || '运维协作工作台尚未准备好。');
-      return { data: await opsHub.request(module, action, value, { actor: '本机' }) };
+      if (!pluginServices) throw new Error(projectError || '插件服务未启动。');
+      return await pluginServices.desktop(module, action, value, { dialog, window });
     } catch (error) { return { error: error.message || '操作失败。', status: error.status }; }
   });
   ipcMain.handle('devkit:desktop-settings', (event, action, value) => {
@@ -1048,13 +902,11 @@ app.on('before-quit', event => {
       pluginLibrary?.disconnect();
       await pluginLibrary?.stop();
       await projectHost?.stop();
-      await gatewayDeployment?.then(service => service.settled());
     } catch (error) {
       console.error('停止共享服务时发生错误', error);
     }
-    for (const manager of [transferLinks, collab, dbWorkbench, containersManager, cronManager, opsHub,
-      trafficProxy, incidentBlackbox, protocolLab, fleetRadar,
-      projectArchive, fileShares, projectTodos, knowledge, developmentDocs, lan, monitorManager, projectStore, nginxManager, jarManager, apiWorkspace]) {
+    for (const manager of [transferLinks, pluginServices, collab, opsHub, fileShares,
+      lan, monitorManager, projectStore, nginxManager, jarManager, apiWorkspace]) {
       try { await manager?.close(); }
       catch (error) { console.error('关闭工作区时发生错误', error); }
     }

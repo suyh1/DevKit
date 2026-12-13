@@ -17,11 +17,10 @@ import type { LogCatalog } from './logs-api';
 import { projectRequest } from './project-api';
 import type { ProjectState } from '../shared/projects.mjs';
 import type { HostGroup } from './lan-api';
-import { fileShareRequest, publishedShares, todoRequest } from './planning-share-api';
+import { fileShareRequest, publishedShares } from './planning-share-api';
 import type { FileShareState } from './planning-share-api';
-import { gitRequest, type Repository } from './git-api';
-import { developmentDocsRequest, knowledgeRequest, type KnowledgePage } from './knowledge-api';
-import { pluginAssetUrl } from './official-plugins';
+import { opsRequest } from './ops-api';
+import { officialPluginStore } from './official-plugins';
 import { parseWorkspaceLink, type WorkspaceLink } from './workspace-link-format';
 
 export type WorkspacePage = typeof workspaceModules[number]['id'];
@@ -76,30 +75,6 @@ export function workspaceSearch(pages: WorkspacePage[], add: (results: Workspace
       const state = await projectRequest<ProjectState>('get');
       add(state.profiles.flatMap(profile => profile.projects.map(item => perModule('projects', `${profile.id}:${item.id}`, item.name, profile.name))));
     },
-    git: async () => {
-      const repositories = await gitRequest<Repository[]>(!window.devkitGit, 'list');
-      add(repositories.map(r => perModule('git', r.id, r.name, 'Git 仓库')));
-    },
-    'dev-docs': async () => {
-      const pages = await developmentDocsRequest<Pick<KnowledgePage, 'id' | 'title' | 'folder'>[]>('list', { summary: true });
-      add(pages.map(item => perModule('dev-docs', item.id, item.title, item.folder)));
-    },
-    knowledge: async () => {
-      const pages = await knowledgeRequest<Pick<KnowledgePage, 'id' | 'title' | 'project' | 'folder'>[]>('list', { summary: true });
-      add(pages.map(item => perModule('knowledge', item.id, item.title, [item.project, item.folder].filter(Boolean).join(' · '))));
-    },
-    'project-todos': async () => {
-      const url = pluginAssetUrl('project-todos', 'todo-text.js');
-      const { parseTodo } = await import(/* @vite-ignore */ url) as {
-        parseTodo(source: string): { tasks: { text: string; status: string; archived: boolean; line: number }[] };
-      };
-      const state = await todoRequest(!window.devkitProjectTodos, 'get');
-      add(state.documents.flatMap(sheet => [
-        perModule('project-todos', sheet.id, sheet.name, '待办清单'),
-        ...parseTodo(sheet.body).tasks.filter(task => task.text.trim() && task.status === 'open' && !task.archived)
-          .map(task => perModule('project-todos', `${sheet.id}:${task.line}`, task.text, sheet.name)),
-      ]));
-    },
     'file-shares': async () => {
       const state = window.devkitFileShares ? await fileShareRequest<FileShareState>('get') : await publishedShares();
       const shares = state.shares.filter(item => !('running' in item) || item.running && item.published);
@@ -132,5 +107,11 @@ export function workspaceSearch(pages: WorkspacePage[], add: (results: Workspace
     const hosts = await Promise.allSettled((base.groups || []).filter(group => group.id).map(async group => publish(await request('get', { scope: 'inventory-host', hostId: group.id }), group.name)));
     if (hosts.some(host => host.status === 'rejected')) throw new Error('部分主机目录读取失败');
   }
-  return Promise.allSettled(modules.map(item => jobs[item.id]?.()));
+  const sources = officialPluginStore.getSnapshot().resources;
+  return Promise.allSettled(modules.map(async item => {
+    if (!sources.includes(item.id)) return jobs[item.id]?.();
+    const records = await opsRequest<{ id: string; label: string; detail: string }[]>(item.id, 'workspace-resources');
+    if (officialPluginStore.getSnapshot().resources === sources)
+      add(records.map(row => perModule(item.id, row.id, row.label, row.detail)));
+  }));
 }

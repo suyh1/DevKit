@@ -399,7 +399,7 @@ module.exports = async function sharingSettingsSmoke(window, output) {
       await js('document.querySelector(".td-editor .cm-content").focus()');
       press('S', [mod]);
       await wait('document.querySelector(".td-status [role=status]")?.textContent === "已保存"');
-      const todo = await js('window.devkitProjectTodos.request("get").then(result => result.data.documents[0])');
+      const todo = await js('window.devkitOps.request("project-todos","get").then(result => result.data.documents[0])');
       assert.equal(todo.published, false);
       assert.match(todo.body, /Archive:\n  ✔ 本机待办 @today @done/);
 
@@ -427,7 +427,7 @@ module.exports = async function sharingSettingsSmoke(window, output) {
       const exported = await fs.readFile(exportedFile, 'utf8');
       assert.equal(exported, todo.body);
       await importTodo(js, exported, '本机清单副本');
-      const desktopDocs = 'window.devkitProjectTodos.request("get").then(result => result.data.documents)';
+      const desktopDocs = 'window.devkitOps.request("project-todos","get").then(result => result.data.documents)';
       const afterImport = await js(desktopDocs);
       assert.deepEqual(afterImport[0], todo);
       assert.equal(afterImport[1].published, false);

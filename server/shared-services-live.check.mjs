@@ -1,3 +1,4 @@
+import { fixture as serviceFixture, serviceTest } from '../scripts/service-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -6,13 +7,13 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
-import { createDbWorkbench } from './db-workbench.mjs';
-import { createContainersManager } from './containers-manager.mjs';
+const { createDbWorkbench } = await serviceFixture('db-workbench');
+const { createContainersManager } = await serviceFixture('containers');
 
 const enabled = process.env.DEVKIT_LIVE_SERVICES === '1';
 const exec = promisify(execFile);
 
-test('Redis, MySQL and PostgreSQL accept queries after correcting an unreachable connection', {skip:!enabled}, async () => {
+serviceTest('Redis, MySQL and PostgreSQL accept queries after correcting an unreachable connection', {skip:!enabled}, async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'devkit-db-live-'));
   const db = await createDbWorkbench(directory);
   try {
@@ -33,7 +34,7 @@ test('Redis, MySQL and PostgreSQL accept queries after correcting an unreachable
   } finally { await db.close(); await rm(directory,{recursive:true,force:true}); }
 });
 
-test('Compose validates a repaired file and starts, serves, restarts and stops a real Nginx container', {skip:!enabled}, async () => {
+serviceTest('Compose validates a repaired file and starts, serves, restarts and stops a real Nginx container', {skip:!enabled}, async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'devkit-compose-live-'));
   const containers = await createContainersManager(directory);
   let started = false, id;

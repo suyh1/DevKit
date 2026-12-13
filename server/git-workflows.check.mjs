@@ -1,12 +1,13 @@
+import { fixture as serviceFixture, serviceTest } from '../scripts/service-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, writeFile, readFile, rm, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createGitWorkspace } from './git-workspace.mjs';
+const { createGitWorkspace } = await serviceFixture('git');
 
-test('reviewed patch bytes, hunks, merge resolution, first push, history, clone and scoped visitors', async (t) => {
+serviceTest('reviewed patch bytes, hunks, merge resolution, first push, history, clone and scoped visitors', async (t) => {
   const parent = await realpath(tmpdir()),
     folder = await mkdtemp(path.join(parent, 'devkit-git-flow-'));
   t.after(async () => {
@@ -153,7 +154,7 @@ test('reviewed patch bytes, hunks, merge resolution, first push, history, clone 
   assert.match(await call('compare', { base: initial, target: topic }, login('reader')), /\+topic/);
 });
 
-test('file and hunk discard, reversible commits and stash actions preserve the correct Git layer', async (t) => {
+serviceTest('file and hunk discard, reversible commits and stash actions preserve the correct Git layer', async (t) => {
   const folder = await mkdtemp(path.join(tmpdir(), 'devkit-git-edits-'));
   t.after(() => rm(folder, { recursive: true, force: true }));
   const root = path.join(folder, 'repo');

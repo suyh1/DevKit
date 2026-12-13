@@ -3,7 +3,6 @@ import { sharingServices } from '../shared/sharing.mjs';
 import { managedRequest } from './managed-workspace.mjs';
 import { redactLogResult } from './log-redaction.mjs';
 import { apiSharingView } from './api-sharing-view.mjs';
-import { createRdpSessions } from './lan-rdp.mjs';
 
 const lanActions = new Map([
   ['save', 'edit'], ['remove', 'edit'], ['import-preview', 'edit'], ['import-connections', 'edit'],
@@ -18,13 +17,11 @@ const lanActions = new Map([
 const lanChanges = new Set(['save', 'remove', 'import-connections', 'reset-trust']);
 
 // Reuse the desktop's managers rather than acquiring a second directory lock.
-export function createSharedWorkspaces({ nginx, library, jar, monitor, logs, lan }) {
+export function createSharedWorkspaces({ nginx, library, jar, monitor, logs, lan, pluginServices }) {
   const clients = new Map();
   const managedSessions = new Map();
-  const rdpSessions = createRdpSessions();
   function releaseManaged(token) {
     lan?.()?.release(token);
-    rdpSessions.release(token);
     void jar?.()?.releaseSession?.(token)?.catch(() => {});
   }
   async function manage(token, action) {
@@ -49,7 +46,6 @@ export function createSharedWorkspaces({ nginx, library, jar, monitor, logs, lan
       releaseManaged(token);
     },
     close() {
-      rdpSessions.close();
       for (const client of clients.values()) client.close();
       clients.clear();
       for (const [token, session] of managedSessions) {
@@ -76,24 +72,12 @@ export function createSharedWorkspaces({ nginx, library, jar, monitor, logs, lan
           const statuses = services.monitor.enabled ? await monitor?.()?.request('lan-statuses', {}, { allowLan }) || [] : [];
           return { hosts: hosts(), statuses };
         }
-        if (action === 'rdp-file-upload') {
+        if (action.startsWith('rdp-') || action.startsWith('vnc-')) {
           if (!access.rdp) fail(403, '未授予远程桌面权限。');
-          return rdpSessions.upload(payload, file, token);
-        }
-        if (action === 'rdp-clipboard') return rdpSessions.clipboard(payload, token);
-        if (action === 'vnc-input') return rdpSessions.vncInput(payload, token);
-        if (action === 'rdp-input') return rdpSessions.input(payload, token);
-        if (action === 'rdp-close') return rdpSessions.disconnect(payload, token);
-        if (action === 'rdp-open' || action === 'vnc-open') {
-          if (!rdpStream) fail(400, '缺少远程桌面显示通道。');
-          const target = coordinator.rdpTarget(payload?.id);
-          const hostId = payload.id;
-          return manage(token, session => rdpSessions.open(target, payload, { token, stream: rdpStream, direct: action === 'vnc-open', allowFiles: access.files && access.terminal, verify() {
-            if (session.closed) fail(401, '请先登录共享工作台。');
-            ensureCurrentSession();
-            const current = coordinator.rdpTarget(hostId);
-            if (target.address !== current.address || target.port !== current.port || target.protocol !== current.protocol) fail(409, '远程桌面目标已更新，请重新连接。');
-          } }));
+          if (!pluginServices) fail(404, '远程桌面未启用。');
+          return pluginServices.protocol(action.split('-')[0], 'shared', action, payload, {
+            coordinator, access, file, token, rdpStream, manage, ensureCurrentSession,
+          });
         }
         return manage(token, async session => {
           const result = await coordinator.hostRequest(action, payload, file, { token, ensureCurrent() {

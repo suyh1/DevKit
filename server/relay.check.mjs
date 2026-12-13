@@ -1,5 +1,6 @@
-import test from 'node:test';
+import { fixture as serviceFixture, serviceTest } from '../scripts/service-fixture.mjs';
 import assert from 'node:assert/strict';
+const { createRelay, tcp, discoverRouting, applyRouting, verifyRouting, block, discoverGateway, overlaps, gatewayFiles, gatewayArchive } = await serviceFixture('relay');
 import net from 'node:net';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
@@ -10,13 +11,6 @@ import { createLanWorkspaces } from './lan-workspaces.mjs';
 import http from 'node:http';
 import { once } from 'node:events';
 import { routingProfiles } from '../shared/routing-profiles.mjs';
-import { createRelay } from './relay.mjs';
-import { tcp } from './relay-transport.mjs';
-import { discoverRouting } from './relay-routing-discovery.mjs';
-import { applyRouting } from './relay-routing-apply.mjs';
-import { verifyRouting } from './relay-routing-verify.mjs';
-import { block, discoverGateway, overlaps } from './relay-gateway.mjs';
-import { gatewayFiles, gatewayArchive } from './relay-gateway-config.mjs';
 import JSZip from 'jszip';
 
 async function bind(server) {
@@ -37,7 +31,7 @@ function fixture() {
 }
 const routingPlan = { kind:'routing', name:'互通', role:'A', ab:'192.0.2.1', b:'192.0.2.2', ac:'192.0.2.5', c:'192.0.2.6' };
 
-test('one hub address discovers connected and routed LANs without probing hosts or trusting a guest profile override', async () => {
+serviceTest('one hub address discovers connected and routed LANs without probing hosts or trusting a guest profile override', async () => {
   const a = '192.0.2.1';
   const profile = { mode:'ssh', address:a, fingerprint:'verified', id:'trusted' };
   const lan = { hostRequest:async () => [profile, { ...profile, id:'unverified', fingerprint:'' }] };
@@ -64,7 +58,7 @@ test('one hub address discovers connected and routed LANs without probing hosts 
   assert.equal(calls.length,2);
 });
 
-test('gateway packages route whole prefixes and keep WireGuard endpoint, private keys and local exceptions separate', async () => {
+serviceTest('gateway packages route whole prefixes and keep WireGuard endpoint, private keys and local exceptions separate', async () => {
   const a = '192.0.2.1', first = '192.0.2.0/24', second = '198.51.100.0/24';
   const plan = { a, links:[{ address:a,network:first },{ address:'198.51.100.2',network:second }], networks:[first,second,'10.77.0.0/16'] };
   const direct = gatewayFiles({ ...plan, mode:'direct' });
@@ -99,7 +93,7 @@ test('gateway packages route whole prefixes and keep WireGuard endpoint, private
     assert.throws(() => gatewayFiles({ ...args, networks }));
 });
 
-test('routing plans validate endpoints, share both host routes and reserve writes for the trusted desktop', async () => {
+serviceTest('routing plans validate endpoints, share both host routes and reserve writes for the trusted desktop', async () => {
   const relay = fixture();
   for (const c of ['0.0.0.0','127.0.0.1','224.1.2.3',routingPlan.b,'192.0.2.6/24','$(id)'])
     await assert.rejects(relay.call('save',{ ...routingPlan, c }));
@@ -113,7 +107,7 @@ test('routing plans validate endpoints, share both host routes and reserve write
   await relay.call('remove',ref);
 });
 
-test('directional checks validate ports, isolate missing credentials and test TCP even when ping has no reply', async () => {
+serviceTest('directional checks validate ports, isolate missing credentials and test TCP even when ping has no reply', async () => {
   const plan = { ...routingPlan, role:'B' };
   const access = { routingControl:true, sshAllowed:false };
   let closed = 0, opened = 0, calls = 0;
@@ -136,7 +130,7 @@ test('directional checks validate ports, isolate missing credentials and test TC
   assert.equal(calls,2); assert.equal(closed,1);
 });
 
-test('interface discovery keeps independent results and only uses the pinned profile for A', async () => {
+serviceTest('interface discovery keeps independent results and only uses the pinned profile for A', async () => {
   const ips = { a:'10.9.0.1', b:'10.1.0.2', c:'10.2.0.2' };
   const local = { eth0:[{ address:ips.b }] }, profile = { id:'a'.repeat(36), mode:'ssh', address:ips.a, fingerprint:'trusted' };
   const lan = { hostRequest:async () => [profile, { ...profile, fingerprint:'' }] };
@@ -161,7 +155,7 @@ test('interface discovery keeps independent results and only uses the pinned pro
   await assert.rejects(fixture().call('discover',ips),/权限/);
 });
 
-test('three-address drafts can be resumed without publishing incomplete routes', async () => {
+serviceTest('three-address drafts can be resumed without publishing incomplete routes', async () => {
   const relay = fixture();
   const draft = { kind:'routing', pending:true, name:'两台电脑互访', a:routingPlan.ab, b:routingPlan.b, c:routingPlan.c };
   await assert.rejects(relay.call('save',{ ...draft, b:draft.a }), /不同/);
@@ -177,7 +171,7 @@ test('three-address drafts can be resumed without publishing incomplete routes',
   await assert.rejects(relay.call('save',{ ...draft, ...saved }),/草稿/);
 });
 
-test('shared discovery ignores caller-supplied installation and account overrides and hides host profiles', async () => {
+serviceTest('shared discovery ignores caller-supplied installation and account overrides and hides host profiles', async () => {
   const relay = createRelay({ hostRequest:() => { throw Error('unexpected host access'); } }, () => {});
   const input = { a:'192.0.2.1', b:'192.0.2.2', c:'192.0.2.3', role:'A', profileA:'chosen', desktopAdmin:true };
   const request = access => relay.request({ rows:[], action:'discover', input, access });
@@ -185,7 +179,7 @@ test('shared discovery ignores caller-supplied installation and account override
   assert.deepEqual(await request({ routingDiscovery:true, sshAllowed:false }), { role:undefined, ab:{}, ac:{} });
 });
 
-test('peer management profiles follow the chosen hub for either endpoint installation', () => {
+serviceTest('peer management profiles follow the chosen hub for either endpoint installation', () => {
   const addresses = { A:['10.0.0.1'], B:['10.0.0.2'], C:['10.0.0.3'] };
   const profile = (id,device,jumpHostId) => ({ id, address:addresses[device][0], mode:'ssh', fingerprint:'pinned', jumpHostId });
   const hub = profile('hub','A'), second = profile('second','A');
@@ -200,7 +194,7 @@ test('peer management profiles follow the chosen hub for either endpoint install
   }
 });
 
-test('desktop SSH enrollment confirms identity before password login and commits only verified credentials', async t => {
+serviceTest('desktop SSH enrollment confirms identity before password login and commits only verified credentials', async t => {
   const directory = await mkdtemp(path.join(tmpdir(), 'devkit-enroll-'));
   const lan = await createLanWorkspaces(directory), password = randomUUID();
   const hostKey = generateKeyPairSync('rsa',{ modulusLength:2048, privateKeyEncoding:{ format:'pem', type:'pkcs1' }, publicKeyEncoding:{ format:'pem', type:'spki' } }).privateKey;
@@ -260,7 +254,7 @@ test('desktop SSH enrollment confirms identity before password login and commits
   });
 });
 
-test('routing runs every preflight before writing and rolls back only its successful changes', async () => {
+serviceTest('routing runs every preflight before writing and rolls back only its successful changes', async () => {
   const ids = { B:'b'.repeat(36), C:'c'.repeat(36) };
   for (const when of ['preflight','apply']) {
     const changes = [], live = new Set(['A1']);
@@ -292,7 +286,7 @@ function relaySocket(client, targetPort) {
   client.on('close', () => remote.destroy());
 }
 
-test('capabilities negotiate a fixed target through HTTP CONNECT and SOCKS5 and keep TCP bytes intact', async t => {
+serviceTest('capabilities negotiate a fixed target through HTTP CONNECT and SOCKS5 and keep TCP bytes intact', async t => {
   const echo = net.createServer(s => s.pipe(s)), targetPort = await bind(echo);
   const httpProxy = http.createServer(), httpPort = await bind(httpProxy);
   httpProxy.on('connect',(req, socket) => {
@@ -331,7 +325,7 @@ test('capabilities negotiate a fixed target through HTTP CONNECT and SOCKS5 and 
   }
 });
 
-test('a passive port conflict rolls back the entire group; old publication cannot grant new controls',async t => {
+serviceTest('a passive port conflict rolls back the entire group; old publication cannot grant new controls',async t => {
   const occupied = net.createServer(), dataPort = await bind(occupied), listenPort = await freePort();
   const relay = fixture();
   t.after(() => { occupied.close(); relay.close(); });
@@ -345,7 +339,7 @@ test('a passive port conflict rolls back the entire group; old publication canno
   await assert.rejects(tcp('127.0.0.1',listenPort), /ECONNREFUSED/);
 });
 
-test('applyRouting enables local interactive elevation, unprivileged state checks, macOS support and accurate nmcli matching', async () => {
+serviceTest('applyRouting enables local interactive elevation, unprivileged state checks, macOS support and accurate nmcli matching', async () => {
   const ids = { B:'b'.repeat(36), C:'c'.repeat(36) };
   const calls = [];
   let idx = 0;
@@ -400,7 +394,7 @@ test('applyRouting enables local interactive elevation, unprivileged state check
   void connect;
 });
 
-test('macOS routing discovery, verification, steps, separate 64-item quotas and non-blocking collab queue', async t => {
+serviceTest('macOS routing discovery, verification, steps, separate 64-item quotas and non-blocking collab queue', async t => {
   const relay = fixture();
   for (let i = 0; i < 64; i++) {
     await relay.call('save', { ...routingPlan, name: 'plan-' + i });
@@ -452,7 +446,6 @@ test('macOS routing discovery, verification, steps, separate 64-item quotas and 
   // Verify collab-store does not block relay list/stop behind a slow relay gateway/discover call.
   const dir = await mkdtemp(path.join(tmpdir(), 'devkit-relay-concurrency-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const { createCollabStore } = await import('./collab-store.mjs');
   const gate = Promise.withResolvers();
   const slowLan = {
     async hostRequest() {
@@ -460,11 +453,11 @@ test('macOS routing discovery, verification, steps, separate 64-item quotas and 
       return [];
     },
   };
-  const store = await createCollabStore(dir, slowLan);
+  const store = await (await serviceFixture('relay')).open({ directory: dir, section: 'relay', managers: { lan: slowLan } });
   t.after(() => store.close());
-  const slowCall = store.request('relay', 'gateway', { a: '198.51.100.99' }, { desktopAdmin: true });
+  const slowCall = store.request('gateway', { a: '198.51.100.99' }, { desktopAdmin: true });
   const listResult = await Promise.race([
-    store.request('relay', 'list', {}, { desktopAdmin: true }),
+    store.request('list', {}, { desktopAdmin: true }),
     new Promise((_, reject) => setTimeout(() => reject(new Error('list blocked by slow relay request')), 1500)),
   ]);
   assert.deepEqual(listResult, []);

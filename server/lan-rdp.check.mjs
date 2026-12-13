@@ -1,3 +1,4 @@
+import { displayFixture, serviceTest } from '../scripts/service-fixture.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
@@ -12,7 +13,7 @@ import { createLanWorkspaces } from './lan-workspaces.mjs';
 import { createProjectHost } from './project-host.mjs';
 import { createProjectStore } from './project-store.mjs';
 
-test('browser RDP selects only saved targets, relays display and input, and revokes isolated sessions', { timeout: 12000 }, async t => {
+serviceTest('browser RDP selects only saved targets, relays display and input, and revokes isolated sessions', { timeout: 12000 }, async t => {
   const folder = await mkdtemp(path.join(tmpdir(), 'devkit-rdp-'));
   const fixture = await rdpFixture();
   const overrides = { DEVKIT_RDP_DRIVE_ROOT: path.join(folder, 'drive-root'), DEVKIT_GUACD_DRIVE_ROOT: '', DEVKIT_GUACD_HOST: '127.0.0.1', DEVKIT_GUACD_PORT: String(fixture.port), DEVKIT_GUACD_TLS: 'false' };
@@ -31,7 +32,7 @@ test('browser RDP selects only saved targets, relays display and input, and revo
   await mkdir(path.join(folder, '.vite'));
   await writeFile(path.join(folder, '.vite', 'manifest.json'), JSON.stringify({ 'portal.html': { file: 'portal.html' } }));
   await writeFile(path.join(folder, 'portal.html'), 'portal');
-  const host = await createProjectHost(store, folder, { lan: () => lan });
+  const host = await createProjectHost(store, folder, { lan: () => lan, pluginServices: await displayFixture(t, lan) });
   cleanup.push(() => host.stop());
   const [target] = await lan.hostRequest('save', { mode: 'ssh', name: 'RDP fixture', address: '192.0.2.32', platform: 'win32', user: 'ssh-placeholder', port: 22, rdpPort: 3390 });
   const services = emptySharingServices(), permitted = emptySharingServices(), unprivileged = emptySharingServices();

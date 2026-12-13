@@ -1,3 +1,4 @@
+import { fixture as serviceFixture, serviceTest } from '../scripts/service-fixture.mjs';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
@@ -10,6 +11,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import test from 'node:test';
 import ssh from 'ssh2';
+import { createServer as createHttpServer } from 'node:http';
+import { shareTransport } from './lan-transports.mjs';
 import { createLanWorkspaces } from './lan-workspaces.mjs';
 import { createJarManager } from './jar-manager.mjs';
 import { detectJava } from './jar-process.mjs';
@@ -381,7 +384,7 @@ function sftpFixture(stream, folder, onWrite) {
   stream.on('CLOSE', (id, token) => { const handle = handles.get(token.toString()); handles.delete(token.toString()); void status(id, handle.close?.() || Promise.resolve()); });
 }
 
-test('shared host editing and SSH/SFTP use write-only credentials and private sessions', { timeout: 60000 }, async t => {
+serviceTest('shared host editing and SSH/SFTP use write-only credentials and private sessions', { timeout: 60000 }, async t => {
   const directory = await mkdtemp(path.join(tmpdir(), 'devkit-web-ssh-'));
   const closes = [];
   t.after(async () => {
@@ -475,7 +478,7 @@ test('shared host editing and SSH/SFTP use write-only credentials and private se
     const { createOfficialPluginStore } = await import('./official-plugins.mjs');
     const plugins = createOfficialPluginStore({ directory: path.join(directory, 'plugins'), catalogFile: path.resolve('official-plugins.json') });
     await plugins.importFile(await testPackage('project-archive'));
-    const {createProjectArchive} = await import('./project-archive.mjs');
+    const { createProjectArchive } = await serviceFixture('project-archive');
     const archive = await createProjectArchive(directory, lan, plugins);
     closes.push(() => archive.close());
     await mkdir(path.join(directory,'files','project'));
@@ -850,4 +853,23 @@ test('SSH verifies host identity, runs a PTY, and deploys portable Node through 
       assert.equal(stopped.ok, true, stopped.output);
     }
   }
+});
+
+test('remote downloads use the selected workspace and its authenticated session', async t => {
+  const calls = [];
+  const server = createHttpServer((request, response) => {
+    calls.push([request.url, request.headers.cookie]);
+    request.resume();
+    if (request.url === '/api/sharing/login') {
+      response.setHeader('Set-Cookie', 'devkit_project_session=' + 'a'.repeat(64) + '; Path=/; HttpOnly');
+      response.end('{}');
+    } else response.end('artifact');
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const peer = shareTransport({ address: 'http://127.0.0.1:' + server.address().port, visitor: 'guest' }, 'fixture');
+  t.after(() => { peer.close(); server.closeAllConnections(); server.close(); });
+  await assert.rejects(peer.download('../projects', {}), /无效/);
+  const stream = await peer.download('demo-tool', { id: '1' });
+  assert.equal(await new Response(stream).text(), 'artifact');
+  assert.deepEqual(calls, [['/api/sharing/login', undefined], ['/api/demo-tool/download', 'devkit_project_session=' + 'a'.repeat(64)]]);
 });

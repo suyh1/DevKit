@@ -1,10 +1,7 @@
+import { fixture as serviceFixture, serviceTest } from '../scripts/service-fixture.mjs';
 import assert from 'node:assert/strict';
+const { discoverGateway, gatewayFiles, directRoutePlan, gatewayOperation } = await serviceFixture('relay');
 import { spawnSync } from 'node:child_process';
-import test from 'node:test';
-import { discoverGateway } from './relay-gateway.mjs';
-import { gatewayFiles } from './relay-gateway-config.mjs';
-import { directRoutePlan } from './relay-gateway-routes.mjs';
-import { gatewayOperation } from './relay-gateway-operations.mjs';
 
 const a = '10.0.0.10';
 const links = [{ address:a, network:'10.0.0.0/8', device:'lan' },
@@ -29,7 +26,7 @@ function powershell(script) {
   return r.stdout.trim();
 }
 
-test('the selected aggregate never sends a protected child prefix back through A', () => {
+serviceTest('the selected aggregate never sends a protected child prefix back through A', () => {
   const plan = directRoutePlan(['198.51.100.0/24'],links,[
     { network:'0.0.0.0/0', device:'lan',gateway:'10.0.0.1' },
     { network:'198.51.100.64/26', device:'vpn',gateway:'192.0.2.1' },
@@ -37,7 +34,7 @@ test('the selected aggregate never sends a protected child prefix back through A
   assert.deepEqual(plan(links[0]),['198.51.100.0/26 10.0.0.1','198.51.100.64/26 192.0.2.1','198.51.100.128/25 10.0.0.1']);
 });
 
-test('Windows discovery preserves route preference and excludes active WireGuard, local host and broadcast routes', { skip:process.platform !== 'win32' }, async () => {
+serviceTest('Windows discovery preserves route preference and excludes active WireGuard, local host and broadcast routes', { skip:process.platform !== 'win32' }, async () => {
   const host = { platform:'win32',close() {},async run(script) {
     return powershell(`$ErrorActionPreference='Stop'
 function Get-NetIPInterface {
@@ -64,7 +61,7 @@ ${script}`);
   assert.equal(plan.previousTunnel,'192.168.77.8/29');
 });
 
-test('a running hub tunnel is excluded from discovery and its subnet can be reused unless a physical LAN now needs it', async () => {
+serviceTest('a running hub tunnel is excluded from discovery and its subnet can be reused unless a physical LAN now needs it', async () => {
   const addr = (ifname,local,prefixlen) => ({ ifname, addr_info:[{ family:'inet',scope:'global',local,prefixlen }] });
   const host = { platform:'linux', close() {}, async run(cmd) {
     return JSON.stringify(cmd.includes('address show')
@@ -84,7 +81,7 @@ test('a running hub tunnel is excluded from discovery and its subnet can be reus
   assert.doesNotMatch(moved['A/devkit-a.conf'],/Address = 10\.77\.0\.25\//);
 });
 
-test('Linux installs a more-specific exit for ordinary clients and keeps every equal-cost next hop on its own path', { skip:!sh }, () => {
+serviceTest('Linux installs a more-specific exit for ordinary clients and keeps every equal-cost next hop on its own path', { skip:!sh }, () => {
   for (const [address, shouldInstall] of [['10.0.0.5',true],['192.0.2.1',false],['192.0.2.2',false]]) {
     const r = shell(`ip() {
   case "$*" in
@@ -101,7 +98,7 @@ ${direct['via-' + a + '/routes.sh']}`);
   }
 });
 
-test('PowerShell preserves the downstream gateway and installs the nested VPN prefix on other LAN clients', { skip:process.platform !== 'win32' }, () => {
+serviceTest('PowerShell preserves the downstream gateway and installs the nested VPN prefix on other LAN clients', { skip:process.platform !== 'win32' }, () => {
   for (const [address,shouldInstall] of [['10.0.0.5',true],['192.0.2.2',false]]) {
     const result = powershell(`
 function Find-NetRoute { [pscustomobject]@{ NextHop='0.0.0.0'; InterfaceIndex=2 } }
@@ -118,7 +115,7 @@ ConvertTo-Json -InputObject $installed.ToArray() -Compress`);
   }
 });
 
-test('Linux forwarding preflights the tunnel and NAT, then rolls back only changed interfaces on a write failure', { skip:!sh }, () => {
+serviceTest('Linux forwarding preflights the tunnel and NAT, then rolls back only changed interfaces on a write failure', { skip:!sh }, () => {
   for (const scenario of ['missing-tunnel','nat-unavailable','nat-add-fails','existing-nat']) {
     const r = shell(`ip() {
   case "$*" in
@@ -147,7 +144,7 @@ ${tunnel['A/forward.sh']}`);
   }
 });
 
-test('Windows forwarding leaves both stores untouched on preflight failure and restores their distinct values on NAT failure', { skip:process.platform !== 'win32' }, () => {
+serviceTest('Windows forwarding leaves both stores untouched on preflight failure and restores their distinct values on NAT failure', { skip:process.platform !== 'win32' }, () => {
   for (const scenario of ['missing-tunnel','conflicting-nat','nat-add-fails','existing-nat']) {
     const result = powershell(`
 $live = @{ 2='Enabled'; 3='Disabled' }
@@ -181,7 +178,7 @@ try { & { ${tunnel['A/forward.ps1']} } } catch { $failed=$true }
   }
 });
 
-test('macOS gateway discovery parses ifconfig and netstat output and excludes WireGuard utun interfaces', async () => {
+serviceTest('macOS gateway discovery parses ifconfig and netstat output and excludes WireGuard utun interfaces', async () => {
   const host = {
     platform: 'darwin',
     close() {},
@@ -217,7 +214,7 @@ test('macOS gateway discovery parses ifconfig and netstat output and excludes Wi
   assert.deepEqual(snapshot.occupiedTunnels, ['10.77.0.16/29']);
 });
 
-test('gateway operations support Linux firewall/FORWARD, Windows volatile leases & TLS1.2, and macOS scripts', () => {
+serviceTest('gateway operations support Linux firewall/FORWARD, Windows volatile leases & TLS1.2, and macOS scripts', () => {
   assert.ok(direct['A/forward-macos.sh'].includes('net.inet.ip.forwarding'));
   assert.ok(direct['via-' + a + '/routes-macos.sh'].includes('route -n add -net'));
   assert.ok(tunnel['B/prepare-macos.sh'].includes('AllowedIPs'));

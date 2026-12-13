@@ -11,7 +11,6 @@ import { useWorkspaceResource, workspaceHash } from './workspace-links';
 import { type CollabModule, type PageProps } from './collab-api';
 import { QuickTransfer } from './QuickTransfer';
 import { TransferLinkSettings } from './TransferLinkSettings';
-import { MockService } from './MockService';
 import { PluginPanel } from './WorkspacePlugin';
 import { useOfficialPlugins } from './official-plugins';
 import { CreateRelated } from './related-workspaces';
@@ -138,10 +137,8 @@ export function CollaborationPage({ module, active, edit, onPrepareHttp, portalA
       )}
       {module === 'transfer' ? (
         <QuickTransfer origin={origin} active={active} edit={edit} directory={window.devkitCollab ? status?.directory : undefined} />
-      ) : module === 'mock' ? (
-        <MockService onPrepareHttp={onPrepareHttp} active={active} edit={edit} origin={origin} />
       ) : (
-        <PluginPanel id={provider} props={{ active, edit, resource }} />
+        <PluginPanel id={provider} props={{ active, edit, resource, onPrepareHttp, origin }} />
       )}
     </section>
   );

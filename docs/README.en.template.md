@@ -96,7 +96,9 @@ The table comes from this version’s signed catalog. See the [plugin roadmap (C
 
 {{PLUGIN_CATALOG}}
 
-Run `devkit plugin install task-search` to add local semantic matching to Overview, the tool library and global search. For a standalone server, run `node server/start.mjs --plugins install task-search` on the host. Signed-in visitors load the assets on demand. Keyword search remains available when the plugin is disabled.
+Workspace packages include their own interface and background services. Update workspace, remote desktop, geography and search plugins alongside this migration. Earlier packages lack the new modules. Disabling a plugin stops its services and keeps saved data.
+
+Run `devkit plugin install task-search` to add content recognition, parameter parsing and local semantic matching to Overview, the tool library and global search. For a standalone server, run `node server/start.mjs --plugins install task-search` on the host. Signed-in visitors load the assets on demand. Keyword search remains available when the plugin is disabled.
 
 Windows and Debian installers register the command during installation. On macOS, move DevKit.app to Applications and launch it once. Open a new terminal and run `devkit plugin --help`. If the name is taken, run the launcher directly from `bin\devkit.cmd` in the Windows installation folder, `/opt/devkit/bin/devkit` on Linux or `/Applications/DevKit.app/Contents/Resources/bin/devkit` on macOS.
 

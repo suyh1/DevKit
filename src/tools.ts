@@ -15,7 +15,6 @@ import { extendedDefaults, extendedTools, isExtendedTool, extendedTransform } fr
 import type { ExtendedToolId } from './extended';
 import { replaceMatches } from './regex-replace';
 import { timestampDate, timeRows } from './time-conversion';
-import { geoDefaults } from './geo-config';
 
 export type ToolId = 'json-lines' | 'markdown-table' | 'qr-code' | 'semver' | 'css-flex' | 'css-motion-shadow' | 'mock-data' | 'geo-coordinates' | 'json' | 'json-code' | 'type-json' | 'json-csv' | 'base64' | 'url' | 'html' | 'timestamp' | 'hash' | 'uuid' | 'regex' | 'jwt' | 'radix' | 'text' | ColorToolId | PracticalToolId | DeveloperToolId | ExtendedToolId | AnalysisId;
 function isAnalysisId(id: string): id is AnalysisId { return byAnalysis.has(id); }
@@ -23,7 +22,7 @@ export type LegacyToolId = 'json-java' | 'json-ts';
 export type Options = Record<string, string>;
 export const defaultOptions: Record<ToolId, Options> = {
   'mock-data': { source: 'example', count: '10', seed: 'devkit', format: 'json', rules: '{}' },
-  'geo-coordinates': geoDefaults,
+  'geo-coordinates': {},
   'json-lines': { mode: 'array', blank: 'skip' }, 'markdown-table': { mode: 'markdown', delimiter: 'comma' },
   'qr-code': { level: 'M', size: '384' }, semver: { range: '^1.2.3' },
   'css-flex': { direction: 'row', wrap: 'wrap', justify: 'flex-start', align: 'center', width: '360', gap: '12' },

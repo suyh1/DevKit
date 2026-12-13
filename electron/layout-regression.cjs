@@ -35,7 +35,7 @@ async function verify() {
     window.btn=t=>qa('button').find(e=>e.textContent.trim()===t && e.checkVisibility());
     window.setText=(e,v)=>{ Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value').set.call(e,v);e.dispatchEvent(new Event('input',{bubbles:true}));};
     window.key=(e,k,extra={})=>e.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true,...extra})); void 0`);
-  await web(`window.devkitDevelopmentDocs={request:()=>new Promise(resolve=>window.rejectSource=()=>resolve({error:'测试来源不可读'}))};window.devkitKnowledge={request:async()=>({data:Array.from({length:100},(_,i)=>({id:'doc-'+i,title:['样本100',i<71?'样本71':'',i<70?'样本70':'',i===0?'唯一记录':''].join(' ')+' '+i,folder:'',project:''}))})};void 0`);
+  await web(`window.devkitOps={request:async (section)=>section==='dev-docs'?new Promise(resolve=>window.rejectSource=()=>resolve({error:'测试来源不可读'})) : ({data:Array.from({length:100},(_,i)=>({id:'doc-'+i,detail:'',label:['样本100',i<71?'样本71':'',i<70?'样本70':'',i===0?'唯一记录':''].join(' ')+' '+i,folder:'',project:''}))})};void 0`);
   await web("q('[data-search-capsule]').click()");
   for (const [query,count] of [['没有该记录',0],['唯一记录',1],['样本70',70],['样本71',71],['样本100',100]]) {
     await web("setText(q('.command-search input'),"+JSON.stringify(query)+")");

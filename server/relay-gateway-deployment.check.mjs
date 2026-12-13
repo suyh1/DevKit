@@ -1,9 +1,9 @@
-import test from 'node:test';
+import { fixture as serviceFixture, serviceTest } from '../scripts/service-fixture.mjs';
 import assert from 'node:assert/strict';
+const { createGatewayDeployment, planGateway } = await serviceFixture('relay');
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createGatewayDeployment, planGateway } from './relay-gateway-deployment.mjs';
 
 const input = { a:'192.0.2.1', networks:['198.51.100.0/24'], mode:'auto' };
 const profile = { id:'profile-A', address:input.a, fingerprint:'trusted', mode:'ssh' };
@@ -34,7 +34,7 @@ async function fixture(t, initial = []) {
   return { manager:await open(), open, file, state, events, hook:fn => { hook=fn; } };
 }
 
-test('disconnect after a restart preserves pre-existing forwarding and rolls back only the new client route', async t => {
+serviceTest('disconnect after a restart preserves pre-existing forwarding and rolls back only the new client route', async t => {
   const f=await fixture(t,['forward']);
   const {id}=f.manager.start(input);
   assert.throws(() => f.manager.start(input),/先取消/);
@@ -47,7 +47,7 @@ test('disconnect after a restart preserves pre-existing forwarding and rolls bac
   assert.deepEqual([...f.state],['forward']);
 });
 
-test('cancelling during a write waits for it and prevents the next device from changing', async t => {
+serviceTest('cancelling during a write waits for it and prevents the next device from changing', async t => {
   const f=await fixture(t), started=Promise.withResolvers(), finish=Promise.withResolvers();
   f.hook(async (_op,action) => { if (action==='add') { started.resolve(); await finish.promise; } });
   const {id}=f.manager.start(input);
@@ -57,7 +57,7 @@ test('cancelling during a write waits for it and prevents the next device from c
   assert.deepEqual(f.events,[['add','forward'],['undo','forward']]);
 });
 
-test('a lost reply and failed rollback retain the outstanding change for retry across a restart', async t => {
+serviceTest('a lost reply and failed rollback retain the outstanding change for retry across a restart', async t => {
   const f=await fixture(t);
   f.hook(async (op,action) => { if (op.kind==='route') throw Error(action==='add' ? 'lost reply' : 'offline'); });
   const {id}=f.manager.start(input);
@@ -71,7 +71,7 @@ test('a lost reply and failed rollback retain the outstanding change for retry a
   assert.equal(f.state.size,0);
 });
 
-test('an interrupted deploy starts recovery when reopened and never reapplies the plan', async t => {
+serviceTest('an interrupted deploy starts recovery when reopened and never reapplies the plan', async t => {
   const f=await fixture(t);
   f.manager.start(input); await f.manager.settled();
   const journal=JSON.parse(await readFile(f.file));
@@ -81,7 +81,7 @@ test('an interrupted deploy starts recovery when reopened and never reapplies th
   assert.deepEqual(f.events,[['add','forward'],['add','route'],['undo','route'],['undo','forward']]);
 });
 
-test('local gateway steps use one elevation and preserve items that were already present', async t => {
+serviceTest('local gateway steps use one elevation and preserve items that were already present', async t => {
   const folder = await mkdtemp(join(tmpdir(), 'gateway-batch-'));
   t.after(() => rm(folder, { recursive: true, force: true }));
   const calls = [], file = join(folder, 'record.json');
@@ -129,7 +129,7 @@ async function tunnelPlan() {
   );
 }
 
-test('tunnel plan opens A firewall before starting B tunnel on Linux and Windows, and validates port upfront', async t => {
+serviceTest('tunnel plan opens A firewall before starting B tunnel on Linux and Windows, and validates port upfront', async t => {
   const f = await fixture(t);
   assert.throws(() => f.manager.start({ ...input, port: 0 }), /UDP 端口/);
   const planned = await tunnelPlan();
@@ -140,7 +140,7 @@ test('tunnel plan opens A firewall before starting B tunnel on Linux and Windows
   assert.ok(names.indexOf('A:tunnel') < names.indexOf('B:tunnel'));
 });
 
-test('local client waits for remote gateway before its single batch and unwinds a failed handshake', async t => {
+serviceTest('local client waits for remote gateway before its single batch and unwinds a failed handshake', async t => {
   const folder = await mkdtemp(join(tmpdir(), 'gateway-handshake-'));
   t.after(() => rm(folder, { recursive: true, force: true }));
   const active = new Set(), batches = [];

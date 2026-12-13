@@ -11,6 +11,7 @@ import { createOfficialPluginStore } from '../server/official-plugins.mjs';
 import { sharedPluginSnapshot } from '../server/workspace-plugins.mjs';
 import { pluginManifest, publicKey, signedCatalog } from './plugin-fixture.mjs';
 import { prepareDevPlugins } from './dev-plugin-fixture.mjs';
+import { createPluginServices } from '../server/plugin-services.mjs';
 import { loadDevHost } from './dev-plugin-host.mjs';
 
 async function fixture(t) {
@@ -25,7 +26,10 @@ async function fixture(t) {
   async function pack(manifest, members) {
     const zip = new JSZip();
     zip.file('plugin.json', JSON.stringify(manifest));
-    for (const name of members) zip.file(name, 'fixture', { createFolders: false });
+    for (const member of members) {
+      const [name, content] = Array.isArray(member) ? member : [member, 'fixture'];
+      zip.file(name, content, { createFolders: false });
+    }
     const bytes = await zip.generateAsync({ type: 'nodebuffer' });
     const filename = manifest.id + '-' + manifest.version + '.devkit-plugin';
     await writeFile(path.join(buildDir, filename), bytes);
@@ -216,4 +220,46 @@ test('logical multi-platform IDs require every target and install one local driv
   assert.equal(allPackages.length, 7);
   assert.deepEqual(plugins.filter(p => p.kind === 'driver').map(p => p.id), [driver]);
   assert.equal(plugins.filter(p => p.kind === 'runtime').length, 3);
+});
+
+test('a signed service can add a private backend, rotate, and retire without a host registration', async t => {
+  const { pack, buildDir, sessionDir } = await fixture(t);
+  const catalogFile = path.join(sessionDir, 'base.json');
+  await writeFile(catalogFile, signedCatalog(baseline.plugins[0]));
+  const store = createOfficialPluginStore({ catalogFile, publicKey, directory: path.join(sessionDir, 'isolated') });
+  const section = 'custom-panel', id = 'dynamic-test', events = [];
+  async function install(version, corrupt = false) {
+    const source = `export function register() {
+      return { open: async ({ managers }) => {
+        const version = '${version}';
+        managers.record('open:' + version);
+        return { request: () => version, close: () => managers.record('close:' + version) };
+      } };
+    }`;
+    const digest = createHash('sha256').update(source).digest('hex');
+    const item = await pack(pluginManifest('git', version, { id, contributes: { workspaces: [section] },
+      service: { version: 1, digest } }), ['ui.js', ['server/service.mjs', corrupt ? source + ' ' : source]]);
+    await writeFile(path.join(buildDir, 'official-plugins.json'), signedCatalog(item));
+    await store.importFile(path.join(buildDir, item.filename));
+  }
+  const runtime = createPluginServices({ plugins: store, directory: sessionDir, managers: { record: x => events.push(x) } });
+  t.after(() => runtime.close());
+  runtime.start();
+  assert.equal(runtime.supports(section), false);
+  await assert.rejects(install('1.0.0', true), /签名/);
+  await install('1.0.0');
+  assert.throws(() => store.publicFile(id, 'server/service.mjs'));
+  assert.equal(runtime.publicRoute(section), false);
+  assert.deepEqual(await Promise.all([runtime.call(section), runtime.call(section)]), ['1.0.0','1.0.0']);
+  assert.deepEqual(events, ['open:1.0.0']);
+  assert.equal(await runtime.guest({ section, services: {}, json: status => status }), 404);
+  await install('1.1.0');
+  assert.deepEqual(await runtime.desktop(section, 'get'), { data: '1.1.0' });
+  await store.change(id, 'disable');
+  await assert.rejects(runtime.call(section), { status: 404 });
+  await store.change(id, 'enable');
+  assert.equal(await runtime.call(section), '1.1.0');
+  await store.change(id, 'uninstall');
+  await runtime.close();
+  assert.deepEqual(events, ['open:1.0.0','close:1.0.0','open:1.1.0','close:1.1.0','open:1.1.0','close:1.1.0']);
 });

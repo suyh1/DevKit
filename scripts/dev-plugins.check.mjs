@@ -68,7 +68,7 @@ test('joint checkout loads new slots and changed source at the same version', {
   const repo = await mkdtemp(path.join(tmpdir(), 'DevKit 联调 '));
   t.after(() => rm(repo, { recursive: true, force: true, maxRetries: 4 }));
   for (const name of ['scripts', 'registry', 'sdk', 'package.json', 'plugins/cron-jobs', 'plugins/mermaid',
-    'plugins/project-todos', 'plugins/ssh-node', 'plugins/task-search/build.mjs', 'plugins/task-search/plugin.json'])
+    'plugins/project-todos', 'plugins/ssh-node', 'plugins/task-search'])
     await cp(path.join(source, name), path.join(repo, name), { recursive: true });
   await symlink(path.join(source, 'node_modules'), path.join(repo, 'node_modules'), 'junction');
   const git = (...args) => execute('git', args, { cwd: repo, windowsHide: true });
@@ -115,7 +115,7 @@ test('joint checkout loads new slots and changed source at the same version', {
     }
     `);
   }
-  const output = await invoke(repo, ...(ui ? ['--smoke'] : []), '--changed');
+  const output = await invoke(repo, ...(ui ? ['--smoke', 'task-search'] : []), '--changed');
   for (const id of ['cron-jobs', 'demo-upper', 'demo-panel']) assert.ok(output.includes('已启用 ' + id + '@'));
   if (ui) {
     assert.match(output, /联调计划测试/);

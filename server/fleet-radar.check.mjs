@@ -1,9 +1,10 @@
+import { fixture as serviceFixture, serviceTest } from '../scripts/service-fixture.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { buildDriftMatrix, createFleetRadar } from './fleet-radar.mjs';
+const { buildDriftMatrix, createFleetRadar } = await serviceFixture('fleet-radar');
 
 async function fixture(t) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'devkit-fleet-radar-'));
@@ -16,7 +17,7 @@ async function fixture(t) {
   return { dir, file, manager, snapshot, profile };
 }
 
-test('offline scans reject invalid fields before collection, preserving disk and history', async t => {
+serviceTest('offline scans reject invalid fields before collection, preserving disk and history', async t => {
   const { file, manager, snapshot, profile } = await fixture(t);
   assert.equal(snapshot.schemaVersion, 1);
   const { scan } = await manager.request('scan', { id: profile.id, externalBaseline: snapshot });
@@ -35,7 +36,7 @@ test('offline scans reject invalid fields before collection, preserving disk and
   assert.deepEqual((await manager.request('get')).scans.map(s => s.id), [scan.id]);
 });
 
-test('reload rebuilds stale matrices, isolates corrupt history and requires confirmation to remove it', async t => {
+serviceTest('reload rebuilds stale matrices, isolates corrupt history and requires confirmation to remove it', async t => {
   const { dir, file, manager, snapshot, profile } = await fixture(t);
   const { scan } = await manager.request('scan', { id: profile.id, externalBaseline: snapshot });
   await manager.close();
@@ -62,7 +63,7 @@ test('reload rebuilds stale matrices, isolates corrupt history and requires conf
   await fresh.close();
 });
 
-test('profile and scan writes only publish committed snapshots, even after a failed create or replace', async t => {
+serviceTest('profile and scan writes only publish committed snapshots, even after a failed create or replace', async t => {
   const { dir, manager, profile, file } = await fixture(t);
   const before = await manager.request('get');
   for (const failedPath of [path.dirname(file), file]) {
@@ -90,7 +91,7 @@ test('profile and scan writes only publish committed snapshots, even after a fai
   await fresh.close();
 });
 
-test('stale profile identities and versions never select another target, even with the same name', async t => {
+serviceTest('stale profile identities and versions never select another target, even with the same name', async t => {
   const { manager, profile } = await fixture(t);
   const { profiles: [current] } = await manager.request('save-profile', { ...profile, hostIds: ['new'] });
   assert.notEqual(current.updatedAt, profile.updatedAt);
@@ -111,7 +112,7 @@ test('stale profile identities and versions never select another target, even wi
   assert.deepEqual(scan.hosts.map(h => h.id), ['replacement']);
 });
 
-test('a profile removed while collection is pending cannot publish stale history', async t => {
+serviceTest('a profile removed while collection is pending cannot publish stale history', async t => {
   const { dir, profile } = await fixture(t);
   const joined = Promise.withResolvers();
   const finish = Promise.withResolvers();
@@ -132,7 +133,7 @@ test('a profile removed while collection is pending cannot publish stale history
   await manager.close();
 });
 
-test('Markdown and CSV export target only the exact retained scan, including the 20-result boundary', async t => {
+serviceTest('Markdown and CSV export target only the exact retained scan, including the 20-result boundary', async t => {
   const { manager, profile, snapshot } = await fixture(t);
   const { scan } = await manager.request('scan', { ...profile, externalBaseline: {
     ...snapshot, name: 'offline', metrics: { ...snapshot.metrics, diskRoot: '85%' },
@@ -154,7 +155,7 @@ function permutations(hosts) {
   return hosts.length ? hosts.flatMap(host => permutations(hosts.filter(item => item !== host)).map(rest => [host, ...rest])) : [[]];
 }
 
-test('the strongest host evidence is stable across every target order', () => {
+serviceTest('the strongest host evidence is stable across every target order', () => {
   const host = (id, pct, handles, hash) => ({
     id, reachable: true, clockOffsetMs: 0, metrics: { diskRoot: pct + '%', ulimitNofile: String(handles) },
     envHashes: { KEY: hash }, files: hash === 'MISSING' ? {} : { config: hash },

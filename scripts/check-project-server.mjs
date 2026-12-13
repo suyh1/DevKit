@@ -57,7 +57,7 @@ with zipfile.ZipFile(sys.argv[1]) as z:
   }
   assert.equal(typeof (await import(pathToFileURL(path.join(installation, 'node_modules/ssh2/lib/index.js')).href)).default.Client, 'function');
   assert.equal(typeof (await import(pathToFileURL(path.join(installation, 'node_modules/yazl/index.js')).href)).default.ZipFile, 'function');
-  assert.equal(typeof (await import(pathToFileURL(path.join(installation, 'server/project-archive.mjs')).href)).createProjectArchive, 'function');
+  assert.equal(typeof (await import(pathToFileURL(path.join(installation, 'server/plugin-services.mjs')).href)).createPluginServices, 'function');
   const catalog = await readFile(path.join(installation, 'official-plugins.json'));
   assert.deepEqual(catalog, await readFile(builtPluginCatalog));
   assert.equal(sha256(catalog), identity.pluginCatalogSha256);

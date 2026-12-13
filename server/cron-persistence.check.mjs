@@ -1,9 +1,10 @@
+import { fixture as serviceFixture, serviceTest } from '../scripts/service-fixture.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { createCronManager } from './cron-manager.mjs';
+const { createCronManager } = await serviceFixture('cron-jobs');
 
 const task = { name: '测试', schedule: '* * * * *', command: 'echo history', enabled: false };
 
@@ -29,7 +30,7 @@ async function fixture(t) {
   };
 }
 
-test('failed create, overwrite, remove and enable never become visible or enter a subsequent commit', async t => {
+serviceTest('failed create, overwrite, remove and enable never become visible or enter a subsequent commit', async t => {
   const { manager, folder, read, blockReplace } = await fixture(t);
   await rename(folder, folder + '.saved');
   await assert.rejects(manager.request('upsert', task), /未保存/);
@@ -87,7 +88,7 @@ for (const action of ['toggle', 'upsert']) {
   });
 }
 
-test('history retry writes the one completed result without rerunning the command', async t => {
+serviceTest('history retry writes the one completed result without rerunning the command', async t => {
   const { manager, root, read, blockReplace } = await fixture(t);
   const [job] = (await manager.request('upsert', task)).jobs;
   const restore = await blockReplace();
@@ -110,7 +111,7 @@ test('history retry writes the one completed result without rerunning the comman
   } finally { await reopened.close(); }
 });
 
-test('a scheduled result survives a history write failure without replaying the failed interval', async t => {
+serviceTest('a scheduled result survives a history write failure without replaying the failed interval', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.parse('2026-01-01T00:00:00Z') });
   const { manager, blockReplace, read } = await fixture(t);
   await manager.request('upsert', { ...task, enabled: true });

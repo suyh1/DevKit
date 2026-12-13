@@ -16,24 +16,17 @@ import { supportedPlugin, validateCatalog, compareVersion, archiveLimit, catalog
 const appRoot = fileURLToPath(new URL('../', import.meta.url));
 const searchAssets = ['worker.js', 'ort.mjs', 'ort.wasm', 'action-vectors.json',
   ...['config.json','tokenizer_config.json','tokenizer.json','onnx/model_quantized.onnx'].map(name => 'bge-small-zh-v1.5/' + name)];
-const publicFiles = {
-  'project-archive-v1': ['ui.js','ui.css'],
-  'mermaid-v1': ['mermaid.min.js'],
-  'project-todos-v1': ['ui.js', 'ui.css', 'todo-text.js'],
-};
+const publicFiles = { 'mermaid-v1': ['mermaid.min.js'] };
 
 function requiredFiles(plugin) {
-  if (plugin.capability === 'workspace-ui-v1') return ['ui.js'];
-  if (plugin.capability === 'project-archive-v1') return ['ui.js', 'ui.css', 'server/project-archive.mjs'];
+  if (plugin.kind === 'workspace') return ['ui.js'];
   if (plugin.capability === 'linux-manual-v1') return ['manual.json'];
-  if (plugin.contributes.workspaces?.includes('mock')) return ['tool.js', 'server/mock-service.mjs', 'package.json'];
   if (plugin.kind === 'driver') return ['server/driver.mjs', 'server/serial.cjs', 'server/binding.node',
     ...(plugin.platforms.some(target => target.startsWith('linux-')) ? ['server/binding-musl.node'] : [])];
   if (plugin.apiVersion === 4) return ['server/driver.mjs'];
   if (plugin.capability === 'tool-worker-v1') return ['tool.js'];
   if (plugin.apiVersion === 2) return searchAssets;
   if (plugin.kind === 'runtime') return ['runtime.gz'];
-  if (plugin.capability === 'project-todos-v1') return ['ui.js', 'ui.css', 'server/todo-lists.mjs', 'shared/todo-text.mjs'];
   return publicFiles[plugin.capability];
 }
 
@@ -67,8 +60,14 @@ function checkFiles(directory, plugin, files) {
     const file = lstatSync(path.join(directory, name), { throwIfNoEntry: false });
     if (!file?.isFile() || !file.size) throw new Error('插件缺少必要文件。');
   }
+  if (plugin.panels && !files?.['ui.js']) throw Error('插件缺少工作区。');
+  if (plugin.client && !files?.['client.js']) throw Error('插件缺少前端入口。');
+  if (plugin.service) {
+    const service = files?.['server/service.mjs'];
+    if (!service || service.sha256 !== plugin.service.digest) throw Error('后台模块与签名清单不一致。');
+  }
   const manifest = JSON.parse(readFileSync(path.join(directory, 'plugin.json'), 'utf8'));
-  if (['id', 'version', 'name', 'category', 'categoryName', 'kind', 'capability', 'apiVersion', 'platforms', 'tools', 'contributes', 'desktop']
+  if (['id', 'version', 'name', 'category', 'categoryName', 'kind', 'capability', 'apiVersion', 'platforms', 'tools', 'contributes', 'desktop', 'service', 'client', 'panels', 'collaboration']
     .some(key => !isDeepStrictEqual(manifest[key], plugin[key]))) throw new Error('插件清单与当前官方目录不匹配。');
 }
 
@@ -270,7 +269,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     const revisions = Object.fromEntries(activePackages.map(p => [p.id, p.sha256]));
     const registry = createPluginRegistry(activePackages);
     const styles = activePackages.filter(p => publicFiles[p.capability]?.includes('ui.css') ||
-      (p.capability === 'workspace-ui-v1' && Object.hasOwn(state(p)?.files ?? {}, 'ui.css'))).map(p => p.id);
+      ((p.client || p.panels || p.kind === 'workspace') && Object.hasOwn(state(p)?.files ?? {}, 'ui.css'))).map(p => p.id);
     const desktop = [];
     for (const p of activePackages) {
       for (const group of ['tools', 'workspaces']) {
@@ -284,7 +283,9 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
         }
       }
     }
-    return { plugins, revisions, styles, registry, desktop };
+    const resources = activePackages.filter(p => p.service?.resources).flatMap(p => p.contributes.workspaces);
+    const collaboration = activePackages.filter(p => p.collaboration).map(p => p.id);
+    return { plugins, revisions, styles, registry, desktop, resources, collaboration, clients: activePackages.filter(p => p.client).map(p => p.id) };
   }
   function list() { return snapshot().plugins; }
   function current(id) {
@@ -415,7 +416,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       await ensureIdle(control);
       // Repair, update and reimport never override an explicit disable. CLI installs
       // without a confirmation keep any dormant schedules paused until 'enable'.
-      const disabled = previous?.status === 'disabled' || (plugin.id === 'cron-jobs' &&
+      const disabled = previous?.status === 'disabled' || (!!plugin.service?.consent &&
         metadata.status !== 'enabled' && expected && expected.confirmSchedule !== true);
       const temp = await mkdtemp(path.join(control, '.install-'));
       const backup = path.join(control, '.previous-' + randomUUID());
@@ -528,14 +529,16 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   }
   function publicFile(id, name) {
     const active = current(id);
+    if (name === 'ui.css' && active?.client) return file(id, name);
+    if (name === 'client.js' && active?.client) return file(id, name);
     if (name === 'ui.js' || name === 'ui.css') {
-      if (active?.capability === 'workspace-ui-v1' && (name === 'ui.js' || Object.hasOwn(state(active)?.files ?? {}, name)))
+      if ((active?.panels || active?.kind === 'workspace') && (name === 'ui.js' || Object.hasOwn(state(active)?.files ?? {}, name)))
         return file(id, name);
     }
     if (name === 'tool.js' && active?.capability === 'tool-worker-v1') return file(id, name);
     if (searchAssets.includes(name) && active?.capability === 'task-search-v1') return file(id, name);
     if (!publicFiles[active?.capability]?.includes(name)) throw new Error('未知插件资源。');
-    return file(id, name === 'todo-text.js' ? 'shared/todo-text.mjs' : name);
+    return file(id, name);
   }
   const offline = createOfflineSource({ directory, readBaseline, readCache, publicKey, list, activate });
   return { directory, searchProvider, list, snapshot, current, check, downloadAll, has, file, publicFile, withPlugin, install, previewImport, importFile, change, onChange, ...offline };

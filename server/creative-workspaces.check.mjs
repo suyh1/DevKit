@@ -1,3 +1,4 @@
+import { fixture as serviceFixture, serviceTest, createOpsHub } from '../scripts/service-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -5,16 +6,16 @@ import { gzipSync, deflateSync, brotliCompressSync, zstdCompressSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { createTrafficProxy } from './traffic-proxy.mjs';
-import { createIncidentBlackbox } from './incident-blackbox.mjs';
-import { createProtocolLab, decodeFrameWithSpec } from './protocol-lab.mjs';
-import { createFleetRadar } from './fleet-radar.mjs';
-import { createOpsHub } from './ops-hub.mjs';
-import { createKnowledgeBase } from './knowledge-base.mjs';
-import { createOfficialPluginStore } from './official-plugins.mjs';
-import { createCollabStore } from './collab-store.mjs';
+const { createTrafficProxy } = await serviceFixture('traffic-proxy');
+const { createIncidentBlackbox } = await serviceFixture('incident-blackbox');
+const { createProtocolLab, decodeFrameWithSpec } = await serviceFixture('protocol-lab');
+const { createFleetRadar } = await serviceFixture('fleet-radar');
 
-test('W01 traffic-proxy forwards live HTTP, injects chaos status & JSON patch, and exports HAR', async () => {
+const { createKnowledgeBase } = await serviceFixture('documents');
+import { createOfficialPluginStore } from './official-plugins.mjs';
+import { mockFixture } from '../scripts/service-fixture.mjs';
+
+serviceTest('W01 traffic-proxy forwards live HTTP, injects chaos status & JSON patch, and exports HAR', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'devkit-proxy-'));
   const upstream = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -25,7 +26,7 @@ test('W01 traffic-proxy forwards live HTTP, injects chaos status & JSON patch, a
   const plugins = process.env.DEVKIT_TEST_PLUGINS === '1'
     ? createOfficialPluginStore({directory: path.join(dir, 'plugins'), catalogFile: path.resolve('official-plugins.json')})
     : undefined;
-  const collab = await createCollabStore(dir, undefined, plugins);
+  const collab = await mockFixture(dir, plugins);
   const mgr = await createTrafficProxy(dir, { collab: () => collab });
   try {
     await mgr.request('save-config', { listenHost: '127.0.0.1', port: 0, targetOrigin: `http://127.0.0.1:${upPort}` });
@@ -84,7 +85,7 @@ test('W01 traffic-proxy forwards live HTTP, injects chaos status & JSON patch, a
 });
 
 
-test('proxy sends SSE frames before the upstream closes', async () => {
+serviceTest('proxy sends SSE frames before the upstream closes', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'devkit-proxy-sse-'));
   const upstream = http.createServer((_request, response) => {
     response.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -109,7 +110,7 @@ test('proxy sends SSE frames before the upstream closes', async () => {
   }
 });
 
-test('multiple HTTP proxies migrate legacy settings and isolate live traffic, rules and lifecycle', async t => {
+serviceTest('multiple HTTP proxies migrate legacy settings and isolate live traffic, rules and lifecycle', async t => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'devkit-proxies-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const upstream = http.createServer((req, res) => res.end(req.url));
@@ -166,7 +167,7 @@ test('multiple HTTP proxies migrate legacy settings and isolate live traffic, ru
   assert.equal((await mgr.request('create-proxy', draft)).proxies.length, 1);
 });
 
-test('traffic previews decode compressed and legacy text without changing forwarded bytes', async t => {
+serviceTest('traffic previews decode compressed and legacy text without changing forwarded bytes', async t => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'devkit-traffic-body-'));
   const mgr = await createTrafficProxy(dir);
   const json = '{"name":"中文"}';
@@ -234,7 +235,7 @@ test('traffic previews decode compressed and legacy text without changing forwar
   }
 });
 
-test('shared traffic marks preserve request details after rotation, clear and stop', async t => {
+serviceTest('shared traffic marks preserve request details after rotation, clear and stop', async t => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'devkit-traffic-marks-'));
   const mgr = await createTrafficProxy(dir);
   const upstream = http.createServer((req, res) => {
@@ -302,7 +303,7 @@ test('shared traffic marks preserve request details after rotation, clear and st
   await assert.rejects(mgr.request('capture-detail', capture, viewer), { status: 404 });
 });
 
-test('W02 incident-blackbox captures redacted multi-module snapshot, aligns timeline, and exports Markdown', async () => {
+serviceTest('W02 incident-blackbox captures redacted multi-module snapshot, aligns timeline, and exports Markdown', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'devkit-blackbox-'));
   try {
     const hostsPath = path.join(dir, 'hosts');
@@ -349,7 +350,7 @@ test('W02 incident-blackbox captures redacted multi-module snapshot, aligns time
   }
 });
 
-test('W03 protocol-lab exchanges TCP frames with auto-reply mock and decodes binary Modbus spec', async () => {
+serviceTest('W03 protocol-lab exchanges TCP frames with auto-reply mock and decodes binary Modbus spec', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'devkit-proto-'));
   const mgr = await createProtocolLab(dir);
   try {
@@ -391,7 +392,7 @@ test('W03 protocol-lab exchanges TCP frames with auto-reply mock and decodes bin
   }
 });
 
-test('W04 fleet-radar scans local baseline, compares imported offline host, and flags drift', async () => {
+serviceTest('W04 fleet-radar scans local baseline, compares imported offline host, and flags drift', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'devkit-fleet-'));
   try {
     const watchDir = path.join(dir, 'watch');

@@ -1,3 +1,4 @@
+import { toolClient } from '../tool-clients';
 import { toolWorkerUrl } from '../tool-plugins';
 import { useOfficialPlugins } from '../official-plugins';
 import FloatingDetails from '../FloatingDetails';
@@ -98,13 +99,7 @@ const specs: Record<
     },
     ext: 'css',
   },
-  'geo-coordinates': {
-    title: '两点测地线距离和初始方位',
-    sample: '116.3913,39.9075',
-    options: { target: '121.4737,31.2304' },
-    labels: { target: '终点（经度,纬度）' },
-    ext: 'csv',
-  },
+
 };
 export function Base64Files() {
   const [value, setValue] = useState(''),
@@ -192,7 +187,8 @@ function inputLanguage(id: string, source: string, direction: string): EditorLan
 
 export default function UpgradePanel({ id, current }: { id: string; current?: string }) {
   const plugins = useOfficialPlugins();
-  const spec = specs[id];
+  const extra = toolClient(id)?.extra;
+  const spec = extra ?? specs[id];
   const [source, setSource] = useState(''),
     [o, options] = useState<Opt>({}),
     [result, setResult] = useState(''),
@@ -209,7 +205,7 @@ export default function UpgradePanel({ id, current }: { id: string; current?: st
   const applyPatch = id === 'json' && opts.patchMode === 'apply';
   const documents = id === 'json' || id === 'diff';
   const sourceLabel = id === 'json' ? (applyPatch ? 'JSON Patch' : '源 JSON') : id === 'diff' ? '本地版本'
-    : id === 'geo-coordinates' ? '起点（经度,纬度）' : '输入内容';
+    : extra?.sourceLabel ?? '输入内容';
   const sourceLanguage = inputLanguage(id, source, opts.direction);
   const codeSource = documents || ['sql', 'yaml', 'http-code'].includes(id);
   const scalarSource = id === 'cron';
@@ -232,7 +228,7 @@ export default function UpgradePanel({ id, current }: { id: string; current?: st
   function run() {
     clear();
     setBusy(true);
-    const url = id === 'geo-coordinates' && toolWorkerUrl(id,plugins);
+    const url = extra && toolWorkerUrl(id,plugins);
     const w = url ? new Worker(url, { type:'module' }) : new Worker(new URL('./upgrade.worker.ts', import.meta.url), { type: 'module' });
     worker.current = w;
     const stop = () => {
@@ -256,7 +252,7 @@ export default function UpgradePanel({ id, current }: { id: string; current?: st
       stop();
       setError('处理模块加载失败');
     };
-    w.postMessage({ id, input: source, options: opts, operation: url ? 'inverse' : undefined });
+    w.postMessage({ id, input: source, options: opts, operation: extra?.operation });
   }
   const blocks: MergeBlock[] = result && id === 'diff' ? JSON.parse(result) : [];
   const ready = !!result && blocks.every((b, i) => !b.conflict || !!chosen[i]);
@@ -340,7 +336,7 @@ export default function UpgradePanel({ id, current }: { id: string; current?: st
             ) : (
               <label key={k}>
                 {label}
-                {id === 'geo-coordinates'
+                {extra?.multiline
                   ? <TextArea rows={2} value={opts[k]} onChange={event => updateOption(k, event.target.value)} />
                   : <TextInput value={opts[k]} onChange={event => updateOption(k, event.target.value)} />}
               </label>

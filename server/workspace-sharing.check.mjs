@@ -1,3 +1,4 @@
+import { stageServiceTests, localServices, serviceTest, createOpsHub } from '../scripts/service-fixture.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -38,14 +39,15 @@ async function standaloneFixture(directory) {
   await mkdir(path.join(directory, 'dist/.vite'), { recursive: true });
   await writeFile(path.join(directory, 'dist/portal.html'), 'shared portal');
   await writeFile(path.join(directory, 'dist/.vite/manifest.json'), JSON.stringify({ 'portal.html': { file: 'portal.html' } }));
-  return { catalogFile, pluginDir };
+  const fixtures = localServices ? await stageServiceTests(directory, catalogFile, ['cron-jobs', 'relay', 'whiteboard', 'mock-data']) : {};
+  return { catalogFile, pluginDir, ...fixtures };
 }
 
 test('standalone service exposes opt-in workspaces without installed npm dependencies', async () => {
   const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'devkit-sharing-server-')));
   let child;
   try {
-    const { catalogFile, pluginDir } = await standaloneFixture(directory);
+    const { catalogFile, pluginDir, publicKey, packages } = await standaloneFixture(directory);
     const origin = `http://127.0.0.1:${await freePort()}`;
     const cronFile = path.join(directory, 'configs/cron-jobs/state.json');
     await mkdir(path.dirname(cronFile), { recursive: true });
@@ -108,17 +110,17 @@ test('standalone service exposes opt-in workspaces without installed npm depende
       assert.equal(response.status, 404, section);
       assert.match((await response.json()).error, /启用.*插件/, section);
     }
-    if (process.env.DEVKIT_TEST_PLUGINS === '1') {
+    if (packages && process.env.DEVKIT_TEST_PLUGINS === '1') {
       // The test runner imports the signed files. The isolated server still has no node_modules.
       const { testPackage } = await import('../scripts/test-plugins.mjs');
-      const plugins = createOfficialPluginStore({ directory: pluginDir, catalogFile });
-      for (const id of Object.values(optional)) await plugins.importFile(await testPackage(id));
+      const plugins = createOfficialPluginStore({ directory: pluginDir, catalogFile, publicKey });
+      for (const id of Object.values(optional)) await plugins.importFile(packages?.[id] ?? await testPackage(id));
       assert.deepEqual(await installed(), Object.values(optional).sort());
       assert.equal((await post('whiteboard/list')).status, 503);
       assert.equal((await post('transfer/list')).status, 200);
       await writeFile(whiteboardFile, '[]');
 
-      await plugins.importFile(await testPackage('cron-jobs'));
+      await plugins.importFile(packages['cron-jobs']);
       await plugins.change('cron-jobs', 'enable');
       const failure = await post('cron-jobs/get');
       assert.equal(failure.status, 503);
@@ -129,7 +131,8 @@ test('standalone service exposes opt-in workspaces without installed npm depende
       assert.equal(await projectStatus(), 200);
       assert.equal(await readFile(cronFile, 'utf8'), broken);
       await plugins.change('cron-jobs', 'enable');
-      assert.equal((await post('cron-jobs/get')).status, 503);
+      const retried = await post('cron-jobs/get');
+      assert.equal(retried.status, 503, await retried.text() + output);
       assert.match(output, /cron-jobs[\\/]state.json/);
       assert.doesNotMatch(output, /private-task/);
       await writeFile(cronFile, '{"jobs":[],"history":[]}');
@@ -393,8 +396,8 @@ test("LAN workspaces: opt-in, roles, shared files, conflicts, origin checks and 
   }
 });
 
-test('a broken plugin configuration does not block other modules using the same operations hub', async t => {
-  const { createOpsHub } = await import('./ops-hub.mjs');
+serviceTest('a broken plugin configuration does not block other modules using the same operations hub', async t => {
+
   const root = await mkdtemp(path.join(tmpdir(), 'devkit-ops-retry-'));
   const file = path.join(root, 'ops-hub/env-vault.json');
   await mkdir(path.dirname(file));
@@ -426,13 +429,13 @@ test('optional workspaces retry after failure, share in-flight creation and reta
 test('standalone cold starts isolate damaged scheduler data and leave unused collaboration storage untouched', async t => {
   const directory = await mkdtemp(path.join(tmpdir(), 'devkit-deferred-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const { catalogFile, pluginDir } = await standaloneFixture(directory);
-  const plugins = createOfficialPluginStore({ directory: pluginDir, catalogFile });
-  const modes = process.env.DEVKIT_TEST_PLUGINS === '1' ? ['missing', 'disabled', 'enabled'] : ['missing'];
+  const { catalogFile, pluginDir, publicKey, packages } = await standaloneFixture(directory);
+  const plugins = createOfficialPluginStore({ directory: pluginDir, catalogFile, publicKey });
+  const modes = packages ? ['missing', 'disabled', 'enabled'] : ['missing'];
   for (const mode of modes) {
     if (mode === 'disabled') {
       const { testPackage } = await import('../scripts/test-plugins.mjs');
-      await plugins.importFile(await testPackage('cron-jobs'));
+      await plugins.importFile(packages['cron-jobs']);
       await plugins.change('cron-jobs', 'disable');
     } else if (mode === 'enabled') await plugins.change('cron-jobs', 'enable');
     const data = path.join(directory, mode);

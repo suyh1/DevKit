@@ -1,11 +1,12 @@
+import { fixture as serviceFixture, serviceTest } from '../scripts/service-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createKnowledgeBase } from './knowledge-base.mjs';
+const { createKnowledgeBase } = await serviceFixture('documents');
 
-test('manual is read-only, reloads by revision and never replaces personal or edited chapters', async t => {
+serviceTest('manual is read-only, reloads by revision and never replaces personal or edited chapters', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'devkit-manual-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const file = path.join(root, 'manual.json');

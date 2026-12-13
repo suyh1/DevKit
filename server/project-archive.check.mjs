@@ -1,3 +1,4 @@
+import { fixture as serviceFixture, serviceTest, guestFixtures } from '../scripts/service-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
@@ -15,10 +16,10 @@ import { emptySharingServices } from '../shared/sharing.mjs';
 import { buffer } from 'node:stream/consumers';
 import { ZipReader, Uint8ArrayReader, Uint8ArrayWriter } from '@zip.js/zip.js';
 import { unpackTar } from 'modern-tar';
-import { createProjectArchive } from './project-archive.mjs';
+const { createProjectArchive } = await serviceFixture('project-archive');
 import { configureOfficialPlugins } from './official-plugins.mjs';
 
-const integration = process.env.DEVKIT_TEST_PLUGINS === '1' ? test : test.skip;
+const integration = process.env.DEVKIT_TEST_PLUGINS === '1' ? serviceTest : test.skip;
 let plugins;
 test.before(async () => {
   if (process.env.DEVKIT_TEST_PLUGINS !== '1') return;
@@ -30,7 +31,7 @@ test.after(async () => {
   if (plugins) await rm(plugins.directory, { recursive: true, force: true });
 });
 
-test('an unavailable archive provider cannot create a root or read products', async () => {
+serviceTest('an unavailable archive provider cannot create a root or read products', async () => {
   const archive = createProjectArchive('', undefined, { has: () => false, onChange: () => () => {} });
   assert.equal(archive.available, false);
   await assert.rejects(archive.request('add-root', { path: os.tmpdir() }), { status: 404 });
@@ -370,7 +371,7 @@ integration('DevKit 间使用目标机本地目录和会话，原地生成后经
     path.join(parent, '.vite', 'manifest.json'),
     JSON.stringify({ 'portal.html': { file: 'portal.html' } }),
   );
-  const server = await createProjectHost(store, parent, { projectArchive: () => target });
+  const server = await createProjectHost(store, parent, { pluginServices: guestFixtures({ 'project-archive': ['project-archive', target] }) });
   const socket = createServer();
   await new Promise((resolve) => socket.listen(0, '127.0.0.1', resolve));
   const port = socket.address().port;

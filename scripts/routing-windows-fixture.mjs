@@ -1,13 +1,10 @@
+import { fixture } from './service-fixture.mjs';
 // Native NetTCPIP integration on a disposable Windows CI runner; never run against a workstation.
 import assert from 'node:assert/strict';
+const { block, discoverGateway, overlaps, gatewayOperation, gatewayFiles, discoverRouting, applyRouting, routingManagementSession } = await fixture('relay');
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { block, discoverGateway, overlaps } from '../server/relay-gateway.mjs';
-import { gatewayOperation } from '../server/relay-gateway-operations.mjs';
-import { gatewayFiles } from '../server/relay-gateway-config.mjs';
-import { discoverRouting } from '../server/relay-routing-discovery.mjs';
-import { applyRouting, routingManagementSession } from '../server/relay-routing-apply.mjs';
 if (process.platform !== 'win32' || process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted') throw new Error('Requires a GitHub-hosted Windows runner');
 const host = await routingManagementSession(null);
 const config = JSON.parse(await host.run(`

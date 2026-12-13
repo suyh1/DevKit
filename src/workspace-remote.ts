@@ -43,11 +43,12 @@ export async function remoteResponse(path: string, options: RequestInit) {
   return response;
 }
 export async function remoteRequest<T>(
-  module: "git" | "dev-docs" | "knowledge" | "http" | "nginx" | "jar" | "monitor" | "logs" | "lan-hosts" | "project-archive" | "file-shares" | "project-todos" | "transfer" | "mock" | "whiteboard" | "relay" | "db-workbench" | "containers" | "cron-jobs" | "env-vault" | "runbooks" | "audit-release" | "net-diag" | "traffic-proxy" | "incident-blackbox" | "protocol-lab" | "fleet-radar",
+  module: string,
   action: string,
   payload?: unknown,
   signal?: AbortSignal,
 ): Promise<T> {
+  if (!/^[a-z][a-z0-9-]*$/.test(module) || !/^[a-zA-Z0-9_-]+$/.test(action)) throw Error('无效的工作区请求。');
   if (requestError && workspaceProvider(module)) throw new Error(requestError);
   const route = module === 'transfer' ? `api/transfer/${action}` : `/api/${module}/${action}`;
   const response = await remoteResponse(route, {

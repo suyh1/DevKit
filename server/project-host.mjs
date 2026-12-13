@@ -11,7 +11,6 @@ import { Readable } from 'node:stream';
 import { probeProjects } from "./project-probe.mjs";
 import { createSharedWorkspaces } from './shared-workspaces.mjs';
 import { sharingServices, sharingAliases, hasLegacySharing, visitorServices } from '../shared/sharing.mjs';
-import { gitReads } from './git-workspace.mjs';
 import { createSharingAudit, matchesPassword, passwordRecord, updateVisitors } from './sharing-visitors.mjs';
 import { webTransferLimit } from './lan-sftp.mjs';
 import { sharedPluginSnapshot, workspacePluginFor } from './workspace-plugins.mjs';
@@ -39,6 +38,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
     attempts = new Map();
   function revoke(token) {
     managers.collab?.()?.releaseDirect?.(token);
+    managers.pluginServices?.release?.(token);
     sessions.get(token)?.abort.abort();
     sessions.delete(token);
     workspaces.release(token);
@@ -46,6 +46,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
   function clearSessions() {
     for (const [token, session] of sessions) {
       managers.collab?.()?.releaseDirect?.(token);
+      managers.pluginServices?.release?.(token);
       session.abort.abort();
     }
     sessions.clear();
@@ -157,11 +158,10 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           return json(403, {
             error: "未知访问地址，请使用共享面板提供的 IP 地址。",
           });
-        if (url.pathname.startsWith('/mock/')) {
-          await managers.prepare?.('mock', publication.services);
-          const manager = managers.collab?.();
-          if (!manager || !publication.services.mock.enabled) return json(404, { error: '模拟服务未开放。' });
-          return await manager.serveMock(request, response, url, () => context === activeContext && context.settings.services.mock.enabled);
+        const publicSection = /^\/([a-z][a-z0-9-]*)\//.exec(url.pathname)?.[1];
+        if (publicSection && publication.services[publicSection]?.enabled && managers.pluginServices?.publicRoute?.(publicSection)) {
+          const enabled = () => context === activeContext && context.settings.services[publicSection]?.enabled;
+          return await managers.pluginServices.serve(publicSection, request, response, url, enabled);
         }
         if (
           !["GET", "HEAD"].includes(request.method) &&
@@ -193,7 +193,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             response.setHeader('Cache-Control', 'no-store');
             return await serveAsset(path.dirname(file), path.basename(file), request, response, url.pathname.slice(1));
           }
-          const asset = /^\/official-plugins\/assets\/([a-z][a-z0-9-]+)\/(ui\.js|ui\.css|todo-text\.js)$/.exec(url.pathname);
+          const asset = /^\/official-plugins\/assets\/([a-z][a-z0-9-]+)\/(ui\.js|ui\.css)$/.exec(url.pathname);
           if (!asset || !Object.hasOwn(revisions, asset[1])) return json(404, { error: '插件未开放。' });
           let file;
           try { file = officialPlugins.publicFile(asset[1], asset[2]); }
@@ -214,14 +214,15 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             ...capabilities,
             role: authorized && next.canEdit ? "editor" : "viewer",
           });
-        async function body() {
-          const largeDocument = ['/api/http/save-library', '/api/project-todos/save', '/api/project-todos/create'].includes(url.pathname);
+        async function body(maxBytes = 4_100_000) {
           const limits = {
+            '/api/http/save-library': 16_100_000,
             '/api/lan-hosts/rdp-open': 16_000, '/api/lan-hosts/vnc-open': 16_000,
             '/api/lan-hosts/rdp-clipboard': 1_600_000, '/api/lan-hosts/rdp-input': 80_000,
             '/api/lan-hosts/vnc-input': 90_000,
           };
-          return jsonBody(request, limits[url.pathname] ?? (largeDocument ? 16_100_000 : 4_100_000));
+          const limit = Number.isSafeInteger(maxBytes) && maxBytes > 0 ? Math.min(maxBytes, 16_100_000) : 4_100_000;
+          return jsonBody(request, limits[url.pathname] ?? limit);
         }
         if (
           sessionPath(url.pathname) === "/api/projects/login" &&
@@ -301,6 +302,10 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             await managers.prepare(section, services, operation);
             ensureCurrentSession();
           }
+          if (services[section]?.enabled && operation && managers.pluginServices?.supports(section)) {
+            return await managers.pluginServices.guest({ section, action: operation, request, response, url, json, body,
+              services, session, token, audit, ensureCurrentSession });
+          }
           if (url.pathname === '/api/sharing/configs.zip' && request.method === 'GET') {
             if (!services.projects.configBackup) return json(403, { error: '未授予下载工作台配置备份的权限。' });
             const { configArchive } = await import('./config-archive.mjs');
@@ -331,69 +336,23 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             ensureCurrentSession();
             return json(200, managers.transferLinks?.()?.status() || []);
           }
-          const collaboration = /^\/api\/(transfer|mock|whiteboard|relay)\/([a-z]+)$/.exec(url.pathname);
+          const collaboration = /^\/api\/(transfer)\/([a-z]+)$/.exec(url.pathname);
           if (collaboration) {
             const [, module, action] = collaboration;
             if (!services[module].enabled) return json(404, { error: '此栏目未开放。' });
             if (request.method !== 'POST') return json(405, { error: '需要 POST 请求。' });
-            const readOnly = ['list', 'read'].includes(action) || module === 'mock' && action === 'preview' || module === 'whiteboard' && action === 'image' || module === 'transfer' && ['unlock', 'claim', 'answer'].includes(action);
-            const operating = module === 'relay' && ['detect', 'verify', 'start', 'stop'].includes(action);
-            if (operating && !services.relay.control) return json(403, { error: '需要检测与启停转发权限。' });
-            if (!readOnly && !operating && !services[module].edit) return json(403, { error: '当前访客只有查看权限。' });
+            const readOnly = ['list', 'read'].includes(action) || module === 'transfer' && ['unlock', 'claim', 'answer'].includes(action);
+            if (!readOnly && !services[module].edit) return json(403, { error: '当前访客只有查看权限。' });
             const manager = managers.collab?.();
             if (!manager) return json(503, { error: '共享工具暂不可用。' });
             const input = await body();
             const data = await manager.request(module, action, input, {
-              routingDiscovery: services.relay.edit && services.relay.control,
-              routingControl: services.relay.control,
               sshAllowed: services['lan-hosts'].enabled && services['lan-hosts'].terminal,
               authorize: ensureCurrentSession, actor: session.visitor || '共享访客', owner: token, publisherSession: token,
             });
             ensureCurrentSession();
             if (!readOnly && !['part', 'begin', 'cancel', 'sweep', 'presence', 'reply'].includes(action)) audit.record(session.visitor, module + '.' + action, 'ok');
             return json(200, data ?? null);
-          }
-          if (url.pathname.startsWith('/api/project-archive/')) {
-            const access = services['project-archive'], manager = managers.projectArchive?.();
-            if (!access.enabled) return json(404, {error:'项目打包栏目未开放。'});
-            if (!manager) return json(503, {error:'打包服务暂不可用。'});
-            const action = url.pathname.slice('/api/project-archive/'.length);
-            if (request.method !== 'POST' && !(action === 'download' && request.method === 'GET')) return json(405,{error:'请求方法无效。'});
-            const input = request.method === 'POST' ? await body() : Object.fromEntries(url.searchParams);
-            ensureCurrentSession();
-            const owner = session.visitor ? 'visitor:' + session.visitor : 'session:' + createHash('sha256').update(token).digest('hex');
-            const presetOwner = !session.visitor && /^[a-f0-9-]{36}$/.test(input.presetDevice) ? 'device:' + createHash('sha256').update(input.presetDevice).digest('hex') : owner;
-            const ctx = {...access, owner, presetOwner, named:!!session.visitor, localOnly:input.scope === 'local', signal:session.abort.signal, authorize:ensureCurrentSession};
-            try {
-            if (action === 'download') {
-              const file = await manager.download(input, ctx);
-              try {
-                ensureCurrentSession();
-                response.setHeader('Content-Type','application/octet-stream');
-                response.setHeader('Content-Length', String(file.size));
-                response.setHeader('Content-Disposition',"attachment; filename*=UTF-8''" + encodeURIComponent(file.name).replace(/['()*]/g, char => '%' + char.charCodeAt(0).toString(16).toUpperCase()));
-                await pipeline(file.stream, response, {signal:ctx.signal});
-              } finally {file.stream.destroy();}
-              audit.record(session.visitor,'project-archive.download','ok');
-              return;
-            }
-            const result = await manager.request(action,input,ctx);
-            ensureCurrentSession();
-            if (['start','cancel','retry-output','create-preset','save-preset','delete-preset'].includes(action)) audit.record(session.visitor,'project-archive.' + action,'ok');
-            return json(200,result);
-            } catch (error) {
-              if (response.destroyed) return;
-              if (response.headersSent) { response.destroy(); return; }
-              response.removeHeader('Content-Length');
-              response.removeHeader('Content-Disposition');
-              response.removeHeader('Content-Type');
-              const status = Number.isInteger(error.status) ? error.status : 500;
-              const detail = status === 403 ? '当前访客缺少打包操作权限。'
-                : status === 404 ? '找不到授权目录、规则或成品，请刷新后重试。'
-                : status === 409 ? '打包数据已变化，请刷新后重试。'
-                : '打包操作未完成，请检查所选项目、排除规则和成品状态。';
-              return json(status, { error: detail });
-            }
           }
           if (url.pathname.startsWith('/api/file-shares/')) {
             if (!services['file-shares'].enabled) return json(404, { error: '未开放本机文件共享。' });
@@ -411,124 +370,22 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
               return json(error.status || 500, { error: error.status ? error.message : '读取共享内容失败。' });
             }
           }
-          if (url.pathname.startsWith('/api/git/')) {
-            if (!services.git.enabled) return json(404, { error: '未开放 Git 仓库管理。' });
-            if (request.method !== 'POST') return json(405, { error: '需要 POST 请求。' });
-            const manager = managers.git?.();
-            if (!manager) return json(503, { error: 'Git 工作台暂不可用。' });
-            const action = url.pathname.slice('/api/git/'.length);
-            const payload = await body();
-            const writing = !gitReads.has(action);
-            let result;
-            try { result = await manager.request(action, payload, { ...services.git, portal: true, visitor:session.visitor || '', authorize: ensureCurrentSession }); }
-            catch (error) {
-              if (writing) audit.record(session.visitor, 'git.' + action.slice(0, 32), error.status === 403 || error.status === 404 ? 'denied' : 'failed');
-              throw error;
-            }
-            ensureCurrentSession();
-            if (writing) audit.record(session.visitor, 'git.' + action, 'ok');
-            return json(200, result);
-          }
-          if (url.pathname.startsWith('/api/knowledge/') || url.pathname.startsWith('/api/dev-docs/')) {
-            const section = url.pathname.split('/')[2];
-            const name = section === 'knowledge' ? '团队知识库' : '开发文档管理';
-            const access = services[section];
-            if (!access.enabled) return json(404, { error: '未开放' + name + '共享。' });
-            if (request.method !== 'POST') return json(405, { error: '需要 POST 请求。' });
-            const knowledge = managers[section]?.();
-            if (!knowledge) return json(503, { error: name + '暂不可用。' });
-            const action = url.pathname.slice(('/api/' + section + '/').length);
-            const writing = !['list', 'library', 'history'].includes(action);
-            if (writing && !access.edit) return json(403, { error: name + '为只读模式。' });
-            const input = await body();
-            ensureCurrentSession();
-            const result = await knowledge.request(action, input, { authorize: ensureCurrentSession, actor: session.visitor || '共享访客' });
-            ensureCurrentSession();
-            if (writing) audit.record(session.visitor, section + '.' + action, 'ok');
-            return json(200, result);
-          }
-          if (url.pathname.startsWith('/api/project-todos/')) {
-            const access = services['project-todos'];
-            if (!access.enabled) return json(404, { error: '未开放待办清单共享。' });
-            if (request.method !== 'POST') return json(405, { error: '需要 POST 请求。' });
-            const todos = managers.projectTodos?.();
-            if (todos?.available === false) return json(404, { error: '共享主机尚未启用待办清单插件。' });
-            if (!todos) return json(503, { error: '待办清单暂不可用。' });
-            const action = url.pathname.slice('/api/project-todos/'.length);
-            if (action !== 'get' && !access.edit) return json(403, { error: '待办清单为只读模式。' });
-            const payload = await body();
-            ensureCurrentSession();
-            const result = await todos.request(action, payload, { portal: true, edit: access.edit, authorize: ensureCurrentSession });
-            if (action !== 'get') audit.record(session.visitor, `project-todos.${action}`, 'ok');
-            return json(200, result);
-          }
           if (url.pathname.startsWith("/api/projects/") && !next.services.projects.enabled) return json(404, { error: "未开放项目中心共享。" });
           if (
             url.pathname === "/api/projects/state" &&
             request.method === "GET"
           )
             return json(200, await store.get());
-          const opsRoute = /^\/api\/(db-workbench|containers|cron-jobs|env-vault|runbooks|audit-release|net-diag|traffic-proxy|incident-blackbox|protocol-lab|fleet-radar)\/([a-z-]+)$/.exec(url.pathname);
-          if (opsRoute) {
-            const [, module, action] = opsRoute;
-            const access = services[module];
-            if (!access?.enabled) return json(404, { error: '此栏目未开放。' });
+          if (section === 'net-diag' && operation) {
+            const access = services[section];
+            if (!access.enabled) return json(404, { error: '此栏目未开放。' });
             if (request.method !== 'POST') return json(405, { error: '需要 POST 请求。' });
-            const payload = await body();
+            const input = await body();
             ensureCurrentSession();
-            try {
-              const requireTargetEdit = (target, label) => {
-                ensureCurrentSession();
-                if (!services[target]?.enabled || !services[target].edit)
-                  throw Object.assign(new Error(`需要${label}编辑权限。`), { status: 403 });
-              };
-              let result, recorded = false;
-              if (module === 'db-workbench') {
-                const mgr = managers.dbWorkbench?.();
-                if (!mgr) return json(503, { error: '数据库工作台暂不可用。' });
-                result = await mgr.request(action, payload, access);
-              } else if (module === 'containers') {
-                const mgr = managers.containers?.();
-                if (!mgr) return json(503, { error: '容器管理暂不可用。' });
-                result = await mgr.request(action, payload, access);
-              } else if (module === 'cron-jobs') {
-                const mgr = managers.cronJobs?.();
-                if (!mgr) return json(503, { error: '定时任务调度中心暂不可用。' });
-                result = await mgr.request(action, payload, access);
-              } else if (module === 'traffic-proxy') {
-                const mgr = managers.trafficProxy?.();
-                if (!mgr) return json(503, { error: 'HTTP 代理与故障注入暂不可用。' });
-                const authorize = () => requireTargetEdit('mock', '接口模拟服务');
-                if (action === 'save-to-mock') authorize();
-                result = await mgr.request(action, payload, { ...access, authorize }, session.visitor || '共享访客');
-              } else if (module === 'incident-blackbox') {
-                const mgr = managers.incidentBlackbox?.();
-                if (!mgr) return json(503, { error: '故障快照与复盘暂不可用。' });
-                const authorize = () => requireTargetEdit('knowledge', '团队知识库');
-                if (action === 'save-to-knowledge') authorize();
-                result = await mgr.request(action, payload, { ...access, sources: services, authorize }, session.visitor || '共享访客');
-              } else if (module === 'protocol-lab') {
-                const mgr = managers.protocolLab?.();
-                if (!mgr) return json(503, { error: '网络与串口协议调试暂不可用。' });
-                result = await mgr.request(action, payload, access);
-              } else if (module === 'fleet-radar') {
-                const mgr = managers.fleetRadar?.();
-                if (!mgr) return json(503, { error: '多机环境基线比对暂不可用。' });
-                result = await mgr.request(action, payload, { ...access, allowSsh: services['lan-hosts'].enabled && services['lan-hosts'].diagnose });
-              } else {
-                const hub = managers.opsHub?.();
-                if (!hub) return json(503, { error: '运维协作工作台暂不可用。' });
-                result = await hub.request(module, action, payload, { actor: session.visitor || '共享访客', session: token, access, audit: { record(...args) { recorded = true; return audit.record(...args); } } });
-              }
-              ensureCurrentSession();
-              if (!recorded && !['get', 'preview', 'snippet', 'read-compose', 'logs', 'schema', 'table-details', 'redis-get', 'detail', 'capture-detail', 'frames', 'list-serial-ports', 'export-har', 'export-markdown', 'export-bundle', 'export-report', 'export-baseline', 'revisions'].includes(action)) {
-                audit.record(session.visitor, `${module}.${action}`, 'ok');
-              }
-              return json(200, result ?? null);
-            } catch (error) {
-              if (error.status === 403) audit.record(session.visitor, module + '.' + action, 'denied');
-              throw error;
-            }
+            const result = await managers.opsHub?.()?.request(section, operation, input,
+              { actor: session.visitor || '共享访客', session: token, access, audit });
+            ensureCurrentSession();
+            return json(200, result ?? null);
           }
           const workspaceRoute = /^\/api\/(nginx|http|jar|monitor|logs|lan-hosts)\/([a-z-]+)$/.exec(url.pathname);
           if (workspaceRoute) {

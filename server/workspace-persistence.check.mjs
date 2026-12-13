@@ -1,11 +1,12 @@
+import { fixture as serviceFixture, serviceTest } from '../scripts/service-fixture.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { createDbWorkbench } from './db-workbench.mjs';
-import { createContainersManager } from './containers-manager.mjs';
-import { createProtocolLab } from './protocol-lab.mjs';
+const { createDbWorkbench } = await serviceFixture('db-workbench');
+const { createContainersManager } = await serviceFixture('containers');
+const { createProtocolLab } = await serviceFixture('protocol-lab');
 
 const cases = [
   [createDbWorkbench, 'db-workbench/state.json', 'query', 'savedQueries', 'title', { sql: 'SELECT 1' }],
@@ -60,7 +61,7 @@ for (const [open, relative, kind, collection, key, fields] of cases) {
   });
 }
 
-test('failed protocol changes preserve the original listener, received frames and template binding', async t => {
+serviceTest('failed protocol changes preserve the original listener, received frames and template binding', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'devkit-profile-'));
   const file = path.join(root, 'protocol-lab/state.json');
   const manager = await createProtocolLab(root);

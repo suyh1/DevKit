@@ -1,11 +1,12 @@
+import { hasSearch } from './search-fixture.test-helper';
 import { describe, expect, it } from 'vitest';
 import { detectTools } from './detection';
 import { searchToolResults, searchWorkspaceResults } from './discovery';
-import { findTaskAction, isTaskQuery, rankTaskActions, supportsArchiveIntake, taskActions } from './task-discovery';
+import { findTaskAction, isTaskQuery, rankTaskActions, matchFiles, taskActions } from './task-discovery';
 import { tools } from './tools';
 import { workspaceModules } from './catalog';
 
-describe('offline task search and recommendations', () => {
+describe.runIf(hasSearch)('offline task search and recommendations', () => {
   it.each([
     ['看下 SSL 证书离失效还有多久', 'cert-inspect'],
     ['两次截图哪里不一样', 'pixel-diff'],
@@ -169,10 +170,10 @@ describe('offline task search and recommendations', () => {
 
   it('accepts one or two selected ZIP or JAR files in the order chosen', () => {
     const archive = (name: string) => new File([], name);
-    expect(supportsArchiveIntake([archive('old.ZIP'), archive('new.jar')])).toBe(true);
-    expect(supportsArchiveIntake([archive('one.zip')])).toBe(true);
-    expect(supportsArchiveIntake([archive('one.zip'), archive('two.zip'), archive('three.zip')])).toBe(false);
-    expect(supportsArchiveIntake([archive('one.zip'), archive('two.txt')])).toBe(false);
-    expect(supportsArchiveIntake([])).toBe(false);
+    expect(!!matchFiles([archive('old.ZIP'), archive('new.jar')])).toBe(true);
+    expect(!!matchFiles([archive('one.zip')])).toBe(true);
+    expect(!!matchFiles([archive('one.zip'), archive('two.zip'), archive('three.zip')])).toBe(false);
+    expect(!!matchFiles([archive('one.zip'), archive('two.txt')])).toBe(false);
+    expect(!!matchFiles([])).toBe(false);
   });
 });

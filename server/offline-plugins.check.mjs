@@ -1,3 +1,4 @@
+import { fixture as serviceFixture, serviceTest } from '../scripts/service-fixture.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
@@ -10,11 +11,17 @@ import JSZip from 'jszip';
 import { pluginManifest, publicKey, signedCatalog } from '../scripts/plugin-fixture.mjs';
 import { createOfficialPluginStore } from './official-plugins.mjs';
 import { catalogUrl } from './plugin-catalog.mjs';
-import { createCronManager } from './cron-manager.mjs';
+const { createCronManager } = await serviceFixture('cron-jobs');
 import { runPluginCommand } from './plugin-commands.mjs';
 
 async function pack(version, metadata = {}, content = version) {
   const id = metadata.id || 'mermaid', zip = new JSZip();
+  if (id === 'cron-jobs' && version === '1.1.0') {
+    const source = 'export const register = () => ({});';
+    zip.file('server/service.mjs', source, { createFolders: false });
+    metadata.service = { version: 1, digest: createHash('sha256').update(source).digest('hex'),
+      background: true, consent: { enable: '启用后执行计划', disable: '停用后暂停计划' } };
+  }
   const manifest = pluginManifest(id, version, { name: id, ...metadata });
   zip.file('plugin.json', JSON.stringify(manifest));
   zip.file(id === 'cron-jobs' ? 'ui.js' : 'mermaid.min.js', content);
@@ -280,7 +287,7 @@ test('disconnect cancels an unfinished catalog read and drops the connection', {
   await closed.promise;
 });
 
-test('cron installs bind consent to the selected package and keep paused jobs paused across every source', async t => {
+serviceTest('cron installs bind consent to the selected package and keep paused jobs paused across every source', async t => {
   const id = 'cron-jobs';
   const current = await pack('1.1.0', { id }), old = await pack('1.0.2', { id, contributes: undefined });
   const { store: host, put, root, folder } = await fixture(t, current.item);

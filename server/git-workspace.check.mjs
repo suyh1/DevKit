@@ -1,3 +1,4 @@
+import { fixture as serviceFixture, serviceTest } from '../scripts/service-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -5,9 +6,9 @@ import { mkdtemp, mkdir, writeFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createGitWorkspace } from './git-workspace.mjs';
+const { createGitWorkspace } = await serviceFixture('git');
 
-test('published repositories, partial staging, graph, branches, tags and local upstream', async (t) => {
+serviceTest('published repositories, partial staging, graph, branches, tags and local upstream', async (t) => {
   const parent = await realpath(tmpdir());
   const folder = await mkdtemp(path.join(parent, 'devkit-git-test-'));
   t.after(async () => {
@@ -135,13 +136,8 @@ test('published repositories, partial staging, graph, branches, tags and local u
   await assert.rejects(call('state', {}, editor), { status: 404 });
   await call('remove');
   assert.equal(git(repo, 'branch', '--show-current'), 'main');
-  const registry = (...args) =>
-    execFileSync(process.execPath, [fileURLToPath(new URL('./git-register.mjs', import.meta.url)), ...args], {
-      encoding: 'utf8',
-      windowsHide: true,
-      env: { ...process.env, DEVKIT_PROJECT_DATA: folder },
-    });
-  assert.match(registry('publish', repo), /已发布/);
-  assert.match(registry('list'), /已发布/);
-  assert.match(registry('unpublish', repo), /仅主机/);
+  const registry = async (...args) => (await serviceFixture('git')).command(await createGitWorkspace(folder), args);
+  assert.match(await registry('publish', repo), /已发布/);
+  assert.match(await registry('list'), /已发布/);
+  assert.match(await registry('unpublish', repo), /仅主机/);
 });

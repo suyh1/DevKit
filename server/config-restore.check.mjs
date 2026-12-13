@@ -1,3 +1,4 @@
+import { fixture as serviceFixture, serviceTest } from '../scripts/service-fixture.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -9,14 +10,14 @@ import test from 'node:test';
 import JSZip from 'jszip';
 import { saveConfigArchive, configRestoreDirectory, inventoryName, inventoryLimit } from './config-archive.mjs';
 import { applyConfigRestore, cancelConfigRestore, pendingConfigRestore, prepareConfigRestore, readRestoredPlugins } from './config-restore.mjs';
-import { createCollabStore } from './collab-store.mjs';
-import { createCronManager } from './cron-manager.mjs';
-import { createKnowledgeBase } from './knowledge-base.mjs';
+import { mockFixture } from '../scripts/service-fixture.mjs';
+const { createCronManager } = await serviceFixture('cron-jobs');
+const { createKnowledgeBase } = await serviceFixture('documents');
 import { compareRestoredPlugins } from '../shared/plugin-recovery.mjs';
 import { publicKey, signedCatalog, pluginManifest } from '../scripts/plugin-fixture.mjs';
 import { createOfficialPluginStore } from './official-plugins.mjs';
 import { acquireProjectLock } from './project-lock.mjs';
-import { createTodoPluginHost } from './todo-plugin-host.mjs';
+const { createTodoPluginHost } = await serviceFixture('project-todos');
 
 const signedPackages = process.env.DEVKIT_TEST_PLUGINS === '1';
 
@@ -68,7 +69,7 @@ async function pluginMigration(t) {
   return { source, target, desktop, service, install, restore, track(resource) { opened.push(resource); return resource; } };
 }
 
-test('configs ZIP retains document history and job settings without starting overdue jobs on a host missing the plugins', async t => {
+serviceTest('configs ZIP retains document history and job settings without starting overdue jobs on a host missing the plugins', async t => {
   const { source, target, desktop, service, install, restore, track } = await pluginMigration(t);
   if (signedPackages) await install(desktop, 'documents', 'cron-jobs');
   t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.parse('2026-01-01T00:00:00Z') });
@@ -101,7 +102,7 @@ test('configs ZIP retains document history and job settings without starting ove
   }
 });
 
-test('signed todo and Mock packages reopen migrated records after a separate installation on the new host', {
+serviceTest('signed todo and Mock packages reopen migrated records after a separate installation on the new host', {
   skip: !signedPackages,
 }, async t => {
   const { source, target, desktop, service, install, restore, track } = await pluginMigration(t);
@@ -109,14 +110,14 @@ test('signed todo and Mock packages reopen migrated records after a separate ins
   const todos = track(createTodoPluginHost(source, desktop));
   const { documents } = await todos.request('create', { name: '迁移核对', body: '☐ 确认目标主机' });
   await desktop.change('project-todos', 'disable');
-  const collab = track(await createCollabStore(source, undefined, desktop));
+  const collab = track(await mockFixture(source, desktop));
   const mock = await collab.request('mock', 'create', {
     name: '订单详情', method: 'GET', path: '/orders/:id', published: true, active: 0,
     scenarios: [{ name: '已创建', status: 200, delay: 0, body: '{"created":true}', format: 'json' }],
   });
   await restore(['planning/todo-lists.json', 'collaboration/mock.json']);
   const targetTodos = track(createTodoPluginHost(target, service));
-  const targetCollab = track(await createCollabStore(target, undefined, service));
+  const targetCollab = track(await mockFixture(target, service));
   assert.throws(() => targetTodos.request('get'), { status: 404 });
   await assert.rejects(targetCollab.request('mock', 'list'), { status: 404 });
   await install(service, 'project-todos', 'mock-data');
@@ -399,8 +400,8 @@ test('cross-platform re-export keeps one local driver and three independent SSH 
   }
 });
 
-test('the last frame template stays deleted after restart and ZIP migration, with no stale endpoint binding', async t => {
-  const { createProtocolLab } = await import('./protocol-lab.mjs');
+serviceTest('the last frame template stays deleted after restart and ZIP migration, with no stale endpoint binding', async t => {
+  const { createProtocolLab } = await serviceFixture('protocol-lab');
   const { source, destination, zip } = await fixture(t);
   const lab = await createProtocolLab(source);
   const [builtin] = (await lab.request('get')).specs;

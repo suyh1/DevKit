@@ -48,7 +48,7 @@ module.exports = async function archiveRules(window, installation, wait) {
       input.dispatchEvent(new Event('input', { bubbles: true }));
     }`);
   };
-  const getState = () => js("window.devkitProjectArchive.request('get', {}).then(r => r.data)");
+  const getState = () => js("window.devkitOps.request('project-archive','get', {}).then(r => r.data)");
   const row = key => `[...document.querySelectorAll('.ar-picker-list button')].find(b => b.dataset.key === ${JSON.stringify(key)})`;
   const openFolder = async key => {
     await wait('!!' + row(key));
@@ -207,7 +207,7 @@ module.exports = async function archiveRules(window, installation, wait) {
       },
     }));
     const dirs = Array.from({ length: 5000 }, (_, i) => '目录 ' + i);
-    window.webContents.ipc.handle('devkit:project-archive', (_event, action) => {
+    window.webContents.ipc.handle('devkit:ops', (_event, _module, action) => {
       if (action === 'browse') return { data: dirs };
       assert.equal(action, 'get');
       return { data: { roots, presets, jobs: [], hosts: [] } };
@@ -274,7 +274,7 @@ module.exports = async function archiveRules(window, installation, wait) {
     console.log('Verified folder grants, inline rule editing, path changes, execution results and large lists at 1340 and 390 px.');
   } finally {
     if (attachInspector && inspector.isAttached()) inspector.detach();
-    window.webContents.ipc.removeHandler('devkit:project-archive');
+    window.webContents.ipc.removeHandler('devkit:ops');
     await js('window.confirm = window.archiveSmokeConfirm; delete window.archiveSmokeConfirm');
     dialog.showOpenDialog = original;
     window.setMinimumSize(...minimum);

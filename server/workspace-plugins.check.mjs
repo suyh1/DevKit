@@ -1,3 +1,4 @@
+import { fixture as serviceFixture, serviceTest, guestFixtures } from '../scripts/service-fixture.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
@@ -5,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { emptySharingServices, visitorServices } from '../shared/sharing.mjs';
-import { createKnowledgeBase } from './knowledge-base.mjs';
+const { createKnowledgeBase } = await serviceFixture('documents');
 import { configureOfficialPlugins } from './official-plugins.mjs';
 import { workspaceIds } from './plugin-catalog.mjs';
 import { createProjectHost } from './project-host.mjs';
@@ -65,7 +66,7 @@ async function freePort() {
   return port;
 }
 
-test('a running portal serves only signed and authorized resources, preserves independent document access and stays offline', {
+serviceTest('a running portal serves only signed and authorized resources, preserves independent document access and stays offline', {
   skip: process.env.DEVKIT_TEST_PLUGINS !== '1',
 }, async t => {
   const { testPackage } = await import('../scripts/test-plugins.mjs');
@@ -89,7 +90,7 @@ test('a running portal serves only signed and authorized resources, preserves in
   const lanCalls = [];
   const lan = { release() {}, sharedHosts: () => [], hostRequest(action) { lanCalls.push(action); return {}; } };
   host = await createProjectHost(await createProjectStore(configs), dist, {
-    knowledge: () => knowledge, 'dev-docs': () => docs, lan: () => lan,
+    pluginServices: guestFixtures({ knowledge: ['documents', knowledge], 'dev-docs': ['documents', docs] }), lan: () => lan,
   });
   const services = emptySharingServices(), viewer = emptySharingServices(), writer = emptySharingServices();
   services.knowledge = { enabled: true, edit: true };

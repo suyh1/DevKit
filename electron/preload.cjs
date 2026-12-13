@@ -41,23 +41,8 @@ contextBridge.exposeInMainWorld('devkitProjects', {
 contextBridge.exposeInMainWorld('devkitCollab', {
   request: (module, action, value) => ipcRenderer.invoke('devkit:collab', module, action, value),
 });
-contextBridge.exposeInMainWorld('devkitProjectArchive', {
-  request: (action, payload) => ipcRenderer.invoke('devkit:project-archive', action, payload),
-});
 contextBridge.exposeInMainWorld('devkitFileShares', {
   request: (action, payload) => ipcRenderer.invoke('devkit:file-shares', action, payload),
-});
-contextBridge.exposeInMainWorld('devkitGit', {
-  request: (action, value) => ipcRenderer.invoke('devkit:git', action, value),
-});
-contextBridge.exposeInMainWorld('devkitKnowledge', {
-  request: (action, payload) => ipcRenderer.invoke('devkit:knowledge', action, payload),
-});
-contextBridge.exposeInMainWorld('devkitDevelopmentDocs', {
-  request: (action, payload) => ipcRenderer.invoke('devkit:dev-docs', action, payload),
-});
-contextBridge.exposeInMainWorld('devkitProjectTodos', {
-  request: (action, payload) => ipcRenderer.invoke('devkit:project-todos', action, payload),
 });
 contextBridge.exposeInMainWorld('devkitNginx', {
   request: (action, payload) => ipcRenderer.invoke('devkit:nginx', action, payload),

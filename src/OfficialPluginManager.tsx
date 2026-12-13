@@ -201,10 +201,10 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
     finally { if (started === visit.current) setChecking(false); }
   }
   function startsSchedule(p: OfficialPlugin) {
-    return p.id === 'cron-jobs' && p.status !== 'enabled' && p.preference !== 'disabled';
+    return !!p.service?.consent && p.status !== 'enabled' && p.preference !== 'disabled';
   }
   function confirmSchedule(p: OfficialPlugin) {
-    return confirm({ title: '启用定时任务？', detail: '定时任务 v' + (p.installedVersion && p.status === 'disabled' ? p.installedVersion : p.version) + ' 启用后，本机已保存或从备份恢复的计划会从下次计划时间开始执行。请先确认配置来源可信，错过的任务不会补跑。', confirm: '继续并启用', cancel: '取消' });
+    return confirm({ title: '启用' + p.name + '？', detail: p.name + ' v' + (p.installedVersion && p.status === 'disabled' ? p.installedVersion : p.version) + ' ' + p.service?.consent?.enable, confirm: '继续并启用', cancel: '取消' });
   }
   async function installFromLibrary(rows: OfficialPlugin[]) {
     const bridge = window.devkitPlugins;
@@ -255,12 +255,12 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
       }
       if (!plugin || started !== visit.current) return;
       const installing = ['install', 'update', 'import'].includes(action);
-      const confirmScheduleChange = plugin.id === 'cron-jobs' && (action === 'enable' || (installing && startsSchedule(plugin)));
+      const confirmScheduleChange = !!plugin.service?.consent && (action === 'enable' || (installing && startsSchedule(plugin)));
       if (confirmScheduleChange && !await confirmSchedule(plugin)) return;
-      if (plugin.id === 'cron-jobs' && action === 'disable' && !await confirm({
-        title: '暂停定时任务？', detail: '停用后将暂停调度，保留已有计划。重新启用后从下一个计划时间继续，不补跑错过的任务。', confirm: '暂停并停用', cancel:'取消',
+      if (!!plugin.service?.consent && action === 'disable' && !await confirm({
+        title: '停用' + plugin.name + '？', detail: plugin.service.consent.disable, confirm: '暂停并停用', cancel:'取消',
       })) return;
-      if (action === 'uninstall' && !await confirm({ title: '卸载' + plugin.name + '？', detail: (plugin.id === 'cron-jobs' ? '卸载后将暂停调度，重新启用后不会补跑错过的任务。' : '') + '将移除本机的插件文件。已保存的工作数据会保留，可重新安装后继续使用。', confirm: '卸载插件', cancel: '取消' })) return;
+      if (action === 'uninstall' && !await confirm({ title: '卸载' + plugin.name + '？', detail: (plugin.service?.consent?.disable || '') + '将移除本机的插件文件。已保存的工作数据会保留，可重新安装后继续使用。', confirm: '卸载插件', cancel: '取消' })) return;
       if (action !== 'enable' && !await canReplace(plugin.id)) {
         setMessage('已取消变更，请先处理该插件中未保存的编辑。'); return;
       }

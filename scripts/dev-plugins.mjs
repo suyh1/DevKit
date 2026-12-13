@@ -77,7 +77,7 @@ export async function changedPlugins(repo) {
   return [...paths].sort();
 }
 
-async function buildPlugins(repo, buildDir, ids) {
+export async function buildPlugins(repo, buildDir, ids) {
   const file = path.join(repo, 'scripts/build.mjs');
   const source = await readFile(file, 'utf8').catch(() => '');
   if (!source.includes('--dev-output'))

@@ -4,9 +4,6 @@ import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { atomicFile } from './atomic-file.mjs';
 import { createTransferService, openTransferFile } from './quick-transfer.mjs';
-import { createRelay } from './relay.mjs';
-import { boardRequest } from './screenshot-board.mjs';
-import { createMockHost } from './mock-plugin-host.mjs';
 
 import { fail } from './collab-record.mjs';
 
@@ -36,19 +33,15 @@ export async function createCollabStore(directory, lan, plugins, { lazy = false 
     }
     return state;
   }
-  for (const [name, label] of Object.entries({ transfer: '局域网快传', mock: '接口模拟', whiteboard: '协作白板', relay: '转发' })) {
+  for (const [name, label] of Object.entries({ transfer: '局域网快传' })) {
     const file = path.join(folder, name + '.json');
     modules.set(name, workspaceLoader(label, file, () => load(name, file)));
   }
   const prepare = name => modules.get(name).load();
   if (!lazy) await prepare('transfer').catch(() => {});
-  const mock = createMockHost(() => modules.get('mock').current().rows,
-    (action, input, authorize) => request('mock', action, input, { authorize }), plugins);
-  const relay = createRelay(lan, () => { modules.get('relay').current().version = randomUUID(); }, plugins);
-  const handlers = { relay: relay.request, transfer: args => transfer.request(args), whiteboard: boardRequest, mock: mock.request };
+  const handlers = { transfer: args => transfer.request(args) };
   async function request(name, action, input = {}, access = {}) {
     if (!modules.has(name)) fail(404, '栏目不存在。');
-    if (name === 'mock') mock.available();
     const state = await prepare(name);
     const perform = async () => {
       access.authorize?.();
@@ -61,7 +54,6 @@ export async function createCollabStore(directory, lan, plugins, { lazy = false 
       };
       const args = { rows: state.rows, commit, action, input: input || {}, access, folder };
       if (action === 'list' && input?.sync === true) {
-        if (name === 'mock') mock.available();
         if (name === 'transfer') await transfer.request({ ...args, action: 'sweep' });
         if (input.version === state.version) return { version: state.version };
         args.rows = state.rows;
@@ -70,28 +62,18 @@ export async function createCollabStore(directory, lan, plugins, { lazy = false 
       }
       return handlers[name](args);
     };
-    if (name === 'relay' && ['list', 'gateway', 'discover', 'detect', 'verify', 'apply', 'rollback', 'stop', 'start'].includes(action)) {
-      return perform();
-    }
     const result = state.queue.then(perform);
     state.queue = result.catch(() => {});
     return result;
   }
   return {
     request, prepare,
-    releaseDirect(owner) { transfer?.release(owner); relay.release(owner); },
+    releaseDirect(owner) { transfer?.release(owner); },
     openTransfer: (input, access) => request('transfer', openTransferFile, input, access),
-    async serveMock(...args) {
-      mock.available(true);
-      await prepare('mock');
-      return mock.serve(...args);
-    },
     async close() {
       await Promise.all([...modules.values()].map(slot => slot.settle()));
       clearInterval(timer);
-      await mock.close();
       await Promise.all([...modules.values()].map(slot => slot.current()?.queue));
-      await relay.close();
       await transfer?.close();
     },
   };

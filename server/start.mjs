@@ -17,22 +17,22 @@ import { sharingFromEnvironment } from './sharing-environment.mjs';
 import { createLanWorkspaces } from './lan-workspaces.mjs';
 import { createCollabStore } from './collab-store.mjs';
 import { createFileShares } from './file-shares.mjs';
-import { createKnowledgeBase } from './knowledge-base.mjs';
-import { createGitWorkspace } from './git-workspace.mjs';
-import { createTodoPluginHost } from './todo-plugin-host.mjs';
-import { createDbWorkbench } from './db-workbench.mjs';
-import { createContainersManager } from './containers-manager.mjs';
-import { createCronManager } from './cron-manager.mjs';
 import { createOpsHub } from './ops-hub.mjs';
-import { createTrafficProxy } from './traffic-proxy.mjs';
-import { createIncidentBlackbox } from './incident-blackbox.mjs';
-import { createProtocolLab } from './protocol-lab.mjs';
-import { createFleetRadar } from './fleet-radar.mjs';
+import { createPluginServices } from './plugin-services.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const directory = path.resolve(process.env.DEVKIT_PROJECT_DATA || path.join(root, 'configs'));
 const { configureOfficialPlugins } = await import('./official-plugins.mjs');
 const plugins = configureOfficialPlugins(process.env.DEVKIT_PLUGIN_DIR || directory + '.plugins');
+if (process.argv[2] === '--service') {
+  const { acquireProjectLock } = await import('./project-lock.mjs');
+  const release = await acquireProjectLock(directory);
+  const runtime = createPluginServices({ plugins, directory });
+  try { console.log(await runtime.command(process.argv[3], process.argv.slice(4))); }
+  catch (error) { console.error(error.message); process.exitCode = 1; }
+  finally { await runtime.close(); await release(); }
+  process.exit(process.exitCode || 0);
+}
 if (process.argv[2] === '--plugins') {
   try {
     const { runPluginCommand } = await import('./plugin-commands.mjs');
@@ -110,35 +110,14 @@ const nginx = register('nginx', ['nginx'], 'Nginx', 'nginx/instances.json', () =
 register('library', ['http'], '接口调试', 'http/api-workspace.json', () => createApiWorkspace(directory));
 const logs = createLogCenter({ nginx, jar, lan: managers.lan });
 managers.logs = () => logs;
-const collab = register('collab', ['transfer', 'relay', 'whiteboard', 'mock'], '协作工具', 'collaboration',
+const collab = register('collab', ['transfer'], '协作工具', 'collaboration',
   () => createCollabStore(directory, managers.lan, plugins, { lazy: true }));
-register('projectArchive', ['project-archive'], '代码项目打包', 'sharing/project-archive.json', async () => {
-  const { createProjectArchive } = await import('./project-archive.mjs');
-  // Local archives remain available if the host registry needs repair.
-  const archiveLan = {
-    archiveHosts: () => managers.lan()?.archiveHosts() ?? [],
-    archivePeer: async id => (await lan()).archivePeer(id),
-    archiveSftp: async id => (await lan()).archiveSftp(id),
-  };
-  return createProjectArchive(directory, archiveLan, plugins, JSON.parse(process.env.DEVKIT_ARCHIVE_ROOTS || '[]'));
-});
-register('projectTodos', ['project-todos'], '待办清单', 'planning', () => createTodoPluginHost(directory));
-register('git', ['git'], 'Git', 'sharing/git-repositories.json', () => createGitWorkspace(directory));
-register('dev-docs', ['dev-docs'], '开发文档', 'planning/dev-docs.json', () => createKnowledgeBase(directory, 'dev-docs'));
-register('knowledge', ['knowledge'], '团队知识库', 'planning/knowledge.json', () => createKnowledgeBase(directory));
-register('dbWorkbench', ['db-workbench'], '数据库工作台', 'db-workbench/state.json', () => createDbWorkbench(directory));
-register('containers', ['containers'], '容器管理', 'containers/projects.json', () => createContainersManager(directory));
-const cronJobs = register('cronJobs', ['cron-jobs'], '定时任务', 'cron-jobs/state.json', () => createCronManager(directory));
-const opsSections = ['env-vault', 'runbooks', 'audit-release', 'net-diag'];
-register('opsHub', opsSections, '运维协作', 'ops-hub', () => createOpsHub(directory));
-register('trafficProxy', ['traffic-proxy'], 'HTTP 代理与故障注入', 'traffic-proxy/state.json',
-  () => createTrafficProxy(directory, { collab: managers.collab }));
-register('incidentBlackbox', ['incident-blackbox'], '故障快照与复盘', 'incident-blackbox/index.json',
-  () => createIncidentBlackbox(directory, { ...managers, projects: () => store }));
-register('protocolLab', ['protocol-lab'], '网络与串口协议调试', 'protocol-lab/state.json', () => createProtocolLab(directory));
-register('fleetRadar', ['fleet-radar'], '多机环境基线比对', 'fleet-radar/state.json', () => createFleetRadar(directory, { lan: managers.lan }));
+register('opsHub', ['net-diag'], '网络诊断', 'ops-hub', () => createOpsHub(directory));
+managers.projects = () => store;
+managers.ensureLan = lan;
+managers.pluginServices = createPluginServices({ plugins, directory, managers });
 
-let transferLinks, unsubscribe, closing = false;
+let transferLinks, closing = false;
 managers.transferLinks = () => transferLinks;
 async function prepare(section, services, operation) {
   if (closing) throw Object.assign(new Error('共享工作台正在停止。'), { status: 503 });
@@ -146,14 +125,8 @@ async function prepare(section, services, operation) {
   const provider = workspaceProvider(section);
   if (provider && !plugins.has(provider))
     throw Object.assign(new Error('此栏目未开放或主机尚未启用对应插件。'), { status: 404 });
-  // These sources are optional. Each one still needs its own grant and plugin.
-  if (section === 'incident-blackbox' && operation === 'capture' && services[section].capture) {
-    await Promise.allSettled(['jar', 'nginx', 'monitor', 'containers', 'env-vault', 'net-diag', 'audit-release'].map(id => prepare(id, services)));
-  }
-  if (section === 'incident-blackbox' && operation === 'save-to-knowledge' && services.knowledge.edit) await prepare('knowledge', services);
-  if (section === 'traffic-proxy' && operation === 'save-to-mock' && services.mock.edit) await prepare('mock', services);
   if (section === 'monitor' && services.jar.enabled) await Promise.allSettled([jar()]);
-  if (['monitor', 'relay', 'fleet-radar', 'project-archive', 'logs', 'jar', 'nginx'].includes(section) && !managers.lan())
+  if (['monitor', 'logs', 'jar', 'nginx'].includes(section) && !managers.lan())
     await Promise.allSettled([lan()]);
   await bySection.get(section)?.load();
 }
@@ -161,10 +134,10 @@ managers.prepare = prepare;
 const host = await createProjectHost(store, dist, managers);
 async function closeWorkspaces() {
   closing = true;
-  unsubscribe?.();
+
   const resources = loaders.toReversed();
   const operations = [
-    () => host.stop(), () => transferLinks?.close(),
+    () => host.stop(), () => managers.pluginServices.close(), () => transferLinks?.close(),
     ...resources.map(slot => async () => { await slot.settle(); await slot.current()?.close?.(); }),
     () => store.close(),
   ];
@@ -181,21 +154,7 @@ try {
   // start without a request. Configuration errors stay local to each loader.
   await Promise.allSettled([lan(), jar(), shares()]);
   await Promise.allSettled([monitor(), services.transfer.enabled && collab().then(store => store.prepare('transfer'))]);
-  if (services['cron-jobs'].enabled) {
-    let wasEnabled = false;
-    function refreshCron() {
-      let active;
-      try { active = plugins.has('cron-jobs'); }
-      catch {
-        console.error('定时任务插件不可用，请检查插件目录 ' + plugins.directory);
-        active = false;
-      }
-      if (active && !wasEnabled) void cronJobs().catch(() => {});
-      wasEnabled = active;
-    }
-    unsubscribe = plugins.onChange(refreshCron);
-    refreshCron();
-  }
+  managers.pluginServices.start(section => services[section]?.enabled);
   try {
     const configured = await stat(path.join(directory, transferLinksFile)).catch(error => {
       if (error.code !== 'ENOENT') throw error;

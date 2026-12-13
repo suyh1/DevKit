@@ -37,13 +37,13 @@
 在独立服务目录下用主机账号执行以下命令。登记工具使用同一份配置目录锁，运行前先停止使用该目录的服务。可通过 `DEVKIT_PROJECT_DATA` 指向已有配置目录。
 
 ```sh
-node server/git-register.mjs publish "/srv/projects/example"
-node server/git-register.mjs access "/srv/projects/example" history
-node server/git-register.mjs access "/srv/projects/example" edit alice
-node server/git-register.mjs list
+node server/start.mjs --service git publish "/srv/projects/example"
+node server/start.mjs --service git access "/srv/projects/example" history
+node server/start.mjs --service git access "/srv/projects/example" edit alice
+node server/start.mjs --service git list
 ```
 
-设置 `DEVKIT_PROJECT_PASSWORD` 和 `DEVKIT_SHARE_GIT=true` 后运行 `node server/start.mjs`。需要时设置 `DEVKIT_GIT_EDIT=true`、`DEVKIT_GIT_SYNC=true`。后续可在停服后用 `node server/git-register.mjs unpublish "/srv/projects/example"` 撤下。登记清单位于配置目录的 `sharing/git-repositories.json`，仓库文件仍位于原工作目录。
+设置 `DEVKIT_PROJECT_PASSWORD` 和 `DEVKIT_SHARE_GIT=true` 后运行 `node server/start.mjs`。需要时设置 `DEVKIT_GIT_EDIT=true`、`DEVKIT_GIT_SYNC=true`。后续可在停服后用 `node server/start.mjs --service git unpublish "/srv/projects/example"` 撤下。登记清单位于配置目录的 `sharing/git-repositories.json`，仓库文件仍位于原工作目录。
 
 ## 设计与实现依据
 

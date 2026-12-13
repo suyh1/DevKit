@@ -1,3 +1,4 @@
+import { fixture as serviceFixture, serviceTest, guestFixtures } from '../scripts/service-fixture.mjs';
 import { prepareProjectConfigs } from './project-configs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,9 +9,9 @@ import { mkdir, mkdtemp, readFile, realpath, rm, rmdir, symlink, unlink, writeFi
 import { createFileShares } from './file-shares.mjs';
 import { createProjectHost } from './project-host.mjs';
 import { createProjectStore } from './project-store.mjs';
-import { createKnowledgeBase } from './knowledge-base.mjs';
+const { createKnowledgeBase } = await serviceFixture('documents');
 import { pathToFileURL } from 'node:url';
-import { createTodoPluginHost } from './todo-plugin-host.mjs';
+const { createTodoPluginHost } = await serviceFixture('project-todos');
 import { configureOfficialPlugins, createOfficialPluginStore } from './official-plugins.mjs';
 import { emptySharingServices, sharingServices } from '../shared/sharing.mjs';
 
@@ -114,7 +115,7 @@ test('file shares persist independently, scope browsing and stream valid folder 
   }
 }));
 
-test('portal enforces file, knowledge and TODO permissions and serializes concurrent edits', async () => fixture(async root => {
+serviceTest('portal enforces file, knowledge and TODO permissions and serializes concurrent edits', async () => fixture(async root => {
   const configs = path.join(root, 'configs'), dist = path.join(root, 'dist'), file = path.join(root, 'readme.txt');
   await mkdir(path.join(dist, '.vite'), { recursive: true });
   await writeFile(path.join(dist, '.vite/manifest.json'), JSON.stringify({ 'portal.html': { file: 'portal.html' } }));
@@ -137,7 +138,7 @@ test('portal enforces file, knowledge and TODO permissions and serializes concur
   const todos = createTodoPluginHost(configs, plugins);
   const knowledge = await createKnowledgeBase(configs);
   const developmentDocs = await createKnowledgeBase(configs, 'dev-docs', plugins);
-  const host = await createProjectHost(store, dist, { fileShares: () => files, projectTodos: () => todos, knowledge: () => knowledge, 'dev-docs': () => developmentDocs });
+  const host = await createProjectHost(store, dist, { fileShares: () => files, pluginServices: guestFixtures({ 'project-todos': ['project-todos', todos], knowledge: ['documents', knowledge], 'dev-docs': ['documents', developmentDocs] }) });
   try {
     const { shares: [share] } = await files.request('save', { revision: 0, value: {
       name: '访客共享', paths: [file], port: await freePort(), enabled: true, published: true,
@@ -253,7 +254,7 @@ test('portal enforces file, knowledge and TODO permissions and serializes concur
   }
 }));
 
-test('knowledge upgrades historical categories to tags and persists empty folders with stable document IDs', async () => fixture(async root => {
+serviceTest('knowledge upgrades historical categories to tags and persists empty folders with stable document IDs', async () => fixture(async root => {
   const original={id:'known-id',project:'示例',kind:'项目交接',title:'交接',body:'旧版',revision:1,actor:'桌面端',updated:'2026-01-01'};
   await writeFile(path.join(root,'knowledge.json'), JSON.stringify({version:1,pages:[{...original,revision:2,body:'新版',history:[original]}]}));
   await prepareProjectConfigs(root);

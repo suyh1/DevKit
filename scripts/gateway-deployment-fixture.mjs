@@ -1,10 +1,11 @@
+import { fixture } from './service-fixture.mjs';
 // Run inside the relay CI client namespaces with a verified SSH profile for A.
 import assert from 'node:assert/strict';
+const { createGatewayDeployment } = await fixture('relay');
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createLanWorkspaces } from '../server/lan-workspaces.mjs';
-import { createGatewayDeployment } from '../server/relay-gateway-deployment.mjs';
 
 const [folder,user,expected] = process.argv.slice(2);
 const a='192.0.2.1', directory=folder + '/managed-' + expected;

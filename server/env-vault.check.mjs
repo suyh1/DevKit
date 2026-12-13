@@ -1,9 +1,10 @@
+import { fixture as serviceFixture, serviceTest, createOpsHub } from '../scripts/service-fixture.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { createOpsHub } from './ops-hub.mjs';
+
 
 async function fixture(t, legacy) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'devkit-vault-'));
@@ -21,7 +22,7 @@ async function fixture(t, legacy) {
 const port = value => [{ key: 'PORT', value: String(value) }];
 const conflict = { status: 409 };
 
-test('history selection is immutable, checked in the write queue and audited after restore', async t => {
+serviceTest('history selection is immutable, checked in the write queue and audited after restore', async t => {
   const { call, folder, dir } = await fixture(t);
   const first = (await call('upsert', { name: 'Server', entries: port(8000) })).sets[0];
   const second = (await call('upsert', { ...first, entries: port(8001) })).sets[0];
@@ -48,7 +49,7 @@ test('history selection is immutable, checked in the write queue and audited aft
   assert.ok(audit.includes(`${revisionId} → ${restored.version}`));
 });
 
-test('another set or an evicted snapshot can never be restored by reusing a position', async t => {
+serviceTest('another set or an evicted snapshot can never be restored by reusing a position', async t => {
   const { call } = await fixture(t);
   const first = (await call('upsert', { name: 'A', entries: port(1) })).sets[0];
   let current = first;
@@ -60,7 +61,7 @@ test('another set or an evicted snapshot can never be restored by reusing a posi
   assert.deepEqual((await call('get')).sets.map(s => s.entries[0].value), ['2', '17']);
 });
 
-test('duplicate trimmed keys fail without logging values or committing a change', async t => {
+serviceTest('duplicate trimmed keys fail without logging values or committing a change', async t => {
   const { call, folder, file } = await fixture(t);
   const entries = ['TOKEN', 'API_KEY'].map((key, i) => ({ key, value: 'private-' + i, secret: true }));
   const original = (await call('upsert', { name: 'A', entries })).sets[0];
@@ -80,7 +81,7 @@ test('duplicate trimmed keys fail without logging values or committing a change'
   assert.doesNotMatch(await readFile(path.join(folder, 'ops-audit.jsonl'), 'utf8'), /private-/);
 });
 
-test('legacy duplicate secrets remain distinct during masking, explicit cleanup, and migration', async t => {
+serviceTest('legacy duplicate secrets remain distinct during masking, explicit cleanup, and migration', async t => {
   const entries = ['one', 'two'].map(value => ({ key: 'KEY', value, secret: true }));
   const { call, dir } = await fixture(t, { id: 'old', entries, name: 'Old', updatedAt: new Date().toISOString() });
   const original = (await call('get')).sets[0];
@@ -99,7 +100,7 @@ test('legacy duplicate secrets remain distinct during masking, explicit cleanup,
   assert.equal(row.value, 'two');
 });
 
-test('failed writes do not publish versions or block the next edit', async t => {
+serviceTest('failed writes do not publish versions or block the next edit', async t => {
   const { call, file } = await fixture(t);
   const current = (await call('upsert', { name: 'A', entries: port(1) })).sets[0];
   await rename(file, file + '.orig');
@@ -114,7 +115,7 @@ test('failed writes do not publish versions or block the next edit', async t => 
   assert.equal(saved.revisions[0].id, current.version);
 });
 
-test('an older editor can save unique masked keys without reveal access, but never restore by index', async t => {
+serviceTest('an older editor can save unique masked keys without reveal access, but never restore by index', async t => {
   const key = { key: 'TOKEN', value: 'private-current', secret: true };
   const old = { ...key, value: 'private-previous' };
   const { call, dir, file } = await fixture(t, {

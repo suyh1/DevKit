@@ -1,3 +1,4 @@
+import { hasSearch } from './search-fixture.test-helper';
 import { expect, it } from 'vitest';
 import catalog from '../official-plugins.json';
 import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
@@ -25,6 +26,9 @@ it('keeps plugin slots out of the built-in catalog, including when old links and
   }
   expect(['dev-docs', 'http', 'knowledge'].filter(core.hasWorkspace)).toEqual(['http']);
   expect(['excel-inspect', 'json'].filter(core.hasTool)).toEqual(['json']);
+});
+
+it.runIf(hasSearch)('filters search results by active provider', () => {
   expect(match('团队知识库与开发文档')).toEqual([]);
   expect(match('团队知识库与开发文档', 'documents').map(m => m.id)).toEqual(['knowledge', 'dev-docs']);
   expect(match('Mock 数据与接口')).toEqual([]);
@@ -33,7 +37,7 @@ it('keeps plugin slots out of the built-in catalog, including when old links and
   expect(match('{"name":"示例"}', 'mock-data')).toContainEqual(expect.objectContaining({ id: 'mock-data', options: { source: 'example' } }));
 });
 
-it('requires both the destination and its additional registered capability for specific inputs', () => {
+it.runIf(hasSearch)('requires both the destination and its additional registered capability for specific inputs', () => {
   expect(match('df -h', 'documents').map(m => m.id)).not.toContain('dev-docs');
   expect(match('df -h', 'linux-manual').map(m => m.id)).not.toContain('dev-docs');
   expect(match('df -h', 'documents', 'linux-manual')).toContainEqual(expect.objectContaining({ id: 'dev-docs', resourceId: 'search:df' }));

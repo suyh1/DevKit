@@ -1,3 +1,6 @@
+import { fixture as serviceFixture, serviceTest } from '../scripts/service-fixture.mjs';
+const { createRdpSessions, createVncSockets } = await serviceFixture('remote-desktop');
+const { createRelay } = await serviceFixture('relay');
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
@@ -5,19 +8,15 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
 import JSZip from 'jszip';
 import { pluginManifest, publicKey, signedCatalog } from '../scripts/plugin-fixture.mjs';
-import { createCronManager } from './cron-manager.mjs';
-import { createRdpSessions } from './lan-rdp.mjs';
-import { createVncSockets } from './lan-vnc.mjs';
+const { createCronManager } = await serviceFixture('cron-jobs');
 import { createOfficialPluginStore } from './official-plugins.mjs';
-import { createProtocolLab } from './protocol-lab.mjs';
-import { createRelay } from './relay.mjs';
-import { createTrafficProxy } from './traffic-proxy.mjs';
+const { createProtocolLab } = await serviceFixture('protocol-lab');
+const { createTrafficProxy } = await serviceFixture('traffic-proxy');
 
-// Real cross-store leases using locally signed UI fixtures. No network, sibling
-// checkout, catalog private key or installed user plugins are required.
+// Local plugin services and signed UI fixtures exercise cross-store leases
+// without a network, catalog private key or installed user plugins.
 async function fixture(t, id) {
   const root = await mkdtemp(path.join(tmpdir(), 'devkit-session-'));
   const zip = new JSZip(), version = '1.1.1';
@@ -45,7 +44,7 @@ async function fixture(t, id) {
   };
 }
 
-test('proxy leases only a successfully started listener, releases on removal and retries failed binds', async t => {
+serviceTest('proxy leases only a successfully started listener, releases on removal and retries failed binds', async t => {
   const { root, plugins, track, busy, toggle } = await fixture(t, 'traffic-proxy');
   const proxy = track(await createTrafficProxy(root, { plugins }));
   const config = { listenHost: '127.0.0.1', port: 0, targetOrigin: 'http://127.0.0.1:1' };
@@ -65,7 +64,7 @@ test('proxy leases only a successfully started listener, releases on removal and
   await toggle(false);
 });
 
-test('protocol sessions reject overlapping connects, release on peer EOF and preserve profiles', async t => {
+serviceTest('protocol sessions reject overlapping connects, release on peer EOF and preserve profiles', async t => {
   const { root, plugins, track, busy, toggle } = await fixture(t, 'protocol-lab');
   const lab = track(await createProtocolLab(root, plugins));
   const [profile] = (await lab.request('save-profile', { name: '测试', protocol: 'tcp-server', port: 0 })).profiles;
@@ -86,7 +85,7 @@ test('protocol sessions reject overlapping connects, release on peer EOF and pre
   assert.equal((await lab.request('get')).profiles.length, 2);
 });
 
-test('relay keeps its UI available until forwarding stops', async t => {
+serviceTest('relay keeps its UI available until forwarding stops', async t => {
   const { plugins, track, busy, toggle } = await fixture(t, 'relay');
   const relay = track(createRelay(undefined, () => {}, plugins));
   const server = createServer().listen(0, '127.0.0.1');
@@ -102,7 +101,7 @@ test('relay keeps its UI available until forwarding stops', async t => {
   await toggle(false);
 });
 
-test('desktop sockets and shared remote displays pin remote-desktop independently', async t => {
+serviceTest('desktop sockets and shared remote displays pin remote-desktop independently', async t => {
   const { plugins, track, busy, toggle } = await fixture(t, 'remote-desktop');
   const server = createServer(socket => socket.write('RFB 003.008\n')).listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -130,7 +129,7 @@ test('desktop sockets and shared remote displays pin remote-desktop independentl
   await toggle(false);
 });
 
-test('a VNC peer can end its stream with a rejected saved password before the renderer processes the last frame', async t => {
+serviceTest('a VNC peer can end its stream with a rejected saved password before the renderer processes the last frame', async t => {
   const { plugins, track, busy, toggle } = await fixture(t, 'remote-desktop');
   const server = createServer().listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -161,7 +160,7 @@ test('a VNC peer can end its stream with a rejected saved password before the re
   await toggle(false);
 });
 
-test('cron preserves upgraded schedules, skips downtime and holds one lease until results persist', async t => {
+serviceTest('cron preserves upgraded schedules, skips downtime and holds one lease until results persist', async t => {
   const { root, plugins, track, busy, toggle } = await fixture(t, 'cron-jobs');
   t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.parse('2026-01-01T00:00:00Z') });
   const folder = path.join(root, 'cron-jobs');

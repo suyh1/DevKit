@@ -11,7 +11,6 @@ import { localChild, localFiles } from './sftp-local.mjs';
 import { useSftp } from './lan-sftp.mjs';
 import { discoverHosts, lanInterfaces } from './lan-discovery.mjs';
 import { hostTarget, withDeadline } from './lan-probe.mjs';
-import { createVncSockets } from './lan-vnc.mjs';
 import { wakeHost } from './lan-power.mjs';
 
 const identity = /^[a-f0-9-]{36}$/;
@@ -32,7 +31,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
   const desktopSession = randomUUID();
   let terminalGeneration = 0, openingTerminals = 0, scan, closed = false;
   const find = id => store.list().find(item => item.id === id);
-  const vnc = createVncSockets(find, store);
+  let protocolServices;
   function sameSshHost(host) {
     const current = find(host.id);
     return current?.mode === host.mode && ['ssh', 'sftp'].includes(host.mode) && ['address', 'port', 'user', 'platform', 'fingerprint', 'auth', 'keyPath', 'secret', 'encryptedKey', 'explicitKeyOnly', 'jumpHostId'].every(key => current[key] === host[key]);
@@ -102,7 +101,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
     }
   }
   function invalidate() {
-    vnc.invalidate();
+    protocolServices?.signalProtocol('invalidate');
     for (const [client, route] of relayClients) if (!routeCurrent(route)) client.destroy();
     for (const [key, entry] of connections) if (find(entry.host.id) !== entry.host || !routeCurrent(entry.route)) { connections.delete(key); entry.transport?.close(); }
     for (const [key, entry] of cache) if (find(entry.host.id) !== entry.host) cache.delete(key);
@@ -209,7 +208,10 @@ export async function createLanWorkspaces(directory, transports = { share: share
   async function hostRequest(action, value, localFile, web) {
     const owner = web?.token || desktopSession;
     web?.ensureCurrent();
-    if (action.startsWith('vnc-') && !web) return vnc.request(action, value);
+    if (!web && (action.startsWith('vnc-') || action === 'open-rdp')) {
+      if (!protocolServices) throw Error('请先启用远程桌面插件。');
+      return protocolServices.protocol(action === 'open-rdp' ? 'rdp' : 'vnc', 'local', action, value);
+    }
     if (action === 'serial-list' && !web) return serialDevices(plugins);
     if (action === 'list') return store.list().map(publicHost);
     if (action === 'routing-fingerprint' || action === 'routing-enroll') {
@@ -395,14 +397,16 @@ export async function createLanWorkspaces(directory, transports = { share: share
   }
   return {
     request, hostRequest, release, rdpTarget,
-    archiveHosts: () => store.list().filter(h => ['ssh','sftp','share'].includes(h.mode)).map(({id,name,mode,platform,revision}) => ({id,name,mode,platform,revision})),
-    async archivePeer(id) {
+    bindProtocolServices(runtime) { protocolServices = runtime; },
+    displayHosts: { find, password: host => store.password(host), setVncPassword: (host, value) => store.setVncPassword(host, value) },
+    fileTransferHosts: () => store.list().filter(h => ['ssh','sftp','share'].includes(h.mode)).map(({id,name,mode,platform,revision}) => ({id,name,mode,platform,revision})),
+    async openSharedPeer(id) {
       const host = find(id);
       if (host?.mode !== 'share') throw new Error('目标 DevKit 档案不可用。');
       const peer = shareTransport(host, await store.password(host));
       return { ...peer, current: () => find(id) === host && !closed };
     },
-    async archiveSftp(id) {
+    async openSftpConnection(id) {
       const host = find(id);
       if (!['ssh','sftp'].includes(host?.mode) || !host.fingerprint) throw new Error('请先在远程主机档案中确认 SSH 指纹。');
       const route = jumpRoute(host, find), chain = [...route, host];
@@ -468,7 +472,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
       return remote(host, 'logs', action, { ...payload, logAccess: permissions }, permissions, session);
     },
     monitorTargets: () => store.list().filter(host => host.mode !== 'serial').map(host => ({ id: host.id, name: host.name, ...hostTarget(host) })),
-    closeTerminals() { vnc.close(); terminalGeneration++; for (const [id, entry] of terminals) if (entry.owner === desktopSession) closeTerminal(id); },
-    close() { vnc.close(); closed = true; for (const client of relayClients.keys()) client.destroy(); scan?.controller.abort(); for (const id of terminals.keys()) closeTerminal(id); for (const entry of connections.values()) entry.transport?.close(); connections.clear(); cache.clear(); },
+    closeTerminals() { protocolServices?.signalProtocol('disconnect'); terminalGeneration++; for (const [id, entry] of terminals) if (entry.owner === desktopSession) closeTerminal(id); },
+    close() { protocolServices?.signalProtocol('disconnect'); closed = true; for (const client of relayClients.keys()) client.destroy(); scan?.controller.abort(); for (const id of terminals.keys()) closeTerminal(id); for (const entry of connections.values()) entry.transport?.close(); connections.clear(); cache.clear(); },
   };
 }

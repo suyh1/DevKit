@@ -1,3 +1,4 @@
+import { displayFixture, serviceTest } from '../scripts/service-fixture.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -32,8 +33,9 @@ async function listen(t, accept) {
   return server.address().port;
 }
 
-test('VNC remembers passwords per endpoint across restarts and protects newer credentials from stale sessions', async t => {
+serviceTest('VNC remembers passwords per endpoint across restarts and protects newer credentials from stale sessions', async t => {
   const { lan, dir } = await setup(t);
+  await displayFixture(t, lan);
   const port = await listen(t, socket => socket.resume());
   const [host] = await lan.hostRequest('save', { name: 'fixture', mode: 'vnc', address: '127.0.0.1', port });
   const session = await lan.hostRequest('vnc-open', host);
@@ -46,6 +48,7 @@ test('VNC remembers passwords per endpoint across restarts and protects newer cr
   lan.close();
 
   const next = await createLanWorkspaces(dir);
+  await displayFixture(t, next);
   try {
     const reopened = await next.hostRequest('vnc-open', host);
     assert.equal(await next.hostRequest('vnc-password-read', reopened), 'fixture-secret');

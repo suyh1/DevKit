@@ -1,3 +1,4 @@
+import { fixture, mockFixture, guestFixtures, serviceTest } from '../scripts/service-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
@@ -26,7 +27,7 @@ test('a missed sender heartbeat removes its file and pending negotiation', () =>
   assert.equal(changes, 2);
 });
 
-test('two LAN sessions exchange protected files in both directions, switch Mock scenarios and annotate concurrently', async () => {
+serviceTest('two LAN sessions exchange protected files in both directions, switch Mock scenarios and annotate concurrently', async t => {
   const folder = await mkdtemp(path.join(tmpdir(), 'devkit-collaboration-'));
   let store, manager, host;
   try {
@@ -38,7 +39,17 @@ test('two LAN sessions exchange protected files in both directions, switch Mock 
       ? createOfficialPluginStore({directory: path.join(folder, 'plugins'), catalogFile: path.resolve('official-plugins.json')})
       : undefined;
     manager = await createCollabStore(folder, undefined, plugins);
-    host = await createProjectHost(store, dist, { collab: () => manager });
+    let mockStore = await mockFixture(folder, plugins);
+    t.after(() => mockStore.close());
+    const servicesForTest = { mock: ['mock-data', mockStore.mock] };
+    for (const section of ['relay', 'whiteboard']) {
+      const records = await (await fixture(section)).open({ directory: folder, section, managers: {} });
+      t.after(() => records.close());
+      servicesForTest[section] = [section, records];
+    }
+    host = await createProjectHost(store, dist, { collab: () => manager, pluginServices: {
+      ...guestFixtures(servicesForTest), publicRoute: id => id === 'mock', serve: (_, ...args) => mockStore.serveMock(...args),
+    } });
     const services = emptySharingServices(),
       viewer = emptySharingServices();
     for (const module of ['transfer', 'mock', 'whiteboard', 'relay']) {
@@ -255,7 +266,7 @@ test('two LAN sessions exchange protected files in both directions, switch Mock 
         },
       };
       const response = { setHeader() {}, writeHead() {}, end() {} };
-      const job = manager.serveMock(request, response, new URL(url), () => true);
+      const job = mockStore.serveMock(request, response, new URL(url), () => true);
       try {
         await Promise.race([started.promise, job]);
         await assert.rejects(plugins.change('mock-data','disable'), /正在处理任务/);
@@ -351,6 +362,12 @@ test('two LAN sessions exchange protected files in both directions, switch Mock 
     await ok('whiteboard/erase', { id: board.id, markId: current.marks[0].id });
     assert.equal((await post('whiteboard/remove', board, second)).status, 409);
     await manager.close();
+    await mockStore.close();
+    mockStore = await mockFixture(folder, plugins);
+    servicesForTest.mock[1] = mockStore.mock;
+    await servicesForTest.whiteboard[1].close();
+    servicesForTest.whiteboard[1] = await (await fixture('whiteboard')).open({ directory: folder, section: 'whiteboard' });
+    t.after(() => servicesForTest.whiteboard[1].close());
     manager = await createCollabStore(folder, undefined, plugins);
     assert.equal((await ok('whiteboard/read', { id: board.id })).marks.length, 1);
     assert.equal(

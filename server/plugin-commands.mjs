@@ -60,8 +60,8 @@ async function shareLibrary(plugins, host, port, command) {
 
 export async function runPluginCommand(plugins, args, command = 'devkit plugin') {
   const [action = 'list', value] = args;
-  const reminder = item => item?.id === 'cron-jobs' && item.status === 'disabled'
-    ? '\n调度仍暂停。确认计划后运行 ' + command + ' enable cron-jobs，从下次计划时间开始。' : '';
+  const reminder = item => item?.service?.consent && item.status === 'disabled'
+    ? '\n插件仍暂停。确认后运行 ' + command + ' enable ' + item.id + '。' + item.service.consent.enable : '';
   if (args.length === 1 && ['-h', '--help', 'help'].includes(action)) return pluginHelp(command);
   if (action === 'folder' && args.length <= 2) {
     if (value === '--clear') {

@@ -3,7 +3,7 @@ import { byAnalysis } from './analysis/catalog';
 import type { ThemeStyle } from './themes';
 import { defaultOptions, tools } from './tools';
 import type { Options, ToolId } from './tools';
-import { validateGeoOptions } from './geo-config';
+import { toolClient } from './tool-clients';
 import type { DisplayMode } from './DisplayMode';
 import { defaultPinnedSharedModules, normalizeSharedModuleOrder, workspaceModules } from './catalog';
 import type { WorkspaceModuleId } from './catalog';
@@ -36,7 +36,7 @@ export function normalizeFavorites(value: unknown): ToolId[] {
   return Array.isArray(value) ? [...new Set(value.map(normalizeToolId).filter((id): id is ToolId => !!id))] : [];
 }
 export function createTask(toolId: ToolId, indent = '2', input?: string): Task {
-  return { id: crypto.randomUUID(), toolId, input: input ?? (['uuid', 'ulid'].includes(toolId) ? '5' : ''), output: '', options: { ...defaultOptions[toolId], ...(['json', 'xml', 'sql', 'code-format'].includes(toolId) ? { indent } : {}) }, error: '', elapsed: null, status: 'idle' };
+  return { id: crypto.randomUUID(), toolId, input: input ?? (['uuid', 'ulid'].includes(toolId) ? '5' : ''), output: '', options: { ...defaultOptions[toolId], ...toolClient(toolId)?.defaults, ...(['json', 'xml', 'sql', 'code-format'].includes(toolId) ? { indent } : {}) }, error: '', elapsed: null, status: 'idle' };
 }
 export function editTask(task: Task, patch: Partial<Task>): Task {
   return { ...task, ...patch, saved: false, revision: (task.revision ?? 0) + 1, error: '', status: task.elapsed !== null || task.output !== '' ? 'stale' : 'idle' };
@@ -147,7 +147,7 @@ export function hasUnsavedTask(task: Task) {
 
 export function workspaceSnapshot(tasks: Task[], activeId: string | null, includeSensitive = false): string {
   const saved = snapshotTasks(tasks, includeSensitive);
-  if (saved.some(task => task.input.length > (task.toolId === 'geo-coordinates' ? 300_000 : taskInputLimit) ||
+  if (saved.some(task => task.input.length > (toolClient(task.toolId)?.inputLimit ?? taskInputLimit) ||
     task.output.length > taskOutputLimit || Object.values(task.options).some(value => value.length > taskOptionLimit))) {
     throw new Error('有任务的输入、参数或结果超过工作区恢复上限。请单独导出该任务的内容后再保存工作区。');
   }
@@ -183,10 +183,9 @@ export function importWorkspace(text: string): { tasks: Task[]; active: number }
       if (typeof value !== 'string' || value.length > taskOptionLimit) throw new Error('工作区参数超出限制。');
       options[key] = value;
     }
-    if (toolId === 'geo-coordinates') {
-      validateGeoOptions(options);
-      if (entry.input.length > 300_000) throw new Error('经纬度文本超过 300,000 字符。');
-    }
+    const client = toolClient(toolId);
+    client?.validate?.(options);
+    if (entry.input.length > (client?.inputLimit ?? taskInputLimit)) throw new Error('工作区输入超过工具限制。');
     return { ...task, originFile: typeof entry.originFile === 'string' ? entry.originFile.slice(0, 200) : undefined,
       revision: readRevision(entry.revision), sensitiveOrigin: entry.sensitiveOrigin === true, input: entry.input, output: entry.output, options, elapsed: null, status: 'stale' as const, encoding: typeof entry.encoding === 'string' ? entry.encoding.slice(0, 32) : undefined, fileName: typeof entry.fileName === 'string' ? entry.fileName.slice(0, 200) : undefined };
   });

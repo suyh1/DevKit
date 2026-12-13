@@ -76,10 +76,11 @@ export function shareTransport(host, password) {
   }
   return {
     request,
-    async archiveDownload(payload, signal) {
+    async download(section, payload, signal) {
+      if (typeof section !== 'string' || !/^[a-z][a-z0-9-]*$/.test(section)) throw new Error('无效的共享栏目。');
       const { cookie } = await login();
-      const response = await call('project-archive/download', payload, cookie, 0, AbortSignal.any([signal, lifetime.signal]));
-      if (!response.ok) throw new Error('远程成品下载失败（' + response.status + '）。');
+      const response = await call(section + '/download', payload, cookie, 0, signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal);
+      if (!response.ok) throw new Error('远程文件下载失败（' + response.status + '）。');
       return response.body;
     },
     async capabilities(module) {

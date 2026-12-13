@@ -16,7 +16,7 @@ export async function portalFixture(root, { bindAddress = "0.0.0.0" } = {}) {
     { createApiWorkspace },
     { initialApiState, newApiEndpoint },
     { createJarManager },
-    { createCronManager },
+    { createPluginServices },
     { createLogCenter },
     { createLanWorkspaces },
     { createMonitorManager },
@@ -28,7 +28,7 @@ export async function portalFixture(root, { bindAddress = "0.0.0.0" } = {}) {
     load("server/api-workspace.mjs"),
     load("shared/api-workspace.mjs"),
     load("server/jar-manager.mjs"),
-    load("server/cron-manager.mjs"),
+    load("server/plugin-services.mjs"),
     load("server/log-center.mjs"),
     load("server/lan-workspaces.mjs"),
     load("server/monitor-manager.mjs"),
@@ -107,7 +107,7 @@ export async function portalFixture(root, { bindAddress = "0.0.0.0" } = {}) {
       name: '审查测试应用', jar: jarPath, logMode: 'file', logName: 'audit.log', stopTimeout: 15, jvmArgs: ['-Dpassword=audit-secret'],
     } });
     const plugins = configureOfficialPlugins(path.join(directory, 'official-plugins'));
-    cronJobs = await createCronManager(directory, plugins);
+    cronJobs = createPluginServices({ directory, plugins, managers: { lan: () => lan } });
     lan = await createLanWorkspaces(directory, undefined, plugins);
     const [remote] = await lan.hostRequest('save', { name: '慢速目标', mode: 'share', address: 'http://127.0.0.1:1', tags: ['测试节点'], modules: { jar: true } });
     const remoteHost = remote.id, remoteId = 'b'.repeat(64);
@@ -164,7 +164,7 @@ export async function portalFixture(root, { bindAddress = "0.0.0.0" } = {}) {
       }),
       library: () => library,
       jar: () => jar,
-      cronJobs: () => cronJobs,
+      pluginServices: cronJobs,
       logs: () => logs,
       lan: () => faults.shareHosts ? lan : undefined,
       monitor: () => monitor,

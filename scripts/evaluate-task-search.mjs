@@ -79,6 +79,19 @@ const server = await createServer({ root, configFile: false, appType: 'custom',
   server: { middlewareMode: true, watch: null, ws: false }, optimizeDeps: { noDiscovery: true } });
 
 try {
+  const { searchFixture } = await import('./search-fixture.mjs');
+  const { searchBindings } = await server.ssrLoadModule('/src/search-bindings.ts');
+  const client = await searchFixture(searchBindings);
+  if (core && !client) {
+    const { detectTools } = await server.ssrLoadModule('/src/detection.ts');
+    const { tools } = await server.ssrLoadModule('/src/tools.ts');
+    for (const entry of tools) if (!detectTools(entry.name).some(item => item.id === entry.id))
+      throw Error('缺少按名称打开工具的入口 ' + entry.id);
+    if (detectTools('git status').length) throw Error('未安装智能搜索时不应解析命令');
+    console.log('Verified literal catalog lookup without installed search rules.');
+  } else {
+  if (!client) throw Error('评估智能搜索需要已安装依赖的 DevKit-Plugins 源码。');
+  (await server.ssrLoadModule('/src/task-discovery.ts')).setSearchProvider(client);
   const [{ taskActions, findTaskAction, isTaskQuery, normalizeActionQuery }, { requestedText }, { inspectContent }] = await Promise.all([
     server.ssrLoadModule('/src/task-discovery.ts'), server.ssrLoadModule('/src/task-language.ts'),
     server.ssrLoadModule('/src/detection.ts'),
@@ -137,6 +150,7 @@ try {
   if (outcomes.correct + optional !== supported || outcomes.falsePositive || (!core && !semanticHits)) {
     console.error(`Expected all ${supported} supported tasks and parameters to match, zero false positives and at least one match recovered by the model.`);
     process.exitCode = 1;
+  }
   }
 } finally {
   await server.close();
