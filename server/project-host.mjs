@@ -10,7 +10,7 @@ import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
 import { probeProjects } from "./project-probe.mjs";
 import { createSharedWorkspaces } from './shared-workspaces.mjs';
-import { sharingServices, sharingAliases, hasLegacySharing, visitorServices } from '../shared/sharing.mjs';
+import { restoredServices, sharingServices, sharingAliases, hasLegacySharing, visitorServices } from '../shared/sharing.mjs';
 import { createSharingAudit, matchesPassword, passwordRecord, updateVisitors } from './sharing-visitors.mjs';
 import { webTransferLimit } from './lan-sftp.mjs';
 import { sharedPluginSnapshot, workspacePluginFor } from './workspace-plugins.mjs';
@@ -52,18 +52,23 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
     sessions.clear();
     workspaces.close();
   }
-  const status = () => ({
+  const declarations = () => managers.pluginServices?.declarations?.() ?? officialPlugins?.snapshot().registry.sharing;
+  const fromDisk = (value, schema = declarations()) => restoredServices({ ...value, providers: settings.providers }, schema);
+  const status = () => {
+    const schema = declarations();
+    const current = fromDisk(settings, schema);
+    return ({
     running: !!server?.listening,
     port: server?.address()?.port ?? settings.port ?? 8765,
     host: settings.host ?? "0.0.0.0",
-    ...sharingAliases(sharingServices(settings)),
-    services: sharingServices(settings),
+    ...sharingAliases(current),
+    services: current,
     legacyAccess: hasLegacySharing(settings),
     autoStart: settings.autoStart === true,
     hasPassword: !!settings.hash,
     allowDefault: settings.allowDefault !== false,
     tls: tlsFor(settings),
-    visitors: visitorsFor(settings).map(({ name, services }) => ({ name, services: sharingServices({ services }), hasPassword: true })),
+    visitors: visitorsFor(settings).map(({ name, services }) => ({ name, services: fromDisk({ services },schema), hasPassword: true })),
     addresses: server?.listening
       ? (settings.tls?.hostname ? [settings.tls.hostname] : settings.host === "127.0.0.1" ? ["127.0.0.1"] : localAddresses()).map(
           (ip) => `${settings.tls ? 'https' : 'http'}://${ip}:${server.address().port}/`,
@@ -71,6 +76,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
       : [],
     directory: store.directory,
   });
+  };
   async function stop(disableAutoStart = false) {
     const previous = server;
     server = undefined;
@@ -102,18 +108,20 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
       input.port > 65535
     )
       throw new Error("监听地址、端口或访问权限无效。");
-    const services = sharingServices(input);
+    const schema = declarations();
+    const providers = Object.fromEntries(Object.entries(schema ?? {}).map(([id,row])=>[id,row.owner]));
+    const services = sharingServices(input,schema);
     if (!Object.values(services).some(service => service.enabled)) throw new Error("请至少开放一个共享服务。");
     let next = {
       ...settings,
       host: input.host,
       port: input.port,
       ...sharingAliases(services),
-      services, accessVersion: 2,
+      services, providers, accessVersion: 2,
       autoStart: input.autoStart === true,
       allowDefault: input.allowDefault === undefined ? settings.allowDefault !== false : input.allowDefault === true,
       tls: normalizeTls(input.tls === undefined ? settings.tls : input.tls),
-      visitors: updateVisitors(input.visitors, visitorsFor(settings)),
+      visitors: updateVisitors(input.visitors, visitorsFor(settings).map(v => ({ ...v, services: fromDisk(v,schema) })),schema),
     };
     if (input.password) next = { ...next, ...passwordRecord(input.password) };
     if (next.allowDefault && !next.hash) throw new Error("首次开启共享时请设置至少 8 位访问口令。");
@@ -124,7 +132,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
     const hosts = new Set(["localhost", ...localAddresses(), ...(next.tls?.hostname ? [next.tls.hostname] : [])]);
     if (server?.listening && settings.host === next.host && server.address().port === next.port && tlsVersion === activeContext.tlsVersion) {
       await store.saveSettings(next);
-      const globalChanged = settings.hash !== next.hash || (settings.allowDefault !== false) !== next.allowDefault || JSON.stringify(sharingServices(settings)) !== JSON.stringify(next.services);
+      const globalChanged = settings.hash !== next.hash || (settings.allowDefault !== false) !== next.allowDefault || JSON.stringify(settings.services) !== JSON.stringify(next.services);
       const updated = new Map(next.visitors.map(visitor => [visitor.name, visitor]));
       const revoked = new Set(visitorsFor(settings).filter(visitor => JSON.stringify(visitor) !== JSON.stringify(updated.get(visitor.name))).map(visitor => visitor.name));
       for (const [token, session] of sessions) if (globalChanged || revoked.has(session.visitor)) revoke(token);
@@ -148,6 +156,8 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
       try {
         if (!context.ready) return json(503, { error: "共享设置正在应用，请稍后重试。" });
         const publication = context.settings;
+        const schema = declarations();
+        const published = restoredServices(publication, schema);
         const secure = !!publication.tls;
         if (secure) response.setHeader('Strict-Transport-Security', 'max-age=86400');
         const sessionPath = urlPath => urlPath.replace(/^\/api\/sharing\//, "/api/projects/");
@@ -159,7 +169,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             error: "未知访问地址，请使用共享面板提供的 IP 地址。",
           });
         const publicSection = /^\/([a-z][a-z0-9-]*)\//.exec(url.pathname)?.[1];
-        if (publicSection && publication.services[publicSection]?.enabled && managers.pluginServices?.publicRoute?.(publicSection)) {
+        if (publicSection && published[publicSection]?.enabled && managers.pluginServices?.publicRoute?.(publicSection)) {
           const enabled = () => context === activeContext && context.settings.services[publicSection]?.enabled;
           return await managers.pluginServices.serve(publicSection, request, response, url, enabled);
         }
@@ -175,14 +185,18 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
         const session = sessions.get(token);
         const visitor = session?.visitor ? visitorsFor(publication).find(item => item.name === session.visitor) : undefined;
         const authorized = !!session && session.expires > Date.now() && (session.visitor ? !!visitor : publication.allowDefault !== false);
-        const services = visitor ? visitorServices(publication.services, visitor.services) : publication.services;
+        const services = visitor ? visitorServices(published, visitor.services) : published;
         const next = { services, ...sharingAliases(services) };
-        const capabilities = authorized ? { ...next, visitor: session.visitor } : {};
+        // Registry availability can change while a visitor edits a draft. Keep
+        // the authenticated publication stable until its grants are changed.
+        // Only the live intersection above authorizes requests and assets.
+        const publishedScope = visitor ? visitorServices(publication.services, visitor.services) : publication.services;
+        const capabilities = authorized ? { ...next, services:publishedScope, visitor: session.visitor } : {};
         if (url.pathname === '/api/official-plugins' || url.pathname.startsWith('/official-plugins/assets/')) {
           if (!authorized) return json(401, { error: '请先登录共享工作台。' });
           if (request.method !== 'GET') return json(405, { error: '共享访客只能查看已开放的插件。' });
           const snapshot = sharedPluginSnapshot(officialPlugins, services);
-          if (url.pathname === '/api/official-plugins') return json(200, { ...snapshot, access: { visitor: session.visitor, services } });
+          if (url.pathname === '/api/official-plugins') return json(200, { ...snapshot, access: { visitor: session.visitor, services:publishedScope } });
           const { revisions, searchId } = snapshot;
           const prefix = searchId && '/official-plugins/assets/' + searchId + '/';
           if (prefix && url.pathname.startsWith(prefix)) {
@@ -433,7 +447,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             const audited = module === 'lan-hosts' ? lanAuditActions.has(action) : auditActions.has(action) || key === 'logs.read' && payload?.raw === true;
             let result;
             try {
-              result = await workspaces.request(module, action, payload, { token, settings: next, file, rdpStream, ensureCurrentSession });
+              result = await workspaces.request(module, action, payload, { token, settings: next, declarations:schema, file, rdpStream, ensureCurrentSession });
             } catch (error) {
               if (audited && (!rdp || !response.headersSent)) audit.record(session.visitor, key, error.status === 403 || error.status === 404 ? 'denied' : 'failed');
               throw error;

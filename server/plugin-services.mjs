@@ -41,7 +41,7 @@ const unavailable = () => Object.assign(new Error('此栏目缺少可用的后�
 export function createPluginServices({ plugins, directory, managers = {} }) {
   const active = new Map(), closing = new Map(), requests = new Set();
   const bindings = serviceBindings(plugins);
-  let stopped = false, background;
+  let stopped = false, background, declarations;
   const started = new Map();
   function retire(section) {
     const entry = active.get(section);
@@ -101,6 +101,7 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
   function refresh() {
     if (stopped) return;
     const { revisions, registry } = plugins.snapshot();
+    declarations = registry.sharing ?? {};
     for (const [section, { key }] of active) {
       const id = section.startsWith('@') ? section.slice(1) : registry.workspaces[section];
       if (key !== id + '/' + revisions[id]) retire(section);
@@ -121,6 +122,7 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
   }
   const unsubscribe = plugins.onChange(refresh);
   return {
+    declarations: () => declarations ??= plugins.snapshot().registry.sharing ?? {},
     start(allowed = () => true) { background = allowed; refresh(); },
     call,
     protocol(protocol, scope, ...args) {
@@ -159,8 +161,28 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
     },
     guest(ctx) {
       return invoke(ctx.section, async ({ api, manager }) => {
-        await api.prepare?.(ctx, dependencies);
-        return servePluginRequest(api, manager, ctx);
+        const pkg = provider(ctx.section);
+        const action = pkg?.actions?.find(a => a.id === ctx.action);
+        const run = async request => {
+          await api.prepare?.(request, dependencies);
+          return servePluginRequest(api, manager, request);
+        };
+        if (!action) return run(ctx);
+        if (ctx.request.method !== 'POST') return ctx.json(405,{error:'请求方法无效。'});
+        const input = await ctx.body(action.maxBytes);
+        ctx.ensureCurrentSession();
+        return plugins.invoke(pkg.id, action.id, input, {
+          surface:'portal',
+          session() {
+            ctx.ensureCurrentSession();
+            return { principal:ctx.token, allows: (publisher, logicalId, entry, permission) =>
+              publisher === pkg.publisher && logicalId === pkg.logicalId &&
+              entry === 'workspaces/' + ctx.section && ctx.services[ctx.section]?.enabled === true &&
+              ctx.services[ctx.section]?.[permission] === true };
+          },
+          audit: ({outcome}) => ctx.audit.record(ctx.session.visitor,ctx.section + '.' + action.id,outcome),
+        }, ({authorize}) => run({...ctx, body:async()=>input, ensureCurrentSession:authorize}));
+
       });
     },
     async close() {

@@ -596,11 +596,11 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
         const session = context.session();
         if (!principal || !action || session?.principal !== principal || !action.surfaces.includes(context.surface) ||
             current(id)?.sha256 !== item.sha256 || !session.allows(item.publisher,item.logicalId,action.entry,action.permission))
-          throw Error('此操作未获授权。');
+          throw Object.assign(Error('此操作未获授权。'),{status:403});
       }
       try {
         authorize();
-        if (Buffer.byteLength(JSON.stringify(input)) > action.maxBytes) throw Error('输入超出大小限制。');
+        if (Buffer.byteLength(JSON.stringify(input)) > action.maxBytes) throw Object.assign(Error('输入超出大小限制。'),{status:413});
         const result = await execute({principal,action,input,authorize});
         authorize();
         audit('success');

@@ -15,7 +15,7 @@ export function matchesPassword(password, record) {
   const hash = /^[a-f0-9]{64}$/.test(record?.hash || '') ? record.hash : '0'.repeat(64);
   return timingSafeEqual(scryptSync(password, salt, 32), Buffer.from(hash, 'hex')) && !!record;
 }
-export function updateVisitors(input, previous = []) {
+export function updateVisitors(input, previous = [], declarations) {
   if (input === undefined) return previous;
   if (!Array.isArray(input) || input.length > 30) fail('最多配置 30 名访客。');
   const names = new Set();
@@ -26,7 +26,7 @@ export function updateVisitors(input, previous = []) {
     const existing = previous.find(record => record.name === name);
     const credentials = item.password ? passwordRecord(item.password) : existing;
     if (!credentials) fail(`请设置访客 ${name} 的访问口令。`);
-    return { name, salt: credentials.salt, hash: credentials.hash, services: sharingServices({ services: item.services }) };
+    return { name, salt: credentials.salt, hash: credentials.hash, services: sharingServices({ services: item.services }, declarations) };
   });
 }
 export function createSharingAudit(directory) {

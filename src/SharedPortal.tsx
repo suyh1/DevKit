@@ -32,7 +32,7 @@ import { useConfirmation, useResetOverlays } from "./Confirmation";
 import { projectRequest } from "./project-api";
 import type { Session } from "./project-api";
 import { setRemoteAccess } from "./workspace-remote";
-import { emptySharingServices, sharingServices } from "../shared/sharing.mjs";
+import { emptySharingServices, sessionServices } from "../shared/sharing.mjs";
 import type { SharingServices } from "../shared/sharing.mjs";
 import { Modal } from "./project-components";
 import CodeEditor from "./CodeEditor";
@@ -406,10 +406,10 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
       ? {
           ...value,
           services:
-            sharingServices({ ...value, canEdit: value.role === "editor" }),
+            sessionServices({ ...value, canEdit: value.role === "editor" }),
         }
       : value;
-    const grants = (current: Session) => JSON.stringify(sharingServices({ services: current.services }));
+    const grants = (current: Session) => JSON.stringify(sessionServices({ services: current.services }));
     const sameScope = !!session?.authenticated && normalized.authenticated &&
       (session.visitor || '') === (normalized.visitor || '') && session.role === normalized.role && grants(session) === grants(normalized);
     if (session?.authenticated && !sameScope) {

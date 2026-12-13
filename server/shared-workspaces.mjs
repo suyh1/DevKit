@@ -54,8 +54,8 @@ export function createSharedWorkspaces({ nginx, library, jar, monitor, logs, lan
       }
       managedSessions.clear();
     },
-    async request(module, action, payload, { token, settings, file, rdpStream, ensureCurrentSession = () => {} }) {
-      const services = sharingServices(settings);
+    async request(module, action, payload, { token, settings, declarations, file, rdpStream, ensureCurrentSession = () => {} }) {
+      const services = sharingServices(settings, declarations);
       const allowLan = services['lan-hosts'].enabled;
       if (module === 'lan-hosts') {
         const access = services['lan-hosts'];

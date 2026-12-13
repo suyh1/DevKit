@@ -59,6 +59,7 @@ export function createPluginRegistry(active) {
           const sharing = registry.sharing ??= {};
           const grants=entry?.grants;
           sharing[id] = {
+            owner: plugin.publisher + '/' + plugin.logicalId,
             ...(entry?.guide && {guide:entry.guide}),
             collaborationPreset:entry?.collaborationPreset===true, id, name:entry?.name ?? plugin.name, description:entry?.description ?? plugin.description,
             readLabel:entry?.readLabel ?? '已授权的内容', permissions:plugin.permissions.filter(p=>!grants || grants.some(g=>g.key===p.id)).map(p=>({

@@ -1,4 +1,4 @@
-const fields = {
+const builtins = {
   projects: ["edit", "probe", "configBackup"],
   git: ['edit', 'sync'],
   knowledge: ['edit'],
@@ -30,7 +30,41 @@ const fields = {
 };
 const retiredServices = new Set(['releases', 'snippets', 'wireguard']);
 const own = (value, key) => Object.hasOwn(value, key);
-export function emptySharingServices() {
+// Only use declarations from the verified active registry when accepting settings.
+function schema(declarations) {
+  const fields = { ...builtins };
+  for (const { id, permissions } of Object.values(declarations ?? {})) {
+    if (!/^[a-z][a-z0-9-]{0,63}$/.test(id) || own(Object.prototype,id) ||
+        permissions.some(({key})=>key==='enabled' || own(Object.prototype,key) || !/^[a-z][a-zA-Z0-9-]{0,63}$/.test(key)))
+      throw Error('无效的共享权限声明。');
+    fields[id] = permissions.map(({ key }) => key);
+  }
+  return fields;
+}
+
+// Read saved settings conservatively. Never infer a new grant from a stored field.
+export function restoredServices(saved, declarations) {
+  if (!saved.services) return sharingServices(saved, declarations);
+  const blank = emptySharingServices(declarations);
+  for (const [id, target] of Object.entries(blank)) {
+    const old = saved.services[id];
+    const owner = declarations?.[id]?.owner;
+    if (!old || (owner || saved.providers?.[id]) && owner !== saved.providers?.[id]) continue;
+    for (const key of Object.keys(target)) target[key] = old.enabled === true && old[key] === true;
+  }
+  return blank;
+}
+
+// For displaying an authenticated server response only. Never use on a write path.
+export function sessionServices(value) {
+  const declarations = Object.entries(value.services ?? {}).filter(([id, grant]) =>
+    !own(builtins,id) || Object.keys(grant).some(k=>k!=='enabled' && !builtins[id].includes(k)))
+    .map(([id, grant]) => ({ id, permissions:Object.keys(grant).filter(k=>k!=='enabled').map(key=>({key})) }));
+  return sharingServices(value, declarations);
+}
+
+export function emptySharingServices(declarations) {
+  const fields = schema(declarations);
   return Object.fromEntries(
     Object.entries(fields).map(([id, permissions]) => [
       id,
@@ -52,7 +86,8 @@ export function hasLegacySharing(value = {}) {
     ].some((key) => own(value, key))
   );
 }
-export function sharingServices(value = {}) {
+export function sharingServices(value = {}, declarations) {
+  const fields = schema(declarations);
   if (value.services !== undefined) {
     if (
       !value.services ||
@@ -61,7 +96,7 @@ export function sharingServices(value = {}) {
       Object.keys(value.services).some((key) => !own(fields, key) && !retiredServices.has(key))
     )
       throw new Error("共享服务设置无效。");
-    const result = emptySharingServices();
+    const result = emptySharingServices(declarations);
     for (const [id, permissions] of Object.entries(fields)) {
       // Services added after v2 remain disabled in older settings.
       const service = value.services[id] ?? (['projects', 'nginx', 'http'].includes(id) ? undefined : result[id]);
@@ -86,7 +121,7 @@ export function sharingServices(value = {}) {
   }
   if (value.accessVersion !== undefined)
     throw new Error("缺少共享服务权限配置。");
-  const result = emptySharingServices();
+  const result = emptySharingServices(declarations);
   if (!hasLegacySharing(value)) return result;
   for (const key of [
     "canEdit",
@@ -127,9 +162,10 @@ export function sharingAliases(services) {
 }
 
 export function visitorServices(serviceGrants, visitor) {
-  const result = emptySharingServices();
+  const result = Object.fromEntries(Object.entries(serviceGrants).map(([id, grants]) => [id, {...grants}]));
   for (const [module, permissions] of Object.entries(result)) {
-    for (const key of Object.keys(permissions)) permissions[key] = serviceGrants[module]?.[key] === true && visitor[module]?.[key] === true;
+    for (const key of Object.keys(permissions)) permissions[key] = serviceGrants[module]?.enabled === true && visitor[module]?.enabled === true &&
+      serviceGrants[module]?.[key] === true && visitor[module]?.[key] === true;
   }
   return result;
 }

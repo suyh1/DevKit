@@ -270,7 +270,7 @@ const servicesCatalog = ({ protocols, features }: PluginRegistry) => [
 ] as const;
 
 type ServiceId = keyof SharingServices;
-type SharingService = { id:ServiceId; name:string; description:string; readLabel?:string;
+type SharingService = { id:ServiceId; name:string; description:string; readLabel?:string; collaborationPreset?:boolean;
   permissions:readonly {key:string;label:string;detail:string}[] };
 
 const collaborationPresetIds = new Set<ServiceId>([
@@ -279,14 +279,14 @@ const collaborationPresetIds = new Set<ServiceId>([
 const safeEditKeys = new Set(['edit', 'probe', 'send', 'jar', 'nginx', 'export', 'diagnose', 'query']);
 
 function buildAllServices(mode: 'readonly' | 'collab' | 'edit' | 'full', serviceCatalog: readonly SharingService[], current?: SharingServices): SharingServices {
-  const next = emptySharingServices();
+  const next = emptySharingServices(serviceCatalog);
   const hasEnabled = serviceCatalog.some(({ id }) => current?.[id].enabled);
   for (const service of serviceCatalog) {
     const target = next[service.id] as unknown as Record<string, boolean>;
     if (mode === 'readonly') {
       target.enabled = true;
     } else if (mode === 'collab') {
-      if (collaborationPresetIds.has(service.id)) {
+      if (service.collaborationPreset ?? collaborationPresetIds.has(service.id)) {
         target.enabled = true;
         for (const perm of service.permissions) {
           if (perm.key === 'edit' || perm.key === 'probe' || perm.key === 'send') target[perm.key] = true;
@@ -420,12 +420,12 @@ export function registeredSharingServices(registry: PluginRegistry) {
   const serviceCatalog: SharingService[] = servicesCatalog(registry).filter(({id}) =>
     Object.hasOwn(registry.workspaces,id) && !registry.sharing?.[id]);
   for (const item of Object.values(registry.sharing ?? {})) {
-    if (Object.hasOwn(registry.workspaces,item.id) && Object.hasOwn(emptySharingServices(),item.id))
+    if (Object.hasOwn(registry.workspaces,item.id))
       serviceCatalog.push({...item,id:item.id as ServiceId});
   }
   // Old signed workspaces without localized grants can only edit fields
   // already recognized by the settings schema. Never infer new privileges.
-  const known = emptySharingServices();
+  const known = emptySharingServices(registry.sharing);
   for (const id of Object.keys(registry.workspaces) as ServiceId[]) {
     if (!Object.hasOwn(known,id) || serviceCatalog.some(s=>s.id===id)) continue;
     serviceCatalog.push({id,name:id,description:'请更新插件以查看权限说明。',readLabel:'该栏目提供的内容',
@@ -436,7 +436,7 @@ export function registeredSharingServices(registry: PluginRegistry) {
   // Changing the visible services must not overwrite grants for disabled plugins.
   function applyAvailable(current: SharingServices, next: SharingServices): SharingServices {
     return { ...current, ...Object.fromEntries(serviceCatalog.map(({ id, permissions }) => {
-      const updates = next[id] as Record<string, boolean>;
+      const updates = (next[id] ?? {enabled:false}) as Record<string, boolean>;
       const grant: Record<string, boolean> = { ...current[id], enabled: updates.enabled };
       for (const { key } of permissions) grant[key] = updates[key];
       return [id, grant];
@@ -573,7 +573,7 @@ function SharingPanel({
 
   function keepEnabledReadonly() {
     if (!draft) return;
-    const next = emptySharingServices();
+    const next = emptySharingServices(serviceCatalog);
     for (const service of serviceCatalog) {
       if (draft.services[service.id].enabled) next[service.id].enabled = true;
     }
@@ -756,7 +756,7 @@ function SharingPanel({
                     <button type="button" className="secondary-button" title="为已选栏目（若未选则全选）授予编辑与常规诊断权限，不含主机启停/终端/原始日志" onClick={() => applyBatchServices(buildAllServices('edit', serviceCatalog, draft.services), true)}><CheckCheck size={13} />{enabledCount ? '已选授编辑' : '全选授编辑'}</button>
                     <button type="button" className="secondary-button sharing-batch-full" title={`开启全部 ${serviceCatalog.length} 个栏目及其扩展权限，包括主机运行与终端权限`} onClick={() => applyBatchServices(buildAllServices('full', serviceCatalog), true)}><CheckCheck size={13} />全选全部权限</button>
                     {grantedPermCount > 0 && <button type="button" className="text-button" onClick={keepEnabledReadonly}>清除扩展权限</button>}
-                    {enabledCount > 0 && <button type="button" className="text-button" onClick={() => { setCollapsedServices({}); applyBatchServices(emptySharingServices()); }}><RotateCcw size={13} />全部关闭</button>}
+                    {enabledCount > 0 && <button type="button" className="text-button" onClick={() => { setCollapsedServices({}); applyBatchServices(emptySharingServices(serviceCatalog)); }}><RotateCcw size={13} />全部关闭</button>}
                   </div>
                   <div className="sharing-batch-filter">
                     <div className="sharing-filter-input">
@@ -800,7 +800,7 @@ function SharingPanel({
                                   services: {
                                     ...draft.services,
                                     [service.id]: {
-                                      ...emptySharingServices()[service.id],
+                                      ...emptySharingServices(serviceCatalog)[service.id],
                                       enabled: checked,
                                     },
                                   },
@@ -911,7 +911,7 @@ function SharingPanel({
                       return [`${item.name}（${[read, ...extra].join('、')}）`];
                     });
                     const setVisitorBatch = (mode: 'readonly' | 'mirror' | 'clear') => {
-                      const next = emptySharingServices();
+                      const next = emptySharingServices(serviceCatalog);
                       if (mode !== 'clear') {
                         for (const item of serviceCatalog) {
                           const globalService = draft.services[item.id] as unknown as Record<string, boolean>;
@@ -948,7 +948,7 @@ function SharingPanel({
                       <button type="button" className="text-button" onClick={() => setDraft({ ...draft, visitors: draft.visitors!.filter((_, position) => position !== index) })}>移除访客</button>
                     </fieldset>;
                   })}
-                  <button type="button" className="secondary-button" disabled={(draft.visitors?.length || 0) >= 30} onClick={() => setDraft({ ...draft, visitors: [...(draft.visitors || []), { name: '', password: '', services: emptySharingServices() }] })}><Plus size={14} />添加访客</button>
+                  <button type="button" className="secondary-button" disabled={(draft.visitors?.length || 0) >= 30} onClick={() => setDraft({ ...draft, visitors: [...(draft.visitors || []), { name: '', password: '', services: emptySharingServices(serviceCatalog) }] })}><Plus size={14} />添加访客</button>
                 </FloatingDetails>
                 <FloatingDetails className="sharing-production" onToggle={event => {
                   if (!event.currentTarget.open) return;

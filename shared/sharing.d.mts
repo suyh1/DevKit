@@ -28,8 +28,10 @@ export type SharingServices = {
   'protocol-lab': { enabled: boolean; edit: boolean; connect: boolean };
   'fleet-radar': { enabled: boolean; edit: boolean; scan: boolean };
 };
-export function emptySharingServices(): SharingServices;
+type Declarations = ReadonlyArray<{id:string;permissions:ReadonlyArray<{key:string}>}> | NonNullable<import('./workspace-plugins.mjs').PluginRegistry['sharing']>;
+export function emptySharingServices(declarations?: Declarations): SharingServices;
+export function sessionServices(value:unknown): SharingServices;
 export function hasLegacySharing(value?: unknown): boolean;
-export function sharingServices(value?: unknown): SharingServices;
+export function sharingServices(value?: unknown, declarations?: Declarations): SharingServices;
 export function sharingAliases(services: SharingServices): { canEdit: boolean; shareProjects: boolean; shareNginx: boolean; shareHttp: boolean; nginxControl: boolean };
 export function visitorServices(serviceGrants: SharingServices, visitor: SharingServices): SharingServices;

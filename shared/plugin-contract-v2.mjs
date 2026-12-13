@@ -51,7 +51,7 @@ export function validateDeclaration(item) {
       (o.outcome === undefined || label(o.outcome)), 'entryOverrides.' + key);
   }
   const permissions = item.permissions ?? [], actions = item.actions ?? [];
-  check(list(permissions.map(p=>p.id),id,0,128) && permissions.every(p=>label(p.label) &&
+  check(list(permissions.map(p=>p.id),id,0,128) && permissions.every(p=>p.id !== 'enabled' && label(p.label) &&
     ['read','write','destructive'].includes(p.risk)), 'permissions');
   check(list(actions.map(a=>a.id),id,0,128),'actions');
   for (const a of actions) check(permissions.some(p=>p.id === a.permission) && paths.has(a.entry) &&
@@ -59,6 +59,10 @@ export function validateDeclaration(item) {
     ['own','shared'].includes(a.scope) && typeof a.write === 'boolean' &&
     Number.isSafeInteger(a.maxBytes) && a.maxBytes > 0 && a.maxBytes <= 1048576, 'actions.' + a.id);
   for (const e of item.desktop ?? []) {
+    if (e.grants) check(list(e.grants.map(g=>g.key),k=>permissions.some(p=>p.id===k),0,128) &&
+      e.grants.every(g=>label(g.label)&&label(g.detail)), 'grants');
+    if (e.guide) check(e.guide.id===e.id && Array.isArray(e.guide.permissions) && Array.isArray(e.guide.related),
+      'guide');
     const fields = e.fields ?? [];
     check(list(fields.map(f=>f.key),k=>typeof k === 'string' && /^[a-z][a-zA-Z0-9]{0,47}$/.test(k) && !Object.hasOwn(Object.prototype,k),0,64),'fields');
     for (const f of fields) {

@@ -4,7 +4,7 @@ import { setToolClients } from './tool-clients';
 import { setSearchProvider } from './task-discovery';
 import type { DesktopEntry } from './desktop-entries';
 import { remoteAccess, setSharedRequestError } from './workspace-remote';
-import { sharingServices } from '../shared/sharing.mjs';
+import { sessionServices } from '../shared/sharing.mjs';
 import { createPluginRegistry, type PluginRegistry } from '../shared/workspace-plugins.mjs';
 import { useSyncExternalStore } from 'react';
 
@@ -154,7 +154,7 @@ async function readSnapshot(epoch: number) {
       // Cookies are shared with other tabs. Do not adopt a new identity or
       // changed permissions in this tab without resetting the workspace.
       if (data.access && ((data.access.visitor || '') !== (access.visitor || '') ||
-          JSON.stringify(sharingServices(data.access)) !== JSON.stringify(access.services))) {
+          JSON.stringify(sessionServices(data.access)) !== JSON.stringify(access.services))) {
         window.dispatchEvent(new Event('devkit:session-required'));
         return;
       }

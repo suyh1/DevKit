@@ -93,3 +93,26 @@ test('v2 rejects forged metadata, invalid categories and catalogs above 256 KiB'
   assert.equal(validateCatalog(proof({...item,description:pad}),publicKey).length,1);
   assert.throws(()=>validateCatalog(proof({...item,description:pad+'x'}),publicKey),/大小/);
 });
+
+test('signed workspace fields default closed, intersect with the visitor and stay bound to their provider',async()=>{
+  const { emptySharingServices, sharingServices, visitorServices, restoredServices, sessionServices } =
+    await import('../shared/sharing.mjs');
+  const declarations = { review: { id:'review', owner:'publisher/sample', permissions:[{key:'publish-own'}] } };
+  const services = emptySharingServices(declarations);
+  assert.deepEqual(services.review,{enabled:false,'publish-own':false});
+  services.review.enabled=true;
+  const visitor=sharingServices({services}, declarations);
+  services.review['publish-own']=true;
+  assert.equal(visitorServices(services, visitor).review['publish-own'],false);
+  assert.deepEqual(sessionServices({services}), services);
+  assert.throws(()=>sharingServices({services}));
+  const saved={services,providers:{review:declarations.review.owner}};
+  assert.deepEqual(restoredServices(saved,declarations), services);
+  assert.equal(restoredServices(saved,{}).review,undefined);
+  saved.providers.review='new/sample';
+  assert.equal(restoredServices(saved,declarations).review.enabled,false);
+  services.review.injected=true;
+  assert.throws(()=>sharingServices({services}, declarations));
+  for(const key of ['enabled','constructor','__proto__'])
+    assert.throws(()=>emptySharingServices([{id:'review',permissions:[{key}]}]));
+});

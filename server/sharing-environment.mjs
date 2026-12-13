@@ -1,8 +1,8 @@
-import { sharingServices } from "../shared/sharing.mjs";
+import { sharingServices, restoredServices } from "../shared/sharing.mjs";
 
 // Explicit environment variables override saved choices, one service at a time.
-export function sharingFromEnvironment(env, saved = {}) {
-  const services = sharingServices(saved);
+export function sharingFromEnvironment(env, saved = {}, declarations) {
+  const services = declarations ? restoredServices(saved,declarations) : sharingServices(saved);
   const read = (name, fallback) => {
     if (env[name] === undefined) return fallback;
     if (!["true", "false"].includes(env[name]))
@@ -57,5 +57,5 @@ export function sharingFromEnvironment(env, saved = {}) {
   }))
     for (const [key, variable] of Object.entries(variables))
       services[id][key] = read(variable, services[id][key]);
-  return sharingServices({ services });
+  return sharingServices({ services }, declarations);
 }

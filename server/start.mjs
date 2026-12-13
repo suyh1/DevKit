@@ -148,7 +148,7 @@ async function closeWorkspaces() {
 }
 try {
   const saved = await store.settings();
-  const services = sharingFromEnvironment(process.env, saved);
+  const services = sharingFromEnvironment(process.env, saved, plugins.snapshot().registry.sharing);
   const publishWorkspaces = Object.values(services).some(service => service.enabled);
   // Only services with independent listeners or background work need to
   // start without a request. Configuration errors stay local to each loader.

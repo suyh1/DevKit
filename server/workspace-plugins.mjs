@@ -41,7 +41,11 @@ export function sharedPluginSnapshot(plugins, services) {
     revisions: allowed, styles: styles.filter(id => Object.hasOwn(allowed, id)), installed: Object.keys(allowed), searchId,
     registry: { ...(registry.sharing && {sharing:Object.fromEntries(Object.entries(registry.sharing)
       .filter(([id])=>services[id]?.enabled)
-      .map(([id,row])=>[id,{...row, permissions:row.permissions.filter(p=>services[id][p.key] === true)}]))}),
+      .map(([id,row])=>[id,{...row,
+        ...(row.guide && {guide:{...row.guide,
+          related:row.guide.related.filter(key=>services[key]?.enabled),
+          permissions:row.guide.permissions.filter(p=>services[id][p.key]===true)}}),
+        permissions:row.permissions.filter(p=>services[id][p.key] === true)}]))}),
       workspaces: project(registry.workspaces, id => services[id]?.enabled),
       tools: {}, features: project(registry.features), protocols: project(registry.protocols) },
   };
