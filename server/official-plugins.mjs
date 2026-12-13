@@ -1,4 +1,4 @@
-import { validateTokens, validateLayout } from '../shared/plugin-contract-v2.mjs';
+import { validateAssets, validateTokens, validateLayout } from '../shared/plugin-contract-v2.mjs';
 import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
@@ -13,10 +13,6 @@ import { createOfflineSource } from './offline-plugins.mjs';
 
 import { supportedPlugin, validateCatalog, compareVersion, archiveLimit, catalogLimit, catalogUrl, fetchBytes } from './plugin-catalog.mjs';
 
-const searchAssets = ['worker.js', 'ort.mjs', 'ort.wasm', 'action-vectors.json',
-  ...['config.json','tokenizer_config.json','tokenizer.json','onnx/model_quantized.onnx'].map(name => 'bge-small-zh-v1.5/' + name)];
-const publicFiles = { 'mermaid-v1': ['mermaid.min.js'] };
-
 function appearance(directory,plugin) {
   function read(file) {
     const resource = path.join(directory,file);
@@ -30,18 +26,22 @@ function appearance(directory,plugin) {
   ];
 }
 
-function requiredFiles(plugin) {
+function requiredFiles(plugin, members) {
   if (plugin.kind === 'theme') return plugin.contributes.themes.flatMap(v=>[v.light,v.dark]);
   if (plugin.kind === 'ui') return plugin.contributes.ui.map(v=>v.layout);
-  if (plugin.kind === 'workspace') return ['ui.js'];
-  if (plugin.capability === 'linux-manual-v1') return ['manual.json'];
-  if (plugin.kind === 'driver') return ['server/driver.mjs', 'server/serial.cjs', 'server/binding.node',
-    ...(plugin.platforms.some(target => target.startsWith('linux-')) ? ['server/binding-musl.node'] : [])];
-  if (plugin.apiVersion === 4) return ['server/driver.mjs'];
-  if (plugin.capability === 'tool-worker-v1') return ['tool.js'];
-  if (plugin.apiVersion === 2) return searchAssets;
-  if (plugin.kind === 'runtime') return ['runtime.gz'];
-  return publicFiles[plugin.capability];
+  const required = new Set(plugin.assets?.files);
+  if (plugin.kind === 'workspace') required.add('ui.js');
+  if (plugin.kind === 'driver' || plugin.kind === 'protocol') required.add('server/driver.mjs');
+  if (plugin.kind === 'tool') required.add('tool.js');
+  if (plugin.kind === 'runtime') required.add('runtime.gz');
+  // Signed v1 data archives identify their payload by the extracted member list.
+  // Keep it private. Nothing can opt in to web delivery without a declared path.
+  if (!plugin.format && plugin.kind === 'resource') {
+    for (const name of Object.keys(members ?? {}))
+      if (name !== 'plugin.json' && name.endsWith('.json')) required.add(name);
+  }
+  if (!required.size) throw Error('请更新插件以提供文件清单。');
+  return [...required];
 }
 
 const digestOf = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -69,7 +69,11 @@ function checkFiles(directory, plugin, files) {
       verifyFile(path.join(directory, name), expected);
     }
   }
-  for (const name of ['plugin.json', ...requiredFiles(plugin)]) {
+  if (plugin.assets) {
+    validateAssets(plugin.assets);
+    if (!files || Object.keys(files).length !== plugin.assets.files.length + 1) throw Error('插件文件与签名清单不一致。');
+  }
+  for (const name of ['plugin.json', ...requiredFiles(plugin,files)]) {
     if (files && !Object.hasOwn(files, name)) throw new Error('插件文件清单不完整。');
     const file = lstatSync(path.join(directory, name), { throwIfNoEntry: false });
     if (!file?.isFile() || !file.size) throw new Error('插件缺少必要文件。');
@@ -91,7 +95,7 @@ function checkFiles(directory, plugin, files) {
       if (!files || Object.keys(files).some(f=>!assets.has(f))) throw Error('外观包只能包含已声明的数据。');
     }
   }
-  if (['id', 'version', 'name', 'category', 'categoryName', 'kind', 'capability', 'apiVersion', 'platforms', 'tools', 'contributes', 'desktop', 'service', 'client', 'panels', 'collaboration']
+  if (['id', 'version', 'name', 'category', 'categoryName', 'kind', 'capability', 'apiVersion', 'assets', 'platforms', 'tools', 'contributes', 'desktop', 'service', 'client', 'panels', 'collaboration']
     .some(key => !isDeepStrictEqual(manifest[key], plugin[key]))) throw new Error('插件清单与当前官方目录不匹配。');
 }
 
@@ -315,7 +319,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     // Bind to the verified version in use, never the newer online listing.
     const revisions = Object.fromEntries(activePackages.map(p => [p.id, p.sha256]));
     const registry = createPluginRegistry(activePackages);
-    const styles = activePackages.filter(p => publicFiles[p.capability]?.includes('ui.css') ||
+    const styles = activePackages.filter(p => p.assets?.web.includes('ui.css') ||
       ((p.client || p.panels || p.kind === 'workspace') && Object.hasOwn(state(p)?.files ?? {}, 'ui.css'))).map(p => p.id);
     const desktop = [];
     for (const p of activePackages) {
@@ -638,8 +642,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
         return file(id, name);
     }
     if (name === 'tool.js' && active?.capability === 'tool-worker-v1') return file(id, name);
-    if (searchAssets.includes(name) && active?.capability === 'task-search-v1') return file(id, name);
-    if (!publicFiles[active?.capability]?.includes(name)) throw new Error('未知插件资源。');
+    if (!active?.assets?.web.includes(name)) throw new Error('未知插件资源。');
     return file(id, name);
   }
   const offline = createOfflineSource({ directory, readBaseline, readCache, publicKey, list, activate });

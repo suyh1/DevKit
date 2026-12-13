@@ -7,7 +7,7 @@ import os from 'node:os';
 import { ZipWriter, Uint8ArrayWriter, TextReader } from '@zip.js/zip.js';
 import { createOfficialPluginStore } from './official-plugins.mjs';
 import { catalogLimit, pluginBase, validateCatalog } from './plugin-catalog.mjs';
-import { filterCatalog } from '../shared/plugin-contract-v2.mjs';
+import { filterCatalog, validateAssets } from '../shared/plugin-contract-v2.mjs';
 
 const {publicKey,privateKey} = generateKeyPairSync('ed25519');
 function proof(item) {
@@ -43,7 +43,9 @@ test('signed v2 offline installation, live authorization, upgrade, rollback and 
     await writeFile(file,pkg.bytes);
     return store.importFile(file);
   }
-  const first = await build('1.0.0');
+  await assert.rejects(install(await build('1.0.0',{assets:{files:['tool.js','missing.js'], web:['missing.js']}})),/清单/);
+  assert.equal(store.has(id),false);
+  const first = await build('1.0.0',{assets:{files:['tool.js'],web:[]}});
   await install(first);
   assert.equal(store.snapshot().desktop[0].fields[0].default,'3');
   assert.equal(store.snapshot().registry.tools[id],id);
@@ -115,4 +117,13 @@ test('signed workspace fields default closed, intersect with the visitor and sta
   assert.throws(()=>sharingServices({services}, declarations));
   for(const key of ['enabled','constructor','__proto__'])
     assert.throws(()=>emptySharingServices([{id:'review',permissions:[{key}]}]));
+});
+
+test('public assets must be explicit, local, non-executable backend paths are never served',()=>{
+  const files=['preview/worker.mjs','model/weights.onnx','server/main.mjs','addon.node','package.json'];
+  validateAssets({files,web:files.slice(0,2)});
+  for(const value of [...files.slice(2),'extra.js','../request.js','plugin.json','https://remote/worker.js'])
+    assert.throws(()=>validateAssets({files,web:[value]}));
+  for(const value of ['../escape','server/CON','MODEL/weights.onnx','plugin.json','a//b'])
+    assert.throws(()=>validateAssets({files:[...files,value],web:[]}));
 });

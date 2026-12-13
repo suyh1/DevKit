@@ -156,6 +156,7 @@ test('new signed search providers use the existing API online and offline, inclu
     ...['config.json','tokenizer.json','tokenizer_config.json','onnx/model_quantized.onnx'].map(f => 'bge-small-zh-v1.5/' + f)])
     archive.file(file, 'fixture', { createFolders: false });
   const manifest = pluginManifest('task-search', version, { id, name: '新搜索', nameEn: 'New search' });
+  manifest.assets = { files:Object.keys(archive.files), web:Object.keys(archive.files) };
   archive.file('plugin.json', JSON.stringify(manifest));
   const bytes = await archive.generateAsync({ type: 'nodebuffer' });
   const item = { ...manifest, filename, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };

@@ -22,16 +22,26 @@ export function entries(item) {
   }));
 }
 
+export function validateAssets(assets) {
+  const member = path => typeof path === 'string' && path.length <= 240 && path.toLowerCase() !== 'plugin.json' &&
+    path.split('/').every(part => /^[a-z0-9_@-][a-z0-9_.@-]*$/i.test(part) && !part.endsWith('.') &&
+      !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part));
+  if (!assets || !list(assets.files,member,1,149) || new Set(assets.files.map(f=>f.toLowerCase())).size !== assets.files.length ||
+      !list(assets.web,f=>assets.files.includes(f) && !/^(server\/|package\.json$)/i.test(f) &&
+        /\.(?:m?js|css|json|wasm|onnx|woff2?|png|webp)$/.test(f),0,149)) throw Error('插件资源声明无效。');
+}
+
 export function validateDeclaration(item) {
   const check = (ok, field) => { if (!ok) throw Error(item.id + ': invalid ' + field); };
   check(item.format === 2 && id(item.id) && id(item.logicalId) && id(item.publisher), 'identity');
   check(leaf(item.category) && /^\d+\.\d+$/.test(item.taxonomyVersion), 'category/taxonomyVersion');
   check(list(item.domains,id,1,3) && list(item.tags ?? [],id,0,5) && label(item.outcome), 'domains/tags/outcome');
   check(item.contributes && typeof item.contributes === 'object', 'contributes');
+  if (item.assets !== undefined) validateAssets(item.assets);
   const passive = ['theme','ui'].includes(item.kind);
   if (passive) {
     check(item.apiVersion === 1 && item.capability === item.kind + '-v1', 'apiVersion');
-    for (const k of ['client','service','desktop','actions','permissions','panels','collaboration','tools','provides'])
+    for (const k of ['client','service','desktop','actions','permissions','panels','collaboration','tools','provides','assets'])
       check(item[k] === undefined,k);
   }
   for (const [group,values] of Object.entries(item.contributes)) {
