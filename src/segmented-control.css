@@ -7,12 +7,10 @@
 .choice-field { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; color: var(--muted); font: 500 12px/1.5 var(--font-ui); }
 .choice-field > span { min-width: 0; }
 .choice-field small { font-weight: 400; }
-.choice-field .segmented-control, .geo-field .segmented-control { align-self: stretch; }
-.choice-field .segmented-control > button, .geo-field .segmented-control > button,
-.collab-page .segmented-control > button, .feature-toolbar .segmented-control > button {
+.choice-field .segmented-control { align-self: stretch; }
+.choice-field .segmented-control > button, .collab-page .segmented-control > button, .feature-toolbar .segmented-control > button {
   min-width: 0; width: auto; padding: 5px 9px; color: var(--muted); border: 0; background: transparent; font: 500 12px/1.5 var(--font-ui);
 }
 .segmented-control > button:disabled { opacity: .48; cursor: default; }
-.choice-field .segmented-control > button[aria-pressed=true], .collab-page .segmented-control > button[aria-pressed=true],
-.geo-field .segmented-control > button[aria-pressed=true], .feature-toolbar .segmented-control > button[aria-pressed=true] { color: var(--accent); }
+.choice-field .segmented-control > button[aria-pressed=true], .collab-page .segmented-control > button[aria-pressed=true], .feature-toolbar .segmented-control > button[aria-pressed=true] { color: var(--accent); }
 .choice-field .segmented-control > button:focus-visible { outline: var(--focus-outline); outline-offset: -2px; }

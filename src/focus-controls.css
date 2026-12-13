@@ -1,6 +1,5 @@
 /* The search icon and its borderless input share one visible field. */
-:is(.kb-search, .jar-search, .lan-search, .pl-search, .library-search,
-    .command-search, .monitor-toolbar > label):has(> input:focus) {
+:is(.jar-search, .lan-search, .pl-search, .library-search, .command-search, .monitor-toolbar > label):has(> input:focus) {
   --field-mark: none;
   --field-outline: none;
   border-bottom-color: var(--focus-ink);
@@ -28,8 +27,7 @@
 }
 
 @media (forced-colors: active) {
-  :is(.kb-search, .jar-search, .lan-search, .pl-search, .library-search,
-      .command-search, .monitor-toolbar > label):has(> input:focus) {
+  :is(.jar-search, .lan-search, .pl-search, .library-search, .command-search, .monitor-toolbar > label):has(> input:focus) {
     outline: var(--focus-outline);
     outline-offset: -2px;
   }
