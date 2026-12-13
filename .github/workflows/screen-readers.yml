@@ -29,6 +29,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts --no-audit
+      - uses: ./.github/actions/integration-plugins
       - run: npm exec vite build
       - name: Install test drivers outside the application
         shell: bash
