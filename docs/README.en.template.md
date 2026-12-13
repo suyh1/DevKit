@@ -112,11 +112,11 @@ Windows and Debian installers register the command during installation. On macOS
 | Share the configured folder in the foreground | `devkit plugin share 192.168.1.10 48731` with this host's LAN IP. Press Ctrl+C to stop. |
 | Browse a LAN library | `devkit plugin lan 192.168.1.10:48731` or add `--json` for scripts |
 | Install or update from a LAN library | `devkit plugin install excel --lan 192.168.1.10:48731` |
-| Import and enable an offline package | `devkit plugin import "./mermaid-1.1.0.devkit-plugin"` with the actual downloaded filename |
+| Import and enable an offline package | `devkit plugin import "./mermaid-1.2.0.devkit-plugin"` with the actual downloaded filename |
 | Disable or enable an installed plugin | `devkit plugin disable mermaid`, `devkit plugin enable mermaid` |
 | Remove a plugin and keep its work data | `devkit plugin uninstall mermaid` |
 
-Each plugin has its own version. Find current versions in the [official download index](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog). Each release groups changed plugins and their platform packages. Use packages that declare their contributions. Older packages have been withdrawn. For offline installation, match the filename shown in the plugin manager or by `devkit plugin list --json`. Only platform-specific packages include a target, such as `ssh-node-linux-arm64-1.1.0.devkit-plugin` for Linux ARM64 hosts. For single-package upgrades place the signed `official-plugins.json` from the download index beside the package.
+Each plugin has its own version. Find current versions in the [official download index](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog). Each release groups changed plugins and their platform packages. Use packages that declare their contributions. Older packages have been withdrawn. For offline installation, match the filename shown in the plugin manager or by `devkit plugin list --json`. Only platform-specific packages include a target, such as `ssh-node-linux-arm64-1.2.0.devkit-plugin` for Linux ARM64 hosts. For single-package upgrades place the signed `official-plugins.json` from the download index beside the package.
 
 Use **检查更新** in the plugin manager, then choose **更新插件** on the relevant row. DevKit verifies catalog signatures, package hashes and compatibility. Checking leaves installed plugins unchanged. Updates preserve enabled or disabled status. Failed downloads or verification leave the current version available.
 

@@ -120,9 +120,9 @@ macOS 首次从安装位置启动后，在“官方插件 → 从命令行管理
 
 ### 单包导入与更新
 
-无外网的主机可以先运行 `devkit plugin list --json` 或 `node server/start.mjs --plugins list --json`，按清单中的 `filename` 从[官方插件发布页](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog)下载对应文件，带到主机后执行 `import`。例如在下载目录运行 `devkit plugin import "./mermaid-1.1.0.devkit-plugin"`，将引号内的文件名替换为实际名称。
+无外网的主机可以先运行 `devkit plugin list --json` 或 `node server/start.mjs --plugins list --json`，按清单中的 `filename` 从[官方插件发布页](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog)下载对应文件，带到主机后执行 `import`。例如在下载目录运行 `devkit plugin import "./mermaid-1.2.0.devkit-plugin"`，将引号内的文件名替换为实际名称。
 
-插件与 DevKit、Node.js 和 Mermaid 库的版本分开管理。通用包按“名称-插件版本号”命名，远程托管包按“名称-目标平台-插件版本号”命名，例如 `ssh-node-win32-x64-1.1.0.devkit-plugin`。`plugin-catalog` 提供按用途分类的双语目录和最新签名清单。新增和更新的插件按批次发布。旧版插件包已下架。只有声明了所提供功能且通过校验的插件包才能注册入口。主程序自带已签名的离线清单，匹配该清单的包可直接导入。离线升级请同时下载发布页上的 `official-plugins.json`，放到新插件包旁边再导入。DevKit 会校验清单签名、宿主接口版本、文件大小和 SHA-256。
+插件与 DevKit、Node.js 和 Mermaid 库的版本分开管理。通用包按“名称-插件版本号”命名，远程托管包按“名称-目标平台-插件版本号”命名，例如 `ssh-node-win32-x64-1.2.0.devkit-plugin`。`plugin-catalog` 提供按用途分类的双语目录和最新签名清单。新增和更新的插件按批次发布。旧版插件包已下架。只有声明了所提供功能且通过校验的插件包才能注册入口。主程序自带已签名的离线清单，匹配该清单的包可直接导入。离线升级请同时下载发布页上的 `official-plugins.json`，放到新插件包旁边再导入。DevKit 会校验清单签名、宿主接口版本、文件大小和 SHA-256。
 
 打开 **侧栏 → 官方插件 → 检查更新**，确认目标版本后选择“更新插件”。终端可运行 `devkit plugin check --json` 查看已安装版本和最新兼容版本，使用 `devkit plugin update project-todos` 更新单个插件，或 `devkit plugin update` 更新所有已安装插件。独立服务使用 `node server/start.mjs --plugins check` 和 `node server/start.mjs --plugins update [ID]`。更新不会开启已停用的插件。正在处理任务时请稍后重试。清单、下载或解包失败时保留原版本。早期未支持独立更新的 DevKit 仍按原内置目录工作。
 

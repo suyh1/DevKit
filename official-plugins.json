@@ -3,10 +3,10 @@
   "plugins": [
     {
       "id": "task-search",
-      "version": "1.1.0",
-      "filename": "task-search-1.1.0.devkit-plugin",
-      "size": 20199875,
-      "sha256": "8ecd5251b9ce34c35a508a2ed51f789e0fd32af0921fd4229181d83731974458",
+      "version": "1.2.0",
+      "filename": "task-search-1.2.0.devkit-plugin",
+      "size": 20199876,
+      "sha256": "d42296b33ad1f621893e0c56e980170cf3634e67b9e171d3a6076aa42d1ce932",
       "apiVersion": 2,
       "kind": "enhancement",
       "category": "intelligence",
@@ -26,14 +26,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/task-search-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/task-search-1.2.0.devkit-plugin"
     },
     {
       "id": "code-format",
-      "version": "1.1.0",
-      "filename": "code-format-1.1.0.devkit-plugin",
+      "version": "1.2.0",
+      "filename": "code-format-1.2.0.devkit-plugin",
       "size": 501362,
-      "sha256": "5130cf04d7f1fe2ea01ec977db4ec8d869e78abda1a35216f95ad52b8346b4b6",
+      "sha256": "f72149d9849fb392a2318a4ab5c4e17ad27952855f9b2e9d3fa521335b31c8d4",
       "apiVersion": 3,
       "kind": "tool",
       "category": "development",
@@ -56,14 +56,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/code-format-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/code-format-1.2.0.devkit-plugin"
     },
     {
       "id": "frontend-performance",
-      "version": "1.1.0",
-      "filename": "frontend-performance-1.1.0.devkit-plugin",
+      "version": "1.2.0",
+      "filename": "frontend-performance-1.2.0.devkit-plugin",
       "size": 8636,
-      "sha256": "e54f5811e6a6ea5ee20bd3a9f3620cca8fcafdb3e20f107d1ca4cc6b73312157",
+      "sha256": "64135ee57e765fe2c74e7b4a1e5b0c77395ddcd167555d76f301bf22ee9ae90b",
       "apiVersion": 3,
       "kind": "tool",
       "category": "development",
@@ -90,14 +90,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/frontend-performance-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/frontend-performance-1.2.0.devkit-plugin"
     },
     {
       "id": "git",
-      "version": "1.1.0",
-      "filename": "git-1.1.0.devkit-plugin",
-      "size": 23579,
-      "sha256": "fed8a9e57810c92ce7128772da4e2690bf2df978227a76a79ce51a6e7d3a6bf1",
+      "version": "1.2.0",
+      "filename": "git-1.2.0.devkit-plugin",
+      "size": 24130,
+      "sha256": "0ec6d5930e37371cfba7f97bd73ee4f9ff1d3ee30628f861efe0a50051390fce",
       "apiVersion": 4,
       "kind": "workspace",
       "category": "development",
@@ -117,14 +117,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/git-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/git-1.2.0.devkit-plugin"
     },
     {
       "id": "java-diagnostics",
-      "version": "1.1.0",
-      "filename": "java-diagnostics-1.1.0.devkit-plugin",
-      "size": 62510,
-      "sha256": "b6810d3f03e6719389e2a19ea5ca96406707d32cba1dc86c0074c33307b9c124",
+      "version": "1.2.0",
+      "filename": "java-diagnostics-1.2.0.devkit-plugin",
+      "size": 62509,
+      "sha256": "59295b2d7eb117a084e1a9d7ce9c3a974b95cb226f891bb9eacab1fbac71c1a8",
       "apiVersion": 3,
       "kind": "tool",
       "category": "development",
@@ -153,14 +153,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/java-diagnostics-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/java-diagnostics-1.2.0.devkit-plugin"
     },
     {
       "id": "project-archive",
-      "version": "1.1.0",
-      "filename": "project-archive-1.1.0.devkit-plugin",
-      "size": 29224,
-      "sha256": "09e13bfbd374906067963b210cae1bf7630e1f6fd613380a60b965c393278682",
+      "version": "1.2.0",
+      "filename": "project-archive-1.2.0.devkit-plugin",
+      "size": 29234,
+      "sha256": "772d3ed1c7566662ee4243b25fc1c5d46c1f2b4471322b4a0e0d514defa11fe9",
       "apiVersion": 4,
       "kind": "workspace",
       "category": "development",
@@ -180,14 +180,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/project-archive-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/project-archive-1.2.0.devkit-plugin"
     },
     {
       "id": "protobuf",
-      "version": "1.1.0",
-      "filename": "protobuf-1.1.0.devkit-plugin",
-      "size": 71324,
-      "sha256": "c38f4ae1ff63e13c3f4fd76e6c873595513c7d872959a85239d736ce6ad66b91",
+      "version": "1.2.0",
+      "filename": "protobuf-1.2.0.devkit-plugin",
+      "size": 71846,
+      "sha256": "e1b10cf8a6e864bcd73c21bfd30718948f87c93aa0be5f8d14ab8d64cd482773",
       "apiVersion": 3,
       "kind": "tool",
       "category": "development",
@@ -210,14 +210,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/protobuf-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/protobuf-1.2.0.devkit-plugin"
     },
     {
       "id": "excel",
-      "version": "1.1.0",
-      "filename": "excel-1.1.0.devkit-plugin",
+      "version": "1.2.0",
+      "filename": "excel-1.2.0.devkit-plugin",
       "size": 258940,
-      "sha256": "8280b4f47e141ca18a1ba8a1d671b0b7fd4346078eb499933b24395dd2a0df47",
+      "sha256": "f8394953a16220b1c23493020e7d787892094856e3f17da373aa72ea87e040c5",
       "apiVersion": 3,
       "kind": "tool",
       "category": "data",
@@ -240,14 +240,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/excel-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/excel-1.2.0.devkit-plugin"
     },
     {
       "id": "geography",
-      "version": "1.1.0",
-      "filename": "geography-1.1.0.devkit-plugin",
-      "size": 19832,
-      "sha256": "f159b49d05869dcb97547f1e58c8988a6f610ce8e5fa0990aff6fb44f5e971eb",
+      "version": "1.2.0",
+      "filename": "geography-1.2.0.devkit-plugin",
+      "size": 19831,
+      "sha256": "435bec7f8bbdbee2e3dbc47aa813de77e4fafa79ecda6027152b559915bcc23b",
       "apiVersion": 3,
       "kind": "tool",
       "category": "data",
@@ -274,14 +274,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/geography-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/geography-1.2.0.devkit-plugin"
     },
     {
       "id": "mock-data",
-      "version": "1.1.0",
-      "filename": "mock-data-1.1.0.devkit-plugin",
-      "size": 194342,
-      "sha256": "cad30fd2712ffc87db9a3939ff2d8955106f34bc67301ab4fcdc0cfb4cdeec82",
+      "version": "1.2.0",
+      "filename": "mock-data-1.2.0.devkit-plugin",
+      "size": 194343,
+      "sha256": "f32695bcbd1e7e0b646c2e97f22417369346f78a1743d452b3680b75cc7d715c",
       "apiVersion": 3,
       "kind": "tool",
       "category": "data",
@@ -307,14 +307,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/mock-data-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/mock-data-1.2.0.devkit-plugin"
     },
     {
       "id": "parquet",
-      "version": "1.1.0",
-      "filename": "parquet-1.1.0.devkit-plugin",
-      "size": 93753,
-      "sha256": "8110840271c7a520186feec65ed519a0cc55ea08af82bd4e6ba865c183885113",
+      "version": "1.2.0",
+      "filename": "parquet-1.2.0.devkit-plugin",
+      "size": 93752,
+      "sha256": "83524e1aa324df1d740ed988eac9c799441052e5bd362aa43a703b1d1bfc3324",
       "apiVersion": 3,
       "kind": "tool",
       "category": "data",
@@ -337,14 +337,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/parquet-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/parquet-1.2.0.devkit-plugin"
     },
     {
       "id": "db-workbench",
-      "version": "1.1.0",
-      "filename": "db-workbench-1.1.0.devkit-plugin",
-      "size": 9659,
-      "sha256": "f9d55dffe30b849a9f0d7f9195bf3bdfa0706cf7f6049b954514adc08eb91879",
+      "version": "1.2.0",
+      "filename": "db-workbench-1.2.0.devkit-plugin",
+      "size": 9790,
+      "sha256": "204b6ee1d9519f2756524c5b8e95d19ea1f6cf4e339e672d951bd16b0909e543",
       "apiVersion": 4,
       "kind": "workspace",
       "category": "databases",
@@ -364,14 +364,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/db-workbench-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/db-workbench-1.2.0.devkit-plugin"
     },
     {
       "id": "sql-analysis",
-      "version": "1.1.0",
-      "filename": "sql-analysis-1.1.0.devkit-plugin",
+      "version": "1.2.0",
+      "filename": "sql-analysis-1.2.0.devkit-plugin",
       "size": 8510,
-      "sha256": "7c9cc0fb79b09f2e12f401aeb7ee2fa0aece49513ad3bb211c2dc1048efc1d2c",
+      "sha256": "fddb673c1403d6422d741e5e58e1319c5ab526a7fb4debf68d8ad695072ecb4e",
       "apiVersion": 3,
       "kind": "tool",
       "category": "databases",
@@ -400,14 +400,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/sql-analysis-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/sql-analysis-1.2.0.devkit-plugin"
     },
     {
       "id": "sqlite-viewer",
-      "version": "1.1.0",
-      "filename": "sqlite-viewer-1.1.0.devkit-plugin",
-      "size": 4583,
-      "sha256": "5b39894bd39e8ebc6784846ec751e0b5cd9f910f134b79f99d2ea7240b63c113",
+      "version": "1.2.0",
+      "filename": "sqlite-viewer-1.2.0.devkit-plugin",
+      "size": 491580,
+      "sha256": "89be50c01cb1a4d321a77bd2177a72ff17f7d7ddcc7915ee97059893995dda40",
       "apiVersion": 3,
       "kind": "tool",
       "category": "databases",
@@ -430,14 +430,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/sqlite-viewer-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/sqlite-viewer-1.2.0.devkit-plugin"
     },
     {
       "id": "font-inspector",
-      "version": "1.1.0",
-      "filename": "font-inspector-1.1.0.devkit-plugin",
+      "version": "1.2.0",
+      "filename": "font-inspector-1.2.0.devkit-plugin",
       "size": 4532,
-      "sha256": "3c44d6369c581623176b9ad2763ecf784b48de6bd7ce38df3d5d703f9617579f",
+      "sha256": "90c6663a9619ad446774a48a5c5cc6b78b888508f0466c62916850ad1a5acc8e",
       "apiVersion": 3,
       "kind": "tool",
       "category": "graphics",
@@ -460,14 +460,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/font-inspector-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/font-inspector-1.2.0.devkit-plugin"
     },
     {
       "id": "image-tools",
-      "version": "1.1.0",
-      "filename": "image-tools-1.1.0.devkit-plugin",
+      "version": "1.2.0",
+      "filename": "image-tools-1.2.0.devkit-plugin",
       "size": 46240,
-      "sha256": "4af27a9d84d238867a0c7e42a4000bd5c46028b7d7e1cdfcb1f5d82bce9c2cda",
+      "sha256": "08d297a5df6f97e8ff96fd0f6803df097db6fa097c6bbca049996ca71ce1dd5a",
       "apiVersion": 3,
       "kind": "tool",
       "category": "graphics",
@@ -494,14 +494,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/image-tools-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/image-tools-1.2.0.devkit-plugin"
     },
     {
       "id": "mermaid",
-      "version": "1.1.0",
-      "filename": "mermaid-1.1.0.devkit-plugin",
-      "size": 1587417,
-      "sha256": "015f0a5addc721649c3ab0fd47baa88730cbea939a21a7ca301edad65e3eb875",
+      "version": "1.2.0",
+      "filename": "mermaid-1.2.0.devkit-plugin",
+      "size": 1587418,
+      "sha256": "175627d59a13a9a6c3a56f76308146510dd2ec41d3378d84d9c7ffef598212b9",
       "apiVersion": 1,
       "kind": "renderer",
       "category": "graphics",
@@ -521,14 +521,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/mermaid-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/mermaid-1.2.0.devkit-plugin"
     },
     {
       "id": "svg-optimizer",
-      "version": "1.1.0",
-      "filename": "svg-optimizer-1.1.0.devkit-plugin",
+      "version": "1.2.0",
+      "filename": "svg-optimizer-1.2.0.devkit-plugin",
       "size": 164488,
-      "sha256": "85c0f8afe5cce874f2dc3156f924d94fb354c59b0e0c58f937d525fb9ef8d61b",
+      "sha256": "93a20d4f2dd6d0709118e1805ed61fde927df3f4d2e3182fe0680d765b136167",
       "apiVersion": 3,
       "kind": "tool",
       "category": "graphics",
@@ -551,14 +551,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/svg-optimizer-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/svg-optimizer-1.2.0.devkit-plugin"
     },
     {
       "id": "documents",
-      "version": "1.1.1",
-      "filename": "documents-1.1.1.devkit-plugin",
-      "size": 74100,
-      "sha256": "db27792438ca05abc90ca7d7ac6ccf25c48108661214f17ee5d605cd6d705083",
+      "version": "1.2.0",
+      "filename": "documents-1.2.0.devkit-plugin",
+      "size": 74102,
+      "sha256": "e6c7b4f8864c9deced8f18ce38008587be09d69fe43837dc7c191eec1ffb3600",
       "apiVersion": 4,
       "kind": "workspace",
       "category": "collaboration",
@@ -579,14 +579,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-214ebb4404f5/documents-1.1.1.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/documents-1.2.0.devkit-plugin"
     },
     {
       "id": "linux-manual",
-      "version": "1.1.0",
-      "filename": "linux-manual-1.1.0.devkit-plugin",
+      "version": "1.2.0",
+      "filename": "linux-manual-1.2.0.devkit-plugin",
       "size": 46089,
-      "sha256": "fd9e1c354523ef085b20901b31d3b5197ded399884d20875c4151bad8e86bd79",
+      "sha256": "8f56ea3333c291daf8a378682a95e5ee2eb8727bafd349d73a5f04504f6c08b9",
       "apiVersion": 4,
       "kind": "resource",
       "category": "collaboration",
@@ -606,14 +606,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/linux-manual-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/linux-manual-1.2.0.devkit-plugin"
     },
     {
       "id": "project-todos",
-      "version": "1.1.0",
-      "filename": "project-todos-1.1.0.devkit-plugin",
-      "size": 159784,
-      "sha256": "f62708bc6bd78b9da5176bad05b5ddf37b40e9437a5564fca5f20453a754dc71",
+      "version": "1.2.0",
+      "filename": "project-todos-1.2.0.devkit-plugin",
+      "size": 159785,
+      "sha256": "73268a4c9f3e5a727e3f8e45127731ec4eff5f3dcb0091ffca1947ed1240dd13",
       "apiVersion": 1,
       "kind": "workspace",
       "category": "collaboration",
@@ -633,14 +633,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/project-todos-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/project-todos-1.2.0.devkit-plugin"
     },
     {
       "id": "whiteboard",
-      "version": "1.1.0",
-      "filename": "whiteboard-1.1.0.devkit-plugin",
-      "size": 9145,
-      "sha256": "91916240be3f317edb83bba2cb80eb39e995c8347e34d8e6d70921bfea62d17c",
+      "version": "1.2.0",
+      "filename": "whiteboard-1.2.0.devkit-plugin",
+      "size": 9147,
+      "sha256": "cac0b7104f9996ac3b420848b4ca4ea0a05a54f78bd5b96a811bd261b0e239fc",
       "apiVersion": 4,
       "kind": "workspace",
       "category": "collaboration",
@@ -660,14 +660,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/whiteboard-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/whiteboard-1.2.0.devkit-plugin"
     },
     {
       "id": "file-transfer",
-      "version": "1.1.0",
-      "filename": "file-transfer-1.1.0.devkit-plugin",
+      "version": "1.2.0",
+      "filename": "file-transfer-1.2.0.devkit-plugin",
       "size": 22194,
-      "sha256": "0688c6b9a4a8b2da98f2a9c8d73bba65804001a11b2d9ae6ce226828f48ae80d",
+      "sha256": "a8ebc865ca4ec00335d1bb388c04f83559744c868fc366f788890744db48c5c6",
       "apiVersion": 4,
       "kind": "protocol",
       "category": "network",
@@ -687,14 +687,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/file-transfer-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/file-transfer-1.2.0.devkit-plugin"
     },
     {
       "id": "protocol-lab",
-      "version": "1.1.0",
-      "filename": "protocol-lab-1.1.0.devkit-plugin",
-      "size": 8177,
-      "sha256": "acb69188c24b0ab760d28cb902bdc0d975f3df59759daf84cc266ef834a3a6cb",
+      "version": "1.2.0",
+      "filename": "protocol-lab-1.2.0.devkit-plugin",
+      "size": 8687,
+      "sha256": "877d91112007836ee02cc2d45378c91b475fb6a86d0c05f77637ccb0ae31bda1",
       "apiVersion": 4,
       "kind": "workspace",
       "category": "network",
@@ -714,14 +714,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/protocol-lab-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/protocol-lab-1.2.0.devkit-plugin"
     },
     {
       "id": "relay",
-      "version": "1.1.0",
-      "filename": "relay-1.1.0.devkit-plugin",
+      "version": "1.2.0",
+      "filename": "relay-1.2.0.devkit-plugin",
       "size": 15617,
-      "sha256": "7b436418d25f0c09a3764f35bf122a80c09d21f9c68df6d9294aacae81625ca2",
+      "sha256": "584acaeb2392e835ac8efb28864e6a4f08c2c7e073f2ce99c9be40b46707e583",
       "apiVersion": 4,
       "kind": "workspace",
       "category": "network",
@@ -741,14 +741,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/relay-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/relay-1.2.0.devkit-plugin"
     },
     {
       "id": "remote-desktop",
-      "version": "1.1.0",
-      "filename": "remote-desktop-1.1.0.devkit-plugin",
+      "version": "1.2.0",
+      "filename": "remote-desktop-1.2.0.devkit-plugin",
       "size": 109749,
-      "sha256": "c7b3db1798a06c9f00f357e6250abacbd825f144da962de4d2919fa5e97729a3",
+      "sha256": "7479b228d125954e4ab6b753447402f444b9fdfa96dcc8b01ecac8b8ef298554",
       "apiVersion": 4,
       "kind": "workspace",
       "category": "network",
@@ -770,14 +770,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/remote-desktop-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/remote-desktop-1.2.0.devkit-plugin"
     },
     {
       "id": "telnet",
-      "version": "1.1.0",
-      "filename": "telnet-1.1.0.devkit-plugin",
+      "version": "1.2.0",
+      "filename": "telnet-1.2.0.devkit-plugin",
       "size": 1901,
-      "sha256": "ab624c75bf3e178548178ff586a11b4bb97cf1890690578c2dfd6f5d40c348f9",
+      "sha256": "ff34916e02697ce8cc49a4241099c15df69ca5e178f35814674893a9361e6b37",
       "apiVersion": 4,
       "kind": "protocol",
       "category": "network",
@@ -797,14 +797,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/telnet-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/telnet-1.2.0.devkit-plugin"
     },
     {
       "id": "traffic-proxy",
-      "version": "1.1.0",
-      "filename": "traffic-proxy-1.1.0.devkit-plugin",
-      "size": 11143,
-      "sha256": "3bc15ba086015a707bcb922526efd0a1c188776e2a45ce35ef5dd7582ce1c2fe",
+      "version": "1.2.0",
+      "filename": "traffic-proxy-1.2.0.devkit-plugin",
+      "size": 11273,
+      "sha256": "4731e55d919000e1134f3e0b634de1a0c00894f2b6992a2ecc1ccd25f5f91e82",
       "apiVersion": 4,
       "kind": "workspace",
       "category": "network",
@@ -824,14 +824,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/traffic-proxy-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/traffic-proxy-1.2.0.devkit-plugin"
     },
     {
       "id": "audit-release",
-      "version": "1.1.0",
-      "filename": "audit-release-1.1.0.devkit-plugin",
-      "size": 6674,
-      "sha256": "75b6da845234ffdf47d211e5e35f6b2d74ea3e94534b2b50b17aa09fddd373b1",
+      "version": "1.2.0",
+      "filename": "audit-release-1.2.0.devkit-plugin",
+      "size": 6808,
+      "sha256": "b447d957c18cf80004eb8b849498fd41086595654ee754c52baf1fcdee961b0e",
       "apiVersion": 4,
       "kind": "workspace",
       "category": "operations",
@@ -851,14 +851,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/audit-release-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/audit-release-1.2.0.devkit-plugin"
     },
     {
       "id": "containers",
-      "version": "1.1.0",
-      "filename": "containers-1.1.0.devkit-plugin",
-      "size": 7267,
-      "sha256": "74fee6ec4a0f5c3c2663a8de6516152130eacb4ef70bd928ee1b8d61e2166ae0",
+      "version": "1.2.0",
+      "filename": "containers-1.2.0.devkit-plugin",
+      "size": 7632,
+      "sha256": "0950c6d6596bf13905ab808fee8016e84709fcdf478c7e4c57f39f40156151aa",
       "apiVersion": 4,
       "kind": "workspace",
       "category": "operations",
@@ -878,14 +878,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/containers-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/containers-1.2.0.devkit-plugin"
     },
     {
       "id": "cron-jobs",
-      "version": "1.1.0",
-      "filename": "cron-jobs-1.1.0.devkit-plugin",
-      "size": 7030,
-      "sha256": "79d743eebe80ba756d87c8f3b022b54f5d1f2ef3d0f2f5b5b131068297bd2338",
+      "version": "1.2.0",
+      "filename": "cron-jobs-1.2.0.devkit-plugin",
+      "size": 7424,
+      "sha256": "05a5c78249e7780e2485c3e5bdadba3a48e0c5f1fd89ab9afa256eaf3f55c81f",
       "apiVersion": 4,
       "kind": "workspace",
       "category": "operations",
@@ -905,14 +905,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/cron-jobs-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/cron-jobs-1.2.0.devkit-plugin"
     },
     {
       "id": "incident-blackbox",
-      "version": "1.1.0",
-      "filename": "incident-blackbox-1.1.0.devkit-plugin",
-      "size": 7331,
-      "sha256": "75f276aafebf0d43e2ea9115de5fbe24d873d686ed4adc63ed146877ad576056",
+      "version": "1.2.0",
+      "filename": "incident-blackbox-1.2.0.devkit-plugin",
+      "size": 7730,
+      "sha256": "3d6383ea9c691699e1f88a2c3b6f8c6a1fb08bbddb9291f22415fe5d1a31ff83",
       "apiVersion": 4,
       "kind": "workspace",
       "category": "operations",
@@ -932,14 +932,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/incident-blackbox-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/incident-blackbox-1.2.0.devkit-plugin"
     },
     {
       "id": "runbooks",
-      "version": "1.1.0",
-      "filename": "runbooks-1.1.0.devkit-plugin",
-      "size": 6209,
-      "sha256": "7852b06199b07670633125f8f55a3a5ef3a5d21b9887b441c0010c5f4adfcfb4",
+      "version": "1.2.0",
+      "filename": "runbooks-1.2.0.devkit-plugin",
+      "size": 6329,
+      "sha256": "d761173405d6a393535adb909cc5bc8ed0e6daf0fef97fee63f7660d5c25cdaa",
       "apiVersion": 4,
       "kind": "workspace",
       "category": "operations",
@@ -959,14 +959,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/runbooks-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/runbooks-1.2.0.devkit-plugin"
     },
     {
       "id": "terminal-tools",
-      "version": "1.1.0",
-      "filename": "terminal-tools-1.1.0.devkit-plugin",
+      "version": "1.2.0",
+      "filename": "terminal-tools-1.2.0.devkit-plugin",
       "size": 1809,
-      "sha256": "7a87bdaf1549df897588d89e5d00078dae1600a8d09cf846114bbcb66df51724",
+      "sha256": "0f9518b9a2c304bb225c309d5d32e16d6256b0f8c3ed4cba244fcc268c553720",
       "apiVersion": 4,
       "kind": "workspace",
       "category": "operations",
@@ -987,14 +987,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/terminal-tools-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/terminal-tools-1.2.0.devkit-plugin"
     },
     {
       "id": "env-vault",
-      "version": "1.1.0",
-      "filename": "env-vault-1.1.0.devkit-plugin",
-      "size": 8622,
-      "sha256": "d54f858681e0529e758c17664987d32a48334a2b82c44b57377ed515a369db0d",
+      "version": "1.2.0",
+      "filename": "env-vault-1.2.0.devkit-plugin",
+      "size": 9712,
+      "sha256": "4eaeed41004dfec3d9221d3c685ae67db6393471f4f9367a02791a3446c21122",
       "apiVersion": 4,
       "kind": "workspace",
       "category": "security",
@@ -1014,14 +1014,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/env-vault-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/env-vault-1.2.0.devkit-plugin"
     },
     {
       "id": "fleet-radar",
-      "version": "1.1.0",
-      "filename": "fleet-radar-1.1.0.devkit-plugin",
-      "size": 6958,
-      "sha256": "5cbebf5c0541d66a84b77e023a04f8ba0c99726e9a9765ddd6a7803152e23a1c",
+      "version": "1.2.0",
+      "filename": "fleet-radar-1.2.0.devkit-plugin",
+      "size": 8238,
+      "sha256": "9f9ec4eaf9d01b0cc33b7457d7180ac01b941bff39f5f5a0e63dc084417287ce",
       "apiVersion": 4,
       "kind": "workspace",
       "category": "security",
@@ -1041,14 +1041,14 @@
       "platforms": [
         "all"
       ],
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/fleet-radar-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/fleet-radar-1.2.0.devkit-plugin"
     },
     {
       "id": "serial-driver-win32-x64",
-      "version": "1.1.0",
-      "filename": "serial-driver-win32-x64-1.1.0.devkit-plugin",
-      "size": 137257,
-      "sha256": "92bb0b3e68455d4ef143af815e03f82e8b672f826e19d79ca3a34822b14c83a1",
+      "version": "1.2.0",
+      "filename": "serial-driver-win32-x64-1.2.0.devkit-plugin",
+      "size": 137258,
+      "sha256": "219f11d6f3dbd42e324f63a8c531c4866b1e6e2298052e9cc269e48a70701e04",
       "apiVersion": 4,
       "kind": "driver",
       "category": "runtime",
@@ -1069,14 +1069,14 @@
         "win32-x64"
       ],
       "targetName": "Windows x64",
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/serial-driver-win32-x64-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/serial-driver-win32-x64-1.2.0.devkit-plugin"
     },
     {
       "id": "serial-driver-linux-x64",
-      "version": "1.1.0",
-      "filename": "serial-driver-linux-x64-1.1.0.devkit-plugin",
+      "version": "1.2.0",
+      "filename": "serial-driver-linux-x64-1.2.0.devkit-plugin",
       "size": 138884,
-      "sha256": "c79188a1848e21d4891d3c6368daa05d78b5d146cd57251d576175fe2ef53dec",
+      "sha256": "45ac93e4b670f2336f8e9f6d9a594327f9ca6be75c7d290a632c9b808ed31563",
       "apiVersion": 4,
       "kind": "driver",
       "category": "runtime",
@@ -1097,14 +1097,14 @@
         "linux-x64"
       ],
       "targetName": "Linux x64",
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/serial-driver-linux-x64-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/serial-driver-linux-x64-1.2.0.devkit-plugin"
     },
     {
       "id": "serial-driver-linux-arm64",
-      "version": "1.1.0",
-      "filename": "serial-driver-linux-arm64-1.1.0.devkit-plugin",
-      "size": 117880,
-      "sha256": "1f0400d0f031f2095b523e10dd534b784e68918bed767851b37bbeb26b218251",
+      "version": "1.2.0",
+      "filename": "serial-driver-linux-arm64-1.2.0.devkit-plugin",
+      "size": 117881,
+      "sha256": "0ec055a717ff0834301d3cc75ca291226cb5bab86d9451f66613379fb742821c",
       "apiVersion": 4,
       "kind": "driver",
       "category": "runtime",
@@ -1125,14 +1125,14 @@
         "linux-arm64"
       ],
       "targetName": "Linux ARM64",
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/serial-driver-linux-arm64-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/serial-driver-linux-arm64-1.2.0.devkit-plugin"
     },
     {
       "id": "serial-driver-darwin-arm64",
-      "version": "1.1.0",
-      "filename": "serial-driver-darwin-arm64-1.1.0.devkit-plugin",
+      "version": "1.2.0",
+      "filename": "serial-driver-darwin-arm64-1.2.0.devkit-plugin",
       "size": 100537,
-      "sha256": "5b6e761288135481b80895feef923666d83fc7b253427272b98164a89758cb4d",
+      "sha256": "92c958a324d5959ec9128af766fa47120c54ec1036c205fe71ca6a9c87fd46ff",
       "apiVersion": 4,
       "kind": "driver",
       "category": "runtime",
@@ -1153,14 +1153,14 @@
         "darwin-arm64"
       ],
       "targetName": "macOS Apple Silicon",
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/serial-driver-darwin-arm64-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/serial-driver-darwin-arm64-1.2.0.devkit-plugin"
     },
     {
       "id": "ssh-node-win32-x64",
-      "version": "1.1.0",
-      "filename": "ssh-node-win32-x64-1.1.0.devkit-plugin",
-      "size": 35125396,
-      "sha256": "e02283534980d3eb78c5249b5d04b5f632f1814cb52570629d5b1160a61c72df",
+      "version": "1.2.0",
+      "filename": "ssh-node-win32-x64-1.2.0.devkit-plugin",
+      "size": 35125397,
+      "sha256": "c986f41786c2ae9b1c6e20b39930921ce980745c64b904576682fc413b811df7",
       "apiVersion": 1,
       "kind": "runtime",
       "category": "runtime",
@@ -1183,14 +1183,14 @@
       "targetName": "Windows x64",
       "nodeVersion": "24.22.3",
       "nodeSha256": "86fc4785327db5f5c7558dc6156c543b433c313e813a222e088086222ab4afa6",
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/ssh-node-win32-x64-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/ssh-node-win32-x64-1.2.0.devkit-plugin"
     },
     {
       "id": "ssh-node-linux-x64",
-      "version": "1.1.0",
-      "filename": "ssh-node-linux-x64-1.1.0.devkit-plugin",
+      "version": "1.2.0",
+      "filename": "ssh-node-linux-x64-1.2.0.devkit-plugin",
       "size": 44807496,
-      "sha256": "e952a6903e309633c0874c4e126d5933feecbacea291507e5360d5c9b7f60101",
+      "sha256": "337db73c0542dc1061f1e6bc5b715edfc11e707fb05d3299b5a1d443dd90f8cc",
       "apiVersion": 1,
       "kind": "runtime",
       "category": "runtime",
@@ -1213,14 +1213,14 @@
       "targetName": "Linux x64",
       "nodeVersion": "24.22.3",
       "nodeSha256": "a7ec1b37e6ff9d187e4198c5b6df9a4eb1c74dd31804fb3bac55cc4ceca1ac01",
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/ssh-node-linux-x64-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/ssh-node-linux-x64-1.2.0.devkit-plugin"
     },
     {
       "id": "ssh-node-linux-arm64",
-      "version": "1.1.0",
-      "filename": "ssh-node-linux-arm64-1.1.0.devkit-plugin",
-      "size": 44486820,
-      "sha256": "a6f03179d31257be48baf0ca8528342059922a39fca4d4e766c498af7ed0f103",
+      "version": "1.2.0",
+      "filename": "ssh-node-linux-arm64-1.2.0.devkit-plugin",
+      "size": 44486819,
+      "sha256": "efa7f907697abf23b73d040dcb62833b6696bb6360e86d8bee638e8375b019ea",
       "apiVersion": 1,
       "kind": "runtime",
       "category": "runtime",
@@ -1243,8 +1243,8 @@
       "targetName": "Linux ARM64",
       "nodeVersion": "24.22.3",
       "nodeSha256": "8f9c2a55879e9705cb285b6cdd649d95df642c6720f052cb30f300d2677da99f",
-      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/ssh-node-linux-arm64-1.1.0.devkit-plugin"
+      "url": "https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/ssh-node-linux-arm64-1.2.0.devkit-plugin"
     }
   ],
-  "signature": "ZvuGlS8KUg0AWrMXClBZ66eSISYgccBtdtM8w0r+e8Irh1OzTazQGDTRtjZu5mUBD1QY+0r70jOcbVlnIu4ZAw=="
+  "signature": "3CWAw0Wd2CAJw1OESA6vctUNDDtHHH9wgzFz1hxKoPj5cXJJTK9ipo5Z9KGDu4zmJTfZ2P79Qep9uvXbBwj1Ag=="
 }

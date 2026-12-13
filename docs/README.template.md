@@ -314,11 +314,11 @@ Windows 安装程序会注册命令，Linux 在安装 deb 时注册。macOS 请�
 | 在前台共享已设置的离线库 | `devkit plugin share 192.168.1.10 48731`，用本机局域网 IP，按 Ctrl+C 停止 |
 | 查看局域网库 | `devkit plugin lan 192.168.1.10:48731`，脚本可用 `--json` |
 | 从局域网库安装或更新 | `devkit plugin install excel --lan 192.168.1.10:48731` |
-| 导入离线包并启用 | `devkit plugin import "./mermaid-1.1.0.devkit-plugin"`，请替换为实际下载的文件名 |
+| 导入离线包并启用 | `devkit plugin import "./mermaid-1.2.0.devkit-plugin"`，请替换为实际下载的文件名 |
 | 停用或重新启用 | `devkit plugin disable mermaid`、`devkit plugin enable mermaid` |
 | 移除插件并保留工作数据 | `devkit plugin uninstall mermaid` |
 
-每个插件独立计版。在[官方插件分类目录](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog)查找最新版。请使用带有功能声明的新版插件包，旧版插件包已下架。新增或更新的插件按批次发布，同一插件的各平台包放在一起。离线下载请以“安装命令与离线包”或 `devkit plugin list --json` 中的文件名为准。仅平台专用包带目标平台，例如 `ssh-node-linux-arm64-1.1.0.devkit-plugin` 适用于 Linux ARM64 目标机。单包导入新版时，请把分类目录页的 `official-plugins.json` 与插件包放在同一目录。
+每个插件独立计版。在[官方插件分类目录](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog)查找最新版。请使用带有功能声明的新版插件包，旧版插件包已下架。新增或更新的插件按批次发布，同一插件的各平台包放在一起。离线下载请以“安装命令与离线包”或 `devkit plugin list --json` 中的文件名为准。仅平台专用包带目标平台，例如 `ssh-node-linux-arm64-1.2.0.devkit-plugin` 适用于 Linux ARM64 目标机。单包导入新版时，请把分类目录页的 `official-plugins.json` 与插件包放在同一目录。
 
 在 **官方插件** 选择“检查更新”，确认版本后点击对应的“更新插件”。DevKit 校验清单签名和插件 SHA-256，只加载兼容版本。检查更新不会替换已安装的插件。更新保留启停状态，下载或校验失败时仍可使用原版。
 

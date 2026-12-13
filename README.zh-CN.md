@@ -7,7 +7,7 @@
 <p align="center"><a href="README.md" lang="en">English</a> · <strong>简体中文</strong></p>
 <p align="center"><kbd>Windows x64</kbd> <kbd>Linux amd64 / ARM64</kbd> <kbd>macOS Apple Silicon</kbd></p>
 <p align="center"><a href="https://github.com/suyh1/DevKit/releases/latest"><img src="docs/assets/download-zh-CN.svg" alt="下载 DevKit" width="214" height="48"></a></p>
-<p align="center"><a href="https://github.com/suyh1/DevKit/releases">v3.6.2 · 发布说明</a></p>
+<p align="center"><a href="https://github.com/suyh1/DevKit/releases">v3.7.0 · 发布说明</a></p>
 
 作者 **suyh1** · 联系方式 [suyhem@163.com](mailto:suyhem@163.com) · [PolyForm-Noncommercial-1.0.0 许可证](LICENSE)
 
@@ -15,7 +15,7 @@
 
 DevKit 是中文界面的本地开发工作台。内置功能与官方插件合计提供 **7 类、114 个离线工具**，还可在局域网共享项目中心、Nginx 配置与实例管理、接口设计、文档与调试工作台。桌面端基于 Electron + React + TypeScript，Windows、Linux amd64、Linux ARM64 与 macOS Apple Silicon (ARM64) 共用内置 Chromium，无需目标电脑另装 Node.js、Python、Java、WebView2 或 WebKitGTK。运行 Nginx 实例需单独安装对应系统和架构的 nginx。
 
-当前版本：**v3.6.2**。工具输入和结果默认只保存在内存中；偏好、收藏、主动保存的 API 项目、HTTP 请求集合、服务管理和项目中心配置按各自规则保存。局域网共享和远程主机连接、手动入口检测、启用的定时监控及显式发送的 HTTP 调试请求会使用网络，无遥测和远程字体。运行 JAR、npm 项目或解释器脚本时，请在目标主机安装对应的运行时。
+当前版本：**v3.7.0**。工具输入和结果默认只保存在内存中；偏好、收藏、主动保存的 API 项目、HTTP 请求集合、服务管理和项目中心配置按各自规则保存。局域网共享和远程主机连接、手动入口检测、启用的定时监控及显式发送的 HTTP 调试请求会使用网络，无遥测和远程字体。运行 JAR、npm 项目或解释器脚本时，请在目标主机安装对应的运行时。
 
 ## 开始使用
 
@@ -23,7 +23,7 @@ DevKit 是中文界面的本地开发工作台。内置功能与官方插件合�
 
 **从 3.5.0 升级**后，请在侧栏的[官方插件](#官方插件)按需安装原先内置的工具和共享栏目。已保存的数据仍在主机上。使用定时任务的主机请及时安装并启用“定时任务”，调度从下次计划时间继续，暂停期间不会补跑。离线电脑可提前从[分类下载页](https://github.com/suyh1/DevKit-Plugins/blob/main/README.zh-CN.md)准备插件包和签名清单。
 
-1. 根据系统选择安装包：Windows 使用 `DevKit_3.6.2_x64-setup.exe`；Linux amd64 / ARM64 使用对应架构的 `.deb`；macOS Apple Silicon (M 系列芯片) 使用 `DevKit_3.6.2_arm64.dmg`。发行合集目录为 `artifacts/release-3.6.2/`。
+1. 根据系统选择安装包：Windows 使用 `DevKit_3.7.0_x64-setup.exe`；Linux amd64 / ARM64 使用对应架构的 `.deb`；macOS Apple Silicon (M 系列芯片) 使用 `DevKit_3.7.0_arm64.dmg`。发行合集目录为 `artifacts/release-3.7.0/`。
 2. 在总览输入短句，停顿后即可选择匹配动作。例如「9020端口是谁在用」会打开端口占用排查并按 9020 筛选，「我想要 JSON，手头是 TSV」会打开 CSV 转 JSON 并选中制表符。也可以粘贴内容、点「识别内容」处理长文本，或拖入证书和 ZIP/JAR 文件。启用「Excel 工作簿检查」后还可直接拖入工作簿。粘贴 HTTP 地址后，可将它带入快速请求。按 `Ctrl/Cmd + K` 打开全局搜索。
 3. 需要管理开发、测试、生产入口时，打开侧栏的“项目中心”，添加项目与配置档案；其他电脑需要访问时，使用顶部工具栏的“局域网共享”统一开放模块和设置权限。
 4. 管理其他电脑时，在“共享栏目 → 远程主机与终端”保存 DevKit 共享或 SSH 连接，并勾选所需栏目。回到服务管理或 Nginx 配置，添加实例时选择本机或已保存的目标主机。浏览远程文件时可直接打开绝对目录，也可逐级浏览。在“局域网共享”开放“远程主机与终端”后，获准的访客可查看同一份主机清单，并按监控和日志权限查看对应主机的记录。
@@ -438,7 +438,7 @@ HTTPS 入口显示证书到期时间，可在 Webhook 设置中启用剩余 30 �
 
 ### 独立服务部署
 
-适合常驻主机：解压 `DevKit_ProjectCenter_3.6.2_node24.zip`，**服务端准备 Node.js 24+**，无需 `npm install`；浏览器客户端无需安装运行时。首次启动需提供口令。
+适合常驻主机：解压 `DevKit_ProjectCenter_3.7.0_node24.zip`，**服务端准备 Node.js 24+**，无需 `npm install`；浏览器客户端无需安装运行时。首次启动需提供口令。
 
 Windows PowerShell：
 
@@ -488,49 +488,49 @@ DEVKIT_PROJECT_PASSWORD='替换为独立访问口令' DEVKIT_SHARE_PROJECTS=true
 
 | 分类 | 插件 | 用途 | 适用平台 | 离线下载 |
 | --- | --- | --- | --- | --- |
-| 智能增强 | 离线智能搜索 | 在设备上理解中文问句，补充关键词未匹配到的操作。普通搜索无需安装。 | — | [task-search-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/task-search-1.1.0.devkit-plugin) |
-| 开发工具 | 前端代码格式化 | 使用本地 Prettier 整理 JavaScript、JSX、TypeScript、TSX、CSS、SCSS 和 HTML，不执行代码。 | — | [code-format-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/code-format-1.1.0.devkit-plugin) |
-| 开发工具 | 前端性能分析 | 通过 Source Map 定位异常，分析 V8 CPU 采样，比较两次前端构建的体积变化。 | — | [frontend-performance-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/frontend-performance-1.1.0.devkit-plugin) |
-| 开发工具 | Git 仓库管理 | 查看分支历史与差异，按授权管理仓库和评审变更。 | — | [git-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/git-1.1.0.devkit-plugin) |
-| 开发工具 | Java 与 JVM 诊断 | 检查 Java 线程等待与 GC 停顿，定位 Maven 依赖并查看 JAR、WAR 的清单文件和资源。 | — | [java-diagnostics-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/java-diagnostics-1.1.0.devkit-plugin) |
-| 开发工具 | 代码项目打包 | 预览授权目录内的项目文件，按排除规则将多个项目合并或分别打包。 | — | [project-archive-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/project-archive-1.1.0.devkit-plugin) |
-| 开发工具 | Protobuf | 比较两版 Protobuf 消息字段的兼容性，按本地消息定义在 JSON 与 Base64 之间编解码。 | — | [protobuf-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/protobuf-1.1.0.devkit-plugin) |
-| 数据处理 | Excel 工作簿检查 | 切换工作表，查看隐藏表、合并区域、公式和上次保存的计算结果。不会重新计算公式。 | — | [excel-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/excel-1.1.0.devkit-plugin) |
-| 数据处理 | 地理与坐标 | 提取经纬度，转换度分秒和坐标系，计算圆周点、两点距离与方位，离线查看 GeoJSON。 | — | [geography-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/geography-1.1.0.devkit-plugin) |
-| 数据处理 | Mock 数据与接口 | 按样本或 Schema 批量生成测试数据，在共享工作台模拟 HTTP 接口、设置响应场景和维护数据集。 | — | [mock-data-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/mock-data-1.1.0.devkit-plugin) |
-| 数据处理 | Parquet 数据查看 | 先看字段和类型，再选择列、起始行和行数，检查缺失值。 | — | [parquet-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/parquet-1.1.0.devkit-plugin) |
-| 数据库 | 数据库与缓存 | 浏览表结构、查询数据或查看缓存，写入需单独授权和确认。 | — | [db-workbench-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/db-workbench-1.1.0.devkit-plugin) |
-| 数据库 | 专业 SQL 分析 | 还原 MyBatis 查询、分析 PostgreSQL 计划、转换 SQL 方言并评估 DDL 风险。全程离线，不连接数据库。 | — | [sql-analysis-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/sql-analysis-1.1.0.devkit-plugin) |
-| 数据库 | SQLite 离线查看器 | 只读查看本地数据库的表、索引和建表语句，按关键字筛选记录。无需配置数据库连接。 | — | [sqlite-viewer-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/sqlite-viewer-1.1.0.devkit-plugin) |
-| 图形与设计 | 字体检查 | 预览字体，核对字重和字符覆盖。WOFF2 提供容器信息与预览，完整覆盖统计请用 TTF、OTF 或 WOFF。 | — | [font-inspector-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/font-inspector-1.1.0.devkit-plugin) |
-| 图形与设计 | 图片处理工具箱 | 比较不同压缩质量，找出两张截图的像素差异，或生成网站和 PWA 所需的图标。 | — | [image-tools-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/image-tools-1.1.0.devkit-plugin) |
-| 图形与设计 | Mermaid 绘图 | 把流程、时序、状态和实体关系图的定义渲染为可导出的图形。 | — | [mermaid-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/mermaid-1.1.0.devkit-plugin) |
-| 图形与设计 | SVG 图像优化 | 清理注释和冗余属性，精简路径与颜色，保留标题、ID 和视口。 | — | [svg-optimizer-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/svg-optimizer-1.1.0.devkit-plugin) |
-| 文档与协作 | 团队知识库与开发文档 | 在独立的两个栏目中编写、搜索和恢复文档，可选挂载 Linux 命令手册。 | — | [documents-1.1.1.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-214ebb4404f5/documents-1.1.1.devkit-plugin) |
-| 文档与协作 | Linux 命令手册 | 离线查阅 23 篇分类手册中的 Linux 命令与中文示例。可将章节另存为自己的文档。 | — | [linux-manual-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/linux-manual-1.1.0.devkit-plugin) |
-| 文档与协作 | 待办清单 | 记录任务、子任务和重复事项，按权限与浏览器访客共同维护清单。 | — | [project-todos-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/project-todos-1.1.0.devkit-plugin) |
-| 文档与协作 | 白板 | 在截图上共同标注、保存和导出画布。 | — | [whiteboard-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/whiteboard-1.1.0.devkit-plugin) |
-| 网络与通信 | FTP 与 FTPS | 使用文件面板管理 FTP 和 FTPS 传输，保留独立的 SFTP 入口。 | — | [file-transfer-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/file-transfer-1.1.0.devkit-plugin) |
-| 网络与通信 | 网络协议调试 | 在授权的调试会话中查看收发记录，串口调试另需串口驱动。 | — | [protocol-lab-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/protocol-lab-1.1.0.devkit-plugin) |
-| 网络与通信 | 跨网隧道 | 查看和管理已授权的转发任务与网关状态。 | — | [relay-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/relay-1.1.0.devkit-plugin) |
-| 网络与通信 | VNC 与 RDP 远程桌面 | 在隔离的会话中打开 VNC 或网页远程桌面，桌面 RDP 沿用本机客户端。 | — | [remote-desktop-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/remote-desktop-1.1.0.devkit-plugin) |
-| 网络与通信 | Telnet 终端 | 在主机清单中打开独立的 Telnet 终端，连接结束后释放会话。 | — | [telnet-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/telnet-1.1.0.devkit-plugin) |
-| 网络与通信 | HTTP 代理与故障注入 | 管理已授权的本地调试代理，查看请求记录和模拟规则。接口模拟服务可编辑时，可将响应转存为 Mock。 | — | [traffic-proxy-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/traffic-proxy-1.1.0.devkit-plugin) |
-| 运维与部署 | 发布单 | 记录发布申请、审批结果、执行状态和回退信息。 | — | [audit-release-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/audit-release-1.1.0.devkit-plugin) |
-| 运维与部署 | 容器与 Compose | 查看授权主机的容器状态、日志和 Compose 项目。 | — | [containers-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/containers-1.1.0.devkit-plugin) |
-| 运维与部署 | 定时任务 | 管理计划和执行记录。停用插件会暂停调度，重新启用后从下个计划时间继续。 | — | [cron-jobs-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/cron-jobs-1.1.0.devkit-plugin) |
-| 运维与部署 | 故障复盘 | 整理事件、日志和快照，导出故障复盘记录。团队知识库可编辑时，可直接写入复盘报告。 | — | [incident-blackbox-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/incident-blackbox-1.1.0.devkit-plugin) |
-| 运维与部署 | 运维脚本库 | 维护脚本和运行参数，按主机授权执行并查看审计结果。 | — | [runbooks-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/runbooks-1.1.0.devkit-plugin) |
-| 运维与部署 | 高级终端 | 在当前终端中查找历史输出、定位匹配行或保存当前缓冲区。 | — | [terminal-tools-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/terminal-tools-1.1.0.devkit-plugin) |
-| 安全与审计 | 环境密钥 | 按授权管理环境变量及版本，主机保留密钥保护和查看权限检查。 | — | [env-vault-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/env-vault-1.1.0.devkit-plugin) |
-| 安全与审计 | 多机基线 | 比较已授权主机的配置快照和基线变化。 | — | [fleet-radar-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/fleet-radar-1.1.0.devkit-plugin) |
-| 运行时与驱动 | 串口驱动 | 为终端和协议调试提供本机串口支持，按运行主机的平台安装。 | Windows x64 | [serial-driver-win32-x64-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/serial-driver-win32-x64-1.1.0.devkit-plugin) |
-| 运行时与驱动 | 串口驱动 | 为终端和协议调试提供本机串口支持，按运行主机的平台安装。 | Linux x64 | [serial-driver-linux-x64-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/serial-driver-linux-x64-1.1.0.devkit-plugin) |
-| 运行时与驱动 | 串口驱动 | 为终端和协议调试提供本机串口支持，按运行主机的平台安装。 | Linux ARM64 | [serial-driver-linux-arm64-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/serial-driver-linux-arm64-1.1.0.devkit-plugin) |
-| 运行时与驱动 | 串口驱动 | 为终端和协议调试提供本机串口支持，按运行主机的平台安装。 | macOS Apple Silicon | [serial-driver-darwin-arm64-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/serial-driver-darwin-arm64-1.1.0.devkit-plugin) |
-| 运行时与驱动 | 远程托管运行时 | 当 SSH 目标机缺少可用的 Node.js 时，提供远程服务所需的便携运行时。按目标机选包，已有兼容 Node.js 时可省略。 | Windows x64 | [ssh-node-win32-x64-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/ssh-node-win32-x64-1.1.0.devkit-plugin) |
-| 运行时与驱动 | 远程托管运行时 | 当 SSH 目标机缺少可用的 Node.js 时，提供远程服务所需的便携运行时。按目标机选包，已有兼容 Node.js 时可省略。 | Linux x64 | [ssh-node-linux-x64-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/ssh-node-linux-x64-1.1.0.devkit-plugin) |
-| 运行时与驱动 | 远程托管运行时 | 当 SSH 目标机缺少可用的 Node.js 时，提供远程服务所需的便携运行时。按目标机选包，已有兼容 Node.js 时可省略。 | Linux ARM64 | [ssh-node-linux-arm64-1.1.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-3368e7f38957/ssh-node-linux-arm64-1.1.0.devkit-plugin) |
+| 智能增强 | 离线智能搜索 | 在设备上理解中文问句，补充关键词未匹配到的操作。普通搜索无需安装。 | — | [task-search-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/task-search-1.2.0.devkit-plugin) |
+| 开发工具 | 前端代码格式化 | 使用本地 Prettier 整理 JavaScript、JSX、TypeScript、TSX、CSS、SCSS 和 HTML，不执行代码。 | — | [code-format-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/code-format-1.2.0.devkit-plugin) |
+| 开发工具 | 前端性能分析 | 通过 Source Map 定位异常，分析 V8 CPU 采样，比较两次前端构建的体积变化。 | — | [frontend-performance-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/frontend-performance-1.2.0.devkit-plugin) |
+| 开发工具 | Git 仓库管理 | 查看分支历史与差异，按授权管理仓库和评审变更。 | — | [git-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/git-1.2.0.devkit-plugin) |
+| 开发工具 | Java 与 JVM 诊断 | 检查 Java 线程等待与 GC 停顿，定位 Maven 依赖并查看 JAR、WAR 的清单文件和资源。 | — | [java-diagnostics-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/java-diagnostics-1.2.0.devkit-plugin) |
+| 开发工具 | 代码项目打包 | 预览授权目录内的项目文件，按排除规则将多个项目合并或分别打包。 | — | [project-archive-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/project-archive-1.2.0.devkit-plugin) |
+| 开发工具 | Protobuf | 比较两版 Protobuf 消息字段的兼容性，按本地消息定义在 JSON 与 Base64 之间编解码。 | — | [protobuf-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/protobuf-1.2.0.devkit-plugin) |
+| 数据处理 | Excel 工作簿检查 | 切换工作表，查看隐藏表、合并区域、公式和上次保存的计算结果。不会重新计算公式。 | — | [excel-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/excel-1.2.0.devkit-plugin) |
+| 数据处理 | 地理与坐标 | 提取经纬度，转换度分秒和坐标系，计算圆周点、两点距离与方位，离线查看 GeoJSON。 | — | [geography-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/geography-1.2.0.devkit-plugin) |
+| 数据处理 | Mock 数据与接口 | 按样本或 Schema 批量生成测试数据，在共享工作台模拟 HTTP 接口、设置响应场景和维护数据集。 | — | [mock-data-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/mock-data-1.2.0.devkit-plugin) |
+| 数据处理 | Parquet 数据查看 | 先看字段和类型，再选择列、起始行和行数，检查缺失值。 | — | [parquet-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/parquet-1.2.0.devkit-plugin) |
+| 数据库 | 数据库与缓存 | 浏览表结构、查询数据或查看缓存，写入需单独授权和确认。 | — | [db-workbench-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/db-workbench-1.2.0.devkit-plugin) |
+| 数据库 | 专业 SQL 分析 | 还原 MyBatis 查询、分析 PostgreSQL 计划、转换 SQL 方言并评估 DDL 风险。全程离线，不连接数据库。 | — | [sql-analysis-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/sql-analysis-1.2.0.devkit-plugin) |
+| 数据库 | SQLite 离线查看器 | 只读查看本地数据库的表、索引和建表语句，按关键字筛选记录。无需配置数据库连接。 | — | [sqlite-viewer-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/sqlite-viewer-1.2.0.devkit-plugin) |
+| 图形与设计 | 字体检查 | 预览字体，核对字重和字符覆盖。WOFF2 提供容器信息与预览，完整覆盖统计请用 TTF、OTF 或 WOFF。 | — | [font-inspector-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/font-inspector-1.2.0.devkit-plugin) |
+| 图形与设计 | 图片处理工具箱 | 比较不同压缩质量，找出两张截图的像素差异，或生成网站和 PWA 所需的图标。 | — | [image-tools-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/image-tools-1.2.0.devkit-plugin) |
+| 图形与设计 | Mermaid 绘图 | 把流程、时序、状态和实体关系图的定义渲染为可导出的图形。 | — | [mermaid-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/mermaid-1.2.0.devkit-plugin) |
+| 图形与设计 | SVG 图像优化 | 清理注释和冗余属性，精简路径与颜色，保留标题、ID 和视口。 | — | [svg-optimizer-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/svg-optimizer-1.2.0.devkit-plugin) |
+| 文档与协作 | 团队知识库与开发文档 | 在独立的两个栏目中编写、搜索和恢复文档，可选挂载 Linux 命令手册。 | — | [documents-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/documents-1.2.0.devkit-plugin) |
+| 文档与协作 | Linux 命令手册 | 离线查阅 23 篇分类手册中的 Linux 命令与中文示例。可将章节另存为自己的文档。 | — | [linux-manual-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/linux-manual-1.2.0.devkit-plugin) |
+| 文档与协作 | 待办清单 | 记录任务、子任务和重复事项，按权限与浏览器访客共同维护清单。 | — | [project-todos-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/project-todos-1.2.0.devkit-plugin) |
+| 文档与协作 | 白板 | 在截图上共同标注、保存和导出画布。 | — | [whiteboard-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/whiteboard-1.2.0.devkit-plugin) |
+| 网络与通信 | FTP 与 FTPS | 使用文件面板管理 FTP 和 FTPS 传输，保留独立的 SFTP 入口。 | — | [file-transfer-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/file-transfer-1.2.0.devkit-plugin) |
+| 网络与通信 | 网络协议调试 | 在授权的调试会话中查看收发记录，串口调试另需串口驱动。 | — | [protocol-lab-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/protocol-lab-1.2.0.devkit-plugin) |
+| 网络与通信 | 跨网隧道 | 查看和管理已授权的转发任务与网关状态。 | — | [relay-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/relay-1.2.0.devkit-plugin) |
+| 网络与通信 | VNC 与 RDP 远程桌面 | 在隔离的会话中打开 VNC 或网页远程桌面，桌面 RDP 沿用本机客户端。 | — | [remote-desktop-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/remote-desktop-1.2.0.devkit-plugin) |
+| 网络与通信 | Telnet 终端 | 在主机清单中打开独立的 Telnet 终端，连接结束后释放会话。 | — | [telnet-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/telnet-1.2.0.devkit-plugin) |
+| 网络与通信 | HTTP 代理与故障注入 | 管理已授权的本地调试代理，查看请求记录和模拟规则。接口模拟服务可编辑时，可将响应转存为 Mock。 | — | [traffic-proxy-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/traffic-proxy-1.2.0.devkit-plugin) |
+| 运维与部署 | 发布单 | 记录发布申请、审批结果、执行状态和回退信息。 | — | [audit-release-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/audit-release-1.2.0.devkit-plugin) |
+| 运维与部署 | 容器与 Compose | 查看授权主机的容器状态、日志和 Compose 项目。 | — | [containers-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/containers-1.2.0.devkit-plugin) |
+| 运维与部署 | 定时任务 | 管理计划和执行记录。停用插件会暂停调度，重新启用后从下个计划时间继续。 | — | [cron-jobs-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/cron-jobs-1.2.0.devkit-plugin) |
+| 运维与部署 | 故障复盘 | 整理事件、日志和快照，导出故障复盘记录。团队知识库可编辑时，可直接写入复盘报告。 | — | [incident-blackbox-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/incident-blackbox-1.2.0.devkit-plugin) |
+| 运维与部署 | 运维脚本库 | 维护脚本和运行参数，按主机授权执行并查看审计结果。 | — | [runbooks-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/runbooks-1.2.0.devkit-plugin) |
+| 运维与部署 | 高级终端 | 在当前终端中查找历史输出、定位匹配行或保存当前缓冲区。 | — | [terminal-tools-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/terminal-tools-1.2.0.devkit-plugin) |
+| 安全与审计 | 环境密钥 | 按授权管理环境变量及版本，主机保留密钥保护和查看权限检查。 | — | [env-vault-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/env-vault-1.2.0.devkit-plugin) |
+| 安全与审计 | 多机基线 | 比较已授权主机的配置快照和基线变化。 | — | [fleet-radar-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/fleet-radar-1.2.0.devkit-plugin) |
+| 运行时与驱动 | 串口驱动 | 为终端和协议调试提供本机串口支持，按运行主机的平台安装。 | Windows x64 | [serial-driver-win32-x64-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/serial-driver-win32-x64-1.2.0.devkit-plugin) |
+| 运行时与驱动 | 串口驱动 | 为终端和协议调试提供本机串口支持，按运行主机的平台安装。 | Linux x64 | [serial-driver-linux-x64-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/serial-driver-linux-x64-1.2.0.devkit-plugin) |
+| 运行时与驱动 | 串口驱动 | 为终端和协议调试提供本机串口支持，按运行主机的平台安装。 | Linux ARM64 | [serial-driver-linux-arm64-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/serial-driver-linux-arm64-1.2.0.devkit-plugin) |
+| 运行时与驱动 | 串口驱动 | 为终端和协议调试提供本机串口支持，按运行主机的平台安装。 | macOS Apple Silicon | [serial-driver-darwin-arm64-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/serial-driver-darwin-arm64-1.2.0.devkit-plugin) |
+| 运行时与驱动 | 远程托管运行时 | 当 SSH 目标机缺少可用的 Node.js 时，提供远程服务所需的便携运行时。按目标机选包，已有兼容 Node.js 时可省略。 | Windows x64 | [ssh-node-win32-x64-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/ssh-node-win32-x64-1.2.0.devkit-plugin) |
+| 运行时与驱动 | 远程托管运行时 | 当 SSH 目标机缺少可用的 Node.js 时，提供远程服务所需的便携运行时。按目标机选包，已有兼容 Node.js 时可省略。 | Linux x64 | [ssh-node-linux-x64-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/ssh-node-linux-x64-1.2.0.devkit-plugin) |
+| 运行时与驱动 | 远程托管运行时 | 当 SSH 目标机缺少可用的 Node.js 时，提供远程服务所需的便携运行时。按目标机选包，已有兼容 Node.js 时可省略。 | Linux ARM64 | [ssh-node-linux-arm64-1.2.0.devkit-plugin](https://github.com/suyh1/DevKit-Plugins/releases/download/plugins-20261213-5e4afb488162/ssh-node-linux-arm64-1.2.0.devkit-plugin) |
 
 例如，使用 `devkit plugin install task-search` 为总览、工具库和全局搜索增加离线语义匹配。独立服务请在主机执行 `node server/start.mjs --plugins install task-search`，已登录的访客按需加载搜索资源。停用后仍可按关键词查找。
 
@@ -548,11 +548,11 @@ Windows 安装程序会注册命令，Linux 在安装 deb 时注册。macOS 请�
 | 在前台共享已设置的离线库 | `devkit plugin share 192.168.1.10 48731`，用本机局域网 IP，按 Ctrl+C 停止 |
 | 查看局域网库 | `devkit plugin lan 192.168.1.10:48731`，脚本可用 `--json` |
 | 从局域网库安装或更新 | `devkit plugin install excel --lan 192.168.1.10:48731` |
-| 导入离线包并启用 | `devkit plugin import "./mermaid-1.1.0.devkit-plugin"`，请替换为实际下载的文件名 |
+| 导入离线包并启用 | `devkit plugin import "./mermaid-1.2.0.devkit-plugin"`，请替换为实际下载的文件名 |
 | 停用或重新启用 | `devkit plugin disable mermaid`、`devkit plugin enable mermaid` |
 | 移除插件并保留工作数据 | `devkit plugin uninstall mermaid` |
 
-每个插件独立计版。在[官方插件分类目录](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog)查找最新版。请使用带有功能声明的新版插件包，旧版插件包已下架。新增或更新的插件按批次发布，同一插件的各平台包放在一起。离线下载请以“安装命令与离线包”或 `devkit plugin list --json` 中的文件名为准。仅平台专用包带目标平台，例如 `ssh-node-linux-arm64-1.1.0.devkit-plugin` 适用于 Linux ARM64 目标机。单包导入新版时，请把分类目录页的 `official-plugins.json` 与插件包放在同一目录。
+每个插件独立计版。在[官方插件分类目录](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog)查找最新版。请使用带有功能声明的新版插件包，旧版插件包已下架。新增或更新的插件按批次发布，同一插件的各平台包放在一起。离线下载请以“安装命令与离线包”或 `devkit plugin list --json` 中的文件名为准。仅平台专用包带目标平台，例如 `ssh-node-linux-arm64-1.2.0.devkit-plugin` 适用于 Linux ARM64 目标机。单包导入新版时，请把分类目录页的 `official-plugins.json` 与插件包放在同一目录。
 
 在 **官方插件** 选择“检查更新”，确认版本后点击对应的“更新插件”。DevKit 校验清单签名和插件 SHA-256，只加载兼容版本。检查更新不会替换已安装的插件。更新保留启停状态，下载或校验失败时仍可使用原版。
 
@@ -645,14 +645,14 @@ npm run desktop   # 构建后启动 Electron
 
 | 目标 | 命令 | 输出 |
 | --- | --- | --- |
-| Windows x64 安装包 | `npm run bundle:windows` | `artifacts/windows-x64/DevKit_3.6.2_x64-setup.exe` |
-| Linux amd64 安装包 | `npm run bundle:linux` | `artifacts/linux-x64/DevKit_3.6.2-1_amd64.deb` |
-| Linux ARM64 / 麒麟安装包 | `npm run bundle:linux:arm64` | `artifacts/linux-arm64/DevKit_3.6.2-1_arm64.deb` |
-| macOS Apple Silicon (ARM64) 安装包 | `npm run bundle:macos:arm64` | `artifacts/macos-arm64/DevKit_3.6.2_arm64.dmg` |
+| Windows x64 安装包 | `npm run bundle:windows` | `artifacts/windows-x64/DevKit_3.7.0_x64-setup.exe` |
+| Linux amd64 安装包 | `npm run bundle:linux` | `artifacts/linux-x64/DevKit_3.7.0-1_amd64.deb` |
+| Linux ARM64 / 麒麟安装包 | `npm run bundle:linux:arm64` | `artifacts/linux-arm64/DevKit_3.7.0-1_arm64.deb` |
+| macOS Apple Silicon (ARM64) 安装包 | `npm run bundle:macos:arm64` | `artifacts/macos-arm64/DevKit_3.7.0_arm64.dmg` |
 | 麒麟 ARM64（命令别名） | `npm run bundle:kylin` | `同 Linux ARM64` |
-| 当前系统解压版 | `npm run bundle:host` | `artifacts/release-3.6.2/DevKit-<platform>-<arch>/` |
-| 多平台安装包合集 | `npm run bundle:all` | `artifacts/release-3.6.2/` |
-| 独立项目中心服务 | `npm run bundle:project-server` | `artifacts/release-3.6.2/DevKit_ProjectCenter_3.6.2_node24.zip` |
+| 当前系统解压版 | `npm run bundle:host` | `artifacts/release-3.7.0/DevKit-<platform>-<arch>/` |
+| 多平台安装包合集 | `npm run bundle:all` | `artifacts/release-3.7.0/` |
+| 独立项目中心服务 | `npm run bundle:project-server` | `artifacts/release-3.7.0/DevKit_ProjectCenter_3.7.0_node24.zip` |
 
 `bundle:all` 依次制作全平台安装包并汇总 `SHA256SUMS`、`release.json` 和当前 README（跨平台正式发行由 GitHub Actions 在各自系统构建后再执行 `--collect-only` 汇总）；独立服务 ZIP 使用单独的打包命令。仅汇总已经构建的安装包可运行：
 
