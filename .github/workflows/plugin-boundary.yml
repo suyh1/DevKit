@@ -1,0 +1,32 @@
+name: Check plugin boundaries
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: host
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: suyh1/DevKit-Plugins
+          ref: main
+          path: candidates
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Compare the host against candidate declarations
+        working-directory: candidates
+        env:
+          DEVKIT_HOST_REPO: ${{ github.workspace }}/host
+        run: node scripts/check-host-coupling.mjs
