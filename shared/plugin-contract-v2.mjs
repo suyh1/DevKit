@@ -57,6 +57,19 @@ export function validateDeclaration(item) {
   }
   const paths = new Set(entries(item).map(e=>e.path));
   check(paths.has(item.primaryEntry),'primaryEntry');
+  const offers = item.provides ?? [], dependencies = item.requires ?? [];
+  check(Array.isArray(offers) && Array.isArray(dependencies), 'capabilities');
+  const version = v => Number.isSafeInteger(v) && v >= 1 && v <= 65535;
+  check(list(offers.map(p=>p.id),id,0,64) && offers.every(p=>version(p.version)), 'provides');
+  check(list(dependencies.map(r=>r.id),id,0,64), 'requires');
+  for (const r of dependencies) {
+    check(version(r.min) && version(r.max) && r.min <= r.max && typeof r.optional === 'boolean' &&
+      !offers.some(p=>p.id === r.id), 'requires.' + r.id);
+    if (r.optional) check(!passive && list(r.entries,k=>paths.has(k) && k !== item.primaryEntry &&
+      /^(?:tools|workspaces)\//.test(k),1,128), 'requires.entries');
+    else check(r.entries === undefined, 'requires.entries');
+  }
+
   for (const [key,o] of Object.entries(item.entryOverrides ?? {})) {
     check(paths.has(key) && key !== item.primaryEntry && Object.keys(o).every(k=>['category','domains','outcome'].includes(k)) &&
       (o.category === undefined || leaf(o.category)) && (o.domains === undefined || list(o.domains,id,1,3)) &&
@@ -92,6 +105,63 @@ export function validateDeclaration(item) {
     }
   }
   return item;
+}
+
+// Evaluate only verified active revisions. Optional edges gate individual secondary entries.
+// An inactive or corrupt supplier cannot satisfy a requirement through its cached catalog row.
+export function resolveCapabilities(packages) {
+  const offers = new Map(), blocked = new Map(), visiting = new Set(), done = new Set();
+  for (const p of packages) for (const offer of p.format===2 ? p.provides ?? [] : []) {
+    const existing = offers.get(offer.id);
+    if (existing) {
+      const reason = '能力冲突：' + offer.id;
+      blocked.set(existing.provider.id,reason);
+      blocked.set(p.id,reason);
+    } else offers.set(offer.id,{provider:p,version:offer.version});
+  }
+  function provider(r) {
+    const item = offers.get(r.id);
+    if (item && r.min <= item.version && item.version <= r.max) return item.provider;
+  }
+  function visit(p) {
+    if (blocked.has(p.id) || done.has(p.id)) return;
+    if (visiting.has(p.id)) {
+      blocked.set(p.id, '循环依赖：' + [...visiting, p.id].join(' → '));
+      return;
+    }
+    visiting.add(p.id);
+    for (const r of p.format===2 ? p.requires ?? [] : []) {
+      if (r.optional) continue;
+      const owner = provider(r);
+      if (owner) visit(owner);
+      if (!owner || blocked.has(owner.id)) {
+        blocked.set(p.id, owner ? blocked.get(owner.id) :
+          p.name + ' 需要能力 ' + r.id + '（接口版本 ' + r.min + '–' + r.max + '）。请先启用匹配的提供方。');
+        break;
+      }
+    }
+    visiting.delete(p.id);
+    done.add(p.id);
+  }
+  for (const p of packages) visit(p);
+  const active = [];
+  for (const p of packages) {
+    if (blocked.has(p.id)) continue;
+    const hidden = new Set();
+    for (const r of p.format===2 ? p.requires ?? [] : []) {
+      if (!r.optional) continue;
+      const owner = provider(r);
+      if (!owner || blocked.has(owner.id)) for (const key of r.entries) hidden.add(key);
+    }
+    if (!hidden.size) { active.push(p); continue; }
+    const contributes = {...p.contributes};
+    for (const group of ['tools','workspaces']) if (contributes[group])
+      contributes[group] = contributes[group].filter(id=>!hidden.has(group+'/'+id));
+    active.push({...p,contributes,tools:contributes.tools,
+      desktop:p.desktop?.filter(e=>!hidden.has(e.group+'/'+e.id)),
+      actions:p.actions?.filter(a=>!hidden.has(a.entry))});
+  }
+  return {active,blocked};
 }
 
 // Match all dimensions on one authorized entry. Platform variants count once.

@@ -1,4 +1,4 @@
-import { validateAssets, validateTokens, validateLayout } from '../shared/plugin-contract-v2.mjs';
+import { resolveCapabilities, validateAssets, validateTokens, validateLayout } from '../shared/plugin-contract-v2.mjs';
 import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
@@ -303,7 +303,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     return { latest, installed, metadata, proof: latest === available ? proof : latest === marked ? data.proof : undefined };
   }
   function snapshot() {
-    const activePackages = [];
+    const enabled = [];
     const cache = readCache();
     // list() also covers local installations, but the online view must follow
     // the last verified remote catalog, including removals.
@@ -311,11 +311,16 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     const unavailable = [];
     const plugins = [...discovered(cache, unavailable).values()].map(plugin => {
       const { latest, installed, metadata } = resolve(plugin, cache);
-      if (metadata.status === 'enabled') activePackages.push(installed);
+      if (metadata.status === 'enabled') enabled.push(installed);
       return { ...latest, online: online.get(latest.id) === latest.sha256, ...metadata,
         updateAvailable: !!installed && compareVersion(latest.version, installed.version) > 0 };
     });
     plugins.push(...unavailable);
+    const {active:activePackages, blocked} = resolveCapabilities(enabled);
+    for (const row of plugins) if (blocked.has(row.id)) {
+      row.status='incompatible';
+      row.dependencyError=blocked.get(row.id);
+    }
     // Bind to the verified version in use, never the newer online listing.
     const revisions = Object.fromEntries(activePackages.map(p => [p.id, p.sha256]));
     const registry = createPluginRegistry(activePackages);
@@ -341,11 +346,29 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     return { plugins, revisions, styles, registry, desktop, ...(extensions.length && {extensions}), resources, collaboration, clients: activePackages.filter(p => p.client).map(p => p.id) };
   }
   function list() { return snapshot().plugins; }
-  function current(id) {
+  function installedRevision(id) {
     const base = byId(id);
     if (!base) return;
     const data = state(base);
     return data?.status === 'enabled' ? usable(signedEntry(base, data), data.files) : undefined;
+  }
+  function enabledRevisions() {
+    return [...discovered().keys()].map(installedRevision).filter(Boolean);
+  }
+  function current(id) {
+    const entry = installedRevision(id);
+    if (!entry?.requires?.length && !entry?.provides?.length) return entry;
+    return resolveCapabilities(enabledRevisions()).active.find(p=>p.id===id);
+  }
+  function checkDependencies(id, candidate) {
+    if (!candidate?.requires?.length && !candidate?.provides?.length && !installedRevision(id)?.provides?.length) return;
+    const live = enabledRevisions();
+    const before = resolveCapabilities(live);
+    const pending = live.filter(p=>p.id!==id);
+    if (candidate) pending.push(candidate);
+    const {blocked} = resolveCapabilities(pending);
+    for (const [affected,reason] of blocked)
+      if (affected===id || !before.blocked.has(affected)) throw Error(reason);
   }
   function has(id) { return !!current(id); }
   function file(id, name) {
@@ -443,15 +466,15 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       ? locked('.registrations', () => locked(plugin.id, fn)) : locked(plugin.id, fn);
   }
   function checkSlots(plugin) {
+    if (plugin.format!==2 && !['workspace-ui-v1', 'tool-worker-v1'].includes(plugin.capability)) return;
+    // Reserve temporarily hidden slots too, so a provider coming back cannot steal a route.
+    const registry = createPluginRegistry(enabledRevisions());
     if (plugin.format === 2) {
-      const {registry} = snapshot();
       for (const group of ['themes','ui','resources','providers']) for (const v of plugin.contributes[group] ?? []) {
         const owner = registry[group]?.[v.id ?? v];
         if (owner && owner !== plugin.id) throw Error('入口冲突：' + group);
       }
     }
-    if (plugin.format!==2 && !['workspace-ui-v1', 'tool-worker-v1'].includes(plugin.capability)) return;
-    const { registry } = snapshot();
     for (const group of ['workspaces', 'tools']) for (const id of plugin.contributes[group] ?? []) {
       if (Object.hasOwn(registry[group], id) && registry[group][id] !== plugin.id)
         throw Error('入口已由其他插件提供：' + id);
@@ -483,6 +506,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       // without a confirmation keep any dormant schedules paused until 'enable'.
       const disabled = previous?.status === 'disabled' || (!!plugin.service?.consent &&
         metadata.status !== 'enabled' && expected && expected.confirmSchedule !== true);
+      if (!disabled) checkDependencies(plugin.id,plugin);
       const temp = await mkdtemp(path.join(control, '.install-'));
       const backup = path.join(control, '.previous-' + randomUUID());
       let moved = false, replaced = false;
@@ -569,7 +593,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   async function change(id, action, expected) {
     // Unavailable installations can be removed, but may never serve as
     // candidates for activation or as a source of package paths.
-    const plugin = action === 'uninstall' && localMarkers().includes(id) ? { id } : baseEntry(id);
+    const plugin = action === 'uninstall' && localMarkers().includes(id) ? { id, format:2 } : baseEntry(id);
     if (!['enable', 'disable', 'uninstall', 'rollback'].includes(action)) throw new Error('未知插件操作。');
     return register(plugin, async control => {
       const previous = state(plugin, true);
@@ -577,6 +601,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       const base = action === 'uninstall' ? discovered().get(id) || plugin : plugin;
       if (expected) assertInstallation(expected, installation(base, previous).metadata);
       await ensureIdle(control);
+      if (action === 'disable' || action === 'uninstall') checkDependencies(id);
       if (action === 'rollback') {
         const target = previous.rollback;
         const candidate = target && usable(signedEntry(plugin,target),target.files);
@@ -587,6 +612,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
             (expected && expected.rollbackVersion!==candidate.version)) throw Error('没有可验证的回退版本。');
         checkSlots(candidate);
         const status=candidate.service?.consent && !installed.service?.consent ? 'disabled' : previous.status;
+        checkDependencies(id,status==='enabled' ? candidate : undefined);
         await atomicFile(marker(id),JSON.stringify({sha256:candidate.sha256,proof:target.proof,files:target.files,status}));
         await rm(path.join(control,previous.sha256),{recursive:true,force:true,maxRetries:3}).catch(()=>{});
       } else if (action === 'uninstall') {
@@ -596,7 +622,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       } else {
         const active = usable(signedEntry(plugin, previous), previous.files);
         if (!active) throw new Error('请安装与当前 DevKit 匹配的插件版本。');
-        if (action === 'enable') checkSlots(active);
+        if (action === 'enable') { checkSlots(active); checkDependencies(id,active); }
         await atomicFile(marker(id), JSON.stringify({ ...previous, status: action === 'enable' ? 'enabled' : 'disabled' }));
       }
       notify();

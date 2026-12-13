@@ -366,7 +366,7 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
               {targets.map(v=><option key={v.id} value={v.id}>{v.platforms?.join(' / ')||v.id} · {v.status==='enabled'?'已启用':v.status==='disabled'?'已停用':v.status==='available'?'未安装':'需更新'}</option>)}
             </select></label>}
             <small>{p.status === 'incompatible' ? p.recordedVersion ? 'v' + p.recordedVersion : '本机版本未知' : 'v' + (p.installedVersion || p.version)}{(p.updateAvailable || (p.status === 'incompatible' && !local)) && ' → v' + p.version}{!local && (' · ' + (p.size < 1000000 ? Math.ceil(p.size / 1000) + ' KB' : (p.size / 1000000).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' MB'))} · {{ enabled: '已启用', disabled: '已停用', available: '未安装', incompatible: '需修复或更新' }[p.status]}</small>
-            {p.status === 'incompatible' && <p>本机安装文件不完整或与当前版本不兼容。请重新导入或更新。{p.preference === 'disabled' ? '原选择为停用，修复后仍保持停用。' : p.preference === 'enabled' ? '原选择为启用。' : '原启停状态未知。'}</p>}
+            {p.dependencyError ? <p role="alert">{p.dependencyError}</p> : p.status === 'incompatible' && <p>本机安装文件不完整或与当前版本不兼容。请重新导入或更新。{p.preference === 'disabled' ? '原选择为停用，修复后仍保持停用。' : p.preference === 'enabled' ? '原选择为启用。' : '原启停状态未知。'}</p>}
             {fromLibrary && failures.has(p.id) && <p role="alert">{failures.get(p.id)}</p>}
             </div>
             {local && !p.online ? <details><summary>暂无在线版本可核对</summary><code>{p.id}</code><p>可重新检查在线库，或从离线文件夹和局域网选择匹配的安装包。</p></details>

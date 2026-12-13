@@ -28,7 +28,7 @@ async function build(version, extra={}) {
   await writer.add('plugin.json',new TextReader(JSON.stringify(manifest)));
   await writer.add('tool.js',new TextReader('export default text=>text.toUpperCase()'));
   const bytes = await writer.close();
-  const filename = id+'-'+version+'.devkit-plugin';
+  const filename = manifest.id+'-'+version+'.devkit-plugin';
   return {bytes,item:{...manifest,filename,size:bytes.length,url:pluginBase+filename,sha256:createHash('sha256').update(bytes).digest('hex')}};
 }
 
@@ -119,11 +119,56 @@ test('signed workspace fields default closed, intersect with the visitor and sta
     assert.throws(()=>emptySharingServices([{id:'review',permissions:[{key}]}]));
 });
 
-test('public assets must be explicit, local, non-executable backend paths are never served',()=>{
+test('public assets must be explicit, local, backend paths are never served',()=>{
   const files=['preview/worker.mjs','model/weights.onnx','server/main.mjs','addon.node','package.json'];
   validateAssets({files,web:files.slice(0,2)});
   for(const value of [...files.slice(2),'extra.js','../request.js','plugin.json','https://remote/worker.js'])
     assert.throws(()=>validateAssets({files,web:[value]}));
   for(const value of ['../escape','server/CON','MODEL/weights.onnx','plugin.json','a//b'])
     assert.throws(()=>validateAssets({files:[...files,value],web:[]}));
+});
+
+test('signed capabilities guard upgrades, removal, cycles and optional entries',async t=>{
+  const dir=await mkdtemp(path.join(os.tmpdir(),'dependency-'));
+  t.after(()=>rm(dir,{recursive:true,force:true,maxRetries:3}));
+  const store=createOfficialPluginStore({directory:path.join(dir,'profile'), publicKey, fetchPackage:()=>assert.fail()});
+  const provider=id+'-provider', consumer=id+'-consumer', other=id+'-other', widget=id+'-view';
+  async function install(key,version,extra={}) {
+    const tools=[key,...(key===other?[widget]:[])];
+    const {item,bytes}=await build(version,{id:key, logicalId:key, primaryEntry:'tools/'+key,tools,contributes:{tools},
+      desktop:tools.map(id=>({id,group:'tools',name:id})),permissions:[],actions:[],...extra});
+    const file=path.join(dir,item.filename);
+    await writeFile(file,bytes);
+    await writeFile(path.join(dir,'official-plugins.json'),JSON.stringify(proof(item)));
+    await store.importFile(file);
+  }
+  const provided={provides:[{id:'palette',version:3}]};
+  const need={id:'palette',min:2,max:3,optional:false};
+  const dependent={provides:[{id:'ink',version:1}],requires:[need]};
+  await assert.rejects(install(consumer,'1.0.0',dependent),/palette/);
+  await install(other,'1.0.0',{requires:[{...need,optional:true,entries:['tools/'+widget]}]});
+  assert.ok(store.has(other));
+  assert.equal(store.snapshot().registry.tools[widget],undefined);
+  await assert.rejects(install(widget,'1.0.0'),/其他插件/);
+  await install(provider,'1.0.0',provided);
+  assert.equal(store.snapshot().registry.tools[widget],other);
+  await install(consumer,'1.0.0',dependent);
+  await assert.rejects(install(id+'-duplicate','1.0.0',provided),/冲突/);
+  await assert.rejects(install(provider,'1.1.0',{provides:[{id:'palette',version:4}]}),/palette/);
+  await assert.rejects(install(provider,'1.1.0',{...provided,requires:[{id:'ink',min:1,max:1,optional:false}]}),/循环/);
+  for (const action of ['disable','uninstall']) await assert.rejects(store.change(provider,action),/palette/);
+  assert.equal(store.current(provider).version,'1.0.0');
+  assert.ok(store.has(consumer));
+  await store.change(consumer,'disable');
+  await store.change(provider,'disable');
+  assert.equal(store.snapshot().registry.tools[widget],undefined);
+  assert.ok(store.has(other));
+  await assert.rejects(store.change(consumer,'enable'),/palette/);
+  await store.change(provider,'enable');
+  await store.change(consumer,'enable');
+  assert.equal(store.snapshot().registry.tools[widget],other);
+  await writeFile(store.file(provider,'tool.js'),'damaged');
+  assert.equal(store.has(consumer),false);
+  assert.match(store.list().find(p=>p.id===consumer).dependencyError,/palette/);
+  assert.equal(store.snapshot().registry.tools[widget],undefined);
 });
