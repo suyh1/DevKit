@@ -570,10 +570,16 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     if (path.extname(filename).toLowerCase() !== '.devkit-plugin') throw new Error('请选择 .devkit-plugin 官方插件包。');
     const bytes = await readLocal(filename);
     const digest = digestOf(bytes);
-    const base = entries().find(item => item.sha256 === digest);
+    // Only report requirements from a verified catalog for these exact bytes.
+    let incompatible;
+    const match = catalog => {
+      const candidate = catalog?.plugins.find(item => item.sha256 === digest);
+      if (!candidate || supportedPlugin(candidate)) return candidate;
+      incompatible = candidate;
+    };
+    const base = match(readBaseline());
     if (base) return { bytes, plugin: base, proof: readBaseline() };
     const proof = readCache();
-    const match = catalog => catalog?.plugins.find(item => supportedPlugin(item) && item.sha256 === digest);
     const cached = match(proof);
     if (cached) return { bytes, plugin: cached, proof };
     const sibling = path.join(path.dirname(filename), 'official-plugins.json');
@@ -583,6 +589,10 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       validateCatalog(offline, publicKey);
       const found = match(offline);
       if (found) return { bytes, plugin: found, proof: offline };
+    }
+    if (incompatible) {
+      const { id, apiVersion } = incompatible;
+      throw new Error(`插件兼容性校验失败。${id} 需要插件接口 v${apiVersion}。请更新 DevKit 或选择与当前平台和接口兼容的插件包。`);
     }
     throw new Error('插件校验失败。离线更新请将匹配的 official-plugins.json 和插件包放在同一目录。');
   }

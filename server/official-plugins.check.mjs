@@ -142,7 +142,10 @@ test('signed updates are independent, atomic, process-visible, compatible and ve
   await offline.importFile(next.archive);
   assert.equal(offline.current('sketch').version, '1.1.1');
   await writeFile(path.join(root, 'official-plugins.json'), future.catalog);
-  await assert.rejects(offline.importFile(future.archive), /校验/);
+  const unsupported = error => /兼容性校验失败/.test(error.message) &&
+    error.message.includes('插件接口 v' + future.item.apiVersion) && !error.message.includes('official-plugins.json');
+  await assert.rejects(offline.previewImport(future.archive), unsupported);
+  await assert.rejects(offline.importFile(future.archive), unsupported);
   assert.equal(offline.current('sketch').version, '1.1.1');
 });
 
