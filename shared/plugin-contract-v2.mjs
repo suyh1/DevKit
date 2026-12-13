@@ -1,0 +1,104 @@
+// Public contract 2.0. No Node or host imports. Publisher is bound to the verified key by the caller.
+export const contractVersion = '2.0';
+export const groups = ['tools','workspaces','protocols','features','themes','ui','resources','providers'];
+export const slots = ['shell.layout','shell.navigation','overview.layout','overview.widgets','tool.card','shell.status'];
+const id = s => typeof s === 'string' && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(s) && s.length <= 64 &&
+  !Object.hasOwn(Object.prototype, s) && s !== 'core';
+const label = s => typeof s === 'string' && s.trim() && s.length <= 512;
+const list = (a, valid, min, max) => Array.isArray(a) && a.length >= min && a.length <= max &&
+  a.every(valid) && new Set(a).size === a.length;
+const leaf = s => typeof s === 'string' && s.split('.').length === 2 && s.split('.').every(id);
+const asset = s => typeof s === 'string' && /^[a-z][a-z0-9-]*\/[a-z][a-z0-9-]*\.json$/.test(s);
+export const entryKey = (item, group, local) => [item.publisher,item.logicalId,group,local].join('/');
+export function entries(item) {
+  return Object.entries(item.contributes).flatMap(([group, values]) => values.map(value => {
+    const local = value.id ?? value;
+    const path = group + '/' + local;
+    const override = item.entryOverrides?.[path];
+    return { key:entryKey(item, group, local), path, category:override?.category ?? item.category,
+      domains:override?.domains ?? item.domains, outcome:override?.outcome ?? item.outcome };
+  }));
+}
+
+export function validateDeclaration(item) {
+  const check = (ok, field) => { if (!ok) throw Error(item.id + ': invalid ' + field); };
+  check(item.format === 2 && id(item.id) && id(item.logicalId) && id(item.publisher), 'identity');
+  check(leaf(item.category) && /^\d+\.\d+$/.test(item.taxonomyVersion), 'category/taxonomyVersion');
+  check(list(item.domains,id,1,3) && list(item.tags ?? [],id,0,5) && label(item.outcome), 'domains/tags/outcome');
+  check(item.contributes && typeof item.contributes === 'object', 'contributes');
+  const passive = ['theme','ui'].includes(item.kind);
+  if (passive) {
+    check(item.apiVersion === 1 && item.capability === item.kind + '-v1', 'apiVersion');
+    for (const k of ['client','service','desktop','actions','permissions','panels','collaboration','tools','provides'])
+      check(item[k] === undefined,k);
+  }
+  for (const [group,values] of Object.entries(item.contributes)) {
+    const objects = ['themes','ui'].includes(group);
+    check(groups.includes(group) && Array.isArray(values) && values.length <= 128 && passive === objects, group);
+    check(list(values.map(v=>objects?v?.id:v),id,0,128),'contributes.' + group);
+    if (objects) for (const v of values) {
+      check(label(v.name) && list(v.surfaces,s=>['desktop','portal','transfer'].includes(s),1,3),group + '.surfaces');
+      if (group === 'themes') check(item.kind === 'theme' && v.tokensVersion === 1 && asset(v.light) && asset(v.dark),group);
+      else check(item.kind === 'ui' && slots.includes(v.slot) && v.layoutVersion === 1 && asset(v.layout) &&
+        v.mode === (['overview.widgets','shell.status'].includes(v.slot)?'append':'replace'),group);
+    }
+  }
+  const paths = new Set(entries(item).map(e=>e.path));
+  check(paths.has(item.primaryEntry),'primaryEntry');
+  for (const [key,o] of Object.entries(item.entryOverrides ?? {})) {
+    check(paths.has(key) && key !== item.primaryEntry && Object.keys(o).every(k=>['category','domains','outcome'].includes(k)) &&
+      (o.category === undefined || leaf(o.category)) && (o.domains === undefined || list(o.domains,id,1,3)) &&
+      (o.outcome === undefined || label(o.outcome)), 'entryOverrides.' + key);
+  }
+  const permissions = item.permissions ?? [], actions = item.actions ?? [];
+  check(list(permissions.map(p=>p.id),id,0,128) && permissions.every(p=>label(p.label) &&
+    ['read','write','destructive'].includes(p.risk)), 'permissions');
+  check(list(actions.map(a=>a.id),id,0,128),'actions');
+  for (const a of actions) check(permissions.some(p=>p.id === a.permission) && paths.has(a.entry) &&
+    list(a.surfaces,s=>['desktop','portal','cli','service','plugin'].includes(s),1,5) &&
+    ['own','shared'].includes(a.scope) && typeof a.write === 'boolean' &&
+    Number.isSafeInteger(a.maxBytes) && a.maxBytes > 0 && a.maxBytes <= 1048576, 'actions.' + a.id);
+  for (const e of item.desktop ?? []) {
+    const fields = e.fields ?? [];
+    check(list(fields.map(f=>f.key),k=>typeof k === 'string' && /^[a-z][a-zA-Z0-9]{0,47}$/.test(k) && !Object.hasOwn(Object.prototype,k),0,64),'fields');
+    for (const f of fields) {
+      check(label(f.label) && typeof f.default === 'string' && f.default.length <= 512,'fields.'+f.key);
+      if (f.entries) check(list(f.entries.map(pair=>pair[0]),label,1,64) &&
+        f.entries.every(pair=>Array.isArray(pair) && pair.length === 2 && label(pair[1])) &&
+        f.entries.some(pair=>pair[0] === f.default),'fields.entries');
+      if (f.min !== undefined || f.max !== undefined) check(!f.entries && [f.min,f.max,Number(f.default)].every(Number.isSafeInteger) &&
+        f.default !== '' && f.min <= Number(f.default) && Number(f.default) <= f.max,'fields.range');
+    }
+  }
+  return item;
+}
+
+// Match all dimensions on one authorized entry. Platform variants count once.
+export function filterCatalog(items, {categories=[],domains=[],visible=()=>true}={}) {
+  const result = new Map();
+  for (const item of items) {
+    const key = item.publisher + '/' + item.logicalId;
+    const matches = entries(item).filter(e=>visible(e.key) && (!categories.length || categories.includes(e.category)) &&
+      (!domains.length || e.domains.some(d=>domains.includes(d))));
+    if (!matches.length) continue;
+    if (!result.has(key)) result.set(key,{key,matches,packages:[]});
+    result.get(key).packages.push(item);
+  }
+  return [...result.values()];
+}
+
+export function validateVariants(items) {
+  const targets = new Set(), identities = new Map();
+  for (const item of items) {
+    validateDeclaration(item);
+    const identity = item.publisher + '/' + item.logicalId;
+    const signature = JSON.stringify([item.kind,item.primaryEntry,entries(item)]);
+    if (identities.has(identity) && identities.get(identity) !== signature) throw Error(identity + ': conflicting contributions');
+    identities.set(identity,signature);
+    for (const platform of item.platforms) {
+      const key = identity + '/' + platform;
+      if (targets.has(key)) throw Error(key + ': duplicate platform');
+      targets.add(key);
+    }
+  }
+}

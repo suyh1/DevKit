@@ -9,10 +9,12 @@ import { setDesktopActions } from './task-discovery';
 import { invalidateSemanticCatalog } from './task-semantic';
 import type { PluginRegistry } from '../shared/workspace-plugins.mjs';
 
+export type OptionField = { key: string; label: string; default: string; min?: number; max?: number; entries?: [string,string][] };
+export const installedFields = new Map<string,OptionField[]>();
 export type DesktopEntry = {
   provider: string; group: 'tools' | 'workspaces'; id: string; name: string; description: string;
   sample?: string; input?: string; output?: string; action?: string; component?: string;
-  declared?: boolean; commands?: string[]; examples?: string[];
+  fields?: OptionField[]; declared?: boolean; commands?: string[]; examples?: string[];
 };
 
 const remove = <T>(items: T[], item: T) => {
@@ -33,6 +35,16 @@ export function syncDesktopEntries(entries: DesktopEntry[], registry: PluginRegi
     const { name, description } = entry;
     if (entry.group === 'tools') {
       const id = entry.id as ToolId;
+      if (entry.fields) {
+        const previous = defaultOptions[id];
+        installedFields.set(id,entry.fields);
+        defaultOptions[id] = Object.fromEntries(entry.fields.map(field => [field.key,field.default]));
+        cleanup.push(() => {
+          installedFields.delete(id);
+          if (previous) defaultOptions[id] = previous;
+          else Reflect.deleteProperty(defaultOptions,id);
+        });
+      }
       const existing = tools.findIndex(tool => tool.id === id);
       if (existing >= 0) {
         if (entry.declared) {
@@ -48,7 +60,7 @@ export function syncDesktopEntries(entries: DesktopEntry[], registry: PluginRegi
       const tool = { id, name, description, category: category.name, english: id, sample: entry.sample ?? 'hello' };
       tools.push(tool);
       category.ids.push(id);
-      defaultOptions[id] = {};
+      if (!entry.fields) defaultOptions[id] = {};
       toolIcons[id] = Code2;
       toolExperiences[id] = { workflow: 'convert', input: entry.input || '输入',
         output: entry.output || '处理结果', action: entry.action || '运行', hint: description };

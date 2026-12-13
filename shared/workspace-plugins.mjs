@@ -44,6 +44,12 @@ export function createPluginRegistry(active) {
   for (const plugin of active) {
     const slots = plugin.contributes;
     if (!slots || plugin.id === 'core' || Object.hasOwn(Object.prototype, plugin.id)) continue;
+    for (const group of ['ui','themes','providers','resources']) for (const v of slots[group] ?? []) {
+      const local = v.id ?? v;
+      const index = registry[group] ??= {};
+      if (Object.hasOwn(index, local)) throw Error('重复插件入口：' + group + '/' + local);
+      index[local] = plugin.id;
+    }
     for (const id of slots.workspaces ?? []) {
       const owner = desktopOwner('workspaces', id);
       if (owner === plugin.id || (!owner && plugin.capability === 'workspace-ui-v1' && !Object.hasOwn(registry.workspaces, id)))

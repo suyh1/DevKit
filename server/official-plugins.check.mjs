@@ -14,7 +14,7 @@ import { runtimeInfo } from './ssh-node-runtimes.mjs';
 
 test('signed catalogs allow only exact legacy and batch asset URLs in the official release repository', () => {
   const root = 'https://github.com/suyh1/DevKit-Plugins/releases/download/';
-  assert.equal(catalogUrl, root + 'plugin-catalog/official-plugins.json');
+  assert.equal(catalogUrl, root + 'plugin-catalog-v2/official-plugins.json');
   const filename = 'mermaid-1.1.0.devkit-plugin', tag = 'plugins-20261212-abcdef012345';
   const entry = { ...pluginManifest('mermaid', '1.1.0'), filename, size: 12, sha256: 'a'.repeat(64) };
   const validate = url => validateCatalog(JSON.parse(signedCatalog({ ...entry, url })), publicKey);

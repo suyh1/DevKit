@@ -27,7 +27,7 @@ function selectPackages(ids, catalog) {
       throw new Error('请使用插件目录 ID，不要附加平台名：' + id);
     for (const target of logical.get(id) ?? [id]) expected.add(target);
   }
-  if (catalog?.schema !== 1 || !Array.isArray(catalog.plugins) || Object.hasOwn(catalog, 'signature'))
+  if (![1,2].includes(catalog?.schema) || !Array.isArray(catalog.plugins) || Object.hasOwn(catalog, 'signature'))
     throw new Error('需要开发构建生成的 dev-plugins.json。');
   for (const item of catalog.plugins) {
     if (!expected.delete(item?.id)) throw new Error('开发清单包含重复或未选择的插件：' + item?.id);
@@ -98,7 +98,7 @@ export async function prepareDevPlugins({ buildDir, sessionDir, ids, loadHost })
   const data = await readRegular(path.join(buildDir, 'dev-plugins.json'), catalogLimit);
   const allPackages = selectPackages(ids, JSON.parse(data.toString('utf8')));
   await checkOwnership(allPackages);
-  const merged = new Map(official);
+  const merged = new Map(allPackages.some(p=>p.format === 2) ? [] : official);
   for (const item of allPackages) merged.set(item.id, item);
   // Each invocation gets a fresh key pair. Never persist the private key.
   const { signedCatalog, publicKey } = await import('./plugin-fixture.mjs?' + randomUUID());
@@ -140,7 +140,7 @@ export async function prepareDevPlugins({ buildDir, sessionDir, ids, loadHost })
     throw new Error('开发宿主实际启用的插件与本次构建不一致。');
   for (const item of plugins) for (const [group, names] of Object.entries(item.contributes)) {
     for (const name of names) {
-      const owner = registry[group][name];
+      const owner = registry[group][name.id ?? name];
       // Remote Node.js packages share one capability and are picked by target.
       if (item.kind === 'runtime' && plugins.some(p => p.id === owner && p.capability === item.capability)) continue;
       if (owner !== item.id) throw new Error('开发宿主未注册入口：' + group + '.' + name);

@@ -1,3 +1,4 @@
+import { validateDeclaration, validateVariants } from '../shared/plugin-contract-v2.mjs';
 import { desktopOwner } from '../shared/workspace-plugins.mjs';
 import { verify } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -5,7 +6,7 @@ import catalog from '../official-plugins.json' with { type: 'json' };
 
 const releases = 'https://github.com/suyh1/DevKit-Plugins/releases/download/';
 export const pluginBase = releases + 'official-plugins/';
-export const catalogUrl = releases + 'plugin-catalog/official-plugins.json';
+export const catalogUrl = releases + 'plugin-catalog-v2/official-plugins.json';
 export const catalogKey = `-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEAoFU87W15BSmNPTB6nzsugq95YL1atIhybEJ35zyFWn8=
 -----END PUBLIC KEY-----
@@ -96,6 +97,11 @@ export function supportedPlugin(item) {
   return supportedPluginFor(item, process.platform + '-' + process.arch);
 }
 export function supportedPluginFor(item, platform) {
+  if (item?.format === 2) {
+    try { validateDeclaration(item); } catch { return false; }
+    if (item.publisher !== 'suyh1' || !semver.test(item.version)) return false;
+    if (['theme','ui'].includes(item.kind)) return isDeepStrictEqual(item.platforms,['all']);
+  }
   if (!item?.category || !semver.test(item.version) || !validContributions(item.contributes) ||
       item.id === 'core' || Object.hasOwn(Object.prototype, item.id) || !validDesktop(item)) return false;
   if (item.client !== undefined && (item.client !== true || !['tool-worker-v1', 'task-search-v1'].includes(item.capability))) return false;
@@ -118,15 +124,20 @@ export function supportedPluginFor(item, platform) {
 }
 
 export function validateCatalog({ schema, plugins, signature }, publicKey = catalogKey) {
-  if (schema !== 1 || !Array.isArray(plugins) || !plugins.length || typeof signature !== 'string' ||
+  if (![1,2].includes(schema) || !Array.isArray(plugins) || !plugins.length || typeof signature !== 'string' ||
       !verify(null, Buffer.from(JSON.stringify({ schema, plugins })), publicKey, Buffer.from(signature, 'base64')))
     throw new Error('官方插件清单签名无效。');
+  if (Buffer.byteLength(JSON.stringify({schema,plugins,signature})) > catalogLimit) throw Error('插件目录超出大小限制。');
+  if (schema === 2) {
+    validateVariants(plugins);
+    if (plugins.some(p => p.publisher !== 'suyh1')) throw Error('签名发布者不匹配。');
+  } else if (plugins.some(p => p.format !== undefined)) throw Error('请使用新版签名目录。');
   const ids = new Set();
   const claims = new Set();
   for (const item of plugins) {
     if (!/^[a-z][a-z0-9-]{0,63}$/.test(item.id) || ids.has(item.id) ||
         /^(catalog|con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(item.id) ||
-        (item.category !== undefined && (!/^[a-z][a-z-]{0,39}$/.test(item.category) ||
+        (item.category !== undefined && ((schema === 1 && !/^[a-z][a-z-]{0,39}$/.test(item.category)) ||
           !['kind','icon','categoryName','categoryEn','nameEn','capability'].every(key => typeof item[key] === 'string' && item[key].length > 0) ||
           !Array.isArray(item.platforms) || !item.platforms.every(p => ['all','linux-arm64','linux-x64','win32-x64','darwin-arm64'].includes(p)))) || !semver.test(item.version) ||
         !Number.isInteger(item.apiVersion) || !hash.test(item.sha256) ||

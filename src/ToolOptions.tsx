@@ -1,3 +1,4 @@
+import { installedFields } from './desktop-entries';
 import { TextArea, TextInput } from './TextControl';
 import { mapAnalysis } from './analysis/catalog';
 import { useId, useState } from 'react';
@@ -110,7 +111,7 @@ export default function ToolOptions({ toolId, options, busy, onChange, area = 'a
 }) {
   const zoneList = useId();
   const [showSecret, setShowSecret] = useState(false);
-  const visibleFields: Field[] = [...(fields[toolId] ?? []), ...(toolId === 'regex' && options.mode === 'replace' ? [{ key: 'replacement', label: '替换模板', placeholder: '留空删除匹配文本' }] : []), ...(toolId === 'ulid' && options.mode !== 'parse' ? [{ key: 'timestamp', label: '毫秒时间戳', placeholder: '留空使用当前时间' } as Field] : []), ...(toolId === 'json-code' ? options.language === 'java' ? [
+  const visibleFields: Field[] = [...(installedFields.get(toolId) ?? fields[toolId] ?? []), ...(toolId === 'regex' && options.mode === 'replace' ? [{ key: 'replacement', label: '替换模板', placeholder: '留空删除匹配文本' }] : []), ...(toolId === 'ulid' && options.mode !== 'parse' ? [{ key: 'timestamp', label: '毫秒时间戳', placeholder: '留空使用当前时间' } as Field] : []), ...(toolId === 'json-code' ? options.language === 'java' ? [
     { key: 'javaStyle', label: '生成风格', entries: [['pojo', 'POJO'], ['record', 'Record (Java 16+)']] } as Field,
     { key: 'annotations', label: '字段映射', entries: [['none', '无依赖'], ['jackson', 'Jackson 注解']] } as Field,
   ] : [

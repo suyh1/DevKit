@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import { ZipWriter, Uint8ArrayWriter, TextReader } from '@zip.js/zip.js';
+import { createOfficialPluginStore } from './official-plugins.mjs';
+import { catalogLimit, pluginBase, validateCatalog } from './plugin-catalog.mjs';
+import { filterCatalog } from '../shared/plugin-contract-v2.mjs';
+
+const {publicKey,privateKey} = generateKeyPairSync('ed25519');
+function proof(item) {
+  const data = {schema:2,plugins:[item]};
+  return {...data,signature:sign(null,Buffer.from(JSON.stringify(data)),privateKey).toString('base64')};
+}
+const id = 'sample-' + createHash('sha256').update(publicKey.export({type:'spki',format:'der'})).digest('hex').slice(0,10);
+const entry = 'tools/'+id;
+async function build(version, extra={}) {
+  const manifest = {format:2,publisher:'suyh1',logicalId:id,id,version,kind:'tool',capability:'tool-worker-v1',apiVersion:3,
+    tools:[id],platforms:['all'],name:'转换示例',nameEn:'Convert',description:'示例说明',icon:'code',
+    category:'example.new',categoryName:'新分类',categoryEn:'New',taxonomyVersion:'3.1',domains:['sample'],outcome:'转换文本',
+    contributes:{tools:[id]},primaryEntry:entry,desktop:[{group:'tools',id,action:'转换',commands:['转为大写'],
+      fields:[{key:'count',label:'数量',default:'3',min:1,max:5}]}],
+    permissions:[{id:'convert',label:'转换',risk:'read'}],
+    actions:[{id:'run',entry,permission:'convert',surfaces:['portal'],scope:'own',write:false,maxBytes:50}],...extra};
+  const writer = new ZipWriter(new Uint8ArrayWriter(),{useWebWorkers:false});
+  await writer.add('plugin.json',new TextReader(JSON.stringify(manifest)));
+  await writer.add('tool.js',new TextReader('export default text=>text.toUpperCase()'));
+  const bytes = await writer.close();
+  const filename = id+'-'+version+'.devkit-plugin';
+  return {bytes,item:{...manifest,filename,size:bytes.length,url:pluginBase+filename,sha256:createHash('sha256').update(bytes).digest('hex')}};
+}
+
+test('signed v2 offline installation, live authorization, upgrade, rollback and uninstall without a local catalog', async t=>{
+  const dir = await mkdtemp(path.join(os.tmpdir(),'contract-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const store = createOfficialPluginStore({directory:path.join(dir,'profile'),publicKey,fetchPackage:()=>assert.fail()});
+  assert.deepEqual(store.list(),[]);
+  async function install(pkg,item=pkg.item) {
+    await writeFile(path.join(dir,'official-plugins.json'),JSON.stringify(proof(item)));
+    const file = path.join(dir,item.filename);
+    await writeFile(file,pkg.bytes);
+    return store.importFile(file);
+  }
+  const first = await build('1.0.0');
+  await install(first);
+  assert.equal(store.snapshot().desktop[0].fields[0].default,'3');
+  assert.equal(store.snapshot().registry.tools[id],id);
+  const events=[];
+  let allowed=false;
+  const ctx={surface:'portal',session:()=>({principal:'A',allows:(publisher,logical,path,p)=>allowed &&
+    publisher==='suyh1' && logical===id && path===entry && p==='convert'}),audit:e=>events.push(e)};
+  const call=(op,fn)=>store.invoke(id,op,{principal:'B'},ctx,fn);
+  await assert.rejects(call('run',assert.fail),/授权/);
+  allowed=true;
+  assert.equal(await call('run',({principal})=>principal),'A');
+  await assert.rejects(call('unknown',assert.fail),/授权/);
+  await assert.rejects(call('run',({authorize})=>{allowed=false;authorize()}),/授权/);
+  assert.equal(events.length,4);
+  const next = await build('1.1.0',{category:'example.revised'});
+  await assert.rejects(install(next,{...next.item,permissions:[]}));
+  await assert.rejects(install(next,{...next.item,description:'wrong'}),/不一致/);
+  assert.equal(store.current(id).version,'1.0.0');
+  await install(next);
+  assert.equal(store.current(id).version,'1.1.0');
+  assert.equal(filterCatalog([store.current(id)],{categories:['example.revised']}).length,1);
+  await store.change(id,'disable');
+  assert.equal(store.snapshot().desktop.length,0);
+  await assert.rejects(call('run',assert.fail));
+  await store.change(id,'enable');
+  await store.change(id,'rollback');
+  assert.equal(store.current(id).sha256,first.item.sha256);
+  await store.change(id,'uninstall');
+  assert.deepEqual(store.list(),[]);
+});
+
+test('v2 rejects forged metadata, invalid categories and catalogs above 256 KiB',async()=>{
+  const {item}=await build('1.0.0');
+  const data=proof(item);
+  data.plugins[0].name='changed';
+  assert.throws(()=>validateCatalog(data,publicKey),/签名/);
+  for (const bad of [{category:'parent'},{primaryEntry:'tools/other'},{publisher:'unknown'},{entryOverrides:{other:{}}}])
+    assert.throws(()=>validateCatalog(proof({...item,...bad}),publicKey));
+  const pad='x'.repeat(catalogLimit-Buffer.byteLength(JSON.stringify(proof({...item,description:''}))));
+  assert.equal(validateCatalog(proof({...item,description:pad}),publicKey).length,1);
+  assert.throws(()=>validateCatalog(proof({...item,description:pad+'x'}),publicKey),/大小/);
+});
