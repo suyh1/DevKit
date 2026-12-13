@@ -57,10 +57,13 @@ app.on('browser-window-created', (_event, window) => {
       await fs.mkdir(output, { recursive: true });
       const { officialPlugins } = await import(require('node:url').pathToFileURL(path.join(staging,'server/official-plugins.mjs')).href);
       const { samples } = require('./theme-fixtures.cjs');
+      // Explicitly opt the synthetic palettes into the portal focus test.
+      const palettes = process.env.DEVKIT_TEST_LOGS_ONLY === '1'
+        ? samples.map(sample => ({...sample, sharedWith:['portal']})) : samples;
       const snapshot = officialPlugins.snapshot;
       officialPlugins.snapshot = () => {
         const state = snapshot();
-        return {...state,extensions:[...(state.extensions || []),...samples]};
+        return {...state,extensions:[...(state.extensions || []),...palettes]};
       };
       const settings = window.webContents.getLastWebPreferences();
       assert.equal(settings.nodeIntegration, false);

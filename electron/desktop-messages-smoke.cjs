@@ -191,6 +191,7 @@ module.exports = async function desktopMessages(window, installation, output) {
 };
 
 module.exports.verifyRestart = async function verifyRestart(window, installation) {
+  const { restoreId } = require('./plugin-test-suite.cjs').desktop('catalog-samples');
   const configs = path.join(installation, 'configs');
   const panel = '.config-storage-dialog[open]', confirmation = '.confirm-dialog[open]';
   const previous = path.join(installation, 'process-before-restore');
@@ -212,14 +213,14 @@ module.exports.verifyRestart = async function verifyRestart(window, installation
     await wait(() => run(window, `document.querySelector('${panel}')?.innerText.includes('已恢复 restart-configs.zip')`));
     assert.ok((await run(window, `document.querySelector('${panel}').innerText`)).includes(restoredConfig.backup));
     assert.equal(await run(window, '!!document.querySelector(".close-choice[open]")'), false);
-    assert.deepEqual(restoredConfig.pluginInventory.map(p=>p.id),['excel','unknown-workspace']);
-    assert.equal((await run(window, 'window.devkitPlugins.request("list")')).find(p => p.id === 'excel').status, 'available');
+    assert.deepEqual(restoredConfig.pluginInventory.map(p=>p.id),[restoreId,'unknown-workspace']);
+    assert.equal((await run(window, 'window.devkitPlugins.request("list")')).find(p => p.id === restoreId).status, 'available');
     await run(window, `document.querySelector('${panel} .config-plugin-toggle').click()`);
-    const row = panel + ' [data-restore-plugin=excel]';
+    const row = panel + ' [data-restore-plugin=' + restoreId + ']';
     await wait(() => run(window, `!!document.querySelector('${row} [data-plugin-source=offline]')`));
     assert.equal(await run(window, `!!document.querySelector('${panel} [data-issue=unknown] button')`),false);
     await run(window, `document.querySelector('${row} [data-plugin-source=catalog]').click()`);
-    await wait(() => run(window, '!!document.querySelector(".official-plugin-page:not([hidden]) [data-plugin-id=excel][data-selected=true]")'));
+    await wait(() => run(window, '!!document.querySelector(".official-plugin-page:not([hidden]) [data-plugin-id=' + restoreId + '][data-selected=true]")'));
     await run(window, 'document.querySelector("button.config-storage-trigger").click()');
     await wait(() => run(window, `!!document.querySelector('${panel} .config-plugin-toggle')`));
     await run(window, `document.querySelector('${panel} .config-plugin-toggle').click()`);
@@ -242,7 +243,7 @@ module.exports.verifyRestart = async function verifyRestart(window, installation
   await fs.writeFile(path.join(source, markerName), 'restored configuration');
   await fs.writeFile(path.join(configs, markerName), 'original configuration');
   await saveConfigArchive(source, zip, {list: () => [
-    {id:'excel',installedVersion:'1.0.0',status:'disabled'},
+    {id:restoreId,installedVersion:'1.0.0',status:'disabled'},
     {id:'unknown-workspace',installedVersion:'1.0.0',status:'enabled'},
   ]});
   dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [zip] });

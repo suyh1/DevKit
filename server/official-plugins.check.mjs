@@ -214,7 +214,7 @@ async function checkToolPlugin(t, id, tool) {
   const bytes = await archive.generateAsync({ type: 'nodebuffer' });
   const item = { ...descriptor, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
   assert.ok(supportedPlugin(item));
-  for (const changes of [{tools:['sqlite-inspect']}, {tools:[tool,'json']}, {tools:['text']}, {tools:[]}, {id:'other'}, {apiVersion:2}, {platforms:['linux-x64']}])
+  for (const changes of [{tools:['undeclared-fixture-tool']}, {tools:[tool,'json']}, {tools:['text']}, {tools:[]}, {id:'other'}, {apiVersion:2}, {platforms:['linux-x64']}])
     assert.equal(supportedPlugin({ ...item, ...changes }), false);
   const catalogFile = path.join(folder, 'official-plugins.json'), offline = path.join(folder, item.filename);
   const proof = signedCatalog(item);

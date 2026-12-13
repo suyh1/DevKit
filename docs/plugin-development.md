@@ -112,3 +112,13 @@ A workspace package can bind a contributed feature to a named component in its U
 ### 配置说明与恢复提示
 
 在签名清单的 `configGuide` 中声明目录名 `folder`、用途 `title`、文件名到说明的映射 `files` 和可选的 `restoreNotice`。这些字段只用于展示，不提供读写权限。目录最多 8 个，每个目录最多 24 条文件说明。插件自行处理旧数据文件的识别与冲突。配置面板读取实际安装的版本，启动时更新配置目录的 README.txt。
+
+### 本地签名包与桌面回归
+
+在主程序根目录运行 `node scripts/dev-regression.mjs <模式>`。每次均在隔离目录中生成测试签名和桌面工作台，真实用户配置保持不变。业务样例和断言在插件仓库的 `scripts/desktop/` 中维护。
+
+- `portal` 使用本机回环网页，验证访客权限、安装前后会话入口、文件收发及断连。这个模式不验证其他设备的网络连接。
+- `dev-docs` 检查资源包和文档栏目分开启停、检索和访问控制。
+- `logs` 覆盖日志及协作、桌面与窄屏焦点、强制颜色和并发草稿。
+- `config-restart` 从无插件的配置恢复，验证自动重启、备份及三种插件来源，目录响应来自本次签名包。
+- `design` 检查导航、搜索和主题。保留系统透明度偏好，并模拟普通与减少透明度两种状态。

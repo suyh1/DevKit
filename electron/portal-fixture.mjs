@@ -37,7 +37,7 @@ export async function portalFixture(root, { bindAddress = "0.0.0.0" } = {}) {
   const directory = await realpath(
     await mkdtemp(path.join(tmpdir(), "devkit-portal-")),
   );
-  let store, nginx, library, host, jar, cronJobs, lan, monitor, sshServer;
+  let store, nginx, library, host, jar, pluginServices, lan, monitor, sshServer;
   const sshClients = new Set();
   const faults = { statuses: false, logGate: null },
     calls = { commands: 0, remoteLogReads: 0 };
@@ -107,8 +107,9 @@ export async function portalFixture(root, { bindAddress = "0.0.0.0" } = {}) {
       name: '审查测试应用', jar: jarPath, logMode: 'file', logName: 'audit.log', stopTimeout: 15, jvmArgs: ['-Dpassword=audit-secret'],
     } });
     const plugins = configureOfficialPlugins(path.join(directory, 'official-plugins'));
-    cronJobs = createPluginServices({ directory, plugins, managers: { lan: () => lan } });
+    pluginServices = createPluginServices({ directory, plugins, managers: { lan: () => lan } });
     lan = await createLanWorkspaces(directory, undefined, plugins);
+    lan.bindProtocolServices(pluginServices);
     const [remote] = await lan.hostRequest('save', { name: '慢速目标', mode: 'share', address: 'http://127.0.0.1:1', tags: ['测试节点'], modules: { jar: true } });
     const remoteHost = remote.id, remoteId = 'b'.repeat(64);
     monitor = await createMonitorManager(directory, { auto: false, lan: () => lan, probe: async () => 'TCP test fixture' });
@@ -164,7 +165,7 @@ export async function portalFixture(root, { bindAddress = "0.0.0.0" } = {}) {
       }),
       library: () => library,
       jar: () => jar,
-      pluginServices: cronJobs,
+      pluginServices,
       logs: () => logs,
       lan: () => faults.shareHosts ? lan : undefined,
       monitor: () => monitor,
@@ -218,7 +219,7 @@ export async function portalFixture(root, { bindAddress = "0.0.0.0" } = {}) {
       lan.close();
       await library.close();
       await nginx.close();
-      await cronJobs.close();
+      await pluginServices.close();
       await jar.close();
       await store.close();
       assert.equal(path.dirname(directory), await realpath(tmpdir()));
@@ -232,7 +233,7 @@ export async function portalFixture(root, { bindAddress = "0.0.0.0" } = {}) {
     lan?.close();
     await library?.close();
     await nginx?.close();
-    await cronJobs?.close();
+    await pluginServices?.close();
     await jar?.close();
     await store?.close();
     throw error;

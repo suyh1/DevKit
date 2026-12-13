@@ -189,8 +189,7 @@ module.exports = async function designSmoke(window, output) {
   await js('document.body.dispatchEvent(new KeyboardEvent("keydown", {key:"/", bubbles:true, cancelable:true}))');
   await wait(atLibrary);
   assert.equal(await js('document.activeElement.matches(".library-search input")'), true);
-  await window.webContents.insertText('Prettier');
-  await wait('document.querySelectorAll(".tool-card").length === 1 && document.querySelector(".tool-card").dataset.motionKey === "code-format"');
+  await require('./plugin-test-suite.cjs').desktop('catalog-samples').search(window, wait);
   await js('document.querySelector(".home-catalog button[aria-label=列表视图]").click()');
   await wait('!!document.querySelector(".home-catalog .tool-list")');
   await js(`{
@@ -370,7 +369,7 @@ module.exports = async function designSmoke(window, output) {
         assert.equal(appearance.saved.themeStyle, style);
         assert.equal(appearance.saved.theme, mode);
         if (style === require('./theme-fixtures.cjs').styles[5]) assert.equal(appearance.panelRadius, '22px');
-        if (style === require('./theme-fixtures.cjs').styles[6]) assert.ok(appearance.panelBlur.includes('blur(24px)'));
+        if (style === require('./theme-fixtures.cjs').styles[6]) await require('./check-transparency.cjs')(window);
         if (style === require('./theme-fixtures.cjs').styles[7]) assert.ok(appearance.heroImage.includes('linear-gradient'), 'gradient hero must render in both modes');
         if (style === require('./theme-fixtures.cjs').styles[8]) assert.equal(appearance.heroBorder, 'double');
         const rgb = hex => hex.match(/[a-f0-9]{2}/gi).map(c => parseInt(c, 16) / 255).map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
