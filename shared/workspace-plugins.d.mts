@@ -1,4 +1,4 @@
-export type SharedDeclaration = {owner?:string;portalDescription?:string;id:string;name:string;description:string;readLabel:string;guide?:unknown;collaborationPreset?:boolean;
+export type SharedDeclaration = {owner?:string;section?:string;component?:string;portalDescription?:string;id:string;name:string;description:string;readLabel:string;guide?:unknown;collaborationPreset?:boolean;
   permissions:{key:string;label:string;detail:string;risk:string}[]};
 export type PluginRegistry = Record<'workspaces' | 'tools' | 'protocols' | 'features', Record<string, string>> &
   { sharing?: Record<string,SharedDeclaration> };

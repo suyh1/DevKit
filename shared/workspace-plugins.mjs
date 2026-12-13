@@ -40,6 +40,8 @@ export function createPluginRegistry(active) {
           const grants=entry?.grants;
           sharing[id] = {
             owner: plugin.publisher + '/' + plugin.logicalId,
+            ...(entry?.component && { component:entry.component }),
+            ...(entry?.section && { section:entry.section }),
             ...(entry?.guide && {guide:entry.guide}),
             collaborationPreset:entry?.collaborationPreset===true, id, name:entry?.name ?? plugin.name, description:entry?.sharingDescription ?? entry?.description ?? plugin.description,
             ...(entry?.portalDescription && {portalDescription:entry.portalDescription}),

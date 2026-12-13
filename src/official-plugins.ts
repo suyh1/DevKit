@@ -2,7 +2,7 @@ import type { Extension } from './AppearanceExtensions';
 import { syncThemes } from './themes';
 import { setToolClients } from './tool-clients';
 import { setSearchProvider } from './task-discovery';
-import type { DesktopEntry } from './desktop-entries';
+import { portalEntries, type DesktopEntry } from './desktop-entries';
 import { remoteAccess, setSharedRequestError } from './workspace-remote';
 import { sessionServices } from '../shared/sharing.mjs';
 import { createPluginRegistry, type PluginRegistry } from '../shared/workspace-plugins.mjs';
@@ -189,7 +189,7 @@ async function readSnapshot(epoch: number) {
       applyStyles(modules.map(([id]) => id).filter(id => styles.includes(id)), revisions);
       clientRevision = clientError ? '' : revision;
     }
-    publish({ registry, revisions, styles, plugins, extensions:(result.extensions ?? []).filter(e=>e.surfaces.includes(desktop?'desktop':'portal')), resources: result.resources ?? [], collaboration: result.collaboration ?? [], desktop: desktop ? result.desktop ?? [] : [], searchId: registry.features['task-search-v1'] || '', ready: true, error: clientError });
+    publish({ registry, revisions, styles, plugins, extensions:(result.extensions ?? []).filter(e=>e.surfaces.includes(desktop?'desktop':'portal')), resources: result.resources ?? [], collaboration: result.collaboration ?? [], desktop: desktop ? result.desktop ?? [] : portalEntries(registry), searchId: searchId || '', ready: true, error: clientError });
   } catch (failure) {
     if (epoch !== generation) return;
     const error = desktop ? (failure as Error).message : controller?.signal.aborted

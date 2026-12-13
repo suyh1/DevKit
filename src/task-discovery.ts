@@ -67,11 +67,11 @@ export function desktopCommand(input: string): Suggestion | undefined {
   const text = input.trim();
   if (!text || text.length > 4224 || /[\r\n]/.test(text)) return;
   for (const entry of declared) {
-    const command = entry.commands?.find(prefix => text.startsWith(prefix + ' ') || text.startsWith(prefix + '\t'));
-    if (!command && !entry.examples?.includes(text)) continue;
+    const command = entry.commands?.find(prefix => text === prefix || text.startsWith(prefix + ' ') || text.startsWith(prefix + '\t'));
+    if (!command && !entry.aliases?.includes(text) && !entry.examples?.includes(text)) continue;
     const reason = command || entry.name;
     return entry.group === 'tools'
-      ? { kind: 'tool', id: entry.id as ToolId, name: entry.name, reason, input: command ? text.slice(command.length).trim() : undefined }
+      ? { kind: 'tool', id: entry.id as ToolId, name: entry.name, reason, input: command && text.length > command.length ? text.slice(command.length).trim() : undefined }
       : { kind: 'workspace', id: entry.id as WorkspaceModuleId, name: entry.name, reason, workspaceInput: command ? text : undefined };
   }
 }

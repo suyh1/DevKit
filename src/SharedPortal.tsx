@@ -43,11 +43,9 @@ import { DisplayModeProvider } from './DisplayMode';
 import type { DisplayMode } from './DisplayMode';
 
 const UserGuideModal = lazy(() => import('./UserGuideModal'));
-const portalOrder = sharedModuleGroups.flatMap<Page>(group => group.ids);
-const modules = portalOrder.map(id => workspaceModules.find(item => item.id === id)!);
 type Page = import('./catalog').WorkspaceModuleId;
 type Theme = "system" | "light" | "dark";
-const hashPage = () => modules.find(module => module.id === parseWorkspaceLink(location.hash)?.page)?.id;
+const hashPage = () => parseWorkspaceLink(location.hash)?.page;
 const pendingLogout = () => {
   try {
     return sessionStorage.getItem("devkit:logout-pending") === "true";
@@ -255,6 +253,8 @@ export default function SharedPortal() {
 
 function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: DisplayMode) => void }) {
   const plugins = useOfficialPlugins();
+  const portalOrder = sharedModuleGroups.flatMap<Page>(group => group.ids);
+  const modules = portalOrder.map(id=>workspaceModules.find(m=>m.id===id)!);
   const [order, setOrder] = useState<Page[]>(() => {
     try {
       const saved: unknown = JSON.parse(preference('devkit:portal-order', '[]'));
@@ -270,7 +270,8 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   });
   const [navView, setNavView] = useState<'grouped' | 'custom'>(() => preference('devkit:portal-nav-view', 'grouped') === 'custom' ? 'custom' : 'grouped');
   const [recentPages, setRecentPages] = useState<Page[]>([]);
-  const orderedModules = order.map(id => modules.find(module => module.id === id)!);
+  const liveOrder = normalizeSharedModuleOrder(order, portalOrder);
+  const orderedModules = liveOrder.map(id => modules.find(module => module.id === id)!);
   const [orderTrigger, setOrderTrigger] = useState<HTMLButtonElement | null>(null);
   const [collaborationActions, setCollaborationActions] = useState<HTMLDivElement | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -657,7 +658,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
           onClose={() => { setOrderTrigger(null); orderTrigger.focus(); }}
           onSave={(sorted, nextPinned) => {
             let index = 0;
-            const next = order.map(id => canOpen(id) ? sorted[index++] : id);
+            const next = liveOrder.map(id => canOpen(id) ? sorted[index++] : id);
             remember('devkit:portal-order', JSON.stringify(next));
             setOrder(next);
             const hiddenPinned = pinned.filter(id => !canOpen(id));

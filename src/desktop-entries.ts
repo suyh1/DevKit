@@ -20,6 +20,19 @@ export type DesktopEntry = {
   defaults?:Record<string,string>; aliases?:string[]; section?:string; english?:string; hint?:string; fields?: OptionField[]; declared?: boolean; commands?: string[]; examples?: string[];
 };
 
+// The portal receives the visitor's projection, never the installation catalog.
+export function portalEntries(registry: PluginRegistry): DesktopEntry[] {
+  const entries: DesktopEntry[] = [];
+  for (const row of Object.values(registry.sharing ?? {})) {
+    const provider = registry.workspaces[row.id];
+    if (!provider || provider === 'core') continue;
+    entries.push({provider, group:'workspaces', id:row.id, declared:true, name:row.name,
+      description:row.portalDescription ?? row.description, section:row.section, component:row.component,
+      guide:row.guide as DesktopEntry['guide']});
+  }
+  return entries;
+}
+
 const remove = <T>(items: T[], item: T) => {
   const index = items.indexOf(item);
   if (index !== -1) items.splice(index, 1);

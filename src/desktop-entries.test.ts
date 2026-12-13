@@ -2,7 +2,8 @@ import { afterEach, expect, it } from 'vitest';
 import { builtInToolIds, createPluginRegistry } from '../shared/workspace-plugins.mjs';
 import fixture from '../test/fixtures/v1-signed.json';
 const pluginToolIds = new Set<string>(fixture.plugins.flatMap(p=>p.contributes.tools ?? []));
-import { syncDesktopEntries, type DesktopEntry } from './desktop-entries';
+import { portalEntries, syncDesktopEntries, type DesktopEntry } from './desktop-entries';
+import { parseWorkspaceLink } from './workspace-link-format';
 import { activeCatalog } from './active-catalog';
 import { byAnalysis } from './analysis/catalog';
 import { tools } from './tools';
@@ -48,6 +49,8 @@ it('publishes only live entries to navigation, search, overview input and local 
   expect(searchWorkspaceModules('资料分组')[0]?.id).toBe('extra-panel');
   expect(detectTools('重组 AbC def')[0]).toMatchObject({ kind: 'tool', id: 'extra-text', input: 'AbC def' });
   expect(findTaskAction('给我重排这些字母')?.id).toBe('extra-text');
+  expect(findTaskAction('分组')).toMatchObject({id:'extra-panel', workspaceInput:'分组'});
+  expect(findTaskAction('重组')).toMatchObject({id:'extra-text', input:undefined});
   expect(findTaskAction('分组 /Home/Case Dir')).toMatchObject({ id: 'extra-panel', workspaceInput: '分组 /Home/Case Dir' });
   syncDesktopEntries([{ ...entries[0], name: '新版重组', commands: ['倒转'] }], registry);
   expect(detectTools('重组 abc').some(s => String(s.id) === 'extra-text')).toBe(false);
@@ -68,4 +71,18 @@ it('updates and disposes file view metadata for an unknown signed tool', () => {
   expect(byAnalysis.get(entry.id)).toMatchObject({description:'新版绘图', options:{}});
   syncDesktopEntries([],empty);
   expect(byAnalysis.has(entry.id)).toBe(false);
+});
+
+it('registers a new guest route from the authorized projection and removes the deep link on revocation', () => {
+  const row = {id:'extra-panel', name:'资料分组', description:'主机说明', portalDescription:'访客说明',
+    readLabel:'查看分组', component:'editor', section:'collab', permissions:[]};
+  const guest = {...registry, sharing:{'extra-panel':row, private:{...row,id:'private'}}};
+  const exposed = portalEntries(guest);
+  expect(exposed).toEqual([expect.objectContaining({id:'extra-panel', description:'访客说明',component:'editor'})]);
+  syncDesktopEntries(exposed,guest);
+  expect(parseWorkspaceLink('#extra-panel/doc')).toEqual({page:'extra-panel',id:'doc'});
+  expect(searchWorkspaceModules('资料分组')[0]?.id).toBe('extra-panel');
+  syncDesktopEntries(portalEntries(empty),empty);
+  expect(parseWorkspaceLink('#extra-panel/doc')).toBeUndefined();
+  expect(searchWorkspaceModules('资料分组')).toHaveLength(0);
 });
