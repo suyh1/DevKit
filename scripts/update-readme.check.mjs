@@ -166,7 +166,7 @@ test('desktop and collected documentation preserve guides and licenses without s
 
 async function copyPackagingScripts(directory) {
   await mkdir(path.join(directory, 'server'), { recursive: true });
-  for (const name of ['clean-artifacts.mjs', 'desktop-files.mjs', 'desktop-locales.mjs', 'release-integrity.mjs', '../server/plugin-catalog.mjs', '../shared/plugin-contract-v2.mjs', '../shared/workspace-plugins.mjs', '../shared/sharing.mjs', 'update-readme.mjs', 'package-desktop.mjs', 'package-all.mjs', 'package-project-server.mjs', 'package-project-server.py', 'server-runtime.json', 'server-runtime-files.json']) {
+  for (const name of ['clean-artifacts.mjs', 'desktop-files.mjs', 'desktop-locales.mjs', 'release-integrity.mjs', '../server/plugin-catalog.mjs', '../shared/plugin-contract-v2.mjs', '../shared/workspace-plugins.mjs', '../shared/sharing.mjs', 'update-readme.mjs', 'package-desktop.mjs', 'package-all.mjs', 'package-project-server.mjs', 'package-project-server.py', 'runtime-assets.json', 'server-runtime.json', 'server-runtime-files.json']) {
     await cp(path.join(root, 'scripts', name), path.join(directory, 'scripts', name));
   }
 }
@@ -203,7 +203,10 @@ test('Node wrapper and direct Python server packager ship the freshly generated 
   await fixture(async directory => {
     await copyPackagingScripts(directory);
     await cp(path.join(root, 'LICENSE'), path.join(directory, 'LICENSE'));
-    for (const folder of ['dist/.vite', 'server', 'shared']) await mkdir(path.join(directory, folder), { recursive: true });
+    const policy = JSON.parse(await readFile(path.join(directory, 'scripts/runtime-assets.json'), 'utf8'));
+    policy.sources = ['shared/scrollbars.css', 'shared/focus.css', 'shared/text-controls.css', 'server/plugin-catalog.mjs'];
+    await writeFile(path.join(directory, 'scripts/runtime-assets.json'), JSON.stringify(policy));
+    for (const folder of ['dist/.vite', 'dist/assets', 'server', 'shared']) await mkdir(path.join(directory, folder), { recursive: true });
     for (const sheet of ['scrollbars.css', 'focus.css', 'text-controls.css']) {
       await cp(path.join(root, 'shared', sheet), path.join(directory, 'shared', sheet));
     }
@@ -212,10 +215,11 @@ test('Node wrapper and direct Python server packager ship the freshly generated 
     }
     await writeFile(path.join(directory, 'dist/portal.html'), '<!doctype html><title>Fixture</title>');
     await writeFile(path.join(directory, 'dist/transfer.html'), '<!doctype html><title>Transfer</title>');
-    await writeFile(path.join(directory, 'dist/transfer.js'), '');
+    await writeFile(path.join(directory, 'dist/assets/transfer-abcdefgh.js'), '');
+    await writeFile(path.join(directory, 'dist/.vite/runtime-chunks.json'), JSON.stringify(['assets/transfer-abcdefgh.js']));
     await writeFile(path.join(directory, 'dist/.vite/manifest.json'), JSON.stringify({
       'portal.html': { file: 'portal.html' },
-      'transfer.html': { file: 'transfer.js' },
+      'transfer.html': { file: 'assets/transfer-abcdefgh.js' },
     }));
     const guide = '# Fixture guide\n[Sharing](workspace-sharing.md#setup)';
     await writeFile(path.join(directory, 'docs/project-center.md'), guide);

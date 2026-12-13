@@ -3,6 +3,14 @@ import react from '@vitejs/plugin-react';
 import security from './electron/security.json' with { type: 'json' };
 export default defineConfig({
   plugins: [react(), {
+    name: 'runtime-chunks',
+    enforce: 'post',
+    generateBundle(_, bundle) {
+      // Include worker chunks that are absent from the HTML entry manifest.
+      const files = Object.keys(bundle).filter(name => name.startsWith('assets/')).sort();
+      this.emitFile({ type: 'asset', fileName: '.vite/runtime-chunks.json', source: JSON.stringify(files) });
+    },
+  }, {
     name: 'preview-security',
     configurePreviewServer(server) {
       server.middlewares.use((_request, response, next) => {

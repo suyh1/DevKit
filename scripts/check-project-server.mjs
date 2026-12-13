@@ -34,17 +34,25 @@ async function extractFixture() {
     python,
     [
       "-c",
-      `import sys,zipfile
+      `import sys,zipfile,json
 from pathlib import Path
 target=Path(sys.argv[2]).resolve()
 with zipfile.ZipFile(sys.argv[1]) as z:
  assert z.testzip() is None
- assert not any(name.startswith(('node_modules/@serialport/', 'node_modules/@faker-js/', 'node_modules/modern-tar/', 'node_modules/basic-ftp/', 'server/linux-manual/')) or name.endswith(('.node', '.devkit-plugin')) for name in z.namelist())
+ scripts=Path(sys.argv[3])/'scripts'
+ modules=json.loads((scripts/'server-runtime.json').read_text(encoding='utf-8'))
+ sources=json.loads((scripts/'runtime-assets.json').read_text(encoding='utf-8'))['sources']
+ assert sorted(name for name in z.namelist() if name.startswith(('server/','shared/'))) == sorted(sources)
+ assert not any(name.endswith(('.node', '.devkit-plugin')) for name in z.namelist())
+ for name in z.namelist():
+  if name.startswith('node_modules/'):
+   assert '/node_modules/' not in name and any(name.startswith('node_modules/'+pkg+'/') for pkg in modules), name
  for name in z.namelist():
   assert chr(92) not in name and (target/name).resolve().is_relative_to(target)
  z.extractall(target)`,
       path.join(release, identity.name),
       installation,
+      root,
     ],
     { windowsHide: true },
   );

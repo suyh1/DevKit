@@ -316,6 +316,8 @@ Windows 安装程序会注册命令，Linux 在安装 deb 时注册。macOS 请�
 
 ## 开发与打包
 
+桌面端和独立服务共用 `scripts/runtime-assets.json` 和 `scripts/server-runtime.json`。新增主程序运行文件或依赖时更新对应清单。前端构建会记录动态导入和 Worker 产物，打包时会拒绝未登记的资源。插件包独立安装。
+
 从源码启动桌面预览，验证文件共享和局域网功能。
 
 - Windows：双击仓库根目录的 [`start-preview.cmd`](start-preview.cmd)

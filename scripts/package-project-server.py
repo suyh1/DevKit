@@ -31,7 +31,9 @@ def include(key):
 
 include('portal.html')
 include('transfer.html')
-if any(name.startswith('task-search/') or 'ort-wasm-' in name or name.endswith(('.onnx', '.devkit-plugin', 'action-vectors.json')) for name in assets):
+policy = json.loads((root / 'scripts/runtime-assets.json').read_text(encoding='utf-8'))
+chunks = json.loads((root / 'dist/.vite/runtime-chunks.json').read_text(encoding='utf-8'))
+if any(name not in policy['dist'] and (name not in chunks or not re.fullmatch(policy['chunk'], name)) for name in assets):
     raise ValueError('Rebuild the shared application without optional plugin payloads.')
 output = root / f'artifacts/release-{version}'
 output.mkdir(parents=True, exist_ok=True)
@@ -62,15 +64,15 @@ def write_bundle(bundle):
             raise ValueError('Unsafe asset path')
         bundle.write(source, f'dist/{asset}')
     bundle.writestr('dist/.vite/manifest.json', json.dumps(entries, ensure_ascii=False))
+    bundle.writestr('dist/.vite/runtime-chunks.json', json.dumps(sorted(assets.intersection(chunks))))
     for notice in sorted((root / 'dist/licenses').glob('*.txt')):
-        if f'licenses/{notice.name}' not in assets:
-            bundle.write(notice, f'dist/licenses/{notice.name}')
-    for folder in ['server', 'shared']:
-        for source in sorted((root / folder).iterdir()):
-            if source.name != 'todo-lists.mjs' and source.suffix in {'.mjs', '.sh', '.ps1'} and not source.name.endswith(('.check.mjs', '.test.mjs')):
-                bundle.write(source, f'{folder}/{source.name}')
-    for stylesheet in ('scrollbars.css', 'focus.css', 'text-controls.css'):
-        bundle.write(root / 'shared' / stylesheet, 'shared/' + stylesheet)
+        name = f'licenses/{notice.name}'
+        if name not in policy['dist']:
+            raise ValueError(f'Unexpected release notice: {name}')
+        if name not in assets:
+            bundle.write(notice, f'dist/{name}')
+    for name in policy['sources']:
+        bundle.write(root / name, name)
     runtime_files = json.loads((root / 'scripts/server-runtime-files.json').read_text(encoding='utf-8'))
     for name in json.loads((root / 'scripts/server-runtime.json').read_text(encoding='utf-8')):
         source_folder = root / 'node_modules' / name
@@ -134,8 +136,9 @@ with tempfile.TemporaryDirectory(prefix='project-server-', dir=output) as direct
         assert 'dist/index.html' not in bundle.namelist()
         assert not any('tool.worker-' in name for name in bundle.namelist())
         assert 'official-plugins.json' not in bundle.namelist()
-        assert 'server/todo-lists.mjs' not in bundle.namelist()
-        assert not any(name.startswith('ssh-node/') or name.endswith('.devkit-plugin') or '/mermaid.min-' in name for name in bundle.namelist())
+        sources = {name for name in bundle.namelist() if name.startswith(('server/', 'shared/'))}
+        assert sources == set(policy['sources'])
+        assert not any(name.endswith(('.devkit-plugin', '.node')) for name in bundle.namelist())
     temporary_archive.replace(archive)
 with archive.open('rb') as packaged:
     checksum = hashlib.sha256()

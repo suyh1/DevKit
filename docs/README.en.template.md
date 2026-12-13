@@ -116,6 +116,8 @@ The desktop app includes the command runtime. Plugin builds and releases run in 
 
 ## Develop from source
 
+The desktop and standalone server share `scripts/runtime-assets.json` and `scripts/server-runtime.json`. Update these lists when adding core runtime files or dependencies. The frontend build records lazy chunks and workers so packaging can reject unexpected assets. Install plugins separately.
+
 Clone the repository and run the preview script for your platform. You need Node.js 24+ and `tar`, plus `unzip` on macOS and Linux. The scripts install missing project dependencies. The preview keeps desktop preferences separate from the installed app.
 
 | Platform | Run from the repository root |

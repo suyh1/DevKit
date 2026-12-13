@@ -76,9 +76,11 @@ test('release excludes optional search payloads even when unreferenced', async (
   }
   try {
     const dist = path.join(root, 'dist');
+    await put('scripts/runtime-assets.json', await readFile(new URL('./runtime-assets.json', import.meta.url)));
+    await put('dist/.vite/runtime-chunks.json', '[]');
     await put('dist/.vite/manifest.json', JSON.stringify({ 'portal.html': { file: 'portal.html' } }));
     await verifyReleaseSearch(root, dist);
-    for (const name of ['assets/ort-wasm-test.wasm', 'assets/model.onnx', 'task-search/worker.js', 'private/.offline-source.json','official-plugins.json']) {
+    for (const name of ['assets/ort-wasm-test.wasm', 'assets/model.onnx', 'task-search/worker.js', 'assets/future-unlisted.js', 'assets/mermaid.min-abcdefgh.js', 'private/.offline-source.json','official-plugins.json']) {
       await put('dist/' + name, 'stale');
       await assert.rejects(verifyReleaseSearch(root, dist), /payload/);
       await rm(path.join(dist, name));
@@ -105,6 +107,8 @@ test('runtime inspection detects stale lazy chunks, desktop source and app versi
     const stage = path.join(root, 'stage'), archive = path.join(root, 'app.asar');
     await mkdir(path.join(stage, 'dist', 'assets'), { recursive: true });
     await mkdir(path.join(root, 'dist', 'assets'), { recursive: true });
+    await mkdir(path.join(root, 'scripts'));
+    await writeFile(path.join(root, 'scripts/runtime-assets.json'), JSON.stringify({ sources: ['server/model.mjs', 'shared/model.mjs'] }));
     await mkdir(path.join(root, 'electron'), { recursive: true });
     for (const name of ['server', 'shared']) {
       await mkdir(path.join(root, name)); await mkdir(path.join(stage, name));
@@ -147,12 +151,14 @@ test('runtime inspection detects stale lazy chunks, desktop source and app versi
       ['node_modules/@serialport/binding.node', /Optional plugin payload.*serialport/],
       ['node_modules/@faker-js/index.js', /Optional plugin payload.*faker-js/],
       ['server/linux-manual/guide.md', /Optional plugin payload.*linux-manual/],
+      ['server/future/service.mjs', /Optional plugin payload.*future/],
+      ['node_modules/new-package/index.js', /Optional plugin payload.*new-package/],
       ['ssh-node/linux-arm64.gz', /Optional plugin payload.*ssh-node/],
     ]) {
       const payload = path.join(stage, file);
       await mkdir(path.dirname(payload), { recursive: true });
       await writeFile(payload, 'optional plugin');
-      const corrupted = path.join(root, path.basename(file) + '.asar');
+      const corrupted = path.join(root, file.replaceAll('/', '_') + '.asar');
       await createPackage(stage, corrupted);
       await assert.rejects(verifyRuntime(root, corrupted, '1.4.0'), expected);
       await rm(payload);

@@ -6,12 +6,26 @@ import { desktopLocales } from './desktop-locales.mjs';
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 export const desktopSources = ['main.cjs', 'preload.cjs', 'desktop-message-preload.cjs', 'remote-navigation-preload.cjs', 'policy.cjs', 'desktop-preferences.cjs', 'direct-save.cjs', 'macos-cli-registration.cjs', 'security.json'];
+export async function runtimeAssets(root) {
+  return JSON.parse(await readFile(path.join(root, 'scripts/runtime-assets.json'), 'utf8'));
+}
 export async function verifyReleaseSearch(root, dist) {
   const { browserAssets } = await import('../server/browser-http.mjs');
-  const allowed = await browserAssets(dist, 'portal.html');
-  const files = await readdir(dist, { recursive: true });
-  for (const name of [...allowed, ...files]) {
-    if (/(?:^|\/)(task-search(?:\/|$)|ort-wasm-|action-vectors\.json$)|\.onnx$|(?:^|\/)(?:official-plugins|\.offline-source)\.json$|\.devkit-plugin$/.test(name.replaceAll('\\', '/')))
+  const assets = await runtimeAssets(root);
+  const chunk = new RegExp(assets.chunk);
+  const allowed = new Set(Array.from(await browserAssets(dist, 'portal.html'), name => name.slice(1)));
+  const chunks = new Set(JSON.parse(await readFile(path.join(dist, '.vite/runtime-chunks.json'), 'utf8')));
+  for (const name of chunks) {
+    if (!chunk.test(name)) throw new Error('Unexpected asset payload: ' + name);
+  }
+  const files = await readdir(dist, { recursive: true, withFileTypes: true });
+  for (const entry of files) {
+    if (entry.isDirectory()) continue;
+    if (!entry.isFile()) throw new Error('Unexpected payload: ' + entry.name);
+    allowed.add(path.relative(dist, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'));
+  }
+  for (const name of allowed) {
+    if (!assets.dist.includes(name) && !chunks.has(name))
       throw new Error('Optional search or plugin payload found in core: ' + name);
   }
 }
@@ -47,19 +61,17 @@ export async function buildFingerprint(root, archive) {
     }
   }
   await walk(path.join(root, 'dist'));
-  for (const folder of ['server', 'shared']) {
-    try { await walk(path.join(root, folder), '', folder); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-  }
+  for (const name of (await runtimeAssets(root)).sources) files.push({ source: path.join(root, name), archive: name });
   for (const name of desktopSources) files.push({ source: path.join(root, 'electron', name), archive: name });
   files.push({ source: path.join(root, 'build', 'icons', '128x128.png'), archive: 'tray-icon.png' });
   // A previous installer can have the same app sources but different packaging inputs.
   const hashes = [];
   for (const script of ['desktop-locales.mjs', 'desktop-files.mjs', 'package-desktop.mjs', 'make-deb.py',
-    'server-runtime.json', 'server-runtime-files.json', 'update-readme.mjs']) {
+    'runtime-assets.json', 'server-runtime.json', 'server-runtime-files.json', 'update-readme.mjs']) {
     const source = await readFile(new URL(script, import.meta.url), 'utf8');
     hashes.push(`${script}\0${sha256(source.replaceAll('\r\n', '\n'))}`);
   }
-  for (const file of files.filter(file => file.archive !== 'server/todo-lists.mjs').sort((a, b) => a.archive.localeCompare(b.archive, 'en'))) {
+  for (const file of files.sort((a, b) => a.archive.localeCompare(b.archive, 'en'))) {
     const expected = sha256(await readFile(file.source));
     if (archive && sha256(extractFile(archive, file.archive.split('/').join(path.sep))) !== expected) throw new Error(`Stale runtime content: ${archive}: ${file.archive}`);
     hashes.push(`${file.archive}\0${expected}`);
@@ -69,8 +81,18 @@ export async function buildFingerprint(root, archive) {
 export async function verifyRuntime(root, archive, version) {
   const packaged = JSON.parse(extractFile(archive, 'package.json').toString('utf8'));
   if (packaged.version !== version) throw new Error(`Stale runtime version: ${archive}`);
-  const optionalPayload = listPackage(archive).map(name => name.replaceAll('\\', '/')).find(name =>
-    /^\/ssh-node(?:\/|$)|^\/server\/(?:todo-lists\.mjs$|linux-manual\/)|\/node_modules\/(?:prettier|@faker-js|@serialport|basic-ftp|modern-tar|@novnc|protobufjs)(?:\/|$)|\/mermaid\.min[-.]|(?:^|\/)(?:official-plugins|\.offline-source)\.json$|\.devkit-plugin$/.test(name));
+  const allowed = new Set([...desktopSources, 'tray-icon.png', 'package.json', 'LICENSE', 'apache-guacamole-license.md',
+    ...(await runtimeAssets(root)).sources]);
+  for (const name of await readdir(path.join(root, 'dist'), { recursive: true })) allowed.add('dist/' + name.split(path.sep).join('/'));
+  const modules = JSON.parse(await readFile(new URL('./server-runtime.json', import.meta.url), 'utf8'));
+  const optionalPayload = listPackage(archive).map(name => name.replaceAll('\\', '/').replace(/^\//, '')).find(name => {
+    if (allowed.has(name) || ['server', 'shared', 'dist', 'node_modules'].includes(name)) return false;
+    if (name.endsWith('.devkit-plugin') || name.endsWith('.node') || name.includes('/node_modules/')) return true;
+    return !modules.some(pkg => {
+      const base = 'node_modules/' + pkg;
+      return name === base || name.startsWith(base + '/') || base.startsWith(name + '/');
+    });
+  });
   if (optionalPayload) throw new Error('Optional plugin payload found in desktop package: ' + optionalPayload);
   return buildFingerprint(root, archive);
 }
