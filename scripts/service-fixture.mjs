@@ -87,16 +87,3 @@ export async function mockFixture(directory, plugins) {
     mock,
   };
 }
-
-export async function displayFixture(t, lan) {
-  const driver = await (await fixture('remote-desktop')).open({ managers: { lan: () => lan } });
-  const runtime = {
-    protocol: (_name, method, ...args) => driver[method](...args),
-    signalProtocol: event => driver[event](),
-    release: token => driver.release(token),
-    supports: () => false,
-  };
-  lan.bindProtocolServices(runtime);
-  t.after(() => driver.close());
-  return runtime;
-}

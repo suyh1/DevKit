@@ -65,3 +65,29 @@ test('malformed and outdated driver interfaces fail closed and never leak leases
   await assert.rejects(protocolDevices('sample',plugins),/更新/);
   assert.equal(plugins.leases(),0);
 });
+
+test('a saved session cannot pass credentials to a replacement publisher',async t=>{
+  const plugins=await provider(t,"throw Error('driver should not load')");
+  await assert.rejects(openProtocol({mode:'sample',provider:'publisher/original'},{password:'fixture'},plugins),/提供方已变更/);
+  assert.equal(plugins.leases(),0);
+});
+
+test('profile values are isolated from host credentials, validated and invalidated on identity changes',async t=>{
+  const {createLanHostStore}=await import('./lan-host-store.mjs');
+  const folder=await mkdtemp(path.join(tmpdir(),'session-profile-'));
+  t.after(()=>rm(folder,{recursive:true,force:true,maxRetries:3}));
+  const profile={slot:'sample',kind:'files',owner:'sample/provider',login:{user:'visitor'},fields:[
+    {key:'length',label:'Length',default:3,min:1,max:5,identity:true}]};
+  const store=await createLanHostStore(folder,()=>({sample:profile}));
+  const input={mode:'sample',name:'fixture',address:'localhost',port:5000};
+  await assert.rejects(store.save({...input,options:{length:6}}),/Length/);
+  await assert.rejects(store.save({...input,options:{secret:'fixture'}}),/参数/);
+  const [row]=await store.save({...input,password:'fixture'});
+  assert.equal(row.options.length,3);
+  assert.equal(row.secret,undefined);
+  assert.equal(row.hasPassword,true);
+  assert.equal(await store.password(store.list()[0]),'fixture');
+  const [edited]=await store.save({...input,id:row.id,options:{length:4}});
+  assert.equal(edited.hasPassword,false);
+  assert.equal(store.list()[0].secret,undefined);
+});

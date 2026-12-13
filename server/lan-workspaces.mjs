@@ -1,3 +1,4 @@
+import { officialPlugins } from './official-plugins.mjs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { createLanHostStore, jumpRoute, publicHost } from './lan-host-store.mjs';
@@ -25,7 +26,21 @@ function stateFor(module, state, hostId, access) {
 }
 
 export async function createLanWorkspaces(directory, transports = { share: shareTransport, ssh: sshTransport }, plugins) {
-  const store = await createLanHostStore(directory);
+  const profiles = () => {
+    const source=plugins ?? officialPlugins, result=Object.create(null);
+    for (const item of source?.list?.() ?? []) {
+      if (!item.contributes?.protocols?.length) continue;
+      const active=source.current?.(item.id);
+      const pkg=active ?? item;
+      if (pkg.format!==2 || !(pkg.platforms.includes('all') || pkg.platforms.includes(process.platform+'-'+process.arch))) continue;
+      for(const s of pkg.sessionProfiles ?? []) {
+        const grants=pkg.portalAccess?.find(a=>a.group==='protocols' && a.section==='lan-hosts' && a.slot===s.slot)?.grants;
+        if (!result[s.slot] || active) result[s.slot]={...s,owner:pkg.publisher+'/'+pkg.logicalId,active:!!active,grants};
+      }
+    }
+    return result;
+  };
+  const store = await createLanHostStore(directory,profiles);
   const connections = new Map(), cache = new Map(), terminals = new Map();
   const relayClients = new Map();
   const desktopSession = randomUUID();
@@ -39,7 +54,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
   const routeCurrent = route => route.every(sameSshHost);
   function rdpTarget(id) {
     const host = find(id);
-    if (host?.mode === 'vnc' || host?.mode === 'rdp') return { address: host.address, port: host.port, protocol: host.mode };
+    if (host?.display) return { address: host.address, port: host.port, protocol: host.mode };
     const port = host?.rdpPort || (host?.mode === 'ssh' && host.platform === 'win32' ? 3389 : null);
     if (!port) throw Object.assign(new Error('请选择已配置远程桌面的主机。'), { status: 404 });
     const { address } = hostTarget(host);
@@ -200,17 +215,22 @@ export async function createLanWorkspaces(directory, transports = { share: share
   function terminalCurrent(host, route) {
     if (!['ssh','sftp'].includes(host.mode)) {
       const current = find(host.id);
-      return current && ['mode','address','port','secret','user','ftpSecurity','startDirectory','terminalType','lineEnding','baudRate','dataBits','stopBits','parity','flowControl'].every(key => host[key] === current[key]);
+      return current && ['mode','address','port','secret','user','provider'].every(key=>host[key]===current[key]) && JSON.stringify(host.options)===JSON.stringify(current.options);
     }
     return sameSshHost(host) && routeCurrent(route);
   }
   const dimensions = value => ({ cols: Math.max(2, Math.min(500, Math.trunc(Number(value?.cols)) || 80)), rows: Math.max(2, Math.min(300, Math.trunc(Number(value?.rows)) || 24)) });
+  function protocolVisible(mode,access) {
+    const registry=protocolServices?.registry?.();
+    return registry?.portalAccess?.some(rule=>rule.group==='protocols' && rule.slot===mode && rule.section==='lan-hosts' &&
+      rule.grants.every(key=>access?.[key]===true));
+  }
   async function hostRequest(action, value, localFile, web) {
     const owner = web?.token || desktopSession;
     web?.ensureCurrent();
-    if (!web && (action.startsWith('vnc-') || action === 'open-rdp')) {
-      if (!protocolServices) throw Error('请先启用远程桌面插件。');
-      return protocolServices.protocol(action === 'open-rdp' ? 'rdp' : 'vnc', 'local', action, value);
+    if (!web) {
+      const route=Object.values(protocolServices?.registry?.()?.sessions ?? {}).find(s=>s.localRoutes?.includes(action));
+      if (route) return protocolServices.protocol(route.slot,'local',action,value);
     }
     if (action === 'protocol-devices' && !web) return protocolDevices(value?.mode, plugins);
     if (action === 'list') return store.list().map(publicHost);
@@ -308,10 +328,10 @@ export async function createLanWorkspaces(directory, transports = { share: share
     }
     const host = find(value?.id);
     if (!host) throw new Error('找不到已保存的主机连接。');
-    if (host.mode === 'serial' && (web || action !== 'terminal-open')) throw new Error('请选择桌面端串口会话。');
+    if (host.localDevice && (web || action !== 'terminal-open')) throw new Error('请选择桌面端设备会话。');
     if (action === 'wake') return wakeHost(host);
     if (action === 'rdp-target') {
-      if (host.mode === 'vnc') throw new Error('请选择 RDP 连接。');
+      if (host.display && !profiles()[host.mode]?.launch) throw new Error('请选择支持本机客户端的连接。');
       const { address, port } = rdpTarget(host.id);
       return `${address.includes(':') ? `[${address}]` : address}:${port}`;
     }
@@ -437,17 +457,23 @@ export async function createLanWorkspaces(directory, transports = { share: share
       client.once('close', () => relayClients.delete(client));
       return client;
     },
-    sharedHosts: (logAccess, access) => store.list().filter(host => host.mode !== 'serial').map(host => {
+    sharedHosts: (logAccess, access) => {
+      const {edit}=access;
+      const sessions=protocolServices?.registry?.()?.sessions ?? {};
+      return store.list().filter(host => !host.localDevice && (!host.provider || sessions[host.mode] &&
+        protocolVisible(host.mode,access))).map(host => {
       const { id, name, address, mode, port, group, tags, pinned, modules, platform, auth, user, jumpHostId, visitor, mac, rdpPort, fingerprint, explicitKeyOnly } = host;
       return {
         id, name, address, mode, port, group, tags, pinned,
         hasLogs: logAccess.enabled && (logAccess.jar && modules.jar || logAccess.nginx && modules.nginx),
-        ...(access.edit ? { ftpSecurity: host.ftpSecurity, startDirectory: host.startDirectory, terminalType: host.terminalType, lineEnding: host.lineEnding, modules, platform, auth, user, jumpHostId, visitor, mac, rdpPort, explicitKeyOnly, revision: host.revision || '', hasStoredKey: !!(host.keyPath || host.encryptedKey), hasPassword: !!host.secret } : {}),
+        ...(edit ? {
+          options:host.options, modules, platform, auth, user, jumpHostId, visitor, mac, rdpPort, explicitKeyOnly, revision: host.revision || '', hasStoredKey: !!(host.keyPath || host.encryptedKey), hasPassword: !!host.secret } : {}),
         ...(access.diagnose || access.terminal || access.edit ? { fingerprint } : {}),
         ...(access.wake ? { canWake: !!mac } : {}),
-        ...(access.rdp ? { canRdp: mode === 'rdp' || mode === 'vnc' || !!rdpPort || mode === 'ssh' && platform === 'win32' } : {}),
+        ...(access.rdp ? { canRdp: host.display === true || !!rdpPort || mode === 'ssh' && platform === 'win32' } : {}),
       };
-    }),
+      });
+    },
     async monitorJarSources(session = desktopSession, backend = true) {
       const hosts = store.list().filter(host => host.modules.jar);
       const results = await Promise.allSettled(hosts.map(async host => {
@@ -473,7 +499,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
       const permissions = { jar: host.modules.jar && access.jar !== false, nginx: host.modules.nginx && access.nginx !== false, export: access.export !== false, raw: access.raw === true };
       return remote(host, 'logs', action, { ...payload, logAccess: permissions }, permissions, session);
     },
-    monitorTargets: () => store.list().filter(host => host.mode !== 'serial').map(host => ({ id: host.id, name: host.name, ...hostTarget(host) })),
+    monitorTargets: () => store.list().filter(host => !host.localDevice).map(host => ({ id: host.id, name: host.name, ...hostTarget(host) })),
     closeTerminals() { protocolServices?.signalProtocol('disconnect'); terminalGeneration++; for (const [id, entry] of terminals) if (entry.owner === desktopSession) closeTerminal(id); },
     close() { protocolServices?.signalProtocol('disconnect'); closed = true; for (const client of relayClients.keys()) client.destroy(); scan?.controller.abort(); for (const id of terminals.keys()) closeTerminal(id); for (const entry of connections.values()) entry.transport?.close(); connections.clear(); cache.clear(); },
   };

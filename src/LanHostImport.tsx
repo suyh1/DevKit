@@ -1,3 +1,4 @@
+import { useOfficialPlugins } from './official-plugins';
 import { TextArea } from './TextControl';
 import { useRef, useState } from 'react';
 import { Upload } from 'lucide-react';
@@ -10,13 +11,9 @@ export default function LanHostImport({ protocols, close, onImport }: { protocol
   const [format, setFormat] = useState('csv'), [source, setSource] = useState('');
   const [preview, setPreview] = useState<{ rows: HostImportRow[]; drafts: HostDraft[]; signature: string }>();
   const [selected, setSelected] = useState<number[]>([]), [error, setError] = useState(''), [busy, setBusy] = useState(false);
-  const signature = protocols.join('、');
-  const columns = [
-    ...(protocols.includes('ftp') ? ['ftpSecurity', 'startDirectory'] : []),
-    ...(protocols.includes('telnet') ? ['terminalType'] : []),
-    ...(protocols.includes('telnet') || protocols.includes('serial') ? ['lineEnding'] : []),
-    ...(protocols.includes('serial') ? ['baudRate', 'dataBits', 'stopBits', 'parity', 'flowControl'] : []),
-  ];
+  const {registry:{sessions}}=useOfficialPlugins();
+  const signature = JSON.stringify([protocols,sessions]);
+  const columns = [...new Set(protocols.flatMap(id=>sessions?.[id]?.fields.map(f=>f.key) ?? []))];
   const rows = preview?.signature === signature ? preview.rows : undefined;
   const file = useRef<HTMLInputElement>(null);
   function change(text: string) { setSource(text); setPreview(undefined); setError(''); }
@@ -28,7 +25,7 @@ export default function LanHostImport({ protocols, close, onImport }: { protocol
   const actions = <footer><ModalCancel />{preview && rows ? <button className="run-button" disabled={busy || !selected.length} onClick={() => void run(async () => {
       onImport(await lanRequest<LanHost[]>('import-connections', preview.drafts.filter((_, index) => selected.includes(index))));
     })}>导入选中的 {selected.length} 条</button> : <button className="run-button" disabled={busy || !source.trim()} onClick={() => void run(async () => {
-      const parsed = format === 'csv' ? parseHostCsv(source) : parseSshHosts(source);
+      const parsed = format === 'csv' ? parseHostCsv(source,sessions) : parseSshHosts(source);
       if (!parsed.length) throw new Error('没有可导入的连接。');
       const rows = await previewHostImport(parsed, protocols, items => lanRequest('import-preview', items));
       setPreview({ drafts: parsed, rows, signature });

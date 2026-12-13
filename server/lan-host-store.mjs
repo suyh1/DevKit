@@ -12,9 +12,21 @@ function label(value, max) {
   if (typeof value !== 'string' || value.length > max || /[\x00-\x1f\x7f]/.test(value)) throw new Error('主机分组或标签无效。');
   return value.trim();
 }
-function normalize(value, existing) {
+function sessionOptions(profile, input={}) {
+  if (!input || Array.isArray(input) || typeof input!=='object' ||
+      Object.keys(input).some(key=>!profile.fields.some(field=>field.key===key))) throw Error('连接参数已变化，请重新填写。');
+  return Object.fromEntries(profile.fields.map(f=>{
+    let value=input[f.key] ?? f.default;
+    if (f.choices ? !f.choices.some(c=>c.value===value)
+        : typeof f.default==='number' ? !Number.isSafeInteger(value) || value<f.min || value>f.max
+        : typeof value!=='string') throw Error(f.label+'无效。');
+    if (f.maxLength) value=label(value,f.maxLength);
+    return [f.key,value];
+  }));
+}
+function normalize(value, existing, profile) {
   const { mode, address, name, user, port, platform, auth } = value ?? {};
-  if (!['share', 'ssh', 'sftp', 'vnc', 'rdp', 'telnet', 'ftp', 'serial'].includes(mode) || typeof name !== 'string' || name.length > 120 || typeof address !== 'string' || !address.trim() || address.length > 2048) throw new Error('请填写有效的主机名称和地址。');
+  if ((!profile && !['share', 'ssh', 'sftp'].includes(mode)) || typeof name !== 'string' || name.length > 120 || typeof address !== 'string' || !address.trim() || address.length > 2048) throw new Error('请填写有效的主机名称和地址。');
   const host = { id: existing?.id || randomUUID(), mode, name: name.trim(), modules: { jar: value.modules?.jar === true, nginx: value.modules?.nginx === true } };
   if (!['ssh','share'].includes(mode)) host.modules = { jar: false, nginx: false };
   const group = label(value.group, 60);
@@ -25,22 +37,23 @@ function normalize(value, existing) {
     if (tags.length) host.tags = tags;
   }
   if (value.pinned === true) host.pinned = true;
-  if (mode !== 'serial' && value.mac != null && value.mac !== '') host.mac = normalizeMac(value.mac);
+  if (profile?.kind !== 'device' && value.mac != null && value.mac !== '') host.mac = normalizeMac(value.mac);
   if ((mode === 'ssh' || mode === 'share') && value.rdpPort != null && value.rdpPort !== 0) {
     if (!Number.isInteger(value.rdpPort) || value.rdpPort < 1 || value.rdpPort > 65535) throw new Error('远程桌面端口无效。');
     host.rdpPort = value.rdpPort;
   }
-  if (mode === 'serial') {
+  if (profile) {
+    host.options=sessionOptions(profile,value.options);
+    host.provider=profile.owner;
+    if (profile.kind==='display') host.display=true;
+    if (profile.login) host.user=label(user,120) || profile.login.user;
+  }
+  if (profile?.kind==='device') {
+    host.localDevice=true;
     const device = address.trim();
-    if (!/^(?:COM[1-9]\d{0,4}|\/dev\/[\w./+-]{1,240})$/i.test(device) || device.includes('..')) throw new Error('串口设备名无效。');
+    if (!/^(?:COM[1-9]\d{0,4}|\/dev\/[\w./+-]{1,240})$/i.test(device) || device.includes('..')) throw new Error('设备名无效。');
     host.address = /^com/i.test(device) ? device.toUpperCase() : device;
     host.port = 0;
-    host.baudRate = value.baudRate ?? 115200;
-    if (!Number.isInteger(host.baudRate) || host.baudRate < 1 || host.baudRate > 4000000) throw new Error('波特率无效。');
-    for (const [key, fallback, choices] of [['dataBits', 8, [5,6,7,8]], ['stopBits', 1, [1,2]], ['parity','none',['none','even','odd']], ['flowControl','none',['none','hardware','software']]]) {
-      host[key] = value[key] ?? fallback;
-      if (!choices.includes(host[key])) throw new Error('串口线路参数无效。');
-    }
   } else if (mode === 'share') {
     const url = new URL(address.trim());
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw new Error('请填写完整的 HTTP(S) 共享地址。');
@@ -55,16 +68,6 @@ function normalize(value, existing) {
     if (host.address.length > 253 || (!isIP(host.address) && !/^[a-z0-9][a-z0-9.-]*$/i.test(host.address))) throw new Error('请输入有效的主机名或 IP 地址。');
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('端口须为 1 至 65535 的整数。');
     host.port = port;
-    if (mode === 'ftp') {
-      host.user = label(user || 'anonymous', 120) || 'anonymous';
-      host.ftpSecurity = value.ftpSecurity || 'plain';
-      if (!['plain','explicit','implicit'].includes(host.ftpSecurity)) throw new Error('FTP 加密方式无效。');
-      host.startDirectory = label(value.startDirectory, 2048);
-    }
-    if (mode === 'telnet') {
-      host.terminalType = value.terminalType || 'xterm-256color';
-      if (!['xterm-256color','vt100','ansi'].includes(host.terminalType)) throw new Error('Telnet 终端类型无效。');
-    }
     if (mode === 'ssh' || mode === 'sftp') {
       if (typeof user !== 'string' || !/^[a-z0-9_.@\\-]{1,120}$/i.test(user.trim()) || !['linux', 'win32', 'darwin'].includes(platform)) throw new Error('SSH 用户名、端口或目标系统无效。');
       Object.assign(host, { user: user.trim(), port, platform, auth: auth === 'password' ? 'password' : 'key' });
@@ -78,10 +81,6 @@ function normalize(value, existing) {
       }
     }
   }
-  if (mode === 'serial' || mode === 'telnet') {
-    host.lineEnding = value.lineEnding || (mode === 'serial' ? 'cr' : 'crlf');
-    if (!(mode === 'serial' ? ['cr','lf','crlf'] : ['cr','crlf']).includes(host.lineEnding)) throw new Error('回车设置无效。');
-  }
   host.name ||= host.address;
   if (existing && (!sameEndpoint(existing, host) || existing.user !== host.user)) host.id = randomUUID();
   if (existing && sameEndpoint(existing, host)) {
@@ -89,7 +88,7 @@ function normalize(value, existing) {
       if (existing.fingerprint) host.fingerprint = existing.fingerprint;
       if (existing.previousFingerprint) host.previousFingerprint = existing.previousFingerprint;
     }
-    if (existing.user === host.user && existing.visitor === host.visitor && existing.ftpSecurity === host.ftpSecurity && existing.auth === host.auth && existing.keyPath === host.keyPath && existing.secret) host.secret = existing.secret;
+    if (existing.user === host.user && existing.visitor === host.visitor && existing.provider === host.provider && !profile?.fields.some(f=>f.identity && existing.options?.[f.key]!==host.options[f.key]) && existing.auth === host.auth && existing.keyPath === host.keyPath && existing.secret) host.secret = existing.secret;
   }
   return host;
 }
@@ -112,13 +111,14 @@ export function jumpRoute(host, find) {
   return route;
 }
 
-function planImport(current, values, web = false) {
+function planImport(current, values, web, profiles) {
   if (!Array.isArray(values) || values.length > 200) throw new Error('每次最多预览 200 条连接。');
   const next = [...current];
   const rows = values.map((value, index) => {
     try {
-      if (web && value?.mode === 'serial') throw new Error('串口档案仅在桌面端管理。');
-      const host = normalize({ ...value, keyPath: undefined, jumpHostId: undefined, user: value?.user || (value?.mode === 'ftp' ? 'anonymous' : userInfo().username) });
+      const profile=profiles[value?.mode];
+      if (web && profile?.kind==='device') throw Error('设备档案仅在桌面端管理。');
+      const host = normalize({ ...value, keyPath: undefined, jumpHostId: undefined, user: value?.user || (profile?.login?.user ?? userInfo().username) },undefined,profile);
       if (web && ['ssh', 'sftp'].includes(host.mode)) host.explicitKeyOnly = true;
       if (next.some(item => sameServer(item, host) && item.user === host.user)) return { index, host: publicHost(host), error: '重复连接' };
       if (next.length >= 50) return { index, host: publicHost(host), error: '已达 50 台主机上限' };
@@ -129,7 +129,7 @@ function planImport(current, values, web = false) {
   return { next, rows };
 }
 
-export async function createLanHostStore(directory) {
+export async function createLanHostStore(directory, profiles = () => Object.create(null)) {
   const folder = path.join(directory, 'lan-hosts');
   const registry = path.join(folder, 'connections.json'), keyFile = path.join(folder, 'credentials.key');
   await mkdir(folder, { recursive: true, mode: 0o700 });
@@ -170,9 +170,10 @@ export async function createLanHostStore(directory) {
   }
   async function save(value, existing, web) {
     if (web && value?.keyPath !== undefined) throw new Error('请上传要保存的私钥文件。');
-    if (web && (value?.mode === 'serial' || existing?.mode === 'serial')) throw new Error('串口档案仅在桌面端管理。');
-    if (value?.mode === 'ftp' && /[\r\n\0]/.test(value.password || '')) throw new Error('FTP 密码不支持控制字符。');
-    const host = normalize(value, existing);
+    const profile=profiles()[value?.mode];
+    if (web && (profile?.kind==='device' || existing?.localDevice)) throw new Error('设备档案仅在桌面端管理。');
+    if (profile?.login && /[\r\n\0]/.test(value.password || '')) throw new Error('密码不支持控制字符。');
+    const host = normalize(value, existing, profile);
     if (value.password !== undefined && (typeof value.password !== 'string' || value.password.length > (host.mode === 'share' ? 128 : 4096))) throw new Error('密码长度无效。');
     const sameIdentity = !!existing && host.id === existing.id && host.jumpHostId === existing.jumpHostId;
     if (web && existing && !sameIdentity && host.id === existing.id) host.id = randomUUID();
@@ -197,7 +198,7 @@ export async function createLanHostStore(directory) {
     }
     if (value.clearPassword === true) delete host.secret;
     if (value.password !== undefined && value.password !== '') {
-      if (host.mode === 'share' || host.mode === 'ftp' || host.mode === 'vnc' && !web || host.auth === 'password' || host.keyPath || host.encryptedKey) host.secret = await encrypt(host, 'secret', value.password);
+      if (host.mode === 'share' || profile?.login || profile?.passwordLabel && !web || host.auth === 'password' || host.keyPath || host.encryptedKey) host.secret = await encrypt(host, 'secret', value.password);
       if (host.auth === 'password') delete host.previousFingerprint;
     }
     return host;
@@ -230,16 +231,16 @@ export async function createLanHostStore(directory) {
       }, ensureCurrent);
       return list.find(item => item.id === host.id);
     },
-    previewImport: (values, web) => planImport(hosts, values, web).rows,
+    previewImport: (values, web) => planImport(hosts, values, web, profiles()).rows,
     importConnections: (values, web) => update(current => {
-      const { next } = planImport(current, values, web);
+      const { next } = planImport(current, values, web, profiles());
       return next.length === current.length ? current : next;
     }, web?.ensureCurrent),
     password: host => decrypt(host, 'secret'),
     setVncPassword: (expected, password) => update(async current => {
       const host = current.find(item => item.id === expected.id);
-      if (host?.mode !== 'vnc' || host.secret !== expected.secret) throw new Error('VNC 主机或凭据已变更，请重新连接。');
-      if (typeof password !== 'string' || password.length > 4096) throw new Error('VNC 密码长度无效。');
+      if (!host?.display || !profiles()[host.mode]?.passwordLabel || host.secret !== expected.secret) throw new Error('主机或凭据已变更，请重新连接。');
+      if (typeof password !== 'string' || password.length > 4096) throw new Error('密码长度无效。');
       const next = { ...host, revision: randomUUID() };
       if (password) next.secret = await encrypt(host, 'secret', password);
       else delete next.secret;
@@ -272,7 +273,7 @@ export async function createLanHostStore(directory) {
       const next = [...current];
       for (const value of Array.isArray(values) ? values.slice(0, 50) : []) {
         try {
-          const host = normalize({ ...value, keyPath: undefined, jumpHostId: undefined });
+          const host = normalize({ ...value, keyPath: undefined, jumpHostId: undefined },undefined,profiles()[value?.mode]);
           if (next.length < 50 && !next.some(item => sameServer(item, host) && item.user === host.user)) next.push(host);
         } catch { /* Skip malformed records left by older versions. */ }
       }
@@ -281,7 +282,7 @@ export async function createLanHostStore(directory) {
     remove: (value, web) => update(current => {
       const id = web ? value?.id : value;
       const host = current.find(item => item.id === id);
-      if (web && host?.mode === 'serial') throw new Error('串口档案仅在桌面端管理。');
+      if (web && host?.localDevice) throw new Error('设备档案仅在桌面端管理。');
       if (web && (!host || (host.revision || '') !== value.revision)) throw Object.assign(new Error('主机档案已更新，请刷新后重试。'), { status: 409 });
       return host ? current.filter(item => item !== host) : current;
     }, web?.ensureCurrent),

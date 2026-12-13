@@ -31,16 +31,18 @@ describe('LAN host import', () => {
   });
 
   it('uses each session protocol’s default port in CSV imports', () => {
-    const rows = parseHostCsv('mode,address,port\nVNC,screen,\nrdp,desktop,\nsftp,files,2222');
-    expect(rows.map(({ mode, port }) => [mode, port])).toEqual([['vnc', 5900], ['rdp', 3389], ['sftp', 2222]]);
+    const rows = parseHostCsv('mode,address,port\nssh,screen,\nshare,desktop,\nsftp,files,2222');
+    expect(rows.map(({ mode, port }) => [mode, port])).toEqual([['ssh', 22], ['share', 80], ['sftp', 2222]]);
   });
 
-  it('imports terminal, FTP and serial connection settings', () => {
-    expect(parseHostCsv('mode,address,terminalType,lineEnding\ntelnet,switch,vt100,cr')[0]).toMatchObject({ port: 23, terminalType: 'vt100', lineEnding: 'cr' });
-    expect(parseHostCsv('mode,address,ftpSecurity,startDirectory\nftp,nas,implicit,/archive')[0]).toMatchObject({ port: 990, ftpSecurity: 'implicit', startDirectory: '/archive' });
-    expect(parseHostCsv('mode,address,baudRate,dataBits,stopBits,parity,flowControl,lineEnding\nserial,COM3,9600,7,2,odd,software,lf')[0]).toMatchObject({
-      port: 0, baudRate: 9600, dataBits: 7, stopBits: 2, parity: 'odd', flowControl: 'software', lineEnding: 'lf',
-    });
+  it('imports declared numeric and choice fields, without consuming arbitrary columns', () => {
+    const sample={name:'Sample',title:'Sample',slot:'sample',kind:'terminal' as const,port:114,detail:'Sample',fields:[
+      {key:'speed',label:'Speed',default:500,min:1,max:3000},
+      {key:'transport',label:'Transport',default:'local',choices:[{value:'local',label:'Local'},{value:'network',label:'Network'}],portOverride:{value:'network',port:55}},
+    ]};
+    const [row]=parseHostCsv('mode,address,speed,transport,privateKey\nsample,host,2200,network,ignored',{sample});
+    expect(row).toMatchObject({port:55,options:{speed:2200,transport:'network'}});
+    expect(row).not.toHaveProperty('privateKey');
   });
 
   it('reads SSH aliases and first matching options without evaluating Match or command directives', () => {

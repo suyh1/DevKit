@@ -1,3 +1,4 @@
+import type {SessionProfile} from '../shared/workspace-plugins.mjs';
 import { defaultPort } from './lan-protocols';
 import { parseCsv } from './practical';
 import type { HostDraft, HostImportRow } from './lan-api';
@@ -17,7 +18,7 @@ export async function previewHostImport(drafts: HostDraft[], modes: readonly Hos
   return rows;
 }
 
-export function parseHostCsv(text: string): HostDraft[] {
+export function parseHostCsv(text: string, profiles:Record<string,SessionProfile>={}): HostDraft[] {
   const [headers, ...rows] = parseCsv(text, ',');
   const keys = headers.map(value => value.trim().toLowerCase());
   if (!keys.includes('address') || new Set(keys).size !== keys.length) throw new Error('CSV 需要唯一的表头，并包含 address 列。');
@@ -25,18 +26,16 @@ export function parseHostCsv(text: string): HostDraft[] {
     const value = (key: string) => row[keys.indexOf(key)]?.trim() || '';
     const enabled = (key: string) => /^(true|1)$/i.test(value(key));
     const mode = (value('mode').toLowerCase() || 'ssh') as HostDraft['mode'];
-    const ftpSecurity = value('ftpsecurity') as HostDraft['ftpSecurity'];
+    const profile=Object.hasOwn(profiles,mode) ? profiles[mode] : undefined;
+    const options=Object.fromEntries((profile?.fields ?? []).map(f=>{
+      const text=value(f.key.toLowerCase());
+      return [f.key,!text ? f.default : typeof f.default==='number' ? Number(text) : text];
+    }));
+    const override=profile?.fields.find(f=>f.portOverride && options[f.key]===f.portOverride.value)?.portOverride;
     return {
-      ...(mode === 'ftp' && { ftpSecurity: ftpSecurity || 'plain', startDirectory: value('startdirectory') }),
-      ...(mode === 'telnet' && { terminalType: value('terminaltype') || undefined }),
-      ...(['telnet', 'serial'].includes(mode) && { lineEnding: value('lineending') || undefined }),
-      ...(mode === 'serial' && {
-        baudRate: value('baudrate') ? Number(value('baudrate')) : undefined,
-        dataBits: value('databits') ? Number(value('databits')) : undefined, stopBits: value('stopbits') ? Number(value('stopbits')) : undefined,
-        parity: value('parity') || undefined, flowControl: value('flowcontrol') || undefined,
-      }),
+      ...(profile && {options}),
       name: value('name'), address: value('address'), mode,
-      user: value('user'), port: Number(value('port') || (mode === 'ftp' && ftpSecurity === 'implicit' ? 990 : defaultPort[mode])), platform: (value('platform') || 'linux') as HostDraft['platform'],
+      user: value('user'), port: Number(value('port') || (override?.port ?? profile?.port ?? defaultPort[mode])), platform: (value('platform') || 'linux') as HostDraft['platform'],
       auth: value('auth') === 'password' ? 'password' : 'key',
       group: value('group'), tags: value('tags').split('|').map(tag => tag.trim()).filter(Boolean), pinned: enabled('pinned'),
       modules: { jar: enabled('jar'), nginx: enabled('nginx') },

@@ -78,6 +78,39 @@ export function validateDeclaration(item) {
   const current = new Set(entries(item).map(e=>e.category));
   for (const [category, aliases] of Object.entries(item.translations?.categoryAliases ?? {}))
     check(current.has(category) && list(aliases, key=>leaf(key) && !current.has(key),1,64),'categoryAliases');
+  if (item.sessionProfiles!==undefined) {
+    check(list(item.sessionProfiles,s=>id(s?.slot),1,12) && new Set(item.sessionProfiles.map(s=>s.slot)).size===item.sessionProfiles.length,'sessionProfiles');
+  }
+  for (const s of item.sessionProfiles ?? []) {
+    const port=n=>Number.isInteger(n)&&n>0&&n<=65535;
+    const display=s.kind==='display';
+    check(!passive && item.contributes.protocols?.includes(s.slot) &&
+      (display ? item.kind==='workspace' && item.service && list(s.localRoutes,id,1,32) &&
+        /^[A-Z][A-Za-z0-9]{0,63}$/.test(s.dialog) &&
+        (s.launch ? s.localRoutes.includes(s.launch) : /^[A-Z][A-Za-z0-9]{0,63}$/.test(s.component)) &&
+        (s.displayNumbers===undefined || Number.isInteger(s.displayNumbers) && s.displayNumbers>0 && s.displayNumbers<=100 && s.port+s.displayNumbers<=65536) &&
+        (s.passwordLabel===undefined || label(s.passwordLabel)) &&
+        s.login===undefined : ['protocol','driver'].includes(item.kind) && ['terminal','files','device'].includes(s.kind) &&
+        s.passwordLabel===undefined && s.localRoutes===undefined && s.launch===undefined && s.dialog===undefined && s.component===undefined && s.displayNumbers===undefined) && label(s.title) && label(s.detail) && label(s.name) &&
+      (s.kind==='device' ? s.port===0 && label(s.addressHint) && !s.login : port(s.port)) &&
+      (s.login===undefined || label(s.login?.user) && label(s.login.passwordLabel)),'sessionProfile');
+    const keys=new Set();
+    check(list(s.fields,f=>{
+      if(!f || !/^[a-z][a-zA-Z0-9]{0,47}$/.test(f.key) || Object.hasOwn(Object.prototype,f.key) ||
+        ['password','secret','privateKey','keyPath','address','port','user','mode'].includes(f.key) ||
+        keys.has(f.key) || !label(f.label) || f.identity!==undefined && typeof f.identity!=='boolean') return false;
+      keys.add(f.key);
+      if(f.portOverride!==undefined && (!port(f.portOverride?.port) || s.kind==='device' ||
+         !Array.isArray(f.choices) || !f.choices.some(c=>c?.value===f.portOverride.value))) return false;
+      if(f.choices!==undefined) return list(f.choices,c=>label(c?.label) &&
+        typeof c.value===typeof f.default && (label(c.value)||Number.isSafeInteger(c.value)),1,64) &&
+        new Set(f.choices.map(c=>c.value)).size===f.choices.length && f.choices.some(c=>c.value===f.default);
+      if(typeof f.default==='number') return [f.min,f.max,f.default].every(Number.isSafeInteger) && f.min<=f.default && f.default<=f.max;
+      return typeof f.default==='string' && Number.isInteger(f.maxLength) && f.maxLength>0 && f.maxLength<=4096 &&
+        f.default.length<=f.maxLength && (f.placeholder===undefined || label(f.placeholder));
+    },0,32) && s.fields.filter(f=>f.portOverride).length<=1 &&
+      (s.summary===undefined || keys.has(s.summary?.key)&&label(s.summary.unit)), 'sessionProfile.fields');
+  }
   if (item.portalAccess!==undefined) {
     check(!passive && list(item.portalAccess,a=>
       ['features','protocols'].includes(a?.group) && item.contributes[a.group]?.includes(a.slot) &&
@@ -213,7 +246,7 @@ export function validateVariants(items) {
   for (const item of items) {
     validateDeclaration(item);
     const identity = item.publisher + '/' + item.logicalId;
-    const signature = JSON.stringify([item.kind,item.primaryEntry,entries(item),item.portalAccess]);
+    const signature = JSON.stringify([item.kind,item.primaryEntry,entries(item),item.portalAccess,item.sessionProfiles]);
     for (const rule of item.portalAccess ?? []) for (const route of rule.routes) {
       const key = rule.section+'/'+route;
       if(routeOwners.has(key) && routeOwners.get(key)!==identity) throw Error('portalAccess: duplicate operation '+key);

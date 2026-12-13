@@ -196,3 +196,17 @@ test('portal routes must belong to an advertised slot and cannot duplicate an op
   }
   assert.throws(()=>validateDeclaration({...item,portalAccess:[rule,{...rule}]}),/portalAccess/);
 });
+
+test('session schemas bind to their own slot and reject malformed options before registration', async()=>{
+  const {item}=await build('1.0.0',{kind:'protocol',contributes:{tools:[id],protocols:['sample']}});
+  const profile={slot:'sample',kind:'terminal',name:'Sample',detail:'Example',title:'Setup',port:2222,fields:[
+    {key:'length',label:'Length',min:1,max:5,default:3}]};
+  const check = (...sessionProfiles)=>validateDeclaration({...item,sessionProfiles});
+  check(profile);
+  assert.throws(()=>check(profile,profile),/sessionProfiles/);
+  for(const override of [{slot:'foreign'},{port:0},{kind:'other'},{kind:'device'},{localRoutes:['save']},
+    {fields:[...profile.fields,...profile.fields]},{fields:[{...profile.fields[0],key:'password'}]},
+    {fields:[{...profile.fields[0],default:6}]},{fields:[{...profile.fields[0],choices:[{label:'three',value:'3'}]}]}]) {
+    assert.throws(()=>check({...profile,...override}),/sessionProfile/);
+  }
+});

@@ -88,9 +88,13 @@ test('local inventory and a fast host remain accessible while another host is de
   assert.equal((await slowRead).groups[0].phase, 'ready');
 });
 
-test('host import previews duplicates and invalid rows, stores metadata and uses the configured RDP endpoint', async t => {
+test('host import previews duplicates and invalid rows, stores metadata and honours a declared display endpoint', async t => {
   const folder = await mkdtemp(path.join(tmpdir(), 'devkit-lan-import-'));
-  const lan = await createLanWorkspaces(folder);
+  const lan = await createLanWorkspaces(folder,undefined,{list:()=>[{
+    id:'sample-view',format:2,platforms:['all'],publisher:'sample',logicalId:'sample-view',
+    contributes:{protocols:['viewer','screen']},
+    sessionProfiles:['viewer','screen'].map(slot=>({slot,kind:'display',fields:[],launch:'show-viewer'})),
+  }]});
   t.after(async () => { lan.close(); await rm(folder, { recursive: true, force: true }); });
   const ssh = { mode: 'ssh', address: '192.0.2.5', user: 'ops', port: 22, platform: 'win32', name: 'Test host', group: 'Test', tags: ['api', 'api'], pinned: true, mac: '02-AB-34-56-78-90' };
   const rows = [ssh, { ...ssh, name: 'Duplicate' }, { ...ssh, port: 65536 }];
@@ -105,12 +109,12 @@ test('host import previews duplicates and invalid rows, stores metadata and uses
   await assert.rejects(lan.hostRequest('save', { ...host, mac: 'ff:ff:ff:ff:ff:ff' }), /MAC/);
   const [restored] = await lan.hostRequest('list');
   assert.equal(restored.mac, host.mac);
-  const remote = { name: 'Desktop', address: '[::1]', mode: 'rdp', port: 3391, modules: { jar: true } };
+  const remote = { name: 'Desktop', address: '[::1]', mode: 'viewer', port: 3391, modules: { jar: true } };
   const desktop = (await lan.hostRequest('save', remote)).at(-1);
   assert.deepEqual(desktop.modules, { jar: false, nginx: false });
   assert.equal(await lan.hostRequest('rdp-target', { id: desktop.id }), '[::1]:3391');
   assert.equal(lan.monitorTargets().at(-1).port, 3391);
-  assert.equal((await lan.hostRequest('import-preview', [{ ...remote, mode: 'vnc', port: 5900 }]))[0].error, undefined);
+  assert.equal((await lan.hostRequest('import-preview', [{ ...remote, mode: 'screen', port: 5900 }]))[0].error, undefined);
 });
 
 test('scanning stays on the selected interface and distinguishes TCP responses from neighbor cache; WOL uses the subnet broadcast', async () => {

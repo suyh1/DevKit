@@ -6,13 +6,15 @@ import { acquireWorkspaceLease } from './workspace-lease.mjs';
 const platform = process.platform + '-' + process.arch;
 const missing = message => Object.assign(new Error(message), { status: 503 });
 
-async function loadDriver(mode, plugins) {
+async function loadDriver(mode, plugins, owner) {
   const contract = pluginContract(plugins?.list?.(), 'protocols', mode);
   if (!contract) throw missing('当前主机平台不支持该协议（' + platform + '）。');
   const { id, name } = contract;
   if (!plugins?.has(id)) throw missing('请在主机的「官方插件」安装并启用「' + name + '」。');
   const release = await acquireWorkspaceLease(id, plugins);
   try {
+    const active=plugins.current?.(id) ?? contract;
+    if (owner && owner !== active.publisher+'/'+active.logicalId) throw missing('连接提供方已变更，请重新保存档案。');
     const url = pathToFileURL(plugins.file(id, 'server/driver.mjs'));
     const driver = await import(url.href).catch(() => {
       throw missing('无法加载「' + name + '」插件，请在主机重新安装后重试。');
@@ -35,7 +37,7 @@ export async function protocolDevices(mode, plugins = officialPlugins) {
 // A session owns its lease from the start of connection setup until both the
 // transport and any active file transfer have finished, including cleanup.
 export async function openProtocol(host, { size, password, session, portal = false } = {}, plugins = officialPlugins) {
-  const { driver, release } = await loadDriver(host.mode, plugins);
+  const { driver, release } = await loadDriver(host.mode, plugins, host.provider);
   try {
     const kind = driver.sessionKind;
     if (!['terminal','device','files'].includes(kind) || typeof driver.openSession !== 'function' ||

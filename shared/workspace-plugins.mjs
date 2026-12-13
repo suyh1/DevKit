@@ -62,6 +62,10 @@ export function createPluginRegistry(active) {
         registry.tools[id] = plugin.id;
     }
     for (const id of slots.protocols ?? []) if (!Object.hasOwn(registry.protocols, id)) registry.protocols[id] = plugin.id;
+    if (plugin.format===2) for(const session of plugin.sessionProfiles ?? []) {
+      if (registry.protocols[session.slot]!==plugin.id) continue;
+      (registry.sessions ??= {})[session.slot] = session;
+    }
     for (const id of slots.features ?? []) if (!Object.hasOwn(registry.features, id)) registry.features[id] = plugin.id;
   }
   const routed = new Set();
