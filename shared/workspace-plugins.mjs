@@ -41,6 +41,8 @@ export function createPluginRegistry(active) {
           sharing[id] = {
             owner: plugin.publisher + '/' + plugin.logicalId,
             ...(entry?.component && { component:entry.component }),
+            ...(entry?.shortcuts && {shortcuts:entry.shortcuts}),
+            ...(entry?.invitePaths && {invitePaths:entry.invitePaths}),
             ...(entry?.icon && {icon:entry.icon}),
             ...(entry?.hint && {hint:entry.hint}),
             ...(entry?.relatedFrom && {relatedFrom:entry.relatedFrom}),
@@ -61,6 +63,16 @@ export function createPluginRegistry(active) {
     }
     for (const id of slots.protocols ?? []) if (!Object.hasOwn(registry.protocols, id)) registry.protocols[id] = plugin.id;
     for (const id of slots.features ?? []) if (!Object.hasOwn(registry.features, id)) registry.features[id] = plugin.id;
+  }
+  const routed = new Set();
+  for (const plugin of active) for (const rule of plugin.portalAccess ?? []) {
+    if (plugin.format!==2 || registry[rule.group]?.[rule.slot]!==plugin.id) continue;
+    for (const route of rule.routes) {
+      const key=rule.section+'/'+route;
+      if (routed.has(key)) throw Error('重复的服务操作入口。');
+      routed.add(key);
+    }
+    (registry.portalAccess ??= []).push({...rule,provider:plugin.id});
   }
   for (const plugin of active) for (const entry of plugin.desktop ?? []) {
     const variant = entry.whenFeature;

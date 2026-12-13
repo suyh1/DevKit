@@ -81,6 +81,11 @@ async function verify(window) {
             bounds: rect.toJSON(),
             pageOverflow: document.documentElement.scrollWidth - innerWidth,
             panelOverflow: panel.scrollWidth - panel.clientWidth,
+            ...(panel.scrollWidth>panel.clientWidth+1 && {outside:[...panel.querySelectorAll('*')].flatMap(el=>{
+              const box=el.getBoundingClientRect();
+              if(!box.width || (box.right<=rect.right+1 && box.left>=rect.left-1)) return [];
+              return [[el.tagName,el.getAttribute('class'),Math.round(box.left),Math.round(box.width),getComputedStyle(el).overflowX]];
+            }).slice(0,20)}),
             left: rect.left, right: rect.right - innerWidth,
           };
         })()`);

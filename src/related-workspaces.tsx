@@ -1,3 +1,4 @@
+import {useOfficialPlugins} from './official-plugins';
 import { useActiveCatalog } from './active-catalog';
 import { builtInWorkspaces } from '../shared/workspace-plugins.mjs';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
@@ -26,20 +27,20 @@ export function WorkspaceFeedback({ children }: { children: ReactNode }) {
   </Feedback.Provider>;
 }
 
-const permissions = { edit: '编辑', send: '发送请求', control: '运行管理', jar: '服务日志', nginx: 'Nginx 日志' } as const;
-export function workspaceRestriction<P extends WorkspaceModuleId>(page: P, ...required: (keyof SharingServices[P] & keyof typeof permissions)[]) {
+const permissions:Record<string,string> = { edit: '编辑', send: '发送请求', control: '运行管理', jar: '服务日志', nginx: 'Nginx 日志' } as const;
+export function workspaceRestriction<P extends WorkspaceModuleId>(page: P, ...required: (keyof SharingServices[P] & string)[]) {
   const access = remoteAccess();
   if (!access) return '';
   const grant = access.services?.[page];
   const name = workspaceModules.find(item => item.id === page)?.name ?? '共享栏目';
   if (!grant?.enabled) return `「${name}」未向当前访客共享。`;
   const missing = required.find(key => !grant[key]);
-  return missing ? `当前访客没有「${name}」的${permissions[missing]}权限。` : '';
+  return missing ? `当前访客没有「${name}」的${permissions[missing] ?? missing}权限。` : '';
 }
 
 export function useWorkspaceGuard() {
   const feedback = useWorkspaceFeedback();
-  return <P extends WorkspaceModuleId,>(page: P, ...required: (keyof SharingServices[P] & keyof typeof permissions)[]) => {
+  return <P extends WorkspaceModuleId,>(page: P, ...required: (keyof SharingServices[P] & string)[]) => {
     const restriction = workspaceRestriction(page, ...required);
     if (restriction) feedback(restriction);
     return !restriction;
@@ -81,15 +82,30 @@ export function RelatedLink({ page, id, children, onOpen, project }: { project?:
   }}>{children}</button>;
 }
 
-type CreatePage = 'lan-hosts' | 'projects' | 'jar' | 'nginx' | 'http' | 'mock' | 'project-todos' | 'transfer';
+type CreatePage = WorkspaceModuleId;
+
+export function WorkspaceShortcuts({from,resource}:{from:string;resource:string}) {
+  const {desktop,registry}=useOfficialPlugins();
+  const grants=remoteAccess()?.services;
+  return <>{desktop.flatMap(entry=>{
+    if(entry.group!=='workspaces' || registry.workspaces[entry.id]!==entry.provider) return [];
+    if(grants && !grants[entry.id]?.enabled) return [];
+    return (entry.shortcuts??[]).filter(link=>link.from===from).map((link,i)=>{
+      const key=entry.id+'/'+i;
+      if(link.action==='create') return grants && (!link.permission || !grants[entry.id]?.[link.permission]) ? null :
+        <CreateRelated key={key} from={from} page={entry.id} resource={resource} required={link.permission}>{link.label}</CreateRelated>;
+      return <RelatedLink key={key} page={entry.id} id={(link.prefix??'')+resource}>{link.label}</RelatedLink>;
+    });
+  })}</>;
+}
 type Creation = { page: CreatePage; from: WorkspaceModuleId; resource?: string; pending: boolean };
 
 // Keep the origin's resource hash and any outer creation when opening a nested form.
-export function CreateRelated({ from, page, resource, beforeOpen, children }: { beforeOpen?: () => boolean; from: WorkspaceModuleId; page: CreatePage; resource?: string; children: ReactNode }) {
+export function CreateRelated({ from, page, resource, beforeOpen, children, required='edit' }: { required?:string; beforeOpen?: () => boolean; from: WorkspaceModuleId; page: CreatePage; resource?: string; children: ReactNode }) {
   const guard = useWorkspaceGuard();
   if (!useActiveCatalog().hasWorkspace(page) && !builtInWorkspaces.has(page)) return null;
   return <button type="button" className="text-button" onClick={() => {
-    if (!guard(page, 'edit') || (beforeOpen && !beforeOpen())) return;
+    if (!guard(page,required) || (beforeOpen && !beforeOpen())) return;
     if (parseWorkspaceLink(location.hash)?.page !== from) history.replaceState(history.state, '', workspaceHash(from));
     history.pushState({ creation: { page, from, resource, pending: true } satisfies Creation }, '', workspaceHash(page));
     window.dispatchEvent(new Event('hashchange'));

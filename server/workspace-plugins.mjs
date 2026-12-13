@@ -3,9 +3,8 @@ import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
 
 export function workspacePluginFor(section, action, registry = officialPlugins?.snapshot().registry) {
   if (!registry) return;
-  const provider = section==='lan-hosts' && /^(?:open-rdp|vnc-open|rdp-open)$/.test(action)
-    ? registry.protocols[action==='vnc-open' ? 'vnc' : 'rdp']
-    : registry.workspaces[section];
+  const provider = registry.portalAccess?.find(r=>r.section===section && r.routes.includes(action))?.provider
+    ?? registry.workspaces[section];
   return provider && provider!=='core' ? provider : undefined;
 }
 
@@ -17,15 +16,13 @@ export function sharedPluginSnapshot(plugins, services) {
   for (const [section, provider] of Object.entries(registry.workspaces)) {
     if (!services[section]?.enabled) continue;
     visible.add(provider);
-    if (section === 'dev-docs') visible.add(registry.features['linux-manual']);
-    if (section === 'protocol-lab') visible.add(registry.protocols.serial);
-    if (section === 'lan-hosts') {
-      const grants = services[section];
-      if (grants.rdp) visible.add(registry.protocols.rdp);
-      if (grants.terminal) visible.add(registry.features['terminal-tools']);
-      if (grants.terminal) visible.add(registry.protocols.telnet);
-      if (grants.terminal && grants.files) visible.add(registry.protocols.ftp);
-    }
+  }
+  const permitted={protocols:new Set(),features:new Set()};
+  for(const rule of registry.portalAccess ?? []) {
+    const rights=services[rule.section];
+    if(!rights?.enabled || !rule.grants.every(key=>Object.hasOwn(rights,key) && rights[key]===true)) continue;
+    visible.add(rule.provider);
+    permitted[rule.group].add(rule.slot);
   }
   const searchId = registry.features['task-search-v1'];
   if (searchId) visible.add(searchId);
@@ -41,11 +38,14 @@ export function sharedPluginSnapshot(plugins, services) {
     registry: { ...(registry.sharing && {sharing:Object.fromEntries(Object.entries(registry.sharing)
       .filter(([id])=>services[id]?.enabled)
       .map(([id,row])=>[id,{...row,
+        ...(row.shortcuts && {shortcuts:row.shortcuts.filter(s=>services[s.from]?.enabled && (!s.permission || services[id][s.permission]===true))}),
+        ...(row.relatedFrom && {relatedFrom:row.relatedFrom.filter(key=>services[key]?.enabled)}),
         ...(row.guide && {guide:{...row.guide,
           related:row.guide.related.filter(key=>services[key]?.enabled),
           permissions:row.guide.permissions.filter(p=>services[id][p.key]===true)}}),
         permissions:row.permissions.filter(p=>services[id][p.key] === true)}]))}),
       workspaces: project(registry.workspaces, id => services[id]?.enabled),
-      tools: {}, features: project(registry.features), protocols: project(registry.protocols) },
+      tools: {}, features: project(registry.features,key=>registry.features[key]===searchId || permitted.features.has(key)),
+      protocols: project(registry.protocols,key=>registry.protocols[key]==='core' || permitted.protocols.has(key)) },
   };
 }

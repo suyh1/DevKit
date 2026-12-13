@@ -7,7 +7,7 @@ import os from 'node:os';
 import { ZipWriter, Uint8ArrayWriter, TextReader } from '@zip.js/zip.js';
 import { createOfficialPluginStore } from './official-plugins.mjs';
 import { catalogLimit, pluginBase, validateCatalog } from './plugin-catalog.mjs';
-import { filterCatalog, validateAssets, validateDeclaration } from '../shared/plugin-contract-v2.mjs';
+import { filterCatalog, validateAssets, validateVariants, validateDeclaration } from '../shared/plugin-contract-v2.mjs';
 
 const {publicKey,privateKey} = generateKeyPairSync('ed25519');
 function proof(item) {
@@ -183,4 +183,16 @@ test('conditional controls require an unconditional selector and a declared valu
     fields[0].hideWhen={key,value:'other'};
     assert.throws(()=>validateDeclaration(item),/hideWhen/);
   }
+});
+
+test('portal routes must belong to an advertised slot and cannot duplicate an operation', async () => {
+  const {item}=await build('1.0.0',{contributes:{tools:[id],features:['illustration']}});
+  const rule={group:'features',slot:'illustration',section:'projects',grants:['approve-sample'],routes:['illustrate']};
+  const owner={...item,portalAccess:[rule]};
+  validateDeclaration(owner);
+  assert.throws(()=>validateVariants([owner,{...owner,id:'other',logicalId:'other'}]),/duplicate operation/);
+  for(const bad of [{slot:'unowned'},{section:'../outside'},{group:'tools'},{grants:['approve-sample','approve-sample']},{routes:['bad/route']}]) {
+    assert.throws(()=>validateDeclaration({...item,portalAccess:[{...rule,...bad}]}),/portalAccess/);
+  }
+  assert.throws(()=>validateDeclaration({...item,portalAccess:[rule,{...rule}]}),/portalAccess/);
 });

@@ -52,7 +52,6 @@ export function PluginPanel({ id, component, props }: { id: string; component?: 
   if (!revision) return null;
   if (error) return <div role="alert">{error} <button type="button" className="secondary-button" onClick={() => setAttempt(value => value + 1)}>重试</button></div>;
   if (!entry || entry.revision !== revision) return <Skeleton kind="list" label="正在打开工作区…" />;
-  const manual = registry.features['linux-manual'];
   const grants = remoteAccess()?.services;
   const editable = Object.keys(registry.workspaces).filter(id => {
     if (!grants) return true;
@@ -60,5 +59,5 @@ export function PluginPanel({ id, component, props }: { id: string; component?: 
     return access && 'edit' in access && access.edit;
   });
   return <PluginBoundary key={revision}><entry.Panel {...props} draftSession={draftSession} protocols={registry.protocols} workspaces={registry.workspaces} editableWorkspaces={editable}
-      manualRevision={revisions[manual]} onManageManual={manual && window.devkitPlugins ? () => openPluginManager(manual) : undefined} /></PluginBoundary>;
+      features={registry.features} revisions={revisions} managePlugin={window.devkitPlugins ? openPluginManager : undefined} /></PluginBoundary>;
 }

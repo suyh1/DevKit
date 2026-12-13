@@ -30,7 +30,7 @@ import {
   validateApiState,
 } from "../shared/api-workspace.mjs";
 import { apiLibrary } from "./api-library";
-import { CreateRelated, useRelatedCreation } from './related-workspaces';
+import { WorkspaceShortcuts, useRelatedCreation } from './related-workspaces';
 import { ResourceLink, useWorkspaceResource } from './workspace-links';
 import type { ApiLibrary } from "./api-library";
 import {
@@ -742,7 +742,7 @@ export default function ApiWorkspace({
                       {relatedEndpoint.current === draft.id && <button type="button" className="text-button" onClick={() => void allowChange().then(allowed => {
                         if (allowed) { changeDraft(project.endpoints[0] ? structuredClone(project.endpoints[0]) : null); finishEndpoint(); }
                       })}>取消新建</button>}
-                      {saved && <CreateRelated from="http" page="mock" resource={`${project.id}:${saved.id}`}>从此接口创建模拟</CreateRelated>}
+                      {saved && <WorkspaceShortcuts from="http" resource={`${project.id}:${saved.id}`} />}
                       {saved && <ResourceLink page="http" id={`${project.id}:${saved.id}`} />}
                       <button
                         className="icon-button"

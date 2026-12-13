@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { remoteRequest } from './workspace-remote';
 
-export type CollabModule = 'transfer' | 'mock' | 'whiteboard' | 'relay';
+export type CollabModule = string;
 export type PageProps = { active: boolean; edit: boolean };
 declare global {
   interface Window {

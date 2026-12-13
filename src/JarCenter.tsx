@@ -22,7 +22,7 @@ import { groupInstances, targetGroup, hostAccessLabel, hostRole } from './lan-ap
 import type { RemoteDirectory } from './lan-api';
 import { usePerformanceMode } from './DisplayMode';
 import { HostProgress, useHostInventory } from './HostInventory';
-import { RelatedLink, useRelatedCreation, useWorkspaceGuard } from './related-workspaces';
+import { WorkspaceShortcuts, RelatedLink, useRelatedCreation, useWorkspaceGuard } from './related-workspaces';
 import { inventoryLinkStatus, missingResourceLink, openWorkspaceLink, ResourceLink, useWorkspaceResource } from './workspace-links';
 import { canWriteWorkspace, canOperateJar, canReadWorkspaceLogs, remoteAccess } from './workspace-remote';
 import type { JarInstance, JarState, JarStatus, JavaDetection, RuntimeList, ProbeLine, JarLog, JarCommand } from './jar-api';
@@ -417,7 +417,7 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
           {status?.supervision?.lastError && <p className="jar-error">{status.supervision.lastError}</p>}
           <button className="text-button" disabled={busy || !control || !running || item.health.type === 'none'} onClick={() => void task(async () => { await jarRequest('health-check', { id: item.id }); await refresh(); })}>立即检查健康</button>
           <button className="text-button jar-danger" disabled={busy || !control || (!running && !supervised && !status?.canStopGroup)} onClick={() => void command(item, 'force-stop')}>强制终止</button>
-          <RelatedLink page="knowledge" id={`related:jar:${item.id}`}>关联手册</RelatedLink>
+          <WorkspaceShortcuts from="jar" resource={item.id} />
           <ResourceLink page="jar" id={item.id} />
         </FloatingDetails></td>
       </tr>;

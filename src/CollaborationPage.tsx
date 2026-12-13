@@ -23,7 +23,8 @@ export function CollaborationPage({ module, active, edit, onPrepareHttp, portalA
   onPrepareHttp: (draft: HttpDraft) => void;
   portalActions?: HTMLElement | null;
 }) {
-  const provider = useOfficialPlugins().registry.workspaces[module];
+  const {registry,desktop} = useOfficialPlugins();
+  const provider = registry.workspaces[module];
   const status = useSharingStatus(),
     resource = useWorkspaceResource(module);
   const [invite, setInvite] = useState(false),
@@ -37,7 +38,13 @@ export function CollaborationPage({ module, active, edit, onPrepareHttp, portalA
       addresses[0]
     : location.origin;
   const localOnly = origin && ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(origin).hostname);
-  const target = resource && (/^[a-f0-9-]{36}$/.test(resource) || (module === 'relay' && /^(?:routing\/[a-f0-9-]{36}|gateway\/(?:\d{1,3}\.){3}\d{1,3})$/.test(resource))) ? resource : undefined;
+  const uuid=/^[a-f0-9-]{36}$/;
+  const rules=desktop.find(e=>e.group==='workspaces' && e.id===module)?.invitePaths;
+  const [prefix,value,...rest]=(resource??'').split('/');
+  const rule=rules?.find(r=>r.prefix===prefix);
+  const accepted=rule && value && !rest.length && (rule.type==='uuid' ? uuid.test(value)
+    : /^(?:\d{1,3}\.){3}\d{1,3}$/.test(value) && value.split('.').every(part=>Number(part)<=255));
+  const target=resource && (uuid.test(resource) || accepted) ? resource : undefined;
   const href = origin && !localOnly ? new URL('/' + workspaceHash(module, target), origin).href : '';
   const qr = useMemo(() => {
     if (!invite || !href) return '';

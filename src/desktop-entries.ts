@@ -8,11 +8,12 @@ import { sharedWorkspaceGuides } from './shared-workspace-guides';
 import { refreshDiscovery } from './discovery';
 import { setDesktopActions } from './task-discovery';
 import { invalidateSemanticCatalog } from './task-semantic';
-import type { PluginRegistry } from '../shared/workspace-plugins.mjs';
+import type { PluginRegistry, WorkspaceShortcut, InvitePath } from '../shared/workspace-plugins.mjs';
 
 export type OptionField = { key: string; label: string; default: string; area?:'input'|'output'|'toolbar'; hideWhen?: {key:string;value:string}; min?: number; max?: number; entries?: [string,string][] };
 export const installedFields = new Map<string,OptionField[]>();
 export type DesktopEntry = {
+  shortcuts?:WorkspaceShortcut[]; invitePaths?:InvitePath[];
   icon?:string; statusText?:string; badge?:string; relatedFrom?:string[];
   analysis?:Pick<import('./analysis/catalog').AnalysisSpec,'ext'|'sampleTarget'|'largeFile'|'table'> & {second?:string};
   workflow?:string; fileView?: 'compare-image' | 'table';
@@ -30,7 +31,7 @@ export function portalEntries(registry: PluginRegistry): DesktopEntry[] {
     if (!provider || provider === 'core') continue;
     entries.push({provider, group:'workspaces', id:row.id, declared:true, name:row.name,
       description:row.portalDescription ?? row.description, section:row.section, component:row.component, icon:row.icon, hint:row.hint, relatedFrom:row.relatedFrom,
-      guide:row.guide as DesktopEntry['guide']});
+      shortcuts:row.shortcuts,invitePaths:row.invitePaths,guide:row.guide as DesktopEntry['guide']});
   }
   return entries;
 }

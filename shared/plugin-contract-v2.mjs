@@ -78,6 +78,13 @@ export function validateDeclaration(item) {
   const current = new Set(entries(item).map(e=>e.category));
   for (const [category, aliases] of Object.entries(item.translations?.categoryAliases ?? {}))
     check(current.has(category) && list(aliases, key=>leaf(key) && !current.has(key),1,64),'categoryAliases');
+  if (item.portalAccess!==undefined) {
+    check(!passive && list(item.portalAccess,a=>
+      ['features','protocols'].includes(a?.group) && item.contributes[a.group]?.includes(a.slot) &&
+      id(a.section) && list(a.grants,id,0,32) && list(a.routes,id,0,32),1,64),'portalAccess');
+    const routes=item.portalAccess.flatMap(a=>a.routes.map(r=>a.section+'/'+r));
+    check(new Set(routes).size===routes.length,'portalAccess.routes');
+  }
   const permissions = item.permissions ?? [], actions = item.actions ?? [];
   check(list(permissions.map(p=>p.id),id,0,128) && permissions.every(p=>p.id !== 'enabled' && label(p.label) &&
     ['read','write','destructive'].includes(p.risk)), 'permissions');
@@ -87,6 +94,12 @@ export function validateDeclaration(item) {
     ['own','shared'].includes(a.scope) && typeof a.write === 'boolean' &&
     Number.isSafeInteger(a.maxBytes) && a.maxBytes > 0 && a.maxBytes <= 1048576, 'actions.' + a.id);
   for (const e of item.desktop ?? []) {
+    if (e.shortcuts!==undefined) check(e.group==='workspaces' && list(e.shortcuts,s=>
+      id(s?.from) && s.from!==e.id && ['create','open'].includes(s.action) && label(s.label) &&
+      (s.action!=='create' || permissions.some(p=>p.id===s.permission)) &&
+      (s.prefix===undefined || (s.action==='open' && /^[a-z0-9:-]{1,64}$/.test(s.prefix))),1,16),'shortcuts');
+    if (e.invitePaths!==undefined) check(e.group==='workspaces' && list(e.invitePaths,r=>
+      id(r?.prefix) && ['uuid','ipv4'].includes(r.type),1,16),'invitePaths');
     if(e.statusText!==undefined)check(e.group==='workspaces' && label(e.statusText),'statusText');
     if(e.relatedFrom!==undefined)check(e.group==='workspaces' && list(e.relatedFrom,x=>id(x) && x!==e.id,1,32),'relatedFrom');
     if(e.aliases!==undefined)check(list(e.aliases,label,0,128),'aliases');
@@ -196,11 +209,16 @@ export function filterCatalog(items, {categories=[],domains=[],visible=()=>true}
 }
 
 export function validateVariants(items) {
-  const targets = new Set(), identities = new Map();
+  const targets = new Set(), identities = new Map(), routeOwners = new Map();
   for (const item of items) {
     validateDeclaration(item);
     const identity = item.publisher + '/' + item.logicalId;
-    const signature = JSON.stringify([item.kind,item.primaryEntry,entries(item)]);
+    const signature = JSON.stringify([item.kind,item.primaryEntry,entries(item),item.portalAccess]);
+    for (const rule of item.portalAccess ?? []) for (const route of rule.routes) {
+      const key = rule.section+'/'+route;
+      if(routeOwners.has(key) && routeOwners.get(key)!==identity) throw Error('portalAccess: duplicate operation '+key);
+      routeOwners.set(key,identity);
+    }
     if (identities.has(identity) && identities.get(identity) !== signature) throw Error(identity + ': conflicting contributions');
     identities.set(identity,signature);
     for (const platform of item.platforms) {

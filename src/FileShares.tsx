@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Copy, File, Files, Folder, FolderOpen, Globe2, Pencil, Plus, RefreshCw, Search, Server, Trash2, X } from 'lucide-react';
 import { useConfirmation } from './Confirmation';
 import { Modal, ModalCancel, ModalForm } from './project-components';
-import { CreateRelated } from './related-workspaces';
+import { WorkspaceShortcuts } from './related-workspaces';
 import { fileShareRequest, publishedShares } from './planning-share-api';
 import type { FileShare, FileShareState, PublishedShare } from './planning-share-api';
 import { copyText } from './motion-primitives';
@@ -67,7 +67,7 @@ export function PublishedFileShares({ active }: { active: boolean }) {
           <header><div><h2>{share.name}</h2><small>共享范围 · {scopeLabel(share.roots)}</small></div></header>
           <div className="pl-share-detail-body">
             <div className="pl-share-detail-title"><h3>共享范围</h3><small>{scopeLabel(share.roots)}</small></div>
-            <CreateRelated from="file-shares" page="project-todos" resource={share.name}>新建引用此共享的待办清单</CreateRelated>
+            <WorkspaceShortcuts from="file-shares" resource={share.name} />
             <ShareRoots roots={share.roots} />
           </div>
         </section>}
@@ -194,7 +194,7 @@ export default function FileShares({ active }: { active: boolean }) {
                 aria-label={`复制 ${new URL(link).host} 的共享链接`} onClick={() => copy(link)}><Copy size={16} />复制链接</button></li>)}</ul>
             </details>}
             <div className="pl-share-detail-title"><h3>共享范围</h3><small>{scopeLabel(share.roots)}</small></div>
-            <CreateRelated from="file-shares" page="project-todos" resource={share.name}>新建引用此共享的待办清单</CreateRelated>
+            <WorkspaceShortcuts from="file-shares" resource={share.name} />
             <ShareRoots roots={share.roots} />
           </div>
         </section>}
