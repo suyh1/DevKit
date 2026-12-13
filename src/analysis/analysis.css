@@ -299,6 +299,7 @@ details.analysis-file[open] > :not(summary) { margin-block-start: 12px; }
 .file-output-panel pre[role=status] { border: 1px solid color-mix(in srgb, var(--success) 32%, var(--line)); background: color-mix(in srgb, var(--success-tint) 55%, var(--soft)); }
 .file-output-panel > pre, .file-output-panel details pre { font: 12px/1.6 var(--font-mono); }
 .file-output-panel > * { min-width: 0; }
+.file-output-panel > p[role=status] { overflow-wrap: anywhere; white-space: normal; }
 @container (max-width: 700px) {
   .file-workbench .file-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 }
