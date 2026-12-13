@@ -17,6 +17,8 @@
 2. Open **总览** (Overview) and paste JSON, a URL or a log snippet to see matching tools. A URL can open as a quick HTTP request. Drop two ZIP or JAR files to compare them. Once you enable the Excel workbook inspector, you can also drop a spreadsheet here.
 3. Press **Ctrl+K** on Windows or Linux, or **Cmd+K** on macOS, to search. Try `JSON` or `CSV`, open a sample, then import your file. You can copy the result, export it or send it to another tool.
 
+Choose **Preferences → Appearance** to try an enabled theme for 30 seconds. Select **Apply theme** to keep it. Confirm navigation changes and access to recent tool names separately. **Restore default interface** clears both choices and returns to the built-in style.
+
 Tool inputs and results stay in memory by default. DevKit warns about unsaved text tasks before exit or reload. Use **工作区** (Workspace) to save and reopen those tasks. Find the built-in tool directory under **偏好设置 → 使用说明** (Preferences → User Guide). Preferences, favorites, saved API collections and project settings persist locally. Sharing a workspace, connecting to a host, monitoring an endpoint or sending a request uses the network.
 
 In Overview, type a short question and pause to see suggested actions. For example, `9020端口是谁在用` opens the listening-process view filtered to port 9020. Asking for JSON from a TSV file selects the tab delimiter, and asking to read a QR code opens the scanner. The tool library also links to a matching shared action, and global search respects the shared sections available to you. Typo matching and common requests work immediately. Install Offline smart search on the desktop or sharing host for additional Chinese sentence matching on the user’s device. Longer text can be pasted or submitted with **识别内容**.

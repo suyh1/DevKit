@@ -1,3 +1,4 @@
+import { LayoutSettings } from './AppearanceExtensions';
 import FloatingDetails from './FloatingDetails';
 import { openPluginManager } from './official-plugins';
 import type { NoticeKind } from './ToastStack';
@@ -21,7 +22,7 @@ export type GuideLaunchOptions = {
   moduleId?: WorkspaceModuleId;
 };
 
-export default function Settings({ preferences, onChange, favorites, onFavorites, onNotice, onOpenGuide }: { preferences: Preferences; onChange: (value: Preferences) => void; favorites: ToolId[]; onFavorites: (value: ToolId[]) => void; onNotice: (message: string, kind?: NoticeKind, undo?: () => void) => void; onOpenGuide?: (options?: GuideLaunchOptions) => void }) {
+export default function Settings({ trial, setTrial, preferences, onChange, favorites, onFavorites, onNotice, onOpenGuide }: { trial?:string; setTrial?:(id:string)=>void; preferences: Preferences; onChange: (value: Preferences) => void; favorites: ToolId[]; onFavorites: (value: ToolId[]) => void; onNotice: (message: string, kind?: NoticeKind, undo?: () => void) => void; onOpenGuide?: (options?: GuideLaunchOptions) => void }) {
   const { tools, workspaceModules, sharedModuleGroups, hasTool } = useActiveCatalog();
   const file = useRef<HTMLInputElement>(null);
   const update = (patch: Partial<Preferences>) => onChange({ ...preferences, ...patch });
@@ -57,7 +58,7 @@ export default function Settings({ preferences, onChange, favorites, onFavorites
         <SegmentedControl label="明暗模式" value={preferences.theme} onChange={(theme) => update({ theme })}
           options={[{ value: 'system', label: '跟随系统' }, { value: 'light', label: '浅色' }, { value: 'dark', label: '深色' }]} />
       </div>
-      <FloatingDetails className="setting-theme-library" panelTitle="主题风格">
+      <FloatingDetails className="setting-theme-library" panelTitle="主题风格" onToggle={e=>{if(!e.currentTarget.open)setTrial?.('')}}>
         <summary>
           <span className="setting-theme-label">
             <strong>主题风格</strong>
@@ -80,9 +81,9 @@ export default function Settings({ preferences, onChange, favorites, onFavorites
             <span className="theme-preview-mode">预览采用{preferences.theme === 'system' ? '系统明暗' : preferences.theme === 'dark' ? '深色' : '浅色'}</span>
           </div>
           <div className="theme-options">{themeStyles.map(style => {
-            const selected = preferences.themeStyle === style.id;
+            const selected = (trial || activeTheme.id) === style.id;
             return <label key={style.id} className="theme-option" data-preview-style={style.id} data-selected={selected ? 'true' : undefined}>
-              <input type="radio" name="theme-style" value={style.id} checked={selected} onChange={() => update({ themeStyle: style.id })} />
+              <input type="radio" name="theme-style" value={style.id} checked={selected} onChange={() => setTrial?.(style.id)} />
               <span
                 className="theme-preview"
                 aria-hidden="true"
@@ -117,8 +118,12 @@ export default function Settings({ preferences, onChange, favorites, onFavorites
               </span>
             </label>;
           })}</div>
+          {trial && <div className="setting-row"><span>正在试用 · 30 秒后恢复</span>
+            <button type="button" className="secondary-button" onClick={()=>setTrial?.('')}>取消试用</button>
+            <button type="button" className="primary-button" onClick={()=>{update({themeStyle:trial});setTrial?.('')}}>应用主题</button></div>}
         </fieldset>
       </FloatingDetails>
+      <LayoutSettings reset={()=>{setTrial?.('');update({themeStyle:'default'})}} />
       <div className="setting-row">
         <span><strong>界面密度</strong><small>调整工具列表和工作区的留白</small></span>
         <SegmentedControl label="界面密度" value={preferences.density} onChange={(density) => update({ density })}

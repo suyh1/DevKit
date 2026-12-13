@@ -41,8 +41,10 @@ function canScroll(element: HTMLElement | null, delta: number) {
   return delta < 0 ? element.scrollTop > 1 : element.scrollTop + element.clientHeight < element.scrollHeight - 1;
 }
 
+import { useLayout,extensionKey } from './AppearanceExtensions';
 export default function Overview({ onDetect, onChoose, favorites, onFavorite, mode, homeVisit, onBrowse, recent, tasks, onResume, sharedModules = [], pinnedShared = [], onOpenWorkspace, onOpenSearch, library, onLibrary }: Props) {
   const { tools, categories, hasTool } = useActiveCatalog();
+  const { widgets }=useLayout();
   const categoryOrder = categories.map(item => item.name);
   const [screen, setScreen] = useState<OverviewScreen>(homeVisit.screen);
   const [category, setCategory] = useState('全部');
@@ -278,6 +280,12 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
                 <Library size={16} />浏览工具库<ArrowRight size={15} /></button>
             </header>
             <SmartOpen onOpen={onDetect} />
+            {widgets.map(widget=>'layout' in widget && <section className="recent-extension" key={extensionKey(widget)} aria-label={widget.name}>
+              <strong>{widget.name}</strong>
+              {recent.filter(hasTool).slice(0,widget.layout.limit).map(id=>
+                <button key={id} type="button" className="secondary-button" onClick={()=>onChoose(id)}>{tools.find(t=>t.id===id)?.name}</button>)}
+              {!recent.some(hasTool) && <small>使用工具后会显示在这里</small>}
+            </section>)}
             <div className={`home-bento ${topShared.length && onOpenWorkspace ? 'has-shared' : ''}`}>
               <div className="home-bento-card home-bento-primary">
                 <div className="home-bento-head">

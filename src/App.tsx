@@ -32,6 +32,8 @@ import ToolWorkspace from './ToolWorkspace';
 import { toolClient } from './tool-clients';
 import Overview, { type OverviewScreen } from './Overview';
 import type { OpenDetection } from './SmartOpen';
+import { useLayout, useThemeTrial } from './AppearanceExtensions';
+import {normalizeThemeStyle} from './themes';
 import Settings, { type GuideLaunchOptions } from './Settings';
 import ConfigStorage from './ConfigStorage';
 import { migrateLanHosts } from './lan-api';
@@ -65,14 +67,18 @@ function initialPreferences(): Preferences {
 }
 
 export default function App() {
-  const [preferences, setPreferences] = useState(initialPreferences);
   const { ready } = useOfficialPlugins();
   useEffect(() => { void migrateLanHosts(); }, []);
   if (!ready && window.devkitPlugins) return <Skeleton kind="list" label="正在打开工作台…" />;
+  return <ReadyApp />;
+}
+function ReadyApp() {
+  const [preferences, setPreferences] = useState(initialPreferences);
   return <DisplayModeProvider mode={preferences.displayMode}><ConfirmationProvider><SharingProvider><Workbench preferences={preferences} setPreferences={setPreferences} /></SharingProvider></ConfirmationProvider></DisplayModeProvider>;
 }
 function Workbench({ preferences, setPreferences }: { preferences: Preferences; setPreferences: React.Dispatch<React.SetStateAction<Preferences>> }) {
   const plugins = useOfficialPlugins();
+  const layout = useLayout();
   const catalog = useActiveCatalog();
   const { hasWorkspace, hasTool } = catalog;
   const diagramProvider = plugins.registry.tools['mermaid-diagram'];
@@ -370,13 +376,14 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     } catch (error) { setSaveError(`保存失败：${error instanceof Error ? error.message : String(error)}`); }
     finally { setSavingWorkspace(false); }
   }
+  const {trial,setTrial} = useThemeTrial(page==='settings');
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const update = () => { document.documentElement.dataset.themeStyle = preferences.themeStyle; document.documentElement.dataset.theme = preferences.theme === 'system' ? media.matches ? 'dark' : 'light' : preferences.theme; };
+    const update = () => { document.documentElement.dataset.themeStyle = normalizeThemeStyle(trial || preferences.themeStyle); document.documentElement.dataset.theme = preferences.theme === 'system' ? media.matches ? 'dark' : 'light' : preferences.theme; };
     update(); media.addEventListener('change', update);
     try { localStorage.setItem('devkit:preferences', JSON.stringify(preferences)); } catch { notice('偏好设置无法持久保存；本次会话仍然生效。', 'error'); }
     return () => media.removeEventListener('change', update);
-  }, [preferences]);
+  }, [preferences,trial,plugins.extensions]);
   useEffect(() => { try { localStorage.setItem('devkit:favorites', JSON.stringify(favorites)); } catch { notice('收藏无法持久保存，请导出设置备份。', 'error'); } }, [favorites]);
   useEffect(() => { try { localStorage.setItem('devkit:colors', JSON.stringify(colorFavorites)); } catch { notice('收藏色无法保存，请导出备份。', 'error'); } }, [colorFavorites]);
   useEffect(() => {
@@ -437,7 +444,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   }, () => sharedTabs.close(entry.id)))];
   const searchShortcut = modShortcut('K');
   const runShortcut = modShortcut('↵');
-  return <div className={`app ${collapsed ? narrow ? 'drawer-closed' : 'sidebar-collapsed' : ''}`} data-density={preferences.density} style={{ '--code-size': `${preferences.fontSize}px` } as CSSProperties}>
+  return <div data-navigation={layout.sidebar?'compact':undefined} className={`app ${collapsed ? narrow ? 'drawer-closed' : 'sidebar-collapsed' : ''}`} data-density={preferences.density} style={{ '--code-size': `${preferences.fontSize}px` } as CSSProperties}>
 <MotionPresence kind="drawer" present={!collapsed && narrow}>{!collapsed && narrow && <button className="sidebar-backdrop" tabIndex={-1} aria-label="关闭工具导航" onClick={() => setCollapsed(true)} />}</MotionPresence>
     {collapsed && !narrow && hint && <div role="tooltip" className="sidebar-hint" style={{left:hint.left,top:hint.top}}>{hint.label}</div>}
     <aside onPointerOver={e => { if (e.pointerType !== 'touch') showSidebarHint(e.target); }} onPointerLeave={() => setHint(undefined)} onFocus={e => showSidebarHint(e.target)} onBlur={() => setHint(undefined)} onClick={() => setHint(undefined)} inert={narrow && collapsed} className="sidebar" role={narrow && !collapsed ? 'dialog' : undefined} aria-modal={narrow && !collapsed ? true : undefined} aria-label="工具导航与工作台"><button className="brand" onClick={() => navigate('home')} title="工作台总览"><span className="brand-mark"><Code2 size={22} /></span><span className="brand-word"><strong>DevKit<span>.</span></strong><small>本地开发工作台</small></span></button>
@@ -500,7 +507,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
           const openedId = openTool(id, fresh, undefined, options);
           if (openedId && trigger) libraryOrigins.current.set(openedId, trigger);
         }} favorites={visibleFavorites} onFavorite={toggleFavorite} recent={visibleRecent} tasks={visibleTasks} onResume={focusTask} sharedModules={sharedModules} pinnedShared={pinnedShared} onOpenWorkspace={navigate} onOpenSearch={() => setSearchOpen(true)} library={preferences.library} onLibrary={library => setPreferences(current => ({ ...current, library }))} /></div>
-        <div data-motion-page inert={page !== 'settings'} hidden={page !== 'settings'} className="workspace"><Settings preferences={preferences} onChange={setPreferences} favorites={favorites} onFavorites={setFavorites} onNotice={notice} onOpenGuide={(opts) => setGuideConfig(opts ?? { tab: 'shared' })} /></div>
+        <div data-motion-page inert={page !== 'settings'} hidden={page !== 'settings'} className="workspace"><Settings trial={trial} setTrial={setTrial} preferences={preferences} onChange={setPreferences} favorites={favorites} onFavorites={setFavorites} onNotice={notice} onOpenGuide={(opts) => setGuideConfig(opts ?? { tab: 'shared' })} /></div>
 {visibleTasks.map(task => { const CustomWorkbench = toolClient(task.toolId)?.Workbench; const tool = tools.find(item => item.id === task.toolId)!, Icon = toolIcons[task.toolId]; const opener = libraryOrigins.current.get(task.id);
           const headingActions = <>{opener?.isConnected && <button className="secondary-button" onClick={() => {
             if (overviewMode === 'home') navigate('home', false, 'library');

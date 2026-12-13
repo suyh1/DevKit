@@ -1,4 +1,6 @@
-export const themeStyles = [
+import type { Extension,Palette } from './AppearanceExtensions';
+type Style = { id:string; name:string; description:string; tag:string; colors:string[]; preview:{light:Palette;dark:Palette} };
+const base:Style[] = [
   {
     id: 'default',
     name: '默认主题',
@@ -131,10 +133,32 @@ export const themeStyles = [
       dark: { bg: '#1f1614', surface: '#2d201d', accent: '#ffa180', line: '#5a4139', text: '#fceddf' },
     },
   },
-] as const;
+
+];
+export const themeStyles=base.slice();
 
 export type ThemeStyle = typeof themeStyles[number]['id'];
-export const themeStyleIds: readonly ThemeStyle[] = themeStyles.map(style => style.id);
+export function syncThemes(extensions: Extension[]) {
+  const items:Style[]=[];
+  const rules:string[]=[];
+  for(const entry of extensions) {
+    if(!('tokensVersion' in entry) || entry.id==='default' || !/^[a-z][a-z0-9-]*$/.test(entry.id)) continue;
+    const {id,name,description,light,dark}=entry;
+    items.push({id,name,description,tag:'插件',colors:[light.bg,light.accent,dark.bg],preview:{light,dark}});
+    for(const [mode,tokens] of Object.entries({light,dark})) {
+      const pairs=Object.entries(tokens).filter(([k,v])=>/^[a-z-]+$/.test(k)&&/^#[a-f0-9]{6}$/i.test(v));
+      rules.push(':root[data-theme-style="'+id+'"][data-theme="'+mode+'"]{'+pairs.map(([k,v])=>'--'+k+':'+v).join(';')+'}');
+    }
+  }
+  themeStyles.splice(0,themeStyles.length,...base.filter(b=>!items.some(item=>item.id===b.id)),...items);
+  if(typeof document==='undefined' || !document.head) return;
+  document.getElementById('installed-theme-tokens')?.remove();
+  if(!rules.length)return;
+  const style=document.createElement('style');
+  style.id='installed-theme-tokens';
+  style.textContent=rules.join('\n');
+  document.head.append(style);
+}
 export function normalizeThemeStyle(value: unknown): ThemeStyle {
   return themeStyles.find(style => style.id === value)?.id ?? 'default';
 }

@@ -110,7 +110,7 @@ async function verify(window) {
     }
   } finally { dialog.showOpenDialog = select; }
 
-  const { plugins, revisions, registry } = await js('window.devkitPlugins.request("snapshot")');
+  const { plugins, revisions, registry, extensions=[] } = await js('window.devkitPlugins.request("snapshot")');
   assert.deepEqual(revisions, Object.fromEntries(packages.map(item => [item.id, item.sha256])),
     '实际加载的插件与本次构建不一致。');
   const tools = [], pages = [];
@@ -120,7 +120,8 @@ async function verify(window) {
     assert.match(sha256, /^[a-f0-9]{64}$/);
     assert.equal(plugin.installedSha256, sha256, id + ' 安装摘要不匹配。');
     for (const [group, slots] of Object.entries(plugin.contributes)) {
-      for (const slot of slots) {
+      for (const value of slots) {
+        const slot = value.id ?? value;
         // SSH Node packages are picked by remote target, while the registry
         // exposes a single shared feature across all target platforms.
         if (group === 'features' && slot === 'ssh-node-v1' && plugin.kind === 'runtime') {
@@ -134,12 +135,68 @@ async function verify(window) {
           + '，请检查 shared/workspace-plugins.mjs、shared/sharing.mjs 和清单中的贡献项。');
         if (group === 'tools') tools.push(slot);
         else if (group === 'workspaces') pages.push({ id, slot, added: newWorkspaces.includes(slot) });
-        else if (slot !== 'task-search-v1') console.log(id + ' · ' + group + '/' + slot + ' 已注册，未执行该扩展的功能测试。');
+        else if (slot !== 'task-search-v1' && !['themes','ui'].includes(group)) console.log(id + ' · ' + group + '/' + slot + ' 已注册，未执行该扩展的功能测试。');
       }
     }
     console.log(id + ' · 已导入并核对 SHA-256 ' + sha256);
   }
 
+  if (!interactive && extensions.length) {
+    const click = selector => js(query(selector)+'.click()');
+    const settings = '.sidebar button[title="设置"]';
+    await click(settings);
+    await wait(query('.extension-options')+'?.checkVisibility()', '设置未打开');
+    const themes=extensions.filter(e=>e.tokensVersion);
+    const layouts=extensions.filter(e=>e.layout);
+    if (themes.length) {
+      await click('.setting-theme-library summary');
+      await wait(query('.setting-theme-library [popover]')+'?.matches(":popover-open")','风格选择器未打开');
+      for(const ext of themes) {
+        const option='input[name=theme-style][value="'+ext.id+'"]';
+        const saved='JSON.parse(localStorage.getItem("devkit:preferences")).themeStyle';
+        const applied='document.documentElement.dataset.themeStyle';
+        const before=await js(saved);
+        await wait(query(option),'缺少已安装的主题');
+        await click(option);
+        await wait(applied+'==='+JSON.stringify(ext.id),'试用未生效');
+        assert.equal(await js(saved),before);
+        await click('.theme-picker .secondary-button');
+        await wait(applied+'==='+JSON.stringify(before),'取消试用未恢复');
+        await click(option);
+        await wait(query('.theme-picker .primary-button'),'未提供应用操作');
+        await click('.theme-picker .primary-button');
+        await wait(saved+'==='+JSON.stringify(ext.id),'主题未保存');
+        for (const mode of ['dark','light','system']) {
+          await click('.settings-page [aria-label="明暗模式"] button[value="'+mode+'"]');
+          await wait('JSON.parse(localStorage.getItem("devkit:preferences")).theme==='+JSON.stringify(mode),'明暗未更新');
+          const actual=await js(applied.replace('themeStyle','theme'));
+          assert.equal(await js('getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()'),ext[actual].bg);
+        }
+        console.log(ext.provider+' · 已验证主题试用、取消、应用及三种明暗模式');
+      }
+      if(await js(query('.setting-theme-library')+'.open'))await click('.setting-theme-library summary');
+    }
+    for(const ext of layouts) {
+      const selector='.extension-options input[data-extension="'+ext.provider+'/'+ext.id+'"]';
+      await wait(query(selector),'缺少布局选项');
+      await click(selector);
+      await wait(query('.confirm-dialog[open] .confirm-cancel'),'缺少授权确认');
+      await click('.confirm-cancel');
+      assert.equal(await js(query(selector)+'.checked'),false);
+      await click(selector);
+      await wait(query('.confirm-dialog[open] .confirm-discard'),'缺少再次授权入口');
+      await click('.confirm-discard');
+      await wait(query(selector)+'.checked','授权后未启用');
+      if(ext.mode==='replace')await wait(query('.app[data-navigation]'),'导航未切换');
+    }
+    await click('.sidebar .brand');
+    if(layouts.some(ext=>ext.mode==='append')) await checkLayout('总览组件','.recent-extension');
+    await click(settings);
+    await click('.extension-options > button');
+    await wait('document.documentElement.dataset.themeStyle==="default" && !document.querySelector(".recent-extension,.app[data-navigation]")','恢复失败');
+    await click('.sidebar .brand');
+    console.log('外观 · 已核对组合与恢复默认界面');
+  }
   const search = registry.features['task-search-v1'];
   if (search && !interactive) {
     const url = '/official-plugins/assets/' + search + '/worker.js?v=' + revisions[search];

@@ -102,3 +102,33 @@ export function validateVariants(items) {
     }
   }
 }
+
+// Only allow semantic colors. No arbitrary style strings, scripts or URLs.
+const colors = new Set(('bg surface surface-raised soft text muted subtle line line-strong accent accent-hover accent-ink tint '+
+  'syntax-key syntax-string syntax-number syntax-keyword syntax-type syntax-function focus selection disabled warning error '+
+  'chart terminal-bg terminal-text').split(' '));
+function luminance(hex) {
+  return [1,3,5].reduce((sum,offset,i)=>{
+    const c=parseInt(hex.slice(offset,offset+2),16)/255;
+    return sum + [0.2126,0.7152,0.0722][i]*(c<=0.04045?c/12.92:((c+0.055)/1.055)**2.4);
+  },0);
+}
+export function validateTokens(tokens) {
+  for (const [key,value] of Object.entries(tokens)) {
+    if (!colors.has(key) || typeof value!=='string' || !/^#[a-f0-9]{6}$/i.test(value)) throw Error('Invalid token '+key);
+  }
+  for (const key of ['line','bg','surface','muted','text','accent','accent-ink']) if (!tokens[key]) throw Error('Missing token '+key);
+  for (const [a,b] of [['bg','text'],['surface','text'],['surface','muted'],['accent','accent-ink']]) {
+    const x=luminance(tokens[a]),y=luminance(tokens[b]);
+    if ((Math.max(x,y)+0.05)/(Math.min(x,y)+0.05)<4.5) throw Error('Insufficient contrast: '+a+'/'+b);
+  }
+  return tokens;
+}
+export function validateLayout(entry,layout) {
+  const permitted = {'shell.navigation':'sidebar','overview.widgets':'recent'};
+  if (!Object.hasOwn(permitted,entry.slot) || layout.component !== permitted[entry.slot] ||
+      Object.keys(layout).some(k=>!['component','limit'].includes(k)) ||
+      (layout.component === 'recent' ? !Number.isInteger(layout.limit) || layout.limit<1 || layout.limit>8 : 'limit' in layout))
+    throw Error('Unsupported layout: '+entry.slot);
+  return layout;
+}

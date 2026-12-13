@@ -1,3 +1,4 @@
+import { validateTokens, validateLayout } from '../shared/plugin-contract-v2.mjs';
 import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
@@ -17,6 +18,19 @@ const appRoot = fileURLToPath(new URL('../', import.meta.url));
 const searchAssets = ['worker.js', 'ort.mjs', 'ort.wasm', 'action-vectors.json',
   ...['config.json','tokenizer_config.json','tokenizer.json','onnx/model_quantized.onnx'].map(name => 'bge-small-zh-v1.5/' + name)];
 const publicFiles = { 'mermaid-v1': ['mermaid.min.js'] };
+
+function appearance(directory,plugin) {
+  function read(file) {
+    const resource = path.join(directory,file);
+    if (lstatSync(resource).size>16384) throw Error('外观资源过大。');
+    return JSON.parse(readFileSync(resource,'utf8'));
+  }
+  return [
+    ...(plugin.contributes.themes ?? []).map(v=>({...v,provider:plugin.id,description:plugin.description,
+      light:validateTokens(read(v.light)),dark:validateTokens(read(v.dark))})),
+    ...(plugin.contributes.ui ?? []).map(v=>({...v,provider:plugin.id,description:plugin.description,layout:validateLayout(v,read(v.layout))})),
+  ];
+}
 
 function requiredFiles(plugin) {
   if (plugin.kind === 'theme') return plugin.contributes.themes.flatMap(v=>[v.light,v.dark]);
@@ -74,6 +88,7 @@ function checkFiles(directory, plugin, files) {
     const {entry,entryEn,input,inputEn,output,outputEn,...packaged} = manifest;
     if (!isDeepStrictEqual(packaged,declared)) throw Error('插件包与签名声明不一致。');
     if (['theme','ui'].includes(plugin.kind)) {
+      appearance(directory,plugin);
       const assets = new Set(['plugin.json',...requiredFiles(plugin)]);
       if (!files || Object.keys(files).some(f=>!assets.has(f))) throw Error('外观包只能包含已声明的数据。');
     }
@@ -297,7 +312,9 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     }
     const resources = activePackages.filter(p => p.service?.resources).flatMap(p => p.contributes.workspaces);
     const collaboration = activePackages.filter(p => p.collaboration).map(p => p.id);
-    return { plugins, revisions, styles, registry, desktop, resources, collaboration, clients: activePackages.filter(p => p.client).map(p => p.id) };
+    const extensions = activePackages.filter(p=>['theme','ui'].includes(p.kind))
+      .flatMap(p=>appearance(path.join(directory,p.id,p.sha256),p));
+    return { plugins, revisions, styles, registry, desktop, ...(extensions.length && {extensions}), resources, collaboration, clients: activePackages.filter(p => p.client).map(p => p.id) };
   }
   function list() { return snapshot().plugins; }
   function current(id) {

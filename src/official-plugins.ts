@@ -1,3 +1,5 @@
+import type { Extension } from './AppearanceExtensions';
+import { syncThemes } from './themes';
 import { setToolClients } from './tool-clients';
 import { setSearchProvider } from './task-discovery';
 import type { DesktopEntry } from './desktop-entries';
@@ -55,7 +57,7 @@ declare global {
 const subscribers = new Set<() => void>();
 const emptySnapshot = () => ({
   registry: createPluginRegistry([]), searchId: '', revisions: {} as Record<string, string>, styles: [] as string[],
-  resources: [] as string[], collaboration: [] as string[], desktop: [] as DesktopEntry[], ready: false, plugins: [] as OfficialPlugin[], error: '',
+  extensions: [] as Extension[], resources: [] as string[], collaboration: [] as string[], desktop: [] as DesktopEntry[], ready: false, plugins: [] as OfficialPlugin[], error: '',
 });
 let snapshot = emptySnapshot();
 let cleanup: (() => void) | undefined;
@@ -91,6 +93,7 @@ export function registerDesktopCatalog(sync: NonNullable<typeof syncDesktop>) {
 
 function publish(next: typeof snapshot) {
   if (JSON.stringify(next) === JSON.stringify(snapshot)) return;
+  syncThemes(next.extensions);
   syncDesktop?.(next.desktop, next.registry);
   snapshot = next;
   subscribers.forEach(notify => notify());
@@ -129,7 +132,7 @@ async function readSnapshot(epoch: number) {
   const desktop = window.devkitPlugins;
   let timeout: number | undefined;
   try {
-    let result: { resources?: string[]; collaboration?: string[]; clients?: string[] } & Pick<typeof snapshot, 'registry' | 'revisions' | 'styles'> & { plugins?: OfficialPlugin[]; desktop?: DesktopEntry[] };
+    let result: { extensions?:Extension[]; resources?: string[]; collaboration?: string[]; clients?: string[] } & Pick<typeof snapshot, 'registry' | 'revisions' | 'styles'> & { plugins?: OfficialPlugin[]; desktop?: DesktopEntry[] };
     if (desktop) result = await desktop.request('snapshot');
     else {
       const access = remoteAccess();
@@ -184,7 +187,7 @@ async function readSnapshot(epoch: number) {
       applyStyles(modules.map(([id]) => id).filter(id => styles.includes(id)), revisions);
       clientRevision = clientError ? '' : revision;
     }
-    publish({ registry, revisions, styles, plugins, resources: result.resources ?? [], collaboration: result.collaboration ?? [], desktop: desktop ? result.desktop ?? [] : [], searchId: registry.features['task-search-v1'] || '', ready: true, error: clientError });
+    publish({ registry, revisions, styles, plugins, extensions:(result.extensions ?? []).filter(e=>e.surfaces.includes(desktop?'desktop':'portal')), resources: result.resources ?? [], collaboration: result.collaboration ?? [], desktop: desktop ? result.desktop ?? [] : [], searchId: registry.features['task-search-v1'] || '', ready: true, error: clientError });
   } catch (failure) {
     if (epoch !== generation) return;
     const error = desktop ? (failure as Error).message : controller?.signal.aborted
