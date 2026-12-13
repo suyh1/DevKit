@@ -43,4 +43,4 @@ jobs:
       - run: npm --prefix .devkit-plugins run test:services
       - run: node --test server/lan-protocols.check.mjs server/plugin-delivery.check.mjs server/plugin-download.check.mjs server/offline-plugins.check.mjs server/plugin-library-http.check.mjs server/desktop-plugin-cli.check.mjs
       - run: node --test server/config-restore.check.mjs server/config-plugin-cli.check.mjs server/plugin-recovery.check.mjs
-      - run: node --test --test-name-pattern="shared host editing and SSH/SFTP" server/lan-workspaces.check.mjs
+      - run: npm --prefix .devkit-plugins run test:integration

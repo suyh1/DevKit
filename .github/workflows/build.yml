@@ -170,6 +170,8 @@ jobs:
         env:
           DEVKIT_TEST_PLUGINS: '1'
         run: node --test server/planning-sharing.check.mjs server/workspace-sharing.check.mjs server/plugin-delivery.check.mjs server/workspace-plugins.check.mjs server/collaboration.check.mjs server/lan-protocols.check.mjs
+      - run: npm --prefix .devkit-plugins run test:integration
+        if: inputs.full_regression
       - run: npm --prefix .devkit-plugins run test:services
         if: inputs.full_regression
       - run: node --test .devkit-plugins/tests/delivery.host.mjs

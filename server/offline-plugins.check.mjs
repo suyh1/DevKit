@@ -1,4 +1,3 @@
-import { fixture as serviceFixture, serviceTest } from '../scripts/service-fixture.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
@@ -11,7 +10,6 @@ import JSZip from 'jszip';
 import { pluginManifest, publicKey, signedCatalog } from '../scripts/plugin-fixture.mjs';
 import { createOfficialPluginStore } from './official-plugins.mjs';
 import { catalogUrl } from './plugin-catalog.mjs';
-const { createCronManager } = await serviceFixture('cron-jobs');
 import { runPluginCommand } from './plugin-commands.mjs';
 
 async function pack(version, metadata = {}, content = version, background = false) {
@@ -285,61 +283,4 @@ test('disconnect cancels an unfinished catalog read and drops the connection', {
   store.library.disconnect();
   await assert.rejects(scan, /取消/);
   await closed.promise;
-});
-
-serviceTest('cron installs bind consent to the selected package and keep paused jobs paused across every source', async t => {
-  const id = 'cron-jobs';
-  const current = await pack('1.1.0', { id }, undefined, true), old = await pack('1.0.2', { id, contributes: undefined }, undefined, true);
-  const { store: host, put, root, folder } = await fixture(t, current.item);
-  const packageFile = await put(current.item.filename, current.bytes);
-  const address = await sharing(t, host);
-  const directory = path.join(root, 'client');
-  const client = createOfficialPluginStore({ catalogFile: path.join(root, 'base.json'), directory, publicKey,
-    fetchPackage: async url => new Response(url === catalogUrl ? signedCatalog(current.item) : current.bytes) });
-  await client.setOfflineFolder(folder);
-  const manager = await createCronManager(path.join(root, 'configs'), client);
-  t.after(() => manager.close());
-  await manager.request('upsert', { name: 'restored', enabled: true, schedule: '0 0 1 1 *', timezone: 'UTC', command: 'unused' });
-  const paused = () => {
-    assert.equal(client.has(id), false);
-    assert.equal(manager.pausedJobCount, 1);
-  };
-  const preview = await client.previewImport(packageFile);
-  assert.equal(preview.status, 'available');
-  paused(); // Cancelling a preview changes nothing.
-  await writeFile(packageFile, old.bytes);
-  await assert.rejects(client.importFile(packageFile, { ...preview, confirmSchedule: true }), /校验失败/);
-  paused();
-  await writeFile(packageFile, current.bytes);
-  await client.importFile(packageFile, { ...preview, confirmSchedule: true });
-  assert.equal(manager.pausedJobCount, 0);
-  const stale = await client.previewImport(packageFile);
-  await client.change(id, 'disable');
-  await assert.rejects(client.importFile(packageFile, stale), /状态已变化/);
-  paused();
-
-  for (const args of [['import', packageFile], ['install', id, '--offline'], ['install', id, '--lan', address], ['install', id]]) {
-    await client.change(id, 'uninstall');
-    assert.match(await runPluginCommand(client, args), /enable cron-jobs/);
-    paused();
-    await runPluginCommand(client, args);
-    paused();
-    await writeFile(path.join(directory, id + '.json'), JSON.stringify({
-      status: 'disabled', sha256: old.item.sha256, proof: JSON.parse(signedCatalog(old.item)),
-    }));
-    const legacy = client.list()[0];
-    assert.equal(legacy.status, 'incompatible');
-    assert.equal(legacy.preference, 'disabled');
-    assert.equal(legacy.recordedVersion, '1.0.2');
-    await runPluginCommand(client, args);
-    assert.equal(client.list()[0].installedVersion, '1.1.0');
-    paused();
-  }
-  await client.importFile(packageFile);
-  paused();
-  await runPluginCommand(client, ['enable', id]);
-  assert.equal(manager.pausedJobCount, 0);
-  const { jobs, history } = await manager.request('get');
-  assert.ok(Date.parse(jobs[0].nextRunAt) > Date.now());
-  assert.deepEqual(history, []);
 });
