@@ -568,3 +568,34 @@ test('a bundled version is not reported as installed when the online catalog omi
     assert.doesNotMatch(output, /1\.1\.0|均为最新|未找到已安装/);
   }
 });
+
+test('queued background activation is cancelled after disable, uninstall or replacement while ordinary calls still fail', async t => {
+  const { first, store, directory } = await offlineFixture(t);
+  const { id, sha256 } = first.item;
+  await writeFile(first.archive, first.bytes);
+  await store.importFile(first.archive);
+  let opens = 0;
+  const open = () => ++opens;
+  assert.equal(await store.withPlugin(id, open, sha256), 1);
+  await store.withPlugin(id, open, '0'.repeat(64));
+  await store.change(id, 'disable');
+  await store.withPlugin(id, open, sha256);
+  await assert.rejects(store.withPlugin(id, open));
+  await store.change(id, 'enable');
+  assert.equal(await store.withPlugin(id, open, sha256), 2);
+  await assert.rejects(store.withPlugin(id, () => { throw Error('open failed'); }, sha256), /open failed/);
+  await store.change(id, 'uninstall');
+  await store.withPlugin(id, open, sha256);
+  await assert.rejects(store.withPlugin(id, open));
+  assert.equal(opens, 2);
+
+  // The external owner commits an uninstall while startup waits on its lock.
+  await store.importFile(first.archive);
+  const { acquireProjectLock } = await import('./project-lock.mjs');
+  const release = await acquireProjectLock(path.join(directory, id));
+  const pending = store.withPlugin(id, open, sha256);
+  try { await rm(path.join(directory, id + '.json')); }
+  finally { await release(); }
+  assert.equal(await pending, undefined);
+  assert.equal(opens, 2);
+});

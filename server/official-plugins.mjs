@@ -448,14 +448,21 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     }
     try { return await fn(control); } finally { await release(); }
   }
-  async function withPlugin(id, fn) {
-    baseEntry(id);
+  async function withPlugin(id, fn, backgroundRevision) {
+    // A queued auto-start belongs to one activation. Recheck inside the same
+    // lock used for disable, rollback and uninstall before creating a lease.
+    if (backgroundRevision !== undefined) {
+      if (!backgroundRevision || current(id)?.sha256 !== backgroundRevision) return;
+    } else baseEntry(id);
     const lease = await locked(id, async control => {
-      if (!has(id)) throw new Error('请先启用「' + baseEntry(id).name + '」。');
+      const active = current(id);
+      if (backgroundRevision !== undefined && active?.sha256 !== backgroundRevision) return;
+      if (!active) throw new Error('请先启用「' + baseEntry(id).name + '」。');
       const name = path.join(control, 'use-' + process.pid + '-' + randomUUID());
       await writeFile(name, '', { flag: 'wx' });
       return name;
     });
+    if (!lease) return;
     try { return await fn(); } finally { await unlink(lease); }
   }
   async function ensureIdle(control) {

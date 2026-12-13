@@ -87,13 +87,14 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
     }
     return active.get(section).loading;
   }
-  async function invoke(section, work) {
+  async function invoke(section, work, activation) {
     const item = !stopped && provider(section);
     if (!item) throw unavailable();
     const pending = plugins.withPlugin(item.id, async () => {
+      if (activation && (stopped || started.get(section) !== activation)) return;
       if (stopped || provider(section)?.sha256 !== item.sha256) throw unavailable();
       return work(await get(section, item));
-    });
+    }, activation?.revision);
     requests.add(pending);
     try { return await pending; } finally { requests.delete(pending); }
   }
@@ -118,16 +119,17 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
       if (key !== id + '/' + revisions[id]) retire(section);
     }
     if (!background) return;
-    for (const [section, revision] of started) {
-      if (revisions[registry.workspaces[section]] !== revision) started.delete(section);
+    for (const [section, activation] of started) {
+      if (registry.workspaces[section] !== activation.id || revisions[activation.id] !== activation.revision) started.delete(section);
     }
     for (const [section, id] of Object.entries(registry.workspaces)) {
       if (id === 'core' || active.has(section) || !background(section)) continue;
       if (!started.has(section) && plugins.current(id)?.service?.background) {
         // File notifications can repeat for a single activation. A failed open
         // is retried by a request or a new activation, never in a watch loop.
-        started.set(section, revisions[id]);
-        void invoke(section, () => {}).catch(error => console.error('插件后台启动失败', section, error.message));
+        const activation = {id, revision: revisions[id]};
+        started.set(section, activation);
+        void invoke(section, () => {}, activation).catch(error => console.error('插件后台启动失败', section, error.message));
       }
     }
   }
