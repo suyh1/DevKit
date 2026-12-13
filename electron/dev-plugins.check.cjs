@@ -51,6 +51,7 @@ app.once('browser-window-created', (_event, window) => {
 });
 
 async function verify(window) {
+  const { adapterTypes } = await import('../shared/plugin-contract-v2.mjs');
   const js = code => window.webContents.executeJavaScript(code, true);
   const query = selector => 'document.querySelector(' + JSON.stringify(selector) + ')';
   const wait = async (condition, label, milliseconds = 10_000) => {
@@ -129,7 +130,7 @@ async function verify(window) {
         const slot = value.id ?? value;
         // SSH Node packages are picked by remote target, while the registry
         // exposes a single shared feature across all target platforms.
-        if (group === 'features' && slot === 'ssh-node-v1' && plugin.kind === 'runtime') {
+        if (group === 'features' && slot === adapterTypes.nodeRuntime && plugin.kind === 'runtime') {
           const provider = registry.features[slot];
           assert.ok(plugins.some(item => item.id === provider && item.kind === 'runtime'
             && item.contributes.features.includes(slot) && revisions[provider]), id + ' 未注册 SSH Node 运行时。');
@@ -140,7 +141,7 @@ async function verify(window) {
           + '，请检查 shared/workspace-plugins.mjs、shared/sharing.mjs 和清单中的贡献项。');
         if (group === 'tools') tools.push(slot);
         else if (group === 'workspaces') pages.push({ id, slot, added: newWorkspaces.includes(slot) });
-        else if (slot !== 'task-search-v1' && !['themes','ui'].includes(group)) console.log(id + ' · ' + group + '/' + slot + ' 已注册，未执行该扩展的功能测试。');
+        else if (slot !== adapterTypes.search && !['themes','ui'].includes(group)) console.log(id + ' · ' + group + '/' + slot + ' 已注册，未执行该扩展的功能测试。');
       }
     }
     console.log(id + ' · 已导入并核对 SHA-256 ' + sha256);
@@ -287,7 +288,7 @@ async function verify(window) {
     await click('.sidebar .brand');
     console.log('外观 · 已核对组合与恢复默认界面');
   }
-  const search = registry.features['task-search-v1'];
+  const search = registry.features[adapterTypes.search];
   if (search && !interactive) {
     const url = '/official-plugins/assets/' + search + '/worker.js?v=' + revisions[search];
     const result = await js(`new Promise((resolve, reject) => {

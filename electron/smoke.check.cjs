@@ -152,7 +152,7 @@ app.on('browser-window-created', (_event, window) => {
       }
       if (process.env.DEVKIT_TEST_BASIC_TOOLS_ONLY === '1') {
         await require('./basic-tools-smoke.cjs').basicTools(window, output);
-        await require('./workflows-smoke.cjs')(window, output);
+        await require('./plugin-test-suite.cjs').desktop('workflows-smoke')(window, output);
         await require('./plugin-test-suite.cjs').desktop('analysis-workflows-smoke')(window);
         clearTimeout(timeout); app.exit(0); return;
       }
@@ -240,16 +240,7 @@ app.on('browser-window-created', (_event, window) => {
         clearTimeout(timeout); app.exit(0); return;
       }
       if (process.env.DEVKIT_TEST_GEOGRAPHY_ONLY === '1') {
-        window.webContents.setBackgroundThrottling(false);
-        window.setMinimumSize(360, 600); window.setSize(1440, 1000);
-        await window.webContents.executeJavaScript('document.querySelector(".overview-library-entry").click()');
-        await waitFor('!document.querySelector(".home-catalog").inert');
-        await window.webContents.executeJavaScript('document.querySelector(\'button[aria-label="新建经纬度工具任务"]\').click()');
-        await waitFor('!!document.querySelector(".geo-workbench .editor-footer button")');
-        await window.webContents.executeJavaScript('[...document.querySelectorAll(".geo-workbench .editor-footer button")].find(b=>b.textContent.includes("示例")).click()');
-        await window.webContents.executeJavaScript('document.querySelector(".geo-workbench .run-button").click()');
-        await waitFor('!!document.querySelector(".geo-workbench .status-success")');
-        await require('./geography-smoke.cjs')(window, output);
+        await require('./plugin-test-suite.cjs').desktop('geography-smoke').standalone(window, output, waitFor);
         clearTimeout(timeout); app.exit(0); return;
       }
       if (process.env.DEVKIT_TEST_WITHOUT_SHARING_SETTINGS !== '1') {
@@ -377,7 +368,7 @@ app.on('browser-window-created', (_event, window) => {
       }
       await window.webContents.executeJavaScript('new Promise(resolve => setTimeout(resolve, 200))');
       await fs.writeFile(path.join(output, 'preview-text-stats.png'), (await window.webContents.capturePage()).toPNG());
-      await require('./workflows-smoke.cjs')(window, output);
+      await require('./plugin-test-suite.cjs').desktop('workflows-smoke')(window, output);
       await require('./plugin-test-suite.cjs').desktop('analysis-workflows-smoke')(window);
       const file = await saveCase(window, 'workbench', async () => {
         const saved = await window.webContents.executeJavaScript('window.devkitDesktop.saveText("本地离线保存", "saved.txt")');

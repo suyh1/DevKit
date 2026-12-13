@@ -31,7 +31,7 @@ try {
   } else {
   if (!client) throw Error('评估智能搜索需要已安装依赖的 DevKit-Plugins 源码。');
   const repo = await searchSource();
-  const {cases,optionalQueries,ids,checkWorker}=await import(pathToFileURL(join(repo,'plugins/task-search/evaluation.mjs')));
+  const {cases,optionalQueries,ids,checkWorker}=await import(pathToFileURL(join(repo,'scripts/desktop/search.mjs')));
   (await server.ssrLoadModule('/src/task-discovery.ts')).setSearchProvider(client);
   const [{ taskActions, findTaskAction, isTaskQuery, normalizeActionQuery }, { requestedText }, { inspectContent }] = await Promise.all([
     server.ssrLoadModule('/src/task-discovery.ts'), server.ssrLoadModule('/src/task-language.ts'),
