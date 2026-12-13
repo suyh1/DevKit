@@ -11,6 +11,7 @@ import { useSyncExternalStore } from 'react';
 
 export type PluginStatus = 'available' | 'enabled' | 'disabled' | 'incompatible';
 export type OfficialPlugin = {
+  themePreviews?: {id:string;light:import('./AppearanceExtensions').Palette;dark:import('./AppearanceExtensions').Palette}[];
   nameEn?: string; descriptionEn?: string; categoryEn?: string; tags?: string[];
   configGuide?: import('../shared/config-directory.mjs').ConfigGuideEntry[];
   installedGuide?: import('../shared/config-directory.mjs').ConfigGuideEntry[];
@@ -65,7 +66,7 @@ declare global {
 const subscribers = new Set<() => void>();
 const emptySnapshot = () => ({
   registry: createPluginRegistry([]), searchId: '', revisions: {} as Record<string, string>, styles: [] as string[],
-  extensions: [] as Extension[], resources: [] as string[], collaboration: [] as string[], desktop: [] as DesktopEntry[], ready: false, plugins: [] as OfficialPlugin[], error: '',
+  themeAccess: [] as Extension[], extensions: [] as Extension[], resources: [] as string[], collaboration: [] as string[], desktop: [] as DesktopEntry[], ready: false, plugins: [] as OfficialPlugin[], error: '',
 });
 let snapshot = emptySnapshot();
 let cleanup: (() => void) | undefined;
@@ -174,7 +175,7 @@ async function readSnapshot(epoch: number) {
     if (!desktop) setSharedRequestError('');
     const searchId = registry.features[adapterTypes.search];
     const ids = (result.clients ?? []).filter(id => desktop || id === searchId);
-    const revision = JSON.stringify(ids.map(id => [id, revisions[id]]));
+    const revision = JSON.stringify([ids.map(id => [id, revisions[id]]),registry.tools]);
     let clientError = '';
     if (revision !== clientRevision) {
       const results = await Promise.allSettled(ids.map(async id => {
@@ -195,7 +196,9 @@ async function readSnapshot(epoch: number) {
       applyStyles(modules.map(([id]) => id).filter(id => styles.includes(id)), revisions);
       clientRevision = clientError ? '' : revision;
     }
-    publish({ registry, revisions, styles, plugins, extensions:(result.extensions ?? []).filter(e=>e.surfaces.includes(desktop?'desktop':'portal')), resources: result.resources ?? [], collaboration: result.collaboration ?? [], desktop: desktop ? result.desktop ?? [] : portalEntries(registry), searchId: searchId || '', ready: true, error: clientError });
+    // A web-only palette is administered here, but never enters the desktop token set.
+    const themeAccess=desktop ? (result.extensions ?? []).filter(e=>'tokensVersion' in e && e.surfaces.some(s=>s!=='desktop')) : [];
+    publish({ registry, revisions, styles, plugins, themeAccess, extensions:(result.extensions ?? []).filter(e=>e.surfaces.includes(desktop?'desktop':'portal')), resources: result.resources ?? [], collaboration: result.collaboration ?? [], desktop: desktop ? result.desktop ?? [] : portalEntries(registry), searchId: searchId || '', ready: true, error: clientError });
   } catch (failure) {
     if (epoch !== generation) return;
     const error = desktop ? (failure as Error).message : controller?.signal.aborted

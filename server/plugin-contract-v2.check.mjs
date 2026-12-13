@@ -13,15 +13,15 @@ import { catalogLimit, pluginBase, validateCatalog } from './plugin-catalog.mjs'
 import { filterCatalog, validateAssets, validateVariants, validateDeclaration } from '../shared/plugin-contract-v2.mjs';
 
 const {publicKey,privateKey} = generateKeyPairSync('ed25519');
-function proof(item) {
-  const data = {schema:2,plugins:[item]};
+function proof(...plugins) {
+  const data = {schema:2,plugins};
   return {...data,signature:sign(null,Buffer.from(JSON.stringify(data)),privateKey).toString('base64')};
 }
 const id = 'sample-' + createHash('sha256').update(publicKey.export({type:'spki',format:'der'})).digest('hex').slice(0,10);
 const entry = 'tools/'+id;
 async function build(version, extra={}) {
   const manifest = {format:2,publisher:'suyh1',logicalId:id,id,version,kind:'tool',capability:adapterTypes.worker,apiVersion:3,
-    tools:[id],platforms:['all'],name:'转换示例',nameEn:'Convert',description:'示例说明',icon:'code',
+    tools:[id],assets:{files:['tool.js'],web:[]},platforms:['all'],name:'转换示例',nameEn:'Convert',description:'示例说明',icon:'code',
     category:'example.new',categoryName:'新分类',categoryEn:'New',taxonomyVersion:'3.1',domains:['sample'],outcome:'转换文本',
     contributes:{tools:[id]},primaryEntry:entry,desktop:[{group:'tools',id,action:'转换',commands:['转为大写'],
       fields:[{key:'count',label:'数量',default:'3',min:1,max:5}]}],
@@ -34,6 +34,54 @@ async function build(version, extra={}) {
   const filename = manifest.id+'-'+version+'.devkit-plugin';
   return {bytes,item:{...manifest,filename,size:bytes.length,url:pluginBase+filename,sha256:createHash('sha256').update(bytes).digest('hex')}};
 }
+
+test('signed namesakes have independent routes, revisions and grants in either order', async t=>{
+  const {resolveEntry}=await import('../shared/workspace-plugins.mjs');
+  const local='show-sample';
+  const packages=await Promise.all(['alpha','beta'].map(key=>build('1.0.0',{
+    id:key,logicalId:key,tools:[local],contributes:{tools:[local],workspaces:[local]},
+    primaryEntry:'tools/'+local,desktop:['tools','workspaces'].map(group=>({group,id:local,name:key})),
+    actions:[{id:'run',entry:'tools/'+local,permission:'convert',surfaces:['portal'],scope:'own',write:false,maxBytes:50}]
+  })));
+  const key=(id,group='tools')=>'suyh1/'+id+'/'+group+'/'+local;
+  for(const order of [packages,packages.toReversed()]) {
+    const dir=await mkdtemp(path.join(os.tmpdir(),'entry-keys-'));
+    t.after(()=>rm(dir,{recursive:true,force:true,maxRetries:3}));
+    const store=createOfficialPluginStore({directory:path.join(dir,'profile'),publicKey,fetchPackage:()=>assert.fail()});
+    const catalog=proof(...order.map(p=>p.item));
+    assert.equal(validateCatalog(catalog,publicKey).length,2);
+    await writeFile(path.join(dir,'official-plugins.json'),JSON.stringify(catalog));
+    for(const {item,bytes} of order) {
+      const file=path.join(dir,item.filename);
+      await writeFile(file,bytes);
+      await store.importFile(file);
+    }
+    const {registry,desktop}=store.snapshot();
+    assert.equal(desktop.length,4);
+    for(const group of ['tools','workspaces']) {
+      assert.equal(registry[group][local],undefined);
+      assert.throws(()=>resolveEntry(registry,group,local),/同名/);
+      for(const {item} of order) {
+        const full=key(item.id,group);
+        assert.equal(registry[group][full],item.id);
+        assert.equal(resolveEntry(registry,group,full).provider,item.id);
+        assert.equal(desktop.find(e=>e.id===full).name,item.id);
+      }
+    }
+    const ctx={surface:'portal',session:()=>({principal:'guest',allows:(publisher,logical,entry)=>
+      publisher+'/'+logical+'/'+entry===key('alpha')}),audit:()=>{}};
+    assert.equal(await store.invoke('alpha','run',{},ctx,()=>42),42);
+    await assert.rejects(store.invoke('beta','run',{},ctx,assert.fail),/授权/);
+    const [first,second]=order.map(p=>p.item.id);
+    for(const action of ['disable','enable','uninstall']) {
+      await store.change(first,action);
+      const snapshot=store.snapshot();
+      assert.equal(resolveEntry(snapshot.registry,'tools',key(second)).provider,second);
+      assert.equal(resolveEntry(snapshot.registry,'tools',key(first))?.provider,action==='enable'?first:undefined);
+      assert.notEqual(snapshot.registry.tools[local],second);
+    }
+  }
+});
 
 test('a V2 LAN install verifies the unmodified signed manifest after displaying local status', async t=>{
   const dir = await mkdtemp(path.join(os.tmpdir(),'lan-contract-'));
@@ -174,7 +222,7 @@ test('signed capabilities guard upgrades, removal, cycles and optional entries',
   await install(other,'1.0.0',{requires:[{...need,optional:true,entries:['tools/'+widget]}]});
   assert.ok(store.has(other));
   assert.equal(store.snapshot().registry.tools[widget],undefined);
-  await assert.rejects(install(widget,'1.0.0'),/其他插件/);
+  await assert.rejects(install(widget,'1.0.0',{logicalId:other}),/其他插件/);
   await install(provider,'1.0.0',provided);
   assert.equal(store.snapshot().registry.tools[widget],other);
   await install(consumer,'1.0.0',dependent);
@@ -260,14 +308,14 @@ test('browser palette consent is per entry, bound to one installed digest, and n
   const store=createOfficialPluginStore({directory:path.join(dir,'data'),publicKey,fetchPackage:()=>assert.fail()});
   const key=id+'-style',kind='theme';
   const offer={id:key,name:'试用主题',tokensVersion:1,light:'tokens/day.json',dark:'tokens/night.json',surfaces:['desktop','portal']};
-  async function install(version) {
+  const colors={bg:'#ffffff',surface:'#ffffff',text:'#111111',line:'#dddddd',muted:'#222222',accent:'#123456','accent-ink':'#ffffff'};
+  async function install(version,day=colors) {
     const manifest={format:2,publisher:'suyh1',logicalId:key,id:key,version,kind,capability:kind+'-v1',apiVersion:1,
       platforms:['all'],name:'试用主题',nameEn:'Palette',description:'示例说明',icon:'palette',
       category:'example.new',categoryName:'新分类',categoryEn:'New',taxonomyVersion:'3.1',domains:['sample'],outcome:'试用颜色',
-      contributes:{themes:[offer]},primaryEntry:'themes/'+key};
+      contributes:{themes:[offer]},primaryEntry:'themes/'+key,themePreviews:[{id:key,light:day,dark:colors}]};
     const writer=new ZipWriter(new Uint8ArrayWriter(),{useWebWorkers:false});
     await writer.add('plugin.json',new TextReader(JSON.stringify(manifest)));
-    const colors={bg:'#ffffff',surface:'#ffffff',text:'#111111',line:'#dddddd',muted:'#222222',accent:'#123456','accent-ink':'#ffffff'};
     for(const name of [offer.light,offer.dark])await writer.add(name,new TextReader(JSON.stringify(colors)));
     const bytes=await writer.close();
     const filename=key+'-'+version+'.devkit-plugin';
@@ -277,6 +325,12 @@ test('browser palette consent is per entry, bound to one installed digest, and n
     await store.importFile(path.join(dir,filename));
     return item.sha256;
   }
+  for(const change of [{bg:'url(https://invalid.example)'},{text:'#ffffff'},{finish:'raised'}]) {
+    await assert.rejects(install('1.0.0',{...colors,...change}));
+    assert.equal(store.snapshot().extensions,undefined);
+  }
+  await assert.rejects(install('1.0.0',{...colors,bg:'#eeeeee'}),/预览与安装包配色不一致/);
+  assert.equal(store.snapshot().extensions,undefined);
   const revision=await install('1.0.0');
   const request={id:key,entry:key,revision,surfaces:['portal']};
   const access=()=>store.snapshot().extensions[0].sharedWith;

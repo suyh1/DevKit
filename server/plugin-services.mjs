@@ -1,9 +1,12 @@
 import { sharingDeclarations } from '../shared/sharing.mjs';
-import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
+import { builtInWorkspaces, createPluginRegistry, localEntry, resolveEntry } from '../shared/workspace-plugins.mjs';
 import * as records from './collab-record.mjs';
 import { sshExec } from './ssh-exec.mjs';
 import { withDeadline } from './lan-probe.mjs';
-import { routingProfiles } from '../shared/routing-profiles.mjs';
+import { createHash } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+import { entryKey } from '../shared/plugin-contract-v2.mjs';
+import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { atomicFile, atomicJsonUpdates } from './atomic-file.mjs';
 import { configGroup } from './config-layout.mjs';
@@ -23,13 +26,33 @@ import { readSshBaseline } from './ssh-workspace-deploy.mjs';
 
 // Only the official, signed, private server artifact can receive these bindings.
 // A renderer declaration never gets a server entry or access to a file path.
-export function serviceBindings(officialPlugins) {
+export function serviceBindings(store, owner) {
+  // Only signed package members of this provider, and data-only resources,
+  // may be resolved. No install, update, removal, or registry mutation API.
+  const officialPlugins = store && Object.freeze({
+    has: id => store.has(id),
+    current(id) {
+      const pkg = store.current(id);
+      return pkg && { sha256: pkg.sha256 };
+    },
+    file(id, name) {
+      const pkg = store.current(id);
+      if (!pkg?.assets?.files.includes(name) || !(id === owner?.id && pkg.sha256 === owner.sha256 ||
+          pkg.kind === 'resource' && !name.startsWith('server/')))
+        throw Object.assign(Error('不能读取未声明的插件文件。'), { status: 403 });
+      return store.file(id, name);
+    },
+    onChange: listener => store.onChange(() => listener()),
+    withPlugin: (id, work) => store.withPlugin(id, () => work()),
+  });
   return Object.freeze({
-    ...records, webTransferLimit, sshExec, withDeadline, routingProfiles, socksBinding: () => import('socks'),
+    ...records, webTransferLimit, sshExec, withDeadline, socksBinding: () => import('socks'),
     officialPlugins, acquireWorkspaceLease, workspaceLoader,
     atomicFile, atomicJsonUpdates, configGroup, displayLocalTimestamp, localFileTimestamp,
     buildShellCommand, decodeShellOutput, jobRunner, createAuditLog, redactLogResult,
-    openSharedFile, isInside, sshCall, useSftp, openProtocol, protocolDevices, collectBaseline, readSshBaseline,
+    openSharedFile, isInside, sshCall, useSftp, collectBaseline, readSshBaseline,
+    openProtocol: store ? (connection, options) => openProtocol(connection, options, store) : openProtocol,
+    protocolDevices: store ? mode => protocolDevices(mode, store) : protocolDevices,
     zipBindings: kind => kind === 'zip' ? import('yazl') : import('@zip.js/zip.js'),
   });
 }
@@ -40,7 +63,6 @@ const unavailable = () => Object.assign(new Error('此栏目缺少可用的后�
 // changes close old resources before initialization of their replacement.
 export function createPluginServices({ plugins, directory, managers = {} }) {
   const active = new Map(), closing = new Map(), requests = new Set();
-  const bindings = serviceBindings(plugins);
   let stopped = false, background, declarations, live;
   let observed;
   function registry() {
@@ -64,10 +86,10 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
       if (pkg?.service && pkg.contributes.protocols?.length) return pkg;
       return;
     }
-    const id = registry().workspaces[section];
+    const id = resolveEntry(registry(),'workspaces',section)?.provider;
     if (!id || id === 'core') return;
     const pkg = plugins.current(id);
-    if (pkg?.service && pkg.contributes.workspaces.includes(section)) return pkg;
+    if (pkg?.service && pkg.contributes.workspaces?.includes(localEntry(section))) return pkg;
   }
   function get(section, pkg) {
     const key = pkg.id + '/' + pkg.sha256;
@@ -75,12 +97,22 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
       retire(section);
       const loading = Promise.resolve(closing.get(section)).then(async () => {
         if (stopped) throw unavailable();
-        const path = plugins.file(pkg.id, 'server/service.mjs');
-        const mod = await import(pathToFileURL(path).href);
+        const file = plugins.file(pkg.id, 'server/service.mjs');
+        const mod = await import(pathToFileURL(file).href);
+        const bindings = serviceBindings(plugins, pkg);
         const api = mod.register(bindings);
-        const manager = await workspaceLoader(pkg.name, api.storage || section, () =>
-          api.open({ directory, plugins, section, managers: dependencies })).load();
-        return { api, manager };
+        const local = localEntry(section);
+        const route = section.startsWith('@') ? section : entryKey(pkg, 'workspaces', local);
+        const owner = !section.startsWith('@') && plugins.entryOwner?.('workspaces', local);
+        // The original owner keeps its existing storage even if an alias later
+        // becomes ambiguous. A namesake must never inherit that data.
+        const suffix = owner && owner !== route ? path.join('plugin-data', createHash('sha256').update(route).digest('hex')) : '';
+        const location = suffix ? path.join(directory, suffix) : directory;
+        if (suffix) await mkdir(location, { recursive: true, mode: 0o700 });
+        const managers = dependencies(pkg, api.dependencies ?? {}, suffix);
+        const manager = await workspaceLoader(pkg.name, api.storage || route, () =>
+          api.open({ directory: location, plugins: bindings.officialPlugins, section: local, entryKey: route, managers })).load();
+        return { api, manager, managers, route, local };
       });
       active.set(section, { key, loading });
       loading.catch(() => { if (active.get(section)?.loading === loading) active.delete(section); });
@@ -88,6 +120,8 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
     return active.get(section).loading;
   }
   async function invoke(section, work, activation) {
+    if (!section.startsWith('@') && section.includes('/'))
+      section=resolveEntry(registry(),'workspaces',section)?.route ?? section;
     const item = !stopped && provider(section);
     if (!item) throw unavailable();
     const pending = plugins.withPlugin(item.id, async () => {
@@ -99,11 +133,92 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
     try { return await pending; } finally { requests.delete(pending); }
   }
   const call = (section, ...args) => invoke(section, ({ manager }) => manager.request(...args));
-  const dependencies = {
-    ...managers,
-    prepare: (...args) => managers.prepare?.(...args),
-    service: section => ({ request: (...args) => call(section, ...args) }),
-  };
+  function dependencies(pkg, declared, suffix) {
+    const denied = () => { throw Object.assign(Error('未声明的工作区操作。'), { status: 403 }); };
+    const allowed = (section, action) => Object.hasOwn(declared, section) &&
+      Array.isArray(declared[section]) && declared[section].includes(action);
+    const read = (section, actions) => () => {
+      const manager = managers[section]?.();
+      return manager && Object.freeze({
+        request: (action, ...args) => allowed(section, action) && actions.includes(action)
+          ? manager.request(action, ...args) : denied(),
+      });
+    };
+    return Object.freeze({
+      desktop: !!managers.profile,
+      profileFile(name) {
+        if (!managers.profile || typeof name !== 'string' || !/^[a-z][a-z0-9-]{0,63}\.json$/.test(name))
+          return denied();
+        return path.join(managers.profile, suffix, name);
+      },
+      prepare(section, services) {
+        if (!Object.hasOwn(declared, section)) return denied();
+        const route = resolveEntry(registry(), 'workspaces', section)?.route;
+        if (route && services[section]?.enabled)
+          return managers.prepare?.(route, { ...services, [route]: services[section] });
+      },
+      service: section => Object.freeze({
+        request(action, ...args) {
+          if (!allowed(section, action) || !section.includes('/')) return denied();
+          return invoke(section, ({ api, manager }) => api.dependency
+            ? api.dependency(manager, action, ...args) : manager.request(action, ...args));
+        },
+      }),
+      jar: read('jar', ['get', 'statuses', 'log-tail']),
+      nginx: read('nginx', ['get', 'statuses']),
+      monitor: read('monitor', ['get']),
+      opsHub: () => Object.freeze({
+        request: (section, action, ...args) => action === 'get' && allowed(section, action)
+          ? managers.opsHub?.()?.request(section, action, ...args) : denied(),
+      }),
+      async ensureLan() { await managers.ensureLan?.(); },
+      lan: () => {
+        const lan = managers.lan?.();
+        if (!lan) return;
+        const display = (pkg.sessionProfiles ?? []).filter(p => p.kind === 'display').map(p => p.slot);
+        const displaySlot = mode => display.includes(mode) &&
+          registry().entries?.[[pkg.publisher,pkg.logicalId,'protocols',mode].join('/')]?.route;
+        const original = new WeakMap(), tokens = new WeakMap();
+        function current(view) {
+          const raw = original.get(view);
+          if (!raw || raw !== lan.displayHosts.find(view.id) || displaySlot(view.mode) !== raw.mode) return denied();
+          return raw;
+        }
+        return Object.freeze({
+          async hostRequest(action) {
+            if (action !== 'list') return denied();
+            const hosts = await lan.hostRequest(action);
+            return hosts.map(({ id, mode, name, address, port, user, platform, fingerprint, jumpHostId, revision }) =>
+              ({ id, mode, name, address, port, user, platform, fingerprint, jumpHostId, revision }));
+          },
+          sharedHosts: () => lan.sharedHosts({}, {}).map(({ id, name, mode, address, port }) => ({ id, name, mode, address, port })),
+          fileTransferHosts: () => lan.fileTransferHosts(),
+          openSharedPeer: id => lan.openSharedPeer(id),
+          openSftpConnection: (id, expected) => lan.openSftpConnection(id, expected),
+          openManagedSsh: id => lan.openManagedSsh(id),
+          displayTarget(id, slot) {
+            const route = displaySlot(slot);
+            if (!route) return denied();
+            const target = lan.displayTarget(id, route);
+            return target.protocol === route ? { ...target, protocol: slot } : target;
+          },
+          displayHosts: Object.freeze({
+            find(id) {
+              const raw = lan.displayHosts.find(id);
+              const mode = raw && display.find(slot => displaySlot(slot) === raw.mode);
+              if (!mode || raw.provider !== pkg.publisher + '/' + pkg.logicalId) return;
+              if (!tokens.has(raw)) tokens.set(raw, Symbol());
+              const view = Object.freeze({ id, mode, address: raw.address, port: raw.port, secret: tokens.get(raw) });
+              original.set(view, raw);
+              return view;
+            },
+            password: view => lan.displayHosts.password(current(view)),
+            setDisplayPassword: (view, value) => lan.displayHosts.setDisplayPassword(current(view), value),
+          }),
+        });
+      },
+    });
+  }
   function refresh() {
     if (stopped) return;
     const stamp = plugins.activationStamp?.();
@@ -140,9 +255,15 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
     start(allowed = () => true) { background = allowed; refresh(); },
     call,
     protocol(protocol, scope, ...args) {
-      const id = registry().protocols[protocol];
+      const id = resolveEntry(registry(),'protocols',protocol)?.provider;
       if (!id || !['local','shared'].includes(scope)) throw unavailable();
-      return invoke('@' + id, ({ manager }) => manager[scope](...args));
+      return invoke('@' + id, ({ manager, managers }) => {
+        if (scope === 'shared' && args[2]?.coordinator) {
+          const { displayTarget } = managers.lan();
+          args[2] = { ...args[2], coordinator: Object.freeze({ displayTarget }) };
+        }
+        return manager[scope](...args);
+      });
     },
     signalProtocol(event) {
       if (!['invalidate','disconnect'].includes(event)) return;
@@ -167,19 +288,52 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
       });
     },
     desktop(section, action, value, ui) {
-      return invoke(section, async ({ api, manager }) => action === 'workspace-resources' && api.resources
-        ? { data: await api.resources(manager, { section }) }
-        : api.desktop
-        ? api.desktop(manager, action, value, { ...ui, section })
-        : { data: await manager.request(action, value) });
+      return invoke(section, async ({ api, manager, route, local }) => {
+        const context = { section: local, entryKey: route };
+        if (action === 'workspace-resources' && api.resources)
+          return { data: await api.resources(manager, context) };
+        if (!api.desktop) return { data: await manager.request(action, value) };
+        const dialog = ui?.dialog && Object.freeze({
+          showOpenDialog: options => ui.dialog.showOpenDialog(ui.window, options),
+          showSaveDialog: options => ui.dialog.showSaveDialog(ui.window, options),
+        });
+        return api.desktop(manager, action, value, { ...context, owner: ui?.owner, dialog });
+      });
     },
     guest(ctx) {
-      return invoke(ctx.section, async ({ api, manager }) => {
+      return invoke(ctx.section, async ({ api, manager, managers, route, local }) => {
         const pkg = provider(ctx.section);
         const action = pkg?.actions?.find(a => a.id === ctx.action);
         const run = async request => {
-          await api.prepare?.(request, dependencies);
-          return servePluginRequest(api, manager, request);
+          const grants = request.services[request.section];
+          if (!grants?.enabled) return request.json(404, { error: '此栏目未开放。' });
+          const services = Object.create(null);
+          for (const id of builtInWorkspaces) {
+            if (request.services[id]) services[id] = Object.freeze({ ...request.services[id] });
+          }
+          const targets = new Map();
+          for (const key of Object.keys(api.dependencies ?? {})) {
+            if (!key.includes('/')) continue;
+            const target = resolveEntry(registry(), 'workspaces', key)?.route;
+            if (!target || !request.services[target]) continue;
+            targets.set(key, target);
+            services[key] = Object.freeze({ ...request.services[target] });
+          }
+          services[local] = Object.freeze({ ...grants });
+          const scoped = {
+            ...request, section: local, entryKey: route, services: Object.freeze(services),
+            targetEditable(key) {
+              const current = resolveEntry(registry(), 'workspaces', key)?.route;
+              return current && current === targets.get(key) && request.services[current]?.enabled === true &&
+                request.services[current]?.edit === true;
+            },
+            audit: { record(actor, operation, ...rest) {
+              const name = operation.startsWith(local + '.') ? operation.slice(local.length + 1) : operation;
+              return request.audit.record(actor, route + '.' + name, ...rest);
+            } },
+          };
+          await api.prepare?.(scoped, managers);
+          return servePluginRequest(api, manager, scoped);
         };
         if (!action) return run(ctx);
         if (ctx.request.method !== 'POST') return ctx.json(405,{error:'请求方法无效。'});
@@ -191,10 +345,10 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
             ctx.ensureCurrentSession();
             return { principal:ctx.token, allows: (publisher, logicalId, entry, permission) =>
               publisher === pkg.publisher && logicalId === pkg.logicalId &&
-              entry === 'workspaces/' + ctx.section && ctx.services[ctx.section]?.enabled === true &&
+              entry === 'workspaces/' + localEntry(ctx.section) && ctx.services[ctx.section]?.enabled === true &&
               ctx.services[ctx.section]?.[permission] === true };
           },
-          audit: ({outcome}) => ctx.audit.record(ctx.session.visitor,ctx.section + '.' + action.id,outcome),
+          audit: ({outcome}) => ctx.audit.record(ctx.session.visitor,route + '.' + action.id,outcome),
         }, ({authorize}) => run({...ctx, body:async()=>input, ensureCurrentSession:authorize}));
 
       });
@@ -230,7 +384,7 @@ export async function servePluginRequest(api, manager, ctx) {
   const audit = { record(...args) { recorded = true; return ctx.audit.record(...args); } };
   const requireTargetEdit = (target, label) => {
     ensureCurrentSession();
-    if (!services[target]?.enabled || !services[target].edit)
+    if (!services[target]?.enabled || !services[target].edit || ctx.targetEditable && !ctx.targetEditable(target))
       throw Object.assign(new Error('需要' + label + '编辑权限。'), { status: 403 });
   };
   try {

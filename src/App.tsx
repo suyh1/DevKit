@@ -3,6 +3,9 @@ import PluginWorkspaces from './PluginWorkspaces';
 import { useActiveCatalog } from './active-catalog';
 import Skeleton from './Skeleton';
 import { toolWorkerUrl } from './tool-plugins';
+import { localEntry } from '../shared/workspace-plugins.mjs';
+import { entryRoute, taskRoute, toolAddress, workspaceAddress } from './entry-routes';
+import { activePreferences, savedPreferences } from './workbench';
 import type { HttpDraft } from './http-model';
 import OfficialPluginManager from './OfficialPluginManager';
 import { PluginShareNavigation, usePluginShare } from './PluginSharing';
@@ -14,7 +17,7 @@ import ActionPopover from './ActionPopover';
 import { ToastStack, type Notice, type NoticeKind } from './ToastStack';
 import { SharingProvider, SharingButton, useSharingStatus } from './Sharing';
 import { MotionPresence, MotionButton } from './Motion';
-import { Suspense, lazy, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { Search, Star, Package, ShieldCheck, PanelLeftClose, PanelLeftOpen, Code2, LayoutGrid, Clock3, Settings2, Plus, X, Save, FolderOpen, CopyPlus, LoaderCircle, BookOpen } from 'lucide-react';
 import { tools } from './tools';
@@ -32,7 +35,7 @@ import { toolClient } from './tool-clients';
 import Overview, { type OverviewScreen } from './Overview';
 import type { OpenDetection } from './SmartOpen';
 import { useLayout, useThemeTrial } from './AppearanceExtensions';
-import {normalizeThemeStyle} from './themes';
+import {normalizeThemeStyle, selectTheme, themePair, themeStyle, useThemeMode} from './themes';
 import Settings, { type GuideLaunchOptions } from './Settings';
 import ConfigStorage from './ConfigStorage';
 import { migrateLanHosts } from './lan-api';
@@ -49,7 +52,7 @@ import { ProjectReturn } from './related-workspaces';
 import TaskTrail from './TaskTrail';
 import { transferOrigin, sameTaskProvider, createTask, defaultPreferences, editTask, hasUnsavedTask, importWorkspace, normalizeFavorites, validatePreferences, sensitiveTaskSummary, snapshotTasks, workspaceFileByteLimit, workspaceSnapshot } from './workbench';
 import { resumeAppearance, suspendAppearance, useAppearanceFailure, watchAppearance } from './appearance-guard';
-import { disableLayout } from './AppearanceExtensions';
+import { disableLayout, LayoutRecovery } from './AppearanceExtensions';
 import type { Preferences, Task } from './workbench';
 import { saveText } from './files';
 import packageInfo from '../package.json';
@@ -74,7 +77,16 @@ export default function App() {
   return <ReadyApp />;
 }
 function ReadyApp() {
-  const [preferences, setPreferences] = useState(initialPreferences);
+  const {registry}=useOfficialPlugins();
+  const [keys, setKeys] = useState(() => savedPreferences(initialPreferences()));
+  const preferences = useMemo(() => activePreferences(keys), [keys, registry]);
+  const setPreferences = useCallback<React.Dispatch<React.SetStateAction<Preferences>>>(update => {
+    setKeys(previous => {
+      const current = activePreferences(previous);
+      const next = typeof update === 'function' ? update(current) : update;
+      return next === current ? previous : savedPreferences(next);
+    });
+  }, []);
   return <DisplayModeProvider mode={preferences.displayMode}><ConfirmationProvider><SharingProvider><Workbench preferences={preferences} setPreferences={setPreferences} /></SharingProvider></ConfirmationProvider></DisplayModeProvider>;
 }
 function Workbench({ preferences, setPreferences }: { preferences: Preferences; setPreferences: React.Dispatch<React.SetStateAction<Preferences>> }) {
@@ -88,16 +100,26 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   const [httpInitial, setHttpInitial] = useState<HttpDraft | null>(null);
   const [tasks, setTasks] = useState<Task[]>(() => preferences.startup !== 'home' && hasTool(preferences.startup) ? [createTask(preferences.startup, preferences.indent)] : []);
   const [activeId, setActiveId] = useState<string | null>(tasks[0]?.id ?? null);
-  const [requestedPage, setPage] = useState<Page>(tasks.length ? 'task' : 'home');
+  const [pageKey, setPageKey] = useState<Page>(tasks.length ? 'task' : 'home');
+  const requestedPage = entryRoute(pageKey);
+  const setPage = (next:Page) => setPageKey(workspaceAddress(next));
   const [overviewMode, setOverviewMode] = useState<'home' | 'favorites' | 'recent'>('home');
   const libraryOrigins = useRef(new Map<string, HTMLButtonElement>());
   const fileDrafts = useRef(new Map<string, FileAnalysisDraft>());
   const [homeVisit, setHomeVisit] = useState<{ screen: OverviewScreen }>({ screen: 'launch' });
   const [monitorFocus, setMonitorFocus] = useState<{ id: string }>();
-  const [favorites, setFavorites] = useState<ToolId[]>(() => { const saved = readPreference('devkit:favorites'); return Array.isArray(saved) ? normalizeFavorites(saved) : ['json', 'timestamp']; });
+  const [favoriteKeys, setFavoriteKeys] = useState<string[]>(() => {
+    const saved = readPreference('devkit:favorites');
+    return Array.isArray(saved) ? normalizeFavorites(saved).map(toolAddress) : ['json', 'timestamp'];
+  });
+  const favorites = favoriteKeys.map(entryRoute);
+  function setFavorites(update: React.SetStateAction<ToolId[]>) {
+    setFavoriteKeys(keys=>(typeof update==='function' ? update(keys.map(entryRoute)) : update).map(toolAddress));
+  }
   const [recent, setRecent] = useState<ToolId[]>([]);
   const sharedTabs = useSharedTabs();
-  const [recentShared, setRecentShared] = useState<WorkspaceModuleId[]>([]);
+  const [recentKeys, setRecentShared] = useState<WorkspaceModuleId[]>([]);
+  const recentShared = recentKeys.map(entryRoute).filter(hasWorkspace);
   const [collapsed, setCollapsed] = useState(() => window.matchMedia('(max-width: 760px)').matches);
   const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 760px)').matches);
   const [searchOpen, setSearchOpen] = useState<boolean | 'resume'>(false), [saveOpen, setSaveOpen] = useState(false), [includeSensitive, setIncludeSensitive] = useState(false);
@@ -123,10 +145,16 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   const jobs = useRef(new Map<string, Job>()), execute = useRef<(() => void) | null>(null);
   const workspaceFile = useRef<HTMLInputElement>(null), saveDialog = useRef<HTMLDialogElement>(null);
   const tasksRef = useRef(tasks); tasksRef.current = tasks;
+  useEffect(()=>{
+    setTasks(current=>current.map(task=>{
+      const toolId=taskRoute(task.toolId,task.provider);
+      return toolId===task.toolId ? task : {...task,toolId};
+    }));
+  },[plugins.registry]);
   const availableTask = (task:Task) => hasTool(task.toolId) && sameTaskProvider(task);
   const visibleTasks = tasks.filter(availableTask);
   const visibleFavorites = favorites.filter(hasTool);
-  const visibleRecent = recent.filter(hasTool);
+  const visibleRecent = recent.map(entryRoute).filter(hasTool);
   const pinnedShared = preferences.pinnedSharedModules.filter(hasWorkspace);
   const activeTask = visibleTasks.find(task => task.id === activeId);
   const currentTool = tools.find(tool => tool.id === activeTask?.toolId);
@@ -138,7 +166,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   useEffect(() => {
     if (requestedPage !== page) setPage(page);
     for (const entry of sharedTabs.entries) {
-      if (!hasWorkspace(entry.id)) suspendedLinks.current.set(entry.id, entry.hash);
+      if (!hasWorkspace(entry.id)) suspendedLinks.current.set(workspaceAddress(entry.id), entry.hash);
     }
     const link = parseWorkspaceLink(location.hash);
     if (link && !hasWorkspace(link.page)) history.replaceState(null, '', location.pathname + location.search);
@@ -210,7 +238,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
       openedId = task.id;
       setTasks(current => [...current, task]); focusTask(task.id);
     }
-    setRecent(current => [toolId, ...current.filter(id => id !== toolId)].slice(0, tools.length));
+    setRecent(current => [...new Set([toolAddress(toolId), ...current])].slice(0, tools.length));
     return openedId;
   }
   const openDetection: OpenDetection = (match, file, archives) => {
@@ -276,7 +304,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
       };
       worker.onerror = () => fail('执行模块加载失败，请检查插件状态后重试。');
       worker.onmessageerror = () => fail('无法读取处理结果，请重试。');
-      worker.postMessage({ id: task.toolId, input: task.input, options: task.options });
+      worker.postMessage({ id: url ? localEntry(task.toolId) : task.toolId, input: task.input, options: task.options });
     } catch (error) { fail(`无法启动处理任务：${String(error)}`); }
   }
   execute.current = page === 'task' && activeId && !searchOpen && !saveOpen ? () => run(activeId) : null;
@@ -305,8 +333,8 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     }
     if (hasWorkspace(next)) {
       const id = next as WorkspaceModuleId;
-      const savedHash = suspendedLinks.current.get(id);
-      suspendedLinks.current.delete(id);
+      const savedHash = suspendedLinks.current.get(workspaceAddress(id));
+      suspendedLinks.current.delete(workspaceAddress(id));
       if (!fromLink && savedHash && parseWorkspaceLink(savedHash)?.id) {
         history.replaceState(null, '', savedHash);
         window.dispatchEvent(new Event('hashchange'));
@@ -321,8 +349,8 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     if (next === 'home') setHomeVisit({ screen: homeScreen });
     if (hasWorkspace(next)) {
       const modId = next as WorkspaceModuleId;
-      sharedTabs.open(modId, fromLink ? location.hash : '#' + modId);
-      setRecentShared(current => [modId, ...current.filter(id => id !== modId)].slice(0, 8));
+      sharedTabs.open(modId, fromLink ? location.hash : '#' + workspaceAddress(modId));
+      setRecentShared(current => [...new Set([workspaceAddress(modId), ...current])].slice(0, 8));
     }
     setPage(next);
     if (window.matchMedia('(max-width: 760px)').matches) setCollapsed(true);
@@ -360,7 +388,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
       const target = availableTask(preferred) ? preferred : restored.tasks.find(availableTask);
       if (target) focusTask(target.id);
       else navigate('home');
-      setRecent(current => [...new Set([...restored.tasks.map(task => task.toolId), ...current])]);
+      setRecent(current => [...new Set([...restored.tasks.map(task => toolAddress(task.toolId)), ...current])]);
       const waiting = restored.tasks.filter(task => !availableTask(task)).length;
       notice(`已恢复 ${restored.tasks.length} 个任务。` + (waiting ? `其中 ${waiting} 个任务在对应插件启用后显示。` : '导入结果标记为待更新，请重新处理。'), 'success');
     } catch (error) { notice(`恢复失败：${error instanceof Error ? error.message : String(error)}`, 'error'); }
@@ -382,7 +410,16 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   }
   const {trial,setTrial} = useThemeTrial(page==='settings');
   const failedAppearance = useAppearanceFailure();
-  const activeStyle = failedAppearance ? 'default' : normalizeThemeStyle(trial || preferences.themeStyle);
+  const mode = useThemeMode(preferences.theme,failedAppearance ? '' : trial);
+  const stored=themePair(preferences);
+  const selection = selectTheme(stored,trial);
+  useEffect(()=>{
+    const pair=preferences.themePair;
+    if(!pair || !plugins.ready || (stored.light===pair.light && stored.dark===pair.dark))return;
+    setPreferences(value=>({...value,themePair:themePair(value)}));
+  },[plugins.ready,stored.light,stored.dark,preferences.themePair,setPreferences]);
+  const activeStyle = failedAppearance ? 'default' : normalizeThemeStyle(selection[mode]);
+  useEffect(()=>{if(trial && (failedAppearance || !themeStyle(trial.key)))setTrial('')},[trial,failedAppearance,plugins.extensions,setTrial]);
   const appearanceNames = JSON.stringify([
     ...plugins.extensions.filter(e=>'tokensVersion' in e && e.id===activeStyle).map(e=>e.name),
     ...Object.keys(layout.current).flatMap(slot=>layout.active(slot).map(e=>e.name)),
@@ -402,18 +439,18 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     try {
       disableLayout();
       setTrial('');
-      setPreferences(current=>({...current,themeStyle:'default'}));
+      setPreferences(current=>({...current,themeStyle:'default',themePair:undefined}));
       resumeAppearance();
     } catch { notice('暂时无法保存，已继续使用基础界面。','error'); }
   }
   useEffect(() => {
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const update = () => { document.documentElement.dataset.themeStyle = activeStyle; document.documentElement.dataset.theme = preferences.theme === 'system' ? media.matches ? 'dark' : 'light' : preferences.theme; };
-    update(); media.addEventListener('change', update);
-    try { localStorage.setItem('devkit:preferences', JSON.stringify(preferences)); } catch { notice('偏好设置无法持久保存；本次会话仍然生效。', 'error'); }
-    return () => media.removeEventListener('change', update);
-  }, [preferences,activeStyle,plugins.extensions]);
-  useEffect(() => { try { localStorage.setItem('devkit:favorites', JSON.stringify(favorites)); } catch { notice('收藏无法持久保存，请导出设置备份。', 'error'); } }, [favorites]);
+    document.documentElement.dataset.themeStyle = activeStyle;
+    document.documentElement.dataset.theme = mode;
+  }, [mode,activeStyle]);
+  useEffect(() => {
+    try { localStorage.setItem('devkit:preferences', JSON.stringify(savedPreferences(preferences))); } catch { notice('偏好设置无法持久保存；本次会话仍然生效。', 'error'); }
+  }, [preferences]);
+  useEffect(() => { try { localStorage.setItem('devkit:favorites', JSON.stringify(favoriteKeys)); } catch { notice('收藏无法持久保存，请导出设置备份。', 'error'); } }, [favoriteKeys]);
   useEffect(() => { try { localStorage.setItem('devkit:colors', JSON.stringify(colorFavorites)); } catch { notice('收藏色无法保存，请导出备份。', 'error'); } }, [colorFavorites]);
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
@@ -474,7 +511,8 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   const searchShortcut = modShortcut('K');
   const runShortcut = modShortcut('↵');
   return <div data-navigation={layout.navigation} data-frame={layout.frame} data-overview={layout.overview} data-card={layout.card} className={`app ${collapsed ? narrow ? 'drawer-closed' : 'sidebar-collapsed' : ''}`} data-density={preferences.density} style={{ '--code-size': `${preferences.fontSize}px` } as CSSProperties}>
-{failedAppearance && <aside className="appearance-recovery" role="alert">
+    {!failedAppearance && <LayoutRecovery />}
+    {failedAppearance && <aside className="appearance-recovery" role="alert">
       <strong>已切换到基础界面</strong>
       <span>{failedAppearance.length ? '暂停使用的外观扩展有'+failedAppearance.join('、')+'。' : ''}当前工作内容已保留。</span>
       <button className="secondary-button" onClick={resumeAppearance}>重试</button>
@@ -524,6 +562,11 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
       <div className="workspace-stage">
         {window.devkitPlugins && <WorkspacePane data-motion-page className="workspace official-plugin-page" hidden={page !== 'plugins'} aria-label="官方插件">
           <OfficialPluginManager active={page === 'plugins'} target={pluginVisit.target} view={pluginVisit.view} intent={pluginVisit.intent}
+            onTryTheme={key=>{
+              if(failedAppearance || !themeStyle(key)){notice('当前无法试用，请检查主题或恢复外观。','error');return}
+              navigate('settings');
+              setTrial({target:'both',key,fromStore:true});
+            }}
             share={pluginShare} onView={view => setPluginVisit(current => ({ ...current, view, intent: undefined }))} onBack={leavePlugins} />
         </WorkspacePane>}
         <WorkspacePane id="panel-logs" data-motion-page hidden={page !== 'logs'} className="workspace"><LogCenter active={page === 'logs'} /></WorkspacePane>
@@ -556,7 +599,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
       </div>
       <footer className="app-statusbar">
         {layout.status.length>0 && <ActionPopover className="extension-status" label="更多状态" above trigger="状态">
-          {layout.status.map(ext=><button key={ext.provider+'/'+ext.id} type="button" onClick={()=>navigate('settings')}>
+          {layout.status.map(ext=><button key={ext.key} data-layout-status={ext.key} type="button" onClick={()=>navigate('settings')}>
             {ext.name} · {ext.layout.variant==='running'?runningTasks.length:openTabs.length}
           </button>)}
         </ActionPopover>}{runningTasks.length > 0 && <ActionPopover className="running-tasks" label="运行中的任务" above trigger={`运行中 · ${runningTasks.length}`}>{runningTasks.map(task => <button key={task.id} onClick={() => focusTask(task.id)}>{tools.find(tool => tool.id === task.toolId)?.name}</button>)}</ActionPopover>}<span className="status-context"><ShieldCheck size={13} />{page === 'task' && currentTool && !isColorTool(currentTool.id) ? '文本任务仅保留在内存，主动保存除外' : plugins.desktop.find(entry=>entry.group==='workspaces' && entry.id===page)?.statusText ?? '本地开发工作台'}{preferences.displayMode === 'performance' && <button type="button" className="status-perf-badge" onClick={() => navigate('settings')}>性能模式</button>}</span><span className="status-meta"><span className="status-shortcuts">{runShortcut} 运行 · {searchShortcut} 搜索</span><span>{openTabs.length} 个已打开标签 · DevKit {packageInfo.version}</span></span></footer>

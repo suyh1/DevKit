@@ -1,4 +1,5 @@
 import { officialPlugins } from './official-plugins.mjs';
+import { entryKey } from '../shared/plugin-contract-v2.mjs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { createLanHostStore, jumpRoute, publicHost } from './lan-host-store.mjs';
@@ -28,21 +29,24 @@ function stateFor(module, state, hostId, access) {
 export async function createLanWorkspaces(directory, transports = { share: shareTransport, ssh: sshTransport }, plugins) {
   const profiles = () => {
     const source=plugins ?? officialPlugins, result=Object.create(null);
-    for (const item of source?.list?.() ?? []) {
-      if (!item.contributes?.protocols?.length) continue;
+    const snapshot=source?.snapshot?.();
+    for (const item of snapshot?.plugins ?? source?.list?.() ?? []) {
       const active=source.current?.(item.id);
       const pkg=active ?? item;
-      if (pkg.format!==2 || !(pkg.platforms.includes('all') || pkg.platforms.includes(process.platform+'-'+process.arch))) continue;
+      if (!pkg.contributes?.protocols?.length || pkg.format!==2 || !(pkg.platforms.includes('all') || pkg.platforms.includes(process.platform+'-'+process.arch))) continue;
       for(const s of pkg.sessionProfiles ?? []) {
         const grants=pkg.portalAccess?.find(a=>a.group==='protocols' && a.section==='lan-hosts' && a.slot===s.slot)?.grants;
-        if (!result[s.slot] || active) result[s.slot]={...s,owner:pkg.publisher+'/'+pkg.logicalId,active:!!active,grants};
+        const key=entryKey(pkg,'protocols',s.slot);
+        const current=snapshot?.registry.entries?.[key];
+        const slot=current?.route ?? (snapshot?.registry.protocols[s.slot] || snapshot?.registry.ambiguous?.includes('protocols/'+s.slot) ? key : s.slot);
+        if (!result[slot] || active) result[slot]={...s,slot,owner:pkg.publisher+'/'+pkg.logicalId,active:!!active,grants};
       }
     }
     return result;
   };
   const store = await createLanHostStore(directory,profiles);
   const connections = new Map(), cache = new Map(), terminals = new Map();
-  const relayClients = new Map();
+  const managedClients = new Map();
   const desktopSession = randomUUID();
   let terminalGeneration = 0, openingTerminals = 0, scan, closed = false;
   const find = id => store.list().find(item => item.id === id);
@@ -126,7 +130,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
   }
   function invalidate() {
     protocolServices?.signalProtocol('invalidate');
-    for (const [client, route] of relayClients) if (!routeCurrent(route)) client.destroy();
+    for (const [client, route] of managedClients) if (!routeCurrent(route)) client.destroy();
     for (const [key, entry] of connections) if (find(entry.host.id) !== entry.host || !routeCurrent(entry.route)) { connections.delete(key); entry.transport?.close(); }
     for (const [key, entry] of cache) if (find(entry.host.id) !== entry.host) cache.delete(key);
     for (const [id, terminal] of terminals) if (!terminalCurrent(terminal.host, terminal.route)) closeTerminal(id);
@@ -254,16 +258,16 @@ export async function createLanWorkspaces(directory, transports = { share: share
     }
     if (action === 'protocol-devices' && !web) return protocolDevices(value?.mode, plugins);
     if (action === 'list') return store.list().map(publicHost);
-    if (action === 'routing-fingerprint' || action === 'routing-enroll') {
+    if (action === 'ssh-ipv4-fingerprint' || action === 'ssh-ipv4-enroll') {
       if (web) throw Object.assign(new Error('请在 DevKit 桌面端补录管理档案。'), { status:403 });
-      const host = store.routingDraft(value), route = jumpRoute(host, find);
+      const host = store.sshEnrollmentDraft(value), route = jumpRoute(host, find);
       const checkIdentity = fingerprint => {
         if (closed || !routeCurrent(route) || value.id && find(value.id) !== host) throw new Error('管理连接已变化，请重新核对指纹。');
         const conflict = store.list().some(item => item.mode === 'ssh' && item.address === host.address && item.port === host.port &&
           item.jumpHostId === host.jumpHostId && item.fingerprint && item.fingerprint !== fingerprint);
         if (conflict) throw new Error('SSH 主机指纹与同一端点的已信任记录不一致。');
       };
-      if (action === 'routing-fingerprint') {
+      if (action === 'ssh-ipv4-fingerprint') {
         try { (await openHost(host, { verifyOnly:true }, route)).end(); }
         catch (error) {
           if (!error.fingerprint || error.jump) throw error;
@@ -278,7 +282,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
       checkIdentity(value.fingerprint);
       const client = await openHost({ ...host, fingerprint:value.fingerprint }, { password }, route);
       client.end();
-      const result = await store.enrollRouting(host, password, value.fingerprint, () => checkIdentity(value.fingerprint));
+      const result = await store.enrollSsh(host, password, value.fingerprint, () => checkIdentity(value.fingerprint));
       invalidate();
       return result;
     }
@@ -446,34 +450,23 @@ export async function createLanWorkspaces(directory, transports = { share: share
       const peer = shareTransport(host, await store.password(host));
       return { ...peer, current: () => find(id) === host && !closed };
     },
-    async openSftpConnection(id) {
+    async openSftpConnection(id, expected) {
       const host = find(id);
+      if (expected && (!host || ['mode','address','port','user','fingerprint','revision'].some(key => host[key] !== expected[key])))
+        throw new Error('SSH 档案已更新。');
       if (!['ssh','sftp'].includes(host?.mode) || !host.fingerprint) throw new Error('请先在远程主机档案中确认 SSH 指纹。');
       const route = jumpRoute(host, find), chain = [...route, host];
       const client = await openHost(host, {}, route);
       if (closed || !routeCurrent(chain)) { client.destroy(); throw new Error('SSH 档案已更新。'); }
-      relayClients.set(client, chain);
-      client.once('close', () => relayClients.delete(client));
+      managedClients.set(client, chain);
+      client.once('close', () => managedClients.delete(client));
       return { client, platform: host.platform };
     },
-    async routingSession(id) {
+    async openManagedSsh(id) {
       const host = find(id);
       if (host?.mode !== 'ssh' || !host.fingerprint) throw new Error('请选择已确认指纹的 SSH 管理档案。');
       const client = await openHost(host);
       return { client, platform: host.platform };
-    },
-    async openRelay(hostname, port, user) {
-      const matches = store.list().filter(host => host.mode === 'ssh' && host.address.toLowerCase() === hostname.toLowerCase() && host.port === port && (!user || host.user === user));
-      if (!matches.length) throw Object.assign(new Error('请在远程主机与终端登记 A 的 SSH 地址、账号并确认指纹。'), { code:'NO_RELAY_PROFILE' });
-      if (matches.length > 1) throw new Error('多个档案匹配，请填写 A 的 SSH 用户名。');
-      const host = matches[0], route = jumpRoute(host, find);
-      if (!host.fingerprint) throw new Error('请在远程主机与终端核对并确认 A 的 SSH 指纹。');
-      const client = await openHost(host, {}, route);
-      const chain = [...route, host];
-      if (closed || !routeCurrent(chain)) { client.destroy(); throw new Error('SSH 档案已更新。'); }
-      relayClients.set(client, chain);
-      client.once('close', () => relayClients.delete(client));
-      return client;
     },
     sharedHosts: (logAccess, access) => {
       const {edit}=access;
@@ -520,6 +513,6 @@ export async function createLanWorkspaces(directory, transports = { share: share
     },
     monitorTargets: () => store.list().filter(host => !host.localDevice).map(host => ({ id: host.id, name: host.name, ...hostTarget(host) })),
     closeTerminals() { protocolServices?.signalProtocol('disconnect'); terminalGeneration++; for (const [id, entry] of terminals) if (entry.owner === desktopSession) closeTerminal(id); },
-    close() { protocolServices?.signalProtocol('disconnect'); closed = true; for (const client of relayClients.keys()) client.destroy(); scan?.controller.abort(); for (const id of terminals.keys()) closeTerminal(id); for (const entry of connections.values()) entry.transport?.close(); connections.clear(); cache.clear(); },
+    close() { protocolServices?.signalProtocol('disconnect'); closed = true; for (const client of managedClients.keys()) client.destroy(); scan?.controller.abort(); for (const id of terminals.keys()) closeTerminal(id); for (const entry of connections.values()) entry.transport?.close(); connections.clear(); cache.clear(); },
   };
 }

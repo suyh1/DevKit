@@ -1,4 +1,5 @@
 import { byAnalysis } from './analysis/catalog';
+import { syncEntryRoutes } from './entry-routes';
 import { BookOpen } from 'lucide-react';
 import { aliases, categories, sharedModuleGroups, workspaceModules, type WorkspaceModule, type WorkspaceModuleId } from './catalog';
 import { defaultOptions, tools, syncTaskProviders, updateToolProviders, type ToolId } from './tools';
@@ -13,6 +14,7 @@ import type { PluginRegistry, WorkspaceShortcut, InvitePath } from '../shared/wo
 export type OptionField = { key: string; label: string; default: string; area?:'input'|'output'|'toolbar'; hideWhen?: {key:string;value:string}; min?: number; max?: number; entries?: [string,string][] };
 export const installedFields = new Map<string,OptionField[]>();
 export type DesktopEntry = {
+  key?:string;
   shortcuts?:WorkspaceShortcut[]; invitePaths?:InvitePath[];
   icon?:string; statusText?:string; badge?:string; relatedFrom?:string[];
   analysis?:Pick<import('./analysis/catalog').AnalysisSpec,'ext'|'sampleTarget'|'largeFile'|'table'> & {second?:string};
@@ -29,7 +31,7 @@ export function portalEntries(registry: PluginRegistry): DesktopEntry[] {
   for (const row of Object.values(registry.sharing ?? {})) {
     const provider = registry.workspaces[row.id];
     if (!provider || provider === 'core') continue;
-    entries.push({provider, group:'workspaces', id:row.id, declared:true, name:row.name,
+    entries.push({provider, owner:row.owner, group:'workspaces', id:row.id, declared:true, name:row.name,
       description:row.portalDescription ?? row.description, section:row.section, component:row.component, icon:row.icon, hint:row.hint, relatedFrom:row.relatedFrom,
       shortcuts:row.shortcuts,invitePaths:row.invitePaths,guide:row.guide as DesktopEntry['guide']});
   }
@@ -51,6 +53,7 @@ export function syncDesktopEntries(entries: DesktopEntry[], registry: PluginRegi
   const next = JSON.stringify(active);
   if (signature === next) return;
   for (const dispose of cleanup.splice(0)) dispose();
+  syncEntryRoutes(active);
   syncTaskProviders(active);
   for (const entry of active) {
     const { name, description } = entry;

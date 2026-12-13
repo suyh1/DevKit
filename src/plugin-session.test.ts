@@ -10,7 +10,7 @@ const fetchMock = vi.fn<typeof fetch>();
 const current = officialPluginStore.getSnapshot;
 const visitor = (name: string) => ({ visitor: name, role: 'editor' as const, services: emptySharingServices() });
 function response(revision = 'v1') {
-  const registry = createPluginRegistry(revision ? [{ id: 'sample-panel', contributes: { workspaces: ['sample-panel'] } }] : []);
+  const registry = createPluginRegistry(revision ? [{ id: 'sample-panel', publisher:'fixture',logicalId:'sample-panel',format:2, contributes: { workspaces: ['sample-panel'] } }] : []);
   return Response.json({ registry, revisions: revision ? { 'sample-panel': revision } : {}, styles: [] });
 }
 let unsubscribe: () => void;

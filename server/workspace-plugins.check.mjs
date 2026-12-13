@@ -5,7 +5,7 @@ import {sharedPluginSnapshot,workspacePluginFor} from './workspace-plugins.mjs';
 
 // Business routes and the authenticated HTTP suite live in DevKit-Plugins/tests/portal.host.mjs.
 const binding=(slot,grants,routes=[])=>({group:'protocols',slot,section:'projects',grants,routes});
-const provider={id:'sample',format:2,contributes:{protocols:['alpha','beta']},
+const provider={id:'sample',publisher:'fixture',logicalId:'sample',format:2,contributes:{protocols:['alpha','beta']},
   portalAccess:[binding('alpha',['read','share'],['send-sample']),binding('beta',['approve-sample'])]};
 const registry=createPluginRegistry([provider]);
 const view=rights=>sharedPluginSnapshot({snapshot:()=>({registry,revisions:{sample:'installed'}})},{projects:rights});

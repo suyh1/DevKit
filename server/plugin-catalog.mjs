@@ -1,5 +1,5 @@
 import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
-import { validateDeclaration, validateVariants } from '../shared/plugin-contract-v2.mjs';
+import { entryKey, validateDeclaration, validateVariants } from '../shared/plugin-contract-v2.mjs';
 import { desktopOwner } from '../shared/workspace-plugins.mjs';
 import { verify } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -30,8 +30,12 @@ export function compareVersion(a, b) {
 
 // Resolve platform-specific implementations from verified, discovered records.
 export function pluginContract(items, group, slot, platform = process.platform + '-' + process.arch) {
-  return items?.find(item => item.contributes?.[group]?.includes(slot) &&
-    (item.platforms.includes('all') || item.platforms.includes(platform)));
+  const matches = items?.filter(item => item.contributes?.[group]?.some(value => {
+    const local = value.id ?? value;
+    return local === slot || entryKey(item,group,local) === slot;
+  }) && (item.platforms.includes('all') || item.platforms.includes(platform))) ?? [];
+  if (matches.length > 1) throw Error('存在同名插件入口，请使用完整入口键：' + slot);
+  return matches[0];
 }
 const groups = new Set(['tools', 'workspaces', 'protocols', 'features']);
 
@@ -52,8 +56,8 @@ function validDesktop(item) {
   const seen = new Set();
   for (const entry of item.desktop) {
     if (!entry || !['tools', 'workspaces'].includes(entry.group) ||
-        !item.contributes[entry.group]?.includes(entry.id) || seen.has(entry.id)) return false;
-    seen.add(entry.id);
+        !item.contributes[entry.group]?.includes(entry.id) || seen.has(entry.group+'/'+entry.id)) return false;
+    seen.add(entry.group+'/'+entry.id);
     for (const key of ['name', 'description', 'sample', 'input', 'output', 'action', 'component']) {
       if (entry[key] !== undefined && (typeof entry[key] !== 'string' || entry[key].length > (key === 'sample' ? 8192 : 512))) return false;
     }
@@ -70,14 +74,11 @@ export function supportedPlugin(item) {
   return supportedPluginFor(item, process.platform + '-' + process.arch);
 }
 export function supportedPluginFor(item, platform, reference = []) {
-  if (item?.format === 2) {
-    try { validateDeclaration(item); } catch { return false; }
-    if (item.publisher !== 'suyh1' || !semver.test(item.version)) return false;
-    if (['theme','ui'].includes(item.kind)) return isDeepStrictEqual(item.platforms,['all']);
-  }
-  if (item?.filename && item.filename !== item.id + '-' + item.version + '.devkit-plugin') return false;
-  if (!item?.category || !semver.test(item.version) || !validContributions(item.contributes) ||
-      item.id === 'core' || Object.hasOwn(Object.prototype, item.id) || !validDesktop(item)) return false;
+  if (item?.format !== 2 || item.publisher !== 'suyh1' || !semver.test(item.version)) return false;
+  try { validateDeclaration(item); } catch { return false; }
+  if (item.filename && item.filename !== item.id + '-' + item.version + '.devkit-plugin') return false;
+  if (['theme','ui'].includes(item.kind)) return isDeepStrictEqual(item.platforms,['all']);
+  if (!validContributions(item.contributes) || !validDesktop(item)) return false;
   if (item.client !== undefined && (item.client !== true || !['tool','enhancement','renderer'].includes(item.kind))) return false;
   if (item.panels !== undefined && (item.panels !== true || item.kind !== 'tool')) return false;
   if (item.collaboration !== undefined && (item.collaboration !== true || !item.contributes.workspaces?.length)) return false;
@@ -93,7 +94,8 @@ export function supportedPluginFor(item, platform, reference = []) {
   const previous = reference.find(row=>row.id===item.id);
   if (previous && ['kind','apiVersion','capability','platforms'].some(k=>!isDeepStrictEqual(item[k],previous[k]))) return false;
   for (const group of ['tools','workspaces']) for(const id of item.contributes[group] ?? []) {
-    if (desktopOwner(group,id) || reference.some(p=>p.id!==item.id && p.contributes[group]?.includes(id))) return false;
+    if (desktopOwner(group,id) || reference.some(p=>p.id!==item.id && p.contributes[group]?.includes(id)
+        && entryKey(p,group,id)===entryKey(item,group,id))) return false;
   }
   if (item.contributes.protocols?.some(id=>['ssh','sftp','share'].includes(id))) return false;
   const {kind, capability, apiVersion, contributes: slots} = item;
@@ -107,8 +109,7 @@ export function supportedPluginFor(item, platform, reference = []) {
   if (kind==='tool') return capability===adapterTypes.worker && apiVersion===3 &&
     slots.tools?.length>0 && isDeepStrictEqual(item.tools,slots.tools) && !slots.protocols &&
     (!previous || isDeepStrictEqual(slots.workspaces,previous.contributes.workspaces));
-  if (kind==='workspace') return ((capability===adapterTypes.panel && apiVersion===4) ||
-      ((item.service || !item.format) && [1,4].includes(apiVersion) && capability===item.id+'-v1')) && !slots.tools;
+  if (kind==='workspace') return capability===adapterTypes.panel && apiVersion===4 && !slots.tools;
   if (kind==='enhancement') return apiVersion===2 && capability===adapterTypes.search && slots.features?.includes(capability);
   if (kind==='protocol') return apiVersion===4 && slots.protocols?.length>0;
   if (kind==='resource') return apiVersion===4 && slots.features?.length>0;
@@ -116,23 +117,50 @@ export function supportedPluginFor(item, platform, reference = []) {
   return false;
 }
 
-export function validateCatalog({ schema, plugins, signature }, publicKey = catalogKey) {
+export const legacyNotice = '旧版插件无法在此版本运行。请更新插件和配套签名清单后重试。';
+
+function authenticate({ schema, plugins, signature }, publicKey) {
   if (![1,2].includes(schema) || !Array.isArray(plugins) || !plugins.length || typeof signature !== 'string' ||
       !verify(null, Buffer.from(JSON.stringify({ schema, plugins })), publicKey, Buffer.from(signature, 'base64')))
     throw new Error('官方插件清单签名无效。');
   if (Buffer.byteLength(JSON.stringify({schema,plugins,signature})) > catalogLimit) throw Error('插件目录超出大小限制。');
-  if (schema === 2) {
-    validateVariants(plugins);
-    if (plugins.some(p => p.publisher !== 'suyh1')) throw Error('签名发布者不匹配。');
-  } else if (plugins.some(p => p.format !== undefined)) throw Error('请使用新版签名目录。');
+}
+
+// Only inventory and file diagnostics need historical labels. Do not return any
+// URL, entry point, capability, permission or signed proof for these records.
+export function catalogInventory(proof, publicKey = catalogKey) {
+  if (proof.schema !== 1) {
+    validateCatalog(proof, publicKey);
+    return proof;
+  }
+  authenticate(proof, publicKey);
+  const ids = new Set();
+  const plugins = proof.plugins.map(({id,version,name,sha256,size,filename}) => {
+    if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(id) || ids.has(id) ||
+        /^(catalog|con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(id) ||
+        typeof name !== 'string' || typeof version !== 'string' || !semver.test(version) ||
+        typeof sha256 !== 'string' || !hash.test(sha256) || !Number.isSafeInteger(size) ||
+        size <= 0 || size > archiveLimit || filename !== id + '-' + version + '.devkit-plugin')
+      throw Error('官方插件清单格式无效。');
+    ids.add(id);
+    return {id,version,name,sha256,size,filename,legacy:true};
+  });
+  return {schema:1,plugins};
+}
+
+export function validateCatalog(proof, publicKey = catalogKey) {
+  authenticate(proof, publicKey);
+  if (proof.schema !== 2) throw Error(legacyNotice);
+  const {plugins} = proof;
+  validateVariants(plugins);
+  if (plugins.some(p => p.publisher !== 'suyh1')) throw Error('签名发布者不匹配。');
   const ids = new Set();
   const claims = new Set();
   for (const item of plugins) {
     if (!/^[a-z][a-z0-9-]{0,63}$/.test(item.id) || ids.has(item.id) ||
         /^(catalog|con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(item.id) ||
-        (item.category !== undefined && ((schema === 1 && !/^[a-z][a-z-]{0,39}$/.test(item.category)) ||
-          !['kind','icon','categoryName','categoryEn','nameEn','capability'].every(key => typeof item[key] === 'string' && item[key].length > 0) ||
-          !Array.isArray(item.platforms) || !item.platforms.every(p => ['all','linux-arm64','linux-x64','win32-x64','darwin-arm64'].includes(p)))) || !semver.test(item.version) ||
+        !['kind','icon','categoryName','categoryEn','nameEn','capability'].every(key => typeof item[key] === 'string' && item[key].length > 0) ||
+        !Array.isArray(item.platforms) || !item.platforms.every(p => ['all','linux-arm64','linux-x64','win32-x64','darwin-arm64'].includes(p)) || !semver.test(item.version) ||
         !Number.isInteger(item.apiVersion) || !hash.test(item.sha256) ||
         item.filename !== item.id + '-' + item.version + '.devkit-plugin' || !officialPackageUrl(item.url, item.filename) ||
         !Number.isSafeInteger(item.size) || item.size <= 0 || item.size > archiveLimit ||
@@ -143,7 +171,7 @@ export function validateCatalog({ schema, plugins, signature }, publicKey = cata
       const slots = item.contributes?.[group];
       if (!Array.isArray(slots)) continue;
       for (const slot of slots) {
-        const key = group + '.' + slot;
+        const key = entryKey(item,group,slot);
         if (claims.has(key)) throw Error('官方插件清单重复声明入口：' + key);
         claims.add(key);
       }

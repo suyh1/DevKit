@@ -1,4 +1,4 @@
-// Optional cross-repository tests only. No application entry point imports this path.
-const path=require('node:path');
-const repo=path.resolve(process.env.DEVKIT_PLUGINS_REPO || path.join(__dirname,'../../DevKit-Plugins'));
-module.exports=process.env.DEVKIT_DEV_CATALOG || path.join(repo,'tests','fixtures','v1-signed.json');
+// Only a disposable desktop can use the ephemeral verification key.
+const file = process.env.DEVKIT_DEV_CATALOG;
+if (!file || !require('node:path').isAbsolute(file)) throw Error('Run a signed V2 desktop fixture first.');
+module.exports = file;

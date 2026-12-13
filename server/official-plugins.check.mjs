@@ -1,6 +1,8 @@
-import { fixtureCatalog, pluginManifest, publicKey, signedCatalog } from '../scripts/plugin-fixture.mjs';
+import { fixtureCatalog, historicalCatalog, pluginManifest, publicKey, signedCatalog } from '../scripts/plugin-fixture.mjs';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import http from 'node:http';
+import { listen, closeListener } from './http-listener.mjs';
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -9,8 +11,137 @@ import JSZip from 'jszip';
 import { createOfficialPluginStore } from './official-plugins.mjs';
 import { selectSshRuntime } from './ssh-workspace-deploy.mjs';
 import { runPluginCommand } from './plugin-commands.mjs';
-import { catalogUrl, supportedPlugin, validateCatalog } from './plugin-catalog.mjs';
+import { catalogUrl, pluginBase, supportedPlugin, supportedPluginFor, validateCatalog } from './plugin-catalog.mjs';
 import { runtimeInfo } from './ssh-node-runtimes.mjs';
+import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
+
+// Recreate an actual pre-V2 installation, including its manifest and extraction hashes.
+// Production keys, remote assets and a pre-existing profile are never needed.
+async function historicalFixture(t) {
+  const root = await mkdtemp(path.join(tmpdir(), 'devkit-v1-'));
+  t.after(() => rm(root, {recursive:true, force:true, maxRetries:3}));
+  const keys = generateKeyPairSync('ed25519');
+  const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+  const id = 'sample-editor', media = path.join(root,'media');
+  await mkdir(media);
+  const signCatalog = (schema, row) => {
+    const data = {schema,plugins:[row]};
+    return {...data, signature:sign(null,Buffer.from(JSON.stringify(data)),keys.privateKey).toString('base64')};
+  };
+  async function pack(schema) {
+    const version = schema + '.0.0';
+    const manifest = {id,version,name:'Sample',nameEn:'Sample',description:'fixture',icon:'test',
+      kind:'tool',apiVersion:3,capability:adapterTypes.worker,categoryName:'示例',categoryEn:'Example',
+      platforms:['all'],contributes:{tools:['inspect']},tools:['inspect'],category:'sample'};
+    if (schema === 2) Object.assign(manifest,{format:2,publisher:'suyh1',logicalId:id,
+      category:'sample.edit',taxonomyVersion:'1.0',domains:['sample'],outcome:'Edit text',
+      primaryEntry:'tools/inspect',assets:{files:['tool.js'],web:[]}});
+    const zip = new JSZip(), files = {}, contents = {'plugin.json':JSON.stringify(manifest),'tool.js':'// version ' + version};
+    for (const [name,text] of Object.entries(contents)) {
+      zip.file(name,text);
+      files[name] = {sha256:digest(text),size:Buffer.byteLength(text)};
+    }
+    const bytes = await zip.generateAsync({type:'nodebuffer'});
+    const sha256 = digest(bytes), filename = id + '-' + version + '.devkit-plugin';
+    const row = {...manifest,filename,url:pluginBase+filename,sha256,size:bytes.length};
+    const proof = signCatalog(schema,row);
+    return {row,proof,contents,bytes,record:{proof,files,sha256,status:'enabled'}};
+  }
+  const old = await pack(1), next = await pack(2);
+  const archive = path.join(media,old.row.filename), catalogFile = path.join(media,'official-plugins.json');
+  await writeFile(catalogFile,JSON.stringify(old.proof));
+  await writeFile(archive,old.bytes);
+  const directory = path.join(root,'profile'), marker = path.join(directory,id+'.json');
+  const options = {directory,publicKey:keys.publicKey,fetchPackage:() => assert.fail('unexpected network access')};
+  const open = extra => createOfficialPluginStore({...options,...extra});
+  return {root,media,id,old,next,archive,catalogFile,open,marker,directory,signCatalog,key:keys.publicKey};
+}
+
+const requiresUpdate = /旧版.*更新/;
+test('authenticate old catalogs before rejecting them on every platform and at both import endpoints', async t => {
+  const {old,key,open,catalogFile,archive,signCatalog,next} = await historicalFixture(t);
+  assert.throws(() => validateCatalog({...old.proof,plugins:[next.row]},key), /签名无效/);
+  assert.throws(() => validateCatalog(old.proof,key), requiresUpdate);
+  assert.throws(() => validateCatalog(signCatalog(1,next.row),key), requiresUpdate);
+  assert.throws(() => validateCatalog(signCatalog(2,old.row),key));
+  for (const platform of ['win32-x64','linux-x64','linux-arm64','darwin-arm64']) {
+    assert.equal(supportedPluginFor(old.row,platform),false);
+    assert.equal(supportedPluginFor(next.row,platform),true);
+  }
+  for (const store of [open(),open({catalogFile})]) {
+    await assert.rejects(store.previewImport(archive),requiresUpdate);
+    await assert.rejects(store.importFile(archive),requiresUpdate);
+    await assert.rejects(runPluginCommand(store,['import',archive]),requiresUpdate);
+    assert.deepEqual(store.snapshot().registry.tools,{});
+    assert.equal(store.has(old.row.id),false);
+  }
+});
+
+test('old files cannot be activated from offline, cached, online or LAN catalogs', async t => {
+  const {open,media,directory,id,old} = await historicalFixture(t);
+  const {proof,row} = old;
+  await mkdir(directory);
+  await writeFile(path.join(directory,'catalog.json'),JSON.stringify(proof));
+  const store = open({fetchPackage:async url => {
+    assert.equal(url,catalogUrl);
+    return new Response(JSON.stringify(proof));
+  }});
+  assert.deepEqual(store.list(),[]);
+  await assert.rejects(store.check(),requiresUpdate);
+  await assert.rejects(store.install(id),requiresUpdate);
+  await store.setOfflineFolder(media);
+  const scan = await store.scanOffline();
+  assert.equal(scan.packages.length,1);
+  assert.equal(scan.packages[0].plugin,undefined);
+  assert.match(scan.packages[0].problem,requiresUpdate);
+  await assert.rejects(store.installOffline(id,row.sha256,row.filename),requiresUpdate);
+  assert.match(await runPluginCommand(store,['offline']),requiresUpdate);
+  const server = http.createServer((req,res) => {
+    assert.equal(req.url,'/v1/index.json');
+    res.setHeader('Content-Type','application/json');
+    res.end(JSON.stringify({schema:1,catalogs:[proof],hashes:[row.sha256]}));
+  });
+  await listen(server,0,'127.0.0.1');
+  t.after(()=>closeListener(server));
+  const address = 'http://127.0.0.1:' + server.address().port;
+  await assert.rejects(store.library.scan(address),requiresUpdate);
+  await assert.rejects(store.library.install({address,id,sha256:row.sha256}),/重新读取/);
+  assert.deepEqual(store.snapshot().revisions,{});
+});
+
+test('a complete old installation stays inert and never becomes a rollback or authorization source', async t => {
+  const {root,open,marker,directory,id,old,next,archive} = await historicalFixture(t);
+  const extracted = path.join(directory,id,old.row.sha256);
+  await mkdir(extracted,{recursive:true});
+  for (const [name,content] of Object.entries(old.contents)) await writeFile(path.join(extracted,name),content);
+  await writeFile(marker,JSON.stringify({...old.record,themeAccess:{sample:['portal']}}));
+  const store = open();
+  assert.equal(store.has(id),false);
+  assert.equal(store.list()[0].status,'incompatible');
+  assert.equal(store.list()[0].recordedVersion,old.row.version);
+  await assert.rejects(store.change(id,'enable'),requiresUpdate);
+  await assert.rejects(store.withPlugin(id,assert.fail),requiresUpdate);
+  await assert.rejects(store.invoke(id,'run',{}, {},assert.fail),requiresUpdate);
+  assert.throws(()=>store.publicFile(id,'tool.js'));
+  const file = path.join(root,next.row.filename);
+  await writeFile(file,next.bytes);
+  await writeFile(path.join(root,'official-plugins.json'),JSON.stringify(next.proof));
+  await store.importFile(file);
+  const current = JSON.parse(await readFile(marker));
+  assert.equal(current.themeAccess,undefined);
+  assert.equal(current.rollback,undefined);
+  assert.equal(store.current(id).sha256,next.row.sha256);
+  await assert.rejects(store.importFile(archive),requiresUpdate);
+  await assert.rejects(open({fetchPackage:async()=>new Response(JSON.stringify(old.proof))}).check(),requiresUpdate);
+  await mkdir(extracted,{recursive:true});
+  for (const [name,content] of Object.entries(old.contents)) await writeFile(path.join(extracted,name),content);
+  await writeFile(marker,JSON.stringify({...current,rollback:old.record}));
+  assert.equal(store.list()[0].rollbackVersion,undefined);
+  await assert.rejects(store.change(id,'rollback'),/回退/);
+  assert.equal(open().current(id).sha256,next.row.sha256);
+  await store.change(id,'uninstall');
+  assert.equal(open().has(id),false);
+});
 
 test('signed catalogs allow only exact legacy and batch asset URLs in the official release repository', () => {
   const root = 'https://github.com/suyh1/DevKit-Plugins/releases/download/';
@@ -158,14 +289,14 @@ test('new signed search providers use the existing API online and offline, inclu
   for (const file of ['worker.js', 'ort.wasm', 'ort.mjs','action-vectors.json',
     ...['config.json','tokenizer.json','tokenizer_config.json','onnx/model_quantized.onnx'].map(f => 'bge-small-zh-v1.5/' + f)])
     archive.file(file, 'fixture', { createFolders: false });
-  const manifest = pluginManifest('matcher', version, { id, name: '新搜索', nameEn: 'New search',category:'enhancement',categoryName:'智能增强' });
+  const manifest = pluginManifest('matcher', version, { id, name: '新搜索', nameEn: 'New search',category:'sample.enhancement',categoryName:'智能增强' });
   manifest.assets = { files:Object.keys(archive.files), web:Object.keys(archive.files) };
   archive.file('plugin.json', JSON.stringify(manifest));
   const bytes = await archive.generateAsync({ type: 'nodebuffer' });
   const item = { ...manifest, filename, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
   const other = { ...pluginManifest('sketch', version), size: 1, sha256: '0'.repeat(64), filename: 'sketch-1.1.0.devkit-plugin' };
   await writeFile(catalogFile, signedCatalog(other));
-  const catalog = signedCatalog(other, item, { ...item, id: 'future', filename: 'future-1.1.0.devkit-plugin', capability: 'unknown-v1' });
+  const catalog = signedCatalog(other, item, { ...item, id: 'future', logicalId:'future', filename: 'future-1.1.0.devkit-plugin', capability: 'unknown-v1' });
   const options = { catalogFile, publicKey, directory: path.join(root, 'online'), fetchPackage: async url => new Response(url === catalogUrl ? catalog : bytes) };
   const store = createOfficialPluginStore(options);
   assert.equal(store.list().length, 1);
@@ -280,7 +411,7 @@ test('an old signed marker cannot register tools until a compatible package repl
     sha256: '9'.repeat(64), contributes: undefined };
   await mkdir(directory, { recursive: true });
   await writeFile(path.join(directory, 'sketch.json'), JSON.stringify({
-    status: 'enabled', sha256: legacy.sha256, proof: JSON.parse(signedCatalog(legacy)),
+    status: 'enabled', sha256: legacy.sha256, proof: JSON.parse(historicalCatalog(legacy)),
   }));
   assert.equal(store.list()[0].status, 'incompatible');
   assert.equal(store.has('sketch'), false);
@@ -505,7 +636,7 @@ test('inventory-only markers survive catalog removal but provide no install or e
   const id = 'clockwork';
   const removed = { ...pluginManifest(id, '1.0.2'), contributes: undefined,
     filename: id + '-1.0.2.devkit-plugin', size: 100, sha256: 'a'.repeat(64) };
-  const proof = JSON.parse(signedCatalog(removed));
+  const proof = JSON.parse(historicalCatalog(removed));
   await mkdir(directory);
   await writeFile(path.join(directory, id + '.json'), JSON.stringify({ status: 'disabled', sha256: removed.sha256, proof }));
   await writeFile(path.join(directory, 'duo.json'), '{');

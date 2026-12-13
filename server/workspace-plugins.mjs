@@ -21,7 +21,7 @@ export function protocolOperation(registry,section,action) {
 export function publicThemes(extensions,surface){
   if(!['portal','transfer'].includes(surface))return [];
   return (extensions??[]).filter(e=>e.tokensVersion===1 && e.surfaces.includes(surface) && e.sharedWith?.includes(surface))
-    .map(({id,name,light,dark})=>({id,name,light,dark,tokensVersion:1,surfaces:[surface],description:'',provider:''}));
+    .map(({id,key,name,light,dark})=>({id,key,name,light,dark,tokensVersion:1,surfaces:[surface],description:'',provider:''}));
 }
 
 // Filter the live registrations before exposing any assets to the guest.
@@ -51,7 +51,9 @@ export function sharedPluginSnapshot(plugins, services) {
     resources: resources.filter(id => services[id]?.enabled),
     collaboration: collaboration.filter(id => visible.has(id)),
     revisions: allowed, styles: styles.filter(id => Object.hasOwn(allowed, id)), installed: Object.keys(allowed), searchId,
-    registry: { ...(registry.sharing && {sharing:Object.fromEntries(Object.entries(registry.sharing)
+    registry: { ...(registry.entries && {entries:Object.fromEntries(Object.entries(registry.entries)
+      .filter(([key,{route,provider}])=>key.split('/')[2]==='workspaces' && registry.workspaces[route]===provider && services[route]?.enabled))}),
+      ...(registry.sharing && {sharing:Object.fromEntries(Object.entries(registry.sharing)
       .filter(([id])=>services[id]?.enabled)
       .map(([id,row])=>[id,{...row,
         ...(row.shortcuts && {shortcuts:row.shortcuts.filter(s=>services[s.from]?.enabled && (!s.permission || services[id][s.permission]===true))}),

@@ -1,7 +1,8 @@
-import { normalizeThemeStyle } from './themes';
+import { themePreferences } from './themes';
 import { byAnalysis } from './analysis/catalog';
-import type { ThemeStyle } from './themes';
-import { builtInToolIds } from '../shared/workspace-plugins.mjs';
+import type { ThemeStyle, ThemePair } from './themes';
+import { builtInToolIds, isEntryKey } from '../shared/workspace-plugins.mjs';
+import { entryRoute, taskRoute, workspaceAddress, toolAddress } from './entry-routes';
 import { defaultOptions, taskProvider, tools } from './tools';
 import type { Options, ToolId } from './tools';
 import { toolClient } from './tool-clients';
@@ -21,7 +22,7 @@ export type Task = {
   saved?: boolean;
 };
 export type Preferences = {
-  themeStyle: ThemeStyle; theme: 'system' | 'light' | 'dark'; fontSize: number; indent: '2' | '4'; wrap: boolean;
+  themeStyle: ThemeStyle; themePair?:ThemePair; theme: 'system' | 'light' | 'dark'; fontSize: number; indent: '2' | '4'; wrap: boolean;
   layout: 'split' | 'stack'; density: 'comfortable' | 'compact'; library: 'grid' | 'list'; startup: ToolId | 'home'; displayMode: DisplayMode;
   sharedModuleOrder: WorkspaceModuleId[];
   pinnedSharedModules: WorkspaceModuleId[];
@@ -32,7 +33,18 @@ export const defaultPreferences: Preferences = { themeStyle: 'default', theme: '
 export function isToolId(value: unknown): value is ToolId { return tools.some(tool => tool.id === value); }
 export function normalizeToolId(value: unknown): ToolId | undefined {
   if (value === 'json-java' || value === 'json-ts') return 'json-code';
+  if (typeof value==='string' && isEntryKey(value,'tools')) return entryRoute(value);
   return isToolId(value) ? value : undefined;
+}
+export function savedPreferences(value: Preferences) {
+  return {...value,startup:toolAddress(value.startup),
+    sharedModuleOrder:value.sharedModuleOrder.map(workspaceAddress),
+    pinnedSharedModules:value.pinnedSharedModules.map(workspaceAddress)};
+}
+export function activePreferences(value: Preferences): Preferences {
+  return {...value,startup:entryRoute(value.startup),
+    sharedModuleOrder:value.sharedModuleOrder.map(entryRoute),
+    pinnedSharedModules:value.pinnedSharedModules.map(entryRoute)};
 }
 export function normalizeFavorites(value: unknown): ToolId[] {
   return Array.isArray(value) ? [...new Set(value.map(normalizeToolId).filter((id): id is ToolId => !!id))] : [];
@@ -82,13 +94,14 @@ export function validatePreferences(value: unknown): Preferences {
   const source = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   const choose = <Key extends keyof Preferences>(key: Key, values: readonly Preferences[Key][]): Preferences[Key] => values.includes(source[key] as Preferences[Key]) ? source[key] as Preferences[Key] : defaultPreferences[key];
   return {
-    themeStyle: normalizeThemeStyle(source.themeStyle), theme: choose('theme', ['system', 'light', 'dark']), fontSize: choose('fontSize', [12, 13, 14, 15, 16, 17, 18]),
+    ...themePreferences(source), theme: choose('theme', ['system', 'light', 'dark']), fontSize: choose('fontSize', [12, 13, 14, 15, 16, 17, 18]),
     indent: choose('indent', ['2', '4']), wrap: choose('wrap', [true, false]), layout: choose('layout', ['split', 'stack']),
     density: choose('density', ['comfortable', 'compact']), library: choose('library', ['grid', 'list']),
     startup: normalizeToolId(source.startup) ?? 'home', displayMode: choose('displayMode', ['normal', 'performance']),
-    sharedModuleOrder: normalizeSharedModuleOrder(source.sharedModuleOrder),
+    sharedModuleOrder: normalizeSharedModuleOrder(Array.isArray(source.sharedModuleOrder) ? source.sharedModuleOrder.map(entryRoute) : []),
     pinnedSharedModules: Array.isArray(source.pinnedSharedModules)
-      ? [...new Set(source.pinnedSharedModules.filter((id): id is WorkspaceModuleId => workspaceModules.some(item => item.id === id)))].slice(0, 10)
+      ? [...new Set(source.pinnedSharedModules.map(entryRoute).filter((id): id is WorkspaceModuleId =>
+        workspaceModules.some(item => item.id === id) || isEntryKey(id,'workspaces')))].slice(0, 10)
       : [...defaultPinnedSharedModules],
     sharedNavView: choose('sharedNavView', ['grouped', 'custom']),
   };
@@ -167,17 +180,19 @@ export function importWorkspace(text: string): { tasks: Task[]; active: number }
     const id = entry.toolId;
     // Inactive contributions stay inert while their task and typed values round-trip.
     const archived = typeof id === 'string' && id === entry.pluginEntry && !builtInToolIds.has(id)
-      && id.length <= 64 && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(id) && !Object.hasOwn(Object.prototype,id) && id!=='core';
-    const toolId = normalizeToolId(id) ?? (archived ? id : undefined);
+      && (isEntryKey(id,'tools') || typeof id==='string' && id.length <= 64 && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(id) && !Object.hasOwn(Object.prototype,id) && id!=='core');
+    const toolId = archived && typeof entry.provider==='string' ? taskRoute(id,entry.provider)
+      : isEntryKey(id,'tools') && !archived ? undefined : normalizeToolId(id) ?? (archived ? id : undefined);
     if (!toolId || toolId.startsWith('color-')) throw new Error('工作区包含不支持的工具。');
     if (typeof entry.input !== 'string' || typeof entry.output !== 'string' || entry.input.length > taskInputLimit || entry.output.length > taskOutputLimit) throw new Error('工作区输入或结果超出限制。');
     if (!entry.options || typeof entry.options !== 'object' || Array.isArray(entry.options)) throw new Error('工作区参数无效。');
     const provider = entry.provider;
     if (provider!==undefined && (!archived || typeof provider!=='string' || provider.length>129 ||
+      (isEntryKey(id,'tools') && !String(id).startsWith(provider+'/tools/')) ||
       !/^[a-z][a-z0-9-]*(?:\/[a-z][a-z0-9-]*)?$/.test(provider))) throw new Error('工作区工具来源无效。');
     const task = createTask(toolId);
     if (provider) task.provider = provider;
-    const inactive = archived && (!isToolId(id) || !sameTaskProvider(task));
+    const inactive = archived && (!isToolId(toolId) || !sameTaskProvider(task));
     const options:Options = inactive ? {} : { ...task.options };
     const incoming = Object.fromEntries(Object.entries(entry.options));
     if (entry.toolId === 'json-java' || entry.toolId === 'json-ts') {

@@ -1,4 +1,5 @@
 import { toolWorkerUrl } from '../tool-plugins';
+import { localEntry } from '../../shared/workspace-plugins.mjs';
 import { useOfficialPlugins } from '../official-plugins';
 import FloatingDetails from '../FloatingDetails';
 import { TextArea, TextInput } from '../TextControl';
@@ -144,7 +145,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
           result = await new Promise<ImageReport>((resolve, reject) => {
             w.onmessage = event => event.data.error ? reject(Error(event.data.error)) : resolve(event.data.report);
             w.onerror = () => reject(Error('图片处理模块加载失败'));
-            w.postMessage({ id, file: leftImage, options: entry ? params : o, right: rightImage });
+            w.postMessage({ id: localEntry(id), file: leftImage, options: entry ? params : o, right: rightImage });
           });
         } else {
           result = await imageReport(id, source, o);
@@ -160,7 +161,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
           w.onerror = () => reject(Error('文件处理模块加载失败'));
           const effective = entry ? params : { ...preset, ...o };
           if (id === 'binary-struct' && effective.template === 'custom' && effective.spec === undefined) effective.spec = customBinarySpec;
-          w.postMessage({ id, file: source, right, options: effective });
+          w.postMessage({ id: localEntry(id), file: source, right, options: effective });
         });
         if (job !== seq.current) return;
         setReport(data);

@@ -1,6 +1,6 @@
 import { DraftContext } from './plugin-drafts';
 import { PluginBoundary } from './PluginBoundary';
-import { useContext, useEffect, useState, type ComponentType } from 'react';
+import { useContext, useEffect, useRef, useState, type ComponentType } from 'react';
 import { openPluginManager, pluginAssetUrl, useOfficialPlugins } from './official-plugins';
 import { workspaceBindings } from './workspace-bindings';
 import Skeleton from './Skeleton';
@@ -20,6 +20,8 @@ export function workspacePlugin<T extends object>(id: string, component: string)
 export function PluginPanel({ id, component, props }: { id: string; component?: string; props: object }) {
   const { registry, revisions, styles: styledPlugins } = useOfficialPlugins();
   const revision = revisions[id];
+  const live = useRef(registry);
+  live.current = registry;
   const draftSession = useContext(DraftContext);
   const hasStyles = styledPlugins.includes(id);
   const [entry, setEntry] = useState<{ revision: string; Panel: ComponentType<Record<string, unknown>> }>();
@@ -40,7 +42,7 @@ export function PluginPanel({ id, component, props }: { id: string; component?: 
     const url = pluginAssetUrl(id, 'ui.js') + '&attempt=' + attempt;
     void Promise.all([import(/* @vite-ignore */ url) as Promise<Module>, styles]).then(async ([mod]) => {
       if (!current) return;
-      const bindings = await workspaceBindings(mod.bindings);
+      const bindings = await workspaceBindings(mod.bindings, id, () => live.current);
       if (!current) return;
       const panels = await mod.createWorkspace(bindings);
       const Panel = component ? panels[component] : Object.values(panels)[0];
@@ -56,8 +58,10 @@ export function PluginPanel({ id, component, props }: { id: string; component?: 
   const editable = Object.keys(registry.workspaces).filter(id => {
     if (!grants) return true;
     const access = grants[id as keyof typeof grants];
-    return access && 'edit' in access && access.edit;
+    return access?.enabled && 'edit' in access && access.edit;
   });
-  return <PluginBoundary key={revision}><entry.Panel {...props} draftSession={draftSession} protocols={registry.protocols} workspaces={registry.workspaces} editableWorkspaces={editable}
+  const workspaceEntries = Object.fromEntries(Object.entries(registry.entries ?? {}).filter(([key, item]) =>
+    key.split('/')[2] === 'workspaces' && registry.workspaces[item.route] === item.provider));
+  return <PluginBoundary key={revision}><entry.Panel {...props} draftSession={draftSession} protocols={registry.protocols} workspaces={registry.workspaces} workspaceEntries={workspaceEntries} editableWorkspaces={editable}
       features={registry.features} revisions={revisions} managePlugin={window.devkitPlugins ? openPluginManager : undefined} /></PluginBoundary>;
 }

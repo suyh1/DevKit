@@ -58,20 +58,37 @@ export const rankTaskActions = (query: string, scores?: SemanticResult) => searc
 export const matchFiles = (files: readonly File[]) => searchProvider?.matchFiles(files);
 
 export function findTaskAction(query: string, scores?: SemanticResult): Suggestion | undefined {
-  return desktopCommand(query) ?? searchProvider?.findTaskAction(query, scores);
+  const declaredMatch = matchCommand(query);
+  if (declaredMatch === null) return; // Ambiguous or unavailable explicit destination.
+  return declaredMatch ?? searchProvider?.findTaskAction(query, scores);
 }
 
 // Phrases are data, never executable patterns. The selected plugin interprets
 // its own command and parameters. Do not normalize path casing or punctuation.
 export function desktopCommand(input: string): Suggestion | undefined {
+  return matchCommand(input) ?? undefined;
+}
+
+function matchCommand(input: string): Suggestion | null | undefined {
   const text = input.trim();
   if (!text || text.length > 4224 || /[\r\n]/.test(text)) return;
+  const first = text.split(/[ \t]/, 1)[0];
+  const explicit = /^[a-z0-9-]+\/[a-z0-9-]+\/(tools|workspaces)\/[a-z0-9-]+$/.test(first);
+  let result: Suggestion | null | undefined = explicit ? null : undefined;
+  let length = 0;
   for (const entry of declared) {
-    const command = entry.commands?.find(prefix => text === prefix || text.startsWith(prefix + ' ') || text.startsWith(prefix + '\t'));
+    if (explicit && first !== entry.key) continue;
+    const command = explicit ? first : entry.commands?.filter(prefix => text === prefix || text.startsWith(prefix + ' ') || text.startsWith(prefix + '\t'))
+      .sort((a,b) => b.length-a.length)[0];
     if (!command && !entry.aliases?.includes(text) && !entry.examples?.includes(text)) continue;
+    const score = command?.length ?? text.length;
+    if (score < length) continue;
+    if (score === length) { result = null; continue; }
+    length = score;
     const reason = command || entry.name;
-    return entry.group === 'tools'
+    result = entry.group === 'tools'
       ? { kind: 'tool', id: entry.id as ToolId, name: entry.name, reason, input: command && text.length > command.length ? text.slice(command.length).trim() : undefined }
       : { kind: 'workspace', id: entry.id as WorkspaceModuleId, name: entry.name, reason, workspaceInput: command ? text : undefined };
   }
+  return result;
 }

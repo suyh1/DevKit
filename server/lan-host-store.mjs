@@ -205,7 +205,7 @@ export async function createLanHostStore(directory, profiles = () => Object.crea
   }
   return {
     list: () => hosts,
-    routingDraft(value) {
+    sshEnrollmentDraft(value) {
       if (value.id) {
         const existing = hosts.find(item => item.id === value.id);
         if (existing?.mode !== 'ssh' || existing.auth !== 'password' || existing.revision !== value.revision || existing.address !== value.address)
@@ -214,11 +214,11 @@ export async function createLanHostStore(directory, profiles = () => Object.crea
       }
       const host = normalize({ name:value.name || value.address, address:value.address, user:value.user, port:value.port, platform:value.platform,
         mode:'ssh', auth:'password', jumpHostId:value.jumpHostId });
-      if (isIP(host.address) !== 4) throw new Error('请选择方案中的 IPv4 地址。');
+      if (isIP(host.address) !== 4) throw new Error('请填写有效的 IPv4 地址。');
       if (hosts.some(item => sameServer(item, host) && item.user === host.user)) throw new Error('此连接已保存，请选择对应的管理档案。');
       return host;
     },
-    async enrollRouting(host, password, fingerprint, ensureCurrent) {
+    async enrollSsh(host, password, fingerprint, ensureCurrent) {
       if (!fingerprintPattern.test(fingerprint)) throw new Error('SSH 指纹格式无效。');
       const list = await update(async current => {
         const existing = current.find(item => sameServer(item, host) && item.user === host.user);

@@ -4,11 +4,16 @@ import { List, X } from 'lucide-react';
 import { MotionGroup, useMotionList } from './Motion';
 import { workspaceModules, type WorkspaceModuleId } from './catalog';
 import { workspaceModuleNav } from './ui';
+import { entryRoute, workspaceAddress } from './entry-routes';
 
 type SharedTab = { id: WorkspaceModuleId; hash: string };
 export function useSharedTabs() {
   const [entries, setEntries] = useState<SharedTab[]>([]);
   function open(id: WorkspaceModuleId, hash = '#' + id) {
+    const key = workspaceAddress(id);
+    if (key !== id && (hash === '#' + id || hash.startsWith('#' + id + '/')))
+      hash = '#' + key + hash.slice(id.length+1);
+    id = key;
     setEntries(previous => {
       const existing = previous.find(entry => entry.id === id);
       if (!existing) return [...previous, { id, hash }];
@@ -16,8 +21,8 @@ export function useSharedTabs() {
     });
   }
   return {
-    entries, open,
-    close: (id: WorkspaceModuleId) => setEntries(previous => previous.filter(entry => entry.id !== id)),
+    entries: entries.map(entry => ({...entry,id:entryRoute(entry.id)})), open,
+    close: (id: WorkspaceModuleId) => setEntries(previous => previous.filter(entry => entry.id !== workspaceAddress(id))),
     reset: () => setEntries([]),
   };
 }

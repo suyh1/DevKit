@@ -269,14 +269,62 @@ kbd { min-height: 20px; padding: 1px 6px; font-size: 11px; border-radius: 5px; f
 .layout-choice > button,.layout-slot > button { justify-self:start; max-width:100%; height:auto; min-height:32px; text-align:left; }
 .layout-order,.layout-trial { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 .layout-order button { padding:6px 10px; border-radius:6px; background:var(--soft); color:var(--text); }
-.layout-trial { position:sticky; bottom:4px; z-index:2; padding:12px; background:var(--surface); border:1px solid var(--line); }
+.layout-trial {
+  position:fixed; inset:auto 12px 40px; margin-inline:auto; max-width:fit-content; z-index:40;
+  max-height:40dvh; overflow:auto; padding:10px 14px; background:var(--surface-raised);
+  border:1px solid var(--line); border-radius:var(--control-radius,10px); box-shadow:var(--shadow-overlay);
+}
+.layout-trial button { flex:none; }
+.layout-bundle { min-width:0; border:1px solid var(--line); border-radius:var(--control-radius,10px); padding:12px; overflow-wrap:anywhere; }
+.layout-bundle summary { cursor:pointer; color:var(--accent); font-weight:600; }
+.layout-bundle p,.layout-proposals small { color:var(--muted); font-size:13px; line-height:1.5; }
+.layout-proposals { display:grid; gap:6px; max-height:min(42dvh,360px); overflow:auto; margin-block:12px; padding:3px; }
+.layout-proposals label { display:flex; gap:12px; background:var(--soft); border-radius:8px; padding:10px; cursor:pointer; }
+.layout-proposals input { align-self:start; flex:none; width:18px; height:18px; accent-color:var(--accent); }
+.layout-proposals label > span { display:grid; gap:4px; min-width:0; font-size:14px; line-height:1.5; }
+.layout-bundle button { white-space:normal; max-width:100%; height:auto; min-height:36px; }
+.layout-undo { position:sticky; top:0; z-index:1; background:var(--surface); }
+.extension-options [role=alert] { color:var(--error); margin:0; overflow-wrap:anywhere; }
 .app[data-card=accent] .tool-card { border-inline-start:4px solid var(--accent); }
 .app[data-card=plain] .tool-card { box-shadow:none; }
 .app[data-overview=stack] .home-bento.has-shared { grid-template-columns:minmax(0,1fr); }
 .extension-status { flex:none; }
+.extension-status > button { min-height:25px; padding:2px 8px; border-radius:6px; background:var(--tint); color:var(--accent); }
+.extension-status .action-popover button { height:auto; min-height:34px; }
+@media (max-width:540px) {
+  .app-statusbar:has(.extension-status) .status-meta { display:none; }
+}
 @media (min-width:761px) {
   .app[data-frame=right] > .sidebar { order:1; }
   .app[data-navigation=spacious] .sidebar .nav-item { min-height:44px; }
+  .app:is([data-navigation=top],[data-navigation=floating]) {
+    flex-direction:column;
+    & > main { min-height:0; height:auto; }
+    & > .sidebar {
+      order:0; width:100%; height:62px; padding:6px 10px; flex-direction:row; align-items:center;
+      gap:8px; border-radius:12px; transition:none;
+    }
+    & .sidebar .brand { flex:none; margin:0; padding:2px; width:40px; height:40px; }
+    & .sidebar .brand-word, & .sidebar .local-badge, & .sidebar .nav-caption, & .sidebar .nav-item small,
+    & .sidebar .category-trigger-arrow, & .sidebar .category-trigger small { display:none; }
+    & .sidebar .sidebar-workspace, & .sidebar .sidebar-bottom {
+      display:flex; flex:0 0 auto; align-items:center; gap:3px; padding:0; border:0; margin:0;
+    }
+    & .sidebar .nav-item { flex:none; width:auto; min-height:36px; padding:7px; margin:0; gap:6px; }
+    & .sidebar .category-navigation { flex:1; min-width:0; flex-direction:row; align-items:center; gap:6px; }
+    & .sidebar .category-list {
+      flex-direction:row; align-items:center; min-width:0; padding:3px; gap:3px;
+      overflow-x:auto; overflow-y:hidden; scrollbar-width:thin; scroll-padding-inline:6px;
+    }
+    & .sidebar .category-trigger { width:auto; padding:3px 6px; min-height:36px; gap:5px; }
+  }
+  .app[data-navigation=floating] > .sidebar {
+    width:min(1180px,96%); align-self:center; border-radius:32px; box-shadow:var(--shadow-overlay); padding-inline:14px;
+  }
+  .app[data-navigation=floating] > .sidebar :is(.nav-item,.brand,.category-trigger) { border-radius:24px; }
+}
+@media (min-width:761px) and (max-width:1099px) {
+  .app:is([data-navigation=top],[data-navigation=floating]) > .sidebar .sidebar-workspace .nav-item > span { display:none; }
 }
 
 .web-theme-access { min-width:0; font-size:13px; overflow-wrap:anywhere; }

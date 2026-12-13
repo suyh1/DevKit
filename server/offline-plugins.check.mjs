@@ -22,7 +22,7 @@ async function pack(version, metadata = {}, content = version, background = fals
   }
   const manifest = background ? pluginManifest('clockwork',version,{id,contributes:{workspaces:[id]},...metadata}) : pluginManifest(id, version, { name: id, ...metadata });
   zip.file('plugin.json', JSON.stringify(manifest));
-  zip.file(background ? 'ui.js' : 'sketch.min.js', content);
+  for (const name of manifest.assets.files) zip.file(name, content,{createFolders:false});
   const bytes = await zip.generateAsync({ type: 'nodebuffer' });
   return { bytes, item: {
     ...manifest, filename: id + '-' + version + '.devkit-plugin',
@@ -135,7 +135,7 @@ test('verified drivers for other platforms are counted separately from corrupt f
   const platform = process.platform === 'win32' ? 'linux-x64' : 'win32-x64';
   const metadata = {
     id: 'socket-driver-' + platform, platforms: [platform], kind: 'driver', apiVersion: 4,
-    category: 'network', categoryName: '网络', categoryEn: 'Network', nameEn: 'Serial', icon: 'serial', capability: 'socket-driver-v1',
+    category: 'example.network', categoryName: '网络', categoryEn: 'Network', nameEn: 'Serial', icon: 'serial', capability: 'socket-driver-v1',
   };
   const foreign = await pack('1.1.0', metadata), future = await pack('2.0.0', { ...metadata, apiVersion: 99 });
   const { store, put } = await fixture(t, foreign.item);
@@ -173,7 +173,7 @@ test('a LAN library shares only verified packages, independent of the host insta
   const platform = process.platform === 'win32' ? 'darwin-arm64' : 'win32-x64';
   const driver = await pack('1.1.0', {
     id: 'socket-driver-' + platform, platforms: [platform], kind: 'driver', apiVersion: 4,
-    category: 'network', categoryName: '网络', categoryEn: 'Network', nameEn: 'Serial', icon: 'serial', capability: 'socket-driver-v1',
+    category: 'example.network', categoryName: '网络', categoryEn: 'Network', nameEn: 'Serial', icon: 'serial', capability: 'socket-driver-v1',
   });
   const old = await pack('1.1.0'), newer = await pack('1.1.1'), missing = await pack('1.1.0', { id: 'board' });
   const { store: host, folder, root, put } = await fixture(t, old.item, driver.item, missing.item);

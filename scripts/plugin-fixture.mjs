@@ -3,12 +3,16 @@ import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 import { pluginBase } from '../server/plugin-catalog.mjs';
 import { publicKey, signedCatalog } from './sign-fixture.mjs';
 export { publicKey, signedCatalog };
+export { historicalCatalog } from './sign-fixture.mjs';
 
 const targets=['win32-x64','linux-x64','linux-arm64','darwin-arm64'];
 const entries=new Map();
 function define(id,kind,apiVersion,capability,contributes,extra={}) {
-  entries.set(id,{id,name:id,nameEn:id,description:'test',category:'sample',categoryName:'示例',categoryEn:'Sample',
-    icon:'sample',kind,apiVersion,capability,contributes,platforms:['all'],...extra});
+  const member = {tool:'tool.js',workspace:'ui.js',driver:'server/driver.mjs',protocol:'server/driver.mjs',
+    runtime:'runtime.gz',enhancement:'worker.js'}[kind];
+  entries.set(id,{id,name:id,nameEn:id,description:'test',category:'example.sample',categoryName:'示例',categoryEn:'Sample',
+    format:2,publisher:'suyh1',taxonomyVersion:'1.0',domains:['sample'],outcome:'Test the sample',
+    icon:'sample',kind,apiVersion,capability,contributes,platforms:['all'],assets:{files:[member],web:[]},...extra});
 }
 for(const [id,tools] of [['echo',['echo-inspect']],['cleaner',['cleaner']],['gallery',['alpha','beta','gamma']]])
   define(id,'tool',3,adapterTypes.worker,{tools},{tools});
@@ -18,14 +22,18 @@ define('streamer','protocol',4,'streamer-v1',{protocols:['streamer']});
 define('sketch','renderer',1,'sketch-v1',{tools:['sketch-diagram']},{assets:{files:['sketch.min.js'],web:['sketch.min.js']}});
 define('matcher','enhancement',2,adapterTypes.search,{features:[adapterTypes.search]});
 for (const target of targets) {
-  define('socket-driver-'+target,'driver',4,'socket-driver-v1',{protocols:['sample-socket']},{platforms:[target]});
+  define('socket-driver-'+target,'driver',4,'socket-driver-v1',{protocols:['sample-socket']},{platforms:[target],logicalId:'socket-driver'});
   if(target!=='darwin-arm64') define('agent-runtime-'+target,'runtime',1,adapterTypes.nodeRuntime,{features:[adapterTypes.nodeRuntime]},
-    {platforms:[target],nodeVersion:'24.1.0',nodeSha256:'e'.repeat(64)});
+    {platforms:[target],logicalId:'agent-runtime',nodeVersion:'24.1.0',nodeSha256:'e'.repeat(64)});
 }
 export function pluginManifest(id,version,overrides={}) {
   const item=entries.get(id);
   if(!item) throw Error('Missing fixture: '+id);
-  return {...structuredClone(item),version,...overrides};
+  const manifest = {...structuredClone(item),version,...overrides};
+  manifest.logicalId ??= manifest.id;
+  const [group, values] = Object.entries(manifest.contributes ?? item.contributes)[0];
+  manifest.primaryEntry ??= group + '/' + values[0];
+  return manifest;
 }
 export function fixtureCatalog() {
   return JSON.parse(signedCatalog(...[...entries.keys()].map(id=>{

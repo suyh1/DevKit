@@ -32,8 +32,8 @@
 
 ## 复测方式
 
-构建后运行 `node scripts/smoke-desktop.mjs --shared-flows-only`。测试在临时安装目录启动实际主机，逐栏中断并恢复读取。共享网页使用只读、可编辑、部分授权和未开放栏目的访客帐号。未开放栏目的检查直接验证服务端响应。七个运维栏目另外使用已有记录验证操作结果。每一项的入口、宽度、角色和恢复方式记录在 `artifacts/electron-smoke/shared-flows.json`。
+准备好两仓依赖并设置 `DEVKIT_PLUGINS_REPO` 后，运行 `node scripts/dev-regression.mjs shared-flows`。测试在临时安装目录启动实际主机，逐栏中断并恢复读取。共享网页使用只读、可编辑、部分授权和未开放栏目的访客帐号。未开放栏目的检查直接验证服务端响应。七个运维栏目另外使用已有记录验证操作结果。每一项的入口、宽度、角色和恢复方式记录在 `artifacts/electron-smoke/run-*/shared-flows.json`。
 
 运行 `node scripts/smoke-desktop.mjs --workspace-pages-only` 检查桌面双宽度、目录首末项和焦点返回，结果与截图保存在 `artifacts/electron-smoke/`。日志流和长目录另有 `--logs-only`、`--inventory-only` 专项。独立服务的网页导航、访问权限与批量探测通过 `node scripts/smoke-portal.mjs` 检查。
 
-四个平台的双端流程以及 Linux 上的实际数据库、Nginx 和 Docker 可通过 [Shared workspace live services 工作流](../.github/workflows/shared-services.yml) 复测。回环协议、测试设备和合成列表分别验证协议交互、设备分支及大数据量布局；实体串口和跨物理网段部署需要对应的设备与拓扑。
+在[插件仓库的双端和真实服务工作流](https://github.com/suyh1/DevKit-Plugins/actions/workflows/shared-services.yml)填写完整的主程序提交 SHA，可复测四平台双端流程及 Linux 隔离测试机上的数据库、Docker Compose 与 Nginx 容器。[主程序的 Nginx 工作流](../.github/workflows/shared-services.yml)单独验证本机 Nginx。回环协议、测试设备和合成列表分别验证协议交互、设备分支及大数据量布局；实体串口和跨物理网段部署需要对应的设备与拓扑。

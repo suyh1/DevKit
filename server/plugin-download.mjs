@@ -3,7 +3,7 @@ import { lstat, mkdir, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { atomicFile } from './atomic-file.mjs';
 import { acquireProjectLock } from './project-lock.mjs';
-import { catalogLimit, fetchBytes, validateCatalog } from './plugin-catalog.mjs';
+import { catalogLimit, catalogInventory, fetchBytes, validateCatalog } from './plugin-catalog.mjs';
 
 // Catalog labels are display text. Only portable single directory names may become paths.
 function categoryFolder(item) {
@@ -41,6 +41,7 @@ const valid = (bytes, item) => bytes.length === item.size &&
 
 // Use the complete, freshly verified snapshot, including drivers for other offline machines.
 export async function downloadPluginLibrary(destination, proof, fetchPackage, progress, publicKey) {
+  validateCatalog(proof, publicKey);
   const folder = await subfolder(await realpath(destination), 'DevKit-Plugins');
   // Before publishing a new manifest, retain the entire old signed snapshot
   // where recursive offline scans can find it. A crash at any point leaves
@@ -54,7 +55,7 @@ export async function downloadPluginLibrary(destination, proof, fetchPackage, pr
       let previous;
       try {
         const source = JSON.parse(bytes);
-        validateCatalog(source, publicKey);
+        catalogInventory(source, publicKey);
         previous = source;
       } catch { /* A broken manifest cannot validate an old package. */ }
       if (previous && previous.signature !== proof.signature) {

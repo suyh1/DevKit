@@ -13,7 +13,7 @@ function withHandbooks(manual:boolean):PluginRegistry {
     permissions:[{id:'edit',label:'编辑',risk:'write'}],
     desktop:workspaces.map(id=>({id,group:'workspaces',name:id,description:'手册',
       whenFeature:{id:'extra-guide',sharingDescription:'扩展 命令手册'}}))};
-  const registry=createPluginRegistry([pack,...(manual?[{id:'manual',contributes:{features:['extra-guide']}}]:[])]);
+  const registry=createPluginRegistry([pack,...(manual?[{id:'manual',publisher:'fixture',logicalId:'manual',format:2,contributes:{features:['extra-guide']}}]:[])]);
   return {
   ...core, sharing:registry.sharing,features:registry.features,
   workspaces: { ...core.workspaces, topic: 'handbooks', 'reference': 'handbooks' },

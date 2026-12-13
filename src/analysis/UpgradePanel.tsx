@@ -1,5 +1,6 @@
 import { toolClient } from '../tool-clients';
 import { toolWorkerUrl } from '../tool-plugins';
+import { localEntry } from '../../shared/workspace-plugins.mjs';
 import { useOfficialPlugins } from '../official-plugins';
 import FloatingDetails from '../FloatingDetails';
 import { TextArea, TextInput } from '../TextControl';
@@ -252,7 +253,7 @@ export default function UpgradePanel({ id, current }: { id: string; current?: st
       stop();
       setError('处理模块加载失败');
     };
-    w.postMessage({ id, input: source, options: opts, operation: extra?.operation });
+    w.postMessage({ id: localEntry(id), input: source, options: opts, operation: extra?.operation });
   }
   const blocks: MergeBlock[] = result && id === 'diff' ? JSON.parse(result) : [];
   const ready = !!result && blocks.every((b, i) => !b.conflict || !!chosen[i]);

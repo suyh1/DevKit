@@ -1,5 +1,5 @@
 import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
-import { resolveCapabilities, validateAssets, validateTokens, validateLayout } from '../shared/plugin-contract-v2.mjs';
+import { entryKey, entries as contributions, resolveCapabilities, validateAssets, validateTokens, themePreview, validateLayout } from '../shared/plugin-contract-v2.mjs';
 import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
@@ -12,7 +12,7 @@ import { acquireProjectLock } from './project-lock.mjs';
 import { downloadPluginLibrary } from './plugin-download.mjs';
 import { createOfflineSource } from './offline-plugins.mjs';
 
-import { supportedPlugin, validateCatalog, compareVersion, archiveLimit, catalogLimit, catalogUrl, fetchBytes } from './plugin-catalog.mjs';
+import { supportedPlugin, validateCatalog, catalogInventory, legacyNotice, compareVersion, archiveLimit, catalogLimit, catalogUrl, fetchBytes } from './plugin-catalog.mjs';
 
 function appearance(directory,plugin) {
   function read(file) {
@@ -21,27 +21,24 @@ function appearance(directory,plugin) {
     return JSON.parse(readFileSync(resource,'utf8'));
   }
   return [
-    ...(plugin.contributes.themes ?? []).map(v=>({...v,provider:plugin.id,description:plugin.description,
-      light:validateTokens(read(v.light)),dark:validateTokens(read(v.dark))})),
+    ...(plugin.contributes.themes ?? []).map((v,index)=>{
+      const light=validateTokens(read(v.light)),dark=validateTokens(read(v.dark));
+      if(plugin.themePreviews && !isDeepStrictEqual(plugin.themePreviews[index],
+        {id:v.id,light:themePreview(light),dark:themePreview(dark)})) throw Error('商店主题预览与安装包配色不一致。');
+      return {...v,provider:plugin.id,description:plugin.description,light,dark};
+    }),
     ...(plugin.contributes.ui ?? []).map(v=>({...v,provider:plugin.id,publisher:plugin.publisher,revision:plugin.sha256,description:plugin.description,layout:validateLayout(v,read(v.layout))})),
   ];
 }
 
-function requiredFiles(plugin, members) {
+function requiredFiles(plugin) {
   if (plugin.kind === 'theme') return plugin.contributes.themes.flatMap(v=>[v.light,v.dark]);
   if (plugin.kind === 'ui') return plugin.contributes.ui.map(v=>v.layout);
-  const required = new Set(plugin.assets?.files);
+  const required = new Set(plugin.assets.files);
   if (plugin.kind === 'workspace') required.add('ui.js');
   if (plugin.kind === 'driver' || plugin.kind === 'protocol') required.add('server/driver.mjs');
   if (plugin.kind === 'tool') required.add('tool.js');
   if (plugin.kind === 'runtime') required.add('runtime.gz');
-  // Signed v1 data archives identify their payload by the extracted member list.
-  // Keep it private. Nothing can opt in to web delivery without a declared path.
-  if (!plugin.format && plugin.kind === 'resource') {
-    for (const name of Object.keys(members ?? {}))
-      if (name !== 'plugin.json' && name.endsWith('.json')) required.add(name);
-  }
-  if (!required.size) throw Error('请更新插件以提供文件清单。');
   return [...required];
 }
 
@@ -59,23 +56,22 @@ function verifyFile(file, expected) {
   fingerprints.set(file, key);
 }
 
-// Markers written by earlier hosts have no extraction manifest. A verified
-// reinstallation replaces their files and adds one, even for the same version.
 function checkFiles(directory, plugin, files) {
+  if (plugin.format !== 2) throw Error(legacyNotice);
   if (!lstatSync(directory).isDirectory()) throw new Error('插件目录无效。');
-  if (files !== undefined) {
-    if (!files || typeof files !== 'object' || Array.isArray(files)) throw new Error('插件文件清单无效。');
-    for (const [name, expected] of Object.entries(files)) {
-      if (!safeMember(name)) throw new Error('插件文件名无效。');
-      verifyFile(path.join(directory, name), expected);
-    }
+  if (!files || typeof files !== 'object' || Array.isArray(files)) throw new Error('插件文件清单无效。');
+  for (const [name, expected] of Object.entries(files)) {
+    if (!safeMember(name)) throw new Error('插件文件名无效。');
+    verifyFile(path.join(directory, name), expected);
   }
-  if (plugin.assets) {
+  const passive = ['theme','ui'].includes(plugin.kind);
+  if (!passive) {
+    if (!plugin.assets) throw Error('请更新插件以提供文件清单。');
     validateAssets(plugin.assets);
-    if (!files || Object.keys(files).length !== plugin.assets.files.length + 1) throw Error('插件文件与签名清单不一致。');
+    if (Object.keys(files).length !== plugin.assets.files.length + 1) throw Error('插件文件与签名清单不一致。');
   }
-  for (const name of ['plugin.json', ...requiredFiles(plugin,files)]) {
-    if (files && !Object.hasOwn(files, name)) throw new Error('插件文件清单不完整。');
+  for (const name of ['plugin.json', ...requiredFiles(plugin)]) {
+    if (!Object.hasOwn(files, name)) throw new Error('插件文件清单不完整。');
     const file = lstatSync(path.join(directory, name), { throwIfNoEntry: false });
     if (!file?.isFile() || !file.size) throw new Error('插件缺少必要文件。');
   }
@@ -86,18 +82,14 @@ function checkFiles(directory, plugin, files) {
     if (!service || service.sha256 !== plugin.service.digest) throw Error('后台模块与签名清单不一致。');
   }
   const manifest = JSON.parse(readFileSync(path.join(directory, 'plugin.json'), 'utf8'));
-  if (plugin.format === 2) {
-    const {filename,sha256,size,url,...declared} = plugin;
-    const {entry,entryEn,input,inputEn,output,outputEn,...packaged} = manifest;
-    if (!isDeepStrictEqual(packaged,declared)) throw Error('插件包与签名声明不一致。');
-    if (['theme','ui'].includes(plugin.kind)) {
-      appearance(directory,plugin);
-      const assets = new Set(['plugin.json',...requiredFiles(plugin)]);
-      if (!files || Object.keys(files).some(f=>!assets.has(f))) throw Error('外观包只能包含已声明的数据。');
-    }
+  const {filename,sha256,size,url,...declared} = plugin;
+  const {entry,entryEn,input,inputEn,output,outputEn,...packaged} = manifest;
+  if (!isDeepStrictEqual(packaged,declared)) throw Error('插件清单不匹配。包内声明与签名目录不一致。');
+  if (passive) {
+    appearance(directory,plugin);
+    const assets = new Set(['plugin.json',...requiredFiles(plugin)]);
+    if (Object.keys(files).some(f=>!assets.has(f))) throw Error('外观包只能包含已声明的数据。');
   }
-  if (['id', 'version', 'name', 'category', 'categoryName', 'kind', 'capability', 'apiVersion', 'assets', 'platforms', 'tools', 'contributes', 'desktop', 'service', 'client', 'panels', 'collaboration']
-    .some(key => !isDeepStrictEqual(manifest[key], plugin[key]))) throw new Error('插件清单与当前官方目录不匹配。');
 }
 
 function complete(directory, plugin, files) {
@@ -152,14 +144,32 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   let baseline, watcher, refreshTimer, lastCache, cached;
   const listeners = new Set();
   const cachePath = path.join(directory, 'catalog.json');
+  // Short links must never move to another publisher or logical package.
+  // Pins survive uninstall. They can only restrict a spelling, never grant access.
+  const aliasFile = path.join(directory,'.entry-owners.json');
+  function aliases() {
+    if (!existsSync(aliasFile)) return {};
+    const data=JSON.parse(readFileSync(aliasFile,'utf8'));
+    if (!data || typeof data!=='object' || Array.isArray(data)) throw Error('插件入口映射损坏。');
+    return data;
+  }
+  async function pinAliases(plugin) {
+    const pins=aliases();
+    let changed=false;
+    for (const item of [...enabledRevisions(),plugin]) for (const {path,key} of contributions(item)) {
+      if (Object.hasOwn(pins,path)) continue;
+      pins[path]=key;
+      changed=true;
+    }
+    if (changed) await atomicFile(aliasFile,JSON.stringify(pins));
+  }
   const marker = id => path.join(directory, id + '.json');
   const entries = () => allEntries().filter(supportedPlugin);
   function readBaseline() {
     if (!catalogFile || !existsSync(catalogFile)) return { plugins: [] };
     if (!baseline) {
       const source = JSON.parse(readFileSync(catalogFile, 'utf8'));
-      validateCatalog(source, publicKey);
-      baseline = source;
+      baseline = catalogInventory(source, publicKey);
     }
     return baseline;
   }
@@ -187,7 +197,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
         // Inventory only. Never expose a URL, executable contribution or
         // package digest for installation from an unsupported marker.
         unavailable.push({
-          id, name: recorded?.name || id, description: '本机安装记录需要核对。',
+          id, name: recorded?.name || id, description: recorded?.legacy ? legacyNotice : '本机安装记录需要核对。',
           version: recorded?.version ?? '', filename: '', size: 0, online: false, localOnly: true,
           status: 'incompatible', recordedVersion: recorded?.version, recordedSha256: data.sha256,
           preference: data.status === 'incompatible' ? undefined : data.status,
@@ -204,7 +214,12 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   }
   function baseEntry(id) {
     const item = byId(id);
-    if (!item) throw new Error('当前版本未收录此官方插件。');
+    if (!item) {
+      const historical = localMarkers().includes(id) && recordedEntry({id},state({id}))?.legacy;
+      if (historical || allEntries().some(p=>p.id===id && p.legacy) || readCache()?.plugins.some(p=>p.id===id && p.legacy))
+        throw Error('当前版本未收录此官方插件。' + legacyNotice);
+      throw new Error('当前版本未收录此官方插件。');
+    }
     return item;
   }
   function readCache() {
@@ -213,9 +228,8 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       const text = readFileSync(cachePath, 'utf8');
       if (lastCache !== text) {
         const proof = JSON.parse(text);
-        validateCatalog(proof, publicKey);
+        cached = catalogInventory(proof, publicKey);
         lastCache = text;
-        cached = proof;
       }
       return cached;
     } catch { return undefined; } // Missing or damaged local cache cannot authorize new code.
@@ -245,7 +259,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     // and every installed file are still checked separately on each use.
     const key = digestOf(JSON.stringify(proof));
     if (!proofs.has(key)) {
-      const entries=validateCatalog(proof,publicKey);
+      const {plugins:entries}=catalogInventory(proof,publicKey);
       if (proofs.size>=16) proofs.delete(proofs.keys().next().value);
       proofs.set(key,new Map(entries.map(p=>[p.id,structuredClone(p)])));
     }
@@ -254,12 +268,14 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   }
   function recordedEntry(plugin, data) {
     if (!data?.sha256) return;
-    if (plugin.sha256 === data.sha256) return plugin;
     if (data.proof) {
       try {
         return verifiedEntry(data.proof,plugin.id,data.sha256);
       } catch { return undefined; }
     }
+    // A matching catalog can explain the version of an incomplete marker.
+    // Reinstallation must supply its own proof before it becomes executable.
+    if (plugin.sha256 === data.sha256) return {id:plugin.id,version:plugin.version,name:plugin.name};
   }
   function signedEntry(plugin, data) {
     if (data?.status === 'incompatible') return;
@@ -272,8 +288,8 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     const marked = data?.status !== 'incompatible' && supportedPlugin(recorded) ? recorded : undefined;
     const installed = usable(marked, data?.files);
     const retained = data?.rollback && signedEntry(plugin,data.rollback);
-    const rollback = retained?.publisher === installed?.publisher && retained?.logicalId === installed?.logicalId &&
-      retained?.format === 2 && installed?.format === 2 && compareVersion(retained.version,installed.version)<0 ? retained : undefined;
+    const rollback = retained && installed && retained.publisher === installed.publisher &&
+      retained.logicalId === installed.logicalId && compareVersion(retained.version,installed.version)<0 ? retained : undefined;
     const status = !data ? 'available' : installed ? data.status : 'incompatible';
     const metadata = { status, ...(rollback && { rollbackVersion:rollback.version }), preference: data?.status === 'incompatible' ? undefined : data?.status,
       recordedSha256: data?.sha256, recordedVersion: recorded?.version,
@@ -301,7 +317,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     for (const item of [marked, available]) {
       if (item && (compareVersion(item.version, latest.version) > 0 || (item === available && item.sha256 === latest.sha256 && item.category))) latest = item;
     }
-    return { latest, installed, metadata, proof: latest === available ? proof : latest === marked ? data.proof : undefined };
+    return { latest, installed, metadata, proof: latest === available ? proof : latest.sha256 === marked?.sha256 ? data.proof : undefined };
   }
   function snapshot() {
     const enabled = [];
@@ -313,7 +329,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     const plugins = [...discovered(cache, unavailable).values()].map(plugin => {
       const { latest, installed, metadata } = resolve(plugin, cache);
       if (metadata.status === 'enabled') enabled.push(installed);
-      return { ...latest, installedGuide: installed?.format===2 ? installed.configGuide : undefined, online: online.get(latest.id) === latest.sha256, ...metadata,
+      return { ...latest, installedGuide: installed?.configGuide, online: online.get(latest.id) === latest.sha256, ...metadata,
         updateAvailable: !!installed && compareVersion(latest.version, installed.version) > 0 };
     });
     plugins.push(...unavailable);
@@ -324,7 +340,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     }
     // Bind to the verified version in use, never the newer online listing.
     const revisions = Object.fromEntries(activePackages.map(p => [p.id, p.sha256]));
-    const registry = createPluginRegistry(activePackages);
+    const registry = createPluginRegistry(activePackages,aliases());
     const styles = activePackages.filter(p => p.assets?.web.includes('ui.css') ||
       ((p.client || p.panels || p.kind === 'workspace') && Object.hasOwn(state(p)?.files ?? {}, 'ui.css'))).map(p => p.id);
     const desktop = [];
@@ -332,23 +348,26 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       for (const group of ['tools', 'workspaces']) {
         const slots = p.contributes[group] ?? [];
         for (const id of slots) {
-          if (registry[group][id] !== p.id) continue;
+          const key = entryKey(p,group,id);
+          const registration = registry.entries?.[key];
+          if (registration?.provider !== p.id) continue;
           const entry = p.desktop?.find(e => e.group === group && e.id === id);
-          desktop.push({ ...entry, group, id, provider: p.id, declared: !!entry,
-            owner:p.format === 2 ? p.publisher + '/' + p.logicalId : p.id,
+          desktop.push({ ...entry, group, id:registration.route, key, provider: p.id, declared: !!entry,
+            owner:p.publisher + '/' + p.logicalId,
             name: entry?.name || (slots.length === 1 ? p.name : p.name + ' · ' + id),
             description: entry?.description || p.description });
         }
       }
     }
-    const resources = activePackages.filter(p => p.service?.resources).flatMap(p => p.contributes.workspaces);
+    const resources = activePackages.filter(p => p.service?.resources)
+      .flatMap(p => p.contributes.workspaces.map(id=>registry.entries[entryKey(p,'workspaces',id)].route));
     const collaboration = activePackages.filter(p => p.collaboration).map(p => p.id);
     const extensions = activePackages.filter(p=>['theme','ui'].includes(p.kind))
       .flatMap(p=>{
         const items=appearance(path.join(directory,p.id,p.sha256),p);
-        if(p.kind!=='theme')return items;
+        if(p.kind!=='theme')return items.map(e=>({...e,key:entryKey(p,'ui',e.id),packageName:p.name}));
         const record=state(p);
-        return items.map(e=>({...e,revision:p.sha256,sharedWith:e.surfaces.filter(surface=>
+        return items.map(e=>({...e,key:entryKey(p,'themes',e.id),localId:e.id,id:registry.entries[entryKey(p,'themes',e.id)].route,revision:p.sha256,sharedWith:e.surfaces.filter(surface=>
           surface!=='desktop' && record?.sha256===p.sha256 && Array.isArray(record.themeAccess?.[e.id]) && record.themeAccess[e.id].includes(surface))}));
       });
     return { plugins, revisions, styles, registry, desktop, ...(extensions.length && {extensions}), resources, collaboration, clients: activePackages.filter(p => p.client).map(p => p.id) };
@@ -444,7 +463,14 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     let release;
     for (let n = 0; !release; n++) {
       try { release = await acquireProjectLock(control); }
-      catch (error) { if (n >= 100 || !/锁|另一实例/.test(error.message)) throw error; await delay(30); }
+      catch (error) {
+        // Windows can report EPERM during the brief delete-pending window
+        // between removing a released lock and the next exclusive create.
+        const pendingDelete = process.platform === 'win32' && error.code === 'EPERM' &&
+          error.syscall === 'open' && error.path === path.join(control, '.lock');
+        if (n >= 100 || !pendingDelete && !/锁|另一实例/.test(error.message)) throw error;
+        await delay(30);
+      }
     }
     try { return await fn(control); } finally { await release(); }
   }
@@ -483,25 +509,22 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   // Different packages can compete for one desktop slot. Serialize registration
   // across processes while retaining the package lock for in-flight leases.
   function register(plugin, fn) {
-    return plugin.format === 2 || [adapterTypes.panel, adapterTypes.worker].includes(plugin.capability)
-      ? locked('.registrations', () => locked(plugin.id, fn)) : locked(plugin.id, fn);
+    return locked('.registrations', () => locked(plugin.id, fn));
   }
   function checkSlots(plugin) {
-    if (plugin.format!==2 && ![adapterTypes.panel, adapterTypes.worker].includes(plugin.capability)) return;
-    // Reserve temporarily hidden slots too, so a provider coming back cannot steal a route.
-    const registry = createPluginRegistry(enabledRevisions());
-    if (plugin.format === 2) {
-      for (const group of ['themes','ui','resources','providers']) for (const v of plugin.contributes[group] ?? []) {
-        const owner = registry[group]?.[v.id ?? v];
-        if (owner && owner !== plugin.id) throw Error('入口冲突：' + group);
-      }
-    }
-    for (const group of ['workspaces', 'tools']) for (const id of plugin.contributes[group] ?? []) {
-      if (Object.hasOwn(registry[group], id) && registry[group][id] !== plugin.id)
-        throw Error('入口已由其他插件提供：' + id);
+    // Include temporarily hidden entries. The trial snapshot also checks
+    // exclusive operations and grants before any marker is replaced.
+    const others=enabledRevisions().filter(p=>p.id!==plugin.id);
+    const proposed=createPluginRegistry([...others,plugin]);
+    for (const adapter of [adapterTypes.search,adapterTypes.nodeRuntime]) {
+      if (proposed.ambiguous?.includes('features/'+adapter)) throw Error('独占能力入口冲突：'+adapter);
     }
   }
   async function activate(bytes, plugin, proof, updating = false, source = 'online', expected) {
+    proof ??= readBaseline();
+    if (proof.schema !== 2 || plugin.format !== 2) throw Error(legacyNotice);
+    const verified = verifiedEntry(proof,plugin.id,plugin.sha256);
+    if (!supportedPlugin(verified) || !isDeepStrictEqual(plugin,verified)) throw Error('插件版本与签名清单不匹配。');
     if (bytes.length !== plugin.size || digestOf(bytes) !== plugin.sha256)
       throw new Error('插件校验失败，请重新下载与当前 DevKit 版本匹配的官方插件包。');
     return register(plugin, async control => {
@@ -520,7 +543,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
           previous.files && previous.proof) return plugin.id;
       if (marked && (compareVersion(plugin.version, marked.version) < 0 ||
           plugin.version === marked.version && plugin.sha256 !== marked.sha256)) throw new Error('不能覆盖已安装的同版或更新版本。');
-      if (marked?.format === 2 && (marked.publisher !== plugin.publisher || marked.logicalId !== plugin.logicalId))
+      if (marked && (marked.publisher !== plugin.publisher || marked.logicalId !== plugin.logicalId))
         throw new Error('插件身份已变化，不能继承已安装的配置。');
       await ensureIdle(control);
       // Repair, update and reimport never override an explicit disable. CLI installs
@@ -540,10 +563,11 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
         }
         await move(temp, dest);
         replaced = true;
-        const record = { sha256: plugin.sha256, proof: proof ?? readBaseline(), files, status: disabled ? 'disabled' : 'enabled' };
-        if (plugin.format === 2 && installed && previous.sha256 !== plugin.sha256)
+        const record = { sha256: plugin.sha256, proof, files, status: disabled ? 'disabled' : 'enabled' };
+        if (installed && previous.sha256 !== plugin.sha256)
           record.rollback = {sha256:previous.sha256,proof:previous.proof,files:previous.files};
-        if (previous?.rollback && previous.sha256===plugin.sha256) record.rollback=previous.rollback;
+        if (previous?.rollback && previous.sha256===plugin.sha256 && signedEntry(plugin,previous.rollback)) record.rollback=previous.rollback;
+        await pinAliases(plugin);
         await atomicFile(marker(plugin.id), JSON.stringify(record), 0o600, { beforeReplace: checkOnline });
       } catch (error) {
         if (replaced) await move(dest, temp);
@@ -556,7 +580,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       if (previous?.rollback && previous.sha256!==plugin.sha256 && previous.rollback.sha256!==plugin.sha256 &&
           previous.rollback.sha256!==previous.sha256 && recordedEntry(plugin,previous.rollback))
         await rm(path.join(control,previous.rollback.sha256),{recursive:true,force:true,maxRetries:3}).catch(()=>{});
-      if (!(plugin.format === 2 && installed) && previous?.sha256 && previous.sha256 !== plugin.sha256) await rm(path.join(control, previous.sha256), { recursive: true, force: true }).catch(() => {});
+      if (!installed && previous?.sha256 && previous.sha256 !== plugin.sha256) await rm(path.join(control, previous.sha256), { recursive: true, force: true }).catch(() => {});
       notify();
       return plugin.id;
     });
@@ -591,6 +615,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       if (found) return { bytes, plugin: found, proof: offline };
     }
     if (incompatible) {
+      if (incompatible.legacy) throw Error(legacyNotice);
       const { id, apiVersion } = incompatible;
       throw new Error(`插件兼容性校验失败。${id} 需要插件接口 v${apiVersion}。请更新 DevKit 或选择与当前平台和接口兼容的插件包。`);
     }
@@ -639,7 +664,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   async function change(id, action, expected) {
     // Unavailable installations can be removed, but may never serve as
     // candidates for activation or as a source of package paths.
-    const plugin = action === 'uninstall' && localMarkers().includes(id) ? { id, format:2 } : baseEntry(id);
+    const plugin = action === 'uninstall' && localMarkers().includes(id) ? { id } : baseEntry(id);
     if (!['enable', 'disable', 'uninstall', 'rollback'].includes(action)) throw new Error('未知插件操作。');
     return register(plugin, async control => {
       const previous = state(plugin, true);
@@ -652,7 +677,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
         const target = previous.rollback;
         const candidate = target && usable(signedEntry(plugin,target),target.files);
         const installed = signedEntry(plugin,previous);
-        if (!candidate || !installed || candidate.format !== 2 || installed.format !== 2 ||
+        if (!candidate || !installed ||
             candidate.logicalId !== installed.logicalId || candidate.publisher !== installed.publisher ||
             compareVersion(candidate.version, installed.version)>=0 ||
             (expected && expected.rollbackVersion!==candidate.version)) throw Error('没有可验证的回退版本。');
@@ -667,7 +692,8 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
         if (recordedEntry(base, previous)) await rm(path.join(control, previous.sha256), { recursive: true, force: true });
       } else {
         const active = usable(signedEntry(plugin, previous), previous.files);
-        if (!active) throw new Error('请安装与当前 DevKit 匹配的插件版本。');
+        if (!active) throw new Error(recordedEntry(plugin,previous)?.legacy
+          ? legacyNotice + '请选择与当前 DevKit 匹配的插件包。' : '请安装与当前 DevKit 匹配的插件版本。');
         if (action === 'enable') { checkSlots(active); checkDependencies(id,active); }
         await atomicFile(marker(id), JSON.stringify({ ...previous, status: action === 'enable' ? 'enabled' : 'disabled' }));
       }
@@ -718,7 +744,8 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     return file(id, name);
   }
   const offline = createOfflineSource({ directory, readBaseline, readCache, publicKey, list, activate });
-  return { directory, activationStamp, shareTheme, invoke, searchProvider, list, snapshot, current, check, downloadAll, has, file, publicFile, withPlugin, install, previewImport, importFile, change, onChange, ...offline };
+  const entryOwner = (group, local) => aliases()[group + '/' + local];
+  return { directory, activationStamp, entryOwner, shareTheme, invoke, searchProvider, list, snapshot, current, check, downloadAll, has, file, publicFile, withPlugin, install, previewImport, importFile, change, onChange, ...offline };
 }
 
 export let officialPlugins;

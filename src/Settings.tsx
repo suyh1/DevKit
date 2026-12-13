@@ -3,12 +3,15 @@ import FloatingDetails from './FloatingDetails';
 import { openPluginManager } from './official-plugins';
 import type { NoticeKind } from './ToastStack';
 import SegmentedControl from './SegmentedControl';
-import { themeStyles } from './themes';
-import { useRef, type CSSProperties } from 'react';
+import { normalizeThemeStyle, selectTheme, themePair, themePreferences, themeStyle, themeStyles, useThemeMode, type ThemeTarget, type ThemeTrial } from './themes';
+import { ThemeSamples } from './ThemeSamples';
+import { useOfficialPlugins } from './official-plugins';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Monitor, Download, Upload, RotateCcw, ShieldCheck, Keyboard, Info, Check, BookOpen, ArrowUpRight } from 'lucide-react';
 import { useActiveCatalog } from './active-catalog';
 import type { SharedModuleGroupId, WorkspaceModuleId } from './catalog';
-import { defaultPreferences, validatePreferences, normalizeFavorites } from './workbench';
+import { defaultPreferences, validatePreferences, normalizeFavorites, savedPreferences } from './workbench';
+import { toolAddress } from './entry-routes';
 import type { Preferences } from './workbench';
 import type { ToolId } from './tools';
 import { saveText } from './files';
@@ -22,13 +25,33 @@ export type GuideLaunchOptions = {
   moduleId?: WorkspaceModuleId;
 };
 
-export default function Settings({ trial, setTrial, preferences, onChange, favorites, onFavorites, onNotice, onOpenGuide }: { trial?:string; setTrial?:(id:string)=>void; preferences: Preferences; onChange: (value: Preferences) => void; favorites: ToolId[]; onFavorites: (value: ToolId[]) => void; onNotice: (message: string, kind?: NoticeKind, undo?: () => void) => void; onOpenGuide?: (options?: GuideLaunchOptions) => void }) {
+export default function Settings({ trial, setTrial, preferences, onChange, favorites, onFavorites, onNotice, onOpenGuide }: { trial?:ThemeTrial; setTrial?:(value:ThemeTrial)=>void; preferences: Preferences; onChange: (value: Preferences) => void; favorites: ToolId[]; onFavorites: (value: ToolId[]) => void; onNotice: (message: string, kind?: NoticeKind, undo?: () => void) => void; onOpenGuide?: (options?: GuideLaunchOptions) => void }) {
   const { tools, workspaceModules, sharedModuleGroups, hasTool } = useActiveCatalog();
   const file = useRef<HTMLInputElement>(null);
   const update = (patch: Partial<Preferences>) => onChange({ ...preferences, ...patch });
-  const activeTheme = themeStyles.find(style => style.id === preferences.themeStyle) ?? themeStyles[0];
+  const {plugins,ready}=useOfficialPlugins();
+  const [target,setTarget]=useState<ThemeTarget>('both');
+  const library=useRef<HTMLElement>(null);
+  useEffect(()=>{
+    if(!trial || !trial.fromStore)return;
+    setTarget(trial.target);
+    const host=library.current?.closest('details');
+    if(host)host.open=true;
+  },[trial]);
+  const [undo,setUndo]=useState<ReturnType<typeof themePair>>();
+  const mode=useThemeMode(preferences.theme,trial);
+  const pair=themePair(preferences);
+  const preview=selectTheme(pair,trial || '');
+  const light=themeStyle(preview.light) ?? themeStyles[0];
+  const dark=themeStyle(preview.dark) ?? themeStyles[0];
+  const activeTheme=mode==='dark'?dark:light;
+  const missing=ready ? [...new Set(Object.values(pair))].filter(key=>!themeStyle(key)) : [];
+  function applyTheme(next:typeof pair){
+    setTrial?.('');
+    update(themePreferences({themePair:next}));
+  }
   async function exportSettings() {
-    try { await saveText(JSON.stringify({ format: 'devkit-preferences', version: 1, preferences, favorites }, null, 2), 'devkit-settings.json', onNotice); }
+    try { await saveText(JSON.stringify({ format: 'devkit-preferences', version: 1, preferences:savedPreferences(preferences), favorites:favorites.map(toolAddress) }, null, 2), 'devkit-settings.json', onNotice); }
     catch (error) { onNotice(`导出失败：${String(error)}`, 'error'); }
   }
   async function importSettings(source?: File) {
@@ -58,11 +81,25 @@ export default function Settings({ trial, setTrial, preferences, onChange, favor
         <SegmentedControl label="明暗模式" value={preferences.theme} onChange={(theme) => update({ theme })}
           options={[{ value: 'system', label: '跟随系统' }, { value: 'light', label: '浅色' }, { value: 'dark', label: '深色' }]} />
       </div>
+      {missing.map(key=>{
+        const matches=plugins.filter(p=>p.contributes?.themes?.some(raw=>{
+          const t=raw as {id:string;surfaces:string[]};
+          return t.surfaces.includes('desktop') && (key===t.id || key===[p.publisher,p.logicalId,'themes',t.id].join('/'));
+        }));
+        const plugin=matches.length===1 ? matches[0] : undefined;
+        const label=pair.light===pair.dark?'明暗':pair.light===key?'浅色':'深色';
+        return <div className="theme-missing" key={key} role="status">
+          <span>{label}主题「{plugin?.name ?? key.split('/').at(-1)}」暂不可用，已改用默认配色。</span>
+          {window.devkitPlugins && <button type="button" className="text-button" onClick={()=>openPluginManager(plugin?.id,plugin?.status==='disabled'?'local':'catalog')}>
+            {plugin?.status==='disabled'?'去启用':plugin?'去安装':'查找可安装的主题'}</button>}
+          <button type="button" className="text-button" onClick={()=>applyTheme({light:pair.light===key?'default':pair.light,dark:pair.dark===key?'default':pair.dark})}>保留默认配色</button>
+        </div>;
+      })}
       <FloatingDetails className="setting-theme-library" panelTitle="主题风格" onToggle={e=>{if(!e.currentTarget.open)setTrial?.('')}}>
-        <summary>
+        <summary ref={library}>
           <span className="setting-theme-label">
             <strong>主题风格</strong>
-            <small>共 {themeStyles.length} 套风格，独立适配浅色与深色</small>
+            <small>浅色 · {light.name}　深色 · {dark.name}</small>
           </span>
           <span className="setting-theme-pill">
             <span className="theme-swatches" aria-hidden="true">
@@ -76,14 +113,17 @@ export default function Settings({ trial, setTrial, preferences, onChange, favor
           <div className="theme-picker-header">
             <div className="theme-picker-summary">
               <strong>当前主题：{activeTheme.name}</strong>
-              <p>每套均适配浅色、深色与跟随系统，缩略图实时联动。</p>
+              <p>选择要调整的模式，再试用主题。应用后保存在本机。</p>
             </div>
-            <span className="theme-preview-mode">预览采用{preferences.theme === 'system' ? '系统明暗' : preferences.theme === 'dark' ? '深色' : '浅色'}</span>
+            <SegmentedControl label="应用范围" className="theme-picker-mode" value={target} onChange={value=>{setTrial?.('');setTarget(value)}}
+              options={[{value:'both',label:'明暗'},{value:'light',label:'仅浅色'},{value:'dark',label:'仅深色'}]}/>
           </div>
+          <ThemeSamples preview={{light:light.preview.light,dark:dark.preview.dark}}/>
           <div className="theme-options">{themeStyles.map(style => {
-            const selected = (trial || activeTheme.id) === style.id;
+            const selected = target==='both' ? preview.light===preview.dark && normalizeThemeStyle(preview.light)===style.id
+              : normalizeThemeStyle(preview[target])===style.id;
             return <label key={style.id} className="theme-option" data-preview-style={style.id} data-selected={selected ? 'true' : undefined}>
-              <input type="radio" name="theme-style" value={style.id} checked={selected} onChange={() => setTrial?.(style.id)} />
+              <input type="radio" name="theme-style" value={style.id} checked={selected} onChange={() => setTrial?.({target,key:style.key ?? style.id})} />
               <span
                 className="theme-preview"
                 aria-hidden="true"
@@ -109,7 +149,7 @@ export default function Settings({ trial, setTrial, preferences, onChange, favor
                 <span className="theme-option-head">
                   <span className="theme-option-title">
                     <strong>{style.name}</strong>
-                    <span className="theme-option-tag">{style.tag}</span>
+                    <span className="theme-option-tag">{selected?'已选':'试用'}</span>
                   </span>
                   <span className="theme-swatches" aria-hidden="true">
                     {style.colors.map(color => <i key={color} style={{ background: color }} />)}
@@ -121,11 +161,13 @@ export default function Settings({ trial, setTrial, preferences, onChange, favor
           })}</div>
           {trial && <div className="theme-actions"><span>正在试用 · 30 秒后恢复</span>
             <button type="button" className="secondary-button" onClick={()=>setTrial?.('')}>取消试用</button>
-            <button type="button" className="primary-button" onClick={()=>{update({themeStyle:trial});setTrial?.('')}}>应用主题</button></div>}
+            <button type="button" className="run-button primary-button" disabled={!themeStyle(trial.key)} onClick={()=>{setUndo(pair);applyTheme(preview)}}>应用主题</button></div>}
+          {!trial && undo && <div className="theme-actions"><button type="button" className="text-button"
+            onClick={()=>{applyTheme(undo);setUndo(undefined)}}>撤销上次主题更改</button></div>}
         </fieldset>
       </FloatingDetails>
       <ThemeVisibility/>
-      <LayoutSettings reset={()=>{setTrial?.('');update({themeStyle:'default'})}} />
+      <LayoutSettings reset={()=>{setUndo(undefined);applyTheme({light:'default',dark:'default'})}} />
       <div className="setting-row">
         <span><strong>界面密度</strong><small>调整工具列表和工作区的留白</small></span>
         <SegmentedControl label="界面密度" value={preferences.density} onChange={(density) => update({ density })}

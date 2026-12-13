@@ -46,8 +46,9 @@ export const toolClient = (id: string) => active.get(id);
 export function setToolClients(clients: [string, { tools: Record<string, ToolClient> }][], providers: Record<string, string>) {
   const next = new Map<string, ToolClient>();
   for (const [provider, client] of clients) {
-    for (const [id, tool] of Object.entries(client.tools)) {
-      if (providers[id] === provider) next.set(id, tool);
+    for (const [route, owner] of Object.entries(providers)) {
+      const local=route.split('/').at(-1)!;
+      if (owner===provider && Object.hasOwn(client.tools,local)) next.set(route,client.tools[local]);
     }
   }
   for (const [id,tool] of active) if (next.get(id) !== tool) {

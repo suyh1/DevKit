@@ -11,11 +11,14 @@ import { tools } from './tools';
 import { searchTools, searchWorkspaceModules } from './discovery';
 import { detectTools } from './detection';
 import { findTaskAction, taskActions } from './task-discovery';
+import { activePreferences, defaultPreferences, normalizeFavorites, savedPreferences } from './workbench';
+import { toolAddress, workspaceAddress } from './entry-routes';
+import { setToolClients, toolClient } from './tool-clients';
 
 const empty = createPluginRegistry([]);
 const registry = createPluginRegistry([
-  { id: 'ext', capability: adapterTypes.worker, contributes: { tools: ['extra-text'] } },
-  { id: 'panel', capability: adapterTypes.panel, contributes: { workspaces: ['extra-panel'] } },
+  { id: 'ext', publisher:'fixture',logicalId:'ext',format:2, capability: adapterTypes.worker, contributes: { tools: ['extra-text'] } },
+  { id: 'panel', publisher:'fixture',logicalId:'panel',format:2, capability: adapterTypes.panel, contributes: { workspaces: ['extra-panel'] } },
 ]);
 const entries: DesktopEntry[] = [
   { provider: 'ext', group: 'tools', id: 'extra-text', name: '字符重组', description: '字符倒序处理',
@@ -24,6 +27,55 @@ const entries: DesktopEntry[] = [
     commands: ['分组'] },
 ];
 afterEach(() => syncDesktopEntries([], empty));
+
+it('routes namesakes by identity across navigation, search, favorites, clients and dormant drafts',()=>{
+  const packs=['alpha','beta'].map(id=>({id,publisher:'test',logicalId:id,format:2,
+    contributes:{tools:['mirror'],workspaces:['mirror']}}));
+  const keys=packs.map(p=>'test/'+p.id+'/tools/mirror');
+  function mount(selected:typeof packs) {
+    const registry=createPluginRegistry(selected);
+    const rows=Object.entries(registry.entries!).map(([key,{route:id,provider}])=>{
+      const group=key.split('/')[2] as 'tools'|'workspaces';
+      return {group,key,id,provider,owner:'test/'+provider,name:provider+' '+group,
+        commands:[provider+'-'+group,'mirror'],description:provider};
+    });
+    syncDesktopEntries(rows,registry);
+    setToolClients(selected.map(p=>[p.id,{tools:{mirror:{inputLimit:100+p.id.length}}}]),registry.tools);
+  }
+  mount(packs.slice(0,1));
+  const favorite=toolAddress('mirror'),link='#'+workspaceAddress('mirror')+'/item%2Fone';
+  const draft=createTask('mirror','2','alpha draft');
+  const archived=workspaceSnapshot([draft],draft.id);
+  const prefs=savedPreferences({...defaultPreferences,startup:'mirror',pinnedSharedModules:['mirror'],sharedModuleOrder:['mirror']});
+  expect(favorite).toBe(keys[0]);
+  for (const selected of [packs,[...packs].reverse()]) {
+    mount(selected);
+    expect(parseWorkspaceLink('#mirror')).toBeUndefined();
+    expect(findTaskAction('mirror abc')).toBeUndefined();
+    expect(activePreferences(prefs)).toMatchObject({startup:keys[0],pinnedSharedModules:['test/alpha/workspaces/mirror'],
+      sharedModuleOrder:['test/alpha/workspaces/mirror']});
+    expect(parseWorkspaceLink(link)).toEqual({page:'test/alpha/workspaces/mirror',id:'item/one'});
+    expect(normalizeFavorites([favorite,'mirror'])).toEqual([keys[0]]);
+    expect(importWorkspace(archived).tasks[0]).toMatchObject({toolId:keys[0],input:'alpha draft'});
+    for(const [i,{id}] of packs.entries()){
+      expect(findTaskAction(id+'-tools hi')).toMatchObject({id:keys[i],input:'hi'});
+      expect(findTaskAction(keys[i]+' hello')).toMatchObject({id:keys[i],input:'hello'});
+      expect(findTaskAction(id+'-workspaces')).toMatchObject({id:'test/'+id+'/workspaces/mirror'});
+      expect(toolClient(keys[i])?.inputLimit).toBe(100+id.length);
+    }
+  }
+  const dormant=createTask(keys[0],'2','keep');
+  const saved=workspaceSnapshot([dormant],dormant.id);
+  mount(packs.slice(1));
+  expect(findTaskAction(keys[0]+' hi')).toBeUndefined();
+  expect(parseWorkspaceLink(link)).toBeUndefined();
+  expect(toolClient(keys[0])).toBeUndefined();
+  expect(sameTaskProvider(importWorkspace(saved).tasks[0])).toBe(false);
+  mount(packs.slice(0,1));
+  expect(importWorkspace(saved).tasks[0]).toMatchObject({toolId:'mirror',input:'keep'});
+  expect(normalizeFavorites([favorite])).toEqual(['mirror']);
+  setToolClients([],{});
+});
 
 it('reserves precisely the built-in tool slots, even when no plugin is installed', () => {
   expect(new Set(tools.map(tool => tool.id))).toEqual(builtInToolIds);

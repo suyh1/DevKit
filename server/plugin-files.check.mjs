@@ -15,7 +15,7 @@ async function fixture(t) {
   const catalogFile = path.join(root, 'catalog.json');
   await mkdir(folder);
   async function pack(id, files) {
-    const manifest = pluginManifest(id, '1.1.0');
+    const manifest = pluginManifest(id, '1.1.0', {assets:{files,web:files.filter(name=>name==='ui.css')}});
     const zip = new JSZip();
     zip.file('plugin.json', JSON.stringify(manifest));
     for (const name of files) zip.file(name, 'fixture', { createFolders: false });

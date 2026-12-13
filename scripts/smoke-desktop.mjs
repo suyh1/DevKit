@@ -47,7 +47,8 @@ if (environment.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY) {
   for (let i = 0; i < plugins.length; i += 4) await Promise.all(plugins.slice(i, i + 4).map(item => testPackage(item.id)));
 }
 const coreScopes = ['config-restart','api','http-close','projects','monitor','jar','components','close','http','nginx'];
-if (!coreScopes.some(scope => process.argv.includes('--' + scope + '-only'))) {
+const withPlugins = !coreScopes.some(scope => process.argv.includes('--' + scope + '-only'));
+if (withPlugins) {
   const { pathToFileURL } = await import('node:url');
   const repo = path.resolve(process.env.DEVKIT_PLUGINS_REPO || path.join(root,'../DevKit-Plugins'));
   const { prepare } = await import(pathToFileURL(path.join(repo,'scripts/desktop/plan.mjs')));
@@ -59,6 +60,14 @@ try {
   environment.DEVKIT_TEST_APP = stageRoot
     ? (await prepareDesktop(process.platform, process.arch, stageRoot)).staging
     : path.join(root, 'artifacts', 'desktop-runtime', `DevKit-${process.platform}-${process.arch}`, 'resources', 'app.asar');
+  if (stageRoot && withPlugins) {
+    const { fixtureOptions, packagesDir } = await import('./test-plugins.mjs');
+    const { installDevTrust } = await import('./dev-plugin-host.mjs');
+    const proof = await fixtureOptions(stageRoot);
+    environment.DEVKIT_DEV_CATALOG = proof.catalogFile;
+    environment.DEVKIT_TEST_PACKAGES = packagesDir;
+    await installDevTrust(environment.DEVKIT_TEST_APP,{...proof,packagesDir,simulateLibrary:true});
+  }
   if (environment.DEVKIT_TEST_CONFIG_RESTART_ONLY === '1') {
     await mkdir(environment.DEVKIT_TEST_OUTPUT, { recursive: true });
     environment.DEVKIT_TEST_RESTART_INSTALLATION = await mkdtemp(path.join(environment.DEVKIT_TEST_OUTPUT, 'restore-restart-'));

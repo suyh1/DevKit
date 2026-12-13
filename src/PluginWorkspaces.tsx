@@ -10,6 +10,7 @@ import { useOfficialPlugins } from './official-plugins';
 import { PluginPanel } from './WorkspacePlugin';
 import WorkspacePane, { CollaborationPage } from './WorkspacePane';
 import { useActiveCatalog } from './active-catalog';
+import { entryRoute, workspaceAddress } from './entry-routes';
 import type { WorkspaceModuleId } from './catalog';
 import type { ToolId } from './tools';
 import type { HttpDraft } from './http-model';
@@ -29,7 +30,7 @@ function DraftNotice({ name, text, notice }: NonNullable<Recovery['exportDraft']
   const [message, setMessage] = useState('');
   const [dismissed, dismiss] = useState(false);
   if (dismissed) return null;
-  return createPortal(<section className="notice-stack todo-draft-notice">
+  return createPortal(<section className="notice-stack plugin-draft-notice">
     <MotionToast onClose={() => dismiss(true)}>
       <span>{notice}{message}</span>
       <button type="button" onClick={() => void saveText(text, name).then(setMessage, error => setMessage(error.message))}>导出草稿</button>
@@ -68,7 +69,7 @@ export default function PluginWorkspaces({ page, services, visitor, seed, consum
     return () => window.removeEventListener('beforeunload', protectDrafts);
   }, []);
   return <>
-    {[...recoveries.current].map(([key, state]) => state.exportDraft && !routes[key.split(':')[1]]
+    {[...recoveries.current].map(([key, state]) => state.exportDraft && !routes[entryRoute(key.split(':')[1])]
       ? <DraftNotice key={key} {...state.exportDraft} /> : null)}
     {Object.entries(routes).map(([key, provider]) => {
       const id = key as WorkspaceModuleId;
@@ -79,7 +80,7 @@ export default function PluginWorkspaces({ page, services, visitor, seed, consum
       const permissions = Object.fromEntries(Object.entries(access ?? {}).map(([key, value]) =>
         ['can' + key[0].toUpperCase() + key.slice(1), value]));
       const input = seed?.page === id ? seed : undefined;
-      const scope = provider + ':' + id;
+      const scope = provider + ':' + workspaceAddress(id);
       const session = drafts.current.get(scope) ?? new DraftSession();
       drafts.current.set(scope, session);
       const recovery = recoveries.current.get(scope) ?? {};
@@ -92,7 +93,7 @@ export default function PluginWorkspaces({ page, services, visitor, seed, consum
           ? <CollaborationPage module={id as import('./collab-api').CollabModule} active={active} edit={edit === true} onPrepareHttp={onPrepareHttp} portalActions={portalActions} />
         : <PluginPanel id={provider} component={desktop.find(entry => entry.group === 'workspaces' && entry.id === id)?.component} props={{ ...permissions, active, portal, visitor, section: id,
             recovery, canEdit: edit, onOpenTool, tools: providers, consumeSeed, access,
-            edit, sync: permissions.canSync ?? true, seed: input }} />}
+            edit, seed: input }} />}
         </PluginBoundary>
         </WorkspacePane>
       </DraftScope>;

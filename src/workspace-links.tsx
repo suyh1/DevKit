@@ -22,11 +22,12 @@ import type { FileShareState } from './planning-share-api';
 import { opsRequest } from './ops-api';
 import { officialPluginStore } from './official-plugins';
 import { parseWorkspaceLink, type WorkspaceLink } from './workspace-link-format';
+import { workspaceAddress } from './entry-routes';
 
 export type WorkspacePage = typeof workspaceModules[number]['id'];
 export { parseWorkspaceLink, type WorkspaceLink } from './workspace-link-format';
 export type WorkspaceResult = WorkspaceLink & { label: string; detail: string; host?: string };
-export const workspaceHash = (page: WorkspacePage, id?: string) => `#${page}${id ? '/' + encodeURIComponent(id) : ''}`;
+export const workspaceHash = (page: WorkspacePage, id?: string) => `#${workspaceAddress(page)}${id ? '/' + encodeURIComponent(id) : ''}`;
 export const missingResourceLink = (name: string) => `链接中的${name}已移除或当前访客无权访问。`;
 export function inventoryLinkStatus(id: string, instances: { id: string }[], groups: HostGroup[] = []) {
   const host = id.includes(':') ? groups.find(group => group.id === id.split(':')[0]) : undefined;

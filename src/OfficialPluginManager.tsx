@@ -3,6 +3,7 @@ import { Download, Package, Upload, ArrowLeft, RefreshCw, ListChecks, Network, S
 import { useConfirmation } from './Confirmation';
 import { installQueue } from './plugin-install-queue';
 import { canReplace } from './plugin-drafts';
+import { ThemeSamples } from './ThemeSamples';
 import { refreshOfficialPlugins, rememberPluginView, useOfficialPlugins } from './official-plugins';
 import type { DesktopCommandStatus, OfficialPlugin, PluginIntent, PluginView } from './official-plugins';
 import { OverflowName } from './FileMeta';
@@ -18,16 +19,16 @@ import './official-plugins.css';
 const icons = new Map([['checklist', ListChecks], ['diagram', Network], ['server', Server], ['search', Search],
   ['sheet', Sheet], ['table', Table2], ['database', Database], ['vector', PenTool], ['image', Images], ['type', Type], ['map', MapPin], ['code', Code2], ['book', BookOpen], ['archive', Archive], ['mock', Braces]]);
 
-export default function OfficialPluginManager({ active, target, view, intent, share, onView, onBack }: {
+export default function OfficialPluginManager({ active, target, view, intent, share, onView, onBack, onTryTheme }: {
   active: boolean; target: string; view: PluginView; onView: (view: PluginView) => void; onBack: (message?: string) => void;
-  intent?: PluginIntent; share: PluginShare;
+  intent?: PluginIntent; share: PluginShare; onTryTheme?: (key:string)=>void;
 }) {
   const [checking, setChecking] = useState(false);
   const [onlineError, setOnlineError] = useState('');
   const grid = useRef<HTMLDivElement>(null);
   const visit = useRef(0);
   useCardLight(grid, active, '[data-plugin-id]');
-  const { plugins: registered, ready, error } = useOfficialPlugins();
+  const { plugins: registered, ready, error, extensions } = useOfficialPlugins();
   const offline = view === 'offline', lan = view === 'lan', local = view === 'local', fromLibrary = offline || lan;
   const batch = useSyncExternalStore(installQueue.subscribe, installQueue.snapshot);
   const library = useOfflineLibrary(active && offline, registered);
@@ -376,6 +377,7 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
               })} />}<Icon size={20} aria-hidden="true" /><OverflowName name={labels.name} /></h3>
             <p>{selectedCategory && p.logicalId && language==='zh' ? results.get(key)?.outcomes.join(' · ') : labels.description}</p>
             {!!(labels.groups.length || labels.tags.length) && <small className="catalog-metadata">{[...labels.groups,...labels.tags].join(' · ')}</small>}
+            {p.themePreviews?.map(preview=><ThemeSamples key={preview.id} preview={preview}/>)}
             {targets.length>1 && <label>目标平台 <select className="plugin-target" disabled={!!busy} value={p.id}
               onChange={e=>setChoices({...choices,[key]:e.target.value})}>
               {targets.map(v=><option key={v.id} value={v.id}>{v.platforms?.join(' / ')||v.id} · {v.status==='enabled'?'已启用':v.status==='disabled'?'已停用':v.status==='available'?'未安装':'需更新'}</option>)}
@@ -388,6 +390,9 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
               : lan ? <details><summary>共享插件包</summary><code>{p.filename}</code><p>安装时会重新校验插件包。如果对方更新了共享内容，请刷新后重试。</p></details>
               : <details><summary>安装命令与离线包</summary><code>devkit plugin install {p.id}{offline && ' --offline'}</code><p>{offline ? '离线包路径' : '离线包文件名'}</p><code>{p.filename}</code><p>批量安装时将 official-plugins.json 放在离线库根目录，单独导入时放在插件包旁。</p></details>}
             <div className="official-plugin-actions">
+              {onTryTheme && extensions.filter(e=>'tokensVersion' in e && e.provider===p.id && e.key).map(e=>
+                <button key={e.key} type="button" className="secondary-button" disabled={!!busy} data-plugin-action="try-theme"
+                  onClick={()=>onTryTheme(e.key!)}>试用{e.name}</button>)}
               {p.updateAvailable && (!local || p.online) && <button className="run-button" disabled={!!busy} data-plugin-action="update" onClick={() => void run('update', p)}>更新插件</button>}
               {p.status === 'enabled' || p.status === 'disabled' ?
                 <button className="secondary-button" disabled={!!busy} data-plugin-action={p.status === 'enabled' ? 'disable' : 'enable'} onClick={() => void run(p.status === 'enabled' ? 'disable' : 'enable', p)}>{p.status === 'enabled' ? '停用' : '启用'}</button>

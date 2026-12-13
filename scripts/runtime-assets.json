@@ -97,7 +97,6 @@
     "shared/plugin-library-address.mjs",
     "shared/plugin-recovery.mjs",
     "shared/projects.mjs",
-    "shared/routing-profiles.mjs",
     "shared/scrollbars.css",
     "shared/sharing.mjs",
     "shared/text-controls.css",

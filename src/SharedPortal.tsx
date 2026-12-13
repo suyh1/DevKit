@@ -28,6 +28,7 @@ import SharedWorkspaceOrder from './SharedWorkspaceOrder';
 import CommandPalette from './CommandPalette';
 import NavigationSheet from './NavigationSheet';
 import { openWorkspaceLink, parseWorkspaceLink, workspaceHash } from './workspace-links';
+import { entryRoute, workspaceAddress } from './entry-routes';
 import { useConfirmation, useResetOverlays } from "./Confirmation";
 import { projectRequest } from "./project-api";
 import type { Session } from "./project-api";
@@ -226,13 +227,13 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   const [order, setOrder] = useState<Page[]>(() => {
     try {
       const saved: unknown = JSON.parse(preference('devkit:portal-order', '[]'));
-      return normalizeSharedModuleOrder(saved, portalOrder);
+      return normalizeSharedModuleOrder(Array.isArray(saved) ? saved.map(entryRoute) : [], portalOrder);
     } catch { return [...portalOrder]; }
   });
   const [pinned, setPinned] = useState<Page[]>(() => {
     try {
       const saved: unknown = JSON.parse(preference('devkit:portal-pinned', 'null'));
-      if (Array.isArray(saved)) return [...new Set(saved.filter((id): id is Page => portalOrder.includes(id as Page)))].slice(0, 10);
+      if (Array.isArray(saved)) return [...new Set(saved.map(entryRoute).filter((id): id is Page => portalOrder.includes(id as Page)))].slice(0, 10);
     } catch { /* fallback */ }
     return [...defaultPinnedSharedModules];
   });
@@ -322,7 +323,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
       const exists = old.includes(id);
       if (!exists && old.filter(canOpen).length >= 10) { setNotice('最多置顶 10 个常用共享栏目。'); return old; }
       const next = exists ? old.filter(item => item !== id) : [...old.filter(canOpen), id, ...old.filter(item => !canOpen(item))].slice(0, 10);
-      remember('devkit:portal-pinned', JSON.stringify(next));
+      remember('devkit:portal-pinned', JSON.stringify(next.map(workspaceAddress)));
       return next;
     });
   }
@@ -631,7 +632,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
             setOrder(next);
             const hiddenPinned = pinned.filter(id => !canOpen(id));
             const mergedPinned = [...new Set([...nextPinned, ...hiddenPinned])].slice(0, 10) as Page[];
-            remember('devkit:portal-pinned', JSON.stringify(mergedPinned));
+            remember('devkit:portal-pinned', JSON.stringify(mergedPinned.map(workspaceAddress)));
             setPinned(mergedPinned);
           }} />}
       </>}

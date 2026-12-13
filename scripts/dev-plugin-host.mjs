@@ -16,15 +16,7 @@ export async function loadDevHost({ catalogFile, publicKey, packagesDir, simulat
   }
   await copyServerRuntime(staging);
   const catalogModule = path.join(staging, 'server/plugin-catalog.mjs');
-  const store = path.join(staging, 'server/official-plugins.mjs');
-  await rename(store, path.join(staging, 'server/isolated-store.mjs'));
-  await writeFile(store, `export * from './isolated-store.mjs';
-import { configureOfficialPlugins as configure } from './isolated-store.mjs';
-export function configureOfficialPlugins(directory, options) {
-  return configure(directory, { ...options, catalogFile: ${JSON.stringify(catalogFile)}, publicKey: ${JSON.stringify(publicKey)}, devPackages: ${JSON.stringify(packagesDir)},
-    fetchPackage: ${simulateLibrary} ? (url,options)=>globalThis.fetch(url,options) : async () => { throw Error('插件联调仅使用本次构建的本地包。'); } });
-}
-`);
+  const store = await installDevTrust(staging,{catalogFile,publicKey,packagesDir,simulateLibrary});
   const { createOfficialPluginStore } = await import(pathToFileURL(store));
   const { supportedPluginFor } = await import(pathToFileURL(catalogModule));
   return { createOfficialPluginStore, supportedPluginFor, staging };
@@ -46,4 +38,18 @@ export async function buildDevDesktop({ staging, plugins }) {
   await cp(path.join(root, 'package.json'), path.join(staging, 'package.json'));
   await build({ root, logLevel: 'error', build: { outDir: path.join(staging, 'dist'), emptyOutDir: false } });
   return entries;
+}
+
+// The test trust root belongs only to a fresh disposable copy of the desktop.
+export async function installDevTrust(staging,{catalogFile,publicKey,packagesDir,simulateLibrary}) {
+  const store = path.join(staging, 'server/official-plugins.mjs');
+  await rename(store, path.join(staging, 'server/isolated-store.mjs'));
+  await writeFile(store, `export * from './isolated-store.mjs';
+import { configureOfficialPlugins as configure } from './isolated-store.mjs';
+export function configureOfficialPlugins(directory, options) {
+  return configure(directory, { ...options, catalogFile: ${JSON.stringify(catalogFile)}, publicKey: ${JSON.stringify(publicKey)}, devPackages: ${JSON.stringify(packagesDir)},
+    fetchPackage: ${simulateLibrary} ? (url,options)=>globalThis.fetch(url,options) : async () => { throw Error('插件联调仅使用本次构建的本地包。'); } });
+}
+`);
+  return store;
 }

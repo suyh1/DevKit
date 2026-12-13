@@ -127,7 +127,9 @@ async function verify(window) {
     assert.equal(plugin.installedSha256, sha256, id + ' 安装摘要不匹配。');
     for (const [group, slots] of Object.entries(plugin.contributes)) {
       for (const value of slots) {
-        const slot = value.id ?? value;
+        const local = value.id ?? value;
+        const key=[plugin.publisher,plugin.logicalId,group,local].join('/');
+        const slot=registry.entries[key].route;
         // SSH Node packages are picked by remote target, while the registry
         // exposes a single shared feature across all target platforms.
         if (group === 'features' && slot === adapterTypes.nodeRuntime && plugin.kind === 'runtime') {
@@ -140,7 +142,7 @@ async function verify(window) {
         assert.equal(registry[group]?.[slot], id, id + ' 未注册 ' + group + '/' + slot
           + '，请检查 shared/workspace-plugins.mjs、shared/sharing.mjs 和清单中的贡献项。');
         if (group === 'tools') tools.push(slot);
-        else if (group === 'workspaces') pages.push({ id, slot, added: newWorkspaces.includes(slot) });
+        else if (group === 'workspaces') pages.push({ id, slot, added: newWorkspaces.includes(local) });
         else if (slot !== adapterTypes.search && !['themes','ui'].includes(group)) console.log(id + ' · ' + group + '/' + slot + ' 已注册，未执行该扩展的功能测试。');
       }
     }
@@ -148,7 +150,10 @@ async function verify(window) {
   }
 
   if (!interactive && extensions.length) {
-    const click = selector => js(query(selector)+'.click()');
+    const click = async selector => {
+      await wait(query(selector),'外观检查缺少操作控件 '+selector);
+      await js(query(selector)+'.click()');
+    };
     const settings = '.sidebar button[title="设置"]';
     await click(settings);
     await wait(query('.extension-options')+'?.checkVisibility()', '设置未打开');
@@ -217,6 +222,7 @@ async function verify(window) {
       await click(target);
       await wait('!'+query(target)+'.checked','无法撤销开放');
       await click('.web-theme-access summary');
+      console.log('外观 · 已核对访客主题授权、取消与撤销');
     }
     const selected=new Map();
     for(const ext of layouts) {
@@ -260,7 +266,7 @@ async function verify(window) {
       assert.equal(start.length,rows.length);
       await click(list+' .layout-order button:last-child');
       assert.deepEqual(await order(),[start[1],start[0],...start.slice(2)]);
-      await click('.extension-options > .text-button');
+      await click('.extension-options .layout-undo .text-button');
       assert.deepEqual(await order(),start);
     }
     if(layouts.length){
@@ -311,7 +317,7 @@ async function verify(window) {
     await wait(query(card(id)), id + ' 未出现在总览，请检查插件的 tools 和 contributes.tools', 2500);
   }
   for (const { id, slot } of pages) {
-    await wait(query('#panel-' + slot + '[data-plugin-pane="' + id + '"]'),
+    await wait(query('[id="panel-' + slot + '"][data-plugin-pane="' + id + '"]'),
       slot + ' 未挂载，请检查插件的 contributes.workspaces 和 desktop', 2500);
   }
   const nav = require('./navigation-helpers.cjs')(window);
@@ -322,7 +328,7 @@ async function verify(window) {
   assert.ok(!missing.length, '缺少工具入口 ' + missing.join('、')
     + '。请检查插件声明的工具入口。');
   for (const { id, slot, added } of pages) {
-    const pane = '#panel-' + slot + '[data-plugin-pane="' + id + '"]:not([hidden])';
+    const pane = '[id="panel-' + slot + '"][data-plugin-pane="' + id + '"]:not([hidden])';
     await js('location.hash = ' + JSON.stringify('#' + slot));
     await wait(query(pane), slot + ' 无法打开，请检查插件声明的栏目入口', 1500);
     const content = require('./plugin-test-suite.cjs').desktop('workspace-contract').selector(slot);
@@ -351,7 +357,7 @@ async function verify(window) {
     } else await nav.openTool(entry.name);
     if (interactive) return;
     await wait(find('.run-button'), id + ' 未加载运行入口');
-    const added = packages.some(item => item.newTools?.includes(id));
+    const added = packages.some(item => item.newTools?.includes(id.split('/').at(-1)));
     if (await js('!!' + find('> [data-file-tool]'))) {
       if (added) {
         await checkLayout(id, pane);

@@ -1,3 +1,4 @@
+import { isEntryKey } from './workspace-plugins.mjs';
 const builtins = {
   projects: ["edit", "probe", "configBackup"],
   'file-shares': [],
@@ -30,7 +31,7 @@ export function sharingProviders(declarations) {
 function schema(declarations) {
   const fields = { ...builtins };
   for (const { id, permissions, extend } of Object.values(declarations ?? {})) {
-    if (!/^[a-z][a-z0-9-]{0,63}$/.test(id) || own(Object.prototype,id) ||
+    if ((!/^[a-z][a-z0-9-]{0,63}$/.test(id) && !isEntryKey(id,'workspaces')) || own(Object.prototype,id) ||
         permissions.some(({key})=>key==='enabled' || own(Object.prototype,key) || !/^[a-z][a-zA-Z0-9-]{0,63}$/.test(key)))
       throw Error('无效的共享权限声明。');
     fields[id] = [...(extend ? builtins[id] : []), ...permissions.map(({ key }) => key)];

@@ -20,7 +20,7 @@ async function fixture(t) {
     const data = pluginManifest(id, version, { categoryName, name: id, ...override });
     const archive = new JSZip();
     archive.file('plugin.json', JSON.stringify(data));
-    archive.file(data.kind === 'tool' ? 'tool.js' : 'sketch.min.js', 'fixture');
+    for (const member of data.assets.files) archive.file(member, 'fixture', {createFolders:false});
     const bytes = await archive.generateAsync({ type:'nodebuffer' });
     files.set(filename, bytes);
     return { ...data, filename, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
@@ -30,7 +30,7 @@ async function fixture(t) {
   await writeFile(catalogFile, signedCatalog(old));
   const latest = await pack('sketch', '图形与设计');
   const driver = await pack('socket-driver-' + other, '运行时与驱动', '1.1.1', {
-    category: 'runtime', platforms: [other], kind: 'driver', capability: 'socket-driver-v1', apiVersion: 4,
+    category: 'sample.runtime', platforms: [other], kind: 'driver', capability: 'socket-driver-v1', apiVersion: 4,
   });
   const config = { proof: signedCatalog(latest, driver), corrupt: false };
   const requests = [];
@@ -134,7 +134,7 @@ test('library saves never follow category links or use unsafe category labels as
   const result = await store.downloadAll(root);
   assert.equal(result.errors.length,1);
   assert.deepEqual(await readdir(outside), []);
-  assert.deepEqual(await readdir(path.join(base,'分类-runtime')), [driver.filename]);
+  assert.deepEqual(await readdir(path.join(base,'分类-sample.runtime')), [driver.filename]);
 });
 
 test('all live official packages form one directly usable offline library', {

@@ -63,6 +63,19 @@ export function validateDeclaration(item) {
         v.mode === (['overview.widgets','shell.status'].includes(v.slot)?'append':'replace'),group);
     }
   }
+  if (item.themePreviews !== undefined) {
+    const themes=item.contributes.themes;
+    check(item.kind==='theme' && Array.isArray(themes) && Array.isArray(item.themePreviews) &&
+      item.themePreviews.length===themes.length,'themePreviews');
+    item.themePreviews.forEach((sample,index)=>{
+      check(sample?.id===themes[index].id && Object.keys(sample).length===3,'themePreviews.id');
+      for (const mode of ['light','dark']) {
+        const values=sample[mode];
+        check(values && Object.keys(values).every(k=>previewColors.includes(k)),'themePreviews.'+mode);
+        validateTokens(values);
+      }
+    });
+  }
   const paths = new Set(entries(item).map(e=>e.path));
   check(paths.has(item.primaryEntry),'primaryEntry');
   const offers = item.provides ?? [], dependencies = item.requires ?? [];
@@ -179,6 +192,11 @@ export function validateDeclaration(item) {
     ['own','shared'].includes(a.scope) && typeof a.write === 'boolean' &&
     Number.isSafeInteger(a.maxBytes) && a.maxBytes > 0 && a.maxBytes <= 1048576, 'actions.' + a.id);
   for (const e of item.desktop ?? []) {
+    if (e.auditLabels !== undefined) {
+      const labels = e.auditLabels;
+      check(e.group === 'workspaces' && labels && typeof labels === 'object' && !Array.isArray(labels) &&
+        list(Object.keys(labels), id, 1, 128) && Object.values(labels).every(s => label(s) && !/[\r\n]/.test(s)), 'auditLabels');
+    }
     if (e.shortcuts!==undefined) check(e.group==='workspaces' && list(e.shortcuts,s=>
       id(s?.from) && s.from!==e.id && ['create','open'].includes(s.action) && label(s.label) &&
       (s.action!=='create' || permissions.some(p=>p.id===s.permission)) &&
@@ -316,7 +334,8 @@ export function validateVariants(items) {
     identities.set(identity,signature);
     for (const platform of item.platforms) {
       const key = identity + '/' + platform;
-      if (targets.has(key)) throw Error(key + ': duplicate platform');
+      if (targets.has(key) || targets.has(identity+'/all') || (platform==='all' && [...targets].some(k=>k.startsWith(identity+'/'))))
+        throw Error(key + ': duplicate platform');
       targets.add(key);
     }
   }
@@ -331,6 +350,11 @@ function luminance(hex) {
     const c=parseInt(hex.slice(offset,offset+2),16)/255;
     return sum + [0.2126,0.7152,0.0722][i]*(c<=0.04045?c/12.92:((c+0.055)/1.055)**2.4);
   },0);
+}
+const previewColors=['bg','surface','line','muted','text','accent','accent-ink','error','syntax-key'];
+export function themePreview(tokens) {
+  validateTokens(tokens);
+  return Object.fromEntries(previewColors.filter(key=>Object.hasOwn(tokens,key)).map(key=>[key,tokens[key]]));
 }
 export function validateTokens(tokens) {
   for (const [key,value] of Object.entries(tokens)) {
@@ -351,7 +375,7 @@ export function validateTokens(tokens) {
 // Declarative, bounded trees. Children are required platform mounts, never executable markup.
 const layoutShapes = Object.freeze({
   'shell.layout': ['frame', ['navigation','content','status'], ['left','right']],
-  'shell.navigation': ['navigation', ['entries'], ['compact','spacious']],
+  'shell.navigation': ['navigation', ['entries'], ['compact','spacious','top','floating']],
   'overview.layout': ['overview', ['search','actions'], ['columns','stack']],
   'overview.widgets': ['toolLinks', ['title','links'], ['history','favorites']],
   'tool.card': ['card', ['icon','title','description','actions'], ['accent','plain']],

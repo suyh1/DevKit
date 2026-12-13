@@ -14,7 +14,7 @@ import { createSharedWorkspaces, reservedSessionAction } from './shared-workspac
 import { restoredServices, sharingServices, sharingAliases, hasLegacySharing, visitorServices } from '../shared/sharing.mjs';
 import { createSharingAudit, matchesPassword, passwordRecord, updateVisitors } from './sharing-visitors.mjs';
 import { webTransferLimit } from './lan-sftp.mjs';
-import { builtInWorkspaces } from '../shared/workspace-plugins.mjs';
+import { builtInWorkspaces, isEntryKey } from '../shared/workspace-plugins.mjs';
 import { sharedPluginSnapshot, workspacePluginFor, protocolOperation } from './workspace-plugins.mjs';
 import { officialPlugins } from './official-plugins.mjs';
 
@@ -302,7 +302,14 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           }
           if (!authorized)
             return json(401, { error: "请先登录共享工作台。" });
-          const [, , section, operation] = url.pathname.split('/');
+          const [, , segment, operation] = url.pathname.split('/');
+          let section=segment;
+          if (segment.includes('%')) {
+            const key=segment.replaceAll('%2F','/');
+            if (!isEntryKey(key,'workspaces')) return json(404,{error:'共享栏目不存在。'});
+            section=managers.pluginServices?.registry?.().entries?.[key]?.route;
+            if (!section) return json(404,{error:'共享栏目不可用。'});
+          }
           if (Object.hasOwn(services,section) && !services[section].enabled)
             return json(404, {error:'此栏目未开放。'});
           if (officialPlugins && services[section]?.enabled && !builtInWorkspaces.has(section) &&

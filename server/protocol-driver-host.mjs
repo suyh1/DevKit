@@ -1,5 +1,6 @@
 import { pathToFileURL } from 'node:url';
 import { pluginContract } from './plugin-catalog.mjs';
+import { resolveEntry, localEntry } from '../shared/workspace-plugins.mjs';
 import { officialPlugins } from './official-plugins.mjs';
 import { acquireWorkspaceLease } from './workspace-lease.mjs';
 
@@ -7,13 +8,17 @@ const platform = process.platform + '-' + process.arch;
 const missing = message => Object.assign(new Error(message), { status: 503 });
 
 async function loadDriver(mode, plugins, owner) {
-  const contract = pluginContract(plugins?.list?.(), 'protocols', mode);
+  const registry=plugins?.snapshot?.()?.registry;
+  const registration=registry && resolveEntry(registry,'protocols',mode);
+  const contract=registration ? plugins.current(registration.provider)
+    : pluginContract(plugins?.list?.(), 'protocols', mode);
   if (!contract) throw missing('当前主机平台不支持该协议（' + platform + '）。');
   const { id, name } = contract;
-  if (!plugins?.has(id)) throw missing('请在主机的「官方插件」安装并启用「' + name + '」。');
+  if ((registry && !registration) || !plugins?.has(id)) throw missing('请在主机的「官方插件」安装并启用「' + name + '」。');
   const release = await acquireWorkspaceLease(id, plugins);
   try {
     const active=plugins.current?.(id) ?? contract;
+    if (!active.contributes?.protocols?.includes(localEntry(mode))) throw missing('连接入口已变化，请重新选择。');
     if (owner && owner !== active.publisher+'/'+active.logicalId) throw missing('连接提供方已变更，请重新保存档案。');
     const url = pathToFileURL(plugins.file(id, 'server/driver.mjs'));
     const driver = await import(url.href).catch(() => {
@@ -44,7 +49,12 @@ export async function openProtocol(host, { size, password, session, portal = fal
         kind === 'files' && typeof driver.transferFile !== 'function') throw missing('请更新连接插件。');
     if (portal && kind === 'device') throw Error('此设备只允许从桌面端连接。');
     if (session && session !== (kind === 'files' ? 'files' : 'terminal')) throw Error('此插件不提供所选会话类型。');
-    const opened = await driver.openSession(host, { size, password });
+    // Never pass the saved record, its credential storage or the host's
+    // terminal/session object through a driver registration.
+    const { address, port, user } = host;
+    const endpoint = Object.freeze({ address, port, user, mode: localEntry(host.mode),
+      options: Object.freeze(structuredClone(host.options ?? {})) });
+    const opened = await driver.openSession(endpoint, { size, password });
     const connection = opened.connection ?? opened.client;
     let transfer, closing;
     const dispose = () => closing ??= Promise.resolve().then(async () => {
@@ -62,8 +72,8 @@ export async function openProtocol(host, { size, password, session, portal = fal
     return {
       ...opened, dispose,
       ...(driver.sessionKind === 'files' && {
-        transferFile(entry, action, value, file) {
-          transfer = driver.transferFile(entry, action, value, file);
+        transferFile(_entry, action, value, file) {
+          transfer = driver.transferFile({ ...opened, host: endpoint }, action, value, file);
           return transfer;
         },
       }),

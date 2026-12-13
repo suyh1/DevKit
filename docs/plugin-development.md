@@ -8,6 +8,8 @@
 
 签名目录第二版使用独立的 plugin-catalog-v2 地址。发布者由验签公钥确定。插件声明、分组和局部入口的校验规则见 shared/plugin-contract-v2.mjs。插件仓库固定同版快照。未安装时不注册入口。目录更新独立于本地启用状态，安装时会比对包内声明。用 node --test server/plugin-contract-v2.check.mjs 检查隔离安装、权限、升级和回退。
 
+完整入口键由发布者、逻辑插件、入口组和局部名构成，例如 `publisher/sample/workspaces/editor`。同名的非独占入口可以共存。保存链接、收藏、草稿来源和授权时使用完整身份。短名仅在归属唯一且与历史持有者一致时可用，遇到歧义要重新选择。目录第一版只能用于识别旧安装，更新到受信任的第二版包后才能运行。
+
 ## 一次性准备
 
 两个仓库分别检出到同一父目录下的 `DevKit` 与 `DevKit-Plugins`。在 Codex Cloud 环境里把这两个 GitHub 仓库都选上，新任务开始后确认分支和提交。若目录不同，在运行时将 `DEVKIT_PLUGINS_REPO` 设为插件仓库的路径。使用 Node.js 24，在两边分别安装锁定的依赖。
@@ -40,7 +42,7 @@ npm run dev:plugins -- --changed
 - 参数使用插件仓库 `plugins/` 下的**目录名**。目录名不一定等于工具入口 ID。平台分包使用逻辑包目录名，不附加平台后缀。
 - `--smoke` 对所选插件的工作区和工具检查 390 和 1360 像素宽度下的可见性及横向溢出。SQLite 还会用含虚拟生成列和追加默认列的数据库，对照预览值和实际导出的 CSV。
 - `--changed` 比较插件仓库的工作目录和 HEAD，只识别 `plugins/<目录>/` 下的文件。可与手工指定的 ID 或 `--smoke` 一起使用。已经提交的修改、只改宿主、修改公共 SDK 等场景，请显式指定受影响插件。整个目录已删除时无法再构建该插件。
-- 联调使用当前源码的快照。修改后重新执行命令。如果有多个相互依赖的插件，请在同一次命令中列出。旧版脚本、缺包、同名入口、摘要不符都会报错，修正后直接重试。不会拿发布包顶替本次源码。
+- 联调使用当前源码的快照。修改后重新执行命令。如果有多个相互依赖的插件，请在同一次命令中列出。旧版脚本、缺包、重复完整入口键、独占冲突、摘要不符都会报错，修正后直接重试。不会拿发布包顶替本次源码。
 - 传入串口插件时校验全部目标，按 Windows x64、Linux amd64、Linux ARM64、macOS Apple Silicon 选择本机驱动。SSH 运行时保留不同远端目标，首次构建可能要下载 Node.js 发行包，离线可预设 `DEVKIT_SSH_NODE_DIST_DIR`。注册检查不等同于真实串口、网络和远端执行测试。
 
 ## 试用未发布的新插件
@@ -70,6 +72,8 @@ DEVKIT_TEST_CROSS_REPO=1 DEVKIT_TEST_CROSS_REPO_UI=1 xvfb-run -a npm run test:de
 
 ## English
 
+Use `publisher/logical-id/group/local-id` for saved links and references. Independent providers may share a local name. A short link only works if it resolves uniquely and still belongs to its original owner. Legacy catalogs can identify an installation, but activation requires a signed format 2 package.
+
 With both checkouts ready, a successful `npm test` in either repository triggers headless checks for uncommitted plugin edits through `posttest`. Failures propagate to npm. Missing checkouts, missing dependencies or clean plugin sources produce a skip message. Use the explicit commands below if lifecycle scripts are disabled. The plugin checkout looks for a sibling named DevKit or toolkit. For a trusted fork or custom layout, set `DEVKIT_HOST_REPO` and `DEVKIT_PLUGINS_REPO` to the absolute checkout paths.
 
 Check out DevKit and DevKit-Plugins side by side on Node.js 24. Run `npm ci --ignore-scripts` in each checkout. Set `DEVKIT_PLUGINS_REPO` to the plugin checkout if needed. Replace `<directory>` with the folder name under `plugins/`. In DevKit, run `npm run dev:plugins -- <directory>` for headless builds, signature, installation and registration checks. Use `--changed` for staged, unstaged and untracked files under `plugins/`. Specify IDs for committed edits and changes to the SDK or host. Run again after each edit. Use only trusted source code.
@@ -93,13 +97,17 @@ Each signed UI entry has one slot, layoutVersion 1 and a layout JSON file under 
 | Slot | Component | Variants | Required children | Selection |
 | --- | --- | --- | --- | --- |
 | shell.layout | frame | left, right | navigation, content, status | replace |
-| shell.navigation | navigation | compact, spacious | entries | replace |
+| shell.navigation | navigation | compact, spacious, top, floating | entries | replace |
 | overview.layout | overview | columns, stack | search, actions | replace |
 | overview.widgets | toolLinks | history, favorites | title, links | append |
 | tool.card | card | accent, plain | icon, title, description, actions | replace |
 | shell.status | counter | opened, running | label, value | append |
 
 The toolLinks layout requires an integer limit of 1–8. Its signed entry must request read access with the exact variant. The application filters unavailable tools and binds consent to publisher, package, entry, slot and package digest. A changed payload requires new consent. Navigation and frame settings have separate scopes. Escape, cancellation, a 30-second timeout or a failed save discard the window preview.
+
+To offer a combined preview, declare entries for two or more slots in the same signed UI package. Preferences lists the current and proposed entries for each area. Users may keep any current area, pick one replacement per slot and append widgets or status items. Entries requiring data access start unchecked. After applying the preview, users can undo the change. Removing a package clears its local selection and consent. Disabling it preserves the selection for reactivation.
+
+Top and floating navigation switch to a drawer on narrow screens. Arrow keys move between categories. Space opens the status menu, Home and End move to its first and last items, and Escape closes it. If an individual mount fails, use the recovery prompt to retry or disable that entry. Ctrl+Shift+F12 opens the emergency fallback for the entire appearance.
 
 ### Browser theme access
 

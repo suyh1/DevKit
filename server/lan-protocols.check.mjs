@@ -91,3 +91,24 @@ test('profile values are isolated from host credentials, validated and invalidat
   assert.equal(edited.hasPassword,false);
   assert.equal(store.list()[0].secret,undefined);
 });
+
+test('protocol setup and transfer receive only the provider endpoint and its own transport', async t => {
+  const plugins = await provider(t, `
+    import { PassThrough } from 'node:stream';
+    export const sessionKind = 'files';
+    export const openSession = (endpoint, { password }) => ({ client: new PassThrough(), endpoint, password });
+    export const transferFile = ({ host, owner, route }) => ({ host, owner, route });
+  `);
+  const host = { mode: 'sample', address: 'sample', port: 7, options: { retries: 1 },
+    secret: 'storage', encryptedKey: 'storage', keyPath: 'storage', modules: {} };
+  const opened = await openProtocol(host, { session: 'files', password: 'transient' }, plugins);
+  try {
+    const endpoint = { address: 'sample', port: 7, user: undefined, mode: 'sample', options: { retries: 1 } };
+    assert.deepEqual(opened.endpoint, endpoint);
+    assert.equal(opened.password, 'transient');
+    assert.notEqual(opened.endpoint.options, host.options);
+    const entry = await opened.transferFile({ host, owner: 'private', route: ['internal'] }, 'file-list', {});
+    assert.deepEqual(entry, { host: endpoint, owner: undefined, route: undefined });
+  } finally { await opened.dispose(); }
+  assert.equal(plugins.leases(), 0);
+});

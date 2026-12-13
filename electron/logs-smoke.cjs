@@ -115,10 +115,12 @@ module.exports = async (window, output) => {
     await fill('筛选日志内容', ''); await js(`document.querySelector('.log-toolbar input[type=checkbox]').click()`);
     await fs.writeFile(path.join(folder, 'app0.log'), 'INFO rotated-marker\n'); await wait(window.webContents, `document.querySelector('.log-pane pre').textContent.includes('rotated-marker')`);
     const socket = net.createServer(); await new Promise(resolve => socket.listen(0, '127.0.0.1', resolve)); const port = socket.address().port; await new Promise(resolve => socket.close(resolve));
-    const knowledge = require('./plugin-test-suite.cjs').desktop('knowledge-smoke');
+    const extension = require('./plugin-test-suite.cjs').desktop('catalog-samples').logs();
     const services = { projects: { enabled: true, edit: false, probe: false }, nginx: { enabled: true, edit: false, control: false }, http: { enabled: true, edit: false, send: false }, jar: { enabled: true, edit: false, control: false }, monitor: { enabled: true, edit: false, control: false }, logs: { enabled: true, jar: true, nginx: true, export: false } };
+    const projection = extension.access(services);
+    const visible = Object.values(projection.services).filter(service => service.enabled).length;
     await ipc('devkitProjects', 'start', { host: '127.0.0.1', port, password: 'logs-smoke-only',
-      ...knowledge.access(services) });
+      ...projection });
     remote = new BrowserWindow({ width: 1440, height: 900, show: true, webPreferences: { partition: `logs-${Date.now()}`, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
     await remote.loadURL(`http://127.0.0.1:${port}/#logs`); await wait(remote.webContents, `!!document.querySelector('.portal-login .run-button')&&!document.querySelector('.portal-login .run-button').disabled`);
     await remote.webContents.executeJavaScript(`(()=>{const e=document.querySelector('input[type=password]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'logs-smoke-only');e.dispatchEvent(new Event('input',{bubbles:true}))})()`, true); await delay(100); await remote.webContents.executeJavaScript(`document.querySelector('.portal-login .run-button').click()`, true);
@@ -127,7 +129,7 @@ module.exports = async (window, output) => {
       ['新建主机', '添加服务来源', '添加 Nginx 来源'].includes(button.textContent.trim()) && !button.disabled && button.getClientRects().length)`),
       false, 'Read-only visitors have no actionable creation controls');
     assert.equal(await remote.webContents.executeJavaScript(`document.querySelectorAll('.portal-bar .portal-navigation').length`), 0);
-    assert.equal(await remote.webContents.executeJavaScript(`document.querySelectorAll('.portal-sidebar .portal-navigation .portal-nav-row').length`), 7);
+    assert.equal(await remote.webContents.executeJavaScript(`document.querySelectorAll('.portal-sidebar .portal-navigation .portal-nav-row').length`), visible);
     await remote.webContents.executeJavaScript(`document.querySelector('.log-source-list input').click()`, true); await wait(remote.webContents, `document.querySelector('.log-pane pre')?.textContent.includes('rotated-marker')`);
     assert.equal(await remote.webContents.executeJavaScript(`document.querySelectorAll('.log-pane button[title^="导出"]').length`), 0);
     const id = (await ipc('devkitLogs', 'sources')).sources[0].id;
@@ -152,7 +154,7 @@ module.exports = async (window, output) => {
           const icons = [...document.querySelectorAll('.portal-drawer[open] .portal-pinned-btn .shared-pinned-icon')];
           return icons.length > 0 && icons.every(icon => Math.abs(icon.clientWidth - icon.clientHeight) <= 1);
         })()`), 'Pinned icons leave the rest of each drawer row for its label');
-        assert.equal(await remote.webContents.executeJavaScript(`document.querySelectorAll('.portal-drawer .portal-navigation .portal-nav-row').length`), 7);
+        assert.equal(await remote.webContents.executeJavaScript(`document.querySelectorAll('.portal-drawer .portal-navigation .portal-nav-row').length`), visible);
         remote.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); remote.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); await wait(remote.webContents, `!document.querySelector('.portal-drawer[open]')`);
       }
       await remote.webContents.executeJavaScript(`(async () => {
@@ -165,7 +167,7 @@ module.exports = async (window, output) => {
     await ipc('devkitMonitor', 'upsert', { revision: monitors.revision, monitor: {
       name: '订单健康检查', type: 'http', url: 'http://127.0.0.1/', enabled: false, interval: 60, timeout: 1, failures: 2, status: 200
     }});
-    await knowledge(window, remote, wait, output);
+    await extension(window, remote, wait, output);
     console.log('Logs and navigation passed: four-source streaming, mask/filter/regex timeout, pause/resume/clear, rotation, export permissions, sidebar and keyboard-close mobile drawer.');
   } finally { remote?.destroy(); await ipc('devkitProjects', 'stop'); }
 };

@@ -14,5 +14,7 @@ runs:
         PLUGIN_WORKSPACE: .devkit-plugins
       run: |
         npm ci --prefix .devkit-plugins --ignore-scripts --no-audit
+        npm --prefix .devkit-plugins run build
+        npm --prefix .devkit-plugins run verify -- --development
         node -e "const cwd=process.cwd(); require('fs').appendFileSync(process.env.GITHUB_ENV, 'DEVKIT_PLUGINS_REPO='+cwd+'/'+process.env.PLUGIN_WORKSPACE+'\nDEVKIT_HOST_REPO='+cwd+'\n')"
         git -C .devkit-plugins rev-parse HEAD

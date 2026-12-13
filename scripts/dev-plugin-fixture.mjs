@@ -1,4 +1,4 @@
-import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
+import { entryKey } from '../shared/plugin-contract-v2.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -11,19 +11,20 @@ import { desktopOwner } from '../shared/workspace-plugins.mjs';
 const platform = process.platform + '-' + process.arch;
 const validName = name => typeof name === 'string' && name.length <= 64 && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(name);
 function selectPackages(ids, catalog, official) {
-  if (![1,2].includes(catalog?.schema) || !Array.isArray(catalog.plugins) || Object.hasOwn(catalog, 'signature'))
+  if (catalog?.schema !== 2 || !Array.isArray(catalog.plugins) || Object.hasOwn(catalog, 'signature'))
     throw new Error('需要开发构建生成的 dev-plugins.json。');
   const logical = new Map();
-  for (const item of (catalog?.schema===2 ? catalog.plugins : official.values())) {
-    const id = item.logicalId ?? (['driver','runtime'].includes(item.kind) ? item.id.slice(0, -item.platforms[0].length - 1) : item.id);
-    if (!logical.has(id)) logical.set(id, []);
-    logical.get(id).push(item.id);
+  const requiredTargets = [...official.values()].filter(item => !item.platforms.includes('all'));
+  for (const item of [...requiredTargets, ...catalog.plugins]) {
+    if (item?.format !== 2) throw Error('旧版开发插件需要更新。');
+    if (!logical.has(item.logicalId)) logical.set(item.logicalId, new Set());
+    logical.get(item.logicalId).add(item.id);
   }
   if (!Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length)
     throw new Error('请指定不重复的插件 ID。');
   const expected = new Set();
   for (const id of ids) {
-    if (!validName(id) || id === 'core' || (official.has(id) && !logical.has(id)))
+    if (!validName(id) || id === 'core' || (official.has(id) && official.get(id).logicalId !== id))
       throw new Error('请使用插件目录 ID，不要附加平台名：' + id);
     for (const target of logical.get(id) ?? [id]) expected.add(target);
   }
@@ -39,45 +40,17 @@ function selectPackages(ids, catalog, official) {
   return catalog.plugins;
 }
 
-// A development catalog can add UI or worker slots, never change a native
-// adapter or silently transfer another plugin's original slots to a new owner.
-async function checkOwnership(items, official) {
-  const owners = new Map();
-  for (const item of official.values()) for (const group of ['tools','workspaces'])
-    for (const slot of item.contributes[group] ?? []) owners.set(group+'.'+slot, item.id);
+// A reference is optional. No package can take a built-in route or another
+// logical identity. A shared local name alone is not an ownership claim.
+function checkOwnership(items, official) {
   for (const item of items) {
-    if (item.format===2) {
-      if (!supportedPluginFor(item,item.platforms[0])) throw Error('宿主不支持此插件接口：'+item.id);
-      continue;
+    const previous = official.get(item.id);
+    if (previous && ['publisher','logicalId','kind','capability','apiVersion'].some(key => item[key] !== previous[key]))
+      throw Error('宿主不支持此插件接口或身份变更：' + item.id);
+    for (const group of ['tools','workspaces']) for (const slot of item.contributes?.[group] ?? []) {
+      if (desktopOwner(group,slot)) throw Error('入口已由 core 提供：' + group + '/' + slot);
     }
-    const before = official.get(item.id);
-    const worker = item.kind === 'tool' && item.apiVersion === 3 && item.capability === adapterTypes.worker;
-    const panel = item.kind === 'workspace' && item.apiVersion === 4 && item.capability === adapterTypes.panel;
-    const mutable = worker ? 'tools' : panel ? 'workspaces' : undefined;
-    const target = before?.platforms[0] ?? 'all';
-    if (!mutable) {
-      if (!before || !supportedPluginFor(item, target)) throw new Error('宿主不支持此插件接口：' + item.id);
-      continue;
-    }
-    if ((before && ['kind', 'capability', 'apiVersion'].some(key => before[key] !== item[key])) ||
-        !isDeepStrictEqual(item.platforms, ['all']) || !item.contributes ||
-        !isDeepStrictEqual(item.tools, worker ? item.contributes.tools : undefined))
-      throw new Error('开发插件接口或工具声明不匹配：' + item.id);
-    const fixed = slots => Object.fromEntries(Object.entries(slots).filter(([key]) => key !== mutable));
-    if (!isDeepStrictEqual(fixed(before?.contributes ?? {}), fixed(item.contributes)))
-      throw new Error('不能更改其他类型的扩展点：' + item.id);
-    const names = item.contributes[mutable];
-    if (!Array.isArray(names) || new Set(names).size !== names.length ||
-        (!names.length && before?.contributes[mutable]?.length !== 0) || !names.every(validName))
-      throw new Error('开发插件入口缺失、无效或重复：' + item.id);
-    for (const name of names) {
-      const key = mutable + '.' + name;
-      const reserved = desktopOwner(mutable, name);
-      if (reserved) owners.set(key, reserved);
-      if (owners.has(key) && owners.get(key) !== item.id)
-        throw new Error('入口 ' + key + ' 已由 ' + owners.get(key) + ' 提供，不能分配给 ' + item.id);
-      owners.set(key, item.id);
-    }
+    if (!supportedPluginFor(item,item.platforms?.[0])) throw Error('宿主不支持此插件接口或扩展点无效、重复：' + item.id);
   }
 }
 
@@ -102,8 +75,8 @@ export async function prepareDevPlugins({ buildDir, sessionDir, ids, loadHost, r
   const catalogFile = path.join(packagesDir, 'official-plugins.json');
   const data = await readRegular(path.join(buildDir, 'dev-plugins.json'), catalogLimit);
   const allPackages = selectPackages(ids, JSON.parse(data.toString('utf8')),official);
-  await checkOwnership(allPackages,official);
-  const merged = new Map(allPackages.some(p=>p.format === 2) ? [] : official);
+  checkOwnership(allPackages,official);
+  const merged = new Map(official);
   for (const item of allPackages) merged.set(item.id, item);
   // Each invocation gets a fresh key pair. Never persist the private key.
   const { signedCatalog, publicKey } = await import('./sign-fixture.mjs?' + randomUUID());
@@ -145,10 +118,11 @@ export async function prepareDevPlugins({ buildDir, sessionDir, ids, loadHost, r
     throw new Error('开发宿主实际启用的插件与本次构建不一致。');
   for (const item of plugins) for (const [group, names] of Object.entries(item.contributes)) {
     for (const name of names) {
-      const owner = registry[group][name.id ?? name];
+      const key = entryKey(item,group,name.id ?? name);
+      const owner = registry.entries?.[key]?.provider;
       // Remote Node.js packages share one capability and are picked by target.
-      if (item.kind === 'runtime' && plugins.some(p => p.id === owner && p.capability === item.capability)) continue;
-      if (owner !== item.id) throw new Error('开发宿主未注册入口：' + group + '.' + name);
+      if (item.kind === 'runtime' && plugins.some(p => p.id === owner && p.logicalId === item.logicalId && p.publisher === item.publisher && p.capability === item.capability)) continue;
+      if (owner !== item.id) throw new Error('开发宿主未注册入口：' + key);
     }
   }
   return { sessionDir: session, packagesDir, catalogFile, publicKey, userData, directory,

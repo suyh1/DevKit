@@ -1,4 +1,3 @@
-import integrationCatalog from '../scripts/integration-catalog.cjs';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
@@ -505,7 +504,7 @@ test('SSH verifies host identity, runs a PTY, and deploys portable Node through 
   assert.ok(authentication > 0);
   const external=process.env.DEVKIT_TEST_PLUGINS==='1';
   const sample=external ? undefined : await (await import('../scripts/plugin-fixture.mjs')).localRuntime(folder);
-  const plugins = configureOfficialPlugins(path.join(folder, 'optional-plugins'),sample?.options ?? {catalogFile:integrationCatalog});
+  const plugins = configureOfficialPlugins(path.join(folder, 'optional-plugins'),sample?.options ?? await (await import('../scripts/test-plugins.mjs')).fixtureOptions(folder));
   const missing = await lan.hostRequest('diagnose', { id });
   assert.match(missing.checks.find(check => check.name === '远程运行时').detail, /同一 SSH 账号.*node --version.*官方插件/);
   const plugin = plugins.list().find(item=>item.kind==='runtime' && item.platforms.includes(process.platform+'-'+process.arch));

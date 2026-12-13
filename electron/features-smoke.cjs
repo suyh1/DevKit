@@ -91,10 +91,7 @@ module.exports = async function featuresSmoke(window, output) {
     }
   }
   await js('[...document.querySelectorAll(".tab-close")].forEach(button=>button.click())');
-  await openTool('批量 Mock 数据'); await click('示例', `${pane} .input-card`); await fill(`${pane} .field-rules input`, '{"id":"sequence","name":"name"}');
-  await click('生成 Mock 数据', pane); await wait(`!!document.querySelector('${pane} .status-success')`);
-  const mock = await js(`document.querySelector('${pane} .output-card .cm-content').textContent`); assert.match(mock, /1/); assert.match(mock, /[\u4e00-\u9fff]/);
-  await snap('features-mock-light');
+  await require('./plugin-test-suite.cjs').desktop('catalog-samples').features({ openTool, click, pane, fill, wait, js, snap });
   await js('[...document.querySelectorAll(".tab-close")].forEach(button=>button.click())');
 
   const server = http.createServer(async (req, res) => {
@@ -234,5 +231,5 @@ module.exports = async function featuresSmoke(window, output) {
   await click('刷新', '.ng-heading');
   await wait('!document.querySelector(".ng-busy")');
   await js('document.documentElement.dataset.theme="light"'); window.setSize(...size); window.setMinimumSize(...minimum);
-  console.log('Six approved features passed: JSON structure diff, seeded Mock, HTTP real send/cancel/collections, environment comparison, Nginx filtered/rotated logs and shared config/backup review.');
+  console.log('Feature checks passed for JSON structure diff, plugin samples, HTTP real send/cancel/collections, environment comparison, Nginx filtered/rotated logs and shared config/backup review.');
 };

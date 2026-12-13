@@ -4,7 +4,7 @@ import {createPluginRegistry} from '../shared/workspace-plugins.mjs';
 import {sharedPluginSnapshot} from './workspace-plugins.mjs';
 
 test('a revoked grant removes its protocol and profile together',()=>{
-  const provider={id:'sample-view',format:2,contributes:{protocols:['view']},
+  const provider={id:'sample-view',publisher:'fixture',logicalId:'sample-view',format:2,contributes:{protocols:['view']},
     sessionProfiles:[{slot:'view',kind:'display',name:'Screen'}],
     portalAccess:[{group:'protocols',slot:'view',section:'lan-hosts',grants:['see-screen'],routes:[]}]};
   const registry=createPluginRegistry([provider]);

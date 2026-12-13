@@ -282,7 +282,7 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
             <SmartOpen onOpen={onDetect} />
             {widgets.map(widget=>{
               const ids=(widget.read==='history'?recent:favorites).filter(hasTool).slice(0,widget.layout.limit);
-              return <section className="recent-extension" key={extensionKey(widget)} aria-label={widget.name}>
+              return <section className="recent-extension" key={extensionKey(widget)} data-layout-widget={widget.key} aria-label={widget.name}>
                 <strong>{widget.name}</strong>
                 {ids.map(id=><button key={id} type="button" className="secondary-button" onClick={()=>onChoose(id)}>{tools.find(t=>t.id===id)?.name}</button>)}
                 {!ids.length && <small>{widget.read==='history'?'使用工具后会显示在这里':'收藏工具后会显示在这里'}</small>}

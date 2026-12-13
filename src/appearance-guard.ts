@@ -42,7 +42,9 @@ export function resumeAppearance(){
 export function markAppearanceStartup(){
   if(stopped)return;
   try {
-    const style=JSON.parse(localStorage.getItem('devkit:preferences')||'{}')?.themeStyle;
+    const prefs=JSON.parse(localStorage.getItem('devkit:preferences')||'{}');
+    const dark=prefs?.theme==='dark' || (prefs?.theme==='system' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+    const style=prefs?.themePair?.[dark?'dark':'light'] ?? prefs?.themeStyle;
     const layout=JSON.parse(localStorage.getItem('devkit:layout:1')||'{}');
     const ids=Object.values(layout).flat().filter((x):x is string=>typeof x==='string')
       .map(key=>key.split('|')[1]).filter(Boolean);

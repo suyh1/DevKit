@@ -4,7 +4,7 @@ import { lstat, mkdir, open, opendir, readFile, realpath, unlink } from 'node:fs
 import path from 'node:path';
 import { createPluginLibraryServer, fetchLibraryIndex, fetchLibraryPackage } from './plugin-library-http.mjs';
 import { atomicFile } from './atomic-file.mjs';
-import { archiveLimit, catalogLimit, compareVersion, supportedPlugin, supportedPluginFor, validateCatalog } from './plugin-catalog.mjs';
+import { archiveLimit, catalogLimit, catalogInventory, legacyNotice, compareVersion, supportedPlugin, supportedPluginFor, validateCatalog } from './plugin-catalog.mjs';
 
 const folderError = '无法读取离线插件文件夹。请检查目录、连接和读取权限，或重新选择文件夹。';
 const unknown = '插件校验失败。请检查下载是否完整，并将匹配的 official-plugins.json 放在所选文件夹或其子文件夹内。';
@@ -131,9 +131,9 @@ export function createOfflineSource({ directory, readBaseline, readCache, public
     const index = (items, proof) => {
       for (const plugin of items) {
         if (byHash.has(plugin.sha256)) continue;
-        const conflict = byName.has(plugin.filename);
+        const conflict = !plugin.legacy && byName.has(plugin.filename);
         byHash.set(plugin.sha256, { plugin, proof, conflict });
-        if (!conflict) byName.set(plugin.filename, plugin);
+        if (!conflict && !plugin.legacy) byName.set(plugin.filename, plugin);
         sizes.add(plugin.size);
       }
     };
@@ -149,8 +149,8 @@ export function createOfflineSource({ directory, readBaseline, readCache, public
     async function loadCatalog(filename) {
       try {
         const bytes = await readSourceFile(path.join(folder, filename), catalogLimit);
-        const proof = JSON.parse(bytes.toString('utf8'));
-        index(validateCatalog(proof, publicKey), proof);
+        const proof = catalogInventory(JSON.parse(bytes.toString('utf8')), publicKey);
+        index(proof.plugins, proof);
         return true;
       } catch { return false; }
     }
@@ -177,6 +177,7 @@ export function createOfflineSource({ directory, readBaseline, readCache, public
     }
     const match = catalog.byHash.get(createHash('sha256').update(bytes).digest('hex'));
     if (!match || match.plugin.size !== bytes.length) throw new Error(unknown);
+    if (match.plugin.legacy) throw new Error(legacyNotice);
     if (match.conflict) throw new Error('插件包与已有的同版本官方清单冲突。');
     if (!supportedPlugin(match.plugin)) {
       if (!match.plugin.platforms?.some(platform => platform !== 'all' && supportedPluginFor(match.plugin, platform)))

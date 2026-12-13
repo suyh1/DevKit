@@ -1,5 +1,7 @@
+import { isEntryKey } from '../shared/workspace-plugins.mjs';
+import { useSyncExternalStore } from 'react';
 import type { Extension,Palette } from './AppearanceExtensions';
-type Style = { id:string; name:string; description:string; tag:string; colors:string[]; preview:{light:Palette;dark:Palette} };
+type Style = { id:string; key?:string; name:string; description:string; tag:string; colors:string[]; preview:{light:Palette;dark:Palette} };
 const base:Style[] = [
   {
     id: 'default',
@@ -36,13 +38,18 @@ function materialVariables(t: Palette) {
   if(t.heading==='compact') rules.push('--heading-spacing:-.02em');
   return rules;
 }
+export function themeLabel(entry:Extension,all:Extension[]) {
+  const repeated=all.some(e=>e!==entry && 'tokensVersion' in e && e.name===entry.name);
+  return repeated ? entry.name+' · '+(entry.provider || entry.key?.split('/')[1] || entry.id) : entry.name;
+}
 export function syncThemes(extensions: Extension[]) {
   const items:Style[]=[];
   const rules:string[]=[];
   for(const entry of extensions) {
-    if(!('tokensVersion' in entry) || entry.id==='default' || !/^[a-z][a-z0-9-]*$/.test(entry.id)) continue;
-    const {id,name,description,light,dark}=entry;
-    items.push({id,name,description,tag:'插件',colors:[light.bg,light.accent,dark.bg],preview:{light,dark}});
+    if(!('tokensVersion' in entry) || entry.id==='default' || !validStyle(entry.id) || (entry.key && !isEntryKey(entry.key,'themes'))) continue;
+    const {id,description,light,dark}=entry;
+    const name=themeLabel(entry,extensions);
+    items.push({id,key:entry.key,name,description,tag:'插件',colors:[light.bg,light.accent,dark.bg],preview:{light,dark}});
     for(const [mode,tokens] of Object.entries({light,dark})) {
       const pairs=Object.entries(tokens).filter(([k,v])=>/^[a-z-]+$/.test(k)&&/^#[a-f0-9]{6}$/i.test(v));
       rules.push(':root[data-theme-style="'+id+'"][data-theme="'+mode+'"]{'+pairs.map(([k,v])=>'--'+k+':'+v).concat(materialVariables(tokens)).join(';')+'}');
@@ -58,5 +65,47 @@ export function syncThemes(extensions: Extension[]) {
   document.head.append(style);
 }
 export function normalizeThemeStyle(value: unknown): ThemeStyle {
-  return themeStyles.find(style => style.id === value)?.id ?? 'default';
+  return themeStyle(value)?.id ?? 'default';
+}
+
+export type ThemeMode='light'|'dark';
+export type ThemeTarget='both'|ThemeMode;
+export type ThemePair=Record<ThemeMode,string>;
+export type ThemeTrial=''|{target:ThemeTarget;key:string;fromStore?:boolean};
+type Choice={themeStyle?:unknown;themePair?:unknown};
+function validStyle(value:unknown):value is string {
+  return typeof value==='string' && (isEntryKey(value,'themes') || /^[a-z][a-z0-9-]{0,63}$/.test(value));
+}
+export function themeStyle(id:unknown) {
+  return validStyle(id) ? themeStyles.find(style=>style.id===id || style.key===id) : undefined;
+}
+// Keep an unavailable choice as data. Only authorized, currently loaded tokens
+// can be applied. Local names from earlier settings resolve when unambiguous.
+export function themePair({themeStyle:legacy,themePair:pair}:Choice):ThemePair {
+  const choose=(mode:ThemeMode)=>{
+    const id=pair && typeof pair==='object' ? (pair as Record<string,unknown>)[mode] : legacy;
+    return validStyle(id) ? themeStyle(id)?.key ?? id : 'default';
+  };
+  return {light:choose('light'),dark:choose('dark')};
+}
+export function selectTheme(pair:ThemePair,trial:ThemeTrial) {
+  if(!trial || !themeStyle(trial.key))return pair;
+  const key=themeStyle(trial.key)?.key ?? trial.key;
+  return trial.target==='both' ? {light:key,dark:key} : {...pair,[trial.target]:key};
+}
+export function themePreferences(value:Choice) {
+  const pair=themePair(value);
+  return {themeStyle:normalizeThemeStyle(pair.light),themePair:
+    pair.light==='default' && pair.dark==='default' ? undefined : pair};
+}
+const systemDark=()=>typeof matchMedia!=='undefined' && matchMedia('(prefers-color-scheme: dark)').matches;
+function followSystem(notify:()=>void) {
+  const media=typeof matchMedia==='undefined' ? undefined : matchMedia('(prefers-color-scheme: dark)');
+  media?.addEventListener('change',notify);
+  return ()=>media?.removeEventListener('change',notify);
+}
+export function useThemeMode(mode:ThemeMode|'system',trial?:ThemeTrial):ThemeMode {
+  const dark=useSyncExternalStore(followSystem,systemDark,()=>false);
+  if(trial && trial.target!=='both' && themeStyle(trial.key)) return trial.target;
+  return mode==='system' ? dark?'dark':'light' : mode;
 }

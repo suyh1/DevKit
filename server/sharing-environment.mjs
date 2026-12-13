@@ -38,7 +38,7 @@ export function sharingFromEnvironment(env, saved = {}, declarations) {
     'net-diag': { enabled: 'DEVKIT_SHARE_NET_DIAG', edit: 'DEVKIT_NET_DIAG_EDIT', control: 'DEVKIT_NET_DIAG_CONTROL' },
   };
   // Generate names only for declared grants. Ambiguous variables may not grant either capability.
-  const segment = key => key.replaceAll('-', '_').toUpperCase();
+  const segment = key => key.replaceAll('-', '_').replaceAll('/','__').toUpperCase();
   for (const {id, permissions} of Object.values(declarations ?? {})) {
     const prefix = segment(id);
     bindings[id] = { ...bindings[id], enabled: 'DEVKIT_SHARE_' + prefix,

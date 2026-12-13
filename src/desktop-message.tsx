@@ -1,7 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { ConfirmationDialog } from './Confirmation';
 import type { Extension } from './AppearanceExtensions';
-import { normalizeThemeStyle, syncThemes } from './themes';
+import { normalizeThemeStyle, syncThemes, themePair } from './themes';
 import './theme.css';
 
 type Message = { themes?:Extension[]; title: string; detail: string; confirm: string; cancel?: string; context?: string; dismissOnly?: boolean };
@@ -9,18 +9,23 @@ const desktop = (window as Window & {
   devkitMessage?: { get: () => Promise<Message>; answer: (allow: boolean) => void };
 }).devkitMessage;
 
-let preferences: { theme?: string; themeStyle?: string; displayMode?: string } = {};
+let preferences: { theme?: string; themeStyle?: string; themePair?: unknown; displayMode?: string } = {};
 try { preferences = JSON.parse(localStorage.getItem('devkit:preferences') || 'null') ?? {}; } catch { /* Use system appearance. */ }
 const root = document.documentElement;
-root.dataset.themeStyle = normalizeThemeStyle(preferences.themeStyle);
-root.dataset.theme = preferences.theme === 'dark' || preferences.theme === 'light' ? preferences.theme
-  : window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+const media=window.matchMedia('(prefers-color-scheme: dark)');
+function apply(){
+  const mode=preferences.theme==='dark'||preferences.theme==='light'?preferences.theme:media.matches?'dark':'light';
+  root.dataset.theme=mode;
+  root.dataset.themeStyle=normalizeThemeStyle(themePair(preferences)[mode]);
+}
+apply();
+media.addEventListener('change',apply);
 root.dataset.displayMode = preferences.displayMode === 'performance' ? 'performance' : 'normal';
 
 if (desktop) {
   void desktop.get().then(message => {
-    syncThemes(message.themes ?? []);
-    root.dataset.themeStyle = normalizeThemeStyle(preferences.themeStyle);
+    syncThemes((message.themes ?? []).filter(e=>e.surfaces.includes('desktop')));
+    apply();
     const detail = <span className="desktop-message">{message.detail}</span>;
     createRoot(document.getElementById('root')!).render(<ConfirmationDialog options={{ ...message, detail }} settle={desktop.answer} />);
   }).catch(error => {

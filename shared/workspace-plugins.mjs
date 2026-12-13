@@ -16,30 +16,87 @@ export function desktopOwner(group, slot) {
   if (group === 'tools') return (builtInToolIds.has(slot) || ['json-java','json-ts'].includes(slot) ? 'core' : undefined);
   return pages.has(slot) ? 'core' : undefined;
 }
-export function createPluginRegistry(active) {
+// One route per visible entry. The full key never changes, even when a short
+// spelling stops being unique. Only the verified registry may translate it.
+export function resolveEntry(registry, group, input) {
+  if (typeof input !== 'string') return;
+  if (input.includes('/')) {
+    if (input.split('/')[2] !== group) return;
+    return registry.entries?.[input];
+  }
+  if (registry.ambiguous?.includes(group + '/' + input))
+    throw Error('存在同名插件入口，请使用完整入口键：' + group + '/' + input);
+  const index = registry[group];
+  if (index && Object.hasOwn(index, input)) return {provider:index[input],route:input};
+}
+
+export function localEntry(route) {
+  return route.split('/').at(-1);
+}
+
+export function isEntryKey(key,group) {
+  if (typeof key !== 'string') return false;
+  const parts=key.split('/');
+  return parts.length===4 && parts[2]===group && parts.every(id=>
+    id.length<=64 && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(id) &&
+    id!=='core' && !Object.hasOwn(Object.prototype,id));
+}
+
+export function createPluginRegistry(active, owners = {}) {
   const registry = {
     workspaces: Object.fromEntries([...builtInWorkspaces].map(id => [id, 'core'])),
     tools: {}, protocols: { ssh: 'core', sftp: 'core', share: 'core' }, features: {},
   };
+  const names = new Map(), claims = new Map();
+  const fullKey = (p,group,local) => [p.publisher,p.logicalId,group,local].join('/');
+  for (const p of active) {
+    if (p.format!==2 || !p.publisher || !p.logicalId) throw Error('请更新插件，旧版入口不能注册。');
+    for (const [group, values] of Object.entries(p.contributes ?? {})) for (const value of values) {
+      const local = value.id ?? value;
+      const key = fullKey(p,group,local);
+      const path = group + '/' + local;
+      const targets = claims.get(key) ?? new Set();
+      for (const target of p.platforms ?? ['all']) {
+        if (targets.has(target) || targets.has('all') || (target === 'all' && targets.size))
+          throw Error('其他插件重复声明入口：' + key);
+        targets.add(target);
+      }
+      claims.set(key,targets);
+      const previous=names.get(path) ?? owners[path];
+      names.set(path,previous === undefined || previous === key ? key : false);
+    }
+  }
+  const ambiguous = [...names].filter(([,key])=>!key).map(([path])=>path).sort();
+  if (ambiguous.length) registry.ambiguous=ambiguous;
+  function bind(p,group,local) {
+    const index=registry[group] ??= {};
+    const key=fullKey(p,group,local);
+    const route=names.get(group+'/'+local) ? local : key;
+    if ((['workspaces','tools'].includes(group) && desktopOwner(group,local)) ||
+        Object.hasOwn(index,route)) return;
+    index[route]=p.id;
+    (registry.entries ??= {})[key]={provider:p.id,route};
+    return route;
+  }
+  function routeFor(p,group,local) {
+    return registry.entries?.[fullKey(p,group,local)]?.route ?? local;
+  }
   for (const plugin of active) {
     const slots = plugin.contributes;
     if (!slots || plugin.id === 'core' || Object.hasOwn(Object.prototype, plugin.id)) continue;
     for (const group of ['ui','themes','providers','resources']) for (const v of slots[group] ?? []) {
-      const local = v.id ?? v;
-      const index = registry[group] ??= {};
-      if (Object.hasOwn(index, local)) throw Error('重复插件入口：' + group + '/' + local);
-      index[local] = plugin.id;
+      bind(plugin,group,v.id ?? v);
     }
-    for (const id of slots.workspaces ?? []) {
-      const owner = desktopOwner('workspaces', id);
-      if (!owner && !Object.hasOwn(registry.workspaces, id)) {
-        registry.workspaces[id] = plugin.id;
+    for (const local of slots.workspaces ?? []) {
+      const id = bind(plugin,'workspaces',local);
+      if (id) {
         if (plugin.format === 2 && plugin.service && plugin.permissions) {
-          const entry = plugin.desktop?.find(e=>e.group === 'workspaces' && e.id === id);
+          const entry = plugin.desktop?.find(e=>e.group === 'workspaces' && e.id === local);
           const sharing = registry.sharing ??= {};
           const grants=entry?.grants;
           sharing[id] = {
             owner: plugin.publisher + '/' + plugin.logicalId,
+            ...(entry?.auditLabels && {auditLabels:entry.auditLabels}),
             ...(entry?.component && { component:entry.component }),
             ...(entry?.shortcuts && {shortcuts:entry.shortcuts}),
             ...(entry?.invitePaths && {invitePaths:entry.invitePaths}),
@@ -56,33 +113,32 @@ export function createPluginRegistry(active) {
         }
       }
     }
-    for (const id of slots.tools ?? []) {
-      const owner = desktopOwner('tools', id);
-      if (!owner && !Object.hasOwn(registry.tools, id))
-        registry.tools[id] = plugin.id;
-    }
-    for (const id of slots.protocols ?? []) if (!Object.hasOwn(registry.protocols, id)) registry.protocols[id] = plugin.id;
+    for (const id of slots.tools ?? []) bind(plugin,'tools',id);
+    for (const id of slots.protocols ?? []) bind(plugin,'protocols',id);
     if (plugin.format===2) for(const session of plugin.sessionProfiles ?? []) {
-      if (registry.protocols[session.slot]!==plugin.id) continue;
-      (registry.sessions ??= {})[session.slot] = session;
+      const slot=routeFor(plugin,'protocols',session.slot);
+      if (registry.protocols[slot]!==plugin.id) continue;
+      (registry.sessions ??= {})[slot] = {...session,slot};
     }
-    for (const id of slots.features ?? []) if (!Object.hasOwn(registry.features, id)) registry.features[id] = plugin.id;
+    for (const id of slots.features ?? []) bind(plugin,'features',id);
     if(plugin.format===2) for(const view of plugin.featureViews ?? []) {
-      if(registry.features[view.slot]!==plugin.id)continue;
-      (registry.featureViews??=[]).push({...view,provider:plugin.id});
+      const slot=routeFor(plugin,'features',view.slot);
+      if(registry.features[slot]!==plugin.id)continue;
+      (registry.featureViews??=[]).push({...view,slot,provider:plugin.id});
     }
   }
   const routed = new Set();
   for (const plugin of active) for (const rule of plugin.portalAccess ?? []) {
-    if (plugin.format!==2 || registry[rule.group]?.[rule.slot]!==plugin.id) continue;
+    const slot=routeFor(plugin,rule.group,rule.slot);
+    if (plugin.format!==2 || registry[rule.group]?.[slot]!==plugin.id) continue;
     for (const route of rule.routes) {
       const key=rule.section+'/'+route;
       if (routed.has(key)) throw Error('重复的服务操作入口。');
       routed.add(key);
     }
     if(rule.group==='protocols' && rule.section==='lan-hosts') {
-      const session=registry.sessions?.[rule.slot];
-      if(session) registry.sessions[rule.slot]={...session,grants:rule.grants};
+      const session=registry.sessions?.[slot];
+      if(session) registry.sessions[slot]={...session,grants:rule.grants};
       for(const key of new Set([...rule.grants,...Object.values(rule.operations ?? {}).flatMap(op=>op.grants ?? [])])) {
         const permission=plugin.permissions?.find(p=>p.id===key);
         if(!permission) continue;
@@ -93,12 +149,13 @@ export function createPluginRegistry(active) {
         grants[key]={key,owner,label:permission.label,detail:permission.detail ?? permission.label,risk:permission.risk};
       }
     }
-    (registry.portalAccess ??= []).push({...rule,provider:plugin.id});
+    (registry.portalAccess ??= []).push({...rule,slot,provider:plugin.id});
   }
   for (const plugin of active) for (const entry of plugin.desktop ?? []) {
     const variant = entry.whenFeature;
-    if (!variant || !Object.hasOwn(registry.features,variant.id) || registry.workspaces[entry.id]!==plugin.id) continue;
-    const row = registry.sharing?.[entry.id];
+    const route=routeFor(plugin,'workspaces',entry.id);
+    if (!variant || !Object.hasOwn(registry.features,variant.id) || registry.workspaces[route]!==plugin.id) continue;
+    const row = registry.sharing?.[route];
     if (!row) continue;
     row.description = variant.sharingDescription ?? row.description;
     row.portalDescription = variant.portalDescription ?? row.portalDescription;

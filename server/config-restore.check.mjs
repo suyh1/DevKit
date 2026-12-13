@@ -10,7 +10,7 @@ import JSZip from 'jszip';
 import { saveConfigArchive, configRestoreDirectory, inventoryName, inventoryLimit } from './config-archive.mjs';
 import { applyConfigRestore, cancelConfigRestore, pendingConfigRestore, prepareConfigRestore, readRestoredPlugins } from './config-restore.mjs';
 import { compareRestoredPlugins } from '../shared/plugin-recovery.mjs';
-import { publicKey, signedCatalog, pluginManifest } from '../scripts/plugin-fixture.mjs';
+import { publicKey, signedCatalog, historicalCatalog, pluginManifest } from '../scripts/plugin-fixture.mjs';
 import { createOfficialPluginStore } from './official-plugins.mjs';
 import { acquireProjectLock } from './project-lock.mjs';
 
@@ -206,7 +206,7 @@ test('backup distinguishes absent, incompatible, missing files and unreadable pl
   await empty.discard();
   await mkdir(directory);
   await writeFile(path.join(directory, 'clockwork.json'), JSON.stringify({
-    status: 'disabled', sha256: old.sha256, proof: JSON.parse(signedCatalog(old)),
+    status: 'disabled', sha256: old.sha256, proof: JSON.parse(historicalCatalog(old)),
   }));
   await writeFile(path.join(directory, 'duo.json'), JSON.stringify({ status: 'enabled', sha256: missing.sha256 }));
   await writeFile(path.join(directory, 'panel.json'), '{');
@@ -237,7 +237,7 @@ test('delisted and unreadable markers survive backup without a cached catalog or
     filename: 'sketch-1.1.0.devkit-plugin', sha256: '2'.repeat(64), size: 100 }));
   await mkdir(directory);
   await writeFile(path.join(directory, 'clockwork.json'), JSON.stringify({
-    status: 'disabled', sha256: old.sha256, proof: JSON.parse(signedCatalog(old)),
+    status: 'disabled', sha256: old.sha256, proof: JSON.parse(historicalCatalog(old)),
   }));
   await writeFile(path.join(directory, 'duo.json'), '{');
   const plugins = createOfficialPluginStore({ directory, publicKey, catalogFile });

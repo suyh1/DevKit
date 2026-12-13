@@ -1,4 +1,6 @@
 import { workspaceModules } from './catalog';
+import { entryRoute } from './entry-routes';
+import { officialPluginStore } from './official-plugins';
 
 const actions: Record<string, string> = {
   'session.login': '登录共享工作台',
@@ -9,18 +11,20 @@ const actions: Record<string, string> = {
 const operations: Record<string, string> = {
   save: '保存', create: '新建', upsert: '保存', remove: '删除', backup: '备份', restore: '恢复',
   start: '启动', stop: '停止', export: '导出', download: '下载', toggle: '切换启用状态',
-  send: '发送请求', command: '运行命令', run: '执行脚本', 'run-now': '立即执行任务',
-  reveal: '查看敏感值', 'export-secrets': '导出敏感值', 'restore-revision': '恢复历史版本',
-  'save-to-knowledge': '写入团队知识库', 'save-to-mock': '转存为模拟接口',
-  capture: '采集故障快照', scan: '采集环境基线', 'apply-hosts': '写入系统 Hosts',
+  send: '发送请求', command: '运行命令', 'apply-hosts': '写入系统 Hosts',
   'kill-port': '终止端口进程', 'replace-finish': '替换服务文件', 'apply-draft': '应用配置草稿',
 };
 
-export function auditAction(code: string) {
-  if (actions[code]) return actions[code];
+export function auditAction(code: string, registry = officialPluginStore.getSnapshot().registry) {
+  if (Object.hasOwn(actions, code)) return actions[code];
   const [module, operation] = code.split('.');
-  const section = workspaceModules.find(item => item.id === module)?.name;
-  return [section, operations[operation] || '工作台操作'].filter(Boolean).join(' · ');
+  const id = entryRoute(module);
+  const shared = registry.sharing?.[id];
+  const section = shared?.name ?? workspaceModules.find(item => item.id === id)?.name;
+  const labels = shared?.auditLabels;
+  const text = labels && Object.hasOwn(labels, operation) ? labels[operation]
+    : Object.hasOwn(operations, operation) ? operations[operation] : '工作台操作';
+  return [section, text].filter(Boolean).join(' · ');
 }
 
 export const auditOutcome = (value: string) =>

@@ -1,28 +1,31 @@
-name: Project archives and official plugins on four platforms
+name: Plugin platform and configuration recovery on four platforms
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths:
-      - 'server/archive-*.mjs'
-      - 'server/project-archive*.mjs'
+      - 'server/lan-workspaces*.mjs'
+      - 'server/protocol-driver-*.mjs'
       - 'server/config-archive.mjs'
       - 'server/config-restore*.mjs'
       - 'shared/plugin-recovery.mjs'
       - 'shared/plugin-library-address.mjs'
-      - 'src/ProjectArchive.tsx'
-      - 'src/archive-path.ts'
+      - 'src/WorkspacePlugin.tsx'
+      - 'src/PluginWorkspaces.tsx'
+      - 'src/workspace-bindings.ts'
       - 'shared/plugin-contract-v2.mjs'
       - 'shared/workspace-plugins.mjs'
-      - 'test/fixtures/v1-signed.json'
+      - 'scripts/plugin-fixture.mjs'
+      - 'scripts/sign-fixture.mjs'
+      - '.github/actions/integration-plugins/action.yml'
       - 'scripts/test-plugins.mjs'
       - 'server/*plugin*.mjs'
       - 'server/lan-protocols*.mjs'
-      - '.github/workflows/project-archive.yml'
+      - '.github/workflows/platform-integration.yml'
 permissions:
   contents: read
 jobs:
-  archive:
+  platform:
     env:
       DEVKIT_TEST_PLUGINS: '1'
     strategy:
@@ -30,9 +33,11 @@ jobs:
       matrix:
         os: [windows-2025, ubuntu-22.04, ubuntu-22.04-arm, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24

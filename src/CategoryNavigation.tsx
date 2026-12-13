@@ -104,9 +104,12 @@ export default function CategoryNavigation({
       const sidebar = root.current?.closest('aside')?.getBoundingClientRect();
       const rect = anchor.getBoundingClientRect();
       const width = Math.min(shared ? 428 : 332, window.innerWidth - 24);
-      const left = Math.max(12, Math.min((sidebar?.right ?? rect.right) + 10, window.innerWidth - width - 12));
+      const horizontal = sidebar && sidebar.width > sidebar.height;
+      const anchorX = horizontal ? rect.left : sidebar && sidebar.left > window.innerWidth / 2
+        ? sidebar.left - width - 10 : (sidebar?.right ?? rect.right) + 10;
+      const left = Math.max(12, Math.min(anchorX, window.innerWidth - width - 12));
       const height = surface.offsetHeight;
-      const top = Math.max(12, Math.min(rect.top, window.innerHeight - height - 12));
+      const top = Math.max(12, Math.min(horizontal ? rect.bottom + 8 : rect.top, window.innerHeight - height - 12));
       Object.assign(surface.style, { left: `${left}px`, top: `${top}px`, width: `${width}px` });
     }
     place();
@@ -160,8 +163,9 @@ export default function CategoryNavigation({
     const buttons = [...container.querySelectorAll<HTMLButtonElement>(selector)];
     const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
     let next = index;
-    if (event.key === 'ArrowDown') next = (index + 1) % buttons.length;
-    else if (event.key === 'ArrowUp') next = (index - 1 + buttons.length) % buttons.length;
+    const horizontal = container.classList.contains('category-list') && getComputedStyle(container).flexDirection === 'row';
+    if (event.key === 'ArrowDown' || horizontal && event.key === 'ArrowRight') next = (index + 1) % buttons.length;
+    else if (event.key === 'ArrowUp' || horizontal && event.key === 'ArrowLeft') next = (index - 1 + buttons.length) % buttons.length;
     else if (event.key === 'Home') next = 0;
     else if (event.key === 'End') next = buttons.length - 1;
     else return;
