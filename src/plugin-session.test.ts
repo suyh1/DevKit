@@ -10,8 +10,8 @@ const fetchMock = vi.fn<typeof fetch>();
 const current = officialPluginStore.getSnapshot;
 const visitor = (name: string) => ({ visitor: name, role: 'editor' as const, services: emptySharingServices() });
 function response(revision = 'v1') {
-  const registry = createPluginRegistry(revision ? [{ id: 'cron-jobs', contributes: { workspaces: ['cron-jobs'] } }] : []);
-  return Response.json({ registry, revisions: revision ? { 'cron-jobs': revision } : {}, styles: [] });
+  const registry = createPluginRegistry(revision ? [{ id: 'sample-panel', contributes: { workspaces: ['sample-panel'] } }] : []);
+  return Response.json({ registry, revisions: revision ? { 'sample-panel': revision } : {}, styles: [] });
 }
 let unsubscribe: () => void;
 beforeEach(() => {
@@ -40,19 +40,19 @@ it('keeps a mounted route after offline and 503 responses, blocks writes and onl
     .mockResolvedValueOnce(Response.json({ ok: true })).mockResolvedValueOnce(response(''));
   await connect();
   const registry = current().registry;
-  expect(registry.workspaces['cron-jobs']).toBe('cron-jobs');
+  expect(registry.workspaces['sample-panel']).toBe('sample-panel');
   for (let attempt = 0; attempt < 2; attempt++) {
     await refreshOfficialPlugins();
     expect(current().registry).toBe(registry);
     expect(current().error).toMatch(/自动重试/);
-    await expect(remoteRequest('cron-jobs', 'upsert')).rejects.toThrow(/连接恢复/);
+    await expect(remoteRequest('sample-panel', 'upsert')).rejects.toThrow(/连接恢复/);
   }
   await refreshOfficialPlugins();
   expect(current().error).toBe('');
-  expect(current().revisions['cron-jobs']).toBe('v1');
-  expect(await remoteRequest('cron-jobs', 'upsert')).toEqual({ ok: true });
+  expect(current().revisions['sample-panel']).toBe('v1');
+  expect(await remoteRequest('sample-panel', 'upsert')).toEqual({ ok: true });
   await refreshOfficialPlugins();
-  expect(current().registry.workspaces['cron-jobs']).toBeUndefined();
+  expect(current().registry.workspaces['sample-panel']).toBeUndefined();
 });
 
 it('locks on 401 or a cookie scope mismatch, retaining only the same visitor’s drafts', async () => {
@@ -66,12 +66,12 @@ it('locks on 401 or a cookie scope mismatch, retaining only the same visitor’s
   await expect(remoteRequest('jar', 'get')).rejects.toThrow(/重新登录/);
   await vi.advanceTimersByTimeAsync(12000);
   expect(fetchMock).toHaveBeenCalledTimes(2);
-  expect(current().revisions['cron-jobs']).toBe('v1');
+  expect(current().revisions['sample-panel']).toBe('v1');
   setRemoteAccess(visitor('甲'));
   changePluginSession(true);
-  expect(current().revisions['cron-jobs']).toBe('v1');
+  expect(current().revisions['sample-panel']).toBe('v1');
   await refreshOfficialPlugins();
-  expect(current().revisions['cron-jobs']).toBe('v2');
+  expect(current().revisions['sample-panel']).toBe('v2');
   await refreshOfficialPlugins();
   expect(expired).toHaveBeenCalledTimes(2);
   setRemoteAccess(null);
@@ -122,7 +122,7 @@ it('ignores late success and late 401 after changing visitors', async () => {
     await refreshOfficialPlugins();
     resolveOld(result);
     await first;
-    expect(current().revisions['cron-jobs']).toBe('new');
+    expect(current().revisions['sample-panel']).toBe('new');
     expect(expired).not.toHaveBeenCalled();
   }
 });

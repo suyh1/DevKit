@@ -19,8 +19,8 @@ export async function searchFixture(bindings, install) {
     const plugins = await descriptors();
     install(plugins.flatMap(p=>(p.desktop??[]).map(e=>({...e,name:e.name||p.name,description:e.description||p.description,provider:p.id,declared:true}))));
   }
-  const { buildClient } = await import(pathToFileURL(path.join(repo, 'scripts/build-client.mjs')).href);
-  const source = await buildClient('task-search');
+  const { searchBundle } = await import(pathToFileURL(path.join(repo,'scripts/desktop/search.mjs')));
+  const source = await searchBundle();
   const client = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
   return client.register(bindings);
 }

@@ -164,7 +164,7 @@ module.exports = async (window, output) => {
     await ipc('devkitMonitor', 'upsert', { revision: monitors.revision, monitor: {
       name: '订单健康检查', type: 'http', url: 'http://127.0.0.1/', enabled: false, interval: 60, timeout: 1, failures: 2, status: 200
     }});
-    await require('./knowledge-smoke.cjs')(window, remote, wait, output);
+    await require('./plugin-test-suite.cjs').desktop('knowledge-smoke')(window, remote, wait, output);
     console.log('Logs and navigation passed: four-source streaming, mask/filter/regex timeout, pause/resume/clear, rotation, export permissions, sidebar and keyboard-close mobile drawer.');
   } finally { remote?.destroy(); await ipc('devkitProjects', 'stop'); }
 };

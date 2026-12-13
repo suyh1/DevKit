@@ -187,7 +187,7 @@ app
         window.show();
         window.focus();
         window.webContents.focus();
-        await require('./portal-plugin-smoke.cjs')({ window, fixture, js, wait, login, button, fill });
+        await require('./plugin-test-suite.cjs').desktop('portal-plugin-smoke')({ window, fixture, js, wait, login, button, fill });
         assert.deepEqual(errors, []);
         if (process.argv.includes('--plugins-only')) return;
       }

@@ -107,14 +107,7 @@ app.on('browser-window-created', (_event, window) => {
           await require('./tool-plugins-smoke.cjs')(window, tools, install, waitFor);
           clearTimeout(timeout); app.exit(0); return;
         }
-        const diagram = '.tool-card[data-motion-key=mermaid-diagram]';
-        for (const plugin of tools) {
-          if (plugin.id === 'mermaid') {
-            assert.equal(await window.webContents.executeJavaScript(`!!document.querySelector("${diagram}")`), false);
-            await install(plugin, process.env.DEVKIT_TEST_DIAGRAM_ONLY === '1');
-            await waitFor(`!!document.querySelector("${diagram}")`);
-          } else await install(plugin);
-        }
+        await require('./plugin-test-suite.cjs').desktop('install-tools')({window, tools, install, waitFor});
       }
       if (process.env.DEVKIT_TEST_WORKSPACE_PACKAGES) {
         const ids = JSON.parse(process.env.DEVKIT_TEST_WORKSPACE_PACKAGES);
@@ -129,54 +122,46 @@ app.on('browser-window-created', (_event, window) => {
           } finally { dialog.showOpenDialog = pick; }
         };
         if (process.env.DEVKIT_TEST_WORKSPACE_PLUGINS_ONLY === '1') {
-          await require('./workspace-plugins-smoke.cjs')(window, ids, install, waitFor);
+          await require('./plugin-test-suite.cjs').desktop('workspace-plugins-smoke')(window, ids, install, waitFor);
           clearTimeout(timeout); app.exit(0); return;
         }
         for (const id of ids) if (!list.find(item => item.id === id)?.installedVersion) await install(id);
       }
-      const usesTodos = ['TODO_PLUGIN', 'DESIGN', 'SHARING_SETTINGS', 'SHARED_FLOWS', 'ARCHIVE', 'WORKSPACE_PAGES', 'NAVIGATION', 'SEARCH', 'WORKBENCH'];
-      if (!focusedRun || usesTodos.some(scope => process.env['DEVKIT_TEST_' + scope + '_ONLY'] === '1')) {
-        const catalog = JSON.parse(await fs.readFile((require('../scripts/integration-catalog.cjs')), 'utf8'));
-        const archive = catalog.plugins.find(item => item.id === 'project-todos').filename;
-        const selectFile = dialog.showOpenDialog;
-        try {
-          dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path.join(process.env.DEVKIT_TEST_PACKAGES || path.join(__dirname, '..', 'artifacts', 'test-plugins'), archive)] });
-          assert.equal(await window.webContents.executeJavaScript('window.devkitPlugins.request("preview-import").then(item => window.devkitPlugins.request("import", { ...item, confirmSchedule: true }))'), 'project-todos');
-        } finally { dialog.showOpenDialog = selectFile; }
-      }
+      if (!focusedRun || process.env.DEVKIT_TEST_WORKSPACE_PACKAGES || process.env.DEVKIT_TEST_TOOL_PACKAGES || process.env.DEVKIT_TEST_TODO_PLUGIN_ONLY || process.env.DEVKIT_TEST_SEARCH_ONLY)
+        await require('./plugin-test-suite.cjs').desktop('prepare')({ window, dialog, focusedRun });
       if (!focusedRun || process.env.DEVKIT_TEST_SEARCH_ONLY === '1') {
         await require('./search-smoke.cjs')(window);
         if (focusedRun) { clearTimeout(timeout); app.exit(0); return; }
       }
       if (process.env.DEVKIT_TEST_SHARED_FLOWS_ONLY === '1') {
-        await require('./shared-flows-smoke.cjs')(window, output);
+        await require('./plugin-test-suite.cjs').desktop('shared-flows-smoke')(window, output);
         clearTimeout(timeout); app.exit(0); return;
       }
       if (process.env.DEVKIT_TEST_ARCHIVE_ONLY === '1') {
-        await require('./archive-rules-smoke.cjs')(window, installation, waitFor);
+        await require('./plugin-test-suite.cjs').desktop('archive-rules-smoke')(window, installation, waitFor);
         clearTimeout(timeout); app.exit(0); return;
       }
       if (process.env.DEVKIT_TEST_WORKSPACE_PAGES_ONLY === '1') {
-        await require('./workspace-pages-smoke.cjs')(window, output);
-        await require('./archive-rules-smoke.cjs')(window, installation, waitFor);
+        await require('./plugin-test-suite.cjs').desktop('workspace-pages-smoke')(window, output);
+        await require('./plugin-test-suite.cjs').desktop('archive-rules-smoke')(window, installation, waitFor);
         clearTimeout(timeout); app.exit(0); return;
       }
       if (process.env.DEVKIT_TEST_ANALYSIS_ONLY === '1' || process.env.DEVKIT_TEST_DIAGRAM_ONLY === '1') {
-        await require('./analysis-workflows-smoke.cjs')(window);
+        await require('./plugin-test-suite.cjs').desktop('analysis-workflows-smoke')(window);
         clearTimeout(timeout); app.exit(0); return;
       }
       if (process.env.DEVKIT_TEST_BASIC_TOOLS_ONLY === '1') {
         await require('./basic-tools-smoke.cjs').basicTools(window, output);
         await require('./workflows-smoke.cjs')(window, output);
-        await require('./analysis-workflows-smoke.cjs')(window);
+        await require('./plugin-test-suite.cjs').desktop('analysis-workflows-smoke')(window);
         clearTimeout(timeout); app.exit(0); return;
       }
       if (process.env.DEVKIT_TEST_DEV_DOCS_ONLY === '1') {
-        await require('./development-docs-smoke.cjs')(window);
+        await require('./plugin-test-suite.cjs').desktop('development-docs-smoke')(window);
         clearTimeout(timeout); app.exit(0); return;
       }
       if (process.env.DEVKIT_TEST_GIT_ONLY === '1') {
-        await require('./git-workspace-smoke.cjs')(window, installation, output);
+        await require('./plugin-test-suite.cjs').desktop('git-workspace-smoke')(window, installation, output);
         clearTimeout(timeout); app.exit(0); return;
       }
       if (process.env.DEVKIT_TEST_COMPONENTS_ONLY === '1') {
@@ -192,16 +177,16 @@ app.on('browser-window-created', (_event, window) => {
         clearTimeout(timeout); app.exit(0); return;
       }
       if (process.env.DEVKIT_TEST_COLLAB_ONLY === '1') {
-        await require('./collaboration-smoke.cjs')(window, output);
+        await require('./plugin-test-suite.cjs').desktop('collaboration-smoke')(window, output);
         clearTimeout(timeout); app.exit(0); return;
       }
       if (process.env.DEVKIT_TEST_TODO_PLUGIN_ONLY === '1') {
-        await require('./sharing-settings-smoke.cjs')(window, output);
+        await require('./plugin-test-suite.cjs').desktop('sharing-settings-smoke')(window, output);
         clearTimeout(timeout); app.exit(0); return;
       }
       if (process.env.DEVKIT_TEST_SHARING_SETTINGS_ONLY === '1') {
-        await require('./sharing-settings-smoke.cjs')(window, output);
-        await require('./collaboration-smoke.cjs')(window, output);
+        await require('./plugin-test-suite.cjs').desktop('sharing-settings-smoke')(window, output);
+        await require('./plugin-test-suite.cjs').desktop('collaboration-smoke')(window, output);
         clearTimeout(timeout); app.exit(0); return;
       }
       if (process.env.DEVKIT_TEST_PROJECTS_ONLY === '1') {
@@ -268,8 +253,8 @@ app.on('browser-window-created', (_event, window) => {
         clearTimeout(timeout); app.exit(0); return;
       }
       if (process.env.DEVKIT_TEST_WITHOUT_SHARING_SETTINGS !== '1') {
-        await require('./sharing-settings-smoke.cjs')(window, output);
-        await require('./collaboration-smoke.cjs')(window, output);
+        await require('./plugin-test-suite.cjs').desktop('sharing-settings-smoke')(window, output);
+        await require('./plugin-test-suite.cjs').desktop('collaboration-smoke')(window, output);
       }
       await require('./design-smoke.cjs')(window, output);
       if (process.env.DEVKIT_TEST_DESIGN_ONLY === '1') { clearTimeout(timeout); app.exit(0); return; }
@@ -393,7 +378,7 @@ app.on('browser-window-created', (_event, window) => {
       await window.webContents.executeJavaScript('new Promise(resolve => setTimeout(resolve, 200))');
       await fs.writeFile(path.join(output, 'preview-text-stats.png'), (await window.webContents.capturePage()).toPNG());
       await require('./workflows-smoke.cjs')(window, output);
-      await require('./analysis-workflows-smoke.cjs')(window);
+      await require('./plugin-test-suite.cjs').desktop('analysis-workflows-smoke')(window);
       const file = await saveCase(window, 'workbench', async () => {
         const saved = await window.webContents.executeJavaScript('window.devkitDesktop.saveText("本地离线保存", "saved.txt")');
         assert.match(saved, /已保存/);

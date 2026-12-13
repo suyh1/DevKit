@@ -48,31 +48,13 @@ if (environment.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY) {
   const { catalog:plugins }=await import('./test-plugins.mjs');
   for (let i = 0; i < plugins.length; i += 4) await Promise.all(plugins.slice(i, i + 4).map(item => testPackage(item.id)));
 }
-const full = !process.argv.some(arg => arg.endsWith('-only'));
-const toolTests = full || ['geography','analysis','features','basic-tools','tool-plugins','workbench','design'].some(scope => process.argv.includes('--' + scope + '-only'));
-const diagramTests = full || ['analysis','basic-tools','mermaid','workbench'].some(scope => process.argv.includes('--' + scope + '-only'));
-if (toolTests || diagramTests) {
-  const { testPackage } = await import('./test-plugins.mjs');
-  const { catalog:plugins }=await import('./test-plugins.mjs');
-  const ids = plugins.filter(p => (toolTests && p.kind === 'tool') || (diagramTests && p.id === 'mermaid')).map(p => p.id);
-  await Promise.all(ids.map(id => testPackage(id)));
-  environment.DEVKIT_TEST_TOOL_PACKAGES = JSON.stringify(ids);
-}
-const workspaceScopes = ['workspace-plugins','dev-docs','logs','git','archive','workspace-pages','shared-flows','collaboration','vnc','inventory','design','sharing-settings','workbench','navigation','search','features'];
-environment.DEVKIT_TEST_WORKSPACE_PLUGINS_ONLY = process.argv.includes('--workspace-plugins-only') ? '1' : '';
-if (full || workspaceScopes.some(scope => process.argv.includes('--' + scope + '-only'))) {
-  const { testPackage } = await import('./test-plugins.mjs');
+const coreScopes = ['config-restart','api','http-close','projects','monitor','jar','components','close','http','nginx'];
+if (!coreScopes.some(scope => process.argv.includes('--' + scope + '-only'))) {
+  const { pathToFileURL } = await import('node:url');
+  const repo = path.resolve(process.env.DEVKIT_PLUGINS_REPO || path.join(root,'../DevKit-Plugins'));
+  const { prepare } = await import(pathToFileURL(path.join(repo,'scripts/desktop/plan.mjs')));
   const { supportedPlugin } = await import('../server/plugin-catalog.mjs');
-  const {catalog}=await import('./test-plugins.mjs');
-  const ids = catalog.filter(p => (p.apiVersion === 4 || p.contributes.workspaces?.length && p.kind === 'tool') && supportedPlugin(p)).map(p => p.id);
-  for (let start=0; start<ids.length; start+=5) await Promise.all(ids.slice(start,start+5).map(id => testPackage(id)));
-  environment.DEVKIT_TEST_WORKSPACE_PACKAGES = JSON.stringify(ids);
-}
-const scopes = ['design','sharing-settings','todo-plugin','shared-flows','archive','workspace-pages','navigation','search','workbench'];
-if (full || scopes.some(scope => process.argv.includes('--' + scope + '-only'))) {
-  const { testPackage } = await import('./test-plugins.mjs');
-  await testPackage('project-todos');
-  if (full || process.argv.includes('--search-only')) await testPackage('task-search');
+  await prepare(environment, () => import('./test-plugins.mjs'), supportedPlugin);
 }
 const stageRoot = process.argv.includes('--packaged') ? null : await mkdtemp(path.join(tmpdir(), 'devkit-smoke-'));
 try {

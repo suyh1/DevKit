@@ -9,6 +9,8 @@ import assert from "node:assert/strict";
 import { root } from "./desktop-files.mjs";
 import { sha256, verifyReleaseReadmes, verifyReleaseSearch } from "./release-integrity.mjs";
 import { randomBytes } from 'node:crypto';
+const repo = path.resolve(process.env.DEVKIT_PLUGINS_REPO || path.join(root, '../DevKit-Plugins'));
+const suite = process.argv.includes('--with-plugins') ? await import(pathToFileURL(path.join(repo, 'scripts/desktop/standalone.mjs'))) : null;
 const manifest = JSON.parse(
   await readFile(path.join(root, "package.json"), "utf8"),
 );
@@ -84,8 +86,7 @@ async function launch(directory, reusePassword = false, excludePort) {
     DEVKIT_HTTP_EDIT: "true",
     DEVKIT_SHARE_NGINX: 'true',
     DEVKIT_SHARE_HTTP: 'true',
-    DEVKIT_SHARE_PROJECT_TODOS: 'true',
-    DEVKIT_PROJECT_TODOS_EDIT: 'true',
+    ...suite?.environment,
     DEVKIT_PLUGIN_DIR: path.join(directory, 'configs.plugins'),
     DEVKIT_NGINX_CONTROL: 'false',
   };
@@ -156,68 +157,57 @@ async function stop(host) {
 let host;
 try {
   await extractFixture();
+  let candidates;
+  if (suite) {
+    // This cross-repository run tests a disposable extraction only. The normal
+    // ZIP verification above runs first, and the original ZIP is never edited.
+    const { buildPlugins } = await import('./dev-plugins.mjs');
+    const { signedCatalog, publicKey } = await import('./sign-fixture.mjs');
+    const { catalogKey, validateCatalog } = await import('../server/plugin-catalog.mjs');
+    const offline = path.join(folder, 'offline');
+    await buildPlugins(repo, offline, suite.packages);
+    const { plugins } = JSON.parse(await readFile(path.join(offline,'dev-plugins.json'),'utf8'));
+    const proof = signedCatalog(...plugins);
+    const catalog = validateCatalog(JSON.parse(proof),publicKey);
+    await writeFile(path.join(offline,'official-plugins.json'), proof);
+    const verifier = path.join(installation, 'server/plugin-catalog.mjs');
+    const original = (await readFile(verifier,'utf8')).replaceAll('\r\n','\n');
+    assert.ok(original.includes(catalogKey));
+    await writeFile(verifier, original.replace(catalogKey,publicKey));
+    console.log('Checking signed candidates using an ephemeral key in the test extraction.');
+    const pluginDir = path.join(installation,'configs.plugins');
+    await mkdir(pluginDir,{recursive:true});
+    await writeFile(path.join(pluginDir,'catalog.json'), proof);
+    candidates = { catalog, testPackage: id => path.join(offline, catalog.find(p=>p.id===id).filename) };
+  }
   host = await launch(installation);
   const configurePlugin = (...args) => execFileSync(process.execPath, [path.join(installation, 'server/start.mjs'), '--plugins', ...args], {
     env: { ...process.env, DEVKIT_PLUGIN_DIR: path.join(installation, 'configs.plugins') }, windowsHide: true, stdio: 'pipe',
   });
-  const asset = '/official-plugins/assets/project-todos/ui.js';
-  assert.equal((await host.authenticated(asset)).status, 404);
-  assert.equal((await host.authenticated('/api/project-todos/get', 'POST')).status, 404);
-  if (process.argv.includes('--with-plugins')) {
-    const { testPackage, catalog } = await import('./test-plugins.mjs');
-    const plugin = catalog.find(item => item.id === 'project-todos');
-    const formatter = '/official-plugins/assets/code-format/tool.js';
-    configurePlugin('import', await testPackage('code-format'));
-    assert.equal((await fetch(host.base + formatter)).status, 401);
-    assert.equal((await host.authenticated(formatter)).status, 404);
-    const guestPlugins = await (await host.authenticated('/api/official-plugins')).json();
-    assert.ok(!guestPlugins.installed.includes('code-format'));
-    assert.ok(!Object.hasOwn(guestPlugins.revisions, 'code-format'));
-    configurePlugin('uninstall', 'code-format');
-    const search = '/official-plugins/assets/task-search/';
-    assert.equal((await host.authenticated(search + 'worker.js')).status, 404);
-    configurePlugin('import', await testPackage('task-search'));
-    assert.equal((await fetch(host.base + search + 'worker.js')).status, 401);
-    assert.equal((await (await host.authenticated('/api/official-plugins')).json()).searchId, 'task-search');
-    const worker = await host.authenticated(search + 'worker.js');
-    assert.equal(worker.status, 200);
-    assert.match(worker.headers.get('content-security-policy'), /wasm-unsafe-eval/);
-    assert.equal((await host.authenticated(search + 'ort.wasm')).headers.get('content-type'), 'application/wasm');
-    assert.equal((await host.authenticated(search + 'bge-small-zh-v1.5/onnx/model_quantized.onnx')).status, 200);
-    assert.equal((await host.authenticated(search + 'plugin.json')).status, 404);
-    configurePlugin('disable', 'task-search');
-    assert.equal((await host.authenticated(search + 'worker.js')).status, 404);
-    configurePlugin('uninstall', 'task-search');
-    const archive = await testPackage(plugin.id);
-    configurePlugin('folder', path.dirname(archive));
-    assert.ok(JSON.parse(configurePlugin('offline', '--json')).packages.some(p => p.plugin?.id === plugin.id));
-    configurePlugin('install', plugin.id, '--offline');
-    configurePlugin('folder', '--clear');
-    assert.equal(JSON.parse(configurePlugin('offline', '--json')).folder, '');
-    assert.equal((await fetch(host.base + asset)).status, 401);
-    assert.equal((await host.authenticated(asset)).status, 200);
-    assert.equal((await host.authenticated('/official-plugins/assets/project-todos/server/todo-lists.mjs')).status, 404);
-    assert.equal((await host.authenticated('/api/official-plugins', 'POST')).status, 405);
-    const todo = await host.workspace('project-todos', 'create', { name: '独立服务清单', body: '☐ 保存安装前后的数据' });
-    configurePlugin('uninstall', 'project-todos');
-    assert.equal((await host.authenticated('/api/project-todos/get', 'POST')).status, 404);
-    configurePlugin('import', archive);
-    assert.equal((await host.workspace('project-todos', 'get')).documents[0].id, todo.selectedId);
-  }
+  assert.equal((await host.authenticated('/official-plugins/assets/unknown-panel/ui.js')).status, 404);
+  assert.equal((await host.authenticated('/api/unknown-panel/get', 'POST')).status, 404);
+  if (suite) await suite.signedServices(host, configurePlugin, candidates);
   // Download through the authorized portal of the actual unpacked service, then
   // preview and restore on a clean host with no installed packages.
   const response = await host.authenticated('/api/sharing/configs.zip');
   assert.equal(response.status, 200);
   const source = path.join(folder, 'configs.zip'), restored = path.join(folder, 'restored');
   await writeFile(source, new Uint8Array(await response.arrayBuffer()));
-  const restore = (...args) => execFileSync(process.execPath,
+  const restoreWith = (pluginDir,...args) => execFileSync(process.execPath,
     [path.join(installation,'server/start.mjs'),'--restore-configs',source,...args], {
-      env: { ...process.env, DEVKIT_PROJECT_DATA:restored, DEVKIT_PLUGIN_DIR:restored + '.plugins' },
+      env: { ...process.env, DEVKIT_PROJECT_DATA:restored, DEVKIT_PLUGIN_DIR:pluginDir },
       encoding:'utf8', windowsHide:true,
     });
+  const restore = (...args) => restoreWith(restored + '.plugins', ...args);
   const report = restore('--preview');
   assert.match(report,/未替换配置/);
-  if (process.argv.includes('--with-plugins')) assert.match(report,/project-todos.*尚未安装/);
+  if (suite) {
+    const known = path.join(folder, 'known-not-installed');
+    await mkdir(known);
+    await cp(path.join(folder,'offline/official-plugins.json'),path.join(known,'catalog.json'));
+    suite.restored(restoreWith(known,'--preview'), report);
+    assert.deepEqual(await readdir(known), ['catalog.json']);
+  }
   assert.match(restore(),/已恢复 configs.zip/);
   await assert.rejects(realpath(restored + '.plugins'), { code:'ENOENT' });
   let state = await host.request("state");
