@@ -1,10 +1,9 @@
-import './catalog-fixture.test-helper';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { syncThemes, themeStyles } from './themes';
 import { transferOrigin, taskAncestors, createTask, editTask, hasUnsavedTask, importWorkspace, validatePreferences, sensitiveTaskSummary, workspaceFileByteLimit, workspaceSnapshot } from './workbench';
-import { searchTools, searchWorkspaceModules } from './discovery';
+import { searchTools } from './discovery';
 import { categories, workspaceModules } from './catalog';
 import { tools } from './tools';
 import { diffRows, jsonTree, nodePath } from './result-model';
@@ -13,7 +12,7 @@ import { readText } from './files';
 describe('workbench workflows', () => {
   it('assigns every existing tool to exactly one task category', () => {
     const ids = categories.flatMap(category => category.ids);
-    expect(new Set(ids).size).toBe(114);
+    expect(new Set(ids).size).toBe(88);
     expect(ids.sort()).toEqual(tools.map(tool => tool.id).sort());
     for (const tool of tools) expect(categories.find(category => category.ids.includes(tool.id))?.name).toBe(tool.category);
   });
@@ -36,8 +35,6 @@ describe('workbench workflows', () => {
     ['查看 ZIP 清单', 'zip-inventory'],
     ['ZIP 清单与比较', 'zip-inventory'],
     ['compare contents of two zip files', 'zip-inventory'],
-    ['截图找不同', 'pixel-diff'],
-    ['把图片压小一点', 'image-compress'],
     ['截图里的二维码怎么识别', 'qr-code'],
     ['对比两份 JSON 文件', 'diff'],
     ['怎么把 JSON 变成表格', 'json-csv'],
@@ -58,13 +55,6 @@ describe('workbench workflows', () => {
     expect(searchTools('RAR 压缩包对比')).toEqual([]);
     expect(searchTools('压缩 ZIP')).toEqual([]);
     expect(searchTools('对比度').map(tool => tool.id)).not.toContain('zip-inventory');
-  });
-  it.each([
-    ['帮我看看端口被谁占用了', 'net-diag'],
-    ['压缩 ZIP', 'project-archive'],
-    ['调试 WebSocket', 'protocol-lab'],
-  ])('finds the shared workspace for “%s”', (query, id) => {
-    expect(searchWorkspaceModules(query)[0]?.id).toBe(id);
   });
   it('keeps independent duplicate tasks and preserves the last result on edit', () => {
     const first = createTask('json', '4'), second = createTask('json');

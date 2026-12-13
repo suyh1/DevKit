@@ -358,7 +358,7 @@ async function verify(window) {
       await js(find('.run-button') + '.click()');
       await wait(find('.status-success, ' + pane + ' .status-error'), id + ' 示例执行超时', 22_000);
       assert.ok(await js('!!' + find('.status-success')), id + ' 示例失败。' + await js(query(pane) + '.innerText.slice(-380)'));
-      if (id === 'proto-diff') await wait(find('.output-card') + '?.textContent.includes("已保留编号")', 'Protobuf 示例缺少保留字段的兼容性结果');
+      await require('./plugin-test-suite.cjs')('tool-sample')(id,find,wait);
     }
     console.log(id + ' · 已运行「' + entry.name + '」示例');
     await checkLayout(id, pane);

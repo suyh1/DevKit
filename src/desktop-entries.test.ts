@@ -1,8 +1,7 @@
-import { pairedAnalysisSample, sameTaskProvider, createTask, workspaceSnapshot, importWorkspace } from './workbench';
+import { validatePreferences, pairedAnalysisSample, sameTaskProvider, createTask, workspaceSnapshot, importWorkspace } from './workbench';
 import { afterEach, expect, it } from 'vitest';
 import { builtInToolIds, createPluginRegistry } from '../shared/workspace-plugins.mjs';
-import fixture from '../test/fixtures/v1-signed.json';
-const pluginToolIds = new Set<string>(fixture.plugins.flatMap(p=>p.contributes.tools ?? []));
+const pluginToolIds = new Set(['example-text']);
 import { portalEntries, syncDesktopEntries, type DesktopEntry } from './desktop-entries';
 import { parseWorkspaceLink } from './workspace-link-format';
 import { activeCatalog } from './active-catalog';
@@ -26,7 +25,7 @@ const entries: DesktopEntry[] = [
 afterEach(() => syncDesktopEntries([], empty));
 
 it('reserves precisely the built-in tool slots, even when no plugin is installed', () => {
-  expect(new Set(tools.map(tool => tool.id).filter(id => !pluginToolIds.has(id)))).toEqual(builtInToolIds);
+  expect(new Set(tools.map(tool => tool.id))).toEqual(builtInToolIds);
 });
 it('restores compatible definitions when an updated package is disabled', () => {
   expect(tools.filter(item=>pluginToolIds.has(item.id))).toHaveLength(0);
@@ -55,6 +54,7 @@ it('publishes only live entries to navigation, search, overview input and local 
   expect(taskActions.length).toBe(initialCount + 2);
   expect(activeCatalog(registry).tools.filter(tool => String(tool.id) === 'extra-text')).toHaveLength(1);
   expect(activeCatalog(registry).workspaceModules.some(panel => String(panel.id) === 'extra-panel')).toBe(true);
+  expect(validatePreferences({pinnedSharedModules:['extra-panel']}).pinnedSharedModules).toEqual(['extra-panel']);
   expect(searchTools('字符重组')[0]?.id).toBe('extra-text');
   expect(searchWorkspaceModules('资料分组')[0]?.id).toBe('extra-panel');
   expect(detectTools('重组 AbC def')[0]).toMatchObject({ kind: 'tool', id: 'extra-text', input: 'AbC def' });

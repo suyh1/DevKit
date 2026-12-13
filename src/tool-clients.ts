@@ -3,11 +3,27 @@ import type { Task } from './workbench';
 import type { Options } from './tools';
 import type { Notify } from './ToastStack';
 
+type FileControls = {
+  file?: File; choices:string[]; columnNames:string[]; options:Options;
+  option(key:string,value:string):void;
+  text(key:string,label:string,example?:string):React.ReactNode;
+  select(key:string,label:string,values:string[],fallback:string):React.ReactNode;
+};
 type ToolClient = {
+  runClient?(args:{input:string;options:Options;assetUrl:(file:string)=>string;signal:AbortSignal}):Promise<string>;
+  dispose?():void;
+  file?:{
+    accept?:string; table?:boolean; image?:boolean; compare?:boolean; source?:string; second?:string; title?:string;
+    hint?:string; empty?:string; secondCaption?:string; resultImage?:string; download?:string; live?:string[];
+    onPick?(file?:File):Options; exportSuffix?(options:Options,choices:string[]):string|undefined;
+    Fields?:ComponentType<FileControls>; ResultFields?:ComponentType<FileControls>; Preview?:ComponentType<FileControls>;
+    Header?:ComponentType<FileControls & {src:string;hasFile:boolean}>;
+  };
   defaults?: Options;
   Report?: ComponentType<{text:string;source:string;options:Options}>;
   destinations?:string[];
   formatSettings?:boolean;
+  fileOptions?(fileName:string):Options|undefined;
   receive?(details:{source:string;language:string;options:Options}):Options;
   reportOptions?(options:Options): {input?:string; output?:string; hint?:string; action?:string;
     secondary?:string; secondaryLanguage?:import('./CodeEditor').EditorLanguage;
@@ -33,6 +49,9 @@ export function setToolClients(clients: [string, { tools: Record<string, ToolCli
     for (const [id, tool] of Object.entries(client.tools)) {
       if (providers[id] === provider) next.set(id, tool);
     }
+  }
+  for (const [id,tool] of active) if (next.get(id) !== tool) {
+    try { tool.dispose?.(); } catch (error) { console.warn('插件清理失败',id,error); }
   }
   active = next;
 }

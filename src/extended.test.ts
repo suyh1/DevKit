@@ -1,12 +1,10 @@
-import { hasSearch } from './search-fixture.test-helper';
 import { describe, expect, it } from 'vitest';
 import { gzipSync, gunzipSync } from 'node:zlib';
-import { defaultOptions, tools, transform } from './tools';
+import { defaultOptions, transform } from './tools';
 import type { Options, ToolId } from './tools';
 import { extendedTools } from './extended';
 import { developerPresentation } from './tool-presentation';
 import { createTask, importWorkspace, workspaceSnapshot } from './workbench';
-import { detectTools } from './detection';
 
 const run = (id: ToolId, input: string, options: Options = {}) => transform(id, input, { ...defaultOptions[id], ...options });
 describe('research-driven offline additions', () => {
@@ -96,30 +94,5 @@ describe('research-driven offline additions', () => {
   it('uses mode-specific examples that really execute', async () => {
     expect(await run('gzip', developerPresentation('gzip', { mode: 'decompress' })!.sample!, { mode: 'decompress' })).toBe('Hello');
     expect(JSON.parse(await run('ulid', developerPresentation('ulid', { mode: 'parse' })!.sample!, { mode: 'parse' }))).toHaveLength(1);
-  });
-});
-
-describe.runIf(hasSearch)('explicit content recommendations', () => {
-  it('recommends a useful JSON pipeline with the correct conversion direction', () => {
-    const suggestions = detectTools('[{"id":9007199254740993}]');
-    expect(suggestions.slice(0, 4).map(item => item.id)).toEqual(['json', 'json-code', 'json-csv', 'yaml']);
-    expect(suggestions.find(item => item.id === 'yaml')!.options).toEqual({ mode: 'json-yaml' });
-  });
-  it('recognizes encodings, timestamps and source types with appropriate options', () => {
-    expect(detectTools('H4sIAAAAAAACA/NIzcnJBwCCidH3BQAAAA==')[0]).toMatchObject({ id: 'gzip', options: { mode: 'decompress' } });
-    expect(detectTools('00000000000000000000000000')[0]).toMatchObject({ id: 'ulid', options: { mode: 'parse' } });
-    expect(detectTools('1735689600000')[0]).toMatchObject({ id: 'timestamp', options: { unit: 'ms' } });
-    expect(detectTools('interface User { id: number }')[0]).toMatchObject({ id: 'type-json', options: { language: 'ts' } });
-    expect(detectTools('public record User(Long id) {}')[0]).toMatchObject({ id: 'type-json', options: { language: 'java' } });
-  });
-  it('handles URLs, JWT, XML, subnet and Unix permissions without executing or fetching content', () => {
-    for (const [source, id] of [['https://example.com/?x=1&x=2', 'url-inspect'], ['eyJhbGciOiJub25lIn0.eyJhIjoxfQ.', 'jwt'], ['<r/>', 'xml'], ['192.168.1.1/24', 'ipv4'], ['rwxr-xr-x', 'chmod']]) expect(detectTools(source)[0].id).toBe(id);
-    for (const suggestion of detectTools('{"id":1}')) expect(tools.some(tool => tool.id === suggestion.id)).toBe(true);
-  });
-  it('keeps ambiguous formats as suggestions, falls back to statistics and bounds main-thread work', () => {
-    expect(detectTools('hello world')[0].id).toBe('text-stats');
-    expect(detectTools('{broken json')[0].id).toBe('text-stats');
-    expect(detectTools('')).toEqual([]);
-    expect(() => detectTools('x'.repeat(200_001))).toThrow(/200,000/);
   });
 });

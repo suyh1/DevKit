@@ -1,7 +1,6 @@
 import type { Opt } from './tabular';
 import { transformVisionPixels, type VisionMode } from './vision-sim';
-export const imageTools = new Set(['pixel-diff', 'favicon-kit', 'qr-code', 'vision-sim']);
-export const faviconSizes = [16, 32, 48, 180, 192, 512] as const;
+export const imageTools = new Set(['qr-code', 'vision-sim']);
 export type ImageReport = { selected?: number; summary: string; files: { name: string; blob: Blob }[]; text?: string };
 export function canvas(w: number, h: number) {
   if (!w || !h || w * h > 24_000_000) throw Error('单幅图片上限为 2400 万像素');

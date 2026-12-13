@@ -1,21 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import fixture from '../test/fixtures/v1-signed.json';
-import { transform, defaultOptions, updateToolProviders } from './tools';
-import { createTask, workspaceSnapshot, importWorkspace } from './workbench';
 import { compareProfiles } from './project-comparison';
 import { initialState } from '../shared/projects.mjs';
 import { parseHttpConfig, readHttpCollection, savedHttpConfig, collectionText } from './http-model';
-
-it('keeps the mock input, rules and previous CSV when its plugin is missing', async () => {
-  const options = { ...defaultOptions['mock-data'], count: '2', rules: '{"id":"sequence"}', format: 'csv' };
-  const input = '{"id":1}', output = 'id\r\n1\r\n2';
-  const task = { ...createTask('mock-data', '2', input), options, output };
-  expect(importWorkspace(workspaceSnapshot([task], task.id)).tasks[0]).toMatchObject({ input, options, output, status:'stale' });
-  updateToolProviders(fixture.plugins);
-  try { await expect(transform('mock-data', input, options)).rejects.toThrow('Mock 数据与接口'); }
-  finally { updateToolProviders([]); }
-  await expect(transform('mock-data', input, options)).rejects.toThrow('对应的官方插件');
-});
 
 describe('scheme comparison', () => {
   it('compares resolved URLs, empty/missing vars, independent projects and query variable names', () => {

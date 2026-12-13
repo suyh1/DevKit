@@ -13,7 +13,7 @@ import type { PluginRegistry } from '../shared/workspace-plugins.mjs';
 export type OptionField = { key: string; label: string; default: string; area?:'input'|'output'|'toolbar'; hideWhen?: {key:string;value:string}; min?: number; max?: number; entries?: [string,string][] };
 export const installedFields = new Map<string,OptionField[]>();
 export type DesktopEntry = {
-  icon?:string;
+  icon?:string; statusText?:string; badge?:string; relatedFrom?:string[];
   analysis?:Pick<import('./analysis/catalog').AnalysisSpec,'ext'|'sampleTarget'|'largeFile'|'table'> & {second?:string};
   workflow?:string; fileView?: 'compare-image' | 'table';
   owner?:string; provider: string; group: 'tools' | 'workspaces'; id: string; name: string; description: string;
@@ -29,7 +29,7 @@ export function portalEntries(registry: PluginRegistry): DesktopEntry[] {
     const provider = registry.workspaces[row.id];
     if (!provider || provider === 'core') continue;
     entries.push({provider, group:'workspaces', id:row.id, declared:true, name:row.name,
-      description:row.portalDescription ?? row.description, section:row.section, component:row.component,
+      description:row.portalDescription ?? row.description, section:row.section, component:row.component, icon:row.icon, hint:row.hint, relatedFrom:row.relatedFrom,
       guide:row.guide as DesktopEntry['guide']});
   }
   return entries;
@@ -111,30 +111,19 @@ export function syncDesktopEntries(entries: DesktopEntry[], registry: PluginRegi
       });
     } else {
       const id = entry.id as WorkspaceModuleId;
-      const existing = workspaceModules.findIndex(panel => panel.id === id);
-      if (existing >= 0) {
-        if (entry.declared) {
-          const base = workspaceModules[existing], nav = workspaceModuleNav[id];
-          const guide = sharedWorkspaceGuides[id];
-          workspaceModules[existing] = { ...base, name, description };
-          workspaceModuleNav[id] = { ...nav, hint: description };
-          const current = entry.guide ?? guide;
-          if (current) sharedWorkspaceGuides[id] = { ...current, summary: entry.guide?.summary ?? description,
-            keywords: [...(entry.guide?.keywords ?? guide?.keywords ?? []), ...(entry.commands ?? [])] };
-          cleanup.push(() => {
-            workspaceModules[existing] = base;
-            workspaceModuleNav[id] = nav;
-            if(guide)sharedWorkspaceGuides[id] = guide;else delete sharedWorkspaceGuides[id];
-          });
-        }
-        continue;
-      }
+      if (workspaceModules.some(panel=>panel.id===id)) continue;
       const group = sharedModuleGroups.find(g=>g.id===entry.section) ?? sharedModuleGroups.find(g => g.id === 'ops')!;
       const ids = group.ids as unknown as WorkspaceModuleId[];
-      const panel: WorkspaceModule = { id, name, description, category: '工作台', badge: '插件', group: group.id };
+      const panel: WorkspaceModule = { id, name, description, category: '工作台', badge:entry.badge ?? '插件', group:group.id, aliases:entry.aliases };
       workspaceModules.push(panel);
       ids.push(id);
-      workspaceModuleNav[id] = { Icon: BookOpen, hint: description };
+      workspaceModuleNav[id] = { Icon: entry.icon ? pluginIcon(entry.icon) : BookOpen, hint:entry.hint ?? description };
+      for (const parent of entry.relatedFrom ?? []) {
+        const related=sharedWorkspaceGuides[parent]?.related;
+        if (!related || related.includes(id) || parent===id) continue;
+        related.push(id);
+        cleanup.push(()=>remove(related,id));
+      }
       sharedWorkspaceGuides[id] = entry.guide ?? { id, tagline: name, summary: description, scenarios: entry.examples ?? [],
         prerequisites: [], steps: [{ title: name, detail: description }], playbooks: [], permissions: [],
         storage: '由插件管理。', tips: [], related: [], keywords: entry.commands ?? [] };

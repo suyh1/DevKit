@@ -1,14 +1,11 @@
-import './catalog-fixture.test-helper';
 import { describe, expect, it } from 'vitest';
 import { tools, transform, defaultOptions } from './tools';
 import { byAnalysis } from './analysis/catalog';
-import fixture from '../test/fixtures/v1-signed.json';
-const pluginToolIds = new Set<string>(fixture.plugins.flatMap(p=>p.contributes.tools ?? []));
 
 describe('additional offline utilities', () => {
   it('runs every built-in sample with defaults and an explicit test-only HMAC key', async () => {
-    expect(tools).toHaveLength(114);
-    for (const tool of tools.filter(t => byAnalysis.get(t.id)?.ext !== 'file' && !pluginToolIds.has(t.id))) expect(await transform(tool.id, tool.sample, { ...defaultOptions[tool.id], ...(tool.id === 'hmac' ? { key: 'test-only-key' } : {}) }), tool.id).toBeTruthy();
+    expect(tools).toHaveLength(88);
+    for (const tool of tools.filter(t => byAnalysis.get(t.id)?.ext !== 'file')) expect(await transform(tool.id, tool.sample, { ...defaultOptions[tool.id], ...(tool.id === 'hmac' ? { key: 'test-only-key' } : {}) }), tool.id).toBeTruthy();
   });
   it('decodes JWT fields and NumericDate claims without claiming verification', async () => {
     const token = tools.find(tool => tool.id === 'jwt')!.sample;

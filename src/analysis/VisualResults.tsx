@@ -7,15 +7,6 @@ import { jsonMap, parseMappingInput, selectFieldText } from './tabular';
 import { parseCsv } from '../practical';
 import { toolClient } from '../tool-clients';
 import { saveText } from '../files';
-function SvgImage({ text, alt }: { text: string; alt: string }) {
-  const [url, set] = useState('');
-  useEffect(() => {
-    const u = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }));
-    set(u);
-    return () => URL.revokeObjectURL(u);
-  }, [text]);
-  return <img className="analysis-heatmap" src={url || undefined} alt={alt} />;
-}
 function Timeline({ source }: { source: string }) {
   const [head, ...rows] = useMemo(() => parseCsv(source, ',', true, Number.MAX_SAFE_INTEGER), [source]);
   const [cursor, setCursor] = useState(0);
@@ -84,14 +75,6 @@ function MappingPreview({ source, mapping }: { source: string; mapping: string }
       <dt>首条记录的来源值</dt><dd><JsonValuePreview text={original}><pre>{original}</pre></JsonValuePreview></dd><dt>首条记录的目标值</dt><dd><JsonValuePreview text={result}><pre>{result}</pre></JsonValuePreview></dd></dl>
   </details>;
 }
-function DiagramPreview({ text }: { text: string }) {
-  const [zoom, setZoom] = useState(100);
-  return <section><label className="analysis-cursor">图表缩放 {zoom}%
-    <input type="range" min={25} max={250} step={25} value={zoom} onChange={e => setZoom(Number(e.target.value))} />
-  </label><div className="diagram-scroll" role="region" aria-label="Mermaid 图表" tabIndex={0}>
-    <div style={{ width: zoom + '%' }}><SvgImage text={text} alt="Mermaid 图" /></div>
-  </div></section>;
-}
 function EditableNotes({ text }: { text: string }) {
   const [draft, set] = useState(text);
   const [status, setStatus] = useState('');
@@ -123,7 +106,6 @@ export default function VisualResults({
     return <GridPreview onSelectArea={onSelectArea} input={input} options={options} change={(v) => onOption('tracks', v)} />;
   if (id === 'json-map') return <MappingPreview source={input} mapping={options.mapping} />;
   if (!output) return null;
-  if (id === 'mermaid-diagram') return <DiagramPreview text={output} />;
   if (id === 'http-cache') return <p className="preview-note">收到 {options.received} → 观察 {options.at} · {options.cache === 'shared' ? '共享缓存' : '浏览器缓存'}</p>;
   if (id === 'pivot') return <p className="preview-note">按 {options.keys} 分组 · {options.aggregate === 'count' ? '统计记录数' : options.value + ' · ' + ({ sum: '求和', min: '最小值', max: '最大值', avg: '平均值' }[options.aggregate] ?? options.aggregate)}</p>;
   const Report=toolClient(id)?.Report;

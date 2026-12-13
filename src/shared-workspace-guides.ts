@@ -70,7 +70,7 @@ export const sharedWorkspaceGuides: Partial<Record<WorkspaceModuleId, SharedWork
       '从项目卡片运维总览跳到应用服务、Nginx 或日志后，顶部会出现「返回项目」条，点击可直接回到原卡片。',
       '探活由运行 DevKit 的共享主机发起，若入口使用 127.0.0.1 或内网域名，以主机网络视角为准。',
     ],
-    related: ['http', 'jar', 'nginx', 'monitor', 'env-vault'],
+    related: ['http', 'jar', 'nginx', 'monitor'],
     keywords: ['项目入口', '档案', '探活', '环境对比', '运维总览'],
   },
 
@@ -118,7 +118,7 @@ export const sharedWorkspaceGuides: Partial<Record<WorkspaceModuleId, SharedWork
     tips: [
       '「HTTP 调试」作为主动发请求的客户端，适合验证单个接口；若要拦截前端/App 正在发出的流量并做故障注入，请使用「HTTP 代理与故障注入」。',
     ],
-    related: ['mock', 'traffic-proxy', 'projects'],
+    related: ['projects'],
     keywords: ['http', 'api', '接口调试', 'openapi', 'swagger', 'schema', 'multipart'],
   },
 
@@ -253,7 +253,7 @@ export const sharedWorkspaceGuides: Partial<Record<WorkspaceModuleId, SharedWork
     tips: [
       'HTTP 检测仅读取响应头不消费大体积正文，最多跟随 5 次重定向并校验证书有效期。',
     ],
-    related: ['projects', 'jar', 'lan-hosts', 'incident-blackbox'],
+    related: ['projects', 'jar', 'lan-hosts'],
     keywords: ['监控', '巡检', '探活', 'webhook', '证书到期', 'tcp', 'http'],
   },
 
@@ -295,7 +295,7 @@ export const sharedWorkspaceGuides: Partial<Record<WorkspaceModuleId, SharedWork
     tips: [
       '性能模式下会适当降低文件日志自动刷新频率以节省 CPU 与网络占用。',
     ],
-    related: ['jar', 'nginx', 'monitor', 'incident-blackbox'],
+    related: ['jar', 'nginx', 'monitor'],
     keywords: ['日志', 'tail', '四窗', '脱敏', 'nginx 日志', '服务日志'],
   },
 
@@ -340,7 +340,7 @@ export const sharedWorkspaceGuides: Partial<Record<WorkspaceModuleId, SharedWork
       '桌面与网页 VNC 均支持双向复制粘贴文字（及支持 DIB 的截图）；操作远端 Linux 终端时可勾选「终端复制粘贴」自动把 Ctrl+C/V 映射为终端快捷键。',
       '在总览直接粘贴 `ssh -p 2222 dev@10.0.0.5`、`sftp://...`、`vnc://host:1`、`COM3 115200` 可自动带入新建表单。',
     ],
-    related: ['jar', 'nginx', 'fleet-radar', 'relay', 'monitor'],
+    related: ['jar', 'nginx', 'monitor'],
     keywords: ['ssh', 'sftp', 'vnc', 'rdp', 'telnet', '串口', '终端', '远程主机', '局域网主机', 'wol'],
   },
 
@@ -386,7 +386,7 @@ export const sharedWorkspaceGuides: Partial<Record<WorkspaceModuleId, SharedWork
     tips: [
       '切换侧栏方案开关时不会覆盖右侧正在编辑但尚未保存的方案草稿；若系统 hosts 在预览后被外部修改，应用前会自动拦截并提示重新预览。',
     ],
-    related: ['traffic-proxy', 'jar', 'incident-blackbox'],
+    related: ['jar'],
     keywords: ['hosts', '端口占用', '进程', 'netstat', 'lsof', 'ss', '网络诊断'],
   },
 
@@ -432,7 +432,7 @@ export const sharedWorkspaceGuides: Partial<Record<WorkspaceModuleId, SharedWork
       '发送方忘记自己刚设的取件密码时，可在发布端收件箱点「查看我的取件密码」核对。',
       '待发送文件清单每页显示 30 项，发送和暂停按钮固定在清单上方，批量传几十个文件时无需翻到底部找按钮。',
     ],
-    related: ['file-shares', 'whiteboard'],
+    related: ['file-shares'],
     keywords: ['快传', '文件传输', '手机传文件', '断点续传', '短链接'],
   },
 

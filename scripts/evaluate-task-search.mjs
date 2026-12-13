@@ -18,7 +18,8 @@ try {
   const { searchBindings } = await server.ssrLoadModule('/src/search-bindings.ts');
   const { syncDesktopEntries } = await server.ssrLoadModule('/src/desktop-entries.ts');
   const client = await searchFixture(searchBindings, entries=>syncDesktopEntries(entries,{
-    tools:Object.fromEntries(entries.map(e=>[e.id,e.provider])),workspaces:{},features:{},protocols:{},
+    tools:Object.fromEntries(entries.filter(e=>e.group==='tools').map(e=>[e.id,e.provider])),
+    workspaces:Object.fromEntries(entries.filter(e=>e.group==='workspaces').map(e=>[e.id,e.provider])),features:{},protocols:{},
   }));
   if (core && !client) {
     const { detectTools } = await server.ssrLoadModule('/src/detection.ts');

@@ -4,7 +4,6 @@ import { hexColor, parseColor } from './colors';
 import { parseCsv } from './practical';
 import { timestampDate } from './time-conversion';
 import { ipv4 } from './extended';
-import { sessionSeed } from './lan-protocols';
 import { parseWorkspaceLink } from './workspace-link-format';
 import { findCatalogCorrection } from './discovery';
 import { parseHttpConfig } from './http-model';
@@ -16,7 +15,6 @@ export const searchBindings = {
   'devkit:practical': { parseCsv },
   'devkit:time-conversion': { timestampDate },
   'devkit:extended': { ipv4 },
-  'devkit:lan-protocols': { sessionSeed },
   'devkit:workspace-link-format': { parseWorkspaceLink },
   'devkit:discovery': { findCatalogCorrection },
   'devkit:http-model': { parseHttpConfig },

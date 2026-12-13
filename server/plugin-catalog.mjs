@@ -77,7 +77,7 @@ export function supportedPluginFor(item, platform, reference = []) {
   if (item?.filename && item.filename !== item.id + '-' + item.version + '.devkit-plugin') return false;
   if (!item?.category || !semver.test(item.version) || !validContributions(item.contributes) ||
       item.id === 'core' || Object.hasOwn(Object.prototype, item.id) || !validDesktop(item)) return false;
-  if (item.client !== undefined && (item.client !== true || !['tool-worker-v1', 'task-search-v1'].includes(item.capability))) return false;
+  if (item.client !== undefined && (item.client !== true || !['tool','enhancement','renderer'].includes(item.kind))) return false;
   if (item.panels !== undefined && (item.panels !== true || item.kind !== 'tool')) return false;
   if (item.collaboration !== undefined && (item.collaboration !== true || !item.contributes.workspaces?.length)) return false;
   if (item.service !== undefined && (!item.service || item.service.version !== 1 ||

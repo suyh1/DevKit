@@ -30,7 +30,9 @@ module.exports = function interactionAudit(window, output) {
   };
   return async id => {
     window.show(); window.focus(); window.webContents.focus();
-    const before = (await snapshot()).tasks[0];
+    const initial = await snapshot(), index = initial.active;
+    const before = initial.tasks[index];
+    assert.ok(before, 'current task saved in snapshot');
     assert.equal(before.toolId, id);
     assert.notEqual(before.output, '', `${id}: sample output`);
     await clipboard.clear();
@@ -48,7 +50,7 @@ module.exports = function interactionAudit(window, output) {
       assert.equal(await js(`document.querySelector('${pane} button[aria-label="导出结果文件"]').disabled`), true);
       assert.equal(await js(`document.querySelector('${pane} .result-routing button').disabled`), true);
       await js(`[...document.querySelectorAll('${pane} .input-card .editor-footer button')].find(b => b.textContent==='撤销').click()`);
-      const restored = (await snapshot()).tasks[0];
+      const restored = (await snapshot()).tasks[index];
       assert.equal(restored.input, before.input, `${id}: undo restores original input`);
       assert.deepEqual(restored.options, before.options, `${id}: undo restores configuration`);
       await run();
@@ -62,16 +64,21 @@ module.exports = function interactionAudit(window, output) {
       assert.equal(await js(`document.querySelector('${pane} button[aria-label="导出结果文件"]').disabled`), true);
       await set(original); await run();
     }
-    const current = (await snapshot()).tasks[0];
+    const current = (await snapshot()).tasks[index];
     await js(`{const el=document.querySelector('${pane} select[aria-label="结果发送目标"]'); el.value='base64'; el.dispatchEvent(new Event('change',{bubbles:true}));}`);
     await js(`document.querySelector('${pane} .result-routing button').click()`);
     await wait(`document.querySelectorAll('.task-tab').length===2 && document.querySelector('${pane} [data-tool]')?.dataset.tool==='base64'`);
-    const routed = await snapshot(), target = routed.tasks[1];
+    const routed = await snapshot(), target = routed.tasks[routed.active];
+    assert.equal(routed.tasks.length,initial.tasks.length+1);
+    assert.notEqual(routed.active,index);
+    for (const [i,draft] of initial.tasks.entries()) {
+      if(i!==index)assert.deepEqual(routed.tasks[i],draft,'untouched draft must survive routing');
+    }
     assert.equal(target.input, current.output, `${id}: exact result transfer`);
-    assert.equal(routed.tasks[0].input, current.input, `${id}: source input remains intact`);
-    assert.deepEqual(routed.tasks[0].options, current.options);
+    assert.equal(routed.tasks[index].input, current.input, `${id}: source input remains intact`);
+    assert.deepEqual(routed.tasks[index].options, current.options);
     await run();
-    const completed = (await snapshot()).tasks[1];
+    const completed = (await snapshot()).tasks[routed.active];
     assert.equal(completed.output, id === 'base64' ? current.input : Buffer.from(current.output, 'utf8').toString('base64'));
     await js(`document.querySelector('.task-tab.selected .tab-close').click()`);
     await wait(`document.querySelectorAll('.task-tab').length===1`);

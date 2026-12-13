@@ -7,7 +7,7 @@ import { ChevronsLeftRight, ClipboardCopy, Download, FileInput, FileSearch, Play
 import LocalFilePicker from '../LocalFilePicker';
 import SegmentedControl from '../SegmentedControl';
 import { MotionButton } from '../Motion';
-import FaviconPreview from './FaviconPreview';
+import {toolClient} from '../tool-clients';
 import FileMeta from '../FileMeta';
 import Skeleton from '../Skeleton';
 import AnalysisTable from './AnalysisTable';
@@ -34,13 +34,8 @@ function useUrl(blob?: Blob) {
 }
 const customBinarySpec = '[{"name":"magic","type":"u16be"},{"name":"flags","type":"bits","bits":["ACK","ENC","FIN"]},{"name":"len","type":"u16le"},{"name":"payload","type":"ascii","length":4},{"name":"crc","type":"crc16-modbus"}]';
 const accept: Record<string, string> = {
-  'excel-inspect': '.xlsx',
-  'jar-inspect': '.jar,.war,.zip',
   'zip-inventory': '.zip,.jar',
-  'parquet-view': '.parquet,.pq',
   'cert-inspect': '.pem,.der,.crt,.cer',
-  'sqlite-inspect': '.sqlite,.sqlite3,.db,.db3',
-  'font-inspect': '.ttf,.otf,.woff,.woff2,.ttc',
 };
 export type FileAnalysisDraft = { file?: File; right?: File; options?: Record<string, string>; pasteText?: string };
 export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
@@ -50,7 +45,9 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
   const plugins = useOfficialPlugins();
   const workerUrl = toolWorkerUrl(id, plugins);
   const entry = plugins.desktop.find(e => e.group === 'tools' && e.id === id && e.fileView);
-  const compareImage = entry?.fileView === 'compare-image';
+  const view = toolClient(id)?.file;
+  const {Fields,ResultFields,Preview,Header} = view ?? {};
+  const compareImage = view?.compare || entry?.fileView === 'compare-image';
   const fields = entry?.fields ?? [];
   const [file, setFile] = useState(initialDraft?.file),
     [right, setRight] = useState(initialDraft?.right),
@@ -67,7 +64,6 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
     [saveMessage, setSaveMessage] = useState(''),
     [busy, setBusy] = useState(false),
     [sheetNames, setSheets] = useState<string[]>([]);
-  const [columnFilter, setColumnFilter] = useState('');
   const [columnNames, setColumns] = useState<string[]>([]);
   const [idx, choose] = useState(0),
     [split, slider] = useState(50),
@@ -79,26 +75,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
     second = useUrl(right),
     chosen = images?.files[idx],
     out = useUrl(chosen?.blob);
-  const [fontFamily, setFontFamily] = useState('');
   useEffect(() => { onDraft?.({ file, right, options: o, pasteText }); }, [onDraft, file, right, o, pasteText]);
-  useEffect(() => {
-    if (id !== 'font-inspect' || !workerUrl || !file || typeof FontFace === 'undefined') { setFontFamily(''); return; }
-    const name = `devkit-font-preview-${Date.now()}`;
-    let active = true;
-    let loaded: FontFace | null = null;
-    try {
-      void file.arrayBuffer().then(bytes => new FontFace(name, bytes).load()).then((f) => {
-        if (!active) return;
-        loaded = f;
-        document.fonts.add(f);
-        setFontFamily(name);
-      }).catch(() => { if (active) setFontFamily(''); });
-    } catch { setFontFamily(''); }
-    return () => {
-      active = false;
-      if (loaded) document.fonts.delete(loaded);
-    };
-  }, [id, file, workerUrl]);
   function reset() {
     seq.current++;
     worker.current?.terminate();
@@ -113,21 +90,19 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
     reset();
   }, [preset, workerUrl]);
   function option(k: string, v: string) {
-    if (k !== 'previewText') reset();
+    if (!view?.live?.includes(k)) reset();
     options(current => ({
       ...current, ...(k === 'template' && v === 'custom' && current.spec === undefined ? { spec: customBinarySpec } : {}), [k]: v,
     }));
   }
-  const selectedColumns = o.columns?.trim() ? o.columns.split(',').map(name => name.trim()) : columnNames;
-  const visibleColumns = columnNames.filter(name => name.toLocaleLowerCase().includes(columnFilter.trim().toLocaleLowerCase()));
   function pick(f: File | undefined, other = false) {
     reset();
     if (other) setRight(f);
     else {
       setFile(f);
       setSheets([]);
-      setColumns([]); setColumnFilter('');
-      options((old) => ({ ...old, sheet: '', columns: '', offset: '0' }));
+      setColumns([]);
+      if (view?.onPick) options(old => ({ ...old, ...view.onPick?.(f) }));
     }
   }
   useEffect(
@@ -218,32 +193,28 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
       <TextInput value={o[key] ?? ''} placeholder={example} onChange={(e) => option(key, e.target.value)} />
     </label>
   );
-  const isImage = compareImage || imageTools.has(id);
-  const isKit = id === 'favicon-kit';
-  const hasSecond = ['zip-inventory', 'pixel-diff', 'bundle-size', 'source-map'].includes(id);
-  const sourceLabel = id === 'zip-inventory' ? '第一个压缩包' : isKit ? '图标母图' : id === 'pixel-diff' ? '原图' : isImage ? '源图片' : '源文件';
-  const secondLabels: Record<string, string> = {
-    'pixel-diff': '对照图',
-    'zip-inventory': '第二个压缩包（可选）',
-    'source-map': '异常堆栈（可在右侧粘贴）',
-    'bundle-size': '新版构建统计（可在右侧粘贴）',
-  };
+  const controls = {file,options:o,option,choices:sheetNames,columnNames,text,select};
+  const isImage = view?.image || compareImage || imageTools.has(id);
+  const pair = !!view?.second;
+  const hasSecond = pair || id === 'zip-inventory';
+  const sourceLabel = view?.source ?? (id === 'zip-inventory' ? '第一个压缩包' : isImage ? '源图片' : '源文件');
+  const extensions = view?.accept ?? accept[id];
   function drop(files: File[], other = false) {
     if (files[0]) pick(files[0], other);
     if (!other && hasSecond && files[1]) pick(files[1], true);
   }
   const field = (other = false) => {
     const selected = other ? right : file;
-    const label = other ? (secondLabels[id] ?? '第二张截图') : sourceLabel;
-    const format = isImage ? '图片' : accept[id]?.replaceAll('.', '').split(',').join(' / ').toUpperCase();
+    const label = other ? (view?.second ?? '第二个压缩包（可选）') : sourceLabel;
+    const format = isImage ? '图片' : extensions?.replaceAll('.', '').split(',').join(' / ').toUpperCase();
     return (
       <div className="file-source">
-        {hasSecond && id !== 'pixel-diff' && <strong>{label}</strong>}
+        {hasSecond && !pair && <strong>{label}</strong>}
         <LocalFilePicker
-          showSelection={id !== 'pixel-diff'}
+          showSelection={!pair}
           label={(selected ? '更换' : '选择') + label.replace('（可选）', '')}
-          hint={id === 'pixel-diff' ? undefined : ['或拖入此处', format, isImage ? '≤ 64 MiB' : '≤ 128 MiB'].filter(Boolean).join(' · ')}
-          accept={isImage ? 'image/*' : accept[id]}
+          hint={pair ? undefined : ['或拖入此处', format, isImage ? '≤ 64 MiB' : '≤ 128 MiB'].filter(Boolean).join(' · ')}
+          accept={isImage ? 'image/*' : extensions}
           onFiles={(files) => drop(files, other)}
         />
         {selected && (
@@ -285,9 +256,9 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
         <section className="file-input-panel">
           <div className="file-panel-title">
             <FileInput size={18} />
-            <h2>{id === 'pixel-diff' ? '待比较的截图' : spec?.inputLabel ?? '二维码图片'}</h2>
+            <h2>{view?.title ?? spec?.inputLabel ?? '二维码图片'}</h2>
           </div>
-          {id === 'pixel-diff' && <small className="pixel-file-hint">选择或拖入两张图片，每张最多 64 MiB。</small>}
+          {view?.hint && <small>{view.hint}</small>}
           <div className="file-sources">
             {field()}
             {hasSecond && field(true)}
@@ -320,54 +291,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
               </>
             )}
             {id === 'cert-inspect' && text('host', '核对域名', 'www.example.com')}
-            {id === 'parquet-view' && (
-              <>
-                {text('columns', '导出列（默认全部）', 'id,name')}
-                {text('offset', '起始行偏移', '0')}
-                {text('limit', '读取行数', '按单元格上限自动读取')}
-                {columnNames.length > 0 && <>
-                  <label>查找列名<input type="search" value={columnFilter} onChange={e => setColumnFilter(e.target.value)} /></label>
-                  <label>选择导出列 · {selectedColumns.length} / {columnNames.length}
-                    <select multiple value={selectedColumns} onChange={e => {
-                      const next = new Set(selectedColumns.filter(name => !visibleColumns.includes(name)));
-                      for (const opt of e.target.selectedOptions) next.add(opt.value);
-                      option('columns', columnNames.filter(name => next.has(name)).join(','));
-                    }}>
-                      {visibleColumns.map(name => <option key={name}>{name}</option>)}
-                    </select>
-                  </label>
-                  {!visibleColumns.length && <small>无匹配列名</small>}
-                </>}
-              </>
-            )}
-            {id === 'font-inspect' && (
-              <>
-                {text('previewText', '自定义预览样字', 'DevKit 开发者工具箱 0123456789 AaBbCc')}
-              </>
-            )}
-            {id === 'pixel-diff' && (
-              <>
-                <label>
-                  色差容差 {o.tolerance ?? '0.1'}
-                  <input
-                    type="range"
-                    min="0"
-                    max="1"
-                    step=".01"
-                    value={o.tolerance ?? '.1'}
-                    onChange={(e) => option('tolerance', e.target.value)}
-                  />
-                </label>
-                <label>
-                  <input
-                    className="form-check" type="checkbox"
-                    checked={o.aa === 'on'}
-                    onChange={(e) => option('aa', e.target.checked ? 'on' : 'off')}
-                  />
-                  计入抗锯齿像素
-                </label>
-              </>
-            )}
+            {Fields && <Fields key={original} {...controls} />}
             {fields.map(f => {
               if(f.hideWhen && params[f.hideWhen.key] === f.hideWhen.value) return null;
               const value = params[f.key];
@@ -440,7 +364,6 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
                 </select>
               </label>
             )}
-            {id === 'favicon-kit' && text('name', '应用名称', '应用')}
           </div>
           {id === 'encoding-repair' && !file && pasteText && (
             <small>将按 UTF-8 读取粘贴文本，再应用所选修复。</small>
@@ -450,7 +373,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
               className="run-button"
               busy={busy}
               disabled={
-                busy || !(file || (['encoding-repair', 'binary-struct'].includes(id) && pasteText.trim())) || (id === 'pixel-diff' && !right)
+                busy || !(file || (['encoding-repair', 'binary-struct'].includes(id) && pasteText.trim())) || (pair && !right)
               }
               onClick={() => void run()}
             >
@@ -470,66 +393,39 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
           </details>
         </section>
         <section className="file-output-panel">
-          {isKit ? (
-            <FaviconPreview
-              src={file && file.size <= 64 * 1024 * 1024 ? original : ''}
-              name={o.name ?? ''}
-              hasFile={!!file}
-            />
+          {Header ? (
+            <Header {...controls} src={file && file.size <= 64 * 1024 * 1024 ? original : ''} hasFile={!!file} />
           ) : (
             <div className="file-panel-title">
               <FileSearch size={18} />
               <h2>{spec?.outputLabel ?? '识别结果'}</h2>
             </div>
           )}
-          {(id === 'excel-inspect' || id === 'sqlite-inspect') && file && <div className="analysis-fields file-options">
-            {id === 'excel-inspect' &&
-              sheetNames.length > 0 &&
-              select('sheet', '工作表', sheetNames, o.sheet || sheetNames[0])}
-            {id === 'sqlite-inspect' && (
-              <>
-                {sheetNames.length > 0 && select('sheet', '查看数据表', sheetNames, o.sheet || sheetNames[0])}
-                {text('query', '行内容筛选（可选）', '关键词')}
-                {text('offset', '起始行偏移', '0')}
-                {text('limit', '每批行数（最多 5000）', '500')}
-              </>
-            )}
-          </div>}
+          {ResultFields && file && <div className="analysis-fields file-options"><ResultFields {...controls}/></div>}
           {error && (
             <p className="file-error" role="alert">
               {error}
             </p>
           )}
-          {!isKit && !busy && !summary && !error && (
+          {!Header && !busy && !summary && !error && (
             <div className="file-result-empty">
               <FileSearch size={32} strokeWidth={1.4} />
               <strong>{file || pasteText ? '等待处理' : '等待输入'}</strong>
               <span>
-                {id === 'pixel-diff'
-                  ? '选择两张截图后可查看对照和像素差异。'
-                  : '处理完成后可在此查看和导出结果。'}
+                {view?.empty ?? '处理完成后可在此查看和导出结果。'}
               </span>
             </div>
           )}
           {busy && <Skeleton kind="list" label="正在分析本地文件" />}
-          {id === 'font-inspect' && fontFamily && (
-            <div className="font-preview-waterfall" style={{ fontFamily: `"${fontFamily}", sans-serif`, padding: '14px 16px', border: '1px solid var(--line)', borderRadius: '10px', background: 'var(--soft)', display: 'grid', gap: '8px' }}>
-              {[28, 20, 15, 12].map((sz) => (
-                <div key={sz} style={{ fontSize: `${sz}px`, lineHeight: 1.4, wordBreak: 'break-word' }}>
-                  <small style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--muted)', marginRight: '8px' }}>{sz}px</small>
-                  {o.previewText || 'DevKit 开发者工具箱 0123456789 AaBbCc 汉字排版预览'}
-                </div>
-              ))}
-            </div>
-          )}
+          {Preview && <Preview {...controls}/>}
           {saveMessage && <p role="status">{saveMessage}</p>}
           {summary && <pre role="status">{summary}</pre>}
           {report?.rows && <AnalysisTable text={report.rows} />}
-          {report?.data && ['excel-inspect', 'parquet-view', 'sqlite-inspect'].includes(id) && <section aria-label="行数据">
+          {report?.data && view?.table && <section aria-label="行数据">
             <h3>行数据</h3><AnalysisTable text={report.data} />
           </section>}
           {report?.sourceText && <pre>{report.sourceText}</pre>}
-          {report?.data && !['excel-inspect', 'parquet-view', 'sqlite-inspect'].includes(id) && (
+          {report?.data && !view?.table && (
             <FloatingDetails>
               <summary>查看导出数据</summary>
               <pre>{report.data.slice(0, 16000)}</pre>
@@ -550,7 +446,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
           ) : (
             chosen && <FileMeta name={chosen.name} encoding={chosen.blob.size.toLocaleString() + ' 字节'} />
           )}
-          {images && (compareImage || ['pixel-diff', 'vision-sim'].includes(id)) && (
+          {images && (compareImage || id === 'vision-sim') && (
             <>
               <div className="analysis-fields">
                 <label>
@@ -569,7 +465,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
                   <img src={original} alt="原图" />
                   <img
                     style={{ clipPath: 'inset(0 0 0 ' + split + '%)' }}
-                    src={id === 'pixel-diff' ? second : out}
+                    src={pair ? second : out}
                     alt="对照图"
                   />
                   <i className="image-compare-line" style={{ left: split + '%' }} aria-hidden="true">
@@ -587,9 +483,9 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
               </div>
               <div className="image-compare-legend">
                 <span>原图 · {file?.size.toLocaleString()} 字节</span>
-                <span>{id === 'pixel-diff' ? '第二张截图 · ' + (right?.size ?? 0).toLocaleString() : id === 'vision-sim' ? '仿真视图 · ' + (chosen?.blob.size ?? 0).toLocaleString() : '处理结果 · ' + (chosen?.blob.size ?? 0).toLocaleString()} 字节</span>
+                <span>{pair ? view?.secondCaption + ' · ' + (right?.size ?? 0).toLocaleString() : id === 'vision-sim' ? '仿真视图 · ' + (chosen?.blob.size ?? 0).toLocaleString() : '处理结果 · ' + (chosen?.blob.size ?? 0).toLocaleString()} 字节</span>
               </div>
-              {id === 'pixel-diff' && <img className="analysis-heatmap" src={out} alt="不同像素热图" />}
+              {view?.resultImage && <img className="analysis-heatmap" src={out} alt={view.resultImage} />}
             </>
           )}
           <div className="analysis-actions">
@@ -609,7 +505,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
                 onClick={() => {
                   const extension = report?.ext ?? 'csv';
                   const stem = file?.name.replace(/\.[^.]+$/, '') || 'result';
-                  const table = ['excel-inspect', 'sqlite-inspect'].includes(id) ? o.sheet || sheetNames[0] : '';
+                  const table = view?.exportSuffix?.(o,sheetNames);
                   const filename = chosen?.name ?? [stem, table].filter(Boolean).join('-') + '.' + extension;
                   setSaveMessage('');
                   void saveBlob(chosen?.blob ?? report?.blob ?? new Blob([exportText ?? '']), filename)
@@ -617,7 +513,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
                 }}
               >
                 <Download size={15} />
-                {isKit ? '下载图标 ZIP' : '下载结果'}
+                {view?.download ?? '下载结果'}
               </MotionButton>
             )}
           </div>

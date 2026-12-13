@@ -9,44 +9,26 @@ const baseModules = [
   { id: 'monitor', name: '监控中心', description: '定时 HTTP/TCP 检测，可关联项目、本机与远程应用服务或远程主机，支持维护窗口、故障恢复记录、HTTPS 证书到期提醒与 Webhook 通知。', category: '工作台', badge: '共享' },
   { id: 'http', name: 'HTTP 调试', description: '可局域网共享的 API 项目、接口设计、文档与调试，支持快速请求、multipart 字段与文件上传、环境变量、接口集合回归、响应 Schema 校验及 OpenAPI/Swagger 导入导出。', category: '工作台', badge: '共享' },
   { id: 'projects', name: '项目中心', description: '管理项目入口与环境档案，关联 API、应用服务、Nginx 和监控，查看项目运维总览。', category: '工作台', badge: '共享' },
-  { id: 'git', name: 'Git 仓库管理', description: '选择文件批量暂存或按差异块暂存，提交并预览推送，在提交图查看分叉、合并、分支与标签。支持克隆、冲突处理和逐仓库授权。', category: '工作台', badge: '共享' },
-  { id: 'dev-docs', name: '开发文档管理', description: '按文件夹收藏与编写开发文档，全文检索说明、命令和用法示例，查看历史版本。', category: '工作台', badge: '共享' },
-  { id: 'knowledge', name: '团队知识库', description: '按目录、项目和标签组织团队知识，在独立 Markdown 写作页编辑、恢复草稿，批量引用文档与实例，搜索正文并分享章节链接。', category: '工作台', badge: '共享' },
-  { id: 'project-todos', name: '待办清单', description: '像编辑文本文件一样管理待办，支持分组、标签、快捷键、归档、清单导入导出及局域网共享。', category: '工作台', badge: '共享' },
-  { id: 'project-archive', name: '代码项目打包', description: '把代码项目压缩成 ZIP 或 tar.gz。可选择授权文件夹，设置排除规则和保存目录，将多个项目合并或分别打包。', category: '工作台', badge: '共享' },
   { id: 'file-shares', name: '本机文件共享管理', description: '通过共享清单和详情查看状态、端口和文件范围，管理多项只读共享并在网页下载文件或文件夹 ZIP。', category: '工作台', badge: '共享' },
   { id: 'transfer', name: '局域网快传', description: '电脑与手机之间、两台电脑之间均可传送文件。默认凭密码在线直传，需要离线取件或发送文字、链接时可选支持断点续传的主机暂存。支持通过局域网 IP 和端口直接打开快传页。', category: '工作台', badge: '共享' },
-  { id: 'mock', name: '接口模拟服务', description: '按 Schema 或模板生成局域网 HTTP 响应，按请求字段切换场景，查看命中原因并重放请求。项目基础地址支持共享数据集的增删改查。', category: '工作台', badge: '共享' },
-  { id: 'relay', name: '跨网路由与隧道', description: '填写跳板机 A 的 IPv4，一键为访问设备配置网段路由或 WireGuard 隧道，用原 IP 访问局域网服务。可取消部署并恢复网络设置。也支持双主机路由和指定服务转发。', category: '工作台', badge: '共享' },
-  { id: 'whiteboard', name: '截图协作白板', description: '在共享截图或空白画布上同步绘制、圈选、连箭头和文字标注，可导出 PNG。', category: '工作台', badge: '共享' },
   { id: 'nginx', name: 'Nginx 配置', description: '按主机分组管理本机和远程 Windows / Linux 实例，支持配置草稿检查、影响确认、备份、应用及失败恢复。', category: '工作台', badge: '共享' },
   { id: 'jar', name: '服务管理', description: '按主机管理 Java JAR、npm 项目、可执行程序和解释器脚本，关联项目中心入口，替换服务文件并管理启停、日志、健康检查和系统自启。', category: '工作台', badge: '共享', group: 'ops' },
   { id: 'lan-hosts', name: '远程主机与终端', description: '创建 SSH、Telnet、串口、FTP/FTPS、SFTP、VNC、RDP 和 DevKit 共享会话，支持内嵌远程桌面、SFTP 双栏文件传输与队列、主机发现、端口监控与网络唤醒。', category: '工作台', badge: '共享', group: 'ops' },
-  { id: 'db-workbench', name: '数据库与缓存工作台', description: '管理 Redis、SQLite、MySQL 与 PostgreSQL 连接档案，支持前缀 Key 浏览、表结构检查、只读 SQL/命令执行、结果分页与查询收藏，写操作独立授权。', category: '工作台', badge: '共享', group: 'api-data' },
-  { id: 'containers', name: '容器与 Compose 管理', description: '登记 Docker / Podman Compose 项目目录，编辑与备份编排 YAML，查看容器状态与限量日志，按授权执行启停、重建与拉取。', category: '工作台', badge: '共享', group: 'ops' },
-  { id: 'cron-jobs', name: '定时任务调度中心', description: '统一管理跨平台定时脚本与批处理任务，预览未来触发时间，支持手动触发、超时控制、执行历史留痕及四平台系统调度片段导出。', category: '工作台', badge: '共享', group: 'ops' },
-  { id: 'env-vault', name: '团队环境配置与密钥中心', description: '按项目与环境集中维护变量与密钥，支持敏感值默认掩码、授权明文查看审计、版本历史、环境差异对照与 .env / JSON 导出。', category: '工作台', badge: '共享', group: 'dev' },
-  { id: 'runbooks', name: '运维脚本库与参数化手册', description: '沉淀团队排障与巡检模板，使用 {{参数}} 表单动态生成最终命令并标注风险等级，支持授权后在主机执行并记录结果。', category: '工作台', badge: '共享', group: 'collab' },
-  { id: 'audit-release', name: '发布单与操作审计中心', description: '汇总跨模块共享与运维操作审计时间线，维护包含核查清单、关联模块与回滚预案的团队发布单。', category: '工作台', badge: '共享', group: 'dev' },
   { id: 'net-diag', name: 'Hosts 与端口进程管理', description: '维护可切换的多套 Hosts 方案并自动备份系统 hosts，实时查看 Windows / Linux / macOS 监听端口与占用进程并支持授权终止。', category: '工作台', badge: '共享', group: 'ops' },
-  { id: 'traffic-proxy', name: 'HTTP 代理与故障注入', description: '管理多个可同时运行的 HTTP 反向代理，按代理查看联调流量，按路径注入延迟抖动、状态码、弱网限速、TCP 断流或 JSON 改写，一键导出 HAR 或固化为 Mock。', category: '工作台', badge: '共享', group: 'api-data' },
-  { id: 'incident-blackbox', name: '故障快照与复盘', description: '一键并发采集脱敏日志、应用服务、监控、容器、监听端口与配置键快照，支持多源时钟校准时间线、团队协作批注及一键沉淀复盘到知识库。', category: '工作台', badge: '共享', group: 'ops' },
-  { id: 'protocol-lab', name: '网络与串口协议调试', description: '统一调试 WebSocket、SSE、TCP 客户端/模拟服务端、UDP 与本机串口，内置声明式二进制帧位域解码与非 HTTP 自动应答 Mock 引擎。', category: '工作台', badge: '共享', group: 'api-data' },
-  { id: 'fleet-radar', name: '多机环境基线比对', description: '并发采集本机、SSH 远程主机或离线导入的环境基线指纹，以横向矩阵标红 OS/glibc/运行时/时钟偏移与目录哈希漂移，并导出验收报告。', category: '工作台', badge: '共享', group: 'ops' },
 ] as const;
 
-export type WorkspaceModuleId = typeof baseModules[number]['id'];
+export type WorkspaceModuleId = string;
 export type WorkspaceModule = {
   id: WorkspaceModuleId; name: string; description: string; category: string;
-  badge: string; group?: string;
+  badge: string; group?: string; aliases?:string[];
 };
 export const workspaceModules: WorkspaceModule[] = [...baseModules];
 
 export const sharedModuleGroups = [
-  { id: 'dev', name: '项目与研发', description: '项目入口、代码仓库、配置密钥与发布追踪', ids: ['projects', 'git', 'env-vault', 'project-todos', 'audit-release'] as const },
-  { id: 'api-data', name: '接口与数据', description: 'API 调试、接口模拟、流量代理、实时协议与数据库查询', ids: ['http', 'mock', 'traffic-proxy', 'protocol-lab', 'db-workbench'] as const },
-  { id: 'ops', name: '运维与基础设施', description: '应用服务、容器、定时调度、监控日志、故障快照与主机网络', ids: ['jar', 'nginx', 'containers', 'cron-jobs', 'monitor', 'logs', 'incident-blackbox', 'lan-hosts', 'fleet-radar', 'net-diag', 'relay'] as const },
-  { id: 'collab', name: '协作与文档', description: '开发手册、知识库、脚本模板与局域网传输', ids: ['dev-docs', 'knowledge', 'runbooks', 'transfer', 'project-archive', 'file-shares', 'whiteboard'] as const },
+  { id: 'dev', name: '项目与研发', description: '项目入口、代码仓库、配置密钥与发布追踪', ids: ['projects'] as string[] },
+  { id: 'api-data', name: '接口与数据', description: 'API 调试、接口模拟、流量代理、实时协议与数据库查询', ids: ['http'] as string[] },
+  { id: 'ops', name: '运维与基础设施', description: '应用服务、容器、定时调度、监控日志、故障快照与主机网络', ids: ['jar', 'nginx', 'monitor', 'logs', 'lan-hosts', 'net-diag'] as string[] },
+  { id: 'collab', name: '协作与文档', description: '开发手册、知识库、脚本模板与局域网传输', ids: ['transfer', 'file-shares'] as string[] },
 ] as const;
 
 export type SharedModuleGroupId = typeof sharedModuleGroups[number]['id'];

@@ -41,6 +41,9 @@ export function createPluginRegistry(active) {
           sharing[id] = {
             owner: plugin.publisher + '/' + plugin.logicalId,
             ...(entry?.component && { component:entry.component }),
+            ...(entry?.icon && {icon:entry.icon}),
+            ...(entry?.hint && {hint:entry.hint}),
+            ...(entry?.relatedFrom && {relatedFrom:entry.relatedFrom}),
             ...(entry?.section && { section:entry.section }),
             ...(entry?.guide && {guide:entry.guide}),
             collaborationPreset:entry?.collaborationPreset===true, id, name:entry?.name ?? plugin.name, description:entry?.sharingDescription ?? entry?.description ?? plugin.description,

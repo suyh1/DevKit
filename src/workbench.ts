@@ -88,7 +88,7 @@ export function validatePreferences(value: unknown): Preferences {
     startup: normalizeToolId(source.startup) ?? 'home', displayMode: choose('displayMode', ['normal', 'performance']),
     sharedModuleOrder: normalizeSharedModuleOrder(source.sharedModuleOrder),
     pinnedSharedModules: Array.isArray(source.pinnedSharedModules)
-      ? [...new Set(source.pinnedSharedModules.filter((id): id is WorkspaceModuleId => defaultSharedModuleOrder.includes(id as WorkspaceModuleId)))].slice(0, 10)
+      ? [...new Set(source.pinnedSharedModules.filter((id): id is WorkspaceModuleId => workspaceModules.some(item => item.id === id)))].slice(0, 10)
       : [...defaultPinnedSharedModules],
     sharedNavView: choose('sharedNavView', ['grouped', 'custom']),
   };

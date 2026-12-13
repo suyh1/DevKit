@@ -292,7 +292,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   const canOpen = (id: Page) => plugins.ready && services[id]?.enabled && Object.hasOwn(plugins.registry.workspaces, id);
   const available = orderedModules.filter(item => canOpen(item.id));
   const page = canOpen(selectedPage) ? selectedPage : undefined;
-  const active: SharingServices[string] | undefined = page && services[page];
+  const active: SharingServices[string] | undefined = page ? services[page] : undefined;
   const sharedTabs = useSharedTabs();
   const [httpInitial, setHttpInitial] = useState<HttpDraft | null>(null);
   const [showPassword, setShowPassword] = useState(false);

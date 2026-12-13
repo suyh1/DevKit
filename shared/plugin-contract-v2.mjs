@@ -87,6 +87,9 @@ export function validateDeclaration(item) {
     ['own','shared'].includes(a.scope) && typeof a.write === 'boolean' &&
     Number.isSafeInteger(a.maxBytes) && a.maxBytes > 0 && a.maxBytes <= 1048576, 'actions.' + a.id);
   for (const e of item.desktop ?? []) {
+    if(e.statusText!==undefined)check(e.group==='workspaces' && label(e.statusText),'statusText');
+    if(e.relatedFrom!==undefined)check(e.group==='workspaces' && list(e.relatedFrom,x=>id(x) && x!==e.id,1,32),'relatedFrom');
+    if(e.aliases!==undefined)check(list(e.aliases,label,0,128),'aliases');
     if (e.analysis !== undefined) {
       const a=e.analysis;
       if (a?.table!==undefined) check(label(a.table?.label) && [a.table.columns,a.table.details].every(n=>Number.isInteger(n)&&n>0&&n<=128),'analysis.table');

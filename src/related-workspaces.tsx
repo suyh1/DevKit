@@ -31,7 +31,7 @@ export function workspaceRestriction<P extends WorkspaceModuleId>(page: P, ...re
   const access = remoteAccess();
   if (!access) return '';
   const grant = access.services?.[page];
-  const name = workspaceModules.find(item => item.id === page)!.name;
+  const name = workspaceModules.find(item => item.id === page)?.name ?? '共享栏目';
   if (!grant?.enabled) return `「${name}」未向当前访客共享。`;
   const missing = required.find(key => !grant[key]);
   return missing ? `当前访客没有「${name}」的${permissions[missing]}权限。` : '';

@@ -1,3 +1,4 @@
+import {toolClient} from './tool-clients';
 import { tools, type ToolId, type Options } from './tools';
 import { workspaceModules, type WorkspaceModuleId } from './catalog';
 import { findTaskAction, normalizeActionQuery, searchProvider } from './task-discovery';
@@ -90,6 +91,14 @@ export function suggestedRecordPath(data: unknown) {
 export function inspectContent(input: string, fileName?: string): { suggestions: Suggestion[]; plainText?: boolean } {
   if (input.length > DETECTION_LIMIT) throw new Error('内容识别最多支持 200,000 字符，请直接导入目标工具处理更大的内容。');
   if (searchProvider) return searchProvider.inspectContent(input, fileName);
+  if (fileName) {
+    const suggestions: Suggestion[] = [];
+    for (const item of tools) {
+      const options=toolClient(item.id)?.fileOptions?.(fileName);
+      if (options) suggestions.push({kind:'tool',id:item.id,name:item.name,reason:'按文件类型打开',input,options});
+    }
+    if (suggestions.length) return {suggestions};
+  }
   const match = findTaskAction(input);
   if (match) return { suggestions: [match] };
   const name = normalizeActionQuery(input);
