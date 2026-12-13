@@ -89,6 +89,8 @@ export function validateDeclaration(item) {
   for (const e of item.desktop ?? []) {
     if (e.analysis !== undefined) {
       const a=e.analysis;
+      if (a?.table!==undefined) check(label(a.table?.label) && [a.table.columns,a.table.details].every(n=>Number.isInteger(n)&&n>0&&n<=128),'analysis.table');
+      if (a?.largeFile!==undefined) check(typeof a.largeFile==='boolean','analysis.largeFile');
       check(e.group==='tools' && a && ['file','csv','svg','auto','sql','json','txt','md','xml'].includes(a.ext) &&
         (a.second===undefined || label(a.second)) &&
         (a.sampleTarget===undefined || (label(a.second) && typeof a.sampleTarget==='string' && a.sampleTarget.length<=65536)) &&
@@ -107,6 +109,7 @@ export function validateDeclaration(item) {
       if (f.entries) check(list(f.entries.map(pair=>pair[0]),label,1,64) &&
         f.entries.every(pair=>Array.isArray(pair) && pair.length === 2 && label(pair[1])) &&
         f.entries.some(pair=>pair[0] === f.default),'fields.entries');
+      if (f.area!==undefined) check(['input','output','toolbar'].includes(f.area),'fields.area');
       if (f.hideWhen !== undefined) {
         const other = fields.find(x=>x.key === f.hideWhen?.key);
         check(other && other !== f && !other.hideWhen && other.entries?.some(([value])=>value===f.hideWhen.value),'fields.hideWhen');

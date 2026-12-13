@@ -3,9 +3,8 @@ import type { Options } from './tools';
 import { jsonObjectFields, jsonTree } from './result-model';
 import type { JsonNode } from './result-model';
 
-export type DeveloperToolId = 'code-format' | 'json-path' | 'json-schema' | 'query-string' | 'http-code' | 'cron' | 'env' | 'properties' | 'hmac' | 'unicode' | 'css-unit' | 'http-status';
+export type DeveloperToolId = 'json-path' | 'json-schema' | 'query-string' | 'http-code' | 'cron' | 'env' | 'properties' | 'hmac' | 'unicode' | 'css-unit' | 'http-status';
 export const developerDefaults: Record<DeveloperToolId, Options> = {
-  'code-format': { language: 'babel', indent: '2', quotes: 'single' },
   'json-path': { path: '$.users[*].name' }, 'json-schema': { mode: 'infer', schema: '' },
   'query-string': { mode: 'decode' }, 'http-code': { style: 'fetch' },
   cron: { start: '', count: '10' }, env: { mode: 'decode', target: '' }, properties: { mode: 'decode' },
@@ -13,7 +12,6 @@ export const developerDefaults: Record<DeveloperToolId, Options> = {
   'css-unit': { from: 'px', to: 'rem', base: '16', viewport: '1440' }, 'http-status': {},
 };
 export const developerTools: { id: DeveloperToolId; name: string; english: string; category: string; description: string; sample: string }[] = [
-  { id: 'code-format', name: '前端代码格式化', english: 'Code Formatter', category: '代码与查询', description: '按需安装官方插件，用 Prettier 在本地整理 JS / JSX、TS / TSX、CSS / SCSS 和 HTML。每次最多 200,000 字符，不执行代码。', sample: 'const users=[{name:"Alice",active:true}];const names=users.map(user=>user.name)' },
   { id: 'json-path', name: 'JSON 路径提取', english: 'JSON Path Selector', category: '结构化数据', description: '支持 $.field、[0]、["字段"] 与 [*]，始终输出匹配值数组，保留数字原文。不是完整 JSONPath；最多 300,000 字符、8,000 节点。', sample: '{"users":[{"id":9007199254740993,"name":"Alice"},{"id":2,"name":"张三"}]}' },
   { id: 'json-schema', name: 'JSON Schema 生成与校验', english: 'JSON Schema Generator', category: '结构化数据', description: '从样本推断 Draft 2020-12 Schema，或独立校验样本，列出字段路径与错误原因。样本推断不代表完整业务约束；最多 300,000 字符、8,000 节点。', sample: '{"users":[{"id":1,"name":"Alice"},{"id":2,"active":true}],"next":null}' },
   { id: 'query-string', name: 'Query 参数转换', english: 'Query String Converter', category: '编码与解析', description: 'Query 与 JSON 字符串对象互转，同名参数保留为数组，+ 按空格解码。输入为参数串（可带 ?），不接受完整 URL。', sample: 'name=%E5%BC%A0%E4%B8%89&tag=java&tag=react&empty=&q=hello+world' },

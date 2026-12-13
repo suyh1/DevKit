@@ -2,7 +2,7 @@ import { byAnalysis } from './catalog';
 import type { Opt } from './tabular';
 import type { FileReport } from './file-analysis';
 
-export const largeReports = new Set(['har-waterfall', 'source-map', 'cpu-profile', 'bundle-size', 'log-analyze']);
+export const largeReports = {has:(id:string)=>id==='har-waterfall'||id==='log-analyze'||byAnalysis.get(id)?.largeFile===true};
 function preview(text: string, limit: number) {
   let quoted = false,
     lines = 0;

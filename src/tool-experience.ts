@@ -1,3 +1,4 @@
+import {toolClient} from './tool-clients';
 import { mapAnalysis } from './analysis/catalog';
 import type { Options, ToolId } from './tools';
 
@@ -17,7 +18,6 @@ export const toolExperiences: Record<ToolId, Experience> = {
   json: entry('format', 'JSON 文档', '格式化与结构', '整理 JSON', '整理缩进后浏览结构，保留数字原文与重复字段。带外层引号的转义 JSON 可选择“字符串 → JSON”。'),
   xml: entry('format', 'XML 文档', '整理后的 XML', '整理 XML', '按文档结构整理缩进，保留注释、CDATA 与空白约定。'),
   sql: entry('format', 'SQL 查询', '整理后的查询', '整理 SQL', '选择数据库方言后整理查询；此处不会执行 SQL。'),
-  'code-format': entry('format', '源代码', '格式化代码', '格式化代码', '选择实际源码语言，再统一缩进和引号。'),
   'json-code': entry('convert', 'JSON 样本', '类型定义', '生成类型', '以样本推断类型，左右对照检查字段和可选性。'),
   'type-json': entry('convert', '类型定义', 'JSON 示例', '生成示例', '选择源语言与根类型，检查嵌套字段生成的示例值。'),
   'json-schema': entry('convert', 'JSON 样本', 'JSON Schema', '推断 Schema', '从样本推断结构；生成后仍需补充业务约束。'),
@@ -76,11 +76,9 @@ const conversions: Partial<Record<ToolId, Conversion>> = {
 };
 
 export function experienceFor(id: ToolId, options: Options): Experience {
-  if (id === 'proto-diff' && (options.mode === 'encode' || options.mode === 'decode')) {
-    const encode = options.mode === 'encode';
-    return entry('compare', '.proto 或 Base64 描述符集', encode ? 'Protobuf Base64' : 'JSON 消息', encode ? '编码消息' : '解码消息',
-      '使用自包含的 .proto 或含依赖的 FileDescriptorSet。多个消息需指定全名。');
-  }
+  const view=toolClient(id)?.reportOptions?.(options);
+  const base=toolExperiences[id];
+  if (view && base) return entry(base.workflow, view.input??base.input,view.output??base.output,view.action??base.action,view.hint??base.hint);
   if (id === 'yaml' && (options.mode === 'toml-yaml' || options.mode === 'yaml-toml')) {
     const [from, to] = options.mode.toUpperCase().split('-');
     return entry('convert', from, to, '转换为 ' + to, '转换后可复制或导出。TOML 无法表示 null。');

@@ -29,14 +29,23 @@ it('reserves precisely the built-in tool slots, even when no plugin is installed
   expect(new Set(tools.map(tool => tool.id).filter(id => !pluginToolIds.has(id)))).toEqual(builtInToolIds);
 });
 it('restores compatible definitions when an updated package is disabled', () => {
-  const base = tools.find(item => pluginToolIds.has(item.id))!;
+  expect(tools.filter(item=>pluginToolIds.has(item.id))).toHaveLength(0);
+  const id=[...pluginToolIds][0];
+  const original: DesktopEntry={provider:'installed',group:'tools',id,name:'原版标题',description:'旧版说明',sample:'original'};
+  const providers={...empty,tools:{[id]:'installed'}};
+  syncDesktopEntries([original],providers);
+  const base=tools.find(item=>item.id===id)!;
+  expect(base.name).toBe(original.name);
   const entry: DesktopEntry = { provider: 'installed', group: 'tools', id: base.id, declared: true,
     name: '自定义标题', description: '在插件中维护的说明', sample: 'MySample', commands: ['运行示例'] };
   syncDesktopEntries([entry], { ...empty, tools: { [base.id]: 'installed' } });
   expect(tools.find(item => item.id === base.id)).toMatchObject({ name: entry.name, sample: entry.sample });
   expect(findTaskAction('运行示例 AbC')?.id).toBe(base.id);
   syncDesktopEntries([], empty);
-  expect(tools.find(item => item.id === base.id)).toBe(base);
+  expect(tools.find(item => item.id === base.id)).toBeUndefined();
+  expect(findTaskAction('运行示例 AbC')).toBeUndefined();
+  syncDesktopEntries([original],providers);
+  expect(tools.find(item=>item.id===base.id)).toEqual(base);
 });
 
 it('publishes only live entries to navigation, search, overview input and local semantic search', () => {

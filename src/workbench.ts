@@ -50,25 +50,16 @@ export function editTask(task: Task, patch: Partial<Task>): Task {
 export function pairedAnalysisSample(task: Task): Partial<Task> | undefined {
   const analysis = byAnalysis.get(task.toolId);
   if (!analysis?.sampleTarget) return;
-  const mode = task.toolId === 'proto-diff' ? task.options.mode : undefined;
-  const target = mode === 'encode' ? '{"name":"Ada","age":42}' : mode === 'decode' ? 'CgNBZGEQKg==' : analysis.sampleTarget;
+  const sample = toolClient(task.toolId)?.reportOptions?.(task.options).sampleOptions;
   return {
     input: analysis.sample, fileName: undefined, encoding: undefined,
-    options: { ...task.options, target, ...((mode === 'encode' || mode === 'decode') && { messageType: '' }), targetFileName: '', targetEncoding: '' },
+    options: { ...task.options, target:analysis.sampleTarget, ...sample, targetFileName: '', targetEncoding: '' },
   };
 }
 export function changeToolOption(task: Task, key: string, value: string): Partial<Task> {
   const options = { ...task.options, [key]: value };
-  if (task.toolId === 'proto-diff' && key === 'mode' && task.options.mode !== value) {
-    const from = task.options.mode;
-    options['draft-' + from] = task.options.target;
-    const inverse = (from === 'encode' && value === 'decode') || (from === 'decode' && value === 'encode');
-    options.target = options['draft-' + value] || (inverse && task.status === 'success' ? task.output : '');
-    options['draft-' + value] = '';
-    options.targetFileName = '';
-    options.targetEncoding = '';
-    return { options };
-  }
+  const changes=toolClient(task.toolId)?.changeOption?.({...task.options},key,value,task.status==='success'?task.output:undefined);
+  if(changes)return {options:{...options,...changes}};
   if (task.toolId === 'json-schema' && key === 'mode' && value === 'validate' && task.status === 'success' && task.options.mode !== 'validate' && !options.schema) options.schema = task.output;
   if (task.toolId === 'yaml' && key === 'mode' && task.options.mode !== value) {
     options['draft-' + task.options.mode] = task.input;

@@ -11,11 +11,11 @@ describe('frontend and backend tools', () => {
   it('keeps source, formatting options and previous results without the formatter plugin', async () => {
     const options = { language: 'typescript', indent: '4', quotes: 'double' };
     const input = 'const x:string="a"';
-    const task = { ...createTask('code-format', options.indent, input), options, output: 'const x: string = "a";\n', fileName: 'hello.ts' };
+    const task = { ...createTask('detached-tool', options.indent, input), options, output: 'const x: string = "a";\n', fileName: 'hello.ts' };
     const restored = importWorkspace(workspaceSnapshot([task], task.id)).tasks[0];
-    expect(restored).toMatchObject({ toolId: 'code-format', input, options, fileName: task.fileName, output: task.output, status: 'stale' });
-    expect(developerPresentation(restored.toolId, restored.options)).toMatchObject({ input: 'typescript', output: 'typescript', extension: 'tsx' });
-    await expect(run('code-format', task.input, options)).rejects.toThrow('官方插件');
+    expect(restored).toMatchObject({ toolId: 'detached-tool', input, options, fileName: task.fileName, output: task.output, status: 'stale' });
+    expect(developerPresentation(restored.toolId, restored.options)).toBeUndefined();
+    await expect(run('detached-tool', task.input, options)).rejects.toThrow('官方插件');
     expect(await run('json', '{"id":9007199254740993}')).toBe('{\n  "id": 9007199254740993\n}');
     expect(await run('text', 'hello world')).toBe('helloWorld');
   });
@@ -132,7 +132,6 @@ describe('frontend and backend tools', () => {
     }
     expect(developerPresentation('http-code', { style: 'curl' })?.extension).toBe('sh');
     expect(developerPresentation('env', { mode: 'decode' })?.preview).toBe(true);
-    expect(searchTools('prettier')[0].id).toBe('code-format');
     expect(searchTools('crontab')[0].id).toBe('cron');
     expect(searchTools('axios')[0].id).toBe('http-code');
   });

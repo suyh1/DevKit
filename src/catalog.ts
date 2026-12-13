@@ -64,7 +64,7 @@ export function normalizeSharedModuleOrder(value: unknown, defaults: readonly Wo
 
 export const categories = [
   { name: '结构化数据', key: 'data', description: '整理数据与配置文件', ids: [...analysisTools.filter(tool => tool.category === '结构化数据').map(tool => tool.id), 'json', 'yaml', 'xml', 'csv-json', 'json-csv', 'json-path', 'json-schema', 'env', 'properties', 'json-lines', 'markdown-table'] },
-  { name: '代码与查询', key: 'code', description: '转换类型、生成请求代码与整理查询', ids: [...analysisTools.filter(tool => tool.category === '代码与查询').map(tool => tool.id), 'json-code', 'type-json', 'sql', 'code-format', 'http-code', 'http-status', 'semver'] },
+  { name: '代码与查询', key: 'code', description: '转换类型、生成请求代码与整理查询', ids: [...analysisTools.filter(tool => tool.category === '代码与查询').map(tool => tool.id), 'json-code', 'type-json', 'sql', 'http-code', 'http-status', 'semver'] },
   { name: '编码与解析', key: 'encode', description: '编码转换与地址解析', ids: [...analysisTools.filter(tool => tool.category === '编码与解析').map(tool => tool.id), 'base64', 'gzip', 'url', 'html', 'url-inspect', 'query-string', 'unicode', 'qr-code'] },
   { name: '文本与匹配', key: 'text', description: '比较、匹配与清理文本', ids: [...analysisTools.filter(tool => tool.category === '文本与匹配').map(tool => tool.id), 'diff', 'regex', 'text', 'text-stats'] },
   { name: '时间与数值', key: 'utility', description: '时间、数字、子网与地理坐标的计算', ids: [...analysisTools.filter(tool => tool.category === '时间与数值').map(tool => tool.id), 'timestamp', 'radix', 'cron', 'ipv4'] },
@@ -93,7 +93,6 @@ export const aliases: Partial<Record<ToolId, string>> = {
   xml: 'xml 格式化 压缩 配置 svg pom', gzip: 'gzip gunzip 压缩 解压 base64',
   ipv4: 'ipv4 cidr subnet 子网 掩码 网络 广播 主机 ip', chmod: 'chmod unix linux 权限 八进制 rwx setuid sticky',
   ulid: 'ulid 唯一 标识 可排序 时间 生成 解析', 'text-stats': '文本 统计 分析 字数 字节 行数 emoji unicode analyzer',
-  'code-format': '前端 格式化 美化 排版 prettier javascript typescript js jsx ts tsx html css scss',
   'json-path': '提取 查询 jsonpath selector', 'json-schema': '结构 校验 schema draft',
   'query-string': '参数 query params searchparams', 'http-code': '接口 请求 fetch axios curl api snippet',
   cron: '定时 调度 crontab schedule', env: '环境 变量 dotenv 配置', properties: 'java spring 配置',

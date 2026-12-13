@@ -12,6 +12,8 @@ export interface AnalysisSpec {
   sample: string;
   sampleTarget?: string;
   ext: string;
+  largeFile?:boolean;
+  table?:{columns:number;details:number;label:string};
   options: Options;
   labels: Record<string, string | [string, string][]>;
   second: string;

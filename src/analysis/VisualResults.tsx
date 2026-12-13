@@ -2,7 +2,7 @@ import { JsonValuePreview } from '../JsonViewer';
 import { TextArea } from '../TextControl';
 import { MotionButton, MotionDetails } from '../Motion';
 import { useEffect, useMemo, useState } from 'react';
-import { PlanTree, PauseChart, Calendar, GridPreview } from './Charts';
+import { Calendar, GridPreview } from './Charts';
 import { jsonMap, parseMappingInput, selectFieldText } from './tabular';
 import { parseCsv } from '../practical';
 import { toolClient } from '../tool-clients';
@@ -16,63 +16,31 @@ function SvgImage({ text, alt }: { text: string; alt: string }) {
   }, [text]);
   return <img className="analysis-heatmap" src={url || undefined} alt={alt} />;
 }
-function Timeline({ source, cpu }: { source: string; cpu: boolean }) {
+function Timeline({ source }: { source: string }) {
   const [head, ...rows] = useMemo(() => parseCsv(source, ',', true, Number.MAX_SAFE_INTEGER), [source]);
   const [cursor, setCursor] = useState(0);
-  if (!cpu && !head.includes('起点 ms')) return null;
-  const timeline = cpu && head[0] === '起点 ms',
-    stackIdx = cpu ? (timeline ? 2 : 3) : 0;
+  if (!head.includes('起点 ms')) return null;
   const bars = rows.slice(0, 180).map((r) => ({
-    label: r[stackIdx],
-    start: cpu ? (timeline ? +r[0] : 0) : +r[3],
-    parts: cpu ? [+r[1]] : r.slice(6, 12).map(Number),
-    duration: cpu ? +r[1] : +r[4],
+    label: r[0],
+    start: +r[3],
+    parts: r.slice(6, 12).map(Number),
+    duration: +r[4],
   }));
   const total = bars.reduce((n, r) => Math.max(n, r.start + r.duration), 1),
     palette = ['#71899c', '#816cb1', '#4390ae', '#c38b49', '#4d9273', '#577ac2'];
   const selected = Math.min(cursor, bars.length - 1);
   const current = bars[selected];
-  const readout = current && <label className="analysis-cursor">{cpu ? '采样' : '请求'}
+  const readout = current && <label className="analysis-cursor">请求
     <input type="range" min={0} max={bars.length - 1} value={selected} onChange={e => setCursor(Number(e.target.value))} />
     <output>{selected + 1}. {current.label} · 起点 {current.start} ms · 用时 {current.duration} ms</output>
   </label>;
-  if (cpu && timeline) {
-    const depth = Math.min(
-      35,
-      bars.reduce((n, b) => Math.max(n, b.label.split(' → ').length), 0),
-    );
-    return (
-      <section>{readout}<svg viewBox={'0 0 1000 ' + Math.max(1, depth * 20)} role="img" aria-label="调用栈火焰图">
-        {bars.flatMap((bar, i) =>
-          bar.label
-            .split(' → ')
-            .slice(0, depth)
-            .map((name, j) => (
-              <rect
-                key={i + '-' + j} onPointerEnter={() => setCursor(i)} onClick={() => setCursor(i)}
-                stroke={i === selected ? 'var(--text)' : 'none'}
-                x={(bar.start / total) * 1000}
-                y={j * 20}
-                width={(bar.duration / total) * 1000}
-                height={19}
-                fill={palette[(name.length + j) % 6]}
-              >
-                <title>
-                  {name} · {bar.duration} ms
-                </title>
-              </rect>
-            )),
-        )}
-      </svg></section>
-    );
-  }
   return (
     <MotionDetails className="workbench-disclosure" open>
       <summary>
-        {cpu ? '采样自身用时' : '请求瀑布'} · 前 {bars.length} 项
+        请求瀑布 · 前 {bars.length} 项
       </summary>
       {readout}
-      {!cpu && <small>阶段依次为阻塞、DNS、连接、发送、首字节等待、下载</small>}
+      <small>阶段依次为阻塞、DNS、连接、发送、首字节等待、下载</small>
       <div className="analysis-bars">
         {bars.map((r, i) => (
           <div key={i} onClick={() => setCursor(i)} onPointerEnter={() => setCursor(i)}>
@@ -92,22 +60,6 @@ function Timeline({ source, cpu }: { source: string; cpu: boolean }) {
     </MotionDetails>
   );
 }
-function ThreadGroups({ text }: { text: string }) {
-  const rows = useMemo(() => parseCsv(text, ',', true, Number.MAX_SAFE_INTEGER).slice(1), [text]);
-  const [selected, select] = useState(0);
-  const row = rows[selected] ?? rows[0];
-  if (!row) return null;
-  return <div className="thread-inspector">
-    <label>线程状态与同栈组<select value={rows.indexOf(row)} onChange={e => select(Number(e.target.value))}>
-      {rows.map((group, i) => <option key={i} value={i}>{group[0]} · {group[1]} 个线程 · {group[2].split('\n')[0]}</option>)}
-    </select></label>
-    <section aria-label="线程详情"><h3>{row[0]} · {row[1]} 个线程</h3>
-      <dl><dt>线程名</dt><dd><pre>{row[2]}</pre></dd>
-        <dt>等待锁 → 持有者</dt><dd><pre>{row[3] || '无已记录的等待锁'}</pre></dd>
-        <dt>调用栈</dt><dd><pre>{row[4] || '无可用栈帧'}</pre></dd></dl></section>
-  </div>;
-}
-
 function MappingPreview({ source, mapping }: { source: string; mapping: string }) {
   const [chosen, choose] = useState('');
   const parsed = useMemo(() => {
@@ -174,27 +126,12 @@ export default function VisualResults({
   if (id === 'mermaid-diagram') return <DiagramPreview text={output} />;
   if (id === 'http-cache') return <p className="preview-note">收到 {options.received} → 观察 {options.at} · {options.cache === 'shared' ? '共享缓存' : '浏览器缓存'}</p>;
   if (id === 'pivot') return <p className="preview-note">按 {options.keys} 分组 · {options.aggregate === 'count' ? '统计记录数' : options.value + ' · ' + ({ sum: '求和', min: '最小值', max: '最大值', avg: '平均值' }[options.aggregate] ?? options.aggregate)}</p>;
-  if (id === 'thread-dump') return <ThreadGroups text={output} />;
-  if (id === 'pg-plan') return <PlanTree text={output} />;
-  if (id === 'gc-pauses') return <PauseChart text={output} />;
+  const Report=toolClient(id)?.Report;
+  if(Report)return <Report text={output} source={input} options={options}/>;
   if (id === 'rrule') return <Calendar output={output} zone={options.zone} />;
   if (id === 'changelog') return <EditableNotes text={output} />;
   const Preview = toolClient(id)?.Preview;
   if (Preview) return <Preview source={input} />;
-  if (id === 'har-waterfall' || id === 'cpu-profile')
-    return <Timeline source={output} cpu={id === 'cpu-profile'} />;
-  if (id === 'svg-optimize')
-    return (
-      <div className="svg-comparison">
-        {[input, output].map((s, i) => (
-          <figure key={i}>
-            <SvgImage text={s} alt={i ? '优化结果' : '原始图像'} />
-            <figcaption>
-              {i ? '优化后' : '原图'} · {new Blob([s]).size} 字节
-            </figcaption>
-          </figure>
-        ))}
-      </div>
-    );
+  if (id === 'har-waterfall') return <Timeline source={output}/>;
   return null;
 }

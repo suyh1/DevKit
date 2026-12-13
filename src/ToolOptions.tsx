@@ -7,7 +7,7 @@ import NumberStepper from './NumberStepper';
 import { ShieldCheck } from 'lucide-react';
 import type { Options, ToolId } from './tools';
 
-type Field = { key: string; label: string; entries?: [string, string][]; min?: number; max?: number; placeholder?: string; secret?: boolean };
+type Field = { area?:'input'|'output'|'toolbar'; key: string; label: string; entries?: [string, string][]; min?: number; max?: number; placeholder?: string; secret?: boolean };
 const analysisOptionLabels: Record<string, string> = {
   aggregate: '汇总方式', sort: '排序或分组', mode: '视图', format: '输出格式',
   cache: '缓存范围', context: '请求场景',
@@ -35,11 +35,6 @@ const fields: Partial<Record<ToolId, Field[]>> = {
   xml: [{ key: 'mode', label: '处理方式', entries: [['format', '格式化'], ['compact', '压缩']] }, { key: 'indent', label: '缩进', entries: [['2', '2 空格'], ['4', '4 空格']] }],
   gzip: [{ key: 'mode', label: '转换方向', entries: [['compress', '文本 → GZip Base64'], ['decompress', 'GZip Base64 → 文本']] }],
   ulid: [{ key: 'mode', label: '处理方式', entries: [['generate', '生成（输入数量）'], ['parse', '解析（每行一个）']] }],
-  'code-format': [
-    { key: 'language', label: '语言', entries: [['babel', 'JavaScript / JSX'], ['typescript', 'TypeScript / TSX'], ['css', 'CSS'], ['scss', 'SCSS'], ['html', 'HTML']] },
-    { key: 'indent', label: '缩进', entries: [['2', '2 空格'], ['4', '4 空格']] },
-    { key: 'quotes', label: 'JS 引号', entries: [['single', '单引号'], ['double', '双引号']] },
-  ],
   'json-path': [{ key: 'path', label: '路径', placeholder: '$.users[*].name' }],
   'query-string': [{ key: 'mode', label: '转换方向', entries: [['decode', 'Query → JSON'], ['encode', 'JSON → Query']] }],
   'http-code': [{ key: 'style', label: '代码风格', entries: [['fetch', 'Fetch'], ['axios', 'Axios'], ['curl', 'cURL (POSIX shell)']] }],
@@ -89,19 +84,19 @@ const inputFields: Partial<Record<ToolId, string[]>> = {
   json: ['indent'],
   xml: ['indent'],
   'cookie-context': ['origin', 'page'], 'spring-config': ['env'], 'http-cache': ['received', 'at'],
-  'csv-json': ['delimiter', 'headers', 'types'], 'code-format': ['indent', 'quotes'], sql: ['keywordCase', 'indent'],
+  'csv-json': ['delimiter', 'headers', 'types'], sql: ['keywordCase', 'indent'],
   'type-json': ['language', 'rootName'], 'json-code': ['language', 'rootName'],
-  'ast-search': ['pattern'], 'route-match': ['mode'], 'coord-convert': ['from', 'order'],
-  'sql-dialect': ['source'], radix: ['from'], 'log-analyze': ['format'], semver: ['range'],
+  'ast-search': ['pattern'], 'route-match': ['mode'],
+  radix: ['from'], 'log-analyze': ['format'], semver: ['range'],
 };
 const outputFields: Partial<Record<ToolId, string[]>> = {
   'cookie-context': ['url', 'method', 'context'], 'http-cache': ['cache'],
-  'http-code': ['style'], 'sql-dialect': ['targetDialect'], 'json-csv': ['delimiter', 'excelSafe'],
-  'coord-convert': ['to', 'format'], 'bundle-size': ['mode'], 'cpu-profile': ['mode'],
+  'http-code': ['style'], 'json-csv': ['delimiter', 'excelSafe'],
   'har-waterfall': ['sort'], 'type-json': ['arrayLength', 'optional'], radix: ['to'],
   'hmac': ['algorithm', 'format'], 'rrule': ['zone', 'count'],
 };
 export function hasPanelOptions(id: ToolId, area: 'input' | 'output') {
+  if (installedFields.has(id)) return installedFields.get(id)?.some(field=>field.area===area) ?? false;
   return !!(area === 'input' ? inputFields : outputFields)[id];
 }
 export default function ToolOptions({ toolId, options, busy, onChange, area = 'all' }: {
@@ -120,10 +115,9 @@ export default function ToolOptions({ toolId, options, busy, onChange, area = 'a
   const showIndent = toolId !== 'json' || !['stringify', 'compact'].includes(options.mode);
   const notice = toolId === 'type-json' ? '生成示例值 · 不执行源码或还原真实数据' : toolId === 'hmac' ? '密钥仅在内存，默认不保存工作区' : toolId === 'http-code' ? '只生成代码，不发送请求' : toolId === 'cron' ? 'UTC · 五字段 Unix Cron' : toolId === 'jwt' ? '仅解码，不验证签名或可信性' : toolId === 'url-inspect' ? '保留重复参数，不访问地址' : toolId === 'uuid' ? '安全随机 UUID v4 · 最多 1,000 个' : '';
   const applicable = visibleFields.filter(field => {
-    const location = inputFields[toolId]?.includes(field.key) ? 'input' :
-      outputFields[toolId]?.includes(field.key) ? 'output' : 'toolbar';
+    const location = field.area ?? (inputFields[toolId]?.includes(field.key) ? 'input' :
+      outputFields[toolId]?.includes(field.key) ? 'output' : 'toolbar');
     if (area !== 'all' && area !== location) return false;
-    if (toolId === 'proto-diff' && field.key === 'messageType') return options.mode === 'encode' || options.mode === 'decode';
     if (toolId === 'css-unit' && field.key === 'viewport') return [options.from, options.to].includes('vw');
     if (toolId === 'css-unit' && field.key === 'base') return [options.from, options.to].some(unit => unit === 'em' || unit === 'rem');
     if (toolId === 'cors-csp' && ['resource', 'testUrl'].includes(field.key)) return options.mode === 'csp';

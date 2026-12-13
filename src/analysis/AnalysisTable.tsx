@@ -1,3 +1,4 @@
+import {byAnalysis} from './catalog';
 import { TextInput } from '../TextControl';
 import { Modal } from '../project-components';
 import { type ReactNode, Fragment, useId, useMemo, useState } from 'react';
@@ -38,13 +39,13 @@ export default function AnalysisTable({ text, tool, reconcile }: { text: string;
     return { records: [['组合业务键', '状态', ...header.slice(-3)], ...presentation], details };
   }, [records, reconcile?.left, reconcile?.right]);
   if (!records) return <><p role="status">无法显示表格预览，以下为原始结果。</p><pre>{text}</pre></>;
-  if (tool === 'spring-config' || tool === 'source-map') {
-    const config = tool === 'spring-config';
-    const mainColumns = config ? [0, 1, 2, 6] : [0, 1, 2, 3, 4, 5];
-    const secondary = config ? [3, 4, 5] : [6];
+  const details=tool && byAnalysis.get(tool)?.table;
+  if (details) return <ResultTable records={records} columnLimit={details.columns} inlineDetailLabel={details.label} moreFields={details.details}/>;
+  if (tool === 'spring-config') {
+    const mainColumns=[0,1,2,6],secondary=[3,4,5];
     const project = (row: string[]) => [...mainColumns, ...secondary].map(index => row[index] ?? '');
     return <ResultTable records={records.map(project)} columnLimit={mainColumns.length}
-      inlineDetailLabel={config ? '查看覆盖顺序' : '查看帧详情'}
+      inlineDetailLabel='查看覆盖顺序'
       moreFields={secondary.length} />;
   }
   return <ResultTable records={comparison?.records ?? records} details={comparison?.details} />;

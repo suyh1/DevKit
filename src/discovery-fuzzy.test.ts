@@ -11,7 +11,7 @@ describe('offline catalog spelling and parameter lookup', () => {
     ['ＪＳＮＯ', 'json'],
     ['jsno 格式化', 'json'],
     ['JSON 格试化', 'json'],
-    ['pretier', 'code-format'],
+    ['timestmp', 'timestamp'],
   ])('finds the tool for %s', (query, id) => {
     expect(toolsFor(query)[0]).toBe(id);
   });

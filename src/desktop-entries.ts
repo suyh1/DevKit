@@ -10,12 +10,12 @@ import { setDesktopActions } from './task-discovery';
 import { invalidateSemanticCatalog } from './task-semantic';
 import type { PluginRegistry } from '../shared/workspace-plugins.mjs';
 
-export type OptionField = { key: string; label: string; default: string; hideWhen?: {key:string;value:string}; min?: number; max?: number; entries?: [string,string][] };
+export type OptionField = { key: string; label: string; default: string; area?:'input'|'output'|'toolbar'; hideWhen?: {key:string;value:string}; min?: number; max?: number; entries?: [string,string][] };
 export const installedFields = new Map<string,OptionField[]>();
 export type DesktopEntry = {
   icon?:string;
-  analysis?:{ext:string;second?:string;sampleTarget?:string};
-  fileView?: 'compare-image' | 'table';
+  analysis?:Pick<import('./analysis/catalog').AnalysisSpec,'ext'|'sampleTarget'|'largeFile'|'table'> & {second?:string};
+  workflow?:string; fileView?: 'compare-image' | 'table';
   owner?:string; provider: string; group: 'tools' | 'workspaces'; id: string; name: string; description: string;
   sample?: string; input?: string; output?: string; action?: string; component?: string;
   guide?: import('./shared-workspace-guides').SharedWorkspaceGuide;
@@ -75,6 +75,7 @@ export function syncDesktopEntries(entries: DesktopEntry[], registry: PluginRegi
         const base = byAnalysis.get(id);
         byAnalysis.set(id, { id, name, description, english:entry.english ?? id, category:category.name,
           inputLabel:entry.input ?? '输入文件', outputLabel:entry.output ?? '输出文件', action:entry.action ?? '运行',
+          largeFile:entry.analysis?.largeFile, table:entry.analysis?.table,
           ext:entry.analysis?.ext ?? 'file', options:defaultOptions[id] ?? {}, sample:entry.sample ?? '',
           labels:Object.fromEntries((entry.fields??[]).map(f=>[f.key,f.entries??f.label])),
           sampleTarget:entry.analysis?.sampleTarget, second:entry.analysis?.second ?? '' });
@@ -99,7 +100,7 @@ export function syncDesktopEntries(entries: DesktopEntry[], registry: PluginRegi
       tools.push(tool);
       category.ids.push(id);
       if (!entry.fields) defaultOptions[id] = {};
-      toolExperiences[id] = { workflow: entry.analysis?.second ? 'compare' : 'convert', input: entry.input || '输入',
+      toolExperiences[id] = { workflow: entry.analysis?.second ? 'compare' : entry.workflow === 'format' ? 'format' : 'convert', input: entry.input || '输入',
         output: entry.output || '处理结果', action: entry.action || '运行', hint: entry.hint ?? description };
       cleanup.push(() => {
         remove(tools, tool);

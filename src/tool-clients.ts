@@ -5,6 +5,14 @@ import type { Notify } from './ToastStack';
 
 type ToolClient = {
   defaults?: Options;
+  Report?: ComponentType<{text:string;source:string;options:Options}>;
+  destinations?:string[];
+  formatSettings?:boolean;
+  receive?(details:{source:string;language:string;options:Options}):Options;
+  reportOptions?(options:Options): {input?:string; output?:string; hint?:string; action?:string;
+    secondary?:string; secondaryLanguage?:import('./CodeEditor').EditorLanguage;
+    extension?:string; preview?:boolean; swap?:boolean; sampleOptions?:Options};
+  changeOption?(previous:Options,key:string,value:string,result?:string):Options | undefined;
   presentation?(options: Options): { input: import('./CodeEditor').EditorLanguage; output: import('./CodeEditor').EditorLanguage; extension: string; preview?: boolean; sample?: string };
   result?(options: Options): { table?: ',' | '\t'; note?: string };
   Result?: ComponentType<{ text:string; source:string; options:Options; onCopy(text:string):void }>;

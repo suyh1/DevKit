@@ -1,3 +1,4 @@
+import {parseCsv} from './practical';
 import * as React from 'react';
 import * as jsx from 'react/jsx-runtime';
 import { ArrowRight, Copy, Download, FlaskConical, Square, Upload, Undo2 } from 'lucide-react';
@@ -11,6 +12,7 @@ import segmented from './SegmentedControl';
 import * as files from './files';
 
 export const toolBindings = {
+  'devkit:practical': {parseCsv},
   'devkit:react': React, 'devkit:react/jsx-runtime': jsx, 'devkit:icons': { ArrowRight, Copy, Download, FlaskConical, Square, Upload, Undo2 },
   'devkit:platform-keys': keys, 'devkit:FloatingDetails': details, 'devkit:TextControl': text,
   'devkit:analysis/UpgradePanel': extra, 'devkit:motion-primitives': primitives, 'devkit:Motion': motion,
