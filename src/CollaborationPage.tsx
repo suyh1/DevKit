@@ -3,7 +3,8 @@ import { Modal as WorkspaceDialog } from './project-components';
 import { createPortal } from 'react-dom';
 import { useMemo, useState } from 'react';
 import qrcode from 'qrcode-generator';
-import { QrCode, ArrowLeftRight, Braces, Network, ScanLine } from 'lucide-react';
+import { QrCode } from 'lucide-react';
+import { workspaceModuleNav } from './ui';
 import { workspaceModules } from './catalog';
 import { useSharingStatus } from './Sharing';
 import { copyText } from './motion-primitives';
@@ -45,7 +46,7 @@ export function CollaborationPage({ module, active, edit, onPrepareHttp, portalA
     code.make();
     return code.createDataURL(4);
   }, [href, invite]);
-  const PageIcon = { transfer: ArrowLeftRight, mock: Braces, whiteboard: ScanLine, relay: Network }[module];
+  const PageIcon = workspaceModuleNav[module].Icon;
   const title = workspaceModules.find((item) => item.id === module)?.name;
   const inviteButton = (
     <button

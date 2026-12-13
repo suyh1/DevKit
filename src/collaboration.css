@@ -41,8 +41,7 @@
   font-size: 13px;
 }
 .collab-page code,
-.collab-log time,
-.board-name small {
+.collab-log time {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
@@ -106,11 +105,6 @@
 .collab-header,
 .collab-identity,
 .collab-host,
-.mock-heading > div,
-.mock-publish,
-.brush-options,
-.brush-options label,
-.board-name,
 .entry-meta {
   display: flex;
   align-items: center;
@@ -140,8 +134,7 @@
 .collab-page textarea::placeholder {
   color: var(--subtle);
 }
-.collab-page .collab-inbox select,
-.collab-page .brush-options select {
+.collab-page .collab-inbox select {
   width: auto;
 }
 .collab-page textarea {
@@ -252,8 +245,7 @@
   color: var(--muted);
   margin-left: 3px;
 }
-.collab-empty,
-.board-waiting {
+.collab-empty {
   display: grid;
   justify-items: center;
   align-content: center;
@@ -263,14 +255,12 @@
   color: var(--muted);
   padding: 24px;
 }
-.collab-empty strong,
-.board-waiting strong {
+.collab-empty strong {
   color: var(--text);
   font-size: 18px;
   font-weight: 550;
 }
-.collab-empty > svg,
-.board-waiting > svg {
+.collab-empty > svg {
   color: var(--accent);
   stroke-width: 1.35;
 }
@@ -307,8 +297,7 @@
 .collab-compose,
 .collab-inbox,
 .collab-rail,
-.collab-detail,
-.board-library {
+.collab-detail {
   min-width: 0;
 }
 .collab-compose {
@@ -510,19 +499,12 @@
 .collab-pending > div {
   justify-content: space-between;
 }
-.mock-layout {
-  display: grid;
-  grid-template-columns: clamp(175px, 22%, 264px) minmax(0, 1fr);
-  align-items: start;
-  gap: clamp(16px, 2cqi, 28px);
-}
 .collab-rail {
   display: grid;
   gap: 12px;
   align-content: start;
 }
-.collab-rail h2,
-.board-library h2 {
+.collab-rail h2 {
   font-size: 17px;
 }
 .collab-page .collab-record {
@@ -547,89 +529,15 @@
   font-weight: 600;
   font-size: 15px;
 }
-.route-line {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 7px;
-  font: 13px/1.6 var(--font-mono);
-}
-.route-line b {
-  color: var(--success);
-}
 .collab-detail {
   background: var(--surface);
   border: 1px solid var(--panel-edge);
   border-radius: 12px;
 }
-.mock-heading,
-.mock-sections,
-.mock-editor,
-.mock-calls {
-  padding-inline: var(--panel-pad);
-}
-.mock-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-block: 20px 12px;
-  flex-wrap: wrap;
-}
-.mock-heading > div {
-  min-width: 0;
-}
-.mock-heading h2,
-.board-name h2 {
-  overflow-wrap: anywhere;
-}
-.request-method {
-  display: inline-block;
-  font: 650 13px/1.4 var(--font-mono);
-  padding: 3px 6px;
-  background: var(--success-tint);
-  color: var(--success);
-  border-radius: 4px;
-}
-.mock-state {
-  font-size: 13px;
-  color: var(--muted);
-}
-.mock-state[data-published='true'] {
-  color: var(--success);
-}
-.mock-sections {
-  display: flex;
-  gap: 18px;
-  border-bottom: 1px solid var(--line);
-}
-.collab-page .mock-sections button {
-  border: 0;
-  border-radius: 0;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  padding: 8px 0;
-  color: var(--muted);
-}
-.collab-page .mock-sections button[aria-pressed='true'] {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-.mock-editor,
-.mock-calls {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  overflow-wrap: anywhere;
-  gap: 16px;
-  padding-block: 20px;
-}
 .collab-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr));
   gap: 12px;
-}
-.mock-route .collab-fields {
-  grid-template-columns: minmax(90px, 1fr) minmax(74px, 0.55fr) minmax(110px, 1.5fr);
 }
 .collab-tools {
   display: flex;
@@ -637,10 +545,6 @@
   gap: 6px;
   flex-wrap: wrap;
 }
-.mock-scenarios { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.mock-scenarios header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.mock-scenario-select { display: none; }
-.mock-scenarios .collab-tools button { overflow-wrap: anywhere; }
 .collab-tools button[aria-pressed='true'] {
   border-color: var(--accent);
   background: var(--tint);
@@ -653,88 +557,11 @@
 .collab-tools code[data-family='5'] {
   color: var(--error);
 }
-.mock-code-panel {
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  overflow: hidden;
-}
-.mock-response-editor { display: grid; gap: 10px; min-width: 0; }
-.mock-response-bar, .mock-generation { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.mock-response-bar { justify-content: space-between; }
-.mock-response-bar strong { display: inline-flex; align-items: center; gap: 7px; }
-.mock-generation label { display: flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; }
-.mock-generation select { width: auto; }
-.mock-generation input { width: 5em; }
-.mock-preview > button { margin: 6px 10px; }
-.mock-preview > p, .mock-code-panel > p { padding: 8px 12px; }
-.mock-fields-help { color: var(--muted); font-size: 12px; }
-.mock-fields-help summary { cursor: pointer; }
-.mock-fields-help p { margin-block: 8px; }
-.mock-fields-help div { display: flex; flex-wrap: wrap; gap: 6px 12px; }
-.mock-code-panel > div:first-child {
-  padding: 8px 12px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  background: var(--soft);
-  border-bottom: 1px solid var(--panel-edge);
-}
-.mock-code-panel strong {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 550;
-  font-size: 14px;
-}
-.mock-code-panel .motion-editor-stage {
-  height: clamp(144px, 22vh, 240px);
-  min-height: 144px;
-}
-.mock-code-panel .cm-editor {
-  height: 100%;
-  font-size: 14px;
-}
-.mock-match {
-  border-block: 1px solid var(--panel-edge);
-}
-.mock-route code,
-.mock-match code {
-  margin-left: 12px;
-}
-.mock-route summary code {
-  font-size: 13px;
-  font-weight: 400;
-}
-.mock-route {
-  border-bottom: 1px solid var(--panel-edge);
-  padding-bottom: 6px;
-}
-.mock-route[open],
-.mock-match[open] {
-  padding-bottom: 12px;
-}
-.mock-publish {
-  flex-wrap: wrap;
-  gap: 8px 18px;
-}
 .collab-page .collab-check {
   display: flex;
   align-items: center;
   gap: 6px;
   font-weight: 400;
-}
-.mock-calls h3:not(:first-child) {
-  margin-top: 12px;
-}
-.mock-calls .collab-url {
-  background: color-mix(in srgb, var(--success-tint) 55%, var(--soft));
-  border: 1px solid color-mix(in srgb, var(--success) 32%, var(--panel-edge));
-  border-radius: 8px;
-  font-size: 14px;
-  padding: 12px;
-  overflow-wrap: anywhere;
-  user-select: all;
 }
 .collab-log {
   display: flex;
@@ -745,165 +572,6 @@
   padding: 8px 0;
   font-size: 14px;
 }
-.mock-empty {
-  min-height: 320px;
-}
-.board-feedback { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.board-layout {
-  display: grid;
-  gap: 12px;
-}
-.board-library-bar {
-  display: flex;
-  justify-content: flex-start;
-}
-.board-library {
-  display: grid;
-  grid-template-columns: minmax(220px, 1fr) minmax(0, 1fr);
-  gap: 28px;
-  padding: 20px;
-  background: var(--surface);
-  border: 1px solid var(--panel-edge);
-  border-radius: 10px;
-}
-.board-create,
-.board-index {
-  display: grid;
-  align-content: start;
-  gap: 10px;
-  min-width: 0;
-}
-.board-create {
-  grid-template-columns: 1fr 1fr;
-}
-.board-create > :is(h2, label, small) {
-  grid-column: 1/-1;
-}
-.board-editor {
-  overflow: hidden;
-}
-.board-editor > .collab-bar {
-  padding: 14px 18px;
-}
-.board-name {
-  flex-wrap: wrap;
-  gap: 6px 12px;
-}
-.board-name small {
-  font-size: 12px;
-}
-.board-stage,
-.board-waiting {
-  background-color: var(--soft);
-  background-image: radial-gradient(var(--line) 0.85px, transparent 0.95px);
-  background-size: 14px 14px;
-}
-.board-stage {
-  display: flex;
-  align-items: stretch;
-  border-block: 1px solid var(--line);
-  min-width: 0;
-}
-.board-tools {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 10px 6px;
-  background: var(--surface);
-  border-right: 1px solid var(--line);
-}
-.collab-page .board-tools button {
-  width: 38px;
-  height: 38px;
-  min-height: 0;
-  padding: 0;
-  border-color: transparent;
-  background: transparent;
-  color: var(--muted);
-}
-.collab-page .board-tools button[aria-pressed='true'] {
-  background: var(--tint);
-  border-color: var(--panel-edge);
-  color: var(--accent);
-}
-.board-tools .board-undo {
-  margin-top: 8px;
-}
-.collab-canvas {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  align-items: center;
-  justify-items: center;
-  min-height: 280px;
-  max-height: 68dvh;
-  overflow: auto;
-  padding: clamp(12px, 2.5cqi, 32px);
-}
-.collab-canvas canvas {
-  display: block;
-  max-width: 100%;
-  max-height: 56dvh;
-  width: auto;
-  height: auto;
-  background: white;
-  box-shadow: 0 2px 12px #0002;
-  cursor: crosshair;
-}
-.collab-canvas.native {
-  display: block;
-}
-.collab-canvas.native canvas {
-  width: auto;
-  max-width: none;
-  max-height: none;
-}
-.brush-options {
-  flex-wrap: wrap;
-  gap: 10px 20px;
-  background: var(--soft);
-  padding: 8px 20px;
-  border-bottom: 1px solid var(--line);
-  font-size: 13px;
-}
-.brush-options strong {
-  font-weight: 600;
-}
-.brush-options label {
-  display: inline-flex;
-  font-size: 13px;
-  color: var(--muted);
-}
-.brush-options input[type='color'] {
-  width: 28px;
-  height: 26px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-}
-.collab-page .brush-options select {
-  min-height: 30px;
-  padding: 3px 6px;
-  font-size: 13px;
-}
-.collab-page .brush-options input[aria-label='标注文字'] {
-  width: min(280px, 100%);
-}
-.board-editor > details {
-  padding: 4px 20px;
-  border-bottom: 1px solid var(--panel-edge);
-}
-.board-editor > details[open] {
-  padding-bottom: 12px;
-}
-.board-waiting {
-  min-height: 260px;
-  border-radius: 10px;
-  border: 1px solid var(--panel-edge);
-}
 @container collaboration (max-width:820px) {
   .collab-entry {
     grid-template-columns: 36px minmax(0, 1fr);
@@ -912,26 +580,11 @@
     grid-column: 2;
     justify-content: flex-start;
   }
-  .mock-layout {
-    grid-template-columns: 168px minmax(0, 1fr);
-    gap: 12px;
-  }
   .collab-rail > .collab-bar {
     align-items: flex-start;
   }
 }
-.collab-page .mock-directory-toggle {
-  display: none;
-}
-.collab-page .mock-notice {
-  padding: 6px var(--panel-pad);
-  font-size: 13px;
-}
 @container collaboration (max-width:640px) {
-  .collab-page .mock-directory-toggle {
-    display: inline-flex;
-    justify-self: start;
-  }
   .collab-page .collab-rail[data-open='false'] {
     display: none;
   }
@@ -957,9 +610,7 @@
   .collab-host {
     font-size: 12px;
   }
-  .collab-transfer,
-  .mock-layout,
-  .board-library {
+  .collab-transfer {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
@@ -1002,54 +653,6 @@
     border-radius: 8px;
     padding: 12px;
   }
-  .mock-heading {
-    padding-block: 14px 8px;
-  }
-  .mock-route .collab-fields {
-    grid-template-columns: 82px minmax(0, 1fr);
-  }
-  .mock-route label:first-child {
-    grid-column: 1/-1;
-  }
-  .mock-editor .collab-fields {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .mock-scenarios .mock-scenario-select { display: inline-flex; }
-  .mock-scenarios button[aria-pressed] { display: none; }
-  .board-stage {
-    flex-direction: column;
-  }
-  .board-tools {
-    flex-direction: row;
-    flex-wrap: wrap;
-    padding: 5px;
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-  }
-  .board-tools select.compact-shape {
-    width: auto;
-    min-height: 38px;
-    padding-block: 6px;
-  }
-  .board-tools .board-undo {
-    margin: 0 0 0 auto;
-  }
-  .collab-canvas {
-    min-height: 210px;
-  }
-  .board-name {
-    width: 100%;
-  }
-  .collab-page .board-library {
-    gap: 16px;
-  }
-  .board-create .primary-button {
-    font-size: 14px;
-  }
-  .brush-options {
-    padding: 8px 12px;
-    gap: 8px 14px;
-  }
   .collab-entry .icon-action {
     min-width: 36px;
   }
@@ -1067,150 +670,3 @@
   padding: clamp(12px, 3vw, 40px);
   background: var(--bg);
 }
-.mock-library-tools { margin-block: 8px; font-size: 13px; }
-.mock-library-tools > button { width: 100%; margin-top: 6px; }
-.mock-library-tools summary, .mock-advanced summary, .mock-call summary { cursor: pointer; }
-.mock-editor { gap: 10px; padding-block: 12px; }
-.mock-heading { flex-wrap: wrap; gap: 6px 10px; }
-.mock-heading .mock-save { margin-inline-start: auto; }
-.mock-advanced { border-block: 1px solid var(--panel-edge); padding-block: 8px; }
-.mock-advanced summary small { margin-inline-start: 6px; }
-.mock-advanced fieldset { margin-top: 8px; }
-.mock-rule-row { display: grid; grid-template-columns: minmax(70px, .8fr) repeat(2, minmax(70px, 1fr)) auto; align-items: end; gap: 6px; padding-block: 6px; }
-.mock-call { border-bottom: 1px solid var(--panel-edge); padding: 8px 0; min-width: 0; }
-.mock-call > summary { display: flex; align-items: baseline; gap: 8px; }
-.mock-call summary span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.mock-call pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14em; overflow: auto; }
-.mock-call[open] p { margin-block: 8px; }
-.mock-fields-help .mock-generation { display:flex; margin-block:8px; }
-.mock-fields-help .mock-generation input { width:10em; }
-.mock-fields-help textarea { font-family:var(--font-mono); }
-@container collaboration (max-width: 760px) {
-  .mock-rule-row { grid-template-columns: repeat(2, minmax(0,1fr)); }
-  .mock-response-bar .segmented-control { max-width:100%; }
-}
-.collab-page .relay-modes { margin-bottom: 14px; }
-.collab-page[data-module='relay'] .segmented-control > button {
-  min-height: 38px; padding-inline: 14px; font-size: 15px;
-}
-.relay-workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
-.relay-deployment { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
-.relay-deployment p { flex: 1 1 18em; overflow-wrap: anywhere; }
-.gateway-address { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px; }
-.gateway-workspace label { display: grid; gap: 5px; min-width: 0; }
-.gateway-workspace textarea { resize: vertical; min-height: 5em; max-height: 32vh; width: 100%; font-family: var(--font-mono); }
-.gateway-workspace input { font-size: 16px; max-width: 100%; }
-.gateway-links { max-height: 24vh; overflow: auto; margin: 0; padding-inline-start: 22px; }
-.gateway-workspace details label { margin-block: 8px; }
-@container collaboration (max-width: 460px) {
-  .collab-page[data-module='relay'] .relay-modes { display: flex; max-width: 100%; }
-  .collab-page[data-module='relay'] .relay-modes > button { flex: 1; white-space: normal; min-width: 0; padding-inline: 4px; }
-}
-.relay-topology {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-  gap: 12px 20px; padding: 16px var(--panel-pad); border: 1px solid var(--line); border-radius: 12px;
-  background: linear-gradient(100deg, var(--surface) 40%, color-mix(in srgb, var(--surface) 88%, transparent)),
-              url('./assets/workbench-aurora.webp') center / cover;
-}
-.relay-topology > div { flex: 1 1 26rem; }
-.relay-topology h2 { font-size: clamp(20px, 2.4cqi, 25px); }
-.relay-topology p { margin-top: 4px; max-width: 36em; color: var(--muted); }
-.relay-workspace p, .pc-dialog .relay-form p { font-size: 15px; line-height: 1.65; overflow-wrap: anywhere; }
-.relay-workspace > label { width: min(100%, 38rem); }
-.relay-workspace select { max-width: 100%; min-width: 0; }
-.relay-workspace .relay-panels {
-  display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
-  align-items: start; gap: 14px; margin: 0;
-}
-.relay-workspace .devkit-bento.relay-panels > section {
-  display: grid; grid-template-columns: minmax(0, 1fr); grid-column: auto; gap: 14px; padding: var(--panel-pad);
-  min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
-}
-.relay-panels h3 { display: block; font-size: 18px; line-height: 1.45; overflow-wrap: anywhere; }
-.relay-panels h3 .file-name { display: block; max-width: 100%; }
-.relay-workspace .relay-note, .relay-form .relay-note { color: var(--muted); max-width: 42em; }
-.relay-path, .relay-endpoints {
-  display: grid; gap: 10px; margin: 0; padding: 12px 14px; border-radius: 8px; background: var(--soft);
-}
-.relay-path > div, .relay-endpoints > div {
-  display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; gap: 12px;
-}
-.relay-endpoints > div { grid-template-columns: 7.5em minmax(0, 1fr); }
-.relay-path dt, .relay-endpoints dt { color: var(--muted); font-size: 14px; }
-.relay-path dd, .relay-endpoints dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
-.relay-path dt { display: inline-flex; align-items: center; gap: 8px; }
-.relay-path b, .relay-device-label b {
-  display: inline-grid; place-items: center; width: 25px; height: 25px; border-radius: 6px;
-  background: var(--tint); color: var(--accent); font: 600 15px/1 var(--font-mono);
-}
-.relay-path dd:has(span) { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 8px; }
-.relay-path dd span { align-self: center; color: var(--muted); font-size: 14px; }
-.relay-path code, .relay-endpoints code, .relay-profile-row code { font: 500 15px/1.5 var(--font-mono); }
-.relay-panels pre {
-  max-height: 18rem; overflow: auto; margin: 0; padding: 12px;
-  background: var(--soft); border-radius: 6px; font: 14px/1.6 var(--font-mono);
-}
-.relay-panels details { min-width: 0; }
-.relay-panels section > details { border-top: 1px solid var(--line); }
-.relay-form .pc-modal-body, .relay-result, .relay-form details[open], .relay-profile-row {
-  display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start;
-}
-.collab-page[data-module='relay'] .pc-modal-content { display: contents; }
-.relay-form .pc-modal-body { container: relay-form / inline-size; gap: 16px; }
-.relay-form .relay-addresses { display: grid; gap: 16px; margin: 0; padding: 0; border: 0; }
-.relay-addresses legend { margin-bottom: 12px; padding: 0; font-size: 17px; font-weight: 600; }
-.relay-form label, .relay-choice { display: grid; gap: 6px; margin: 0; color: var(--text); font: 550 14px/1.45 var(--font-ui); }
-.relay-choice .segmented-control { justify-self: start; max-width: 100%; }
-.relay-form input, .relay-form select { width: 100%; min-width: 0; }
-.collab-page[data-module='relay'] .pc-dialog .relay-form :is(input, select),
-.relay-workspace > label > select { min-height: 42px; font-size: 16px; }
-.relay-form input.relay-ip { font-family: var(--font-mono); }
-.relay-device-inputs, .relay-field-pair { display: grid; gap: 12px; }
-.relay-check, .relay-direction-results { display: grid; gap: 10px; min-width: 0; }
-.relay-check { padding-top: 12px; border-top: 1px solid var(--line); }
-.relay-check > button { justify-self: start; }
-.relay-check .relay-field-pair { grid-template-columns: repeat(auto-fit,minmax(min(100%, 10rem),1fr)); }
-.relay-direction-results code { display: block; overflow-wrap: anywhere; }
-.relay-device-inputs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.relay-field-pair { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
-.relay-profile-row { padding-top: 14px; border-top: 1px solid var(--line); gap: 6px; }
-.relay-profile-row button, .relay-result button { justify-self: start; }
-.pc-dialog .relay-form .pc-modal-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
-.pc-dialog .relay-form .pc-modal-actions button, .relay-workspace button { min-height: 40px; font-size: 15px; }
-.collab-page .relay-form .run-button { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-.collab-page .relay-form .run-button:not(:disabled):hover { background: var(--accent-hover); }
-.relay-fingerprint { display: grid; gap: 8px; font: 400 15px/1.6 var(--font-ui); overflow-wrap: anywhere; }
-.relay-fingerprint code { color: var(--text); font: 500 15px/1.6 var(--font-mono); }
-.relay-fingerprint .relay-key { background: var(--soft); padding: 10px; border-radius: 6px; user-select: all; }
-.confirm-dialog:has(.relay-fingerprint) { max-height: calc(100dvh - 24px); overflow: auto; }
-.confirm-dialog:has(.relay-fingerprint) footer button { min-height: 42px; font-size: 15px; }
-.confirm-dialog:has(.relay-fingerprint) .confirm-discard { background: var(--accent); color: var(--accent-ink); }
-.relay-result { border-top: 1px solid var(--line); padding-top: 12px; }
-.relay-verdict { color: var(--warning); font-size: 14px; }
-.relay-verdict[data-ok=true] { color: var(--success); }
-.relay-panels details p, .relay-panels details pre { margin-top: 8px; }
-.collab-page .relay-panels summary, .collab-page .relay-form summary { font-size: 15px; padding-block: 9px; overflow-wrap: anywhere; }
-@container relay-form (max-width: 540px) {
-  .relay-device-inputs { grid-template-columns: minmax(0, 1fr); }
-}
-@container relay-form (max-width: 380px) {
-  .relay-field-pair { grid-template-columns: minmax(0, 1fr); }
-  .collab-page[data-module='relay'] .relay-choice .segmented-control > button { padding-inline: 7px; }
-}
-@container collaboration (max-width: 720px) {
-  .relay-workspace .relay-panels { grid-template-columns: minmax(0, 1fr); }
-}
-@container collaboration (max-width: 480px) {
-  .relay-topology { align-items: flex-start; }
-  .relay-workspace button, .pc-dialog .relay-form .pc-modal-actions button,
-  .collab-page[data-module='relay'] .segmented-control > button { min-height: 44px; }
-}
-
-.board-create .board-drop-start { grid-column:1/-1; min-height:88px; display:flex; flex-wrap:wrap; justify-content:center; border-style:dashed; }
-.board-drop-start small { flex-basis:100%; color:var(--muted); }
-.board-blank-options { grid-column:1/-1; } .board-blank-options summary { cursor:pointer; padding-block:8px; }
-.board-rows { display:grid; gap:6px; max-height:48dvh; overflow:auto; }
-.board-add summary {cursor:pointer; padding:8px 0;}
-.board-add .section-title {display:none;}
-.board-library:not(:has(.board-index)) { grid-template-columns:minmax(0,1fr); }
-@media(min-width:781px) { .board-layout[data-library] { grid-template-columns:minmax(230px,32%) minmax(0,1fr);align-items:start; } .board-library-bar {grid-column:1/-1;} .board-layout[data-library] .board-library {grid-template-columns:minmax(0,1fr);} }
