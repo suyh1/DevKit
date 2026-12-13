@@ -41,7 +41,8 @@ export function createPluginRegistry(active) {
           sharing[id] = {
             owner: plugin.publisher + '/' + plugin.logicalId,
             ...(entry?.guide && {guide:entry.guide}),
-            collaborationPreset:entry?.collaborationPreset===true, id, name:entry?.name ?? plugin.name, description:entry?.description ?? plugin.description,
+            collaborationPreset:entry?.collaborationPreset===true, id, name:entry?.name ?? plugin.name, description:entry?.sharingDescription ?? entry?.description ?? plugin.description,
+            ...(entry?.portalDescription && {portalDescription:entry.portalDescription}),
             readLabel:entry?.readLabel ?? '已授权的内容', permissions:plugin.permissions.filter(p=>!grants || grants.some(g=>g.key===p.id)).map(p=>({
               key:p.id,label:grants?.find(g=>g.key===p.id)?.label ?? p.label,detail:grants?.find(g=>g.key===p.id)?.detail ?? p.detail ?? p.label,risk:p.risk
             })) };
@@ -55,6 +56,14 @@ export function createPluginRegistry(active) {
     }
     for (const id of slots.protocols ?? []) if (!Object.hasOwn(registry.protocols, id)) registry.protocols[id] = plugin.id;
     for (const id of slots.features ?? []) if (!Object.hasOwn(registry.features, id)) registry.features[id] = plugin.id;
+  }
+  for (const plugin of active) for (const entry of plugin.desktop ?? []) {
+    const variant = entry.whenFeature;
+    if (!variant || !Object.hasOwn(registry.features,variant.id) || registry.workspaces[entry.id]!==plugin.id) continue;
+    const row = registry.sharing?.[entry.id];
+    if (!row) continue;
+    row.description = variant.sharingDescription ?? row.description;
+    row.portalDescription = variant.portalDescription ?? row.portalDescription;
   }
   return registry;
 }

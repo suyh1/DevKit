@@ -23,21 +23,9 @@ import { copyText } from "./motion-primitives";
 import "./sharing.css";
 import { auditAction, auditOutcome } from './audit-labels';
 
-const opsReadLabels: Record<string, string> = {
-  'db-workbench': '数据库与缓存连接档案',
-  containers: '容器状态和 Compose 项目',
-  'cron-jobs': '任务定义和执行记录',
-  'env-vault': '环境配置与脱敏后的字段值',
-  runbooks: '运维脚本与参数模板',
-  'audit-release': '发布检查单与审计记录',
-  'net-diag': 'Hosts 方案和监听端口',
-  'traffic-proxy': 'HTTP 代理和抓包记录',
-  'incident-blackbox': '故障快照和复盘时间线',
-  'protocol-lab': '协议端点和收发记录',
-  'fleet-radar': '基线方案和巡检结果',
-};
+const opsReadLabels: Record<string,string> = { 'net-diag':'Hosts 方案和监听端口' };
 
-const servicesCatalog = ({ protocols, features }: PluginRegistry) => [
+const servicesCatalog = ({ protocols }: PluginRegistry) => [
   {
     id: "projects",
     name: "项目中心",
@@ -55,52 +43,10 @@ const servicesCatalog = ({ protocols, features }: PluginRegistry) => [
     permissions: [],
   },
   {
-    id: 'git',
-    name: 'Git 仓库管理',
-    description: '审阅已发布仓库的工作区、代码差异和历史',
-    permissions: [
-      { key: 'edit', label: '编辑仓库', detail: '暂存、提交、创建和切换分支、打标签、保存与应用贮藏。' },
-      { key: 'sync', label: '同步远端', detail: '使用主机凭据获取、快进拉取和推送至已配置的上游。' },
-    ],
-  },
-  {
     id: 'transfer',
     name: '局域网快传',
     description: '文件与文字互传',
     permissions: [{ key: 'edit', label: '发送与移除', detail: '可向共享收件箱发送内容，也可从所有设备的收件箱移除条目。' }],
-  },
-  {
-    id: 'dev-docs',
-    name: '开发文档管理',
-    description: Object.hasOwn(features, 'linux-manual') ? '查阅 Linux 命令大全和主机上的开发文档' : '查阅共享主机上的开发文档',
-    permissions: [{ key: 'edit', label: '编辑开发文档', detail: '新建目录、编辑或删除开发文档、恢复历史版本。' }],
-  },
-  {
-    id: 'knowledge',
-    name: '团队知识库',
-    description: '查看共享主机上的全部手册与版本历史',
-    permissions: [{ key: 'edit', label: '编辑团队文档', detail: '可创建、编辑、恢复历史版本和删除文档。' }],
-  },
-  {
-    id: 'relay',
-    name: '跨网路由与隧道',
-    description: '查看 A 可达的网段、主机路由与服务转发规则',
-    permissions: [
-      { key: 'edit', label: '维护转发规则', detail: '保存和移除已停止的规则。' },
-      { key: 'control', label: '检测与启停转发', detail: '从本机检测指定服务、建立和停止转发。使用 SSH 档案还需远程主机与终端授权。' },
-    ],
-  },
-  {
-    id: 'whiteboard',
-    name: '截图协作白板',
-    description: '截图与多人标注',
-    permissions: [{ key: 'edit', label: '创建与编辑白板', detail: '可上传截图、添加与移除标注，以及重命名或删除画板。' }],
-  },
-  {
-    id: 'project-todos',
-    name: '待办清单',
-    description: '查看已发布的纯文本待办清单',
-    permissions: [{ key: 'edit', label: '编辑待办清单', detail: '允许在网页创建共享清单，以及编辑和删除已共享的清单。' }],
   },
   {
     id: "nginx",
@@ -169,60 +115,6 @@ const servicesCatalog = ({ protocols, features }: PluginRegistry) => [
     ],
   },
   {
-    id: 'db-workbench',
-    name: '数据库与缓存工作台',
-    description: 'Redis / SQLite / MySQL / PostgreSQL 连接档案、结构浏览与查询',
-    permissions: [
-      { key: 'edit', label: '管理连接档案与收藏查询', detail: '新增、编辑、删除连接档案及保存查询；密码仅留在共享主机。' },
-      { key: 'query', label: '浏览结构与只读查询', detail: '允许测试连通、扫描 Redis Key、浏览表结构及执行只读 SQL/命令。' },
-      { key: 'write', label: '允许数据写入命令', detail: '仅对关闭“只读保护”的连接放行写入命令与非只读 SQL。' },
-    ],
-  },
-  {
-    id: 'containers',
-    name: '容器与 Compose 管理',
-    description: 'Docker / Podman 容器状态、Compose 编排编辑与限量日志',
-    permissions: [
-      { key: 'edit', label: '编辑 Compose 编排', detail: '登记编排项目目录、编辑并自动备份 Compose YAML。' },
-      { key: 'control', label: '容器与栈运行控制', detail: '允许启停/重启容器及执行 compose up / down / pull / config。' },
-    ],
-  },
-  {
-    id: 'cron-jobs',
-    name: '定时任务调度中心',
-    description: '跨平台定时脚本调度、历史记录与系统定时片段',
-    permissions: [
-      { key: 'edit', label: '维护任务配置', detail: '创建、编辑或删除暂停中的定时任务。' },
-      { key: 'control', label: '启停与立即执行', detail: '允许启用/暂停定时调度以及手动立即触发执行脚本。' },
-    ],
-  },
-  {
-    id: 'env-vault',
-    name: '团队环境配置与密钥中心',
-    description: '按项目与环境维护变量、密钥掩码与环境差异对比',
-    permissions: [
-      { key: 'edit', label: '编辑环境变量', detail: '新增、修改或删除环境配置集并自动保存历史快照。' },
-      { key: 'reveal', label: '查看与导出明文密钥', detail: '允许解除敏感项掩码并导出明文，每次操作均记录审计日志。' },
-    ],
-  },
-  {
-    id: 'runbooks',
-    name: '运维脚本库与参数化手册',
-    description: '团队排障脚本模板与参数表单渲染',
-    permissions: [
-      { key: 'edit', label: '维护脚本模板', detail: '创建、编辑与删除运维脚本模板与参数定义。' },
-      { key: 'run', label: '在共享主机执行脚本', detail: '允许将渲染后的命令直接发送到共享主机执行并留痕。' },
-    ],
-  },
-  {
-    id: 'audit-release',
-    name: '发布单与操作审计中心',
-    description: '跨模块共享与运维操作审计时间线及发版核查清单',
-    permissions: [
-      { key: 'edit', label: '维护发布单与核查项', detail: '创建、编辑发布单，勾选核查清单及更新发布/回滚状态。' },
-    ],
-  },
-  {
     id: 'net-diag',
     name: 'Hosts 与端口进程管理',
     description: 'Hosts 多方案切换与实时监听端口占用排查',
@@ -231,51 +123,14 @@ const servicesCatalog = ({ protocols, features }: PluginRegistry) => [
       { key: 'control', label: '应用系统 Hosts 与终止端口进程', detail: '允许写入主机系统 hosts 文件（自动备份）或终止占用端口的进程。' },
     ],
   },
-  {
-    id: 'traffic-proxy',
-    name: 'HTTP 代理与故障注入',
-    description: '局域网共享的本地反向调试代理与混沌故障注入台',
-    permissions: [
-      { key: 'edit', label: '管理上游配置、混沌规则与抓包标记', detail: '修改上游目标、增删故障规则、维护共享抓包标记以及转存 Mock。' },
-      { key: 'control', label: '启停代理监听与清空抓包', detail: '允许启动/停止主机代理端口或清空实时流量缓冲。' },
-    ],
-  },
-  {
-    id: 'incident-blackbox',
-    name: '故障快照与复盘',
-    description: '一键冻结跨模块脱敏现场快照与时钟校准复盘时间线',
-    permissions: [
-      { key: 'capture', label: '触发一键现场快照采集', detail: '允许并发抓取当前主机各模块的脱敏状态与时间线。' },
-      { key: 'edit', label: '协作批注、编辑根因与写入知识库', detail: '追加复盘批注、校准时钟偏移、删除快照或推送到知识库。' },
-    ],
-  },
-  {
-    id: 'protocol-lab',
-    name: '网络与串口协议调试',
-    description: '实时非 HTTP 协议连接、二进制帧解码与自动应答 Mock',
-    permissions: [
-      { key: 'edit', label: '维护端点档案、帧模板与自动应答', detail: '创建或修改协议连接档案、位域模板及自动回复规则。' },
-      { key: 'connect', label: '建立连接、监听端口与发送帧', detail: '允许发起实时连接、启动 TCP 模拟服务端或发送数据帧。' },
-    ],
-  },
-  {
-    id: 'fleet-radar',
-    name: '多机环境基线比对',
-    description: '本机、SSH 主机与离线基线横向漂移矩阵对比',
-    permissions: [
-      { key: 'edit', label: '维护巡检方案与关注项', detail: '新增、编辑或删除多机巡检方案、关注环境变量与目录。' },
-      { key: 'scan', label: '执行实时基线采集与离线对比', detail: '允许触发本机/SSH 主机只读基线采集并生成漂移矩阵。' },
-    ],
-  },
 ] as const;
 
 type ServiceId = keyof SharingServices;
 type SharingService = { id:ServiceId; name:string; description:string; readLabel?:string; collaborationPreset?:boolean;
   permissions:readonly {key:string;label:string;detail:string}[] };
 
-const collaborationPresetIds = new Set<ServiceId>([
-  'projects', 'file-shares', 'project-archive', 'git', 'transfer', 'mock', 'dev-docs', 'knowledge', 'whiteboard', 'project-todos', 'http', 'env-vault', 'runbooks', 'audit-release',
-]);
+const collaborationPresetIds = new Set<ServiceId>(['projects','file-shares','transfer','http']);
+const inCollaboration = (item:SharingService) => item.collaborationPreset ?? collaborationPresetIds.has(item.id);
 const safeEditKeys = new Set(['edit', 'probe', 'send', 'jar', 'nginx', 'export', 'diagnose', 'query']);
 
 function buildAllServices(mode: 'readonly' | 'collab' | 'edit' | 'full', serviceCatalog: readonly SharingService[], current?: SharingServices): SharingServices {
@@ -286,7 +141,7 @@ function buildAllServices(mode: 'readonly' | 'collab' | 'edit' | 'full', service
     if (mode === 'readonly') {
       target.enabled = true;
     } else if (mode === 'collab') {
-      if (service.collaborationPreset ?? collaborationPresetIds.has(service.id)) {
+      if (inCollaboration(service)) {
         target.enabled = true;
         for (const perm of service.permissions) {
           if (perm.key === 'edit' || perm.key === 'probe' || perm.key === 'send') target[perm.key] = true;
@@ -746,13 +601,13 @@ function SharingPanel({
                     <span className="sharing-summary-pill">已选 {enabledCount} / {serviceCatalog.length} · {grantedPermCount} 项扩展权限</span>
                   </div>
                   <p className="pc-hint">
-                    快捷方案作用于当前可用的 {serviceCatalog.length} 个栏目或其中已选的栏目，包含筛选框隐藏的项目。停用插件的授权会保留。常用协作包含 {serviceCatalog.filter(service => collaborationPresetIds.has(service.id)).map(service => service.name).join('、')}。保存配置后生效。
+                    快捷方案作用于当前可用的 {serviceCatalog.length} 个栏目或其中已选的栏目，包含筛选框隐藏的项目。停用插件的授权会保留。常用协作包含 {serviceCatalog.filter(inCollaboration).map(service => service.name).join('、')}。保存配置后生效。
                   </p>
                 </div>
                 <div className="sharing-batch-bar" role="group" aria-label="快捷批量授权">
                   <div className="sharing-batch-presets">
                     <button type="button" className="secondary-button" title={`开启全部 ${serviceCatalog.length} 个栏目，仅允许已开放的查看与下载`} onClick={() => applyBatchServices(buildAllServices('readonly', serviceCatalog), true)}><Shield size={13} />全部只读</button>
-                    <button type="button" className="secondary-button" title={`协作范围（${serviceCatalog.filter(service => collaborationPresetIds.has(service.id)).length} 项）：${serviceCatalog.filter(service => collaborationPresetIds.has(service.id)).map(service => service.name).join("、")}`} onClick={() => applyBatchServices(buildAllServices('collab', serviceCatalog), true)}><Sparkles size={13} />常用协作</button>
+                    <button type="button" className="secondary-button" title={`协作范围（${serviceCatalog.filter(inCollaboration).length} 项）：${serviceCatalog.filter(inCollaboration).map(service => service.name).join("、")}`} onClick={() => applyBatchServices(buildAllServices('collab', serviceCatalog), true)}><Sparkles size={13} />常用协作</button>
                     <button type="button" className="secondary-button" title="为已选栏目（若未选则全选）授予编辑与常规诊断权限，不含主机启停/终端/原始日志" onClick={() => applyBatchServices(buildAllServices('edit', serviceCatalog, draft.services), true)}><CheckCheck size={13} />{enabledCount ? '已选授编辑' : '全选授编辑'}</button>
                     <button type="button" className="secondary-button sharing-batch-full" title={`开启全部 ${serviceCatalog.length} 个栏目及其扩展权限，包括主机运行与终端权限`} onClick={() => applyBatchServices(buildAllServices('full', serviceCatalog), true)}><CheckCheck size={13} />全选全部权限</button>
                     {grantedPermCount > 0 && <button type="button" className="text-button" onClick={keepEnabledReadonly}>清除扩展权限</button>}
@@ -842,11 +697,8 @@ function SharingPanel({
                                   ? "接口文档与环境"
                                   : service.id === 'lan-hosts' ? '主机名称、地址、分组与标签'
                                   : service.id === 'transfer' ? '收件箱中的条目，受保护内容须凭取件密码领取'
-                                  : service.id === 'relay' ? '服务入口、转发规则和运行状态'
-                                  : service.id === 'whiteboard' ? '白板、截图和全部标注'
                                   : service.id === 'file-shares' ? '和下载已发布的文件与文件夹'
-                                  : service.id === 'git' ? '已发布仓库的代码差异、分支、标签与提交历史'
-                                  : service.id === 'dev-docs' ? '全部开发文档及历史版本' : service.id === 'knowledge' ? '全部团队文档及历史版本' : service.id === 'project-todos' ? '已发布的待办清单' : service.readLabel || opsReadLabels[service.id] || "项目与档案"}
+                                  : service.readLabel || opsReadLabels[service.id] || "项目与档案"}
                               。
                             </p>
                             {permCount >= 2 && (

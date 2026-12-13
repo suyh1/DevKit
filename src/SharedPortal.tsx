@@ -539,25 +539,15 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   const summary = !page || !active?.enabled
     ? "没有可访问的服务"
     : declaration ? [declaration.readLabel,...declaration.permissions.map(p=>p.label)].join(' · ') : [
-        page === 'git' ? '按仓库授权' : ('edit' in active && active.edit)
+        ('edit' in active && active.edit)
           ? "可编辑"
-          : ({ 'dev-docs': '开发文档只读', knowledge: '文档只读', projects: "项目只读", 'project-todos': '清单只读', 'file-shares': '可下载', transfer: '可复制和下载', relay: '可查看转发规则', whiteboard: '可查看和导出', nginx: "配置只读", http: "接口定义只读", jar: '实例设置只读', monitor: '监控只读', logs: '日志只读', 'lan-hosts': '主机清单只读', 'db-workbench': '连接档案只读', containers: '容器与编排只读', 'cron-jobs': '定时任务只读', 'env-vault': '环境配置只读', runbooks: '脚本模板只读', 'audit-release': '发布与审计只读', 'net-diag': '网络诊断只读', 'traffic-proxy': '抓包记录只读', 'incident-blackbox': '故障快照只读', 'protocol-lab': '报文流只读', 'fleet-radar': '漂移矩阵只读' } as Partial<Record<Page,string>>)[
+          : ({ projects:'项目只读','file-shares':'可下载',transfer:'可复制和下载',nginx:'配置只读',http:'接口定义只读',jar:'实例设置只读',monitor:'监控只读',logs:'日志只读','lan-hosts':'主机清单只读','net-diag':'网络诊断只读' } as Partial<Record<Page,string>>)[
               page
             ],
-        page === "relay" && services.relay.control ? "可检测和启停转发" : "",
         page === "nginx" && services.nginx.control ? "可管理运行" : "",
         page === 'jar' && services.jar.control ? (services.logs.enabled && services.logs.jar ? '可管理运行与控制台输入' : '可管理运行') : '',
         page === 'monitor' && services.monitor.control ? '可启停与立即检测' : '',
-        page === 'db-workbench' && services['db-workbench'].query ? (services['db-workbench'].write ? '可读写查询' : '可只读查询') : '',
-        page === 'containers' && services.containers.control ? '可控制容器与编排' : '',
-        page === 'cron-jobs' && services['cron-jobs'].control ? '可启停与手动触发' : '',
-        page === 'env-vault' && services['env-vault'].reveal ? '可查看明文密钥' : '',
-        page === 'runbooks' && services.runbooks.run ? '可在主机执行脚本' : '',
         page === 'net-diag' && services['net-diag'].control ? '可应用 Hosts 与终止进程' : '',
-        page === 'traffic-proxy' && services['traffic-proxy'].control ? '可启停代理与清空流量' : '',
-        page === 'incident-blackbox' && services['incident-blackbox'].capture ? '可触发一键现场快照' : '',
-        page === 'protocol-lab' && services['protocol-lab'].connect ? '可建立实时连接与发送帧' : '',
-        page === 'fleet-radar' && services['fleet-radar'].scan ? '可执行多机基线扫描' : '',
         page === 'lan-hosts' && services['lan-hosts'].terminal ? (Object.hasOwn(plugins.registry.protocols, 'telnet') ? '可使用 SSH / Telnet 终端' : '可使用 SSH 终端') : '',
         page === 'lan-hosts' && services['lan-hosts'].rdp && Object.hasOwn(plugins.registry.protocols, 'rdp') ? '可连接远程桌面' : '',
         page === 'lan-hosts' && services['lan-hosts'].files && services['lan-hosts'].terminal ? (Object.hasOwn(plugins.registry.protocols, 'ftp') ? '可用 SFTP / FTP / FTPS' : '可用 SFTP') : '',
@@ -699,15 +689,9 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
           <WorkspaceFeedback>
             {page && active?.enabled && <div className="portal-context-row"><ProjectReturn page={page} /><details className="portal-access">
               <summary>主机与权限 <span>{location.host}</span></summary>
-              <p>{summary}。{declaration ? declaration.description : ({
+              <p>{summary}。{declaration ? declaration.portalDescription ?? declaration.description : ({
                 projects: '从当前浏览器打开入口，检测由共享主机发起。',
-                git: '仓库与上游凭据位于共享主机。',
-                'dev-docs': Object.hasOwn(plugins.registry.features, 'linux-manual') ? 'Linux 手册和自建开发文档保存在共享主机。' : '开发文档保存在共享主机。',
-                knowledge: '文档和历史版本保存在共享主机。',
-                'project-todos': '清单保存在共享主机。',
                 transfer: '文件、文字和链接经共享收件箱传送，受保护内容需输入取件密码。',
-                relay: '检测和转发由安装 DevKit 的设备执行。',
-                whiteboard: '从共享主机查看白板、截图和全部标注。',
                 'file-shares': '从共享主机下载已发布的文件。',
                 'lan-hosts': '连接由共享主机发起，目标地址见各连接。',
                 logs: '只读追踪来源，导出能力由主机授权。',
@@ -715,17 +699,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
                 jar: '路径和进程属于选中的实例主机。',
                 nginx: '配置和运行操作作用于选中的实例主机。',
                 http: '由共享主机发送请求；快速请求集合保存在当前浏览器。',
-                'db-workbench': '数据库连接凭据仅留在共享主机，只读查询受连接与权限双重保护。',
-                containers: '容器与 Compose 编排操作在共享主机执行，保存前自动备份。',
-                'cron-jobs': '定时任务由共享主机调度执行并留存历史输出。',
-                'env-vault': '环境变量与密钥保存在共享主机，明文查看与导出记录审计。',
-                runbooks: '运维脚本模板保存在共享主机，授权后可直接执行并记录结果。',
-                'audit-release': '发布单保存在共享主机，审计时间线汇总近期跨模块操作。',
                 'net-diag': 'Hosts 与监听端口检测针对共享主机执行，应用前自动备份。',
-                'traffic-proxy': '流量代理运行在共享主机，局域网设备接入同一代理端口即可实时共享抓包瀑布。',
-                'incident-blackbox': '故障快照保存在共享主机，日志已自动脱敏且绝不采集明文密钥。',
-                'protocol-lab': '实时协议连接由共享主机发起，访客可实时围观收发帧与位域解码。',
-                'fleet-radar': '基线巡检在共享主机与受控 SSH 目标上执行，环境变量仅对比哈希指纹。',
               } as Partial<Record<Page,string>>)[page]}</p>
             </details><button type="button" className="text-button portal-guide-trigger" aria-haspopup="dialog" onClick={() => setGuideOpen(true)}><BookOpen size={14} aria-hidden="true" /><span>本栏使用说明</span></button><div className="portal-module-actions" ref={setCollaborationActions} /></div>}
             {notice && (
