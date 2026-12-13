@@ -433,8 +433,8 @@ module.exports = async function sharingSettingsSmoke(window, output) {
       assert.equal(afterImport[1].published, false);
       assert.equal(afterImport[1].body, exported);
 
-      const { emptySharingServices } = await import('../shared/sharing.mjs');
-      const publishedGrants = await js('window.devkitPlugins.request("snapshot").then(s => s.registry.sharing)');
+      const { emptySharingServices, sharingDeclarations } = await import('../shared/sharing.mjs');
+      const publishedGrants = sharingDeclarations(await js('window.devkitPlugins.request("snapshot").then(s => s.registry)'));
       const services = emptySharingServices(publishedGrants), viewerServices = emptySharingServices(publishedGrants);
       services['project-todos'] = { enabled: true, edit: true };
       services['file-shares'].enabled = true;

@@ -39,8 +39,8 @@ async function localPort() {
 }
 
 module.exports = async function sharedFlows(desktop, output) {
-  const { emptySharingServices } = await import('../shared/sharing.mjs');
-  const publishedGrants = await desktop.webContents.executeJavaScript('window.devkitPlugins.request("snapshot").then(s => s.registry.sharing)');
+  const { emptySharingServices, sharingDeclarations } = await import('../shared/sharing.mjs');
+  const publishedGrants = sharingDeclarations(await desktop.webContents.executeJavaScript('window.devkitPlugins.request("snapshot").then(s => s.registry)'));
   const services = emptySharingServices(publishedGrants), viewer = emptySharingServices(publishedGrants);
   for (const [id, grant] of Object.entries(services)) {
     for (const flag of Object.keys(grant)) grant[flag] = true;

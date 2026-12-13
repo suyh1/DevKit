@@ -9,8 +9,8 @@ module.exports = async function collaborationSmoke(window, output) {
   window.show();
   const desktop = (code) => window.webContents.executeJavaScript(code, true);
   const { openWorkspace } = require('./navigation-helpers.cjs')(window);
-  const { emptySharingServices } = await import('../shared/sharing.mjs');
-  const publishedGrants = await desktop('window.devkitPlugins.request("snapshot").then(s => s.registry.sharing)');
+  const { emptySharingServices, sharingDeclarations } = await import('../shared/sharing.mjs');
+  const publishedGrants = sharingDeclarations(await desktop('window.devkitPlugins.request("snapshot").then(s => s.registry)'));
   const services = emptySharingServices(publishedGrants);
   for (const id of ['mock', 'transfer', 'whiteboard', 'relay']) services[id] = { enabled: true, edit: true };
   services.relay.control = true;

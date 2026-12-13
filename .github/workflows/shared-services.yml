@@ -32,6 +32,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - run: npm ci --ignore-scripts --no-audit
+      - uses: ./.github/actions/integration-plugins
       - run: sudo apt-get update -qq && sudo apt-get install -y mysql-client postgresql-client nginx
       - run: docker pull nginx:stable-alpine
       - run: node --test server/shared-services-live.check.mjs
