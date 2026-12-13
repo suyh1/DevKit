@@ -8,6 +8,14 @@ export function workspacePluginFor(section, action, registry = officialPlugins?.
   return provider && provider!=='core' ? provider : undefined;
 }
 
+export function protocolOperation(registry,section,action) {
+  const rule=registry?.portalAccess?.find(r=>r.group==='protocols' && r.section===section &&
+    r.operations && Object.hasOwn(r.operations,action) && registry.protocols[r.slot]===r.provider);
+  if (!rule) return;
+  const operation=rule.operations[action];
+  return {...operation,slot:rule.slot,provider:rule.provider,grants:[...rule.grants,...(operation.grants??[])]};
+}
+
 // Filter the live registrations before exposing any assets to the guest.
 export function sharedPluginSnapshot(plugins, services) {
   const { registry, revisions, styles = [], extensions = [], clients = [], resources = [], collaboration = [] } = plugins?.snapshot() ?? { registry: createPluginRegistry([]), revisions: {} };

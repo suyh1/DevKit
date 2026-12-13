@@ -47,6 +47,7 @@ export async function remoteRequest<T>(
   action: string,
   payload?: unknown,
   signal?: AbortSignal,
+  options?: { keepalive?: boolean },
 ): Promise<T> {
   if (!/^[a-z][a-z0-9-]*$/.test(module) || !/^[a-zA-Z0-9_-]+$/.test(action)) throw Error('无效的工作区请求。');
   if (requestError && !builtInWorkspaces.has(module)) throw new Error(requestError);
@@ -54,7 +55,7 @@ export async function remoteRequest<T>(
   const response = await remoteResponse(route, {
     method: "POST",
     signal,
-    keepalive: module === 'transfer' && action === 'remove' || module === 'jar' && action === 'console-release' || module === 'lan-hosts' && ['terminal-close', 'scan-cancel', 'rdp-close'].includes(action),
+    keepalive: options?.keepalive === true || module === 'transfer' && action === 'remove' || module === 'jar' && action === 'console-release' || module === 'lan-hosts' && ['terminal-close', 'scan-cancel'].includes(action),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload ?? {}),
   });

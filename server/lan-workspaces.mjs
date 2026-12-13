@@ -228,9 +228,20 @@ export async function createLanWorkspaces(directory, transports = { share: share
   async function hostRequest(action, value, localFile, web) {
     const owner = web?.token || desktopSession;
     web?.ensureCurrent();
-    if (!web) {
-      const route=Object.values(protocolServices?.registry?.()?.sessions ?? {}).find(s=>s.localRoutes?.includes(action));
-      if (route) return protocolServices.protocol(route.slot,'local',action,value);
+    if (web && ['save','remove','import-preview','import-connections'].includes(action)) {
+      const edits=Array.isArray(value) ? value : [value];
+      for (const item of edits) {
+        const previous=item?.id && find(item.id);
+        for (const mode of [previous?.mode,item?.mode]) {
+          if (mode && !['ssh','sftp','share'].includes(mode) && !protocolVisible(mode,web.access))
+            throw Object.assign(Error('未授予管理此连接的权限。'),{status:403});
+        }
+      }
+    }
+    if (action==='protocol-call') {
+      const profile=protocolServices?.registry?.()?.sessions?.[value?.slot];
+      if (web || !profile?.localRoutes?.includes(value?.action)) throw Object.assign(Error('此连接操作未开放。'),{status:403});
+      return protocolServices.protocol(profile.slot,'local',value.action,value.payload);
     }
     if (action === 'protocol-devices' && !web) return protocolDevices(value?.mode, plugins);
     if (action === 'list') return store.list().map(publicHost);
@@ -328,6 +339,8 @@ export async function createLanWorkspaces(directory, transports = { share: share
     }
     const host = find(value?.id);
     if (!host) throw new Error('找不到已保存的主机连接。');
+    if (web && host.provider && !host.localDevice && !protocolVisible(host.mode,web.access))
+      throw Object.assign(Error('未授予此连接的访问权限。'),{status:403});
     if (host.localDevice && (web || action !== 'terminal-open')) throw new Error('请选择桌面端设备会话。');
     if (action === 'wake') return wakeHost(host);
     if (action === 'rdp-target') {
@@ -459,9 +472,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
     },
     sharedHosts: (logAccess, access) => {
       const {edit}=access;
-      const sessions=protocolServices?.registry?.()?.sessions ?? {};
-      return store.list().filter(host => !host.localDevice && (!host.provider || sessions[host.mode] &&
-        protocolVisible(host.mode,access))).map(host => {
+      return store.list().filter(host => !host.localDevice && (!host.provider || protocolVisible(host.mode,access))).map(host => {
       const { id, name, address, mode, port, group, tags, pinned, modules, platform, auth, user, jumpHostId, visitor, mac, rdpPort, fingerprint, explicitKeyOnly } = host;
       return {
         id, name, address, mode, port, group, tags, pinned,

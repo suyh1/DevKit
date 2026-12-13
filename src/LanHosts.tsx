@@ -435,7 +435,7 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
     if (!display || !canConnect(display.slot)) return;
     if (portal) setRdpHost(host);
     else if (display.component) openTab(host);
-    else if (display.launch) { await lanRequest(display.launch, { id: host.id }); setNotice('已打开 '+display.name+' 客户端。'); }
+    else if (display.launch) { await lanRequest('protocol-call', {slot:display.slot,action:display.launch,payload:{id:host.id}}); setNotice('已打开 '+display.name+' 客户端。'); }
   }
   function connectionBlock(host: LanHost) {
     if (host.mode === 'share') return portal && !workbenchLink(host.address) ? '当前浏览器无法打开此工作台地址。' : '';

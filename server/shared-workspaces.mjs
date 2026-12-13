@@ -11,9 +11,8 @@ const lanActions = new Map([
   ['file-mkdir', 'files'], ['file-rename', 'files'], ['file-remove', 'files'], ['file-cancel', 'files'],
   ['file-open', 'files'], ['file-status', 'files'], ['file-list', 'files'], ['file-upload', 'files'], ['file-download', 'files'],
   ['scan-interfaces', 'discover'], ['scan-start', 'discover'], ['scan-cancel', 'discover'], ['wake', 'wake'],
-  ['vnc-open', 'rdp'], ['vnc-input', 'rdp'],
-  ['rdp-file-upload', 'files'], ['rdp-open', 'rdp'], ['rdp-input', 'rdp'], ['rdp-clipboard', 'rdp'], ['rdp-close', 'rdp'],
 ]);
+export const reservedSessionAction = action => action==='list' || lanActions.has(action);
 const lanChanges = new Set(['save', 'remove', 'import-connections', 'reset-trust']);
 
 // Reuse the desktop's managers rather than acquiring a second directory lock.
@@ -54,13 +53,17 @@ export function createSharedWorkspaces({ nginx, library, jar, monitor, logs, lan
       }
       managedSessions.clear();
     },
-    async request(module, action, payload, { token, settings, declarations, file, rdpStream, ensureCurrentSession = () => {} }) {
+    async request(module, action, payload, { token, settings, declarations, file, sessionStream, sessionAction, ensureCurrentSession = () => {} }) {
       const services = sharingServices(settings, declarations);
       const allowLan = services['lan-hosts'].enabled;
       if (module === 'lan-hosts') {
         const access = services['lan-hosts'];
         if (!allowLan) fail(404, '未开放远程主机与终端共享。');
-        if (action !== 'list') {
+        const extension=!reservedSessionAction(action) && sessionAction;
+        if (extension) {
+          if (!extension.grants.every(key=>Object.hasOwn(access,key) && access[key]===true))
+            fail(403,'未授予此连接操作权限。');
+        } else if (action !== 'list') {
           const permission = lanActions.get(action);
           if (!permission) fail(404, '接口不存在。');
           if (!access[permission] || (permission === 'files' && !access.terminal) ||
@@ -72,15 +75,16 @@ export function createSharedWorkspaces({ nginx, library, jar, monitor, logs, lan
           const statuses = services.monitor.enabled ? await monitor?.()?.request('lan-statuses', {}, { allowLan }) || [] : [];
           return { hosts: hosts(), statuses };
         }
-        if (action.startsWith('rdp-') || action.startsWith('vnc-')) {
-          if (!access.rdp) fail(403, '未授予远程桌面权限。');
-          if (!pluginServices) fail(404, '远程桌面未启用。');
-          return pluginServices.protocol(action.split('-')[0], 'shared', action, payload, {
-            coordinator, access, file, token, rdpStream, manage, ensureCurrentSession,
+        if (extension) {
+          if (!pluginServices?.protocol || pluginServices.registry?.()?.protocols[extension.slot]!==extension.provider)
+            fail(404,'连接插件未启用。');
+          ensureCurrentSession();
+          return pluginServices.protocol(extension.slot,'shared',action,payload,{
+            coordinator,access,file,token,sessionStream,manage,ensureCurrentSession,
           });
         }
         return manage(token, async session => {
-          const result = await coordinator.hostRequest(action, payload, file, { token, ensureCurrent() {
+          const result = await coordinator.hostRequest(action, payload, file, { token, access, ensureCurrent() {
             if (session.closed) fail(401, '请先登录共享工作台。');
             ensureCurrentSession();
           } });

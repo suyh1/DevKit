@@ -115,6 +115,16 @@ export function validateDeclaration(item) {
     check(!passive && list(item.portalAccess,a=>
       ['features','protocols'].includes(a?.group) && item.contributes[a.group]?.includes(a.slot) &&
       id(a.section) && list(a.grants,id,0,32) && list(a.routes,id,0,32),1,64),'portalAccess');
+    for (const rule of item.portalAccess) if (rule.operations!==undefined) {
+      check(rule.group==='protocols' && item.service && rule.grants.length>0 && rule.operations &&
+        !Array.isArray(rule.operations) && typeof rule.operations==='object' &&
+        Object.entries(rule.operations).every(([key,operation])=>rule.routes.includes(key) &&
+          ['json','text','binary','upload'].includes(operation?.mode) &&
+          (operation.mode==='upload' ? operation.maxBytes===undefined : Number.isSafeInteger(operation.maxBytes) &&
+          operation.maxBytes>0 && operation.maxBytes<=16100000) &&
+          (operation.audit===undefined || typeof operation.audit==='boolean') &&
+          (operation.grants===undefined || list(operation.grants,id,0,16))), 'portalAccess.operations');
+    }
     const routes=item.portalAccess.flatMap(a=>a.routes.map(r=>a.section+'/'+r));
     check(new Set(routes).size===routes.length,'portalAccess.routes');
   }

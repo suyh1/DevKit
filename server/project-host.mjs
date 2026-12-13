@@ -9,16 +9,16 @@ import path from "node:path";
 import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
 import { probeProjects } from "./project-probe.mjs";
-import { createSharedWorkspaces } from './shared-workspaces.mjs';
+import { createSharedWorkspaces, reservedSessionAction } from './shared-workspaces.mjs';
 import { restoredServices, sharingServices, sharingAliases, hasLegacySharing, visitorServices } from '../shared/sharing.mjs';
 import { createSharingAudit, matchesPassword, passwordRecord, updateVisitors } from './sharing-visitors.mjs';
 import { webTransferLimit } from './lan-sftp.mjs';
 import { builtInWorkspaces } from '../shared/workspace-plugins.mjs';
-import { sharedPluginSnapshot, workspacePluginFor } from './workspace-plugins.mjs';
+import { sharedPluginSnapshot, workspacePluginFor, protocolOperation } from './workspace-plugins.mjs';
 import { officialPlugins } from './official-plugins.mjs';
 
 const auditActions = new Set(['command', 'replace-begin', 'replace-finish', 'replace-restore', 'apply-draft', 'restore-backup', 'restore-disk', 'reload-restored', 'save-files', 'config-save', 'create', 'upsert', 'remove', 'start', 'stop', 'send', 'save-library', 'restore-library', 'startup-install', 'startup-remove', 'console-claim', 'toggle', 'export']);
-const lanAuditActions = new Set(['save', 'remove', 'import-connections', 'test', 'diagnose', 'reset-trust', 'terminal-open', 'file-open', 'file-rename', 'file-remove', 'file-mkdir', 'scan-start', 'wake', 'vnc-open', 'rdp-open', 'rdp-file-upload', 'file-upload', 'file-download']);
+const lanAuditActions = new Set(['save', 'remove', 'import-connections', 'test', 'diagnose', 'reset-trust', 'terminal-open', 'file-open', 'file-rename', 'file-remove', 'file-mkdir', 'scan-start', 'wake', 'file-upload', 'file-download']);
 const sessionCookie = (token, maxAge, secure) => `devkit_project_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
 const visitorsFor = settings => settings.visitors || [];
 const tlsFor = settings => settings.tls || null;
@@ -232,9 +232,6 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
         async function body(maxBytes = 4_100_000) {
           const limits = {
             '/api/http/save-library': 16_100_000,
-            '/api/lan-hosts/rdp-open': 16_000, '/api/lan-hosts/vnc-open': 16_000,
-            '/api/lan-hosts/rdp-clipboard': 1_600_000, '/api/lan-hosts/rdp-input': 80_000,
-            '/api/lan-hosts/vnc-input': 90_000,
           };
           const limit = Number.isSafeInteger(maxBytes) && maxBytes > 0 ? Math.min(maxBytes, 16_100_000) : 4_100_000;
           return jsonBody(request, limits[url.pathname] ?? limit);
@@ -413,16 +410,18 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           if (workspaceRoute) {
             if (request.method !== 'POST') return json(405, { error: '需要 POST 请求。' });
             const [, module, action] = workspaceRoute;
-            const upload = module === 'lan-hosts' && ['file-upload', 'rdp-file-upload'].includes(action);
+            const sessionAction=module==='lan-hosts' && !reservedSessionAction(action) && protocolOperation(
+              managers.pluginServices?.registry?.() ?? officialPlugins?.snapshot().registry,module,action);
+            const upload = module === 'lan-hosts' && (action==='file-upload' || sessionAction?.mode==='upload');
             const download = module === 'lan-hosts' && action === 'file-download';
-            const rdp = module === 'lan-hosts' && ['rdp-open', 'vnc-open'].includes(action);
-            let rdpStream;
-            if (rdp) {
+            const streaming = ['text','binary'].includes(sessionAction?.mode);
+            let sessionStream;
+            if (streaming) {
               const controller = new AbortController();
               response.once('close', () => { if (!response.writableFinished) controller.abort(); });
-              rdpStream = { signal: controller.signal, async write(id, stream, signal, drive) {
+              sessionStream = { signal: controller.signal, async write(id, stream, signal, drive) {
                 ensureCurrentSession();
-                response.writeHead(200, { 'Content-Type': action === 'vnc-open' ? 'application/octet-stream' : 'text/plain; charset=utf-8', 'X-DevKit-RDP-Session': id, 'X-DevKit-RDP-Drive': drive ? '1' : '0', 'X-Accel-Buffering': 'no' });
+                response.writeHead(200, { 'Content-Type': sessionAction.mode === 'binary' ? 'application/octet-stream' : 'text/plain; charset=utf-8', 'X-DevKit-Session': id, 'X-DevKit-File-Access': drive ? '1' : '0', 'X-Accel-Buffering': 'no' });
                 response.flushHeaders();
                 audit.record(session.visitor, 'lan-hosts.' + action, 'ok');
                 await pipeline(Readable.from(stream), response, { signal });
@@ -445,20 +444,20 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
                 else response.end();
               };
             }
-            const payload = upload ? { id: url.searchParams.get('id'), path: url.searchParams.get('path'), transferId: url.searchParams.get('transferId'), overwrite: url.searchParams.get('overwrite') === 'true' } : await body();
+            const payload = upload ? { id: url.searchParams.get('id'), path: url.searchParams.get('path'), transferId: url.searchParams.get('transferId'), overwrite: url.searchParams.get('overwrite') === 'true' } : await body(sessionAction?.maxBytes);
             ensureCurrentSession();
             if (module === 'http' && action === 'send')
               response.once('close', () => { if (!response.writableFinished) workspaces.cancel(token, payload?.id); });
             const key = `${module}.${action}`;
-            const audited = module === 'lan-hosts' ? lanAuditActions.has(action) : auditActions.has(action) || key === 'logs.read' && payload?.raw === true;
+            const audited = module === 'lan-hosts' ? sessionAction?.audit || lanAuditActions.has(action) : auditActions.has(action) || key === 'logs.read' && payload?.raw === true;
             let result;
             try {
-              result = await workspaces.request(module, action, payload, { token, settings: next, declarations:schema, file, rdpStream, ensureCurrentSession });
+              result = await workspaces.request(module, action, payload, { token, settings: next, declarations:schema, file, sessionStream, sessionAction, ensureCurrentSession });
             } catch (error) {
-              if (audited && (!rdp || !response.headersSent)) audit.record(session.visitor, key, error.status === 403 || error.status === 404 ? 'denied' : 'failed');
+              if (audited && (!streaming || !response.headersSent)) audit.record(session.visitor, key, error.status === 403 || error.status === 404 ? 'denied' : 'failed');
               throw error;
             }
-            if (rdp) return;
+            if (streaming) return;
             if (audited) audit.record(session.visitor, key, result?.ok === false ? 'failed' : 'ok');
             if (download) return;
             ensureCurrentSession();
