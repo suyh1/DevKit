@@ -181,7 +181,7 @@ async function verify(window) {
           assert.equal(await js('getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()'),tokens.bg);
           const panel=await js('getComputedStyle(document.querySelector(".settings-section")).borderRadius');
           if(tokens['panel-radius'])assert.equal(panel,tokens['panel-radius']);
-          if(tokens.finish==='translucent') assert.match(await js('getComputedStyle(document.querySelector(".settings-section")).backdropFilter'),/blur\(24px\)/);
+          if(tokens.finish==='translucent') await require('./check-transparency.cjs')(window);
           if(tokens.finish==='blend') assert.match(await js('getComputedStyle(document.querySelector(".home-launch .smart-open")).backgroundImage'),/linear-gradient/);
           if(tokens.finish==='double') assert.equal(await js('getComputedStyle(document.querySelector(".home-launch .smart-open")).borderTopStyle'),'double');
           const output=process.env.DEVKIT_THEME_EVIDENCE;
