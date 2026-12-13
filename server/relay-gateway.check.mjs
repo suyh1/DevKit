@@ -7,12 +7,12 @@ const a = '10.0.0.10';
 const links = [{ address:a, network:'10.0.0.0/8', device:'lan' },
   { address:'192.0.2.10', network:'192.0.2.0/24', device:'vpn' }];
 const subnet = '10.40.0.0/16';
-const direct = gatewayFiles({ a, links, mode:'direct', networks:['10.0.0.0/8','198.51.100.0/24'], routes:[
+const direct = () => gatewayFiles({ a, links, mode:'direct', networks:['10.0.0.0/8','198.51.100.0/24'], routes:[
   { network:subnet, device:'vpn', gateway:'192.0.2.1', metric:2 },
   { network:subnet, device:'vpn', gateway:'192.0.2.2', metric:2 },
   { network:subnet, device:'lan', gateway:'10.0.0.5', metric:20 },
 ] });
-const tunnel = gatewayFiles({ a:'192.0.2.10', links:[links[1]], mode:'tunnel', networks:['198.51.100.0/24'] });
+const tunnel = () => gatewayFiles({ a:'192.0.2.10', links:[links[1]], mode:'tunnel', networks:['198.51.100.0/24'] });
 const sh = process.env.DEVKIT_TEST_SH || (process.platform === 'win32' ? undefined : 'sh');
 function shell(script) {
   const r = spawnSync(sh, ['-s'], { input:script, encoding:'utf8', windowsHide:true });
@@ -92,7 +92,7 @@ serviceTest('Linux installs a more-specific exit for ordinary clients and keeps 
     *) exit 2;;
   esac
 }
-${direct['via-' + a + '/routes.sh']}`);
+${direct()['via-' + a + '/routes.sh']}`);
     assert.equal(r.status,0,r.stderr);
     assert.deepEqual(r.stdout.trim().split(/\s+/).sort(),shouldInstall ? [subnet,'198.51.100.0/24'] : ['198.51.100.0/24']);
   }
@@ -109,7 +109,7 @@ function Get-NetRoute {}
 $installed = [Collections.Generic.List[string]]::new()
 function New-NetRoute { param($DestinationPrefix) $installed.Add($DestinationPrefix) }
 function Remove-NetRoute { throw 'unexpected route deletion' }
-& { ${direct['via-' + a + '/routes.ps1']} }
+& { ${direct()['via-' + a + '/routes.ps1']} }
 ConvertTo-Json -InputObject $installed.ToArray() -Compress`);
     assert.deepEqual(JSON.parse(result).sort(),shouldInstall ? [subnet,'198.51.100.0/24'] : ['198.51.100.0/24']);
   }
@@ -135,7 +135,7 @@ iptables() {
     *) return 2;;
   esac
 }
-${tunnel['A/forward.sh']}`);
+${tunnel()['A/forward.sh']}`);
     const writes = r.stdout.trim() ? r.stdout.trim().split(/\r?\n/) : [];
     const enabled = 'net/ipv4/conf/devkit-a/forwarding=1';
     assert.equal(r.status === 0,scenario === 'existing-nat',r.stderr);
@@ -168,7 +168,7 @@ function Get-NetNat {
 }
 function New-NetNat { throw 'fixture NAT write failed' }
 $failed=$false
-try { & { ${tunnel['A/forward.ps1']} } } catch { $failed=$true }
+try { & { ${tunnel()['A/forward.ps1']} } } catch { $failed=$true }
 @{failed=$failed;writes=$writes.Count;states=@($live[2],$disk[2],$live[3],$disk[3])} | ConvertTo-Json -Compress`);
     const { failed,writes,states } = JSON.parse(result);
     assert.equal(failed,scenario !== 'existing-nat');
@@ -215,10 +215,10 @@ serviceTest('macOS gateway discovery parses ifconfig and netstat output and excl
 });
 
 serviceTest('gateway operations support Linux firewall/FORWARD, Windows volatile leases & TLS1.2, and macOS scripts', () => {
-  assert.ok(direct['A/forward-macos.sh'].includes('net.inet.ip.forwarding'));
-  assert.ok(direct['via-' + a + '/routes-macos.sh'].includes('route -n add -net'));
-  assert.ok(tunnel['B/prepare-macos.sh'].includes('AllowedIPs'));
-  assert.ok(tunnel['A/forward.sh'].includes('FORWARD -i devkit-a -j ACCEPT'));
+  assert.ok(direct()['A/forward-macos.sh'].includes('net.inet.ip.forwarding'));
+  assert.ok(direct()['via-' + a + '/routes-macos.sh'].includes('route -n add -net'));
+  assert.ok(tunnel()['B/prepare-macos.sh'].includes('AllowedIPs'));
+  assert.ok(tunnel()['A/forward.sh'].includes('FORWARD -i devkit-a -j ACCEPT'));
 
   const tag = '0123456789ab';
   const linuxFwAdd = gatewayOperation('linux', { role: 'A', kind: 'firewall', tag, port: 51820 }, 'add');

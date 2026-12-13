@@ -290,6 +290,8 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           if (!authorized)
             return json(401, { error: "请先登录共享工作台。" });
           const [, , section, operation] = url.pathname.split('/');
+          if (Object.hasOwn(services,section) && !services[section].enabled)
+            return json(404, {error:'此栏目未开放。'});
           const feature = workspacePluginFor(section, operation);
           if (feature && officialPlugins) {
             if (!services[section]?.enabled || !officialPlugins.has(feature))

@@ -60,12 +60,13 @@ export async function stageServiceTests(directory, catalogFile, ids) {
   await buildPlugins(repo, build, ids);
   const { plugins } = JSON.parse(await readFile(path.join(build, 'dev-plugins.json')));
   const baseline = JSON.parse(await readFile(catalogFile));
-  const merged = new Map([...baseline.plugins, ...plugins].map(pkg => [pkg.id, pkg]));
+  // Keep the baseline and offline v2 package proofs separate, as in a real import.
   // Only change the isolated test copy. Production never reads a key from the environment.
   const verifier = path.join(directory, 'server/plugin-catalog.mjs');
   const source = (await readFile(verifier, 'utf8')).replaceAll('\r\n', '\n');
   await writeFile(verifier, source.replace(catalogKey, publicKey));
-  await writeFile(catalogFile, signedCatalog(...merged.values()));
+  await writeFile(catalogFile, signedCatalog(...baseline.plugins));
+  await writeFile(path.join(build,'official-plugins.json'),signedCatalog(...plugins));
   return { publicKey, packages: Object.fromEntries(plugins.map(pkg => [pkg.id, path.join(build, pkg.filename)])) };
 }
 export const localServices = !reason;
