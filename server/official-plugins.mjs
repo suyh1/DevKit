@@ -313,7 +313,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     const plugins = [...discovered(cache, unavailable).values()].map(plugin => {
       const { latest, installed, metadata } = resolve(plugin, cache);
       if (metadata.status === 'enabled') enabled.push(installed);
-      return { ...latest, online: online.get(latest.id) === latest.sha256, ...metadata,
+      return { ...latest, installedGuide: installed?.format===2 ? installed.configGuide : undefined, online: online.get(latest.id) === latest.sha256, ...metadata,
         updateAvailable: !!installed && compareVersion(latest.version, installed.version) > 0 };
     });
     plugins.push(...unavailable);

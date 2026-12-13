@@ -1237,7 +1237,7 @@ body:has(.pc-login) {
 }
 .config-directory-list { margin-top: 8px; border-top: 1px solid var(--line); }
 .config-directory-list details { border-bottom: 1px solid var(--line); }
-.config-directory-list summary { padding: 9px 0; cursor: pointer; }
+.config-directory-list summary { overflow-wrap: anywhere; padding: 9px 0; cursor: pointer; }
 .config-directory-list summary code { margin-inline: 4px 12px; }
 .config-directory-list summary span, .config-directory-list dd { color: var(--muted); }
 .config-directory-list dl { margin: 0 0 10px; padding: 8px 12px; background: var(--soft); border-radius: 8px; }
@@ -1635,3 +1635,5 @@ body:has(.pc-login) {
 .pc-entry-actions:empty { display: none; }
 .pc-selection:not(.pc-bulk) { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-block: 8px; color: var(--muted); font-size: 12px; }
 .pc-content :is(.pc-toolbar, .pc-selection)[hidden], .project-center :is(.pc-toolbar, .pc-selection)[hidden] { display: none; }
+
+.config-restore-notice { display: block; overflow-wrap: anywhere; margin-block: 4px; }

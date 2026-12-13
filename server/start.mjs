@@ -53,7 +53,7 @@ function pluginReport({ pluginInventory, pluginWarning }) {
   const differences = rows.filter(row => row.issue !== 'matched');
   console.log('备份记录 ' + rows.length + ' 个插件，本机有 ' + differences.length + ' 项需要核对。插件和启停状态保持不变。');
   for (const row of differences) console.log(row.id + ' · ' + row.name + ' · ' + row.detail);
-  if (differences.length) console.log('使用 node server/start.mjs --plugins list 查看本机插件，或用 --plugins offline 查看离线库。首次安装定时任务后需明确启用，请先核对自动任务和服务配置。');
+  if (differences.length) console.log('使用 node server/start.mjs --plugins list 查看本机插件，或用 --plugins offline 查看离线库。需要确认的后台服务须单独启用，请先核对恢复的配置。');
 }
 if (process.argv[2] === '--restore-configs') {
   const preview = process.argv.length === 5 && process.argv[4] === '--preview';
@@ -77,7 +77,7 @@ if (process.argv[2] === '--restore-configs') {
     console.log(`继续恢复 ${pending.filename} 到 ${directory}。原配置备份位置为 ${pending.backup}。`);
   }
   if (preview) {
-    console.log('预览结束，未替换配置。实际恢复后，本机已启用的服务和定时任务可能按新配置运行。');
+    console.log('预览结束，未替换配置。实际恢复后，本机已启用的服务和插件可能按新配置运行。');
     process.exit(0);
   }
   const restored = await applyConfigRestore(directory, plugins);

@@ -4,7 +4,6 @@ import { lstat, mkdir, readdir, rename } from 'node:fs/promises';
 const groups = {
   projects: ['projects.json', '.projects-pending.json', 'projects.v1.backup.json', 'migration.json'],
   sharing: ['sharing.json', 'sharing-audit.jsonl', 'sharing-audit.jsonl.previous', 'transfer-links.json', 'file-shares.json'],
-  planning: ['knowledge.json', 'todo-lists.json', 'project-todos.json'],
 };
 
 export async function configGroup(root, name) {

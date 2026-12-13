@@ -13,7 +13,7 @@ import { randomUUID } from "node:crypto";
 import { acquireProjectLock } from "./project-lock.mjs";
 import { readProjectEnvelope, profileFilename } from "./project-store.mjs";
 
-import { configDirectory } from '../shared/config-directory.mjs';
+import { configGuide } from '../shared/config-directory.mjs';
 import { configGroup, organizeConfigs } from './config-layout.mjs';
 import { applyConfigRestore } from './config-restore.mjs';
 
@@ -26,9 +26,9 @@ const exists = async (file) => {
     throw error;
   }
 };
-const instructions = `DevKit 配置目录
+const instructions = plugins => `DevKit 配置目录
 
-${configDirectory.map(group => [
+${configGuide(plugins?.list?.()).map(group => [
   group.path + '  ' + group.title,
   ...Object.entries(group.files).map(([name, detail]) => '  ' + name + '  ' + detail),
 ].join('\n')).join('\n\n')}
@@ -122,7 +122,7 @@ export async function prepareProjectConfigs(directory, legacyDirectories = [], p
         break;
       }
     }
-    await writeFile(path.join(directory, "README.txt"), instructions, {
+    await writeFile(path.join(directory, "README.txt"), instructions(plugins), {
       mode: 0o600,
     });
     return { directory, portable: true, migratedFrom, restoredConfig };

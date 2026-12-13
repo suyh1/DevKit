@@ -23,6 +23,14 @@ export default function ConfigPluginReview({ snapshot, onOpen }: {
   const differences = rows.filter(row => row.issue !== 'matched');
   const title = onOpen ? '最近恢复的插件清单' : '备份中的插件';
   const actionable = onOpen && differences.some(row => row.issue !== 'unknown');
+  const affected = new Set(differences.filter(row => row.issue !== 'unknown').map(row => row.id));
+  const notices = new Map<string, string>();
+  for (const plugin of plugins) {
+    if (!affected.has(plugin.id)) continue;
+    const guide = plugin.installedGuide ?? plugin.configGuide;
+    const notice = [plugin.service?.consent?.enable, ...(guide ?? []).map(entry => entry.restoreNotice)].filter(Boolean).join(' ');
+    if (notice) notices.set(plugin.id, plugin.name + ' · ' + notice);
+  }
   return <span className="config-plugin-review" role="group" aria-label={title}>
     <strong>{title}</strong>
     {pluginWarning && <span role="status">{pluginWarning}</span>}
@@ -37,7 +45,7 @@ export default function ConfigPluginReview({ snapshot, onOpen }: {
             return count ? <span key={issue}>{label} {count}</span> : null;
           })}
         </span>
-        {actionable && <span>打开插件页后可自行选择是否安装。新安装的普通插件会立即启用。启用定时任务后会按恢复的计划执行，启动代理后会按恢复的规则转发流量，请先核对配置。</span>}
+        {actionable && <span>打开插件页后可自行选择是否安装。新安装的普通插件会立即启用。需要单独确认的后台服务请先核对配置。{[...notices].slice(0, 2).map(([id, text]) => <span className="config-restore-notice" key={id}>{text}</span>)}{notices.size > 2 && '其余运行影响可展开差异查看。'}</span>}
         {!!differences.length && <>
           <button type="button" className="text-button config-plugin-toggle" aria-expanded={expanded} aria-controls={listId}
             onClick={() => setExpanded(!expanded)}>
@@ -47,6 +55,7 @@ export default function ConfigPluginReview({ snapshot, onOpen }: {
             {expanded && differences.map((row, index) => <span role="listitem" key={row.id + '-' + index} data-restore-plugin={row.id} data-issue={row.issue}>
               <span className="config-plugin-heading"><strong>{row.name}</strong><span>{issues[row.issue]}</span></span>
               <span>{row.detail}</span>
+              {notices.has(row.id) && <span>{notices.get(row.id)}</span>}
               {onOpen && row.issue !== 'unknown' && <span className="config-plugin-actions">
                 <button type="button" className="text-button" data-plugin-source="catalog" aria-label={'查看在线库中的' + row.name} onClick={() => onOpen(row.id, 'catalog')}>查看在线库</button>
                 <button type="button" className="text-button" data-plugin-source="offline" aria-label={'查看离线库中的' + row.name} onClick={() => onOpen(row.id, 'offline')}>查看离线库</button>

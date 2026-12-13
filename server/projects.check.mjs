@@ -250,7 +250,7 @@ test("flat configs are grouped under the root lock, preserving unknown files and
     const files = [
       ['sharing.json', 'sharing'], ['sharing-audit.jsonl.previous', 'sharing'],
       ['transfer-links.json', 'sharing'], ['file-shares.json', 'sharing'],
-      ['todo-lists.json', 'planning'], ['knowledge.json', 'planning'],
+      ['sharing-audit.jsonl', 'sharing'], ['migration.json', 'projects'],
       ['.projects-pending.json', 'projects'], [profileFilename('sample'), 'projects'],
     ];
     for (const [name] of files) await writeFile(path.join(root, name), name);

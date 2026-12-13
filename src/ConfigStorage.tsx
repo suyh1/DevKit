@@ -1,13 +1,13 @@
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
 import { Copy, Download, FolderOpen, FolderCog, Upload } from 'lucide-react';
-import { configDirectory } from '../shared/config-directory.mjs';
+import { configGuide } from '../shared/config-directory.mjs';
 import { Modal, ModalCancel } from './project-components';
 import { useConfirmation } from './Confirmation';
 import { copyText } from './motion-primitives';
 import { downloadBlob } from './files';
 import { isProjectDesktop, projectRequest, type ConfigRestorePreview, type ProjectStorage } from './project-api';
-import { openPluginManager, type PluginView } from './official-plugins';
+import { useOfficialPlugins, openPluginManager, type PluginView } from './official-plugins';
 import ConfigPluginReview from './ConfigPluginReview';
 
 export default function ConfigStorage({ portal = false, canDownload = true } = {}) {
@@ -29,6 +29,7 @@ export default function ConfigStorage({ portal = false, canDownload = true } = {
 }
 
 function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDownload: boolean; close: () => void }) {
+  const { plugins } = useOfficialPlugins();
   const [storage, setStorage] = useState<ProjectStorage>();
   const [feedback, setFeedback] = useState('');
   const [saving, setSaving] = useState(false);
@@ -90,7 +91,7 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
             <strong>{preview.filename}</strong> · {preview.files} 个文件
             <span className="confirm-path">将替换 <code>{preview.destination}</code></span>
             <span className="confirm-path">原配置将保留在 <code>{preview.backup}</code></span>
-            DevKit 会自动重启，当前共享连接会断开。本机已启用的服务和定时任务可能按恢复后的配置运行。备份可能包含凭据，请确认来源可信。
+            DevKit 会自动重启，当前共享连接会断开。本机已启用的服务和插件可能按恢复后的配置运行。备份可能包含凭据，请确认来源可信。
             <span className="config-restore-impact">ZIP 不含插件安装包。若缺少插件，已保存的业务数据仍会恢复。备份中的启停状态仅供参考，不会自动安装插件或改变本机插件状态。</span>
             <ConfigPluginReview snapshot={preview} />
           </>,
@@ -153,7 +154,7 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
     {storage?.migratedFrom && <p>已从 {storage.migratedFrom} 迁入旧版项目。</p>}
     <h3>目录与文件说明</h3>
     <p>展开目录可查看文件用途。部分文件会在使用对应功能时生成。</p>
-    <div className="config-directory-list">{configDirectory.map(group => <details key={group.path}>
+    <div className="config-directory-list">{configGuide(plugins).map(group => <details key={JSON.stringify([group.provider,group.path])}>
       <summary><code>{group.path}</code><span>{group.title}</span></summary>
       <dl>{Object.entries(group.files).map(([name, detail]) => <div key={name}><dt><code>{name}</code></dt><dd>{detail}</dd></div>)}</dl>
     </details>)}</div>

@@ -28,7 +28,7 @@ export function pluginHelp(command) {
     `  ${command} lan <地址> [--json]           查看局域网插件库，例如 192.168.1.10:48731`,
     `  ${command} install <ID> --lan <地址>    仅从指定局域网插件库安装或更新插件`,
     `  ${command} import "<路径>.devkit-plugin"   离线导入（install 也接受文件路径）`,
-    `  ${command} enable <ID>                  启用已安装的插件（新装或修复定时任务后请明确启用）`,
+    `  ${command} enable <ID>                  启用已安装的插件（请先确认后台服务的运行影响）`,
     `  ${command} disable <ID>                 停用插件并保留文件与数据`,
     `  ${command} uninstall <ID>               移除插件文件并保留工作数据`,
   ].join('\n');

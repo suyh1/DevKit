@@ -9,7 +9,7 @@ import {prepareDevPlugins} from './dev-plugin-fixture.mjs';
 import {runDesktop} from './desktop-process.mjs';
 
 const mode=process.argv[2] || 'design';
-if(!['design','sharing-settings','navigation','workspace-pages','shared-flows','search','tool-plugins','sessions','offline-plugins','workspace-plugins'].includes(mode))throw Error('Unknown regression');
+if(!['design','collab','sharing-settings','navigation','workspace-pages','shared-flows','search','tool-plugins','sessions','offline-plugins','workspace-plugins'].includes(mode))throw Error('Unknown regression');
 const repo=path.resolve(process.env.DEVKIT_PLUGINS_REPO || '../DevKit-Plugins');
 const sessionDir=await mkdtemp(path.join(tmpdir(),'devkit-regression-'));
 await mkdir(path.resolve('artifacts/electron-smoke'),{recursive:true});

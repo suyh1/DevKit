@@ -86,6 +86,17 @@ export function validateDeclaration(item) {
   const current = new Set(entries(item).map(e=>e.category));
   for (const [category, aliases] of Object.entries(item.translations?.categoryAliases ?? {}))
     check(current.has(category) && list(aliases, key=>leaf(key) && !current.has(key),1,64),'categoryAliases');
+  if (item.configGuide !== undefined) {
+    const plain = (value, limit) => label(value) && value.length <= limit &&
+      !/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(value);
+    const safe = name => !Object.hasOwn(Object.prototype, name) && /^[a-z0-9*][a-z0-9_.*-]{0,80}\/?$/i.test(name) && !name.includes('..');
+    check(list(item.configGuide, g => g && id(g.folder) && plain(g.title, 80) &&
+      Object.keys(g).every(k => ['folder','title','files','restoreNotice'].includes(k)) &&
+      (g.restoreNotice === undefined || plain(g.restoreNotice, 240)) &&
+      g.files && typeof g.files === 'object' && !Array.isArray(g.files) &&
+      list(Object.keys(g.files), k => safe(k) && plain(g.files[k], 240), 1, 24), 1, 8) &&
+      new Set(item.configGuide.map(g=>g.folder)).size === item.configGuide.length, 'configGuide');
+  }
   if(item.featureViews!==undefined) {
     check(item.kind==='workspace' && list(item.featureViews,view=>
       view?.mount==='terminal.toolbar' && id(view.slot) && item.contributes.features?.includes(view.slot) &&

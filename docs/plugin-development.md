@@ -108,3 +108,7 @@ An enabled theme is private by default. Use Preferences → Appearance on the de
 ### Session toolbar mounts
 
 A workspace package can bind a contributed feature to a named component in its UI bundle. A featureViews entry declares slot, mount (terminal.toolbar) and component. The host supplies only a buffer view, a selection callback and a notification callback for this toolbar. An explicit matching portalAccess rule for lan-hosts with the terminal grant is required to mount it in guest sessions. Revocation removes the registration. Operators must trust the package publisher before installing workspace code.
+
+### 配置说明与恢复提示
+
+在签名清单的 `configGuide` 中声明目录名 `folder`、用途 `title`、文件名到说明的映射 `files` 和可选的 `restoreNotice`。这些字段只用于展示，不提供读写权限。目录最多 8 个，每个目录最多 24 条文件说明。插件自行处理旧数据文件的识别与冲突。配置面板读取实际安装的版本，启动时更新配置目录的 README.txt。

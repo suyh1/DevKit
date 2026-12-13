@@ -304,3 +304,27 @@ test('toolbar mounts must own the feature and require terminal access for every 
   for (const patch of [{grants:[]},{section:'projects'}])
     assert.throws(()=>validateDeclaration({...spec,portalAccess:[access,{...access,...patch}]}));
 });
+
+test('only installed revisions describe config files, including disabled packages', async t => {
+  const { configGuide } = await import('../shared/config-directory.mjs');
+  const dir = await mkdtemp(path.join(os.tmpdir(),'guide-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const folder = 'demo', title = '示例', files = { 'sample-*.json':'已保存的条目' };
+  const guide = {folder,title,files,restoreNotice:'检查恢复的内容'};
+  const {bytes,item} = await build('1.0.0',{configGuide:[guide]});
+  for (const invalid of [{folder:'../demo'}, {title:'x\ncommand'}, {files:{'../x':'bad'}}, {restoreNotice:'x'.repeat(241)}]) {
+    assert.throws(()=>validateDeclaration({...item,configGuide:[{...guide,...invalid}]}),/configGuide/);
+  }
+  const catalogFile = path.join(dir,'official-plugins.json');
+  await writeFile(catalogFile,JSON.stringify(proof(item)));
+  const store = createOfficialPluginStore({directory:path.join(dir,'store'),catalogFile,publicKey});
+  const supplied = () => configGuide(store.list()).filter(g=>g.provider === id);
+  assert.deepEqual(supplied(),[]);
+  await writeFile(path.join(dir,item.filename),bytes);
+  await store.importFile(path.join(dir,item.filename));
+  assert.deepEqual(supplied(),[{path:'demo/',title,files,provider:id}]);
+  await store.change(id,'disable');
+  assert.equal(supplied().length,1);
+  await store.change(id,'uninstall');
+  assert.deepEqual(supplied(),[]);
+});
