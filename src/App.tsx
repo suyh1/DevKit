@@ -48,7 +48,7 @@ import CategoryNavigation from './CategoryNavigation';
 import { toolIcons, categoryMeta } from './ui';
 import { ProjectReturn } from './related-workspaces';
 import TaskTrail from './TaskTrail';
-import { transferOrigin, createTask, defaultPreferences, editTask, hasUnsavedTask, importWorkspace, normalizeFavorites, validatePreferences, sensitiveTaskSummary, snapshotTasks, workspaceFileByteLimit, workspaceSnapshot } from './workbench';
+import { transferOrigin, sameTaskProvider, createTask, defaultPreferences, editTask, hasUnsavedTask, importWorkspace, normalizeFavorites, validatePreferences, sensitiveTaskSummary, snapshotTasks, workspaceFileByteLimit, workspaceSnapshot } from './workbench';
 import type { Preferences, Task } from './workbench';
 import { saveText } from './files';
 import packageInfo from '../package.json';
@@ -124,7 +124,8 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   const jobs = useRef(new Map<string, Job>()), execute = useRef<(() => void) | null>(null);
   const workspaceFile = useRef<HTMLInputElement>(null), saveDialog = useRef<HTMLDialogElement>(null);
   const tasksRef = useRef(tasks); tasksRef.current = tasks;
-  const visibleTasks = tasks.filter(task => hasTool(task.toolId));
+  const availableTask = (task:Task) => hasTool(task.toolId) && sameTaskProvider(task);
+  const visibleTasks = tasks.filter(availableTask);
   const visibleFavorites = favorites.filter(hasTool);
   const visibleRecent = recent.filter(hasTool);
   const pinnedShared = preferences.pinnedSharedModules.filter(hasWorkspace);
@@ -199,7 +200,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   function openTool(toolId: ToolId, fresh = false, input?: string, options?: Options, origin?: Pick<Task, 'fileName' | 'encoding' | 'source' | 'originFile' | 'sensitiveOrigin'>) {
     if (!hasTool(toolId)) return;
     const existing = fresh ? undefined : tasksRef.current.find(task =>
-      task.toolId === toolId && (!options || Object.entries(options).every(([key, value]) => task.options[key] === value)));
+      availableTask(task) && task.toolId === toolId && (!options || Object.entries(options).every(([key, value]) => task.options[key] === value)));
     let openedId = existing?.id;
     if (existing) focusTask(existing.id);
     else {
@@ -236,13 +237,13 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   useEffect(() => {
     for (const [id, job] of jobs.current) {
       const task = tasksRef.current.find(t => t.id === id);
-      if (task && (!hasTool(task.toolId) || (job.pluginUrl && toolWorkerUrl(task.toolId, plugins) !== job.pluginUrl))) cancel(id);
+      if (task && (!availableTask(task) || (job.pluginUrl && toolWorkerUrl(task.toolId, plugins) !== job.pluginUrl))) cancel(id);
     }
   }, [plugins]);
   function run(id: string) {
     const task = tasksRef.current.find(item => item.id === id);
     if (!task || byAnalysis.get(task.toolId)?.ext === 'file' || jobs.current.has(id) || isColorTool(task.toolId) || ['qr-code', 'css-flex', 'css-motion-shadow'].includes(task.toolId)) return;
-    if (!hasTool(task.toolId)) return;
+    if (!availableTask(task)) return;
     if (toolWorkerUrl(task.toolId, plugins) && task.input.length > 2_000_000) {
       patch(id, { status:'error', error:'输入超过 2 MB，请缩小内容后重试。' });
       return;
@@ -353,11 +354,11 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
       if (!restored.tasks.length) { notice('工作区没有可恢复的文本任务。'); return; }
       setTasks(current => [...current, ...restored.tasks.map(task => ({ ...task, saved: true }))]);
       const preferred = restored.tasks[restored.active];
-      const target = hasTool(preferred.toolId) ? preferred : restored.tasks.find(task => hasTool(task.toolId));
+      const target = availableTask(preferred) ? preferred : restored.tasks.find(availableTask);
       if (target) focusTask(target.id);
       else navigate('home');
       setRecent(current => [...new Set([...restored.tasks.map(task => task.toolId), ...current])]);
-      const waiting = restored.tasks.filter(task => !hasTool(task.toolId)).length;
+      const waiting = restored.tasks.filter(task => !availableTask(task)).length;
       notice(`已恢复 ${restored.tasks.length} 个任务。` + (waiting ? `其中 ${waiting} 个任务在对应插件启用后显示。` : '导入结果标记为待更新，请重新处理。'), 'success');
     } catch (error) { notice(`恢复失败：${error instanceof Error ? error.message : String(error)}`, 'error'); }
   }

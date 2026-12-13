@@ -1,3 +1,4 @@
+import './catalog-fixture.test-helper';
 import { describe, expect, it } from 'vitest';
 import ts from 'typescript';
 import { transform, tools, defaultOptions } from './tools';

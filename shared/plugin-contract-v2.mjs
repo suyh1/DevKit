@@ -100,6 +100,10 @@ export function validateDeclaration(item) {
       if (f.entries) check(list(f.entries.map(pair=>pair[0]),label,1,64) &&
         f.entries.every(pair=>Array.isArray(pair) && pair.length === 2 && label(pair[1])) &&
         f.entries.some(pair=>pair[0] === f.default),'fields.entries');
+      if (f.hideWhen !== undefined) {
+        const other = fields.find(x=>x.key === f.hideWhen?.key);
+        check(other && other !== f && !other.hideWhen && other.entries?.some(([value])=>value===f.hideWhen.value),'fields.hideWhen');
+      }
       if (f.min !== undefined || f.max !== undefined) check(!f.entries && [f.min,f.max,Number(f.default)].every(Number.isSafeInteger) &&
         f.default !== '' && f.min <= Number(f.default) && Number(f.default) <= f.max,'fields.range');
     }

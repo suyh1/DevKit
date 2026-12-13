@@ -1,7 +1,7 @@
 import { mapAnalysis } from './analysis/catalog';
 import type { Options, ToolId } from './tools';
 
-export type Workflow = 'geography' | 'format' | 'convert' | 'codec' | 'table' | 'lookup' | 'calculate' | 'permissions' | 'inspect' | 'schedule' | 'digest' | 'match' | 'compare' | 'stats' | 'generate' | 'color';
+export type Workflow = 'format' | 'convert' | 'codec' | 'table' | 'lookup' | 'calculate' | 'permissions' | 'inspect' | 'schedule' | 'digest' | 'match' | 'compare' | 'stats' | 'generate' | 'color';
 type Experience = { workflow: Workflow; input: string; output: string; action: string; hint: string; placeholder?: string };
 const entry = (workflow: Workflow, input: string, output: string, action: string, hint: string, placeholder?: string): Experience => ({ workflow, input, output, action, hint, placeholder });
 
@@ -14,8 +14,6 @@ export const toolExperiences: Record<ToolId, Experience> = {
   semver: entry('convert', '版本列表', '版本范围检查', '检查版本', '每行输入一个版本，按 npm 范围筛选并降序排列。'),
   'css-flex': entry('convert', '容器属性', '布局与 CSS', '预览布局', '调整参数后查看三个固定宽度子项的布局。'),
   'css-motion-shadow': entry('convert', '曲线与阴影参数', 'CSS 预览', '预览效果', '交互调整贝塞尔曲线控制点或叠加多层阴影并复制 CSS。'),
-  'mock-data': entry('convert', 'JSON 示例 / Schema', '批量测试数据', '生成 Mock 数据', '从示例或 Schema 常用子集生成中文数据；同一种子及参数可复现。字段规则使用点分路径，数组元素用 []，例如 {"id":"sequence","name":"name","age":{"kind":"integer","min":18,"max":65}}。规则优先，示例数组取首项作为模板。'),
-  'geo-coordinates': entry('geography', '经纬度与文本', '坐标结果', '处理坐标', '格式互转、椭球/球面圆周点和度分秒文本提取，共享精度与复制格式。'),
   json: entry('format', 'JSON 文档', '格式化与结构', '整理 JSON', '整理缩进后浏览结构，保留数字原文与重复字段。带外层引号的转义 JSON 可选择“字符串 → JSON”。'),
   xml: entry('format', 'XML 文档', '整理后的 XML', '整理 XML', '按文档结构整理缩进，保留注释、CDATA 与空白约定。'),
   sql: entry('format', 'SQL 查询', '整理后的查询', '整理 SQL', '选择数据库方言后整理查询；此处不会执行 SQL。'),

@@ -1,3 +1,4 @@
+import './catalog-fixture.test-helper';
 import { describe, expect, it } from 'vitest';
 import { tools, transform, defaultOptions } from './tools';
 import { byAnalysis } from './analysis/catalog';

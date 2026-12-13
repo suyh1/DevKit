@@ -1,3 +1,4 @@
+import { sameTaskProvider, createTask, workspaceSnapshot, importWorkspace } from './workbench';
 import { afterEach, expect, it } from 'vitest';
 import { builtInToolIds, createPluginRegistry } from '../shared/workspace-plugins.mjs';
 import fixture from '../test/fixtures/v1-signed.json';
@@ -85,4 +86,25 @@ it('registers a new guest route from the authorized projection and removes the d
   syncDesktopEntries(portalEntries(empty),empty);
   expect(parseWorkspaceLink('#extra-panel/doc')).toBeUndefined();
   expect(searchWorkspaceModules('资料分组')).toHaveLength(0);
+});
+
+it('keeps a disabled provider’s draft private when a different publisher claims the same slot',()=>{
+  const entry={...entries[0],owner:'first/records',fields:[{key:'rows',label:'行数',default:'3'}]};
+  syncDesktopEntries([entry],registry);
+  const task=createTask(entry.id,'2','draft');
+  task.options.rows='7';
+  const file=workspaceSnapshot([task],task.id);
+  syncDesktopEntries([],empty);
+  const saved=importWorkspace(file).tasks[0];
+  expect(saved).toMatchObject({provider:'first/records',input:'draft',options:{rows:'7'}});
+  expect(sameTaskProvider(saved)).toBe(false);
+  syncDesktopEntries([{...entry,owner:'other/records',fields:[]}],registry);
+  const restored=importWorkspace(workspaceSnapshot([saved],saved.id)).tasks[0];
+  expect(restored.options).toEqual({rows:'7'});
+  expect(sameTaskProvider(restored)).toBe(false);
+  syncDesktopEntries([entry],registry);
+  expect(sameTaskProvider(restored)).toBe(true);
+  const invalid=JSON.parse(file);
+  invalid.tasks[0].provider='../outside';
+  expect(()=>importWorkspace(JSON.stringify(invalid))).toThrow('来源');
 });

@@ -1,3 +1,4 @@
+import './catalog-fixture.test-helper';
 import { expect, it, vi } from 'vitest';
 import catalog from '../test/fixtures/v1-signed.json';
 import { createPluginRegistry } from '../shared/workspace-plugins.mjs';

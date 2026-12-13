@@ -7,7 +7,7 @@ import os from 'node:os';
 import { ZipWriter, Uint8ArrayWriter, TextReader } from '@zip.js/zip.js';
 import { createOfficialPluginStore } from './official-plugins.mjs';
 import { catalogLimit, pluginBase, validateCatalog } from './plugin-catalog.mjs';
-import { filterCatalog, validateAssets } from '../shared/plugin-contract-v2.mjs';
+import { filterCatalog, validateAssets, validateDeclaration } from '../shared/plugin-contract-v2.mjs';
 
 const {publicKey,privateKey} = generateKeyPairSync('ed25519');
 function proof(item) {
@@ -171,4 +171,16 @@ test('signed capabilities guard upgrades, removal, cycles and optional entries',
   assert.equal(store.has(consumer),false);
   assert.match(store.list().find(p=>p.id===consumer).dependencyError,/palette/);
   assert.equal(store.snapshot().registry.tools[widget],undefined);
+});
+
+test('conditional controls require an unconditional selector and a declared value', async()=>{
+  const {item}=await build('1.0.0');
+  const fields=item.desktop[0].fields;
+  fields.push({key:'mode',label:'模式',default:'single',entries:[['single','单个'],['many','多个']]});
+  fields[0].hideWhen={key:'mode',value:'single'};
+  validateDeclaration(item);
+  for(const key of ['missing','count','mode']) {
+    fields[0].hideWhen={key,value:'other'};
+    assert.throws(()=>validateDeclaration(item),/hideWhen/);
+  }
 });

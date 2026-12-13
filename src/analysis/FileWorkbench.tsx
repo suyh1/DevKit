@@ -369,6 +369,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
               </>
             )}
             {fields.map(f => {
+              if(f.hideWhen && params[f.hideWhen.key] === f.hideWhen.value) return null;
               const value = params[f.key];
               const change = (v: string) => option(f.key, v);
               if (f.entries && f.entries.length <= 3 && f.entries.every(([,name]) => name.length <= 8))

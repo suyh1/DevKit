@@ -1,7 +1,7 @@
 import { byAnalysis } from './analysis/catalog';
 import { BookOpen, Code2 } from 'lucide-react';
 import { aliases, categories, sharedModuleGroups, workspaceModules, type WorkspaceModule, type WorkspaceModuleId } from './catalog';
-import { defaultOptions, tools, updateToolProviders, type ToolId } from './tools';
+import { defaultOptions, tools, syncTaskProviders, updateToolProviders, type ToolId } from './tools';
 import { toolIcons, workspaceModuleNav } from './ui';
 import { toolExperiences } from './tool-experience';
 import { sharedWorkspaceGuides } from './shared-workspace-guides';
@@ -10,11 +10,11 @@ import { setDesktopActions } from './task-discovery';
 import { invalidateSemanticCatalog } from './task-semantic';
 import type { PluginRegistry } from '../shared/workspace-plugins.mjs';
 
-export type OptionField = { key: string; label: string; default: string; min?: number; max?: number; entries?: [string,string][] };
+export type OptionField = { key: string; label: string; default: string; hideWhen?: {key:string;value:string}; min?: number; max?: number; entries?: [string,string][] };
 export const installedFields = new Map<string,OptionField[]>();
 export type DesktopEntry = {
   fileView?: 'compare-image' | 'table';
-  provider: string; group: 'tools' | 'workspaces'; id: string; name: string; description: string;
+  owner?:string; provider: string; group: 'tools' | 'workspaces'; id: string; name: string; description: string;
   sample?: string; input?: string; output?: string; action?: string; component?: string;
   guide?: import('./shared-workspace-guides').SharedWorkspaceGuide;
   defaults?:Record<string,string>; aliases?:string[]; section?:string; english?:string; hint?:string; fields?: OptionField[]; declared?: boolean; commands?: string[]; examples?: string[];
@@ -48,6 +48,7 @@ export function syncDesktopEntries(entries: DesktopEntry[], registry: PluginRegi
   const next = JSON.stringify(active);
   if (signature === next) return;
   for (const dispose of cleanup.splice(0)) dispose();
+  syncTaskProviders(active);
   for (const entry of active) {
     const { name, description } = entry;
     if (entry.group === 'tools') {
@@ -74,6 +75,10 @@ export function syncDesktopEntries(entries: DesktopEntry[], registry: PluginRegi
           ext:'file', options:defaultOptions[id] ?? {}, sample:'', labels:{}, second:'' });
         cleanup.push(()=>{if(base) byAnalysis.set(id,base); else byAnalysis.delete(id);});
       }
+      if (!Object.hasOwn(toolIcons,id)) {
+        toolIcons[id] = Code2;
+        cleanup.push(()=>{ Reflect.deleteProperty(toolIcons,id); });
+      }
       const existing = tools.findIndex(tool => tool.id === id);
       if (existing >= 0) {
         if (entry.declared) {
@@ -92,7 +97,7 @@ export function syncDesktopEntries(entries: DesktopEntry[], registry: PluginRegi
       if (!entry.fields) defaultOptions[id] = {};
       toolIcons[id] = Code2;
       toolExperiences[id] = { workflow: 'convert', input: entry.input || '输入',
-        output: entry.output || '处理结果', action: entry.action || '运行', hint: description };
+        output: entry.output || '处理结果', action: entry.action || '运行', hint: entry.hint ?? description };
       cleanup.push(() => {
         remove(tools, tool);
         remove(category.ids, id);

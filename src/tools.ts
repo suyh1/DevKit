@@ -16,13 +16,11 @@ import type { ExtendedToolId } from './extended';
 import { replaceMatches } from './regex-replace';
 import { timestampDate, timeRows } from './time-conversion';
 
-export type ToolId = 'json-lines' | 'markdown-table' | 'qr-code' | 'semver' | 'css-flex' | 'css-motion-shadow' | 'mock-data' | 'geo-coordinates' | 'json' | 'json-code' | 'type-json' | 'json-csv' | 'base64' | 'url' | 'html' | 'timestamp' | 'hash' | 'uuid' | 'regex' | 'jwt' | 'radix' | 'text' | ColorToolId | PracticalToolId | DeveloperToolId | ExtendedToolId | AnalysisId;
+export type ToolId = 'json-lines' | 'markdown-table' | 'qr-code' | 'semver' | 'css-flex' | 'css-motion-shadow' | (string & {}) | 'json' | 'json-code' | 'type-json' | 'json-csv' | 'base64' | 'url' | 'html' | 'timestamp' | 'hash' | 'uuid' | 'regex' | 'jwt' | 'radix' | 'text' | ColorToolId | PracticalToolId | DeveloperToolId | ExtendedToolId | AnalysisId;
 function isAnalysisId(id: string): id is AnalysisId { return byAnalysis.has(id); }
 export type LegacyToolId = 'json-java' | 'json-ts';
 export type Options = Record<string, string>;
 export const defaultOptions: Record<ToolId, Options> = {
-  'mock-data': { source: 'example', count: '10', seed: 'devkit', format: 'json', rules: '{}' },
-  'geo-coordinates': {},
   'json-lines': { mode: 'array', blank: 'skip' }, 'markdown-table': { mode: 'markdown', delimiter: 'comma' },
   'qr-code': { level: 'M', size: '384' }, semver: { range: '^1.2.3' },
   'css-flex': { direction: 'row', wrap: 'wrap', justify: 'flex-start', align: 'center', width: '360', gap: '12' },
@@ -42,8 +40,6 @@ export const defaultOptions: Record<ToolId, Options> = {
   'color-contrast': { second: '#FFFFFF' }, 'color-mix': { second: '#FFFFFF', amount: '50', space: 'srgb' },
 };
 const definitions: { id: ToolId; name: string; english: string; category: string; description: string; sample: string }[] = [
-  { id: 'mock-data', name: '批量 Mock 数据', english: 'Mock Data Generator', category: '结构化数据', description: '从 JSON 示例或常用 Schema 子集生成 1–1,000 份中文测试数据，支持字段规则、固定随机种子和 JSON/CSV 导出。纯本地生成，不是完整 Schema 校验器；规则优先于样本/Schema，最多 100,000 节点、20 层。', sample: '{"id":1,"name":"张三","email":"demo@example.com","city":"北京","active":true}' },
-  { id: 'geo-coordinates', name: '经纬度工具', english: 'Geographic Coordinates', category: '时间与数值', description: '十进制度与度分秒互转；按圆心、半径及四方向计算椭球/球面圆周点；从文本提取度分秒坐标对。结果可逐项、整列或 CSV/TSV 复制，全部离线处理。支持两点 WGS84 距离和初始方位反算。', sample: '116.3913,39.9075' },
   { id: 'json-lines', name: 'JSON Lines ↔ JSON 数组', english: 'JSON Lines NDJSON', category: '结构化数据', description: '逐行 JSON 与数组互转，保留数字原文，可选择空行策略并定位坏行。', sample: '{"id":9007199254740993}\n{"id":2}' },
   { id: 'markdown-table', name: 'Markdown 表格转换', english: 'Markdown Table CSV TSV', category: '结构化数据', description: 'CSV / TSV 与 Markdown 表格双向转换，支持竖线、空单元格与多行字段。', sample: '编号,备注\n001,"开发,测试"\n002,A|B' },
   { id: 'qr-code', name: '离线二维码生成', english: 'QR Code Generator', category: '编码与解析', description: '将文本或链接编码为二维码，预览并按尺寸、纠错级别导出 PNG。支持导入本地图片或粘贴截图识别二维码并复制内容。', sample: '你好，DevKit 😄' },
@@ -78,6 +74,12 @@ const definitions: { id: ToolId; name: string; english: string; category: string
 
 export const tools = definitions.map(tool => ({ ...tool, category: categoryFor(tool.id) }));
 
+const taskProviders = new Map<string,string>();
+export function syncTaskProviders(entries: readonly {group:string;id:string;owner?:string;provider:string}[]) {
+  taskProviders.clear();
+  for(const e of entries) if (e.group==='tools') taskProviders.set(e.id,e.owner ?? e.provider);
+}
+export const taskProvider = (id:string) => taskProviders.get(id);
 const providerNames = new Map<string,string>();
 export function updateToolProviders(packages: readonly {name:string;contributes?:{tools?:readonly unknown[]}}[]) {
   providerNames.clear();

@@ -1,7 +1,8 @@
 import { normalizeThemeStyle } from './themes';
 import { byAnalysis } from './analysis/catalog';
 import type { ThemeStyle } from './themes';
-import { defaultOptions, tools } from './tools';
+import { builtInToolIds } from '../shared/workspace-plugins.mjs';
+import { defaultOptions, taskProvider, tools } from './tools';
 import type { Options, ToolId } from './tools';
 import { toolClient } from './tool-clients';
 import type { DisplayMode } from './DisplayMode';
@@ -10,7 +11,7 @@ import type { WorkspaceModuleId } from './catalog';
 
 export type TaskStatus = 'idle' | 'running' | 'success' | 'error' | 'stale' | 'cancelled';
 export type Task = {
-  id: string; toolId: ToolId; input: string; output: string; options: Options;
+  id: string; toolId: ToolId; provider?:string; input: string; output: string; options: Options;
   revision?: number;
   source?: { id: string; revision: number; toolId: ToolId };
   originFile?: string;
@@ -35,8 +36,11 @@ export function normalizeToolId(value: unknown): ToolId | undefined {
 export function normalizeFavorites(value: unknown): ToolId[] {
   return Array.isArray(value) ? [...new Set(value.map(normalizeToolId).filter((id): id is ToolId => !!id))] : [];
 }
+export function sameTaskProvider(task: Pick<Task,'toolId'|'provider'>) {
+  return !task.provider || task.provider===taskProvider(task.toolId);
+}
 export function createTask(toolId: ToolId, indent = '2', input?: string): Task {
-  return { id: crypto.randomUUID(), toolId, input: input ?? (['uuid', 'ulid'].includes(toolId) ? '5' : ''), output: '', options: { ...defaultOptions[toolId], ...toolClient(toolId)?.defaults, ...(['json', 'xml', 'sql', 'code-format'].includes(toolId) ? { indent } : {}) }, error: '', elapsed: null, status: 'idle' };
+  return { id: crypto.randomUUID(), toolId, provider:taskProvider(toolId), input: input ?? (['uuid', 'ulid'].includes(toolId) ? '5' : ''), output: '', options: { ...defaultOptions[toolId], ...toolClient(toolId)?.defaults, ...(Object.hasOwn(defaultOptions[toolId] ?? {}, 'indent') ? { indent } : {}) }, error: '', elapsed: null, status: 'idle' };
 }
 export function editTask(task: Task, patch: Partial<Task>): Task {
   return { ...task, ...patch, saved: false, revision: (task.revision ?? 0) + 1, error: '', status: task.elapsed !== null || task.output !== '' ? 'stale' : 'idle' };
@@ -147,14 +151,15 @@ export function hasUnsavedTask(task: Task) {
 
 export function workspaceSnapshot(tasks: Task[], activeId: string | null, includeSensitive = false): string {
   const saved = snapshotTasks(tasks, includeSensitive);
-  if (saved.some(task => task.input.length > (toolClient(task.toolId)?.inputLimit ?? taskInputLimit) ||
+  if (saved.some(task => task.input.length > ((sameTaskProvider(task) ? toolClient(task.toolId)?.inputLimit : undefined) ?? taskInputLimit) ||
     task.output.length > taskOutputLimit || Object.values(task.options).some(value => value.length > taskOptionLimit))) {
     throw new Error('有任务的输入、参数或结果超过工作区恢复上限。请单独导出该任务的内容后再保存工作区。');
   }
   const indices = new Map(saved.map((task, index) => [task.id, index]));
   const snapshot = JSON.stringify({ format: 'devkit-workspace', version: 1, active: saved.findIndex(task => task.id === activeId), tasks: saved.map(task => {
     const { toolId, input, output, options, elapsed, fileName, encoding, originFile, revision, sensitiveOrigin, source } = task;
-    return { toolId, input, output, options, elapsed, fileName, encoding, originFile, revision, sensitiveOrigin,
+    const pluginEntry = !builtInToolIds.has(toolId) ? toolId : undefined;
+    return { toolId, provider: task.provider, pluginEntry, input, output, options, elapsed, fileName, encoding, originFile, revision, sensitiveOrigin,
       source: source && { index: indices.get(source.id) ?? -1, toolId: source.toolId, revision: source.revision } };
   }) }, null, 2);
   if (snapshot.length > workspaceCharacterLimit) throw new Error('工作区超过 12,000,000 字符，请分别导出结果并关闭部分任务后再保存。');
@@ -167,23 +172,33 @@ export function importWorkspace(text: string): { tasks: Task[]; active: number }
   const tasks: Task[] = source.tasks.map((item: unknown) => {
     if (!item || typeof item !== 'object') throw new Error('工作区任务格式无效。');
     const entry = item as Record<string, unknown>;
-    const toolId = normalizeToolId(entry.toolId);
+    const id = entry.toolId;
+    // Inactive contributions stay inert while their task and typed values round-trip.
+    const archived = typeof id === 'string' && id === entry.pluginEntry && !builtInToolIds.has(id)
+      && id.length <= 64 && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(id) && !Object.hasOwn(Object.prototype,id) && id!=='core';
+    const toolId = normalizeToolId(id) ?? (archived ? id : undefined);
     if (!toolId || toolId.startsWith('color-')) throw new Error('工作区包含不支持的工具。');
     if (typeof entry.input !== 'string' || typeof entry.output !== 'string' || entry.input.length > taskInputLimit || entry.output.length > taskOutputLimit) throw new Error('工作区输入或结果超出限制。');
     if (!entry.options || typeof entry.options !== 'object' || Array.isArray(entry.options)) throw new Error('工作区参数无效。');
+    const provider = entry.provider;
+    if (provider!==undefined && (!archived || typeof provider!=='string' || provider.length>129 ||
+      !/^[a-z][a-z0-9-]*(?:\/[a-z][a-z0-9-]*)?$/.test(provider))) throw new Error('工作区工具来源无效。');
     const task = createTask(toolId);
-    const options = { ...task.options };
+    if (provider) task.provider = provider;
+    const inactive = archived && (!isToolId(id) || !sameTaskProvider(task));
+    const options:Options = inactive ? {} : { ...task.options };
     const incoming = Object.fromEntries(Object.entries(entry.options));
     if (entry.toolId === 'json-java' || entry.toolId === 'json-ts') {
       incoming.language = entry.toolId === 'json-java' ? 'java' : 'ts';
       if (Object.hasOwn(incoming, 'style')) incoming[entry.toolId === 'json-java' ? 'javaStyle' : 'tsStyle'] = incoming.style;
     }
     for (const [key, value] of Object.entries(incoming)) {
-      if (!Object.hasOwn(task.options, key)) continue;
+      const inactiveField = inactive && /^[a-z][a-zA-Z0-9]{0,47}$/.test(key) && !Object.hasOwn(Object.prototype,key);
+      if (!Object.hasOwn(options, key) && !inactiveField) continue;
       if (typeof value !== 'string' || value.length > taskOptionLimit) throw new Error('工作区参数超出限制。');
       options[key] = value;
     }
-    const client = toolClient(toolId);
+    const client = inactive ? undefined : toolClient(toolId);
     client?.validate?.(options);
     if (entry.input.length > (client?.inputLimit ?? taskInputLimit)) throw new Error('工作区输入超过工具限制。');
     return { ...task, originFile: typeof entry.originFile === 'string' ? entry.originFile.slice(0, 200) : undefined,
@@ -192,7 +207,7 @@ export function importWorkspace(text: string): { tasks: Task[]; active: number }
   tasks.forEach((task, index) => {
     const link = source.tasks[index].source;
     if (link === undefined) return;
-    if (!link || !Number.isInteger(link.index) || link.index < -1 || link.index >= tasks.length || !isToolId(link.toolId))
+    if (!link || !Number.isInteger(link.index) || link.index < -1 || link.index >= tasks.length || (!isToolId(link.toolId) && (link.index < 0 || tasks[link.index].toolId !== link.toolId)))
       throw new Error('工作区任务来源无效。');
     const parent = tasks[link.index];
     if (parent && parent.toolId !== link.toolId) throw new Error('工作区任务来源不匹配。');

@@ -334,6 +334,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
           if (registry[group][id] !== p.id) continue;
           const entry = p.desktop?.find(e => e.group === group && e.id === id);
           desktop.push({ ...entry, group, id, provider: p.id, declared: !!entry,
+            owner:p.format === 2 ? p.publisher + '/' + p.logicalId : p.id,
             name: entry?.name || (slots.length === 1 ? p.name : p.name + ' · ' + id),
             description: entry?.description || p.description });
         }
