@@ -290,3 +290,17 @@ test('browser palette consent is per entry, bound to one installed digest, and n
   await store.change(key,'rollback');
   assert.deepEqual(access(),[]);
 });
+
+test('toolbar mounts must own the feature and require terminal access for every guest projection',async()=>{
+  const {item}=await build('1.2.0');
+  const {tools,desktop,permissions,actions,...base}=item;
+  const view={slot:id,mount:'terminal.toolbar',component:'SampleActions'};
+  const access={section:'lan-hosts',group:'features',slot:id,grants:['terminal'],routes:[]};
+  const spec={...base,kind:'workspace',capability:adapterTypes.panel,apiVersion:4,contributes:{features:[id],workspaces:[]},
+    primaryEntry:'features/'+id,featureViews:[view],portalAccess:[access]};
+  validateDeclaration(spec);
+  for(const patch of [{slot:'unclaimed'},{component:'constructor'},{mount:'html'},{script:'alert(1)'}])
+    assert.throws(()=>validateDeclaration({...spec,featureViews:[{...view,...patch}]}));
+  for (const patch of [{grants:[]},{section:'projects'}])
+    assert.throws(()=>validateDeclaration({...spec,portalAccess:[access,{...access,...patch}]}));
+});

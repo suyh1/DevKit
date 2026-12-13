@@ -86,6 +86,18 @@ export function validateDeclaration(item) {
   const current = new Set(entries(item).map(e=>e.category));
   for (const [category, aliases] of Object.entries(item.translations?.categoryAliases ?? {}))
     check(current.has(category) && list(aliases, key=>leaf(key) && !current.has(key),1,64),'categoryAliases');
+  if(item.featureViews!==undefined) {
+    check(item.kind==='workspace' && list(item.featureViews,view=>
+      view?.mount==='terminal.toolbar' && id(view.slot) && item.contributes.features?.includes(view.slot) &&
+      typeof view.component==='string' && /^[A-Z][a-zA-Z0-9]{0,79}$/.test(view.component) &&
+      Object.keys(view).every(k=>['mount','slot','component'].includes(k)),1,12),'featureViews');
+    const keys=item.featureViews.map(view=>view.slot);
+    check(new Set(keys).size===keys.length,'featureViews.slot');
+    if(Array.isArray(item.portalAccess)) for(const rule of item.portalAccess) {
+      if(rule?.group==='features' && keys.includes(rule.slot))
+        check(rule.section==='lan-hosts' && Array.isArray(rule.grants) && rule.grants.includes('terminal'),'featureViews.terminal');
+    }
+  }
   if (item.sessionProfiles!==undefined) {
     check(list(item.sessionProfiles,s=>id(s?.slot),1,12) && new Set(item.sessionProfiles.map(s=>s.slot)).size===item.sessionProfiles.length,'sessionProfiles');
   }
@@ -275,7 +287,7 @@ export function validateVariants(items) {
   for (const item of items) {
     validateDeclaration(item);
     const identity = item.publisher + '/' + item.logicalId;
-    const signature = JSON.stringify([item.kind,item.primaryEntry,entries(item),item.portalAccess,item.sessionProfiles,item.permissions]);
+    const signature = JSON.stringify([item.kind,item.primaryEntry,entries(item),item.portalAccess,item.sessionProfiles,item.featureViews,item.permissions]);
     for (const rule of item.portalAccess ?? []) {
       if(rule.group!=='protocols' || rule.section!=='lan-hosts') continue;
       for (const grant of [...rule.grants,...Object.values(rule.operations ?? {}).flatMap(op=>op.grants ?? [])]) {

@@ -67,6 +67,10 @@ export function createPluginRegistry(active) {
       (registry.sessions ??= {})[session.slot] = session;
     }
     for (const id of slots.features ?? []) if (!Object.hasOwn(registry.features, id)) registry.features[id] = plugin.id;
+    if(plugin.format===2) for(const view of plugin.featureViews ?? []) {
+      if(registry.features[view.slot]!==plugin.id)continue;
+      (registry.featureViews??=[]).push({...view,provider:plugin.id});
+    }
   }
   const routed = new Set();
   for (const plugin of active) for (const rule of plugin.portalAccess ?? []) {

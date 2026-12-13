@@ -62,6 +62,9 @@ export function sharedPluginSnapshot(plugins, services) {
         permissions:row.permissions.filter(p=>services[id][p.key] === true)}]))}),
       workspaces: project(registry.workspaces, id => services[id]?.enabled),
       tools: {}, features: project(registry.features,key=>registry.features[key]===searchId || permitted.features.has(key)),
+      ...(registry.featureViews && {featureViews:registry.featureViews.filter(view=>
+        permitted.features.has(view.slot) && registry.features[view.slot]===view.provider &&
+        services['lan-hosts']?.enabled && services['lan-hosts']?.terminal===true)}),
       ...(registry.sessions && {sessions:Object.fromEntries(Object.entries(registry.sessions)
         .filter(([key,definition])=>permitted.protocols.has(key) && definition.kind!=='device'))}),
       protocols: project(registry.protocols,key=>registry.protocols[key]==='core' || permitted.protocols.has(key)) },

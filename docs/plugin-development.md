@@ -104,3 +104,7 @@ The toolLinks layout requires an integer limit of 1–8. Its signed entry must r
 ### Browser theme access
 
 An enabled theme is private by default. Use Preferences → Appearance on the desktop or run `node server/start.mjs --plugins theme-access <package-id> <entry-id> <portal|transfer|both|none>` in a standalone service. Only the matching theme name, entry ID and validated palettes are returned. Installation of a replacement package requires a new decision. Each browser stores separate portal and quick transfer preferences. The quick transfer endpoint requires the link's session cookie and a same-origin POST.
+
+### Session toolbar mounts
+
+A workspace package can bind a contributed feature to a named component in its UI bundle. A featureViews entry declares slot, mount (terminal.toolbar) and component. The host supplies only a buffer view, a selection callback and a notification callback for this toolbar. An explicit matching portalAccess rule for lan-hosts with the terminal grant is required to mount it in guest sessions. Revocation removes the registration. Operators must trust the package publisher before installing workspace code.

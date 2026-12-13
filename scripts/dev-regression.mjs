@@ -22,7 +22,7 @@ try {
   await buildDevDesktop(fixture);
   const env={...process.env,DEVKIT_PLUGINS_REPO:repo,DEVKIT_TEST_OUTPUT:output,DEVKIT_TEST_APP:fixture.staging,DEVKIT_DEV_CATALOG:fixture.catalogFile,
     DEVKIT_TEST_PACKAGES:fixture.packagesDir,DEVKIT_TEST_TOOL_PACKAGES:JSON.stringify(fixture.plugins.filter(p=>p.kind==='tool' || (!['search','tool-plugins'].includes(mode) && p.kind==='enhancement')).map(p=>p.id)),
-    DEVKIT_TEST_WORKSPACE_PACKAGES:JSON.stringify(fixture.plugins.filter(p=>p.contributes.workspaces?.length || p.contributes.protocols?.length).map(p=>p.id)),
+    DEVKIT_TEST_WORKSPACE_PACKAGES:JSON.stringify(fixture.plugins.filter(p=>p.contributes.workspaces?.length || p.contributes.protocols?.length || (mode==='sessions' && p.featureViews?.length)).map(p=>p.id)),
     ['DEVKIT_TEST_'+(mode==='sessions'?'VNC':mode.replaceAll('-','_').toUpperCase())+'_ONLY']:'1',
     DEVKIT_TEST_WITHOUT_SHARING_SETTINGS:mode==='design'?'1':''};
   delete env.ELECTRON_RUN_AS_NODE;

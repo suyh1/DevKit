@@ -5,7 +5,7 @@ export type SharedDeclaration = {shortcuts?:WorkspaceShortcut[];invitePaths?:Inv
 export type SessionField = {key:string; label:string; default:string|number; min?:number; max?:number; placeholder?:string; maxLength?:number; identity?:boolean; choices?:{value:string|number;label:string}[]; portOverride?:{value:string|number;port:number}};
 export type SessionProfile = {tips?:string[];grants?:string[];secondary?:{platform:string};slot:string;kind:'terminal'|'device'|'files'|'display';dialog?:string;component?:string;launch?:string;displayNumbers?:number;passwordLabel?:string;name:string;detail:string;title:string;port:number;addressHint?:string;summary?:{key:string;unit:string};login?:{user:string;passwordLabel:string};fields:SessionField[]};
 export type PluginRegistry = Record<'workspaces' | 'tools' | 'protocols' | 'features', Record<string, string>> &
-  { protocolGrants?:Record<string,SharedDeclaration["permissions"][number] & {owner:string}>; sessions?:Record<string,SessionProfile>; sharing?: Record<string,SharedDeclaration> };
+  { featureViews?:{mount:'terminal.toolbar';slot:string;provider:string;component:string}[]; protocolGrants?:Record<string,SharedDeclaration["permissions"][number] & {owner:string}>; sessions?:Record<string,SessionProfile>; sharing?: Record<string,SharedDeclaration> };
 type Package = { id: string; kind?: string; capability?: string; tools?: string[]; contributes?: Partial<Record<'workspaces' | 'tools' | 'protocols' | 'features', string[]>> };
 export const builtInWorkspaces: ReadonlySet<string>;
 export const builtInToolIds: ReadonlySet<string>;
