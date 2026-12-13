@@ -1,0 +1,33 @@
+// Cross-repo regression runner. Never loads the user's profile or a public release.
+import {mkdir,mkdtemp,rm,readdir} from 'node:fs/promises';
+import path from 'node:path';
+import {tmpdir} from 'node:os';
+import electron from 'electron';
+import {buildPlugins} from './dev-plugins.mjs';
+import {loadDevHost,buildDevDesktop} from './dev-plugin-host.mjs';
+import {prepareDevPlugins} from './dev-plugin-fixture.mjs';
+import {runDesktop} from './desktop-process.mjs';
+
+const mode=process.argv[2] || 'design';
+if(!['design','sharing-settings','navigation','workspace-pages','shared-flows'].includes(mode))throw Error('Unknown regression');
+const repo=path.resolve(process.env.DEVKIT_PLUGINS_REPO || '../DevKit-Plugins');
+const sessionDir=await mkdtemp(path.join(tmpdir(),'devkit-regression-'));
+await mkdir(path.resolve('artifacts/electron-smoke'),{recursive:true});
+const output=await mkdtemp(path.resolve('artifacts/electron-smoke/run-'));
+try {
+  const ids=(await readdir(path.join(repo,'plugins'),{withFileTypes:true})).filter(d=>d.isDirectory()).map(d=>d.name);
+  const buildDir=path.join(sessionDir,'build');
+  await buildPlugins(repo,buildDir,ids);
+  const fixture=await prepareDevPlugins({buildDir,sessionDir,ids,loadHost:loadDevHost});
+  await buildDevDesktop(fixture);
+  const env={...process.env,DEVKIT_TEST_OUTPUT:output,DEVKIT_TEST_APP:fixture.staging,DEVKIT_DEV_CATALOG:fixture.catalogFile,
+    DEVKIT_TEST_PACKAGES:fixture.packagesDir,DEVKIT_TEST_TOOL_PACKAGES:JSON.stringify(fixture.plugins.filter(p=>p.kind==='tool').map(p=>p.id)),
+    DEVKIT_TEST_WORKSPACE_PACKAGES:JSON.stringify(fixture.plugins.filter(p=>p.contributes.workspaces?.length || p.contributes.protocols?.length).map(p=>p.id)),
+    ['DEVKIT_TEST_'+mode.replaceAll('-','_').toUpperCase()+'_ONLY']:'1',
+    DEVKIT_TEST_WITHOUT_SHARING_SETTINGS:mode==='design'?'1':''};
+  delete env.ELECTRON_RUN_AS_NODE;
+  console.log(mode,output,env.DEVKIT_TEST_TOOL_PACKAGES,env.DEVKIT_TEST_WORKSPACE_PACKAGES);
+  process.exitCode=await runDesktop(electron,[path.resolve('electron/smoke.check.cjs')],{stdio:'inherit',env,windowsHide:true});
+} finally {
+  await rm(sessionDir,{recursive:true,force:true,maxRetries:3});
+}

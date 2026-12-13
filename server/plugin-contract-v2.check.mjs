@@ -64,6 +64,11 @@ test('signed v2 offline installation, live authorization, upgrade, rollback and 
   assert.equal(store.current(id).version,'1.0.0');
   await install(next);
   assert.equal(store.current(id).version,'1.1.0');
+  assert.equal(store.list()[0].rollbackVersion,'1.0.0');
+  await assert.rejects(store.change(id,'rollback',{...store.list()[0],rollbackVersion:'2.0.0'}));
+  await assert.rejects(call('run',assert.fail),/授权/);
+  const renamed=await build('2.0.0',{logicalId:'unrelated'});
+  await assert.rejects(install(renamed),/身份/);
   assert.equal(filterCatalog([store.current(id)],{categories:['example.revised']}).length,1);
   await store.change(id,'disable');
   assert.equal(store.snapshot().desktop.length,0);
@@ -71,6 +76,8 @@ test('signed v2 offline installation, live authorization, upgrade, rollback and 
   await store.change(id,'enable');
   await store.change(id,'rollback');
   assert.equal(store.current(id).sha256,first.item.sha256);
+  assert.equal(store.list()[0].rollbackVersion,undefined);
+  await assert.rejects(store.change(id,'rollback'));
   await store.change(id,'uninstall');
   assert.deepEqual(store.list(),[]);
 });

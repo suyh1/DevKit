@@ -21,7 +21,7 @@ module.exports = async function designSmoke(window, output) {
       if (await js(expression)) return;
       await js('new Promise(resolve => setTimeout(resolve, 50))');
     }
-    throw new Error(`Design condition not met: ${expression}`);
+    throw new Error(`Design condition not met: ${expression} · ${await js('document.querySelector(".smart-open")?.innerText.slice(0,320)')}`);
   }
   const size = window.getSize(), minimum = window.getMinimumSize();
   await require('./navigation-smoke.cjs')(window, output);

@@ -233,7 +233,7 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
         : '已完成 ' + rows.length + ' 项安装或更新。');
     } catch (failure) { if (started === visit.current) setMessage((failure as Error).message); }
   }
-  async function run(action: 'update' | 'install' | 'enable' | 'disable' | 'uninstall' | 'import', plugin?: OfficialPlugin) {
+  async function run(action: 'update' | 'install' | 'enable' | 'disable' | 'uninstall' | 'rollback' | 'import', plugin?: OfficialPlugin) {
     const bridge = window.devkitPlugins;
     if (!bridge || busy) return;
     if (fromLibrary && plugin && (action === 'install' || action === 'update')) return installFromLibrary([plugin]);
@@ -252,6 +252,11 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
       if (confirmScheduleChange && !await confirmSchedule(plugin)) return;
       if (!!plugin.service?.consent && action === 'disable' && !await confirm({
         title: '停用' + plugin.name + '？', detail: plugin.service.consent.disable, confirm: '暂停并停用', cancel:'取消',
+      })) return;
+      if (action === 'rollback' && !await confirm({
+        title: '回退' + plugin.name + '？',
+        detail: '将从 v' + plugin.installedVersion + ' 回退到 v' + plugin.rollbackVersion + '。当前版本的插件文件将被移除，已保存的工作数据保持不变。',
+        confirm:'回退插件',cancel:'取消',
       })) return;
       if (action === 'uninstall' && !await confirm({ title: '卸载' + plugin.name + '？', detail: (plugin.service?.consent?.disable || '') + '将移除本机的插件文件。已保存的工作数据会保留，可重新安装后继续使用。', confirm: '卸载插件', cancel: '取消' })) return;
       if (action !== 'enable' && !await canReplace(plugin.id)) {
@@ -278,7 +283,7 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
         setSelected(changed);
         const status = item?.status === 'disabled' ? '，仍为停用状态。' : '。';
         setMessage(name + (installing ? (action === 'update' ? '已更新到' : action === 'import' ? '已导入' : '已安装') + ' v' + plugin.version + status
-          : action === 'disable' ? '已停用。' : action === 'uninstall' ? '已卸载。' : '已启用，可以使用。'));
+          : action === 'rollback' ? '已回退到 v' + item?.installedVersion + status : action === 'disable' ? '已停用。' : action === 'uninstall' ? '已卸载。' : '已启用，可以使用。'));
       }
     } catch (failure) {
       await refreshOfficialPlugins();
@@ -374,6 +379,7 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
                 : local ?
                 <button className="run-button" disabled={!!busy} data-plugin-action="repair" onClick={() => void run('import', p)}>导入修复</button> :
                 <button className="run-button" disabled={!!busy} data-plugin-action="install" onClick={() => void run('install', p)}><Download size={14}/>{busy === p.id ? '安装中…' : p.status === 'incompatible' ? '更新插件' : lan ? '局域网安装' : offline ? '离线安装' : '在线安装'}</button>}
+              {local && p.rollbackVersion && <button className="secondary-button" disabled={!!busy} data-plugin-action="rollback" onClick={()=>void run('rollback',p)}>回退至 v{p.rollbackVersion}</button>}
               {p.status !== 'available' && <button className="text-button" disabled={!!busy} data-plugin-action="uninstall" onClick={() => void run('uninstall', p)}>卸载</button>}
             </div>
           </section>;

@@ -25,7 +25,7 @@ let catalogRequests = 0, exportRequests;
 globalThis.fetch = async (url, options) => {
   if (String(url) === 'https://github.com/suyh1/DevKit-Plugins/releases/download/plugin-catalog/official-plugins.json') {
     catalogRequests++;
-    return new Response(await fs.readFile(path.join(staging, 'official-plugins.json')));
+    return new Response(await fs.readFile((process.env.DEVKIT_DEV_CATALOG || path.join(staging, 'official-plugins.json'))));
   }
   if (process.env.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY && String(url).endsWith('.devkit-plugin')) {
     if (!exportRequests) throw new Error('离线安装不应联网下载插件');
@@ -33,7 +33,7 @@ globalThis.fetch = async (url, options) => {
     exportRequests.push(filename);
     if (filename.startsWith('excel-') && exportRequests.filter(f => f === filename).length === 1)
       return new Response(null, {status:503});
-    return new Response(await fs.readFile(path.join(__dirname, '..', 'artifacts', 'test-plugins', filename)));
+    return new Response(await fs.readFile(path.join(process.env.DEVKIT_TEST_PACKAGES || path.join(__dirname, '..', 'artifacts', 'test-plugins'), filename)));
   }
   return originalFetch(url, options);
 };
@@ -79,13 +79,13 @@ app.on('browser-window-created', (_event, window) => {
         clearTimeout(timeout); app.exit(0); return;
       }
       if (process.env.DEVKIT_TEST_TOOL_PACKAGES) {
-        const catalog = JSON.parse(await fs.readFile(path.join(staging, 'official-plugins.json'), 'utf8'));
+        const catalog = JSON.parse(await fs.readFile((process.env.DEVKIT_DEV_CATALOG || path.join(staging, 'official-plugins.json')), 'utf8'));
         const ids = JSON.parse(process.env.DEVKIT_TEST_TOOL_PACKAGES);
         const tools = catalog.plugins.filter(plugin => ids.includes(plugin.id));
         const install = async (plugin, throughPage = false) => {
           const pick = dialog.showOpenDialog;
           try {
-            dialog.showOpenDialog = async () => ({ canceled:false, filePaths:[path.join(__dirname,'..','artifacts','test-plugins',plugin.filename)] });
+            dialog.showOpenDialog = async () => ({ canceled:false, filePaths:[path.join(process.env.DEVKIT_TEST_PACKAGES || path.join(__dirname, '..', 'artifacts', 'test-plugins'), plugin.filename)] });
             if (throughPage) {
               const page = '.official-plugin-page:not([hidden])';
               const card = page + ' [data-plugin-id="' + plugin.id + '"]';
@@ -119,7 +119,7 @@ app.on('browser-window-created', (_event, window) => {
           assert.ok(plugin, 'Missing compatible plugin: ' + id);
           const pick = dialog.showOpenDialog;
           try {
-            dialog.showOpenDialog = async () => ({canceled:false,filePaths:[path.join(__dirname,'..','artifacts','test-plugins',plugin.filename)]});
+            dialog.showOpenDialog = async () => ({canceled:false,filePaths:[path.join(process.env.DEVKIT_TEST_PACKAGES || path.join(__dirname, '..', 'artifacts', 'test-plugins'), plugin.filename)]});
             assert.equal(await window.webContents.executeJavaScript('window.devkitPlugins.request("preview-import").then(item => window.devkitPlugins.request("import", { ...item, confirmSchedule: true }))'),id);
           } finally { dialog.showOpenDialog = pick; }
         };
@@ -131,11 +131,11 @@ app.on('browser-window-created', (_event, window) => {
       }
       const usesTodos = ['TODO_PLUGIN', 'DESIGN', 'SHARING_SETTINGS', 'SHARED_FLOWS', 'ARCHIVE', 'WORKSPACE_PAGES', 'NAVIGATION', 'SEARCH', 'WORKBENCH'];
       if (!focusedRun || usesTodos.some(scope => process.env['DEVKIT_TEST_' + scope + '_ONLY'] === '1')) {
-        const catalog = JSON.parse(await fs.readFile(path.join(staging, 'official-plugins.json'), 'utf8'));
+        const catalog = JSON.parse(await fs.readFile((process.env.DEVKIT_DEV_CATALOG || path.join(staging, 'official-plugins.json')), 'utf8'));
         const archive = catalog.plugins.find(item => item.id === 'project-todos').filename;
         const selectFile = dialog.showOpenDialog;
         try {
-          dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path.join(__dirname, '..', 'artifacts', 'test-plugins', archive)] });
+          dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path.join(process.env.DEVKIT_TEST_PACKAGES || path.join(__dirname, '..', 'artifacts', 'test-plugins'), archive)] });
           assert.equal(await window.webContents.executeJavaScript('window.devkitPlugins.request("preview-import").then(item => window.devkitPlugins.request("import", { ...item, confirmSchedule: true }))'), 'project-todos');
         } finally { dialog.showOpenDialog = selectFile; }
       }

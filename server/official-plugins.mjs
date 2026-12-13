@@ -249,8 +249,11 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     const recorded = recordedEntry(plugin, data);
     const marked = data?.status !== 'incompatible' && supportedPlugin(recorded) ? recorded : undefined;
     const installed = usable(marked, data?.files);
+    const retained = data?.rollback && signedEntry(plugin,data.rollback);
+    const rollback = retained?.publisher === installed?.publisher && retained?.logicalId === installed?.logicalId &&
+      retained?.format === 2 && installed?.format === 2 && compareVersion(retained.version,installed.version)<0 ? retained : undefined;
     const status = !data ? 'available' : installed ? data.status : 'incompatible';
-    const metadata = { status, preference: data?.status === 'incompatible' ? undefined : data?.status,
+    const metadata = { status, ...(rollback && { rollbackVersion:rollback.version }), preference: data?.status === 'incompatible' ? undefined : data?.status,
       recordedSha256: data?.sha256, recordedVersion: recorded?.version,
       installedVersion: installed?.version, installedSha256: installed?.sha256 };
     return { marked, installed, metadata };
@@ -448,6 +451,8 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
           previous.files && previous.proof) return plugin.id;
       if (marked && (compareVersion(plugin.version, marked.version) < 0 ||
           plugin.version === marked.version && plugin.sha256 !== marked.sha256)) throw new Error('不能覆盖已安装的同版或更新版本。');
+      if (marked?.format === 2 && (marked.publisher !== plugin.publisher || marked.logicalId !== plugin.logicalId))
+        throw new Error('插件身份已变化，不能继承已安装的配置。');
       await ensureIdle(control);
       // Repair, update and reimport never override an explicit disable. CLI installs
       // without a confirmation keep any dormant schedules paused until 'enable'.
@@ -468,6 +473,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
         const record = { sha256: plugin.sha256, proof: proof ?? readBaseline(), files, status: disabled ? 'disabled' : 'enabled' };
         if (plugin.format === 2 && installed && previous.sha256 !== plugin.sha256)
           record.rollback = {sha256:previous.sha256,proof:previous.proof,files:previous.files};
+        if (previous?.rollback && previous.sha256===plugin.sha256) record.rollback=previous.rollback;
         await atomicFile(marker(plugin.id), JSON.stringify(record), 0o600, { beforeReplace: checkOnline });
       } catch (error) {
         if (replaced) await move(dest, temp);
@@ -477,6 +483,9 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
         await rm(temp, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
       }
       if (moved) await rm(backup, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+      if (previous?.rollback && previous.sha256!==plugin.sha256 && previous.rollback.sha256!==plugin.sha256 &&
+          previous.rollback.sha256!==previous.sha256 && recordedEntry(plugin,previous.rollback))
+        await rm(path.join(control,previous.rollback.sha256),{recursive:true,force:true,maxRetries:3}).catch(()=>{});
       if (!(plugin.format === 2 && installed) && previous?.sha256 && previous.sha256 !== plugin.sha256) await rm(path.join(control, previous.sha256), { recursive: true, force: true }).catch(() => {});
       notify();
       return plugin.id;
@@ -546,11 +555,18 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       if (action === 'rollback') {
         const target = previous.rollback;
         const candidate = target && usable(signedEntry(plugin,target),target.files);
-        if (!candidate || candidate.logicalId !== plugin.logicalId) throw Error('没有可验证的回退版本。');
+        const installed = signedEntry(plugin,previous);
+        if (!candidate || !installed || candidate.format !== 2 || installed.format !== 2 ||
+            candidate.logicalId !== installed.logicalId || candidate.publisher !== installed.publisher ||
+            compareVersion(candidate.version, installed.version)>=0 ||
+            (expected && expected.rollbackVersion!==candidate.version)) throw Error('没有可验证的回退版本。');
         checkSlots(candidate);
-        await atomicFile(marker(id),JSON.stringify({sha256:candidate.sha256,proof:target.proof,files:target.files,status:previous.status}));
+        const status=candidate.service?.consent && !installed.service?.consent ? 'disabled' : previous.status;
+        await atomicFile(marker(id),JSON.stringify({sha256:candidate.sha256,proof:target.proof,files:target.files,status}));
+        await rm(path.join(control,previous.sha256),{recursive:true,force:true,maxRetries:3}).catch(()=>{});
       } else if (action === 'uninstall') {
         await unlink(marker(id));
+        if (recordedEntry(base,previous.rollback)) await rm(path.join(control,previous.rollback.sha256),{recursive:true,force:true,maxRetries:3});
         if (recordedEntry(base, previous)) await rm(path.join(control, previous.sha256), { recursive: true, force: true });
       } else {
         const active = usable(signedEntry(plugin, previous), previous.files);
