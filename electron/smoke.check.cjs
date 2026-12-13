@@ -14,10 +14,10 @@ const profile = path.join(installation, 'profile');
 process.env.DEVKIT_DEV_ROOT = installation;
 require('node:fs').mkdirSync(profile, { recursive: true });
 app.setPath('userData', profile);
-if (!process.env.DEVKIT_DEV_CATALOG && (process.env.DEVKIT_TEST_WORKSPACE_PACKAGES || process.env.DEVKIT_TEST_TOOL_PACKAGES || process.env.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY)) {
+if (process.env.DEVKIT_TEST_SEARCH_ONLY === '1' || !process.env.DEVKIT_DEV_CATALOG && (process.env.DEVKIT_TEST_WORKSPACE_PACKAGES || process.env.DEVKIT_TEST_TOOL_PACKAGES || process.env.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY)) {
   const dir = path.join(profile,'official-plugins');
   require('node:fs').mkdirSync(dir,{recursive:true});
-  require('node:fs').copyFileSync(path.join(__dirname,'../test/fixtures/v1-signed.json'),path.join(dir,'catalog.json'));
+  require('node:fs').copyFileSync(process.env.DEVKIT_DEV_CATALOG || path.join(__dirname,'../test/fixtures/v1-signed.json'),path.join(dir,'catalog.json'));
 }
 if (process.env.DEVKIT_TEST_COLLAB_ONLY === '1') {
   require('node:fs').writeFileSync(path.join(profile,'gateway-deployment.json'), JSON.stringify({
