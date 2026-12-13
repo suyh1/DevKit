@@ -1,11 +1,11 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import Overview from '../src/Overview';
-import { ScreenshotBoard } from '../src/ScreenshotBoard';
+import { PluginPanel } from '../src/WorkspacePlugin';
 import CommandPalette from '../src/CommandPalette';
 import { createTask } from '../src/workbench';
 
-export function mountFixture() {
+export function mountFixture({provider, component, page}) {
   const container = document.createElement('main');
   document.body.appendChild(container);
   document.getElementById('root').hidden = true;
@@ -18,8 +18,8 @@ export function mountFixture() {
       root.render(<Overview mode="home" homeVisit={{screen:'launch'}} favorites={[]} recent={[]} tasks={tasks} library="grid"
         onDetect={noop} onChoose={noop} onFavorite={noop} onBrowse={noop} onResume={noop} onLibrary={noop} />);
     },
-    board(edit) { root.render(<section className="collab-page"><ScreenshotBoard active edit={edit}/></section>); },
-    search() { root.render(<CommandPalette open onClose={noop} pages={['knowledge']} />); },
+    board(edit) { root.render(<section className="collab-page"><PluginPanel id={provider} component={component} props={{active:true,edit}}/></section>); },
+    search() { root.render(<CommandPalette open onClose={noop} pages={[page]} />); },
     remove() { root.unmount(); container.remove(); document.getElementById('root').hidden = false; },
   };
 }

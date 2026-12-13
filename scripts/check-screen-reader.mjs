@@ -79,7 +79,8 @@ try {
   await hear('Authenticated search', () => page.getByRole('button', { name: '搜索共享资源' }).focus(), /搜索共享资源/);
 
   await page.goto(server.resolvedUrls.local[0]);
-  await page.getByRole('button', { name: 'JSON 格式化', exact: true }).click();
+  await page.getByRole('button', { name: '浏览工具库', exact: true }).click();
+  await page.getByRole('button', { name: '新建JSON 格式化任务', exact: true }).click();
   const task = page.getByRole('tabpanel').filter({ has: page.locator('.task-status') });
   const input = task.getByRole('textbox', { name: '输入内容' });
   const run = task.getByRole('button', { name: '整理 JSON', exact: true });

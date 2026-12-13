@@ -2,7 +2,9 @@ const assert = require('node:assert/strict');
 
 // Exercise the same entry points in the desktop shell and the four-platform layout run.
 module.exports = async function taskChain(win, capture) {
-  const js = code => win.webContents.executeJavaScript(code, true);
+  const js = code => win.webContents.executeJavaScript(code, true).catch(error => {
+    throw new Error('任务链操作失败 ' + code.slice(0,200), {cause:error});
+  });
   const wait = async expression => {
     for (let i = 0; i < 150; i++) {
       if (await js('Boolean(' + expression + ')')) return;
@@ -36,6 +38,7 @@ module.exports = async function taskChain(win, capture) {
       document.querySelector('.smart-open').dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:data}));
     }`);
     await wait('document.querySelector(".intake-file")?.textContent.includes("report.json")');
+    await wait('[...document.querySelectorAll(".smart-suggestion strong")].some(e=>e.textContent==="JSON 格式化")');
     await js('[...document.querySelectorAll(".smart-suggestion")].find(b=>b.querySelector("strong").textContent==="JSON 格式化").click()');
     await title('JSON 格式化');
     await run();

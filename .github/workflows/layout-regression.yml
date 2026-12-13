@@ -17,6 +17,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts --no-audit
+      - uses: ./.github/actions/integration-plugins
       - run: node node_modules/electron/install.js
       - if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y xvfb fonts-noto-cjk libgtk-3-0 libgbm1 libnss3 libasound2
