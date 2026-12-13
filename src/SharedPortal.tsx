@@ -45,7 +45,7 @@ import type { DisplayMode } from './DisplayMode';
 const UserGuideModal = lazy(() => import('./UserGuideModal'));
 const portalOrder = sharedModuleGroups.flatMap<Page>(group => group.ids);
 const modules = portalOrder.map(id => workspaceModules.find(item => item.id === id)!);
-type Page = keyof SharingServices;
+type Page = import('./catalog').WorkspaceModuleId;
 type Theme = "system" | "light" | "dark";
 const hashPage = () => modules.find(module => module.id === parseWorkspaceLink(location.hash)?.page)?.id;
 const pendingLogout = () => {
@@ -291,7 +291,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   const canOpen = (id: Page) => plugins.ready && services[id]?.enabled && Object.hasOwn(plugins.registry.workspaces, id);
   const available = orderedModules.filter(item => canOpen(item.id));
   const page = canOpen(selectedPage) ? selectedPage : undefined;
-  const active = page && services[page];
+  const active: SharingServices[string] | undefined = page && services[page];
   const sharedTabs = useSharedTabs();
   const [httpInitial, setHttpInitial] = useState<HttpDraft | null>(null);
   const [showPassword, setShowPassword] = useState(false);
@@ -538,7 +538,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   const declaration = page && plugins.registry.sharing?.[page];
   const summary = !page || !active?.enabled
     ? "没有可访问的服务"
-    : declaration ? [declaration.readLabel,...declaration.permissions.map(p=>p.label)].join(' · ') : [
+    : declaration ? [declaration.readLabel,...declaration.permissions.filter(p=>active[p.key]===true).map(p=>p.label)].join(' · ') : [
         ('edit' in active && active.edit)
           ? "可编辑"
           : ({ projects:'项目只读','file-shares':'可下载',transfer:'可复制和下载',nginx:'配置只读',http:'接口定义只读',jar:'实例设置只读',monitor:'监控只读',logs:'日志只读','lan-hosts':'主机清单只读','net-diag':'网络诊断只读' } as Partial<Record<Page,string>>)[

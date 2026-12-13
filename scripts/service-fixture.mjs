@@ -33,8 +33,14 @@ export async function fixture(id) {
   return api;
 }
 
+import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
+export const fixtureSharing = reason ? {} : createPluginRegistry(
+  await (await import(pathToFileURL(path.join(repo,'scripts/descriptors.mjs')))).descriptors()
+).sharing;
+
 export function guestFixtures(entries) {
   return {
+    declarations: () => fixtureSharing,
     supports: section => Object.hasOwn(entries, section),
     async guest(ctx) {
       const [id, manager] = entries[ctx.section];

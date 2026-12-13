@@ -1,4 +1,4 @@
-import { fixture as serviceFixture, serviceTest, guestFixtures } from '../scripts/service-fixture.mjs';
+import { fixtureSharing, fixture as serviceFixture, serviceTest, guestFixtures } from '../scripts/service-fixture.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
@@ -14,11 +14,12 @@ import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
 import catalog from '../test/fixtures/v1-signed.json' with { type: 'json' };
 import { sharedPluginSnapshot, workspacePluginFor as routeProvider } from './workspace-plugins.mjs';
 
+const legacySections = catalog.plugins.flatMap(p=>p.contributes.workspaces??[]).map(id=>({id,permissions:[]}));
 const workspaceIds = catalog.plugins.filter(p=>p.capability==='workspace-ui-v1').map(p=>p.id);
 const workspacePluginFor = (section,action) => routeProvider(section,action,createPluginRegistry(catalog.plugins));
 
 test('workspace routes keep base SSH and local tools separate from optional workspaces', () => {
-  const sections = emptySharingServices();
+  const sections = emptySharingServices(legacySections);
   for (const id of workspaceIds) {
     if (['documents', 'terminal-tools', 'remote-desktop'].includes(id)) {
       assert.equal(workspacePluginFor(id), undefined, id);
@@ -40,7 +41,7 @@ test('guest revisions use the installed digest, active status and the intersecti
     registry: createPluginRegistry(active),
     revisions: Object.fromEntries(active.map(p => [p.id, 'installed-' + p.id])),
   }) };
-  const publisher = emptySharingServices(), visitor = emptySharingServices();
+  const publisher = emptySharingServices(legacySections), visitor = emptySharingServices(legacySections);
   for (const grants of [publisher, visitor]) {
     for (const key of ['knowledge', 'lan-hosts', 'whiteboard', 'relay', 'git']) grants[key].enabled = true;
   }
@@ -95,7 +96,7 @@ serviceTest('a running portal serves only signed and authorized resources, prese
   host = await createProjectHost(await createProjectStore(configs), dist, {
     pluginServices: guestFixtures({ knowledge: ['documents', knowledge], 'dev-docs': ['documents', docs] }), lan: () => lan,
   });
-  const services = emptySharingServices(), viewer = emptySharingServices(), writer = emptySharingServices();
+  const services = emptySharingServices(fixtureSharing), viewer = emptySharingServices(fixtureSharing), writer = emptySharingServices(fixtureSharing);
   services.knowledge = { enabled: true, edit: true };
   services['dev-docs'] = { enabled: true, edit: true };
   services['lan-hosts'] = { enabled: true, terminal: true, files: true, rdp: true };

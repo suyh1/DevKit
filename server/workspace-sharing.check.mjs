@@ -109,7 +109,8 @@ test('standalone service exposes opt-in workspaces without installed npm depende
     assert.equal(await readFile(cronFile, 'utf8'), broken);
     assert.doesNotMatch(output, /cron-jobs[\\/]state.json|whiteboard.json/);
     for (const section of Object.keys(optional)) {
-      assert.equal(capabilities.services[section].enabled, true);
+      if (packages) assert.equal(capabilities.services[section].enabled, true);
+      else assert.equal(Object.hasOwn(capabilities.services, section), false, 'Unsigned environment variables cannot create a service');
       const response = await post(section + '/list');
       assert.equal(response.status, 404, section);
       assert.match((await response.json()).error, /启用.*插件/, section);

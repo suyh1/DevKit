@@ -74,7 +74,8 @@ module.exports = async function developmentDocsSmoke(desktop) {
   await wc.executeJavaScript('window.devkitPlugins.request("enable", "linux-manual")');
   await wait(wc, `document.querySelectorAll('${library} .kb-card').length === 24`);
   const { emptySharingServices } = await import('../shared/sharing.mjs');
-  const services = emptySharingServices();
+  const publishedGrants = await desktop.webContents.executeJavaScript('window.devkitPlugins.request("snapshot").then(s => s.registry.sharing)');
+  const services = emptySharingServices(publishedGrants);
   services['dev-docs'].enabled = true;
   const socket = createServer();
   await new Promise(resolve => socket.listen(0, '127.0.0.1', resolve));

@@ -1,4 +1,4 @@
-import { fixture as serviceFixture, serviceTest, guestFixtures } from '../scripts/service-fixture.mjs';
+import { fixtureSharing, fixture as serviceFixture, serviceTest, guestFixtures } from '../scripts/service-fixture.mjs';
 import { prepareProjectConfigs } from './project-configs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,7 +13,7 @@ const { createKnowledgeBase } = await serviceFixture('documents');
 import { pathToFileURL } from 'node:url';
 const { createTodoPluginHost } = await serviceFixture('project-todos');
 import { configureOfficialPlugins, createOfficialPluginStore } from './official-plugins.mjs';
-import { emptySharingServices, sharingServices } from '../shared/sharing.mjs';
+import { emptySharingServices, sharingServices as resolveSharing } from '../shared/sharing.mjs';
 
 async function fixture(work) {
   const temp = await realpath(tmpdir());
@@ -148,7 +148,7 @@ serviceTest('portal enforces file, knowledge and TODO permissions and serializes
       hiddenId = (await todos.request('create', { name: '私有', body: '☐ 主机内部任务' })).selectedId;
       publishedId = (await todos.request('create', { name: '合作', published: true })).selectedId;
     }
-    const services = emptySharingServices(), viewer = emptySharingServices();
+    const services = emptySharingServices(fixtureSharing), viewer = emptySharingServices(fixtureSharing);
     services.knowledge = { enabled: true, edit: true };
     viewer.knowledge.enabled = true;
     services['dev-docs'] = { enabled: true, edit: true };
@@ -159,7 +159,9 @@ serviceTest('portal enforces file, knowledge and TODO permissions and serializes
     const legacy = { ...services };
     delete legacy['project-todos'];
     delete legacy['file-shares'];
+    const sharingServices = settings => resolveSharing(settings, fixtureSharing);
     assert.deepEqual(sharingServices({ services: legacy })['project-todos'], { enabled: false, edit: false });
+    assert.deepEqual(sharingServices({ services: legacy })['file-shares'], { enabled: false });
     const { addresses: [address] } = await host.start({ host: '127.0.0.1', port: await freePort(), password: 'owner-test-only', services,
       visitors: [{ name: 'viewer', password: 'viewer-test-only', services: viewer }],
     });

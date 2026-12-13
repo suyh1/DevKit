@@ -1,4 +1,4 @@
-import { fixture as serviceFixture, serviceTest } from '../scripts/service-fixture.mjs';
+import { fixtureSharing, fixture as serviceFixture, serviceTest } from '../scripts/service-fixture.mjs';
 import assert from 'node:assert/strict';
 const { createRelay, tcp, discoverRouting, applyRouting, verifyRouting, block, discoverGateway, overlaps, gatewayFiles, gatewayArchive } = await serviceFixture('relay');
 import net from 'node:net';
@@ -330,9 +330,9 @@ serviceTest('a passive port conflict rolls back the entire group; old publicatio
   const relay = fixture();
   t.after(() => { occupied.close(); relay.close(); });
   const { sharingServices, emptySharingServices } = await import('../shared/sharing.mjs');
-  const legacy = emptySharingServices();
+  const legacy = emptySharingServices(fixtureSharing);
   delete legacy.relay; legacy.wireguard = { enabled:true, edit:true };
-  assert.deepEqual(sharingServices({ services:legacy }).relay,{ enabled:false, edit:false, control:false });
+  assert.deepEqual(sharingServices({ services:legacy },fixtureSharing).relay,{ enabled:false, edit:false, control:false });
   const rule = await relay.call('save',{ name:'ftp', role:'A', bind:'127.0.0.1', target:'127.0.0.1', targetPort:21, listenPort, passive:dataPort + '-' + dataPort });
   await assert.rejects(relay.call('start',{ ...rule, mode:'direct' }),/EADDRINUSE/);
   assert.equal((await relay.call('list'))[0].mode,undefined);

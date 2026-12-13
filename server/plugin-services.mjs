@@ -127,7 +127,7 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
   const unsubscribe = plugins.onChange(refresh);
   return {
     registry,
-    declarations: () => declarations ??= plugins.snapshot().registry.sharing ?? {},
+    declarations() { if (!declarations) refresh(); return declarations ?? {}; },
     start(allowed = () => true) { background = allowed; refresh(); },
     call,
     protocol(protocol, scope, ...args) {

@@ -218,33 +218,15 @@ test("fresh defaults, migration and environment overrides never grant hidden ser
   });
   assert.deepEqual(old, {
     projects: { enabled: true, edit: true, probe: true, configBackup: false },
-    knowledge: { enabled: false, edit: false },
-    'dev-docs': { enabled: false, edit: false },
-    'project-todos': { enabled: false, edit: false },
-    git: { enabled: false, edit: false, sync: false },
-    'project-archive': {enabled:false,create:false,download:false},
     'file-shares': { enabled: false },
     transfer: { enabled: false, edit: false },
-    mock: { enabled: false, edit: false },
-    relay: { enabled: false, edit: false, control: false },
-    whiteboard: { enabled: false, edit: false },
     nginx: { enabled: true, edit: true, control: true },
     http: { enabled: false, edit: false, send: false },
     jar: { enabled: false, edit: false, control: false, backend: false },
     monitor: { enabled: false, edit: false, control: false },
     logs: { enabled: false, jar: false, nginx: false, export: false, raw: false },
     'lan-hosts': { enabled: false, edit: false, diagnose: false, terminal: false, files: false, discover: false, wake: false, rdp: false },
-    'db-workbench': { enabled: false, edit: false, query: false, write: false },
-    containers: { enabled: false, edit: false, control: false },
-    'cron-jobs': { enabled: false, edit: false, control: false },
-    'env-vault': { enabled: false, edit: false, reveal: false },
-    runbooks: { enabled: false, edit: false, run: false },
-    'audit-release': { enabled: false, edit: false },
     'net-diag': { enabled: false, edit: false, control: false },
-    'traffic-proxy': { enabled: false, edit: false, control: false },
-    'incident-blackbox': { enabled: false, edit: false, capture: false },
-    'protocol-lab': { enabled: false, edit: false, connect: false },
-    'fleet-radar': { enabled: false, edit: false, scan: false },
   });
   const disabled = emptySharingServices();
   const retired = { enabled: true, edit: true };
@@ -269,8 +251,6 @@ test("fresh defaults, migration and environment overrides never grant hidden ser
       DEVKIT_HTTP_EDIT: "false",
       DEVKIT_SHARE_LAN_HOSTS: "true",
       DEVKIT_SHARE_FILE_SHARES: "true",
-      DEVKIT_SHARE_PROJECT_TODOS: "true",
-      DEVKIT_PROJECT_TODOS_EDIT: "true",
     },
     { services: old },
   );
@@ -278,7 +258,11 @@ test("fresh defaults, migration and environment overrides never grant hidden ser
   assert.deepEqual(cli.http, { enabled: true, edit: false, send: true });
   assert.deepEqual(cli['lan-hosts'], { ...old['lan-hosts'], enabled: true });
   assert.deepEqual(cli['file-shares'], { enabled: true });
-  assert.deepEqual(cli['project-todos'], { enabled: true, edit: true });
+  const extension = { id:'test-panel', owner:'fixture/example', permissions:[{key:'annotate'}] };
+  const env={DEVKIT_SHARE_TEST_PANEL:'true',DEVKIT_TEST_PANEL_ANNOTATE:'true'};
+  assert.equal(sharingFromEnvironment(env)['test-panel'],undefined);
+  assert.deepEqual(sharingFromEnvironment(env,{},[extension])['test-panel'],{enabled:true,annotate:true});
+  assert.throws(()=>sharingFromEnvironment(env,{},[{...extension,permissions:[{key:'annotate'},{key:'aNnotate'}]}]),/重复/);
   assert.throws(
     () => sharingFromEnvironment({ DEVKIT_HTTP_SEND: "yes" }),
     /true.*false/,

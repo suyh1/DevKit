@@ -89,7 +89,7 @@ export default function PluginWorkspaces({ page, services, visitor, seed, consum
         data-motion-page={portal ? undefined : true} className={portal ? 'portal-page' : 'workspace'}>
         <PluginBoundary>
         {collaboration.includes(provider)
-          ? <CollaborationPage module={id as import('./collab-api').CollabModule} active={active} edit={edit} onPrepareHttp={onPrepareHttp} portalActions={portalActions} />
+          ? <CollaborationPage module={id as import('./collab-api').CollabModule} active={active} edit={edit === true} onPrepareHttp={onPrepareHttp} portalActions={portalActions} />
         : <PluginPanel id={provider} component={desktop.find(entry => entry.group === 'workspaces' && entry.id === id)?.component} props={{ ...permissions, active, portal, visitor, section: id,
             recovery, canEdit: edit, onOpenTool, tools: providers, consumeSeed, access,
             edit, sync: permissions.canSync ?? true, seed: input }} />}

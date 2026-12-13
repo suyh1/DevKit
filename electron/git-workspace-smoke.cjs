@@ -256,7 +256,8 @@ module.exports = async function gitSmoke(window, installation, output) {
     const port = socket.address().port;
     await new Promise((resolve) => socket.close(resolve));
     const { emptySharingServices } = await import('../shared/sharing.mjs');
-    const services = emptySharingServices();
+    const publishedGrants = await desktop('window.devkitPlugins.request("snapshot").then(s => s.registry.sharing)');
+    const services = emptySharingServices(publishedGrants);
     services.git.enabled = true;
     const start = await desktop(
       'window.devkitProjects.request("start",' +

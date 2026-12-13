@@ -41,10 +41,10 @@ describe('sharing grants follow registered workspaces and protocols', () => {
   });
 
   it('preserves unregistered grants across bulk edits and updates them again after registration', () => {
-    const current = emptySharingServices();
+    const current = emptySharingServices(extended.sharing);
     current.knowledge = { enabled: true, edit: true };
     current['lan-hosts'] = { ...current['lan-hosts'], enabled: true, rdp: true, terminal: true };
-    const next = emptySharingServices();
+    const next = emptySharingServices(extended.sharing);
     next['lan-hosts'].enabled = true;
     next['dev-docs'].enabled = true;
     const changed = registeredSharingServices(core).applyAvailable(current, next);

@@ -1,4 +1,4 @@
-import { fixture, mockFixture, guestFixtures, serviceTest } from '../scripts/service-fixture.mjs';
+import { fixtureSharing, fixture, mockFixture, guestFixtures, serviceTest } from '../scripts/service-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
@@ -50,8 +50,8 @@ serviceTest('two LAN sessions exchange protected files in both directions, switc
     host = await createProjectHost(store, dist, { collab: () => manager, pluginServices: {
       ...guestFixtures(servicesForTest), publicRoute: id => id === 'mock', serve: (_, ...args) => mockStore.serveMock(...args),
     } });
-    const services = emptySharingServices(),
-      viewer = emptySharingServices();
+    const services = emptySharingServices(fixtureSharing),
+      viewer = emptySharingServices(fixtureSharing);
     for (const module of ['transfer', 'mock', 'whiteboard', 'relay']) {
       services[module] = { enabled: true, edit: true };
       viewer[module].enabled = true;

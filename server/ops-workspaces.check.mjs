@@ -1,4 +1,4 @@
-import { fixture as serviceFixture, serviceTest, createOpsHub } from '../scripts/service-fixture.mjs';
+import { fixtureSharing, fixture as serviceFixture, serviceTest, createOpsHub } from '../scripts/service-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
@@ -244,7 +244,7 @@ serviceTest('ops-hub covers env-vault masking/reveal, runbooks execution, audit-
     await hub.request('net-diag', 'apply-hosts', { expected: refreshed.merged, before: refreshed.current });
     assert.equal(await readFile(hostsPath, 'utf8'), refreshed.merged);
     // Sharing services include all 7 new modules
-    const allServices = sharingServices({});
+    const allServices = sharingServices({},fixtureSharing);
     for (const id of ['db-workbench', 'containers', 'cron-jobs', 'env-vault', 'runbooks', 'audit-release', 'net-diag']) {
       assert.equal(allServices[id].enabled, false);
     }

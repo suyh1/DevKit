@@ -470,6 +470,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             ensureCurrentSession();
             return json(200, await probeProjects(store, payload));
           }
+          if (section !== 'projects') return json(404, { error: '此栏目未开放或主机尚未启用对应插件。' });
           if (!next.services.projects.edit)
             return json(403, { error: "当前共享为只读模式。" });
           if (

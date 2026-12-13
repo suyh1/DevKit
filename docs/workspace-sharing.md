@@ -234,7 +234,7 @@ ZIP 和 tar.gz 均流式生成。ZIP 支持 AES-256 内容加密和分卷（1–
 
 远程 DevKit 须在目标机先开放此栏目并登记本地目录。中心登记共享连接和目标根目录后，目标机就地压缩，下载经中心转发。SSH/SFTP 需先在主机档案确认指纹，账号对源码有读权限；文件流经共享主机压缩，另存回远端时才需写权限。任务按实际工作目录读取，打包期间请避免修改源文件。
 
-独立 Node 服务可设置 `DEVKIT_SHARE_PROJECT_ARCHIVE=true`、`DEVKIT_ARCHIVE_CREATE=true`、`DEVKIT_ARCHIVE_DOWNLOAD=true`。首次登记可以通过 `DEVKIT_ARCHIVE_ROOTS` 传 JSON 数组，例如 `[{"label":"前端工程","path":"/srv/code"}]`。Windows 路径按 JSON 规则转义。配置和长期规则存于数据目录的 `sharing/project-archive.json`。
+独立 Node 服务可设置 `DEVKIT_SHARE_PROJECT_ARCHIVE=true`、`DEVKIT_PROJECT_ARCHIVE_CREATE=true`、`DEVKIT_PROJECT_ARCHIVE_DOWNLOAD=true`。首次登记可以通过 `DEVKIT_ARCHIVE_ROOTS` 传 JSON 数组，例如 `[{"label":"前端工程","path":"/srv/code"}]`。Windows 路径按 JSON 规则转义。配置和长期规则存于数据目录的 `sharing/project-archive.json`。
 
 ## 本机文件共享管理
 

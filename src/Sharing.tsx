@@ -125,7 +125,7 @@ const servicesCatalog = ({ protocols }: PluginRegistry) => [
   },
 ] as const;
 
-type ServiceId = keyof SharingServices;
+type ServiceId = string;
 type SharingService = { id:ServiceId; name:string; description:string; readLabel?:string; collaborationPreset?:boolean;
   permissions:readonly {key:string;label:string;detail:string}[] };
 
@@ -292,7 +292,7 @@ export function registeredSharingServices(registry: PluginRegistry) {
   function applyAvailable(current: SharingServices, next: SharingServices): SharingServices {
     return { ...current, ...Object.fromEntries(serviceCatalog.map(({ id, permissions }) => {
       const updates = (next[id] ?? {enabled:false}) as Record<string, boolean>;
-      const grant: Record<string, boolean> = { ...current[id], enabled: updates.enabled };
+      const grant: SharingServices[string] = { ...current[id], enabled: updates.enabled };
       for (const { key } of permissions) grant[key] = updates[key];
       return [id, grant];
     })) };
@@ -790,7 +790,7 @@ function SharingPanel({
                         <button type="button" className="text-button" onClick={() => setVisitorBatch('clear')}>清空权限</button>
                       </div>
                       {serviceCatalog.map(item => {
-                        const name = item.id, service = visitor.services[name] as Record<string, boolean>;
+                        const name = item.id, service = visitor.services[name];
                         const patch = (key: string, value: boolean) => change({ ...visitor, services: { ...visitor.services, [name]: { ...service, [key]: value } } });
                         return <div className="sharing-visitor-service" key={name}><label><input className="form-check" type="checkbox" checked={service.enabled} disabled={!draft.services[name].enabled} onChange={event => patch('enabled', event.target.checked)} />{item.name}</label>
                           {service.enabled && item.permissions.map(({ key, label }) => <label key={key}><input className="form-check" type="checkbox" checked={service[key]} disabled={!((draft.services[name] as Record<string, boolean>)[key])} onChange={event => patch(key, event.target.checked)} />{label}</label>)}

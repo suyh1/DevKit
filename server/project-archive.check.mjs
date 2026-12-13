@@ -1,4 +1,4 @@
-import { fixture as serviceFixture, serviceTest, guestFixtures } from '../scripts/service-fixture.mjs';
+import { fixtureSharing, fixture as serviceFixture, serviceTest, guestFixtures } from '../scripts/service-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
@@ -376,7 +376,7 @@ integration('DevKit 间使用目标机本地目录和会话，原地生成后经
   await new Promise((resolve) => socket.listen(0, '127.0.0.1', resolve));
   const port = socket.address().port;
   await new Promise((resolve) => socket.close(resolve));
-  const services = emptySharingServices();
+  const services = emptySharingServices(fixtureSharing);
   services['project-archive'] = { enabled: true, create: true, download: true };
   const password = 'peer-fixture-pass';
   await server.start({ host: '127.0.0.1', port, services, password });

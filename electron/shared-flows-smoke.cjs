@@ -40,7 +40,8 @@ async function localPort() {
 
 module.exports = async function sharedFlows(desktop, output) {
   const { emptySharingServices } = await import('../shared/sharing.mjs');
-  const services = emptySharingServices(), viewer = emptySharingServices();
+  const publishedGrants = await desktop.webContents.executeJavaScript('window.devkitPlugins.request("snapshot").then(s => s.registry.sharing)');
+  const services = emptySharingServices(publishedGrants), viewer = emptySharingServices(publishedGrants);
   for (const [id, grant] of Object.entries(services)) {
     for (const flag of Object.keys(grant)) grant[flag] = true;
     viewer[id].enabled = true;
@@ -50,7 +51,7 @@ module.exports = async function sharedFlows(desktop, output) {
     { name: 'editor', password: randomUUID(), services },
   ];
   const restricted = [0,1].map(parity => {
-    const grants = emptySharingServices();
+    const grants = emptySharingServices(publishedGrants);
     Object.keys(grants).forEach((id,index) => { grants[id].enabled = index % 2 === parity; });
     return {name:'limited-' + parity, password:randomUUID(), services:grants};
   });
