@@ -18,7 +18,7 @@ export type ServiceDraft = { kind: 'jar' | 'npm' | 'program' | 'script'; jar?: s
 
 export type Suggestion = { taskAction?: true } & (
   | { kind: 'tool'; id: ToolId; name: string; reason: string; input?: string; options?: Options }
-  | { kind: 'workspace'; feature?: string; protocol?: string; id: WorkspaceModuleId; name: string; reason: string; service?: ServiceDraft; hostDraft?: Partial<import('./lan-api').HostDraft>; resourceId?: string; archivePath?: string; gitMode?: import('./git-api').GitMode;gitSeed?:import('./git-api').GitSeed; httpDraft?: HttpDraft; workspaceInput?: string; options?: never });
+  | { kind: 'workspace'; feature?: string; protocol?: string; id: WorkspaceModuleId; name: string; reason: string; service?: ServiceDraft; hostDraft?: Partial<import('./lan-api').HostDraft>; resourceId?: string; archivePath?: string; archiveLevel?: number; gitMode?: import('./git-api').GitMode;gitSeed?:import('./git-api').GitSeed; httpDraft?: HttpDraft; workspaceInput?: string; options?: never });
 export const DETECTION_LIMIT = 200_000;
 
 // Desktop actions stay outside the tool and shared-workspace registries.
@@ -574,8 +574,13 @@ export function inspectContent(input: string, fileName?: string): { suggestions:
     workspace: (id, reason, service, resourceId, httpDraft) => add({ kind: 'workspace', id, name: workspaceNames.get(id)!, reason, ...(service && { service }), ...(resourceId && { resourceId }), ...(httpDraft && { httpDraft }), ...(id === 'lan-hosts' && /^[\d.]+$/.test(text) && { hostDraft: { mode: 'ssh', address: text, port: 22 } }) }),
     paste: (id, reason, workspaceInput) => add({ kind: 'workspace', id, name: workspaceNames.get(id)!, reason, workspaceInput }),
   };
-  const archive = /^(?:代码项目打包|打包代码项目|项目打包|打包项目)[ \t]+(["']?)((?:\/|[a-z]:[\\/]|\\\\)[^\r\n]*)\1$/i.exec(text);
-  if (archive) add({kind:'workspace', id:'project-archive', name:'代码项目打包', reason:'带入项目目录', archivePath:archive[2]});
+  const archive = /^(?:代码项目打包|打包代码项目|项目打包|打包项目|(?<level>仅打包|极速压缩|快速压缩|普通压缩|极限压缩)(?:代码)?项目)[ \t]+(["']?)((?:\/|[a-z]:[\\/]|\\\\)[^\r\n]*)\2$/i.exec(text);
+  if (archive) {
+    const levels: Record<string, number> = { 仅打包: 0, 极速压缩: 1, 快速压缩: 3, 普通压缩: 6, 极限压缩: 9 };
+    const level = archive.groups?.level;
+    add({ kind: 'workspace', id: 'project-archive', name: '代码项目打包', archivePath: archive[3],
+      reason: level ? '带入项目目录 · ' + level : '带入项目目录', ...(level && { archiveLevel: levels[level] }) });
+  }
   if (text.length <= 100) {
     const key = text.toLowerCase();
     for (const t of tools) {

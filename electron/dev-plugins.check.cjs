@@ -69,9 +69,10 @@ async function verify(window) {
       window.setMinimumSize(360, 600);
       for (const width of [390, 1360]) {
         await resize(window, width);
+        // Let the hidden window paint the new viewport before checking transition opacity.
+        await js('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
         await wait(query(selector) + '?.checkVisibility({opacityProperty:true,visibilityProperty:true})',
           id + ' 在 ' + width + 'px 下不可见', 3000);
-        await js('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
         const geometry = await js(`(() => {
           const panel = ${query(selector)};
           const rect = panel.getBoundingClientRect();

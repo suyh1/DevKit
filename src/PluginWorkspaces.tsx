@@ -18,7 +18,7 @@ import type { SharingServices } from '../shared/sharing.mjs';
 type Props = {
   page?: string; services?: SharingServices; visitor?: string;
   seed?: { page: WorkspaceModuleId; text: string }; gitSeed?: import('./git-api').GitSeed;
-  archiveSeed?: { path: string }; consumeSeed?: () => void;
+  archiveSeed?: { path: string; level?: number }; consumeSeed?: () => void;
   onOpenTool?: (id: ToolId) => void; onPrepareHttp: (draft: HttpDraft) => void;
   portalActions?: HTMLElement | null;
 };

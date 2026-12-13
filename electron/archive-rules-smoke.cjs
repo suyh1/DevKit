@@ -122,6 +122,26 @@ module.exports = async function archiveRules(window, installation, wait) {
       await wait("document.querySelector('.ar-directory-list').innerText.includes('.config')");
       assert.ok(await js("!document.querySelector('.ar-directory-list').innerText.includes('first-child')"));
       if (width === 390) await click('归档与排除');
+      const levels = "document.querySelector('.ar-side [aria-label=压缩等级]')";
+      // Released plugins without compression controls still run the original workflow.
+      const supportsLevels = await js('!!' + levels);
+      if (supportsLevels) {
+        assert.deepEqual(await js(`[...${levels}.options].map(o => o.value)`), ['0', '1', '3', '6', '9']);
+        assert.equal(await js(levels + '.value'), '6');
+        await js(`{const element = ${levels}; element.value = '1'; element.dispatchEvent(new Event('change', {bubbles:true}));}`);
+        await click('编辑');
+        await wait("!!document.querySelector('dialog[open] .ar-shortcuts')");
+        for (const name of ['.git', 'target', 'build', '.gradle']) {
+          await click(name);
+          await wait(`[...document.querySelectorAll('.ar-excludes code')].filter(el => el.textContent === '${name}').length === 1`);
+        }
+        assert.ok(await js(`['.ar-shortcuts','.ar-exclude-list','.ar-excludes','.ar-modal'].every(s => {
+          const el = document.querySelector(s);
+          return el.scrollWidth <= el.clientWidth + 1;
+        }) && document.querySelector('.ar-modal footer').getBoundingClientRect().bottom <= innerHeight + 1`));
+        await js(`document.querySelector('.ar-excludes [aria-label="移除 .git"]').click()`);
+        await click('完成');
+      }
       const format = await js(`(() => {
         const select = document.querySelector('.ar-side select');
         select.value = select.value === 'zip' ? 'tar.gz' : 'zip';
@@ -141,6 +161,11 @@ module.exports = async function archiveRules(window, installation, wait) {
       assert.equal(edited.rule.hidden, false);
       assert.equal(edited.rule.outputPath, output);
       assert.equal(edited.rule.format, format);
+      if (supportsLevels) {
+        assert.equal(edited.rule.level, 1);
+        assert.deepEqual(edited.rule.excludes.slice(-3).map(item => item.name), ['target', 'build', '.gradle']);
+        assert.ok(!edited.rule.excludes.some(item => item.name === '.git'));
+      }
       assert.deepEqual(edited.rule.folder, ['team', 'frontend']);
       await click('新建规则');
       assert.equal(await js("document.querySelector('.ar-project-path').textContent"), '请选择此规则的项目文件夹');
@@ -160,9 +185,14 @@ module.exports = async function archiveRules(window, installation, wait) {
       assert.equal(independent.rule.rootId, granted.roots[0].id);
       assert.deepEqual(independent.rule.projects, ['first-child']);
       assert.equal(independent.rule.outputPath, '');
+      if (supportsLevels) {
+        assert.equal(independent.rule.level, 6);
+        assert.deepEqual(independent.rule.excludes.map(item => item.name), ['node_modules', 'dist', '.vite', 'devkit-vite-cache']);
+      }
       await click('切换规则');
       await js("document.querySelector('.ar-preset button').click()");
       await wait(`document.querySelector('.ar-project-path').textContent === ${JSON.stringify(project)}`);
+      if (supportsLevels) assert.equal(await js(levels + '.value'), '1');
       await click('预览');
       await wait("document.querySelector('.ar-file-list')?.innerText.includes('frontend/.config/settings.json')");
       assert.ok(await js("!document.querySelector('.ar-file-list').innerText.includes('outside-project')"));
@@ -203,14 +233,19 @@ module.exports = async function archiveRules(window, installation, wait) {
     }));
     const presets = Array.from({ length: 1000 }, (_, i) => ({
       id: 'rule-' + i, name: '交付规则 ' + i, editable: true, rule: {
-        rootId: roots[i % roots.length].id, mode: 'current', format: 'zip', excludes: [], folder: [], projects: [],
+        rootId: roots[i % roots.length].id, mode: 'current', format: 'zip', folder: [], projects: [],
+        excludes: i !== 999 ? [] : Array.from({length: 100}, (_, k) => ({ name: '长名称'.repeat(20) + k, scope: 'any' })),
       },
     }));
     const dirs = Array.from({ length: 5000 }, (_, i) => '目录 ' + i);
     window.webContents.ipc.handle('devkit:project-archive', (_event, action) => {
       if (action === 'browse') return { data: dirs };
       assert.equal(action, 'get');
-      return { data: { roots, presets, jobs: [], hosts: [] } };
+      return { data: { roots, presets, jobs: [{
+        id: 'large', label: '很长的规则名称'.repeat(12), status: '压缩中', created: Date.now(),
+        files: 99999, processed: 88888, omitted: 12345, bytes: 1e10, total: 16e9,
+        speed: 12345678, remaining: 486, products: [],
+      }], hosts: [] } };
     });
     window.setContentSize(1340, 780);
     await openWorkspace('待办清单');
@@ -231,6 +266,27 @@ module.exports = async function archiveRules(window, installation, wait) {
         await js(`document.querySelectorAll('.ar-preset')[${index}].querySelector('button').click()`);
         await wait(`document.querySelector('.ar-projects input[maxlength]').value === '交付规则 ${index}'`);
         assert.equal(await js("document.querySelector('.ar-project-path').textContent"), roots[index % roots.length].label);
+      }
+      if (await js("!!document.querySelector('.ar-side [aria-label=压缩等级]')")) {
+        if (width === 390) await click('归档与排除');
+        await click('编辑');
+        await wait("document.querySelectorAll('.ar-exclude-list code').length === 100");
+        assert.ok(await js(`(() => {
+          const list = document.querySelector('.ar-exclude-list');
+          list.scrollTop = list.scrollHeight;
+          return list.scrollTop > 0 && list.scrollWidth <= list.clientWidth + 1 &&
+            [...document.querySelectorAll('.ar-shortcuts button')].every(b => b.disabled);
+        })()`));
+        await click('完成');
+        if (width === 390) await click('规则配置');
+        if (await js("!!document.querySelector('.ar-results button[aria-expanded=false]')")) await click('查看结果');
+        await wait("document.querySelector('.ar-progress')?.innerText.includes('预计还需')");
+        assert.ok(await js(`document.querySelector('.ar-results').innerText.includes('88888 / 99999') &&
+          ['.ar-stats','.ar-progress','.ar-result-controls','.ar-results'].every(selector => {
+            const el = document.querySelector(selector);
+            return el.scrollWidth <= el.clientWidth + 1;
+          })`));
+        await click('收起结果');
       }
       await wait("document.querySelectorAll('.ar-dir').length === 50");
       const page = "document.querySelector('#panel-project-archive')";

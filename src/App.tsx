@@ -76,7 +76,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   const { hasWorkspace, hasTool } = catalog;
   const diagramProvider = plugins.registry.tools['mermaid-diagram'];
   useEffect(() => { releaseDiagramEngine(); }, [diagramProvider, plugins.revisions[diagramProvider]]);
-  const [archiveSeed, setArchiveSeed] = useState<{path:string}>();
+  const [archiveSeed, setArchiveSeed] = useState<{path:string; level: number | undefined}>();
   const [gitSeed, setGitSeed] = useState<import('./git-api').GitSeed>();
   const [hostDraft, setHostDraft] = useState<Partial<import('./lan-api').HostDraft>>();
   const [serviceSeed, setServiceSeed] = useState<ServiceDraft>();
@@ -215,7 +215,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
       if (openedId && archives) fileDrafts.current.set(openedId, { file: archives[0], right: archives[1] });
       return;
     }
-    if (match.archivePath) setArchiveSeed(oneTimeSeed({ path: match.archivePath }, setArchiveSeed));
+    if (match.archivePath) setArchiveSeed(oneTimeSeed({ path: match.archivePath, level: match.archiveLevel }, setArchiveSeed));
     if (match.httpDraft) setHttpInitial(match.httpDraft);
     if (match.workspaceInput !== undefined) setWorkspaceSeed(oneTimeSeed({ page: match.id, text: match.workspaceInput }, setWorkspaceSeed));
     setServiceSeed(match.service);

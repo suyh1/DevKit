@@ -12,7 +12,7 @@ import { remoteRequest } from './workspace-remote';
 
 const bindings = { useBeforeUnload, useConfirmation, Modal, ModalCancel, SegmentedControl,
   HostPathPicker, Skeleton, findArchiveFolder, remoteRequest };
-type Props = { active: boolean; access?: { create: boolean; download: boolean }; seed?: { path: string } };
+type Props = { active: boolean; access?: { create: boolean; download: boolean }; seed?: { path: string; level?: number } };
 type Workspace = ComponentType<Props & { recovery: { draft?: unknown } }>;
 type Entry = { createWorkspace(react: typeof React, runtime: typeof jsx, host: typeof bindings): Workspace };
 
