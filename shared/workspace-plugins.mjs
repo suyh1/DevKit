@@ -57,9 +57,12 @@ export function createPluginRegistry(active) {
         if (plugin.format === 2 && plugin.service && plugin.permissions) {
           const entry = plugin.desktop?.find(e=>e.group === 'workspaces' && e.id === id);
           const sharing = registry.sharing ??= {};
-          sharing[id] = { id, name:entry?.name ?? plugin.name, description:entry?.description ?? plugin.description,
-            readLabel:entry?.readLabel ?? '已授权的内容', permissions:plugin.permissions.map(p=>({
-              key:p.id,label:p.label,detail:p.detail ?? p.label,risk:p.risk
+          const grants=entry?.grants;
+          sharing[id] = {
+            ...(entry?.guide && {guide:entry.guide}),
+            collaborationPreset:entry?.collaborationPreset===true, id, name:entry?.name ?? plugin.name, description:entry?.description ?? plugin.description,
+            readLabel:entry?.readLabel ?? '已授权的内容', permissions:plugin.permissions.filter(p=>!grants || grants.some(g=>g.key===p.id)).map(p=>({
+              key:p.id,label:grants?.find(g=>g.key===p.id)?.label ?? p.label,detail:grants?.find(g=>g.key===p.id)?.detail ?? p.detail ?? p.label,risk:p.risk
             })) };
         }
       }

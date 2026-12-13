@@ -21,7 +21,7 @@ try {
   const fixture=await prepareDevPlugins({buildDir,sessionDir,ids,loadHost:loadDevHost});
   await buildDevDesktop(fixture);
   const env={...process.env,DEVKIT_TEST_OUTPUT:output,DEVKIT_TEST_APP:fixture.staging,DEVKIT_DEV_CATALOG:fixture.catalogFile,
-    DEVKIT_TEST_PACKAGES:fixture.packagesDir,DEVKIT_TEST_TOOL_PACKAGES:JSON.stringify(fixture.plugins.filter(p=>p.kind==='tool').map(p=>p.id)),
+    DEVKIT_TEST_PACKAGES:fixture.packagesDir,DEVKIT_TEST_TOOL_PACKAGES:JSON.stringify(fixture.plugins.filter(p=>p.kind==='tool' || p.kind==='enhancement').map(p=>p.id)),
     DEVKIT_TEST_WORKSPACE_PACKAGES:JSON.stringify(fixture.plugins.filter(p=>p.contributes.workspaces?.length || p.contributes.protocols?.length).map(p=>p.id)),
     ['DEVKIT_TEST_'+mode.replaceAll('-','_').toUpperCase()+'_ONLY']:'1',
     DEVKIT_TEST_WITHOUT_SHARING_SETTINGS:mode==='design'?'1':''};

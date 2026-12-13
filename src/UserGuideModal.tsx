@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, BookOpen, Check, Copy, RotateCcw, Search } from 'lucide-react';
 import { sharedGroupFor, type SharedModuleGroupId, type WorkspaceModuleId } from './catalog';
 import { workspaceModuleNav } from './ui';
-import { sharedWorkspaceGuides } from './shared-workspace-guides';
+import { sharedWorkspaceGuides as builtInGuides, type SharedWorkspaceGuide } from './shared-workspace-guides';
 import { Modal } from './project-components';
 import SegmentedControl from './SegmentedControl';
 import { copyText } from './motion-primitives';
@@ -27,6 +27,7 @@ export interface UserGuideModalProps {
 
 // Keep interactive checklist progress during the current session so users can switch
 // back and forth between a live workspace and its guide without losing their place.
+import { useOfficialPlugins } from './official-plugins';
 const sessionStepProgress = new Map<WorkspaceModuleId, number[]>();
 
 
@@ -51,6 +52,13 @@ function Guide({
   onOpenTool,
 }: UserGuideModalProps & { catalog: ReturnType<typeof useActiveCatalog> }) {
   const { tools, categories, workspaceModules, sharedModuleGroups, hasTool } = catalog;
+  const {registry}=useOfficialPlugins();
+  const sharedWorkspaceGuides=useMemo(()=>Object.fromEntries(workspaceModules.map(m=>[m.id,
+    (registry.sharing?.[m.id]?.guide as SharedWorkspaceGuide | undefined) ?? builtInGuides[m.id] ?? {
+      id:m.id,tagline:m.name,summary:m.description,scenarios:[],prerequisites:[],steps:[],playbooks:[],
+      permissions:[],storage:'由插件管理',tips:[],related:[],keywords:[],
+    }
+  ])) as Record<WorkspaceModuleId,SharedWorkspaceGuide>,[workspaceModules,registry]);
   const moduleMap = useMemo(() => new Map(workspaceModules.map(item => [item.id, item])), [workspaceModules]);
   const availableSet = useMemo(
     () => (availableModules ? new Set<WorkspaceModuleId>(availableModules) : null),

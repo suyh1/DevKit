@@ -1,5 +1,5 @@
 import { BookOpen, Code2 } from 'lucide-react';
-import { categories, sharedModuleGroups, workspaceModules, type WorkspaceModule, type WorkspaceModuleId } from './catalog';
+import { aliases, categories, sharedModuleGroups, workspaceModules, type WorkspaceModule, type WorkspaceModuleId } from './catalog';
 import { defaultOptions, tools, type ToolId } from './tools';
 import { toolIcons, workspaceModuleNav } from './ui';
 import { toolExperiences } from './tool-experience';
@@ -15,7 +15,7 @@ export type DesktopEntry = {
   provider: string; group: 'tools' | 'workspaces'; id: string; name: string; description: string;
   sample?: string; input?: string; output?: string; action?: string; component?: string;
   guide?: import('./shared-workspace-guides').SharedWorkspaceGuide;
-  fields?: OptionField[]; declared?: boolean; commands?: string[]; examples?: string[];
+  defaults?:Record<string,string>; aliases?:string[]; section?:string; english?:string; hint?:string; fields?: OptionField[]; declared?: boolean; commands?: string[]; examples?: string[];
 };
 
 const remove = <T>(items: T[], item: T) => {
@@ -36,10 +36,15 @@ export function syncDesktopEntries(entries: DesktopEntry[], registry: PluginRegi
     const { name, description } = entry;
     if (entry.group === 'tools') {
       const id = entry.id as ToolId;
+      if(entry.aliases){
+        const previous=aliases[id];
+        aliases[id]=entry.aliases.join(' ');
+        cleanup.push(()=>{if(previous===undefined)delete aliases[id];else aliases[id]=previous});
+      }
       if (entry.fields) {
         const previous = defaultOptions[id];
         installedFields.set(id,entry.fields);
-        defaultOptions[id] = Object.fromEntries(entry.fields.map(field => [field.key,field.default]));
+        defaultOptions[id] = {...entry.defaults,...Object.fromEntries(entry.fields.map(field => [field.key,field.default]))};
         cleanup.push(() => {
           installedFields.delete(id);
           if (previous) defaultOptions[id] = previous;
@@ -50,15 +55,15 @@ export function syncDesktopEntries(entries: DesktopEntry[], registry: PluginRegi
       if (existing >= 0) {
         if (entry.declared) {
           const base = tools[existing], experience = toolExperiences[id];
-          tools[existing] = { ...base, name, description, sample: entry.sample ?? base.sample };
+          tools[existing] = { ...base, name, description, english:entry.english??base.english, sample: entry.sample ?? base.sample };
           toolExperiences[id] = { ...experience, input: entry.input || experience.input, output: entry.output || experience.output,
-            action: entry.action || experience.action, hint: description };
+            action: entry.action || experience.action, hint: entry.hint ?? description };
           cleanup.push(() => { tools[existing] = base; toolExperiences[id] = experience; });
         }
         continue;
       }
-      const category = categories.find(c => c.key === 'text')!;
-      const tool = { id, name, description, category: category.name, english: id, sample: entry.sample ?? 'hello' };
+      const category = categories.find(c=>c.key===entry.section) ?? categories.find(c => c.key === 'text')!;
+      const tool = { id, name, description, category: category.name, english: entry.english??id, sample: entry.sample ?? 'hello' };
       tools.push(tool);
       category.ids.push(id);
       if (!entry.fields) defaultOptions[id] = {};
@@ -81,17 +86,18 @@ export function syncDesktopEntries(entries: DesktopEntry[], registry: PluginRegi
           const guide = sharedWorkspaceGuides[id];
           workspaceModules[existing] = { ...base, name, description };
           workspaceModuleNav[id] = { ...nav, hint: description };
-          sharedWorkspaceGuides[id] = { ...(entry.guide ?? guide), summary: entry.guide?.summary ?? description,
-            keywords: [...(entry.guide?.keywords ?? guide.keywords ?? []), ...(entry.commands ?? [])] };
+          const current = entry.guide ?? guide;
+          if (current) sharedWorkspaceGuides[id] = { ...current, summary: entry.guide?.summary ?? description,
+            keywords: [...(entry.guide?.keywords ?? guide?.keywords ?? []), ...(entry.commands ?? [])] };
           cleanup.push(() => {
             workspaceModules[existing] = base;
             workspaceModuleNav[id] = nav;
-            sharedWorkspaceGuides[id] = guide;
+            if(guide)sharedWorkspaceGuides[id] = guide;else delete sharedWorkspaceGuides[id];
           });
         }
         continue;
       }
-      const group = sharedModuleGroups.find(g => g.id === 'ops')!;
+      const group = sharedModuleGroups.find(g=>g.id===entry.section) ?? sharedModuleGroups.find(g => g.id === 'ops')!;
       const ids = group.ids as unknown as WorkspaceModuleId[];
       const panel: WorkspaceModule = { id, name, description, category: '工作台', badge: '插件', group: group.id };
       workspaceModules.push(panel);
