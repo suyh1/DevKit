@@ -1,3 +1,4 @@
+import type { DesktopEntry } from './desktop-entries';
 import { aliases, workspaceModules, type WorkspaceModuleId } from './catalog';
 import { tools, type Options, type ToolId } from './tools';
 import type { Suggestion } from './detection';
@@ -200,7 +201,7 @@ const catalogActions: TaskAction[] = [
   ...workspaceModules.filter(entry => !authoredWorkspaces.has(entry.id))
     .map(entry => workspace(entry.id, entry.name, catalogExamples(entry.description))),
 ];
-export const taskActions: readonly TaskAction[] = [...authoredActions, ...catalogActions];
+export let taskActions: readonly TaskAction[] = [...authoredActions, ...catalogActions];
 
 function catalogTerms(text: string) {
   const terms = new Set<string>();
@@ -214,7 +215,7 @@ function catalogTerms(text: string) {
 const catalogEvidence = new Map<TaskAction, Set<string>>();
 const properNames = new Map<string, TaskAction[]>();
 const termFrequency = new Map<string, number>();
-for (const action of catalogActions) {
+function indexAction(action: TaskAction) {
   const { destination } = action;
   const alias = destination.kind === 'tool' ? aliases[destination.id] : '';
   const terms = catalogTerms([action.title, ...action.examples, alias].join(' '));
@@ -226,6 +227,8 @@ for (const action of catalogActions) {
     properNames.set(name, entries);
   }
 }
+
+for (const action of catalogActions) indexAction(action);
 
 function matchesCatalogSubject(action: TaskAction, input: string) {
   const terms = catalogEvidence.get(action);
@@ -288,31 +291,61 @@ export function actionSuggestion(action: TaskAction, query = ''): Suggestion {
 }
 
 const titles = new Map(taskActions.map(action => [normalizeActionQuery(action.title).replace(/\s+/g, ''), action]));
+let declared: DesktopEntry[] = [];
+export function setDesktopActions(entries: DesktopEntry[]) {
+  declared = entries;
+  recognize = undefined;
+  toolNames.clear();
+  workspaceNames.clear();
+  for (const item of tools) toolNames.set(item.id, item.name);
+  for (const item of workspaceModules) workspaceNames.set(item.id, item.name);
+  const extra: TaskAction[] = [];
+  for (const entry of entries) {
+    const kind = entry.group === 'tools' ? 'tool' : 'workspace';
+    const existing = [...authoredActions, ...catalogActions].find(a =>
+      a.destination.kind === kind && a.destination.id === entry.id);
+    if (existing && !entry.declared) continue;
+    const examples = entry.examples ?? [entry.description];
+    extra.push(kind === 'tool' ? tool(entry.id as ToolId, entry.name, examples)
+      : workspace(entry.id as WorkspaceModuleId, entry.name, examples));
+  }
+  taskActions = [...authoredActions, ...catalogActions, ...extra];
+  catalogEvidence.clear();
+  properNames.clear();
+  termFrequency.clear();
+  titles.clear();
+  for (const action of taskActions) {
+    const key = normalizeActionQuery(action.title).replace(/\s+/g, '');
+    if (!titles.has(key)) titles.set(key, action);
+  }
+  for (const action of [...catalogActions, ...extra]) indexAction(action);
+}
+
+// Phrases are data, never executable patterns. The selected plugin interprets
+// its own command and parameters. Do not normalize path casing or punctuation.
+export function desktopCommand(input: string): Suggestion | undefined {
+  const text = input.trim();
+  if (!text || text.length > 4224 || /[\r\n]/.test(text)) return;
+  for (const entry of declared) {
+    const command = entry.commands?.find(prefix => text.startsWith(prefix + ' ') || text.startsWith(prefix + '\t'));
+    if (!command && !entry.examples?.includes(text)) continue;
+    const reason = command || entry.name;
+    return entry.group === 'tools'
+      ? { kind: 'tool', id: entry.id as ToolId, name: entry.name, reason, input: command ? text.slice(command.length).trim() : undefined }
+      : { kind: 'workspace', id: entry.id as WorkspaceModuleId, name: entry.name, reason, workspaceInput: command ? text : undefined };
+  }
+}
 let recognize: ReturnType<typeof trainTaskSentenceModel> | undefined;
 
-// Embeddings can put unrelated questions close together. Require an object in the
-// appropriate domain before promoting a semantic-only result.
-const semanticObjects: Partial<Record<ToolId | WorkspaceModuleId, RegExp>> = {
-  'zip-inventory': /归档|压缩包|压缩档|\b(?:zip|jar|archive)\b/,
-  'cert-inspect': certObject, 'pixel-diff': imageObject, 'image-compress': imageObject,
-  diff: /配置|文本|文字|逐行|\b(?:json|text)\b/,
-  json, text: /文本|行|文字|\b(?:text|lines?)\b/,
-  'mybatis-sql': /数据库|查询语句|\b(?:sql|mybatis)\b/,
-  'har-waterfall': /请求|接口|网络耗时|\b(?:api|http|har|requests?)\b/,
-  'qr-code': qrObject, timestamp: /时间戳|毫秒|秒数|\b(?:unix|epoch|timestamp)\b/,
-  cron: /定时|表达式|计划|\b(?:cron|crontab|schedule)\b/,
-  hash: /目录|文件夹|\b(?:director(?:y|ies)|folders?)\b/,
-  password: /密码|口令|\b(?:password|passphrase)\b/,
-  'color-picker': colorObject,
-  'color-contrast': /背景|底色|前景|对比度|\b(?:contrast|background|legible)\b/,
-  'project-archive': /项目|代码|\b(?:project|codebase|repo)\b/,
-  transfer: /手机|设备|电脑|传文件|传送|发过去|\b(?:device|phone|transfer)\b/,
-  http: /请求|接口|\b(?:api|http|request)\b/,
-  monitor: /网站|网页|站点|监控|\b(?:website|uptime|monitor)\b/,
-  'protocol-lab': /协议|双向连接|\b(?:ws|websocket)\b/,
-};
+// Older search workers return raw scores. New workers select a catalog index
+// themselves and cannot provide executable actions or parameters.
+export type SemanticResult = readonly number[] | { selected: number };
+export function semanticActions() {
+  return taskActions.map(({ destination }, i) => ({ id: destination.id, authored: i < authoredActions.length,
+    alias: destination.kind === 'tool' ? aliases[destination.id] : undefined }));
+}
 
-export function rankTaskActions(query: string, semanticScores?: readonly number[]): { action: TaskAction; score: number }[] {
+export function rankTaskActions(query: string, semanticScores?: SemanticResult): { action: TaskAction; score: number }[] {
   const input = requestedText(normalizeActionQuery(query));
   if (!isTaskQuery(query) || !isTaskQuery(input)) return [];
   const exact = titles.get(input.replace(/\s+/g, ''));
@@ -332,12 +365,18 @@ export function rankTaskActions(query: string, semanticScores?: readonly number[
   if (ordered[0].score >= 0.38 && ordered[0].score - ordered[1].score >= 0.055) {
     candidates.push({ ...ordered[0], score: 1 + ordered[0].score });
   }
-  if (semanticScores?.length === taskActions.length && semanticScores.every(Number.isFinite)) {
+  if (semanticScores && 'selected' in semanticScores) {
+    const index = semanticScores.selected;
+    const action = taskActions[index];
+    if (Number.isInteger(index) && action && accepted[index] !== false && action !== candidates[0]?.action)
+      candidates.push({ action, score: 1 });
+  } else if (semanticScores?.length === taskActions.length && semanticScores.every(Number.isFinite)) {
     const [first, second] = taskActions.map((action, index) => ({ action, index, score: semanticScores[index] }))
       .sort((a, b) => b.score - a.score);
     const isCatalog = first.index >= authoredActions.length;
     const subjectMatches = isCatalog ? matchesCatalogSubject(first.action, input)
-      : accepted[first.index] && semanticObjects[first.action.destination.id]?.test(input);
+      : accepted[first.index] && [...catalogTerms(input)].some(term =>
+        [first.action.title, ...first.action.examples].some(phrase => phrase.toLowerCase().includes(term)));
     if (subjectMatches && first.score >= (isCatalog ? 0.72 : 0.68) && first.score - second.score >= 0.06
         && first.action !== candidates[0]?.action) {
       candidates.push({ action: first.action, score: first.score });
@@ -347,7 +386,9 @@ export function rankTaskActions(query: string, semanticScores?: readonly number[
   return candidates;
 }
 
-export function findTaskAction(query: string, semanticScores?: readonly number[]): Suggestion | undefined {
+export function findTaskAction(query: string, semanticScores?: SemanticResult): Suggestion | undefined {
+  const command = desktopCommand(query);
+  if (command) return command;
   const [first, second] = rankTaskActions(query, semanticScores);
   if (first && first.score !== second?.score) return actionSuggestion(first.action, requestedText(normalizeActionQuery(query)));
 }

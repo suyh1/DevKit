@@ -1,0 +1,57 @@
+import { afterEach, expect, it } from 'vitest';
+import { builtInToolIds, createPluginRegistry, pluginToolIds } from '../shared/workspace-plugins.mjs';
+import { syncDesktopEntries, type DesktopEntry } from './desktop-entries';
+import { activeCatalog } from './active-catalog';
+import { tools } from './tools';
+import { searchTools, searchWorkspaceModules } from './discovery';
+import { detectTools } from './detection';
+import { findTaskAction, taskActions } from './task-discovery';
+
+const empty = createPluginRegistry([]);
+const registry = createPluginRegistry([
+  { id: 'ext', capability: 'tool-worker-v1', contributes: { tools: ['extra-text'] } },
+  { id: 'panel', capability: 'workspace-ui-v1', contributes: { workspaces: ['extra-panel'] } },
+]);
+const entries: DesktopEntry[] = [
+  { provider: 'ext', group: 'tools', id: 'extra-text', name: '字符重组', description: '字符倒序处理',
+    commands: ['重组'], examples: ['给我重排这些字母'] },
+  { provider: 'panel', group: 'workspaces', id: 'extra-panel', name: '资料分组', description: '整理本地资料',
+    commands: ['分组'] },
+];
+afterEach(() => syncDesktopEntries([], empty));
+
+it('reserves precisely the built-in tool slots, even when no plugin is installed', () => {
+  expect(new Set(tools.map(tool => tool.id).filter(id => !pluginToolIds.has(id)))).toEqual(builtInToolIds);
+});
+it('restores compatible definitions when an updated package is disabled', () => {
+  const base = tools.find(item => pluginToolIds.has(item.id))!;
+  const entry: DesktopEntry = { provider: 'installed', group: 'tools', id: base.id, declared: true,
+    name: '自定义标题', description: '在插件中维护的说明', sample: 'MySample', commands: ['运行示例'] };
+  syncDesktopEntries([entry], { ...empty, tools: { [base.id]: 'installed' } });
+  expect(tools.find(item => item.id === base.id)).toMatchObject({ name: entry.name, sample: entry.sample });
+  expect(findTaskAction('运行示例 AbC')?.id).toBe(base.id);
+  syncDesktopEntries([], empty);
+  expect(tools.find(item => item.id === base.id)).toBe(base);
+});
+
+it('publishes only live entries to navigation, search, overview input and local semantic search', () => {
+  const initialCount = taskActions.length;
+  syncDesktopEntries(entries, registry);
+  syncDesktopEntries(entries, registry);
+  expect(taskActions.length).toBe(initialCount + 2);
+  expect(activeCatalog(registry).tools.filter(tool => String(tool.id) === 'extra-text')).toHaveLength(1);
+  expect(activeCatalog(registry).workspaceModules.some(panel => String(panel.id) === 'extra-panel')).toBe(true);
+  expect(searchTools('字符重组')[0]?.id).toBe('extra-text');
+  expect(searchWorkspaceModules('资料分组')[0]?.id).toBe('extra-panel');
+  expect(detectTools('重组 AbC def')[0]).toMatchObject({ kind: 'tool', id: 'extra-text', input: 'AbC def' });
+  expect(findTaskAction('给我重排这些字母')?.id).toBe('extra-text');
+  expect(findTaskAction('分组 /Home/Case Dir')).toMatchObject({ id: 'extra-panel', workspaceInput: '分组 /Home/Case Dir' });
+  syncDesktopEntries([{ ...entries[0], name: '新版重组', commands: ['倒转'] }], registry);
+  expect(detectTools('重组 abc').some(s => String(s.id) === 'extra-text')).toBe(false);
+  expect(detectTools('倒转 ABC')[0]).toMatchObject({ name: '新版重组', input: 'ABC' });
+  expect(searchWorkspaceModules('资料分组').some(m => String(m.id) === 'extra-panel')).toBe(false);
+  syncDesktopEntries(entries, empty);
+  expect(taskActions.length).toBe(initialCount);
+  expect(searchTools('新版重组').some(t => String(t.id) === 'extra-text')).toBe(false);
+  expect(findTaskAction('给我重排这些字母')?.id).not.toBe('extra-text');
+});

@@ -3,8 +3,6 @@ import { OverflowName } from './FileMeta';
 import { tools } from './tools';
 import { taskAncestors, type Task } from './workbench';
 
-const names = new Map(tools.map(tool => [tool.id, tool.name]));
-
 export default function TaskTrail({ task, tasks, onFocus, onBranch }: {
   task: Task;
   tasks: Task[];
@@ -23,7 +21,7 @@ export default function TaskTrail({ task, tasks, onFocus, onBranch }: {
   };
   function title(step: Task) {
     const peers = tasks.filter(item => item.toolId === step.toolId);
-    return names.get(step.toolId) + (peers.length > 1 ? ' · ' + (peers.indexOf(step) + 1) : '');
+    return (tools.find(item => item.id === step.toolId)?.name ?? step.toolId) + (peers.length > 1 ? ' · ' + (peers.indexOf(step) + 1) : '');
   }
   return <nav className="task-trail" aria-label="任务处理路径">
     <div className="trail-path"><GitBranch size={16} aria-hidden="true" />

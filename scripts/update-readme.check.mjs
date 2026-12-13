@@ -184,7 +184,7 @@ test('desktop and collected documentation preserve guides and licenses without s
 
 async function copyPackagingScripts(directory) {
   await mkdir(path.join(directory, 'server'), { recursive: true });
-  for (const name of ['clean-artifacts.mjs', 'desktop-files.mjs', 'desktop-locales.mjs', 'release-integrity.mjs', '../server/plugin-catalog.mjs', 'update-readme.mjs', 'package-desktop.mjs', 'package-all.mjs', 'package-project-server.mjs', 'package-project-server.py', 'server-runtime.json', 'server-runtime-files.json']) {
+  for (const name of ['clean-artifacts.mjs', 'desktop-files.mjs', 'desktop-locales.mjs', 'release-integrity.mjs', '../server/plugin-catalog.mjs', '../shared/workspace-plugins.mjs', '../shared/sharing.mjs', 'update-readme.mjs', 'package-desktop.mjs', 'package-all.mjs', 'package-project-server.mjs', 'package-project-server.py', 'server-runtime.json', 'server-runtime-files.json']) {
     await cp(path.join(root, 'scripts', name), path.join(directory, 'scripts', name));
   }
 }

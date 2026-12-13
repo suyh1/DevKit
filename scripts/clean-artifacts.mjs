@@ -4,7 +4,8 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from './desktop-files.mjs';
-import { toolContracts, workspaceIds } from '../server/plugin-catalog.mjs';
+import { validateCatalog } from '../server/plugin-catalog.mjs';
+import baseline from '../official-plugins.json' with { type: 'json' };
 
 const versionPattern = '(\\d+\\.\\d+\\.\\d+(?:-[\\da-zA-Z.-]+)?)';
 const releasePattern = new RegExp(`^release-${versionPattern}$`);
@@ -16,7 +17,7 @@ const targetMetadata = new Set(['docs', 'README.md', 'README.zh-CN.md', 'app-ico
 const builderFiles = new Set(['builder-debug.yml', 'builder-effective-config.yaml', 'latest.yml', 'latest-mac.yml']);
 const nsisPayload = new RegExp(`^DevKit-${versionPattern}-x64\\.nsis\\.(?:7z|zip)$`, 'i');
 const releaseMetadata = new Set([...targetMetadata, 'ALL-SHA256SUMS', 'PROJECT-SERVER-SHA256SUMS', 'release.json', 'project-server.json', 'project-server-verification.json', 'official-plugins.json']);
-const officialPluginIds = ['ssh-node-(?:win32-x64|linux-x64|linux-arm64)', 'mermaid', 'project-todos', 'task-search', ...toolContracts.keys(), ...workspaceIds, 'linux-manual', 'project-archive', 'file-transfer', 'telnet', 'serial-driver-(?:win32-x64|linux-x64|linux-arm64|darwin-arm64)'];
+const officialPluginIds = validateCatalog(baseline).map(plugin => plugin.id);
 const officialPluginPattern = new RegExp(String.raw`^(${officialPluginIds.join('|')})-(?:([a-f0-9]{64})|([1-9]\d*\.\d+\.\d+))\.devkit-plugin$`);
 
 function compareNumeric(left, right) {

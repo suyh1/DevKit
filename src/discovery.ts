@@ -78,7 +78,7 @@ function indexEntry<T extends { id: string; name: string; description: string }>
   return { entry, names, fields, alias };
 }
 
-const toolIndex = tools.map(tool => indexEntry(tool, tool.english, aliases[tool.id], tool.category));
+let toolIndex = tools.map(tool => indexEntry(tool, tool.english, aliases[tool.id], tool.category));
 const workspaceAliases: Record<string, string> = {
   'net-diag': '端口占用 监听进程 网络诊断 port ports listening process',
   'traffic-proxy': '抓包 混沌 故障注入 联调代理',
@@ -87,14 +87,21 @@ const workspaceAliases: Record<string, string> = {
   'lan-hosts': 'FileZilla 远程文件 SFTP FTP',
   relay: '跨网互联 网段接入 隧道',
 };
-const workspaceIndex = workspaceModules.map(module => indexEntry(module, '', workspaceAliases[module.id]));
+let workspaceIndex = workspaceModules.map(module => indexEntry(module, '', workspaceAliases[module.id]));
 
 // Share spelling candidates across both scopes so a real technical term in one
 // catalog cannot be "corrected" into an unrelated term in the other.
-const spellings = new Set([...toolIndex, ...workspaceIndex].flatMap(({ names, fields }) => [
+export function refreshDiscovery() {
+  toolIndex = tools.map(tool => indexEntry(tool, tool.english, aliases[tool.id], tool.category));
+  workspaceIndex = workspaceModules.map(module => indexEntry(module, '', workspaceAliases[module.id]));
+  spellings = collectSpellings();
+  spellingIndex.setCollection([...spellings]);
+}
+const collectSpellings = () => new Set([...toolIndex, ...workspaceIndex].flatMap(({ names, fields }) => [
   ...names.map(field => field.text),
   ...fields.flatMap(field => [...field.terms]),
 ]).filter(word => word.length >= 3));
+let spellings = collectSpellings();
 const spellingIndex = new Fuse([...spellings], { threshold: 0.5, includeScore: true, ignoreLocation: true });
 
 function differsByOneTypo(left: string, right: string) {

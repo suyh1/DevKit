@@ -12,7 +12,7 @@ it('coalesces identical requests and releases stalled requests for retry', async
   class WorkerStub {
     postMessage = vi.fn();
     terminate = vi.fn();
-    onmessage?: (event: { data: { id: number; scores: number[] } }) => void;
+    onmessage?: (event: { data: { id: number; scores?: number[]; selected?: number } }) => void;
     constructor() { instances.push(this); }
   }
   vi.stubGlobal('Worker', WorkerStub);
@@ -45,6 +45,12 @@ it('coalesces identical requests and releases stalled requests for retry', async
   setSearchWorker('https://test.invalid/official-plugins/assets/task-search/worker.js?v=2');
   const refreshed = getTaskSemanticScores('图片体积太大');
   expect(instances).toHaveLength(4);
+  const latest = instances[3];
+  expect(latest.postMessage.mock.calls[0][0].actions.length).toBe(taskActions.length);
+  latest.onmessage?.({ data: { id: latest.postMessage.mock.calls[1][0].id, selected: 2 } });
+  expect(await refreshed).toEqual({ selected: 2 });
+  const invalid = getTaskSemanticScores('想知道哪个程序占用了网络端口');
+  latest.onmessage?.({ data: { id: latest.postMessage.mock.calls.at(-1)![0].id, selected: taskActions.length } });
+  expect(await invalid).toBeUndefined();
   setSearchWorker('');
-  expect(await refreshed).toBeUndefined();
 });

@@ -1,0 +1,102 @@
+import { BookOpen, Code2 } from 'lucide-react';
+import { categories, sharedModuleGroups, workspaceModules, type WorkspaceModule, type WorkspaceModuleId } from './catalog';
+import { defaultOptions, tools, type ToolId } from './tools';
+import { toolIcons, workspaceModuleNav } from './ui';
+import { toolExperiences } from './tool-experience';
+import { sharedWorkspaceGuides } from './shared-workspace-guides';
+import { refreshDiscovery } from './discovery';
+import { setDesktopActions } from './task-discovery';
+import { invalidateSemanticCatalog } from './task-semantic';
+import type { PluginRegistry } from '../shared/workspace-plugins.mjs';
+
+export type DesktopEntry = {
+  provider: string; group: 'tools' | 'workspaces'; id: string; name: string; description: string;
+  sample?: string; input?: string; output?: string; action?: string; component?: string;
+  declared?: boolean; commands?: string[]; examples?: string[];
+};
+
+const remove = <T>(items: T[], item: T) => {
+  const index = items.indexOf(item);
+  if (index !== -1) items.splice(index, 1);
+};
+const cleanup: (() => void)[] = [];
+let signature = '[]';
+
+// Register the installed revision before publishing its routes to React. Restore
+// the base definitions when a provider disappears, including its search terms.
+export function syncDesktopEntries(entries: DesktopEntry[], registry: PluginRegistry) {
+  const active = entries.filter(entry => registry[entry.group]?.[entry.id] === entry.provider);
+  const next = JSON.stringify(active);
+  if (signature === next) return;
+  for (const dispose of cleanup.splice(0)) dispose();
+  for (const entry of active) {
+    const { name, description } = entry;
+    if (entry.group === 'tools') {
+      const id = entry.id as ToolId;
+      const existing = tools.findIndex(tool => tool.id === id);
+      if (existing >= 0) {
+        if (entry.declared) {
+          const base = tools[existing], experience = toolExperiences[id];
+          tools[existing] = { ...base, name, description, sample: entry.sample ?? base.sample };
+          toolExperiences[id] = { ...experience, input: entry.input || experience.input, output: entry.output || experience.output,
+            action: entry.action || experience.action, hint: description };
+          cleanup.push(() => { tools[existing] = base; toolExperiences[id] = experience; });
+        }
+        continue;
+      }
+      const category = categories.find(c => c.key === 'text')!;
+      const tool = { id, name, description, category: category.name, english: id, sample: entry.sample ?? 'hello' };
+      tools.push(tool);
+      category.ids.push(id);
+      defaultOptions[id] = {};
+      toolIcons[id] = Code2;
+      toolExperiences[id] = { workflow: 'convert', input: entry.input || '输入',
+        output: entry.output || '处理结果', action: entry.action || '运行', hint: description };
+      cleanup.push(() => {
+        remove(tools, tool);
+        remove(category.ids, id);
+        Reflect.deleteProperty(defaultOptions, id);
+        Reflect.deleteProperty(toolIcons, id);
+        Reflect.deleteProperty(toolExperiences, id);
+      });
+    } else {
+      const id = entry.id as WorkspaceModuleId;
+      const existing = workspaceModules.findIndex(panel => panel.id === id);
+      if (existing >= 0) {
+        if (entry.declared) {
+          const base = workspaceModules[existing], nav = workspaceModuleNav[id];
+          const guide = sharedWorkspaceGuides[id];
+          workspaceModules[existing] = { ...base, name, description };
+          workspaceModuleNav[id] = { ...nav, hint: description };
+          sharedWorkspaceGuides[id] = { ...guide, summary: description,
+            keywords: [...(guide.keywords ?? []), ...(entry.commands ?? [])] };
+          cleanup.push(() => {
+            workspaceModules[existing] = base;
+            workspaceModuleNav[id] = nav;
+            sharedWorkspaceGuides[id] = guide;
+          });
+        }
+        continue;
+      }
+      const group = sharedModuleGroups.find(g => g.id === 'ops')!;
+      const ids = group.ids as unknown as WorkspaceModuleId[];
+      const panel: WorkspaceModule = { id, name, description, category: '工作台', badge: '插件', group: group.id };
+      workspaceModules.push(panel);
+      ids.push(id);
+      workspaceModuleNav[id] = { Icon: BookOpen, hint: description };
+      sharedWorkspaceGuides[id] = { id, tagline: name, summary: description, scenarios: entry.examples ?? [],
+        prerequisites: [], steps: [{ title: name, detail: description }], playbooks: [], permissions: [],
+        storage: '由插件管理。', tips: [], related: [], keywords: entry.commands ?? [] };
+      cleanup.push(() => {
+        remove(workspaceModules, panel);
+        remove(ids, id);
+        Reflect.deleteProperty(workspaceModuleNav, id);
+        Reflect.deleteProperty(sharedWorkspaceGuides, id);
+      });
+    }
+  }
+  refreshDiscovery();
+  setDesktopActions(active);
+  invalidateSemanticCatalog();
+  signature = next;
+}

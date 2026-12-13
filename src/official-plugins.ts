@@ -1,3 +1,4 @@
+import type { DesktopEntry } from './desktop-entries';
 import { remoteAccess, setSharedRequestError } from './workspace-remote';
 import { sharingServices } from '../shared/sharing.mjs';
 import { createPluginRegistry, type PluginRegistry } from '../shared/workspace-plugins.mjs';
@@ -28,7 +29,7 @@ type Action = 'update' | 'install' | 'import' | 'enable' | 'disable' | 'uninstal
 declare global {
   interface Window {
     devkitPlugins?: {
-      request(action: 'snapshot'): Promise<{ plugins: OfficialPlugin[]; registry: PluginRegistry; styles: string[]; revisions: Record<string,string> }>;
+      request(action: 'snapshot'): Promise<{ desktop?: DesktopEntry[]; plugins: OfficialPlugin[]; registry: PluginRegistry; styles: string[]; revisions: Record<string,string> }>;
       request(action: 'list' | 'check'): Promise<OfficialPlugin[]>;
       request(action: 'offline-folder' | 'offline-clear'): Promise<string>;
       request(action: 'offline-choose'): Promise<string | null>;
@@ -52,7 +53,7 @@ declare global {
 const subscribers = new Set<() => void>();
 const emptySnapshot = () => ({
   registry: createPluginRegistry([]), searchId: '', revisions: {} as Record<string, string>, styles: [] as string[],
-  ready: false, plugins: [] as OfficialPlugin[], error: '',
+  desktop: [] as DesktopEntry[], ready: false, plugins: [] as OfficialPlugin[], error: '',
 });
 let snapshot = emptySnapshot();
 let cleanup: (() => void) | undefined;
@@ -62,8 +63,15 @@ let controller: AbortController | undefined;
 let timer: number | undefined;
 let locked = false;
 
+let syncDesktop: ((entries: DesktopEntry[], registry: PluginRegistry) => void) | undefined;
+export function registerDesktopCatalog(sync: NonNullable<typeof syncDesktop>) {
+  syncDesktop = sync;
+  sync(snapshot.desktop, snapshot.registry);
+}
+
 function publish(next: typeof snapshot) {
   if (JSON.stringify(next) === JSON.stringify(snapshot)) return;
+  syncDesktop?.(next.desktop, next.registry);
   snapshot = next;
   subscribers.forEach(notify => notify());
 }
@@ -95,7 +103,7 @@ async function readSnapshot(epoch: number) {
   const desktop = window.devkitPlugins;
   let timeout: number | undefined;
   try {
-    let result: Pick<typeof snapshot, 'registry' | 'revisions' | 'styles'> & { plugins?: OfficialPlugin[] };
+    let result: Pick<typeof snapshot, 'registry' | 'revisions' | 'styles'> & { plugins?: OfficialPlugin[]; desktop?: DesktopEntry[] };
     if (desktop) result = await desktop.request('snapshot');
     else {
       const access = remoteAccess();
@@ -127,7 +135,7 @@ async function readSnapshot(epoch: number) {
       map => map && typeof map === 'object' && !Array.isArray(map) && Object.values(map).every(value => typeof value === 'string')
     ) || !Array.isArray(styles) || !Array.isArray(plugins)) throw new Error('未收到完整的插件状态。');
     if (!desktop) setSharedRequestError('');
-    publish({ registry, revisions, styles, plugins, searchId: registry.features['task-search-v1'] || '', ready: true, error: '' });
+    publish({ registry, revisions, styles, plugins, desktop: desktop ? result.desktop ?? [] : [], searchId: registry.features['task-search-v1'] || '', ready: true, error: '' });
   } catch (failure) {
     if (epoch !== generation) return;
     const error = desktop ? (failure as Error).message : controller?.signal.aborted

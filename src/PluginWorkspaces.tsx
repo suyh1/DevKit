@@ -18,7 +18,7 @@ import type { SharingServices } from '../shared/sharing.mjs';
 type Props = {
   page?: string; services?: SharingServices; visitor?: string;
   seed?: { page: WorkspaceModuleId; text: string }; gitSeed?: import('./git-api').GitSeed;
-  archiveSeed?: { path: string; level?: number }; consumeSeed?: () => void;
+  archiveSeed?: { path: string }; consumeSeed?: () => void;
   onOpenTool?: (id: ToolId) => void; onPrepareHttp: (draft: HttpDraft) => void;
   portalActions?: HTMLElement | null;
 };
@@ -50,7 +50,7 @@ function DraftScope({ provider, session, children }: { provider: string; session
 // Drafts belong to the session. Unregistering a route disposes its entire
 // plugin component tree, including subscriptions, styles and async loaders.
 export default function PluginWorkspaces({ page, services, visitor, seed, gitSeed, archiveSeed, consumeSeed, onOpenTool, onPrepareHttp, portalActions }: Props) {
-  const { registry, revisions } = useOfficialPlugins();
+  const { registry, revisions, desktop } = useOfficialPlugins();
   const todo = useRef<TodoRecovery>({ draft: null, settings: null });
   const drafts = useRef(new Map<string, DraftSession>());
   const archive = useRef<{ draft?: unknown }>({});
@@ -88,10 +88,10 @@ export default function PluginWorkspaces({ page, services, visitor, seed, gitSee
         <PluginBoundary>
         {id === 'project-todos' ? <TodoLists id={provider} active={active} portal={portal} canEdit={edit}
           recovery={todo.current} seed={input} consumeSeed={consumeSeed} onOpenTool={onOpenTool} />
-        : id === 'project-archive' ? <ProjectArchive id={provider} active={active} access={services?.[id]} seed={archiveSeed} recovery={archive.current} />
+        : id === 'project-archive' ? <ProjectArchive id={provider} active={active} access={services?.[id]} seed={input ?? archiveSeed} recovery={archive.current} />
         : id === 'mock' || id === 'whiteboard' || id === 'relay'
           ? <CollaborationPage module={id} active={active} edit={edit} onPrepareHttp={onPrepareHttp} portalActions={portalActions} />
-        : <PluginPanel id={provider} props={{ ...permissions, active, portal, visitor, section: id,
+        : <PluginPanel id={provider} component={desktop.find(entry => entry.group === 'workspaces' && entry.id === id)?.component} props={{ ...permissions, active, portal, visitor, section: id,
             edit, sync: services?.git.sync ?? true, seed: id === 'git' ? gitSeed : input }} />}
         </PluginBoundary>
         </WorkspacePane>

@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 import baseline from '../official-plugins.json' with { type: 'json' };
 import { archiveLimit, catalogLimit, supportedPluginFor, validateCatalog } from '../server/plugin-catalog.mjs';
 import { createOfficialPluginStore } from '../server/official-plugins.mjs';
-import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
+import { desktopOwner } from '../shared/workspace-plugins.mjs';
 
 const platform = process.platform + '-' + process.arch;
 const validName = name => typeof name === 'string' && name.length <= 64 && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(name);
@@ -45,12 +45,6 @@ function selectPackages(ids, catalog) {
 // adapter or silently transfer another plugin's original slots to a new owner.
 async function checkOwnership(items) {
   const owners = new Map();
-  for (const item of official.values()) for (const [group, names] of Object.entries(item.contributes))
-    for (const name of names) owners.set(group + '.' + name, item.id);
-  const desktopPages = ['core', 'home', 'favorites', 'recent', 'settings', 'plugins', 'task'];
-  for (const name of [...desktopPages, ...Object.keys(createPluginRegistry([]).workspaces)])
-    owners.set('workspaces.' + name, 'core');
-  let builtInTools;
   for (const item of items) {
     const before = official.get(item.id);
     const worker = item.kind === 'tool' && item.apiVersion === 3 && item.capability === 'tool-worker-v1';
@@ -58,7 +52,7 @@ async function checkOwnership(items) {
     const mutable = worker ? 'tools' : panel ? 'workspaces' : undefined;
     const target = before?.platforms[0] ?? 'all';
     if (!mutable) {
-      if (!before || !supportedPluginFor(item, target)) throw new Error('宿主不支持此插件接口：' + item.id);
+      if (!supportedPluginFor(item, target)) throw new Error('宿主不支持此插件接口：' + item.id);
       continue;
     }
     if ((before && ['kind', 'capability', 'apiVersion'].some(key => before[key] !== item[key])) ||
@@ -74,15 +68,8 @@ async function checkOwnership(items) {
       throw new Error('开发插件入口缺失、无效或重复：' + item.id);
     for (const name of names) {
       const key = mutable + '.' + name;
-      if (worker && !owners.has(key)) {
-        // Only new IDs need the full built-in tool registry. Loading it via
-        // the README reader does not start a listener or execute any tools.
-        if (!builtInTools) {
-          const { readReadmeInputs } = await import('./update-readme.mjs');
-          builtInTools = new Set((await readReadmeInputs()).tools.map(tool => tool.id));
-        }
-        if (builtInTools.has(name)) owners.set(key, 'core');
-      }
+      const reserved = desktopOwner(mutable, name);
+      if (reserved) owners.set(key, reserved);
       if (owners.has(key) && owners.get(key) !== item.id)
         throw new Error('入口 ' + key + ' 已由 ' + owners.get(key) + ' 提供，不能分配给 ' + item.id);
       owners.set(key, item.id);

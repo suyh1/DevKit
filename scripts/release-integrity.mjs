@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { extractFile, listPackage } from '@electron/asar';
 import { desktopLocales } from './desktop-locales.mjs';
-import { validateCatalog, supportedPlugin, supportedPluginFor, toolContracts, workspaceIds } from '../server/plugin-catalog.mjs';
+import { validateCatalog, supportedPluginFor } from '../server/plugin-catalog.mjs';
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 export const desktopSources = ['main.cjs', 'preload.cjs', 'desktop-message-preload.cjs', 'remote-navigation-preload.cjs', 'policy.cjs', 'desktop-preferences.cjs', 'direct-save.cjs', 'macos-cli-registration.cjs', 'security.json'];
@@ -16,18 +16,16 @@ export async function verifyReleaseSearch(root, dist) {
       throw new Error('Optional search or plugin payload found in core: ' + name);
   }
   const catalog = validateCatalog(JSON.parse(await readFile(path.join(root, 'official-plugins.json'), 'utf8')));
-  for (const id of toolContracts.keys()) {
-    if (!catalog.some(item => item.id === id && supportedPlugin(item))) throw new Error('Missing tool plugin adapter: ' + id);
+  const platforms = releaseTargets('1.0.0').map(({ platform, arch }) => platform + '-' + arch);
+  for (const item of catalog) {
+    if (!platforms.some(platform => supportedPluginFor(item, platform)))
+      throw new Error('Unsupported bundled contract: ' + item.id);
   }
-  for (const id of [...workspaceIds, 'project-archive', 'linux-manual', 'file-transfer', 'telnet']) {
-    if (!catalog.some(item => item.id === id && supportedPlugin(item))) throw new Error('Missing workspace or protocol adapter: ' + id);
-  }
-  for (const { platform, arch } of releaseTargets('1.0.0')) {
-    const target = platform + '-' + arch;
-    if (!catalog.some(item => item.id === 'serial-driver-' + target && supportedPluginFor(item, target)))
+  for (const target of platforms) {
+    if (!catalog.some(item => item.capability === 'serial-driver-v1' && supportedPluginFor(item, target)))
       throw new Error('Missing serial driver: ' + target);
   }
-  if (!catalog.some(p => p.capability === 'task-search-v1' && p.apiVersion === 2)) throw new Error('Missing search plugin entry');
+  if (!catalog.some(item => item.capability === 'task-search-v1')) throw new Error('Missing search plugin entry');
 }
 export async function verifyReleaseReadmes(root, directory) {
   for (const name of ['README.md', 'README.zh-CN.md', 'app-icon.svg', 'docs/assets/download-en.svg', 'docs/assets/download-zh-CN.svg']) {

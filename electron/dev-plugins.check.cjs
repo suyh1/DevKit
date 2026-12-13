@@ -134,32 +134,49 @@ async function verify(window) {
           + '，请检查 shared/workspace-plugins.mjs、shared/sharing.mjs 和清单中的贡献项。');
         if (group === 'tools') tools.push(slot);
         else if (group === 'workspaces') pages.push({ id, slot, added: newWorkspaces.includes(slot) });
-        else console.log(id + ' · ' + group + '/' + slot + ' 已注册，未执行该扩展的功能测试。');
+        else if (slot !== 'task-search-v1') console.log(id + ' · ' + group + '/' + slot + ' 已注册，未执行该扩展的功能测试。');
       }
     }
     console.log(id + ' · 已导入并核对 SHA-256 ' + sha256);
   }
 
+  const search = registry.features['task-search-v1'];
+  if (search && !interactive) {
+    const url = '/official-plugins/assets/' + search + '/worker.js?v=' + revisions[search];
+    const result = await js(`new Promise((resolve, reject) => {
+      const url = new URL(${JSON.stringify(url)}, document.baseURI);
+      const worker = new Worker(url, { type: 'module' });
+      const timer = setTimeout(() => { worker.terminate(); reject(Error('智能搜索推理超时')); }, 45000);
+      worker.onerror = event => { clearTimeout(timer); worker.terminate(); reject(Error(event.message)); };
+      worker.onmessage = event => { clearTimeout(timer); worker.terminate(); resolve(event.data); };
+      worker.postMessage({ type: 'catalog', actions: [{ id: 'sample', authored: false }],
+        phrases: [['整理会议记录']], assets: new URL('./', url).href });
+      worker.postMessage({ type: 'query', id: 1, query: '整理会议记录' });
+    })`);
+    assert.ok(result?.id === 1 && (result.selected === 0 || result.scores?.[0] > 0.8), '智能搜索未匹配新入口');
+    console.log(search + ' · 已用本地模型匹配新入口');
+  }
+
   // Check actual React state after the last plugins-changed IPC notification.
   const card = id => '.home-catalog .tool-card[data-motion-key="' + id + '"]';
   for (const id of tools) {
-    await wait(query(card(id)), id + ' 未出现在总览，请检查 src/tools.ts、src/catalog.ts 和 src/ui.ts', 2500);
+    await wait(query(card(id)), id + ' 未出现在总览，请检查插件的 tools 和 contributes.tools', 2500);
   }
   for (const { id, slot } of pages) {
     await wait(query('#panel-' + slot + '[data-plugin-pane="' + id + '"]'),
-      slot + ' 未挂载，请检查 src/PluginWorkspaces.tsx、src/catalog.ts 和 src/ui.ts', 2500);
+      slot + ' 未挂载，请检查插件的 contributes.workspaces 和 desktop', 2500);
   }
   const nav = require('./navigation-helpers.cjs')(window);
   const entries = tools.length ? await nav.catalog(true).catch(cause => {
-    throw new Error('工具导航与注册数量不一致，请核对 src/tools.ts、src/analysis/catalog.ts 和 src/catalog.ts。', { cause });
+    throw new Error('工具导航与注册数量不一致，请核对插件声明和安装状态。', { cause });
   }) : [];
   const missing = tools.filter(id => !entries.some(item => item.id === id));
   assert.ok(!missing.length, '缺少工具入口 ' + missing.join('、')
-    + '。请在 src/tools.ts 或 src/analysis/catalog.ts 定义工具，并在 src/catalog.ts 注册分类。');
+    + '。请检查插件声明的工具入口。');
   for (const { id, slot, added } of pages) {
     const pane = '#panel-' + slot + '[data-plugin-pane="' + id + '"]:not([hidden])';
     await js('location.hash = ' + JSON.stringify('#' + slot));
-    await wait(query(pane), slot + ' 无法打开，请核对 src/catalog.ts、src/PluginWorkspaces.tsx 的栏目注册与挂载', 1500);
+    await wait(query(pane), slot + ' 无法打开，请检查插件声明的栏目入口', 1500);
     const content = { mock: '.mock-layout', whiteboard: '.board-layout', relay: '.relay-workspace',
       'project-todos': '.td-shell', 'project-archive': '.project-archive' }[slot];
     const heading = query(added ? pane : pane + ' h1');
@@ -194,6 +211,19 @@ async function verify(window) {
     };
     await click('.breadcrumb button:nth-child(2)');
     await wait(query('.overview-workspace:not([hidden]) .smart-open textarea'), '未打开总览');
+    const sample = '检查参数 /Home/Case Folder';
+    const panelAction = '[...document.querySelectorAll(".smart-open .smart-suggestion")].find(b => b.textContent.includes("参数联调面板"))';
+    await fill('.smart-open textarea', sample);
+    await wait(panelAction, '总览未加载插件声明的命令');
+    await js(panelAction + '.click()');
+    await wait(query('#panel-demo-panel:not([hidden]) output') + '?.textContent === ' + JSON.stringify(sample), '工作区未收到原始参数');
+    await click('.breadcrumb button:nth-child(2)');
+    await wait(query('.overview-workspace:not([hidden]) .smart-open textarea'), '未返回总览');
+    await js('window.devkitPlugins.request("disable","demo-panel")');
+    await wait('!' + query('#panel-demo-panel') + ' && !(' + panelAction + ')', '停用后仍显示插件命令或面板');
+    await js('window.devkitPlugins.request("enable","demo-panel")');
+    await wait(query('#panel-demo-panel'), '重新启用后未恢复插件面板');
+    console.log('动态命令带入和停用清理通过');
     await fill('.smart-open textarea', '0 9 * * *');
     const suggestion = '[...document.querySelectorAll(".smart-open .smart-suggestion")].find(b => b.textContent.includes("定时任务调度中心"))';
     await wait(suggestion, '无法从总览选择定时任务');

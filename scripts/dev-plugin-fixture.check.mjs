@@ -8,7 +8,8 @@ import JSZip from 'jszip';
 import baseline from '../official-plugins.json' with { type: 'json' };
 import { pluginBase, supportedPluginFor, validateCatalog } from '../server/plugin-catalog.mjs';
 import { createOfficialPluginStore } from '../server/official-plugins.mjs';
-import { pluginManifest } from './plugin-fixture.mjs';
+import { sharedPluginSnapshot } from '../server/workspace-plugins.mjs';
+import { pluginManifest, publicKey, signedCatalog } from './plugin-fixture.mjs';
 import { prepareDevPlugins } from './dev-plugin-fixture.mjs';
 import { loadDevHost } from './dev-plugin-host.mjs';
 
@@ -129,7 +130,7 @@ test('real installer refuses a mismatched inner manifest even after verification
   await assert.rejects(prepare(['excel']), /清单.*不匹配/);
 });
 
-test('isolated host can register a new worker, a new styled panel and expanded tools without changing the release host', async t => {
+test('unmodified release contracts register new signed workers, styled panels and expanded tools', async t => {
   const { pack, catalog, prepare } = await fixture(t);
   const upper = await pack(pluginManifest('excel', '1.0.0', {
     id: 'demo-upper', tools: ['demo-upper'], contributes: { tools: ['demo-upper'] },
@@ -137,6 +138,13 @@ test('isolated host can register a new worker, a new styled panel and expanded t
   const panel = await pack(pluginManifest('git', '1.0.0', {
     id: 'demo-panel', contributes: { workspaces: ['demo-panel'] },
   }), ['ui.js', 'ui.css']);
+  const entry = { id: 'demo-upper', group: 'tools' };
+  for (const desktop of [[{ ...entry, id: 'foreign' }], [{ ...entry, commands: ['bad\ncommand'] }],
+    [{ ...entry, sample: 'a'.repeat(8193) }], [entry, entry]])
+    assert.equal(supportedPluginFor({ ...upper, desktop }, 'win32-x64'), false);
+  const duplicate = { ...upper, id: 'other', filename: 'other-1.0.0.devkit-plugin',
+    url: pluginBase + 'other-1.0.0.devkit-plugin' };
+  assert.throws(() => validateCatalog(JSON.parse(signedCatalog(upper, duplicate)), publicKey), /重复声明入口/);
   const tools = ['excel-inspect', 'excel-preview'];
   const excel = await pack(pluginManifest('excel', '1.1.0', { tools, contributes: { tools } }), ['tool.js']);
   const git = await pack(pluginManifest('git', '1.1.0', { contributes: { workspaces: ['other-git'] } }), ['ui.js', 'ui.css']);
@@ -147,11 +155,47 @@ test('isolated host can register a new worker, a new styled panel and expanded t
   assert.equal(result.registry.workspaces.git, undefined);
   assert.deepEqual(result.registry.tools, { 'excel-inspect': 'excel', 'excel-preview': 'excel', 'demo-upper': 'demo-upper' });
   assert.equal(result.registry.workspaces.projects, 'core');
-  assert.equal(supportedPluginFor(upper, 'win32-x64'), false);
-  assert.equal(supportedPluginFor(panel, 'win32-x64'), false);
-  assert.equal(supportedPluginFor(excel, 'win32-x64'), false);
+  assert.equal(supportedPluginFor(upper, 'win32-x64'), true);
+  assert.equal(supportedPluginFor(panel, 'win32-x64'), true);
+  assert.equal(supportedPluginFor(excel, 'win32-x64'), true);
   const staged = await readFile(path.join(result.staging, 'official-plugins.json'), 'utf8');
-  assert.equal(staged, await readFile(result.catalogFile, 'utf8'));
+  assert.deepEqual(JSON.parse(staged), baseline);
+  assert.notEqual(staged, await readFile(result.catalogFile, 'utf8'));
+});
+
+test('installed metadata, styles and ownership follow a new panel across independent releases', async t => {
+  const { pack, buildDir, sessionDir } = await fixture(t);
+  const catalogFile = path.join(sessionDir, 'base.json');
+  await writeFile(catalogFile, signedCatalog(baseline.plugins[0]));
+  const options = { catalogFile, publicKey, directory: path.join(sessionDir, 'isolated') };
+  const store = createOfficialPluginStore(options);
+  const install = async (id, version, label, files) => {
+    const entry = { group: 'workspaces', id: 'external-slot', commands: [label] };
+    const item = await pack(pluginManifest('git', version, { id, desktop: [entry],
+      contributes: { workspaces: [entry.id] } }), files);
+    await writeFile(path.join(buildDir, 'official-plugins.json'), signedCatalog(item));
+    await store.importFile(path.join(buildDir, item.filename));
+  };
+  const id = 'independent';
+  await install(id, '1.0.0', 'first', ['ui.js', 'ui.css']);
+  assert.deepEqual(createOfficialPluginStore(options).snapshot().desktop[0].commands, ['first']);
+  assert.deepEqual(store.snapshot().styles, [id]);
+  assert.ok(store.publicFile(id, 'ui.css'));
+  assert.throws(() => store.publicFile(id, 'plugin.json'));
+  assert.equal(sharedPluginSnapshot(store, {}).registry.workspaces['external-slot'], undefined);
+  await assert.rejects(install('second', '1.0.0', 'other', ['ui.js']), /入口/);
+  await store.change(id, 'disable');
+  assert.deepEqual(store.snapshot().desktop, []);
+  await install(id, '1.1.0', 'second', ['ui.js']);
+  assert.deepEqual(store.snapshot().desktop, []);
+  await store.change(id, 'enable');
+  assert.deepEqual(store.snapshot().desktop[0].commands, ['second']);
+  assert.deepEqual(store.snapshot().styles, []);
+  assert.throws(() => store.publicFile(id, 'ui.css'));
+  await store.change(id, 'uninstall');
+  assert.equal(store.snapshot().registry.workspaces['external-slot'], undefined);
+  await install('second', '1.0.0', 'other', ['ui.js']);
+  assert.equal(store.snapshot().registry.workspaces['external-slot'], 'second');
 });
 
 test('logical multi-platform IDs require every target and install one local driver and all remote runtimes', async t => {

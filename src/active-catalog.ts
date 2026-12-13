@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { pluginToolIds, type PluginRegistry } from '../shared/workspace-plugins.mjs';
+import { builtInToolIds, type PluginRegistry } from '../shared/workspace-plugins.mjs';
 import { categories, sharedModuleGroups, workspaceModules } from './catalog';
 import { tools, type ToolId } from './tools';
 import { useOfficialPlugins } from './official-plugins';
@@ -7,9 +7,9 @@ import type { Suggestion } from './detection';
 
 // The full definitions also describe saved tasks and generate the manuals.
 // Only built-ins and currently registered extensions can be launched.
-const builtIns = tools.filter(tool => !pluginToolIds.has(tool.id));
+const builtIns = Object.fromEntries(Array.from(builtInToolIds, id => [id, 'core']));
 export function activeCatalog(registry: PluginRegistry) {
-  const providers = { ...Object.fromEntries(builtIns.map(t => [t.id, 'core'])), ...registry.tools };
+  const providers = { ...builtIns, ...registry.tools };
   const hasTool = (id: string) => Object.hasOwn(providers, id);
   const hasWorkspace = (id: string) => Object.hasOwn(registry.workspaces, id);
   const modules = workspaceModules.filter(item => hasWorkspace(item.id));

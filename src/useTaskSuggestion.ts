@@ -8,16 +8,16 @@ import type { Suggestion } from './detection';
 
 // Keep direct matches synchronous. Only unresolved task descriptions need inference.
 export function useTaskSuggestion(query: string) {
-  const direct = useMemo(() => query ? findTaskAction(query) : undefined, [query]);
+  const { searchId, desktop, revisions } = useOfficialPlugins();
+  const direct = useMemo(() => query ? findTaskAction(query) : undefined, [query, desktop]);
   const modelInput = !direct && isTaskQuery(query) ? requestedText(normalizeActionQuery(query)) : '';
-  const { searchId } = useOfficialPlugins();
   const { accepts } = useActiveCatalog();
   const url = searchId ? pluginAssetUrl(searchId, 'worker.js') : '';
   useEffect(() => setSearchWorker(url), [url]);
   const needsModel = !!url && isTaskQuery(modelInput);
   const [attempt, setAttempt] = useState(0);
   const retryFor = useRef('');
-  const [resolved, setResolved] = useState<{ url: string; query: string; attempt: number; unavailable: boolean; action?: Suggestion }>();
+  const [resolved, setResolved] = useState<{ revisions: typeof revisions; url: string; query: string; attempt: number; unavailable: boolean; action?: Suggestion }>();
 
   useEffect(() => {
     if (!needsModel) return;
@@ -27,15 +27,15 @@ export function useTaskSuggestion(query: string) {
         const retry = retryFor.current === query;
         retryFor.current = '';
         const scores = await getTaskSemanticScores(modelInput, retry);
-        if (current) setResolved({ url, query, attempt, unavailable: !scores, action: scores ? findTaskAction(query, scores) : undefined });
+        if (current) setResolved({ revisions, url, query, attempt, unavailable: !scores, action: scores ? findTaskAction(query, scores) : undefined });
       } catch {
-        if (current) setResolved({ url, query, attempt, unavailable: true });
+        if (current) setResolved({ revisions, url, query, attempt, unavailable: true });
       }
     }, 160);
     return () => { current = false; window.clearTimeout(timer); };
-  }, [needsModel, query, modelInput, attempt, url]);
+  }, [needsModel, query, modelInput, attempt, url, revisions]);
 
-  const cached = needsModel && resolved?.url === url && resolved.query === query && resolved.attempt === attempt;
+  const cached = needsModel && resolved?.url === url && resolved.revisions === revisions && resolved.query === query && resolved.attempt === attempt;
   const action = direct ?? (cached ? resolved.action : undefined);
   return { action: action && accepts(action) ? action : undefined, pending: needsModel && !cached,
     unavailable: needsModel && cached && resolved.unavailable,

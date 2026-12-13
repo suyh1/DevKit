@@ -11,31 +11,30 @@ import { acquireProjectLock } from './project-lock.mjs';
 import { downloadPluginLibrary } from './plugin-download.mjs';
 import { createOfflineSource } from './offline-plugins.mjs';
 
-import { workspaceIds, supportedPlugin, validateCatalog, compareVersion, archiveLimit, catalogLimit, catalogUrl, fetchBytes } from './plugin-catalog.mjs';
+import { supportedPlugin, validateCatalog, compareVersion, archiveLimit, catalogLimit, catalogUrl, fetchBytes } from './plugin-catalog.mjs';
 
 const appRoot = fileURLToPath(new URL('../', import.meta.url));
 const searchAssets = ['worker.js', 'ort.mjs', 'ort.wasm', 'action-vectors.json',
   ...['config.json','tokenizer_config.json','tokenizer.json','onnx/model_quantized.onnx'].map(name => 'bge-small-zh-v1.5/' + name)];
 const publicFiles = {
-  ...Object.fromEntries([...workspaceIds].map(id => [id, ['documents','git'].includes(id) ? ['ui.js','ui.css'] : ['ui.js']])),
-  'project-archive': ['ui.js','ui.css'],
-  mermaid: ['mermaid.min.js'],
-  'project-todos': ['ui.js', 'ui.css', 'todo-text.js'],
+  'project-archive-v1': ['ui.js','ui.css'],
+  'mermaid-v1': ['mermaid.min.js'],
+  'project-todos-v1': ['ui.js', 'ui.css', 'todo-text.js'],
 };
 
 function requiredFiles(plugin) {
-  if (workspaceIds.has(plugin.id)) return publicFiles[plugin.id];
-  if (plugin.id === 'project-archive') return ['ui.js', 'ui.css', 'server/project-archive.mjs'];
-  if (plugin.id === 'linux-manual') return ['manual.json'];
-  if (plugin.id === 'mock-data') return ['tool.js', 'server/mock-service.mjs', 'package.json'];
+  if (plugin.capability === 'workspace-ui-v1') return ['ui.js'];
+  if (plugin.capability === 'project-archive-v1') return ['ui.js', 'ui.css', 'server/project-archive.mjs'];
+  if (plugin.capability === 'linux-manual-v1') return ['manual.json'];
+  if (plugin.contributes.workspaces?.includes('mock')) return ['tool.js', 'server/mock-service.mjs', 'package.json'];
   if (plugin.kind === 'driver') return ['server/driver.mjs', 'server/serial.cjs', 'server/binding.node',
-    ...(plugin.id.includes('-linux-') ? ['server/binding-musl.node'] : [])];
+    ...(plugin.platforms.some(target => target.startsWith('linux-')) ? ['server/binding-musl.node'] : [])];
   if (plugin.apiVersion === 4) return ['server/driver.mjs'];
   if (plugin.capability === 'tool-worker-v1') return ['tool.js'];
   if (plugin.apiVersion === 2) return searchAssets;
   if (plugin.kind === 'runtime') return ['runtime.gz'];
-  if (plugin.id === 'project-todos') return ['ui.js', 'ui.css', 'server/todo-lists.mjs', 'shared/todo-text.mjs'];
-  return publicFiles[plugin.id];
+  if (plugin.capability === 'project-todos-v1') return ['ui.js', 'ui.css', 'server/todo-lists.mjs', 'shared/todo-text.mjs'];
+  return publicFiles[plugin.capability];
 }
 
 const digestOf = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -69,7 +68,7 @@ function checkFiles(directory, plugin, files) {
     if (!file?.isFile() || !file.size) throw new Error('插件缺少必要文件。');
   }
   const manifest = JSON.parse(readFileSync(path.join(directory, 'plugin.json'), 'utf8'));
-  if (['id', 'version', 'name', 'category', 'categoryName', 'kind', 'capability', 'apiVersion', 'platforms', 'tools', 'contributes']
+  if (['id', 'version', 'name', 'category', 'categoryName', 'kind', 'capability', 'apiVersion', 'platforms', 'tools', 'contributes', 'desktop']
     .some(key => !isDeepStrictEqual(manifest[key], plugin[key]))) throw new Error('插件清单与当前官方目录不匹配。');
 }
 
@@ -269,8 +268,23 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     plugins.push(...unavailable);
     // Bind to the verified version in use, never the newer online listing.
     const revisions = Object.fromEntries(activePackages.map(p => [p.id, p.sha256]));
-    const styles = activePackages.filter(p => publicFiles[p.id]?.includes('ui.css')).map(p => p.id);
-    return { plugins, revisions, styles, registry: createPluginRegistry(activePackages) };
+    const registry = createPluginRegistry(activePackages);
+    const styles = activePackages.filter(p => publicFiles[p.capability]?.includes('ui.css') ||
+      (p.capability === 'workspace-ui-v1' && Object.hasOwn(state(p)?.files ?? {}, 'ui.css'))).map(p => p.id);
+    const desktop = [];
+    for (const p of activePackages) {
+      for (const group of ['tools', 'workspaces']) {
+        const slots = p.contributes[group] ?? [];
+        for (const id of slots) {
+          if (registry[group][id] !== p.id) continue;
+          const entry = p.desktop?.find(e => e.group === group && e.id === id);
+          desktop.push({ ...entry, group, id, provider: p.id, declared: !!entry,
+            name: entry?.name || (slots.length === 1 ? p.name : p.name + ' · ' + id),
+            description: entry?.description || p.description });
+        }
+      }
+    }
+    return { plugins, revisions, styles, registry, desktop };
   }
   function list() { return snapshot().plugins; }
   function current(id) {
@@ -365,10 +379,25 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       throw new Error('插件正在处理任务，完成后可重试。');
     }
   }
+  // Different packages can compete for one desktop slot. Serialize registration
+  // across processes while retaining the package lock for in-flight leases.
+  function register(plugin, fn) {
+    return ['workspace-ui-v1', 'tool-worker-v1'].includes(plugin.capability)
+      ? locked('.registrations', () => locked(plugin.id, fn)) : locked(plugin.id, fn);
+  }
+  function checkSlots(plugin) {
+    if (!['workspace-ui-v1', 'tool-worker-v1'].includes(plugin.capability)) return;
+    const { registry } = snapshot();
+    for (const group of ['workspaces', 'tools']) for (const id of plugin.contributes[group] ?? []) {
+      if (Object.hasOwn(registry[group], id) && registry[group][id] !== plugin.id)
+        throw Error('入口已由其他插件提供：' + id);
+    }
+  }
   async function activate(bytes, plugin, proof, updating = false, source = 'online', expected) {
     if (bytes.length !== plugin.size || digestOf(bytes) !== plugin.sha256)
       throw new Error('插件校验失败，请重新下载与当前 DevKit 版本匹配的官方插件包。');
-    return locked(plugin.id, async control => {
+    return register(plugin, async control => {
+      checkSlots(plugin);
       const previous = state(plugin, true), dest = path.join(control, plugin.sha256);
       const { marked, installed, metadata } = installation(discovered().get(plugin.id) || plugin, previous);
       assertSelection(expected, plugin, metadata);
@@ -470,7 +499,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     // candidates for activation or as a source of package paths.
     const plugin = action === 'uninstall' && localMarkers().includes(id) ? { id } : baseEntry(id);
     if (!['enable', 'disable', 'uninstall'].includes(action)) throw new Error('未知插件操作。');
-    return locked(id, async control => {
+    return register(plugin, async control => {
       const previous = state(plugin, true);
       if (!previous) throw new Error('插件尚未安装。');
       const base = action === 'uninstall' ? discovered().get(id) || plugin : plugin;
@@ -480,7 +509,9 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
         await unlink(marker(id));
         if (recordedEntry(base, previous)) await rm(path.join(control, previous.sha256), { recursive: true, force: true });
       } else {
-        if (!usable(signedEntry(plugin, previous), previous.files)) throw new Error('请安装与当前 DevKit 匹配的插件版本。');
+        const active = usable(signedEntry(plugin, previous), previous.files);
+        if (!active) throw new Error('请安装与当前 DevKit 匹配的插件版本。');
+        if (action === 'enable') checkSlots(active);
         await atomicFile(marker(id), JSON.stringify({ ...previous, status: action === 'enable' ? 'enabled' : 'disabled' }));
       }
       notify();
@@ -496,9 +527,14 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     }
   }
   function publicFile(id, name) {
-    if (name === 'tool.js' && current(id)?.capability === 'tool-worker-v1') return file(id, name);
-    if (searchAssets.includes(name) && current(id)?.capability === 'task-search-v1') return file(id, name);
-    if (!Object.hasOwn(publicFiles, id) || !publicFiles[id].includes(name)) throw new Error('未知插件资源。');
+    const active = current(id);
+    if (name === 'ui.js' || name === 'ui.css') {
+      if (active?.capability === 'workspace-ui-v1' && (name === 'ui.js' || Object.hasOwn(state(active)?.files ?? {}, name)))
+        return file(id, name);
+    }
+    if (name === 'tool.js' && active?.capability === 'tool-worker-v1') return file(id, name);
+    if (searchAssets.includes(name) && active?.capability === 'task-search-v1') return file(id, name);
+    if (!publicFiles[active?.capability]?.includes(name)) throw new Error('未知插件资源。');
     return file(id, name === 'todo-text.js' ? 'shared/todo-text.mjs' : name);
   }
   const offline = createOfflineSource({ directory, readBaseline, readCache, publicKey, list, activate });

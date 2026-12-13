@@ -263,8 +263,6 @@ SSH management supports Windows x64, Linux amd64, Linux ARM64 and macOS on Apple
 
 The Containers workspace can restore the previous Compose file. Scheduled jobs support second-level schedules and can run in the background. Host configuration ZIPs also contain saved database passwords and sensitive environment values. Restrict access to those backups.
 
-**Source project archives** (代码项目打包) supports five compression levels for ZIP and tar.gz, from storing files without compression to maximum compression. New rules use normal compression and keep `.git`. Under **排除规则 → 编辑**, click a name such as `.git`, `target`, `build` or `.gradle` to exclude it and select the folder depth. Save the rule to reuse your choices. During compression, the results show file counts, speed and estimated time remaining.
-
 ## Official plugins
 
 Open **官方插件** (Official plugins) in the desktop sidebar or run `devkit plugin` in a terminal. Both manage the desktop plugins for the current user. Filter by category, name, purpose or installation status. The workbench updates as you enable or disable plugins. Browsing a catalog, downloading a package or restoring old settings does not enable a plugin.
@@ -377,7 +375,7 @@ Clone the repository and run the preview script for your platform. You need Node
 
 For browser development, run `npm ci` followed by `npm run dev`. Use `npm run desktop` to build and launch Electron.
 
-**Test plugins across checkouts.** Place DevKit and DevKit-Plugins side by side and run `npm ci` in both with Node.js 24. In DevKit, run `npm run dev:plugins -- cron-jobs protobuf` to build from the current plugin source, install in isolation and check registration. Add `--smoke` for Electron checks or `--desktop` for an interactive preview. You can try new tools and workspaces before release. See [local and cloud setup](docs/plugin-development.md#english).
+**Test plugins across checkouts.** Place DevKit and DevKit-Plugins side by side and run `npm ci` in both with Node.js 24. In DevKit, run `npm run dev:plugins -- cron-jobs protobuf` to build from the current plugin source, install in isolation and check registration. Add `--smoke` for Electron checks or `--desktop` for an interactive preview. Hosts with dynamic registration load text tools, desktop panels and overview commands from enabled packages. Publish ordinary plugin changes through the plugin catalog independently. See [local and cloud setup](docs/plugin-development.md#english).
 
 <details>
 <summary>Packaging commands for v3.7.0</summary>

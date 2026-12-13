@@ -1,6 +1,6 @@
 # DevKit 插件跨仓库联调
 
-在本地或 Codex Cloud 同时改动主程序与插件时，从 DevKit 根目录运行 `npm run dev:plugins`。命令读取两个工作目录的当前文件，未提交的代码也生效。每次运行重新构建，无需先发版、改插件版本或手工安装。只运行自己编写或审查过的源码，构建脚本和 Node 工具具有当前用户的权限。
+插件开发仅修改 DevKit-Plugins。主程序提供[稳定接口与兼容边界](plugin-boundaries.md)。在本地或 Codex Cloud 验证插件时，从 DevKit 根目录运行 `npm run dev:plugins`。命令读取两个工作目录的当前文件，未提交的代码也生效。每次运行重新构建，无需先发版、改插件版本或手工安装。只运行自己编写或审查过的源码，构建脚本和 Node 工具具有当前用户的权限。
 
 ## 一次性准备
 
@@ -48,9 +48,9 @@ npm run dev:plugins -- --smoke demo-upper demo-panel
 
 第一条会从临时安装目录启动文本工具，结果应为 `HELLO`。`--run` 后依次提供工具 ID 和一个输入字符串，适合不依赖浏览器且可使用空选项的文本工具。不要在命令行输入密钥。第二条实测新工具和工作区，检查 390 和 1360 像素下的可见性及横向溢出。
 
-联调主程序会给新声明的 `tool-worker-v1` 文本工具提供通用输入、输出和 `hello` 示例，给 `workspace-ui-v1` 工作区提供桌面栏目。不会自动注册服务端操作或授予共享权限。新工具需要专门的文件输入、选项或主程序适配时，请补齐对应实现和测试。新协议、新原生接口也要先实现宿主支持。已由内置功能或其他插件占用的入口会被拒绝。
+正式安装和隔离联调使用同一套入口注册逻辑。主程序给新声明的 `tool-worker-v1` 文本工具提供通用输入、输出和 `hello` 示例，给 `workspace-ui-v1` 工作区提供桌面栏目。不会自动注册服务端操作或授予共享权限。复杂界面可由插件的工作区提供。主程序按既有接口开放服务、协议和原生能力。已由内置功能或其他插件占用的入口会被拒绝。
 
-**正式接入**时还要核对工具与栏目注册、总览匹配、权限和实际数据流程。预览中的临时入口不会随主程序发布。两个仓库各自提交，插件按[发布流程](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/development.zh-CN.md)升版和签名。
+**正式接入**时还要核对工具与栏目注册、总览匹配、权限和实际数据流程。宿主从正在运行的签名版本读取入口，插件只在插件仓库提交并按[发布流程](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/development.zh-CN.md)升版和签名。
 
 ## 隔离与回归
 
@@ -70,6 +70,6 @@ Check out DevKit and DevKit-Plugins side by side on Node.js 24. Run `npm ci --ig
 
 For Electron, prepare the binary with `npm rebuild electron` and `node -p "require('electron')"`. Use `npm run dev:plugins -- --desktop cron-jobs` for manual testing. On headless Linux, install Electron system dependencies, Chinese fonts and Xvfb, then run `xvfb-run -a npm run dev:plugins -- --smoke cron-jobs protobuf`. The session uses an isolated profile. External operations performed in the preview still affect real resources.
 
-New text workers and workspace panels receive temporary desktop entries. See the [plugin guide](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/development.md) for examples. After copying the sample plugins, `npm run dev:plugins -- demo-upper --run demo-upper hello` returns `HELLO`. For an automated test in a disposable checkout, set `DEVKIT_TEST_CROSS_REPO=1` and run `npm run test:dev-plugins`. Include `DEVKIT_TEST_CROSS_REPO_UI=1` to test actual rendering. New backend operations, sharing permissions, native integrations and production navigation require explicit host support.
+Installed packages and isolated previews register text workers, workspace panels and overview commands through the same signed declarations. See the [plugin guide](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/development.md) for examples. After copying the sample plugins, `npm run dev:plugins -- demo-upper --run demo-upper hello` returns `HELLO`. For an automated test in a disposable checkout, set `DEVKIT_TEST_CROSS_REPO=1` and run `npm run test:dev-plugins`. Include `DEVKIT_TEST_CROSS_REPO_UI=1` to test actual rendering. Desktop entries do not grant service permissions or native access.
 
-Each run signs its own test catalog with an ephemeral key. Release keys, public catalogs, normal profiles and build output remain separate. Hardware and remote runtimes require additional testing on their targets. Commit changes in each repository separately and use the existing release process for distribution.
+Each run signs its own test catalog with an ephemeral key. Release keys, public catalogs, normal profiles and build output remain separate. Hardware and remote runtimes require additional testing on their targets. Keep plugin source, documentation, tests and releases in DevKit-Plugins.

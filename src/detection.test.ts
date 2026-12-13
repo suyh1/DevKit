@@ -275,13 +275,6 @@ describe('推荐顺序和打开方式', () => {
     expect(findArchiveFolder([root], path + '-other')).toBeUndefined();
     expect(findArchiveFolder([{ ...root, hostId: 'ssh' }], target)).toBeUndefined();
   });
-  it.each([['仅打包', 0], ['极速压缩', 1], ['快速压缩', 3], ['普通压缩', 6], ['极限压缩', 9]])(
-    '按指定等级带入项目和路径 %s', (name, level) => {
-      expect(detectTools(name + '项目 "/srv/my app"')[0]).toMatchObject({
-        id: 'project-archive', archivePath: '/srv/my app', archiveLevel: level,
-      });
-      expect(detectTools(name + '图片 /srv/photo.jpg').some(s => s.id === 'project-archive')).toBe(false);
-    });
   it.each(['/srv/repos/api', 'D:\\研发项目\\API 服务', '\\\\nas\\code\\前端'])('项目打包带入完整目录 %s', path => {
     expect(detectTools('代码项目打包 "' + path + '"')[0]).toMatchObject({ id: 'project-archive', archivePath: path });
   });

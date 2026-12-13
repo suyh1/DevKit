@@ -3,7 +3,7 @@ import type { ToolId } from './tools';
 
 // Full-page capabilities live beside the offline task catalog, rather than inside it.
 // Both the main navigation and README generator read this registry.
-export const workspaceModules = [
+const baseModules = [
   { id: 'logs', name: '日志中心', description: '按主机聚合应用服务日志、控制台输出及 Nginx 日志，支持四窗独立追踪、筛选、主机端脱敏、故障时段联查和限量导出。', category: '工作台', badge: '共享' },
   { id: 'monitor', name: '监控中心', description: '定时 HTTP/TCP 检测，可关联项目、本机与远程应用服务或远程主机，支持维护窗口、故障恢复记录、HTTPS 证书到期提醒与 Webhook 通知。', category: '工作台', badge: '共享' },
   { id: 'http', name: 'HTTP 调试', description: '可局域网共享的 API 项目、接口设计、文档与调试，支持快速请求、multipart 字段与文件上传、环境变量、接口集合回归、响应 Schema 校验及 OpenAPI/Swagger 导入导出。', category: '工作台', badge: '共享' },
@@ -34,6 +34,13 @@ export const workspaceModules = [
   { id: 'fleet-radar', name: '多机环境基线比对', description: '并发采集本机、SSH 远程主机或离线导入的环境基线指纹，以横向矩阵标红 OS/glibc/运行时/时钟偏移与目录哈希漂移，并导出验收报告。', category: '工作台', badge: '共享', group: 'ops' },
 ] as const;
 
+export type WorkspaceModuleId = typeof baseModules[number]['id'];
+export type WorkspaceModule = {
+  id: WorkspaceModuleId; name: string; description: string; category: string;
+  badge: string; group?: string;
+};
+export const workspaceModules: WorkspaceModule[] = [...baseModules];
+
 export const sharedModuleGroups = [
   { id: 'dev', name: '项目与研发', description: '项目入口、代码仓库、配置密钥与发布追踪', ids: ['projects', 'git', 'env-vault', 'project-todos', 'audit-release'] as const },
   { id: 'api-data', name: '接口与数据', description: 'API 调试、接口模拟、流量代理、实时协议与数据库查询', ids: ['http', 'mock', 'traffic-proxy', 'protocol-lab', 'db-workbench'] as const },
@@ -48,8 +55,6 @@ export function sharedGroupFor(id: WorkspaceModuleId) {
   return sharedModuleGroups.find((g) => (g.ids as readonly string[]).includes(id)) ?? sharedModuleGroups[0];
 }
 
-export type WorkspaceModule = typeof workspaceModules[number];
-export type WorkspaceModuleId = WorkspaceModule['id'];
 
 export function normalizeSharedModuleOrder(value: unknown, defaults: readonly WorkspaceModuleId[] = workspaceModules.map(item => item.id)): WorkspaceModuleId[] {
   const saved = Array.isArray(value) ? value.filter((id): id is WorkspaceModuleId => defaults.includes(id)) : [];

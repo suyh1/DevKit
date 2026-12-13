@@ -1,3 +1,4 @@
+import { desktopOwner } from '../shared/workspace-plugins.mjs';
 import { verify } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import catalog from '../official-plugins.json' with { type: 'json' };
@@ -26,9 +27,8 @@ export function compareVersion(a, b) {
   return left[0] - right[0] || left[1] - right[1] || left[2] - right[2];
 }
 
-// The signed catalog shipped with this host defines its extension points. A
-// later signed update may change the implementation, but cannot claim another
-// package's tools, routes or permissions through a cached installation marker.
+// Keep the original adapter ownership for existing installations. Ordinary
+// desktop extensions can be installed from a newer verified catalog.
 const bundled = structuredClone(validateCatalog(catalog));
 const contracts = new Map(bundled.map(item => [item.id, item]));
 // Resolve the signed owner of a host adapter even when its code is absent.
@@ -55,14 +55,53 @@ function validContributions(slots) {
   return count > 0;
 }
 
+function desktopContract(item, base) {
+  const worker = item.kind === 'tool' && item.apiVersion === 3 && item.capability === 'tool-worker-v1';
+  const panel = item.kind === 'workspace' && item.apiVersion === 4 && item.capability === 'workspace-ui-v1';
+  if ((!worker && !panel) || !isDeepStrictEqual(item.platforms, ['all'])) return false;
+  if (base && ['kind', 'apiVersion', 'capability'].some(field => base[field] !== item[field])) return false;
+  const mutable = worker ? 'tools' : 'workspaces';
+  const slots = item.contributes[mutable];
+  if (!slots?.length || !isDeepStrictEqual(item.tools, worker ? slots : undefined)) return false;
+  for (const group of groups) {
+    if (group !== mutable && !isDeepStrictEqual(item.contributes[group], base?.contributes[group])) return false;
+  }
+  return slots.every(id => {
+    const owner = desktopOwner(mutable, id);
+    return !owner || owner === item.id;
+  });
+}
+
+function validDesktop(item) {
+  if (item.desktop === undefined) return true;
+  if (!Array.isArray(item.desktop) || item.desktop.length > 128) return false;
+  const seen = new Set();
+  for (const entry of item.desktop) {
+    if (!entry || !['tools', 'workspaces'].includes(entry.group) ||
+        !item.contributes[entry.group]?.includes(entry.id) || seen.has(entry.id)) return false;
+    seen.add(entry.id);
+    for (const key of ['name', 'description', 'sample', 'input', 'output', 'action', 'component']) {
+      if (entry[key] !== undefined && (typeof entry[key] !== 'string' || entry[key].length > (key === 'sample' ? 8192 : 512))) return false;
+    }
+    for (const key of ['examples', 'commands']) {
+      const values = entry[key];
+      if (values !== undefined && (!Array.isArray(values) || values.length > 32 ||
+          !values.every(v => typeof v === 'string' && v.trim() && !/[\r\n]/.test(v) && v.length <= 120))) return false;
+    }
+  }
+  return true;
+}
+
 export function supportedPlugin(item) {
   return supportedPluginFor(item, process.platform + '-' + process.arch);
 }
 export function supportedPluginFor(item, platform) {
-  if (!item?.category || !semver.test(item.version) || !validContributions(item.contributes)) return false;
+  if (!item?.category || !semver.test(item.version) || !validContributions(item.contributes) ||
+      item.id === 'core' || Object.hasOwn(Object.prototype, item.id) || !validDesktop(item)) return false;
   // Independent signed search providers share one extension contract.
   const contract = contracts.get(item.id) ?? (item.kind === 'enhancement' ? searchContract : undefined);
-  if (!contract || !contractFields.every(key => isDeepStrictEqual(item[key], contract[key]))) return false;
+  if (!contract || !contractFields.every(key => isDeepStrictEqual(item[key], contract[key])))
+    return desktopContract(item, contract);
   if (item.kind === 'tool' && !isDeepStrictEqual(item.tools, item.contributes.tools)) return false;
   // Drivers run on this host. SSH runtimes are selected for the remote target.
   return item.kind !== 'driver' || item.platforms.includes(platform);
@@ -73,6 +112,7 @@ export function validateCatalog({ schema, plugins, signature }, publicKey = cata
       !verify(null, Buffer.from(JSON.stringify({ schema, plugins })), publicKey, Buffer.from(signature, 'base64')))
     throw new Error('官方插件清单签名无效。');
   const ids = new Set();
+  const claims = new Set();
   for (const item of plugins) {
     if (!/^[a-z][a-z0-9-]{0,63}$/.test(item.id) || ids.has(item.id) ||
         /^(catalog|con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(item.id) ||
@@ -85,6 +125,15 @@ export function validateCatalog({ schema, plugins, signature }, publicKey = cata
         typeof item.name !== 'string' || typeof item.description !== 'string' ||
         item.capability === 'ssh-node-v1' && (!hash.test(item.nodeSha256) || !semver.test(item.nodeVersion) || parseInt(item.nodeVersion) < 24))
       throw new Error('官方插件清单格式无效。');
+    for (const group of ['tools', 'workspaces']) {
+      const slots = item.contributes?.[group];
+      if (!Array.isArray(slots)) continue;
+      for (const slot of slots) {
+        const key = group + '.' + slot;
+        if (claims.has(key)) throw Error('官方插件清单重复声明入口：' + key);
+        claims.add(key);
+      }
+    }
     ids.add(item.id);
   }
   return plugins;
