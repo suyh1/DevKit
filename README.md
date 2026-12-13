@@ -11,7 +11,7 @@
 
 **Looking for a missing tool or workspace?** Open [Official plugins](#official-plugins) in the sidebar and enable the plugin that provides it. The workbench shows built-in features and entries that enabled plugins have registered successfully. For example, enabling **团队知识库与开发文档** (Knowledge base and developer docs) adds both team knowledge and developer docs to **共享栏目** (Shared workspaces). Disabling or uninstalling the plugin hides both entries and their tabs. Saved documents stay on the host.
 
-**Upgrading from 3.5.0?** Open [Official plugins](#official-plugins) in the sidebar to install the tools and shared workspaces you used in the previous release. Saved data stays on the host. If you use scheduled jobs, install and enable Scheduled Jobs on that host promptly. Scheduling resumes at the next planned time and skips missed runs. For offline upgrades, get the packages and signed catalog from the [plugin directory](https://github.com/suyh1/DevKit-Plugins/blob/main/README.md) in advance.
+Install the tools and workspaces you need from [Official plugins](#official-plugins). On a shared host, review visitor permissions and saved settings before enabling background services. For offline use, download the package and its matching signed catalog together.
 
 1. Download the `.exe` installer for Windows, the `.deb` for your Linux architecture, or the `arm64.dmg` for an Apple Silicon Mac. The desktop app includes Electron 45.0.0 and Chromium. The interface is in Simplified Chinese.
 2. Open **总览** (Overview) and paste JSON, a URL or a log snippet to see matching tools. A URL can open as a quick HTTP request. Drop two ZIP or JAR files to compare them. Once you enable the Excel workbook inspector, you can also drop a spreadsheet here.
@@ -219,15 +219,11 @@ From another device on the same trusted LAN, open `http://<host-ip>:8765` and en
 
 SSH management supports Windows x64, Linux amd64, Linux ARM64 and macOS on Apple Silicon. DevKit reuses a previously deployed runtime or Node.js 24+ available to the SSH account. The first three targets also support an optional portable runtime from the managing host. macOS targets use their own Node.js 24+. The standalone server shares the desktop app’s permission checks and operations workspaces.
 
-The Containers workspace can restore the previous Compose file. Scheduled jobs support second-level schedules and can run in the background. Host configuration ZIPs also contain saved database passwords and sensitive environment values. Restrict access to those backups.
-
 ## Official plugins
 
 Open **官方插件** (Official plugins) in the desktop sidebar or run `devkit plugin` in a terminal. Both manage the desktop plugins for the current user. Filter by category, name, purpose or installation status. The workbench updates as you enable or disable plugins. Browsing a catalog, downloading a package or restoring old settings does not enable a plugin.
 
 **Installed locally** lists plugins even when offline. You can disable or remove them here, or reimport a package to repair damaged files. Updates, repairs and repeat imports preserve a disabled state. Batch installations continue after leaving the page. Return to see each result. Review a changed online version before installing it.
-
-**Scheduled jobs** show a confirmation before the desktop starts scheduling. After a first installation or repair from the command line, review the schedules and run `devkit plugin enable cron-jobs`. If a job is paused temporarily because saving failed, check the configuration directory and retry the pause before restarting.
 
 **Editing in a shared workspace** can continue after a temporary disconnection. Reconnect or sign in with the same account and permissions. A change of identity or permissions isolates the previous session. Plugins with draft recovery keep unsaved work in the current window. Save before closing it.
 
@@ -247,31 +243,29 @@ Open **Official plugins** to refresh the signed catalog. For an offline install,
 
 Workspace packages include their own interface and background services. Update workspace, remote desktop, geography and search plugins alongside this migration. Earlier packages lack the new modules. Disabling a plugin stops its services and keeps saved data.
 
-Run `devkit plugin install task-search` to add content recognition, parameter parsing and local semantic matching to Overview, the tool library and global search. For a standalone server, run `node server/start.mjs --plugins install task-search` on the host. Signed-in visitors load the assets on demand. Keyword search remains available when the plugin is disabled.
-
 Windows and Debian installers register the command during installation. On macOS, move DevKit.app to Applications and launch it once. Open a new terminal and run `devkit plugin --help`. If the name is taken, run the launcher directly from `bin\devkit.cmd` in the Windows installation folder, `/opt/devkit/bin/devkit` on Linux or `/Applications/DevKit.app/Contents/Resources/bin/devkit` on macOS.
 
 | Action | Desktop command |
 | --- | --- |
 | List IDs, versions and status | `devkit plugin list` or `devkit plugin list --json` for scripts |
 | Check for compatible updates | `devkit plugin check` or `devkit plugin check --json` |
-| Update one or all installed plugins | `devkit plugin update mermaid` or `devkit plugin update` |
-| Install online and enable | `devkit plugin install mermaid` |
+| Update one or all installed plugins | `devkit plugin update <id>` or `devkit plugin update` |
+| Install online and enable | `devkit plugin install <id>` |
 | Set, show or forget the offline folder | `devkit plugin folder "./plugins"`, `devkit plugin folder`, `devkit plugin folder --clear` |
 | Scan the offline library | `devkit plugin offline` or add `--json` for scripts |
 | Install or update only from that folder | `devkit plugin install <id> --offline` |
 | Share the configured folder in the foreground | `devkit plugin share 192.168.1.10 48731` with this host's LAN IP. Press Ctrl+C to stop. |
 | Browse a LAN library | `devkit plugin lan 192.168.1.10:48731` or add `--json` for scripts |
 | Install or update from a LAN library | `devkit plugin install <id> --lan 192.168.1.10:48731` |
-| Import and enable an offline package | `devkit plugin import "./mermaid-1.2.0.devkit-plugin"` with the actual downloaded filename |
-| Disable or enable an installed plugin | `devkit plugin disable mermaid`, `devkit plugin enable mermaid` |
-| Remove a plugin and keep its work data | `devkit plugin uninstall mermaid` |
+| Import and enable an offline package | `devkit plugin import "./<filename>.devkit-plugin"` with the actual downloaded filename |
+| Disable or enable an installed plugin | `devkit plugin disable <id>`, `devkit plugin enable <id>` |
+| Remove a plugin and keep its work data | `devkit plugin uninstall <id>` |
 
-Each plugin has its own version. Find current versions in the [official download index](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog-v2). Each release groups changed plugins and their platform packages. Use packages that declare their contributions. Older packages have been withdrawn. For offline installation, match the filename shown in the plugin manager or by `devkit plugin list --json`. Only platform-specific packages include a target, such as `ssh-node-linux-arm64-1.2.0.devkit-plugin` for Linux ARM64 hosts. For single-package upgrades place the signed `official-plugins.json` from the download index beside the package.
+Each plugin is versioned independently. Select a package for your target platform and place the matching signed `official-plugins.json` beside the package before importing. The host ships without a plugin catalog.
 
 Use **检查更新** in the plugin manager, then choose **更新插件** on the relevant row. DevKit verifies catalog signatures, package hashes and compatibility. Checking leaves installed plugins unchanged. Updates preserve enabled or disabled status. Failed downloads or verification leave the current version available.
 
-The desktop app includes the command runtime. Plugin builds and releases run in [DevKit-Plugins](https://github.com/suyh1/DevKit-Plugins). The main build uses a bundled signed catalog and requires no plugin downloads. See the [developer guide](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/development.md). When the desktop serves visitors, install plugins on that desktop and grant visitor access separately. The standalone server ZIP uses `node server/start.mjs --plugins list` and the same actions. Run it from the server directory with the service account and data path, including while the server is running.
+The desktop app includes the command runtime. Plugin builds and releases run in [DevKit-Plugins](https://github.com/suyh1/DevKit-Plugins). The host builds without a catalog or plugin downloads. See the [developer guide](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/development.md). When the desktop serves visitors, install plugins on that desktop and grant visitor access separately. The standalone server ZIP uses `node server/start.mjs --plugins list` and the same actions. Run it from the server directory with the service account and data path, including while the server is running.
 
 ## Develop from source
 
@@ -285,7 +279,7 @@ Clone the repository and run the preview script for your platform. You need Node
 
 For browser development, run `npm ci` followed by `npm run dev`. Use `npm run desktop` to build and launch Electron.
 
-**Test plugins across checkouts.** Place DevKit and DevKit-Plugins side by side and run `npm ci` in both with Node.js 24. In DevKit, run `npm run dev:plugins -- cron-jobs protobuf` to build from the current plugin source, install in isolation and check registration. Add `--smoke` for Electron checks or `--desktop` for an interactive preview. Hosts with dynamic registration load text tools, desktop panels and overview commands from enabled packages. Publish ordinary plugin changes through the plugin catalog independently. See [local and cloud setup](docs/plugin-development.md#english).
+**Test plugins across checkouts.** Place DevKit and DevKit-Plugins side by side and run `npm ci` in both with Node.js 24. In DevKit, run `npm run dev:plugins -- --changed` to build from the current plugin source, install in isolation and check registration. Add `--smoke` for Electron checks or `--desktop` for an interactive preview. Hosts with dynamic registration load text tools, desktop panels and overview commands from enabled packages. Publish ordinary plugin changes through the plugin catalog independently. See [local and cloud setup](docs/plugin-development.md#english).
 
 <details>
 <summary>Packaging commands for v3.7.0</summary>
@@ -321,8 +315,8 @@ The detailed guides are in Simplified Chinese.
 
 - [Tool workflows](docs/tool-workflows.md) and [file and data processing](docs/data-workbench.md)
 - [Project Center](docs/project-center.md) and [API design and debugging](docs/http-workbench.md)
-- [LAN sharing and permissions](docs/workspace-sharing.md) and [team knowledge base](docs/knowledge-base.md)
-- [Git workspaces](docs/git-workspace.md) and [offline installation on Kylin Linux](docs/kylin-offline-install.md)
+- [LAN sharing and permissions](docs/workspace-sharing.md) and [plugin guides](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/guides/README.md)
+- [Offline installation on Kylin Linux](docs/kylin-offline-install.md)
 
 ## License and contact
 

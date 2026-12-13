@@ -2,7 +2,7 @@
 
 插件开发仅修改 DevKit-Plugins。主程序提供[稳定接口与兼容边界](plugin-boundaries.md)。在本地或 Codex Cloud 验证插件时，从 DevKit 根目录运行 `npm run dev:plugins`。命令读取两个工作目录的当前文件，未提交的代码也生效。每次运行重新构建，无需先发版、改插件版本或手工安装。只运行自己编写或审查过的源码，构建脚本和 Node 工具具有当前用户的权限。
 
-主程序编译、打包和运行均不读取相邻插件源码。跨仓库测试会从已核实来源的仓库构建临时服务和搜索模块。没有相邻仓库时，独立宿主测试只验证平台接口、基础搜索和模拟签名包。完整联调请同时准备两个仓库。修改智能识别和其他插件协同时，在联调命令中同时列出 `task-search` 与目标插件目录名。
+主程序编译、打包和运行均不读取相邻插件源码。跨仓库测试会从已核实来源的仓库构建临时服务和搜索模块。没有相邻仓库时，独立宿主测试只验证平台接口、基础搜索和模拟签名包。完整联调请同时准备两个仓库。修改智能识别和其他插件协同时，在联调命令中同时列出搜索提供方与目标插件的目录名。
 
 ## 公共契约 2.0
 
@@ -16,10 +16,10 @@
 # 从 DevKit 根目录开始，适用于 Linux 云端
 (cd ../DevKit-Plugins && npm ci --ignore-scripts --no-audit)
 npm ci --ignore-scripts --no-audit
-npm run dev:plugins -- cron-jobs protobuf
+npm run dev:plugins -- --changed
 ```
 
-第一条联调命令核对本次生成的插件包、签名清单、安装摘要和入口归属，正常时会列出插件 ID、版本和 SHA-256。它不需要显示器或 Electron 二进制。需要界面测试时，在有网络的准备阶段额外执行 `npm rebuild electron` 和 `node -p "require('electron')"`，并在 Linux 安装 Electron 系统依赖、Xvfb 和中文字体。无图形桌面时运行 `xvfb-run -a npm run dev:plugins -- --smoke cron-jobs protobuf`。
+将下文的 `<directory>` 换成插件在 `plugins/` 下的实际目录名。第一条联调命令核对本次生成的插件包、签名清单、安装摘要和入口归属，正常时会列出插件 ID、版本和 SHA-256。它不需要显示器或 Electron 二进制。需要界面测试时，在有网络的准备阶段额外执行 `npm rebuild electron` 和 `node -p "require('electron')"`，并在 Linux 安装 Electron 系统依赖、Xvfb 和中文字体。无图形桌面时运行 `xvfb-run -a npm run dev:plugins -- --smoke <directory>`。
 
 ## 自动联调
 
@@ -32,12 +32,12 @@ npm run dev:plugins -- cron-jobs protobuf
 | 场景 | 在 DevKit 中执行 |
 | --- | --- |
 | 自动检查插件仓库中已暂存、未暂存及新建的插件文件 | `npm run dev:plugins -- --changed` |
-| 只检查指定插件，可一次指定多个 | `npm run dev:plugins -- cron-jobs protobuf` |
-| 打开共享栏目、执行工具示例并检查结果状态 | `npm run dev:plugins -- --smoke cron-jobs protobuf` |
-| 亲自操作插件界面，关闭预览后清理本次配置 | `npm run dev:plugins -- --desktop cron-jobs protobuf` |
+| 只检查指定插件，可一次指定多个 | `npm run dev:plugins -- <directory>` |
+| 打开共享栏目、执行工具示例并检查结果状态 | `npm run dev:plugins -- --smoke <directory>` |
+| 亲自操作插件界面，关闭预览后清理本次配置 | `npm run dev:plugins -- --desktop <directory>` |
 | 指定插件源码位置（PowerShell） | `$env:DEVKIT_PLUGINS_REPO = 'D:\code\DevKit-Plugins'` |
 
-- 参数使用插件仓库 `plugins/` 下的**目录名**。例如 `protobuf` 提供的工具 ID 是 `proto-diff`。协议驱动和运行时用 `serial-driver`、`ssh-node`，不要附加平台后缀。
+- 参数使用插件仓库 `plugins/` 下的**目录名**。目录名不一定等于工具入口 ID。平台分包使用逻辑包目录名，不附加平台后缀。
 - `--smoke` 对所选插件的工作区和工具检查 390 和 1360 像素宽度下的可见性及横向溢出。SQLite 还会用含虚拟生成列和追加默认列的数据库，对照预览值和实际导出的 CSV。
 - `--changed` 比较插件仓库的工作目录和 HEAD，只识别 `plugins/<目录>/` 下的文件。可与手工指定的 ID 或 `--smoke` 一起使用。已经提交的修改、只改宿主、修改公共 SDK 等场景，请显式指定受影响插件。整个目录已删除时无法再构建该插件。
 - 联调使用当前源码的快照。修改后重新执行命令。如果有多个相互依赖的插件，请在同一次命令中列出。旧版脚本、缺包、同名入口、摘要不符都会报错，修正后直接重试。不会拿发布包顶替本次源码。
@@ -72,9 +72,9 @@ DEVKIT_TEST_CROSS_REPO=1 DEVKIT_TEST_CROSS_REPO_UI=1 xvfb-run -a npm run test:de
 
 With both checkouts ready, a successful `npm test` in either repository triggers headless checks for uncommitted plugin edits through `posttest`. Failures propagate to npm. Missing checkouts, missing dependencies or clean plugin sources produce a skip message. Use the explicit commands below if lifecycle scripts are disabled. The plugin checkout looks for a sibling named DevKit or toolkit. For a trusted fork or custom layout, set `DEVKIT_HOST_REPO` and `DEVKIT_PLUGINS_REPO` to the absolute checkout paths.
 
-Check out DevKit and DevKit-Plugins side by side on Node.js 24. Run `npm ci --ignore-scripts` in each checkout. Set `DEVKIT_PLUGINS_REPO` to the plugin checkout if needed. In DevKit, run `npm run dev:plugins -- cron-jobs protobuf` for headless builds, signature, installation and registration checks. Use `--changed` for staged, unstaged and untracked files under `plugins/`. Specify IDs for committed edits and changes to the SDK or host. Run again after each edit. Use only trusted source code.
+Check out DevKit and DevKit-Plugins side by side on Node.js 24. Run `npm ci --ignore-scripts` in each checkout. Set `DEVKIT_PLUGINS_REPO` to the plugin checkout if needed. Replace `<directory>` with the folder name under `plugins/`. In DevKit, run `npm run dev:plugins -- <directory>` for headless builds, signature, installation and registration checks. Use `--changed` for staged, unstaged and untracked files under `plugins/`. Specify IDs for committed edits and changes to the SDK or host. Run again after each edit. Use only trusted source code.
 
-For Electron, prepare the binary with `npm rebuild electron` and `node -p "require('electron')"`. Use `npm run dev:plugins -- --desktop cron-jobs` for manual testing. On headless Linux, install Electron system dependencies, Chinese fonts and Xvfb, then run `xvfb-run -a npm run dev:plugins -- --smoke cron-jobs protobuf`. The session uses an isolated profile. External operations performed in the preview still affect real resources.
+For Electron, prepare the binary with `npm rebuild electron` and `node -p "require('electron')"`. Use `npm run dev:plugins -- --desktop --changed` for manual testing. On headless Linux, install Electron system dependencies, Chinese fonts and Xvfb, then run `xvfb-run -a npm run dev:plugins -- --smoke <directory>`. The session uses an isolated profile. External operations performed in the preview still affect real resources.
 
 Installed packages and isolated previews register text workers, workspace panels and overview commands through the same signed declarations. See the [plugin guide](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/development.md) for examples. After copying the sample plugins, `npm run dev:plugins -- demo-upper --run demo-upper hello` returns `HELLO`. For an automated test in a disposable checkout, set `DEVKIT_TEST_CROSS_REPO=1` and run `npm run test:dev-plugins`. Include `DEVKIT_TEST_CROSS_REPO_UI=1` to test actual rendering. Desktop entries do not grant service permissions or native access.
 

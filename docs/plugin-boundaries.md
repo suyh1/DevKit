@@ -26,4 +26,4 @@
 
 - 在单独的插件仓库运行 `npm test`、`npm run build` 与 `npm run verify -- --development`。正式发布仍校验版本和包摘要。
 - 在主程序运行 `npm test`、`npm run test:dev-plugins`。安装用例使用临时密钥和不含目标入口的基线，覆盖首次安装、冲突、停用期间升级、重新启用和卸载。
-- 在两仓依赖齐全时设置 `DEVKIT_TEST_CROSS_REPO=1` 和 `DEVKIT_TEST_CROSS_REPO_UI=1` 再运行 `npm run test:dev-plugins`，验证独立示例、窄屏和桌面布局。联调仅替换隔离配置下的目录来源和验证公钥。生产注册逻辑和内置清单原样使用。
+- 在两仓依赖齐全时设置 `DEVKIT_TEST_CROSS_REPO=1` 和 `DEVKIT_TEST_CROSS_REPO_UI=1` 再运行 `npm run test:dev-plugins`，验证独立示例、窄屏和桌面布局。联调仅替换隔离配置下的目录来源和验证公钥。生产注册逻辑不变。真实包联调在临时目录构建并签名。
