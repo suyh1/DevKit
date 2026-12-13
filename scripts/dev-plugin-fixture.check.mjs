@@ -242,12 +242,23 @@ test('a signed service can add a private backend, rotate, and retire without a h
     await writeFile(path.join(buildDir, 'official-plugins.json'), signedCatalog(item));
     await store.importFile(path.join(buildDir, item.filename));
   }
+  // Use a second reader with notifications suppressed to exercise synchronous
+  // visibility independently of the watcher's platform-specific delay.
+  const reader = createOfficialPluginStore({ catalogFile, publicKey, directory: store.directory });
+  const observer = createPluginServices({
+    plugins: { ...reader, onChange: () => () => {} }, directory: sessionDir,
+    managers: { record() {} },
+  });
+  t.after(() => observer.close());
+  observer.start();
+  assert.equal(observer.supports(section), false);
   const runtime = createPluginServices({ plugins: store, directory: sessionDir, managers: { record: x => events.push(x) } });
   t.after(() => runtime.close());
   runtime.start();
   assert.equal(runtime.supports(section), false);
   await assert.rejects(install('1.0.0', true), /签名/);
   await install('1.0.0');
+  assert.equal(observer.registry().workspaces[section], id);
   assert.throws(() => store.publicFile(id, 'server/service.mjs'));
   assert.equal(runtime.publicRoute(section), false);
   assert.deepEqual(await Promise.all([runtime.call(section), runtime.call(section)]), ['1.0.0','1.0.0']);
@@ -256,10 +267,13 @@ test('a signed service can add a private backend, rotate, and retire without a h
   await install('1.1.0');
   assert.deepEqual(await runtime.desktop(section, 'get'), { data: '1.1.0' });
   await store.change(id, 'disable');
+  assert.equal(observer.registry().workspaces[section], undefined);
   await assert.rejects(runtime.call(section), { status: 404 });
   await store.change(id, 'enable');
+  assert.equal(observer.registry().workspaces[section], id);
   assert.equal(await runtime.call(section), '1.1.0');
   await store.change(id, 'uninstall');
+  assert.equal(observer.registry().workspaces[section], undefined);
   await runtime.close();
   assert.deepEqual(events, ['open:1.0.0','close:1.0.0','open:1.1.0','close:1.1.0','open:1.1.0','close:1.1.0']);
 });

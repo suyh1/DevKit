@@ -42,7 +42,11 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
   const active = new Map(), closing = new Map(), requests = new Set();
   const bindings = serviceBindings(plugins);
   let stopped = false, background, declarations, live;
-  const registry = () => live ??= plugins.snapshot().registry;
+  let observed;
+  function registry() {
+    if (!stopped && (!live || observed !== plugins.activationStamp?.())) refresh();
+    return live ??= plugins.snapshot().registry;
+  }
   const started = new Map();
   function retire(section) {
     const entry = active.get(section);
@@ -101,7 +105,9 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
   };
   function refresh() {
     if (stopped) return;
+    const stamp = plugins.activationStamp?.();
     const { revisions, registry, plugins:available = [] } = plugins.snapshot();
+    observed = stamp;
     live = registry;
     // Bind preconfigured environment grants to a verified publisher even
     // before installation. Only the live registry can dispatch a request.
@@ -128,7 +134,7 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
   const unsubscribe = plugins.onChange(refresh);
   return {
     registry,
-    declarations() { if (!declarations) refresh(); return declarations ?? {}; },
+    declarations() { registry(); return declarations ?? {}; },
     start(allowed = () => true) { background = allowed; refresh(); },
     call,
     protocol(protocol, scope, ...args) {

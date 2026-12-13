@@ -353,6 +353,12 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       });
     return { plugins, revisions, styles, registry, desktop, ...(extensions.length && {extensions}), resources, collaboration, clients: activePackages.filter(p => p.client).map(p => p.id) };
   }
+  // A second CLI process commits activation by replacing a marker under this
+  // directory. The first request can arrive before fs.watch delivers the event.
+  function activationStamp() {
+    const stat = lstatSync(directory, { bigint: true, throwIfNoEntry: false });
+    return stat ? [stat.dev, stat.ino, stat.ctimeNs, stat.mtimeNs].join('/') : '';
+  }
   function list() { return snapshot().plugins; }
   function installedRevision(id) {
     const base = byId(id);
@@ -695,7 +701,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     return file(id, name);
   }
   const offline = createOfflineSource({ directory, readBaseline, readCache, publicKey, list, activate });
-  return { directory, shareTheme, invoke, searchProvider, list, snapshot, current, check, downloadAll, has, file, publicFile, withPlugin, install, previewImport, importFile, change, onChange, ...offline };
+  return { directory, activationStamp, shareTheme, invoke, searchProvider, list, snapshot, current, check, downloadAll, has, file, publicFile, withPlugin, install, previewImport, importFile, change, onChange, ...offline };
 }
 
 export let officialPlugins;
