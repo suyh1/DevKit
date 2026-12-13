@@ -5,6 +5,9 @@ import type { Notify } from './ToastStack';
 
 type ToolClient = {
   defaults?: Options;
+  presentation?(options: Options): { input: import('./CodeEditor').EditorLanguage; output: import('./CodeEditor').EditorLanguage; extension: string; preview?: boolean; sample?: string };
+  result?(options: Options): { table?: ',' | '\t'; note?: string };
+  Result?: ComponentType<{ text:string; source:string; options:Options; onCopy(text:string):void }>;
   inputLimit?: number;
   validate?(options: Options): void;
   mergeOutput?(previous: string, next: string): string;

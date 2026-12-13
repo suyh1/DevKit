@@ -1,3 +1,4 @@
+import { toolClient } from './tool-clients';
 import { useActiveCatalog } from './active-catalog';
 import ActionPopover from './ActionPopover';
 import FloatingDetails from './FloatingDetails';
@@ -90,6 +91,7 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
   const outputLanguage: EditorLanguage = presentation?.output ?? (active === 'yaml' ? task.options.mode === 'yaml-toml' ? 'toml' : task.options.mode === 'yaml-json' ? 'json' : 'yaml' : active === 'sql' || analysisExtension === 'sql' ? 'sql' : active === 'diff' ? 'diff' : analysisExtension === 'json' || ['json', 'jwt', 'regex', 'csv-json', 'url-inspect'].includes(active) ? 'json' : 'text');
   const canPreview = (active === 'pseudonym' || tableOutput || protoMode === 'decode' || (presentation?.preview ?? previewTools.includes(active))) && !(active === 'yaml' && outputLanguage !== 'json') && !!task.output;
   const currentResult = task.status === 'success';
+  const resultNote = currentResult && toolClient(active)?.result?.(task.options).note;
   const showPreview = preview && canPreview && currentResult;
   const wrapping = wrap ?? preferences.wrap, arrangement = layout ?? preferences.layout;
   useEffect(() => { if (task.status === 'success') setDocumentTab('output'); }, [task.status]);
@@ -217,7 +219,7 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
     {active === 'regex' && task.options.mode === 'replace' && currentResult && <p className="preview-note">{task.matchCount} 个匹配</p>}
     <ResultSelection onCopy={copy}><div className="raw-result motion-mode" inert={showPreview} hidden={showPreview}><CodeEditor label="处理结果" language={outputLanguage} value={task.output} readOnly {...editorProps} /></div>{showPreview && <div className="result-preview">{active === 'pseudonym' ? <AliasPreview text={task.output} fields={task.options.keys} namespace={task.options.salt} /> : tableOutput ? <AnalysisTable tool={active} text={task.output} reconcile={active === 'reconcile' ? { left: task.input, right: task.options.target } : undefined} /> : <ToolResult id={active} text={task.output} source={task.input} options={task.options} expected={expected} onExpected={setExpected} onCopy={text => void copy(text)} />}</div>}{!task.output && <div className="empty-state"><TerminalSquare size={28} strokeWidth={1.4} /><strong>{busy ? '正在你的设备上处理' : currentResult ? '处理完成，结果为空' : experience.output}</strong><p>{busy ? '可切换任务继续工作，也可以取消。' : currentResult ? '输出为 0 字符，可复制或导出空文本。' : generated ? '设置左侧参数后生成，可逐项复制结果。' : experience.hint}</p>{!busy && !currentResult && !generated && !task.input && <div className="empty-state-actions"><button type="button" className="secondary-button" onClick={sample}><FlaskConical size={13} />填入示例</button></div>}</div>}</ResultSelection>
     {currentResult && active === 'text' && <small className="preview-note">输入 {task.input.split('\n').length} 行 · 输出 {task.output.split('\n').length} 行</small>}
-    {currentResult && active === 'mock-data' && <small className="preview-note">种子 {task.options.seed} · {task.options.count} 条 · {task.options.format.toUpperCase()}</small>}
+    {resultNote && <small className="preview-note">{resultNote}</small>}
     {currentResult && workflow === 'codec' && <div className="conversion-summary"><span>输入 {task.input.length.toLocaleString()} 字符</span><ArrowRight size={13} /><span>输出 {task.output.length.toLocaleString()} 字符</span><small>差值 {task.output.length - task.input.length >= 0 ? '+' : ''}{(task.output.length - task.input.length).toLocaleString()}</small></div>}
     <div className="editor-footer"><span>{task.output.length.toLocaleString()} 字符 · {outputLanguage.toUpperCase()}</span>{currentResult ? <span className="success-text"><Check size={12} />当前结果</span> : task.output && <span className="previous-result">上次结果</span>}</div>
   </section>;

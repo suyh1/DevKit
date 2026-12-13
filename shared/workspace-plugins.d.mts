@@ -1,5 +1,8 @@
-export type PluginRegistry = Record<'workspaces' | 'tools' | 'protocols' | 'features', Record<string, string>>;
-type Package = { id: string; kind?: string; capability?: string; tools?: string[]; contributes?: Partial<Record<keyof PluginRegistry, string[]>> };
+export type SharedDeclaration = {id:string;name:string;description:string;readLabel:string;
+  permissions:{key:string;label:string;detail:string;risk:string}[]};
+export type PluginRegistry = Record<'workspaces' | 'tools' | 'protocols' | 'features', Record<string, string>> &
+  { sharing?: Record<string,SharedDeclaration> };
+type Package = { id: string; kind?: string; capability?: string; tools?: string[]; contributes?: Partial<Record<'workspaces' | 'tools' | 'protocols' | 'features', string[]>> };
 export function workspaceProvider(section: string): string | undefined;
 export function toolProviderName(id: string): string | undefined;
 export const builtInToolIds: ReadonlySet<string>;

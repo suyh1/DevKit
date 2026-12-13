@@ -1,3 +1,4 @@
+import { toolClient } from './tool-clients';
 import { TextInput } from './TextControl';
 import { useMemo, useState } from 'react';
 import { MotionDetails, MotionButton } from './Motion';
@@ -68,7 +69,10 @@ export default function ToolResult({ id, text, source, options, expected, onExpe
   if (id === 'env' && options.mode === 'compare') return <EnvChanges text={text} source={source} target={options.target ?? ''} />;
   if (id === 'timestamp' && options.mode === 'batch') return <ResultTable columnLimit={30} records={parseCsv(text, '\t')} />;
   if (id === 'markdown-table') return <ResultTable columnLimit={30} records={parseCsv(options.mode === 'delimited' ? text : source, options.delimiter === 'tab' ? '\t' : ',')} />;
-  if (id === 'mock-data' && options.format === 'csv') { try { return <ResultTable columnLimit={30} records={parseCsv(text, ',')} />; } catch { return fallback; } }
+  const client = toolClient(id);
+  if (client?.Result) return <client.Result text={text} source={source} options={options} onCopy={onCopy} />;
+  const delimiter = client?.result?.(options).table;
+  if (delimiter) { try { return <ResultTable columnLimit={30} records={parseCsv(text, delimiter)} />; } catch { return fallback; } }
   if (id === 'diff' && options.mode === 'json') {
     const report = JSON.parse(text) as JsonChange[] | { changes: JsonChange[]; ignored: number };
     const rows = Array.isArray(report) ? report : report.changes;

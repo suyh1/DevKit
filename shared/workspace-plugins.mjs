@@ -52,8 +52,17 @@ export function createPluginRegistry(active) {
     }
     for (const id of slots.workspaces ?? []) {
       const owner = desktopOwner('workspaces', id);
-      if (owner === plugin.id || (!owner && plugin.capability === 'workspace-ui-v1' && !Object.hasOwn(registry.workspaces, id)))
+      if (owner === plugin.id || (!owner && plugin.capability === 'workspace-ui-v1' && !Object.hasOwn(registry.workspaces, id))) {
         registry.workspaces[id] = plugin.id;
+        if (plugin.format === 2 && plugin.service && plugin.permissions) {
+          const entry = plugin.desktop?.find(e=>e.group === 'workspaces' && e.id === id);
+          const sharing = registry.sharing ??= {};
+          sharing[id] = { id, name:entry?.name ?? plugin.name, description:entry?.description ?? plugin.description,
+            readLabel:entry?.readLabel ?? '已授权的内容', permissions:plugin.permissions.map(p=>({
+              key:p.id,label:p.label,detail:p.detail ?? p.label,risk:p.risk
+            })) };
+        }
+      }
     }
     for (const id of slots.tools ?? []) {
       const owner = desktopOwner('tools', id);

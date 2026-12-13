@@ -24,7 +24,6 @@ import "./sharing.css";
 import { auditAction, auditOutcome } from './audit-labels';
 
 const opsReadLabels: Record<string, string> = {
-  'project-archive': '已有打包任务与成品信息',
   'db-workbench': '数据库与缓存连接档案',
   containers: '容器状态和 Compose 项目',
   'cron-jobs': '任务定义和执行记录',
@@ -49,8 +48,6 @@ const servicesCatalog = ({ protocols, features }: PluginRegistry) => [
       { key: "probe", label: "检测项目入口", detail: "允许由主机探测项目地址的可达性" },
     ],
   },
-  { id: 'project-archive', name: '代码项目打包', description: '在授权目录内打包源码和下载成品',
-    permissions: [{key:'create',label:'创建打包',detail:'浏览项目、保存规则和执行打包。'}, {key:'download',label:'下载成品',detail:'下载所属任务生成的归档或分卷。'}] },
   {
     id: 'file-shares',
     name: '本机文件共享管理',
@@ -71,12 +68,6 @@ const servicesCatalog = ({ protocols, features }: PluginRegistry) => [
     name: '局域网快传',
     description: '文件与文字互传',
     permissions: [{ key: 'edit', label: '发送与移除', detail: '可向共享收件箱发送内容，也可从所有设备的收件箱移除条目。' }],
-  },
-  {
-    id: 'mock',
-    name: '接口模拟服务',
-    description: '多场景响应与调用记录',
-    permissions: [{ key: 'edit', label: '编辑与发布模拟接口', detail: '可维护响应场景、发布或撤下接口，以及更换调用地址。' }],
   },
   {
     id: 'dev-docs',
@@ -278,8 +269,9 @@ const servicesCatalog = ({ protocols, features }: PluginRegistry) => [
   },
 ] as const;
 
-type SharingService = ReturnType<typeof servicesCatalog>[number];
-type ServiceId = SharingService['id'];
+type ServiceId = keyof SharingServices;
+type SharingService = { id:ServiceId; name:string; description:string; readLabel?:string;
+  permissions:readonly {key:string;label:string;detail:string}[] };
 
 const collaborationPresetIds = new Set<ServiceId>([
   'projects', 'file-shares', 'project-archive', 'git', 'transfer', 'mock', 'dev-docs', 'knowledge', 'whiteboard', 'project-todos', 'http', 'env-vault', 'runbooks', 'audit-release',
@@ -425,7 +417,12 @@ export function SharingButton() {
 }
 
 export function registeredSharingServices(registry: PluginRegistry) {
-  const serviceCatalog = servicesCatalog(registry).filter(({ id }) => Object.hasOwn(registry.workspaces, id));
+  const serviceCatalog: SharingService[] = servicesCatalog(registry).filter(({id}) =>
+    Object.hasOwn(registry.workspaces,id) && !registry.sharing?.[id]);
+  for (const item of Object.values(registry.sharing ?? {})) {
+    if (Object.hasOwn(registry.workspaces,item.id) && Object.hasOwn(emptySharingServices(),item.id))
+      serviceCatalog.push({...item,id:item.id as ServiceId});
+  }
   // Changing the visible services must not overwrite grants for disabled plugins.
   function applyAvailable(current: SharingServices, next: SharingServices): SharingServices {
     return { ...current, ...Object.fromEntries(serviceCatalog.map(({ id, permissions }) => {
@@ -835,12 +832,11 @@ function SharingPanel({
                                   ? "接口文档与环境"
                                   : service.id === 'lan-hosts' ? '主机名称、地址、分组与标签'
                                   : service.id === 'transfer' ? '收件箱中的条目，受保护内容须凭取件密码领取'
-                                  : service.id === 'mock' ? '模拟接口、调用地址和近期记录'
                                   : service.id === 'relay' ? '服务入口、转发规则和运行状态'
                                   : service.id === 'whiteboard' ? '白板、截图和全部标注'
                                   : service.id === 'file-shares' ? '和下载已发布的文件与文件夹'
                                   : service.id === 'git' ? '已发布仓库的代码差异、分支、标签与提交历史'
-                                  : service.id === 'dev-docs' ? '全部开发文档及历史版本' : service.id === 'knowledge' ? '全部团队文档及历史版本' : service.id === 'project-todos' ? '已发布的待办清单' : opsReadLabels[service.id] || "项目与档案"}
+                                  : service.id === 'dev-docs' ? '全部开发文档及历史版本' : service.id === 'knowledge' ? '全部团队文档及历史版本' : service.id === 'project-todos' ? '已发布的待办清单' : service.readLabel || opsReadLabels[service.id] || "项目与档案"}
                               。
                             </p>
                             {permCount >= 2 && (

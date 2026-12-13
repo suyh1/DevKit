@@ -32,7 +32,6 @@ const fields: Partial<Record<ToolId, Field[]>> = {
     { key: 'justify', label: '主轴对齐', entries: [['flex-start','起点'],['center','居中'],['flex-end','终点'],['space-between','两端'],['space-around','环绕'],['space-evenly','等距']] },
     { key: 'align', label: '交叉轴对齐', entries: [['stretch','拉伸'],['flex-start','起点'],['center','居中'],['flex-end','终点']] },
   ],
-  'mock-data': [{ key: 'source', label: '输入来源', entries: [['example', 'JSON 示例'], ['schema', 'Schema 子集']] }, { key: 'count', label: '记录数量', min: 1, max: 1000 }, { key: 'seed', label: '随机种子', placeholder: 'devkit' }, { key: 'format', label: '输出格式', entries: [['json', 'JSON'], ['csv', 'CSV']] }, { key: 'rules', label: '字段规则 JSON', placeholder: '{"id":"sequence","name":"name"}' }],
   xml: [{ key: 'mode', label: '处理方式', entries: [['format', '格式化'], ['compact', '压缩']] }, { key: 'indent', label: '缩进', entries: [['2', '2 空格'], ['4', '4 空格']] }],
   gzip: [{ key: 'mode', label: '转换方向', entries: [['compress', '文本 → GZip Base64'], ['decompress', 'GZip Base64 → 文本']] }],
   ulid: [{ key: 'mode', label: '处理方式', entries: [['generate', '生成（输入数量）'], ['parse', '解析（每行一个）']] }],

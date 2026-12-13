@@ -14,6 +14,7 @@ export const installedFields = new Map<string,OptionField[]>();
 export type DesktopEntry = {
   provider: string; group: 'tools' | 'workspaces'; id: string; name: string; description: string;
   sample?: string; input?: string; output?: string; action?: string; component?: string;
+  guide?: import('./shared-workspace-guides').SharedWorkspaceGuide;
   fields?: OptionField[]; declared?: boolean; commands?: string[]; examples?: string[];
 };
 
@@ -80,8 +81,8 @@ export function syncDesktopEntries(entries: DesktopEntry[], registry: PluginRegi
           const guide = sharedWorkspaceGuides[id];
           workspaceModules[existing] = { ...base, name, description };
           workspaceModuleNav[id] = { ...nav, hint: description };
-          sharedWorkspaceGuides[id] = { ...guide, summary: description,
-            keywords: [...(guide.keywords ?? []), ...(entry.commands ?? [])] };
+          sharedWorkspaceGuides[id] = { ...(entry.guide ?? guide), summary: entry.guide?.summary ?? description,
+            keywords: [...(entry.guide?.keywords ?? guide.keywords ?? []), ...(entry.commands ?? [])] };
           cleanup.push(() => {
             workspaceModules[existing] = base;
             workspaceModuleNav[id] = nav;
@@ -96,7 +97,7 @@ export function syncDesktopEntries(entries: DesktopEntry[], registry: PluginRegi
       workspaceModules.push(panel);
       ids.push(id);
       workspaceModuleNav[id] = { Icon: BookOpen, hint: description };
-      sharedWorkspaceGuides[id] = { id, tagline: name, summary: description, scenarios: entry.examples ?? [],
+      sharedWorkspaceGuides[id] = entry.guide ?? { id, tagline: name, summary: description, scenarios: entry.examples ?? [],
         prerequisites: [], steps: [{ title: name, detail: description }], playbooks: [], permissions: [],
         storage: '由插件管理。', tips: [], related: [], keywords: entry.commands ?? [] };
       cleanup.push(() => {
