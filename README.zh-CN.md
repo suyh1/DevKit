@@ -608,7 +608,7 @@ npm run test:docs
 npm test
 npm run test:desktop
 npm run test:projects
-npm run test:git
+npm --prefix ../DevKit-Plugins run test:git
 npm run test:release
 npm run test:electron
 npm run build

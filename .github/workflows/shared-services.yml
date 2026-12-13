@@ -36,7 +36,7 @@ jobs:
       - uses: ./.github/actions/integration-plugins
       - run: sudo apt-get update -qq && sudo apt-get install -y mysql-client postgresql-client nginx
       - run: docker pull nginx:stable-alpine
-      - run: node --test server/shared-services-live.check.mjs
+      - run: npm --prefix .devkit-plugins run test:live
         env:
           DEVKIT_LIVE_SERVICES: '1'
           DEVKIT_DB_TEST_PASSWORD: devkit-ci-local
