@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {directory} from './plugin-directory';
+import {catalogLabels,directory} from './plugin-directory';
 import type {OfficialPlugin} from './official-plugins';
 
 const sample={id:'demo',name:'Test',publisher:'example',logicalId:'demo',category:'task.a',categoryName:'Category A',
@@ -37,4 +37,22 @@ it('keeps primary group order when an earlier row contributes a later secondary 
     {...list[0],id:'last',logicalId:'last',category:'task.b'}];
   const result=directory(packages,{term:'',filter:'all',category:'',domain:'',additional:''},'',{});
   expect(result.groups.map(g=>g.id)).toEqual(['task.a','task.c','task.b']);
+});
+
+it('changes only signed catalog labels, preserving entry filters and selected platform in either language',()=>{
+  const packages=list.map(item=>({...item,nameEn:'Signed sample',descriptionEn:'Details',tags:['raw'],
+    translations:{categories:{'task.a':['原分类','Primary'],'task.b':['次分类','Secondary']},
+      domains:{alpha:['领域甲','Alpha'],beta:['领域乙','Beta']},tags:{raw:['原样','Raw']},
+      'entry-groups':{tools:['工具','Tools'],workspaces:['工作区','Workspaces']}}}));
+  const filters={term:'次分类',category:'task.b',domain:'beta',filter:'all',additional:''};
+  for (const language of ['zh','en'] as const) {
+    const result=directory(packages,{...filters,language},'',{'example/demo':'c'});
+    expect(result.groups[0].name).toBe(language==='zh'?'次分类':'Secondary');
+    expect(result.domains.get('beta')).toBe(language==='zh'?'领域乙':'Beta');
+    expect(result.groups[0].items).toEqual([packages[2]]);
+    expect(result.results.get('example/demo')?.outcomes).toEqual(['Second']);
+    expect(directory(packages,{...filters,language,term:'primary'},'',{}).groups).toHaveLength(0);
+  }
+  expect(catalogLabels(packages[0],'en')).toEqual({name:'Signed sample',description:'Details',tags:['Raw'],groups:['Tools','Workspaces']});
+  expect(catalogLabels(list[0],'en').name).toBe(list[0].name);
 });

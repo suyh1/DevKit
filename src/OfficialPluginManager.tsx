@@ -12,7 +12,7 @@ import { OfflineFolder, OfflineNotices, PluginDownloads, useOfflineLibrary } fro
 import { LanNotices, LanSource, useLanLibrary } from './LanPluginLibrary';
 import { PluginShareBanner, PluginShareSetup, type PluginShare } from './PluginSharing';
 import SegmentedControl from './SegmentedControl';
-import { directory, logicalKey } from './plugin-directory';
+import { catalogLabels, type CatalogLanguage, directory, logicalKey } from './plugin-directory';
 import './official-plugins.css';
 
 const icons = new Map([['checklist', ListChecks], ['diagram', Network], ['server', Server], ['search', Search],
@@ -45,11 +45,15 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
   const failures = new Map(sameSource ? errors.map(row => [row.plugin.id, row.error]) : []);
   const confirm = useConfirmation();
   const [query, setQuery] = useState(''), [filter, setFilter] = useState('all');
+  const [language,setLanguage] = useState<CatalogLanguage>(() => {
+    try { return localStorage.getItem('devkit:catalog-language')==='en'?'en':'zh'; }
+    catch { return 'zh'; }
+  });
   const [category, setCategory] = useState('');
   const [additional,setAdditional]=useState(''), [domain,setDomain]=useState('');
   const [choices,setChoices]=useState<Record<string,string>>({});
   const {categories,counts,domains,variants,results,selectedCategory,groups}=directory(plugins,
-    {term:query.trim().toLowerCase(),filter,category,additional,domain},target,choices);
+    {term:query.trim().toLowerCase(),filter,category,additional,domain,language},target,choices);
   const visible = groups.flatMap(group => group.items);
   const eligible = (p: OfficialPlugin) => p.status === 'available' || p.status === 'incompatible' || !!p.updateAvailable;
   const candidates = visible.filter(eligible);
@@ -312,16 +316,24 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
     </div>
     {(!fromLibrary || !!plugins.length) && <div className="official-plugin-filters">
       <input type="search" aria-label="搜索官方插件" placeholder="搜索名称、用途或 ID" value={query} onChange={e => setQuery(e.target.value)} />
+      <select aria-label="目录语言" title="插件名称、分类与领域的显示语言" value={language} onChange={e => {
+        const next=e.currentTarget.value==='en'?'en':'zh';
+        setLanguage(next);
+        try { localStorage.setItem('devkit:catalog-language',next); } catch { /* This session only. */ }
+      }}>
+        <option value="zh">简体中文</option>
+        <option value="en">English</option>
+      </select>
       <select aria-label="插件分类" aria-controls="official-plugin-groups" value={selectedCategory} onChange={e => {setCategory(e.target.value);setAdditional('')}}>
-        <option value="">全部分类</option>
+        <option value="">{language==='en'?'All categories':'全部分类'}</option>
         {[...categories.values()].map(({ id, name }) => <option value={id} key={id}>{name}（{counts.get(id)?.size??0}）</option>)}
       </select>
       {selectedCategory && <select aria-label="并选分类" value={additional} onChange={e=>setAdditional(e.target.value)}>
-        <option value="">添加另一分类</option>
+        <option value="">{language==='en'?'Add category':'添加另一分类'}</option>
         {[...categories.values()].filter(c=>c.id!==selectedCategory).map(c=><option value={c.id} key={c.id}>{c.name}</option>)}
       </select>}
       {!!domains.size && <select aria-label="插件领域" value={domains.has(domain)?domain:''} onChange={e=>setDomain(e.target.value)}>
-        <option value="">全部领域</option>
+        <option value="">{language==='en'?'All domains':'全部领域'}</option>
         {[...domains].map(([id,name])=><option value={id} key={id}>{name}</option>)}
       </select>}
       <SegmentedControl label="插件状态" value={filter}
@@ -352,15 +364,18 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
         role="group" aria-labelledby={'plugin-category-' + group.id}>
         <h2 className="plugin-category-title" id={'plugin-category-' + group.id}>{group.name}<small>{group.items.length} 个插件</small></h2>
         {group.items.map(p => {
+          const labels=catalogLabels(p,language);
           const key=logicalKey(p), targets=variants.get(key)!;
           const Icon = icons.get(p.icon || '') || Package;
           return <section data-resource-card key={p.id} tabIndex={-1} data-plugin-id={p.id} data-selected={p.id === selected}>
-            <div><h3>{fromLibrary && eligible(p) && <input className="offline-pick" type="checkbox" aria-label={'选择' + p.name} disabled={!!busy}
+            <div><h3>{fromLibrary && eligible(p) && <input className="offline-pick" type="checkbox" aria-label={'选择' + labels.name} disabled={!!busy}
               checked={picked.has(p.id)} onChange={() => setPicked(previous => {
                 const next = new Set(previous);
                 if (next.has(p.id)) next.delete(p.id); else next.add(p.id);
                 return next;
-              })} />}<Icon size={20} aria-hidden="true" /><OverflowName name={p.name} /></h3><p>{selectedCategory && p.logicalId ? results.get(key)?.outcomes.join(' · ') : p.description}</p>
+              })} />}<Icon size={20} aria-hidden="true" /><OverflowName name={labels.name} /></h3>
+            <p>{selectedCategory && p.logicalId && language==='zh' ? results.get(key)?.outcomes.join(' · ') : labels.description}</p>
+            {!!(labels.groups.length || labels.tags.length) && <small className="catalog-metadata">{[...labels.groups,...labels.tags].join(' · ')}</small>}
             {targets.length>1 && <label>目标平台 <select className="plugin-target" disabled={!!busy} value={p.id}
               onChange={e=>setChoices({...choices,[key]:e.target.value})}>
               {targets.map(v=><option key={v.id} value={v.id}>{v.platforms?.join(' / ')||v.id} · {v.status==='enabled'?'已启用':v.status==='disabled'?'已停用':v.status==='available'?'未安装':'需更新'}</option>)}

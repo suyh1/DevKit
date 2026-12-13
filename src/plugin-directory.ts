@@ -2,10 +2,28 @@ import type { OfficialPlugin } from './official-plugins';
 import { entries } from '../shared/plugin-contract-v2.mjs';
 
 export const logicalKey=(p:OfficialPlugin)=>p.publisher && p.logicalId ? p.publisher+'/'+p.logicalId : p.id;
+export type CatalogLanguage = 'zh' | 'en';
+export function catalogLabels(p:OfficialPlugin, language:CatalogLanguage) {
+  const english=language==='en';
+  const name=english && p.nameEn || p.name;
+  const description=english && p.descriptionEn || p.description;
+  const label=(table:string,key:string) => {
+    const pair=p.translations?.[table]?.[key];
+    return pair?.[english?1:0] || pair?.[0] || key;
+  };
+  const tags=(p.tags??[]).map(key=>label('tags',key));
+  const groups=Object.keys(p.contributes??{}).filter(key=>p.contributes?.[key]?.length && p.translations?.['entry-groups']?.[key])
+    .map(key=>label('entry-groups',key));
+  return {name,description,groups,tags};
+}
 type Group={id:string;name:string;items:OfficialPlugin[]};
-export function directory(packages:OfficialPlugin[], filters:{term:string;filter:string;category:string;additional:string;domain:string},
+export function directory(packages:OfficialPlugin[], filters:{term:string;filter:string;category:string;additional:string;domain:string;language?:CatalogLanguage},
     preferred:string, choices:Record<string,string>) {
-  const {filter,term,domain}=filters;
+  const {filter,term,domain,language='zh'}=filters;
+  const index=language==='en'?1:0;
+  const categoryName=(p:OfficialPlugin,id:string) => p.translations?.categories?.[id]?.[index] ||
+    (p.category===id ? (index && p.categoryEn || p.categoryName) : undefined) ||
+    p.translations?.categories?.[id]?.[0] || (id==='other'?(index?'Other':'其他'):(index?'Unknown category':'未识别分类'));
   const categories=new Map<string,Group>();
   const domains=new Map<string,string>();
   const variants=new Map<string,OfficialPlugin[]>();
@@ -15,7 +33,7 @@ export function directory(packages:OfficialPlugin[], filters:{term:string;filter
   // category before its first primary package, including in offline views.
   for (const p of packages) {
     const id=p.category;
-    if (id && !categories.has(id))categories.set(id,{id,name:p.translations?.categories?.[id]?.[0] || p.categoryName || '未识别分类',items:[]});
+    if (id && !categories.has(id))categories.set(id,{id,name:categoryName(p,id),items:[]});
   }
   const rows=packages.map(p=>{
     const rules=p.logicalId && p.contributes ? entries(p) : [{category:p.category||'other',domains:[] as string[],outcome:p.description}];
@@ -25,8 +43,8 @@ export function directory(packages:OfficialPlugin[], filters:{term:string;filter
         if (!previous.has(alias)) previous.set(alias,new Set());
         previous.get(alias)!.add(id);
       }
-      if(!categories.has(id))categories.set(id,{id,name:p.translations?.categories?.[id]?.[0] || (p.category===id ? p.categoryName : undefined) || (id==='other'?'其他':'未识别分类'),items:[]});
-      for(const d of rule.domains)domains.set(d,p.translations?.domains?.[d]?.[0]||d);
+      if(!categories.has(id))categories.set(id,{id,name:categoryName(p,id),items:[]});
+      for(const d of rule.domains)domains.set(d,p.translations?.domains?.[d]?.[index]||p.translations?.domains?.[d]?.[0]||d);
     }
     return {p,rules};
   });
@@ -43,8 +61,10 @@ export function directory(packages:OfficialPlugin[], filters:{term:string;filter
     if (filter==='updates' && !p.updateAvailable && p.status!=='incompatible')continue;
     const key=logicalKey(p);
     const found=rules.filter(r=>(!domains.has(domain)||r.domains.includes(domain)) &&
-      (!term||[p.name,p.description,p.id,p.filename,r.outcome,r.category,categories.get(r.category)?.name,
-        ...r.domains.map(d=>domains.get(d))].join(' ').toLowerCase().includes(term)));
+      (!term||[p.name,p.nameEn,p.description,p.descriptionEn,p.id,p.filename,r.outcome,r.category,
+        ...(p.translations?.categories?.[r.category]??[]),...(r.category===p.category?[p.categoryName,p.categoryEn]:[]),
+        ...r.domains.flatMap(d=>[d,...(p.translations?.domains?.[d]??[])]),
+        ...(p.tags??[]).flatMap(tag=>[tag,...(p.translations?.tags?.[tag]??[])])].join(' ').toLowerCase().includes(term)));
     for(const r of found) {
       if(!counts.has(r.category))counts.set(r.category,new Set());
       counts.get(r.category)!.add(key);

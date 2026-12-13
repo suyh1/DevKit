@@ -11,6 +11,7 @@ import { useSyncExternalStore } from 'react';
 
 export type PluginStatus = 'available' | 'enabled' | 'disabled' | 'incompatible';
 export type OfficialPlugin = {
+  nameEn?: string; descriptionEn?: string; categoryEn?: string; tags?: string[];
   configGuide?: import('../shared/config-directory.mjs').ConfigGuideEntry[];
   installedGuide?: import('../shared/config-directory.mjs').ConfigGuideEntry[];
   dependencyError?: string;

@@ -13,7 +13,7 @@
   font: inherit; font-size: 13px; color: inherit; background: var(--surface); border: 1px solid var(--line);
   border-radius: 8px; min-height: 36px; padding: 6px 10px;
 }
-.official-plugin-filters input { flex: 1; min-width: 145px; }
+.official-plugin-filters input { flex: 1 1 12rem; min-width: min(100%, 12rem); }
 .official-plugin-filters select { width: 11rem; max-width: 100%; }
 .official-plugin-controls { overflow: auto; overscroll-behavior: contain; }
 .official-plugin-controls:has(> *) { min-height: 54px; }
@@ -57,7 +57,7 @@
   .official-plugin-toolbar h1 { font-size: 17px; }
   .official-plugin-toolbar .secondary-button { font-size: 12px; padding-inline: 7px; }
   .official-plugin-filters .segmented-control { width: 100%; }
-  .official-plugin-filters input { min-width: 0; }
+  .official-plugin-filters input { min-width: 0; flex-basis: 100%; }
   .official-plugin-filters select { width: 46%; max-width: 11rem; }
   .official-plugin-list .plugin-grid { gap: 16px; }
   .official-plugin-group { gap: 8px; }
@@ -209,3 +209,19 @@
 }
 
 .plugin-target { max-width:100%; padding:4px; color:inherit; background:var(--surface); border:1px solid var(--line); border-radius:6px; }
+
+.official-plugin-filters select[aria-label="目录语言"] { width: 8rem; }
+.official-plugin-group .catalog-metadata {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  margin-bottom: 4px;
+}
+@container (max-width: 620px) {
+  .official-plugin-filters :is(select,select[aria-label="目录语言"]) {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 0;
+    width: auto;
+    max-width: 100%;
+  }
+}

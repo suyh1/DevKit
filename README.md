@@ -221,6 +221,8 @@ SSH management supports Windows x64, Linux amd64, Linux ARM64 and macOS on Apple
 
 ## Official plugins
 
+Use the catalog language selector in Official plugins to switch between Simplified Chinese and English. Names, descriptions, categories, domains, tags and entry groups use the translations in the signed package. Searches, filters, target platform, favorites, installation state and access grants stay in place.
+
 Open **官方插件** (Official plugins) in the desktop sidebar or run `devkit plugin` in a terminal. Both manage the desktop plugins for the current user. Filter by category, name, purpose or installation status. The workbench updates as you enable or disable plugins. Browsing a catalog, downloading a package or restoring old settings does not enable a plugin.
 
 **Installed locally** lists plugins even when offline. You can disable or remove them here, or reimport a package to repair damaged files. Updates, repairs and repeat imports preserve a disabled state. Batch installations continue after leaving the page. Return to see each result. Review a changed online version before installing it.
