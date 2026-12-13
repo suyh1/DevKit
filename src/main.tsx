@@ -3,6 +3,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import './theme.css';
+import { markAppearanceStartup } from './appearance-guard';
 
 class AppBoundary extends React.Component<React.PropsWithChildren, { failed: boolean }> {
   state = { failed: false };
@@ -18,4 +19,5 @@ class AppBoundary extends React.Component<React.PropsWithChildren, { failed: boo
   }
 }
 
+markAppearanceStartup();
 ReactDOM.createRoot(document.getElementById('root')!).render(<React.StrictMode><AppBoundary><App /></AppBoundary></React.StrictMode>);

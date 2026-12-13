@@ -48,6 +48,8 @@ import { toolIcons, categoryMeta } from './ui';
 import { ProjectReturn } from './related-workspaces';
 import TaskTrail from './TaskTrail';
 import { transferOrigin, sameTaskProvider, createTask, defaultPreferences, editTask, hasUnsavedTask, importWorkspace, normalizeFavorites, validatePreferences, sensitiveTaskSummary, snapshotTasks, workspaceFileByteLimit, workspaceSnapshot } from './workbench';
+import { resumeAppearance, suspendAppearance, useAppearanceFailure, watchAppearance } from './appearance-guard';
+import { disableLayout } from './AppearanceExtensions';
 import type { Preferences, Task } from './workbench';
 import { saveText } from './files';
 import packageInfo from '../package.json';
@@ -379,13 +381,38 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     finally { setSavingWorkspace(false); }
   }
   const {trial,setTrial} = useThemeTrial(page==='settings');
+  const failedAppearance = useAppearanceFailure();
+  const activeStyle = failedAppearance ? 'default' : normalizeThemeStyle(trial || preferences.themeStyle);
+  const appearanceNames = JSON.stringify([
+    ...plugins.extensions.filter(e=>'tokensVersion' in e && e.id===activeStyle).map(e=>e.name),
+    ...Object.keys(layout.current).flatMap(slot=>layout.active(slot).map(e=>e.name)),
+  ]);
+  useEffect(()=>watchAppearance(JSON.parse(appearanceNames)),[appearanceNames,failedAppearance]);
+  useEffect(()=>{
+    function recover(event:KeyboardEvent){
+      if(event.key==='F12' && event.shiftKey && (event.ctrlKey||event.metaKey)){
+        event.preventDefault();
+        if(!failedAppearance && appearanceNames!=='[]')suspendAppearance(JSON.parse(appearanceNames));
+      }
+    }
+    window.addEventListener('keydown',recover);
+    return ()=>window.removeEventListener('keydown',recover);
+  },[appearanceNames,failedAppearance]);
+  function disableAppearance(){
+    try {
+      disableLayout();
+      setTrial('');
+      setPreferences(current=>({...current,themeStyle:'default'}));
+      resumeAppearance();
+    } catch { notice('暂时无法保存，已继续使用基础界面。','error'); }
+  }
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const update = () => { document.documentElement.dataset.themeStyle = normalizeThemeStyle(trial || preferences.themeStyle); document.documentElement.dataset.theme = preferences.theme === 'system' ? media.matches ? 'dark' : 'light' : preferences.theme; };
+    const update = () => { document.documentElement.dataset.themeStyle = activeStyle; document.documentElement.dataset.theme = preferences.theme === 'system' ? media.matches ? 'dark' : 'light' : preferences.theme; };
     update(); media.addEventListener('change', update);
     try { localStorage.setItem('devkit:preferences', JSON.stringify(preferences)); } catch { notice('偏好设置无法持久保存；本次会话仍然生效。', 'error'); }
     return () => media.removeEventListener('change', update);
-  }, [preferences,trial,plugins.extensions]);
+  }, [preferences,activeStyle,plugins.extensions]);
   useEffect(() => { try { localStorage.setItem('devkit:favorites', JSON.stringify(favorites)); } catch { notice('收藏无法持久保存，请导出设置备份。', 'error'); } }, [favorites]);
   useEffect(() => { try { localStorage.setItem('devkit:colors', JSON.stringify(colorFavorites)); } catch { notice('收藏色无法保存，请导出备份。', 'error'); } }, [colorFavorites]);
   useEffect(() => {
@@ -447,6 +474,12 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   const searchShortcut = modShortcut('K');
   const runShortcut = modShortcut('↵');
   return <div data-navigation={layout.navigation} data-frame={layout.frame} data-overview={layout.overview} data-card={layout.card} className={`app ${collapsed ? narrow ? 'drawer-closed' : 'sidebar-collapsed' : ''}`} data-density={preferences.density} style={{ '--code-size': `${preferences.fontSize}px` } as CSSProperties}>
+{failedAppearance && <aside className="appearance-recovery" role="alert">
+      <strong>已切换到基础界面</strong>
+      <span>{failedAppearance.length ? '暂停使用的外观扩展有'+failedAppearance.join('、')+'。' : ''}当前工作内容已保留。</span>
+      <button className="secondary-button" onClick={resumeAppearance}>重试</button>
+      <button className="secondary-button" onClick={disableAppearance}>停用这组外观</button>
+    </aside>}
 <MotionPresence kind="drawer" present={!collapsed && narrow}>{!collapsed && narrow && <button className="sidebar-backdrop" tabIndex={-1} aria-label="关闭工具导航" onClick={() => setCollapsed(true)} />}</MotionPresence>
     {collapsed && !narrow && hint && <div role="tooltip" className="sidebar-hint" style={{left:hint.left,top:hint.top}}>{hint.label}</div>}
     <aside onPointerOver={e => { if (e.pointerType !== 'touch') showSidebarHint(e.target); }} onPointerLeave={() => setHint(undefined)} onFocus={e => showSidebarHint(e.target)} onBlur={() => setHint(undefined)} onClick={() => setHint(undefined)} inert={narrow && collapsed} className="sidebar" role={narrow && !collapsed ? 'dialog' : undefined} aria-modal={narrow && !collapsed ? true : undefined} aria-label="工具导航与工作台"><button className="brand" onClick={() => navigate('home')} title="工作台总览"><span className="brand-mark"><Code2 size={22} /></span><span className="brand-word"><strong>DevKit<span>.</span></strong><small>本地开发工作台</small></span></button>

@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useAppearanceFailure } from './appearance-guard';
 import { useOfficialPlugins } from './official-plugins';
 import { useConfirmation } from './Confirmation';
 
@@ -45,7 +46,12 @@ export function resolveLayout(extensions:Extension[],current:Selection) {
 }
 export function useLayout() {
   const {extensions}=useOfficialPlugins();
-  return resolveLayout(extensions,useSyncExternalStore(subscribe,selection,selection));
+  const current=useSyncExternalStore(subscribe,selection,selection);
+  return resolveLayout(extensions,useAppearanceFailure()?{}:current);
+}
+export function disableLayout(){
+  localStorage.removeItem(storage);
+  saved={};preview=undefined;notify();
 }
 function cancelPreview(){ if(preview){preview=undefined;notify()} }
 export function LayoutSettings({reset}:{reset:()=>void}) {
