@@ -12,7 +12,8 @@ export function workspacePluginFor(section, action) {
 
 // Filter the live registrations before exposing any assets to the guest.
 export function sharedPluginSnapshot(plugins, services) {
-  const { registry, revisions, styles = [], clients = [], resources = [], collaboration = [] } = plugins?.snapshot() ?? { registry: createPluginRegistry([]), revisions: {} };
+  const { registry, revisions, styles = [], extensions = [], clients = [], resources = [], collaboration = [] } = plugins?.snapshot() ?? { registry: createPluginRegistry([]), revisions: {} };
+  const themes = extensions.filter(e=>e.tokensVersion && e.surfaces.includes('portal'));
   const visible = new Set();
   for (const [section, provider] of Object.entries(registry.workspaces)) {
     if (!services[section]?.enabled) continue;
@@ -33,6 +34,7 @@ export function sharedPluginSnapshot(plugins, services) {
   const project = (slots, check = () => true) => Object.fromEntries(Object.entries(slots)
     .filter(([key, provider]) => (provider === 'core' || visible.has(provider)) && check(key)));
   return {
+    ...(themes.length && {extensions:themes}),
     clients: clients.filter(id => id === searchId && visible.has(id)),
     resources: resources.filter(id => services[id]?.enabled),
     collaboration: collaboration.filter(id => visible.has(id)),

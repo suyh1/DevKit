@@ -84,11 +84,13 @@ function PortalTheme({ mode, setMode, onGuide, onAbout }: { mode: DisplayMode; s
     document.addEventListener('pointerdown', closeOutside);
     return () => document.removeEventListener('pointerdown', closeOutside);
   }, []);
-  const [themeStyle, setThemeStyle] = useState(() => normalizeThemeStyle(preference("devkit:portal-theme-style", "default")));
+  const {extensions} = useOfficialPlugins();
+  const [savedStyle, setThemeStyle] = useState(() => preference("devkit:portal-theme-style", "default"));
+  const themeStyle = normalizeThemeStyle(savedStyle);
   useEffect(() => {
     document.documentElement.dataset.themeStyle = themeStyle;
-    remember("devkit:portal-theme-style", themeStyle);
-  }, [themeStyle]);
+    remember("devkit:portal-theme-style", savedStyle);
+  }, [savedStyle,themeStyle,extensions]);
   const [theme, setTheme] = useState<Theme>(() => {
     const saved = preference("devkit:portal-theme", "system");
     return ["system", "light", "dark"].includes(saved)

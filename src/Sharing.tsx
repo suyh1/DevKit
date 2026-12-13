@@ -423,6 +423,16 @@ export function registeredSharingServices(registry: PluginRegistry) {
     if (Object.hasOwn(registry.workspaces,item.id) && Object.hasOwn(emptySharingServices(),item.id))
       serviceCatalog.push({...item,id:item.id as ServiceId});
   }
+  // Old signed workspaces without localized grants can only edit fields
+  // already recognized by the settings schema. Never infer new privileges.
+  const known = emptySharingServices();
+  for (const id of Object.keys(registry.workspaces) as ServiceId[]) {
+    if (!Object.hasOwn(known,id) || serviceCatalog.some(s=>s.id===id)) continue;
+    serviceCatalog.push({id,name:id,description:'请更新插件以查看权限说明。',readLabel:'该栏目提供的内容',
+      permissions:Object.keys(known[id]).filter(k=>k!=='enabled').map(key=>({
+        key,label:key,detail:'旧版插件未提供此权限的说明。'
+      }))});
+  }
   // Changing the visible services must not overwrite grants for disabled plugins.
   function applyAvailable(current: SharingServices, next: SharingServices): SharingServices {
     return { ...current, ...Object.fromEntries(serviceCatalog.map(({ id, permissions }) => {

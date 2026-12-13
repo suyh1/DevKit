@@ -347,8 +347,9 @@ module.exports = async function designSmoke(window, output) {
   await js('document.querySelector(".setting-theme-library summary").click()');
   await wait('document.querySelector(".setting-theme-library [popover]")?.matches(":popover-open")');
   assert.equal(await libraryHeight(), closedHeight, 'opening the theme library leaves its row stationary');
-  for (const style of ['default', 'minimal', 'organic', 'editorial', 'brutalist', 'soft', 'glass', 'gradient', 'retro', 'nord', 'cyber', 'sunset']) {
+  for (const style of require('./theme-fixtures.cjs').styles) {
     await js(`document.querySelector('input[name="theme-style"][value="${style}"]').click()`);
+    await js('document.querySelector(".theme-picker .primary-button")?.click()');
     for (const mode of ['light', 'dark']) {
       await js(`document.querySelector('.settings-page [aria-label="明暗模式"] button[value="${mode}"]').click()`);
       await wait(`document.documentElement.dataset.themeStyle === '${style}' && document.documentElement.dataset.theme === '${mode}'`);
@@ -368,10 +369,10 @@ module.exports = async function designSmoke(window, output) {
         assert.equal(appearance.overflow, false, `${style}/${mode}/${width} fits`);
         assert.equal(appearance.saved.themeStyle, style);
         assert.equal(appearance.saved.theme, mode);
-        if (style === 'soft') assert.equal(appearance.panelRadius, '22px');
-        if (style === 'glass') assert.ok(appearance.panelBlur.includes('blur(24px)'));
-        if (style === 'gradient') assert.ok(appearance.heroImage.includes('linear-gradient'), 'gradient hero must render in both modes');
-        if (style === 'retro') assert.equal(appearance.heroBorder, 'double');
+        if (style === require('./theme-fixtures.cjs').styles[5]) assert.equal(appearance.panelRadius, '22px');
+        if (style === require('./theme-fixtures.cjs').styles[6]) assert.ok(appearance.panelBlur.includes('blur(24px)'));
+        if (style === require('./theme-fixtures.cjs').styles[7]) assert.ok(appearance.heroImage.includes('linear-gradient'), 'gradient hero must render in both modes');
+        if (style === require('./theme-fixtures.cjs').styles[8]) assert.equal(appearance.heroBorder, 'double');
         const rgb = hex => hex.match(/[a-f0-9]{2}/gi).map(c => parseInt(c, 16) / 255).map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
         const lum = hex => rgb(hex).reduce((sum, c, index) => sum + c * [.2126, .7152, .0722][index], 0);
         const a = lum(appearance.background), b = lum(appearance.text);
@@ -387,6 +388,7 @@ module.exports = async function designSmoke(window, output) {
     }
   }
   await js(`document.querySelector('input[name="theme-style"][value="default"]').click()`);
+  await js('document.querySelector(".theme-picker .primary-button")?.click()');
   await js(`document.querySelector('.sidebar button[title="工作台"]').click()`);
   window.setSize(...size); window.setMinimumSize(...minimum);
   await fs.writeFile(path.join(output, 'design-report.json'), JSON.stringify(report, null, 2));

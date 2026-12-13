@@ -88,6 +88,7 @@ export default function Settings({ trial, setTrial, preferences, onChange, favor
                 className="theme-preview"
                 aria-hidden="true"
                 style={{
+                  '--preview-radius': style.preview.light['panel-radius'],
                   '--pv-l-bg': style.preview.light.bg,
                   '--pv-l-surface': style.preview.light.surface,
                   '--pv-l-accent': style.preview.light.accent,
@@ -118,7 +119,7 @@ export default function Settings({ trial, setTrial, preferences, onChange, favor
               </span>
             </label>;
           })}</div>
-          {trial && <div className="setting-row"><span>正在试用 · 30 秒后恢复</span>
+          {trial && <div className="theme-actions"><span>正在试用 · 30 秒后恢复</span>
             <button type="button" className="secondary-button" onClick={()=>setTrial?.('')}>取消试用</button>
             <button type="button" className="primary-button" onClick={()=>{update({themeStyle:trial});setTrial?.('')}}>应用主题</button></div>}
         </fieldset>

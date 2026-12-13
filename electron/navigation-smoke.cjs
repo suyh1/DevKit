@@ -34,7 +34,7 @@ module.exports = async function navigationSmoke(window, output) {
   const originalStyle = await js('document.documentElement.dataset.themeStyle');
   window.setContentSize(1440, 844);
   await settle();
-  for (const style of ['default', 'minimal', 'organic', 'editorial', 'brutalist', 'soft', 'glass', 'gradient', 'retro', 'nord', 'cyber', 'sunset']) {
+  for (const style of require('./theme-fixtures.cjs').styles) {
     for (const theme of ['light', 'dark']) {
       await js(`void Object.assign(document.documentElement.dataset, {themeStyle:'${style}', theme:'${theme}'})`);
       await open('data');
@@ -50,7 +50,7 @@ module.exports = async function navigationSmoke(window, output) {
       assert.equal(layer.hit, true, `${style} ${theme}: the panel receives pointer input across its surface`);
       assert.ok(Math.abs(layer.left-layer.sidebarRight-10) < 1, `${style} ${theme}: viewport positioning`);
       report.push(layer);
-      if (style === 'glass') await fs.writeFile(path.join(output, `navigation-glass-${theme}.png`), (await window.webContents.capturePage()).toPNG());
+      if (style === require('./theme-fixtures.cjs').styles[6]) await fs.writeFile(path.join(output, `navigation-translucent-${theme}.png`), (await window.webContents.capturePage()).toPNG());
       await key('Escape');
       await wait('!document.querySelector(".category-panel")');
     }

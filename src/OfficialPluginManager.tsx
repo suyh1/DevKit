@@ -12,6 +12,7 @@ import { OfflineFolder, OfflineNotices, PluginDownloads, useOfflineLibrary } fro
 import { LanNotices, LanSource, useLanLibrary } from './LanPluginLibrary';
 import { PluginShareBanner, PluginShareSetup, type PluginShare } from './PluginSharing';
 import SegmentedControl from './SegmentedControl';
+import { directory, logicalKey } from './plugin-directory';
 import './official-plugins.css';
 
 const icons = new Map([['checklist', ListChecks], ['diagram', Network], ['server', Server], ['search', Search],
@@ -45,25 +46,17 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
   const confirm = useConfirmation();
   const [query, setQuery] = useState(''), [filter, setFilter] = useState('all');
   const [category, setCategory] = useState('');
-  const term = query.trim().toLowerCase();
-  const categories = new Map<string, { id: string; name: string; items: OfficialPlugin[] }>();
-  for (const p of plugins) {
-    const id = p.category || 'other';
-    if (!categories.has(id)) categories.set(id, { id, name: p.categoryName || '其他', items: [] });
-    if (filter === 'installed' && p.status === 'available') continue;
-    if (filter === 'updates' && !p.updateAvailable && p.status !== 'incompatible') continue;
-    if (term && ![p.name, p.description, p.id, p.categoryName, p.filename].join(' ').toLowerCase().includes(term)) continue;
-    categories.get(id)!.items.push(p);
-  }
-  const selectedCategory = categories.has(category) ? category : '';
-  const groups = [...categories.values()].filter(group => group.items.length && (!selectedCategory || selectedCategory === group.id));
+  const [additional,setAdditional]=useState(''), [domain,setDomain]=useState('');
+  const [choices,setChoices]=useState<Record<string,string>>({});
+  const {categories,counts,domains,variants,results,selectedCategory,groups}=directory(plugins,
+    {term:query.trim().toLowerCase(),filter,category,additional,domain},target,choices);
   const visible = groups.flatMap(group => group.items);
   const eligible = (p: OfficialPlugin) => p.status === 'available' || p.status === 'incompatible' || !!p.updateAvailable;
   const candidates = visible.filter(eligible);
   const chosen = candidates.filter(p => picked.has(p.id));
   const all = !!candidates.length && chosen.length === candidates.length;
-  useEffect(() => { setPicked(new Set()); }, [query, filter, category, view, active, target, intent]);
-  function resetFilters() { setQuery(''); setCategory(''); setFilter('all'); }
+  useEffect(() => { setPicked(new Set()); }, [query, filter, category, additional, domain, choices, view, active, target, intent]);
+  function resetFilters() { setQuery(''); setCategory(''); setAdditional(''); setDomain(''); setChoices({}); setFilter('all'); }
   const retryable = plugins.filter(p => sameSource && eligible(p) && errors.some(row => row.plugin.id === p.id && row.plugin.sha256 === p.sha256));
   const [selected, setSelected] = useState(''), [operation, setBusy] = useState(''), [message, setMessage] = useState('');
   const busy = operation || batch?.current?.id;
@@ -73,7 +66,7 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (list.current) list.current.scrollTop = 0;
-  }, [query, filter, category, view]);
+  }, [query, filter, category, additional, domain, view]);
   function focusTarget() {
     const id = pendingFocus.current;
     if (loading || !id || !grid.current || grid.current.closest('[hidden]')) return;
@@ -314,10 +307,18 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
     </div>
     {(!fromLibrary || !!plugins.length) && <div className="official-plugin-filters">
       <input type="search" aria-label="搜索官方插件" placeholder="搜索名称、用途或 ID" value={query} onChange={e => setQuery(e.target.value)} />
-      <select aria-label="插件分类" aria-controls="official-plugin-groups" value={selectedCategory} onChange={e => setCategory(e.target.value)}>
+      <select aria-label="插件分类" aria-controls="official-plugin-groups" value={selectedCategory} onChange={e => {setCategory(e.target.value);setAdditional('')}}>
         <option value="">全部分类</option>
-        {[...categories.values()].map(({ id, name, items }) => <option value={id} key={id}>{name}（{items.length}）</option>)}
+        {[...categories.values()].map(({ id, name }) => <option value={id} key={id}>{name}（{counts.get(id)?.size??0}）</option>)}
       </select>
+      {selectedCategory && <select aria-label="并选分类" value={additional} onChange={e=>setAdditional(e.target.value)}>
+        <option value="">添加另一分类</option>
+        {[...categories.values()].filter(c=>c.id!==selectedCategory).map(c=><option value={c.id} key={c.id}>{c.name}</option>)}
+      </select>}
+      {!!domains.size && <select aria-label="插件领域" value={domains.has(domain)?domain:''} onChange={e=>setDomain(e.target.value)}>
+        <option value="">全部领域</option>
+        {[...domains].map(([id,name])=><option value={id} key={id}>{name}</option>)}
+      </select>}
       <SegmentedControl label="插件状态" value={filter}
         onChange={value => value === 'installed' && view === 'catalog' ? switchSource('local') : setFilter(value)}
         options={[{ value:'all', label:'全部' }, ...(!local ? [{ value:'installed', label:'已安装' }] : []), { value:'updates', label:'可更新' }]} />
@@ -346,6 +347,7 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
         role="group" aria-labelledby={'plugin-category-' + group.id}>
         <h2 className="plugin-category-title" id={'plugin-category-' + group.id}>{group.name}<small>{group.items.length} 个插件</small></h2>
         {group.items.map(p => {
+          const key=logicalKey(p), targets=variants.get(key)!;
           const Icon = icons.get(p.icon || '') || Package;
           return <section data-resource-card key={p.id} tabIndex={-1} data-plugin-id={p.id} data-selected={p.id === selected}>
             <div><h3>{fromLibrary && eligible(p) && <input className="offline-pick" type="checkbox" aria-label={'选择' + p.name} disabled={!!busy}
@@ -353,7 +355,12 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
                 const next = new Set(previous);
                 if (next.has(p.id)) next.delete(p.id); else next.add(p.id);
                 return next;
-              })} />}<Icon size={20} aria-hidden="true" /><OverflowName name={p.name} /></h3><p>{p.description}</p><small>{p.status === 'incompatible' ? p.recordedVersion ? 'v' + p.recordedVersion : '本机版本未知' : 'v' + (p.installedVersion || p.version)}{(p.updateAvailable || (p.status === 'incompatible' && !local)) && ' → v' + p.version}{!local && (' · ' + (p.size < 1000000 ? Math.ceil(p.size / 1000) + ' KB' : (p.size / 1000000).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' MB'))} · {{ enabled: '已启用', disabled: '已停用', available: '未安装', incompatible: '需修复或更新' }[p.status]}</small>
+              })} />}<Icon size={20} aria-hidden="true" /><OverflowName name={p.name} /></h3><p>{selectedCategory && p.logicalId ? results.get(key)?.outcomes.join(' · ') : p.description}</p>
+            {targets.length>1 && <label>目标平台 <select className="plugin-target" disabled={!!busy} value={p.id}
+              onChange={e=>setChoices({...choices,[key]:e.target.value})}>
+              {targets.map(v=><option key={v.id} value={v.id}>{v.platforms?.join(' / ')||v.id} · {v.status==='enabled'?'已启用':v.status==='disabled'?'已停用':v.status==='available'?'未安装':'需更新'}</option>)}
+            </select></label>}
+            <small>{p.status === 'incompatible' ? p.recordedVersion ? 'v' + p.recordedVersion : '本机版本未知' : 'v' + (p.installedVersion || p.version)}{(p.updateAvailable || (p.status === 'incompatible' && !local)) && ' → v' + p.version}{!local && (' · ' + (p.size < 1000000 ? Math.ceil(p.size / 1000) + ' KB' : (p.size / 1000000).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' MB'))} · {{ enabled: '已启用', disabled: '已停用', available: '未安装', incompatible: '需修复或更新' }[p.status]}</small>
             {p.status === 'incompatible' && <p>本机安装文件不完整或与当前版本不兼容。请重新导入或更新。{p.preference === 'disabled' ? '原选择为停用，修复后仍保持停用。' : p.preference === 'enabled' ? '原选择为启用。' : '原启停状态未知。'}</p>}
             {fromLibrary && failures.has(p.id) && <p role="alert">{failures.get(p.id)}</p>}
             </div>

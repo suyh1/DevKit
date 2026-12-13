@@ -27,7 +27,7 @@ module.exports = async function sharingSettingsSmoke(window, output) {
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     throw new Error(
-      `Sharing settings condition not met: ${expression}\n${await execute('document.querySelector(".sharing-panel")?.textContent')}`,
+      `Sharing settings condition not met: ${expression}\n${await execute('(document.querySelector(".sharing-panel") || document.querySelector(".workspace:not([hidden])"))?.innerText.slice(0,500)')}`,
     );
   };
   const click = async (text, selector = ".sharing-panel button", execute = js) => {

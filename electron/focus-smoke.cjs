@@ -54,20 +54,7 @@ module.exports = async function focusSmoke(wc, wait, output, narrow) {
     await click('button[aria-label=刷新文档]');
     await wait(wc, 'document.activeElement.matches("button[aria-label=刷新文档]")');
     assert.equal(await run('getComputedStyle(document.activeElement).outlineStyle'), 'none');
-    for (const style of [
-      'default',
-      'minimal',
-      'organic',
-      'editorial',
-      'brutalist',
-      'soft',
-      'glass',
-      'gradient',
-      'retro',
-      'nord',
-      'cyber',
-      'sunset',
-    ]) {
+    for (const style of require('./theme-fixtures.cjs').styles) {
       for (const theme of ['light', 'dark']) {
         await setTheme(theme, style);
         await focus(search);
@@ -83,7 +70,7 @@ module.exports = async function focusSmoke(wc, wait, output, narrow) {
         const mark = await run('getComputedStyle(document.activeElement).boxShadow');
         assert.ok(mark.includes(edge.color) && mark.includes('inset') && mark.includes('-1px'), mark);
         assert.equal(await run('getComputedStyle(document.activeElement).outlineStyle'), 'none');
-        if (style === (narrow ? 'organic' : 'default') && theme === (narrow ? 'dark' : 'light')) {
+        if (style === (narrow ? require('./theme-fixtures.cjs').styles[2] : 'default') && theme === (narrow ? 'dark' : 'light')) {
           const filename = 'focus-' + (narrow ? 'narrow-dark' : 'desktop-light') + '.png';
           // Wait for theme transitions and Chromium's compositor before capturing the field.
           await run('new Promise(resolve => setTimeout(() => requestAnimationFrame(resolve), 400))');

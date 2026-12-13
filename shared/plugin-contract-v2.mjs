@@ -38,7 +38,7 @@ export function validateDeclaration(item) {
     check(list(values.map(v=>objects?v?.id:v),id,0,128),'contributes.' + group);
     if (objects) for (const v of values) {
       check(label(v.name) && list(v.surfaces,s=>['desktop','portal','transfer'].includes(s),1,3),group + '.surfaces');
-      if (group === 'themes') check(item.kind === 'theme' && v.tokensVersion === 1 && asset(v.light) && asset(v.dark),group);
+      if (group === 'themes') check(item.kind === 'theme' && v.id !== 'default' && v.tokensVersion === 1 && asset(v.light) && asset(v.dark),group);
       else check(item.kind === 'ui' && slots.includes(v.slot) && v.layoutVersion === 1 && asset(v.layout) &&
         v.mode === (['overview.widgets','shell.status'].includes(v.slot)?'append':'replace'),group);
     }
@@ -115,6 +115,11 @@ function luminance(hex) {
 }
 export function validateTokens(tokens) {
   for (const [key,value] of Object.entries(tokens)) {
+    if (typeof value === 'string') {
+      if (['panel-radius','control-radius','work-panel-radius'].includes(key) && /^(?:[0-9]|1[0-9]|2[0-4])px$/.test(value)) continue;
+      if (key==='finish' && ['flat','plain','outline','translucent','raised','blend','double'].includes(value)) continue;
+      if (key==='heading' && ['system','serif','compact'].includes(value)) continue;
+    }
     if (!colors.has(key) || typeof value!=='string' || !/^#[a-f0-9]{6}$/i.test(value)) throw Error('Invalid token '+key);
   }
   for (const key of ['line','bg','surface','muted','text','accent','accent-ink']) if (!tokens[key]) throw Error('Missing token '+key);

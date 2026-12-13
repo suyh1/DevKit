@@ -9,7 +9,9 @@ import { createPluginRegistry, type PluginRegistry } from '../shared/workspace-p
 import { useSyncExternalStore } from 'react';
 
 export type PluginStatus = 'available' | 'enabled' | 'disabled' | 'incompatible';
-export type OfficialPlugin = { service?: { consent?: { enable: string; disable: string } }; online?: boolean; localOnly?: boolean; sha256?: string; id: string; category?: string; categoryName?: string; icon?: string; capability?: string; tools?: string[]; platforms?: string[]; name: string; description: string; version: string; size: number; filename: string; status: PluginStatus; preference?: 'enabled' | 'disabled'; recordedSha256?: string; recordedVersion?: string; installedVersion?: string; installedSha256?: string; updateAvailable?: boolean };
+export type OfficialPlugin = {
+  publisher?:string;logicalId?:string;contributes?:Record<string,unknown[]>;translations?:Record<string,Record<string,string[]>>;
+  service?: { consent?: { enable: string; disable: string } }; online?: boolean; localOnly?: boolean; sha256?: string; id: string; category?: string; categoryName?: string; icon?: string; capability?: string; tools?: string[]; platforms?: string[]; name: string; description: string; version: string; size: number; filename: string; status: PluginStatus; preference?: 'enabled' | 'disabled'; recordedSha256?: string; recordedVersion?: string; installedVersion?: string; installedSha256?: string; updateAvailable?: boolean };
 export type PluginView = 'catalog' | 'offline' | 'lan' | 'local';
 export type PluginIntent = { address?: string; share?: boolean };
 export type OfflinePackage = { filename: string; plugin?: OfficialPlugin & {sha256: string}; problem?: string };

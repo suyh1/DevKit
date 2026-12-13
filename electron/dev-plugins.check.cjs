@@ -169,8 +169,26 @@ async function verify(window) {
         for (const mode of ['dark','light','system']) {
           await click('.settings-page [aria-label="明暗模式"] button[value="'+mode+'"]');
           await wait('JSON.parse(localStorage.getItem("devkit:preferences")).theme==='+JSON.stringify(mode),'明暗未更新');
-          const actual=await js(applied.replace('themeStyle','theme'));
-          assert.equal(await js('getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()'),ext[actual].bg);
+          const actual=mode==='system'?await js('matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light"'):mode;
+          await wait('document.documentElement.dataset.theme==='+JSON.stringify(actual),'明暗模式未正确渲染');
+          const tokens=ext[actual];
+          assert.equal(await js('getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()'),tokens.bg);
+          const panel=await js('getComputedStyle(document.querySelector(".settings-section")).borderRadius');
+          if(tokens['panel-radius'])assert.equal(panel,tokens['panel-radius']);
+          if(tokens.finish==='translucent') assert.match(await js('getComputedStyle(document.querySelector(".settings-section")).backdropFilter'),/blur\(24px\)/);
+          if(tokens.finish==='blend') assert.match(await js('getComputedStyle(document.querySelector(".home-launch .smart-open")).backgroundImage'),/linear-gradient/);
+          if(tokens.finish==='double') assert.equal(await js('getComputedStyle(document.querySelector(".home-launch .smart-open")).borderTopStyle'),'double');
+          const output=process.env.DEVKIT_THEME_EVIDENCE;
+          if(output && mode!=='system') {
+            await js(query(option)+'.closest("label").scrollIntoView({block:"center"})');
+            await js('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+            // A hidden window may return the last submitted frame on its first paint.
+            await window.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true});
+            await delay(200);
+            assert.equal(await js('document.documentElement.dataset.theme'),mode);
+            fs.mkdirSync(output,{recursive:true});
+            fs.writeFileSync(path.join(output,ext.id+'-'+mode+'.png'),(await window.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})).resize({width:1100}).toPNG());
+          }
         }
         console.log(ext.provider+' · 已验证主题试用、取消、应用及三种明暗模式');
       }

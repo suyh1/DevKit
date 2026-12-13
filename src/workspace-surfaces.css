@@ -151,11 +151,6 @@
 
 /* Keep each workflow's existing grid, with the same reading order and interactive surfaces. */
 :root { --work-panel-radius: 14px; }
-:root[data-theme-style=minimal], :root[data-theme-style=editorial], :root[data-theme-style=retro], :root[data-theme-style=cyber] { --work-panel-radius: 8px; }
-:root[data-theme-style=brutalist] { --work-panel-radius: 3px; }
-:root[data-theme-style=nord] { --work-panel-radius: 12px; }
-:root[data-theme-style=sunset] { --work-panel-radius: 16px; }
-:root[data-theme-style=soft], :root[data-theme-style=organic], :root[data-theme-style=gradient] { --work-panel-radius: 18px; }
 :is(.task-pane, .workspace, .workspace-portal) :is(.workspace-banner, .editor-card, .geo-panel, .color-panel, .log-sources, .log-pane, .monitor-card, .td-documents, .td-sheet, .collab-inbox, .collab-compose, .collab-detail, .board-library, .board-stage) {
   border-radius: var(--work-panel-radius);
 }

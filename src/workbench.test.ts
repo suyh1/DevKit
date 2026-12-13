@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { themeStyles } from './themes';
+import { syncThemes, themeStyles } from './themes';
 import { transferOrigin, taskAncestors, createTask, editTask, hasUnsavedTask, importWorkspace, validatePreferences, sensitiveTaskSummary, workspaceFileByteLimit, workspaceSnapshot } from './workbench';
 import { searchTools, searchWorkspaceModules } from './discovery';
 import { categories, workspaceModules } from './catalog';
@@ -166,19 +166,24 @@ describe('workbench workflows', () => {
   it('migrates old appearance settings and preserves paired style and brightness on import', () => {
     expect(validatePreferences({ theme: 'dark' }).themeStyle).toBe('default');
     expect(validatePreferences({ themeStyle: 'unknown', theme: 'light' }).themeStyle).toBe('default');
-    expect(themeStyles.map(style => style.id)).toEqual([
-      'default', 'minimal', 'organic', 'editorial', 'brutalist', 'soft', 'glass', 'gradient', 'retro', 'nord', 'cyber', 'sunset',
-    ]);
+    expect(themeStyles.map(s=>s.id)).toEqual(['default']);
+    const generated=Array.from({length:11},(_,i)=>({
+      ...themeStyles[0].preview,provider:'test-provider-'+i,id:'fixture-'+i,name:'Test '+i,
+      surfaces:['desktop'],tokensVersion:1 as const,description:'Fixture'
+    }));
+    syncThemes(generated);
+    expect(themeStyles.map(s=>s.id)).toEqual(['default',...generated.map(e=>e.id)]);
     for (const style of themeStyles) {
       for (const theme of ['light', 'dark', 'system']) {
         const imported = validatePreferences(JSON.parse(JSON.stringify({ themeStyle: style.id, theme })));
         expect(imported).toMatchObject({ themeStyle: style.id, theme });
       }
     }
+    syncThemes([]);
+    expect(validatePreferences({themeStyle:generated[0].id}).themeStyle).toBe('default');
   });
-  it('maintains WCAG AA contrast and unique focus accents across all 12 light and dark themes', () => {
+  it('maintains WCAG AA contrast and unique focus accents for built-in light and dark palettes', () => {
     const tokensCss = readFileSync(resolve('src/theme-tokens.css'), 'utf8');
-    const stylesCss = readFileSync(resolve('src/theme-styles.css'), 'utf8');
     const parseVars = (css: string, selector: string) => {
       const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const match = css.match(new RegExp(`${escaped}\\s*\\{([\\s\\S]*?)\\}`));
@@ -212,9 +217,7 @@ describe('workbench workflows', () => {
     const focusColors = new Set<string>();
     for (const style of themeStyles) {
       for (const mode of ['light', 'dark'] as const) {
-        const vars = style.id === 'default'
-          ? parseVars(tokensCss, mode === 'light' ? ':root' : ':root[data-theme=dark]')
-          : parseVars(stylesCss, mode === 'light' ? `:root[data-theme-style=${style.id}]` : `:root[data-theme-style=${style.id}][data-theme=dark]`);
+        const vars = parseVars(tokensCss, mode === 'light' ? ':root' : ':root[data-theme=dark]');
         expect(contrast(vars['--bg'], vars['--text']), `${style.id}/${mode} bg-text`).toBeGreaterThanOrEqual(4.5);
         expect(contrast(vars['--surface'], vars['--text']), `${style.id}/${mode} surface-text`).toBeGreaterThanOrEqual(4.5);
         expect(contrast(vars['--surface'], vars['--muted']), `${style.id}/${mode} surface-muted`).toBeGreaterThanOrEqual(4.5);
