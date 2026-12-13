@@ -14,11 +14,11 @@
 
 在顶部“共享”或左侧“共享栏目”选择“远程主机与终端”，即可保存、搜索、编辑和测试远程连接。左侧入口在桌面宽屏向右打开浮层，窄屏在导航抽屉内显示栏目列表。为需要集中管理的主机勾选“服务管理”和“Nginx 配置”。两个栏目按本机和各远程主机分组，添加实例时先选目标主机，再选择文件或填写该主机上的绝对路径。开启这两个栏目的局域网共享后，授权网页与桌面看到同一批主机分组，并使用同一套实例表单和操作。
 
-在“局域网共享”中开放“远程主机与终端”，访客即可搜索已保存的主机，并打开可达的目标 DevKit 工作台。共享面板可分别授予档案管理、连接诊断、SSH / Telnet 终端、SFTP / FTP 文件、主机发现、网络唤醒和远程桌面权限。独立访客获得全局开关与个人设置的交集。首次开放及旧配置升级均从查看权限开始。
+在“局域网共享”中开放“远程主机与终端”，访客即可搜索已保存的主机，并打开可达的目标 DevKit 工作台。共享面板可分别授予档案管理、连接诊断、终端、文件、主机发现、网络唤醒以及已启用插件提供的权限。独立访客获得全局开关与个人设置的交集。首次开放及旧配置升级均从查看权限开始。
 
 网页和桌面编辑同一份档案。网页可提交登录口令或上传 SSH 私钥，主机加密保存并用于两端连接。编辑已有档案时留空可沿用原凭据，网页响应只包含是否配置了凭据的状态。桌面端选用的私钥文件路径仅在桌面展示。新增网页 SSH 档案使用为该档案配置的凭据；修改连接目标时需为新目标配置凭据。通过不可信网络提交凭据时请使用 HTTPS。
 
-网页需同时拥有档案管理和连接诊断权限才能确认或重置 SSH 指纹。终端权限可连接已经确认指纹的主机。重置后网页确认不同指纹时，需为新指纹重新配置凭据。SSH 会话属于当前登录，退出、权限撤销或连接目标、凭据及指纹变更时会关闭对应会话。获准使用终端和文件功能的访客，可打开独立 FTP/FTPS、SFTP 会话或 SSH 终端内的文件面板，单文件限 128 MiB。
+网页需同时拥有档案管理和连接诊断权限才能确认或重置 SSH 指纹。终端权限可连接已经确认指纹的主机。重置后网页确认不同指纹时，需为新指纹重新配置凭据。SSH 会话属于当前登录，退出、权限撤销或连接目标、凭据及指纹变更时会关闭对应会话。获准使用终端和文件功能的访客，可打开独立 SFTP 会话或 SSH 终端内的文件面板，单文件限 128 MiB。
 
 访客同时获准访问监控中心时，主机卡片显示已有端口监控的状态，并可打开检测历史。监控编辑和运行权限齐备时，还可从主机卡片启用端口监控。获得对应日志分类权限时，可从主机卡片跳到日志中心，筛选该主机的来源。
 
@@ -42,7 +42,7 @@ SSH 终端支持多会话标签、调整尺寸、交互式命令和断线重连�
 - 共享网页只访问访客选取的本机文件。支持目录授权的浏览器可在 HTTPS 或 localhost 页面选择可写目录。普通 HTTP 网页可从文件或目录选择器上传，下载交给浏览器，文件夹打包为 ZIP（最多 256 MiB 未压缩内容）。网页单文件上限为 128 MiB，网页目录选择器只返回含文件的路径。桌面端直接读写本机磁盘。
 - 交互参考 [FileZilla 文件传输](https://filezillapro.com/docs/v3/basic-usage-instructions/transfer-files-using-filezilla-filezilla-pro/)和[传输队列](https://filezillapro.com/docs/v3/features-v3/transfer-queue/)。
 - **端口监控**在主机卡片点“启用端口监控”，使用已保存的 SSH 或共享端口，从运行 DevKit 的主机发起直接 TCP 检测。卡片显示最近状态、时间和耗时，“监控历史”打开同一监控的记录。
-- **远程桌面和网络唤醒**支持在 Windows 桌面端启动 `mstsc`，共享网页可从共享主机直连 VNC，或通过 `guacd` 连接远程桌面。Windows SSH 档案默认目标端口为 3389，可自行指定。填写设备 MAC 后，可向设备所在直连 IPv4 网段发出唤醒包，目标设备需在硬件和系统设置中启用 Wake-on-LAN。
+- **网络唤醒** 填写设备 MAC 后，可向设备所在直连 IPv4 网段发出唤醒包，目标设备需在硬件和系统设置中启用 Wake-on-LAN。
 
 远程托管先复用目标机上已校验的便携运行时，再检查同一 SSH 账号的 `node --version` 是否为 v24 或更高版本。两者均不可用时，可在目标机安装 Node.js 24+，也可以在管理主机的 **侧栏 → 官方插件** 在线安装对应 Windows x64、Linux x64 或 Linux ARM64 运行时，内网环境可从[官方插件发布页](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog)取得与本机目录匹配的文件离线导入。诊断后可直接重试，普通 SSH 终端和 SFTP 独立可用。自动识别以远端的实际系统和架构为准，优先用 SFTP 传输，也可通过 SSH 命令的二进制标准输入传输。目标机可离线部署。Node 按版本缓存在目标用户的 `~/.devkit-ssh/runtimes/`，脚本位于 `~/.devkit-ssh/workspaces/`，注册表和备份位于 `~/.devkit-ssh/managed/`。旧运行时保留给已启动的守护进程及自启项。
 
@@ -74,7 +74,7 @@ Git、数据库与缓存、容器、调度、脚本、代理、协议、基线�
 
 协议调试按端点分别保留发送内容和编码。原端点不可用时，先在列表中重新选择目标。清空帧模板后重启仍为空。多机巡检方案或报告失效时需要重新选择。离线基线的字段必须符合导出格式，旧的异常记录可以单独清理。
 
-基础 SSH 和 SFTP 可直接使用。启用 `remote-desktop`、`file-transfer`、`telnet` 或 `terminal-tools` 后，才会显示相应的会话类型或高级操作。串口驱动由本机终端和网络协议调试共用，按运行主机选择 Windows x64、Linux x64、Linux ARM64 或 macOS Apple Silicon。串口设备权限仍由操作系统决定。远程托管 Node.js 则按 SSH 目标机选择。
+基础 SSH 和 SFTP 可直接使用。安装连接插件后，主机编辑器会显示对应的协议参数。详见[连接插件与网页远程桌面](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/connections.zh-CN.md)。
 
 插件管理页和命令行按用途分类。共享主机可按需安装「离线智能搜索」（独立服务执行 `node server/start.mjs --plugins install task-search`）。只有登录后的工作台可按需加载模型，问句留在访客浏览器。停用或卸载后，已打开的网页会在下一次状态同步时恢复基础搜索。共享范围和账号权限保持不变。
 
@@ -166,38 +166,9 @@ macOS 首次从安装位置启动后，在“官方插件 → 从命令行管理
 
 展开“HTTPS 与证书”，填写主机上的 PEM 证书和私钥绝对路径，并填写证书匹配的域名或 IPv4。访问者使用面板显示的 HTTPS 地址和客户端信任的证书，登录 Cookie 含 `Secure` 属性。可沿用可信局域网内的 HTTP 配置。口令以带盐 scrypt 哈希保存在 `configs/sharing/sharing.json`。
 
-SSH、Telnet、串口、FTP、SFTP 和桌面 VNC 共用会话区。「保存的连接」按名称、协议、地址和标签搜索，单击选中，双击或聚焦后按 Enter 打开对应协议的会话。右键、Shift+F10 或行末「…」打开同一份操作菜单，可按权限编辑、置顶、移除或诊断主机。触屏可点「…」再点连接。连接操作的反馈可手动关闭，也会自动消失；断开的终端可在原标签重连。打开标签后，点「展开工作区」收起主机列表，或点「会话全屏」。全屏时控制栏和拉手默认完全隐藏。将指针在上边缘中央稍停即可展开并点选会话，移回画面即收起。多个会话可用左右箭头切换，或在「全部会话」中按名称、协议或地址查找。重名会话带独立编号，列表行末可关闭该会话。「工具」按用途展示当前协议的操作。触屏可轻点上边缘中央，键盘可按 Alt+Shift+M 打开。用「返回主机列表」回到原档案，再打开其他会话。SSH、Telnet、串口终端会跟随窗口重排，支持复制选区和粘贴本机文本。
+不同协议共用会话区。「保存的连接」按名称、协议、地址和标签搜索，单击选中，双击或聚焦后按 Enter 打开对应协议的会话。右键、Shift+F10 或行末「…」打开同一份操作菜单，可按权限编辑、置顶、移除或诊断主机。触屏可点「…」再点连接。连接操作的反馈可手动关闭，也会自动消失；断开的终端可在原标签重连。打开标签后，点「展开工作区」收起主机列表，或点「会话全屏」。全屏时控制栏和拉手默认完全隐藏。将指针在上边缘中央稍停即可展开并点选会话，移回画面即收起。多个会话可用左右箭头切换，或在「全部会话」中按名称、协议或地址查找。重名会话带独立编号，列表行末可关闭该会话。「工具」按用途展示当前协议的操作。触屏可轻点上边缘中央，键盘可按 Alt+Shift+M 打开。用「返回主机列表」回到原档案，再打开其他会话。SSH、Telnet、串口终端会跟随窗口重排，支持复制选区和粘贴本机文本。
 
-Telnet 默认为 23 端口。FTP 支持被动传输，可选择明文（21）、显式 TLS（21）或隐式 TLS（990），配置用户名、密码与起始目录。串口可从桌面端枚举设备，按设备要求设置波特率、数据位、停止位、奇偶校验、流控和回车格式。
-
-直连 VNC 时，远端未提供可见光标会显示一个小圆点；远端提供光标后会自动切换到对应形状。点击 VNC 或网页远程桌面使画面获得焦点。可在远端选中文本按 Ctrl+C（macOS 也支持 ⌘C），切回本机应用按 Ctrl+V（⌘V）；也可先在本机复制，再在远端画面按 Ctrl+V（⌘V），文本会粘贴到远端当前输入位置。全屏时同样可用。远端 Linux 终端通常用 Ctrl+Shift+C 和 Ctrl+Shift+V 复制粘贴。也可在 VNC 工具栏勾选「终端复制粘贴」，用本机 Ctrl+C、Ctrl+V（macOS 亦可用 ⌘C、⌘V）触发这两个终端快捷键；回到图形编辑器时取消勾选。超限或格式异常的剪贴板消息会在会话内提示，不会断开会话，之后可继续操作画面或复制较短的内容。桌面 VNC 扩展文本单次最多 4 MiB，服务端可指定更低的接收上限。传统模式单次发送最多 1 MiB。向远端发送中文和 emoji 需要服务端协商扩展文本（传统剪贴板发送侧使用 Latin-1，接收侧优先识别 UTF-8 并兼容 Latin-1）。启用 DIB 位图的 VNC 服务支持双向复制截图（常见的 24/32 位 DIBv5，解码后含头部最多 40 MiB）。RFB 扩展中的文件格式仍为保留项，文件可用 SFTP 或 FTP 会话传输。网页 VNC 直连使用相同的剪贴板协商，经网关连接时可传递文本。「复制画面」可复制当前整个远端屏幕；浏览器禁止写入图片时会下载 PNG。[RFB 扩展剪贴板规范](https://github.com/rfbproto/rfbproto/blob/master/rfbproto.rst#extended-clipboard-pseudo-encoding)
-
-网页 RDP 使用 guacd 1.6 的文本剪贴板。单次文本需放入 256 KiB 的 UTF-8 缓冲区，发往 Windows 时转换后的 UTF-16 也需放入 256 KiB（均计入结束符）。远端策略和网关也可能限制可复制的长度。[Guacamole RDP 剪贴板实现](https://github.com/apache/guacamole-server/blob/1.6.0/src/protocols/rdp/channels/cliprdr.c)
-
-Windows 系统 RDP 客户端默认以全屏启动，剪贴板重定向遵循客户端和远端策略。
-
-启用「VNC 与 RDP 远程桌面」插件后，桌面端通过插件中的 noVNC 显示 VNC。在登录框勾选「在此设备记住密码」后，认证成功的密码会加密保存在本机的主机档案。下次连接同一主机和端口时自动使用。也可在「编辑主机连接」中设置、更换或清除密码。共享网页访客使用各自输入的凭据。默认端口为 5900。可在主机名栏粘贴 `192.168.1.20:1` 或 `[::1]:1`，末尾的 0–99 按显示号换算为 TCP 端口。显示号 1 对应 5901。已保存为端口 1 的档案可在编辑时点「改用端口 5901」。单独填写的端口按实际 TCP 端口保存。
-
-## 网页远程桌面
-
-VNC 可选「从共享主机直连 VNC」。共享主机需要能访问档案里的 TCP 端口，访客需要「远程桌面连接」权限。目标要求凭据时，在会话标签内输入。使用需要 Web Crypto 的认证方式时，请通过 HTTPS 访问共享页。
-
-通过网关连接 RDP 或 VNC 时：
-
-1. 部署带所需协议插件（RDP 或 VNC）的 Apache Guacamole `guacd` 1.6。DevKit 桌面共享和独立 Node 服务默认连接本机的 `127.0.0.1:4822`。例如在已有 Docker 的共享主机上运行 `docker run -d --name devkit-guacd -p 127.0.0.1:4822:4822 guacamole/guacd:1.6.0`。使用单独的网关时，在启动 DevKit 前设置 `DEVKIT_GUACD_HOST` 和 `DEVKIT_GUACD_PORT`。启用网关 TLS 时设置 `DEVKIT_GUACD_TLS=true`，并让运行 DevKit 的 Node 或 Electron 信任网关的证书。将 `guacd` 端口限制在 DevKit 可访问的私有网络内。
-2. 确认目标已启用远程桌面，并从 `guacd` 所在网络访问目标档案中的 RDP 或 VNC 端口。容器里的回环地址指容器本身，主机档案应填写从网关可达的地址。
-3. 在「局域网共享 → 远程主机与终端」勾选「远程桌面连接」。使用独立访客时，再为指定访客授予同一权限。独立 Node 服务可设置 `DEVKIT_SHARE_LAN_HOSTS=true` 与 `DEVKIT_LAN_HOSTS_RDP=true` 开放。
-4. 对于 VNC 会话，先选「guacd 网关」，按目标要求填写用户名与密码并点「通过网关连接」。对于 RDP，访客从主机卡片点「连接远程桌面」，填写目标系统用户名、密码及可选域，即可在工作台内用键盘、鼠标或触控操作。登录凭据仅用于当前连接。目标使用自签名证书时，在确认目标身份后可选「首次信任目标证书」，网关会在后续连接核对证书，重新部署网关时需保留其证书信任记录。使用 HTTPS 可保护浏览器到共享主机的连接。
-
-#### 网页 RDP 文件与截图
-
-给运行 DevKit 的进程设置绝对路径 `DEVKIT_RDP_DRIVE_ROOT`，指向专用的本地目录。guacd 在容器或另一台机器时，将同一存储卷映射给 guacd，并设置 `DEVKIT_GUACD_DRIVE_ROOT` 为网关内的绝对路径。例如 DevKit 使用 `/srv/devkit-rdp`，容器使用 `-v /srv/devkit-rdp:/drive`，则网关路径填 `/drive`。两个服务需有读写权限；Linux 可使用同一服务用户，或在根目录设置共享组和 setgid。存储卷需支持硬链接。重新启动 DevKit，并向访客开放远程桌面、终端和文件传输权限。目标 Windows 需允许驱动器重定向。
-
-- 在电脑上复制截图或文件，聚焦网页 RDP 画面后按 Ctrl+V，工具栏会显示文件在 `\\tsclient\DevKit` 中的位置。截图保存为 PNG，超过网关文本容量的粘贴会保存为 UTF-8 的 `.txt` 文件。浏览器没有传入文件时可以点「发送文件」。单文件最多 128 MiB，已有同名文件会提示重命名。
-- 在远端文件资源管理器复制文件，粘贴到 `\\tsclient\DevKit\Download`，浏览器会下载该文件。远端应用中选中的图片可先保存为文件再放入 Download。
-- 每个连接使用独立临时目录，正常断开后清除。需要保留的文件请在断开前移出该盘。网页 RDP 的剪贴板通道只交换文本，图片和文件的目的地是中转盘。[Guacamole 驱动器重定向](https://guacamole.apache.org/doc/gug/configuring-guacamole.html#drive-redirection)
-
-远程桌面只连接已登记的目标，画面和输入通过当前登录会话传输。关闭窗口、退出登录或撤销权限会断开连接。网关连接使用 Guacamole Common JS 和 `guacd`，部署资料见 [Apache Guacamole 文档](https://guacamole.apache.org/doc/gug/configuring-guacamole.html) 和 [组件许可证](apache-guacamole-license.md)。
+按已启用的连接方式查看[连接插件与网页远程桌面](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/connections.zh-CN.md)，其中包含权限要求和独立服务环境变量。
 
 ## 数据与操作
 
@@ -344,9 +315,8 @@ DEVKIT_SHARE_JAR=true DEVKIT_JAR_EDIT=true DEVKIT_JAR_CONTROL=true node server/s
 | `DEVKIT_SHARE_MONITOR` / `DEVKIT_MONITOR_EDIT` / `DEVKIT_MONITOR_CONTROL` | 监控中心开放 / 编辑 / 运行 |
 | `DEVKIT_SHARE_LAN_HOSTS` | 开放已保存的远程主机与终端清单 |
 | `DEVKIT_LAN_HOSTS_EDIT` / `DEVKIT_LAN_HOSTS_DIAGNOSE` | 管理主机档案 / 测试和诊断连接 |
-| `DEVKIT_LAN_HOSTS_TERMINAL` / `DEVKIT_LAN_HOSTS_FILES` | SSH、Telnet 终端 / SFTP、FTP 文件功能 |
-| `DEVKIT_LAN_HOSTS_DISCOVER` / `DEVKIT_LAN_HOSTS_WAKE` / `DEVKIT_LAN_HOSTS_RDP` | 发现主机 / 网络唤醒 / 网页远程桌面连接 |
-| `DEVKIT_GUACD_HOST` / `DEVKIT_GUACD_PORT` / `DEVKIT_GUACD_TLS` | 网页远程桌面网关地址 / 端口 / TLS，默认 `127.0.0.1` / `4822` / `false` |
+| `DEVKIT_LAN_HOSTS_TERMINAL` / `DEVKIT_LAN_HOSTS_FILES` | 终端 / 文件功能 |
+| `DEVKIT_LAN_HOSTS_DISCOVER` / `DEVKIT_LAN_HOSTS_WAKE` | 发现主机 / 网络唤醒 |
 | `DEVKIT_SHARE_JAR` / `DEVKIT_JAR_EDIT` / `DEVKIT_JAR_CONTROL` | 服务管理开放 / 编辑 / 运行管理（含控制台输入与系统自启） |
 
 可复用已保存的口令哈希。默认 `0.0.0.0:8765`；支持 `HOST`、`PORT`、`DEVKIT_PROJECT_DATA`。

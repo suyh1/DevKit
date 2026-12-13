@@ -33,7 +33,7 @@ export function sharingFromEnvironment(env, saved = {}, declarations) {
     logs: { enabled: 'DEVKIT_SHARE_LOGS', jar: 'DEVKIT_LOGS_JAR', nginx: 'DEVKIT_LOGS_NGINX', export: 'DEVKIT_LOGS_EXPORT', raw: 'DEVKIT_LOGS_RAW' },
     'lan-hosts': {
       enabled: 'DEVKIT_SHARE_LAN_HOSTS', edit: 'DEVKIT_LAN_HOSTS_EDIT', diagnose: 'DEVKIT_LAN_HOSTS_DIAGNOSE', terminal: 'DEVKIT_LAN_HOSTS_TERMINAL',
-      files: 'DEVKIT_LAN_HOSTS_FILES', discover: 'DEVKIT_LAN_HOSTS_DISCOVER', wake: 'DEVKIT_LAN_HOSTS_WAKE', rdp: 'DEVKIT_LAN_HOSTS_RDP',
+      files: 'DEVKIT_LAN_HOSTS_FILES', discover: 'DEVKIT_LAN_HOSTS_DISCOVER', wake: 'DEVKIT_LAN_HOSTS_WAKE',
     },
     'net-diag': { enabled: 'DEVKIT_SHARE_NET_DIAG', edit: 'DEVKIT_NET_DIAG_EDIT', control: 'DEVKIT_NET_DIAG_CONTROL' },
   };
@@ -41,7 +41,7 @@ export function sharingFromEnvironment(env, saved = {}, declarations) {
   const segment = key => key.replaceAll('-', '_').toUpperCase();
   for (const {id, permissions} of Object.values(declarations ?? {})) {
     const prefix = segment(id);
-    bindings[id] = { enabled: 'DEVKIT_SHARE_' + prefix,
+    bindings[id] = { ...bindings[id], enabled: 'DEVKIT_SHARE_' + prefix,
       ...Object.fromEntries(permissions.map(({key}) => [key, 'DEVKIT_' + prefix + '_' + segment(key)])) };
   }
   const used = new Set();

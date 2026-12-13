@@ -53,12 +53,16 @@ function Guide({
 }: UserGuideModalProps & { catalog: ReturnType<typeof useActiveCatalog> }) {
   const { tools, categories, workspaceModules, sharedModuleGroups, hasTool } = catalog;
   const {registry}=useOfficialPlugins();
+  const hostGuide=builtInGuides['lan-hosts'];
   const sharedWorkspaceGuides=useMemo(()=>Object.fromEntries(workspaceModules.map(m=>[m.id,
-    (registry.sharing?.[m.id]?.guide as SharedWorkspaceGuide | undefined) ?? builtInGuides[m.id] ?? {
+    (registry.sharing?.[m.id]?.guide as SharedWorkspaceGuide | undefined) ?? (m.id==='lan-hosts' && hostGuide ? {
+      ...hostGuide,tips:[...hostGuide.tips,...Object.values(registry.sessions ?? {}).flatMap(p=>p.tips ?? [])],
+      keywords:[...hostGuide.keywords,...Object.values(registry.sessions ?? {}).map(p=>p.name)],
+    } : builtInGuides[m.id]) ?? {
       id:m.id,tagline:m.name,summary:m.description,scenarios:[],prerequisites:[],steps:[],playbooks:[],
       permissions:[],storage:'由插件管理',tips:[],related:[],keywords:[],
     }
-  ])) as Record<WorkspaceModuleId,SharedWorkspaceGuide>,[workspaceModules,registry]);
+  ])) as Record<WorkspaceModuleId,SharedWorkspaceGuide>,[workspaceModules,registry,hostGuide]);
   const moduleMap = useMemo(() => new Map(workspaceModules.map(item => [item.id, item])), [workspaceModules]);
   const availableSet = useMemo(
     () => (availableModules ? new Set<WorkspaceModuleId>(availableModules) : null),

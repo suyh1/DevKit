@@ -138,7 +138,7 @@ serviceTest('a VNC peer can end its stream with a rejected saved password before
   const cleared = [];
   const desktop = track(createVncSockets(() => host, {
     password: () => 'saved',
-    setVncPassword: (expected, value) => cleared.push([expected, value]),
+    setDisplayPassword: (expected, value) => cleared.push([expected, value]),
   }, plugins));
   const connected = once(server, 'connection');
   const session = await desktop.request('vnc-open', host);

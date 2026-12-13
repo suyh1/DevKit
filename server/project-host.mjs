@@ -1,3 +1,4 @@
+import { sharingDeclarations, sharingProviders } from '../shared/sharing.mjs';
 import http from "node:http";
 import https from "node:https";
 import { isIP } from "node:net";
@@ -53,7 +54,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
     sessions.clear();
     workspaces.close();
   }
-  const declarations = () => managers.pluginServices?.declarations?.() ?? officialPlugins?.snapshot().registry.sharing;
+  const declarations = () => managers.pluginServices?.declarations?.() ?? sharingDeclarations(officialPlugins?.snapshot().registry);
   const fromDisk = (value, schema = declarations()) => restoredServices({ ...value, providers: settings.providers }, schema);
   const status = () => {
     const schema = declarations();
@@ -110,7 +111,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
     )
       throw new Error("监听地址、端口或访问权限无效。");
     const schema = declarations();
-    const providers = Object.fromEntries(Object.entries(schema ?? {}).map(([id,row])=>[id,row.owner]));
+    const providers = sharingProviders(schema);
     const services = sharingServices(input,schema);
     if (!Object.values(services).some(service => service.enabled)) throw new Error("请至少开放一个共享服务。");
     let next = {

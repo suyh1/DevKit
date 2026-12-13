@@ -213,10 +213,16 @@ test('session schemas bind to their own slot and reject malformed options before
 
 test('protocol operations enforce declared ownership, body limits and scopes',async()=>{
   const {item}=await build('1.0.0',{contributes:{tools:[id],protocols:['sample']},service:{}});
+  item.permissions.push({id:'read-sample',label:'Read sample',risk:'read'});
   const grant={group:'protocols',slot:'sample',section:'lan-hosts',grants:['read-sample'],routes:['read-sample']};
   const valid={mode:'binary',maxBytes:512};
   const check=(operation,rule=grant)=>validateDeclaration({...item,portalAccess:[{...rule,operations:{'read-sample':operation}}]});
   check(valid);
+  const sample={...item,portalAccess:[grant]};
+  assert.throws(()=>validateDeclaration({...sample,permissions:[]}),/portalAccess.grants/);
+  assert.throws(()=>check({...valid,grants:['foreign']}),/portalAccess.grants/);
+  check({...valid,grants:['files']});
+  assert.throws(()=>validateVariants([sample,{...sample,id:'second',logicalId:'second',portalAccess:[{...grant,routes:['read-second']}]}]),/duplicate grant/);
   for (const bad of [{mode:'other'},{maxBytes:0},{maxBytes:16_100_001},{grants:['../name']},{audit:1}])
     assert.throws(()=>check({...valid,...bad}),/portalAccess/);
   assert.throws(()=>check(valid,{...grant,routes:[]}),/portalAccess/);

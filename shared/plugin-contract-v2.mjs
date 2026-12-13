@@ -82,8 +82,10 @@ export function validateDeclaration(item) {
     check(list(item.sessionProfiles,s=>id(s?.slot),1,12) && new Set(item.sessionProfiles.map(s=>s.slot)).size===item.sessionProfiles.length,'sessionProfiles');
   }
   for (const s of item.sessionProfiles ?? []) {
+    check(s.tips===undefined || list(s.tips,label,1,6),'sessionProfile.tips');
     const port=n=>Number.isInteger(n)&&n>0&&n<=65535;
     const display=s.kind==='display';
+    check(s.secondary===undefined || display && s.launch && ['win32','linux','darwin'].includes(s.secondary?.platform),'sessionProfile.secondary');
     check(!passive && item.contributes.protocols?.includes(s.slot) &&
       (display ? item.kind==='workspace' && item.service && list(s.localRoutes,id,1,32) &&
         /^[A-Z][A-Za-z0-9]{0,63}$/.test(s.dialog) &&
@@ -131,6 +133,15 @@ export function validateDeclaration(item) {
   const permissions = item.permissions ?? [], actions = item.actions ?? [];
   check(list(permissions.map(p=>p.id),id,0,128) && permissions.every(p=>p.id !== 'enabled' && label(p.label) &&
     ['read','write','destructive'].includes(p.risk)), 'permissions');
+  for (const rule of item.portalAccess ?? []) {
+    if(rule.group!=='protocols' || rule.section!=='lan-hosts') continue;
+    const assigned=[...rule.grants,...Object.values(rule.operations ?? {}).flatMap(op=>op.grants ?? [])];
+    const reserved=['terminal','files','edit','wake','discover','diagnose'];
+    check(assigned.every(key=>{
+      const declaration=permissions.find(p=>p.id===key);
+      return reserved.includes(key) ? !declaration : !!declaration && (declaration.detail===undefined || label(declaration.detail));
+    }),'portalAccess.grants');
+  }
   check(list(actions.map(a=>a.id),id,0,128),'actions');
   for (const a of actions) check(permissions.some(p=>p.id === a.permission) && paths.has(a.entry) &&
     list(a.surfaces,s=>['desktop','portal','cli','service','plugin'].includes(s),1,5) &&
@@ -252,11 +263,19 @@ export function filterCatalog(items, {categories=[],domains=[],visible=()=>true}
 }
 
 export function validateVariants(items) {
-  const targets = new Set(), identities = new Map(), routeOwners = new Map();
+  const targets = new Set(), identities = new Map(), routeOwners = new Map(), grantOwners = new Map();
   for (const item of items) {
     validateDeclaration(item);
     const identity = item.publisher + '/' + item.logicalId;
-    const signature = JSON.stringify([item.kind,item.primaryEntry,entries(item),item.portalAccess,item.sessionProfiles]);
+    const signature = JSON.stringify([item.kind,item.primaryEntry,entries(item),item.portalAccess,item.sessionProfiles,item.permissions]);
+    for (const rule of item.portalAccess ?? []) {
+      if(rule.group!=='protocols' || rule.section!=='lan-hosts') continue;
+      for (const grant of [...rule.grants,...Object.values(rule.operations ?? {}).flatMap(op=>op.grants ?? [])]) {
+        if(!item.permissions?.some(p=>p.id===grant)) continue;
+        if(grantOwners.has(grant) && grantOwners.get(grant)!==identity) throw Error('portalAccess: duplicate grant '+grant);
+        grantOwners.set(grant,identity);
+      }
+    }
     for (const rule of item.portalAccess ?? []) for (const route of rule.routes) {
       const key = rule.section+'/'+route;
       if(routeOwners.has(key) && routeOwners.get(key)!==identity) throw Error('portalAccess: duplicate operation '+key);

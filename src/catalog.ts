@@ -13,7 +13,7 @@ const baseModules = [
   { id: 'transfer', name: '局域网快传', description: '电脑与手机之间、两台电脑之间均可传送文件。默认凭密码在线直传，需要离线取件或发送文字、链接时可选支持断点续传的主机暂存。支持通过局域网 IP 和端口直接打开快传页。', category: '工作台', badge: '共享' },
   { id: 'nginx', name: 'Nginx 配置', description: '按主机分组管理本机和远程 Windows / Linux 实例，支持配置草稿检查、影响确认、备份、应用及失败恢复。', category: '工作台', badge: '共享' },
   { id: 'jar', name: '服务管理', description: '按主机管理 Java JAR、npm 项目、可执行程序和解释器脚本，关联项目中心入口，替换服务文件并管理启停、日志、健康检查和系统自启。', category: '工作台', badge: '共享', group: 'ops' },
-  { id: 'lan-hosts', name: '远程主机与终端', description: '创建 SSH、Telnet、串口、FTP/FTPS、SFTP、VNC、RDP 和 DevKit 共享会话，支持内嵌远程桌面、SFTP 双栏文件传输与队列、主机发现、端口监控与网络唤醒。', category: '工作台', badge: '共享', group: 'ops' },
+  { id: 'lan-hosts', name: '远程主机与终端', description: '创建 SSH、SFTP 与 DevKit 共享会话，按已启用的插件扩展连接方式，支持双栏文件传输与队列、主机发现、端口监控与网络唤醒。', category: '工作台', badge: '共享', group: 'ops' },
   { id: 'net-diag', name: 'Hosts 与端口进程管理', description: '维护可切换的多套 Hosts 方案并自动备份系统 hosts，实时查看 Windows / Linux / macOS 监听端口与占用进程并支持授权终止。', category: '工作台', badge: '共享', group: 'ops' },
 ] as const;
 

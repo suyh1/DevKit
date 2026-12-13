@@ -90,11 +90,13 @@ test('local inventory and a fast host remain accessible while another host is de
 
 test('host import previews duplicates and invalid rows, stores metadata and honours a declared display endpoint', async t => {
   const folder = await mkdtemp(path.join(tmpdir(), 'devkit-lan-import-'));
-  const lan = await createLanWorkspaces(folder,undefined,{list:()=>[{
+  const sample={
     id:'sample-view',format:2,platforms:['all'],publisher:'sample',logicalId:'sample-view',
     contributes:{protocols:['viewer','screen']},
-    sessionProfiles:['viewer','screen'].map(slot=>({slot,kind:'display',fields:[],launch:'show-viewer'})),
-  }]});
+    sessionProfiles:['viewer','screen'].map(slot=>({slot,kind:'display',port:4999,secondary:{platform:'win32'},fields:[],launch:'show-viewer'})),
+  };
+  const lan=await createLanWorkspaces(folder,undefined,{list:()=>[sample]});
+  lan.bindProtocolServices({signalProtocol(){},registry:()=>({sessions:Object.fromEntries(sample.sessionProfiles.map(s=>[s.slot,s]))})});
   t.after(async () => { lan.close(); await rm(folder, { recursive: true, force: true }); });
   const ssh = { mode: 'ssh', address: '192.0.2.5', user: 'ops', port: 22, platform: 'win32', name: 'Test host', group: 'Test', tags: ['api', 'api'], pinned: true, mac: '02-AB-34-56-78-90' };
   const rows = [ssh, { ...ssh, name: 'Duplicate' }, { ...ssh, port: 65536 }];
@@ -103,16 +105,17 @@ test('host import previews duplicates and invalid rows, stores metadata and hono
   assert.deepEqual(await lan.hostRequest('list'), []);
   const [host] = await lan.hostRequest('import-connections', rows);
   assert.deepEqual([host.group, host.tags, host.pinned, host.mac], ['Test', ['api'], true, '02:ab:34:56:78:90']);
-  assert.equal(await lan.hostRequest('rdp-target', { id: host.id }), '192.0.2.5:3389');
-  await lan.hostRequest('save', { ...host, rdpPort: 33899 });
-  assert.equal(await lan.hostRequest('rdp-target', { id: host.id }), '192.0.2.5:33899');
+  assert.deepEqual(lan.displayTarget(host.id,'viewer'),{address:'192.0.2.5',port:4999});
+  assert.throws(()=>lan.displayTarget(host.id,'unknown'),{status:404});
+  await lan.hostRequest('save', { ...host, displayPort: 33899 });
+  assert.deepEqual(lan.displayTarget(host.id,'viewer'),{address:'192.0.2.5',port:33899});
   await assert.rejects(lan.hostRequest('save', { ...host, mac: 'ff:ff:ff:ff:ff:ff' }), /MAC/);
   const [restored] = await lan.hostRequest('list');
   assert.equal(restored.mac, host.mac);
   const remote = { name: 'Desktop', address: '[::1]', mode: 'viewer', port: 3391, modules: { jar: true } };
   const desktop = (await lan.hostRequest('save', remote)).at(-1);
   assert.deepEqual(desktop.modules, { jar: false, nginx: false });
-  assert.equal(await lan.hostRequest('rdp-target', { id: desktop.id }), '[::1]:3391');
+  assert.deepEqual(lan.displayTarget(desktop.id,'viewer'),{address:'::1',port:3391,protocol:'viewer'});
   assert.equal(lan.monitorTargets().at(-1).port, 3391);
   assert.equal((await lan.hostRequest('import-preview', [{ ...remote, mode: 'screen', port: 5900 }]))[0].error, undefined);
 });
@@ -258,7 +261,7 @@ test('shared LAN inventory omits connection secrets and combines per-visitor hos
   const password = 'shared-inventory-fixture';
   const hosts = await lan.hostRequest('save', {
     mode: 'ssh', name: 'Saved system', address: '192.0.2.17', port: 2222, user: 'private-login', platform: 'linux',
-    auth: 'key', keyPath: path.join(directory, 'private.key'), password, mac: '02:00:00:00:00:01', rdpPort: 3389,
+    auth: 'key', keyPath: path.join(directory, 'private.key'), password, mac: '02:00:00:00:00:01', displayPort: 3389,
     group: 'Test group', tags: ['staging'], pinned: true, modules: { jar: true },
   });
   const [host] = hosts;

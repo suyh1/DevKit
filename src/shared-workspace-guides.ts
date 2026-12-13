@@ -302,16 +302,16 @@ export const sharedWorkspaceGuides: Partial<Record<WorkspaceModuleId, SharedWork
 
   'lan-hosts': {
     id: 'lan-hosts',
-    tagline: '集中管理 SSH、Telnet、串口、FTP/SFTP、VNC、RDP 与 DevKit 共享会话',
-    summary: '既是全功能多协议终端与文件客户端（SSH 终端、SFTP 双栏文件传输队列、桌面内嵌 VNC、RDP、Telnet、串口），也是 DevKit 多机协同的底座——勾选关联后即可让「服务管理」「Nginx 配置」「监控中心」「多机环境基线比对」集中管控远程机器。',
+    tagline: '管理 SSH、SFTP 与 DevKit 共享会话',
+    summary: '保存主机和连接凭据，打开终端或双栏文件传输。勾选关联后，可在服务管理、Nginx 配置和监控中心管理远程主机。',
     scenarios: [
-      '在一处保存所有开发/测试服务器的 SSH、SFTP、VNC/RDP 连接，双击即开多标签终端并支持全屏沉浸操作。',
+      '在一处保存开发与测试服务器的连接，双击打开多标签会话。',
       '通过 SFTP 双栏视图拖拽上传/下载整个文件夹，实时查看传输速度、进度条与失败重试队列。',
       '直连网段主机发现、CSV / OpenSSH config 批量导入与局域网网络唤醒（WOL）。',
     ],
     prerequisites: [
-      'SSH 和 SFTP 可直接使用。Telnet、FTP/FTPS、VNC 与 RDP 需要在主机上启用相应插件。串口还需匹配主机的驱动和系统权限。桌面 RDP 调用系统客户端（Windows mstsc / Linux Remmina / macOS Windows App）。',
-      '共享网页连接 RDP 或经网关连接 VNC 需部署 Apache Guacamole `guacd`（或 VNC 直连共享主机模式）。',
+      'SSH 和 SFTP 可直接使用。更多连接方式可在插件管理中启用。',
+
     ],
     steps: [
       { title: '添加或批量导入主机', detail: '点击「添加主机」选择协议、地址、认证方式（密码 / SSH Agent / 私钥 / 跳板机）与分组标签；也可点「发现主机」扫描直连网段，或从 OpenSSH config / CSV 预览导入。' },
@@ -327,21 +327,21 @@ export const sharedWorkspaceGuides: Partial<Record<WorkspaceModuleId, SharedWork
         steps: [
           '先登记跳板机的 SSH 连接并点「测试连接」核对并信任其 SSH 主机指纹。',
           '登记目标内网机时在「跳板机」下拉框选择上述跳板机档案，连接时自动复用隧道。',
-          '「跨网路由与隧道」「多机环境基线比对」等栏目也会自动复用已确认指纹的 SSH 档案。',
+          '关联工具也可复用已确认指纹的 SSH 档案。',
         ],
       },
     ],
     permissions: [
       { key: '查看主机清单', detail: '浏览不含凭据明文的主机清单、分组与标签。' },
-      { key: '管理档案 / 诊断 / 终端 / 文件 / 发现 / 唤醒 / 远程桌面', detail: '7 项细粒度权限全部独立开关，凭据仅加密留在主机，网页端写入只写不回显。' },
+      { key: '管理档案 / 诊断 / 终端 / 文件 / 发现 / 唤醒', detail: '权限分别设置。凭据仅加密保存在主机，网页端写入后不回显。' },
     ],
     storage: 'configs/lan-hosts/（主机凭据使用独立密钥加密存储）。',
     tips: [
-      '桌面与网页 VNC 均支持双向复制粘贴文字（及支持 DIB 的截图）；操作远端 Linux 终端时可勾选「终端复制粘贴」自动把 Ctrl+C/V 映射为终端快捷键。',
-      '在总览直接粘贴 `ssh -p 2222 dev@10.0.0.5`、`sftp://...`、`vnc://host:1`、`COM3 115200` 可自动带入新建表单。',
+
+      '在总览粘贴 ssh -p 2222 dev@10.0.0.5 或 sftp:// 地址可自动带入新建表单。',
     ],
     related: ['jar', 'nginx', 'monitor'],
-    keywords: ['ssh', 'sftp', 'vnc', 'rdp', 'telnet', '串口', '终端', '远程主机', '局域网主机', 'wol'],
+    keywords: ['ssh', 'sftp', '终端', '远程主机', '局域网主机', 'wol'],
   },
 
 

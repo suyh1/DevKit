@@ -18,7 +18,7 @@ import {
 import { createProjectStore } from "./project-store.mjs";
 import { createProjectHost } from "./project-host.mjs";
 import { createNginxManager } from "./nginx-manager.mjs";
-import { emptySharingServices, sharingServices } from "../shared/sharing.mjs";
+import { restoredServices, sharingDeclarations, sharingProviders, emptySharingServices, sharingServices } from "../shared/sharing.mjs";
 import { sharingFromEnvironment } from "./sharing-environment.mjs";
 import { createApiWorkspace } from './api-workspace.mjs';
 import { initialApiState, newApiEndpoint } from '../shared/api-workspace.mjs';
@@ -225,7 +225,7 @@ test("fresh defaults, migration and environment overrides never grant hidden ser
     jar: { enabled: false, edit: false, control: false, backend: false },
     monitor: { enabled: false, edit: false, control: false },
     logs: { enabled: false, jar: false, nginx: false, export: false, raw: false },
-    'lan-hosts': { enabled: false, edit: false, diagnose: false, terminal: false, files: false, discover: false, wake: false, rdp: false },
+    'lan-hosts': { enabled: false, edit: false, diagnose: false, terminal: false, files: false, discover: false, wake: false },
     'net-diag': { enabled: false, edit: false, control: false },
   });
   const disabled = emptySharingServices();
@@ -597,3 +597,28 @@ test('whole-workbench ZIP requires its own grant and contains the host configs t
     const { saveConfigArchive } = await import('./config-archive.mjs');
     await assert.rejects(saveConfigArchive(store.directory, path.join(store.directory, '自定义', 'backup.zip')), /以外的位置/);
   }));
+
+test('session grants follow the signed provider, never a previous occupant or an unbound field', async()=>{
+  const {createPluginRegistry}=await import('../shared/workspace-plugins.mjs');
+  const {sharingFromEnvironment}=await import('./sharing-environment.mjs');
+  const grant=(publisher,slot,key='inspect')=>({
+    format:2,publisher,logicalId:'display',id:slot,contributes:{protocols:[slot]},
+    permissions:[{id:key,label:'Inspect',risk:'read'}],
+    portalAccess:[{section:'lan-hosts',group:'protocols',slot,grants:[key],routes:[]}],
+  });
+  const original=grant('one','first'),other=grant('two','second');
+  const declared=item=>sharingDeclarations(createPluginRegistry([item]));
+  const schema=declared(original);
+  const env={DEVKIT_SHARE_LAN_HOSTS:'true',DEVKIT_LAN_HOSTS_INSPECT:'true',DEVKIT_LAN_HOSTS_DIAGNOSE:'true'};
+  const services=sharingFromEnvironment(env,{},schema);
+  const stored={services,providers:sharingProviders(schema)};
+  assert.equal(services['lan-hosts'].inspect,true);
+  assert.equal(restoredServices(stored,schema)['lan-hosts'].inspect,true);
+  assert.equal(restoredServices({services},schema)['lan-hosts'].inspect,false);
+  assert.equal(restoredServices(stored,declared(other))['lan-hosts'].inspect,false);
+  assert.equal(restoredServices(stored,declared(other))['lan-hosts'].diagnose,true);
+  assert.equal(Object.hasOwn(restoredServices(stored,{})['lan-hosts'],'inspect'),false);
+  assert.throws(()=>sharingServices({services},{}),/无效/);
+  assert.throws(()=>declared(grant('two','second','terminal')),/内置权限/);
+  assert.throws(()=>createPluginRegistry([original,other]),/重复/);
+});

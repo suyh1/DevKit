@@ -34,9 +34,10 @@ export async function fixture(id) {
 }
 
 import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
-export const fixtureSharing = reason ? {} : createPluginRegistry(
+import { sharingDeclarations } from '../shared/sharing.mjs';
+export const fixtureSharing = reason ? {} : sharingDeclarations(createPluginRegistry(
   await (await import(pathToFileURL(path.join(repo,'scripts/descriptors.mjs')))).descriptors()
-).sharing;
+));
 
 export function guestFixtures(entries) {
   return {

@@ -8,7 +8,7 @@ export type SharingServices = {
   jar: { enabled: boolean; edit: boolean; control: boolean; backend: boolean };
   monitor: { enabled: boolean; edit: boolean; control: boolean };
   logs: { enabled: boolean; jar: boolean; nginx: boolean; export: boolean; raw: boolean };
-  'lan-hosts': { enabled: boolean; edit: boolean; diagnose: boolean; terminal: boolean; files: boolean; discover: boolean; wake: boolean; rdp: boolean };
+  'lan-hosts': { enabled: boolean; edit: boolean; diagnose: boolean; terminal: boolean; files: boolean; discover: boolean; wake: boolean; [permission:string]:boolean | undefined };
   'net-diag': { enabled: boolean; edit: boolean; control: boolean };
 };
 type Declarations = ReadonlyArray<{id:string;permissions:ReadonlyArray<{key:string}>}> | NonNullable<import('./workspace-plugins.mjs').PluginRegistry['sharing']>;

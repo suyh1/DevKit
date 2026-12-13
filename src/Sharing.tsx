@@ -25,7 +25,9 @@ import { auditAction, auditOutcome } from './audit-labels';
 
 const opsReadLabels: Record<string,string> = { 'net-diag':'Hosts 方案和监听端口' };
 
-const servicesCatalog = ({ protocols }: PluginRegistry) => [
+const servicesCatalog = ({ sessions,protocolGrants }: PluginRegistry) => {
+  const supported=(kind:string,name:string)=>[name,...Object.values(sessions ?? {}).filter(p=>p.kind===kind && p.grants).map(p=>p.name)].join(' / ');
+  return [
   {
     id: "projects",
     name: "项目中心",
@@ -103,15 +105,11 @@ const servicesCatalog = ({ protocols }: PluginRegistry) => [
     permissions: [
       { key: 'edit', label: '管理主机档案', detail: '添加、编辑、移除、置顶和导入主机。可提交连接凭据，已保存的凭据留在共享主机。' },
       { key: 'diagnose', label: '测试与诊断连接', detail: '验证目标地址、端口和已保存的登录。确认或重置 SSH 指纹还需管理主机档案权限。' },
-      Object.hasOwn(protocols, 'telnet')
-        ? { key: 'terminal', label: '使用 SSH / Telnet 终端', detail: '打开已登记的 SSH 或 Telnet 会话。SSH 目标需先确认指纹。' }
-        : { key: 'terminal', label: '使用 SSH 终端', detail: '打开已登记的 SSH 会话。首次连接需确认指纹。' },
-      Object.hasOwn(protocols, 'ftp')
-        ? { key: 'files', label: 'SFTP / FTP 文件', detail: '配合终端权限浏览、上传和下载远程文件，支持 SFTP 和 FTP/FTPS。' }
-        : { key: 'files', label: 'SFTP 文件', detail: '配合终端权限浏览、上传和下载远程文件。' },
+      { key:'terminal',label:'使用 '+supported('terminal','SSH')+' 终端',detail:'打开已登记的终端会话。SSH 目标需先确认指纹。' },
+      { key:'files',label:supported('files','SFTP')+' 文件',detail:'配合终端权限浏览、上传和下载远程文件。' },
       { key: 'discover', label: '发现主机', detail: '从共享主机选定的网卡检测直连网段。' },
       { key: 'wake', label: '网络唤醒', detail: '从共享主机唤醒配置了 MAC 地址的设备。' },
-      ...(Object.hasOwn(protocols, 'rdp') ? [{ key: 'rdp', label: '远程桌面连接', detail: '从共享主机直连已登记的 VNC 桌面，或通过 guacd 网关连接 RDP、VNC。' }] : []),
+      ...Object.values(protocolGrants ?? {}),
     ],
   },
   {
@@ -124,6 +122,7 @@ const servicesCatalog = ({ protocols }: PluginRegistry) => [
     ],
   },
 ] as const;
+};
 
 type ServiceId = string;
 type SharingService = { id:ServiceId; name:string; description:string; readLabel?:string; collaborationPreset?:boolean;

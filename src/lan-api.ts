@@ -9,9 +9,9 @@ export type HostDraft = {
   modules: Record<ManagedModule, boolean>; password?: string; clearPassword?: boolean;
   options?: Record<string,string|number>;
   visitor?: string; privateKey?: string; clearKey?: boolean;
-  group?: string; tags?: string[]; pinned?: boolean; mac?: string; keyPath?: string; jumpHostId?: string; rdpPort?: number;
+  group?: string; tags?: string[]; pinned?: boolean; mac?: string; keyPath?: string; jumpHostId?: string; displayPort?: number;
 };
-export type LanHost = HostDraft & { id: string; revision?: string; fingerprint?: string; hasPassword: boolean; hasStoredKey?: boolean; explicitKeyOnly?: boolean; canWake?: boolean; canRdp?: boolean; hasLogs?: boolean };
+export type LanHost = HostDraft & { id: string; revision?: string; fingerprint?: string; hasPassword: boolean; hasStoredKey?: boolean; explicitKeyOnly?: boolean; canWake?: boolean; canDisplay?: boolean; hasLogs?: boolean };
 export type SharedLanHost = Partial<LanHost> & Pick<LanHost, 'id' | 'mode' | 'name' | 'address'>;
 export type SharedLanInventory = { hosts: SharedLanHost[]; statuses: LanMonitorStatus[] };
 export type HostDiagnostic = { checkedAt: string; fingerprint?: string; checks: { name: string; state: 'pass' | 'fail' | 'skip'; detail: string }[] };

@@ -38,9 +38,9 @@ function normalize(value, existing, profile) {
   }
   if (value.pinned === true) host.pinned = true;
   if (profile?.kind !== 'device' && value.mac != null && value.mac !== '') host.mac = normalizeMac(value.mac);
-  if ((mode === 'ssh' || mode === 'share') && value.rdpPort != null && value.rdpPort !== 0) {
-    if (!Number.isInteger(value.rdpPort) || value.rdpPort < 1 || value.rdpPort > 65535) throw new Error('远程桌面端口无效。');
-    host.rdpPort = value.rdpPort;
+  if ((mode === 'ssh' || mode === 'share') && value.displayPort != null && value.displayPort !== 0) {
+    if (!Number.isInteger(value.displayPort) || value.displayPort < 1 || value.displayPort > 65535) throw new Error('远程桌面端口无效。');
+    host.displayPort = value.displayPort;
   }
   if (profile) {
     host.options=sessionOptions(profile,value.options);
@@ -237,7 +237,7 @@ export async function createLanHostStore(directory, profiles = () => Object.crea
       return next.length === current.length ? current : next;
     }, web?.ensureCurrent),
     password: host => decrypt(host, 'secret'),
-    setVncPassword: (expected, password) => update(async current => {
+    setDisplayPassword: (expected, password) => update(async current => {
       const host = current.find(item => item.id === expected.id);
       if (!host?.display || !profiles()[host.mode]?.passwordLabel || host.secret !== expected.secret) throw new Error('主机或凭据已变更，请重新连接。');
       if (typeof password !== 'string' || password.length > 4096) throw new Error('密码长度无效。');

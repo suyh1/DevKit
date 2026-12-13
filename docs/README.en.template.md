@@ -86,13 +86,9 @@ Open **官方插件** (Official plugins) in the desktop sidebar or run `devkit p
 
 **LAN installation** lets several computers use one offline library. On the computer with the packages, open **Official plugins → Offline installation → Share this library**, select its private IPv4 address and port, start sharing and copy the address. On another computer, open **Official plugins → LAN installation**, enter an address such as `http://192.168.1.10:48731` and connect. Browse by category and install one or more plugins. Only selected packages are downloaded and installed plugins work after disconnecting. Sharing is off by default. Use it only on a trusted network. The read-only HTTP endpoint offers signed catalogs and verified official packages without a password or encryption. Select **Stop sharing** or quit the desktop app to close it.
 
-**Shared workspaces** are installed on the host serving the workspace. Knowledge and developer docs share `documents` with separate permissions. Enable `linux-manual` to add the read-only reference to developer docs. Both Mock tools use `mock-data`. Browser users still need the appropriate workspace and action grants. Disabling or uninstalling a plugin keeps its data. Scheduled jobs pause and resume at their next scheduled time without replaying missed runs. Finish or stop active jobs and sessions before changing a busy plugin.
+**Shared workspaces** run on the computer that serves the portal. Visitors can use only the actions enabled both on that computer and for their account.
 
-**Connections and drivers** are optional for FTP/FTPS, Telnet, VNC/RDP and advanced terminal tools. Basic SSH and SFTP work without them. Use the terminal tools to find earlier output or save the buffer as text. The terminal and protocol lab share the serial driver. Match the serial driver to the host running DevKit and the SSH runtime to the remote target. Entries without a platform are portable.
-
-**Connections and drivers** include built-in SSH and SFTP. Enable the corresponding plugin or driver to add FTP/FTPS, Telnet, VNC/RDP or serial sessions. Enable Advanced terminal to search or export terminal output.
-
-The table comes from this version’s signed catalog. See the [plugin roadmap (Chinese)](docs/plugin-roadmap.md).
+**Connections and drivers** extend the built-in SSH and SFTP sessions. Enable a provider to see its connection settings and help.
 
 Open **Official plugins** to refresh the signed catalog. For an offline install, copy the selected package together with its signed catalog. See the [plugin directory](https://github.com/suyh1/DevKit-Plugins) for features, commands, supported platforms and downloads.
 

@@ -2,7 +2,7 @@ import { hostTarget, portDetails, probePort, resolveAddress } from './lan-probe.
 import { sshOutput } from './ssh-exec.mjs';
 import { closeSftp, detectSshTarget, inspectSshRuntime, trySftp } from './ssh-workspace-deploy.mjs';
 
-export async function diagnoseHost(host, { openSsh, openShare, openPort = probePort, resolve = resolveAddress }) {
+export async function diagnoseHost(host, { profile, openSsh, openShare, openPort = probePort, resolve = resolveAddress }) {
   const { address, port } = hostTarget(host);
   const checks = [];
   const checkedAt = new Date().toISOString();
@@ -20,14 +20,14 @@ export async function diagnoseHost(host, { openSsh, openShare, openPort = probeP
     if (!await check('TCP 端口', async () => {
       const result = await openPort(address, port);
       if (!result.ok) {
-        const hint = host.mode === 'vnc' && port < 100 ? `。如果 :${port} 是 VNC 显示号，请将档案的 TCP 端口改为 ${5900 + port}。` : '';
+        const hint = profile?.displayNumbers && port < profile.displayNumbers ? `。如果 :${port} 是 ${profile.name} 显示号，请将档案的 TCP 端口改为 ${profile.port + port}。` : '';
         throw new Error(`${port} · ${portDetails[result.code] || result.code}${hint}`);
       }
       return `${port} · ${result.elapsed} ms`;
     })) return { checks, checkedAt };
   }
 
-  if (['vnc','rdp','telnet','ftp'].includes(host.mode)) return { checks, checkedAt };
+  if (!['ssh','sftp','share'].includes(host.mode)) return { checks, checkedAt };
   const modules = ['jar', 'nginx'].filter(module => host.modules[module]);
   if (host.mode === 'share') {
     let transport;

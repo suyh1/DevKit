@@ -52,13 +52,22 @@ export async function createLanWorkspaces(directory, transports = { share: share
     return current?.mode === host.mode && ['ssh', 'sftp'].includes(host.mode) && ['address', 'port', 'user', 'platform', 'fingerprint', 'auth', 'keyPath', 'secret', 'encryptedKey', 'explicitKeyOnly', 'jumpHostId'].every(key => current[key] === host[key]);
   }
   const routeCurrent = route => route.every(sameSshHost);
-  function rdpTarget(id) {
-    const host = find(id);
-    if (host?.display) return { address: host.address, port: host.port, protocol: host.mode };
-    const port = host?.rdpPort || (host?.mode === 'ssh' && host.platform === 'win32' ? 3389 : null);
-    if (!port) throw Object.assign(new Error('请选择已配置远程桌面的主机。'), { status: 404 });
-    const { address } = hostTarget(host);
-    return { address, port };
+  // Only resolve saved targets for a driver registered in this session.
+  function displayTarget(id,slot) {
+    const host=find(id), available=protocolServices?.registry?.()?.sessions;
+    const driver=available?.[slot], direct=available?.[host?.mode];
+    if (!driver || driver.kind!=='display' || !host)
+      throw Object.assign(Error('请选择可用的远程会话。'),{status:404});
+    if (host.display) {
+      const owner=profiles()[slot]?.owner;
+      if (!owner || direct?.kind!=='display' || host.provider!==owner || profiles()[host.mode]?.owner!==owner)
+        throw Object.assign(Error('此连接需要原提供方。'),{status:403});
+      return {address:host.address,port:host.port,protocol:host.mode};
+    }
+    if(!driver.secondary) throw Object.assign(Error('此协议不支持附加会话。'),{status:400});
+    const port=host.displayPort || (host.mode==='ssh' && host.platform===driver.secondary.platform && driver.port);
+    if (!port) throw Object.assign(Error('请选择已配置远程桌面的主机。'),{status:404});
+    return {address:hostTarget(host).address,port};
   }
   async function connectSaved(host, options) {
     if (options.verifyOnly) return connectSsh(host, '', options);
@@ -343,12 +352,8 @@ export async function createLanWorkspaces(directory, transports = { share: share
       throw Object.assign(Error('未授予此连接的访问权限。'),{status:403});
     if (host.localDevice && (web || action !== 'terminal-open')) throw new Error('请选择桌面端设备会话。');
     if (action === 'wake') return wakeHost(host);
-    if (action === 'rdp-target') {
-      if (host.display && !profiles()[host.mode]?.launch) throw new Error('请选择支持本机客户端的连接。');
-      const { address, port } = rdpTarget(host.id);
-      return `${address.includes(':') ? `[${address}]` : address}:${port}`;
-    }
     if (action === 'diagnose') return diagnoseHost(host, {
+      profile: profiles()[host.mode],
       openSsh: options => openHost(host, options),
       openShare: () => connection(host, owner),
     });
@@ -431,9 +436,9 @@ export async function createLanWorkspaces(directory, transports = { share: share
     throw new Error('未知远程主机与终端操作。');
   }
   return {
-    request, hostRequest, release, rdpTarget,
+    request, hostRequest, release, displayTarget,
     bindProtocolServices(runtime) { protocolServices = runtime; },
-    displayHosts: { find, password: host => store.password(host), setVncPassword: (host, value) => store.setVncPassword(host, value) },
+    displayHosts: { find, password: host => store.password(host), setDisplayPassword: (host, value) => store.setDisplayPassword(host, value) },
     fileTransferHosts: () => store.list().filter(h => ['ssh','sftp','share'].includes(h.mode)).map(({id,name,mode,platform,revision}) => ({id,name,mode,platform,revision})),
     async openSharedPeer(id) {
       const host = find(id);
@@ -472,16 +477,19 @@ export async function createLanWorkspaces(directory, transports = { share: share
     },
     sharedHosts: (logAccess, access) => {
       const {edit}=access;
+      const displays=Object.values(protocolServices?.registry?.()?.sessions ?? {})
+        .filter(s=>s.kind==='display' && protocolVisible(s.slot,access));
       return store.list().filter(host => !host.localDevice && (!host.provider || protocolVisible(host.mode,access))).map(host => {
-      const { id, name, address, mode, port, group, tags, pinned, modules, platform, auth, user, jumpHostId, visitor, mac, rdpPort, fingerprint, explicitKeyOnly } = host;
+      const { id, name, address, mode, port, group, tags, pinned, modules, platform, auth, user, jumpHostId, visitor, mac, displayPort, fingerprint, explicitKeyOnly } = host;
       return {
         id, name, address, mode, port, group, tags, pinned,
         hasLogs: logAccess.enabled && (logAccess.jar && modules.jar || logAccess.nginx && modules.nginx),
         ...(edit ? {
-          options:host.options, modules, platform, auth, user, jumpHostId, visitor, mac, rdpPort, explicitKeyOnly, revision: host.revision || '', hasStoredKey: !!(host.keyPath || host.encryptedKey), hasPassword: !!host.secret } : {}),
+          options:host.options, modules, platform, auth, user, jumpHostId, visitor, mac, displayPort, explicitKeyOnly, revision: host.revision || '', hasStoredKey: !!(host.keyPath || host.encryptedKey), hasPassword: !!host.secret } : {}),
         ...(access.diagnose || access.terminal || access.edit ? { fingerprint } : {}),
         ...(access.wake ? { canWake: !!mac } : {}),
-        ...(access.rdp ? { canRdp: host.display === true || !!rdpPort || mode === 'ssh' && platform === 'win32' } : {}),
+        ...(displays.length ? {canDisplay:displays.some(s=>host.display ? s.slot===mode :
+          !!s.secondary && (!!displayPort || mode==='ssh' && platform===s.secondary.platform))} : {}),
       };
       });
     },

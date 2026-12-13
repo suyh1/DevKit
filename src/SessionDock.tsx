@@ -50,7 +50,7 @@ export function SessionDock({ full, children }: { full: boolean; children: React
     function returnToSurface() {
       if (element?.contains(document.activeElement)) {
         surface?.querySelector<HTMLElement>(
-          '[role=tabpanel]:not([hidden]) :is(.xterm-helper-textarea, .lan-vnc-screen canvas), .lan-rdp-viewport [tabindex]'
+          '[role=tabpanel]:not([hidden]) .xterm-helper-textarea, [data-session-focus]:not([hidden]):not([hidden] *) :is(canvas,[tabindex])'
         )?.focus({ preventScroll: true });
       }
       hide();

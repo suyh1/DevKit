@@ -969,7 +969,7 @@ app
       Object.assign(process.env, gateway);
       try {
         // Only the fixture guacd receives the saved address. No Windows host is contacted.
-        const deployed = await js(`fetch('/api/lan-hosts/save', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'测试远程桌面',mode:'ssh',address:'192.0.2.45',user:'fixture',port:22,platform:'win32',rdpPort:3391})}).then(r=>r.status)`);
+        const deployed = await js(`fetch('/api/lan-hosts/save', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'测试远程桌面',mode:'ssh',address:'192.0.2.45',user:'fixture',port:22,platform:'win32',displayPort:3391})}).then(r=>r.status)`);
         assert.equal(deployed, 200);
         await button('刷新', '.lan-heading-actions button');
         await selectHost('测试远程桌面');

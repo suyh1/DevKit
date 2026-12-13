@@ -1,3 +1,4 @@
+import { sharingDeclarations } from '../shared/sharing.mjs';
 import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
 import * as records from './collab-record.mjs';
 import { sshExec } from './ssh-exec.mjs';
@@ -105,7 +106,7 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
     // Bind preconfigured environment grants to a verified publisher even
     // before installation. Only the live registry can dispatch a request.
     const inactive = available.filter(item=>item.format===2 && item.status!=='enabled' && item.service);
-    declarations = { ...createPluginRegistry(inactive).sharing, ...registry.sharing };
+    declarations = sharingDeclarations(registry,createPluginRegistry(inactive));
     for (const [section, { key }] of active) {
       const id = section.startsWith('@') ? section.slice(1) : registry.workspaces[section];
       if (key !== id + '/' + revisions[id]) retire(section);

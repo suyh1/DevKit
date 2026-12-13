@@ -81,7 +81,7 @@ function indexEntry<T extends { id: string; name: string; description: string }>
 let toolIndex = tools.map(tool => indexEntry(tool, tool.english, aliases[tool.id], tool.category));
 const workspaceAliases: Record<string, string> = {
   'net-diag': '端口占用 监听进程 网络诊断 port ports listening process',
-  'lan-hosts': 'FileZilla 远程文件 SFTP FTP',
+  'lan-hosts': '远程文件 SFTP SSH',
 };
 let workspaceIndex = workspaceModules.map(module => indexEntry(module, '', module.aliases?.join(' ') ?? workspaceAliases[module.id]));
 

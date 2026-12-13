@@ -76,6 +76,19 @@ export function createPluginRegistry(active) {
       if (routed.has(key)) throw Error('重复的服务操作入口。');
       routed.add(key);
     }
+    if(rule.group==='protocols' && rule.section==='lan-hosts') {
+      const session=registry.sessions?.[rule.slot];
+      if(session) registry.sessions[rule.slot]={...session,grants:rule.grants};
+      for(const key of new Set([...rule.grants,...Object.values(rule.operations ?? {}).flatMap(op=>op.grants ?? [])])) {
+        const permission=plugin.permissions?.find(p=>p.id===key);
+        if(!permission) continue;
+        const grants=registry.protocolGrants ??= {};
+        const owner=plugin.publisher+'/'+plugin.logicalId;
+        if(Object.hasOwn(Object.prototype,key) || key==='enabled' || (grants[key] && grants[key].owner!==owner))
+          throw Error('重复的连接权限。');
+        grants[key]={key,owner,label:permission.label,detail:permission.detail ?? permission.label,risk:permission.risk};
+      }
+    }
     (registry.portalAccess ??= []).push({...rule,provider:plugin.id});
   }
   for (const plugin of active) for (const entry of plugin.desktop ?? []) {

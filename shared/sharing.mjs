@@ -7,19 +7,33 @@ const builtins = {
   jar: ["edit", "control", "backend"],
   monitor: ["edit", "control"],
   logs: ["jar", "nginx", "export", "raw"],
-  'lan-hosts': ['edit', 'diagnose', 'terminal', 'files', 'discover', 'wake', 'rdp'],
+  'lan-hosts': ['edit', 'diagnose', 'terminal', 'files', 'discover', 'wake'],
   'net-diag': ['edit', 'control'],
 };
 const retiredServices = new Set(['releases', 'snippets', 'wireguard']);
 const own = (value, key) => Object.hasOwn(value, key);
+// Keep the built-in section intact. Each additional grant has its own provider.
+export function sharingDeclarations(registry,available) {
+  const declarations={...available?.sharing,...registry?.sharing};
+  const permissions=Object.values({...available?.protocolGrants,...registry?.protocolGrants});
+  if(permissions.length) {
+    if(permissions.some(p=>builtins['lan-hosts'].includes(p.key))) throw Error('连接权限不能覆盖内置权限。');
+    declarations['lan-hosts']={id:'lan-hosts',extend:true,permissions};
+  }
+  return declarations;
+}
+export function sharingProviders(declarations) {
+  return Object.fromEntries(Object.entries(declarations ?? {}).flatMap(([id,row])=>row.extend
+    ? row.permissions.map(p=>[id+'.'+p.key,p.owner]) : [[id,row.owner]]));
+}
 // Only use declarations from the verified active registry when accepting settings.
 function schema(declarations) {
   const fields = { ...builtins };
-  for (const { id, permissions } of Object.values(declarations ?? {})) {
+  for (const { id, permissions, extend } of Object.values(declarations ?? {})) {
     if (!/^[a-z][a-z0-9-]{0,63}$/.test(id) || own(Object.prototype,id) ||
         permissions.some(({key})=>key==='enabled' || own(Object.prototype,key) || !/^[a-z][a-zA-Z0-9-]{0,63}$/.test(key)))
       throw Error('无效的共享权限声明。');
-    fields[id] = permissions.map(({ key }) => key);
+    fields[id] = [...(extend ? builtins[id] : []), ...permissions.map(({ key }) => key)];
   }
   return fields;
 }
@@ -32,7 +46,12 @@ export function restoredServices(saved, declarations) {
     const old = saved.services[id];
     const owner = declarations?.[id]?.owner;
     if (!old || (owner || saved.providers?.[id]) && owner !== saved.providers?.[id]) continue;
-    for (const key of Object.keys(target)) target[key] = old.enabled === true && old[key] === true;
+    const section=declarations?.[id];
+    for (const key of Object.keys(target)) {
+      const provider=section?.extend && section.permissions.find(p=>p.key===key)?.owner;
+      if (provider && saved.providers?.[id+'.'+key]!==provider) continue;
+      target[key] = old.enabled === true && old[key] === true;
+    }
   }
   return blank;
 }
