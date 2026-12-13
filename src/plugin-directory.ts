@@ -10,17 +10,27 @@ export function directory(packages:OfficialPlugin[], filters:{term:string;filter
   const domains=new Map<string,string>();
   const variants=new Map<string,OfficialPlugin[]>();
   const results=new Map<string,{plugin:OfficialPlugin;category:string;outcomes:string[]}>();
+  const previous = new Map<string,Set<string>>();
   const rows=packages.map(p=>{
     const rules=p.logicalId && p.contributes ? entries(p) : [{category:p.category||'other',domains:[] as string[],outcome:p.description}];
     for(const rule of rules) {
       const id=rule.category;
+      if ('aliases' in rule) for (const alias of rule.aliases ?? []) {
+        if (!previous.has(alias)) previous.set(alias,new Set());
+        previous.get(alias)!.add(id);
+      }
       if(!categories.has(id))categories.set(id,{id,name:p.translations?.categories?.[id]?.[0] || (p.category===id ? p.categoryName : undefined) || (id==='other'?'其他':'未识别分类'),items:[]});
       for(const d of rule.domains)domains.set(d,p.translations?.domains?.[d]?.[0]||d);
     }
     return {p,rules};
   });
-  const selectedCategory=categories.has(filters.category)?filters.category:'';
-  const active=selectedCategory?[selectedCategory,...(filters.additional && categories.has(filters.additional)?[filters.additional]:[])]:[];
+  const resolve = (key:string)=>categories.has(key) ? [key] : [...(previous.get(key) ?? [])];
+  const primary = resolve(filters.category);
+  const selectedCategory=primary[0] ?? '';
+  const active=selectedCategory?[...primary,...resolve(filters.additional)]:[];
+  if(primary.length>1) {
+    categories.set(filters.category,{id:filters.category,name:primary.map(key=>categories.get(key)!.name).join(' / '),items:[]});
+  }
   const counts=new Map<string,Set<string>>();
   for(const {p,rules} of rows) {
     if (filter==='installed' && p.status==='available')continue;
@@ -44,5 +54,6 @@ export function directory(packages:OfficialPlugin[], filters:{term:string;filter
       outcomes:[...new Set(matching.map(r=>r.outcome))]});
   }
   for(const row of results.values())categories.get(row.category)!.items.push(row.plugin);
-  return {categories,counts,domains,variants,results,selectedCategory,groups:[...categories.values()].filter(g=>g.items.length)};
+  if(primary.length>1) counts.set(filters.category,new Set([...primary].flatMap(id=>[...(counts.get(id)??[])])));
+  return {categories,counts,domains,variants,results,selectedCategory:primary.length>1 ? filters.category : selectedCategory,groups:[...categories.values()].filter(g=>g.items.length)};
 }

@@ -694,7 +694,10 @@ app.whenReady().then(async () => {
     const section = channel.slice('devkit:'.length);
     ipcMain.handle(channel, async (event, ...args) => {
       if (!trustedDesktop(event)) throw new Error('拒绝未知页面的请求。');
-      const plugin = ['ops','collab'].includes(section) ? workspacePluginFor(args[0], args[1]) : workspacePluginFor(section, args[0]);
+      const grouped = ['ops','collab'].includes(section);
+      const key = grouped ? args[0] : section;
+      const plugin = pluginServices?.supports(key) ? undefined
+        : workspacePluginFor(key, grouped ? args[1] : args[0], pluginServices?.registry());
       if (!plugin) return handle(event, ...args);
       try { return await plugins.withPlugin(plugin, () => handle(event, ...args)); }
       catch (error) { return {error: error.message}; }

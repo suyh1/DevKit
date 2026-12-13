@@ -21,3 +21,13 @@ it('shows the matched entry, deduplicates unions and intersects categories and d
   expect(show().counts.get('task.b')?.size).toBe(1);
   expect(show('task.b').groups[0].name).toBe('Category B');
 });
+
+it('keeps a split filter restricted to the replacement categories',()=>{
+  const migrated={...list[0],translations:{categoryAliases:{'task.a':['old.combined'],'task.b':['old.combined']}}};
+  const other={...list[1],logicalId:'other',category:'task.c',contributes:{tools:['third']}};
+  const result=directory([migrated,other],{term:'',category:'old.combined',filter:'all',additional:'',domain:''},'',{});
+  expect(result.selectedCategory).toBe('old.combined');
+  expect([...result.results.keys()]).toEqual(['example/demo']);
+  expect(result.counts.get('old.combined')?.size).toBe(1);
+  expect(result.groups).toHaveLength(1);
+});

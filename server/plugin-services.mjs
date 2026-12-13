@@ -40,7 +40,8 @@ const unavailable = () => Object.assign(new Error('此栏目缺少可用的后�
 export function createPluginServices({ plugins, directory, managers = {} }) {
   const active = new Map(), closing = new Map(), requests = new Set();
   const bindings = serviceBindings(plugins);
-  let stopped = false, background, declarations;
+  let stopped = false, background, declarations, live;
+  const registry = () => live ??= plugins.snapshot().registry;
   const started = new Map();
   function retire(section) {
     const entry = active.get(section);
@@ -58,7 +59,7 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
       if (pkg?.service && pkg.contributes.protocols?.length) return pkg;
       return;
     }
-    const id = plugins.snapshot().registry.workspaces[section];
+    const id = registry().workspaces[section];
     if (!id || id === 'core') return;
     const pkg = plugins.current(id);
     if (pkg?.service && pkg.contributes.workspaces.includes(section)) return pkg;
@@ -100,6 +101,7 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
   function refresh() {
     if (stopped) return;
     const { revisions, registry, plugins:available = [] } = plugins.snapshot();
+    live = registry;
     // Bind preconfigured environment grants to a verified publisher even
     // before installation. Only the live registry can dispatch a request.
     const inactive = available.filter(item=>item.format===2 && item.status!=='enabled' && item.service);
@@ -124,11 +126,12 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
   }
   const unsubscribe = plugins.onChange(refresh);
   return {
+    registry,
     declarations: () => declarations ??= plugins.snapshot().registry.sharing ?? {},
     start(allowed = () => true) { background = allowed; refresh(); },
     call,
     protocol(protocol, scope, ...args) {
-      const id = plugins.snapshot().registry.protocols[protocol];
+      const id = registry().protocols[protocol];
       if (!id || !['local','shared'].includes(scope)) throw unavailable();
       return invoke('@' + id, ({ manager }) => manager[scope](...args));
     },

@@ -191,8 +191,14 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     }
     return known;
   }
+  function byId(id) {
+    if (typeof id!=='string' || !/^[a-z][a-z0-9-]{0,63}$/.test(id) ||
+        /^(catalog|con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(id)) return;
+    return entries().find(p=>p.id===id) || readCache()?.plugins.find(p=>p.id===id && supportedPlugin(p))
+      || signedEntry({id}, state({id}));
+  }
   function baseEntry(id) {
-    const item = entries().find(plugin => plugin.id === id) || discovered().get(id);
+    const item = byId(id);
     if (!item) throw new Error('当前版本未收录此官方插件。');
     return item;
   }
@@ -228,12 +234,25 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       return { status: 'incompatible' };
     }
   }
+  const proofs = new Map();
+  function verifiedEntry(proof,id,digest) {
+    // Cache verification by the full signed bytes. The marker preference
+    // and every installed file are still checked separately on each use.
+    const key = digestOf(JSON.stringify(proof));
+    if (!proofs.has(key)) {
+      const entries=validateCatalog(proof,publicKey);
+      if (proofs.size>=16) proofs.delete(proofs.keys().next().value);
+      proofs.set(key,new Map(entries.map(p=>[p.id,structuredClone(p)])));
+    }
+    const item=proofs.get(key).get(id);
+    if (item?.sha256===digest) return structuredClone(item);
+  }
   function recordedEntry(plugin, data) {
     if (!data?.sha256) return;
     if (plugin.sha256 === data.sha256) return plugin;
     if (data.proof) {
       try {
-        return validateCatalog(data.proof, publicKey).find(item => item.id === plugin.id && item.sha256 === data.sha256);
+        return verifiedEntry(data.proof,plugin.id,data.sha256);
       } catch { return undefined; }
     }
   }
@@ -319,7 +338,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   }
   function list() { return snapshot().plugins; }
   function current(id) {
-    const base = entries().find(plugin => plugin.id === id) || discovered().get(id);
+    const base = byId(id);
     if (!base) return;
     const data = state(base);
     return data?.status === 'enabled' ? usable(signedEntry(base, data), data.files) : undefined;

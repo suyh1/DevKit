@@ -121,7 +121,7 @@ managers.transferLinks = () => transferLinks;
 async function prepare(section, services, operation) {
   if (closing) throw Object.assign(new Error('共享工作台正在停止。'), { status: 503 });
   if (!services[section]?.enabled) return;
-  const provider = plugins.snapshot().registry.workspaces[section];
+  const provider = managers.pluginServices.registry().workspaces[section];
   if (!provider || (provider!=='core' && !plugins.has(provider)))
     throw Object.assign(new Error('此栏目未开放或主机尚未启用对应插件。'), { status: 404 });
   if (section === 'monitor' && services.jar.enabled) await Promise.allSettled([jar()]);

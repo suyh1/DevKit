@@ -13,6 +13,7 @@ import { createSharedWorkspaces } from './shared-workspaces.mjs';
 import { restoredServices, sharingServices, sharingAliases, hasLegacySharing, visitorServices } from '../shared/sharing.mjs';
 import { createSharingAudit, matchesPassword, passwordRecord, updateVisitors } from './sharing-visitors.mjs';
 import { webTransferLimit } from './lan-sftp.mjs';
+import { builtInWorkspaces } from '../shared/workspace-plugins.mjs';
 import { sharedPluginSnapshot, workspacePluginFor } from './workspace-plugins.mjs';
 import { officialPlugins } from './official-plugins.mjs';
 
@@ -306,9 +307,12 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           const [, , section, operation] = url.pathname.split('/');
           if (Object.hasOwn(services,section) && !services[section].enabled)
             return json(404, {error:'此栏目未开放。'});
+          if (officialPlugins && services[section]?.enabled && !builtInWorkspaces.has(section) &&
+              !Object.hasOwn((managers.pluginServices?.registry?.() ?? officialPlugins.snapshot().registry).workspaces,section))
+            return json(404, { error: '此栏目未开放或主机尚未启用对应插件。' });
           // A service dispatcher holds its own lease, including asynchronous
           // downloads. Avoid locking the same revision twice.
-          const feature = managers.pluginServices?.supports(section) ? undefined : workspacePluginFor(section, operation);
+          const feature = managers.pluginServices?.supports(section) ? undefined : workspacePluginFor(section, operation, managers.pluginServices?.registry?.());
           if (feature && officialPlugins) {
             if (!services[section]?.enabled || !officialPlugins.has(feature))
               return json(404, { error: '此栏目未开放或主机尚未启用对应插件。' });

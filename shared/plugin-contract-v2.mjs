@@ -15,7 +15,9 @@ export function entries(item) {
     const local = value.id ?? value;
     const path = group + '/' + local;
     const override = item.entryOverrides?.[path];
-    return { key:entryKey(item, group, local), path, category:override?.category ?? item.category,
+    const category = override?.category ?? item.category;
+    const aliases = item.translations?.categoryAliases?.[category];
+    return { key:entryKey(item, group, local), path, category, ...(aliases?.length && {aliases}),
       domains:override?.domains ?? item.domains, outcome:override?.outcome ?? item.outcome };
   }));
 }
@@ -50,6 +52,9 @@ export function validateDeclaration(item) {
       (o.category === undefined || leaf(o.category)) && (o.domains === undefined || list(o.domains,id,1,3)) &&
       (o.outcome === undefined || label(o.outcome)), 'entryOverrides.' + key);
   }
+  const current = new Set(entries(item).map(e=>e.category));
+  for (const [category, aliases] of Object.entries(item.translations?.categoryAliases ?? {}))
+    check(current.has(category) && list(aliases, key=>leaf(key) && !current.has(key),1,64),'categoryAliases');
   const permissions = item.permissions ?? [], actions = item.actions ?? [];
   check(list(permissions.map(p=>p.id),id,0,128) && permissions.every(p=>p.id !== 'enabled' && label(p.label) &&
     ['read','write','destructive'].includes(p.risk)), 'permissions');
@@ -82,7 +87,7 @@ export function filterCatalog(items, {categories=[],domains=[],visible=()=>true}
   const result = new Map();
   for (const item of items) {
     const key = item.publisher + '/' + item.logicalId;
-    const matches = entries(item).filter(e=>visible(e.key) && (!categories.length || categories.includes(e.category)) &&
+    const matches = entries(item).filter(e=>visible(e.key) && (!categories.length || categories.includes(e.category) || e.aliases?.some(id=>categories.includes(id))) &&
       (!domains.length || e.domains.some(d=>domains.includes(d))));
     if (!matches.length) continue;
     if (!result.has(key)) result.set(key,{key,matches,packages:[]});
