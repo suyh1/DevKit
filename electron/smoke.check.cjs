@@ -58,7 +58,7 @@ app.on('browser-window-created', (_event, window) => {
       const { officialPlugins } = await import(require('node:url').pathToFileURL(path.join(staging,'server/official-plugins.mjs')).href);
       const { samples } = require('./theme-fixtures.cjs');
       // Explicitly opt the synthetic palettes into the portal focus test.
-      const palettes = process.env.DEVKIT_TEST_LOGS_ONLY === '1'
+      const palettes = process.env.DEVKIT_TEST_LOGS_ONLY === '1' || process.env.DEVKIT_TEST_SUITE_ONLY === '1'
         ? samples.map(sample => ({...sample, sharedWith:['portal']})) : samples;
       const snapshot = officialPlugins.snapshot;
       officialPlugins.snapshot = () => {
@@ -159,12 +159,10 @@ app.on('browser-window-created', (_event, window) => {
         await require('./plugin-test-suite.cjs').desktop('analysis-workflows-smoke')(window);
         clearTimeout(timeout); app.exit(0); return;
       }
-      if (process.env.DEVKIT_TEST_DEV_DOCS_ONLY === '1') {
-        await require('./plugin-test-suite.cjs').desktop('development-docs-smoke')(window);
-        clearTimeout(timeout); app.exit(0); return;
-      }
-      if (process.env.DEVKIT_TEST_GIT_ONLY === '1') {
-        await require('./plugin-test-suite.cjs').desktop('git-workspace-smoke')(window, installation, output);
+      if (process.env.DEVKIT_TEST_SUITE_ONLY === '1') {
+        const name = process.env.DEVKIT_TEST_SUITE_NAME;
+        if (!name || !/^[a-z][a-z0-9-]+$/.test(name)) throw Error('Invalid test suite');
+        await require('./plugin-test-suite.cjs').desktop(name)(window, output, installation);
         clearTimeout(timeout); app.exit(0); return;
       }
       if (process.env.DEVKIT_TEST_COMPONENTS_ONLY === '1') {

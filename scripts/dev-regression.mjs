@@ -9,7 +9,9 @@ import {prepareDevPlugins} from './dev-plugin-fixture.mjs';
 import {runDesktop} from './desktop-process.mjs';
 
 const mode=process.argv[2] || 'design';
-if(!['design','portal','logs','config-restart','dev-docs','basic-tools','analysis','geography','collab','sharing-settings','navigation','workspace-pages','shared-flows','search','tool-plugins','sessions','offline-plugins','workspace-plugins'].includes(mode))throw Error('Unknown regression');
+if(!['design','portal','logs','config-restart','suite','basic-tools','analysis','geography','collab','sharing-settings','navigation','workspace-pages','shared-flows','search','tool-plugins','sessions','offline-plugins','workspace-plugins'].includes(mode))throw Error('Unknown regression');
+const suite=process.argv[3];
+if(mode==='suite'&&!/^[a-z][a-z0-9-]+$/.test(suite??''))throw Error('Expected plugin regression suite name');
 const repo=path.resolve(process.env.DEVKIT_PLUGINS_REPO || '../DevKit-Plugins');
 const sessionDir=await mkdtemp(path.join(tmpdir(),'devkit-regression-'));
 await mkdir(path.resolve('artifacts/electron-smoke'),{recursive:true});
@@ -22,9 +24,10 @@ try {
   await buildDevDesktop(fixture);
   const env={...process.env,DEVKIT_PLUGINS_REPO:repo,DEVKIT_TEST_OUTPUT:output,DEVKIT_TEST_APP:fixture.staging,DEVKIT_DEV_CATALOG:fixture.catalogFile,
     DEVKIT_TEST_PACKAGES:fixture.packagesDir,DEVKIT_TEST_TOOL_PACKAGES:JSON.stringify(fixture.plugins.filter(p=>p.kind==='tool' || (['basic-tools','analysis'].includes(mode) && p.contributes.tools?.length) || (!['search','tool-plugins'].includes(mode) && p.kind==='enhancement')).map(p=>p.id)),
-    DEVKIT_TEST_WORKSPACE_PACKAGES:JSON.stringify(fixture.plugins.filter(p=>p.contributes.workspaces?.length || p.contributes.protocols?.length || (mode==='dev-docs' && p.kind==='resource') || (mode==='sessions' && p.featureViews?.length)).map(p=>p.id)),
+    DEVKIT_TEST_WORKSPACE_PACKAGES:JSON.stringify(fixture.plugins.filter(p=>p.contributes.workspaces?.length || p.contributes.protocols?.length || (mode==='suite' && p.kind==='resource') || (mode==='sessions' && p.featureViews?.length)).map(p=>p.id)),
     ['DEVKIT_TEST_'+(mode==='sessions'?'VNC':mode.replaceAll('-','_').toUpperCase())+'_ONLY']:'1',
     DEVKIT_TEST_WITHOUT_SHARING_SETTINGS:mode==='design'?'1':''};
+  if(mode==='suite') env.DEVKIT_TEST_SUITE_NAME=suite;
   if(mode==='config-restart') {
     // Restore inventory contains recommendations only. Begin with an empty store.
     delete env.DEVKIT_TEST_TOOL_PACKAGES;

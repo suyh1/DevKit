@@ -241,9 +241,10 @@ jobs:
         if: runner.os == 'Windows' && inputs.full_regression
         shell: bash
         run: |
-          for suite in projects nginx features vnc inventory http-close git dev-docs components; do
+          for suite in projects nginx features vnc inventory http-close components; do
             node scripts/smoke-desktop.mjs "--${suite}-only"
           done
+          node .devkit-plugins/scripts/run-desktop-suites.mjs
       - name: Offline API workspace integration
         if: runner.os == 'Windows' && inputs.full_regression
         run: node scripts/smoke-desktop.mjs --api-only
