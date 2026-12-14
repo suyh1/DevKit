@@ -42,7 +42,7 @@ async function inventory(folder) {
 }
 
 // Only read regular files, with a fixed upper bound even if another process is writing a download.
-async function readSourceFile(file, limit, sizes) {
+export async function readSourceFile(file, limit, sizes) {
   const before = await lstat(file);
   if (!before.isFile() || await realpath(file) !== file) throw new Error(changed);
   const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));

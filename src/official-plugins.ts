@@ -28,12 +28,15 @@ export type PluginShareStatus = {
   hosts: { address: string; name: string }[];
 };
 export type PluginDownloadProgress = { total: number; completed: number; name: string };
+type DownloadIssue = { name: string; message: string };
 export type PluginDownloadResult = {
   folder: string;
   total: number;
   downloaded: number;
   skipped: number;
-  errors: { name: string; message: string }[];
+  errors: DownloadIssue[];
+  removed: number;
+  cleanupErrors: DownloadIssue[];
 };
 export type DesktopCommandStatus = { installed: boolean; message: string; path?: string };
 type PluginSelection = OfficialPlugin & { confirmSchedule?: boolean };

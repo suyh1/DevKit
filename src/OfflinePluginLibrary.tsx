@@ -87,6 +87,27 @@ export function OfflineFolder({ folder, locked, onChange, children }: {
   </section>;
 }
 
+function DownloadIssues({ label, issues }: { label: string; issues: PluginDownloadResult['errors'] }) {
+  if (!issues.length) return null;
+  return <details>
+    <summary>{label}（{issues.length}）</summary>
+    <ul tabIndex={0} aria-label={label}>
+      {issues.map(({ name, message }, index) => <li key={index}><strong>{name}</strong> · {message}</li>)}
+    </ul>
+  </details>;
+}
+
+export function PluginDownloadSummary({ result }: { result: PluginDownloadResult }) {
+  const { total, downloaded, skipped, removed, errors, cleanupErrors, folder } = result;
+  return <div className="plugin-download-result">
+    <p role="status">共 {total} 个插件包，已下载 {downloaded} 个，已校验并复用 {skipped} 个{errors.length ? `，下载失败 ${errors.length} 个` : ''}。
+      已删除旧包 {removed} 个{cleanupErrors.length ? `，清理失败 ${cleanupErrors.length} 项` : ''}。</p>
+    <p>保存位置 <code title={folder}>{folder}</code></p>
+    <DownloadIssues label="查看下载失败原因" issues={errors} />
+    <DownloadIssues label="查看旧包清理失败原因" issues={cleanupErrors} />
+  </div>;
+}
+
 export function PluginDownloads({ offline, locked, sharing, onUse }: {
   offline: boolean; locked: boolean; sharing: boolean; onUse: () => Promise<void>;
 }) {
@@ -129,7 +150,8 @@ export function PluginDownloads({ offline, locked, sharing, onUse }: {
     finally { setUsing(false); }
   }
   if (offline && !downloading && !result && !error) return null;
-  const retry = !!result?.errors.length || (!result && !!error);
+  const retry = !!result?.errors.length || !!result?.cleanupErrors.length || (!result && !!error);
+  const cleanupOnly = !!result?.cleanupErrors.length && !result.errors.length;
   return <section className="plugin-download-box" aria-label="下载离线插件库">
     {downloading ? <div className="plugin-download-progress" role="status">
       <span>{progress?.total ? `已处理 ${progress.completed} / ${progress.total} 个插件包` : '选择保存位置后将获取最新签名清单…'}</span>
@@ -137,21 +159,12 @@ export function PluginDownloads({ offline, locked, sharing, onUse }: {
       <progress aria-label="下载全部插件" max={progress?.total || 1} value={progress?.total ? progress.completed : undefined} />
     </div> : <>
       <div className="plugin-download-summary">
-        {result ? <div className="plugin-download-result">
-          <p role="status">共 {result.total} 个插件包，已下载 {result.downloaded} 个，已校验并复用 {result.skipped} 个{result.errors.length ? `，失败 ${result.errors.length} 个。` : '。'}</p>
-          <p>已保存至 <code title={result.folder}>{result.folder}</code></p>
-          {!!result.errors.length && <details>
-            <summary>查看失败原因（{result.errors.length}）</summary>
-            <ul tabIndex={0} aria-label="未下载的插件包">
-              {result.errors.map(({ name, message }, index) => <li key={index}><strong>{name}</strong> · {message}</li>)}
-            </ul>
-          </details>}
-        </div> : <p id="plugin-download-scope">下载所有分类、全部平台的插件包和最新签名清单，在所选位置的 <code>DevKit-Plugins</code> 文件夹内按中文分类存放。</p>}
+        {result ? <PluginDownloadSummary result={result} /> : <p id="plugin-download-scope">全平台插件包和签名清单按分类存入 <code>DevKit-Plugins</code>。更新时选回原父文件夹，只下载缺失或校验不符的包。新版校验通过后自动删除同一插件的旧包，失败时保留旧包，不影响本机安装。</p>}
         {error && <p role="alert">{error}</p>}
-        {retry && <p>重试时选择原保存位置，已通过校验的文件会自动跳过。</p>}
+        {retry && <p id="plugin-download-retry">重试时选择 <code>DevKit-Plugins</code> 的原父文件夹，已通过校验的最新包会自动复用。</p>}
       </div>
       <div className="official-plugin-actions">
-        {retry && <button className="secondary-button" data-plugin-download="retry" disabled={disabled} onClick={() => void download()}><RefreshCw size={15}/>重试下载</button>}
+        {retry && <button className="secondary-button" data-plugin-download="retry" aria-describedby="plugin-download-retry" disabled={disabled} onClick={() => void download()}><RefreshCw size={15}/>{cleanupOnly ? '重试清理' : '重试下载'}</button>}
         {!retry && !offline && <button className="secondary-button" data-plugin-download="all" disabled={disabled}
           aria-describedby={!result ? 'plugin-download-scope' : undefined} onClick={() => void download()}><Download size={15}/>下载全部插件</button>}
         {result && result.downloaded + result.skipped > 0 && <button className="run-button" data-plugin-download="use" disabled={disabled || sharing}
