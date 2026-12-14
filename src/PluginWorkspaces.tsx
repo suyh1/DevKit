@@ -15,6 +15,7 @@ import type { WorkspaceModuleId } from './catalog';
 import type { ToolId } from './tools';
 import type { HttpDraft } from './http-model';
 import type { SharingServices } from '../shared/sharing.mjs';
+import { canEditSection } from './workspace-remote';
 
 type Props = {
   page?: string; services?: SharingServices; visitor?: string;
@@ -76,7 +77,7 @@ export default function PluginWorkspaces({ page, services, visitor, seed, consum
       if (provider === 'core' || (services && !services[id]?.enabled)) return null;
       const active = page === id;
       const access = services?.[id];
-      const edit = access && 'edit' in access ? access.edit : !portal;
+      const edit = !portal || canEditSection(access);
       const permissions = Object.fromEntries(Object.entries(access ?? {}).map(([key, value]) =>
         ['can' + key[0].toUpperCase() + key.slice(1), value]));
       const input = seed?.page === id ? seed : undefined;

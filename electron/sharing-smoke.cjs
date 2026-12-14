@@ -483,8 +483,8 @@ app
         );
         if(module==='projects') {
           await wait('[...document.querySelectorAll(".project-center button")].some(e=>e.textContent.trim()==="添加项目")');
-          services.projects.edit=false;
-          await host.start({...options,services});
+          const readOnly = { ...services, projects: { enabled: true, edit: false } };
+          await host.start({ ...options, services: readOnly });
           await click('刷新','.project-center button');
           await wait('!!document.querySelector("dialog[open] input[type=password]")');
           await js('(()=>{const input=document.querySelector("dialog[open] input[type=password]");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,"sharing-ui-test");input.dispatchEvent(new Event("input",{bubbles:true}));})()');

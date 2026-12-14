@@ -16,16 +16,21 @@ import type { Task } from './workbench';
 import { modShortcut } from './platform-keys';
 
 export type OverviewScreen = 'launch' | 'library';
+export const overviewPages = [
+  { mode: 'home', label: '工作台', Icon: LayoutGrid },
+  { mode: 'favorites', label: '我的收藏', Icon: Star },
+  { mode: 'recent', label: '最近使用', Icon: Clock3 },
+] as const;
+export type OverviewMode = typeof overviewPages[number]['mode'];
+export const isOverviewMode = (page: string): page is OverviewMode => overviewPages.some(item => item.mode === page);
 
-type Props = {
+type Props = Record<Exclude<OverviewMode, 'home'>, readonly ToolId[]> & {
   onDetect: OpenDetection;
   onChoose: (id: ToolId, fresh?: boolean, trigger?: HTMLButtonElement, options?: Options) => void;
-  favorites: ToolId[];
   onFavorite: (id: ToolId) => void;
-  mode: 'home' | 'favorites' | 'recent';
+  mode: OverviewMode;
   homeVisit: { screen: OverviewScreen };
   onBrowse: () => void;
-  recent: ToolId[];
   tasks: Task[];
   onResume: (id: string) => void;
   sharedModules?: WorkspaceModule[];
@@ -51,7 +56,7 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
   const [query, setQuery] = useState('');
   const home = mode === 'home';
   const catalogOpen = screen === 'library';
-  const scopeIds = mode === 'favorites' ? favorites : mode === 'recent' ? recent : null;
+  const scopeIds = home ? null : { favorites, recent }[mode];
   const scopedTools = scopeIds ? tools.filter(tool => scopeIds.includes(tool.id)) : tools;
   const { action: suggestion, pending, unavailable, retry } = useTaskSuggestion(home && !catalogOpen ? '' : query);
   const matches = searchToolResults(query, favorites, recent, suggestion ?? null).filter(({ item }) => hasTool(item.id) && (!scopeIds || scopeIds.includes(item.id)));

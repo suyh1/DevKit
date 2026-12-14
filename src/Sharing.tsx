@@ -25,6 +25,8 @@ import { auditAction, auditOutcome } from './audit-labels';
 
 const opsReadLabels: Record<string,string> = { 'net-diag':'Hosts 方案和监听端口' };
 
+const builtinEdit = (label: string, detail: string) => ({ key: 'edit', label, detail } as const);
+
 const servicesCatalog = ({ sessions,protocolGrants }: PluginRegistry) => {
   const supported=(kind:string,name:string)=>[name,...Object.values(sessions ?? {}).filter(p=>p.kind===kind && p.grants).map(p=>p.name)].join(' / ');
   return [
@@ -33,7 +35,7 @@ const servicesCatalog = ({ sessions,protocolGrants }: PluginRegistry) => {
     name: "项目中心",
     description: "项目入口、环境档案与方案对比",
     permissions: [
-      { key: "edit", label: "编辑项目与档案", detail: "允许新增、修改、删除、导入及备份恢复" },
+      builtinEdit("编辑项目与档案", "允许新增、修改、删除、导入及备份恢复"),
       { key: "configBackup", label: "下载工作台配置备份", detail: "整包包含所有工作台配置、访问凭据和密钥，仅授予可信的备份人员" },
       { key: "probe", label: "检测项目入口", detail: "允许由主机探测项目地址的可达性" },
     ],
@@ -48,14 +50,14 @@ const servicesCatalog = ({ sessions,protocolGrants }: PluginRegistry) => {
     id: 'transfer',
     name: '局域网快传',
     description: '文件与文字互传',
-    permissions: [{ key: 'edit', label: '发送与移除', detail: '可向共享收件箱发送内容，也可从所有设备的收件箱移除条目。' }],
+    permissions: [builtinEdit('发送与移除', '可向共享收件箱发送内容，也可从所有设备的收件箱移除条目。')],
   },
   {
     id: "nginx",
     name: "Nginx 配置",
     description: "主机实例、配置文件、日志与备份",
     permissions: [
-      { key: "edit", label: "编辑配置与实例", detail: "允许填写主机路径、创建和保存文件、维护实例" },
+      builtinEdit("编辑配置与实例", "允许填写主机路径、创建和保存文件、维护实例"),
       { key: "control", label: "运行管理", detail: "允许主机程序检测、配置检查、启动、停止和重载" },
     ],
   },
@@ -65,7 +67,7 @@ const servicesCatalog = ({ sessions,protocolGrants }: PluginRegistry) => {
     description: '主机服务、日志和共享控制台',
     permissions: [
       { key: 'backend', label: '包含 npm、可执行程序与解释器脚本', detail: '允许查看这些服务，并按已有编辑与运行授权操作' },
-      { key: 'edit', label: '编辑服务与配置文件', detail: '允许维护实例、启动参数、环境档案以及工作目录配置文件和备份' },
+      builtinEdit('编辑服务与配置文件', '允许维护实例、启动参数、环境档案以及工作目录配置文件和备份'),
       { key: 'control', label: '运行管理与控制台输入', detail: '允许启停服务、控制台输入、系统自启和 Java 检测，有编辑权限时还可检测 Node.js 与 npm' },
     ],
   },
@@ -74,7 +76,7 @@ const servicesCatalog = ({ sessions,protocolGrants }: PluginRegistry) => {
     name: "HTTP 调试",
     description: "接口项目、文档与环境",
     permissions: [
-      { key: "edit", label: "编辑接口项目", detail: "允许保存、导入及恢复主机上的接口定义和环境" },
+      builtinEdit("编辑接口项目", "允许保存、导入及恢复主机上的接口定义和环境"),
       { key: "send", label: "发送调试请求", detail: "允许从主机发送 HTTP(S) 请求及取消自己的请求" },
     ],
   },
@@ -83,7 +85,7 @@ const servicesCatalog = ({ sessions,protocolGrants }: PluginRegistry) => {
     name: '监控中心',
     description: '主机定时检测、状态趋势与故障恢复记录',
     permissions: [
-      { key: 'edit', label: '编辑监控配置', detail: '允许维护暂停的监控与关联来源；修改运行中的配置还需运行权限' },
+      builtinEdit('编辑监控配置', '允许维护暂停的监控与关联来源；修改运行中的配置还需运行权限'),
       { key: 'control', label: '启停与立即检测', detail: '允许启用、暂停、立即检测；不控制被监控的应用进程' },
     ],
   },
@@ -103,7 +105,7 @@ const servicesCatalog = ({ sessions,protocolGrants }: PluginRegistry) => {
     name: '远程主机与终端',
     description: '主机清单、连接档案和远程会话',
     permissions: [
-      { key: 'edit', label: '管理主机档案', detail: '添加、编辑、移除、置顶和导入主机。可提交连接凭据，已保存的凭据留在共享主机。' },
+      builtinEdit('管理主机档案', '添加、编辑、移除、置顶和导入主机。可提交连接凭据，已保存的凭据留在共享主机。'),
       { key: 'diagnose', label: '测试与诊断连接', detail: '验证目标地址、端口和已保存的登录。确认或重置 SSH 指纹还需管理主机档案权限。' },
       { key:'terminal',label:'使用 '+supported('terminal','SSH')+' 终端',detail:'打开已登记的终端会话。SSH 目标需先确认指纹。' },
       { key:'files',label:supported('files','SFTP')+' 文件',detail:'配合终端权限浏览、上传和下载远程文件。' },
@@ -117,7 +119,7 @@ const servicesCatalog = ({ sessions,protocolGrants }: PluginRegistry) => {
     name: 'Hosts 与端口进程管理',
     description: 'Hosts 多方案切换与实时监听端口占用排查',
     permissions: [
-      { key: 'edit', label: '维护 Hosts 方案', detail: '新增、编辑、切换或删除 Hosts 映射方案草稿。' },
+      builtinEdit('维护 Hosts 方案', '新增、编辑、切换或删除 Hosts 映射方案草稿。'),
       { key: 'control', label: '应用系统 Hosts 与终止端口进程', detail: '允许写入主机系统 hosts 文件（自动备份）或终止占用端口的进程。' },
     ],
   },
@@ -139,7 +141,9 @@ const collaborationPresetIds = new Set<ServiceId>(['projects','file-shares','tra
 const inCollaboration = (item:SharingService) => item.collaborationPreset ?? collaborationPresetIds.has(item.id);
 const safeEditKeys = new Set(['edit', 'probe', 'send', 'jar', 'nginx', 'export', 'diagnose']);
 
-function buildAllServices(mode: 'readonly' | 'collab' | 'edit' | 'full', serviceCatalog: readonly SharingService[], current?: SharingServices): SharingServices {
+type SharingPreset = 'readonly' | 'collab' | 'edit' | 'full';
+
+function buildAllServices(mode: SharingPreset, serviceCatalog: readonly SharingService[], current?: SharingServices): SharingServices {
   const next = emptySharingServices(serviceCatalog);
   const hasEnabled = serviceCatalog.some(({ id }) => current?.[id]?.enabled);
   for (const service of serviceCatalog) {
@@ -304,7 +308,7 @@ export function registeredSharingServices(registry: PluginRegistry) {
     })) };
   }
   return { serviceCatalog, applyAvailable,
-    preset:(mode:Parameters<typeof buildAllServices>[0], current?:SharingServices) => buildAllServices(mode,serviceCatalog,current) };
+    preset:(mode:SharingPreset, current?:SharingServices) => buildAllServices(mode,serviceCatalog,current) };
 }
 
 function SharingPanel({
@@ -317,7 +321,7 @@ function SharingPanel({
   accept: (value: Sharing) => void;
 }) {
   const { registry } = useOfficialPlugins();
-  const { serviceCatalog, applyAvailable } = useMemo(() => registeredSharingServices(registry), [registry]);
+  const { serviceCatalog, applyAvailable, preset } = useMemo(() => registeredSharingServices(registry), [registry]);
   const published = useSharingStatus();
   const [draft, setDraft] = useState<Sharing | null>(null),
     [password, setPassword] = useState(""),
@@ -425,6 +429,9 @@ function SharingPanel({
   });
   const anyExpanded = draft ? serviceCatalog.some(s => draft.services[s.id].enabled && !collapsedServices[s.id]) : false;
 
+  function applyPreset(mode: SharingPreset) {
+    applyBatchServices(preset(mode, draft?.services), true);
+  }
   function applyBatchServices(next: SharingServices, collapseAll = false) {
     if (!draft) return;
     setDraft({ ...draft, services: applyAvailable(draft.services, next) });
@@ -613,10 +620,10 @@ function SharingPanel({
                 </div>
                 <div className="sharing-batch-bar" role="group" aria-label="快捷批量授权">
                   <div className="sharing-batch-presets">
-                    <button type="button" className="secondary-button" title={`开启全部 ${serviceCatalog.length} 个栏目，仅允许已开放的查看与下载`} onClick={() => applyBatchServices(buildAllServices('readonly', serviceCatalog), true)}><Shield size={13} />全部只读</button>
-                    <button type="button" className="secondary-button" title={`协作范围（${serviceCatalog.filter(inCollaboration).length} 项）：${serviceCatalog.filter(inCollaboration).map(service => service.name).join("、")}`} onClick={() => applyBatchServices(buildAllServices('collab', serviceCatalog), true)}><Sparkles size={13} />常用协作</button>
-                    <button type="button" className="secondary-button" title="为已选栏目（若未选则全选）授予编辑与常规诊断权限，不含主机启停/终端/原始日志" onClick={() => applyBatchServices(buildAllServices('edit', serviceCatalog, draft.services), true)}><CheckCheck size={13} />{enabledCount ? '已选授编辑' : '全选授编辑'}</button>
-                    <button type="button" className="secondary-button sharing-batch-full" title={`开启全部 ${serviceCatalog.length} 个栏目及其扩展权限，包括主机运行与终端权限`} onClick={() => applyBatchServices(buildAllServices('full', serviceCatalog), true)}><CheckCheck size={13} />全选全部权限</button>
+                    <button type="button" className="secondary-button" title={`开启全部 ${serviceCatalog.length} 个栏目，仅允许已开放的查看与下载`} onClick={() => applyPreset('readonly')}><Shield size={13} />全部只读</button>
+                    <button type="button" className="secondary-button" title={`协作范围（${serviceCatalog.filter(inCollaboration).length} 项）：${serviceCatalog.filter(inCollaboration).map(service => service.name).join("、")}`} onClick={() => applyPreset('collab')}><Sparkles size={13} />常用协作</button>
+                    <button type="button" className="secondary-button" title="为已选栏目（若未选则全选）授予编辑与常规诊断权限，不含主机启停/终端/原始日志" onClick={() => applyPreset('edit')}><CheckCheck size={13} />{enabledCount ? '已选授编辑' : '全选授编辑'}</button>
+                    <button type="button" className="secondary-button sharing-batch-full" title={`开启全部 ${serviceCatalog.length} 个栏目及其扩展权限，包括主机运行与终端权限`} onClick={() => applyPreset('full')}><CheckCheck size={13} />全选全部权限</button>
                     {grantedPermCount > 0 && <button type="button" className="text-button" onClick={keepEnabledReadonly}>清除扩展权限</button>}
                     {enabledCount > 0 && <button type="button" className="text-button" onClick={() => { setCollapsedServices({}); applyBatchServices(emptySharingServices(serviceCatalog)); }}><RotateCcw size={13} />全部关闭</button>}
                   </div>

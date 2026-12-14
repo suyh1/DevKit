@@ -4,6 +4,7 @@ const path = require('node:path');
 
 // Exercise the real renderer at inventory limits without starting services or connecting to hosts.
 module.exports = async function inventoryNavigation(window, output) {
+  const { nginxReadActions } = await import('../server/managed-workspace.mjs');
   const contents = window.webContents;
   contents.setBackgroundThrottling(false);
   const js = async code => {
@@ -181,9 +182,9 @@ module.exports = async function inventoryNavigation(window, output) {
         ...(!payload.cursor && {reset: true, text: (payload.id + ' console\n').repeat(400)}) };
     });
     handle('devkit:nginx', (action, payload) => {
-      if (action === 'get') return inventory(payload, nginx);
-      if (action === 'statuses') return [];
-      if (action === 'documents') return { files: [{path: '/fixture/' + payload.id.slice(3) + '.conf', content: 'events {}', hash: 'fixture'}], warnings: [] };
+      if (action === nginxReadActions.inventory) return inventory(payload, nginx);
+      if (action === nginxReadActions.statuses) return [];
+      if (action === nginxReadActions.configFiles) return { files: [{path: '/fixture/' + payload.id.slice(3) + '.conf', content: 'events {}', hash: 'fixture'}], warnings: [] };
     });
     handle('devkit:logs', (action, payload) => {
       if (action === 'sources' && payload?.hostId) return { sources: [], warnings: ['读取失败'] };

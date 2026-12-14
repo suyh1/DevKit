@@ -254,8 +254,8 @@ kbd { min-height: 20px; padding: 1px 6px; font-size: 11px; border-radius: 5px; f
 
 .extension-options { display: grid; gap: 10px; min-width: 0; }
 .extension-options > button { justify-self: start; }
-.recent-extension { display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-width:0; }
-.recent-extension button { max-width:100%; overflow-wrap:anywhere; white-space:normal; height:auto; min-height:32px; }
+[data-layout-widget] { display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-width:0; }
+[data-layout-widget] button { max-width:100%; overflow-wrap:anywhere; white-space:normal; height:auto; min-height:32px; }
 @media (min-width: 1024px) {
   .app[data-navigation=compact]:not(.sidebar-collapsed) > .sidebar { width:194px; padding-inline:8px; border-radius:8px; }
   .app[data-navigation=compact] .sidebar .nav-item { min-height:32px; gap:6px; }

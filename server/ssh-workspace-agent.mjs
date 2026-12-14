@@ -3,7 +3,7 @@ import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { createJarManager } from './jar-manager.mjs';
 import { createNginxManager } from './nginx-manager.mjs';
-import { managedRequest } from './managed-workspace.mjs';
+import { managedRequest, workspaceRights } from './managed-workspace.mjs';
 import { readJsonLines } from './ssh-lines.mjs';
 import { launchOutsideSshJob } from './ssh-windows-process.mjs';
 import { createLogCenter } from './log-center.mjs';
@@ -42,7 +42,8 @@ async function handle({ id, module, action, payload, access, session }) {
     }
     if (action === 'resolve-legacy-path') {
       const filename = payload?.path;
-      if (!access?.edit || typeof filename !== 'string' || filename.length > 12000 || !path.isAbsolute(filename) || /[\0\r\n]/.test(filename)) throw new Error('请输入目标主机的绝对文件路径。');
+      const { edit } = workspaceRights(access ?? {});
+      if (!edit || typeof filename !== 'string' || filename.length > 12000 || !path.isAbsolute(filename) || /[\0\r\n]/.test(filename)) throw new Error('请输入目标主机的绝对文件路径。');
       send({ id, result: await realpath(filename) });
       return;
     }

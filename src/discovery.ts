@@ -240,10 +240,11 @@ function withAction<T extends { id: string; name: string; english?: string }>(
   return [{ item: selected, action }, ...records.filter(record => record.item.id !== selected.id)];
 }
 
-export function searchToolResults(query: string, favorites: ToolId[] = [], recent: ToolId[] = [], action: Suggestion | null = findTaskAction(query) ?? null) {
+export function searchToolResults(query: string, favorites: readonly ToolId[] = [], toolHistory: readonly ToolId[] = [], action: Suggestion | null = findTaskAction(query) ?? null) {
+  const boosted = toolHistory.slice(0, 4);
   const entries = findEntries(toolIndex, query, id => {
-    const position = recent.indexOf(id);
-    return (favorites.includes(id) ? 5 : 0) + (position < 0 ? 0 : Math.max(0, 4 - position));
+    const position = boosted.indexOf(id);
+    return (favorites.includes(id) ? 5 : 0) + (position < 0 ? 0 : 4 - position);
   });
   return withAction(entries, tools, query, action?.kind === 'tool' ? action : undefined);
 }
@@ -252,6 +253,6 @@ export function searchWorkspaceResults(query: string, action: Suggestion | null 
   return withAction(findEntries(workspaceIndex, query), workspaceModules, query, action?.kind === 'workspace' ? action : undefined);
 }
 
-export const searchTools = (query: string, favorites: ToolId[] = [], recent: ToolId[] = []) =>
-  searchToolResults(query, favorites, recent).map(result => result.item);
+export const searchTools = (query: string, favorites?: readonly ToolId[], toolHistory?: readonly ToolId[]) =>
+  searchToolResults(query, favorites, toolHistory).map(result => result.item);
 export const searchWorkspaceModules = (query: string) => searchWorkspaceResults(query).map(result => result.item);

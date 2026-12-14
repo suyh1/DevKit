@@ -60,6 +60,7 @@ import {
 import { saveText } from "./files";
 import Skeleton from "./Skeleton";
 import SegmentedControl from "./SegmentedControl";
+import { canEditSection, workspaceGrantEnabled } from "./workspace-remote";
 
 function projectPreference(key: string) {
   try {
@@ -175,13 +176,10 @@ export default function ProjectCenter({
     return () => window.removeEventListener('devkit:project-associations', update);
   }, [openModalKey]);
   const session = portalSession || loadedSession;
-  const canProbe =
-    session?.role === "owner" ||
-    (session?.services
-      ? session.services.projects.enabled && session.services.projects.probe
-      : session?.role === "editor");
-  const canEdit = session?.role === "owner" || (session?.services ? session.services.projects.edit : session?.role === "editor"),
-    owner = session?.role === "owner";
+  const owner = session?.role === "owner";
+  const projectPolicy = session?.services?.projects;
+  const canProbe = owner || (session?.services ? workspaceGrantEnabled(projectPolicy, "probe") : session?.role === "editor");
+  const canEdit = owner || (session?.services ? canEditSection(projectPolicy) : session?.role === "editor");
   const [variableFocus, setVariableFocus] = useState<string | null>(null);
   const profile =
     data?.profiles.find((item) => item.id === active) || data?.profiles[0];

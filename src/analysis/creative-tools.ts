@@ -1,4 +1,5 @@
 import { csv, type Opt } from './tabular';
+import { stateDiagramExtension } from './catalog';
 
 // ── T03. SQL/JSON 可逆保形脱敏（Structural Repro Anonymizer） ──────────────────
 
@@ -257,7 +258,7 @@ function runFsmVerify(input: string, o: Opt): string {
     findings.push(['完整性通过', `${states.size} 个状态 / ${transitions.length} 条转移`, '正常', '所有状态可达、无死胡同、无不确定性冲突且均能流向终态']);
   }
 
-  if (o.outputPart === 'mermaid') {
+  if (stateDiagramExtension(o)) {
     const lines = ['stateDiagram-v2'];
     if (initial) lines.push(`  [*] --> ${initial}`);
     for (const t of transitions) lines.push(`  ${t.from} --> ${t.to}: ${t.event}`);

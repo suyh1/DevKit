@@ -3,6 +3,11 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { replacementActions } from './jar-replacement.mjs';
 
+// Keep the Nginx wire names and the reader's allowlist in one place.
+export const nginxReadActions = Object.freeze({
+  inventory: 'get', statuses: 'statuses', configFiles: 'documents', inspect: 'inspect',
+  logTail: 'log-tail', review: 'review', backups: 'backups', backupFiles: 'backup-files',
+});
 const actions = {
   jar: {
     read: ['get', 'statuses', 'log-tail', 'console-read', 'startup-get'],
@@ -10,19 +15,30 @@ const actions = {
     control: ['command', 'detect', 'health-check', 'monitor-probe', 'console-claim', 'console-input', 'console-eof', 'console-release', 'startup-install', 'startup-remove'],
   },
   nginx: {
-    read: ['get', 'statuses', 'documents', 'inspect', 'log-tail', 'review', 'backups', 'backup-files'],
+    read: Object.values(nginxReadActions),
     edit: ['browse', 'save-files', 'create', 'upsert', 'remove', 'discover'],
     control: ['command', 'detect', 'reload-restored'],
   },
 };
-export const fullAccess = { edit: true, control: true, backend: true };
-export function authorizeWorkspace(module, action, access) {
+export const fullAccess = Object.freeze({ edit: true, control: true, backend: true });
+
+// Project only the three managed-workspace rights. Forwarded limits can only
+// restrict the caller, and missing or non-boolean fields never confer a right.
+export function workspaceRights({ edit, control, backend }, limit = fullAccess) {
+  return {
+    edit: edit === true && limit?.edit === true,
+    control: control === true && limit?.control === true,
+    backend: backend === true && limit?.backend === true,
+  };
+}
+
+export function authorizeWorkspace(module, action, { edit, control }) {
   if (module === 'jar' && ['detect-npm', 'list-runtimes', ...replacementActions].includes(action) || module === 'nginx' && ['apply-draft', 'restore-backup', 'restore-disk'].includes(action)) {
-    if (access.edit && access.control) return;
+    if (edit === true && control === true) return;
     throw Object.assign(new Error('此操作需要编辑和运行管理权限。'), { status: 403 });
   }
   const rules = Object.hasOwn(actions, module) && actions[module];
-  if (rules?.read?.includes(action) || rules?.edit?.includes(action) && access.edit || rules?.control?.includes(action) && access.control) return;
+  if (rules?.read?.includes(action) || rules?.edit?.includes(action) && edit === true || rules?.control?.includes(action) && control === true) return;
   const message = rules?.edit?.includes(action) ? '未授予编辑权限。' : rules?.control?.includes(action) ? '未授予运行管理权限。' : '网页不提供本机文件选择器，请填写共享主机路径。';
   throw Object.assign(new Error(message), { status: 403 });
 }
@@ -48,12 +64,9 @@ async function browse({ directory = '', kind }) {
 }
 
 export async function managedRequest(manager, module, action, payload, access = fullAccess, session) {
-  if (payload?.scope === 'local' && payload.scopeAccess) {
-    const limit = payload.scopeAccess;
-    access = { edit: access.edit && limit.edit === true, control: access.control && limit.control === true,
-      backend: access.backend === true && limit.backend === true };
-  }
-  authorizeWorkspace(module, action, access);
+  const rights = workspaceRights(access, payload?.scope === 'local' ? payload.scopeAccess : undefined);
+  authorizeWorkspace(module, action, rights);
   if (action === 'browse') return browse(payload);
-  return manager.request(action, payload, { session, allowBackend: access.backend === true, allowEdit: access.edit, allowControl: access.control, allowExecution: access.control });
+  const { edit, control, backend } = rights;
+  return manager.request(action, payload, { session, allowBackend: backend, allowEdit: edit, allowControl: control, allowExecution: control });
 }

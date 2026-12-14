@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { openSshAgent } from './lan-ssh.mjs';
 import { readJsonLines } from './ssh-lines.mjs';
+import { workspaceRights } from './managed-workspace.mjs';
 
 export async function sshTransport(host, _password, connect, stage) {
   if (!host.fingerprint) throw new Error('请在远程主机与终端中测试连接并确认 SSH 主机指纹。');
@@ -67,7 +68,7 @@ export function shareTransport(host, password) {
       if (closed) throw new Error('远程共享会话已关闭。');
       const timeout = module === 'logs' && action !== 'export' || ['get', 'browse'].includes(action) ? 12000 : 160000;
       const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(timeout)]);
-      const response = await call(`${module}/${action}`, { ...payload, scope: 'local', scopeAccess: access && { backend: access.backend === true, edit: access.edit, control: access.control } }, cookie, timeout, signal);
+      const response = await call(`${module}/${action}`, { ...payload, scope: 'local', scopeAccess: access && workspaceRights(access) }, cookie, timeout, signal);
       if (response.status === 401 && attempt === 0) { if (authentication === pending) authentication = undefined; continue; }
       const result = await response.json();
       if (!response.ok) throw Object.assign(new Error(result.error || `目标 DevKit 请求失败（${response.status}）。`), { status: response.status === 403 ? 403 : 502 });
@@ -86,7 +87,8 @@ export function shareTransport(host, password) {
     async capabilities(module) {
       const { services } = await login();
       if (closed) throw new Error('远程共享会话已关闭。');
-      return { edit: !!services[module]?.edit, control: !!services[module]?.control };
+      const { edit, control } = workspaceRights(services[module] ?? {});
+      return { edit, control };
     },
     close() {
       if (closed) return;

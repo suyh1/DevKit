@@ -53,7 +53,8 @@ test('shared console: remote/local duplicate prevention, read grants, one writer
     for (const action of ['config-list', 'config-read', 'config-save', 'config-backup']) {
       assert.equal((await call(action, a, { id: item.id, name: 'application.yml' })).status, 403);
     }
-    services.jar.edit = true; await host.start(settings); a = await login();
+    services.jar = { ...services.jar, edit: true };
+    await host.start(settings); a = await login();
     const remoteJar = path.join(folder, 'remote registered.jar');
     await writeFile(remoteJar, await readFile(jar));
     const registry = await invoke('get', a);
@@ -69,7 +70,8 @@ test('shared console: remote/local duplicate prevention, read grants, one writer
     assert.equal((await invoke('config-backup', a, config)).content, original.content);
     assert.equal((await call('config-save', a, { ...config, hash: original.hash, content: 'stale: true' })).status, 400);
     assert.equal(await readFile(secondConfig, 'utf8'), 'port=8081\n');
-    services.jar.control = true; await host.start(settings); a = await login(); b = await login();
+    services.jar = { ...services.jar, control: true };
+    await host.start(settings); a = await login(); b = await login();
     try {
       const started = await invoke('command', a, { id: remoteId, command: 'start' });
       assert.equal(started.status.state, 'running');

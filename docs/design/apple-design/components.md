@@ -1,6 +1,6 @@
 # 界面组件与控件定位索引
 
-[审批总纲](README.md) · [逐工具](tools.md) · [逐栏目](workspaces.md) · [独立入口与外壳](surfaces.md)
+[审批总纲](README.md) · [逐工具](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/docs/design/apple-design/tools.md) · [逐栏目](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/docs/design/apple-design/workspaces.md) · [独立入口与外壳](surfaces.md)
 
 以基线 src 下全部非测试 TSX 文件反查具体控件。每行是实施时需要一起检查的组件及交互边界；工具、栏目和独立入口的前后对照在上列三卷。此处也列出入口挂载器和上下文提供器，以便覆盖其在深链接、首次启动、性能模式下的行为。
 
@@ -41,10 +41,10 @@
 | [ToolRecipes](../../../src/ToolRecipes.tsx)、[analysis/Cases](../../../src/analysis/Cases.tsx) | 工具流程及正则样例 | 重排或删除步骤保住其他输入，样例区区别当前步骤／最终输出，失败时原位展开差异。 |
 | [analysis/TableFields](../../../src/analysis/TableFields.tsx)、[analysis/AnalysisTable](../../../src/analysis/AnalysisTable.tsx) | 按表头选字段及结果表 | 业务键保留顺序，多选反馈附列名；结果固定源行标识，过滤、分页后仍可回看对应记录。 |
 | [analysis/Charts](../../../src/analysis/Charts.tsx)、[analysis/VisualResults](../../../src/analysis/VisualResults.tsx) | 图表、可视化报告 | 游标与文本表联动；键盘可检查相同采样点。图形过密时保留数据表、数值与单位。 |
-| [analysis/FileWorkbench](../../../src/analysis/FileWorkbench.tsx)、[analysis/FaviconPreview](../../../src/analysis/FaviconPreview.tsx) | 文件工作台、图标包预览 | 输入文件、参数、处理、预览、下载分区；缩略图附实际尺寸，换文件时旧包和旧结果标为过期。 |
+| [analysis/FileWorkbench](../../../src/analysis/FileWorkbench.tsx)、[analysis/FaviconPreview](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/analysis/FaviconPreview.tsx) | 文件工作台、图标包预览 | 输入文件、参数、处理、预览、下载分区；缩略图附实际尺寸，换文件时旧包和旧结果标为过期。 |
 | [analysis/UpgradePanel](../../../src/analysis/UpgradePanel.tsx)、[FileChecksums](../../../src/FileChecksums.tsx) | 扩展工作台、摘要与校验清单 | 扩展模式显示真实输入来源及导出目标，摘要核对表列相对路径、预期、实际与结论。 |
 | [ColorWorkbench](../../../src/ColorWorkbench.tsx)、[analysis/ContrastMatrix](../../../src/analysis/ContrastMatrix.tsx) | 六个颜色工具、收藏矩阵 | 颜色数据在中性表面展示，标签用稳定文字色，选择矩阵单元后读出前景、背景、比值和等级。 |
-| [GeoWorkbench](../../../src/GeoWorkbench.tsx)、[VisualWorkbench](../../../src/VisualWorkbench.tsx)、[MotionShadowWorkbench](../../../src/MotionShadowWorkbench.tsx) | 坐标、二维码、Flex、曲线与阴影 | 每个预览显示当前模式、输入来源及复制格式；坐标字段与导出精度分别说明，拖动均有键盘数值入口。 |
+| [GeoWorkbench](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/GeoWorkbench.tsx)、[VisualWorkbench](../../../src/VisualWorkbench.tsx)、[MotionShadowWorkbench](../../../src/MotionShadowWorkbench.tsx) | 坐标、二维码、Flex、曲线与阴影 | 每个预览显示当前模式、输入来源及复制格式；坐标字段与导出精度分别说明，拖动均有键盘数值入口。 |
 
 ## 项目、Git、知识与协作
 
@@ -52,15 +52,15 @@
 | --- | --- | --- |
 | [ProjectCenter](../../../src/ProjectCenter.tsx)、[ProjectComparison](../../../src/ProjectComparison.tsx)、[ProjectOverview](../../../src/ProjectOverview.tsx) | 档案、入口对比与资源总览 | 突出当前档案和解析后的入口；比较冻结基准列，资源链接跨页打开后可回到原项目。 |
 | [ServiceProjects](../../../src/ServiceProjects.tsx) | 服务关联项目 | 现有关联、可选项目、创建关联分别显示；从服务详情新建项目返回后自动定位已关联项。 |
-| [GitWorkspace](../../../src/GitWorkspace.tsx)、[GitDelivery](../../../src/GitDelivery.tsx)、[GitFileGroup](../../../src/GitFileGroup.tsx) | 变更目录、暂存和提交交付 | 文件组批量动作带范围；提交和推送预览相邻但各自写清分支，过期的差异不可直接暂存。 |
-| [GitReview](../../../src/GitReview.tsx)、[GitMerge](../../../src/GitMerge.tsx)、[GitHistory](../../../src/GitHistory.tsx)、[GitStashes](../../../src/GitStashes.tsx) | 块审阅、合并、历史及贮藏 | 版本标题常驻，未决块可按序跳转；历史筛选、比较起点和贮藏所属仓库始终可回查。 |
-| [GitHostControls](../../../src/GitHostControls.tsx) | 仓库登记、克隆与授权 | 选择本机目录与远端 URL 分开，例外权限显示最终来源，移除登记时显示目录与影响。 |
-| [KnowledgeBase](../../../src/KnowledgeBase.tsx)、[KnowledgeReader](../../../src/KnowledgeReader.tsx) | 开发手册、团队目录与阅读 | 阅读宽度限定到正文，示例代码自行横滚；项目、标签、章节与搜索条件能随返回恢复。 |
-| [KnowledgeEditor](../../../src/KnowledgeEditor.tsx)、[KnowledgeVersions](../../../src/KnowledgeVersions.tsx)、[KnowledgeResourcePicker](../../../src/KnowledgeResourcePicker.tsx) | 写作、版本、引用 | 保持 Markdown 光标；确认插入前列所选资源，恢复为新版本给出来源和去向。 |
-| [TodoLists](../../../src/TodoLists.tsx)、[TodoOutline](../../../src/TodoOutline.tsx)、[TodoSyntaxActions](../../../src/TodoSyntaxActions.tsx)、[TodoTextEditor](../../../src/TodoTextEditor.tsx) | 清单、编辑器、大纲和语法工具 | 保留文本光标及键盘编辑；大纲选中行与完成勾选分开；插入引用、依赖或续做点后返回原行。 |
-| [EnvVaultWorkspace](../../../src/EnvVaultWorkspace.tsx)、[AuditReleaseWorkspace](../../../src/AuditReleaseWorkspace.tsx)、[RunbooksWorkspace](../../../src/RunbooksWorkspace.tsx) | 环境配置、发布单、手册 | 按共享专卷分别明确明文可见范围、发布状态与命令执行目标；各模块的保存与运行互不混用。 |
+| [GitWorkspace](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/GitWorkspace.tsx)、[GitDelivery](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/GitDelivery.tsx)、[GitFileGroup](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/GitFileGroup.tsx) | 变更目录、暂存和提交交付 | 文件组批量动作带范围；提交和推送预览相邻但各自写清分支，过期的差异不可直接暂存。 |
+| [GitReview](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/GitReview.tsx)、[GitMerge](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/GitMerge.tsx)、[GitHistory](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/GitHistory.tsx)、[GitStashes](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/GitStashes.tsx) | 块审阅、合并、历史及贮藏 | 版本标题常驻，未决块可按序跳转；历史筛选、比较起点和贮藏所属仓库始终可回查。 |
+| [GitHostControls](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/GitHostControls.tsx) | 仓库登记、克隆与授权 | 选择本机目录与远端 URL 分开，例外权限显示最终来源，移除登记时显示目录与影响。 |
+| [KnowledgeBase](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/KnowledgeBase.tsx)、[KnowledgeReader](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/KnowledgeReader.tsx) | 开发手册、团队目录与阅读 | 阅读宽度限定到正文，示例代码自行横滚；项目、标签、章节与搜索条件能随返回恢复。 |
+| [KnowledgeEditor](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/KnowledgeEditor.tsx)、[KnowledgeVersions](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/KnowledgeVersions.tsx)、[KnowledgeResourcePicker](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/KnowledgeResourcePicker.tsx) | 写作、版本、引用 | 保持 Markdown 光标；确认插入前列所选资源，恢复为新版本给出来源和去向。 |
+| [TodoLists](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/TodoLists.tsx)、[TodoOutline](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/TodoOutline.tsx)、[TodoSyntaxActions](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/TodoSyntaxActions.tsx)、[TodoTextEditor](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/TodoTextEditor.tsx) | 清单、编辑器、大纲和语法工具 | 保留文本光标及键盘编辑；大纲选中行与完成勾选分开；插入引用、依赖或续做点后返回原行。 |
+| [EnvVaultWorkspace](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/EnvVaultWorkspace.tsx)、[AuditReleaseWorkspace](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/AuditReleaseWorkspace.tsx)、[RunbooksWorkspace](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/RunbooksWorkspace.tsx) | 环境配置、发布单、手册 | 按共享专卷分别明确明文可见范围、发布状态与命令执行目标；各模块的保存与运行互不混用。 |
 | [QuickTransfer](../../../src/QuickTransfer.tsx)、[TransferLinkSettings](../../../src/TransferLinkSettings.tsx)、[PublisherPickup](../../../src/PublisherPickup.tsx) | 直传、短链接与发布者取件信息 | 队列操作不随文件数量滚出；口令显隐只针对当前发布者条目，二维码同位给文字地址。 |
-| [FileShares](../../../src/FileShares.tsx)、[ScreenshotBoard](../../../src/ScreenshotBoard.tsx) | 共享清单、目录范围、画板与标注 | 下载范围按对象显示；画板的缩放、原图对照与标注编辑分开，只读时保留前两项与获准导出。 |
+| [FileShares](../../../src/FileShares.tsx)、[ScreenshotBoard](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/ScreenshotBoard.tsx) | 共享清单、目录范围、画板与标注 | 下载范围按对象显示；画板的缩放、原图对照与标注编辑分开，只读时保留前两项与获准导出。 |
 
 ## 接口与数据
 
@@ -70,8 +70,8 @@
 | [ApiWorkspace](../../../src/ApiWorkspace.tsx)、[ApiProjectSettings](../../../src/ApiProjectSettings.tsx) | 项目、环境、目录和导入 | 确认导入前按项目和目录列数量，保存项目与保存当前接口分别标明；未保存编辑可找回。 |
 | [ApiEndpointEditor](../../../src/ApiEndpointEditor.tsx)、[ApiSchemaView](../../../src/ApiSchemaView.tsx)、[ApiDocumentation](../../../src/ApiDocumentation.tsx) | 设计、Schema 属性树与文档 | 参数位置、必填、类型对齐；嵌套约束逐层展开，文档和设计之间保持同一操作与字段路径。 |
 | [ApiDebug](../../../src/ApiDebug.tsx)、[ApiRegression](../../../src/ApiRegression.tsx) | 调试响应和集合报告 | 区分接口定义默认值、本次覆盖与实际响应；每个失败断言回指具体数据行和步骤。 |
-| [MockService](../../../src/MockService.tsx)、[MockResponseEditor](../../../src/MockResponseEditor.tsx)、[MockScenarioRules](../../../src/MockScenarioRules.tsx)、[MockDatasetEditor](../../../src/MockDatasetEditor.tsx) | 模拟、场景、模板与数据集 | 条件、响应、数据集分别保存与预览；当前生效场景、刚刚命中项和正在编辑项可区分。 |
-| [DbWorkbench](../../../src/DbWorkbench.tsx) | Redis 与关系库详情 | 引擎决定字段与主动作；测试、浏览、只读执行、授权写与收藏分别标目标连接。 |
+| [MockService](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/MockService.tsx)、[MockResponseEditor](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/MockResponseEditor.tsx)、[MockScenarioRules](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/MockScenarioRules.tsx)、[MockDatasetEditor](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/MockDatasetEditor.tsx) | 模拟、场景、模板与数据集 | 条件、响应、数据集分别保存与预览；当前生效场景、刚刚命中项和正在编辑项可区分。 |
+| [DbWorkbench](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/DbWorkbench.tsx) | Redis 与关系库详情 | 引擎决定字段与主动作；测试、浏览、只读执行、授权写与收藏分别标目标连接。 |
 
 ## 服务、网络与远程会话
 
@@ -80,11 +80,11 @@
 | [HostInventory](../../../src/HostInventory.tsx)、[JarCenter](../../../src/JarCenter.tsx)、[JarRuntimeSettings](../../../src/JarRuntimeSettings.tsx)、[JarStartupDialog](../../../src/JarStartupDialog.tsx) | 主机汇总、服务登记、运行及自启 | 汇总只占一行，失败明细可展开；系统自启显示目标主机、平台机制和当前状态。 |
 | [JarConsole](../../../src/JarConsole.tsx)、[JarReplaceDialog](../../../src/JarReplaceDialog.tsx) | 控制台与版本替换 | 输入控制权、当前占用者紧靠发送字段；关闭控制台与停止服务分开，替换前后明确备份及运行状态。 |
 | [NginxCenter](../../../src/NginxCenter.tsx)、[NginxControls](../../../src/NginxControls.tsx)、[NginxHelpTip](../../../src/NginxHelpTip.tsx)、[NginxLogs](../../../src/NginxLogs.tsx)、[ImpactGraph](../../../src/ImpactGraph.tsx) | Nginx 编辑、帮助、操作、日志与引用图 | 指令帮助随字段打开，配置文件、磁盘草稿、运行进程分别标明；图中关系提供可读文件链。 |
-| [ContainersWorkspace](../../../src/ContainersWorkspace.tsx)、[CronJobsWorkspace](../../../src/CronJobsWorkspace.tsx) | 编排、容器、调度及历史 | 点击行进入实际容器或任务；区分栈与单容器、手动执行与系统调度片段，输出标采样范围。 |
+| [ContainersWorkspace](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/ContainersWorkspace.tsx)、[CronJobsWorkspace](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/CronJobsWorkspace.tsx) | 编排、容器、调度及历史 | 点击行进入实际容器或任务；区分栈与单容器、手动执行与系统调度片段，输出标采样范围。 |
 | [MonitorCenter](../../../src/MonitorCenter.tsx)、[LogCenter](../../../src/LogCenter.tsx)、[NetDiagWorkspace](../../../src/NetDiagWorkspace.tsx) | 检测、日志及系统诊断 | 每个结果带来源、时间窗与采样时间；敏感输出与进程操作遵循既有授权。 |
 | [LanHosts](../../../src/LanHosts.tsx)、[LanHostMenu](../../../src/LanHostMenu.tsx)、[LanHostImport](../../../src/LanHostImport.tsx)、[LanDiscovery](../../../src/LanDiscovery.tsx)、[LegacySshImport](../../../src/LegacySshImport.tsx) | 连接档案、列表行菜单、发现与导入 | 行尾菜单命名到主机，发现和旧档案导入先选范围再预览，失败项仍可编辑。 |
-| [RemoteDesktop](../../../src/RemoteDesktop.tsx)、[VncSession](../../../src/VncSession.tsx)、[SshTerminal](../../../src/SshTerminal.tsx)、[SessionClipboard](../../../src/SessionClipboard.tsx)、[SessionProtocolFields](../../../src/SessionProtocolFields.tsx) | 远程桌面、终端与会话凭据 | 连接前核对协议及主机，连接后常驻退出与键盘释放；远程剪贴板发送/读取写方向，权限失败保留手动文本。 |
+| [RemoteDesktop](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/RemoteDesktop.tsx)、[VncSession](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/VncSession.tsx)、[SshTerminal](../../../src/SshTerminal.tsx)、[SessionClipboard](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/SessionClipboard.tsx)、[SessionProtocolFields](../../../src/SessionProtocolFields.tsx) | 远程桌面、终端与会话凭据 | 连接前核对协议及主机，连接后常驻退出与键盘释放；远程剪贴板发送/读取写方向，权限失败保留手动文本。 |
 | [SftpPanel](../../../src/SftpPanel.tsx)、[SftpSession](../../../src/SftpSession.tsx)、[SftpSitePane](../../../src/SftpSitePane.tsx)、[SftpWorkbench](../../../src/SftpWorkbench.tsx) | 终端附属文件面板、SFTP 会话、站点栏与队列 | 两端名称、当前目录和传输箭头同处；会话中断与单项传输失败分开，冲突处理列出覆盖范围。 |
-| [RelayWorkspace](../../../src/RelayWorkspace.tsx)、[RoutingWorkspace](../../../src/RoutingWorkspace.tsx)、[RoutingProfileDialog](../../../src/RoutingProfileDialog.tsx)、[GatewayWorkspace](../../../src/GatewayWorkspace.tsx) | 转发、双主机互通、补录档案、网段接入 | 每个步骤标设备角色与当前可用通道，详情独立滚动，提交或撤回显示具体影响对象。 |
+| [RelayWorkspace](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/RelayWorkspace.tsx)、[RoutingWorkspace](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/RoutingWorkspace.tsx)、[RoutingProfileDialog](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/RoutingProfileDialog.tsx)、[GatewayWorkspace](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/GatewayWorkspace.tsx) | 转发、双主机互通、补录档案、网段接入 | 每个步骤标设备角色与当前可用通道，详情独立滚动，提交或撤回显示具体影响对象。 |
 
 另外单独检查 [自定义选择菜单](../../../src/select-menu.ts) 的方向键、类型搜索、禁用与系统选择回退，[服务端生成的下载目录](../../../server/file-share-browser.mjs) 的匿名／门户返回、搜索、分页与 ZIP，以及 [Electron 窗口和系统菜单](../../../electron/main.cjs) 的托盘、远程子窗与系统选择器。

@@ -19,7 +19,7 @@ import { SharingProvider, SharingButton, useSharingStatus } from './Sharing';
 import { MotionPresence, MotionButton } from './Motion';
 import { Suspense, lazy, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { Search, Star, Package, ShieldCheck, PanelLeftClose, PanelLeftOpen, Code2, LayoutGrid, Clock3, Settings2, Plus, X, Save, FolderOpen, CopyPlus, LoaderCircle, BookOpen } from 'lucide-react';
+import { Search, Star, Package, ShieldCheck, PanelLeftClose, PanelLeftOpen, Code2, LayoutGrid, Settings2, Plus, X, Save, FolderOpen, CopyPlus, LoaderCircle, BookOpen } from 'lucide-react';
 import { tools } from './tools';
 import type { Options, ToolId } from './tools';
 import { isColorTool } from './colors';
@@ -32,7 +32,7 @@ import VisualWorkbench from './VisualWorkbench';
 import MotionShadowWorkbench from './MotionShadowWorkbench';
 import ToolWorkspace from './ToolWorkspace';
 import { toolClient } from './tool-clients';
-import Overview, { type OverviewScreen } from './Overview';
+import Overview, { isOverviewMode, overviewPages, type OverviewMode, type OverviewScreen } from './Overview';
 import type { OpenDetection } from './SmartOpen';
 import { useLayout, useThemeTrial } from './AppearanceExtensions';
 import {normalizeThemeStyle, selectTheme, themePair, themeStyle, useThemeMode} from './themes';
@@ -62,7 +62,7 @@ import { modShortcut } from './platform-keys';
 
 registerDesktopCatalog(syncDesktopEntries);
 const UserGuideModal = lazy(() => import('./UserGuideModal'));
-type Page = 'home' | 'favorites' | 'recent' | 'settings' | 'plugins' | 'task' | WorkspaceModuleId;
+type Page = OverviewMode | 'settings' | 'plugins' | 'task' | WorkspaceModuleId;
 type Job = { client?:ReturnType<typeof toolClient>; abort?:AbortController; worker?: Worker; pluginUrl?: string; timeout: ReturnType<typeof setTimeout> };
 function readPreference(key: string): unknown { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; } }
 function initialPreferences(): Preferences {
@@ -103,7 +103,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   const [pageKey, setPageKey] = useState<Page>(tasks.length ? 'task' : 'home');
   const requestedPage = entryRoute(pageKey);
   const setPage = (next:Page) => setPageKey(workspaceAddress(next));
-  const [overviewMode, setOverviewMode] = useState<'home' | 'favorites' | 'recent'>('home');
+  const [overviewMode, setOverviewMode] = useState<OverviewMode>('home');
   const libraryOrigins = useRef(new Map<string, HTMLButtonElement>());
   const fileDrafts = useRef(new Map<string, FileAnalysisDraft>());
   const [homeVisit, setHomeVisit] = useState<{ screen: OverviewScreen }>({ screen: 'launch' });
@@ -159,8 +159,9 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   const activeTask = visibleTasks.find(task => task.id === activeId);
   const currentTool = tools.find(tool => tool.id === activeTask?.toolId);
   const sharedModules = normalizeSharedModuleOrder(preferences.sharedModuleOrder).filter(hasWorkspace).map(id => workspaceModules.find(item => item.id === id)!);
-  const unavailable = (id: Page) => id === 'task' ? !activeTask : !['home', 'favorites', 'recent', 'settings', 'plugins'].includes(id) && !hasWorkspace(id);
+  const unavailable = (id: Page) => id === 'task' ? !activeTask : !isOverviewMode(id) && id !== 'settings' && id !== 'plugins' && !hasWorkspace(id);
   const page = unavailable(requestedPage) ? 'home' : requestedPage;
+  const currentOverview = overviewPages.find(item => item.mode === page);
   const currentSharedId = sharedModules.find(item => item.id === page)?.id;
   const suspendedLinks = useRef(new Map<WorkspaceModuleId, string>());
   useEffect(() => {
@@ -345,7 +346,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
       history.replaceState(null, '', location.pathname + location.search);
       window.dispatchEvent(new Event('hashchange'));
     }
-    if (next === 'home' || next === 'favorites' || next === 'recent') setOverviewMode(next);
+    if (isOverviewMode(next)) setOverviewMode(next);
     if (next === 'home') setHomeVisit({ screen: homeScreen });
     if (hasWorkspace(next)) {
       const modId = next as WorkspaceModuleId;
@@ -522,7 +523,11 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     {collapsed && !narrow && hint && <div role="tooltip" className="sidebar-hint" style={{left:hint.left,top:hint.top}}>{hint.label}</div>}
     <aside onPointerOver={e => { if (e.pointerType !== 'touch') showSidebarHint(e.target); }} onPointerLeave={() => setHint(undefined)} onFocus={e => showSidebarHint(e.target)} onBlur={() => setHint(undefined)} onClick={() => setHint(undefined)} inert={narrow && collapsed} className="sidebar" role={narrow && !collapsed ? 'dialog' : undefined} aria-modal={narrow && !collapsed ? true : undefined} aria-label="工具导航与工作台"><button className="brand" onClick={() => navigate('home')} title="工作台总览"><span className="brand-mark"><Code2 size={22} /></span><span className="brand-word"><strong>DevKit<span>.</span></strong><small>本地开发工作台</small></span></button>
       {narrow && <button className="sidebar-search" aria-label="打开工具搜索" onClick={() => { setCollapsed(true); setSearchOpen(true); }}><Search size={15} /><span>搜索工具或用途</span><kbd>{searchShortcut}</kbd></button>}
-      <div className="sidebar-workspace">{([{ id: 'home', label: '工作台', Icon: LayoutGrid, count: catalog.tools.length }, { id: 'favorites', label: '我的收藏', Icon: Star, count: visibleFavorites.length }, { id: 'recent', label: '最近使用', Icon: Clock3, count: visibleRecent.length }] as const).map(item => <button className={`nav-item ${page === item.id ? 'active' : ''}`} aria-current={page === item.id ? 'page' : undefined} title={item.label} key={item.id} onClick={() => navigate(item.id)}><item.Icon size={17} /><span>{item.label}</span><small>{item.count}</small></button>)}
+      <div className="sidebar-workspace">{overviewPages.map(({ mode, label, Icon }) => (
+        <button className={`nav-item ${page === mode ? 'active' : ''}`} aria-current={page === mode ? 'page' : undefined} title={label} key={mode} onClick={() => navigate(mode)}>
+          <Icon size={17} /><span>{label}</span><small>{mode === 'home' ? catalog.tools.length : mode === 'favorites' ? visibleFavorites.length : visibleRecent.length}</small>
+        </button>
+      ))}
         {window.devkitPlugins && <button className={page === 'plugins' ? 'nav-item active' : 'nav-item'} aria-current={page === 'plugins' ? 'page' : undefined} title="官方插件" onClick={() => openPluginManager()}><Package size={17}/><span>官方插件</span><small>{page === 'plugins' ? { local: '本机', catalog: '在线', offline: '离线', lan: '局域网' }[pluginVisit.view] : plugins.plugins.length || ''}</small></button>}
         <PluginShareNavigation share={pluginShare} />
       </div>
@@ -530,7 +535,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
       <div className="sidebar-bottom"><button className={`nav-item ${page === 'settings' ? 'active' : ''}`} title="设置" onClick={() => navigate('settings')}><Settings2 size={17} /><span>偏好设置</span><small>v{packageInfo.version}</small></button><div className="local-badge"><ShieldCheck size={15} /><div><strong>离线运行 · 数据留在本机</strong><small>无需登录，无遥测</small></div></div></div>
     </aside>
     <main inert={narrow && !collapsed}><header className="topbar floating-navbar">
-      <div className="breadcrumb"><button className="icon-button" aria-label={collapsed ? '展开导航' : '收起导航'} onClick={() => setCollapsed(current => !current)}>{collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button><button onClick={() => navigate('home')}>工作台</button><span>/</span><strong>{workspaceModules.find(item => item.id === page)?.name || (page === 'task' ? currentTool?.category : page === 'plugins' ? '官方插件' : page === 'settings' ? '偏好设置' : page === 'favorites' ? '我的收藏' : page === 'recent' ? '最近使用' : '总览')}</strong></div>
+      <div className="breadcrumb"><button className="icon-button" aria-label={collapsed ? '展开导航' : '收起导航'} onClick={() => setCollapsed(current => !current)}>{collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button><button onClick={() => navigate('home')}>工作台</button><span>/</span><strong>{workspaceModules.find(item => item.id === page)?.name || (page === 'task' ? currentTool?.category : page === 'plugins' ? '官方插件' : page === 'settings' ? '偏好设置' : page === 'home' ? '总览' : currentOverview?.label)}</strong></div>
       {collapsed && !narrow && <SharedWorkspaceNavigation page={page} onChoose={navigate} modules={sharedModules} pinned={pinnedShared} recent={recentShared} view={preferences.sharedNavView} onViewChange={sharedNavView => setPreferences(current => ({ ...current, sharedNavView }))} onTogglePin={togglePinShared} onEditOrder={setSharedOrderSource} />}
       <div className="top-actions">
         <button data-search-capsule className="top-search secondary-button" aria-label="打开工具搜索" onClick={event => { event.currentTarget.focus({ preventScroll: true }); setSearchOpen(true); }}><Search size={15} /><span>搜索</span><kbd>{searchShortcut}</kbd></button>
@@ -581,7 +586,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
         <WorkspacePane id="panel-lan-hosts" data-motion-page hidden={page !== 'lan-hosts'} className="workspace"><LanHosts onNotice={notice} initialDraft={hostDraft} consumeDraft={() => setHostDraft(undefined)} active={page === 'lan-hosts'} onOpenMonitor={id => { setMonitorFocus({ id }); navigate('monitor'); }} /></WorkspacePane>
         <WorkspacePane id="panel-monitor" data-motion-page hidden={page !== 'monitor'} className="workspace"><MonitorCenter active={page === 'monitor'} focus={monitorFocus} /></WorkspacePane>
         <WorkspacePane id="panel-net-diag" data-motion-page hidden={page !== 'net-diag'} className="workspace"><NetDiagWorkspace active={page === 'net-diag'} seed={workspaceSeed?.page === 'net-diag' ? workspaceSeed : undefined} /></WorkspacePane>
-        <div data-motion-page inert={!['home', 'favorites', 'recent'].includes(page)} hidden={!['home', 'favorites', 'recent'].includes(page)} className="workspace overview-workspace"><Overview onDetect={openDetection} key={overviewMode} mode={overviewMode} homeVisit={homeVisit} onBrowse={() => navigate('home', false, 'library')} onChoose={(id, fresh, trigger, options) => {
+        <div data-motion-page inert={!currentOverview} hidden={!currentOverview} className="workspace overview-workspace"><Overview onDetect={openDetection} key={overviewMode} mode={overviewMode} homeVisit={homeVisit} onBrowse={() => navigate('home', false, 'library')} onChoose={(id, fresh, trigger, options) => {
           const openedId = openTool(id, fresh, undefined, options);
           if (openedId && trigger) libraryOrigins.current.set(openedId, trigger);
         }} favorites={visibleFavorites} onFavorite={toggleFavorite} recent={visibleRecent} tasks={visibleTasks} onResume={focusTask} sharedModules={sharedModules} pinnedShared={pinnedShared} onOpenWorkspace={navigate} onOpenSearch={() => setSearchOpen(true)} library={preferences.library} onLibrary={library => setPreferences(current => ({ ...current, library }))} /></div>

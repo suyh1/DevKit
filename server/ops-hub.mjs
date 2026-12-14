@@ -141,12 +141,14 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath() } 
     async request(module, action, payload = {}, context = {}) {
       await modules.get(module)?.load();
       const actor = context.actor || '本机';
-      const access = context.access || { edit: true, reveal: true, run: true, control: true };
       const audit = context.audit || localAudit;
       const recordAudit = (visitor, section, method, detail, outcome = 'ok') =>
         audit.record(visitor, `${section}.${method}`, outcome, String(detail || '').slice(0, 200));
 
       if (module === 'net-diag') {
+        const { edit, control } = context.access ?? { edit: true, control: true };
+        if (['save-profile', 'remove-profile'].includes(action) && edit !== true)
+          throw fail('未授予 Hosts 方案编辑权限。', 403);
         if (action === 'get') {
           const [systemHosts, ports] = await Promise.all([
             readFile(hostsPath, 'utf8').catch(() => ''),
@@ -155,7 +157,6 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath() } 
           return { hostsPath, systemHosts, profiles: hostProfiles, ports, platform: process.platform };
         }
         if (action === 'save-profile') {
-          if (!access.edit) throw fail('未授予 Hosts 方案编辑权限。', 403);
           const name = String(payload.name || '').trim().slice(0, 80);
           if (!name) throw fail('请填写 Hosts 方案名称。');
           const existing = payload.id ? hostProfiles.find((p) => p.id === payload.id) : null;
@@ -173,13 +174,12 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath() } 
           return { profiles: hostProfiles };
         }
         if (action === 'remove-profile') {
-          if (!access.edit) throw fail('未授予 Hosts 方案编辑权限。', 403);
           hostProfiles = hostProfiles.filter((p) => p.id !== payload.id);
           await atomicFile(hostsFile, JSON.stringify({ profiles: hostProfiles }, null, 2));
           return { profiles: hostProfiles };
         }
         if (action === 'preview-hosts' || action === 'apply-hosts') {
-          if (!access.control) throw fail('应用系统 Hosts 需要运行控制权限。', 403);
+          if (control !== true) throw fail('应用系统 Hosts 需要运行控制权限。', 403);
           const current = await readFile(hostsPath, 'utf8');
           const enabled = hostProfiles.filter((p) => p.enabled);
           const merged = mergeHostsContent(current, enabled);
@@ -203,7 +203,7 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath() } 
           return { systemHosts: merged, applied: true };
         }
         if (action === 'kill-port') {
-          if (!access.control) throw fail('终止占用进程需要运行控制权限。', 403);
+          if (control !== true) throw fail('终止占用进程需要运行控制权限。', 403);
           const pid = Number(payload.pid);
           if (!Number.isInteger(pid) || pid <= 4 || pid === process.pid) throw fail('拒绝终止系统关键进程或 DevKit 自身进程。');
           try {

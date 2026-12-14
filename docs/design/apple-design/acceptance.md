@@ -1,6 +1,6 @@
 # 基线证据、验收矩阵与实施顺序
 
-[审批总纲](README.md) · [本机工具](tools.md) · [共享栏目](workspaces.md) · [外壳与入口](surfaces.md)
+[审批总纲](README.md) · [本机工具](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/docs/design/apple-design/tools.md) · [共享栏目](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/docs/design/apple-design/workspaces.md) · [外壳与入口](surfaces.md)
 
 ## 审批前的基线结果
 
@@ -16,7 +16,7 @@
 | 共享设置基线问题 | design-only 在 electron/sharing-settings-smoke.cjs 第 59 行失败。实际界面 23 个栏目，断言列举 16 个；快捷授权的界面说明也有硬编码数量。 | 实施时先核对预设真实授予的权限，再由同一来源生成准确说明与回归断言。仅改数字不能验证授权范围。 |
 | 导航基线问题 | 用已有开关隔离共享设置后，design-only 在 electron/navigation-smoke.cjs 第 107 行等待分类面板关闭超时。步骤是聚焦末项后按 Tab。 | 分别记录实际焦点、关闭时机以及是否进入下一控件，再处理实现或测试。未判定为全部平台通用缺陷。 |
 
-涉及基线缺口的现有断言保持可见。后续可以分别运行两个场景，避免首个失败掩盖后一个。[库存及焦点用例](../../../electron/inventory-navigation-smoke.cjs) · [共享授权用例](../../../electron/sharing-settings-smoke.cjs#L59) · [分类导航用例](../../../electron/navigation-smoke.cjs#L107)
+涉及基线缺口的现有断言保持可见。后续可以分别运行两个场景，避免首个失败掩盖后一个。[库存及焦点用例](../../../electron/inventory-navigation-smoke.cjs) · [共享授权用例](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/electron/sharing-settings-smoke.cjs#L59) · [分类导航用例](../../../electron/navigation-smoke.cjs#L107)
 
 ## 覆盖边界核对
 
@@ -62,7 +62,7 @@
 | CSS 色值、状态码、经纬度、时间戳 | 颜色与纯数字区分，经纬顺序与秒/毫秒可核对；识别依据出现在每个候选后。 | 非法色值、非法 CIDR、伪二进制按现有回归排除。 |
 | 文件工具名与栏目名、空白内容、超过限制的文本 | 名称入口只打开页面，文件工具提示选择本机文件；超长内容引导直接导入。 | 不把工具名填成要处理的数据；失败时保留输入，清空可重来。 |
 
-批准实施后，如新增入口或发现漏匹配、误匹配、参数未带入，应在同一变更中维护[匹配清单](../../overview-matching.md)及[回归用例](../../../src/detection.test.ts)。计划中的视觉重排本身不引入新识别规则。
+批准实施后，如新增入口或发现漏匹配、误匹配、参数未带入，应在同一变更中维护[匹配清单](../../overview-matching.md)及[回归用例](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/detection.test.ts)。计划中的视觉重排本身不引入新识别规则。
 
 ## 实施批次与验收交付
 

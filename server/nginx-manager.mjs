@@ -7,6 +7,7 @@ import { acquireProjectLock } from './project-lock.mjs';
 import { atomicFile as atomic } from './atomic-file.mjs';
 import { createNginxConfigSet } from './nginx-create.mjs';
 import { inspectNginx, tailNginxLog } from './nginx-inspection.mjs';
+import { nginxReadActions } from './managed-workspace.mjs';
 import { prepareNginxDirectories, withDirectoryReport } from './nginx-directories.mjs';
 import { stageNginxDraft } from './nginx-draft.mjs';
 import { detectNginx, nginxArgs, runNginx, launchNginx, inspectNginxProcess, inspectNginxWorkers, processMatches, pathKey } from './nginx-process.mjs';
@@ -251,7 +252,7 @@ export async function createNginxManager(directory, dependencies = {}) {
     for (const item of state.instances) {
       if (item.id === instance.id || previousIds.includes(item.id)) { result.push(item); continue; }
       const current = await inspectNginx(item, readDocument);
-      if (current.documents.some(doc => paths.has(pathKey(doc.path)))) result.push(item);
+      if (current.configFiles.some(doc => paths.has(pathKey(doc.path)))) result.push(item);
     }
     return result;
   }
@@ -410,34 +411,35 @@ export async function createNginxManager(directory, dependencies = {}) {
       allowExecution = options.allowExecution !== false;
       if (!allowExecution && ['detect', 'command', 'apply-draft', 'restore-backup', 'restore-disk', 'reload-restored'].includes(action)) throw new Error('未授予运行管理权限。');
       switch (action) {
-        case 'get': return { ...structuredClone(state), platform: process.platform, directory: folder };
+        case nginxReadActions.inventory: return { ...structuredClone(state), platform: process.platform, directory: folder };
         case 'detect': versions.clear(); return runtime.detect(payload);
         case 'discover': return discoverIncludes(payload.main);
-        case 'statuses': {
+        case nginxReadActions.statuses: {
           const results = [];
           // Avoid spawning one PowerShell process per instance at the same time.
           for (let offset = 0; offset < state.instances.length; offset += 3) results.push(...await Promise.all(state.instances.slice(offset, offset + 3).map(instance => status(instance))));
           return results;
         }
-        case 'documents': return documents(find(payload.id));
-        case 'inspect': {
+        case nginxReadActions.configFiles: return documents(find(payload.id));
+        case nginxReadActions.inspect: {
           const instance = find(payload.id), scan = await inspectNginx(instance, readDocument);
           return { logs: scan.logs, references: scan.references, warnings: scan.warnings };
         }
-        case 'log-tail': {
+        case nginxReadActions.logTail: {
           const scan = await inspectNginx(find(payload.id), readDocument);
           const log = scan.logs.find(log => log.path === payload.path);
           if (!log) throw new Error('只能读取当前实例生效配置中显式指定的文件日志。');
           return tailNginxLog(log.path, payload);
         }
-        case 'review': {
+        case nginxReadActions.review: {
           const instance = find(payload.id), current = await documents(instance);
           const impacts = [], warnings = [...current.warnings];
           const keys = new Set(current.files.map(doc => pathKey(doc.path)));
           for (const item of state.instances) {
             const scan = await inspectNginx(item, readDocument);
-            if (scan.documents.some(doc => keys.has(pathKey(doc.path)))) {
-              impacts.push({ id: item.id, name: item.name, files: scan.documents.filter(doc => keys.has(pathKey(doc.path))).map(doc => doc.path), references: scan.references.filter(ref => keys.has(pathKey(ref.to))) });
+            const files = scan.configFiles.filter(doc => keys.has(pathKey(doc.path))).map(doc => doc.path);
+            if (files.length) {
+              impacts.push({ id: item.id, name: item.name, files, references: scan.references.filter(ref => keys.has(pathKey(ref.to))) });
             }
             warnings.push(...scan.warnings.map(warning => `${item.name}：${warning}`));
           }
@@ -506,7 +508,7 @@ export async function createNginxManager(directory, dependencies = {}) {
           const ok = payload.command === 'stop' ? after.state === 'stopped' : after.state === 'running';
           return withDirectoryReport({ ok, command, status: after, output: ok ? (payload.command === 'start' ? 'Nginx 已启动，主进程身份已确认。' : 'Nginx 已优雅停止。') : `命令已发送，尚未确认目标状态（优雅退出可能仍在等待连接）。${after.detail}` }, preparation);
         }
-        case 'backups': {
+        case nginxReadActions.backups: {
           const instance = find(payload.id), result = [];
           for (const entry of await readdir(path.join(folder, 'backups')).catch(error => { if (error.code === 'ENOENT') return []; throw error; })) {
             if (!/^\d+-[a-f0-9-]+$/.test(entry)) continue;
@@ -515,7 +517,7 @@ export async function createNginxManager(directory, dependencies = {}) {
           }
           return result.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         }
-        case 'backup-files': {
+        case nginxReadActions.backupFiles: {
           const instance = find(payload.id);
           if (typeof payload.backupId !== 'string' || !/^\d+-[a-f0-9-]+$/.test(payload.backupId)) throw new Error('备份编号无效。');
           const dir = path.join(folder, 'backups', payload.backupId), backup = JSON.parse(await readFile(path.join(dir, 'manifest.json'), 'utf8'));

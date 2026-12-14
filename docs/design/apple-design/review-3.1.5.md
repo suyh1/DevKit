@@ -24,7 +24,7 @@
 
 | 范围 | 本次证据 |
 | --- | --- |
-| 共享工作台的桌面与窄屏布局 | 从当前源码构建并在 Windows x64 Electron 中打开 **23 个栏目 × 2 个宽度**（1340、390 CSS px），核对标题、控件和页面横向溢出，查看 46 张截图的布局。6 个双栏目录各用 2 条和 200 条记录检查首末项，窄屏返回原项的焦点断言通过。[窗口用例](../../../electron/workspace-pages-smoke.cjs) |
+| 共享工作台的桌面与窄屏布局 | 从当前源码构建并在 Windows x64 Electron 中打开 **23 个栏目 × 2 个宽度**（1340、390 CSS px），核对标题、控件和页面横向溢出，查看 46 张截图的布局。6 个双栏目录各用 2 条和 200 条记录检查首末项，窄屏返回原项的焦点断言通过。[窗口用例](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/electron/workspace-pages-smoke.cjs) |
 | 运维列表到详情 | 当前构建通过库存导航回归。样本覆盖 2 条的小清单，以及 100 个服务、300 个日志来源、100 个 Nginx 实例和 50 台主机；使用测试通道。[库存用例](../../../electron/inventory-navigation-smoke.cjs) |
 | 本轮新增的诊断 | 用当前源码和隔离的 Electron 渲染窗口检查搜索、数据库、白板及工作区序列化。数据库、知识库与白板使用可重复的合成数据。搜索另测 320 px。下文的屏内位置使用 CSS px，视口左上角为原点。 |
 | 历史覆盖与边界 | 上轮记录包含 108 个工具、四平台窗口和三个真实读屏环境。本轮按共同流程与风险抽查，未逐工具重跑，也未在 macOS、Linux、真实手机输入法或读屏软件上重做验证。390／320 px 是响应式内容视口；桌面主窗口的生产最小宽度为 800。未纳入工作区中未跟踪的 Rust 目录。[上轮验收](verification.md) · [窗口设置](../../../electron/main.cjs#L155) |
@@ -33,11 +33,11 @@
 
 ### ① 高优先级 · 删除连接后，另一连接名下仍显示旧结果
 
-**复现。** 在两个合成 SQLite 档案中，对「甲连接」执行查询得到「样本甲」，点击详情栏的「删除」。界面立即选中「乙连接」，结果表仍显示「样本甲」。普通点选连接会清理结果，删除当前连接以及刷新时自动选中下一项走的是另一条路径。界面上的「删除」直接提交，服务端移除并持久化连接档案。这里移除的是 DevKit 的连接配置，文案应明确与数据库文件的区别。[现场截图](evidence-3.1.5/database-selection.png) · [自动选择](../../../src/DbWorkbench.tsx#L57) · [移除](../../../src/DbWorkbench.tsx#L121) · [行选择](../../../src/DbWorkbench.tsx#L175) · [持久化](../../../server/db-workbench.mjs#L211)
+**复现。** 在两个合成 SQLite 档案中，对「甲连接」执行查询得到「样本甲」，点击详情栏的「删除」。界面立即选中「乙连接」，结果表仍显示「样本甲」。普通点选连接会清理结果，删除当前连接以及刷新时自动选中下一项走的是另一条路径。界面上的「删除」直接提交，服务端移除并持久化连接档案。这里移除的是 DevKit 的连接配置，文案应明确与数据库文件的区别。[现场截图](evidence-3.1.5/database-selection.png) · [自动选择](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/DbWorkbench.tsx#L57) · [移除](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/DbWorkbench.tsx#L121) · [行选择](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/DbWorkbench.tsx#L175) · [持久化](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/server/db-workbench.mjs#L211)
 
 **拟改。** 用连接 ID 同时约束详情标题、表结构、Key 值、分页和查询结果。点选、删除、刷新、打开收藏查询都经过一致的选择逻辑；异步结果返回时核对发起请求的连接。结果摘要同时标出来源连接。将按钮改为「移除连接档案」，复用已有确认框，显示实际连接名和影响；默认聚焦「取消」。沿用当前对关联收藏显示「原连接已移除」的处理。[确认框](../../../src/Confirmation.tsx#L27) · [SwiftUI NavigationSplitView](https://developer.apple.com/documentation/swiftui/navigationsplitview)
 
-**验收。** 在 2 个及 200 个连接里分别处理首末项；取消后选中项、页码、结果不变；确认后，新标题与旧结果同时出现的帧数为 0。覆盖刷新移除当前项、旧请求延迟返回、仅剩一个档案以及访客只读。另在定时任务、运维手册和环境配置集核对同类直接删除入口，按其实际持久化影响分别命名和确认。[定时任务](../../../src/CronJobsWorkspace.tsx#L130) · [运维手册](../../../src/RunbooksWorkspace.tsx#L150) · [环境配置](../../../src/EnvVaultWorkspace.tsx)
+**验收。** 在 2 个及 200 个连接里分别处理首末项；取消后选中项、页码、结果不变；确认后，新标题与旧结果同时出现的帧数为 0。覆盖刷新移除当前项、旧请求延迟返回、仅剩一个档案以及访客只读。另在定时任务、运维手册和环境配置集核对同类直接删除入口，按其实际持久化影响分别命名和确认。[定时任务](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/CronJobsWorkspace.tsx#L130) · [运维手册](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/RunbooksWorkspace.tsx#L150) · [环境配置](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/EnvVaultWorkspace.tsx)
 
 ### ② 高优先级 · 工作区导出说明漏掉动态口令任务
 
@@ -49,7 +49,7 @@
 
 ### ③ 严重 · 保存失败的原因在当前弹窗外，放弃草稿亦缺少保护
 
-**复现。** 在「新增数据库连接」让测试服务返回字段错误。1340 和 390 宽度下，保存弹窗保持打开，错误文本仅出现在底层工作台；弹窗内没有相应错误或可导航提示。键盘用户仍被约束在弹窗内。数据库、定时任务、登记 Compose 项目和运维手册的编辑入口也都省略了公共 Modal 已具备的草稿与忙碌参数，部分「取消」直接卸载表单。[数据库反馈位置](../../../src/DbWorkbench.tsx#L164) · [数据库弹窗](../../../src/DbWorkbench.tsx#L342) · [公共 Modal](../../../src/project-components.tsx#L60) · [Compose](../../../src/ContainersWorkspace.tsx#L228) · [定时任务](../../../src/CronJobsWorkspace.tsx#L171) · [运维手册](../../../src/RunbooksWorkspace.tsx#L190)
+**复现。** 在「新增数据库连接」让测试服务返回字段错误。1340 和 390 宽度下，保存弹窗保持打开，错误文本仅出现在底层工作台；弹窗内没有相应错误或可导航提示。键盘用户仍被约束在弹窗内。数据库、定时任务、登记 Compose 项目和运维手册的编辑入口也都省略了公共 Modal 已具备的草稿与忙碌参数，部分「取消」直接卸载表单。[数据库反馈位置](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/DbWorkbench.tsx#L164) · [数据库弹窗](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/DbWorkbench.tsx#L342) · [公共 Modal](../../../src/project-components.tsx#L60) · [Compose](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/ContainersWorkspace.tsx#L228) · [定时任务](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/CronJobsWorkspace.tsx#L171) · [运维手册](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/RunbooksWorkspace.tsx#L190)
 
 **拟改。** 在提交按钮附近保留表单级错误；能定位字段的错误紧邻字段，用 `aria-invalid` 和 `aria-describedby` 关联。首次失败聚焦首个无效字段，无字段归属时聚焦错误摘要。将编辑对象、提交状态接入公共 Modal；「取消」、Esc 和标题栏关闭走同一个草稿判断。保存中显示「正在保存」，防止重复提交；可修正错误保留原值。相同错误只安排一次主动播报。
 
@@ -67,7 +67,7 @@
 
 ### ⑤ 高优先级 · Redis 表格能独立滚动，但点「查看值」后仍要找结果
 
-**复现。** 逐一从首末项打开值，复现结果随位置而变。1340×800 下，2 个 Key 的首项详情顶部在 y=646，增加到 150 个后移至 **y=905**；390×740 下，2 个时为 y=756，150 个时为 **y=868**。150 个 Key 的末项两种宽度下都能看到值，首项却看不到；焦点仍在「查看值」。现有 6 个工作台的目录返回验证覆盖外层连接，无法替代这一级检查。[窄屏现场](evidence-3.1.5/redis-first-key.png) · [表格和结果结构](../../../src/DbWorkbench.tsx#L253)
+**复现。** 逐一从首末项打开值，复现结果随位置而变。1340×800 下，2 个 Key 的首项详情顶部在 y=646，增加到 150 个后移至 **y=905**；390×740 下，2 个时为 y=756，150 个时为 **y=868**。150 个 Key 的末项两种宽度下都能看到值，首项却看不到；焦点仍在「查看值」。现有 6 个工作台的目录返回验证覆盖外层连接，无法替代这一级检查。[窄屏现场](evidence-3.1.5/redis-first-key.png) · [表格和结果结构](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/DbWorkbench.tsx#L253)
 
 **拟改。** 短标量在当前行下方就地展开，按钮变为「收起值」，按钮名称包含 Key。长文本或结构化值用有名称、可滚动的详情面板，标题显示 Key，提供复制、关闭和 Esc。进入面板时聚焦标题或关闭按钮，退出时回到原 Key；继续保留过滤表达式和表格内部滚动。把按钮放在行内还能避免放大字号后靠横滚寻找同一行的操作。
 
@@ -75,7 +75,7 @@
 
 ### ⑥ 高优先级 · 切换画板后，选中的内容可见，键盘焦点却回到页面根部
 
-**复现。** 测试 2 张及 80 张画板，分别在 1340、390 宽度从画板库选择首末项。八种组合均显示了正确标题，但关闭画板库后焦点落在 BODY。再次进入长目录时也缺少明确的原行恢复目标。80 张是服务端保存上限。[画板选择](../../../src/ScreenshotBoard.tsx#L154) · [容量](../../../server/screenshot-board.mjs#L43)
+**复现。** 测试 2 张及 80 张画板，分别在 1340、390 宽度从画板库选择首末项。八种组合均显示了正确标题，但关闭画板库后焦点落在 BODY。再次进入长目录时也缺少明确的原行恢复目标。80 张是服务端保存上限。[画板选择](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/ScreenshotBoard.tsx#L154) · [容量](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/server/screenshot-board.mjs#L43)
 
 **拟改。** 打开画板后聚焦当前画板名称，下一次 Tab 进入画板操作；重新打开画板库时，按画板 ID 定位已选行并恢复其筛选与滚动。取消浏览则返回「画板库」按钮。原画板已移除时定位相邻项，空库返回建板入口；只读访客返回可用的浏览入口。采用现有目录组件的焦点恢复做法。[目录返回实现](../../../src/useDirectoryDetail.tsx#L22)
 
@@ -93,7 +93,7 @@
 
 ### ⑧ 中优先级 · 空画板库占据窄屏首屏，稀释了「从截图开始」
 
-**视觉证据。** 390×844 的空库先显示可选名称、截图按钮、空白比例、尺寸预览、建板按钮，以及没有记录可查的搜索框；截图投放区约从屏高的四分之三处开始。「从截图新建」本身首屏可达，问题在于两种创建方式和空目录同时争夺注意力。[窄屏截图](evidence-3.1.5/whiteboard-empty.png) · [首次进入的布局](../../../src/ScreenshotBoard.tsx#L92)
+**视觉证据。** 390×844 的空库先显示可选名称、截图按钮、空白比例、尺寸预览、建板按钮，以及没有记录可查的搜索框；截图投放区约从屏高的四分之三处开始。「从截图新建」本身首屏可达，问题在于两种创建方式和空目录同时争夺注意力。[窄屏截图](evidence-3.1.5/whiteboard-empty.png) · [首次进入的布局](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/src/ScreenshotBoard.tsx#L92)
 
 **拟改。** 空库首屏先给出「从截图新建」和投放区，保留拖入、粘贴和原生选图。「新建空白画板」原位展开比例与尺寸；名称沿用可选，提供当前默认值或稍后重命名。已有画板才展示目录筛选。桌面保留目录与画布并排的空间，窄屏创建后直接进入画布。只读访客使用等待或浏览状态。
 

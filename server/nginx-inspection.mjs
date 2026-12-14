@@ -6,7 +6,7 @@ import { pathKey } from './nginx-process.mjs';
 
 // Follow actual includes in their parent contexts. Registered attachments alone are not effective.
 export async function inspectNginx(instance, readDocument) {
-  const documents = new Map(), references = [], logs = new Map(), warnings = [], cache = new Map(), parsed = new Map();
+  const configFiles = new Map(), references = [], logs = new Map(), warnings = [], cache = new Map(), parsed = new Map();
   let visits = 0, characters = 0;
   async function load(filename) {
     const cached = cache.get(pathKey(filename));
@@ -23,8 +23,8 @@ export async function inspectNginx(instance, readDocument) {
     try { doc = await load(filename); } catch (error) { warnings.push(`${filename}：${error.message}`); return; }
     const key = pathKey(doc.path);
     if (stack.includes(key)) { warnings.push(`循环 include：${filename}`); return; }
-    if (!documents.has(key) && documents.size >= 100) { warnings.push('引用扫描达到 100 个文件上限，结果不完整。'); return; }
-    documents.set(key, doc);
+    if (!configFiles.has(key) && configFiles.size >= 100) { warnings.push('引用扫描达到 100 个文件上限，结果不完整。'); return; }
+    configFiles.set(key, doc);
     let nodes;
     try { nodes = parsed.get(key) || parseNginx(doc.content); parsed.set(key, nodes); } catch (error) { warnings.push(`${filename}：${error.message}`); return; }
     async function walk(nodes, context) {
@@ -63,7 +63,7 @@ export async function inspectNginx(instance, readDocument) {
     await walk(nodes, context);
   }
   await visit(instance.main);
-  return { documents: [...documents.values()], references, logs: [...logs.values()], warnings: [...new Set(warnings)].slice(0, 100) };
+  return { configFiles: [...configFiles.values()], references, logs: [...logs.values()], warnings: [...new Set(warnings)].slice(0, 100) };
 }
 
 export async function tailNginxLog(filename, options = {}) {

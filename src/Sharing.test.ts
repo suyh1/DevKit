@@ -9,8 +9,9 @@ const core: PluginRegistry = {
 };
 function withHandbooks(manual:boolean):PluginRegistry {
   const workspaces=['topic','reference'];
+  const handbookEdit = { id: 'edit', label: '编辑', risk: 'write' };
   const pack={id:'handbooks',logicalId:'handbooks',publisher:'fixture',format:2,service:{},contributes:{workspaces},
-    permissions:[{id:'edit',label:'编辑',risk:'write'}],
+    permissions: [handbookEdit],
     desktop:workspaces.map(id=>({id,group:'workspaces',name:id,description:'手册',
       whenFeature:{id:'extra-guide',sharingDescription:'扩展 命令手册'}}))};
   const registry=createPluginRegistry([pack,...(manual?[{id:'manual',publisher:'fixture',logicalId:'manual',format:2,contributes:{features:['extra-guide']}}]:[])]);

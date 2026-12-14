@@ -23,6 +23,10 @@ describe('workbench workflows', () => {
     expect(searchTools('bs64')[0].id).toBe('base64');
     expect(searchTools('unlikely-nonexistent-tool')).toHaveLength(0);
     expect(searchTools('', ['hash'], ['json'])[0].id).toBe('hash');
+    const history = ['diff', 'json', 'base64', 'jwt'] as const;
+    const ranked = searchTools('', ['hash'], history).map(item => item.id);
+    expect(ranked.slice(0, 5)).toEqual(['hash', ...history]);
+    expect(searchTools('', ['hash'], [...history, 'uuid']).map(item => item.id)).toEqual(ranked);
   });
   it.each(['压缩', '对比'])('keeps the archive comparison visible when searching %s', query => {
     expect(searchTools(query).slice(0, 3).map(tool => tool.id)).toContain('zip-inventory');

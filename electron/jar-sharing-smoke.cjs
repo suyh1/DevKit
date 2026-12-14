@@ -64,7 +64,8 @@ app.whenReady().then(async () => {
     assert.equal(await js(viewer, `[...document.querySelectorAll('.jar-center button')].find(b=>b.textContent.trim()==='添加服务').disabled`), true);
     assert.equal(await js(viewer, `[...document.querySelectorAll('.jar-center button')].find(b=>b.textContent.trim()==='取得输入控制权').disabled`), true);
     await fs.writeFile(path.join(output, 'readonly-console.png'), (await viewer.webContents.capturePage()).toPNG()); viewer.destroy();
-    services.jar.control = true; await host.start(settings);
+    services.jar = { ...services.jar, control: true };
+    await host.start(settings);
     const first = await portal(), second = await portal();
     await js(first, "document.querySelector('[aria-label=关闭控制台]').click()");
     await js(first, "document.querySelector('.jar-instance details').open = true");

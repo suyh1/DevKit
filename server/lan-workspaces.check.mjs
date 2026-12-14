@@ -214,7 +214,7 @@ test('LAN gateway shares local and remote registries, confines operations to the
     const listening = await port(), password = `${name}-workspaces-fixture`;
     await host.start({ host: '127.0.0.1', port: listening, password, services });
     async function enableJarControl() {
-      services.jar.control = true;
+      services.jar = { ...services.jar, control: true };
       await host.start({ host: '127.0.0.1', port: listening, password, services });
     }
     return { directory, lan, jar, nginx, address: `http://127.0.0.1:${listening}`, password, enableJarControl };

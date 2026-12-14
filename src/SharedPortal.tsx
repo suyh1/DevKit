@@ -32,7 +32,7 @@ import { entryRoute, workspaceAddress } from './entry-routes';
 import { useConfirmation, useResetOverlays } from "./Confirmation";
 import { projectRequest } from "./project-api";
 import type { Session } from "./project-api";
-import { setRemoteAccess } from "./workspace-remote";
+import { canEditSection, setRemoteAccess, workspaceGrantEnabled } from "./workspace-remote";
 import { emptySharingServices, sessionServices } from "../shared/sharing.mjs";
 import type { SharingServices } from "../shared/sharing.mjs";
 import { Modal } from "./project-components";
@@ -258,6 +258,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     );
   // Keep authorized editors mounted for drafts. Only available pages can be active.
   const services = session?.services || emptySharingServices();
+  const { transfer, 'net-diag': network } = services;
   const canOpen = (id: Page) => plugins.ready && services[id]?.enabled && Object.hasOwn(plugins.registry.workspaces, id);
   const available = orderedModules.filter(item => canOpen(item.id));
   const page = canOpen(selectedPage) ? selectedPage : undefined;
@@ -506,18 +507,19 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   const sortAction = available.length > 1 && <button type="button" className="shared-sort-action" aria-haspopup="dialog"
     onClick={event => setOrderTrigger(event.currentTarget)}><ListOrdered size={16} />排序</button>;
   const declaration = page && plugins.registry.sharing?.[page];
+  const canControl = workspaceGrantEnabled(active, 'control');
   const summary = !page || !active?.enabled
     ? "没有可访问的服务"
     : declaration ? [declaration.readLabel,...declaration.permissions.filter(p=>active[p.key]===true).map(p=>p.label)].join(' · ') : [
-        ('edit' in active && active.edit)
+        canEditSection(active)
           ? "可编辑"
           : ({ projects:'项目只读','file-shares':'可下载',transfer:'可复制和下载',nginx:'配置只读',http:'接口定义只读',jar:'实例设置只读',monitor:'监控只读',logs:'日志只读','lan-hosts':'主机清单只读','net-diag':'网络诊断只读' } as Partial<Record<Page,string>>)[
               page
             ],
-        page === "nginx" && services.nginx.control ? "可管理运行" : "",
-        page === 'jar' && services.jar.control ? (services.logs.enabled && services.logs.jar ? '可管理运行与控制台输入' : '可管理运行') : '',
-        page === 'monitor' && services.monitor.control ? '可启停与立即检测' : '',
-        page === 'net-diag' && services['net-diag'].control ? '可应用 Hosts 与终止进程' : '',
+        page === "nginx" && canControl ? "可管理运行" : "",
+        page === 'jar' && canControl ? (workspaceGrantEnabled(services.logs, 'jar') ? '可管理运行与控制台输入' : '可管理运行') : '',
+        page === 'monitor' && canControl ? '可启停与立即检测' : '',
+        page === 'net-diag' && canControl ? '可应用 Hosts 与终止进程' : '',
         page === 'lan-hosts' && services['lan-hosts'].terminal ? '可使用 SSH 终端' : '',
         page === 'lan-hosts' && services['lan-hosts'].files && services['lan-hosts'].terminal ? '可用 SFTP' : '',
         page === 'lan-hosts' && Object.keys(plugins.registry.sessions ?? {}).length ? '可连接 '+Object.values(plugins.registry.sessions ?? {}).map(p=>p.name).join(' / ') : '',
@@ -707,7 +709,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
               </WorkspacePane>
             )}
             <PluginWorkspaces page={page} services={services} visitor={session?.visitor} onPrepareHttp={setHttpInitial} portalActions={collaborationActions} />
-            {services.transfer.enabled && <WorkspacePane id="panel-transfer" className="portal-page" hidden={page !== 'transfer'}><CollaborationPage module="transfer" active={page === 'transfer'} edit={services.transfer.edit} onPrepareHttp={setHttpInitial} portalActions={collaborationActions} /></WorkspacePane>}
+            {transfer.enabled && <WorkspacePane id="panel-transfer" className="portal-page" hidden={page !== 'transfer'}><CollaborationPage module="transfer" active={page === 'transfer'} edit={canEditSection(transfer)} onPrepareHttp={setHttpInitial} portalActions={collaborationActions} /></WorkspacePane>}
             {services['file-shares'].enabled && <WorkspacePane id="panel-file-shares" className="portal-page" hidden={page !== 'file-shares'}><PublishedFileShares active={page === 'file-shares'} /></WorkspacePane>}
             {services.nginx.enabled && (
               <WorkspacePane id="panel-nginx"
@@ -724,7 +726,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
             {services.monitor.enabled && <WorkspacePane id="panel-monitor" className="portal-page" hidden={page !== 'monitor'}><MonitorCenter active={page === 'monitor'} /></WorkspacePane>}
             {services.logs.enabled && <WorkspacePane id="panel-logs" className="portal-page" hidden={page !== 'logs'}><LogCenter active={page === 'logs'} /></WorkspacePane>}
             {services['lan-hosts'].enabled && <WorkspacePane id="panel-lan-hosts" className="portal-page" hidden={page !== 'lan-hosts'}><LanHosts portal active={page === 'lan-hosts'} onOpenMonitor={id => openWorkspaceLink('monitor', id)} /></WorkspacePane>}
-            {services['net-diag'].enabled && <WorkspacePane id="panel-net-diag" className="portal-page" hidden={page !== 'net-diag'}><NetDiagWorkspace active={page === 'net-diag'} canEdit={services['net-diag'].edit} canControl={services['net-diag'].control} /></WorkspacePane>}
+            {network.enabled && <WorkspacePane id="panel-net-diag" className="portal-page" hidden={page !== 'net-diag'}><NetDiagWorkspace active={page === 'net-diag'} canEdit={canEditSection(network)} canControl={workspaceGrantEnabled(network, 'control')} /></WorkspacePane>}
             {services.http.enabled && (
               <WorkspacePane id="panel-http"
                 className="portal-page"
@@ -759,12 +761,10 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   );
 }
 
-function PortalNavigation({ modules, page, navigate, pinned, recent, view, onViewChange, onTogglePin, onManageOrder }: {
+function PortalNavigation({ modules, page, navigate, pinned, recent, view, onViewChange, onTogglePin, onManageOrder }: Record<'pinned' | 'recent', readonly Page[]> & {
   modules: { id: Page; name: string }[];
   page?: Page;
   navigate: (page: Page) => void;
-  pinned: readonly Page[];
-  recent: readonly Page[];
   view: 'grouped' | 'custom';
   onViewChange: (next: 'grouped' | 'custom') => void;
   onTogglePin: (id: Page) => void;

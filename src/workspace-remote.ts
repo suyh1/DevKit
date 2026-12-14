@@ -11,12 +11,30 @@ export const setRemoteAccess = (value: RemoteAccess | null) => {
   access = value;
 };
 export const remoteAccess = () => access;
-export const canWriteWorkspace = (module: 'nginx' | 'http' | 'jar' | 'monitor') => !access || (access.services ? access.services[module].enabled && access.services[module].edit : access.role !== 'viewer');
-export const canOperateMonitor = () => !access || !!(access.services?.monitor.enabled && access.services.monitor.control);
-export const canOperateJar = () => !access || !!(access.services?.jar.enabled && access.services.jar.control);
-export const canReadWorkspaceLogs = (module: 'jar' | 'nginx') => !access || !!(access.services?.logs.enabled && access.services.logs[module]);
-export const canOperateNginx = () => !access || (access.services ? access.services.nginx.enabled && access.services.nginx.control : access.role !== 'viewer' && access.nginxControl === true);
-export const canSendHttp = () => !access || (access.services ? access.services.http.enabled && access.services.http.send : access.role !== 'viewer');
+
+type WorkspaceSection = SharingServices[string];
+export function workspaceGrantEnabled<T extends WorkspaceSection>(section: T | undefined, key: keyof T) {
+  return section?.enabled === true && Object.hasOwn(section, key) && section[key] === true;
+}
+export const canEditSection = (section: WorkspaceSection | undefined) => workspaceGrantEnabled(section, 'edit');
+
+// Desktop requests run as the owner. Only sessions without a service map use
+// the old role flags. A missing or disabled section never inherits that role.
+type ManagedWorkspace = 'nginx' | 'http' | 'jar' | 'monitor';
+function canUse<M extends ManagedWorkspace | 'logs'>(
+  module: M, key: keyof SharingServices[M], legacy?: (session: RemoteAccess) => boolean,
+) {
+  if (!access) return true;
+  if (!access.services) return legacy?.(access) ?? false;
+  return workspaceGrantEnabled(access.services[module], key);
+}
+const legacyWriter = (session: RemoteAccess) => session.role !== 'viewer';
+export const canWriteWorkspace = (module: ManagedWorkspace) => canUse(module, 'edit', legacyWriter);
+export const canOperateMonitor = () => canUse('monitor', 'control');
+export const canOperateJar = () => canUse('jar', 'control');
+export const canReadWorkspaceLogs = (module: 'jar' | 'nginx') => canUse('logs', module);
+export const canOperateNginx = () => canUse('nginx', 'control', session => legacyWriter(session) && session.nginxControl === true);
+export const canSendHttp = () => canUse('http', 'send', legacyWriter);
 let requestError = '', sessionLocked = false;
 export function setSharedRequestError(error: string, locked = false) {
   requestError = error;

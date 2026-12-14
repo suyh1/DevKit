@@ -366,10 +366,11 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           const collaboration = /^\/api\/(transfer)\/([a-z]+)$/.exec(url.pathname);
           if (collaboration) {
             const [, module, action] = collaboration;
-            if (!services[module].enabled) return json(404, { error: '此栏目未开放。' });
+            const { enabled, edit } = services[module];
+            if (!enabled) return json(404, { error: '此栏目未开放。' });
             if (request.method !== 'POST') return json(405, { error: '需要 POST 请求。' });
             const readOnly = ['list', 'read'].includes(action) || module === 'transfer' && ['unlock', 'claim', 'answer'].includes(action);
-            if (!readOnly && !services[module].edit) return json(403, { error: '当前访客只有查看权限。' });
+            if (!readOnly && !edit) return json(403, { error: '当前访客只有查看权限。' });
             const manager = managers.collab?.();
             if (!manager) return json(503, { error: '共享工具暂不可用。' });
             const input = await body();
@@ -471,14 +472,15 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             ensureCurrentSession();
             return json(200, result);
           }
+          const { probe, edit } = services.projects;
           if (url.pathname === "/api/projects/probe" && request.method === "POST") {
-            if (!next.services.projects.probe) return json(403, { error: "未授予项目探活权限。" });
+            if (!probe) return json(403, { error: "未授予项目探活权限。" });
             const payload = await body();
             ensureCurrentSession();
             return json(200, await probeProjects(store, payload));
           }
           if (section !== 'projects') return json(404, { error: '此栏目未开放或主机尚未启用对应插件。' });
-          if (!next.services.projects.edit)
+          if (!edit)
             return json(403, { error: "当前共享为只读模式。" });
           if (
             url.pathname === "/api/projects/state" &&

@@ -36,9 +36,11 @@ test('existing sharing settings leave JAR closed; JAR grants are independent of 
   await workspaces.request('jar', 'get', {}, options);
   assert.equal(calls[0].options.allowEdit, false); assert.equal(calls[0].options.allowControl, false);
   for (const action of ['command', 'detect', 'console-input', 'console-claim', 'console-eof', 'startup-install', 'upsert', 'remove', 'pick']) await assert.rejects(workspaces.request('jar', action, {}, options), error => error.status === 403);
-  services.jar.control = true;
+  services.jar = { ...services.jar, control: true };
   await workspaces.request('jar', 'console-claim', { id: 'test' }, options);
   assert.equal(calls.at(-1).options.session, 'session');
+  assert.equal(calls.at(-1).options.allowControl, true);
+  assert.equal(calls.at(-1).options.allowEdit, false);
   workspaces.release('session'); await Promise.resolve(); assert.deepEqual(revoked, ['session']);
   services.jar.enabled = false; await assert.rejects(workspaces.request('jar', 'get', {}, options), error => error.status === 404);
 });

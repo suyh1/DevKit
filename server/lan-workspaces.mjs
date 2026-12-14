@@ -3,7 +3,7 @@ import { entryKey } from '../shared/plugin-contract-v2.mjs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { createLanHostStore, jumpRoute, publicHost } from './lan-host-store.mjs';
-import { authorizeWorkspace, fullAccess, managedRequest } from './managed-workspace.mjs';
+import { authorizeWorkspace, fullAccess, managedRequest, workspaceRights } from './managed-workspace.mjs';
 import { connectSsh, openSshShell, runSshCommand, sshCall } from './lan-ssh.mjs';
 import { requestSsh } from './ssh-management.mjs';
 import { shareTransport, sshTransport } from './lan-transports.mjs';
@@ -18,10 +18,10 @@ import { wakeHost } from './lan-power.mjs';
 const identity = /^[a-f0-9-]{36}$/;
 const qualified = (hostId, id) => hostId ? `${hostId}:${id}` : id;
 const tag = (item, hostId) => ({ ...item, id: qualified(hostId, item.id), ...(hostId ? { hostId } : {}) });
-function stateFor(module, state, hostId, access) {
+function stateFor(module, state, hostId, { edit }) {
   return { ...state, instances: state.instances.map(item => {
     const value = tag(item, hostId);
-    if (module === 'jar' && !access.edit) Object.assign(value, { env: {}, jvmArgs: [], appArgs: [], profiles: item.profiles.map(profile => ({ ...profile, env: {} })) });
+    if (module === 'jar' && !edit) Object.assign(value, { env: {}, jvmArgs: [], appArgs: [], profiles: item.profiles.map(profile => ({ ...profile, env: {} })) });
     return value;
   }) };
 }
@@ -139,18 +139,19 @@ export async function createLanWorkspaces(directory, transports = { share: share
     const transport = await connection(host, session);
     return transport.request(module, action, payload, access, session);
   }
-  async function request(manager, module, action, payload = {}, access = fullAccess, session = desktopSession) {
+  async function request(manager, module, action, payload = {}, caller = fullAccess, session = desktopSession) {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('请求参数无效。');
     const { scope, scopeAccess, hostId: explicit, ...value } = payload;
-    if (scope === 'local' && scopeAccess) access = { backend: access.backend === true && scopeAccess.backend === true, edit: access.edit && scopeAccess.edit === true, control: access.control && scopeAccess.control === true };
+    const access = workspaceRights(caller, scope === 'local' ? scopeAccess : undefined);
     authorizeWorkspace(module, action, access);
     const local = (name, data) => managedRequest(manager, module, name, data, access, session === desktopSession ? undefined : session);
     if (['inventory', 'inventory-local', 'inventory-host', 'inventory-progress'].includes(scope) && ['get', 'statuses'].includes(action)) {
       const hosts = store.list().filter(host => host.modules[module]);
-      const cacheKey = host => `${host.id}:${module}:${session}:${access.edit}:${access.control}:${!!access.backend}`;
+      const { edit, control, backend } = access;
+      const cacheKey = host => `${host.id}:${module}:${session}:${edit}:${control}:${backend}`;
       const phaseFor = host => connections.get(host.mode === 'share' ? `${host.id}:${session}` : host.id)?.phase || 'connecting';
       const pendingGroup = host => ({ id: host.id, name: host.name, platform: host.platform || '', revision: 0, edit: false, control: false, phase: phaseFor(host), checkedAt: cache.get(cacheKey(host))?.group.checkedAt });
-      const localGroup = base => ({ id: '', name: session === desktopSession ? '本机' : '共享主机', platform: base.platform, revision: base.revision, backendTypes: base.backendTypes, backendChecks: base.backendChecks, supportsScripts: base.supportsScripts, supportsNodePath: base.supportsNodePath, runtimeDiscovery: base.runtimeDiscovery, fileReplacement: base.fileReplacement, backupRestore: base.backupRestore, edit: access.edit, control: access.control });
+      const localGroup = base => ({ id: '', name: session === desktopSession ? '本机' : '共享主机', platform: base.platform, revision: base.revision, backendTypes: base.backendTypes, backendChecks: base.backendChecks, supportsScripts: base.supportsScripts, supportsNodePath: base.supportsNodePath, runtimeDiscovery: base.runtimeDiscovery, fileReplacement: base.fileReplacement, backupRestore: base.backupRestore, edit, control });
       if (scope === 'inventory-progress') return hosts.map(pendingGroup);
       if (scope === 'inventory-local') {
         const base = await local(action, value);
@@ -164,9 +165,10 @@ export async function createLanWorkspaces(directory, transports = { share: share
           const result = await transport.request(module, action, value, access, session);
           if (action === 'statuses') return { statuses: result.map(item => tag(item, host.id)) };
           const limits = await transport.capabilities?.(module) || fullAccess;
-          const permissions = { edit: access.edit && limits.edit, control: access.control && limits.control };
+          const { edit, control } = workspaceRights(access, limits);
+          const permissions = { edit, control };
           const state = stateFor(module, result, host.id, permissions);
-          const group = { id: host.id, name: host.name, platform: state.platform, revision: state.revision, backendTypes: state.backendTypes === true && access.backend === true, backendChecks: state.backendChecks === true && access.backend === true, supportsScripts: state.supportsScripts === true && access.backend === true, supportsNodePath: state.supportsNodePath === true && access.backend === true, runtimeDiscovery: state.runtimeDiscovery === true, fileReplacement: state.fileReplacement === true, backupRestore: state.backupRestore === true, ...permissions, phase: 'ready', checkedAt: new Date().toISOString() };
+          const group = { id: host.id, name: host.name, platform: state.platform, revision: state.revision, backendTypes: state.backendTypes === true && backend, backendChecks: state.backendChecks === true && backend, supportsScripts: state.supportsScripts === true && backend, supportsNodePath: state.supportsNodePath === true && backend, runtimeDiscovery: state.runtimeDiscovery === true, fileReplacement: state.fileReplacement === true, backupRestore: state.backupRestore === true, ...permissions, phase: 'ready', checkedAt: new Date().toISOString() };
           cache.set(key, { host, session, state: stateFor(module, result, host.id, { edit: false }), group });
           return { state, group };
         } catch (error) {
@@ -469,7 +471,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
       return { client, platform: host.platform };
     },
     sharedHosts: (logAccess, access) => {
-      const {edit}=access;
+      const { edit, diagnose, terminal, wake } = access;
       const displays=Object.values(protocolServices?.registry?.()?.sessions ?? {})
         .filter(s=>s.kind==='display' && protocolVisible(s.slot,access));
       return store.list().filter(host => !host.localDevice && (!host.provider || protocolVisible(host.mode,access))).map(host => {
@@ -479,8 +481,8 @@ export async function createLanWorkspaces(directory, transports = { share: share
         hasLogs: logAccess.enabled && (logAccess.jar && modules.jar || logAccess.nginx && modules.nginx),
         ...(edit ? {
           options:host.options, modules, platform, auth, user, jumpHostId, visitor, mac, displayPort, explicitKeyOnly, revision: host.revision || '', hasStoredKey: !!(host.keyPath || host.encryptedKey), hasPassword: !!host.secret } : {}),
-        ...(access.diagnose || access.terminal || access.edit ? { fingerprint } : {}),
-        ...(access.wake ? { canWake: !!mac } : {}),
+        ...(diagnose || terminal || edit ? { fingerprint } : {}),
+        ...(wake ? { canWake: !!mac } : {}),
         ...(displays.length ? {canDisplay:displays.some(s=>host.display ? s.slot===mode :
           !!s.secondary && (!!displayPort || mode==='ssh' && platform===s.secondary.platform))} : {}),
       };

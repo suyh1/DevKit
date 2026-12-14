@@ -19,6 +19,10 @@ export interface AnalysisSpec {
   second: string;
 }
 const define = <K extends string>(spec: AnalysisSpec & { id: K }) => spec;
+const stateDiagram = { format: 'mermaid', extension: 'mmd' } as const;
+export function stateDiagramExtension(options: Options) {
+  return options.mode !== 'rbac' && options.outputPart === stateDiagram.format ? stateDiagram.extension : undefined;
+}
 export const analysisTools = [
   define({
     id: 'reconcile',
@@ -667,7 +671,7 @@ export const analysisTools = [
       ],
       outputPart: [
         ['report', '验证报告 (CSV)'],
-        ['mermaid', '导出 Mermaid 状态图'],
+        [stateDiagram.format, '导出 Mermaid 状态图'],
       ],
     },
     second: 'RBAC 模拟请求（每行：角色 | 资源 | 动作）',

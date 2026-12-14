@@ -7,7 +7,7 @@
   - `npm run build` -> PASS
   - `npm test` -> 33 files / 456 tests PASS
   - 后端检查：`test:docs`, `test:release`, `test:monitor`, `test:logs`, `test:projects`, `test:nginx`, `test:jar`, `test:http`, `test:desktop`, `server/ops-workspaces.check.mjs` -> 全部 PASS
-- 已建立完整总计划 [task_plan.md](task_plan.md) 与技术设计规范 [design-spec.md](design-spec.md)。
+- 已建立完整总计划 [task_plan.md](https://github.com/suyh1/DevKit/blob/9728779f068142fa77150933b6f20be1f6f33714/.planning/2026-12-07-audit-and-expansion/task_plan.md) 与技术设计规范 [design-spec.md](https://github.com/suyh1/DevKit/blob/9728779f068142fa77150933b6f20be1f6f33714/.planning/2026-12-07-audit-and-expansion/design-spec.md)。
 - 下一步：开始阶段一，逐项修复 B01–B15 并补齐对应单元测试与回归校验。
 
 ## 2026-12-07 · 阶段一完成：全量 Bug 修复与验证（B01–B15）
@@ -25,12 +25,12 @@
 
 ## 2026-12-07 · 阶段二完成：6 个高阶离线工具落地（108 → 114）
 - 新增离线工具与对应模块：
-  - T01 `binary-struct`（二进制结构解剖镜）：`src/analysis/binary-struct.ts` + `FileWorkbench.tsx` 文件/HEX 双输入。
-  - T02 `ddl-impact`（DDL 变更风险与锁表评估）：`src/analysis/creative-tools.ts`，六大方言锁表评估与回滚 SQL 草案。
-  - T03 `repro-anonymize`（保形脱敏与可逆复现）：`src/analysis/creative-tools.ts`，支持 SQL/JSON/日志保形替换与本地字典还原。
-  - T04 `state-rbac-verify`（状态机与权限策略验证）：`src/analysis/creative-tools.ts`，FSM 图可达性/死胡同/环路检测与 Mermaid 导出、RBAC 冲突与模拟。
-  - T05 `trace-stitch`（多源日志因果链路拼装）：`src/analysis/creative-tools.ts`，多服务因果甘特、重试风暴与跨机时钟倒挂诊断。
-  - T06 `vision-sim`（视觉无障碍与极端屏仿真）：`src/analysis/vision-sim.ts` + `images.ts` + `FileWorkbench.tsx` 分界线拖动对比。
+  - T01 [binary-struct](https://github.com/suyh1/DevKit/blob/9728779f068142fa77150933b6f20be1f6f33714/.planning/2026-12-07-audit-and-expansion/task_plan.md?plain=1#L39)（二进制结构解剖镜）：`src/analysis/binary-struct.ts` + `FileWorkbench.tsx` 文件/HEX 双输入。
+  - T02 [ddl-impact](https://github.com/suyh1/DevKit/blob/9728779f068142fa77150933b6f20be1f6f33714/.planning/2026-12-07-audit-and-expansion/task_plan.md?plain=1#L40)（DDL 变更风险与锁表评估）：`src/analysis/creative-tools.ts`，六大方言锁表评估与回滚 SQL 草案。
+  - T03 [repro-anonymize](https://github.com/suyh1/DevKit/blob/9728779f068142fa77150933b6f20be1f6f33714/.planning/2026-12-07-audit-and-expansion/task_plan.md?plain=1#L41)（保形脱敏与可逆复现）：`src/analysis/creative-tools.ts`，支持 SQL/JSON/日志保形替换与本地字典还原。
+  - T04 [state-rbac-verify](https://github.com/suyh1/DevKit/blob/9728779f068142fa77150933b6f20be1f6f33714/.planning/2026-12-07-audit-and-expansion/task_plan.md?plain=1#L42)（状态机与权限策略验证）：`src/analysis/creative-tools.ts`，FSM 图可达性/死胡同/环路检测与 Mermaid 导出、RBAC 冲突与模拟。
+  - T05 [trace-stitch](https://github.com/suyh1/DevKit/blob/9728779f068142fa77150933b6f20be1f6f33714/.planning/2026-12-07-audit-and-expansion/task_plan.md?plain=1#L43)（多源日志因果链路拼装）：`src/analysis/creative-tools.ts`，多服务因果甘特、重试风暴与跨机时钟倒挂诊断。
+  - T06 [vision-sim](https://github.com/suyh1/DevKit/blob/9728779f068142fa77150933b6f20be1f6f33714/.planning/2026-12-07-audit-and-expansion/task_plan.md?plain=1#L44)（视觉无障碍与极端屏仿真）：`src/analysis/vision-sim.ts` + `images.ts` + `FileWorkbench.tsx` 分界线拖动对比。
 - 同步更新 `src/analysis/catalog.ts`、`src/catalog.ts`、`src/ui.ts`、`src/ToolOptions.tsx`、`src/detection.ts`、`src/detection.test.ts`、`docs/overview-matching.md`。
 - 验证结果：`npm run build` PASS、`npm test` (34 files / 468 tests) PASS。
 - 下一步：阶段三 — 实现 4 个新共享工作台后端引擎（W01–W04）。

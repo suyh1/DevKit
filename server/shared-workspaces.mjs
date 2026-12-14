@@ -66,8 +66,10 @@ export function createSharedWorkspaces({ nginx, library, jar, monitor, logs, lan
         } else if (action !== 'list') {
           const permission = lanActions.get(action);
           if (!permission) fail(404, '接口不存在。');
-          if (!access[permission] || (permission === 'files' && !access.terminal) ||
-            (action === 'reset-trust' || action === 'test' && payload?.fingerprint) && !access.edit) fail(403, '未授予此远程主机与终端操作权限。');
+          const { terminal, edit } = access;
+          const changesTrust = action === 'reset-trust' || action === 'test' && payload?.fingerprint;
+          if (!access[permission] || permission === 'files' && !terminal || changesTrust && !edit)
+            fail(403, '未授予此远程主机与终端操作权限。');
         }
         const coordinator = lan?.(); if (!coordinator) fail(503, '远程主机与终端档案不可用。');
         const hosts = () => coordinator.sharedHosts(services.logs, access);
@@ -102,13 +104,19 @@ export function createSharedWorkspaces({ nginx, library, jar, monitor, logs, lan
         return manage(token, () => manager.request(action, payload, access, token));
       }
       if (module === 'monitor') {
-        if (!services.monitor.enabled) fail(404, '未开放监控中心共享。');
+        const { enabled, edit, control } = services.monitor;
+        if (!enabled) fail(404, '未开放监控中心共享。');
         const manager = monitor?.(); if (!manager) fail(503, '主机监控管理器不可用。');
         if (!['get', 'sources', 'upsert', 'remove', 'toggle', 'check'].includes(action)) fail(404, '接口不存在。');
-        if (['upsert', 'remove'].includes(action) && !services.monitor.edit) fail(403, '未授予监控编辑权限。');
-        if ((['toggle', 'check'].includes(action) || action === 'upsert' && payload?.monitor?.enabled) && !services.monitor.control) fail(403, '未授予监控运行权限；仅编辑用户请保存为暂停状态。');
-        if (action === 'remove' && !services.monitor.control && (await manager.request('get')).monitors.find(item => item.id === payload?.id)?.enabled) fail(403, '移除运行中的监控需要运行权限。');
-        return manage(token, () => manager.request(action, payload, { allowProjects: services.projects.enabled, allowJar: services.jar.enabled, allowBackend: services.jar.backend, allowRemoteJar: services.jar.enabled && services.jar.control, session: token, allowLan, allowControl: services.monitor.control, allowWebhook: services.monitor.edit && services.monitor.control }));
+        if (['upsert', 'remove'].includes(action) && !edit) fail(403, '未授予监控编辑权限。');
+        if ((['toggle', 'check'].includes(action) || action === 'upsert' && payload?.monitor?.enabled) && !control) fail(403, '未授予监控运行权限；仅编辑用户请保存为暂停状态。');
+        if (action === 'remove' && !control && (await manager.request('get')).monitors.find(item => item.id === payload?.id)?.enabled) fail(403, '移除运行中的监控需要运行权限。');
+        const { enabled: allowJar, backend: allowBackend, control: jarControl } = services.jar;
+        return manage(token, () => manager.request(action, payload, {
+          session: token, allowLan, allowProjects: services.projects.enabled,
+          allowJar, allowBackend, allowRemoteJar: allowJar && jarControl,
+          allowControl: control, allowWebhook: edit && control,
+        }));
       }
       if (module === 'jar' || module === 'nginx') {
         const label = module === 'jar' ? '后端' : 'Nginx';
@@ -135,7 +143,8 @@ export function createSharedWorkspaces({ nginx, library, jar, monitor, logs, lan
         }
         return result;
       }
-      if (module !== "http" || !services.http.enabled)
+      const { enabled, edit, send } = services.http;
+      if (module !== "http" || !enabled)
         fail(404, "未开放 HTTP 共享。");
       if (
         ![
@@ -147,15 +156,15 @@ export function createSharedWorkspaces({ nginx, library, jar, monitor, logs, lan
         ].includes(action)
       )
         fail(404, "接口不存在。");
-      if (['send', 'cancel'].includes(action) && !services.http.send) fail(403, '未授予 HTTP 请求发送权限。');
-      if (['save-library', 'restore-library'].includes(action) && !services.http.edit) fail(403, '未授予 HTTP 接口编辑权限。');
+      if (['send', 'cancel'].includes(action) && !send) fail(403, '未授予 HTTP 请求发送权限。');
+      if (['save-library', 'restore-library'].includes(action) && !edit) fail(403, '未授予 HTTP 接口编辑权限。');
       if (action.endsWith("library")) {
         const workspace = library();
         if (!workspace) fail(503, "主机 API 工作区不可用。");
         if (action === "get-library") {
           const result = await workspace.get();
           const publicResult = { ...result, directory: '' };
-          return services.http.edit || services.http.send ? publicResult : apiSharingView(publicResult);
+          return edit || send ? publicResult : apiSharingView(publicResult);
         }
         if (action === "save-library")
           return workspace.save(payload?.data, payload?.revision);

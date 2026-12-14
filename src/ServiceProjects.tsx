@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Modal } from './project-components';
 import { projectRequest, saveProjects } from './project-api';
 import { CreateRelated, RelatedLink } from './related-workspaces';
-import { remoteAccess } from './workspace-remote';
+import { canEditSection, remoteAccess } from './workspace-remote';
 import type { ProjectState } from '../shared/projects.mjs';
 import Skeleton from './Skeleton';
 import type { JarInstance } from './jar-api';
@@ -10,7 +10,8 @@ import type { JarInstance } from './jar-api';
 export default function ServiceProjects({ service, close }: { service: JarInstance; close: () => void }) {
   const [state, setState] = useState<ProjectState>();
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
-  const editable = !remoteAccess() || remoteAccess()?.services?.projects.edit;
+  const remote = remoteAccess();
+  const editable = !remote || canEditSection(remote.services?.projects);
   useEffect(() => {
     let active = true;
     projectRequest<ProjectState>('get').then(data => { if (active) setState(data); }, e => { if (active) setError(e.message); });

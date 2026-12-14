@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { runAnalysis } from './run';
+import { stateDiagramExtension } from './catalog';
 import { inspectBinaryStruct, parseHexInput, crc16Modbus, crc32 } from './binary-struct';
 import { transformVisionPixels } from './vision-sim';
 
@@ -61,6 +62,9 @@ describe('Built-in offline inspection tools', () => {
     const mermaid = await runAnalysis('state-rbac-verify', fsm, { mode: 'fsm', outputPart: 'mermaid' });
     expect(mermaid).toContain('stateDiagram-v2');
     expect(mermaid).toContain('[*] --> draft');
+    expect(stateDiagramExtension({ mode: 'fsm', outputPart: 'mermaid' })).toBe('mmd');
+    expect(stateDiagramExtension({ mode: 'fsm', outputPart: 'report' })).toBeUndefined();
+    expect(stateDiagramExtension({ mode: 'rbac', outputPart: 'mermaid' })).toBeUndefined();
 
     const rbacPolicy = JSON.stringify({
       roles: { admin: ['editor'], editor: ['viewer'], viewer: [] },

@@ -22,7 +22,7 @@ import ToolInput from './ToolInput';
 import HttpRequestInput from './HttpRequestInput';
 import ToolResult from './ToolResult';
 import { defaultOptions, tools } from './tools';
-import { byAnalysis } from './analysis/catalog';
+import { byAnalysis, stateDiagramExtension } from './analysis/catalog';
 import UpgradePanel, {Base64Files} from './analysis/UpgradePanel';
 import RegexCases from './analysis/Cases';
 import FileWorkbench from './analysis/FileWorkbench';
@@ -79,7 +79,7 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
   const compareFiles = active === 'diff' || (active === 'env' && task.options.mode === 'compare') || !!analysis?.second;
   const analysisExtension = active === 'secret-scan' && task.options.mode === 'redact' ? 'txt'
     : reportOptions?.extension ? reportOptions.extension
-    : active === 'state-rbac-verify' && task.options.mode !== 'rbac' && task.options.outputPart === 'mermaid' ? 'mmd'
+    : active === 'state-rbac-verify' ? stateDiagramExtension(task.options) ?? analysis?.ext
     : analysis?.ext === 'auto' ? /^\s*[[{]/.test(task.output) ? 'json' : 'csv' : analysis?.ext;
   const tableOutput = analysisExtension === 'csv';
   const secondLabel = reportOptions?.secondary || analysis?.second || ( active === 'json-schema' ? 'JSON Schema' : active === 'env' ? '右侧配置' : '修改后文本');

@@ -1,6 +1,6 @@
 # 外壳、独立入口与公共交互
 
-[审批总纲](README.md) · [本机工具](tools.md) · [共享栏目](workspaces.md) · [组件索引](components.md)
+[审批总纲](README.md) · [本机工具](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/docs/design/apple-design/tools.md) · [共享栏目](https://github.com/suyh1/DevKit/blob/5a2ee93e714918fc4efccbe67f0519f68c17ea5c/docs/design/apple-design/workspaces.md) · [组件索引](components.md)
 
 ## 桌面导航与总览
 

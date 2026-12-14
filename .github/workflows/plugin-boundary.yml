@@ -25,8 +25,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Compare the host against candidate declarations
+      - name: Require zero host bindings against candidate declarations
         working-directory: candidates
         env:
           DEVKIT_HOST_REPO: ${{ github.workspace }}/host
-        run: node scripts/check-host-coupling.mjs
+        run: node scripts/check-host-coupling.mjs --strict

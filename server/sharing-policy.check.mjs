@@ -18,10 +18,55 @@ import {
 import { createProjectStore } from "./project-store.mjs";
 import { createProjectHost } from "./project-host.mjs";
 import { createNginxManager } from "./nginx-manager.mjs";
+import { managedRequest } from "./managed-workspace.mjs";
+import { createOpsHub } from "./ops-hub.mjs";
 import { restoredServices, sharingDeclarations, sharingProviders, emptySharingServices, sharingServices } from "../shared/sharing.mjs";
 import { sharingFromEnvironment } from "./sharing-environment.mjs";
 import { createApiWorkspace } from './api-workspace.mjs';
 import { initialApiState, newApiEndpoint } from '../shared/api-workspace.mjs';
+
+test('managed workspaces intersect each forwarded right and keep Nginx configuration reads non-executable', async () => {
+  const manager = { request: (action, payload, options) => options };
+  const all = { edit: true, control: true, backend: true };
+  const none = { edit: false, control: false, backend: false };
+  const readOnly = { session: 'guest', allowBackend: false, allowEdit: false, allowControl: false, allowExecution: false };
+  for (const invalid of [none, {}, { edit: 'true', control: 1, backend: 'yes' }]) {
+    for (const [caller, scopeAccess] of [[invalid, all], [all, invalid]]) {
+      const request = action => managedRequest(manager, 'nginx', action, { scope: 'local', scopeAccess }, caller, 'guest');
+      assert.deepEqual(await request('documents'), readOnly);
+      for (const action of ['save-files', 'command', 'apply-draft', 'unknown']) {
+        await assert.rejects(request(action), { status: 403 });
+      }
+    }
+  }
+  const limits = { scope: 'local', scopeAccess: { ...all, control: false } };
+  const editor = { ...all, backend: false };
+  assert.deepEqual(await managedRequest(manager, 'jar', 'config-save', limits, editor, 'guest'), { ...readOnly, allowEdit: true });
+  await assert.rejects(managedRequest(manager, 'jar', 'detect-npm', limits, editor), { status: 403 });
+  assert.deepEqual(await managedRequest(manager, 'nginx', 'apply-draft', { scope: 'local', scopeAccess: all }, all, 'guest'),
+    { session: 'guest', allowBackend: true, allowEdit: true, allowControl: true, allowExecution: true });
+});
+
+test('network settings require distinct profile editing and host control rights', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'devkit-net-policy-'));
+  const hostsPath = path.join(root, 'hosts');
+  const hub = await createOpsHub(root, { hostsPath });
+  t.after(async () => { await hub.close(); await rm(root, { recursive: true, force: true }); });
+  await writeFile(hostsPath, '127.0.0.1 localhost\n');
+  const editor = { access: { edit: true, control: false } };
+  const operator = { access: { edit: false, control: true } };
+  const profile = { enabled: true, name: 'fixture', content: '127.0.0.1 example.invalid' };
+  await assert.rejects(hub.request('net-diag', 'save-profile', profile, operator), { status: 403 });
+  const { profiles: [saved] } = await hub.request('net-diag', 'save-profile', profile, editor);
+  for (const action of ['preview-hosts', 'apply-hosts', 'kill-port']) {
+    await assert.rejects(hub.request('net-diag', action, {}, editor), { status: 403 });
+  }
+  await assert.rejects(hub.request('net-diag', 'remove-profile', saved, operator), { status: 403 });
+  const preview = await hub.request('net-diag', 'preview-hosts', {}, operator);
+  assert.match(preview.merged, /example\.invalid/);
+  assert.equal(await readFile(hostsPath, 'utf8'), preview.current);
+  assert.deepEqual(await hub.request('net-diag', 'remove-profile', saved, editor), { profiles: [] });
+});
 
 async function freePort() {
   const server = net.createServer();
@@ -200,9 +245,8 @@ test('HTTP documentation-only visitors receive a credential-free library; sendin
     assert.equal(safe.parameters[1].example, 'shanghai');
     assert.equal(JSON.parse(safe.body).page, 2);
     assert.equal((await call('/api/http/send', {})).status, 403);
-    for (const permission of ['edit', 'send']) {
-      services.http.edit = permission === 'edit'; services.http.send = permission === 'send';
-      await start(services);
+    for (const http of [{ enabled: true, edit: true, send: false }, { enabled: true, edit: false, send: true }]) {
+      await start({ ...services, http });
       const result = await (await call('/api/http/get-library', {})).json();
       assert.equal(result.state.projects[0].endpoints[0].auth.token, 'bearer-secret');
     }
@@ -299,7 +343,7 @@ test('named grants intersect publication permissions and removing one visitor re
     return { cookie: response.headers.get('set-cookie').split(';')[0], session: await response.json() };
   }
   const a = await login(visitors[0]), b = await login(visitors[1]);
-  assert.equal(a.session.services.projects.edit, false);
+  assert.deepEqual(a.session.services.projects, { enabled: true, edit: false, probe: false, configBackup: false });
   assert.equal(a.session.services.http.enabled, false);
   assert.equal(b.session.services.http.send, false);
   assert.equal((await call('/api/projects/state', undefined, 'GET', b.cookie)).status, 404);
@@ -460,7 +504,7 @@ test("failed rebind, empty selections and failed persistence keep the previous h
         /fixture settings/,
       );
       assert.equal((await call("/api/projects/state")).status, 200);
-      assert.equal(host.status().services.projects.edit, false);
+      assert.deepEqual(host.status().services.projects, { enabled: true, edit: false, probe: false, configBackup: false });
       assert.deepEqual(await store.settings(), before);
       await assert.rejects(host.start({...options,host:'0.0.0.0',services:changed}), /fixture settings/);
       assert.equal(host.status().host,'127.0.0.1');

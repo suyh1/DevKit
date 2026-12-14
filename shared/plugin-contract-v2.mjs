@@ -1,12 +1,21 @@
 // Public contract 2.0. No Node or host imports. Publisher is bound to the verified key by the caller.
 export const contractVersion = '2.0';
-// Public wire identifiers. They describe interfaces shared by all providers.
-export const adapterTypes = Object.freeze({
-  worker: 'tool-worker-v1',
-  panel: 'workspace-ui-v1',
-  search: 'task-search-v1',
-  nodeRuntime: 'ssh-node-v1',
-});
+// Both ends look up the package API by kind/capability. A provider ID never
+// participates in this lookup. Keep the wire names intact for SDK consumers.
+const adapters = new Map([
+  ['tool/tool-worker-v1',       { name: 'worker',      apiVersion: 3 }],
+  ['workspace/workspace-ui-v1', { name: 'panel',       apiVersion: 4 }],
+  ['enhancement/task-search-v1',{ name: 'search',      apiVersion: 2 }],
+  ['runtime/ssh-node-v1',       { name: 'nodeRuntime', apiVersion: 1 }],
+]);
+export const adapterTypes = Object.freeze(Object.fromEntries(
+  Array.from(adapters, ([key, spec]) => [spec.name, key.split('/')[1]])
+));
+export function matchesAdapter({ kind, capability, apiVersion }, name) {
+  if (typeof kind !== 'string' || typeof capability !== 'string') return false;
+  const spec = adapters.get(`${kind}/${capability}`);
+  return !!spec && spec.name === name && spec.apiVersion === apiVersion;
+}
 export const groups = ['tools','workspaces','protocols','features','themes','ui','resources','providers'];
 export const slots = ['shell.layout','shell.navigation','overview.layout','overview.widgets','tool.card','shell.status'];
 const id = s => typeof s === 'string' && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(s) && s.length <= 64 &&

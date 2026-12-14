@@ -153,13 +153,13 @@ export function sharingServices(value = {}, declarations) {
   };
   return result;
 }
-export function sharingAliases(services) {
+export function sharingAliases({ projects, nginx, http }) {
   return {
-    canEdit: services.projects.edit,
-    shareProjects: services.projects.enabled,
-    shareNginx: services.nginx.enabled,
-    shareHttp: services.http.enabled,
-    nginxControl: services.nginx.control,
+    canEdit: projects.edit,
+    shareProjects: projects.enabled,
+    shareNginx: nginx.enabled,
+    shareHttp: http.enabled,
+    nginxControl: nginx.control,
   };
 }
 

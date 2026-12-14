@@ -1,5 +1,4 @@
-import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
-import { serviceActions, entryKey, validateDeclaration, validateVariants } from '../shared/plugin-contract-v2.mjs';
+import { adapterTypes, matchesAdapter, serviceActions, entryKey, validateDeclaration, validateVariants } from '../shared/plugin-contract-v2.mjs';
 import { desktopOwner } from '../shared/workspace-plugins.mjs';
 import { verify } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -111,13 +110,13 @@ export function supportedPluginFor(item, platform, reference = []) {
   const local = item.platforms[0];
   if (kind==='driver' || kind==='runtime') return local!=='all' && (kind==='driver'
     ? apiVersion===4 && local===platform && slots.protocols?.length>0
-    : apiVersion===1 && slots.features?.length>0);
+    : (capability === adapterTypes.nodeRuntime ? matchesAdapter(item, 'nodeRuntime') : apiVersion===1) && slots.features?.length>0);
   if (local!=='all') return false;
-  if (kind==='tool') return capability===adapterTypes.worker && apiVersion===3 &&
+  if (kind==='tool') return matchesAdapter(item, 'worker') &&
     slots.tools?.length>0 && isDeepStrictEqual(item.tools,slots.tools) && !slots.protocols &&
     (!previous || isDeepStrictEqual(slots.workspaces,previous.contributes.workspaces));
-  if (kind==='workspace') return capability===adapterTypes.panel && apiVersion===4 && !slots.tools;
-  if (kind==='enhancement') return apiVersion===2 && capability===adapterTypes.search && slots.features?.includes(capability);
+  if (kind==='workspace') return matchesAdapter(item, 'panel') && !slots.tools;
+  if (kind==='enhancement') return matchesAdapter(item, 'search') && slots.features?.includes(capability);
   if (kind==='protocol') return apiVersion===4 && slots.protocols?.length>0;
   if (kind==='resource') return apiVersion===4 && slots.features?.length>0;
   if (kind==='renderer') return apiVersion===1 && slots.tools?.length>0;
