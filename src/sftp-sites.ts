@@ -1,5 +1,5 @@
 import { lanRequest } from './lan-api';
-import { remoteResponse } from './workspace-remote';
+import { remoteRequest, remoteResponse } from './workspace-remote';
 
 export type Entry = {
   name: string;
@@ -35,6 +35,34 @@ export function childPath(parent: string, name: string) {
   return parent.replace(/\/$/, '') + '/' + validName(name);
 }
 
+export type ShareRoot = { id: string; share: string; label: string; directory: boolean };
+export const sharedRoots = (signal: AbortSignal) =>
+  remoteRequest<ShareRoot[]>('file-shares', 'sftp-roots', {}, signal);
+const readOnly = async (): Promise<never> => { throw new Error('共享主机文件仅供读取。'); };
+
+// Each job captures its published root. The portal never sends a local disk path.
+export class SharedSite implements Site {
+  constructor(readonly source: ShareRoot) {}
+  mkdir = readOnly;
+  remove = readOnly;
+  rename = readOnly;
+  async list(path: string): Promise<Listing> {
+    const directory = path === '.' ? '/' : path;
+    const entries = await remoteRequest<Omit<Entry, 'path'>[]>('file-shares', 'sftp-list', {
+      root: this.source.id, source: directory,
+    });
+    return {
+      directory, parent: directory.replace(/\/[^/]+$/, '') || '/',
+      entries: entries.map(entry => ({ ...entry, path: childPath(directory, entry.name) })),
+    };
+  }
+  upload(id: string, source: string, path: string, name: string, transferId: string, overwrite: boolean, signal: AbortSignal) {
+    return remoteRequest('file-shares', 'sftp-upload', {
+      root: this.source.id, source, id, path, name, transferId, overwrite,
+    }, signal);
+  }
+}
+
 type Directory = FileSystemDirectoryHandle & { values(): AsyncIterableIterator<FileSystemHandle> };
 export type DirectoryPicker = (options: { mode: 'readwrite' }) => Promise<Directory>;
 export const directoryPicker = () => (window as Window & { showDirectoryPicker?: DirectoryPicker }).showDirectoryPicker;
@@ -44,9 +72,11 @@ export class BrowserSite implements Site {
   private files = new Map<string, File>();
   private folders = new Set(['/']);
   constructor(readonly root?: Directory) {}
+  get empty() { return !this.root && !this.files.size; }
   add(files: File[]) {
-    for (const file of files) {
-      const parts = (file.webkitRelativePath || file.name).split('/');
+    const paths = files.map(file => (file.webkitRelativePath || file.name).split('/').map(validName));
+    for (const [index, file] of files.entries()) {
+      const parts = paths[index];
       let parent = '/';
       for (const part of parts.slice(0, -1)) {
         parent = childPath(parent, part);
@@ -54,6 +84,8 @@ export class BrowserSite implements Site {
       }
       this.files.set(childPath(parent, parts.at(-1)!), file);
     }
+    return paths.length && paths.every(parts => parts.length > 1 && parts[0] === paths[0][0])
+      ? childPath('/', paths[0][0]) : '/';
   }
   async handle(path: string): Promise<Directory> {
     if (!this.root) throw new Error('请先选择可写本机目录。');

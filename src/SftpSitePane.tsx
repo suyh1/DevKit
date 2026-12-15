@@ -38,6 +38,9 @@ type Props = {
   ready: boolean;
   connected: boolean;
   native?: boolean;
+  initialPath?: string;
+  emptyMessage?: string;
+  sharedSource?: boolean;
 };
 const perPage = 100;
 export default function SftpSitePane({
@@ -53,6 +56,9 @@ export default function SftpSitePane({
   ready,
   connected,
   native,
+  initialPath = '.',
+  emptyMessage,
+  sharedSource,
 }: Props) {
   const [listing, setListing] = useState<Listing>(),
     [address, setAddress] = useState('.'),
@@ -68,7 +74,7 @@ export default function SftpSitePane({
   const [menu, setMenu] = useState<{ id: string; x: number; y: number; anchor: HTMLElement }>();
   const sequence = useRef(0),
     directory = useRef('.'),
-    requested = useRef('.'),
+    requested = useRef(initialPath),
     anchor = useRef(''),
     confirm = useConfirmation();
   const [mutating, setMutating] = useState(false),
@@ -117,7 +123,14 @@ export default function SftpSitePane({
       setListing(next);
       onDirectory(next.directory);
     } catch (e) {
-      if (seq === sequence.current) setError((e as Error).message);
+      if (seq === sequence.current) {
+        if (sharedSource) {
+          setListing(undefined);
+          setPicked([]);
+          onDirectory('');
+        }
+        setError((e as Error).message);
+      }
     } finally {
       if (seq === sequence.current) setLoading(false);
     }
@@ -219,14 +232,14 @@ export default function SftpSitePane({
       className="sftp-site"
       aria-label={label}
       onDragOver={(e) => {
-        if (drag.current && drag.current.side !== side) {
+        if (!sharedSource && drag.current && drag.current.side !== side) {
           e.preventDefault();
           e.dataTransfer.dropEffect = 'copy';
         }
       }}
       onDrop={(e) => {
         const source = drag.current;
-        if (source && source.side !== side && listing) {
+        if (!sharedSource && source && source.side !== side && listing) {
           e.preventDefault();
           const folder = (e.target as Element).closest<HTMLElement>('[data-directory]')?.dataset.directory;
           enqueue(source, false, folder || listing.directory);
@@ -254,14 +267,14 @@ export default function SftpSitePane({
             选择目录
           </button>
         )}
-        <button
+        {writable && <button
           className="icon-button"
           disabled={!writable || !listing || mutating}
           aria-label={label + '新建文件夹'}
           onClick={() => edit('mkdir')}
         >
           <FolderPlus size={16} />
-        </button>
+        </button>}
         <button
           className="icon-button"
           disabled={!listing || mutating}
@@ -416,8 +429,8 @@ export default function SftpSitePane({
             <small>{entry.modified ? new Date(entry.modified).toLocaleDateString() : '—'}</small>
           </button>
         ))}
-        {!visible.length && (
-          <p className="lan-note">{loading ? '正在读取…' : filter ? '没有匹配的文件' : '目录为空'}</p>
+        {!visible.length && !error && (
+          <p className="lan-note sftp-empty" role="status">{loading ? '正在读取…' : emptyMessage || (filter ? '没有匹配的文件' : '目录为空')}</p>
         )}
       </div>
       <footer>

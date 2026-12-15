@@ -106,3 +106,92 @@ test('file shares persist independently, scope browsing and stream valid folder 
     await occupied.close();
   }
 }));
+
+test('SFTP portal reads only live published roots with both grants and streams only the selected file', async () => fixture(async root => {
+  const { createProjectStore } = await import('./project-store.mjs');
+  const { emptySharingServices } = await import('../shared/sharing.mjs');
+  const { createProjectHost } = await import('./project-host.mjs');
+  const dist = path.join(root, 'dist'), files = path.join(root, '资料'), configs = path.join(files, 'configs');
+  await mkdir(path.join(dist, '.vite'), { recursive: true });
+  await writeFile(path.join(dist, 'portal.html'), 'portal');
+  await writeFile(path.join(dist, '.vite/manifest.json'), JSON.stringify({ 'portal.html': { file: 'portal.html' } }));
+  await mkdir(path.join(files, '子目录'), { recursive: true });
+  const single = path.join(files, '子目录', '报告 #1.txt');
+  await writeFile(single, 'selected bytes');
+  await writeFile(path.join(root, 'private.txt'), 'not shared');
+  await symlink(root, path.join(files, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
+  const store = await createProjectStore(configs);
+  const shares = await createFileShares(configs);
+  const uploads = [];
+  const lan = {
+    release() {},
+    async hostRequest(action, input, file, web) {
+      assert.equal(action, 'file-upload');
+      assert.ok(web.token);
+      web.ensureCurrent();
+      assert.ok(file.sharedSource);
+      const chunks = [];
+      for await (const chunk of file.input.iterator({ destroyOnReturn: false })) chunks.push(chunk);
+      uploads.push([input.id, input.path, file.name, Buffer.concat(chunks).toString()]);
+      return { name: file.name };
+    },
+  };
+  const host = await createProjectHost(store, dist, { fileShares: () => shares, lan: () => lan });
+  const port = await freePort(), origin = 'http://127.0.0.1:' + port;
+  const password = 'sftp-test-only';
+  let cookie;
+  const post = (route, input = {}) => fetch(origin + '/api/' + route, {
+    method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', Cookie: cookie || '' },
+    body: JSON.stringify(input),
+  });
+  async function start(enabled, terminal, files) {
+    const services = emptySharingServices();
+    services["file-shares"].enabled = enabled;
+    Object.assign(services["lan-hosts"], { enabled: true, terminal, files });
+    await host.start({ host: "127.0.0.1", port, password, services });
+    const login = await post('projects/login', { password });
+    cookie = login.headers.get('set-cookie').split(';')[0];
+  }
+  try {
+    const value = { name: '公开资料', paths: [files, single], enabled: true, published: true, port: await freePort() };
+    const state = await shares.request('save', { value, revision: 0 });
+    await shares.request('save', { revision: 1, value: { ...value, name: '未发布', paths: [root], published: false, port: await freePort() } });
+    await start(false, true, true);
+    assert.equal((await post('file-shares/sftp-roots')).status, 404);
+    await start(true, false, true);
+    assert.equal((await post('file-shares/sftp-roots')).status, 403);
+    await start(true, true, false);
+    assert.equal((await post('file-shares/sftp-upload')).status, 403);
+    await start(true, true, true);
+    const roots = await (await post('file-shares/sftp-roots')).json();
+    assert.deepEqual(roots.map(item => item.label), ['资料', '报告 #1.txt']);
+    assert.ok(!JSON.stringify(roots).includes(root));
+    const list = (source, id = roots[0].id) => post('file-shares/sftp-list', { source, root: id });
+    assert.deepEqual((await (await list('/')).json()).map(item => item.name), ['子目录']);
+    assert.deepEqual((await (await list('/', roots[1].id)).json()).map(item => item.name), ['报告 #1.txt']);
+    const source = '/子目录/报告 #1.txt';
+    const upload = (source, id = roots[0].id) => post('file-shares/sftp-upload', {
+      id: 'owned-session', root: id, source, path: '/target', name: 'new.txt', transferId: 'transfer',
+    });
+    for (const path of ['/../private.txt', '/link/private.txt', '/configs/sharing/file-shares.json', '/子目录/../configs', 'C:\\private']) {
+      assert.equal((await list(path)).status, 404);
+      assert.equal((await upload(path)).status, 404);
+    }
+    assert.equal((await upload('/private.txt', roots[1].id)).status, 404);
+    assert.equal((await upload(source)).status, 200);
+    assert.deepEqual(uploads, [['owned-session', '/target', 'new.txt', 'selected bytes']]);
+    const id = state.shares[0].id;
+    await shares.request('save', { revision: 2, id, value: { ...value, paths: [single] } });
+    assert.equal((await upload(source)).status, 404);
+    const [current] = await (await post('file-shares/sftp-roots')).json();
+    assert.equal((await upload('/报告 #1.txt', current.id)).status, 200);
+    await shares.request('toggle', { revision: 3, id, enabled: false });
+    assert.equal((await list('/', current.id)).status, 404);
+    assert.deepEqual(await (await post('file-shares/sftp-roots')).json(), []);
+    assert.equal(uploads.length, 2);
+  } finally {
+    await host.stop();
+    await shares.close();
+    await store.close();
+  }
+}));

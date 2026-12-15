@@ -5,7 +5,7 @@
 <p align="center"><strong>English</strong> · <a href="README.zh-CN.md" lang="zh-CN">简体中文</a></p>
 <p align="center"><kbd>Windows x64</kbd> <kbd>Linux amd64 / ARM64</kbd> <kbd>macOS Apple Silicon</kbd></p>
 <p align="center"><a href="https://github.com/suyh1/DevKit/releases/latest"><img src="docs/assets/download-en.svg" alt="Download DevKit" width="214" height="48"></a></p>
-<p align="center"><a href="https://github.com/suyh1/DevKit/releases">v3.8.1 · Release notes</a></p>
+<p align="center"><a href="https://github.com/suyh1/DevKit/releases">v3.9.0 · Release notes</a></p>
 
 ## Get started
 
@@ -197,7 +197,7 @@ To collaborate, open **局域网共享** (LAN Sharing) in the desktop toolbar. S
 
 ### Run the standalone server
 
-To keep shared workspaces available with the desktop app closed, download and extract `DevKit_ProjectCenter_3.8.1_node24.zip`. Install Node.js 24 or later on the host. Open a terminal in the extracted directory, replace the example password and start the server.
+To keep shared workspaces available with the desktop app closed, download and extract `DevKit_ProjectCenter_3.9.0_node24.zip`. Install Node.js 24 or later on the host. Open a terminal in the extracted directory, replace the example password and start the server.
 
 **Windows PowerShell**
 
@@ -242,6 +242,8 @@ Press Ctrl + Shift + F12 (Command + Shift + F12 on macOS) to pause the active ap
 **LAN installation** lets several computers use one offline library. On the computer with the packages, open **Official plugins → Offline installation → Share this library**, select its private IPv4 address and port, start sharing and copy the address. On another computer, open **Official plugins → LAN installation**, enter an address such as `http://192.168.1.10:48731` and connect. Browse by category and install one or more plugins. Only selected packages are downloaded and installed plugins work after disconnecting. Sharing is off by default. Use it only on a trusted network. The read-only HTTP endpoint offers signed catalogs and verified official packages without a password or encryption. Select **Stop sharing** or quit the desktop app to close it.
 
 **Shared workspaces** run on the computer that serves the portal. Visitors can use only the actions enabled both on that computer and for their account.
+
+**SFTP in the web portal** lets you switch the left pane between **My device** and **Sharing host**. Choose files or a folder on your device, or upload directly from a published, read-only share to the SFTP target. Host access requires file sharing, terminal and file transfer permissions. In host mode the browser saves downloads.
 
 **Connections and drivers** extend the built-in SSH and SFTP sessions. Enable a provider to see its connection settings and help.
 
@@ -290,18 +292,18 @@ For browser development, run `npm ci` followed by `npm run dev`. Use `npm run de
 **Test plugins across checkouts.** Place DevKit and DevKit-Plugins side by side and run `npm ci` in both with Node.js 24. In DevKit, run `npm run dev:plugins -- --changed` to build from the current plugin source, install in isolation and check registration. Add `--smoke` for Electron checks or `--desktop` for an interactive preview. Hosts with dynamic registration load text tools, desktop panels and overview commands from enabled packages. Publish ordinary plugin changes through the plugin catalog independently. See [local and cloud setup](docs/plugin-development.md#english).
 
 <details>
-<summary>Packaging commands for v3.8.1</summary>
+<summary>Packaging commands for v3.9.0</summary>
 
 | Target | Command | Output |
 | --- | --- | --- |
-| Windows x64 | `npm run bundle:windows` | `artifacts/windows-x64/DevKit_3.8.1_x64-setup.exe` |
-| Linux amd64 | `npm run bundle:linux` | `artifacts/linux-x64/DevKit_3.8.1-1_amd64.deb` |
-| Linux ARM64 / Kylin | `npm run bundle:linux:arm64` | `artifacts/linux-arm64/DevKit_3.8.1-1_arm64.deb` |
-| macOS Apple Silicon | `npm run bundle:macos:arm64` | `artifacts/macos-arm64/DevKit_3.8.1_arm64.dmg` |
+| Windows x64 | `npm run bundle:windows` | `artifacts/windows-x64/DevKit_3.9.0_x64-setup.exe` |
+| Linux amd64 | `npm run bundle:linux` | `artifacts/linux-x64/DevKit_3.9.0-1_amd64.deb` |
+| Linux ARM64 / Kylin | `npm run bundle:linux:arm64` | `artifacts/linux-arm64/DevKit_3.9.0-1_arm64.deb` |
+| macOS Apple Silicon | `npm run bundle:macos:arm64` | `artifacts/macos-arm64/DevKit_3.9.0_arm64.dmg` |
 | Kylin ARM64 (alias) | `npm run bundle:kylin` | `Same as Linux ARM64` |
-| Unpacked desktop app | `npm run bundle:host` | `artifacts/release-3.8.1/DevKit-<platform>-<arch>/` |
-| Desktop release bundle | `npm run bundle:all` | `artifacts/release-3.8.1/` |
-| Standalone project server | `npm run bundle:project-server` | `artifacts/release-3.8.1/DevKit_ProjectCenter_3.8.1_node24.zip` |
+| Unpacked desktop app | `npm run bundle:host` | `artifacts/release-3.9.0/DevKit-<platform>-<arch>/` |
+| Desktop release bundle | `npm run bundle:all` | `artifacts/release-3.9.0/` |
+| Standalone project server | `npm run bundle:project-server` | `artifacts/release-3.9.0/DevKit_ProjectCenter_3.9.0_node24.zip` |
 
 </details>
 
@@ -328,4 +330,4 @@ The detailed guides are in Simplified Chinese.
 
 ## License and contact
 
-DevKit v3.8.1 is available for noncommercial use under the [PolyForm-Noncommercial-1.0.0 license](LICENSE). Contact **suyh1** for commercial licensing at [suyhem@163.com](mailto:suyhem@163.com). Code previously released under MIT retains its original license.
+DevKit v3.9.0 is available for noncommercial use under the [PolyForm-Noncommercial-1.0.0 license](LICENSE). Contact **suyh1** for commercial licensing at [suyhem@163.com](mailto:suyhem@163.com). Code previously released under MIT retains its original license.

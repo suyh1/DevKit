@@ -320,6 +320,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
         return true;
       }
       if (terminal.transferFile) {
+        if (localFile?.sharedSource) throw new Error('共享主机文件仅支持 SSH 或 SFTP 会话。');
         if (!['file-list', 'file-upload', 'file-download'].includes(action)) throw new Error('请选择 SFTP 会话。');
         if (terminal.fileBusy) throw new Error('当前会话正在处理文件操作。');
         terminal.fileBusy = true;

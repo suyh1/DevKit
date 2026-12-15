@@ -387,6 +387,45 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             const shares = managers.fileShares?.();
             if (!shares) return json(503, { error: '本机文件共享暂不可用。' });
             if (url.pathname === '/api/file-shares/get' && request.method === 'POST') return json(200, shares.get(true));
+            if (['sftp-roots', 'sftp-list', 'sftp-upload'].includes(operation) && url.pathname === '/api/file-shares/' + operation) {
+              if (request.method !== 'POST') return json(405, { error: '需要 POST 请求。' });
+              const lan = services['lan-hosts'];
+              if (!lan.enabled || !lan.terminal || !lan.files) return json(403, { error: '未授予终端和文件传输权限。' });
+              const input = await body(32768);
+              ensureCurrentSession();
+              if (operation === 'sftp-roots') return json(200, shares.sftpRoots());
+              if (operation === 'sftp-list') {
+                const entries = await shares.sftpSource(input?.root, input?.source, ensureCurrentSession);
+                ensureCurrentSession();
+                return json(200, entries);
+              }
+              const closed = new AbortController();
+              response.once('close', () => { if (!response.writableFinished) closed.abort(); });
+              try {
+                const result = await shares.sftpSource(input?.root, input?.source, ensureCurrentSession,
+                  async ({ handle, info }, stopped) => {
+                    if (info.size > BigInt(webTransferLimit))
+                      throw Object.assign(new Error('网页单个文件最多 128 MiB。'), { status: 413 });
+                    const signal = AbortSignal.any([session.abort.signal, stopped, closed.signal]);
+                    signal.throwIfAborted();
+                    const stream = handle.createReadStream({ autoClose: false });
+                    try {
+                      return await workspaces.request('lan-hosts', 'file-upload', {
+                        id: input.id, path: input.path, transferId: input.transferId, overwrite: input.overwrite === true,
+                      }, {
+                        token, settings: next, declarations: schema, ensureCurrentSession,
+                        file: { input: stream, name: input.name, signal, sharedSource: true },
+                      });
+                    } finally { stream.destroy(); }
+                  });
+                ensureCurrentSession();
+                audit.record(session.visitor, 'lan-hosts.file-upload', 'ok');
+                return json(200, result);
+              } catch (error) {
+                audit.record(session.visitor, 'lan-hosts.file-upload', error.status === 404 || error.status === 403 ? 'denied' : 'failed');
+                throw error;
+              }
+            }
             if (!url.pathname.startsWith('/api/file-shares/browse/')) return json(404, { error: '文件共享接口不存在。' });
             try {
               return await shares.browse({ request, response, url, authorize: ensureCurrentSession, sessionSignal: session.abort.signal });

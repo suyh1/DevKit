@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { lanRequest } from './lan-api';
 import { SftpQueue } from './sftp-queue';
-import type { Entry, Site } from './sftp-sites';
+import { BrowserSite, SharedSite, type Entry, type Site } from './sftp-sites';
 
 vi.mock('./lan-api', () => ({ lanRequest: vi.fn() }));
 const folder: Entry = { path: '/local/folder', name: 'folder', kind: 'directory' };
@@ -29,6 +29,43 @@ function setup() {
   return { queue, sites };
 }
 describe('SFTP 传输队列', () => {
+  it('选择文件夹后直接打开，随后选择的独立文件在选区根目录显示', async () => {
+    const site = new BrowserSite();
+    expect(site.empty).toBe(true);
+    const file = Object.assign(new File(['contents'], '说明.txt'), { webkitRelativePath: '资料/说明.txt' });
+    const path = site.add([file]);
+    expect(path).toBe('/资料');
+    expect(site.empty).toBe(false);
+    expect((await site.list(path)).entries[0].name).toBe('说明.txt');
+    const next = site.add([new File(['a'], '补充.txt')]);
+    expect(next).toBe('/');
+    expect((await site.list(next)).entries.map(e => e.name)).toEqual(['资料', '补充.txt']);
+    expect(await site.file('/资料', '说明.txt')).toBe(file);
+  });
+  it('排队后切换来源，上传仍使用原共享位置，整个文件夹只发送相对路径', async () => {
+    const { queue } = setup();
+    const site = (id: string) => new SharedSite({ id, label: '文档', share: '共享', directory: true });
+    const calls: { route: string; root: string; source: string }[] = [];
+    vi.stubGlobal('fetch', async (route: string, options: RequestInit) => {
+      const input = JSON.parse(String(options.body));
+      calls.push({ route, root: input.root, source: input.source });
+      return Response.json(route.endsWith('sftp-list') ? [{ name: '说明.txt', kind: 'file', size: 3 }] : {});
+    });
+    try {
+      const a = site('first');
+      await expect(a.remove()).rejects.toThrow(/仅供读取/);
+      queue.add('local', [{ ...folder, path: '/folder' }], '/', '/remote', true, a);
+      queue.add('local', [{ ...children[0], path: '/one' }], '/', '/remote', true, site('second'));
+      expect(calls).toEqual([]);
+      queue.process();
+      await vi.waitFor(() => expect(queue.jobs.map(j => j.state)).toEqual(['done', 'done']));
+      expect(calls).toEqual([
+        { route: '/api/file-shares/sftp-list', root: 'first', source: '/folder' },
+        { route: '/api/file-shares/sftp-upload', root: 'first', source: '/folder/说明.txt' },
+        { route: '/api/file-shares/sftp-upload', root: 'second', source: '/one' },
+      ]);
+    } finally { queue.dispose(); vi.unstubAllGlobals(); }
+  });
   it('加入队列等待启动，断线后在新会话中只重试未完成的文件', async () => {
     const { queue, sites } = setup();
     const calls: string[] = [];

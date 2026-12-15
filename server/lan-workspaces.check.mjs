@@ -587,6 +587,21 @@ test('SSH verifies host identity, runs a PTY, and deploys portable Node through 
   assert.deepEqual(listing.entries.map(item => [item.name, item.kind, item.size]), [['upload.bin', 'file', payload.length]]);
   await lan.hostRequest('file-download', { id: shell.id, path: listing.entries[0].path }, download);
   assert.deepEqual(await readFile(download), payload);
+  const visitor = { token: randomUUID(), ensureCurrent() {} };
+  const webShell = await lan.hostRequest('terminal-open', { id }, undefined, visitor);
+  const source = await open(upload, 'r');
+  const input = source.createReadStream({ autoClose: false });
+  try {
+    const file = { input, signal: new AbortController().signal, name: 'shared.bin', sharedSource: true };
+    const request = { id: webShell.id, path: '.', transferId: 'shared-1' };
+    await assert.rejects(lan.hostRequest('file-upload', request, file, { ...visitor, token: randomUUID() }), { status: 404 });
+    await lan.hostRequest('file-upload', request, file, visitor);
+    assert.deepEqual(await readFile(path.join(folder, 'files', 'shared.bin')), payload);
+  } finally {
+    input.destroy();
+    await source.close();
+    await lan.hostRequest('terminal-close', webShell, undefined, visitor);
+  }
   await lan.hostRequest('terminal-close', shell);
   await assert.rejects(lan.hostRequest('file-list', { id: shell.id }), /断开/);
 

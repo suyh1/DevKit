@@ -193,6 +193,55 @@ ${pages > 1 ? `<nav class="pages" aria-label="分页">${page > 1 ? `<a href="${p
 </main></body></html>`;
 }
 
+async function resolveSharedEntry(root, names, protectedRoot) {
+  if (!root || names.length > maxDepth || (!root.directory && names.length) || names.some(name => !safeName(name)))
+    throw denied();
+  const target = path.join(root.path, ...names);
+  const rootInfo = await inspect(root.path, protectedRoot);
+  if (rootInfo.isDirectory() !== root.directory) throw denied();
+  for (let depth = 1; depth < names.length; depth++)
+    if (!(await inspect(path.join(root.path, ...names.slice(0, depth)), protectedRoot)).isDirectory()) throw denied();
+  const info = names.length ? await inspect(target, protectedRoot) : rootInfo;
+  return { target, info };
+}
+
+// A portal path is always relative to one published root. An individually
+// shared file lives in a virtual single-file folder, never its real parent.
+export async function sharedSource(root, relative, protectedRoot, check, consume) {
+  if (typeof relative !== 'string' || relative.length > 4096 || !relative.startsWith('/')) throw denied();
+  const parts = relative === '/' ? [] : relative.slice(1).split('/');
+  if (!root.directory && (!safeName(root.label) || relative !== (consume ? '/' + root.label : '/'))) throw denied();
+  const { target, info } = await resolveSharedEntry(root, root.directory ? parts : [], protectedRoot);
+  check();
+  if (consume) {
+    if (info.isDirectory()) throw denied();
+    const file = await openSharedFile(target, protectedRoot);
+    try {
+      check();
+      return await consume(file);
+    } finally { await file.handle.close(); }
+  }
+  if (root.directory && !info.isDirectory()) throw denied();
+  const entry = (name, meta) => ({
+    name, kind: meta.isDirectory() ? 'directory' : 'file',
+    size: Number(meta.size), modified: Number(meta.mtimeMs),
+  });
+  if (!root.directory) return [entry(root.label, info)];
+  const children = await list(target, protectedRoot);
+  if (children.length > maxArchiveEntries) throw Object.assign(new Error('目录内容过多，请共享较小的子目录。'), { status: 413 });
+  const entries = [];
+  for (let i = 0; i < children.length; i += 64) {
+    check();
+    const batch = await Promise.all(children.slice(i, i + 64).map(async ({ name }) => {
+      const stat = await inspect(path.join(target, name), protectedRoot).catch(() => null);
+      return stat && entry(name, stat);
+    }));
+    entries.push(...batch.filter(Boolean));
+  }
+  check();
+  return entries;
+}
+
 export async function browseFileShare(share, { request, response, url, base, protectedRoot, portal, authorize, sessionSignal }) {
   if (request.method !== 'GET' && request.method !== 'HEAD')
     throw Object.assign(new Error('仅支持浏览和下载。'), { status: 405 });
@@ -213,17 +262,11 @@ export async function browseFileShare(share, { request, response, url, base, pro
   })), { portal }));
   const [index, ...encoded] = parts;
   const root = /^(0|[1-9]\d*)$/.test(index) && share.roots[Number(index)];
-  if (!root || encoded.length > maxDepth || (!root.directory && encoded.length)) throw denied();
+  if (encoded.length > maxDepth) throw denied();
   let names;
   try { names = encoded.map(value => decodeURIComponent(value)); } catch { throw denied(); }
-  if (names.some(name => !safeName(name))) throw denied();
-  const target = path.join(root.path, ...names);
+  const { target, info } = await resolveSharedEntry(root, names, protectedRoot);
   const label = names.at(-1) || root.label;
-  const rootInfo = await inspect(root.path, protectedRoot);
-  if (rootInfo.isDirectory() !== root.directory) throw denied();
-  for (let depth = 1; depth < names.length; depth++)
-    if (!(await inspect(path.join(root.path, ...names.slice(0, depth)), protectedRoot)).isDirectory()) throw denied();
-  const info = names.length ? await inspect(target, protectedRoot) : rootInfo;
   if (info.isDirectory()) {
     if (!safeName(label)) throw denied();
     if (url.searchParams.get('zip') === '1') return streamArchive(response, target, label, protectedRoot, signal, check, request.method);

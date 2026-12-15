@@ -43,7 +43,7 @@ const servicesCatalog = ({ sessions,protocolGrants }: PluginRegistry) => {
   {
     id: 'file-shares',
     name: '本机文件共享管理',
-    description: '浏览主机已发布的共享，下载文件与文件夹 ZIP',
+    description: '浏览和下载主机已发布的共享。获准使用 SFTP 时也可从共享上传到目标',
     permissions: [],
   },
   {

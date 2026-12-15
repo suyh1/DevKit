@@ -316,7 +316,7 @@ export const sharedWorkspaceGuides: Partial<Record<WorkspaceModuleId, SharedWork
     steps: [
       { title: '添加或批量导入主机', detail: '点击「添加主机」选择协议、地址、认证方式（密码 / SSH Agent / 私钥 / 跳板机）与分组标签；也可点「发现主机」扫描直连网段，或从 OpenSSH config / CSV 预览导入。' },
       { title: '打开会话与多标签全屏', detail: '双击已保存主机（或选中按 Enter）打开会话；多会话时可点「展开工作区」或「会话全屏」，全屏下鼠标停靠屏幕上沿中央（或按 Alt+Shift+M）唤出切换栏与工具菜单。' },
-      { title: 'SFTP 双栏文件传输', detail: '打开 SFTP 会话后左栏浏览本机、右栏浏览远端，右键文件或文件夹上传、下载或加入队列，底部集中管理进度与重试。' },
+      { title: 'SFTP 双栏文件传输', detail: '左栏选择文件来源，右栏浏览远端。网页可在「我的设备」选择文件夹，或切换到「共享主机」从已发布的只读共享上传。后者需本机文件共享权限，下载由浏览器保存。右键可加入队列，在底部查看进度与重试。' },
       { title: '启用多机协同能力', detail: '在主机档案中勾选「服务管理」「Nginx 配置」或点「启用端口监控」，即可把该主机纳入集中管理。' },
     ],
     playbooks: [

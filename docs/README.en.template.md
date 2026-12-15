@@ -90,6 +90,8 @@ Press Ctrl + Shift + F12 (Command + Shift + F12 on macOS) to pause the active ap
 
 **Shared workspaces** run on the computer that serves the portal. Visitors can use only the actions enabled both on that computer and for their account.
 
+**SFTP in the web portal** lets you switch the left pane between **My device** and **Sharing host**. Choose files or a folder on your device, or upload directly from a published, read-only share to the SFTP target. Host access requires file sharing, terminal and file transfer permissions. In host mode the browser saves downloads.
+
 **Connections and drivers** extend the built-in SSH and SFTP sessions. Enable a provider to see its connection settings and help.
 
 Open **Official plugins** to refresh the signed catalog. For an offline install, copy the selected package together with its signed catalog. See the [plugin directory](https://github.com/suyh1/DevKit-Plugins) for features, commands, supported platforms and downloads.

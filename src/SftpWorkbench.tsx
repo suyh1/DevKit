@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { FolderOpen, Pause, Play, X } from 'lucide-react';
+import { FolderOpen, Pause, Play, RefreshCw, X } from 'lucide-react';
 import SegmentedControl from './SegmentedControl';
 import { Modal, ModalCancel } from './project-components';
 import { TextInput } from './TextControl';
 import SftpSitePane, { formatSize, type FileSelection } from './SftpSitePane';
-import { BrowserSite, directoryPicker, serverSite, validName, type Side } from './sftp-sites';
+import { BrowserSite, directoryPicker, serverSite, sharedRoots, SharedSite, validName, type ShareRoot, type Side } from './sftp-sites';
 import { SftpQueue, type Decision } from './sftp-queue';
 import './sftp-workbench.css';
 
@@ -21,6 +21,13 @@ const groups = { queue: ['held', 'waiting', 'running'], failed: ['failed', 'canc
 export default function SftpWorkbench({ session, portal }: { session: string; portal: boolean }) {
   const [, update] = useReducer((v) => v + 1, 0);
   const [browser, setBrowser] = useState(() => (portal ? new BrowserSite() : undefined));
+  const [source, setSource] = useState<'device' | 'host'>('device');
+  const host = portal && source === 'host';
+  const [roots, setRoots] = useState<ShareRoot[]>(), [rootId, setRootId] = useState('');
+  const [rootError, setRootError] = useState(''), [reload, setReload] = useState(0);
+  const devicePath = useRef('.');
+  const root = roots?.find(item => item.id === rootId) ?? roots?.[0];
+  const shared = useMemo(() => root && new SharedSite(root), [root]);
   const [rootVersion, setRootVersion] = useState(0);
   const [revision, setRevision] = useState({ local: 0, remote: 0 });
   const [paths, setPaths] = useState({ local: '', remote: '' });
@@ -70,13 +77,35 @@ export default function SftpWorkbench({ session, portal }: { session: string; po
     queue.attach(session, sites);
     return () => queue.dispose();
   }, [queue, session, sites]);
+  useEffect(() => {
+    if (!host || !session) return;
+    const controller = new AbortController();
+    setRoots(undefined);
+    setRootError('');
+    void sharedRoots(controller.signal).then(items => {
+      if (!controller.signal.aborted) setRoots(items);
+    }, (failure: Error & { status?: number }) => {
+      if (!controller.signal.aborted) setRootError(failure.status === 404
+        ? '请让管理员在局域网共享中为你开放「本机文件共享」。' : failure.message);
+    });
+    return () => controller.abort();
+  }, [host, session, reload]);
+  function resetLocal() {
+    drag.current = null;
+    setError('');
+    setPaths(current => ({ ...current, local: '' }));
+    setRootVersion(v => v + 1);
+  }
   function enqueue(selection: FileSelection, hold: boolean, destination?: string) {
-    const to = destination || paths[selection.side === 'local' ? 'remote' : 'local'];
+    const uploading = selection.side === 'local';
+    if (host && uploading && !shared) return;
+    const to = host && !uploading ? '/' : destination || paths[uploading ? 'remote' : 'local'];
     if (!to) return;
     setTab('queue');
     setPage(0);
     setError('');
-    queue.add(selection.side, selection.entries, selection.from, to, hold, browser);
+    const local = host ? (uploading ? shared : new BrowserSite()) : browser;
+    queue.add(selection.side, selection.entries, selection.from, to, hold, local);
   }
   async function choose() {
     try {
@@ -87,9 +116,8 @@ export default function SftpWorkbench({ session, portal }: { session: string; po
       }
       const root = await picker.call(window, { mode: 'readwrite' });
       setBrowser(new BrowserSite(root));
-      setRootVersion((v) => v + 1);
-      setPaths((current) => ({ ...current, local: '' }));
-      setError('');
+      devicePath.current = '.';
+      resetLocal();
     } catch (e) {
       if ((e as Error).name !== 'AbortError') setError((e as Error).message);
     }
@@ -97,9 +125,8 @@ export default function SftpWorkbench({ session, portal }: { session: string; po
   function addInput(input: HTMLInputElement) {
     if (!input.files?.length || !browser) return;
     try {
-      browser.add(Array.from(input.files));
-      setRevision((current) => ({ ...current, local: current.local + 1 }));
-      setError('');
+      devicePath.current = browser.add(Array.from(input.files));
+      resetLocal();
     } catch (e) {
       setError((e as Error).message);
     }
@@ -108,7 +135,7 @@ export default function SftpWorkbench({ session, portal }: { session: string; po
   const matching = queue.jobs.filter((job) => groups[tab].includes(job.state));
   const currentPage = Math.min(page, Math.max(0, Math.ceil(matching.length / 50) - 1));
   const pending = queue.jobs.filter((job) => groups.queue.includes(job.state));
-  const localTools = portal && (
+  const localTools = portal && !host && (
     <>
       {!browser?.root && (
         <>
@@ -126,7 +153,7 @@ export default function SftpWorkbench({ session, portal }: { session: string; po
           <button className="text-button" onClick={() => files.current?.click()}>
             选择文件
           </button>
-          <button className="text-button" onClick={() => folders.current?.click()}>
+          <button className={browser?.empty ? 'secondary-button' : 'text-button'} onClick={() => folders.current?.click()}>
             选择文件夹
           </button>
         </>
@@ -140,29 +167,67 @@ export default function SftpWorkbench({ session, portal }: { session: string; po
   );
   return (
     <section className="sftp-workbench" aria-label="SFTP 文件传输">
-      {portal && !browser?.root && (
-        <p className="lan-note">
-          左栏显示已选择的本机文件。下载由浏览器保存，文件夹保存为 ZIP。
-          {directoryPicker() ? '选择可写目录可直接写入本机。' : ''}
-        </p>
+      {portal && (
+        <div className="sftp-source">
+          <SegmentedControl<'device' | 'host'>
+            label="左栏文件来源"
+            value={source}
+            options={[{ value: 'device', label: '我的设备' }, { value: 'host', label: '共享主机' }]}
+            disabled={!session}
+            onChange={next => {
+              if (source === next) return;
+              setSource(next);
+              setRoots(undefined);
+              setRootError('');
+              resetLocal();
+            }}
+          />
+          {host && <div className="sftp-root">
+            <select aria-label="共享位置" title={root && root.share + ' / ' + root.label} disabled={!session || !root} value={root?.id ?? ''}
+              onChange={e => { setRootId(e.target.value); resetLocal(); }}>
+              {!root && <option value="">{roots || rootError ? '暂无共享位置' : '正在读取…'}</option>}
+              {roots?.map((item, i) => <option key={item.id} value={item.id}>
+                {i + 1}. {item.share} / {item.label}
+              </option>)}
+            </select>
+            <button className="icon-button" aria-label="刷新共享位置" disabled={!session}
+              onClick={() => { resetLocal(); setRoots(undefined); setReload(v => v + 1); }}>
+              <RefreshCw size={15} />
+            </button>
+          </div>}
+          <p className="lan-note">{host ? '共享主机文件只读，可上传到右侧目标。下载由浏览器保存。'
+            : browser?.root ? '下载位置：' + browser.root.name + ' 内的当前目录'
+            : '仅显示你选择的文件。下载由浏览器保存，文件夹保存为 ZIP。'}</p>
+        </div>
       )}
       <div className="sftp-sites" inert={!session}>
-        {(['local', 'remote'] as Side[]).map((side) => (
+        {(['local', 'remote'] as Side[]).map((side) => side === 'local' && host && !shared ? (
+          <section key="share-status" className="sftp-site sftp-empty" aria-label="共享主机">
+            <p role={rootError ? 'alert' : 'status'}>{rootError || (roots
+              ? '暂无已发布的共享。请让管理员在「本机文件共享管理」中启动并发布文件或目录，再刷新共享位置。'
+              : '正在读取共享位置…')}</p>
+          </section>
+        ) : (
           <SftpSitePane
             key={side === 'local' ? 'local-' + rootVersion : 'remote'}
             side={side}
-            site={side === 'local' && browser ? browser : sites[side]}
-            label={side === 'local' ? '本机' : '目标'}
+            site={side === 'local' && browser ? (host ? shared! : browser) : sites[side]}
+            label={side === 'local' ? (host ? '共享主机' : portal ? '我的设备' : '本机') : '目标'}
+            initialPath={side === 'local' && !host ? devicePath.current : '.'}
+            sharedSource={side === 'local' && host}
+            emptyMessage={side === 'local' && !host && browser?.empty
+              ? '尚未选择文件。点击「选择文件夹」浏览这台设备上的文件，或点击「选择文件」添加单个文件。' : undefined}
             toolbar={side === 'local' ? localTools : undefined}
-            writable={side === 'remote' || !portal || !!browser?.root}
+            writable={side === 'remote' || !portal || (!host && !!browser?.root)}
             native={!portal && side === 'local'}
             connected={!!session}
             revision={revision[side]}
             drag={drag}
-            ready={!!paths[side === 'local' ? 'remote' : 'local']}
-            onDirectory={(path) =>
-              setPaths((current) => (current[side] === path ? current : { ...current, [side]: path }))
-            }
+            ready={(side === 'remote' && host) || !!paths[side === 'local' ? 'remote' : 'local']}
+            onDirectory={(path) => {
+              if (side === 'local' && !host) devicePath.current = path;
+              setPaths((current) => (current[side] === path ? current : { ...current, [side]: path }));
+            }}
             enqueue={enqueue}
           />
         ))}
@@ -236,7 +301,7 @@ export default function SftpWorkbench({ session, portal }: { session: string; po
                     )}
                   </div>
                   <small title={job.source.path + ' → ' + job.to}>
-                    {job.source.path} → {job.to}
+                    {job.origin && job.origin + ' · '}{job.source.path} → {job.to}
                   </small>
                   {busy && (
                     <>

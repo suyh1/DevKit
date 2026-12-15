@@ -6,7 +6,7 @@ import http from 'node:http';
 import { networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { atomicFile } from './atomic-file.mjs';
-import { browseFileShare, isInside } from './file-share-browser.mjs';
+import { browseFileShare, isInside, sharedSource } from './file-share-browser.mjs';
 
 const portalBase = '/api/file-shares/browse/';
 const maxShares = 40;
@@ -101,7 +101,11 @@ export async function createFileShares(directory) {
     await listen(server, share.port, share.lan ? '0.0.0.0' : '127.0.0.1');
     return server;
   };
-  const activate = (share, server) => running.set(share.id, { share, server, abort: new AbortController() });
+  // Replacing a publication must invalidate queued requests even when a new
+  // folder has the same name or occupies the same index.
+  const activate = (share, server) => running.set(share.id, {
+    share, server, abort: new AbortController(), rootIds: share.roots.map(() => randomUUID()),
+  });
   for (const share of state.shares.filter(item => item.enabled)) {
     try { activate(share, await start(share)); }
     catch (error) { errors.set(share.id, error.message); }
@@ -149,6 +153,25 @@ export async function createFileShares(directory) {
   }
   return {
     get,
+    sftpRoots() {
+      return [...running.values()].flatMap(({ share, rootIds }) => share.published
+        ? share.roots.map(({ label, directory }, i) => ({ id: rootIds[i], share: share.name, label, directory }))
+        : []);
+    },
+    async sftpSource(id, relative, authorize, consume) {
+      for (const { share, rootIds, abort } of running.values()) {
+        const index = rootIds.indexOf(id);
+        if (!share.published || index < 0) continue;
+        const check = () => {
+          authorize();
+          if (abort.signal.aborted) fail(409, '共享已变更，请刷新共享目录。');
+        };
+        check();
+        return sharedSource(share.roots[index], relative, protectedRoot, check,
+          consume && (file => consume(file, abort.signal)));
+      }
+      fail(404, '共享已停止或变更，请刷新共享目录。');
+    },
     request(action, input) {
       if (action === 'get') return get(false);
       if (!['save', 'toggle', 'remove'].includes(action)) fail(404, '文件共享操作不存在。');
