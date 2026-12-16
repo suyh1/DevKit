@@ -118,7 +118,7 @@ async function inventory(source, check) {
   }
   if (selected.reduce((s, x) => s + x.size, 0) > MAX_BYTES)
     warnings.push('总量超过 32 MiB，只检查当前文件和较新轮转文件的末段。');
-  return { files: selected, warnings: [...new Set(warnings)] };
+  return { folder, files: selected, warnings: [...new Set(warnings)] };
 }
 function timestamp(line) {
   const t = /^\[?(\d{4}[-/]\d\d[-/]\d\d[ T]\d\d:\d\d:\d\d(?:[.,]\d{1,9})?(?:Z|[+-]\d\d:?\d\d)?)/.exec(line)?.[1];
@@ -304,13 +304,21 @@ export function logHistory() {
       authorize?.();
       if (plans.get(key) !== plan) denied();
     };
+    // The registered directory can be a symlink or a junction. A deployment
+    // may retarget it without changing the old directory or any old file.
+    const verifyFolder = async () => {
+      check();
+      if ((await realpath(path.dirname(source.path))) !== plan.folder) changed();
+      check();
+    };
     try {
       check();
       if (preview) {
         Object.assign(plan, await inventory(source, check));
-        check();
+        await verifyFolder();
         return { ticket: key, files: plan.files.map(({ name, size }) => ({ name, size })), warnings: plan.warnings };
       }
+      await verifyFolder();
       if (q.op === 'search' && !exporting && !plan.started) {
         plan.started = true;
         plan.result = await scan(plan, check);
@@ -320,7 +328,7 @@ export function logHistory() {
         const h = await checked(f);
         await h.close();
       }
-      check();
+      await verifyFolder();
       const { hits, coverage, warnings } = plan.result;
       const page = q.page ?? 0;
       if (!Number.isSafeInteger(page) || page < 0 || page * PAGE >= Math.max(1, hits.length)) denied();

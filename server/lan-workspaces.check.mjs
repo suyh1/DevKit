@@ -13,6 +13,7 @@ import ssh from 'ssh2';
 import { createServer as createHttpServer } from 'node:http';
 import { shareTransport } from './lan-transports.mjs';
 import { createLanWorkspaces } from './lan-workspaces.mjs';
+import { withDeadline } from './lan-probe.mjs';
 import { createJarManager } from './jar-manager.mjs';
 import { detectJava } from './jar-process.mjs';
 import { supervisorRequest } from './jar-supervisor-client.mjs';
@@ -394,7 +395,7 @@ test('shared LAN inventory omits connection secrets and combines per-visitor hos
   assert.equal((await api('monitor/get', full))[0], 404);
 });
 
-function sftpFixture(stream, folder, onWrite) {
+function sftpFixture(stream, folder, onWrite, hold = () => false) {
   const { STATUS_CODE, OPEN_MODE } = ssh.utils.sftp;
   const handles = new Map();
   let counter = 0;
@@ -409,7 +410,10 @@ function sftpFixture(stream, folder, onWrite) {
   const status = (id, action) => action.then(() => stream.status(id, STATUS_CODE.OK), error => stream.status(id, error.code === 'ENOENT' ? STATUS_CODE.NO_SUCH_FILE : STATUS_CODE.FAILURE));
   stream.on('STAT', (id, file) => void stat(target(file)).then(info => stream.attrs(id, { mode: info.mode, size: info.size }), () => stream.status(id, STATUS_CODE.NO_SUCH_FILE)));
   stream.on('FSTAT', (id, token) => void handles.get(token.toString()).stat().then(info => stream.attrs(id,{mode:info.mode,size:info.size}), () => stream.status(id, STATUS_CODE.FAILURE)));
-  stream.on('LSTAT', (id, file) => void lstat(target(file)).then(info => stream.attrs(id, { mode: info.mode, size: info.size, mtime: Math.floor(info.mtimeMs / 1000), atime: Math.floor(info.atimeMs / 1000) }), () => stream.status(id, STATUS_CODE.NO_SUCH_FILE)));
+  stream.on('LSTAT', (id, file) => {
+    if (hold('LSTAT', file)) return;
+    void lstat(target(file)).then(info => stream.attrs(id, { mode: info.mode, size: info.size, mtime: Math.floor(info.mtimeMs / 1000), atime: Math.floor(info.atimeMs / 1000) }), () => stream.status(id, STATUS_CODE.NO_SUCH_FILE));
+  });
   stream.on('REALPATH', (id, file) => stream.name(id, [{ filename: file === '.' ? '/files' : file }]));
   stream.on('OPENDIR', (id, directory) => {
     const token = Buffer.from(String(++counter)); handles.set(token.toString(), { directory }); stream.handle(id, token);
@@ -426,7 +430,9 @@ function sftpFixture(stream, folder, onWrite) {
   stream.on('RMDIR', (id, file) => void status(id, rmdir(target(file))));
   stream.on('MKDIR', (id, file) => void status(id, mkdir(target(file))));
   stream.on('RENAME', (id, from, to) => void status(id, rename(target(from), target(to))));
-  stream.on('REMOVE', (id, file) => void status(id, unlink(target(file))));
+  stream.on('REMOVE', (id, file) => {
+    if (!hold('REMOVE', file)) void status(id, unlink(target(file)));
+  });
   stream.on('OPEN', (id, file, flags) => void open(target(file), flags & OPEN_MODE.EXCL ? 'wx' : flags & OPEN_MODE.WRITE ? 'w' : 'r').then(handle => {
     if (flags & OPEN_MODE.WRITE) onWrite?.(file);
     const token = Buffer.from(String(++counter)); handles.set(token.toString(), handle); stream.handle(id, token);
@@ -447,13 +453,21 @@ test('SFTP preview uses a live session, uploads only selected files and stops st
   const lan = await createLanWorkspaces(path.join(folder,'config'));
   const hostKey = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { format: 'pem', type: 'pkcs1' } }).privateKey;
   const clients = new Set();
+  let stall;
   const server = new ssh.Server({ hostKeys: [hostKey] }, client => {
     clients.add(client);
     client.setNoDelay(true);
     client.on('error', () => {});
     client.on('close', () => clients.delete(client));
     client.on('authentication', context => context.method==='password'?context.accept():context.reject(['password']));
-    client.on('session', accept => accept().on('sftp', start => sftpFixture(start(),folder)));
+    client.on('session', accept => accept().on('sftp', start => sftpFixture(start(),folder,
+      file => { if (stall) stall.temporary = file; },
+      (method,file) => {
+        if (!stall?.temporary) return false;
+        if (method==='LSTAT' && file==='/files') { stall.resolve(); return true; }
+        return method==='REMOVE' && file===stall.temporary && stall.blockCleanup;
+      }
+    )));
   }).listen(0,'127.0.0.1');
   t.after(async () => {
     lan.close();
@@ -511,6 +525,21 @@ test('SFTP preview uses a live session, uploads only selected files and stops st
   assert.equal(await readFile(path.join(remote,'new'),'utf8'),'edited after preview');
   assert.equal(await readFile(path.join(remote,'old'),'utf8'),'old');
   await assert.rejects(lstat(path.join(remote,'skip')),{code:'ENOENT'});
+  // Hold the first metadata response after writing the temporary file. Cancellation
+  // must finish even if the server also ignores the subsequent cleanup request.
+  for (const blockCleanup of [false,true]) {
+    stall={...Promise.withResolvers(),blockCleanup};
+    const transferId=randomUUID();
+    const pending=upload('skip',{transferId});
+    await withDeadline(stall.promise,4000,'未进入最终核对');
+    await lan.hostRequest('file-cancel',{id,transferId});
+    await assert.rejects(withDeadline(pending,4500,'取消后仍在等待远程响应'),{name:'AbortError'});
+    assert.match(stall.temporary,/\.part$/);
+    if (!blockCleanup) await assert.rejects(lstat(path.join(folder,stall.temporary)),{code:'ENOENT'});
+    await assert.rejects(lstat(path.join(remote,'skip')),{code:'ENOENT'});
+    stall=undefined;
+    assert.equal((await preview('skip')).rows[0].status,'new');
+  }
   const second=await lan.hostRequest('file-open',{id:host});
   await assert.rejects(upload('skip',{id:second.id}),/过期/);
   await lan.hostRequest('terminal-close',{id});

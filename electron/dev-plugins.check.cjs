@@ -373,7 +373,7 @@ async function verify(window) {
       await js(find('.run-button') + '.click()');
       await wait(find('.status-success, ' + pane + ' .status-error'), id + ' 示例执行超时', 22_000);
       assert.ok(await js('!!' + find('.status-success')), id + ' 示例失败。' + await js(query(pane) + '.innerText.slice(-380)'));
-      await require('./plugin-test-suite.cjs')('tool-sample')(id,find,wait);
+      await require('./plugin-test-suite.cjs')('tool-sample')(id,find,wait,{window,pane,js,saveCase:require('./smoke-ipc.cjs').saveCase});
     }
     console.log(id + ' · 已运行「' + entry.name + '」示例');
     await checkLayout(id, pane);

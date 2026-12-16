@@ -32,6 +32,20 @@ async function replaceUpload(sftp, temporary, destination) {
   await sshCall(sftp, 'unlink', backup).catch(() => { throw new Error('新文件已写入，原文件备份仍在 ' + backup); });
 }
 
+// Validation only reads metadata. It can stop without interrupting a rename
+// or closing the channel needed to clean up the staged upload.
+async function verifyBeforeRename(guard, signal) {
+  signal.throwIfAborted();
+  const cancelled = Promise.withResolvers();
+  const onAbort = () => cancelled.reject(signal.reason);
+  signal.addEventListener('abort', onAbort, { once: true });
+  try {
+    await Promise.race([guard.verify(), cancelled.promise]);
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
+}
+
 export const webTransferLimit = 128 * 1024 * 1024;
 
 export async function useSftp(client, action, value, host, localFile, transfer) {
@@ -154,11 +168,15 @@ export async function useSftp(client, action, value, host, localFile, transfer) 
         } });
         await pipeline(web.input.iterator({ destroyOnReturn: false }), limit, meter, output, { signal });
       } else await pipeline(input ?? createReadStream(localFile), meter, output, { signal });
-      await guard?.verify();
+      if (guard) await verifyBeforeRename(guard, signal);
       signal.throwIfAborted();
       if (replace) await replaceUpload(sftp, temporary, destination);
       else await sshCall(sftp, 'rename', temporary, destination);
-    } finally { await sshCall(sftp, 'unlink', temporary).catch(() => {}); }
+    } finally {
+      // An unresponsive peer must not keep the session busy after cancellation.
+      const cleanup = sshCall(sftp, 'unlink', temporary);
+      await (guard ? withDeadline(cleanup, 2000) : cleanup).catch(() => {});
+    }
     return { name };
   } finally { signal.removeEventListener('abort', abort); sftp.end(); }
 }

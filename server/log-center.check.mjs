@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, appendFile, rename, rm } from 'node:fs/promises';
+import { mkdtemp, writeFile, appendFile, rename, rm, mkdir, symlink, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { createLogCenter, readLogFile } from './log-center.mjs';
@@ -214,6 +214,36 @@ test('历史检索只预览登记文件及轮转，跨 UTF-8 边界保留上下�
   await run({...options,ticket:other.ticket,op:'search'});
   await writeFile(f.filename+'.1','short');
   await assert.rejects(run({...options,ticket:other.ticket,op:'page'}),/轮转|更改/);
+});
+
+test('历史登记目录链接切换后，旧预览、分页及导出全部失效',async t=>{
+  const {folder}=await fixture(t);
+  const current=path.join(folder,'current'), first=path.join(folder,'v1'), second=path.join(folder,'v2');
+  for(const dir of [first,second]){
+    await mkdir(dir);
+    await writeFile(path.join(dir,'app.log'),'ERROR '+path.basename(dir)+'\n');
+  }
+  const point=dir=>symlink(dir,current,process.platform==='win32'?'junction':'dir');
+  await point(first);
+  const instance={id:'app',name:'应用',jar:path.join(current,'app.jar'),logMode:'file',logName:'app.log',pidName:'app.pid'};
+  const logs=createLogCenter({jar:()=>({request:async()=>({instances:[instance]})})});
+  const {sources:[{id}]}=await logs.request('sources');
+  const run=async(op,ticket,action='read')=>(await logs.request(action,{sources:[{id}],history:{op,ticket,keyword:'ERROR'}})).history;
+  const waiting=await run('preview'), paged=await run('preview'), exported=await run('preview');
+  for(const {ticket} of [paged,exported]){
+    assert.equal((await run('search',ticket)).results[0].text,'ERROR v1');
+  }
+  // Both original directories and all file identities remain intact.
+  await unlink(current);
+  await point(second);
+  await assert.rejects(run('search',waiting.ticket),/轮转|更改/);
+  await assert.rejects(run('page',paged.ticket),/轮转|更改/);
+  await assert.rejects(run('page',exported.ticket,'export'),/轮转|更改/);
+  const fresh=await run('preview');
+  assert.equal((await run('search',fresh.ticket)).results[0].text,'ERROR v2');
+  await unlink(current);
+  await point(first);
+  await assert.rejects(run('page',paged.ticket),/过期/);
 });
 
 test('历史结果分段、导出另核权、换会话或取消后失效',async t=>{
