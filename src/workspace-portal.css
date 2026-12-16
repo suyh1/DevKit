@@ -31,8 +31,10 @@
 .portal-bar [aria-current="page"] { color: var(--accent); background: var(--tint); }
 .portal-account { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-left:auto; }
 .portal-current { min-width:0; flex:1; }
-.portal-current strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.portal-current small { display:flex; gap:6px; color:var(--muted); font-size:11px; font-weight:500; }
+/* Keep the two title lines stable when a mixed Latin/CJK label uses fallback fonts. */
+.portal-current strong { display:block; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.portal-current .portal-group-crumb { line-height:1.5; vertical-align:top; }
+.portal-current small { display:flex; gap:6px; color:var(--muted); font-size:11px; font-weight:500; line-height:1.3; }
 .portal-current small span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .portal-current small span + span { border-left:1px solid var(--line); padding-left:6px; }
 .portal-appearance { position:relative; }

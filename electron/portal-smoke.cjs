@@ -259,15 +259,33 @@ app
         await wait("!document.querySelector('.portal-appearance').open");
         if (process.argv.includes('--select-only')) return;
       }
-      const navTop = await js("document.querySelector('.portal-sidebar').getBoundingClientRect().top");
+      const portalLayout = () => js(`(async () => {
+        await document.fonts.ready;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const rect = selector => document.querySelector(selector)?.getBoundingClientRect();
+        const bar = rect('.portal-bar'), sidebar = rect('.portal-sidebar'), content = rect('.portal-content');
+        const tabs = rect('.portal-tab-strip');
+        const active = document.querySelector('.portal-tab-strip [role=tab][aria-selected=true]');
+        const r = active?.getBoundingClientRect();
+        return {
+          barBottom: bar.bottom, navTop: sidebar.top, contentTop: content.top,
+          separate: sidebar.right <= content.left && (!tabs || (sidebar.right <= tabs.left &&
+            tabs.top >= bar.bottom && tabs.bottom <= content.top)),
+          aligned: sidebar.bottom === content.bottom && (!tabs ||
+            (tabs.left === content.left && tabs.right === content.right)),
+          activeReachable: !!r && active.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)),
+        };
+      })()`);
+      const single = await portalLayout();
+      assert.equal(single.navTop, single.barBottom);
+      assert.equal(single.contentTop, single.barBottom);
+      assert.ok(single.separate && single.aligned);
       await button('HTTP 调试', '.portal-navigation button');
       await wait("document.querySelector('#tab-http')?.getAttribute('aria-selected') === 'true'");
-      const tabLayout = await js(`(() => {
-        const rect = selector => document.querySelector(selector).getBoundingClientRect();
-        const sidebar = rect('.portal-sidebar'), tabs = rect('.portal-tab-strip'), content = rect('.portal-content');
-        return { navTop: sidebar.top, separate: sidebar.right <= tabs.left, aligned: tabs.left === content.left && tabs.right === content.right };
-      })()`);
-      assert.deepEqual(tabLayout, { navTop, separate: true, aligned: true });
+      const multi = await portalLayout();
+      assert.equal(multi.navTop, multi.barBottom);
+      assert.equal(multi.navTop, single.navTop, 'Opening a second tab must not displace the sidebar');
+      assert.ok(multi.separate && multi.aligned && multi.activeReachable, JSON.stringify(multi));
       await selector('#tab-projects');
       await button('HTTP 调试', '.portal-navigation button');
       assert.equal(await js("document.querySelectorAll('.portal-tab-strip [role=tab]').length"), 2);

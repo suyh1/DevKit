@@ -28,7 +28,11 @@ async function verifyRestore(window, installation, output) {
   await fs.mkdir(folder);
   await fs.writeFile(path.join(folder, 'example.txt'), '配置恢复确认用例');
   const catalog = await run(window, 'window.devkitPlugins.request("list")');
-  const installed = catalog.map(({id, version}, i) => ({id, installedVersion:version, status:i%2 ? 'disabled' : 'enabled'}));
+  // A core-only host has no catalog. Model a backup from another installation
+  // so the difference list still exercises scrolling, first/last rows and focus.
+  const installed = catalog.length
+    ? catalog.map(({ id, version, status }) => ({ id, installedVersion: version, status: status === 'enabled' ? 'disabled' : 'enabled' }))
+    : Array.from({ length: 48 }, (_, i) => ({ id: 'restore-fixture-' + i, installedVersion: '1.0.0', status: i % 2 ? 'disabled' : 'enabled' }));
   await saveConfigArchive(folder, zip, { list: () => installed });
   const badZip = path.join(installation, 'invalid-configs.zip');
   await fs.writeFile(badZip, '不是 ZIP');
@@ -76,9 +80,9 @@ async function verifyRestore(window, installation, output) {
       const review = confirmation + ' .config-plugin-review';
       await wait(() => run(window, `!!document.querySelector('${review} .config-plugin-toggle')`));
       await run(window, `document.querySelector('${review} .config-plugin-toggle').click()`);
-      await wait(() => run(window, `document.querySelectorAll('${review} [data-restore-plugin]').length === ${catalog.length}`));
+      await wait(() => run(window, `document.querySelectorAll('${review} [data-restore-plugin]').length === ${installed.length}`));
       assert.equal(await run(window, `document.querySelectorAll('${review} [data-plugin-source]').length`),0);
-      for (const index of [0, catalog.length - 1]) {
+      for (const index of [0, installed.length - 1]) {
         assert.ok(await run(window, `(() => {
           const row = document.querySelectorAll('${review} [data-restore-plugin]')[${index}];
           row.scrollIntoView({ block:'nearest', behavior:'instant' });
