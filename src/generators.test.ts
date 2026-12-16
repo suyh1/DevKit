@@ -73,9 +73,10 @@ describe('JSON code generators', () => {
     for (const rootName of ['bad-name', '1Root', 'class', 'String']) await expect(transform('json-java', '{}', { rootName })).rejects.toThrow();
     for (const rootName of ['a.b', '123', 'interface', 'Array']) await expect(transform('json-ts', '{}', { rootName })).rejects.toThrow();
   });
-  it('typechecks TypeScript interface/type outputs and all supported root forms', async () => {
-    const inputs = ['{"id":1,"not-valid":"x","__proto__":{"a":1}}', '[{"a":1},{"b":true}]', '[1,"a",null,{}]', 'null', 'true', '"你好"', '42', '[]'];
-    for (const input of inputs) for (const style of ['interface', 'type']) typecheck(await transform('json-ts', input, { rootName: 'Model', style, value: 'include' }));
+  it.each([
+    '{"id":1,"not-valid":"x","__proto__":{"a":1}}', '[{"a":1},{"b":true}]', '[1,"a",null,{}]', 'null', 'true', '"你好"', '42', '[]',
+  ])('typechecks TypeScript interface/type outputs for root %s', async input => {
+    for (const style of ['interface', 'type']) typecheck(await transform('json-ts', input, { rootName: 'Model', style, value: 'include' }));
   });
   it('keeps large TS numeric spelling and supports types-only output', async () => {
     const output = await transform('json-ts', '{"id":9007199254740993,"value":1e400}', { rootName: 'ResponseData', style: 'type', value: 'include' });
