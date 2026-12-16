@@ -18,9 +18,11 @@ app
       await fs.mkdir(output, { recursive: true });
       fixture = await (
         await import("./portal-fixture.mjs")
-      ).portalFixture(process.env.DEVKIT_TEST_APP || process.cwd(),
-        process.argv.includes('--plugins-only') || process.env.DEVKIT_PORTAL_LOOPBACK === '1'
-          ? { bindAddress: '127.0.0.1' } : undefined);
+      ).portalFixture(process.env.DEVKIT_TEST_APP || process.cwd(), {
+        bindAddress: process.argv.includes('--plugins-only') || process.env.DEVKIT_PORTAL_LOOPBACK === '1' ? '127.0.0.1' : undefined,
+        pluginProof: process.env.DEVKIT_TEST_APP || process.env.DEVKIT_TEST_PACKAGES ? undefined
+          : folder => import('../scripts/test-plugins.mjs').then(m => m.fixtureOptions(folder)),
+      });
       const readSnapshot = fixture.plugins.snapshot;
       const {samples}=require('./theme-fixtures.cjs');
       fixture.plugins.snapshot=()=>({...readSnapshot(),extensions:samples.map(e=>({...e,sharedWith:['portal']}))});
@@ -104,7 +106,14 @@ app
           const panel = await js(`(()=>{const e=(${expression})?.closest('.portal-navigation,.pc-profiles,.pc-content,.log-source-list');if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,above:(${expression}).getBoundingClientRect().top<r.top}})()`);
           await wheel((panel?.above ?? hit.above) ? -hit.scroll : hit.scroll, panel?.x ?? (hit.sidebar ? hit.x : undefined), panel?.y);
         }
-        throw Error("Target cannot be reached by scrolling: " + expression);
+        const context = await js(`(() => {
+          const target = ${expression};
+          if (!target) return { missing: true };
+          const r = target.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width/2, r.top + r.height/2);
+          return { width: innerWidth, height: innerHeight, box: r.toJSON(), hit: hit?.className, style: document.documentElement.dataset.themeStyle };
+        })()`);
+        throw Error("Target cannot be reached by scrolling: " + expression + " " + JSON.stringify(context));
       };
       const button = async (text, scope = "button") => {
         if (scope === '.portal-navigation button' && await js(`innerWidth<=780&&!document.querySelector('.portal-drawer[open]')`)) {
@@ -144,6 +153,8 @@ app
         );
       const login = async () => {
         await wait('!!document.querySelector("input[type=password]")');
+        window.focus(); window.webContents.focus();
+        await delay(220);
         if (await js('!!document.querySelector("#visitor-login-name")?.value')) {
           await selector('#visitor-login-name');
           key('A', ['control']);
@@ -547,7 +558,10 @@ app
       // Shared portal uses the same paired styles, stored only in this browser.
       for (const style of require('./theme-fixtures.cjs').styles) {
         for (const mode of ['light', 'dark']) {
-          await js(`{ const style = document.querySelector('select[aria-label="共享页面主题风格"]'); style.value = '${style}'; style.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('[aria-label="共享页面主题"] button[value="${mode}"]').click(); }`);
+          // Changing light/dark mode ends a trial. Choose the mode before previewing a palette.
+          await js(`document.querySelector('[aria-label="共享页面主题"] button[value="${mode}"]').click()`);
+          await wait(`document.documentElement.dataset.theme === '${mode}'`);
+          await js(`{ const style = document.querySelector('select[aria-label="共享页面主题风格"]'); style.value = '${style}'; style.dispatchEvent(new Event('change', { bubbles: true })); }`);
           await wait(`document.documentElement.dataset.themeStyle === '${style}' && document.documentElement.dataset.theme === '${mode}'`);
           await selector('.web-theme-actions button:last-child');
           assert.equal(await js('localStorage.getItem("devkit:portal-theme-style")'), style);
@@ -886,10 +900,18 @@ app
       await button('放弃更改', '.pc-discard button');
       await button('远程主机与终端', '.portal-navigation button');
       const inventory = '.lan-host-list';
-      const selectHost = name => pointer(`[...document.querySelectorAll('.lan-host-more')].find(button => button.getAttribute('aria-label') === ${JSON.stringify('管理 ' + name)})`);
+      const selectHost = async name => {
+        if (await js('document.querySelector(".lan-connections")?.checkVisibility() === false')) {
+          await button('返回主机列表', '.lan-session-controls button');
+          await wait('document.querySelector(".lan-connections")?.checkVisibility()');
+        }
+        await pointer(`[...document.querySelectorAll('.lan-host-more')].find(button => button.getAttribute('aria-label') === ${JSON.stringify('管理 ' + name)})`);
+      };
       await wait(`document.querySelector('${inventory}')?.textContent.includes('慢速目标')`);
       await fill('.lan-search input', '找不到的主机');
       await wait('document.querySelector(".lan-center")?.textContent.includes("没有匹配的主机")');
+      await button('清空筛选', '.lan-connections button');
+      await wait('document.activeElement.matches(".lan-search input") && document.activeElement.value === ""');
       await fill('.lan-search input', '测试节点');
       await wait(`document.querySelector('${inventory}')?.textContent.includes('慢速目标')`);
       await selectHost('慢速目标');
@@ -944,7 +966,7 @@ app
       await window.webContents.insertText('browser-echo');
       await wait('document.querySelector(".xterm-rows")?.textContent.includes("browser-echo")');
       await selectHost('网页 SSH 已编辑');
-      await button('打开终端', '.lan-host-list button');
+      await button('打开终端', '.lan-host-menu button');
       await wait('document.querySelectorAll(".lan-terminal-tabs [role=tab]").length === 2');
       await js('document.querySelector(".lan-terminal-tabs [aria-selected=true]").focus()');
       key('Left');

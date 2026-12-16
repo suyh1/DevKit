@@ -1,4 +1,6 @@
 import { TextInput } from './TextControl';
+import MonitorContentRule from './MonitorContentRule';
+import { normalizeContentRule } from '../shared/monitor-content.mjs';
 import Skeleton from './Skeleton';
 import SegmentedControl from './SegmentedControl';
 import { useEffect, useRef, useState } from 'react';
@@ -27,6 +29,7 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
   const [draft, setDraft] = useState<MonitorConfig | null>(null), [revision, setRevision] = useState(0), [remove, setRemove] = useState<Monitor | null>(null);
   const [sources, setSources] = useState<{ label: string; source: MonitorSource }[]>([]), [sourceError, setSourceError] = useState('');
   const [start, setStart] = useState(''), [end, setEnd] = useState('');
+  const acceptsContent = draft?.source ? draft.source.type === 'project' : draft?.type === 'http';
   const [submitted, setSubmitted] = useState(false);
   useEffect(() => { if (!draft) setSubmitted(false); }, [!!draft]);
   const issues: Record<string,string> = {};
@@ -172,7 +175,14 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
         for (const control of Array.from(form.elements)) {
           if (!(control instanceof HTMLInputElement) || control.disabled) continue;
           if (issues[control.name] || !control.validity.valid) { control.focus(); if (!issues[control.name]) control.reportValidity(); return; }
-        } if (!!start !== !!end) { setError('请同时填写维护开始与结束时间。'); return; } void action('upsert', { revision, monitor: { ...draft, maintenance: start && end ? { start: new Date(start).toISOString(), end: new Date(end).toISOString() } : null } }, () => setDraft(null)); }}>
+        }
+        const contentRule = acceptsContent ? draft.contentRule ?? null : null;
+        if (contentRule) {
+          if (data?.contentRuleVersion !== 1) { setError('当前主机未提供业务内容检查，请更新主机后再保存。'); return; }
+          try { normalizeContentRule(contentRule); }
+          catch (failure) { setError((failure as Error).message); form.querySelector<HTMLInputElement>('input[name=contentValue]')?.focus(); return; }
+        }
+        if (!!start !== !!end) { setError('请同时填写维护开始与结束时间。'); return; } void action('upsert', { revision, monitor: { ...draft, contentRule, maintenance: start && end ? { start: new Date(start).toISOString(), end: new Date(end).toISOString() } : null } }, () => setDraft(null)); }}>
         {error && <p className="pc-error" role="alert">{error}</p>}{restrictedSource ? <p className="pc-notice">{restrictedSource}</p> : frozen && <p className="pc-notice">编辑运行中的监控需要运行权限，请联系主机管理者。</p>}
         <div className="monitor-form-row monitor-identity">
           <Field label="监控名称"><TextInput required maxLength={120} value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })} /></Field>
@@ -186,6 +196,8 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
         </div>
         {sourceError && <p role="alert">关联来源读取失败：{sourceError}。仍可填写自定义地址。</p>}
         {!draft.source && <div className="monitor-target"><div className="pc-field choice-field"><span>检测类型</span><SegmentedControl label="检测类型" value={draft.type} options={[{ value: 'http', label: 'HTTP / HTTPS' }, { value: 'tcp', label: 'TCP 端口' }]} onChange={type => setDraft({ ...draft, type })} /></div>{draft.type === 'http' ? <Field label="检测地址"><TextInput name="url" aria-invalid={submitted && !!issues.url} aria-describedby={submitted && issues.url ? "monitor-error-url" : undefined} required type="url" placeholder="https://example.com/health" value={draft.url} onChange={event => setDraft({ ...draft, url: event.target.value })} />{submitted && issues.url && <small id="monitor-error-url" className="pc-error">{issues.url}</small>}</Field> : <div className="monitor-form-row"><Field label="主机名 / IP"><TextInput name="host" aria-invalid={submitted && !!issues.host} aria-describedby={submitted && issues.host ? "monitor-error-host" : undefined} required value={draft.host} onChange={event => setDraft({ ...draft, host: event.target.value })} />{submitted && issues.host && <small id="monitor-error-host" className="pc-error">{issues.host}</small>}</Field><Field label="端口"><input name="port" aria-invalid={submitted && !!issues.port} aria-describedby={submitted && issues.port ? "monitor-error-port" : undefined} required type="number" min={1} max={65535} value={draft.port || ''} onChange={event => setDraft({ ...draft, port: Number(event.target.value) })} />{submitted && issues.port && <small id="monitor-error-port" className="pc-error">{issues.port}</small>}</Field></div>}</div>}
+        {acceptsContent && <MonitorContentRule value={draft.contentRule} supported={data?.contentRuleVersion === 1}
+          update={contentRule => setDraft({ ...draft, contentRule })} />}
         <div className="monitor-timing">
           {(draft.source?.type === 'project' || !draft.source && draft.type === 'http') && <Field label="预期 HTTP 状态码"><input name="status" aria-invalid={submitted && !!issues.status} aria-describedby={submitted && issues.status ? "monitor-error-status" : undefined} required type="number" min={100} max={599} value={draft.status} onChange={event => setDraft({ ...draft, status: Number(event.target.value) })} />{submitted && issues.status && <small id="monitor-error-status" className="pc-error">{issues.status}</small>}</Field>}
           {([{ key: 'interval', label: '检测间隔（秒）', min: 10, max: 86400 }, { key: 'timeout', label: '超时（秒）', min: 1, max: 60 }, { key: 'failures', label: '连续失败确认次数', min: 1, max: 10 }] as const).map(field => <Field label={field.label} key={field.key}><input required type="number" min={field.min} max={field.max} value={draft[field.key]} onChange={event => setDraft({ ...draft, [field.key]: Number(event.target.value) })} /></Field>)}

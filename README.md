@@ -243,6 +243,10 @@ Press Ctrl + Shift + F12 (Command + Shift + F12 on macOS) to pause the active ap
 
 **Shared workspaces** run on the computer that serves the portal. Visitors can use only the actions enabled both on that computer and for their account.
 
+**HTTP monitoring** checks status codes by default. For a custom endpoint or project URL, add a case-sensitive keyword or match a JSON Pointer such as `/data/ok` against a typed scalar such as `true`. The sample preview works offline. Enabled rules inspect at most 256 KiB of uncompressed UTF-8. Invalid, incomplete or oversized bodies cannot pass. History and notifications omit the response body. Keep secrets out of saved conditions.
+
+**Remote hosts and terminal** shows the available actions in an empty directory. Add a host, import connections or discover hosts according to your permissions. Search saved connections and open a session directly from a row. Narrow workspaces give the session the full width. Return to the directory without closing your sessions, then use the session count to resume.
+
 **SFTP in the web portal** lets you switch the left pane between **My device** and **Sharing host**. Choose files or a folder on your device, or upload directly from a published, read-only share to the SFTP target. Host access requires file sharing, terminal and file transfer permissions. In host mode the browser saves downloads.
 
 **Connections and drivers** extend the built-in SSH and SFTP sessions. Enable a provider to see its connection settings and help.

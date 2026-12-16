@@ -59,3 +59,8 @@
 @container (max-width:470px) {
   .monitor-target, .monitor-identity { display:grid; grid-template-columns:minmax(0,1fr); }
 }
+
+.monitor-content-rule { display: grid; gap: 10px; }
+.monitor-content-rule summary { cursor: pointer; font-size: 13px; color: var(--accent); }
+.monitor-content-rule textarea { min-width: 0; width: 100%; resize: vertical; font: 13px/1.5 var(--font-mono); }
+.monitor-content-rule output { display: block; font-size: 13px; overflow-wrap: anywhere; }

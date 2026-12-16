@@ -209,3 +209,66 @@ test('retention prunes old samples; locks and invalid storage fail closed, atomi
   assert.equal(await readFile(filename, 'utf8'), '{broken');
   assert.throws(() => normalizeMonitor(config({ id: '__proto__' })), /标识/);
 });
+
+test('business rules bound response reads, keep typed JSON semantics and never publish response fragments', async t => {
+  const server = http.createServer((req, res) => {
+    if (req.url === '/redirect') return res.writeHead(302, { location: '/ok' }).end('discard');
+    if (req.url === '/large') { res.write('x'.repeat(262144)); return res.end('!'); }
+    if (req.url === '/slow') { res.write('x'); return; }
+    if (req.url === '/broken') { res.writeHead(200, { 'Content-Length': 200 }); res.write('secret'); return setTimeout(() => res.destroy(), 5); }
+    if (req.url === '/invalid') return res.end('private-invalid-json');
+    if (req.url === '/invalid-bytes') return res.end(Buffer.from([0xff]));
+    if (req.url === '/status') return res.writeHead(503).end('secret');
+    if (req.url === '/zipped') return res.writeHead(200, { 'Content-Encoding': 'gzip' }).end('secret');
+    if (req.url === '/limit') return res.end('x'.repeat(262144));
+    res.end(JSON.stringify({ 'a/b': [{ '~': req.url === '/ok' ? false : 'false' }], token: 'secret' }));
+  });
+  server.listen(0, '127.0.0.1'); await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const pointer = { kind: 'pointer', path: '/a~1b/0/~0', value: 'false' };
+  const run = (route, contentRule = pointer, timeout = 2000) => probeMonitor(normalizeMonitor(config({
+    url: 'http://127.0.0.1:' + server.address().port + '/' + route, contentRule,
+  })), AbortSignal.timeout(timeout));
+  assert.match(await run('redirect'), /业务内容符合/);
+  assert.match(await run('ok', { kind: 'keyword', value: 'token' }), /业务内容符合/);
+  assert.match(await run('limit', { kind: 'keyword', value: 'x' }), /业务内容符合/);
+  for (const [route, message] of [['large', /超过/], ['bad', /类型不同/], ['broken', /中断/],
+    ['invalid', /内容未验证/], ['invalid-bytes', /UTF-8/], ['zipped', /内容未验证/], ['status', /HTTP 503/]]) {
+    await assert.rejects(run(route), error => message.test(error.message) && !/secret|private/.test(error.message));
+  }
+  await assert.rejects(run('ok', { ...pointer, path: '/a~1b/length' }), /找不到/);
+  await assert.rejects(run('ok', { ...pointer, path: '/a~1b' }), /标量/);
+  await assert.rejects(run('slow', pointer, 80));
+  assert.throws(() => normalizeMonitor(config({ contentRule: { ...pointer, path: '/~2' } })), /Pointer/);
+  assert.throws(() => normalizeMonitor(config({ contentRule: { ...pointer, value: '{}' } })), /标量/);
+  assert.throws(() => normalizeMonitor(config({ contentRule: pointer, source: { type: 'jar', id: 'remote:1' } })), /只支持/);
+});
+
+test('HTTP 200 business outages open one incident, recover once and mask rules for viewers', async t => {
+  let healthy = false;
+  const server = http.createServer((_req, res) => res.end(JSON.stringify({ ok: healthy, private: 'secret-sample-42' })));
+  server.listen(0, '127.0.0.1'); await once(server, 'listening');
+  t.after(() => server.close());
+  const messages = [];
+  const f = await fixture(t, { deliver: async (_url, { body }) => { messages.push(JSON.parse(body)); return new Response(null, { status: 204 }); } });
+  const item = await add(f.manager, { url: 'http://127.0.0.1:' + server.address().port, failures: 1,
+    contentRule: { kind: 'pointer', path: '/ok', value: 'true' }, webhook: { url: 'https://example.test/webhook' } });
+  const check = async () => (await f.manager.request('check', { id: item.id })).monitors[0];
+  assert.equal((await check()).state, 'down');
+  assert.equal((await check()).incidents.length, 1);
+  healthy = true;
+  assert.equal((await check()).state, 'up');
+  assert.ok((await check()).incidents[0].end);
+  await wait(() => messages.length === 2);
+  assert.deepEqual(messages.map(m => m.event), ['down', 'up']);
+  assert.doesNotMatch(JSON.stringify(messages), /secret-sample-42|contentRule/);
+  assert.doesNotMatch(await readFile(path.join(f.directory, 'monitor/monitors.json'), 'utf8'), /secret-sample-42/);
+  const old = await f.manager.request('get', {}, { allowEdit: false });
+  assert.equal(old.monitors[0].contentRule, undefined);
+  assert.equal(old.contentRuleVersion, 1);
+  const legacy = config({ id: item.id });
+  await assert.rejects(f.manager.request('upsert', { revision: old.revision, monitor: legacy }), /客户端/);
+  const state = await f.manager.request('upsert', { revision: old.revision, monitor: { ...item, contentRule: null } });
+  assert.equal(state.monitors[0].contentRule, undefined);
+  assert.equal(state.monitors[0].sampleCount, 0);
+});

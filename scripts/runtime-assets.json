@@ -91,6 +91,7 @@
     "shared/file-timestamp.mjs",
     "shared/focus.css",
     "shared/http-multipart.mjs",
+    "shared/monitor-content.mjs",
     "shared/nginx.mjs",
     "shared/plugin-contract-v2.mjs",
     "shared/plugin-library-address.mjs",

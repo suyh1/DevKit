@@ -228,7 +228,8 @@ export const sharedWorkspaceGuides: Partial<Record<WorkspaceModuleId, SharedWork
     ],
     steps: [
       { title: '添加监控项', detail: '点击「添加监控」，可填自定义 HTTP(S) / TCP 地址，或直接选择「关联项目入口」「关联应用服务」或「关联远程主机端口」。' },
-      { title: '设置间隔、阈值与预期状态码', detail: '配置检测间隔（10s–24h）、超时（1–60s）、连续失败确认次数与 HTTP 预期状态码（默认 2xx/3xx）。' },
+      { title: '验证业务内容', detail: '自定义 HTTP(S) 监控或项目入口可检查正文关键词，或用 JSON Pointer 匹配标量。可先粘贴示例试验。响应过大、格式错误或中断不会记为正常。' },
+      { title: '设置间隔、阈值与预期状态码', detail: '配置检测间隔（10s–24h）、超时（1–60s）、连续失败确认次数与 HTTP 预期状态码（默认 200）。' },
       { title: '配置维护窗口与 Webhook', detail: '按需配置维护窗口抑制发版告警；在 Webhook 设置中填写企微/钉钉/飞书/自建回调 URL 并开启故障恢复和证书到期提醒。' },
       { title: '查看趋势与故障时间线', detail: '选中监控项查看 24 小时成功率、平均耗时、最近 60 次响应曲线（支持拖动读数）及故障恢复时间线。' },
     ],

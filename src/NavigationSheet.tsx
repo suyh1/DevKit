@@ -8,6 +8,10 @@ export function resistedHeight(height: number, low: number, high: number) {
   const distance = height - limit;
   return limit + distance / (3 + Math.abs(distance) / 32);
 }
+// A positive release velocity increases the height (upwards).
+export function dismissedOnRelease(down: number, velocity: number) {
+  return down > 85 || (down > 3 && velocity < -0.65);
+}
 export function expandedOnRelease(height: number, velocity: number, low: number, high: number) {
   return height + Math.max(-2, Math.min(2, velocity)) * 170 >= (low + high) / 2;
 }
@@ -75,7 +79,7 @@ export default function NavigationSheet({ open, close, children }: { open: boole
     suppressClick.current = gesture.moved;
     const { low, high } = anchors.current;
     const velocity = event.timeStamp - gesture.lastTime > 90 ? 0 : gesture.velocity;
-    if (!cancelled && gesture.moved && !expanded.current && (gesture.start - low + event.clientY - gesture.y > 85 || velocity > 0.65)) {
+    if (!cancelled && gesture.moved && !expanded.current && dismissedOnRelease(event.clientY - gesture.y, velocity)) {
       close();
       return;
     }

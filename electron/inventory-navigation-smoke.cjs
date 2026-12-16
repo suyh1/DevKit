@@ -20,6 +20,7 @@ module.exports = async function inventoryNavigation(window, output) {
   const previousTheme = await js('document.documentElement.getAttribute("data-theme")');
   const channels = [];
   let count = 2, terminalOpens = 0, pastedText = '';
+  let fixtureHostCount;
   let logRevision = 0, failNextConnection = true;
   const fixtures = make => Array.from({length: count}, (_, i) => make(i));
   const state = instances => ({ revision: 1, platform: process.platform, directory: '/fixture', instances });
@@ -194,7 +195,7 @@ module.exports = async function inventoryNavigation(window, output) {
       if (action === 'read') return { results: payload.sources.map(source => ({ id: source.id, text: 'INFO ' + source.id })) };
     });
     handle('devkit:lan-hosts', (action, payload) => {
-      if (action === 'list') return Array.from({length: Math.min(50, count)}, (_, i) => ({
+      if (action === 'list') return Array.from({length: fixtureHostCount ?? Math.min(50, count)}, (_, i) => ({
         id: 'host-' + i, name: i === 0 ? 'localhost · 运维值班与应急响应终端' : i === 1 ? '开发服务器' : i === 2 ? '上海研发中心 · 跨区域文件传输与备份归档服务器' : '生产应用服务器 ' + i, mode: i === 2 ? 'sftp' : 'ssh',
         address: i === 0 ? 'localhost' : 'application-worker-' + i + '.internal.example.test', port: 22, user: i === 0 ? 'admin' : 'deploy', platform: 'linux',
         fingerprint: i === 0 && count === 2 ? '' : 'fixture', auth: 'key', modules: {}, group: '', tags: [],
@@ -215,6 +216,37 @@ module.exports = async function inventoryNavigation(window, output) {
     });
     window.show(); window.focus(); contents.focus();
     window.setMinimumSize(360, 600);
+    for (fixtureHostCount of [0, 1, 1000]) {
+      await resize(1340);
+      await openWorkspace('远程主机与终端');
+      await wait('document.querySelector(".lan-connections") && document.querySelectorAll(".lan-host-list [data-host-id]").length === ' + fixtureHostCount);
+      for (const width of [1340, 390]) {
+        await resize(width);
+        assert.equal(await js('!!document.querySelector(".lan-terminal-area")'), false, 'No empty terminal');
+        assert.equal(await js('!!document.querySelector(".lan-search")'), !!fixtureHostCount);
+        assert.ok(await js('document.querySelector(".lan-layout").scrollWidth <= document.querySelector(".lan-layout").clientWidth + 1'));
+        if (!fixtureHostCount) {
+          await wait(visible('.lan-welcome .run-button'));
+          assert.equal(await js('document.querySelectorAll(".lan-center .lan-heading-actions").length'), 1);
+          await js(`Promise.allSettled(document.getAnimations().filter(a => a.effect?.getComputedTiming().endTime < 1000).map(a => Promise.race([a.finished, new Promise(resolve => setTimeout(resolve, 1000))])))`);
+          await painted();
+          await fs.writeFile(path.join(output, 'lan-welcome-' + width + '.png'), (await contents.capturePage()).toPNG());
+          await click('.lan-welcome .run-button');
+          await wait(visible('.lan-host-dialog[open] .lan-host-name input'));
+          await click('.lan-host-dialog [aria-label="关闭主机设置"]');
+        } else {
+          for (const id of new Set([0, fixtureHostCount - 1])) {
+            const row = '[data-host-id="host-' + id + '"]';
+            await js(element(row) + '.scrollIntoView({block:"nearest",behavior:"instant"})');
+            await painted();
+            await wait(visible(row + ' .lan-connect-selected'));
+          }
+        }
+      }
+      await openWorkspace('Nginx 配置');
+      await wait('!!document.querySelector(".ng-instance-select")');
+    }
+    fixtureHostCount = undefined;
     for (count of [2, 100]) {
       await resize(1340);
       await openWorkspace('服务管理');
@@ -353,6 +385,12 @@ module.exports = async function inventoryNavigation(window, output) {
           await wait('document.querySelector(".lan-ssh-session [role=status]")?.textContent === "已连接"');
           assert.equal(terminalOpens, beforeOpen + 1, 'One activation opens one session');
           const opened = terminalOpens;
+          await click('.lan-session-controls button:first-child');
+          await wait('document.activeElement === ' + element(summary) + ' && ' + visible(summary));
+          await wait(visible('.lan-resume'));
+          await click('.lan-resume');
+          await wait(visible('.lan-terminal-tabs [aria-selected=true]'));
+          assert.equal(terminalOpens, opened, 'Returning to the same session must not reconnect');
           await click('.lan-session-controls button[aria-pressed=false]');
           await wait('!document.querySelector(".lan-connections").checkVisibility() && document.querySelector(".lan-xterm")?.clientHeight > innerHeight / 2');
           await click('.lan-session-controls .secondary-button');

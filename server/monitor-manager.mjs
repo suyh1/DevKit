@@ -3,6 +3,8 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import net from 'node:net';
 import https from 'node:https';
+import http from 'node:http';
+import { normalizeContentRule, checkContent, monitorBodyLimit } from '../shared/monitor-content.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { acquireProjectLock } from './project-lock.mjs';
 import { resolveProject } from '../shared/projects.mjs';
@@ -40,7 +42,10 @@ export function normalizeMonitor(input) {
   const id = input.id ? text(input.id, 100) : randomUUID(); if (!id || !/^[\w-]+$/.test(id) || ['__proto__', 'constructor', 'prototype'].includes(id)) fail('监控标识无效。');
   const host = source || input.type !== 'tcp' ? '' : text(input.host, 253);
   if (!source && input.type === 'tcp' && (!host || /[\s/\\?#@]/.test(host))) fail('请填写 TCP 主机名或 IP，不包含协议和路径。');
-  return { id, name, enabled: input.enabled, type: source?.type === 'lan' ? 'tcp' : input.type, source,
+  const contentRule = normalizeContentRule(input.contentRule);
+  if (contentRule && (source ? source.type !== 'project' : input.type !== 'http'))
+    fail('业务内容检查只支持自定义 HTTP(S) 地址和项目入口，远程应用服务不能代为验证。');
+  return { id, name, ...(contentRule ? { contentRule } : {}), enabled: input.enabled, type: source?.type === 'lan' ? 'tcp' : input.type, source,
     url: !source && input.type === 'http' ? address(input.url) : '', host,
     port: !source && input.type === 'tcp' ? number(input.port, 1, 65535) : 0,
     status: number(input.status ?? 200, 100, 599), interval: number(input.interval ?? 60, 10, 86400),
@@ -48,15 +53,44 @@ export function normalizeMonitor(input) {
     webhook: input.webhook ? { url: address(input.webhook.url), down: input.webhook.down !== false, up: input.webhook.up !== false, certificate: input.webhook.certificate === true } : null };
 }
 
-// Only response headers are needed; one deadline covers DNS, connection and redirects.
-function httpsHeaders(url, signal, certificate) {
+const isRedirect = (status, location) => [301, 302, 303, 307, 308].includes(status) && location;
+async function inspectBody(response, rule) {
+  if (response.headers['content-encoding'] && response.headers['content-encoding'].toLowerCase() !== 'identity')
+    return '内容未验证，不支持压缩响应';
+  if (Number(response.headers['content-length']) > monitorBodyLimit) return '内容未验证，响应超过 256 KiB';
+  let size = 0;
+  const chunks = [];
+  try {
+    for await (const chunk of response) {
+      size += chunk.length;
+      if (size > monitorBodyLimit) return '内容未验证，响应超过 256 KiB';
+      chunks.push(chunk);
+    }
+  } catch { return '内容未验证，响应传输中断'; }
+  if (!response.complete) return '内容未验证，响应传输中断';
+  let text;
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, size)); }
+  catch { return '内容未验证，响应不是 UTF-8'; }
+  return checkContent(rule, text);
+}
+
+// Keep one deadline for DNS, certificate validation, redirects and bounded body reads.
+function requestMonitor(url, signal, certificate, target) {
+  const client = url.startsWith('https:') ? https : http;
   return new Promise((resolve, reject) => {
-    const request = https.get(url, { signal, agent: false, headers: { 'User-Agent': 'DevKit-Monitor' } }, response => {
-      const peer = response.socket.getPeerCertificate();
-      if (peer.valid_to && peer.fingerprint256) certificate?.({ host: new URL(url).host, expires: new Date(peer.valid_to).toISOString(), fingerprint: peer.fingerprint256 });
-      const result = { status: response.statusCode, location: response.headers.location };
-      response.destroy();
-      resolve(result);
+    const request = client.get(url, { signal, agent: false, headers: { 'User-Agent': 'DevKit-Monitor', 'Accept-Encoding': 'identity' } }, async response => {
+      try {
+        if (client === https && certificate) {
+          const peer = response.socket.getPeerCertificate();
+          if (peer.valid_to && peer.fingerprint256) certificate({ host: new URL(url).host, expires: new Date(peer.valid_to).toISOString(), fingerprint: peer.fingerprint256 });
+        }
+        const status = response.statusCode, location = response.headers.location;
+        const verdict = target.contentRule && status === target.status && !isRedirect(status, location)
+          ? await inspectBody(response, target.contentRule) : undefined;
+        signal.throwIfAborted();
+        resolve({ status, location, verdict });
+      } catch (error) { reject(error); }
+      finally { response.destroy(); }
     });
     request.on('error', reject);
   });
@@ -71,20 +105,21 @@ export async function probeMonitor(target, signal, certificate) {
   });
   let url = address(target.url);
   for (let redirects = 0; redirects <= 5; redirects++) {
-    let status, location;
-    if (url.startsWith('https:')) {
-      ({ status, location } = await httpsHeaders(url, signal, redirects === 0 ? certificate : undefined));
+    let status, location, verdict;
+    if (url.startsWith('https:') || target.contentRule) {
+      ({ status, location, verdict } = await requestMonitor(url, signal, redirects === 0 ? certificate : undefined, target));
     } else {
       const response = await fetch(url, { signal, redirect: 'manual', headers: { 'User-Agent': 'DevKit-Monitor' } });
       await response.body?.cancel();
       status = response.status; location = response.headers.get('location');
     }
-    if ([301, 302, 303, 307, 308].includes(status) && location) {
+    if (isRedirect(status, location)) {
       if (redirects === 5) fail('重定向超过 5 次。');
       url = address(new URL(location, url).href); continue;
     }
     if (status !== target.status) fail(`HTTP ${status}，预期 ${target.status}`);
-    return `HTTP ${status}`;
+    if (target.contentRule && verdict !== '业务内容符合') fail(verdict || '内容未验证');
+    return verdict ? `HTTP ${status} · ${verdict}` : `HTTP ${status}`;
   }
 }
 
@@ -160,13 +195,13 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
     if (reason) throw Object.assign(new Error(reason), { status: 403 });
   }
   function view(access = {}) {
-    return structuredClone({ revision: data.revision, storageError, checkedAt: new Date(now()).toISOString(), monitors: data.monitors.map(monitor => {
+    return structuredClone({ contentRuleVersion: 1, revision: data.revision, storageError, checkedAt: new Date(now()).toISOString(), monitors: data.monitors.map(monitor => {
       const runtime = data.runtime[monitor.id] || blank(), samples = runtime.samples.filter(sample => now() - Date.parse(sample.at) <= 86400000);
       const state = stateOf(monitor, runtime);
       const remoteHost = monitor.source?.type === 'jar' && monitor.source.id.includes(':') ? lan?.()?.hostName?.(monitor.source.id.split(':')[0]) || '目标主机' : '';
       const sourceHost = monitor.source?.type === 'lan' && access.allowLan !== false ? lan?.()?.hostName?.(monitor.source.id) : undefined;
       const webhook = access.allowWebhook === false && monitor.webhook ? { ...monitor.webhook, url: '' } : monitor.webhook;
-      return { ...monitor, ...runtime, webhook, state, executionHost: remoteHost, sourceHost, runRestriction: runRestriction(monitor.source, access), checking: running.has(monitor.id), samples: runtime.samples.slice(-1440), incidents: runtime.incidents,
+      return { ...monitor, ...runtime, ...(access.allowEdit === false ? { contentRule: undefined } : {}), webhook, state, executionHost: remoteHost, sourceHost, runRestriction: runRestriction(monitor.source, access), checking: running.has(monitor.id), samples: runtime.samples.slice(-1440), incidents: runtime.incidents,
         availability: samples.length ? Math.round(samples.filter(item => item.ok).length / samples.length * 10000) / 100 : null,
         sampleCount: samples.length, average: samples.length ? Math.round(samples.reduce((sum, item) => sum + item.elapsed, 0) / samples.length) : null };
     }) });
@@ -313,6 +348,7 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
         if (action === 'upsert') {
           const previous = next.monitors.find(item => item.id === payload.monitor?.id);
           if (access.allowWebhook === false && payload.monitor?.webhook?.url) fail('未授予 Webhook 配置权限。');
+          if (previous?.contentRule && !Object.hasOwn(payload.monitor, 'contentRule')) fail('当前客户端未确认业务检查规则，请更新客户端后再编辑。');
           const monitor = normalizeMonitor(access.allowWebhook === false ? { ...payload.monitor, webhook: previous?.webhook } : payload.monitor); id = monitor.id;
           if (monitor.enabled) authorizeRun(monitor.source, access);
           if (JSON.stringify(monitor.webhook) !== JSON.stringify(previous?.webhook || null)) next.notifications = next.notifications.filter(item => item.monitorId !== id);
@@ -331,7 +367,8 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
           else next.monitors[index] = monitor;
           const previousRuntime = next.runtime[id];
           const sameTarget = previous && ['type', 'url', 'host', 'port', 'status'].every(key => previous[key] === monitor[key]) &&
-            JSON.stringify(previous.source) === JSON.stringify(monitor.source);
+            JSON.stringify(previous.source) === JSON.stringify(monitor.source) &&
+            JSON.stringify(previous.contentRule) === JSON.stringify(monitor.contentRule);
           if (previousRuntime && !sameTarget) {
             next.runtime[id] = {
               ...blank(),

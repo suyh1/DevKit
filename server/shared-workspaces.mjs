@@ -115,7 +115,7 @@ export function createSharedWorkspaces({ nginx, library, jar, monitor, logs, lan
         return manage(token, () => manager.request(action, payload, {
           session: token, allowLan, allowProjects: services.projects.enabled,
           allowJar, allowBackend, allowRemoteJar: allowJar && jarControl,
-          allowControl: control, allowWebhook: edit && control,
+          allowControl: control, allowEdit: edit, allowWebhook: edit && control,
         }));
       }
       if (module === 'jar' || module === 'nginx') {

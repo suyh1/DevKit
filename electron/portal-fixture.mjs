@@ -7,7 +7,7 @@ import { createServer } from "node:net";
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
 
-export async function portalFixture(root, { bindAddress = "0.0.0.0" } = {}) {
+export async function portalFixture(root, { bindAddress = "0.0.0.0", pluginProof } = {}) {
   const load = (file) => import(pathToFileURL(path.join(root, file)).href);
   const [
     { createProjectStore },
@@ -106,7 +106,8 @@ export async function portalFixture(root, { bindAddress = "0.0.0.0" } = {}) {
     const jarState = await jar.request('upsert', { revision: 0, instance: {
       name: '审查测试应用', jar: jarPath, logMode: 'file', logName: 'audit.log', stopTimeout: 15, jvmArgs: ['-Dpassword=audit-secret'],
     } });
-    const plugins = configureOfficialPlugins(path.join(directory, 'official-plugins'));
+    // Use the smoke runner's disposable signed catalog only in this temporary store.
+    const plugins = configureOfficialPlugins(path.join(directory, 'official-plugins'), await pluginProof?.(directory));
     pluginServices = createPluginServices({ directory, plugins, managers: { lan: () => lan } });
     lan = await createLanWorkspaces(directory, undefined, plugins);
     lan.bindProtocolServices(pluginServices);

@@ -11,7 +11,7 @@ import {
 } from "./motion-primitives";
 import { MotionButton, MotionPresence } from "./Motion";
 import SegmentedControl from "./SegmentedControl";
-import { expandedOnRelease, resistedHeight } from "./NavigationSheet";
+import { dismissedOnRelease, expandedOnRelease, resistedHeight } from "./NavigationSheet";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -48,6 +48,9 @@ function frames() {
 
 describe("motion lifecycle and real outcomes", () => {
   it("selects opposite sheet anchors for opposite flicks from the same height", () => {
+    expect(dismissedOnRelease(-300, 2)).toBe(false);
+    expect(dismissedOnRelease(12, -0.8)).toBe(true);
+    expect(dismissedOnRelease(90, 0)).toBe(true);
     expect(expandedOnRelease(480, 0, 400, 700)).toBe(false);
     expect(expandedOnRelease(480, 0.8, 400, 700)).toBe(true);
     expect(expandedOnRelease(590, 0, 400, 700)).toBe(true);

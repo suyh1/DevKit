@@ -20,8 +20,27 @@ module.exports = async (window, output) => {
     await openWorkspace('监控中心');
     await wait(window.webContents, `!!document.querySelector('.monitor-empty .run-button')`);
     await click('添加监控'); await fill('监控名称', '共享健康检测'); await fill('检测地址', `http://127.0.0.1:${target.address().port}/health`); await fill('检测间隔（秒）', '10');
+    await js(`(() => {
+      const select = document.querySelector('.monitor-content-rule select');
+      select.value = 'pointer'; select.dispatchEvent(new Event('change', { bubbles:true }));
+    })()`);
+    await wait(window.webContents, "document.querySelector('input[name=contentPath]')?.value==='/ok'");
+    await js(`(() => {
+      document.querySelector('.monitor-content-rule summary').click();
+      const area = document.querySelector('.monitor-content-rule textarea');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(area, '{"ok":"true"}');
+      area.dispatchEvent(new Event('input', { bubbles:true }));
+    })()`);
+    await wait(window.webContents, "document.querySelector('.monitor-content-rule output').textContent.includes('类型不同')");
+    assert.equal(requests, 0, 'Testing a sample is offline');
+    await js(`(() => {
+      const select = document.querySelector('.monitor-content-rule select');
+      select.value = 'keyword'; select.dispatchEvent(new Event('change', { bubbles:true }));
+    })()`);
+    await fill('关键词（区分大小写）', 'monitor fixture');
     await click('保存监控'); await wait(window.webContents, `!document.querySelector('dialog[open]')&&document.querySelectorAll('.monitor-card').length===1`);
     let state = await ipc('get'), id = state.monitors[0].id;
+    assert.deepEqual(state.monitors[0].contentRule, { kind: 'keyword', value: 'monitor fixture' });
     await js(`document.querySelector('.monitor-card button[aria-label="启用 共享健康检测"]').click()`);
     await wait(window.webContents, `document.querySelector('.monitor-card button[aria-label="暂停 共享健康检测"]')!==null`);
     // Scheduler runs on the host even while the monitor page is hidden.
@@ -70,11 +89,18 @@ module.exports = async (window, output) => {
     try {
       const debug = remote.webContents.debugger;
       await debug.sendCommand('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+      // Wait for the drawer to settle before using its physical hit target.
+      await remote.webContents.executeJavaScript(`Promise.allSettled(document.querySelector('.portal-drawer').getAnimations()
+        .map(a => Promise.race([a.finished, new Promise(resolve => setTimeout(resolve, 600))])))`);
+      await new Promise(resolve => setTimeout(resolve, 350));
       const point = await remote.webContents.executeJavaScript(`(() => { const r = document.querySelector('.sheet-handle').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
       await debug.sendCommand('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
-      await debug.sendCommand('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: point.x, y: 50 }] });
+      for (let i = 1; i <= 8; i++) {
+        await debug.sendCommand('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: point.x, y: point.y + (50 - point.y) * i / 8 }] });
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
       await debug.sendCommand('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      await wait(remote.webContents, `document.querySelector('.sheet-handle').getAttribute('aria-expanded')==='true' && Math.abs(document.querySelector('.portal-drawer').offsetHeight - innerHeight * .89)<2`);
+      await wait(remote.webContents, `document.querySelector('.sheet-handle').getAttribute('aria-expanded')==='true' && Math.abs(document.querySelector('.portal-drawer').offsetHeight - (window.visualViewport?.height ?? innerHeight) * .89)<2`);
     } finally {
       await remote.webContents.debugger.sendCommand('Emulation.setTouchEmulationEnabled', { enabled: false });
       remote.webContents.debugger.detach();

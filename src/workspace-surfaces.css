@@ -257,13 +257,6 @@
 .ops-workspace .ops-badge[data-tone=warn] { color: var(--warning); background: var(--warning-tint); }
 .ops-workspace .ops-badge[data-tone=danger] { color: var(--error); background: var(--error-tint); }
 
-.lan-connect-selected { display: none; }
-@media (max-width: 760px), (pointer: coarse) {
-  .lan-host-list header:has(.lan-connect-selected) { min-width:0; }
-  .lan-host-list .lan-connect-selected { display: inline-flex; align-items: center; white-space: normal; max-width: 7em; }
-
-}
-
 .color-stop-position { display:flex; align-items:center; gap:.35em; font-size:.875rem; }
 .color-stop-position input { width:4.5em; font-variant-numeric:tabular-nums; }
 .color-swatch :is(strong, code) { background:var(--surface); color:var(--text); border-radius:3px; padding:1px 4px; }
