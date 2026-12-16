@@ -158,9 +158,9 @@ esac
 def desktop_launcher():
     return '''#!/bin/sh
 case "${1:-}" in
-  plugin|--help|-h)
+  plugin|offline|help|--help|-h)
     export ELECTRON_RUN_AS_NODE=1
-    exec /opt/devkit/devkit /opt/devkit/resources/app.asar/server/desktop-plugin-cli.mjs "$@"
+    exec /opt/devkit/devkit /opt/devkit/resources/app.asar/desktop-cli.mjs "$@"
     ;;
 esac
 if [ "$(id -u)" -eq 0 ]; then

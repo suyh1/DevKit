@@ -117,10 +117,11 @@ export function createSharedWorkspaces({ nginx, library, jar, monitor, logs, lan
         if (!['get', 'sources', 'upsert', 'remove', 'toggle', 'check'].includes(action)) fail(404, '接口不存在。');
         if (['upsert', 'remove'].includes(action) && !edit) fail(403, '未授予监控编辑权限。');
         if ((['toggle', 'check'].includes(action) || action === 'upsert' && payload?.monitor?.enabled) && !control) fail(403, '未授予监控运行权限；仅编辑用户请保存为暂停状态。');
-        if (action === 'remove' && !control && (await manager.request('get')).monitors.find(item => item.id === payload?.id)?.enabled) fail(403, '移除运行中的监控需要运行权限。');
+        const projectAccess = { allowProjects: services.projects.enabled, projectAllow: settings.projectAllow, ensureCurrentSession };
+        if (action === 'remove' && !control && (await manager.request('get', {}, projectAccess)).monitors.find(item => item.id === payload?.id)?.enabled) fail(403, '移除运行中的监控需要运行权限。');
         const { enabled: allowJar, backend: allowBackend, control: jarControl } = services.jar;
         return manage(token, () => manager.request(action, payload, {
-          session: token, allowLan, allowProjects: services.projects.enabled,
+          session: token, allowLan, ...projectAccess,
           allowJar, allowBackend, allowRemoteJar: allowJar && jarControl,
           allowControl: control, allowEdit: edit, allowWebhook: edit && control,
         }));

@@ -5,9 +5,32 @@ import { extractFile, listPackage } from '@electron/asar';
 import { desktopLocales } from './desktop-locales.mjs';
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
-export const desktopSources = ['main.cjs', 'preload.cjs', 'desktop-message-preload.cjs', 'remote-navigation-preload.cjs', 'policy.cjs', 'desktop-preferences.cjs', 'direct-save.cjs', 'macos-cli-registration.cjs', 'security.json'];
+export const desktopSources = ['main.cjs', 'desktop-cli.mjs', 'preload.cjs', 'desktop-message-preload.cjs', 'remote-navigation-preload.cjs', 'policy.cjs', 'desktop-preferences.cjs', 'direct-save.cjs', 'macos-cli-registration.cjs', 'security.json'];
 export async function runtimeAssets(root) {
   return JSON.parse(await readFile(path.join(root, 'scripts/runtime-assets.json'), 'utf8'));
+}
+// Produce a single Node module with only the three shared calculation paths.
+// It lives inside desktop staging, never in browser dist or the server ZIP.
+export async function desktopCommand(root) {
+  const { desktopCommand: archive } = await runtimeAssets(root);
+  if (!archive) return;
+  if (archive !== 'check-offline.mjs') throw new Error('Invalid desktop command');
+  const { build } = await import('vite');
+  const output = await build({
+    root, configFile: false, envFile: false, publicDir: false, logLevel: 'silent',
+    ssr: { noExternal: true, target: 'node' },
+    build: {
+      ssr: path.join(root, 'scripts', archive), write: false, target: 'node24', minify: true,
+      rolldownOptions: { output: { codeSplitting: false, format: 'es' } },
+    },
+  });
+  const chunks = output.output;
+  if (chunks.length !== 1 || chunks[0].type !== 'chunk' ||
+      chunks[0].imports.some(name => !name.startsWith('node:')) ||
+      chunks[0].dynamicImports.some(name => name !== chunks[0].fileName) || Buffer.byteLength(chunks[0].code) > 512 * 1024) {
+    throw new Error('Unexpected dependencies or size in the offline command');
+  }
+  return { archive, content: Buffer.from(chunks[0].code) };
 }
 export async function verifyReleaseSearch(root, dist) {
   const { browserAssets } = await import('../server/browser-http.mjs');
@@ -61,6 +84,8 @@ export async function buildFingerprint(root, archive) {
     }
   }
   await walk(path.join(root, 'dist'));
+  const command = await desktopCommand(root);
+  if (command) files.push(command);
   for (const name of (await runtimeAssets(root)).sources) files.push({ source: path.join(root, name), archive: name });
   for (const name of desktopSources) files.push({ source: path.join(root, 'electron', name), archive: name });
   files.push({ source: path.join(root, 'build', 'icons', '128x128.png'), archive: 'tray-icon.png' });
@@ -72,7 +97,7 @@ export async function buildFingerprint(root, archive) {
     hashes.push(`${script}\0${sha256(source.replaceAll('\r\n', '\n'))}`);
   }
   for (const file of files.sort((a, b) => a.archive.localeCompare(b.archive, 'en'))) {
-    const expected = sha256(await readFile(file.source));
+    const expected = sha256(file.content ?? await readFile(file.source));
     if (archive && sha256(extractFile(archive, file.archive.split('/').join(path.sep))) !== expected) throw new Error(`Stale runtime content: ${archive}: ${file.archive}`);
     hashes.push(`${file.archive}\0${expected}`);
   }
@@ -81,7 +106,7 @@ export async function buildFingerprint(root, archive) {
 export async function verifyRuntime(root, archive, version) {
   const packaged = JSON.parse(extractFile(archive, 'package.json').toString('utf8'));
   if (packaged.version !== version) throw new Error(`Stale runtime version: ${archive}`);
-  const allowed = new Set([...desktopSources, 'tray-icon.png', 'package.json', 'LICENSE',
+  const allowed = new Set([...desktopSources, (await runtimeAssets(root)).desktopCommand, 'tray-icon.png', 'package.json', 'LICENSE',
     ...(await runtimeAssets(root)).sources]);
   for (const name of await readdir(path.join(root, 'dist'), { recursive: true })) allowed.add('dist/' + name.split(path.sep).join('/'));
   const modules = JSON.parse(await readFile(new URL('./server-runtime.json', import.meta.url), 'utf8'));

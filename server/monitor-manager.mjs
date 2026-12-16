@@ -194,8 +194,16 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
     const reason = runRestriction(source, access);
     if (reason) throw Object.assign(new Error(reason), { status: 403 });
   }
+  function visibleSource(source, access) {
+    if (source?.type !== 'project') return true;
+    return access.allowProjects !== false && (!access.projectAllow ||
+      access.projectAllow.has(source.profileId + ':' + source.projectId));
+  }
+  function requireVisible(source, access) {
+    if (!visibleSource(source, access)) throw Object.assign(new Error('关联来源不存在或未开放对应服务。'), { status: 403 });
+  }
   function view(access = {}) {
-    return structuredClone({ contentRuleVersion: 1, revision: data.revision, storageError, checkedAt: new Date(now()).toISOString(), monitors: data.monitors.map(monitor => {
+    return structuredClone({ contentRuleVersion: 1, revision: data.revision, storageError, checkedAt: new Date(now()).toISOString(), monitors: data.monitors.filter(m => visibleSource(m.source, access)).map(monitor => {
       const runtime = data.runtime[monitor.id] || blank(), samples = runtime.samples.filter(sample => now() - Date.parse(sample.at) <= 86400000);
       const state = stateOf(monitor, runtime);
       const remoteHost = monitor.source?.type === 'jar' && monitor.source.id.includes(':') ? lan?.()?.hostName?.(monitor.source.id.split(':')[0]) || '目标主机' : '';
@@ -312,7 +320,10 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
   }
   async function sources(access = {}) {
     const result = [];
-    if (access.allowProjects !== false) for (const profile of (await projects?.()?.get())?.profiles || []) for (const project of profile.projects) result.push({ label: `${profile.name} / ${project.name}`, source: { type: 'project', profileId: profile.id, projectId: project.id } });
+    if (access.allowProjects !== false) for (const profile of (await projects?.()?.get())?.profiles || []) for (const project of profile.projects) {
+      const source = { type: 'project', profileId: profile.id, projectId: project.id };
+      if (visibleSource(source, access)) result.push({ label: `${profile.name} / ${project.name}`, source });
+    }
     if (access.allowJar !== false) for (const item of (await jar?.()?.request('get', {}, { allowEdit: false, allowBackend: access.allowBackend !== false }))?.instances || []) result.push({ label: `后端 / ${item.name}`, source: { type: 'jar', id: item.id } });
     if (access.allowRemoteJar !== false && access.allowJar !== false) result.push(...await lan?.()?.monitorJarSources?.(access.session, access.allowBackend !== false) || []);
     if (access.allowLan !== false) for (const item of lan?.()?.monitorTargets?.() || []) result.push({ label: `远程主机与终端 / ${item.name}`, source: { type: 'lan', id: item.id } });
@@ -328,6 +339,18 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
   return {
     async request(action, payload = {}, access = {}) {
       if (closed) fail('监控管理器已停止。');
+      // A deleted project must not keep exposing a stale linked monitor.
+      if (access.projectAllow && action !== 'sources' && action !== 'lan-statuses') {
+        const state = access.allowProjects !== false && await projects?.()?.get();
+        const current = new Set();
+        for (const profile of state?.profiles || []) for (const project of profile.projects) {
+          const key = profile.id + ':' + project.id;
+          if (access.projectAllow.has(key)) current.add(key);
+        }
+        access = { ...access, projectAllow: current };
+      }
+      access.ensureCurrentSession?.();
+      if (action === 'visible-ids') return new Set(data.monitors.filter(m => visibleSource(m.source, access)).map(m => m.id));
       if (action === 'get') return view(access);
       if (action === 'lan-statuses' && access.allowLan !== false) return data.monitors.filter(item => item.source?.type === 'lan').map(item => {
         const runtime = data.runtime[item.id] || blank();
@@ -336,12 +359,16 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
       if (action === 'sources') return sources(access);
       if (action === 'check') {
         const source = data.monitors.find(item => item.id === payload.id)?.source;
+        requireVisible(source, access);
         authorizeRun(source, access);
         await check(payload.id); return view(access);
       }
       if (!['upsert', 'remove', 'toggle'].includes(action)) fail('未知监控操作。');
       return transaction(async () => {
         if (closed) fail('监控管理器已停止。');
+        access.ensureCurrentSession?.();
+        const target = action === 'upsert' && typeof payload.monitor?.id === 'string' ? payload.monitor.id.trim() : payload.id;
+        requireVisible(data.monitors.find(m => m.id === target)?.source, access);
         if (payload.revision !== data.revision) fail('监控配置已被更新，请刷新后重试；当前草稿仍保留。');
         const next = structuredClone(data); let id = payload.id;
         if (access.allowControl === false && (action === 'toggle' || data.monitors.find(item => item.id === (id || payload.monitor?.id))?.enabled || payload.monitor?.enabled)) fail('修改运行中的监控需要运行权限。');
@@ -350,6 +377,7 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
           if (access.allowWebhook === false && payload.monitor?.webhook?.url) fail('未授予 Webhook 配置权限。');
           if (previous?.contentRule && !Object.hasOwn(payload.monitor, 'contentRule')) fail('当前客户端未确认业务检查规则，请更新客户端后再编辑。');
           const monitor = normalizeMonitor(access.allowWebhook === false ? { ...payload.monitor, webhook: previous?.webhook } : payload.monitor); id = monitor.id;
+          requireVisible(monitor.source, access);
           if (monitor.enabled) authorizeRun(monitor.source, access);
           if (JSON.stringify(monitor.webhook) !== JSON.stringify(previous?.webhook || null)) next.notifications = next.notifications.filter(item => item.monitorId !== id);
           const index = next.monitors.findIndex(item => item.id === id);
@@ -387,6 +415,7 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
             item.enabled = payload.enabled;
           }
         }
+        access.ensureCurrentSession?.();
         next.revision++; await commit(next); versions.set(id, randomUUID()); due.delete(id); return view(access);
       });
     },

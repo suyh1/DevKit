@@ -1,7 +1,7 @@
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { desktopSources, runtimeAssets } from './release-integrity.mjs';
+import { desktopCommand, desktopSources, runtimeAssets } from './release-integrity.mjs';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export async function prepareDesktop(platform, arch, stageRoot = path.join(root, 'artifacts', 'desktop-staging')) {
@@ -16,6 +16,8 @@ export async function prepareDesktop(platform, arch, stageRoot = path.join(root,
   for (const name of desktopSources) await cp(path.join(root, 'electron', name), path.join(staging, name));
   await cp(path.join(root, 'build', 'icons', '128x128.png'), path.join(staging, 'tray-icon.png'));
   for (const name of (await runtimeAssets(root)).sources) await cp(path.join(root, name), path.join(staging, name));
+  const command = await desktopCommand(root);
+  if (command) await writeFile(path.join(staging, command.archive), command.content);
   await copyServerRuntime(staging);
   await cp(path.join(root, 'dist'), path.join(staging, 'dist'), { recursive: true });
   await writeFile(path.join(staging, 'package.json'), JSON.stringify({ name: 'devkit', productName: 'DevKit', version: manifest.version, main: 'main.cjs', description: manifest.description, author: manifest.author, license: manifest.license }, null, 2));

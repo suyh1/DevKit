@@ -187,6 +187,7 @@ export default function ProjectCenter({
   }, [openModalKey]);
   const session = portalSession || loadedSession;
   const owner = session?.role === "owner";
+  const scoped = !!session?.projectScopeId;
   const projectPolicy = session?.services?.projects;
   const canProbe = owner || (session?.services ? workspaceGrantEnabled(projectPolicy, "probe") : session?.role === "editor");
   const canEdit = owner || (session?.services ? canEditSection(projectPolicy) : session?.role === "editor");
@@ -453,6 +454,15 @@ export default function ProjectCenter({
         <small>仅用于可信局域网。HTTP 连接不加密，请勿复用重要账号密码。</small>
       </section>
     );
+  if (data && !data.profiles.length && scoped)
+    return <section ref={stage} className="project-center">
+      <div className="pc-notice" role="status">
+        <h2>暂时没有可查看的项目</h2>
+        <p>请联系主机管理员分配项目。更新授权后可能需要重新登录。</p>
+        <MotionButton className="secondary-button" busy={busy} disabled={busy} onClick={() => void action(load)}>刷新</MotionButton>
+      </div>
+      {errorBox}
+    </section>;
   if (!data || !profile)
     return (
       <section ref={stage} className="project-center">
@@ -504,7 +514,7 @@ export default function ProjectCenter({
 
           </div>
         </div>
-        <div className="pc-profile-picker">
+        {(!scoped || data.profiles.length > 1) && <div className="pc-profile-picker">
           <select aria-label="切换配置档案" value={profile.id} title={profile.name} disabled={busy} onChange={event => switchProfile(event.target.value)}>
             {data.profiles.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
@@ -512,12 +522,11 @@ export default function ProjectCenter({
             aria-expanded={showProfiles} onClick={() => narrow ? setProfilesOpen(!profilesOpen) : setPinnedProfiles(!showProfiles)}>
             {showProfiles ? '收起档案' : canEdit ? '管理档案' : '档案列表'}
           </button>
-        </div>
-        <div className="pc-actions"><MotionButton outcome={error ? "error" : ""} busy={busy} className="secondary-button" disabled={busy || data.profiles.length < 2} onClick={() => setComparisonOpen(true)}>对比方案</MotionButton>
+        </div>}
+        <div className="pc-actions">{(!scoped || data.profiles.length > 1) && <MotionButton outcome={error ? "error" : ""} busy={busy} className="secondary-button" disabled={busy || data.profiles.length < 2} onClick={() => setComparisonOpen(true)}>对比方案</MotionButton>}
           <span className="pc-role">
             <ShieldCheck size={13} />
-            {owner && '主机管理 · '}数据版本
-            {data.revision}
+            {scoped ? '仅看已分配项目 · 只读' : `${owner ? '主机管理 · ' : ''}数据版本${data.revision}`}
           </span>
           <MotionButton outcome={error ? "error" : ""} busy={busy}
             className="secondary-button"
@@ -652,12 +661,12 @@ export default function ProjectCenter({
             <div>
               <h2>{profile.name}</h2>
               <p>
-                {profile.description ||
+                {scoped ? '导出全部已分配项目的实际入口地址，浏览器将下载 devkit-project-links.json。' : profile.description ||
                   "在档案中填写环境变量，入口模板使用 {{变量名}} 引用。"}
               </p>
             </div>
             <span>
-              {profile.projects.length} 个项目 · {profile.variables.length} 个变量
+              {profile.projects.length} 个项目{!scoped && ` · ${profile.variables.length} 个变量`}
             </span>
             <div className="pc-entry-actions">{canProbe && !!profile.projects.length && <button className="secondary-button" disabled={busy}
               title="检测当前档案全部已启用项目，包含筛选外项目，跳过停用项目"
@@ -958,7 +967,7 @@ export default function ProjectCenter({
                     </small>
                   )}
                   <div className="pc-card-actions">
-                    <RelatedLink project={{ name: project.name, id: profile.id + ':' + project.id }} page="monitor" id={`source:projects:${profile.id}:${project.id}`}>关联监控</RelatedLink>
+                    {(!scoped || session.services?.monitor.enabled) && <RelatedLink project={{ name: project.name, id: profile.id + ':' + project.id }} page="monitor" id={`source:projects:${profile.id}:${project.id}`}>关联监控</RelatedLink>}
                     <ResourceLink compact page="projects" id={`${profile.id}:${project.id}`} />
                     {canProbe && <button className="secondary-button"
                       aria-label={`探活 ${project.name}`} disabled={busy || !project.enabled || !!result.error}
@@ -1075,6 +1084,19 @@ export default function ProjectCenter({
               className="text-button"
               onClick={() =>
                 void action(async () => {
+                  if (scoped) {
+                    // Recheck the session at export time. Never turn a scoped
+                    // directory into an importable replacement for the host.
+                    const visible = await projectRequest<ProjectState>('get');
+                    setData(visible);
+                    if (!visible.profiles.length) return;
+                    const profiles = visible.profiles.map(({ name, projects }) => ({
+                      name, projects: projects.map(({ name, code, group, description, enabled, url }) =>
+                        ({ name, code, group, description, enabled, url })),
+                    }));
+                    setMessage(await saveText(JSON.stringify({ profiles }, null, 2), 'devkit-project-links.json'));
+                    return;
+                  }
                   setMessage(
                     await saveText(
                       exportState(data),
@@ -1085,7 +1107,7 @@ export default function ProjectCenter({
               }
             >
               <Download size={14} />
-              导出项目与档案
+              {scoped ? '导出可见项目清单（JSON）' : '导出项目与档案'}
             </button>
             {canEdit && (
               <>

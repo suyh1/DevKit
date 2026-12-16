@@ -296,6 +296,7 @@ jobs:
             fi
             test "$(readlink /usr/bin/devkit)" = /opt/devkit/bin/devkit
             devkit plugin list --json | node scripts/check-plugin-list.mjs
+            node scripts/check-installed-offline.mjs /usr/bin/devkit
             ELECTRON_RUN_AS_NODE=1 /opt/devkit/devkit scripts/check-installed-desktop.mjs
             sudo dpkg --remove devkit
             test ! -L /usr/bin/devkit
@@ -311,6 +312,7 @@ jobs:
             trap 'hdiutil detach "$mount"' EXIT
             if [[ "$(uname -m)" == arm64 ]]; then
               "$mount/DevKit.app/Contents/Resources/bin/devkit" plugin list --json | node scripts/check-plugin-list.mjs
+              node scripts/check-installed-offline.mjs "$mount/DevKit.app/Contents/Resources/bin/devkit"
               ELECTRON_RUN_AS_NODE=1 "$mount/DevKit.app/Contents/MacOS/DevKit" scripts/check-installed-desktop.mjs
             fi
             hdiutil detach "$mount"

@@ -1,4 +1,5 @@
-import { csv, type Opt } from './tabular';
+import { csv } from './csv';
+import type { Opt } from './tabular';
 type HarEntry = {
   request: { url: string; method?: string };
   response: { status: number; bodySize: number; _transferSize?: number };

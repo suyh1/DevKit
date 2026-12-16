@@ -6,6 +6,7 @@ const actions: Record<string, string> = {
   'session.login': '登录共享工作台',
   'session.logout': '退出共享工作台',
   'visitor.update': '更新访客权限',
+  'projects.scope-migration': '保存原项目授权快照',
   'configs.download': '下载工作台配置备份',
 };
 const operations: Record<string, string> = {

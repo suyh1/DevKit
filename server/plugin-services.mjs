@@ -251,6 +251,14 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
         request(action, ...args) {
           if (!allowed(section, action) || !actions.includes(action)) return denied();
           checkBuiltIn(section, action);
+          const caller = callers.getStore();
+          if (section === 'monitor' && caller?.visitor) {
+            const { services, projectAllow } = caller.visitor;
+            return manager.request(action, args[0], {
+              allowProjects: services.projects?.enabled === true, projectAllow,
+              allowEdit: false, allowWebhook: false, ensureCurrentSession: caller.authorize,
+            });
+          }
           return manager.request(action, ...args);
         },
       });
@@ -454,8 +462,11 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
         const target = resolveEntry(registry(), 'workspaces', route).route;
         permissionsByEntry.set(local, Object.freeze({ ...ctx.services[target] }));
         const services = Object.fromEntries(permissionsByEntry);
+        // The raw project allow-list is host-private and only applies when
+        // resolving a built-in dependency on behalf of the caller.
+        const { projectAllow: _privateScope, ...publicContext } = ctx;
         const scoped = {
-          ...ctx, section: local, entryKey: route, services: Object.freeze(services), audit, owner,
+          ...publicContext, section: local, entryKey: route, services: Object.freeze(services), audit, owner,
           body: async () => input, ensureCurrentSession: authorize,
           json(status, data) {
             authorize();

@@ -80,25 +80,22 @@ if (isMainThread) {
     },
   });
   const { id, data } = workerData;
-  const modules = {
-    schema: () => import('../src/schema-sample.ts'),
-    'i18n-diff': () => import('../src/analysis/content.ts'),
-    'openapi-diff': () => import('../src/analysis/network.ts'),
-  };
-  const core = await modules[id]();
   const report = count => result(count ? 1 : 0, { check: id, count, unit: id === 'openapi-diff' ? 'operation' : id === 'schema' ? 'sample' : 'key' });
   const object = value => !!value && typeof value === 'object' && !Array.isArray(value);
   async function compute() {
+    const { validateSample, localeRows, contractBlocks } = await import('../src/offline-checks.ts');
     if (id === 'schema') {
-      const message = core.validateSample(JSON.stringify(data.schema), JSON.stringify(data.sample));
+      const message = validateSample(JSON.stringify(data.schema), JSON.stringify(data.sample));
       if (message.startsWith('无法判定')) return result(2, { reason: 'unsupported_schema' });
       return report(message === '校验通过' ? 0 : 1);
     }
     if (![data.source, data.target].every(object)) return invalid;
     const input = JSON.stringify(data.source), options = { target: JSON.stringify(data.target) };
-    if (id === 'i18n-diff') return report((await core.localeRows(input, options)).length - 1);
+    if (id === 'i18n-diff') {
+      return report((await localeRows(input, options)).length - 1);
+    }
     if (![data.source, data.target].every(spec => /^3\./.test(spec.openapi) && object(spec.paths))) return invalid;
-    return report((await core.contractBlocks(input, options)).length);
+    return report((await contractBlocks(input, options)).length);
   }
   try { parentPort.postMessage(await compute()); }
   catch (error) { parentPort.postMessage(error?.code === 'ERR_MODULE_NOT_FOUND' ? failed : invalid); }

@@ -37,7 +37,9 @@ Use **Ctrl/Cmd + K** to find tasks, tools or visible resources. Search open tabs
 - **HTTP regression** accepts selected CSV or JSON rows. Check the environment, potential writes and request budget before sending. Compare redacted JSON summaries by saved step and public case IDs, or export JUnit for CI.
 - **Desktop backups** support optional password protection. Enter and confirm a 12–256 character passphrase to save a `.dkcfg` file. Lost passphrases cannot be recovered. For restore, enter it once and review the paths and plugin inventory before confirming the automatic restart. Turn protection off to use legacy ZIP files.
 - **Remote files and logs** let you preview local and SFTP differences before queuing selected files. Equal size and time do not guarantee identical contents. No destination files are deleted. Search up to 12 registered local log files and rotations with host-side redaction. A search stops at 32 MiB, six seconds or 400 groups.
-- **Project resources** support up to 100 services and 100 Nginx instances per project. Unlinking a resource leaves it running. Expand profile management to copy or compare profiles. Sharing grants remain workspace-wide. File shares expand in place and Quick Transfer switches between sending and receiving on narrow screens.
+- **Project resources** support up to 100 services and 100 Nginx instances per project. Unlinking a resource leaves it running. Expand profile management to copy or compare profiles. File shares expand in place and Quick Transfer switches between sending and receiving on narrow screens.
+
+In **LAN sharing**, edit a named visitor and choose whether to inherit the whole Project Center, allow selected projects or deny access. Existing grants inherit the whole workspace. Review the visible list by profile before saving. An empty selection grants no projects. Restricted visitors can view and export selected projects, including resolved URLs and active parameters. Editing, probes, snapshots and full backups are unavailable. Review other workspace permissions separately and disable the shared password to require named access. See [project access](docs/project-association-review.md).
 
 Open **项目中心** (Project Center) to create a project and a profile for each environment. Link its endpoints, API definitions, services, Nginx instances and monitors so you can move from a failed check to the relevant logs. In **HTTP 调试** (HTTP Debugging), you can import OpenAPI or Swagger, set environment variables, send a request and validate its response schema.
 
@@ -136,7 +138,7 @@ The desktop app includes the command runtime. Plugin builds and releases run in 
 
 ## Develop from source
 
-With Node.js 24, run `node scripts/check-offline.mjs list` in the checkout for the offline Schema, translation and OpenAPI checks. Use `example ID` for a JSON fixture and `check ID` for standard input. Exit codes 0, 1, 2 and 3 indicate pass, findings, invalid input and runtime error. This source entry point is excluded from desktop installers.
+Run `devkit offline list` with the desktop installation to see the Schema, translation and OpenAPI checks. Use `devkit offline example schema` for sample JSON and `devkit offline check schema "input data.json"` to check a file. The command opens no windows and loads no plugins or personal profile. Exit codes 0, 1, 2 and 3 indicate pass, findings, invalid input and runtime failure. See [launcher paths and CI examples](docs/check-offline.md). The standalone project server ZIP excludes the command.
 
 The desktop and standalone server share `scripts/runtime-assets.json` and `scripts/server-runtime.json`. Update these lists when adding core runtime files or dependencies. The frontend build records lazy chunks and workers so packaging can reject unexpected assets. Install plugins separately.
 

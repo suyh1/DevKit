@@ -11,6 +11,8 @@ const releasePattern = new RegExp(`^release-${versionPattern}$`);
 const backupPattern = new RegExp(`^previous-release-${versionPattern}-\\d{8}-\\d{6}$`);
 const packagePattern = new RegExp(`^DevKit_${versionPattern}(?:_(x64|arm64)-setup\\.exe|-1_(amd64|arm64)\\.deb|_(x64|arm64)\\.dmg)$`);
 const targetPattern = /^(windows|linux|macos)-(x64|arm64)$/;
+// The offline command is generated inside desktop staging / desktop-package-* only.
+// Never remove a user's standalone scripts or inputs by extension.
 const workDirectories = new Set(['desktop-runtime', 'desktop-staging', 'electron-smoke', 'generated-java', 'portal-regression', 'sharing-smoke']);
 const targetMetadata = new Set(['docs', 'README.md', 'README.zh-CN.md', 'app-icon.svg', 'LICENSE', 'runtime-report.json', 'SHA256SUMS']);
 const builderFiles = new Set(['builder-debug.yml', 'builder-effective-config.yaml', 'latest.yml', 'latest-mac.yml']);

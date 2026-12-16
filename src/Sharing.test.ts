@@ -2,6 +2,31 @@ import { describe, expect, it } from 'vitest';
 import { emptySharingServices } from '../shared/sharing.mjs';
 import { createPluginRegistry, type PluginRegistry } from '../shared/workspace-plugins.mjs';
 import { registeredSharingServices } from './Sharing';
+import { projectScopeRows, scopedVisitor } from './VisitorProjectScope';
+import { initialState } from '../shared/projects.mjs';
+
+describe('project visibility in visitor settings', () => {
+  it('retains a scoped empty selection and strips incompatible rights during bulk grants', () => {
+    const services = emptySharingServices();
+    services.projects = { enabled: true, edit: true, probe: true, configBackup: true };
+    const visitor = { name: 'reviewer', services };
+    expect(scopedVisitor(visitor).services.projects).toEqual(services.projects);
+    const selected = scopedVisitor(visitor, { version: 1, mode: 'selected', allow: [] });
+    expect(selected.projectScope).toMatchObject({ mode: 'selected', allow: [] });
+    expect(selected.services.projects).toEqual({ enabled: true, edit: false, probe: false, configBackup: false });
+    expect(scopedVisitor(visitor, { version: 1, mode: 'closed' }).services.projects.enabled).toBe(false);
+  });
+  it('shows same-named projects in distinct profiles without copying host variables or paths to the picker', () => {
+    const data = initialState();
+    const a = data.profiles[0];
+    a.projects = [{ id: 'one', name: '订单', code: 'ABC', group: '服务', enabled: true, description: '', query: [], url: 'http://private/' }];
+    data.profiles.push({ ...a, id: 'second', name: '测试' });
+    const rows = projectScopeRows(data);
+    expect(rows.map(row => row.id)).toEqual(['default:one', 'second:one']);
+    expect(rows[1].filter).toContain('测试 订单 abc 服务');
+    expect(JSON.stringify(rows)).not.toMatch(/private|127\.0\.0\.1/);
+  });
+});
 
 const core: PluginRegistry = {
   workspaces: { projects: 'core', 'lan-hosts': 'core' }, tools: {}, features: {},

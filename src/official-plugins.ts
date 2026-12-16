@@ -164,6 +164,7 @@ async function readSnapshot(epoch: number) {
       // Cookies are shared with other tabs. Do not adopt a new identity or
       // changed permissions in this tab without resetting the workspace.
       if (data.access && ((data.access.visitor || '') !== (access.visitor || '') ||
+          data.access.projectScopeId !== access.projectScopeId ||
           JSON.stringify(sessionServices(data.access)) !== JSON.stringify(access.services))) {
         window.dispatchEvent(new Event('devkit:session-required'));
         return;

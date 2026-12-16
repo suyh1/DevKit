@@ -1,4 +1,5 @@
 {
+  "desktopCommand": "check-offline.mjs",
   "sources": [
     "server/api-sharing-view.mjs",
     "server/api-workspace.mjs",

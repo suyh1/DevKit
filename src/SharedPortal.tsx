@@ -382,10 +382,11 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
       : value;
     const grants = (current: Session) => JSON.stringify(sessionServices({ services: current.services }));
     const sameScope = !!session?.authenticated && normalized.authenticated &&
-      (session.visitor || '') === (normalized.visitor || '') && session.role === normalized.role && grants(session) === grants(normalized);
+      (session.visitor || '') === (normalized.visitor || '') && session.projectScopeId === normalized.projectScopeId &&
+      session.role === normalized.role && grants(session) === grants(normalized);
     if (session?.authenticated && !sameScope) {
       returnFocus.current = null;
-      if (!normalized.authenticated || session.visitor !== normalized.visitor) clearPortalPickups();
+      if (!normalized.authenticated || session.visitor !== normalized.visitor || session.projectScopeId !== normalized.projectScopeId) clearPortalPickups();
       if (history.state?.creation) history.replaceState(null, '');
       sharedTabs.reset();
       setWorkspaceEpoch(epoch => epoch + 1);
@@ -621,7 +622,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
           />
         </Suspense>
       )}
-      {session?.authenticated && <CommandPalette key={`search-${workspaceEpoch}`} open={searchOpen} onClose={() => setSearchOpen(false)} pages={available.map(item => item.id)} />}
+      {session?.authenticated && !locked && <CommandPalette key={`search-${workspaceEpoch}`} open={searchOpen} onClose={() => setSearchOpen(false)} pages={available.map(item => item.id)} />}
       {session?.authenticated && <>
         <aside className="portal-sidebar"><div className="portal-nav-heading"><span className="portal-nav-caption">共享工作台 ({available.length})</span>{sortAction}</div><PortalNavigation modules={available} page={page} navigate={navigate} pinned={pinned} recent={recentPages} view={navView} onViewChange={changeNavView} onTogglePin={togglePin} onManageOrder={event => setOrderTrigger(event.currentTarget)} /><p>共享主机 <strong>{location.host}</strong></p></aside>
         <NavigationSheet open={drawerOpen} close={() => setDrawerOpen(false)}><header><strong>共享工作台 ({available.length})</strong>{sortAction}<button className="secondary-button" aria-label="关闭共享导航" onClick={() => setDrawerOpen(false)}><X size={18} /></button></header><PortalNavigation modules={available} page={page} navigate={navigate} pinned={pinned} recent={recentPages} view={navView} onViewChange={changeNavView} onTogglePin={togglePin} onManageOrder={event => setOrderTrigger(event.currentTarget)} /></NavigationSheet>
@@ -662,7 +663,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
             {page && active?.enabled && <div className="portal-context-row"><ProjectReturn page={page} /><details className="portal-access">
               <summary>主机与权限 <span>{location.host}</span></summary>
               <p>{summary}。{declaration ? declaration.portalDescription ?? declaration.description : ({
-                projects: '从当前浏览器打开入口，检测由共享主机发起。',
+                projects: session.projectScopeId ? '只显示主机分配的项目，可从当前浏览器打开和导出可见入口。' : '从当前浏览器打开入口，检测由共享主机发起。',
                 transfer: '文件、文字和链接经共享收件箱传送，受保护内容需输入取件密码。',
                 'file-shares': '从共享主机下载已发布的文件。',
                 'lan-hosts': '连接由共享主机发起，目标地址见各连接。',
@@ -700,7 +701,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
                 <p>请联系主机管理者检查服务开放设置。</p>
               </section>
             )}
-            {services.projects.enabled && (
+            {services.projects.enabled && (!locked || canEditSection(services.projects)) && (
               <WorkspacePane id="panel-projects"
                 className="portal-page portal-projects-page"
                 hidden={page !== "projects"}

@@ -4,7 +4,8 @@ import { mkdtemp, mkdir, readFile, realpath, symlink, writeFile, rm, rmdir } fro
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createPackage } from '@electron/asar';
-import { buildFingerprint, desktopSources, releaseTargets, sha256, validateIdentity, verifyDesktopResources, verifyReleaseSearch, verifyRuntime } from './release-integrity.mjs';
+import { buildFingerprint, desktopCommand, desktopSources, releaseTargets, sha256, validateIdentity, verifyDesktopResources, verifyReleaseSearch, verifyRuntime } from './release-integrity.mjs';
+import { fileURLToPath } from 'node:url';
 import { desktopLocales } from './desktop-locales.mjs';
 import { cleanArtifacts } from './clean-artifacts.mjs';
 import { supportedPluginFor, validateCatalog } from '../server/plugin-catalog.mjs';
@@ -101,6 +102,22 @@ test('release collection rejects modified, stale and wrong-architecture packages
   assert.deepEqual(macTarget, { platform: 'darwin', arch: 'arm64', format: 'dmg', folder: 'macos-arm64', name: 'DevKit_1.4.0_arm64.dmg' });
   validateIdentity({ ...macTarget, version: '1.4.0', buildSha256: 'build', sha256: sha256(bytes), bytes: bytes.length }, macTarget, '1.4.0', bytes, 'build');
 });
+test('desktop-only command has reproducible bytes and all launchers route it without a window', async () => {
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  const command = await desktopCommand(root);
+  assert.equal(command.archive, 'check-offline.mjs');
+  assert.equal(sha256(command.content), sha256((await desktopCommand(root)).content));
+  assert.doesNotMatch(command.content.toString(), /official-plugins|document\.querySelector|window\.devkit/);
+  const policy = JSON.parse(await readFile(path.join(root, 'scripts/runtime-assets.json')));
+  assert.ok(!policy.sources.includes(command.archive));
+  for (const name of ['build/cli/devkit-macos.sh','build/cli/devkit.cmd','scripts/make-deb.py']) {
+    const script = await readFile(path.join(root, name), 'utf8');
+    assert.match(script, /ELECTRON_RUN_AS_NODE=1/);
+    assert.match(script, /app\.asar[\\/]desktop-cli\.mjs/);
+    if (name.endsWith('.py')) assert.ok(script.includes('plugin|offline|'));
+  }
+});
+
 test('runtime inspection detects stale lazy chunks, desktop source and app versions in real ASAR archives', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'devkit-release-check-'));
   try {
@@ -211,6 +228,8 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     const unknownReleaseFile = await put('release-1.4.0/my-notes.txt');
     const portableData = await put('release-1.3.0/DevKit-win32-x64/configs/projects.json');
     const work = await put('desktop-runtime/DevKit-win32-x64/resources/app.asar');
+    const commandWork = await put('desktop-package-AbC123/linux-arm64/check-offline.mjs');
+    const customCommand = await put('user-files/check-offline.mjs');
     const testData = await put('project-server-check-AbC789/first/configs/projects.json');
     const unrecognizedVersion = await put('release-99.0.0/notes.txt');
     const options = { pluginIds:validateCatalog(fixtureCatalog(),publicKey).map(p=>p.id), directory: fixture, includeWork: true, deduplicate: true };
@@ -218,6 +237,8 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     assert.deepEqual(preview.kept, ['1.10.0', '1.10.0-rc.1']);
     await readFile(old);
     const result = await cleanArtifacts(options);
+    await assert.rejects(readFile(commandWork), { code: 'ENOENT' });
+    await readFile(customCommand);
     assert.deepEqual(result, preview);
     for (const item of [nsis7z, nsisZip]) await assert.rejects(readFile(item), { code: 'ENOENT' });
     await readFile(unrelatedZip);

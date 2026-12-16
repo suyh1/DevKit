@@ -109,6 +109,21 @@ it('allows retry after the initial timeout instead of reporting empty access', a
   expect(current().ready).toBe(true);
 });
 
+it('locks a stale tab when the same visitor changes project selection with identical service grants', async () => {
+  const expired = vi.fn(lockPluginSession);
+  window.addEventListener('devkit:session-required', expired);
+  const user = visitor('甲');
+  user.services.projects.enabled = true;
+  setRemoteAccess({ ...user, projectScopeId: 'first' });
+  changePluginSession(false);
+  fetchMock.mockResolvedValueOnce(response())
+    .mockResolvedValueOnce(Response.json({ access: { ...user, projectScopeId: 'second' } }));
+  await refreshOfficialPlugins();
+  await refreshOfficialPlugins();
+  expect(expired).toHaveBeenCalledTimes(1);
+  await expect(remoteRequest('monitor', 'sources')).rejects.toThrow(/失效/);
+});
+
 it('ignores late success and late 401 after changing visitors', async () => {
   const expired = vi.fn();
   window.addEventListener('devkit:session-required', expired);

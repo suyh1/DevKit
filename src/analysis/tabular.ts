@@ -1,19 +1,9 @@
+import { csv } from './csv';
 import { jsonTree, type JsonNode } from '../result-model';
 import { formatJson } from '../json-format';
 import { parseCsv } from '../practical';
 export type Opt = Record<string, string>;
-export function csv(rows: unknown[][]) {
-  return rows
-    .map((row) =>
-      row
-        .map((item) => {
-          const text = item == null ? '' : String(item);
-          return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
-        })
-        .join(','),
-    )
-    .join('\r\n');
-}
+export { csv };
 export function table(input: string, strict = true) {
   const first = input.split(/\r?\n/, 1)[0].replace(/"(?:[^"]|"")*"/g, '');
   const [header, ...rows] = parseCsv(input, first.includes('\t') ? '\t' : ',', !strict);

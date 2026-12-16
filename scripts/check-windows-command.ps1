@@ -24,6 +24,8 @@ if ($process.ExitCode -ne 0 -or (Test-Path -LiteralPath $obsolete) -or [IO.File]
 $launcher = Join-Path $destination 'bin/devkit.cmd'
 $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
 if ((Get-Command devkit -CommandType Application).Source -ine $launcher) { throw 'The installer did not register devkit.cmd' }
+node scripts/check-installed-offline.mjs $launcher
+if ($LASTEXITCODE -ne 0) { throw 'Installed offline command verification failed' }
 devkit plugin list --json | node scripts/check-plugin-list.mjs
 if ($LASTEXITCODE -ne 0) { throw 'Unexpected installed plugin catalog' }
 $env:ELECTRON_RUN_AS_NODE = '1'

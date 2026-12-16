@@ -15,6 +15,8 @@ import type { ReactNode } from "react";
 import { Radio, RefreshCw, Plus, CheckCheck, Shield, Sparkles, RotateCcw, Search, ChevronDown } from "lucide-react";
 import { isProjectDesktop, projectRequest } from "./project-api";
 import type { Sharing, SharingAudit } from "./project-api";
+import type { ProjectState } from '../shared/projects.mjs';
+import VisitorProjectScope, { projectScopeRows, scopedVisitor } from './VisitorProjectScope';
 import { emptySharingServices, visitorServices } from "../shared/sharing.mjs";
 import type { SharingServices } from "../shared/sharing.mjs";
 import { Modal, ModalForm, Field } from "./project-components";
@@ -331,6 +333,19 @@ function SharingPanel({
     [saved, setSaved] = useState(0);
   const [audit, setAudit] = useState<SharingAudit[] | null>(null);
   const [auditError, setAuditError] = useState('');
+  const [projectRows, setProjectRows] = useState<ReturnType<typeof projectScopeRows> | null>(null);
+  const [projectError, setProjectError] = useState('');
+  const projectRequestId = useRef(0);
+  async function loadProjectRows() {
+    const request = ++projectRequestId.current;
+    setProjectRows(null); setProjectError('');
+    try {
+      const data = await projectRequest<ProjectState>('get');
+      if (request === projectRequestId.current) setProjectRows(projectScopeRows(data));
+    } catch (error) {
+      if (request === projectRequestId.current) setProjectError((error as Error).message);
+    }
+  }
   async function loadAudit() {
     setAudit(null); setAuditError('');
     try { setAudit(await projectRequest<SharingAudit[]>('sharing-audit')); }
@@ -764,9 +779,11 @@ function SharingPanel({
                     请至少选择一个服务后开启共享。如需关闭所有访问，请使用“停止共享”。
                   </p>
                 )}
-                <FloatingDetails className="sharing-production">
+                <FloatingDetails className="sharing-production" onToggle={event => {
+                  if (event.currentTarget.open) void loadProjectRows();
+                }}>
                   <summary>访客权限{draft.visitors?.length ? `（${draft.visitors.length}）` : ''}</summary>
-                  <p>每名访客使用自己的名称和口令。共享服务设置限定访客可获得的权限。快捷授权和清空权限仅影响当前可用的栏目。</p>
+                  <p>每名访客使用自己的名称和口令。快捷授权保留已有项目限制。关闭此面板后应用设置，权限变更的访客需重新登录。</p>
                   {(draft.visitors || []).map((visitor, index) => {
                     const change = (next: typeof visitor) => setDraft({ ...draft, visitors: draft.visitors!.map((row, position) => position === index ? next : row) });
                     const existing = visitor.hasPassword === true;
@@ -776,6 +793,7 @@ function SharingPanel({
                       if (!service.enabled) return [];
                       const extra = item.permissions.filter(({ key }) => service[key]).map(({ label }) => label);
                       const read = item.id === 'file-shares' ? '下载' : '查看';
+                      if (item.id === 'projects' && visitor.projectScope?.mode === 'selected') return ['项目中心（仅已选项目，只读）'];
                       return [`${item.name}（${[read, ...extra].join('、')}）`];
                     });
                     const setVisitorBatch = (mode: 'readonly' | 'mirror' | 'clear') => {
@@ -793,7 +811,7 @@ function SharingPanel({
                           }
                         }
                       }
-                      change({ ...visitor, services: applyAvailable(visitor.services, next) });
+                      change(scopedVisitor({ ...visitor, services: applyAvailable(visitor.services, next) }));
                     };
                     return <fieldset className="sharing-visitor" key={index}><legend>{visitor.name || '新访客'}</legend>
                       <div className="pc-form-grid">
@@ -807,13 +825,22 @@ function SharingPanel({
                       </div>
                       {serviceCatalog.map(item => {
                         const name = item.id, service = visitor.services[name];
-                        const patch = (key: string, value: boolean) => change({ ...visitor, services: { ...visitor.services, [name]: { ...service, [key]: value } } });
+                        const patch = (key: string, value: boolean) => {
+                          const next = { ...visitor, services: { ...visitor.services, [name]: { ...service, [key]: value } } };
+                          if (name === 'projects' && key === 'enabled' && value && visitor.projectScope?.mode === 'closed')
+                            return change(scopedVisitor(next, { version: 1, mode: 'selected', allow: [] }));
+                          change(scopedVisitor(next));
+                        };
                         return <div className="sharing-visitor-service" key={name}><label><input className="form-check" type="checkbox" checked={service.enabled} disabled={!draft.services[name].enabled} onChange={event => patch('enabled', event.target.checked)} />{item.name}</label>
-                          {service.enabled && item.permissions.map(permission => {
+                          {service.enabled && !(name === 'projects' && visitor.projectScope?.mode === 'selected') && item.permissions.map(permission => {
                             const {key,label} = permission;
                             const available = allowPreset(permission,true) && !!(draft.services[name] as Record<string, boolean>)[key];
                             return <label key={key}><input className="form-check" type="checkbox" checked={available && service[key]} disabled={!available} onChange={event => patch(key, event.target.checked)} />{label}</label>;
                           })}
+                          {name === 'projects' && (service.enabled || visitor.projectScope) &&
+                            <VisitorProjectScope visitor={visitor} rows={projectRows} error={projectError}
+                              refresh={() => void loadProjectRows()} globalEnabled={draft.services.projects.enabled}
+                              sharedPassword={draft.allowDefault !== false} change={change} />}
                         </div>;
                       })}
                       <p className="sharing-effective"><strong>生效权限</strong> {grants.length ? grants.join('；') : '暂无可访问的栏目'}</p>

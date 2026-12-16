@@ -2,8 +2,45 @@ import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { appendFile, readFile, rename, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { sharingServices } from '../shared/sharing.mjs';
+import { LIMITS } from '../shared/projects.mjs';
 
 const fail = message => { throw new Error(message); };
+const closed = { version: 1, mode: 'closed' };
+const readOnly = enabled => ({ enabled, edit: false, probe: false, configBackup: false });
+
+// Missing means the legacy, service-wide grant. Never interpret an empty
+// selection, invalid identifier or newer version as a service-wide grant.
+function checkedScope(value) {
+  if (value?.version !== 1) fail('项目范围版本无效，请重新选择。');
+  if (value.mode === 'closed' || value.mode === 'inherit') return { version: 1, mode: value.mode };
+  if (value.mode !== 'selected' || !Array.isArray(value.allow) ||
+      value.allow.length > LIMITS.projects * LIMITS.profiles ||
+      !value.allow.every(key => typeof key === 'string' && /^[\w-]{1,80}:[\w-]{1,80}$/.test(key)))
+    fail('项目范围无效，请重新选择档案和项目。');
+  return { version: 1, mode: 'selected', allow: [...new Set(value.allow)].sort() };
+}
+
+// Older hosts only read services. Store restricted project grants as disabled
+// there, so a downgrade cannot silently reopen the entire project directory.
+export function storeVisitor(visitor) {
+  const scope = visitor.projectScope;
+  if (!scope || scope.mode !== 'selected') return visitor;
+  return {
+    ...visitor, services: { ...visitor.services, projects: readOnly(false) },
+    projectScope: { ...scope, active: visitor.services.projects.enabled },
+  };
+}
+
+export function restoreVisitor(visitor) {
+  if (!Object.hasOwn(visitor, 'projectScope')) return visitor;
+  let scope;
+  try { scope = checkedScope(visitor.projectScope); }
+  catch { scope = closed; }
+  if (scope.mode === 'inherit') return { ...visitor, projectScope: scope };
+  const active = scope.mode === 'selected' && visitor.projectScope.active === true;
+  return { ...visitor, projectScope: scope, services: { ...visitor.services, projects: readOnly(active) } };
+}
+
 export function passwordRecord(password) {
   if (typeof password !== 'string' || password.length < 8 || password.length > 128) fail('访问口令需为 8–128 字符。');
   const salt = randomBytes(16).toString('hex');
@@ -26,7 +63,11 @@ export function updateVisitors(input, previous = [], declarations) {
     const existing = previous.find(record => record.name === name);
     const credentials = item.password ? passwordRecord(item.password) : existing;
     if (!credentials) fail(`请设置访客 ${name} 的访问口令。`);
-    return { name, salt: credentials.salt, hash: credentials.hash, services: sharingServices({ services: item.services }, declarations) };
+    const services = sharingServices({ services: item.services }, declarations);
+    const value = item.projectScope === undefined ? existing?.projectScope : item.projectScope;
+    const scope = value === undefined ? undefined : checkedScope(value);
+    if (scope && scope.mode !== 'inherit') services.projects = readOnly(scope.mode === 'selected' && services.projects.enabled);
+    return { name, salt: credentials.salt, hash: credentials.hash, services, ...(scope && { projectScope: scope }) };
   });
 }
 export function createSharingAudit(directory) {

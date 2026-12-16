@@ -120,7 +120,7 @@ def verify_runtime(archive, source, architecture, compression):
         assert report['webKitRequired'] is False
         assert (root / 'opt/devkit/resources/app.asar').stat().st_size > 0
         launcher = (root / 'opt/devkit/bin/devkit').read_text(encoding='utf-8')
-        assert 'ELECTRON_RUN_AS_NODE=1' in launcher and 'app.asar/server/desktop-plugin-cli.mjs' in launcher
+        assert 'plugin|offline|' in launcher and 'ELECTRON_RUN_AS_NODE=1' in launcher and 'app.asar/desktop-cli.mjs' in launcher
         assert '--no-sandbox' not in launcher
     print(json.dumps({ 'package': str(source), 'architecture': architecture, 'dataCompression': compression, 'minimumGlibc': report['minimumGlibc'], 'files': sum(entry.isfile() for entry in entries), 'directories': sum(entry.isdir() for entry in entries), 'emptyRootExtraction': True, 'noWebKitDependency': True, 'noSystemLibraryFiles': True, 'sandboxMode': '4755 root:root' }, indent=2))
 

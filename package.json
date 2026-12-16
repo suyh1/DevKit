@@ -35,7 +35,7 @@
     "clean:artifacts": "node scripts/clean-artifacts.mjs",
     "test:release": "node --test scripts/release-integrity.check.mjs scripts/generate-release-notes.check.mjs scripts/release-build-plan.check.mjs scripts/server-runtime-files.check.mjs",
     "verify:release": "node scripts/verify-release.mjs",
-    "test:projects": "node --test server/projects.check.mjs server/config-restore.check.mjs server/config-plugin-cli.check.mjs server/plugin-recovery.check.mjs",
+    "test:projects": "node --test server/projects.check.mjs server/config-restore.check.mjs server/config-plugin-cli.check.mjs server/plugin-recovery.check.mjs test/project-scope.check.mjs",
     "test:nginx": "node --test server/nginx.check.mjs server/nginx-inspection.check.mjs",
     "test:monitor": "node --test server/monitor.check.mjs",
     "test:logs": "node --test server/log-center.check.mjs",

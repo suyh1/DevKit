@@ -5,6 +5,7 @@ export type RemoteAccess = {
   role: "viewer" | "editor" | "owner";
   nginxControl?: boolean;
   visitor?: string;
+  projectScopeId?: string;
 };
 let access: RemoteAccess | null = null;
 export const setRemoteAccess = (value: RemoteAccess | null) => {
@@ -42,6 +43,11 @@ export function setSharedRequestError(error: string, locked = false) {
 }
 export async function fetchSharedHost(path: string, options: RequestInit) {
   if (sessionLocked && !path.startsWith('/api/sharing/')) throw new Error(requestError);
+  if (access && /^\/api\/(?:projects|monitor)\//.test(path)) {
+    const headers = new Headers(options.headers);
+    headers.set('X-DevKit-Project-Scope', access.projectScopeId ?? 'full');
+    options = { ...options, headers };
+  }
   try {
     return await fetch(path, { ...options, credentials: 'same-origin' });
   } catch (failure) {

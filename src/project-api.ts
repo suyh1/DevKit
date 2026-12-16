@@ -53,7 +53,8 @@ export type Sharing = {
   addresses: string[];
   directory: string;
 };
-export type SharingVisitor = { name: string; services: SharingServices; password?: string; hasPassword?: boolean };
+export type ProjectScope = { version: 1; mode: 'inherit' | 'closed' } | { version: 1; mode: 'selected'; allow: string[] };
+export type SharingVisitor = { name: string; services: SharingServices; password?: string; hasPassword?: boolean; projectScope?: ProjectScope };
 export type SharingAudit = { at: string; visitor: string; action: string; outcome: string };
 export type ConfigPluginSnapshot = {
   pluginInventory?: PluginBackupRecord[];
@@ -76,6 +77,7 @@ export type Session = {
   nginxControl?: boolean;
   authenticated: boolean;
   visitor?: string;
+  projectScopeId?: string;
   role: "owner" | "editor" | "viewer";
 };
 export type Health = {
@@ -135,6 +137,7 @@ export async function projectRequest<T>(
     body: payload === undefined ? undefined : JSON.stringify(payload),
   });
   const result = await response.json();
+  if (requestAccess !== remoteAccess() && !['login', 'logout'].includes(action)) throw new Error('共享身份已变更，请刷新后重试。');
   if (response.status === 401 && requestAccess === remoteAccess() && !['session', 'login', 'logout'].includes(action)) window.dispatchEvent(new Event('devkit:session-required'));
   if (!response.ok)
     throw new Error(result.error || `请求失败（${response.status}）`);

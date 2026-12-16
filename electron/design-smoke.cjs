@@ -363,7 +363,9 @@ module.exports = async function designSmoke(window, output) {
         assert.equal(appearance.overflow, false, `${style}/${mode}/${width} fits`);
         assert.equal(appearance.saved.themeStyle, style);
         assert.equal(appearance.saved.theme, mode);
-        if (style === require('./theme-fixtures.cjs').styles[5]) assert.equal(appearance.panelRadius, '22px');
+        if (style === require('./theme-fixtures.cjs').styles[5]) {
+          assert.equal(appearance.panelRadius, width <= 560 ? '12px' : '22px', `${style}/${mode}/${width} panel radius`);
+        }
         if (style === require('./theme-fixtures.cjs').styles[6]) await require('./check-transparency.cjs')(window);
         if (style === require('./theme-fixtures.cjs').styles[7]) assert.ok(appearance.heroImage.includes('linear-gradient'), 'gradient hero must render in both modes');
         if (style === require('./theme-fixtures.cjs').styles[8]) assert.equal(appearance.heroBorder, 'double');

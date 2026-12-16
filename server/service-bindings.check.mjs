@@ -188,6 +188,27 @@ function visitorRequest(runtime, services, section = 'panel') {
   return { send, records, revoke() { current = false; } };
 }
 
+test('a signed service reading the built-in monitor receives only its visitor project scope', async t => {
+  const { plugins, directory } = await fixture(t);
+  const calls = [];
+  const runtime = createPluginServices({ plugins, directory, managers: {
+    monitor: () => ({ request: (_action, _payload, access) => calls.push(access) }),
+  } });
+  try {
+    const services = { panel: { enabled: true, review: true }, monitor: { enabled: true }, projects: { enabled: true } };
+    const { send } = visitorRequest(runtime, services);
+    const projectAllow = new Set(['production:orders']);
+    assert.equal((await send('save', {}, { projectAllow })).status, 200);
+    assert.equal(calls[0].allowProjects, true);
+    assert.deepEqual(calls[0].projectAllow, projectAllow);
+    assert.equal(calls[0].allowWebhook, false);
+    assert.equal(calls[0].allowEdit, false);
+    services.projects.enabled = false;
+    assert.equal((await send('save')).status, 200);
+    assert.equal(calls[1].allowProjects, false);
+  } finally { await runtime.close(); }
+});
+
 test('signed operations restrict callers, body, bytes, verbs, deferred writes, audit and session changes', async t => {
   const { plugins, directory } = await fixture(t);
   let beforeWrite = () => {};

@@ -11,4 +11,4 @@ while [ -L "$launcher" ]; do
 done
 resources=$(CDPATH= cd -P "$(dirname "$launcher")/.." && pwd)
 export ELECTRON_RUN_AS_NODE=1
-exec "$resources/../MacOS/DevKit" "$resources/app.asar/server/desktop-plugin-cli.mjs" "$@"
+exec "$resources/../MacOS/DevKit" "$resources/app.asar/desktop-cli.mjs" "$@"

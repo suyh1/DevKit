@@ -1,4 +1,5 @@
-import { csv, type Opt } from './tabular';
+import { csv } from './csv';
+import type { Opt } from './tabular';
 export function tokens(input: string, o: Opt) {
   const out: Record<string, string> = Object.create(null);
   const clean = (x: string) =>

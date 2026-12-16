@@ -68,6 +68,27 @@
 .sharing-visitor-batch .text-button { padding: 3px 8px; min-height: 26px; font-size: 12px; }
 .sharing-visitor-service { display: flex; flex-wrap: wrap; gap: 5px 12px; margin: 6px 0; font-size: 12.5px; }
 .sharing-visitor-service label { display: inline-flex; align-items: center; gap: 5px; }
+.sharing-visitor legend { max-width: 100%; overflow-wrap: anywhere; }
+.sharing-visitor-service label { min-width: 0; overflow-wrap: anywhere; }
+.sharing-scope {
+  flex: 1 0 100%; min-width: 0; box-sizing: border-box; padding: 9px;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px;
+  border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere;
+}
+.sharing-scope .segmented-control { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); min-width: 0; }
+.sharing-scope .segmented-control button { min-width: 0; padding: 5px 2px; white-space: normal; line-height: 1.4; }
+.sharing-scope p { margin: 0; color: var(--muted); }
+.sharing-scope p.sharing-scope-warning { color: var(--warning); }
+.sharing-scope details { min-width: 0; }
+.sharing-scope summary { cursor: pointer; }
+.sharing-scope .text-control { box-sizing: border-box; width: 100%; min-width: 0; margin-block: 5px; }
+.scope-tools { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.scope-tools .text-button { font-size: inherit; min-height: 28px; padding: 2px; }
+.scope-rows { display: grid; grid-template-columns: minmax(0, 1fr); overflow: auto; max-height: min(34vh, 230px); }
+.sharing-scope .scope-rows label { gap: 8px; padding: 6px; border-bottom: 1px solid var(--line); }
+.scope-rows label:has(:checked) { background: var(--tint); }
+.scope-rows input { flex-shrink: 0; }
+.scope-rows small { display: block; color: var(--muted); }
 .sharing-audit { max-height: 190px; overflow: auto; padding-inline-start: 17px; font-size: 12px; overflow-wrap: anywhere; }
 
 .global-sharing-button > small { color: var(--muted); font-size: 11.5px; }

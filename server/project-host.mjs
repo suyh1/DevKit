@@ -3,7 +3,7 @@ import http from "node:http";
 import https from "node:https";
 import { isIP } from "node:net";
 import { readFile } from "node:fs/promises";
-import { randomBytes, createHash } from "node:crypto";
+import { randomBytes, createHash, createHmac } from "node:crypto";
 import { browserAssets, csp, jsonBody, localAddresses, serveAsset } from './browser-http.mjs';
 import { downloadTransfer } from './transfer-download.mjs';
 import path from "node:path";
@@ -13,7 +13,7 @@ import { probeProjects } from "./project-probe.mjs";
 import { mergeProjectEdit, projectView } from "./project-access.mjs";
 import { createSharedWorkspaces, reservedSessionAction } from './shared-workspaces.mjs';
 import { restoredServices, sharingServices, sharingAliases, hasLegacySharing, visitorServices } from '../shared/sharing.mjs';
-import { createSharingAudit, matchesPassword, passwordRecord, updateVisitors } from './sharing-visitors.mjs';
+import { createSharingAudit, matchesPassword, passwordRecord, restoreVisitor, storeVisitor, updateVisitors } from './sharing-visitors.mjs';
 import { webTransferLimit } from './lan-sftp.mjs';
 import { builtInWorkspaces, isEntryKey } from '../shared/workspace-plugins.mjs';
 import { sharedPluginSnapshot, workspacePluginFor, protocolOperation } from './workspace-plugins.mjs';
@@ -37,6 +37,26 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
   const audit = managers.pluginServices?.auditLog ?? createSharingAudit(store.directory);
   let server, activeContext,
     settings = await store.settings();
+  settings.visitors = visitorsFor(settings).map(restoreVisitor);
+  const scopeKey = randomBytes(32);
+  function scopeIdentity(visitor) {
+    if (visitor?.projectScope?.mode !== 'selected') return {};
+    return { projectScopeId: createHmac('sha256', scopeKey)
+      .update(JSON.stringify([visitor.name, visitor.projectScope])).digest('hex') };
+  }
+  async function saveSettings(next) {
+    // Keep only the original grants, without credentials or project contents.
+    // Persist the snapshot and the new policy in the same atomic rewrite.
+    const migration = !settings.beforeProjectScopes && visitorsFor(settings).some(old =>
+      !old.projectScope && next.visitors.some(v => v.name === old.name && v.projectScope));
+    if (migration) next.beforeProjectScopes = {
+      at: new Date().toISOString(), projects: settings.services?.projects,
+      visitors: settings.visitors.map(({ name, services, projectScope }) =>
+        ({ name, projects: services.projects, projectScope })),
+    };
+    await store.saveSettings({ ...next, visitors: next.visitors.map(storeVisitor) });
+    if (migration) audit.record('', 'projects.scope-migration', 'ok');
+  }
   const sessions = new Map(),
     attempts = new Map();
   function revoke(token) {
@@ -71,7 +91,8 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
     hasPassword: !!settings.hash,
     allowDefault: settings.allowDefault !== false,
     tls: tlsFor(settings),
-    visitors: visitorsFor(settings).map(({ name, services }) => ({ name, services: fromDisk({ services },schema), hasPassword: true })),
+    visitors: visitorsFor(settings).map(({ name, services, projectScope }) =>
+      ({ name, services: fromDisk({ services },schema), hasPassword: true, ...(projectScope && { projectScope: structuredClone(projectScope) }) })),
     addresses: server?.listening
       ? (settings.tls?.hostname ? [settings.tls.hostname] : settings.host === "127.0.0.1" ? ["127.0.0.1"] : localAddresses()).map(
           (ip) => `${settings.tls ? 'https' : 'http'}://${ip}:${server.address().port}/`,
@@ -97,7 +118,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
     }
     if (disableAutoStart) {
       settings = { ...settings, autoStart: false };
-      await store.saveSettings(settings);
+      await saveSettings(settings);
     }
     await audit.flush();
     return status();
@@ -124,7 +145,11 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
       autoStart: input.autoStart === true,
       allowDefault: input.allowDefault === undefined ? settings.allowDefault !== false : input.allowDefault === true,
       tls: normalizeTls(input.tls === undefined ? settings.tls : input.tls),
-      visitors: updateVisitors(input.visitors, visitorsFor(settings).map(v => ({ ...v, services: fromDisk(v,schema) })),schema),
+      // Desktop auto-start supplies the saved file. The standalone service
+      // omits visitors. Interactive edits never include stored credentials.
+      visitors: updateVisitors(Array.isArray(input.visitors)
+        ? input.visitors.map(v => v?.salt && v?.hash ? restoreVisitor(v) : v)
+        : input.visitors, visitorsFor(settings).map(v => ({ ...v, services: fromDisk(v,schema) })),schema),
     };
     if (input.password) next = { ...next, ...passwordRecord(input.password) };
     if (next.allowDefault && !next.hash) throw new Error("首次开启共享时请设置至少 8 位访问口令。");
@@ -134,7 +159,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
     const allowed = await browserAssets(dist, "portal.html");
     const hosts = new Set(["localhost", ...localAddresses(), ...(next.tls?.hostname ? [next.tls.hostname] : [])]);
     if (server?.listening && settings.host === next.host && server.address().port === next.port && tlsVersion === activeContext.tlsVersion) {
-      await store.saveSettings(next);
+      await saveSettings(next);
       const globalChanged = settings.hash !== next.hash || (settings.allowDefault !== false) !== next.allowDefault || JSON.stringify(settings.services) !== JSON.stringify(next.services);
       const updated = new Map(next.visitors.map(visitor => [visitor.name, visitor]));
       const revoked = new Set(visitorsFor(settings).filter(visitor => JSON.stringify(visitor) !== JSON.stringify(updated.get(visitor.name))).map(visitor => visitor.name));
@@ -189,17 +214,19 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
         const visitor = session?.visitor ? visitorsFor(publication).find(item => item.name === session.visitor) : undefined;
         const authorized = !!session && session.expires > Date.now() && (session.visitor ? !!visitor : publication.allowDefault !== false);
         const services = visitor ? visitorServices(published, visitor.services) : published;
-        const next = { services, ...sharingAliases(services) };
+        const projectScope = visitor?.projectScope;
+        const projectAllow = projectScope?.mode === 'selected' ? new Set(projectScope.allow) : undefined;
+        const next = { services, ...sharingAliases(services), projectAllow };
         // Registry availability can change while a visitor edits a draft. Keep
         // the authenticated publication stable until its grants are changed.
         // Only the live intersection above authorizes requests and assets.
         const publishedScope = visitor ? visitorServices(publication.services, visitor.services) : publication.services;
-        const capabilities = authorized ? { ...next, services:publishedScope, visitor: session.visitor } : {};
+        const capabilities = authorized ? { ...sharingAliases(services), services:publishedScope, visitor: session.visitor, ...scopeIdentity(visitor) } : {};
         if (url.pathname === '/api/official-plugins' || url.pathname.startsWith('/official-plugins/assets/')) {
           if (!authorized) return json(401, { error: '请先登录共享工作台。' });
           if (request.method !== 'GET') return json(405, { error: '共享访客只能查看已开放的插件。' });
           const snapshot = sharedPluginSnapshot(officialPlugins, services);
-          if (url.pathname === '/api/official-plugins') return json(200, { ...snapshot, access: { visitor: session.visitor, services:publishedScope } });
+          if (url.pathname === '/api/official-plugins') return json(200, { ...snapshot, access: { visitor: session.visitor, services:publishedScope, ...scopeIdentity(visitor) } });
           const { revisions, searchId } = snapshot;
           const prefix = searchId && '/official-plugins/assets/' + searchId + '/';
           if (prefix && url.pathname.startsWith(prefix)) {
@@ -284,7 +311,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           );
           return json(200, {
             authenticated: true,
-            ...sharingAliases(granted), services: granted, visitor: name,
+            ...sharingAliases(granted), services: granted, visitor: name, ...scopeIdentity(name ? account : undefined),
             role: granted.projects.edit ? "editor" : "viewer",
           });
         }
@@ -304,6 +331,10 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           if (!authorized)
             return json(401, { error: "请先登录共享工作台。" });
           const [, , segment, operation] = url.pathname.split('/');
+          const expectedScope = request.headers['x-devkit-project-scope'];
+          if (expectedScope && (segment === 'projects' || segment === 'monitor') &&
+              expectedScope !== (scopeIdentity(visitor).projectScopeId ?? 'full'))
+            return json(401, { error: '项目授权已变更，请重新登录。' });
           let section=segment;
           if (segment.includes('%')) {
             const key=segment.replaceAll('%2F','/');
@@ -332,7 +363,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           }
           if (services[section]?.enabled && operation && managers.pluginServices?.supports(section)) {
             return await managers.pluginServices.guest({ section, action: operation, request, response, url, json, body,
-              services, session, token, audit, ensureCurrentSession });
+              services, session, token, audit, ensureCurrentSession, projectAllow });
           }
           if (url.pathname === '/api/sharing/configs.zip' && request.method === 'GET') {
             if (!services.projects.configBackup) return json(403, { error: '未授予下载工作台配置备份的权限。' });
@@ -445,7 +476,15 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           ) {
             const data = await store.get();
             ensureCurrentSession();
-            return json(200, projectView(data, services));
+            let visibleMonitors;
+            if (projectAllow && services.monitor.enabled &&
+                data.profiles.some(p => p.projects.some(row => row.resources?.monitor && projectAllow.has(p.id + ':' + row.id)))) {
+              await managers.prepare?.('monitor', services, 'get');
+              ensureCurrentSession();
+              visibleMonitors = await managers.monitor?.()?.request('visible-ids', {}, { projectAllow });
+              ensureCurrentSession();
+            }
+            return json(200, projectView(data, services, projectScope, visibleMonitors));
           }
           if (section === 'net-diag' && operation) {
             const access = services[section];
@@ -520,7 +559,9 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             if (!probe) return json(403, { error: "未授予项目探活权限。" });
             const payload = await body();
             ensureCurrentSession();
-            return json(200, await probeProjects(store, payload));
+            const result = await probeProjects(store, payload);
+            ensureCurrentSession();
+            return json(200, result);
           }
           if (section !== 'projects') return json(404, { error: '此栏目未开放或主机尚未启用对应插件。' });
           if (!edit)
@@ -543,8 +584,11 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           if (
             url.pathname === "/api/projects/snapshots" &&
             request.method === "GET"
-          )
-            return json(200, await store.snapshots());
+          ) {
+            const rows = await store.snapshots();
+            ensureCurrentSession();
+            return json(200, rows);
+          }
           if (url.pathname === '/api/projects/snapshot' && request.method === 'POST') {
             const value = await body();
             ensureCurrentSession();
@@ -560,6 +604,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             ensureCurrentSession();
             const id = await store.backup(value.name);
             audit.record(session.visitor, 'projects.backup', 'ok');
+            ensureCurrentSession();
             return json(200, { id });
           }
           if (
@@ -613,7 +658,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
     if (scopeChange) await closeListener(previous);
     try {
       await bind(listener, next);
-      await store.saveSettings(next);
+      await saveSettings(next);
     } catch (error) {
       if (listener.listening) await closeListener(listener);
       if (scopeChange) {
