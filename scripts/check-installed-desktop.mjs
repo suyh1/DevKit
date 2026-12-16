@@ -11,7 +11,7 @@ assert.ok(process.versions.electron && process.env.ELECTRON_RUN_AS_NODE === '1')
 const mac = process.platform === 'darwin';
 const bin = path.dirname(process.execPath);
 const directory = mac ? path.resolve(bin, '../../..') : bin;
-await verifyDesktopResources(directory, process.platform);
+await verifyDesktopResources(directory, process.platform, { installed: true });
 const server = path.join(bin, mac ? '../Resources' : 'resources', 'app.asar', 'server');
 const { saveConfigArchive } = await import(pathToFileURL(path.join(server, 'config-archive.mjs')));
 const { prepareConfigRestore, applyConfigRestore } = await import(pathToFileURL(path.join(server, 'config-restore.mjs')));

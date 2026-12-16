@@ -102,24 +102,27 @@ def configs_postinst():
     return '''#!/bin/sh
 set -eu
 configs=/opt/devkit/configs
-# User data is created by the installer, never packaged or removed by dpkg.
-if [ -L "$configs" ]; then
-  echo 'DevKit configs must be a real directory, not a symbolic link.' >&2
-  exit 1
-fi
-if [ ! -d "$configs" ]; then
-  mkdir -m 700 "$configs"
-fi
-owner=$(stat -c %u "$configs")
-candidate=${SUDO_UID:-${PKEXEC_UID:-}}
-case "$candidate" in ''|*[!0-9]*) candidate=0 ;; esac
-# Preserve existing ownership. Never choose an arbitrary logged-in account.
-if [ "$owner" -eq 0 ] && [ "$candidate" -ge 1000 ] && getent passwd "$candidate" >/dev/null; then
-  chown "$candidate" "$configs"
-fi
-if [ "$(stat -c %u "$configs")" -eq 0 ]; then
-  echo 'DevKit configs: /opt/devkit/configs is root-owned. Before launching as your normal user, run: sudo chown -R YOUR_USER /opt/devkit/configs'
-fi
+plugins=/opt/devkit/official-plugins
+for data in "$configs" "$plugins"; do
+  # User data is created by the installer, never packaged or removed by dpkg.
+  if [ -L "$data" ]; then
+    echo "DevKit $data must be a real directory, not a symbolic link." >&2
+    exit 1
+  fi
+  if [ ! -d "$data" ]; then
+    mkdir -m 700 "$data"
+  fi
+  owner=$(stat -c %u "$data")
+  candidate=${SUDO_UID:-${PKEXEC_UID:-}}
+  case "$candidate" in ''|*[!0-9]*) candidate=0 ;; esac
+  # Preserve existing ownership. Never choose an arbitrary logged-in account.
+  if [ "$owner" -eq 0 ] && [ "$candidate" -ge 1000 ] && getent passwd "$candidate" >/dev/null; then
+    chown "$candidate" "$data"
+  fi
+  if [ "$(stat -c %u "$data")" -eq 0 ]; then
+    echo "DevKit: $data is root-owned. Before launching as your normal user, run: sudo chown YOUR_USER $data"
+  fi
+done
 '''
 
 command_paths = '''command=/usr/bin/devkit

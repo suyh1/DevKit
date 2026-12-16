@@ -359,7 +359,15 @@ app.whenReady().then(async () => {
   const root = path.join(__dirname, 'dist');
   const { assetHeaders } = await import('./shared/web-assets.mjs');
   const { configureOfficialPlugins } = await import('./server/official-plugins.mjs');
-  const plugins = configureOfficialPlugins(path.join(app.getPath('userData'), 'official-plugins'), app.isPackaged ? { devPackages: undefined } : {});
+  const { desktopPluginDirectory } = await import('./server/desktop-plugin-directory.mjs');
+  const pluginDirectory = await desktopPluginDirectory({
+    root: app.isPackaged ? packagedConfigsRoot : process.env.DEVKIT_TEST_APP ? undefined : process.env.DEVKIT_DEV_ROOT,
+    profile: !app.isPackaged && process.env.DEVKIT_DEV_ROOT && !process.env.DEVKIT_TEST_APP
+      ? previewProfile || path.join(process.env.DEVKIT_DEV_ROOT, 'artifacts/desktop-preview-profile')
+      : app.getPath('userData'),
+    packaged: app.isPackaged,
+  });
+  const plugins = configureOfficialPlugins(pluginDirectory, app.isPackaged ? { devPackages: undefined } : {});
   pluginLibrary = plugins.library;
   const registerCommand = () => require('./macos-cli-registration.cjs').registerMacCli({
     resources: process.resourcesPath, home: app.getPath('home'), env: { ...process.env, PATH: launchPath },

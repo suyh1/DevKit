@@ -101,7 +101,7 @@ async function supersededPlugins(folder, files) {
 
 async function containsPortableData(filename) {
   const entries = await readdir(filename, { withFileTypes: true, recursive: true });
-  return entries.some(entry => !entry.isFile() && ['configs', 'data'].includes(entry.name.toLowerCase()));
+  return entries.some(entry => !entry.isFile() && ['configs', 'data', 'official-plugins'].includes(entry.name.toLowerCase()));
 }
 
 export async function cleanArtifacts({ directory = root, includeWork = false, deduplicate = false, dryRun = false, pluginIds = [] } = {}) {

@@ -17,6 +17,7 @@
     "server/config-restore.mjs",
     "server/darwin-process.mjs",
     "server/desktop-plugin-cli.mjs",
+    "server/desktop-plugin-directory.mjs",
     "server/direct-transfer.mjs",
     "server/file-share-browser.mjs",
     "server/file-shares.mjs",

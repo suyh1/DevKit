@@ -19,7 +19,7 @@ async function fixture(t) {
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
   const bin = path.join(root, 'server');
   await mkdir(bin);
-  for (const name of ['desktop-plugin-cli', 'plugin-commands', 'official-plugins', 'offline-plugins', 'plugin-download',
+  for (const name of ['desktop-plugin-cli', 'desktop-plugin-directory', 'plugin-commands', 'official-plugins', 'offline-plugins', 'plugin-download',
     'plugin-library-http', 'http-listener', 'atomic-file', 'project-lock'])
     await cp(new URL('./' + name + '.mjs', import.meta.url), path.join(bin, name + '.mjs'));
   for (const name of ['plugin-library-address', 'workspace-plugins', 'plugin-contract-v2', 'sharing'])
@@ -29,8 +29,8 @@ async function fixture(t) {
   const env = { ...process.env, HOME: root, XDG_CONFIG_HOME: root, APPDATA: root };
   delete env.DEVKIT_PREVIEW_PROFILE;
   delete env.DEVKIT_DEV_PLUGIN_DIR;
-  const appData = process.platform === 'darwin' ? path.join(root, 'Library', 'Application Support') : root;
-  const directory = path.join(appData, 'DevKit', 'official-plugins');
+  delete env.DEVKIT_DEV_ROOT;
+  const directory = path.join(root, 'official-plugins');
   const zip = new JSZip();
   const manifest = pluginManifest('sketch', '1.1.0', { name: '绘图' });
   zip.file('plugin.json', JSON.stringify(manifest));
@@ -52,7 +52,7 @@ async function fixture(t) {
   return { root, env, cli, command, run: command(), directory, catalogFile, filename, sha256, offline };
 }
 
-test('a separate desktop CLI and live workbench share the user profile and verified packages', async t => {
+test('a separate desktop CLI and live workbench share the installation directory and verified packages', async t => {
   const { root, run, directory, catalogFile, offline } = await fixture(t);
   const host = createOfficialPluginStore({ publicKey, directory, catalogFile });
   assert.match((await run('--help')).stdout, /devkit plugin install/);

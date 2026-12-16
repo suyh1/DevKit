@@ -63,6 +63,9 @@ class DebPackagingTests(unittest.TestCase):
                 root = Path(temporary)
                 configs = root / 'configs'
                 configs.mkdir()
+                # Git Bash does not support POSIX mkdir -m on every Windows volume.
+                if os.name == 'nt':
+                    (root / 'official-plugins').mkdir()
                 (configs / 'projects.json').write_text('keep data')
                 binary = root / 'bin'
                 binary.mkdir()
@@ -77,6 +80,7 @@ class DebPackagingTests(unittest.TestCase):
                 script = root / 'postinst'
                 shell_bin = '/' + binary.drive[0].lower() + binary.as_posix()[2:] if os.name == 'nt' else binary.as_posix()
                 source = builder.configs_postinst().replace('configs=/opt/devkit/configs', f"configs='{configs.as_posix()}'")
+                source = source.replace('plugins=/opt/devkit/official-plugins', f"plugins='{(root / 'official-plugins').as_posix()}'")
                 source = source.replace('set -eu', f"set -eu\nPATH='{shell_bin}':$PATH\nexport PATH")
                 script.write_text(source, newline='\n')
                 env = {**os.environ, 'PATH': str(binary) + os.pathsep + os.environ['PATH'], 'OWNER': owner, 'SUDO_UID': sudo_uid, 'PKEXEC_UID': '', 'STATE': (root / 'state').as_posix(), 'CALLS': (root / 'calls').as_posix()}
@@ -84,6 +88,7 @@ class DebPackagingTests(unittest.TestCase):
                 actual = (root / 'state').read_text() if (root / 'state').exists() else owner
                 self.assertEqual(actual, expected, result.stdout.decode(errors='replace') + result.stderr.decode(errors='replace'))
                 self.assertEqual((configs / 'projects.json').read_text(), 'keep data')
+                self.assertTrue((root / 'official-plugins').is_dir())
                 if expected != owner:
                     self.assertEqual((root / 'calls').read_text().splitlines(), [expected, configs.as_posix()])
 
@@ -95,7 +100,7 @@ class DebPackagingTests(unittest.TestCase):
             target.mkdir()
             (root / 'configs').symlink_to(target, target_is_directory=True)
             script = root / 'postinst'
-            script.write_text(builder.configs_postinst().replace('configs=/opt/devkit/configs', f"configs='{root / 'configs'}'"))
+            script.write_text(builder.configs_postinst().replace('configs=/opt/devkit/configs', f"configs='{root / 'configs'}'").replace('plugins=/opt/devkit/official-plugins', f"plugins='{(root / 'official-plugins').as_posix()}'"))
             result = subprocess.run(['sh', str(script)], capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('symbolic link', result.stderr)

@@ -31,6 +31,10 @@ for (const { platform, folder } of releaseTargets('1.0.0')) {
     await assert.rejects(verifyDesktopResources(root, platform), /Unexpected Electron locale/);
     await desktopLocales(runtime, platform, { prune: true });
     await verifyDesktopResources(root, platform);
+    await mkdir(path.join(root, 'official-plugins'));
+    await assert.rejects(verifyDesktopResources(root, platform), /Installed plugin data/);
+    await verifyDesktopResources(root, platform, { installed: true });
+    await rmdir(path.join(root, 'official-plugins'));
     await assert.rejects(readFile(file('de')), { code: 'ENOENT' });
     if (mac) {
       assert.equal(await readFile(file('zh_TW_FEMININE'), 'utf8'), 'zh_TW_FEMININE');
@@ -226,6 +230,7 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     const nsisZip = await put('windows-x64/devkit-1.10.0-x64.nsis.zip');
     const unrelatedZip = await put('windows-x64/my-archive.nsis.7z');
     const unknownReleaseFile = await put('release-1.4.0/my-notes.txt');
+    const installedData = await put('release-1.2.0/DevKit-win32-x64/official-plugins/sketch.json');
     const portableData = await put('release-1.3.0/DevKit-win32-x64/configs/projects.json');
     const work = await put('desktop-runtime/DevKit-win32-x64/resources/app.asar');
     const commandWork = await put('desktop-package-AbC123/linux-arm64/check-offline.mjs');
@@ -245,7 +250,7 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     for (const filename of [previous, oldMac, old, oldBackup, duplicate, work, testData, superseded, oldPlugin, fixturePackage, searchPackage, echoPackage, formatterPackage]) {
       await assert.rejects(readFile(filename), { code: 'ENOENT' });
     }
-    for (const filename of [recent, recentMac, prerelease, unrelated, unknownReleaseFile, portableData, unrecognizedVersion, currentPlugin, changedPlugin, userPackage, userFile]) await readFile(filename);
+    for (const filename of [recent, recentMac, prerelease, unrelated, unknownReleaseFile, installedData, portableData, unrecognizedVersion, currentPlugin, changedPlugin, userPackage, userFile]) await readFile(filename);
     assert.deepEqual((await cleanArtifacts(options)).removed, []);
 
     const linked = path.join(fixture, 'linked-project');

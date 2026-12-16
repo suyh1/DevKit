@@ -82,7 +82,7 @@ def verify(source):
         assert not re.search(r'webkit|javascriptcore|libsoup', dependencies, re.IGNORECASE)
         assert not re.search(r'\b(apt|apt-get|curl|wget)\b', preinst)
         assert not re.search(r'\b(apt|apt-get|curl|wget)\b', postinst)
-        assert 'configs=/opt/devkit/configs' in postinst and 'SUDO_UID' in postinst
+        assert 'configs=/opt/devkit/configs' in postinst and 'plugins=/opt/devkit/official-plugins' in postinst and 'SUDO_UID' in postinst
         assert not re.search(r'(?m)^\s*chown\s+-[^\n]*R', postinst)
         assert 'Package: devkit\n' in control
         architecture = re.search(r'^Architecture: (.+)$', control, re.MULTILINE)[1]
@@ -109,6 +109,7 @@ def verify_runtime(archive, source, architecture, compression):
     with tempfile.TemporaryDirectory(prefix='devkit-deb-verify-') as temporary:
         root = Path(temporary)
         entries = extract_data_archive(archive, root)
+        assert not (root / 'opt/devkit/official-plugins').exists()
         sandbox = archive.getmember('./opt/devkit/chrome-sandbox')
         assert sandbox.mode == 0o4755
         with (root / 'opt/devkit/devkit').open('rb') as stream:

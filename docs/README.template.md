@@ -278,6 +278,8 @@ DEVKIT_PROJECT_PASSWORD='替换为独立访问口令' DEVKIT_SHARE_PROJECTS=true
 
 **更新离线库** 时再次选择原来的父文件夹。DevKit 复用校验通过的文件，只下载新增、升级、缺失或损坏的包。每个新版包保存并校验成功后，会自动删除原分类目录中经签名清单和文件摘要确认的同一插件、同一平台的旧包。下载失败会保留对应的旧包。清理失败可在原位置重试，无需重复下载已校验的新版包。
 
+**插件安装位置**　Windows 桌面版将插件保存在 DevKit.exe 同级的 `official-plugins/`，Linux 安装版使用 `/opt/devkit/official-plugins/`。桌面端和 `devkit plugin` 共用该目录。升级后首次使用时，若目标为空，DevKit 会迁移旧用户目录中的插件、启停状态和离线来源，校验通过后清理旧副本。已有安装不会被覆盖。请确保当前用户有写入权限。Windows 升级和卸载会保留此目录。macOS 使用 `~/Library/Application Support/DevKit/official-plugins/`，不写入应用包。源码预览使用仓库根目录的 `official-plugins/`，与正式安装隔离。
+
 **离线安装** 和在线库都按用途分组，可按名称、分类和安装状态筛选。也可以从[官方插件发布页](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog-v2)下载所需的 `.devkit-plugin` 文件。如发布页已提供 V2 目录，请将同一批次的 `official-plugins.json` 一并放入文件夹，方便离线识别新版插件。打开 **官方插件 → 离线安装 → 选择文件夹**，逐个安装或勾选后点击“安装所选”。添加文件后可“重新扫描”。DevKit 递归扫描所有层级，按官方元数据归类，混放或重命名文件夹不影响识别。同一插件只展示校验通过的最高兼容版本，其他平台的专用包会单独计数。设置文件夹不会自动安装，离线操作不会联网下载。忘记文件夹会保留原文件和已安装的插件。只需导入一个包时仍可使用 **离线导入**。
 
 外观异常时可按 Ctrl + Shift + F12（macOS 使用 Command + Shift + F12）暂停当前组合。连续两次启动未完成或外观渲染超时会切换至基础界面，可以重试或停用这组外观。

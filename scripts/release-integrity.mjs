@@ -58,7 +58,12 @@ export async function verifyReleaseReadmes(root, directory) {
     if (source.replaceAll('\r\n', '\n') !== packaged.replaceAll('\r\n', '\n')) throw new Error(`Stale release documentation: ${name}`);
   }
 }
-export async function verifyDesktopResources(directory, platform) {
+export async function verifyDesktopResources(directory, platform, { installed = false } = {}) {
+  const roots = platform === 'darwin' ? [directory, path.join(directory, 'DevKit.app/Contents/MacOS')] : [directory];
+  for (const root of installed ? [] : roots) {
+    if ((await readdir(root).catch(error => { if (error.code !== 'ENOENT') throw error; return []; }))
+      .some(name => name.toLowerCase() === 'official-plugins')) throw Error('Installed plugin data found in desktop package');
+  }
   await desktopLocales(platform === 'darwin' ? path.join(directory, 'DevKit.app') : directory, platform);
   if ((await readdir(path.join(directory, 'docs'))).includes('design')) {
     throw new Error('Internal design materials found in desktop package');

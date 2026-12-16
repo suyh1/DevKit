@@ -14,6 +14,10 @@ if ($process.ExitCode -ne 0) { throw "Installer failed with code $($process.Exit
 $configs = Join-Path $destination 'configs'
 [void][IO.Directory]::CreateDirectory($configs)
 $saved = Join-Path $configs 'saved.txt'
+$plugins = Join-Path $destination 'official-plugins'
+[void][IO.Directory]::CreateDirectory($plugins)
+$installedPlugin = Join-Path $plugins 'preserve.txt'
+[IO.File]::WriteAllText($installedPlugin, 'installed data')
 $obsolete = Join-Path $destination 'locales/fr.pak'
 [IO.File]::WriteAllText($saved, 'preserve across updates')
 [IO.File]::WriteAllText($obsolete, 'previous locale')
@@ -21,6 +25,7 @@ $process = Start-Process -FilePath $setup.FullName -ArgumentList "/S /currentuse
 if ($process.ExitCode -ne 0 -or (Test-Path -LiteralPath $obsolete) -or [IO.File]::ReadAllText($saved) -ne 'preserve across updates') {
     throw 'Installer replacement left old resources or lost configuration'
 }
+if ([IO.File]::ReadAllText($installedPlugin) -ne 'installed data') { throw 'Upgrade removed plugin data' }
 $launcher = Join-Path $destination 'bin/devkit.cmd'
 $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
 if ((Get-Command devkit -CommandType Application).Source -ine $launcher) { throw 'The installer did not register devkit.cmd' }
@@ -38,5 +43,6 @@ try {
 $uninstaller = Get-ChildItem -LiteralPath $destination -Filter 'Uninstall*.exe' | Select-Object -First 1
 $process = Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S /currentuser' -WindowStyle Hidden -Wait -PassThru
 if ($process.ExitCode -ne 0 -or (Test-Path -LiteralPath $launcher)) { throw 'Uninstall failed' }
+if ([IO.File]::ReadAllText($installedPlugin) -ne 'installed data') { throw 'Uninstall removed plugin data' }
 if ([IO.File]::ReadAllText($saved) -ne 'preserve across updates') { throw 'Uninstall removed configuration' }
 if ([Environment]::GetEnvironmentVariable('Path','User') -cne $prior) { throw 'The installer left changes in the user PATH' }

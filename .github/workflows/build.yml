@@ -44,7 +44,7 @@ jobs:
         run: node scripts/evaluate-task-search.mjs --core
       - run: npm test
       - run: npm run test:projects
-      - run: node --test server/official-plugins.check.mjs server/plugin-files.check.mjs server/offline-plugins.check.mjs server/plugin-library-http.check.mjs server/plugin-download.check.mjs server/plugin-delivery.check.mjs server/desktop-plugin-cli.check.mjs electron/macos-cli-registration.check.cjs
+      - run: node --test server/official-plugins.check.mjs server/plugin-files.check.mjs server/offline-plugins.check.mjs server/plugin-library-http.check.mjs server/plugin-download.check.mjs server/plugin-delivery.check.mjs server/desktop-plugin-directory.check.mjs server/desktop-plugin-cli.check.mjs electron/macos-cli-registration.check.cjs
       - name: Check backend process groups
         run: node --test server/backend.check.mjs
       - run: npm run test:http
@@ -273,7 +273,7 @@ jobs:
       - name: Verify packaged portal native interaction
         if: runner.os == 'Windows' && inputs.full_regression
         run: node scripts/smoke-portal.mjs --packaged
-      - name: Verify configs preservation in NSIS cleanup
+      - name: Verify configs and installed plugins survive NSIS cleanup
         if: runner.os == 'Windows'
         run: node scripts/check-configs-installer.mjs
       - name: Check installed Windows command and uninstall

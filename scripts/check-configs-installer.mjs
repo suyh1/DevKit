@@ -39,6 +39,9 @@ assert.ok(
     .startsWith("nsis-configs-"),
 );
 await mkdir(path.join(installation, "configs/nested"), { recursive: true });
+const plugin = path.join(installation, 'official-plugins', 'sketch', 'revision', 'tool.js');
+await mkdir(path.dirname(plugin), { recursive: true });
+await writeFile(plugin, 'verified plugin');
 const data = '{"project":"配置迁移验收","snapshots":[1,2,3]}';
 await writeFile(path.join(installation, "configs/projects.json"), data);
 await writeFile(
@@ -87,6 +90,7 @@ for (const stage of ["upgrade", "uninstall"]) {
     ),
     "preserve nested data",
   );
+  assert.equal(await readFile(plugin, 'utf8'), 'verified plugin');
   await assert.rejects(access(path.join(installation, "resources")));
   await assert.rejects(access(path.join(installation, "devkit.exe")));
   await assert.rejects(access(path.join(installation, ".old-cache")));
@@ -102,6 +106,7 @@ await writeFile(
       upgrade: true,
       uninstall: true,
       nestedConfigsPreserved: true,
+      installedPluginsPreserved: true,
       registryModified: false,
       fixture: folder,
     },

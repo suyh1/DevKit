@@ -36,6 +36,8 @@ try {
   const runtime = path.join(output, `DevKit-${platform}-${arch}`);
   const existing = await lstat(runtime).catch(error => { if (error.code !== 'ENOENT') throw error; });
   if (existing && (!existing.isDirectory() || path.relative(runtime, await realpath(runtime)))) throw new Error('Unsafe runtime replacement');
+  if (existing && (await readdir(runtime)).some(name => ['configs', 'official-plugins'].includes(name.toLowerCase())))
+    throw new Error('为保护已有配置与插件，未覆盖此目录。' + runtime);
   const [destination] = await packager({
     dir: staging, out: output, name: 'DevKit',
     executableName: platform === 'darwin' ? 'DevKit' : 'devkit', platform, arch, electronVersion: manifest.devDependencies.electron,

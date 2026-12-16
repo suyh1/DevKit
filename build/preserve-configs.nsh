@@ -1,4 +1,4 @@
-; configs contains user-owned project data. Keep it in place on upgrade/uninstall.
+; configs and official-plugins contain user data. Keep it in place on upgrade/uninstall.
 ; This replaces electron-builder's recursive removal of the entire install folder.
 !macro devkitCommandPath action
   InitPluginsDir
@@ -27,6 +27,7 @@
     StrCmp $R1 "." devkit_remove_continue
     StrCmp $R1 ".." devkit_remove_continue
     StrCmp $R1 "configs" devkit_remove_continue
+    StrCmp $R1 "official-plugins" devkit_remove_continue
     RMDir /r "$INSTDIR\$R1"
     Delete "$INSTDIR\$R1"
   devkit_remove_continue:
