@@ -7,11 +7,66 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import http from 'node:http';
-import { createJarManager, jarPaths } from './jar-manager.mjs';
+import { createJarManager, jarPaths, normalizeJar } from './jar-manager.mjs';
 import { detectJava } from './jar-process.mjs';
 import { createJarAutostart } from './jar-autostart.mjs';
 
 const execute = promisify(execFile);
+
+test('a visible supervisor port cannot acknowledge startup before publication completes', { timeout: 45000 }, async t => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), 'devkit-publication-')));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 4 }));
+  const item = normalizeJar({ name: 'publication', jar: path.join(root, 'sample.jar'), logMode: 'silent' });
+  const registry = path.join(root, 'registry.json');
+  await writeFile(item.jar, '');
+  await writeFile(registry, JSON.stringify({ instances: [item] }));
+  // Isolate builtin hooks, signal handlers and the worker's process identity.
+  // Hold the write callback until the real loopback request has been handled
+  // or queued. Fail at launch validation so no JVM or retry timer is needed.
+  const probe = `
+    import fs from 'node:fs/promises';
+    import http from 'node:http';
+    import { syncBuiltinESMExports } from 'node:module';
+    import { supervisorPath, supervisorRequest } from ${JSON.stringify(new URL('./jar-supervisor-client.mjs', import.meta.url).href)};
+    const item = ${JSON.stringify(item)};
+    const { writeFile, realpath } = fs, createServer = http.createServer;
+    const received = Promise.withResolvers();
+    let attempts = 0, result, server, visible = false;
+    http.createServer = (...args) => {
+      server = createServer(...args);
+      server.once('request', req => req.once('end', () => setImmediate(received.resolve)));
+      return server;
+    };
+    fs.writeFile = async (file, data, options) => {
+      await writeFile(file, data, options);
+      if (file !== supervisorPath(item) || !JSON.parse(data).port) return;
+      visible = true;
+      result = supervisorRequest(item, 'start-result').catch(error => error.message);
+      await received.promise;
+      if (process.argv.includes('--reject')) throw Error('publication failed');
+    };
+    fs.realpath = async (file, ...args) => {
+      if (visible && file === item.jar) { attempts++; throw Error('launch checked'); }
+      return realpath(file, ...args);
+    };
+    syncBuiltinESMExports();
+    let failure;
+    try { await import(${JSON.stringify(new URL('./jar-supervisor-worker.mjs', import.meta.url).href)}); }
+    catch (error) { failure = error.message; }
+    const response = await result;
+    if (!failure) await supervisorRequest(item, 'force-stop');
+    else server.close();
+    console.log(JSON.stringify({ attempts, response, failure }));
+  `;
+  for (const reject of [false, true]) {
+    const { stdout } = await execute(process.execPath, ['--input-type=module', '--eval', probe, '--', 'worker',
+      '--registry', registry, '--id', item.id, ...(reject ? ['--reject'] : [])], { timeout: 20000, windowsHide: true });
+    const result = JSON.parse(stdout);
+    if (reject) assert.deepEqual(result, { attempts: 0, response: 'publication failed', failure: 'publication failed' });
+    else assert.deepEqual(result, { attempts: 1, response: 'launch checked' });
+  }
+});
+
 test('independent supervisor: env profiles, live log rotation, health failure, reopen, retry exhaustion and manual cancellation', { timeout: 150000 }, async context => {
   const java = await detectJava({ executable: process.env.DEVKIT_TEST_JAVA || '' });
   if (!java.found) { context.skip('Java unavailable'); return; }

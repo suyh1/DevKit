@@ -211,15 +211,20 @@ try {
   server.requestTimeout = 5000; server.headersTimeout = 5000;
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   await clearSupervisorResult(item);
-  await writeFile(endpointFile, JSON.stringify({ ...endpoint, port: server.address().port }), { mode: 0o600 });
+  // A client can read the port before the write promise settles. Queue the
+  // initial start now so start-result cannot overtake it, even in that gap.
+  const published = writeFile(endpointFile, JSON.stringify({ ...endpoint, port: server.address().port }), { mode: 0o600 });
+  void serialize(async () => {
+    await published;
+    return attemptStart(false);
+  }).catch(error => { lastError = error.message; });
+  await published;
   monitor = setInterval(() => {
     if (phase === 'running' && lastExit && desired) { void serialize(async () => { if (phase === 'running' && lastExit && desired) schedule(lastExit); }); return; }
     if (phase === 'running' && startedAt && Date.now() - startedAt >= item.restart.stable * 1000) attempts = 0;
     void checkHealth().catch(error => { health = { state: 'unhealthy', detail: error.message }; });
   }, 1000);
   pruneTimer = setInterval(() => { void writer?.prune().catch(error => { logError = error.message; }); }, 3600000);
-  // Autostart and interactive starts use the same serialized lifecycle.
-  void serialize(() => attemptStart(false)).catch(error => { lastError = error.message; });
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { void serialize(() => handle('stop')).catch(() => {}); });
 } catch (error) {
   await manager?.close().catch(() => {}); await writer?.close().catch(() => {});
