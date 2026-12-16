@@ -1,5 +1,5 @@
 import { measureDirectoryRoom } from './directory-room';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 // Keep both panes mounted so returning to a long directory preserves its filter and scroll.
 export function useDirectoryDetail(label: string) {
@@ -14,13 +14,18 @@ export function useDirectoryDetail(label: string) {
   const back = useRef<HTMLButtonElement>(null);
   const reset = useCallback(() => setShowDetail(false), []);
 
+  // Focus during the opening commit. A delayed frame can take focus back
+  // from a control the user has already reached inside the detail pane.
+  useLayoutEffect(() => {
+    if (showDetail && window.matchMedia('(max-width: 860px)').matches) {
+      back.current?.focus();
+    }
+  }, [showDetail]);
+
   function open(source: HTMLElement) {
     opener.current = source;
     rowIndex.current = [...(root.current?.querySelectorAll('aside button') ?? [])].indexOf(source);
     setShowDetail(true);
-    if (window.matchMedia('(max-width: 860px)').matches) {
-      requestAnimationFrame(() => back.current?.focus());
-    }
   }
 
   function returnToList() {
