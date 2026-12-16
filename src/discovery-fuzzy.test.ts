@@ -17,10 +17,17 @@ describe('offline catalog spelling and parameter lookup', () => {
   });
 
   it.each([
+    ['HTTP 调试', 'http'],
+    ['监控中心', 'monitor'],
     ['monitro', 'monitor'],
     ['日志中芯', 'logs'],
   ])('finds the shared module for %s', (query, id) => {
     expect(workspacesFor(query)[0]).toBe(id);
+  });
+
+  it('does not treat a JSON sample as an instruction to run a check or regression', () => {
+    expect(workspacesFor('{"ok":true}')).not.toEqual(expect.arrayContaining(['http']));
+    expect(workspacesFor('{"ok":true}')).not.toEqual(expect.arrayContaining(['monitor']));
   });
 
   it('matches port fields without indexing arbitrary port numbers in catalog descriptions', () => {

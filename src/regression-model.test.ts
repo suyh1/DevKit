@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareRuns, fingerprint, junit, parseCases, parseSummary, summary, type ResultRow } from './regression-model';
+import { compareRuns, fingerprint, inspectReport, junit, parseCases, parseSummary, summary, type ResultRow } from './regression-model';
 
 describe('逐行集合回归', () => {
   it('keeps quoted CSV values, empty cells and public case IDs separate', () => {
@@ -15,6 +15,25 @@ describe('逐行集合回归', () => {
   });
   const row = (step: string, status: ResultRow['status']): ResultRow =>
     ({ caseKey: 'single', step: fingerprint(step), rule: fingerprint('2026'), status, ms: 4 });
+  it('preserves skipped and unexecuted rows across repeated partial runs and isolates ambiguous pairs', () => {
+    const prior = summary('orders', 'fixture', [row('1', 'skip'), row('2', 'pending'), row('3', 'cancelled'), row('4', 'fail')]);
+    const duplicate = { ...prior, rows: [...prior.rows, row('4', 'pass')] };
+    const parsed = inspectReport(JSON.stringify(duplicate));
+    expect(() => parseSummary(JSON.stringify(duplicate))).toThrow(/重复/);
+    for (const [before, after] of [[prior, parsed.run!], [parsed.run!, prior]]) {
+      const result = compareRuns(before, after);
+      expect(result.comparable).toBe(3);
+      expect(result.changes.map(item => item.split(' · ')[0])).toEqual(['跳过', '未运行', '已取消']);
+      expect(result.duplicates).toHaveLength(1);
+      expect(result.duplicates[0]).toContain('未配对');
+    }
+  });
+  it('only exposes version, time and aggregate count from incompatible files', () => {
+    const newer = { schema: 'devkit-regression-v2', at: '2026-01-03T00:00:00.000Z', rows: [{ status: 'pass', secret: 'HEADER_VALUE' }] };
+    expect(inspectReport(JSON.stringify(newer))).toEqual({ version: 2, at: newer.at, total: 1 });
+    expect(() => inspectReport(JSON.stringify({ ...newer, schema: 'devkit-regression-v1' }))).toThrow();
+    expect(() => inspectReport(JSON.stringify({ ...newer, schema: 'unrelated' }))).toThrow();
+  });
   it('compares stable IDs across ordering, environment and rule changes', () => {
     const a = summary('project', 'local', [row('a','pass'),row('b','fail'),row('c','pass'),row('d','pass')]);
     const b = summary('project', 'qa', [row('c','pending'),row('b','pass'),row('a','fail'),{...row('d','fail'), rule:fingerprint('changed')}]);

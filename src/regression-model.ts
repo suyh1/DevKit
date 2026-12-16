@@ -65,10 +65,17 @@ export function summary(project: string, environment: string, rows: ResultRow[])
 }
 const rowId = (row: ResultRow) => row.caseKey + ':' + row.step;
 const validKey = (key: unknown) => typeof key === 'string' && /^[0-9a-f]{32}$/.test(key);
-export function parseSummary(source: string): Summary {
+function readJSON(source: string) {
   if (encoder.encode(source).length > fileLimit) throw Error('报告超过 1 MiB。');
-  let data;
-  try { data = JSON.parse(source); } catch { throw Error('无法读取 JSON 摘要。'); }
+  try { return JSON.parse(source.replace(/^\uFEFF/, '')); } catch { throw Error('无法读取 JSON 摘要。'); }
+}
+export function parseSummary(source: string): Summary {
+  return readV1(readJSON(source), false);
+}
+
+// Strict import rejects duplicates. Read-only comparison can quarantine
+// duplicate keys on both sides without treating them as removals or recoveries.
+function readV1(data: Summary, compare: boolean): Summary {
   if (data?.schema !== 'devkit-regression-v1' || !validKey(data.project) || !validKey(data.collection) ||
     !validKey(data.environment) || typeof data.at !== 'string' || !Number.isFinite(Date.parse(data.at)) ||
     !Array.isArray(data.rows) || data.rows.length > runLimit || !data.rows.length) throw Error('摘要版本或字段不正确。');
@@ -77,7 +84,7 @@ export function parseSummary(source: string): Summary {
     if (!row || !(validKey(row.caseKey) || (typeof row.caseKey === 'string' && /^(single|row-[1-9]\d{0,2})$/.test(row.caseKey))) ||
       !validKey(row.step) || !validKey(row.rule) || typeof row.status !== 'string' || !Object.hasOwn(outcome, row.status) ||
       !Number.isSafeInteger(row.ms) || row.ms < 0 || (row.http !== undefined && (!Number.isInteger(row.http) || row.http < 100 || row.http > 599)) ||
-      seen.has(rowId(row))) throw Error('摘要存在无效或重复的步骤。');
+      (!compare && seen.has(rowId(row)))) throw Error('摘要存在无效或重复的步骤。');
     seen.add(rowId(row));
     const { caseKey, step, rule, status, ms, http } = row;
     return { caseKey, step, rule, status, ms, http };
@@ -85,17 +92,46 @@ export function parseSummary(source: string): Summary {
   return { schema: data.schema, at: data.at, project: data.project, collection: data.collection, environment: data.environment, rows };
 }
 
+export type ReportPreview = { version: number; at?: string; total: number; run?: Summary };
+
+export function inspectReport(source: string): ReportPreview {
+  const data = readJSON(source);
+  const match = typeof data?.schema === 'string' && /^devkit-regression-v(0|[1-9]\d{0,5})$/.exec(data.schema);
+  if (!match || !Array.isArray(data.rows)) throw Error('请选择 DevKit 回归 JSON 摘要。');
+  const version = Number(match[1]);
+  if (version === 1) {
+    const run = readV1(data, true);
+    return { version, at: run.at, total: run.rows.length, run };
+  }
+  // Unknown schemas may include secrets. Only show verified aggregate metadata,
+  // never raw fields, row statuses or inferred pass/fail values.
+  const at = typeof data.at === 'string' && Number.isFinite(Date.parse(data.at))
+    ? new Date(data.at).toISOString() : undefined;
+  return { version, at, total: data.rows.length };
+}
+
 export function compareRuns(before: Summary, after: Summary) {
   if (before.project !== after.project || before.collection !== after.collection) throw Error('请选同一项目和集合的两份报告。');
   const keyed = (row: ResultRow) => !row.caseKey.startsWith('row-');
-  const left = new Map(before.rows.filter(keyed).map(row => [rowId(row), row]));
-  const right = new Map(after.rows.filter(keyed).map(row => [rowId(row), row]));
-  const unmatched = [before.rows.length - left.size, after.rows.length - right.size];
+  const ambiguous = new Set<string>();
+  const index = (rows: ResultRow[]) => {
+    const unique = new Map<string, ResultRow>();
+    for (const row of rows.filter(keyed)) {
+      const id = rowId(row);
+      if (unique.has(id)) ambiguous.add(id);
+      unique.set(id, row);
+    }
+    return unique;
+  };
+  const left = index(before.rows), right = index(after.rows);
+  const unmatched = [before.rows.filter(row => !keyed(row)).length, after.rows.filter(row => !keyed(row)).length];
+  for (const id of ambiguous) { left.delete(id); right.delete(id); }
   const changes: string[] = [];
   for (const id of new Set([...left.keys(), ...right.keys()])) {
     const a = left.get(id), b = right.get(id);
     const delta = !a ? '新增步骤' : !b ? '已移除' : a.rule !== b.rule ? '规则已变更' :
-      a.status === b.status ? '' : a.status === 'fail' && b.status === 'pass' ? '恢复' :
+      a.status === b.status ? (b.status === 'skip' || b.status === 'pending' || b.status === 'cancelled' ? outcome[b.status] : '') :
+      a.status === 'fail' && b.status === 'pass' ? '恢复' :
       b.status === 'fail' ? '新增失败' : outcome[b.status];
     if (delta) {
       const row = b ?? a!;
@@ -103,7 +139,11 @@ export function compareRuns(before: Summary, after: Summary) {
         (a ? outcome[a.status] : '—') + ' → ' + (b ? outcome[b.status] : '—')].join(' · '));
     }
   }
-  return { crossEnvironment: before.environment !== after.environment, changes, unmatched, comparable: [...left.keys()].filter(key => right.has(key)).length };
+  const duplicates = [...ambiguous].map(id => {
+    const [caseKey, step] = id.split(':');
+    return '标识重复 · ' + caseKey.slice(0, 10) + ' · ' + step.slice(0, 8) + ' · 未配对';
+  });
+  return { crossEnvironment: before.environment !== after.environment, changes, unmatched, duplicates, comparable: [...left.keys()].filter(key => right.has(key)).length };
 }
 
 // Only allow-listed diagnostic codes and generated identifiers cross the export boundary.

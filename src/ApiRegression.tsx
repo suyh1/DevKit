@@ -10,8 +10,8 @@ import { jsonTree } from './result-model';
 import { saveText, readText } from './files';
 import { localFileTimestamp } from '../shared/file-timestamp.mjs';
 import { useConfirmation } from './Confirmation';
-import { compareRuns, fileLimit, fingerprint, junit, outcome, parseCases, parseSummary, runLimit, singleCase, summary,
-  type CaseRow, type ResultRow, type Summary } from './regression-model';
+import { compareRuns, fileLimit, fingerprint, inspectReport, junit, outcome, parseCases, runLimit, singleCase, summary,
+  type CaseRow, type ReportPreview, type ResultRow, type Summary } from './regression-model';
 
 type Step = { stepId: string; id: string; status: string; pointer: string; variable: string };
 const first = (id: string): Step => ({ id, stepId: newProjectId(), status: '', pointer: '', variable: '' });
@@ -80,8 +80,13 @@ export default function ApiRegression({
   const [failed, setFailed] = useState<number[]>([]);
   const [retryRows, setRetryRows] = useState<number[]>([]);
   const [snapshot, setSnapshot] = useState<Summary>();
-  const [baseline, setBaseline] = useState<Summary>();
+  const [baseline, setBaseline] = useState<ReportPreview>();
+  const [candidate, setCandidate] = useState<ReportPreview>();
   const [comparison, setComparison] = useState<string[]>([]);
+  const comparisonPanel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (candidate) comparisonPanel.current?.scrollIntoView({ block: 'start' });
+  }, [candidate]);
   const [paused, setPaused] = useState(false);
   const resume = useRef<(() => void) | null>(null);
   const userPaused = useRef(false);
@@ -93,7 +98,7 @@ export default function ApiRegression({
     return method && !['GET', 'HEAD', 'OPTIONS'].includes(method) ? [`步骤 ${i + 1}（${method}）`] : [];
   });
   function resetReport() {
-    setReport([]); setFailed([]); setRetryRows([]); setSnapshot(undefined); setComparison([]); setNotice('');
+    setReport([]); setFailed([]); setRetryRows([]); setSnapshot(undefined); setCandidate(undefined); setComparison([]); setNotice('');
   }
   function unpause() {
     userPaused.current = false; setPaused(false); resume.current?.(); resume.current = null;
@@ -114,18 +119,24 @@ export default function ApiRegression({
     } catch (error) { if (revision === readGeneration.current) setNotice((error as Error).message); }
     finally { if (revision === readGeneration.current) setReading(false); }
   }
-  function compare(source: Summary, target: Summary) {
+  function compare(source: ReportPreview, target: ReportPreview) {
     setFilter('');
-    const { changes, crossEnvironment, unmatched, comparable } = compareRuns(source, target);
-    setComparison(['可对照 ' + comparable + ' 步。基准 ' + new Date(source.at).toLocaleString() + '，待查 ' + new Date(target.at).toLocaleString(), ...(crossEnvironment ? ['两份报告来自不同环境，请核对后再判断。'] : []),
+    setCandidate(target);
+    if (!source.run || !target.run) {
+      setComparison(['摘要版本不兼容。仅并列显示版本、时间和记录数，不判断运行结果。']);
+      return;
+    }
+    const { changes, crossEnvironment, unmatched, duplicates, comparable } = compareRuns(source.run, target.run);
+    setComparison(['可对照 ' + comparable + ' 步。', ...(crossEnvironment ? ['两份报告来自不同环境，请核对后再判断。'] : []),
       ...(unmatched.some(Boolean) ? ['缺少 _caseId，基准有 ' + unmatched[0] + ' 步、待查有 ' + unmatched[1] + ' 步未配对。'] : []),
+      ...duplicates,
       ...changes.length ? changes : comparable ? ['已对照的步骤状态与规则一致。'] : []]);
   }
   async function readReport(file: File, asBaseline: boolean) {
     const revision = ++readGeneration.current;
-    setReading(true); setComparison([]); setNotice('');
+    setReading(true); setComparison([]); setCandidate(undefined); setNotice('');
     try {
-      const run = parseSummary((await readText(file, { maxBytes: fileLimit })).text);
+      const run = inspectReport((await readText(file, { maxBytes: fileLimit })).text);
       if (revision !== readGeneration.current) return;
       if (asBaseline) setBaseline(run);
       else if (baseline) compare(baseline, run);
@@ -387,16 +398,24 @@ export default function ApiRegression({
             const file = event.target.files?.[0]; event.target.value = ''; if (file) void readReport(file, true);
           }} /></label>
           {baseline && <>
-            <p>基准时间　{new Date(baseline.at).toLocaleString()}</p>
             <label>待比较 JSON 摘要<input type="file" accept=".json" onChange={event => {
               const file = event.target.files?.[0]; event.target.value = ''; if (file) void readReport(file, false);
             }} /></label>
             {snapshot && <button className="secondary-button" onClick={() => {
-              try { compare(baseline, snapshot); } catch (error) { setComparison([]); setNotice((error as Error).message); }
+              try {
+                setNotice('');
+                compare(baseline, { version: 1, at: snapshot.at, total: snapshot.rows.length, run: snapshot });
+              } catch (error) { setComparison([]); setNotice((error as Error).message); }
             }}>与本次运行比较</button>}
           </>}
         </fieldset>
-        {!!comparison.length && <label>显示差异
+        {baseline && <div className="regression-pair" ref={comparisonPanel} aria-label="摘要预览">
+          {[baseline, candidate].map((entry, i) => entry && <section key={i}>
+            <strong>{i ? '待查' : '基准'} · v{entry.version} · {entry.total} 条记录</strong>
+            <small>{entry.at ? new Date(entry.at).toLocaleString() : '时间未知'}</small>
+          </section>)}
+        </div>}
+        {comparison.some(line => line.includes(' · ')) && <label>显示差异
           <select value={filter} onChange={e=>setFilter(e.target.value)}>
             <option value="">全部</option>
             {Array.from(new Set(comparison.filter(line=>line.includes(' · ')).map(line=>line.split(' · ')[0]))).map(kind =>

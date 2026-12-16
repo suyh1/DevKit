@@ -133,6 +133,9 @@ input[type=checkbox]:is(.form-check,.liquid-toggle):focus-visible { outline:var(
 .regression-import { margin-block: 6px 12px; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
 .regression-import summary { cursor: pointer; color: var(--accent); }
 .regression-import input[type=file] { width: 100%; min-width: 0; display: block; margin: 6px 0; }
+.regression-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 8px; margin-block: 10px; }
+.regression-pair section { min-width: 0; padding: 8px; background: var(--soft); border-radius: 8px; }
+.regression-pair small { display: block; margin-top: 4px; color: var(--muted); }
 .regression-results, .regression-retry, .regression-budget { max-height: min(24dvh, 14rem); overflow: auto; overflow-wrap: anywhere; font-size: 13px; }
 .regression-retry { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .regression-retry label { display: inline-flex; align-items: center; gap: 4px; }

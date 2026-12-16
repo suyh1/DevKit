@@ -20,6 +20,24 @@ export function normalizeContentRule(input) {
 }
 
 export function checkContent(rule, text) {
+  return evaluate(rule, text);
+}
+
+// Offline sample input only. Network checks call checkContent and cannot ask
+// for the extracted value, even with additional arguments or rule fields.
+export function previewSample(rule, text) {
+  let extracted;
+  const verdict = evaluate(rule, text, node => {
+    const value = JSON.stringify(node);
+    extracted = {
+      type: node === null ? 'null' : typeof node,
+      value: value.length > 160 ? value.slice(0, 160) + '…' : value,
+    };
+  });
+  return { verdict, extracted };
+}
+
+function evaluate(rule, text, preview) {
   if (new TextEncoder().encode(text).length > monitorBodyLimit) return '内容未验证，响应超过 256 KiB';
   if (rule.kind === 'keyword') return text.includes(rule.value) ? '业务内容符合' : '业务内容不符，未找到关键词';
   let node;
@@ -31,6 +49,7 @@ export function checkContent(rule, text) {
     node = node[key];
   }
   if (node !== null && typeof node === 'object') return '内容未验证，目标字段不是标量';
+  preview?.(node);
   const expected = JSON.parse(rule.value);
   if (typeof node !== typeof expected) return '业务内容不符，字段类型不同';
   return node === expected ? '业务内容符合' : '业务内容不符，字段值不同';

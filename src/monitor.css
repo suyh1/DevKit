@@ -64,3 +64,4 @@
 .monitor-content-rule summary { cursor: pointer; font-size: 13px; color: var(--accent); }
 .monitor-content-rule textarea { min-width: 0; width: 100%; resize: vertical; font: 13px/1.5 var(--font-mono); }
 .monitor-content-rule output { display: block; font-size: 13px; overflow-wrap: anywhere; }
+.monitor-content-rule .monitor-sample-value { display: block; min-width: 0; padding: 8px; overflow-wrap: anywhere; white-space: pre-wrap; background: var(--soft); border-radius: 6px; }

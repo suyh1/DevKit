@@ -210,6 +210,21 @@ test('retention prunes old samples; locks and invalid storage fail closed, atomi
   assert.throws(() => normalizeMonitor(config({ id: '__proto__' })), /标识/);
 });
 
+test('field previews are reserved for offline samples and never copied into live verdicts', async () => {
+  const { previewSample, checkContent } = await import('../shared/monitor-content.mjs');
+  const rule = { kind: 'pointer', path: '/a~1b/0', value: 'true' };
+  const sample = JSON.stringify({ 'a/b': ['private-string'], other: 'secret' });
+  const result = previewSample(rule, sample);
+  assert.match(result.verdict, /类型不同/);
+  assert.deepEqual(result.extracted, { type: 'string', value: '"private-string"' });
+  assert.equal(checkContent(rule, sample, assert.fail), result.verdict);
+  assert.doesNotMatch(result.verdict, /private|secret/);
+  assert.equal(previewSample(rule, 'invalid').extracted, undefined);
+  assert.equal(previewSample(rule, '{"a/b":[{}]}').extracted, undefined);
+  assert.equal(previewSample(rule, '{"a/b":[null]}').extracted.value, 'null');
+  assert.ok(previewSample(rule, JSON.stringify({ 'a/b': ['x'.repeat(300)] })).extracted.value.length <= 161);
+});
+
 test('business rules bound response reads, keep typed JSON semantics and never publish response fragments', async t => {
   const server = http.createServer((req, res) => {
     if (req.url === '/redirect') return res.writeHead(302, { location: '/ok' }).end('discard');
