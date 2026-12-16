@@ -91,16 +91,19 @@ export default function SshTerminal({ id, active, allowFiles, portal }: { id: st
       if (disposed) { await close(); return; }
       setMessage('');
       await lanRequest('terminal-resize', { id: session, cols: terminal.cols, rows: terminal.rows });
-      if (!disposed) { setConnectionId(session); if (node.offsetWidth && !document.activeElement?.closest('dialog, .lan-session-dock')) terminal.focus(); void poll(); }
+      // A late connection must not pull focus back from a control, another
+      // session, or the host directory. Focus is handed off at mount below.
+      if (!disposed) { setConnectionId(session); void poll(); }
     }).catch(error => { if (!disposed) { setConnectionId(''); setMessage(error.message); } void close(); });
     return () => { disposed = true; clearTimeout(timer); void close(); controls.current = null; fitAddon.current = null; observer.disconnect(); cancelAnimationFrame(frame); themeObserver.disconnect(); resize.dispose(); input.dispose(); selected.dispose(); terminal.dispose(); };
   }, [id, generation, running]);
   useEffect(() => {
     if (active) {
       fitAddon.current?.fit();
-      if (!document.activeElement?.closest('dialog, .lan-session-dock')) controls.current?.focus();
+      const panel = container.current?.closest('[role=tabpanel]');
+      if (document.activeElement === panel || document.activeElement === document.body) controls.current?.focus();
     }
-  }, [active]);
+  }, [active, generation]);
   useEffect(() => {
     if (!feedback) return;
     const timer = setTimeout(() => setFeedback(''), 4000);

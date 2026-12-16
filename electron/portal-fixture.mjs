@@ -39,7 +39,7 @@ export async function portalFixture(root, { bindAddress = "0.0.0.0", pluginProof
   );
   let store, nginx, library, host, jar, pluginServices, lan, monitor, sshServer;
   const sshClients = new Set();
-  const faults = { statuses: false, logGate: null },
+  const faults = { statuses: false, logGate: null, sshGate: null },
     calls = { commands: 0, remoteLogReads: 0 };
   try {
     store = await createProjectStore(directory);
@@ -207,7 +207,12 @@ export async function portalFixture(root, { bindAddress = "0.0.0.0", pluginProof
           const session = accept();
           session.on('pty', accept => accept());
           session.on('window-change', accept => accept?.());
-          session.on('shell', accept => { const stream = accept(); stream.write('portal ssh ready\r\n'); stream.on('data', bytes => stream.write(bytes)); });
+          session.on('shell', async accept => {
+            if (faults.sshGate) await faults.sshGate;
+            const stream = accept();
+            stream.write('portal ssh ready\r\n');
+            stream.on('data', bytes => stream.write(bytes));
+          });
         });
       }).listen(0, '127.0.0.1');
       await once(sshServer, 'listening');

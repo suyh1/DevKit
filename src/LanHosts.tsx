@@ -9,7 +9,7 @@ import { TextInput } from './TextControl';
 import { navigateTabList } from './tab-navigation';
 import Skeleton from './Skeleton';
 import SegmentedControl from './SegmentedControl';
-import { Fragment, lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Cable, Ellipsis, Maximize, Minimize, Check, ServerCog, Eye, EyeOff, Globe, FolderOpen, Monitor, Pencil, Pin, Plus, Power, Radar, Search, Server, ShieldCheck, Terminal, Trash2, Upload, X } from 'lucide-react';
 import { Modal, ModalCancel } from './project-components';
 import { useConfirmation } from './Confirmation';
@@ -301,14 +301,10 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
   }, [active, linked, linkedExists]);
   useEffect(() => { if (active && linked && focusedHost === linked) linkedRow.current?.scrollIntoView({ block: 'nearest' }); }, [active, linked, focusedHost, query]);
   const connections = useRef<HTMLElement>(null), terminalArea = useRef<HTMLElement>(null);
-  function focusSession(terminalInput = false) {
+  const openingTerminal = useRef<{ tab: number; origin: Element | null } | null>(null);
+  function focusSession() {
     requestAnimationFrame(() => {
-      const area = terminalArea.current;
-      const tab = area?.querySelector<HTMLElement>('[role=tab][aria-selected=true]');
-      if (!terminalInput) { tab?.focus(); return; }
-      const input = area?.querySelector<HTMLElement>('[role=tabpanel]:not([hidden]) .xterm-helper-textarea');
-      if (input) input.focus();
-      else tab?.focus();
+      terminalArea.current?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus();
     });
   }
   function focusHost(id: string) {
@@ -324,6 +320,19 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
     canConnect(tab.host.mode) && (!portal || inventory.some(host => host.id === tab.host.id && host.mode === tab.host.mode &&
       (!isDisplay(host.mode) || host.canDisplay))));
   const selected = tabs.some(tab => tab.id === selectedId) ? selectedId : tabs.at(-1)?.id;
+  // The terminal chunk may still be loading. Give its panel the initial
+  // focus, so the terminal can take it on mount without mistaking a session
+  // tab selected by the user for a temporary focus target.
+  useLayoutEffect(() => {
+    const opening = openingTerminal.current;
+    if (!opening) return;
+    openingTerminal.current = null;
+    if (opening.tab !== selected || !active || browsing) return;
+    const current = document.activeElement;
+    if (current && current !== document.body && current !== opening.origin) return;
+    if (current?.closest('dialog, .lan-session-dock, .lan-search')) return;
+    terminalArea.current?.querySelector<HTMLElement>('[role=tabpanel]:not([hidden])')?.focus({ preventScroll: true });
+  }, [selected, active, browsing]);
   const requestVersion = useRef(0), working = useRef(false);
   const confirm = useConfirmation();
   const finishCreation = useRelatedCreation('lan-hosts', active && loaded && allowed('edit') && !busy, from => {
@@ -443,7 +452,8 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
     setBrowsing(false); setFocusedHost(host.id); setMenu(null);
     const id = nextTab++;
     setTabs(items => [...items, { id, host, provider: protocols[host.mode] }]); setSelected(id);
-    focusSession(terminalMode(host.mode));
+    openingTerminal.current = terminalMode(host.mode) ? { tab: id, origin: document.activeElement } : null;
+    if (!openingTerminal.current) focusSession();
   }
   function canConnect(mode: HostDraft['mode']) {
     if (mode === 'share' || !modes.includes(mode)) return false;
@@ -644,7 +654,7 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
             </div>
           </>}
         </SessionDock>
-        {tabs.map(tab => <div key={tab.id} id={`lan-tab-${tab.id}`} role="tabpanel" aria-label={tab.host.name} hidden={selected !== tab.id}>
+        {tabs.map(tab => <div key={tab.id} id={`lan-tab-${tab.id}`} role="tabpanel" tabIndex={-1} aria-label={tab.host.name} hidden={selected !== tab.id}>
           <SessionToolTarget.Provider value={fullscreen && selected === tab.id ? toolTarget : null}>
             <Suspense fallback={<Skeleton kind="editor" label="正在加载会话…" />}>
               {canConnect(tab.host.mode) && (()=>{ const Panel=displayPanels[tab.host.mode]; return Panel && <Panel id={tab.host.id} portal={portal} onHostsChanged={setHosts}/>; })()}

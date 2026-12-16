@@ -1,9 +1,32 @@
 const assert = require('node:assert/strict');
-const { clipboard } = require('electron');
+const { randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
+
+// A renderer receipt and a native clipboard read need not become visible together.
+// Only the pre-click marker may be written by the test. Never log clipboard contents.
+async function verifyResultCopy({ clipboard, js, wait, pane }, id, expected) {
+  async function waitForText(text, phase) {
+    const target = text.replace(/\r\n/g, '\n');
+    const deadline = Date.now() + 5000;
+    do {
+      if ((await clipboard.readText()).replace(/\r\n/g, '\n') === target) return;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    } while (Date.now() < deadline);
+    throw new Error(`${id}: ${phase} did not match within 5000 ms`);
+  }
+  await js(`document.querySelectorAll('.app-toast [aria-label="关闭通知"]').forEach(b => b.click())`);
+  await wait('!document.querySelector(".app-toast")');
+  const marker = randomUUID();
+  await clipboard.writeText(marker);
+  await waitForText(marker, 'clipboard test marker');
+  await js(`document.querySelector('${pane} button[aria-label="复制结果"]').click()`);
+  await wait(`document.querySelector('.app-toast')?.textContent.includes('已复制到剪贴板')`);
+  await waitForText(expected, 'whole result clipboard');
+}
 
 // Use real UI actions, the native save bridge and OS clipboard; no React-state injection.
 module.exports = function interactionAudit(window, output) {
+  const { clipboard } = require('electron');
   const pane = '.task-pane:not([hidden])';
   const js = code => window.webContents.executeJavaScript(code, true);
   const wait = async expression => {
@@ -35,10 +58,7 @@ module.exports = function interactionAudit(window, output) {
     assert.ok(before, 'current task saved in snapshot');
     assert.equal(before.toolId, id);
     assert.notEqual(before.output, '', `${id}: sample output`);
-    await clipboard.clear();
-    await js(`document.querySelector('${pane} button[aria-label="复制结果"]').click()`);
-    await wait(`document.querySelector('.app-toast')?.textContent.includes('已复制到剪贴板')`);
-    assert.equal((await clipboard.readText()).replace(/\r\n/g, '\n'), before.output.replace(/\r\n/g, '\n'), `${id}: whole result clipboard`);
+    await verifyResultCopy({ clipboard, js, wait, pane }, id, before.output);
     const file = await require('./smoke-ipc.cjs').saveCase(window, 'result', () =>
       js(`document.querySelector('${pane} button[aria-label="导出结果文件"]').click()`));
     const exported = await fs.readFile(file, 'utf8');
@@ -86,13 +106,11 @@ module.exports = function interactionAudit(window, output) {
       await js(`document.querySelector('${pane} button[aria-label="清空输入"]').click()`); await run();
       assert.ok(await js(`document.querySelector('${pane} .empty-state').textContent.includes('处理完成，结果为空')`));
       assert.equal(await js(`document.querySelector('${pane} button[aria-label="复制结果"]').disabled`), false);
-      await clipboard.writeText('empty-result-sentinel');
-      await js(`document.querySelector('button[aria-label="关闭通知"]')?.click()`);
-      await js(`document.querySelector('${pane} button[aria-label="复制结果"]').click()`);
-      await wait(`document.querySelector('.app-toast')?.textContent.includes('已复制到剪贴板')`);
-      assert.equal(await clipboard.readText(), '');
+      await verifyResultCopy({ clipboard, js, wait, pane }, id, '');
       await js(`[...document.querySelectorAll('${pane} .input-card .editor-footer button')].find(b=>b.textContent==='撤销').click()`); await run();
     }
     return { clipboard: true, exactExport: true, exactTransfer: true, sourcePreserved: true, staleBlocked: true, clearUndo: clear, successfulEmpty: id === 'base64' };
   };
 };
+
+module.exports.verifyResultCopy = verifyResultCopy;

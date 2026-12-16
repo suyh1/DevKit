@@ -986,8 +986,27 @@ app
       await window.webContents.insertText('browser-echo');
       await wait('document.querySelector(".xterm-rows")?.textContent.includes("browser-echo")');
       await selectHost('网页 SSH 已编辑');
-      await button('打开终端', '.lan-host-menu button');
-      await wait('document.querySelectorAll(".lan-terminal-tabs [role=tab]").length === 2');
+      // Keep the second connection pending while the user moves elsewhere.
+      // The server reply must never reclaim focus or redirect keyboard input.
+      const sshGate = Promise.withResolvers();
+      fixture.faults.sshGate = sshGate.promise;
+      try {
+        await button('打开终端', '.lan-host-menu button');
+        await wait('document.querySelectorAll(".lan-terminal-tabs [role=tab]").length === 2');
+        const current = '.lan-terminal-area [role=tabpanel]:not([hidden]) .lan-ssh-session';
+        await wait(`document.activeElement === document.querySelector('${current} .xterm-helper-textarea')`);
+        const hostAction = 'document.querySelector(".lan-heading-actions button")';
+        await wait(hostAction + '?.checkVisibility() && !' + hostAction + '.disabled');
+        await js(hostAction + '.focus()');
+        await wait('document.activeElement === ' + hostAction);
+        sshGate.resolve();
+        await wait(`document.querySelector('${current} .xterm-rows')?.textContent.includes("portal ssh ready")`);
+        assert.ok(await js('document.hasFocus() && document.activeElement === ' + hostAction),
+          'A delayed SSH reply must respect the user’s focus');
+      } finally {
+        sshGate.resolve();
+        fixture.faults.sshGate = null;
+      }
       await js('document.querySelector(".lan-terminal-tabs [aria-selected=true]").focus()');
       key('Left');
       await wait('document.activeElement === document.querySelector(".lan-terminal-tabs [role=tab]") && document.activeElement.getAttribute("aria-selected") === "true"');
