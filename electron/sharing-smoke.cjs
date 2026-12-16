@@ -122,7 +122,10 @@ app
       window.webContents.on("console-message", (event) => {
         if (event.level === "error") errors.push(event.message);
       });
-      const js = (code) => window.webContents.executeJavaScript(code, true);
+      const js = async (code) => {
+        try { return await window.webContents.executeJavaScript(code, true); }
+        catch (error) { throw new Error(`Sharing UI check failed: ${code}\n${errors.join("\n")}`, { cause: error }); }
+      };
       const wait = async (expression) => {
         for (let i = 0; i < 100; i++) {
           if (await js(expression)) return;
@@ -137,15 +140,16 @@ app
         await wait(`!!${code}`);
         await js(`${code}.click()`);
       };
-      const login = async (blockedStorage = false) => {
+      const login = async (blockedStorage = false, visitor = "", hash = "") => {
         console.log("Loading shared portal:", url);
-        await window.loadURL(url);
+        await window.loadURL(url + (hash ? '?scope-check=1' + hash : ''));
         await wait(
           '!!document.querySelector(".portal-login button[type=submit]:not(:disabled)")',
         );
         await js(
           `Object.defineProperty(crypto,'randomUUID',{value:undefined,configurable:true});let input=document.querySelector('input[type=password]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'sharing-ui-test');input.dispatchEvent(new Event('input',{bubbles:true}));`,
         );
+        if (visitor) await js(`(()=>{const name=document.querySelector('#visitor-login-name');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(name,${JSON.stringify(visitor)});name.dispatchEvent(new Event('input',{bubbles:true}));})()`);
         if (blockedStorage)
           await js(
             `Storage.prototype.getItem=()=>{throw new Error("test blocked preferences")};Storage.prototype.setItem=()=>{throw new Error("test blocked preferences")};true`,
@@ -220,6 +224,7 @@ app
       await wait(
         'document.querySelector(".ng-detail")?.textContent.includes("共享Nginx")',
       );
+      await wait('!document.querySelector(".ng-busy") && [...document.querySelectorAll(".ng-center button:enabled")].some(e=>e.textContent.trim()==="添加实例")');
       assert.equal(
         await js(
           `[...document.querySelectorAll('.ng-center button')].find(e=>e.textContent.trim()==='重载').disabled`,
@@ -312,12 +317,8 @@ app
         true,
       );
       await click("运行调试");
-      assert.equal(
-        await js(
-          `[...document.querySelectorAll('.api-debug button')].find(e=>e.textContent.trim()==='发送API请求').disabled`,
-        ),
-        true,
-      );
+      await wait('document.querySelector(".api-debug .preview-note")?.textContent.includes("未授予从主机发送请求的权限")');
+      assert.equal(await js('!!document.querySelector(".api-request-bar .run-button")'), false);
       await click("Nginx 配置", ".portal-navigation button");
       await click("全文编辑");
       await wait('!!document.querySelector(".ng-source .cm-content")');
@@ -397,12 +398,8 @@ app
           send,
         );
         await click("运行调试");
-        assert.equal(
-          await js(
-            '[...document.querySelectorAll(".api-debug button")].find(e=>e.textContent.trim()==="发送API请求").disabled',
-          ),
-          !send,
-        );
+        await wait('!!document.querySelector(".api-debug .api-request-bar")');
+        assert.equal(await js('!!document.querySelector(".api-request-bar .run-button:enabled")'), send);
         if (send) {
           await click("发送API请求");
           await wait('!!document.querySelector(".api-live-response")');
@@ -494,6 +491,41 @@ app
           await wait('![...document.querySelectorAll(".project-center button")].some(e=>e.textContent.trim()==="添加项目"&&e.getClientRects().length>0&&!e.disabled)');
         }
       }
+      // The same visitor can be reassigned without changing any service flags.
+      // Reauth must replace the project list and the global search index.
+      const sample = await store.get();
+      sample.profiles[0].projects = ['orders', 'reports'].map(id => ({
+        id, name: 'Scope-' + id, code: id, group: '', description: '', query: [],
+        url: 'https://example.invalid/' + id, enabled: true,
+      }));
+      await store.save(sample, sample.revision);
+      const services = { projects: { enabled: true, edit: true, probe: true }, nginx: { enabled: false }, http: { enabled: false } };
+      const authorize = allow => host.start({ ...options, services, allowDefault: false, visitors: [{
+        name: 'scope-reader', password: options.password, services, projectScope: { version: 1, mode: 'selected', allow },
+      }] });
+      await authorize(['default:orders']);
+      await login(false, 'scope-reader', '#projects/default%3Areports');
+      await wait('document.querySelector(".pc-card")?.textContent.includes("Scope-orders")');
+      await wait('document.querySelector(".pc-notice")?.textContent.includes("当前访客无权访问")');
+      assert.equal(await js('document.body.innerText.includes("Scope-reports")'), false);
+      const checkSearch = async (visible, hidden) => {
+        await js('document.querySelector("[data-search-capsule]").click()');
+        await wait('!!document.querySelector(".command-search input")');
+        await js('(()=>{const input=document.querySelector(".command-search input");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,"Scope-");input.dispatchEvent(new Event("input",{bubbles:true}));})()');
+        await wait(`document.querySelector(".command-results")?.textContent.includes(${JSON.stringify(visible)})`);
+        assert.equal(await js(`document.querySelector(".command-results").textContent.includes(${JSON.stringify(hidden)})`), false);
+        await js('document.querySelector(".command-search button").click()');
+        await wait('!document.querySelector(".command-dialog[open]")');
+      };
+      await checkSearch("Scope-orders", "Scope-reports");
+      await authorize(['default:reports']);
+      await click('刷新', '.project-center button');
+      await wait('!!document.querySelector("dialog[open] input[type=password]") && !document.querySelector(".project-center")');
+      await js('(()=>{const input=document.querySelector("#visitor-login-password");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,"sharing-ui-test");input.dispatchEvent(new Event("input",{bubbles:true}));})()');
+      await click("登录", "dialog[open] button");
+      await wait('document.querySelector(".pc-card")?.textContent.includes("Scope-reports")');
+      assert.equal(await js('document.body.innerText.includes("Scope-orders")'), false);
+      await checkSearch("Scope-reports", "Scope-orders");
       assert.deepEqual(errors, []);
       console.log(
         "LAN browser UI passed: login, shared API docs, host send, Schema worker, Nginx source, editor/viewer permissions, HTTP-origin IDs, light/dark and narrow layout.",

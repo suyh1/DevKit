@@ -481,6 +481,7 @@ export default function ProjectCenter({
     !!history ||
     !!confirmation;
   const resolved = profile.projects.map((item) => resolveProject(item, profile));
+  const singleVisible = scoped && profile.projects.length === 1 && projects.length === 1 && !search && !group && filter === 'all';
   const missingVariables = [...new Set(resolved.flatMap(item => item.missingVariables))];
   let importTarget: ProjectState | null = null,
     importError = "";
@@ -503,7 +504,7 @@ export default function ProjectCenter({
   return (
     <section
       ref={stage}
-      className={`project-center motion-skeleton-content ${portal ? "pc-portal" : ""} ${canEdit ? "" : "pc-viewer"}`}
+      className={`project-center motion-skeleton-content ${portal ? "pc-portal" : ""} ${canEdit ? "" : "pc-viewer"} ${scoped ? 'pc-scoped' : ''}`}
     >
       <MotionPresence kind="dialog" present={!!(comparisonOpen)}>{comparisonOpen && <ProjectComparison data={data} active={active} close={() => setComparisonOpen(false)} />}</MotionPresence>
       <header className="pc-heading workspace-banner">
@@ -659,11 +660,16 @@ export default function ProjectCenter({
         <div className="pc-content" tabIndex={0} role="region" aria-label="当前档案项目">
           <div className="pc-environment">
             <div>
-              <h2>{profile.name}</h2>
-              <p>
-                {scoped ? '导出全部已分配项目的实际入口地址，浏览器将下载 devkit-project-links.json。' : profile.description ||
+              {scoped && profile.name.length > 16
+                ? <details className="pc-scope-name" key={profile.id}>
+                    <summary title={profile.name}>{Array.from(profile.name).slice(0, 10).join('')}… <span>档案全名</span></summary>
+                    <h2>{profile.name}</h2>
+                  </details>
+                : <h2>{profile.name}</h2>}
+              {!scoped && <p>
+                {profile.description ||
                   "在档案中填写环境变量，入口模板使用 {{变量名}} 引用。"}
-              </p>
+              </p>}
             </div>
             <span>
               {profile.projects.length} 个项目{!scoped && ` · ${profile.variables.length} 个变量`}
@@ -688,7 +694,7 @@ export default function ProjectCenter({
             <span>{probing.length ? "主机探活中" : probeProgress.done === probeProgress.total ? "主机探活完成" : "主机探活中断"} · {probeProgress.done}/{probeProgress.total} · 正常 {probeProgress.success} · 异常 {probeProgress.failed} · 跳过停用 {probeProgress.skipped}</span>
             <progress aria-label="当前档案探活进度" value={probeProgress.done} max={Math.max(1, probeProgress.total)} />
           </div>}
-          <div className="pc-metrics" aria-label="当前档案概况">
+          {!singleVisible && <div className="pc-metrics" aria-label="当前档案概况">
             {profile.projects.length > 0 && <>
               <span>
                 <CheckCircle2 size={14} />
@@ -718,9 +724,9 @@ export default function ProjectCenter({
                 管理 {profile.name} 变量
               </button>
             )}
-          </div>
+          </div>}
           {missingVariables.length > 0 && <div className="pc-missing-variables" role="status"><span>当前档案缺少变量：<strong>{missingVariables.join('、')}</strong>。请填写变量值后保存档案。</span>{canEdit && <button className="secondary-button" onClick={() => manageVariables(missingVariables)}>补齐缺少的变量</button>}</div>}
-          <div className="pc-toolbar" hidden={!profile.projects.length}>
+          <div className="pc-toolbar" hidden={!profile.projects.length || singleVisible}>
             <label className="pc-search">
               <Search size={15} />
               <TextInput
@@ -749,7 +755,7 @@ export default function ProjectCenter({
                 { value: 'disabled', label: '已停用' }, { value: 'invalid', label: '配置异常' },
               ]} />
           </div>
-          <div className={selectedProjects.length ? "pc-selection pc-bulk" : "pc-selection"} hidden={!profile.projects.length}>
+          <div className={selectedProjects.length ? "pc-selection pc-bulk" : "pc-selection"} hidden={!profile.projects.length || singleVisible}>
             <label className="pc-select-all">
               <input
                 ref={allSelected}
@@ -890,7 +896,7 @@ export default function ProjectCenter({
                 >
                   <div className="pc-card-top">
                     <label className="pc-card-select">
-                      <input
+                      {!singleVisible && <input
                         className="form-check" type="checkbox"
                         aria-label={`选择 ${project.name}`}
                         disabled={busy}
@@ -902,7 +908,7 @@ export default function ProjectCenter({
                               : current.filter((id) => id !== project.id),
                           )
                         }
-                      />
+                      />}
                       <span>{project.group || "未分组"}</span>
                     </label>
                     <small className="pc-code" title={project.code}>
@@ -1076,6 +1082,7 @@ export default function ProjectCenter({
             })}
           </div>
           <footer className="pc-footer">
+            {scoped && <small className="pc-export-hint">导出全部已分配项目的实际入口地址，浏览器将下载 devkit-project-links.json。</small>}
             {!!projects.length && <button type="button" className="text-button"
               onClick={() => void copy(projects.map(item => `${item.name}\t${resolveProject(item, profile).url || "配置异常"}`).join("\n"))}>
               <Copy size={14} aria-hidden="true" />复制当前清单
