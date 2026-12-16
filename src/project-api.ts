@@ -141,7 +141,7 @@ export async function projectRequest<T>(
   return result as T;
 }
 export const saveProjects = (data: ProjectState, revision: number) =>
-  projectRequest<ProjectState>("save", { data, revision });
+  projectRequest<ProjectState>("save", { data, revision, resourceVersion: 2 });
 export async function openProjectUrl(url: string) {
   if (window.devkitProjects) await projectRequest("open", { url });
   else window.open(url, "_blank", "noopener,noreferrer");

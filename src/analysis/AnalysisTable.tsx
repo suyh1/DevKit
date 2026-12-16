@@ -161,6 +161,12 @@ export function ResultTable({ records, columnLimit, details, inlineDetailLabel, 
           {!moreFields && header.length < columns.length && ' · 预览前 ' + header.length + ' 列'}
         </span>
       </div>
+      {counts.size > 1 && counts.size <= 8 && <div className="analysis-facets" role="group" aria-label="按结果类型筛选">
+        {[...counts].map(([value, count]) => <button key={value} type="button" title={value} aria-pressed={facet === value}
+          onClick={() => { setFacet(facet === value ? '' : value); move(0); }}>
+          <span>{value}</span><b>{count}</b>
+        </button>)}
+      </div>}
       <div className="analysis-table-scroll" key={current}>
         <table>
           <thead>
@@ -183,7 +189,7 @@ export function ResultTable({ records, columnLimit, details, inlineDetailLabel, 
                 <Fragment key={index}>
                   <tr data-selected={open || undefined}>
                     {row.slice(0, columnLimit).map((value, i) => (
-                      <td key={i}>
+                      <td key={i} data-label={header[i]}>
                         {i === 0 ? (
                           <button
                             className="analysis-row-toggle"

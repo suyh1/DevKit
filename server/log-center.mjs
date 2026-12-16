@@ -1,3 +1,4 @@
+import {logHistory} from './log-history.mjs';
 import { decodeLogText } from './log-text.mjs';
 import { open } from 'node:fs/promises';
 import { constants } from 'node:fs';
@@ -76,6 +77,7 @@ export function incidentExcerpt(result, at) {
 }
 
 export function createLogCenter({ jar, nginx, lan }) {
+  const history=logHistory();
   const clientId = randomUUID();
   const active = { local: 0, remote: 0 };
   async function discover(access = {}) {
@@ -121,8 +123,10 @@ export function createLogCenter({ jar, nginx, lan }) {
     return { text, cursor, reset, truncated, startsMidline, available: true, more: result.cursor < result.end, checkedAt: new Date().toISOString() };
   }
   return {
+    releaseHistory:history.release,
     async request(action, payload = {}, access = { raw: true }, session) {
       if (!['sources', 'read', 'export'].includes(action)) fail('未知日志中心操作。');
+      if(action==='read'&&payload.history?.op==='cancel')return history.cancel(payload.history.ticket,session);
       const remote = action === 'sources' ? !!payload.hostId : Array.isArray(payload.sources) && payload.sources.some(item => typeof item?.id === 'string' && item.id.includes(':'));
       const lane = remote ? 'remote' : 'local';
       if (active[lane] >= 4) throw Object.assign(new Error('日志读取繁忙，请稍后重试。'), { status: 429 });
@@ -146,6 +150,12 @@ export function createLogCenter({ jar, nginx, lan }) {
       const requested = payload.sources;
       if (!Array.isArray(requested) || requested.length < 1 || requested.length > 4 || requested.some(item => !item || typeof item.id !== 'string' || !/^(?:[a-f0-9-]{36}:)?[a-f0-9]{64}$/.test(item.id)) || new Set(requested.map(item => item.id)).size !== requested.length) fail('每次请选择 1–4 个不同的已登记日志来源。');
       const catalog = requested.some(value => !value.id.includes(':')) ? await discover(access) : { sources: [] };
+      if(payload.history!==undefined){
+        if(requested.length!==1||remote||payload.scope==='local'||payload.path!==undefined||requested[0].path!==undefined)fail('仅支持一个已登记的本机文件来源。');
+        const source=catalog.sources.find(s=>s.id===requested[0].id);
+        const result=await history.request(source,payload.history,session,access.ensureCurrent,action==='export');
+        return {history:result};
+      }
       const raw = access.raw === true && payload.raw === true;
       // A fixed bound protects the host even when several visitors track the same files.
       const results = await Promise.all(requested.map(async value => {

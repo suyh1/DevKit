@@ -74,7 +74,11 @@ module.exports = async function checkManualProbes(window, fixture, output) {
     await new Promise(resolve => setTimeout(resolve, 300));
     assert.equal(await js('document.documentElement.scrollWidth <= innerWidth'), true);
     await fs.writeFile(path.join(output, 'project-probe-narrow.png'), (await window.webContents.capturePage()).toPNG());
-    await js(`[...document.querySelectorAll('.pc-profile')].find(e=>e.textContent.includes('探活配置 B')).click()`);
+    await js(`(() => {
+      const picker=document.querySelector('[aria-label="切换配置档案"]');
+      picker.value=[...picker.options].find(e=>e.textContent.includes('探活配置 B')).value;
+      picker.dispatchEvent(new Event('change',{bubbles:true}));
+    })()`);
     await wait('document.querySelectorAll(".pc-card").length===1');
     assert.equal(await js(`document.querySelector('.pc-probe-progress')===null`), true);
     assert.doesNotMatch(await js(`document.querySelector('.pc-card').textContent`), /HTTP 200/);

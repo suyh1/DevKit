@@ -399,3 +399,43 @@ details.floating-details.setting-theme-library > .floating-details-panel > .floa
   .theme-option, .theme-option-check { transition: none; }
   .theme-option:hover { transform: none; }
 }
+
+/* Use opaque work surfaces regardless of the surrounding material finish. */
+:root[data-theme-style]:not([data-theme-style=default]) {
+  :is(.pc-dialog, .pc-shell, .pc-card, .pc-profile, .tool-card, .home-bento-card, .floating-details-panel) {
+    backdrop-filter: none;
+    background-color: var(--surface);
+  }
+  :is(.pc-card, .pc-profile) {
+    box-shadow: none;
+    border-width: 1px;
+    border-radius: min(10px, var(--panel-radius, 10px));
+  }
+  :is(.smart-suggestion, .nav-item, .tool-card, .secondary-button, .text-button):focus-visible {
+    outline: 2px solid var(--focus, var(--accent));
+    outline-offset: -2px;
+  }
+  :is(.secondary-button, .text-button):disabled {
+    opacity: 1;
+    color: var(--disabled, var(--muted));
+    cursor: not-allowed;
+    box-shadow: none;
+  }
+  :is(.overview-heading h1, .settings-heading h1, .workspace-banner h1, .pc-dialog h2) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  :is(.pc-dialog, .floating-details-panel) > :is(header,footer) {
+    background-color: var(--surface);
+  }
+  @media (max-width: 560px) {
+    :is(.home-bento-card, .tool-card, .settings-section, .pc-shell, .pc-dialog) {
+      border-radius: min(12px, var(--panel-radius, 12px));
+      border-width: 1px;
+      box-shadow: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .home-launch .smart-open { background-attachment: local; animation: none; }
+  }
+}

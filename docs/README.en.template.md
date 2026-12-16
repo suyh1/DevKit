@@ -31,6 +31,14 @@ The base installation includes **{{TOOL_COUNT}} offline tools in {{CATEGORY_COUN
 
 ## Project workspaces
 
+Use **Ctrl/Cmd + K** to find tasks, tools or visible resources. Search open tabs from the task bar. Narrow layouts collapse categories and switch between the selected task and its directory.
+
+- **Tool recipes** support a preview before importing a workflow. Only supported steps and permitted parameters are exported. Run up to 50 text files (16 MiB total), pause after a file, retry one failure and save a ZIP of numbered outputs with a manifest.
+- **HTTP regression** accepts selected CSV or JSON rows. Check the environment, potential writes and request budget before sending. Compare redacted JSON summaries by saved step and public case IDs, or export JUnit for CI.
+- **Desktop backups** support optional password protection. Enter and confirm a 12–256 character passphrase to save a `.dkcfg` file. Lost passphrases cannot be recovered. For restore, enter it once and review the paths and plugin inventory before confirming the automatic restart. Turn protection off to use legacy ZIP files.
+- **Remote files and logs** let you preview local and SFTP differences before queuing selected files. Equal size and time do not guarantee identical contents. No destination files are deleted. Search up to 12 registered local log files and rotations with host-side redaction. A search stops at 32 MiB, six seconds or 400 groups.
+- **Project resources** support up to 100 services and 100 Nginx instances per project. Unlinking a resource leaves it running. Expand profile management to copy or compare profiles. Sharing grants remain workspace-wide. File shares expand in place and Quick Transfer switches between sending and receiving on narrow screens.
+
 Open **项目中心** (Project Center) to create a project and a profile for each environment. Link its endpoints, API definitions, services, Nginx instances and monitors so you can move from a failed check to the relevant logs. In **HTTP 调试** (HTTP Debugging), you can import OpenAPI or Swagger, set environment variables, send a request and validate its response schema.
 
 To collaborate, open **局域网共享** (LAN Sharing) in the desktop toolbar. Select the workspaces to publish, choose the listening address, set visitor permissions and share the invitation link. Visitors see only workspaces available on the host and granted to their account. Enable editing or execution for the people who need those actions.
@@ -127,6 +135,8 @@ Use **检查更新** in the plugin manager, then choose **更新插件** on the 
 The desktop app includes the command runtime. Plugin builds and releases run in [DevKit-Plugins](https://github.com/suyh1/DevKit-Plugins). The host builds without a catalog or plugin downloads. See the [developer guide](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/development.md). When the desktop serves visitors, install plugins on that desktop and grant visitor access separately. The standalone server ZIP uses `node server/start.mjs --plugins list` and the same actions. Run it from the server directory with the service account and data path, including while the server is running.
 
 ## Develop from source
+
+With Node.js 24, run `node scripts/check-offline.mjs list` in the checkout for the offline Schema, translation and OpenAPI checks. Use `example ID` for a JSON fixture and `check ID` for standard input. Exit codes 0, 1, 2 and 3 indicate pass, findings, invalid input and runtime error. This source entry point is excluded from desktop installers.
 
 The desktop and standalone server share `scripts/runtime-assets.json` and `scripts/server-runtime.json`. Update these lists when adding core runtime files or dependencies. The frontend build records lazy chunks and workers so packaging can reject unexpected assets. Install plugins separately.
 

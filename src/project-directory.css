@@ -1,0 +1,58 @@
+.project-center .pc-heading {
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.project-center .pc-profile-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 240px;
+}
+.project-center .pc-profile-picker select {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  min-width: 0;
+  flex: 1;
+  max-width: 320px;
+  padding: 8px 10px;
+  text-overflow: ellipsis;
+}
+.pc-profile-picker .pc-profile-switch {
+  flex: none;
+}
+.project-center .pc-shell[data-profiles-open=false] {
+  grid-template-columns: minmax(0,1fr);
+}
+.project-center .pc-shell > .pc-profiles[hidden] {
+  display: none;
+}
+.project-center .pc-grid:not(.pc-list) {
+  grid-template-columns: repeat(auto-fit,minmax(min(340px,100%),1fr));
+  gap: 14px;
+}
+.project-center .pc-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.project-center .pc-shell :is(.pc-profile, .pc-selection, .pc-content) {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+@container (max-width: 560px) {
+  .project-center .pc-profile-picker {
+    flex-basis: 100%;
+  }
+  .project-center .pc-profile-picker select {
+    max-width: none;
+  }
+  .project-center .pc-shell .pc-profile {
+    display: block;
+    margin-right: 0;
+    width: 100%;
+  }
+}

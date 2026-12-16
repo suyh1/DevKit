@@ -57,12 +57,12 @@ export class SftpQueue {
       .filter((entry) => entry.kind !== 'other')
       .map((source) => ({
         id: ++this.sequence,
-        origin: browser instanceof SharedSite ? '共享主机 · ' + browser.source.share + ' / ' + browser.source.label
+        origin: source.preview ? '差异预演' : browser instanceof SharedSite ? '共享主机 · ' + browser.source.share + ' / ' + browser.source.label
           : browser ? '我的设备' : undefined,
         side,
         source,
-        from,
-        to,
+        from: source.preview?.from ?? from,
+        to: source.preview?.to ?? to,
         state: (hold ? 'held' : 'waiting') as State,
         bytes: 0,
         total: source.size || 0,
@@ -97,6 +97,16 @@ export class SftpQueue {
       if (this.active.transferId)
         void lanRequest('file-cancel', { id: this.id, transferId: this.active.transferId }).catch(() => {});
     } else job.state = 'cancelled';
+    this.changed();
+  }
+  replacePreview(job: Job, source: Entry) {
+    const ref = source.preview;
+    if (!ref || !job.source.preview || !['failed', 'cancelled'].includes(job.state)) return;
+    this.completed.delete(job.id);
+    Object.assign(job, {
+      source, from: ref.from, to: ref.to, state: 'held', total: source.size || 0, bytes: 0,
+      error: '', current: '', skipped: 0, count: 0,
+    });
     this.changed();
   }
   retry(job: Job) {
@@ -334,6 +344,7 @@ export class SftpQueue {
           localName: uploading ? entry.name : name,
           path: uploading ? target : entry.path,
           name,
+          ...(entry.preview && { preview: { plan: entry.preview.plan, item: entry.preview.item } }),
         });
     } finally {
       active.transferId = undefined;

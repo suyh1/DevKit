@@ -57,6 +57,7 @@ export type ApiHistory = {
 export default function ApiDebug({
   project,
   endpoint: definition,
+  compact,
   environment,
   onChange,
   onBusy,
@@ -68,6 +69,7 @@ export default function ApiDebug({
   otherSending,
   onDraftChange,
 }: {
+  compact?: boolean;
   otherSending?: boolean;
   initialRequest?: ApiHistory | null;
   resetRequest?: number;
@@ -88,6 +90,7 @@ export default function ApiDebug({
   useEffect(() => { setOverrides(initialRequest ? debugOverrides(definition, initialRequest.endpoint) : {}); setMultipart(null); }, [initialRequest?.id, resetRequest]);
   useBeforeUnload(hasOverrides);
   useEffect(() => { onDraftChange?.(hasOverrides); return () => onDraftChange?.(false); }, [hasOverrides, onDraftChange]);
+  const [showResponse, setShowResponse] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const timeout = endpoint.timeout;
   const [running, setRunning] = useState(false),
@@ -98,6 +101,7 @@ export default function ApiDebug({
     [validating, setValidating] = useState(false),
     [pretty, setPretty] = useState(true),
     [headerFilter, setHeaderFilter] = useState("");
+  const responseOnly = compact && showResponse && !!response;
   const live = useRef(""),
     mounted = useRef(true),
     sent = useRef(""),
@@ -169,6 +173,7 @@ export default function ApiDebug({
     onBusy(true);
     setError("");
     setResponse(null);
+    setShowResponse(false);
     setChecks([]);
     setValidating(false);
     generation.current++;
@@ -191,6 +196,7 @@ export default function ApiDebug({
       const result = await sendHttp(id, next);
       if (!mounted.current || live.current !== id) return;
       setResponse(result);
+      setShowResponse(true);
       setTab("body");
       onHistory({
         id,
@@ -248,7 +254,8 @@ export default function ApiDebug({
       row.join(": ").toLowerCase().includes(headerFilter.toLowerCase()),
     ) || [];
   return (
-    <div className="api-debug">
+    <div className="api-debug" data-response-only={responseOnly || undefined}>
+      <div className="api-request-controls">
       <div className="api-request-bar">
         <span className={`api-method method-${endpoint.method.toLowerCase()}`}>
           {endpoint.method}
@@ -269,14 +276,19 @@ export default function ApiDebug({
           />
         </label>
         <small className="http-execution-host">请求发起方 <strong>{remoteAccess() ? location.host : '桌面本机'}</strong></small>
-        <button
+        {(running || canSendHttp()) && <button
           className="run-button"
           disabled={!running && (otherSending || !request.value || !canSendHttp() || (!window.devkitHttp && !remoteAccess()) || !!(multipart && multipartIssue(multipart)))}
           onClick={() => void (running ? cancel() : send())}
         >
           {running ? <Square size={14} /> : <Send size={14} />}{" "}
           {running ? "取消API请求" : "发送API请求"}
-        </button>
+        </button>}
+      </div>
+      {compact && response && <div className="api-actions" role="group" aria-label="请求与响应">
+        <button className="secondary-button" aria-pressed={!responseOnly} onClick={()=>setShowResponse(false)}>请求参数</button>
+        <button className="secondary-button" aria-pressed={!!responseOnly} onClick={()=>setShowResponse(true)}>响应 · {response.status}</button>
+      </div>}
       </div>
       {!canSendHttp() && <p className="preview-note">当前可查看与填写本地请求草稿，未授予从主机发送请求的权限。</p>}
       {request.error && (
@@ -342,7 +354,7 @@ export default function ApiDebug({
         </div>
       )}
       {response && (
-        <section className="api-section api-live-response">
+        <section className="api-section api-live-response" hidden={compact && !responseOnly}>
           <div className="api-section-heading">
             <strong
               className={response.status < 400 ? "success-text" : "api-danger"}

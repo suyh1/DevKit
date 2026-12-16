@@ -1,0 +1,119 @@
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex } from '@noble/hashes/utils.js';
+import { jsonTree } from './result-model';
+import { parseCsv } from './practical';
+
+const encoder = new TextEncoder();
+export const runLimit = 500;
+export const caseLimit = 200;
+export const fileLimit = 1024 * 1024;
+export const fingerprint = (text: string) => bytesToHex(sha256(encoder.encode(text))).slice(0, 32);
+export type CaseRow = { index: number; key: string; fields: [string, string][] };
+export const singleCase: CaseRow = { index: 0, key: 'single', fields: [] };
+export function parseCases(raw: string, format: 'csv' | 'json'): CaseRow[] {
+  if (encoder.encode(raw).length > fileLimit) throw Error('数据文件超过 1 MiB。');
+  const text = raw.replace(/^\uFEFF/, '');
+  let names: string[], rows: unknown[][];
+  if (format === 'csv') {
+    [names, ...rows] = parseCsv(text, ',', false, caseLimit + 1);
+    names = names.map(n => n.trim());
+  } else {
+    let data: unknown;
+    try { data = JSON.parse(text); } catch { throw Error('请提供 JSON 对象数组。'); }
+    if (!Array.isArray(data) || data.some(row => !row || typeof row !== 'object' || Array.isArray(row)))
+      throw Error('JSON 的每个用例都应为对象。');
+    const fields = jsonTree(text, { nodes: 14000, length: fileLimit });
+    if (fields.children.some(({node}) => new Set(node.children.map(field => field.key)).size !== node.children.length))
+      throw Error('同一用例中不能使用重复字段。');
+    names = Object.keys(data[0] || {});
+    rows = data.map((row, i) => {
+      if (Object.keys(row).length !== names.length || names.some(k => !Object.hasOwn(row, k))) throw Error('第 ' + (i + 1) + ' 个用例的字段不一致。');
+      return names.map(name => row[name]);
+    });
+  }
+  if (!rows.length || rows.length > caseLimit) throw Error('请选择 1 至 200 个用例。');
+  if (!names.length || names.length > 64 || new Set(names).size !== names.length ||
+    names.some(name => !/^[A-Za-z_]\w{0,63}$/.test(name) || ['baseUrl', '__proto__', 'constructor', 'prototype'].includes(name)))
+    throw Error('最多 64 列。字段名请使用不重复的变量名，不能覆盖 baseUrl。');
+  const keys = new Set<string>();
+  return rows.map((row, i) => {
+    const index = i + 1;
+    if (row.length !== names.length) throw Error('第 ' + index + ' 个用例的列数不一致。');
+    const fields: CaseRow['fields'] = [];
+    let key = 'row-' + index;
+    row.forEach((v, col) => {
+      if (v == null || !['string', 'boolean', 'number'].includes(typeof v) ||
+          typeof v === 'number' && (!Number.isFinite(v) || Number.isInteger(v) && !Number.isSafeInteger(v)) || String(v).length > 8192)
+        throw Error('第 ' + index + ' 个用例包含不支持的值。仅支持短文本、布尔值和有限数字。');
+      if (names[col] === '_caseId') {
+        if (!String(v).trim()) throw Error('用例编号不能为空。');
+        key = fingerprint(String(v));
+      } else fields.push([names[col], String(v)]);
+    });
+    if (keys.has(key)) throw Error('用例编号不能重复。');
+    keys.add(key);
+    return { index, key, fields };
+  });
+}
+
+export const outcome = { pass: '通过', fail: '失败', skip: '跳过', pending: '未运行', cancelled: '已取消' };
+export type ResultRow = { caseKey: string; step: string; rule: string; status: keyof typeof outcome; http?: number; ms: number };
+export type Summary = { schema: 'devkit-regression-v1'; project: string; collection: string; environment: string; at: string; rows: ResultRow[] };
+export function summary(project: string, environment: string, rows: ResultRow[]): Summary {
+  return { schema: 'devkit-regression-v1', project: fingerprint(project), collection: fingerprint('regression/' + project),
+    environment: fingerprint(environment), at: new Date().toISOString(), rows };
+}
+const rowId = (row: ResultRow) => row.caseKey + ':' + row.step;
+const validKey = (key: unknown) => typeof key === 'string' && /^[0-9a-f]{32}$/.test(key);
+export function parseSummary(source: string): Summary {
+  if (encoder.encode(source).length > fileLimit) throw Error('报告超过 1 MiB。');
+  let data;
+  try { data = JSON.parse(source); } catch { throw Error('无法读取 JSON 摘要。'); }
+  if (data?.schema !== 'devkit-regression-v1' || !validKey(data.project) || !validKey(data.collection) ||
+    !validKey(data.environment) || typeof data.at !== 'string' || !Number.isFinite(Date.parse(data.at)) ||
+    !Array.isArray(data.rows) || data.rows.length > runLimit || !data.rows.length) throw Error('摘要版本或字段不正确。');
+  const seen = new Set<string>();
+  const rows = data.rows.map((row: ResultRow) => {
+    if (!row || !(validKey(row.caseKey) || (typeof row.caseKey === 'string' && /^(single|row-[1-9]\d{0,2})$/.test(row.caseKey))) ||
+      !validKey(row.step) || !validKey(row.rule) || typeof row.status !== 'string' || !Object.hasOwn(outcome, row.status) ||
+      !Number.isSafeInteger(row.ms) || row.ms < 0 || (row.http !== undefined && (!Number.isInteger(row.http) || row.http < 100 || row.http > 599)) ||
+      seen.has(rowId(row))) throw Error('摘要存在无效或重复的步骤。');
+    seen.add(rowId(row));
+    const { caseKey, step, rule, status, ms, http } = row;
+    return { caseKey, step, rule, status, ms, http };
+  });
+  return { schema: data.schema, at: data.at, project: data.project, collection: data.collection, environment: data.environment, rows };
+}
+
+export function compareRuns(before: Summary, after: Summary) {
+  if (before.project !== after.project || before.collection !== after.collection) throw Error('请选同一项目和集合的两份报告。');
+  const keyed = (row: ResultRow) => !row.caseKey.startsWith('row-');
+  const left = new Map(before.rows.filter(keyed).map(row => [rowId(row), row]));
+  const right = new Map(after.rows.filter(keyed).map(row => [rowId(row), row]));
+  const unmatched = [before.rows.length - left.size, after.rows.length - right.size];
+  const changes: string[] = [];
+  for (const id of new Set([...left.keys(), ...right.keys()])) {
+    const a = left.get(id), b = right.get(id);
+    const delta = !a ? '新增步骤' : !b ? '已移除' : a.rule !== b.rule ? '规则已变更' :
+      a.status === b.status ? '' : a.status === 'fail' && b.status === 'pass' ? '恢复' :
+      b.status === 'fail' ? '新增失败' : outcome[b.status];
+    if (delta) {
+      const row = b ?? a!;
+      changes.push([delta, row.caseKey.slice(0, 10), row.step.slice(0, 8),
+        (a ? outcome[a.status] : '—') + ' → ' + (b ? outcome[b.status] : '—')].join(' · '));
+    }
+  }
+  return { crossEnvironment: before.environment !== after.environment, changes, unmatched, comparable: [...left.keys()].filter(key => right.has(key)).length };
+}
+
+// Only allow-listed diagnostic codes and generated identifiers cross the export boundary.
+const xml = (s: string) => s.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+export function junit(run: Summary) {
+  const failures = run.rows.filter(r => r.status === 'fail').length;
+  const skipped = run.rows.filter(r => !['pass', 'fail'].includes(r.status)).length;
+  return ['<?xml version="1.0" encoding="UTF-8"?>',
+    '<testsuite name="' + xml(run.collection) + '" tests="' + run.rows.length + '" failures="' + failures + '" skipped="' + skipped + '">',
+    ...run.rows.map(r => '  <testcase classname="' + xml(r.caseKey) + '" name="' + xml(r.step) + '" time="' + (r.ms / 1000).toFixed(3) + '">' +
+      (r.status === 'pass' ? '' : r.status === 'fail' ? '<failure message="检查失败"/>' : '<skipped message="' + outcome[r.status] + '"/>') + '</testcase>'),
+    '</testsuite>'].join('\n');
+}

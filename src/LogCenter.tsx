@@ -13,6 +13,8 @@ import { usePerformanceMode } from './DisplayMode';
 import { CreateRelated, RelatedLink, useWorkspaceGuard, workspaceRestriction } from './related-workspaces';
 import { missingResourceLink, ResourceLink, useWorkspaceResource } from './workspace-links';
 import './logs.css';
+import './operation-views.css';
+import { LogHistory } from './LogHistory';
 
 type Stream = LogRead & { text: string; notice?: string };
 function mask(text: string) { return text.replace(/(\bBearer\s+)[A-Za-z0-9._~+/=-]+/gi, '$1[已隐藏]').replace(/((?:password|passwd|secret|token|api[_-]?key)["']?\s*[:=]\s*["']?)[^\s,"'}&]+/gi, '$1[已隐藏]'); }
@@ -108,7 +110,7 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
     }
   }, [active, selected, focusedSource]);
   function toggle(id: string) {
-    if (narrow) setBrowseSources(true);
+    if (!selected.includes(id)) setBrowseSources(true);
     if (!selected.includes(id) && selected.length < 4) setFocusedSource(id);
     setSelected(values => values.includes(id) ? values.filter(value => value !== id) : values.length < 4 ? [...values, id] : values);
   }
@@ -134,15 +136,15 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
   const linkHost = linkTarget.includes(':') ? linkTarget.split(':')[0] : '';
   const linkStatus = linked && !linked.startsWith('host:') && sourceStatus[''] === 'ready' && !catalog.sources.some(item => item.id === linked || `instance:${item.instanceId}` === linked) ? sourceStatus[linkHost] || 'ready' : undefined;
   return <section className="log-center">
-    <header className="log-heading workspace-banner"><div><ScrollText size={27} /><div><h1>日志中心</h1></div></div><div className="log-actions"><button className="secondary-button" disabled={loading} onClick={() => void refresh()}><RefreshCw size={14} />刷新来源</button><button className="secondary-button" onClick={() => setPaused(!paused)}>{paused ? <Play size={14} /> : <Pause size={14} />}{paused ? '继续追踪' : '暂停接收'}</button></div></header>
+    <header className="log-heading workspace-banner"><div><ScrollText size={27} /><div><h1>日志中心</h1></div></div><div className="log-actions"><button className="secondary-button" disabled={loading} onClick={() => void refresh()}><RefreshCw size={14} />刷新来源</button>{!!selected.length && <button className="secondary-button" title="控制所有已选来源的接收状态" onClick={() => setPaused(!paused)}>{paused ? <Play size={14} /> : <Pause size={14} />}{paused ? '继续追踪' : '暂停接收'}</button>}</div></header>
     {error && <p className="pc-error" role="alert">{error}</p>}{message && <p className="pc-message" role="status">{message}</p>}
     {linkStatus === 'ready' && <p className="pc-notice" role="status">{missingResourceLink('日志来源')}</p>}
     {linkStatus === 'failed' && <p className="pc-notice" role="status">无法读取链接中的日志来源，请刷新来源重试。</p>}
     {incident && <section className="devkit-panel"><h3>故障前后 5 分钟 · {new Date(incidentTime).toLocaleString()}</h3><small>当前服务日志文件末尾 4 MiB · 默认脱敏 · 无时区的时间按日志主机本地时间解释</small><pre>{incidentSource ? excerpt : loading ? '正在读取来源…' : '找不到有权读取的应用服务日志文件。'}</pre></section>}
-    {narrow && selected.length > 0 && <button className="secondary-button" aria-expanded={browseSources} onClick={() => setBrowseSources(!browseSources)}>日志来源 · {panes.find(source => source.id === paneId)?.name || selected.length}</button>}
-    <div className="log-toolbar"><label className="log-query"><Search size={14} /><TextInput embedded aria-label="筛选日志内容" placeholder="筛选当前已载入的日志行…" maxLength={200} value={query} onChange={event => setQuery(event.target.value)} /></label><details className="log-filter-options" open={!narrow || undefined}><summary>日志选项</summary><label><input role="switch" className="liquid-toggle" type="checkbox" checked={regex} onChange={event => setRegex(event.target.checked)} />正则</label><select aria-label="日志级别" value={level} onChange={event => setLevel(event.target.value)}><option value="all">全部级别</option><option value="error">ERROR / FATAL</option><option value="warn">WARN</option><option value="info">INFO</option><option value="debug">DEBUG</option></select><label><input className="form-check" type="checkbox" checked={!rawAllowed} disabled={!canReadRawLogs()} onChange={event => setRaw(!event.target.checked)} />主机脱敏</label></details><span className="log-live"><i data-paused={paused} />{paused ? '已暂停接收' : `每 ${refreshSeconds} 秒增量读取`}</span></div>
-    <div className="log-layout" style={{'--source-width':sourceWidth+'px'} as React.CSSProperties}>
-      <aside ref={sourceList} hidden={narrow && !!selected.length && !browseSources} className="log-sources" aria-label="日志来源"><header><strong>日志来源</strong><small>{selected.length} / 4 已选择</small>{!!selected.length && <button className="text-button log-show-output" onClick={showOutput}>查看所选日志</button>}</header><TextInput aria-label="搜索日志来源" placeholder="搜索来源或文件路径" value={search} onChange={event => setSearch(event.target.value)} />
+    {narrow && selected.length > 0 && <button className="secondary-button log-browse-toggle" aria-expanded={browseSources} onClick={() => setBrowseSources(!browseSources)}><span>日志来源 · {panes.find(source => source.id === paneId)?.name || selected.length}</span></button>}
+    {!!selected.length && <div className="log-toolbar"><label className="log-query"><Search size={14} /><TextInput embedded aria-label="筛选日志内容" placeholder="筛选当前已载入的日志行…" maxLength={200} value={query} onChange={event => setQuery(event.target.value)} /></label><details className="log-filter-options" open={!narrow || undefined}><summary>日志选项</summary><label><input role="switch" className="liquid-toggle" type="checkbox" checked={regex} onChange={event => setRegex(event.target.checked)} />正则</label><select aria-label="日志级别" value={level} onChange={event => setLevel(event.target.value)}><option value="all">全部级别</option><option value="error">ERROR / FATAL</option><option value="warn">WARN</option><option value="info">INFO</option><option value="debug">DEBUG</option></select><label><input className="form-check" type="checkbox" checked={!rawAllowed} disabled={!canReadRawLogs()} onChange={event => setRaw(!event.target.checked)} />主机脱敏</label></details><span className="log-live"><i data-paused={paused} />{paused ? '已暂停接收' : `每 ${refreshSeconds} 秒增量读取`}</span></div>}
+    <div className="log-layout" data-stage={!selected.length ? 'choose' : browseSources ? 'compare' : 'output'} style={{'--source-width':sourceWidth+'px'} as React.CSSProperties}>
+      <aside ref={sourceList} hidden={!!selected.length && !browseSources} className="log-sources" aria-label="日志来源"><header><strong>{selected.length ? '日志来源' : '选择日志来源'}</strong>{!selected.length && <span>勾选最多四项进行对照，读取和筛选均不修改原文件。</span>}<small>{selected.length} / 4 已选择</small>{!!selected.length && <button className="text-button log-show-output" onClick={showOutput}>查看所选日志</button>}</header><TextInput aria-label="搜索日志来源" placeholder="搜索来源或文件路径" value={search} onChange={event => setSearch(event.target.value)} />
         <select aria-label="按主机筛选日志来源" value={hostFilter} onChange={event => setHostFilter(event.target.value)}><option value="">全部主机</option><option value="local">{localName}</option>{catalog.hosts?.map(host => <option key={host.id} value={host.id}>{host.name}</option>)}{missingHost && <option value={hostFilter}>{loading ? '正在读取目标主机…' : '目标主机不可用'}</option>}</select>
         {hostFilter && hostFilter !== 'local' && <RelatedLink page="lan-hosts" id={hostFilter}>查看主机档案</RelatedLink>}
         {!!availableCreation.length && <div className="log-actions">{availableCreation.map(({ page, label }) =>
@@ -173,7 +175,7 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
         onDoubleClick={() => setSourceWidth(220)} onKeyDown={e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); resize(sourceWidth + (e.key === 'ArrowRight' ? 10 : -10)); } else if (e.key === 'Home') setSourceWidth(220); }}
         onPointerDown={e => { if (e.button === 0) e.currentTarget.setPointerCapture(e.pointerId); }}
         onPointerMove={e => { if (e.currentTarget.hasPointerCapture(e.pointerId)) resize(e.clientX - e.currentTarget.parentElement!.getBoundingClientRect().left); }} />
-      {!selected.length ? <div className="log-empty"><ScrollText size={36} /><h2>选择日志，开始对照</h2><p>在“日志来源”中勾选最多 4 项。读取、筛选和清空显示均不修改原日志。</p><small>文件首屏最多 128 KiB；导出读取最近 1 MiB。控制台输出来自现有内存缓冲。</small></div> : <div className="log-streams" ref={streams}>
+      {!!selected.length && <div className="log-streams" ref={streams}>
         <div className="log-stream-nav"><button className="text-button" onClick={() => {
           const target = sourceList.current?.querySelector<HTMLInputElement>(`[data-source-id="${CSS.escape(paneId)}"]`)
             ?? sourceList.current?.querySelector<HTMLInputElement>('[aria-label="搜索日志来源"]');
@@ -185,7 +187,7 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
             onClick={() => setFocusedSource(source.id)}>{source.name}</button>)}
         </div>}</div>
         <div className={`log-panels log-panels-${panes.length}`}>{panes.map(source =>
-          <LogPane key={`${source.id}:${rawAllowed}`} source={source} focused={source.id === paneId} tracking={active && !paused}
+          <LogPane active={active} key={`${source.id}:${rawAllowed}`} source={source} focused={source.id === paneId} tracking={active && !paused}
             refreshSeconds={refreshSeconds} query={query} regex={regex} level={level} redact={!rawAllowed}
             exportLog={() => void exportLog(source)} close={() => toggle(source.id)} />)}
         </div>
@@ -194,7 +196,9 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
   </section>;
 }
 
-function LogPane({ source, focused, tracking, refreshSeconds, query, regex, level, redact, exportLog, close }: { source: LogSource; focused: boolean; tracking: boolean; refreshSeconds: number; query: string; regex: boolean; level: string; redact: boolean; exportLog: () => void; close: () => void }) {
+function LogPane({ active, source, focused, tracking, refreshSeconds, query, regex, level, redact, exportLog, close }: { active:boolean; source: LogSource; focused: boolean; tracking: boolean; refreshSeconds: number; query: string; regex: boolean; level: string; redact: boolean; exportLog: () => void; close: () => void }) {
+  const [history,setHistory]=useState(false);
+  useEffect(()=>{if(!active)setHistory(false)},[active]);
   const [stream, setStream] = useState<Stream>();
   const [filtered, setFiltered] = useState(''), [filterError, setFilterError] = useState(''), [follow, setFollow] = useState(true), [notice, setNotice] = useState('');
   const output = useRef<HTMLPreElement>(null);
@@ -232,8 +236,10 @@ function LogPane({ source, focused, tracking, refreshSeconds, query, regex, leve
     return () => { clearTimeout(timer); worker.terminate(); };
   }, [stream?.text, query, regex, level, redact]);
   useEffect(() => { if (follow && output.current) output.current.scrollTop = output.current.scrollHeight; }, [filtered, follow]);
-  return <section className="log-pane" aria-label={source.name} data-focused={focused}><header><div><strong>{source.name}</strong><small title={source.path}>{source.path || '应用内存输出'}</small></div><button aria-label={`关闭 ${source.name}`} onClick={close}><X size={15} /></button></header>
-    <div className="log-pane-tools"><label><input role="switch" className="liquid-toggle" type="checkbox" checked={follow} onChange={event => setFollow(event.target.checked)} />自动滚动</label><div><button title="回到底部" aria-label={`回到底部 ${source.name}`} onClick={() => { setFollow(true); if (output.current) output.current.scrollTop = output.current.scrollHeight; }}><ArrowDown size={14} /></button><button title="清空本页显示" aria-label={`清空 ${source.name}`} onClick={clear}><Eraser size={14} /></button><button title="复制已筛选显示内容" aria-label={`复制 ${source.name}`} disabled={!!filterError} onClick={() => { void copyText(filtered).then(() => setNotice('已复制当前筛选内容。')).catch(error => setNotice(error.message)); }}><Copy size={14} /></button>{canExportLogs() && <button title="导出来源最近的有界内容（不应用筛选）" aria-label={`导出 ${source.name}`} onClick={exportLog}><Download size={14} /></button>}</div></div>
+  return <section className="log-pane" aria-label={source.name} data-focused={focused}><header><div><strong>{source.name}</strong>{source.path ? <PathSummary label="完整路径" path={source.path}/> : <small>{source.mode==='console'?'应用内存输出':'来源不可用'}</small>}</div><button aria-label={`关闭 ${source.name}`} onClick={close}><X size={15} /></button></header>
+    <div className="log-pane-tools"><label><input role="switch" className="liquid-toggle" type="checkbox" checked={follow} onChange={event => setFollow(event.target.checked)} />本窗跟随</label><div>{source.mode==='file'&&source.path&&!source.hostId&&<button className="text-button log-history-open" onClick={()=>setHistory(true)}>查历史</button>}
+      <button title="回到底部" aria-label={`回到底部 ${source.name}`} onClick={() => { setFollow(true); if (output.current) output.current.scrollTop = output.current.scrollHeight; }}><ArrowDown size={14} /></button><button title="清空本页显示" aria-label={`清空 ${source.name}`} onClick={clear}><Eraser size={14} /></button><button title="复制已筛选显示内容" aria-label={`复制 ${source.name}`} disabled={!!filterError} onClick={() => { void copyText(filtered).then(() => setNotice('已复制当前筛选内容。')).catch(error => setNotice(error.message)); }}><Copy size={14} /></button>{canExportLogs() && <button title="导出来源最近的有界内容（不应用筛选）" aria-label={`导出 ${source.name}`} onClick={exportLog}><Download size={14} /></button>}</div></div>
+      {active&&history&&source.mode==='file'&&source.path&&!source.hostId&&<LogHistory source={source} close={()=>setHistory(false)}/>}
     {(stream?.error || filterError) && <p className="log-pane-error" role="alert">{stream?.error || filterError}{stream?.error && stream?.text && ' 当前保留上次内容，状态可能已过期。'}</p>}
     <pre ref={output} tabIndex={0} aria-label={`${source.name} 日志内容`}>{filterError ? '' : filtered || (stream ? '暂无匹配的日志行。' : '正在连接来源…')}</pre>
     <footer>

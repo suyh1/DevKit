@@ -31,6 +31,18 @@ import './lan-hosts.css';
 import { defaultPort, protocolName as baseNames, displayEndpoint } from './lan-protocols';
 import { workspacePlugin } from './WorkspacePlugin';
 import { useOfficialPlugins } from './official-plugins';
+import type { SessionField } from '../shared/workspace-plugins.mjs';
+
+export function fileSessionLabel(name: string, fields: SessionField[] = [], options?: LanHost['options']) {
+  const labels = fields.flatMap(field => {
+    if (!field.identity || !field.choices) return [];
+    const choice = field.choices.find(entry => entry.value === (options?.[field.key] ?? field.default));
+    return choice ? [choice.label] : [];
+  });
+  if (labels.length === 1 && labels[0].startsWith(name + '（')) return labels[0];
+  return [name, ...labels].join(' · ');
+}
+
 type DisplayTabProps = { id: string; portal: boolean; onHostsChanged: (hosts: LanHost[]) => void };
 type RemoteDesktopProps = { host: LanHost; close: () => void; direct: () => void };
 const SftpSession = lazy(() => import('./SftpSession'));
@@ -552,7 +564,7 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
             }}>
             <span className="lan-protocol-glyph" aria-hidden="true"><Icon size={16} /></span>
             <span className="lan-row-text">
-              <span className="lan-row-title"><strong title={host.name}>{host.name}</strong><span className="lan-protocol-label">{protocolName[host.mode]}</span></span>
+              <span className="lan-row-title"><strong title={host.name}>{host.name}</strong><span className="lan-protocol-label">{profiles[host.mode]?.kind === 'files' ? fileSessionLabel(protocolName[host.mode], profiles[host.mode].fields, host.options) : protocolName[host.mode]}</span></span>
               <small title={endpoint(host)}>{endpoint(host)}</small>
             </span>
           </button>
@@ -636,7 +648,7 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
           <SessionToolTarget.Provider value={fullscreen && selected === tab.id ? toolTarget : null}>
             <Suspense fallback={<Skeleton kind="editor" label="正在加载会话…" />}>
               {canConnect(tab.host.mode) && (()=>{ const Panel=displayPanels[tab.host.mode]; return Panel && <Panel id={tab.host.id} portal={portal} onHostsChanged={setHosts}/>; })()}
-              {fileMode(tab.host.mode) && allowed('files') && <SftpSession label={protocolName[tab.host.mode]} id={tab.host.id} portal={portal} />}
+              {fileMode(tab.host.mode) && allowed('files') && <SftpSession label={fileSessionLabel(protocolName[tab.host.mode], profiles[tab.host.mode]?.fields, tab.host.options)} id={tab.host.id} portal={portal} />}
               {terminalMode(tab.host.mode) && allowed('terminal') && <SshTerminal id={tab.host.id} active={active && !browsing && selected === tab.id} allowFiles={tab.host.mode === 'ssh' && allowed('files')} portal={portal} />}
             </Suspense>
           </SessionToolTarget.Provider>

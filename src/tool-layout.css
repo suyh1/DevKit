@@ -1,0 +1,111 @@
+.task-pane .text-workbench { container: text-tool / inline-size; min-width: 0; width: 100%; }
+.task-pane .color-workbench { container: color-tool / inline-size; min-width: 0; width: 100%; }
+.task-pane .text-workbench .editor-card[data-mode-hidden=true] { display: none; }
+.task-pane .experience-layout[data-single=true] { grid-template-columns: minmax(0, 1fr); }
+.task-pane .text-workbench :is(.workbench-controls, .workbench-controls > div, .run-actions, .document-tabs, .editor-title, .editor-actions) {
+  min-width: 0; flex-wrap: wrap; max-width: 100%; row-gap: 6px;
+}
+.task-pane .text-workbench :is(.editor-card, .workbench-controls, .task-error, .editor-title) {
+  scroll-margin-block: 12px 72px;
+}
+.task-pane .text-workbench[data-family] :is(.options, .option, .generator-config, .toolbar, .editor-label, .compact-form) {
+  min-width: 0; max-width: 100%; overflow-wrap: anywhere;
+}
+.task-pane [data-family=table] .experience-layout.editors-stack .output-body,
+.task-pane [data-family=compare] .experience-layout .output-body { height: clamp(360px, 60dvh, 760px); }
+.task-pane [data-family=inspect] .experience-layout .input-card .editor-body,
+.task-pane [data-family=test] .experience-layout .input-card .editor-body { height: clamp(180px, 30dvh, 360px); }
+.task-pane .text-workbench[data-family=generate] .experience-layout[data-single] .generator-config {
+  min-height: 0; padding: 18px; gap: 16px;
+}
+.task-pane .text-workbench[data-family=generate] .experience-layout[data-single] .generator-config .options {
+  flex-direction: row; flex-wrap: wrap; gap: 14px;
+}
+.task-pane .file-workbench[data-family] .file-layout { grid-template-columns: minmax(0, 1fr); }
+.task-pane .file-workbench[data-family][data-has-result=false] .file-output-panel { display: none; }
+.task-pane .file-workbench[data-family] :is(.file-output-panel, .file-input-panel) { scroll-margin-block: 12px 64px; }
+.task-pane .file-workbench .file-run-actions { position: sticky; bottom: 0; z-index: 1; padding-block: 6px; background: var(--surface); }
+.task-pane .file-workbench .file-review-input { justify-self: start; }
+.task-pane .file-workbench .file-panel-title { flex-wrap: wrap; }
+.task-pane .analysis-data { container: result-table / inline-size; }
+.task-pane .analysis-data :is(.analysis-table-tools, label, select) { min-width: 0; max-width: 100%; }
+.analysis-facets { display: flex; gap: 6px; flex: none; overflow-x: auto; max-width: 100%; }
+.analysis-facets button {
+  display: flex; align-items: center; gap: 6px; min-height: 32px; padding-inline: 10px;
+  border-radius: 6px; color: var(--text); background: var(--soft); font-size: 12px; flex: none;
+}
+.analysis-facets span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 18ch; }
+.analysis-facets button[aria-pressed=true] { color: var(--accent); background: var(--tint); }
+.analysis-facets b { font-variant-numeric: tabular-nums; }
+
+@container text-tool (min-width: 900px) {
+  .task-pane .text-workbench .editors-split:not([data-focus]) {
+    grid-template-columns: minmax(0,var(--split,50%)) 12px minmax(0,1fr);
+    gap: 0;
+  }
+  .task-pane .editors-split:not([data-focus]) > .split-handle { display: flex; }
+  .task-pane .workflow-compare .experience-layout:not([data-focus]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container text-tool (max-width: 899px) {
+  .task-pane .text-workbench .experience-layout { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .task-pane .experience-layout .split-handle { display: none; }
+  .task-pane .text-workbench .mobile-task-actions {
+    display: flex; flex: none; gap: 4px; padding: 4px; position: sticky; bottom: 0;
+    z-index: 3; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+  }
+  .task-pane .text-workbench .mobile-task-actions button {
+    min-width: 0; min-height: 44px; flex: 0 0 auto; padding-inline: 10px;
+    border-radius: 7px; background: var(--soft); color: var(--text); font-size: 13px;
+  }
+  .task-pane .text-workbench .mobile-task-actions button:last-child {
+    flex: 0 1 auto; margin-inline-start: auto; background: var(--accent); color: var(--accent-ink);
+    white-space: normal; overflow-wrap: anywhere; line-height: 1.4;
+  }
+  .task-pane .text-workbench .workbench-controls { gap: 6px; }
+  .task-pane .text-workbench .generator-config { min-height: 0; padding: 14px; gap: 12px; }
+  .task-pane .text-workbench .toolbar { padding: 10px; }
+  .task-pane .text-workbench .toolbar > .options { flex: 1 1 370px; }
+  .task-pane .text-workbench .toolbar .run-actions { margin-inline-start: 0; }
+  .task-pane .text-workbench .options .option { grid-template-columns: minmax(0, 1fr); }
+  .task-pane .text-workbench .options .option > * { min-width: 0; max-width: 100%; }
+  .task-pane .text-workbench .toolbar .options .option > span { white-space: normal; overflow-wrap: anywhere; }
+  .task-pane .text-workbench .compare-steps { justify-content: flex-start; }
+  /* Format and comparison tools already have a segmented step selector.
+     Keep extra actions in normal flow so the floating bar cannot cover it. */
+  .task-pane .text-workbench:is(.workflow-compare, .workflow-format) .mobile-task-actions {
+    position: static;
+  }
+  .task-pane .text-workbench .options :is(label, select, input, textarea) { max-width: 100%; min-width: 0; }
+}
+@container color-tool (max-width: 899px) {
+  .task-pane .color-workbench .color-workspace-grid { grid-template-columns: minmax(0, 1fr); }
+  .task-pane .color-workbench :is(.color-panel-heading, .color-coordinates) { flex-wrap: wrap; }
+}
+@container (max-width: 899px) {
+  .task-pane .visual-workbench .visual-layout { grid-template-columns: minmax(0, 1fr); }
+  .task-pane .visual-workbench .visual-export { flex-wrap: wrap; }
+}
+@container result-table (max-width: 610px) {
+  .task-pane .analysis-data .analysis-table-scroll table,
+  .task-pane .analysis-data .analysis-table-scroll tbody { display: block; width: 100%; min-width: 0; }
+  .task-pane .analysis-data .analysis-table-scroll thead { display: block; }
+  .task-pane .analysis-data .analysis-table-scroll thead tr { display: flex; overflow: auto; }
+  .task-pane .analysis-data .analysis-table-scroll th { flex: none; }
+  .task-pane .analysis-data .analysis-table-scroll tbody tr {
+    display: grid; grid-template-columns: minmax(0, 1fr); padding-block: 6px; border-bottom: 1px solid var(--line);
+  }
+  .task-pane .analysis-data .analysis-table-scroll tbody td {
+    display: grid; grid-template-columns: minmax(0,30%) minmax(0,1fr); gap: 8px;
+    padding: 4px 8px; overflow-wrap: anywhere; white-space: pre-wrap; border: 0; max-width: none;
+  }
+  .task-pane .analysis-data .analysis-table-scroll td[data-label]::before { content: attr(data-label); color: var(--muted); }
+  .task-pane .analysis-data .analysis-table-scroll td[colspan] { display: block; }
+}
+@media (max-height: 520px) {
+  .task-pane .text-workbench .experience-layout .editor-body { height: clamp(180px, 52dvh, 320px); }
+  .task-pane .text-workbench .mobile-task-actions { padding-block: 2px; }
+}
+
+
+.task-pane .visual-workbench.motion-shadow-workbench { grid-template-columns: minmax(0, 1fr); }
+.task-pane .motion-shadow-workbench > .segmented-control { min-width: 0; max-width: 100%; }

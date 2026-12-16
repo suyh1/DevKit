@@ -22,6 +22,7 @@ import type { NginxNode } from '../shared/nginx.mjs';
 import { nginxRequest } from './nginx-api';
 import type { NginxApply, NginxBackup, NginxCommand, NginxCreation, NginxDetection, NginxDocument, NginxFiles, NginxInstance, NginxState, NginxStatus } from './nginx-api';
 import './nginx.css';
+import './operation-views.css';
 import { useBeforeUnload, useConfirmation } from './Confirmation';
 import { directiveHint, instanceHints } from './nginx-help';
 import NginxHelpTip from './NginxHelpTip';
@@ -163,6 +164,29 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
   const hosts = useHostInventory('nginx', nginxRequest, state, setState, setStatuses);
   const detailTitle = useRef<HTMLHeadingElement>(null);
   const directory = useRef<HTMLElement>(null);
+  const [folded, fold] = useState(false), [fileDrawer, showFileDrawer] = useState(false);
+  const editor = useRef<import('@codemirror/view').EditorView | null>(null);
+  const cursors = useRef(new Map<string,number>());
+  const jump = useRef<{path:string;line:number} | null>(null);
+  function revealLine() {
+    const view=editor.current, position=jump.current;
+    if(!view||!position)return;
+    jump.current=null;
+    const anchor=view.state.doc.line(Math.max(1,Math.min(position.line,view.state.doc.lines))).from;
+    view.dispatch({selection:{anchor},scrollIntoView:true});
+    view.focus();
+    view.dom.scrollIntoView({block:'nearest'});
+  }
+  function bindEditor(view: import('@codemirror/view').EditorView | null) {
+    const key=selected+'\0'+file;
+    if(!view && editor.current) {
+      cursors.current.set(key,editor.current.state.selection.main.head);
+      if(cursors.current.size>120)cursors.current.delete(cursors.current.keys().next().value!);
+    }
+    editor.current=view;
+    if(view&&jump.current?.path===file) requestAnimationFrame(revealLine);
+    else if(view&&cursors.current.has(key)) view.dispatch({selection:{anchor:Math.min(view.state.doc.length,cursors.current.get(key)!)},scrollIntoView:true});
+  }
   function focusConfiguration() {
     requestAnimationFrame(() => {
       detailTitle.current?.focus({ preventScroll: true });
@@ -184,7 +208,7 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
   const [rollback, setRollback] = useState<{ id: string; backupId: string } | null>(null);
   const [recovery, setRecovery] = useState<{ id: string; backupId: string } | null>(null);
   const [logsOpen, setLogsOpen] = useState(false);
-  const [review, setReview] = useState<{ title: string; data: NginxReview; files: { path: string; before: string; after: string; conflict: boolean }[] } | null>(null);
+  const [review, setReview] = useState<{ apply?: boolean; title: string; data: NginxReview; files: { path: string; before: string; after: string; conflict: boolean }[] } | null>(null);
   const [statusTime, setStatusTime] = useState(0), [statusError, setStatusError] = useState(''), [statusChecking, setStatusChecking] = useState(false);
   const statusGeneration = useRef(0);
   const statusStale = !!statusError || !statusTime;
@@ -203,6 +227,13 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
   const status = statusStale && rawStatus ? { ...rawStatus, state: 'unknown' as const, detail: '状态尚未重新确认；下方为上次读取的信息。' } : rawStatus;
   const content = drafts[file] ?? '', dirtyFiles = documents.filter(doc => drafts[doc.path] !== doc.content), pendingFields = Object.values(fieldPending).some(Boolean);
   const dirty = dirtyFiles.length > 0 || pendingFields;
+  const location = !output || output.ok ? undefined : documents.map(doc=>{
+    const text=output.output.replaceAll('\\','/'), token=doc.path.replaceAll('\\','/')+':';
+    const index=text.indexOf(token);
+    const line=index>=0?Number(/^\d+/.exec(text.slice(index+token.length))?.[0]):0;
+    return line ? {path:doc.path,line} : undefined;
+  }).find(Boolean);
+  const targetLabel = [hostFor(current)?.name || (remoteAccess() ? '共享主机' : '本机'),current?.name,dirty?'有未保存草稿':'已读取'].join(' · ');
   const resource = useWorkspaceResource('nginx'), linkedHandled = useRef('');
   const hostLink = resource?.startsWith('host:') ? resource.slice(5) : undefined;
   const linked = hostLink ? undefined : resource;
@@ -322,7 +353,7 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
     if (!checked.ok) return checked;
     const approved = await requestConfirmation({
       title: '保存已检查的草稿并应用？',
-      detail: checked.affected.map(item => `${item.name} · ${item.state === 'running' ? '发送重载信号' : '更新文件，保持停止'}`).join('\n'),
+      detail: targetLabel+'\n'+checked.affected.map(item => `${item.name} · ${item.state === 'running' ? '发送重载信号' : '更新文件，保持停止'}`).join('\n'),
       confirm: '保存并应用',
     });
     if (!approved) return;
@@ -376,7 +407,7 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
     await refreshStatuses().catch(() => {});
     return result;
   }
-  async function previewChanges(backupId?: string) {
+  async function previewChanges(backupId?: string, apply=false) {
     if (!current || pendingFields) throw new Error('请先完成当前字段编辑。');
     const data = await nginxRequest<NginxReview>('review', { id: current.id });
     const backup = backupId ? await nginxRequest<{ files: { path: string; content: string }[] }>('backup-files', { id: current.id, backupId }) : null;
@@ -384,7 +415,8 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
       const disk = data.files.find(item => item.path === doc.path);
       return { path: doc.path, before: backup ? doc.content : disk?.content ?? '', after: backup ? disk?.content ?? '' : drafts[doc.path], conflict: !disk || !backup && disk.hash !== documents.find(item => item.path === doc.path)?.hash };
     });
-    setBackups(null); setReview({ title: backup ? '备份与当前磁盘对比' : '草稿变更预览', data, files });
+    setReviewMessage('');
+    setBackups(null); setReview({ apply, title: backup ? '备份与当前磁盘对比' : '草稿变更预览', data, files });
   }
   async function command(action: NginxCommand) {
     if (!current) return;
@@ -409,7 +441,7 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
       </select></label>}
       <div className="ng-instance-groups">{hostGroups.filter(group => selectedListHost === null ? group.items.length : group.id === selectedListHost).map(group => <section className="ng-host-group" key={group.id}><h3>{group.id ? <RelatedLink page="lan-hosts" id={group.id}>{group.name}</RelatedLink> : group.name}</h3>{!group.items.length && <p>此主机暂无可查看的实例。</p>}{group.items.map(instance => {
       const itemStatus = statusStale ? undefined : statuses.find(item => item.id === instance.id);
-      return <div className={`ng-instance ${selected === instance.id ? 'selected' : ''}`} data-instance-id={instance.id} key={instance.id}><MotionButton busy={busy} type="button" className="ng-instance-select" aria-pressed={selected === instance.id} disabled={busy || !!hostFor(instance)?.error} onClick={() => selectConfiguration(instance.id)}><span><strong>{instance.name}</strong><small className={`ng-status ${itemStatus?.state || 'unknown'}`}>{statusStale ? '待重新确认' : itemStatus ? statusNames[itemStatus.state] : '待检测'}</small></span><code title={instance.main}>{pathSuffix(instance.main, group.items.map(item => item.main))}</code></MotionButton><div className="ng-instance-footer"><small>{instance.platform === 'any' ? '跟随主机' : instance.platform === 'win32' ? 'Windows' : instance.platform === 'darwin' ? 'macOS' : 'Linux'} · {instance.files.length + 1} 个文件</small><MotionButton busy={busy} type="button" className="text-button ng-instance-delete" disabled={busy || !canEdit(instance)} aria-label={`删除实例：${instance.name}`} onClick={() => deleteInstance(instance)}><Trash2 size={13} />删除</MotionButton></div></div>;
+      return <div className={`ng-instance ${selected === instance.id ? 'selected' : ''}`} data-instance-id={instance.id} key={instance.id}><MotionButton busy={busy} type="button" className="ng-instance-select" title={instance.name} aria-pressed={selected === instance.id} disabled={busy || !!hostFor(instance)?.error} onClick={() => selectConfiguration(instance.id)}><span><strong>{instance.name}</strong><small className={`ng-status ${itemStatus?.state || 'unknown'}`}>{statusStale ? '待重新确认' : itemStatus ? statusNames[itemStatus.state] : '待检测'}</small></span><code title={instance.main}>{pathSuffix(instance.main, group.items.map(item => item.main))}</code></MotionButton><div className="ng-instance-footer"><small>{instance.platform === 'any' ? '跟随主机' : instance.platform === 'win32' ? 'Windows' : instance.platform === 'darwin' ? 'macOS' : 'Linux'} · {instance.files.length + 1} 个文件</small><MotionButton busy={busy} type="button" className="text-button ng-instance-delete" disabled={busy || !canEdit(instance)} aria-label={`删除实例：${instance.name}`} onClick={() => deleteInstance(instance)}><Trash2 size={13} />删除</MotionButton></div></div>;
     })}</section>)}</div><div className="ng-storage"><PathSummary label={remoteAccess() ? '共享主机登记与备份' : '本机登记与备份'} path={state.directory} /></div></aside>
     {current && (selectedListHost === null || selectedListHost === (current.hostId || '')) && <div className="ng-detail">
       <NginxControlDock active={active} scrollRoot={scrollRoot}>{stuck => <>
@@ -443,6 +475,7 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
           </div>
         </div>
         <div className="ng-toolbar" role="group" aria-label="实例主要操作">
+          {stuck && <span className="ng-pinned-target" title={targetLabel}>{targetLabel}</span>}
           <MotionButton busy={busy} className="text-button" disabled={busy || dirty || !currentControl || status?.state === 'platform'} onClick={() => void task(() => command('test'))}><CheckCircle2 size={15} />检查配置</MotionButton>
           <MotionButton busy={busy} className="text-button" disabled={busy || dirty || statusStale || statusChecking || !currentControl || status?.state !== 'stopped'} onClick={() => void task(() => command('start'))}><Play size={15} />启动</MotionButton>
           <MotionButton busy={busy} className="text-button" disabled={busy || dirty || statusStale || statusChecking || !currentControl || status?.state !== 'running'} onClick={() => void task(() => command('reload'))}><RefreshCw size={15} />重载</MotionButton>
@@ -456,7 +489,7 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
               <MotionButton busy={busy} className="text-button" disabled={busy || dirty} onClick={() => void task(async () => setBackups(await nginxRequest<NginxBackup[]>('backups', { id: current.id })))}><History size={15} />备份</MotionButton>
               <MotionButton busy={busy} className="text-button" disabled={busy} onClick={() => discardThen(() => void task(() => load(current.id)))}>重新读取</MotionButton>
               <MotionButton busy={busy} className="secondary-button" disabled={busy || pendingFields} onClick={() => void task(() => previewChanges())}>变更与引用预览</MotionButton>
-              {dirty && <MotionButton busy={busy} className="secondary-button" disabled={busy || pendingFields || !currentEdit || !currentControl} onClick={() => void task(() => checkAndApply())}><CheckCircle2 size={15} />检查并应用</MotionButton>}
+              {dirty && <MotionButton busy={busy} className="secondary-button" disabled={busy || pendingFields || !currentEdit || !currentControl} onClick={() => void task(() => previewChanges(undefined,true))}><CheckCircle2 size={15} />检查并应用</MotionButton>}
               {rollback?.id === current.id && <MotionButton busy={busy} className="secondary-button" disabled={busy || dirty || !currentEdit || !currentControl} onClick={() => void task(() => restoreDisk(rollback.backupId))}><History size={15} />第 1 步 · 恢复磁盘文件</MotionButton>}
               {recovery?.id === current.id && <MotionButton busy={busy} className="secondary-button" disabled={busy || dirty || !currentControl} onClick={() => void task(() => reloadRestored(recovery.backupId))}>第 2 步 · 确认进程并重载</MotionButton>}
             </div>
@@ -466,10 +499,26 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
       </>}</NginxControlDock>
       {warnings.length > 0 && <div className="ng-warning">{warnings.map((warning, index) => <p key={index}>{warning}</p>)}</div>}
       <div className="feature-toolbar">{readLogs && <button className="secondary-button" aria-expanded={logsOpen} onClick={() => setLogsOpen(value => !value)}>{logsOpen ? '收起日志' : '查看日志'}</button>}<button className="text-button" onClick={() => guard('logs', 'nginx') && openWorkspaceLink('logs', `instance:${current.id}`)}>日志中心</button><WorkspaceShortcuts from="nginx" resource={current.id} /><ResourceLink page="nginx" id={current.id} /></div>{readLogs && logsOpen && <WorkspaceDialog title="实例日志" description={current.name} closeLabel="关闭实例日志" close={() => setLogsOpen(false)}><NginxLogs key={current.id} id={current.id} active={active} /></WorkspaceDialog>}
-      <MotionGroup className="ng-file-tabs" role="tablist" onKeyDown={navigateTabList} aria-label="配置文件">{documents.map(doc => <button key={doc.path} title={doc.path} aria-description={doc.path} role="tab" aria-selected={file === doc.path} tabIndex={file === doc.path ? 0 : -1} disabled={busy || pendingFields} onClick={() => { setFile(doc.path); setFieldPending({}); setQuery(''); }}><FileCode2 size={14} /><span>{documents.some(other => other.path !== doc.path && basename(other.path) === basename(doc.path)) ? pathSuffix(doc.path, documents.map(other => other.path)) : basename(doc.path)}</span><small>{doc.path === current.main ? '主' : '附属'}{drafts[doc.path] !== doc.content ? ' ●' : ''}</small></button>)}</MotionGroup>
+      <div className="ng-file-selector">
+        <button className="text-button ng-fold-files" aria-expanded={!folded} onClick={()=>fold(!folded)}>
+          {folded?'显示':'收起'}配置文件 ({documents.length})
+        </button>
+        <button className="text-button ng-browse-files" disabled={busy||pendingFields} onClick={()=>showFileDrawer(true)}>切换配置文件 ({documents.length})</button>
+        {location && <button className="text-button" disabled={busy||pendingFields} onClick={()=>{
+          jump.current=location;setMode('source');setFile(location.path);setQuery('');
+          if(file===location.path) requestAnimationFrame(revealLine);
+        }}>定位至 {basename(location.path)} 第 {location.line} 行</button>}
+      </div>
+      {fileDrawer&&<WorkspaceDialog title="切换配置文件" description={targetLabel} close={()=>showFileDrawer(false)} closeLabel="返回配置编辑">
+        <div className="ng-file-picker">{documents.map(doc=><button key={doc.path} className="secondary-button" aria-pressed={doc.path===file}
+          onClick={()=>{setFile(doc.path);setQuery('');setFieldPending({});showFileDrawer(false)}}>
+          {doc.path===current.main?'主配置':'附属'}{drafts[doc.path]!==doc.content?' · 未保存':''}　{doc.path}
+        </button>)}</div>
+      </WorkspaceDialog>}
+      <MotionGroup className={`ng-file-tabs${folded?' ng-files-folded':''}`} role="tablist" onKeyDown={navigateTabList} aria-label="配置文件">{documents.map(doc => <button key={doc.path} title={doc.path} aria-description={doc.path} role="tab" aria-selected={file === doc.path} tabIndex={file === doc.path ? 0 : -1} disabled={busy || pendingFields} onClick={() => { setFile(doc.path); setFieldPending({}); setQuery(''); }}><FileCode2 size={14} /><span>{documents.some(other => other.path !== doc.path && basename(other.path) === basename(doc.path)) ? pathSuffix(doc.path, documents.map(other => other.path)) : basename(doc.path)}</span><small>{doc.path === current.main ? '主' : '附属'}{drafts[doc.path] !== doc.content ? ' ●' : ''}</small></button>)}</MotionGroup>
       {file && <><div className="ng-editor-heading"><code title={file}>{file}</code><small>{dirty ? '未保存草稿' : '已读取文件'}</small><span className="sr-only" id={editorHelpId}>全文编辑填写完整指令；字段编辑只填参数，Enter或离开字段提交草稿，保存后再检查与重载。附属文件是否生效由include决定。</span><MotionGroup className="ng-actions" role="group" aria-label="配置编辑方式">{content.startsWith('\uFEFF') && <MotionButton busy={busy} className="text-button" disabled={busy || pendingFields || !currentEdit}  onClick={() => changeContent(content.slice(1))}>移除 UTF-8 BOM</MotionButton>}<button className={`text-button ${mode === 'fields' ? 'selected' : ''}`} disabled={pendingFields}  aria-pressed={mode === 'fields'} onClick={() => setMode('fields')}>字段配置</button><button className={`text-button ${mode === 'source' ? 'selected' : ''}`} disabled={pendingFields}  aria-pressed={mode === 'source'} onClick={() => setMode('source')}>全文编辑</button></MotionGroup></div>
       <fieldset className="ng-editor-fieldset" aria-describedby={editorHelpId} disabled={busy || !currentEdit}>
-        <div hidden={mode !== 'source'} inert={mode !== 'source'} className="ng-source motion-mode" role="group" aria-label="全文配置编辑" aria-describedby={editorHelpId}><CodeEditor key={file + epoch} label="Nginx 配置源码" value={content} onChange={changeContent} readOnly={busy || !currentEdit} language="nginx" wrap /></div><div hidden={mode !== "fields"} inert={mode !== "fields"} className="ng-fields motion-mode"><div className="ng-field-tools"><label><Search size={14} /><TextInput aria-label="搜索配置字段" aria-describedby={searchHelpId} placeholder="搜索指令、端口、域名或路径" value={query} onChange={event => setQuery(event.target.value)} /><span className="sr-only" id={searchHelpId}>仅筛选当前文件的显示内容，不修改配置。</span></label><button className="text-button"  disabled={!!parsed.error || pendingFields} onClick={() => setSnippet({ parent: null, value: 'worker_processes auto;' })}><Plus size={14} />添加指令 / 配置块</button></div>
+        <div hidden={mode !== 'source'} inert={mode !== 'source'} className="ng-source motion-mode" role="group" aria-label="全文配置编辑" aria-describedby={editorHelpId}><CodeEditor key={selected+file + epoch} onReady={bindEditor} label="Nginx 配置源码" value={content} onChange={changeContent} readOnly={busy || !currentEdit} language="nginx" wrap /></div><div hidden={mode !== "fields"} inert={mode !== "fields"} className="ng-fields motion-mode"><div className="ng-field-tools"><label><Search size={14} /><TextInput aria-label="搜索配置字段" aria-describedby={searchHelpId} placeholder="搜索指令、端口、域名或路径" value={query} onChange={event => setQuery(event.target.value)} /><span className="sr-only" id={searchHelpId}>仅筛选当前文件的显示内容，不修改配置。</span></label><button className="text-button"  disabled={!!parsed.error || pendingFields} onClick={() => setSnippet({ parent: null, value: 'worker_processes auto;' })}><Plus size={14} />添加指令 / 配置块</button></div>
         {parsed.error ? <p className="ng-error" role="alert">{parsed.error}。切换全文编辑修复后即可恢复字段视图。</p> : <ConfigTree key={file + epoch} paths={{ prefix: current.prefix, main: current.main }} nodes={parsed.nodes} source={content} apply={changeContent} pending={pending} query={query.trim().toLowerCase()} add={parent => setSnippet({ parent, value: parent.name === 'http' ? 'server {\n    listen 8080;\n    server_name localhost;\n    location / {\n        root html;\n        index index.html;\n    }\n}' : parent.name === 'server' ? 'location /api/ {\n    proxy_pass http://127.0.0.1:9000;\n}' : 'include common_proxy.conf;' })} remove={node => setConfirmation({ title: `删除 ${node.name} ${node.args}？`, detail: '仅从当前草稿删除这条指令或整个配置块。保存文件后才会写入磁盘。', confirm: '从草稿删除', action: () => changeContent(content.slice(0, node.start) + content.slice(node.end)) })} />}
         </div>
       </fieldset></>}
@@ -482,7 +531,13 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
       const id = instance.id || result.instances.at(-1)?.id; closeInstanceForm(); await refresh(id);
     }} />}</MotionPresence>
     <MotionPresence kind="dialog" present={!!(snippet)}>{snippet && <Modal title={`添加到 ${snippet.parent?.name || '主层级'}`} close={() => setSnippet(null)}><form onSubmit={event => { event.preventDefault(); try { changeContent(insertNginx(content, snippet.parent, snippet.value)); setSnippet(null); setError(''); } catch (failure) { setError((failure as Error).message); } }}><label>指令或配置块<NginxHelpTip label="新增指令的填写规则" id={snippetHelpId}>这里填写完整语法，例如 <code>include common_proxy.conf;</code>，普通指令以分号结束，配置块使用花括号。当前层级为 {snippet.parent?.name || '主层级'}；http 下可加 server，server 下可加 location，location 内可加 proxy_pass。示例需按实际情况调整；“加入草稿”不写入磁盘，之后还需保存并检查配置。</NginxHelpTip><TextArea required rows={10} aria-label="新增 Nginx 指令" aria-describedby={snippetHelpId} value={snippet.value} onChange={event => setSnippet({ ...snippet, value: event.target.value })} /></label>{error && <p className="ng-error" role="alert">{error}</p>}<footer><button className="text-button"  type="button" onClick={() => setSnippet(null)}>取消</button><MotionButton className="run-button"  type="submit">加入草稿</MotionButton></footer></form></Modal>}</MotionPresence>
-    <MotionPresence kind="dialog" present={!!(review)}>{review && <Modal title={review.title} close={() => setReview(null)} className="ng-review-modal">{reviewMessage && <p role="status">{reviewMessage}</p>}<p className="ng-help">草稿对比以当前磁盘为基准；仅扫描已登记实例的实际 include，动态引用或扫描失败会列出提示。保存仍会再次检查文件版本。</p>{review.data.warnings.map((warning, i) => <p key={i} className="ng-warning">{warning}</p>)}{!review.files.length && <p>尚无草稿修改。以下展示当前文件的引用关系。</p>}{review.files.map(item => <section key={item.path}><h3>{item.path}</h3>{item.conflict && <p className="ng-error">文件已被外部修改或当前不可读取，请先合并，不能直接保存。</p>}<ChangePreview before={item.before} after={item.after} /></section>)}<h3>配置引用与影响范围</h3><ImpactGraph review={review.data} paths={review.files.map(item => item.path)} />{review.data.impacts.map(item => <section className="ng-impact" tabIndex={-1} id={'impact-' + item.id} key={item.id}><strong>{item.name}</strong>{item.files.filter(path => !review.files.length || review.files.some(file => file.path === path)).map(path => <div key={path}><button className="text-button" onClick={() => { setReview(null); if (item.id === selected && documents.some(doc => doc.path === path)) { setFile(path); setQuery(''); } else discardThen(() => void task(async () => { const loaded = await load(item.id); if (loaded.files.some(doc => doc.path === path)) setFile(path); else setNotice('引用目标未登记为可编辑文件，请先在实例设置中添加：' + path); })); }}>{path}</button>{item.references.filter(ref => ref.to === path).map((ref, i) => <small key={i}>{ref.context} · {ref.from}:{ref.line}</small>)}</div>)}</section>)}<footer><button className="text-button" onClick={() => void saveText(JSON.stringify(review, null, 2), 'nginx-change-review.json').then(setReviewMessage, error => setReviewMessage(error.message))}>导出审阅报告</button><button className="secondary-button" onClick={() => setReview(null)}>返回编辑</button></footer></Modal>}</MotionPresence>
+    <MotionPresence kind="dialog" present={!!(review)}>{review && <WorkspaceDialog wide closeLabel="返回编辑" title={review.title} close={() => setReview(null)} className="ng-review-modal" description={targetLabel}
+      footer={<footer>
+        <button className="text-button" onClick={() => void saveText(JSON.stringify(review, null, 2), 'nginx-change-review.json').then(setReviewMessage, error => setReviewMessage(error.message))}>导出审阅报告</button>
+        <button className="secondary-button" onClick={() => setReview(null)}>返回编辑</button>
+        {review.apply&&<button className="run-button" disabled={busy||!currentEdit||!currentControl||!review.files.length||review.files.some(item=>item.conflict||drafts[item.path]!==item.after)}
+          onClick={()=>{setReview(null);void task(checkAndApply)}}>已核对差异，继续检查</button>}
+      </footer>}>{reviewMessage && <p role="status">{reviewMessage}</p>}<p className="ng-help">草稿对比以当前磁盘为基准；仅扫描已登记实例的实际 include，动态引用或扫描失败会列出提示。保存仍会再次检查文件版本。</p>{review.data.warnings.map((warning, i) => <p key={i} className="ng-warning">{warning}</p>)}{!review.files.length && <p>尚无草稿修改。以下展示当前文件的引用关系。</p>}{review.files.map(item => <section key={item.path}><h3>{item.path}</h3>{item.conflict && <p className="ng-error">文件已被外部修改或当前不可读取，请先合并，不能直接保存。</p>}<ChangePreview before={item.before} after={item.after} /></section>)}<h3>配置引用与影响范围</h3><ImpactGraph review={review.data} paths={review.files.map(item => item.path)} />{review.data.impacts.map(item => <section className="ng-impact" tabIndex={-1} id={'impact-' + item.id} key={item.id}><strong>{item.name}</strong>{item.files.filter(path => !review.files.length || review.files.some(file => file.path === path)).map(path => <div key={path}><button className="text-button" onClick={() => { setReview(null); if (item.id === selected && documents.some(doc => doc.path === path)) { setFile(path); setQuery(''); } else discardThen(() => void task(async () => { const loaded = await load(item.id); if (loaded.files.some(doc => doc.path === path)) setFile(path); else setNotice('引用目标未登记为可编辑文件，请先在实例设置中添加：' + path); })); }}>{path}</button>{item.references.filter(ref => ref.to === path).map((ref, i) => <small key={i}>{ref.context} · {ref.from}:{ref.line}</small>)}</div>)}</section>)}</WorkspaceDialog>}</MotionPresence>
     <MotionPresence kind="dialog" present={!!backups}>{backups && <Modal title="配置文件备份" close={() => setBackups(null)}>
       <p className="ng-help">每次保存前备份原文件。载入只替换草稿；检查后保存才会写入原路径。备份保存在 configs/nginx/backups，可手动归档。</p>
       {error && <p className="ng-error" role="alert">{error}</p>}

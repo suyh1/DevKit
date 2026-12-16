@@ -80,6 +80,7 @@ module.exports = async function apiSmoke(window, output) {
     return result.data;
   };
   const requests = [];
+  let failSecond = false, holdFirst = false;
   const server = http.createServer(async (req, res) => {
     if (req.url.startsWith("/slow")) return;
     const chunks = [];
@@ -89,7 +90,8 @@ module.exports = async function apiSmoke(window, output) {
       headers: req.headers,
       body: Buffer.concat(chunks).toString(),
     });
-    res.writeHead(200, {
+    if (holdFirst && req.headers.authorization === 'Bearer A') return;
+    res.writeHead(failSecond && req.headers.authorization === 'Bearer B' ? 503 : 200, {
       "Content-Type": "application/json",
       "Set-Cookie": ["a=1", "b=2"],
     });
@@ -227,12 +229,63 @@ module.exports = async function apiSmoke(window, output) {
     await wait('document.querySelectorAll(".api-regression ol li").length >= 2');
     assert.equal(requests.at(-1).headers.authorization, 'Bearer true');
     await click("保存回归步骤", ".api-regression");
+    const beforeBatch = requests.length;
+    await js(`(() => {
+      document.querySelector('.api-regression .regression-import').open = true;
+      const file = document.querySelector('.api-regression input[aria-label="用例文件"]');
+      const files = new DataTransfer();
+      files.items.add(new File(['_caseId,token\\na,A\\nb,B\\nc,C'], 'orders.csv', { type: 'text/csv' }));
+      file.files = files.files;
+      file.dispatchEvent(new Event('change', { bubbles:true }));
+    })()`);
+    await wait('document.querySelector(".regression-budget")?.textContent.includes("6 个请求")');
+    await click("依次发送并校验", ".api-regression");
+    await wait('!!document.querySelector(".confirm-dialog[open]")');
+    assert.equal(requests.length, beforeBatch, 'Preview and confirmation must not send requests');
+    await click("确认发送", ".confirm-dialog");
+    await wait('document.querySelectorAll(".api-regression .regression-results li").length===6');
+    assert.deepEqual(requests.slice(beforeBatch).map(r => r.headers.authorization),
+      ['Bearer A','Bearer true','Bearer B','Bearer true','Bearer C','Bearer true']);
+    const { saveCase: saveReport } = require('./smoke-ipc.cjs');
+    const jsonPath = await saveReport(window, 'regression-json', () => click('导出 JSON 摘要', '.api-regression'));
+    const source = await fs.readFile(jsonPath, 'utf8');
+    assert.equal(JSON.parse(source).rows.length, 6);
+    assert.doesNotMatch(source, /Bearer|authorization|token|orders\.csv|张三/i);
+    const xmlPath = await saveReport(window, 'regression-xml', () => click('导出 JUnit', '.api-regression'));
+    const xml = await fs.readFile(xmlPath,'utf8');
+    assert.match(xml, /tests="6" failures="0"/);
+    assert.doesNotMatch(xml, /Bearer|authorization|token|张三/i);
+    const first = requests.length;
+    failSecond = true;
+    await click('依次发送并校验', '.api-regression');
+    await click('确认发送', '.confirm-dialog');
+    await wait('document.querySelector(".regression-retry")?.textContent.includes("用例 2")');
+    assert.deepEqual(requests.slice(first).map(r => r.headers.authorization),
+      ['Bearer A','Bearer true','Bearer B','Bearer C','Bearer true']);
+    failSecond = false;
+    await click('重跑所选', '.api-regression');
+    await wait('!!document.querySelector(".confirm-dialog[open]")');
+    assert.equal(requests.length, first + 5);
+    await click('重新发送', '.confirm-dialog');
+    await wait('document.querySelectorAll(".api-regression .regression-results li").length===2');
+    assert.deepEqual(requests.slice(first + 5).map(r => r.headers.authorization), ['Bearer B','Bearer true']);
+    holdFirst = true;
+    await click('依次发送并校验', '.api-regression');
+    await click('确认发送', '.confirm-dialog');
+    for (let i=0; i<120 && requests.length < first + 8; i++) await new Promise(resolve=>setTimeout(resolve,25));
+    await click('停止回归', '.api-regression');
+    await wait('document.querySelector(".api-regression").textContent.includes("未运行步骤 5 个")');
+    assert.equal(requests.length, first + 8);
+    holdFirst = false;
+    await click("清除用例", ".api-regression");
+    await js("document.querySelector('.api-regression .regression-import').open=false");
     const regressionSize = window.getSize(), regressionMinimum = window.getMinimumSize();
     window.setMinimumSize(360, 600);
     async function checkStepLayout(count) {
       for (const width of [390, 1340]) {
         window.setContentSize(width, 844);
         await wait(width < 400 ? 'innerWidth < 420' : 'innerWidth > 1200');
+        await js('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
         assert.ok(await js(`(() => {
           const list = document.querySelector('.regression-steps');
           const button = document.querySelector('.regression-actions .run-button');

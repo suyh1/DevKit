@@ -190,6 +190,13 @@ type Spec = {
   paths: Record<string, Record<string, Operation> & { parameters?: Parameter[] }>;
 };
 export async function contract(input: string, o: Opt) {
+  const blocks = await contractBlocks(input, o);
+  return (
+    '# OpenAPI 兼容性报告\n\n' +
+    (blocks.join('\n\n') || '本次检查未发现操作、请求参数或响应字段的不兼容变化。')
+  );
+}
+export async function contractBlocks(input: string, o: Opt) {
   const { parse } = await import('yaml'),
     a: Spec = parse(input),
     b: Spec = parse(o.target);
@@ -286,8 +293,5 @@ export async function contract(input: string, o: Opt) {
           '## ' + method.toUpperCase() + ' ' + path + '\n\n' + issues.map((i) => '- ' + i).join('\n'),
         );
     }
-  return (
-    '# OpenAPI 兼容性报告\n\n' +
-    (blocks.join('\n\n') || '本次检查未发现操作、请求参数或响应字段的不兼容变化。')
-  );
+  return blocks;
 }

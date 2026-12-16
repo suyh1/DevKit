@@ -284,3 +284,42 @@ test('cross-platform re-export keeps one local driver and three independent SSH 
     current = target;
   }
 });
+
+
+test('encrypted archive authenticates before extraction, rejects corruption and keeps the legacy ZIP path', async t => {
+  const { source, destination, parent, zip } = await fixture(t);
+  const password = '仅在此测试中使用的一次性强口令';
+  const file = path.join(parent, 'snapshot.dkcfg');
+  await assert.rejects(saveConfigArchive(source, file, undefined, 'abc'), /口令/);
+  await saveConfigArchive(source, file, undefined, password);
+  const bytes = await readFile(file);
+  assert.equal(bytes.subarray(0, 5).toString(), 'DKCFG');
+  assert.equal(bytes.includes(Buffer.from('second.txt')), false);
+  assert.equal(bytes.includes(Buffer.from(password)), false);
+  await assert.rejects(prepareConfigRestore(destination, file), /桌面端/);
+  await assert.rejects(prepareConfigRestore(destination, file, undefined, password+'x'), /已损坏/);
+  assert.equal(await pendingConfigRestore(destination), undefined);
+  for (const size of [0, 6, 40, bytes.length - 1]) {
+    await writeFile(file, bytes.subarray(0, size));
+    await assert.rejects(prepareConfigRestore(destination, file, undefined, password), /有效的|不完整|已损坏/);
+    assert.equal(await pendingConfigRestore(destination), undefined);
+    assert.equal(await readFile(path.join(destination, 'original.txt'), 'utf8'), 'original');
+  }
+  for (const i of [5, 7, 37, bytes.length - 1]) {
+    const modified = Buffer.from(bytes);
+    modified[i] ^= 1;
+    await writeFile(file, modified);
+    await assert.rejects(prepareConfigRestore(destination, file, undefined, password), /版本|已损坏/);
+  }
+  assert.equal(await readFile(path.join(destination, 'original.txt'), 'utf8'), 'original');
+  await writeFile(file, bytes);
+  const preview = await prepareConfigRestore(destination, file, undefined, password);
+  assert.equal(preview.files, 2);
+  await preview.discard();
+  await assert.rejects(prepareConfigRestore(destination, zip, undefined, password), /有效的/);
+  await (await prepareConfigRestore(destination, zip)).discard();
+  const retry = await prepareConfigRestore(destination, file, undefined, password);
+  await retry.queue(); await retry.discard();
+  await applyConfigRestore(destination);
+  assert.equal(await readFile(path.join(destination, 'second.txt'), 'utf8'), 'second');
+});

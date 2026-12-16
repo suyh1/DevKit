@@ -1,5 +1,5 @@
 import { fileBase64 as base64 } from './file-base64';
-import { Modal as WorkspaceDialog } from './project-components';
+import './transfer-tasks.css';
 import FloatingDetails from './FloatingDetails';
 import { TextArea, TextInput } from './TextControl';
 import { fileDigest, uploadIdentity } from './file-digest';
@@ -64,6 +64,18 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
     picker = useRef<HTMLInputElement>(null),
     cancelled = useRef(false);
   const [pane, setPane] = useState<'send' | 'receive'>('receive');
+  const [together, setTogether] = useState(true);
+  const toolbar = useRef<HTMLElement>(null);
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    const bar = toolbar.current;
+    if (!bar) return;
+    const observer = new ResizeObserver(() => setCompact(bar.clientWidth <= 640));
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [edit]);
+  const [now, setNow] = useState(Date.now);
+  const trigger = useRef<HTMLButtonElement | null>(null);
   const [text, setText] = useState(''),
     [hours, setHours] = useState(24),
     [filter, setFilter] = useState('all'),
@@ -130,6 +142,26 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
       setPickup('');
     }
   }, [active]);
+  const closePickup = () => {
+    setPickupId('');
+    setPickup('');
+    op.clear();
+    trigger.current?.focus();
+  };
+  useEffect(() => {
+    if (!active) return;
+    const stamp = Date.now();
+    const expiry = feed.value?.reduce((at, item) => item.expires > stamp ? Math.min(item.expires, at) : at, Infinity);
+    if (feed.value?.some(item => item.expires > now && item.expires <= stamp)) setNow(stamp);
+    const lost = (id: string) => feed.value && !feed.value.some(item => item.id === id && item.expires > stamp);
+    if (pickupId && lost(pickupId)) { setPickupId(''); setPickup(''); op.clear(); }
+    if (revealed && lost(revealed.id)) setRevealed(undefined);
+    if (ready && lost(ready.id)) setReady(undefined);
+    const tick = () => setNow(Date.now());
+    const timer = expiry && Number.isFinite(expiry) ? setTimeout(tick, Math.max(1, expiry - stamp)) : undefined;
+    document.addEventListener('visibilitychange', tick);
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', tick); };
+  }, [active, feed.value, now, pickupId, revealed, ready]);
   function choose(selected: File[]) {
     if (!edit || op.busy) return;
     if (!files.length || fileIssue) setQueuePage(0);
@@ -156,6 +188,7 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
         for (const file of files) {
           if (cancelled.current) break;
           currentFile = file;
+          setProgress(`正在发送第 ${sent + 1} / ${total} 项`);
           if (direct) {
             if (typeof RTCPeerConnection === 'undefined') throw new Error('当前浏览器不支持 WebRTC 直传。');
             const published = await collab<PublishedTransfer>('transfer', 'publish', {
@@ -226,11 +259,11 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
         else if (direct) detail = '请保持此页面在线。';
       } catch (failure) {
         const reason = failure instanceof Error ? failure.message : String(failure);
-        if (currentFile) {
+        if (currentFile && !cancelled.current) {
           setQueuePage(0);
           setFileIssue({ file: currentFile, message: reason });
         }
-        detail = currentFile ? `${currentFile.name}：${reason}` : reason;
+        detail = cancelled.current ? '已暂停后续发送。' : currentFile ? `${currentFile.name}：${reason}` : reason;
       } finally {
         setProgress('');
         await feed.refresh();
@@ -239,6 +272,7 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
     });
   }
   async function download(item: Entry, ticket?: string) {
+    if (item.expires <= Date.now()) throw new Error('该项已过期，请联系发送方重新发送。');
     if (window.devkitCollab) return collab<string>('transfer', 'save-file', { id: item.id, ticket });
     const url = new URL('api/transfer/download/' + item.id, document.baseURI);
     if (ticket) url.searchParams.set('ticket', ticket);
@@ -254,17 +288,18 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
   );
   const entries = (feed.value || []).filter((row) => filter === 'all' || filter === row.kind);
   return (
-    <div className="collab-transfer" data-pane={edit ? pane : 'receive'}>
+    <div className="collab-transfer transfer-tasks" data-together={edit && together} data-pane={edit ? pane : 'receive'}>
       {edit && (
-        <nav className="transfer-switch" aria-label="收发视图">
-          <button aria-pressed={pane === 'receive'} onClick={() => setPane('receive')}>
+        <nav ref={toolbar} className="transfer-switch" aria-label="收发视图">
+          <button aria-pressed={(compact || !together) && pane === 'receive'} onClick={() => { setTogether(false); setPane('receive'); }}>
             <Inbox />
             收件箱
           </button>
-          <button aria-pressed={pane === 'send'} onClick={() => setPane('send')}>
+          <button aria-pressed={(compact || !together) && pane === 'send'} onClick={() => { setTogether(false); setPane('send'); }}>
             <Send />
             发送内容
           </button>
+          <button className="transfer-together" aria-pressed={together} onClick={() => setTogether(true)}>同时显示</button>
         </nav>
       )}
       {edit && (
@@ -293,7 +328,7 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
             <span>发送方式</span>
             <SegmentedControl label="发送方式" value={direct ? 'direct' : 'stored'} disabled={op.busy}
               options={[{ value: 'direct', label: '在线直传' }, { value: 'stored', label: '主机暂存' }]} onChange={value => setDirect(value === 'direct')} />
-            {!direct && <small>中断后 10 分钟内，在同一标签页用原文件、有效期和密码再次发送即可续传。</small>}
+            {!direct && <small>暂存 {hours === 168 ? '7 天' : hours + ' 小时'}。中断后 10 分钟内，在同一标签页用原文件、有效期和密码再次发送即可续传。</small>}
             {direct && <small>文件从你的设备直接发给取件人。请保持页面在线，手机保持亮屏。</small>}
           </div>
           <button className="collab-drop" disabled={op.busy} onClick={() => picker.current?.click()}>
@@ -348,6 +383,7 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
                 options={[{ value: '1', label: '1 小时' }, { value: '24', label: '24 小时' }, { value: '168', label: '7 天' }]} onChange={value => setHours(Number(value))} />
             </div>
           </div>
+          <footer className="transfer-controls">
           <div className="transfer-submit">
             <button
               className="primary-button"
@@ -362,7 +398,8 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
                   : '发送文字或链接'}
             </button>
           </div>
-          <p className="send-summary">{files.length} 个文件 · {sizeOf(files.reduce((sum,file) => sum + file.size,0) + (!direct ? new Blob([text]).size : 0))}{!direct && text.trim() ? ' · 含文字或链接' : ''} · {direct ? '在线直传' : '主机暂存'}</p>
+          <p className="send-summary">{files.length} 个文件 · {sizeOf(files.reduce((sum,file) => sum + file.size,0) + (!direct ? new Blob([text]).size : 0))}{!direct && text.trim() ? ' · 含文字或链接' : ''} · {direct ? '在线直传' : '主机暂存'}{queuePages > 1 && ' · 一次发送所有页'}</p>
+          {fileIssue && files.includes(fileIssue.file) && !op.busy && <small>待发送队列已保留。核对文件、有效期与密码后，再次点击发送即可重试。</small>}
           {progress && (
             <p role="status">
               {progress}{' '}
@@ -375,8 +412,10 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
               </button>
             </p>
           )}
+          </footer>
           {!!files.length && (
             <section aria-label="待发送文件">
+              {queuePages > 1 && <p className="transfer-page-total">本页 {page * pageSize + 1}–{Math.min(files.length, (page + 1) * pageSize)} 项，共 {files.length} 项</p>}
               <ResultPager label="待发送文件分页" page={page} pages={queuePages} onPage={setQueuePage} />
               <div className="collab-pending" key={page}>
                 {files.slice(page * pageSize, (page + 1) * pageSize).map((file, i) => (
@@ -426,6 +465,10 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
           </p>
         )}
         {entries.map(item => {
+          if (item.expires <= now) return <article className="collab-entry" key={item.id}>
+            <div className="entry-glyph"><Inbox /></div>
+            <div className="entry-content"><strong>已过期</strong><p>请联系发送方重新发送。</p></div>
+          </article>;
           const receipt = active && edit && item.locked ? pickups.key(item.id) : undefined;
           const visibleText = item.locked ? (revealed?.id === item.id ? revealed.text : undefined) : item.text;
           const destination = !quickLink && item.kind === 'link' ? sharedDestination(visibleText, origin) : undefined;
@@ -469,6 +512,7 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
                       const controller = new AbortController();
                       receiver.current = controller;
                       try {
+                        if (item.expires <= Date.now()) throw new Error('该直传已过期。');
                         return await receiveDirect(item, ready.ticket, controller.signal, setReceiving);
                       } finally {
                         receiver.current = null;
@@ -484,7 +528,9 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
               ) : item.locked && revealed?.id !== item.id ? (
                 <button
                   disabled={op.busy}
-                  onClick={() => {
+                  aria-expanded={pickupId === item.id}
+                  onClick={event => {
+                    trigger.current = event.currentTarget;
                     op.clear();
                     setPickupId(item.id);
                     setPickup('');
@@ -542,17 +588,22 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
             </div>
             {receipt && <PublisherPickup id={item.id} receipt={receipt} />}
             {pickupId === item.id && (
-              <WorkspaceDialog title="输入取件密码" closeLabel="关闭输入取件密码" close={() => { setPickupId(''); setPickup(''); }} busy={op.busy}><form
-                className="collab-bar"
+              <form
+                className="collab-bar transfer-pickup"
+                aria-label="输入取件密码"
+                onKeyDown={event => { if (event.key === 'Escape' && !op.busy) { event.preventDefault(); closePickup(); } }}
                 onSubmit={(e) => {
                   e.preventDefault();
                   void op.run(async () => {
+                    if (item.expires <= Date.now()) throw new Error('该项已过期。');
                     const result = await collab<{ ticket?: string; text?: string }>('transfer', 'unlock', {
                       id: item.id,
                       password: pickup,
                     });
                     setPickup('');
                     setPickupId('');
+                    const article = trigger.current?.closest('article');
+                    requestAnimationFrame(() => article?.querySelector<HTMLButtonElement>('.collab-actions button')?.focus());
                     if (item.direct && result.ticket) {
                       setReady({ id: item.id, ticket: result.ticket });
                       return '密码正确，请选择保存直传文件。';
@@ -576,14 +627,13 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
                 <button disabled={op.busy}>确认取件</button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setPickupId('');
-                    setPickup('');
-                  }}
+                  disabled={op.busy}
+                  onClick={closePickup}
                 >
                   取消
                 </button>
-              </form>{op.message && <p role="alert">{op.message}</p>}</WorkspaceDialog>
+                {op.message && <p role="alert">{op.message}</p>}
+              </form>
             )}
             {destination && <RelatedLink {...destination}>打开共享资源</RelatedLink>}
             {revealed?.id === item.id && <button onClick={() => setRevealed(undefined)}>隐藏内容</button>}

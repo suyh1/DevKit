@@ -23,6 +23,8 @@ import {
   exportState,
   importState,
   mergeProjectState,
+  changeProjectResource,
+  projectResourceIds,
 } from "../shared/projects.mjs";
 import { createProjectStore, profileFilename, readProjectEnvelope } from "./project-store.mjs";
 import { createProjectHost } from "./project-host.mjs";
@@ -52,6 +54,26 @@ test('resource bindings survive project export and validate per profile', () => 
   assert.deepEqual(importState(exportState(state)).profiles[0].projects[0].resources, resources);
   state.profiles[0].projects[0].resources = { logs: '../unknown' };
   assert.throws(() => validateState(state), /资源标识/);
+});
+
+test('instance lists are ordered, scoped to one profile, bounded and protected from downgrades', () => {
+  const state = fixture(), row = state.profiles[0].projects[0];
+  const old = { jar:'app', nginx:'a:proxy', http:'api', monitor:'uptime' };
+  row.resources = old;
+  assert.deepEqual(projectResourceIds(old, 'jar'), ['app']);
+  assert.deepEqual(importState(exportState(state)),state);
+  row.resources = changeProjectResource(old,'jar','b:app',true);
+  row.resources = changeProjectResource(row.resources,'nginx','b:proxy',true);
+  row.resources.jar.push('app');
+  const copy = importState(exportState(state)).profiles[0].projects[0];
+  assert.deepEqual(copy.resources, {version:2, jar:['app','b:app'],nginx:['a:proxy','b:proxy'],http:'api',monitor:'uptime'});
+  assert.deepEqual(changeProjectResource(copy.resources,'jar','app',false).jar,['b:app']);
+  assert.deepEqual(old.jar,'app');
+  for (const invalid of [{jar:['a']},{version:3,jar:'app'},{version:2,http:['api']},
+    {version:2,nginx:['a:../x']},{version:2,jar:Array(101).fill('a')}]){
+    row.resources=invalid;
+    assert.throws(()=>validateState(state));
+  }
 });
 
 async function temporary(work) {

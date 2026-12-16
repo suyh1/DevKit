@@ -116,7 +116,7 @@ async function listListeningPorts() {
   return [...unique.values()].sort((a, b) => a.port - b.port);
 }
 
-export async function createOpsHub(directory, { hostsPath = systemHostsPath() } = {}) {
+export async function createOpsHub(directory, { hostsPath = systemHostsPath(), readPorts = listListeningPorts } = {}) {
   const folder = path.join(directory, 'ops-hub');
   await mkdir(folder, { recursive: true });
   const hostsFile = path.join(folder, 'hosts-profiles.json');
@@ -152,7 +152,7 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath() } 
         if (action === 'get') {
           const [systemHosts, ports] = await Promise.all([
             readFile(hostsPath, 'utf8').catch(() => ''),
-            listListeningPorts().catch(() => []),
+            readPorts().catch(() => []),
           ]);
           return { hostsPath, systemHosts, profiles: hostProfiles, ports, platform: process.platform };
         }
@@ -206,6 +206,11 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath() } 
           if (control !== true) throw fail('终止占用进程需要运行控制权限。', 403);
           const pid = Number(payload.pid);
           if (!Number.isInteger(pid) || pid <= 4 || pid === process.pid) throw fail('拒绝终止系统关键进程或 DevKit 自身进程。');
+          const current = await readPorts();
+          if (!current.some(row => row.pid === pid && row.port === payload.port &&
+              row.protocol === payload.protocol && row.address === payload.address && row.process === payload.process)) {
+            throw fail('端口占用或进程信息已变化，请刷新列表并重新确认。', 409);
+          }
           try {
             process.kill(pid, 'SIGTERM');
           } catch (err) {
@@ -218,7 +223,7 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath() } 
             await delay(100);
           }
           await recordAudit(actor, 'net-diag', 'kill-port', `PID ${pid}`);
-          return { killed: pid, exited, ports: await listListeningPorts() };
+          return { killed: pid, exited, ports: await readPorts() };
         }
         throw fail('未知的网络诊断操作。', 404);
       }

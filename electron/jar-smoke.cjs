@@ -149,7 +149,9 @@ module.exports = async (window, output) => {
     const association = 'Array.from(document.querySelectorAll(".service-projects li")).find(row=>row.textContent.includes("服务关联测试"))';
     await js(association + '.querySelector(".secondary-button").click()');
     await wait(association + '.textContent.includes("解除关联")');
-    assert.equal(await js("window.devkitProjects.request('get').then(r=>r.data.profiles[0].projects.find(p=>p.id==='service-ui').resources.jar)"), service.id);
+    const linked = await js("window.devkitProjects.request('get').then(r=>r.data.profiles[0].projects.find(p=>p.id==='service-ui').resources)");
+    assert.equal(linked.version, 2);
+    assert.deepEqual(linked.jar, [service.id], 'Explicit service links use the versioned multi-instance schema');
     await js(association + '.querySelector(".secondary-button").click()');
     await wait(association + '.querySelector(".secondary-button").textContent === "关联项目"');
     await click('新建关联项目', 'dialog[open]');
@@ -670,8 +672,35 @@ async function verifyLanHost(window, folder, jar, executable, click, wait, outpu
     const group = 'Array.from(document.querySelectorAll(".jar-table tbody")).find(group => group.textContent.includes("远程测试主机"))';
     await when(gatewayWindow, `${group}?.querySelector('.jar-status')?.textContent === '已停止'`);
     await js(gatewayWindow, 'document.querySelector(".portal-account [aria-label=配置文件]").click()');
-    await when(gatewayWindow, '!!document.querySelector(".config-storage-dialog a[download]")');
-    assert.equal(await js(gatewayWindow, 'document.querySelector(".config-storage-dialog a[download]").pathname'), '/api/sharing/configs.zip');
+    const downloadButton = '.config-storage-dialog .run-button:enabled';
+    await when(gatewayWindow, `document.querySelector('${downloadButton}')?.textContent.includes('下载 configs ZIP')`);
+    const { session } = gatewayWindow.webContents;
+    const zipPath = path.join(folder, 'portal-configs.zip');
+    let response, filename, downloadState;
+    session.webRequest.onCompleted(details => {
+      if (details.url.startsWith(gatewayOrigin + '/api/sharing/configs.')) response = details;
+    });
+    const saveBackup = (event, item) => {
+      filename = item.getFilename();
+      item.setSavePath(zipPath);
+      item.once('done', (_, state) => { downloadState = state; });
+    };
+    session.once('will-download', saveBackup);
+    try {
+      await js(gatewayWindow, `document.querySelector('${downloadButton}').click()`);
+      await when(gatewayWindow, 'document.querySelector(".config-storage-dialog")?.innerText.includes("已请求浏览器下载 DevKit-configs.zip")');
+      for (let i = 0; i < 120 && (!response || !downloadState); i++) await new Promise(resolve => setTimeout(resolve, 100));
+      assert.equal(response?.url, gatewayOrigin + '/api/sharing/configs.zip');
+      assert.equal(response.statusCode, 200);
+      const contentType = Object.entries(response.responseHeaders).find(([key]) => key.toLowerCase() === 'content-type')?.[1][0];
+      assert.match(contentType, /^application\/zip\b/);
+      assert.equal(filename, 'DevKit-configs.zip');
+      assert.equal(downloadState, 'completed');
+      assert.equal((await fs.readFile(zipPath)).readUInt32LE(), 0x04034b50);
+    } finally {
+      session.removeListener('will-download', saveBackup);
+      session.webRequest.onCompleted(null);
+    }
     await js(gatewayWindow, 'Promise.all(document.querySelector(".config-storage-dialog").getAnimations().map(animation => animation.finished))');
     await fs.writeFile(path.join(output, 'portal-configs.png'), (await gatewayWindow.webContents.capturePage()).toPNG());
     await js(gatewayWindow, 'document.querySelector(".config-storage-dialog footer button").click()');

@@ -1,4 +1,4 @@
-import { useNarrowWorkspace } from './useNarrowWorkspace';
+import { useContentWidth, focusVisible } from './surface-layout';
 import { TextInput } from './TextControl';
 import type { Notify } from './ToastStack';
 import { navigateTabList } from './tab-navigation';
@@ -95,7 +95,10 @@ export default function ApiWorkspace({
       typeof importApiProject
     > | null>(null),
     [history, setHistory] = useState<ApiHistory[]>([]);
-  const narrow = useNarrowWorkspace();
+  const frame = useRef<HTMLElement>(null);
+  const directoryToggle = useRef<HTMLButtonElement>(null);
+  const width = useContentWidth(frame);
+  const narrow = width > 0 && width < 788;
   const [directoryOpen,setDirectoryOpen] = useState<boolean>();
   const main = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null),
@@ -262,6 +265,7 @@ export default function ApiWorkspace({
     while (target.endpoints.some(item => item.path === endpoint.path)) endpoint.path = `/new-endpoint-${i++}`;
     changeDraft(endpoint);
     setView('design');
+    if (narrow) setDirectoryOpen(false);
     setError('');
     return endpoint.id;
   }
@@ -331,18 +335,30 @@ export default function ApiWorkspace({
         .includes(query),
     ) || [];
   const showDirectory = directoryOpen ?? !narrow;
+  const isDrawer = !!project && narrow && showDirectory;
+  function toggleDirectory(open: boolean) {
+    setDirectoryOpen(open);
+    requestAnimationFrame(() => {
+      if (open) {
+        const directory = frame.current?.querySelector('.api-sidebar');
+        const selected = directory?.querySelector<HTMLElement>('.api-tree-item.selected');
+        if (selected) selected.closest('details')?.setAttribute('open', '');
+        focusVisible(selected || directory?.querySelector<HTMLElement>('.api-search input'));
+      } else focusVisible(directoryToggle.current);
+    });
+  }
   const emptyLibrary = !!library && !state.projects.length;
   const canManage = canWriteWorkspace('http') && !!(window.devkitHttp || remoteAccess());
   const unsaved = !!draft && !saved;
   return (
-    <section className="api-workspace" aria-busy={busy}>
+    <section className="api-workspace" aria-busy={busy} ref={frame} data-compact={narrow || undefined}>
       <div className="api-topline workspace-banner" data-empty={emptyLibrary || undefined}>
         <div>
           <h1>HTTP 调试</h1>
           {remoteAccess() && <small>接口定义保存在共享主机</small>}
         </div>
         <div className="api-actions">
-          {project && <button className="secondary-button" aria-expanded={showDirectory} onClick={() => setDirectoryOpen(!showDirectory)}>接口目录</button>}
+          {project && <button className="secondary-button" ref={directoryToggle} aria-expanded={showDirectory} onClick={() => toggleDirectory(!showDirectory)}>接口目录</button>}
           {!emptyLibrary && <><button
             className="secondary-button"
             disabled={!canWriteWorkspace('http') || busy || sending || (!window.devkitHttp && !remoteAccess())}
@@ -444,7 +460,11 @@ export default function ApiWorkspace({
               </div>
             )}
 
-          <aside className="api-sidebar" hidden={!!project && !showDirectory}>
+          <aside className="api-sidebar" hidden={!!project && !showDirectory} data-drawer={isDrawer || undefined}
+            onKeyDown={e => { if (isDrawer && e.key === 'Escape' && !e.defaultPrevented) {
+              e.preventDefault(); e.stopPropagation(); toggleDirectory(false);
+            } }}>
+            {isDrawer && <button className="secondary-button api-directory-back" onClick={()=>toggleDirectory(false)}>返回接口</button>}
             {!emptyLibrary && <label className="api-project-select">
               API项目
               <select
@@ -661,6 +681,7 @@ export default function ApiWorkspace({
                       }
                       setProjectId(target.id);
                       changeDraft(structuredClone(target.endpoints.find(item => item.id === row.endpoint.id) || row.endpoint));
+                      if (narrow) setDirectoryOpen(false);
                       setHistoryRequest(row);
                       setEnvironmentId(row.environmentId);
                       setView("debug");
@@ -707,7 +728,7 @@ export default function ApiWorkspace({
               </button>
             </div>
           </aside>
-          <div className="api-main" hidden={emptyLibrary} ref={main}>
+          <div className="api-main" hidden={emptyLibrary || isDrawer} ref={main}>
             {project && !draft && (
               <div className="api-blank">
                 <FileText size={36} />
@@ -890,6 +911,7 @@ export default function ApiWorkspace({
                     key={`${project.id}:${draft.id}`}
                     project={project}
                     endpoint={draft}
+                    compact={narrow}
                     environment={environment}
                     onChange={changeDraft}
                     initialRequest={historyRequest}

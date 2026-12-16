@@ -1,0 +1,70 @@
+.pl-share-shell.pl-directory {
+  grid-template-columns: minmax(0, 1fr);
+}
+.pl-directory .pl-share-inventory .file-share-list {
+  max-height: none;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 6px;
+}
+.pl-directory .pl-share-inventory-inner {
+  --pl-admin-columns: minmax(0, 1fr) 76px 84px;
+}
+.pl-directory .pl-share-detail {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 0 8px 8px;
+  overflow-wrap: anywhere;
+}
+.pl-directory .pl-share-detail-body,
+.pl-directory .pl-share-roots > li > div {
+  grid-template-columns: minmax(0, 1fr);
+}
+.pl-directory .pl-share-row-name > span {
+  min-width: 0;
+}
+.pl-directory .pl-share-row strong {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pl-directory .pl-share-row:not(.pl-share-row-admin) {
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+}
+.pl-directory .pl-share-roots code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pl-directory .pl-share-inventory > header .pl-actions {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.pl-directory .pl-share-close {
+  justify-self: start;
+}
+@container (max-width: 540px) {
+  .pl-directory .pl-share-labels {
+    display: none;
+  }
+  .pl-directory .pl-share-row-admin {
+    grid-template-columns: minmax(0,1fr) auto;
+  }
+  .pl-directory .pl-share-row-name {
+    grid-column: 1/-1;
+  }
+  .pl-directory .pl-share-port {
+    padding-inline-start: 24px;
+  }
+  .pl-directory .pl-share-row:not(.pl-share-row-admin) {
+    grid-template-columns: 16px minmax(0,1fr);
+  }
+  .pl-directory .pl-share-row:not(.pl-share-row-admin) > span {
+    grid-column: 2;
+    text-align: start;
+  }
+  .pl-directory .pl-share-detail {
+    margin-inline: 0;
+  }
+}

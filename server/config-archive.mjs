@@ -3,6 +3,7 @@ import { sameDriverFamily, mergePluginRecords } from '../shared/plugin-recovery.
 import { constants } from 'node:fs';
 import { lstat, open, readdir, realpath } from 'node:fs/promises';
 import { Readable, addAbortSignal } from 'node:stream';
+import { encryptArchive } from './config-encryption.mjs';
 import { atomicFile } from './atomic-file.mjs';
 
 const lockDirectories = new Set(['', 'http', 'jar', 'monitor', 'nginx']);
@@ -192,14 +193,14 @@ export async function configArchive(directory, signal, plugins) {
   return Readable.from(compress(), { objectMode: false });
 }
 
-export async function saveConfigArchive(directory, destination, plugins) {
+export async function saveConfigArchive(directory, destination, plugins, password) {
   const root = await realpath(directory);
   const parent = await realpath(path.dirname(destination));
   const relative = path.relative(root, parent);
   if (!(relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative))) {
-    throw new Error('请将 ZIP 保存到 configs 目录以外的位置。');
+    throw new Error('请将备份保存到 configs 目录以外的位置。');
   }
   const archive = await configArchive(root, undefined, plugins);
-  try { await atomicFile(destination, archive); }
+  try { await atomicFile(destination, password === undefined ? archive : encryptArchive(archive, password)); }
   finally { archive.destroy(); }
 }

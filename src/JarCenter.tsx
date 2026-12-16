@@ -26,7 +26,9 @@ import { WorkspaceShortcuts, RelatedLink, useRelatedCreation, useWorkspaceGuard 
 import { inventoryLinkStatus, missingResourceLink, openWorkspaceLink, ResourceLink, useWorkspaceResource } from './workspace-links';
 import { canWriteWorkspace, canOperateJar, canReadWorkspaceLogs, remoteAccess } from './workspace-remote';
 import type { JarInstance, JarState, JarStatus, JavaDetection, RuntimeList, ProbeLine, JarLog, JarCommand } from './jar-api';
+import PathSummary from './PathSummary';
 import './jar.css';
+import './operation-views.css';
 
 const basename = (value: string) => value.split(/[\\/]/).pop() || value;
 const bytes = (value?: number) => value === undefined ? '—' : value < 1024 * 1024 ? `${(value / 1024).toFixed(1)} KB` : `${(value / 1024 / 1024).toFixed(1)} MB`;
@@ -321,24 +323,28 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
       }
     });
   }
+  const [stateFilter, filterByState] = useState('all');
+  const [folded, foldHosts] = useState(new Set<string>());
+  const statusById = new Map(statuses.map(status => [status.id, status]));
   const hostOptions = state?.groups || [];
   const selectedListHost = listHost === hostLink || hostOptions.some(group => group.id === listHost) ? listHost : null;
   const filtered = state?.instances.filter(item => (selectedListHost === null || (item.hostId || '') === selectedListHost)
+    && (stateFilter==='all' || stateFilter===(statusById.get(item.id)?.state ?? 'unknown'))
     && `${item.name} ${serviceLocation(item)} ${targetGroup(state.groups, item.hostId)?.name || ''}`.toLowerCase().includes(query.toLowerCase())) || [];
   const grouped = groupInstances(filtered, state?.groups).flatMap(group => group.items);
   const pages = Math.max(1, Math.ceil(grouped.length / servicesPerPage));
   const page = Math.min(requestedPage, pages - 1);
   const pageGroups = groupInstances(grouped.slice(page * servicesPerPage, (page + 1) * servicesPerPage), state?.groups);
   const viewer = state?.instances.find(item => item.id === viewerId);
-  const statusById = new Map(statuses.map(status => [status.id, status]));
   const handledLink = useRef('');
   useLayoutEffect(() => {
     if (!active || !linked) { handledLink.current = ''; return; }
     if (linkStatus !== 'found' || !state || handledLink.current === linked) return;
     const index = groupInstances(state.instances, state.groups).flatMap(group => group.items).findIndex(item => item.id === linked);
     const targetPage = Math.floor(index / servicesPerPage);
-    if (query || listHost !== null || page !== targetPage) {
+    if (query || stateFilter!=='all' || folded.size || listHost !== null || page !== targetPage) {
       setQuery(''); setListHost(null); setPage(targetPage);
+      filterByState('all'); foldHosts(new Set());
       return;
     }
     if (linkedRow.current) {
@@ -346,7 +352,7 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
       target.scrollIntoView({ block: 'center', inline: 'nearest' });
       handledLink.current = linked;
     }
-  }, [active, linked, linkStatus, state, query, listHost, page]);
+  }, [active, linked, linkStatus, state, query, listHost, page, stateFilter, folded]);
   function openViewer(id: string) {
     viewerTrigger.current = workspace.current?.querySelector<HTMLButtonElement>(`[data-service-output="${CSS.escape(id)}"]`) ?? null;
     setViewerId(id);
@@ -366,7 +372,12 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
     {!available && <p className="jar-warning">请在桌面端或已授权的共享网页使用服务管理。</p>}
     <div className="jar-toolbar">{hostOptions.length > 1 && <label className="jar-host-filter">实例主机<select value={selectedListHost ?? "all"} onChange={event => { setListHost(event.target.value === "all" ? null : event.target.value); setPage(0); }}>
       <option value="all">全部主机</option>{hostOptions.map(host => <option key={host.id} value={host.id}>{hostRole(host)}</option>)}
-    </select></label>}<label className="jar-search"><Search size={16} /><TextInput embedded aria-label="搜索服务" placeholder="搜索名称或路径" value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} /></label><div className="jar-actions"><label className="jar-auto"><input role="switch" className="liquid-toggle" type="checkbox" checked={auto} onChange={event => setAuto(event.target.checked)} />自动刷新</label><MotionButton busy={busy} className="text-button" disabled={busy || !available} onClick={() => void task(refresh)}><RefreshCw size={15} />刷新</MotionButton></div></div>
+    </select></label>}
+    <label className="jar-host-filter">运行状态<select value={stateFilter} onChange={event=>{filterByState(event.target.value);setPage(0)}}>
+      <option value="all">全部状态</option>
+      {Object.entries(labels).map(([key,name])=><option key={key} value={key}>{name}</option>)}
+    </select></label>
+    <label className="jar-search"><Search size={16} /><TextInput embedded aria-label="搜索服务" placeholder="搜索名称或路径" value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} /></label><div className="jar-actions"><label className="jar-auto"><input role="switch" className="liquid-toggle" type="checkbox" checked={auto} onChange={event => setAuto(event.target.checked)} />自动刷新</label><MotionButton busy={busy} className="text-button" disabled={busy || !available} onClick={() => void task(refresh)}><RefreshCw size={15} />刷新</MotionButton></div></div>
     {error && <p className="jar-error" role="alert">{error}</p>}{notice && <p className="jar-notice" role="status">{notice}</p>}
     {monitorError && <p className="jar-warning" role="alert">状态刷新失败，以下显示上次结果：{monitorError}</p>}
     <HostProgress groups={state?.groups} retry={id => void hosts.retry(id)} />
@@ -382,7 +393,13 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
       setPage(next);
       summary.current?.scrollIntoView({ block: 'nearest' });
     }} />
-    {!!filtered.length && <div className="jar-table-scroll"><table className="jar-table" aria-label="应用服务"><thead><tr><th>应用 / 文件</th><th>健康与运行</th><th>运行时间 / PID</th><th>内存 / CPU</th><th>操作</th></tr></thead>{pageGroups.filter(group => group.items.length).map(group => <tbody key={group.id}><tr className="jar-host-group"><th colSpan={5} scope="rowgroup">{group.id ? <RelatedLink page="lan-hosts" id={group.id}>{hostRole(group)}</RelatedLink> : hostRole(group)}<small> · {hostAccessLabel(group)}</small></th></tr>{group.items.map(item => {
+    {!!filtered.length && <div className="jar-table-scroll"><table className="jar-table" aria-label="应用服务"><thead><tr><th>应用 / 文件</th><th>健康与运行</th><th>运行时间 / PID</th><th>内存 / CPU</th><th>操作</th></tr></thead>{pageGroups.filter(group => group.items.length).map(group => <tbody key={group.id}><tr className="jar-host-group"><th colSpan={5} scope="rowgroup">
+      <button className="text-button jar-group-toggle" aria-expanded={!folded.has(group.id)}
+        aria-label={(folded.has(group.id)?'展开 ':'收起 ')+hostRole(group)}
+        onClick={()=>foldHosts(before=>{const next=new Set(before);if(!next.delete(group.id))next.add(group.id);return next})}>
+        {folded.has(group.id)?'展开':'收起'}本页 {group.items.length} 项
+      </button>
+      {group.id ? <RelatedLink page="lan-hosts" id={group.id}>{hostRole(group)}</RelatedLink> : hostRole(group)}<small> · {hostAccessLabel(group)}</small></th></tr>{!folded.has(group.id) && group.items.map(item => {
       const write = canEdit(item), control = canControl(item);
       const status = statusById.get(item.id), running = status?.state === 'running', stopped = status && ['stopped', 'exited'].includes(status.state), supervised = status?.supervision?.active;
       const hostName = targetGroup(state?.groups, item.hostId)?.name || (remoteAccess() ? '共享主机' : '本机');
@@ -395,7 +412,7 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
           <button className="text-button jar-danger" disabled={busy || !write || !stopped || supervised} onClick={() => void (async () => { if (await confirm({ title: `移除 ${item.name}？`, detail: `目标主机 ${hostName}。只移除列表记录，保留服务文件、日志与运行文件。移除前需关闭系统自启。`, confirm: '移除记录' })) await task(async () => { await jarRequest<JarState>('remove', { id: item.id, revision: targetGroup(state?.groups, item.hostId)?.revision ?? state?.revision }); if (viewerId === item.id) setViewerId(''); await refresh(); }); })()}><Trash2 size={14} />移除</button>
       </>;
       return <tr key={item.id} ref={linked === item.id ? linkedRow : undefined} data-linked={linked === item.id || undefined} className="jar-instance">
-        <td><div className="jar-instance-title"><strong>{item.name}</strong><span className={`jar-status ${status?.state || ''}`}>{status ? labels[status.state] : '待检测'}</span></div><small className="jar-target">目标主机 {hostName}</small><span title={serviceLocation(item)}>{item.kind === 'npm' ? 'npm · ' + item.script : item.kind === 'script' ? '解释器脚本' : item.kind === 'program' ? '可执行程序' : 'Java JAR'} · {basename(serviceLocation(item))}</span><small className="jar-full-path">{serviceLocation(item)}</small><small>{bytes(status?.size)} · {item.logMode === 'file' ? '文件日志' : item.logMode === 'console' ? '控制台模式' : '静默模式'}{status?.fileMissing ? ' · 服务入口缺失' : ''}</small><small>环境：{item.profiles.find(profile => profile.id === item.profile)?.name || '公共变量'}</small></td>
+        <td><div className="jar-instance-title"><strong>{item.name}</strong><span className={`jar-status ${status?.state || ''}`}>{status ? labels[status.state] : '待检测'}</span></div><small className="jar-target">目标主机 {hostName}</small><span title={serviceLocation(item)}>{item.kind === 'npm' ? 'npm · ' + item.script : item.kind === 'script' ? '解释器脚本' : item.kind === 'program' ? '可执行程序' : 'Java JAR'} · {basename(serviceLocation(item))}</span><PathSummary path={serviceLocation(item)} label="完整路径" /><small>{bytes(status?.size)} · {item.logMode === 'file' ? '文件日志' : item.logMode === 'console' ? '控制台模式' : '静默模式'}{status?.fileMissing ? ' · 服务入口缺失' : ''}</small><small>环境：{item.profiles.find(profile => profile.id === item.profile)?.name || '公共变量'}</small></td>
         <td>
           {status?.health && <small className={`jar-health ${status.health.state}`} title={status.health.detail}>业务：{healthLabels[status.health.state]}{status.health.latency !== undefined ? ` · ${status.health.latency} ms` : ''}</small>}
           {supervised && <small>{supervisionLabels[status.supervision!.state] || status.supervision!.state} · 重试 {status.supervision!.attempts}/{item.restart.maxRetries}</small>}
@@ -406,13 +423,13 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
         <td><span>{duration(status?.uptime)}</span><small>{running ? `PID ${status.pid}` : '—'}</small></td>
         <td><span>{bytes(status?.memory)}</span><small>CPU {status?.cpu === undefined ? '—' : `${status.cpu.toFixed(1)}%`}</small></td>
         <td><div className="jar-row-actions">
-          <button className="text-button" disabled={busy || !control || !stopped || status.fileMissing} onClick={() => void command(item, 'start')}><Play size={14} />启动</button>
-          <button className="text-button" disabled={busy || !control || (!running && !supervised && !status?.canStopGroup)} onClick={() => void command(item, 'stop')}><Square size={14} />停止</button>
+          <button className={stopped && control ? "text-button jar-primary" : "text-button"} disabled={busy || !control || !stopped || status.fileMissing} onClick={() => void command(item, 'start')}><Play size={14} />启动</button>
+          <button className={running && control ? "text-button jar-primary" : "text-button"} disabled={busy || !control || (!running && !supervised && !status?.canStopGroup)} onClick={() => void command(item, 'stop')}><Square size={14} />停止</button>
           {item.kind !== 'npm' && (item.hostId ? group.fileReplacement : state?.fileReplacement) && <button className="text-button" disabled={busy || !write || !control} onClick={() => setReplacement(item)}><Upload size={14} />替换服务文件</button>}
           {write && <button className="text-button" disabled={busy} data-service-config={item.id} aria-haspopup="dialog" onClick={() => setConfigService(item)}><FileCode size={14} />配置文件</button>}
           {readLogs && <button className="text-button" disabled={busy} data-service-output={item.id} aria-haspopup="dialog" onClick={() => openViewer(item.id)}><FileText size={14} />{item.logMode === 'console' ? '控制台' : '日志'}</button>}
           {item.logMode !== 'silent' && <button className="text-button" onClick={() => guard('logs', 'jar') && openWorkspaceLink('logs', `instance:${item.id}`)}>日志中心</button>}
-        </div><FloatingDetails className="jar-advanced"><summary>更多操作与运行详情</summary>{narrow && <><p>{serviceLocation(item)}</p><p>运行 {duration(status?.uptime)} · PID {status?.pid ?? '—'} · 内存 {bytes(status?.memory)} · CPU {status?.cpu === undefined ? '—' : `${status.cpu.toFixed(1)}%`}</p></>}<div className="jar-row-actions">{extraActions}</div><p>启动程序：{item.kind === 'npm' ? (item.nodePath ? 'npm · ' + item.nodePath : 'npm · 按 PATH 选择 Node.js') : item.program || status?.executable || item.executable || '自动检测'}</p>{item.kind && status?.businessPid && <p>入口进程 PID：{status.businessPid} · 资源统计取自此进程</p>}<p>PID 文件：{status?.pidPath}</p><p>日志：{status?.logPath}</p><p>健康：{status?.health?.detail || '未配置'}{status?.health?.checkedAt ? ` · ${new Date(status.health.checkedAt).toLocaleTimeString()}` : ''}</p>
+        </div><FloatingDetails className="jar-advanced"><summary>更多操作与运行详情</summary>{narrow && <><p>运行 {duration(status?.uptime)} · PID {status?.pid ?? '—'} · 内存 {bytes(status?.memory)} · CPU {status?.cpu === undefined ? '—' : `${status.cpu.toFixed(1)}%`}</p></>}<div className="jar-row-actions">{extraActions}</div><p>启动程序：{item.kind === 'npm' ? (item.nodePath ? 'npm · ' + item.nodePath : 'npm · 按 PATH 选择 Node.js') : item.program || status?.executable || item.executable || '自动检测'}</p>{item.kind && status?.businessPid && <p>入口进程 PID：{status.businessPid} · 资源统计取自此进程</p>}<p>PID 文件：{status?.pidPath}</p><p>日志：{status?.logPath}</p><p>健康：{status?.health?.detail || '未配置'}{status?.health?.checkedAt ? ` · ${new Date(status.health.checkedAt).toLocaleTimeString()}` : ''}</p>
           {!write && control && (!item.kind || item.kind === 'jar') && <JavaProbe key={item.executable} hostId={item.hostId || ''} executable={item.executable} disabled={busy} />}
           {status?.supervision?.lastError && <p className="jar-error">{status.supervision.lastError}</p>}
           <button className="text-button" disabled={busy || !control || !running || item.health.type === 'none'} onClick={() => void task(async () => { await jarRequest('health-check', { id: item.id }); await refresh(); })}>立即检查健康</button>

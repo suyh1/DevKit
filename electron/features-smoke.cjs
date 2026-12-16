@@ -164,6 +164,8 @@ module.exports = async function featuresSmoke(window, output) {
       if (width === 390) await js('document.querySelector(\'[aria-label="关闭请求集合"]\').click()');
     }
     window.setSize(1440, 1000);
+    await wait("innerWidth > 1100 && !document.querySelector('.http-request')?.closest('[inert],[hidden]')");
+    await js('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
     assert.equal(await js('localStorage.getItem("devkit:http-collection").includes("secret-test")'), true);
     await editor('.http-request .cm-content', JSON.stringify({ url: base + '/slow' }));
     await click('发送请求', '.http-main'); await click('取消请求', '.http-main'); await wait('document.querySelector(".http-main .task-error")?.textContent.includes("取消")');

@@ -382,6 +382,8 @@ app
               ['.pc-profiles', '.pc-content'].every(selector => getComputedStyle(document.querySelector(selector)).overflowY === 'visible');
           })()`);
         } else {
+          await js(`document.querySelector('.pc-profile-switch[aria-expanded=false]')?.click()`);
+          await wait(`document.querySelector('.pc-profiles')?.checkVisibility()`);
           await js(`document.querySelector('.pc-profiles').scrollTop=0;document.querySelector('.pc-content').scrollTop=0`);
           const sidebar = await js(`(()=>{const r=document.querySelector('.pc-profiles').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
           await wheel(18000, sidebar.x, sidebar.y);

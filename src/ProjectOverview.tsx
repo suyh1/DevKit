@@ -2,7 +2,8 @@ import FloatingDetails from './FloatingDetails';
 import { Modal } from './project-components';
 import { useCardLight } from './tool-card-motion';
 import { useEffect, useState, useRef } from 'react';
-import type { Project } from '../shared/projects.mjs';
+import { type Project, projectResourceIds, changeProjectResource, resourceLimit } from '../shared/projects.mjs';
+import './project-resources.css';
 import { workspaceSearch, type WorkspaceResult } from './workspace-links';
 import { RelatedLink } from './related-workspaces';
 import { remoteAccess, canReadWorkspaceLogs } from './workspace-remote';
@@ -28,65 +29,88 @@ export function ResourceFields({
   const [open, setOpen] = useState(false),
     [loading, setLoading] = useState(false);
   const [items, setItems] = useState<WorkspaceResult[]>([]);
+  const [partial, setPartial] = useState(false);
+  const [revision, retry] = useState(0);
+  const [filter, setFilter] = useState('');
+  const access = modules.filter(allowed).join(',');
   useEffect(() => {
     if (!open) return;
     let live = true;
     setLoading(true);
     setItems([]);
+    setPartial(false);
     void workspaceSearch(
       modules.filter(allowed),
       (rows) => {
         if (live) setItems((all) => [...all, ...rows.filter((row) => row.id)]);
       },
       true,
-    ).finally(() => {
+    ).then(results => {
+      if (live) setPartial(results.some(item => item.status === 'rejected'));
+    }).finally(() => {
       if (live) setLoading(false);
     });
     return () => {
       live = false;
     };
-  }, [open]);
+  }, [open, revision, access]);
   return (
     <FloatingDetails className="devkit-panel" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>关联运维资源</summary>
       {loading && <small>正在读取可用资源…</small>}
+      {partial && <p role="status">部分资源读取失败，已有选择将保留。
+        <button type="button" className="text-button" onClick={() => retry(x => x + 1)}>重试</button></p>}
       <div className="devkit-fields">
-        {modules.filter(allowed).map((module) => {
-          const id = project.resources?.[module] || '',
-            choices = items.filter((row) => row.page === module);
-          return (
-            <label key={module}>
-              {labels[module]}
-              <select
-                value={id}
-                onChange={(e) => {
-                  const next = { ...project.resources };
-                  if (e.target.value) next[module] = e.target.value;
-                  else delete next[module];
-                  change(next);
-                }}
-              >
-                <option value="">未关联</option>
-                {id && !choices.some((r) => r.id === id) && (
-                  <option value={id}>
-                    {id} · {loading ? '正在读取' : '当前不可用'}
-                  </option>
-                )}
-                {choices.map((r) => (
-                  <option value={r.id} key={r.id}>
-                    {r.label} · {r.detail}
-                  </option>
-                ))}
-              </select>
-            </label>
-          );
+        {(['http','monitor'] as const).filter(allowed).map(module => {
+          const id = project.resources?.[module] || '';
+          const choices = items.filter(row => row.page === module);
+          return <label key={module}>{labels[module]}
+            <select value={id} onChange={e=>{
+              const next = {...project.resources};
+              if(e.target.value) next[module]=e.target.value;
+              else delete next[module];
+              change(next);
+            }}>
+              <option value="">未关联</option>
+              {id&&!choices.some(row=>row.id===id)&&<option value={id}>{loading?'正在读取':'当前不可用'}</option>}
+              {choices.map(row=><option key={row.id} value={row.id}>{row.label} · {row.detail}</option>)}
+            </select>
+          </label>
         })}
       </div>
+      {(['jar','nginx'] as const).some(allowed) && <label className="pc-link-filter">查找服务或主机
+        <input type="search" placeholder="名称、路径或主机" value={filter} onChange={e=>setFilter(e.target.value)} />
+      </label>}
+      {(['jar','nginx'] as const).filter(allowed).map(module=>{
+        const selected=projectResourceIds(project.resources,module);
+        const choices=items.filter(row=>row.page===module && row.id);
+        const byId = new Map(choices.map(row=>[row.id!,row]));
+        const ids = Array.from(new Set([...byId.keys(),...selected]));
+        const matched=ids.filter(id=>{
+          const item=byId.get(id);
+          return !item||[item.label,item.detail,item.host].join(' ').toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase());
+        });
+        return <fieldset key={module} className="pc-link-group">
+          <legend>{labels[module]} · 已选 {selected.length} / {resourceLimit}</legend>
+          <div className="pc-link-list">
+           {matched.map(id=>{
+             const item=byId.get(id);
+             const checked=selected.includes(id);
+             return <label key={id}>
+               <input type="checkbox" checked={checked} disabled={!checked&&selected.length>=resourceLimit}
+                onChange={e=>change(changeProjectResource(project.resources,module,id,e.target.checked))}/>
+               <span>{item?.label || (loading?'正在读取':'原关联暂不可用')}<small>{item?.detail || '取消勾选可解除关联'}</small></span>
+             </label>;
+           })}
+           {!loading&&!matched.length&&<small>{filter?'没有匹配项，清空搜索可显示全部。':'暂无可关联的资源。'}</small>}
+          </div>
+        </fieldset>;
+      })}
     </FloatingDetails>
   );
 }
 
-type Card = { module: Module; id: string; name: string; detail: string; fault?: string; host?: string; unavailable?: boolean };
+type Card = { module: Module; id: string; name: string; detail: string; fault?: string; host?: string; hostId?: string; unavailable?: boolean; abnormal?: boolean };
 const states: Record<string, string> = {
   running: '运行中',
   stopped: '已停止',
@@ -118,13 +142,31 @@ export function ProjectOverview({
   const trigger = useRef<HTMLButtonElement>(null);
   const origin = { name: project.name, id: profileId + ':' + project.id, opener: trigger.current };
   const links = project.resources;
+  const restoreCard = useRef('');
+  const access = modules.filter(allowed).join(',');
+  const groups = new Map<string,Card[]>();
+  for(const card of cards) {
+    if(!allowed(card.module)) continue;
+    const key=card.hostId??'';
+    if(!groups.has(key)) groups.set(key,[]);
+    groups.get(key)!.push(card);
+  }
+  useEffect(()=>{
+    if (!open || loading || !grid.current || !restoreCard.current) return;
+    const key=restoreCard.current;
+    restoreCard.current='';
+    const el=Array.from(grid.current.querySelectorAll<HTMLElement>('[data-resource-card]')).find(node=>node.dataset.resourceCard===key);
+    const target=el?.querySelector('button')??el;
+    target?.focus({preventScroll:true});
+    target?.scrollIntoView({block:'nearest'});
+  },[open,loading,cards]);
   useEffect(() => {
     if (!open) return;
     let live = true;
     setLoading(true);
     setCards([]);
     async function load(module: Module): Promise<Card[]> {
-      const id = links?.[module];
+      const [id] = projectResourceIds(links,module);
       if (!allowed(module) || (!id && module !== 'monitor')) return [];
       if (module === 'monitor') {
         const state = await monitorRequest<MonitorState>('get');
@@ -161,34 +203,44 @@ export function ProjectOverview({
           },
         ];
       }
-      const scope = id.includes(':')
-        ? { scope: 'inventory-host', hostId: id.split(':')[0] }
-        : { scope: 'inventory-local' };
-      const inventory =
-        module === 'jar'
-          ? await jarRequest<JarState>('get', scope)
-          : await nginxRequest<NginxState>('get', scope);
-      const instance = inventory.instances.find((item) => item.id === id);
-      const host = scope.hostId ? inventory.groups?.find(group => group.id === scope.hostId)?.name || '远程主机' : '本机';
-      if (!instance) return [{ module, id, name: labels[module], detail: '已移除或当前不可用', unavailable: true, host }];
-      const statuses =
-        module === 'jar'
-          ? await jarRequest<JarStatus[]>('statuses', scope)
-          : await nginxRequest<NginxStatus[]>('statuses', scope);
-      return [
-        {
-          module,
-          id,
-          name: instance.name,
-          host,
-          detail: states[statuses.find((s) => s.id === id)?.state || 'unknown'] || '状态不可用',
-        },
-      ];
+      const byHost = new Map<string,string[]>();
+      for(const key of projectResourceIds(links,module)){
+        const hostId = key.includes(':') ? key.split(':')[0] : '';
+        if(!byHost.has(hostId)) byHost.set(hostId,[]);
+        byHost.get(hostId)!.push(key);
+      }
+      const entries=[...byHost.entries()];
+      const results:Card[][]=[];
+      let cursor=0;
+      async function read(){
+        while(live && cursor<entries.length){
+          const index=cursor++;
+          const [hostId,ids]=entries[index];
+          const scope = hostId ? {scope:'inventory-host',hostId} : {scope:'inventory-local'};
+          const fallback = hostId?'远程主机':window.devkitDesktop?'本机':'共享主机';
+          try {
+            const inventory = module==='jar'?await jarRequest<JarState>('get',scope):await nginxRequest<NginxState>('get',scope);
+            if(!live)return;
+            const statuses = await (module==='jar'?jarRequest<JarStatus[]>('statuses',scope):nginxRequest<NginxStatus[]>('statuses',scope)).catch(()=>[]);
+            const host=inventory.groups?.find(g=>g.id===hostId)?.name||fallback;
+            results[index]=ids.map(key=>{
+              const instance=inventory.instances.find(item=>item.id===key);
+              if(!instance)return {module,id:key,name:labels[module],detail:'已移除或当前不可用',host,hostId,unavailable:true};
+              const state=statuses.find(item=>item.id===key)?.state;
+              return {module,id:key,name:instance.name,host,hostId,detail:state?states[state]||'状态不可用':'状态读取失败或待确认',abnormal:state==='exited'||state==='unknown'||!state};
+            });
+          } catch {
+            results[index]=ids.map(key=>({module,id:key,name:labels[module],host:fallback,hostId,unavailable:true,detail:'读取失败，请刷新重试'}));
+          }
+        }
+      }
+      await Promise.all(Array.from({length:Math.min(3,entries.length)},read));
+      return results.flat();
     }
     void Promise.all(
       modules.map((module) =>
         load(module).catch(() => [
-          { module, id: links?.[module] || '', name: labels[module], detail: '读取失败，请刷新重试', unavailable: true },
+          { module, id: projectResourceIds(links,module)[0] || '', name: labels[module], detail: '读取失败，请刷新重试', unavailable: true },
         ]),
       ),
     ).then((all) => {
@@ -201,7 +253,7 @@ export function ProjectOverview({
     return () => {
       live = false;
     };
-  }, [open, revision, links, profileId, project.id]);
+  }, [open, revision, links, profileId, project.id, access]);
   return (
     <>
       <button ref={trigger} className="text-button pc-overview-trigger" onClick={() => setOpen(true)}>
@@ -217,28 +269,38 @@ export function ProjectOverview({
             {loading ? (
               <Skeleton kind="list" label="读取关联资源…" />
             ) : (
-              <div ref={grid} className="devkit-bento">
-                {cards.map((card) => (
-                  <section data-resource-card key={card.module + card.id}>
-                    <strong>{card.name}</strong>
-                    <small>{card.host || window.location.hostname || '本机'} · 读取于 {readAt}</small>
-                    <p>{card.detail}</p>
-                    {card.fault && <p>最近故障 · {card.fault}</p>}
-                    {card.id && !card.unavailable && (
-                      <RelatedLink project={origin} onOpen={() => setOpen(false)} page={card.module} id={card.id}>
-                        打开{labels[card.module]}
-                      </RelatedLink>
-                    )}
-                    {(card.module === 'jar' || card.module === 'nginx') &&
-                      card.id && !card.unavailable &&
-                      canReadWorkspaceLogs(card.module) && (
-                        <RelatedLink project={origin} onOpen={() => setOpen(false)} page="logs" id={'instance:' + card.id}>
-                          查看日志
-                        </RelatedLink>
-                      )}
-                  </section>
-                ))}
-                {!cards.length && <p>在项目编辑窗口的「关联运维资源」中选择实例。</p>}
+              <div ref={grid} className="devkit-bento pc-resource-groups">
+                {[...groups.entries()].map(([hostId,list])=>{
+                  const host=list.find(item=>item.host)?.host||(window.devkitDesktop?'本机':'共享主机');
+                  const problems=list.filter(card=>card.abnormal||card.unavailable||card.detail==='故障').length;
+                  return <div key={hostId}>
+                    <h3>{host} · {list.length} 项 · {problems} 项异常或待核对</h3>
+                    <div className="devkit-bento pc-resource-grid">
+                    {list.map(card=>{
+                      const identity=card.module+':'+card.id;
+                      const restore=()=>{restoreCard.current=identity;setLoading(true);setOpen(true)};
+                      const returnTo=(card.module==='jar'||card.module==='nginx')?{...origin,restore}:origin;
+                      return <section tabIndex={-1} data-resource-card={identity} key={identity}>
+                        <strong>{card.name}</strong>
+                        <small>{labels[card.module]} · 读取于 {readAt}</small>
+                        <p>{card.detail}</p>
+                        {card.fault && <p>最近故障 · {card.fault}</p>}
+                        {card.id && !card.unavailable && (
+                          <RelatedLink project={returnTo} onOpen={()=>setOpen(false)} page={card.module} id={card.id}>
+                            打开{labels[card.module]}
+                          </RelatedLink>
+                        )}
+                        {(card.module==='jar'||card.module==='nginx')&&card.id&&!card.unavailable&&canReadWorkspaceLogs(card.module)&&(
+                          <RelatedLink project={returnTo} onOpen={()=>setOpen(false)} page="logs" id={'instance:'+card.id}>
+                            查看日志
+                          </RelatedLink>
+                        )}
+                      </section>;
+                    })}
+                    </div>
+                  </div>;
+                })}
+                {!groups.size&&<p>暂无可查看的关联资源。</p>}
               </div>
             )}
           </div>

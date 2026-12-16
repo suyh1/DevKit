@@ -114,6 +114,11 @@ module.exports = async function checkProjects(window, output, staging) {
     window.webContents,
     'document.querySelectorAll(".project-workspace .pc-card").length === 1 && !document.querySelector("dialog[open]")',
   );
+  async function openProfiles() {
+    await js(`document.querySelector('.pc-profile-switch[aria-expanded="false"]')?.click()`);
+    await wait(window.webContents, 'document.querySelector(".pc-profiles")?.checkVisibility()');
+  }
+  await openProfiles();
   await js(
     `document.querySelector('button[aria-label="新建配置档案"]').click()`,
   );
@@ -355,6 +360,7 @@ module.exports = async function checkProjects(window, output, staging) {
   assert.equal((await ipc('get')).profiles[1].projects[0].name,'团队管理台');
   await js(`document.querySelector('dialog[open] button[aria-label="关闭项目中心窗口"]').click()`);
   // A copied profile owns independent projects, and deleting it removes only its file.
+  await openProfiles();
   await click('复制档案'); await click('保存配置档案');
   await wait(window.webContents, '!document.querySelector("dialog[open]") && document.querySelector(".pc-environment h2")?.textContent === "测试环境 副本"');
   let copyState = await ipc('get');
@@ -366,9 +372,11 @@ module.exports = async function checkProjects(window, output, staging) {
   await wait(window.webContents, '!document.querySelector("dialog[open]") && document.querySelector(".pc-card h3")?.textContent === "副本独立入口"');
   copyState = await ipc('get');
   assert.equal(copyState.profiles[1].projects[0].name, '团队管理台');
+  await openProfiles();
   await click('删除档案'); await click('确认删除');
   await wait(window.webContents, '!document.querySelector("dialog[open]")');
   await assert.rejects(fs.access(copiedFile));
+  await openProfiles();
   await js(`[...document.querySelectorAll('.pc-profile')].find(button => button.querySelector('strong')?.textContent === '测试环境').click()`);
   await wait(window.webContents, 'document.querySelector(".pc-environment h2")?.textContent === "测试环境"');
   await js(`document.querySelector('button[aria-label="编辑 团队管理台"]').click()`);

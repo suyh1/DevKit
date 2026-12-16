@@ -1,3 +1,6 @@
+import './surface-navigation.css';
+import { focusVisible, useContentWidth } from './surface-layout';
+import { useConfirmation } from './Confirmation';
 import { LayoutSettings, ThemeVisibility } from './AppearanceExtensions';
 import FloatingDetails from './FloatingDetails';
 import { openPluginManager } from './official-plugins';
@@ -28,12 +31,40 @@ export type GuideLaunchOptions = {
 export default function Settings({ trial, setTrial, preferences, onChange, favorites, onFavorites, onNotice, onOpenGuide }: { trial?:ThemeTrial; setTrial?:(value:ThemeTrial)=>void; preferences: Preferences; onChange: (value: Preferences) => void; favorites: ToolId[]; onFavorites: (value: ToolId[]) => void; onNotice: (message: string, kind?: NoticeKind, undo?: () => void) => void; onOpenGuide?: (options?: GuideLaunchOptions) => void }) {
   const { tools, workspaceModules, sharedModuleGroups, hasTool } = useActiveCatalog();
   const file = useRef<HTMLInputElement>(null);
+  const confirm = useConfirmation();
+  const panel = useRef<HTMLDivElement>(null);
+  const width = useContentWidth(panel);
+  const [current, setCurrent] = useState('appearance');
+  const single = width > 0 && width < 680;
+  function showGroup(key: string) {
+    setCurrent(key);
+    requestAnimationFrame(() => focusVisible(document.getElementById('preference-' + key), 'start'));
+  }
+  async function reviewPreferences(next: Preferences, nextFavorites?: ToolId[]) {
+    const labels: Record<keyof Preferences, string> = {
+      themeStyle:'主题', themePair:'明暗主题', theme:'颜色模式', fontSize:'代码字号', indent:'缩进',
+      wrap:'自动换行', layout:'编辑区布局', density:'界面密度', library:'工具展示方式', startup:'启动页面',
+      displayMode:'性能', sharedModuleOrder:'共享栏目顺序', pinnedSharedModules:'置顶栏目', sharedNavView:'共享导航',
+    };
+    const changes = (Object.keys(labels) as (keyof Preferences)[])
+      .filter(key => JSON.stringify(preferences[key]) !== JSON.stringify(next[key])).map(key => labels[key]);
+    if (nextFavorites && JSON.stringify(nextFavorites) !== JSON.stringify(favorites)) {
+      changes.push('收藏（' + favorites.length + ' → ' + nextFavorites.length + '）');
+    }
+    if (!changes.length) { onNotice('当前设置与目标设置一致。'); return false; }
+    return confirm({
+      title: nextFavorites ? '导入设置与收藏？' : '恢复默认偏好？',
+      detail: <>{changes.join('、')}<br />确认后立即生效。当前打开的任务和未保存内容会保留。</>,
+      confirm: nextFavorites ? '导入设置' : '恢复默认偏好', cancel: '取消',
+    });
+  }
   const update = (patch: Partial<Preferences>) => onChange({ ...preferences, ...patch });
   const {plugins,ready}=useOfficialPlugins();
   const [target,setTarget]=useState<ThemeTarget>('both');
   const library=useRef<HTMLElement>(null);
   useEffect(()=>{
     if(!trial || !trial.fromStore)return;
+    setCurrent("appearance");
     setTarget(trial.target);
     const host=library.current?.closest('details');
     if(host)host.open=true;
@@ -61,7 +92,9 @@ export default function Settings({ trial, setTrial, preferences, onChange, favor
       const data = JSON.parse(await source.text());
       if (data?.format !== 'devkit-preferences' || data.version !== 1 || !data.preferences || !Array.isArray(data.favorites)) throw new Error('不是有效的 DevKit 设置文件');
       const old = preferences, oldFavorites = favorites;
-      onChange(validatePreferences(data.preferences)); onFavorites(normalizeFavorites(data.favorites));
+      const next = validatePreferences(data.preferences), nextFavorites = normalizeFavorites(data.favorites);
+      if (!await reviewPreferences(next, nextFavorites)) return;
+      onChange(next); onFavorites(nextFavorites);
       onNotice('设置已导入', 'success', () => { onChange(old); onFavorites(oldFavorites); });
     } catch (error) { onNotice(`导入失败：${String(error)}`, 'error'); }
   }
@@ -69,12 +102,16 @@ export default function Settings({ trial, setTrial, preferences, onChange, favor
     ['appearance', '外观'], ['editor', '编辑器'], ...(window.devkitDesktop ? [['window', '窗口与托盘']] : []),
     ['performance', '性能'], ['data', '数据与偏好'], ['keys', '键盘操作'], ['guide', '使用说明'], ['about', '关于'],
   ];
-  return <div className="settings-page"><div className="settings-heading"><h1>偏好设置</h1><p>偏好设置保存在本机，任务内容默认只留在内存中。</p></div>
-    <nav className="settings-index" aria-label="偏好设置目录">{sections.map(([key, label]) =>
-      <button key={key} type="button" onClick={() => {
-        const section = document.getElementById('preference-' + key);
-        section?.focus({ preventScroll: true }); section?.scrollIntoView({ block: 'start' });
-      }}>{label}</button>)}{window.devkitPlugins && <button type="button" onClick={() => openPluginManager()}>官方插件</button>}</nav>
+  return <div className="settings-page" ref={panel} data-section={single ? current : undefined}><div className="settings-heading"><h1>偏好设置</h1><p>偏好设置保存在本机，任务内容默认只留在内存中。</p></div>
+    {single && <label className="settings-picker">
+      <span>设置分组</span>
+      <select value={current} onChange={event => showGroup(event.target.value)}>
+        {sections.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select>
+      {window.devkitPlugins && <button className="text-button" type="button" onClick={() => openPluginManager()}>官方插件</button>}
+    </label>}
+    <nav hidden={single} className="settings-index" aria-label="偏好设置目录">{sections.map(([key, label]) =>
+      <button key={key} type="button" onClick={() => showGroup(key)}>{label}</button>)}{window.devkitPlugins && <button type="button" onClick={() => openPluginManager()}>官方插件</button>}</nav>
     <section id="preference-appearance" tabIndex={-1} className="settings-section"><h2><Monitor size={17} />外观</h2>
       <div className="setting-row">
         <span><strong>明暗模式</strong><small>跟随系统时会自动响应系统主题变化</small></span>
@@ -196,7 +233,7 @@ export default function Settings({ trial, setTrial, preferences, onChange, favor
           options={[{ value: 'normal', label: '正常模式' }, { value: 'performance', label: '性能模式' }]} />
       </div>
     </section>
-    <section id="preference-data" tabIndex={-1} className="settings-section"><h2><ShieldCheck size={17} />数据与偏好</h2><p>主题、编辑器设置、共享栏目顺序和收藏会自动保存。任务需通过顶部“保存工作区”主动导出，恢复时作为新任务打开。密码、JWT、HMAC、一次性验证码及从这些结果派生的任务默认从工作区文件中排除；颜色任务与图片不写入工作区文件。</p><div className="settings-buttons"><button className="secondary-button" onClick={() => void exportSettings()}><Download size={14} />导出设置与收藏</button><button className="file-pick-button" onClick={() => file.current?.click()}><Upload size={14} />导入设置</button><button className="text-button" onClick={() => { const old = preferences; onChange(defaultPreferences); onNotice('偏好设置已恢复默认', 'success', () => onChange(old)); }}><RotateCcw size={14} />恢复默认偏好</button></div><input ref={file} hidden type="file" accept=".json" aria-label="导入设置文件" onChange={event => { void importSettings(event.target.files?.[0]); event.target.value = ''; }} /></section>
+    <section id="preference-data" tabIndex={-1} className="settings-section"><h2><ShieldCheck size={17} />数据与偏好</h2><p>主题、编辑器设置、共享栏目顺序和收藏会自动保存。任务需通过顶部“保存工作区”主动导出，恢复时作为新任务打开。密码、JWT、HMAC、一次性验证码及从这些结果派生的任务默认从工作区文件中排除；颜色任务与图片不写入工作区文件。</p><div className="settings-buttons"><button className="secondary-button" onClick={() => void exportSettings()}><Download size={14} />导出设置与收藏</button><button className="file-pick-button" onClick={() => file.current?.click()}><Upload size={14} />导入设置</button><button className="text-button" onClick={async () => { const old = preferences; if (!await reviewPreferences(defaultPreferences)) return; onChange(defaultPreferences); onNotice('偏好设置已恢复默认', 'success', () => onChange(old)); }}><RotateCcw size={14} />恢复默认偏好</button></div><input ref={file} hidden type="file" accept=".json" aria-label="导入设置文件" onChange={event => { void importSettings(event.target.files?.[0]); event.target.value = ''; }} /></section>
     <section id="preference-keys" tabIndex={-1} className="settings-section"><h2><Keyboard size={17} />键盘操作</h2><dl className="shortcut-list"><div><dt>搜索工具、任务文件与共享资源</dt><dd><kbd>{modShortcut('K')}</kbd></dd></div><div><dt>执行当前任务</dt><dd><kbd>{modShortcut('↵')}</kbd></dd></div><div><dt>查找文本</dt><dd>编辑器内 <kbd>{modShortcut('F')}</kbd></dd></div><div><dt>新建同类任务</dt><dd>点击工具标题旁的「新任务」</dd></div><div><dt>任务标签导航</dt><dd>方向键 / Home / End，Delete 或中键关闭</dd></div><div><dt>离开编辑区</dt><dd>Esc，然后 Tab</dd></div></dl></section>
     <section id="preference-guide" tabIndex={-1} className="settings-section" aria-labelledby="devkit-guide-heading">
       <h2 id="devkit-guide-heading"><BookOpen size={17} aria-hidden="true" />使用说明</h2>

@@ -41,7 +41,9 @@ if (environment.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY) {
   const { catalog:plugins }=await import('./test-plugins.mjs');
   for (let i = 0; i < plugins.length; i += 4) await Promise.all(plugins.slice(i, i + 4).map(item => testPackage(item.id)));
 }
-const coreScopes = ['config-restart','api','http-close','projects','monitor','jar','components','close','http','nginx'];
+// Restore reviews inventory recommendations against an isolated catalog even
+// when the test starts with no installed packages.
+const coreScopes = ['api','http-close','projects','monitor','jar','components','close','http','nginx'];
 const withPlugins = !coreScopes.some(scope => process.argv.includes('--' + scope + '-only'));
 if (withPlugins) {
   const { pathToFileURL } = await import('node:url');

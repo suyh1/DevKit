@@ -3,7 +3,7 @@ import { Modal } from './project-components';
 import { projectRequest, saveProjects } from './project-api';
 import { CreateRelated, RelatedLink } from './related-workspaces';
 import { canEditSection, remoteAccess } from './workspace-remote';
-import type { ProjectState } from '../shared/projects.mjs';
+import { changeProjectResource, projectResourceIds, type ProjectState } from '../shared/projects.mjs';
 import Skeleton from './Skeleton';
 import type { JarInstance } from './jar-api';
 
@@ -22,9 +22,8 @@ export default function ServiceProjects({ service, close }: { service: JarInstan
     setBusy(true); setError('');
     const next = structuredClone(state);
     const project = next.profiles.find(p => p.id === profileId)!.projects.find(p => p.id === projectId)!;
-    if (link) project.resources = { ...project.resources, jar: service.id };
-    else delete project.resources?.jar;
     try {
+      project.resources = changeProjectResource(project.resources, 'jar', service.id, link);
       const saved = await saveProjects(next, state.revision);
       setState(saved);
       window.dispatchEvent(new CustomEvent('devkit:project-associations', { detail: saved }));
@@ -38,17 +37,17 @@ export default function ServiceProjects({ service, close }: { service: JarInstan
     {error && <p role="alert" className="pc-error">{error}</p>}
     {!state && !error && <Skeleton kind="list" label="正在读取项目…" />}
     {state?.profiles.map(profile => {
-      const projects = profile.projects.filter(project => editable || project.resources?.jar === service.id);
+      const projects = profile.projects.filter(project => editable || projectResourceIds(project.resources, 'jar').includes(service.id));
       if (!projects.length) return null;
       return <section key={profile.id} className="service-projects"><h3>{profile.name}</h3><ul>{projects.map(project => {
-        const linked = project.resources?.jar === service.id;
+        const linked = projectResourceIds(project.resources, 'jar').includes(service.id);
         return <li key={project.id}><strong>{project.name}</strong>
           <RelatedLink page="projects" id={profile.id + ':' + project.id} onOpen={close}>查看项目</RelatedLink>
-          {editable && <button className="secondary-button" disabled={busy || (!linked && !!project.resources?.jar)}
-            onClick={() => void associate(profile.id, project.id, !linked)}>{linked ? '解除关联' : project.resources?.jar ? '已关联其他服务' : '关联项目'}</button>}
+          {editable && <button className="secondary-button" disabled={busy}
+            onClick={() => void associate(profile.id, project.id, !linked)}>{linked ? '解除关联' : '关联项目'}</button>}
         </li>;
       })}</ul></section>;
     })}
-    {state && !state.profiles.some(p => p.projects.some(project => editable || project.resources?.jar === service.id)) && <p>暂无{editable ? '可关联的' : '关联'}项目。</p>}
+    {state && !state.profiles.some(p => p.projects.some(project => editable || projectResourceIds(project.resources, 'jar').includes(service.id))) && <p>暂无{editable ? '可关联的' : '关联'}项目。</p>}
   </Modal>;
 }

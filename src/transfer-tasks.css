@@ -1,0 +1,93 @@
+.collab-page .transfer-tasks {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.transfer-tasks > .transfer-switch {
+  grid-column: 1 / -1;
+  display: flex;
+  padding: 4px;
+  border-radius: 10px;
+  gap: 4px;
+  background: var(--soft);
+  border: 1px solid var(--panel-edge);
+}
+.transfer-tasks .transfer-switch > button {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  min-width: 0;
+}
+.transfer-tasks .transfer-switch svg {width: 16px;}
+.transfer-tasks .transfer-switch > button[aria-pressed=true] {
+  background: var(--surface-raised);
+  color: var(--accent);
+  box-shadow: 0 1px 3px #0002;
+}
+.transfer-tasks :is(.collab-compose, .collab-inbox, .collab-pending) {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.transfer-tasks .collab-compose {
+  gap: 12px;
+}
+.transfer-tasks .collab-compose .collab-drop {
+  min-height: 96px;
+}
+.transfer-tasks .collab-pending {
+  overscroll-behavior: contain;
+}
+.transfer-tasks .collab-pending span {min-width: 0; flex-wrap: wrap;}
+.transfer-tasks .collab-pending button {flex: none;}
+.transfer-controls {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface);
+  border-block-start: 1px solid var(--panel-edge);
+  padding-block: 8px;
+  display: grid;
+  gap: 6px;
+}
+.transfer-page-total, .transfer-controls .send-summary {
+  font-size: 13px;
+  color: var(--muted);
+}
+.transfer-controls [role=status], .transfer-controls [role=alert] {
+  overflow: auto;
+  max-height: min(18dvh, 7rem);
+}
+.transfer-tasks .transfer-pickup {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  padding: 10px;
+  background: var(--soft);
+  border-radius: 8px;
+  gap: 8px;
+}
+.transfer-pickup > :not(button) { min-width: 0; flex: 1 1 12rem; }
+.transfer-pickup > [role=alert] {flex-basis: 100%;}
+@container collaboration (min-width: 641px) {
+  .transfer-tasks[data-together=true] {
+    grid-template-columns: minmax(280px, 0.95fr) minmax(0, 1.3fr);
+  }
+  .transfer-tasks[data-together=true] .transfer-switch > button:not(.transfer-together) {
+    color: var(--text);
+    box-shadow: none;
+    background: transparent;
+  }
+  .transfer-tasks[data-together=false][data-pane=receive] .collab-compose,
+  .transfer-tasks[data-together=false][data-pane=send] .collab-inbox,
+  .transfer-tasks[data-together=false][data-pane=send] .collab-inbox > :not([role=status]) {
+    display: none;
+  }
+  .transfer-tasks[data-together=false][data-pane=send] .collab-inbox:has([role=status]) {
+    display: grid;
+    background: transparent;
+    border: 0;
+    padding: 0;
+  }
+}
+@container collaboration (max-width: 640px) {
+  .transfer-tasks .transfer-switch > .transfer-together {display: none;}
+}

@@ -12,6 +12,7 @@ import type { FileShare, FileShareState, PublishedShare } from './planning-share
 import { copyText } from './motion-primitives';
 import { missingResourceLink, useWorkspaceResource } from './workspace-links';
 import './planning-share.css';
+import './share-directory.css';
 
 const shareStatus = (share: FileShare) => share.running ? '运行中' : share.enabled ? '启动失败' : '已停止';
 const shareTone = (share: FileShare) => share.running ? 'done' : share.enabled ? 'late' : 'backlog';
@@ -20,14 +21,31 @@ const scopeLabel = (roots: PublishedShare['roots']) => {
   return [folders && `${folders} 个文件夹`, roots.length - folders && `${roots.length - folders} 个文件`].filter(Boolean).join(' · ');
 };
 
+function revealSelection(panel: HTMLElement | null) {
+  const node = panel?.closest("li");
+  if (!node) return;
+  const list = node.closest('.file-share-list');
+  if (!list) return;
+  const box = list.getBoundingClientRect(), row = node.getBoundingClientRect();
+  if (row.bottom > box.bottom || row.top < box.top) list.scrollTop += row.top - box.top;
+}
+
+function CloseScope({ close }: {close: () => void}) {
+  return <button className="pl-button pl-share-close" type="button" onClick={event => {
+    const trigger = event.currentTarget.closest('li')?.querySelector<HTMLButtonElement>('.pl-share-row');
+    close();
+    trigger?.focus();
+  }}>收起详情</button>;
+}
+
 function ShareSearch({ query, change }: { query: string; change: (value: string) => void }) {
   return <label className="pl-search"><Search size={16} /><TextInput embedded type="search" aria-label="搜索共享" placeholder="搜索共享"
     value={query} onChange={event => change(event.target.value)} /></label>;
 }
-function ShareRoots({ roots }: { roots: { label: string; directory: boolean; path?: string }[] }) {
-  return <ul className="pl-share-roots pl-lines">{roots.map((root, index) => <li key={root.path || index}>
+export function ShareRoots({ roots, allowPaths = false }: { allowPaths?: boolean; roots: { label: string; directory: boolean; path?: string }[] }) {
+  return <ul className="pl-share-roots pl-lines">{roots.map((root, index) => <li key={allowPaths && root.path || index}>
     {root.directory ? <Folder size={16} /> : <File size={16} />}
-    <div><strong>{root.label}</strong>{root.path && <details><summary>本机路径</summary><code>{root.path}</code></details>}</div>
+    <div><strong>{root.label}</strong>{allowPaths && root.path && <details><summary>本机路径</summary><code>{root.path}</code></details>}</div>
     <small>{root.directory ? '文件夹' : '文件'}</small>
   </li>)}</ul>;
 }
@@ -35,18 +53,27 @@ function ShareRoots({ roots }: { roots: { label: string; directory: boolean; pat
 export function PublishedFileShares({ active }: { active: boolean }) {
   const [shares, setShares] = useState<PublishedShare[] | null>(null), [selected, setSelected] = useState(''), [query, setQuery] = useState('');
   const [error, setError] = useState('');
+  const sequence = useRef(0);
   const resource = useWorkspaceResource('file-shares');
   const refresh = useCallback(() => {
     setError('');
-    void publishedShares().then(result => setShares(result.shares), failure => setError(failure.message));
+    const job = ++sequence.current;
+    void publishedShares().then(result => { if (job === sequence.current) setShares(result.shares); }, failure => {
+      if (job !== sequence.current) return;
+      setShares(null);
+      setError(failure.message);
+    });
   }, []);
-  useEffect(() => { if (active) refresh(); }, [active, refresh]);
+  useEffect(() => {
+    if (active) refresh();
+    return () => {sequence.current++};
+  }, [active, refresh]);
   useEffect(() => { if (active && resource) { setQuery(''); setSelected(resource); } }, [active, resource]);
   const needle = query.trim().toLowerCase();
   const visible = shares?.filter(share => [share.name, ...share.roots.map(root => root.label)].some(value => value.toLowerCase().includes(needle))) ?? [];
-  const share = visible.find(item => item.id === selected) ?? (resource && selected === resource ? undefined : visible[0]);
+  const share = visible.find(item => item.id === selected);
   return <section className="planning-workspace pl-files-workspace">
-    <header className="pl-page-head workspace-banner"><h1>本机文件共享管理</h1>
+    <header className="pl-page-head workspace-banner"><h1>共享文件</h1>
       <button className="pl-icon" type="button" aria-label="刷新共享" title="刷新共享" onClick={refresh}><RefreshCw size={16} /></button>
     </header>
     {error && <p className="pl-message pc-error" role="alert">{error}</p>}
@@ -55,22 +82,25 @@ export function PublishedFileShares({ active }: { active: boolean }) {
     {shares && <>
       <div className="pl-share-summary"><FolderOpen size={16} aria-hidden="true" /><div><strong>{shares.length}</strong><span>项可访问共享</span></div>
         <span className="pl-state pl-summary-access" data-tone="doing"><i />只读下载</span></div>
-      <div ref={measureDirectoryRoom} className="pl-share-shell">
+      <div ref={measureDirectoryRoom} className="pl-share-shell pl-directory">
         <section className="pl-surface pl-share-inventory">
-          <header><h2>共享目录</h2><ShareSearch query={query} change={setQuery} /></header>
+          <header><h2>共享目录</h2>{shares.length > 0 && <ShareSearch query={query} change={setQuery} />}</header>
           {visible.length > 0 ? <ul className="pl-lines file-share-list">{visible.map(item => <li key={item.id}><button className="pl-share-row" type="button"
-            aria-pressed={item.id === share?.id} onClick={() => setSelected(item.id)}>
-            <Folder size={16} /><strong>{item.name}</strong><span>{scopeLabel(item.roots)}</span>
-          </button><a className="pl-button pl-download" href={item.href} aria-label={`浏览与下载 ${item.name}`}><ArrowUpRight size={15} />下载</a></li>)}</ul> : <p className="pl-panel-empty">{shares.length ? '找不到匹配的共享。' : '主机暂无已发布的文件共享。'}</p>}
-        </section>
-        {share && <section className="pl-surface pl-share-detail">
+              aria-pressed={item.id === share?.id} aria-expanded={item.id === share?.id} onClick={() => setSelected(item.id === share?.id ? "" : item.id)}>
+            <Folder size={16} /><strong title={item.name}>{item.name}</strong><span>{scopeLabel(item.roots)}</span>
+          </button><a className="pl-button pl-download" href={item.href} aria-label={`浏览与下载 ${item.name}`}><ArrowUpRight size={15} />下载</a>
+        {share?.id === item.id && <section className="pl-surface pl-share-detail" ref={revealSelection}>
           <header><div><h2>{share.name}</h2><small>共享范围 · {scopeLabel(share.roots)}</small></div></header>
           <div className="pl-share-detail-body">
             <div className="pl-share-detail-title"><h3>共享范围</h3><small>{scopeLabel(share.roots)}</small></div>
             <WorkspaceShortcuts from="file-shares" resource={share.name} />
             <ShareRoots roots={share.roots} />
+            <CloseScope close={() => setSelected('')} />
           </div>
         </section>}
+          </li>)}</ul> : <p className="pl-panel-empty">{shares.length ? '找不到匹配的共享。' : '主机暂无已发布的文件共享。'}</p>}
+        </section>
+
       </div>
     </>}
   </section>;
@@ -99,7 +129,7 @@ export default function FileShares({ active }: { active: boolean }) {
   const needle = query.trim().toLowerCase();
   const visible = shares.filter(share => (!filter || shareTone(share) === filter) &&
     [share.name, String(share.port), ...share.roots.map(root => root.path)].some(value => value.toLowerCase().includes(needle)));
-  const share = visible.find(item => item.id === selected) ?? visible[0];
+  const share = visible.find(item => item.id === selected);
   const running = shares.filter(item => item.running).length;
   const published = shares.filter(item => item.running && item.published).length;
 
@@ -156,27 +186,26 @@ export default function FileShares({ active }: { active: boolean }) {
       </div>
     </header>
     {error && <p className="pl-message pc-error" role="alert">{error}</p>}
+    {state && resource && selected === resource && !shares.some(item=>item.id===resource) && <p className="pl-message" role="status">{missingResourceLink("文件共享")}</p>}
     {notice && <p className="pl-message" role="status">{notice}</p>}
     {!error && !state && <Skeleton kind="list" label="正在读取文件共享…" />}
     {state && <>
       <div className="pl-share-summary"><Server size={16} aria-hidden="true" />
         <div><strong>{running}</strong><span>运行中</span></div><div><strong>{published}</strong><span>已发布</span></div><div><strong>{shares.length}</strong><span>全部共享</span></div>
       </div>
-      <div ref={measureDirectoryRoom} className="pl-share-shell">
+      <div ref={measureDirectoryRoom} className="pl-share-shell pl-directory">
         <section className="pl-surface pl-share-inventory">
-          <header><h2>共享清单</h2><div className="pl-actions"><ShareSearch query={query} change={setQuery} />
+          <header><h2>共享清单</h2>{shares.length > 0 && <div className="pl-actions"><ShareSearch query={query} change={setQuery} />
             <SegmentedControl label="筛选共享状态" value={filter}
-              options={[{ value: '', label: '全部状态' }, { value: 'done', label: '运行中' }, { value: 'backlog', label: '已停止' }, { value: 'late', label: '启动失败' }]} onChange={setFilter} /></div></header>
+              options={[{ value: '', label: '全部状态' }, { value: 'done', label: '运行中' }, { value: 'backlog', label: '已停止' }, { value: 'late', label: '启动失败' }]} onChange={setFilter} /></div>}</header>
           {visible.length > 0 ? <div className="pl-share-inventory-inner">
-            <div className="pl-share-labels" aria-hidden="true"><span>名称</span><span>端口</span><span>状态</span></div>
+            <div className="pl-share-labels" aria-hidden="true"><span>名称和共享范围</span><span>端口</span><span>状态</span></div>
             <ul className="pl-lines file-share-list">{visible.map(item => <li key={item.id}><button className="pl-share-row pl-share-row-admin" type="button"
-              aria-pressed={item.id === share?.id} onClick={() => setSelected(item.id)}>
-              <span className="pl-share-row-name"><Folder size={16} /><span><strong>{item.name}</strong></span></span>
+              aria-pressed={item.id === share?.id} aria-expanded={item.id === share?.id} onClick={() => setSelected(item.id === share?.id ? "" : item.id)}>
+              <span className="pl-share-row-name"><Folder size={16} /><span><strong title={item.name}>{item.name}</strong><small>{scopeLabel(item.roots)} · {item.published?"已发布":"未发布"}</small></span></span>
               <code className="pl-share-port">:{item.port}</code><span className="pl-state" data-tone={shareTone(item)}><i />{shareStatus(item)}</span>
-            </button></li>)}</ul>
-          </div> : <p className="pl-panel-empty">{shares.length ? '找不到匹配的共享。' : '新建共享后，可添加需要下载的文件和文件夹。'}</p>}
-        </section>
-        {share && <section className="pl-surface pl-share-detail">
+            </button>
+        {share?.id === item.id && <section className="pl-surface pl-share-detail" ref={revealSelection}>
           <header><div><h2>{share.name}</h2><small>共享范围 · {scopeLabel(share.roots)}</small></div>
             <div className="pl-actions"><button className="pl-icon" type="button" title="编辑共享" aria-label={`编辑共享 ${share.name}`} disabled={busy} onClick={() => edit(share)}><Pencil size={16} /></button>
               <button className="pl-icon" type="button" title="移除共享" aria-label={`移除共享 ${share.name}`} disabled={busy} onClick={() => void remove(share)}><Trash2 size={16} /></button></div>
@@ -187,17 +216,23 @@ export default function FileShares({ active }: { active: boolean }) {
             {share.error && <p className="pc-error" role="alert">{share.error}</p>}
             <div className="pl-actions">
               <button className="pl-button pl-primary" type="button" disabled={!share.running || busy} onClick={() => void fileShareRequest('open', { id: share.id }).catch(failure => setError(failure.message))}><ArrowUpRight size={16} />打开网页</button>
+              {share.running && share.links[0] && <button className="pl-button" type="button" title={share.links[0]} onClick={() => copy(share.links[0])}><Copy size={16} />复制地址</button>}
               <button className="pl-button" type="button" disabled={busy} onClick={() => void mutate('toggle', { id: share.id, revision: state.revision, enabled: !share.running }, share.running ? '共享已停止' : '共享已启动')}>{share.running ? '停止' : '启动'}</button>
             </div>
-            {share.links.length > 0 && <details className="pl-share-links"><summary>分享链接 · {share.links.length} 个地址</summary>
+            {share.running && share.links.length > 0 && <details className="pl-share-links"><summary>分享链接 · {share.links.length} 个地址</summary>
               <ul className="disclosure-scroll">{share.links.map(link => <li key={link}><code>{link}</code><button type="button" className="pl-text"
                 aria-label={`复制 ${new URL(link).host} 的共享链接`} onClick={() => copy(link)}><Copy size={16} />复制链接</button></li>)}</ul>
             </details>}
             <div className="pl-share-detail-title"><h3>共享范围</h3><small>{scopeLabel(share.roots)}</small></div>
             <WorkspaceShortcuts from="file-shares" resource={share.name} />
-            <ShareRoots roots={share.roots} />
+            <ShareRoots roots={share.roots} allowPaths />
+            <CloseScope close={() => setSelected('')} />
           </div>
         </section>}
+            </li>)}</ul>
+          </div> : <p className="pl-panel-empty">{shares.length ? '找不到匹配的共享。' : '选择“新建共享”并添加文件或文件夹，确认共享范围后即可获取只读下载地址。'}</p>}
+        </section>
+
       </div>
     </>}
     {editor && draft && <Modal title={editor.id ? '编辑文件共享' : '新建文件共享'} closeLabel="关闭文件共享编辑"

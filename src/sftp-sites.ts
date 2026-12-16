@@ -7,6 +7,7 @@ export type Entry = {
   kind: 'file' | 'directory' | 'other';
   size?: number;
   modified?: number;
+  preview?: { plan: string; item: string; relative: string; from: string; to: string; local: string; remote: string };
 };
 export type Listing = { directory: string; parent: string; entries: Entry[] };
 export type Side = 'local' | 'remote';

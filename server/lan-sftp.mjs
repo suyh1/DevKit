@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
 import { childName, conflict } from './sftp-local.mjs';
 import { sshCall } from './lan-ssh.mjs';
+import { previewSftp, checkPreviewUpload } from './sftp-preview.mjs';
 import { withDeadline } from './lan-probe.mjs';
 
 function remotePath(value, host) {
@@ -34,7 +35,7 @@ async function replaceUpload(sftp, temporary, destination) {
 export const webTransferLimit = 128 * 1024 * 1024;
 
 export async function useSftp(client, action, value, host, localFile, transfer) {
-  const timeout = AbortSignal.timeout(action === 'file-list' ? 15000 : 15 * 60 * 1000);
+  const timeout = AbortSignal.timeout(action === 'file-list' ? 15000 : action === 'sftp-preview' ? 60000 : 15 * 60 * 1000);
   const web = typeof localFile === 'object' && localFile;
   const signal = AbortSignal.any([timeout, web?.signal, transfer?.controller.signal].filter(Boolean));
   const meter = new Transform({ transform(chunk, _encoding, next) {
@@ -51,8 +52,14 @@ export async function useSftp(client, action, value, host, localFile, transfer) 
   try {
     signal.throwIfAborted();
     const requested = remotePath(value?.path || '.', host);
-    const target = await sshCall(sftp, 'realpath', requested);
     const windows = host.platform === 'win32';
+    if (action === 'sftp-preview')
+      return await previewSftp(transfer?.previewSession, sftp, value, requested, windows, signal);
+    const guard = value.preview && action === 'file-upload'
+      ? await checkPreviewUpload(transfer?.previewSession, sftp, value, localFile, requested, signal)
+      : undefined;
+    const target = await sshCall(sftp, 'realpath', requested);
+    if (guard && target !== requested) throw new Error('目标目录已变化，请重新预演。');
     if (['file-mkdir', 'file-rename', 'file-remove'].includes(action)) {
       const child = path.posix.join(target, childName(value.name, windows));
       if (action === 'file-mkdir') {
@@ -131,10 +138,14 @@ export async function useSftp(client, action, value, host, localFile, transfer) 
       replace = true;
     }
     catch (error) { if (error.code !== 2) throw error; }
+    if (guard && replace !== guard.exists) throw new Error('目标文件已变化，请重新预演。');
     const temporary = path.posix.join(target, `.devkit-${randomUUID()}.part`);
     try {
       signal.removeEventListener('abort', abort);
-      const output = sftp.createWriteStream(temporary, { flags: 'wx', mode: 0o600 });
+      const input = guard ? await guard.stream() : undefined;
+      let output;
+      try { output = sftp.createWriteStream(temporary, { flags: 'wx', mode: 0o600 }); }
+      catch (error) { input?.destroy(); throw error; }
       if (web) {
         let bytes = 0;
         const limit = new Transform({ transform(chunk, _encoding, next) {
@@ -142,7 +153,8 @@ export async function useSftp(client, action, value, host, localFile, transfer) 
           next(bytes > webTransferLimit ? Object.assign(new Error('网页单个文件最多 128 MiB。'), { status: 413 }) : null, chunk);
         } });
         await pipeline(web.input.iterator({ destroyOnReturn: false }), limit, meter, output, { signal });
-      } else await pipeline(createReadStream(localFile), meter, output, { signal });
+      } else await pipeline(input ?? createReadStream(localFile), meter, output, { signal });
+      await guard?.verify();
       signal.throwIfAborted();
       if (replace) await replaceUpload(sftp, temporary, destination);
       else await sshCall(sftp, 'rename', temporary, destination);

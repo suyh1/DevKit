@@ -51,6 +51,10 @@ module.exports = async (window, output) => {
     healthy = true; await ipc('check', { id }); state = await ipc('get'); assert.equal(state.monitors[0].state, 'up'); assert.ok(state.monitors[0].incidents[0].end);
     await openWorkspace('监控中心'); await click('刷新'); await wait(window.webContents, `document.querySelector('.monitor-card .monitor-status')?.textContent==='正常'`);
     await wait(window.webContents, `document.querySelector('.shared-sidebar-trigger small')?.textContent==='监控中心'`);
+    await js("document.querySelector('.monitor-card-select').focus(); document.querySelector('.monitor-card-select').click()");
+    await wait(window.webContents, `document.activeElement.matches('.monitor-detail') && !document.querySelector('.monitor-list').getClientRects().length`);
+    await js("document.querySelector('.monitor-return').click()");
+    await wait(window.webContents, `document.activeElement.matches('.monitor-card-select')`);
     await js("document.querySelector('.monitor-chart input').focus()");
     window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Home' });
     window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Home' });

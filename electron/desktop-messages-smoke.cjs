@@ -38,6 +38,30 @@ async function verifyRestore(window, installation, output) {
   try {
     window.setMinimumSize(360, 520);
     await run(window, 'document.querySelector("button.config-storage-trigger").click()');
+    const encrypted = path.join(installation, '备份 1.dkcfg');
+    const originalSave = dialog.showSaveDialog;
+    const toggle = () => run(window, `document.querySelector('${panel} .backup-protection input').click()`);
+    const fillPasswords = () => run(window, `document.querySelectorAll('${panel} .backup-protection input[type=password]').forEach(el => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, 'local-test-dkcfg-123');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    })`);
+    try {
+      await toggle();
+      await fillPasswords();
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: encrypted });
+      await click(window, panel, '另存加密备份');
+      await wait(() => run(window, `document.querySelector('${panel}')?.innerText.includes('备份 1.dkcfg')`));
+      assert.equal((await fs.readFile(encrypted)).subarray(0,5).toString(), 'DKCFG');
+      assert.equal(await run(window, `document.querySelector('${panel} input[type=password]').value`), '');
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [encrypted] });
+      await fillPasswords();
+      await click(window, panel, '恢复加密备份');
+      await wait(() => run(window, `document.querySelector('${confirmation} h2')?.textContent === '恢复配置并重启 DevKit？'`));
+      await run(window, `document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',bubbles:true}))`);
+      await wait(() => run(window, `document.activeElement === ${button(panel, '恢复加密备份')}`));
+      assert.equal((await run(window, 'window.devkitProjects.request("storage")')).data.pending, undefined);
+      await toggle();
+    } finally { dialog.showSaveDialog = originalSave; }
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [badZip] });
     await click(window, panel, '恢复 configs ZIP');
     await wait(() => run(window, `!!document.querySelector('${panel} .pc-inline-feedback')?.textContent.trim()`));

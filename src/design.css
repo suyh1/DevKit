@@ -339,3 +339,85 @@ kbd { min-height: 20px; padding: 1px 6px; font-size: 11px; border-radius: 5px; f
   border:1px solid var(--line); border-radius:12px; box-shadow:0 4px 24px #0002;
 }
 .appearance-recovery span { flex:1 1 180px; overflow-wrap:anywhere; }
+
+/* All declarative links use the width available inside their current surface. */
+[data-layout-widget] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  gap: 8px;
+  padding: 8px 0;
+  min-width: 0;
+  align-items: stretch;
+}
+[data-layout-widget] :is(strong, small) {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+[data-layout-widget]:has(> small:only-of-type) {
+  display: flex;
+  align-items: baseline;
+  gap: 6px 12px;
+  padding-block: 4px;
+}
+[data-layout-widget] > button.secondary-button {
+  justify-content: flex-start;
+  min-width: 0;
+  min-height: 38px;
+  width: 100%;
+  white-space: normal;
+  line-height: 1.45;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.extension-status .action-popover > button {
+  font-variant-numeric: tabular-nums;
+  min-width: min(100%, 10rem);
+  text-align: start;
+  white-space: normal;
+}
+.app[data-card=accent] .tool-card {
+  min-width: 0;
+  border-inline-start: 4px solid var(--accent);
+}
+.app[data-card=accent] .tool-card :is(h2,h3,strong) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.app[data-overview=stack] .home-bento {
+  grid-template-columns: minmax(0, 1fr);
+}
+.app:is([data-navigation=spacious], [data-navigation=compact]) .sidebar .nav-item > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.app:is([data-navigation=spacious], [data-navigation=compact]) .sidebar .nav-item > small {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.app[data-navigation=spacious] .sidebar .nav-item {
+  min-height: 44px;
+}
+.app[data-frame=right] > main {
+  min-width: 0;
+}
+@media (max-width: 760px) {
+  .app[data-frame=right] > .sidebar { order: initial; }
+  .app[data-navigation=compact] .sidebar .nav-item { min-height: 40px; }
+  .app[data-card=accent] .tool-card { border-inline-start-width: 3px; }
+  .smart-suggestions .smart-suggestion span { min-width: 0; white-space: normal; }
+  .smart-suggestions .smart-suggestion strong {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+  .smart-suggestions .smart-suggestion:focus-visible strong {
+    display: block;
+    overflow: visible;
+  }
+  .smart-suggestions .smart-suggestion small { overflow-wrap: anywhere; white-space: normal; }
+}

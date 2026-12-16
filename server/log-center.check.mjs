@@ -186,3 +186,65 @@ test('standalone log permissions default closed, authorize each source class and
   services.logs.nginx = true; assert.equal((await call('sources')).sources[0].kind, 'nginx');
   assert.equal(services.jar.enabled, false); assert.equal(services.nginx.enabled, false);
 });
+
+test('历史检索只预览登记文件及轮转，跨 UTF-8 边界保留上下文，主机始终脱敏',async t=>{
+  const f=await fixture(t);
+  const {id}=(await f.logs.request('sources')).sources[0];
+  const run=async history=>(await f.logs.request('read',{sources:[{id}],history,raw:true})).history;
+  const stamp='2026-11-30T23:59:59Z ERROR ';
+  const padding='plain\n'.repeat(10910);
+  const body=padding+' '.repeat(65534-padding.length-stamp.length-1)+'\n'+stamp+'错误 token=secret\n    at Order.run\nCaused by: Timeout\n    at Other.run\n2026-12-01T00:00:01Z 错误\n';
+  await writeFile(f.filename+'.1',body);
+  await writeFile(f.filename+'.2.gz','错误 secret');
+  await writeFile(f.filename+'.bak','错误 secret');
+  await writeFile(f.filename,Buffer.concat([Buffer.from('错误 without time\n'),Buffer.from([0xff])]));
+  const options={keyword:'错误',from:'2026-11-30T23:59:00Z',to:'2026-12-01T00:00:00Z'};
+  const {ticket,files}=await run({...options,op:'preview'});
+  assert.deepEqual(files.map(x=>x.name),['app.log','app.log.1']);
+  const page=await run({...options,ticket,op:'search'});
+  assert.equal(page.total,1);assert.equal(page.results[0].file,'app.log.1');
+  assert.match(page.results[0].text,/已隐藏/);assert.doesNotMatch(JSON.stringify(page),/secret/);
+  assert.ok(page.results[0].after.includes('    at Other.run'));
+  assert.match(page.warnings.join(' '),/UTF-8/);assert.match(page.warnings.join(' '),/无法确定时间/);
+  await assert.rejects(run({...options,ticket,op:'page',keyword:'different'}),/过期/);
+  await assert.rejects(run({...options,op:'preview',path:f.filename}),/登记来源/);
+  await assert.rejects(run({...options,ticket,op:'page'}),/过期/);
+  await assert.rejects(f.logs.request('read',{sources:[{id,path:f.filename}],history:{...options,op:'preview'}}),/登记/);
+  const other=await run({...options,op:'preview'});
+  await run({...options,ticket:other.ticket,op:'search'});
+  await writeFile(f.filename+'.1','short');
+  await assert.rejects(run({...options,ticket:other.ticket,op:'page'}),/轮转|更改/);
+});
+
+test('历史结果分段、导出另核权、换会话或取消后失效',async t=>{
+  const f=await fixture(t), services=emptySharingServices(),api=createSharedWorkspaces({logs:()=>f.logs});
+  Object.assign(services.logs,{enabled:true,jar:true,export:false});
+  await writeFile(f.filename,'2026-11-30T23:59:59Z ERROR password=hidden\n'.repeat(600));
+  const {id}=(await f.logs.request('sources')).sources[0];
+  const run=async(op,ticket,action='read',token='a')=>(await api.request('logs',action,{sources:[{id}],history:{keyword:'ERROR',op,ticket,page:op==='page'?1:0}},{token,settings:{services}})).history;
+  const {ticket}=await run('preview');
+  const report=await run('search',ticket);
+  assert.equal(report.total,400);assert.match(report.warnings.join(' '),/400/);
+  assert.equal((await run('page',ticket)).results[0].line,26);
+  await assert.rejects(run('page',ticket,'read','b'),/过期/);
+  await assert.rejects(run('page',ticket,'export'),/导出权限/);
+  services.logs.export=true;
+  assert.doesNotMatch((await run('page',ticket,'export')).text,/hidden/);
+  services.logs.jar=false;await assert.rejects(run('page',ticket),/权限/);
+  services.logs.jar=true;
+  api.release('a');await assert.rejects(run('page',ticket),/过期/);
+  const second=await run('preview');await run('cancel',second.ticket);
+  await assert.rejects(run('search',second.ticket),/过期/);
+});
+
+test('检索中撤销立即停止并清除检索凭证',async t=>{
+  const f=await fixture(t);
+  await writeFile(f.filename,'INFO ok\n'.repeat(100000));
+  const {id}=(await f.logs.request('sources')).sources[0];
+  const payload={sources:[{id}],history:{op:'preview',keyword:'not-found'}};
+  const {history:{ticket}}=await f.logs.request('read',payload);
+  let checks=0;Object.assign(payload.history,{op:'search',ticket});
+  await assert.rejects(f.logs.request('read',payload,{jar:true,ensureCurrent(){if(++checks===5)throw Error('已撤销')}}),/已撤销/);
+  payload.history.op='page';
+  await assert.rejects(f.logs.request('read',payload),/过期/);
+});

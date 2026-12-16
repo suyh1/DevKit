@@ -1,4 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { focusVisible, tabRange, useContentWidth } from './surface-layout';
+import './surface-navigation.css';
 import ActionPopover from './ActionPopover';
 import { List, X } from 'lucide-react';
 import { MotionGroup, useMotionList } from './Motion';
@@ -43,24 +45,17 @@ export default function WorkspaceTabs({ items, active, label, onEmpty, fallbackF
 }) {
   const list = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
-  const [overflow, setOverflow] = useState(false);
+  const [query, setQuery] = useState('');
+  const width = useContentWidth(strip);
+  const { start, end, overflow } = tabRange(width, items.length, items.findIndex(item => item.id === active));
+  const filter = query.normalize('NFKC').trim().toLowerCase();
+  const matches = filter ? items.filter(item => item.name.normalize('NFKC').toLowerCase().includes(filter)) : items;
+  function focusTab(id: string) {
+    requestAnimationFrame(() => focusVisible(document.getElementById('tab-' + id)));
+  }
   const signature = items.map(item => item.id).join('|');
   useMotionList(list, signature);
-  useLayoutEffect(() => {
-    const container = strip.current, row = list.current;
-    if (!container || !row) return;
-    const tabs = [...row.querySelectorAll<HTMLElement>(':scope > .task-tab')];
-    const measure = () => {
-      const gap = parseFloat(getComputedStyle(row).columnGap);
-      const width = tabs.reduce((total, tab) => total + tab.offsetWidth, gap * Math.max(0, tabs.length - 1));
-      setOverflow(width > container.clientWidth);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(container);
-    tabs.forEach(tab => observer.observe(tab));
-    return () => observer.disconnect();
-  }, [signature]);
+  useEffect(() => { if (!overflow) setQuery(''); }, [overflow]);
   useEffect(() => {
     const tab = list.current?.querySelector<HTMLElement>('[aria-selected=true]');
     tab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -83,7 +78,7 @@ export default function WorkspaceTabs({ items, active, label, onEmpty, fallbackF
   return <div className="workspace-tabs-group" ref={strip}><MotionGroup className="task-tabs" role="tablist" aria-label={label} groupRef={list}>
     {items.map((item, index) => {
       const selected = item.id === active;
-      return <div key={item.id} data-motion-key={item.id} data-status={item.status} className={'task-tab' + (selected ? ' selected' : '')}
+      return <div key={item.id} hidden={index < start || index >= end} data-motion-key={item.id} data-status={item.status} className={'task-tab' + (selected ? ' selected' : '')}
         onAuxClick={event => { if (event.button === 1) { event.preventDefault(); close(index); } }}>
         <button type="button" role="tab" id={'tab-' + item.id} title={item.name} aria-controls={item.panel} aria-selected={selected}
           tabIndex={selected || (!active && index === 0) ? 0 : -1} onClick={() => { if (!selected) item.select(); }}
@@ -96,7 +91,7 @@ export default function WorkspaceTabs({ items, active, label, onEmpty, fallbackF
             else return;
             event.preventDefault();
             if (next.id !== active) next.select();
-            document.getElementById('tab-' + next.id)?.focus();
+            focusTab(next.id);
           }}>{item.icon}<span title={item.name}>{item.name}</span>{item.indicator}</button>
         {item.close && <button type="button" className="tab-close" tabIndex={selected ? 0 : -1}
           aria-label={item.closeLabel ?? '关闭' + item.name + '标签'} onClick={() => close(index)}><X size={12} /></button>}
@@ -104,10 +99,24 @@ export default function WorkspaceTabs({ items, active, label, onEmpty, fallbackF
     })}
   </MotionGroup>
     {overflow && <ActionPopover className="open-tabs-menu" label="所有已打开的标签" triggerClassName="icon-button" trigger={<List size={16} />}>
-      {items.map(item => <button key={item.id} aria-current={item.id === active ? 'page' : undefined} onClick={() => {
+      <label className="tab-filter">
+        <input type="search" aria-label="筛选已打开的标签" placeholder="输入标签名称" value={query}
+          onChange={event => setQuery(event.target.value)}
+          onKeyDown={event => {
+            if (event.nativeEvent.isComposing || !['ArrowDown', 'Enter'].includes(event.key)) return;
+            event.preventDefault();
+            const first = event.currentTarget.closest('.action-popover')?.querySelector<HTMLButtonElement>('button');
+            if (event.key === 'Enter') first?.click();
+            else first?.focus();
+          }} />
+        <small role="status">{matches.length} / {items.length}</small>
+      </label>
+      {!matches.length && <span role="status">没有匹配的标签</span>}
+      {matches.map(item => <button key={item.id} aria-current={item.id === active ? 'page' : undefined} onClick={() => {
         if (item.id !== active) item.select();
-        document.getElementById('tab-' + item.id)?.focus();
-      }}>{item.icon}<span>{item.name}</span></button>)}
+        setQuery('');
+        focusTab(item.id);
+      }}>{item.icon}<span>{item.name}</span>{item.indicator}</button>)}
     </ActionPopover>}
   </div>;
 }

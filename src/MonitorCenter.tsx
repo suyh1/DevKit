@@ -13,6 +13,7 @@ import { MotionButton, MotionPresence } from './Motion';
 import { usePerformanceMode } from './DisplayMode';
 import { createSpring } from './motion-primitives';
 import './monitor.css';
+import './operation-views.css';
 import { CreateRelated, RelatedLink, useWorkspaceGuard } from './related-workspaces';
 import { missingResourceLink, ResourceLink, useWorkspaceResource, workspaceHash } from './workspace-links';
 
@@ -44,17 +45,26 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
   if (draft && (draft.source?.type === 'project' || !draft.source && draft.type === 'http') && (!Number.isInteger(draft.status) || draft.status < 100 || draft.status > 599)) issues.status = '预期状态码应为 100–599 之间的整数。';
   const generation = useRef(0), working = useRef(false);
   const detailRef = useRef<HTMLElement>(null), listRef = useRef<HTMLDivElement>(null);
+  const [details, setDetails] = useState(false);
+  const restoreCard = useRef<HTMLButtonElement | null>(null);
   function selectMonitor(id: string) {
+    restoreCard.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
     setSelected(id);
-    if (matchMedia('(max-width: 1100px)').matches) requestAnimationFrame(() => {
+    setDetails(true);
+    requestAnimationFrame(() => {
       detailRef.current?.focus({ preventScroll: true });
       detailRef.current?.scrollIntoView({ block: 'start' });
     });
   }
   function returnToCard() {
-    const card = listRef.current?.querySelector<HTMLButtonElement>('.monitor-card-select[aria-pressed="true"]');
-    card?.focus({ preventScroll: true });
-    card?.scrollIntoView({ block: 'center' });
+    setDetails(false);
+    requestAnimationFrame(() => {
+      const card = restoreCard.current?.isConnected ? restoreCard.current
+        : listRef.current?.querySelector<HTMLButtonElement>('.monitor-card-select[aria-pressed="true"]')
+          ?? listRef.current?.querySelector<HTMLButtonElement>('.monitor-card-select');
+      card?.focus({ preventScroll: true });
+      card?.scrollIntoView({ block: 'nearest' });
+    });
   }
   const edit = canWriteWorkspace('monitor'), operate = canOperateMonitor();
   async function refresh() {
@@ -74,7 +84,7 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
   const guard = useWorkspaceGuard();
   useEffect(() => {
     const id = linked || focus?.id;
-    if (active && id && !tcpLink) { setSelected(id); setSearch(''); setFilter('all'); }
+    if (active && id && !tcpLink) { setDetails(!id.startsWith('source:')); setSelected(id); setSearch(''); setFilter('all'); }
   }, [active, focus, linked, tcpLink]);
   async function action(action: 'upsert' | 'remove' | 'toggle' | 'check', payload: unknown, success?: () => void) {
     if (working.current) return;
@@ -127,7 +137,9 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
     }
     open();
   }
-  const current = visible.find(item => item.id === selected) || visible[0];
+  const inspected = details ? related?.find(item => item.id === selected) : undefined;
+  const current = inspected ?? visible.find(item => item.id === selected) ?? visible[0];
+  const filters = ['all','down','pending','maintenance','up','unknown','paused'];
   const timeline = current ? [
     ...current.incidents.flatMap(item => [
       { key: `${item.id}-down`, at: item.start, state: 'down', label: item.end ? '确认故障' : '故障未恢复', detail: item.detail, logJar: item.jarId ?? (item.jarId === undefined && current.source?.type === 'jar' ? current.source.id : '') },
@@ -148,21 +160,28 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
     {tcpLink && !edit && <p className="pc-notice" role="status">当前账号可以查看已有监控，创建 TCP 检测需要监控编辑权限。</p>}
     {linked && !sourceFilter && !tcpLink && data && !data.monitors.some(item => item.id === linked) && <p className="pc-notice" role="status">{missingResourceLink('监控')}</p>}
     {data?.storageError && <p className="pc-error" role="alert">监控记录保存失败：{data.storageError}。请检查主机配置目录权限与磁盘空间。</p>}
-    {!!data?.monitors.length && <div className="monitor-metrics">{[['全部监控', data?.monitors.length || 0], ['正常', data?.monitors.filter(item => item.state === 'up').length || 0], ['故障 / 待确认', data?.monitors.filter(item => ['down', 'pending'].includes(item.state)).length || 0], ['暂停 / 维护', data?.monitors.filter(item => ['paused', 'maintenance'].includes(item.state)).length || 0]].map(([label, value]) => <div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>}
-    {!!data?.monitors.length && <div className="monitor-toolbar"><label><Search size={15} /><TextInput embedded aria-label="搜索监控" placeholder="搜索名称或地址…" value={search} onChange={event => setSearch(event.target.value)} /></label><select aria-label="监控状态筛选" value={filter} onChange={event => setFilter(event.target.value)}><option value="all">全部状态</option>{Object.entries(labels).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select><small>最近 24 小时的已保存检测样本；最多保留 1,440 次 / 7 天</small></div>}
-    {!data ? error ? <div className="monitor-empty">监控数据暂不可用，请刷新重试。</div> : <Skeleton kind="list" label="正在读取主机监控…" /> : !visible.length ? <div className="monitor-empty"><Activity size={32} /><h2>{sourceFilter && !related?.length ? '此来源尚无关联监控' : data.monitors.length ? '没有匹配的监控' : '暂无监控'}</h2><p>{!edit && !data.monitors.length ? '主机发布监控后，可在这里查看状态和历史。' : sourceFilter && !related?.length && !edit ? '当前来源没有可查看的监控。' : sourceFilter && !related?.length ? '添加监控时将自动选中当前来源。' : data.monitors.length ? '调整关键词或状态筛选。' : '添加 HTTP 或 TCP 检测，也可关联已有项目入口和服务健康地址。'}</p>{edit && !related?.length && <button className="run-button" onClick={addMonitor}><Plus size={15} />添加监控</button>}</div> : <div className="monitor-layout">
+    {!!data?.monitors.length && <div className="monitor-metrics monitor-filters" role="group" aria-label="按监控状态查看">{filters.map(key =>
+      <button key={key} aria-pressed={filter === key} onClick={() => {setDetails(false);setFilter(key)}}>
+        <span>{key==='all'?'全部监控':labels[key]}</span><strong>{related?.filter(item=> key==='all'||item.state===key).length??0}</strong>
+      </button>)}</div>}
+    {!!data?.monitors.length && <div className="monitor-toolbar"><label><Search size={15} /><TextInput embedded aria-label="搜索监控" placeholder="搜索名称或地址…" value={search} onChange={event => {setDetails(false); setSearch(event.target.value)}} /></label><select aria-label="监控状态筛选" value={filter} onChange={event => {setDetails(false); setFilter(event.target.value)}}><option value="all">全部状态</option>{Object.entries(labels).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select><small>最近 24 小时的已保存检测样本；最多保留 1,440 次 / 7 天</small></div>}
+    {!data ? error ? <div className="monitor-empty">监控数据暂不可用，请刷新重试。</div> : <Skeleton kind="list" label="正在读取主机监控…" /> : !visible.length && !inspected ? <div className="monitor-empty"><Activity size={32} /><h2>{sourceFilter && !related?.length ? '此来源尚无关联监控' : data.monitors.length ? '没有匹配的监控' : '暂无监控'}</h2><p>{!edit && !data.monitors.length ? '主机发布监控后，可在这里查看状态和历史。' : sourceFilter && !related?.length && !edit ? '当前来源没有可查看的监控。' : sourceFilter && !related?.length ? '添加监控时将自动选中当前来源。' : data.monitors.length ? '调整关键词或状态筛选。' : '添加 HTTP 或 TCP 检测，也可关联已有项目入口和服务健康地址。'}</p>{edit && !related?.length && <button className="run-button" onClick={addMonitor}><Plus size={15} />添加监控</button>}</div> : <div className="monitor-layout monitor-board" data-inspecting={!!inspected}>
       <div className="monitor-list" ref={listRef} aria-label="监控列表">{visible.map(item => <article key={item.id} className={`monitor-card ${current?.id === item.id ? 'selected' : ''}`}>
-        <button className="monitor-card-select" aria-pressed={current?.id === item.id} onClick={() => selectMonitor(item.id)}><span className={`monitor-status ${item.state}`}>{labels[item.state]}</span><h2>{item.name}</h2><p>{item.source ? [sourceLabels[item.source.type], item.sourceHost || item.executionHost].filter(Boolean).join(' · ') : item.type === 'http' ? item.url : `${item.host}:${item.port}`}</p><div className="monitor-beats" aria-label="最近60次检测">{item.samples.slice(-60).map((sample, index) => <i key={index} className={sample.ok ? 'up' : 'down'} title={`${time(sample.at)} · ${sample.elapsed} ms · ${sample.detail}`} />)}</div><div className="monitor-card-stats"><span>样本可用率 <strong>{item.availability === null ? '—' : `${item.availability}%`}</strong></span><span>平均 <strong>{item.average === null ? '—' : `${item.average} ms`}</strong></span></div></button>
+        <button className="monitor-card-select" aria-pressed={current?.id === item.id} onClick={() => selectMonitor(item.id)}><span className={`monitor-status ${item.state}`}>{labels[item.state]}</span><h2>{item.name}</h2><p>{item.source ? [sourceLabels[item.source.type], item.sourceHost || item.executionHost].filter(Boolean).join(' · ') : item.type === 'http' ? item.url : `${item.host}:${item.port}`}</p>{item.state==='down'||item.state==='pending'||item.state==='maintenance'
+            ? <p className="monitor-cause">{item.state==='maintenance'?'维护至 '+time(item.maintenance?.end):time(item.incidents.find(e=>!e.end)?.start || item.checkedAt)} · {item.detail || labels[item.state]}</p>
+            : null}
+          <span className="monitor-latest">{item.samples.length?'最近 '+item.samples.at(-1)!.elapsed+' ms':'未检测'}</span><div className="monitor-card-stats"><span>样本可用率 <strong>{item.availability === null ? '—' : `${item.availability}%`}</strong></span><span>平均 <strong>{item.average === null ? '—' : `${item.average} ms`}</strong></span></div></button>
         <footer><span>{item.checking ? '正在检测…' : `${item.interval} 秒 / 次`}</span><div>{operate && <button title={item.enabled ? '暂停监控' : item.runRestriction || '启用监控'} aria-label={`${item.enabled ? '暂停' : '启用'} ${item.name}`} disabled={busy || (!item.enabled && !!item.runRestriction)} onClick={() => void action('toggle', { id: item.id, revision: data.revision, enabled: !item.enabled })}>{item.enabled ? <Pause size={15} /> : <Play size={15} />}</button>}{edit && <><button aria-label={`编辑 ${item.name}`} disabled={busy} onClick={() => open(item)}><Pencil size={15} /></button><button aria-label={`删除 ${item.name}`} disabled={busy || (!operate && item.enabled)} onClick={() => { setRemove(item); setRevision(data.revision); setError(''); }}><Trash2 size={15} /></button></>}</div></footer>
       </article>)}</div>
-      {current && <aside className="monitor-detail" ref={detailRef} tabIndex={-1} aria-label={`${current.name}监控详情`}><button type="button" className="text-button monitor-return" onClick={returnToCard}>返回所选监控</button><div className="monitor-detail-heading"><h2>{current.name}</h2><code>{current.source ? [sourceLabels[current.source.type], current.sourceHost || current.executionHost].filter(Boolean).join(' · ') : current.type === 'http' ? current.url : current.host + ':' + current.port}</code><span className={`monitor-status ${current.state}`}>{labels[current.state]}</span></div><p>{current.detail || '启用后将由主机自动检测。'}</p><dl><div><dt>最近检测</dt><dd>{time(current.checkedAt)}</dd></div><div><dt>24 小时已保存样本</dt><dd>{current.sampleCount} 次</dd></div><div><dt>故障确认</dt><dd>连续失败 {current.failures} 次</dd></div><div><dt>超时</dt><dd>{current.timeout} 秒</dd></div></dl>{operate && (current.runRestriction ? <p>{current.runRestriction}</p> : <button className="secondary-button" disabled={busy || current.checking || !current.enabled || current.state === 'maintenance'} onClick={() => void action('check', { id: current.id })}><RefreshCw size={14} />立即检测</button>)}
+      {current && (inspected || related?.length===1) && <aside className="monitor-detail" ref={detailRef} tabIndex={-1} aria-label={`${current.name}监控详情`}><button type="button" className="text-button monitor-return" onClick={returnToCard}>返回所选监控</button><div className="monitor-detail-heading"><h2>{current.name}</h2><code>{current.source ? [sourceLabels[current.source.type], current.sourceHost || current.executionHost].filter(Boolean).join(' · ') : current.type === 'http' ? current.url : current.host + ':' + current.port}</code><span className={`monitor-status ${current.state}`}>{labels[current.state]}</span></div><p>{current.detail || '启用后将由主机自动检测。'}</p><dl><div><dt>最近检测</dt><dd>{time(current.checkedAt)}</dd></div><div><dt>24 小时已保存样本</dt><dd>{current.sampleCount} 次</dd></div><div><dt>故障确认</dt><dd>连续失败 {current.failures} 次</dd></div><div><dt>超时</dt><dd>{current.timeout} 秒</dd></div></dl>{operate && (current.runRestriction ? <p>{current.runRestriction}</p> : <button className="secondary-button" disabled={busy || current.checking || !current.enabled || current.state === 'maintenance'} onClick={() => void action('check', { id: current.id })}><RefreshCw size={14} />立即检测</button>)}
         {current.certificate && <p>HTTPS 证书 · {current.certificate.host} · {time(current.certificate.expires)} 到期 · 剩余 {Math.ceil((Date.parse(current.certificate.expires) - Date.now()) / 86400000)} 天（采集于 {time(current.certificate.checkedAt)}）</p>}
         {current.executionHost && <p>检测从目标主机 {current.executionHost} 发起</p>}{current.notification && <p role="status">{current.notification.event === 'certificate' ? '证书到期提醒' : current.notification.event === 'down' ? '故障' : '恢复'} · {current.notification.detail} · {time(current.notification.at)}</p>}{current.source && <RelatedLink {...monitorSourceLink(current.source)}>{current.source.type === 'project' ? '查看来源项目' : current.source.type === 'jar' ? '查看应用服务' : '查看来源主机'}</RelatedLink>}<ResourceLink page="monitor" id={current.id} />
         <SampleBars monitor={current} /><h3>响应耗时</h3>{current.samples.length ? <Latency key={current.id} monitor={current} /> : <p>首个检测完成后显示趋势。</p>}
         <h3>事件时间线</h3>
         {timeline.length ? <ol className="monitor-incidents">{timeline.map(item => <li key={item.key}>
           <span className={`monitor-status ${item.state}`}>{item.label}</span>
-          <time dateTime={item.at}>{time(item.at)}</time>{'logJar' in item && item.logJar && <RelatedLink page="logs" id={'incident:' + Date.parse(item.at) + ':' + item.logJar}>查看故障前后 5 分钟日志</RelatedLink>}{item.detail && <p>{item.detail}</p>}
+          <time dateTime={item.at}>{time(item.at)}</time>{'logJar' in item && item.logJar && <RelatedLink page="logs" id={'incident:' + Date.parse(item.at) + ':' + item.logJar}>查看故障前后 5 分钟日志</RelatedLink>}{item.detail && (item.detail.length>100
+            ? <details><summary>查看完整事件</summary><p>{item.detail}</p></details> : <p>{item.detail}</p>)}
         </li>)}</ol> : <p>暂无故障、恢复或维护记录。</p>}
         <details className="monitor-samples"><summary>最近检测记录</summary><ul>{current.samples.slice(-30).reverse().map((sample, index) => <li key={index}><span>{sample.ok ? '正常' : '失败'} · {sample.elapsed} ms</span><small>{time(sample.at)} · {sample.detail}</small></li>)}</ul></details>
       </aside>}

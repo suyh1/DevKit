@@ -35,6 +35,9 @@ import type { Preferences, Task } from './workbench';
 import { changeToolOption, pairedAnalysisSample } from './workbench';
 import { readText, saveText } from './files';
 import { developerPresentation } from './tool-presentation';
+import { focusVisible, useContentWidth } from './surface-layout';
+import { editorSplit, toolFamily } from './tool-layout';
+import './tool-layout.css';
 import { experienceFor } from './tool-experience';
 import { suggestedRecordPath } from './detection';
 import { resultInputOptions } from './tool-routing';
@@ -90,8 +93,32 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
   const currentResult = task.status === 'success';
   const resultNote = currentResult && toolClient(active)?.result?.(task.options).note;
   const showPreview = preview && canPreview && currentResult;
-  const wrapping = wrap ?? preferences.wrap, arrangement = layout ?? preferences.layout;
-  useEffect(() => { if (task.status === 'success') setDocumentTab('output'); }, [task.status]);
+  const family = toolFamily(active, task.options.mode);
+  const width = useContentWidth(split);
+  const divider = editorSplit(width, ratio);
+  const narrow = !!width && !divider.available;
+  const wrapping = wrap ?? preferences.wrap;
+  const hasOutput = !!task.output || currentResult || busy;
+  const canSplit = divider.available && !!hasOutput;
+  const arrangement = canSplit ? layout ?? (family === 'table' ? 'stack' : preferences.layout) : 'stack';
+  const compareSteps = narrow && workflow === 'compare';
+  const compareTab = documentTab === 'target' && workflow !== 'compare' ? 'input' : documentTab;
+  const lastStatus = useRef(task.status);
+  useEffect(() => {
+    const wasBusy = lastStatus.current === 'running';
+    lastStatus.current = task.status;
+    if (task.status === 'success') {
+      setDocumentTab('output');
+      if (wasBusy && narrow && split.current?.getClientRects().length) {
+        const frame = requestAnimationFrame(() => focusVisible(split.current?.querySelector('.output-card'), 'start'));
+        setFocus('');
+        return () => cancelAnimationFrame(frame);
+      }
+    } else if (task.status === 'error') {
+      setDocumentTab('input');
+      setFocus('');
+    }
+  }, [task.status]);
   const parsedOutput = useMemo(() => {
     if (!currentResult || !task.output || task.output.length > 300_000) return undefined;
     try { return JSON.parse(task.output) as unknown; } catch { return undefined; }
@@ -107,13 +134,15 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
     if (target === 'json-path') options.path = recordPath;
     onSend(target, task.output, options);
   }
-  function jumpTo(area: 'input' | 'output') {
+  function jumpTo(area: 'input' | 'target' | 'output') {
     setDocumentTab(area);
     setFocus('');
     requestAnimationFrame(() => {
       const panel = split.current?.querySelector<HTMLElement>('.' + area + '-card');
-      panel?.focus({ preventScroll: true });
-      panel?.scrollIntoView({ block: 'start' });
+      if (area === 'input' && sourceEditor.current && panel && !panel.inert) {
+        panel.scrollIntoView?.({ block: 'start' });
+        sourceEditor.current.focus();
+      } else focusVisible(panel, 'start');
     });
   }
 
@@ -190,8 +219,12 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
     const label = (focus === area ? "还原" : "最大化") + (area === "input" ? "输入区" : "结果区");
     return <button className="icon-button" title={label} aria-label={label} onClick={() => setFocus(focus === area ? '' : area)}>{focus === area ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button>;
   };
-  const inputHidden = focus === "output" || workflow === "format" && !focus && documentTab === "output";
-  const outputHidden = focus === "input" || workflow === "format" && !focus && documentTab === "input";
+  const inputHidden = focus === "output" || !focus && (workflow === "format" && compareTab === "output" || compareSteps && compareTab !== "input");
+  const outputHidden = focus === "input" || !focus && (
+    (compareSteps || workflow === "format") && compareTab !== 'output' ||
+    !!family && !hasOutput && compareTab !== 'output' && !task.error
+  );
+  const targetHidden = !!focus || compareSteps && compareTab !== 'target';
   const formatSettings = ['json','sql','xml'].includes(active) || !!toolClient(active)?.formatSettings;
   const editorSettings = formatSettings && <ActionPopover className="json-editor-settings" label="编辑器设置" triggerClassName="secondary-button" trigger="编辑器设置" keepOpen>
         {optionArea('input')}<label className="sensitive-toggle"><input type="checkbox" checked={wrapping} onChange={event => setWrap(event.target.checked)} />自动换行</label>
@@ -214,13 +247,13 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
     {panelOptions('output')}
     {active === 'json-schema' && task.options.mode !== 'validate' && currentResult && <button className="secondary-button" onClick={() => onEdit({ options: { ...task.options, mode: 'validate', schema: task.output } })}>用此 Schema 校验样本</button>}
     {active === 'regex' && task.options.mode === 'replace' && currentResult && <p className="preview-note">{task.matchCount} 个匹配</p>}
-    <ResultSelection onCopy={copy}><div className="raw-result motion-mode" inert={showPreview} hidden={showPreview}><CodeEditor label="处理结果" language={outputLanguage} value={task.output} readOnly {...editorProps} /></div>{showPreview && <div className="result-preview">{active === 'pseudonym' ? <AliasPreview text={task.output} fields={task.options.keys} namespace={task.options.salt} /> : tableOutput ? <AnalysisTable tool={active} text={task.output} reconcile={active === 'reconcile' ? { left: task.input, right: task.options.target } : undefined} /> : <ToolResult id={active} text={task.output} source={task.input} options={task.options} expected={expected} onExpected={setExpected} onCopy={text => void copy(text)} />}</div>}{!task.output && <div className="empty-state"><TerminalSquare size={28} strokeWidth={1.4} /><strong>{busy ? '正在你的设备上处理' : currentResult ? '处理完成，结果为空' : experience.output}</strong><p>{busy ? '可切换任务继续工作，也可以取消。' : currentResult ? '输出为 0 字符，可复制或导出空文本。' : generated ? '设置左侧参数后生成，可逐项复制结果。' : experience.hint}</p>{!busy && !currentResult && !generated && !task.input && <div className="empty-state-actions"><button type="button" className="secondary-button" onClick={sample}><FlaskConical size={13} />填入示例</button></div>}</div>}</ResultSelection>
+    <ResultSelection onCopy={copy}><div className="raw-result motion-mode" inert={showPreview} hidden={showPreview}><CodeEditor label="处理结果" language={outputLanguage} value={task.output} readOnly {...editorProps} /></div>{showPreview && <div className="result-preview">{active === 'pseudonym' ? <AliasPreview text={task.output} fields={task.options.keys} namespace={task.options.salt} /> : tableOutput ? <AnalysisTable tool={active} text={task.output} reconcile={active === 'reconcile' ? { left: task.input, right: task.options.target } : undefined} /> : <ToolResult id={active} text={task.output} source={task.input} options={task.options} expected={expected} onExpected={setExpected} onCopy={text => void copy(text)} />}</div>}{!task.output && <div className="empty-state"><TerminalSquare size={28} strokeWidth={1.4} /><strong>{busy ? '正在你的设备上处理' : currentResult ? '处理完成，结果为空' : experience.output}</strong><p>{busy ? '可切换任务继续工作，也可以取消。' : currentResult ? '输出为 0 字符，可复制或导出空文本。' : generated ? '设置参数后生成，可逐项复制结果。' : experience.hint}</p>{!busy && !currentResult && !generated && !task.input && <div className="empty-state-actions"><button type="button" className="secondary-button" onClick={sample}><FlaskConical size={13} />填入示例</button></div>}</div>}</ResultSelection>
     {currentResult && active === 'text' && <small className="preview-note">输入 {task.input.split('\n').length} 行 · 输出 {task.output.split('\n').length} 行</small>}
     {resultNote && <small className="preview-note">{resultNote}</small>}
     {currentResult && workflow === 'codec' && <div className="conversion-summary"><span>输入 {task.input.length.toLocaleString()} 字符</span><ArrowRight size={13} /><span>输出 {task.output.length.toLocaleString()} 字符</span><small>差值 {task.output.length - task.input.length >= 0 ? '+' : ''}{(task.output.length - task.input.length).toLocaleString()}</small></div>}
     <div className="editor-footer"><span>{task.output.length.toLocaleString()} 字符 · {outputLanguage.toUpperCase()}</span>{currentResult ? <span className="success-text"><Check size={12} />当前结果</span> : task.output && <span className="previous-result">上次结果</span>}</div>
   </section>;
-  return <div className={`text-workbench workflow-${workflow}`} data-tool={active} data-format-settings={formatSettings || undefined}>
+  return <div className={`text-workbench workflow-${workflow}`} data-tool={active} data-family={family} data-format-settings={formatSettings || undefined}>
     {active === 'hash' && <FileChecksums />}
     {!generated && !compact && <div className="toolbar">{options}{run}</div>}
     {largeReports.has(active) && <FloatingDetails className="workbench-disclosure"><summary>直接分析大文件（单文件最多 128 MiB）</summary><FileWorkbench id={active} preset={task.options}/></FloatingDetails>}
@@ -229,7 +262,7 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
       const view = sourceEditor.current;
       if (view) view.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true });
     }} id={active} input={task.input} output={currentResult?task.output:''} options={task.options} onOption={(key,value)=>onEdit({options:{...task.options,[key]:value}})}/>}
-    {(!formatSettings || workflow !== 'format') && <div className="workbench-controls">{status}<div>{editorSettings}{!formatSettings && !compact && !generated && <button className="text-button" onClick={() => setWrap(!wrapping)} aria-pressed={wrapping}><WrapText size={14} />换行</button>}{adjustable && <button className="text-button" onClick={() => setLayout(arrangement === 'split' ? 'stack' : 'split')} aria-label="切换编辑区布局">{arrangement === 'split' ? <Rows2 size={14} /> : <Columns2 size={14} />}{arrangement === 'split' ? '上下布局' : '左右布局'}</button>}</div></div>}
+    {(!formatSettings || workflow !== 'format') && <div className="workbench-controls">{status}<div>{editorSettings}{!formatSettings && !compact && !generated && <button className="text-button" onClick={() => setWrap(!wrapping)} aria-pressed={wrapping}><WrapText size={14} />换行</button>}{adjustable && canSplit && <button className="text-button" onClick={() => setLayout(arrangement === 'split' ? 'stack' : 'split')} aria-label="切换编辑区布局">{arrangement === 'split' ? <Rows2 size={14} /> : <Columns2 size={14} />}{arrangement === 'split' ? '上下布局' : '左右布局'}</button>}</div></div>}
     <MotionPresence kind="panel" present={!!(task.status === 'stale' && task.output)}>{task.status === 'stale' && task.output && <div className="stale-banner"><span>输入或配置已变化。此处保留上次结果，重新处理后更新。</span><button type="button" className="secondary-button" disabled={busy || fileBusy} onClick={onRun}>重新处理<kbd>{runShortcut}</kbd></button></div>}</MotionPresence>
     <MotionPresence kind="panel" present={!!(task.error)}>{task.error && <div className="task-error" role="alert"><AlertCircle size={17} /><div><strong>本次处理失败</strong><p>{task.error}</p></div>{errorOffset !== null && <button className="text-button" onClick={() => {
       setDocumentTab('input');
@@ -238,11 +271,18 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
         if (view) { view.dispatch({ selection: { anchor: errorOffset }, scrollIntoView: true }); view.focus(); }
       });
     }}>定位到原文</button>}<button className="text-button" onClick={onRun}>重试</button></div>}</MotionPresence>
-    {workflow === 'format' && <div className="document-tabs"><SegmentedControl label="文档视图" value={documentTab}
+    {compareSteps && <div className="document-tabs compare-steps">
+      <SegmentedControl label="比较步骤" value={focus || compareTab}
+        options={[{value:'input',label:active === 'json-schema' ? '样本' : '基准'},
+          {value:'target',label:active === 'json-schema' ? '定义' : '对照'},
+          {value:'output',label:'结果'}]}
+        onChange={value => { setFocus(''); setDocumentTab(value); }} />
+    </div>}
+    {workflow === 'format' && <div className="document-tabs"><SegmentedControl label="文档视图" value={compareTab}
       options={[{ value: 'input', label: '编辑原文' }, { value: 'output', label: '查看结果' }]} onChange={value => { setDocumentTab(value); setFocus(''); }} />{formatSettings ? <div className="json-document-actions">{status}{editorSettings}</div> : <small>原始文档与处理结果分别保留</small>}</div>}
-    <div className={`editors experience-layout ${adjustable ? `editors-${arrangement}` : ''}`} data-focus={focus || undefined} data-document={documentTab} ref={split} style={{ '--split': `${ratio}%` } as CSSProperties}>
+    <div className={`editors experience-layout ${adjustable ? `editors-${arrangement}` : ''}`} data-focus={focus || undefined} data-document={compareTab} data-single={outputHidden && workflow !== "compare" || undefined} ref={split} style={{ '--split': `${divider.ratio}%` } as CSSProperties}>
       {inputPanel}
-      {workflow === 'compare' && <section className="editor-card target-card"
+      {workflow === 'compare' && <section tabIndex={-1} data-mode-hidden={targetHidden} inert={targetHidden} className="editor-card target-card"
         onDragOver={e => { if (compareFiles) e.preventDefault(); }}
         onDropCapture={e => { if (compareFiles) dropFile(e, true); }}>
         <div className="editor-title"><strong key={swaps} className={swaps ? 'swap-right' : undefined}>{secondLabel}</strong><div className="editor-actions">
@@ -263,14 +303,15 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
           value={task.options[secondKey] || ''} onChange={value => onEdit({ options: { ...task.options, [secondKey]: value } })} readOnly={busy || fileBusy} {...editorProps} /></div>
         <div className="editor-footer">{(task.options[secondKey] || '').length.toLocaleString()} 字符</div>
       </section>}
-      {adjustable && <div className="split-handle" role="separator" aria-label="调整输入与结果宽度" aria-orientation="vertical" aria-valuemin={25} aria-valuemax={75} aria-valuenow={Math.round(ratio)} title="拖动调整左右宽度，双击重置 50%" tabIndex={0} onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); setRatio(value => Math.max(25, Math.min(75, value + (event.key === 'ArrowLeft' ? -2 : 2)))); } }} onDoubleClick={() => setRatio(50)} onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); if (split.current) split.current.dataset.resizing = "true"; }} onPointerMove={event => { if (!event.currentTarget.hasPointerCapture(event.pointerId) || !split.current) return; const rect = split.current.getBoundingClientRect(); setRatio(Math.max(25, Math.min(75, (event.clientX - rect.left) / rect.width * 100))); }} onPointerUp={event => event.currentTarget.releasePointerCapture(event.pointerId)} onLostPointerCapture={() => { if (split.current) delete split.current.dataset.resizing; }}><span /></div>}
+      {adjustable && <div className="split-handle" role="separator" aria-label="调整输入与结果宽度" aria-orientation="vertical" aria-valuemin={divider.minimum} aria-valuemax={divider.maximum} aria-valuenow={Math.round(divider.ratio)} title="拖动调整左右宽度，双击重置 50%" tabIndex={0} onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); setRatio(Math.max(divider.minimum, Math.min(divider.maximum, divider.ratio + (event.key === 'ArrowLeft' ? -2 : 2)))); } }} onDoubleClick={() => setRatio(50)} onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); if (split.current) split.current.dataset.resizing = "true"; }} onPointerMove={event => { if (!event.currentTarget.hasPointerCapture(event.pointerId) || !split.current) return; const rect = split.current.getBoundingClientRect(); setRatio(Math.max(divider.minimum, Math.min(divider.maximum, (event.clientX - rect.left) / rect.width * 100))); }} onPointerUp={event => event.currentTarget.releasePointerCapture(event.pointerId)} onLostPointerCapture={() => { if (split.current) delete split.current.dataset.resizing; }}><span /></div>}
       {outputPanel}
     </div>
     {active==='regex'&&<RegexCases options={task.options}/>}
     <UpgradePanel id={active} current={task.input}/>{active==='base64'&&<Base64Files/>}
     <ToolRecipes input={task.input} />
     <MotionDetails className="tool-help"><summary>使用提示与边界</summary><p>{experience.hint}</p><p>{tool.description}</p><p>输入上限 2,000,000 字符。正则任务超时 3 秒，其他文本任务 10 秒；可主动取消。JSON 结构预览保留数字原文与重复字段，支持最多 8,000 节点。</p><p>代码编辑器支持 {findShortcut} 查找、撤销与重做；按 Esc 再按 Tab 离开编辑区。拖入文件会替换当前输入，可通过底部“撤销”恢复。</p></MotionDetails>
-    <nav className="mobile-task-actions" aria-label="当前任务快捷操作"><button type="button" onClick={() => jumpTo('input')}>输入</button>
+    <nav className="mobile-task-actions" aria-label="当前任务快捷操作"><button type="button" onClick={() => jumpTo('input')}>{generated ? '参数' : '输入'}</button>
+      {compareSteps && <button type="button" onClick={() => jumpTo('target')}>{active === 'json-schema' ? '定义' : '对照'}</button>}
       <button type="button" onClick={() => jumpTo('output')}>结果</button>{busy
         ? <button type="button" onClick={onCancel}>取消处理</button>
         : <button type="button" disabled={fileBusy} onClick={onRun}>{runLabel}</button>}

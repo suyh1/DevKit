@@ -30,6 +30,19 @@ module.exports = async function navigationSmoke(window, output) {
   const size = window.getSize(), minimum = window.getMinimumSize();
   window.setMinimumSize(360, 600);
   window.show(); window.focus(); window.webContents.focus();
+  window.setMinimumSize(320, 340);
+  window.setContentSize(844, 390);
+  await settle();
+  assert.equal(await js(`(() => {
+    const panel = document.querySelector('.sidebar'), settings = panel.querySelector('.sidebar-bottom button');
+    const nav = panel.querySelector('.category-navigation');
+    if (nav.getBoundingClientRect().bottom > settings.getBoundingClientRect().top + 1) return false;
+    settings.scrollIntoView({ block: 'center', behavior:'instant' });
+    const r = settings.getBoundingClientRect();
+    return settings.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2));
+  })()`), true, 'Short sidebars scroll to settings without covering the shared or tool groups');
+  await js("document.querySelector('.sidebar').scrollTop = 0");
+  window.setMinimumSize(360, 600);
   const report = [];
   const originalStyle = await js('document.documentElement.dataset.themeStyle');
   window.setContentSize(1440, 844);
@@ -284,7 +297,12 @@ module.exports = async function navigationSmoke(window, output) {
   await wait(`!!document.querySelector('${topMenu}:popover-open')`);
   await click(topMenu + ' button[value=custom]');
   const defaultOrder = await js(listOrder(topMenu));
-  assert.equal(new Set(defaultOrder).size, 28);
+  const { builtInWorkspaces } = await import('../shared/workspace-plugins.mjs');
+  const packages = new Set(JSON.parse(process.env.DEVKIT_TEST_WORKSPACE_PACKAGES || '[]'));
+  const catalog = JSON.parse(await fs.readFile(process.env.DEVKIT_DEV_CATALOG || require('../scripts/integration-catalog.cjs'), 'utf8'));
+  const expected = new Set([...builtInWorkspaces, ...catalog.plugins.filter(p => packages.has(p.id)).flatMap(p => p.contributes.workspaces || [])]);
+  assert.equal(new Set(defaultOrder).size, expected.size);
+  assert.equal(defaultOrder.length, expected.size, 'Every workspace occurs once in the custom list');
   assert.equal(await js(`document.querySelector('${topMenu} .shared-pinned-grid button:not(.shared-pinned-tile)')`), null);
   await focus(topMenu + ' .shared-section-action');
   await key('Enter');

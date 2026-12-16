@@ -312,7 +312,8 @@ export async function createLanWorkspaces(directory, transports = { share: share
       return localFiles(action, value);
     }
     const nativeCopy = !web && ['sftp-upload', 'sftp-download'].includes(action);
-    if (nativeCopy || ['file-list', 'file-upload', 'file-download', 'file-mkdir', 'file-remove', 'file-rename', 'file-cancel'].includes(action)) {
+    const preview = !web && action === 'sftp-preview';
+    if (nativeCopy || preview || ['file-list', 'file-upload', 'file-download', 'file-mkdir', 'file-remove', 'file-rename', 'file-cancel'].includes(action)) {
       const terminal = ownedTerminal(value?.id, owner);
       if (terminal.closed) throw new Error('会话已断开，请重新连接。');
       if (action === 'file-cancel') {
@@ -328,6 +329,8 @@ export async function createLanWorkspaces(directory, transports = { share: share
         finally { terminal.fileBusy = false; }
       }
       if (!['sftp', 'ssh'].includes(terminal.host.mode)) throw new Error('此终端不提供文件服务。');
+      if ((preview || value.preview) && !terminalCurrent(terminal.host, terminal.route))
+        throw new Error('连接权限或档案已变更，请重新连接。');
       if (nativeCopy) {
         localFile = localChild(value.localDirectory, value.localName);
         action = action === 'sftp-upload' ? 'file-upload' : 'file-download';
@@ -335,7 +338,10 @@ export async function createLanWorkspaces(directory, transports = { share: share
       if (['file-list', 'file-rename', 'file-remove', 'file-mkdir'].includes(action)) return useSftp(terminal.client, action, value, terminal.host, localFile);
       if (terminal.fileBusy) throw new Error('当前会话正在传输文件。');
       terminal.fileBusy = true;
-      const transfer = nativeCopy || value.transferId ? { id: value.transferId || randomUUID(), bytes: 0, controller: new AbortController() } : undefined;
+      const transfer = nativeCopy || preview || value.transferId ? {
+        id: value.transferId || randomUUID(), bytes: 0, controller: new AbortController(),
+        previewSession: preview || nativeCopy && action === 'file-upload' && value.preview ? terminal : undefined,
+      } : undefined;
       terminal.transfer = transfer;
       try { return await useSftp(terminal.client, action, value, terminal.host, localFile, transfer); }
       finally { terminal.fileBusy = false; terminal.transfer = undefined; }

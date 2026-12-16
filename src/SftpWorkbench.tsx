@@ -5,7 +5,8 @@ import { Modal, ModalCancel } from './project-components';
 import { TextInput } from './TextControl';
 import SftpSitePane, { formatSize, type FileSelection } from './SftpSitePane';
 import { BrowserSite, directoryPicker, serverSite, sharedRoots, SharedSite, validName, type ShareRoot, type Side } from './sftp-sites';
-import { SftpQueue, type Decision } from './sftp-queue';
+import SftpPreview from './SftpPreview';
+import { SftpQueue, type Job, type Decision } from './sftp-queue';
 import './sftp-workbench.css';
 
 type Conflict = { name: string; resolve: (decision: Decision) => void };
@@ -30,6 +31,7 @@ export default function SftpWorkbench({ session, portal }: { session: string; po
   const shared = useMemo(() => root && new SharedSite(root), [root]);
   const [rootVersion, setRootVersion] = useState(0);
   const [revision, setRevision] = useState({ local: 0, remote: 0 });
+  const [preview, setPreview] = useState<{session: string; local: string; remote: string; retry?: Job}>();
   const [paths, setPaths] = useState({ local: '', remote: '' });
   const [tab, setTab] = useState<keyof typeof groups>('queue'),
     [page, setPage] = useState(0);
@@ -74,6 +76,7 @@ export default function SftpWorkbench({ session, portal }: { session: string; po
     [],
   );
   useEffect(() => {
+    setPreview(undefined);
     queue.attach(session, sites);
     return () => queue.dispose();
   }, [queue, session, sites]);
@@ -135,6 +138,7 @@ export default function SftpWorkbench({ session, portal }: { session: string; po
   const matching = queue.jobs.filter((job) => groups[tab].includes(job.state));
   const currentPage = Math.min(page, Math.max(0, Math.ceil(matching.length / 50) - 1));
   const pending = queue.jobs.filter((job) => groups.queue.includes(job.state));
+  const reviewing = queue.jobs.find((job) => job.state === 'running')?.source.preview;
   const localTools = portal && !host && (
     <>
       {!browser?.root && (
@@ -236,6 +240,9 @@ export default function SftpWorkbench({ session, portal }: { session: string; po
         <header>
           <h3>传输队列</h3>
           <span>{formatSize(pending.reduce((n, j) => n + Math.max(0, j.total - j.bytes), 0))} 待处理</span>
+          {!portal && <button className="text-button"
+            disabled={!session || !paths.local || !paths.remote || pending.some(j => j.state === 'running')}
+            onClick={() => setPreview({session, ...paths})}>预演差异</button>}
           <button className="text-button" disabled={!session || !pending.length} onClick={() => queue.process()}>
             <Play size={13} /> 开始队列
           </button>
@@ -289,13 +296,15 @@ export default function SftpWorkbench({ session, portal }: { session: string; po
                       job.state !== 'done' && (
                         <button
                           className="text-button"
-                          disabled={!session}
+                          disabled={!session || (!!job.source.preview && pending.some(j => j.state === 'running'))}
                           onClick={() => {
+                            const ref = job.source.preview;
+                            if (ref) return setPreview({ session, local: ref.local, remote: ref.remote, retry: job });
                             queue.retry(job);
                             setTab('queue');
                           }}
                         >
-                          重试
+                          {job.source.preview ? '重新预演' : '重试'}
                         </button>
                       )
                     )}
@@ -346,6 +355,17 @@ export default function SftpWorkbench({ session, portal }: { session: string; po
           </footer>
         )}
       </section>
+      {preview && !portal && preview.session === session && (
+        <SftpPreview session={session} local={preview.local} remote={preview.remote}
+          only={preview.retry?.source.preview?.relative} close={() => setPreview(undefined)}
+          add={entries => {
+            if (preview.retry) queue.replacePreview(preview.retry, entries[0]);
+            else queue.add('local', entries, preview.local, preview.remote, true);
+            setPreview(undefined);
+            setTab('queue');
+            setPage(Math.floor(Math.max(0, queue.jobs.filter(j => groups.queue.includes(j.state)).length - 1) / 50));
+          }} />
+      )}
       {error && !conflict && (
         <p className="pc-error" role="alert">
           {error}
@@ -361,25 +381,26 @@ export default function SftpWorkbench({ session, portal }: { session: string; po
             setError('');
           }}
         >
-          <p>{conflict.name}</p>
+          <p style={{overflowWrap:'anywhere'}}>{reviewing ? reviewing.remote + ' → ' + reviewing.relative : conflict.name}</p>
+          {reviewing && <p>覆盖会替换目标文件。只对这一项生效，其他文件将分别确认。</p>}
           {error && (
             <p className="pc-error" role="alert">
               {error}
             </p>
           )}
-          <label className="lan-field">
+          {!reviewing && <><label className="lan-field">
             另存名称
             <TextInput value={newName} onChange={(e) => setNewName(e.target.value)} />
           </label>
           <label>
             <input type="checkbox" checked={applyAll} onChange={(e) => setApplyAll(e.target.checked)} />{' '}
             跳过或覆盖应用到本任务后续冲突
-          </label>
+          </label></>}
           <footer>
             <ModalCancel />
             <button onClick={() => conflict.resolve({ action: 'skip', all: applyAll })}>跳过</button>
             <button onClick={() => conflict.resolve({ action: 'overwrite', all: applyAll })}>覆盖</button>
-            <button
+            {!reviewing && <button
               disabled={!newName || newName === conflict.name}
               onClick={() => {
                 try {
@@ -391,7 +412,7 @@ export default function SftpWorkbench({ session, portal }: { session: string; po
               }}
             >
               改名传输
-            </button>
+            </button>}
           </footer>
         </Modal>
       )}

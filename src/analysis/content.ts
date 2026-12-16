@@ -39,6 +39,9 @@ function flat(value: unknown, path: string[] = [], result = new Map<string, unkn
   return result;
 }
 export async function locale(input: string, o: Opt) {
+  return csv(await localeRows(input, o));
+}
+export async function localeRows(input: string, o: Opt) {
   const { parse } = await import('@formatjs/icu-messageformat-parser');
   const args = (s: string) => {
     const out = new Set<string>();
@@ -70,7 +73,7 @@ export async function locale(input: string, o: Opt) {
       }
     if (issue) rows.push([JSON.parse(k).join('.'), issue, JSON.stringify(x), JSON.stringify(y)]);
   }
-  return csv(rows);
+  return rows;
 }
 export function markdown(input: string) {
   const headings = new Map<string, number>(),

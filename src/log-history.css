@@ -1,0 +1,86 @@
+.log-history {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.log-history form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(214px, 100%), 1fr));
+  align-items: end;
+  gap: 10px;
+}
+.log-history label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.log-history input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  color: inherit;
+  border-radius: 8px;
+  padding: 9px;
+}
+.log-history summary {
+  cursor: pointer;
+  line-height: 1.6;
+}
+.log-history ul {
+  padding-inline-start: 20px;
+  max-height: 19dvh;
+  overflow: auto;
+}
+.log-history small {
+  color: var(--muted);
+  line-height: 1.55;
+}
+.log-history p {
+  margin: 0;
+}
+.log-history-list {
+  max-height: 46dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.log-history-list details {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+.log-history-list code {
+  display: block;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  max-height: 4.8em;
+  overflow: auto;
+}
+.log-history-list pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  max-height: 33dvh;
+  overflow: auto;
+  background: var(--soft);
+  padding: 10px;
+}
+.log-history-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.log-pane-tools:has(.log-history-open) > div {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.log-pane-tools .log-history-open {
+  width: auto;
+  padding-inline: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--accent);
+}

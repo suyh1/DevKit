@@ -13,6 +13,7 @@ import { parseWorkspaceLink } from './workspace-link-format';
 import { isOpsDesktop } from './ops-api';
 import { useInputSeed, type InputSeed } from './useInputSeed';
 import './ops-workspaces.css';
+import './operation-views.css';
 
 type HostProfile = { id: string; name: string; enabled: boolean; content: string; updatedAt: string };
 type HostsPreview = { current: string; merged: string; hostsPath: string; names: string[] };
@@ -20,6 +21,7 @@ type PortRow = { protocol: string; address: string; port: number; pid: number; p
 
 export default function NetDiagWorkspace({ active, seed, canEdit = true, canControl = true }: { active: boolean; seed?: InputSeed; canEdit?: boolean; canControl?: boolean }) {
   const confirm = useConfirmation();
+  const [collapsed, collapse] = useState(false);
   const [tab, setTab] = useState<'hosts' | 'ports'>('hosts');
   const [hostsPath, setHostsPath] = useState('');
   const [systemHosts, setSystemHosts] = useState('');
@@ -143,15 +145,16 @@ export default function NetDiagWorkspace({ active, seed, canEdit = true, canCont
   async function killPort(row: PortRow) {
     const ok = await confirm({
       title: `终止 ${row.process || '进程'}（PID ${row.pid}，端口 ${row.port}）？`,
-      detail: `将在主机上请求停止 PID ${row.pid}（${row.process || '未知进程'}）。该进程的连接可能中断。`,
+      detail: `将在 ${isOpsDesktop() ? '桌面本机' : location.host} 核对 ${row.protocol} ${row.address} 端口 ${row.port} 后请求停止 PID ${row.pid}（${row.process || '未知进程'}）。该进程的连接可能中断。`,
       confirm: '终止进程',
       context: 'Hosts 与端口进程管理',
     });
     if (!ok) return;
     setBusy(true); setError(''); setNotice('');
     try {
-      const res = await opsRequest<{ ports: PortRow[]; exited: boolean }>('net-diag', 'kill-port', { pid: row.pid });
+      const res = await opsRequest<{ ports: PortRow[]; exited: boolean }>('net-diag', 'kill-port', row);
       setPorts(res.ports);
+      setSampledAt(new Date().toLocaleTimeString());
       setNotice(res.exited ? `PID ${row.pid} 已退出。` : `已请求终止 PID ${row.pid}，进程仍未退出。`);
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
@@ -162,7 +165,7 @@ export default function NetDiagWorkspace({ active, seed, canEdit = true, canCont
     : ports.filter(row => row.port === exactPort);
 
   return (
-    <section className="ops-workspace">
+    <section className="ops-workspace network-operations">
       <header className="ops-header workspace-banner">
         <div className="ops-title-group">
           <span className="tool-icon"><Radar size={20} /></span>
@@ -206,7 +209,7 @@ export default function NetDiagWorkspace({ active, seed, canEdit = true, canCont
         onChange={(v) => setTab(v as 'hosts' | 'ports')} />
 
       {loading ? <Skeleton kind="list" label="读取系统 Hosts 与监听端口" /> : tab === 'hosts' ? (
-        <div className="ops-split" {...directory.split}>
+        <div className="ops-split" data-collapsed={collapsed} {...directory.split}>
           <aside className="ops-card">
             <small style={{ color: 'var(--muted)' }}>系统路径：{hostsPath}</small>
             {profiles.length ? (
@@ -233,6 +236,10 @@ export default function NetDiagWorkspace({ active, seed, canEdit = true, canCont
           </aside>
           <div className="ops-card">
             {directory.back}
+            <div className="network-title">
+              <button className="text-button network-fold" aria-expanded={!collapsed} onClick={()=>collapse(!collapsed)}>{collapsed?'显示方案列表':'收起方案列表'}</button>
+              {draft && <strong>{draft.name || '未命名方案'}{dirty && ' · 未保存'}</strong>}
+            </div>
             {draft ? (
               <>
                 <div className="ops-form-grid">
@@ -267,7 +274,7 @@ export default function NetDiagWorkspace({ active, seed, canEdit = true, canCont
             <span className="ops-badge">{window.devkitOps ? '桌面本机' : location.host} · 采样 {sampledAt} · {visiblePorts.length} 个监听端口</span>
           </div>
           {visiblePorts.length ? (
-            <div className="ops-table-wrap">
+            <div className="ops-table-wrap port-results" tabIndex={0} aria-label="端口与进程查询结果">
               <table className="ops-table">
                 <thead><tr><th>端口</th><th>协议</th><th>监听地址</th><th>PID</th><th>进程名</th><th>操作</th></tr></thead>
                 <tbody>
@@ -275,13 +282,18 @@ export default function NetDiagWorkspace({ active, seed, canEdit = true, canCont
                     <tr key={`${row.protocol}-${row.address}-${row.port}-${row.pid}`}>
                       <td><strong>{row.port}</strong></td>
                       <td><span className="ops-badge">{row.protocol}</span></td>
-                      <td><code>{row.address}</code></td>
-                      <td><code>{row.pid || '-'}</code></td>
-                      <td>{row.process || '-'}</td>
-                      <td>
-                        {canControl && row.pid > 4 && (
-                          <button className="text-button" disabled={busy} onClick={() => void killPort(row)}><Skull size={13} />终止进程</button>
-                        )}
+                      <td className="port-address"><code>{row.address}</code></td>
+                      <td className="port-pid"><code>{row.pid || '-'}</code></td>
+                      <td className="port-name">{row.process || '-'}</td>
+                      <td className="port-actions">
+                        <details>
+                          <summary>查看进程</summary>
+                          <p>{isOpsDesktop()?'桌面本机':location.host} · {row.protocol} · {row.address} · 端口 {row.port}</p>
+                          <strong>{row.process || '进程名未知'} · PID {row.pid || '未知'}</strong>
+                          {canControl && row.pid > 4 ? (
+                            <button className="text-button" disabled={busy} onClick={() => void killPort(row)}><Skull size={13} />终止进程</button>
+                          ) : <p>{canControl?'系统进程或无法获取进程标识。':'终止进程需要运行控制权限。'}</p>}
+                        </details>
                       </td>
                     </tr>
                   ))}

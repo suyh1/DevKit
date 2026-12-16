@@ -144,7 +144,18 @@ module.exports = async function inventoryNavigation(window, output) {
     await js(element(trigger) + ".scrollIntoView({block:'center'})");
     await wait(visible(trigger));
     const position = () => js(`[${element(trigger)}.getBoundingClientRect().top, ${element(trigger)}.closest('.workspace').scrollTop]`);
-    const before = await position();
+    // Wait for the previous configuration dialog and row layout to settle after scrollIntoView.
+    const settledPosition = async () => {
+      let previous = await position();
+      for (let sample = 0; sample < 20; sample++) {
+        await painted();
+        const current = await position();
+        if (current.every((value, i) => value === previous[i])) return current;
+        previous = current;
+      }
+      throw new Error('Service row did not settle: ' + trigger);
+    };
+    const before = await settledPosition();
     await click(trigger);
     await wait(element(display) + '?.textContent.includes("service-' + index + '") && document.activeElement === ' + element(display));
     await wait(visible(display));
@@ -171,7 +182,7 @@ module.exports = async function inventoryNavigation(window, output) {
     contents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
     contents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
     await wait('!document.querySelector(".jar-output-dialog") && document.activeElement === ' + element(trigger));
-    assert.deepEqual(await position(), before, 'Closing output restores the service row');
+    assert.deepEqual(await settledPosition(), before, 'Closing output restores the service row');
   }
   try {
     handle('devkit:jar', (action, payload) => {
@@ -253,6 +264,9 @@ module.exports = async function inventoryNavigation(window, output) {
       await wait('document.querySelector(".jar-summary strong")?.textContent === "' + count + '"');
       for (const width of [1340, 390]) {
         await resize(width);
+        const tabs = element('.workspace-tabs-group .task-tabs');
+        assert.equal(await js(`${tabs}.offsetHeight - ${tabs}.clientHeight`), 0,
+          'The moving tab highlight must not allocate a horizontal scrollbar during resize');
         await checkHostProgress('.jar-center');
         await click('.config-storage-trigger');
         await wait(visible('.config-storage-dialog .pc-path button'));
@@ -263,6 +277,10 @@ module.exports = async function inventoryNavigation(window, output) {
           for (let page = 1; page < 5; page++) { await click(next); await painted(); }
         }
         assert.equal(await js('document.querySelectorAll(".jar-instance").length'), Math.min(20, count));
+        await click('.jar-group-toggle');
+        await wait('!document.querySelector(".jar-instance") && document.querySelector(".jar-group-toggle").getAttribute("aria-expanded")==="false"');
+        await click('.jar-group-toggle');
+        await wait('document.querySelectorAll(".jar-instance").length === ' + Math.min(20,count));
         const table = element('.jar-table-scroll');
         assert.ok(await js(`${table}.scrollHeight <= ${table}.clientHeight + 1`), 'Service rows scroll with the workspace');
         for (const index of [Math.max(0, count - 20), count - 1]) {
@@ -312,6 +330,17 @@ module.exports = async function inventoryNavigation(window, output) {
         await checkHostProgress('.ng-center');
         await click(target);
         await wait('document.activeElement.matches(".ng-instance-heading h2") && ' + visible('.ng-instance-heading h2'));
+        if (width===390) {
+          await click('.ng-browse-files');
+          await wait(visible('dialog[open] .ng-file-picker button'));
+          await click('dialog[open] .ng-file-picker button');
+          await wait('!document.querySelector(".ng-file-picker") && document.activeElement.matches(".ng-browse-files")');
+        } else {
+          await click('.ng-fold-files');
+          await wait('!document.querySelector(".ng-file-tabs").getClientRects().length');
+          await click('.ng-fold-files');
+          await wait('document.querySelector(".ng-file-tabs").getClientRects().length>0');
+        }
         await js("[...document.querySelectorAll('.ng-detail button')].find(b => b.textContent === '返回实例列表').click()");
         await wait('document.activeElement === ' + element(target) + ' && ' + visible(target));
       }

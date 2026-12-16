@@ -19,6 +19,30 @@ import './official-plugins.css';
 const icons = new Map([['checklist', ListChecks], ['diagram', Network], ['server', Server], ['search', Search],
   ['sheet', Sheet], ['table', Table2], ['database', Database], ['vector', PenTool], ['image', Images], ['type', Type], ['map', MapPin], ['code', Code2], ['book', BookOpen], ['archive', Archive], ['mock', Braces]]);
 
+// Catalog versions expose different levels of detail. Never infer a grant
+// from the plugin name, category or an absent permission declaration.
+function pluginSummary(plugin: OfficialPlugin) {
+  const entries = new Set<string>(), permissions = new Set<string>();
+  function addPermission(value: unknown) {
+    if (!value || typeof value !== 'object') return;
+    const { label, detail } = value as Record<string, unknown>;
+    if (typeof label === 'string') permissions.add(label + (typeof detail === 'string' ? ' · ' + detail : ''));
+  }
+  for (const [group, items] of Object.entries(plugin.contributes ?? {})) {
+    if (!Array.isArray(items)) continue;
+    for (const item of items) {
+      if (group === 'permissions') { addPermission(item); continue; }
+      if (!item || typeof item !== 'object') continue;
+      const { name, grants, readLabel } = item as Record<string, unknown>;
+      if (typeof name === 'string') entries.add(name);
+      if (typeof readLabel === 'string') permissions.add(readLabel);
+      if (Array.isArray(grants)) grants.forEach(addPermission);
+    }
+  }
+  if ('permissions' in plugin && Array.isArray(plugin.permissions)) plugin.permissions.forEach(addPermission);
+  return { entries: [...entries], permissions: [...permissions] };
+}
+
 export default function OfficialPluginManager({ active, target, view, intent, share, onView, onBack, onTryTheme }: {
   active: boolean; target: string; view: PluginView; onView: (view: PluginView) => void; onBack: (message?: string) => void;
   intent?: PluginIntent; share: PluginShare; onTryTheme?: (key:string)=>void;
@@ -200,6 +224,25 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
   }
   function startsSchedule(p: OfficialPlugin) {
     return !!p.service?.consent && p.status !== 'enabled' && p.preference !== 'disabled';
+  }
+  function reviewPlugin(plugin: OfficialPlugin) {
+    const { entries, permissions } = pluginSummary(plugin);
+    const source = { local: '本机已安装', catalog: '在线目录', offline: '离线文件夹', lan: '局域网安装源' }[view];
+    const version = plugin.installedVersion || plugin.recordedVersion;
+    void confirm({
+      title: plugin.name + ' · ' + (local ? '插件详情' : '安装计划'),
+      detail: <span className="plugin-review">
+        <span>{source} · {version && version !== plugin.version ? 'v' + version + ' → ' : ''}v{plugin.version}</span>
+        <span><strong>功能入口</strong>{entries.join('、') || plugin.description}</span>
+        <span><strong>权限说明</strong>{permissions.length ? permissions.map(grant => <span key={grant}>{grant}</span>) :
+          '当前目录没有提供逐项权限。请核对插件说明与授权范围。'}</span>
+        <span><strong>使用影响</strong>{plugin.dependencyError || plugin.service?.consent?.enable ||
+          (plugin.preference === 'disabled' ? '已选择停用，更新后仍保持停用。' :
+            '安装或更新会变更本机插件文件。此预览不会安装插件或变更授权。')}</span>
+        {plugin.platforms?.length ? <span><strong>支持平台</strong>{plugin.platforms.join('、')}</span> : null}
+      </span>,
+      confirm: '返回列表', dismissOnly: true,
+    });
   }
   function confirmSchedule(p: OfficialPlugin) {
     return confirm({ title: '启用' + p.name + '？', detail: p.name + ' v' + (p.installedVersion && p.status === 'disabled' ? p.installedVersion : p.version) + ' ' + p.service?.consent?.enable, confirm: '继续并启用', cancel: '取消' });
@@ -390,6 +433,7 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
               : lan ? <details><summary>共享插件包</summary><code>{p.filename}</code><p>安装时会重新校验插件包。如果对方更新了共享内容，请刷新后重试。</p></details>
               : <details><summary>安装命令与离线包</summary><code>devkit plugin install {p.id}{offline && ' --offline'}</code><p>{offline ? '离线包路径' : '离线包文件名'}</p><code>{p.filename}</code><p>批量安装时将 official-plugins.json 放在离线库根目录，单独导入时放在插件包旁。</p></details>}
             <div className="official-plugin-actions">
+              <button type="button" className="text-button" disabled={!!busy} onClick={() => reviewPlugin(p)}>{local ? '查看详情' : '查看安装计划'}</button>
               {onTryTheme && extensions.filter(e=>'tokensVersion' in e && e.provider===p.id && e.key).map(e=>
                 <button key={e.key} type="button" className="secondary-button" disabled={!!busy} data-plugin-action="try-theme"
                   onClick={()=>onTryTheme(e.key!)}>试用{e.name}</button>)}

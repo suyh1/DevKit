@@ -409,7 +409,7 @@ function sftpFixture(stream, folder, onWrite) {
   const status = (id, action) => action.then(() => stream.status(id, STATUS_CODE.OK), error => stream.status(id, error.code === 'ENOENT' ? STATUS_CODE.NO_SUCH_FILE : STATUS_CODE.FAILURE));
   stream.on('STAT', (id, file) => void stat(target(file)).then(info => stream.attrs(id, { mode: info.mode, size: info.size }), () => stream.status(id, STATUS_CODE.NO_SUCH_FILE)));
   stream.on('FSTAT', (id, token) => void handles.get(token.toString()).stat().then(info => stream.attrs(id,{mode:info.mode,size:info.size}), () => stream.status(id, STATUS_CODE.FAILURE)));
-  stream.on('LSTAT', (id, file) => void lstat(target(file)).then(info => stream.attrs(id, { mode: info.mode, size: info.size }), () => stream.status(id, STATUS_CODE.NO_SUCH_FILE)));
+  stream.on('LSTAT', (id, file) => void lstat(target(file)).then(info => stream.attrs(id, { mode: info.mode, size: info.size, mtime: Math.floor(info.mtimeMs / 1000), atime: Math.floor(info.atimeMs / 1000) }), () => stream.status(id, STATUS_CODE.NO_SUCH_FILE)));
   stream.on('REALPATH', (id, file) => stream.name(id, [{ filename: file === '.' ? '/files' : file }]));
   stream.on('OPENDIR', (id, directory) => {
     const token = Buffer.from(String(++counter)); handles.set(token.toString(), { directory }); stream.handle(id, token);
@@ -419,7 +419,7 @@ function sftpFixture(stream, folder, onWrite) {
     if (handle.done) { stream.status(id, STATUS_CODE.EOF); return; }
     handle.done = true;
     void readdir(target(handle.directory)).then(names => Promise.all(names.map(async filename => {
-      const info = await stat(target(`${handle.directory}/${filename}`));
+      const info = await lstat(target(`${handle.directory}/${filename}`));
       return { filename, attrs: { mode: info.mode, size: info.size } };
     }))).then(entries => stream.name(id, entries), () => stream.status(id, STATUS_CODE.FAILURE));
   });
@@ -440,6 +440,82 @@ function sftpFixture(stream, folder, onWrite) {
   });
   stream.on('CLOSE', (id, token) => { const handle = handles.get(token.toString()); handles.delete(token.toString()); void status(id, handle.close?.() || Promise.resolve()); });
 }
+
+test('SFTP preview uses a live session, uploads only selected files and stops stale or conflicting entries', { timeout: 30000 }, async t => {
+  const folder = await realpath(await mkdtemp(path.join(tmpdir(),'devkit-preview-')));
+  const local = path.join(folder,'local'), remote = path.join(folder,'files');
+  const lan = await createLanWorkspaces(path.join(folder,'config'));
+  const hostKey = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { format: 'pem', type: 'pkcs1' } }).privateKey;
+  const clients = new Set();
+  const server = new ssh.Server({ hostKeys: [hostKey] }, client => {
+    clients.add(client);
+    client.setNoDelay(true);
+    client.on('error', () => {});
+    client.on('close', () => clients.delete(client));
+    client.on('authentication', context => context.method==='password'?context.accept():context.reject(['password']));
+    client.on('session', accept => accept().on('sftp', start => sftpFixture(start(),folder)));
+  }).listen(0,'127.0.0.1');
+  t.after(async () => {
+    lan.close();
+    const closed = new Promise(resolve => server.close(resolve));
+    for (const c of clients) c.end();
+    await closed;
+    await rm(folder,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+  });
+  await once(server,'listening');
+  const [{id:host}] = await lan.hostRequest('save',{mode:'sftp',name:'SFTP preview fixture',address:'127.0.0.1',
+    port:server.address().port,user:'fixture',auth:'password',password:'fixture',platform:'linux'});
+  const trust = await lan.hostRequest('test',{id:host});
+  await lan.hostRequest('test',{id:host,fingerprint:trust.fingerprint});
+  const { id }=await lan.hostRequest('file-open',{id:host});
+  await mkdir(path.join(local,'nested'),{recursive:true});
+  await mkdir(path.join(remote,'kind'),{recursive:true});
+  for (const file of ['new','change','skip','kind','case','also','nested/file','nested/other']) await writeFile(path.join(local,file),'source');
+  for (const file of ['change','Case','old','also']) await writeFile(path.join(remote,file),'old');
+  await symlink(path.join(local,'nested'),path.join(local,'link'),process.platform==='win32'?'junction':'dir');
+  const preview = only => lan.hostRequest('sftp-preview',{id,path:'/files',localDirectory:local,only,transferId:randomUUID()});
+  const first=await preview();
+  const find=(name,plan=first)=>plan.rows.find(r=>r.relative===name);
+  assert.equal(find('change').status,'changed');
+  assert.equal(find('old').status,'target');
+  assert.equal(find('new').status,'new');
+  assert.equal(find('nested/file').status,'new');
+  for(const name of ['kind','case','Case','link']) {
+    assert.equal(find(name).status,'conflict');
+    assert.equal(find(name).id,undefined);
+  }
+  assert.deepEqual((await readdir(remote)).sort(),['Case','also','change','kind','old']);
+  const upload=(file,options={},plan=first) => {
+    const row=find(file,plan);
+    return lan.hostRequest('sftp-upload',{id,localDirectory:row.from,path:row.to,name:row.name,localName:row.name,
+      preview:{plan:plan.plan,item:row.id},...options});
+  };
+  const visitor={token:randomUUID(),ensureCurrent(){}};
+  await assert.rejects(lan.hostRequest('sftp-preview',{id,path:'/files',localDirectory:local},undefined,visitor));
+  await assert.rejects(upload('new',{name:'other'}),/变化/);
+  await assert.rejects(upload('change'),/同名/);
+  assert.equal(await readFile(path.join(remote,'change'),'utf8'),'old');
+  await upload('change',{overwrite:true});
+  assert.equal(await readFile(path.join(remote,'change'),'utf8'),'source');
+  await upload('nested/file');
+  assert.deepEqual(await readdir(path.join(remote,'nested')),['file']);
+  assert.equal(await readFile(path.join(remote,'nested','file'),'utf8'),'source');
+  await writeFile(path.join(remote,'also'),'replaced');
+  await assert.rejects(upload('also',{overwrite:true}),/变化/);
+  assert.equal(await readFile(path.join(remote,'also'),'utf8'),'replaced');
+  await writeFile(path.join(local,'new'),'edited after preview');
+  await assert.rejects(upload('new'),/变化/);
+  const retry=await preview('new');
+  assert.deepEqual(retry.rows.map(r=>r.relative),['new']);
+  await upload('new',{},retry);
+  assert.equal(await readFile(path.join(remote,'new'),'utf8'),'edited after preview');
+  assert.equal(await readFile(path.join(remote,'old'),'utf8'),'old');
+  await assert.rejects(lstat(path.join(remote,'skip')),{code:'ENOENT'});
+  const second=await lan.hostRequest('file-open',{id:host});
+  await assert.rejects(upload('skip',{id:second.id}),/过期/);
+  await lan.hostRequest('terminal-close',{id});
+  await assert.rejects(upload('skip'),/断开/);
+});
 
 test('SSH verifies host identity, runs a PTY, and deploys portable Node through SFTP and SSH exec', {
   // The remote fixture executes the deployed PE or ELF binary on this runner.

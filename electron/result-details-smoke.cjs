@@ -126,4 +126,18 @@ module.exports = async function resultDetails({ js, wait, fill, click, pane }) {
   await js(`${inPane('.recipe-result button[aria-label="复制完整输出"]')}.click()`);
   await wait(`${inPane('.recipe-panel')}.textContent.includes('已复制完整结果')`);
   assert.equal(await clipboard.readText(), JSON.stringify(content));
+  await js(`(() => {
+    const panel = ${inPane('.recipe-exchange')};
+    panel.open = true;
+    const input = panel.querySelector('input[multiple]'), dt = new DataTransfer();
+    for (let i = 0; i < 10; i++) dt.items.add(new File([i === 4 ? '{' : '{}'], 'same.json'));
+    input.files = dt.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await wait(`${inPane('.recipe-exchange')}.textContent.includes('010-same.json.txt')`);
+  await click('运行所选 10 份', pane + ' .recipe-panel');
+  await wait(`${inPane('.recipe-panel')}.textContent.includes('已处理 10 份，失败 1 份')`);
+  await click('仅重试此文件', pane + ' .recipe-panel');
+  await wait(`${inPane('.recipe-panel')}.textContent.includes('已处理 10 份，失败 1 份') && !${inPane('.recipe-panel fieldset')}.disabled`);
+  assert.equal(await js(`${inPane('.recipe-exchange')}.querySelectorAll(':scope > ol > li').length`), 10);
 };

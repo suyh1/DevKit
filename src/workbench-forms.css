@@ -129,3 +129,23 @@ input[type=checkbox]:is(.form-check,.liquid-toggle):focus-visible { outline:var(
 
 .cron-preview-options>summary {cursor:pointer;color:var(--muted);padding:4px 0;}
 @media(max-width:780px){.text-workbench[data-tool="css-unit"] .compact-form textarea {min-height:3.5em;}}
+
+.regression-import { margin-block: 6px 12px; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+.regression-import summary { cursor: pointer; color: var(--accent); }
+.regression-import input[type=file] { width: 100%; min-width: 0; display: block; margin: 6px 0; }
+.regression-results, .regression-retry, .regression-budget { max-height: min(24dvh, 14rem); overflow: auto; overflow-wrap: anywhere; font-size: 13px; }
+.regression-retry { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.regression-retry label { display: inline-flex; align-items: center; gap: 4px; }
+.regression-retry input[type=checkbox], .regression-results input[type=checkbox] { width: auto; margin: 0; }
+.regression-import .regression-results { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.regression-import .regression-results label { display: inline-flex; align-items: center; gap: 6px; padding: 6px 2px; }
+
+.recipe-exchange { min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.recipe-exchange summary { cursor: pointer; color: var(--accent); }
+.recipe-exchange label, .recipe-exchange input { display: block; min-width: 0; max-width: 100%; margin-block: 8px; }
+.recipe-exchange ol { max-height: 26dvh; overflow: auto; }
+
+.backup-protection { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin: 0 0 12px; display: grid; gap: 9px; min-width: 0; font-size: 13px; }
+.backup-protection label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.backup-protection input[type=password] { flex: 1 1 170px; min-width: 0; }
+.backup-protection p { margin: 0; color: var(--muted); overflow-wrap: anywhere; line-height: 1.55; }

@@ -47,7 +47,7 @@ export function useWorkspaceGuard() {
   };
 }
 
-type ProjectOrigin = { name: string; id: string; opener?: HTMLElement | null };
+type ProjectOrigin = { name: string; id: string; opener?: HTMLElement | null; restore?: () => void };
 type ProjectVisit = ProjectOrigin & { destination: string };
 
 export function ProjectReturn({ page }: { page: string }) {
@@ -63,7 +63,11 @@ export function ProjectReturn({ page }: { page: string }) {
   return <button className="project-return" title={visit.name} onClick={() => {
     const anchor = visit.opener?.isConnected ? visit.opener : null;
     openWorkspaceLink('projects', anchor ? undefined : visit.id);
-    if (anchor) requestAnimationFrame(() => { anchor.focus({ preventScroll: true }); anchor.scrollIntoView({ block: 'nearest' }); });
+    if (anchor) requestAnimationFrame(() => {
+      anchor.focus({ preventScroll: true });
+      anchor.scrollIntoView({ block: 'nearest' });
+      visit.restore?.();
+    });
     setVisit(null);
   }}>返回项目 · {visit.name}</button>;
 }

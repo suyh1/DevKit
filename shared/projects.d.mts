@@ -13,8 +13,19 @@ export type Project = {
   url: string;
   enabled: boolean;
   query: QueryRow[];
-  resources?: Partial<Record<"http" | "jar" | "nginx" | "monitor", string>>;
+  resources?: ProjectResources;
 };
+export const projectModules: readonly ['http','jar','nginx','monitor'];
+export const resourceLimit: number;
+export type ProjectResources = {
+  version?: 2;
+  http?: string;
+  monitor?: string;
+  jar?: string | string[];
+  nginx?: string | string[];
+};
+export function projectResourceIds(resources: ProjectResources | undefined, module: typeof projectModules[number]): string[];
+export function changeProjectResource(resources: ProjectResources | undefined, module: 'jar'|'nginx', id: string, selected: boolean): ProjectResources;
 export type Profile = {
   id: string;
   name: string;

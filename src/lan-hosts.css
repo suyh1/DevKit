@@ -487,3 +487,38 @@
   .lan-heading-actions { justify-content: flex-start; }
   .lan-layout .lan-terminal-tabs [role=tab] small { display: none; }
 }
+
+/* Keep the active session and its controls reachable with long device names and a soft keyboard. */
+.lan-tool-items, .lan-terminal-message > *, .lan-session-controls > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.lan-terminal-message > [role=status] { white-space: normal; }
+.lan-terminal-area .lan-terminal-tabs [role=tab] strong {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.lan-terminal-area .lan-terminal-tabs [role=tab] span {
+  min-width: 0;
+}
+@container (max-width: 480px) {
+  .lan-dock-tools .lan-tool-group { grid-template-columns: minmax(0,1fr); gap: 4px; }
+  .lan-dock-tools .lan-tool-items { gap: 4px 8px; }
+  .lan-dock-tools .lan-tool-items button { min-height: 34px; }
+}
+@container lan-workspace (max-width: 620px) {
+  .lan-session-controls {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--surface);
+  }
+  .lan-layout-session .lan-terminal-message {
+    max-height: min(26dvh, 10rem);
+    overflow: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: 4px;
+  }
+  .lan-layout-session .lan-xterm { min-width: 0; min-height: 0; }
+}

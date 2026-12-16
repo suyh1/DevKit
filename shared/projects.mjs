@@ -30,12 +30,45 @@ const list = (value, max, label) =>
   Array.isArray(value) && value.length <= max
     ? value
     : fail(`${label}最多 ${max} 项。`);
+export const projectModules = ['http', 'jar', 'nginx', 'monitor'];
+export const resourceLimit = 100;
+
+// Keep the exact single-value representation of existing files on read. An
+// explicit edit to an instance list upgrades the association, not the profile.
+export function projectResourceIds(resources, module) {
+  const value = resources?.[module];
+  return value === undefined ? [] : Array.isArray(value) ? [...value] : [value];
+}
+export function changeProjectResource(resources, module, id, selected) {
+  const next = { ...resources };
+  const ids = new Set(projectResourceIds(next, module));
+  if (selected) ids.add(id);
+  else ids.delete(id);
+  if (ids.size) next[module] = [...ids];
+  else delete next[module];
+  if (Array.isArray(next.jar) || Array.isArray(next.nginx)) next.version = 2;
+  else delete next.version;
+  return projectResources(next);
+}
 function projectResources(value) {
   if (!record(value)) fail('项目资源关联格式无效。');
-  const entries = Object.entries(value);
-  if (entries.some(([module, resource]) => !['http', 'jar', 'nginx', 'monitor'].includes(module) ||
-    typeof resource !== 'string' || !/^[\w-]{1,100}(?::[\w-]{1,100})?$/.test(resource))) fail('项目关联的资源标识无效。');
-  return Object.fromEntries(entries);
+  const result = {};
+  if (Object.hasOwn(value, 'version') && value.version !== 2) fail('关联版本不支持，请升级后再编辑。');
+  for (const [module, resource] of Object.entries(value)) {
+    if (module === 'version') continue;
+    if (!projectModules.includes(module)) fail('项目关联的资源标识无效。');
+    const multiple = Array.isArray(resource);
+    if (multiple && (value.version !== 2 || !['jar','nginx'].includes(module)))
+      fail('关联列表缺少受支持的版本或类型。');
+    const ids = multiple ? list(resource, resourceLimit, '每类关联资源') : [resource];
+    for (const item of ids) if (typeof item !== 'string' || !/^[\w-]{1,100}(?::[\w-]{1,100})?$/.test(item))
+      fail('项目关联的资源标识无效。');
+    if (multiple && ids.length) {
+      result.version = 2;
+      result[module] = [...new Set(ids)];
+    } else if (!multiple) result[module] = resource;
+  }
+  return result;
 }
 function unique(items, key, label) {
   if (new Set(items.map((item) => item[key])).size !== items.length)

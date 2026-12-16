@@ -189,6 +189,16 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
           ]} />
         </div>
       </div>
+      <label className="library-compact-filter">
+        <span>分类</span>
+        <select aria-label="筛选工具分类" value={category} onChange={event => {
+          if (libraryPane.current) libraryPane.current.scrollTop = 0;
+          setCategory(event.target.value);
+        }}>
+          {['全部', ...categoryOrder].map(name => <option key={name} value={name}>{name}（{name === '全部' ? matches.length : matches.filter(({ item }) => item.category === name).length}）</option>)}
+        </select>
+        <span>{tasks.length} 个任务</span>
+      </label>
       {home ? <MotionGroup className="library-category-strip" role="group" aria-label="按工具分类筛选">
           {['全部', ...categoryOrder].map(name => <button type="button" key={name} aria-pressed={category === name}
             className={[(category === name ? 'selected' : ''), name === '全部' ? '' : 'category-' + categoryMeta[name].key].join(' ')} onClick={() => {
@@ -237,7 +247,10 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
           </div></footer>
         </article>;
       })}</div>
-      {!visible.length && !scopedTools.length ? <div className="library-empty">
+      {!tools.length ? <div className="library-empty">
+        <h3 role="status">当前没有可用工具</h3>
+        <p>请在设置中检查已启用的工具和插件。</p>
+      </div> : !visible.length && !scopedTools.length ? <div className="library-empty">
         {mode === 'favorites' ? <Star size={32} aria-hidden="true" /> : <Clock3 size={32} aria-hidden="true" />}
         <h3>{mode === 'favorites' ? '把常用工具收藏到这里' : '暂无最近使用的工具'}</h3>
         <p>{mode === 'favorites' ? '在工具库点击星标，即可在这里找到收藏的工具。' : '打开工具后，这里会记录本次会话使用过的工具。'}</p>

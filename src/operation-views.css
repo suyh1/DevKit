@@ -1,0 +1,344 @@
+/* Keep mounted streams and controls when the source list is folded. */
+.log-center .log-layout:is([data-stage="choose"], [data-stage="output"]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.log-center .log-layout:not([data-stage="compare"]) .source-resizer,
+.log-center .log-layout[data-stage="output"] .log-sources {
+  display: none;
+}
+.log-layout[data-stage="choose"] .log-source-list section {
+  display: grid;
+  align-items: start;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
+  gap: 6px;
+}
+.log-layout[data-stage="choose"] .log-source-item {
+  border-color: var(--line);
+}
+.log-layout[data-stage="choose"] .log-source-list h3 {
+  grid-column: 1/-1;
+}
+.log-layout[data-stage="choose"] .log-sources header > span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.log-center .log-sources :is(h3, strong),
+.log-center > button {
+  overflow-wrap: anywhere;
+}
+.log-center .log-sources {
+  min-width: 0;
+}
+.log-center .log-pane > header .path-summary {
+  font-size: 12px;
+  margin-top: 5px;
+}
+.log-center .log-pane > header .path-summary code {
+  max-height: 5em;
+  overflow: auto;
+}
+.log-center .log-pane > header strong,
+.log-center .log-pane-error {
+  display: block;
+  max-height: 4.2em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.log-center .log-switcher button {
+  max-width: min(24em, 75cqi);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@container log-center (max-width:720px) {
+  .log-layout[data-stage="choose"] .log-source-list {
+    max-height: max(14rem, 50dvh);
+  }
+  .log-layout[data-stage="compare"] .log-sources {
+    border-color: var(--accent);
+  }
+}
+.monitor-center .monitor-board {
+  grid-template-columns: minmax(0, 1fr);
+  container-type: inline-size;
+}
+.monitor-center .monitor-board[data-inspecting="true"] .monitor-list {
+  display: none;
+}
+.monitor-center .monitor-board[data-inspecting="true"] .monitor-return {
+  display: inline-flex;
+  margin-bottom: 12px;
+}
+.monitor-center .monitor-board[data-inspecting="false"] .monitor-return {
+  display: none;
+}
+.monitor-center .monitor-filters {
+  gap: 6px;
+}
+.monitor-filters button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: inherit;
+  border-radius: 7px;
+  padding: 7px 10px;
+  background: var(--soft);
+}
+.monitor-filters button[aria-pressed="true"] {
+  background: var(--tint);
+}
+.monitor-filters button[aria-pressed="true"] :is(span, strong) {
+  color: var(--accent);
+}
+.monitor-board .monitor-latest {
+  display: block;
+  font-size: 12px;
+  margin-top: 6px;
+}
+.monitor-board .monitor-card-select :is(h2, p) {
+  max-height: 3.1em;
+  overflow: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.monitor-board .monitor-card-select .monitor-cause {
+  color: var(--text);
+}
+.monitor-board .monitor-detail-heading {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.monitor-board .monitor-detail :is(code, p, small) {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.monitor-board .monitor-incidents {
+  max-height: min(340px, 46dvh);
+  overflow: auto;
+}
+.monitor-board summary,
+.network-operations summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+@container (max-width:600px) {
+  .monitor-board .monitor-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .monitor-board .monitor-card-select {
+    padding: 12px;
+  }
+  .monitor-board .monitor-card-select .monitor-card-stats {
+    display: none;
+  }
+  .monitor-board .monitor-card-select .monitor-latest {
+    margin-top: 4px;
+  }
+}
+.network-operations .network-title {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.network-operations .ops-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.network-operations .port-results {
+  container-type: inline-size;
+}
+.network-operations .port-results td {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.network-operations .port-results .port-actions {
+  min-width: 105px;
+  max-width: 20rem;
+}
+.network-operations .port-actions strong {
+  display: block;
+}
+.network-operations .port-actions button {
+  margin-top: 10px;
+  color: var(--error);
+}
+@media (min-width: 861px) {
+  .network-operations .ops-split[data-collapsed="true"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .network-operations .ops-split[data-collapsed="true"] > aside {
+    display: none;
+  }
+}
+@media (max-width: 860px) {
+  .network-operations .network-fold {
+    display: none;
+  }
+}
+@container (max-width:640px) {
+  .port-results .ops-table,
+  .port-results .ops-table tbody {
+    display: block;
+  }
+  .port-results .ops-table thead,
+  .port-results .ops-table :is(.port-address, .port-pid) {
+    display: none;
+  }
+  .port-results .ops-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+    padding: 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  .port-results .ops-table td {
+    border: 0;
+    padding: 0;
+  }
+  .port-results .ops-table :is(.port-name, .port-actions) {
+    grid-column: 1/-1;
+  }
+}
+.jar-center .jar-table-scroll {
+  max-height: none;
+  overflow-y: visible;
+}
+.jar-center .jar-table .path-summary {
+  max-width: 100%;
+  margin-top: 5px;
+  white-space: normal;
+}
+.jar-center .jar-group-toggle {
+  margin-inline-end: 12px;
+  font-weight: 500;
+}
+.jar-center .jar-row-actions .jar-primary {
+  background: var(--tint);
+  color: var(--accent);
+  font-weight: 600;
+}
+.jar-center .jar-toolbar .jar-host-filter {
+  max-width: 100%;
+  min-width: 0;
+}
+.jar-center .jar-toolbar .jar-host-filter select {
+  min-width: 0;
+  max-width: 100%;
+}
+.jar-center.jar-compact .jar-instance .jar-row-actions {
+  flex-wrap: wrap;
+}
+.jar-center.jar-compact .jar-table .jar-instance td:first-child {
+  grid-column: 1/-1;
+}
+.jar-center.jar-compact .jar-table .jar-instance td:nth-child(2) {
+  grid-column: 1/-1;
+}
+/* Only the full output dialog owns a pinned toolbar. Each row keeps its own actions in flow. */
+.jar-center.jar-compact .jar-table .jar-instance td:last-child {
+  background: var(--surface);
+}
+.jar-center .jar-output-dialog .jar-log-tools {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+}
+.log-center .log-browse-toggle span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.ng-center .ng-instance-select > :is(span,code) {
+  max-width: 100%;
+  min-width: 0;
+  width: 100%;
+}
+.ng-center .ng-instance-select > span {
+  flex-wrap: wrap;
+}
+.ng-center .ng-instance-select strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.ng-center .ng-instance-heading h2 {
+  overflow-wrap: anywhere;
+  max-height: 6em;
+  overflow: auto;
+}
+.ng-center .ng-file-selector {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 16px;
+}
+.ng-center .ng-file-selector button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ng-center .ng-file-picker {
+  display: grid;
+  gap: 6px;
+  max-height: 60dvh;
+  overflow: auto;
+}
+.ng-center .ng-file-picker button {
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.ng-center .ng-file-picker button[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--accent);
+}
+.ng-center .ng-detail .ng-file-tabs.ng-files-folded,
+.ng-center .ng-file-selector .ng-browse-files {
+  display: none;
+}
+.ng-center .ng-pinned-target {
+  flex: 1 0 6em;
+  min-width: 0;
+  max-width: min(30%, 22em);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+}
+.ng-center .ng-review-modal :is(h3, small, p, button) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.ng-center .ng-review-modal footer {
+  flex-wrap: wrap;
+}
+@media (max-width: 760px) {
+  .ng-center .ng-detail .ng-file-tabs,
+  .ng-center .ng-file-selector .ng-fold-files {
+    display: none;
+  }
+  .ng-center .ng-file-selector .ng-browse-files {
+    display: inline-flex;
+  }
+  .ng-center .ng-review-modal[open] {
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    max-width: 100%;
+  }
+  .ng-center .ng-editor-heading {
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
+}

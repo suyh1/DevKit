@@ -5,6 +5,7 @@ import { MotionDetails, useMotionList, useSkeletonMorph, MotionButton, MotionPre
 import { buttonFeedback, copyText } from './motion-primitives';
 import ProjectComparison from './ProjectComparison';
 import './features.css';
+import './project-directory.css';
 import { useEffect, useRef, useState } from "react";
 import {
   FolderKanban,
@@ -99,7 +100,16 @@ export default function ProjectCenter({
   const [loadedSession, setSession] = useState<Session | null>(null),
     [data, setData] = useState<ProjectState | null>(null);
   const narrow = useNarrowWorkspace();
-  const [profilesOpen,setProfilesOpen] = useState(false);
+  const [profilesOpen, setProfilesOpen] = useState(false);
+  const [pinnedProfiles, setPinnedProfiles] = useState<boolean | null>(null);
+  const showProfiles = narrow ? profilesOpen : pinnedProfiles ?? (data?.profiles.length ?? 0) >= 4;
+  const switcher = useRef<HTMLButtonElement>(null);
+  function switchProfile(id: string) {
+    setActive(id);
+    setGroup("");
+    setProfilesOpen(false);
+    if (narrow && profilesOpen) requestAnimationFrame(() => switcher.current?.focus());
+  }
   const [active, setActive] = useState(
       () => projectPreference("devkit:project-profile") || "",
     ),
@@ -494,6 +504,15 @@ export default function ProjectCenter({
 
           </div>
         </div>
+        <div className="pc-profile-picker">
+          <select aria-label="切换配置档案" value={profile.id} title={profile.name} disabled={busy} onChange={event => switchProfile(event.target.value)}>
+            {data.profiles.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+          <button type="button" ref={switcher} className="secondary-button pc-profile-switch"
+            aria-expanded={showProfiles} onClick={() => narrow ? setProfilesOpen(!profilesOpen) : setPinnedProfiles(!showProfiles)}>
+            {showProfiles ? '收起档案' : canEdit ? '管理档案' : '档案列表'}
+          </button>
+        </div>
         <div className="pc-actions"><MotionButton outcome={error ? "error" : ""} busy={busy} className="secondary-button" disabled={busy || data.profiles.length < 2} onClick={() => setComparisonOpen(true)}>对比方案</MotionButton>
           <span className="pc-role">
             <ShieldCheck size={13} />
@@ -525,9 +544,8 @@ export default function ProjectCenter({
         </p>
       )}
 
-      <div className="pc-shell">
-        {narrow && <button className="secondary-button pc-profile-switch" aria-expanded={profilesOpen} onClick={() => setProfilesOpen(!profilesOpen)}>当前档案 · {profile.name}　切换或管理</button>}
-        <aside hidden={narrow && !profilesOpen} className="pc-profiles" tabIndex={0} aria-label="配置档案">
+      <div className="pc-shell" data-profiles-open={showProfiles}>
+        <aside hidden={!showProfiles} className="pc-profiles" tabIndex={0} aria-label="配置档案">
           <div className="pc-section-title">
             <strong>配置档案</strong>
             <MotionButton outcome={error ? "error" : ""} busy={busy}
@@ -555,11 +573,7 @@ export default function ProjectCenter({
               className={`pc-profile ${profile.id === item.id ? "selected" : ""}`}
               aria-pressed={profile.id === item.id}
               disabled={busy}
-              onClick={() => {
-                setActive(item.id); setProfilesOpen(false);
-                if (narrow) requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(".pc-profile-switch")?.focus());
-                setGroup("");
-              }}
+              onClick={() => switchProfile(item.id)}
             >
               <strong>{item.name}</strong>
               <small>
@@ -812,12 +826,11 @@ export default function ProjectCenter({
                   </MotionButton>
               )}
             </>}
-            {(projects.length > 0 || selectedProjects.length > 0) && <button
+            {!!selectedProjects.length && <button
                 type="button"
-                className={selectedProjects.length ? undefined : "text-button"}
                 onClick={() =>
                   void copy(
-                    (selectedProjects.length ? selectedProjects : projects)
+                    selectedProjects
                       .map(
                         (item) =>
                           `${item.name}\t${resolveProject(item, profile).url || "配置异常"}`,
@@ -826,7 +839,7 @@ export default function ProjectCenter({
                   )
                 }
               >
-                <Copy size={14} aria-hidden="true" /><span>{selectedProjects.length ? "复制所选清单" : "复制当前清单"}</span>
+                <Copy size={14} aria-hidden="true" /><span>复制所选清单</span>
             </button>}
           </div>
           {!projects.length && (
@@ -1054,6 +1067,10 @@ export default function ProjectCenter({
             })}
           </div>
           <footer className="pc-footer">
+            {!!projects.length && <button type="button" className="text-button"
+              onClick={() => void copy(projects.map(item => `${item.name}\t${resolveProject(item, profile).url || "配置异常"}`).join("\n"))}>
+              <Copy size={14} aria-hidden="true" />复制当前清单
+            </button>}
             <button
               className="text-button"
               onClick={() =>

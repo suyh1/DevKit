@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { openAsBlob } from 'node:fs';
+import { openArchive } from './config-encryption.mjs';
 import { lstat, mkdir, mkdtemp, open, readFile, readdir, rename, rm, statfs, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { acquireProjectLock } from './project-lock.mjs';
@@ -60,7 +60,7 @@ async function extractInventory(entry) {
 async function extract(source, destination, parent) {
   const zip = await import('@zip.js/zip.js');
   const { BlobReader, ZipReader } = zip;
-  const reader = new ZipReader(new BlobReader(await openAsBlob(source)), { strictness: 'strict', useWebWorkers: false });
+  const reader = new ZipReader(new BlobReader(source), { strictness: 'strict', useWebWorkers: false });
   const entries = [], names = new Set(), files = new Set();
   const disk = await statfs(parent, { bigint: true });
   let size = 0n, fileCount = 0, entryCount = 0, inventory;
@@ -134,7 +134,7 @@ function localTimestamp(date = new Date()) {
   return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
 }
 
-export async function prepareConfigRestore(directory, source, plugins) {
+export async function prepareConfigRestore(directory, source, plugins, password) {
   const paths = locations(directory);
   await mkdir(paths.target, { recursive: true, mode: 0o700 });
   await directoryExists(paths.target);
@@ -150,7 +150,7 @@ export async function prepareConfigRestore(directory, source, plugins) {
     await rm(temporary, { recursive: true, force: true });
   };
   try {
-    const { files, ...inventory } = await extract(source, path.join(temporary, 'configs'), paths.area);
+    const { files, ...inventory } = await extract(await openArchive(source, password), path.join(temporary, 'configs'), paths.area);
     const backupName = `${paths.name}-before-restore-${localTimestamp()}-${randomUUID().slice(0, 8)}`;
     const metadata = { backupName, filename: path.basename(source), files, ...inventory };
     await writeFile(path.join(temporary, 'restore.json'), JSON.stringify(metadata), { flag: 'wx', mode: 0o600 });

@@ -1,7 +1,9 @@
 import { useActiveCatalog } from './active-catalog';
 import { TextInput } from './TextControl';
 import { MotionReveal, MotionGroup } from './Motion';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { groupPalette, nextPaletteGroup, paletteGroup } from './surface-layout';
+import './surface-navigation.css';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { animate, reducedMotion } from './motion-primitives';
 import { Search, ArrowUp, ArrowDown, CornerDownLeft, X, SearchX } from 'lucide-react';
 import { tools, type Options, type ToolId } from './tools';
@@ -57,6 +59,7 @@ export default function CommandPalette({ open, resumeQuery, onClose, onChoose, f
       ];
     const taskResults = onResume ? tasks.flatMap((task, index) => {
       const tool = tools.find(item => item.id === task.toolId)!;
+      if (!tool || !hasTool(task.toolId)) return [];
       const file = task.fileName || task.originFile;
       const title = file || tool.name;
       const detail = [file && tool.name, '任务 ' + (index + 1)].filter(Boolean).join(' · ');
@@ -77,7 +80,7 @@ export default function CommandPalette({ open, resumeQuery, onClose, onChoose, f
     if (normalized) entries.sort((a, b) =>
       Number(b.title.normalize('NFKC').toLowerCase() === normalized) - Number(a.title.normalize('NFKC').toLowerCase() === normalized)
       || Number(b.taskMatch) - Number(a.taskMatch));
-    return { entries, localCount: taskResults.length + toolResults.length, sharedCount: sharedResults.length };
+    return { entries: groupPalette(entries), localCount: taskResults.length + toolResults.length, sharedCount: sharedResults.length };
   }, [open, query, suggested, scope, tasks, onChoose, onResume, favorites, recent, pages, resources, hasTool]);
   const total = entries.length;
   const visible = entries.slice(0, limit);
@@ -123,6 +126,13 @@ export default function CommandPalette({ open, resumeQuery, onClose, onChoose, f
   return <dialog ref={dialog} className="command-dialog motion-native" aria-label={onChoose ? '搜索工具与资源' : '搜索共享资源'} onCancel={event => { event.preventDefault(); if (!composing.current) onClose(); }} onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
     <div className="command-search"><Search size={20} /><TextInput embedded ref={input} aria-label={onChoose ? '搜索全部工具' : '搜索共享资源'} role="combobox" aria-expanded="true" aria-controls="command-results" aria-activedescendant={index < total ? `command-${index}` : undefined} autoComplete="off" placeholder={onChoose ? '搜用途、文件名或资源，如“压缩包对比”' : '搜索栏目、实例、接口或监控…'} value={query} onChange={event => { setQuery(event.target.value); resetSelection(); }} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} onKeyDown={event => {
       if (composing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) { event.stopPropagation(); return; }
+      if (event.altKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+        event.preventDefault();
+        const next = nextPaletteGroup(entries, index, event.key === 'ArrowDown' ? 1 : -1);
+        if (next >= limit) setLimit(Math.ceil((next + 1) / 70) * 70);
+        setSelection(entries[next]?.key ?? '');
+        return;
+      }
       if (event.key === 'ArrowDown') { event.preventDefault(); if (index + 1 === keys.length && keys.length < total) showMore(); else setSelection(keys[Math.min(index + 1, keys.length - 1)] || ''); }
       if (event.key === 'ArrowUp') { event.preventDefault(); setSelection(keys[Math.max(0, index - 1)] || ''); }
       if (event.key === 'Enter' && index < total) { event.preventDefault(); choose(index, event.shiftKey); }
@@ -139,14 +149,17 @@ export default function CommandPalette({ open, resumeQuery, onClose, onChoose, f
         {unavailable && <button type="button" onClick={retry}>重试本地语义匹配</button>}
         {showScopes && scope !== 'all' && <button type="button" onClick={() => { setScope('all'); resetSelection(); input.current?.focus(); }}>搜索全部范围</button>}</div>}
       {visible.map(({ key, title, detail, action, Icon, category }, position) =>
-        <button key={key} id={`command-${position}`} role="option" tabIndex={-1} onMouseDown={event => event.preventDefault()}
+        <Fragment key={key}>
+        {(position === 0 || paletteGroup(visible[position - 1].action) !== paletteGroup(action)) &&
+          <div className="command-group-title" role="presentation">{paletteGroup(action)}</div>}
+        <button id={`command-${position}`} role="option" tabIndex={-1} onMouseDown={event => event.preventDefault()}
           aria-selected={index === position} className={`command-result ${index === position ? 'selected' : ''}`}
           onMouseMove={() => setSelection(key)} onClick={() => choose(position)}>
           <span className={`tool-icon category-${category}`}><Icon size={18} /></span>
           <span><strong>{title}</strong><small className={query.trim() && action === '打开工具' ? 'command-tool-purpose' : undefined}>{detail}</small></span><span className="command-category">{action}</span><CornerDownLeft size={15} />
-        </button>)}
+        </button></Fragment>)}
     </MotionGroup></MotionReveal>
     {keys.length < total && <button className="secondary-button command-more" onClick={showMore}>显示更多</button>}
-    <div className="command-footer"><span><ArrowUp size={12} /><ArrowDown size={12} />选择</span><span><CornerDownLeft size={12} />打开</span><span><kbd>Esc</kbd>关闭</span></div>
+    <div className="command-footer"><span className="group-shortcut">Alt + ↑↓ 切组</span><span><ArrowUp size={12} /><ArrowDown size={12} />选择</span><span><CornerDownLeft size={12} />打开</span><span><kbd>Esc</kbd>关闭</span></div>
   </dialog>;
 }

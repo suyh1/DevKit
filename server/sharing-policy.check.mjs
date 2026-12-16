@@ -68,6 +68,19 @@ test('network settings require distinct profile editing and host control rights'
   assert.deepEqual(await hub.request('net-diag', 'remove-profile', saved, editor), { profiles: [] });
 });
 
+test('port actions reject outdated listener signatures before any signal', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'devkit-port-change-'));
+  const sample = { protocol: 'TCP', address: '127.0.0.1', pid: 2147483646, port: 56789, process: 'fixture' };
+  const hub = await createOpsHub(root, { readPorts: async () => [sample] });
+  t.after(async () => { await hub.close(); await rm(root, { recursive: true, force: true }); });
+  const kill = t.mock.method(process, 'kill', () => { throw Error('unexpected signal'); });
+  for (const change of [{ pid: sample.pid - 1 }, { protocol: 'UDP' }, { address: '::1' }, { port: 56790 }, { process: 'changed' }]) {
+    await assert.rejects(hub.request('net-diag', 'kill-port', { ...sample, ...change }), { status: 409 });
+  }
+  await assert.rejects(hub.request('net-diag', 'kill-port', { pid: sample.pid }), { status: 409 });
+  assert.equal(kill.mock.callCount(), 0);
+});
+
 async function freePort() {
   const server = net.createServer();
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -355,6 +368,41 @@ test('named grants intersect publication permissions and removing one visitor re
   assert.ok(!JSON.stringify(records).includes(visitors[1].password));
   assert.ok(!JSON.stringify(await store.settings()).includes(visitors[1].password));
 }));
+
+test('project state and snapshots hide denied associations and preserve them on projected saves', () =>
+  fixture(async ({ store, start, call }) => {
+    const data = await store.get();
+    data.profiles[0].projects = [{
+      id:'sample',name:'Orders',code:'orders',description:'',group:'',url:'https://example.test',query:[],enabled:true,
+      resources:{version:2,jar:['a:one','b:two'],nginx:['secret:edge'],monitor:'hidden-monitor'},
+    }];
+    const saved = await store.save(data,data.revision);
+    const backup = await store.backup('portal projection');
+    const services = emptySharingServices();
+    Object.assign(services.projects, { enabled: true, edit: true });
+    services.jar.enabled = true;
+    await start(services);
+    const state = await (await call('/api/projects/state')).json();
+    assert.deepEqual(state.profiles[0].projects[0].resources,{version:2,jar:['a:one','b:two']});
+    const snapshot = await (await call('/api/projects/snapshot',{id:backup})).json();
+    assert.doesNotMatch(JSON.stringify(snapshot),/secret:edge|hidden-monitor/);
+    const attempt = {data:state,revision:saved.revision};
+    assert.equal((await call('/api/projects/state',attempt,'PUT')).status,409);
+    const edited = attempt.data.profiles[0].projects[0];
+    edited.resources.nginx = ['denied'];
+    const write = () => call('/api/projects/state',{...attempt,resourceVersion:2},'PUT');
+    assert.equal((await write()).status,403);
+    delete edited.resources.nginx;
+    edited.resources.jar.shift();
+    const result = await write();
+    assert.equal(result.status,200);
+    assert.doesNotMatch(await result.text(),/secret:edge|hidden-monitor/);
+    assert.deepEqual((await store.get()).profiles[0].projects[0].resources,
+      {version:2,jar:['b:two'],nginx:['secret:edge'],monitor:'hidden-monitor'});
+    assert.equal((await write()).status,409);
+    const restored=await store.restore(backup,saved.revision+1);
+    assert.deepEqual(restored.profiles[0].projects[0].resources,data.profiles[0].projects[0].resources);
+  }));
 
 test("each service can be the only service and disabled routes remain inaccessible after login", () =>
   fixture(async ({ host, start, call, options }) => {

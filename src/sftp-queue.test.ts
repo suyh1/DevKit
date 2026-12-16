@@ -29,6 +29,31 @@ function setup() {
   return { queue, sites };
 }
 describe('SFTP 传输队列', () => {
+  it('预演任务等待手动启动，失败后只替换该项且再次等待确认',async()=>{
+    const { queue }=setup();
+    const calls: unknown[]=[];
+    vi.mocked(lanRequest).mockImplementation(async(action,value)=>{
+      if(action==='sftp-upload'){
+        calls.push(value);
+        if(calls.length===1)throw Error('预演后目录或文件已变化');
+      }
+      return {};
+    });
+    const preview={plan:'old',item:'selected',relative:'sub/one',from:'/local/sub',to:'/remote/sub',local:'/local',remote:'/remote'};
+    const file={...children[0],preview};
+    queue.add('local',[file],'/local','/remote',true);
+    expect(calls).toHaveLength(0);
+    queue.process();
+    await vi.waitFor(()=>expect(queue.jobs[0].state).toBe('failed'));
+    expect(calls[0]).toMatchObject({path:'/remote/sub',localDirectory:'/local/sub',overwrite:false,preview:{plan:'old',item:'selected'}});
+    queue.replacePreview(queue.jobs[0],{...file,preview:{...preview,plan:'fresh'}});
+    expect(queue.jobs[0].state).toBe('held');
+    expect(calls).toHaveLength(1);
+    queue.process();
+    await vi.waitFor(()=>expect(queue.jobs[0].state).toBe('done'));
+    expect(calls[1]).toMatchObject({preview:{plan:'fresh',item:'selected'}});
+    queue.dispose();
+  });
   it('选择文件夹后直接打开，随后选择的独立文件在选区根目录显示', async () => {
     const site = new BrowserSite();
     expect(site.empty).toBe(true);

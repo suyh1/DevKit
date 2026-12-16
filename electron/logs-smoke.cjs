@@ -46,6 +46,7 @@ module.exports = async (window, output) => {
     await fs.writeFile(path.resolve(folder, `app${index}.log`), `INFO started ${index}\nERROR failure ${index} password=private-value\n`);
     const state = await ipc('devkitJar', 'get'); await ipc('devkitJar', 'upsert', { revision: state.revision, instance: { name, jar: filename, logMode: 'file' } });
   }
+  await fs.writeFile(path.join(folder,'app0.log.1'), '2026-11-01T08:00:00Z ArchiveException token=archived-secret\n    at archiveFixture\n');
   const nginx = await ipc('devkitNginx', 'get'); await ipc('devkitNginx', 'upsert', { revision: nginx.revision, instance: { name: '网关', main, files: [], prefix: path.resolve(folder), executable: '', platform: process.platform } });
   let remote;
   try {
@@ -82,10 +83,31 @@ module.exports = async (window, output) => {
       await wait(window.webContents, `document.querySelector('.breadcrumb strong')?.textContent===${JSON.stringify(name)}&&!document.querySelector('.shared-nav-panel')`);
     }
     await wait(window.webContents, `document.querySelectorAll('.log-source-list input[type=checkbox]').length===4`);
+    assert.equal(await js(`document.querySelector('.log-layout')?.dataset.stage`), 'choose');
+    assert.equal(await js(`!!document.querySelector('.log-toolbar')`), false, 'Filtering starts with a selected stream');
     await js(`document.querySelectorAll('.log-source-list input').forEach(e=>e.click())`);
+    await wait(window.webContents, `!!document.querySelector('.log-show-output')`);
+    await js(`document.querySelector('.log-show-output').click()`);
+    await wait(window.webContents, `document.querySelector('.log-layout')?.dataset.stage==='output' && document.querySelector('.log-sources').hidden`);
     await wait(window.webContents, `document.querySelectorAll('.log-pane').length===4&&[...document.querySelectorAll('.log-pane pre')].every(e=>e.textContent.includes('INFO'))`);
     assert.equal(await js(`document.querySelector('.log-panels').textContent.includes('private-value')`), false, 'Display masking is on by default');
     await checkFooters(window.webContents, 4);
+    await js(`document.querySelector('.log-pane .log-history-open').click()`);
+    await wait(window.webContents, `!!document.querySelector('dialog[open] .log-history')`);
+    await js(`(()=>{const field=document.querySelector('.log-history form input');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'ArchiveException');
+      field.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await wait(window.webContents, `!document.querySelector('.log-history form button').disabled`);
+    await click('预览文件');
+    await wait(window.webContents, `document.querySelector('.log-history')?.textContent.includes('app0.log.1')`);
+    await click('搜索以上文件');
+    await wait(window.webContents, `!!document.querySelector('.log-history-list summary')`);
+    await js(`document.querySelector('.log-history-list summary').click()`);
+    const stack = await js(`document.querySelector('.log-history-list details[open] pre').textContent`);
+    assert.match(stack,/archiveFixture/);
+    assert.doesNotMatch(stack,/archived-secret/);
+    await js(`document.querySelector('[aria-label="返回实时日志"]').click()`);
+    await wait(window.webContents, `!document.querySelector('.log-history') && document.querySelectorAll('.log-pane').length===4`);
     window.setMinimumSize(360, 600);
     window.setContentSize(390, 780);
     await wait(window.webContents, `[...document.querySelectorAll('.log-pane')].filter(node => node.getClientRects().length).length === 1`);

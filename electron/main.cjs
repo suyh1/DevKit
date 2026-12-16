@@ -483,11 +483,12 @@ app.whenReady().then(async () => {
         const preview = { id: randomUUID(), task: (async () => {
           const selected = await dialog.showOpenDialog(window, {
             title: '选择 DevKit 配置备份', properties: ['openFile'],
-            filters: [{ name: 'DevKit 配置 ZIP', extensions: ['zip'] }],
+            filters: value?.password === undefined ? [{ name: 'DevKit 配置 ZIP', extensions: ['zip'] }]
+              : [{ name: 'DevKit 加密备份', extensions: ['dkcfg'] }],
           });
           if (selected.canceled || !selected.filePaths.length) return undefined;
           const { prepareConfigRestore } = await import('./server/config-restore.mjs');
-          return prepareConfigRestore(projectStorage.directory, selected.filePaths[0], plugins);
+          return prepareConfigRestore(projectStorage.directory, selected.filePaths[0], plugins, value?.password);
         })() };
         configRestorePreview = preview;
         try {
@@ -537,10 +538,15 @@ app.whenReady().then(async () => {
         return { data: '已取消下次启动时的配置恢复。' };
       }
       if (action === 'download-configs') {
-        const result = await dialog.showSaveDialog(window, { title: '保存工作台配置备份', defaultPath: 'DevKit-configs.zip', filters: [{ name: 'ZIP', extensions: ['zip'] }] });
+        const encrypted = value?.password !== undefined;
+        const extension = encrypted ? 'dkcfg' : 'zip';
+        const result = await dialog.showSaveDialog(window, { title: encrypted ? '保存加密配置备份' : '保存工作台配置备份',
+          defaultPath: 'DevKit-configs.' + extension, filters: [{ name: encrypted ? 'DevKit 加密备份' : 'ZIP', extensions: [extension] }] });
         if (result.canceled || !result.filePath) return { data: '' };
         const { saveConfigArchive } = await import('./server/config-archive.mjs');
-        await saveConfigArchive(projectStorage.directory, result.filePath, plugins);
+        if (!encrypted && /\.dkcfg$/i.test(result.filePath)) throw Error('请开启口令保护再保存 .dkcfg 文件。');
+        if (encrypted && !/\.dkcfg$/i.test(result.filePath)) throw Error('加密配置备份请使用 .dkcfg 扩展名。');
+        await saveConfigArchive(projectStorage.directory, result.filePath, plugins, value?.password);
         return { data: '已保存到 ' + result.filePath };
       }
       if (action === 'open-configs') {

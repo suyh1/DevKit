@@ -151,8 +151,10 @@ async function move(from, to) {
   for (let n = 0; ; n++) {
     try { await rename(from, to); return; }
     catch (error) {
-      if (process.platform !== 'win32' || n >= 8 || !['EPERM','EBUSY','EACCES'].includes(error.code)) throw error;
-      await delay(35 * (n + 1));
+      // Windows may hold an extracted directory open briefly. Keep the
+      // atomic move and rollback path, and cap the total wait at 6.3 s.
+      if (process.platform !== 'win32' || n >= 20 || !['EPERM','EBUSY','EACCES'].includes(error.code)) throw error;
+      await delay(Math.min(350, 70 * (n + 1)));
     }
   }
 }

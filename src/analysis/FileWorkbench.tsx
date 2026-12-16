@@ -18,6 +18,8 @@ import { copyText } from '../motion-primitives';
 import type { FileReport } from './file-analysis';
 import { parseHexInput } from './binary-struct';
 import { exportImageSource, imageReport, imageTools, type ImageReport } from './images';
+import { toolFamily } from '../tool-layout';
+import { focusVisible } from '../surface-layout';
 import './analysis.css';
 
 function useUrl(blob?: Blob) {
@@ -234,11 +236,23 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
       </div>
     );
   };
+  const family = toolFamily(id);
+  const inputPanel = useRef<HTMLElement>(null), outputPanel = useRef<HTMLElement>(null);
   const summary = report?.summary ?? images?.summary,
     exportText = report?.data ?? report?.rows ?? images?.text;
+  const hasResult = !!(summary || error || Header || busy);
+  useEffect(() => {
+    if (!family || busy || !summary && !error) return;
+    const panel = outputPanel.current;
+    if (!panel || panel.clientWidth >= 900 || !panel.getClientRects().length) return;
+    const frame = requestAnimationFrame(() => focusVisible(panel, 'start'));
+    return () => cancelAnimationFrame(frame);
+  }, [summary, error, family, busy]);
   return (
     <section
       className="analysis-file file-workbench"
+      data-family={family}
+      data-has-result={hasResult}
       data-file-tool={id}
       tabIndex={id === 'qr-code' ? 0 : undefined}
       onPaste={(e) => {
@@ -254,7 +268,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
       }}
     >
       <div className="devkit-bento file-layout">
-        <section className="file-input-panel">
+        <section className="file-input-panel" ref={inputPanel} tabIndex={-1}>
           <div className="file-panel-title">
             <FileInput size={18} />
             <h2>{view?.title ?? spec?.inputLabel ?? '二维码图片'}</h2>
@@ -393,7 +407,8 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
           </p>
           </details>
         </section>
-        <section className="file-output-panel">
+        <section className="file-output-panel" ref={outputPanel} tabIndex={-1}>
+          {family && hasResult && <button type="button" className="text-button file-review-input" onClick={() => focusVisible(inputPanel.current, 'start')}>返回输入</button>}
           {Header ? (
             <Header {...controls} src={file && file.size <= 64 * 1024 * 1024 ? original : ''} hasFile={!!file} />
           ) : (

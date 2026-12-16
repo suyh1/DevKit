@@ -10,6 +10,7 @@ import path from "node:path";
 import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
 import { probeProjects } from "./project-probe.mjs";
+import { mergeProjectEdit, projectView } from "./project-access.mjs";
 import { createSharedWorkspaces, reservedSessionAction } from './shared-workspaces.mjs';
 import { restoredServices, sharingServices, sharingAliases, hasLegacySharing, visitorServices } from '../shared/sharing.mjs';
 import { createSharingAudit, matchesPassword, passwordRecord, updateVisitors } from './sharing-visitors.mjs';
@@ -441,8 +442,11 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           if (
             url.pathname === "/api/projects/state" &&
             request.method === "GET"
-          )
-            return json(200, await store.get());
+          ) {
+            const data = await store.get();
+            ensureCurrentSession();
+            return json(200, projectView(data, services));
+          }
           if (section === 'net-diag' && operation) {
             const access = services[section];
             if (!access.enabled) return json(404, { error: '此栏目未开放。' });
@@ -527,9 +531,14 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           ) {
             const value = await body();
             ensureCurrentSession();
-            const saved = await store.save(value.data, value.revision);
+            const current = await store.get();
+            ensureCurrentSession();
+            if (current.revision !== value.revision) return json(409, { error: '其他使用者已更新数据，请刷新后合并修改。' });
+            const data = mergeProjectEdit(current, value.data, services, value.resourceVersion);
+            const saved = await store.save(data, value.revision);
             audit.record(session.visitor, 'projects.save', 'ok');
-            return json(200, saved);
+            ensureCurrentSession();
+            return json(200, projectView(saved, services));
           }
           if (
             url.pathname === "/api/projects/snapshots" &&
@@ -539,7 +548,9 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           if (url.pathname === '/api/projects/snapshot' && request.method === 'POST') {
             const value = await body();
             ensureCurrentSession();
-            return json(200, await store.snapshot(value.id));
+            const data = await store.snapshot(value.id);
+            ensureCurrentSession();
+            return json(200, projectView(data, services));
           }
           if (
             url.pathname === "/api/projects/backup" &&
@@ -559,7 +570,8 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             ensureCurrentSession();
             const restored = await store.restore(value.id, value.revision);
             audit.record(session.visitor, 'projects.restore', 'ok');
-            return json(200, restored);
+            ensureCurrentSession();
+            return json(200, projectView(restored, services));
           }
           return json(404, { error: "接口不存在。" });
           }

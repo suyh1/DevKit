@@ -20,6 +20,7 @@ export function createSharedWorkspaces({ nginx, library, jar, monitor, logs, lan
   const clients = new Map();
   const managedSessions = new Map();
   function releaseManaged(token) {
+    logs?.()?.releaseHistory?.(token);
     lan?.()?.release(token);
     void jar?.()?.releaseSession?.(token)?.catch(() => {});
   }
@@ -101,7 +102,13 @@ export function createSharedWorkspaces({ nginx, library, jar, monitor, logs, lan
         if (payload?.scope === 'local' && payload.logAccess) {
           for (const key of ['jar', 'nginx', 'export', 'raw']) access[key] &&= payload.logAccess[key] === true;
         }
-        return manage(token, () => manager.request(action, payload, access, token));
+        return manage(token, session => {
+          if (payload?.history) access.ensureCurrent = () => {
+            if (session.closed) fail(401, '日志共享会话已结束。');
+            ensureCurrentSession();
+          };
+          return manager.request(action, payload, access, token);
+        });
       }
       if (module === 'monitor') {
         const { enabled, edit, control } = services.monitor;

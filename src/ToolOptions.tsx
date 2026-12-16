@@ -79,6 +79,8 @@ const fields: Partial<Record<ToolId, Field[]>> = {
   regex: [{ key: 'mode', label: '处理方式', entries: [['match', '匹配'], ['replace', '替换']] }, { key: 'pattern', label: '表达式', placeholder: '输入 JavaScript 正则' }, { key: 'flags', label: '标志', placeholder: 'gim' }],
 };
 
+export const recipeOptionFields = (id: ToolId) => fields[id] ?? [];
+
 // Place options beside the document they describe. Modes that switch the layout stay accessible in the toolbar.
 const inputFields: Partial<Record<ToolId, string[]>> = {
   json: ['indent'],

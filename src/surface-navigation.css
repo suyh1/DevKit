@@ -1,0 +1,85 @@
+/* tabRange keeps every visible tab in the strip. While resizing, the selection
+   animation can extend beyond it. A temporary scrollbar would move the workspace. */
+.workspace-tabs-group .task-tabs { overflow: clip; }
+.workspace-tabs-group .task-tabs :focus-visible { outline-offset: -2px; }
+.workspace-tabs-group .task-tabs > .task-tab[hidden] { display: none; }
+.workspace-tabs-group .task-tabs > .task-tab:not([hidden]) {
+  flex: 1 1 144px;
+  min-width: 0;
+  max-width: 230px;
+}
+.workspace-tabs-group .task-tab [role=tab] > svg { flex: none; }
+.open-tabs-menu .action-popover {
+  min-width: min(18rem, calc(100vw - 12px));
+  scroll-padding-block-start: 54px;
+  overscroll-behavior: contain;
+}
+.open-tabs-menu .tab-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 6px;
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: var(--surface);
+}
+.tab-filter input { flex: 1; min-width: 0; }
+.tab-filter small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.open-tabs-menu .action-popover button span { min-width: 0; overflow-wrap: anywhere; }
+
+.command-dialog .command-group-title {
+  padding: 10px 12px 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.command-dialog .command-results { overscroll-behavior: contain; scroll-padding-block: 8px; }
+.command-dialog .command-result > span:nth-child(2) { min-width: 0; }
+.command-dialog .command-result :is(strong, small) { overflow-wrap: anywhere; }
+@media (max-width: 480px), (max-height: 520px) {
+  .command-dialog .command-footer .group-shortcut { display: none; }
+  .command-dialog .command-results { max-height: min(55dvh, max(90px, calc(100dvh - 215px))); }
+  .command-dialog .command-result { min-height: 44px; }
+}
+@media (max-height: 440px) {
+  .command-dialog .command-footer { display: none; }
+  .command-dialog .command-search { padding-block: 6px; }
+  .command-dialog .command-scopes { padding-block: 4px; }
+}
+
+
+.settings-page .settings-index[hidden],
+.settings-page[data-section]:not([data-section=appearance]) #preference-appearance,
+.settings-page[data-section]:not([data-section=editor]) #preference-editor,
+.settings-page[data-section]:not([data-section=window]) #preference-window,
+.settings-page[data-section]:not([data-section=performance]) #preference-performance,
+.settings-page[data-section]:not([data-section=data]) #preference-data,
+.settings-page[data-section]:not([data-section=keys]) #preference-keys,
+.settings-page[data-section]:not([data-section=guide]) #preference-guide,
+.settings-page[data-section]:not([data-section=about]) #preference-about { display: none; }
+.settings-page[data-section] .settings-picker {
+  position: sticky; top: 0; z-index: 3; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+  background: var(--bg); padding-block: 8px; font-size: 13px;
+}
+.settings-picker select { min-width: 0; flex: 1; max-width: 100%; min-height: 44px; }
+.settings-page[data-section] .settings-section { scroll-margin-block-start: 70px; }
+.settings-page[data-section] .setting-row { flex-wrap: wrap; gap: 12px; }
+.settings-page[data-section] .setting-row > :is(span, label, div, select) { min-width: 0; max-width: 100%; }
+.settings-page[data-section] .setting-row > span:first-child { flex-basis: 100%; }
+.settings-page[data-section] .settings-buttons { flex-wrap: wrap; }
+
+/* Short landscape windows cannot fit a separately scrolling category rail
+   between the workspace and settings groups. Use one vertical scroll area. */
+@media (max-height: 560px) {
+  .app:not([data-navigation="top"]) > .sidebar {
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scroll-padding-block: 8px;
+  }
+  .app:not([data-navigation="top"]) > .sidebar > :is(.brand, .sidebar-workspace, .category-navigation, .sidebar-bottom) {
+    flex: 0 0 auto;
+  }
+  .app:not([data-navigation="top"]) > .sidebar .category-list { overflow-y: visible; }
+  .app:not([data-navigation="top"]) > .sidebar .local-badge { display: none; }
+}

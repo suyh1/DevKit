@@ -225,3 +225,14 @@
     max-width: 100%;
   }
 }
+
+.plugin-review, .plugin-review > span { display: grid; gap: 6px; min-width: 0; }
+.plugin-review { gap: 14px; overflow-wrap: anywhere; }
+.plugin-review strong { font-weight: 600; color: var(--text); }
+@media (max-width: 599px) {
+  .confirm-dialog[open]:has(.plugin-review) {
+    width: 100%; max-width: 100%; max-height: 100dvh; height: 100dvh; margin: 0; border-radius: 0;
+  }
+  .confirm-dialog:has(.plugin-review) > p { flex: 1; overflow: auto; min-height: 0; }
+  .confirm-dialog:has(.plugin-review) footer button { min-height: 44px; }
+}

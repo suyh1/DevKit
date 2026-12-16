@@ -7,10 +7,14 @@ import { sendHttp, cancelHttp } from './http-api';
 import { newProjectId } from './project-api';
 import { canSendHttp, remoteAccess } from './workspace-remote';
 import { jsonTree } from './result-model';
-import { saveText } from './files';
+import { saveText, readText } from './files';
+import { localFileTimestamp } from '../shared/file-timestamp.mjs';
+import { useConfirmation } from './Confirmation';
+import { compareRuns, fileLimit, fingerprint, junit, outcome, parseCases, parseSummary, runLimit, singleCase, summary,
+  type CaseRow, type ResultRow, type Summary } from './regression-model';
 
-type Step = { id: string; status: string; pointer: string; variable: string };
-const first = (id: string): Step => ({ id, status: '', pointer: '', variable: '' });
+type Step = { stepId: string; id: string; status: string; pointer: string; variable: string };
+const first = (id: string): Step => ({ id, stepId: newProjectId(), status: '', pointer: '', variable: '' });
 export function responseVariable(body: string, pointer: string) {
   if (pointer && !pointer.startsWith('/')) throw new Error('提取路径需为 JSON Pointer，如 /data/id。');
   let node = jsonTree(body, { length: 2_000_000, nodes: 100_000 });
@@ -45,7 +49,10 @@ export default function ApiRegression({
         rows.length <= 50 &&
         rows.every((row) => row && ['id', 'status', 'pointer', 'variable'].every((k) => typeof row[k] === 'string'))
       )
-        return rows;
+        return rows.map((row, i) => ({
+          ...row, stepId: typeof row.stepId === 'string' && /^[0-9a-f]{32}$/.test(row.stepId) &&
+            rows.findIndex(other => other.stepId === row.stepId) === i ? row.stepId : newProjectId(),
+        }));
     } catch {
       /* start with the first endpoint */
     }
@@ -55,98 +62,217 @@ export default function ApiRegression({
     [notice, setNotice] = useState('');
   const stepList = useRef<HTMLDivElement>(null);
   const active = useRef<AbortController | null>(null);
-  useEffect(() => () => active.current?.abort(), []);
   function change(next: Step[]) {
     setSteps(next);
-    setReport([]);
-    setNotice('');
+    resetReport();
   }
   function patch(i: number, value: Partial<Step>) {
     change(steps.map((s, j) => (j === i ? { ...s, ...value } : s)));
   }
-  async function run() {
-    if (sending || active.current || !canSendHttp()) return;
+  const confirm = useConfirmation();
+  const [batch, setBatch] = useState<CaseRow[]>([]);
+  const [chosen, setChosen] = useState<number[]>([]);
+  const [filter, setFilter] = useState('');
+  const readGeneration = useRef(0);
+  const [dataset, setDataset] = useState('');
+  const [invalidBatch, setInvalidBatch] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [failed, setFailed] = useState<number[]>([]);
+  const [retryRows, setRetryRows] = useState<number[]>([]);
+  const [snapshot, setSnapshot] = useState<Summary>();
+  const [baseline, setBaseline] = useState<Summary>();
+  const [comparison, setComparison] = useState<string[]>([]);
+  const [paused, setPaused] = useState(false);
+  const resume = useRef<(() => void) | null>(null);
+  const userPaused = useRef(false);
+  const actions = useRef<HTMLDivElement>(null);
+  const cases = batch.length ? batch.filter(row => chosen.includes(row.index)) : [singleCase];
+  const total = cases.length * steps.length;
+  const writes = steps.flatMap((step, i) => {
+    const method = project.endpoints.find(e => e.id === step.id)?.method;
+    return method && !['GET', 'HEAD', 'OPTIONS'].includes(method) ? [`步骤 ${i + 1}（${method}）`] : [];
+  });
+  function resetReport() {
+    setReport([]); setFailed([]); setRetryRows([]); setSnapshot(undefined); setComparison([]); setNotice('');
+  }
+  function unpause() {
+    userPaused.current = false; setPaused(false); resume.current?.(); resume.current = null;
+  }
+  useEffect(() => {
+    resetReport(); setBaseline(undefined); setBatch([]); setDataset(''); setInvalidBatch(false);
+    setReading(false);
+    return () => { readGeneration.current++; active.current?.abort(); resume.current?.(); };
+  }, [project.id, environment?.id]);
+  async function readCases(file: File) {
+    const revision = ++readGeneration.current;
+    setReading(true); resetReport(); setBatch([]); setDataset(''); setInvalidBatch(true);
+    try {
+      const { text } = await readText(file, { maxBytes: fileLimit });
+      if (revision !== readGeneration.current) return;
+      const rows = parseCases(text, /\.json$/i.test(file.name) ? 'json' : 'csv');
+      setChosen(rows.map(r=>r.index)); setBatch(rows); setDataset(file.name); setInvalidBatch(false);
+    } catch (error) { if (revision === readGeneration.current) setNotice((error as Error).message); }
+    finally { if (revision === readGeneration.current) setReading(false); }
+  }
+  function compare(source: Summary, target: Summary) {
+    setFilter('');
+    const { changes, crossEnvironment, unmatched, comparable } = compareRuns(source, target);
+    setComparison(['可对照 ' + comparable + ' 步。基准 ' + new Date(source.at).toLocaleString() + '，待查 ' + new Date(target.at).toLocaleString(), ...(crossEnvironment ? ['两份报告来自不同环境，请核对后再判断。'] : []),
+      ...(unmatched.some(Boolean) ? ['缺少 _caseId，基准有 ' + unmatched[0] + ' 步、待查有 ' + unmatched[1] + ' 步未配对。'] : []),
+      ...changes.length ? changes : comparable ? ['已对照的步骤状态与规则一致。'] : []]);
+  }
+  async function readReport(file: File, asBaseline: boolean) {
+    const revision = ++readGeneration.current;
+    setReading(true); setComparison([]); setNotice('');
+    try {
+      const run = parseSummary((await readText(file, { maxBytes: fileLimit })).text);
+      if (revision !== readGeneration.current) return;
+      if (asBaseline) setBaseline(run);
+      else if (baseline) compare(baseline, run);
+    } catch { if (revision !== readGeneration.current) return; if (asBaseline) setBaseline(undefined); setNotice('报告无效或不属于同一项目和集合，请重新选择。'); }
+    finally { if (revision === readGeneration.current) setReading(false); }
+  }
+  async function run(retry = false) {
+    if (invalidBatch || sending || active.current || reading || !canSendHttp() || !steps.length) return;
+    const selected = retry ? cases.filter(row => retryRows.includes(row.index)) : cases;
+    const limit = selected.length * steps.length;
+    if (!limit || limit > runLimit) { setNotice('每次最多发送 ' + runLimit + ' 个请求。请减少步骤或用例。'); return; }
+    const panel = actions.current?.closest<HTMLDetailsElement>('.api-regression');
+    if (batch.length) {
+      const approved = await confirm({
+      title: retry ? '重新发送所选失败用例？' : '发送这批接口请求？',
+      detail: `将从每个用例的第一步开始，使用环境「${environment?.name || '项目默认'}」，最多发送 ${limit} 个请求。` +
+        (writes.length ? '以下步骤可能改变远端数据，请确认可以重复执行。' + writes.join('、') : '请核对环境及用例来源。'),
+      confirm: retry ? '重新发送' : '确认发送',
+      });
+      // A native modal automatically dismisses popover=auto. Restore the workspace before updating it.
+      if (panel?.isConnected) panel.open = true;
+      if (!approved) return;
+    }
+    if (sending || active.current || !canSendHttp() || !actions.current?.isConnected) return;
     const controller = new AbortController();
     active.current = controller;
-    onBusy(true);
-    setReport([]);
-    setNotice('');
-    const env: ApiEnvironment = structuredClone(
-      environment || { id: 'run', name: '本次运行', baseUrl: project.baseUrl, variables: [] },
-    );
+    onBusy(true); resetReport(); unpause();
+    const failures: number[] = [];
+    const results: ResultRow[] = selected.flatMap(c => steps.map(s => ({
+      caseKey: c.key, step: s.stepId, rule: fingerprint(JSON.stringify([s.id, s.status, s.pointer, s.variable,
+        project.endpoints.find(e => e.id === s.id)?.responses])), status: 'pending' as const, ms: 0,
+    })));
     try {
-      for (const [i, step] of steps.entries()) {
-        const endpoint = project.endpoints.find((e) => e.id === step.id);
-        const title = i + 1 + '. ' + (endpoint?.name || '接口已移除');
-        try {
-          controller.signal.throwIfAborted();
-          if (!endpoint) throw new Error('请选择已有接口。');
-          if (step.status && !/^[1-5]\d\d$/.test(step.status)) throw new Error('预期状态码无效。');
-          if (step.variable && !/^[A-Za-z_]\w*$/.test(step.variable)) throw new Error('变量名无效。');
-          if (step.pointer && !step.variable) throw new Error('请填写提取变量名。');
-          const request = buildApiRequest(project, endpoint, env, endpoint.timeout);
-          const check = await validateRequestSchemas(project, endpoint, env, request.body);
-          if (check.state !== 'pass') throw new Error(check.detail);
-          controller.signal.throwIfAborted();
-          const id = newProjectId();
-          const cancel = () => {
-            void cancelHttp(id).catch(() => {});
-          };
-          controller.signal.addEventListener('abort', cancel, { once: true });
-          const result = await sendHttp(id, request).finally(() =>
-            controller.signal.removeEventListener('abort', cancel),
-          );
-          controller.signal.throwIfAborted();
-          const contract = responseContract(endpoint, result);
-          const checks = [...contract.checks];
-          if (contract.schema !== null)
-            checks.push(
-              result.binary
-                ? { name: 'JSON Schema', state: 'skip', detail: '二进制响应' }
-                : await validateResponseSchema(contract.schema, contract.body),
-            );
-          if (step.status || !endpoint.responses.length) {
-            const ok = step.status
-              ? Number(step.status) === result.status
-              : result.status >= 200 && result.status < 300;
-            checks.push({ name: '预期状态', state: ok ? 'pass' : 'fail', detail: String(result.status) });
-          }
-          controller.signal.throwIfAborted();
-          const summary = checks
-            .map((c) => c.name + ' ' + { pass: '通过', fail: '失败', skip: '未验证' }[c.state])
-            .join(' · ');
-          if (checks.some((c) => c.state === 'fail' || (c.name === 'JSON Schema' && c.state === 'skip')))
-            throw new Error(summary);
-          if (step.variable)
-            env.variables.push({
-              key: step.variable,
-              value: responseVariable(result.body, step.pointer),
-              enabled: true,
-            });
-          setReport((rows) => [...rows, title + ' · HTTP ' + result.status + ' · ' + summary]);
-        } catch (e) {
-          setReport((rows) => [
-            ...rows,
-            title + ' · ' + (controller.signal.aborted ? '已取消' : '失败 · ' + String(e)),
-          ]);
-          break;
+      outer: for (const [r, row] of selected.entries()) {
+        const env: ApiEnvironment = structuredClone(environment || { id: 'run', name: '本次运行', baseUrl: project.baseUrl, variables: [] });
+        env.variables.push(...row.fields.map(([key, value]) => ({ key, value, enabled: true })));
+        for (const [i, step] of steps.entries()) {
+          const at = r * steps.length + i;
+          const record = results[at];
+          const endpoint = project.endpoints.find(e => e.id === step.id);
+          const title = (row.index ? '用例 ' + row.index + ' · ' : '') + '步骤 ' + (i + 1) + '（' + step.stepId.slice(0, 8) + '） · ' + (endpoint?.name || '接口已移除');
+          if (userPaused.current) await new Promise<void>(resolve => { resume.current = resolve; });
+          const start = performance.now();
+          let reason = '未能构建请求';
+          try {
+            if (!canSendHttp()) controller.abort();
+            controller.signal.throwIfAborted();
+            if (!endpoint || (step.status && !/^[1-5]\d\d$/.test(step.status)) ||
+              (step.variable && !/^[A-Za-z_]\w*$/.test(step.variable)) || (step.pointer && !step.variable)) {
+              reason = '请检查接口、状态码、提取路径和变量名'; throw Error(reason);
+            }
+            const request = buildApiRequest(project, endpoint, env, endpoint.timeout);
+            reason = '请求结构检查失败';
+            const check = await validateRequestSchemas(project, endpoint, env, request.body);
+            if (check.state !== 'pass') throw Error(reason);
+            if (!canSendHttp()) controller.abort();
+            controller.signal.throwIfAborted();
+            const id = newProjectId();
+            const cancel = () => { void cancelHttp(id).catch(() => {}); };
+            controller.signal.addEventListener('abort', cancel, { once: true });
+            reason = '请求失败或超时';
+            const result = await sendHttp(id, request).finally(() => controller.signal.removeEventListener('abort', cancel));
+            record.http = result.status;
+            controller.signal.throwIfAborted();
+            reason = '响应检查失败';
+            const contract = responseContract(endpoint, result);
+            const checks = [...contract.checks];
+            if (contract.schema !== null) checks.push(result.binary
+              ? { name: 'JSON Schema', state: 'skip', detail: '二进制响应' }
+              : await validateResponseSchema(contract.schema, contract.body));
+            if (step.status || !endpoint.responses.length) {
+              const ok = step.status ? Number(step.status) === result.status : result.status >= 200 && result.status < 300;
+              checks.push({ name: '预期状态', state: ok ? 'pass' : 'fail', detail: String(result.status) });
+            }
+            controller.signal.throwIfAborted();
+            const summaryText = checks.map(c => c.name + ' ' + { pass: '通过', fail: '失败', skip: '未验证' }[c.state]).join(' · ');
+            if (checks.some(c => c.state === 'fail' || (c.name === 'JSON Schema' && c.state === 'skip'))) {
+              reason = summaryText; throw Error(reason);
+            }
+            reason = '无法提取响应变量';
+            if (step.variable) env.variables.push({ key: step.variable, value: responseVariable(result.body, step.pointer), enabled: true });
+            record.status = 'pass';
+            setReport(rows => [...rows, title + ' · HTTP ' + result.status + ' · ' + summaryText]);
+          } catch {
+            if (controller.signal.aborted) {
+              record.status = 'cancelled';
+              setReport(rows => [...rows, title + ' · 已停止']);
+              break outer;
+            }
+            record.status = 'fail'; failures.push(row.index);
+            for (let j = i + 1; j < steps.length; j++) results[at + j - i].status = 'skip';
+            setReport(rows => [...rows, title + ' · 失败 · ' + reason + (i + 1 < steps.length ? '，其余步骤跳过' : '')]);
+            break;
+          } finally { record.ms = Math.round(performance.now() - start); }
         }
       }
     } finally {
       active.current = null;
-      onBusy(false);
+      unpause(); onBusy(false);
+      setFailed(failures); setRetryRows(failures);
+      setSnapshot(summary(project.id, environment?.id ?? 'default', results));
+      setNotice((controller.signal.aborted ? '已停止。' : '运行完成。') + '失败用例 ' + failures.length + ' 个，未运行步骤 ' +
+        results.filter(r => r.status === 'pending').length + ' 个。');
     }
   }
+
   return (
     <FloatingDetails className="devkit-panel api-regression">
       <summary>接口集合回归</summary>
-      {active.current && (
-        <button className="secondary-button" onClick={() => active.current?.abort()}>
-          停止回归
-        </button>
-      )}
-      <fieldset disabled={sending}>
-        <div className="regression-actions">
+      {active.current && <div className="regression-actions">
+        <span>已记录 {report.length} 步</span>
+        <button className="secondary-button" onClick={() => {
+          if (paused) unpause();
+          else { userPaused.current = true; setPaused(true); }
+        }}>{paused ? '继续回归' : '当前步骤后暂停'}</button>
+        <button className="secondary-button" onClick={() => { active.current?.abort(); unpause(); }}>停止回归</button>
+      </div>}
+      <fieldset disabled={sending || reading}>
+        <details className="regression-import">
+          <summary>{dataset ? '用例文件 · ' + dataset : '按数据逐行运行（可选）'}</summary>
+          <p>选择 CSV 或 JSON 对象数组。列名作为变量。可用 _caseId 对齐用例，缺少编号时仅显示当次结果。最多 1 MiB、200 行、500 个请求。数据仅用于本次会话。</p>
+          <input type="file" accept=".csv,.json" aria-label="用例文件" onChange={event => {
+            const file = event.target.files?.[0]; event.target.value = ''; if (file) void readCases(file);
+          }} />
+          {invalidBatch && !reading && <button className="text-button" onClick={() => { setInvalidBatch(false); resetReport(); }}>取消导入，恢复单次运行</button>}
+          {!!batch.length && <>
+            <details>
+              <summary>本次选择 {cases.length} / {batch.length} 个用例</summary>
+              <button className="text-button" onClick={() => { resetReport(); setChosen(cases.length === batch.length ? [] : batch.map(r=>r.index)); }}>
+                {cases.length === batch.length ? '清空选择' : '选择全部用例'}
+              </button>
+              <div className="regression-results">{batch.map(row => <label key={row.index}>
+                <input type="checkbox" checked={chosen.includes(row.index)} onChange={event => {
+                  resetReport(); setChosen(event.target.checked ? [...chosen, row.index] : chosen.filter(n => n !== row.index));
+                }} /> 用例 {row.index} {row.key.startsWith('row-') ? '' : ' · ' + row.key.slice(0,8)}
+              </label>)}</div>
+            </details>
+            <p>变量名　{batch[0].fields.map(([key]) => key).join('、') || '无'}</p>
+            <button className="text-button" onClick={() => { setBatch([]); setDataset(''); resetReport(); }}>清除用例</button>
+          </>}
+        </details>
+        {!!batch.length && <p className="regression-budget" role="status">
+          {cases.length} 个用例 × {steps.length} 步，最多 {total} 个请求。{writes.length ? '可能写入的步骤有 ' + writes.join('、') : ''}
+          {total > runLimit && '已超过 500 个请求上限，请减少步骤或用例。'}
+        </p>}
+        <div className="regression-actions" ref={actions}>
+
           <button
             className="secondary-button"
             disabled={!project.endpoints.length || steps.length >= 50}
@@ -173,7 +299,7 @@ export default function ApiRegression({
           </button>
           <button
             className="run-button"
-            disabled={!steps.length || !canSendHttp() || (!window.devkitHttp && !remoteAccess())}
+            disabled={invalidBatch || !total || !steps.length || total > runLimit || !canSendHttp() || (!window.devkitHttp && !remoteAccess())}
             onClick={() => void run()}
           >
             依次发送并校验
@@ -181,7 +307,7 @@ export default function ApiRegression({
         </div>
         <div className="regression-steps" ref={stepList}>
           {steps.map((s, i) => (
-            <div className="devkit-fields regression-step" key={i}>
+            <div className="devkit-fields regression-step" key={s.stepId}>
               <label>
                 步骤 {i + 1}
                 <select value={s.id} onChange={(e) => patch(i, { id: e.target.value })}>
@@ -225,24 +351,63 @@ export default function ApiRegression({
           ))}
         </div>
       </fieldset>
-      {!!report.length && (
-        <button
-          className="secondary-button"
-          onClick={() =>
-            void saveText(report.join('\n'), 'api-regression.txt')
-              .then(setNotice)
-              .catch((e) => setNotice(String(e)))
-          }
-        >
-          导出运行报告
-        </button>
-      )}
-      <ol aria-live="polite">
-        {report.map((r, i) => (
-          <li key={i}>{r}</li>
-        ))}
-      </ol>
-      <p role="status">{notice}</p>
+      {notice && <p role="status">{notice}</p>}
+      {!!report.length && <ol aria-label="回归运行记录" aria-live="polite" className="regression-results">
+        {report.map((r, i) => <li key={i}>{r}</li>)}
+      </ol>}
+      {batch.length > 0 && failed.length > 0 && !active.current && <fieldset disabled={sending || reading}>
+        <legend>失败用例 · 已选 {retryRows.length} / {failed.length}</legend>
+        <div className="regression-actions">
+          <button className="text-button" onClick={() => setRetryRows(retryRows.length === failed.length ? [] : failed)}>
+            {retryRows.length === failed.length ? '清空选择' : '选择全部失败用例'}
+          </button>
+          <button className="secondary-button" disabled={!retryRows.length || !canSendHttp()} onClick={() => void run(true)}>重跑所选</button>
+        </div>
+        <div className="regression-retry">{failed.map(i => <label key={i}>
+          <input type="checkbox" checked={retryRows.includes(i)} onChange={e => setRetryRows(e.target.checked ? [...retryRows, i] : retryRows.filter(n => n !== i))} />
+          用例 {i}
+        </label>)}</div>
+      </fieldset>}
+      {snapshot && <>
+        <small>导出仅含脱敏标识、状态和耗时。桌面可选保存位置，网页使用浏览器下载目录。</small>
+        <div className="regression-actions">
+          {(['json', 'xml', 'txt'] as const).map(type => <button key={type} className="secondary-button"
+            onClick={() => {
+              const content = type === 'json' ? JSON.stringify(snapshot, null, 2) : type === 'xml' ? junit(snapshot) :
+                snapshot.rows.map(r => [r.caseKey, r.step, outcome[r.status], r.http, r.ms + ' ms'].join(' · ')).join('\n');
+              void saveText(content, 'api-regression-' + localFileTimestamp(new Date(snapshot.at)) + '.' + type)
+                .then(setNotice).catch(e => setNotice(String(e)));
+            }}>{type === 'json' ? '导出 JSON 摘要' : type === 'xml' ? '导出 JUnit' : '导出运行报告'}</button>)}
+        </div>
+      </>}
+      <details className="regression-import">
+        <summary>比较两次回归</summary>
+        <fieldset disabled={reading || sending}>
+          <label>基准 JSON 摘要<input type="file" accept=".json" onChange={event => {
+            const file = event.target.files?.[0]; event.target.value = ''; if (file) void readReport(file, true);
+          }} /></label>
+          {baseline && <>
+            <p>基准时间　{new Date(baseline.at).toLocaleString()}</p>
+            <label>待比较 JSON 摘要<input type="file" accept=".json" onChange={event => {
+              const file = event.target.files?.[0]; event.target.value = ''; if (file) void readReport(file, false);
+            }} /></label>
+            {snapshot && <button className="secondary-button" onClick={() => {
+              try { compare(baseline, snapshot); } catch (error) { setComparison([]); setNotice((error as Error).message); }
+            }}>与本次运行比较</button>}
+          </>}
+        </fieldset>
+        {!!comparison.length && <label>显示差异
+          <select value={filter} onChange={e=>setFilter(e.target.value)}>
+            <option value="">全部</option>
+            {Array.from(new Set(comparison.filter(line=>line.includes(' · ')).map(line=>line.split(' · ')[0]))).map(kind =>
+              <option key={kind}>{kind}</option>)}
+          </select>
+        </label>}
+        {!!comparison.length && <ul aria-live="polite" className="regression-results">
+          {comparison.filter(text=>!filter || !text.includes(' · ') || text.startsWith(filter + ' · ')).map((text, i) => <li key={i}>{text}</li>)}
+        </ul>}
+      </details>
+
     </FloatingDetails>
   );
 }
