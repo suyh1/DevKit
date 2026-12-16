@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, mkdir, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import fs, { mkdtemp, mkdir, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import test from 'node:test';
 import JSZip from 'jszip';
 import { saveConfigArchive, configRestoreDirectory, inventoryName, inventoryLimit } from './config-archive.mjs';
-import { applyConfigRestore, cancelConfigRestore, pendingConfigRestore, prepareConfigRestore, readRestoredPlugins } from './config-restore.mjs';
+import { applyConfigRestore, cancelConfigRestore, pendingConfigRestore, prepareConfigRestore, readRestoredPlugins, scheduleRestoreRestart } from './config-restore.mjs';
+import { prepareProjectConfigs } from './project-configs.mjs';
 import { compareRestoredPlugins } from '../shared/plugin-recovery.mjs';
 import { publicKey, signedCatalog, historicalCatalog, pluginManifest } from '../scripts/plugin-fixture.mjs';
 import { createOfficialPluginStore } from './official-plugins.mjs';
@@ -167,12 +169,119 @@ test('cancels a queued restore and rejects an invalid ZIP without changing the o
   assert.equal(await readFile(path.join(destination, 'original.txt'), 'utf8'), 'original');
 });
 
-test('resumes after an interruption while replacing files', async t => {
+// The test process only touches the temporary fixture. Restore builtin bindings
+// immediately so a fault cannot leak into a later restore.
+async function withFsFault(t, name, inject, run) {
+  const original = fs[name];
+  const mock = t.mock.method(fs, name, (...args) => inject(original, ...args));
+  syncBuiltinESMExports();
+  try { return await run(); }
+  finally { mock.mock.restore(); syncBuiltinESMExports(); }
+}
+
+test('insufficient space aborts preview without queuing or modifying the active configuration', async t => {
+  const { destination, zip } = await fixture(t);
+  await withFsFault(t, 'statfs', async () => ({ bavail: 0n, bsize: 4096n }), () =>
+    assert.rejects(prepareConfigRestore(destination, zip), /磁盘空间不足/));
+  assert.equal(await pendingConfigRestore(destination), undefined);
+  assert.deepEqual(await readdir(path.join(destination, configRestoreDirectory)), []);
+  assert.equal(await readFile(path.join(destination, 'original.txt'), 'utf8'), 'original');
+});
+
+for (const phase of ['backup', 'install', 'commit']) {
+  test('switch failure during ' + phase + ' restores the originals and leaves a complete retry', async t => {
+    const { source, destination, zip, parent } = await fixture(t);
+    const file = phase === 'install' ? path.join(parent, 'test.dkcfg') : zip;
+    const password = file === zip ? undefined : 'test-only-sample-password';
+    if (password) await saveConfigArchive(source, file, undefined, password);
+    await writeFile(path.join(destination, 'second.txt'), 'old second');
+    const prepared = await prepareConfigRestore(destination, file, undefined, password);
+    await prepared.queue();
+    const pending = path.join(destination, configRestoreDirectory, 'pending');
+    const next = path.join(pending, 'configs');
+    let count = 0;
+    const match = from => phase === 'commit' ? from === pending
+      : path.dirname(from) === (phase === 'backup' ? destination : next) && ++count === 2;
+    await withFsFault(t, 'rename', async (move, from, to) => {
+      if (match(from)) throw Object.assign(new Error('test fault'), { code: 'ENOSPC' });
+      return move(from, to);
+    }, () => assert.rejects(applyConfigRestore(destination), /已保留原配置/));
+    assert.equal(await readFile(path.join(destination, 'original.txt'), 'utf8'), 'original');
+    assert.equal(await readFile(path.join(destination, 'second.txt'), 'utf8'), 'old second');
+    assert.equal(await readFile(path.join(next, 'second.txt'), 'utf8'), 'second');
+    assert.deepEqual((await readdir(next)).sort(), ['projects', 'second.txt']);
+    assert.equal((await pendingConfigRestore(destination)).files, 2);
+    assert.equal((await applyConfigRestore(destination)).backup, prepared.backup);
+    assert.equal(await readFile(path.join(prepared.backup, 'second.txt'), 'utf8'), 'old second');
+    assert.equal(await readFile(path.join(destination, 'second.txt'), 'utf8'), 'second');
+  });
+}
+
+test('a second failure during rollback keeps the original, blocks cancellation and supports recovery', async t => {
+  const { destination, zip } = await fixture(t);
+  const prepared = await prepareConfigRestore(destination, zip);
+  await prepared.queue();
+  const pending = path.join(destination, configRestoreDirectory, 'pending');
+  await withFsFault(t, 'rename', async (move, from, to) => {
+    if (from === pending || path.dirname(to) === path.join(pending, 'configs')) throw new Error('test fault');
+    return move(from, to);
+  }, () => assert.rejects(prepareProjectConfigs(destination, [], undefined, () => assert.fail()), /未能完整还原/));
+  await assert.rejects(cancelConfigRestore(destination), /恢复已经开始/);
+  assert.equal(await readFile(path.join(prepared.backup, 'original.txt'), 'utf8'), 'original');
+  let message;
+  const storage = await withFsFault(t, 'rename', async (move, from, to) => {
+    if (from === pending) throw new Error('test fault');
+    return move(from, to);
+  }, () => prepareProjectConfigs(destination, [], undefined, error => { message = error; }));
+  assert.match(message, /已保留原配置/);
+  assert.equal(storage.restoredConfig, undefined);
+  assert.equal(await readFile(path.join(destination, 'original.txt'), 'utf8'), 'original');
+  await cancelConfigRestore(destination);
+  assert.equal(await pendingConfigRestore(destination), undefined);
+});
+
+test('an interrupted install with a missing staged root rolls back instead of committing a partial archive', async t => {
+  const { destination, zip } = await fixture(t);
+  const prepared = await prepareConfigRestore(destination, zip);
+  await prepared.queue();
+  const pending = path.join(destination, configRestoreDirectory, 'pending');
+  await mkdir(prepared.backup);
+  await rename(path.join(destination, 'original.txt'), path.join(prepared.backup, 'original.txt'));
+  await mkdir(path.join(pending, 'installing'));
+  await rename(path.join(pending, 'configs', 'projects'), path.join(destination, 'projects'));
+  await rm(path.join(pending, 'configs', 'second.txt'));
+  await assert.rejects(applyConfigRestore(destination), /清单已变化/);
+  assert.equal(await readFile(path.join(destination, 'original.txt'), 'utf8'), 'original');
+  await assert.rejects(stat(path.join(destination, 'projects')), { code: 'ENOENT' });
+  await cancelConfigRestore(destination);
+});
+
+test('desktop restart scheduling can retry or keep the pending archive without touching current data', async t => {
+  const { destination, zip } = await fixture(t);
+  await (await prepareConfigRestore(destination, zip)).queue();
+  const fail = () => { throw new Error('test fault'); };
+  assert.equal(await scheduleRestoreRestart(fail, async () => false), false);
+  let calls = 0;
+  assert.equal(await scheduleRestoreRestart(() => { if (++calls === 1) fail(); }, async prompt => {
+    assert.match(prompt.confirm, /重试/);
+    assert.doesNotMatch(prompt.detail, /test fault/);
+    return true;
+  }), true);
+  assert.equal(calls, 2);
+  assert.equal((await pendingConfigRestore(destination)).files, 2);
+  assert.equal(await readFile(path.join(destination, 'original.txt'), 'utf8'), 'original');
+});
+
+test('resumes a legacy interruption while replacing files without a root manifest', async t => {
   const { destination, zip } = await fixture(t);
   const prepared = await prepareConfigRestore(destination, zip);
   t.after(prepared.discard);
   await prepared.queue();
   const pending = path.join(destination, configRestoreDirectory, 'pending');
+  const metadata = path.join(pending, 'restore.json');
+  const legacy = JSON.parse(await readFile(metadata, 'utf8'));
+  delete legacy.roots;
+  await writeFile(metadata, JSON.stringify(legacy));
   await mkdir(prepared.backup);
   await rename(path.join(destination, 'original.txt'), path.join(prepared.backup, 'original.txt'));
   await mkdir(path.join(pending, 'installing'));

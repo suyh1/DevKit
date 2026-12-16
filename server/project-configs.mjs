@@ -40,11 +40,16 @@ ${configGuide(plugins?.list?.()).map(group => [
 仅迁移项目时可使用项目中心的 JSON 导出和合并导入。
 `;
 
-export async function prepareProjectConfigs(directory, legacyDirectories = [], plugins) {
+export async function prepareProjectConfigs(directory, legacyDirectories = [], plugins, onRollback) {
   directory = path.resolve(directory);
   let release;
   try {
-    const restoredConfig = await applyConfigRestore(directory, plugins);
+    const restoredConfig = await applyConfigRestore(directory, plugins).catch(error => {
+      // The desktop can show a retry prompt and keep using the original
+      // workspace. Never start services against a partial or unknown state.
+      if (!error.rolledBack || !onRollback) throw error;
+      onRollback(error.message);
+    });
     await mkdir(directory, { recursive: true });
     release = await acquireProjectLock(directory);
     await organizeConfigs(directory);

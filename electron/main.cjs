@@ -402,11 +402,13 @@ app.whenReady().then(async () => {
       }
     }
   });
+  let restoreError = '';
   try {
     const { createProjectStore } = await import('./server/project-store.mjs');
     const { createProjectHost } = await import('./server/project-host.mjs');
     const { prepareProjectConfigs } = await import('./server/project-configs.mjs');
-    projectStorage = { ...(await prepareProjectConfigs(projectStorage.directory, [path.join(app.getPath('userData'), 'project-center')], plugins)), portable: !app.isPackaged || process.platform !== 'darwin' };
+    projectStorage = { ...(await prepareProjectConfigs(projectStorage.directory, [path.join(app.getPath('userData'), 'project-center')], plugins,
+      message => { restoreError = message; })), portable: !app.isPackaged || process.platform !== 'darwin' };
     projectStore = await createProjectStore(projectStorage.directory);
     try { nginxManager = await (await import('./server/nginx-manager.mjs')).createNginxManager(projectStorage.directory); }
     catch (error) { nginxError = error.message; }
@@ -476,7 +478,7 @@ app.whenReady().then(async () => {
         const { pendingConfigRestore, readRestoredPlugins } = await import('./server/config-restore.mjs');
         const pending = await pendingConfigRestore(projectStorage.directory);
         const restored = await readRestoredPlugins(projectStorage.directory);
-        return { data: { ...projectStorage, ...restored, pending, error: projectError } };
+        return { data: { ...projectStorage, ...restored, pending, error: projectError || (pending ? restoreError : '') } };
       }
       if (action === 'preview-config-restore') {
         if (configRestorePreview || finishingConfigRestore) throw new Error('请先完成当前的配置恢复操作。');
@@ -923,7 +925,6 @@ app.on('before-quit', event => {
       try { await manager?.close(); }
       catch (error) { console.error('关闭工作区时发生错误', error); }
     }
-    shutdownComplete = true;
     if (restartForConfigRestore) {
       const launcherExit = !app.isPackaged && Number(process.env.DEVKIT_DESKTOP_RESTART_EXIT_CODE);
       if (launcherExit) {
@@ -931,8 +932,12 @@ app.on('before-quit', event => {
         app.exit(launcherExit);
         return;
       }
-      app.relaunch();
+      try {
+        const { scheduleRestoreRestart } = await import('./server/config-restore.mjs');
+        await scheduleRestoreRestart(() => app.relaunch(), showDesktopMessage);
+      } catch (error) { console.error('安排配置恢复重启失败', error.message); }
     }
+    shutdownComplete = true;
     app.quit();
   })();
 });

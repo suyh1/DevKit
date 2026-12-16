@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { openArchive } from './config-encryption.mjs';
-import { lstat, mkdir, mkdtemp, open, readFile, readdir, rename, rm, statfs, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, open, readFile, readdir, rename, rm, rmdir, statfs, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { acquireProjectLock } from './project-lock.mjs';
 
@@ -152,7 +152,8 @@ export async function prepareConfigRestore(directory, source, plugins, password)
   try {
     const { files, ...inventory } = await extract(await openArchive(source, password), path.join(temporary, 'configs'), paths.area);
     const backupName = `${paths.name}-before-restore-${localTimestamp()}-${randomUUID().slice(0, 8)}`;
-    const metadata = { backupName, filename: path.basename(source), files, ...inventory };
+    const roots = await readdir(path.join(temporary, 'configs'));
+    const metadata = { backupName, filename: path.basename(source), files, roots, ...inventory };
     await writeFile(path.join(temporary, 'restore.json'), JSON.stringify(metadata), { flag: 'wx', mode: 0o600 });
     return {
       filename: metadata.filename, files, destination: paths.target, backup: path.join(paths.area, backupName), ...inventory,
@@ -174,7 +175,7 @@ export async function prepareConfigRestore(directory, source, plugins, password)
   }
 }
 
-async function readPending(paths) {
+async function readPending(paths, internal = false) {
   if (!await directoryExists(paths.area)) return undefined;
   if (!await directoryExists(paths.pending)) return undefined;
   await directoryExists(paths.target);
@@ -186,10 +187,26 @@ async function readPending(paths) {
   }
   const inventory = Object.hasOwn(data, 'pluginInventory') || Object.hasOwn(data, 'pluginWarning')
     ? inventoryFields(data.pluginInventory, data.pluginWarning !== undefined) : {};
-  return { filename: data.filename, files: data.files, backup: path.join(paths.area, data.backupName), ...inventory };
+  const roots = internal && Array.isArray(data.roots) ? { roots: new Set(data.roots) } : {};
+  return { filename: data.filename, files: data.files, backup: path.join(paths.area, data.backupName), ...inventory, ...roots };
 }
 
 export const pendingConfigRestore = directory => readPending(locations(directory));
+
+export async function scheduleRestoreRestart(relaunch, askRetry) {
+  for (;;) {
+    try {
+      await relaunch();
+      return true;
+    } catch {
+      if (!await askRetry({
+        title: '无法自动重新打开 DevKit',
+        detail: '本次启动尚未切换配置。可以重试自动重启，或退出并保留待恢复备份。',
+        confirm: '重试自动重启', cancel: '保留备份并退出',
+      })) return false;
+    }
+  }
+}
 
 export async function cancelConfigRestore(directory, expectedBackup) {
   const paths = locations(directory);
@@ -205,13 +222,68 @@ export async function cancelConfigRestore(directory, expectedBackup) {
   }
 }
 
-async function moveConfigEntries(from, to, skip = new Set()) {
+const activeEntry = name => ![configRestoreDirectory, '.lock'].includes(name.toLowerCase());
+
+async function moveConfigEntries(from, to, include = activeEntry, moved) {
   for (const name of await readdir(from)) {
-    if (skip.has(name.toLowerCase())) continue;
+    if (!include(name)) continue;
     const target = path.join(to, name);
     const existing = await lstat(target).catch(error => { if (error.code !== 'ENOENT') throw error; });
     if (existing) throw new Error('恢复位置已有同名内容：' + target);
     await rename(path.join(from, name), target);
+    moved?.add(name);
+  }
+}
+
+async function switchConfigs(paths, pending) {
+  const next = path.join(paths.pending, 'configs');
+  const installing = path.join(paths.pending, 'installing');
+  if (!await directoryExists(next)) throw new Error('找不到待恢复的配置文件。');
+  const resuming = await directoryExists(installing);
+  const installed = new Set();
+  const remaining = new Set(await readdir(next));
+  if (resuming) {
+    if (!await directoryExists(pending.backup)) throw new Error('找不到原配置备份，已停止恢复。');
+    for (const name of await readdir(paths.target)) {
+      if (activeEntry(name) && pending.roots?.has(name) && !remaining.has(name)) installed.add(name);
+    }
+  }
+  // Keep the root and its lock in place. DEB installs only grant the user
+  // write access inside configs. Both directions can resume after a crash.
+  try {
+    if (pending.roots && (remaining.size + installed.size !== pending.roots.size ||
+        [...remaining].some(name => !pending.roots.has(name)))) {
+      throw new Error('待恢复的文件清单已变化，请取消本次恢复并重新选择备份。');
+    }
+    if (!resuming) {
+      await mkdir(pending.backup, { recursive: true, mode: 0o700 });
+      await directoryExists(pending.backup);
+      await moveConfigEntries(paths.target, pending.backup);
+      await mkdir(installing, { mode: 0o700 });
+    }
+    await moveConfigEntries(next, paths.target, activeEntry, installed);
+    const completed = path.join(paths.area, 'completed-' + randomUUID());
+    await rename(paths.pending, completed);
+    return completed;
+  } catch (error) {
+    try {
+      if (await directoryExists(installing)) {
+        // Legacy interrupted restores have no manifest. Never guess which
+        // existing files belong to them, or discard the original backup.
+        if (resuming && !pending.roots) throw new Error('旧版备份已部分安装，请继续恢复。');
+        await moveConfigEntries(paths.target, next, name => installed.has(name));
+        await rmdir(installing);
+      }
+      if (await directoryExists(pending.backup)) {
+        await moveConfigEntries(pending.backup, paths.target);
+        await rmdir(pending.backup);
+      }
+    } catch (rollback) {
+      throw new Error(`恢复中断，未能完整还原原配置。请解除占用或检查磁盘后继续恢复。原配置保留在 ${paths.target} 和 ${pending.backup}。\n${error.message}\n${rollback.message}`, { cause: error });
+    }
+    const failure = new Error(`恢复失败，已保留原配置。可以重试或取消待恢复备份。\n${error.message}`, { cause: error });
+    failure.rolledBack = true;
+    throw failure;
   }
 }
 
@@ -221,26 +293,14 @@ export async function applyConfigRestore(directory, plugins) {
   await nestedPluginDirectory(paths.target, plugins, true);
   const release = await acquireProjectLock(paths.lock);
   try {
-    const pending = await readPending(paths);
+    const pending = await readPending(paths, true);
     if (!pending) return undefined;
     const releaseActive = await acquireProjectLock(paths.target);
     try {
-      const next = path.join(paths.pending, 'configs');
-      const installing = path.join(paths.pending, 'installing');
-      if (!await directoryExists(next)) throw new Error('找不到待恢复的配置文件。');
-      // Keep the root and its lock in place. DEB installs only grant the user
-      // write access inside configs, and both phases can resume after a crash.
-      if (!await directoryExists(installing)) {
-        await mkdir(pending.backup, { recursive: true, mode: 0o700 });
-        await directoryExists(pending.backup);
-        await moveConfigEntries(paths.target, pending.backup, new Set([configRestoreDirectory, '.lock']));
-        await mkdir(installing, { mode: 0o700 });
-      }
-      await moveConfigEntries(next, paths.target);
-      // Save a local reminder only once the files have moved. Replacement is
-      // idempotent if a crash leaves the queued restore ready for another try.
+      const completed = await switchConfigs(paths, pending);
+      // The reminder is optional and must not change before the switch commits.
       const record = path.join(paths.area, inventoryName);
-      const { files, ...result } = pending;
+      const { files, roots, ...result } = pending;
       try {
         if (pending.pluginInventory || pending.pluginWarning) {
           await atomicFile(record, JSON.stringify({
@@ -250,12 +310,8 @@ export async function applyConfigRestore(directory, plugins) {
       } catch {
         result.pluginWarning = '配置已恢复，但无法保存本次插件清单。请在插件管理中核对所需插件。';
       }
-      const completed = path.join(paths.area, 'completed-' + randomUUID());
-      await rename(paths.pending, completed);
       await rm(completed, { recursive: true }).catch(() => {});
       return result;
-    } catch (error) {
-      throw new Error(`${error.message}\n再次执行恢复时会从中断处继续。已有配置备份的位置：${pending.backup}`, { cause: error });
     } finally {
       await releaseActive();
     }
