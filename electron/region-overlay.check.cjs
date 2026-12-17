@@ -27,12 +27,18 @@ app
     });
     const owner = Object.assign(new EventEmitter(), {
       webContents: new EventEmitter(),
-      isVisible: () => true,
+      isVisible() {
+        return !this.hidden;
+      },
       getBounds: () => bounds,
       isFocused: () => true,
       isDestroyed: () => false,
-      hide() {},
-      show() {},
+      hide() {
+        this.hidden = true;
+      },
+      show() {
+        this.hidden = false;
+      },
       focus() {},
     });
     let action = 'drag';

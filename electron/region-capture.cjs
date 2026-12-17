@@ -14,6 +14,48 @@ function matchScreens(displays, sources, pointerDisplay) {
   return matched;
 }
 
+// Windows can keep compositing a fading copy after hide() and isVisible() === false.
+// Capture exclusion also takes effect on a later composition. Keep it through the
+// capture and allow the native transition to finish before either backend reads pixels.
+function concealForCapture(win, settleMs, platform = process.platform) {
+  if (!win.isVisible() || win.isMinimized?.()) return { ready: Promise.resolve(), restore() {} };
+  const undo = [];
+  let restored = false;
+  let prepared = false;
+  if (platform === 'win32') {
+    try {
+      if (!win.isContentProtected()) {
+        win.setContentProtection(true);
+        undo.push(() => win.setContentProtection(false));
+      }
+      const opacity = win.getOpacity();
+      win.setOpacity(0);
+      undo.push(() => win.setOpacity(opacity));
+      prepared = win.isContentProtected() && win.getOpacity() === 0;
+    } catch {
+      // Older Windows or a restricted compositor may not support capture exclusion.
+    }
+  }
+  const ready = (async () => {
+    win.hide();
+    await delay(platform === 'win32' ? (prepared ? 200 : 250) : settleMs);
+    if (!restored && !win.isDestroyed() && win.isVisible()) throw Error('窗口未能隐藏');
+  })();
+  function restore() {
+    if (restored) return;
+    restored = true;
+    if (win.isDestroyed()) return;
+    for (const reset of undo.reverse()) {
+      try {
+        reset();
+      } catch (error) {
+        console.warn('恢复截图窗口状态失败', error.message);
+      }
+    }
+  }
+  return { ready, restore };
+}
+
 const { nativeFrames } = require('./xcap.cjs');
 const { scrolling } = require('./capture-scroll.cjs');
 function createCapture({ BrowserWindow, screen, desktopCapturer, systemPreferences, native, preload = false }) {
@@ -108,7 +150,8 @@ function createCapture({ BrowserWindow, screen, desktopCapturer, systemPreferenc
     contents.once('did-start-navigation', cancel);
     screen.on('display-removed', cancel);
     screen.on('display-metrics-changed', cancel);
-    let closed = false;
+    let closed = false,
+      ownerVisibility;
     async function start() {
       const displays = screen.getAllDisplays();
       // Wayland does not provide a global cursor position. Use the requesting window there.
@@ -118,9 +161,8 @@ function createCapture({ BrowserWindow, screen, desktopCapturer, systemPreferenc
           : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
       const pixels = (key) =>
         Math.min(8192, Math.max(...displays.map((d) => Math.round(d.size[key] * d.scaleFactor))));
-      if (owner.isVisible()) owner.hide();
-      // Let the compositor remove the owner. No encoding, screen capture or window list during warmup.
-      await delay(process.platform === 'darwin' ? 80 : 40);
+      ownerVisibility = concealForCapture(owner, process.platform === 'darwin' ? 80 : 40);
+      await ownerVisibility.ready;
       if (closed) return;
       let targets;
       try {
@@ -168,6 +210,7 @@ function createCapture({ BrowserWindow, screen, desktopCapturer, systemPreferenc
               done,
               () => closed,
               () => timer.refresh(),
+              concealForCapture,
             );
           view.once('render-process-gone', failed);
           view.on('before-input-event', (_, input) => {
@@ -210,6 +253,7 @@ function createCapture({ BrowserWindow, screen, desktopCapturer, systemPreferenc
       contents.off('did-start-navigation', cancel);
       contents.off('render-process-gone', cancel);
       for (const overlay of windows) if (!overlay.isDestroyed()) overlay.destroy();
+      ownerVisibility?.restore();
       busy = false;
       warm(owner);
       if (!owner.isDestroyed() && (wasVisible || showResult || !shortcut)) {
@@ -223,4 +267,4 @@ function createCapture({ BrowserWindow, screen, desktopCapturer, systemPreferenc
   return capture;
 }
 
-module.exports = { createCapture, matchScreens };
+module.exports = { createCapture, matchScreens, concealForCapture };

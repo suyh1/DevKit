@@ -1,5 +1,4 @@
 // Only a trusted selection window can request another segment. There is no polling.
-const { setTimeout: wait } = require('node:timers/promises');
 const { grab } = require('./xcap.cjs');
 function crop(frame, [x, y, w, h]) {
   if (
@@ -48,7 +47,7 @@ function shift(previous, next, w, h) {
   }
   return best < 7 && second > best + 0.15 ? offset : 0;
 }
-function scrolling(overlay, windows, target, done, closed, refresh) {
+function scrolling(overlay, windows, target, done, closed, refresh, concealForCapture) {
   const view = overlay.webContents;
   let box,
     last,
@@ -74,9 +73,10 @@ function scrolling(overlay, windows, target, done, closed, refresh) {
     pending = true;
     refresh();
     const [, , w, h] = box;
+    let visibility;
     try {
-      overlay.hide();
-      await wait(65);
+      visibility = concealForCapture(overlay, 65);
+      await visibility.ready;
       if (closed()) return;
       const frame = await grab(target.monitor);
       if (closed()) return;
@@ -96,6 +96,7 @@ function scrolling(overlay, windows, target, done, closed, refresh) {
               : '取屏失败，请重试或完成。',
         });
     } finally {
+      visibility?.restore();
       pending = false;
       if (!closed()) overlay.showInactive();
     }
