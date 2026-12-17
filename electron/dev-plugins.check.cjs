@@ -107,6 +107,9 @@ async function verify(window) {
     }
   }
   await wait(query('.smart-open textarea'), '工作台加载超时');
+  if (process.env.DEVKIT_CAPTURE_CHECK === '1') {
+    await require('./capture-workbench.check.cjs')({window,js,wait,checkLayout});
+  }
   const select = dialog.showOpenDialog;
   try {
     for (const { id, file } of packages) {

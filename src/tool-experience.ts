@@ -11,6 +11,7 @@ export const toolExperiences: Record<ToolId, Experience> = {
   ...mapAnalysis(s => entry(s.second ? 'compare' : 'convert', s.inputLabel, s.outputLabel, s.action, s.description)),
   'json-lines': entry('convert', '记录或数组', '转换结果', '转换记录', '每行一条 JSON 记录。选择转换方向与空行处理方式。'),
   'markdown-table': entry('table', '源表格', '表格结果', '转换表格', '以首行为表头。单元格换行转为 <br>，反向恢复为换行；字面量 <br> 按文本转义。'),
+  'screen-capture': entry('generate', '屏幕区域', 'PNG 图片', '开始截图', '拖动框选或单击窗口，按 Esc 取消。'),
   'qr-code': entry('convert', '文本或链接', '二维码', '生成二维码', '使用 UTF-8 编码并在本机导出 PNG。'),
   semver: entry('convert', '版本列表', '版本范围检查', '检查版本', '每行输入一个版本，按 npm 范围筛选并降序排列。'),
   'css-flex': entry('convert', '容器属性', '布局与 CSS', '预览布局', '调整参数后查看三个固定宽度子项的布局。'),

@@ -2,7 +2,7 @@
 export const builtInWorkspaces = new Set(['projects','file-shares','transfer','nginx','http','jar','monitor','logs','lan-hosts','net-diag']);
 // Reserve only host-owned slots. New signed desktop entries never grant a service,
 // protocol, scheduler or native driver. A test checks this set against the UI.
-export const builtInToolIds = new Set(`json-lines markdown-table qr-code semver css-flex css-motion-shadow reconcile csv-health pivot
+export const builtInToolIds = new Set(`json-lines markdown-table screen-capture qr-code semver css-flex css-motion-shadow reconcile csv-health pivot
 json-map pseudonym invisible intervals git-ignore npm-lock-diff changelog sbom-diff rrule tokens i18n-diff markdown-lint
 ast-search spring-config har-waterfall openapi-diff http-cache cookie-context css-grid encoding-repair cert-inspect
 file-signature zip-inventory http-raw template-render log-analyze route-match secret-scan snowflake cors-csp otp-debug

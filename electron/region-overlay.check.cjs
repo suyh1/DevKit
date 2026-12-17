@@ -12,7 +12,7 @@ app.setPath('userData', profile);
 const timer = setTimeout(() => {
   console.error('Selection window timed out');
   app.exit(1);
-}, 15000);
+}, 30000);
 app.on('window-all-closed', () => {});
 app
   .whenReady()
@@ -36,14 +36,39 @@ app
       focus() {},
     });
     let action = 'drag';
+    const live = new Set();
     class TestOverlay extends BrowserWindow {
-      showInactive() {}
+      constructor(options) {
+        super(options);
+        live.add(this);
+        this.once('closed', () => live.delete(this));
+      }
+      async press(index) {
+        const [x, y] = await this.webContents.executeJavaScript(`(() => {
+          const box=document.querySelectorAll('button')[${index}].getBoundingClientRect();
+          return [Math.round(box.left+box.width/2),Math.round(box.top+box.height/2)];
+        })()`);
+        for (const type of ['mouseDown', 'mouseUp'])
+          this.webContents.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 });
+      }
+      showInactive() {
+        if (action === 'stitch') void this.press(1);
+      }
       focus() {}
       show() {
         const mouse = (type, x, y) =>
           this.webContents.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 });
+        if (action === 'scroll') {
+          action = 'more';
+        } else if (action === 'more') {
+          action = 'stitch';
+          return void this.press(0);
+        }
         if (action === 'cancel') this.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
-        else if (action === 'keyboard') {
+        else if (action === 'window') {
+          mouse('mouseDown', 150, 100);
+          mouse('mouseUp', 150, 100);
+        } else if (action === 'keyboard') {
           for (const keyCode of ['Space', 'Right', 'Down', 'Down', 'Enter']) {
             this.webContents.sendInputEvent({ type: 'keyDown', keyCode });
             this.webContents.sendInputEvent({ type: 'keyUp', keyCode });
@@ -75,8 +100,119 @@ app
     assert.deepEqual(keyboard.getSize(), { width: 2, height: 4 });
     action = 'cancel';
     assert.equal(await capture(owner), null);
-    assert.equal(BrowserWindow.getAllWindows().length, 0);
-    console.log('Passed hidden overlay: reverse selection, exact pixels, keyboard, Escape and cleanup');
+    assert.equal(live.size, 0);
+    // Synthetic native frames exercise the same raw-pixel path without reading the desktop.
+    const mockMonitor = {
+      x: () => 0,
+      y: () => 0,
+      width: () => 1280,
+      height: () => 840,
+      captureImage: async () => ({
+        width: 1280,
+        height: 840,
+        toRawSync: () => Buffer.alloc(1280 * 840 * 4, Buffer.from([67, 42, 23, 255])),
+      }),
+    };
+    const native = () => ({
+      Monitor: { all: () => [mockMonitor] },
+      Window: {
+        all: () => [
+          {
+            isMinimized: () => false,
+            pid: () => 0,
+            x: () => 200,
+            y: () => 120,
+            width: () => 480,
+            height: () => 200,
+          },
+        ],
+      },
+    });
+    const direct = createCapture({
+      screen,
+      BrowserWindow: TestOverlay,
+      native,
+      preload: true,
+      desktopCapturer: { getSources: () => assert.fail('Unexpected fallback') },
+      systemPreferences: { getMediaAccessStatus: () => 'granted' },
+    });
+    action = 'window';
+    direct.warm(owner);
+    await new Promise((r) => setTimeout(r, 750));
+    assert.equal(owner.listenerCount('closed'), 1);
+    const selected = nativeImage.createFromBuffer(Buffer.from(await direct(owner)));
+    assert.deepEqual(selected.getSize(), { width: 480, height: 200 });
+    assert.ok(selected.toBitmap().equals(result.toBitmap()));
+    assert.equal(live.size, 0);
+    action = 'scroll';
+    const raw = require('node:crypto').randomBytes(1280 * 940 * 4);
+    for (let i = 3; i < raw.length; i += 4) raw[i] = 255;
+    let calls = 0;
+    mockMonitor.captureImage = async () => {
+      const offset = calls++ * 1280 * 100 * 4;
+      return { width: 1280, height: 840, toRawSync: () => raw.subarray(offset, offset + 1280 * 840 * 4) };
+    };
+    const stitched = nativeImage.createFromBuffer(Buffer.from(await direct(owner, 'scroll')));
+    assert.equal(calls, 2);
+    assert.deepEqual(stitched.getSize(), { width: 480, height: 300 });
+    const expected = require('./capture-scroll.cjs').crop(
+      { pixels: raw, width: 1280, height: 940 },
+      [200, 120, 480, 300],
+    );
+    for (let i = 0; i < expected.length; i += 4) [expected[i], expected[i + 2]] = [expected[i + 2], expected[i]];
+    assert.ok(stitched.toBitmap().equals(expected));
+    assert.equal(live.size, 0);
+    owner.isDestroyed = () => true; // prevent a warm renderer during the separate pin test
+    const handlers = new Map();
+    const registered = new Set();
+    const trusted = {};
+    const shortcuts = {
+      register: (key) => {
+        registered.add(key);
+        return true;
+      },
+      unregister: (key) => registered.delete(key),
+    };
+    display.workAreaSize = bounds;
+    require('./capture-desktop.cjs').installCapture(
+      {
+        app,
+        screen,
+        BrowserWindow: TestOverlay,
+        globalShortcut: shortcuts,
+        ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
+      },
+      () => owner,
+      (event) => event === trusted,
+    );
+    const toggle = handlers.get('devkit:capture-shortcut');
+    assert.ok(toggle({}, true).error);
+    assert.ok(toggle(trusted, true).data);
+    assert.equal(registered.size, 1);
+    assert.equal(toggle(trusted, false).data, false);
+    assert.equal(registered.size, 0);
+    const pin = handlers.get('devkit:pin-image');
+    assert.ok((await pin({}, selected.toPNG())).error);
+    assert.ok((await pin(trusted, Buffer.alloc(32))).error);
+    action = 'pin';
+    assert.ok((await pin(trusted, selected.toPNG())).data);
+    const [pinned] = live;
+    while (!(await pinned.webContents.executeJavaScript('document.images.length'))) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.equal(
+      await pinned.webContents.executeJavaScript(
+        'document.querySelector("img").decode().then(()=>document.querySelector("img").naturalWidth)',
+      ),
+      480,
+    );
+    const closed = new Promise((resolve) => pinned.once('closed', resolve));
+    pinned.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+    await closed;
+    assert.equal(live.size, 0);
+    console.log(
+      'Passed hidden overlay: window selection, scrolling, pin, shortcut, fallback, exact pixels, keyboard, Escape and cleanup',
+    );
     clearTimeout(timer);
     app.exit(0);
   })

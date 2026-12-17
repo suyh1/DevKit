@@ -4,7 +4,7 @@ const families = {
   convert: ['json-map', 'repro-anonymize', 'json', 'yaml', 'xml', 'properties', 'json-lines', 'markdown-table', 'sql', 'base64', 'gzip', 'url', 'html', 'query-string', 'unicode', 'text', 'timestamp', 'radix', 'tokens', 'css-unit'],
   compare: ['reconcile', 'i18n-diff', 'zip-inventory', 'env', 'npm-lock-diff', 'sbom-diff', 'openapi-diff', 'diff'],
   inspect: ['spring-config', 'json-path', 'http-cache', 'http-status', 'encoding-repair', 'file-signature', 'http-raw', 'binary-struct', 'url-inspect', 'invisible', 'text-stats', 'cron', 'ipv4', 'cert-inspect', 'snowflake', 'jwt'],
-  visual: ['har-waterfall', 'qr-code', 'trace-stitch', 'intervals', 'chmod', 'css-grid', 'vision-sim', 'color-picker', 'color-convert', 'color-palette', 'color-gradient', 'color-contrast', 'color-mix', 'css-flex', 'css-motion-shadow'],
+  visual: ['screen-capture', 'har-waterfall', 'qr-code', 'trace-stitch', 'intervals', 'chmod', 'css-grid', 'vision-sim', 'color-picker', 'color-convert', 'color-palette', 'color-gradient', 'color-contrast', 'color-mix', 'css-flex', 'css-motion-shadow'],
   generate: ['changelog', 'json-code', 'type-json', 'http-code', 'template-render', 'password', 'uuid', 'ulid'],
   table: ['csv-health', 'pivot', 'pseudonym', 'csv-json', 'json-csv', 'semver', 'log-analyze', 'rrule'],
   test: ['json-schema', 'git-ignore', 'ast-search', 'cookie-context', 'markdown-lint', 'route-match', 'secret-scan', 'regex', 'cors-csp', 'otp-debug', 'state-rbac-verify', 'hash', 'hmac'],

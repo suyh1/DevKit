@@ -40,7 +40,7 @@ jobs:
       - run: npm exec -- tsc --noEmit
       - run: npm run test:docs
       - run: npm run test:dev-plugins
-      - run: node --test electron/region-capture.check.cjs
+      - run: node --test electron/region-capture.check.cjs electron/xcap.check.cjs
       - name: Verify core search without plugins
         run: node scripts/evaluate-task-search.mjs --core
       - run: npm test
@@ -263,6 +263,8 @@ jobs:
       - name: Logs and responsive workspace navigation
         if: runner.os == 'Windows' && inputs.full_regression
         run: node scripts/smoke-desktop.mjs --logs-only
+      - name: Verify native screenshot ABI without reading the desktop
+        run: node --test electron/xcap.check.cjs
       - run: node scripts/package-desktop.mjs --platform=${{ matrix.platform }} --arch=${{ matrix.arch }} --format=${{ matrix.format }}
         env:
           DEVKIT_KEEP_PACKAGE_RUNTIME: ${{ (runner.os == 'Windows' && inputs.full_regression) && '1' || '0' }}

@@ -35,13 +35,21 @@ type ToolClient = {
   inputLimit?: number;
   validate?(options: Options): void;
   mergeOutput?(previous: string, next: string): string;
-  Workbench?: ComponentType<{ task: Task; onEdit(patch: Partial<Task>): void; onRun(): void; onCancel(): void; onNotice: Notify }>;
+  imageAction?: string;
+  Workbench?: ComponentType<{ initialImage?: File; task: Task; onEdit(patch: Partial<Task>): void; onRun(): void; onCancel(): void; onNotice: Notify }>;
   Preview?: ComponentType<{ source: string }>;
   extra?: { operation: string; sourceLabel?: string; multiline?: boolean; title: string; sample: string;
     options: Options; labels: Record<string, string | string[]>; ext: string };
 };
 let active = new Map<string, ToolClient>();
 export const toolClient = (id: string) => active.get(id);
+
+export function imageReceivers(tools: ReadonlyArray<{ id: string; name: string }>) {
+  return tools.flatMap(({id, name}) => {
+    const client = toolClient(id);
+    return client?.Workbench && client.imageAction?.trim() ? [{ id, name, client }] : [];
+  });
+}
 
 export function setToolClients(clients: [string, { tools: Record<string, ToolClient> }][], providers: Record<string, string>) {
   const next = new Map<string, ToolClient>();

@@ -22,6 +22,7 @@ export type LegacyToolId = 'json-java' | 'json-ts';
 export type Options = Record<string, string>;
 export const defaultOptions: Record<ToolId, Options> = {
   'json-lines': { mode: 'array', blank: 'skip' }, 'markdown-table': { mode: 'markdown', delimiter: 'comma' },
+  'screen-capture': { mode:'region' },
   'qr-code': { level: 'M', size: '384' }, semver: { range: '^1.2.3' },
   'css-flex': { direction: 'row', wrap: 'wrap', justify: 'flex-start', align: 'center', width: '360', gap: '12' },
   'css-motion-shadow': { mode: 'motion', points: '', duration: '320', layers: '', radius: '16' },
@@ -42,6 +43,7 @@ export const defaultOptions: Record<ToolId, Options> = {
 const definitions: { id: ToolId; name: string; english: string; category: string; description: string; sample: string }[] = [
   { id: 'json-lines', name: 'JSON Lines ↔ JSON 数组', english: 'JSON Lines NDJSON', category: '结构化数据', description: '逐行 JSON 与数组互转，保留数字原文，可选择空行策略并定位坏行。', sample: '{"id":9007199254740993}\n{"id":2}' },
   { id: 'markdown-table', name: 'Markdown 表格转换', english: 'Markdown Table CSV TSV', category: '结构化数据', description: 'CSV / TSV 与 Markdown 表格双向转换，支持竖线、空单元格与多行字段。', sample: '编号,备注\n001,"开发,测试"\n002,A|B' },
+  { id: 'screen-capture', name: '屏幕截图', english: 'Screen Capture', category: '颜色与设计', description: '框选屏幕、单击窗口或分段截长图。放大取色，绘制箭头、文字和马赛克，复制、置顶或另存 PNG。', sample: '' },
   { id: 'qr-code', name: '离线二维码生成', english: 'QR Code Generator', category: '编码与解析', description: '将文本或链接编码为二维码，预览并按尺寸、纠错级别导出 PNG。支持导入本地图片或粘贴截图识别二维码并复制内容。', sample: '你好，DevKit 😄' },
   { id: 'semver', name: 'SemVer 版本范围检查', english: 'Semantic Version Range', category: '代码与查询', description: '按 npm 范围筛选版本，列出最高匹配版本、降序结果与无效行。', sample: '1.4.0\n2.0.0\n1.5.0-beta.1\n1.2.3' },
   { id: 'css-flex', name: 'CSS Flex 布局预览', english: 'CSS Flexbox', category: '颜色与设计', description: '调节容器宽度、间距、方向、换行和对齐方式，实时预览并复制 CSS。', sample: '' },
@@ -105,6 +107,7 @@ export async function transform(id: ToolId | LegacyToolId, input: string, option
     case 'json-lines': return (await import('./record-tools')).jsonLines(input, options);
     case 'markdown-table': return (await import('./record-tools')).markdownTable(input, options);
     case 'semver': return (await import('./record-tools')).checkVersions(input, options);
+    case 'screen-capture': return '请在桌面端打开屏幕截图，点击开始截图。';
     case 'qr-code': return (await import('./visual-tools')).makeQr(input, options).createSvgTag();
     case 'css-flex': return (await import('./visual-tools')).flexCss(options);
     case 'css-motion-shadow': return '/* 请在可视化面板中调整动效曲线与阴影 */';

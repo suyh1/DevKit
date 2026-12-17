@@ -4,6 +4,7 @@ import { cp, mkdir, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { copyServerRuntime, root } from './desktop-files.mjs';
+import { stageXcap } from './xcap.mjs';
 import { desktopSources } from './release-integrity.mjs';
 
 export async function loadDevHost({ catalogFile, publicKey, packagesDir, simulateLibrary=false }) {
@@ -33,6 +34,7 @@ export function previewEntries(plugins) {
 export async function buildDevDesktop({ staging, plugins }) {
   const { build } = await import('vite');
   const entries = previewEntries(plugins);
+  await stageXcap(root,staging,process.platform,process.arch);
   for (const file of desktopSources) await cp(path.join(root, 'electron', file), path.join(staging, file));
   await cp(path.join(root, 'build/icons/128x128.png'), path.join(staging, 'tray-icon.png'));
   await cp(path.join(root, 'package.json'), path.join(staging, 'package.json'));

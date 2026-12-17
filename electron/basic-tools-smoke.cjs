@@ -26,7 +26,14 @@ function controls(window) {
 
 async function live(window, id, output) {
   const { pane, run, click, fill, text, wait } = controls(window);
-  if (id === 'qr-code') {
+  if (id === 'screen-capture') {
+    // Switching modes must never initiate capture.
+    for (const [mode, hint] of [['scroll', '截下一段'], ['region', '单击高亮窗口']]) {
+      await click('.capture-actions button[value="' + mode + '"]');
+      await wait('切换截图方式', async () => (await text('.capture-hint')).includes(hint));
+    }
+    assert.equal(await run(s => document.querySelector(s)?.hidden, pane + '.capture-stage canvas'), true);
+  } else if (id === 'qr-code') {
     const payload = 'https://example.org/?名称=你好&emoji=😄';
     await fill('textarea', payload);
     await click('.field-level [value=H]');
@@ -186,7 +193,7 @@ async function basicTools(window, output) {
     await run(s => [...document.querySelectorAll(s)].find(el => el.textContent.includes('示例')).click(), pane + '.editor-footer button');
     assert.ok((await result()).includes(expected)); await close();
   }
-  for (const id of ['qr-code', 'css-flex']) { await open(id); await live(window, id, output); await close(); }
-  console.log('Verified 10 offline tools, clipboard, file imports, PNG decode and CSS layout.');
+  for (const id of ['screen-capture', 'qr-code', 'css-flex']) { await open(id); await live(window, id, output); await close(); }
+  console.log('Verified 11 offline tools, clipboard, file imports, PNG decode and CSS layout.');
 }
 module.exports = { basicTools, live };

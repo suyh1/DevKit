@@ -14,23 +14,95 @@ function matchScreens(displays, sources, pointerDisplay) {
   return matched;
 }
 
-function createCapture({ BrowserWindow, screen, desktopCapturer, systemPreferences }) {
-  let busy = false;
-  return async function capture(owner) {
+const { nativeFrames } = require('./xcap.cjs');
+const { scrolling } = require('./capture-scroll.cjs');
+function createCapture({ BrowserWindow, screen, desktopCapturer, systemPreferences, native, preload = false }) {
+  let busy = false,
+    spare,
+    refill;
+  function prepare(display) {
+    const overlay = new BrowserWindow({
+      ...display.bounds,
+      show: false,
+      frame: false,
+      thickFrame: false,
+      roundedCorners: false,
+      autoHideMenuBar: true,
+      resizable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      hasShadow: false,
+      enableLargerThanScreen: true,
+      backgroundColor: '#162230',
+      webPreferences: {
+        preload: path.join(__dirname, 'region-preload.cjs'),
+        partition: 'capture-overlay',
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        devTools: false,
+        backgroundThrottling: false,
+      },
+    });
+
+    const view = overlay.webContents;
+    view.setWindowOpenHandler(() => ({ action: 'deny' }));
+    view.on('will-navigate', (event) => event.preventDefault());
+    const loaded = (async () => {
+      await overlay.loadURL(
+        'data:text/html;charset=utf-8,' +
+          encodeURIComponent(
+            '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src blob:"><title>DevKit · 框选截图</title><body>',
+          ),
+      );
+    })().then(
+      () => true,
+      () => false,
+    );
+    return { overlay, loaded };
+  }
+  // Keep only a blank, isolated renderer warm. Tear down every renderer that has seen pixels.
+  function warm(owner) {
+    clearTimeout(refill);
+    if (!preload || owner.isDestroyed()) return;
+    refill = setTimeout(() => {
+      if (busy || owner.isDestroyed() || spare) return;
+      try {
+        spare = prepare(screen.getDisplayMatching(owner.getBounds()));
+        const entry = spare;
+        const close = () => {
+          if (spare === entry) {
+            spare = null;
+            entry.overlay.destroy();
+          }
+        };
+        owner.once('closed', close);
+        entry.overlay.once('closed', () => {
+          owner.off('closed', close);
+          if (spare === entry) spare = null;
+        });
+      } catch (error) {
+        console.warn('截图窗口预加载失败', error.message);
+      }
+    }, 400);
+  }
+  async function capture(owner, mode = 'region', shortcut = false) {
     if (busy) throw Error('正在选择截图区域，请先完成或取消。');
-    if (!owner.isVisible() || !owner.isFocused()) throw Error('请在当前桌面窗口点击截图。');
+    if (!shortcut && (!owner.isVisible() || !owner.isFocused())) throw Error('请在当前桌面窗口点击截图。');
     if (
       process.platform === 'darwin' &&
       ['denied', 'restricted'].includes(systemPreferences.getMediaAccessStatus('screen'))
     )
       throw Error('请在系统设置的“隐私与安全性”中允许 DevKit 录制屏幕，或使用系统截图后粘贴。');
+    const wasVisible = owner.isVisible() && !owner.isMinimized?.();
+    let showResult = true;
     busy = true;
     const windows = [];
     const done = Promise.withResolvers();
     const cancel = () => done.resolve(null);
     const failed = () => done.reject(Error('无法打开截图选区，请重试或使用系统截图后粘贴。'));
     const contents = owner.webContents;
-    const timer = setTimeout(cancel, 90000);
+    const timer = setTimeout(cancel, mode === 'scroll' ? 300000 : 90000);
     owner.once('closed', cancel);
     contents.once('render-process-gone', cancel);
     contents.once('did-start-navigation', cancel);
@@ -46,53 +118,57 @@ function createCapture({ BrowserWindow, screen, desktopCapturer, systemPreferenc
           : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
       const pixels = (key) =>
         Math.min(8192, Math.max(...displays.map((d) => Math.round(d.size[key] * d.scaleFactor))));
-      owner.hide();
-      await delay(200);
+      if (owner.isVisible()) owner.hide();
+      // Let the compositor remove the owner. No encoding, screen capture or window list during warmup.
+      await delay(process.platform === 'darwin' ? 80 : 40);
       if (closed) return;
-      const sources = await desktopCapturer.getSources({
-        types: ['screen'],
-        thumbnailSize: { width: pixels('width'), height: pixels('height') },
-      });
+      let targets;
+      try {
+        targets = await nativeFrames(native?.(), displays, screen, mode !== 'scroll');
+        if (!targets.length) throw Error();
+      } catch {
+        if (closed) return;
+        if (mode === 'scroll') {
+          done.reject(Error('当前无法用 XCap 滚动截图，请检查录屏权限或选择普通截图。'));
+          return;
+        }
+        const sources = await desktopCapturer.getSources({
+          types: ['screen'],
+          thumbnailSize: { width: pixels('width'), height: pixels('height') },
+        });
+        targets = matchScreens(displays, sources, current).map(({ display, image }) => ({
+          display,
+          frame: { ...image.getSize(), pixels: image.toBitmap(), bgra: true, rects: [] },
+        }));
+      }
       if (closed) return;
-      const targets = matchScreens(displays, sources, current);
       if (!targets.length) {
         done.reject(Error('未能读取屏幕，请检查系统录屏权限，或使用系统截图后粘贴。'));
         return;
       }
       await Promise.all(
-        targets.map(async ({ display, image }) => {
-          const overlay = new BrowserWindow({
-            ...display.bounds,
-            show: false,
-            frame: false,
-            thickFrame: false,
-            roundedCorners: false,
-            autoHideMenuBar: true,
-            resizable: false,
-            skipTaskbar: true,
-            alwaysOnTop: true,
-            hasShadow: false,
-            enableLargerThanScreen: true,
-            backgroundColor: '#162230',
-            webPreferences: {
-              preload: path.join(__dirname, 'region-preload.cjs'),
-              partition: 'capture-overlay',
-              sandbox: true,
-              contextIsolation: true,
-              nodeIntegration: false,
-              devTools: false,
-              backgroundThrottling: false,
-            },
-          });
+        targets.map(async (target) => {
+          const { display, frame } = target;
+          const entry = spare ?? prepare(display);
+          spare = null;
+          const { overlay, loaded } = entry;
           windows.push(overlay);
+          overlay.setBounds(display.bounds);
           overlay.setMenu(null);
           overlay.setAlwaysOnTop(true, 'screen-saver');
           if (process.platform === 'darwin')
             overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
           overlay.once('closed', cancel);
           const view = overlay.webContents;
-          view.setWindowOpenHandler(() => ({ action: 'deny' }));
-          view.on('will-navigate', (event) => event.preventDefault());
+          if (mode === 'scroll')
+            scrolling(
+              overlay,
+              windows,
+              target,
+              done,
+              () => closed,
+              () => timer.refresh(),
+            );
           view.once('render-process-gone', failed);
           view.on('before-input-event', (_, input) => {
             if (input.key === 'Escape') cancel();
@@ -106,14 +182,9 @@ function createCapture({ BrowserWindow, screen, desktopCapturer, systemPreferenc
               done.resolve(bytes);
             else failed();
           });
-          await overlay.loadURL(
-            'data:text/html;charset=utf-8,' +
-              encodeURIComponent(
-                '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src blob:"><title>DevKit · 框选截图</title><body>',
-              ),
-          );
+          if (!(await loaded)) throw Error();
           if (closed) return;
-          view.send('region:frame', image.toPNG());
+          view.send('region:frame', { ...frame, mode });
           await ready.promise;
         }),
       );
@@ -127,7 +198,9 @@ function createCapture({ BrowserWindow, screen, desktopCapturer, systemPreferenc
       start().catch(() => {
         if (!closed) failed();
       });
-      return await done.promise;
+      const result = await done.promise;
+      showResult = !!result;
+      return result;
     } finally {
       closed = true;
       clearTimeout(timer);
@@ -138,12 +211,16 @@ function createCapture({ BrowserWindow, screen, desktopCapturer, systemPreferenc
       contents.off('render-process-gone', cancel);
       for (const overlay of windows) if (!overlay.isDestroyed()) overlay.destroy();
       busy = false;
-      if (!owner.isDestroyed()) {
+      warm(owner);
+      if (!owner.isDestroyed() && (wasVisible || showResult || !shortcut)) {
+        if (owner.isMinimized?.()) owner.restore();
         owner.show();
         owner.focus();
       }
     }
-  };
+  }
+  capture.warm = warm;
+  return capture;
 }
 
 module.exports = { createCapture, matchScreens };

@@ -8,9 +8,22 @@ async function desktopRequest(channel, ...args) {
 
 contextBridge.exposeInMainWorld('devkitDesktop', {
   platform: process.platform,
-  captureRegion: async () => {
+  captureShortcut: value => {
+    if (typeof value==='boolean' && !navigator.userActivation.isActive) throw Error('请点击快捷键开关。');
+    return desktopRequest('devkit:capture-shortcut',value);
+  },
+  onCaptured: listener => {
+    const handler=(_,result)=>listener(result);
+    ipcRenderer.on('devkit:shortcut-result',handler);
+    return ()=>ipcRenderer.removeListener('devkit:shortcut-result',handler);
+  },
+  pinImage: bytes => {
+    if(!navigator.userActivation.isActive) throw Error('请点击贴图。');
+    return desktopRequest('devkit:pin-image',bytes);
+  },
+  captureRegion: async mode => {
     if (!navigator.userActivation.isActive) throw Error('请点击截图按钮后框选。');
-    return desktopRequest('devkit:capture-region');
+    return desktopRequest('devkit:capture-region',mode);
   },
   openLanHost: (address, module) => ipcRenderer.invoke('devkit:lan-host', address, module),
   lanHosts: (action, value) => ipcRenderer.invoke('devkit:lan-hosts', action, value),

@@ -1,7 +1,10 @@
 declare global {
   interface Window { devkitDesktop?: {
     platform?: string;
-    captureRegion?: () => Promise<Uint8Array<ArrayBuffer> | null>;
+    captureShortcut?: (enabled?:boolean)=>Promise<boolean>;
+    onCaptured?: (listener:(value:{data?:Uint8Array<ArrayBuffer>;error?:string})=>void)=>()=>void;
+    pinImage?: (bytes:Uint8Array)=>Promise<boolean>;
+    captureRegion?: (mode?:'scroll') => Promise<Uint8Array<ArrayBuffer> | null>;
     openLanHost?: (address: string, module: 'jar' | 'nginx') => Promise<{ error?: string }>;
     lanHosts?: (action: string, value?: unknown) => Promise<{ data?: unknown; error?: string }>;
     saveText: (text: string, filename: string) => Promise<string>;

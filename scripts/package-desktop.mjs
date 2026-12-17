@@ -56,7 +56,7 @@ try {
     if (platform === 'darwin') await chmod(command, 0o755);
   }
   await verifyReleaseSearch(root, path.join(root, 'dist'));
-  const buildSha256 = await verifyRuntime(root, asarPath, manifest.version);
+  const buildSha256 = await verifyRuntime(root, asarPath, manifest.version, platform + '-' + arch);
   await copyReadme(destination, 'LICENSE-DevKit');
   await verifyDesktopResources(destination, platform);
   if (format === 'deb') {

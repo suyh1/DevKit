@@ -51,7 +51,7 @@ export const categories = [
   { name: '文本与匹配', key: 'text', description: '比较、匹配与清理文本', ids: [...analysisTools.filter(tool => tool.category === '文本与匹配').map(tool => tool.id), 'diff', 'regex', 'text', 'text-stats'] },
   { name: '时间与数值', key: 'utility', description: '时间、数字、子网与地理坐标的计算', ids: [...analysisTools.filter(tool => tool.category === '时间与数值').map(tool => tool.id), 'timestamp', 'radix', 'cron', 'ipv4'] },
   { name: '安全与标识', key: 'security', description: '摘要、权限、令牌与安全随机数', ids: [...analysisTools.filter(tool => tool.category === '安全与标识').map(tool => tool.id), 'hash', 'password', 'jwt', 'uuid', 'ulid', 'hmac', 'chmod'] },
-  { name: '颜色与设计', key: 'color', description: '取色、搭配与视觉探索', ids: [...analysisTools.filter(tool => tool.category === '颜色与设计').map(tool => tool.id), 'color-picker', 'color-convert', 'color-palette', 'color-gradient', 'color-contrast', 'color-mix', 'css-unit', 'css-flex', 'css-motion-shadow'] },
+  { name: '颜色与设计', key: 'color', description: '取色、搭配与视觉探索', ids: [...analysisTools.filter(tool => tool.category === '颜色与设计').map(tool => tool.id), 'screen-capture', 'color-picker', 'color-convert', 'color-palette', 'color-gradient', 'color-contrast', 'color-mix', 'css-unit', 'css-flex', 'css-motion-shadow'] },
 ];
 
 export const aliases: Partial<Record<ToolId, string>> = {
@@ -90,6 +90,7 @@ export const aliases: Partial<Record<ToolId, string>> = {
   text: '文本 驼峰 去重 排序 大小写 case', timestamp: '日期 时间 unix epoch timezone',
   radix: '进制 二进制 十六进制 bigint hex binary', hash: '文件 批量 SHA256SUMS 摘要 校验 sha checksum digest',
   password: '密码 随机 安全 secret', jwt: '令牌 token header payload', uuid: '标识 唯一 guid',
+  'screen-capture': '截图 屏幕截图 截屏 截图工具 窗口截图 截长图 滚动截图 截图标注 贴图 马赛克 screen capture screenshot',
   'color-picker': '颜色 图片 吸管 picker', 'color-convert': '颜色 hex rgb hsl hsv cmyk',
   'color-palette': '配色 色阶 palette', 'color-gradient': '渐变 gradient css',
   'color-contrast': '对比度 无障碍 wcag', 'color-mix': '混色 插值 blend',

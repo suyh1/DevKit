@@ -219,7 +219,7 @@ export async function cleanArtifacts({ directory = root, includeWork = false, de
       }
     }
     for (const entry of entries) {
-      const generated = workDirectories.has(entry.name) || /^(desktop-package|project-server-check|nsis-configs|region-overlay)-[\da-zA-Z]{6}$/.test(entry.name);
+      const generated = workDirectories.has(entry.name) || /^(desktop-package|project-server-check|nsis-configs|region-overlay|capture-test)-[\da-zA-Z]{6}$/.test(entry.name);
       if ((entry.isDirectory() && generated) || (entry.isFile() && entry.name === 'configs-installer-verification.json')) {
         await remove(path.join(base, entry.name), ['desktop-runtime', 'desktop-staging'].includes(entry.name));
       }

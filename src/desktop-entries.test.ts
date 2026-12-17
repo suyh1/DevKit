@@ -13,7 +13,7 @@ import { detectTools } from './detection';
 import { findTaskAction, taskActions } from './task-discovery';
 import { activePreferences, defaultPreferences, normalizeFavorites, savedPreferences } from './workbench';
 import { toolAddress, workspaceAddress } from './entry-routes';
-import { setToolClients, toolClient } from './tool-clients';
+import { imageReceivers, setToolClients, toolClient } from './tool-clients';
 
 const empty = createPluginRegistry([]);
 const registry = createPluginRegistry([
@@ -75,6 +75,20 @@ it('routes namesakes by identity across navigation, search, favorites, clients a
   expect(importWorkspace(saved).tasks[0]).toMatchObject({toolId:'mirror',input:'keep'});
   expect(normalizeFavorites([favorite])).toEqual(['mirror']);
   setToolClients([],{});
+});
+
+it('offers image handoff only to enabled workbenches that opt in', () => {
+  const entries = [{id: 'sample', name: '图片示例'}];
+  const providers = { sample: 'demo' };
+  const client = { imageAction: '检查图片', Workbench: () => null };
+  try {
+    setToolClients([['demo', {tools: {sample: client}}]], providers);
+    expect(imageReceivers(entries)).toEqual([{...entries[0], client}]);
+    setToolClients([['demo', {tools: {sample: {imageAction: '检查图片'}}}]], providers);
+    expect(imageReceivers(entries)).toEqual([]);
+    setToolClients([['demo', {tools: {sample: client}}]], {});
+    expect(imageReceivers(entries)).toEqual([]);
+  } finally { setToolClients([], {}); }
 });
 
 it('reserves precisely the built-in tool slots, even when no plugin is installed', () => {

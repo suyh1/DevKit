@@ -4,7 +4,7 @@ import { byAnalysis } from './analysis/catalog';
 
 describe('additional offline utilities', () => {
   it('runs every built-in sample with defaults and an explicit test-only HMAC key', async () => {
-    expect(tools).toHaveLength(88);
+    expect(tools).toHaveLength(89);
     for (const tool of tools.filter(t => byAnalysis.get(t.id)?.ext !== 'file')) expect(await transform(tool.id, tool.sample, { ...defaultOptions[tool.id], ...(tool.id === 'hmac' ? { key: 'test-only-key' } : {}) }), tool.id).toBeTruthy();
   });
   it('decodes JWT fields and NumericDate claims without claiming verification', async () => {

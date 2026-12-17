@@ -76,6 +76,12 @@ From another device on the same trusted LAN, open `http://<host-ip>:8765` and en
 
 SSH management supports Windows x64, Linux amd64, Linux ARM64 and macOS on Apple Silicon. DevKit reuses a previously deployed runtime or Node.js 24+ available to the SSH account. The first three targets also support an optional portable runtime from the managing host. macOS targets use their own Node.js 24+. The standalone server shares the desktop app’s permission checks and operations workspaces.
 
+## Screen capture
+
+Open **Screen Capture** under **Color & Design**. Click Capture or enable Ctrl+Shift+X (⌘⇧X on Mac) for this session. Drag a region, click a highlighted window, or press Esc to cancel. Crop, sample colors, add arrows, shapes, text, pen strokes or pixelation, then copy, save a PNG, pin the image or send it to an enabled image receiver. Close a pin with Esc or its close button.
+
+For scrolling captures, exclude fixed headers, scroll down with at least a quarter of the content overlapping, then click to add each segment and finish. Each new frame requires an explicit click. The limit is 32 megapixels and 30,000 pixels high. Standard capture uses XCap with Electron as a fallback for manual selection. Linux permissions and Wayland may limit window detection, global shortcuts and scrolling.
+
 ## Official plugins
 
 Desktop tools with region capture can temporarily hide the main window when you click Capture. Drag and release to send just the selected image to the tool. Press Esc or right-click to cancel. Keyboard users can move with the arrow keys, press Space to set the start point, adjust with the arrows and press Enter. macOS requires screen recording permission. Some Linux desktops first ask you to choose a screen. If unavailable, use the system screenshot shortcut and paste the image.

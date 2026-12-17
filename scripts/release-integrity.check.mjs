@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, realpath, symlink, writeFile, rm, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createPackage } from '@electron/asar';
+import { stageXcap } from './xcap.mjs';
+import { createPackage, createPackageWithOptions } from '@electron/asar';
 import { buildFingerprint, desktopCommand, desktopSources, releaseTargets, sha256, validateIdentity, verifyDesktopResources, verifyReleaseSearch, verifyRuntime } from './release-integrity.mjs';
 import { fileURLToPath } from 'node:url';
 import { desktopLocales } from './desktop-locales.mjs';
@@ -151,6 +152,18 @@ test('runtime inspection detects stale lazy chunks, desktop source and app versi
     const fingerprint = await verifyRuntime(root, archive, '1.4.0');
     assert.match(fingerprint, /^[a-f0-9]{64}$/);
     assert.equal(await buildFingerprint(root), fingerprint);
+    if (['win32-x64', 'darwin-arm64', 'linux-x64', 'linux-arm64'].includes(process.platform+'-'+process.arch)) {
+      const target = process.platform+'-'+process.arch;
+      await assert.rejects(verifyRuntime(root, archive, '1.4.0', target), /xcap.node/);
+      const nativeArchive = path.join(root, 'native.asar');
+      await stageXcap(fileURLToPath(new URL('../', import.meta.url)), stage, process.platform, process.arch);
+      await createPackageWithOptions(stage, nativeArchive, { unpack: '**/*.node' });
+      assert.equal(await verifyRuntime(root, nativeArchive, '1.4.0', target), fingerprint);
+      await writeFile(nativeArchive+'.unpacked/xcap.node', 'corrupted');
+      await assert.rejects(verifyRuntime(root, nativeArchive, '1.4.0', target), /Unexpected XCap/);
+      await rm(path.join(stage, 'xcap.node'));
+      await rm(path.join(stage, 'LICENSE-node-screenshots'));
+    }
     await writeFile(path.join(root, 'electron', 'desktop-preferences.cjs'), 'changed settings');
     await assert.rejects(verifyRuntime(root, archive, '1.4.0'), /desktop-preferences.cjs/);
     await writeFile(path.join(root, 'electron', 'desktop-preferences.cjs'), 'desktop-preferences.cjs');

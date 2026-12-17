@@ -90,6 +90,11 @@ export function suggestedRecordPath(data: unknown) {
 // With no search provider only literal names and declared commands are resolved.
 export function inspectContent(input: string, fileName?: string): { suggestions: Suggestion[]; plainText?: boolean } {
   if (input.length > DETECTION_LIMIT) throw new Error('内容识别最多支持 200,000 字符，请直接导入目标工具处理更大的内容。');
+  if (!fileName && /^(?:屏幕截图|截图工具|截图|截屏|窗口截图|滚动截图|截长图|截图标注|贴图)$/.test(input.trim())) {
+    const item = tools.find(t => t.id === 'screen-capture');
+    const mode = /滚动|长图/.test(input) ? 'scroll' : 'region';
+    if (item) return { suggestions: [{ kind: 'tool', id: item.id, name: item.name, reason: item.description, options: { mode } }] };
+  }
   if (searchProvider) return searchProvider.inspectContent(input, fileName);
   if (fileName) {
     const suggestions: Suggestion[] = [];

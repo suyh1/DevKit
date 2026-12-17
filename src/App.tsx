@@ -28,6 +28,7 @@ import FileWorkbench, { type FileAnalysisDraft } from './analysis/FileWorkbench'
 import {byAnalysis} from './analysis/catalog';
 import { syncDesktopEntries } from './desktop-entries';
 import { pluginAssetUrl, openPluginManager, registerDesktopCatalog, useOfficialPlugins, type PluginIntent, type PluginView } from './official-plugins';
+import CaptureWorkbench from './CaptureWorkbench';
 import VisualWorkbench from './VisualWorkbench';
 import MotionShadowWorkbench from './MotionShadowWorkbench';
 import ToolWorkspace from './ToolWorkspace';
@@ -105,6 +106,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   const setPage = (next:Page) => setPageKey(workspaceAddress(next));
   const [overviewMode, setOverviewMode] = useState<OverviewMode>('home');
   const libraryOrigins = useRef(new Map<string, HTMLButtonElement>());
+  const imageInputs = useRef(new Map<string, File>());
   const fileDrafts = useRef(new Map<string, FileAnalysisDraft>());
   const [homeVisit, setHomeVisit] = useState<{ screen: OverviewScreen }>({ screen: 'launch' });
   const [monitorFocus, setMonitorFocus] = useState<{ id: string }>();
@@ -242,6 +244,16 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     setRecent(current => [...new Set([toolAddress(toolId), ...current])].slice(0, tools.length));
     return openedId;
   }
+  function sendImage(route: ToolId, file: File) {
+    if (route !== 'screen-capture' && !toolClient(route)?.imageAction) return notice('接收图片的工具已停用。', 'error');
+    const id=openTool(route,true);
+    if(id) imageInputs.current.set(id,file);
+  }
+  const receiveCapture=useEffectEvent(({data,error}:{data?:Uint8Array<ArrayBuffer>;error?:string})=>{
+    if(error) notice(error,'error');
+    else if(data)sendImage('screen-capture',new File([data],'截图.png',{type:'image/png'}));
+  });
+  useEffect(()=>window.devkitDesktop?.onCaptured?.(result=>receiveCapture(result)),[]);
   const openDetection: OpenDetection = (match, file, archives) => {
     if (!catalog.accepts(match)) return;
     if (match.kind === 'tool') {
@@ -263,6 +275,10 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   }
   function cancel(id: string) { stop(id); patch(id, { status: 'cancelled', error: '' }); }
   useEffect(() => {
+    for (const id of imageInputs.current.keys()) {
+      const task = tasksRef.current.find(item => item.id === id);
+      if (!task || !availableTask(task)) imageInputs.current.delete(id);
+    }
     for (const [id, job] of jobs.current) {
       const task = tasksRef.current.find(t => t.id === id);
       if (task && (!availableTask(task) || (job.client && toolClient(task.toolId)!==job.client) || (job.pluginUrl && toolWorkerUrl(task.toolId, plugins) !== job.pluginUrl))) cancel(id);
@@ -270,7 +286,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   }, [plugins]);
   function run(id: string) {
     const task = tasksRef.current.find(item => item.id === id);
-    if (!task || byAnalysis.get(task.toolId)?.ext === 'file' || jobs.current.has(id) || isColorTool(task.toolId) || ['qr-code', 'css-flex', 'css-motion-shadow'].includes(task.toolId)) return;
+    if (!task || byAnalysis.get(task.toolId)?.ext === 'file' || jobs.current.has(id) || isColorTool(task.toolId) || ['screen-capture', 'qr-code', 'css-flex', 'css-motion-shadow'].includes(task.toolId)) return;
     if (!availableTask(task)) return;
     if (toolWorkerUrl(task.toolId, plugins) && task.input.length > 2_000_000) {
       patch(id, { status:'error', error:'输入超过 2 MB，请缩小内容后重试。' });
@@ -314,6 +330,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     if (!task) return;
     libraryOrigins.current.delete(id);
     const fileDraft = fileDrafts.current.get(id);
+    imageInputs.current.delete(id);
     fileDrafts.current.delete(id);
     stop(id); setTasks(current => current.filter(item => item.id !== id));
     if (activeId === id) {
@@ -497,7 +514,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     const tool = tools.find(item => item.id === task.toolId)!, Icon = toolIcons[task.toolId];
     const sequence = (toolCounts.get(task.toolId) ?? 0) + 1;
     toolCounts.set(task.toolId, sequence);
-    const live = ['qr-code', 'css-flex', 'css-motion-shadow'].includes(task.toolId);
+    const live = ['screen-capture', 'qr-code', 'css-flex', 'css-motion-shadow'].includes(task.toolId);
     const dot = task.status === 'error' ? 'error' : task.status === 'success' ? 'success' : !live && ['stale', 'idle'].includes(task.status) && task.input ? 'stale' : '';
     return { id: task.id, name: task.fileName || tool.name + (sequence > 1 ? ' ' + sequence : ''), panel: 'task-' + task.id,
       icon: task.status === 'running' ? <LoaderCircle size={14} className="spin" /> : <Icon size={14} />,
@@ -600,7 +617,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
                 ? opener : document.querySelector<HTMLElement>('.overview-workspace input:not([disabled])');
               target?.focus({ preventScroll: true }); target?.scrollIntoView({ block: 'nearest' });
             }));
-          }}>返回工具列表</button>}<button className="secondary-button" title="新建同类独立任务" onClick={() => openTool(task.toolId, true)}><CopyPlus size={14} /><span>新任务</span></button><button className={`icon-button ${favorites.includes(task.toolId) ? 'is-favorite' : ''}`} title="收藏工具" aria-label={`${favorites.includes(task.toolId) ? '取消收藏' : '收藏'}${tool.name}`} aria-pressed={favorites.includes(task.toolId)} onClick={() => toggleFavorite(task.toolId)}><Star size={17} fill={favorites.includes(task.toolId) ? 'currentColor' : 'none'} />{narrow && (favorites.includes(task.toolId) ? '取消收藏' : '收藏工具')}</button></>; return <WorkspacePane data-motion-page key={task.id} id={`task-${task.id}`} role="tabpanel" aria-labelledby={`tab-${task.id}`} hidden={page !== 'task' || task.id !== activeId} className={`workspace task-pane ${isColorTool(task.toolId) ? 'color-workspace-shell' : 'text-workspace-shell'}`}><div className="page-heading workspace-banner"><span className={`tool-icon page-icon category-${categoryMeta[tool.category].key}`}><Icon size={20} /></span><div className="page-title"><h1>{tool.name}</h1>{(task.fileName || task.originFile) && <p className="task-document-name" title={task.fileName || task.originFile}>{task.fileName || task.originFile}</p>}</div>{narrow ? <ActionPopover className="task-heading-menu" label="任务操作" triggerClassName="secondary-button" trigger="操作">{headingActions}</ActionPopover> : headingActions}</div><TaskTrail task={task} tasks={visibleTasks} onFocus={focusTask} onBranch={parent => openTool(task.toolId, true, parent.output, task.options, transferOrigin(parent))} />{byAnalysis.get(task.toolId)?.ext === 'file' ? <FileWorkbench id={task.toolId} initialDraft={fileDrafts.current.get(task.id)} onDraft={draft => { fileDrafts.current.set(task.id, draft); }} /> : isColorTool(task.toolId) ? <ColorWorkbench mode={task.toolId} primary={sharedColor} onPrimary={setSharedColor} favorites={colorFavorites} onFavorites={setColorFavorites} /> : CustomWorkbench ? <CustomWorkbench task={task} onEdit={values => edit(task.id, values)} onRun={() => run(task.id)} onCancel={() => cancel(task.id)} onNotice={notice} /> : task.toolId === 'css-motion-shadow' ? <MotionShadowWorkbench task={task} onEdit={values => edit(task.id, values)} onNotice={notice} /> : ['qr-code', 'css-flex'].includes(task.toolId) ? <VisualWorkbench task={task} onEdit={values => edit(task.id, values)} onNotice={notice} /> : <ToolWorkspace onDebug={config => { setHttpInitial({ config, name: '从代码生成器导入' }); navigate('http'); }} task={task} preferences={preferences} onEdit={values => edit(task.id, values)} onRun={() => run(task.id)} onCancel={() => cancel(task.id)} onNotice={notice} onSend={(toolId, text, options) => openTool(toolId, true, text, options, transferOrigin(task))} />}</WorkspacePane>; })}
+          }}>返回工具列表</button>}<button className="secondary-button" title="新建同类独立任务" onClick={() => openTool(task.toolId, true)}><CopyPlus size={14} /><span>新任务</span></button><button className={`icon-button ${favorites.includes(task.toolId) ? 'is-favorite' : ''}`} title="收藏工具" aria-label={`${favorites.includes(task.toolId) ? '取消收藏' : '收藏'}${tool.name}`} aria-pressed={favorites.includes(task.toolId)} onClick={() => toggleFavorite(task.toolId)}><Star size={17} fill={favorites.includes(task.toolId) ? 'currentColor' : 'none'} />{narrow && (favorites.includes(task.toolId) ? '取消收藏' : '收藏工具')}</button></>; return <WorkspacePane data-motion-page key={task.id} id={`task-${task.id}`} role="tabpanel" aria-labelledby={`tab-${task.id}`} hidden={page !== 'task' || task.id !== activeId} className={`workspace task-pane ${isColorTool(task.toolId) ? 'color-workspace-shell' : 'text-workspace-shell'}`}><div className="page-heading workspace-banner"><span className={`tool-icon page-icon category-${categoryMeta[tool.category].key}`}><Icon size={20} /></span><div className="page-title"><h1>{tool.name}</h1>{(task.fileName || task.originFile) && <p className="task-document-name" title={task.fileName || task.originFile}>{task.fileName || task.originFile}</p>}</div>{narrow ? <ActionPopover className="task-heading-menu" label="任务操作" triggerClassName="secondary-button" trigger="操作">{headingActions}</ActionPopover> : headingActions}</div><TaskTrail task={task} tasks={visibleTasks} onFocus={focusTask} onBranch={parent => openTool(task.toolId, true, parent.output, task.options, transferOrigin(parent))} />{byAnalysis.get(task.toolId)?.ext === 'file' ? <FileWorkbench id={task.toolId} initialDraft={fileDrafts.current.get(task.id)} onDraft={draft => { fileDrafts.current.set(task.id, draft); }} /> : isColorTool(task.toolId) ? <ColorWorkbench mode={task.toolId} primary={sharedColor} onPrimary={setSharedColor} favorites={colorFavorites} onFavorites={setColorFavorites} /> : task.toolId === 'screen-capture' ? <CaptureWorkbench initialImage={imageInputs.current.get(task.id)} scroll={task.options.mode==='scroll'} onNotice={notice} sendImage={sendImage} /> : CustomWorkbench ? <CustomWorkbench initialImage={imageInputs.current.get(task.id)} task={task} onEdit={values => edit(task.id, values)} onRun={() => run(task.id)} onCancel={() => cancel(task.id)} onNotice={notice} /> : task.toolId === 'css-motion-shadow' ? <MotionShadowWorkbench task={task} onEdit={values => edit(task.id, values)} onNotice={notice} /> : ['qr-code', 'css-flex'].includes(task.toolId) ? <VisualWorkbench task={task} onEdit={values => edit(task.id, values)} onNotice={notice} /> : <ToolWorkspace onDebug={config => { setHttpInitial({ config, name: '从代码生成器导入' }); navigate('http'); }} task={task} preferences={preferences} onEdit={values => edit(task.id, values)} onRun={() => run(task.id)} onCancel={() => cancel(task.id)} onNotice={notice} onSend={(toolId, text, options) => openTool(toolId, true, text, options, transferOrigin(task))} />}</WorkspacePane>; })}
       </div>
       <footer className="app-statusbar">
         {layout.status.length>0 && <ActionPopover className="extension-status" label="更多状态" above trigger="状态">

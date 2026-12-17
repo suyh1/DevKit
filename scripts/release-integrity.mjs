@@ -2,10 +2,11 @@ import { readFile, readdir, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { extractFile, listPackage } from '@electron/asar';
+import { checkXcap } from './xcap.mjs';
 import { desktopLocales } from './desktop-locales.mjs';
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
-export const desktopSources = ['main.cjs', 'desktop-cli.mjs', 'preload.cjs', 'desktop-message-preload.cjs', 'region-capture.cjs', 'region-preload.cjs', 'remote-navigation-preload.cjs', 'policy.cjs', 'desktop-preferences.cjs', 'direct-save.cjs', 'macos-cli-registration.cjs', 'security.json'];
+export const desktopSources = ['main.cjs', 'desktop-cli.mjs', 'preload.cjs', 'desktop-message-preload.cjs', 'xcap.cjs', 'capture-desktop.cjs', 'capture-scroll.cjs', 'region-capture.cjs', 'region-preload.cjs', 'remote-navigation-preload.cjs', 'policy.cjs', 'desktop-preferences.cjs', 'direct-save.cjs', 'macos-cli-registration.cjs', 'security.json'];
 export async function runtimeAssets(root) {
   return JSON.parse(await readFile(path.join(root, 'scripts/runtime-assets.json'), 'utf8'));
 }
@@ -96,7 +97,7 @@ export async function buildFingerprint(root, archive) {
   files.push({ source: path.join(root, 'build', 'icons', '128x128.png'), archive: 'tray-icon.png' });
   // A previous installer can have the same app sources but different packaging inputs.
   const hashes = [];
-  for (const script of ['desktop-locales.mjs', 'desktop-files.mjs', 'package-desktop.mjs', 'make-deb.py',
+  for (const script of ['desktop-locales.mjs', 'xcap.mjs', 'desktop-files.mjs', 'package-desktop.mjs', 'make-deb.py',
     'runtime-assets.json', 'server-runtime.json', 'server-runtime-files.json', 'update-readme.mjs']) {
     const source = await readFile(new URL(script, import.meta.url), 'utf8');
     hashes.push(`${script}\0${sha256(source.replaceAll('\r\n', '\n'))}`);
@@ -108,12 +109,17 @@ export async function buildFingerprint(root, archive) {
   }
   return sha256(hashes.join('\n'));
 }
-export async function verifyRuntime(root, archive, version) {
+export async function verifyRuntime(root, archive, version, target) {
   const packaged = JSON.parse(extractFile(archive, 'package.json').toString('utf8'));
   if (packaged.version !== version) throw new Error(`Stale runtime version: ${archive}`);
   const allowed = new Set([...desktopSources, (await runtimeAssets(root)).desktopCommand, 'tray-icon.png', 'package.json', 'LICENSE',
     ...(await runtimeAssets(root)).sources]);
   for (const name of await readdir(path.join(root, 'dist'), { recursive: true })) allowed.add('dist/' + name.split(path.sep).join('/'));
+  if(target){
+    checkXcap(await readFile(archive+'.unpacked/xcap.node'),target);
+    if(!extractFile(archive,'LICENSE-node-screenshots').length) throw Error('Missing XCap license');
+    allowed.add('xcap.node'); allowed.add('LICENSE-node-screenshots');
+  }
   const modules = JSON.parse(await readFile(new URL('./server-runtime.json', import.meta.url), 'utf8'));
   const optionalPayload = listPackage(archive).map(name => name.replaceAll('\\', '/').replace(/^\//, '')).find(name => {
     if (allowed.has(name) || ['server', 'shared', 'dist', 'node_modules'].includes(name)) return false;

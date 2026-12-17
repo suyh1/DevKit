@@ -55,6 +55,7 @@
     "url-inspect": "Inspect URL components and repeated parameters",
     "query-string": "Convert URL query parameters to and from JSON",
     "unicode": "Escape and unescape Unicode text",
+    "screen-capture": "Capture regions, windows or scrolling content, annotate, sample colors, pin, copy or save PNG files",
     "qr-code": "Generate a QR code or read one from an image",
     "invisible": "Locate invisible characters in text",
     "markdown-lint": "Check Markdown headings, anchors and tables",

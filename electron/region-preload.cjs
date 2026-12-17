@@ -1,21 +1,41 @@
 const { ipcRenderer } = require('electron');
 
-ipcRenderer.once('region:frame', async (_, bytes) => {
-  const finish = (data) => ipcRenderer.send('region:done', data);
+ipcRenderer.once('region:pin', (_, bytes) => {
   const image = new Image();
+  image.style.cssText =
+    'position:fixed;inset:0;width:100%;height:100%;object-fit:contain;-webkit-app-region:drag';
   image.src = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
+  const close = document.createElement('button');
+  close.textContent = '×';
+  close.title = '关闭贴图 (Esc)';
+  close.setAttribute('aria-label', '关闭贴图');
+  close.style.cssText =
+    'position:fixed;top:6px;right:6px;border:0;border-radius:50%;background:#101929b3;color:white;font-size:20px;width:30px;height:30px;cursor:pointer;-webkit-app-region:no-drag';
+  close.onclick = () => window.close();
+  document.body.append(image, close);
+});
+ipcRenderer.once('region:frame', async (_, { width, height, pixels, bgra, rects, mode }) => {
+  const finish = (data) => ipcRenderer.send('region:done', data);
+  const image = document.createElement('canvas');
+  image.width = width;
+  image.height = height;
+  const rgba = new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.byteLength);
   try {
-    await image.decode();
+    if (bgra)
+      for (let i = 0; i < rgba.length; i += 4) {
+        const value = rgba[i];
+        rgba[i] = rgba[i + 2];
+        rgba[i + 2] = value;
+      }
+    image.getContext('2d').putImageData(new ImageData(rgba, width, height), 0, 0);
   } catch {
     finish(false);
     return;
-  } finally {
-    URL.revokeObjectURL(image.src);
   }
   const style = document.createElement('style');
   style.textContent = `
     html,body{height:100%;margin:0;overflow:hidden;cursor:crosshair;user-select:none;touch-action:none}
-    img{display:block;position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+    #frame{display:block;position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
     #selection{position:fixed;outline:2px solid #45d7ff;box-shadow:0 0 0 200vmax #07162c77;pointer-events:none}
     #selection.cursor{transform:translate(-50%,-50%);border-radius:50%;padding:4px;background:#fff}
     #hint{position:fixed;top:18px;left:50%;transform:translateX(-50%);width:max-content;max-width:85vw;
@@ -27,7 +47,44 @@ ipcRenderer.once('region:frame', async (_, bytes) => {
   const hint = document.createElement('div');
   hint.id = 'hint';
   hint.setAttribute('role', 'status');
-  document.body.append(style, image, box, hint);
+  image.id = 'frame';
+  const lens = document.createElement('canvas');
+  lens.width = 136;
+  lens.height = 120;
+  lens.style.cssText =
+    'display:none;position:fixed;border:1px solid #fff8;border-radius:10px;pointer-events:none;box-shadow:0 3px 18px #0005';
+  const zoom = lens.getContext('2d');
+  zoom.imageSmoothingEnabled = false;
+  document.body.append(style, image, box, hint, lens);
+  function magnify() {
+    const u = Math.min(width - 1, Math.floor((x * width) / innerWidth)),
+      v = Math.min(height - 1, Math.floor((y * height) / innerHeight));
+    const hex = Array.from(rgba.subarray((v * width + u) * 4, (v * width + u) * 4 + 3), (n) =>
+      n.toString(16).padStart(2, '0'),
+    )
+      .join('')
+      .toUpperCase();
+    Object.assign(lens.style, {
+      display: 'block',
+      left: (x + 165 < innerWidth ? x + 20 : x - 157) + 'px',
+      top: (y + 150 < innerHeight ? y + 20 : y - 140) + 'px',
+    });
+    zoom.fillStyle = '#101c2a';
+    zoom.fillRect(0, 0, 136, 120);
+    zoom.drawImage(image, u - 8, v - 5, 17, 11, 0, 0, 136, 88);
+    zoom.strokeStyle = '#ff3344';
+    zoom.strokeRect(64, 40, 8, 8);
+    zoom.fillStyle = '#' + hex;
+    zoom.fillRect(11, 96, 16, 16);
+    zoom.font = '14px monospace';
+    zoom.fillStyle = 'white';
+    zoom.fillText('#' + hex, 37, 109);
+  }
+  function windowAt() {
+    const u = (x * width) / innerWidth,
+      v = (y * height) / innerHeight;
+    return rects.find(([l, t, r, b]) => l <= u && t <= v && u < r && v < b);
+  }
   let start,
     pointer,
     saving = false;
@@ -41,15 +98,16 @@ ipcRenderer.once('region:frame', async (_, bytes) => {
       height = Math.abs(y - b);
     box.classList.toggle('cursor', !start);
     Object.assign(box.style, { left: left + 'px', top: top + 'px', width: width + 'px', height: height + 'px' });
-    const px = (n) => Math.round((n * image.naturalWidth) / innerWidth);
-    const py = (n) => Math.round((n * image.naturalHeight) / innerHeight);
+    const px = (n) => Math.round((n * image.width) / innerWidth);
+    const py = (n) => Math.round((n * image.height) / innerHeight);
     const w = px(left + width) - px(left),
       h = py(top + height) - py(top);
     hint.style.top = start && top < 90 ? 'auto' : '18px';
     hint.style.bottom = start && top < 90 ? '18px' : 'auto';
     hint.textContent = start
       ? w + ' × ' + h + ' 像素 · ' + (pointer == null ? 'Enter 确认' : '松开完成') + ' · Esc 取消'
-      : '拖动框选截图 · 方向键移动，空格开始 · Esc 取消';
+      : (mode === 'scroll' ? '框选滚动区域，避开固定栏' : rects.length ? '拖动框选或单击窗口' : '拖动框选截图') +
+        ' · 空格开始键盘框选 · Esc 取消';
     return [px(left), py(top), w, h];
   }
   async function submit() {
@@ -64,11 +122,72 @@ ipcRenderer.once('region:frame', async (_, bytes) => {
     try {
       const canvas = new OffscreenCanvas(w, h);
       canvas.getContext('2d').drawImage(image, sx, sy, w, h, 0, 0, w, h);
+      if (mode === 'scroll') {
+        if (w < 48 || h < 64 || w * h > 32000000) {
+          saving = false;
+          start = undefined;
+          hint.textContent = '请重新框选，至少 48 × 64 像素，最多 3200 万像素';
+          return;
+        }
+        return startScroll(canvas, [sx, sy, w, h]);
+      }
       const blob = await canvas.convertToBlob({ type: 'image/png' });
       finish(new Uint8Array(await blob.arrayBuffer()));
     } catch {
       finish(false);
     }
+  }
+  function startScroll(first, rect) {
+    let combined = first;
+    document.onpointermove = document.onpointerdown = document.onpointerup = null;
+    document.oncontextmenu = null;
+    document.body.replaceChildren(style);
+    style.textContent =
+      'body{background:#142436;color:white;margin:0;padding:9px;text-align:center;font:13px system-ui;-webkit-app-region:drag}button{margin:7px 4px;padding:5px 13px;border:none;border-radius:6px;background:#e9f6ff;color:#15314f;font:inherit;-webkit-app-region:no-drag}button:first-of-type{background:#75edda}button:disabled{opacity:.5}';
+    const status = document.createElement('div');
+    status.textContent = '向下滚动，保留至少 1/4 重叠，再截下一段';
+    document.body.append(status);
+    function button(text, action) {
+      const control = document.createElement('button');
+      control.textContent = text;
+      control.onclick = (e) => {
+        if (e.isTrusted) action();
+      };
+      document.body.append(control);
+      return control;
+    }
+    const next = button('截下一段', () => {
+      next.disabled = ok.disabled = true;
+      ipcRenderer.send('region:next');
+    });
+    const ok = button('完成', async () => {
+      next.disabled = ok.disabled = true;
+      try {
+        const blob = await combined.convertToBlob({ type: 'image/png' });
+        finish(new Uint8Array(await blob.arrayBuffer()));
+      } catch {
+        finish(false);
+      }
+    });
+    button('取消', () => finish(null));
+    ipcRenderer.on('region:segment', (_, part) => {
+      next.disabled = ok.disabled = false;
+      if (part.error) {
+        status.textContent = part.error;
+        return;
+      }
+      const c = new OffscreenCanvas(combined.width, combined.height + part.height);
+      const ctx = c.getContext('2d');
+      ctx.drawImage(combined, 0, 0);
+      ctx.putImageData(
+        new ImageData(new Uint8ClampedArray(part.pixels), c.width, part.height),
+        0,
+        combined.height,
+      );
+      combined = c;
+      status.textContent = '已拼接 ' + c.width + ' × ' + c.height + ' 像素，继续向下滚动或完成';
+    });
+    ipcRenderer.send('region:scroll', rect);
   }
   function move(event) {
     x = Math.max(0, Math.min(innerWidth, event.clientX));
@@ -87,9 +206,26 @@ ipcRenderer.once('region:frame', async (_, bytes) => {
     draw();
   };
   document.onpointermove = (event) => {
-    if (event.isTrusted && event.pointerId === pointer) {
+    if (!event.isTrusted || saving) return;
+    if (event.pointerId === pointer) {
       move(event);
       draw();
+      magnify();
+    } else if (pointer == null && !start) {
+      move(event);
+      draw();
+      magnify();
+      const rect = windowAt();
+      if (rect) {
+        const [l, t, r, b] = rect;
+        box.classList.remove('cursor');
+        Object.assign(box.style, {
+          left: (l * innerWidth) / width + 'px',
+          top: (t * innerHeight) / height + 'px',
+          width: ((r - l) * innerWidth) / width + 'px',
+          height: ((b - t) * innerHeight) / height + 'px',
+        });
+      }
     }
   };
   document.onpointercancel = () => finish(null);
@@ -97,6 +233,14 @@ ipcRenderer.once('region:frame', async (_, bytes) => {
     if (!event.isTrusted || event.pointerId !== pointer || event.button !== 0) return;
     move(event);
     pointer = undefined;
+    if (start && x === start[0] && y === start[1]) {
+      const rect = windowAt();
+      if (rect) {
+        start = [(rect[0] * innerWidth) / width, (rect[1] * innerHeight) / height];
+        x = (rect[2] * innerWidth) / width;
+        y = (rect[3] * innerHeight) / height;
+      }
+    }
     void submit();
   };
   document.onkeydown = (event) => {
@@ -110,6 +254,7 @@ ipcRenderer.once('region:frame', async (_, bytes) => {
     else if (event.key === 'ArrowDown') y = Math.min(innerHeight, y + step);
     else return;
     draw();
+    magnify();
   };
   draw();
   ipcRenderer.send('region:ready');

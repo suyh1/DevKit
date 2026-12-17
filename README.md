@@ -25,7 +25,7 @@ With a compatible search plugin enabled, type a short question in Overview and p
 
 ## Offline tools
 
-The base installation includes **88 offline tools in 7 categories**. Overview, the tool library and global search show only the tools and actions currently available on this device. Favorites, recent items, pins and settings from older versions cannot bring back unavailable entries.
+The base installation includes **89 offline tools in 7 categories**. Overview, the tool library and global search show only the tools and actions currently available on this device. Favorites, recent items, pins and settings from older versions cannot bring back unavailable entries.
 
 <details>
 <summary>Structured data (20)</summary>
@@ -152,13 +152,14 @@ The base installation includes **88 offline tools in 7 categories**. Overview, t
 </details>
 
 <details>
-<summary>Color and design (12)</summary>
+<summary>Color and design (13)</summary>
 
 | Tool | What you can do | Find it in the app |
 | --- | --- | --- |
 | Design Tokens | Convert design tokens | 设计令牌转换 |
 | Grid Template Areas | Preview CSS Grid layouts | CSS Grid 布局 |
 | Color Blindness &amp; Vision Simulator | Simulate color vision differences | 色盲与视觉无障碍模拟 |
+| Screen Capture | Capture regions, windows or scrolling content, annotate, sample colors, pin, copy or save PNG files | 屏幕截图 |
 | Color Picker | Sample colors | 取色器 |
 | Color Converter | Convert between color formats | 颜色格式转换 |
 | Palette Generator | Build palettes and color scales | 调色板与色阶 |
@@ -228,6 +229,12 @@ From another device on the same trusted LAN, open `http://<host-ip>:8765` and en
 **Moving plugin data** keeps saved workspace and plugin data in the configuration ZIP. The inventory records plugin IDs, versions and enablement. Packages, the offline folder setting and the library address stay on the original machine. Check differences before restoring, then open Configuration Files to locate missing plugins online, in a local folder or on the LAN. Legacy ZIPs without an inventory still work. Local installations keep their versions and state. Enabled services and plugins may run with the restored settings. In Configuration Files, expand a directory to see the descriptions supplied by installed versions. Disabled plugins retain their descriptions. Uninstalling leaves the data in place. On a standalone host, run `node server/start.mjs --restore-configs <backup.zip> --preview` to check without replacing data.
 
 SSH management supports Windows x64, Linux amd64, Linux ARM64 and macOS on Apple Silicon. DevKit reuses a previously deployed runtime or Node.js 24+ available to the SSH account. The first three targets also support an optional portable runtime from the managing host. macOS targets use their own Node.js 24+. The standalone server shares the desktop app’s permission checks and operations workspaces.
+
+## Screen capture
+
+Open **Screen Capture** under **Color & Design**. Click Capture or enable Ctrl+Shift+X (⌘⇧X on Mac) for this session. Drag a region, click a highlighted window, or press Esc to cancel. Crop, sample colors, add arrows, shapes, text, pen strokes or pixelation, then copy, save a PNG, pin the image or send it to an enabled image receiver. Close a pin with Esc or its close button.
+
+For scrolling captures, exclude fixed headers, scroll down with at least a quarter of the content overlapping, then click to add each segment and finish. Each new frame requires an explicit click. The limit is 32 megapixels and 30,000 pixels high. Standard capture uses XCap with Electron as a fallback for manual selection. Linux permissions and Wayland may limit window detection, global shortcuts and scrolling.
 
 ## Official plugins
 

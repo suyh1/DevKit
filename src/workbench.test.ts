@@ -12,7 +12,7 @@ import { readText } from './files';
 describe('workbench workflows', () => {
   it('assigns every existing tool to exactly one task category', () => {
     const ids = categories.flatMap(category => category.ids);
-    expect(new Set(ids).size).toBe(88);
+    expect(new Set(ids).size).toBe(89);
     expect(ids.sort()).toEqual(tools.map(tool => tool.id).sort());
     for (const tool of tools) expect(categories.find(category => category.ids.includes(tool.id))?.name).toBe(tool.category);
   });
@@ -39,6 +39,7 @@ describe('workbench workflows', () => {
     ['查看 ZIP 清单', 'zip-inventory'],
     ['ZIP 清单与比较', 'zip-inventory'],
     ['compare contents of two zip files', 'zip-inventory'],
+    ['屏幕截图', 'screen-capture'],
     ['截图里的二维码怎么识别', 'qr-code'],
     ['对比两份 JSON 文件', 'diff'],
     ['怎么把 JSON 变成表格', 'json-csv'],
