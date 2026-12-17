@@ -20,7 +20,7 @@
   "devkit:v1/endpoints": ["readEndpoints"],
   "devkit:v1/collaboration": ["collab","useCollabList","useLive","useOperation","isCollabDesktop"],
   "devkit:v1/env": ["parseEnvSide"],
-  "devkit:v1/files": ["saveBlob","saveText","readText"],
+  "devkit:v1/files": ["captureRegion","saveBlob","saveText","readText"],
   "devkit:v1/syntax": ["colorCodeBlocks"],
   "devkit:v1/connections": ["lanRequest","hasDesktopConnections","desktopPlatform","connectionSummaries"],
   "devkit:v1/clipboard": ["copyText"],

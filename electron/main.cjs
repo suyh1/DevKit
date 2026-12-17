@@ -460,6 +460,16 @@ app.whenReady().then(async () => {
       catch (error) { sharingStartupError = error.message; }
     }
   } catch (error) { projectError = error.message; }
+  const captureRegion = require('./region-capture.cjs').createCapture(require('electron'));
+  ipcMain.handle('devkit:capture-region', async event => {
+    if (!trustedDesktop(event)) return { error: '请在 DevKit 桌面端截图。' };
+    const owner = window;
+    try {
+      const data = await captureRegion(owner);
+      if (owner !== window || !trustedDesktop(event)) return { data: null };
+      return { data };
+    } catch (error) { return { error: error.message || '截图失败，请重试。' }; }
+  });
   ipcMain.handle('devkit:save-text', async (event, value) => {
     if (!trustedDesktop(event)) return { error: '拒绝未知页面的保存请求。' };
     if (saving) return { error: '请先完成当前保存操作。' };

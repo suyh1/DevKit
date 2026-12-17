@@ -40,6 +40,7 @@ jobs:
       - run: npm exec -- tsc --noEmit
       - run: npm run test:docs
       - run: npm run test:dev-plugins
+      - run: node --test electron/region-capture.check.cjs
       - name: Verify core search without plugins
         run: node scripts/evaluate-task-search.mjs --core
       - run: npm test
@@ -189,6 +190,7 @@ jobs:
           if [[ "$RUNNER_OS" == "Linux" ]]; then
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+            xvfb-run -a npx --no-install electron electron/region-overlay.check.cjs
             xvfb-run -a node scripts/evaluate-task-search.mjs
             xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/dev-regression.mjs search
             xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/dev-regression.mjs tool-plugins
@@ -197,6 +199,7 @@ jobs:
             xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/dev-regression.mjs workspace-pages
             xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/smoke-desktop.mjs --config-restart-only
           else
+            npx --no-install electron electron/region-overlay.check.cjs
             node scripts/evaluate-task-search.mjs
             node scripts/dev-regression.mjs search
             node scripts/dev-regression.mjs tool-plugins

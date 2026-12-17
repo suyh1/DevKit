@@ -8,6 +8,21 @@ const key = (id: string) => 'examples/' + id + '/workspaces/notes';
 afterEach(() => { vi.unstubAllGlobals(); setRemoteAccess(null); });
 
 describe('versioned workspace SDK', () => {
+  it('lets a sample panel request one selected PNG and preserves cancellation', async () => {
+    const captureRegion = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(new Uint8Array([1,2,3]));
+    const registry = createPluginRegistry([panel('sample')]);
+    const bindings = await workspaceBindings(['devkit:v1/files'], 'sample', () => registry);
+    const capture = bindings['devkit:v1/files'].captureRegion;
+    vi.stubGlobal('window', {});
+    await expect(capture()).rejects.toThrow('系统截图');
+    vi.stubGlobal('window', { devkitDesktop: { captureRegion } });
+    expect(await capture()).toBeNull();
+    const png = await capture();
+    expect(png?.type).toBe('image/png');
+    expect(png?.size).toBe(3);
+    expect(captureRegion.mock.calls).toEqual([[], []]);
+  });
+
   it('resolves a provider-local alias against the live authorized view and fails closed on withdrawal', async () => {
     let registry = createPluginRegistry([panel('one')]);
     const request = vi.fn(async (page: string) => ({ data: page }));

@@ -255,6 +255,8 @@ declare module 'devkit:v1/env' {
 }
 
 declare module 'devkit:v1/files' {
+  /** Desktop only, from a user gesture. A selected PNG, or null on cancellation. */
+  export function captureRegion(): Promise<Blob | null>;
   export function saveBlob(blob: Blob, filename: string): Promise<string>;
   export function saveText(text: string, filename: string, notify?: (message: string, kind: 'info' | 'success') => void): Promise<string>;
   export function readText(file: File, limits?: { maxBytes?: number; maxCharacters?: number }): Promise<{ text: string; encoding: string }>;

@@ -78,6 +78,8 @@ SSH management supports Windows x64, Linux amd64, Linux ARM64 and macOS on Apple
 
 ## Official plugins
 
+Desktop tools with region capture can temporarily hide the main window when you click Capture. Drag and release to send just the selected image to the tool. Press Esc or right-click to cancel. Keyboard users can move with the arrow keys, press Space to set the start point, adjust with the arrows and press Enter. macOS requires screen recording permission. Some Linux desktops first ask you to choose a screen. If unavailable, use the system screenshot shortcut and paste the image.
+
 Use the catalog language selector in Official plugins to switch between Simplified Chinese and English. Names, descriptions, categories, domains, tags and entry groups use the translations in the signed package. Searches, filters, target platform, favorites, installation state and access grants stay in place.
 
 Open **官方插件** (Official plugins) in the desktop sidebar or run `devkit plugin` in a terminal. Both manage the desktop plugins for the current user. Filter by category, name, purpose or installation status. The workbench updates as you enable or disable plugins. Browsing a catalog, downloading a package or restoring old settings does not enable a plugin.

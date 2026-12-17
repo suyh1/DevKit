@@ -8,6 +8,10 @@ async function desktopRequest(channel, ...args) {
 
 contextBridge.exposeInMainWorld('devkitDesktop', {
   platform: process.platform,
+  captureRegion: async () => {
+    if (!navigator.userActivation.isActive) throw Error('请点击截图按钮后框选。');
+    return desktopRequest('devkit:capture-region');
+  },
   openLanHost: (address, module) => ipcRenderer.invoke('devkit:lan-host', address, module),
   lanHosts: (action, value) => ipcRenderer.invoke('devkit:lan-hosts', action, value),
   saveText: (text, filename) => desktopRequest('devkit:save-text', { text, filename }),

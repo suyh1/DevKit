@@ -1,6 +1,7 @@
 declare global {
   interface Window { devkitDesktop?: {
     platform?: string;
+    captureRegion?: () => Promise<Uint8Array<ArrayBuffer> | null>;
     openLanHost?: (address: string, module: 'jar' | 'nginx') => Promise<{ error?: string }>;
     lanHosts?: (action: string, value?: unknown) => Promise<{ data?: unknown; error?: string }>;
     saveText: (text: string, filename: string) => Promise<string>;
@@ -10,6 +11,12 @@ declare global {
     closeSettings: (action: 'get' | 'set', value?: 'ask' | 'tray' | 'quit') => Promise<{ closeAction: 'ask' | 'tray' | 'quit' }>;
     chooseClose: (action: 'cancel' | 'tray' | 'quit', remember: boolean) => Promise<void>;
   } }
+}
+
+export async function captureRegion(): Promise<Blob | null> {
+  if (!window.devkitDesktop?.captureRegion) throw Error('当前环境不支持框选屏幕，请使用系统截图后粘贴。');
+  const bytes = await window.devkitDesktop.captureRegion();
+  return bytes ? new Blob([bytes], { type: 'image/png' }) : null;
 }
 
 export function safeFilename(filename: string): string {

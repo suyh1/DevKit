@@ -165,6 +165,12 @@ test('runtime inspection detects stale lazy chunks, desktop source and app versi
     await writeFile(path.join(root, 'server', 'model.mjs'), 'changed server');
     await assert.rejects(verifyRuntime(root, archive, '1.4.0'), /server\/model.mjs/);
     await writeFile(path.join(root, 'server', 'model.mjs'), 'server');
+    for (const name of ['region-capture.cjs','region-preload.cjs']) {
+      assert.ok(desktopSources.includes(name));
+      await writeFile(path.join(root, 'electron', name), 'changed selection');
+      await assert.rejects(verifyRuntime(root, archive, '1.4.0'), /region-/);
+      await writeFile(path.join(root, 'electron', name), name);
+    }
     await writeFile(path.join(root, 'electron', 'preload.cjs'), 'new bridge');
     await assert.rejects(verifyRuntime(root, archive, '1.4.0'), /preload.cjs/);
     for (const [file, expected] of [
