@@ -542,6 +542,43 @@ test('offline updates choose the highest valid package, keep disabled state and 
   assert.equal(await readFile(create().publicFile(id, 'sketch.min.js'), 'utf8'), '1.1.2');
 });
 
+test('warm runtime projections isolate callers and recheck signed markers, CLI changes and asset identities', async t => {
+  const { first, store, create, directory } = await offlineFixture(t);
+  const {id,sha256} = first.item;
+  await writeFile(first.archive, first.bytes);
+  await store.importFile(first.archive);
+  const host = create();
+  const warming = host.warm();
+  assert.equal(host.warm(),warming);
+  await warming;
+  const cached = host.runtime();
+  assert.equal(cached.plugins,undefined);
+  assert.equal(cached.revisions[id],sha256);
+  cached.revisions[id] = 'tampered';
+  host.current(id).assets.web.length = 0;
+  const publicFile = host.publicFile(id, 'sketch.min.js');
+  assert.equal(host.runtime().revisions[id],sha256);
+  await store.change(id,'disable');
+  assert.equal(host.runtime().revisions[id],undefined);
+  await store.change(id,'enable');
+  assert.equal(host.runtime().revisions[id],sha256);
+  const marker = path.join(directory, id + '.json');
+  const json = await readFile(marker,'utf8');
+  const record = JSON.parse(json);
+  record.proof.signature = (record.proof.signature.startsWith('a') ? 'b' : 'a') + record.proof.signature.slice(1);
+  assert.equal(JSON.stringify(record).length,json.length);
+  await writeFile(marker,JSON.stringify(record));
+  assert.equal(host.runtime().revisions[id],undefined);
+  await writeFile(marker,json);
+  assert.equal(host.runtime().revisions[id],sha256);
+  const bytes = await readFile(publicFile);
+  await writeFile(publicFile,Buffer.alloc(bytes.length));
+  assert.equal(host.runtime().revisions[id],undefined);
+  assert.throws(()=>host.publicFile(id,'sketch.min.js'));
+  await writeFile(publicFile,bytes);
+  assert.equal(host.runtime().revisions[id],sha256);
+});
+
 test('entry digests revoke non-empty, same-size and missing files and a verified reinstall repairs them', async t => {
   const { first, store, create, directory } = await offlineFixture(t);
   const id = first.item.id;

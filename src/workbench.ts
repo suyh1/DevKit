@@ -115,18 +115,41 @@ export function transferOrigin(task: Task): Pick<Task, 'source' | 'originFile' |
     sensitiveOrigin: task.sensitiveOrigin || sensitiveTools.has(task.toolId),
   };
 }
+function indexTasks(tasks: Task[]) {
+  const byId = new Map<string, Task>(), children = new Map<string, Task[]>();
+  const counts = new Map<string, number>(), position = new Map<string, number>();
+  for (const task of tasks) {
+    byId.set(task.id, task);
+    const n = (counts.get(task.toolId) || 0) + 1;
+    counts.set(task.toolId, n);
+    position.set(task.id, n);
+    if (task.source) {
+      const list = children.get(task.source.id) || [];
+      list.push(task);
+      children.set(task.source.id, list);
+    }
+  }
+  return { byId, children, counts, position };
+}
+const indexes = new WeakMap<Task[], ReturnType<typeof indexTasks>>();
+export function taskIndex(tasks: Task[]) {
+  let index = indexes.get(tasks);
+  if (!index) { index = indexTasks(tasks); indexes.set(tasks, index); }
+  return index;
+}
 export function taskAncestors(task: Task, tasks: Task[]) {
+  const { byId } = taskIndex(tasks);
   const path = [task];
   const seen = new Set([task.id]);
   let current = task;
   while (current.source) {
-    const parent = tasks.find(item => item.id === current.source!.id);
+    const parent = byId.get(current.source.id);
     if (!parent || seen.has(parent.id)) break;
-    path.unshift(parent);
+    path.push(parent);
     seen.add(parent.id);
     current = parent;
   }
-  return path;
+  return path.reverse();
 }
 export function sensitiveTaskSummary(tasks: Task[]) {
   const summary = sensitiveToolIds.flatMap(id => {

@@ -4,7 +4,7 @@ import type { Notify } from './ToastStack';
 import { navigateTabList } from './tab-navigation';
 import { canWriteWorkspace, remoteAccess } from './workspace-remote';
 import { newProjectId } from './project-api';
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Folder,
   FolderPlus,
@@ -29,6 +29,7 @@ import {
   newApiEndpoint,
   validateApiState,
 } from "../shared/api-workspace.mjs";
+import { equalDraft } from './http-model';
 import { apiLibrary } from "./api-library";
 import { WorkspaceShortcuts, useRelatedCreation } from './related-workspaces';
 import { ResourceLink, useWorkspaceResource } from './workspace-links';
@@ -52,6 +53,24 @@ import { saveText } from "./files";
 import "./api-workspace.css";
 
 const folderOrder = new Intl.Collator("zh-CN-u-co-pinyin", { sensitivity: "base" });
+
+const ApiFolder = memo(function ApiFolder({ group, rows, expanded, selected, busy, onSelect }: {
+  group: string; rows: ApiEndpoint[]; expanded: boolean; selected?: string;
+  busy: boolean; onSelect: (item: ApiEndpoint) => void;
+}) {
+  const [open, setOpen] = useState(expanded);
+  useEffect(() => { if (expanded) setOpen(true); }, [expanded, selected]);
+  return <details className="api-folder" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary><Folder size={14} /><span>{group || "未分组"}</span><small>{rows.length}</small></summary>
+    {open && <div>{rows.map(item => (
+      <button className={'api-tree-item' + (selected === item.id ? ' selected' : '')}
+        aria-pressed={selected === item.id} key={item.id} disabled={busy} onClick={() => onSelect(item)}>
+        <span className={'api-method method-' + item.method.toLowerCase()}>{item.method}</span>
+        <span><strong>{item.name}</strong><small>{item.path}</small></span>
+      </button>
+    ))}</div>}
+  </details>;
+});
 
 const readPreference = (key: string) => {
   try {
@@ -113,8 +132,8 @@ export default function ApiWorkspace({
   function changeDraft(value: ApiEndpoint | null) { setDraft(value); setHistoryRequest(null); onNotice(''); }
   const state = library?.state || initialApiState(),
     project = state.projects.find((item) => item.id === projectId),
-    saved = project?.endpoints.find((item) => item.id === draft?.id),
-    dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(saved),
+    saved = useMemo(() => project?.endpoints.find((item) => item.id === draft?.id), [project, draft?.id]),
+    dirty = useMemo(() => !!draft && !equalDraft(draft, saved), [draft, saved]),
     environment = project?.environments.find(
       (item) => item.id === environmentId,
     );
@@ -250,7 +269,7 @@ export default function ApiWorkspace({
   function selectEndpoint(endpoint: ApiEndpoint) {
     void allowChange().then((allowed) => {
       if (allowed) {
-        changeDraft(structuredClone(endpoint));
+        changeDraft(endpoint);
         if (narrow) {
           setDirectoryOpen(false);
           requestAnimationFrame(() => (main.current?.querySelector<HTMLElement>(".api-endpoint-header h2") || main.current?.querySelector<HTMLElement>("h2"))?.focus());
@@ -328,12 +347,20 @@ export default function ApiWorkspace({
     setSending(value);
   }
   const query = search.trim().toLowerCase();
-  const visible =
-    project?.endpoints.filter((item) =>
-      `${item.name} ${item.method} ${item.path} ${item.group}`
-        .toLowerCase()
-        .includes(query),
-    ) || [];
+  const endpointIndex = useMemo(() => project?.endpoints.map(item => ({
+    item, text: [item.name, item.method, item.path, item.group].join(' ').toLowerCase(),
+  })) || [], [project]);
+  const folders = useMemo(() => {
+    const groups = new Map<string, ApiEndpoint[]>();
+    for (const key of [...new Set(['', ...(project?.groups || [])])].sort(folderOrder.compare)) groups.set(key, []);
+    for (const { item, text } of endpointIndex) {
+      if (!query || text.includes(query)) groups.get(item.group)?.push(item);
+    }
+    return [...groups.entries()].filter(([, rows]) => !query || rows.length > 0);
+  }, [endpointIndex, project, query]);
+  const selectRef = useRef(selectEndpoint);
+  selectRef.current = selectEndpoint;
+  const onSelect = useCallback((item: ApiEndpoint) => selectRef.current(item), []);
   const showDirectory = directoryOpen ?? !narrow;
   const isDrawer = !!project && narrow && showDirectory;
   function toggleDirectory(open: boolean) {
@@ -521,41 +548,11 @@ export default function ApiWorkspace({
                   />
                 </label>
                 {unsaved && draft && <div className="api-draft-item" role="status"><span className={'api-method method-' + draft.method.toLowerCase()}>{draft.method}</span><div><strong>{draft.name || '新接口'} · 未保存草稿</strong><small>{draft.path}</small><small>仅在当前页面，保存后进入项目目录</small></div></div>}
-                {[...new Set(["", ...project.groups])].sort(folderOrder.compare).map((group) => {
-                  const rows = visible.filter((item) => item.group === group);
-                  if (query && !rows.length) return null;
-                  return (
-                    <details className="api-folder" key={group} open>
-                      <summary>
-                        <Folder size={14} />
-                        <span>{group || "未分组"}</span>
-                        <small>{rows.length}</small>
-                      </summary>
-                      <div>
-                        {rows.map((item) => (
-                          <button
-                            className={`api-tree-item ${draft?.id === item.id ? "selected" : ""}`}
-                            aria-pressed={draft?.id === item.id}
-                            key={item.id}
-                            disabled={busy || sending}
-                            onClick={() => selectEndpoint(item)}
-                          >
-                            <span
-                              className={`api-method method-${item.method.toLowerCase()}`}
-                            >
-                              {item.method}
-                            </span>
-                            <span>
-                              <strong>{item.name}</strong>
-                              <small>{item.path}</small>
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    </details>
-                  );
-                })}
-                {!visible.length && (
+                {folders.map(([group, rows]) =>
+                  <ApiFolder key={project.id + ':' + group} group={group} rows={rows}
+                    expanded={!!query || endpointIndex.length <= 150 || rows.some(item => item.id === draft?.id)}
+                    selected={draft?.id} busy={busy || sending} onSelect={onSelect} />)}
+                {!folders.some(([, rows]) => rows.length) && (
                   <p className="api-empty-note">
                     {query ? "没有匹配的接口。" : unsaved ? "当前有未保存草稿，请在右侧继续编辑。" : canManage ? "点击 + 添加第一个接口。" : "此项目尚未发布接口。"}
                   </p>

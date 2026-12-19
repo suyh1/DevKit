@@ -53,6 +53,11 @@ test("API files serialize saves, reject stale revisions, preserve snapshots and 
       results.find((item) => item.status === "rejected").reason.message,
       /已被更新/,
     );
+    const summary = await store.get({ summary: true });
+    assert.deepEqual(summary, { projects: [{ id: "project", name: "接口项目", endpoints: [
+      { id: "endpoint", name: "新接口", method: "GET", path: "/new-endpoint", group: "" },
+    ] }] });
+    summary.projects[0].name = "outside";
     const state = (await store.get()).state;
     state.projects[0].name = "outside";
     assert.equal((await store.get()).state.projects[0].name, "接口项目");

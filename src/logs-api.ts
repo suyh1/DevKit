@@ -16,13 +16,14 @@ export async function eachRemoteLogCatalog(
   hosts: LogCatalog['hosts'], live: () => boolean,
   receive: (host: NonNullable<LogCatalog['hosts']>[number], catalog: LogCatalog) => void,
   failed: (host: NonNullable<LogCatalog['hosts']>[number], error: Error) => void,
+  signal?: AbortSignal,
 ) {
   const pending = [...(hosts || [])];
   await Promise.all([0, 1].map(async () => {
     while (pending.length && live()) {
       const host = pending.shift()!;
       try {
-        const result = await logsRequest<LogCatalog>('sources', { hostId: host.id });
+        const result = await logsRequest<LogCatalog>('sources', { hostId: host.id }, signal);
         if (live()) receive(host, result);
       } catch (error) { if (live()) failed(host, error as Error); }
     }

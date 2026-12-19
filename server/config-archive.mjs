@@ -5,6 +5,7 @@ import { lstat, open, readdir, realpath } from 'node:fs/promises';
 import { Readable, addAbortSignal } from 'node:stream';
 import { encryptArchive } from './config-encryption.mjs';
 import { atomicFile } from './atomic-file.mjs';
+import { monitorSegment, monitorSegments } from './monitor-history.mjs';
 
 const lockDirectories = new Set(['', 'http', 'jar', 'monitor', 'nginx']);
 export const configRestoreDirectory = '.devkit-restore';
@@ -12,7 +13,7 @@ export const configArchiveEntryLimit = 100_000;
 export const inventoryName = '.devkit-plugin-inventory.json';
 export const inventoryLimit = 256 * 1024;
 export const inventoryWarning = '备份中的插件清单不完整或格式无效，已忽略异常内容。请在插件管理中核对所需插件。';
-const changed = () => new Error('打包期间配置文件发生变化，请稍后重新下载。');
+const changed = () => Object.assign(new Error('打包期间配置文件发生变化，请稍后重新下载。'), { code: 'ESTALE' });
 
 // This is a reminder for the user, never a catalog, download source or installation instruction.
 export function inventoryFields(rows, warning = false) {
@@ -112,7 +113,7 @@ async function backupInventory(root, plugins) {
   return bytes;
 }
 
-async function openMember({ filename, stat }) {
+async function openChecked({ filename, stat }) {
   if (await realpath(filename) !== filename) throw changed();
   const handle = await open(filename, constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0));
   try {
@@ -120,8 +121,45 @@ async function openMember({ filename, stat }) {
     const sameFile = info.dev === stat.dev && info.ino === stat.ino;
     const sameContent = info.mtimeNs === stat.mtimeNs && info.size === stat.size;
     if (!info.isFile() || !sameFile || !sameContent || await realpath(filename) !== filename) throw changed();
-    return handle.createReadStream();
+    return handle;
   } catch (error) { await handle.close(); throw error; }
+}
+
+async function openMember(file) {
+  const handle = file.handle || await openChecked(file);
+  return handle.createReadStream({ start: 0 });
+}
+
+// The monitor index and immutable history segments form a single commit.
+// Pin the open files, so rotations or deletes during a slow download cannot
+// mix generations. Only those referenced by this exact index are included.
+async function monitorSnapshot(folder) {
+  for (let attempt = 0; ; attempt++) {
+    const pinned = [];
+    async function pin(name) {
+      const filename = path.join(folder, name);
+      const stat = await lstat(filename, { bigint: true });
+      if (!stat.isFile()) throw changed();
+      const handle = await openChecked({ filename, stat });
+      pinned.push({ name: 'configs/monitor/' + name, filename, stat, handle });
+      return handle;
+    }
+    try {
+      const index = await pin('monitors.json');
+      if (pinned[0].stat.size > 128_000_000n) throw new Error('监控存储超过 128 MB。');
+      const data = JSON.parse(await index.readFile('utf8'));
+      if (data?.schemaVersion === 2) {
+        for (const name of monitorSegments(data).keys()) await pin(name);
+      }
+      return pinned;
+    } catch (error) {
+      await Promise.allSettled(pinned.map(item => item.handle.close()));
+      // An unreadable legacy index must not prevent users from salvaging
+      // their other settings. Fall back to regular file-by-file backup.
+      if (error instanceof SyntaxError) return [];
+      if (attempt >= 2 || !['ENOENT', 'ESTALE'].includes(error.code)) throw error;
+    }
+  }
 }
 
 export async function configArchive(directory, signal, plugins) {
@@ -132,13 +170,23 @@ export async function configArchive(directory, signal, plugins) {
   let offlineRoot;
   const inventory = plugins && await backupInventory(root, plugins);
   const directories = [], files = [];
+  let pins = [];
+  const closePins = () => Promise.allSettled(pins.map(item => item.handle.close()));
   async function collect(relative) {
     signal?.throwIfAborted();
     const folder = path.join(root, relative);
     if (await realpath(folder) !== folder) throw changed();
     directories.push(path.posix.join('configs', relative));
     if (directories.length + files.length > configArchiveEntryLimit) throw new Error('配置文件和目录过多，无法导出。');
-    for (const entry of await readdir(folder, { withFileTypes: true })) {
+    const entries = await readdir(folder, { withFileTypes: true });
+    const monitor = relative === 'monitor' && entries.some(entry => entry.isFile() && entry.name === 'monitors.json');
+    if (monitor) {
+      pins = await monitorSnapshot(folder);
+      files.push(...pins);
+      if (directories.length + files.length > configArchiveEntryLimit) throw new Error('配置文件和目录过多，无法导出。');
+    }
+    for (const entry of entries) {
+      if (monitor && pins.length && (entry.name === 'monitors.json' || monitorSegment.test(entry.name))) continue;
       if (!entry.isDirectory() && !entry.isFile()) continue;
       if (!relative && [configRestoreDirectory, inventoryName].includes(entry.name.toLowerCase())) continue;
       if (relative === 'sharing' && entry.name === 'archive-products') continue;
@@ -160,8 +208,10 @@ export async function configArchive(directory, signal, plugins) {
       if (directories.length + files.length > configArchiveEntryLimit) throw new Error('配置文件和目录过多，无法导出。');
     }
   }
-  await collect('');
-  if (inventory && directories.length + files.length >= configArchiveEntryLimit) throw new Error('配置文件和目录过多，无法导出。');
+  try {
+    await collect('');
+    if (inventory && directories.length + files.length >= configArchiveEntryLimit) throw new Error('配置文件和目录过多，无法导出。');
+  } catch (error) { await closePins(); throw error; }
 
   async function* compress() {
     signal?.throwIfAborted();
@@ -190,7 +240,9 @@ export async function configArchive(directory, signal, plugins) {
       zip.outputStream.destroy();
     }
   }
-  return Readable.from(compress(), { objectMode: false });
+  const stream = Readable.from(compress(), { objectMode: false });
+  stream.once('close', closePins);
+  return stream;
 }
 
 export async function saveConfigArchive(directory, destination, plugins, password) {

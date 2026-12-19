@@ -1,5 +1,5 @@
 const path = require('node:path');
-const { setTimeout: delay } = require('node:timers/promises');
+const { CaptureUnconfirmed, concealForCapture } = require('./capture-visibility.cjs');
 
 // Keep complete frames in the host and dedicated, sandboxed selection windows.
 // The requesting renderer cannot choose coordinates or submit the selection.
@@ -9,56 +9,23 @@ function matchScreens(displays, sources, pointerDisplay) {
     const source = images.find((s) => s.display_id === String(display.id));
     return source ? [{ display, image: source.thumbnail }] : [];
   });
-  // PipeWire can present its own picker and supply only one, unlabelled source.
-  if (!matched.length && images.length === 1) return [{ display: pointerDisplay, image: images[0].thumbnail }];
+  // PipeWire can supply one unlabelled source. With several displays its
+  // coordinates are ambiguous, so we cannot exclude our window safely.
+  if (!matched.length && images.length === 1 && displays.length === 1 && !images[0].display_id)
+    return [{ display: pointerDisplay, image: images[0].thumbnail }];
   return matched;
 }
 
-// Windows can keep compositing a fading copy after hide() and isVisible() === false.
-// Capture exclusion also takes effect on a later composition. Keep it through the
-// capture and allow the native transition to finish before either backend reads pixels.
-function concealForCapture(win, settleMs, platform = process.platform) {
-  if (!win.isVisible() || win.isMinimized?.()) return { ready: Promise.resolve(), restore() {} };
-  const undo = [];
-  let restored = false;
-  let prepared = false;
-  if (platform === 'win32') {
-    try {
-      if (!win.isContentProtected()) {
-        win.setContentProtection(true);
-        undo.push(() => win.setContentProtection(false));
-      }
-      const opacity = win.getOpacity();
-      win.setOpacity(0);
-      undo.push(() => win.setOpacity(opacity));
-      prepared = win.isContentProtected() && win.getOpacity() === 0;
-    } catch {
-      // Older Windows or a restricted compositor may not support capture exclusion.
-    }
-  }
-  const ready = (async () => {
-    win.hide();
-    await delay(platform === 'win32' ? (prepared ? 200 : 250) : settleMs);
-    if (!restored && !win.isDestroyed() && win.isVisible()) throw Error('窗口未能隐藏');
-  })();
-  function restore() {
-    if (restored) return;
-    restored = true;
-    if (win.isDestroyed()) return;
-    for (const reset of undo.reverse()) {
-      try {
-        reset();
-      } catch (error) {
-        console.warn('恢复截图窗口状态失败', error.message);
-      }
-    }
-  }
-  return { ready, restore };
-}
-
-const { nativeFrames } = require('./xcap.cjs');
+const { nativeFrames, checkFrameBudget, FrameBudgetExceeded, attachRects } = require('./xcap.cjs');
 const { scrolling } = require('./capture-scroll.cjs');
-function createCapture({ BrowserWindow, screen, desktopCapturer, systemPreferences, native, preload = false }) {
+function createCapture({
+  BrowserWindow,
+  screen,
+  desktopCapturer,
+  systemPreferences,
+  native,
+  preload = false,
+}) {
   let busy = false,
     spare,
     refill;
@@ -137,7 +104,8 @@ function createCapture({ BrowserWindow, screen, desktopCapturer, systemPreferenc
     )
       throw Error('请在系统设置的“隐私与安全性”中允许 DevKit 录制屏幕，或使用系统截图后粘贴。');
     const wasVisible = owner.isVisible() && !owner.isMinimized?.();
-    let showResult = true;
+    const wasFocused = wasVisible && owner.isFocused();
+    let showResult = false;
     busy = true;
     const windows = [];
     const done = Promise.withResolvers();
@@ -146,12 +114,25 @@ function createCapture({ BrowserWindow, screen, desktopCapturer, systemPreferenc
     const contents = owner.webContents;
     const timer = setTimeout(cancel, mode === 'scroll' ? 300000 : 90000);
     owner.once('closed', cancel);
+    owner.once('show', cancel);
     contents.once('render-process-gone', cancel);
     contents.once('did-start-navigation', cancel);
+    screen.on('display-added', cancel);
     screen.on('display-removed', cancel);
     screen.on('display-metrics-changed', cancel);
     let closed = false,
       ownerVisibility;
+    function chooseMonitor(selected) {
+      // Once the scroll region is fixed, release other displays' canvases
+      // instead of keeping their complete frozen images for the whole session.
+      for (const win of windows) {
+        if (win === selected) continue;
+        win.off('closed', cancel);
+        win.webContents.off('render-process-gone', failed);
+        win.destroy();
+      }
+      selected.hide();
+    }
     async function start() {
       const displays = screen.getAllDisplays();
       // Wayland does not provide a global cursor position. Use the requesting window there.
@@ -161,27 +142,43 @@ function createCapture({ BrowserWindow, screen, desktopCapturer, systemPreferenc
           : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
       const pixels = (key) =>
         Math.min(8192, Math.max(...displays.map((d) => Math.round(d.size[key] * d.scaleFactor))));
-      ownerVisibility = concealForCapture(owner, process.platform === 'darwin' ? 80 : 40);
+      const width = pixels('width'),
+        height = pixels('height');
+      const scale = Math.min(1, Math.sqrt(64000000 / (width * height * displays.length)));
+      const thumbnailSize = { width: Math.floor(width * scale), height: Math.floor(height * scale) };
+      checkFrameBudget(
+        displays.map((d) => ({
+          width: Math.round(d.size.width * d.scaleFactor),
+          height: Math.round(d.size.height * d.scaleFactor),
+        })),
+      );
+      ownerVisibility = concealForCapture(owner);
       await ownerVisibility.ready;
       if (closed) return;
       let targets;
       try {
-        targets = await nativeFrames(native?.(), displays, screen, mode !== 'scroll');
+        const backend = native?.();
+        if (!backend) throw Error();
+        targets = await ownerVisibility.verifiedFrames(() => nativeFrames(backend, displays, screen, false));
         if (!targets.length) throw Error();
-      } catch {
+        if (mode !== 'scroll') attachRects(backend, targets);
+      } catch (error) {
         if (closed) return;
+        if (error instanceof CaptureUnconfirmed || error instanceof FrameBudgetExceeded) throw error;
         if (mode === 'scroll') {
           done.reject(Error('当前无法用 XCap 滚动截图，请检查录屏权限或选择普通截图。'));
           return;
         }
-        const sources = await desktopCapturer.getSources({
-          types: ['screen'],
-          thumbnailSize: { width: pixels('width'), height: pixels('height') },
+        targets = await ownerVisibility.verifiedFrames(async () => {
+          const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize });
+          const matched = matchScreens(displays, sources, current);
+          if (!matched.length && sources.some((s) => !s.thumbnail.isEmpty())) throw new CaptureUnconfirmed();
+          checkFrameBudget(matched.map(({ image }) => image.getSize()));
+          return matched.map(({ display, image }) => ({
+            display,
+            frame: { ...image.getSize(), pixels: image.toBitmap(), bgra: true, rects: [] },
+          }));
         });
-        targets = matchScreens(displays, sources, current).map(({ display, image }) => ({
-          display,
-          frame: { ...image.getSize(), pixels: image.toBitmap(), bgra: true, rects: [] },
-        }));
       }
       if (closed) return;
       if (!targets.length) {
@@ -205,12 +202,12 @@ function createCapture({ BrowserWindow, screen, desktopCapturer, systemPreferenc
           if (mode === 'scroll')
             scrolling(
               overlay,
-              windows,
+              chooseMonitor,
               target,
               done,
               () => closed,
               () => timer.refresh(),
-              concealForCapture,
+              ownerVisibility,
             );
           view.once('render-process-gone', failed);
           view.on('before-input-event', (_, input) => {
@@ -227,7 +224,9 @@ function createCapture({ BrowserWindow, screen, desktopCapturer, systemPreferenc
           });
           if (!(await loaded)) throw Error();
           if (closed) return;
+          ownerVisibility.assertHidden();
           view.send('region:frame', { ...frame, mode });
+          if (mode !== 'scroll') target.frame = null;
           await ready.promise;
         }),
       );
@@ -238,8 +237,11 @@ function createCapture({ BrowserWindow, screen, desktopCapturer, systemPreferenc
       active.focus();
     }
     try {
-      start().catch(() => {
-        if (!closed) failed();
+      start().catch((error) => {
+        if (!closed) {
+          if (error instanceof CaptureUnconfirmed || error instanceof FrameBudgetExceeded) done.reject(error);
+          else failed();
+        }
       });
       const result = await done.promise;
       showResult = !!result;
@@ -247,19 +249,23 @@ function createCapture({ BrowserWindow, screen, desktopCapturer, systemPreferenc
     } finally {
       closed = true;
       clearTimeout(timer);
+      screen.off('display-added', cancel);
       screen.off('display-removed', cancel);
       screen.off('display-metrics-changed', cancel);
       owner.off('closed', cancel);
+      owner.off('show', cancel);
       contents.off('did-start-navigation', cancel);
       contents.off('render-process-gone', cancel);
       for (const overlay of windows) if (!overlay.isDestroyed()) overlay.destroy();
       ownerVisibility?.restore();
       busy = false;
       warm(owner);
-      if (!owner.isDestroyed() && (wasVisible || showResult || !shortcut)) {
-        if (owner.isMinimized?.()) owner.restore();
-        owner.show();
-        owner.focus();
+      if (!owner.isDestroyed()) {
+        if (showResult || wasFocused) {
+          if (owner.isMinimized?.()) owner.restore();
+          owner.show();
+          owner.focus();
+        } else if (wasVisible && !owner.isVisible()) owner.showInactive();
       }
     }
   }

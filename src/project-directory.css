@@ -62,3 +62,20 @@
     width: 100%;
   }
 }
+.project-center .analysis-pagination {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-block: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.project-center .analysis-pagination select {
+  padding: 6px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}

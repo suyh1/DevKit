@@ -17,6 +17,50 @@ export function stamp(now = new Date()) {
   );
 }
 
+// Reuse a scratch canvas across frames and gestures. A small annotation on a
+// long screenshot should only save and restore the previous preview's pixels.
+export function createPreview() {
+  const patch = document.createElement('canvas');
+  let previous: [number, number, number, number] | undefined;
+  return {
+    save(ctx: CanvasRenderingContext2D, stroke: Stroke) {
+      const { width, height } = ctx.canvas;
+      const { points, weight, brush } = stroke;
+      let left = width,
+        right = 0,
+        top = height,
+        bottom = 0;
+      const pad = (brush === 'arrow' ? weight * 6 : weight) + 3;
+      for (const { x, y } of points) {
+        left = Math.min(left, Math.max(0, x - pad));
+        top = Math.min(top, Math.max(0, y - pad));
+        right = Math.max(right, Math.min(width, x + pad));
+        bottom = Math.max(bottom, Math.min(height, y + pad));
+      }
+      const w = right - left,
+        h = bottom - top;
+      // Grow in steps to avoid allocating a new backing store on every move.
+      if (patch.width < w) patch.width = Math.min(width, Math.ceil(w / 128) * 128);
+      if (patch.height < h) patch.height = Math.min(height, Math.ceil(h / 128) * 128);
+      const copy = patch.getContext('2d')!;
+      copy.clearRect(0, 0, w, h);
+      copy.drawImage(ctx.canvas, left, top, w, h, 0, 0, w, h);
+      previous = [left, top, w, h];
+    },
+    restore(ctx: CanvasRenderingContext2D) {
+      if (!previous) return;
+      const [x, y, w, h] = previous;
+      ctx.clearRect(x, y, w, h);
+      ctx.drawImage(patch, 0, 0, w, h, x, y, w, h);
+      previous = undefined;
+    },
+    reset() {
+      previous = undefined;
+      if (patch.width * patch.height > 4000000) patch.width = patch.height = 0;
+    },
+  };
+}
+
 export function renderStroke(ctx: CanvasRenderingContext2D, stroke: Stroke) {
   const { brush, color, weight, text, points } = stroke;
   const a = points[0],
@@ -71,6 +115,9 @@ export function renderStroke(ctx: CanvasRenderingContext2D, stroke: Stroke) {
 
 export function pngOf(canvas: HTMLCanvasElement) {
   return new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob((value) => (value ? resolve(value) : reject(Error('无法生成 PNG，请缩小选区。'))), 'image/png'),
+    canvas.toBlob(
+      (value) => (value ? resolve(value) : reject(Error('无法生成 PNG，请缩小选区。'))),
+      'image/png',
+    ),
   );
 }

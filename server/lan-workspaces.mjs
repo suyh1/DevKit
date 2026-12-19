@@ -118,7 +118,37 @@ export async function createLanWorkspaces(directory, transports = { share: share
     }
     return entry.open;
   }
+  // One budget for the combined inventory, per-host inventory and monitor
+  // source discovery, including concurrent windows. Local work never waits.
+  const reads = new Set(), backlog = [];
+  function drainReads() {
+    while (!closed && reads.size < 4 && backlog.length) {
+      const item = backlog.shift();
+      if (find(item.host.id) !== item.host) { item.reject(new Error('连接档案已更新。')); continue; }
+      reads.add(item);
+      Promise.resolve().then(() => {
+        if (item.cancelled || closed) throw new Error('连接已关闭。');
+        return item.run(item);
+      }).then(item.resolve, item.reject).finally(() => { reads.delete(item); drainReads(); });
+    }
+  }
+  function scheduleRead(host, session, run) {
+    if (closed) return Promise.reject(new Error('连接已关闭。'));
+    return new Promise((resolve, reject) => {
+      backlog.push({ host, session, run, resolve, reject });
+      drainReads();
+    });
+  }
+  function cancelReads(session) {
+    for (const item of [...reads, ...backlog]) {
+      if (session !== undefined && item.session !== session) continue;
+      item.cancelled = true;
+      item.reject(new Error('连接已关闭。'));
+    }
+    for (let i = backlog.length - 1; i >= 0; i--) if (backlog[i].cancelled) backlog.splice(i, 1);
+  }
   function release(session) {
+    cancelReads(session);
     if (scan?.owner === session) scan.controller.abort();
     for (const [id, entry] of terminals) if (entry.owner === session) closeTerminal(id);
     for (const [key, entry] of cache) if (entry.session === session) cache.delete(key);
@@ -158,10 +188,12 @@ export async function createLanWorkspaces(directory, transports = { share: share
         if (action === 'statuses') return base;
         return { ...base, groups: [localGroup(base), ...hosts.map(pendingGroup)] };
       }
-      async function readHost(host) {
+      const readHost = host => scheduleRead(host, session, task => loadHost(host, task));
+      async function loadHost(host, task) {
         const key = cacheKey(host);
         try {
           const transport = await connection(host, session);
+          if (task.cancelled || find(host.id) !== host) throw new Error('连接档案已更新。');
           const result = await transport.request(module, action, value, access, session);
           if (action === 'statuses') return { statuses: result.map(item => tag(item, host.id)) };
           const limits = await transport.capabilities?.(module) || fullAccess;
@@ -169,6 +201,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
           const permissions = { edit, control };
           const state = stateFor(module, result, host.id, permissions);
           const group = { id: host.id, name: host.name, platform: state.platform, revision: state.revision, backendTypes: state.backendTypes === true && backend, backendChecks: state.backendChecks === true && backend, supportsScripts: state.supportsScripts === true && backend, supportsNodePath: state.supportsNodePath === true && backend, runtimeDiscovery: state.runtimeDiscovery === true, fileReplacement: state.fileReplacement === true, backupRestore: state.backupRestore === true, ...permissions, phase: 'ready', checkedAt: new Date().toISOString() };
+          if (task.cancelled || find(host.id) !== host) throw new Error('连接档案已更新。');
           cache.set(key, { host, session, state: stateFor(module, result, host.id, { edit: false }), group });
           return { state, group };
         } catch (error) {
@@ -213,7 +246,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
 
   function closeTerminal(id) {
     const entry = terminals.get(id);
-    if (entry) { terminals.delete(id); clearTimeout(entry.idle); entry.transfer?.controller.abort(); return entry.dispose(); }
+    if (entry) { terminals.delete(id); entry.wake?.(); clearTimeout(entry.idle); entry.transfer?.controller.abort(); return entry.dispose(); }
   }
   function ownedTerminal(id, owner) {
     const entry = terminals.get(id);
@@ -350,7 +383,18 @@ export async function createLanWorkspaces(directory, transports = { share: share
       const terminal = ownedTerminal(value?.id, owner);
       if (!terminal.stream) throw new Error('此会话仅支持文件操作。');
       if (action === 'terminal-read') {
-        const data = Buffer.concat(terminal.output).toString('base64');
+        if (terminal.wake) throw new Error('当前会话已有读取请求。');
+        const wait = Number.isSafeInteger(value.waitMs) ? Math.min(10000, value.waitMs) : 0;
+        if (!terminal.closed && terminal.bytes === 0 && wait > 0) {
+          await new Promise(resolve => {
+            const timer = setTimeout(wake, wait);
+            function wake() { clearTimeout(timer); terminal.wake = undefined; resolve(); }
+            terminal.wake = wake;
+          });
+          web?.ensureCurrent();
+          ownedTerminal(value.id, owner);
+        }
+        const data = terminal.bytes ? Buffer.concat(terminal.output, terminal.bytes).toString('base64') : '';
         terminal.output = []; terminal.bytes = 0; if (!terminal.closed) terminal.stream.resume();
         return { data, closed: terminal.closed };
       }
@@ -440,8 +484,8 @@ export async function createLanWorkspaces(directory, transports = { share: share
       const id = randomUUID(), terminal = { owner, host, route, ...opened, output: [], bytes: 0, closed: false };
       terminals.set(id, terminal);
       bumpIdle(id, terminal);
-      stream?.on('data', data => { terminal.output.push(data); terminal.bytes += data.length; if (terminal.bytes >= 256000) stream.pause(); });
-      const onClosed = () => { if (!terminal.closed) { terminal.closed = true; terminal.dispose(); } };
+      stream?.on('data', data => { terminal.output.push(data); terminal.bytes += data.length; if (terminal.bytes >= 256000) stream.pause(); terminal.wake?.(); });
+      const onClosed = () => { if (!terminal.closed) { terminal.closed = true; terminal.wake?.(); terminal.dispose(); } };
       stream?.on('error', onClosed); stream?.once('close', onClosed); client.once?.('close', onClosed);
       opened.connection?.once('close', onClosed);
       return { id };
@@ -497,14 +541,15 @@ export async function createLanWorkspaces(directory, transports = { share: share
     },
     async monitorJarSources(session = desktopSession, backend = true) {
       const hosts = store.list().filter(host => host.modules.jar);
-      const results = await Promise.allSettled(hosts.map(async host => {
+      const results = await Promise.allSettled(hosts.map(host => scheduleRead(host, session, async task => {
         const transport = await connection(host, session);
         if (transport.capabilities && !(await transport.capabilities('jar')).control) return [];
+        if (task.cancelled || find(host.id) !== host) return [];
         const state = await transport.request('jar', 'get', {}, { edit: false, control: true, backend }, session);
         return state.instances.filter(item => ['http', 'tcp'].includes(item.health?.type)).map(item => ({
           label: `目标主机 · ${host.name} / ${item.name}`, source: { type: 'jar', id: qualified(host.id, item.id) },
         }));
-      }));
+      })));
       return results.flatMap(result => result.status === 'fulfilled' ? result.value : []);
     },
     async monitorJar(id, timeout) {
@@ -522,6 +567,6 @@ export async function createLanWorkspaces(directory, transports = { share: share
     },
     monitorTargets: () => store.list().filter(host => !host.localDevice).map(host => ({ id: host.id, name: host.name, ...hostTarget(host) })),
     closeTerminals() { protocolServices?.signalProtocol('disconnect'); terminalGeneration++; for (const [id, entry] of terminals) if (entry.owner === desktopSession) closeTerminal(id); },
-    close() { protocolServices?.signalProtocol('disconnect'); closed = true; for (const client of managedClients.keys()) client.destroy(); scan?.controller.abort(); for (const id of terminals.keys()) closeTerminal(id); for (const entry of connections.values()) entry.transport?.close(); connections.clear(); cache.clear(); },
+    close() { protocolServices?.signalProtocol('disconnect'); closed = true; cancelReads(); for (const client of managedClients.keys()) client.destroy(); scan?.controller.abort(); for (const id of terminals.keys()) closeTerminal(id); for (const entry of connections.values()) entry.transport?.close(); connections.clear(); cache.clear(); },
   };
 }

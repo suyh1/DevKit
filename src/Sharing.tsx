@@ -181,6 +181,8 @@ type SharingContextValue = {
   open: () => void;
 };
 const SharingContext = createContext<SharingContextValue | null>(null);
+const StartupErrorContext = createContext<string | undefined>(undefined);
+export const useSharingStartupError = () => useContext(StartupErrorContext);
 export const useSharingStatus = () => useContext(SharingContext)?.status;
 
 export function SharingProvider({ children }: { children: ReactNode }) {
@@ -189,33 +191,34 @@ export function SharingProvider({ children }: { children: ReactNode }) {
     [opened, setOpened] = useState(false);
   const generation = useRef(0),
     alive = useRef(true);
+  const publish = useCallback((value: Sharing) => {
+    setStatus(current => current && JSON.stringify(current) === JSON.stringify(value) ? current : value);
+    setError("");
+  }, []);
   const accept = useCallback((value: Sharing) => {
     generation.current++;
-    if (alive.current) {
-      setStatus(value);
-      setError("");
-    }
-  }, []);
+    if (alive.current) publish(value);
+  }, [publish]);
   const refresh = useCallback(async () => {
     const request = ++generation.current;
     try {
       const value = await projectRequest<Sharing>("sharing");
-      if (alive.current && request === generation.current) {
-        setStatus(value);
-        setError("");
-      }
+      if (alive.current && request === generation.current) publish(value);
       return value;
     } catch (failure) {
       if (alive.current && request === generation.current)
         setError((failure as Error).message);
       throw failure;
     }
-  }, []);
+  }, [publish]);
   useEffect(() => {
     alive.current = true;
     if (!isProjectDesktop()) return;
+    let polling = false;
     const update = () => {
-      if (!document.hidden) void refresh().catch(() => {});
+      if (document.hidden || polling) return;
+      polling = true;
+      void refresh().catch(() => {}).finally(() => { polling = false; });
     };
     update();
     const timer = setInterval(update, 5000);
@@ -229,11 +232,10 @@ export function SharingProvider({ children }: { children: ReactNode }) {
       document.removeEventListener("visibilitychange", update);
     };
   }, [refresh]);
+  const value = useMemo(() => ({ status, error, open: () => setOpened(true) }), [status, error]);
   return (
-    <SharingContext.Provider
-      value={{ status, error, open: () => setOpened(true) }}
-    >
-      {children}
+    <SharingContext.Provider value={value}>
+      <StartupErrorContext.Provider value={status?.startupError}>{children}</StartupErrorContext.Provider>
       <MotionPresence kind="dialog" present={opened}>
         {opened && (
           <SharingPanel

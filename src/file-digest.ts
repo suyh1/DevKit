@@ -1,16 +1,25 @@
-import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
+import { digestChunks } from './digest-chunks';
 
 export async function fileDigest(file: Blob, progress?: (bytes: number) => void, cancelled?: () => boolean) {
-  const hash = sha256.create();
-  const chunkSize = 1024 * 1024;
-  for (let offset = 0; offset < file.size; offset += chunkSize) {
-    if (cancelled?.()) throw new Error('已暂停读取文件。');
-    const chunk = await file.slice(offset, offset + chunkSize).arrayBuffer();
-    hash.update(new Uint8Array(chunk));
-    progress?.(offset + chunk.byteLength);
-  }
-  return bytesToHex(hash.digest());
+  const fallback = () => digestChunks(file, progress, cancelled);
+  if (file.size < 1024 * 1024 || typeof Worker === 'undefined') return fallback();
+  if (cancelled?.()) throw new Error('已暂停读取文件。');
+  let worker: Worker;
+  try { worker = new Worker(new URL('./file-digest.worker.ts', import.meta.url), { type: 'module' }); }
+  catch { return fallback(); }
+  return new Promise<string>((resolve, reject) => {
+    const stop = () => { worker.terminate(); worker.onmessage = null; worker.onerror = null; };
+    worker.onmessage = ({ data }) => {
+      if (cancelled?.()) { stop(); reject(new Error('已暂停读取文件。')); }
+      else if (data.error) { stop(); reject(new Error(data.error)); }
+      else if (data.digest) { stop(); resolve(data.digest); }
+      else progress?.(data.bytes);
+    };
+    worker.onerror = event => { event.preventDefault(); stop(); resolve(fallback()); };
+    try { worker.postMessage(file); }
+    catch { stop(); resolve(fallback()); }
+  });
 }
 
 const memory = new Map<string, string>();

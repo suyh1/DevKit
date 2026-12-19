@@ -2,7 +2,7 @@ import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 import { officialPlugins } from './official-plugins.mjs';
 import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
 
-export function workspacePluginFor(section, action, registry = officialPlugins?.snapshot().registry) {
+export function workspacePluginFor(section, action, registry = officialPlugins?.runtime().registry) {
   if (!registry) return;
   const provider = registry.portalAccess?.find(r=>r.section===section && r.routes.includes(action))?.provider
     ?? registry.workspaces[section];
@@ -28,7 +28,7 @@ export function publicThemes(extensions,surface){
 
 // Filter the live registrations before exposing any assets to the guest.
 export function sharedPluginSnapshot(plugins, services) {
-  const { registry, revisions, styles = [], extensions = [], clients = [], resources = [], collaboration = [] } = plugins?.snapshot() ?? { registry: createPluginRegistry([]), revisions: {} };
+  const { registry, revisions, styles = [], extensions = [], clients = [], resources = [], collaboration = [] } = plugins?.runtime?.() ?? plugins?.snapshot() ?? { registry: createPluginRegistry([]), revisions: {} };
   const themes = publicThemes(extensions,'portal');
   const visible = new Set();
   for (const [section, provider] of Object.entries(registry.workspaces)) {

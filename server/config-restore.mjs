@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { acquireProjectLock } from './project-lock.mjs';
 
 import { atomicFile } from './atomic-file.mjs';
+import { verifyMonitorRestore } from './monitor-history.mjs';
 import {
   configArchiveEntryLimit, configRestoreDirectory, inventoryFields, inventoryLimit, inventoryName,
   inventoryWarning, nestedPluginDirectory, parseInventory,
@@ -151,6 +152,7 @@ export async function prepareConfigRestore(directory, source, plugins, password)
   };
   try {
     const { files, ...inventory } = await extract(await openArchive(source, password), path.join(temporary, 'configs'), paths.area);
+    await verifyMonitorRestore(path.join(temporary, 'configs'));
     const backupName = `${paths.name}-before-restore-${localTimestamp()}-${randomUUID().slice(0, 8)}`;
     const roots = await readdir(path.join(temporary, 'configs'));
     const metadata = { backupName, filename: path.basename(source), files, roots, ...inventory };
@@ -255,6 +257,7 @@ async function switchConfigs(paths, pending) {
         [...remaining].some(name => !pending.roots.has(name)))) {
       throw new Error('待恢复的文件清单已变化，请取消本次恢复并重新选择备份。');
     }
+    if (pending.roots?.has('monitor')) await verifyMonitorRestore(installed.has('monitor') ? paths.target : next);
     if (!resuming) {
       await mkdir(pending.backup, { recursive: true, mode: 0o700 });
       await directoryExists(pending.backup);

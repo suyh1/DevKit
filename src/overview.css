@@ -333,10 +333,10 @@
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-display-mode=performance]) .tool-grid:not(.tool-list) > .tool-card {
     position: relative;
-    transform: perspective(780px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
     transition: transform 430ms var(--press-spring), border-color 160ms;
   }
   :root:not([data-display-mode=performance]) .tool-grid > .tool-card[data-lit] {
+    transform: perspective(780px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
     transition-duration: 85ms;
     animation: card-backlight 1.8s ease-in-out infinite alternate;
   }

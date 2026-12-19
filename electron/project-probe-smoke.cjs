@@ -82,6 +82,32 @@ module.exports = async function checkManualProbes(window, fixture, output) {
     await wait('document.querySelectorAll(".pc-card").length===1');
     assert.equal(await js(`document.querySelector('.pc-probe-progress')===null`), true);
     assert.doesNotMatch(await js(`document.querySelector('.pc-card').textContent`), /HTTP 200/);
+    // Exercise the maximum profile in the narrow list without probing it.
+    const original = await fixture.store.get();
+    const large = structuredClone(original);
+    large.profiles[1].projects = Array.from({ length: 300 }, (_, i) => ({
+      ...projects[0], id: 'item-' + i, name: '分页项目 ' + i, code: 'P' + i,
+    }));
+    const saved = await fixture.store.save(large, original.revision);
+    try {
+      await js(`[...document.querySelectorAll('.pc-actions button')].find(button => button.textContent.trim() === '刷新').click()`);
+      await wait(`document.querySelectorAll('.pc-grid .pc-card').length === 30 && !document.querySelector('.pc-busy')`);
+      await js(`document.querySelector('.pc-card-select input').click()`);
+      await js(`{const pager=document.querySelector('[aria-label="跳至项目页"]'); pager.value="9"; pager.dispatchEvent(new Event('change',{bubbles:true}));}`);
+      await wait(`document.querySelector('[data-motion-key="item-299"]') && document.activeElement.matches('[aria-label="跳至项目页"]')`);
+      await js(`document.querySelector('[data-motion-key="item-299"] .pc-card-select input').click()`);
+      await wait(`document.querySelector('.pc-selection').textContent.includes('已选 2 项')`);
+      await js(`document.querySelector('[aria-label="选择当前结果"]').click()`);
+      await wait(`document.querySelector('.pc-selection').textContent.includes('已选 300 项')`);
+      await js(`{const e=document.querySelector('input[aria-label="搜索项目"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'P11');e.dispatchEvent(new Event('input',{bubbles:true}));}`);
+      await wait(`document.querySelectorAll('.pc-grid .pc-card').length === 11 && document.querySelector('.pc-selection').textContent.includes('含筛选外项目')`);
+      await js(`location.hash = '#projects/probe-b%3Aitem-299'`);
+      await wait(`!!document.querySelector('.pc-grid [data-motion-key="item-299"][data-linked]')`);
+      assert.equal(await js('document.documentElement.scrollWidth <= innerWidth'), true);
+    } finally {
+      await fixture.store.save(original, saved.revision);
+      await js(`location.hash = '#projects'`);
+    }
     console.log('Manual probes: single, whole profile beyond 20, filtered/selected scope, progress, skipped/errors, isolated profiles and narrow list passed.');
   } catch (error) {
     await fs.writeFile(path.join(output, 'project-probe-failure.png'), (await window.webContents.capturePage()).toPNG());

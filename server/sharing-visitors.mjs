@@ -1,4 +1,5 @@
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
 import { appendFile, readFile, rename, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { sharingServices } from '../shared/sharing.mjs';
@@ -41,34 +42,54 @@ export function restoreVisitor(visitor) {
   return { ...visitor, projectScope: scope, services: { ...visitor.services, projects: readOnly(active) } };
 }
 
-export function passwordRecord(password) {
+// Limit the memory-hard jobs running in libuv and leave room for file I/O.
+// A queue slot transfers directly to the next waiter on completion.
+const derive = promisify(scrypt);
+const waiting = [];
+let running = 0;
+async function passwordHash(password, salt) {
+  if (running < 2) running++;
+  else {
+    if (waiting.length >= 16) throw Object.assign(Error('请求过多，请稍后重试。'),{status:429});
+    await new Promise(resolve => waiting.push(resolve));
+  }
+  try { return await derive(password, salt, 32); }
+  finally {
+    const resume = waiting.shift();
+    if (resume) resume();
+    else running--;
+  }
+}
+export async function passwordRecord(password) {
   if (typeof password !== 'string' || password.length < 8 || password.length > 128) fail('访问口令需为 8–128 字符。');
   const salt = randomBytes(16).toString('hex');
-  return { salt, hash: scryptSync(password, salt, 32).toString('hex') };
+  return { salt, hash: (await passwordHash(password, salt)).toString('hex') };
 }
-export function matchesPassword(password, record) {
+export async function matchesPassword(password, record) {
   if (typeof password !== 'string' || password.length > 128) return false;
   const salt = record?.salt || '50f37b4a5efdf908a02b730b73595b5d';
   const hash = /^[a-f0-9]{64}$/.test(record?.hash || '') ? record.hash : '0'.repeat(64);
-  return timingSafeEqual(scryptSync(password, salt, 32), Buffer.from(hash, 'hex')) && !!record;
+  return timingSafeEqual(await passwordHash(password, salt), Buffer.from(hash, 'hex')) && !!record;
 }
-export function updateVisitors(input, previous = [], declarations) {
+export async function updateVisitors(input, previous = [], declarations) {
   if (input === undefined) return previous;
   if (!Array.isArray(input) || input.length > 30) fail('最多配置 30 名访客。');
   const names = new Set();
-  return input.map(item => {
+  const rows = [];
+  for (const item of input) {
     const name = typeof item?.name === 'string' && item.name.normalize('NFC').trim();
     if (!name || !/^[\p{L}\p{N}_.-]{1,48}$/u.test(name) || names.has(name)) fail('访客名称必须唯一，仅可用字母、数字、下划线、点和短横线。');
     names.add(name);
     const existing = previous.find(record => record.name === name);
-    const credentials = item.password ? passwordRecord(item.password) : existing;
+    const credentials = item.password ? await passwordRecord(item.password) : existing;
     if (!credentials) fail(`请设置访客 ${name} 的访问口令。`);
     const services = sharingServices({ services: item.services }, declarations);
     const value = item.projectScope === undefined ? existing?.projectScope : item.projectScope;
     const scope = value === undefined ? undefined : checkedScope(value);
     if (scope && scope.mode !== 'inherit') services.projects = readOnly(scope.mode === 'selected' && services.projects.enabled);
-    return { name, salt: credentials.salt, hash: credentials.hash, services, ...(scope && { projectScope: scope }) };
-  });
+    rows.push({ name, salt: credentials.salt, hash: credentials.hash, services, ...(scope && { projectScope: scope }) });
+  }
+  return rows;
 }
 export function createSharingAudit(directory) {
   return createAuditLog(path.join(directory, 'sharing', 'sharing-audit.jsonl'));

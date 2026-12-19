@@ -314,6 +314,12 @@ async function verify(window) {
     console.log(search + ' · 已用本地模型匹配新入口');
   }
 
+  // The tool catalog mounts only on the first visit.
+  if (tools.length) {
+    await js('document.querySelector(".sidebar [title=工作台]").click()');
+    await wait(query('.overview-library-entry'), '未找到工具库入口');
+    await js('document.querySelector(".overview-library-entry").click()');
+  }
   // Check actual React state after the last plugins-changed IPC notification.
   const card = id => '.home-catalog .tool-card[data-motion-key="' + id + '"]';
   for (const id of tools) {

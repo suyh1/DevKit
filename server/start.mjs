@@ -84,6 +84,9 @@ if (process.argv[2] === '--restore-configs') {
   if (restored) console.log(`已恢复 ${restored.filename}。原配置保存在 ${restored.backup}。`);
   process.exit(0);
 }
+// Prime digest caches alongside configuration recovery. Every live access
+// independently validates the resulting installation and file identities.
+const warming = plugins.warm().catch(() => {});
 const storage = await prepareProjectConfigs(directory, [path.join(root, 'data/project-center')], plugins);
 if (storage.restoredConfig) pluginReport(storage.restoredConfig);
 if (storage.restoredConfig) console.log(`已恢复 ${storage.restoredConfig.filename}。原配置保存在 ${storage.restoredConfig.backup}。`);
@@ -114,6 +117,7 @@ const collab = register('collab', ['transfer'], '协作工具', 'collaboration',
 register('opsHub', ['net-diag'], '网络诊断', 'ops-hub', () => createOpsHub(directory));
 managers.projects = () => store;
 managers.ensureLan = lan;
+await warming;
 managers.pluginServices = createPluginServices({ plugins, directory, managers });
 
 let transferLinks, closing = false;

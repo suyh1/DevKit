@@ -1,3 +1,4 @@
+import { useRetainWorkspace } from './WorkspacePane';
 import { TextInput } from './TextControl';
 import Skeleton from './Skeleton';
 import SegmentedControl from './SegmentedControl';
@@ -113,6 +114,7 @@ export default function FileShares({ active }: { active: boolean }) {
   const [error, setError] = useState(''), [editorError, setEditorError] = useState(''), [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false), [choosing, setChoosing] = useState(false);
   const [selected, setSelected] = useState(''), [query, setQuery] = useState(''), [filter, setFilter] = useState('');
+  useRetainWorkspace(!!editor || busy || choosing);
   const requestId = useRef(0);
   const confirm = useConfirmation();
   const resource = useWorkspaceResource('file-shares');

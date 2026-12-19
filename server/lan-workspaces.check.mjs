@@ -680,8 +680,44 @@ test('SSH verifies host identity, runs a PTY, and deploys portable Node through 
     output += Buffer.from(result.data, 'base64').toString();
     if (!output.includes('你好')) await delay(40);
   }
+  const waitingRead = lan.hostRequest('terminal-read', { ...shell, waitMs: 3000 });
+  await assert.rejects(lan.hostRequest('terminal-read', shell), /读取请求/);
+  await lan.hostRequest('terminal-input', { id: shell.id, text: 'delayed-output' });
+  assert.match(Buffer.from((await waitingRead).data, 'base64').toString(), /delayed-output/);
+  assert.deepEqual(await lan.hostRequest('terminal-read', { ...shell, waitMs: 5 }), { data: '', closed: false });
   assert.match(output, /fixture shell\$ 你好/);
   assert.equal(resized, true);
+  await t.test('8 and 16 waiting PTYs retain ordering, isolation and wake on close', async () => {
+    const group = [shell];
+    const read = entry => lan.hostRequest('terminal-read', { ...entry, waitMs: 3000 });
+    for (const total of [8, 16]) {
+      const added = await Promise.all(Array.from({ length: total - group.length }, () => lan.hostRequest('terminal-open', { id })));
+      await Promise.all(added.map(async entry => {
+        assert.equal(Buffer.from((await read(entry)).data, 'base64').toString(), 'fixture shell$ ');
+      }));
+      group.push(...added);
+      await Promise.all(group.map(async (entry, index) => {
+        let receiving = read(entry);
+        const first = '会话' + index + '/', second = total + '/done';
+        await lan.hostRequest('terminal-input', { ...entry, text: first });
+        await lan.hostRequest('terminal-input', { ...entry, text: second });
+        const parts = [];
+        for (let n = 0; n < 4; n++) {
+          const result = await receiving;
+          assert.equal(result.closed, false);
+          parts.push(Buffer.from(result.data, 'base64'));
+          if (Buffer.concat(parts).length >= Buffer.byteLength(first + second)) break;
+          receiving = read(entry);
+        }
+        assert.equal(Buffer.concat(parts).toString(), first + second);
+      }));
+    }
+    await Promise.all(group.slice(1).map(async entry => {
+      const pending = assert.rejects(read(entry), { status: 404 });
+      await lan.hostRequest('terminal-close', entry);
+      await pending;
+    }));
+  });
   const payload = Buffer.from([0, 1, 2, 255]);
   const upload = path.join(folder, 'upload.bin'), download = path.join(folder, 'download.bin');
   await mkdir(path.join(folder, 'files'));
@@ -871,4 +907,31 @@ test('remote downloads use the selected workspace and its authenticated session'
   const stream = await peer.download('demo-tool', { id: '1' });
   assert.equal(await new Response(stream).text(), 'artifact');
   assert.deepEqual(calls, [['/api/sharing/login', undefined], ['/api/demo-tool/download', 'devkit_project_session=' + 'a'.repeat(64)]]);
+});
+
+test('combined inventory and individual host requests share four remote slots', async t => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'devkit-bounded-inventory-'));
+  let running = 0, peak = 0;
+  const state = { revision: 0, platform: process.platform, instances: [] };
+  const lan = await createLanWorkspaces(folder, { share: async () => ({
+    request: async () => {
+      running++; peak = Math.max(peak, running);
+      await delay(15); running--;
+      return state;
+    },
+    close() {},
+  }) });
+  t.after(async () => { lan.close(); await rm(folder, { recursive: true, force: true }); });
+  const draft = { mode: 'share', modules: { jar: true }, password: 'test-passphrase' };
+  let hosts;
+  for (let index = 0; index < 8; index++)
+    hosts = await lan.hostRequest('save', { ...draft, name: 'host ' + index, address: 'http://127.0.0.1:' + (8700 + index) });
+  const manager = { request: async () => state };
+  const [all, ...individual] = await Promise.all([
+    lan.request(manager, 'jar', 'get', { scope: 'inventory' }),
+    ...hosts.map(host => lan.request(manager, 'jar', 'get', { scope: 'inventory-host', hostId: host.id })),
+  ]);
+  assert.equal(peak, 4);
+  assert.equal(all.groups.length, 9);
+  assert.ok(individual.every(value => value.groups[0].phase === 'ready'));
 });

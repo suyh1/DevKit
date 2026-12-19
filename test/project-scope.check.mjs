@@ -52,13 +52,13 @@ test('selected projection hides profile metadata, inactive query, version and di
   assert.deepEqual(view(selected('default:alpha')), visible)
 })
 
-test('visitor policy rejects malformed writes and fails closed on unknown stored versions or an older host', () => {
+test('visitor policy rejects malformed writes and fails closed on unknown stored versions or an older host', async () => {
   const { services } = fixture()
-  const [visitor] = updateVisitors([{ name: 'test', password: 'fixture-only', services, projectScope: selected('default:alpha') }])
+  const [visitor] = await updateVisitors([{ name: 'test', password: 'fixture-only', services, projectScope: selected('default:alpha') }])
   assert.deepEqual(visitor.services.projects, { enabled: true, edit: false, probe: false, configBackup: false })
-  assert.deepEqual(updateVisitors([{ name: 'test', services }], [visitor]), [visitor])
+  assert.deepEqual(await updateVisitors([{ name: 'test', services }], [visitor]), [visitor])
   for (const projectScope of [null, selected('alpha'), { version: 2, mode: 'inherit' }, { mode: 'inherit' }]) {
-    assert.throws(() => updateVisitors([{ name: 'test', services, projectScope }], [visitor]), /项目范围/)
+    await assert.rejects(() => updateVisitors([{ name: 'test', services, projectScope }], [visitor]), /项目范围/)
     assert.equal(restoreVisitor({ ...visitor, projectScope }).services.projects.enabled, false)
   }
   const masked = storeVisitor(visitor)
@@ -99,9 +99,9 @@ async function serve(t) {
     } }, root, { monitor: () => monitor })
   }
   await start()
-  function call(cookie, route, body, method = body === undefined ? 'GET' : 'POST') {
+  function call(cookie, route, body, method = body === undefined ? 'GET' : 'POST', headers = {}) {
     return fetch(origin + '/api/' + route, {
-      method, headers: { origin, cookie, 'content-type': 'application/json' }, body: JSON.stringify(body),
+      method, headers: { origin, cookie, 'content-type': 'application/json', ...headers }, body: JSON.stringify(body),
     })
   }
   return {
@@ -109,8 +109,9 @@ async function serve(t) {
     apply: projectScope => host.start({ ...options, visitors: [{ name, password: host.status().visitors.length ? '' : password, services, projectScope }] }),
     status: () => host.status(),
     restart: async desktop => { await start(); await host.start(desktop ? await store.settings() : options) },
-    async login() {
-      const response = await call('', 'sharing/login', { visitor: name, password })
+    anonymous: (...args) => call('', ...args),
+    async login(headers) {
+      const response = await call('', 'sharing/login', { visitor: name, password }, 'POST', headers)
       assert.equal(response.status, 200)
       const cookie = response.headers.get('set-cookie').split(';')[0]
       return { session: await response.json(), call: (...args) => call(cookie, ...args) }
@@ -118,6 +119,33 @@ async function serve(t) {
     pauseGet(fn) { pause = fn },
   }
 }
+
+test('bootstrap and conditional polls check the authenticated identity, scope and current publication', async t => {
+  const f = await serve(t)
+  const bootstrap = { 'X-DevKit-Plugin-Snapshot':'1' }
+  await f.apply(selected('default:alpha'))
+  const guest = await (await f.anonymous('sharing/session', undefined, 'GET', bootstrap)).json()
+  assert.equal(guest.pluginSnapshot, undefined)
+  const {session,call} = await f.login(bootstrap)
+  const snapshot = session.pluginSnapshot
+  assert.equal(snapshot.access.visitor, session.visitor)
+  assert.equal(snapshot.access.projectScopeId, session.projectScopeId)
+  assert.deepEqual(snapshot.access.services, session.services)
+  assert.deepEqual((await (await call('sharing/session',undefined,'GET',bootstrap)).json()).pluginSnapshot, snapshot)
+  assert.deepEqual(await (await call('official-plugins')).json(), snapshot)
+  const conditional = { 'X-DevKit-Plugin-Version':snapshot.version }
+  const unchanged = await call('official-plugins', undefined, 'GET', conditional)
+  assert.equal(unchanged.status, 204)
+  assert.equal(unchanged.headers.get('cache-control'),'no-store')
+  assert.equal(await unchanged.text(),'')
+  const summary = await (await call('projects/state?summary=1')).json()
+  assert.deepEqual(summary,{profiles:[{id:'default',name:fixture().state.profiles[0].name,projects:[{id:'alpha',name:'alpha'}]}]})
+  await f.apply(selected('default:beta'))
+  assert.equal((await call('official-plugins', undefined, 'GET', conditional)).status,401)
+  const other = await f.login(bootstrap)
+  assert.notEqual(other.session.pluginSnapshot.version, snapshot.version)
+  assert.equal((await other.call('official-plugins', undefined, 'GET', conditional)).status,200)
+})
 
 test('real HTTP grant survives both startup paths, masks old clients and closes edit/probe/snapshots/config backup', async t => {
   const f = await serve(t)

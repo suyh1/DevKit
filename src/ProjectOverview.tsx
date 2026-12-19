@@ -35,6 +35,7 @@ export function ResourceFields({
   const access = modules.filter(allowed).join(',');
   useEffect(() => {
     if (!open) return;
+    const controller = new AbortController();
     let live = true;
     setLoading(true);
     setItems([]);
@@ -44,7 +45,7 @@ export function ResourceFields({
       (rows) => {
         if (live) setItems((all) => [...all, ...rows.filter((row) => row.id)]);
       },
-      true,
+      true, controller.signal,
     ).then(results => {
       if (live) setPartial(results.some(item => item.status === 'rejected'));
     }).finally(() => {
@@ -52,6 +53,7 @@ export function ResourceFields({
     });
     return () => {
       live = false;
+      controller.abort();
     };
   }, [open, revision, access]);
   return (

@@ -25,7 +25,7 @@ export async function createCollabStore(directory, lan, plugins, { lazy = false 
       rows.some((row) => !row || typeof row.id !== 'string' || !/^[a-f0-9-]{36}$/.test(row.id))
     )
       fail(500, '协作数据索引无效。');
-    const state = { rows, file, version: randomUUID(), queue: Promise.resolve() };
+    const state = { rows, file, parts: new Map(), version: randomUUID(), queue: Promise.resolve() };
     if (name === 'transfer') {
       transfer = await createTransferService(folder, rows, () => { state.version = randomUUID(); });
       timer = setInterval(() => request('transfer', 'sweep').catch((error) => console.error(error.message)), 60_000);
@@ -62,7 +62,22 @@ export async function createCollabStore(directory, lan, plugins, { lazy = false 
       }
       return handlers[name](args);
     };
-    const result = state.queue.then(perform);
+    // Serialize writes by upload ID. Metadata changes remain exclusive with all
+    // prior parts and later parts wait for that change before checking access.
+    if (name === 'transfer' && action === 'part') {
+      const id = input?.id;
+      if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) fail(404, '上传已结束或过期。');
+      let lane = state.parts.get(id);
+      if (!lane && state.parts.size >= 12 || lane?.count >= 2) fail(429, '上传队列已满，请稍后重试。');
+      if (!lane) { lane = { count: 0, tail: Promise.resolve() }; state.parts.set(id, lane); }
+      lane.count++;
+      const result = Promise.all([state.queue, lane.tail]).then(perform);
+      lane.tail = result.catch(() => {}).finally(() => {
+        if (--lane.count === 0) state.parts.delete(id);
+      });
+      return result;
+    }
+    const result = Promise.all([state.queue, ...Array.from(state.parts.values(), lane => lane.tail)]).then(perform);
     state.queue = result.catch(() => {});
     return result;
   }
@@ -74,6 +89,7 @@ export async function createCollabStore(directory, lan, plugins, { lazy = false 
       await Promise.all([...modules.values()].map(slot => slot.settle()));
       clearInterval(timer);
       await Promise.all([...modules.values()].map(slot => slot.current()?.queue));
+      await Promise.all(Array.from(modules.get('transfer').current()?.parts.values() || [], lane => lane.tail));
       await transfer?.close();
     },
   };

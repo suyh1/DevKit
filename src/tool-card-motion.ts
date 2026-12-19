@@ -9,7 +9,12 @@ export function useCardLight(grid: RefObject<HTMLDivElement | null>, visible: bo
     const host = grid.current;
     if (!host || !visible) return;
     let active: HTMLElement | null = null;
+    let frame = 0, lastScroll = -Infinity;
+    let pointer: PointerEvent | undefined;
     function reset() {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      pointer = undefined;
       if (active) {
         delete active.dataset.lit;
         for (const name of ['--tilt-x', '--tilt-y', '--light-x', '--light-y']) active.style.removeProperty(name);
@@ -17,12 +22,26 @@ export function useCardLight(grid: RefObject<HTMLDivElement | null>, visible: bo
       }
     }
     function track(event: PointerEvent) {
-      if (!event.isPrimary || reducedMotion()) return reset();
+      if (!event.isPrimary || event.pointerType === 'touch' || performance.now() - lastScroll < 90) return reset();
+      pointer = event;
+      if (!frame) frame = requestAnimationFrame(paint);
+    }
+    function scrolled(event: Event) {
+      if (event.target instanceof Node && !event.target.contains(host) && !host?.contains(event.target)) return;
+      lastScroll = performance.now();
+      reset();
+    }
+    function paint() {
+      frame = 0;
+      const event = pointer;
+      pointer = undefined;
+      if (!event || reducedMotion()) return reset();
       const card = event.target instanceof Element ? event.target.closest<HTMLElement>(selector) : null;
-      if (active !== card) reset();
-      if (!card) return;
-      active = card;
+      if (!card || !host?.contains(card)) return reset();
       const rect = card.getBoundingClientRect();
+      if (!rect.width || !rect.height) return reset();
+      if (active !== card) reset();
+      active = card;
       const x = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
       const y = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
       card.style.setProperty('--tilt-x', `${(0.5 - y) * 7}deg`);
@@ -31,11 +50,13 @@ export function useCardLight(grid: RefObject<HTMLDivElement | null>, visible: bo
       card.style.setProperty('--light-y', `${y * 100}%`);
       card.dataset.lit = '';
     }
+    window.addEventListener('scroll', scrolled, { capture: true, passive: true });
     host.addEventListener('pointermove', track);
     host.addEventListener('pointerdown', track);
     const ends = ['pointerleave', 'pointercancel', 'pointerup'] as const;
     ends.forEach(type => host.addEventListener(type, reset));
     return () => {
+      window.removeEventListener('scroll', scrolled, true);
       host.removeEventListener('pointermove', track);
       host.removeEventListener('pointerdown', track);
       ends.forEach(type => host.removeEventListener(type, reset));

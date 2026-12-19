@@ -1,3 +1,4 @@
+import { useRetainWorkspace } from './WorkspacePane';
 import { useNarrowWorkspace } from './useNarrowWorkspace';
 import FloatingDetails from './FloatingDetails';
 import { TextInput } from './TextControl';
@@ -6,7 +7,9 @@ import { buttonFeedback, copyText } from './motion-primitives';
 import ProjectComparison from './ProjectComparison';
 import './features.css';
 import './project-directory.css';
-import { useEffect, useRef, useState } from "react";
+import ResultPager from './ResultPager';
+import { filterProjects, indexProjects, probeBatches, projectDraftError, projectsPerPage } from './project-directory';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   FolderKanban,
   Plus,
@@ -34,7 +37,7 @@ import {
 import {
   exportState,
   importState,
-  resolveProject,
+  resolveProfile,
   mergeProjectState,
   validateState,
 } from "../shared/projects.mjs";
@@ -119,13 +122,17 @@ export default function ProjectCenter({
   const linked = useWorkspaceResource('projects');
   const [linkedProfile, linkedProject, extraLinkPart] = linked?.split(':') || [];
   const linkedExists = extraLinkPart === undefined && !!linkedProfile && !!data?.profiles.some(profile => profile.id === linkedProfile && profile.projects.some(project => project.id === linkedProject));
-  useEffect(() => {
+  const [page, setPage] = useState(0);
+  const [pageTarget, setPageTarget] = useState<{ profileId: string; id: string }>();
+  useLayoutEffect(() => {
     if (linkedExists) {
+      setPageTarget({ profileId: linkedProfile, id: linkedProject });
       setActive(linkedProfile); setSearch(''); setGroup(''); setFilter('all');
     }
   }, [linkedProfile, linkedProject, linkedExists]);
   const linkedCard = useRef<HTMLElement>(null);
-  useEffect(() => { linkedCard.current?.scrollIntoView({ block: 'center' }); }, [active, linkedProject, data]);
+  const pager = useRef<HTMLDivElement>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [error, setError] = useState(""),
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false),
@@ -136,7 +143,7 @@ export default function ProjectCenter({
   const [imported, setImported] = useState<ProjectState | null>(null),
     [history, setHistory] = useState<Snapshot[] | null>(null);
   const [health, setHealth] = useState<Record<string, Health>>({});
-  const [probing, setProbing] = useState<string[]>([]);
+  const [probing, setProbing] = useState(new Set<string>());
   const [probeProgress, setProbeProgress] = useState<{
     profileId: string; total: number; done: number; success: number; failed: number; skipped: number;
   } | null>(null);
@@ -171,6 +178,7 @@ export default function ProjectCenter({
           : confirmation
               ? confirmation.title
               : "";
+  useRetainWorkspace(!!openModalKey || busy || !!restoring || comparisonOpen);
   useEffect(() => {
     if (openModalKey) {
       setError("");
@@ -196,14 +204,14 @@ export default function ProjectCenter({
     data?.profiles.find((item) => item.id === active) || data?.profiles[0];
   function manageVariables(names: string[] = []) {
     if (!profile) return;
-    const next = structuredClone(profile), known = new Set(next.variables.map(row => row.key));
+    const next = { ...profile, variables: [...profile.variables] }, known = new Set(next.variables.map(row => row.key));
     const missing = names.filter(name => !known.has(name));
     if (next.variables.length + missing.length > 100) { setMessage('变量最多100项，请先整理当前档案的变量。'); return; }
     next.variables.push(...missing.map(key => ({ key, value: '' })));
     setVariableFocus(names[0] || '*'); setProfileDraft(next);
   }
   useEffect(() => {
-    if (!profileDraft) { setVariableFocus(null); return; }
+    if (!profileDraft) { setVariableFocus(null); setPreviewOpen(false); return; }
     if (!variableFocus) return;
     const frame = requestAnimationFrame(() => {
       const inputs = [...document.querySelectorAll<HTMLInputElement>('.pc-dialog input[data-variable-value]')];
@@ -233,7 +241,7 @@ export default function ProjectCenter({
     }
   }
   async function load() {
-    const auth = await projectRequest<Session>("session");
+    const auth = portalSession ?? await projectRequest<Session>("session");
     if (portal && !auth.authenticated) {
       window.dispatchEvent(new Event("devkit:session-required"));
       throw new Error("共享会话已失效，请重新登录；当前内容和草稿已保留。");
@@ -282,7 +290,7 @@ export default function ProjectCenter({
     return () => clearTimeout(timer);
   }, [message]);
   async function persist(next: ProjectState, revision = data!.revision) {
-    const saved = await saveProjects(next, revision);
+    const saved = await saveProjects(validateState(next), revision);
     setData(saved);
     setSelected((current) =>
       current.filter((id) => saved.profiles.find(item => item.id === profile?.id)?.projects.some((item) => item.id === id)),
@@ -295,40 +303,42 @@ export default function ProjectCenter({
     const result = await projectRequest<Snapshot[]>("snapshots");
     setHistory((current) => (current === null ? null : result));
   }
-  const projects =
-    profile?.projects
-      .filter((item) => {
-        const result = profile && resolveProject(item, profile),
-          needle = search.trim().toLowerCase();
-        return (
-          (!needle ||
-            [item.name, item.code, item.group, item.description, result?.url]
-              .join(" ")
-              .toLowerCase()
-              .includes(needle)) &&
-          (!group || item.group === group) &&
-          (filter === "all" ||
-            (filter === "enabled" && result?.enabled) ||
-            (filter === "disabled" && !result?.enabled) ||
-            (filter === "invalid" && !!result?.error))
-        );
-      })
-      .sort((a, b) =>
-        sort === "name"
-          ? a.name.localeCompare(b.name, "zh-CN")
-          : sort === "group"
-            ? a.group.localeCompare(b.group, "zh-CN") ||
-              a.name.localeCompare(b.name, "zh-CN")
-            : 0,
-      ) || [];
+  const directory = useMemo(() => indexProjects(profile), [profile]);
+  const { byId, groups, missingVariables, invalid, available, disabled } = directory;
+  const projects = useMemo(() => filterProjects(directory, search, group, filter, sort),
+    [directory, search, group, filter, sort]);
+  const projectIds = useMemo(() => new Set(projects.map(item => item.id)), [projects]);
+  const selectedIds = useMemo(() => new Set(selected), [selected]);
+  const selectedProjects = useMemo(() => directory.projects.filter(item => selectedIds.has(item.id)), [directory, selectedIds]);
+  const hiddenSelected = selectedProjects.filter(item => !projectIds.has(item.id)).length;
+  const matchedSelected = selectedProjects.length - hiddenSelected;
+  const pages = Math.ceil(projects.length / projectsPerPage);
+  const currentPage = Math.min(page, Math.max(0, pages - 1));
+  const pageProjects = projects.slice(currentPage * projectsPerPage, (currentPage + 1) * projectsPerPage);
+  useLayoutEffect(() => { setPage(0); }, [profile?.id, search, group, filter, sort]);
+  useLayoutEffect(() => {
+    if (!pageTarget || profile?.id !== pageTarget.profileId) return;
+    const index = projects.findIndex(item => item.id === pageTarget.id);
+    if (index >= 0) {
+      const targetPage = Math.floor(index / projectsPerPage);
+      setPage(targetPage);
+      if (targetPage !== currentPage) return;
+      linkedCard.current?.scrollIntoView({ block: 'center' });
+    }
+    setPageTarget(undefined);
+  }, [pageTarget, projects, profile?.id, currentPage]);
+  function changePage(next: number) {
+    setPage(next);
+    requestAnimationFrame(() => {
+      pager.current?.querySelector('select')?.focus({ preventScroll: true });
+      pager.current?.scrollIntoView({ block: 'start' });
+    });
+  }
   useEffect(() => {
-    if (allSelected.current)
-      allSelected.current.indeterminate =
-        projects.some((item) => selected.includes(item.id)) &&
-        !projects.every((item) => selected.includes(item.id));
-  }, [projects, selected]);
-  const selectedProjects =
-    profile?.projects.filter((item) => selected.includes(item.id)) || [];
+    if (allSelected.current) allSelected.current.indeterminate = matchedSelected > 0 && matchedSelected < projects.length;
+  }, [projects, matchedSelected]);
+  const draftError = useMemo(() => data && profile ? projectDraftError(data, profile, entry, profileDraft) : '',
+    [data, profile, entry, profileDraft]);
   async function setEnabled(enabled: boolean, targets = selectedProjects) {
     const ids = new Set(targets.map((item) => item.id));
     if (!ids.size || !data || !profile) return;
@@ -364,47 +374,53 @@ export default function ProjectCenter({
   function withProjects(projects: Project[]): ProjectState {
     return { ...data!, profiles: data!.profiles.map(item => item.id === profile!.id ? { ...item, projects } : item) };
   }
+  const probeController = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => probeController.current?.abort(), [canProbe, profile?.id, session?.projectScopeId]);
   async function probe(items: Project[]) {
-    if (!profile) return;
+    if (!profile || !canProbe) return;
     const profileId = profile.id;
-    const targets = items.filter(item => item.enabled);
+    const targets = items.filter(item => item.enabled).map(item => item.id);
     const skipped = items.length - targets.length;
+    const controller = new AbortController();
+    probeController.current = controller;
     setProbeProgress({ profileId, total: targets.length, done: 0, success: 0, failed: 0, skipped });
-    setProbing(targets.map(item => item.id));
-    setHealth(current => Object.fromEntries(Object.entries(current).filter(([key]) =>
-      !targets.some(item => key === `${profileId}:${item.id}`))));
-    let index = 0;
+    setProbing(new Set(targets));
+    setHealth(current => {
+      const next = { ...current };
+      for (const id of targets) delete next[`${profileId}:${id}`];
+      return next;
+    });
     try {
-      const outcomes = await Promise.allSettled(Array.from({ length: Math.min(3, targets.length) }, async () => {
-        while (index < targets.length) {
-          const project = targets[index++];
-          let result: Health;
-          try {
-            const results = await projectRequest<Health[]>("probe", { profileId, projectIds: [project.id] });
-            if (!results[0]) throw new Error("主机未返回检测结果。");
-            result = results[0];
-          } catch (error) {
-            // Permission/session/transport failures apply to the whole operation.
-            index = targets.length;
-            throw error;
-          }
-          setHealth(current => ({ ...current, [`${profileId}:${project.id}`]: result }));
-          setProbing(current => current.filter(id => id !== project.id));
-          setProbeProgress(current => current && ({ ...current, done: current.done + 1,
-            success: current.success + Number(result.state === "online"),
-            failed: current.failed + Number(result.state !== "online") }));
-        }
-      }));
-      const failure = outcomes.find(result => result.status === "rejected");
-      if (failure?.status === "rejected") throw failure.reason;
+      await probeBatches(targets, controller.signal,
+        projectIds => projectRequest<Health[]>("probe", { profileId, projectIds }, controller.signal),
+        results => {
+          const success = results.filter(result => result.state === "online").length;
+          setHealth(current => {
+            const next = { ...current };
+            for (const result of results) next[`${profileId}:${result.id}`] = result;
+            return next;
+          });
+          setProbing(current => {
+            const next = new Set(current);
+            for (const result of results) next.delete(result.id);
+            return next;
+          });
+          setProbeProgress(current => current && current.profileId === profileId ? {
+            ...current, done: current.done + results.length,
+            success: current.success + success, failed: current.failed + results.length - success,
+          } : current);
+        });
+    } catch (error) {
+      if (!controller.signal.aborted) throw error;
     } finally {
-      setProbing([]);
+      probeController.current = null;
+      setProbing(new Set());
     }
   }
   const grid = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLElement>(null);
   useSkeletonMorph(stage, !!data && !!profile);
-  useMotionList(grid, projects.map(project => project.id).join('|') + view, !!search);
+  useMotionList(grid, pageProjects.map(project => project.id).join('|') + view, !!search || pages > 1, visible);
   const errorBox = error && (
     <div className="pc-error" role="alert">
       <span>{error}</span>
@@ -471,18 +487,13 @@ export default function ProjectCenter({
 
       </section>
     );
-  const groups = [...new Set(profile.projects.map((item) => item.group))]
-    .filter(Boolean)
-    .sort();
   const modalOpen =
     !!entry ||
     !!profileDraft ||
     !!imported ||
     !!history ||
     !!confirmation;
-  const resolved = profile.projects.map((item) => resolveProject(item, profile));
   const singleVisible = scoped && profile.projects.length === 1 && projects.length === 1 && !search && !group && filter === 'all';
-  const missingVariables = [...new Set(resolved.flatMap(item => item.missingVariables))];
   let importTarget: ProjectState | null = null,
     importError = "";
   if (imported)
@@ -492,15 +503,6 @@ export default function ProjectCenter({
     } catch (failure) {
       importError = (failure as Error).message;
     }
-  let draftError = "";
-  try {
-    if (entry)
-      validateState(withProjects(upsert(profile.projects, entry)));
-    if (profileDraft)
-      validateState({ ...data, profiles: upsert(data.profiles, { ...profileDraft, projects: data.profiles.find(item => item.id === profileDraft.id)?.projects ?? profileDraft.projects }) });
-  } catch (failure) {
-    draftError = (failure as Error).message;
-  }
   return (
     <section
       ref={stage}
@@ -596,7 +598,7 @@ export default function ProjectCenter({
             <MotionButton outcome={error ? "error" : ""} busy={busy}
               className="text-button"
               disabled={busy || !canEdit}
-              onClick={() => setProfileDraft(structuredClone(profile))}
+              onClick={() => setProfileDraft(profile)}
             >
               <Settings2 size={14} />
               编辑当前档案
@@ -677,7 +679,7 @@ export default function ProjectCenter({
             <div className="pc-entry-actions">{canProbe && !!profile.projects.length && <button className="secondary-button" disabled={busy}
               title="检测当前档案全部已启用项目，包含筛选外项目，跳过停用项目"
               onClick={() => void action(() => probe(profile.projects))}>
-              <ShieldCheck size={15} />检测档案全部启用项（{profile.projects.filter(project => project.enabled).length}）
+              <ShieldCheck size={15} />检测档案全部启用项（{profile.projects.length - disabled}）
             </button>}
             {canEdit && (
               <MotionButton outcome={error ? "error" : ""} busy={busy}
@@ -691,7 +693,9 @@ export default function ProjectCenter({
             )}</div>
           </div>
           {probeProgress?.profileId === profile.id && <div className="pc-probe-progress" role="status">
-            <span>{probing.length ? "主机探活中" : probeProgress.done === probeProgress.total ? "主机探活完成" : "主机探活中断"} · {probeProgress.done}/{probeProgress.total} · 正常 {probeProgress.success} · 异常 {probeProgress.failed} · 跳过停用 {probeProgress.skipped}</span>
+            <span>{probing.size ? "主机探活中" : probeProgress.done === probeProgress.total ? "主机探活完成" : "主机探活中断"} · {probeProgress.done}/{probeProgress.total} · 正常 {probeProgress.success} · 异常 {probeProgress.failed} · 跳过停用 {probeProgress.skipped}</span>
+            {!!probing.size && <button type="button" className="text-button" onClick={() => probeController.current?.abort()}
+              title="取消本次检测并保留已完成批次的结果">停止检测</button>}
             <progress aria-label="当前档案探活进度" value={probeProgress.done} max={Math.max(1, probeProgress.total)} />
           </div>}
           {!singleVisible && <div className="pc-metrics" aria-label="当前档案概况">
@@ -699,22 +703,22 @@ export default function ProjectCenter({
               <span>
                 <CheckCircle2 size={14} />
                 <strong>
-                  {resolved.filter((item) => item.enabled && !item.error).length}
+                  {available}
                 </strong>
                 可打开
               </span>
               <span>
-                <strong>{resolved.filter((item) => !item.enabled).length}</strong>
+                <strong>{disabled}</strong>
                 已停用
               </span>
               <button
                 className={
-                  resolved.some((item) => item.error) ? "pc-invalid" : ""
+                  invalid ? "pc-invalid" : ""
                 }
                 onClick={() => setFilter("invalid")}
               >
                 <AlertCircle size={14} />
-                <strong>{resolved.filter((item) => item.error).length}</strong>
+                <strong>{invalid}</strong>
                 配置异常
               </button>
             </>}
@@ -763,7 +767,7 @@ export default function ProjectCenter({
                 aria-label="选择当前结果"
                 checked={
                   !!projects.length &&
-                  projects.every((item) => selected.includes(item.id))
+                  matchedSelected === projects.length
                 }
                 disabled={!projects.length || busy}
                 onChange={(event) =>
@@ -776,20 +780,16 @@ export default function ProjectCenter({
                           ]),
                         ]
                       : current.filter(
-                          (id) => !projects.some((item) => item.id === id),
+                          (id) => !projectIds.has(id),
                         ),
                   )
                 }
               />
-              选择当前结果
+              选择当前结果{pages > 1 && "（全部分页）"}
             </label>
             <span>
               {projects.length} 项结果 · 已选 {selectedProjects.length} 项
-              {selectedProjects.some(
-                (item) => !projects.some((visible) => visible.id === item.id),
-              )
-                ? "（含筛选外项目）"
-                : ""}
+              {hiddenSelected ? "（含筛选外项目）" : ""}
             </span>
             {!!selectedProjects.length && <>
               <button onClick={() => setSelected([])}><X size={14} aria-hidden="true" /><span>清除选择</span></button>
@@ -815,7 +815,7 @@ export default function ProjectCenter({
                       const profileId = profile.id;
                       const ids = new Set(selectedProjects.map(item => item.id));
                       const names = selectedProjects.map(item => item.name).join("、");
-                      const hidden = selectedProjects.filter(item => !projects.some(visible => visible.id === item.id)).length;
+                      const hidden = hiddenSelected;
                       setConfirmation({
                         title: `删除所选 ${ids.size} 个项目？`,
                         description: `将从档案“${profile.name}”删除：${names}。${hidden ? `包含 ${hidden} 个筛选外的已勾选项目。` : ""}删除前自动备份，可在“备份与恢复”中找回；其他档案不受影响。`,
@@ -848,7 +848,7 @@ export default function ProjectCenter({
                     selectedProjects
                       .map(
                         (item) =>
-                          `${item.name}\t${resolveProject(item, profile).url || "配置异常"}`,
+                          `${item.name}\t${byId.get(item.id)!.url || "配置异常"}`,
                       )
                       .join("\n"),
                   )
@@ -882,15 +882,17 @@ export default function ProjectCenter({
               )}
             </div>
           )}
+          {pages > 1 && <div ref={pager}><ResultPager page={currentPage} pages={pages} onPage={changePage}
+            label="项目分页" jumpLabel="跳至项目页" /></div>}
           <div ref={grid} className={`pc-grid ${view === "list" ? "pc-list" : ""}`}>
-            {projects.map((project) => {
-              const result = resolveProject(project, profile),
+            {pageProjects.map((project) => {
+              const result = byId.get(project.id)!,
                 probeResult = health[`${profile.id}:${project.id}`];
               return (
                 <article
-                  className={`pc-card ${!result.enabled ? "disabled" : ""} ${selected.includes(project.id) ? "is-selected" : ""}`}
+                  className={`pc-card ${!result.enabled ? "disabled" : ""} ${selectedIds.has(project.id) ? "is-selected" : ""}`}
                   key={project.id}
-                  ref={linkedProject === project.id && linkedProfile === profile.id ? linkedCard : undefined}
+                  ref={pageTarget?.id === project.id && pageTarget.profileId === profile.id ? linkedCard : undefined}
                   data-linked={linkedProject === project.id && linkedProfile === profile.id || undefined}
                   data-motion-key={project.id}
                 >
@@ -900,7 +902,7 @@ export default function ProjectCenter({
                         className="form-check" type="checkbox"
                         aria-label={`选择 ${project.name}`}
                         disabled={busy}
-                        checked={selected.includes(project.id)}
+                        checked={selectedIds.has(project.id)}
                         onChange={(event) =>
                           setSelected((current) =>
                             event.target.checked
@@ -959,8 +961,8 @@ export default function ProjectCenter({
                       此地址指向访问者自己的电脑；共享服务请使用主机局域网 IP。
                     </small>
                   )}
-                  {probing.includes(project.id) && <small role="status">主机检测中…</small>}
-                  {probeResult && !probing.includes(project.id) && (
+                  {probing.has(project.id) && <small role="status">主机检测中…</small>}
+                  {probeResult && !probing.has(project.id) && (
                     <small
                       className={
                         probeResult.state === "online" ? "pc-ok" : "pc-invalid"
@@ -979,7 +981,7 @@ export default function ProjectCenter({
                       aria-label={`探活 ${project.name}`} disabled={busy || !project.enabled || !!result.error}
                       title={result.error || (!project.enabled ? "项目已停用" : "由主机检测当前档案的项目入口")}
                       onClick={() => void action(() => probe([project]))}>
-                      <ShieldCheck size={14} />{probing.includes(project.id) ? "检测中…" : "探活"}
+                      <ShieldCheck size={14} />{probing.has(project.id) ? "检测中…" : "探活"}
                     </button>}
                     <button
                       className="secondary-button"
@@ -1081,10 +1083,11 @@ export default function ProjectCenter({
               );
             })}
           </div>
+          <ResultPager page={currentPage} pages={pages} onPage={changePage} label="项目底部分页" jumpLabel="底部跳至项目页" />
           <footer className="pc-footer">
             {scoped && <small className="pc-export-hint">导出全部已分配项目的实际入口地址，浏览器将下载 devkit-project-links.json。</small>}
             {!!projects.length && <button type="button" className="text-button"
-              onClick={() => void copy(projects.map(item => `${item.name}\t${resolveProject(item, profile).url || "配置异常"}`).join("\n"))}>
+              onClick={() => void copy(projects.map(item => `${item.name}\t${byId.get(item.id)!.url || "配置异常"}`).join("\n"))}>
               <Copy size={14} aria-hidden="true" />复制当前清单
             </button>}
             <button
@@ -1189,6 +1192,7 @@ export default function ProjectCenter({
               event.preventDefault();
               void action(async () => {
                 await persist(withProjects(upsert(profile.projects, entry)));
+                if (!byId.has(entry.id)) setPageTarget({ profileId: profile.id, id: entry.id });
                 closeEntry();
               });
             }}
@@ -1386,7 +1390,7 @@ export default function ProjectCenter({
           feedback={message}
           title="编辑配置档案"
           close={() => setProfileDraft(null)}
-          draft={profileDraft}
+          draft={{ name: profileDraft.name, description: profileDraft.description, variables: profileDraft.variables }}
           busy={busy}
           wide
         >
@@ -1512,12 +1516,12 @@ export default function ProjectCenter({
                 暂无环境变量。不使用模板变量时可以留空。
               </p>
             )}
-            <FloatingDetails className="pc-profile-preview">
+            <FloatingDetails className="pc-profile-preview" onToggle={event => setPreviewOpen(event.currentTarget.open)}>
               <summary>
                 查看此档案的项目地址预览（{profileDraft.projects.length}）
               </summary>
-              {profileDraft.projects.map((item) => {
-                const result = resolveProject(item, profileDraft);
+              {previewOpen && resolveProfile(profileDraft).map((result, index) => {
+                const item = profileDraft.projects[index];
                 return (
                   <div key={item.id}>
                     <strong>{item.name}</strong>
@@ -1589,7 +1593,7 @@ export default function ProjectCenter({
               {importError}
             </p>
           )}
-          <FloatingDetails className="pc-profile-preview">
+          <FloatingDetails className="pc-profile-preview" onToggle={event => setPreviewOpen(event.currentTarget.open)}>
             <summary>查看导入内容</summary>
             <p>
               配置档案：{imported.profiles.map((item) => item.name).join("、")}
@@ -1658,7 +1662,7 @@ export default function ProjectCenter({
                 ）。项目和档案将替换为快照内容，当前共享设置和访问口令保持不变。
               </p>
               <StateChanges current={data} next={restoring.data} />
-              <FloatingDetails className="pc-profile-preview">
+              <FloatingDetails className="pc-profile-preview" onToggle={event => setPreviewOpen(event.currentTarget.open)}>
                 <summary>查看快照内容</summary>
                 <p>
                   档案：

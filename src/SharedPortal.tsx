@@ -7,7 +7,7 @@ import ConfigStorage from './ConfigStorage';
 import AboutDetails from './AboutDetails';
 import { TextInput } from './TextControl';
 import SegmentedControl from './SegmentedControl';
-import { changePluginSession, lockPluginSession, refreshOfficialPlugins, useOfficialPlugins } from './official-plugins';
+import { changePluginSession, ensureSearch, lockPluginSession, refreshOfficialPlugins, useOfficialPlugins } from './official-plugins';
 import { clearPortalPickups } from './publisher-pickups';
 import { WebTheme } from './WebTheme';
 import {
@@ -224,22 +224,21 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   const plugins = useOfficialPlugins();
   const portalOrder = sharedModuleGroups.flatMap<Page>(group => group.ids);
   const modules = portalOrder.map(id=>workspaceModules.find(m=>m.id===id)!);
-  const [order, setOrder] = useState<Page[]>(() => {
+  // Resolve persisted entry keys after the visitor's routes have been
+  // registered. An empty pre-login registry cannot invalidate preferences.
+  function savedEntries(key:string, fallback:readonly string[]) {
     try {
-      const saved: unknown = JSON.parse(preference('devkit:portal-order', '[]'));
-      return normalizeSharedModuleOrder(Array.isArray(saved) ? saved.map(entryRoute) : [], portalOrder);
-    } catch { return [...portalOrder]; }
-  });
-  const [pinned, setPinned] = useState<Page[]>(() => {
-    try {
-      const saved: unknown = JSON.parse(preference('devkit:portal-pinned', 'null'));
-      if (Array.isArray(saved)) return [...new Set(saved.map(entryRoute).filter((id): id is Page => portalOrder.includes(id as Page)))].slice(0, 10);
+      const saved:unknown = JSON.parse(preference(key, 'null'));
+      if (Array.isArray(saved)) return saved.filter((item):item is string => typeof item === 'string');
     } catch { /* fallback */ }
-    return [...defaultPinnedSharedModules];
-  });
+    return [...fallback];
+  }
+  const [order, setOrder] = useState(() => savedEntries('devkit:portal-order', []));
+  const [pinKeys, setPinned] = useState(() => savedEntries('devkit:portal-pinned', defaultPinnedSharedModules));
+  const pinned = [...new Set(pinKeys.map(entryRoute).filter((id):id is Page => portalOrder.includes(id as Page)))].slice(0,10);
   const [navView, setNavView] = useState<'grouped' | 'custom'>(() => preference('devkit:portal-nav-view', 'grouped') === 'custom' ? 'custom' : 'grouped');
   const [recentPages, setRecentPages] = useState<Page[]>([]);
-  const liveOrder = normalizeSharedModuleOrder(order, portalOrder);
+  const liveOrder = normalizeSharedModuleOrder(order.map(entryRoute), portalOrder);
   const orderedModules = liveOrder.map(id => modules.find(module => module.id === id)!);
   const [orderTrigger, setOrderTrigger] = useState<HTMLButtonElement | null>(null);
   const [collaborationActions, setCollaborationActions] = useState<HTMLDivElement | null>(null);
@@ -320,13 +319,12 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     setMessage("");
   }
   function togglePin(id: Page) {
-    setPinned(old => {
-      const exists = old.includes(id);
-      if (!exists && old.filter(canOpen).length >= 10) { setNotice('最多置顶 10 个常用共享栏目。'); return old; }
-      const next = exists ? old.filter(item => item !== id) : [...old.filter(canOpen), id, ...old.filter(item => !canOpen(item))].slice(0, 10);
-      remember('devkit:portal-pinned', JSON.stringify(next.map(workspaceAddress)));
-      return next;
-    });
+    const exists = pinned.includes(id);
+    if (!exists && pinned.filter(canOpen).length >= 10) { setNotice('最多置顶 10 个常用共享栏目。'); return; }
+    const next = exists ? pinned.filter(item => item !== id) : [...pinned.filter(canOpen), id, ...pinned.filter(item => !canOpen(item))].slice(0, 10);
+    const keys = next.map(workspaceAddress);
+    remember('devkit:portal-pinned', JSON.stringify(keys));
+    setPinned(keys);
   }
   function changeNavView(next: 'grouped' | 'custom') {
     setNavView(next);
@@ -372,7 +370,11 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     const timer = setTimeout(() => setNotice(""), 7000);
     return () => clearTimeout(timer);
   }, [notice]);
-  async function adopt(value: Session) {
+  useEffect(() => {
+    if (searchOpen && session?.authenticated && !locked) return ensureSearch();
+  }, [searchOpen, session, locked]);
+  const bootstrapped = useRef(false);
+  async function adopt({pluginSnapshot,...value}: Session) {
     const normalized = value.authenticated
       ? {
           ...value,
@@ -405,7 +407,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
       remember('devkit:portal-visitor', normalized.visitor || '');
     }
     setRemoteAccess(normalized.authenticated ? normalized : null);
-    changePluginSession(sameScope);
+    bootstrapped.current = changePluginSession(sameScope, pluginSnapshot);
     setSession(normalized);
     setLocked(false);
     setReauth(false);
@@ -444,7 +446,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     };
     window.addEventListener("devkit:session-required", expired);
     // Register first, so even an immediate 401 on the first load locks the editor.
-    void refreshOfficialPlugins();
+    if (!bootstrapped.current) void refreshOfficialPlugins();
     return () => window.removeEventListener("devkit:session-required", expired);
   }, [session, locked, resetOverlays]);
   useEffect(() => {
@@ -630,13 +632,13 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
           onClose={() => { setOrderTrigger(null); orderTrigger.focus(); }}
           onSave={(sorted, nextPinned) => {
             let index = 0;
-            const next = liveOrder.map(id => canOpen(id) ? sorted[index++] : id);
+            const next = liveOrder.map(id => workspaceAddress(canOpen(id) ? sorted[index++] : id));
             remember('devkit:portal-order', JSON.stringify(next));
             setOrder(next);
             const hiddenPinned = pinned.filter(id => !canOpen(id));
             const mergedPinned = [...new Set([...nextPinned, ...hiddenPinned])].slice(0, 10) as Page[];
             remember('devkit:portal-pinned', JSON.stringify(mergedPinned.map(workspaceAddress)));
-            setPinned(mergedPinned);
+            setPinned(mergedPinned.map(workspaceAddress));
           }} />}
       </>}
       {session?.authenticated && openTabs.length > 1 && <div className="task-strip portal-tab-strip">
@@ -702,7 +704,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
               </section>
             )}
             {services.projects.enabled && (!locked || canEditSection(services.projects)) && (
-              <WorkspacePane id="panel-projects"
+              <WorkspacePane tabOpen={sharedTabs.entries.some(tab => tab.id === 'projects')} id="panel-projects"
                 className="portal-page portal-projects-page"
                 hidden={page !== "projects"}
               >
@@ -711,7 +713,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
             )}
             <PluginWorkspaces page={page} services={services} visitor={session?.visitor} onPrepareHttp={setHttpInitial} portalActions={collaborationActions} />
             {transfer.enabled && <WorkspacePane id="panel-transfer" className="portal-page" hidden={page !== 'transfer'}><CollaborationPage module="transfer" active={page === 'transfer'} edit={canEditSection(transfer)} onPrepareHttp={setHttpInitial} portalActions={collaborationActions} /></WorkspacePane>}
-            {services['file-shares'].enabled && <WorkspacePane id="panel-file-shares" className="portal-page" hidden={page !== 'file-shares'}><PublishedFileShares active={page === 'file-shares'} /></WorkspacePane>}
+            {services['file-shares'].enabled && <WorkspacePane tabOpen={sharedTabs.entries.some(tab => tab.id === 'file-shares')} id="panel-file-shares" className="portal-page" hidden={page !== 'file-shares'}><PublishedFileShares active={page === 'file-shares'} /></WorkspacePane>}
             {services.nginx.enabled && (
               <WorkspacePane id="panel-nginx"
                 className="portal-page"

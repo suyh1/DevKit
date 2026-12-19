@@ -9,7 +9,7 @@ import type { Suggestion } from './detection';
 // Keep direct matches synchronous. Only unresolved task descriptions need inference.
 export function useTaskSuggestion(query: string) {
   const { searchId, desktop, revisions } = useOfficialPlugins();
-  const direct = useMemo(() => query ? findTaskAction(query) : undefined, [query, desktop, revisions]);
+  const direct = useMemo(() => query ? findTaskAction(query) : undefined, [query, searchId, desktop, revisions]);
   const modelInput = !direct && isTaskQuery(query) ? requestedText(normalizeActionQuery(query)) : '';
   const { accepts } = useActiveCatalog();
   const url = searchId ? pluginAssetUrl(searchId, 'worker.js') : '';

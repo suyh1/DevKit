@@ -2,6 +2,7 @@ import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 import type { Extension } from './AppearanceExtensions';
 import { syncThemes } from './themes';
 import { setToolClients } from './tool-clients';
+import { loadClient } from './plugin-client';
 import { setSearchProvider } from './task-discovery';
 import { portalEntries, type DesktopEntry } from './desktop-entries';
 import { remoteAccess, setSharedRequestError } from './workspace-remote';
@@ -79,7 +80,6 @@ let controller: AbortController | undefined;
 let timer: number | undefined;
 let locked = false;
 
-let clientRevision = '[]';
 const clientStyles = new Map<string, HTMLLinkElement>();
 function applyStyles(ids: string[], revisions: Record<string, string>) {
   for (const [id, link] of clientStyles) {
@@ -111,27 +111,65 @@ function publish(next: typeof snapshot) {
   subscribers.forEach(notify => notify());
 }
 
+export type PluginSnapshot = {
+  version?: string;
+  access?: {visitor?:string; projectScopeId?:string; services?: import('../shared/sharing.mjs').SharingServices};
+  extensions?: Extension[];
+  resources?: string[];
+  collaboration?: string[];
+  clients?: string[];
+  plugins?: OfficialPlugin[];
+  desktop?: DesktopEntry[];
+} & Pick<typeof snapshot, 'registry' | 'revisions' | 'styles'>;
+
+type ToolExtension = Parameters<typeof setToolClients>[0][number][1];
+const tools = new Map<string, {revision:string; extension:ToolExtension}>();
+let version = '';
+let trailing = false;
+type SearchJob = { id:string; revision:string; timer?:number; attempt:number; ready:boolean };
+let search: SearchJob | undefined;
+let searchRequested = false;
+
+function clearSearch() {
+  window.clearTimeout(search?.timer);
+  search = undefined;
+  setSearchProvider();
+}
+
 function stopPolling() {
   generation++;
   controller?.abort();
   controller = undefined;
   pending = undefined;
+  trailing = false;
+  version = '';
+  searchRequested = false;
+  if (!search?.ready) clearSearch();
   window.clearTimeout(timer);
 }
 
 // Keep the last good registry while the same visitor reauthenticates. Never
 // reuse either that registry or a pending response in a different session.
-export function changePluginSession(keepDrafts: boolean) {
+export function changePluginSession(keepDrafts: boolean, initial?: PluginSnapshot) {
   stopPolling();
   locked = false;
   setSharedRequestError('');
   if (!keepDrafts) {
+    tools.clear();
     setToolClients([], {});
-    setSearchProvider();
+    clearSearch();
     applyStyles([], {});
-    clientRevision = '[]';
     publish(emptySnapshot());
   }
+  if (initial?.access && remoteAccess() && !window.devkitPlugins && matchesAccess(initial)) {
+    try {
+      validate(initial);
+      installSnapshot(initial, false);
+      schedulePoll();
+      return true;
+    } catch { /* Incomplete bootstrap. Retry via the standalone endpoint. */ }
+  }
+  return false;
 }
 
 export function lockPluginSession() {
@@ -140,69 +178,157 @@ export function lockPluginSession() {
   setSharedRequestError('共享会话已失效，请重新登录。', true);
 }
 
+function matchesAccess(data: PluginSnapshot) {
+  const access = remoteAccess();
+  return access && (!data.access || ((data.access.visitor || '') === (access.visitor || '') &&
+    data.access.projectScopeId === access.projectScopeId &&
+    JSON.stringify(sessionServices(data.access)) === JSON.stringify(access.services)));
+}
+
+function validate({ registry, revisions, styles = [], plugins = [], clients = [] }:PluginSnapshot) {
+  if (![registry?.workspaces, registry?.features, registry?.tools, registry?.protocols, revisions].every(
+    map => map && typeof map === 'object' && !Array.isArray(map) && Object.values(map).every(value => typeof value === 'string')
+  ) || !Array.isArray(styles) || !Array.isArray(plugins) || !Array.isArray(clients))
+    throw new Error('未收到完整的插件状态。');
+}
+
+function syncStyles({styles, revisions, searchId}:typeof snapshot) {
+  applyStyles(styles.filter(id => tools.has(id) || id === searchId), revisions);
+}
+
+function scheduleSearch() {
+  const job = search;
+  if (!job || job.ready || job.timer !== undefined || locked) return;
+  job.timer = window.setTimeout(() => loadSearch(job), 0);
+}
+
+// The desktop also uses search for file detection outside the palette.
+// Portal visitors request its client only while the search dialog is open.
+export function ensureSearch() {
+  if (locked || window.devkitPlugins) return;
+  searchRequested = true;
+  scheduleSearch();
+  return () => {
+    searchRequested = false;
+    if (!search || search.ready) return;
+    window.clearTimeout(search.timer);
+    search.timer = undefined;
+    search.attempt++; // Ignore a late import, including after a quick reopen.
+  };
+}
+
+// Dynamic import cannot be aborted. Each attempt can publish only while it
+// owns the current generation, revision and timeout. A slow optional provider
+// never holds up navigation or the next permission check.
+function loadSearch(job:SearchJob) {
+  const attempt = ++job.attempt;
+  const active = () => search === job && job.attempt === attempt;
+  const retry = () => {
+    if (!active()) return;
+    window.clearTimeout(job.timer);
+    job.attempt++;
+    job.timer = window.setTimeout(() => loadSearch(job), Math.min(60_000, 3000 * attempt));
+  };
+  job.timer = window.setTimeout(retry, 15_000);
+  void Promise.all([loadClient(job.id, job.revision, attempt === 1 ? 0 : attempt), import('./search-bindings')])
+    .then(([client, { searchBindings }]) => {
+      if (!active()) return;
+      const provider = client.register(searchBindings);
+      if (typeof provider?.setDesktopActions !== 'function') throw Error('插件搜索入口无效。');
+      setSearchProvider(provider);
+      window.clearTimeout(job.timer);
+      job.ready = true;
+      const next = { ...snapshot, searchId:job.id };
+      syncStyles(next);
+      publish(next);
+    }).catch(retry);
+}
+
+async function installTools(data:PluginSnapshot, epoch:number) {
+  const { registry, revisions, clients = [] } = data;
+  const ids = clients.filter(id => id !== registry.features[adapterTypes.search]);
+  const changes = ids.filter(id => tools.get(id)?.revision !== revisions[id]);
+  const [modules, bindings] = await Promise.all([
+    Promise.allSettled(changes.map(id => loadClient(id,revisions[id]))),
+    changes.length ? import('./tool-bindings') : undefined,
+  ]);
+  if (epoch !== generation || trailing) return;
+  for (const id of tools.keys()) if (!ids.includes(id) || changes.includes(id)) tools.delete(id);
+  modules.forEach((result,index) => {
+    if (result.status !== 'fulfilled') return;
+    const id = changes[index];
+    try {
+      const extension:ToolExtension = result.value.register(bindings!.toolBindings);
+      if (extension?.tools) tools.set(id, {revision:revisions[id], extension});
+    } catch { /* Isolate a broken entry and report all failures below. */ }
+  });
+  setToolClients(Array.from(tools, ([id,{extension}]) => [id,extension]), registry.tools);
+  const failed = ids.filter(id => !tools.has(id));
+  return failed.length ? '部分插件加载失败，请检查安装或更新插件（' + failed.join('、') + '）。' : '';
+}
+
+function installSnapshot(result:PluginSnapshot, desktop:boolean, error='') {
+  const { registry, revisions, styles = [], plugins = [] } = result;
+  const id = registry.features[adapterTypes.search];
+  if (search && (id !== search.id || !result.clients?.includes(id) || revisions[id] !== search.revision)) clearSearch();
+  if (id && revisions[id] && result.clients?.includes(id) && !search) {
+    search = { id, revision:revisions[id], ready:false, attempt:0 };
+    if (desktop || searchRequested) scheduleSearch();
+  }
+  const themeAccess = desktop ? (result.extensions ?? []).filter(e=>'tokensVersion' in e && e.surfaces.some(s=>s!=='desktop')) : [];
+  const next = {
+    registry, revisions, styles, plugins, themeAccess,
+    extensions:(result.extensions ?? []).filter(e=>e.surfaces.includes(desktop?'desktop':'portal')),
+    resources: result.resources ?? [], collaboration: result.collaboration ?? [],
+    desktop: desktop ? result.desktop ?? [] : portalEntries(registry), searchId:search?.ready ? search.id : '', ready:true, error,
+  };
+  syncStyles(next);
+  publish(next);
+  if (!desktop) {
+    version = result.version ?? '';
+    setSharedRequestError('');
+  }
+}
+
 async function readSnapshot(epoch: number) {
   const desktop = window.devkitPlugins;
   let timeout: number | undefined;
   try {
-    let result: { extensions?:Extension[]; resources?: string[]; collaboration?: string[]; clients?: string[] } & Pick<typeof snapshot, 'registry' | 'revisions' | 'styles'> & { plugins?: OfficialPlugin[]; desktop?: DesktopEntry[] };
-    if (desktop) result = await desktop.request('snapshot');
-    else {
-      const access = remoteAccess();
-      if (!access) return;
-      const request = new AbortController();
-      controller = request;
-      timeout = window.setTimeout(() => request.abort(), 15_000);
-      const response = await fetch('/api/official-plugins', { cache: 'no-store', signal: request.signal });
-      if (epoch !== generation) return;
-      if (response.status === 401) {
-        window.dispatchEvent(new Event('devkit:session-required'));
-        return;
-      }
-      if (!response.ok) throw new Error('无法读取主机插件状态。');
-      const data = await response.json();
-      if (epoch !== generation) return;
-      // Cookies are shared with other tabs. Do not adopt a new identity or
-      // changed permissions in this tab without resetting the workspace.
-      if (data.access && ((data.access.visitor || '') !== (access.visitor || '') ||
-          data.access.projectScopeId !== access.projectScopeId ||
-          JSON.stringify(sessionServices(data.access)) !== JSON.stringify(access.services))) {
-        window.dispatchEvent(new Event('devkit:session-required'));
-        return;
-      }
-      result = data;
+    if (desktop) {
+      const result = await desktop.request('snapshot');
+      if (epoch !== generation || trailing) return;
+      validate(result);
+      const error = await installTools(result, epoch);
+      if (epoch === generation && !trailing) installSnapshot(result, true, error);
+      return;
     }
+    if (!remoteAccess()) return;
+    const request = new AbortController();
+    controller = request;
+    timeout = window.setTimeout(() => request.abort(), 15_000);
+    const response = await fetch('/api/official-plugins', {
+      cache:'no-store', signal:request.signal, headers:version ? { 'X-DevKit-Plugin-Version':version } : undefined,
+    });
     if (epoch !== generation) return;
-    const { registry, revisions, styles = [], plugins = [] } = result;
-    if (![registry?.workspaces, registry?.features, registry?.tools, registry?.protocols, revisions].every(
-      map => map && typeof map === 'object' && !Array.isArray(map) && Object.values(map).every(value => typeof value === 'string')
-    ) || !Array.isArray(styles) || !Array.isArray(plugins)) throw new Error('未收到完整的插件状态。');
-    if (!desktop) setSharedRequestError('');
-    const searchId = registry.features[adapterTypes.search];
-    const ids = (result.clients ?? []).filter(id => desktop || id === searchId);
-    const revision = JSON.stringify([ids.map(id => [id, revisions[id]]),registry.tools]);
-    let clientError = '';
-    if (revision !== clientRevision) {
-      const results = await Promise.allSettled(ids.map(async id => {
-        const url = new URL('/official-plugins/assets/' + encodeURIComponent(id) + '/client.js?v=' + encodeURIComponent(revisions[id]), document.baseURI);
-        const client = await import(/* @vite-ignore */ url.href);
-        const bindings = id === searchId ? (await import('./search-bindings')).searchBindings : (await import('./tool-bindings')).toolBindings;
-        const extension = client.register(bindings);
-        if (id === searchId ? typeof extension?.setDesktopActions !== 'function' : !extension?.tools)
-          throw new Error('插件前端入口无效。');
-        return [id, extension] as [string, ReturnType<typeof client.register>];
-      }));
-      if (epoch !== generation) return;
-      const modules = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
-      const failed = ids.filter((_, index) => results[index].status === 'rejected');
-      if (failed.length) clientError = '部分插件加载失败，请检查安装或更新插件（' + failed.join('、') + '）。';
-      setToolClients(modules.filter(([id]) => id !== searchId), registry.tools);
-      setSearchProvider(modules.find(([id]) => id === searchId)?.[1]);
-      applyStyles(modules.map(([id]) => id).filter(id => styles.includes(id)), revisions);
-      clientRevision = clientError ? '' : revision;
+    if (response.status === 401) {
+      window.dispatchEvent(new Event('devkit:session-required'));
+      return;
     }
-    // A web-only palette is administered here, but never enters the desktop token set.
-    const themeAccess=desktop ? (result.extensions ?? []).filter(e=>'tokensVersion' in e && e.surfaces.some(s=>s!=='desktop')) : [];
-    publish({ registry, revisions, styles, plugins, themeAccess, extensions:(result.extensions ?? []).filter(e=>e.surfaces.includes(desktop?'desktop':'portal')), resources: result.resources ?? [], collaboration: result.collaboration ?? [], desktop: desktop ? result.desktop ?? [] : portalEntries(registry), searchId: searchId || '', ready: true, error: clientError });
+    if (!response.ok) throw new Error('无法读取主机插件状态。');
+    if (version && response.status === 204) {
+      setSharedRequestError('');
+      if (snapshot.error) publish({...snapshot,error:''});
+      return;
+    }
+    const data:PluginSnapshot = await response.json();
+    if (epoch !== generation) return;
+    // Cookies are shared with other tabs. Never adopt another identity in this workspace.
+    if (!matchesAccess(data)) {
+      window.dispatchEvent(new Event('devkit:session-required'));
+      return;
+    }
+    validate(data);
+    installSnapshot(data,false);
   } catch (failure) {
     if (epoch !== generation) return;
     const error = desktop ? (failure as Error).message : controller?.signal.aborted
@@ -225,12 +351,19 @@ function schedulePoll() {
 
 export function refreshOfficialPlugins(): Promise<void> {
   if (locked) return Promise.resolve();
-  // Desktop changes are notifications of new writes, not periodic polls.
-  if (window.devkitPlugins) return readSnapshot(++generation);
-  if (pending) return pending;
+  if (pending) {
+    // Coalesce desktop writes, preserving a final read after the last change.
+    if (window.devkitPlugins) trailing = true;
+    return pending;
+  }
   const epoch = generation;
   window.clearTimeout(timer);
-  pending = readSnapshot(epoch).finally(() => {
+  pending = (async () => {
+    do {
+      trailing = false;
+      await readSnapshot(epoch);
+    } while (epoch === generation && trailing);
+  })().finally(() => {
     if (epoch !== generation) return;
     pending = undefined;
     controller = undefined;
@@ -245,7 +378,12 @@ function subscribe(notify: () => void) {
     if (window.devkitPlugins) {
       void refreshOfficialPlugins();
       cleanup = window.devkitPlugins.onChange(refreshOfficialPlugins);
-    } else if (remoteAccess()) void refreshOfficialPlugins();
+    } else {
+      const resume = () => { if (!document.hidden && remoteAccess()) void refreshOfficialPlugins(); };
+      document.addEventListener?.('visibilitychange', resume);
+      cleanup = () => document.removeEventListener?.('visibilitychange', resume);
+      resume();
+    }
   }
   return () => {
     subscribers.delete(notify);

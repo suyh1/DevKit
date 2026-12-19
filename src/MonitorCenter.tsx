@@ -67,17 +67,8 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
     });
   }
   const edit = canWriteWorkspace('monitor'), operate = canOperateMonitor();
-  async function refresh() {
-    const request = ++generation.current;
-    try { const next = await monitorRequest<MonitorState>('get'); if (request === generation.current) { setData(next); setError(''); } }
-    catch (failure) { if (request === generation.current) setError((failure as Error).message); }
-  }
-  useEffect(() => {
-    if (!active) return;
-    if (!working.current) void refresh();
-    const timer = setInterval(() => { if (!working.current && !document.hidden) void refresh(); }, statusSeconds * 1000);
-    return () => { generation.current++; clearInterval(timer); };
-  }, [active, statusSeconds]);
+  const reading = useRef<Promise<void> | undefined>(undefined);
+  const known = useRef<string | undefined>(undefined);
   const linked = useWorkspaceResource('monitor');
   const tcpLink = linked === 'tcp-check' || linked?.startsWith('tcp-check/');
   const sourceFilter = linked?.startsWith('source:') ? linked : undefined;
@@ -89,7 +80,7 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
   async function action(action: 'upsert' | 'remove' | 'toggle' | 'check', payload: unknown, success?: () => void) {
     if (working.current) return;
     generation.current++; working.current = true; setBusy(true); setError('');
-    try { const next = await monitorRequest<MonitorState>(action, payload); setData(next); success?.(); }
+    try { const next = await monitorRequest<MonitorState>(action, { ...(payload as object), compact: true, detailId }); known.current = next.version; setData(next); success?.(); }
     catch (failure) { setError((failure as Error).message); }
     finally { working.current = false; setBusy(false); }
   }
@@ -139,6 +130,42 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
   }
   const inspected = details ? related?.find(item => item.id === selected) : undefined;
   const current = inspected ?? visible.find(item => item.id === selected) ?? visible[0];
+  const detailId = inspected || related?.length === 1 ? current?.id : undefined;
+  const delayed = related?.filter(item => item.delayed).length ?? 0;
+  function refresh() {
+    if (working.current) return;
+    if (reading.current) return reading.current;
+    const request = generation.current;
+    reading.current = monitorRequest<MonitorState | { unchanged: true }>('get', { compact: true, detailId, known: known.current })
+      .then(next => {
+        if (request !== generation.current) return;
+        if (!('unchanged' in next)) { known.current = next.version; setData(next); }
+        setError('');
+      })
+      .catch(failure => { if (request === generation.current) setError(failure.message); })
+      .finally(() => { reading.current = undefined; });
+    return reading.current;
+  }
+  useEffect(() => {
+    if (!active || busy) return;
+    let stopped = false, timer: number | undefined, polling = false;
+    async function poll() {
+      if (stopped || polling || document.hidden) return;
+      polling = true;
+      clearTimeout(timer);
+      // Wait out a previous selection's read before requesting this detail.
+      if (reading.current) await reading.current;
+      if (!stopped && !document.hidden) await refresh();
+      polling = false;
+      if (!stopped) timer = window.setTimeout(poll, statusSeconds * 1000);
+    }
+    document.addEventListener('visibilitychange', poll);
+    void poll();
+    return () => {
+      stopped = true; generation.current++; clearTimeout(timer);
+      document.removeEventListener('visibilitychange', poll);
+    };
+  }, [active, busy, statusSeconds, detailId]);
   const filters = ['all','down','pending','maintenance','up','unknown','paused'];
   const timeline = current ? [
     ...current.incidents.flatMap(item => [
@@ -159,6 +186,7 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
     {sourceFilter && <div className="monitor-note"><span>正在查看此来源的关联监控</span><RelatedLink page="monitor">查看全部监控</RelatedLink></div>}
     {tcpLink && !edit && <p className="pc-notice" role="status">当前账号可以查看已有监控，创建 TCP 检测需要监控编辑权限。</p>}
     {linked && !sourceFilter && !tcpLink && data && !data.monitors.some(item => item.id === linked) && <p className="pc-notice" role="status">{missingResourceLink('监控')}</p>}
+    {delayed > 0 && <p role="status" className="pc-notice">{delayed} 项检测已逾期，正在按到期顺序排队。</p>}
     {data?.storageError && <p className="pc-error" role="alert">监控记录保存失败：{data.storageError}。请检查主机配置目录权限与磁盘空间。</p>}
     {!!data?.monitors.length && <div className="monitor-metrics monitor-filters" role="group" aria-label="按监控状态查看">{filters.map(key =>
       <button key={key} aria-pressed={filter === key} onClick={() => {setDetails(false);setFilter(key)}}>

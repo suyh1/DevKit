@@ -1,7 +1,7 @@
 import { ChevronRight, FileText, GitBranch } from 'lucide-react';
 import { OverflowName } from './FileMeta';
 import { tools } from './tools';
-import { taskAncestors, type Task } from './workbench';
+import { taskAncestors, taskIndex, type Task } from './workbench';
 
 export default function TaskTrail({ task, tasks, onFocus, onBranch }: {
   task: Task;
@@ -9,7 +9,8 @@ export default function TaskTrail({ task, tasks, onFocus, onBranch }: {
   onFocus: (id: string) => void;
   onBranch: (parent: Task) => void;
 }) {
-  const children = tasks.filter(item => item.source?.id === task.id);
+  const index = taskIndex(tasks);
+  const children = index.children.get(task.id) || [];
   if (!task.source && !children.length) return null;
   const path = taskAncestors(task, tasks);
   const file = path[0].fileName || task.originFile;
@@ -20,8 +21,7 @@ export default function TaskTrail({ task, tasks, onFocus, onBranch }: {
     requestAnimationFrame(() => document.getElementById('tab-' + id)?.focus({ preventScroll: true }));
   };
   function title(step: Task) {
-    const peers = tasks.filter(item => item.toolId === step.toolId);
-    return (tools.find(item => item.id === step.toolId)?.name ?? step.toolId) + (peers.length > 1 ? ' · ' + (peers.indexOf(step) + 1) : '');
+    return (tools.find(item => item.id === step.toolId)?.name ?? step.toolId) + ((index.counts.get(step.toolId) || 0) > 1 ? ' · ' + index.position.get(step.id) : '');
   }
   return <nav className="task-trail" aria-label="任务处理路径">
     <div className="trail-path"><GitBranch size={16} aria-hidden="true" />

@@ -19,7 +19,6 @@ import {
   createSpring,
   flipChildren,
   fromButton,
-  measureChildren,
   reducedMotion,
   swapText,
   textDifference,
@@ -215,6 +214,22 @@ function labelText(node: ReactNode): string {
     )
     .join("");
 }
+// The invisible label participates in the grid's intrinsic sizing on first
+// paint. Keep its widest size across feedback states without forcing layout
+// once per button on every card mount.
+let labelObserver: ResizeObserver | undefined;
+function observeLabel(label: HTMLSpanElement) {
+  labelObserver ??= new ResizeObserver(entries => {
+    for (const { target, contentRect } of entries) {
+      const slot = target.parentElement;
+      if (slot && contentRect.width > (parseFloat(slot.style.minWidth) || 0))
+        slot.style.minWidth = `${contentRect.width}px`;
+    }
+  });
+  labelObserver.observe(label);
+  return () => labelObserver?.unobserve(label);
+}
+
 export const MotionButton = forwardRef<HTMLButtonElement, ButtonProps>(
   function MotionButton(
     {
@@ -237,25 +252,6 @@ export const MotionButton = forwardRef<HTMLButtonElement, ButtonProps>(
       pressed = useRef(false),
       wasBusy = useRef(false);
     const text = labelText(children);
-    const labelSlot = useRef<HTMLSpanElement>(null),
-      widest = useRef(0);
-    useLayoutEffect(() => {
-      const slot = labelSlot.current;
-      if (!slot) return;
-      const measure = () => {
-        widest.current = Math.max(
-          widest.current,
-          slot
-            .querySelector<HTMLElement>(".motion-label-measure")
-            ?.getBoundingClientRect().width || 0,
-        );
-        slot.style.minWidth = `${widest.current}px`;
-      };
-      measure();
-      const observer = new ResizeObserver(measure);
-      observer.observe(slot);
-      return () => observer.disconnect();
-    }, [text]);
     useEffect(() => {
       if (
         busy &&
@@ -390,9 +386,10 @@ export const MotionButton = forwardRef<HTMLButtonElement, ButtonProps>(
               </span>
             )}
             {text && !symbolCopy ? (
-              <span className="motion-label-slot" ref={labelSlot}>
+              <span className="motion-label-slot">
                 <span
                   className="motion-label-measure"
+                  ref={observeLabel}
                   aria-hidden="true"
                   data-label={
                     isCopy && text.length > 1
@@ -670,15 +667,21 @@ export function useMotionList(
     pending = useRef(new Map<Animation, HTMLElement | undefined>());
   useLayoutEffect(() => {
     const element = ref.current;
-    if (performanceMode || !element || animateEntry === false) {
+    if (performanceMode || !element || animateEntry === false || reducedMotion()) {
       previous.current.clear();
       initialized.current = false;
+      return;
+    }
+    if (filtering) {
+      for (const animation of pending.current.keys()) animation.finish();
+      previous.current.clear();
+      initialized.current = true;
       return;
     }
     previous.current = flipChildren(
       element,
       previous.current,
-      filtering || (!initialized.current && !animateEntry),
+      initialized.current ? previous.current.size === 0 : !animateEntry,
       (animation, ghost) => {
         pending.current.set(animation, ghost);
         animation.finished.then(
@@ -700,26 +703,28 @@ export function useMotionList(
     [],
   );
   useEffect(() => {
-    if (performanceMode) return;
+    if (performanceMode || filtering || animateEntry === false) return;
     const scrolled = (event: Event) => {
       const element = ref.current;
       if (
         !element ||
-        !element.getClientRects().length ||
+        (!previous.current.size && !pending.current.size) ||
         (event.target instanceof Node &&
           !event.target.contains(element) &&
           !element.contains(event.target))
       )
         return;
       for (const animation of pending.current.keys()) animation.finish();
-      previous.current = measureChildren(element);
+      // Coordinates are now stale. Let the next list change establish a
+      // baseline without replaying entry animations for the entire list.
+      previous.current.clear();
     };
     window.addEventListener("scroll", scrolled, {
       capture: true,
       passive: true,
     });
     return () => window.removeEventListener("scroll", scrolled, true);
-  }, [ref, performanceMode]);
+  }, [ref, performanceMode, animateEntry, filtering]);
 }
 
 export function MotionReveal({

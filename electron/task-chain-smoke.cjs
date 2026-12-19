@@ -29,7 +29,7 @@ module.exports = async function taskChain(win, capture) {
     await wait('!!document.querySelector(".smart-open input[type=file]")');
     await capture?.('workbench-' + width);
     await js('document.querySelector(".directory-index button:last-child").click()');
-    await wait('!document.querySelector(".home-catalog").inert && [...document.querySelectorAll(".home-catalog .tool-card")].every(e=>e.classList.contains("category-color"))');
+    await wait('!!document.querySelector(".home-catalog:not([inert]) .tool-card") && [...document.querySelectorAll(".home-catalog .tool-card")].every(e=>e.classList.contains("category-color"))');
     await js('document.querySelector(".overview-back").click()');
     await wait('document.activeElement === document.querySelector(".directory-index button:last-child")');
     await js(`{

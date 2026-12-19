@@ -22,6 +22,10 @@ export async function readLogFile(filename, cursor, { initial = 128 * 1024, chun
       const check = Buffer.alloc(Math.min(64, cursor.offset));
       const read = await handle.read(check, 0, check.length, cursor.offset - check.length);
       reset = digest(check.subarray(0, read.bytesRead)) !== cursor.anchor;
+      if (!reset && info.size === cursor.offset && read.bytesRead === check.length) {
+        return { text: '', cursor: { kind: 'file', identity, offset: info.size, encoding: cursor.encoding === 'gb18030' ? 'gb18030' : undefined, anchor: cursor.anchor },
+          reset: false, truncated: false, startsMidline: info.size > 0 && check.at(-1) !== 10, size: info.size, more: false, checkedAt: new Date().toISOString() };
+      }
     }
     let offset = reset ? Math.max(0, info.size - initial) : cursor.offset;
     const truncated = reset && offset > 0;
@@ -80,7 +84,10 @@ export function createLogCenter({ jar, nginx, lan }) {
   const history=logHistory();
   const clientId = randomUUID();
   const active = { local: 0, remote: 0 };
-  async function discover(access = {}) {
+  // A hint narrows the scan to a candidate instance only. Permissions,
+  // membership and the path from its live configuration remain mandatory.
+  const hints = new Map();
+  async function discover(access = {}, wanted) {
     const sources = [], warnings = [];
     if (access.jar !== false) {
       try {
@@ -92,16 +99,23 @@ export function createLogCenter({ jar, nginx, lan }) {
         }
       } catch (error) { warnings.push(`服务日志来源读取失败：${error.message}`); }
     }
-    if (access.nginx !== false) {
+    const remaining = wanted?.filter(id => !sources.some(source => source.id === id));
+    if (access.nginx !== false && (!remaining || remaining.length)) {
+      const candidates = remaining?.every(id => hints.has(id)) ? new Set(remaining.map(id => hints.get(id))) : null;
       try {
         const manager = await nginx?.(), state = await manager?.request('get');
         for (const item of state?.instances || []) {
+          if (sources.length >= 300) break;
+          if (candidates && !candidates.has(item.id)) continue;
           try {
             const scan = await manager.request('inspect', { id: item.id }, { allowExecution: false });
             warnings.push(...scan.warnings.map(value => `${item.name}：${value}`));
             for (const log of scan.logs) {
               if (sources.length >= 300) break;
-              sources.push({ id: sourceId('nginx', item.id, log.path), kind: 'nginx', instanceId: item.id, name: `${item.name} · ${log.kinds.join(' / ')}`, path: log.path, mode: 'file' });
+              const id = sourceId('nginx', item.id, log.path);
+              if (hints.size >= 600) hints.delete(hints.keys().next().value);
+              hints.set(id, item.id);
+              sources.push({ id, kind: 'nginx', instanceId: item.id, name: `${item.name} · ${log.kinds.join(' / ')}`, path: log.path, mode: 'file' });
             }
           } catch (error) { warnings.push(`${item.name}：${error.message}`); }
         }
@@ -149,7 +163,8 @@ export function createLogCenter({ jar, nginx, lan }) {
       }
       const requested = payload.sources;
       if (!Array.isArray(requested) || requested.length < 1 || requested.length > 4 || requested.some(item => !item || typeof item.id !== 'string' || !/^(?:[a-f0-9-]{36}:)?[a-f0-9]{64}$/.test(item.id)) || new Set(requested.map(item => item.id)).size !== requested.length) fail('每次请选择 1–4 个不同的已登记日志来源。');
-      const catalog = requested.some(value => !value.id.includes(':')) ? await discover(access) : { sources: [] };
+      const localIds = requested.map(item => item.id).filter(id => !id.includes(':'));
+      const catalog = localIds.length ? await discover(access, localIds) : { sources: [] };
       if(payload.history!==undefined){
         if(requested.length!==1||remote||payload.scope==='local'||payload.path!==undefined||requested[0].path!==undefined)fail('仅支持一个已登记的本机文件来源。');
         const source=catalog.sources.find(s=>s.id===requested[0].id);
@@ -158,13 +173,22 @@ export function createLogCenter({ jar, nginx, lan }) {
       }
       const raw = access.raw === true && payload.raw === true;
       // A fixed bound protects the host even when several visitors track the same files.
+      const batches = new Map();
       const results = await Promise.all(requested.map(async value => {
         const [hostId, id] = value.id.split(':');
         if (id) {
           try {
             if (!hosts.some(item => item.id === hostId)) fail('日志来源主机已移除。');
-            const result = await coordinator.logs(hostId, action, { raw, incidentAt: payload.incidentAt, sources: [{ id, cursor: value.cursor }] }, access, session);
-            return { ...result.results[0], id: value.id };
+            if (!batches.has(hostId)) {
+              const sources = requested.filter(row => row.id.startsWith(hostId + ':')).map(row => ({
+                id: row.id.slice(hostId.length + 1), cursor: row.cursor,
+              }));
+              batches.set(hostId, coordinator.logs(hostId, action, { raw, incidentAt: payload.incidentAt, sources }, access, session));
+            }
+            const result = await batches.get(hostId);
+            const row = result.results.find(item => item.id === id);
+            if (!row) fail('目标主机未返回当前来源。');
+            return { ...row, id: value.id };
           } catch (error) { return { id: value.id, error: error.message }; }
         }
         const source = catalog.sources.find(item => item.id === value.id);

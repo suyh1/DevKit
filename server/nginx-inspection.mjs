@@ -5,7 +5,7 @@ import { parseNginx } from '../shared/nginx.mjs';
 import { pathKey } from './nginx-process.mjs';
 
 // Follow actual includes in their parent contexts. Registered attachments alone are not effective.
-export async function inspectNginx(instance, readDocument) {
+export async function inspectNginx(instance, readDocument, patterns) {
   const configFiles = new Map(), references = [], logs = new Map(), warnings = [], cache = new Map(), parsed = new Map();
   let visits = 0, characters = 0;
   async function load(filename) {
@@ -34,7 +34,11 @@ export async function inspectNginx(instance, readDocument) {
           if (node.values.length !== 1 || !value || value.includes('$')) { warnings.push(`无法解析引用：${doc.path}:${node.line}`); continue; }
           let matches = 0;
           try {
-            for await (const match of glob(path.resolve(path.dirname(instance.main), value).replaceAll('\\', '/'))) {
+            const pattern = path.resolve(path.dirname(instance.main), value).replaceAll('\\', '/');
+            const paths = [];
+            patterns?.set(pattern, paths);
+            for await (const match of glob(pattern)) {
+              paths.push(match);
               if (++matches > 100 || references.length >= 1000) { warnings.push('引用数量超过扫描上限，结果不完整。'); break; }
               let target;
               try { target = await load(match); } catch (error) { warnings.push(`${match}：${error.message}`); continue; }
@@ -64,6 +68,42 @@ export async function inspectNginx(instance, readDocument) {
   }
   await visit(instance.main);
   return { configFiles: [...configFiles.values()], references, logs: [...logs.values()], warnings: [...new Set(warnings)].slice(0, 100) };
+}
+
+// Cache only resolved log metadata, never authorization or document bodies.
+// Re-read through the normal path and size checks (including symlink targets)
+// and expand each wildcard before reusing the previous parse.
+export function createLogInspector(readDocument) {
+  const entries = new WeakMap();
+  async function valid({ files, patterns }) {
+    try {
+      for (const [pattern, paths] of patterns) {
+        let index = 0;
+        for await (const match of glob(pattern)) if (paths[index++] !== match) return false;
+        if (index !== paths.length) return false;
+      }
+      for (const [filename, expected] of files) {
+        const doc = await readDocument(filename);
+        if (doc.hash !== expected.hash || doc.path !== expected.path) return false;
+      }
+      return true;
+    } catch { return false; }
+  }
+  return async instance => {
+    const previous = entries.get(instance);
+    if (previous && await valid(previous)) return structuredClone(previous.result);
+    entries.delete(instance);
+    const files = new Map(), patterns = new Map();
+    const { logs, references, warnings } = await inspectNginx(instance, async filename => {
+      const doc = await readDocument(filename);
+      files.set(filename, { path: doc.path, hash: doc.hash });
+      return doc;
+    }, patterns);
+    const result = { logs, references, warnings };
+    if (!warnings.length && files.size <= 100 && JSON.stringify(result).length <= 128 * 1024)
+      entries.set(instance, { files, patterns, result: structuredClone(result) });
+    return result;
+  };
 }
 
 export async function tailNginxLog(filename, options = {}) {

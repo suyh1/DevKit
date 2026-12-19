@@ -150,9 +150,10 @@ export async function createOpsHub(directory, { hostsPath = systemHostsPath(), r
         if (['save-profile', 'remove-profile'].includes(action) && edit !== true)
           throw fail('未授予 Hosts 方案编辑权限。', 403);
         if (action === 'get') {
+          if (payload?.section === 'ports') return { ports: await readPorts().catch(() => []), platform: process.platform };
           const [systemHosts, ports] = await Promise.all([
             readFile(hostsPath, 'utf8').catch(() => ''),
-            readPorts().catch(() => []),
+            payload?.section === 'hosts' ? [] : readPorts().catch(() => []),
           ]);
           return { hostsPath, systemHosts, profiles: hostProfiles, ports, platform: process.platform };
         }

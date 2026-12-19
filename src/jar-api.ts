@@ -24,8 +24,8 @@ export type ProbeLine = { ok: boolean; text: string };
 export type RuntimeList = { installations: { executable: string; version: string }[]; truncated: boolean };
 type JarAction = 'replace-backups' | 'replace-restore' | 'replace-begin' | 'replace-chunk' | 'replace-finish' | 'replace-cancel' | 'list-runtimes' | 'detect-npm' | 'check-program' | 'npm-scripts' | 'get' | 'detect' | 'statuses' | 'upsert' | 'remove' | 'command' | 'pick' | 'browse' | 'log-tail' | 'health-check' | 'startup-get' | 'startup-install' | 'startup-remove' | 'console-read' | 'console-claim' | 'console-input' | 'console-eof' | 'console-release' | 'config-list' | 'config-read' | 'config-save' | 'config-backup';
 declare global { interface Window { devkitJar?: { request: (action: JarAction, payload?: unknown) => Promise<unknown> } } }
-export async function jarRequest<T>(action: JarAction, payload?: unknown): Promise<T> {
-  if (!window.devkitJar) return remoteRequest<T>('jar', action, payload);
+export async function jarRequest<T>(action: JarAction, payload?: unknown, signal?: AbortSignal): Promise<T> {
+  if (!window.devkitJar) return remoteRequest<T>('jar', action, payload, signal);
   const result = await window.devkitJar.request(action, payload) as { data?: T; error?: string };
   if (result.error) throw new Error(result.error);
   return result.data as T;

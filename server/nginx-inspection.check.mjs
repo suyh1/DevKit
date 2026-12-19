@@ -55,3 +55,27 @@ test('shared includes across instances, dynamic targets and bounded log tails', 
     assert.ok(review.impacts[1].files.includes(shared));
   } finally { await manager.close(); await rm(root, { recursive: true, force: true }); }
 });
+
+test('cached log discovery rechecks edited include files and changes to wildcard matches', async t => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), 'devkit-log-cache-')));
+  const manager = await createNginxManager(path.join(root, 'configs'));
+  t.after(async () => { await manager.close(); await rm(root, { recursive: true, force: true }); });
+  const main = path.join(root, 'main.conf'), include = path.join(root, 'conf.d');
+  await mkdir(include);
+  const first = path.join(include, 'first.conf'), second = path.join(include, 'second.conf');
+  await writeFile(main, 'events {} http { include conf.d/*.conf; }');
+  await writeFile(first, 'access_log one.log;');
+  const { instances: [{ id }] } = await manager.request('upsert', { revision: 0, instance: {
+    name: 'site', platform: 'any', main, files: [], prefix: root, executable: '',
+  } });
+  const scan = async () => (await manager.request('inspect', { id })).logs.map(row => path.basename(row.path)).sort();
+  assert.deepEqual(await scan(), ['one.log']);
+  assert.deepEqual(await scan(), ['one.log']);
+  await writeFile(first, 'access_log two.log;');
+  assert.deepEqual(await scan(), ['two.log']);
+  await assert.rejects(manager.request('log-tail', { id, path: path.join(root, 'one.log') }), /显式指定/);
+  await writeFile(second, 'error_log three.log;');
+  assert.deepEqual(await scan(), ['three.log', 'two.log']);
+  await rm(second);
+  assert.deepEqual(await scan(), ['two.log']);
+});

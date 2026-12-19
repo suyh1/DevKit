@@ -6,7 +6,7 @@ import { checkXcap } from './xcap.mjs';
 import { desktopLocales } from './desktop-locales.mjs';
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
-export const desktopSources = ['main.cjs', 'desktop-cli.mjs', 'preload.cjs', 'desktop-message-preload.cjs', 'xcap.cjs', 'capture-desktop.cjs', 'capture-scroll.cjs', 'region-capture.cjs', 'region-preload.cjs', 'remote-navigation-preload.cjs', 'policy.cjs', 'desktop-preferences.cjs', 'direct-save.cjs', 'macos-cli-registration.cjs', 'security.json'];
+export const desktopSources = ['main.cjs', 'desktop-cli.mjs', 'preload.cjs', 'desktop-message-preload.cjs', 'xcap.cjs', 'capture-desktop.cjs', 'capture-scroll.cjs', 'capture-visibility.cjs', 'region-capture.cjs', 'region-preload.cjs', 'remote-navigation-preload.cjs', 'policy.cjs', 'desktop-preferences.cjs', 'direct-save.cjs', 'macos-cli-registration.cjs', 'security.json'];
 export async function runtimeAssets(root) {
   return JSON.parse(await readFile(path.join(root, 'scripts/runtime-assets.json'), 'utf8'));
 }

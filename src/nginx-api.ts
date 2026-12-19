@@ -17,8 +17,8 @@ export type NginxReview = { files: NginxDocument[]; impacts: { id: string; name:
 export type NginxLog = { path: string; text: string; size: number; modifiedAt: string; identity: string; truncated: boolean; scannedBytes: number };
 export type NginxAction = 'inspect' | 'log-tail' | 'review' | 'get' | 'detect' | 'discover' | 'statuses' | 'documents' | 'save-files' | 'apply-draft' | 'restore-disk' | 'reload-restored' | 'upsert' | 'create' | 'remove' | 'command' | 'pick' | 'browse' | 'backups' | 'backup-files';
 declare global { interface Window { devkitNginx?: { request: (action: NginxAction, payload?: unknown) => Promise<unknown> } } }
-export async function nginxRequest<T>(action: NginxAction, payload?: unknown): Promise<T> {
-  if (!window.devkitNginx) return remoteRequest<T>('nginx', action, payload);
+export async function nginxRequest<T>(action: NginxAction, payload?: unknown, signal?: AbortSignal): Promise<T> {
+  if (!window.devkitNginx) return remoteRequest<T>('nginx', action, payload, signal);
   const result = await window.devkitNginx.request(action, payload) as { data?: T; error?: string };
   if (result.error) throw new Error(result.error);
   return result.data as T;

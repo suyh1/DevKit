@@ -225,9 +225,15 @@ export function validateState(input) {
   return result;
 }
 export function resolveProject(project, profile) {
+  return resolveWithVariables(project, new Map(profile.variables.map(item => [item.key, item.value])));
+}
+export function resolveProfile(profile) {
   const variables = new Map(
     profile.variables.map((item) => [item.key, item.value]),
   );
+  return profile.projects.map(project => resolveWithVariables(project, variables));
+}
+function resolveWithVariables(project, variables) {
   const missing = new Set();
   const fill = (value) =>
     value.replace(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g, (_, key) => {

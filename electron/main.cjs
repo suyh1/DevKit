@@ -19,7 +19,7 @@ if (process.platform === 'darwin') {
 protocol.registerSchemesAsPrivileged([{ scheme: 'devkit', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]);
 app.enableSandbox();
 if (process.platform === 'linux') {
-  app.disableHardwareAcceleration();
+  if (process.env.DEVKIT_LINUX_GPU !== '1') app.disableHardwareAcceleration();
   app.commandLine.appendSwitch('ozone-platform', 'x11');
 }
 app.setName('DevKit');
@@ -31,6 +31,7 @@ if (previewProfile) {
 let window;
 let saving = false;
 let configRestorePreview, finishingConfigRestore, restartForConfigRestore = false;
+let workspacesReady = Promise.resolve();
 let sharingStartupError = '';
 let projectStore, projectHost, pluginLibrary, projectError = '', closing = false, shutdownComplete = false;
 let nginxManager, nginxError = '';
@@ -410,37 +411,70 @@ app.whenReady().then(async () => {
       }
     }
   });
-  let restoreError = '';
+  let restoreError = '', warming = Promise.resolve();
   try {
     const { createProjectStore } = await import('./server/project-store.mjs');
-    const { createProjectHost } = await import('./server/project-host.mjs');
     const { prepareProjectConfigs } = await import('./server/project-configs.mjs');
     projectStorage = { ...(await prepareProjectConfigs(projectStorage.directory, [path.join(app.getPath('userData'), 'project-center')], plugins,
       message => { restoreError = message; })), portable: !app.isPackaged || process.platform !== 'darwin' };
+    // Config recovery may replace the plugin directory, so prewarm only after it finishes.
+    warming = plugins.warm().catch(error => console.warn('插件预热失败，将按需读取', error.message));
     projectStore = await createProjectStore(projectStorage.directory);
-    try { nginxManager = await (await import('./server/nginx-manager.mjs')).createNginxManager(projectStorage.directory); }
-    catch (error) { nginxError = error.message; }
-    try { jarManager = await (await import('./server/jar-manager.mjs')).createJarManager(projectStorage.directory); }
-    catch (error) { jarError = error.message; }
-    try { monitorManager = await (await import('./server/monitor-manager.mjs')).createMonitorManager(projectStorage.directory, { projects: () => projectStore, jar: () => jarManager, lan: () => lan }); }
-    catch (error) { monitorError = error.message; }
+    workspacesReady = initializeWorkspaces().catch(error => { projectError = error.message; });
+  } catch (error) { projectError = error.message; }
+
+  // The renderer and its plugin catalog can load while independent stores open.
+  // All consumers of these managers (including shutdown) wait on the same promise.
+  async function initializeWorkspaces() {
+    await Promise.all([
+      (async () => {
+        try { nginxManager = await (await import('./server/nginx-manager.mjs')).createNginxManager(projectStorage.directory); }
+        catch (error) { nginxError = error.message; }
+      })(),
+      (async () => {
+        try { jarManager = await (await import('./server/jar-manager.mjs')).createJarManager(projectStorage.directory); }
+        catch (error) { jarError = error.message; }
+      })(),
+      (async () => {
+        try { lan = await (await import('./server/lan-workspaces.mjs')).createLanWorkspaces(projectStorage.directory); }
+        catch (error) { lanError = error.message; }
+      })(),
+    ]);
+    if (closing) return;
+    await Promise.all([
+      (async () => {
+        try { apiWorkspace = await (await import('./server/api-workspace.mjs')).createApiWorkspace(projectStorage.directory); }
+        catch (error) { apiWorkspaceError = error.message; }
+      })(),
+      (async () => {
+        try { fileShares = await (await import('./server/file-shares.mjs')).createFileShares(projectStorage.directory); }
+        catch (error) { fileSharesError = error.message; }
+      })(),
+      (async () => {
+        try { opsHub = await (await import('./server/ops-hub.mjs')).createOpsHub(projectStorage.directory); }
+        catch (error) { opsHubError = error.message; }
+      })(),
+    ]);
+    if (closing) return;
     logCenter = (await import('./server/log-center.mjs')).createLogCenter({ jar: () => jarManager, nginx: () => nginxManager, lan: () => lan });
-    try { apiWorkspace = await (await import('./server/api-workspace.mjs')).createApiWorkspace(projectStorage.directory); }
-    catch (error) { apiWorkspaceError = error.message; }
-    try { lan = await (await import('./server/lan-workspaces.mjs')).createLanWorkspaces(projectStorage.directory); }
-    catch (error) { lanError = error.message; }
-    try { fileShares = await (await import('./server/file-shares.mjs')).createFileShares(projectStorage.directory); }
-    catch (error) { fileSharesError = error.message; }
-    try { collab = await (await import('./server/collab-store.mjs')).createCollabStore(projectStorage.directory, lan); }
-    catch (error) { collabError = error.message; }
-    if (collab) {
-      try {
-        const { createTransferLinks } = await import('./server/transfer-links.mjs');
-        transferLinks = await createTransferLinks(projectStorage.directory, path.join(__dirname, 'dist'), collab, plugins);
-      } catch (error) { transferLinksError = error.message; }
-    }
-    try { opsHub = await (await import('./server/ops-hub.mjs')).createOpsHub(projectStorage.directory); }
-    catch (error) { opsHubError = error.message; }
+    await Promise.all([
+      (async () => {
+        try { monitorManager = await (await import('./server/monitor-manager.mjs')).createMonitorManager(projectStorage.directory, { projects: () => projectStore, jar: () => jarManager, lan: () => lan }); }
+        catch (error) { monitorError = error.message; }
+      })(),
+      (async () => {
+        try { collab = await (await import('./server/collab-store.mjs')).createCollabStore(projectStorage.directory, lan); }
+        catch (error) { collabError = error.message; }
+        if (collab) {
+          try {
+            const { createTransferLinks } = await import('./server/transfer-links.mjs');
+            transferLinks = await createTransferLinks(projectStorage.directory, path.join(__dirname, 'dist'), collab, plugins);
+          } catch (error) { transferLinksError = error.message; }
+        }
+      })(),
+    ]);
+    if (closing) return;
+    const { createProjectHost } = await import('./server/project-host.mjs');
     const managers = {
       nginx: () => nginxManager, library: () => apiWorkspace, jar: () => jarManager,
       monitor: () => monitorManager, logs: () => logCenter, lan: () => lan,
@@ -448,6 +482,8 @@ app.whenReady().then(async () => {
       projects: () => projectStore, opsHub: () => opsHub,
     };
     const { createPluginServices } = await import('./server/plugin-services.mjs');
+    await warming;
+    if (closing) return;
     managers.profile = app.getPath('userData');
     pluginServices = createPluginServices({ plugins, directory: projectStorage.directory, managers });
     managers.pluginServices = pluginServices;
@@ -459,7 +495,13 @@ app.whenReady().then(async () => {
       try { await projectHost.start(sharing); }
       catch (error) { sharingStartupError = error.message; }
     }
-  } catch (error) { projectError = error.message; }
+  }
+  const trustedDesktop = event => window && !window.isDestroyed() && event.senderFrame && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame && isAppUrl(event.senderFrame.url);
+  async function awaitDesktop(event, ready = workspacesReady) {
+    const senderFrame = event.senderFrame;
+    await ready;
+    if (closing || !trustedDesktop(event) || event.senderFrame !== senderFrame) throw new Error('工作台已关闭或页面已切换。');
+  }
   ipcMain.handle('devkit:save-text', async (event, value) => {
     if (!trustedDesktop(event)) return { error: '拒绝未知页面的保存请求。' };
     if (saving) return { error: '请先完成当前保存操作。' };
@@ -477,9 +519,11 @@ app.whenReady().then(async () => {
       return { error: error.code === 'ENOSPC' ? '保存位置空间不足，请清理空间或选择其他目录。' : '无法保存文件，请确认目标文件未被占用且目录可写。' };
     } finally { saving = false; }
   });
+  const projectProbes = new Map();
   ipcMain.handle('devkit:projects', async (event, action, value) => {
     if (window?.isDestroyed() || event.sender.isDestroyed()) return { error: '工作台已关闭。' };
     if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || !isAppUrl(event.senderFrame.url)) throw new Error('拒绝未知页面的项目中心请求。');
+    await awaitDesktop(event);
     try {
       if (action === 'session') return { data: { authenticated: true, role: 'owner' } };
       if (action === 'storage') {
@@ -575,13 +619,29 @@ app.whenReady().then(async () => {
       let data;
       switch (action) {
         case 'session': data = { authenticated: true, role: 'owner' }; break;
-        case 'get': data = await projectStore.get(); break;
+        case 'get': data = value?.summary === true ? await projectStore.summary() : await projectStore.get(); break;
         case 'save': data = await projectStore.save(value?.data, value?.revision); break;
         case 'snapshots': data = await projectStore.snapshots(); break;
         case 'snapshot': data = await projectStore.snapshot(value?.id); break;
         case 'backup': data = { id: await projectStore.backup(value?.name) }; break;
         case 'restore': data = await projectStore.restore(value?.id, value?.revision); break;
-        case 'probe': data = await (await import('./server/project-probe.mjs')).probeProjects(projectStore, value); break;
+        case 'probe': {
+          const id = value?.requestId;
+          if (id !== undefined && (typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id) || projectProbes.has(id)))
+            throw new Error('检测请求标识无效。');
+          const controller = new AbortController();
+          const cancel = () => controller.abort();
+          if (id) projectProbes.set(id, controller);
+          event.sender.once('destroyed', cancel);
+          try {
+            data = await (await import('./server/project-probe.mjs')).probeProjects(projectStore, value, controller.signal);
+          } finally {
+            event.sender.removeListener('destroyed', cancel);
+            if (id) projectProbes.delete(id);
+          }
+          break;
+        }
+        case 'cancel-probe': projectProbes.get(value?.requestId)?.abort(); data = true; break;
         case 'sharing': data = { ...projectHost.status(), startupError: sharingStartupError }; break;
         case 'sharing-audit': data = await projectHost.audit(); break;
         case 'start': data = await projectHost.start(value); sharingStartupError = ''; break;
@@ -595,8 +655,9 @@ app.whenReady().then(async () => {
     if (!window || window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || !isAppUrl(event.senderFrame.url)) throw new Error('拒绝未知页面的 HTTP 请求。');
     try {
       if (['get-library', 'save-library', 'restore-library'].includes(action)) {
+        await awaitDesktop(event);
         if (!apiWorkspace) throw new Error(apiWorkspaceError || projectError || 'API工作区尚未准备好。');
-        if (action === 'get-library') return { data: await apiWorkspace.get() };
+        if (action === 'get-library') return { data: await apiWorkspace.get({ summary: value?.summary === true }) };
         if (action === 'save-library') return { data: await apiWorkspace.save(value?.data, value?.revision) };
         return { data: await apiWorkspace.restore(value?.revision) };
       }
@@ -608,6 +669,7 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('devkit:nginx', async (event, action, value) => {
     if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || !isAppUrl(event.senderFrame.url)) throw new Error('拒绝未知页面的 Nginx 管理请求。');
+    await awaitDesktop(event);
     try {
       if (action === 'pick') {
         if (!['main', 'files', 'executable', 'prefix', 'directory'].includes(value?.kind)) throw new Error('无效的文件选择类型。');
@@ -626,7 +688,6 @@ app.whenReady().then(async () => {
       return { data: await (lan ? lan.request(nginxManager, 'nginx', action, value) : nginxManager.request(action, value)) };
     } catch (error) { return { error: error.message || 'Nginx 操作失败。' }; }
   });
-  const trustedDesktop = event => window && !window.isDestroyed() && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame && isAppUrl(event.senderFrame.url);
   ipcMain.handle('devkit:plugin-command-status', async (event, retry) => {
     if (!trustedDesktop(event)) return { error: '请在 DevKit 桌面端查看终端命令。' };
     if (!macInstall) return { data: { installed: false, message: '桌面安装版会注册 devkit plugin 命令。' } };
@@ -637,7 +698,8 @@ app.whenReady().then(async () => {
   ipcMain.handle('devkit:plugins', async (event, action, id) => {
     if (!trustedDesktop(event)) return { error: '请在 DevKit 桌面端管理官方插件。' };
     try {
-      if (action === 'snapshot') return { data: plugins.snapshot() };
+      if (action === 'snapshot') { await awaitDesktop(event, warming); return { data: plugins.snapshot() }; }
+      await awaitDesktop(event);
       if (action === 'list') return { data: plugins.list() };
       if (action === 'download-all') {
         if (downloading) throw new Error('正在下载官方插件，请等待本次下载完成。');
@@ -714,6 +776,7 @@ app.whenReady().then(async () => {
     const section = channel.slice('devkit:'.length);
     ipcMain.handle(channel, async (event, ...args) => {
       if (!trustedDesktop(event)) throw new Error('拒绝未知页面的请求。');
+      await awaitDesktop(event);
       const grouped = ['ops','collab'].includes(section);
       const key = grouped ? args[0] : section;
       const plugin = pluginServices?.supports(key) ? undefined
@@ -752,6 +815,7 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('devkit:file-shares', async (event, action, value) => {
     if (!trustedDesktop(event)) throw new Error('拒绝未知页面的文件共享请求。');
+    await awaitDesktop(event);
     try {
       if (!fileShares) throw new Error(fileSharesError || projectError || '本机文件共享尚未准备好。');
       if (action === 'choose-files' || action === 'choose-directory') {
@@ -826,6 +890,7 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('devkit:jar', async (event, action, value) => {
     if (!trustedDesktop(event)) throw new Error('拒绝未知页面的服务管理请求。');
+    await awaitDesktop(event);
     try {
       if (action === 'pick') {
         if (!['jar', 'executable', 'directory', 'script'].includes(value?.kind)) throw new Error('无效的文件选择类型。');
@@ -846,6 +911,7 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('devkit:monitor', async (event, action, value) => {
     if (!trustedDesktop(event)) throw new Error('拒绝未知页面的监控请求。');
+    await awaitDesktop(event);
     try {
       if (!monitorManager) throw new Error(monitorError || projectError || '监控管理器尚未准备好。');
       return { data: await monitorManager.request(action, value) };
@@ -853,6 +919,7 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('devkit:logs', async (event, action, value) => {
     if (!trustedDesktop(event)) throw new Error('拒绝未知页面的日志请求。');
+    await awaitDesktop(event);
     try {
       if (!logCenter) throw new Error(projectError || '日志中心尚未准备好。');
       return { data: await logCenter.request(action, value) };
@@ -922,6 +989,7 @@ app.on('before-quit', event => {
   closing = true;
   (async () => {
     try {
+      await workspacesReady;
       await clearConfigRestorePreview().catch(error => console.error('清理配置预览失败', error.message));
       await finishingConfigRestore?.catch(error => console.error('安排配置恢复失败', error.message));
       pluginLibrary?.disconnect();

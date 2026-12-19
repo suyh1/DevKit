@@ -11,13 +11,14 @@ export const monitorSourceKey = (source: MonitorSource) => {
 };
 export type MonitorConfig = { contentRule?: MonitorRule | null; id: string; name: string; type: 'http' | 'tcp'; url: string; host: string; port: number; status: number; enabled: boolean; interval: number; timeout: number; failures: number; source: MonitorSource | null; maintenance: { start: string; end: string } | null; webhook?: { url: string; down: boolean; up: boolean; certificate?: boolean } | null };
 export type MonitorSample = { at: string; ok: boolean; elapsed: number; detail: string };
-export type Monitor = MonitorConfig & { state: string; certificate?: { host: string; expires: string; checkedAt: string }; detail?: string; checkedAt?: string; executionHost?: string; sourceHost?: string; runRestriction?: string; notification?: { event: 'down' | 'up' | 'certificate'; at: string; state: 'pending' | 'failed' | 'sent'; detail: string }; checking: boolean; availability: number | null; average: number | null; sampleCount: number; samples: MonitorSample[]; incidents: { id: string; start: string; end: string | null; jarId?: string | null; detail: string; reason?: string }[] };
-export type MonitorState = { contentRuleVersion?: number; revision: number; checkedAt: string; storageError: string; monitors: Monitor[] };
+export type Monitor = MonitorConfig & { state: string; certificate?: { host: string; expires: string; checkedAt: string }; detail?: string; checkedAt?: string; executionHost?: string; sourceHost?: string; runRestriction?: string; notification?: { event: 'down' | 'up' | 'certificate'; at: string; state: 'pending' | 'failed' | 'sent'; detail: string }; checking: boolean; delayed?: boolean; availability: number | null; average: number | null; sampleCount: number; samples: MonitorSample[]; incidents: { id: string; start: string; end: string | null; jarId?: string | null; detail: string; reason?: string }[] };
+export type MonitorState = { version?: string; contentRuleVersion?: number; revision: number; checkedAt: string; storageError: string; monitors: Monitor[] };
 export type MonitorAction = 'get' | 'sources' | 'upsert' | 'remove' | 'check' | 'toggle' | 'lan-statuses';
 export type LanMonitorStatus = { hostId: string; id: string; checkedAt?: string; state: string; elapsed?: number };
 declare global { interface Window { devkitMonitor?: { request(action: MonitorAction, payload?: unknown): Promise<unknown> } } }
-export async function monitorRequest<T>(action: MonitorAction, payload?: unknown): Promise<T> {
-  if (!window.devkitMonitor) return remoteRequest<T>('monitor', action, payload);
+export async function monitorRequest<T>(action: MonitorAction, payload?: unknown, signal?: AbortSignal): Promise<T> {
+  if (action === 'get' && !payload) payload = { compact: true };
+  if (!window.devkitMonitor) return remoteRequest<T>('monitor', action, payload, signal);
   const result = await window.devkitMonitor.request(action, payload) as { data: T; error?: string };
   if (result.error) throw new Error(result.error);
   return result.data;

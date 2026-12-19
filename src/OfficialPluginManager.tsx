@@ -4,7 +4,7 @@ import { useConfirmation } from './Confirmation';
 import { installQueue } from './plugin-install-queue';
 import { canReplace } from './plugin-drafts';
 import { ThemeSamples } from './ThemeSamples';
-import { refreshOfficialPlugins, rememberPluginView, useOfficialPlugins } from './official-plugins';
+import { officialPluginStore, refreshOfficialPlugins, rememberPluginView, useOfficialPlugins } from './official-plugins';
 import type { DesktopCommandStatus, OfficialPlugin, PluginIntent, PluginView } from './official-plugins';
 import { OverflowName } from './FileMeta';
 import { useCardLight } from './tool-card-motion';
@@ -270,8 +270,8 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
       await refreshOfficialPlugins();
       if (started !== visit.current) return;
       const requested = rows.find(p => p.id === target);
-      if (requested && !errors && (await bridge.request('list')).some(p => p.id === target && p.status === 'enabled')
-          && started === visit.current) {
+      const refreshed = officialPluginStore.getSnapshot();
+      if (requested && !errors && !refreshed.error && refreshed.plugins.some(p => p.id === target && p.status === 'enabled')) {
         onBack(requested.name + '已就绪。');
         return;
       }
@@ -314,11 +314,11 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
       const changed = await bridge.request(action, { ...plugin, confirmSchedule: confirmScheduleChange });
       await refreshOfficialPlugins();
       if (changed && started === visit.current) {
-        const item = (await bridge.request('list')).find(item => item.id === changed);
-        if (started !== visit.current) return;
+        const refreshed = officialPluginStore.getSnapshot();
+        const item = refreshed.plugins.find(item => item.id === changed);
         const name = item?.name || changed;
         if (changed === target && !['disable', 'uninstall'].includes(action)
-            && item?.status === 'enabled'
+            && !refreshed.error && item?.status === 'enabled'
             && started === visit.current) {
           onBack(name + '已就绪。');
           return;

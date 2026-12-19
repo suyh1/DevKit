@@ -71,6 +71,7 @@ export async function createTransferService(folder, initial, changed) {
   }
   async function request({ rows, commit, action, input, access }) {
     const now = Date.now();
+    if (action === 'part') return writePart(input, access, now);
     direct.sweep(now);
     const live = rows.filter((item) => item.expires > now);
     if (live.length !== rows.length) {
@@ -219,7 +220,7 @@ export async function createTransferService(folder, initial, changed) {
       });
       return published;
     }
-    if (!['part', 'finish', 'cancel'].includes(action)) fail(404, '快传操作不存在。');
+    if (!['finish', 'cancel'].includes(action)) fail(404, '快传操作不存在。');
     const upload = pending.get(input.id);
     if (!upload || upload.owner !== access.owner) fail(404, '上传已结束或过期。');
     if (action === 'cancel') {
@@ -242,24 +243,37 @@ export async function createTransferService(folder, initial, changed) {
       }
       return upload.item.protection?.publisher ? { id: input.id, expires } : { id: input.id };
     }
+    fail(404, '快传操作不存在。');
+  }
+  // Parts only touch their own upload. Sweeps, finish, resume and cancellation
+  // run behind the metadata barrier in collab-store.
+  async function writePart(input, access, now) {
+    const upload = pending.get(input.id);
+    if (!upload || upload.owner !== access.owner || now - upload.touched > 600_000) fail(404, '上传已结束或过期。');
     if (input.offset !== upload.offset) fail(409, '上传位置已变化，请重新发送。');
-    if (typeof input.data !== 'string' || input.data.length > Math.ceil(partSize / 3) * 4) fail(413, '文件分块过大。');
-    const bytes = Buffer.from(input.data, 'base64');
+    const binary = input.data instanceof Uint8Array;
+    if (binary ? input.data.length > partSize : typeof input.data !== 'string' || input.data.length > Math.ceil(partSize / 3) * 4) fail(413, '文件分块过大。');
+    const bytes = binary ? input.data : Buffer.from(input.data, 'base64');
     if (
       !bytes.length ||
       bytes.length > partSize ||
-      bytes.toString('base64') !== input.data ||
+      (!binary && bytes.toString('base64') !== input.data) ||
       upload.offset + bytes.length > upload.item.size
     )
       fail(400, '文件分块无效。');
     const file = await open(filename(input.id), 'r+');
     try {
       let written = 0;
-      while (written < bytes.length)
-        written += (await file.write(bytes, written, bytes.length - written, upload.offset + written)).bytesWritten;
+      while (written < bytes.length) {
+        access.authorize?.();
+        const { bytesWritten } = await file.write(bytes, written, bytes.length - written, upload.offset + written);
+        if (!bytesWritten) fail(500, '无法写入文件分块。');
+        written += bytesWritten;
+      }
     } finally {
       await file.close();
     }
+    access.authorize?.();
     upload.hash?.update(bytes);
     upload.offset += bytes.length;
     upload.touched = now;
@@ -269,7 +283,8 @@ export async function createTransferService(folder, initial, changed) {
     release: direct.release,
     async request(args) {
       try {
-        return await request(args);
+        const result = await request(args);
+        return args.action === 'begin' && args.input.binary === true ? { ...result, binary: true } : result;
       } catch (error) {
         if (['ENOSPC', 'EDQUOT'].includes(error.code)) fail(507, '共享主机磁盘空间不足。');
         if (error.code === 'EFBIG') fail(413, '文件超过主机文件系统支持的大小。');

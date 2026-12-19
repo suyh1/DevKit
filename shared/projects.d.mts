@@ -57,6 +57,7 @@ export function resolveProject(
   localOnly: boolean;
   missingVariables: string[];
 };
+export function resolveProfile(profile: Profile): ReturnType<typeof resolveProject>[];
 export function importState(input: string): ProjectState;
 export function exportState(state: ProjectState): string;
 export function mergeProjectState(

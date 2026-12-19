@@ -2,6 +2,7 @@ import { createHttpClient } from "./http-client.mjs";
 import { sharingServices } from '../shared/sharing.mjs';
 import { managedRequest } from './managed-workspace.mjs';
 import { redactLogResult } from './log-redaction.mjs';
+import { apiSummary } from './api-workspace.mjs';
 import { apiSharingView } from './api-sharing-view.mjs';
 
 const lanActions = new Map([
@@ -118,7 +119,7 @@ export function createSharedWorkspaces({ nginx, library, jar, monitor, logs, lan
         if (['upsert', 'remove'].includes(action) && !edit) fail(403, '未授予监控编辑权限。');
         if ((['toggle', 'check'].includes(action) || action === 'upsert' && payload?.monitor?.enabled) && !control) fail(403, '未授予监控运行权限；仅编辑用户请保存为暂停状态。');
         const projectAccess = { allowProjects: services.projects.enabled, projectAllow: settings.projectAllow, ensureCurrentSession };
-        if (action === 'remove' && !control && (await manager.request('get', {}, projectAccess)).monitors.find(item => item.id === payload?.id)?.enabled) fail(403, '移除运行中的监控需要运行权限。');
+        if (action === 'remove' && !control && (await manager.request('get', { compact: true }, projectAccess)).monitors.find(item => item.id === payload?.id)?.enabled) fail(403, '移除运行中的监控需要运行权限。');
         const { enabled: allowJar, backend: allowBackend, control: jarControl } = services.jar;
         return manage(token, () => manager.request(action, payload, {
           session: token, allowLan, ...projectAccess,
@@ -170,9 +171,12 @@ export function createSharedWorkspaces({ nginx, library, jar, monitor, logs, lan
         const workspace = library();
         if (!workspace) fail(503, "主机 API 工作区不可用。");
         if (action === "get-library") {
-          const result = await workspace.get();
+          const summary = payload?.summary === true;
+          const result = await workspace.get({ summary });
+          if (summary && !result.state) return result;
           const publicResult = { ...result, directory: '' };
-          return edit || send ? publicResult : apiSharingView(publicResult);
+          const visible = edit || send ? publicResult : apiSharingView(publicResult);
+          return summary ? apiSummary(visible.state) : visible;
         }
         if (action === "save-library")
           return workspace.save(payload?.data, payload?.revision);

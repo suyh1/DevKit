@@ -111,15 +111,18 @@ export function swapText(element: HTMLElement, text: string) {
     );
 }
 export type LayoutSnapshot = Map<HTMLElement, DOMRect>;
-export function measureChildren(
-  container: HTMLElement,
-  selector = ":scope > [data-motion-key]",
-): LayoutSnapshot {
-  return new Map(
-    [...container.querySelectorAll<HTMLElement>(selector)]
-      .slice(0, 100)
-      .map((element) => [element, element.getBoundingClientRect()]),
-  );
+export function measureChildren(container: HTMLElement): LayoutSnapshot {
+  const snapshot: LayoutSnapshot = new Map();
+  const { innerHeight, innerWidth } = window;
+  let count = 0;
+  for (const child of container.children) {
+    if (!(child instanceof HTMLElement) || !child.hasAttribute("data-motion-key")) continue;
+    if (++count > 100) break;
+    const rect = child.getBoundingClientRect();
+    if (rect.width && rect.height && rect.bottom > 0 && rect.top < innerHeight &&
+        rect.right > 0 && rect.left < innerWidth) snapshot.set(child, rect);
+  }
+  return snapshot;
 }
 const layoutAnimations = new WeakMap<HTMLElement, Animation>();
 export function flipChildren(
@@ -128,6 +131,7 @@ export function flipChildren(
   filtering = false,
   track: (animation: Animation, ghost?: HTMLElement) => void = () => {},
 ) {
+  if (reducedMotion() || !container.getClientRects().length) return new Map<HTMLElement, DOMRect>();
   const visual = new Map<HTMLElement, { x: number; y: number }>();
   for (const [element, rect] of before) {
     const motion = layoutAnimations.get(element);
@@ -151,79 +155,81 @@ export function flipChildren(
     ? 'linear(0, .17, .473, .734, .904, .993, 1.027, 1.031, 1.023, 1.014, 1.006, 1.002, 1)'
     : 'cubic-bezier(.2,.85,.3,1.1)';
   let entering = 0;
-  if (!reducedMotion() && container.getClientRects().length)
-    for (const [element, rect] of after) {
-      const old = visual.get(element) || before.get(element);
-      let motion: Animation | undefined;
-      if (!old)
-        motion = animate(
-          element,
-          [
-            { opacity: 0, translate: "0 9px" },
-            { opacity: 1, translate: "0 0" },
-          ],
-          { duration: 380, delay: Math.min(entering++, 6) * 24, fill: "backwards", easing: entryCurve },
-        );
-      else if (Math.abs(old.x - rect.x) + Math.abs(old.y - rect.y) > 1)
-        motion = animate(
-          element,
-          [
-            { transform: `translate(${old.x - rect.x}px,${old.y - rect.y}px)` },
-            { transform: "none" },
-          ],
-          { duration: 320 },
-        );
-      if (motion) {
-        layoutAnimations.set(element, motion);
-        track(motion);
-      }
+  for (const [element, rect] of after) {
+    const old = visual.get(element) || before.get(element);
+    let motion: Animation | undefined;
+    if (!old)
+      motion = animate(
+        element,
+        [
+          { opacity: 0, translate: "0 9px" },
+          { opacity: 1, translate: "0 0" },
+        ],
+        { duration: 380, delay: Math.min(entering++, 6) * 24, fill: "backwards", easing: entryCurve },
+      );
+    else if (Math.abs(old.x - rect.x) + Math.abs(old.y - rect.y) > 1)
+      motion = animate(
+        element,
+        [
+          { transform: `translate(${old.x - rect.x}px,${old.y - rect.y}px)` },
+          { transform: "none" },
+        ],
+        { duration: 320 },
+      );
+    if (motion) {
+      layoutAnimations.set(element, motion);
+      const forget = () => {
+        if (layoutAnimations.get(element) === motion) layoutAnimations.delete(element);
+      };
+      motion.finished.then(forget, forget);
+      track(motion);
     }
+  }
   // Removed cards get a short, inert visual proxy. No handlers, focus or editor
   // instances are duplicated; remaining real cards reflow immediately.
-  if (!reducedMotion() && container.getClientRects().length)
-    for (const [element, rect] of before) {
-      if (
-        after.has(element) ||
-        element.isConnected ||
-        !rect.width ||
-        element.querySelector(".cm-editor")
-      )
-        continue;
-      const ghost = element.cloneNode(true) as HTMLElement;
-      ghost
-        .querySelectorAll("[id]")
-        .forEach((node) => node.removeAttribute("id"));
-      ghost.removeAttribute("id");
-      ghost.inert = true;
-      ghost.setAttribute("aria-hidden", "true");
-      ghost.classList.add("motion-list-exit");
-      Object.assign(ghost.style, {
-        position: "fixed",
-        left: `${rect.left}px`,
-        top: `${rect.top}px`,
-        width: `${rect.width}px`,
-        height: `${rect.height}px`,
-        margin: "0",
-        pointerEvents: "none",
-        zIndex: "20",
-      });
-      document.body.append(ghost);
-      const exit = animate(
-        ghost,
-        [
-          { opacity: 0.6 },
-          { opacity: 0, transform: "translateY(-4px) scale(.97)" },
-        ],
-        { duration: 160 },
+  for (const [element, rect] of before) {
+    if (
+      after.has(element) ||
+      element.isConnected ||
+      !rect.width ||
+      element.querySelector(".cm-editor")
+    )
+      continue;
+    const ghost = element.cloneNode(true) as HTMLElement;
+    ghost
+      .querySelectorAll("[id]")
+      .forEach((node) => node.removeAttribute("id"));
+    ghost.removeAttribute("id");
+    ghost.inert = true;
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.classList.add("motion-list-exit");
+    Object.assign(ghost.style, {
+      position: "fixed",
+      left: `${rect.left}px`,
+      top: `${rect.top}px`,
+      width: `${rect.width}px`,
+      height: `${rect.height}px`,
+      margin: "0",
+      pointerEvents: "none",
+      zIndex: "20",
+    });
+    document.body.append(ghost);
+    const exit = animate(
+      ghost,
+      [
+        { opacity: 0.6 },
+        { opacity: 0, transform: "translateY(-4px) scale(.97)" },
+      ],
+      { duration: 160 },
+    );
+    if (exit) {
+      track(exit, ghost);
+      exit.finished.then(
+        () => ghost.remove(),
+        () => ghost.remove(),
       );
-      if (exit) {
-        track(exit, ghost);
-        exit.finished.then(
-          () => ghost.remove(),
-          () => ghost.remove(),
-        );
-      } else ghost.remove();
-    }
+    } else ghost.remove();
+  }
   return after;
 }
 let actionSource: HTMLButtonElement | null = null;

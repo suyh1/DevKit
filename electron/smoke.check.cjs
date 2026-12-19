@@ -60,11 +60,13 @@ app.on('browser-window-created', (_event, window) => {
       // Explicitly opt the synthetic palettes into the portal focus test.
       const palettes = process.env.DEVKIT_TEST_LOGS_ONLY === '1' || process.env.DEVKIT_TEST_SUITE_ONLY === '1'
         ? samples.map(sample => ({...sample, sharedWith:['portal']})) : samples;
-      const snapshot = officialPlugins.snapshot;
-      officialPlugins.snapshot = () => {
-        const state = snapshot();
-        return {...state,extensions:[...(state.extensions || []),...palettes]};
-      };
+      for (const key of ['snapshot','runtime']) {
+        const snapshot = officialPlugins[key];
+        if (snapshot) officialPlugins[key] = () => {
+          const state = snapshot();
+          return {...state,extensions:[...(state.extensions || []),...palettes]};
+        };
+      }
       const settings = window.webContents.getLastWebPreferences();
       assert.equal(settings.nodeIntegration, false);
       assert.equal(settings.contextIsolation, true);
@@ -78,15 +80,20 @@ app.on('browser-window-created', (_event, window) => {
         }
         throw new Error(`UI condition not met: ${expression}`);
       };
-      await waitFor('[...document.querySelectorAll("button")].some(button => button.getAttribute("aria-label") === "新建JSON 格式化任务")');
+      await waitFor('!!document.querySelector(".home-launch .overview-library-entry")');
+      assert.equal(await window.webContents.executeJavaScript('document.querySelectorAll(".home-catalog .tool-card").length'), 0);
+      await window.webContents.executeJavaScript('document.querySelector(".sidebar [title=设置]").click()');
       window.webContents.send('devkit:plugins-changed');
       await waitFor('document.querySelectorAll("input[name=theme-style]").length >= 12');
+      await window.webContents.executeJavaScript('document.querySelector(".sidebar [title=工作台]").click()');
+      await waitFor('!!document.querySelector(".workspace:not([hidden]) .home-launch")');
       if (process.env.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY) {
         await require('./offline-plugins-smoke.cjs')(window, output, requests => { exportRequests = requests; });
         assert.equal(catalogRequests, 8, 'Only explicit online switches, downloads and retries should request the catalog');
         clearTimeout(timeout); app.exit(0); return;
       }
       if (process.env.DEVKIT_TEST_TOOL_PACKAGES) {
+        await require('./navigation-helpers.cjs')(window).visitLibrary();
         const catalog = JSON.parse(await fs.readFile((require('../scripts/integration-catalog.cjs')), 'utf8'));
         const ids = JSON.parse(process.env.DEVKIT_TEST_TOOL_PACKAGES);
         const tools = catalog.plugins.filter(plugin => ids.includes(plugin.id));

@@ -121,7 +121,7 @@ export async function createJarManager(directory, dependencies = {}) {
       state = { schemaVersion: 1, revision: 0, instances: [] }; await atomic(filename, state);
     }
   } catch (error) { await unlock(); throw error; }
-  let queue = Promise.resolve(), closed = false;
+  let queue = Promise.resolve(), closed = false, pendingStatus;
   function enqueue(work) {
     const pending = queue.then(work);
     queue = pending.catch(() => {});
@@ -414,7 +414,17 @@ export async function createJarManager(directory, dependencies = {}) {
     if (action === 'detect') return runtime.detect({ executable: value.executable ? absolute(value.executable, 'Java 路径') : '' });
     if (action === 'statuses') {
       const visible = options.allowBackend === false ? state.instances.filter(isJar) : state.instances;
-      const result = []; for (const item of visible) result.push(await status(item)); return result;
+      // Read independent instances in parallel while keeping the entire
+      // snapshot ordered with respect to start/stop and replacement writes.
+      const result = new Array(visible.length);
+      let cursor = 0;
+      await Promise.all(Array.from({ length: Math.min(4, visible.length) }, async () => {
+        while (cursor < visible.length) {
+          const index = cursor++;
+          result[index] = await status(visible[index]);
+        }
+      }));
+      return result;
     }
     if (action === 'log-tail') return log(find(value.id));
     if (['config-list', 'config-read', 'config-save', 'config-backup'].includes(action)) {
@@ -499,6 +509,16 @@ export async function createJarManager(directory, dependencies = {}) {
     request(action, value, options) {
       if (closed) return Promise.reject(new Error('服务管理器已关闭。'));
       if (action === 'list-runtimes' || action.startsWith('console-')) return request(action, value, options);
+      if (action === 'statuses' && !value?.id) {
+        const backend = options?.allowBackend !== false;
+        if (pendingStatus?.barrier === queue && pendingStatus.backend === backend)
+          return pendingStatus.result.then(items => structuredClone(items));
+        const result = enqueue(() => request(action, value, options));
+        pendingStatus = { result, backend, barrier: queue };
+        const clear = () => { if (pendingStatus?.result === result) pendingStatus = undefined; };
+        result.then(clear, clear);
+        return result.then(items => structuredClone(items));
+      }
       return enqueue(() => request(action, value, options));
     },
     releaseConsoleSession,

@@ -19,7 +19,7 @@ ipcRenderer.once('region:frame', async (_, { width, height, pixels, bgra, rects,
   const image = document.createElement('canvas');
   image.width = width;
   image.height = height;
-  const rgba = new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.byteLength);
+  let rgba = new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.byteLength);
   try {
     if (bgra)
       for (let i = 0; i < rgba.length; i += 4) {
@@ -97,7 +97,12 @@ ipcRenderer.once('region:frame', async (_, { width, height, pixels, bgra, rects,
     const width = Math.abs(x - a),
       height = Math.abs(y - b);
     box.classList.toggle('cursor', !start);
-    Object.assign(box.style, { left: left + 'px', top: top + 'px', width: width + 'px', height: height + 'px' });
+    Object.assign(box.style, {
+      left: left + 'px',
+      top: top + 'px',
+      width: width + 'px',
+      height: height + 'px',
+    });
     const px = (n) => Math.round((n * image.width) / innerWidth);
     const py = (n) => Math.round((n * image.height) / innerHeight);
     const w = px(left + width) - px(left),
@@ -106,8 +111,11 @@ ipcRenderer.once('region:frame', async (_, { width, height, pixels, bgra, rects,
     hint.style.bottom = start && top < 90 ? '18px' : 'auto';
     hint.textContent = start
       ? w + ' × ' + h + ' 像素 · ' + (pointer == null ? 'Enter 确认' : '松开完成') + ' · Esc 取消'
-      : (mode === 'scroll' ? '框选滚动区域，避开固定栏' : rects.length ? '拖动框选或单击窗口' : '拖动框选截图') +
-        ' · 空格开始键盘框选 · Esc 取消';
+      : (mode === 'scroll'
+          ? '框选滚动区域，避开固定栏'
+          : rects.length
+            ? '拖动框选或单击窗口'
+            : '拖动框选截图') + ' · 空格开始键盘框选 · Esc 取消';
     return [px(left), py(top), w, h];
   }
   async function submit() {
@@ -123,7 +131,7 @@ ipcRenderer.once('region:frame', async (_, { width, height, pixels, bgra, rects,
       const canvas = new OffscreenCanvas(w, h);
       canvas.getContext('2d').drawImage(image, sx, sy, w, h, 0, 0, w, h);
       if (mode === 'scroll') {
-        if (w < 48 || h < 64 || w * h > 32000000) {
+        if (w < 48 || h < 64 || w * h > 32000000 || h > 30000) {
           saving = false;
           start = undefined;
           hint.textContent = '请重新框选，至少 48 × 64 像素，最多 3200 万像素';
@@ -138,7 +146,10 @@ ipcRenderer.once('region:frame', async (_, { width, height, pixels, bgra, rects,
     }
   }
   function startScroll(first, rect) {
-    let combined = first;
+    const chunks = [];
+    let totalHeight = first.height;
+    image.width = image.height = 0;
+    rgba = null;
     document.onpointermove = document.onpointerdown = document.onpointerup = null;
     document.oncontextmenu = null;
     document.body.replaceChildren(style);
@@ -163,6 +174,19 @@ ipcRenderer.once('region:frame', async (_, { width, height, pixels, bgra, rects,
     const ok = button('完成', async () => {
       next.disabled = ok.disabled = true;
       try {
+        // Keep each new row once. Composite only when exporting the finished PNG.
+        const combined = chunks.length ? new OffscreenCanvas(first.width, totalHeight) : first;
+        if (chunks.length) {
+          const ctx = combined.getContext('2d');
+          ctx.drawImage(first, 0, 0);
+          let y = first.height;
+          first.width = first.height = 0;
+          for (const chunk of chunks) {
+            ctx.putImageData(chunk, 0, y);
+            y += chunk.height;
+          }
+          chunks.length = 0;
+        }
         const blob = await combined.convertToBlob({ type: 'image/png' });
         finish(new Uint8Array(await blob.arrayBuffer()));
       } catch {
@@ -176,16 +200,16 @@ ipcRenderer.once('region:frame', async (_, { width, height, pixels, bgra, rects,
         status.textContent = part.error;
         return;
       }
-      const c = new OffscreenCanvas(combined.width, combined.height + part.height);
-      const ctx = c.getContext('2d');
-      ctx.drawImage(combined, 0, 0);
-      ctx.putImageData(
-        new ImageData(new Uint8ClampedArray(part.pixels), c.width, part.height),
-        0,
-        combined.height,
+      const bytes = part.pixels;
+      chunks.push(
+        new ImageData(
+          new Uint8ClampedArray(bytes.buffer, bytes.byteOffset, bytes.byteLength),
+          first.width,
+          part.height,
+        ),
       );
-      combined = c;
-      status.textContent = '已拼接 ' + c.width + ' × ' + c.height + ' 像素，继续向下滚动或完成';
+      totalHeight += part.height;
+      status.textContent = '已拼接 ' + first.width + ' × ' + totalHeight + ' 像素，继续向下滚动或完成';
     });
     ipcRenderer.send('region:scroll', rect);
   }
@@ -205,16 +229,18 @@ ipcRenderer.once('region:frame', async (_, { width, height, pixels, bgra, rects,
     start = [x, y];
     draw();
   };
+  let animation = 0;
   document.onpointermove = (event) => {
     if (!event.isTrusted || saving) return;
-    if (event.pointerId === pointer) {
-      move(event);
+    if (event.pointerId !== pointer && (pointer != null || start)) return;
+    move(event);
+    if (animation) return;
+    animation = requestAnimationFrame(() => {
+      animation = 0;
+      if (saving) return;
       draw();
       magnify();
-    } else if (pointer == null && !start) {
-      move(event);
-      draw();
-      magnify();
+      if (pointer != null || start) return;
       const rect = windowAt();
       if (rect) {
         const [l, t, r, b] = rect;
@@ -226,7 +252,7 @@ ipcRenderer.once('region:frame', async (_, { width, height, pixels, bgra, rects,
           height: ((b - t) * innerHeight) / height + 'px',
         });
       }
-    }
+    });
   };
   document.onpointercancel = () => finish(null);
   document.onpointerup = (event) => {

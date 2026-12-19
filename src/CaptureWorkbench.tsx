@@ -25,7 +25,7 @@ import { captureRegion, saveBlob } from './files';
 import { modShortcut } from './platform-keys';
 import { imageReceivers, toolClient } from './tool-clients';
 import { tools } from './tools';
-import { pngOf, renderStroke, stamp, type Brush, type Stroke } from './capture-drawing';
+import { createPreview, pngOf, renderStroke, stamp, type Brush, type Stroke } from './capture-drawing';
 import type { Notify } from './ToastStack';
 import './capture.css';
 
@@ -64,12 +64,12 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
   const canvas = useRef<HTMLCanvasElement>(null),
     base = useRef<ImageBitmap | null>(null),
     drawing = useRef<Stroke | null>(null);
-  const preview = useRef<HTMLCanvasElement | null>(null),
+  const preview = useRef<ReturnType<typeof createPreview> | null>(null),
     animation = useRef(0);
   function stopPreview() {
     cancelAnimationFrame(animation.current);
     animation.current = 0;
-    preview.current = null;
+    preview.current?.reset();
     drawing.current = null;
   }
   const file = useRef<HTMLInputElement>(null),
@@ -100,6 +100,7 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
     base.current?.close();
     base.current = bitmap;
     stopPreview();
+    preview.current = null;
     setSteps([]);
     setIndex(0);
     setZoom(false);
@@ -177,12 +178,7 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
       onNotice('先输入标注文字，再点击图片放置。');
       return;
     }
-    // Snapshot once per gesture. Replaying a long history (especially crops) on each move stalls large images.
-    const snapshot = document.createElement('canvas');
-    snapshot.width = c.width;
-    snapshot.height = c.height;
-    snapshot.getContext('2d')!.drawImage(c, 0, 0);
-    preview.current = snapshot;
+    preview.current ??= createPreview();
     c.setPointerCapture(e.pointerId);
     drawing.current = { brush, color, weight, text: label, points: [p] };
   }
@@ -195,17 +191,14 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
     if (item.brush === 'ink') item.points.push(p);
     else item.points[1] = p;
     const ctx = c.getContext('2d')!;
-    function restore() {
-      ctx.save();
-      ctx.globalCompositeOperation = 'copy';
-      ctx.drawImage(preview.current!, 0, 0);
-      ctx.restore();
-    }
     if (!done) {
+      // Text is placed at the first point and does not move. Draw it only once.
+      if (item.brush === 'text') return;
       if (!animation.current)
         animation.current = requestAnimationFrame(() => {
           animation.current = 0;
-          restore();
+          preview.current!.restore(ctx);
+          preview.current!.save(ctx, item);
           if (item.brush === 'crop') {
             const end = item.points[1];
             ctx.save();
@@ -218,7 +211,7 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
         });
       return;
     }
-    restore();
+    preview.current!.restore(ctx);
     stopPreview();
     if (item.brush === 'crop' && (a.x === p.x || a.y === p.y)) return;
     renderStroke(ctx, item);

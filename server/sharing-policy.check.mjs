@@ -25,6 +25,41 @@ import { sharingFromEnvironment } from "./sharing-environment.mjs";
 import { createApiWorkspace } from './api-workspace.mjs';
 import { initialApiState, newApiEndpoint } from '../shared/api-workspace.mjs';
 
+test('the portal exposes only its own worker chunks, caches public builds and revalidates HTML', async () => fixture(async ({root,options,host}) => {
+  const dist = path.join(root,'dist'), name = 'assets/view.worker-aBcd_123.js';
+  const body = '/* public worker */'.repeat(100);
+  await mkdir(path.join(dist,'assets'));
+  await writeFile(path.join(dist,name),body);
+  await writeFile(path.join(dist,'assets/private.worker-aBcd_123.js'),body);
+  await writeFile(path.join(dist,'.vite/manifest.json'),JSON.stringify({
+    'portal.html':{file:'portal.html',dynamicImports:['view']},
+    view:{file:'assets/view-Bcda_123.js',assets:[name]},
+    'index.html':{file:'index.html',assets:['assets/private.worker-aBcd_123.js']},
+  }));
+  const services = emptySharingServices();
+  services.projects.enabled = true;
+  const { addresses:[base] } = await host.start({...options,services});
+  assert.equal((await fetch(base+'assets/private.worker-aBcd_123.js')).status,404);
+  const html = await fetch(base);
+  assert.equal(html.headers.get('cache-control'),'no-cache');
+  assert.equal((await fetch(base,{headers:{'if-none-match':html.headers.get('etag')}})).status,304);
+  const headers = {'accept-encoding':'gzip'};
+  const head = await fetch(base+name,{headers,method:'HEAD'});
+  assert.equal(head.headers.get('content-encoding'),'gzip');
+  assert.equal(await head.text(),'');
+  for (const asset of await Promise.all([fetch(base+name,{headers}),fetch(base+name,{headers})])) {
+    assert.match(asset.headers.get('cache-control'),/immutable/);
+    assert.equal(asset.headers.get('content-encoding'),'gzip');
+    assert.equal(asset.headers.get('vary'),'Accept-Encoding');
+    assert.equal(await asset.text(),body);
+  }
+  const uncompressed = await fetch(base+name,{headers:{'accept-encoding':'gzip;q=0, *;q=1'}});
+  assert.equal(uncompressed.headers.get('content-encoding'),null);
+  assert.equal(await uncompressed.text(),body);
+  await writeFile(path.join(dist,name),body.toUpperCase());
+  assert.equal(await (await fetch(base+name,{headers})).text(),body.toUpperCase());
+}));
+
 test('managed workspaces intersect each forwarded right and keep Nginx configuration reads non-executable', async () => {
   const manager = { request: (action, payload, options) => options };
   const all = { edit: true, control: true, backend: true };

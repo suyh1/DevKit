@@ -14,6 +14,8 @@ import { useOfficialPlugins } from './official-plugins';
 type TerminalToolProps = { view: { lines: () => string[]; reveal: (row: number, column: number, length: number) => void }; notify: (text: string) => void };
 export default function SshTerminal({ id, active, allowFiles, portal }: { id: string; active: boolean; allowFiles: boolean; portal: boolean }) {
   const views = useOfficialPlugins().registry.featureViews?.filter(view=>view.mount==='terminal.toolbar') ?? [];
+  const shown = useRef(active), resume = useRef<(() => void) | undefined>(undefined);
+  shown.current = active;
   const container = useRef<HTMLDivElement>(null);
   const controls = useRef<Terminal | null>(null);
   const fitAddon = useRef<FitAddon | null>(null);
@@ -76,14 +78,28 @@ export default function SshTerminal({ id, active, allowFiles, portal }: { id: st
     async function close() {
       if (session) { const id = session; session = ''; await lanRequest('terminal-close', { id }).catch(() => {}); }
     }
+    const foreground = () => shown.current && !document.hidden;
+    function wake() {
+      if (!foreground() || !timer) return;
+      clearTimeout(timer); void poll();
+    }
+    resume.current = wake;
+    document.addEventListener('visibilitychange', wake);
     async function poll() {
+      timer = undefined;
       try {
-        const result = await lanRequest<{ data: string; closed: boolean }>('terminal-read', { id: session });
+        // The desktop IPC promise wakes on stream data. Only the visible web
+        // session holds an HTTP connection while idle.
+        const waitMs = portal ? (foreground() ? 2000 : 0) : 10000;
+        const result = await lanRequest<{ data: string; closed: boolean }>('terminal-read', { id: session, waitMs });
         if (disposed) return;
         if (result.data) await new Promise<void>(resolve => terminal.write(Uint8Array.from(atob(result.data), char => char.charCodeAt(0)), resolve));
         if (disposed) return;
         if (result.closed) { setConnectionId(''); setMessage('会话已断开'); await close(); }
-        else timer = setTimeout(() => void poll(), result.data ? 10 : 60);
+        else {
+          const delay = foreground() ? (result.data ? 10 : 60) : (result.data ? 200 : 3000);
+          timer = setTimeout(() => void poll(), delay);
+        }
       } catch (error) { if (!disposed) { setConnectionId(''); setMessage((error as Error).message); await close(); } }
     }
     void lanRequest<{ id: string }>('terminal-open', { id, cols: terminal.cols, rows: terminal.rows }).then(async connection => {
@@ -95,10 +111,11 @@ export default function SshTerminal({ id, active, allowFiles, portal }: { id: st
       // session, or the host directory. Focus is handed off at mount below.
       if (!disposed) { setConnectionId(session); void poll(); }
     }).catch(error => { if (!disposed) { setConnectionId(''); setMessage(error.message); } void close(); });
-    return () => { disposed = true; clearTimeout(timer); void close(); controls.current = null; fitAddon.current = null; observer.disconnect(); cancelAnimationFrame(frame); themeObserver.disconnect(); resize.dispose(); input.dispose(); selected.dispose(); terminal.dispose(); };
-  }, [id, generation, running]);
+    return () => { disposed = true; resume.current = undefined; document.removeEventListener('visibilitychange', wake); clearTimeout(timer); void close(); controls.current = null; fitAddon.current = null; observer.disconnect(); cancelAnimationFrame(frame); themeObserver.disconnect(); resize.dispose(); input.dispose(); selected.dispose(); terminal.dispose(); };
+  }, [id, generation, running, portal]);
   useEffect(() => {
     if (active) {
+      resume.current?.();
       fitAddon.current?.fit();
       const panel = container.current?.closest('[role=tabpanel]');
       if (document.activeElement === panel || document.activeElement === document.body) controls.current?.focus();

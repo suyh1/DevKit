@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   mkdtemp,
+  stat,
   readFile,
   rm,
   writeFile,
@@ -349,6 +350,19 @@ test("validates unique identifiers/codes/names, bounded input and exact import e
   );
   assert.throws(() => importState(" ".repeat(1_000_001)));
 });
+test('desktop project index exposes only immutable search fields', async () =>
+  temporary(async folder => {
+    const store = await createProjectStore(folder);
+    try {
+      const saved = await store.save(fixture(), 0);
+      const result = await store.summary();
+      assert.deepEqual(result, { profiles: saved.profiles.map(({ id, name, projects }) => ({
+        id, name, projects: projects.map(({ id, name }) => ({ id, name })),
+      })) });
+      result.profiles[0].name = 'changed';
+      assert.deepEqual(await store.get(), saved);
+    } finally { await store.close(); }
+  }));
 test("serialized saves reject stale concurrent writers and backups restore as a fresh revision", async () =>
   temporary(async (folder) => {
     const store = await createProjectStore(folder);
@@ -826,6 +840,54 @@ test("manual probe cancels GET bodies and bounds the whole fallback chain to fiv
     const slow = results.find(r => r.id === 'slow');
     assert.match(slow.error, /检测超时/);
     assert.ok(slow.elapsed >= 4500 && slow.elapsed < 7000, String(slow.elapsed));
+  } finally {
+    target.closeAllConnections();
+    await new Promise(resolve => target.close(resolve));
+  }
+});
+
+test("unchanged profile files survive edits; external changes invalidate the cached file", () =>
+  temporary(async folder => {
+    const store = await createProjectStore(folder);
+    try {
+      const data = fixture();
+      data.profiles.push({ ...initialState().profiles[0], name: 'second', id: 'second' });
+      const next = await store.save(data, 0);
+      const file = path.join(folder, 'projects', profileFilename('second'));
+      const before = await stat(file, { bigint: true });
+      next.profiles[0].name = 'edited';
+      await store.save(next, 1);
+      assert.equal((await stat(file, { bigint: true })).ctimeNs, before.ctimeNs);
+      await writeFile(file, '{broken');
+      await store.backup('repair');
+      assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), next.profiles[1]);
+    } finally { await store.close(); }
+  }));
+
+test('manual probe cancellation stops queued and in-flight checks and releases all slots', async () => {
+  let calls = 0, ready;
+  const started = new Promise(resolve => { ready = resolve; });
+  const target = http.createServer((request, response) => {
+    calls++;
+    if (request.url === '/next') response.end();
+    if (calls === 3) ready();
+  });
+  await new Promise(resolve => target.listen(0, '127.0.0.1', resolve));
+  try {
+    const state = fixture(), profile = state.profiles[0], store = { get: async () => state };
+    profile.projects = [...Array.from({ length: 20 }, (_, i) => String(i)), 'next'].map(id =>
+      ({ ...project, id, code: id, query: [], url: `http://127.0.0.1:${target.address().port}/${id}` }));
+    const controller = new AbortController();
+    const input = { profileId: profile.id, projectIds: profile.projects.slice(0, 20).map(p => p.id) };
+    const running = probeProjects(store, input, controller.signal);
+    await started;
+    const queued = probeProjects(store, input, controller.signal);
+    await Promise.resolve();
+    controller.abort();
+    await Promise.all([running, queued].map(p => assert.rejects(p, { name: 'AbortError' })));
+    const [next] = await probeProjects(store, { ...input, projectIds: ['next'] });
+    assert.equal(next.state, 'online');
+    assert.equal(calls, 4);
   } finally {
     target.closeAllConnections();
     await new Promise(resolve => target.close(resolve));

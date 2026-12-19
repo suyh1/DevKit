@@ -1,3 +1,4 @@
+import { useOfficialPlugins } from './official-plugins';
 import { useActiveCatalog } from './active-catalog';
 import { TextInput } from './TextControl';
 import { MotionReveal, MotionGroup } from './Motion';
@@ -28,16 +29,38 @@ export default function CommandPalette({ open, resumeQuery, onClose, onChoose, f
   const composing = useRef(false);
   const { action: suggested, pending, unavailable, retry } = useTaskSuggestion(open ? query : '');
   const pageKey = pages.join(',');
+  const { revisions } = useOfficialPlugins();
+  const completed = useRef(false);
+  const wantsResources = open && scope !== 'tool' && !!query.trim() && !!pageKey;
   useEffect(() => {
+    completed.current = false;
     setResources([]);
-    if (!open) return;
-    let live = true;
+    setIndexState('ready');
+  }, [open, pageKey, revisions]);
+  useEffect(() => {
+    if (!wantsResources || completed.current) return;
+    const controller = new AbortController();
     setIndexState('loading');
-    void workspaceSearch(pages, next => { if (live) setResources(previous => [...previous, ...next]); }).then(states => {
-      if (live) setIndexState(states.some(state => state.status === 'rejected') ? 'partial' : 'ready');
-    });
-    return () => { live = false; };
-  }, [open, pageKey]);
+    const timer = setTimeout(() => {
+      setResources([]);
+      void workspaceSearch(pages, next => {
+        const rows = next.filter(row => row.id);
+        if (rows.length) setResources(previous => [...previous, ...rows]);
+      }, false, controller.signal).then(states => {
+        if (controller.signal.aborted) return;
+        completed.current = !states.some(state => state.status === 'rejected');
+        setIndexState(completed.current ? 'ready' : 'partial');
+      });
+    }, 100);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [wantsResources, pageKey, revisions]);
+  const resourceIndex = useMemo(() => {
+    const names = new Map(workspaceModules.map(item => [item.id, item.name]));
+    return resources.filter(item => item.id && pages.includes(item.page)).map(item => ({
+      item, text: [item.label, item.detail, names.get(item.page), item.page].join(' ').normalize('NFKC').toLowerCase(),
+    }));
+  }, [resources, pageKey]);
+  const toolIndex = useMemo(() => new Map(tools.map(tool => [tool.id, tool])), [hasTool]);
   const showScopes = !!onChoose && pages.length > 0;
   const { entries, localCount, sharedCount } = useMemo(() => {
     if (!open) return { entries: [], localCount: 0, sharedCount: 0 };
@@ -54,11 +77,10 @@ export default function CommandPalette({ open, resumeQuery, onClose, onChoose, f
             page: item.id, label: action?.reason ?? item.name, detail: action ? item.name : item.description, taskMatch: !!action,
             id: action?.kind === 'workspace' ? action.resourceId : undefined,
           })),
-        ...resources.filter(item => item.id && pages.includes(item.page) && normalized &&
-          terms.every(term => (item.label + ' ' + item.detail + ' ' + (workspaceModules.find(module => module.id === item.page)?.name ?? '') + ' ' + item.page).normalize('NFKC').toLowerCase().includes(term))),
+        ...(normalized ? resourceIndex.filter(({ text }) => terms.every(term => text.includes(term))).map(row => row.item) : []),
       ];
     const taskResults = onResume ? tasks.flatMap((task, index) => {
-      const tool = tools.find(item => item.id === task.toolId)!;
+      const tool = toolIndex.get(task.toolId);
       if (!tool || !hasTool(task.toolId)) return [];
       const file = task.fileName || task.originFile;
       const title = file || tool.name;
@@ -76,12 +98,19 @@ export default function CommandPalette({ open, resumeQuery, onClose, onChoose, f
       choose: () => openWorkspaceLink(item.page, item.id) }));
     const local = scope === 'shared' ? [] : normalized ? [...toolResults, ...taskResults] : [...taskResults, ...toolResults];
     const shared = scope === 'tool' ? [] : sharedResults;
+    // Four stable priority buckets avoid repeated Unicode normalization in a sort comparator.
     const entries = [...local, ...shared];
-    if (normalized) entries.sort((a, b) =>
-      Number(b.title.normalize('NFKC').toLowerCase() === normalized) - Number(a.title.normalize('NFKC').toLowerCase() === normalized)
-      || Number(b.taskMatch) - Number(a.taskMatch));
+    if (normalized) {
+      const groups: (typeof entries)[] = [[], [], [], []];
+      for (const item of entries) {
+        const exact = item.title.normalize('NFKC').toLowerCase() === normalized;
+        groups[(exact ? 0 : 2) + (item.taskMatch ? 0 : 1)].push(item);
+      }
+      return { entries: groupPalette(groups.flat()), localCount: taskResults.length + toolResults.length, sharedCount: sharedResults.length };
+    }
     return { entries: groupPalette(entries), localCount: taskResults.length + toolResults.length, sharedCount: sharedResults.length };
-  }, [open, query, suggested, scope, tasks, onChoose, onResume, favorites, recent, pages, resources, hasTool]);
+  }, [open, query, suggested, scope, tasks, onChoose, onResume, favorites, recent, pageKey, resourceIndex, hasTool, wantsResources, toolIndex]);
+  const scopePending = !!query.trim() && !completed.current && scope === 'tool';
   const total = entries.length;
   const visible = entries.slice(0, limit);
   const keys = visible.map(item => item.key);
@@ -138,12 +167,12 @@ export default function CommandPalette({ open, resumeQuery, onClose, onChoose, f
       if (event.key === 'Enter' && index < total) { event.preventDefault(); choose(index, event.shiftKey); }
     }} /><button className="icon-button" aria-label="关闭搜索" onClick={onClose}><X size={17} /></button></div>
     {showScopes && <div className="command-scopes" role="group" aria-label="搜索范围">
-      {([['all', `全部 (${localCount + sharedCount})`], ['tool', `本机 (${localCount})`], ['shared', `共享 (${sharedCount})`]] as const).map(([value, label]) => (
-        <button key={value} type="button" className={scope === value ? 'selected' : ''} aria-label={value === 'tool' ? `本机工具 (${localCount})` : value === 'shared' ? `共享与资源 (${sharedCount})` : label} aria-pressed={scope === value}
+      {([['all', `全部 (${scopePending ? "…" : localCount + sharedCount})`], ['tool', `本机 (${localCount})`], ['shared', `共享 (${scopePending ? "…" : sharedCount})`]] as const).map(([value, label]) => (
+        <button key={value} type="button" className={scope === value ? 'selected' : ''} aria-label={value === 'tool' ? `本机工具 (${localCount})` : value === 'shared' ? `共享与资源 (${scopePending ? "…" : sharedCount})` : label} aria-pressed={scope === value}
           onMouseDown={event => event.preventDefault()} onClick={() => { setScope(value); resetSelection(); input.current?.focus(); }}>{label}</button>
       ))}
     </div>}
-    <div className="command-section-label" role="status">{keys.length < total ? `已显示 ${keys.length} / ${total}` : query ? `找到 ${total} 项` : '快速打开'}{scope !== 'tool' && (indexState === 'loading' ? ' · 正在读取资源' : indexState === 'partial' ? ' · 部分来源读取失败' : '')}{visible[index]?.local && <span className="command-key-hint"> · {shiftEnterShortcut()} 新建任务</span>}</div>
+    <div className="command-section-label" role="status">{keys.length < total ? `已显示 ${keys.length} / ${total}` : query ? `找到 ${total} 项` : '快速打开'}{wantsResources && (indexState === 'loading' ? ' · 正在读取资源' : indexState === 'partial' ? ' · 部分来源读取失败' : '')}{visible[index]?.local && <span className="command-key-hint"> · {shiftEnterShortcut()} 新建任务</span>}</div>
     <MotionReveal><MotionGroup groupRef={results} className="command-results" id="command-results" role="listbox" aria-label="搜索结果">
       {!total && <div className="command-empty"><SearchX size={30} /><strong role="status">{pending ? '正在本地匹配操作…' : '暂时没有匹配结果'}</strong>
         {unavailable && <button type="button" onClick={retry}>重试本地语义匹配</button>}

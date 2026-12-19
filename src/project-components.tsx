@@ -63,15 +63,16 @@ export function Modal({
     heading = useId(),
     descriptionId = useId();
   const lastField = useRef<HTMLElement>(null);
-  const baseline = useRef(JSON.stringify(draft));
+  const serialized = JSON.stringify(draft);
+  const baseline = useRef(serialized);
   const [discard, setDiscard] = useState(false);
   const previousSaved = useRef(savedKey);
   if (previousSaved.current !== savedKey) {
-    baseline.current = JSON.stringify(draft);
+    baseline.current = serialized;
     previousSaved.current = savedKey;
   }
   const dirty =
-    draft !== undefined && JSON.stringify(draft) !== baseline.current;
+    draft !== undefined && serialized !== baseline.current;
   const requestClose = () => {
     if (!busy) {
       if (dirty) {

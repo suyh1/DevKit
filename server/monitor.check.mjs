@@ -145,6 +145,7 @@ test('scheduler keeps at most three checks in flight, coalesces manual checks an
   const before = await f.manager.request('get');
   await f.manager.request('remove', { id: items[0].id, revision: before.revision });
   for (const release of releases.splice(0)) release(); await coalesced;
+  await wait(() => releases.length === 1); releases.shift()(); // backfill before the next tick
   await wait(async () => !(await f.manager.request('get')).monitors.some(item => item.checking));
   assert.equal((await f.manager.request('get')).monitors.length, 3);
   assert.equal(JSON.parse(await readFile(path.join(f.directory, 'monitor/monitors.json'), 'utf8')).runtime[items[0].id], undefined);
@@ -204,6 +205,18 @@ test('retention prunes old samples; locks and invalid storage fail closed, atomi
   stored.runtime[item.id].samples[0].at = new Date(clock - 8 * 86400000).toISOString();
   await writeFile(filename, JSON.stringify(stored)); await f.reopen();
   const result = await f.manager.request('check', { id: item.id }); assert.equal(result.monitors[0].samples.length, 1440); assert.ok(result.monitors[0].samples.every(sample => clock - Date.parse(sample.at) <= 7 * 86400000));
+  const summary = await f.manager.request('get', { compact: true });
+  assert.equal(summary.monitors[0].samples.length, 1);
+  assert.equal(summary.monitors[0].sampleCount, 1440);
+  assert.deepEqual(await f.manager.request('get', { compact: true, known: summary.version }), { unchanged: true });
+  const detail = await f.manager.request('get', { compact: true, known: summary.version, detailId: item.id });
+  assert.equal(detail.monitors[0].samples.length, 60);
+  const index = JSON.parse(await readFile(filename, 'utf8'));
+  assert.equal(index.schemaVersion, 2);
+  assert.ok(index.runtime[item.id].sampleFile);
+  assert.ok(!index.runtime[item.id].samples);
+  await f.reopen();
+  assert.deepEqual((await f.manager.request('get')).monitors[0].samples, result.monitors[0].samples);
   await f.manager.close(); await writeFile(filename, '{broken');
   await assert.rejects(createMonitorManager(f.directory, { auto: false }), /原文件已保留/);
   assert.equal(await readFile(filename, 'utf8'), '{broken');
@@ -286,4 +299,24 @@ test('HTTP 200 business outages open one incident, recover once and mask rules f
   const state = await f.manager.request('upsert', { revision: old.revision, monitor: { ...item, contentRule: null } });
   assert.equal(state.monitors[0].contentRule, undefined);
   assert.equal(state.monitors[0].sampleCount, 0);
+});
+
+test('100 short-interval jobs get a first turn under load before any job repeats', async t => {
+  let clock = Date.now(); const releases = [], started = [];
+  const f = await fixture(t, { now: () => clock, probe: async (target, signal) => {
+    started.push(target.id);
+    await new Promise(resolve => { releases.push(resolve); signal.addEventListener('abort', resolve, { once: true }); });
+    return 'ok';
+  } });
+  for (let i = 0; i < 100; i++) await add(f.manager, { name: '任务' + i });
+  await f.manager.tick();
+  for (let i = 0; i < 33; i++) {
+    await wait(() => releases.length === 3);
+    clock += 11000;
+    await f.manager.tick();
+    assert.ok((await f.manager.request('get', { compact: true })).monitors.at(-1).delayed);
+    for (const release of releases.splice(0)) release();
+  }
+  await wait(() => started.length >= 100);
+  assert.equal(new Set(started.slice(0, 100)).size, 100);
 });

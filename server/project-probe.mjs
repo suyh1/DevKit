@@ -3,10 +3,23 @@ import { resolveProject } from "../shared/projects.mjs";
 // Shared by IPC and HTTP calls, including simultaneous visitors.
 let active = 0;
 const waiting = [];
-async function withSlot(work) {
-  if (active >= 3) await new Promise(resolve => waiting.push(resolve));
+async function withSlot(signal, work) {
+  signal?.throwIfAborted();
+  if (active >= 3) await new Promise((resolve, reject) => {
+    const start = () => {
+      signal?.removeEventListener("abort", cancel);
+      resolve();
+    };
+    const cancel = () => {
+      const index = waiting.indexOf(start);
+      if (index >= 0) waiting.splice(index, 1);
+      reject(signal.reason);
+    };
+    waiting.push(start);
+    signal?.addEventListener("abort", cancel, { once: true });
+  });
   else active++;
-  try { return await work(); }
+  try { signal?.throwIfAborted(); return await work(); }
   finally {
     const next = waiting.shift();
     if (next) next();
@@ -14,8 +27,9 @@ async function withSlot(work) {
   }
 }
 
-async function probeUrl(address) {
-  const signal = AbortSignal.timeout(5000);
+async function probeUrl(address, cancelled) {
+  const timeout = AbortSignal.timeout(5000);
+  const signal = cancelled ? AbortSignal.any([timeout, cancelled]) : timeout;
   let url = new URL(address), method = "HEAD", redirects = 0;
   for (;;) {
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
@@ -46,7 +60,8 @@ function failureMessage(error) {
   return error.cause?.message || error.message;
 }
 
-export async function probeProjects(store, input) {
+export async function probeProjects(store, input, signal) {
+  signal?.throwIfAborted();
   if (
     !input ||
     !Array.isArray(input.projectIds) ||
@@ -65,14 +80,14 @@ export async function probeProjects(store, input) {
       while (index < ids.length) {
         const id = ids[index++],
           project = profile.projects.find((item) => item.id === id);
-        await withSlot(async () => {
+        await withSlot(signal, async () => {
           const started = Date.now();
           try {
             if (!project) throw new Error("项目不存在。");
             const target = resolveProject(project, profile);
             if (target.error || !target.enabled)
               throw new Error(target.error || "项目已停用。");
-            const status = await probeUrl(target.url);
+            const status = await probeUrl(target.url, signal);
             results.push({
               id,
               state: status >= 200 && status < 300 ? "online" : "http-error",
@@ -81,6 +96,7 @@ export async function probeProjects(store, input) {
               checkedAt: new Date().toISOString(),
             });
           } catch (error) {
+            signal?.throwIfAborted();
             results.push({
               id,
               state: "error",

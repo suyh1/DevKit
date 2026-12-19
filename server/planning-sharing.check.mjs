@@ -195,3 +195,26 @@ test('SFTP portal reads only live published roots with both grants and streams o
     await store.close();
   }
 }));
+
+test('directory page cache refreshes names and filters when the directory changes', async () => fixture(async root => {
+  const folder = path.join(root, 'public');
+  await mkdir(folder);
+  await Promise.all(Array.from({ length: 105 }, (_, i) => writeFile(path.join(folder, 'item-' + i), 'x')));
+  const shares = await createFileShares(path.join(root, 'configs'));
+  try {
+    const state = await shares.request('save', { revision: 0, value: {
+      name: '分页', paths: [folder], enabled: true, published: true, port: await freePort(),
+    } });
+    const url = state.shares[0].links[0] + '0/';
+    const load = async query => (await fetch(url + query)).text();
+    assert.doesNotMatch(await load(''), /item-104/);
+    assert.match(await load('?page=2'), /item-104/);
+    assert.match(await load('?q=104'), /item-104/);
+    await unlink(path.join(folder, 'item-104'));
+    await writeFile(path.join(folder, 'updated-104'), 'y');
+    const next = await load('?q=104');
+    assert.match(next, /updated-104/);
+    assert.doesNotMatch(next, /item-104/);
+    assert.equal((await fetch(url + 'item-104')).status, 404);
+  } finally { await shares.close(); }
+}));

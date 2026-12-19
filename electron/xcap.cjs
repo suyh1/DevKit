@@ -47,34 +47,70 @@ function windowRects(windows, monitor, width, height) {
   }
 }
 
-async function grab(monitor) {
-  const image = await monitor.captureImage();
+async function raw(image) {
   const { width, height } = image;
-  if (!width || !height || width * height > 48000000) throw Error('屏幕尺寸超出范围');
-  const pixels = image.toRawSync(true);
+  // Electron's V8 sandbox requires copyOutputData=true for this N-API module.
+  const pixels = await image.toRaw(true);
   if (pixels.byteLength !== width * height * 4) throw Error('截图像素格式不匹配');
   return { width, height, pixels };
 }
 
+async function grab(monitor) {
+  const image = await monitor.captureImage();
+  checkFrameBudget([image]);
+  return raw(image);
+}
+
+class FrameBudgetExceeded extends Error {
+  constructor() {
+    super('屏幕尺寸超出范围，请降低分辨率、减少显示器或使用系统截图。');
+  }
+}
+
+// Limit memory across the batch as well as on each display. Start all captures
+// together so a frozen selection never mixes screens from different attempts.
+function checkFrameBudget(sizes) {
+  let total = 0;
+  for (const { width, height } of sizes) {
+    const pixels = width * height;
+    total += pixels;
+    if (!Number.isSafeInteger(pixels) || pixels < 1 || pixels > 48000000 || total > 64000000)
+      throw new FrameBudgetExceeded();
+  }
+}
+
+function attachRects(native, targets) {
+  let windows;
+  try {
+    windows = native.Window.all();
+  } catch {
+    return;
+  }
+  for (const { frame, monitor } of targets)
+    frame.rects = windowRects(windows, monitor, frame.width, frame.height);
+}
+
 async function nativeFrames(native, displays, screen, snap) {
   const mapped = mapMonitors(displays, native.Monitor.all(), screen);
-  let windows;
-  function rectangles(monitor, frame) {
-    if (!snap) return [];
-    if (!windows) {
-      try {
-        windows = native.Window.all();
-      } catch {
-        windows = [];
-      }
-    }
-    return windowRects(windows, monitor, frame.width, frame.height);
+  checkFrameBudget(mapped.map(({ monitor }) => ({ width: monitor.width(), height: monitor.height() })));
+  const images = await Promise.all(mapped.map(({ monitor }) => monitor.captureImage()));
+  checkFrameBudget(images);
+  // Freeze together, then convert one monitor at a time off the main thread.
+  const targets = [];
+  for (let i = 0; i < images.length; i++) {
+    const frame = await raw(images[i]);
+    images[i] = null;
+    targets.push({ ...mapped[i], frame: { ...frame, rects: [] } });
   }
-  return Promise.all(
-    mapped.map(async ({ display, monitor }) => {
-      const frame = await grab(monitor);
-      return { display, monitor, frame: { ...frame, rects: rectangles(monitor, frame) } };
-    }),
-  );
+  if (snap) attachRects(native, targets);
+  return targets;
 }
-module.exports = { loadXcap, mapMonitors, nativeFrames, grab };
+module.exports = {
+  loadXcap,
+  mapMonitors,
+  nativeFrames,
+  grab,
+  checkFrameBudget,
+  FrameBudgetExceeded,
+  attachRects,
+};

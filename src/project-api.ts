@@ -19,6 +19,7 @@ export type ProjectAction =
   | "backup"
   | "restore"
   | "probe"
+  | "cancel-probe"
   | "login"
   | "logout"
   | "sharing"
@@ -70,6 +71,7 @@ export type ProjectStorage = ConfigPluginSnapshot & {
 };
 export type ConfigRestorePreview = ConfigPluginSnapshot & { id: string; filename: string; files: number; destination: string; backup: string };
 export type Session = {
+  pluginSnapshot?: import('./official-plugins').PluginSnapshot;
   services?: SharingServices;
   shareProjects?: boolean;
   shareNginx?: boolean;
@@ -103,14 +105,23 @@ export const newProjectId = () =>
 export async function projectRequest<T>(
   action: ProjectAction,
   payload?: unknown,
+  signal?: AbortSignal,
 ): Promise<T> {
-  if (window.devkitProjects) {
-    const response = (await window.devkitProjects.request(action, payload)) as {
-      data?: T;
-      error?: string;
-    };
-    if (response.error) throw new Error(response.error);
-    return response.data as T;
+  const desktop = window.devkitProjects;
+  if (desktop) {
+    signal?.throwIfAborted();
+    const requestId = action === 'probe' && signal ? newProjectId() : undefined;
+    const cancel = () => { void desktop.request('cancel-probe', { requestId }).catch(() => {}); };
+    if (requestId) signal?.addEventListener('abort', cancel, { once: true });
+    try {
+      const value = requestId ? { ...payload as object, requestId } : payload;
+      const response = await desktop.request(action, value) as { data?: T; error?: string };
+      signal?.throwIfAborted();
+      if (response.error) throw new Error(response.error);
+      return response.data as T;
+    } finally {
+      if (requestId) signal?.removeEventListener('abort', cancel);
+    }
   }
   const routes: Partial<Record<ProjectAction, [string, string]>> = {
     session: ["session", "GET"],
@@ -126,15 +137,17 @@ export async function projectRequest<T>(
   };
   const route = routes[action];
   if (!route) throw new Error("此操作仅可在主机桌面端进行。");
+  const summary = action === 'get' && (payload as {summary?:boolean} | undefined)?.summary === true;
   const requestAccess = remoteAccess();
-  const response = await fetchSharedHost(`/api/${['session', 'login', 'logout'].includes(action) ? 'sharing' : 'projects'}/${route[0]}`, {
+  const response = await fetchSharedHost(`/api/${['session', 'login', 'logout'].includes(action) ? 'sharing' : 'projects'}/${route[0]}${summary ? '?summary=1' : ''}`, {
     method: route[1],
+    signal,
     credentials: "same-origin",
-    headers:
-      payload === undefined
-        ? undefined
-        : { "Content-Type": "application/json" },
-    body: payload === undefined ? undefined : JSON.stringify(payload),
+    headers: {
+      ...(payload !== undefined && { "Content-Type": "application/json" }),
+      ...((action === 'session' || action === 'login') && { "X-DevKit-Plugin-Snapshot": "1" }),
+    },
+    body: route[1] === 'GET' || payload === undefined ? undefined : JSON.stringify(payload),
   });
   const result = await response.json();
   if (requestAccess !== remoteAccess() && !['login', 'logout'].includes(action)) throw new Error('共享身份已变更，请刷新后重试。');

@@ -6,7 +6,7 @@ import { parseNginx, flattenNginx, MAX_CONFIG_SIZE } from '../shared/nginx.mjs';
 import { acquireProjectLock } from './project-lock.mjs';
 import { atomicFile as atomic } from './atomic-file.mjs';
 import { createNginxConfigSet } from './nginx-create.mjs';
-import { inspectNginx, tailNginxLog } from './nginx-inspection.mjs';
+import { createLogInspector, inspectNginx, tailNginxLog } from './nginx-inspection.mjs';
 import { nginxReadActions } from './managed-workspace.mjs';
 import { prepareNginxDirectories, withDirectoryReport } from './nginx-directories.mjs';
 import { stageNginxDraft } from './nginx-draft.mjs';
@@ -85,6 +85,7 @@ export async function createNginxManager(directory, dependencies = {}) {
       await atomic(filename, JSON.stringify(state, null, 2));
     }
   } catch (error) { await unlock(); throw error; }
+  const inspectLogs = createLogInspector(readDocument);
   const versions = new Map();
   let allowExecution = true;
   const find = id => { const item = state.instances.find(item => item.id === id); if (!item) throw new Error('Nginx 实例不存在，请刷新。'); return item; };
@@ -422,11 +423,10 @@ export async function createNginxManager(directory, dependencies = {}) {
         }
         case nginxReadActions.configFiles: return documents(find(payload.id));
         case nginxReadActions.inspect: {
-          const instance = find(payload.id), scan = await inspectNginx(instance, readDocument);
-          return { logs: scan.logs, references: scan.references, warnings: scan.warnings };
+          return inspectLogs(find(payload.id));
         }
         case nginxReadActions.logTail: {
-          const scan = await inspectNginx(find(payload.id), readDocument);
+          const scan = await inspectLogs(find(payload.id));
           const log = scan.logs.find(log => log.path === payload.path);
           if (!log) throw new Error('只能读取当前实例生效配置中显式指定的文件日志。');
           return tailNginxLog(log.path, payload);

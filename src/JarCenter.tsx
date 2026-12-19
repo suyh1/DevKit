@@ -285,7 +285,7 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
   useEffect(() => { if (active && hostLink) { setListHost(hostLink); setQuery(''); setPage(0); } }, [active, hostLink]);
   const linkStatus = linked && state ? inventoryLinkStatus(linked, state.instances, state.groups) : undefined;
   const linkedRow = useRef<HTMLTableRowElement>(null);
-  const hosts = useHostInventory('jar', jarRequest, state, setState, setStatuses);
+  const hosts = useHostInventory('jar', jarRequest, state, setState, setStatuses, active, hostLink || (linked?.includes(':') ? linked.split(':')[0] : listHost));
   async function refresh() { await hosts.inventory(); await hosts.poll(); }
   const supported = (item: JarInstance) => !item.kind || item.kind === 'jar' || (item.hostId ? targetGroup(state?.groups, item.hostId)?.backendTypes : state?.backendTypes);
   const canEdit = (item: JarInstance) => supported(item) === true && write && (targetGroup(state?.groups, item.hostId)?.edit ?? true);

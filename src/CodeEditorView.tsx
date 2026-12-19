@@ -39,6 +39,7 @@ const highlighting = HighlightStyle.define([
 
 export default function CodeEditorView(props: CodeEditorProps) {
   const host = useRef<HTMLDivElement>(null), view = useRef<EditorView | null>(null);
+  const currentText = useRef(props.value);
   const initial = useRef(props), change = useRef(props.onChange), syncing = useRef(false);
   const compartments = useRef({ editable: new Compartment(), wrapping: new Compartment(), language: new Compartment(), indent: new Compartment(), accessibleName: new Compartment() });
   change.current = props.onChange;
@@ -57,20 +58,27 @@ export default function CodeEditorView(props: CodeEditorProps) {
           placeholder(values.placeholder || ''),
           EditorView.contentAttributes.of({ 'aria-multiline': 'true', role: 'textbox', spellcheck: 'false', tabindex: '0' }),
           config.accessibleName.of(EditorView.contentAttributes.of({ 'aria-label': values.label, 'aria-readonly': String(!!values.readOnly) })),
-          EditorView.updateListener.of(update => { if (update.docChanged && !syncing.current) change.current?.(update.state.doc.toString()); }),
+          EditorView.updateListener.of(update => {
+            if (!update.docChanged || syncing.current) return;
+            currentText.current = update.state.doc.toString();
+            change.current?.(currentText.current);
+          }),
         ],
       }),
     });
+    currentText.current = values.value;
     view.current = editor;
     values.onReady?.(editor);
     return () => { values.onReady?.(null); view.current = null; editor.destroy(); };
   }, []);
   useEffect(() => {
     const editor = view.current;
-    if (editor && editor.state.doc.toString() !== props.value) {
+    if (editor && currentText.current !== props.value) {
       syncing.current = true;
-      editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: props.value } });
-      syncing.current = false;
+      try {
+        editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: props.value } });
+        currentText.current = props.value;
+      } finally { syncing.current = false; }
     }
   }, [props.value]);
   useEffect(() => {

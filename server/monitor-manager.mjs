@@ -1,11 +1,11 @@
-import { mkdir, readFile, writeFile, rename, unlink, stat } from 'node:fs/promises';
+import { mkdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import net from 'node:net';
 import https from 'node:https';
 import http from 'node:http';
 import { normalizeContentRule, checkContent, monitorBodyLimit } from '../shared/monitor-content.mjs';
-import { setTimeout as delay } from 'node:timers/promises';
+import { monitorHistory } from './monitor-history.mjs';
 import { acquireProjectLock } from './project-lock.mjs';
 import { resolveProject } from '../shared/projects.mjs';
 
@@ -126,36 +126,61 @@ export async function probeMonitor(target, signal, certificate) {
 export async function createMonitorManager(directory, { projects, jar, lan, auto = true, now = Date.now, probe = probeMonitor, deliver = fetch } = {}) {
   const folder = path.join(directory, 'monitor'); await mkdir(folder, { recursive: true });
   const unlock = await acquireProjectLock(folder), filename = path.join(folder, 'monitors.json');
+  const history = monitorHistory(folder);
   let data = { schemaVersion: 1, revision: 0, monitors: [], runtime: {}, notifications: [] }, closed = false, storageError = '';
   try {
     if ((await stat(filename).catch(error => { if (error.code !== 'ENOENT') throw error; }))?.size > 128000000) fail('监控存储超过 128 MB。');
     const raw = await readFile(filename, 'utf8').catch(error => { if (error.code !== 'ENOENT') throw error; });
     if (raw !== undefined) {
       const parsed = JSON.parse(raw);
-      if (parsed.schemaVersion !== 1 || !Number.isSafeInteger(parsed.revision) || parsed.revision < 0 || !Array.isArray(parsed.monitors) || parsed.monitors.length > 100 || !parsed.runtime || typeof parsed.runtime !== 'object' || Array.isArray(parsed.runtime)) fail('监控存储格式无效。');
+      if (![1, 2].includes(parsed.schemaVersion) || !Number.isSafeInteger(parsed.revision) || parsed.revision < 0 || !Array.isArray(parsed.monitors) || parsed.monitors.length > 100 || !parsed.runtime || typeof parsed.runtime !== 'object' || Array.isArray(parsed.runtime)) fail('监控存储格式无效。');
       parsed.monitors = parsed.monitors.map(normalizeMonitor);
       parsed.notifications ??= [];
       if (!Array.isArray(parsed.notifications) || parsed.notifications.length > 200 || parsed.notifications.some(item => !item || !['down', 'up','certificate'].includes(item.event) || typeof item.id !== 'string' || !parsed.monitors.some(monitor => monitor.id === item.monitorId) || !Number.isSafeInteger(item.attempts) || item.attempts < 0 || item.attempts > 2 || !Number.isFinite(item.nextAt))) fail('Webhook 通知队列无效。');
       if (new Set(parsed.monitors.map(item => item.id)).size !== parsed.monitors.length) fail('监控标识重复。');
+      if (Object.keys(parsed.runtime).length > parsed.monitors.length) fail('监控历史格式无效。');
+      await history.load(parsed);
       const validDate = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
       for (const [id, value] of Object.entries(parsed.runtime)) {
         if (!parsed.monitors.some(item => item.id === id) || !value || !['up', 'down', 'pending', 'unknown'].includes(value.state) || !Number.isSafeInteger(value.streak) || value.streak < 0 || value.checkedAt !== undefined && !validDate(value.checkedAt) || !Array.isArray(value.samples) || value.samples.length > 1440 || !Array.isArray(value.incidents) || value.incidents.length > 100) fail('监控历史格式无效。');
-        if (value.samples.some(sample => !sample || !validDate(sample.at) || typeof sample.ok !== 'boolean' || !Number.isFinite(sample.elapsed) || sample.elapsed < 0) || value.incidents.some(item => !item || typeof item.id !== 'string' || !validDate(item.start) || item.end !== null && !validDate(item.end) || typeof item.detail !== 'string')) fail('监控样本或故障记录无效。');
+        if (value.incidents.some(item => !item || typeof item.id !== 'string' || !validDate(item.start) || item.end !== null && !validDate(item.end) || typeof item.detail !== 'string')) fail('监控样本或故障记录无效。');
       }
       data = parsed;
+      await history.clean();
     }
   } catch (error) { await unlock(); throw new Error(`监控存储无法读取，原文件已保留：${error.message}`); }
   let queue = Promise.resolve();
   const transaction = work => { const next = queue.then(work); queue = next.catch(() => {}); return next; };
+  function draft() {
+    return { ...data, monitors: [...data.monitors], runtime: { ...data.runtime }, notifications: [...data.notifications] };
+  }
   async function commit(next) {
-    const temp = `${filename}.${randomUUID()}.tmp`;
     try {
-      await writeFile(temp, JSON.stringify(next), { flag: 'wx', mode: 0o600 });
-      for (let i = 0; ; i++) { try { await rename(temp, filename); break; } catch (error) { if (!['EPERM', 'EACCES', 'EBUSY'].includes(error.code) || i >= 6) throw error; await delay(30 * (i + 1)); } }
+      await history.save(next);
       data = next; storageError = '';
     } catch (error) { storageError = error.message; throw error; }
-    finally { await unlink(temp).catch(error => { if (error.code !== 'ENOENT') throw error; }); }
   }
+  // Concurrent completions share an atomic write, including their incidents
+  // and notifications. No caller reports success until that write completes.
+  let pending;
+  function record(change) {
+    if (!pending) {
+      const changes = [];
+      const done = new Promise(resolve => setTimeout(resolve, 4)).then(() => {
+        pending = undefined;
+        return transaction(async () => {
+          const next = draft();
+          let changed = false;
+          for (const apply of changes) if (apply(next)) changed = true;
+          if (changed) await commit(next);
+        });
+      });
+      pending = { changes, done };
+    }
+    pending.changes.push(change);
+    return pending.done;
+  }
+  const waiting = new Map();
   const running = new Map(), versions = new Map(), due = new Map(), controllers = new Set();
   let delivering;
   const maintenance = monitor => monitor.maintenance && now() >= Date.parse(monitor.maintenance.start) && now() < Date.parse(monitor.maintenance.end);
@@ -202,17 +227,44 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
   function requireVisible(source, access) {
     if (!visibleSource(source, access)) throw Object.assign(new Error('关联来源不存在或未开放对应服务。'), { status: 403 });
   }
-  function view(access = {}) {
-    return structuredClone({ contentRuleVersion: 1, revision: data.revision, storageError, checkedAt: new Date(now()).toISOString(), monitors: data.monitors.filter(m => visibleSource(m.source, access)).map(monitor => {
-      const runtime = data.runtime[monitor.id] || blank(), samples = runtime.samples.filter(sample => now() - Date.parse(sample.at) <= 86400000);
+  const summaries = new WeakMap();
+  function summary(samples, at) {
+    const cached = summaries.get(samples);
+    if (cached && at >= cached.from && at <= cached.until) return cached.value;
+    let until = Infinity, ok = 0, count = 0, elapsed = 0;
+    for (const sample of samples) {
+      const expires = Date.parse(sample.at) + 86400000;
+      if (expires < at) continue;
+      until = Math.min(until, expires);
+      count++; if (sample.ok) ok++;
+      elapsed += sample.elapsed;
+    }
+    const value = { availability: count ? Math.round(ok / count * 10000) / 100 : null,
+      sampleCount: count, average: count ? Math.round(elapsed / count) : null };
+    summaries.set(samples, { value, from: at, until });
+    return value;
+  }
+  function view(access, payload) {
+    const at = now(), compact = payload?.compact === true;
+    const result = { contentRuleVersion: 1, revision: data.revision, storageError, monitors: data.monitors.filter(m => visibleSource(m.source, access)).map(monitor => {
+      const runtime = Object.hasOwn(data.runtime, monitor.id) ? data.runtime[monitor.id] : blank();
+      const detail = !compact || payload.detailId === monitor.id;
       const state = stateOf(monitor, runtime);
       const remoteHost = monitor.source?.type === 'jar' && monitor.source.id.includes(':') ? lan?.()?.hostName?.(monitor.source.id.split(':')[0]) || '目标主机' : '';
       const sourceHost = monitor.source?.type === 'lan' && access.allowLan !== false ? lan?.()?.hostName?.(monitor.source.id) : undefined;
       const webhook = access.allowWebhook === false && monitor.webhook ? { ...monitor.webhook, url: '' } : monitor.webhook;
-      return { ...monitor, ...runtime, ...(access.allowEdit === false ? { contentRule: undefined } : {}), webhook, state, executionHost: remoteHost, sourceHost, runRestriction: runRestriction(monitor.source, access), checking: running.has(monitor.id), samples: runtime.samples.slice(-1440), incidents: runtime.incidents,
-        availability: samples.length ? Math.round(samples.filter(item => item.ok).length / samples.length * 10000) / 100 : null,
-        sampleCount: samples.length, average: samples.length ? Math.round(samples.reduce((sum, item) => sum + item.elapsed, 0) / samples.length) : null };
-    }) });
+      return { ...monitor, ...runtime, ...(access.allowEdit === false ? { contentRule: undefined } : {}), webhook, state, executionHost: remoteHost, sourceHost, runRestriction: runRestriction(monitor.source, access), checking: running.has(monitor.id), delayed: at - waiting.get(monitor.id) >= 1000,
+        samples: compact ? runtime.samples.slice(detail ? -60 : -1) : runtime.samples,
+        incidents: detail ? runtime.incidents : runtime.incidents.filter(item => !item.end),
+        ...summary(runtime.samples, at) };
+    }) };
+    if (compact) {
+      // Hash the authorized projection only, including changes due to expiry,
+      // maintenance or permission changes that don't affect the config revision.
+      result.version = createHash('sha256').update(JSON.stringify(result)).digest('base64url');
+      if (payload.known === result.version) return { unchanged: true };
+    }
+    return structuredClone({ ...result, checkedAt: new Date(at).toISOString() });
   }
   function queueNotification(next, monitor, event, incident, at) {
     if (!monitor.webhook?.[event]) return;
@@ -248,13 +300,13 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
       finally { clearTimeout(timer); controllers.delete(controller); }
       if (closed) return;
       await transaction(async () => {
-        const next = structuredClone(data), index = next.notifications.findIndex(row => row.id === item.id);
+        const next = draft(), index = next.notifications.findIndex(row => row.id === item.id);
         if (index === -1) return;
         if (detail && retryable && item.attempts < 2) {
           next.notifications[index] = { ...item, attempts: item.attempts + 1, nextAt: now() + (item.attempts + 1) * 15000 };
         } else {
           next.notifications.splice(index, 1);
-          if (next.runtime[item.monitorId]) next.runtime[item.monitorId].notification = { event: item.event, at: new Date(now()).toISOString(), state: detail ? 'failed' : 'sent', detail: detail || 'Webhook 已接收' };
+          if (Object.hasOwn(next.runtime, item.monitorId)) next.runtime[item.monitorId] = { ...next.runtime[item.monitorId], notification: { event: item.event, at: new Date(now()).toISOString(), state: detail ? 'failed' : 'sent', detail: detail || 'Webhook 已接收' } };
         }
         await commit(next);
       });
@@ -267,6 +319,7 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
     const monitor = data.monitors.find(item => item.id === id); if (!monitor) fail('监控不存在。');
     if (!monitor.enabled || maintenance(monitor)) fail('监控已暂停或处于维护窗口。');
     if (running.size >= 3) fail('主机正在检测其他监控，请稍后再试。');
+    waiting.delete(id);
     const version = versions.get(id), controller = new AbortController(); controllers.add(controller);
     const task = (async () => {
       const started = now(), timer = setTimeout(() => controller.abort(), monitor.timeout * 1000); let ok = false, detail, certificate;
@@ -283,12 +336,14 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
       catch (error) { detail = controller.signal.aborted ? '检测超时或已停止' : error.cause?.code || error.message; }
       finally { clearTimeout(timer); controllers.delete(controller); }
       if (closed || versions.get(id) !== version || maintenance(monitor)) return;
-      await transaction(async () => {
-        if (closed || versions.get(id) !== version || !data.monitors.some(item => item.id === id)) return;
-        const next = structuredClone(data), runtime = next.runtime[id] ||= blank(), at = new Date(now()).toISOString();
+      const finished = now(), at = new Date(finished).toISOString();
+      await record(next => {
+        if (versions.get(id) !== version || maintenance(monitor) || !next.monitors.some(item => item.id === id)) return;
+        const previousRuntime = Object.hasOwn(next.runtime, id) ? next.runtime[id] : blank();
+        const runtime = next.runtime[id] = { ...previousRuntime, incidents: previousRuntime.incidents.map(item => ({ ...item })) };
         if (certificate) {
           const previous = runtime.certificate;
-          const notified = previous?.fingerprint === certificate.fingerprint && previous.host === certificate.host ? previous.notified : [];
+          const notified = previous?.fingerprint === certificate.fingerprint && previous.host === certificate.host ? [...previous.notified] : [];
           runtime.certificate = { ...certificate, checkedAt: at, notified };
           const days = Math.ceil((Date.parse(certificate.expires) - now()) / 86400000);
           const threshold = days <= 7 ? 7 : days <= 30 ? 30 : 0;
@@ -302,7 +357,7 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
         runtime.streak = ok ? 0 : runtime.streak + 1;
         runtime.state = ok ? 'up' : runtime.streak >= monitor.failures ? 'down' : 'pending';
         runtime.detail = String(detail).slice(0, 500); runtime.checkedAt = at;
-        runtime.samples = [...runtime.samples.filter(sample => now() - Date.parse(sample.at) < 7 * 86400000), { at, ok, elapsed: Math.max(0, now() - started), detail: runtime.detail }].slice(-1440);
+        runtime.samples = [...runtime.samples.filter(sample => finished - Date.parse(sample.at) < 7 * 86400000), { at, ok, elapsed: Math.max(0, finished - started), detail: runtime.detail }].slice(-1440);
         const incident = runtime.incidents.find(item => !item.end);
         if (runtime.state === 'down' && !incident) {
           const created = { id: randomUUID(), start: at, detail: runtime.detail, end: null, jarId: monitor.source?.type === 'jar' ? monitor.source.id : null };
@@ -311,12 +366,16 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
         }
         if (ok && incident) { incident.end = at; queueNotification(next, monitor, 'up', incident, at); }
         runtime.incidents = runtime.incidents.slice(0, 100);
-        await commit(next);
+        return true;
       });
     })();
     running.set(id, task);
     try { await task; void dispatchNotifications(); }
-    finally { running.delete(id); due.set(id, now() + monitor.interval * 1000); }
+    finally {
+      running.delete(id);
+      if (versions.get(id) === version) due.set(id, now() + monitor.interval * 1000);
+      drain();
+    }
   }
   async function sources(access = {}) {
     const result = [];
@@ -329,10 +388,25 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
     if (access.allowLan !== false) for (const item of lan?.()?.monitorTargets?.() || []) result.push({ label: `远程主机与终端 / ${item.name}`, source: { type: 'lan', id: item.id } });
     return result;
   }
+  function drain() {
+    if (closed || !waiting.size) return;
+    for (const [id] of [...waiting].sort((a, b) => a[1] - b[1])) {
+      if (running.size >= 3) break;
+      waiting.delete(id);
+      const item = data.monitors.find(row => row.id === id);
+      if (item?.enabled && !maintenance(item) && !running.has(id))
+        void check(id).catch(error => { storageError = error.message; });
+    }
+  }
   async function tick() {
     if (closed) return;
-    const delivery = dispatchNotifications();
-    for (const item of data.monitors) if (running.size < 3 && item.enabled && !maintenance(item) && !running.has(item.id) && (due.get(item.id) || 0) <= now()) void check(item.id).catch(error => { storageError = error.message; });
+    const delivery = dispatchNotifications(), at = now();
+    for (const item of data.monitors) {
+      const ready = due.get(item.id) ?? at;
+      if (!item.enabled || maintenance(item)) waiting.delete(item.id);
+      else if (!running.has(item.id) && !waiting.has(item.id) && ready <= at) waiting.set(item.id, ready);
+    }
+    drain();
     return delivery;
   }
   const timer = auto ? setInterval(tick, 1000) : null; timer?.unref();
@@ -351,9 +425,9 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
       }
       access.ensureCurrentSession?.();
       if (action === 'visible-ids') return new Set(data.monitors.filter(m => visibleSource(m.source, access)).map(m => m.id));
-      if (action === 'get') return view(access);
+      if (action === 'get') return view(access, payload);
       if (action === 'lan-statuses' && access.allowLan !== false) return data.monitors.filter(item => item.source?.type === 'lan').map(item => {
-        const runtime = data.runtime[item.id] || blank();
+        const runtime = Object.hasOwn(data.runtime, item.id) ? data.runtime[item.id] : blank();
         return { hostId: item.source.id, id: item.id, checkedAt: runtime.checkedAt, state: stateOf(item, runtime), elapsed: runtime.samples.at(-1)?.elapsed };
       });
       if (action === 'sources') return sources(access);
@@ -361,7 +435,7 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
         const source = data.monitors.find(item => item.id === payload.id)?.source;
         requireVisible(source, access);
         authorizeRun(source, access);
-        await check(payload.id); return view(access);
+        await check(payload.id); return view(access, payload);
       }
       if (!['upsert', 'remove', 'toggle'].includes(action)) fail('未知监控操作。');
       return transaction(async () => {
@@ -370,7 +444,7 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
         const target = action === 'upsert' && typeof payload.monitor?.id === 'string' ? payload.monitor.id.trim() : payload.id;
         requireVisible(data.monitors.find(m => m.id === target)?.source, access);
         if (payload.revision !== data.revision) fail('监控配置已被更新，请刷新后重试；当前草稿仍保留。');
-        const next = structuredClone(data); let id = payload.id;
+        const next = draft(); let id = payload.id;
         if (access.allowControl === false && (action === 'toggle' || data.monitors.find(item => item.id === (id || payload.monitor?.id))?.enabled || payload.monitor?.enabled)) fail('修改运行中的监控需要运行权限。');
         if (action === 'upsert') {
           const previous = next.monitors.find(item => item.id === payload.monitor?.id);
@@ -393,7 +467,7 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
           }
           if (index < 0) { if (next.monitors.length >= 100) fail('监控最多 100 项。'); next.monitors.push(monitor); }
           else next.monitors[index] = monitor;
-          const previousRuntime = next.runtime[id];
+          const previousRuntime = Object.hasOwn(next.runtime, id) && next.runtime[id];
           const sameTarget = previous && ['type', 'url', 'host', 'port', 'status'].every(key => previous[key] === monitor[key]) &&
             JSON.stringify(previous.source) === JSON.stringify(monitor.source) &&
             JSON.stringify(previous.contentRule) === JSON.stringify(monitor.contentRule);
@@ -412,11 +486,11 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
           else {
             if (typeof payload.enabled !== 'boolean') fail('启用状态无效。');
             if (payload.enabled) authorizeRun(item.source, access);
-            item.enabled = payload.enabled;
+            next.monitors[next.monitors.indexOf(item)] = { ...item, enabled: payload.enabled };
           }
         }
         access.ensureCurrentSession?.();
-        next.revision++; await commit(next); versions.set(id, randomUUID()); due.delete(id); return view(access);
+        next.revision++; await commit(next); versions.set(id, randomUUID()); due.delete(id); waiting.delete(id); return view(access, payload);
       });
     },
     tick,

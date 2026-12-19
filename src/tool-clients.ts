@@ -10,6 +10,7 @@ type FileControls = {
   select(key:string,label:string,values:string[],fallback:string):React.ReactNode;
 };
 type ToolClient = {
+  timeoutMs?: number;
   runClient?(args:{input:string;options:Options;assetUrl:(file:string)=>string;signal:AbortSignal}):Promise<string>;
   dispose?():void;
   file?:{

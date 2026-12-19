@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { atomicFile } from './atomic-file.mjs';
 import { browserAssets, csp, jsonBody, localAddresses, serveAsset } from './browser-http.mjs';
-import { downloadTransfer } from './transfer-download.mjs';
+import { downloadTransfer, transferBody } from './transfer-download.mjs';
 import { listen, closeListener } from './http-listener.mjs';
 import { fail } from './collab-record.mjs';
 
@@ -77,7 +77,7 @@ async function openLink({ port, token }, dist, manager, active, plugins, loopbac
       if (action==='themes' && request.method==='POST') {
         if (!hasClient) fail(401, '请重新打开快速链接。');
         if (request.headers.origin!==url.origin) fail(403, '拒绝跨来源操作。');
-        return json(200,publicThemes(plugins?.snapshot().extensions,'transfer'));
+        return json(200,publicThemes((plugins?.runtime?.() ?? plugins?.snapshot())?.extensions,'transfer'));
       }
       if (!download && !operations.has(action)) fail(404, '快传接口不存在。');
       if (!hasClient) fail(401, '请重新打开快速链接。');
@@ -101,7 +101,7 @@ async function openLink({ port, token }, dist, manager, active, plugins, loopbac
       }
       if (request.method !== 'POST') fail(405, '需要 POST 请求。');
       if (request.headers.origin !== url.origin) fail(403, '拒绝跨来源操作。');
-      const data = await manager.request('transfer', action, await jsonBody(request), access);
+      const data = await manager.request('transfer', action, await transferBody(request, action, () => jsonBody(request)), access);
       authorize();
       if (data?.publisherKey) response.setHeader('Set-Cookie', cookieName + '=' + client + '; HttpOnly; SameSite=Strict; Max-Age=604800; Path=' + base);
       json(200, data ?? null);

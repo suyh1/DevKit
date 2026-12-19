@@ -160,10 +160,10 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-display-mode='performance']) [data-resource-card] {
-    transform: perspective(780px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
     transition: transform 430ms var(--press-spring);
   }
   :root:not([data-display-mode='performance']) [data-resource-card][data-lit] {
+    transform: perspective(780px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
     transition-duration: 85ms;
     background:
       radial-gradient(ellipse at var(--light-x) var(--light-y), var(--tint), transparent 60%),

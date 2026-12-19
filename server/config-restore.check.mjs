@@ -432,3 +432,53 @@ test('encrypted archive authenticates before extraction, rejects corruption and 
   await applyConfigRestore(destination);
   assert.equal(await readFile(path.join(destination, 'second.txt'), 'utf8'), 'second');
 });
+
+test('monitor history archives pin a generation through deletion; incomplete segments fail before restore', async t => {
+  const { source, destination, zip } = await fixture(t);
+  const { configArchive } = await import('./config-archive.mjs');
+  const { createMonitorManager } = await import('./monitor-manager.mjs');
+  const options = { auto: false, probe: async () => 'HTTP 200' };
+  const folder = path.join(source, 'monitor');
+  const index = path.join(folder, 'monitors.json');
+  await mkdir(folder);
+  const id = 'archive-site';
+  const samples = Array.from({ length: 1440 }, (_, i) => ({
+    at: new Date(Date.now() - 1000 * (1440 - i)).toISOString(), ok: true, elapsed: i,
+  }));
+  await writeFile(index, JSON.stringify({
+    schemaVersion: 1, revision: 1, monitors: [
+      { id, name: 'archive site', type: 'http', url: 'http://127.0.0.1/', enabled: true },
+    ],
+    runtime: { [id]: { state: 'up', streak: 0, samples, incidents: [] } }, notifications: [],
+  }));
+  const manager = await createMonitorManager(source, options);
+  t.after(() => manager.close());
+  const checked = (await manager.request('check', { id })).monitors[0];
+  const metadata = JSON.parse(await readFile(index, 'utf8'));
+  const segment = metadata.runtime[id].sampleFile;
+  assert.equal(metadata.schemaVersion, 2);
+  assert.ok(segment);
+  const stream = await configArchive(source);
+  try {
+    await manager.request('remove', { id, revision: 1 });
+    assert.equal((await manager.request('get')).monitors.length, 0);
+    await writeFile(zip, stream);
+  } finally { stream.destroy(); }
+  const archive = await JSZip.loadAsync(await readFile(zip));
+  assert.ok(archive.file('configs/monitor/' + segment));
+  const prepared = await prepareConfigRestore(destination, zip);
+  await prepared.queue();
+  await applyConfigRestore(destination);
+  const restored = await createMonitorManager(destination, options);
+  try {
+    assert.deepEqual((await restored.request('get')).monitors[0], checked);
+  } finally { await restored.close(); }
+  archive.remove('configs/monitor/' + segment);
+  await writeFile(zip, await archive.generateAsync({ type: 'nodebuffer' }));
+  await assert.rejects(prepareConfigRestore(destination, zip), /分卷缺失/);
+  assert.equal(await pendingConfigRestore(destination), undefined);
+  const reopened = await createMonitorManager(destination, options);
+  try {
+    assert.deepEqual((await reopened.request('get')).monitors[0].samples, checked.samples);
+  } finally { await reopened.close(); }
+});

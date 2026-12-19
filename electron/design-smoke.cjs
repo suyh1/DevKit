@@ -131,6 +131,11 @@ module.exports = async function designSmoke(window, output) {
   }
   await wheel(120);
   await wait(atLibrary);
+  await wait('!!document.querySelector(".home-catalog:not([inert]) .tool-card")');
+  assert.equal(await js(`(() => {
+    const pane = document.querySelector('.home-catalog');
+    return pane.dispatchEvent(new WheelEvent('wheel', { deltaY: 80, bubbles: true, cancelable: true }));
+  })()`), true, 'After switching panes a continuing wheel gesture must remain native');
   await wait(`(() => {
     const catalog = document.querySelector('.home-catalog');
     const viewport = document.querySelector('.home-overview');
@@ -173,6 +178,19 @@ module.exports = async function designSmoke(window, output) {
   }
   await fs.writeFile(path.join(output, 'design-library-light.png'), (await window.webContents.capturePage()).toPNG());
   await settle();
+  assert.equal(await js(`(() => {
+    const pane = document.querySelector('.home-catalog');
+    const measure = Element.prototype.getBoundingClientRect;
+    let reads = 0;
+    try {
+      Element.prototype.getBoundingClientRect = function () {
+        if (this.classList.contains('tool-card')) reads++;
+        return measure.call(this);
+      };
+      for (let i = 0; i < 60; i++) pane.dispatchEvent(new Event('scroll'));
+      return reads;
+    } finally { Element.prototype.getBoundingClientRect = measure; }
+  })()`), 0, 'Scrolling an unchanged library does not measure its cards');
   await wheel(320);
   await wait('document.querySelector(".home-catalog").scrollTop > 50');
   await wheel(-500);
@@ -278,7 +296,7 @@ module.exports = async function designSmoke(window, output) {
   await wait('document.querySelector(".task-pane:not([hidden]) h1")?.textContent === "调色板与色阶"');
   await wait('!document.documentElement.hasAttribute("data-expanding-card")');
   await js('document.querySelector(".task-tab.selected .tab-close").click()');
-  const { openWorkspace } = require('./navigation-helpers.cjs')(window);
+  const { openWorkspace, openSettings } = require('./navigation-helpers.cjs')(window);
   for (const name of ['日志中心', '监控中心', 'HTTP 调试', 'Nginx 配置', '服务管理', '远程主机与终端', '项目中心']) {
     await openWorkspace(name);
     const title = JSON.stringify(name);
@@ -300,7 +318,7 @@ module.exports = async function designSmoke(window, output) {
   window.setSize(...size); window.setMinimumSize(...minimum);
   window.setMinimumSize(360, 600);
   // Use the actual preference controls; check all style/brightness pairs and persistence.
-  await js(`document.querySelector('.sidebar button[title="设置"]').click()`);
+  await openSettings();
   await wait('!!document.querySelector(".settings-page .theme-picker")');
   await settle();
   const about = 'section[aria-labelledby="devkit-about-heading"]';
@@ -379,7 +397,7 @@ module.exports = async function designSmoke(window, output) {
       await js(`document.querySelector('.sidebar button[title="工作台"]').click()`);
       await settle();
       await fs.writeFile(path.join(output, `design-home-${style}-${mode}.png`), (await window.webContents.capturePage()).toPNG());
-      await js(`document.querySelector('.sidebar button[title="设置"]').click()`);
+      await openSettings();
       await settle();
     }
   }

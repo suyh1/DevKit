@@ -1,8 +1,7 @@
 import {
   mkdir,
   readFile,
-  rename,
-  open,
+  lstat,
   unlink,
   readdir,
   copyFile,
@@ -10,7 +9,7 @@ import {
 import path from "node:path";
 import { constants } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { setTimeout as delay } from "node:timers/promises";
+import { atomicFile } from "./atomic-file.mjs";
 import { initialState, validateState } from "../shared/projects.mjs";
 import { acquireProjectLock } from "./project-lock.mjs";
 
@@ -25,6 +24,10 @@ export async function readProjectEnvelope(directory) {
   const input = JSON.parse(
     await readFile(path.join(directory, "projects.json"), "utf8"),
   );
+  return loadProjectEnvelope(directory, input);
+}
+
+async function loadProjectEnvelope(directory, input) {
   if (input.current?.schemaVersion === 2) {
     if (!Array.isArray(input.current.profiles))
       throw new Error("档案索引无效。");
@@ -85,34 +88,37 @@ export async function createProjectStore(root) {
   } catch (error) { await releaseLock(); throw error; }
   const filename = path.join(directory, "projects.json");
   const journal = path.join(directory, ".projects-pending.json");
-  async function atomic(file, value) {
-    const temporary = `${file}.${randomUUID()}.tmp`;
-    try {
-      const handle = await open(temporary, "wx", 0o600);
-      try {
-        await handle.writeFile(JSON.stringify(value, null, 2));
-        await handle.sync();
-      } finally {
-        await handle.close();
-      }
-      for (let attempt = 0; ; attempt++) {
-        try {
-          await rename(temporary, file);
-          break;
-        } catch (error) {
-          if (
-            !["EPERM", "EBUSY", "EACCES"].includes(error.code) ||
-            attempt >= 7
-          )
-            throw error;
-          await delay(Math.min(20 * 2 ** attempt, 250));
-        }
-      }
-    } finally {
-      await unlink(temporary).catch((error) => {
-        if (error.code !== "ENOENT") throw error;
-      });
+  // Preserve the recovery format and all 30 snapshots. Reuse the same
+  // encoded snapshot bytes in both journal and index until eviction.
+  const encoded = new WeakMap();
+  function writeEnvelope(file, current, snapshots) {
+    const chunks = [Buffer.from('{"current":' + JSON.stringify(current) + ',"snapshots":[')];
+    for (const snapshot of snapshots) {
+      if (chunks.length > 1) chunks.push(Buffer.from(','));
+      if (!encoded.has(snapshot)) encoded.set(snapshot, Buffer.from(JSON.stringify(snapshot)));
+      chunks.push(encoded.get(snapshot));
     }
+    chunks.push(Buffer.from(']}'));
+    return atomicFile(file, chunks);
+  }
+  const profiles = new Map();
+  async function stamp(file) {
+    try {
+      const info = await lstat(file, { bigint: true });
+      if (info.isFile()) return [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(':');
+    } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
+  async function saveProfile(name, profile) {
+    const file = path.join(directory, name), cached = profiles.get(name);
+    const bytes = JSON.stringify(profile, null, 2);
+    let signature = await stamp(file);
+    if (signature && signature === cached?.signature && cached.bytes === bytes) return;
+    // External edits and interrupted saves invalidate the last known bytes.
+    if (!signature || (await readFile(file, "utf8")) !== bytes) {
+      await atomicFile(file, bytes);
+      signature = await stamp(file);
+    }
+    profiles.set(name, { signature, bytes });
   }
   let envelope;
   async function materialize(next) {
@@ -120,24 +126,14 @@ export async function createProjectStore(root) {
     for (const profile of next.current.profiles) {
       const name = profileFilename(profile.id);
       files.add(name);
-      const file = path.join(directory, name);
-      let previous;
-      try {
-        previous = await readFile(file, "utf8");
-      } catch (error) {
-        if (error.code !== "ENOENT") throw error;
-      }
-      if (previous !== JSON.stringify(profile, null, 2))
-        await atomic(file, profile);
+      await saveProfile(name, profile);
     }
-    await atomic(filename, {
-      ...next,
-      current: {
-        schemaVersion: 2,
-        revision: next.current.revision,
-        profiles: next.current.profiles.map(({ id }) => ({ id })),
-      },
-    });
+    await writeEnvelope(filename, {
+      schemaVersion: 2,
+      revision: next.current.revision,
+      profiles: next.current.profiles.map(({ id }) => ({ id })),
+    }, next.snapshots);
+    for (const name of profiles.keys()) if (!files.has(name)) profiles.delete(name);
     for (const file of await readdir(directory)) {
       if (
         /^profile-(?:[a-f0-9]{2}){1,80}\.json$/.test(file) &&
@@ -155,7 +151,7 @@ export async function createProjectStore(root) {
     pending = undefined;
   }
   async function persist(next) {
-    await atomic(journal, next);
+    await writeEnvelope(journal, next.current, next.snapshots);
     pending = next;
     await recover();
   }
@@ -172,14 +168,14 @@ export async function createProjectStore(root) {
     }
     let raw;
     try {
-      raw = JSON.parse(await readFile(filename, "utf8"));
+      if (!envelope) raw = JSON.parse(await readFile(filename, "utf8"));
     } catch (error) {
       if (error.code !== "ENOENT")
         throw new Error(`项目数据无法读取，原文件已保留：${error.message}`);
     }
     if (raw !== undefined) {
       try {
-        envelope = await readProjectEnvelope(directory);
+        envelope = await loadProjectEnvelope(directory, raw);
         if (raw.current.schemaVersion === 1) {
           await copyFile(
             filename,
@@ -193,7 +189,7 @@ export async function createProjectStore(root) {
       } catch (error) {
         throw new Error(`项目数据无法读取，原文件已保留：${error.message}`);
       }
-    } else {
+    } else if (!envelope) {
       envelope = { current: initialState(), snapshots: [] };
       await persist(envelope);
     }
@@ -212,6 +208,8 @@ export async function createProjectStore(root) {
     return promise;
   }
   async function commit(data, name) {
+    if (!Number.isSafeInteger(data?.revision) || data.revision < 0)
+      throw new Error("项目格式或版本无效。");
     const current = validateState({
       ...data,
       revision: envelope.current.revision + 1,
@@ -241,6 +239,10 @@ export async function createProjectStore(root) {
   }
   return {
     directory: root,
+    summary: () => transaction(async () => ({
+      profiles: envelope.current.profiles.map(({ id, name, projects }) =>
+        ({ id, name, projects: projects.map(({ id, name }) => ({ id, name })) })),
+    })),
     get: () =>
       transaction(async () => {
         return clone(envelope.current);
@@ -248,7 +250,7 @@ export async function createProjectStore(root) {
     save: (data, revision) =>
       transaction(async () => {
         checkRevision(revision);
-        return commit(validateState(data), "修改前自动备份");
+        return commit(data, "修改前自动备份");
       }),
     snapshots: () =>
       transaction(async () => {
@@ -290,7 +292,7 @@ export async function createProjectStore(root) {
         checkRevision(revision);
         const snapshot = envelope.snapshots.find((item) => item.id === id);
         if (!snapshot) throw new Error("快照不存在。");
-        return commit(validateState(snapshot.state), "恢复前自动备份");
+        return commit(snapshot.state, "恢复前自动备份");
       }),
     settings: async () => {
       try {
@@ -303,7 +305,7 @@ export async function createProjectStore(root) {
       }
     },
     saveSettings: (value) =>
-      transaction(() => atomic(path.join(sharing, "sharing.json"), value)),
+      transaction(() => atomicFile(path.join(sharing, "sharing.json"), JSON.stringify(value, null, 2))),
     close: async () => {
       await queue;
       await releaseLock();

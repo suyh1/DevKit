@@ -12,6 +12,10 @@ module.exports = async function componentAdaptations(window) {
   const tabs = '.task-tabs [role=tab]';
   const count = () => js(`document.querySelectorAll('${tabs}').length`);
   const before = await count();
+  await js('document.querySelector(".sidebar [title=工作台]").click()');
+  await wait('!!document.querySelector(".overview-library-entry")');
+  await js('document.querySelector(".overview-library-entry").click()');
+  await wait('!!document.querySelector(".home-catalog .tool-card")');
   await js('document.querySelector(\'button[aria-label="新建JSON 格式化任务"]\').click()');
   await wait(`document.querySelectorAll('${tabs}').length === ${before + 1}`);
   const toolTab = await js("document.querySelector('.task-tab.selected [role=tab]').id");

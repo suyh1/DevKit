@@ -1,12 +1,22 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import security from './electron/security.json' with { type: 'json' };
+// Vite records each worker entry as an asset, but its split imports belong
+// to a separate build. Link only that worker's output to its importing chunk
+// so portal and transfer retain their independent manifest allowlists.
+const workerFiles = new Map<string,string[]>();
 export default defineConfig({
   plugins: [react(), {
     name: 'runtime-chunks',
     enforce: 'post',
     generateBundle(_, bundle) {
-      // Include worker chunks that are absent from the HTML entry manifest.
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type !== 'chunk') continue;
+        const assets = chunk.viteMetadata?.importedAssets;
+        if (!assets) continue;
+        for (const name of assets)
+          for (const file of workerFiles.get(name) ?? []) assets.add(file);
+      }
       const files = Object.keys(bundle).filter(name => name.startsWith('assets/')).sort();
       this.emitFile({ type: 'asset', fileName: '.vite/runtime-chunks.json', source: JSON.stringify(files) });
     },
@@ -21,7 +31,17 @@ export default defineConfig({
   }],
   base: './',
   clearScreen: false,
-  worker: { format: 'es' },
+  worker: {
+    format: 'es',
+    plugins: () => [{
+      name: 'worker-manifest',
+      generateBundle(_, bundle) {
+        const entry = Object.values(bundle).find(file => file.type === 'chunk' && file.isEntry);
+        if (entry) workerFiles.set(entry.fileName,
+          Object.keys(bundle).filter(name => name !== entry.fileName && name.startsWith('assets/') && !name.endsWith('.map')));
+      },
+    }],
+  },
   server: { port: 1420, strictPort: true },
   preview: { port: 1421, strictPort: true },
   build: { target: 'es2022', manifest: true, rolldownOptions: {

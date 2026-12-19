@@ -20,4 +20,4 @@ export async function desktopRequest<T>(bridge: DesktopBridge | undefined, actio
   return result.data;
 }
 export const fileShareRequest = <T,>(action: string, value?: unknown) => desktopRequest<T>(window.devkitFileShares, action, value);
-export const publishedShares = () => remoteRequest<{ shares: PublishedShare[] }>('file-shares', 'get');
+export const publishedShares = (signal?: AbortSignal) => remoteRequest<{ shares: PublishedShare[] }>('file-shares', 'get', undefined, signal);

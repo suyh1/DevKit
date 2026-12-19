@@ -39,6 +39,43 @@ async function list(target, protectedRoot) {
   return entries.filter(entry => canList(entry) && !isInside(protectedRoot, path.join(target, entry.name)));
 }
 
+// Cache only sorted names and types. Every request still resolves its root,
+// verifies the current directory and checks live authorization before sending.
+const listings = new Map();
+const sortEntries = (a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || collator.compare(a.name, b.name);
+function sameDirectory(before, after) {
+  return sameFile(before, after) && before.mtimeNs === after.mtimeNs && before.ctimeNs === after.ctimeNs;
+}
+async function directoryPage(target, protectedRoot, info, query) {
+  const key = JSON.stringify([protectedRoot, target]);
+  const cached = listings.get(key);
+  let listing = cached;
+  if (!cached || cached.until < Date.now() || !sameDirectory(info, cached.info)) {
+    listings.delete(key);
+    const contents = (await list(target, protectedRoot)).sort(sortEntries);
+    const current = await inspect(target, protectedRoot);
+    if (!sameFile(current, info)) throw denied();
+    listing = { info: current, contents, until: Date.now() + 15_000 };
+    if (contents.length > entriesPerPage && contents.length <= maxArchiveEntries && sameDirectory(current, info)) {
+      let retained = contents.length;
+      for (const item of listings.values()) retained += item.contents.length;
+      while (listings.size >= 12 || retained > 50_000) {
+        const oldest = listings.keys().next().value;
+        retained -= listings.get(oldest).contents.length;
+        listings.delete(oldest);
+      }
+      listings.set(key, listing);
+    }
+  }
+  const term = query.toLowerCase();
+  if (!term) return { entries: listing.contents, contents: listing.contents };
+  if (listing.term !== term) {
+    listing.term = term;
+    listing.filtered = listing.contents.filter(entry => entry.name.toLowerCase().includes(term));
+  }
+  return { entries: listing.filtered, contents: listing.contents };
+}
+
 export async function openSharedFile(target, protectedRoot) {
   const before = await inspect(target, protectedRoot);
   if (!before.isFile()) throw denied();
@@ -272,9 +309,7 @@ export async function browseFileShare(share, { request, response, url, base, pro
     if (url.searchParams.get('zip') === '1') return streamArchive(response, target, label, protectedRoot, signal, check, request.method);
     const relative = [index, ...encoded].join('/') + '/';
     const query = (url.searchParams.get('q') ?? '').trim().slice(0, 160);
-    const contents = await list(target, protectedRoot);
-    const entries = contents.filter(entry => entry.name.toLowerCase().includes(query.toLowerCase()))
-      .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || collator.compare(a.name, b.name));
+    const { contents, entries } = await directoryPage(target, protectedRoot, info, query);
     const pages = Math.max(1, Math.ceil(entries.length / entriesPerPage));
     const current = Math.max(1, Math.min(pages, Math.trunc(Number(url.searchParams.get('page'))) || 1));
     const rows = entries.slice((current - 1) * entriesPerPage, current * entriesPerPage).map(entry => ({

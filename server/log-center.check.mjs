@@ -278,3 +278,46 @@ test('检索中撤销立即停止并清除检索凭证',async t=>{
   payload.history.op='page';
   await assert.rejects(f.logs.request('read',payload),/过期/);
 });
+
+test('JAR reads skip Nginx and an Nginx hint is rechecked against only its current instance', async t => {
+  const f = await fixture(t);
+  let enabled = true;
+  const instances = Array.from({ length: 100 }, (_, id) => ({ id: String(id), name: 'site ' + id }));
+  const inspections = [];
+  const logs = createLogCenter({
+    jar: () => ({ request: async () => ({ instances: [{ id: 'app', name: 'app', jar: path.join(f.folder, 'app.jar'), logName: 'app.log', pidName: 'app.pid', logMode: 'file' }] }) }),
+    nginx: () => ({ request: async (action, payload) => {
+      if (action === 'get') return { instances };
+      inspections.push(payload.id);
+      return { logs: enabled ? [{ path: f.filename, kinds: ['error_log'] }] : [], warnings: [] };
+    } }),
+  });
+  const sources = (await logs.request('sources')).sources;
+  assert.equal(inspections.length, 100);
+  inspections.length = 0;
+  const result = await logs.request('read', { sources: [sources[0]] });
+  assert.equal(inspections.length, 0);
+  assert.match(result.results[0].text, /启动/);
+  const readSite = async access => (await logs.request('read', { sources: [sources.at(-1)] }, access)).results[0];
+  assert.match((await readSite()).text, /启动/);
+  assert.deepEqual(inspections, ['99']);
+  assert.match((await readSite({ nginx: false })).error, /未授权/);
+  enabled = false;
+  assert.match((await readSite()).error, /变更/);
+  assert.deepEqual(inspections, ['99', '99']);
+});
+
+test('same-host remote streams use one request and match results by source id', async () => {
+  const id = 'a'.repeat(36), calls = [];
+  const logs = createLogCenter({ lan: () => ({
+    logTargets: () => [{ id, modules: { jar: true } }],
+    async logs(host, action, payload) {
+      calls.push({ host, action, payload });
+      return { results: payload.sources.map(item => ({ id: item.id, text: item.id[0] })).reverse() };
+    },
+  }) });
+  const sources = ['a', 'b', 'c', 'd'].map(char => ({ id: id + ':' + char.repeat(64) }));
+  const { results } = await logs.request('read', { sources });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(results.map(item => item.text), ['a', 'b', 'c', 'd']);
+});

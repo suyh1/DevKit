@@ -48,6 +48,7 @@ export default function HttpWorkbench({
   onNotice: Notify;
   onGenerate: (config: string) => void;
 }) {
+  const [openedQuick, setOpenedQuick] = useState(false);
   const [workspaceMode, setWorkspaceMode] = useState<'api'|'quick'>('api');
   const linked = useWorkspaceResource('http');
   useEffect(() => { if (linked) setWorkspaceMode('api'); }, [linked]);
@@ -150,6 +151,7 @@ export default function HttpWorkbench({
     if (apiBusy) { onNotice('请先完成当前接口操作。'); return; }
     void allowReplace().then(allow => {
       if (!allow) return;
+      setOpenedQuick(true);
       setWorkspaceMode('quick');
       reset(initial.config, initial.name);
     });
@@ -254,7 +256,11 @@ export default function HttpWorkbench({
       setError(String(error));
     }
   }
-  const matchingEntries = entries.filter(entry => (entry.name + entry.config).toLowerCase().includes(search.toLowerCase()));
+  const matchingEntries = useMemo(() => {
+    if (!search) return entries;
+    const term = search.toLowerCase();
+    return entries.filter(entry => (entry.name + entry.config).toLowerCase().includes(term));
+  }, [entries, search]);
   const pages = Math.max(1, Math.ceil(matchingEntries.length / collectionPageSize));
   const page = Math.min(requestedPage, pages - 1);
   const pageEntries = matchingEntries.slice(page * collectionPageSize, (page + 1) * collectionPageSize);
@@ -263,7 +269,7 @@ export default function HttpWorkbench({
     if (collectionBody.current) collectionBody.current.scrollTop = 0;
   }, [page, search]);
   return (
-    <><div className="http-workspace-topline"><div className="http-product-tabs" role="tablist" onKeyDown={navigateTabList} aria-label="HTTP工作台模式"><button role="tab" aria-selected={workspaceMode==='api'} tabIndex={workspaceMode==='api' ? 0 : -1} disabled={!!running} onClick={()=>setWorkspaceMode('api')}>接口项目</button><button role="tab" aria-selected={workspaceMode==='quick'} tabIndex={workspaceMode==='quick' ? 0 : -1} disabled={apiBusy} onClick={()=>setWorkspaceMode('quick')}>快速请求</button></div></div><div hidden={workspaceMode!=='api'} inert={workspaceMode!=='api'}><ApiWorkspace active={active} showApi={() => setWorkspaceMode('api')} onBusy={setApiBusy} onGenerate={onGenerate} onNotice={onNotice}/></div><section className="http-workbench" hidden={workspaceMode!=='quick'} inert={workspaceMode!=='quick'}>
+    <><div className="http-workspace-topline"><div className="http-product-tabs" role="tablist" onKeyDown={navigateTabList} aria-label="HTTP工作台模式"><button role="tab" aria-selected={workspaceMode==='api'} tabIndex={workspaceMode==='api' ? 0 : -1} disabled={!!running} onClick={()=>setWorkspaceMode('api')}>接口项目</button><button role="tab" aria-selected={workspaceMode==='quick'} tabIndex={workspaceMode==='quick' ? 0 : -1} disabled={apiBusy} onClick={()=>{setOpenedQuick(true); setWorkspaceMode('quick');}}>快速请求</button></div></div><div hidden={workspaceMode!=='api'} inert={workspaceMode!=='api'}><ApiWorkspace active={active} showApi={() => setWorkspaceMode('api')} onBusy={setApiBusy} onGenerate={onGenerate} onNotice={onNotice}/></div>{openedQuick && <section className="http-workbench" hidden={workspaceMode!=='quick'} inert={workspaceMode!=='quick'}>
       <div className="page-heading workspace-banner">
         <div className="page-title">
           <h1>HTTP 调试</h1>
@@ -617,6 +623,6 @@ export default function HttpWorkbench({
           </MotionReveal>
         </div>
       </div>
-    </section></>
+    </section>}</>
   );
 }

@@ -16,7 +16,7 @@ import './logs.css';
 import './operation-views.css';
 import { LogHistory } from './LogHistory';
 
-type Stream = LogRead & { text: string; notice?: string };
+type Stream = LogRead & { text: string; notice?: string; appended?: string };
 function mask(text: string) { return text.replace(/(\bBearer\s+)[A-Za-z0-9._~+/=-]+/gi, '$1[已隐藏]').replace(/((?:password|passwd|secret|token|api[_-]?key)["']?\s*[:=]\s*["']?)[^\s,"'}&]+/gi, '$1[已隐藏]'); }
 
 export default function LogCenter({ active = true }: { active?: boolean }) {
@@ -198,6 +198,14 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
 
 function LogPane({ active, source, focused, tracking, refreshSeconds, query, regex, level, redact, exportLog, close }: { active:boolean; source: LogSource; focused: boolean; tracking: boolean; refreshSeconds: number; query: string; regex: boolean; level: string; redact: boolean; exportLog: () => void; close: () => void }) {
   const [history,setHistory]=useState(false);
+  const [readingAbove, setReadingAbove] = useState(false);
+  const filter = useRef<{ worker: Worker; options?: string; input: string } | undefined>(undefined);
+  const previousTop = useRef(0);
+  function stopFilter() {
+    filter.current?.worker.terminate();
+    filter.current = undefined;
+  }
+  useEffect(() => stopFilter, []);
   useEffect(()=>{if(!active)setHistory(false)},[active]);
   const [stream, setStream] = useState<Stream>();
   const [filtered, setFiltered] = useState(''), [filterError, setFilterError] = useState(''), [follow, setFollow] = useState(true), [notice, setNotice] = useState('');
@@ -213,7 +221,7 @@ function LogPane({ active, source, focused, tracking, refreshSeconds, query, reg
       setStream(old => {
         if (item.error) return { ...old, ...item, text: old?.text || '' };
         const content = (item.reset ? '' : old?.text || '') + (item.text || ''), clipped = content.length > 262144;
-        return { ...item, text: content.slice(-262144), notice: clipped ? '本页最多保留 256 Ki 字符，较早内容已丢弃。' : item.reset && old?.cursor ? '文件被替换、截断或应用已重启，已开始新的输出段。' : item.truncated ? '仅加载来源最近的有界日志，较早内容未载入。' : item.available === false ? '控制台尚未运行，等待主机输出。' : old?.notice };
+        return { ...item, text: content.slice(-262144), appended: item.reset ? undefined : item.text, notice: clipped ? '本页最多保留 256 Ki 字符，较早内容已丢弃。' : item.reset && old?.cursor ? '文件被替换、截断或应用已重启，已开始新的输出段。' : item.truncated ? '仅加载来源最近的有界日志，较早内容未载入。' : item.available === false ? '控制台尚未运行，等待主机输出。' : old?.notice };
       });
     }
     async function read() {
@@ -228,23 +236,63 @@ function LogPane({ active, source, focused, tracking, refreshSeconds, query, reg
   }, [tracking, source.id, redact, refreshSeconds]);
   const clear = () => setStream(old => ({ id: source.id, ...old, text: '', notice: '仅清空本页显示，接收游标保留。' }));
   useEffect(() => {
-    const worker = new Worker(new URL('./logs-filter.worker.ts', import.meta.url), { type: 'module' });
-    const timer = setTimeout(() => { worker.terminate(); setFilterError('筛选运行超时，请简化正则表达式。'); }, 750);
-    worker.onmessage = ({ data }: MessageEvent<{ text?: string; error?: string }>) => { clearTimeout(timer); worker.terminate(); setFilterError(data.error ? `筛选表达式无效：${data.error}` : ''); if (!data.error) setFiltered(data.text || ''); };
-    worker.onerror = () => { clearTimeout(timer); worker.terminate(); setFilterError('筛选器未能启动，请刷新页面重试。'); };
-    worker.postMessage({ text: stream?.text || '', query, regex, level, redact });
-    return () => { clearTimeout(timer); worker.terminate(); };
-  }, [stream?.text, query, regex, level, redact]);
-  useEffect(() => { if (follow && output.current) output.current.scrollTop = output.current.scrollHeight; }, [filtered, follow]);
+    const text = stream?.text || '';
+    if (!active || !text || (!query && level === 'all' && !redact)) {
+      stopFilter();
+      if (active) { setFiltered(text); setFilterError(''); }
+      return;
+    }
+    const options = JSON.stringify([query, regex, level, redact]);
+    const current = filter.current ??= {
+      worker: new Worker(new URL('./logs-filter.worker.ts', import.meta.url), { type: 'module' }),
+      input: '',
+    };
+    const { worker, input } = current;
+    const addition = stream?.appended;
+    const drop = input.length + (addition?.length ?? 0) - text.length;
+    const delta = current.options === options && addition !== undefined && drop >= 0 && drop <= input.length && input.slice(drop) + addition === text;
+    let pending = true;
+    function fail(message: string) {
+      if (!pending) return;
+      pending = false; clearTimeout(timer); stopFilter(); setFilterError(message);
+    }
+    const timer = setTimeout(() => fail('筛选运行超时，请简化正则表达式。'), 750);
+    worker.onmessage = ({ data }: MessageEvent<{ text: string; append: boolean; error?: string }>) => {
+      if (!pending) return;
+      if (data.error) { fail('筛选表达式无效：' + data.error); return; }
+      pending = false; clearTimeout(timer);
+      current.options = options; current.input = text;
+      setFilterError('');
+      setFiltered(previous => data.append ? previous + data.text : data.text);
+    };
+    worker.onerror = () => fail('筛选器未能启动，请刷新页面重试。');
+    worker.postMessage({ text: delta ? addition : text, drop: delta ? drop : undefined, query, regex, level, redact });
+    return () => {
+      clearTimeout(timer);
+      // Do not queue behind a superseded (potentially pathological) regexp.
+      if (pending) { pending = false; stopFilter(); }
+    };
+  }, [active, stream?.text, query, regex, level, redact]);
+  useLayoutEffect(() => {
+    if (follow && !readingAbove && output.current) {
+      output.current.scrollTop = output.current.scrollHeight;
+      previousTop.current = output.current.scrollTop;
+    }
+  }, [filtered, follow, readingAbove, focused, active]);
   return <section className="log-pane" aria-label={source.name} data-focused={focused}><header><div><strong>{source.name}</strong>{source.path ? <PathSummary label="完整路径" path={source.path}/> : <small>{source.mode==='console'?'应用内存输出':'来源不可用'}</small>}</div><button aria-label={`关闭 ${source.name}`} onClick={close}><X size={15} /></button></header>
-    <div className="log-pane-tools"><label><input role="switch" className="liquid-toggle" type="checkbox" checked={follow} onChange={event => setFollow(event.target.checked)} />本窗跟随</label><div>{source.mode==='file'&&source.path&&!source.hostId&&<button className="text-button log-history-open" onClick={()=>setHistory(true)}>查历史</button>}
-      <button title="回到底部" aria-label={`回到底部 ${source.name}`} onClick={() => { setFollow(true); if (output.current) output.current.scrollTop = output.current.scrollHeight; }}><ArrowDown size={14} /></button><button title="清空本页显示" aria-label={`清空 ${source.name}`} onClick={clear}><Eraser size={14} /></button><button title="复制已筛选显示内容" aria-label={`复制 ${source.name}`} disabled={!!filterError} onClick={() => { void copyText(filtered).then(() => setNotice('已复制当前筛选内容。')).catch(error => setNotice(error.message)); }}><Copy size={14} /></button>{canExportLogs() && <button title="导出来源最近的有界内容（不应用筛选）" aria-label={`导出 ${source.name}`} onClick={exportLog}><Download size={14} /></button>}</div></div>
+    <div className="log-pane-tools"><label><input role="switch" className="liquid-toggle" type="checkbox" checked={follow} onChange={event => { setReadingAbove(false); setFollow(event.target.checked); }} />本窗跟随</label><div>{source.mode==='file'&&source.path&&!source.hostId&&<button className="text-button log-history-open" onClick={()=>setHistory(true)}>查历史</button>}
+      <button title="回到底部" aria-label={`回到底部 ${source.name}`} onClick={() => { setReadingAbove(false); setFollow(true); if (output.current) output.current.scrollTop = output.current.scrollHeight; }}><ArrowDown size={14} /></button><button title="清空本页显示" aria-label={`清空 ${source.name}`} onClick={clear}><Eraser size={14} /></button><button title="复制已筛选显示内容" aria-label={`复制 ${source.name}`} disabled={!!filterError} onClick={() => { void copyText(filtered).then(() => setNotice('已复制当前筛选内容。')).catch(error => setNotice(error.message)); }}><Copy size={14} /></button>{canExportLogs() && <button title="导出来源最近的有界内容（不应用筛选）" aria-label={`导出 ${source.name}`} onClick={exportLog}><Download size={14} /></button>}</div></div>
       {active&&history&&source.mode==='file'&&source.path&&!source.hostId&&<LogHistory source={source} close={()=>setHistory(false)}/>}
     {(stream?.error || filterError) && <p className="log-pane-error" role="alert">{stream?.error || filterError}{stream?.error && stream?.text && ' 当前保留上次内容，状态可能已过期。'}</p>}
-    <pre ref={output} tabIndex={0} aria-label={`${source.name} 日志内容`}>{filterError ? '' : filtered || (stream ? '暂无匹配的日志行。' : '正在连接来源…')}</pre>
+    <pre ref={output} onScroll={event => {
+      const node = event.currentTarget;
+      if (node.scrollHeight - node.clientHeight - node.scrollTop < 4) setReadingAbove(false);
+      else if (follow && node.scrollTop < previousTop.current) setReadingAbove(true);
+      previousTop.current = node.scrollTop;
+    }} tabIndex={0} aria-label={`${source.name} 日志内容`}>{filterError ? '' : filtered || (stream ? '暂无匹配的日志行。' : '正在连接来源…')}</pre>
     <footer>
       <div className="log-pane-status">
-        <span role="status">{notice || stream?.notice || '只读追踪 · 不修改原文件'}</span>
+        <span role="status">{notice || (readingAbove && follow ? '已暂停跟随，滚动到底部恢复。' : stream?.notice) || '只读追踪 · 不修改原文件'}</span>
         <small>{stream?.checkedAt ? new Date(stream.checkedAt).toLocaleTimeString() : '等待读取'}</small>
       </div>
       <div className="log-pane-links">

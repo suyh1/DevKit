@@ -44,6 +44,18 @@ module.exports = function navigationHelpers(window) {
     await wait(`document.querySelector('.task-pane:not([hidden]) h1')?.textContent === ${JSON.stringify(name)}`);
     await wait('!document.querySelector(".category-panel")');
   }
+  async function visitLibrary() {
+    await wait('!!document.querySelector(".overview-workspace:not([hidden]) .overview-library-entry")');
+    await js('document.querySelector(".overview-library-entry").click()');
+    await wait('!!document.querySelector(".home-catalog:not([inert]) .tool-card")');
+    await js('document.querySelector(".overview-back").click()');
+    await wait('!!document.querySelector(".home-launch:not([inert])")');
+  }
+  async function openSettings() {
+    await expand();
+    await js('document.querySelector(".sidebar [title=设置]").click()');
+    await wait('!!document.querySelector(".workspace:not([hidden]) .settings-page")');
+  }
   async function openSharedPanel() {
     await expand();
     await js('{ const trigger = document.querySelector(".shared-sidebar-trigger"); if (trigger.getAttribute("aria-expanded") !== "true") trigger.click(); }');
@@ -57,5 +69,5 @@ module.exports = function navigationHelpers(window) {
     await wait('!document.querySelector("#shared-sidebar-panel")');
     await wait('!document.querySelector(".workspace:not([hidden]) > .loading-skeleton")');
   }
-  return { catalog, openTool, openSharedPanel, openWorkspace };
+  return { catalog, openTool, openSharedPanel, openWorkspace, visitLibrary, openSettings };
 };

@@ -1,3 +1,4 @@
+import { settleLimited } from './settle-limited';
 import { TextInput } from './TextControl';
 import { serviceLocation } from './jar-api';
 import { useState, useSyncExternalStore } from 'react';
@@ -9,7 +10,7 @@ import { jarRequest } from './jar-api';
 import type { JarState } from './jar-api';
 import { nginxRequest } from './nginx-api';
 import type { NginxState } from './nginx-api';
-import { apiLibrary } from './api-library';
+import { apiIndex } from './api-library';
 import { monitorRequest } from './monitor-api';
 import type { MonitorState } from './monitor-api';
 import { eachRemoteLogCatalog, logsRequest } from './logs-api';
@@ -67,52 +68,54 @@ function CopyResourceLink({ href, compact }: { href: string; compact: boolean })
   return <span className={'resource-copy' + (compact ? ' compact' : '')}>{compact ? <>{button}{field}</> : <>{field}{button}</>}</span>;
 }
 
-export function workspaceSearch(pages: WorkspacePage[], add: (results: WorkspaceResult[]) => void, apiProjects = false) {
+export function workspaceSearch(pages: WorkspacePage[], receive: (results: WorkspaceResult[]) => void, apiProjects = false, signal?: AbortSignal) {
+  const add = (rows: WorkspaceResult[]) => { if (!signal?.aborted && rows.length) receive(rows); };
   const modules = workspaceModules.filter(item => pages.includes(item.id));
   const perModule = (page: WorkspacePage, id: string, label: string, detail: string) => ({ page, id, label, detail });
   add(modules.map(item => ({ page: item.id, label: item.name, detail: item.description })));
   const jobs: Partial<Record<WorkspacePage, () => Promise<void>>> = {
     projects: async () => {
-      const state = await projectRequest<ProjectState>('get');
+      const state = await projectRequest<ProjectState>('get', { summary: true }, signal);
       add(state.profiles.flatMap(profile => profile.projects.map(item => perModule('projects', `${profile.id}:${item.id}`, item.name, profile.name))));
     },
     'file-shares': async () => {
-      const state = window.devkitFileShares ? await fileShareRequest<FileShareState>('get') : await publishedShares();
+      const state = window.devkitFileShares ? await fileShareRequest<FileShareState>('get') : await publishedShares(signal);
       const shares = state.shares.filter(item => !('running' in item) || item.running && item.published);
       add(shares.map(item => perModule('file-shares', item.id, item.name, '共享文件')));
     },
     jar: () => inventory('jar', jarRequest<JarState>),
     nginx: () => inventory('nginx', nginxRequest<NginxState>),
     http: async () => {
-      const { state } = await apiLibrary('get-library');
+      const state = await apiIndex(signal);
       if (apiProjects) { add(state.projects.map(project => perModule('http',project.id,project.name,'API 项目'))); return; }
       add(state.projects.flatMap(project => project.endpoints.map(item => perModule('http', `${project.id}:${item.id}`, item.name, `${project.name} · ${item.method} ${item.path}`))));
     },
     monitor: async () => {
-      const state = await monitorRequest<MonitorState>('get');
+      const state = await monitorRequest<MonitorState>('get', { compact: true }, signal);
       add(state.monitors.map(item => perModule('monitor', item.id, item.name, `监控 · ${item.executionHost || item.host || item.url}`)));
     },
     logs: async () => {
-      const catalog = await logsRequest<LogCatalog>('sources', { scope: 'inventory-local' });
+      const catalog = await logsRequest<LogCatalog>('sources', { scope: 'inventory-local' }, signal);
       const publish = (result: LogCatalog) => add(result.sources.map(item => perModule('logs', item.id, item.name, item.hostName || item.path || '日志来源')));
       publish(catalog);
       let failed = false;
-      await eachRemoteLogCatalog(catalog.hosts, () => true, (_host, result) => publish(result), () => { failed = true; });
+      await eachRemoteLogCatalog(catalog.hosts, () => !signal?.aborted, (_host, result) => publish(result), () => { failed = true; }, signal);
       if (failed) throw new Error('部分日志来源读取失败');
     },
   };
-  async function inventory(page: 'jar' | 'nginx', request: (action: 'get', value: unknown) => Promise<JarState | NginxState>) {
-    const base = await request('get', { scope: 'inventory-local' });
+  async function inventory(page: 'jar' | 'nginx', request: (action: 'get', value: unknown, signal?: AbortSignal) => Promise<JarState | NginxState>) {
+    const base = await request('get', { scope: 'inventory-local' }, signal);
     const publish = (state: JarState | NginxState, host = window.devkitDesktop ? '本机' : '共享主机') => add(state.instances.map(item => ({ ...perModule(page, item.id, item.name, [host, 'main' in item ? item.main : serviceLocation(item)].join(' · ')), host })));
     publish(base);
-    const hosts = await Promise.allSettled((base.groups || []).filter(group => group.id).map(async group => publish(await request('get', { scope: 'inventory-host', hostId: group.id }), group.name)));
+    const hosts = await settleLimited((base.groups || []).filter(group => group.id), 2,
+      async group => publish(await request('get', { scope: 'inventory-host', hostId: group.id }, signal), group.name), signal);
     if (hosts.some(host => host.status === 'rejected')) throw new Error('部分主机目录读取失败');
   }
   const sources = officialPluginStore.getSnapshot().resources;
-  return Promise.allSettled(modules.map(async item => {
+  return settleLimited(modules, 4, async item => {
     if (!sources.includes(item.id)) return jobs[item.id]?.();
-    const records = await opsRequest<{ id: string; label: string; detail: string }[]>(item.id, 'workspace-resources');
+    const records = await opsRequest<{ id: string; label: string; detail: string }[]>(item.id, 'workspace-resources', undefined, signal);
     if (officialPluginStore.getSnapshot().resources === sources)
       add(records.map(row => perModule(item.id, row.id, row.label, row.detail)));
-  }));
+  }, signal);
 }

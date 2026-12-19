@@ -47,6 +47,7 @@
     "server/log-redaction.mjs",
     "server/log-text.mjs",
     "server/managed-workspace.mjs",
+    "server/monitor-history.mjs",
     "server/monitor-manager.mjs",
     "server/nginx-create.mjs",
     "server/nginx-directories.mjs",

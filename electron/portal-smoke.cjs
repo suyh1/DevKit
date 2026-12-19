@@ -23,9 +23,10 @@ app
         pluginProof: process.env.DEVKIT_TEST_APP || process.env.DEVKIT_TEST_PACKAGES ? undefined
           : folder => import('../scripts/test-plugins.mjs').then(m => m.fixtureOptions(folder)),
       });
-      const readSnapshot = fixture.plugins.snapshot;
+      const projection = fixture.plugins.runtime ? "runtime" : "snapshot";
+      const readSnapshot = fixture.plugins[projection];
       const {samples}=require('./theme-fixtures.cjs');
-      fixture.plugins.snapshot=()=>({...readSnapshot(),extensions:samples.map(e=>({...e,sharedWith:['portal']}))});
+      fixture.plugins[projection]=()=>({...readSnapshot(),extensions:samples.map(e=>({...e,sharedWith:['portal']}))});
       const scrollData = await fixture.store.get();
       scrollData.profiles.push(...Array.from({ length: 29 }, (_, index) => ({
         id: `scroll-profile-${index}`, name: `滚动档案 ${index}`, description: '独立滚动回归', variables: [], projects: [],
@@ -36,6 +37,9 @@ app
         width: 1440,
         height: 900,
         webPreferences: {
+          // A failed zoom check must not persist that origin's scale or
+          // credentials into the next independent run on another port.
+          partition: 'portal-smoke',
           backgroundThrottling: false,
           contextIsolation: true,
           nodeIntegration: false,
@@ -83,11 +87,20 @@ app
         }
         await delay(140);
       };
+      const wheelToEnd = async () => {
+        // The content can grow after a viewport change, particularly when
+        // animated details expand. Finish scrolling on the new layout.
+        for (let pass = 0; pass < 3; pass++) {
+          await wheel(18000);
+          const remaining = await js('(()=>{const root=document.querySelector(".portal-content");return root.scrollHeight-root.scrollTop-root.clientHeight})()');
+          if (remaining <= 2) break;
+        }
+      };
       // Only geometry is read through JS. Actions use native mouse/keyboard input.
       const pointer = async (expression, clicks = 1) => {
         for (let i = 0; i < 45; i++) {
           const hit = await js(
-            `(()=>{const e=${expression};if(!e||!e.getClientRects().length)return null;const r=e.getBoundingClientRect(),p={x:r.x+r.width/2,y:r.y+r.height/2};const bar=e.closest('.portal-bar')?0:document.querySelector('.portal-bar').getBoundingClientRect().bottom;const dock=e.closest('.ng-detail')?.querySelector('.ng-control-dock[data-stuck="true"]');const visibleTop=dock&&!dock.contains(e)?Math.max(bar,dock.getBoundingClientRect().bottom):bar;return {...p,disabled:!!e.disabled,above:p.y<visibleTop,scroll:Math.max(50,Math.min(400,Math.abs(p.y-(visibleTop+innerHeight)/2))),hit:p.y>0&&p.y<innerHeight-12&&e.contains(document.elementFromPoint(p.x,p.y)),sidebar:!!e.closest('.api-sidebar')};})()`,
+            `(()=>{const e=${expression};if(!e||!e.getClientRects().length||e.closest("dialog")?.getAnimations().some(a=>a.playState==="running"&&Number.isFinite(a.effect?.getComputedTiming().endTime)))return null;const r=e.getBoundingClientRect(),p={x:r.x+r.width/2,y:r.y+r.height/2};const bar=e.closest('.portal-bar')?0:document.querySelector('.portal-bar').getBoundingClientRect().bottom;const dock=e.closest('.ng-detail')?.querySelector('.ng-control-dock[data-stuck="true"]');const visibleTop=dock&&!dock.contains(e)?Math.max(bar,dock.getBoundingClientRect().bottom):bar;return {...p,disabled:!!e.disabled,above:p.y<visibleTop,scroll:Math.max(50,Math.min(400,Math.abs(p.y-(visibleTop+innerHeight)/2))),hit:p.y>0&&p.y<innerHeight-12&&e.contains(document.elementFromPoint(p.x,p.y)),sidebar:!!e.closest('.api-sidebar')};})()`,
           );
           if (!hit) {
             await delay(50);
@@ -139,11 +152,16 @@ app
         });
       };
       const fill = async (css, text) => {
-        await selector(css);
-        await wait(`document.activeElement === document.querySelector(${JSON.stringify(css)})`);
+        const focused = `document.activeElement === document.querySelector(${JSON.stringify(css)})`;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          await selector(css);
+          if (await js(focused)) break;
+        }
+        await wait(focused);
         key("A", ["control"]);
         await wait(`(()=>{const input=document.querySelector(${JSON.stringify(css)});return input.selectionStart===0 && input.selectionEnd===input.value.length})()`);
-        await window.webContents.insertText(text);
+        if (text) await window.webContents.insertText(text);
+        else key("Backspace");
         await delay(40);
       };
       const screenshot = async (name) =>
@@ -482,13 +500,11 @@ app
       assert.deepEqual(pinChanges, ['true'], 'A filtered config stays pinned without unfolding at the threshold');
       await js("document.querySelector('.portal-content').scrollTop = 0");
       await wait("document.querySelector('.ng-control-dock').dataset.stuck === 'false'");
-      await selector('.ng-field-tools input');
-      key('A', ['control']);
-      key('Backspace');
+      await fill('.ng-field-tools input', '');
       await wait("document.querySelector('.ng-field-tools input').value === ''");
       window.setContentSize(390, 844);
-      await delay(150);
-      await wheel(18000);
+      await wait("innerWidth === 390 && innerHeight === 844");
+      await wheelToEnd();
       assert.equal(
         await js("document.documentElement.scrollWidth<=innerWidth"),
         true,
@@ -616,8 +632,8 @@ app
       ]) {
         window.setContentSize(width, height);
         window.webContents.setZoomFactor(zoom);
-        await delay(160);
-        await wheel(18000);
+        await wait(`Math.abs(innerWidth - ${width / zoom}) <= 1 && Math.abs(innerHeight - ${height / zoom}) <= 1`);
+        await wheelToEnd();
         await wait(
           '(()=>{const e=document.querySelector(".portal-content");return e.scrollTop>=e.scrollHeight-e.clientHeight-2})()',
         );

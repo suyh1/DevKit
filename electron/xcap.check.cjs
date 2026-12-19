@@ -10,7 +10,7 @@ test('the installed N-API module supports raw XCap frames without reading any pi
     return t.skip('Intel packaging runner checks the arm64 payload at staging');
   const native = loadXcap();
   assert.equal(typeof native.Monitor.prototype.captureImage, 'function');
-  assert.equal(typeof native.Image.prototype.toRawSync, 'function');
+  assert.equal(typeof native.Image.prototype.toRaw, 'function');
   const { checkXcap } = await import('../scripts/xcap.mjs');
   const file = Object.keys(require.cache).find(
     (f) => f.endsWith('.node') && path.basename(f).startsWith('node-screenshots.'),
@@ -25,7 +25,7 @@ test('pair negative origins and raw RGBA frames without depending on native disp
     y: () => 0,
     width: () => 100,
     height: () => 100,
-    captureImage: async () => ({ width: 100, height: 100, toRawSync: () => Buffer.alloc(40000, v) }),
+    captureImage: async () => ({ width: 100, height: 100, toRaw: () => Buffer.alloc(40000, v) }),
   });
   const first = fake(-100, 3),
     second = fake(0, 8);
@@ -34,7 +34,14 @@ test('pair negative origins and raw RGBA frames without depending on native disp
     Monitor: { all: () => [second, first] },
     Window: {
       all: () => [
-        { isMinimized: () => false, pid: () => 0, x: () => -50, y: () => 0, width: () => 120, height: () => 110 },
+        {
+          isMinimized: () => false,
+          pid: () => 0,
+          x: () => -50,
+          y: () => 0,
+          width: () => 120,
+          height: () => 110,
+        },
       ],
     },
   };
@@ -61,4 +68,36 @@ test('long capture appends only new rows and rejects ambiguous, unchanged or unr
   assert.equal(shift(a, Buffer.alloc(a.length), 160, 180), 0);
   assert.throws(() => crop(frame, [-1, 0, 200, 300]));
   assert.deepEqual(Buffer.concat([a, b.subarray(60 * 160 * 4)]), crop(frame, [10, 0, 160, 300]));
+});
+test('multi-display pixel budget rejects oversized batches before any native capture', async () => {
+  let calls = 0;
+  const monitors = [0, 7680].map((x) => ({
+    x: () => x,
+    y: () => 0,
+    width: () => 7680,
+    height: () => 4320,
+    captureImage: async () => {
+      calls++;
+    },
+  }));
+  const displays = monitors.map((m) => ({ bounds: { x: m.x(), y: 0 } }));
+  const native = { Monitor: { all: () => monitors } };
+  await assert.rejects(nativeFrames(native, displays, {}, false), /尺寸超出范围/);
+  assert.equal(calls, 0);
+});
+test('early rejection still checks every plausible overlap, including later ties and noisy matches', () => {
+  const width = 131,
+    height = 199;
+  const bytesPerRow = width * 4;
+  function compare(period, noise) {
+    const frame = Buffer.alloc((height + 30) * bytesPerRow);
+    for (let y = 0; y < height + 30; y++)
+      frame.fill(24 + (((y % period) ** 2 * 29) % 223), y * bytesPerRow, (y + 1) * bytesPerRow);
+    const next = Buffer.from(frame.subarray(30 * bytesPerRow));
+    for (let i = 0; i < next.length; i++) next[i] += noise;
+    return shift(frame.subarray(0, height * bytesPerRow), next, width, height);
+  }
+  assert.equal(compare(60, 0), 0);
+  assert.equal(compare(233, 6), 30);
+  assert.equal(compare(233, 7), 0);
 });

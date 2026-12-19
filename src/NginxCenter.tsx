@@ -136,22 +136,61 @@ function ArgumentField({ node, source, apply, pending, parent = '', paths }: { n
     {error && <small className="ng-error">{error}（Esc 恢复此字段）</small>}</label>;
 }
 
+type FieldResult = { nodes: NginxNode[]; error: string };
+
+function parseFields(source: string): FieldResult {
+  try { return { nodes: parseNginx(source), error: '' }; }
+  catch (failure) { return { nodes: [], error: (failure as Error).message }; }
+}
+
+function useConfigFields(source: string | null) {
+  const background = source !== null && source.length >= 32768 && typeof Worker !== 'undefined';
+  const [completed, setCompleted] = useState<{ source: string; fields: FieldResult }>();
+  useEffect(() => {
+    if (!background || source === null) { setCompleted(undefined); return; }
+    let live = true, worker: Worker | undefined;
+    const finish = (fields: FieldResult) => {
+      worker?.terminate();
+      if (live) setCompleted({ source, fields });
+    };
+    try {
+      worker = new Worker(new URL('./nginx-parse.worker.ts', import.meta.url), { type: 'module' });
+      worker.onmessage = (event: MessageEvent<FieldResult>) => finish(event.data);
+      worker.onerror = event => { event.preventDefault(); if (live) finish(parseFields(source)); };
+      worker.postMessage(source);
+    } catch { finish(parseFields(source)); }
+    return () => { live = false; worker?.terminate(); };
+  }, [source, background]);
+  return useMemo(() => source === null ? undefined : background
+    ? completed?.source === source ? completed.fields : undefined
+    : parseFields(source), [source, background, completed]);
+}
+
 function ConfigTree({ nodes, source, apply, add, remove, pending, query, paths, parent = '', depth = 0 }: {
   nodes: NginxNode[]; source: string; apply: (source: string) => void; add: (parent: NginxNode) => void; remove: (node: NginxNode) => void;
   pending: (key: number, value: boolean) => void; query: string; paths: { prefix: string; main: string }; parent?: string; depth?: number;
 }) {
-  return <div className="ng-tree">{nodes.map((node, index) => {
-    if (query && !source.slice(node.start, node.end).toLowerCase().includes(query)) return null;
+  const [limit, setLimit] = useState(100);
+  const [visited, setVisited] = useState<Set<number>>(() => new Set());
+  const matches = useMemo(() => query
+    ? nodes.filter(node => source.slice(node.start, node.end).toLowerCase().includes(query)) : nodes,
+    [nodes, source, query]);
+  return <div className="ng-tree">{matches.slice(0, limit).map(node => {
+    const index = node.id;
     if (node.block) {
       const title = node.name === 'server' ? node.children.filter(item => ['listen', 'server_name'].includes(item.name)).map(item => item.args).join(' · ') : node.args;
-      return <MotionDetails className="ng-block" key={index} open={query ? true : depth < 2}><summary><ChevronRight size={14} /><strong>{node.name}</strong><span>{title || '配置块'}</span><small>{node.children.length} 项</small></summary><div className="ng-block-body">
+      const expanded = !!query || depth < 2;
+      return <MotionDetails className="ng-block" key={index} open={expanded} onToggle={event => {
+        if (event.currentTarget.open && !visited.has(index)) setVisited(old => new Set(old).add(index));
+      }}><summary><ChevronRight size={14} /><strong>{node.name}</strong><span>{title || '配置块'}</span><small>{node.children.length} 项</small></summary><div className="ng-block-body">
         {!['http', 'events', 'stream', 'types'].includes(node.name) && <ArgumentField node={node} source={source} apply={apply} pending={pending} paths={paths} parent={parent} />}
-        <ConfigTree nodes={node.children} source={source} apply={apply} add={add} remove={remove} pending={pending} query={query} paths={paths} parent={[parent, node.name].filter(Boolean).join('/')} depth={depth + 1} />
+        {(expanded || visited.has(index)) && <ConfigTree nodes={node.children} source={source} apply={apply} add={add} remove={remove} pending={pending} query={query} paths={paths} parent={[parent, node.name].filter(Boolean).join('/')} depth={depth + 1} />}
         <div className="ng-actions"><button className="text-button"  onClick={() => add(node)}><Plus size={13} />添加指令 / 子块</button><button className="text-button"  onClick={() => remove(node)}><Trash2 size={13} />删除配置块</button></div>
       </div></MotionDetails>;
     }
     return <div className="ng-directive" key={index}><code>{node.name}</code><ArgumentField node={node} source={source} apply={apply} pending={pending} paths={paths} parent={parent} /><button className="icon-button"  aria-label={`删除 ${node.name} 第${node.line}行`} onClick={() => remove(node)}><Trash2 size={13} /></button></div>;
-  })}</div>;
+  })}{matches.length > limit && <button className="text-button" onClick={() => setLimit(n => n + 100)}>
+    显示更多字段（还剩 {matches.length - limit} 项）</button>}</div>;
 }
 
 export default function NginxCenter({ active, scrollRoot }: { active: boolean; scrollRoot?: HTMLElement | null }) {
@@ -161,7 +200,6 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
     if (!active) document.querySelectorAll<HTMLElement>('.ng-help-popover:popover-open').forEach(popup => popup.hidePopover());
   }, [active]);
   const [state, setState] = useState<NginxState | null>(null), [statuses, setStatuses] = useState<NginxStatus[]>([]);
-  const hosts = useHostInventory('nginx', nginxRequest, state, setState, setStatuses);
   const detailTitle = useRef<HTMLHeadingElement>(null);
   const directory = useRef<HTMLElement>(null);
   const [folded, fold] = useState(false), [fileDrawer, showFileDrawer] = useState(false);
@@ -237,6 +275,7 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
   const resource = useWorkspaceResource('nginx'), linkedHandled = useRef('');
   const hostLink = resource?.startsWith('host:') ? resource.slice(5) : undefined;
   const linked = hostLink ? undefined : resource;
+  const hosts = useHostInventory('nginx', nginxRequest, state, setState, setStatuses, active, hostLink || (linked?.includes(':') ? linked.split(':')[0] : current?.hostId || listHost));
   const selectedListHost = listHost === hostLink || hostGroups.some(group => group.id === listHost) ? listHost : null;
   useEffect(() => { if (active && hostLink) setListHost(hostLink); }, [active, hostLink]);
   useEffect(() => { if (active && linked) setListHost(null); }, [active, linked]);
@@ -247,7 +286,7 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
     linkedHandled.current = linked;
     selectConfiguration(linked);
   }, [active, linked, linkStatus, busy, selected]);
-  const parsed = useMemo(() => { try { return { nodes: parseNginx(content), error: '' }; } catch (failure) { return { nodes: [], error: (failure as Error).message }; } }, [content]);
+  const parsed = useConfigFields(mode === 'fields' && file ? content : null);
   async function task(action: () => Promise<unknown>) {
     if (locked.current) return;
     const feedback = buttonFeedback();
@@ -332,7 +371,7 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
   }, [active, !!state, performanceMode]);
   useBeforeUnload(dirty);
   function changeContent(value: string) { setNotice(''); setDrafts(values => ({ ...values, [file]: value })); setOutput(null); }
-  const pending = (key: number, value: boolean) => setFieldPending(values => values[key] === value ? values : { ...values, [key]: value });
+  const pending = (key: number, value: boolean) => setFieldPending(values => !!values[key] === value ? values : { ...values, [key]: value });
   async function save() {
     if (!current || pendingFields) throw new Error('请先完成字段编辑，按 Enter 或移出输入框提交；无效字段可按 Esc 恢复。');
     const result = await nginxRequest<NginxFiles>('save-files', { id: current.id, files: dirtyFiles.map(doc => ({ ...doc, content: drafts[doc.path] })) });
@@ -518,8 +557,8 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
       <MotionGroup className={`ng-file-tabs${folded?' ng-files-folded':''}`} role="tablist" onKeyDown={navigateTabList} aria-label="配置文件">{documents.map(doc => <button key={doc.path} title={doc.path} aria-description={doc.path} role="tab" aria-selected={file === doc.path} tabIndex={file === doc.path ? 0 : -1} disabled={busy || pendingFields} onClick={() => { setFile(doc.path); setFieldPending({}); setQuery(''); }}><FileCode2 size={14} /><span>{documents.some(other => other.path !== doc.path && basename(other.path) === basename(doc.path)) ? pathSuffix(doc.path, documents.map(other => other.path)) : basename(doc.path)}</span><small>{doc.path === current.main ? '主' : '附属'}{drafts[doc.path] !== doc.content ? ' ●' : ''}</small></button>)}</MotionGroup>
       {file && <><div className="ng-editor-heading"><code title={file}>{file}</code><small>{dirty ? '未保存草稿' : '已读取文件'}</small><span className="sr-only" id={editorHelpId}>全文编辑填写完整指令；字段编辑只填参数，Enter或离开字段提交草稿，保存后再检查与重载。附属文件是否生效由include决定。</span><MotionGroup className="ng-actions" role="group" aria-label="配置编辑方式">{content.startsWith('\uFEFF') && <MotionButton busy={busy} className="text-button" disabled={busy || pendingFields || !currentEdit}  onClick={() => changeContent(content.slice(1))}>移除 UTF-8 BOM</MotionButton>}<button className={`text-button ${mode === 'fields' ? 'selected' : ''}`} disabled={pendingFields}  aria-pressed={mode === 'fields'} onClick={() => setMode('fields')}>字段配置</button><button className={`text-button ${mode === 'source' ? 'selected' : ''}`} disabled={pendingFields}  aria-pressed={mode === 'source'} onClick={() => setMode('source')}>全文编辑</button></MotionGroup></div>
       <fieldset className="ng-editor-fieldset" aria-describedby={editorHelpId} disabled={busy || !currentEdit}>
-        <div hidden={mode !== 'source'} inert={mode !== 'source'} className="ng-source motion-mode" role="group" aria-label="全文配置编辑" aria-describedby={editorHelpId}><CodeEditor key={selected+file + epoch} onReady={bindEditor} label="Nginx 配置源码" value={content} onChange={changeContent} readOnly={busy || !currentEdit} language="nginx" wrap /></div><div hidden={mode !== "fields"} inert={mode !== "fields"} className="ng-fields motion-mode"><div className="ng-field-tools"><label><Search size={14} /><TextInput aria-label="搜索配置字段" aria-describedby={searchHelpId} placeholder="搜索指令、端口、域名或路径" value={query} onChange={event => setQuery(event.target.value)} /><span className="sr-only" id={searchHelpId}>仅筛选当前文件的显示内容，不修改配置。</span></label><button className="text-button"  disabled={!!parsed.error || pendingFields} onClick={() => setSnippet({ parent: null, value: 'worker_processes auto;' })}><Plus size={14} />添加指令 / 配置块</button></div>
-        {parsed.error ? <p className="ng-error" role="alert">{parsed.error}。切换全文编辑修复后即可恢复字段视图。</p> : <ConfigTree key={file + epoch} paths={{ prefix: current.prefix, main: current.main }} nodes={parsed.nodes} source={content} apply={changeContent} pending={pending} query={query.trim().toLowerCase()} add={parent => setSnippet({ parent, value: parent.name === 'http' ? 'server {\n    listen 8080;\n    server_name localhost;\n    location / {\n        root html;\n        index index.html;\n    }\n}' : parent.name === 'server' ? 'location /api/ {\n    proxy_pass http://127.0.0.1:9000;\n}' : 'include common_proxy.conf;' })} remove={node => setConfirmation({ title: `删除 ${node.name} ${node.args}？`, detail: '仅从当前草稿删除这条指令或整个配置块。保存文件后才会写入磁盘。', confirm: '从草稿删除', action: () => changeContent(content.slice(0, node.start) + content.slice(node.end)) })} />}
+        <div hidden={mode !== 'source'} inert={mode !== 'source'} className="ng-source motion-mode" role="group" aria-label="全文配置编辑" aria-describedby={editorHelpId}><CodeEditor key={selected+file + epoch} onReady={bindEditor} label="Nginx 配置源码" value={content} onChange={changeContent} readOnly={busy || !currentEdit} language="nginx" wrap /></div><div hidden={mode !== "fields"} inert={mode !== "fields"} className="ng-fields motion-mode"><div className="ng-field-tools"><label><Search size={14} /><TextInput aria-label="搜索配置字段" aria-describedby={searchHelpId} placeholder="搜索指令、端口、域名或路径" value={query} onChange={event => setQuery(event.target.value)} /><span className="sr-only" id={searchHelpId}>仅筛选当前文件的显示内容，不修改配置。</span></label><button className="text-button"  disabled={!parsed || !!parsed.error || pendingFields} onClick={() => setSnippet({ parent: null, value: 'worker_processes auto;' })}><Plus size={14} />添加指令 / 配置块</button></div>
+        {mode !== 'fields' ? null : !parsed ? <p role="status">正在解析当前配置…</p> : parsed.error ? <p className="ng-error" role="alert">{parsed.error}。切换全文编辑修复后即可恢复字段视图。</p> : <ConfigTree key={file + epoch} paths={{ prefix: current.prefix, main: current.main }} nodes={parsed.nodes} source={content} apply={changeContent} pending={pending} query={query.trim().toLowerCase()} add={parent => setSnippet({ parent, value: parent.name === 'http' ? 'server {\n    listen 8080;\n    server_name localhost;\n    location / {\n        root html;\n        index index.html;\n    }\n}' : parent.name === 'server' ? 'location /api/ {\n    proxy_pass http://127.0.0.1:9000;\n}' : 'include common_proxy.conf;' })} remove={node => setConfirmation({ title: `删除 ${node.name} ${node.args}？`, detail: '仅从当前草稿删除这条指令或整个配置块。保存文件后才会写入磁盘。', confirm: '从草稿删除', action: () => changeContent(content.slice(0, node.start) + content.slice(node.end)) })} />}
         </div>
       </fieldset></>}
     </div>}</div>}

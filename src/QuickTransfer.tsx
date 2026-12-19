@@ -1,3 +1,4 @@
+import { remoteResponse } from './workspace-remote';
 import { fileBase64 as base64 } from './file-base64';
 import './transfer-tasks.css';
 import FloatingDetails from './FloatingDetails';
@@ -211,8 +212,8 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
           }
           const digest = await fileDigest(file, bytes => setProgress('核对源文件 · ' + sizeOf(bytes)), () => cancelled.current);
           const resume = uploadIdentity(file, digest, hours);
-          const published = await collab<PublishedTransfer & { offset?: number; complete?: boolean }>('transfer', 'begin', {
-            resumeToken: resume.token, sha256: digest,
+          const published = await collab<PublishedTransfer & { offset?: number; complete?: boolean; binary?: boolean }>('transfer', 'begin', {
+            binary: true, resumeToken: resume.token, sha256: digest,
             rememberPickup: true,
             name: file.name,
             size: file.size,
@@ -228,8 +229,21 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
           for (let offset = published.offset || 0; offset < file.size; offset += 1048576) {
             if (cancelled.current) break;
             setProgress(file.name + ' · ' + sizeOf(offset) + ' / ' + sizeOf(file.size));
-            const data = await base64(file.slice(offset, offset + 1048576));
-            await collab('transfer', 'part', { id, offset, data });
+            const chunk = file.slice(offset, offset + 1048576);
+            if (published.binary && !window.devkitCollab) {
+              const response = await remoteResponse('api/transfer/part', {
+                method: 'POST', body: chunk, headers: {
+                  'Content-Type': 'application/octet-stream',
+                  'X-DevKit-Upload': id, 'X-DevKit-Offset': String(offset),
+                },
+              });
+              const receipt = await response.json();
+              if (receipt.offset !== offset + chunk.size) throw new Error('上传位置已变化，请重新发送。');
+            } else {
+              const data = published.binary ? new Uint8Array(await chunk.arrayBuffer()) : await base64(chunk);
+              if (cancelled.current) break;
+              await collab('transfer', 'part', { id, offset, data });
+            }
           }
           if (cancelled.current) {
             setQueuePage(0);

@@ -63,3 +63,14 @@ export function readHttpCollection(text: string): HttpEntry[] {
   });
 }
 export const collectionText = (entries: HttpEntry[]) => JSON.stringify({ format: 'devkit-http-collection', version: 1, entries }, null, 2);
+
+// Endpoint drafts are immutable JSON trees. Unchanged subtrees share references.
+export function equalDraft(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((value, i) => equalDraft(value, b[i]));
+  if (Array.isArray(b)) return false;
+  const left = a as Record<string, unknown>, right = b as Record<string, unknown>;
+  for (const key of Object.keys(left)) if (!equalDraft(left[key], right[key])) return false;
+  return Object.keys(right).every(key => right[key] === undefined || Object.hasOwn(left, key));
+}

@@ -1,7 +1,8 @@
+import { overviewWheel } from './overview-wheel';
 import { useActiveCatalog } from './active-catalog';
 import { TextInput } from './TextControl';
 import { animate } from './motion-primitives';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type TouchEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type TouchEvent } from 'react';
 import { ArrowUp, ArrowUpRight, ArrowRight, Clock3, Library, LayoutGrid, List, Plus, Search, SearchX, Star } from 'lucide-react';
 import { MotionGroup, useMotionList } from './Motion';
 import { expandToolCard, useCardLight } from './tool-card-motion';
@@ -56,15 +57,24 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
   const [query, setQuery] = useState('');
   const home = mode === 'home';
   const catalogOpen = screen === 'library';
+  const libraryVisible = !home || catalogOpen;
+  // Keep the grid mounted after visiting, preserving focus and scroll anchors.
+  const [visited, setVisited] = useState(libraryVisible);
+  const showLibrary = visited || libraryVisible;
   const scopeIds = home ? null : { favorites, recent }[mode];
   const scopedTools = scopeIds ? tools.filter(tool => scopeIds.includes(tool.id)) : tools;
   const { action: suggestion, pending, unavailable, retry } = useTaskSuggestion(home && !catalogOpen ? '' : query);
-  const matches = searchToolResults(query, favorites, recent, suggestion ?? null).filter(({ item }) => hasTool(item.id) && (!scopeIds || scopeIds.includes(item.id)));
+  const matches = useMemo(() => showLibrary
+    ? searchToolResults(query, favorites, recent, suggestion ?? null).filter(({ item }) => hasTool(item.id) && (!scopeIds || scopeIds.includes(item.id)))
+    : [], [showLibrary, query, favorites, recent, suggestion, hasTool, scopeIds]);
+  const categoryCounts = new Map([['全部', matches.length]]);
+  for (const { item } of matches) categoryCounts.set(item.category, (categoryCounts.get(item.category) ?? 0) + 1);
+  const taskCounts = new Map<ToolId, number>();
+  for (const task of tasks) taskCounts.set(task.toolId, (taskCounts.get(task.toolId) ?? 0) + 1);
   const visible = category === '全部' ? matches : matches.filter(({ item }) => item.category === category);
   const sharedAction = home && (category === '全部' || !visible.length) && suggestion?.kind === 'workspace' &&
     sharedModules.some(module => module.id === suggestion.id) ? suggestion : undefined;
   const grid = useRef<HTMLDivElement>(null);
-  const libraryVisible = !home || catalogOpen;
   useCardLight(grid, libraryVisible && library === 'grid');
   useMotionList(grid, visible.map(({ item }) => item.id).join('|') + library, !!query, libraryVisible);
 
@@ -77,19 +87,20 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
   const search = useRef<HTMLInputElement>(null);
   const focusAfterSwitch = useRef<'heading' | 'search' | null>(null);
   const switchTime = useRef(-Infinity);
-  const gesture = useRef({ at: -Infinity, direction: 0, distance: 0, scrolled: false, consumed: false });
+  const wheel = useMemo(overviewWheel, []);
   const touchStart = useRef<{ x: number; y: number; screen: OverviewScreen } | null>(null);
 
   const changeScreen = useCallback((next: OverviewScreen, focus: 'heading' | 'search' = 'heading') => {
     if (next === screen) return;
     focusAfterSwitch.current = focus;
     switchTime.current = performance.now();
+    if (next === 'library') setVisited(true);
     setScreen(next);
   }, [screen]);
 
   useLayoutEffect(() => {
     setScreen(homeVisit.screen);
-    if (homeVisit.screen === 'library') focusAfterSwitch.current = 'heading';
+    if (homeVisit.screen === 'library') { setVisited(true); focusAfterSwitch.current = 'heading'; }
   }, [homeVisit]);
 
   useLayoutEffect(() => {
@@ -119,36 +130,18 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
     function handleWheel(event: WheelEvent) {
       if (event.ctrlKey || event.metaKey || event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
       if (event.target instanceof Element && event.target.closest('.disclosure-scroll')) return;
-      const now = performance.now();
-      const direction = Math.sign(event.deltaY);
-      let run = gesture.current;
-      if (now - run.at > 160 || direction !== run.direction) {
-        run = gesture.current = { at: now, direction, distance: 0, scrolled: false, consumed: false };
-      }
-      run.at = now;
-      if (run.consumed || now - switchTime.current < 420) {
-        run.consumed = true;
-        event.preventDefault();
-        return;
-      }
-      const pane = catalogOpen ? libraryPane.current : launchPane.current;
-      const editor = event.target instanceof Element ? event.target.closest('textarea') : null;
-      if (canScroll(editor, direction) || canScroll(pane, direction)) {
-        run.scrolled = true;
-        return;
-      }
-      // Reaching an edge during a scroll is different from starting a new gesture there.
-      if (run.scrolled || direction !== (catalogOpen ? -1 : 1)) return;
-      event.preventDefault();
       const units = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? 120 : 1;
-      run.distance += Math.abs(event.deltaY) * units;
-      if (run.distance < 30) return;
-      run.consumed = true;
+      if (!wheel(performance.now(), switchTime.current, event.deltaY * units, catalogOpen, () => {
+        const pane = catalogOpen ? libraryPane.current : launchPane.current;
+        const editor = event.target instanceof Element ? event.target.closest('textarea') : null;
+        return canScroll(editor, event.deltaY) || canScroll(pane, event.deltaY);
+      })) return;
+      event.preventDefault();
       changeScreen(catalogOpen ? 'launch' : 'library');
     }
     element.addEventListener('wheel', handleWheel, { passive: false });
     return () => element.removeEventListener('wheel', handleWheel);
-  }, [catalogOpen, changeScreen, home]);
+  }, [catalogOpen, changeScreen, home, wheel]);
 
   function startSwipe(event: TouchEvent) {
     touchStart.current = null;
@@ -168,7 +161,7 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
     if (distance >= 55 && distance > Math.abs(start.x - touch.clientX)) changeScreen(catalogOpen ? 'launch' : 'library');
   }
 
-  const toolLibrary = <section className="tool-library">
+  const toolLibrary = showLibrary && <section className="tool-library">
       <div className="library-heading">
         <div className={home ? 'home-library-title' : undefined}>
           {home && <button className="overview-back icon-button" type="button" aria-label="回到总览" title="回到总览" onClick={() => changeScreen('launch')}><ArrowUp size={17} aria-hidden="true" /></button>}
@@ -195,7 +188,7 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
           if (libraryPane.current) libraryPane.current.scrollTop = 0;
           setCategory(event.target.value);
         }}>
-          {['全部', ...categoryOrder].map(name => <option key={name} value={name}>{name}（{name === '全部' ? matches.length : matches.filter(({ item }) => item.category === name).length}）</option>)}
+          {['全部', ...categoryOrder].map(name => <option key={name} value={name}>{name}（{categoryCounts.get(name) ?? 0}）</option>)}
         </select>
         <span>{tasks.length} 个任务</span>
       </label>
@@ -205,12 +198,12 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
               if (libraryPane.current) libraryPane.current.scrollTop = 0;
               setCategory(name);
             }}>
-            {name}<span>{name === '全部' ? matches.length : matches.filter(({ item }) => item.category === name).length}</span>
+            {name}<span>{categoryCounts.get(name) ?? 0}</span>
           </button>)}
       </MotionGroup> : <MotionGroup className="category-filters" role="group" aria-label="按类别筛选">
           {['全部', ...categoryOrder].map(name => <button type="button" key={name} aria-pressed={category === name}
             className={category === name ? 'selected' : ''} onClick={() => setCategory(name)}>
-            {name}<span>{name === '全部' ? matches.length : matches.filter(({ item }) => item.category === name).length}</span>
+            {name}<span>{categoryCounts.get(name) ?? 0}</span>
           </button>)}
       </MotionGroup>}
       {sharedAction && <button type="button" className="smart-suggestion library-shared-action" onClick={() => onDetect(sharedAction)}>
@@ -221,7 +214,7 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
         const Icon = toolIcons[tool.id];
         const meta = categoryMeta[tool.category];
         const favorite = favorites.includes(tool.id);
-        const openCount = tasks.filter(task => task.toolId === tool.id).length;
+        const openCount = taskCounts.get(tool.id) ?? 0;
         return <article className={`tool-card category-${meta.key}`} key={tool.id} data-motion-key={tool.id}>
           <button type="button" className="tool-card-open" onClick={event => {
             const trigger = event.currentTarget;

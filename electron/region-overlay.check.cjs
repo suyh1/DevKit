@@ -26,7 +26,14 @@ app
       getCursorScreenPoint: () => ({}),
     });
     const owner = Object.assign(new EventEmitter(), {
-      webContents: new EventEmitter(),
+      getContentBounds: () => bounds,
+      webContents: Object.assign(new EventEmitter(), {
+        capturePage: async () =>
+          nativeImage.createFromBitmap(Buffer.alloc(640 * 420 * 4, Buffer.from([0, 0, 0, 255])), {
+            width: 640,
+            height: 420,
+          }),
+      }),
       isVisible() {
         return !this.hidden;
       },
@@ -35,6 +42,7 @@ app
       isDestroyed: () => false,
       hide() {
         this.hidden = true;
+        this.emit('hide');
       },
       show() {
         this.hidden = false;
@@ -42,6 +50,7 @@ app
       focus() {},
     });
     let action = 'drag';
+    let continuations = 0;
     const live = new Set();
     class TestOverlay extends BrowserWindow {
       constructor(options) {
@@ -58,7 +67,7 @@ app
           this.webContents.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 });
       }
       showInactive() {
-        if (action === 'stitch') void this.press(1);
+        if (action === 'stitch') void this.press(++continuations < 3 ? 0 : 1);
       }
       focus() {}
       show() {
@@ -116,7 +125,7 @@ app
       captureImage: async () => ({
         width: 1280,
         height: 840,
-        toRawSync: () => Buffer.alloc(1280 * 840 * 4, Buffer.from([67, 42, 23, 255])),
+        toRaw: () => Buffer.alloc(1280 * 840 * 4, Buffer.from([67, 42, 23, 255])),
       }),
     };
     const native = () => ({
@@ -151,21 +160,24 @@ app
     assert.ok(selected.toBitmap().equals(result.toBitmap()));
     assert.equal(live.size, 0);
     action = 'scroll';
-    const raw = require('node:crypto').randomBytes(1280 * 940 * 4);
+    // First continuation is unchanged and must be rejected without advancing
+    // the matcher. Two successful segments then append exactly 100 rows each.
+    const raw = require('node:crypto').randomBytes(1280 * 1040 * 4);
     for (let i = 3; i < raw.length; i += 4) raw[i] = 255;
     let calls = 0;
     mockMonitor.captureImage = async () => {
-      const offset = calls++ * 1280 * 100 * 4;
-      return { width: 1280, height: 840, toRawSync: () => raw.subarray(offset, offset + 1280 * 840 * 4) };
+      const offset = Math.max(0, Math.floor(calls++ / 2) - 1) * 1280 * 100 * 4;
+      return { width: 1280, height: 840, toRaw: () => raw.subarray(offset, offset + 1280 * 840 * 4) };
     };
     const stitched = nativeImage.createFromBuffer(Buffer.from(await direct(owner, 'scroll')));
-    assert.equal(calls, 2);
-    assert.deepEqual(stitched.getSize(), { width: 480, height: 300 });
+    assert.equal(calls, 8);
+    assert.deepEqual(stitched.getSize(), { width: 480, height: 400 });
     const expected = require('./capture-scroll.cjs').crop(
-      { pixels: raw, width: 1280, height: 940 },
-      [200, 120, 480, 300],
+      { pixels: raw, width: 1280, height: 1040 },
+      [200, 120, 480, 400],
     );
-    for (let i = 0; i < expected.length; i += 4) [expected[i], expected[i + 2]] = [expected[i + 2], expected[i]];
+    for (let i = 0; i < expected.length; i += 4)
+      [expected[i], expected[i + 2]] = [expected[i + 2], expected[i]];
     assert.ok(stitched.toBitmap().equals(expected));
     assert.equal(live.size, 0);
     owner.isDestroyed = () => true; // prevent a warm renderer during the separate pin test

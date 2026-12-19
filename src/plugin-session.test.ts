@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
 import { emptySharingServices } from '../shared/sharing.mjs';
-import { changePluginSession, lockPluginSession, officialPluginStore, refreshOfficialPlugins } from './official-plugins';
+import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
+import { loadClient } from './plugin-client';
+vi.mock('./plugin-client', () => ({ loadClient:vi.fn() }));
+vi.mock('./tool-bindings', () => ({ toolBindings:{} }));
+vi.mock('./search-bindings', () => ({ searchBindings:{} }));
+import { changePluginSession, ensureSearch, lockPluginSession, officialPluginStore, refreshOfficialPlugins } from './official-plugins';
 import { remoteRequest, setRemoteAccess } from './workspace-remote';
 import { canReplace, DraftSession, registerDraftGuard } from './plugin-drafts';
 import { oneTimeSeed, type InputSeed } from './useInputSeed';
@@ -17,7 +22,8 @@ let unsubscribe: () => void;
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal('window', Object.assign(new EventTarget(), { setTimeout, clearTimeout }));
-  vi.stubGlobal('document', { hidden: false });
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden:false }));
+  vi.mocked(loadClient).mockReset();
   vi.stubGlobal('fetch', fetchMock.mockReset());
   unsubscribe = officialPluginStore.subscribe(() => {});
 });
@@ -33,6 +39,80 @@ function connect() {
   changePluginSession(false);
   return refreshOfficialPlugins();
 }
+
+async function bootstrap() {
+  const data = await response().json();
+  data.registry.features[adapterTypes.search] = 'sample-search';
+  return {...data, version:'version-1', access:visitor('甲'), clients:['sample-search'],
+    revisions:{...data.revisions,'sample-search':'v1'}};
+}
+
+it('publishes authorized routes before search, continues version checks during a stalled import and ignores a late result', async () => {
+  const register = vi.fn();
+  let resolve!: () => void;
+  const stalled = new Promise<void>(done => { resolve = done; });
+  vi.mocked(loadClient).mockReturnValueOnce(stalled.then(() => ({register})));
+  setRemoteAccess(visitor('甲'));
+  const initial = await bootstrap();
+  expect(changePluginSession(false, initial)).toBe(true);
+  expect(current().ready).toBe(true);
+  expect(current().registry.workspaces['sample-panel']).toBe('sample-panel');
+  expect(current().searchId).toBe('');
+  expect(fetchMock).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(loadClient).not.toHaveBeenCalled();
+  ensureSearch();
+  fetchMock.mockImplementation(async () => new Response(null, {status:204}));
+  await vi.advanceTimersByTimeAsync(15000);
+  expect(fetchMock).toHaveBeenCalledTimes(5);
+  expect(fetchMock.mock.calls[0][1]?.headers).toEqual({'X-DevKit-Plugin-Version':'version-1'});
+  expect(loadClient).toHaveBeenCalledTimes(1);
+  setRemoteAccess(visitor('乙'));
+  expect(changePluginSession(false, initial)).toBe(false);
+  resolve();
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(register).not.toHaveBeenCalled();
+  expect(loadClient).toHaveBeenCalledTimes(1);
+  expect(current().ready).toBe(false);
+});
+
+it('retries optional search independently and rechecks the visible tab immediately', async () => {
+  const register = vi.fn(() => ({setDesktopActions:vi.fn()}));
+  vi.mocked(loadClient).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({register});
+  setRemoteAccess(visitor('甲'));
+  changePluginSession(false, await bootstrap());
+  ensureSearch();
+  Object.assign(document,{hidden:true});
+  await vi.advanceTimersByTimeAsync(3100);
+  expect(current().searchId).toBe('sample-search');
+  expect(register).toHaveBeenCalledOnce();
+  expect(current().error).toBe('');
+  expect(fetchMock).not.toHaveBeenCalled();
+  fetchMock.mockResolvedValueOnce(response(''));
+  Object.assign(document,{hidden:false});
+  document.dispatchEvent(new Event('visibilitychange'));
+  await vi.advanceTimersByTimeAsync(1);
+  expect(fetchMock).toHaveBeenCalledOnce();
+  expect(current().searchId).toBe('');
+  expect(current().registry.workspaces['sample-panel']).toBeUndefined();
+});
+
+it('reuses unchanged desktop registrations and coalesces bursts into one trailing read', async () => {
+  const registry = createPluginRegistry([]);
+  const revisions = {first:'1',second:'1'};
+  const request = vi.fn(async () => ({registry, plugins:[], styles:[], clients:Object.keys(revisions), revisions:{...revisions}}));
+  Object.assign(window,{devkitPlugins:{ request }});
+  const register = vi.fn(() => ({tools:{}}));
+  vi.mocked(loadClient).mockResolvedValue({register});
+  await refreshOfficialPlugins();
+  expect(current().error).toBe('');
+  expect(register).toHaveBeenCalledTimes(2);
+  revisions.first = '2';
+  await Promise.all(Array.from({length:8}, () => refreshOfficialPlugins()));
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(register).toHaveBeenCalledTimes(3);
+  expect(loadClient).toHaveBeenLastCalledWith('first','2');
+});
 
 it('keeps a mounted route after offline and 503 responses, blocks writes and only removes it after a valid revocation', async () => {
   fetchMock.mockResolvedValueOnce(response()).mockRejectedValueOnce(new TypeError('offline'))

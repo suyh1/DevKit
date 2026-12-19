@@ -1,5 +1,5 @@
 import { useDirectoryDetail } from './useDirectoryDetail';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Copy, Plus, Radar, RefreshCw, Save, Search, Skull, Trash2 } from 'lucide-react';
 import ChangePreview from './ChangePreview';
 import { Modal } from './project-components';
@@ -39,21 +39,39 @@ export default function NetDiagWorkspace({ active, seed, canEdit = true, canCont
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const inFlight = useRef<AbortController | null>(null);
   const load = useCallback(async () => {
+    inFlight.current?.abort();
+    const request = new AbortController();
+    inFlight.current = request;
     setLoading(true);
     try {
-      const data = await opsRequest<{ hostsPath: string; systemHosts: string; profiles: HostProfile[]; ports: PortRow[] }>('net-diag', 'get');
-      setHostsPath(data.hostsPath);
-      setSystemHosts(data.systemHosts);
-      setProfiles(data.profiles);
-      setPorts(data.ports); setSampledAt(new Date().toLocaleTimeString());
-      setSelectedId((prev) => (prev && data.profiles.some((p) => p.id === prev) ? prev : data.profiles[0]?.id || ''));
+      const data = await opsRequest<{ hostsPath: string; systemHosts: string; profiles: HostProfile[]; ports: PortRow[] }>(
+        'net-diag', 'get', { section: tab }, request.signal);
+      if (request.signal.aborted) return;
+      if (tab === 'hosts') {
+        setHostsPath(data.hostsPath);
+        setSystemHosts(data.systemHosts);
+        setProfiles(data.profiles);
+        setSelectedId(prev => {
+          if (!prev && draftRef.current?.id === '') return '';
+          return prev && data.profiles.some(p => p.id === prev) ? prev : data.profiles[0]?.id || '';
+        });
+      } else {
+        setPorts(data.ports);
+        setSampledAt(new Date().toLocaleTimeString());
+      }
       setError('');
-    } catch (e) { setError((e as Error).message); }
-    finally { setLoading(false); }
-  }, []);
+    } catch (e) { if (!request.signal.aborted) setError((e as Error).message); }
+    finally { if (!request.signal.aborted) setLoading(false); }
+  }, [tab]);
 
-  useEffect(() => { if (active) void load(); }, [active, load]);
+  useEffect(() => {
+    if (active) void load();
+    return () => inFlight.current?.abort();
+  }, [active, load]);
   useEffect(() => {
     if (!active) return;
     function followPortLink() {
@@ -72,7 +90,7 @@ export default function NetDiagWorkspace({ active, seed, canEdit = true, canCont
   }, [active]);
 
   const current = profiles.find((p) => p.id === selectedId);
-  const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(current);
+  const dirty = !!draft && (!current || draft.name !== current.name || draft.content !== current.content || draft.enabled !== current.enabled);
   useBeforeUnload(canEdit && dirty);
   const allowSwitch = () => !dirty || confirm({
     title: '放弃 Hosts 方案草稿？', detail: '当前方案有未保存的更改。', confirm: '放弃并继续', cancel: '返回编辑',
@@ -205,10 +223,10 @@ export default function NetDiagWorkspace({ active, seed, canEdit = true, canCont
       {notice && <div className="ops-banner-note" role="status">{notice}</div>}
 
       <SegmentedControl label="网络诊断功能" value={tab}
-        options={[{ value: 'hosts', label: `Hosts 方案管理 (${profiles.length})` }, { value: 'ports', label: `端口占用排查 (${ports.length})` }]}
+        options={[{ value: 'hosts', label: `Hosts 方案管理 (${profiles.length})` }, { value: 'ports', label: sampledAt ? `端口占用排查 (${ports.length})` : '端口占用排查' }]}
         onChange={(v) => setTab(v as 'hosts' | 'ports')} />
 
-      {loading ? <Skeleton kind="list" label="读取系统 Hosts 与监听端口" /> : tab === 'hosts' ? (
+      {loading ? <Skeleton kind="list" label={tab === 'hosts' ? '读取系统 Hosts' : '读取监听端口'} /> : tab === 'hosts' ? (
         <div className="ops-split" data-collapsed={collapsed} {...directory.split}>
           <aside className="ops-card">
             <small style={{ color: 'var(--muted)' }}>系统路径：{hostsPath}</small>

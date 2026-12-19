@@ -174,6 +174,12 @@ The base installation includes **89 offline tools in 7 categories**. Overview, t
 
 ## Project workspaces
 
+Project Center shows 30 entries per page. Search covers the entire current profile. Probes report results in batches of up to 20. Shared navigation uses the permissions returned at sign-in. Optional search loads separately. Global search requests authorized resources when you enter a query.
+
+Keep a full configuration backup before upgrading. Once a monitor has more than 60 samples, DevKit stores its history in a separate file under `configs/monitor/`. Keep this directory together when migrating. Older releases cannot read split histories. Restore a pre-upgrade backup before downgrading.
+
+Quick Transfer can hash files in the background and upload binary chunks to a compatible host. Older hosts continue to accept Base64. Paused uploads resume from the last confirmed offset in the same tab within ten minutes.
+
 Use **Ctrl/Cmd + K** to find tasks, tools or visible resources. Search open tabs from the task bar. Narrow layouts collapse categories and switch between the selected task and its directory.
 
 - **Tool recipes** support a preview before importing a workflow. Only supported steps and permitted parameters are exported. Run up to 50 text files (16 MiB total), pause after a file, retry one failure and save a ZIP of numbered outputs with a manifest.
@@ -231,6 +237,8 @@ From another device on the same trusted LAN, open `http://<host-ip>:8765` and en
 SSH management supports Windows x64, Linux amd64, Linux ARM64 and macOS on Apple Silicon. DevKit reuses a previously deployed runtime or Node.js 24+ available to the SSH account. The first three targets also support an optional portable runtime from the managing host. macOS targets use their own Node.js 24+. The standalone server shares the desktop app’s permission checks and operations workspaces.
 
 ## Screen capture
+
+Capture waits for the window to hide and checks the captured pixels for traces of the app or its scrolling toolbar. On Linux, DevKit also checks X11 mapping when /usr/bin/xwininfo is available. If it cannot verify a frame, try again or paste a system screenshot. The limits are 48 megapixels per screen and 64 megapixels across screens. Linux uses software rendering by default. To test acceleration with your driver, start the app with `DEVKIT_LINUX_GPU=1`. Remove the variable and restart to return to software rendering.
 
 Open **Screen Capture** under **Color & Design**. Click Capture or enable Ctrl+Shift+X (⌘⇧X on Mac) for this session. Drag a region, click a highlighted window, or press Esc to cancel. Crop, sample colors, add arrows, shapes, text, pen strokes or pixelation, then copy, save a PNG, pin the image or send it to an enabled image receiver. Close a pin with Esc or its close button.
 

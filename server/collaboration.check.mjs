@@ -82,6 +82,18 @@ test('quick links isolate ports and clients while serving the desktop inbox with
   assert.equal((await fetch(new URL(a.pathname, b.origin))).status, 404);
   assert.equal((await post(a, '', 'list')).status, 401);
   assert.equal((await post(a, alice, 'send', { text: 'blocked', hours: 1 }, b.origin)).status, 403);
+  const binary = await ok(a, alice, 'begin', { name: 'data.bin', size: 3, hours: 1, binary: true });
+  assert.equal(binary.binary, true);
+  const sendBytes = (cookie, offset, body, origin = a.origin) => fetch(new URL('api/transfer/part', a), {
+    method: 'POST', headers: { cookie, origin, 'Content-Type': 'application/octet-stream',
+      'X-DevKit-Upload': binary.id, 'X-DevKit-Offset': String(offset) }, body,
+  });
+  assert.equal((await sendBytes(eve, 0, 'x')).status, 404);
+  assert.equal((await sendBytes(alice, 0, 'x', b.origin)).status, 403);
+  assert.equal((await sendBytes(alice, -1, 'x')).status, 400);
+  assert.equal((await sendBytes(alice, 0, Buffer.alloc(1024 * 1024 + 1))).status, 413);
+  assert.deepEqual(await (await sendBytes(alice, 0, 'abc')).json(), { offset: 3 });
+  await ok(a, alice, 'cancel', { id: binary.id });
   const { id, publisherKey } = await ok(a, alice, 'send', { text: 'secret', hours: 1, password: 'pickup', rememberPickup: true });
   const proof = { id, key: publisherKey };
   assert.equal((await ok(a, alice, 'recall', proof)).password === 'pickup', true);
@@ -178,6 +190,8 @@ test('shared web portal exposes read-only configured transfer quick links to aut
   });
   assert.equal(login.status, 200);
   const cookie = login.headers.get('set-cookie').split(';')[0];
+  assert.equal((await fetch(origin + '/api/transfer/part', { method: 'POST', headers: {
+    cookie, origin, 'Content-Type': 'application/octet-stream' }, body: 'abc' })).status, 403);
   // Can view desktop-configured quick links
   const res = await fetch(`${origin}/api/transfer/links-get`, {
     method: 'POST', headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json' }, body: '{}',
@@ -192,4 +206,28 @@ test('shared web portal exposes read-only configured transfer quick links to aut
     method: 'POST', headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ ports: [] }),
   });
   assert.ok([403, 404].includes(saveAttempt.status));
+});
+
+test('upload queues preserve offsets, ownership, authorization, resume and digest checks', async t => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'devkit-transfer-parts-'));
+  const store = await createCollabStore(directory);
+  t.after(async () => { await store.close(); await rm(directory, { recursive: true, force: true }); });
+  const owner = { owner: 'owner' };
+  const send = (action, input, access = owner) => store.request('transfer', action, input, access);
+  const options = { name: 'part.bin', size: 6, hours: 1, binary: true, resumeToken: randomBytes(32).toString('hex'),
+    sha256: createHash('sha256').update('abcdef').digest('hex') };
+  const { id } = await send('begin', options);
+  const other = await send('begin', { ...options, resumeToken: randomBytes(32).toString('hex') });
+  const part = { id, offset: 0, data: new Uint8Array(Buffer.from('abc')) };
+  await assert.rejects(send('part', part, { ...owner, authorize() { throw new Error('revoked'); } }), /revoked/);
+  await assert.rejects(send('part', part, { owner: 'other' }), /上传已结束/);
+  await assert.rejects(send('part', { ...part, data: Uint8Array.of() }), /无效/);
+  await Promise.all([send('part', part), send('part', { ...part, id: other.id })]);
+  assert.equal((await send('begin', options)).offset, 3);
+  await assert.rejects(send('part', part), /位置/);
+  await Promise.all([send('part', { id, offset: 3, data: Buffer.from('def').toString('base64') }),
+    send('part', { id: other.id, offset: 3, data: Buffer.from('abc') }), send('finish', { id })]);
+  assert.equal((await send('begin', options)).complete, true);
+  await assert.rejects(send('finish', { id: other.id }), /SHA-256/);
+  assert.deepEqual((await send('list', {})).map(item => item.id), [id]);
 });
