@@ -339,7 +339,13 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       if (previous?.id === plugin.id) return previous.entry;
       let entry;
       try { entry = verifiedEntry(data.proof,plugin.id,data.sha256,data); }
-      catch { /* Invalid signed records remain unavailable until replaced. */ }
+      catch { /* Invalid signed records cannot authorize a package. */ }
+      if (!entry) {
+        // A same-size repair may share the rejected file's timestamps. Only
+        // evict that exact marker, never a newer record or a rollback parent.
+        if (records.get(plugin.id)?.data === data) records.delete(plugin.id);
+        return;
+      }
       signed.set(data, { id:plugin.id, entry });
       return entry;
     }

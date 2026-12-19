@@ -2,6 +2,8 @@ import { fixtureCatalog, historicalCatalog, pluginManifest, publicKey, signedCat
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import http from 'node:http';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { listen, closeListener } from './http-listener.mjs';
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -577,6 +579,36 @@ test('warm runtime projections isolate callers and recheck signed markers, CLI c
   assert.throws(()=>host.publicFile(id,'sketch.min.js'));
   await writeFile(publicFile,bytes);
   assert.equal(host.runtime().revisions[id],sha256);
+});
+
+test('a rejected marker is rechecked after an equal-size repair in one filesystem tick', async t => {
+  const { first, store, create, directory } = await offlineFixture(t);
+  const { id, sha256 } = first.item;
+  await writeFile(first.archive, first.bytes);
+  await store.importFile(first.archive);
+  const file = path.join(directory, id + '.json');
+  const original = await readFile(file, 'utf8');
+  const record = JSON.parse(original);
+  record.proof.signature = (record.proof.signature[0] === 'a' ? 'b' : 'a') + record.proof.signature.slice(1);
+  const damaged = JSON.stringify(record);
+  assert.equal(Buffer.byteLength(damaged), Buffer.byteLength(original));
+  await writeFile(file, damaged);
+  const host = create();
+  const stat = fs.lstatSync;
+  const fixed = stat(file, { bigint: true });
+  // Simulate two writes in the same timestamp tick. Keep all real disk reads
+  // and verification intact and restore the named import before yielding.
+  const stub = t.mock.method(fs, 'lstatSync', (name, options) =>
+    name === file && options?.bigint ? fixed : stat(name, options));
+  try {
+    syncBuiltinESMExports();
+    assert.equal(host.runtime().revisions[id], undefined);
+    fs.writeFileSync(file, original);
+    assert.equal(host.runtime().revisions[id], sha256);
+  } finally {
+    stub.mock.restore();
+    syncBuiltinESMExports();
+  }
 });
 
 test('entry digests revoke non-empty, same-size and missing files and a verified reinstall repairs them', async t => {
