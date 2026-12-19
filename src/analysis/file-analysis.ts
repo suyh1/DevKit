@@ -1,6 +1,7 @@
 import { largeReport, largeReports } from './large-reports';
 import { csv, type Opt } from './tabular';
 import { inspectBinaryStruct } from './binary-struct';
+import { lineCounts } from '../line-counts';
 export type FileReport = {
   summary: string;
   rows: string;
@@ -12,10 +13,8 @@ export type FileReport = {
   sourceText?: string;
 };
 export type ArchiveEntry = { name: string; size: number; packed: number; crc: number };
-export function archiveEntries(bytes: ArrayBuffer) {
-  const v = new DataView(bytes),
-    data = new Uint8Array(bytes),
-    entries: ArchiveEntry[] = [];
+function directoryEnd(bytes: ArrayBuffer) {
+  const v = new DataView(bytes);
   let e = bytes.byteLength - 22;
   for (; e >= Math.max(0, bytes.byteLength - 65557); e--)
     if (v.getUint32(e, true) === 0x06054b50 && e + 22 + v.getUint16(e + 20, true) === bytes.byteLength) break;
@@ -23,7 +22,14 @@ export function archiveEntries(bytes: ArrayBuffer) {
     throw Error('没有有效的 ZIP 中央目录');
   const count = v.getUint16(e + 10, true);
   if (count === 65535 || v.getUint16(e + 4, true) !== 0) throw Error('暂不支持 ZIP64 或分卷归档');
-  let at = v.getUint32(e + 16, true);
+  return { e, count, offset: v.getUint32(e + 16, true) };
+}
+export function archiveEntries(bytes: ArrayBuffer, start = 0) {
+  const { e, count, offset } = directoryEnd(bytes);
+  let at = offset - start;
+  if (at < 0 || at > e) throw Error('中央目录偏移无效');
+  const v = new DataView(bytes), data = new Uint8Array(bytes), entries: ArchiveEntry[] = [];
+  const decoder = new TextDecoder();
   for (let i = 0; i < count; i++) {
     if (at + 46 > e || v.getUint32(at, true) !== 0x02014b50) throw Error('中央目录损坏');
     const len = v.getUint16(at + 28, true),
@@ -31,7 +37,7 @@ export function archiveEntries(bytes: ArrayBuffer) {
       comment = v.getUint16(at + 32, true),
       end = at + 46 + len;
     if (end + extra + comment > e) throw Error('目录项超出文件范围');
-    const name = new TextDecoder().decode(data.subarray(at + 46, end));
+    const name = decoder.decode(data.subarray(at + 46, end));
     if (!name.endsWith('/'))
       entries.push({
         name,
@@ -45,9 +51,15 @@ export function archiveEntries(bytes: ArrayBuffer) {
 }
 const hex = (bytes: Uint8Array) =>
   Array.from(bytes, (b) => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
+async function readDirectory(file: File) {
+  const start = Math.max(0, file.size - 65557);
+  const tail = await file.slice(start).arrayBuffer();
+  const { offset, e } = directoryEnd(tail);
+  if (offset > start + e) throw Error('中央目录偏移无效');
+  return start <= offset ? archiveEntries(tail, start) : archiveEntries(await file.slice(offset).arrayBuffer(), offset);
+}
 async function zip(file: File, right?: File): Promise<FileReport> {
-  const bytes = await file.arrayBuffer(),
-    a = archiveEntries(bytes);
+  const a = await readDirectory(file);
   function groups(entries: ArchiveEntry[], base: boolean) {
     const result = new Map<string, ArchiveEntry[]>();
     for (const e of entries) {
@@ -77,7 +89,7 @@ async function zip(file: File, right?: File): Promise<FileReport> {
       ]),
     };
   const left = groups(a, false),
-    b = groups(archiveEntries(await right.arrayBuffer()), false),
+    b = groups(await readDirectory(right), false),
     rows: unknown[][] = [['状态', '路径', '旧字节', '新字节', '增长字节']];
   for (const k of new Set([...left.keys(), ...b.keys()])) {
     const x = left.get(k) ?? [],
@@ -96,19 +108,19 @@ async function zip(file: File, right?: File): Promise<FileReport> {
               : '';
     if (status) rows.push([status, k, before, after, after - before]);
   }
-  return { summary: rows.length - 1 + ' 项差异', rows: csv(rows) };
+  return { summary: rows.length - 1 + ' 项差异 · 按路径、大小和 CRC32 比较，重复路径不自动配对', rows: csv(rows) };
 }
 export async function analyzeFile(id: string, file: File, o: Opt, right?: File): Promise<FileReport> {
   if (file.size > 128 * 1024 * 1024 || (right?.size ?? 0) > 128 * 1024 * 1024)
     throw Error('单个文件上限 128 MiB');
   if (largeReports.has(id)) return largeReport(id, file, right, o);
   if (id === 'zip-inventory') return zip(file, right);
-  const bytes = await file.arrayBuffer(),
-    raw = new Uint8Array(bytes);
   if (id === 'file-signature') {
-    const { fileTypeFromBuffer } = await import('file-type'),
-      type = await fileTypeFromBuffer(raw).catch(() => undefined);
-    const ext = file.name.split('.').at(-1)?.toLowerCase() ?? '',
+    const { fileTypeFromBlob } = await import('file-type');
+    const raw = new Uint8Array(await file.slice(0, 256).arrayBuffer());
+    let failed = false;
+    const type = await fileTypeFromBlob(file).catch(() => { failed = true; return undefined; });
+    const ext = file.name.lastIndexOf('.') > 0 ? file.name.split('.').at(-1)?.toLowerCase() : '',
       aliases: Record<string, string[]> = {
         jpg: ['jpeg', 'jfif'],
         tif: ['tiff'],
@@ -119,8 +131,8 @@ export async function analyzeFile(id: string, file: File, o: Opt, right?: File):
       summary: type
         ? type.mime +
           ' · ' +
-          (ext === type.ext || aliases[type.ext]?.includes(ext) ? '扩展名匹配' : '扩展名与签名不符')
-        : '未识别签名',
+          (!ext ? '无扩展名' : ext === type.ext || aliases[type.ext]?.includes(ext) ? '扩展名匹配' : '扩展名与签名不符')
+        : failed ? '无法解析签名，文件可能不完整' : '未识别签名',
       rows: csv([
         ['偏移', '十六进制（前 256 字节）'],
         ...Array.from({ length: Math.ceil(Math.min(raw.length, 256) / 16) }, (_, i) => [
@@ -130,6 +142,7 @@ export async function analyzeFile(id: string, file: File, o: Opt, right?: File):
       ]),
     };
   }
+  const bytes = await file.arrayBuffer(), raw = new Uint8Array(bytes);
   if (id === 'encoding-repair') {
     const bom =
       raw[0] === 255 && raw[1] === 254
@@ -139,17 +152,17 @@ export async function analyzeFile(id: string, file: File, o: Opt, right?: File):
           : raw[0] === 239 && raw[1] === 187 && raw[2] === 191
             ? 'utf-8'
             : '';
-    let encoding = o.encoding || 'auto';
+    let encoding = o.encoding || 'auto', decoded: string | undefined;
     if (encoding === 'auto') {
       encoding = bom || 'utf-8';
       if (!bom)
         try {
-          new TextDecoder('utf-8', { fatal: true }).decode(raw);
+          decoded = new TextDecoder('utf-8', { fatal: true }).decode(raw);
         } catch {
           encoding = 'gb18030';
         }
     }
-    let text = new TextDecoder(encoding).decode(raw);
+    let text = decoded ?? new TextDecoder(encoding).decode(raw);
     if (o.repair === 'gbk') {
       const { default: iconv } = await import('iconv-lite');
       const recovered = iconv.encode(text, 'gb18030');
@@ -161,6 +174,8 @@ export async function analyzeFile(id: string, file: File, o: Opt, right?: File):
         throw Error('文本含无法还原为 Latin-1 字节的字符');
       text = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(text, (c) => c.charCodeAt(0)));
     }
+    const { crlf, lf, cr } = lineCounts(text).lineEndings;
+    const replacement = text.indexOf('\uFFFD');
     const dest = o.dest || 'utf-8';
     let out: Uint8Array<ArrayBuffer>;
     if (dest === 'utf-8') out = new TextEncoder().encode(text);
@@ -179,13 +194,12 @@ export async function analyzeFile(id: string, file: File, o: Opt, right?: File):
         encoding.toUpperCase() +
         ' · BOM ' +
         (bom || '无') +
-        (text.includes('\uFFFD') ? ' · 含替代字符，部分原文可能已丢失' : ''),
+        (replacement >= 0 ? ' · 含替代字符，部分原文可能已丢失' : ''),
       rows: csv([
         ['检查', '结果'],
         ['前 64 字节', hex(raw.slice(0, 64))],
-        ['CRLF', (text.match(/\r\n/g) ?? []).length],
-        ['LF', (text.match(/(?<!\r)\n/g) ?? []).length],
-        ['CR', (text.match(/\r(?!\n)/g) ?? []).length],
+        ['CRLF', crlf], ['LF', lf], ['CR', cr],
+        ...(replacement < 0 ? [] : [['首个替代符位置（UTF-16，从 1 开始）', replacement + 1]]),
       ]),
       sourceText: text.slice(0, 20000),
       blob: new Blob([out]),
@@ -195,12 +209,23 @@ export async function analyzeFile(id: string, file: File, o: Opt, right?: File):
   if (id === 'cert-inspect') {
     await import('reflect-metadata');
     const { X509Certificate, SubjectAlternativeNameExtension } = await import('@peculiar/x509');
-    const pem = new TextDecoder().decode(raw).match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/);
-    const cert = new X509Certificate(pem?.[0] ?? bytes),
+    const certificates = new TextDecoder().decode(raw).match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g);
+    const count = certificates?.length ?? 1;
+    const index = Number(o.certificateIndex?.trim() || 1);
+    if (!Number.isInteger(index) || index < 1 || index > count) throw Error('证书序号需在 1 到 ' + count + ' 之间');
+    const cert = new X509Certificate(certificates?.[index - 1] ?? bytes),
       sans = cert.getExtension(SubjectAlternativeNameExtension)?.names.items ?? [];
-    const host = (o.host ?? '').toLowerCase().replace(/\.$/, ''),
-      match = sans.some((s) => {
-        const n = s.value.toLowerCase();
+    function normalize(value: string) {
+      const text = value.trim().toLowerCase().replace(/\.$/, '');
+      if (!text || /[/?#@\s]/.test(text)) return '';
+      try {
+        return new URL('https://' + (text.includes(':') && !text.startsWith('[') ? '[' + text + ']' : text)).hostname;
+      } catch { return ''; }
+    }
+    const host = normalize(o.host ?? '');
+    if (o.host?.trim() && !host) throw Error('请输入要核对的域名或 IP 地址，不含协议、路径或端口');
+    const match = sans.some((s) => {
+        const n = s.value.startsWith('*.') ? '*.' + normalize(s.value.slice(2)) : normalize(s.value);
         return (
           ['dns', 'ip'].includes(s.type.toLowerCase()) &&
           (n === host ||
@@ -213,7 +238,7 @@ export async function analyzeFile(id: string, file: File, o: Opt, right?: File):
     const remaining = +cert.notAfter - now;
     return {
       summary:
-        now < +cert.notBefore ? '尚未生效' : remaining <= 0 ? '已过期' : '在有效期内',
+        '证书 ' + index + ' / ' + count + ' · ' + (now < +cert.notBefore ? '尚未生效' : remaining <= 0 ? '已过期' : '在有效期内'),
       rows: csv([
         ['字段', '值'],
         ['主题', cert.subject],
@@ -221,6 +246,8 @@ export async function analyzeFile(id: string, file: File, o: Opt, right?: File):
         ['序列号', cert.serialNumber],
         ['生效', cert.notBefore.toISOString()],
         ['到期', cert.notAfter.toISOString()],
+        ['生效（本地时间）', cert.notBefore.toLocaleString()],
+        ['到期（本地时间）', cert.notAfter.toLocaleString()],
         ['剩余有效期', remaining <= 0 ? '已过期' : remaining < 86_400_000 ? '不足 1 天' : Math.floor(remaining / 86_400_000) + ' 天'],
         ['SHA-256', hex(new Uint8Array(await cert.getThumbprint('SHA-256'))).replace(/ /g, ':')],
         ['SAN', sans.map((s) => s.type + ': ' + s.value).join('\n')],

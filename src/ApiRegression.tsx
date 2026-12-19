@@ -1,6 +1,8 @@
 import FloatingDetails from './FloatingDetails';
 import { TextInput } from './TextControl';
-import { useEffect, useRef, useState } from 'react';
+import { usePageSlice } from './usePageSlice';
+import ResultPager from './ResultPager';
+import { useMemo, useEffect, useRef, useState } from 'react';
 import type { ApiEnvironment, ApiProject } from '../shared/api-workspace.mjs';
 import { buildApiRequest, validateRequestSchemas, responseContract, validateResponseSchema } from './api-request';
 import { sendHttp, cancelHttp } from './http-api';
@@ -91,10 +93,14 @@ export default function ApiRegression({
   const resume = useRef<(() => void) | null>(null);
   const userPaused = useRef(false);
   const actions = useRef<HTMLDivElement>(null);
-  const cases = batch.length ? batch.filter(row => chosen.includes(row.index)) : [singleCase];
+  const endpointIndex = useMemo(() => new Map(project.endpoints.map(endpoint => [endpoint.id, endpoint])), [project.endpoints]);
+  const selection = useMemo(() => new Set(chosen), [chosen]);
+  const retries = useMemo(() => new Set(retryRows), [retryRows]);
+  const cases = useMemo(() => batch.length ? batch.filter(row => selection.has(row.index)) : [singleCase], [batch, selection]);
+  const log = usePageSlice(report, dataset, 25);
   const total = cases.length * steps.length;
   const writes = steps.flatMap((step, i) => {
-    const method = project.endpoints.find(e => e.id === step.id)?.method;
+    const method = endpointIndex.get(step.id)?.method;
     return method && !['GET', 'HEAD', 'OPTIONS'].includes(method) ? [`步骤 ${i + 1}（${method}）`] : [];
   });
   function resetReport() {
@@ -145,7 +151,7 @@ export default function ApiRegression({
   }
   async function run(retry = false) {
     if (invalidBatch || sending || active.current || reading || !canSendHttp() || !steps.length) return;
-    const selected = retry ? cases.filter(row => retryRows.includes(row.index)) : cases;
+    const selected = retry ? cases.filter(row => retries.has(row.index)) : cases;
     const limit = selected.length * steps.length;
     if (!limit || limit > runLimit) { setNotice('每次最多发送 ' + runLimit + ' 个请求。请减少步骤或用例。'); return; }
     const panel = actions.current?.closest<HTMLDetailsElement>('.api-regression');
@@ -165,9 +171,9 @@ export default function ApiRegression({
     active.current = controller;
     onBusy(true); resetReport(); unpause();
     const failures: number[] = [];
-    const results: ResultRow[] = selected.flatMap(c => steps.map(s => ({
-      caseKey: c.key, step: s.stepId, rule: fingerprint(JSON.stringify([s.id, s.status, s.pointer, s.variable,
-        project.endpoints.find(e => e.id === s.id)?.responses])), status: 'pending' as const, ms: 0,
+    const rules = steps.map(s => fingerprint(JSON.stringify([s.id, s.status, s.pointer, s.variable, endpointIndex.get(s.id)?.responses])));
+    const results: ResultRow[] = selected.flatMap(c => steps.map((s, i) => ({
+      caseKey: c.key, step: s.stepId, rule: rules[i], status: 'pending' as const, ms: 0,
     })));
     try {
       outer: for (const [r, row] of selected.entries()) {
@@ -176,7 +182,7 @@ export default function ApiRegression({
         for (const [i, step] of steps.entries()) {
           const at = r * steps.length + i;
           const record = results[at];
-          const endpoint = project.endpoints.find(e => e.id === step.id);
+          const endpoint = endpointIndex.get(step.id);
           const title = (row.index ? '用例 ' + row.index + ' · ' : '') + '步骤 ' + (i + 1) + '（' + step.stepId.slice(0, 8) + '） · ' + (endpoint?.name || '接口已移除');
           if (userPaused.current) await new Promise<void>(resolve => { resume.current = resolve; });
           const start = performance.now();
@@ -269,7 +275,7 @@ export default function ApiRegression({
                 {cases.length === batch.length ? '清空选择' : '选择全部用例'}
               </button>
               <div className="regression-results">{batch.map(row => <label key={row.index}>
-                <input type="checkbox" checked={chosen.includes(row.index)} onChange={event => {
+                <input type="checkbox" checked={selection.has(row.index)} onChange={event => {
                   resetReport(); setChosen(event.target.checked ? [...chosen, row.index] : chosen.filter(n => n !== row.index));
                 }} /> 用例 {row.index} {row.key.startsWith('row-') ? '' : ' · ' + row.key.slice(0,8)}
               </label>)}</div>
@@ -280,7 +286,7 @@ export default function ApiRegression({
         </details>
         {!!batch.length && <p className="regression-budget" role="status">
           {cases.length} 个用例 × {steps.length} 步，最多 {total} 个请求。{writes.length ? '可能写入的步骤有 ' + writes.join('、') : ''}
-          {total > runLimit && '已超过 500 个请求上限，请减少步骤或用例。'}
+          {total > runLimit && `已超过 500 个请求上限 ${total - runLimit} 个，请减少步骤或用例。`}
         </p>}
         <div className="regression-actions" ref={actions}>
 
@@ -363,8 +369,9 @@ export default function ApiRegression({
         </div>
       </fieldset>
       {notice && <p role="status">{notice}</p>}
-      {!!report.length && <ol aria-label="回归运行记录" aria-live="polite" className="regression-results">
-        {report.map((r, i) => <li key={i}>{r}</li>)}
+      <ResultPager page={log.page} pages={log.pages} onPage={log.onPage} label="回归记录分页" jumpLabel="跳转到运行记录页" />
+      {!!report.length && <ol start={log.start + 1} aria-label="回归运行记录" aria-live="polite" className="regression-results">
+        {log.items.map((r, i) => <li key={log.start + i}>{r}</li>)}
       </ol>}
       {batch.length > 0 && failed.length > 0 && !active.current && <fieldset disabled={sending || reading}>
         <legend>失败用例 · 已选 {retryRows.length} / {failed.length}</legend>
@@ -375,7 +382,7 @@ export default function ApiRegression({
           <button className="secondary-button" disabled={!retryRows.length || !canSendHttp()} onClick={() => void run(true)}>重跑所选</button>
         </div>
         <div className="regression-retry">{failed.map(i => <label key={i}>
-          <input type="checkbox" checked={retryRows.includes(i)} onChange={e => setRetryRows(e.target.checked ? [...retryRows, i] : retryRows.filter(n => n !== i))} />
+          <input type="checkbox" checked={retries.has(i)} onChange={e => setRetryRows(e.target.checked ? [...retryRows, i] : retryRows.filter(n => n !== i))} />
           用例 {i}
         </label>)}</div>
       </fieldset>}

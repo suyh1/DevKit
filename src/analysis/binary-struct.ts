@@ -284,10 +284,17 @@ export function parseCustomBinary(raw: Uint8Array, specText: string): { format: 
   const fields: FieldRow[] = [];
   let offset = 0;
   for (const item of spec) {
-    if (offset >= raw.length) break;
     const name = String(item.name || `field_${fields.length}`);
     const type = item.type || 'u8';
     const remaining = raw.length - offset;
+    const variable = type === 'bytes' || type === 'utf8' || type === 'ascii';
+    const expected = variable ? Number(item.length ?? (remaining || 1)) :
+      type === 'crc16-modbus' || /^[iu]16/.test(type) ? 2 : /^[iuf]32/.test(type) ? 4 : 1;
+    if (!Number.isSafeInteger(expected) || expected < 1) throw Error('字段 ' + name + ' 的字节数必须是正整数');
+    if (remaining < expected) {
+      addField(fields, raw, offset, remaining, name, '字节不足', '截断，需 ' + expected + ' B，剩余 ' + remaining + ' B');
+      break;
+    }
     if (type === 'u8' || type === 'i8' || type === 'bits') {
       const val = type === 'i8' ? view.getInt8(offset) : raw[offset];
       let note = '';
@@ -298,7 +305,6 @@ export function parseCustomBinary(raw: Uint8Array, specText: string): { format: 
       addField(fields, raw, offset, 1, name, String(val), note);
       offset += 1;
     } else if (type === 'u16be' || type === 'u16le' || type === 'i16be' || type === 'i16le' || type === 'crc16-modbus') {
-      if (remaining < 2) { addField(fields, raw, offset, remaining, name, '字节不足', '截断'); break; }
       const le = type.endsWith('le') || type === 'crc16-modbus';
       const val = type.startsWith('i') ? view.getInt16(offset, le) : view.getUint16(offset, le);
       let note: string = type;
@@ -309,16 +315,16 @@ export function parseCustomBinary(raw: Uint8Array, specText: string): { format: 
       addField(fields, raw, offset, 2, name, type === 'crc16-modbus' ? `0x${val.toString(16).padStart(4, '0').toUpperCase()}` : String(val), note);
       offset += 2;
     } else if (type === 'u32be' || type === 'u32le' || type === 'i32be' || type === 'i32le' || type === 'f32be' || type === 'f32le') {
-      if (remaining < 4) { addField(fields, raw, offset, remaining, name, '字节不足', '截断'); break; }
       const le = type.endsWith('le');
       const val = type.startsWith('f') ? view.getFloat32(offset, le).toPrecision(6) : type.startsWith('i') ? String(view.getInt32(offset, le)) : String(view.getUint32(offset, le));
       addField(fields, raw, offset, 4, name, val, type);
       offset += 4;
     } else {
-      const len = Math.min(remaining, Math.max(1, Number(item.length) || remaining));
-      const slice = raw.subarray(offset, offset + len);
+      if (!variable) throw Error('未知字段类型：' + type);
+      const len = expected;
+      const slice = raw.subarray(offset, offset + Math.min(len, 2048));
       const val = type === 'utf8' ? new TextDecoder().decode(slice) : type === 'ascii' ? toAscii(slice) : toHex(slice);
-      addField(fields, raw, offset, len, name, val, `${type} (${len} B)`);
+      addField(fields, raw, offset, len, name, val, `${type} (${len} B)` + (slice.length < len ? '，仅预览前 2048 字节' : ''));
       offset += len;
     }
   }

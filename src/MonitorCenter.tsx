@@ -1,9 +1,11 @@
+import { usePageSlice } from './usePageSlice';
+import ResultPager from './ResultPager';
 import { TextInput } from './TextControl';
 import MonitorContentRule from './MonitorContentRule';
 import { normalizeContentRule } from '../shared/monitor-content.mjs';
 import Skeleton from './Skeleton';
 import SegmentedControl from './SegmentedControl';
-import { useEffect, useRef, useState } from 'react';
+import { useMemo, useEffect, useRef, useState } from 'react';
 import { Activity, Plus, RefreshCw, Search, Pencil, Trash2, Play, Pause, ShieldCheck } from 'lucide-react';
 import { monitorRequest, monitorSourceKey, monitorSourceLink } from './monitor-api';
 import type { Monitor, MonitorConfig, MonitorSource, MonitorState } from './monitor-api';
@@ -47,8 +49,9 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
   const detailRef = useRef<HTMLElement>(null), listRef = useRef<HTMLDivElement>(null);
   const [details, setDetails] = useState(false);
   const restoreCard = useRef<HTMLButtonElement | null>(null);
-  function selectMonitor(id: string) {
-    restoreCard.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
+  function selectMonitor(id: string, trigger: HTMLButtonElement) {
+    restoreOffset.current = listRef.current?.scrollTop ?? 0;
+    restoreCard.current = trigger;
     setSelected(id);
     setDetails(true);
     requestAnimationFrame(() => {
@@ -62,6 +65,7 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
       const card = restoreCard.current?.isConnected ? restoreCard.current
         : listRef.current?.querySelector<HTMLButtonElement>('.monitor-card-select[aria-pressed="true"]')
           ?? listRef.current?.querySelector<HTMLButtonElement>('.monitor-card-select');
+      if (listRef.current) listRef.current.scrollTop = restoreOffset.current;
       card?.focus({ preventScroll: true });
       card?.scrollIntoView({ block: 'nearest' });
     });
@@ -112,8 +116,30 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
     }).catch(error => { if (current) setSourceError(error.message); });
     return () => { current = false; };
   }, [active, editing]);
-  const related = sourceFilter ? data?.monitors.filter(item => item.source && monitorSourceKey(item.source) === sourceFilter) : data?.monitors;
-  const visible = related?.filter(item => (!search || [item.name, item.url, item.host, item.sourceHost, item.executionHost].join(' ').toLowerCase().includes(search.toLowerCase())) && (filter === 'all' || filter === item.state)) || [];
+  const related = useMemo(() => sourceFilter
+    ? data?.monitors.filter(item => item.source && monitorSourceKey(item.source) === sourceFilter)
+    : data?.monitors, [data?.monitors, sourceFilter]);
+  const { counts, delayed, entries } = useMemo(() => {
+    const counts = new Map<string, number>([['all', related?.length ?? 0]]);
+    let delayed = 0;
+    const entries = (related ?? []).map(item => {
+      counts.set(item.state, (counts.get(item.state) ?? 0) + 1);
+      if (item.delayed) delayed++;
+      return { item, text: [item.name, item.url, item.host, item.sourceHost, item.executionHost].join(' ').toLowerCase() };
+    });
+    return { counts, delayed, entries };
+  }, [related]);
+  const visible = useMemo(() => {
+    const term = search.toLowerCase();
+    return entries.filter(({ item, text }) => (filter === 'all' || filter === item.state) && text.includes(term)).map(row => row.item);
+  }, [entries, filter, search]);
+  const cards = usePageSlice(visible, JSON.stringify([sourceFilter, search, filter]), 20);
+  const restoreOffset = useRef(0);
+  useEffect(() => {
+    if (!details || !selected) return;
+    const index = visible.findIndex(item => item.id === selected);
+    if (index >= 0 && Math.floor(index / 20) !== cards.page) cards.onPage(Math.floor(index / 20));
+  }, [details, selected, visible, cards.page]);
   function addMonitor() {
     if (!guard('monitor', 'edit')) return;
     if (sourceFilter?.startsWith('source:projects:')) {
@@ -129,9 +155,8 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
     open();
   }
   const inspected = details ? related?.find(item => item.id === selected) : undefined;
-  const current = inspected ?? visible.find(item => item.id === selected) ?? visible[0];
+  const current = inspected ?? cards.items.find(item => item.id === selected) ?? cards.items[0];
   const detailId = inspected || related?.length === 1 ? current?.id : undefined;
-  const delayed = related?.filter(item => item.delayed).length ?? 0;
   function refresh() {
     if (working.current) return;
     if (reading.current) return reading.current;
@@ -190,12 +215,16 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
     {data?.storageError && <p className="pc-error" role="alert">监控记录保存失败：{data.storageError}。请检查主机配置目录权限与磁盘空间。</p>}
     {!!data?.monitors.length && <div className="monitor-metrics monitor-filters" role="group" aria-label="按监控状态查看">{filters.map(key =>
       <button key={key} aria-pressed={filter === key} onClick={() => {setDetails(false);setFilter(key)}}>
-        <span>{key==='all'?'全部监控':labels[key]}</span><strong>{related?.filter(item=> key==='all'||item.state===key).length??0}</strong>
+        <span>{key==='all'?'全部监控':labels[key]}</span><strong>{counts.get(key) ?? 0}</strong>
       </button>)}</div>}
-    {!!data?.monitors.length && <div className="monitor-toolbar"><label><Search size={15} /><TextInput embedded aria-label="搜索监控" placeholder="搜索名称或地址…" value={search} onChange={event => {setDetails(false); setSearch(event.target.value)}} /></label><select aria-label="监控状态筛选" value={filter} onChange={event => {setDetails(false); setFilter(event.target.value)}}><option value="all">全部状态</option>{Object.entries(labels).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select><small>最近 24 小时的已保存检测样本；最多保留 1,440 次 / 7 天</small></div>}
+    {!!data?.monitors.length && <div className="monitor-toolbar"><label><Search size={15} /><TextInput embedded aria-label="搜索监控" placeholder="搜索名称或地址…" value={search} onChange={event => {setDetails(false); setSearch(event.target.value)}} /></label><select aria-label="监控状态筛选" value={filter} onChange={event => {setDetails(false); setFilter(event.target.value)}}><option value="all">全部状态</option>{Object.entries(labels).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select><small>已匹配 {visible.length} 项 · 最近 24 小时的已保存检测样本；最多保留 1,440 次 / 7 天</small></div>}
+    <ResultPager label="监控列表分页" jumpLabel="跳转到监控页" page={cards.page} pages={cards.pages} onPage={number => {
+      setDetails(false); cards.onPage(number); setSelected('');
+      if (listRef.current) listRef.current.scrollTop = 0;
+    }} />
     {!data ? error ? <div className="monitor-empty">监控数据暂不可用，请刷新重试。</div> : <Skeleton kind="list" label="正在读取主机监控…" /> : !visible.length && !inspected ? <div className="monitor-empty"><Activity size={32} /><h2>{sourceFilter && !related?.length ? '此来源尚无关联监控' : data.monitors.length ? '没有匹配的监控' : '暂无监控'}</h2><p>{!edit && !data.monitors.length ? '主机发布监控后，可在这里查看状态和历史。' : sourceFilter && !related?.length && !edit ? '当前来源没有可查看的监控。' : sourceFilter && !related?.length ? '添加监控时将自动选中当前来源。' : data.monitors.length ? '调整关键词或状态筛选。' : '添加 HTTP 或 TCP 检测，也可关联已有项目入口和服务健康地址。'}</p>{edit && !related?.length && <button className="run-button" onClick={addMonitor}><Plus size={15} />添加监控</button>}</div> : <div className="monitor-layout monitor-board" data-inspecting={!!inspected}>
-      <div className="monitor-list" ref={listRef} aria-label="监控列表">{visible.map(item => <article key={item.id} className={`monitor-card ${current?.id === item.id ? 'selected' : ''}`}>
-        <button className="monitor-card-select" aria-pressed={current?.id === item.id} onClick={() => selectMonitor(item.id)}><span className={`monitor-status ${item.state}`}>{labels[item.state]}</span><h2>{item.name}</h2><p>{item.source ? [sourceLabels[item.source.type], item.sourceHost || item.executionHost].filter(Boolean).join(' · ') : item.type === 'http' ? item.url : `${item.host}:${item.port}`}</p>{item.state==='down'||item.state==='pending'||item.state==='maintenance'
+      <div className="monitor-list" ref={listRef} aria-label="监控列表">{cards.items.map(item => <article key={item.id} className={`monitor-card ${current?.id === item.id ? 'selected' : ''}`}>
+        <button className="monitor-card-select" aria-pressed={current?.id === item.id} onClick={event => selectMonitor(item.id, event.currentTarget)}><span className={`monitor-status ${item.state}`}>{labels[item.state]}</span><h2>{item.name}</h2><p>{item.source ? [sourceLabels[item.source.type], item.sourceHost || item.executionHost].filter(Boolean).join(' · ') : item.type === 'http' ? item.url : `${item.host}:${item.port}`}</p>{item.state==='down'||item.state==='pending'||item.state==='maintenance'
             ? <p className="monitor-cause">{item.state==='maintenance'?'维护至 '+time(item.maintenance?.end):time(item.incidents.find(e=>!e.end)?.start || item.checkedAt)} · {item.detail || labels[item.state]}</p>
             : null}
           <span className="monitor-latest">{item.samples.length?'最近 '+item.samples.at(-1)!.elapsed+' ms':'未检测'}</span><div className="monitor-card-stats"><span>样本可用率 <strong>{item.availability === null ? '—' : `${item.availability}%`}</strong></span><span>平均 <strong>{item.average === null ? '—' : `${item.average} ms`}</strong></span></div></button>

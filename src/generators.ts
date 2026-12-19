@@ -1,6 +1,6 @@
 type PrimitiveKind = 'string' | 'boolean' | 'integer' | 'long' | 'bigint' | 'decimal' | 'null' | 'unknown';
-type Property = { schema: Schema; optional: boolean };
-type ObjectSchema = { kind: 'object'; properties: Map<string, Property> };
+type Property = { schema: Schema; count: number };
+type ObjectSchema = { kind: 'object'; samples: number; properties: Map<string, Property> };
 type Schema = { kind: PrimitiveKind } | ObjectSchema | { kind: 'array'; item: Schema } | { kind: 'union'; variants: Schema[] };
 const numeric = ['integer', 'long', 'bigint', 'decimal'];
 const javaReserved = new Set(('abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for goto if implements import instanceof int interface long native new package private protected public return short static strictfp super switch synchronized this throw throws transient try void volatile while true false null _ record var yield sealed permits non-sealed').split(' '));
@@ -10,12 +10,18 @@ function merge(a: Schema, b: Schema): Schema {
   if (a.kind === 'unknown') return b;
   if (b.kind === 'unknown') return a;
   if (a.kind === 'object' && b.kind === 'object') {
-    const properties = new Map<string, Property>();
-    for (const key of new Set([...a.properties.keys(), ...b.properties.keys()])) {
-      const left = a.properties.get(key), right = b.properties.get(key);
-      properties.set(key, left && right ? { schema: merge(left.schema, right.schema), optional: left.optional || right.optional } : { schema: (left || right)!.schema, optional: true });
+    // The accumulator owns its subtree. Count occurrences as new rows arrive,
+    // without rescanning every previously seen field of sparse records.
+    a.samples += b.samples;
+    for (const [key, next] of b.properties) {
+      const current = a.properties.get(key);
+      if (!current) a.properties.set(key, next);
+      else {
+        current.schema = merge(current.schema, next.schema);
+        current.count += next.count;
+      }
     }
-    return { kind: 'object', properties };
+    return a;
   }
   if (a.kind === 'array' && b.kind === 'array') return { kind: 'array', item: merge(a.item, b.item) };
   if (numeric.includes(a.kind) && numeric.includes(b.kind)) return { kind: numeric[Math.max(numeric.indexOf(a.kind), numeric.indexOf(b.kind))] as PrimitiveKind };
@@ -42,12 +48,12 @@ function infer(input: string): Schema {
       while (tokens[cursor] !== '}') {
         const key: string = JSON.parse(tokens[cursor++]);
         cursor++; // colon
-        properties.set(key, { schema: value(depth + 1), optional: false });
+        properties.set(key, { schema: value(depth + 1), count: 1 });
         if (tokens[cursor] !== ',') break;
         cursor++;
       }
       cursor++;
-      return { kind: 'object', properties };
+      return { kind: 'object', samples: 1, properties };
     }
     if (token === '[') {
       let item: Schema = { kind: 'unknown' };
@@ -135,6 +141,7 @@ export function jsonToJava(input: string, options: Record<string, string>): stri
     if (definitions.length > 500) throw new Error('生成类型超过 500 个，请缩小样本。');
     const definition = definitions[index];
     const fieldsUsed = new Set<string>();
+    const samples = definition.schema.samples;
     const fields = [...definition.schema.properties].map(([key, property]) => {
       let name = javaField(key, fieldsUsed);
       if (record && ['clone', 'finalize', 'getClass', 'hashCode', 'notify', 'notifyAll', 'toString', 'wait'].includes(name)) name = claimName(name + 'Value', fieldsUsed);
@@ -142,7 +149,7 @@ export function jsonToJava(input: string, options: Record<string, string>): stri
     });
     const mapping = (field: typeof fields[number]) => {
       const lines: string[] = [];
-      if (field.property.optional) lines.push('// 此字段未出现在所有样本中');
+      if (field.property.count < samples) lines.push('// 此字段未出现在所有样本中');
       if (field.key !== field.name && !jackson) {
         const safeKey = field.key.replace(/\\/g, '[反斜杠]').replace(/[\r\n\u2028\u2029]/g, '[换行]');
         lines.push(`// 原始 JSON 键: ${safeKey}；启用 Jackson 注解可保留映射`);
@@ -194,7 +201,8 @@ export function jsonToTypescript(input: string, options: Record<string, string>,
     if (definitions.length > 500) throw new Error('生成类型超过 500 个，请缩小样本。');
     const definition = definitions[index];
     if (definition.schema.kind !== 'object') { bodies.push(`export type ${definition.name} = ${type(definition.schema, definition.name)};`); continue; }
-    const fields = [...definition.schema.properties].map(([key, property]) => `  ${/^[A-Za-z_$][A-Za-z\d_$]*$/.test(key) ? key : JSON.stringify(key)}${property.optional ? '?' : ''}: ${type(property.schema, pascal(key))};`).join('\n');
+    const samples = definition.schema.samples;
+    const fields = [...definition.schema.properties].map(([key, property]) => `  ${/^[A-Za-z_$][A-Za-z\d_$]*$/.test(key) ? key : JSON.stringify(key)}${property.count < samples ? '?' : ''}: ${type(property.schema, pascal(key))};`).join('\n');
     bodies.push(options.style === 'type' ? `export type ${definition.name} = {\n${fields}\n};` : `export interface ${definition.name} {\n${fields}\n}`);
   }
   let output = '// 根据 JSON 样本推断；未出现的字段为可选，空数组为 unknown[]。\n// number 使用 JavaScript 数值精度；样本无法代表完整业务 Schema。\n\n' + bodies.join('\n\n') + '\n';

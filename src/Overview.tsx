@@ -1,3 +1,5 @@
+import ResultPager from './ResultPager';
+import { usePageSlice } from './usePageSlice';
 import { overviewWheel } from './overview-wheel';
 import { useActiveCatalog } from './active-catalog';
 import { TextInput } from './TextControl';
@@ -17,10 +19,11 @@ import type { Task } from './workbench';
 import { modShortcut } from './platform-keys';
 
 export type OverviewScreen = 'launch' | 'library';
+const recentPage = { mode: 'recent', label: '最近使用', Icon: Clock3 } as const;
 export const overviewPages = [
   { mode: 'home', label: '工作台', Icon: LayoutGrid },
   { mode: 'favorites', label: '我的收藏', Icon: Star },
-  { mode: 'recent', label: '最近使用', Icon: Clock3 },
+  recentPage,
 ] as const;
 export type OverviewMode = typeof overviewPages[number]['mode'];
 export const isOverviewMode = (page: string): page is OverviewMode => overviewPages.some(item => item.mode === page);
@@ -28,6 +31,8 @@ export const isOverviewMode = (page: string): page is OverviewMode => overviewPa
 type Props = Record<Exclude<OverviewMode, 'home'>, readonly ToolId[]> & {
   onDetect: OpenDetection;
   onChoose: (id: ToolId, fresh?: boolean, trigger?: HTMLButtonElement, options?: Options) => void;
+  unavailableFavorites?: number;
+  onClearRecent?: () => void;
   onFavorite: (id: ToolId) => void;
   mode: OverviewMode;
   homeVisit: { screen: OverviewScreen };
@@ -48,10 +53,12 @@ function canScroll(element: HTMLElement | null, delta: number) {
 }
 
 import { useLayout,extensionKey } from './AppearanceExtensions';
-export default function Overview({ onDetect, onChoose, favorites, onFavorite, mode, homeVisit, onBrowse, recent, tasks, onResume, sharedModules = [], pinnedShared = [], onOpenWorkspace, onOpenSearch, library, onLibrary }: Props) {
+export default function Overview({ unavailableFavorites, onClearRecent, onDetect, onChoose, favorites, onFavorite, mode, homeVisit, onBrowse, recent, tasks, onResume, sharedModules = [], pinnedShared = [], onOpenWorkspace, onOpenSearch, library, onLibrary }: Props) {
   const { tools, categories, hasTool } = useActiveCatalog();
   const { widgets }=useLayout();
-  const categoryOrder = categories.map(item => item.name);
+  const toolIndex = useMemo(() => new Map(tools.map(tool => [tool.id, tool])), [tools]);
+  const sharedIndex = useMemo(() => new Map(sharedModules.map(module => [module.id, module])), [sharedModules]);
+  const categoryOrder = useMemo(() => categories.map(item => item.name), [categories]);
   const [screen, setScreen] = useState<OverviewScreen>(homeVisit.screen);
   const [category, setCategory] = useState('全部');
   const [query, setQuery] = useState('');
@@ -62,21 +69,28 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
   const [visited, setVisited] = useState(libraryVisible);
   const showLibrary = visited || libraryVisible;
   const scopeIds = home ? null : { favorites, recent }[mode];
-  const scopedTools = scopeIds ? tools.filter(tool => scopeIds.includes(tool.id)) : tools;
+  const allowed = useMemo(() => scopeIds ? new Set(scopeIds) : null, [scopeIds]);
   const { action: suggestion, pending, unavailable, retry } = useTaskSuggestion(home && !catalogOpen ? '' : query);
   const matches = useMemo(() => showLibrary
-    ? searchToolResults(query, favorites, recent, suggestion ?? null).filter(({ item }) => hasTool(item.id) && (!scopeIds || scopeIds.includes(item.id)))
-    : [], [showLibrary, query, favorites, recent, suggestion, hasTool, scopeIds]);
-  const categoryCounts = new Map([['全部', matches.length]]);
-  for (const { item } of matches) categoryCounts.set(item.category, (categoryCounts.get(item.category) ?? 0) + 1);
-  const taskCounts = new Map<ToolId, number>();
-  for (const task of tasks) taskCounts.set(task.toolId, (taskCounts.get(task.toolId) ?? 0) + 1);
-  const visible = category === '全部' ? matches : matches.filter(({ item }) => item.category === category);
+    ? searchToolResults(query, favorites, recent, suggestion ?? null).filter(({ item }) => hasTool(item.id) && (!allowed || allowed.has(item.id)))
+    : [], [showLibrary, query, favorites, recent, suggestion, hasTool, allowed]);
+  const categoryCounts = useMemo(() => {
+    const counts = new Map([['全部', matches.length]]);
+    for (const { item } of matches) counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
+    return counts;
+  }, [matches]);
+  const taskCounts = useMemo(() => {
+    const counts = new Map<ToolId, number>();
+    for (const task of tasks) counts.set(task.toolId, (counts.get(task.toolId) ?? 0) + 1);
+    return counts;
+  }, [tasks]);
+  const visible = useMemo(() => category === '全部' ? matches : matches.filter(({ item }) => item.category === category), [matches, category]);
+  const { page, pages, items, onPage } = usePageSlice(visible, JSON.stringify([mode, query, category]), 24);
   const sharedAction = home && (category === '全部' || !visible.length) && suggestion?.kind === 'workspace' &&
     sharedModules.some(module => module.id === suggestion.id) ? suggestion : undefined;
   const grid = useRef<HTMLDivElement>(null);
   useCardLight(grid, libraryVisible && library === 'grid');
-  useMotionList(grid, visible.map(({ item }) => item.id).join('|') + library, !!query, libraryVisible);
+  useMotionList(grid, items.map(({ item }) => item.id).join('|') + library, !!query, libraryVisible, JSON.stringify([mode, category, page]));
 
   const viewport = useRef<HTMLDivElement>(null);
   const launchPane = useRef<HTMLElement>(null);
@@ -161,6 +175,23 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
     if (distance >= 55 && distance > Math.abs(start.x - touch.clientX)) changeScreen(catalogOpen ? 'launch' : 'library');
   }
 
+  const removedAt = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (removedAt.current === null) return;
+    const cards = grid.current?.querySelectorAll<HTMLButtonElement>('.tool-card-open');
+    const target = cards?.[Math.min(removedAt.current, cards.length - 1)] ??
+      viewport.current?.querySelector<HTMLButtonElement>('.library-empty button') ?? search.current;
+    target?.focus();
+    removedAt.current = null;
+  }, [items]);
+  const pager = (suffix = '') => <ResultPager page={page} pages={pages} label={'工具库分页' + suffix} jumpLabel="跳转到工具页" onPage={number => {
+    onPage(number);
+    requestAnimationFrame(() => {
+      const first = grid.current?.querySelector<HTMLButtonElement>('.tool-card-open');
+      first?.focus({ preventScroll: true });
+      first?.scrollIntoView({ block: 'nearest' });
+    });
+  }} />;
   const toolLibrary = showLibrary && <section className="tool-library">
       <div className="library-heading">
         <div className={home ? 'home-library-title' : undefined}>
@@ -209,7 +240,11 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
       {sharedAction && <button type="button" className="smart-suggestion library-shared-action" onClick={() => onDetect(sharedAction)}>
         <span><strong>{sharedAction.reason}</strong><small>共享栏目 · {sharedAction.name}</small></span><ArrowRight size={15} />
       </button>}
-      <div ref={grid} className={`tool-grid ${library === 'list' ? 'tool-list' : ''}`}>{visible.map(({ item: tool, action }) => {
+      {(category !== '全部' || query) && <button type="button" className="text-button" onClick={() => {
+        setCategory('全部'); setQuery(''); search.current?.focus();
+      }}>清除筛选 · {category}</button>}
+      {pager()}
+      <div ref={grid} className={`tool-grid ${library === 'list' ? 'tool-list' : ''}`}>{items.map(({ item: tool, action }, position) => {
         const options = action?.kind === 'tool' ? action.options : undefined;
         const Icon = toolIcons[tool.id];
         const meta = categoryMeta[tool.category];
@@ -235,15 +270,17 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
               aria-pressed={favorite} onClick={event => {
                 const star = event.currentTarget.querySelector('svg');
                 if (star) animate(star, [{transform:'scale(1)'}, {transform:favorite ? 'scale(.8)' : 'scale(1.25) rotate(-12deg)'}, {transform:'scale(1)'}], {duration:220});
+                if (mode === 'favorites' && favorite) removedAt.current = position;
                 onFavorite(tool.id);
               }}><Star size={15} fill={favorite ? 'currentColor' : 'none'} /></button>
           </div></footer>
         </article>;
       })}</div>
+      {pager('（底部）')}
       {!tools.length ? <div className="library-empty">
         <h3 role="status">当前没有可用工具</h3>
         <p>请在设置中检查已启用的工具和插件。</p>
-      </div> : !visible.length && !scopedTools.length ? <div className="library-empty">
+      </div> : !visible.length && !allowed?.size ? <div className="library-empty">
         {mode === 'favorites' ? <Star size={32} aria-hidden="true" /> : <Clock3 size={32} aria-hidden="true" />}
         <h3>{mode === 'favorites' ? '把常用工具收藏到这里' : '暂无最近使用的工具'}</h3>
         <p>{mode === 'favorites' ? '在工具库点击星标，即可在这里找到收藏的工具。' : '打开工具后，这里会记录本次会话使用过的工具。'}</p>
@@ -261,6 +298,8 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
 
   if (!home) return <div className="overview" ref={viewport}>
     <header className="overview-heading"><h1>{mode === 'favorites' ? '我的收藏' : '最近使用'}</h1></header>
+    {mode === 'favorites' && !!unavailableFavorites && <p className="preview-note">另有 {unavailableFavorites} 个收藏暂不可用。启用相应工具或插件后会重新显示。</p>}
+    {mode === recentPage.mode && !!recent.length && <p className="preview-note">本次会话打开或恢复的工具会列在这里，清除记录会保留已打开的任务。 <button className="text-button" onClick={onClearRecent}>清除工具记录</button></p>}
     {toolLibrary}
     <footer className="overview-footer"><span><span />所有处理在本地完成</span><span><kbd>{modShortcut('K')}</kbd> 快速打开 <i /> <kbd>{modShortcut('↵')}</kbd> 运行</span></footer>
   </div>;
@@ -271,11 +310,11 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
     ? tasks.slice(-3).reverse().map(task => {
         const siblings = tasks.filter(item => item.toolId === task.toolId && item.fileName === task.fileName);
         const ordinal = siblings.length > 1 ? '任务 ' + (siblings.findIndex(item => item.id === task.id) + 1) : '';
-        return { id:task.id, toolId:task.toolId, open:() => onResume(task.id), detail:[task.fileName || task.originFile, ordinal].filter(Boolean).join(' · '), status:task.status, running:task.status === 'running' };
+        return { id:task.id, toolId:task.toolId, open:() => onResume(task.id), detail:[task.fileName || task.originFile, ordinal, !task.saved && task.input && "未保存"].filter(Boolean).join(' · '), status:task.status, running:task.status === 'running' };
       })
     : [...new Set<ToolId>([...favorites, 'json', 'diff', 'timestamp'])].slice(0, 3).map(toolId => ({ id: toolId, toolId, open: () => onChoose(toolId), detail: undefined, status: 'idle' as const, running: false }));
   const topShared = pinnedShared.length
-    ? pinnedShared.map(id => sharedModules.find(m => m.id === id)).filter((m): m is WorkspaceModule => !!m).slice(0, 6)
+    ? pinnedShared.map(id => sharedIndex.get(id)).filter((m): m is WorkspaceModule => !!m).slice(0, 6)
     : sharedModules.slice(0, 4);
 
   return <div className="overview home-overview" ref={viewport} data-screen={screen}
@@ -294,11 +333,14 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
             {widgets.map(widget=>{
               const ids=(widget.read==='history'?recent:favorites).filter(hasTool).slice(0,widget.layout.limit);
               return <section className="recent-extension" key={extensionKey(widget)} data-layout-widget={widget.key} aria-label={widget.name}>
-                <strong>{widget.name}</strong>
-                {ids.map(id=><button key={id} type="button" className="secondary-button" onClick={()=>onChoose(id)}>{tools.find(t=>t.id===id)?.name}</button>)}
-                {!ids.length && <small>{widget.read==='history'?'使用工具后会显示在这里':'收藏工具后会显示在这里'}</small>}
+                <strong>{widget.name} · {ids.length}</strong>
+                {ids.map(id=><button key={id} type="button" className="secondary-button" aria-label={widget.name + ' · ' + toolIndex.get(id)?.name}
+                  onClick={event => onChoose(id, false, event.currentTarget)}>{toolIndex.get(id)?.name}</button>)}
+                {!ids.length && <small>{widget.read==='history'?'打开或恢复工具后会显示在这里':unavailableFavorites ? '已收藏的工具暂不可用' : '收藏工具后会显示在这里'}</small>}
               </section>;
             })}
+            {!!topShared.length && onOpenWorkspace && <button className="skip-workbench" type="button" onClick={() =>
+              launchPane.current?.querySelector<HTMLButtonElement>('.home-shared-shortcuts button')?.focus()}>跳至常用共享栏目</button>}
             <div className={`home-bento ${topShared.length && onOpenWorkspace ? 'has-shared' : ''}`}>
               <div className="home-bento-card home-bento-primary">
                 <div className="home-bento-head">
@@ -307,7 +349,8 @@ export default function Overview({ onDetect, onChoose, favorites, onFavorite, mo
                 </div>
                 <div className="quick-start" role="group" aria-label={tasks.length ? '继续工作' : '常用工具'}>
                   {shortcuts.map(({ id, toolId, open, detail, status, running }) => {
-                    const tool = tools.find(item => item.id === toolId)!;
+                    const tool = toolIndex.get(toolId);
+                    if (!tool) return null;
                     const Icon = running ? Clock3 : toolIcons[toolId];
                     return <button key={id} type="button" onClick={open} title={detail || (running ? '正在后台处理' : tool.name)}>
                       {tasks.length > 0 && <i className={`bento-dot dot-${status}`} aria-hidden="true" />}

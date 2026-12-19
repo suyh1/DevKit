@@ -17,6 +17,10 @@ export function timestampDate(input: string, unit?: string) {
   return date;
 }
 
+export function precisionNotice(input: string) {
+  return /\.\d{4,9}(?:Z|[+-]\d\d:\d\d)$/.test(input.trim()) ? '毫秒后的位数已截断' : '';
+}
+
 export function timeRows(input: string, unit: string, zone: string) {
   let format: Intl.DateTimeFormat;
   try {
@@ -26,9 +30,9 @@ export function timeRows(input: string, unit: string, zone: string) {
   function field(value: string) { return /[\t"\n\r]/.test(value) ? '"' + value.replaceAll('"', '""') + '"' : value; }
   const lines = input.split(/\r?\n/);
   if (lines.at(-1) === '') lines.pop();
-  const rows = lines.map(line => {
-    try { return [line, format.format(timestampDate(line, unit)), '']; }
-    catch (error) { return [line, '', error instanceof Error ? error.message : '时间无效']; }
+  const rows = lines.map((line, index) => {
+    try { return [line, format.format(timestampDate(line, unit)), precisionNotice(line)]; }
+    catch (error) { return [line, '', '第 ' + (index + 1) + ' 行 · ' + (error instanceof Error ? error.message : '时间无效')]; }
   });
-  return [['原值', format.resolvedOptions().timeZone, '错误'], ...rows].map(row => row.map(field).join('\t')).join('\n');
+  return [['原值', format.resolvedOptions().timeZone, '错误或提示'], ...rows].map(row => row.map(field).join('\t')).join('\n');
 }

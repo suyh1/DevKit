@@ -42,6 +42,7 @@ function DeleteRecipe({ name, onDelete }: { name: string; onDelete: (name: strin
 
 export default function ToolRecipes({ input }: { input: string }) {
   const [open, setOpen] = useState(false);
+  const [failedCases, setFailedCases] = useState<Set<number>>(new Set());
   const [cases, setCases] = useState<RegressionCase[]>([]);
   const [steps, setSteps] = useState<Step[]>([makeStep('json')]);
   const [name, setName] = useState(''),
@@ -82,7 +83,7 @@ export default function ToolRecipes({ input }: { input: string }) {
     }
   }
   function change(next: Step[]) {
-    setSteps(next); setBatch([]);
+    setSteps(next); setBatch([]); setFailedCases(new Set());
     setReport([]);
   }
   function load(key: string) {
@@ -125,7 +126,10 @@ export default function ToolRecipes({ input }: { input: string }) {
       };
       const timer = setTimeout(() => stop('步骤处理超时。'), 10000);
       cancel.current = () => stop('已取消。');
-      worker.onmessage = (event) => stop(event.data.error, event.data.output);
+      worker.onmessage = (event) => {
+        if (event.data.output?.length > 2_000_000) stop('步骤输出超过 2,000,000 字符，请缩小输入或单独运行该工具。');
+        else stop(event.data.error, event.data.output);
+      };
       worker.onerror = () => stop('步骤执行失败。');
       worker.postMessage({ id: step.tool, input: value, options: step.options });
     });
@@ -168,7 +172,9 @@ export default function ToolRecipes({ input }: { input: string }) {
     } catch (error) { setMessage((error as Error).message); }
     finally { setBusy(false); }
   }
-  async function run(regression = false) {
+  async function run(regression = false, retryOnly = false) {
+    if (busy) return;
+    const failures = new Set<number>();
     const results = [];
     interrupted.current = false;
     const notices: string[] = [];
@@ -176,15 +182,25 @@ export default function ToolRecipes({ input }: { input: string }) {
     setReport([]);
     setMessage('');
     try {
+      let retained = 0;
       for (const [index, test] of (regression ? cases : [{ input, expected: '', step: undefined }]).entries()) {
         if (interrupted.current) break;
+        if (retryOnly && !failedCases.has(index)) continue;
         let value = test.input;
         for (const [si, step] of steps.entries()) {
           try {
             const output = await execute(step, value);
-            if (!regression) results.push({ name: label(step.tool), input: value, output });
+            if (!regression) {
+              if ((retained += output.length) > 8_000_000) throw new Error('中间结果合计超过 8,000,000 字符，请分段运行流程。');
+              results.push({ name: label(step.tool), input: value, output });
+            }
             value = output;
             if (regression && si + 1 === (test.step ?? steps.length)) {
+              let mismatch = 0;
+              if (output !== test.expected) {
+                failures.add(index);
+                while (mismatch < output.length && output[mismatch] === test.expected[mismatch]) mismatch++;
+              }
               notices.push(
                 '样例 ' +
                   (index + 1) +
@@ -192,12 +208,13 @@ export default function ToolRecipes({ input }: { input: string }) {
                   (si + 1) +
                   ' ' +
                   label(step.tool) +
-                  (output === test.expected ? ' · 通过' : ' · 失败，实际 ' + JSON.stringify(output.slice(0, 200))),
+                  (output === test.expected ? ' · 通过' : ' · 第 ' + (mismatch + 1) + ' 位起不一致，预期 ' + JSON.stringify(test.expected.slice(mismatch, mismatch + 80)) + '，实际 ' + JSON.stringify(output.slice(mismatch, mismatch + 80))),
               );
               break;
             }
           } catch (error) {
             results.push({ name: label(step.tool), input: value, output: '', error: String(error) });
+            if (regression) failures.add(index);
             if (regression)
               notices.push(
                 '样例 ' + (index + 1) + ' · 步骤 ' + (si + 1) + ' ' + label(step.tool) + ' · ' + String(error),
@@ -205,9 +222,12 @@ export default function ToolRecipes({ input }: { input: string }) {
             break;
           }
         }
-        if (regression && test.step && test.step > steps.length)
+        if (regression && test.step && test.step > steps.length) {
+          failures.add(index);
           notices.push('样例 ' + (index + 1) + ' 指定的步骤不存在');
+        }
       }
+      if (regression && !interrupted.current) setFailedCases(failures);
       setReport(results);
       setMessage(notices.join('\n'));
     } finally {
@@ -340,7 +360,7 @@ export default function ToolRecipes({ input }: { input: string }) {
               const file = event.target.files?.[0]; event.target.value = ''; if (file) void importRecipe(file);
             }} /></label>
             {pending && <div>
-              <ol>{pending.map((step, i) => <li key={i}>{label(step.tool)}　{JSON.stringify(step.options)}</li>)}</ol>
+              <ol>{pending.map((step, i) => <li key={i}>第 {i + 1} 步 · {steps[i] ? (steps[i].tool !== step.tool ? label(steps[i].tool) + ' → ' : JSON.stringify(steps[i].options) === JSON.stringify(step.options) ? '未变 · ' : '参数变化 · ') : '新增 · '}{label(step.tool)}　{JSON.stringify(step.options)}</li>)}</ol>
               <ApplyRecipe onApply={() => {
                 change(pending); setCases([]); setName(''); setPending(undefined); setMessage('已导入，请核对后运行。');
               }} />
@@ -352,7 +372,7 @@ export default function ToolRecipes({ input }: { input: string }) {
               }} />
             </label>
             {!!selectedFiles.length && <details>
-              <summary>预览 {selectedFiles.length} 份输出 · 同名文件按序号区分</summary>
+              <summary>预览 {selectedFiles.length} 份输出 · 输入共 {selectedFiles.reduce((sum, file) => sum + file.size, 0).toLocaleString()} 字节 · 同名文件按序号区分</summary>
               <p>结果与处理清单另存为 ZIP，原文件不变。保存时在桌面选择位置并确认重名，网页由浏览器管理下载。</p>
               <ol>{selectedFiles.slice(0,50).map((file,i) => <li key={i}>{file.name} → {outputName(i, file.name)}</li>)}</ol>
             </details>}
@@ -369,7 +389,8 @@ export default function ToolRecipes({ input }: { input: string }) {
             <button className="secondary-button" disabled={!cases.length} onClick={() => void run(true)}>
               运行全部样例
             </button>
-            <CaseList cases={cases} change={setCases} steps={steps.length} />
+            {!!failedCases.size && <button className="text-button" onClick={() => void run(true, true)}>重试失败样例（{failedCases.size}）</button>}
+            <CaseList cases={cases} change={values => { setFailedCases(new Set()); setCases(values); }} steps={steps.length} />
           </FloatingDetails>
         </fieldset>
       )}

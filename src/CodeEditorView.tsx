@@ -87,13 +87,15 @@ export default function CodeEditorView(props: CodeEditorProps) {
     ) });
   }, [props.label, props.readOnly]);
   useEffect(() => { view.current?.dispatch({ effects: compartments.current.editable.reconfigure([EditorState.readOnly.of(!!props.readOnly), EditorView.editable.of(!props.readOnly || !!change.current)]) }); }, [props.readOnly]);
+  // Keep undo, selection and the mounted editor while suspending heavy parsers on large buffers.
+  const language = props.value.length > 500_000 ? 'text' : props.language || 'text';
   useEffect(() => {
     let cancelled = false;
-    languageSupport(props.language || 'text').then(extension => {
+    languageSupport(language).then(extension => {
       if (!cancelled) view.current?.dispatch({ effects: compartments.current.language.reconfigure(extension) });
     }).catch(() => { /* Keep a usable plain-text editor when a language chunk is unavailable. */ });
     return () => { cancelled = true; };
-  }, [props.language]);
+  }, [language]);
   useEffect(() => { view.current?.dispatch({ effects: compartments.current.wrapping.reconfigure(props.wrap !== false ? EditorView.lineWrapping : []) }); }, [props.wrap]);
   useEffect(() => { view.current?.dispatch({ effects: compartments.current.indent.reconfigure([EditorState.tabSize.of(props.tabSize || 2), indentUnit.of(' '.repeat(props.tabSize || 2))]) }); }, [props.tabSize]);
   return <div className={`code-editor motion-skeleton-content ${props.readOnly ? 'is-readonly' : ''}`} ref={host} />;

@@ -59,7 +59,10 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
     );
     return () => { active = false; };
   }, [portal]);
+  const download = useRef<AbortController | null>(null);
+  useEffect(() => () => download.current?.abort(), [canDownload]);
   async function save() {
+    if (!canDownload) return;
     if (protectedMode && (invalidPassword || repeat !== password)) {
       setFeedback(invalidPassword ? '请填写 12 至 256 个字符的口令。' : '两次口令不同，请重新核对。'); return;
     }
@@ -68,17 +71,20 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
     try {
       if (!portal) setFeedback(await projectRequest<string>('download-configs', protectedMode ? { password } : undefined));
       else {
-        const response = await fetch('/api/sharing/configs.zip', { cache: 'no-store' });
+        const controller = new AbortController();
+        download.current = controller;
+        const response = await fetch('/api/sharing/configs.zip', { cache: 'no-store', signal: controller.signal });
         if (response.status === 401) throw new Error('请重新登录后下载配置备份。');
         if (response.status === 403) throw new Error('主机未授予下载配置备份的权限。');
         if (!response.ok || !response.headers.get('content-type')?.startsWith('application/zip'))
           throw new Error('配置备份下载失败，请重试。');
         const filename = /filename="([^"]+)"/i.exec(response.headers.get('content-disposition') || '')?.[1] || 'DevKit-configs.zip';
-        setFeedback(downloadBlob(await response.blob(), filename));
+        const blob = await response.blob();
+        if (!controller.signal.aborted) setFeedback(downloadBlob(blob, filename));
       }
     }
     catch (error) { setFeedback((error as Error).message); }
-    finally { clearSecret(); setSaving(false); }
+    finally { download.current = null; clearSecret(); setSaving(false); }
   }
   async function restore(action: 'select' | 'retry' | 'cancel' = 'select') {
     if (restoreInProgress.current) return;
@@ -179,11 +185,11 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
     <p>{portal ? '请在共享主机的 DevKit 桌面端恢复配置。独立服务可在主机使用恢复命令。' : '选择 DevKit 导出的 ZIP 或加密备份，核对恢复位置后，DevKit 会自动重启并完成恢复。'}</p>
     <p>服务程序、服务目录中的配置原件、外部私钥等位于 configs 之外的文件需另行备份。</p>
     {storage?.migratedFrom && <p>已从 {storage.migratedFrom} 迁入旧版项目。</p>}
-    <h3>目录与文件说明</h3>
+    <details><summary>目录与文件说明</summary>
     <p>展开目录可查看文件用途。部分文件会在使用对应功能时生成。</p>
     <div className="config-directory-list">{configGuide(plugins).map(group => <details key={JSON.stringify([group.provider,group.path])}>
       <summary><code>{group.path}</code><span>{group.title}</span></summary>
       <dl>{Object.entries(group.files).map(([name, detail]) => <div key={name}><dt><code>{name}</code></dt><dd>{detail}</dd></div>)}</dl>
-    </details>)}</div>
+    </details>)}</div></details>
   </Modal>;
 }

@@ -322,14 +322,15 @@ async function verify(window) {
   }
   // Check actual React state after the last plugins-changed IPC notification.
   const card = id => '.home-catalog .tool-card[data-motion-key="' + id + '"]';
-  for (const id of tools) {
-    await wait(query(card(id)), id + ' 未出现在总览，请检查插件的 tools 和 contributes.tools', 2500);
+  const nav = require('./navigation-helpers.cjs')(window);
+  if (tools.length) {
+    const mounted = new Set(await nav.libraryIds());
+    for (const id of tools) assert.ok(mounted.has(id), id + ' 未出现在总览，请检查插件的 tools 和 contributes.tools');
   }
   for (const { id, slot } of pages) {
     await wait(query('[id="panel-' + slot + '"][data-plugin-pane="' + id + '"]'),
       slot + ' 未挂载，请检查插件的 contributes.workspaces 和 desktop', 2500);
   }
-  const nav = require('./navigation-helpers.cjs')(window);
   const entries = tools.length ? await nav.catalog(true).catch(cause => {
     throw new Error('工具导航与注册数量不一致，请核对插件声明和安装状态。', { cause });
   }) : [];
@@ -361,6 +362,8 @@ async function verify(window) {
   for (const id of tools) {
     const entry = entries.find(item => item.id === id);
     if (entries.filter(item => item.name === entry.name).length > 1) {
+      await nav.filterLibrary(entry.name);
+      await wait(query(card(id)), '未找到同名工具 ' + id);
       await js(query(card(id) + ' .card-star[title="新建独立任务"]') + '.click()');
       await wait(find('h1') + '?.textContent === ' + JSON.stringify(entry.name), id + ' 打开工具失败');
     } else await nav.openTool(entry.name);

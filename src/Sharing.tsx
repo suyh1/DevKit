@@ -1,3 +1,4 @@
+import { useConfirmation } from './Confirmation';
 import { useOfficialPlugins } from './official-plugins';
 import type { PluginRegistry } from '../shared/workspace-plugins.mjs';
 import FloatingDetails from './FloatingDetails';
@@ -142,6 +143,18 @@ function allowPreset(perm:SharingPermission, full=false) {
 const collaborationPresetIds = new Set<ServiceId>(['projects','file-shares','transfer','http']);
 const inCollaboration = (item:SharingService) => item.collaborationPreset ?? collaborationPresetIds.has(item.id);
 const safeEditKeys = new Set(['edit', 'probe', 'send', 'jar', 'nginx', 'export', 'diagnose']);
+
+export function sharingChanges(catalog: readonly SharingService[], before: SharingServices, after: SharingServices) {
+  return catalog.flatMap(service => {
+    const left = before[service.id], right = after[service.id];
+    const added: string[] = [], removed: string[] = [];
+    for (const { key, label } of [{ key: 'enabled', label: service.readLabel || '查看' }, ...service.permissions]) {
+      const was = !!(left?.enabled && left[key]), next = !!(right?.enabled && right[key]);
+      if (was !== next) (next ? added : removed).push(label);
+    }
+    return added.length || removed.length ? [{ id: service.id, name: service.name, added, removed }] : [];
+  });
+}
 
 type SharingPreset = 'readonly' | 'collab' | 'edit' | 'full';
 
@@ -327,6 +340,7 @@ function SharingPanel({
   const { registry } = useOfficialPlugins();
   const { serviceCatalog, applyAvailable, preset } = useMemo(() => registeredSharingServices(registry), [registry]);
   const published = useSharingStatus();
+  const confirmChanges = useConfirmation();
   const [draft, setDraft] = useState<Sharing | null>(null),
     [password, setPassword] = useState(""),
     [busy, setBusy] = useState(true);
@@ -438,20 +452,36 @@ function SharingPanel({
     return sum + service.permissions.filter(p => policy[p.key]).length;
   }, 0) : 0;
   const normalizedFilter = serviceFilter.trim().toLowerCase();
+  const searchable = useMemo(() => new Map(serviceCatalog.map(service => [
+    service.id, [service.name, service.description, ...service.permissions.flatMap(p => [p.label, p.detail])].join(' ').toLowerCase(),
+  ])), [serviceCatalog]);
   const visibleServices = serviceCatalog.filter(service => {
     if (onlyEnabled && draft && !draft.services[service.id].enabled) return false;
     if (!normalizedFilter) return true;
-    const permText = service.permissions.map(p => `${p.label} ${p.detail}`).join(' ');
-    return `${service.name} ${service.description} ${permText}`.toLowerCase().includes(normalizedFilter);
+    return searchable.get(service.id)?.includes(normalizedFilter);
   });
   const anyExpanded = draft ? serviceCatalog.some(s => draft.services[s.id].enabled && !collapsedServices[s.id]) : false;
 
   function applyPreset(mode: SharingPreset) {
     applyBatchServices(preset(mode, draft?.services), true);
   }
-  function applyBatchServices(next: SharingServices, collapseAll = false) {
+  async function applyBatchServices(next: SharingServices, collapseAll = false) {
     if (!draft) return;
-    setDraft({ ...draft, services: applyAvailable(draft.services, next) });
+    const services = applyAvailable(draft.services, next);
+    const changes = sharingChanges(serviceCatalog, draft.services, services);
+    const shown = new Set(visibleServices.map(service => service.id));
+    if (changes.length && !await confirmChanges({
+      title: '将批量授权变更写入草稿？',
+      detail: <div className="sharing-changes">
+        共 {changes.length} 个栏目有变化，其中 {changes.filter(row => !shown.has(row.id)).length} 个不在筛选结果中。保存共享设置后才会生效。
+        <ul>{changes.map(row => <li key={row.id}><strong>{row.name}</strong>
+          {!!row.added.length && <div>新增 {row.added.join('、')}</div>}
+          {!!row.removed.length && <div>撤销 {row.removed.join('、')}</div>}
+        </li>)}</ul>
+      </div>,
+      confirm: '更新草稿',
+    })) return;
+    setDraft(current => current?.services === draft.services ? { ...current, services } : current);
     if (collapseAll) {
       setCollapsedServices(Object.fromEntries(serviceCatalog.map(s => [s.id, true])));
     }
@@ -632,7 +662,7 @@ function SharingPanel({
                     <span className="sharing-summary-pill">已选 {enabledCount} / {serviceCatalog.length} · {grantedPermCount} 项扩展权限</span>
                   </div>
                   <p className="pc-hint">
-                    快捷方案作用于当前可用的 {serviceCatalog.length} 个栏目或其中已选的栏目，包含筛选框隐藏的项目。停用插件的授权会保留。常用协作包含 {serviceCatalog.filter(inCollaboration).map(service => service.name).join('、')}。保存配置后生效。
+                    当前显示 {visibleServices.length} 个栏目，筛选外 {serviceCatalog.length - visibleServices.length} 个。快捷方案作用于当前可用的 {serviceCatalog.length} 个栏目或其中已选的栏目，包含筛选框隐藏的项目。停用插件的授权会保留。常用协作包含 {serviceCatalog.filter(inCollaboration).map(service => service.name).join('、')}。保存配置后生效。
                   </p>
                 </div>
                 <div className="sharing-batch-bar" role="group" aria-label="快捷批量授权">
@@ -642,7 +672,7 @@ function SharingPanel({
                     <button type="button" className="secondary-button" title="为已选栏目（若未选则全选）授予编辑与常规诊断权限，不含主机启停/终端/原始日志" onClick={() => applyPreset('edit')}><CheckCheck size={13} />{enabledCount ? '已选授编辑' : '全选授编辑'}</button>
                     <button type="button" className="secondary-button sharing-batch-full" title={`开启全部 ${serviceCatalog.length} 个栏目及其扩展权限，包括主机运行与终端权限`} onClick={() => applyPreset('full')}><CheckCheck size={13} />全选全部权限</button>
                     {grantedPermCount > 0 && <button type="button" className="text-button" onClick={keepEnabledReadonly}>清除扩展权限</button>}
-                    {enabledCount > 0 && <button type="button" className="text-button" onClick={() => { setCollapsedServices({}); applyBatchServices(emptySharingServices(serviceCatalog)); }}><RotateCcw size={13} />全部关闭</button>}
+                    {enabledCount > 0 && <button type="button" className="text-button" onClick={() => void applyBatchServices(emptySharingServices(serviceCatalog))}><RotateCcw size={13} />全部关闭</button>}
                   </div>
                   <div className="sharing-batch-filter">
                     <div className="sharing-filter-input">

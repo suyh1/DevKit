@@ -134,7 +134,18 @@ async function parseJava(input: string): Promise<Map<string, Definition>> {
   const definitions = new Map<string, Definition>();
   const nodes = (node: CstNode, key?: string): CstNode[] => (key ? node.children[key] ?? [] : Object.values(node.children).flat()).filter(child => 'name' in child) as CstNode[];
   const first = (node: CstNode, key: string): CstNode => { const result = nodes(node, key)[0]; if (!result) throw new Error(`Java 结构缺少 ${key}`); return result; };
-  const text = (node: CstNode) => tokens.filter(token => token.startOffset >= node.location.startOffset && token.endOffset <= node.location.endOffset).map(token => token.image).join(' ');
+  const text = (node: CstNode) => {
+    let lower = 0, upper = tokens.length;
+    while (lower < upper) {
+      const mid = Math.floor((lower + upper) / 2);
+      if (tokens[mid].startOffset < node.location.startOffset) lower = mid + 1;
+      else upper = mid;
+    }
+    const images: string[] = [];
+    for (let i = lower; i < tokens.length && tokens[i].endOffset <= node.location.endOffset; i++)
+      images.push(tokens[i].image);
+    return images.join(' ');
+  };
   const compact = (node: CstNode) => text(node).replace(/\s+/g, '');
   const identifier = (node: CstNode): string => (node.children.Identifier?.[0] as IToken | undefined)?.image ?? unsupported('Java 缺少字段或类型名称');
   const declarationNames = ['normalClassDeclaration', 'recordDeclaration', 'enumDeclaration'];

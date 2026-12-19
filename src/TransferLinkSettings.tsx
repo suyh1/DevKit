@@ -1,6 +1,6 @@
 import FloatingDetails from './FloatingDetails';
 import { TextInput } from './TextControl';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useRef, useCallback, useEffect, useMemo, useState } from 'react';
 import qrcode from 'qrcode-generator';
 import { ExternalLink, Link2, QrCode, RefreshCw } from 'lucide-react';
 import { collab, useOperation } from './collab-api';
@@ -17,15 +17,18 @@ export function TransferLinkSettings({ readOnly = false, active = true }: { read
   const [qrAddress, setQrAddress] = useState('');
   const op = useOperation();
 
+  const revision = useRef(0);
+  const editing = useRef(false);
   const fetchLinks = useCallback(async (signal?: { alive: boolean }) => {
+    const request = ++revision.current;
     setLoadError('');
     try {
       const result = await collab<Link[]>('transfer', 'links-get');
-      if (signal && !signal.alive) return;
+      if (request !== revision.current || (signal && !signal.alive)) return;
       setLinks(result);
-      setPorts(result.map((link) => link.port).join(', '));
+      if (!editing.current) setPorts(result.map((link) => link.port).join(', '));
     } catch (error) {
-      if (!signal || signal.alive) setLoadError((error as Error).message);
+      if (request === revision.current && (!signal || signal.alive)) setLoadError((error as Error).message);
     }
   }, []);
 
@@ -38,7 +41,7 @@ export function TransferLinkSettings({ readOnly = false, active = true }: { read
   }, [readOnly, active, fetchLinks]);
 
   useEffect(() => {
-    if (!open) { setQrAddress(''); return; }
+    if (!open) { editing.current = false; setQrAddress(''); return; }
     const signal = { alive: true };
     setShorten([]);
     void fetchLinks(signal);
@@ -46,12 +49,12 @@ export function TransferLinkSettings({ readOnly = false, active = true }: { read
   }, [open, fetchLinks]);
 
   const qrDataUrl = useMemo(() => {
-    if (!qrAddress) return '';
+    if (!open || !qrAddress) return '';
     const code = qrcode(0, 'M');
     code.addData(qrAddress);
     code.make();
     return code.createDataURL(4);
-  }, [qrAddress]);
+  }, [open, qrAddress]);
 
   function savePorts() {
     if (readOnly) return;
@@ -60,9 +63,12 @@ export function TransferLinkSettings({ readOnly = false, active = true }: { read
       if (values.some((value) => !/^\d+$/.test(value)))
         throw new Error('请输入端口数字，多个端口用逗号分隔。');
       const selected = values.map(Number);
+      const request = ++revision.current;
       const result = await collab<Link[]>('transfer', 'links-save', {
         ports: selected, shorten: shorten.filter(port => selected.includes(port)),
       });
+      if (request !== revision.current) return '已提交，请刷新核对生效地址';
+      editing.current = false;
       setLinks(result);
       setShorten([]);
       setQrAddress('');
@@ -99,7 +105,7 @@ export function TransferLinkSettings({ readOnly = false, active = true }: { read
                     value={ports}
                     onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); savePorts(); } }}
                     disabled={!links || op.busy}
-                    onChange={(event) => setPorts(event.target.value)}
+                    onChange={(event) => { editing.current = true; setPorts(event.target.value); }}
                     placeholder="例如 8780, 8781"
                   />
                   <small>多个端口用逗号分隔。移除端口并保存即可关闭对应链接。</small>

@@ -15,6 +15,7 @@ import {
   lazy,
   useCallback,
   useEffect,
+  useMemo,
   useLayoutEffect,
   useRef,
   useState,
@@ -222,8 +223,9 @@ export default function SharedPortal() {
 
 function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: DisplayMode) => void }) {
   const plugins = useOfficialPlugins();
-  const portalOrder = sharedModuleGroups.flatMap<Page>(group => group.ids);
-  const modules = portalOrder.map(id=>workspaceModules.find(m=>m.id===id)!);
+  const moduleIndex = useMemo(() => new Map(workspaceModules.map(item => [item.id, item])), [plugins.registry]);
+  const portalOrder = useMemo(() => sharedModuleGroups.flatMap<Page>(group => group.ids), [plugins.registry]);
+  const modules = useMemo(() => portalOrder.map(id => moduleIndex.get(id)!), [portalOrder, moduleIndex]);
   // Resolve persisted entry keys after the visitor's routes have been
   // registered. An empty pre-login registry cannot invalidate preferences.
   function savedEntries(key:string, fallback:readonly string[]) {
@@ -238,8 +240,8 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   const pinned = [...new Set(pinKeys.map(entryRoute).filter((id):id is Page => portalOrder.includes(id as Page)))].slice(0,10);
   const [navView, setNavView] = useState<'grouped' | 'custom'>(() => preference('devkit:portal-nav-view', 'grouped') === 'custom' ? 'custom' : 'grouped');
   const [recentPages, setRecentPages] = useState<Page[]>([]);
-  const liveOrder = normalizeSharedModuleOrder(order.map(entryRoute), portalOrder);
-  const orderedModules = liveOrder.map(id => modules.find(module => module.id === id)!);
+  const liveOrder = useMemo(() => normalizeSharedModuleOrder(order.map(entryRoute), portalOrder), [order, portalOrder]);
+  const orderedModules = useMemo(() => liveOrder.map(id => moduleIndex.get(id)!), [liveOrder, moduleIndex]);
   const [orderTrigger, setOrderTrigger] = useState<HTMLButtonElement | null>(null);
   const [collaborationActions, setCollaborationActions] = useState<HTMLDivElement | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -778,12 +780,13 @@ function PortalNavigation({ modules, page, navigate, pinned, recent, view, onVie
   const visible = q
     ? modules.filter(m => `${m.name} ${m.id} ${sharedGroupFor(m.id).name} ${workspaceModuleNav[m.id].hint}`.toLowerCase().includes(q))
     : modules;
+  const byId = useMemo(() => new Map(modules.map(item => [item.id, item])), [modules]);
   const pinnedItems = pinned
-    .map(id => modules.find(m => m.id === id))
+    .map(id => byId.get(id))
     .filter((m): m is { id: Page; name: string } => !!m);
   const recentItems = recent
     .filter(id => id !== page && !pinned.includes(id))
-    .map(id => modules.find(m => m.id === id))
+    .map(id => byId.get(id))
     .filter((m): m is { id: Page; name: string } => !!m)
     .slice(0, 3);
 

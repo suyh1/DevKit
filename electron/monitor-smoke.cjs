@@ -70,7 +70,9 @@ module.exports = async (window, output) => {
     const portServer = net.createServer(); await new Promise(resolve => portServer.listen(0, '127.0.0.1', resolve)); const port = portServer.address().port; await new Promise(resolve => portServer.close(resolve));
     const settings = { host: '127.0.0.1', port, password: 'monitor-smoke-only', services: { projects: { enabled: false, edit: false, probe: false }, nginx: { enabled: false, edit: false, control: false }, http: { enabled: false, edit: false, send: false }, jar: { enabled: false, edit: false, control: false }, monitor: { enabled: true, edit: false, control: false } } };
     const sharing = await js(`window.devkitProjects.request('start',${JSON.stringify(settings)})`); assert.equal(sharing.error, undefined);
-    remote = new BrowserWindow({ show: true, width: 1440, height: 900, webPreferences: { partition: 'monitor-smoke', sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+    // The shared preview can be larger than the test desktop. Render it offscreen
+    // so an occluded window or a locked Windows session cannot discard the frame.
+    remote = new BrowserWindow({ show: false, width: 1440, height: 900, webPreferences: { offscreen: true, partition: 'monitor-smoke', sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
     await remote.loadURL(`http://127.0.0.1:${port}/#monitor`);
     await wait(remote.webContents, `!!document.querySelector('.portal-login input[type=password]')&&!document.querySelector('.portal-login button[type=submit]').disabled`);
     await remote.webContents.executeJavaScript(`(()=>{const e=document.querySelector('input[type=password]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'monitor-smoke-only');e.dispatchEvent(new Event('input',{bubbles:true}))})()`, true);
@@ -85,7 +87,10 @@ module.exports = async (window, output) => {
     for (const width of [1440, 768, 390]) {
       remote.setContentSize(width, 900); await new Promise(resolve => setTimeout(resolve, 200));
       assert.equal(await remote.webContents.executeJavaScript(`document.documentElement.scrollWidth<=innerWidth&&document.querySelector('.monitor-center').scrollWidth<=document.querySelector('.monitor-center').clientWidth`), true, 'Monitor page fits width ' + width);
-      remote.show(); remote.focus(); await fs.writeFile(path.join(output, `monitor-shared-${width}.png`), (await remote.webContents.capturePage()).toPNG());
+      remote.webContents.invalidate();
+      const image = await remote.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true });
+      assert.ok(!image.isEmpty(), 'Shared monitor frame is available at ' + width);
+      await fs.writeFile(path.join(output, `monitor-shared-${width}.png`), image.toPNG());
     }
     await remote.webContents.executeJavaScript(`document.querySelector('.portal-menu-button').click()`);
     await wait(remote.webContents, `!!document.querySelector('.portal-drawer[open]')`);

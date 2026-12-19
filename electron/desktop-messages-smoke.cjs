@@ -278,6 +278,8 @@ module.exports.verifyRestart = async function verifyRestart(window, installation
   await run(window, 'window.devkitDesktop.closeSettings("set", "tray")');
   await run(window, 'document.querySelector(".overview-library-entry").click()');
   await wait(() => run(window, '!!document.querySelector(".home-catalog:not([inert]) .tool-card")'));
+  await require('./navigation-helpers.cjs')(window).filterLibrary('离线二维码生成');
+  await wait(() => run(window, '!!document.querySelector(".home-catalog .tool-card[data-motion-key=qr-code]")'));
   await run(window, "document.querySelector('button[aria-label=\"新建离线二维码生成任务\"]').click()");
   const editor = '.task-pane:not([hidden]) textarea';
   await wait(() => run(window, `!!document.querySelector('${editor}')`));

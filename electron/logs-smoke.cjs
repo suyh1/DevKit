@@ -187,12 +187,17 @@ module.exports = async (window, output) => {
         assert.equal(await remote.webContents.executeJavaScript(`document.querySelectorAll('.portal-drawer .portal-navigation .portal-nav-row').length`), visible);
         remote.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); remote.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); await wait(remote.webContents, `!document.querySelector('.portal-drawer[open]')`);
       }
+      remote.show(); remote.focus(); remote.webContents.focus();
       await remote.webContents.executeJavaScript(`(async () => {
         document.querySelector('.log-pane footer').scrollIntoView({ block: 'nearest', behavior: 'instant' });
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        // Flush layout before capture even if a covered test window has rendering paused.
+        document.querySelector('.log-pane footer').getBoundingClientRect();
       })()`);
       console.log('Capturing shared log window at', width);
-      remote.show(); remote.focus(); remote.webContents.invalidate(); await fs.writeFile(path.join(output, `logs-shared-${width}.png`), (await remote.webContents.capturePage()).toPNG());
+      remote.webContents.invalidate();
+      const image = await remote.webContents.capturePage(undefined, { stayAwake: true });
+      assert.ok(!image.isEmpty(), 'Shared log snapshot at ' + width);
+      await fs.writeFile(path.join(output, `logs-shared-${width}.png`), image.toPNG());
     }
     const monitors = await ipc('devkitMonitor', 'get');
     await ipc('devkitMonitor', 'upsert', { revision: monitors.revision, monitor: {

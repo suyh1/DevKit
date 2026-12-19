@@ -515,12 +515,19 @@ module.exports = async function checkProjects(window, output, staging) {
       const metrics = await remote.webContents.executeJavaScript('({width:innerWidth,scroll:document.documentElement.scrollWidth})');
       assert.ok(metrics.scroll <= metrics.width, `Portal overflow at ${metrics.width}`); responsive.push(metrics);
       if (width <= 390) {
+        const toggle = '[...document.querySelectorAll(".pc-viewer button")].find(b => b.textContent.includes("筛选与排序"))';
+        await wait(remote.webContents, '!!(' + toggle + ')');
+        assert.equal(await remote.webContents.executeJavaScript(toggle + '.getAttribute("aria-expanded")'), 'false');
+        await remote.webContents.executeJavaScript(toggle + '.click()');
+        await wait(remote.webContents, '!!document.querySelector(\'[aria-label="项目排序"]\')');
         await remote.webContents.executeJavaScript("document.querySelector('.pc-profile-switch[aria-expanded=false]')?.click()");
         assert.equal(await remote.webContents.executeJavaScript('document.querySelectorAll(".pc-profiles .pc-profile").length'), 2);
         assert.ok(await remote.webContents.executeJavaScript(`(() => {
           const sort = document.querySelector('[aria-label="项目排序"]');
           return sort.querySelectorAll('button').length === 3 && sort.scrollWidth <= sort.clientWidth + 1;
         })()`), 'All project sort options fit on narrow screens');
+        await remote.webContents.executeJavaScript(toggle + '.click()');
+        await wait(remote.webContents, '!document.querySelector(\'[aria-label="项目排序"]\')');
         const spareHeight = await remote.webContents.executeJavaScript(`(() => {
           const profiles = document.querySelector('.pc-profiles');
           const last = profiles.querySelectorAll('.pc-profile');

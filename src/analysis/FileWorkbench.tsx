@@ -305,7 +305,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
                 </label>
               </>
             )}
-            {id === 'cert-inspect' && text('host', '核对域名', 'www.example.com')}
+            {id === 'cert-inspect' && <>{text('host', '核对域名', 'www.example.com')}{text('certificateIndex', '证书序号（PEM 多证书）', '1')}</>}
             {Fields && <Fields key={original} {...controls} />}
             {fields.map(f => {
               if(f.hideWhen && params[f.hideWhen.key] === f.hideWhen.value) return null;

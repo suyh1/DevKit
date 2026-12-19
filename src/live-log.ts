@@ -4,6 +4,14 @@ export function nextLogDelay(refreshSeconds: number, catchUp: boolean) {
   return catchUp ? (refreshSeconds > 2 ? 300 : 100) : refreshSeconds * 1000;
 }
 
+/** Never begin a retained log window halfway through a UTF-16 surrogate pair. */
+export function logWindow(text: string, capacity = 262144) {
+  const offset = Math.max(0, text.length - capacity);
+  if (!offset) return text;
+  const unit = text.charCodeAt(offset);
+  return text.slice(offset + Number(unit >= 0xdc00 && unit <= 0xdfff));
+}
+
 // Each host read already has a size cap and is shared with the other panes.
 // Stop between chunks on slow links and publish one update per burst.
 export async function readLogBurst(

@@ -36,6 +36,33 @@ export default function Settings({ trial, setTrial, preferences, onChange, favor
   const width = useContentWidth(panel);
   const [current, setCurrent] = useState('appearance');
   const single = width > 0 && width < 680;
+  useEffect(() => {
+    const root = panel.current;
+    if (!root || single) return;
+    const viewport = root.closest('.workspace') ?? root.parentElement;
+    if (!viewport) return;
+    const sections = Array.from(root.querySelectorAll('.settings-section[id^="preference-"]'));
+    let frame = 0;
+    function schedule() {
+      if (frame || !viewport) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (!viewport.clientHeight) return;
+        const top = viewport.getBoundingClientRect().top + Math.min(130, viewport.clientHeight / 3);
+        const last = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1;
+        const hit = last ? sections.at(-1) : sections.find(section => section.getBoundingClientRect().bottom > top);
+        if (hit) setCurrent(hit.id.slice('preference-'.length));
+      });
+    }
+    const observer = new ResizeObserver(schedule);
+    observer.observe(viewport);
+    viewport.addEventListener('scroll', schedule, { passive: true });
+    return () => {
+      observer.disconnect();
+      viewport.removeEventListener('scroll', schedule);
+      cancelAnimationFrame(frame);
+    };
+  }, [single]);
   function showGroup(key: string) {
     setCurrent(key);
     requestAnimationFrame(() => focusVisible(document.getElementById('preference-' + key), 'start'));
@@ -58,6 +85,15 @@ export default function Settings({ trial, setTrial, preferences, onChange, favor
       confirm: nextFavorites ? '导入设置' : '恢复默认偏好', cancel: '取消',
     });
   }
+  const latest = useRef({ preferences, favorites });
+  latest.current = { preferences, favorites };
+  const undoPreferences = (before: Preferences, applied: Preferences) => {
+    const current = latest.current.preferences;
+    const patch = Object.fromEntries((Object.keys(applied) as (keyof Preferences)[])
+      .filter(key => JSON.stringify(current[key]) === JSON.stringify(applied[key]))
+      .map(key => [key, before[key]]));
+    onChange({ ...current, ...patch });
+  };
   const update = (patch: Partial<Preferences>) => onChange({ ...preferences, ...patch });
   const {plugins,ready}=useOfficialPlugins();
   const [target,setTarget]=useState<ThemeTarget>('both');
@@ -94,8 +130,13 @@ export default function Settings({ trial, setTrial, preferences, onChange, favor
       const old = preferences, oldFavorites = favorites;
       const next = validatePreferences(data.preferences), nextFavorites = normalizeFavorites(data.favorites);
       if (!await reviewPreferences(next, nextFavorites)) return;
+      setUndo(undefined);
       onChange(next); onFavorites(nextFavorites);
-      onNotice('设置已导入', 'success', () => { onChange(old); onFavorites(oldFavorites); });
+      onNotice('设置已导入', 'success', () => {
+        const current = latest.current;
+        undoPreferences(old, next);
+        if (JSON.stringify(current.favorites) === JSON.stringify(nextFavorites)) onFavorites(oldFavorites);
+      });
     } catch (error) { onNotice(`导入失败：${String(error)}`, 'error'); }
   }
   const sections = [
@@ -111,7 +152,7 @@ export default function Settings({ trial, setTrial, preferences, onChange, favor
       {window.devkitPlugins && <button className="text-button" type="button" onClick={() => openPluginManager()}>官方插件</button>}
     </label>}
     <nav hidden={single} className="settings-index" aria-label="偏好设置目录">{sections.map(([key, label]) =>
-      <button key={key} type="button" onClick={() => showGroup(key)}>{label}</button>)}{window.devkitPlugins && <button type="button" onClick={() => openPluginManager()}>官方插件</button>}</nav>
+      <button key={key} type="button" aria-current={current === key ? "location" : undefined} onClick={() => showGroup(key)}>{label}</button>)}{window.devkitPlugins && <button type="button" onClick={() => openPluginManager()}>官方插件</button>}</nav>
     <section id="preference-appearance" tabIndex={-1} className="settings-section"><h2><Monitor size={17} />外观</h2>
       <div className="setting-row">
         <span><strong>明暗模式</strong><small>跟随系统时会自动响应系统主题变化</small></span>
@@ -233,7 +274,7 @@ export default function Settings({ trial, setTrial, preferences, onChange, favor
           options={[{ value: 'normal', label: '正常模式' }, { value: 'performance', label: '性能模式' }]} />
       </div>
     </section>
-    <section id="preference-data" tabIndex={-1} className="settings-section"><h2><ShieldCheck size={17} />数据与偏好</h2><p>主题、编辑器设置、共享栏目顺序和收藏会自动保存。任务需通过顶部“保存工作区”主动导出，恢复时作为新任务打开。密码、JWT、HMAC、一次性验证码及从这些结果派生的任务默认从工作区文件中排除；颜色任务与图片不写入工作区文件。</p><div className="settings-buttons"><button className="secondary-button" onClick={() => void exportSettings()}><Download size={14} />导出设置与收藏</button><button className="file-pick-button" onClick={() => file.current?.click()}><Upload size={14} />导入设置</button><button className="text-button" onClick={async () => { const old = preferences; if (!await reviewPreferences(defaultPreferences)) return; onChange(defaultPreferences); onNotice('偏好设置已恢复默认', 'success', () => onChange(old)); }}><RotateCcw size={14} />恢复默认偏好</button></div><input ref={file} hidden type="file" accept=".json" aria-label="导入设置文件" onChange={event => { void importSettings(event.target.files?.[0]); event.target.value = ''; }} /></section>
+    <section id="preference-data" tabIndex={-1} className="settings-section"><h2><ShieldCheck size={17} />数据与偏好</h2><p>“导出设置与收藏”生成 devkit-settings.json，包含偏好设置及收藏的工具标识，不含工作任务或插件安装包。</p><p>主题、编辑器设置、共享栏目顺序和收藏会自动保存。任务需通过顶部“保存工作区”主动导出，恢复时作为新任务打开。密码、JWT、HMAC、一次性验证码及从这些结果派生的任务默认从工作区文件中排除；颜色任务与图片不写入工作区文件。</p><div className="settings-buttons"><button className="secondary-button" onClick={() => void exportSettings()}><Download size={14} />导出设置与收藏</button><button className="file-pick-button" onClick={() => file.current?.click()}><Upload size={14} />导入设置</button><button className="text-button" onClick={async () => { const old = preferences; if (!await reviewPreferences(defaultPreferences)) return; setUndo(undefined); onChange(defaultPreferences); onNotice('偏好设置已恢复默认', 'success', () => undoPreferences(old, defaultPreferences)); }}><RotateCcw size={14} />恢复默认偏好</button></div><input ref={file} hidden type="file" accept=".json" aria-label="导入设置文件" onChange={event => { void importSettings(event.target.files?.[0]); event.target.value = ''; }} /></section>
     <section id="preference-keys" tabIndex={-1} className="settings-section"><h2><Keyboard size={17} />键盘操作</h2><dl className="shortcut-list"><div><dt>搜索工具、任务文件与共享资源</dt><dd><kbd>{modShortcut('K')}</kbd></dd></div><div><dt>执行当前任务</dt><dd><kbd>{modShortcut('↵')}</kbd></dd></div><div><dt>查找文本</dt><dd>编辑器内 <kbd>{modShortcut('F')}</kbd></dd></div><div><dt>新建同类任务</dt><dd>点击工具标题旁的「新任务」</dd></div><div><dt>任务标签导航</dt><dd>方向键 / Home / End，Delete 或中键关闭</dd></div><div><dt>离开编辑区</dt><dd>Esc，然后 Tab</dd></div></dl></section>
     <section id="preference-guide" tabIndex={-1} className="settings-section" aria-labelledby="devkit-guide-heading">
       <h2 id="devkit-guide-heading"><BookOpen size={17} aria-hidden="true" />使用说明</h2>

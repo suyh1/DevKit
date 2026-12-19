@@ -12,7 +12,8 @@ const chars = new Map<number, string>([
   [0x200e, '从左至右标记'],
   [0x200f, '从右至左标记'],
 ]);
-export function invisible(input: string) {
+import { timestampDate } from '../time-conversion';
+export function invisible(input: string, o: Opt = {}) {
   const rows: unknown[][] = [['行', '列（码点）', 'UTF-16 偏移', '字符', '码点', '附近文本']];
   let line = 1,
     col = 1;
@@ -33,7 +34,10 @@ export function invisible(input: string) {
           : cp < 32
             ? '控制字符'
             : ''));
-    if (name)
+    if (name && (!newline || o.lineBreaks !== 'off')) {
+      let from = Math.max(0, i - 8), to = Math.min(input.length, i + end.length + 8);
+      if (from > 0 && /[\uDC00-\uDFFF]/.test(input[from])) from--;
+      if (to < input.length && /[\uDC00-\uDFFF]/.test(input[to])) to++;
       rows.push([
         line,
         col,
@@ -42,12 +46,13 @@ export function invisible(input: string) {
         Array.from(end, (c) => 'U+' + c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')).join(
           ' ',
         ),
-        input.slice(Math.max(0, i - 8), i) +
+        input.slice(from, i) +
           '〔' +
           name +
           '〕' +
-          input.slice(i + end.length, i + end.length + 8),
+          input.slice(i + end.length, to),
       ]);
+    }
     i += end.length;
     if (newline) {
       line++;
@@ -62,7 +67,10 @@ export function intervals(input: string, o: Opt) {
     source.split(/\r?\n/).forEach((line, i) => {
       if (!line.trim()) return;
       const pair = line.trim().split(/\s*\/\s*|\s+/);
-      const [a, b] = pair.map((x) => (/T.*(?:Z|[+-]\d\d:\d\d)$/i.test(x) ? Date.parse(x) : NaN));
+      const [a, b] = pair.map((x) => {
+        try { return /T/.test(x) ? timestampDate(x).getTime() : NaN; }
+        catch { return NaN; }
+      });
       if (pair.length !== 2 || !Number.isFinite(a) || !Number.isFinite(b) || a >= b)
         throw Error('第 ' + (group + 1) + ' 组第 ' + (i + 1) + ' 行需要带时区且递增的两个时刻');
       for (const [t, n] of [

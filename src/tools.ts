@@ -14,7 +14,7 @@ import type { DeveloperToolId } from './developer';
 import { extendedDefaults, extendedTools, isExtendedTool, extendedTransform } from './extended';
 import type { ExtendedToolId } from './extended';
 import { replaceMatches } from './regex-replace';
-import { timestampDate, timeRows } from './time-conversion';
+import { precisionNotice, timestampDate, timeRows } from './time-conversion';
 
 export type ToolId = 'json-lines' | 'markdown-table' | 'qr-code' | 'semver' | 'css-flex' | 'css-motion-shadow' | (string & {}) | 'json' | 'json-code' | 'type-json' | 'json-csv' | 'base64' | 'url' | 'html' | 'timestamp' | 'hash' | 'uuid' | 'regex' | 'jwt' | 'radix' | 'text' | ColorToolId | PracticalToolId | DeveloperToolId | ExtendedToolId | AnalysisId;
 function isAnalysisId(id: string): id is AnalysisId { return byAnalysis.has(id); }
@@ -142,18 +142,25 @@ export async function transform(id: ToolId | LegacyToolId, input: string, option
     case 'base64': {
       if (options.mode === 'decode') {
         const binary = atob(input.replace(/\s/g, ''));
-        return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(binary, c => c.charCodeAt(0)));
+        try { return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(binary, c => c.charCodeAt(0))); }
+        catch { throw Error('解码结果不是 UTF-8 文本，请在「文件与 Base64 / Data URL 互转」中还原文件。'); }
       }
       const bytes = new TextEncoder().encode(input);
       let binary = '';
       for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
       return btoa(binary);
     }
-    case 'url': return options.mode === 'decode' ? decodeURIComponent(input) : encodeURIComponent(input);
+    case 'url': {
+      if (options.mode !== 'decode') return encodeURIComponent(input);
+      const malformed = /%(?![0-9a-f]{2})/i.exec(input);
+      if (malformed) throw Error('第 ' + (malformed.index + 1) + ' 个字符的百分号后需要两个十六进制数字。');
+      try { return decodeURIComponent(input); }
+      catch { throw Error('百分号编码无法按 UTF-8 解码，请检查多字节字符是否完整。'); }
+    }
     case 'timestamp': {
       if (options.mode === 'batch') return timeRows(input, options.unit, options.zone);
       const date = timestampDate(input, options.unit);
-      return `秒时间戳    ${Math.floor(date.getTime() / 1000)}\n毫秒时间戳  ${date.getTime()}\nUTC         ${date.toISOString()}\n本地时间    ${date.toLocaleString('zh-CN', { hour12: false })}\n本地时区    ${Intl.DateTimeFormat().resolvedOptions().timeZone}`;
+      return `秒时间戳    ${Math.floor(date.getTime() / 1000)}\n毫秒时间戳  ${date.getTime()}\nUTC         ${date.toISOString()}\n本地时间    ${date.toLocaleString('zh-CN', { hour12: false })}\n本地时区    ${Intl.DateTimeFormat().resolvedOptions().timeZone}` + (precisionNotice(input) ? '\n精度提示    ' + precisionNotice(input) : '');
     }
     case 'hash': {
       const algorithm = options.algorithm || 'SHA-256';
@@ -163,7 +170,7 @@ export async function transform(id: ToolId | LegacyToolId, input: string, option
     }
     case 'uuid': {
       const count = Number(input.trim());
-      if (!Number.isInteger(count) || count < 1 || count > 1000) throw new Error('请输入 1 到 1000 之间的整数。');
+      if (!/^\d{1,4}$/.test(input.trim()) || !Number.isInteger(count) || count < 1 || count > 1000) throw new Error('请输入 1 到 1000 之间的整数。');
       return Array.from({ length: count }, () => crypto.randomUUID()).join('\n');
     }
     case 'regex': {

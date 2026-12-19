@@ -101,12 +101,13 @@ export default function RegexCases({ options }: { options: Options }) {
       for (const [i, c] of cases.entries()) {
         if (!live) break;
         try {
+          w ??= new Worker(new URL('../tool.worker.ts', import.meta.url), { type: 'module' });
+          const worker = w;
           const raw = await new Promise<string>((ok, no) => {
-            w = new Worker(new URL('../tool.worker.ts', import.meta.url), { type: 'module' });
             timeout = setTimeout(() => no(Error('正则执行超时')), 3000);
-            w.onmessage = (e) => (e.data.error ? no(Error(e.data.error)) : ok(e.data.output));
-            w.onerror = () => no(Error('执行失败'));
-            w.postMessage({ id: 'regex', input: c.input, options });
+            worker.onmessage = (e) => (e.data.error ? no(Error(e.data.error)) : ok(e.data.output));
+            worker.onerror = () => no(Error('执行失败'));
+            worker.postMessage({ id: 'regex', input: c.input, options });
           });
           const actual =
             options.mode === 'replace'
@@ -115,15 +116,17 @@ export default function RegexCases({ options }: { options: Options }) {
                   .matches.map((m: { match: string }) => m.match)
                   .join('\n');
           results.push(
-            '样例 ' + (i + 1) + (actual === c.expected ? ' · 通过' : ' · 失败，实际输出：' + JSON.stringify(actual)),
+            '样例 ' + (i + 1) + (actual === c.expected ? ' · 通过' : ' · 失败，实际输出：' + JSON.stringify(actual.slice(0, 2000)) + (actual.length > 2000 ? '…（仅显示前 2000 字符）' : '')),
           );
         } catch (e) {
+          w?.terminate();
+          w = undefined;
           results.push('样例 ' + (i + 1) + ' · ' + String(e));
         } finally {
           clearTimeout(timeout);
-          w?.terminate();
         }
       }
+      w?.terminate();
       if (live) setRows(results);
     }
     setRows([]);

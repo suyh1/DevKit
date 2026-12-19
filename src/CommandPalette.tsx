@@ -41,22 +41,35 @@ export default function CommandPalette({ open, resumeQuery, onClose, onChoose, f
     if (!wantsResources || completed.current) return;
     const controller = new AbortController();
     setIndexState('loading');
+    let frame = 0;
+    let buffer: WorkspaceResult[] = [];
+    const publish = () => {
+      frame = 0;
+      if (!buffer.length || controller.signal.aborted) return;
+      const rows = buffer;
+      buffer = [];
+      setResources(previous => previous.concat(rows));
+    };
     const timer = setTimeout(() => {
       setResources([]);
       void workspaceSearch(pages, next => {
-        const rows = next.filter(row => row.id);
-        if (rows.length) setResources(previous => [...previous, ...rows]);
+        if (controller.signal.aborted) return;
+        for (const row of next) if (row.id) buffer.push(row);
+        if (!frame && buffer.length) frame = requestAnimationFrame(publish);
       }, false, controller.signal).then(states => {
         if (controller.signal.aborted) return;
+        cancelAnimationFrame(frame);
+        publish();
         completed.current = !states.some(state => state.status === 'rejected');
         setIndexState(completed.current ? 'ready' : 'partial');
       });
     }, 100);
-    return () => { clearTimeout(timer); controller.abort(); };
+    return () => { clearTimeout(timer); cancelAnimationFrame(frame); controller.abort(); };
   }, [wantsResources, pageKey, revisions]);
   const resourceIndex = useMemo(() => {
     const names = new Map(workspaceModules.map(item => [item.id, item.name]));
-    return resources.filter(item => item.id && pages.includes(item.page)).map(item => ({
+    const visible = new Set(pages);
+    return resources.filter(item => item.id && visible.has(item.page)).map(item => ({
       item, text: [item.label, item.detail, names.get(item.page), item.page].join(' ').normalize('NFKC').toLowerCase(),
     }));
   }, [resources, pageKey]);
@@ -84,7 +97,7 @@ export default function CommandPalette({ open, resumeQuery, onClose, onChoose, f
       if (!tool || !hasTool(task.toolId)) return [];
       const file = task.fileName || task.originFile;
       const title = file || tool.name;
-      const detail = [file && tool.name, '任务 ' + (index + 1)].filter(Boolean).join(' · ');
+      const detail = [file && tool.name, '任务 ' + (index + 1), task.status === 'running' ? '运行中' : task.status === 'error' ? '失败' : !task.saved && task.input ? '未保存' : ''].filter(Boolean).join(' · ');
       if (!terms.every(term => (title + ' ' + detail + ' ' + tool.id).normalize('NFKC').toLowerCase().includes(term))) return [];
       return [{ key: 'task:' + task.id, title, detail, action: '继续任务', Icon: toolIcons[task.toolId], local: true, taskMatch: false,
         category: categoryMeta[tool.category].key, choose: (fresh: boolean) => fresh ? onChoose?.(tool.id, true) : onResume(task.id) }];
@@ -112,13 +125,15 @@ export default function CommandPalette({ open, resumeQuery, onClose, onChoose, f
   }, [open, query, suggested, scope, tasks, onChoose, onResume, favorites, recent, pageKey, resourceIndex, hasTool, wantsResources, toolIndex]);
   const scopePending = !!query.trim() && !completed.current && scope === 'tool';
   const total = entries.length;
-  const visible = entries.slice(0, limit);
+  // Preserve keyboard selection when a late resource batch shifts the result past the fold.
+  const selected = selection ? entries.findIndex(entry => entry.key === selection) : -1;
+  const visible = entries.slice(0, Math.max(limit, selected + 1));
   const keys = visible.map(item => item.key);
   const index = Math.max(0, keys.indexOf(selection));
   function resetSelection() { setSelection(''); setLimit(70); }
   function showMore() {
-    if (entries[limit]) setSelection(entries[limit].key);
-    setLimit(count => count + 70); input.current?.focus();
+    if (entries[visible.length]) setSelection(entries[visible.length].key);
+    setLimit(visible.length + 70); input.current?.focus();
   }
   useLayoutEffect(() => {
     const element = dialog.current;

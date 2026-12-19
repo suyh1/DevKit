@@ -49,8 +49,14 @@ async function convertYaml(input: string, options: Options): Promise<string> {
   const { parseDocument, stringify } = await import('yaml');
   if (options.mode === 'json-yaml') JSON.parse(input);
   const document = parseDocument(input, { intAsBigInt: true, uniqueKeys: true, schema: 'core', strict: true });
-  if (document.errors.length) throw new Error(document.errors[0].message);
-  if (document.warnings.length) throw new Error(document.warnings[0].message);
+  const issues = [...document.errors, ...document.warnings];
+  if (issues.length) {
+    const details = issues.slice(0, 20).map(issue => {
+      const start = issue.linePos?.[0];
+      return (start ? '第 ' + start.line + ' 行第 ' + start.col + ' 列 · ' : '') + issue.message.split('\n', 1)[0];
+    });
+    throw new Error('YAML 共 ' + issues.length + ' 处问题' + (issues.length > 20 ? '（前 20 处）' : '') + '\n' + details.join('\n'));
+  }
   const value = document.toJS({ mapAsMap: true, maxAliasCount: 50 });
   const json = jsonValue(value);
   return options.mode === 'json-yaml' ? stringify(value, { lineWidth: 0, aliasDuplicateObjects: false }) : json;
@@ -82,33 +88,37 @@ export function parseCsv(input: string, delimiter: string, preserveBlankRecords 
 function csvToJson(input: string, options: Options): string {
   const rows = parseCsv(input, options.delimiter === 'tab' ? '\t' : ',');
   const headers = options.headers !== 'none' ? rows.shift()! : null;
-  if (headers && (headers.some(key => !key.trim()) || new Set(headers).size !== headers.length)) throw new Error('表头不能为空或重复，请修改表头或选择无表头模式。');
+  const positions = new Map<string, number>();
+  headers?.forEach((name, i) => {
+    if (!name.trim()) throw new Error('第 ' + (i + 1) + ' 列表头为空，请修改表头或选择无表头模式。');
+    if (positions.has(name)) throw new Error('第 ' + (i + 1) + ' 列与第 ' + positions.get(name) + ' 列表头重复：' + name);
+    positions.set(name, i + 1);
+  });
   const width = headers?.length ?? rows[0]?.length;
-  const cast = (value: string): string | number | boolean | null => {
-    if (options.types !== 'infer') return value;
+  const preserve = new Set((options.keepColumns ?? '').split(/[,，\s]+/).filter(Boolean).map(Number));
+  if (options.types === 'infer' && [...preserve].some(n => !Number.isInteger(n) || n < 1 || n > width)) throw new Error('保留字符串的列号必须在 1 到 ' + width + ' 之间。');
+  const cast = (value: string, index: number): string | number | boolean | null => {
+    if (options.types !== 'infer' || preserve.has(index + 1)) return value;
     if (value === 'true') return true; if (value === 'false') return false; if (value === 'null') return null;
     if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(value)) {
       const number = Number(value);
-      if (Number.isFinite(number) && (!Number.isInteger(number) || Number.isSafeInteger(number))) return number;
+      if (String(number) === value && Number.isFinite(number) && (!Number.isInteger(number) || Number.isSafeInteger(number))) return number;
     }
     return value;
   };
   return JSON.stringify(rows.map((row, index) => {
     if (row.length !== width) throw new Error(`第 ${index + (headers ? 2 : 1)} 条记录有 ${row.length} 列，应为 ${width} 列。`);
-    return headers ? Object.fromEntries(headers.map((key, i) => [key, cast(row[i])])) : row.map(cast);
+    return headers ? Object.fromEntries(headers.map((key, i) => [key, cast(row[i], i)])) : row.map(cast);
   }), null, 2);
 }
 function inspectUrl(input: string): string {
   let url: URL;
   try { url = new URL(input.trim()); } catch { throw new Error('请输入完整的绝对 URL，例如 https://example.com/path?a=1。'); }
+  const username = url.username ? '••••••' : '', password = url.password ? '••••••' : '';
+  url.username = ''; url.password = '';
   return JSON.stringify({ href: url.href, protocol: url.protocol, origin: url.origin, hostname: url.hostname, port: url.port,
-    pathname: url.pathname, username: url.username, password: url.password, search: url.search,
+    pathname: url.pathname, username, password, search: url.search,
     query: [...url.searchParams].map(([name, value]) => ({ name, value })), hash: url.hash }, null, 2);
-}
-function randomIndex(size: number): number {
-  const bytes = new Uint32Array(1), limit = Math.floor(0x1_0000_0000 / size) * size;
-  do { crypto.getRandomValues(bytes); } while (bytes[0] >= limit);
-  return bytes[0] % size;
 }
 function passwords(options: Options): string {
   const length = Number(options.length ?? '24'), count = Number(options.count ?? '5');
@@ -119,10 +129,20 @@ function passwords(options: Options): string {
   if (!groups) throw new Error('不支持的字符集。');
   const sets = groups.map(group => options.ambiguous !== 'keep' ? group.replace(/[Il1O0o]/g, '') : group);
   const alphabet = sets.join('');
+  const bytes = new Uint32Array(Math.min(1024, length * count));
+  const limit = Math.floor(0x1_0000_0000 / alphabet.length) * alphabet.length;
+  let cursor = bytes.length;
+  function randomIndex() {
+    for (;;) {
+      if (cursor === bytes.length) { crypto.getRandomValues(bytes); cursor = 0; }
+      const value = bytes[cursor++];
+      if (value < limit) return value % alphabet.length;
+    }
+  }
   return Array.from({ length: count }, () => {
     // Rejection sampling keeps all valid passwords equally likely and guarantees every selected character class.
     for (;;) {
-      const chars = Array.from({ length }, () => alphabet[randomIndex(alphabet.length)]);
+      const chars = Array.from({ length }, () => alphabet[randomIndex()]);
       if (sets.every(set => chars.some(char => set.includes(char)))) return chars.join('');
     }
   }).join('\n');

@@ -1,6 +1,7 @@
 import FloatingDetails from './FloatingDetails';
 import { TextInput } from './TextControl';
-import { useEffect, useRef, useState } from 'react';
+import ResultPager from './ResultPager';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileText, Files } from 'lucide-react';
 import LocalFilePicker from './LocalFilePicker';
 import { fileDigest } from './file-digest';
@@ -17,12 +18,29 @@ export function parseManifest(text: string) {
   return values;
 }
 
+export function checksumPaths(files: File[]) {
+  const seen = new Set<string>();
+  return files.map(file => {
+    const path = file.webkitRelativePath?.split('/').slice(1).join('/') || file.name;
+    if (seen.has(path) || /[\r\n\\]/.test(path)) throw Error('请选择相对路径唯一且不含换行或反斜线的文件。');
+    seen.add(path);
+    return path;
+  });
+}
+
 export default function FileChecksums() {
   const [rows, setRows] = useState(new Map<string, string>());
   const [manifest, setManifest] = useState(new Map<string, string>());
   const [manifestName, setManifestName] = useState('');
   const [fileCount, setFileCount] = useState(0);
   const [expected, setExpected] = useState('');
+  const [page, setPage] = useState(0);
+  const { names, missing, mismatch } = useMemo(() => {
+    const missing = rows.size ? [...manifest.keys()].filter(name => !rows.has(name)) : [];
+    const mismatch = [...rows.keys()].filter(name => manifest.has(name) && rows.get(name) !== manifest.get(name));
+    return { names: [...rows.keys(), ...missing], missing: missing.length, mismatch: mismatch.length };
+  }, [rows, manifest]);
+  const currentPage = Math.min(page, Math.max(0, Math.ceil(names.length / 50) - 1));
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const generation = useRef(0);
@@ -37,20 +55,21 @@ export default function FileChecksums() {
   async function calculate(files: File[]) {
     if (!files.length) return;
     const run = ++generation.current;
+    setPage(0);
     setFileCount(files.length);
     setBusy(true);
     setRows(new Map());
     try {
       const results = new Map<string, string>();
-      for (const file of files) {
-        const path = file.webkitRelativePath?.split('/').slice(1).join('/') || file.name;
-        if (results.has(path) || /[\r\n\\]/.test(file.name))
-          throw new Error('请选择名称唯一且不含换行或反斜线的文件。');
+      const paths = checksumPaths(files);
+      for (const [index, file] of files.entries()) {
+        if (generation.current !== run) break;
+        const path = paths[index];
         const digest = await fileDigest(
           file,
           (read) => {
             if (run === generation.current)
-              setStatus(file.name + ' · ' + Math.floor((100 * read) / file.size) + '%');
+              setStatus('SHA-256 · ' + (index + 1) + '/' + files.length + ' · ' + path + ' · ' + Math.floor((100 * read) / Math.max(file.size, 1)) + '%');
           },
           () => run !== generation.current,
         );
@@ -186,8 +205,12 @@ export default function FileChecksums() {
         )}
       </div>
       <p role="status">{status}</p>
-      {[...rows].map(([name, hex]) => (
-        <p key={name}>
+      {!!rows.size && <p>SHA-256 · 共 {rows.size} 个文件{manifest.size > 0 && ' · 缺少 ' + missing + ' · 不一致 ' + mismatch}</p>}
+      <ResultPager page={currentPage} pages={Math.ceil(names.length / 50)} onPage={setPage} />
+      {names.slice(currentPage * 50, currentPage * 50 + 50).map(name => {
+        const hex = rows.get(name);
+        if (!hex) return <p key={name}>缺少文件 · {name}</p>;
+        return <p key={name}>
           <strong>{name}</strong> <code>{hex}</code>{' '}
           {manifest.has(name)
             ? manifest.get(name) === hex
@@ -199,12 +222,8 @@ export default function FileChecksums() {
           {rows.size === 1 &&
             expected.trim() &&
             (hex === expected.trim().toLowerCase() ? '预期值一致' : '预期值不一致')}
-        </p>
-      ))}
-      {!!rows.size &&
-        [...manifest.keys()]
-          .filter((name) => !rows.has(name))
-          .map((name) => <p key={name}>缺少文件 · {name}</p>)}
+        </p>;
+      })}
     </FloatingDetails>
   );
 }

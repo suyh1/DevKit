@@ -7,8 +7,7 @@ export function tokens(input: string, o: Opt) {
       .trim()
       .toLowerCase()
       .replace(/[^\p{L}\d_-]+/gu, '-');
-  const ref = (s: string) =>
-    s.replace(/\{([\w.-]+)\}/g, (_, name: string) => 'var(--' + name.split('.').map(clean).join('-') + ')');
+  const links = new Map<string, string[]>();
   function walk(value: unknown, path: string[]) {
     const obj = value as Record<string, unknown>;
     if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
@@ -22,9 +21,29 @@ export function tokens(input: string, o: Opt) {
       throw Error('不支持的令牌：' + path.join('.'));
     const key = '--' + path.map(clean).join('-');
     if (key in out) throw Error('变量名称冲突：' + key);
-    out[key] = ref(String(value));
+    const targets: string[] = [];
+    out[key] = String(value).replace(/\{([^{}]+)\}/gu, (_, name: string) => {
+      const target = '--' + name.split('.').map(clean).join('-');
+      targets.push(target);
+      return 'var(' + target + ')';
+    });
+    if (targets.length) links.set(key, targets);
   }
   walk(JSON.parse(input), []);
+  const checked = new Set<string>(), active = new Set<string>();
+  function validate(key: string) {
+    if (checked.has(key)) return;
+    if (!Object.hasOwn(out, key) || active.has(key)) {
+      const type = active.has(key) ? '循环引用' : '引用不存在';
+      throw Error(type + '：' + [...active, key].join(' → '));
+    }
+    if (active.size >= 256) throw Error('令牌引用链超过 256 层');
+    active.add(key);
+    for (const target of links.get(key) ?? []) validate(target);
+    active.delete(key);
+    checked.add(key);
+  }
+  for (const key of links.keys()) validate(key);
   return o.format === 'json'
     ? JSON.stringify(out, null, 2)
     : ':root {\n' +
@@ -33,8 +52,9 @@ export function tokens(input: string, o: Opt) {
           .join('\n') +
         '\n}';
 }
-function flat(value: unknown, path: string[] = [], result = new Map<string, unknown>()) {
-  if (value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length)
+function flat(value: unknown, path: (string | number)[] = [], result = new Map<string, unknown>()) {
+  if (Array.isArray(value) && value.length) value.forEach((v, i) => flat(v, [...path, i], result));
+  else if (value && typeof value === 'object' && Object.keys(value).length)
     for (const [key, v] of Object.entries(value)) flat(v, [...path, key], result);
   else result.set(JSON.stringify(path), value);
   return result;
@@ -44,7 +64,10 @@ export async function locale(input: string, o: Opt) {
 }
 export async function localeRows(input: string, o: Opt) {
   const { parse } = await import('@formatjs/icu-messageformat-parser');
+  const signatures = new Map<string, string>();
   const args = (s: string) => {
+    const cached = signatures.get(s);
+    if (cached !== undefined) return cached;
     const out = new Set<string>();
     const walk = (nodes: ReturnType<typeof parse>) => {
       for (const node of nodes) {
@@ -54,7 +77,9 @@ export async function localeRows(input: string, o: Opt) {
       }
     };
     walk(parse(s, { ignoreTag: true }));
-    return [...out].sort().join(', ');
+    const signature = [...out].sort().join(', ');
+    signatures.set(s, signature);
+    return signature;
   };
   const a = flat(JSON.parse(input)),
     b = flat(JSON.parse(o.target)),
@@ -64,15 +89,23 @@ export async function localeRows(input: string, o: Opt) {
       y = b.get(k),
       type = (v: unknown) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v);
     let issue = !a.has(k) ? '多余键' : !b.has(k) ? '缺失键' : type(x) !== type(y) ? '类型变化' : '';
-    if (!issue && typeof x === 'string' && typeof y === 'string')
+    if (!issue && typeof x === 'string' && typeof y === 'string') {
+      let side = '原文';
       try {
-        const before = args(x),
-          after = args(y);
+        const before = args(x);
+        side = '译文';
+        const after = args(y);
         if (before !== after) issue = 'ICU 参数不一致：' + before + ' → ' + after;
       } catch (e) {
-        issue = 'ICU 语法错误：' + (e as Error).message;
+        issue = 'ICU 语法错误：' + side + ' ' + (e as Error).message;
       }
-    if (issue) rows.push([JSON.parse(k).join('.'), issue, JSON.stringify(x), JSON.stringify(y)]);
+    }
+    if (issue) {
+      const path = (JSON.parse(k) as (string | number)[]).map((part, i) =>
+        typeof part === 'number' || !part || /[.\[\]"\\]/.test(part)
+          ? '[' + JSON.stringify(part) + ']' : (i ? '.' : '') + part).join('');
+      rows.push([path, issue, JSON.stringify(x), JSON.stringify(y)]);
+    }
   }
   return rows;
 }
@@ -82,7 +115,7 @@ export function markdown(input: string) {
     links: [number, string][] = [],
     rows: unknown[][] = [['行', '问题', '详情']];
   const lines = input.split(/\r?\n/);
-  let fence = '',
+  let fence = '', fenceLine = 0,
     level = 0,
     cols = 0;
   const cells = (s: string) =>
@@ -93,8 +126,9 @@ export function markdown(input: string) {
   lines.forEach((line, i) => {
     const marker = /^\s{0,3}(\x60{3,}|~{3,})/.exec(line)?.[1];
     if (marker) {
-      if (!fence) fence = marker;
-      else if (marker.startsWith(fence)) fence = '';
+      cols = 0;
+      if (!fence) { fence = marker; fenceLine = i + 1; }
+      else if (marker.startsWith(fence) && line.trim() === marker) fence = '';
       return;
     }
     if (fence) return;
@@ -110,8 +144,10 @@ export function markdown(input: string) {
           .replace(/\s/g, '-'),
         cnt = headings.get(slug) ?? 0;
       if (cnt) rows.push([i + 1, '重复标题', title]);
-      anchors.add(cnt ? slug + '-' + cnt : slug);
-      headings.set(slug, cnt + 1);
+      let suffix = cnt;
+      while (anchors.has(suffix ? slug + '-' + suffix : slug)) suffix++;
+      anchors.add(suffix ? slug + '-' + suffix : slug);
+      headings.set(slug, suffix + 1);
     }
     for (const m of line.matchAll(/\[[^\]]*\]\(#([^)]+)\)/g)) links.push([i + 1, m[1]]);
     if (/^\s*\|?\s*:?-{3,}:?\s*\|/.test(line)) {
@@ -121,6 +157,7 @@ export function markdown(input: string) {
       if (cells(line) !== cols) rows.push([i + 1, '表格列数异常', cells(line) + ' / ' + cols]);
     } else cols = 0;
   });
+  if (fence) rows.push([fenceLine, '代码围栏未闭合', fence]);
   for (const [line, link] of links) {
     let id = link;
     try {
@@ -138,6 +175,10 @@ export async function astSearch(input: string, o: Opt) {
   const ast = (s: string) => parse(s, { ...opts, plugins: [...opts.plugins] });
   const tree = ast(input),
     pattern = ast(o.pattern).program.body;
+  if (pattern.length > 1) {
+    const loc = pattern[1].loc?.start;
+    throw Error('仅接受一个表达式或语句，多余语句在第 ' + loc?.line + ' 行第 ' + ((loc?.column ?? 0) + 1) + ' 列');
+  }
   if (pattern.length !== 1) throw Error('请输入一个表达式或语句作为模板');
   const template = pattern[0].type === 'ExpressionStatement' ? pattern[0].expression : pattern[0];
   type Node = Record<string, unknown>;
@@ -176,17 +217,24 @@ export async function astSearch(input: string, o: Opt) {
     );
   }
   const rows: unknown[][] = [['行', '列', '匹配代码', '捕获']];
+  const wildcard = template.type === 'Identifier' && /^\$\w+$/.test(template.name);
+  let remaining = 8_000_000;
+  function snippet(n: Node) {
+    const from = Number(n.start), to = Number(n.end);
+    if ((remaining -= to - from) < 0) throw Error('匹配片段总长度超过 800 万字符，请缩小模板或输入。');
+    return input.slice(from, to);
+  }
   function visit(value: unknown) {
     if (!value || typeof value !== 'object') return;
     if (Array.isArray(value)) {
       value.forEach(visit);
       return;
     }
-    const node = value as Node,
-      captures = new Map<string, unknown>();
-    if (typeof node.type === 'string' && matches(template, node, captures)) {
+    const node = value as Node;
+    const captures = (wildcard ? typeof node.type === 'string' : node.type === template.type)
+      ? new Map<string, unknown>() : null;
+    if (captures && matches(template, node, captures)) {
       const loc = node.loc as { start: { line: number; column: number } };
-      const snippet = (n: Node) => input.slice(Number(n.start), Number(n.end));
       rows.push([
         loc.start.line,
         loc.start.column + 1,

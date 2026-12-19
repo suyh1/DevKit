@@ -22,6 +22,7 @@ export function stamp(now = new Date()) {
 export function createPreview() {
   const patch = document.createElement('canvas');
   let previous: [number, number, number, number] | undefined;
+  let inkBounds: { stroke: Stroke; count: number; left: number; right: number; top: number; bottom: number } | undefined;
   return {
     save(ctx: CanvasRenderingContext2D, stroke: Stroke) {
       const { width, height } = ctx.canvas;
@@ -31,12 +32,16 @@ export function createPreview() {
         top = height,
         bottom = 0;
       const pad = (brush === 'arrow' ? weight * 6 : weight) + 3;
-      for (const { x, y } of points) {
+      const existing = brush === 'ink' && inkBounds?.stroke === stroke ? inkBounds : undefined;
+      if (existing) ({left, right, top, bottom} = existing);
+      for (let index = existing?.count ?? 0; index < points.length; index++) {
+        const {x, y} = points[index];
         left = Math.min(left, Math.max(0, x - pad));
         top = Math.min(top, Math.max(0, y - pad));
         right = Math.max(right, Math.min(width, x + pad));
         bottom = Math.max(bottom, Math.min(height, y + pad));
       }
+      if (brush === 'ink') inkBounds = { stroke, count: points.length, left, top, right, bottom };
       const w = right - left,
         h = bottom - top;
       // Grow in steps to avoid allocating a new backing store on every move.
@@ -55,10 +60,22 @@ export function createPreview() {
       previous = undefined;
     },
     reset() {
+      inkBounds = undefined;
       previous = undefined;
       if (patch.width * patch.height > 4000000) patch.width = patch.height = 0;
     },
   };
+}
+
+const mosaicCanvas = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
+export function annotationFits(ctx: CanvasRenderingContext2D, p: Point, label: string, weight: number) {
+  ctx.save();
+  ctx.font = '600 ' + Math.max(16, weight * 6) + 'px system-ui,sans-serif';
+  ctx.textBaseline = 'top';
+  const metrics = ctx.measureText(label);
+  ctx.restore();
+  return p.x + Math.max(metrics.width, metrics.actualBoundingBoxRight) <= ctx.canvas.width &&
+    p.y + metrics.actualBoundingBoxDescent <= ctx.canvas.height;
 }
 
 export function renderStroke(ctx: CanvasRenderingContext2D, stroke: Stroke) {
@@ -98,10 +115,18 @@ export function renderStroke(ctx: CanvasRenderingContext2D, stroke: Stroke) {
     for (const p of points) ctx.lineTo(p.x, p.y);
     ctx.stroke();
   } else if (brush === 'mosaic' && w && h) {
-    const small = document.createElement('canvas');
-    small.width = Math.max(1, Math.floor(w / (weight * 4)));
-    small.height = Math.max(1, Math.floor(h / (weight * 4)));
-    small.getContext('2d')!.drawImage(ctx.canvas, x, y, w, h, 0, 0, small.width, small.height);
+    let small = mosaicCanvas.get(ctx.canvas);
+    if (!small) {
+      small = document.createElement('canvas');
+      mosaicCanvas.set(ctx.canvas, small);
+    }
+    const width = Math.max(1, Math.floor(w / (weight * 4)));
+    const height = Math.max(1, Math.floor(h / (weight * 4)));
+    if (small.width !== width) small.width = width;
+    if (small.height !== height) small.height = height;
+    const target = small.getContext('2d')!;
+    target.clearRect(0, 0, width, height);
+    target.drawImage(ctx.canvas, x, y, w, h, 0, 0, width, height);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(small, x, y, w, h);
   } else if (brush === 'crop' && w && h) {
@@ -111,6 +136,20 @@ export function renderStroke(ctx: CanvasRenderingContext2D, stroke: Stroke) {
     ctx.putImageData(patch, 0, 0);
   }
   ctx.restore();
+}
+
+export function createPngCache() {
+  let cached: Promise<Blob> | undefined;
+  return {
+    read(canvas: HTMLCanvasElement) {
+      if (cached) return cached;
+      const pending = pngOf(canvas);
+      cached = pending;
+      pending.catch(() => { if (cached === pending) cached = undefined; });
+      return pending;
+    },
+    reset() { cached = undefined; },
+  };
 }
 
 export function pngOf(canvas: HTMLCanvasElement) {

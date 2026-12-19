@@ -86,6 +86,7 @@ export function experienceFor(id: ToolId, options: Options): Experience {
   }
   if (id === 'timestamp' && options.mode === 'batch') return entry('table', '时间戳或 ISO 日期', '时区换算表', '批量转换', '每行一个值，错误保留在原行。复制或导出 TSV。');
   if (id === 'json-schema' && options.mode === 'validate') return entry('compare', 'JSON 样本', '校验报告', '校验样本', '在右侧编辑 Draft 2020-12 Schema，再校验左侧样本。');
+  if (id === 'query-string' && options.mode === 'pairs') return entry('codec', '查询参数串', '有序键值对', '按顺序解析', '每对参数占一项，保留同名键的位置。');
   if (id === 'env' && options.mode === 'compare') return entry('compare', '左侧配置', '键名差异', '比较配置', '展开单项可查看两侧值。复制和导出仅含键名。');
   const conversion = conversions[id];
   if (conversion) {
@@ -103,18 +104,16 @@ export function experienceFor(id: ToolId, options: Options): Experience {
   return toolExperiences[id];
 }
 
-export function permissionValue(input: string): number | null {
-  const text = input.trim();
-  if (/^[0-7]{3,4}$/.test(text)) return parseInt(text, 8);
-  const symbols = text.length === 10 && /^[-dlcbps]/.test(text) ? text.slice(1) : text;
-  if (!/^[r-][w-][xsS-][r-][w-][xsS-][r-][w-][xtT-]$/.test(symbols)) return null;
-  let value = 0;
-  for (let group = 0; group < 3; group++) {
-    const [r, w, x] = symbols.slice(group * 3, group * 3 + 3);
-    value |= ((r === 'r' ? 4 : 0) + (w === 'w' ? 2 : 0) + (/[xst]/.test(x) ? 1 : 0)) << (6 - group * 3);
-    if (/[sStT]/.test(x)) value |= 1 << (11 - group);
-  }
-  return value;
+export { permissionValue } from './permissions-value';
+
+export function digestFormatError(actual: string, expected: string, format: string) {
+  const value = expected.trim();
+  if (!value || !actual) return '';
+  if (format === 'base64') {
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(value) || value.length % 4 !== 0)
+      return '请输入标准 Base64 值并保留末尾填充。';
+  } else if (!/^[\da-f]+$/i.test(value)) return '请输入十六进制字符 0–9、a–f。';
+  return actual.trim().length !== value.length ? '长度不符，应为 ' + actual.trim().length + ' 个字符。' : '';
 }
 
 export function digestMatches(actual: string, expected: string, format: string): boolean | null {

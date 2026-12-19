@@ -1,3 +1,4 @@
+import ResultPager from '../ResultPager';
 import { JsonValuePreview } from '../JsonViewer';
 import { TextArea } from '../TextControl';
 import { MotionButton, MotionDetails } from '../Motion';
@@ -8,28 +9,33 @@ import { parseCsv } from '../practical';
 import { toolClient } from '../tool-clients';
 import { saveText } from '../files';
 function Timeline({ source }: { source: string }) {
-  const [head, ...rows] = useMemo(() => parseCsv(source, ',', true, Number.MAX_SAFE_INTEGER), [source]);
+  const records = useMemo(() => parseCsv(source, ',', true, Number.MAX_SAFE_INTEGER), [source]);
   const [cursor, setCursor] = useState(0);
-  if (!head.includes('起点 ms')) return null;
-  const bars = rows.slice(0, 180).map((r) => ({
-    label: r[0],
-    start: +r[3],
-    parts: r.slice(6, 12).map(Number),
-    duration: +r[4],
-  }));
-  const total = bars.reduce((n, r) => Math.max(n, r.start + r.duration), 1),
-    palette = ['#71899c', '#816cb1', '#4390ae', '#c38b49', '#4d9273', '#577ac2'];
+  const [page, setPage] = useState(0);
+  const pages = Math.max(1, Math.ceil((records.length - 1) / 180));
+  const currentPage = Math.min(page, pages - 1);
+  const first = currentPage * 180 + 1;
+  const { bars, total, unknown } = useMemo(() => {
+    const slice = records.slice(first, first + 180);
+    const bars = slice.filter(r => r[3] !== '' && r[4] !== '').map(r => ({
+      label: r[0], index: r[12], start: +r[3], parts: r.slice(6, 12).map(Number), duration: +r[4],
+    }));
+    return { bars, total: bars.reduce((n, r) => Math.max(n, r.start + r.duration), 1), unknown: slice.length - bars.length };
+  }, [records, first]);
+  if (!records[0].includes('起点 ms')) return null;
+  const palette = ['#71899c', '#816cb1', '#4390ae', '#c38b49', '#4d9273', '#577ac2'];
   const selected = Math.min(cursor, bars.length - 1);
   const current = bars[selected];
   const readout = current && <label className="analysis-cursor">请求
     <input type="range" min={0} max={bars.length - 1} value={selected} onChange={e => setCursor(Number(e.target.value))} />
-    <output>{selected + 1}. {current.label} · 起点 {current.start} ms · 用时 {current.duration} ms</output>
+    <output>原序号 {current.index || selected + first}. {current.label} · 起点 {current.start} ms · 用时 {current.duration} ms</output>
   </label>;
   return (
     <MotionDetails className="workbench-disclosure" open>
       <summary>
-        请求瀑布 · 前 {bars.length} 项
+        请求瀑布 · 本页 {bars.length} 项{unknown ? ' · 时间不全 ' + unknown + ' 项见表格' : ''}
       </summary>
+      <ResultPager page={currentPage} pages={pages} onPage={value => { setPage(value); setCursor(0); }} />
       {readout}
       <small>阶段依次为阻塞、DNS、连接、发送、首字节等待、下载</small>
       <div className="analysis-bars">
@@ -53,12 +59,26 @@ function Timeline({ source }: { source: string }) {
 }
 function MappingPreview({ source, mapping }: { source: string; mapping: string }) {
   const [chosen, choose] = useState('');
-  const parsed = useMemo(() => {
+  const record = useMemo(() => {
     try {
-      const data = parseMappingInput(source), rules = JSON.parse(mapping);
-      return { record: data.kind === 'array' ? data.children[0]?.node : data, rules: Object.entries(rules) };
-    } catch { return null; }
-  }, [source, mapping]);
+      const data = source.trimStart();
+      if (!data.startsWith('[')) return parseMappingInput(data);
+      let depth = 0, quoted = false;
+      for (let i = 1; i < data.length; i++) {
+        const char = data[i];
+        if (quoted && char === '\\') { i++; continue; }
+        if (char === '"') quoted = !quoted;
+        if (quoted) continue;
+        if (!depth && (char === ',' || char === ']')) return parseMappingInput(data.slice(1, i));
+        if (char === '{' || char === '[') depth++;
+        else if (char === '}' || char === ']') depth--;
+      }
+    } catch { return; }
+  }, [source]);
+  const parsed = useMemo(() => {
+    try { return { record, rules: Object.entries(JSON.parse(mapping)) }; }
+    catch { return null; }
+  }, [record, mapping]);
   if (!parsed || parsed.record === undefined || !parsed.rules.length) return null;
   const [dest, path] = parsed.rules.find(([key]) => key === chosen) ?? parsed.rules[0];
   let original = '';

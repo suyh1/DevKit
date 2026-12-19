@@ -155,17 +155,17 @@ function JsonTable({ node, query, onCopy }: { node: JsonNode; query: string; onC
 
 type ViewerProps = {
   node: JsonNode; text: string; onCopy?: CopyValue; initialView?: string;
-  format?: boolean; onModeChange?: (mode: string) => void; label?: string;
+  formattedText?: string; format?: boolean; onModeChange?: (mode: string) => void; label?: string;
 };
 
 export const JsonViewer = memo(function JsonViewer({ node, text, onCopy = copyText, initialView = 'tree',
-  format = false, onModeChange, label = 'JSON 原文' }: ViewerProps) {
+  format = false, formattedText, onModeChange, label = 'JSON 原文' }: ViewerProps) {
   const canTabulate = node.kind === 'array' && node.children.length > 0 && node.children.every(child => child.node.kind === 'object');
   const [mode, setMode] = useState(initialView === 'table' && !canTabulate ? 'tree' : initialView);
   const [query, setQuery] = useState('');
   const filter = query.trim().toLowerCase();
   const source = mode === 'raw' || mode === 'format';
-  const displayed = useMemo(() => mode === 'format' ? formatJson(text, { indent: '2' }) : text, [text, mode]);
+  const displayed = useMemo(() => mode === 'format' ? formattedText ?? formatJson(text, { indent: '2' }) : text, [text, formattedText, mode]);
   return <div className="structured-preview json-viewer">
     <div className="preview-toolbar json-toolbar">
       <SegmentedControl label="JSON 预览方式" value={mode} options={[

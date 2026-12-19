@@ -14,30 +14,32 @@ export function har(input: string, o: Opt) {
     const url = e?.request?.url ?? '';
     let host = '未知域名';
     try { host = new URL(url).hostname || host; } catch { /* Retain the rest of the entry. */ }
+    const transfer = e?.response?._transferSize;
+    const bytes = transfer != null && transfer >= 0 ? transfer : e?.response?.bodySize;
     return {
-      url: url || `第 ${index + 1} 条缺少请求地址`, method: e?.request?.method ?? '', host,
-      start: Date.parse(e?.startedDateTime), time: Number.isFinite(e?.time) ? e.time : 0,
-      bytes: Math.max(0, Number(e?.response?._transferSize ?? e?.response?.bodySize) || 0),
+      index: index + 1, url: url || `第 ${index + 1} 条缺少请求地址`, method: e?.request?.method ?? '', host,
+      start: Date.parse(e?.startedDateTime), time: Number.isFinite(e?.time) && e.time >= 0 ? e.time : -1,
+      bytes: Number.isFinite(bytes) && bytes >= 0 ? bytes : -1,
       status: e?.response?.status ?? '', t: e?.timings ?? {},
     };
   });
   if (o.sort === 'domain') {
     const groups = new Map<string, number[]>();
     for (const p of points) {
-      const b = groups.get(p.host) ?? [0, 0, 0];
+      const b = groups.get(p.host) ?? [0, 0, 0, 0, 0];
       b[0]++;
-      b[1] += p.bytes;
-      b[2] += p.time;
+      if (p.bytes < 0) b[3]++; else b[1] += p.bytes;
+      if (p.time < 0) b[4]++; else b[2] += p.time;
       groups.set(p.host, b);
     }
     return csv([
-      ['域名', '请求数', '传输字节', '累计请求毫秒'],
+      ['域名', '请求数', '传输字节', '累计请求毫秒', '字节未知数', '用时未知数'],
       ...[...groups].sort((a, b) => b[1][1] - a[1][1]).map(([k, v]) => [k, ...v]),
     ]);
   }
   const start = points.reduce((min, p) => Number.isFinite(p.start) ? Math.min(min, p.start) : min, Infinity);
   points.sort((a, b) =>
-    o.sort === 'slow' ? b.time - a.time : o.sort === 'large' ? b.bytes - a.bytes : a.start - b.start,
+    o.sort === 'slow' ? b.time - a.time : o.sort === 'large' ? b.bytes - a.bytes : (Number.isFinite(a.start) ? a.start : Infinity) - (Number.isFinite(b.start) ? b.start : Infinity),
   );
   return csv([
     [
@@ -53,15 +55,17 @@ export function har(input: string, o: Opt) {
       '发送',
       '等待首字节',
       '下载',
+      '原序号',
     ],
     ...points.map((p) => [
       p.url,
       p.method,
       p.status,
       Number.isFinite(p.start) ? p.start - start : '',
-      p.time,
-      p.bytes,
+      p.time < 0 ? '' : p.time,
+      p.bytes < 0 ? '' : p.bytes,
       ...['blocked', 'dns', 'connect', 'send', 'wait', 'receive'].map((k) => (p.t[k] >= 0 ? p.t[k] : '')),
+      p.index,
     ]),
   ]);
 }
@@ -89,12 +93,15 @@ export function cache(input: string, o: Opt) {
   const parsedDate = Date.parse(headers.get('date') ?? '');
   const date = Number.isFinite(parsedDate) ? parsedDate : received,
     shared = o.cache === 'shared';
+  const rawAge = headers.get('age') ?? '0';
+  const validAge = /^\d+$/.test(rawAge) && Number.isSafeInteger(Number(rawAge));
   const age =
-    Math.max(0, (received - date) / 1000, Number(headers.get('age') ?? 0) || 0) + (now - received) / 1000;
+    Math.max(0, (received - date) / 1000, validAge ? Number(rawAge) : 0) + (now - received) / 1000;
   const directive = shared && directives.has('s-maxage') ? 's-maxage' : 'max-age';
   const expires = Date.parse(headers.get('expires') ?? '');
   const configuredAge = directives.get(directive);
-  const lifetime = configuredAge && /^\d+$/.test(configuredAge) && Number.isFinite(Number(configuredAge))
+  const validMax = configuredAge !== undefined && /^\d+$/.test(configuredAge) && Number.isSafeInteger(Number(configuredAge));
+  const lifetime = validMax
     ? Number(configuredAge)
     : Number.isFinite(expires)
       ? Math.max(0, (expires - date) / 1000)
@@ -112,6 +119,12 @@ export function cache(input: string, o: Opt) {
   return csv([
     ['检查项', '结果'],
     ['结论', state],
+    ['新鲜期依据', validMax ? directive : Number.isFinite(expires) ? 'Expires' : '未指定'],
+    ['观察间隔（秒）', (now - received) / 1000],
+    ...(!validAge ? [['提示','Age 无效，按 0 秒处理']] : []),
+    ...(headers.has('date') && !Number.isFinite(parsedDate) ? [['提示','Date 无效，使用接收时间']] : []),
+    ...(configuredAge !== undefined && !validMax ? [['提示', directive + ' 无效，尝试使用 Expires']] : []),
+    ...(headers.has('expires') && !Number.isFinite(expires) ? [['提示','Expires 无效，已忽略']] : []),
     ['当前年龄（秒）', age],
     ['显式新鲜期（秒）', lifetime ?? '未指定'],
     ['剩余秒数', lifetime === null ? '' : Math.max(0, lifetime - age)],
@@ -126,11 +139,21 @@ export async function cookie(input: string, o: Opt) {
     page = new URL(o.page);
   const site = (u: URL) =>
     u.protocol + '//' + (getDomain(u.hostname, { allowPrivateDomains: true }) ?? u.hostname);
-  const rows: unknown[][] = [['Cookie', '结论', '域名', '路径', 'Secure', 'SameSite', '其他条件']];
-  for (const line of input.trim().split(/\r?\n/)) {
+  const reqSite = site(req), pageSite = site(page), same = reqSite === pageSite;
+  const now = o.at?.trim() ? Date.parse(o.at) : Date.now();
+  const setAt = o.setAt?.trim() ? Date.parse(o.setAt) : null;
+  if (!Number.isFinite(now) || (setAt !== null && (!Number.isFinite(setAt) || now < setAt)))
+    throw Error('请检查设置和观察时间，观察时间不能早于设置时间。');
+  const rows: unknown[][] = [['Cookie', '结论', '域名', '路径', 'Secure', 'SameSite', '其他条件', '行号', '请求站点', '页面站点']];
+  for (const [index, rawLine] of input.split(/\r?\n/).entries()) {
+    const line = rawLine.trim();
+    if (!line) continue;
     const [first, ...parts] = line.replace(/^Set-Cookie:\s*/i, '').split(';');
     const at = first.indexOf('=');
-    if (at < 1) throw Error('首项应为 Cookie 名称和值');
+    if (at < 1 || !first.slice(0, at).trim()) {
+      rows.push(['', '格式错误', '', '', '', '', '首项应为 Cookie 名称和值', index + 1, reqSite, pageSite]);
+      continue;
+    }
     const attrs = new Map(
       parts.map((s) => {
         const [k, ...v] = s.trim().split('=');
@@ -148,8 +171,7 @@ export async function cookie(input: string, o: Opt) {
       path = raw?.startsWith('/') ? raw : origin.pathname.slice(0, origin.pathname.lastIndexOf('/')) || '/';
     const pathOK = req.pathname === path || req.pathname.startsWith(path.endsWith('/') ? path : path + '/');
     const secureOK = !attrs.has('secure') || (origin.protocol === 'https:' && req.protocol === 'https:');
-    const mode = (attrs.get('samesite') ?? 'lax').toLowerCase(),
-      same = site(req) === site(page);
+    const mode = (attrs.get('samesite') ?? 'lax').toLowerCase();
     const siteOK =
       mode === 'none'
         ? attrs.has('secure')
@@ -157,16 +179,18 @@ export async function cookie(input: string, o: Opt) {
     const max = attrs.get('max-age'),
       expired =
         max !== undefined && /^-?\d+$/.test(max)
-          ? Number(max) <= 0
-          : Date.parse(attrs.get('expires') ?? '') <= Date.now();
+          ? Number(max) <= 0 || (setAt !== null && (now - setAt) / 1000 >= Number(max))
+          : Date.parse(attrs.get('expires') ?? '') <= now;
+    const uncertain = setAt === null && max !== undefined && /^\d+$/.test(max) && Number(max) > 0;
     rows.push([
       first.slice(0, at),
-      domainOK && pathOK && secureOK && siteOK && !expired ? '发送' : '不发送',
+      domainOK && pathOK && secureOK && siteOK && !expired ? uncertain ? '未过期时发送' : '发送' : '不发送',
       domain + (domainOK ? ' ✓' : ' ×'),
       path + (pathOK ? ' ✓' : ' ×'),
       secureOK ? '通过' : '需要 HTTPS',
       mode + (siteOK ? ' ✓' : ' ×'),
-      expired ? '已过期' : attrs.has('httponly') ? 'HttpOnly' : '',
+      [expired ? '已过期' : uncertain ? '需提供设置时间以核对 Max-Age' : '', attrs.has('httponly') ? 'HttpOnly' : ''].filter(Boolean).join(' · '),
+      index + 1, reqSite, pageSite,
     ]);
   }
   return csv(rows);
@@ -177,6 +201,9 @@ type Schema = {
   properties?: Record<string, Schema>;
   items?: Schema;
   required?: string[];
+  allOf?: Schema[];
+  oneOf?: Schema[];
+  anyOf?: Schema[];
   $ref?: string;
 };
 type Parameter = { name: string; in: string; required?: boolean; schema?: Schema };
@@ -202,6 +229,21 @@ export async function contractBlocks(input: string, o: Opt) {
     a: Spec = parse(input),
     b: Spec = parse(o.target);
   if (!a?.openapi || !b?.openapi || !a.paths || !b.paths) throw Error('请提供两份 OpenAPI 3 JSON 或 YAML');
+  const external = new Set<string>();
+  for (const [label, spec] of [['原版', a], ['新版', b]] as const) {
+    const seen = new Set<object>();
+    const inspect = (node: unknown, path: string) => {
+      if (!node || typeof node !== 'object' || seen.has(node)) return;
+      seen.add(node);
+      for (const [k, val] of Object.entries(node)) {
+        if (k === '$ref' && typeof val === 'string' && !val.startsWith('#/'))
+          external.add(label + ' ' + path + ' → ' + val);
+        else if (!['example', 'examples'].includes(k)) inspect(val, path + '/' + k);
+      }
+    };
+    inspect(spec, '');
+  }
+  if (external.size) throw Error('兼容性比较只支持文档内部引用，未读取以下外部引用：\n' + [...external].join('\n'));
   function deref<T>(v: T, root: Spec): T {
     let cur: unknown = v;
     const seen = new Set<string>();
@@ -242,6 +284,9 @@ export async function contractBlocks(input: string, o: Opt) {
         y = deref(y, b);
         if (!x || !y || seen.has(x)) return;
         const trail = new Set([...seen, x]);
+        for (const key of ['allOf', 'oneOf', 'anyOf'] as const) {
+          if (x[key] || y[key]) issues.push('检查不完整：' + location + ' 含 ' + key + ' 组合，请核对各分支');
+        }
         if (x.type && y.type && JSON.stringify(x.type) !== JSON.stringify(y.type))
           issues.push((request ? '请求' : '响应') + '字段类型变更 ' + location + '：' + x.type + ' → ' + y.type);
         if (request)
@@ -274,8 +319,11 @@ export async function contractBlocks(input: string, o: Opt) {
         const lb = deref(left.requestBody, a),
           rb = deref(right.requestBody, b);
         if (rb?.required && !lb?.required) issues.push('请求体变为必填');
-        for (const [type, media] of Object.entries(rb?.content ?? {}))
-          compare(lb?.content?.[type]?.schema, media.schema, 'body', true);
+        for (const [type, media] of Object.entries(lb?.content ?? {})) {
+          const dest = rb?.content?.[type];
+          if (!dest) issues.push('请求类型移除 ' + type);
+          else compare(media.schema, dest.schema, 'body', true);
+        }
         for (const [status, resp] of Object.entries(left.responses ?? {})) {
           const r = deref(right.responses?.[status], b);
           if (!r) {

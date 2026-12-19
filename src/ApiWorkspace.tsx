@@ -1,3 +1,5 @@
+import { usePageSlice } from './usePageSlice';
+import ResultPager from './ResultPager';
 import { useContentWidth, focusVisible } from './surface-layout';
 import { TextInput } from './TextControl';
 import type { Notify } from './ToastStack';
@@ -375,6 +377,7 @@ export default function ApiWorkspace({
     });
   }
   const emptyLibrary = !!library && !state.projects.length;
+  const importPage = usePageSlice(imported?.project.endpoints ?? [], imported?.project.id ?? '', 25);
   const canManage = canWriteWorkspace('http') && !!(window.devkitHttp || remoteAccess());
   const unsaved = !!draft && !saved;
   return (
@@ -386,7 +389,7 @@ export default function ApiWorkspace({
         </div>
         <div className="api-actions">
           {project && <button className="secondary-button" ref={directoryToggle} aria-expanded={showDirectory} onClick={() => toggleDirectory(!showDirectory)}>接口目录</button>}
-          {!emptyLibrary && <><button
+          {!emptyLibrary && canManage && <><button
             className="secondary-button"
             disabled={!canWriteWorkspace('http') || busy || sending || (!window.devkitHttp && !remoteAccess())}
             onClick={() => openProject()}
@@ -454,6 +457,7 @@ export default function ApiWorkspace({
             {emptyLibrary && (
               <div className="api-blank api-first-project">
                 <FolderPlus size={36} />
+                {!canManage ? <><h2>暂无可查看的接口项目</h2><p>当前为只读访问。主机发布接口后可在此查看，或刷新工作区。</p></> : <>
                 <h2>{remoteAccess() ? "建立共享接口项目" : "建立本地接口项目"}</h2>
                 <p>
                   创建一个项目来管理接口、环境和调试文档，或导入已有的接口定义。
@@ -483,7 +487,7 @@ export default function ApiWorkspace({
                   }}
                 >
                   迁入原HTTP请求集合
-                </button>
+                </button></>}
               </div>
             )}
 
@@ -699,9 +703,9 @@ export default function ApiWorkspace({
             <div className="api-storage-note">
               {library.directory && <code>{library.directory}</code>}
               <span>版本 {state.revision} · {remoteAccess() ? "共享主机存储" : "本机存储"}</span>
-              <button
+              {canManage && <button
                 className="text-button"
-                disabled={!canWriteWorkspace('http') || !library.canRestore || busy || sending}
+                disabled={!library.canRestore || busy || sending}
                 onClick={() =>
                   void action(async () => {
                     if (
@@ -722,7 +726,7 @@ export default function ApiWorkspace({
                 }
               >
                 恢复上次保存
-              </button>
+              </button>}
             </div>
           </aside>
           <div className="api-main" hidden={emptyLibrary || isDrawer} ref={main}>
@@ -1002,7 +1006,7 @@ export default function ApiWorkspace({
             </p>
           </header>
           <p>
-            将作为独立项目导入，保留现有项目。导入不发送请求，也不执行脚本。文件中的示例、正文和凭据会保存在本机。
+            将作为独立项目导入，保留现有项目。导入不发送请求，也不执行脚本。文件中的示例、正文和凭据会保存在{remoteAccess() ? "共享主机" : "本机"}。
           </p>
           {imported.warnings.length > 0 && (
             <ul className="api-import-warnings">
@@ -1011,9 +1015,10 @@ export default function ApiWorkspace({
               ))}
             </ul>
           )}
-          {imported.project.endpoints.length > 100 && <p>预览前 100 个接口，导入将保留全部接口。</p>}
+          {importPage.pages > 1 && <p>分页预览，确认后将导入全部 {imported.project.endpoints.length} 个接口。</p>}
+          <ResultPager page={importPage.page} pages={importPage.pages} onPage={importPage.onPage} label="待导入接口分页" jumpLabel="跳转到接口预览页" />
           <ul className="api-import-list" aria-label="待导入接口">
-            {imported.project.endpoints.slice(0, 100).map((item) => (
+            {importPage.items.map((item) => (
               <li key={item.id}>
                 <span
                   className={`api-method method-${item.method.toLowerCase()}`}

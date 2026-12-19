@@ -194,9 +194,10 @@ function ConfigTree({ nodes, source, editor, add, remove, query, paths, parent =
   const [visited, setVisited] = useState<Set<number>>(() => new Set());
   // Argument edits shift offsets. Sibling positions remain stable, even
   // with repeated directives and a filter hiding preceding siblings.
-  const matches = useMemo(() => query
-    ? nodes.flatMap((node, index) => source.slice(node.start, node.end).toLowerCase().includes(query) ? [index] : [])
-    : undefined, [nodes, source, query]);
+  const searchable = !!query;
+  const segments = useMemo(() => searchable
+    ? nodes.map(node => source.slice(node.start, node.end).toLowerCase()) : null, [nodes, source, searchable]);
+  const matches = useMemo(() => segments?.flatMap((text, index) => text.includes(query) ? [index] : []), [segments, query]);
   const count = matches?.length ?? nodes.length;
   return <div className="ng-tree">{Array.from({ length: Math.min(limit, count) }, (_, row) => {
     const index = matches?.[row] ?? row, node = nodes[index], field = address + '/' + index;
@@ -513,9 +514,11 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
     if (!current || pendingFields) throw new Error('请先完成当前字段编辑。');
     const data = await nginxRequest<NginxReview>('review', { id: current.id });
     const backup = backupId ? await nginxRequest<{ files: { path: string; content: string }[] }>('backup-files', { id: current.id, backupId }) : null;
+    const byPath = new Map(data.files.map(item => [item.path, item]));
+    const hashes = new Map(documents.map(item => [item.path, item.hash]));
     const files = (backup?.files || dirtyFiles).map(doc => {
-      const disk = data.files.find(item => item.path === doc.path);
-      return { path: doc.path, before: backup ? doc.content : disk?.content ?? '', after: backup ? disk?.content ?? '' : drafts[doc.path], conflict: !disk || !backup && disk.hash !== documents.find(item => item.path === doc.path)?.hash };
+      const disk = byPath.get(doc.path);
+      return { path: doc.path, before: backup ? doc.content : disk?.content ?? '', after: backup ? disk?.content ?? '' : drafts[doc.path], conflict: !disk || !backup && disk.hash !== hashes.get(doc.path) };
     });
     setReviewMessage('');
     setBackups(null); setReview({ apply, title: backup ? '备份与当前磁盘对比' : '草稿变更预览', data, files });

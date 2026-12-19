@@ -10,7 +10,7 @@ import { copyText } from './motion-primitives';
 import { MotionButton } from './Motion';
 import { Code2, Copy, Download, PanelsTopLeft, QrCode, SlidersHorizontal } from 'lucide-react';
 import ToolOptions from './ToolOptions';
-import { flexCss, flexStyle, makeQr } from './visual-tools';
+import { flexDeclarations, flexStyle, makeQr } from './visual-tools';
 import type { Task } from './workbench';
 import type { Notify } from './ToastStack';
 import './visual-workbench.css';
@@ -22,11 +22,17 @@ function QrPanel({ task, onEdit, onNotice }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [loading, setLoading] = useState(false);
   const size = Number(task.options.size);
+  const [settled, setSettled] = useState(task.input);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(task.input), 140);
+    return () => clearTimeout(timer);
+  }, [task.input]);
   const result = useMemo(() => {
-    if (!task.input) return {};
-    try { return { qr: makeQr(task.input, task.options) }; }
+    if (!settled) return {};
+    try { return { qr: makeQr(settled, task.options), bytes: new TextEncoder().encode(settled).length }; }
     catch (error) { return { error: error instanceof Error ? error.message : '无法生成二维码。' }; }
-  }, [task.input, task.options.level]);
+  }, [settled, task.options.level]);
+  const moduleSize = result.qr ? Math.floor(size / (result.qr.getModuleCount() + 8)) : 0;
   const validSize = [256, 384, 512, 1024].includes(size);
   useEffect(() => {
     const qr = result.qr, ctx = canvas.current?.getContext('2d');
@@ -38,7 +44,7 @@ function QrPanel({ task, onEdit, onNotice }: Props) {
     for (let y = 0; y < count; y++) for (let x = 0; x < count; x++) {
       if (qr.isDark(y, x)) ctx.fillRect(origin + x * cell, origin + y * cell, cell, cell);
     }
-  }, [result, size, validSize]);
+  }, [result, size, validSize, task.input]);
   async function importFile(file?: File) {
     if (!file || loading) return;
     setLoading(true);
@@ -56,7 +62,8 @@ function QrPanel({ task, onEdit, onNotice }: Props) {
     </section>
     <section className="editor-card visual-preview">
       <h2 className="visual-title"><QrCode size={17} />二维码预览</h2>
-      {result.qr && validSize ? <><div className="qr-proof"><canvas ref={canvas} width={size} height={size} aria-label="二维码预览" /></div>
+      {settled !== task.input ? <p role="status">正在更新预览…</p> : result.qr && validSize ? <><div className="qr-proof"><canvas ref={canvas} width={size} height={size} aria-label="二维码预览" /></div>
+        <small>UTF-8 · {result.bytes} 字节 · 每模块 {moduleSize} px{moduleSize < 3 ? ' · 建议增大图片尺寸以便扫码' : ''}</small>
         <div className="visual-export"><code>{size} × {size} px</code>
         <MotionButton className="secondary-button" onClick={() => canvas.current?.toBlob(blob => {
           if (blob) void saveBlob(blob, 'devkit-qr.png').then(onNotice, error => onNotice(error.message, 'error'));
@@ -69,12 +76,16 @@ function QrPanel({ task, onEdit, onNotice }: Props) {
 function FlexPanel({ task, onEdit, onNotice }: Props) {
   const options = task.options;
   let style: CSSProperties = {}, css = '', error = '';
-  try { style = flexStyle(options) as CSSProperties; css = flexCss(options); }
+  try {
+    const layout = flexStyle(options);
+    style = layout as CSSProperties;
+    css = flexDeclarations(layout);
+  }
   catch (e) { error = e instanceof Error ? e.message : '参数无效'; }
   return <>
     <section className="editor-card visual-controls"><h2 className="visual-title"><SlidersHorizontal size={17} />布局参数</h2>{!error && <div className="flex-miniature" aria-hidden="true"><div className="flex-mini-stage" style={{ ...style, zoom: Math.min(.4, 240 / parseInt(String(style.width),10)) }}>{['A','B','C'].map(letter => <div key={letter}>{letter}</div>)}</div></div>}<ToolOptions toolId="css-flex" options={options} busy={false} onChange={(key, value) => onEdit({ options: { ...options, [key]: value } })} /></section>
     <section className="editor-card visual-preview"><h2 className="visual-title"><PanelsTopLeft size={17} />容器预览</h2>{error ? <p className="visual-empty" role="alert">{error}</p> : <>
-      <div className="flex-axis" aria-label="主轴方向">主轴 {({ row: '从左向右 →', 'row-reverse': '从右向左 ←', column: '从上向下 ↓', 'column-reverse': '从下向上 ↑' })[options.direction as 'row' | 'row-reverse' | 'column' | 'column-reverse']}</div>
+      <div className="flex-axis" aria-label="主轴方向">{style.width} × {style.height} · 主轴 {({ row: '从左向右 →', 'row-reverse': '从右向左 ←', column: '从上向下 ↓', 'column-reverse': '从下向上 ↑' })[options.direction as 'row' | 'row-reverse' | 'column' | 'column-reverse']}</div>
       <div className="flex-scroll" tabIndex={0} role="region" aria-label="布局预览画布"><div className="flex-stage" style={style} aria-label="Flex 容器">{['A', 'B', 'C'].map(letter => <div key={letter}>{letter}</div>)}</div></div>
       <div className="visual-export"><h3 className="visual-title"><Code2 size={16} />CSS</h3><MotionButton className="secondary-button" variant="copy" onClick={async () => {
         try { await copyText(css); onNotice('已复制 CSS', 'success'); }

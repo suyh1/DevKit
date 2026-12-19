@@ -3,26 +3,50 @@ export type JsonNode = { raw: string; start: number; end: number; kind: 'object'
 export function jsonTree(text: string, limits: { length: number; nodes: number; depth?: number } = { length: 300_000, nodes: 8000 }): JsonNode {
   if (text.length > limits.length) throw new Error(`结构化处理支持 ${limits.length.toLocaleString('en-US')} 字符以内的内容，请缩小输入。`);
   JSON.parse(text);
-  const tokens = [...text.matchAll(/"(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null|[{}\[\]:,]/g)];
-  let position = 0, budget = limits.nodes;
+  // Keep a single look-ahead token. The native parser already checked grammar.
+  const tokens = /"(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null|[{}\[\]:,]/g;
+  let next = tokens.exec(text), budget = limits.nodes;
+  function take() {
+    if (!next) throw Error('JSON 记录意外结束。');
+    const token = next;
+    next = tokens.exec(text);
+    return token;
+  }
   function parse(depth: number): JsonNode {
     if (--budget < 0 || depth > (limits.depth ?? 100)) throw new Error('结构化预览节点过多，请使用源码视图。');
-    const first = tokens[position++];
+    const first = take();
     const start = first.index!;
     const opening = first[0];
     if (opening !== '{' && opening !== '[') return { kind: 'value', raw: opening, start, end: start + opening.length, children: [] };
     const children: JsonNode['children'] = [];
     const end = opening === '{' ? '}' : ']';
-    while (tokens[position][0] !== end) {
-      const key = opening === '{' ? JSON.parse(tokens[position++][0]) as string : String(children.length);
-      if (opening === '{') position++;
+    while (next?.[0] !== end) {
+      const key = opening === '{' ? JSON.parse(take()[0]) as string : String(children.length);
+      if (opening === '{') take();
       children.push({ key, node: parse(depth + 1) });
-      if (tokens[position][0] === ',') position++;
+      if (next?.[0] === ',') take();
     }
-    const closing = tokens[position++];
+    const closing = take();
     return { kind: opening === '{' ? 'object' : 'array', raw: text.slice(start, closing.index! + 1), start, end: closing.index! + 1, children };
   }
   return parse(0);
+}
+
+// Visit values in source order. Unmodified scalars keep their spelling and precision.
+export function rewriteScalars(text: string, root: JsonNode, rewrite: (node: JsonNode, key: string) => string | undefined) {
+  let cursor = 0;
+  const chunks: string[] = [];
+  function visit(node: JsonNode, field: string) {
+    if (node.kind === 'value') {
+      const next = rewrite(node, field);
+      if (next !== undefined && next !== node.raw) {
+        chunks.push(text.slice(cursor, node.start), next);
+        cursor = node.end;
+      }
+    } else for (const { key, node: child } of node.children) visit(child, node.kind === 'array' ? field : key);
+  }
+  visit(root, '');
+  return cursor ? chunks.join('') + text.slice(cursor) : text;
 }
 
 export function jsonObjectFields(text: string): Map<string, JsonNode> {

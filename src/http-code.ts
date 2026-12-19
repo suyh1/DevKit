@@ -37,6 +37,14 @@ export function httpCode(input: string, options: Options) {
     )
   )
     throw new Error("headers 必须为合法名称与单行字符串值的对象。");
+  const names = new Set<string>();
+  for (const key of Object.keys(headers)) {
+    const normalized = key.toLowerCase();
+    if (names.has(normalized)) throw new Error("请求头重复：" + key + "，请明确合并后重试。");
+    names.add(normalized);
+    if (options.maskHeaders === "on" && /^(?:authorization|proxy-authorization|cookie|x-api-key|x-auth-token)$/.test(normalized))
+      headers[key] = "<redacted>";
+  }
   const bodyRaw = fields.get("body")?.raw;
   const body =
     bodyRaw === undefined || config.body === null ||

@@ -36,8 +36,8 @@ const fields: Partial<Record<ToolId, Field[]>> = {
   gzip: [{ key: 'mode', label: '转换方向', entries: [['compress', '文本 → GZip Base64'], ['decompress', 'GZip Base64 → 文本']] }],
   ulid: [{ key: 'mode', label: '处理方式', entries: [['generate', '生成（输入数量）'], ['parse', '解析（每行一个）']] }],
   'json-path': [{ key: 'path', label: '路径', placeholder: '$.users[*].name' }],
-  'query-string': [{ key: 'mode', label: '转换方向', entries: [['decode', 'Query → JSON'], ['encode', 'JSON → Query']] }],
-  'http-code': [{ key: 'style', label: '代码风格', entries: [['fetch', 'Fetch'], ['axios', 'Axios'], ['curl', 'cURL (POSIX shell)']] }],
+  'query-string': [{ key: 'mode', label: '转换方向', entries: [['decode', 'Query → JSON'], ['encode', 'JSON → Query'], ['pairs', '按原顺序查看键值对']] }],
+  'http-code': [{ key: 'style', label: '代码风格', entries: [['fetch', 'Fetch'], ['axios', 'Axios'], ['curl', 'cURL (POSIX shell)']] }, { key: 'maskHeaders', label: '常用认证头', entries: [['off', '保留原值'], ['on', '遮盖（不含网址和正文）']] }],
   cron: [{ key: 'start', label: '起始 ISO 时间', placeholder: '留空使用当前时间' }, { key: 'count', label: '预览数量', min: 1, max: 50 }],
   env: [{ key: 'mode', label: '转换方向', entries: [['decode', '.env → JSON'], ['encode', 'JSON → .env'], ['compare', '按键比较']] }],
   properties: [{ key: 'mode', label: '转换方向', entries: [['decode', 'Properties → JSON'], ['encode', 'JSON → Properties']] }],
@@ -68,7 +68,11 @@ const fields: Partial<Record<ToolId, Field[]>> = {
   json: [{ key: 'mode', label: '处理方式', entries: [['format', '格式化'], ['compact', '压缩'], ['parse', '字符串 → JSON'], ['stringify', 'JSON → 字符串']] }, { key: 'indent', label: '缩进', entries: [['2', '2 空格'], ['4', '4 空格']] }],
   'json-code': [{ key: 'language', label: '目标语言', entries: [['ts', 'TypeScript'], ['java', 'Java']] }, { key: 'rootName', label: '根类型名', placeholder: 'Root' }],
   'type-json': [{ key: 'language', label: '输入语言', entries: [['ts', 'TypeScript'], ['java', 'Java']] }, { key: 'rootName', label: '根类型名', placeholder: '留空选择首个类型' }, { key: 'arrayLength', label: '数组元素', min: 0, max: 5 }],
-  'json-csv': [{ key: 'delimiter', label: '分隔符', entries: [['comma', '逗号 CSV'], ['tab', '制表符 TSV']] }, { key: 'excelSafe', label: '公式转义', entries: [['on', '开启'], ['off', '关闭（保留原文）']] }],
+  'json-csv': [
+    { key: 'columns', label: '导出列', placeholder: '留空全选，多个列名以逗号分隔' },
+    { key: 'missingMarker', label: '缺失字段标记', placeholder: '留空输出空格子' },
+    { key: 'nullMarker', label: 'null 标记', placeholder: '留空输出空格子' },
+    { key: 'delimiter', label: '分隔符', entries: [['comma', '逗号 CSV'], ['tab', '制表符 TSV']] }, { key: 'excelSafe', label: '公式转义', entries: [['on', '开启'], ['off', '关闭（保留原文）']] }],
   html: [{ key: 'mode', label: '处理方式', entries: [['encode', '转义'], ['decode', '解码']] }],
   base64: [{ key: 'mode', label: '处理方式', entries: [['encode', '编码'], ['decode', '解码']] }],
   url: [{ key: 'mode', label: '处理方式', entries: [['encode', '编码'], ['decode', '解码']] }],
@@ -85,15 +89,15 @@ export const recipeOptionFields = (id: ToolId) => fields[id] ?? [];
 const inputFields: Partial<Record<ToolId, string[]>> = {
   json: ['indent'],
   xml: ['indent'],
-  'cookie-context': ['origin', 'page'], 'spring-config': ['env'], 'http-cache': ['received', 'at'],
-  'csv-json': ['delimiter', 'headers', 'types'], sql: ['keywordCase', 'indent'],
+  'cookie-context': ['origin', 'page', 'setAt'], 'spring-config': ['env'], 'http-cache': ['received', 'at'],
+  'csv-json': ['delimiter', 'headers', 'types', 'keepColumns'], sql: ['keywordCase', 'indent'],
   'type-json': ['language', 'rootName'], 'json-code': ['language', 'rootName'],
   'ast-search': ['pattern'], 'route-match': ['mode'],
   radix: ['from'], 'log-analyze': ['format'], semver: ['range'],
 };
 const outputFields: Partial<Record<ToolId, string[]>> = {
-  'cookie-context': ['url', 'method', 'context'], 'http-cache': ['cache'],
-  'http-code': ['style'], 'json-csv': ['delimiter', 'excelSafe'],
+  'cookie-context': ['url', 'method', 'context', 'at'], 'http-cache': ['cache'],
+  'http-code': ['style', 'maskHeaders'], 'json-csv': ['delimiter', 'excelSafe'],
   'har-waterfall': ['sort'], 'type-json': ['arrayLength', 'optional'], radix: ['to'],
   'hmac': ['algorithm', 'format'], 'rrule': ['zone', 'count'],
 };
@@ -114,8 +118,11 @@ export default function ToolOptions({ toolId, options, busy, onChange, area = 'a
     { key: 'tsStyle', label: '类型风格', entries: [['interface', 'interface'], ['type', 'type']] } as Field,
     { key: 'value', label: '输出内容', entries: [['include', '类型 + TS 对象'], ['none', '仅类型定义']] } as Field,
   ] : toolId === 'type-json' && options.language !== 'java' ? [{ key: 'optional', label: '可选字段', entries: [['include', '包含示例'], ['exclude', '忽略']] } as Field] : [])];
+  if (toolId === 'ulid' && options.mode === 'parse') visibleFields.push({ key: 'invalid', label: '遇到无效行', entries: [['stop', '停止并提示'], ['report', '逐行报告并继续']] });
+  if (toolId === 'csv-json' && options.types === 'infer') visibleFields.push({ key: 'keepColumns', label: '仍保留字符串的列号', placeholder: '如 1,3（从 1 开始）' });
+  if (toolId === 'markdown-table' && options.mode === 'delimited') visibleFields.push({ key: 'excelSafe', label: '公式前缀', entries: [['off', '保持原值'], ['on', '加单引号防止执行']] });
   const showIndent = toolId !== 'json' || !['stringify', 'compact'].includes(options.mode);
-  const notice = toolId === 'type-json' ? '生成示例值 · 不执行源码或还原真实数据' : toolId === 'hmac' ? '密钥仅在内存，默认不保存工作区' : toolId === 'http-code' ? '只生成代码，不发送请求' : toolId === 'cron' ? 'UTC · 五字段 Unix Cron' : toolId === 'jwt' ? '仅解码，不验证签名或可信性' : toolId === 'url-inspect' ? '保留重复参数，不访问地址' : toolId === 'uuid' ? '安全随机 UUID v4 · 最多 1,000 个' : '';
+  const notice = toolId === 'url' && options.mode === 'decode' ? '此处保留加号，表单参数请使用 Query 参数转换' : toolId === 'type-json' ? '生成示例值 · 不执行源码或还原真实数据' : toolId === 'hmac' ? '密钥仅在内存，默认不保存工作区' : toolId === 'http-code' ? '只生成代码，不发送请求' : toolId === 'cron' ? 'UTC · 五字段 Unix Cron' : toolId === 'jwt' ? '仅解码，不验证签名或可信性' : toolId === 'url-inspect' ? '保留重复参数，不访问地址' : toolId === 'uuid' ? '安全随机 UUID v4 · 最多 1,000 个' : '';
   const applicable = visibleFields.filter(field => {
     const location = field.area ?? (inputFields[toolId]?.includes(field.key) ? 'input' :
       outputFields[toolId]?.includes(field.key) ? 'output' : 'toolbar');
@@ -140,7 +147,8 @@ export default function ToolOptions({ toolId, options, busy, onChange, area = 'a
     if (field.secret) return <div key={field.key} className={`option field-${field.key}`}>
       <label htmlFor={zoneList + field.key}>{field.label}</label>
       <TextInput id={zoneList + field.key} disabled={busy} type={showSecret ? 'text' : 'password'} autoComplete="off" spellCheck={false}
-        value={options[field.key]} placeholder={field.placeholder} onChange={event => onChange(field.key, event.target.value)} />
+        value={options[field.key] ?? ''} placeholder={field.placeholder} onChange={event => onChange(field.key, event.target.value)} />
+      {toolId === 'hmac' && options[field.key] && options[field.key].trim() !== options[field.key] && <small>首尾空白将原样参与计算</small>}
       <button type="button" className="text-button" aria-pressed={showSecret} onClick={() => setShowSecret(!showSecret)}>{showSecret ? '隐藏密钥' : '显示密钥'}</button>
     </div>;
     if (field.min !== undefined) return <NumberStepper key={field.key} className={`option field-${field.key}`}
@@ -149,12 +157,12 @@ export default function ToolOptions({ toolId, options, busy, onChange, area = 'a
     if (field.entries && field.entries.length <= 4 && !(toolId === 'json' && field.key === 'mode')) {
       return <div className={`option field-${field.key}`} key={field.key}>
         <span>{field.label}</span>
-        <SegmentedControl label={field.label} disabled={busy} value={options[field.key]}
+        <SegmentedControl label={field.label} disabled={busy} value={options[field.key] ?? field.entries[0]?.[0] ?? ''}
           options={field.entries.map(([value, label]) => ({ value, label }))}
           onChange={value => onChange(field.key, value)} />
       </div>;
     }
-    return <label className={`option field-${field.key}`} key={field.key}><span>{field.label}</span>{field.entries ? <select disabled={busy} value={options[field.key]} onChange={event => onChange(field.key, event.target.value)}>{field.entries.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select> : <TextInput disabled={busy} type={field.secret ? 'password' : 'text'} autoComplete={field.secret ? 'off' : undefined} spellCheck={field.secret ? false : undefined} value={options[field.key]} placeholder={field.placeholder} onChange={event => onChange(field.key, event.target.value)} />}</label>;
+    return <label className={`option field-${field.key}`} key={field.key}><span>{field.label}</span>{field.entries ? <select disabled={busy} value={options[field.key]} onChange={event => onChange(field.key, event.target.value)}>{field.entries.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select> : <TextInput disabled={busy} type={field.secret ? 'password' : 'text'} autoComplete={field.secret ? 'off' : undefined} spellCheck={field.secret ? false : undefined} value={options[field.key] ?? ''} placeholder={field.placeholder} onChange={event => onChange(field.key, event.target.value)} />}</label>;
   })}{(area === 'all' || area === 'toolbar') && toolId === 'timestamp' && options.mode === 'batch' && <label className="option"><span>目标 IANA 时区</span><TextInput list={zoneList} disabled={busy} value={options.zone ?? 'UTC'} onChange={e => onChange('zone', e.target.value)} /><datalist id={zoneList}>{['UTC','Asia/Shanghai','Asia/Tokyo','Europe/London','Europe/Berlin','America/New_York','America/Los_Angeles'].map(zone => <option key={zone}>{zone}</option>)}</datalist></label>}{notice && (area === 'toolbar' || area === 'all') && <span className="toolbar-hint"><ShieldCheck size={14} />{notice}</span>}</div>;
 }
 

@@ -14,7 +14,7 @@ export function multipartIssue(fields: MultipartField[]) {
   return '';
 }
 
-export async function withMultipart(input: HttpInput, fields: MultipartField[] | null): Promise<HttpInput> {
+export async function withMultipart(input: HttpInput, fields: MultipartField[] | null, active = () => true): Promise<HttpInput> {
   if (!fields) return input;
   const issue = multipartIssue(fields);
   if (issue) throw new Error(issue);
@@ -22,6 +22,7 @@ export async function withMultipart(input: HttpInput, fields: MultipartField[] |
   const multipart = await Promise.all(fields.map(async row => {
     if (row.kind === 'text') return { name: row.name, value: row.value };
     const file = row.file!, bytes = new Uint8Array(await file.arrayBuffer());
+    if (!active()) throw new DOMException("请求已取消", "AbortError");
     let binary = '';
     for (let offset = 0; offset < bytes.length; offset += 8192) binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
     return { name: row.name, file: { name: file.name, type: file.type, data: btoa(binary) } };

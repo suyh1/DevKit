@@ -64,9 +64,7 @@ export async function imageReport(id: string, file: File, o: Opt): Promise<Image
     const { data, stats } = transformVisionPixels(pixels.data, w, h, mode);
     const result = processingCanvas(w, h);
     const ctx = result.getContext('2d')!;
-    const outImg = ctx.createImageData(w, h);
-    outImg.data.set(data);
-    ctx.putImageData(outImg, 0, 0);
+    ctx.putImageData(new ImageData(data, w, h), 0, 0);
     return {
       summary: stats,
       files: [{ name: `vision-${mode}.png`, blob: await encode(result) }],

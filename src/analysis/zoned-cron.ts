@@ -1,10 +1,12 @@
+import { timestampDate } from '../time-conversion';
 import { CronExpressionParser } from 'cron-parser';
 import { csv, type Opt } from './tabular';
 // Enumerate civil times in UTC, then resolve them against the chosen zone.
 // A wall time can correspond to zero instants in a gap or two during a fold.
 export function zonedCron(input: string, o: Opt) {
-  if (input.trim().split(/\s+/).length !== 5) throw Error('需要五字段 Cron');
-  const start = +new Date(o.start || Date.now()),
+  if (input.length > 1000 || input.trim().split(/\s+/).length !== 5) throw Error('需要五字段 Cron');
+  if (o.start && !o.start.includes('T')) throw Error('起始时间需要带时区的 ISO 日期');
+  const start = o.start ? timestampDate(o.start).getTime() : Date.now(),
     count = Number(o.count);
   if (!Number.isFinite(start) || !Number.isInteger(count) || count < 1 || count > 100)
     throw Error('检查起始时刻及预览次数（1–100）');

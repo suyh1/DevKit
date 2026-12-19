@@ -262,7 +262,8 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
   const statusSeconds = usePerformanceMode() ? 15 : 5;
   const [statuses, setStatuses] = useState<LanMonitorStatus[]>([]);
   const [inventory, setHosts] = useState<LanHost[]>([]);
-  const hosts = inventory.filter(host => modes.includes(host.mode));
+  const hosts = useMemo(() => inventory.filter(host => modes.includes(host.mode)), [inventory, modes]);
+  const inventoryIndex = useMemo(() => new Map(inventory.map(host => [host.id, host])), [inventory]);
   const [loaded, setLoaded] = useState(false);
   const [editing, setEditing] = useState<LanHost | 'new' | null>(null);
   const [selectJump, setSelectJump] = useState<((id: string) => void) | null>(null);
@@ -317,8 +318,8 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
   }
   const [sessions, setTabs] = useState<Tab[]>([]), [selectedId, setSelected] = useState<number>();
   const tabs = sessions.filter(tab => available && protocols[tab.host.mode] === tab.provider &&
-    canConnect(tab.host.mode) && (!portal || inventory.some(host => host.id === tab.host.id && host.mode === tab.host.mode &&
-      (!isDisplay(host.mode) || host.canDisplay))));
+    canConnect(tab.host.mode) && (!portal || inventoryIndex.get(tab.host.id)?.mode === tab.host.mode &&
+      (!isDisplay(tab.host.mode) || inventoryIndex.get(tab.host.id)?.canDisplay)));
   const selected = tabs.some(tab => tab.id === selectedId) ? selectedId : tabs.at(-1)?.id;
   // The terminal chunk may still be loading. Give its panel the initial
   // focus, so the terminal can take it on mount without mistaking a session
@@ -503,7 +504,8 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
   const showSessions = tabs.length > 0;
   const directoryOnly = !showSessions || browsing;
   const firstUse = loaded && !hosts.length && !inventoryError;
-  const grouped = groupLanHosts(hosts, query, host => protocolName[host.mode] + ' ' + endpoint(host));
+  const grouped = useMemo(() => groupLanHosts(hosts, query, host => protocolName[host.mode] + ' ' + endpoint(host)),
+    [hosts, query, protocolName, profiles]);
   const statusByHost = useMemo(() => new Map(statuses.map(item => [item.hostId, item])), [statuses]);
   function refreshHosts() {
     void task(async () => {
@@ -529,6 +531,9 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
         {showSessions && browsing && <button type="button" className="secondary-button lan-resume" onClick={() => { setBrowsing(false); focusSession(); }}>
           <Terminal size={15} />返回会话（{tabs.length}）
         </button>}
+        {!portal && loaded && hosts.length < inventory.length && <p className="lan-note" role="status">
+          {inventory.length - hosts.length} 个连接需要启用对应的连接能力。已保存的档案仍保留。
+        </p>}
         {firstUse && <div className="lan-welcome">
           <div className="lan-welcome-art" aria-hidden="true"><Server /><Terminal /><Check /></div>
           <div>

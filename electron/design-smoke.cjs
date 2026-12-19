@@ -147,7 +147,9 @@ module.exports = async function designSmoke(window, output) {
   assert.equal(await js('document.querySelector(".home-catalog .category-filters, .home-catalog .library-scope")'), null);
   const toolCount = Number(await js('document.querySelector(".sidebar-workspace .nav-item small").textContent'));
   assert.ok(toolCount > 0);
-  assert.equal(await js('document.querySelectorAll(".tool-card").length'), toolCount);
+  const library = require('./navigation-helpers.cjs')(window);
+  assert.equal((await library.libraryIds()).length, toolCount);
+  assert.equal(await js('document.querySelectorAll(".tool-card").length'), Math.min(24, toolCount));
   await js('document.querySelector(".home-catalog .tool-card").scrollIntoView({block:"nearest",behavior:"instant"})');
   await settle();
   const firstCard = await js(`(() => {
@@ -286,6 +288,8 @@ module.exports = async function designSmoke(window, output) {
   await wait('!!document.querySelector(".overview-workspace:not([hidden])")');
   await js('document.querySelector(".overview-library-entry").click()');
   await wait(atLibrary);
+  await library.filterLibrary('调色板与色阶');
+  await wait('!!document.querySelector(".home-catalog .tool-card[data-motion-key=color-palette]")');
   const expanding = await js(`(() => {
     const button = [...document.querySelectorAll(".tool-card-open")].find(item => item.textContent.startsWith("调色板与色阶"));
     button.click();

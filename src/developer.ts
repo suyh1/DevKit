@@ -37,13 +37,14 @@ export function selectJsonMatches(input: string, path: string) {
   let nodes = [{ node: jsonTree(input), path: '$' }], position = 1;
   while (position < path.length) {
     const match = /^(?:\.([A-Za-z_$][\w$]*)|\[(0|[1-9]\d*|\*|"(?:\\.|[^"\\])*")\])/.exec(path.slice(position));
-    if (!match) throw new Error(`不支持的路径语法：${path.slice(position)}。支持 .field、[0]、["key"]、[*]。`);
+    if (!match) throw new Error(`路径第 ${position + 1} 个字符起语法不支持：${path.slice(position, position + 30)}。支持 .field、[0]、["key"]、[*]。`);
     position += match[0].length;
     const token = match[1] ?? match[2];
+    const selectedKey = match[1] ?? (token.startsWith('"') ? JSON.parse(token) as string : token);
     nodes = nodes.flatMap(({ node, path: parent }) => {
       const location = (child: JsonNode['children'][number]) => ({ node: child.node, path: parent + '[' + (node.kind === 'array' ? child.key : JSON.stringify(child.key)) + ']' });
       if (token === '*' && !match[1]) return node.children.map(location);
-      const key = match[1] ?? (token.startsWith('"') ? JSON.parse(token) as string : token);
+      const key = selectedKey;
       if (node.kind === 'value' || (node.kind === 'array' && (match[1] || token.startsWith('"')))) return [];
       if (!match[1] && /^\d/.test(token) && node.kind !== 'array') return [];
       return node.children.filter(child => child.key === key).map(location);
@@ -61,17 +62,30 @@ function inferSchema(nodes: JsonNode[], depth = 0): Schema {
   const groups = new Map<string, JsonNode[]>();
   for (const node of nodes) {
     const type = node.kind !== 'value' ? node.kind : node.raw === 'null' ? 'null' : node.raw.startsWith('"') ? 'string' : /^(true|false)$/.test(node.raw) ? 'boolean' : /[.eE]/.test(node.raw) ? 'number' : 'integer';
-    groups.set(type, [...(groups.get(type) || []), node]);
+    const group = groups.get(type);
+    if (group) group.push(node); else groups.set(type, [node]);
   }
-  if (groups.has('number') && groups.has('integer')) { groups.get('number')!.push(...groups.get('integer')!); groups.delete('integer'); }
+  if (groups.has('number') && groups.has('integer')) { groups.set('number', groups.get('number')!.concat(groups.get('integer')!)); groups.delete('integer'); }
   const variants: Schema[] = [];
   for (const [type, items] of groups) {
     const schema: Schema = { type };
     if (type === 'array') schema.items = inferSchema(items.flatMap(node => node.children.map(child => child.node)), depth + 1);
     if (type === 'object') {
-      const keys = [...new Set(items.flatMap(node => node.children.map(child => child.key)))];
-      schema.properties = Object.fromEntries(keys.map(key => [key, inferSchema(items.flatMap(node => node.children.filter(child => child.key === key).map(child => child.node)), depth + 1)]));
-      schema.required = keys.filter(key => items.every(node => node.children.some(child => child.key === key)));
+      const fields = new Map<string, { values: JsonNode[]; count: number; last: JsonNode }>();
+      for (const item of items) for (const { key, node } of item.children) {
+        const entry = fields.get(key);
+        if (!entry) fields.set(key, { values: [node], count: 1, last: item });
+        else {
+          entry.values.push(node);
+          if (entry.last !== item) { entry.count++; entry.last = item; }
+        }
+      }
+      schema.properties = Object.create(null);
+      schema.required = [];
+      for (const [key, { values, count }] of fields) {
+        schema.properties![key] = inferSchema(values, depth + 1);
+        if (count === items.length) schema.required.push(key);
+      }
     }
     variants.push(schema);
   }
@@ -93,7 +107,14 @@ function queryString(input: string, options: Options) {
   if (/^[a-z][\w+.-]*:\/\//i.test(text) || /%(?![0-9a-f]{2})/i.test(text)) throw new Error('请输入合法的 Query 参数串；完整 URL 请使用 URL 解析工具。');
   decodeURIComponent(text.replace(/\+/g, ' '));
   const value: Record<string, string | string[]> = Object.create(null);
-  for (const [key, entry] of new URLSearchParams(text)) value[key] = Object.hasOwn(value, key) ? [...(Array.isArray(value[key]) ? value[key] as string[] : [value[key] as string]), entry] : entry;
+  const pairs = new URLSearchParams(text);
+  if (options.mode === 'pairs') return pretty([...pairs]);
+  for (const [key, entry] of pairs) {
+    const prior = value[key];
+    if (prior === undefined) value[key] = entry;
+    else if (Array.isArray(prior)) prior.push(entry);
+    else value[key] = [prior, entry];
+  }
   return pretty(value);
 }
 function cronPreview(input: string, options: Options) {
@@ -152,13 +173,15 @@ export function parseEnvSide(input: string, side: string) {
   catch (error) { throw new Error(side + ' · ' + (error instanceof Error ? error.message : '格式无效')); }
 }
 function parseEnv(input: string) {
+  const firstLine = new Map<string, number>();
   const result: Record<string, string> = Object.create(null);
   for (const [index, line] of input.replace(/^\uFEFF/, '').split(/\r?\n/).entries()) {
     if (/^\s*(#|$)/.test(line)) continue;
     const match = /^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=\s*(.*)$/.exec(line);
     if (!match) throw new Error(`.env 第 ${index + 1} 行格式无效。`);
     const [, key, raw] = match;
-    if (Object.hasOwn(result, key)) throw new Error(`第 ${index + 1} 行重复变量：${key}`);
+    if (firstLine.has(key)) throw new Error(`第 ${index + 1} 行重复变量：${key}（首次出现于第 ${firstLine.get(key)} 行）`);
+    firstLine.set(key, index + 1);
     let value: string;
     if (raw.startsWith('"')) {
       const quoted = /^"(?:\\.|[^"\\])*"/.exec(raw)?.[0];
@@ -179,12 +202,14 @@ function propertiesConvert(input: string, options: Options) {
     return mapped[char] ?? (/[^\x20-\x7e]/.test(char) ? '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0') : /[=:#! ]/.test(char) && (key || index === 0) ? '\\' + char : char);
   }).join('');
   if (options.mode === 'encode') return Object.entries(stringObject(input)).map(([key, value]) => `${escape(key, true)}=${escape(value, false)}`).join('\n');
-  const unescape = (text: string) => {
-    if (/\\u(?![0-9a-fA-F]{4})/.test(text.replace(/\\\\/g, ''))) throw new Error('Properties Unicode 转义需要四位十六进制。');
+  const firstLines = new Map<string, number>();
+  const unescape = (text: string, row: number) => {
+    if (/\\u(?![0-9a-fA-F]{4})/.test(text.replace(/\\\\/g, ''))) throw new Error('第 ' + row + ' 行起的 Properties Unicode 转义需要四位十六进制。');
     return text.replace(/\\u([0-9a-fA-F]{4})|\\(.)/g, (_all, hex: string | undefined, char: string) => hex ? String.fromCharCode(parseInt(hex, 16)) : ({ n: '\n', r: '\r', t: '\t', f: '\f' }[char] ?? char));
   };
   const result: Record<string, string> = Object.create(null), lines = input.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/);
   for (let index = 0; index < lines.length; index++) {
+    const row = index + 1;
     let line = lines[index].replace(/^[ \t\f]+/, '');
     if (!line || /^[#!]/.test(line)) continue;
     while ((/\\+$/.exec(line)?.[0].length ?? 0) % 2) {
@@ -193,11 +218,12 @@ function propertiesConvert(input: string, options: Options) {
     }
     let position = 0;
     while (position < line.length) { if (line[position] === '\\') position += 2; else if (/[=: \t\f]/.test(line[position])) break; else position++; }
-    const key = unescape(line.slice(0, position));
+    const key = unescape(line.slice(0, position), row);
     let tail = line.slice(position).replace(/^[ \t\f]+/, '');
     tail = tail.replace(/^[=:][ \t\f]*/, '');
-    if (Object.hasOwn(result, key)) throw new Error(`重复 Properties 键：${key}`);
-    result[key] = unescape(tail);
+    if (firstLines.has(key)) throw new Error(`第 ${row} 行重复 Properties 键：${key}（首次出现在第 ${firstLines.get(key)} 行）`);
+    firstLines.set(key, row);
+    result[key] = unescape(tail, row);
   }
   return pretty(result);
 }
@@ -210,27 +236,27 @@ async function hmac(input: string, options: Options) {
   return options.format === 'base64' ? btoa(String.fromCharCode(...bytes)) : [...bytes].map(value => value.toString(16).padStart(2, '0')).join('');
 }
 function unicode(input: string, options: Options) {
-  if (options.mode !== 'decode') return input.split('').map(char => /[\x20-\x7e]/.test(char) && char !== '\\' ? char : '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0')).join('');
-  let result = '';
-  for (let index = 0; index < input.length; index++) {
-    if (input[index] !== '\\' || input[index + 1] !== 'u') { result += input[index]; continue; }
-    const match = /^\\u(?:\{([0-9a-f]{1,6})\}|([0-9a-f]{4}))/i.exec(input.slice(index));
-    if (!match || parseInt(match[1] ?? match[2], 16) > 0x10ffff) throw new Error(`位置 ${index} 的 Unicode 转义无效。`);
-    result += String.fromCodePoint(parseInt(match[1] ?? match[2], 16)); index += match[0].length - 1;
-  }
-  return result;
+  if (options.mode !== 'decode') return input.replace(/[^\x20-\x7e]|\\/g, char =>
+    '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'));
+  return input.replace(/\\u(?:\{([0-9a-fA-F]{1,6})\}|([0-9a-fA-F]{4}))?/g,
+    (_match, point: string | undefined, unit: string | undefined, index: number) => {
+      const code = parseInt(point ?? unit ?? '', 16);
+      if (!Number.isInteger(code) || code > 0x10ffff) throw Error('位置 ' + index + ' 的 Unicode 转义无效。');
+      return String.fromCodePoint(code);
+    });
 }
 function cssUnits(input: string, options: Options) {
   const base = Number(options.base ?? 16), viewport = Number(options.viewport ?? 1440);
-  if (!Number.isFinite(base) || base <= 0 || !Number.isFinite(viewport) || viewport <= 0) throw new Error('字体基准与视口宽度必须是正数。');
   const scales: Record<string, number> = { px: 1, rem: base, em: base, vw: viewport / 100 };
   const from = options.from || 'px', to = options.to || 'rem';
   if (!Object.hasOwn(scales, from) || !Object.hasOwn(scales, to)) throw new Error('不支持此 CSS 单位。');
+  if ([from,to].some(unit => unit === 'em' || unit === 'rem') && (!Number.isFinite(base) || base <= 0)) throw new Error('字体基准必须是正数。');
+  if ([from,to].includes('vw') && (!Number.isFinite(viewport) || viewport <= 0)) throw new Error('视口宽度必须是正数。');
   return input.trim().split(/\r?\n/).map((line, index) => {
     const match = /^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*(px|rem|em|vw)?\s*$/.exec(line);
     if (!match || match[2] && match[2] !== from) throw new Error(`第 ${index + 1} 行请输入 ${from} 数值。`);
     const value = Number(match[1]) * scales[from] / scales[to];
-    if (!Number.isFinite(value) || Math.abs(value) >= 1e15) throw new Error('换算数值超出支持范围。');
+    if (!Number.isFinite(value) || Math.abs(value) >= 1e15) throw new Error('第 ' + (index + 1) + ' 行换算数值超出支持范围。');
     return `${Number(value.toFixed(8))}${to}`;
   }).join('\n');
 }
@@ -241,6 +267,9 @@ const statuses: [number, string, string][] = [
   [400, 'Bad Request', '请求无效'], [401, 'Unauthorized', '需要身份认证'], [403, 'Forbidden', '拒绝访问'], [404, 'Not Found', '资源不存在'], [405, 'Method Not Allowed', '不允许此请求方法'], [408, 'Request Timeout', '请求超时'], [409, 'Conflict', '资源状态冲突'], [410, 'Gone', '资源已移除'], [413, 'Content Too Large', '请求内容过大'], [415, 'Unsupported Media Type', '不支持此媒体类型'], [422, 'Unprocessable Content', '内容无法处理'], [429, 'Too Many Requests', '请求过于频繁'],
   [500, 'Internal Server Error', '服务器内部错误'], [501, 'Not Implemented', '功能未实现'], [502, 'Bad Gateway', '上游网关响应无效'], [503, 'Service Unavailable', '服务暂不可用'], [504, 'Gateway Timeout', '上游网关超时'],
 ];
+const statusIndex = statuses.map(([code, name, description]) => ({
+  entry: { code, name, description }, search: [code, name, description].join(' ').toLowerCase(),
+}));
 export async function developerTransform(id: DeveloperToolId, input: string, options: Options): Promise<string> {
   switch (id) {
     case 'json-path': return selectJson(input, options.path || '$');
@@ -257,9 +286,10 @@ export async function developerTransform(id: DeveloperToolId, input: string, opt
     case 'css-unit': return cssUnits(input, options);
     case 'http-status': {
       const query = input.trim().toLowerCase();
-      const matches = statuses.filter(row => row.join(' ').toLowerCase().includes(query));
+      if (/^\d{3,}$/.test(query) && !/^[1-5]\d\d$/.test(query)) throw Error('HTTP 状态码应为 100–599 的三位整数。');
+      const matches = statusIndex.filter(row => row.search.includes(query));
       if (!matches.length) throw new Error('常用状态码库未找到匹配项。可输入 404、timeout 或中文关键词。');
-      return pretty(matches.map(([code, name, description]) => ({ code, name, description })));
+      return pretty(matches.map(row => row.entry));
     }
   }
   throw Error('未知内置工具。');

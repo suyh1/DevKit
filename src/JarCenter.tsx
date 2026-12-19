@@ -2,7 +2,7 @@ import FloatingDetails from './FloatingDetails';
 import { TextArea, TextInput } from './TextControl';
 import type { ServiceDraft } from './detection';
 import Skeleton from './Skeleton';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useMemo, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ServerCog, Plus, RefreshCw, Play, Square, Settings2, Trash2, FileCode, FileText, FolderOpen, Upload, X, Search } from 'lucide-react';
 import { MotionButton } from './Motion';
 import { useBeforeUnload, useConfirmation } from './Confirmation';
@@ -325,12 +325,18 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
   }
   const [stateFilter, filterByState] = useState('all');
   const [folded, foldHosts] = useState(new Set<string>());
-  const statusById = new Map(statuses.map(status => [status.id, status]));
+  const statusById = useMemo(() => new Map(statuses.map(status => [status.id, status])), [statuses]);
   const hostOptions = state?.groups || [];
   const selectedListHost = listHost === hostLink || hostOptions.some(group => group.id === listHost) ? listHost : null;
-  const filtered = state?.instances.filter(item => (selectedListHost === null || (item.hostId || '') === selectedListHost)
-    && (stateFilter==='all' || stateFilter===(statusById.get(item.id)?.state ?? 'unknown'))
-    && `${item.name} ${serviceLocation(item)} ${targetGroup(state.groups, item.hostId)?.name || ''}`.toLowerCase().includes(query.toLowerCase())) || [];
+  const catalog = useMemo(() => state?.instances.map(item => ({
+    item, text: [item.name, serviceLocation(item), targetGroup(state.groups, item.hostId)?.name].join(' ').toLowerCase(),
+  })) ?? [], [state?.instances, state?.groups]);
+  const filtered = useMemo(() => {
+    const term = query.toLowerCase();
+    return catalog.filter(({ item, text }) => (selectedListHost === null || (item.hostId || '') === selectedListHost)
+      && (stateFilter === 'all' || stateFilter === (statusById.get(item.id)?.state ?? 'unknown'))
+      && text.includes(term)).map(entry => entry.item);
+  }, [catalog, query, selectedListHost, stateFilter, statusById]);
   const grouped = groupInstances(filtered, state?.groups).flatMap(group => group.items);
   const pages = Math.max(1, Math.ceil(grouped.length / servicesPerPage));
   const page = Math.min(requestedPage, pages - 1);

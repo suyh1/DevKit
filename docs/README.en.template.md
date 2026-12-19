@@ -27,9 +27,17 @@ With a compatible search plugin enabled, type a short question in Overview and p
 
 The base installation includes **{{TOOL_COUNT}} offline tools in {{CATEGORY_COUNT}} categories**. Overview, the tool library and global search show only the tools and actions currently available on this device. Favorites, recent items, pins and settings from older versions cannot bring back unavailable entries.
 
+The tool library shows 24 tools per page. Search and category totals include every available tool. The Favorites page distinguishes unavailable tools from removed favorites. Clearing Recent keeps open tasks. Check the task list and sensitive exclusions before saving a workspace.
+
+For pseudonymization, keep the restoration dictionary separate from the text you share. Unselected JSON integers keep their original digits. OTP results omit the secret from the regular export.
+
 {{TOOL_CATALOG}}
 
 ## Project workspaces
+
+Compare two to four saved profiles. Search by code, variable or address, then expand a project to inspect its template and parameters. Each page contains up to 20 entries. JSON export always includes all compared entries and variables, even when only differences are visible.
+
+The monitor list and Quick Transfer inbox show 20 entries per page. HTTP debug opens the final request configuration on demand. Import previews and regression logs show 25 entries per page. API documentation uses the saved definition without applying debug environment overrides. Review redacted examples before copying or saving individual request and response samples. Copy and export in the Checks tab include the validation results. For bulk sharing changes, review the added and revoked rights before updating the draft.
 
 Project Center shows 30 entries per page. Search covers the entire current profile. Probes report results in batches of up to 20. Shared navigation uses the permissions returned at sign-in. Optional search loads separately. Global search requests authorized resources when you enter a query.
 

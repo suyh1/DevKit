@@ -123,7 +123,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   const [recent, setRecent] = useState<ToolId[]>([]);
   const sharedTabs = useSharedTabs();
   const [recentKeys, setRecentShared] = useState<WorkspaceModuleId[]>([]);
-  const recentShared = recentKeys.map(entryRoute).filter(hasWorkspace);
+  const recentShared = useMemo(() => recentKeys.map(entryRoute).filter(hasWorkspace), [recentKeys, hasWorkspace, plugins.registry]);
   const [collapsed, setCollapsed] = useState(() => window.matchMedia('(max-width: 760px)').matches);
   const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 760px)').matches);
   const [searchOpen, setSearchOpen] = useState<boolean | 'resume'>(false), [saveOpen, setSaveOpen] = useState(false), [includeSensitive, setIncludeSensitive] = useState(false);
@@ -159,10 +159,14 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   const visibleTasks = useMemo(() => tasks.filter(availableTask), [tasks, hasTool, plugins.registry]);
   const visibleFavorites = useMemo(() => favorites.filter(hasTool), [favorites, hasTool]);
   const visibleRecent = useMemo(() => recent.map(entryRoute).filter(hasTool), [recent, hasTool]);
-  const pinnedShared = preferences.pinnedSharedModules.filter(hasWorkspace);
+  const pinnedShared = useMemo(() => preferences.pinnedSharedModules.filter(hasWorkspace), [preferences.pinnedSharedModules, hasWorkspace]);
+  const toolIndex = useMemo(() => new Map(tools.map(tool => [tool.id, tool])), [tools, plugins.registry]);
   const activeTask = visibleTasks.find(task => task.id === activeId);
-  const currentTool = tools.find(tool => tool.id === activeTask?.toolId);
-  const sharedModules = normalizeSharedModuleOrder(preferences.sharedModuleOrder).filter(hasWorkspace).map(id => workspaceModules.find(item => item.id === id)!);
+  const currentTool = activeTask && toolIndex.get(activeTask.toolId);
+  const sharedModules = useMemo(() => {
+    const index = new Map(workspaceModules.map(item => [item.id, item]));
+    return normalizeSharedModuleOrder(preferences.sharedModuleOrder).filter(hasWorkspace).map(id => index.get(id)!);
+  }, [preferences.sharedModuleOrder, hasWorkspace, plugins.registry]);
   const unavailable = (id: Page) => id === 'task' ? !activeTask : !isOverviewMode(id) && id !== 'settings' && id !== 'plugins' && !hasWorkspace(id);
   const page = unavailable(requestedPage) ? 'home' : requestedPage;
   const currentOverview = overviewPages.find(item => item.mode === page);
@@ -178,7 +182,8 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     if (link && !hasWorkspace(link.page)) history.replaceState(null, '', location.pathname + location.search);
   }, [requestedPage, page, sharedTabs.entries, hasWorkspace]);
   const sensitiveTasks = saveOpen ? sensitiveTaskSummary(tasks) : [];
-  const snapshotCount = saveOpen ? snapshotTasks(tasks, includeSensitive).length : 0;
+  const snapshotList = useMemo(() => saveOpen ? snapshotTasks(tasks, includeSensitive) : [], [saveOpen, tasks, includeSensitive]);
+  const snapshotCount = snapshotList.length;
   const runningTasks = visibleTasks.filter(task => task.status === 'running');
   const sharingStartupError = useSharingStartupError();
   useBeforeUnload(tasks.some(hasUnsavedTask));
@@ -516,7 +521,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   useEffect(() => { if (saveOpen) saveDialog.current?.showModal(); else saveDialog.current?.close(); }, [saveOpen]);
   const toolCounts = new Map<ToolId, number>();
   const taskTabs: WorkspaceTab[] = visibleTasks.map(task => {
-    const tool = tools.find(item => item.id === task.toolId)!, Icon = toolIcons[task.toolId];
+    const tool = toolIndex.get(task.toolId)!, Icon = toolIcons[task.toolId];
     const sequence = (toolCounts.get(task.toolId) ?? 0) + 1;
     toolCounts.set(task.toolId, sequence);
     const live = ['screen-capture', 'qr-code', 'css-flex', 'css-motion-shadow'].includes(task.toolId);
@@ -543,7 +548,9 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     </aside>}
 <MotionPresence kind="drawer" present={!collapsed && narrow}>{!collapsed && narrow && <button className="sidebar-backdrop" tabIndex={-1} aria-label="关闭工具导航" onClick={() => setCollapsed(true)} />}</MotionPresence>
     {collapsed && !narrow && hint && <div role="tooltip" className="sidebar-hint" style={{left:hint.left,top:hint.top}}>{hint.label}</div>}
-    <aside onPointerOver={e => { if (e.pointerType !== 'touch') showSidebarHint(e.target); }} onPointerLeave={() => setHint(undefined)} onFocus={e => showSidebarHint(e.target)} onBlur={() => setHint(undefined)} onClick={() => setHint(undefined)} inert={narrow && collapsed} className="sidebar" role={narrow && !collapsed ? 'dialog' : undefined} aria-modal={narrow && !collapsed ? true : undefined} aria-label="工具导航与工作台"><button className="brand" onClick={() => navigate('home')} title="工作台总览"><span className="brand-mark"><Code2 size={22} /></span><span className="brand-word"><strong>DevKit<span>.</span></strong><small>本地开发工作台</small></span></button>
+    <aside onPointerOver={e => { if (e.pointerType !== 'touch') showSidebarHint(e.target); }} onPointerLeave={() => setHint(undefined)} onFocus={e => showSidebarHint(e.target)} onBlur={() => setHint(undefined)} onClick={() => setHint(undefined)} inert={narrow && collapsed} className="sidebar" role={narrow && !collapsed ? 'dialog' : undefined} aria-modal={narrow && !collapsed ? true : undefined} aria-label="工具导航与工作台">
+        {!narrow && <button className="skip-workbench" type="button" onClick={() => document.getElementById('workbench-main')?.focus()}>跳至主内容</button>}
+        <button className="brand" onClick={() => navigate('home')} title="工作台总览"><span className="brand-mark"><Code2 size={22} /></span><span className="brand-word"><strong>DevKit<span>.</span></strong><small>本地开发工作台</small></span></button>
       {narrow && <button className="sidebar-search" aria-label="打开工具搜索" onClick={() => { setCollapsed(true); setSearchOpen(true); }}><Search size={15} /><span>搜索工具或用途</span><kbd>{searchShortcut}</kbd></button>}
       <div className="sidebar-workspace">{overviewPages.map(({ mode, label, Icon }) => (
         <button className={`nav-item ${page === mode ? 'active' : ''}`} aria-current={page === mode ? 'page' : undefined} title={label} key={mode} onClick={() => navigate(mode)}>
@@ -556,7 +563,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
       <CategoryNavigation dismissKey={`${collapsed}-${searchOpen}-${page}`} activeToolId={page === 'task' ? activeTask?.toolId : undefined} tasks={visibleTasks} narrow={narrow} onChoose={openTool} favorites={visibleFavorites} onFavorite={toggleFavorite} page={page} onChooseWorkspace={navigate} sharedModules={sharedModules} pinnedShared={pinnedShared} recentShared={recentShared} sharedNavView={preferences.sharedNavView} onSharedNavViewChange={sharedNavView => setPreferences(current => ({ ...current, sharedNavView }))} onTogglePinShared={togglePinShared} onEditSharedOrder={setSharedOrderSource} />
       <div className="sidebar-bottom"><button className={`nav-item ${page === 'settings' ? 'active' : ''}`} title="设置" onClick={() => navigate('settings')}><Settings2 size={17} /><span>偏好设置</span><small>v{packageInfo.version}</small></button><div className="local-badge"><ShieldCheck size={15} /><div><strong>离线运行 · 数据留在本机</strong><small>无需登录，无遥测</small></div></div></div>
     </aside>
-    <main inert={narrow && !collapsed}><header className="topbar floating-navbar">
+    <main id="workbench-main" tabIndex={-1} inert={narrow && !collapsed}><header className="topbar floating-navbar">
       <div className="breadcrumb"><button className="icon-button" aria-label={collapsed ? '展开导航' : '收起导航'} onClick={() => setCollapsed(current => !current)}>{collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button><button onClick={() => navigate('home')}>工作台</button><span>/</span><strong>{workspaceModules.find(item => item.id === page)?.name || (page === 'task' ? currentTool?.category : page === 'plugins' ? '官方插件' : page === 'settings' ? '偏好设置' : page === 'home' ? '总览' : currentOverview?.label)}</strong></div>
       {collapsed && !narrow && <SharedWorkspaceNavigation page={page} onChoose={navigate} modules={sharedModules} pinned={pinnedShared} recent={recentShared} view={preferences.sharedNavView} onViewChange={sharedNavView => setPreferences(current => ({ ...current, sharedNavView }))} onTogglePin={togglePinShared} onEditOrder={setSharedOrderSource} />}
       <div className="top-actions">
@@ -608,14 +615,14 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
         <WorkspacePane idleDeps={[plugins.registry, hostDraft]} id="panel-lan-hosts" data-motion-page hidden={page !== 'lan-hosts'} className="workspace"><LanHosts onNotice={notice} initialDraft={hostDraft} consumeDraft={() => setHostDraft(undefined)} active={page === 'lan-hosts'} onOpenMonitor={id => { setMonitorFocus({ id }); navigate('monitor'); }} /></WorkspacePane>
         <WorkspacePane idleDeps={[plugins.registry, monitorFocus]} id="panel-monitor" data-motion-page hidden={page !== 'monitor'} className="workspace"><MonitorCenter active={page === 'monitor'} focus={monitorFocus} /></WorkspacePane>
         <WorkspacePane idleDeps={[plugins.registry, workspaceSeed]} id="panel-net-diag" data-motion-page hidden={page !== 'net-diag'} className="workspace"><NetDiagWorkspace active={page === 'net-diag'} seed={workspaceSeed?.page === 'net-diag' ? workspaceSeed : undefined} /></WorkspacePane>
-        <WorkspacePane idleDeps={[plugins.registry, overviewMode]} data-motion-page hidden={!currentOverview} className="workspace overview-workspace"><Overview onDetect={openDetection} key={overviewMode} mode={overviewMode} homeVisit={homeVisit} onBrowse={() => navigate('home', false, 'library')} onChoose={(id, fresh, trigger, options) => {
+        <WorkspacePane idleDeps={[plugins.registry, overviewMode]} data-motion-page hidden={!currentOverview} className="workspace overview-workspace"><Overview unavailableFavorites={favorites.length - visibleFavorites.length} onClearRecent={() => setRecent([])} onDetect={openDetection} key={overviewMode} mode={overviewMode} homeVisit={homeVisit} onBrowse={() => navigate('home', false, 'library')} onChoose={(id, fresh, trigger, options) => {
           const openedId = openTool(id, fresh, undefined, options);
           if (openedId && trigger) libraryOrigins.current.set(openedId, trigger);
         }} favorites={visibleFavorites} onFavorite={toggleFavorite} recent={visibleRecent} tasks={visibleTasks} onResume={focusTask} sharedModules={sharedModules} pinnedShared={pinnedShared} onOpenWorkspace={navigate} onOpenSearch={() => setSearchOpen(true)} library={preferences.library} onLibrary={library => setPreferences(current => ({ ...current, library }))} /></WorkspacePane>
         <WorkspacePane idleDeps={[trial, preferences, plugins.registry]} data-motion-page hidden={page !== 'settings'} className="workspace"><Settings trial={trial} setTrial={setTrial} preferences={preferences} onChange={setPreferences} favorites={favorites} onFavorites={setFavorites} onNotice={notice} onOpenGuide={(opts) => setGuideConfig(opts ?? { tab: 'shared' })} /></WorkspacePane>
-{visibleTasks.map(task => { const CustomWorkbench = toolClient(task.toolId)?.Workbench; const tool = tools.find(item => item.id === task.toolId)!, Icon = toolIcons[task.toolId]; const opener = libraryOrigins.current.get(task.id);
+{visibleTasks.map(task => { const CustomWorkbench = toolClient(task.toolId)?.Workbench; const tool = toolIndex.get(task.toolId)!, Icon = toolIcons[task.toolId]; const opener = libraryOrigins.current.get(task.id);
           const headingActions = <>{opener?.isConnected && <button className="secondary-button" onClick={() => {
-            if (overviewMode === 'home') navigate('home', false, 'library');
+            if (overviewMode === 'home') navigate('home', false, opener.closest('.home-launch') ? 'launch' : 'library');
             else setPage(overviewMode);
             requestAnimationFrame(() => requestAnimationFrame(() => {
               const target = opener.isConnected && !opener.closest('[inert], [hidden]')
@@ -626,8 +633,15 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
       </div>
       <footer className="app-statusbar">
         {layout.status.length>0 && <ActionPopover className="extension-status" label="更多状态" above trigger="状态">
-          {layout.status.map(ext=><button key={ext.key} data-layout-status={ext.key} type="button" onClick={()=>navigate('settings')}>
-            {ext.name} · {ext.layout.variant==='running'?runningTasks.length:openTabs.length}
+          {layout.status.map(ext=><button key={ext.key} data-layout-status={ext.key} type="button" disabled={!openTabs.length} onClick={() => {
+            const id = ext.layout.variant === 'running' ? runningTasks[0]?.id : page === "task" ? activeId : currentSharedId;
+            const tab = openTabs.find(item => item.id === id) ?? openTabs[0];
+            if (tab) {
+              tab.select();
+              requestAnimationFrame(() => document.getElementById('tab-' + tab.id)?.focus());
+            }
+          }}>
+            {ext.name} · {ext.layout.variant === 'running' ? runningTasks.length + ' 个运行任务' : openTabs.length + ' 个标签（' + taskTabs.length + ' 个工具任务、' + (openTabs.length - taskTabs.length) + ' 个共享栏目）'} · 转到标签
           </button>)}
         </ActionPopover>}{runningTasks.length > 0 && <ActionPopover className="running-tasks" label="运行中的任务" above trigger={`运行中 · ${runningTasks.length}`}>{runningTasks.map(task => <button key={task.id} onClick={() => focusTask(task.id)}>{tools.find(tool => tool.id === task.toolId)?.name}</button>)}</ActionPopover>}<span className="status-context"><ShieldCheck size={13} />{page === 'task' && currentTool && !isColorTool(currentTool.id) ? '文本任务仅保留在内存，主动保存除外' : plugins.desktop.find(entry=>entry.group==='workspaces' && entry.id===page)?.statusText ?? '本地开发工作台'}{preferences.displayMode === 'performance' && <button type="button" className="status-perf-badge" onClick={() => navigate('settings')}>性能模式</button>}</span><span className="status-meta"><span className="status-shortcuts">{runShortcut} 运行 · {searchShortcut} 搜索</span><span>{openTabs.length} 个已打开标签 · DevKit {packageInfo.version}</span></span></footer>
     </main>
@@ -661,7 +675,10 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     <dialog className="save-dialog motion-native" ref={saveDialog} aria-labelledby="save-title" onCancel={event => { if (savingWorkspace) event.preventDefault(); else setSaveOpen(false); }}>
       <div className="dialog-heading"><h2 id="save-title">保存当前工作区</h2><button className="icon-button" aria-label="关闭保存窗口" disabled={savingWorkspace} onClick={() => setSaveOpen(false)}><X size={17} /></button></div>
       <p>将保存为 devkit-workspace.json，包含文本任务的输入、参数和结果。文件未加密，请妥善保管。</p>
-      <div className="snapshot-summary"><strong>{snapshotCount}</strong> 个文本任务将被保存</div>
+      <div className="snapshot-summary"><strong>{snapshotCount}</strong> 个文本任务将被保存，排除 {tasks.length - snapshotCount} 个</div>
+      {snapshotCount > 0 && <details><summary>查看保存范围</summary>
+        <ul>{snapshotList.map(task => <li key={task.id}>{toolIndex.get(task.toolId)?.name || "暂不可用的工具"} · 输入 {task.input.length.toLocaleString()} 字符</li>)}</ul>
+      </details>}
       {!snapshotCount && <p role="status">{sensitiveTasks.length ? '敏感任务默认排除，当前没有其他可保存的文本任务。' : '当前没有可保存的文本任务。'}</p>}
       {!!sensitiveTasks.length && <><label className="sensitive-toggle"><input className="form-check" type="checkbox" checked={includeSensitive} disabled={savingWorkspace} aria-describedby="sensitive-task-summary" onChange={event => setIncludeSensitive(event.target.checked)} />包含敏感任务</label>
         <p className="preview-note" id="sensitive-task-summary">{sensitiveTasks.map(item => item.name + ' × ' + item.count).join('、')}。输入或参数可能包含口令、令牌或生成密钥。</p></>}

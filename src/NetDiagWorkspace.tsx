@@ -1,5 +1,7 @@
+import { usePageSlice } from './usePageSlice';
+import ResultPager from './ResultPager';
 import { useDirectoryDetail } from './useDirectoryDetail';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useMemo, useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Copy, Plus, Radar, RefreshCw, Save, Search, Skull, Trash2 } from 'lucide-react';
 import ChangePreview from './ChangePreview';
 import { Modal } from './project-components';
@@ -178,9 +180,23 @@ export default function NetDiagWorkspace({ active, seed, canEdit = true, canCont
     finally { setBusy(false); }
   }
 
-  const visiblePorts = exactPort === undefined
-    ? ports.filter((p) => `${p.port} ${p.pid} ${p.process} ${p.address} ${p.protocol}`.toLowerCase().includes(portFilter.trim().toLowerCase()))
-    : ports.filter(row => row.port === exactPort);
+  const ruleCounts = useMemo(() => new Map(profiles.map(p => [p.id, p.content.split(/\r?\n/).filter(line => line.trim() && !line.trim().startsWith('#')).length])), [profiles]);
+  const portIndex = useMemo(() => {
+    const byPort = new Map<number, PortRow[]>();
+    const entries = ports.map(row => {
+      const group = byPort.get(row.port) ?? [];
+      group.push(row);
+      byPort.set(row.port, group);
+      return { row, text: [row.port, row.pid, row.process, row.address, row.protocol].join(' ').toLowerCase() };
+    });
+    return { byPort, entries };
+  }, [ports]);
+  const visiblePorts = useMemo(() => {
+    if (exactPort !== undefined) return portIndex.byPort.get(exactPort) ?? [];
+    const term = portFilter.trim().toLowerCase();
+    return portIndex.entries.filter(entry => entry.text.includes(term)).map(entry => entry.row);
+  }, [portIndex, portFilter, exactPort]);
+  const results = usePageSlice(visiblePorts, JSON.stringify([exactPort, portFilter]), 30);
 
   return (
     <section className="ops-workspace network-operations">
@@ -246,7 +262,7 @@ export default function NetDiagWorkspace({ active, seed, canEdit = true, canCont
                         {p.enabled ? '启用' : '停用'}
                       </label>
                     </div>
-                    <small>{p.content.split(/\r?\n/).filter((l) => l.trim() && !l.trim().startsWith('#')).length} 条映射规则</small>
+                    <small>{ruleCounts.get(p.id)} 条映射规则</small>
                   </div>
                 ))}
               </div>
@@ -291,12 +307,13 @@ export default function NetDiagWorkspace({ active, seed, canEdit = true, canCont
             <div className="ops-search"><Search size={14} /><input placeholder="按端口号、PID 或进程名搜索（如 8080、node、nginx）…" value={portFilter} onChange={(e) => { setExactPort(undefined); setPortFilter(e.target.value); }} /></div>
             <span className="ops-badge">{window.devkitOps ? '桌面本机' : location.host} · 采样 {sampledAt} · {visiblePorts.length} 个监听端口</span>
           </div>
+          <ResultPager label="端口结果分页" jumpLabel="跳转到端口页" page={results.page} pages={results.pages} onPage={results.onPage} />
           {visiblePorts.length ? (
-            <div className="ops-table-wrap port-results" tabIndex={0} aria-label="端口与进程查询结果">
+            <div key={results.page} className="ops-table-wrap port-results" tabIndex={0} aria-label="端口与进程查询结果">
               <table className="ops-table">
                 <thead><tr><th>端口</th><th>协议</th><th>监听地址</th><th>PID</th><th>进程名</th><th>操作</th></tr></thead>
                 <tbody>
-                  {visiblePorts.map((row) => (
+                  {results.items.map((row) => (
                     <tr key={`${row.protocol}-${row.address}-${row.port}-${row.pid}`}>
                       <td><strong>{row.port}</strong></td>
                       <td><span className="ops-badge">{row.protocol}</span></td>

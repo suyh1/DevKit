@@ -33,8 +33,8 @@ export default function SharedWorkspaceNavigation({
     if (anchor) { close(); onEditOrder(anchor); }
   }
 
+  const byId = useMemo(() => new Map(modules.map(m => [m.id, m])), [modules]);
   const shortcuts = useMemo(() => {
-    const byId = new Map(modules.map(m => [m.id, m]));
     const pinnedList = pinned.map(id => byId.get(id)).filter((m): m is WorkspaceModule => !!m).slice(0, 5);
     const base = pinnedList.length ? pinnedList : modules.slice(0, 4);
     const activeMod = byId.get(page as WorkspaceModuleId);
@@ -66,11 +66,11 @@ export default function SharedWorkspaceNavigation({
     ? modules.filter(item => `${item.name} ${item.id} ${sharedGroupFor(item.id).name} ${workspaceModuleNav[item.id].hint}`.toLowerCase().includes(q))
     : modules;
   const pinnedModules = pinned
-    .map(id => modules.find(m => m.id === id))
+    .map(id => byId.get(id))
     .filter((m): m is WorkspaceModule => !!m);
   const recentModules = recent
     .filter(id => id !== page && !pinned.includes(id))
-    .map(id => modules.find(m => m.id === id))
+    .map(id => byId.get(id))
     .filter((m): m is WorkspaceModule => !!m)
     .slice(0, 4);
 

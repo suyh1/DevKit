@@ -103,6 +103,7 @@ export default function ProjectCenter({
   const [loadedSession, setSession] = useState<Session | null>(null),
     [data, setData] = useState<ProjectState | null>(null);
   const narrow = useNarrowWorkspace();
+  const [showFilters, setShowFilters] = useState(false);
   const [profilesOpen, setProfilesOpen] = useState(false);
   const [pinnedProfiles, setPinnedProfiles] = useState<boolean | null>(null);
   const showProfiles = narrow ? profilesOpen : pinnedProfiles ?? (data?.profiles.length ?? 0) >= 4;
@@ -292,9 +293,8 @@ export default function ProjectCenter({
   async function persist(next: ProjectState, revision = data!.revision) {
     const saved = await saveProjects(validateState(next), revision);
     setData(saved);
-    setSelected((current) =>
-      current.filter((id) => saved.profiles.find(item => item.id === profile?.id)?.projects.some((item) => item.id === id)),
-    );
+    const remaining = new Set(saved.profiles.find(item => item.id === profile?.id)?.projects.map(item => item.id));
+    setSelected(current => current.filter(id => remaining.has(id)));
     setHealth({});
     setProbeProgress(null);
     setMessage(`已保存 · 版本 ${saved.revision}`);
@@ -493,6 +493,7 @@ export default function ProjectCenter({
     !!imported ||
     !!history ||
     !!confirmation;
+  const compactViewer = narrow && !canEdit;
   const singleVisible = scoped && profile.projects.length === 1 && projects.length === 1 && !search && !group && filter === 'all';
   let importTarget: ProjectState | null = null,
     importError = "";
@@ -698,7 +699,11 @@ export default function ProjectCenter({
               title="取消本次检测并保留已完成批次的结果">停止检测</button>}
             <progress aria-label="当前档案探活进度" value={probeProgress.done} max={Math.max(1, probeProgress.total)} />
           </div>}
-          {!singleVisible && <div className="pc-metrics" aria-label="当前档案概况">
+          {!singleVisible && compactViewer && !!profile.projects.length && <button className="secondary-button" aria-expanded={showFilters}
+            onClick={() => setShowFilters(value => !value)}>
+            {showFilters ? '收起筛选与排序' : '筛选与排序'} · {projects.length} / {profile.projects.length} 项
+          </button>}
+          {!singleVisible && (!compactViewer || showFilters) && <div className="pc-metrics" aria-label="当前档案概况">
             {profile.projects.length > 0 && <>
               <span>
                 <CheckCircle2 size={14} />
@@ -740,7 +745,7 @@ export default function ProjectCenter({
                 onChange={(event) => setSearch(event.target.value)}
               />
             </label>
-            <select
+            {(!compactViewer || showFilters) && <><select
               aria-label="筛选项目分组"
               value={group}
               onChange={(event) => setGroup(event.target.value)}
@@ -757,7 +762,7 @@ export default function ProjectCenter({
               options={[
                 { value: 'all', label: '全部状态' }, { value: 'enabled', label: '已启用' },
                 { value: 'disabled', label: '已停用' }, { value: 'invalid', label: '配置异常' },
-              ]} />
+              ]} /></>}
           </div>
           <div className={selectedProjects.length ? "pc-selection pc-bulk" : "pc-selection"} hidden={!profile.projects.length || singleVisible}>
             <label className="pc-select-all">
@@ -788,8 +793,8 @@ export default function ProjectCenter({
               选择当前结果{pages > 1 && "（全部分页）"}
             </label>
             <span>
-              {projects.length} 项结果 · 已选 {selectedProjects.length} 项
-              {hiddenSelected ? "（含筛选外项目）" : ""}
+              本页 {pageProjects.length} 项 · 匹配 {projects.length} 项 · 已选 {selectedProjects.length} 项
+              {hiddenSelected ? `（含筛选外 ${hiddenSelected} 项）` : ""}
             </span>
             {!!selectedProjects.length && <>
               <button onClick={() => setSelected([])}><X size={14} aria-hidden="true" /><span>清除选择</span></button>

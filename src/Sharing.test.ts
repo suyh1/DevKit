@@ -1,9 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { emptySharingServices } from '../shared/sharing.mjs';
 import { createPluginRegistry, type PluginRegistry } from '../shared/workspace-plugins.mjs';
-import { registeredSharingServices } from './Sharing';
+import { registeredSharingServices, sharingChanges } from './Sharing';
 import { projectScopeRows, scopedVisitor } from './VisitorProjectScope';
 import { initialState } from '../shared/projects.mjs';
+
+it('counts only effective permission changes, including revocation by disabling the service', () => {
+  const catalog = [{ id: 'http', name: '接口', description: '', permissions: [{ key: 'send', label: '发送', detail: '' }] }];
+  const source = emptySharingServices(catalog);
+  const target = emptySharingServices(catalog);
+  source.http.send = true;
+  expect(sharingChanges(catalog, source, target)).toEqual([]);
+  target.http.enabled = true;
+  target.http.send = true;
+  expect(sharingChanges(catalog, source, target)[0].added).toEqual(['查看', '发送']);
+  expect(sharingChanges(catalog, target, source)[0].removed).toEqual(['查看', '发送']);
+});
 
 describe('project visibility in visitor settings', () => {
   it('retains a scoped empty selection and strips incompatible rights during bulk grants', () => {

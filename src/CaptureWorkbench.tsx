@@ -25,7 +25,7 @@ import { captureRegion, saveBlob } from './files';
 import { modShortcut } from './platform-keys';
 import { imageReceivers, toolClient } from './tool-clients';
 import { tools } from './tools';
-import { createPreview, pngOf, renderStroke, stamp, type Brush, type Stroke } from './capture-drawing';
+import { annotationFits, createPngCache, createPreview, renderStroke, stamp, type Brush, type Stroke } from './capture-drawing';
 import type { Notify } from './ToastStack';
 import './capture.css';
 
@@ -74,8 +74,10 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
   }
   const file = useRef<HTMLInputElement>(null),
     alive = useRef(false);
+  const [pngCache] = useState(createPngCache);
   const receivers = imageReceivers(tools);
   function repaint(items: Stroke[]) {
+    pngCache.reset();
     if (!canvas.current || !base.current) return;
     const c = canvas.current;
     c.width = base.current.width;
@@ -88,6 +90,14 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
   async function load(blob: Blob) {
     if (!['image/png', 'image/webp', 'image/jpeg'].includes(blob.type))
       throw Error('请打开 PNG、JPEG 或 WebP 图片。');
+    if (blob.type === 'image/png' && blob.size >= 24) {
+      const header = new DataView(await blob.slice(0, 24).arrayBuffer());
+      if (header.getUint32(0) === 0x89504e47 && header.getUint32(12) === 0x49484452) {
+        const width = header.getUint32(16), height = header.getUint32(20);
+        if (width * height > 48_000_000 || Math.max(width, height) > 30_000)
+          throw Error('图片过大，请缩小选区重试。');
+      }
+    }
     const bitmap = await createImageBitmap(blob);
     if (!alive.current) {
       bitmap.close();
@@ -123,6 +133,7 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
     if (initialImage) void perform(() => load(initialImage));
     return () => {
       alive.current = false;
+      pngCache.reset();
       stopPreview();
       base.current?.close();
       base.current = null;
@@ -178,6 +189,10 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
       onNotice('先输入标注文字，再点击图片放置。');
       return;
     }
+    if (brush === 'text' && !annotationFits(c.getContext('2d')!, p, label, weight)) {
+      onNotice('文字会超出图片边缘，请向左上方移动或减小字号。');
+      return;
+    }
     preview.current ??= createPreview();
     c.setPointerCapture(e.pointerId);
     drawing.current = { brush, color, weight, text: label, points: [p] };
@@ -214,6 +229,7 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
     preview.current!.restore(ctx);
     stopPreview();
     if (item.brush === 'crop' && (a.x === p.x || a.y === p.y)) return;
+    pngCache.reset();
     renderStroke(ctx, item);
     setSize(c.width + ' × ' + c.height);
     const next = [...steps.slice(0, index), item];
@@ -233,7 +249,8 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
   }
   function output(action: 'save' | 'copy' | 'pin', receiver?: (typeof receivers)[number]) {
     void perform(async () => {
-      const blob = await pngOf(canvas.current!);
+      if (drawing.current) throw Error('请先完成当前标注。');
+      const blob = await pngCache.read(canvas.current!);
       if (receiver) {
         if (toolClient(receiver.id) !== receiver.client) throw Error('工具已变更，请重试。');
         sendImage(receiver.id, new File([blob], stamp(), { type: 'image/png' }));
@@ -329,13 +346,13 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
                 <span>{name}</span>
               </button>
             ))}
-            <button title="撤销" aria-label="撤销" disabled={!index} onClick={() => undo(index - 1)}>
+            <button title="撤销" aria-label="撤销" disabled={busy || !index} onClick={() => undo(index - 1)}>
               <Undo2 size={17} />
             </button>
             <button
               title="重做"
               aria-label="重做"
-              disabled={index === steps.length}
+              disabled={busy || index === steps.length}
               onClick={() => undo(index + 1)}
             >
               <Redo2 size={17} />

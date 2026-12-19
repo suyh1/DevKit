@@ -70,8 +70,10 @@ export default function SharedWorkspaceOrder({ modules, defaultModules = workspa
   onClose: () => void;
   onSave: (order: WorkspaceModuleId[], pinned: WorkspaceModuleId[]) => void;
 }) {
+  const visibleIds = new Set(modules.map(item => item.id));
+  const defaultPins = defaultPinnedSharedModules.filter(id => visibleIds.has(id));
   const [draft, setDraft] = useState(modules);
-  const [draftPinned, setDraftPinned] = useState<WorkspaceModuleId[]>(() => pinned.filter(id => modules.some(m => m.id === id)));
+  const [draftPinned, setDraftPinned] = useState<WorkspaceModuleId[]>(() => pinned.filter(id => visibleIds.has(id)));
   const [filter, setFilter] = useState('');
   const [announcement, setAnnouncement] = useState('');
   const [draggedId, setDraggedId] = useState<UniqueIdentifier | null>(null);
@@ -85,12 +87,12 @@ export default function SharedWorkspaceOrder({ modules, defaultModules = workspa
   const draggedItem = draft.find(item => item.id === draggedId);
   const DraggedIcon = draggedItem && workspaceModuleNav[draggedItem.id].Icon;
   const orderChanged = draft.some((item, index) => item.id !== modules[index]?.id);
-  const initialPinned = pinned.filter(id => modules.some(m => m.id === id));
+  const initialPinned = pinned.filter(id => visibleIds.has(id));
   const pinnedChanged = draftPinned.length !== initialPinned.length || draftPinned.some((id, i) => id !== initialPinned[i]);
   const changed = orderChanged || pinnedChanged;
   const isDefault = draft.every((item, index) => item.id === defaultModules[index]?.id)
-    && draftPinned.length === defaultPinnedSharedModules.filter(id => modules.some(m => m.id === id)).length
-    && draftPinned.every((id, i) => id === defaultPinnedSharedModules.filter(x => modules.some(m => m.id === x))[i]);
+    && draftPinned.length === defaultPins.length
+    && draftPinned.every((id, i) => id === defaultPins[i]);
 
   useLayoutEffect(() => { dialog.current?.showModal(); }, []);
   useLayoutEffect(() => {
@@ -204,7 +206,7 @@ export default function SharedWorkspaceOrder({ modules, defaultModules = workspa
     <footer className="shared-order-footer">
       <button className="text-button" disabled={isDefault} onClick={() => {
         setDraft([...defaultModules]);
-        setDraftPinned(defaultPinnedSharedModules.filter(id => modules.some(m => m.id === id)));
+        setDraftPinned(defaultPins);
         setAnnouncement('已恢复默认顺序与置顶');
         list.current?.scrollTo({ top: 0 });
       }}>恢复默认</button>

@@ -9,12 +9,13 @@ export function Calendar({ output, zone }: { output: string; zone: string }) {
           month: '2-digit',
           day: '2-digit',
         }),
-        map = new Map<string, Set<number>>();
+        map = new Map<string, Map<number, number>>();
       for (const r of parseCsv(output, ',').slice(1)) {
         const date = fmt.format(new Date(r[1])),
           month = date.slice(0, 7),
-          days = map.get(month) ?? new Set();
-        days.add(Number(date.slice(8)));
+          days = map.get(month) ?? new Map<number, number>();
+        const day = Number(date.slice(8));
+        days.set(day, (days.get(day) ?? 0) + 1);
         map.set(month, days);
       }
       return map;
@@ -44,10 +45,10 @@ export function Calendar({ output, zone }: { output: string; zone: string }) {
           <strong key={d}>{d}</strong>
         ))}
         {Array.from({ length: offset + last }, (_, i) => {
-          const day = i - offset + 1;
+          const day = i - offset + 1, count = groups.get(month)!.get(day) ?? 0;
           return (
-            <span key={i} data-occurs={groups.get(month)!.has(day) || undefined}>
-              {day > 0 ? day : ''}
+            <span key={i} title={count ? day + ' 日 · ' + count + ' 次' : undefined} data-occurs={!!count || undefined}>
+              {day > 0 ? day : ''}{count > 1 && <sup>×{count}</sup>}
             </span>
           );
         })}
@@ -69,9 +70,20 @@ export function GridPreview({
   const [area, setArea] = useState('');
   const stage = useRef<HTMLDivElement>(null),
     drag = useRef<{ index: number; x: number; before: number[]; width: number } | null>(null);
-  const tracks = options.tracks.trim().split(/\s+/).map(Number),
+  const preview = useMemo(() => {
+    const cells: RegExpMatchArray[] = [];
+    for (const match of input.matchAll(/\S+/g)) {
+      if (cells.length === 500) return { cells, more: true };
+      cells.push(match);
+    }
+    return { cells, more: false };
+  }, [input]);
+  const tracks = options.tracks.trim().split(/\s+/, 501).map(Number),
     sum = tracks.reduce((n, x) => n + x, 0);
-  if (!input.trim() || tracks.some((n) => !Number.isFinite(n) || n <= 0) || sum <= 0) return null;
+  if (tracks.length > 500) return <p className="preview-note">超过 500 列，请查看生成的 CSS。</p>;
+  const gap = Math.max(0, Math.min(Number(options.gap) || 0, 100));
+  const gaps = (tracks.length - 1) * gap;
+  if (!preview.cells.length || tracks.some((n) => !Number.isFinite(n) || n <= 0) || sum <= 0) return null;
   function setPair(before: number[], i: number, n: number) {
     const total = before[i] + before[i + 1],
       v = Math.max(0.01, Math.min(total - 0.01, n)),
@@ -81,15 +93,17 @@ export function GridPreview({
     change(next.join(' '));
   }
   return (
+    <>
+    {(preview.more || Number(options.gap) > 100) && <p className="preview-note">{preview.more && '仅预览前 500 个单元格。'}{Number(options.gap) > 100 && '预览间距限制为 100 px，导出使用原值。'}</p>}
     <div
       className="analysis-grid"
       ref={stage}
       style={{
         gridTemplateColumns: tracks.map((n) => n + 'fr').join(' '),
-        gap: Math.max(0, Math.min(Number(options.gap) || 0, 100)),
+        gap,
       }}
     >
-      {Array.from(input.matchAll(/\S+/g)).slice(0, 500).map(match => (
+      {preview.cells.map(match => (
         <button key={match.index} type="button" className="grid-area-cell" aria-pressed={area === match[0]}
           onClick={() => { setArea(match[0]); onSelectArea?.(match.index!, match.index! + match[0].length); }}>
           {match[0]}
@@ -100,11 +114,11 @@ export function GridPreview({
           key={'bar' + i}
           type="button"
           className="grid-divider"
-          style={{ left: (tracks.slice(0, i + 1).reduce((v, x) => v + x, 0) / sum) * 100 + '%' }}
+          style={{ gridColumn: String(i + 1) + ' / span 1', left: 'calc(100% + ' + gap / 2 + 'px)' }}
           aria-label={'拖动或用方向键调整第 ' + (i + 1) + ' 条列线'}
           title="拖动或使用左右方向键"
           onPointerDown={(e) => {
-            drag.current = { index: i, x: e.clientX, before: tracks, width: stage.current!.clientWidth };
+            drag.current = { index: i, x: e.clientX, before: tracks, width: Math.max(1, stage.current!.scrollWidth - gaps) };
             e.currentTarget.setPointerCapture(e.pointerId);
           }}
           onPointerMove={(e) => {
@@ -124,5 +138,6 @@ export function GridPreview({
         />
       ))}
     </div>
+    </>
   );
 }

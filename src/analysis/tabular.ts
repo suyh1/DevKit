@@ -1,5 +1,5 @@
 import { csv } from './csv';
-import { jsonTree, type JsonNode } from '../result-model';
+import { jsonTree, rewriteScalars, type JsonNode } from '../result-model';
 import { formatJson } from '../json-format';
 import { parseCsv } from '../practical';
 export type Opt = Record<string, string>;
@@ -7,7 +7,7 @@ export { csv };
 export function table(input: string, strict = true) {
   const first = input.split(/\r?\n/, 1)[0].replace(/"(?:[^"]|"")*"/g, '');
   const [header, ...rows] = parseCsv(input, first.includes('\t') ? '\t' : ',', !strict);
-  if (header.some((h) => !h.trim()) || new Set(header).size !== header.length)
+  if (strict && (header.some((h) => !h.trim()) || new Set(header).size !== header.length))
     throw Error('表头含空列名或重复列名');
   if (strict) {
     const invalid = rows.findIndex((row) => row.length !== header.length);
@@ -15,13 +15,18 @@ export function table(input: string, strict = true) {
   }
   return { header, rows };
 }
+export function fieldNames(value: string) {
+  if (!value.trim()) return [];
+  const keys = value.includes('"') ? parseCsv(value, ',')[0] : value.split(/[,，]/).map(k => k.trim());
+  return [...new Set(keys.filter(Boolean))];
+}
+export function fieldText(keys: string[]) {
+  return keys.map(k => /[,"，\n\r]|^\s|\s$/.test(k) ? '"' + k.replaceAll('"', '""') + '"' : k).join(',');
+}
 function names(value: string) {
-  const keys = value
-    .split(/[,，]/)
-    .map((key) => key.trim())
-    .filter(Boolean);
+  const keys = fieldNames(value);
   if (!keys.length) throw Error('请至少指定一个字段');
-  return [...new Set(keys)];
+  return keys;
 }
 function columns(header: string[], keys: string[]) {
   return keys.map((key) => {
@@ -46,9 +51,15 @@ export function reconcile(input: string, options: Opt) {
   const left = table(input),
     right = table(options.target),
     keys = names(options.keys);
+  for (const [side, data] of [['左表', left], ['右表', right]] as const) {
+    const absent = keys.filter(key => !data.header.includes(key));
+    if (absent.length) throw Error(side + '缺少业务键：' + absent.join('、'));
+  }
   const a = indexByKeys(left, keys), b = indexByKeys(right, keys);
   const fields = [...new Set([...left.header, ...right.header])].filter((k) => !keys.includes(k));
-  const indices = fields.map((k) => [left.header.indexOf(k), right.header.indexOf(k)]);
+  const lookup = (keys: string[]) => new Map(keys.map((key, i) => [key, i]));
+  const lcols = lookup(left.header), rcols = lookup(right.header);
+  const indices = fields.map((k) => [lcols.get(k) ?? -1, rcols.get(k) ?? -1]);
   const report: unknown[][] = [['状态', ...keys, '字段', '左表', '右表']];
   for (const key of new Set([...a.keys(), ...b.keys()])) {
     const l = a.get(key) ?? [],
@@ -76,11 +87,21 @@ export function health(input: string) {
   const { header, rows } = table(input, false),
     seen = new Map<string, number>();
   const report: unknown[][] = [['记录号', '问题', '字段或详情', '原始记录']];
+  const labels = new Set<string>();
+  const columns = header.map((name, index) => {
+    const issue = !name.trim() ? '空列名' : labels.has(name) ? '重复列名' : '';
+    labels.add(name);
+    if (!issue) return name;
+    const position = '第' + (index + 1) + '列';
+    report.push([1, issue, position + ' ' + name, '']);
+    return position;
+  });
   rows.forEach((row, i) => {
     const original = JSON.stringify(row),
       add = (issue: string, detail: string) => report.push([i + 2, issue, detail, original]);
     if (row.length !== header.length) add('列数异常', row.length + ' 列 / 表头 ' + header.length + ' 列');
-    const blank = header.filter((_, j) => !row[j]?.trim());
+    if (row.length < columns.length) add('缺少单元格', columns.slice(row.length).join('、'));
+    const blank = columns.filter((_, j) => j < row.length && !row[j].trim());
     if (blank.length) add('空值', blank.join('、'));
     if (seen.has(original)) add('重复', '首次出现于第 ' + seen.get(original) + ' 条记录');
     else seen.set(original, i + 2);
@@ -93,25 +114,38 @@ export function pivot(input: string, o: Opt) {
     group = columns(header, keys);
   const count = o.aggregate === 'count',
     column = count ? -1 : columns(header, [o.value])[0];
-  const buckets = new Map<string, { key: string[]; count: number; sum: number; min: number; max: number }>();
+  const money = o.precision === 'money' && ['sum','avg'].includes(o.aggregate);
+  const invalid: number[] = [];
+  const buckets = new Map<string, { key: string[]; count: number; sum: number; cents: bigint; min: number; max: number }>();
   rows.forEach((row, i) => {
     const key = group.map((j) => row[j]),
       id = JSON.stringify(key);
-    const b = buckets.get(id) ?? { key, count: 0, sum: 0, min: Infinity, max: -Infinity };
+    const b = buckets.get(id) ?? { key, count: 0, sum: 0, cents: 0n, min: Infinity, max: -Infinity };
     const n = count ? 1 : Number(row[column]);
-    if (!count && (!row[column].trim() || !Number.isFinite(n)))
-      throw Error('记录 ' + (i + 2) + ' 的「' + o.value + '」不是有效数值');
+    if (!count && (!row[column].trim() || !Number.isFinite(n) || (money && !/^[+-]?\d+(?:\.\d{1,2})?$/.test(row[column].trim())))) {
+      if (invalid.length < 20) invalid.push(i + 2);
+      return;
+    }
+    if (money) {
+      const [major, minor = ''] = row[column].trim().split('.');
+      b.cents += BigInt(major + minor.padEnd(2, '0'));
+    }
     b.count++;
     b.sum += n;
     b.min = Math.min(b.min, n);
     b.max = Math.max(b.max, n);
     buckets.set(id, b);
   });
+  if (invalid.length) throw Error('记录 ' + invalid.join('、') + ' 的「' + o.value + '」不是有效数值' + (money ? '（金额最多两位小数）' : '') + '，最多列出20处。');
+  function asMoney(sum: bigint, n: number) {
+    const cents = ((sum < 0n ? -sum : sum) + BigInt(Math.floor(n / 2))) / BigInt(n);
+    return (sum < 0n && cents ? '-' : '') + String(cents / 100n) + '.' + String(cents % 100n).padStart(2, '0');
+  }
   return csv([
     [...keys, count ? 'count' : o.aggregate + '(' + o.value + ')'],
     ...Array.from(buckets.values(), (b) => [
       ...b.key,
-      count
+      money ? asMoney(b.cents, o.aggregate === 'avg' ? b.count : 1) : count
         ? b.count
         : o.aggregate === 'avg'
           ? b.sum / b.count
@@ -150,16 +184,19 @@ export function parseMappingInput(input: string) {
 }
 
 // The mapping preview and transformation both select the original JSON tokens.
-export function selectFieldText(record: JsonNode, path: string): string {
-  const keys = parts(path);
+const byKey = new WeakMap<JsonNode, Map<string, JsonNode>>();
+export function selectFieldText(record: JsonNode, path: string | string[]): string {
+  const keys = typeof path === 'string' ? parts(path) : path;
   function select(node: JsonNode, index: number): string {
     if (index === keys.length) return node.raw;
     const part = keys[index], name = part.replace(/\[\]$/, '');
     // JSON.parse resolves duplicate property names to the last occurrence.
-    let child: JsonNode | undefined;
-    for (let i = node.children.length - 1; i >= 0; i--) {
-      if (node.children[i].key === name) { child = node.children[i].node; break; }
+    let fields = byKey.get(node);
+    if (!fields) {
+      fields = new Map(node.children.map(item => [item.key, item.node]));
+      byKey.set(node, fields);
     }
+    const child = fields.get(name);
     if (!child) {
       if (node.kind === 'array' && name === 'length' && index + 1 === keys.length && part === name) return String(node.children.length);
       throw Error('缺少字段：' + name);
@@ -181,12 +218,14 @@ export function jsonMap(input: string, o: Opt) {
     return '{' + Object.entries(fields).map(([key, value]) =>
       JSON.stringify(key) + ':' + (typeof value === 'string' ? value : serialize(value))).join(',') + '}';
   }
-  const map = (record: JsonNode) => {
+  const compiled = Object.entries(rules).map(([dest, src]) => {
+    if (typeof src !== 'string') throw Error('来源路径必须为字符串');
+    const path = parts(dest), last = path.pop()!;
+    return { dest, src, keys: parts(src), path, last };
+  });
+  const map = (record: JsonNode, index: number) => {
     const out: Fields = Object.create(null);
-    for (const [dest, src] of Object.entries(rules)) {
-      if (typeof src !== 'string') throw Error('来源路径必须为字符串');
-      const path = parts(dest),
-        last = path.pop()!;
+    for (const { dest, src, keys, path, last } of compiled) {
       let owner = out;
       for (const key of path) {
         if (typeof owner[key] === 'string') throw Error('目标路径冲突：' + dest);
@@ -194,11 +233,12 @@ export function jsonMap(input: string, o: Opt) {
         owner = owner[key] as Fields;
       }
       if (Object.hasOwn(owner, last)) throw Error('目标路径冲突：' + dest);
-      owner[last] = selectFieldText(record, src);
+      try { owner[last] = selectFieldText(record, keys); }
+      catch (error) { throw Error('第 ' + (index + 1) + ' 条记录 ' + src + ' → ' + dest + '：' + (error as Error).message); }
     }
     return serialize(out);
   };
-  const mapped = data.kind === 'array' ? '[' + data.children.map(child => map(child.node)).join(',') + ']' : map(data);
+  const mapped = data.kind === 'array' ? '[' + data.children.map((child, i) => map(child.node, i)).join(',') + ']' : map(data, 0);
   return formatJson(mapped, { indent: '2' }, Infinity);
 }
 export async function pseudonym(input: string, o: Opt) {
@@ -206,10 +246,11 @@ export async function pseudonym(input: string, o: Opt) {
     { sha256 } = await import('@noble/hashes/sha2.js'),
     encoder = new TextEncoder(),
     aliases = new Map<string, string>();
-  function replace(value: unknown) {
+  function replace(value: unknown, raw?: string) {
     if (value == null || value === '') return value;
     if (typeof value === 'object') throw Error('请选择具体的标量字段');
-    const id = JSON.stringify([o.salt, value]);
+    const id = raw && typeof value === 'number' && (!Number.isSafeInteger(value) || String(value) !== raw)
+      ? JSON.stringify([o.salt, 'number', raw]) : JSON.stringify([o.salt, value]);
     let alias = aliases.get(id);
     if (!alias) {
       alias =
@@ -220,20 +261,23 @@ export async function pseudonym(input: string, o: Opt) {
     return alias;
   }
   if (/^\s*[[{]/.test(input)) {
-    const data = JSON.parse(input),
-      records = Array.isArray(data) ? data : [data];
+    const root = parseMappingInput(input);
+    const records = root.kind === 'array' ? root.children.map(c => c.node) : [root];
+    const targets = new Set<JsonNode>();
     for (const key of keys) {
-      const path = parts(key),
-        last = path.pop()!;
-      for (const row of records) {
-        const owner = readPath(row, path);
-        if (!owner || typeof owner !== 'object' || !Object.hasOwn(owner, last))
-          throw Error('缺少字段：' + key);
-        const rec = owner as Record<string, unknown>;
-        rec[last] = replace(rec[last]);
+      const path = parts(key);
+      for (const [index, row] of records.entries()) {
+        let node = row;
+        for (const part of path) {
+          const fields = node.children.filter(c => c.key === part);
+          if (fields.length !== 1) throw Error('第 ' + (index + 1) + ' 条记录' + (fields.length ? '字段重复：' : '缺少字段：') + key);
+          node = fields[0].node;
+        }
+        if (node.kind !== 'value') throw Error('请选择具体的标量字段：' + key);
+        targets.add(node);
       }
     }
-    return JSON.stringify(data, null, 2);
+    return rewriteScalars(input, root, node => targets.has(node) ? JSON.stringify(replace(JSON.parse(node.raw), node.raw)) : undefined);
   }
   const { header, rows } = table(input),
     selected = new Set(columns(header, keys));

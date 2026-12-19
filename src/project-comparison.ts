@@ -1,4 +1,4 @@
-import { resolveProject } from "../shared/projects.mjs";
+import { resolveProfile } from "../shared/projects.mjs";
 import type { ProjectState, Profile } from "../shared/projects.mjs";
 
 export function compareProfiles(state: ProjectState, ids: string[]) {
@@ -7,6 +7,13 @@ export function compareProfiles(state: ProjectState, ids: string[]) {
     .filter((profile): profile is Profile => !!profile);
   if (profiles.length < 2 || profiles.length > 4)
     throw new Error("请选择 2–4 个方案。");
+  const indexes = profiles.map(profile => {
+    const resolved = resolveProfile(profile);
+    return {
+      variables: new Map(profile.variables.map(v => [v.key, v.value])),
+      projects: new Map(profile.projects.map((project, i) => [project.code, { project, resolved: resolved[i] }])),
+    };
+  });
   const variables = [
     ...new Set(
       profiles.flatMap((profile) => profile.variables.map((row) => row.key)),
@@ -14,9 +21,7 @@ export function compareProfiles(state: ProjectState, ids: string[]) {
   ]
     .sort()
     .map((key) => {
-      const values = profiles.map(
-        (profile) => profile.variables.find((row) => row.key === key)?.value,
-      );
+      const values = indexes.map(index => index.variables.get(key));
       return {
         key,
         values,
@@ -31,10 +36,10 @@ export function compareProfiles(state: ProjectState, ids: string[]) {
     ),
   ];
   const projects = codes.map((code) => {
-    const values = profiles.map((profile) => {
-      const project = profile.projects.find((project) => project.code === code);
-      if (!project) return null;
-      const resolved = resolveProject(project, profile);
+    const values = indexes.map((index) => {
+      const match = index.projects.get(code);
+      if (!match) return null;
+      const { project, resolved } = match;
       const missing = [
         ...new Set(
           [
@@ -44,7 +49,7 @@ export function compareProfiles(state: ProjectState, ids: string[]) {
               .join("\n")}`.matchAll(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g),
           ].map((match) => match[1]),
         ),
-      ].filter((key) => !profile.variables.some((row) => row.key === key));
+      ].filter((key) => !index.variables.has(key));
       return {
         name: project.name,
         description: project.description,
@@ -59,13 +64,8 @@ export function compareProfiles(state: ProjectState, ids: string[]) {
         missing,
       };
     });
-    return {
-      code,
-      values,
-      different: values.some(
-        (value) => JSON.stringify(value) !== JSON.stringify(values[0]),
-      ),
-    };
+    const first = JSON.stringify(values[0]);
+    return { code, values, different: values.some((value, i) => i > 0 && JSON.stringify(value) !== first) };
   });
   return {
     profiles: profiles.map((profile) => ({
@@ -77,4 +77,22 @@ export function compareProfiles(state: ProjectState, ids: string[]) {
     variables,
     projects,
   };
+}
+
+export function comparisonIndex(report: ReturnType<typeof compareProfiles>) {
+  const variables = report.variables.map(row => ({
+    type: 'variable' as const, row, text: [row.key, ...row.values].join('\n').toLowerCase(),
+  }));
+  let missing = 0, addresses = 0, changed = 0;
+  const projects = report.projects.map(row => {
+    if (row.different) changed++;
+    if (row.values.includes(null)) missing++;
+    if (new Set(row.values.flatMap(v => v ? [v.url, v.template].join('\n') : [])).size > 1) addresses++;
+    const fields = row.values.flatMap(v => v ? [
+      v.name, v.group, v.description, v.template, v.url, ...v.missing,
+      ...v.query.flatMap(q => [q.key, q.value]),
+    ] : []);
+    return { type: 'project' as const, row, text: [row.code, ...fields].join('\n').toLowerCase() };
+  });
+  return { changed, missing, addresses, variables: variables.filter(v => v.row.different).length, rows: [...variables, ...projects] };
 }

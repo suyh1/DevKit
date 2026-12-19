@@ -135,9 +135,15 @@ export default function SftpWorkbench({ session, portal }: { session: string; po
     }
     input.value = '';
   }
-  const matching = queue.jobs.filter((job) => groups[tab].includes(job.state));
+  // Queue entries are mutated by the transfer engine. Derive all tabs from the same progress tick.
+  const buckets: Record<keyof typeof groups, Array<(typeof queue.jobs)[number]>> = { queue: [], failed: [], done: [] };
+  for (const job of queue.jobs) {
+    const bucket = groups.queue.includes(job.state) ? 'queue' : groups.failed.includes(job.state) ? 'failed' : 'done';
+    buckets[bucket].push(job);
+  }
+  const matching = buckets[tab];
   const currentPage = Math.min(page, Math.max(0, Math.ceil(matching.length / 50) - 1));
-  const pending = queue.jobs.filter((job) => groups.queue.includes(job.state));
+  const pending = buckets.queue;
   const reviewing = queue.jobs.find((job) => job.state === 'running')?.source.preview;
   const localTools = portal && !host && (
     <>
@@ -259,7 +265,7 @@ export default function SftpWorkbench({ session, portal }: { session: string; po
               label:
                 ['队列', '失败 / 取消', '成功'][i] +
                 ' (' +
-                queue.jobs.filter((j) => groups[value].includes(j.state)).length +
+                buckets[value].length +
                 ')',
             }))}
             onChange={(value) => {

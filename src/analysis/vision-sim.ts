@@ -56,35 +56,35 @@ export function simulateCvdPixel(r: number, g: number, b: number, kind: 'deutera
   ];
 }
 
-function boxBlur(src: Uint8ClampedArray, w: number, h: number, radius: number): Uint8ClampedArray {
+function boxBlur(src: Uint8ClampedArray, w: number, h: number, radius: number): Uint8ClampedArray<ArrayBuffer> {
   const tmp = new Uint8ClampedArray(src.length);
   const dst = new Uint8ClampedArray(src.length);
   const r = Math.max(1, Math.min(8, radius));
   const span = r * 2 + 1;
-  // Horizontal pass
+  // Clamp at the edges in both passes. Keep intermediate rounding identical.
   for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      let sr = 0, sg = 0, sb = 0, sa = 0;
-      for (let k = -r; k <= r; k++) {
-        const cx = Math.max(0, Math.min(w - 1, x + k));
-        const idx = (y * w + cx) * 4;
-        sr += src[idx]; sg += src[idx + 1]; sb += src[idx + 2]; sa += src[idx + 3];
+    const base = y * w * 4;
+    for (let channel = 0; channel < 4; channel++) {
+      let sum = 0;
+      const first = base + channel;
+      for (let k = -r; k <= r; k++) sum += src[first + 4 * Math.max(0, Math.min(w - 1, k))];
+      for (let x = 0; x < w; x++) {
+        tmp[first + x * 4] = sum / span;
+        sum += src[first + 4 * Math.min(w - 1, x + r + 1)] - src[first + 4 * Math.max(0, x - r)];
       }
-      const out = (y * w + x) * 4;
-      tmp[out] = sr / span; tmp[out + 1] = sg / span; tmp[out + 2] = sb / span; tmp[out + 3] = sa / span;
     }
   }
-  // Vertical pass
+  const stride = w * 4;
+  const totals = new Uint16Array(stride);
+  for (let k = -r; k <= r; k++) {
+    const first = stride * Math.max(0, Math.min(h - 1, k));
+    for (let x = 0; x < stride; x++) totals[x] += tmp[first + x];
+  }
   for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      let sr = 0, sg = 0, sb = 0, sa = 0;
-      for (let k = -r; k <= r; k++) {
-        const cy = Math.max(0, Math.min(h - 1, y + k));
-        const idx = (cy * w + x) * 4;
-        sr += tmp[idx]; sg += tmp[idx + 1]; sb += tmp[idx + 2]; sa += tmp[idx + 3];
-      }
-      const out = (y * w + x) * 4;
-      dst[out] = sr / span; dst[out + 1] = sg / span; dst[out + 2] = sb / span; dst[out + 3] = sa / span;
+    const add = stride * Math.min(h - 1, y + r + 1), remove = stride * Math.max(0, y - r);
+    for (let x = 0; x < stride; x++) {
+      dst[stride * y + x] = totals[x] / span;
+      totals[x] += tmp[add + x] - tmp[remove + x];
     }
   }
   return dst;
@@ -95,7 +95,7 @@ export function transformVisionPixels(
   w: number,
   h: number,
   mode: VisionMode,
-): { data: Uint8ClampedArray; stats: string } {
+): { data: Uint8ClampedArray<ArrayBuffer>; stats: string } {
   const total = w * h;
   if (mode === 'low-vision') {
     return { data: boxBlur(src, w, h, 3), stats: `低视力模糊仿真（半径 3px） · ${w}×${h}` };
@@ -118,10 +118,12 @@ export function transformVisionPixels(
     }
     return { data: out, stats: `强光反光 / 低对比度屏幕仿真 · ${w}×${h}` };
   }
+  let transparent = 0;
   if (mode === 'heatmap') {
     // Highlight pixels whose chromatic shift under deuteranopia is high (red-green confusion zones)
     let riskCount = 0;
     for (let i = 0; i < src.length; i += 4) {
+      if (!src[i + 3]) { transparent++; continue; }
       const r = src[i], g = src[i + 1], b = src[i + 2];
       const [sr, sg, sb] = simulateCvdPixel(r, g, b, 'deuteranopia');
       const delta = Math.sqrt((r - sr) ** 2 + (g - sg) ** 2 + (b - sb) ** 2);
@@ -139,12 +141,13 @@ export function transformVisionPixels(
         out[i] = dim; out[i + 1] = dim; out[i + 2] = dim; out[i + 3] = src[i + 3];
       }
     }
-    const pct = ((riskCount / Math.max(1, total)) * 100).toFixed(2);
-    return { data: out, stats: `红绿色盲色度坍塌风险热图 · 风险像素 ${riskCount.toLocaleString()} (${pct}%)` };
+    const pct = ((riskCount / Math.max(1, total - transparent)) * 100).toFixed(2);
+    return { data: out, stats: `红绿色盲色度坍塌风险热图 · 风险像素 ${riskCount.toLocaleString()} (${pct}%) · 可见 ${total - transparent}，透明 ${transparent}` };
   }
 
   let shifted = 0;
   for (let i = 0; i < src.length; i += 4) {
+    if (!src[i + 3]) { transparent++; continue; }
     const r = src[i], g = src[i + 1], b = src[i + 2];
     const [sr, sg, sb] = simulateCvdPixel(r, g, b, mode);
     if (Math.abs(r - sr) + Math.abs(g - sg) + Math.abs(b - sb) > 65) shifted++;
@@ -153,6 +156,6 @@ export function transformVisionPixels(
   const labels = { deuteranopia: '绿色盲 (Deuteranopia)', protanopia: '红色盲 (Protanopia)', tritanopia: '蓝黄色盲 (Tritanopia)' };
   return {
     data: out,
-    stats: `${labels[mode]} · 显著色偏像素 ${((shifted / Math.max(1, total)) * 100).toFixed(2)}% · ${w}×${h}`,
+    stats: `${labels[mode]} · 可见 ${total - transparent}，透明 ${transparent} · 显著色偏像素 ${((shifted / Math.max(1, total - transparent)) * 100).toFixed(2)}% · ${w}×${h}`,
   };
 }

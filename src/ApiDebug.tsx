@@ -1,5 +1,5 @@
 import { JsonViewer } from './JsonViewer';
-import { readJsonPreview } from './json-view-model';
+import { useResponseView } from "./useResponseView";
 import FloatingDetails from './FloatingDetails';
 import { TextInput } from './TextControl';
 import type { Notify } from './ToastStack';
@@ -41,7 +41,7 @@ import {
 } from "./ApiEndpointEditor";
 import { sendHttp, cancelHttp } from "./http-api";
 import CodeEditor from "./CodeEditor";
-import { formatJson } from "./tools";
+
 import { saveText } from "./files";
 import { copyText } from "./motion-primitives";
 
@@ -54,6 +54,16 @@ export type ApiHistory = {
   time: string;
   url: string;
 };
+function Elapsed() {
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    const start = performance.now();
+    const timer = setInterval(() => setElapsed((performance.now() - start) / 1000), 200);
+    return () => clearInterval(timer);
+  }, []);
+  return <span role="timer" aria-live="off">{elapsed.toFixed(1)} 秒</span>;
+}
+
 export default function ApiDebug({
   project,
   endpoint: definition,
@@ -85,13 +95,13 @@ export default function ApiDebug({
 }) {
   const [overrides, setOverrides] = useState<DebugOverrides>({});
   const [multipart, setMultipart] = useState<MultipartField[] | null>(null);
-  const endpoint = debugRequest(definition, overrides), hasOverrides = Object.keys(overrides).length > 0 || !!multipart;
+  const endpoint = useMemo(() => debugRequest(definition, overrides), [definition, overrides]), hasOverrides = Object.keys(overrides).length > 0 || !!multipart;
   const changeRequest = (next: ApiEndpoint) => { setOverrides(debugOverrides(definition, next)); onNotice(''); };
   useEffect(() => { setOverrides(initialRequest ? debugOverrides(definition, initialRequest.endpoint) : {}); setMultipart(null); }, [initialRequest?.id, resetRequest]);
   useBeforeUnload(hasOverrides);
   useEffect(() => { onDraftChange?.(hasOverrides); return () => onDraftChange?.(false); }, [hasOverrides, onDraftChange]);
   const [showResponse, setShowResponse] = useState(false);
-  const [elapsed, setElapsed] = useState(0);
+  const [preview, setPreview] = useState(false);
   const timeout = endpoint.timeout;
   const [running, setRunning] = useState(false),
     [response, setResponse] = useState<HttpResponse | null>(null),
@@ -106,12 +116,12 @@ export default function ApiDebug({
     mounted = useRef(true),
     sent = useRef(""),
     generation = useRef(0);
-  const signature = JSON.stringify({
+  const signature = useMemo(() => JSON.stringify({
     endpoint,
     environment,
     baseUrl: project.baseUrl,
-    multipart: multipart?.map(row => [row.name, row.value, row.file?.name, row.file?.size, row.file?.lastModified]),
-  });
+    multipart: multipart?.map(row => [row.name, row.kind, row.value, row.file?.type, row.file?.name, row.file?.size, row.file?.lastModified]),
+  }), [endpoint, environment, project.baseUrl, multipart]);
   const request = useMemo(() => {
     try {
       return {
@@ -122,18 +132,20 @@ export default function ApiDebug({
       return { value: null, error: String(error) };
     }
   }, [project, endpoint, environment, timeout, multipart]);
-  useEffect(() => {
-    if (!running) return;
-    const start = performance.now();
-    const timer = setInterval(() => setElapsed((performance.now() - start) / 1000), 200);
-    return () => clearInterval(timer);
-  }, [running]);
+  const configPreview = useMemo(() => {
+    if (!preview || !request.value) return '';
+    return JSON.stringify(multipart ? {
+      ...request.value, body: 'multipart/form-data（边界由主机生成）',
+      fields: multipart.map(({ name, kind, file }) => ({ name, kind, file: file?.name, bytes: file?.size })),
+    } : request.value, null, 2);
+  }, [preview, request, multipart]);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
       generation.current++;
-      if (live.current) void cancelHttp(live.current);
+      if (live.current) void cancelHttp(live.current).catch(() => {});
+      live.current = "";
     };
   }, []);
   async function check(result: HttpResponse, definition: ApiEndpoint) {
@@ -169,7 +181,7 @@ export default function ApiDebug({
       snapshot = structuredClone(endpoint),
       id = newProjectId();
     live.current = id;
-    setElapsed(0); setRunning(true);
+    setRunning(true);
     onBusy(true);
     setError("");
     setResponse(null);
@@ -191,7 +203,7 @@ export default function ApiDebug({
           throw new Error(`请求未通过Schema校验：${validation.detail}`);
       }
       if (live.current !== id) return;
-      const next = await withMultipart(input, multipart);
+      const next = await withMultipart(input, multipart, () => live.current === id);
       if (live.current !== id) return;
       const result = await sendHttp(id, next);
       if (!mounted.current || live.current !== id) return;
@@ -216,7 +228,7 @@ export default function ApiDebug({
           projectId: project.id,
           endpoint: snapshot,
           environmentId: environment?.id || "",
-          status: "失败 / 取消",
+          status: "失败",
           time: new Date().toLocaleTimeString(),
           url: input.url,
         });
@@ -234,25 +246,25 @@ export default function ApiDebug({
   async function cancel() {
     const id = live.current;
     if (!id) return;
-    await cancelHttp(id).catch((error) => setError(String(error)));
     live.current = "";
     generation.current++;
     setRunning(false);
     onBusy(false);
     setError("请求已取消。");
+    await cancelHttp(id).catch(() => {
+      if (mounted.current && !live.current && sent.current === signature)
+        onNotice("已停止等待，未能确认服务端是否中止。");
+    });
   }
-  const responseJson = useMemo(() => response && !response.binary ? readJsonPreview(response.body) : null, [response]);
-  let body = response?.body || "";
-  if (response && !response.binary && pretty && body.length <= 1_000_000)
-    try {
-      body = formatJson(body, { indent: "2" });
-    } catch {
-      /* retain raw text */
-    }
-  const headers =
-    response?.headers.filter((row) =>
-      row.join(": ").toLowerCase().includes(headerFilter.toLowerCase()),
-    ) || [];
+  const { json: responseJson, body, headers, pending } = useResponseView(response, pretty, headerFilter, tab === 'body');
+  const selection = tab === 'headers' ? '筛选后的响应头' : tab === 'checks' ? '校验结果' : '当前正文';
+  function responseText() {
+    if (tab === 'headers') return headers.map(row => row.join(': ')).join('\n');
+    if (tab === 'checks') return checks.map(row =>
+      [row.name, row.state === 'pass' ? '通过' : row.state === 'fail' ? '失败' : '未验证', row.detail].join(' · ')
+    ).join('\n');
+    return body;
+  }
   return (
     <div className="api-debug" data-response-only={responseOnly || undefined}>
       <div className="api-request-controls">
@@ -315,14 +327,14 @@ export default function ApiDebug({
         <HttpMultipart fields={multipart} change={setMultipart} disabled={running} />
         {multipart ? <p className="preview-note">仍会校验接口参数。正文 Schema 适用于接口定义中的正文格式。</p> : <ApiBodyEditor endpoint={endpoint} onChange={changeRequest} />}
       </fieldset>
-      <FloatingDetails className="api-section">
+      <FloatingDetails className="api-section" onToggle={event => setPreview(event.currentTarget.open)}>
         <summary>查看最终请求配置</summary>
-        {request.value && (
+        {preview && request.value && (
           <>
             <div className="api-code-editor">
               <CodeEditor
                 label="API最终请求配置"
-                value={JSON.stringify(multipart ? { ...request.value, body: 'multipart/form-data（边界由主机生成）' } : request.value, null, 2)}
+                value={configPreview}
                 language="json"
                 readOnly
                 wrap
@@ -342,7 +354,7 @@ export default function ApiDebug({
         )}
       </FloatingDetails>
       {running && (
-        <p><span role="status">正在发送请求</span>（<span role="timer" aria-live="off">{elapsed.toFixed(1)} 秒</span>）；取消和超时将终止连接、读取或解压。</p>
+        <p><span role="status">正在发送请求</span>（<Elapsed />）；取消和超时将终止连接、读取或解压。</p>
       )}
       {!response && !running && (
         <div className="api-response-empty">
@@ -368,38 +380,37 @@ export default function ApiDebug({
                 : ""}
             </span>
             <div className="api-actions">
+              {tab === "body" && response.body !== body && <button className="text-button" onClick={() => void copyText(response.body).then(() => onNotice("已复制原始正文。", "success"), e => setError(String(e)))}>复制原始正文</button>}
               <button
                 className="text-button"
+                disabled={tab === 'checks' && validating}
                 onClick={() =>
                   void copyText(
-                    tab === "headers"
-                      ? headers.map((row) => row.join(": ")).join("\n")
-                      : body,
+                    responseText(),
                   )
                     .then(() => onNotice("已复制响应。", 'success'))
                     .catch((error) => setError(String(error)))
                 }
               >
                 <Copy size={14} />
-                复制
+                复制{selection}
               </button>
               <button
                 className="text-button"
+                disabled={tab === 'checks' && validating}
                 onClick={() =>
                   void saveText(
-                    tab === "headers"
-                      ? headers.map((row) => row.join(": ")).join("\n")
-                      : body,
+                    responseText(),
                     tab === "headers"
                       ? "api-headers.txt"
-                      : response.binary
+                      : tab === "checks" ? "api-checks.txt" : response.binary
                         ? "api-response.base64.txt"
                         : "api-response.txt",
                   ).catch((error) => setError(String(error)))
                 }
               >
                 <Download size={14} />
-                导出
+                导出{selection}
               </button>
             </div>
           </div>
@@ -490,12 +501,13 @@ export default function ApiDebug({
                   采用为响应示例
                 </button>
               </div>
+              {pending && <p role="status">正在格式化，当前显示原始正文。</p>}
               {response.binary && (
                 <p className="api-empty-note">二进制正文以Base64展示。</p>
               )}
               {!response.binary && response.body && !responseJson && response.headers.some(([name, value]) => name.toLowerCase() === 'content-type' && /json/i.test(value)) &&
                     <p className="preview-note">此正文无法生成字段树，已显示文本。</p>}
-              {responseJson ? <JsonViewer key={response.body} node={responseJson} text={response.body} format label="API响应正文" onModeChange={mode => setPretty(mode !== 'raw')} /> :
+              {responseJson ? <JsonViewer key={response.body} node={responseJson} text={response.body} formattedText={body} format label="API响应正文" onModeChange={mode => setPretty(mode !== 'raw')} /> :
               <div className="api-response-code">
                 <CodeEditor
                   label="API响应正文"

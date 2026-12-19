@@ -1,10 +1,11 @@
+import { base64File } from '../base64-file';
 import { toolClient } from '../tool-clients';
 import { toolWorkerUrl } from '../tool-plugins';
 import { localEntry } from '../../shared/workspace-plugins.mjs';
 import { useOfficialPlugins } from '../official-plugins';
 import FloatingDetails from '../FloatingDetails';
 import { TextArea, TextInput } from '../TextControl';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileCode2, Play } from 'lucide-react';
 import CodeEditor, { type EditorLanguage } from '../CodeEditor';
 import LocalFilePicker from '../LocalFilePicker';
@@ -122,6 +123,7 @@ export function Base64Files() {
       });
       if (seq.current !== run) return;
       setValue(dataUrl ? data : data.slice(data.indexOf(',') + 1));
+      setSavedFile('');
       setName(file.name);
       setError('');
     } catch (e) {
@@ -131,10 +133,7 @@ export function Base64Files() {
   async function restore() {
     setSavedFile('');
     try {
-      const m = /^data:([^,]*);base64,/i.exec(value.trim()),
-        body = (m ? value.trim().slice(m[0].length) : value).replace(/\s/g, '');
-      const bytes = Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
-      setSavedFile(await saveBlob(new Blob([bytes], { type: m?.[1] || 'application/octet-stream' }), name || 'decoded.bin'));
+      setSavedFile(await saveBlob(base64File(value), name || 'decoded.bin'));
       setError('');
     } catch (e) {
       setError('无法恢复：' + (e as Error).message);
@@ -148,12 +147,16 @@ export function Base64Files() {
         编码时附带 Data URL
       </label>
       <LocalFilePicker label="编码文件" onFiles={(files) => void encode(files[0])} />
+      {value.length > 100_000 && <p role="status">仅预览前 4096 字符，复制与还原使用全部 {value.length} 字符。
+        <MotionButton className="text-button" onClick={() => { seq.current++; setValue(''); setSavedFile(''); setError(''); }}>清空后重新粘贴</MotionButton></p>}
       <TextArea
+        readOnly={value.length > 100_000}
         aria-label="文件 Base64"
         rows={5}
-        value={value}
+        value={value.length > 100_000 ? value.slice(0, 4096) : value}
         onChange={(e) => {
           seq.current++;
+          setSavedFile(''); setError('');
           setValue(e.target.value);
         }}
       />
@@ -201,6 +204,7 @@ export default function UpgradePanel({ id, current }: { id: string; current?: st
   const worker = useRef<Worker | null>(null);
   const [opened, setOpened] = useState(false);
   useEffect(() => () => worker.current?.terminate(), []);
+  const blocks = useMemo<MergeBlock[]>(() => result && id === 'diff' ? JSON.parse(result) : [], [id, result]);
   if (!spec) return null;
   const opts = { ...spec.options, ...o };
   const applyPatch = id === 'json' && opts.patchMode === 'apply';
@@ -255,7 +259,6 @@ export default function UpgradePanel({ id, current }: { id: string; current?: st
     };
     w.postMessage({ id: localEntry(id), input: source, options: opts, operation: extra?.operation });
   }
-  const blocks: MergeBlock[] = result && id === 'diff' ? JSON.parse(result) : [];
   const ready = !!result && blocks.every((b, i) => !b.conflict || !!chosen[i]);
   const output =
     id === 'diff'
@@ -347,8 +350,12 @@ export default function UpgradePanel({ id, current }: { id: string; current?: st
       {id === 'css-unit' && (
         <label>
           预览视口 {width}px
-          <input type="range" min="200" max="2000" value={width} onChange={(e) => resize(+e.target.value)} />
-          <span style={{ fontSize: size }}>响应式字号 {size.toFixed(2)}px</span>
+          <input type="range" min={Math.min(200, Number(opts.fromWidth) || 200)} max={Math.max(2000, Number(opts.toWidth) || 2000)} value={width} onChange={(e) => resize(+e.target.value)} />
+          <span>
+            <button type="button" className="text-button" disabled={!(Number(opts.fromWidth) > 0)} onClick={() => resize(Number(opts.fromWidth))}>起始宽度</button>
+            <button type="button" className="text-button" disabled={!(Number(opts.toWidth) > 0)} onClick={() => resize(Number(opts.toWidth))}>结束宽度</button>
+          </span>
+          <span style={{ fontSize: Math.min(96, size) }}>响应式字号 {size.toFixed(2)}px</span>{size > 96 && <small>仅预览限制为 96px，导出使用计算值。</small>}
         </label>
       )}
       <button className="run-button upgrade-run" disabled={busy} onClick={run}>

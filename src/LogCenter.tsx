@@ -3,7 +3,7 @@ import { TextInput } from './TextControl';
 import PathSummary from './PathSummary';
 import NoticeList from './NoticeList';
 import Skeleton from './Skeleton';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useMemo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ScrollText, RefreshCw, Search, Pause, Play, Download, Copy, X, Eraser, ArrowDown } from 'lucide-react';
 import { readLiveLog, logsRequest, canExportLogs, canReadRawLogs, eachRemoteLogCatalog } from './logs-api';
 import type { LogCatalog, LogCursor, LogSource, LogRead } from './logs-api';
@@ -15,7 +15,7 @@ import { missingResourceLink, ResourceLink, useWorkspaceResource } from './works
 import './logs.css';
 import './operation-views.css';
 import { LogHistory } from './LogHistory';
-import { nextLogDelay, readLogBurst } from './live-log';
+import { logWindow, nextLogDelay, readLogBurst } from './live-log';
 
 type Stream = LogRead & { text: string; notice?: string; appended?: string };
 function mask(text: string) { return text.replace(/(\bBearer\s+)[A-Za-z0-9._~+/=-]+/gi, '$1[已隐藏]').replace(/((?:password|passwd|secret|token|api[_-]?key)["']?\s*[:=]\s*["']?)[^\s,"'}&]+/gi, '$1[已隐藏]'); }
@@ -116,7 +116,8 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
     setSelected(values => values.includes(id) ? values.filter(value => value !== id) : values.length < 4 ? [...values, id] : values);
   }
   const paneId = selected.includes(focusedSource) ? focusedSource : selected[0];
-  const panes = selected.map(id => catalog.sources.find(item => item.id === id)
+  const byId = useMemo(() => new Map(catalog.sources.map(item => [item.id, item])), [catalog.sources]);
+  const panes = selected.map(id => byId.get(id)
     || { id, name: '来源已移除或不再授权', path: '', kind: 'jar' as const, instanceId: '', mode: 'file' as const });
   async function exportLog(source: LogSource) {
     setMessage('');
@@ -128,8 +129,27 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
       setMessage((result.truncated || result.more) && !saved.includes('取消') ? saved + '。' + boundary : saved);
     } catch (failure) { setError((failure as Error).message); }
   }
-  const matching = catalog.sources.filter(item => (!hostFilter || (item.hostId || 'local') === hostFilter) && `${item.name} ${item.path} ${item.hostName || ''}`.toLowerCase().includes(search.toLowerCase()));
-  const groups = [...new Set(matching.map(item => item.hostId || ''))];
+  const [appliedQuery, setAppliedQuery] = useState('');
+  useEffect(() => {
+    if (!query) { setAppliedQuery(''); return; }
+    const timer = setTimeout(() => setAppliedQuery(query), 140);
+    return () => clearTimeout(timer);
+  }, [query]);
+  const indexed = useMemo(() => catalog.sources.map(item => ({
+    item, text: [item.name, item.path, item.hostName].join(' ').toLowerCase(),
+  })), [catalog.sources]);
+  const groups = useMemo(() => {
+    const result = new Map<string, LogSource[]>();
+    const term = search.toLowerCase();
+    for (const { item, text } of indexed) {
+      if ((hostFilter && (item.hostId || 'local') !== hostFilter) || !text.includes(term)) continue;
+      const key = item.hostId || '';
+      const rows = result.get(key) ?? [];
+      rows.push(item);
+      result.set(key, rows);
+    }
+    return Array.from(result);
+  }, [indexed, hostFilter, search]);
   const localName = window.devkitLogs ? '本机' : '共享主机';
   const missingHost = hostFilter && hostFilter !== 'local' && !catalog.hosts?.some(host => host.id === hostFilter);
   const hostLoad = sourceStatus[hostFilter === 'local' ? '' : hostFilter];
@@ -166,10 +186,10 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
         }} onTouchCancel={() => { touchStart.current = null; setPullDistance(0); }} onTouchEnd={e => {
           if (touchStart.current && !paused && !loading && e.currentTarget.scrollTop <= 0 && e.changedTouches[0].clientY - touchStart.current.y >= 64) void refresh();
           touchStart.current = null; setPullDistance(0);
-        }}>{pullDistance > 10 && <small>{pullDistance >= 64 ? '松开刷新来源' : '下拉刷新来源'}</small>}{groups.map(id => <section key={id}><h3>{id ? `目标主机 · ${matching.find(item => item.hostId === id)?.hostName}` : localName}</h3>{matching.filter(item => (item.hostId || '') === id).map(item => <div key={item.id} className={`log-source-item${selected.includes(item.id) ? ' selected' : ''}`}>
+        }}>{pullDistance > 10 && <small>{pullDistance >= 64 ? '松开刷新来源' : '下拉刷新来源'}</small>}{groups.map(([id, sources]) => <section key={id}><h3>{id ? `目标主机 · ${sources[0].hostName}` : localName}</h3>{sources.map(item => <div key={item.id} className={`log-source-item${selected.includes(item.id) ? ' selected' : ''}`}>
           <label><input className="form-check" type="checkbox" data-source-id={item.id} checked={selected.includes(item.id)} disabled={!selected.includes(item.id) && selected.length >= 4} onChange={() => toggle(item.id)} /><strong>{item.name}</strong></label>
           {item.mode === 'console' ? <small>标准输出 / 错误</small> : <PathSummary label={item.kind === 'jar' ? '服务' : 'Nginx'} path={item.path} />}
-        </div>)}</section>)}{!matching.length && (hostLoad === 'pending' || loading && !hostLoad) ? <Skeleton kind="list" label="正在读取日志来源…" /> : !matching.length && <p>{hostLoad === 'failed' ? '读取目标主机的日志来源失败，请查看来源提示。' : missingHost ? '目标主机已移除或当前访客无权查看其日志。' : '暂无匹配的日志来源。'}</p>}</div>
+        </div>)}</section>)}{!groups.length && (hostLoad === 'pending' || loading && !hostLoad) ? <Skeleton kind="list" label="正在读取日志来源…" /> : !groups.length && <p>{hostLoad === 'failed' ? '读取目标主机的日志来源失败，请查看来源提示。' : missingHost ? '目标主机已移除或当前访客无权查看其日志。' : '暂无匹配的日志来源。'}</p>}</div>
         <NoticeList label="来源提示" notices={catalog.warnings} />
       </aside>
       <div className="source-resizer" role="separator" aria-orientation="vertical" aria-label="调整日志来源宽度" aria-valuenow={sourceWidth} aria-valuemin={160} aria-valuemax={480} tabIndex={0}
@@ -189,7 +209,7 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
         </div>}</div>
         <div className={`log-panels log-panels-${panes.length}`}>{panes.map(source =>
           <LogPane active={active} key={`${source.id}:${rawAllowed}`} source={source} focused={source.id === paneId} tracking={active && !paused}
-            refreshSeconds={refreshSeconds} query={query} regex={regex} level={level} redact={!rawAllowed}
+            refreshSeconds={refreshSeconds} waiting={query !== appliedQuery} query={appliedQuery} regex={regex} level={level} redact={!rawAllowed}
             exportLog={() => void exportLog(source)} close={() => toggle(source.id)} />)}
         </div>
       </div>}
@@ -197,7 +217,7 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
   </section>;
 }
 
-function LogPane({ active, source, focused, tracking, refreshSeconds, query, regex, level, redact, exportLog, close }: { active:boolean; source: LogSource; focused: boolean; tracking: boolean; refreshSeconds: number; query: string; regex: boolean; level: string; redact: boolean; exportLog: () => void; close: () => void }) {
+function LogPane({ active, waiting, source, focused, tracking, refreshSeconds, query, regex, level, redact, exportLog, close }: { active:boolean; waiting:boolean; source: LogSource; focused: boolean; tracking: boolean; refreshSeconds: number; query: string; regex: boolean; level: string; redact: boolean; exportLog: () => void; close: () => void }) {
   const [history,setHistory]=useState(false);
   const [readingAbove, setReadingAbove] = useState(false);
   const filter = useRef<{ worker: Worker; options?: string; input: string; busy?: boolean } | undefined>(undefined);
@@ -209,6 +229,9 @@ function LogPane({ active, source, focused, tracking, refreshSeconds, query, reg
   useEffect(() => stopFilter, []);
   useEffect(()=>{if(!active)setHistory(false)},[active]);
   const [stream, setStream] = useState<Stream>();
+  const [renderedOptions, setRenderedOptions] = useState('');
+  const options = JSON.stringify([query, regex, level, redact]);
+  const updating = waiting || renderedOptions !== options;
   const [filtered, setFiltered] = useState(''), [filterError, setFilterError] = useState(''), [follow, setFollow] = useState(true), [notice, setNotice] = useState('');
   const output = useRef<HTMLPreElement>(null);
   const cursor = useRef<LogCursor | null>(null);
@@ -230,7 +253,7 @@ function LogPane({ active, source, focused, tracking, refreshSeconds, query, reg
       if (item || error) setStream(old => {
         if (!item) return { ...old, id, error, text: old?.text || '' };
         const content = (item.reset ? '' : old?.text || '') + (item.text || ''), clipped = content.length > 262144;
-        return { ...item, error, text: content.slice(-262144), appended: item.reset ? undefined : item.text, notice: clipped ? '本页最多保留 256 Ki 字符，较早内容已丢弃。' : item.reset && old?.cursor ? '文件被替换、截断或应用已重启，已开始新的输出段。' : item.truncated ? '仅加载来源最近的有界日志，较早内容未载入。' : item.available === false ? '控制台尚未运行，等待主机输出。' : old?.notice };
+        return { ...item, error, text: logWindow(content), appended: item.reset ? undefined : item.text, notice: clipped ? '本页最多保留 256 Ki 字符，较早内容已丢弃。' : item.reset && old?.cursor ? '文件被替换、截断或应用已重启，已开始新的输出段。' : item.truncated ? '仅加载来源最近的有界日志，较早内容未载入。' : item.available === false ? '控制台尚未运行，等待主机输出。' : old?.notice };
       });
       timer = setTimeout(read, nextLogDelay(refreshSeconds, catchUp && active()));
     }
@@ -242,10 +265,9 @@ function LogPane({ active, source, focused, tracking, refreshSeconds, query, reg
     const text = stream?.text || '';
     if (!active || !text || (!query && level === 'all' && !redact)) {
       stopFilter();
-      if (active) { setFiltered(text); setFilterError(''); }
+      if (active) { setRenderedOptions(options); setFiltered(text); setFilterError(''); }
       return;
     }
-    const options = JSON.stringify([query, regex, level, redact]);
     const current = filter.current ??= {
       worker: new Worker(new URL('./logs-filter.worker.ts', import.meta.url), { type: 'module' }),
       input: '',
@@ -258,7 +280,7 @@ function LogPane({ active, source, focused, tracking, refreshSeconds, query, reg
     let pending = true;
     function fail(message: string) {
       if (!pending) return;
-      pending = false; clearTimeout(timer); stopFilter(); setFilterError(message);
+      pending = false; clearTimeout(timer); stopFilter(); setFilterError(message); setRenderedOptions(options);
     }
     const timer = setTimeout(() => fail('筛选运行超时，请简化正则表达式。'), 750);
     worker.onmessage = ({ data }: MessageEvent<{ text: string; append: boolean; error?: string }>) => {
@@ -267,6 +289,7 @@ function LogPane({ active, source, focused, tracking, refreshSeconds, query, reg
       pending = false; clearTimeout(timer);
       current.options = options; current.input = text; current.busy = false;
       setFilterError('');
+      setRenderedOptions(options);
       setFiltered(previous => data.append ? previous + data.text : data.text);
     };
     worker.onerror = () => fail('筛选器未能启动，请刷新页面重试。');
@@ -285,10 +308,10 @@ function LogPane({ active, source, focused, tracking, refreshSeconds, query, reg
   }, [filtered, follow, readingAbove, focused, active]);
   return <section className="log-pane" aria-label={source.name} data-focused={focused}><header><div><strong>{source.name}</strong>{source.path ? <PathSummary label="完整路径" path={source.path}/> : <small>{source.mode==='console'?'应用内存输出':'来源不可用'}</small>}</div><button aria-label={`关闭 ${source.name}`} onClick={close}><X size={15} /></button></header>
     <div className="log-pane-tools"><label><input role="switch" className="liquid-toggle" type="checkbox" checked={follow} onChange={event => { setReadingAbove(false); setFollow(event.target.checked); }} />本窗跟随</label><div>{source.mode==='file'&&source.path&&!source.hostId&&<button className="text-button log-history-open" onClick={()=>setHistory(true)}>查历史</button>}
-      <button title="回到底部" aria-label={`回到底部 ${source.name}`} onClick={() => { setReadingAbove(false); setFollow(true); if (output.current) output.current.scrollTop = output.current.scrollHeight; }}><ArrowDown size={14} /></button><button title="清空本页显示" aria-label={`清空 ${source.name}`} onClick={clear}><Eraser size={14} /></button><button title="复制已筛选显示内容" aria-label={`复制 ${source.name}`} disabled={!!filterError} onClick={() => { void copyText(filtered).then(() => setNotice('已复制当前筛选内容。')).catch(error => setNotice(error.message)); }}><Copy size={14} /></button>{canExportLogs() && <button title="导出来源最近的有界内容（不应用筛选）" aria-label={`导出 ${source.name}`} onClick={exportLog}><Download size={14} /></button>}</div></div>
+      <button title="回到底部" aria-label={`回到底部 ${source.name}`} onClick={() => { setReadingAbove(false); setFollow(true); if (output.current) output.current.scrollTop = output.current.scrollHeight; }}><ArrowDown size={14} /></button><button title="清空本页显示" aria-label={`清空 ${source.name}`} onClick={clear}><Eraser size={14} /></button><button title={updating ? '正在更新筛选…' : `复制已筛选显示内容（${redact ? '已脱敏' : '原始内容'}）`} aria-label={`复制 ${source.name}`} disabled={updating || !!filterError || !filtered} onClick={() => { void copyText(filtered).then(() => setNotice('已复制当前筛选内容。')).catch(error => setNotice(error.message)); }}><Copy size={14} /></button>{canExportLogs() && <button title="导出来源最近的有界内容（不应用筛选）" aria-label={`导出 ${source.name}`} onClick={exportLog}><Download size={14} /></button>}</div></div>
       {active&&history&&source.mode==='file'&&source.path&&!source.hostId&&<LogHistory source={source} close={()=>setHistory(false)}/>}
     {(stream?.error || filterError) && <p className="log-pane-error" role="alert">{stream?.error || filterError}{stream?.error && stream?.text && ' 当前保留上次内容，状态可能已过期。'}</p>}
-    <pre ref={output} onScroll={event => {
+    <pre aria-busy={updating} ref={output} onScroll={event => {
       const node = event.currentTarget;
       if (node.scrollHeight - node.clientHeight - node.scrollTop < 4) setReadingAbove(false);
       else if (follow && node.scrollTop < previousTop.current) setReadingAbove(true);

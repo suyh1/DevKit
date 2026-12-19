@@ -4,7 +4,7 @@ import { Modal } from '../project-components';
 import { type ReactNode, Fragment, useId, useMemo, useState } from 'react';
 import { AppWindow, ChevronRight, Search } from 'lucide-react';
 import ResultPager from '../ResultPager';
-import { indexByKeys, selectField, table } from './tabular';
+import { fieldNames, indexByKeys, selectField, table } from './tabular';
 import { parseCsv } from '../practical';
 
 export default function AnalysisTable({ text, tool, reconcile }: { text: string; tool?: string; reconcile?: { left: string; right: string } }) {
@@ -16,7 +16,9 @@ export default function AnalysisTable({ text, tool, reconcile }: { text: string;
     if (!reconcile || !records?.length) return null;
     const [header, ...rows] = records;
     const keys = header.slice(1, -3);
-    const sources = [reconcile.left, reconcile.right].map(input => {
+    const { left, right } = reconcile;
+    let sources: { header: string[]; groups: ReturnType<typeof indexByKeys> }[] | undefined;
+    const loadSources = () => [left, right].map(input => {
       const data = table(input);
       return { header: data.header, groups: indexByKeys(data, keys) };
     });
@@ -29,10 +31,11 @@ export default function AnalysisTable({ text, tool, reconcile }: { text: string;
     });
     function details(row: string[]) {
       const key = rowKeys.get(row)!;
+      sources ??= loadSources();
       return sources.map(({ header, groups }, i) => {
         const matches = groups.get(key) || [];
         return <section key={i}><h3>{i === 0 ? '左表' : '右表'} · {matches.length} 条源记录</h3>
-          {matches.length > 0 ? matches.map((source, n) => <RecordFields key={n} header={header} row={source} />) : <p>没有相同业务键的记录</p>}
+          {matches.length > 0 ? <SourceRows header={header} rows={matches} /> : <p>没有相同业务键的记录</p>}
         </section>;
       });
     }
@@ -51,9 +54,15 @@ export default function AnalysisTable({ text, tool, reconcile }: { text: string;
   return <ResultTable records={comparison?.records ?? records} details={comparison?.details} />;
 }
 
+function SourceRows({ header, rows }: { header: string[]; rows: string[][] }) {
+  const [page, setPage] = useState(0);
+  return <><ResultPager page={page} pages={Math.ceil(rows.length / 25)} onPage={setPage} jumpLabel="源记录页码" />
+    {rows.slice(page * 25, page * 25 + 25).map((row, i) => <RecordFields key={i} header={header} row={row} />)}</>;
+}
+
 export function AliasPreview({ text, fields, namespace }: { text: string; fields: string; namespace: string }) {
   const projection = useMemo(() => {
-    const keys = [...new Set(fields.split(/[,，]/).map(key => key.trim()).filter(Boolean))];
+    const keys = fieldNames(fields);
     let rows: unknown[][];
     if (/^\s*[[{]/.test(text)) {
       const data = JSON.parse(text);
@@ -66,7 +75,7 @@ export function AliasPreview({ text, fields, namespace }: { text: string; fields
     const affected = rows.filter(row => row.some(value => value !== '' && value != null)).length;
     return { records: [keys, ...rows.map(row => row.map(value => value == null || value === '' ? '空值' : String(value)))], affected };
   }, [text, fields]);
-  return <section><p>脱敏副本 · {fields} · 命名空间 {namespace || '（空）'} · {projection.affected} 行包含替名</p>
+  return <section><p>脱敏副本 · {fields} · 命名空间 {namespace || '（空）'} · {projection.affected} 行包含替名。同一命名空间内跨字段的相同值会使用同一替名。</p>
     <ResultTable records={projection.records} /></section>;
 }
 

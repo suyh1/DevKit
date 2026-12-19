@@ -13,15 +13,23 @@ export function jsonLines(input: string, options: Options) {
     if (root.kind !== 'array') throw new Error('请输入 JSON 数组。');
     return root.children.map(({ node }) => compactRecord(node.raw) + '\n').join('');
   }
-  const lines = input.split(/\r?\n/);
-  if (lines.at(-1) === '') lines.pop();
-  const records: string[] = [];
-  for (const [index, line] of lines.entries()) {
+  const records: string[] = [], errors: string[] = [];
+  let start = 0, lineNo = 0;
+  while (start < input.length) {
+    const end = input.indexOf('\n', start);
+    const line = input.slice(start, end < 0 ? input.length : end);
+    start = end < 0 ? input.length : end + 1;
+    lineNo++;
     if (!line.trim() && options.blank !== 'error') continue;
     try { JSON.parse(line); }
-    catch { throw new Error('第 ' + (index + 1) + ' 行不是有效的 JSON 记录。'); }
-    records.push(compactRecord(line));
+    catch {
+      errors.push('第 ' + lineNo + ' 行不是有效的 JSON 记录。');
+      if (errors.length === 20) break;
+      continue;
+    }
+    if (!errors.length) records.push(compactRecord(line));
   }
+  if (errors.length) throw new Error(errors.join('\n') + (errors.length === 20 ? '\n仅列出前 20 处。' : ''));
   return '[' + records.join(',\n') + ']';
 }
 
@@ -54,12 +62,14 @@ export function markdownTable(input: string, options: Options) {
   const reverse = options.mode === 'delimited';
   const rows = reverse ? input.trim().split(/\r?\n/).map(markdownCells) : parseCsv(input, delimiter);
   const width = rows[0].length;
-  if (rows.some(row => row.length !== width)) throw new Error('表格各行列数应与表头一致。');
+  const mismatch = rows.findIndex(row => row.length !== width);
+  if (mismatch >= 0) throw new Error('表格第 ' + (mismatch + 1) + ' 行有 ' + rows[mismatch].length + ' 列，与表头的 ' + width + ' 列不一致。');
   if (reverse) {
     if (rows.length < 2 || !rows[1].every(cell => /^:?-+:?$/.test(cell))) throw new Error('第二行需要 Markdown 表头分隔线，例如 | --- |。');
     rows.splice(1, 1);
     return rows.map(row => row.map(cell => {
-      const value = decodeCell(cell);
+      let value = decodeCell(cell);
+      if (options.excelSafe === 'on' && /^\s*[=+\-@]/.test(value) && !/^-?\d+(?:\.\d+)?$/.test(value)) value = "'" + value;
       return !value || value.includes(delimiter) || /["\r\n]/.test(value) ? '"' + value.replaceAll('"', '""') + '"' : value;
     }).join(delimiter)).join('\n');
   }
@@ -70,19 +80,24 @@ export function markdownTable(input: string, options: Options) {
 }
 
 export async function checkVersions(input: string, options: Options) {
-  const { Range, valid, rcompare } = await import('semver');
+  const { Range, parse } = await import('semver');
   let range;
   try { range = new Range(options.range ?? '*'); }
   catch { throw new Error('无效的 npm 版本范围。'); }
-  const versions: string[] = [], invalid: string[] = [];
+  const versions: { raw: string; parsed: import('semver').SemVer }[] = [], invalid: string[] = [];
+  const parsed = new Map<string, import('semver').SemVer | null>();
   for (const [index, raw] of input.split(/\r?\n/).entries()) {
     const value = raw.trim();
     if (!value) continue;
-    if (valid(value)) versions.push(value);
+    if (!parsed.has(value)) parsed.set(value, parse(value));
+    const item = parsed.get(value);
+    if (item) versions.push({raw:value, parsed:item});
     else invalid.push('第 ' + (index + 1) + ' 行 · ' + value);
   }
-  const sorted = versions.sort(rcompare);
-  const matched = sorted.filter(value => range.test(value));
+  const matched: string[] = [], unmatched: string[] = [];
+  for (const version of versions.sort((a,b) => b.parsed.compare(a.parsed))) {
+    (range.test(version.parsed) ? matched : unmatched).push(version.raw);
+  }
   return JSON.stringify({ '范围': range.raw || '*', '最高匹配版本': matched[0] ?? null,
-    '匹配（降序）': matched, '未匹配（降序）': sorted.filter(value => !range.test(value)), '无效行': invalid }, null, 2);
+    '匹配（降序）': matched, '未匹配（降序）': unmatched, '无效行': invalid }, null, 2);
 }

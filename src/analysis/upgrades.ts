@@ -42,6 +42,7 @@ export function curlConfig(input: string) {
   if (tokens.shift() !== 'curl') throw Error('输入应以 curl 开头');
   const headers: Record<string, string> = Object.create(null),
     data: string[] = [];
+  const headerNames = new Set<string>();
   let method = '',
     url = '';
   for (let i = 0; i < tokens.length; i++) {
@@ -55,7 +56,10 @@ export function curlConfig(input: string) {
       const s = value(),
         at = s.indexOf(':');
       if (at < 1) throw Error('无效请求头：' + s);
-      headers[s.slice(0, at).trim()] = s.slice(at + 1).trim();
+      const name = s.slice(0, at).trim();
+      if (headerNames.has(name.toLowerCase())) throw Error('请求头重复：' + name + '，请明确合并后重试');
+      headerNames.add(name.toLowerCase());
+      headers[name] = s.slice(at + 1).trim();
     } else if (['-d', '--data', '--data-raw', '--data-binary'].includes(arg)) {
       const v = value();
       if (v.startsWith('@') && arg !== '--data-raw') throw Error('不读取命令引用的外部文件');
@@ -102,9 +106,13 @@ export function inserts(input: string, o: Opt) {
     records.some((v) => !v || typeof v !== 'object' || Array.isArray(v))
   )
     throw Error('需要非空记录数组或有表头的 CSV');
-  const cols = o.columns?.trim()
-    ? o.columns.split(',').map((s) => s.trim())
-    : [...new Set(records.flatMap(Object.keys))];
+  const names = new Set<string>();
+  for (const row of records) for (const name of Object.keys(row)) names.add(name);
+  const cols = o.columns?.trim() ? o.columns.split(',').map((s) => s.trim()) : [...names];
+  if (!cols.length || new Set(cols).size !== cols.length) throw Error('请指定非空且不重复的列名');
+  const missing = cols.filter(name => !names.has(name));
+  if (missing.length) throw Error('全部记录都缺少列：' + missing.join('、'));
+  if (cols.length * records.length > 2_000_000) throw Error('预计生成超过 200 万个单元格，请只选择需要的列或分批处理');
   const quote = o.dialect === 'mysql' ? '\x60' : '"',
     identifier = (s: string) => {
       if (!s.trim() || s.includes('\0')) throw Error('空或无效标识符');
@@ -122,24 +130,22 @@ export function inserts(input: string, o: Opt) {
   }
   const batch = Number(o.batch);
   if (!Number.isInteger(batch) || batch < 1 || batch > 10000) throw Error('每批行数应为 1–10000');
+  const prefix = 'INSERT INTO ' + name + ' (' + cols.map(identifier).join(', ') + ') VALUES\n';
+  if (prefix.length * Math.ceil(records.length / batch) > 8_000_000) throw Error('列名与表名重复过多，请增加每批行数');
   const out: string[] = [];
   for (let at = 0; at < records.length; at += batch)
     out.push(
-      'INSERT INTO ' +
-        name +
-        ' (' +
-        cols.map(identifier).join(', ') +
-        ') VALUES\n' +
+      prefix +
         records
           .slice(at, at + batch)
-          .map((record) => '(' + cols.map((k) => literal(record[k])).join(', ') + ')')
+          .map((record) => '(' + cols.map((k) => literal(Object.hasOwn(record, k) ? record[k] : null)).join(', ') + ')')
           .join(',\n') +
         ';',
     );
   return out.join('\n\n');
 }
 export function uuid7(input: string) {
-  if (input.includes('-')) {
+  if (input.includes('-') && !/^\s*-\d+\s*$/.test(input)) {
     return csv([
       ['UUID v7', '毫秒', 'UTC'],
       ...input
@@ -154,7 +160,7 @@ export function uuid7(input: string) {
     ]);
   }
   const count = Number(input);
-  if (!Number.isInteger(count) || count < 1 || count > 1000)
+  if (!/^\d{1,4}$/.test(input.trim()) || !Number.isInteger(count) || count < 1 || count > 1000)
     throw Error('请输入数量 1–1000，或要解析的 UUID v7');
   return Array.from({ length: count }, () => {
     const bytes = crypto.getRandomValues(new Uint8Array(16));

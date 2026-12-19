@@ -41,3 +41,14 @@
 .theme-sample-error { color: var(--sample-error); }
 .theme-missing { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; overflow-wrap: anywhere; }
 .theme-picker .theme-picker-summary, .setting-theme-label { overflow-wrap: anywhere; }
+
+.theme-sample label input { border-radius: var(--sample-radius); }
+.theme-sample table th { background: var(--sample-gutter); color: var(--sample-muted); width: 2.4em; }
+.theme-sample code b { color: var(--sample-type); font-weight: normal; }
+.theme-sample[data-heading=serif] strong { font-family: Georgia, "Songti SC", SimSun, serif; }
+.theme-sample[data-heading=compact] strong { letter-spacing: -.02em; }
+.theme-sample[data-finish=outline] { border-width: 2px; box-shadow: 2px 2px var(--sample-line); }
+.theme-sample[data-finish=double] { border: 3px double var(--sample-line); }
+.theme-sample[data-finish=blend] { background: linear-gradient(125deg,var(--sample-bg),var(--sample-surface),var(--sample-gutter)); }
+.theme-sample[data-finish=raised] { box-shadow: 0 2px 6px color-mix(in srgb,var(--sample-text) 10%,transparent); }
+:root[data-display-mode=performance] .theme-sample { box-shadow: none; }

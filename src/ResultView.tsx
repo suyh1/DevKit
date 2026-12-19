@@ -1,8 +1,9 @@
+import ResultPager from './ResultPager';
 import CodeEditor from './CodeEditor';
 import { JsonViewer } from './JsonViewer';
 import { MotionButton, MotionDetails } from './Motion';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, ChevronDown, ChevronUp } from 'lucide-react';
+import { Copy, ChevronDown, ChevronUp, Eye, EyeOff } from 'lucide-react';
 import { diffRows, jsonTree } from './result-model';
 import type { ToolId } from './tools';
 
@@ -22,28 +23,57 @@ function DiffView({ text }: { text: string }) {
 }
 
 function MatchView({ text, source }: { text: string; source: string }) {
-  const data = JSON.parse(text) as { count: number; limitReached: boolean; matches: { match: string; index: number; groups: unknown[]; namedGroups?: Record<string, string> }[] };
+  const data = useMemo(() => JSON.parse(text), [text]) as { count: number; limitReached: boolean; matches: { match: string; index: number; groups: unknown[]; namedGroups?: Record<string, string> }[] };
+  const [page, setPage] = useState(0);
+  const matches = data.matches.slice(page * 100, page * 100 + 100);
   let position = 0;
   const fragments: React.ReactNode[] = [];
-  for (const [index, match] of data.matches.slice(0, 200).entries()) {
+  for (const [index, match] of matches.entries()) {
     fragments.push(source.slice(position, match.index));
     fragments.push(<mark key={index} title={`位置 ${match.index}`}>{match.match || '∅'}</mark>);
     position = match.index + match.match.length;
   }
   fragments.push(source.slice(position));
-  return <div className="match-preview"><p className="preview-note">{data.count} 个匹配{data.limitReached ? '（达到结果上限）' : ''} · 预览前 200 项</p><pre className="match-source">{fragments}</pre>{data.matches.slice(0, 200).map((match, index) => <MotionDetails className="match-item" key={index}><summary><span>#{index + 1} · 位置 {match.index}</span><code>{match.match || '空匹配'}</code></summary><pre className="disclosure-scroll">{JSON.stringify({ groups: match.groups, namedGroups: match.namedGroups }, null, 2)}</pre></MotionDetails>)}</div>;
+  return <div className="match-preview"><p className="preview-note">{data.count} 个匹配{data.limitReached ? '（达到结果上限）' : ''} · 高亮当前页</p><ResultPager pages={Math.ceil(data.matches.length / 100)} page={page} onPage={setPage} /><pre className="match-source">{fragments}</pre>{matches.map((match, index) => <MotionDetails className="match-item" key={page * 100 + index}><summary><span>#{page * 100 + index + 1} · 位置 {match.index}</span><code>{match.match || '空匹配'}</code></summary><pre className="disclosure-scroll">{JSON.stringify({ groups: match.groups, namedGroups: match.namedGroups }, null, 2)}</pre></MotionDetails>)}</div>;
+}
+
+function GeneratedList({ text, sensitive, onCopy }: { text: string; sensitive: boolean; onCopy: (text: string) => void }) {
+  const items = useMemo(() => text.split('\n'), [text]);
+  const [page, setPage] = useState(0);
+  const [revealed, reveal] = useState<number | null>(null);
+  useEffect(() => {
+    if (revealed === null) return;
+    const timer = setTimeout(() => reveal(null), 10_000);
+    return () => clearTimeout(timer);
+  }, [revealed]);
+  return <>
+    <ResultPager page={page} pages={Math.ceil(items.length / 50)} onPage={p => { setPage(p); reveal(null); }} />
+    <div className="generated-list" key={page}>{items.slice(page * 50, page * 50 + 50).map((line, i) => {
+      const index = page * 50 + i;
+      const hidden = sensitive && revealed !== index;
+      return <div key={index}>
+        <span>{String(index + 1).padStart(2, '0')}</span>
+        <code>{hidden ? '••••••••' : line}</code>
+        {sensitive && <MotionButton className="icon-button" aria-label={(hidden ? '显示 10 秒' : '隐藏') + '第 ' + (index + 1) + ' 条密码'} onClick={() => reveal(hidden ? index : null)}>
+          {hidden ? <Eye size={14} /> : <EyeOff size={14} />}
+        </MotionButton>}
+        <MotionButton variant="copy" className="icon-button" aria-label={'复制第 ' + (index + 1) + ' 条'} onClick={() => onCopy(line)}><Copy size={14} /></MotionButton>
+      </div>;
+    })}</div>
+  </>;
 }
 
 export default function ResultView({ toolId, text, source, onCopy, initialView = 'tree' }: { toolId: ToolId; text: string; source: string; onCopy: (text: string) => void; initialView?: string }) {
   const parsed = useMemo(() => {
-    if (['diff', 'password', 'uuid', 'regex'].includes(toolId)) return {};
+    if (['diff', 'password', 'uuid', 'regex'].includes(toolId) || (toolId === 'ulid' && !text.startsWith('['))) return {};
     try { return { node: jsonTree(text) }; } catch (error) { return { error: error instanceof Error ? error.message : '无法生成预览' }; }
   }, [text, toolId]);
   if (toolId === 'diff') return <DiffView text={text} />;
-  if (toolId === 'password' || toolId === 'uuid' || toolId === 'ulid' && !text.startsWith('[')) return <div className="generated-list">{text.split('\n').map((line, index) => <div key={index}><span>{String(index + 1).padStart(2, '0')}</span><code>{line}</code><MotionButton variant="copy" className="icon-button" aria-label={`复制第 ${index + 1} 条`} onClick={() => onCopy(line)}><Copy size={14} /></MotionButton></div>)}</div>;
+  if (toolId === 'password' || toolId === 'uuid' || toolId === 'ulid' && !text.startsWith('['))
+    return <GeneratedList key={text} text={text} sensitive={toolId === 'password'} onCopy={onCopy} />;
   if (toolId === 'regex') {
     if (source.length > 100_000) return <p className="preview-note">匹配高亮支持 100,000 字符以内的输入，请使用源码视图。</p>;
-    return <MatchView text={text} source={source} />;
+    return <MatchView key={text} text={text} source={source} />;
   }
   if (!parsed.node) return <><p className="preview-note">{parsed.error}</p><div className="json-source"><CodeEditor label="结果原文" value={text} readOnly wrap /></div></>;
   return <JsonViewer key={text} text={text} node={parsed.node} onCopy={onCopy} initialView={initialView} />;

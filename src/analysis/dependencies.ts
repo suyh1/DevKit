@@ -9,9 +9,13 @@ export async function ignorePaths(input: string, o: Opt) {
     line.startsWith('!') && line.length > 1 ? [{ line: i + 1, matcher: ignore().add(line.slice(1)) }] : [],
   );
   const rows: unknown[][] = [['相对路径', '结果', '规则行', '命中规则或说明']];
+  const decisions = new Map<string, unknown[]>();
   for (const raw of o.target.split(/\r?\n/).filter(Boolean)) {
     const path = raw.replace(/\\/g, '/').replace(/^\.\//, '');
+    const cached = decisions.get(path);
+    if (cached) { rows.push([raw, ...cached]); continue; }
     try {
+      if (/^(?:\/|[a-z]:\/|\.\.(?:\/|$))/i.test(path)) throw Error('请使用相对于仓库根目录的路径');
       const result = matcher.checkIgnore(path);
       if (result.ignored) rows.push([raw, '忽略', result.rule?.mark, result.rule?.pattern]);
       else {
@@ -28,16 +32,18 @@ export async function ignorePaths(input: string, o: Opt) {
     } catch (e) {
       rows.push([raw, '无效路径', '', (e as Error).message]);
     }
+    decisions.set(path, rows[rows.length - 1].slice(1));
   }
   return csv(rows);
 }
-type LockNode = { version?: string; dependencies?: Record<string, LockNode> };
+type LockNode = { link?: boolean; resolved?: string; version?: string; dependencies?: Record<string, LockNode> };
 function packages(input: string) {
   const lock = JSON.parse(input),
     map = new Map<string, string>();
   if (lock.packages) {
-    for (const [name, raw] of Object.entries(lock.packages))
-      if (name) map.set(name, (raw as LockNode).version ?? '本地链接');
+    for (const [name, node] of Object.entries(lock.packages as Record<string, LockNode>)) {
+      if (name) map.set(name, node.link ? '本地链接 → ' + (node.resolved ?? '未指定目标') : (node.version ?? '未指定版本'));
+    }
   } else if (lock.dependencies) {
     const walk = (deps: Record<string, LockNode>, base: string) => {
       for (const [name, node] of Object.entries(deps)) {
@@ -60,11 +66,12 @@ export function npmDiff(input: string, o: Opt) {
     all.add(v);
     versions.set(name, all);
   }
+  const summaries = new Map([...versions].map(([name, set]) => [name, [...set].join(' / ')]));
   const rows: unknown[][] = [['变化', '安装路径', '原版本', '新版本', '新版中的全部版本']];
   for (const path of new Set([...a.keys(), ...b.keys()])) {
     const x = a.get(path),
       y = b.get(path),
-      all = versions.get(path.split('node_modules/').at(-1)!);
+      name = path.split('node_modules/').at(-1)!, all = versions.get(name);
     if (x === y && (all?.size ?? 0) < 2) continue;
     const change =
       x === undefined
@@ -80,28 +87,29 @@ export function npmDiff(input: string, o: Opt) {
                   ? '降级'
                   : '版本变化'
               : '版本变化';
-    rows.push([change, path, x, y, [...(all ?? [])].join(' / ')]);
+    rows.push([change, path, x, y, summaries.get(name) ?? '']);
   }
   return csv(rows);
 }
-export function changelog(input: string) {
+export function changelog(input: string, o: Opt = {}) {
   const groups = new Map<string, string[]>();
   for (const raw of input
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean)) {
-    const line = raw.replace(/^[a-f\d]{5,64}\s+/i, ''),
+    const line = o.source === 'subject' ? raw : raw.replace(/^[a-f\d]{5,64}\s+/i, ''),
       m = /^(\w+)(?:\(([^)]+)\))?(!)?:\s*(.+)$/.exec(line);
+    const type = m?.[1].toLowerCase();
     const group =
       /^BREAKING[ -]CHANGE:/i.test(line) || m?.[3]
         ? '破坏性变更'
-        : m?.[1] === 'feat'
+        : type === 'feat'
           ? '新增功能'
-          : m?.[1] === 'fix'
+          : type === 'fix'
             ? '问题修复'
-            : m?.[1] === 'perf'
+            : type === 'perf'
               ? '性能改进'
-              : m?.[1] === 'docs'
+              : type === 'docs'
                 ? '文档'
                 : '其他变更';
     const item = m ? (m[2] ? '**' + m[2] + '** · ' : '') + m[4] : line;
@@ -131,7 +139,7 @@ function components(input: string) {
   const out = new Map<string, string[][]>();
   function walk(list: Component[]) {
     for (const c of list) {
-      const key = [c.type, c.group, c.name].filter(Boolean).join('/');
+      const key = JSON.stringify([c.type, c.group, c.name]);
       const group = out.get(key) ?? [];
       group.push([
         c.version ?? '',
@@ -160,7 +168,9 @@ export function sbom(input: string, o: Opt) {
         .map((x) => x.join(' · '))
         .sort()
         .join('\n');
-    if (left !== right) rows.push([!left ? '新增' : !right ? '移除' : '变更', key, left, right]);
+    const [type, group, name] = JSON.parse(key);
+    const label = [type, group ? '组 ' + group : '', '名称 ' + name].filter(Boolean).join(' / ');
+    if (left !== right) rows.push([!a.has(key) ? '新增' : !b.has(key) ? '移除' : '变更', label, left, right]);
   }
   return csv(rows);
 }

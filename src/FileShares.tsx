@@ -3,7 +3,7 @@ import { TextInput } from './TextControl';
 import Skeleton from './Skeleton';
 import SegmentedControl from './SegmentedControl';
 import { measureDirectoryRoom } from './directory-room';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useMemo, useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Copy, File, Files, Folder, FolderOpen, Globe2, Pencil, Plus, RefreshCw, Search, Server, Trash2, X } from 'lucide-react';
 import { useConfirmation } from './Confirmation';
 import { Modal, ModalCancel, ModalForm } from './project-components';
@@ -71,8 +71,11 @@ export function PublishedFileShares({ active }: { active: boolean }) {
   }, [active, refresh]);
   useEffect(() => { if (active && resource) { setQuery(''); setSelected(resource); } }, [active, resource]);
   const needle = query.trim().toLowerCase();
-  const visible = shares?.filter(share => [share.name, ...share.roots.map(root => root.label)].some(value => value.toLowerCase().includes(needle))) ?? [];
-  const share = visible.find(item => item.id === selected);
+  const labels = useMemo(() => shares?.map(share => ({
+    share, text: [share.name, ...share.roots.map(root => root.label)].join('\n').toLowerCase(),
+  })) ?? [], [shares]);
+  const visible = labels.filter(row => row.text.includes(needle)).map(row => row.share);
+  const share = shares?.find(item => item.id === selected);
   return <section className="planning-workspace pl-files-workspace">
     <header className="pl-page-head workspace-banner"><h1>共享文件</h1>
       <button className="pl-icon" type="button" aria-label="刷新共享" title="刷新共享" onClick={refresh}><RefreshCw size={16} /></button>
@@ -96,6 +99,7 @@ export function PublishedFileShares({ active }: { active: boolean }) {
             <div className="pl-share-detail-title"><h3>共享范围</h3><small>{scopeLabel(share.roots)}</small></div>
             <WorkspaceShortcuts from="file-shares" resource={share.name} />
             <ShareRoots roots={share.roots} />
+            {!visible.includes(share) && <p role="status">此共享不在当前筛选结果中。</p>}
             <CloseScope close={() => setSelected('')} />
           </div>
         </section>}
@@ -129,9 +133,11 @@ export default function FileShares({ active }: { active: boolean }) {
   useEffect(() => { if (active && resource) { setQuery(''); setFilter(''); setSelected(resource); } }, [active, resource]);
   const shares = state?.shares ?? [];
   const needle = query.trim().toLowerCase();
-  const visible = shares.filter(share => (!filter || shareTone(share) === filter) &&
-    [share.name, String(share.port), ...share.roots.map(root => root.path)].some(value => value.toLowerCase().includes(needle)));
-  const share = visible.find(item => item.id === selected);
+  const inventory = useMemo(() => shares.map(share => ({
+    share, text: [share.name, share.port, ...share.roots.map(root => root.path)].join('\n').toLowerCase(),
+  })), [state?.shares]);
+  const visible = inventory.filter(row => (!filter || shareTone(row.share) === filter) && row.text.includes(needle)).map(row => row.share);
+  const share = shares.find(item => item.id === selected);
   const running = shares.filter(item => item.running).length;
   const published = shares.filter(item => item.running && item.published).length;
 
@@ -228,6 +234,7 @@ export default function FileShares({ active }: { active: boolean }) {
             <div className="pl-share-detail-title"><h3>共享范围</h3><small>{scopeLabel(share.roots)}</small></div>
             <WorkspaceShortcuts from="file-shares" resource={share.name} />
             <ShareRoots roots={share.roots} allowPaths />
+            {!visible.includes(share) && <p role="status">此共享不在当前筛选结果中。</p>}
             <CloseScope close={() => setSelected('')} />
           </div>
         </section>}

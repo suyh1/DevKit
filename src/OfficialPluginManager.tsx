@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useMemo, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Download, Package, Upload, ArrowLeft, RefreshCw, ListChecks, Network, Server, Search, Sheet, Table2, Database, PenTool, Images, Type, MapPin, Code2, BookOpen, Archive, Braces } from 'lucide-react';
 import { useConfirmation } from './Confirmation';
 import { installQueue } from './plugin-install-queue';
@@ -59,7 +59,8 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
   const network = useLanLibrary(active && lan, registered, intent, batch?.source === 'lan' && !!batch.current);
   const source = lan ? network : library;
   const location = lan ? network.address : library.folder;
-  const plugins = fromLibrary ? source.plugins : registered.filter(p => local ? p.status !== 'available' : p.online);
+  const plugins = useMemo(() => fromLibrary ? source.plugins : registered.filter(p => local ? p.status !== 'available' : p.online),
+    [fromLibrary, source.plugins, registered, local]);
   const loading = !ready || (fromLibrary ? source.loading : !local && checking && !plugins.length);
   const loadingLabel = lan ? '正在校验共享插件库' : offline ? '正在校验离线插件包' : local ? '正在读取本机安装记录' : '正在读取在线库';
   const missing = target && !plugins.some(p => p.id === target) ? registered.find(p => p.id === target)?.name || target : undefined;
@@ -77,16 +78,17 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
   const [category, setCategory] = useState('');
   const [additional,setAdditional]=useState(''), [domain,setDomain]=useState('');
   const [choices,setChoices]=useState<Record<string,string>>({});
-  const {categories,counts,domains,variants,results,selectedCategory,groups}=directory(plugins,
-    {term:query.trim().toLowerCase(),filter,category,additional,domain,language},target,choices);
+  const {categories,counts,domains,variants,results,selectedCategory,groups}=useMemo(() => directory(plugins,
+    {term:query.trim().toLowerCase(),filter,category,additional,domain,language},target,choices), [plugins, query, filter, category, additional, domain, language, target, choices]);
   const visible = groups.flatMap(group => group.items);
   const eligible = (p: OfficialPlugin) => p.status === 'available' || p.status === 'incompatible' || !!p.updateAvailable;
   const candidates = visible.filter(eligible);
   const chosen = candidates.filter(p => picked.has(p.id));
   const all = !!candidates.length && chosen.length === candidates.length;
-  useEffect(() => { setPicked(new Set()); }, [query, filter, category, additional, domain, choices, view, active, target, intent]);
+  useEffect(() => { setPicked(new Set()); }, [query, filter, category, additional, domain, choices, view, active, target, intent, location]);
   function resetFilters() { setQuery(''); setCategory(''); setAdditional(''); setDomain(''); setChoices({}); setFilter('all'); }
-  const retryable = plugins.filter(p => sameSource && eligible(p) && errors.some(row => row.plugin.id === p.id && row.plugin.sha256 === p.sha256));
+  const failedHashes = new Map(errors.map(row => [row.plugin.id, row.plugin.sha256]));
+  const retryable = plugins.filter(p => sameSource && eligible(p) && failedHashes.has(p.id) && failedHashes.get(p.id) === p.sha256);
   const [selected, setSelected] = useState(''), [operation, setBusy] = useState(''), [message, setMessage] = useState('');
   const busy = operation || batch?.current?.id;
   const imported = useRef('');
@@ -211,7 +213,8 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
       const entries = all.filter(p => p.online);
       await refreshOfficialPlugins();
       if (automatic || started !== visit.current) return;
-      const added = entries.filter(p => !plugins.some(previous => previous.id === p.id)).length;
+      const existing = new Set(plugins.map(p => p.id));
+      const added = entries.filter(p => !existing.has(p.id)).length;
       const count = entries.filter(p => p.updateAvailable || p.status === 'incompatible').length;
       const missing = all.filter(p => !p.online && p.status !== 'available');
       const verified = entries.filter(p => p.status !== 'available').length;
@@ -388,6 +391,7 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
       <label><input data-offline={offline ? 'all' : undefined} data-lan={lan ? 'all' : undefined} type="checkbox" checked={all} disabled={!!busy || loading || !candidates.length}
         ref={el => { if (el) el.indeterminate = chosen.length > 0 && !all; }}
         onChange={() => setPicked(new Set(all ? [] : candidates.map(p => p.id)))} />全选当前可安装或更新的 {candidates.length} 项</label>
+      <small role="status">已选 {chosen.length} 项，切换来源或筛选将清空选择。</small>
       <button className="run-button" data-offline={offline ? 'batch' : undefined} data-lan={lan ? 'batch' : undefined} disabled={!!busy || loading || !chosen.length} onClick={() => void installFromLibrary(chosen)}>安装所选（{chosen.length}）</button>
     </div>}
     <div ref={list} className="official-plugin-list" aria-busy={!!busy || loading}>

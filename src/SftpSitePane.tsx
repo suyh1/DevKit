@@ -84,20 +84,16 @@ export default function SftpSitePane({
     () => listing?.entries.filter((item) => selectedPaths.has(item.path)) || [],
     [listing, selectedPaths],
   );
-  const items = useMemo(
-    () =>
-      (listing?.entries || [])
-        .filter((e) => e.name.toLowerCase().includes(filter.toLowerCase()))
-        .sort(
-          (a, b) =>
-            Number(b.kind === 'directory') - Number(a.kind === 'directory') ||
-            (reverse ? -1 : 1) *
-              (sort === 'name'
-                ? a.name.localeCompare(b.name, 'zh-CN', { numeric: true })
-                : (a[sort] || 0) - (b[sort] || 0)),
-        ),
-    [listing, filter, sort, reverse],
-  );
+  const names = useMemo(() => new Intl.Collator('zh-CN', { numeric: true }), []);
+  const indexedEntries = useMemo(() => (listing?.entries ?? []).map(entry => ({
+    entry, text: entry.name.toLowerCase(),
+  })), [listing]);
+  const items = useMemo(() => {
+    const term = filter.toLowerCase();
+    return indexedEntries.filter(item => item.text.includes(term)).map(item => item.entry)
+      .sort((a, b) => Number(b.kind === 'directory') - Number(a.kind === 'directory') ||
+        (reverse ? -1 : 1) * (sort === 'name' ? names.compare(a.name, b.name) : (a[sort] || 0) - (b[sort] || 0)));
+  }, [indexedEntries, filter, names, sort, reverse]);
   const currentPage = Math.min(page, Math.max(0, Math.ceil(items.length / perPage) - 1));
   const visible = items.slice(currentPage * perPage, (currentPage + 1) * perPage);
   const verb = side === 'local' ? '上传' : '下载',
@@ -435,7 +431,7 @@ export default function SftpSitePane({
       </div>
       <footer>
         <span>
-          {items.length} 项 · 已选 {selected.length}
+          匹配 {items.length} 项 · 本页 {visible.length} 项 · 共选 {selected.length} 项
         </span>
         {items.length > perPage && (
           <>

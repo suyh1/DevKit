@@ -1,3 +1,5 @@
+import { usePageSlice } from './usePageSlice';
+import ResultPager from './ResultPager';
 import { TextInput } from './TextControl';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, Download, File as FileIcon, Folder, RefreshCw, Upload, X } from 'lucide-react';
@@ -47,6 +49,7 @@ export function TransferReview({ label, queue, portal, busy, remove }: {
 
 export default function SftpPanel({ session, portal, label = 'SFTP' }: { label?: string; session: string; portal: boolean }) {
   const [listing, setListing] = useState<Listing>(), [directory, setDirectory] = useState('.');
+  const files = usePageSlice(listing?.entries ?? [], JSON.stringify([session, listing?.directory]), 50);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [queue, setQueue] = useState<PendingFile[]>([]), [review, setReview] = useState(false);
   const [progress, setProgress] = useState(''), [stopping, setStopping] = useState(false);
@@ -167,7 +170,8 @@ export default function SftpPanel({ session, portal, label = 'SFTP' }: { label?:
     {completed.length > 1 && <details><summary>本批已完成 {completed.length} 项</summary>
       <ol className="transfer-review-list">{completed.map((result,index) => <li key={index}>{result}</li>)}</ol>
     </details>}
-    <ul>{listing?.entries.map(({ name, path, kind, size }) => <li key={path}>
+    <ResultPager page={files.page} pages={files.pages} onPage={files.onPage} label="会话文件分页" jumpLabel="跳转到文件页" />
+    <ul key={files.page}>{files.items.map(({ name, path, kind, size }) => <li key={path}>
       {kind === 'directory' ? <button className="text-button" title={name} disabled={busy} onClick={() => void run(() => list(path))}><Folder size={14} /><span>{name}</span></button> :
         <><span className="lan-sftp-entry" title={name}><FileIcon size={14} /><span>{name}</span></span>{kind === 'file' && <button className="icon-button" title={size === undefined ? '加入下载队列' : `${size.toLocaleString()} 字节`} aria-label={`下载 ${name}`} disabled={busy} onClick={event => {
           source.current = event.currentTarget;

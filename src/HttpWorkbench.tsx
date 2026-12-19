@@ -1,5 +1,5 @@
 import { JsonViewer } from './JsonViewer';
-import { readJsonPreview } from './json-view-model';
+import { useResponseView } from './useResponseView';
 import { OptionalPanel } from './project-components';
 import ResultPager from './ResultPager';
 import { TextInput } from './TextControl';
@@ -22,7 +22,6 @@ import type { HttpDraft, HttpEntry, HttpResponse } from './http-model';
 import { sendHttp, cancelHttp } from './http-api';
 import { saveText } from './files';
 import { useBeforeUnload, useConfirmation } from './Confirmation';
-import { formatJson } from './tools';
 import { modShortcut } from './platform-keys';
 import './features.css';
 
@@ -75,16 +74,9 @@ export default function HttpWorkbench({
   const [history, setHistory] = useState<
     { id: string; config: string; name: string; timeout: number; method: string; url: string; status: string; time: string }[]
   >([]);
-  const responseJson = useMemo(() => response && !response.binary ? readJsonPreview(response.body) : null, [response]);
-  const responseBody = useMemo(() => {
-    if (!response || response.binary || !pretty || response.body.length > 1_000_000) return response?.body ?? '';
-    try {
-      return formatJson(response.body, { indent: '2' });
-    } catch {
-      return response.body;
-    }
-  }, [response, pretty]);
-  const responseHeaders = response?.headers.filter((row) => row.join(': ').toLowerCase().includes(headerFilter.toLowerCase())) ?? [];
+  const { json: responseJson, body: responseBody, headers: responseHeaders, pending } = useResponseView(response, pretty, headerFilter, responseTab === 'body');
+  const editor = useRef<HTMLDivElement>(null);
+  const recordCancellation = useRef<(() => void) | null>(null);
   const liveRequest = useRef(''),
     mounted = useRef(true),
     file = useRef<HTMLInputElement>(null);
@@ -106,7 +98,8 @@ export default function HttpWorkbench({
     mounted.current = true;
     return () => {
       mounted.current = false;
-      if (liveRequest.current) void cancelHttp(liveRequest.current);
+      if (liveRequest.current) void cancelHttp(liveRequest.current).catch(() => {});
+      liveRequest.current = '';
     };
   }, []);
   function reset(config: string, name = '新请求', timeout = 15000, id = '', sensitive = false, fields: MultipartField[] | null = null) {
@@ -190,25 +183,28 @@ export default function HttpWorkbench({
     };
     const id = sent.id;
     liveRequest.current = id;
+    recordCancellation.current = () => record('已取消');
     setRunning(id);
     setResponse(null);
     setStale(false);
     try {
-      const next = await withMultipart(request, multipart);
+      const next = await withMultipart(request, multipart, () => liveRequest.current === id);
       if (liveRequest.current !== id) return;
       const result = await sendHttp(id, next);
       if (mounted.current && liveRequest.current === id) {
+        setResponseTab('body');
         setResponse(result);
         record(String(result.status));
       }
     } catch (error) {
-      if (mounted.current) {
+      if (mounted.current && liveRequest.current === id) {
         setError((error as Error).message);
-        record('失败 / 取消');
+        record('失败');
       }
     } finally {
       if (liveRequest.current === id) {
         liveRequest.current = '';
+        recordCancellation.current = null;
         if (mounted.current) setRunning('');
       }
     }
@@ -256,11 +252,12 @@ export default function HttpWorkbench({
       setError(String(error));
     }
   }
+  const entryIndex = useMemo(() => entries.map(entry => (entry.name + '\n' + entry.config).toLowerCase()), [entries]);
   const matchingEntries = useMemo(() => {
     if (!search) return entries;
     const term = search.toLowerCase();
-    return entries.filter(entry => (entry.name + entry.config).toLowerCase().includes(term));
-  }, [entries, search]);
+    return entries.filter((_, index) => entryIndex[index].includes(term));
+  }, [entries, search, entryIndex]);
   const pages = Math.max(1, Math.ceil(matchingEntries.length / collectionPageSize));
   const page = Math.min(requestedPage, pages - 1);
   const pageEntries = matchingEntries.slice(page * collectionPageSize, (page + 1) * collectionPageSize);
@@ -389,7 +386,7 @@ export default function HttpWorkbench({
             {!entries.length && <p className="preview-note">保存常用请求后，可在这里切换。</p>}
             <section className="http-history">
               <h3>
-                会话历史 <small>{history.length}/20 · 仅内存</small>
+                会话历史 <small>{history.length}/20 · 仅内存，配置合计最多 400 万字符</small>
               </h3>
               {history.length > 0 && (
                 <button className="text-button" onClick={() => setHistory([])}>
@@ -467,7 +464,14 @@ export default function HttpWorkbench({
               outcome={error ? 'error' : response ? 'success' : ''}
               disabled={!running && (!canSendHttp() || (!window.devkitHttp && !remoteAccess()) || invalidDraft || !!(multipart && multipartIssue(multipart)))}
               onClick={() => {
-                if (running) void cancelHttp(running).catch((error) => setError(String(error)));
+                if (running) {
+                  liveRequest.current = '';
+                  recordCancellation.current?.();
+                  recordCancellation.current = null;
+                  setRunning('');
+                  setError('请求已取消。');
+                  void cancelHttp(running).catch(() => onNotice('已停止等待，未能确认服务端是否中止。'));
+                }
                 else void send();
               }}
             >
@@ -487,7 +491,7 @@ export default function HttpWorkbench({
           {dirty && <p className="preview-note">请求草稿尚未保存。</p>}
           {!window.devkitHttp && !remoteAccess() && <p>请在桌面端或已登录的共享工作台发送请求。</p>}
           {remoteAccess() && !canSendHttp() && <p className="preview-note">当前访客缺少发送 HTTP 请求的权限。</p>}
-          <div className="http-request">
+          <div className="http-request" ref={editor} tabIndex={-1}>
             <HttpMultipart fields={multipart} change={rows => { setMultipart(rows); if (response) setStale(true); }} disabled={!!running} />
             <HttpRequestInput
               advanced
@@ -515,6 +519,11 @@ export default function HttpWorkbench({
             <MotionPresence present={!!response}>
               {response && (
                 <section className="http-response">
+                  <button type="button" className="text-button" onClick={() => {
+                    editor.current?.focus();
+                    editor.current?.scrollIntoView({ block: 'start' });
+                  }}>返回请求编辑</button>
+                  {pending && <p role="status">正在格式化，当前显示原始正文。</p>}
                   <div className="http-response-summary">
                     <strong className={response.status >= 400 ? 'pc-invalid' : 'success-text'}>
                       {response.status} {response.statusText}
@@ -533,6 +542,10 @@ export default function HttpWorkbench({
                         响应头
                       </button>
                     </MotionGroup>
+                    {responseTab === 'body' && responseBody !== response.body && <button className="text-button"
+                      onClick={() => void copyText(response.body).then(() => onNotice('已复制原始正文。', 'success'), error => setError(String(error)))}>
+                      复制原始正文
+                    </button>}
                     <MotionButton
                       variant="copy"
                       className="text-button"
@@ -543,7 +556,7 @@ export default function HttpWorkbench({
                       }
                     >
                       <Copy size={14} />
-                      复制
+                      复制{responseTab === 'body' ? '当前正文' : '筛选后的响应头'}
                     </MotionButton>
                     <button
                       className="text-button"
@@ -555,7 +568,7 @@ export default function HttpWorkbench({
                         ).catch((error) => setError(String(error)))
                       }
                     >
-                      导出
+                      导出{responseTab === 'body' ? '当前正文' : '筛选后的响应头'}
                     </button>
                   </div>
                   <MotionPresence kind="panel" present={!!stale}>
@@ -599,7 +612,7 @@ export default function HttpWorkbench({
                       {!responseHeaders.length && <p className="preview-note">没有匹配的响应头。</p>}
                     </div>
                   ) : responseJson ? (
-                    <JsonViewer key={response.body} node={responseJson} text={response.body} format label="HTTP 响应正文" onModeChange={mode => setPretty(mode !== 'raw')} />
+                    <JsonViewer key={response.body} node={responseJson} text={response.body} formattedText={responseBody} format label="HTTP 响应正文" onModeChange={mode => setPretty(mode !== 'raw')} />
                   ) : (
                     <div className="http-response-editor">
                       <CodeEditor

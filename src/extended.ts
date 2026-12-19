@@ -14,11 +14,21 @@ export const extendedTools = [
   { id: 'text-stats' as const, name: '文本统计', english: 'Text Analyzer', category: '文本与匹配', description: '统计 UTF-8 字节、UTF-16 单元、Unicode 码点、可见字符簇、单词与行数，正确处理中文、emoji 和 CRLF。', sample: 'Hello, DevKit!\r\n你好，开发者 👨‍👩‍👧‍👦\r\n\r\n离线处理，不上传文本。' },
 ];
 export function isExtendedTool(id: string): id is ExtendedToolId { return Object.hasOwn(extendedDefaults, id); }
+import { permissionValue } from './permissions-value';
 const pretty = (value: unknown) => JSON.stringify(value, null, 2);
 
 async function xml(input: string, options: Options) {
   if (input.length > 200_000) throw new Error('XML 最多支持 200,000 字符。');
-  if (/<!\s*(?:DOCTYPE|ENTITY)\b/i.test(input)) throw new Error('不支持 DTD / ENTITY 声明，请移除后重试。');
+  for (let start = input.indexOf('<'); start >= 0; start = input.indexOf('<', start + 1)) {
+    const end = input.startsWith('<!--', start) ? '-->' : input.startsWith('<![CDATA[', start) ? ']]>' : '';
+    if (end) {
+      const close = input.indexOf(end, start + 1);
+      if (close < 0) throw Error('XML 注释或 CDATA 未闭合。');
+      start = close + end.length - 1;
+    } else if (input.startsWith('<!', start) && /^<!\s*(?:DOCTYPE|ENTITY)\b/i.test(input.slice(start))) {
+      throw new Error('不支持 DTD / ENTITY 声明，请移除后重试。');
+    }
+  }
   if (options.mode && !['format', 'compact'].includes(options.mode)) throw new Error('请选择格式化或压缩。');
   const { default: format } = await import('xml-formatter');
   const config = { strictMode: true, throwOnFailure: true, collapseContent: true, lineSeparator: '\n' };
@@ -41,8 +51,15 @@ async function gzip(input: string, options: Options) {
   let bytes: Uint8Array<ArrayBuffer>;
   if (decompress) {
     const value = input.replace(/\s/g, '');
-    if (!value || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) throw new Error('请输入带完整填充的标准 GZip Base64。');
-    bytes = Uint8Array.from(atob(value), char => char.charCodeAt(0));
+    if (!value || value.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) throw new Error('请输入带完整填充的标准 GZip Base64。');
+    const length = value.length / 4 * 3 - (value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0);
+    if (length > 4_000_000) throw Error('GZip 输入超过 4,000,000 字节。');
+    bytes = new Uint8Array(length);
+    let offset = 0;
+    for (let start = 0; start < value.length; start += 65_536) {
+      const chunk = atob(value.slice(start, start + 65_536));
+      for (let i = 0; i < chunk.length; i++) bytes[offset++] = chunk.charCodeAt(i);
+    }
     if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) throw new Error('输入不是 GZip 数据。');
   } else bytes = new TextEncoder().encode(input);
   // Bound native decompressor work per write as well as the collected output.
@@ -54,7 +71,8 @@ async function gzip(input: string, options: Options) {
     controller.enqueue(bytes.subarray(sourcePosition, end)); sourcePosition = end;
   } }, { highWaterMark: 0 });
   const reader = source.pipeThrough(decompress ? new DecompressionStream('gzip') : new CompressionStream('gzip')).getReader();
-  const chunks: Uint8Array[] = [];
+  const chunks: Uint8Array[] = [], strings: string[] = [];
+  const decoder = decompress ? new TextDecoder('utf-8', { fatal: true }) : null;
   let length = 0;
   try {
     while (true) {
@@ -62,8 +80,10 @@ async function gzip(input: string, options: Options) {
       if (done) break;
       length += value.byteLength;
       if (length > 4_000_000) throw new Error('GZip 结果超过 4,000,000 字节，已停止处理。');
-      chunks.push(value);
+      if (decoder) strings.push(decoder.decode(value, { stream: true }));
+      else chunks.push(value);
     }
+    if (decoder) { strings.push(decoder.decode()); return strings.join(''); }
   } catch (error) {
     await reader.cancel().catch(() => {});
     throw new Error(`GZip 处理失败：${error instanceof Error ? error.message : '数据损坏或不受支持'}`);
@@ -71,13 +91,12 @@ async function gzip(input: string, options: Options) {
   const output = new Uint8Array(length);
   let position = 0;
   for (const chunk of chunks) { output.set(chunk, position); position += chunk.length; }
-  try { return decompress ? new TextDecoder('utf-8', { fatal: true }).decode(output) : encode64(output); }
-  catch { throw new Error('解压结果不是有效 UTF-8 文本。'); }
+  return encode64(output);
 }
 
-function parseIPv4(input: string): number {
+function parseIPv4(input: string, field = 'IPv4 地址'): number {
   const parts = input.split('.');
-  if (parts.length !== 4 || parts.some(part => !/^(0|[1-9]\d{0,2})$/.test(part) || Number(part) > 255)) throw new Error('IPv4 必须包含四段 0–255 的十进制数，不允许前导零。');
+  if (parts.length !== 4 || parts.some(part => !/^(0|[1-9]\d{0,2})$/.test(part) || Number(part) > 255)) throw new Error(field + '必须包含四段 0–255 的十进制数，不允许前导零。');
   return parts.reduce((result, part) => result * 256 + Number(part), 0);
 }
 const address = (value: number) => [24, 16, 8, 0].map(shift => (value >>> shift) & 255).join('.');
@@ -87,7 +106,7 @@ export function ipv4(input: string) {
   const ip = parseIPv4(parts[0]);
   let prefix: number;
   if (parts[1].includes('.')) {
-    const mask = parseIPv4(parts[1]), inverse = 0xffffffff - mask;
+    const mask = parseIPv4(parts[1], '子网掩码'), inverse = 0xffffffff - mask;
     if ((inverse & (inverse + 1)) !== 0) throw new Error('子网掩码的二进制 1 必须连续。');
     prefix = 32 - Math.log2(inverse + 1);
   } else {
@@ -99,26 +118,14 @@ export function ipv4(input: string) {
 }
 
 function chmod(input: string) {
-  const text = input.trim();
-  let value: number;
-  if (/^[0-7]{3,4}$/.test(text)) value = parseInt(text, 8);
-  else {
-    const symbols = text.length === 10 && /^[-dlcbps]/.test(text) ? text.slice(1) : text;
-    if (!/^[r-][w-][xsS-][r-][w-][xsS-][r-][w-][xtT-]$/.test(symbols)) throw new Error('请输入 3–4 位八进制权限，或 rwxr-xr-x 等 9 位权限字符串（可带文件类型前缀）。');
-    value = 0;
-    for (let group = 0; group < 3; group++) {
-      const [read, write, execute] = symbols.slice(group * 3, group * 3 + 3);
-      const bits = (read === 'r' ? 4 : 0) + (write === 'w' ? 2 : 0) + (/[xst]/.test(execute) ? 1 : 0);
-      value |= bits << (6 - group * 3);
-      if (/[sStT]/.test(execute)) value |= 1 << (11 - group);
-    }
-  }
+  const value = permissionValue(input);
+  if (value === null) throw new Error('请输入 3–4 位八进制权限，或 rwxr-xr-x 等 9 位权限字符串（可带文件类型前缀）。');
   const groups = ['owner', 'group', 'other'].map((role, index) => {
     const bits = (value >> (6 - index * 3)) & 7, special = !!(value & (1 << (11 - index)));
     return { role, read: !!(bits & 4), write: !!(bits & 2), execute: !!(bits & 1), symbolic: (bits & 4 ? 'r' : '-') + (bits & 2 ? 'w' : '-') + (special ? index === 2 ? bits & 1 ? 't' : 'T' : bits & 1 ? 's' : 'S' : bits & 1 ? 'x' : '-') };
   });
   const octal = value.toString(8).padStart(4, '0');
-  return pretty({ octal, symbolic: groups.map(group => group.symbolic).join(''), groups, special: { setuid: !!(value & 0o4000), setgid: !!(value & 0o2000), sticky: !!(value & 0o1000) }, command: `chmod ${octal} -- <path>`, note: '仅供换算参考，不包含 ACL、文件能力或操作系统额外权限规则。命令不会执行。' });
+  return pretty({ octal, symbolic: groups.map(group => group.symbolic).join(''), groups, special: { setuid: !!(value & 0o4000), setgid: !!(value & 0o2000), sticky: !!(value & 0o1000) }, command: `chmod ${octal} -- <path>`, note: '仅供换算参考，不包含 ACL、文件能力或操作系统额外权限规则。命令不会执行，使用前须把 <path> 换为实际路径。' });
 }
 
 const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -129,11 +136,16 @@ function base32(value: bigint, width: number) {
 }
 function ulid(input: string, options: Options) {
   if (options.mode === 'parse') {
-    const lines = input.trim().split(/\r?\n/);
+    const lines = input.split(/\r?\n/);
+    if (lines.length > 1 && !lines.at(-1)) lines.pop();
     if (lines.length > 1000) throw new Error('最多解析 1,000 个 ULID。');
-    return pretty(lines.map(line => {
+    return pretty(lines.map((line, index) => {
       const id = line.trim().toUpperCase();
-      if (!/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(id)) throw new Error(`无效 ULID：${line.slice(0, 80)}。必须为 26 位 Crockford Base32，首位不大于 7。`);
+      if (!/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(id)) {
+        const error = '第 ' + (index + 1) + ' 行无效 ULID，必须为 26 位 Crockford Base32，首位不大于 7。';
+        if (options.invalid === 'report') return { ulid: line, error };
+        throw new Error(error);
+      }
       let timestamp = 0;
       for (const char of id.slice(0, 10)) timestamp = timestamp * 32 + alphabet.indexOf(char);
       return { ulid: id, timestamp, utc: new Date(timestamp).toISOString(), randomness: id.slice(10) };
@@ -153,15 +165,15 @@ function ulid(input: string, options: Options) {
   return result.join('\n');
 }
 
+import { lineCounts } from './line-counts';
 function textStats(input: string) {
-  const lines = input ? input.split(/\r\n|[\r\n]/) : [];
   const graphemes = new Intl.Segmenter('zh-CN', { granularity: 'grapheme' });
   const words = new Intl.Segmenter('zh-CN', { granularity: 'word' });
   let codePoints = 0, visible = 0, wordCount = 0, whitespace = 0;
   for (const char of input) { codePoints++; if (/\s/u.test(char)) whitespace++; }
   for (const _segment of graphemes.segment(input)) visible++;
   for (const segment of words.segment(input)) if (segment.isWordLike) wordCount++;
-  return pretty({ utf8Bytes: new TextEncoder().encode(input).length, utf16Units: input.length, unicodeCodePoints: codePoints, graphemeClusters: visible, words: wordCount, lines: lines.length, nonEmptyLines: lines.filter(line => line.trim()).length, whitespaceCodePoints: whitespace, lineEndings: { crlf: (input.match(/\r\n/g) || []).length, lf: (input.match(/(?<!\r)\n/g) || []).length, cr: (input.match(/\r(?!\n)/g) || []).length }, note: '行数按 CRLF / LF / CR 分隔，末尾换行产生空行，空文本为 0 行；字符簇包含空白与换行；单词按 zh-CN 分词，结果取决于运行时 ICU。' });
+  return pretty({ utf8Bytes: new TextEncoder().encode(input).length, utf16Units: input.length, unicodeCodePoints: codePoints, graphemeClusters: visible, words: wordCount, ...lineCounts(input), whitespaceCodePoints: whitespace, note: '行数按 CRLF / LF / CR 分隔，末尾换行产生空行，空文本为 0 行；字符簇包含空白与换行；单词按 zh-CN 分词，结果取决于运行时 ICU。' });
 }
 
 export async function extendedTransform(id: ExtendedToolId, input: string, options: Options) {

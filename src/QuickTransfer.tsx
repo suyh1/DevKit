@@ -4,9 +4,10 @@ import './transfer-tasks.css';
 import FloatingDetails from './FloatingDetails';
 import { TextArea, TextInput } from './TextControl';
 import { fileDigest, uploadIdentity } from './file-digest';
+import { usePageSlice } from './usePageSlice';
 import ResultPager from './ResultPager';
 import SegmentedControl from './SegmentedControl';
-import { memo, useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from 'react';
+import { useMemo, memo, useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from 'react';
 import { progressReporter } from './transfer-progress';
 import {
   Upload,
@@ -471,7 +472,11 @@ const TransferInbox = memo(function TransferInbox({
     (sum, item) => sum + (item.kind === 'file' && !item.direct ? item.size : 0),
     0,
   );
-  const entries = (feed.value || []).filter((row) => filter === 'all' || filter === row.kind);
+  const entries = useMemo(() => (feed.value || []).filter(row => filter === 'all' || filter === row.kind), [feed.value, filter]);
+  const inbox = usePageSlice(entries, filter, 20);
+  function forgetPickup() {
+    setPickupId(''); setPickup(''); setRevealed(undefined); setReady(undefined);
+  }
   return (
       <section className="collab-inbox">
         <div className="collab-bar">
@@ -480,7 +485,7 @@ const TransferInbox = memo(function TransferInbox({
             共享收件箱 <span className="collab-count">{feed.value?.length ?? '—'}</span>
           </h2>
           <SegmentedControl label="筛选收件箱" value={filter}
-            options={[{ value: 'all', label: '全部类型' }, { value: 'file', label: '文件' }, { value: 'text', label: '文字' }, { value: 'link', label: '链接' }]} onChange={setFilter} />
+            options={[{ value: 'all', label: '全部类型' }, { value: 'file', label: '文件' }, { value: 'text', label: '文字' }, { value: 'link', label: '链接' }]} onChange={kind => { forgetPickup(); setFilter(kind); }} />
         </div>
         <FloatingDetails className="transfer-storage">
           <summary>主机存储{storedBytes !== undefined && ' · 暂存文件 ' + sizeOf(storedBytes)}</summary>
@@ -496,7 +501,9 @@ const TransferInbox = memo(function TransferInbox({
         {!pickupId && op.message && <p role="status">{op.message}</p>}
         {feed.error && <p role="status">{feed.value ? '收件箱刷新失败，显示上次读取的内容。' : '收件箱读取失败。'}{feed.error} <button onClick={() => void feed.refresh()}>重试</button></p>}
         <TransferProgress receive ref={downloadProgress} onCancel={() => receiver.current?.abort()} />
-        {entries.map(item => {
+        <ResultPager label="收件箱分页" jumpLabel="跳转到收件箱页" page={inbox.page} pages={inbox.pages}
+          onPage={number => { forgetPickup(); inbox.onPage(number); }} />
+        {inbox.items.map(item => {
           if (item.expires <= now) return <article className="collab-entry" key={item.id}>
             <div className="entry-glyph"><Inbox /></div>
             <div className="entry-content"><strong>已过期</strong><p>请联系发送方重新发送。</p></div>

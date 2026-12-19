@@ -44,6 +44,40 @@ module.exports = function navigationHelpers(window) {
     await wait(`document.querySelector('.task-pane:not([hidden]) h1')?.textContent === ${JSON.stringify(name)}`);
     await wait('!document.querySelector(".category-panel")');
   }
+  async function filterLibrary(value) {
+    await wait('!!document.querySelector(".home-catalog .library-search input")');
+    await js(`{
+      const input = document.querySelector(".home-catalog .library-search input");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(value)});
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }`);
+  }
+  async function libraryIds() {
+    await filterLibrary('');
+    const selector = '.home-catalog [aria-label="工具库分页"]';
+    const read = '[...document.querySelectorAll(".home-catalog .tool-card")].map(el => el.dataset.motionKey)';
+    await wait('!!document.querySelector(".home-catalog .tool-card")');
+    const ids = [];
+    const total = Number(await js('document.querySelector(".home-catalog h2 span").textContent'));
+    for (;;) {
+      const group = await js(read);
+      assert.ok(group.length && group.length <= 24 && !ids.includes(group[0]), '工具分页应该有界且不能重复');
+      ids.push(...group);
+      const next = 'document.querySelector(' + JSON.stringify(selector + ' button[aria-label="下一页"]') + ')';
+      if (!await js(next + ' && !' + next + '.disabled')) break;
+      await js(next + '.click()');
+      await wait(read + '[0] !== ' + JSON.stringify(group[0]));
+    }
+    assert.equal(new Set(ids).size, total);
+    assert.equal(ids.length, total);
+    const previous = 'document.querySelector(' + JSON.stringify(selector + ' button[aria-label="上一页"]') + ')';
+    while (await js(previous + ' && !' + previous + '.disabled')) {
+      const before = await js(read + '[0]');
+      await js(previous + '.click()');
+      await wait(read + '[0] !== ' + JSON.stringify(before));
+    }
+    return ids;
+  }
   async function visitLibrary() {
     await wait('!!document.querySelector(".overview-workspace:not([hidden]) .overview-library-entry")');
     await js('document.querySelector(".overview-library-entry").click()');
@@ -69,5 +103,5 @@ module.exports = function navigationHelpers(window) {
     await wait('!document.querySelector("#shared-sidebar-panel")');
     await wait('!document.querySelector(".workspace:not([hidden]) > .loading-skeleton")');
   }
-  return { catalog, openTool, openSharedPanel, openWorkspace, visitLibrary, openSettings };
+  return { catalog, filterLibrary, libraryIds, openTool, openSharedPanel, openWorkspace, visitLibrary, openSettings };
 };

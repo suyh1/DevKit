@@ -108,8 +108,8 @@ export const analysisTools = [
     description: '标注零宽字符、方向控制符、不换行空格和换行符的行列及上下文。',
     sample: '﻿订单​编号\r\n总计 12\n',
     ext: 'csv',
-    options: {},
-    labels: {},
+    options: { lineBreaks: 'on' },
+    labels: { lineBreaks: [['on', '包含换行符'], ['off', '隐藏换行符']] },
     second: '',
   }),
   define({
@@ -163,8 +163,8 @@ export const analysisTools = [
     description: '将 git log --oneline 或逐行提交标题整理成中文 Markdown，可在预览后编辑。',
     sample: 'ab210fe feat(ui): 支持离线导出\n9e403fe fix: 修复空值排序\n19a7d31 feat(api)!: 移除旧版配置',
     ext: 'md',
-    options: {},
-    labels: {},
+    options: { source: 'oneline' },
+    labels: { source: [['oneline', 'Git 短哈希与标题'], ['subject', '只含标题，保留开头文字']] },
     second: '',
   }),
   define({
@@ -336,9 +336,11 @@ export const analysisTools = [
       url: 'https://api.example.com/api/me',
       method: 'GET',
       context: 'fetch',
+      setAt: '', at: '',
     },
     labels: {
       origin: '设置来源',
+      setAt: '设置时间（可选）', at: '观察时间（留空为当前）',
       page: '顶层页面',
       url: '请求地址',
       method: '方法',
@@ -480,6 +482,7 @@ export const analysisTools = [
         ['summary', '总体分布与 Top IP'],
         ['errors', '仅错误与异常状态'],
         ['records', '结构化明细'],
+        ['unparsed', '未识别原文与行号'],
       ],
     },
     second: '',
@@ -638,7 +641,7 @@ export const analysisTools = [
     description: '保持 SQL 表结构、JSON 嵌套与关联一致性的离线保形脱敏，自动替换表名、敏感字段、IP、手机与邮箱，并支持凭本地字典一键还原。',
     sample: 'SELECT u.id, o.total FROM prod_users u JOIN prod_orders o ON u.id = o.user_id WHERE u.email = \'zhangsan@company.cn\' AND u.phone = \'13812345678\';',
     ext: 'txt',
-    options: { mode: 'anonymize', namespace: 'repro-1', terms: '', outputPart: 'both', target: '' },
+    options: { mode: 'anonymize', namespace: 'repro-1', terms: '', outputPart: 'text', target: '' },
     labels: {
       mode: [
         ['anonymize', '保形脱敏'],
@@ -647,9 +650,9 @@ export const analysisTools = [
       namespace: '命名空间种子',
       terms: '额外替换词（逗号分隔）',
       outputPart: [
-        ['both', '脱敏正文 + 字典'],
+        ['both', '正文 + 原值字典（仅供本机，请勿外发）'],
         ['text', '仅脱敏正文'],
-        ['dict', '仅输出反向字典 JSON'],
+        ['dict', '单独保存原值字典（请勿外发）'],
       ],
     },
     second: '反向映射字典 JSON（还原模式必填）',

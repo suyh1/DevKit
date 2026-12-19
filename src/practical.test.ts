@@ -85,7 +85,9 @@ describe('practical offline tools', () => {
     spy.mockImplementation(array => { (array as Uint32Array).fill(calls++ === 0 ? 0xffffffff : 0); return array; });
     try {
       expect(await transform('password', '', { charset: 'digits', ambiguous: 'keep', length: '4', count: '1' })).toBe('0000');
-      expect(calls).toBe(5);
+      // One rejected buffer followed by a single refill for all four digits.
+      expect(calls).toBe(2);
+      expect(spy.mock.calls[0][0]).toHaveLength(4);
     } finally { spy.mockRestore(); }
   });
 });

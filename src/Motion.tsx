@@ -660,13 +660,25 @@ export function useMotionList(
   signature: unknown,
   filtering = false,
   animateEntry?: boolean,
+  pageKey?: string,
 ) {
   const performanceMode = usePerformanceMode();
+  const previousPage = useRef(pageKey);
   const previous = useRef<LayoutSnapshot>(new Map()),
     initialized = useRef(false),
     pending = useRef(new Map<Animation, HTMLElement | undefined>());
   useLayoutEffect(() => {
     const element = ref.current;
+    // Replacing a page must not clone the previous page's controls for exit animations.
+    if (previousPage.current !== pageKey) {
+      previousPage.current = pageKey;
+      previous.current.clear();
+      for (const [animation, ghost] of pending.current) {
+        animation.cancel();
+        ghost?.remove();
+      }
+      pending.current.clear();
+    }
     if (performanceMode || !element || animateEntry === false || reducedMotion()) {
       previous.current.clear();
       initialized.current = false;
@@ -691,7 +703,7 @@ export function useMotionList(
       },
     );
     initialized.current = true;
-  }, [ref, signature, filtering, performanceMode, animateEntry]);
+  }, [ref, signature, filtering, performanceMode, animateEntry, pageKey]);
   useEffect(
     () => () => {
       for (const [animation, ghost] of pending.current) {

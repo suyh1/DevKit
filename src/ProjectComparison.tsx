@@ -1,6 +1,8 @@
-import { useState } from "react";
+import ResultPager from "./ResultPager";
+import { usePageSlice } from "./usePageSlice";
+import { useMemo, useRef, useState } from "react";
 import type { ProjectState } from "../shared/projects.mjs";
-import { compareProfiles } from "./project-comparison";
+import { compareProfiles, comparisonIndex } from "./project-comparison";
 import { Modal } from "./project-components";
 import { saveText } from "./files";
 
@@ -31,7 +33,40 @@ export default function ProjectComparison({
   const [otherPick, setOtherPick] = useState('');
   const base = ids.includes(basePick) ? basePick : ids[0];
   const other = ids.includes(otherPick) && otherPick !== base ? otherPick : ids.find(id => id !== base);
-  const report = ids.length >= 2 ? compareProfiles(data, ids) : null;
+  const [search, setSearch] = useState("");
+  const report = useMemo(() => ids.length >= 2 ? compareProfiles(data, ids) : null, [data, ids]);
+  const index = useMemo(() => report && comparisonIndex(report), [report]);
+  const rows = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return index?.rows.filter(item => (!onlyChanged || item.row.different) && item.text.includes(term)) ?? [];
+  }, [index, search, onlyChanged]);
+  const { items, page, pages, start, onPage } = usePageSlice(rows, JSON.stringify([ids, search, onlyChanged]), 20);
+  const table = useRef<HTMLTableElement>(null);
+  const differences = useMemo(() => rows.flatMap((item, i) => item.row.different ? [i] : []), [rows]);
+  const [located, setLocated] = useState<(typeof rows)[number]>();
+  const position = located && items.includes(located) ? start + items.indexOf(located) : -1;
+  function locate(direction: 1 | -1) {
+    const anchor = position < 0 ? (direction > 0 ? start - 1 : start + items.length) : position;
+    const index = direction > 0
+      ? differences.find(i => i > anchor) ?? differences[0]
+      : differences.slice().reverse().find(i => i < anchor) ?? differences.at(-1);
+    if (index === undefined) return;
+    setLocated(rows[index]);
+    onPage(Math.floor(index / 20));
+    requestAnimationFrame(() => {
+      const row = table.current?.tBodies[0].rows[index % 20];
+      row?.focus({ preventScroll: true });
+      row?.scrollIntoView({ block: 'center' });
+    });
+  }
+  const variables = items.flatMap(item => item.type === 'variable' ? [item.row] : []);
+  const projects = items.flatMap(item => item.type === 'project' ? [item.row] : []);
+  const [expanded, setExpanded] = useState(new Set<string>());
+  const pager = (suffix = '') => <ResultPager label={'方案对比分页' + suffix} jumpLabel="跳转到对比页" page={page} pages={pages} onPage={number => {
+    setLocated(undefined);
+    onPage(number);
+    document.getElementById("project-comparison-result")?.scrollIntoView({ block: "start" });
+  }} />;
   const actions = (
     <footer>
       <button className="text-button" onClick={close}>
@@ -47,7 +82,7 @@ export default function ProjectComparison({
           ).then(setMessage, error => setError(error.message))
         }
       >
-        导出差异报告{report && ` · ${report.profiles.map(profile => profile.name).join("、")}`}
+        导出完整差异报告{report && ` · ${report.projects.length} 个项目、${report.variables.length} 个变量`}
       </button>
     </footer>
   );
@@ -104,7 +139,17 @@ export default function ProjectComparison({
               {report.profiles.filter(p => p.id !== base).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select></label>
           </div>
-          <table>
+          {index && <p className="pc-muted">项目差异 {index.changed} · 部分档案缺少 {index.missing} · 地址变化 {index.addresses} · 变量差异 {index.variables}</p>}
+          <div className="feature-toolbar">
+            <label>查找项目或变量<input type="search" placeholder="编码、名称、地址或字段" value={search} onChange={e => setSearch(e.target.value)} /></label>
+            <span role="status">匹配 {rows.length} 项</span>
+            {differences.length > 0 && <>
+              <button className="text-button" type="button" onClick={() => locate(-1)}>上一处差异</button>
+              <button className="text-button" type="button" onClick={() => locate(1)}>下一处差异</button>
+            </>}
+            {pager()}
+          </div>
+          <table ref={table}>
             <thead>
               <tr>
                 <th scope="col">变量 / 项目编码</th>
@@ -120,10 +165,9 @@ export default function ProjectComparison({
               </tr>
             </thead>
             <tbody>
-              {report.variables
-                .filter((row) => !onlyChanged || row.different)
+              {variables
                 .map((row) => (
-                  <tr key={`v:${row.key}`}>
+                  <tr tabIndex={-1} aria-current={located?.row === row ? "true" : undefined} key={`v:${row.key}`}>
                     <th scope="row">变量 · {row.key}</th>
                     {row.values.map((value, index) => (
                       <td key={index} data-pair={report.profiles[index].id === base || report.profiles[index].id === other}>
@@ -139,11 +183,16 @@ export default function ProjectComparison({
                     ))}
                   </tr>
                 ))}
-              {report.projects
-                .filter((row) => !onlyChanged || row.different)
+              {projects
                 .map((row) => (
-                <tr key={`p:${row.code}`}>
-                    <th scope="row">项目 · {row.code}</th>
+                <tr tabIndex={-1} aria-current={located?.row === row ? "true" : undefined} key={`p:${row.code}`}>
+                    <th scope="row">项目 · {row.code}
+                      <button className="text-button" type="button" aria-expanded={expanded.has(row.code)} onClick={() => setExpanded(current => {
+                        const next = new Set(current);
+                        if (!next.delete(row.code)) next.add(row.code);
+                        return next;
+                      })}>{expanded.has(row.code) ? "收起详情" : "地址模板与参数"}</button>
+                    </th>
                     {row.values.map((value, index) => (
                       <td key={index} data-pair={report.profiles[index].id === base || report.profiles[index].id === other}>
                         <strong className="pc-compare-profile" aria-hidden="true">{report.profiles[index].name}</strong>
@@ -159,6 +208,7 @@ export default function ProjectComparison({
                               分组：{value.group || "未分组"} · 说明：
                               {value.description || "无"}
                             </small>
+                            {expanded.has(row.code) && <>
                             <small>地址模板</small>
                             <code>{value.template}</code>
                             <small>查询参数（含停用项）</small>
@@ -172,8 +222,9 @@ export default function ProjectComparison({
                             ) : (
                               <small>无参数</small>
                             )}
+                            </>}
                             <small>最终入口</small>
-                            <code>{value.url || "无法解析"}</code>
+                            <code>{value.url && value.url.length > 120 && !expanded.has(row.code) ? value.url.slice(0, 120) + "…" : value.url || "无法解析"}</code>
                             {value.error && (
                               <p className="pc-invalid">{value.error}</p>
                             )}
@@ -190,7 +241,9 @@ export default function ProjectComparison({
                 ))}
             </tbody>
           </table>
-          {onlyChanged &&
+          {pager('（底部）')}
+          {search && !rows.length && <p role="status">未找到匹配的项目或变量。</p>}
+          {onlyChanged && !search &&
             !report.variables.some((row) => row.different) &&
             !report.projects.some((row) => row.different) && (
               <p>所选方案的项目和变量没有差异。</p>

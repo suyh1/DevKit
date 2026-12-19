@@ -42,7 +42,8 @@ export default function VisitorProjectScope({ visitor, rows, error, refresh, glo
   const count = mode === 'inherit' ? rows?.length ?? 0 : [...selected].filter(id => currentIds.has(id)).length;
   const restricted = mode === 'selected';
   const search = query.trim().toLowerCase();
-  const matches = (rows || []).filter(row => (!restricted || !onlySelected || selected.has(row.id)) && row.filter.includes(search));
+  const matches = useMemo(() => (rows || []).filter(row => (!restricted || !onlySelected || selected.has(row.id)) && row.filter.includes(search)),
+    [rows, restricted, onlySelected, selected, search]);
   const pages = Math.max(1, Math.ceil(matches.length / pageSize));
   const index = Math.min(page, pages - 1);
   const visible = matches.slice(index * pageSize, index * pageSize + pageSize);
@@ -93,6 +94,7 @@ export default function VisitorProjectScope({ visitor, rows, error, refresh, glo
                 onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }}
                 onChange={e => { setQuery(e.target.value); move(0); }} />
               {restricted && visible.length > 0 && <div className="scope-tools">
+                <span>匹配 {matches.length} 项 · 本页已选 {visible.filter(row => selected.has(row.id)).length} 项</span>
                 <button type="button" className="text-button" onClick={() => select(visible.map(row => row.id), true)}>选择本页 {visible.length} 项</button>
                 <button type="button" className="text-button" onClick={() => select(visible.map(row => row.id), false)}>取消本页</button>
               </div>}

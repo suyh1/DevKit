@@ -29,7 +29,7 @@ export function toHsl(color: Color) {
 export function parseColor(input: string): Color {
   let text = input.trim().toLowerCase();
   if (text.length > 200) throw new Error('颜色值过长。');
-  text = names[text] || text;
+  if (Object.hasOwn(names, text)) text = names[text];
   const hex = text.match(/^#?([\da-f]{3}|[\da-f]{4}|[\da-f]{6}|[\da-f]{8})$/i);
   if (hex) {
     let digits = hex[1];
@@ -87,9 +87,8 @@ export function luminance(color: Color): number {
   const [r, g, b] = [color.r, color.g, color.b].map(value => linearize(value / 255));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
-export function contrastReport(foreground: Color, background: Color) {
-  const white = { r: 255, g: 255, b: 255, a: 1 };
-  const bg = composite(background, white), fg = composite(foreground, bg);
+export function contrastReport(foreground: Color, background: Color, surface: Color = { r: 255, g: 255, b: 255, a: 1 }) {
+  const bg = composite(background, surface), fg = composite(foreground, bg);
   const a = luminance(fg), b = luminance(bg), ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
   return { ratio, foreground: fg, background: bg, aa: ratio >= 4.5, aaLarge: ratio >= 3, aaa: ratio >= 7, aaaLarge: ratio >= 4.5, ui: ratio >= 3 };
 }
@@ -121,6 +120,24 @@ export function paletteExport(colors: Color[], labels?: string[], format = 'css'
   const entries = colors.map((color, index) => [`color-${labels?.[index] || index + 1}`, hexColor(color)]);
   return format === 'json' ? JSON.stringify(Object.fromEntries(entries), null, 2) : ':root {\n' + entries.map(([name, value]) => `  --${name}: ${value};`).join('\n') + '\n}';
 }
+export function stopInWidestGap(positions: number[]) {
+  const ends = [...positions, 100];
+  let index = 0, gap = 0, position = 50;
+  for (let i = 0; i < ends.length; i++) {
+    const start = i ? ends[i - 1] : 0;
+    if (ends[i] - start > gap) {
+      gap = ends[i] - start;
+      position = Math.round((start + gap / 2) * 100) / 100;
+      index = i;
+    }
+  }
+  return { index, position };
+}
+
+export function contrastText(value: number) {
+  return value.toFixed([3, 4.5, 7].some(n => n !== value && Math.abs(n - value) < 0.005) ? 4 : 2);
+}
+
 export function gradientCss(colors: Color[], angle = 135, type = 'linear', positions?: number[]): string {
   if (colors.length < 2 || colors.length > 5 || !Number.isFinite(angle)) throw new Error('渐变需要 2–5 个有效色标和有效角度。');
   const offsets = positions ?? colors.map((_, index) => index / (colors.length - 1) * 100);

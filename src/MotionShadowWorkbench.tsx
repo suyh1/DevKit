@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Code2, Copy, Layers, Play, Plus, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
 import SegmentedControl from './SegmentedControl';
 import { MotionButton } from './Motion';
@@ -68,9 +68,13 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${Number(alpha.toFixed(2))})`;
 }
 
+const maxLayers = 8;
+function shadowParts(layers: ShadowLayer[]) {
+  return layers.map((l) => `${l.inset ? 'inset ' : ''}${l.x}px ${l.y}px ${l.blur}px ${l.spread}px ${hexToRgba(l.color, l.alpha)}`);
+}
 export function formatShadowCss(layers: ShadowLayer[]): string {
   if (!layers.length) return 'box-shadow: none;';
-  const parts = layers.map((l) => `${l.inset ? 'inset ' : ''}${l.x}px ${l.y}px ${l.blur}px ${l.spread}px ${hexToRgba(l.color, l.alpha)}`);
+  const parts = shadowParts(layers);
   return `box-shadow:\n  ${parts.join(',\n  ')};`;
 }
 
@@ -91,14 +95,16 @@ export default function MotionShadowWorkbench({ task, onEdit, onNotice }: { task
   }, [task.options.points]);
   const duration = Number(task.options.duration) || 320;
   const [playing, setPlaying] = useState(false);
-  const [dragging, setDragging] = useState<1 | 2 | null>(null);
+  const activeHandle = useRef<{ handle: 1 | 2; id: number } | null>(null);
+  const frame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
   const [pointDraft, setPointDraft] = useState<{ index: number; value: string }>();
   const performanceMode = usePerformanceMode();
 
   const layers = useMemo<ShadowLayer[]>(() => {
     try {
       const list = JSON.parse(task.options.layers || 'null');
-      if (Array.isArray(list)) return list.slice(0, 8).filter(layer => layer && typeof layer.id === 'string' &&
+      if (Array.isArray(list)) return list.slice(0, maxLayers).filter(layer => layer && typeof layer.id === 'string' &&
         typeof layer.inset === 'boolean' && /^#[a-f0-9]{6}$/i.test(layer.color) &&
         [layer.x, layer.y, layer.blur, layer.spread, layer.alpha].every(Number.isFinite));
     } catch { /* Older workspaces have no saved shadow settings. */ }
@@ -116,10 +122,7 @@ export default function MotionShadowWorkbench({ task, onEdit, onNotice }: { task
   }
 
   const motionCss = useMemo(() => formatMotionCss(p, duration), [p, duration]);
-  const shadowValue = useMemo(
-    () => layers.map((l) => `${l.inset ? 'inset ' : ''}${l.x}px ${l.y}px ${l.blur}px ${l.spread}px ${hexToRgba(l.color, l.alpha)}`).join(', '),
-    [layers],
-  );
+  const shadowValue = useMemo(() => shadowParts(layers).join(', '), [layers]);
   const shadowCss = useMemo(() => `border-radius: ${radius}px;\n${formatShadowCss(layers)}`, [layers, radius]);
 
   function updatePoint(idx: 0 | 1 | 2 | 3, value: number) {
@@ -129,17 +132,25 @@ export default function MotionShadowWorkbench({ task, onEdit, onNotice }: { task
     setP(next);
   }
 
-  function handleSvgPointer(e: React.PointerEvent<SVGSVGElement>) {
-    if (!dragging) return;
-    const matrix = e.currentTarget.getScreenCTM();
-    if (!matrix) return;
-    const point = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
-    const x = Math.max(0, Math.min(1, (point.x - 30) / 180));
-    const y = Math.max(-0.5, Math.min(1.6, 1 - (point.y - 40) / 160));
-    const next = [...p] as [number, number, number, number];
-    if (dragging === 1) { next[0] = Number(x.toFixed(2)); next[1] = Number(y.toFixed(2)); }
-    else { next[2] = Number(x.toFixed(2)); next[3] = Number(y.toFixed(2)); }
-    setP(next);
+  function handleSvgPointer(e: React.PointerEvent<SVGSVGElement>, done = false) {
+    const active = activeHandle.current;
+    if (!active || active.id !== e.pointerId) return;
+    const { currentTarget, clientX, clientY } = e;
+    cancelAnimationFrame(frame.current);
+    const update = () => {
+      const matrix = currentTarget.getScreenCTM();
+      if (!matrix) return;
+      const point = new DOMPoint(clientX, clientY).matrixTransform(matrix.inverse());
+      const x = Math.max(0, Math.min(1, (point.x - 30) / 180));
+      const y = Math.max(-0.6, Math.min(1.8, 1 - (point.y - 40) / 160));
+      const next = [...p];
+      const index = active.handle === 1 ? 0 : 2;
+      next[index] = Number(x.toFixed(2));
+      next[index + 1] = Number(y.toFixed(2));
+      if (next[index] !== p[index] || next[index + 1] !== p[index + 1]) setP(next);
+    };
+    if (done) { activeHandle.current = null; update(); }
+    else frame.current = requestAnimationFrame(update);
   }
 
   function triggerPlay() {
@@ -155,7 +166,7 @@ export default function MotionShadowWorkbench({ task, onEdit, onNotice }: { task
   }
 
   function addLayer() {
-    if (layers.length >= 6) return;
+    if (layers.length >= maxLayers) return;
     setLayers((old) => [...old, { id: `layer-${Date.now()}`, inset: false, x: 0, y: 8, blur: 20, spread: -4, color: '#0f172a', alpha: 0.14 }]);
   }
 
@@ -200,9 +211,9 @@ export default function MotionShadowWorkbench({ task, onEdit, onNotice }: { task
               viewBox={`0 ${top} 240 ${bottom - top}`}
               role="img"
               aria-label="贝塞尔缓动曲线编辑器，可拖动两个控制点"
-              onPointerMove={handleSvgPointer}
-              onPointerUp={() => setDragging(null)}
-              onPointerLeave={() => setDragging(null)}
+              onPointerMove={event => handleSvgPointer(event)}
+              onPointerUp={event => handleSvgPointer(event, true)}
+              onLostPointerCapture={() => { cancelAnimationFrame(frame.current); activeHandle.current = null; }}
             >
               <rect x="30" y="40" width="180" height="160" className="ms-grid-box" />
               <line x1="30" y1="200" x2="210" y2="40" className="ms-diag" />
@@ -213,9 +224,9 @@ export default function MotionShadowWorkbench({ task, onEdit, onNotice }: { task
                 className="ms-curve-path"
               />
               <circle cx={sx(p[0])} cy={sy(p[1])} r="8" className="ms-point p1"
-                onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setDragging(1); }} />
+                onPointerDown={(e) => { if (!e.isPrimary) return; e.currentTarget.setPointerCapture(e.pointerId); activeHandle.current = { handle: 1, id: e.pointerId }; }} />
               <circle cx={sx(p[2])} cy={sy(p[3])} r="8" className="ms-point p2"
-                onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setDragging(2); }} />
+                onPointerDown={(e) => { if (!e.isPrimary) return; e.currentTarget.setPointerCapture(e.pointerId); activeHandle.current = { handle: 2, id: e.pointerId }; }} />
             </svg>
           </section>
           <section className="editor-card visual-preview ms-playback">
@@ -274,8 +285,8 @@ export default function MotionShadowWorkbench({ task, onEdit, onNotice }: { task
         <div className="visual-layout">
           <section className="editor-card visual-controls">
             <div className="visual-export">
-              <h2 className="visual-title"><Layers size={17} />阴影层 ({layers.length}/6)</h2>
-              <button type="button" className="secondary-button" disabled={layers.length >= 6} onClick={addLayer}><Plus size={14} />新增一层</button>
+              <h2 className="visual-title"><Layers size={17} />阴影层 ({layers.length}/{maxLayers})</h2>
+              <button type="button" className="secondary-button" disabled={layers.length >= maxLayers} onClick={addLayer}><Plus size={14} />新增一层</button>
             </div>
             <div className="ms-presets" role="group" aria-label="阴影预设">
               {shadowPresets.map((preset) => (

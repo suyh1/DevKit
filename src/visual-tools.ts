@@ -4,7 +4,7 @@ import { defaultOptions, type Options } from './tools';
 export function makeQr(text: string, options: Options) {
   if (!text) throw new Error('请输入文本或链接。');
   const bytes = new TextEncoder().encode(text);
-  const capacity = '内容超过所选纠错级别的容量，请缩短文本或降低纠错级别。';
+  const capacity = 'UTF-8 编码后 ' + bytes.length + ' 字节，内容超过所选纠错级别的容量，请缩短文本或降低纠错级别。';
   if (bytes.length > 2953) throw new Error(capacity);
   const level = options.level ?? 'M';
   if (!['L', 'M', 'Q', 'H'].includes(level)) throw new Error('请选择有效的纠错级别。');
@@ -37,7 +37,10 @@ export function flexStyle(options: Options) {
     justifyContent: resolved.justify, alignItems: resolved.align, gap: resolved.gap + 'px', width: resolved.width + 'px', height: '200px' };
 }
 export function flexCss(options: Options) {
-  const declarations = Object.entries(flexStyle(options)).map(([key, value]) =>
+  return flexDeclarations(flexStyle(options));
+}
+export function flexDeclarations(style: ReturnType<typeof flexStyle>) {
+  const declarations = Object.entries(style).map(([key, value]) =>
     '  ' + key.replace(/[A-Z]/g, c => '-' + c.toLowerCase()) + ': ' + value + ';');
   return ['.container {', ...declarations, '}'].join('\n');
 }

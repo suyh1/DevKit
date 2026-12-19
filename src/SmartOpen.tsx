@@ -21,7 +21,7 @@ type OverviewMatch = Suggestion | PluginSuggestion | ConfigSuggestion;
 const sampleIcons = { data: Braces, color: Pipette, tasks: ListChecks };
 
 export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
-  const { plugins, revisions } = useOfficialPlugins();
+  const { plugins, revisions, searchId } = useOfficialPlugins();
   const availableSearch = plugins.find(plugin => plugin.capability === adapterTypes.search);
   const samples = searchProvider?.samples ?? [];
   const { accepts, hasWorkspace } = useActiveCatalog();
@@ -43,8 +43,12 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
   const [selectedFiles, setSelectedFiles] = useState<readonly File[]>();
   useEffect(() => {
     if (input && !selectedFiles) inspect(input, source?.fileName);
-    else if (selectedFiles) setSuggestions(matchFiles(selectedFiles) ? [matchFiles(selectedFiles)!] : []);
-  }, [revisions]);
+    else if (selectedFiles) {
+      const match = matchFiles(selectedFiles);
+      setSuggestions(match ? [match] : selectedFiles.length === 1 ? matchingFileTools(selectedFiles[0].name) : []);
+    }
+    // The search provider can finish loading after its package revision was published.
+  }, [revisions, searchId]);
   function openMatch(match: OverviewMatch) {
     if (!accepts(match)) return;
     if (match.kind === 'plugin') openPluginManager(undefined, match.view, match.intent);
@@ -114,6 +118,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
       return;
     }
     if (files.length > 1) {
+      showFileTools([]);
       setError('当前无法匹配这组文件，请先导入一个文件。');
       return;
     }
@@ -192,7 +197,16 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
     </header>
     <div className="smart-open-input">
       {source && <div className="intake-file"><FileMeta name={source.fileName} encoding={source.encoding} /></div>}
-      {selectedFiles?.map((file, index) => <div className="intake-file" key={index}><FileMeta name={file.name} encoding={file.size.toLocaleString() + ' 字节'} /></div>)}
+      {!!selectedFiles?.length && <div className="intake-selection">
+        <small>已选 {selectedFiles.length} 个文件 · 共 {selectedFiles.reduce((bytes, file) => bytes + file.size, 0).toLocaleString()} 字节</small>
+        {selectedFiles.map((file, index) => <div className="intake-file" key={index}>
+          <FileMeta name={file.name} encoding={file.size.toLocaleString() + ' 字节'} />
+          <button type="button" className="text-button" aria-label={'移除文件 ' + file.name} onClick={() => {
+            if (selectedFiles.length === 1) updateInput('');
+            else void importFiles(selectedFiles.filter((_, i) => i !== index));
+          }}>移除</button>
+        </div>)}
+      </div>}
       <TextArea embedded ref={editor} aria-label="待识别内容" rows={3} maxLength={DETECTION_LIMIT} value={input}
         placeholder={searchProvider ? "描述要做的事、粘贴内容，或拖入文件…" : "输入工具名称或插件命令…"} spellCheck={false}
         onCompositionStart={() => { composing.current = true; window.clearTimeout(typingTimer.current); }}
