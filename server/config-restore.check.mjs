@@ -466,6 +466,8 @@ test('monitor history archives pin a generation through deletion; incomplete seg
   } finally { stream.destroy(); }
   const archive = await JSZip.loadAsync(await readFile(zip));
   assert.ok(archive.file('configs/monitor/' + segment));
+  assert.deepEqual(JSON.parse(await archive.file('configs/monitor/monitors.json').async('string')), metadata);
+  assert.equal(JSON.parse(await readFile(index, 'utf8')).monitors.length, 0);
   const prepared = await prepareConfigRestore(destination, zip);
   await prepared.queue();
   await applyConfigRestore(destination);

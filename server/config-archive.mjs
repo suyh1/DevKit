@@ -126,13 +126,15 @@ async function openChecked({ filename, stat }) {
 }
 
 async function openMember(file) {
+  if (file.bytes) return Readable.from([file.bytes], { objectMode: false });
   const handle = file.handle || await openChecked(file);
   return handle.createReadStream({ start: 0 });
 }
 
 // The monitor index and immutable history segments form a single commit.
-// Pin the open files, so rotations or deletes during a slow download cannot
-// mix generations. Only those referenced by this exact index are included.
+// Retain the exact index bytes and pin only the immutable segments they name.
+// An open index handle would prevent atomic replacement on Windows throughout
+// a slow download, including when the user removes a monitor.
 async function monitorSnapshot(folder) {
   for (let attempt = 0; ; attempt++) {
     const pinned = [];
@@ -147,13 +149,18 @@ async function monitorSnapshot(folder) {
     try {
       const index = await pin('monitors.json');
       if (pinned[0].stat.size > 128_000_000n) throw new Error('监控存储超过 128 MB。');
-      const data = JSON.parse(await index.readFile('utf8'));
+      const bytes = await index.readFile();
+      await index.close();
+      delete pinned[0].handle;
+      if (BigInt(bytes.length) !== pinned[0].stat.size) throw changed();
+      pinned[0].bytes = bytes;
+      const data = JSON.parse(bytes.toString('utf8'));
       if (data?.schemaVersion === 2) {
         for (const name of monitorSegments(data).keys()) await pin(name);
       }
       return pinned;
     } catch (error) {
-      await Promise.allSettled(pinned.map(item => item.handle.close()));
+      await Promise.allSettled(pinned.map(item => item.handle?.close()));
       // An unreadable legacy index must not prevent users from salvaging
       // their other settings. Fall back to regular file-by-file backup.
       if (error instanceof SyntaxError) return [];
@@ -171,7 +178,7 @@ export async function configArchive(directory, signal, plugins) {
   const inventory = plugins && await backupInventory(root, plugins);
   const directories = [], files = [];
   let pins = [];
-  const closePins = () => Promise.allSettled(pins.map(item => item.handle.close()));
+  const closePins = () => Promise.allSettled(pins.map(item => item.handle?.close()));
   async function collect(relative) {
     signal?.throwIfAborted();
     const folder = path.join(root, relative);
