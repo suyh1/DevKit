@@ -1,7 +1,9 @@
 import {
   access,
   copyFile,
+  lstat,
   mkdir,
+  readdir,
   readFile,
   rename,
   unlink,
@@ -11,10 +13,10 @@ import { constants } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { acquireProjectLock } from "./project-lock.mjs";
-import { readProjectEnvelope, profileFilename } from "./project-store.mjs";
+import { readProjectEnvelope, profileFilename, projectSnapshotFiles } from "./project-store.mjs";
 
 import { configGuide } from '../shared/config-directory.mjs';
-import { configGroup, organizeConfigs } from './config-layout.mjs';
+import { configGroup, organizeConfigs, projectProfile, projectSnapshot } from './config-layout.mjs';
 import { applyConfigRestore } from './config-restore.mjs';
 
 const exists = async (file) => {
@@ -26,6 +28,27 @@ const exists = async (file) => {
     throw error;
   }
 };
+
+// Missing indexes can indicate either an interrupted copy or damage to a
+// newer store. Check every existing project file before copying the first.
+async function copyMissingProjectFiles(source, destination, index, validated) {
+  const pending = new Set(projectSnapshotFiles(index).keys());
+  if (index.current.schemaVersion === 2) {
+    for (const profile of validated.current.profiles) pending.add(profileFilename(profile.id));
+  }
+  for (const name of await readdir(destination)) {
+    if (!projectProfile.test(name) && !projectSnapshot.test(name)) continue;
+    const file = path.join(destination, name), original = path.join(source, name);
+    const info = await lstat(file);
+    if (!pending.has(name) || !info.isFile() || info.size !== (await lstat(original)).size ||
+        !(await readFile(file)).equals(await readFile(original)))
+      throw new Error('项目索引缺失，现有档案或快照与旧配置不一致。请先核对并恢复完整备份，原文件已保留：' + name);
+    pending.delete(name);
+  }
+  for (const name of pending)
+    await copyFile(path.join(source, name), path.join(destination, name), constants.COPYFILE_EXCL);
+}
+
 const instructions = plugins => `DevKit 配置目录
 
 ${configGuide(plugins?.list?.()).map(group => [
@@ -76,15 +99,8 @@ export async function prepareProjectConfigs(directory, legacyDirectories = [], p
             throw new Error(
               "来源目录存在待恢复的保存，请先启动来源主机完成恢复，再迁移。",
             );
-          if (JSON.parse(bytes.toString("utf8")).current.schemaVersion === 2) {
-            for (const profile of validated.current.profiles) {
-              const name = profileFilename(profile.id);
-              await copyFile(
-                path.join(legacy, name),
-                path.join(projects, name),
-              );
-            }
-          }
+          const index = JSON.parse(bytes.toString("utf8"));
+          await copyMissingProjectFiles(legacy, projects, index, validated);
           // Commit projects.json last; a partial migration is retried on next start.
           if (
             (await exists(path.join(legacy, "sharing.json"))) &&

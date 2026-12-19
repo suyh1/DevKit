@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, writeFile, mkdir, rename } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, readdir, writeFile, mkdir, rename, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import net from 'node:net';
 import { once } from 'node:events';
 import { createMonitorManager, normalizeMonitor, probeMonitor } from './monitor-manager.mjs';
+import { monitorHistory, monitorSegment } from './monitor-history.mjs';
 import { createSharedWorkspaces } from './shared-workspaces.mjs';
 import { emptySharingServices, sharingServices } from '../shared/sharing.mjs';
 
@@ -221,6 +222,75 @@ test('retention prunes old samples; locks and invalid storage fail closed, atomi
   await assert.rejects(createMonitorManager(f.directory, { auto: false }), /原文件已保留/);
   assert.equal(await readFile(filename, 'utf8'), '{broken');
   assert.throws(() => normalizeMonitor(config({ id: '__proto__' })), /标识/);
+});
+
+test('monitor checkpoints survive incremental saves, failed publication, rollover and clock changes', async t => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'devkit-history-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const index = path.join(folder, 'monitors.json');
+  const loadIndex = async () => JSON.parse(await readFile(index, 'utf8'));
+  const files = async () => (await readdir(folder)).filter(name => monitorSegment.test(name)).sort();
+  const sample = i => ({ at: new Date(1700000000000 + i * 60000).toISOString(), ok: true, elapsed: i, detail: 'HTTP 200' });
+  let data = { runtime: { app: { samples: Array.from({ length: 1440 }, (_, i) => sample(i)) } } };
+  let history = monitorHistory(folder);
+  await history.save(data);
+  const base = (await loadIndex()).runtime.app.sampleFile;
+  const info = await stat(path.join(folder, base), { bigint: true });
+  const append = async i => {
+    data.runtime.app.samples = [...data.runtime.app.samples.slice(1), sample(i)];
+    await history.save(data);
+  };
+  await append(1440);
+  const committed = await loadIndex(), tail = committed.runtime.app.sampleTail;
+  assert.equal(committed.schemaVersion, 3);
+  assert.equal(committed.runtime.app.sampleFile, base);
+  assert.ok((await stat(path.join(folder, tail))).size < Number(info.size) / 100);
+  const expected = data.runtime.app.samples;
+  await rename(index, index + '.saved');
+  await mkdir(index);
+  await assert.rejects(append(1441));
+  assert.deepEqual(await files(), [base, tail]);
+  await rm(index, { recursive: true });
+  await rename(index + '.saved', index);
+  history = monitorHistory(folder);
+  data = await loadIndex();
+  await history.load(data);
+  assert.deepEqual(data.runtime.app.samples, expected);
+  for (let i = 1441; i < 1500; i++) await append(i);
+  const roll = await loadIndex();
+  assert.equal(roll.runtime.app.sampleFile, base);
+  assert.deepEqual(await files(), [base, roll.runtime.app.sampleTail]);
+  assert.equal((await stat(path.join(folder, base), { bigint: true })).mtimeNs, info.mtimeNs);
+  await append(1500);
+  const combined = await loadIndex();
+  assert.notEqual(combined.runtime.app.sampleFile, base);
+  assert.equal(combined.runtime.app.sampleTail, undefined);
+  assert.deepEqual(await files(), [combined.runtime.app.sampleFile]);
+  await append(1501);
+  data.runtime.app.samples = data.runtime.app.samples.filter((_, i) => i !== 4).concat(sample(1502));
+  await history.save(data);
+  const restored = await loadIndex();
+  assert.equal(restored.runtime.app.sampleTail, undefined);
+  await monitorHistory(folder).load(restored);
+  assert.deepEqual(restored.runtime.app.samples, data.runtime.app.samples);
+});
+
+test('a missing monitor index never starts an empty store over an existing checkpoint or delta', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'devkit-missing-index-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const directory = path.join(root, 'monitor');
+  await mkdir(directory);
+  for (const version of [2, 3]) {
+    const name = 'samples-v' + version + '-12345678-1234-1234-1234-123456789abc.json';
+    await writeFile(path.join(directory, name), 'preserve');
+    await assert.rejects(createMonitorManager(root, { auto: false }), /原文件已保留.*索引缺失/);
+    assert.deepEqual(await readdir(directory), [name]);
+    assert.equal(await readFile(path.join(directory, name), 'utf8'), 'preserve');
+    await rm(path.join(directory, name));
+  }
+  const manager = await createMonitorManager(root, { auto: false });
+  try { assert.deepEqual((await manager.request('get')).monitors, []); }
+  finally { await manager.close(); }
 });
 
 test('field previews are reserved for offline samples and never copied into live verdicts', async () => {

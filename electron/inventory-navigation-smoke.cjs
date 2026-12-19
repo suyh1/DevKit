@@ -185,6 +185,11 @@ module.exports = async function inventoryNavigation(window, output) {
     assert.deepEqual(await settledPosition(), before, 'Closing output restores the service row');
   }
   try {
+    if (process.env.DEVKIT_TEST_INVENTORY_ONLY === '1') {
+      window.show(); window.focus(); contents.focus();
+      window.setMinimumSize(360, 600);
+      await require('./inventory-performance-smoke.cjs')(window, { openWorkspace, js, resize, wait, click, painted, nginxReadActions });
+    }
     handle('devkit:jar', (action, payload) => {
       if (action === 'get') return inventory(payload, jar);
       if (action === 'statuses') return [];

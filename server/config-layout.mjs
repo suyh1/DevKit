@@ -5,6 +5,13 @@ const groups = {
   projects: ['projects.json', '.projects-pending.json', 'projects.v1.backup.json', 'migration.json'],
   sharing: ['sharing.json', 'sharing-audit.jsonl', 'sharing-audit.jsonl.previous', 'transfer-links.json', 'file-shares.json'],
 };
+export const projectSnapshot = /^snapshot-v1-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.json$/;
+export const projectProfile = /^profile-(?:[a-f0-9]{2}){1,80}\.json$/;
+
+export function legacyGroup(name) {
+  return projectProfile.test(name) || projectSnapshot.test(name) ? 'projects'
+    : Object.keys(groups).find(key => groups[key].includes(name));
+}
 
 export async function configGroup(root, name) {
   const directory = path.join(root, name);
@@ -18,8 +25,7 @@ export async function configGroup(root, name) {
 export async function organizeConfigs(root) {
   const moves = [];
   for (const entry of await readdir(root, { withFileTypes: true })) {
-    const group = /^profile-(?:[a-f0-9]{2}){1,80}\.json$/.test(entry.name) ? 'projects'
-      : Object.keys(groups).find(key => groups[key].includes(entry.name));
+    const group = legacyGroup(entry.name);
     if (!group) continue;
     if (!entry.isFile()) throw new Error('旧配置必须是普通文件：' + entry.name);
     const target = path.join(await configGroup(root, group), entry.name);

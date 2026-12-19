@@ -41,37 +41,58 @@ async function list(target, protectedRoot) {
 
 // Cache only sorted names and types. Every request still resolves its root,
 // verifies the current directory and checks live authorization before sending.
-const listings = new Map();
+const listings = new Map(), scans = new Map();
 const sortEntries = (a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || collator.compare(a.name, b.name);
 function sameDirectory(before, after) {
   return sameFile(before, after) && before.mtimeNs === after.mtimeNs && before.ctimeNs === after.ctimeNs;
 }
+async function scanDirectory(target, protectedRoot, info, key) {
+  const contents = await list(target, protectedRoot);
+  const current = await inspect(target, protectedRoot);
+  if (!sameFile(current, info)) throw denied();
+  const listing = { info: current, contents, sorted: contents.length <= maxArchiveEntries, until: Date.now() + 15_000 };
+  // Large directories are never retained. Sort only the matches in that case.
+  if (listing.sorted) contents.sort(sortEntries);
+  if (contents.length > entriesPerPage && listing.sorted &&
+      sameDirectory(current, info) && scans.get(key)?.info === info) {
+    let retained = contents.length;
+    for (const item of listings.values()) retained += item.contents.length;
+    while (listings.size >= 12 || retained > 50_000) {
+      const oldest = listings.keys().next().value;
+      retained -= listings.get(oldest).contents.length;
+      listings.delete(oldest);
+    }
+    listings.set(key, listing);
+  }
+  return listing;
+}
 async function directoryPage(target, protectedRoot, info, query) {
   const key = JSON.stringify([protectedRoot, target]);
-  const cached = listings.get(key);
-  let listing = cached;
-  if (!cached || cached.until < Date.now() || !sameDirectory(info, cached.info)) {
+  let listing = listings.get(key);
+  if (!listing || listing.until < Date.now() || !sameDirectory(info, listing.info)) {
     listings.delete(key);
-    const contents = (await list(target, protectedRoot)).sort(sortEntries);
-    const current = await inspect(target, protectedRoot);
-    if (!sameFile(current, info)) throw denied();
-    listing = { info: current, contents, until: Date.now() + 15_000 };
-    if (contents.length > entriesPerPage && contents.length <= maxArchiveEntries && sameDirectory(current, info)) {
-      let retained = contents.length;
-      for (const item of listings.values()) retained += item.contents.length;
-      while (listings.size >= 12 || retained > 50_000) {
-        const oldest = listings.keys().next().value;
-        retained -= listings.get(oldest).contents.length;
-        listings.delete(oldest);
-      }
-      listings.set(key, listing);
+    let scan = scans.get(key);
+    if (!scan || !sameDirectory(info, scan.info)) {
+      const result = scanDirectory(target, protectedRoot, info, key).finally(() => {
+        if (scans.get(key)?.info === info) scans.delete(key);
+      });
+      scan = { info, result };
+      scans.set(key, scan);
     }
+    listing = await scan.result;
   }
   const term = query.toLowerCase();
-  if (!term) return { entries: listing.contents, contents: listing.contents };
+  if (!term) {
+    if (!listing.sorted) {
+      listing.contents.sort(sortEntries);
+      listing.sorted = true;
+    }
+    return { entries: listing.contents, contents: listing.contents };
+  }
   if (listing.term !== term) {
     listing.term = term;
     listing.filtered = listing.contents.filter(entry => entry.name.toLowerCase().includes(term));
+    if (!listing.sorted) listing.filtered.sort(sortEntries);
   }
   return { entries: listing.filtered, contents: listing.contents };
 }

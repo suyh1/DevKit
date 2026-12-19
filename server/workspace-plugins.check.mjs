@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createPluginRegistry} from '../shared/workspace-plugins.mjs';
-import {sharedPluginSnapshot,workspacePluginFor} from './workspace-plugins.mjs';
+import {portalPluginReads,sharedPluginSnapshot,workspacePluginFor} from './workspace-plugins.mjs';
 
 // Business routes and the authenticated HTTP suite live in DevKit-Plugins/tests/portal.host.mjs.
 const binding=(slot,grants,routes=[])=>({group:'protocols',slot,section:'projects',grants,routes});
@@ -9,6 +9,27 @@ const provider={id:'sample',publisher:'fixture',logicalId:'sample',format:2,cont
   portalAccess:[binding('alpha',['read','share'],['send-sample']),binding('beta',['approve-sample'])]};
 const registry=createPluginRegistry([provider]);
 const view=rights=>sharedPluginSnapshot({snapshot:()=>({registry,revisions:{sample:'installed'}})},{projects:rights});
+test('concurrent polls verify once, authorize separately and never reuse a previous result', async () => {
+  let reads = 0, revision = 'original';
+  const read = portalPluginReads(() => {
+    reads++;
+    if (!revision) throw Error('unavailable');
+    return {registry, revisions:{sample:revision}};
+  });
+  const granted = { projects: { enabled:true, read:true, share:true } };
+  const restricted = { projects: { enabled:true, read:true } };
+  const requests = Array.from({ length: 40 }, (_, i) =>
+    read().then(plugins => sharedPluginSnapshot(plugins, i % 2 ? granted : restricted)));
+  revision = 'replacement';
+  const results = await Promise.all(requests);
+  assert.equal(reads, 1);
+  results.forEach((result, i) => assert.deepEqual(result.revisions, i % 2 ? {sample:revision} : {}));
+  revision = '';
+  await assert.rejects(Promise.all([read(), read()]), /unavailable/);
+  revision = 'restored';
+  assert.deepEqual(sharedPluginSnapshot(await read(), granted).revisions, {sample:revision});
+  assert.equal(reads, 3);
+});
 test('only the registered service operation acquires a lease',()=>{
   assert.equal(workspacePluginFor('projects','send-sample',registry),'sample');
   assert.equal(workspacePluginFor('projects','read',registry),undefined);

@@ -484,3 +484,179 @@ test('monitor history archives pin a generation through deletion; incomplete seg
     assert.deepEqual((await reopened.request('get')).monitors[0].samples, checked.samples);
   } finally { await reopened.close(); }
 });
+
+test('backup holds one project and monitor generation across saves and verifies all references before switching', async t => {
+  const { source, destination, zip } = await fixture(t);
+  const { configArchive } = await import('./config-archive.mjs');
+  const { createProjectStore } = await import('./project-store.mjs');
+  const { createMonitorManager } = await import('./monitor-manager.mjs');
+  const options = { auto: false, probe: async () => 'HTTP 200' };
+  const projects = await createProjectStore(source);
+  const current = await projects.get();
+  const snapshot = await projects.backup('initial');
+  const folder = path.join(source, 'monitor');
+  await mkdir(folder);
+  const id = 'backup-test', samples = Array.from({ length: 120 }, (_, i) => ({
+    at: new Date(Date.now() - (120 - i) * 1000).toISOString(), ok: true, elapsed: i,
+  }));
+  await writeFile(path.join(folder, 'monitors.json'), JSON.stringify({
+    schemaVersion: 1, revision: 1, monitors: [{ id, name: 'demo', type: 'http', url: 'http://localhost/', enabled: true }],
+    runtime: { [id]: { state: 'up', streak: 0, samples, incidents: [] } },
+  }));
+  const manager = await createMonitorManager(source, options);
+  let expected;
+  try {
+    await manager.request('check', { id });
+    expected = (await manager.request('check', { id })).monitors[0].samples;
+    const stream = await configArchive(source);
+    try {
+      const updated = structuredClone(current);
+      updated.profiles[0].name = 'renamed';
+      await projects.save(updated, 0);
+      await manager.request('check', { id });
+      await writeFile(zip, stream);
+    } finally { stream.destroy(); }
+  } finally {
+    await manager.close();
+    await projects.close();
+  }
+  const original = await readFile(zip);
+  const archive = await JSZip.loadAsync(original);
+  const first = JSON.parse(await archive.file('configs/projects/projects.json').async('string')).snapshots[0];
+  assert.equal(first.id, snapshot);
+  const { sampleFile, sampleTail } = JSON.parse(await archive.file('configs/monitor/monitors.json').async('string')).runtime[id];
+  assert.ok(sampleTail);
+  for (const name of ['projects/projects.json', 'projects/' + first.file, 'monitor/monitors.json', 'monitor/' + sampleFile, 'monitor/' + sampleTail]) {
+    const damaged = await JSZip.loadAsync(original);
+    damaged.remove('configs/' + name);
+    await writeFile(zip, await damaged.generateAsync({ type: 'nodebuffer' }));
+    await assert.rejects(prepareConfigRestore(destination, zip), /快照文件缺失|分卷缺失|索引缺失/);
+    assert.equal(await pendingConfigRestore(destination), undefined);
+  }
+  await writeFile(zip, original);
+  await (await prepareConfigRestore(destination, zip)).queue();
+  const staged = path.join(destination, configRestoreDirectory, 'pending', 'configs', 'projects', first.file);
+  await rm(staged);
+  await assert.rejects(applyConfigRestore(destination), error => error.rolledBack && /快照文件缺失/.test(error.message));
+  assert.equal(await readFile(path.join(destination, 'original.txt'), 'utf8'), 'original');
+  await cancelConfigRestore(destination);
+  await (await prepareConfigRestore(destination, zip)).queue();
+  await applyConfigRestore(destination);
+  const restored = await createProjectStore(destination);
+  try {
+    assert.deepEqual(await restored.get(), current);
+    assert.deepEqual(await restored.snapshot(snapshot), current);
+  } finally { await restored.close(); }
+  const monitors = await createMonitorManager(destination, options);
+  try {
+    assert.deepEqual((await monitors.request('get')).monitors[0].samples, expected);
+  } finally { await monitors.close(); }
+});
+
+test('a project backup made after journal publication recovers without the partially replaced profile files', async t => {
+  const { source, destination, zip } = await fixture(t);
+  const { createProjectStore, profileFilename } = await import('./project-store.mjs');
+  const store = await createProjectStore(source);
+  const state = await store.get();
+  const updated = structuredClone(state);
+  updated.profiles[0].name = 'pending rename';
+  updated.revision++;
+  try {
+    await store.backup('before pending save');
+  } finally { await store.close(); }
+  const directory = path.join(source, 'projects');
+  const index = JSON.parse(await readFile(path.join(directory, 'projects.json'), 'utf8'));
+  const [snapshot] = index.snapshots;
+  await writeFile(path.join(directory, '.projects-pending.json'), JSON.stringify({ current: updated, snapshots: [snapshot] }));
+  await writeFile(path.join(directory, profileFilename(state.profiles[0].id)), '{broken');
+  await saveConfigArchive(source, zip);
+  await (await prepareConfigRestore(destination, zip)).queue();
+  await applyConfigRestore(destination);
+  const restored = await createProjectStore(destination);
+  try {
+    assert.deepEqual(await restored.get(), updated);
+    assert.deepEqual(await restored.snapshot(snapshot.id), state);
+    await assert.rejects(stat(path.join(destination, 'projects', '.projects-pending.json')), { code: 'ENOENT' });
+  } finally { await restored.close(); }
+});
+
+test('legacy flat project backups reject missing profiles, bad journals and migration collisions before any switch', async t => {
+  const { destination, zip } = await fixture(t);
+  const { initialState } = await import('../shared/projects.mjs');
+  const { createProjectStore, profileFilename } = await import('./project-store.mjs');
+  const state = initialState(), profile = state.profiles[0], name = profileFilename(profile.id);
+  const archive = new JSZip(), root = archive.folder('configs');
+  const generate = async () => {
+    await writeFile(zip, await archive.generateAsync({ type: 'nodebuffer' }));
+    return prepareConfigRestore(destination, zip);
+  };
+  const index = JSON.stringify({ current: { ...state, profiles: [{ id: profile.id }] }, snapshots: [] });
+  root.file('projects.json', index);
+  await assert.rejects(generate(), /档案.*无法读取/);
+  root.file(name, JSON.stringify(profile));
+  root.file('projects/' + name, JSON.stringify(profile));
+  await assert.rejects(generate(), /新旧配置同名/);
+  root.remove('projects/' + name);
+  root.file('projects/projects.json', index);
+  await assert.rejects(generate(), /新旧配置同名/);
+  root.remove('projects/projects.json');
+  root.file('.projects-pending.json', index);
+  await assert.rejects(generate());
+  root.remove('.projects-pending.json');
+  await (await generate()).queue();
+  const staged = path.join(destination, configRestoreDirectory, 'pending', 'configs');
+  await writeFile(path.join(staged, name), '{broken');
+  await assert.rejects(applyConfigRestore(destination), error => error.rolledBack && /档案.*无法读取/.test(error.message));
+  assert.equal(await readFile(path.join(destination, 'original.txt'), 'utf8'), 'original');
+  await cancelConfigRestore(destination);
+  await (await generate()).queue();
+  await applyConfigRestore(destination);
+  const store = await createProjectStore(destination);
+  try { assert.deepEqual(await store.get(), state); }
+  finally { await store.close(); }
+});
+
+test('mixed flat and grouped project files work across interrupted migration and restore, including flat pending journals', async t => {
+  const { source, destination, zip } = await fixture(t);
+  const { createProjectStore, profileFilename } = await import('./project-store.mjs');
+  const store = await createProjectStore(source);
+  const expected = await store.get();
+  const id = await store.backup('before migration');
+  await store.close();
+  const directory = path.join(source, 'projects');
+  const index = JSON.parse(await readFile(path.join(directory, 'projects.json'), 'utf8'));
+  const snapshot = index.snapshots[0].file;
+  const name = profileFilename(expected.profiles[0].id);
+  const archive = new JSZip(), root = archive.folder('configs');
+  root.file('projects.json', JSON.stringify(index));
+  root.file('projects/' + snapshot, await readFile(path.join(directory, snapshot)));
+  root.file(name, JSON.stringify(expected.profiles[0]));
+  await writeFile(zip, await archive.generateAsync({ type: 'nodebuffer' }));
+  const prepared = await prepareConfigRestore(destination, zip);
+  await prepared.queue();
+  const pending = path.join(destination, configRestoreDirectory, 'pending');
+  await mkdir(prepared.backup);
+  await rename(path.join(destination, 'original.txt'), path.join(prepared.backup, 'original.txt'));
+  await mkdir(path.join(pending, 'installing'));
+  for (const entry of ['projects', name])
+    await rename(path.join(pending, 'configs', entry), path.join(destination, entry));
+  await applyConfigRestore(destination);
+  const restored = await createProjectStore(destination);
+  try {
+    assert.deepEqual(await restored.get(), expected);
+    assert.deepEqual(await restored.snapshot(id), expected);
+  } finally { await restored.close(); }
+  const current = structuredClone(expected);
+  current.profiles[0].name = 'recovered';
+  current.revision++;
+  root.file('.projects-pending.json', JSON.stringify({ current, snapshots: index.snapshots }));
+  root.remove(name);
+  await writeFile(zip, await archive.generateAsync({ type: 'nodebuffer' }));
+  await (await prepareConfigRestore(destination, zip)).queue();
+  await applyConfigRestore(destination);
+  const recovered = await createProjectStore(destination);
+  try {
+    assert.deepEqual(await recovered.get(), current);
+    assert.deepEqual(await recovered.snapshot(id), expected);
+  } finally { await recovered.close(); }
+});

@@ -42,6 +42,9 @@ export function useHostInventory<S extends Inventory, T extends { id: string }>(
     });
   }
   const pending = useRef(new Map<string, number>());
+  // Progress is reported by the connection, which can be ready before its
+  // instance list arrives. Keep track of actual inventory reads separately.
+  const unfinished = useRef(new Set<string>());
   const statusPending = useRef(new Set<string>());
   const latest = useRef(state);
   latest.current = state;
@@ -92,6 +95,7 @@ export function useHostInventory<S extends Inventory, T extends { id: string }>(
 
   async function retry(id: string, revision = generation.current) {
     if (!enabled.current || pending.current.get(id) === revision) return;
+    unfinished.current.add(id);
     pending.current.set(id, revision);
     // Inventory already marks every remote as connecting. Update the group
     // here only for an explicit retry, avoiding a full map per newly listed host.
@@ -100,19 +104,25 @@ export function useHostInventory<S extends Inventory, T extends { id: string }>(
     try {
       const next = await remote<S>('get', id, revision);
       if (!next || generation.current !== revision) return;
+      unfinished.current.delete(id);
       setState(prev => prev && { ...prev, instances: [...prev.instances.filter(item => item.hostId !== id), ...next.instances], groups: prev.groups?.map(group => group.id === id ? next.groups?.[0] || group : group) });
       if (next.groups?.[0]?.error) setStatuses(current => current.filter(item => !item.id.startsWith(id + ':')));
       else await statuses(id, revision);
     } catch (failure) {
-      if (generation.current === revision) setState(prev => prev && { ...prev, groups: prev.groups?.map(group => group.id === id ? { ...group, phase: 'failed', control: false, edit: false, error: (failure as Error).message } : group) });
+      if (generation.current === revision) {
+        unfinished.current.delete(id);
+        setState(prev => prev && { ...prev, groups: prev.groups?.map(group => group.id === id ? { ...group, phase: 'failed', control: false, edit: false, error: (failure as Error).message } : group) });
+      }
     } finally { if (pending.current.get(id) === revision) pending.current.delete(id); }
   }
 
   async function inventory() {
+    if (!enabled.current) return;
     const revision = ++generation.current;
     pending.current.clear();
+    unfinished.current.clear();
     const base = await request<S>('get', { scope: 'inventory-local' });
-    if (generation.current !== revision) return base;
+    if (generation.current !== revision || !enabled.current) return;
     const old = latest.current;
     const groups = base.groups?.length ? base.groups : [{
       id: '', name: remoteAccess() ? '共享主机' : '本机', platform: base.platform, revision: base.revision,
@@ -122,10 +132,15 @@ export function useHostInventory<S extends Inventory, T extends { id: string }>(
     const next = { ...base, instances, groups };
     setState(next);
     setStatuses(current => current.filter(item => !item.id.includes(':') || base.groups?.some(group => item.id.startsWith(group.id + ':'))));
-    const preferred = currentHost.current;
-    if (preferred && base.groups?.some(group => group.id === preferred)) void retry(preferred, revision);
-    for (const group of base.groups || []) if (group.id && group.id !== preferred) void retry(group.id, revision);
+    for (const group of groups) if (group.id) unfinished.current.add(group.id);
+    resume();
     return next;
+  }
+
+  function resume() {
+    const preferred = currentHost.current;
+    if (preferred && unfinished.current.has(preferred)) void retry(preferred);
+    for (const id of unfinished.current) if (id !== preferred) void retry(id);
   }
 
   async function poll() {
@@ -136,7 +151,7 @@ export function useHostInventory<S extends Inventory, T extends { id: string }>(
     for (const group of groups) void statuses(group.id, revision).catch(() => {});
     await statuses('', revision);
   }
-  return { inventory, retry, poll, statuses };
+  return { inventory, retry, resume, poll, statuses };
 }
 
 export function HostProgress({ groups, retry }: { groups?: HostGroup[]; retry: (id: string) => void }) {

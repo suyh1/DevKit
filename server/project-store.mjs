@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import { atomicFile } from "./atomic-file.mjs";
 import { initialState, validateState } from "../shared/projects.mjs";
 import { acquireProjectLock } from "./project-lock.mjs";
+import { configGroup, legacyGroup, organizeConfigs, projectProfile, projectSnapshot } from './config-layout.mjs';
 
 export const profileFilename = (id) => {
   if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(id))
@@ -27,14 +28,32 @@ export async function readProjectEnvelope(directory) {
   return loadProjectEnvelope(directory, input);
 }
 
-async function loadProjectEnvelope(directory, input) {
-  if (input.current?.schemaVersion === 2) {
-    if (!Array.isArray(input.current.profiles))
+export function projectSnapshotFiles(input) {
+  if (!Array.isArray(input?.snapshots) || input.snapshots.length > 30)
+    throw new Error("快照列表无效。");
+  const files = new Map();
+  for (const snapshot of input.snapshots) {
+    if (snapshot?.file === undefined) continue; // Inline legacy history.
+    if (typeof snapshot.file !== 'string' || !projectSnapshot.test(snapshot.file) ||
+        files.has(snapshot.file) || snapshot.state !== undefined)
+      throw new Error("项目快照索引无效。");
+    files.set(snapshot.file, snapshot);
+  }
+  return files;
+}
+
+// The journal contains the complete current state, while the committed index
+// references per-profile files. Both can refer to the same immutable snapshots.
+async function loadProjectEnvelope(directory, input, { journal = false, links, flat } = {}) {
+  const files = projectSnapshotFiles(input);
+  const locate = name => flat?.get(name) ?? path.join(directory, name);
+  if (!journal && input.current?.schemaVersion === 2) {
+    if (!Array.isArray(input.current.profiles) || input.current.profiles.length > 30)
       throw new Error("档案索引无效。");
     input.current.profiles = await Promise.all(
       input.current.profiles.map(async ({ id }) => {
         const profile = await readFile(
-          path.join(directory, profileFilename(id)),
+          locate(profileFilename(id)),
           "utf8",
         )
           .then(JSON.parse)
@@ -46,7 +65,23 @@ async function loadProjectEnvelope(directory, input) {
       }),
     );
   }
-  return validateProjectEnvelope(input);
+  for (const [name, snapshot] of files) {
+    const file = locate(name);
+    const info = await lstat(file).catch(error => {
+      if (error.code === 'ENOENT') throw new Error("项目快照文件缺失。");
+      throw error;
+    });
+    if (!info.isFile() || info.size > 4_000_000) throw new Error("项目快照文件无效。");
+    const saved = JSON.parse(await readFile(file, 'utf8'));
+    if (saved.id !== snapshot.id) throw new Error("项目快照文件与索引不匹配。");
+    snapshot.state = saved.state;
+  }
+  const result = validateProjectEnvelope(input);
+  if (links) result.snapshots.forEach((snapshot, index) => {
+    const name = input.snapshots[index].file;
+    if (name) links.set(snapshot, name);
+  });
+  return result;
 }
 
 export function validateProjectEnvelope(input) {
@@ -75,7 +110,40 @@ export function validateProjectEnvelope(input) {
   return { current, snapshots };
 }
 
-import { configGroup, organizeConfigs } from './config-layout.mjs';
+// Check the layout organizeConfigs will produce, without moving anything.
+// A partially installed backup can have roots on both sides of the switch.
+export async function verifyProjectRestore(root, installed = new Set(), target = root) {
+  const locate = name => path.join(installed.has(name) ? target : root, name);
+  const directory = locate('projects');
+  const optional = file => lstat(file).catch(error => { if (error.code !== 'ENOENT') throw error; });
+  const folder = await optional(directory);
+  if (folder && !folder.isDirectory()) throw new Error('项目目录无效。');
+  const flat = new Map();
+  for (const name of [...await readdir(root), ...installed]) {
+    const group = legacyGroup(name);
+    if (!group) continue;
+    const file = locate(name);
+    if (!(await lstat(file)).isFile()) throw new Error('旧配置必须是普通文件：' + name);
+    if (await optional(path.join(locate(group), name))) throw new Error('新旧配置同名，请核对备份：' + name);
+    if (group === 'projects') flat.set(name, file);
+  }
+  // A pending save supersedes older profiles and the old index.
+  for (const name of ['.projects-pending.json', 'projects.json']) {
+    const file = flat.get(name) ?? path.join(directory, name);
+    const info = await optional(file);
+    if (!info) continue;
+    if (!info.isFile() || info.size > 128_000_000) throw new Error('项目索引无效。');
+    const input = JSON.parse(await readFile(file, 'utf8'));
+    await loadProjectEnvelope(directory, input, { journal: name === '.projects-pending.json', flat });
+    return;
+  }
+  checkMissingIndex([...flat.keys(), ...(folder ? await readdir(directory) : [])]);
+}
+
+function checkMissingIndex(names) {
+  if (names.some(name => projectSnapshot.test(name) || projectProfile.test(name)))
+    throw new Error('项目索引缺失，原文件已保留。');
+}
 
 export async function createProjectStore(root) {
   await mkdir(root, { recursive: true });
@@ -88,19 +156,18 @@ export async function createProjectStore(root) {
   } catch (error) { await releaseLock(); throw error; }
   const filename = path.join(directory, "projects.json");
   const journal = path.join(directory, ".projects-pending.json");
-  // Preserve the recovery format and all 30 snapshots. Reuse the same
-  // encoded snapshot bytes in both journal and index until eviction.
-  const encoded = new WeakMap();
+  // Keep disk references out of the editable state and snapshot API.
+  const links = new WeakMap();
   function writeEnvelope(file, current, snapshots) {
-    const chunks = [Buffer.from('{"current":' + JSON.stringify(current) + ',"snapshots":[')];
-    for (const snapshot of snapshots) {
-      if (chunks.length > 1) chunks.push(Buffer.from(','));
-      if (!encoded.has(snapshot)) encoded.set(snapshot, Buffer.from(JSON.stringify(snapshot)));
-      chunks.push(encoded.get(snapshot));
-    }
-    chunks.push(Buffer.from(']}'));
-    return atomicFile(file, chunks);
+    const rows = snapshots.map(snapshot => {
+      const name = links.get(snapshot);
+      if (!name) return snapshot; // Recover an old journal without changing its representation.
+      const { state, ...meta } = snapshot;
+      return { ...meta, file: name };
+    });
+    return atomicFile(file, JSON.stringify({ current, snapshots: rows }));
   }
+  const discard = name => unlink(path.join(directory, name)).catch(() => {}); // Retry after a backup releases its handle.
   const profiles = new Map();
   async function stamp(file) {
     try {
@@ -134,12 +201,10 @@ export async function createProjectStore(root) {
       profiles: next.current.profiles.map(({ id }) => ({ id })),
     }, next.snapshots);
     for (const name of profiles.keys()) if (!files.has(name)) profiles.delete(name);
+    const active = new Set(next.snapshots.map(snapshot => links.get(snapshot)));
     for (const file of await readdir(directory)) {
-      if (
-        /^profile-(?:[a-f0-9]{2}){1,80}\.json$/.test(file) &&
-        !files.has(file)
-      )
-        await unlink(path.join(directory, file));
+      if (projectProfile.test(file) && !files.has(file)) await unlink(path.join(directory, file));
+      if (projectSnapshot.test(file) && !active.has(file)) await discard(file);
     }
     await unlink(journal);
   }
@@ -151,7 +216,27 @@ export async function createProjectStore(root) {
     pending = undefined;
   }
   async function persist(next) {
-    await writeEnvelope(journal, next.current, next.snapshots);
+    // The durable journal is the commit point. Only before it exists can we
+    // discard newly written snapshots in response to a failure.
+    const created = [];
+    try {
+      for (const snapshot of next.snapshots) {
+        if (links.has(snapshot)) continue;
+        const name = 'snapshot-v1-' + randomUUID() + '.json';
+        const bytes = Buffer.from(JSON.stringify({ id: snapshot.id, state: snapshot.state }));
+        if (bytes.length > 4_000_000) throw new Error("项目快照文件过大。");
+        await atomicFile(path.join(directory, name), bytes);
+        links.set(snapshot, name);
+        created.push(snapshot);
+      }
+      await writeEnvelope(journal, next.current, next.snapshots);
+    } catch (error) {
+      for (const snapshot of created) {
+        await discard(links.get(snapshot));
+        links.delete(snapshot);
+      }
+      throw error;
+    }
     pending = next;
     await recover();
   }
@@ -163,7 +248,7 @@ export async function createProjectStore(root) {
       if (error.code !== "ENOENT") throw error;
     }
     if (journalBytes !== undefined) {
-      pending = validateProjectEnvelope(JSON.parse(journalBytes));
+      pending = await loadProjectEnvelope(directory, JSON.parse(journalBytes), { journal: true, links });
       await recover();
     }
     let raw;
@@ -175,7 +260,7 @@ export async function createProjectStore(root) {
     }
     if (raw !== undefined) {
       try {
-        envelope = await loadProjectEnvelope(directory, raw);
+        envelope = await loadProjectEnvelope(directory, raw, { links });
         if (raw.current.schemaVersion === 1) {
           await copyFile(
             filename,
@@ -190,6 +275,7 @@ export async function createProjectStore(root) {
         throw new Error(`项目数据无法读取，原文件已保留：${error.message}`);
       }
     } else if (!envelope) {
+      checkMissingIndex(await readdir(directory));
       envelope = { current: initialState(), snapshots: [] };
       await persist(envelope);
     }

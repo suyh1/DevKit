@@ -16,7 +16,7 @@ import { restoredServices, sharingServices, sharingAliases, hasLegacySharing, vi
 import { createSharingAudit, matchesPassword, passwordRecord, restoreVisitor, storeVisitor, updateVisitors } from './sharing-visitors.mjs';
 import { webTransferLimit } from './lan-sftp.mjs';
 import { builtInWorkspaces, isEntryKey } from '../shared/workspace-plugins.mjs';
-import { sharedPluginSnapshot, workspacePluginFor, protocolOperation } from './workspace-plugins.mjs';
+import { portalPluginReads, sharedPluginSnapshot, workspacePluginFor, protocolOperation } from './workspace-plugins.mjs';
 import { officialPlugins } from './official-plugins.mjs';
 
 const auditActions = new Set(['command', 'replace-begin', 'replace-finish', 'replace-restore', 'apply-draft', 'restore-backup', 'restore-disk', 'reload-restored', 'save-files', 'config-save', 'create', 'upsert', 'remove', 'start', 'stop', 'send', 'save-library', 'restore-library', 'startup-install', 'startup-remove', 'console-claim', 'toggle', 'export']);
@@ -75,7 +75,8 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
     sessions.clear();
     workspaces.close();
   }
-  const declarations = () => managers.pluginServices?.declarations?.() ?? sharingDeclarations(officialPlugins?.runtime().registry);
+  const readPortalPlugins = portalPluginReads(() => officialPlugins?.runtime());
+  const declarations = (plugins = officialPlugins) => managers.pluginServices?.declarations?.() ?? sharingDeclarations(plugins?.runtime()?.registry);
   const fromDisk = (value, schema = declarations()) => restoredServices({ ...value, providers: settings.providers }, schema);
   const status = () => {
     const schema = declarations();
@@ -196,7 +197,19 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           });
         if (['GET','HEAD'].includes(request.method) && url.pathname.startsWith('/assets/') && context.allowed.has(url.pathname))
           return await serveAsset(dist, url.pathname.slice(1), request, response);
-        const schema = declarations();
+        const token =
+          /(?:^|;\s*)devkit_project_session=([a-f0-9]{64})(?:;|$)/.exec(
+            request.headers.cookie || "",
+          )?.[1];
+        const pluginRequest = url.pathname === '/api/official-plugins' || url.pathname.startsWith('/official-plugins/assets/');
+        let plugins = officialPlugins;
+        if (pluginRequest && request.method === 'GET' && officialPlugins && sessions.has(token)) {
+          plugins = await readPortalPlugins();
+          if (response.destroyed) return;
+          if (context !== activeContext || publication !== context.settings)
+            return json(409, { error: '共享设置已变化，请重试。' });
+        }
+        const schema = declarations(plugins);
         const published = restoredServices(publication, schema);
         const publicSection = /^\/([a-z][a-z0-9-]*)\//.exec(url.pathname)?.[1];
         if (publicSection && published[publicSection]?.enabled && managers.pluginServices?.publicRoute?.(publicSection)) {
@@ -208,10 +221,6 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           request.headers.origin !== origin
         )
           return json(403, { error: "拒绝跨来源操作。" });
-        const token =
-          /(?:^|;\s*)devkit_project_session=([a-f0-9]{64})(?:;|$)/.exec(
-            request.headers.cookie || "",
-          )?.[1];
         const session = sessions.get(token);
         const visitor = session?.visitor ? visitorsFor(publication).find(item => item.name === session.visitor) : undefined;
         const authorized = !!session && session.expires > Date.now() && (session.visitor ? !!visitor : publication.allowDefault !== false);
@@ -226,7 +235,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
         const capabilities = authorized ? { ...sharingAliases(services), services:publishedScope, visitor: session.visitor, ...scopeIdentity(visitor) } : {};
         function guestSnapshot(live, identity, grants, record) {
           const access = { visitor:identity, services:grants, ...scopeIdentity(record) };
-          const data = { ...sharedPluginSnapshot(officialPlugins, live), access };
+          const data = { ...sharedPluginSnapshot(plugins, live), access };
           return { ...data, version:createHash('sha256').update(JSON.stringify(data)).digest('hex') };
         }
         function bootstrap(...args) {
@@ -236,7 +245,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           try { return {pluginSnapshot:guestSnapshot(...args)}; }
           catch { return {}; }
         }
-        if (url.pathname === '/api/official-plugins' || url.pathname.startsWith('/official-plugins/assets/')) {
+        if (pluginRequest) {
           if (!authorized) return json(401, { error: '请先登录共享工作台。' });
           if (request.method !== 'GET') return json(405, { error: '共享访客只能查看已开放的插件。' });
           if (url.pathname === '/api/official-plugins') {
@@ -244,7 +253,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             if (request.headers['x-devkit-plugin-version'] === snapshot.version) return json(204);
             return json(200, snapshot);
           }
-          const { revisions, searchId } = sharedPluginSnapshot(officialPlugins, services);
+          const { revisions, searchId } = sharedPluginSnapshot(plugins, services);
           const prefix = searchId && '/official-plugins/assets/' + searchId + '/';
           if (prefix && url.pathname.startsWith(prefix)) {
             const name = url.pathname.slice(prefix.length);

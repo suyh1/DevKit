@@ -15,6 +15,7 @@ import { missingResourceLink, ResourceLink, useWorkspaceResource } from './works
 import './logs.css';
 import './operation-views.css';
 import { LogHistory } from './LogHistory';
+import { nextLogDelay, readLogBurst } from './live-log';
 
 type Stream = LogRead & { text: string; notice?: string; appended?: string };
 function mask(text: string) { return text.replace(/(\bBearer\s+)[A-Za-z0-9._~+/=-]+/gi, '$1[已隐藏]').replace(/((?:password|passwd|secret|token|api[_-]?key)["']?\s*[:=]\s*["']?)[^\s,"'}&]+/gi, '$1[已隐藏]'); }
@@ -199,7 +200,7 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
 function LogPane({ active, source, focused, tracking, refreshSeconds, query, regex, level, redact, exportLog, close }: { active:boolean; source: LogSource; focused: boolean; tracking: boolean; refreshSeconds: number; query: string; regex: boolean; level: string; redact: boolean; exportLog: () => void; close: () => void }) {
   const [history,setHistory]=useState(false);
   const [readingAbove, setReadingAbove] = useState(false);
-  const filter = useRef<{ worker: Worker; options?: string; input: string } | undefined>(undefined);
+  const filter = useRef<{ worker: Worker; options?: string; input: string; busy?: boolean } | undefined>(undefined);
   const previousTop = useRef(0);
   function stopFilter() {
     filter.current?.worker.terminate();
@@ -215,21 +216,23 @@ function LogPane({ active, source, focused, tracking, refreshSeconds, query, reg
     if (!tracking) return;
     const controller = new AbortController(), id = source.id;
     let timer: ReturnType<typeof setTimeout>;
-    function update(item: LogRead) {
-      if (controller.signal.aborted) return;
-      if (!item.error) cursor.current = item.cursor ?? null;
-      setStream(old => {
-        if (item.error) return { ...old, ...item, text: old?.text || '' };
-        const content = (item.reset ? '' : old?.text || '') + (item.text || ''), clipped = content.length > 262144;
-        return { ...item, text: content.slice(-262144), appended: item.reset ? undefined : item.text, notice: clipped ? '本页最多保留 256 Ki 字符，较早内容已丢弃。' : item.reset && old?.cursor ? '文件被替换、截断或应用已重启，已开始新的输出段。' : item.truncated ? '仅加载来源最近的有界日志，较早内容未载入。' : item.available === false ? '控制台尚未运行，等待主机输出。' : old?.notice };
-      });
-    }
+    const active = () => !controller.signal.aborted && !document.hidden;
     async function read() {
-      try {
-        if (document.hidden) return;
-        update(await readLiveLog(id, cursor.current, !redact, controller.signal));
-      } catch (failure) { update({ id, error: (failure as Error).message }); }
-      finally { if (!controller.signal.aborted) timer = setTimeout(() => void read(), refreshSeconds * 1000); }
+      // Do not keep replacing a slow regexp worker before its timeout fires.
+      if (active() && filter.current?.busy) {
+        timer = setTimeout(read, 100);
+        return;
+      }
+      const { item, error, catchUp } = await readLogBurst(cursor.current,
+        position => readLiveLog(id, position, !redact, controller.signal), active);
+      if (controller.signal.aborted) return;
+      if (item) cursor.current = item.cursor ?? null;
+      if (item || error) setStream(old => {
+        if (!item) return { ...old, id, error, text: old?.text || '' };
+        const content = (item.reset ? '' : old?.text || '') + (item.text || ''), clipped = content.length > 262144;
+        return { ...item, error, text: content.slice(-262144), appended: item.reset ? undefined : item.text, notice: clipped ? '本页最多保留 256 Ki 字符，较早内容已丢弃。' : item.reset && old?.cursor ? '文件被替换、截断或应用已重启，已开始新的输出段。' : item.truncated ? '仅加载来源最近的有界日志，较早内容未载入。' : item.available === false ? '控制台尚未运行，等待主机输出。' : old?.notice };
+      });
+      timer = setTimeout(read, nextLogDelay(refreshSeconds, catchUp && active()));
     }
     void read();
     return () => { controller.abort(); clearTimeout(timer); };
@@ -248,6 +251,7 @@ function LogPane({ active, source, focused, tracking, refreshSeconds, query, reg
       input: '',
     };
     const { worker, input } = current;
+    current.busy = true;
     const addition = stream?.appended;
     const drop = input.length + (addition?.length ?? 0) - text.length;
     const delta = current.options === options && addition !== undefined && drop >= 0 && drop <= input.length && input.slice(drop) + addition === text;
@@ -261,7 +265,7 @@ function LogPane({ active, source, focused, tracking, refreshSeconds, query, reg
       if (!pending) return;
       if (data.error) { fail('筛选表达式无效：' + data.error); return; }
       pending = false; clearTimeout(timer);
-      current.options = options; current.input = text;
+      current.options = options; current.input = text; current.busy = false;
       setFilterError('');
       setFiltered(previous => data.append ? previous + data.text : data.text);
     };
@@ -292,7 +296,7 @@ function LogPane({ active, source, focused, tracking, refreshSeconds, query, reg
     }} tabIndex={0} aria-label={`${source.name} 日志内容`}>{filterError ? '' : filtered || (stream ? '暂无匹配的日志行。' : '正在连接来源…')}</pre>
     <footer>
       <div className="log-pane-status">
-        <span role="status">{notice || (readingAbove && follow ? '已暂停跟随，滚动到底部恢复。' : stream?.notice) || '只读追踪 · 不修改原文件'}</span>
+        <span role="status">{tracking && stream?.more && !stream.error && '还有未读日志。'}{notice || (readingAbove && follow ? '已暂停跟随，滚动到底部恢复。' : stream?.notice) || '只读追踪 · 不修改原文件'}</span>
         <small>{stream?.checkedAt ? new Date(stream.checkedAt).toLocaleTimeString() : '等待读取'}</small>
       </div>
       <div className="log-pane-links">

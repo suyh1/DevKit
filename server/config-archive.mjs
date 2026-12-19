@@ -5,7 +5,9 @@ import { lstat, open, readdir, realpath } from 'node:fs/promises';
 import { Readable, addAbortSignal } from 'node:stream';
 import { encryptArchive } from './config-encryption.mjs';
 import { atomicFile } from './atomic-file.mjs';
-import { monitorSegment, monitorSegments } from './monitor-history.mjs';
+import { monitorSegment, monitorSegments, tailByteLimit } from './monitor-history.mjs';
+import { projectProfile, projectSnapshot } from './config-layout.mjs';
+import { profileFilename, projectSnapshotFiles } from './project-store.mjs';
 
 const lockDirectories = new Set(['', 'http', 'jar', 'monitor', 'nginx']);
 export const configRestoreDirectory = '.devkit-restore';
@@ -131,32 +133,56 @@ async function openMember(file) {
   return handle.createReadStream({ start: 0 });
 }
 
-// The monitor index and immutable history segments form a single commit.
-// Retain the exact index bytes and pin only the immutable segments they name.
-// An open index handle would prevent atomic replacement on Windows throughout
-// a slow download, including when the user removes a monitor.
-async function monitorSnapshot(folder) {
+// Capture one generation per store. Keep replaceable files in memory to
+// release Windows handles before streaming. Only immutable large files stay
+// pinned, never more than 100 monitor checkpoints and 30 project snapshots.
+async function storeSnapshot(folder, group) {
   for (let attempt = 0; ; attempt++) {
     const pinned = [];
-    async function pin(name) {
+    async function pin(name, bufferLimit) {
       const filename = path.join(folder, name);
       const stat = await lstat(filename, { bigint: true });
       if (!stat.isFile()) throw changed();
       const handle = await openChecked({ filename, stat });
-      pinned.push({ name: 'configs/monitor/' + name, filename, stat, handle });
-      return handle;
+      const item = { name: 'configs/' + group + '/' + name, filename, stat, handle };
+      pinned.push(item);
+      if (bufferLimit !== undefined) {
+        if (stat.size > bufferLimit) throw new Error('配置文件过大，无法备份。');
+        item.bytes = await handle.readFile();
+        await handle.close();
+        delete item.handle;
+        if (BigInt(item.bytes.length) !== stat.size) throw changed();
+      }
+      return item;
     }
+    const hasJournal = () => lstat(path.join(folder, '.projects-pending.json')).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    });
     try {
-      const index = await pin('monitors.json');
-      if (pinned[0].stat.size > 128_000_000n) throw new Error('监控存储超过 128 MB。');
-      const bytes = await index.readFile();
-      await index.close();
-      delete pinned[0].handle;
-      if (BigInt(bytes.length) !== pinned[0].stat.size) throw changed();
-      pinned[0].bytes = bytes;
-      const data = JSON.parse(bytes.toString('utf8'));
-      if (data?.schemaVersion === 2) {
-        for (const name of monitorSegments(data).keys()) await pin(name);
+      const pending = group === 'projects' && await hasJournal();
+      const index = await pin(group === 'monitor' ? 'monitors.json' :
+        pending ? '.projects-pending.json' : 'projects.json', 128_000_000);
+      const data = JSON.parse(index.bytes.toString('utf8'));
+      if (group === 'monitor') {
+        if ([2, 3].includes(data?.schemaVersion)) {
+          for (const name of monitorSegments(data).keys())
+            await pin(name, name.startsWith('samples-v3-') ? tailByteLimit : undefined);
+        }
+      } else {
+        for (const name of projectSnapshotFiles(data).keys()) await pin(name);
+        // The pending journal contains all current profiles. During a save
+        // none of the old index or partially updated profiles are needed.
+        if (!pending && data.current?.schemaVersion === 2) {
+          if (!Array.isArray(data.current.profiles) || data.current.profiles.length > 30) throw new Error('项目索引无效。');
+          let remaining = 16_000_000;
+          for (const { id } of data.current.profiles) {
+            const item = await pin(profileFilename(id), remaining);
+            remaining -= item.bytes.length;
+          }
+          if (await hasJournal()) throw changed();
+          // If a save finished during collection, start over at the new index.
+          await (await openChecked(index)).close();
+        }
       }
       return pinned;
     } catch (error) {
@@ -177,7 +203,7 @@ export async function configArchive(directory, signal, plugins) {
   let offlineRoot;
   const inventory = plugins && await backupInventory(root, plugins);
   const directories = [], files = [];
-  let pins = [];
+  const pins = [];
   const closePins = () => Promise.allSettled(pins.map(item => item.handle?.close()));
   async function collect(relative) {
     signal?.throwIfAborted();
@@ -187,13 +213,18 @@ export async function configArchive(directory, signal, plugins) {
     if (directories.length + files.length > configArchiveEntryLimit) throw new Error('配置文件和目录过多，无法导出。');
     const entries = await readdir(folder, { withFileTypes: true });
     const monitor = relative === 'monitor' && entries.some(entry => entry.isFile() && entry.name === 'monitors.json');
-    if (monitor) {
-      pins = await monitorSnapshot(folder);
-      files.push(...pins);
+    const projects = relative === 'projects' && entries.some(entry => entry.isFile() &&
+      (entry.name === 'projects.json' || entry.name === '.projects-pending.json'));
+    const captured = monitor || projects ? await storeSnapshot(folder, relative) : [];
+    if (captured.length) {
+      pins.push(...captured);
+      files.push(...captured);
       if (directories.length + files.length > configArchiveEntryLimit) throw new Error('配置文件和目录过多，无法导出。');
     }
     for (const entry of entries) {
-      if (monitor && pins.length && (entry.name === 'monitors.json' || monitorSegment.test(entry.name))) continue;
+      if (captured.length && entry.isFile() && (monitor
+        ? entry.name === 'monitors.json' || monitorSegment.test(entry.name)
+        : ['projects.json', '.projects-pending.json'].includes(entry.name) || projectSnapshot.test(entry.name) || projectProfile.test(entry.name))) continue;
       if (!entry.isDirectory() && !entry.isFile()) continue;
       if (!relative && [configRestoreDirectory, inventoryName].includes(entry.name.toLowerCase())) continue;
       if (relative === 'sharing' && entry.name === 'archive-products') continue;

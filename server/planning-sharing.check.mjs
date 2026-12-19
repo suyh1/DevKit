@@ -2,6 +2,8 @@ import { prepareProjectConfigs } from './project-configs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdir, mkdtemp, readFile, realpath, rm, rmdir, symlink, unlink, writeFile } from 'node:fs/promises';
@@ -217,4 +219,49 @@ test('directory page cache refreshes names and filters when the directory change
     assert.doesNotMatch(next, /item-104/);
     assert.equal((await fetch(url + 'item-104')).status, 404);
   } finally { await shares.close(); }
+}));
+
+test('directory browsing shares scans but sorts only search hits beyond the cache limit', t => fixture(async root => {
+  const folders = ['cached', 'large'].map(name => path.join(root, name));
+  for (const folder of folders) await mkdir(folder);
+  const shares = await createFileShares(path.join(root, 'configs'));
+  const original = fs.readdir;
+  let scans = 0, excludedChecks = 0;
+  const mock = t.mock.method(fs, 'readdir', async (dir, options) => {
+    if (!folders.includes(dir)) return original(dir, options);
+    scans++;
+    const count = dir === folders[0] ? 25_000 : 25_001;
+    // Keep simultaneous HTTP requests in the same enumeration.
+    await new Promise(resolve => setTimeout(resolve, 100));
+    return Array.from({length: count}, (_, index) => {
+      const n = count - index;
+      return { name: (n <= 102 ? 'hit-' : 'other-') + n, isFile: () => true,
+        isDirectory() { if (n > 102) excludedChecks++; return false; } };
+    });
+  });
+  syncBuiltinESMExports();
+  try {
+    const state = await shares.request('save', { revision: 0, value: {
+      name: '目录', paths: folders, enabled: true, published: true, port: await freePort(),
+    } });
+    const read = async query => {
+      const response = await fetch(state.shares[0].links[0] + query);
+      assert.equal(response.status, 200);
+      return response.text();
+    };
+    const [first, second] = await Promise.all([read('1/?q=hit-'), read('1/?q=HIT-&page=2')]);
+    assert.equal(scans, 1);
+    assert.equal(excludedChecks, 25_001 - 102, 'non-matching rows are inspected only for admission');
+    assert.match(first, /hit-100/);
+    assert.doesNotMatch(first, /hit-101/);
+    assert.match(second, /hit-101/);
+    assert.match(await read('1/?page=251'), /other-25001/);
+    assert.equal(scans, 2, 'oversize results are not retained');
+    assert.match(await read('0/?q=hit-'), /hit-100/);
+    assert.match(await read('0/?page=250'), /other-25000/);
+    assert.equal(scans, 3, 'the boundary-sized directory remains cached');
+  } finally {
+    mock.mock.restore(); syncBuiltinESMExports();
+    await shares.close();
+  }
 }));

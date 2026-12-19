@@ -5,7 +5,7 @@ import net from 'node:net';
 import https from 'node:https';
 import http from 'node:http';
 import { normalizeContentRule, checkContent, monitorBodyLimit } from '../shared/monitor-content.mjs';
-import { monitorHistory } from './monitor-history.mjs';
+import { checkMissingMonitorIndex, monitorHistory } from './monitor-history.mjs';
 import { acquireProjectLock } from './project-lock.mjs';
 import { resolveProject } from '../shared/projects.mjs';
 
@@ -131,9 +131,10 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
   try {
     if ((await stat(filename).catch(error => { if (error.code !== 'ENOENT') throw error; }))?.size > 128000000) fail('监控存储超过 128 MB。');
     const raw = await readFile(filename, 'utf8').catch(error => { if (error.code !== 'ENOENT') throw error; });
-    if (raw !== undefined) {
+    if (raw === undefined) await checkMissingMonitorIndex(folder);
+    else {
       const parsed = JSON.parse(raw);
-      if (![1, 2].includes(parsed.schemaVersion) || !Number.isSafeInteger(parsed.revision) || parsed.revision < 0 || !Array.isArray(parsed.monitors) || parsed.monitors.length > 100 || !parsed.runtime || typeof parsed.runtime !== 'object' || Array.isArray(parsed.runtime)) fail('监控存储格式无效。');
+      if (![1, 2, 3].includes(parsed.schemaVersion) || !Number.isSafeInteger(parsed.revision) || parsed.revision < 0 || !Array.isArray(parsed.monitors) || parsed.monitors.length > 100 || !parsed.runtime || typeof parsed.runtime !== 'object' || Array.isArray(parsed.runtime)) fail('监控存储格式无效。');
       parsed.monitors = parsed.monitors.map(normalizeMonitor);
       parsed.notifications ??= [];
       if (!Array.isArray(parsed.notifications) || parsed.notifications.length > 200 || parsed.notifications.some(item => !item || !['down', 'up','certificate'].includes(item.event) || typeof item.id !== 'string' || !parsed.monitors.some(monitor => monitor.id === item.monitorId) || !Number.isSafeInteger(item.attempts) || item.attempts < 0 || item.attempts > 2 || !Number.isFinite(item.nextAt))) fail('Webhook 通知队列无效。');

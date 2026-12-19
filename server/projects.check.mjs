@@ -268,6 +268,43 @@ test("configs migration preserves snapshots/settings/source, is idempotent and f
     await assert.rejects(access(path.join(copied, ".lock")));
   }));
 
+test("automatic migration resumes identical copies but never overwrites orphaned profiles or snapshots", async () =>
+  temporary(async root => {
+    const legacy = path.join(root, 'legacy');
+    const source = await createProjectStore(legacy);
+    const state = await source.save(fixture(), 0);
+    const snapshot = await source.backup('valid');
+    await source.close();
+    const directory = path.join(legacy, 'projects');
+    const index = JSON.parse(await readFile(path.join(directory, 'projects.json'), 'utf8'));
+    const profile = profileFilename('default');
+    const saved = index.snapshots[0].file;
+    const conflicts = [profile, saved, profileFilename('another'), 'snapshot-v1-87654321-4321-4321-4321-123456789abc.json'];
+    for (const [i, name] of conflicts.entries()) {
+      const destination = path.join(root, 'install-' + i);
+      const target = path.join(destination, 'projects');
+      await mkdir(target, { recursive: true });
+      const bytes = i < 2 ? await readFile(path.join(directory, name)) : Buffer.from('keep');
+      bytes[0] ^= 1;
+      await writeFile(path.join(target, name), bytes);
+      await assert.rejects(prepareProjectConfigs(destination, [directory]), /索引缺失.*原文件已保留/);
+      assert.deepEqual(await readdir(target), [name]);
+      assert.deepEqual(await readFile(path.join(target, name)), bytes);
+    }
+    const destination = path.join(root, 'resume'), target = path.join(destination, 'projects');
+    await mkdir(target, { recursive: true });
+    for (const name of [profile, saved]) await cp(path.join(directory, name), path.join(target, name));
+    const before = await stat(path.join(target, saved), { bigint: true });
+    await prepareProjectConfigs(destination, [directory]);
+    const after = await stat(path.join(target, saved), { bigint: true });
+    assert.deepEqual([after.ino, after.mtimeNs], [before.ino, before.mtimeNs]);
+    const recovered = await createProjectStore(destination);
+    try {
+      assert.deepEqual(await recovered.get(), state);
+      assert.deepEqual(await recovered.snapshot(snapshot), state);
+    } finally { await recovered.close(); }
+  }));
+
 test("flat configs are grouped under the root lock, preserving unknown files and refusing collisions", async () =>
   temporary(async root => {
     const files = [
@@ -415,16 +452,89 @@ test("corrupt data is preserved and simultaneous host processes cannot share a d
 test("snapshot retention is bounded to thirty and copied read results cannot mutate the store", async () =>
   temporary(async (folder) => {
     const store = await createProjectStore(folder);
+    const directory = path.join(folder, 'projects');
     try {
       const first = await store.get();
       first.profiles[0].name = "outside";
       assert.equal((await store.get()).profiles[0].name, "默认方案");
       for (let index = 0; index < 32; index++)
         await store.backup(`snapshot ${index}`);
-      assert.equal((await store.snapshots()).length, 30);
+      const snapshots = await store.snapshots();
+      assert.equal(snapshots.length, 30);
+      assert.equal(snapshots.at(-1).name, 'snapshot 2');
+      assert.ok(snapshots.every(item => !('file' in item)));
+      const index = JSON.parse(await readFile(path.join(directory, 'projects.json'), 'utf8'));
+      const names = index.snapshots.map(item => item.file);
+      assert.ok(index.snapshots.every(item => item.file && !('state' in item)));
+      assert.deepEqual((await readdir(directory)).filter(file => file.startsWith('snapshot-')).sort(), names.sort());
     } finally {
       await store.close();
     }
+  }));
+test("a large project history reuses immutable snapshots and recovers after journal publication", async () =>
+  temporary(async folder => {
+    const directory = path.join(folder, 'projects'), file = name => path.join(directory, name);
+    const index = async () => JSON.parse(await readFile(file('projects.json'), 'utf8'));
+    const state = fixture();
+    state.profiles[0].projects = Array.from({ length: 300 }, (_, i) => ({
+      ...project, id: 'id' + i, code: 'code' + i, query: [], description: 'x'.repeat(650),
+    }));
+    let store = await createProjectStore(folder);
+    const saved = await store.save(state, 0);
+    const id = await store.backup('before rename');
+    const { snapshots } = await index();
+    const history = file(snapshots[0].file);
+    const previous = await stat(history, { bigint: true });
+    assert.ok(previous.size > 200000n);
+    assert.ok((await stat(file('projects.json'))).size < 1000);
+    await store.close();
+    store = await createProjectStore(folder);
+    const renamed = structuredClone(saved);
+    renamed.profiles[0].projects[0].name = 'updated';
+    const profile = file(profileFilename('default'));
+    await rm(profile);
+    await mkdir(profile);
+    await assert.rejects(store.save(renamed, 1));
+    await store.close();
+    const pending = JSON.parse(await readFile(file('.projects-pending.json'), 'utf8'));
+    assert.deepEqual(pending.snapshots.slice(1), snapshots);
+    assert.ok(pending.snapshots.every(item => item.file && !('state' in item)));
+    await rmdir(profile);
+    store = await createProjectStore(folder);
+    try {
+      assert.equal((await store.get()).profiles[0].projects[0].name, 'updated');
+      assert.deepEqual(await store.snapshot(id), saved);
+      assert.deepEqual((await index()).snapshots, pending.snapshots);
+      const current = await stat(history, { bigint: true });
+      assert.equal(current.mtimeNs, previous.mtimeNs);
+      assert.equal(current.ino, previous.ino);
+      assert.equal((await store.restore(id, 2)).profiles[0].projects[0].name, project.name);
+      await assert.rejects(access(file('.projects-pending.json')), { code: 'ENOENT' });
+    } finally { await store.close(); }
+  }));
+test('project snapshot file failures preserve the committed generation and reject invalid references', async () =>
+  temporary(async folder => {
+    const store = await createProjectStore(folder);
+    const directory = path.join(folder, 'projects'), index = path.join(directory, 'projects.json');
+    const pending = path.join(directory, '.projects-pending.json');
+    await store.save(fixture(), 0);
+    const raw = JSON.parse(await readFile(index, 'utf8'));
+    const name = raw.snapshots[0].file;
+    await mkdir(pending);
+    await assert.rejects(store.backup('rejected'));
+    await rmdir(pending);
+    assert.deepEqual((await readdir(directory)).filter(file => file.startsWith('snapshot-')), [name]);
+    assert.deepEqual(JSON.parse(await readFile(index, 'utf8')), raw);
+    await store.close();
+    const snapshot = path.join(directory, name);
+    const bytes = await readFile(snapshot, 'utf8');
+    await writeFile(snapshot, JSON.stringify({ ...JSON.parse(bytes), id: 'different' }));
+    await assert.rejects(createProjectStore(folder), /快照文件与索引不匹配/);
+    await writeFile(snapshot, bytes);
+    raw.snapshots[0].file = '../' + name;
+    await writeFile(index, JSON.stringify(raw));
+    await assert.rejects(createProjectStore(folder), /快照索引无效/);
+    assert.equal(await readFile(snapshot, 'utf8'), bytes);
   }));
 test("LAN gateway authenticates, enforces viewer/editor and blocks toolkit, traversal and cross-origin writes", async () =>
   temporary(async (folder) => {

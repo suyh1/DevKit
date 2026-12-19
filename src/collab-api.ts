@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { remoteRequest } from './workspace-remote';
 
 export type CollabModule = string;
@@ -49,7 +49,7 @@ export function useLive<T>(active: boolean, load: () => Promise<T>, interval = 2
       sequence.current++;
     };
   }, [active, refresh, interval]);
-  return { value, refresh, error };
+  return useMemo(() => ({ value, refresh, error }), [value, refresh, error]);
 }
 export function useCollabList<T>(module: CollabModule, active: boolean) {
   const cache = useRef<{ version?: string; items: T[] }>({ items: [] });
@@ -69,7 +69,7 @@ export function useOperation() {
   const lock = useRef(false);
   const [busy, setBusy] = useState(false),
     [message, setMessage] = useState('');
-  async function run(job: () => Promise<void | string>) {
+  const run = useCallback(async (job: () => Promise<void | string>) => {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
@@ -82,6 +82,6 @@ export function useOperation() {
       lock.current = false;
       setBusy(false);
     }
-  }
-  return { busy, message, run, clear: () => setMessage('') };
+  }, []);
+  return useMemo(() => ({ busy, message, run, clear: () => setMessage('') }), [busy, message, run]);
 }

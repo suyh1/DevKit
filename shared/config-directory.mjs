@@ -5,8 +5,9 @@ export const configDirectory = [
     '.lock': '运行期间防止重复写入的锁，部分子目录也会生成。',
   } },
   { path: 'projects/', title: '项目、档案与快照', files: {
-    'projects.json': '档案索引、修订号和最近 30 份快照。',
+    'projects.json': '档案索引、修订号和最近 30 份快照的清单。',
     'profile-*.json': '每份档案的项目和变量。',
+    'snapshot-v1-*.json': '每份项目快照的完整内容。',
     '.projects-pending.json': '恢复未完成的多文件保存。',
     'projects.v1.backup.json': '旧版项目数据转换前的备份。',
     'migration.json': '旧配置的迁移来源与时间。',
@@ -34,6 +35,8 @@ export const configDirectory = [
   } },
   { path: 'monitor/', title: '监控中心', files: {
     'monitors.json': '监控项、采样结果和故障事件。',
+    'samples-v2-*.json': '监控历史分卷。',
+    'samples-v3-*.json': '最近新增的监控样本，与历史分卷一起保留。',
   } },
   { path: 'lan-hosts/', title: '远程主机与终端凭据', files: {
     'connections.json': '主机连接、信任记录与加密凭据。',

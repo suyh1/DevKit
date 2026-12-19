@@ -121,9 +121,15 @@ module.exports = async (window, output) => {
     assert.equal(await js(`[...document.querySelectorAll('.log-pane pre')].some(e=>e.textContent.includes('INFO started'))`), false);
     await fill('筛选日志内容', ''); await delay(850);
     await fs.writeFile(path.join(output, 'logs-desktop-four.png'), (await window.webContents.capturePage()).toPNG());
-    await click('暂停接收'); await fs.appendFile(path.join(folder, 'app0.log'), 'INFO paused-marker\n'); await delay(2200);
+    await click('暂停接收');
+    // More than one full catch-up burst. The last line must arrive without
+    // waiting a normal refresh interval for every 64 KiB of backlog.
+    await fs.appendFile(path.join(folder, 'app0.log'), ('INFO ' + 'x'.repeat(58) + '\n').repeat(8192) + 'INFO paused-marker\n');
+    await delay(2200);
     assert.equal(await js(`document.querySelector('.log-panels').textContent.includes('paused-marker')`), false);
     await click('继续追踪'); await wait(window.webContents, `document.querySelector('.log-panels').textContent.includes('paused-marker')`);
+    assert.equal(await js(`document.querySelector('.log-pane pre').textContent.split('paused-marker').length`), 2);
+    assert.equal(await js(`document.querySelector('.log-pane-status').textContent.includes('还有未读日志')`), false);
     await js(`document.querySelector('.log-pane [title="清空本页显示"]').click()`); await delay(2300);
     assert.equal(await js(`document.querySelector('.log-pane pre').textContent.includes('paused-marker')`), false, 'Clear retains the cursor');
     await checkFooters(window.webContents, 4);
@@ -159,10 +165,12 @@ module.exports = async (window, output) => {
     const incidentJar = (await ipc('devkitJar','get')).instances.find(item => item.name === '应用 A');
     const incidentTime = Date.parse('2026-11-01T09:00:00Z');
     await fs.appendFile(path.join(folder,'app0.log'),'\n2026-11-01T08:01:00Z outside-window\n2026-11-01T09:00:07Z incident-match token=do-not-display\n');
+    console.log('Checking shared incident details');
     await remote.webContents.executeJavaScript(`location.hash = ${JSON.stringify('#logs/incident:' + incidentTime + ':' + incidentJar.id)}`);
     await wait(remote.webContents,`document.querySelector('.log-center .devkit-panel pre')?.textContent.includes('incident-match')`);
     assert.doesNotMatch(await remote.webContents.executeJavaScript(`document.querySelector('.log-center .devkit-panel pre').textContent`),/outside-window|do-not-display/);
     for (const width of [1440, 768, 390]) {
+      console.log('Checking shared log layout at', width);
       remote.setContentSize(width, 900); await delay(250);
       await checkFooters(remote.webContents, 1);
       assert.equal(await remote.webContents.executeJavaScript(`document.documentElement.scrollWidth<=innerWidth&&document.querySelector('.log-center').scrollWidth<=document.querySelector('.log-center').clientWidth`), true, 'Log layout fits ' + width);
@@ -183,7 +191,8 @@ module.exports = async (window, output) => {
         document.querySelector('.log-pane footer').scrollIntoView({ block: 'nearest', behavior: 'instant' });
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       })()`);
-      remote.show(); remote.focus(); await fs.writeFile(path.join(output, `logs-shared-${width}.png`), (await remote.webContents.capturePage()).toPNG());
+      console.log('Capturing shared log window at', width);
+      remote.show(); remote.focus(); remote.webContents.invalidate(); await fs.writeFile(path.join(output, `logs-shared-${width}.png`), (await remote.webContents.capturePage()).toPNG());
     }
     const monitors = await ipc('devkitMonitor', 'get');
     await ipc('devkitMonitor', 'upsert', { revision: monitors.revision, monitor: {

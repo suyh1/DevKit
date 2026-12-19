@@ -6,7 +6,8 @@ import { TextArea, TextInput } from './TextControl';
 import { fileDigest, uploadIdentity } from './file-digest';
 import ResultPager from './ResultPager';
 import SegmentedControl from './SegmentedControl';
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from 'react';
+import { progressReporter } from './transfer-progress';
 import {
   Upload,
   Download,
@@ -57,11 +58,27 @@ function sharedDestination(text: string | undefined, origin: string | undefined)
     if (url.origin === new URL(origin).origin && url.pathname === '/' && !url.search && !url.username && !url.password) return parseWorkspaceLink(url.hash);
   } catch { /* Other links can still be copied. */ }
 }
+type Reporter = ReturnType<typeof progressReporter>;
+function TransferProgress({ ref, receive, onCancel }: { ref: Ref<Reporter>; receive?: boolean; onCancel: () => void }) {
+  const [value, setValue] = useState('');
+  useImperativeHandle(ref, () => progressReporter(setValue), []);
+  return value ? <p role="status">{value}{' '}
+    <button type="button" onClick={() => {
+      setValue(receive ? '正在取消接收…' : '正在暂停上传…');
+      onCancel();
+    }}>{receive ? '取消接收' : '暂停上传'}</button>
+  </p> : null;
+}
+
+const expiryFormat = new Intl.DateTimeFormat('zh-CN', {
+  month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit',
+});
+
 export function QuickTransfer({ active, edit, directory, origin, quickLink = false }: PageProps & { directory?: string; origin?: string; quickLink?: boolean }) {
   const feed = useCollabList<Entry>('transfer', active);
   const [pickups] = useState(() => publisherPickups(!window.devkitCollab && !quickLink));
   const op = useOperation(),
-    confirm = useConfirmation(),
+    upload = useRef<Reporter>(null),
     picker = useRef<HTMLInputElement>(null),
     cancelled = useRef(false);
   const [pane, setPane] = useState<'send' | 'receive'>('receive');
@@ -75,22 +92,15 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
     observer.observe(bar);
     return () => observer.disconnect();
   }, [edit]);
-  const [now, setNow] = useState(Date.now);
-  const trigger = useRef<HTMLButtonElement | null>(null);
   const [text, setText] = useState(''),
-    [hours, setHours] = useState(24),
-    [filter, setFilter] = useState('all'),
-    [progress, setProgress] = useState('');
+    [hours, setHours] = useState(24);
   useEffect(
     () => () => {
       cancelled.current = true;
     },
     [],
   );
-  const [password, setPassword] = useState(''),
-    [pickupId, setPickupId] = useState(''),
-    [pickup, setPickup] = useState('');
-  const [revealed, setRevealed] = useState<{ id: string; text: string }>();
+  const [password, setPassword] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [queuePage, setQueuePage] = useState(0);
   const pageSize = 30;
@@ -112,8 +122,6 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
     setText(invite);
   });
   const [sender] = useState(() => new DirectSender());
-  const [ready, setReady] = useState<{ id: string; ticket: string }>();
-  const [receiving, setReceiving] = useState('');
   const receiver = useRef<AbortController | null>(null);
   useEffect(() => {
     const protectTransfer = (event: BeforeUnloadEvent) => {
@@ -135,34 +143,6 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
       close();
     };
   }, [sender]);
-  useEffect(() => {
-    if (!active) {
-      setReady(undefined);
-      setRevealed(undefined);
-      setPickupId('');
-      setPickup('');
-    }
-  }, [active]);
-  const closePickup = () => {
-    setPickupId('');
-    setPickup('');
-    op.clear();
-    trigger.current?.focus();
-  };
-  useEffect(() => {
-    if (!active) return;
-    const stamp = Date.now();
-    const expiry = feed.value?.reduce((at, item) => item.expires > stamp ? Math.min(item.expires, at) : at, Infinity);
-    if (feed.value?.some(item => item.expires > now && item.expires <= stamp)) setNow(stamp);
-    const lost = (id: string) => feed.value && !feed.value.some(item => item.id === id && item.expires > stamp);
-    if (pickupId && lost(pickupId)) { setPickupId(''); setPickup(''); op.clear(); }
-    if (revealed && lost(revealed.id)) setRevealed(undefined);
-    if (ready && lost(ready.id)) setReady(undefined);
-    const tick = () => setNow(Date.now());
-    const timer = expiry && Number.isFinite(expiry) ? setTimeout(tick, Math.max(1, expiry - stamp)) : undefined;
-    document.addEventListener('visibilitychange', tick);
-    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', tick); };
-  }, [active, feed.value, now, pickupId, revealed, ready]);
   function choose(selected: File[]) {
     if (!edit || op.busy) return;
     if (!files.length || fileIssue) setQueuePage(0);
@@ -189,7 +169,7 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
         for (const file of files) {
           if (cancelled.current) break;
           currentFile = file;
-          setProgress(`正在发送第 ${sent + 1} / ${total} 项`);
+          upload.current?.(`正在发送第 ${sent + 1} / ${total} 项`, true);
           if (direct) {
             if (typeof RTCPeerConnection === 'undefined') throw new Error('当前浏览器不支持 WebRTC 直传。');
             const published = await collab<PublishedTransfer>('transfer', 'publish', {
@@ -210,7 +190,8 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
             sent++;
             continue;
           }
-          const digest = await fileDigest(file, bytes => setProgress('核对源文件 · ' + sizeOf(bytes)), () => cancelled.current);
+          const digest = await fileDigest(file, bytes => upload.current?.('核对源文件 · ' + sizeOf(bytes), bytes === file.size), () => cancelled.current);
+          if (cancelled.current) break;
           const resume = uploadIdentity(file, digest, hours);
           const published = await collab<PublishedTransfer & { offset?: number; complete?: boolean; binary?: boolean }>('transfer', 'begin', {
             binary: true, resumeToken: resume.token, sha256: digest,
@@ -228,7 +209,7 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
           }
           for (let offset = published.offset || 0; offset < file.size; offset += 1048576) {
             if (cancelled.current) break;
-            setProgress(file.name + ' · ' + sizeOf(offset) + ' / ' + sizeOf(file.size));
+            upload.current?.(file.name + ' · ' + sizeOf(offset) + ' / ' + sizeOf(file.size), offset === (published.offset || 0));
             const chunk = file.slice(offset, offset + 1048576);
             if (published.binary && !window.devkitCollab) {
               const response = await remoteResponse('api/transfer/part', {
@@ -250,6 +231,7 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
             setFileIssue({file, message: '已暂停，再次发送可续传。'});
             break;
           }
+          upload.current?.(file.name + ' · 正在确认接收…', true);
           const finished = await collab<PublishedTransfer>('transfer', 'finish', { id });
           resume.clear();
           pickups.remember({ ...published, ...finished });
@@ -279,28 +261,12 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
         }
         detail = cancelled.current ? '已暂停后续发送。' : currentFile ? `${currentFile.name}：${reason}` : reason;
       } finally {
-        setProgress('');
+        upload.current?.('');
         await feed.refresh();
       }
       return `本次${direct ? '已发布直传' : '已发送'} ${sent} 项，剩余 ${total - sent} 项。${detail}`;
     });
   }
-  async function download(item: Entry, ticket?: string) {
-    if (item.expires <= Date.now()) throw new Error('该项已过期，请联系发送方重新发送。');
-    if (window.devkitCollab) return collab<string>('transfer', 'save-file', { id: item.id, ticket });
-    const url = new URL('api/transfer/download/' + item.id, document.baseURI);
-    if (ticket) url.searchParams.set('ticket', ticket);
-    const link = document.createElement('a');
-    link.href = url.href;
-    link.download = item.name!;
-    link.click();
-    return '已请求下载 ' + item.name + '，可在浏览器下载列表查看进度';
-  }
-  const storedBytes = feed.value?.reduce(
-    (sum, item) => sum + (item.kind === 'file' && !item.direct ? item.size : 0),
-    0,
-  );
-  const entries = (feed.value || []).filter((row) => filter === 'all' || filter === row.kind);
   return (
     <div className="collab-transfer transfer-tasks" data-together={edit && together} data-pane={edit ? pane : 'receive'}>
       {edit && (
@@ -414,18 +380,7 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
           </div>
           <p className="send-summary">{files.length} 个文件 · {sizeOf(files.reduce((sum,file) => sum + file.size,0) + (!direct ? new Blob([text]).size : 0))}{!direct && text.trim() ? ' · 含文字或链接' : ''} · {direct ? '在线直传' : '主机暂存'}{queuePages > 1 && ' · 一次发送所有页'}</p>
           {fileIssue && files.includes(fileIssue.file) && !op.busy && <small>待发送队列已保留。核对文件、有效期与密码后，再次点击发送即可重试。</small>}
-          {progress && (
-            <p role="status">
-              {progress}{' '}
-              <button
-                onClick={() => {
-                  cancelled.current = true;
-                }}
-              >
-                暂停上传
-              </button>
-            </p>
-          )}
+          <TransferProgress ref={upload} onCancel={() => { cancelled.current = true; }} />
           </footer>
           {!!files.length && (
             <section aria-label="待发送文件">
@@ -451,6 +406,73 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
           )}
         </section>
       )}
+      <TransferInbox active={active} edit={edit} directory={directory} origin={origin} quickLink={quickLink}
+        sender={sender} receiver={receiver} op={op} feed={feed} pickups={pickups} />
+    </div>
+  );
+}
+
+const TransferInbox = memo(function TransferInbox({
+  active, edit, directory, origin, quickLink, sender, receiver, op, feed, pickups,
+}: PageProps & {
+  directory?: string; origin?: string; quickLink: boolean; sender: DirectSender;
+  receiver: RefObject<AbortController | null>; op: ReturnType<typeof useOperation>;
+  feed: ReturnType<typeof useCollabList<Entry>>; pickups: ReturnType<typeof publisherPickups>;
+}) {
+  const confirm = useConfirmation();
+  const downloadProgress = useRef<Reporter>(null);
+  const [filter, setFilter] = useState('all');
+  const [now, setNow] = useState(Date.now);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const [pickupId, setPickupId] = useState(''),
+    [pickup, setPickup] = useState('');
+  const [revealed, setRevealed] = useState<{ id: string; text: string }>();
+  const [ready, setReady] = useState<{ id: string; ticket: string }>();
+  useEffect(() => {
+    if (!active) {
+      setReady(undefined);
+      setRevealed(undefined);
+      setPickupId('');
+      setPickup('');
+    }
+  }, [active]);
+  const closePickup = () => {
+    setPickupId('');
+    setPickup('');
+    op.clear();
+    trigger.current?.focus();
+  };
+  useEffect(() => {
+    if (!active) return;
+    const stamp = Date.now();
+    const expiry = feed.value?.reduce((at, item) => item.expires > stamp ? Math.min(item.expires, at) : at, Infinity);
+    if (feed.value?.some(item => item.expires > now && item.expires <= stamp)) setNow(stamp);
+    const lost = (id: string) => feed.value && !feed.value.some(item => item.id === id && item.expires > stamp);
+    if (pickupId && lost(pickupId)) { setPickupId(''); setPickup(''); op.clear(); }
+    if (revealed && lost(revealed.id)) setRevealed(undefined);
+    if (ready && lost(ready.id)) setReady(undefined);
+    const tick = () => setNow(Date.now());
+    const timer = expiry && Number.isFinite(expiry) ? setTimeout(tick, Math.max(1, expiry - stamp)) : undefined;
+    document.addEventListener('visibilitychange', tick);
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', tick); };
+  }, [active, feed.value, now, pickupId, revealed, ready]);
+  async function download(item: Entry, ticket?: string) {
+    if (item.expires <= Date.now()) throw new Error('该项已过期，请联系发送方重新发送。');
+    if (window.devkitCollab) return collab<string>('transfer', 'save-file', { id: item.id, ticket });
+    const url = new URL('api/transfer/download/' + item.id, document.baseURI);
+    if (ticket) url.searchParams.set('ticket', ticket);
+    const link = document.createElement('a');
+    link.href = url.href;
+    link.download = item.name!;
+    link.click();
+    return '已请求下载 ' + item.name + '，可在浏览器下载列表查看进度';
+  }
+  const storedBytes = feed.value?.reduce(
+    (sum, item) => sum + (item.kind === 'file' && !item.direct ? item.size : 0),
+    0,
+  );
+  const entries = (feed.value || []).filter((row) => filter === 'all' || filter === row.kind);
+  return (
       <section className="collab-inbox">
         <div className="collab-bar">
           <h2 className="section-title">
@@ -473,11 +495,7 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
         </FloatingDetails>
         {!pickupId && op.message && <p role="status">{op.message}</p>}
         {feed.error && <p role="status">{feed.value ? '收件箱刷新失败，显示上次读取的内容。' : '收件箱读取失败。'}{feed.error} <button onClick={() => void feed.refresh()}>重试</button></p>}
-        {receiving && (
-          <p role="status">
-            {receiving} <button onClick={() => receiver.current?.abort()}>取消接收</button>
-          </p>
-        )}
+        <TransferProgress receive ref={downloadProgress} onCancel={() => receiver.current?.abort()} />
         {entries.map(item => {
           if (item.expires <= now) return <article className="collab-entry" key={item.id}>
             <div className="entry-glyph"><Inbox /></div>
@@ -507,12 +525,7 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
                 <span>{item.sender}</span>
                 <span>{sizeOf(item.size)}</span>
                 <time dateTime={new Date(item.expires).toISOString()} title={new Date(item.expires).toLocaleString()}>
-                  {new Date(item.expires).toLocaleString('zh-CN', {
-                    month: 'numeric',
-                    day: 'numeric',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}{' '}
+                  {expiryFormat.format(item.expires)}{' '}
                   到期
                 </time>
               </div>
@@ -527,11 +540,11 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
                       receiver.current = controller;
                       try {
                         if (item.expires <= Date.now()) throw new Error('该直传已过期。');
-                        return await receiveDirect(item, ready.ticket, controller.signal, setReceiving);
+                        return await receiveDirect(item, ready.ticket, controller.signal, text => { if (!controller.signal.aborted) downloadProgress.current?.(text); });
                       } finally {
                         receiver.current = null;
                         setReady(undefined);
-                        setReceiving('');
+                        downloadProgress.current?.('');
                       }
                     })
                   }
@@ -661,6 +674,5 @@ export function QuickTransfer({ active, edit, directory, origin, quickLink = fal
           </div>
         )}
       </section>
-    </div>
   );
-}
+});

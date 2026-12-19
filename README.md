@@ -176,9 +176,11 @@ The base installation includes **89 offline tools in 7 categories**. Overview, t
 
 Project Center shows 30 entries per page. Search covers the entire current profile. Probes report results in batches of up to 20. Shared navigation uses the permissions returned at sign-in. Optional search loads separately. Global search requests authorized resources when you enter a query.
 
-Keep a full configuration backup before upgrading. Once a monitor has more than 60 samples, DevKit stores its history in a separate file under `configs/monitor/`. Keep this directory together when migrating. Older releases cannot read split histories. Restore a pre-upgrade backup before downgrading.
+**Back up the entire `configs` directory before upgrading.** DevKit reads existing data. For monitors with more than 60 samples it saves recent changes separately from older history under `configs/monitor/`. Project Center keeps up to 30 snapshots in separate files under `configs/projects/`. Migrate the full directory together. Older releases cannot read the new formats. Save any new work and restore the pre-upgrade backup before downgrading.
 
-Quick Transfer can hash files in the background and upload binary chunks to a compatible host. Older hosts continue to accept Base64. Paused uploads resume from the last confirmed offset in the same tab within ten minutes.
+In Log Center, a pane with unread output catches up in batches and then returns to its usual polling interval. The time shown is the last check. Returning to Nginx resumes unfinished host lookups. Editing a large configuration preserves other pending field values while the file is being parsed.
+
+Quick Transfer can hash files in the background and upload binary chunks to a compatible host. Progress updates are grouped during hashing and uploading. Pausing or finishing a transfer updates the display immediately. Older hosts continue to accept Base64. Paused uploads resume from the last confirmed offset in the same tab within ten minutes.
 
 Use **Ctrl/Cmd + K** to find tasks, tools or visible resources. Search open tabs from the task bar. Narrow layouts collapse categories and switch between the selected task and its directory.
 

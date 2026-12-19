@@ -1,6 +1,18 @@
 import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 import { officialPlugins } from './official-plugins.mjs';
 import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
+import { setImmediate } from 'node:timers/promises';
+
+// Coalesce overlapping portal reads, never a subsequent poll. Take the verified
+// snapshot *after* the wait. Grants and asset checks stay per request.
+export function portalPluginReads(read) {
+  let pending;
+  return () => pending ??= setImmediate().then(() => {
+    pending = undefined;
+    const snapshot = read();
+    return { runtime: () => snapshot };
+  });
+}
 
 export function workspacePluginFor(section, action, registry = officialPlugins?.runtime().registry) {
   if (!registry) return;
