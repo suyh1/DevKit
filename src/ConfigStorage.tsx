@@ -7,7 +7,7 @@ import { useConfirmation } from './Confirmation';
 import { copyText } from './motion-primitives';
 import { downloadBlob } from './files';
 import { isProjectDesktop, projectRequest, type ConfigRestorePreview, type ProjectStorage } from './project-api';
-import { useOfficialPlugins, openPluginManager, type PluginView } from './official-plugins';
+import { useOfficialPlugins, openPluginManager, refreshOfficialPlugins, type PluginView } from './official-plugins';
 import ConfigPluginReview from './ConfigPluginReview';
 
 export default function ConfigStorage({ portal = false, canDownload = true } = {}) {
@@ -29,7 +29,7 @@ export default function ConfigStorage({ portal = false, canDownload = true } = {
 }
 
 function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDownload: boolean; close: () => void }) {
-  const { plugins } = useOfficialPlugins();
+  const { plugins, ready } = useOfficialPlugins();
   const [storage, setStorage] = useState<ProjectStorage>();
   const [feedback, setFeedback] = useState('');
   const [saving, setSaving] = useState(false);
@@ -44,6 +44,27 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
   const restoreInProgress = useRef(false);
   const restoreButton = useRef<HTMLButtonElement>(null);
   const pendingButton = useRef<HTMLButtonElement>(null);
+  const returnToRestore = useRef(false);
+  useEffect(() => {
+    if (restoring) { returnToRestore.current = true; return; }
+    if (!returnToRestore.current) return;
+    returnToRestore.current = false;
+    // The form must be enabled and the confirmation must have left the native
+    // modal layer. Finishing an animation doesn't guarantee either condition.
+    const modal = document.querySelector<HTMLDialogElement>('.confirm-dialog[open]');
+    const focus = () => {
+      if (restoreInProgress.current) return;
+      (restoreButton.current?.disabled ? pendingButton.current : restoreButton.current)?.focus({ preventScroll: true });
+    };
+    if (!modal) { focus(); return; }
+    // A background window can defer the native close event until its next
+    // frame. The open attribute changes synchronously even in that case.
+    const observer = new MutationObserver(() => {
+      if (!modal.open) { observer.disconnect(); focus(); }
+    });
+    observer.observe(modal, { attributes: true, attributeFilter: ['open'] });
+    return () => observer.disconnect();
+  }, [restoring]);
   const confirm = useConfirmation();
   const lastRestore = storage?.restoredConfig ?? (storage?.pluginInventory || storage?.pluginWarning ? storage : undefined);
   function reviewPlugin(id: string, view: PluginView) {
@@ -132,13 +153,6 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
       restoreInProgress.current = false;
       setRestoring(false);
       setRestartRequested(false);
-      requestAnimationFrame(async () => {
-        const closing = document.querySelector('.confirm-dialog[inert][open]');
-        if (closing) await Promise.allSettled(closing.getAnimations().map(animation => animation.finished));
-        requestAnimationFrame(() => {
-          (restoreButton.current?.disabled ? pendingButton.current : restoreButton.current)?.focus({ preventScroll: true });
-        });
-      });
     }
   }
   return <Modal title="工作台配置目录" closeLabel="关闭工作台配置目录" icon={<FolderCog size={19} />} close={close} busy={restoring} className="config-storage-dialog" feedback={restartRequested ? '正在准备重启 DevKit…' : feedback}
@@ -185,7 +199,10 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
     <p>{portal ? '请在共享主机的 DevKit 桌面端恢复配置。独立服务可在主机使用恢复命令。' : '选择 DevKit 导出的 ZIP 或加密备份，核对恢复位置后，DevKit 会自动重启并完成恢复。'}</p>
     <p>服务程序、服务目录中的配置原件、外部私钥等位于 configs 之外的文件需另行备份。</p>
     {storage?.migratedFrom && <p>已从 {storage.migratedFrom} 迁入旧版项目。</p>}
-    <details><summary>目录与文件说明</summary>
+    <details onToggle={event => {
+      if (event.currentTarget.open && !portal && (!ready || plugins.some(item => item.verificationPending)))
+        void refreshOfficialPlugins();
+    }}><summary>目录与文件说明</summary>
     <p>展开目录可查看文件用途。部分文件会在使用对应功能时生成。</p>
     <div className="config-directory-list">{configGuide(plugins).map(group => <details key={JSON.stringify([group.provider,group.path])}>
       <summary><code>{group.path}</code><span>{group.title}</span></summary>

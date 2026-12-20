@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { basicAuthorization, queryRows, withAuthorization, withHeaderRows, withHttpBody, withQueryRows } from './http-builder';
+import { basicAuthorization, createRequestReader, queryRows, withAuthorization, withHeaderRows, withHttpBody, withQueryRows, withRequestField } from './http-builder';
 import { parseHttpConfig } from './http-model';
 import { formatJson } from './tools';
 
@@ -59,5 +59,34 @@ describe('HTTP request editing', () => {
     expect(parseHttpConfig(withHttpBody('{"url":"http://localhost","method":"POST"}', raw, 'json')).body).toBe(raw);
     expect(parseHttpConfig(withHttpBody(config, '', 'json')).body).toBe('');
     expect(formatJson(raw, { indent: '2' })).toContain('9007199254740993');
+  });
+  it('reuses only the current draft and keeps its body as one exact span', () => {
+    const read = createRequestReader(true);
+    const draft = read(config);
+    expect(read(config)).toBe(draft);
+    expect(draft.fields.get('body')?.children).toHaveLength(0);
+    const changed = withRequestField(draft, 'url', 'http://localhost/path');
+    expect(read(changed).url).toBe('http://localhost/path');
+    expect(read(config)).not.toBe(draft);
+    expect(parseHttpConfig(changed).body).toBe('{"id":9007199254740993,"n":1e+30}');
+    expect(() => read('{"url":"a","url":"b"}')).toThrow('重复');
+    expect(() => read('{"headers":{"x":"a","x":"b"}}')).toThrow('重复');
+    expect(() => read('{"headers":{"x":123}}')).toThrow('必须为字符串');
+    expect(() => read('{"body":' + '['.repeat(100) + '0' + ']'.repeat(100) + '}')).toThrow('节点过多');
+    expect(() => read('{"body":[' + '0,'.repeat(99_999) + '0]}')).toThrow('节点过多');
+  });
+  it('handles both patch orders and missing keys, without rewriting equivalent headers', () => {
+    const read = createRequestReader(true);
+    const body = '{"id":9007199254740993,"list":[{"text":"}"}]}';
+    for (const doc of ['{}', '{"headers":{},"body":false}', '{"body":42,"headers":{}}', '{"body":0}', '{"headers":{}}']) {
+      const next = read(withHttpBody(read(doc), body, 'json'));
+      expect(next.fields.get('body')?.raw).toBe(body);
+      expect(next.headers).toEqual([{ key: 'Content-Type', value: 'application/json', enabled: true }]);
+      expect(read(next.source)).toBe(next);
+    }
+    const headers = '{ "content-type" : "application/json", "Other": "abc" }';
+    const draft = read('{"body":0,"headers":' + headers + '}');
+    expect(withHttpBody(draft, body, 'json')).toBe('{"body":' + body + ',"headers":' + headers + '}');
+    expect(read(withHttpBody(draft, body, 'text')).headers).toContainEqual({ key: 'Content-Type', value: 'text/plain', enabled: true });
   });
 });

@@ -395,7 +395,7 @@ app.whenReady().then(async () => {
     const message = trustedMessage(event);
     if (!message) throw new Error('拒绝未知页面的提示请求。');
     let themes = [];
-    try { themes = plugins.snapshot().extensions?.filter(e=>e.tokensVersion===1 && e.surfaces.includes('desktop')) ?? []; }
+    try { themes = plugins.runtime().extensions?.filter(e=>e.tokensVersion===1 && e.surfaces.includes('desktop')) ?? []; }
     catch { /* Recovery prompts must also work if a plugin cannot be read. */ }
     return {...message.options,themes};
   });
@@ -698,8 +698,14 @@ app.whenReady().then(async () => {
   ipcMain.handle('devkit:plugins', async (event, action, id) => {
     if (!trustedDesktop(event)) return { error: '请在 DevKit 桌面端管理官方插件。' };
     try {
-      if (action === 'snapshot') { await awaitDesktop(event, warming); return { data: plugins.snapshot() }; }
+      if (action === 'snapshot') {
+        await awaitDesktop(event, warming);
+        const deferDisabled = id === 'startup';
+        if (!deferDisabled) await awaitDesktop(event, plugins.warm('disabled'));
+        return { data: plugins.snapshot({deferDisabled}) };
+      }
       await awaitDesktop(event);
+      if (['list', 'check', 'install', 'update'].includes(action)) await awaitDesktop(event, plugins.warm('disabled'));
       if (action === 'list') return { data: plugins.list() };
       if (action === 'download-all') {
         if (downloading) throw new Error('正在下载官方插件，请等待本次下载完成。');

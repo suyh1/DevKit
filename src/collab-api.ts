@@ -53,17 +53,47 @@ export function useLive<T>(active: boolean, load: () => Promise<T>, interval = 2
 }
 export function useCollabList<T>(module: CollabModule, active: boolean) {
   const cache = useRef<{ version?: string; items: T[] }>({ items: [] });
+  const sequence = useRef(0);
   return useLive(
     active,
     useCallback(async () => {
+      const ticket = ++sequence.current;
+      const base = cache.current;
       const result = await collab<{ version: string; items?: T[] }>(module, 'list', {
         sync: true,
-        version: cache.current.version,
+        version: base.version,
+        ...(module === 'transfer' && { incremental: true }),
       });
-      if (result.items) cache.current = { version: result.version, items: result.items };
-      return cache.current.items;
+      if (ticket !== sequence.current || !result.items) return cache.current.items;
+      let items = result.items;
+      if (module === 'transfer') {
+        const restored = restoreTransferText(base.items as TextItem[], items as TextItem[]);
+        if (restored) items = restored as T[];
+        else {
+          // Discard an inconsistent delta and ask for a full list once.
+          const full = await collab<{version:string; items:T[]}>(module, 'list', {sync:true});
+          if (ticket !== sequence.current) return cache.current.items;
+          items = full.items;
+          result.version = full.version;
+        }
+      }
+      cache.current = { version: result.version, items };
+      return items;
     }, [module]),
   );
+}
+type TextItem = { id: string; locked?: boolean; text?: string; reuseText?: boolean };
+export function restoreTransferText(previous: TextItem[], items: TextItem[]) {
+  if (!items.some(row => row.reuseText)) return items;
+  const known = new Map(previous.filter(row => !row.locked).map(row => [row.id, row.text]));
+  for (const row of items) {
+    if (!row.reuseText) continue;
+    const text = known.get(row.id);
+    if (row.locked || text === undefined) return;
+    row.text = text;
+    delete row.reuseText;
+  }
+  return items;
 }
 export function useOperation() {
   const lock = useRef(false);

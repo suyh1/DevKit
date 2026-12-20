@@ -8,7 +8,7 @@ import { once } from 'node:events';
 import { groupMembers, hasGroupWitness } from './backend-group.mjs';
 import { promisify } from 'node:util';
 import { createJarManager, jarPaths } from './jar-manager.mjs';
-import { windowsArguments, detectJava, matchesJar, inspectJava, sameProcessBirth } from './jar-process.mjs';
+import { windowsArguments, detectJava, matchesJar, inspectJava, sameProcessBirth, inspectWindowsProcesses } from './jar-process.mjs';
 
 async function fixture(run, dependencies = {}, { ascii = false } = {}) {
   const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'devkit-jar-')));
@@ -177,6 +177,54 @@ test('replacement targets the script or program entry and respects backend permi
   }, fakeRuntime().dependencies);
 });
 
+test('Windows inventory samples preserve argument and process birth information', { skip: process.platform !== 'win32' }, async () => {
+  const batch = await inspectWindowsProcesses([process.pid, process.pid, 0, 1, 'bad', -1]);
+  assert.equal(batch.size, 1);
+  const sample = batch.get(process.pid);
+  const individual = await inspectJava(process.pid);
+  assert.ok(sameProcessBirth(individual, sample));
+  assert.deepEqual(sample.args, individual.args);
+  assert.equal(sample.executable, individual.executable);
+  assert.equal(sample.commandLine, individual.command);
+  assert.ok(sample.memory > 0 && Number.isFinite(sample.cpuSeconds));
+});
+test('service inventory batches only visible PIDs, retries missing records and never reuses samples for commands', async () => {
+  const fake = fakeRuntime(), batches = [], single = [];
+  const dependencies = {
+    ...fake.dependencies,
+    inspect: async pid => { single.push(pid); return fake.dependencies.inspect(pid); },
+    inspectMany: async pids => {
+      batches.push(pids);
+      if (batches.length > 1) throw new Error('batch unavailable');
+      return new Map([[pids[0], fake.processes.get(pids[0])]]);
+    },
+  };
+  await fixture(async ({ add, manager, folder }) => {
+    await add();
+    await writeFile(path.join(folder, 'second.jar'), 'fixture');
+    await writeFile(path.join(folder, 'test.exe'), 'fixture');
+    await add({jar: path.join(folder, 'second.jar')});
+    const state = await add({kind: 'program', program: path.join(folder, 'test.exe')});
+    for (const [index, item] of state.instances.entries()) {
+      const pid = 14001 + index;
+      const paths = jarPaths(item);
+      await writeFile(paths.pidPath, String(pid));
+      const identity = {pid, created: String(pid), executable: fake.java, jar: item.jar};
+      await writeFile(paths.identityPath, JSON.stringify(identity));
+      fake.processes.set(pid, {...identity, args: ['-jar', item.jar]});
+    }
+    const list = () => manager.request('statuses', {}, {allowBackend: false});
+    assert.deepEqual((await list()).map(row => row.state), ['running', 'running']);
+    assert.deepEqual(batches, [[14001, 14002]]);
+    assert.deepEqual(single, [14002]);
+    fake.processes.set(14001, {...fake.processes.get(14001), created: 'reused'});
+    await assert.rejects(manager.request('command', {id: state.instances[0].id, command: 'stop'}), /身份/);
+    assert.equal(single.at(-1), 14001);
+    assert.equal(fake.calls.length, 0);
+    assert.deepEqual((await list()).map(row => row.state), ['unknown', 'running']);
+    assert.equal(batches.length, 2);
+  }, dependencies);
+});
 test('PID reuse, missing PID, malformed PID and legacy PID cannot terminate another process', async () => {
   const fake = fakeRuntime();
   await fixture(async ({ add, manager }) => {

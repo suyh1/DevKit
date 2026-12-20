@@ -6,6 +6,7 @@ import { indentWithTab } from '@codemirror/commands';
 import { HighlightStyle, syntaxHighlighting, StreamLanguage, indentUnit } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import type { EditorLanguage, CodeEditorProps } from './CodeEditor';
+import { replaceEditorText } from './editor-sync';
 
 async function languageSupport(language: EditorLanguage) {
   if (language === 'markdown') return (await import('./knowledge-language')).knowledgeLanguage();
@@ -76,7 +77,7 @@ export default function CodeEditorView(props: CodeEditorProps) {
     if (editor && currentText.current !== props.value) {
       syncing.current = true;
       try {
-        editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: props.value } });
+        editor.dispatch(replaceEditorText(editor.state.doc.length, props.value, !!props.readOnly && !change.current));
         currentText.current = props.value;
       } finally { syncing.current = false; }
     }

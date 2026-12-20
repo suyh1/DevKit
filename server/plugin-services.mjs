@@ -350,7 +350,7 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
   function refresh() {
     if (stopped) return;
     const stamp = plugins.activationStamp?.();
-    const { revisions, registry, plugins:available = [] } = plugins.snapshot();
+    const { revisions, registry, plugins:available = [] } = plugins.snapshot({deferDisabled:true});
     observed = stamp;
     live = registry;
     // Bind preconfigured environment grants to a verified publisher even

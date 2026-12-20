@@ -61,6 +61,14 @@ async function verifyRestore(window, installation, output) {
       await fillPasswords();
       await click(window, panel, '恢复加密备份');
       await wait(() => run(window, `document.querySelector('${confirmation} h2')?.textContent === '恢复配置并重启 DevKit？'`));
+      // Simulate a background window that hasn't delivered the close event
+      // and a looping theme decoration unrelated to the exit transition.
+      await run(window, `{
+        const modal = document.querySelector('${confirmation}');
+        modal.addEventListener('close', event => event.stopImmediatePropagation(), { once: true });
+        const decoration = modal.animate([{ '--test-phase': '0' }, { '--test-phase': '1' }], { duration: 500, iterations: Infinity });
+        document.querySelector('${panel}').addEventListener('close', () => decoration.cancel(), { once: true });
+      }`);
       await run(window, `document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',bubbles:true}))`);
       await wait(() => run(window, `document.activeElement === ${button(panel, '恢复加密备份')}`));
       assert.equal((await run(window, 'window.devkitProjects.request("storage")')).data.pending, undefined);
@@ -118,6 +126,7 @@ async function verifyRestore(window, installation, output) {
           await wait(() => run(window, `document.querySelector('${confirmation} h2')?.textContent === '有未保存的更改'`));
           await click(window, confirmation, '继续编辑');
           await wait(() => run(window, `document.querySelector('${panel}')?.innerText.includes('已取消本次恢复操作')`));
+          await wait(() => run(window, `document.activeElement === ${button(panel, '恢复 configs ZIP')}`));
           assert.equal((await run(window, 'window.devkitProjects.request("storage")')).data.pending, undefined);
         } finally {
           await run(window, "window.removeEventListener('beforeunload', window.keepRestoreDraft)");

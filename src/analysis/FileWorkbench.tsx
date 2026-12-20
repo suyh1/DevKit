@@ -3,7 +3,7 @@ import { localEntry } from '../../shared/workspace-plugins.mjs';
 import { useOfficialPlugins } from '../official-plugins';
 import FloatingDetails from '../FloatingDetails';
 import { TextArea, TextInput } from '../TextControl';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronsLeftRight, ClipboardCopy, Download, FileInput, FileSearch, Play, X } from 'lucide-react';
 import LocalFilePicker from '../LocalFilePicker';
 import SegmentedControl from '../SegmentedControl';
@@ -12,6 +12,7 @@ import {toolClient} from '../tool-clients';
 import FileMeta from '../FileMeta';
 import Skeleton from '../Skeleton';
 import AnalysisTable from './AnalysisTable';
+import { reportPreview } from './report-preview';
 import { byAnalysis } from './catalog';
 import { saveBlob } from '../files';
 import { copyText } from '../motion-primitives';
@@ -21,6 +22,19 @@ import { exportImageSource, imageReport, imageTools, type ImageReport } from './
 import { toolFamily } from '../tool-layout';
 import { focusVisible } from '../surface-layout';
 import './analysis.css';
+
+function ReportTable({ text }: { text: string }) {
+  const preview = useMemo(() => reportPreview(text), [text]);
+  const [expanded, setExpanded] = useState(false);
+  if (!preview || expanded) return <AnalysisTable text={text} />;
+  return <>
+    <div className="file-table-preview">
+      <span>{preview.rows ? '当前仅预览前 ' + preview.rows + ' 行数据' + (preview.wide ? '、前 ' + preview.columnLimit + ' 列' : '') + '，筛选和排序只作用于预览。' : '表格超出预览范围，已暂缓加载。'}复制和下载范围不变。</span>
+      <button type="button" className="secondary-button" onClick={() => setExpanded(true)}>加载完整表格</button>
+    </div>
+    {preview.rows > 0 && <AnalysisTable key="preview" text={preview.text} />}
+  </>;
+}
 
 function useUrl(blob?: Blob) {
   const [url, setUrl] = useState('');
@@ -436,9 +450,9 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
           {Preview && <Preview {...controls}/>}
           {saveMessage && <p role="status">{saveMessage}</p>}
           {summary && <pre role="status">{summary}</pre>}
-          {report?.rows && <AnalysisTable text={report.rows} />}
+          {report?.rows && <ReportTable text={report.rows} />}
           {report?.data && view?.table && <section aria-label="行数据">
-            <h3>行数据</h3><AnalysisTable text={report.data} />
+            <h3>行数据</h3><ReportTable text={report.data} />
           </section>}
           {report?.sourceText && <pre>{report.sourceText}</pre>}
           {report?.data && !view?.table && (

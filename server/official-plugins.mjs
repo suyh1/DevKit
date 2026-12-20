@@ -367,11 +367,12 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   // Yield between markers and stream large model files. This only primes
   // proof and digest caches. Activation always checks the live marker and
   // file identities again, even when another process writes during warmup.
-  let warming;
-  function warm() {
-    return warming ??= prefetch().finally(() => { warming = undefined; });
+  const warming = new Map();
+  function warm(status = 'enabled') {
+    if (!warming.has(status)) warming.set(status, prefetch(status).finally(() => warming.delete(status)));
+    return warming.get(status);
   }
-  async function prefetch() {
+  async function visitMarkers(visit) {
     const pending = localMarkers();
     async function worker() {
       while (pending.length) {
@@ -381,24 +382,35 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
           if (!info.isFile()) continue;
           const key = fileIdentity(info);
           const text = records.get(id)?.key === key ? undefined : await readFile(file,'utf8');
-          const data = state({id},false,{key,text});
-          const plugin = signedEntry({id}, data);
-          if (!plugin || !data.files) continue;
-          const root = path.join(directory,id,plugin.sha256);
-          if (!(await lstat(root)).isDirectory()) continue;
-          for (const [name, expected] of Object.entries(data.files)) {
-            if (!safeMember(name)) break;
-            await warmDigest(path.join(root,name), expected);
-          }
+          await visit(id, state({id},false,{key,text}));
         } catch { /* Ordinary verification will reject unreadable or changing files. */ }
       }
     }
     await Promise.all(Array.from({length:Math.min(3,pending.length)}, worker));
   }
-  function installation(plugin, data = state(plugin)) {
+  function prefetch(status) {
+    return visitMarkers(async (id, data) => {
+      if (data?.status !== status) return;
+      const plugin = signedEntry({id}, data);
+      if (!plugin || !data.files) return;
+      const root = path.join(directory,id,plugin.sha256);
+      if (!(await lstat(root)).isDirectory()) return;
+      for (const [name, expected] of Object.entries(data.files)) {
+        if (!safeMember(name)) break;
+        await warmDigest(path.join(root,name), expected);
+      }
+    });
+  }
+  function installation(plugin, data = state(plugin), deferDisabled = false) {
     // The last choice belongs to the installation, including when the old API no longer loads.
     const recorded = recordedEntry(plugin, data);
     const marked = data?.status !== 'incompatible' && supportedRecord(recorded) ? recorded : undefined;
+    // A signed marker can describe an inactive provider, but must never
+    // supply an installed revision or grant execution before file checks.
+    if (deferDisabled && data?.status === 'disabled' && marked) return {
+      marked, metadata: {status:'disabled', preference:'disabled', verificationPending:true,
+        recordedSha256:data.sha256, recordedVersion:marked.version},
+    };
     const installed = usable(marked, data?.files);
     const retained = data?.rollback && signedEntry(plugin,data.rollback);
     const rollback = retained && installed && retained.publisher === installed.publisher &&
@@ -436,9 +448,9 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     inventories.set(files,{entry,paths:Object.entries(files).map(([name,expected])=>[path.join(root,name),expected])});
     return entry;
   }
-  function resolve(plugin, proof = readCache()) {
+  function resolve(plugin, proof = readCache(), deferDisabled = false) {
     const data = state(plugin);
-    const { marked, installed, metadata } = installation(plugin, data);
+    const { marked, installed, metadata } = installation(plugin, data, deferDisabled);
     const available = proof?.plugins.find(p => p.id === plugin.id && supportedRecord(p));
     let latest = plugin;
     for (const item of [marked, available]) {
@@ -446,7 +458,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     }
     return { latest, installed, metadata, proof: latest === available ? proof : latest.sha256 === marked?.sha256 ? data.proof : undefined };
   }
-  function snapshot() {
+  function snapshot({deferDisabled = false} = {}) {
     const enabled = [];
     const cache = readCache();
     // list() also covers local installations, but the online view must follow
@@ -454,7 +466,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     const online = new Map(cache?.plugins.filter(supportedRecord).map(p => [p.id, p.sha256]));
     const unavailable = [];
     const plugins = [...discovered(cache, unavailable).values()].map(plugin => {
-      const { latest, installed, metadata } = resolve(plugin, cache);
+      const { latest, installed, metadata } = resolve(plugin, cache, deferDisabled);
       if (metadata.status === 'enabled') enabled.push(installed);
       return { ...latest, installedGuide: installed?.configGuide, online: online.get(latest.id) === latest.sha256, ...metadata,
         updateAvailable: !!installed && compareVersion(latest.version, installed.version) > 0 };
@@ -522,6 +534,18 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     return stat ? [stat.dev, stat.ino, stat.ctimeNs, stat.mtimeNs].join('/') : '';
   }
   function list() { return snapshot().plugins; }
+  // README.txt describes saved configuration, including disabled packages.
+  // Use only the signed declaration matching the local marker, never a newer
+  // catalog entry. This projection cannot identify a runnable installation.
+  async function recordedConfigGuides() {
+    const rows = [];
+    await visitMarkers((id, data) => {
+      if (!data?.proof || !data.files?.['plugin.json']) return;
+      const guide = signedEntry({ id }, data)?.configGuide;
+      if (guide?.length) rows.push({ id, installedGuide: structuredClone(guide) });
+    });
+    return rows.sort((a, b) => a.id.localeCompare(b.id));
+  }
   function installedRevision(id) {
     const base = byId(id);
     if (!base) return;
@@ -916,7 +940,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   }
   const offline = createOfflineSource({ directory, readBaseline, readCache, publicKey, list, activate });
   const entryOwner = (group, local) => aliases()[group + '/' + local];
-  return { directory, warm, activationStamp, entryOwner, serviceAction, shareTheme, invoke, searchProvider:()=>structuredClone(searchProvider()), list, snapshot, runtime:()=>runtime(), current:id=>structuredClone(current(id)), check, downloadAll, has, file, publicFile, withPlugin, install, previewImport, importFile, change, onChange, ...offline };
+  return { directory, warm, activationStamp, entryOwner, serviceAction, shareTheme, invoke, searchProvider:()=>structuredClone(searchProvider()), list, recordedConfigGuides, snapshot, runtime:()=>runtime(), current:id=>structuredClone(current(id)), check, downloadAll, has, file, publicFile, withPlugin, install, previewImport, importFile, change, onChange, ...offline };
 }
 
 export let officialPlugins;

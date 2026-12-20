@@ -544,6 +544,47 @@ test('offline updates choose the highest valid package, keep disabled state and 
   assert.equal(await readFile(create().publicFile(id, 'sketch.min.js'), 'utf8'), '1.1.2');
 });
 
+test('startup inventory defers disabled files without presenting an installed revision or authorizing them', async t => {
+  const { first, store, create, directory } = await offlineFixture(t);
+  const { id, sha256 } = first.item;
+  await writeFile(first.archive, first.bytes);
+  await store.importFile(first.archive);
+  await store.change(id,'disable');
+  const host = create();
+  const { prepareProjectConfigs } = await import('./project-configs.mjs');
+  const requested = [], assetRoot = path.join(directory,id,sha256);
+  const stat = fs.lstatSync;
+  const observer = t.mock.method(fs, 'lstatSync', (name, options) => {
+    if (name === assetRoot || String(name).startsWith(assetRoot + path.sep)) requested.push(name);
+    return stat(name, options);
+  });
+  let initial;
+  try {
+    syncBuiltinESMExports();
+    await prepareProjectConfigs(path.join(path.dirname(directory),'startup-configs'), [], host);
+    await host.warm();
+    initial = host.snapshot({deferDisabled:true});
+    assert.deepEqual(requested, []);
+  } finally {
+    observer.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal(initial.plugins[0].verificationPending,true);
+  assert.equal(initial.plugins[0].installedSha256,undefined);
+  assert.equal(initial.revisions[id],undefined);
+  assert.throws(()=>host.publicFile(id,'sketch.min.js'));
+  await host.warm('disabled');
+  assert.equal(host.list()[0].installedSha256,sha256);
+  const asset = path.join(directory,id,sha256,'sketch.min.js');
+  await writeFile(asset, 'corrupt');
+  assert.equal(host.snapshot({deferDisabled:true}).revisions[id],undefined);
+  assert.equal(host.list()[0].status,'incompatible');
+  await assert.rejects(host.change(id,'enable'));
+  await writeFile(asset, first.item.version);
+  await host.change(id,'enable');
+  assert.equal(host.snapshot({deferDisabled:true}).revisions[id],sha256);
+});
+
 test('warm runtime projections isolate callers and recheck signed markers, CLI changes and asset identities', async t => {
   const { first, store, create, directory } = await offlineFixture(t);
   const {id,sha256} = first.item;

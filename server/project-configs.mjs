@@ -49,9 +49,9 @@ async function copyMissingProjectFiles(source, destination, index, validated) {
     await copyFile(path.join(source, name), path.join(destination, name), constants.COPYFILE_EXCL);
 }
 
-const instructions = plugins => `DevKit 配置目录
+const instructions = guides => `DevKit 配置目录
 
-${configGuide(plugins?.list?.()).map(group => [
+${configGuide(guides).map(group => [
   group.path + '  ' + group.title,
   ...Object.entries(group.files).map(([name, detail]) => '  ' + name + '  ' + detail),
 ].join('\n')).join('\n\n')}
@@ -143,7 +143,8 @@ export async function prepareProjectConfigs(directory, legacyDirectories = [], p
         break;
       }
     }
-    await writeFile(path.join(directory, "README.txt"), instructions(plugins), {
+    const guides = await (plugins?.recordedConfigGuides?.() ?? plugins?.list?.());
+    await writeFile(path.join(directory, "README.txt"), instructions(guides), {
       mode: 0o600,
     });
     return { directory, portable: true, migratedFrom, restoredConfig };

@@ -6,6 +6,7 @@ import { AppWindow, ChevronRight, Search } from 'lucide-react';
 import ResultPager from '../ResultPager';
 import { fieldNames, indexByKeys, selectField, table } from './tabular';
 import { parseCsv } from '../practical';
+import { filterResultRows, indexResultTable, sortResultRows, type ResultSort } from './result-table';
 
 export default function AnalysisTable({ text, tool, reconcile }: { text: string; tool?: string; reconcile?: { left: string; right: string } }) {
   const records = useMemo(() => {
@@ -41,16 +42,13 @@ export default function AnalysisTable({ text, tool, reconcile }: { text: string;
     }
     return { records: [['组合业务键', '状态', ...header.slice(-3)], ...presentation], details };
   }, [records, reconcile?.left, reconcile?.right]);
+  const springRecords = useMemo(() => tool === 'spring-config'
+    ? records?.map(row => [0, 1, 2, 6, 3, 4, 5].map(index => row[index] ?? '')) : undefined, [records, tool]);
   if (!records) return <><p role="status">无法显示表格预览，以下为原始结果。</p><pre>{text}</pre></>;
   const details=tool && byAnalysis.get(tool)?.table;
   if (details) return <ResultTable records={records} columnLimit={details.columns} inlineDetailLabel={details.label} moreFields={details.details}/>;
-  if (tool === 'spring-config') {
-    const mainColumns=[0,1,2,6],secondary=[3,4,5];
-    const project = (row: string[]) => [...mainColumns, ...secondary].map(index => row[index] ?? '');
-    return <ResultTable records={records.map(project)} columnLimit={mainColumns.length}
-      inlineDetailLabel='查看覆盖顺序'
-      moreFields={secondary.length} />;
-  }
+  if (springRecords) return <ResultTable records={springRecords} columnLimit={4}
+    inlineDetailLabel='查看覆盖顺序' moreFields={3} />;
   return <ResultTable records={comparison?.records ?? records} details={comparison?.details} />;
 }
 
@@ -79,8 +77,6 @@ export function AliasPreview({ text, fields, namespace }: { text: string; fields
     <ResultTable records={projection.records} /></section>;
 }
 
-const collator = new Intl.Collator('zh-CN', { numeric: true });
-
 function fitsInline(header: string[], row: string[]) {
   return header.length <= 4 && header.every((label, i) => {
     const value = row[i] ?? '';
@@ -98,37 +94,17 @@ function RecordFields({ header, row }: { header: string[]; row: string[] }) {
 export function ResultTable({ records, columnLimit, details, inlineDetailLabel, moreFields = 0 }: { records: string[][]; columnLimit?: number; inlineDetailLabel?: string; moreFields?: number; details?: (row: string[]) => ReactNode }) {
   const [query, setQuery] = useState('');
   const [facet, setFacet] = useState('');
-  const [sort, setSort] = useState<{ column: number; descending: boolean } | null>(null);
+  const [sort, setSort] = useState<ResultSort | null>(null);
   const [page, setPage] = useState(0);
   const [selected, select] = useState<{ index: number; row: string[] } | null>(null);
   const detailId = useId();
-  const [columns = [], ...rows] = records;
-  const header = columns.slice(0, columnLimit);
+  const index = useMemo(() => indexResultTable(records, columnLimit), [records, columnLimit]);
+  const { columns, rows, header, facetColumn, counts } = index;
   const detailHeader = moreFields ? columns : header;
   const inlineRecord = (row: string[]) => !details && (inlineDetailLabel ? row.join('').length <= 1800 : fitsInline(header, row));
   const needle = query.trim().toLocaleLowerCase();
-  const facetColumn = header.findIndex(label => ['问题', '状态', '差异', '严重程度', '变更类型', '结论', '问题类型', '差异类型', '类型变化'].includes(label));
-  const facetValue = (row: string[]) => {
-    const value = row[facetColumn] ?? '';
-    return header[facetColumn] === '问题' ? value.split('：', 1)[0] : value;
-  };
-  const counts = new Map<string, number>();
-  if (facetColumn >= 0) for (const row of rows) {
-    const value = facetValue(row);
-    if (value) counts.set(value, (counts.get(value) ?? 0) + 1);
-  }
-  const filtered = facet && counts.has(facet) ? rows.filter(row => facetValue(row) === facet) : rows;
-  const matches = needle
-    ? filtered.filter((row) =>
-        row.some(
-          (cell, i) => (columnLimit === undefined || i < columnLimit) && cell.toLocaleLowerCase().includes(needle),
-        ),
-      )
-    : filtered;
-  const visible = sort ? [...matches].sort((a, b) => {
-    const order = collator.compare(a[sort.column] || '', b[sort.column] || '');
-    return sort.descending ? -order : order;
-  }) : matches;
+  const matches = useMemo(() => filterResultRows(index, facet, needle), [index, facet, needle]);
+  const visible = useMemo(() => sortResultRows(matches, sort), [matches, sort]);
   const pages = Math.max(1, Math.ceil(visible.length / 50));
   const current = Math.min(page, pages - 1);
   const pageRows = visible.slice(current * 50, current * 50 + 50);

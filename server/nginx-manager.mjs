@@ -4,6 +4,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseNginx, flattenNginx, MAX_CONFIG_SIZE } from '../shared/nginx.mjs';
 import { acquireProjectLock } from './project-lock.mjs';
+import { inspectWindowsProcesses, statusInventory } from './jar-process.mjs';
 import { atomicFile as atomic } from './atomic-file.mjs';
 import { createNginxConfigSet } from './nginx-create.mjs';
 import { createLogInspector, inspectNginx, tailNginxLog } from './nginx-inspection.mjs';
@@ -62,7 +63,8 @@ export async function discoverIncludes(main) {
 }
 
 export async function createNginxManager(directory, dependencies = {}) {
-  const runtime = { detect: detectNginx, run: runNginx, launch: launchNginx, inspect: inspectNginxProcess, workers: inspectNginxWorkers, ...dependencies };
+  const inspectMany = process.platform === 'win32' && !dependencies.inspect ? inspectWindowsProcesses : undefined;
+  const runtime = { detect: detectNginx, run: runNginx, launch: launchNginx, inspect: inspectNginxProcess, inspectMany, workers: inspectNginxWorkers, ...dependencies };
   const folder = path.join(directory, 'nginx');
   await mkdir(folder, { recursive: true });
   const unlock = await acquireProjectLock(folder);
@@ -145,7 +147,7 @@ export async function createNginxManager(directory, dependencies = {}) {
       return { result: { ok: false, output: `运行目录准备失败，未启动或重载。\n${message(error)}` }, preparation: preparation || error };
     }
   }
-  async function status(instance, priorPath) {
+  async function prepareStatus(instance, priorPath) {
     if (instance.platform !== 'any' && instance.platform !== process.platform) return { id: instance.id, state: 'platform', detail: '此配置属于其他操作系统，可编辑但不能在本机运行。' };
     try {
       const bound = await effective(instance);
@@ -156,11 +158,21 @@ export async function createNginxManager(directory, dependencies = {}) {
       // nginx -t may create an empty pid file even though it never starts a master.
       if (!raw) return { id: instance.id, state: 'stopped', detail: 'PID 文件为空（配置检查可能创建空文件）', pidPath: bound.pidPath };
       if (!/^\d+$/.test(raw) || Number(raw) <= 1 || !Number.isSafeInteger(Number(raw))) return { id: instance.id, state: 'unknown', detail: 'PID 文件内容无效，拒绝操作。', pidPath: bound.pidPath };
-      const info = await runtime.inspect(Number(raw));
+      return { instance, raw, bound, pids: [Number(raw)] };
+    } catch (error) { return { id: instance.id, state: 'unknown', detail: message(error) }; }
+  }
+  async function finishStatus(row, inspect) {
+    if (row.state) return row;
+    const { instance, raw, bound } = row;
+    try {
+      const info = await inspect(Number(raw));
       if (!info) return { id: instance.id, state: 'stopped', detail: 'PID 对应的进程已退出', pidPath: bound.pidPath };
       if (!processMatches(bound, info)) return { id: instance.id, state: 'unknown', pid: Number(raw), pidPath: bound.pidPath, detail: 'PID 对应进程与当前 nginx 路径 / 主配置不匹配，或无权限读取，拒绝操作。' };
       return { id: instance.id, state: 'running', pid: Number(raw), pidPath: bound.pidPath, detail: '主进程身份已确认' };
     } catch (error) { return { id: instance.id, state: 'unknown', detail: message(error) }; }
+  }
+  async function status(instance, priorPath) {
+    return finishStatus(await prepareStatus(instance, priorPath), runtime.inspect);
   }
   async function documents(instance) {
     const files = [], warnings = [];
@@ -415,12 +427,8 @@ export async function createNginxManager(directory, dependencies = {}) {
         case nginxReadActions.inventory: return { ...structuredClone(state), platform: process.platform, directory: folder };
         case 'detect': versions.clear(); return runtime.detect(payload);
         case 'discover': return discoverIncludes(payload.main);
-        case nginxReadActions.statuses: {
-          const results = [];
-          // Avoid spawning one PowerShell process per instance at the same time.
-          for (let offset = 0; offset < state.instances.length; offset += 3) results.push(...await Promise.all(state.instances.slice(offset, offset + 3).map(instance => status(instance))));
-          return results;
-        }
+        case nginxReadActions.statuses:
+          return statusInventory(state.instances, 3, runtime, prepareStatus, finishStatus);
         case nginxReadActions.configFiles: return documents(find(payload.id));
         case nginxReadActions.inspect: {
           return inspectLogs(find(payload.id));

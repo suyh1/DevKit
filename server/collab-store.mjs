@@ -2,7 +2,7 @@ import { workspaceLoader } from './workspace-loader.mjs';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { atomicFile } from './atomic-file.mjs';
+import { openTransferIndex } from './transfer-index.mjs';
 import { createTransferService, openTransferFile } from './quick-transfer.mjs';
 
 import { fail } from './collab-record.mjs';
@@ -27,6 +27,8 @@ export async function createCollabStore(directory, lan, plugins, { lazy = false 
       fail(500, '协作数据索引无效。');
     const state = { rows, file, parts: new Map(), version: randomUUID(), queue: Promise.resolve() };
     if (name === 'transfer') {
+      state.save = await openTransferIndex(file, rows);
+      state.sent = new Map();
       transfer = await createTransferService(folder, rows, () => { state.version = randomUUID(); });
       timer = setInterval(() => request('transfer', 'sweep').catch((error) => console.error(error.message)), 60_000);
       timer.unref();
@@ -46,9 +48,7 @@ export async function createCollabStore(directory, lan, plugins, { lazy = false 
     const perform = async () => {
       access.authorize?.();
       const commit = async (rows) => {
-        const json = JSON.stringify(rows);
-        if (Buffer.byteLength(json) > 48 * 1024 * 1024) fail(413, '栏目存储已满，请删除旧项目。');
-        await atomicFile(state.file, json, 0o600, { beforeReplace: access.authorize });
+        await state.save(rows, access.authorize);
         state.rows = rows;
         state.version = randomUUID();
       };
@@ -58,6 +58,21 @@ export async function createCollabStore(directory, lan, plugins, { lazy = false 
         if (input.version === state.version) return { version: state.version };
         args.rows = state.rows;
         const items = await handlers[name](args);
+        if (input.incremental === true) {
+          // Remember IDs only. A restarted host, old tab or missed versions
+          // outside this small window automatically receives a complete list.
+          const prior = state.sent.get(input.version);
+          if (!state.sent.has(state.version)) {
+            if (state.sent.size >= 8) state.sent.delete(state.sent.keys().next().value);
+            state.sent.set(state.version, new Set(items.filter(row => !row.locked && row.text?.length >= 4096).map(row => row.id)));
+          }
+          if (prior) for (const row of items) {
+            if (prior.has(row.id) && !row.locked && row.text !== undefined) {
+              delete row.text;
+              row.reuseText = true;
+            }
+          }
+        }
         return { version: state.version, items };
       }
       return handlers[name](args);

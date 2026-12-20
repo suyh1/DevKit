@@ -221,8 +221,8 @@ test('directory page cache refreshes names and filters when the directory change
   } finally { await shares.close(); }
 }));
 
-test('directory browsing shares scans but sorts only search hits beyond the cache limit', t => fixture(async root => {
-  const folders = ['cached', 'large'].map(name => path.join(root, name));
+test('directory browsing reuses compact listings independently of ZIP limits and bounds long-name retention', t => fixture(async root => {
+  const folders = ['cached', 'large', 'oversize'].map(name => path.join(root, name));
   for (const folder of folders) await mkdir(folder);
   const shares = await createFileShares(path.join(root, 'configs'));
   const original = fs.readdir;
@@ -230,12 +230,13 @@ test('directory browsing shares scans but sorts only search hits beyond the cach
   const mock = t.mock.method(fs, 'readdir', async (dir, options) => {
     if (!folders.includes(dir)) return original(dir, options);
     scans++;
-    const count = dir === folders[0] ? 25_000 : 25_001;
+    const count = dir === folders[0] ? 25_000 : dir === folders[1] ? 25_001 : 40_000;
+    const suffix = dir === folders[2] ? 'a'.repeat(230) : '';
     // Keep simultaneous HTTP requests in the same enumeration.
     await new Promise(resolve => setTimeout(resolve, 100));
     return Array.from({length: count}, (_, index) => {
       const n = count - index;
-      return { name: (n <= 102 ? 'hit-' : 'other-') + n, isFile: () => true,
+      return { name: (n <= 102 ? 'hit-' : 'other-') + n + suffix, isFile: () => true,
         isDirectory() { if (n > 102) excludedChecks++; return false; } };
     });
   });
@@ -256,10 +257,16 @@ test('directory browsing shares scans but sorts only search hits beyond the cach
     assert.doesNotMatch(first, /hit-101/);
     assert.match(second, /hit-101/);
     assert.match(await read('1/?page=251'), /other-25001/);
-    assert.equal(scans, 2, 'oversize results are not retained');
+    assert.equal(scans, 1, 'regular pagination shares the filtered scan even above the ZIP limit');
     assert.match(await read('0/?q=hit-'), /hit-100/);
     assert.match(await read('0/?page=250'), /other-25000/);
-    assert.equal(scans, 3, 'the boundary-sized directory remains cached');
+    assert.equal(scans, 2, 'the boundary-sized directory remains cached');
+    assert.match(await read('2/?q=hit-'), /hit-100/);
+    assert.match(await read('2/?q=hit-&page=2'), /hit-101/);
+    assert.equal(scans, 4, 'a listing over the memory budget is not retained');
+    assert.match(await read('1/?page=251'), /other-25001/);
+    assert.equal(scans, 4, 'an oversize listing does not evict other listings');
+    assert.equal((await fetch(state.shares[0].links[0] + '1/?zip=1')).status, 413);
   } finally {
     mock.mock.restore(); syncBuiltinESMExports();
     await shares.close();

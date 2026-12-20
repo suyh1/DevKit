@@ -12,6 +12,7 @@ import { useSyncExternalStore } from 'react';
 
 export type PluginStatus = 'available' | 'enabled' | 'disabled' | 'incompatible';
 export type OfficialPlugin = {
+  verificationPending?: boolean;
   themePreviews?: {id:string;light:import('./AppearanceExtensions').Palette;dark:import('./AppearanceExtensions').Palette}[];
   nameEn?: string; descriptionEn?: string; categoryEn?: string; tags?: string[];
   configGuide?: import('../shared/config-directory.mjs').ConfigGuideEntry[];
@@ -45,7 +46,7 @@ type Action = 'update' | 'install' | 'import' | 'enable' | 'disable' | 'uninstal
 declare global {
   interface Window {
     devkitPlugins?: {
-      request(action: 'snapshot'): Promise<{ desktop?: DesktopEntry[]; plugins: OfficialPlugin[]; registry: PluginRegistry; styles: string[]; revisions: Record<string,string> }>;
+      request(action: 'snapshot', mode?:'startup'): Promise<{ desktop?: DesktopEntry[]; plugins: OfficialPlugin[]; registry: PluginRegistry; styles: string[]; revisions: Record<string,string> }>;
       request(action: 'list' | 'check'): Promise<OfficialPlugin[]>;
       request(action:'share-theme', input:{id:string;entry:string;revision:string;surfaces:string[]}): Promise<void>;
       request(action: 'offline-folder' | 'offline-clear'): Promise<string>;
@@ -290,12 +291,12 @@ function installSnapshot(result:PluginSnapshot, desktop:boolean, error='') {
   }
 }
 
-async function readSnapshot(epoch: number) {
+async function readSnapshot(epoch: number, startup: boolean) {
   const desktop = window.devkitPlugins;
   let timeout: number | undefined;
   try {
     if (desktop) {
-      const result = await desktop.request('snapshot');
+      const result = await desktop.request('snapshot', startup ? 'startup' : undefined);
       if (epoch !== generation || trailing) return;
       validate(result);
       const error = await installTools(result, epoch);
@@ -359,9 +360,13 @@ export function refreshOfficialPlugins(): Promise<void> {
   const epoch = generation;
   window.clearTimeout(timer);
   pending = (async () => {
+    let startup = !snapshot.ready;
     do {
       trailing = false;
-      await readSnapshot(epoch);
+      await readSnapshot(epoch, startup);
+      // A manager opened during the first read needs the complete inventory
+      // even when its request superseded the unpublished startup snapshot.
+      startup = false;
     } while (epoch === generation && trailing);
   })().finally(() => {
     if (epoch !== generation) return;

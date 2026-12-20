@@ -512,6 +512,42 @@ test("a large project history reuses immutable snapshots and recovers after jour
       await assert.rejects(access(file('.projects-pending.json')), { code: 'ENOENT' });
     } finally { await store.close(); }
   }));
+test('history summaries stay resident but preview and restore recheck the original validated generation', () =>
+  temporary(async folder => {
+    const directory = path.join(folder, 'projects'), index = path.join(directory, 'projects.json');
+    let store = await createProjectStore(folder);
+    const current = await store.save(fixture(), 0);
+    const id = await store.backup('checked');
+    const metadata = await store.snapshots();
+    const bytes = await readFile(index, 'utf8');
+    const snapshot = path.join(directory, JSON.parse(bytes).snapshots[0].file);
+    const saved = await readFile(snapshot, 'utf8');
+    const altered = JSON.parse(saved);
+    altered.state.profiles[0].name = 'changed from outside';
+    await writeFile(snapshot, JSON.stringify(altered));
+    await assert.rejects(store.snapshot(id), /快照文件已变化/);
+    await writeFile(snapshot, saved);
+    await store.close();
+    store = await createProjectStore(folder);
+    try {
+      await writeFile(snapshot, JSON.stringify(altered));
+      assert.deepEqual(await store.snapshots(), metadata);
+      await assert.rejects(store.restore(id, current.revision), /快照文件已变化/);
+      assert.deepEqual(await store.get(), current);
+      assert.equal(await readFile(index, 'utf8'), bytes);
+      await rm(snapshot);
+      await assert.rejects(store.snapshot(id), /快照文件缺失/);
+      await writeFile(snapshot, saved);
+      assert.deepEqual(await store.snapshot(id), current);
+    } finally { await store.close(); }
+    altered.state.profiles[0].projects[0].url = 'bad-url';
+    await writeFile(snapshot, JSON.stringify(altered));
+    await assert.rejects(createProjectStore(folder), /入口地址/);
+    assert.equal(await readFile(index, 'utf8'), bytes);
+    await writeFile(snapshot, saved);
+    store = await createProjectStore(folder);
+    await store.close();
+  }));
 test('project snapshot file failures preserve the committed generation and reject invalid references', async () =>
   temporary(async folder => {
     const store = await createProjectStore(folder);

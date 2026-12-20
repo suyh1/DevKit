@@ -82,6 +82,65 @@ export function sameProcessBirth(record, live) {
   }
   return true;
 }
+
+// Use only for a single read-only status request. Lifecycle operations still
+// inspect live identities independently immediately before signalling a PID.
+export async function inspectWindowsProcesses(pids) {
+  const result = new Map(), live = [];
+  for (const pid of new Set(pids)) {
+    if (!Number.isSafeInteger(pid) || pid <= 1) continue;
+    try { process.kill(pid, 0); live.push(pid); }
+    catch (error) { result.set(pid, error.code === 'ESRCH' ? null : { pid, unknown: true }); }
+  }
+  // Bound both the WQL condition count and the PowerShell response. If a
+  // query fails or omits a PID, let the caller retry that PID individually.
+  for (let offset = 0; offset < live.length; offset += 32) {
+    const group = live.slice(offset, offset + 32);
+    const filter = group.map(pid => 'ProcessId=' + pid).join(' OR ');
+    try {
+      const { stdout } = await ps(`$ErrorActionPreference='Stop'
+        $rows = @(Get-CimInstance Win32_Process -Filter '${filter}' | ForEach-Object {
+          $p = $_
+          @{pid=[int]$p.ProcessId; executable=$p.ExecutablePath; commandLine=$p.CommandLine;
+            created=$p.CreationDate.ToUniversalTime().Ticks.ToString();
+            uptime=([DateTime]::UtcNow-$p.CreationDate.ToUniversalTime()).TotalSeconds;
+            memory=[double]$p.WorkingSetSize;
+            cpuSeconds=([double]$p.KernelModeTime+[double]$p.UserModeTime)/10000000}
+        })
+        ConvertTo-Json -InputObject $rows -Compress`);
+      for (const row of JSON.parse(stdout.replace(/^\uFEFF/, ''))) {
+        if (group.includes(row.pid)) result.set(row.pid, { ...row, args: windowsArguments(row.commandLine || '') });
+      }
+    } catch { /* Individual inspection remains available. */ }
+  }
+  return result;
+}
+
+export async function statusInventory(items, concurrency, runtime, prepare, finish) {
+  async function map(values, work) {
+    const result = new Array(values.length);
+    let cursor = 0;
+    await Promise.all(Array.from({ length: Math.min(concurrency, values.length) }, async () => {
+      while (cursor < values.length) {
+        const index = cursor++;
+        result[index] = await work(values[index]);
+      }
+    }));
+    return result;
+  }
+  if (!runtime.inspectMany || items.length < 2)
+    return map(items, async item => finish(await prepare(item), runtime.inspect));
+  const rows = await map(items, prepare);
+  const pids = [...new Set(rows.flatMap(row => row.pids || []).filter(pid => Number.isSafeInteger(pid) && pid > 1))];
+  let samples;
+  if (pids.length) {
+    try { samples = await runtime.inspectMany(pids); }
+    catch { /* Fall back to bounded individual inspection. */ }
+  }
+  const inspect = pid => samples?.has(pid) ? samples.get(pid) : runtime.inspect(pid);
+  return map(rows, row => finish(row, inspect));
+}
+
 export async function inspectJava(pid) {
   if (!Number.isSafeInteger(pid) || pid <= 1) return null;
   try {

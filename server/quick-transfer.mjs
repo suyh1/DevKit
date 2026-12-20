@@ -66,8 +66,14 @@ export async function createTransferService(folder, initial, changed) {
     }
   }
   const known = new Set(initial.filter((item) => item.kind === 'file').map((item) => path.basename(filename(item.id))));
+  const bodies = new Set(initial.filter(item => item.kind !== 'file').map(item => 'transfer-text-' + item.id + '.json'));
   for (const name of await readdir(folder)) {
     if (/^transfer-[a-f0-9-]{36}\.bin$/.test(name) && !known.has(name)) await unlink(path.join(folder, name));
+    if (/^transfer-text-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.json$/.test(name) && !bodies.has(name)) {
+      await unlink(path.join(folder, name)).catch(error => {
+        if (error.code !== 'ENOENT') console.warn('未能清理快传文字文件', error.code);
+      });
+    }
   }
   async function request({ rows, commit, action, input, access }) {
     const now = Date.now();

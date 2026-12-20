@@ -31,7 +31,7 @@ export async function ensureLanMonitor(host: { id: string; name: string }) {
     const existing = current.monitors.find(item => item.source?.type === 'lan' && item.source.id === host.id);
     if (existing) return existing.id;
     try {
-      await monitorRequest('upsert', { revision: current.revision, monitor: { id, name: host.name, type: 'tcp', enabled: true, source: { type: 'lan', id: host.id } } });
+      await monitorRequest('upsert', { compact: true, revision: current.revision, monitor: { id, name: host.name, type: 'tcp', enabled: true, source: { type: 'lan', id: host.id } } });
       return id;
     } catch (failure) {
       if (attempt || !(failure as Error).message.includes('配置已被更新')) throw failure;

@@ -97,6 +97,19 @@ it('retries optional search independently and rechecks the visible tab immediate
   expect(current().registry.workspaces['sample-panel']).toBeUndefined();
 });
 
+it('reads a full inventory when the manager opens before the startup request finishes', async () => {
+  const request = vi.fn(async (_action: string, mode?: string) => ({
+    registry: createPluginRegistry([]), revisions: {}, styles: [],
+    plugins: [{ id: 'sample-panel', status: 'disabled', verificationPending: mode === 'startup' }],
+  }));
+  Object.assign(window, {devkitPlugins: {request}});
+  const startup = refreshOfficialPlugins();
+  expect(refreshOfficialPlugins()).toBe(startup);
+  await startup;
+  expect(request.mock.calls).toEqual([['snapshot', 'startup'], ['snapshot', undefined]]);
+  expect(current().plugins[0].verificationPending).toBe(false);
+});
+
 it('reuses unchanged desktop registrations and coalesces bursts into one trailing read', async () => {
   const registry = createPluginRegistry([]);
   const revisions = {first:'1',second:'1'};

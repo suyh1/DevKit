@@ -190,6 +190,12 @@ Project Center shows 30 entries per page. Search covers the entire current profi
 
 **Back up the entire `configs` directory before upgrading.** DevKit reads existing data. For monitors with more than 60 samples it saves recent changes separately from older history under `configs/monitor/`. Project Center keeps up to 30 snapshots in separate files under `configs/projects/`. Migrate the full directory together. Older releases cannot read the new formats. Save any new work and restore the pre-upgrade backup before downgrading.
 
+Project Center checks saved snapshots at startup and reads the full contents again when you open or restore one. Check your backup if a snapshot has changed outside DevKit. The desktop checks the files of active plugins at startup and verifies disabled packages when you open Official Plugins.
+
+Large file tables show a bounded preview first. Filters and sorting apply to that preview until you choose **加载完整表格** (Load full table). Copy and download keep the original result scope. A tool recipe reuses its worker within a run and releases it on cancellation, timeout or failure.
+
+Quick Transfer stores long messages and links separately from its inbox index on the first change to an existing inbox. Keep the entire `configs/collaboration/` folder together when backing up or restoring. If the host can no longer reuse the last sync after a reconnect, it sends the full list again.
+
 In Log Center, a pane with unread output catches up in batches and then returns to its usual polling interval. The time shown is the last check. Returning to Nginx resumes unfinished host lookups. Editing a large configuration preserves other pending field values while the file is being parsed.
 
 Quick Transfer can hash files in the background and upload binary chunks to a compatible host. Progress updates are grouped during hashing and uploading. Pausing or finishing a transfer updates the display immediately. Older hosts continue to accept Base64. Paused uploads resume from the last confirmed offset in the same tab within ten minutes.

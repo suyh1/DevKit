@@ -8,6 +8,8 @@ const scrollbars = readFileSync(new URL('../shared/scrollbars.css', import.meta.
 const focusStyles = readFileSync(new URL('../shared/focus.css', import.meta.url), 'utf8');
 const textControls = readFileSync(new URL('../shared/text-controls.css', import.meta.url), 'utf8');
 const maxArchiveEntries = 25_000;
+const listingBudget = 20 * 1024 * 1024;
+const listingLifetime = 15_000;
 const maxDepth = 64;
 const collator = new Intl.Collator('zh-CN', { numeric: true });
 const denied = () => Object.assign(new Error('文件或文件夹不可访问。'), { status: 404 });
@@ -20,7 +22,6 @@ const samePath = (a, b) => path.relative(a, b) === '';
 const sameFile = (a, b) => a.dev === b.dev && a.ino === b.ino;
 const safeName = name => name && name !== '.' && name !== '..' && !/[\\/:*?"<>|\x00-\x1f]/.test(name)
   && !/[ .]$/.test(name) && !/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:[ .]|$)/i.test(name);
-const canList = entry => (entry.isDirectory() || entry.isFile()) && safeName(entry.name);
 const attachment = name => `attachment; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, char => '%' + char.charCodeAt(0).toString(16))}`;
 
 async function inspect(target, protectedRoot) {
@@ -36,13 +37,26 @@ async function list(target, protectedRoot) {
   const before = await inspect(target, protectedRoot);
   const entries = await readdir(target, { withFileTypes: true }).catch(() => { throw denied(); });
   if (!sameFile(before, await inspect(target, protectedRoot))) throw denied();
-  return entries.filter(entry => canList(entry) && !isInside(protectedRoot, path.join(target, entry.name)));
+  const containsProtected = isInside(target, protectedRoot);
+  const rows = [];
+  for (const entry of entries) {
+    const directory = entry.isDirectory(), name = entry.name;
+    if ((!directory && !entry.isFile()) || !safeName(name)) continue;
+    // A child with a single safe path component cannot enter an unrelated root.
+    if (containsProtected && isInside(protectedRoot, path.join(target, name))) continue;
+    rows.push({ name, directory });
+  }
+  return rows;
 }
 
-// Cache only sorted names and types. Every request still resolves its root,
+// Cache only names and types. Every request still resolves its root,
 // verifies the current directory and checks live authorization before sending.
 const listings = new Map(), scans = new Map();
-const sortEntries = (a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || collator.compare(a.name, b.name);
+function removeListing(key) {
+  clearTimeout(listings.get(key)?.expiry);
+  listings.delete(key);
+}
+const sortEntries = (a, b) => Number(b.directory) - Number(a.directory) || collator.compare(a.name, b.name);
 function sameDirectory(before, after) {
   return sameFile(before, after) && before.mtimeNs === after.mtimeNs && before.ctimeNs === after.ctimeNs;
 }
@@ -50,18 +64,20 @@ async function scanDirectory(target, protectedRoot, info, key) {
   const contents = await list(target, protectedRoot);
   const current = await inspect(target, protectedRoot);
   if (!sameFile(current, info)) throw denied();
-  const listing = { info: current, contents, sorted: contents.length <= maxArchiveEntries, until: Date.now() + 15_000 };
-  // Large directories are never retained. Sort only the matches in that case.
-  if (listing.sorted) contents.sort(sortEntries);
-  if (contents.length > entriesPerPage && listing.sorted &&
+  // Estimate UTF-16 names, compact records and both result arrays. A directory
+  // need not fit in a ZIP to qualify for reuse across page requests.
+  const bytes = contents.reduce((sum, entry) => sum + 112 + 2 * entry.name.length, key.length * 2);
+  const listing = { info: current, contents, bytes, sorted: false, until: Date.now() + listingLifetime };
+  if (contents.length > entriesPerPage && bytes <= listingBudget &&
       sameDirectory(current, info) && scans.get(key)?.info === info) {
-    let retained = contents.length;
-    for (const item of listings.values()) retained += item.contents.length;
-    while (listings.size >= 12 || retained > 50_000) {
+    let retained = bytes;
+    for (const item of listings.values()) retained += item.bytes;
+    while (listings.size >= 12 || retained > listingBudget) {
       const oldest = listings.keys().next().value;
-      retained -= listings.get(oldest).contents.length;
-      listings.delete(oldest);
+      retained -= listings.get(oldest).bytes;
+      removeListing(oldest);
     }
+    listing.expiry = setTimeout(() => listings.delete(key), listingLifetime).unref();
     listings.set(key, listing);
   }
   return listing;
@@ -70,7 +86,7 @@ async function directoryPage(target, protectedRoot, info, query) {
   const key = JSON.stringify([protectedRoot, target]);
   let listing = listings.get(key);
   if (!listing || listing.until < Date.now() || !sameDirectory(info, listing.info)) {
-    listings.delete(key);
+    removeListing(key);
     let scan = scans.get(key);
     if (!scan || !sameDirectory(info, scan.info)) {
       const result = scanDirectory(target, protectedRoot, info, key).finally(() => {
@@ -124,7 +140,7 @@ async function streamArchive(response, target, label, protectedRoot, signal, aut
     archive.addEmptyDirectory(relative);
     for (const entry of await list(directory, protectedRoot)) {
       const filename = path.join(directory, entry.name), archiveName = relative + '/' + entry.name;
-      if (entry.isDirectory()) await collect(filename, archiveName, depth + 1);
+      if (entry.directory) await collect(filename, archiveName, depth + 1);
       else {
         if (++entryCount > maxArchiveEntries)
           throw Object.assign(new Error('文件夹条目过多，请分批下载子文件夹。'), { status: 413 });
@@ -334,7 +350,7 @@ export async function browseFileShare(share, { request, response, url, base, pro
     const pages = Math.max(1, Math.ceil(entries.length / entriesPerPage));
     const current = Math.max(1, Math.min(pages, Math.trunc(Number(url.searchParams.get('page'))) || 1));
     const rows = entries.slice((current - 1) * entriesPerPage, current * entriesPerPage).map(entry => ({
-      label: entry.name, href: base + relative + encodeURIComponent(entry.name) + (entry.isDirectory() ? '/' : ''), directory: entry.isDirectory(),
+      label: entry.name, href: base + relative + encodeURIComponent(entry.name) + (entry.directory ? '/' : ''), directory: entry.directory,
     }));
     const parent = names.length ? base + [index, ...encoded.slice(0, -1)].join('/') + '/' : base;
     return sendPage(page(share, base, relative, rows, { name: label, parent, archive: base + relative + '?zip=1', query, page: current, pages, portal, total: entries.length, hasEntries: contents.length > 0 }));

@@ -9,6 +9,7 @@ import { MotionDetails, MotionButton } from './Motion';
 import { copyText } from './motion-primitives';
 
 import { allowed, decodeRecipe, encodeRecipe, outputName, runFileBatch, type Step, type BatchItem } from './recipe-exchange';
+import { createRecipeExecutor } from './recipe-worker';
 import { readText, saveBlob, saveText } from './files';
 import { localFileTimestamp } from '../shared/file-timestamp.mjs';
 
@@ -114,26 +115,6 @@ export default function ToolRecipes({ input }: { input: string }) {
       setMessage(String(error));
     }
   }
-  async function execute(step: Step, value: string) {
-    if (value.length > 2_000_000) throw new Error('步骤输入超过 2,000,000 字符。');
-    return new Promise<string>((resolve, reject) => {
-      const worker = new Worker(new URL('./tool.worker.ts', import.meta.url), { type: 'module' });
-      const stop = (error?: string, result = '') => {
-        clearTimeout(timer);
-        worker.terminate();
-        cancel.current = undefined;
-        error ? reject(new Error(error)) : resolve(result);
-      };
-      const timer = setTimeout(() => stop('步骤处理超时。'), 10000);
-      cancel.current = () => stop('已取消。');
-      worker.onmessage = (event) => {
-        if (event.data.output?.length > 2_000_000) stop('步骤输出超过 2,000,000 字符，请缩小输入或单独运行该工具。');
-        else stop(event.data.error, event.data.output);
-      };
-      worker.onerror = () => stop('步骤执行失败。');
-      worker.postMessage({ id: step.tool, input: value, options: step.options });
-    });
-  }
   const [batch, setBatch] = useState<BatchItem[]>([]);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [pending, setPending] = useState<Step[]>();
@@ -147,6 +128,8 @@ export default function ToolRecipes({ input }: { input: string }) {
   }
   async function runBatch(retryIndex?: number) {
     if (busy) return;
+    const { execute, close } = createRecipeExecutor();
+    cancel.current = close;
     interrupted.current = false; setBusy(true); setBatchRunning(true); setReport([]); setMessage('');
     if (retryIndex === undefined) setBatch([]);
     try {
@@ -157,7 +140,7 @@ export default function ToolRecipes({ input }: { input: string }) {
         });
       setMessage((interrupted.current ? '已取消。' : '') + '已处理 ' + items.length + ' 份，失败 ' + items.filter(item => item.error).length + ' 份。');
     } catch (error) { setMessage((error as Error).message); }
-    finally { togglePause(false); setBatchRunning(false); setBusy(false); }
+    finally { close(); cancel.current = undefined; togglePause(false); setBatchRunning(false); setBusy(false); }
   }
   async function saveCollection() {
     if (busy) return;
@@ -174,6 +157,8 @@ export default function ToolRecipes({ input }: { input: string }) {
   }
   async function run(regression = false, retryOnly = false) {
     if (busy) return;
+    const { execute, close } = createRecipeExecutor();
+    cancel.current = close;
     const failures = new Set<number>();
     const results = [];
     interrupted.current = false;
@@ -231,6 +216,8 @@ export default function ToolRecipes({ input }: { input: string }) {
       setReport(results);
       setMessage(notices.join('\n'));
     } finally {
+      close();
+      cancel.current = undefined;
       setBusy(false);
     }
   }

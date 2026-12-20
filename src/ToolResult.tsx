@@ -1,6 +1,6 @@
 import { toolClient } from './tool-clients';
 import { TextInput } from './TextControl';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { MotionDetails, MotionButton } from './Motion';
 import type { JsonChange } from './structured-diff';
 import { Copy, Check, AlertCircle } from 'lucide-react';
@@ -82,6 +82,13 @@ function EnvChanges({ text, source, target }: { text: string; source: string; ta
     <ResultPager page={current} pages={pages} onPage={page => { setPage(page); setRevealed(null); }} />
   </div>;
 }
+function CsvResult({ text, delimiter, fallback }: { text: string; delimiter: string; fallback?: ReactNode }) {
+  const records = useMemo(() => {
+    try { return parseCsv(text, delimiter); } catch { return null; }
+  }, [text, delimiter]);
+  return records ? <ResultTable columnLimit={30} records={records} /> : fallback ?? <p className="preview-note">表格无法预览，请查看源码。</p>;
+}
+
 export default function ToolResult({ id, text, source, options, expected, onExpected, onCopy }: Props) {
   const jsonMatches = useMemo(() => {
     if (id !== 'json-path' || text.length > 300_000) return [];
@@ -97,12 +104,12 @@ export default function ToolResult({ id, text, source, options, expected, onExpe
     </section>;
   }
   if (id === 'env' && options.mode === 'compare') return <EnvChanges text={text} source={source} target={options.target ?? ''} />;
-  if (id === 'timestamp' && options.mode === 'batch') return <ResultTable columnLimit={30} records={parseCsv(text, '\t')} />;
-  if (id === 'markdown-table') return <ResultTable columnLimit={30} records={parseCsv(options.mode === 'delimited' ? text : source, options.delimiter === 'tab' ? '\t' : ',')} />;
+  if (id === 'timestamp' && options.mode === 'batch') return <CsvResult text={text} delimiter={'\t'} />;
+  if (id === 'markdown-table') return <CsvResult text={options.mode === 'delimited' ? text : source} delimiter={options.delimiter === 'tab' ? '\t' : ','} />;
   const client = toolClient(id);
   if (client?.Result) return <client.Result text={text} source={source} options={options} onCopy={onCopy} />;
   const delimiter = client?.result?.(options).table;
-  if (delimiter) { try { return <ResultTable columnLimit={30} records={parseCsv(text, delimiter)} />; } catch { return fallback; } }
+  if (delimiter) return <CsvResult text={text} delimiter={delimiter} fallback={fallback} />;
   if (id === 'diff' && options.mode === 'json') return <JsonDiff key={text} text={text} onCopy={onCopy} />;
   if (id === 'hash' || id === 'hmac') {
     const formatError = digestFormatError(text, expected, id === 'hmac' ? options.format : 'hex');
@@ -112,7 +119,7 @@ export default function ToolResult({ id, text, source, options, expected, onExpe
   if (id === 'timestamp') return <Fields data={Object.fromEntries(text.split('\n').map(line => { const match = line.match(/^(\S+)\s+(.+)$/); return match ? [match[1], match[2]] : [line, '']; }))} onCopy={onCopy} />;
   if (id === 'radix') return <div className="number-result"><span className="result-kicker">BASE {options.from} → BASE {options.to}</span><code>{text}</code><MotionButton variant="copy" className="secondary-button" onClick={() => onCopy(text)}><Copy size={14} />复制数值</MotionButton><p className="preview-note">整数换算使用 BigInt，保留大整数精度。</p></div>;
   if (id === 'css-unit') { const inputs = source.split(/\r?\n/).filter(line => line.trim()); return <ResultTable columnLimit={30} records={[[`原始值 · ${options.from}`, `换算值 · ${options.to}`], ...text.split('\n').map((line, index) => [inputs[index] || '', line])]} />; }
-  if (id === 'json-csv') { try { return <ResultTable columnLimit={30} records={parseCsv(text, options.delimiter === 'tab' ? '\t' : ',')} />; } catch { return <p className="preview-note">表格无法预览，请查看源码。</p>; } }
+  if (id === 'json-csv') return <CsvResult text={text} delimiter={options.delimiter === 'tab' ? '\t' : ','} />;
   if (['hash', 'hmac', 'timestamp', 'radix', 'css-unit', 'json-csv'].includes(id)) return fallback;
   if (!['http-status', 'ipv4', 'chmod', 'cron', 'text-stats', 'url-inspect', 'jwt', 'ulid'].includes(id) || id === 'ulid' && options.mode !== 'parse') return fallback;
   let data: Record<string, unknown>;

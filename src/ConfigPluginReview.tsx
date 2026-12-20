@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { compareRestoredPlugins, type PluginComparison } from '../shared/plugin-recovery.mjs';
 import { refreshOfficialPlugins, useOfficialPlugins, type PluginView } from './official-plugins';
@@ -16,7 +16,12 @@ export default function ConfigPluginReview({ snapshot, onOpen }: {
   onOpen?: (id: string, source: PluginView) => void;
 }) {
   const { pluginInventory, pluginWarning } = snapshot;
-  const { ready, plugins, error } = useOfficialPlugins();
+  const { ready: activeReady, plugins, error } = useOfficialPlugins();
+  const pending = plugins.some(p=>p.verificationPending);
+  const ready = activeReady && !pending;
+  useEffect(() => {
+    if (pending && pluginInventory?.length && !error) void refreshOfficialPlugins();
+  }, [pending, pluginInventory, error]);
   const [expanded, setExpanded] = useState(false);
   const listId = useId();
   const rows = ready && !error && pluginInventory ? compareRestoredPlugins(pluginInventory, plugins) : [];

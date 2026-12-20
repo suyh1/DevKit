@@ -15,6 +15,7 @@ import { compareRestoredPlugins } from '../shared/plugin-recovery.mjs';
 import { publicKey, signedCatalog, historicalCatalog, pluginManifest } from '../scripts/plugin-fixture.mjs';
 import { createOfficialPluginStore } from './official-plugins.mjs';
 import { acquireProjectLock } from './project-lock.mjs';
+import { createCollabStore } from './collab-store.mjs';
 
 async function fixture(t) {
   const parent = await mkdtemp(path.join(tmpdir(), 'devkit-restore-test-'));
@@ -178,6 +179,42 @@ async function withFsFault(t, name, inject, run) {
   try { return await run(); }
   finally { mock.mock.restore(); syncBuiltinESMExports(); }
 }
+
+test('a changed index cannot race its new sibling out of the ZIP, and incomplete long texts never replace current configs', async t => {
+  const { source, destination, zip } = await fixture(t);
+  const store = await createCollabStore(source);
+  t.after(() => store.close());
+  const send = text => store.request('transfer', 'send', { text, hours: 1 });
+  const text = '测试🍵'.repeat(3000);
+  await send('small');
+  let added;
+  await withFsFault(t, 'readdir', async (read, folder, options) => {
+    const entries = await read(folder, options);
+    if (!added && folder === path.join(source, 'collaboration')) added = await send(text);
+    return entries;
+  }, () => assert.rejects(saveConfigArchive(source, zip), { code: 'ESTALE' }));
+  await store.close();
+  await saveConfigArchive(source, zip);
+  const bytes = await readFile(zip);
+  const part = 'configs/collaboration/transfer-text-' + added.id + '.json';
+  for (const corrupt of [false, true]) {
+    const archived = await JSZip.loadAsync(bytes);
+    if (corrupt) archived.file(part, JSON.stringify('x'.repeat(4096)));
+    else archived.remove(part);
+    await writeFile(zip, await archived.generateAsync({ type: 'nodebuffer' }));
+    await assert.rejects(prepareConfigRestore(destination, zip), /快传索引或长文字/);
+    assert.equal(await readFile(path.join(destination, 'original.txt'), 'utf8'), 'original');
+  }
+  await writeFile(zip, bytes);
+  const prepared = await prepareConfigRestore(destination, zip);
+  await prepared.queue();
+  await applyConfigRestore(destination);
+  const restored = await createCollabStore(destination);
+  try {
+    const list = await restored.request('transfer', 'list');
+    assert.equal(list.find(row => row.id === added.id).text, text);
+  } finally { await restored.close(); }
+});
 
 test('insufficient space aborts preview without queuing or modifying the active configuration', async t => {
   const { destination, zip } = await fixture(t);

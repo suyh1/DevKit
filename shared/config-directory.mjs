@@ -44,6 +44,7 @@ export const configDirectory = [
   } },
   { path: 'collaboration/', title: '快传', files: {
     'transfer.json': '快传条目索引。',
+    'transfer-text-*.json': '快传长文字内容，与条目索引一起备份和恢复。',
     'transfer-*.bin': '已存储的快传文件内容。',
   } },
   { path: 'ops-hub/', title: '运维工具', files: {

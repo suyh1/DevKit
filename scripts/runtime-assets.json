@@ -71,6 +71,7 @@
     "server/project-store.mjs",
     "server/protocol-driver-host.mjs",
     "server/quick-transfer.mjs",
+    "server/transfer-index.mjs",
     "server/runtime-discovery.mjs",
     "server/sftp-local.mjs",
     "server/sftp-preview.mjs",

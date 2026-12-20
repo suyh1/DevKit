@@ -213,6 +213,26 @@ test('directory permission failures identify the path and keep existing files an
   }), error => error.message.includes(path.join(dir, 'protected/deep')) && error.message.includes('EACCES') && Array.isArray(error.createdDirectories));
   assert.equal((await readdir(dir)).includes('protected'), false);
 }));
+test('inventory samples a shared master once, matches each configuration and rechecks commands', async () => {
+  let info;
+  const batches = [], single = [];
+  await fixture(async ({ dir, main, executable, manager, add }) => {
+    const id = (await add()).instances[0].id;
+    const other = path.join(dir, 'duplicate-pid.conf');
+    await writeFile(other, 'pid logs/one.pid; events {}');
+    await add({ main: other });
+    await writeFile(path.join(dir, 'logs/one.pid'), '4242');
+    info = { pid: 4242, executable, commandLine: '"' + executable + '" -c "' + main + '"' };
+    assert.deepEqual((await manager.request('statuses')).map(row => row.state), ['running', 'unknown']);
+    assert.deepEqual(batches, [[4242]]);
+    assert.deepEqual(single, []);
+    await assert.rejects(manager.request('command', { id, command: 'stop' }), /无法确认/);
+    assert.deepEqual(single, [4242]);
+  }, {
+    inspectMany: async pids => { batches.push(pids); return new Map([[4242, info]]); },
+    inspect: async pid => { single.push(pid); return { pid, unknown: true }; },
+  });
+});
 test('PID reuse or shared PID files never authorize signaling another config; changing identity while running is blocked', async () => {
   let info, calls = 0;
   await fixture(async ({ dir, main, executable, manager, add }) => {

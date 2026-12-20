@@ -5,7 +5,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { acquireProjectLock } from './project-lock.mjs';
-import { detectJava, inspectJava, launchJar, signalJava, pathKey, sameProcessBirth } from './jar-process.mjs';
+import { detectJava, inspectJava, launchJar, signalJava, pathKey, sameProcessBirth, inspectWindowsProcesses, statusInventory } from './jar-process.mjs';
 import { normalizePolicies, effectiveEnvironment, probeHealth } from './jar-policies.mjs';
 import { clearSupervisorResult, readSupervisorResult, supervisorPath, supervisorRequest, supervisorResultPath, launchSupervisor } from './jar-supervisor-client.mjs';
 import { createJarAutostart } from './jar-autostart.mjs';
@@ -101,7 +101,8 @@ async function optional(filename, json = false) {
   } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
 }
 export async function createJarManager(directory, dependencies = {}) {
-  const runtime = { detect: detectJava, inspect: inspectJava, launch: launchJar, signal: signalJava, delay, supervised: true, captureLogs: false, ...dependencies };
+  const inspectMany = process.platform === 'win32' && !dependencies.inspect ? inspectWindowsProcesses : undefined;
+  const runtime = { detect: detectJava, inspect: inspectJava, inspectMany, launch: launchJar, signal: signalJava, delay, supervised: true, captureLogs: false, ...dependencies };
   const folder = path.join(directory, 'jar'); await mkdir(folder, { recursive: true });
   const unlock = await acquireProjectLock(folder), filename = path.join(folder, 'instances.json');
   const autostart = dependencies.autostart || createJarAutostart(filename);
@@ -144,7 +145,7 @@ export async function createJarManager(directory, dependencies = {}) {
     const next = { ...state, revision: state.revision + 1, instances };
     await atomic(filename, next); state = next; return request('get', {}, options);
   }
-  async function status(item) {
+  async function prepareStatus(item) {
     const paths = jarPaths(item), base = { id: item.id, ...paths, checkedAt: new Date().toISOString() };
     try {
       if (runtime.supervised) {
@@ -159,11 +160,18 @@ export async function createJarManager(directory, dependencies = {}) {
       if (raw !== null && (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)) || Number(raw) <= 1))
         return { ...base, state: 'unknown', detail: 'PID 文件无效，拒绝运行操作。' };
       const pid = raw === null ? identity?.pid : Number(raw);
-      const info = pid && await runtime.inspect(pid);
+      return { item, base, pid, raw, identity, pids: [pid, identity?.business?.pid] };
+    } catch (error) { return { ...base, state: 'unknown', detail: message(error) }; }
+  }
+  async function finishStatus(row, inspect) {
+    if (row.state) return row;
+    const { item, base, pid, raw, identity } = row;
+    try {
+      const info = pid && await inspect(pid);
       if (raw === null && info && !identity.stopped)
         return { ...base, state: 'unknown', pid, detail: 'PID 文件丢失，但记录的进程仍存在；请核对文件后再操作。' };
       if (!info && identity?.business && !identity.stopped) {
-        const businessPid = identity.business.pid, live = await runtime.inspect(businessPid);
+        const businessPid = identity.business.pid, live = await inspect(businessPid);
         if (raw !== null && (process.platform === 'linux' || process.platform === 'darwin') && !isJar(item) && identity.pid === pid &&
             identity.serviceId === item.id && identity.kind === item.kind && /^\d+$/.test(identity.business.created) &&
             (!live || sameProcessBirth(identity.business, live) || identity.stopWitnesses)) {
@@ -183,7 +191,7 @@ export async function createJarManager(directory, dependencies = {}) {
         return { ...base, state: identity?.stopped ? 'stopped' : 'exited', pid, exitCode: exit?.code, detail: `PID 对应的进程已退出${exit ? `（退出码 ${exit.code ?? exit.signal}）` : ''}；PID 文件已失效。` };
       }
       if (!matchesService(item, info, identity)) return { ...base, state: 'unknown', pid, detail: '进程身份不匹配或无法核实（旧脚本 PID、权限不足或 PID 复用），拒绝启动和终止。' };
-      const business = identity.business && await runtime.inspect(identity.business.pid);
+      const business = identity.business && await inspect(identity.business.pid);
       const sample = identity.business ? (sameProcessBirth(identity.business, business) ? business : {}) : info;
       const previous = samples.get(item.id), now = Date.now();
       let cpu;
@@ -191,6 +199,9 @@ export async function createJarManager(directory, dependencies = {}) {
       samples.set(item.id, { at: now, created: sample.created, seconds: sample.cpuSeconds });
       return { ...base, state: 'running', pid, uptime: info.uptime, memory: sample.memory, cpu, businessPid: sample.pid, executable: sample.executable, startedAt: identity.startedAt, detail: info.executableDeleted ? '运行程序文件已被更新或移除，原进程身份已确认，可正常停止。' : '服务进程身份已确认；业务是否就绪请检查应用日志。' };
     } catch (error) { return { ...base, state: 'unknown', detail: message(error) }; }
+  }
+  async function status(item) {
+    return finishStatus(await prepareStatus(item), runtime.inspect);
   }
   async function log(item) {
     const { logPath } = jarPaths(item); await regular(logPath);
@@ -416,15 +427,7 @@ export async function createJarManager(directory, dependencies = {}) {
       const visible = options.allowBackend === false ? state.instances.filter(isJar) : state.instances;
       // Read independent instances in parallel while keeping the entire
       // snapshot ordered with respect to start/stop and replacement writes.
-      const result = new Array(visible.length);
-      let cursor = 0;
-      await Promise.all(Array.from({ length: Math.min(4, visible.length) }, async () => {
-        while (cursor < visible.length) {
-          const index = cursor++;
-          result[index] = await status(visible[index]);
-        }
-      }));
-      return result;
+      return statusInventory(visible, 4, runtime, prepareStatus, finishStatus);
     }
     if (action === 'log-tail') return log(find(value.id));
     if (['config-list', 'config-read', 'config-save', 'config-backup'].includes(action)) {

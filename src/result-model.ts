@@ -1,6 +1,6 @@
 export type JsonNode = { raw: string; start: number; end: number; kind: 'object' | 'array' | 'value'; children: { key: string; node: JsonNode }[] };
 
-export function jsonTree(text: string, limits: { length: number; nodes: number; depth?: number } = { length: 300_000, nodes: 8000 }): JsonNode {
+export function jsonTree(text: string, limits: { length: number; nodes: number; depth?: number } = { length: 300_000, nodes: 8000 }, topOnly = false): JsonNode {
   if (text.length > limits.length) throw new Error(`结构化处理支持 ${limits.length.toLocaleString('en-US')} 字符以内的内容，请缩小输入。`);
   JSON.parse(text);
   // Keep a single look-ahead token. The native parser already checked grammar.
@@ -12,24 +12,29 @@ export function jsonTree(text: string, limits: { length: number; nodes: number; 
     next = tokens.exec(text);
     return token;
   }
-  function parse(depth: number): JsonNode {
+  function parse(depth: number): JsonNode | undefined {
     if (--budget < 0 || depth > (limits.depth ?? 100)) throw new Error('结构化预览节点过多，请使用源码视图。');
     const first = take();
     const start = first.index!;
     const opening = first[0];
-    if (opening !== '{' && opening !== '[') return { kind: 'value', raw: opening, start, end: start + opening.length, children: [] };
+    // Request forms only need root field spans. Count every descendant against
+    // the same limits, but skip allocating its node and decoding its key.
+    const keep = !topOnly || depth <= 1;
+    if (opening !== '{' && opening !== '[') return keep ? { kind: 'value', raw: opening, start, end: start + opening.length, children: [] } : undefined;
     const children: JsonNode['children'] = [];
     const end = opening === '{' ? '}' : ']';
     while (next?.[0] !== end) {
-      const key = opening === '{' ? JSON.parse(take()[0]) as string : String(children.length);
+      const token = opening === '{' ? take()[0] : undefined;
       if (opening === '{') take();
-      children.push({ key, node: parse(depth + 1) });
+      const node = parse(depth + 1);
+      if (node) children.push({ key: token === undefined ? String(children.length) : JSON.parse(token) as string, node });
       if (next?.[0] === ',') take();
     }
     const closing = take();
+    if (!keep) return;
     return { kind: opening === '{' ? 'object' : 'array', raw: text.slice(start, closing.index! + 1), start, end: closing.index! + 1, children };
   }
-  return parse(0);
+  return parse(0)!;
 }
 
 // Visit values in source order. Unmodified scalars keep their spelling and precision.
@@ -49,8 +54,8 @@ export function rewriteScalars(text: string, root: JsonNode, rewrite: (node: Jso
   return cursor ? chunks.join('') + text.slice(cursor) : text;
 }
 
-export function jsonObjectFields(text: string): Map<string, JsonNode> {
-  const root = jsonTree(text, { length: 2_000_000, nodes: 100_000 });
+export function jsonObjectFields(text: string, topOnly = false): Map<string, JsonNode> {
+  const root = jsonTree(text, { length: 2_000_000, nodes: 100_000 }, topOnly);
   if (root.kind !== 'object') throw new Error('配置必须为 JSON 对象。');
   const fields = new Map<string, JsonNode>();
   for (const { key, node } of root.children) {

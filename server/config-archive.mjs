@@ -245,6 +245,15 @@ export async function configArchive(directory, signal, plugins) {
       files.push({ name: 'configs/' + member, filename, stat });
       if (directories.length + files.length > configArchiveEntryLimit) throw new Error('配置文件和目录过多，无法导出。');
     }
+    // An index may have been replaced between readdir and lstat, after a new
+    // sibling was published. openMember detects later replacements, but it
+    // cannot detect files omitted from the original directory listing.
+    if (!captured.length && entries.some(entry => entry.isFile() && entry.name.endsWith('.json'))) {
+      const listed = new Set(entries.filter(entry => entry.isFile()).map(entry => entry.name));
+      for (const entry of await readdir(folder, { withFileTypes: true })) {
+        if (entry.isFile() && !listed.has(entry.name) && !/^\.devkit-[a-f0-9-]{36}\.tmp$/.test(entry.name)) throw changed();
+      }
+    }
   }
   try {
     await collect('');

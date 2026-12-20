@@ -61,7 +61,7 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
   const location = lan ? network.address : library.folder;
   const plugins = useMemo(() => fromLibrary ? source.plugins : registered.filter(p => local ? p.status !== 'available' : p.online),
     [fromLibrary, source.plugins, registered, local]);
-  const loading = !ready || (fromLibrary ? source.loading : !local && checking && !plugins.length);
+  const loading = !ready || registered.some(p=>p.verificationPending) || (fromLibrary ? source.loading : !local && checking && !plugins.length);
   const loadingLabel = lan ? '正在校验共享插件库' : offline ? '正在校验离线插件包' : local ? '正在读取本机安装记录' : '正在读取在线库';
   const missing = target && !plugins.some(p => p.id === target) ? registered.find(p => p.id === target)?.name || target : undefined;
   const sharing = !!share.status?.running || share.busy === 'share-start';

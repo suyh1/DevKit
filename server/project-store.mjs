@@ -8,7 +8,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { constants } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { atomicFile } from "./atomic-file.mjs";
 import { initialState, validateState } from "../shared/projects.mjs";
 import { acquireProjectLock } from "./project-lock.mjs";
@@ -42,6 +42,27 @@ export function projectSnapshotFiles(input) {
   return files;
 }
 
+const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+function snapshotCounts(state) {
+  return {
+    profiles: state.profiles.length,
+    projects: state.profiles.reduce((sum, profile) => sum + profile.projects.length, 0),
+  };
+}
+async function readSnapshot(file, id, expected) {
+  const info = await lstat(file).catch(error => {
+    if (error.code === 'ENOENT') throw new Error("项目快照文件缺失。");
+    throw error;
+  });
+  if (!info.isFile() || info.size > 4_000_000) throw new Error("项目快照文件无效。");
+  const bytes = await readFile(file);
+  const hash = digest(bytes);
+  if (expected && hash !== expected) throw new Error("项目快照文件已变化，无法使用。请核对原文件或备份。");
+  const saved = JSON.parse(bytes.toString('utf8'));
+  if (saved.id !== id) throw new Error("项目快照文件与索引不匹配。");
+  return { state: validateState(saved.state), hash };
+}
+
 // The journal contains the complete current state, while the committed index
 // references per-profile files. Both can refer to the same immutable snapshots.
 async function loadProjectEnvelope(directory, input, { journal = false, links, flat } = {}) {
@@ -65,26 +86,27 @@ async function loadProjectEnvelope(directory, input, { journal = false, links, f
       }),
     );
   }
-  for (const [name, snapshot] of files) {
-    const file = locate(name);
-    const info = await lstat(file).catch(error => {
-      if (error.code === 'ENOENT') throw new Error("项目快照文件缺失。");
-      throw error;
-    });
-    if (!info.isFile() || info.size > 4_000_000) throw new Error("项目快照文件无效。");
-    const saved = JSON.parse(await readFile(file, 'utf8'));
-    if (saved.id !== snapshot.id) throw new Error("项目快照文件与索引不匹配。");
-    snapshot.state = saved.state;
+  const result = validateEnvelope(input, files);
+  // Check every file before admitting a generation. Bound concurrent reads
+  // and discard validated history bodies in the live store, not in exports.
+  const indices = input.snapshots.map((_, index) => index).filter(index => input.snapshots[index].file);
+  for (let offset = 0; offset < indices.length; offset += 4) {
+    const batch = await Promise.allSettled(indices.slice(offset, offset + 4).map(async index => {
+      const snapshot = result.snapshots[index], name = input.snapshots[index].file;
+      const { state, hash } = await readSnapshot(locate(name), snapshot.id);
+      if (links) links.set(snapshot, { name, hash, counts: snapshotCounts(state) });
+      else snapshot.state = state;
+    }));
+    const failed = batch.find(item => item.status === 'rejected');
+    if (failed) throw failed.reason;
   }
-  const result = validateProjectEnvelope(input);
-  if (links) result.snapshots.forEach((snapshot, index) => {
-    const name = input.snapshots[index].file;
-    if (name) links.set(snapshot, name);
-  });
   return result;
 }
 
 export function validateProjectEnvelope(input) {
+  return validateEnvelope(input);
+}
+function validateEnvelope(input, files) {
   if (!input || typeof input !== "object") throw new Error("项目数据无效。");
   const current = validateState(input.current);
   if (!Array.isArray(input.snapshots) || input.snapshots.length > 30)
@@ -104,7 +126,7 @@ export function validateProjectEnvelope(input) {
       id: snapshot.id,
       name: snapshot.name,
       createdAt: snapshot.createdAt,
-      state: validateState(snapshot.state),
+      ...(files?.has(snapshot.file) ? {} : { state: validateState(snapshot.state) }),
     };
   });
   return { current, snapshots };
@@ -158,9 +180,14 @@ export async function createProjectStore(root) {
   const journal = path.join(directory, ".projects-pending.json");
   // Keep disk references out of the editable state and snapshot API.
   const links = new WeakMap();
+  async function snapshotState(snapshot) {
+    const link = links.get(snapshot);
+    if (!link) return structuredClone(snapshot.state);
+    return (await readSnapshot(path.join(directory, link.name), snapshot.id, link.hash)).state;
+  }
   function writeEnvelope(file, current, snapshots) {
     const rows = snapshots.map(snapshot => {
-      const name = links.get(snapshot);
+      const name = links.get(snapshot)?.name;
       if (!name) return snapshot; // Recover an old journal without changing its representation.
       const { state, ...meta } = snapshot;
       return { ...meta, file: name };
@@ -201,7 +228,7 @@ export async function createProjectStore(root) {
       profiles: next.current.profiles.map(({ id }) => ({ id })),
     }, next.snapshots);
     for (const name of profiles.keys()) if (!files.has(name)) profiles.delete(name);
-    const active = new Set(next.snapshots.map(snapshot => links.get(snapshot)));
+    const active = new Set(next.snapshots.map(snapshot => links.get(snapshot)?.name));
     for (const file of await readdir(directory)) {
       if (projectProfile.test(file) && !files.has(file)) await unlink(path.join(directory, file));
       if (projectSnapshot.test(file) && !active.has(file)) await discard(file);
@@ -226,17 +253,18 @@ export async function createProjectStore(root) {
         const bytes = Buffer.from(JSON.stringify({ id: snapshot.id, state: snapshot.state }));
         if (bytes.length > 4_000_000) throw new Error("项目快照文件过大。");
         await atomicFile(path.join(directory, name), bytes);
-        links.set(snapshot, name);
+        links.set(snapshot, { name, hash: digest(bytes), counts: snapshotCounts(snapshot.state) });
         created.push(snapshot);
       }
       await writeEnvelope(journal, next.current, next.snapshots);
     } catch (error) {
       for (const snapshot of created) {
-        await discard(links.get(snapshot));
+        await discard(links.get(snapshot).name);
         links.delete(snapshot);
       }
       throw error;
     }
+    for (const snapshot of created) delete snapshot.state;
     pending = next;
     await recover();
   }
@@ -340,20 +368,16 @@ export async function createProjectStore(root) {
       }),
     snapshots: () =>
       transaction(async () => {
-        return envelope.snapshots.map(({ state, ...meta }) => ({
-          ...meta,
-          projects: state.profiles.reduce(
-            (count, profile) => count + profile.projects.length,
-            0,
-          ),
-          profiles: state.profiles.length,
+        return envelope.snapshots.map(snapshot => ({
+          id: snapshot.id, name: snapshot.name, createdAt: snapshot.createdAt,
+          ...(links.get(snapshot)?.counts ?? snapshotCounts(snapshot.state)),
         }));
       }),
     snapshot: (id) =>
       transaction(async () => {
         const snapshot = envelope.snapshots.find((item) => item.id === id);
         if (!snapshot) throw new Error("快照不存在。");
-        return clone(snapshot.state);
+        return snapshotState(snapshot);
       }),
     backup: (name) =>
       transaction(async () => {
@@ -378,7 +402,7 @@ export async function createProjectStore(root) {
         checkRevision(revision);
         const snapshot = envelope.snapshots.find((item) => item.id === id);
         if (!snapshot) throw new Error("快照不存在。");
-        return commit(snapshot.state, "恢复前自动备份");
+        return commit(await snapshotState(snapshot), "恢复前自动备份");
       }),
     settings: async () => {
       try {

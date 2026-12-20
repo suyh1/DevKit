@@ -94,7 +94,7 @@ export function LayoutRecovery() {
   const [error, setError] = useState('');
   const origin = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    if (!window.devkitPlugins || !ready || unavailable) return;
+    if (!window.devkitPlugins || !ready || unavailable || plugins.some(p=>p.verificationPending)) return;
     const installed = new Map(plugins.flatMap(p => p.installedSha256 ? [[p.id, p.installedSha256]] : []));
     const next = retainInstalled(saved, installed);
     if (next === saved) return;

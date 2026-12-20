@@ -317,3 +317,5 @@ details.analysis-file[open] > :not(summary) { margin-block-start: 12px; }
 .ordered-fields li::before { content: counter(field); color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .file-advanced summary {cursor:pointer; padding:6px 0;} .file-advanced[open] > label {margin-top:8px;}
+.file-table-preview { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-block:8px; overflow-wrap:anywhere; }
+.file-table-preview span { flex:1 1 16rem; min-width:0; font-size:13px; color:var(--muted); }

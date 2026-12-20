@@ -1,17 +1,18 @@
 import { TextInput } from './TextControl';
 import SegmentedControl from './SegmentedControl';
 import { MotionGroup } from './Motion';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import CodeEditor from './CodeEditor';
 import HttpKeyValues from './HttpKeyValues';
-import { jsonObjectFields, patchJsonField } from './result-model';
 import {
   basicAuthorization,
+  createRequestReader,
   httpHeaderEntries,
   queryRows,
   withAuthorization,
   withHeaderRows,
   withHttpBody,
+  withRequestField,
   withQueryRows
 } from './http-builder';
 import type { HttpRow } from './http-builder';
@@ -48,29 +49,18 @@ export default function HttpRequestInput({
     [username, setUsername] = useState(''),
     [password, setPassword] = useState('');
   const emitted = useRef<string | null>(null);
-  let config: Record<string, unknown> | null = null,
-    reason = '';
-  try {
-    const fields = jsonObjectFields(value || '{}');
-    if (advanced && fields.has('headers')) {
-      for (const node of jsonObjectFields(fields.get('headers')!.raw).values()) {
-        if (typeof JSON.parse(node.raw) !== 'string') throw new Error('请求头值必须为字符串。');
-      }
-    }
-    const parsed: unknown = JSON.parse(value || '{}');
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) config = parsed as Record<string, unknown>;
-  } catch (error) {
-    reason = error instanceof Error ? error.message : '配置无效';
-  }
+  const read = useMemo(() => createRequestReader(advanced), [advanced]);
+  const { config, reason } = useMemo(() => {
+    try { return { config: read(value) }; }
+    catch (error) { return { reason: error instanceof Error ? error.message : '配置无效' }; }
+  }, [read, value]);
   function sync(source: string) {
     try {
-      const fields = jsonObjectFields(source || '{}'),
-        parsed = JSON.parse(source || '{}');
-      setParams(queryRows(typeof parsed.url === 'string' ? parsed.url : ''));
-      const entries = [...jsonObjectFields(fields.get('headers')?.raw ?? '{}')];
-      setHeaders(entries.map(([key, node]) => ({ key, value: String(JSON.parse(node.raw)), enabled: true })));
+      const { fields, url, headers = [] } = read(source);
+      setParams(queryRows(typeof url === 'string' ? url : ''));
+      setHeaders(headers);
       const raw = fields.get('body')?.raw;
-      const type = entries.find(([key]) => key.toLowerCase() === 'content-type')?.[1].raw ?? '';
+      const type = headers.find(row => row.key.toLowerCase() === 'content-type')?.value ?? '';
       const nextKind = type.includes('application/x-www-form-urlencoded')
         ? 'form'
         : type.includes('json')
@@ -91,7 +81,7 @@ export default function HttpRequestInput({
     }
   }
   useEffect(() => {
-    if (value !== emitted.current) sync(value);
+    if (config && value !== emitted.current) sync(value);
     emitted.current = null;
   }, [value]);
   function emit(next: string) {
@@ -107,12 +97,10 @@ export default function HttpRequestInput({
     }
   }
   function update(key: string, next: string) {
-    attempt(() => patchJsonField(value, key, next));
+    if (config) attempt(() => withRequestField(config, key, next));
   }
   function syncHeader(source: string, name: string) {
-    const active = [...jsonObjectFields(jsonObjectFields(source).get('headers')?.raw ?? '{}')]
-      .filter(([key]) => key.toLowerCase() === name.toLowerCase())
-      .map(([key, node]) => ({ key, value: String(JSON.parse(node.raw)), enabled: true }));
+    const active = read(source).headers?.filter(row => row.key.toLowerCase() === name.toLowerCase()) ?? [];
     // A body/auth change must not discard unrelated, temporarily invalid header rows.
     setHeaders((current) => {
       const index = current.findIndex((row) => row.enabled && row.key.toLowerCase() === name.toLowerCase());
@@ -122,9 +110,10 @@ export default function HttpRequestInput({
     });
   }
   function changeBody(text: string, nextKind = kind) {
+    if (!config) return;
     setBody(text);
     attempt(() => {
-      const next = withHttpBody(value, text, nextKind);
+      const next = withHttpBody(config, text, nextKind);
       syncHeader(next, 'Content-Type');
       return next;
     });
@@ -206,7 +195,7 @@ export default function HttpRequestInput({
                 disabled={disabled}
                 value={typeof config.url === 'string' ? config.url : ''}
                 onChange={(event) => {
-                  const next = patchJsonField(value, 'url', event.target.value);
+                  const next = withRequestField(config, 'url', event.target.value);
                   setParams(queryRows(event.target.value));
                   emit(next);
                 }}
@@ -246,7 +235,7 @@ export default function HttpRequestInput({
                   disabled={disabled}
                   onChange={(rows) => {
                     setHeaders(rows);
-                    attempt(() => withHeaderRows(value, rows));
+                    attempt(() => withHeaderRows(config, rows));
                   }}
                 />
               )}
@@ -301,7 +290,7 @@ export default function HttpRequestInput({
                     onClick={() =>
                       attempt(() => {
                         const next = withAuthorization(
-                          value,
+                          config,
                           authKind === 'bearer' ? 'Bearer ' + token : authKind === 'basic' ? basicAuthorization(username, password) : ''
                         );
                         syncHeader(next, 'Authorization');
@@ -331,8 +320,7 @@ export default function HttpRequestInput({
                       className="text-button"
                       disabled={disabled}
                       onClick={() => {
-                        const fields = jsonObjectFields(value || '{}'),
-                          node = fields.get('body');
+                        const node = config.fields.get('body');
                         setBody('');
                         setForm([]);
                         setError('');
@@ -382,11 +370,11 @@ export default function HttpRequestInput({
               <p className="preview-note">Headers 与 body 请在「配置 JSON」中编辑，内容会同步到下方预览。</p>
               <div>
                 <span>Headers · 预览</span>
-                <pre>{jsonObjectFields(value || '{}').get('headers')?.raw ?? '{}'}</pre>
+                <pre>{config.fields.get('headers')?.raw ?? '{}'}</pre>
               </div>
               <div>
                 <span>Body · 预览</span>
-                <pre>{jsonObjectFields(value || '{}').get('body')?.raw ?? 'null'}</pre>
+                <pre>{config.fields.get('body')?.raw ?? 'null'}</pre>
               </div>
             </>
           )}
