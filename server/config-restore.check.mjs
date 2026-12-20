@@ -187,12 +187,16 @@ test('a changed index cannot race its new sibling out of the ZIP, and incomplete
   const send = text => store.request('transfer', 'send', { text, hours: 1 });
   const text = '测试🍵'.repeat(3000);
   await send('small');
+  // The archive enumerates canonical paths. macOS can expose its temporary
+  // directory through /var while realpath resolves it under /private/var.
+  const inbox = await fs.realpath(path.join(source, 'collaboration'));
   let added;
   await withFsFault(t, 'readdir', async (read, folder, options) => {
     const entries = await read(folder, options);
-    if (!added && folder === path.join(source, 'collaboration')) added = await send(text);
+    if (!added && folder === inbox) added = await send(text);
     return entries;
   }, () => assert.rejects(saveConfigArchive(source, zip), { code: 'ESTALE' }));
+  assert.ok(added?.id, 'the concurrent transfer was published after the listing');
   await store.close();
   await saveConfigArchive(source, zip);
   const bytes = await readFile(zip);
