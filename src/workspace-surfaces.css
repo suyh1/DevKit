@@ -185,18 +185,19 @@
 .task-pane .match-source mark { background: var(--tint); color: var(--text); box-shadow: inset 0 -2px var(--accent); }
 .task-pane .color-panel .color-live { color: var(--success); background: var(--success-tint); }
 
-.setting-theme-library { margin: 0; border-bottom: 1px solid var(--line); }
+.setting-theme-library { margin: 0; border-bottom: 1px solid var(--line); container-type: inline-size; }
 .setting-theme-library:last-child { border-bottom: 0; }
-.setting-theme-library > summary {
-  display: flex;
+details.floating-details.setting-theme-library > summary[aria-haspopup="dialog"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(48%) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 14px;
+  gap: 8px 14px;
   cursor: pointer;
-  padding: 15px 36px 15px 12px;
+  padding: 15px 12px;
   margin-inline: -12px;
   border-radius: 10px;
   font-size: 13px;
+  overflow-wrap: anywhere;
   transition: background-color 150ms;
 }
 .setting-theme-library > summary:hover { background: color-mix(in srgb, var(--soft) 80%, transparent); }
@@ -214,7 +215,8 @@
   color: var(--text);
   font-size: 12.5px;
   font-weight: 550;
-  flex: none;
+  min-width: 0;
+  justify-self: start;
   transition: border-color 150ms, color 150ms;
 }
 .setting-theme-pill .theme-swatches { gap: 0; }
@@ -226,14 +228,10 @@
   background: var(--tint);
   color: var(--accent);
 }
-.setting-theme-library .floating-details-icon { inset-inline-end: 12px; }
-@media (max-width: 540px) {
-  .setting-theme-library > summary {
-    flex-wrap: wrap;
-    align-items: flex-start;
-    gap: 10px;
-  }
-  .setting-theme-label { flex: 1 1 100%; }
+.setting-theme-library .floating-details-icon { position: static; translate: none; }
+@container (max-width: 480px) {
+  details.floating-details.setting-theme-library > summary[aria-haspopup="dialog"] { grid-template-columns: minmax(0, 1fr) auto; }
+  .setting-theme-label { grid-column: 1 / -1; }
 }
 .workspace .workspace-banner.page-heading { margin-bottom: 10px !important; }
 .workspace-banner .collab-emblem { width: 32px; height: 32px; }

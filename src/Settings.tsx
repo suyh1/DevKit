@@ -1,7 +1,8 @@
 import './surface-navigation.css';
 import { focusVisible, useContentWidth } from './surface-layout';
 import { useConfirmation } from './Confirmation';
-import { LayoutSettings, ThemeVisibility } from './AppearanceExtensions';
+import { LayoutSettings } from './AppearanceExtensions';
+import { ThemeVisibility } from './ThemeVisibility';
 import FloatingDetails from './FloatingDetails';
 import { openPluginManager } from './official-plugins';
 import type { NoticeKind } from './ToastStack';

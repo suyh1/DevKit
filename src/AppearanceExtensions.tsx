@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { watchLayoutMounts } from './layout-mounts';
 import { useAppearanceFailure } from './appearance-guard';
 import { officialPluginStore, useOfficialPlugins } from './official-plugins';
 import { useConfirmation } from './Confirmation';
-import { themeLabel } from './themes';
 import { LayoutBundle } from './LayoutBundle';
 import { composeLayout, identity, instance, resolveLayout, retainInstalled, titles, type Selection } from './layout-selection';
 export { resolveLayout } from './layout-selection';
@@ -150,6 +149,31 @@ export function LayoutRecovery() {
 const readLabel = (entry: Layout) => entry.read === 'history' ? '最近使用的工具' : '收藏的工具';
 const readDetail = (entry: Layout) =>
   '「' + entry.name + '」仅在本机显示最多 ' + entry.layout.limit + ' 个可用的' + readLabel(entry) + '名称。关闭组件即可撤销授权。';
+
+function LayoutChoice({ entry, enabled, disabled, onTrial, onToggle, onMove }: {
+  entry: Layout; enabled: Layout[]; disabled: boolean;
+  onTrial: () => void; onToggle: (checked: boolean) => void; onMove: (by: number) => void;
+}) {
+  const id = useId();
+  const index = enabled.indexOf(entry);
+  const checked = index >= 0;
+  return <div className="layout-choice">
+    <label htmlFor={id}>{entry.name}</label>
+    <small id={id + '-description'}>{entry.description}</small>
+    <div className="layout-controls">
+      {!checked && <button className="text-button" disabled={disabled} type="button"
+        aria-label={'试用' + entry.name} onClick={onTrial}>试用</button>}
+      {checked && enabled.length > 1 && <div className="layout-order">
+        <button type="button" disabled={disabled || index === 0} aria-label={'上移' + entry.name} onClick={() => onMove(-1)}>上移</button>
+        <button type="button" disabled={disabled || index === enabled.length - 1} aria-label={'下移' + entry.name} onClick={() => onMove(1)}>下移</button>
+      </div>}
+      <input id={id} aria-describedby={id + '-description'} className="liquid-toggle" role="switch"
+        data-extension={extensionKey(entry)} type="checkbox" checked={checked} disabled={disabled}
+        onChange={event => onToggle(event.target.checked)} />
+    </div>
+  </div>;
+}
+
 export function LayoutSettings({ reset }: { reset: () => void }) {
   const { choices, active, trial } = useLayout();
   const trialOrigin = useRef<HTMLElement | null>(null);
@@ -222,7 +246,8 @@ export function LayoutSettings({ reset }: { reset: () => void }) {
     try {
       const next = composeLayout(saved, entries);
       if (trialOnly) {
-        trialOrigin.current = origin instanceof HTMLElement ? origin : null;
+        // The trial replaces the row's preview button. Its switch stays mounted.
+        trialOrigin.current = origin instanceof HTMLElement ? origin.closest('.layout-choice')?.querySelector('input') ?? origin : null;
         preview = { current: next, entries, name };
         setError('');
         notify();
@@ -246,38 +271,42 @@ export function LayoutSettings({ reset }: { reset: () => void }) {
     list.splice(i, 1); list.splice(i + by, 0, ext);
     commit({ ...saved, [ext.slot]: list.map(identity) });
   }
+  const slots = Object.entries(titles).filter(([slot]) => choices.some(e => e.slot === slot));
+  const count = slots.reduce((sum, [slot]) => sum + active(slot).length, 0);
   return <div className="extension-options">
-    {bundles.map(entries => <LayoutBundle key={entries[0].provider + entries[0].revision} entries={entries}
-      active={active} disabled={testing} onPreview={chosen => void apply(chosen, entries[0].packageName, true)} />)}
+    {slots.length > 0 && <details className="layout-settings workbench-disclosure appearance-disclosure">
+      <summary>
+        <strong>界面布局</strong>
+        <span className="layout-areas">{slots.map(([, title]) => title).join('、')}</span>
+        <span>{testing ? '正在试用' : count ? '已启用 ' + count + ' 项' : '默认布局'}</span>
+      </summary>
+      {bundles.map(entries => <LayoutBundle key={entries[0].provider + entries[0].revision} entries={entries}
+        active={active} disabled={testing} onPreview={chosen => void apply(chosen, entries[0].packageName, true)} />)}
+      <div className="layout-list">
+        {slots.map(([slot, title]) => {
+          const enabled = active(slot);
+          const entries = [...enabled, ...choices.filter(e => e.slot === slot && !enabled.includes(e))];
+          return <div role="group" aria-label={title} className="layout-slot" key={slot} data-slot={slot}>
+            <div className="layout-area">
+              <strong>{title}</strong>
+              {enabled.length > 0 && <button type="button" className="text-button" aria-label={'恢复默认' + title}
+                disabled={testing} onClick={() => commit({ ...saved, [slot]: [] })}>恢复默认</button>}
+            </div>
+            <div>
+              {entries.map(ext => <LayoutChoice key={extensionKey(ext)} entry={ext} enabled={enabled}
+                disabled={testing || paused.has(instance(ext))} onMove={by => move(ext, by)}
+                onTrial={() => void apply([ext], ext.name, true)}
+                onToggle={checked => checked ? void apply([ext], ext.name, false)
+                  : commit({ ...saved, [slot]: saved[slot].filter(id => id !== identity(ext)) })} />)}
+            </div>
+          </div>;
+        })}
+      </div>
+    </details>}
+    {error && <p role="alert">{error}</p>}
     {undo?.next === saved && !testing && <div className="layout-undo">
       <button type="button" className="text-button" onClick={() => void revert()}>撤销上次布局变更</button>
     </div>}
-    {error && <p role="alert">{error}</p>}
-    {Object.entries(titles).map(([slot, title]) => {
-      const enabled = active(slot);
-      const entries = [...enabled, ...choices.filter(e => e.slot === slot && !enabled.includes(e))];
-      if (!entries.length) return null;
-      return <fieldset className="layout-slot" key={slot} data-slot={slot}>
-        <legend>{title}</legend>
-        {entries.map(ext => {
-          const key = extensionKey(ext), i = enabled.indexOf(ext), checked = i >= 0;
-          const disabled = testing || paused.has(instance(ext));
-          return <div key={key} className="layout-choice">
-            <label className="setting-row"><span><strong>{ext.name}</strong><small>{ext.description}</small></span>
-              <input data-extension={key} type="checkbox" checked={checked} disabled={disabled} onChange={() => checked
-                ? commit({ ...saved, [slot]: saved[slot].filter(id => id !== identity(ext)) })
-                : void apply([ext], ext.name, false)}/>
-            </label>
-            {!checked && <button className="text-button" disabled={disabled} type="button" onClick={() => void apply([ext],ext.name,true)}>试用{ext.name}</button>}
-            {checked && enabled.length > 1 && <div className="layout-order">
-              <button type="button" disabled={testing||i===0} aria-label={'上移'+ext.name} onClick={()=>move(ext,-1)}>上移</button>
-              <button type="button" disabled={testing||i===enabled.length-1} aria-label={'下移'+ext.name} onClick={()=>move(ext,1)}>下移</button>
-            </div>}
-          </div>;
-        })}
-        {enabled.length>0 && <button type="button" className="text-button" disabled={testing} onClick={()=>commit({...saved,[slot]:[]})}>恢复默认{title}</button>}
-      </fieldset>;
-    })}
     {trial && createPortal(<div className="layout-trial" role="status">正在试用{trial.name}，30 秒后恢复
       <button type="button" className="run-button" onClick={() => {
         if (trial === preview && available(trial.entries)) commit(trial.current);
@@ -287,40 +316,6 @@ export function LayoutSettings({ reset }: { reset: () => void }) {
     </div>, document.body)}
     <button type="button" className="secondary-button" disabled={testing} onClick={()=>{if(commit({},false))reset()}}>恢复默认界面</button>
   </div>;
-}
-export function ThemeVisibility() {
-  const {themeAccess}=useOfficialPlugins();
-  const options=themeAccess.filter(e=>'tokensVersion' in e && e.revision);
-  const [selected,select]=useState('');
-  const [busy,setBusy]=useState(false);
-  const [message,setMessage]=useState('');
-  const confirm=useConfirmation();
-  const entry=options.find(e=>extensionKey(e)===selected) ?? options[0];
-  if(!entry || !('tokensVersion' in entry) || !window.devkitPlugins)return null;
-  const allowed=entry.sharedWith ?? [];
-  return <details className="web-theme-access">
-    <summary>访客可选的主题</summary>
-    <p>只提供主题名称与配色。访客各自选择，升级主题后需重新开放。</p>
-    <label>主题<select aria-label="管理访客主题" value={extensionKey(entry)} disabled={busy}
-      onChange={e=>{select(e.target.value);setMessage('')}}>
-      {options.map(e=><option key={extensionKey(e)} value={extensionKey(e)}>{themeLabel(e,options)}</option>)}
-    </select></label>
-    {Object.entries({portal:'共享网页',transfer:'独立快传页'}).map(([surface,title])=>{
-      if(!entry.surfaces.includes(surface))return null;
-      const checked=allowed.includes(surface);
-      return <label key={surface}>{title}<input type="checkbox" data-visibility={surface} disabled={busy} checked={checked}
-        onChange={async()=>{
-          if(!checked && !await confirm({title:'允许访客选择该主题？',detail:'在'+title+'提供「'+entry.name+'」的名称与配色。不会改变访客的当前选择。',confirm:'允许',cancel:'取消'}))return;
-          setBusy(true);
-          try {
-            await window.devkitPlugins!.request('share-theme',{id:entry.provider,entry:entry.localId ?? entry.id,revision:entry.revision!,
-              surfaces:checked?allowed.filter(s=>s!==surface):[...allowed,surface]});
-            setMessage(title+(checked?'已停止提供':'已开放')+entry.name);
-          }catch(e){setMessage((e as Error).message)}finally{setBusy(false)}
-        }}/></label>;
-    })}
-    {message && <small role="status">{message}</small>}
-  </details>;
 }
 export function useThemeTrial(active:boolean) {
   const [trial,setTrial]=useState<import('./themes').ThemeTrial>('');

@@ -63,7 +63,7 @@ async function verify(window) {
     const state = await js('document.querySelector(".workspace:not([hidden])")?.innerText.slice(0, 420) || document.body.innerText.slice(0, 220)');
     throw new Error(label + '。当前页面内容为 ' + state);
   };
-  async function checkLayout(id, selector) {
+  async function checkLayout(id, selector, inspect) {
     const size = window.getSize(), minimum = window.getMinimumSize();
     const resize = require('./shared-viewport.cjs');
     try {
@@ -94,6 +94,7 @@ async function verify(window) {
         assert.ok(geometry.visible, label + '看不到当前面板。' + JSON.stringify(geometry.bounds));
         assert.ok(geometry.pageOverflow <= 1 && geometry.panelOverflow <= 1
           && geometry.left >= -1 && geometry.right <= 1, label + '出现横向溢出。' + JSON.stringify(geometry));
+        await inspect?.(width);
       }
       console.log(id + ' · 390px 和 1360px 下均可见且无横向溢出');
     } finally {
@@ -160,7 +161,9 @@ async function verify(window) {
     const settings = '.sidebar button[title="设置"]';
     await click(settings);
     await wait(query('.extension-options')+'?.checkVisibility()', '设置未打开');
-    const themes=extensions.filter(e=>e.tokensVersion);
+    const surfaces=['portal','transfer'];
+    const themes=extensions.filter(e=>e.tokensVersion && e.surfaces.includes('desktop'));
+    const guests=extensions.filter(e=>e.tokensVersion && surfaces.some(s=>e.surfaces.includes(s)));
     const layouts=extensions.filter(e=>e.layout);
     if (themes.length) {
       await click('.setting-theme-library summary');
@@ -208,24 +211,89 @@ async function verify(window) {
       }
       if(await js(query('.setting-theme-library')+'.open'))await click('.setting-theme-library summary');
     }
-    if(themes.some(e=>e.surfaces.includes('portal'))){
+    if(guests.length) await click('.web-theme-access summary');
+    if(layouts.length){
+      await wait(query('.layout-settings'),'缺少布局设置');
+      assert.equal(await js(query('.layout-settings')+'.open'),false,'布局设置应默认收起');
+      await click('.layout-settings > summary');
+    }
+    await checkLayout('外观设置','#preference-appearance',async width=>{
+      const problem=await js(`(() => {
+        const pill=document.querySelector('.setting-theme-pill');
+        const icon=document.querySelector('.setting-theme-library .floating-details-icon');
+        const name=pill.lastElementChild, original=name.textContent;
+        try {
+          for(const value of [original,'WinterForest'.repeat(5)]){
+            name.textContent=value;
+            const box=pill.getBoundingClientRect(), mark=icon.getBoundingClientRect();
+            if(!box.width || !mark.width || mark.left-box.right<8 || mark.right>innerWidth || pill.scrollWidth>pill.clientWidth+1)
+              return '主题名称溢出或与弹窗图标间距不足';
+          }
+        } finally {name.textContent=original;}
+        for(const row of document.querySelectorAll('.web-theme-access tr,.layout-choice')){
+          const bounds=row.getBoundingClientRect();
+          if(!bounds.width || bounds.left<0 || bounds.right>innerWidth+1 || row.scrollWidth>bounds.width+1)
+            return '行不可见或溢出 '+row.textContent;
+          if(innerWidth===1360 && row.matches('.layout-choice') && row.textContent.length<=60 && bounds.height>100)
+            return '常规布局选项过高 '+bounds.height+' '+row.textContent;
+          const boxes=[...row.querySelectorAll('input,button,.layout-choice label,.layout-choice small')].map(el=>el.getBoundingClientRect());
+          for(const [i,a] of boxes.entries()){
+            if(a.left<bounds.left-1 || a.right>bounds.right+1 || boxes.slice(i+1).some(b=>
+              a.left<b.right && a.right>b.left && a.top<b.bottom && a.bottom>b.top))
+              return '控件重叠或超出行宽 '+row.textContent;
+          }
+        }
+        return '';
+      })()`);
+      assert.equal(problem,'',width+'px '+problem);
+    });
+    if(guests.length){
+      const key=e=>e.provider+'/'+(e.localId??e.id);
+      const cells=await js(`[...document.querySelectorAll('.web-theme-access tbody tr[data-theme]')].flatMap(row=>
+        [...row.querySelectorAll('input[data-visibility]')].map(input=>row.dataset.theme+'/'+input.dataset.visibility)).sort()`);
+      assert.deepEqual(cells,guests.flatMap(e=>surfaces.filter(s=>e.surfaces.includes(s)).map(s=>key(e)+'/'+s)).sort(),
+        '每个主题都应直接展示所支持页面的授权选项');
+      const confirmChange=async (selector,accept=true)=>{
+        await click(selector);
+        await click('.confirm-dialog[open] '+(accept?'.confirm-discard':'.confirm-cancel'));
+        await wait('!'+query('.confirm-dialog[open]'),'授权确认未关闭');
+      };
+      const sample=guests.find(e=>surfaces.every(s=>e.surfaces.includes(s)))??guests[0];
+      const supported=surfaces.filter(s=>sample.surfaces.includes(s));
+      const targets=supported.map(s=>
+        '.web-theme-access tr[data-theme="'+key(sample)+'"] [data-visibility='+s+']');
+      await confirmChange(targets[0],false);
+      for(const target of targets){
+        assert.equal(await js(query(target)+'.checked'),false);
+        await confirmChange(target);
+        await wait(query(target)+'.matches(":checked:enabled")','授权未保存');
+      }
+      const mixed='.web-theme-access [data-all-visibility='+supported[0]+']';
+      if(await js('!!'+query(mixed))){
+        await confirmChange(mixed,false);
+        assert.equal(await js(query(mixed)+'.indeterminate'),true,'取消全选后应保留半选状态');
+      }
+      for(const target of targets){
+        assert.equal(await js(query(target)+'.checked'),true,'另一页面的授权不应被覆盖');
+        await js(query(target)+'.focus({preventScroll:true})');
+        await click(target);
+        await wait(query(target)+'.matches(":not(:checked):enabled")','无法撤销开放');
+        await wait('document.activeElement==='+query(target),'撤销后未恢复复选框焦点');
+      }
+      for(const surface of surfaces){
+        const count=guests.filter(e=>e.surfaces.includes(surface)).length;
+        const all='.web-theme-access [data-all-visibility='+surface+']';
+        assert.equal(await js('!!'+query(all)),count>1);
+        if(count<2)continue;
+        for(const enable of [true,false]){
+          await confirmChange(all);
+          const cells='.web-theme-access [data-visibility='+surface+']:enabled'+(enable?':checked':':not(:checked)');
+          await wait('document.querySelectorAll('+JSON.stringify(cells)+').length==='+count,'批量切换未生效 '+surface);
+          assert.equal(await js('document.querySelectorAll(".web-theme-access [data-visibility]:checked").length'),enable?count:0);
+        }
+      }
       await click('.web-theme-access summary');
-      const target='.web-theme-access [data-visibility=portal]';
-      await wait(query(target),'缺少共享主题授权');
-      await click(target);
-      await wait(query('.confirm-dialog[open] .confirm-cancel'),'缺少开放确认');
-      await click('.confirm-cancel');
-      assert.equal(await js(query(target)+'.checked'),false);
-      await click(target);
-      await wait(query('.confirm-dialog[open] .confirm-discard'),'缺少授权入口');
-      await click('.confirm-discard');
-      await wait(query(target)+'.matches(":checked:enabled")','授权未保存');
-      if(await js('!!'+query('.web-theme-access [data-visibility=transfer]')))
-        assert.equal(await js(query('.web-theme-access [data-visibility=transfer]')+'.checked'),false);
-      await click(target);
-      await wait('!'+query(target)+'.checked','无法撤销开放');
-      await click('.web-theme-access summary');
-      console.log('外观 · 已核对访客主题授权、取消与撤销');
+      console.log('外观 · 已核对访客主题列表、按页面授权、取消与撤销');
     }
     const selected=new Map();
     for(const ext of layouts) {
