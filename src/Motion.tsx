@@ -111,6 +111,13 @@ export function MotionPresence({
 }
 
 export function MotionText({ text }: { text: string }) {
+  const performanceMode = usePerformanceMode();
+  return performanceMode || text.length > 160
+    ? <span className="motion-text">{text}</span>
+    : <AnimatedText text={text} />;
+}
+
+function AnimatedText({ text }: { text: string }) {
   const root = useRef<HTMLSpanElement>(null),
     ghosts = useRef<HTMLSpanElement>(null),
     old = useRef(text);
@@ -119,7 +126,7 @@ export function MotionText({ text }: { text: string }) {
     const element = root.current,
       difference = textDifference(old.current, text);
     old.current = text;
-    if (!element || text.length > 160) return;
+    if (!element) return;
     const glyphs = [
       ...element.querySelectorAll<HTMLElement>(
         ":scope > .motion-text-current > span",
@@ -186,9 +193,7 @@ export function MotionText({ text }: { text: string }) {
   return (
     <span className="motion-text" ref={root}>
       <span className="motion-text-current">
-        {text.length > 160
-          ? text
-          : Array.from(text).map((char, i) => <span key={i}>{char}</span>)}
+        {Array.from(text).map((char, i) => <span key={i}>{char}</span>)}
       </span>
       <span className="motion-text-ghosts" aria-hidden="true" ref={ghosts} />
     </span>
@@ -199,6 +204,7 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   outcome?: "success" | "error" | "";
   variant?: "copy" | "action";
   trackBusy?: boolean;
+  cancellable?: boolean;
 };
 function labelText(node: ReactNode): string {
   return Children.toArray(node)
@@ -239,6 +245,7 @@ export const MotionButton = forwardRef<HTMLButtonElement, ButtonProps>(
       outcome = "",
       variant = "action",
       trackBusy = false,
+      cancellable = false,
       onClick,
       ...props
     },
@@ -260,15 +267,16 @@ export const MotionButton = forwardRef<HTMLButtonElement, ButtonProps>(
           (ref.current?.form && ref.current.type === "submit"))
       ) {
         wasBusy.current = true;
-        setFeedback("pending");
+        clearTimeout(timer.current);
+        setFeedback(cancellable ? "idle" : "pending");
       } else if (wasBusy.current) {
         wasBusy.current = false;
         pressed.current = false;
         setFeedback(outcome || "idle");
         clearTimeout(timer.current);
-        timer.current = setTimeout(() => setFeedback("idle"), 2400);
+        if (outcome) timer.current = setTimeout(() => setFeedback("idle"), 2400);
       }
-    }, [busy, outcome, trackBusy]);
+    }, [busy, outcome, trackBusy, cancellable]);
     useEffect(() => {
       const button = ref.current;
       if (!button) return;
@@ -321,7 +329,7 @@ export const MotionButton = forwardRef<HTMLButtonElement, ButtonProps>(
       <button
         {...props}
         className={`${className} motion-button`}
-        data-motion-feedback={feedback}
+        data-motion-feedback={cancellable && busy ? "cancel" : feedback}
         data-copy={isCopy || undefined}
         aria-label={props["aria-label"] || text || undefined}
         ref={(element) => {
@@ -412,6 +420,33 @@ export const MotionButton = forwardRef<HTMLButtonElement, ButtonProps>(
   },
 );
 
+const selectedItem = ":scope > button[aria-pressed=true], :scope > button[aria-current=page], :scope > .task-tab.selected, :scope > button[aria-selected=true], :scope > button.selected, :scope > button.is-active";
+
+function keepSelectionVisible(group: HTMLElement) {
+  // The command palette and task strip already scroll their selection into view.
+  if (group.matches('.command-results, .task-tabs')) return;
+  function reveal() {
+    if (group.scrollWidth <= group.clientWidth) return;
+    const active = group.querySelector<HTMLElement>(selectedItem);
+    if (!active) return;
+    const left = active.offsetLeft;
+    const right = left + active.offsetWidth;
+    if (left < group.scrollLeft) group.scrollLeft = left;
+    else if (right > group.scrollLeft + group.clientWidth) group.scrollLeft = right - group.clientWidth;
+  }
+  const resize = new ResizeObserver(reveal);
+  resize.observe(group);
+  const selection = new MutationObserver(reveal);
+  selection.observe(group, {
+    subtree: true, childList: true,
+    attributeFilter: ["aria-pressed", "aria-selected", "aria-current", "hidden"],
+  });
+  return () => {
+    selection.disconnect();
+    resize.disconnect();
+  };
+}
+
 export function MotionGroup({
   as = "div",
   children,
@@ -425,10 +460,13 @@ export function MotionGroup({
 }) {
   const ref = useRef<HTMLElement>(null),
     pill = useRef<HTMLSpanElement>(null);
+  const performanceMode = usePerformanceMode();
   useLayoutEffect(() => {
     const group = ref.current,
       layer = pill.current;
-    if (!group || !layer) return;
+    if (!group) return;
+    if (performanceMode) return keepSelectionVisible(group);
+    if (!layer) return;
     let initialized = false,
       frame = 0,
       selected: HTMLElement | null = null;
@@ -446,9 +484,7 @@ export function MotionGroup({
     );
     function update() {
       if (!group || !layer || !group.getClientRects().length) return;
-      const active = group.querySelector<HTMLElement>(
-        ":scope > button[aria-pressed=true], :scope > button[aria-current=page], :scope > .task-tab.selected, :scope > button[aria-selected=true], :scope > button.selected, :scope > button.is-active",
-      );
+      const active = group.querySelector<HTMLElement>(selectedItem);
       if (!active) {
         layer.style.opacity = "0";
         return;
@@ -533,11 +569,13 @@ export function MotionGroup({
       resize.disconnect();
       visibility.disconnect();
       group.removeEventListener("scroll", schedule);
+      delete group.dataset.fadeStart;
+      delete group.dataset.fadeEnd;
       cancelAnimationFrame(frame);
       subscriptions.forEach((stop) => stop());
       [x, y, width, height].forEach((spring) => spring.stop());
     };
-  }, []);
+  }, [performanceMode]);
   return createElement(
     as,
     {
@@ -548,7 +586,7 @@ export function MotionGroup({
         if (groupRef) groupRef.current = element as HTMLDivElement | null;
       },
     },
-    <span className="motion-pill" aria-hidden="true" ref={pill} />,
+    !performanceMode && <span className="motion-pill" aria-hidden="true" ref={pill} />,
     children,
   );
 }

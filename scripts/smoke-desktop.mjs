@@ -24,6 +24,7 @@ environment.DEVKIT_TEST_CONFIG_RESTART_ONLY = process.argv.includes('--config-re
 environment.DEVKIT_TEST_WORKBENCH_ONLY = process.argv.includes('--workbench-only') ? '1' : '';
 environment.DEVKIT_TEST_SEARCH_ONLY = process.argv.includes('--search-only') ? '1' : '';
 environment.DEVKIT_TEST_DESIGN_ONLY = process.argv.includes('--design-only') ? '1' : '';
+environment.DEVKIT_TEST_INTERACTION_ONLY = process.argv.includes('--interaction-only') ? '1' : '';
 environment.DEVKIT_TEST_NAVIGATION_ONLY = process.argv.includes('--navigation-only') ? '1' : '';
 environment.DEVKIT_TEST_FEATURES_ONLY = process.argv.includes('--features-only') ? '1' : '';
 
@@ -44,7 +45,7 @@ if (environment.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY) {
 }
 // Restore reviews inventory recommendations against an isolated catalog even
 // when the test starts with no installed packages.
-const coreScopes = ['api','http-close','projects','monitor','jar','components','close','http','nginx'];
+const coreScopes = ['api','http-close','projects','monitor','jar','components','close','http','nginx','interaction'];
 const withPlugins = !coreScopes.some(scope => process.argv.includes('--' + scope + '-only'));
 if (withPlugins) {
   const { pathToFileURL } = await import('node:url');

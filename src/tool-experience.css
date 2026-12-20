@@ -42,8 +42,12 @@
   [data-tool="hash"] .field-algorithm .segmented-control { display:inline-flex; flex-wrap:wrap; }
 }
 .workflow-generate .generator-config>small { margin:0; }
-.workflow-generate .run-actions { margin:0; flex-wrap:wrap; }
+.workflow-generate .run-actions { margin:0; display:grid; grid-template-columns:auto minmax(0,1fr); container: generator-actions / inline-size; }
+.workflow-generate .cancel-run:disabled { visibility:hidden; }
 .workflow-generate .run-button { width:100%; }
+@container generator-actions (max-width: 248px) {
+  .workflow-generate .run-button kbd { display:none; }
+}
 .text-workspace-shell .workflow-generate .output-body { height:clamp(400px,58vh,760px); }
 .workflow-stats .experience-layout { grid-template-columns:minmax(0,1fr) minmax(300px,1fr); gap:20px; }
 .workflow-compare .experience-layout { grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }

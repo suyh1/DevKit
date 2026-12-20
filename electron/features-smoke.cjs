@@ -168,7 +168,7 @@ module.exports = async function featuresSmoke(window, output) {
     await js('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
     assert.equal(await js('localStorage.getItem("devkit:http-collection").includes("secret-test")'), true);
     await editor('.http-request .cm-content', JSON.stringify({ url: base + '/slow' }));
-    await click('发送请求', '.http-main'); await click('取消请求', '.http-main'); await wait('document.querySelector(".http-main .task-error")?.textContent.includes("取消")');
+    await click('发送请求', '.http-main'); await click('取消请求', '.http-main'); await wait('document.querySelector(".http-main .http-cancelled")?.textContent.includes("取消")');
     await js('document.querySelector(".http-sensitive input").click()'); await click('保存请求', '.http-main');
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 

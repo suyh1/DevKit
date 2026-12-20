@@ -86,7 +86,16 @@
 .tool-list { grid-template-columns:1fr; gap:6px; }
 .tool-list .tool-card { flex-direction:row; align-items:center; }
 .tool-list .tool-card-open { display:flex; gap:14px; align-items:center; padding:12px 16px; min-width:0; }
-.tool-list .tool-card-top { margin:0; }
+.tool-list .tool-card-top { display:contents; }
+.tool-list .tool-card-top .tool-icon { flex:none; }
+.tool-list .card-open-badge { order:1; align-self:center; }
+@media (max-width: 480px) {
+  .tool-list .tool-card .tool-card-open {
+    display:grid; grid-template-columns:auto minmax(0,1fr); gap:5px 10px;
+  }
+  .tool-list .card-open-badge { grid-area:auto / 2; justify-self:start; }
+  .tool-list .tool-card h3 { overflow-wrap:anywhere; }
+}
 .tool-list .card-arrow { display:none; }
 .tool-list .tool-card-copy { min-width:0; flex:1; }
 .tool-list .card-english { display:none; }

@@ -111,13 +111,14 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
   const canSplit = divider.available && !!hasOutput;
   const arrangement = canSplit ? layout ?? (family === 'table' ? 'stack' : preferences.layout) : 'stack';
   const compareSteps = narrow && workflow === 'compare';
-  const compareTab = documentTab === 'target' && workflow !== 'compare' ? 'input' : documentTab;
+  const compareTab = focus || (documentTab === 'target' && workflow !== 'compare' ? 'input' : documentTab);
   const lastStatus = useRef(task.status);
   useEffect(() => {
     const wasBusy = lastStatus.current === 'running';
     lastStatus.current = task.status;
     if (task.status === 'success') {
       setDocumentTab('output');
+      if (workflow === 'format' && focus === 'input') setFocus('');
       if (wasBusy && narrow && split.current?.getClientRects().length) {
         const frame = requestAnimationFrame(() => focusVisible(split.current?.querySelector('.output-card'), 'start'));
         setFocus('');
@@ -222,7 +223,13 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
   const panelOptions = (area: 'input' | 'output') => hasPanelOptions(active, area)
     ? <div className="document-options">{optionArea(area)}</div> : null;
   const runLabel = experience.action;
-  const run = <div className="run-actions">{active === 'http-code' && onDebug && <button className="secondary-button" disabled={busy} onClick={() => onDebug(task.input)}>在 HTTP 调试中打开</button>}{busy && <button className="secondary-button" onClick={onCancel}><Square size={13} />取消</button>}<MotionButton trackBusy outcome={task.status === "success" ? "success" : task.status === "error" ? "error" : ""} busy={busy} className="run-button" disabled={busy || fileBusy} onClick={onRun}>{busy ? <LoaderCircle size={15} className="spin" /> : <ArrowRight size={15} />}{busy ? '正在处理' : runLabel}<kbd>{runShortcut}</kbd></MotionButton></div>;
+  const run = <div className="run-actions">
+    {active === 'http-code' && onDebug && <button className="secondary-button" disabled={busy} onClick={() => onDebug(task.input)}>在 HTTP 调试中打开</button>}
+    {(generated || busy) && <button className="secondary-button cancel-run" disabled={!busy} onClick={onCancel}><Square size={13} />取消</button>}
+    <MotionButton trackBusy outcome={task.status === "success" ? "success" : task.status === "error" ? "error" : ""} busy={busy} className="run-button" disabled={busy || fileBusy} onClick={onRun}>
+      {busy ? <LoaderCircle size={15} className="spin" /> : <ArrowRight size={15} />}{busy ? '正在处理' : runLabel}<kbd>{runShortcut}</kbd>
+    </MotionButton>
+  </div>;
   const inputActions = !generated && <><button className="icon-button" title="导入文本文件" aria-label="导入文本文件" disabled={busy || fileBusy} onClick={() => inputFile.current?.click()}><Upload size={14} /></button><button className="icon-button" title="粘贴" aria-label="粘贴输入内容" disabled={busy || fileBusy} onClick={async () => { try { const text = await navigator.clipboard.readText(); setUndo(task); editInput(text); } catch { onNotice(`请在编辑器内使用 ${pasteShortcut} 粘贴。`); } }}><ClipboardPaste size={14} /></button><button className="icon-button" title="清空输入（可撤销）" aria-label="清空输入" disabled={busy || fileBusy} onClick={() => { setUndo(task); onEdit({ input: '', fileName: undefined, encoding: undefined }); }}><Trash2 size={14} /></button></>;
   const maximize = (area: string) => {
     const label = (focus === area ? "还原" : "最大化") + (area === "input" ? "输入区" : "结果区");
@@ -231,14 +238,14 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
   const inputHidden = focus === "output" || !focus && (workflow === "format" && compareTab === "output" || compareSteps && compareTab !== "input");
   const outputHidden = focus === "input" || !focus && (
     (compareSteps || workflow === "format") && compareTab !== 'output' ||
-    !!family && !hasOutput && compareTab !== 'output' && !task.error
+    !!family && (!generated || narrow) && !hasOutput && compareTab !== 'output' && !task.error
   );
   const targetHidden = !!focus || compareSteps && compareTab !== 'target';
   const formatSettings = ['json','sql','xml'].includes(active) || !!toolClient(active)?.formatSettings;
   const editorSettings = formatSettings && <ActionPopover className="json-editor-settings" label="编辑器设置" triggerClassName="secondary-button" trigger="编辑器设置" keepOpen>
         {optionArea('input')}<label className="sensitive-toggle"><input type="checkbox" checked={wrapping} onChange={event => setWrap(event.target.checked)} />自动换行</label>
       </ActionPopover>;
-  const status = <span className={`task-status status-${task.status}`} role="status"><span />{statusLabels[task.status]}{task.elapsed !== null && ` · ${task.elapsed || '<1'} ms`}</span>;
+  const status = <span className={`task-status status-${task.status}`} role="status"><span />{statusLabels[task.status]}{currentResult && task.elapsed !== null && ` · ${task.elapsed || '<1'} ms`}</span>;
   const inputPanel = <section tabIndex={-1} aria-busy={fileBusy || busy} data-mode-hidden={inputHidden} inert={inputHidden} className={`editor-card input-card ${dragging ? 'dragging' : ''}`} onDragOver={event => { event.preventDefault(); if (!busy && !fileBusy && !generated) setDragging(true); }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }} onDropCapture={event => dropFile(event)}>
     <MotionDrop active={dragging} /><div className="editor-title"><div className="editor-label"><span className="panel-dot" /><strong key={swaps} className={swaps ? "swap-left" : undefined}>{experience.input}</strong>{!compact && !generated && <small>{inputLanguage.toUpperCase()}</small>}</div><div className="editor-actions">{inputActions}{maximize('input')}</div></div>
     {!formatSettings && panelOptions('input')}
@@ -289,7 +296,7 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
       });
     }}>定位到原文</button>}<button className="text-button" onClick={onRun}>重试</button></div>}</MotionPresence>
     {compareSteps && <div className="document-tabs compare-steps">
-      <SegmentedControl label="比较步骤" value={focus || compareTab}
+      <SegmentedControl label="比较步骤" value={compareTab}
         options={[{value:'input',label:active === 'json-schema' ? '样本' : '基准'},
           {value:'target',label:active === 'json-schema' ? '定义' : '对照'},
           {value:'output',label:'结果'}]}

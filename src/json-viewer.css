@@ -18,7 +18,12 @@
 .json-columns { position:sticky; top:0; z-index:1; color:var(--muted); background:var(--soft); border-bottom:1px solid var(--line); font:12px/23px var(--font-ui); }
 .json-columns > span { padding-inline-start:11px; }
 .json-columns > span:first-child { padding-inline-start:16px; }
-.json-data-scroll { max-height:60dvh; overflow:auto; }
+.result-preview > .json-viewer:has(> .json-data-scroll) {
+  display:flex; flex-direction:column; max-height:max(320px,100%);
+}
+.json-viewer > .analysis-pagination { padding:4px 8px; gap:6px; border-top:1px solid var(--line); }
+.json-viewer > .analysis-pagination select { min-width:0; max-width:42%; }
+.json-data-scroll { max-height:60dvh; overflow:auto; scroll-padding-top:24px; }
 .json-field { min-height:var(--json-row-height); align-items:stretch; font:13px/var(--json-row-height) var(--font-mono); cursor:default; }
 .json-field:hover { background:var(--soft); }
 .json-field[aria-selected=true], .json-table-result td[data-selected] { background:var(--tint); box-shadow:inset 2px 0 var(--accent); }
@@ -35,7 +40,9 @@
 .json-more { display:grid; place-items:center; height:var(--json-row-height); width:100%; padding:0; color:var(--accent); background:transparent; }
 .json-path { padding:5px 11px; display:flex; align-items:baseline; gap:8px; min-width:0; font:11px/18px var(--font-ui); color:var(--muted); border-top:1px solid var(--line); background:var(--soft); }
 .json-path span { flex:none; }
-.json-path code { font:12px/18px var(--font-mono); overflow-wrap:anywhere; }
+.json-path button { flex:none; padding:2px 4px; }
+.json-path code { min-width:0; font:12px/18px var(--font-mono); overflow-wrap:anywhere; max-height:5lh; overflow:auto; }
+.json-viewer > .json-path { flex:none; }
 .json-cell-info { display:flex; align-items:center; background:var(--soft); }
 .json-cell-info .json-path { flex:1; }
 .json-cell-info .json-more { width:28px; }

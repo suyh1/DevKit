@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { jsonTree } from './result-model';
-import { indexJson, initialExpansion, matchingRows, readJsonPreview } from './json-view-model';
+import { indexJson, initialExpansion, jsonTreePage, matchingRows, readJsonPreview, treePageStart, visibleJsonRows } from './json-view-model';
 import { jsonMap } from './analysis/tabular';
 
 it('keeps source offsets, paths and identical keys distinct when finding a nested value', () => {
@@ -20,6 +20,50 @@ it('opens small wrappers within a twenty-row budget and leaves large arrays coll
   const open = initialExpansion(tree);
   expect(rows.filter(row => open.has(row.node.start)).map(row => row.key)).toEqual(['$', 'data', 'record']);
   expect(initialExpansion(tree.children[1].node).size).toBe(0);
+});
+
+it.each([0, 30, 99, 100, 101, 1000, 6000, 7999])('pages %i array entries without losing the root or the last value', count => {
+  const root = jsonTree(JSON.stringify(Array.from({ length: count }, (_, i) => i)));
+  const rows = indexJson(root);
+  expect(visibleJsonRows(rows, initialExpansion(root), '')).toHaveLength(1);
+  const visible = visibleJsonRows(rows, new Set([root.start]), '');
+  const pages = Math.max(1, Math.ceil(count / 100));
+  const offsets: number[] = [];
+  for (let page = 0; page < pages; page++) {
+    const first = visible[treePageStart(page)];
+    const view = jsonTreePage(visible, first.node.start);
+    expect(view.page).toBe(page);
+    expect(view.pages).toBe(pages);
+    expect(view.active).toBe(first);
+    expect(view.items.length).toBeLessThanOrEqual(page ? 100 : 101);
+    offsets.push(...view.items.map(row => row.node.start));
+  }
+  expect(offsets).toEqual(rows.map(row => row.node.start));
+  const last = jsonTreePage(visible, rows.at(-1)!.node.start);
+  expect(last.active.path).toBe(count ? `$[${count - 1}]` : '$');
+  expect(last.page).toBe(pages - 1);
+});
+
+it('preserves cross-page ancestry, duplicate offsets and raw tokens through filtering and folding', () => {
+  const root = jsonTree('[' + '0,'.repeat(99) + '{"child":9007199254740993,"child":1e+09}]');
+  const rows = indexJson(root);
+  const parent = rows[100];
+  const last = rows.at(-1)!;
+  const open = new Set([root.start, parent.node.start]);
+  const expanded = visibleJsonRows(rows, open, '');
+  expect(jsonTreePage(expanded, parent.node.start).page).toBe(0);
+  const second = jsonTreePage(expanded, last.node.start);
+  expect(second.page).toBe(1);
+  expect(second.items.map(row => row.node.raw)).toEqual(['9007199254740993', '1e+09']);
+  expect(second.active.parent).toBe(parent);
+  expect(second.active.path).toBe('$[99].child');
+  open.delete(parent.node.start);
+  const collapsed = visibleJsonRows(rows, open, '');
+  expect(jsonTreePage(collapsed, parent.node.start).pages).toBe(1);
+  expect(visibleJsonRows(rows, open, '1e+09').map(row => row.path)).toEqual(['$', '$[99]', '$[99].child']);
+  expect(visibleJsonRows(rows, open, 'child')).toHaveLength(4);
+  expect(visibleJsonRows(rows, open, 'missing')).toEqual([]);
+  expect(visibleJsonRows(rows, open, '')).toEqual(collapsed);
 });
 
 it('preserves numeric tokens in mapping results as well as in the selected field preview', () => {

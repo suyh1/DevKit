@@ -24,6 +24,13 @@ module.exports = async function httpSmoke(window, output) {
     await fs.writeFile(path.join(output, 'http-upgrade-failure.png'), (await window.webContents.capturePage()).toPNG());
     throw new Error('HTTP condition failed: ' + expression);
   }
+  async function resize(width, height) {
+    window.setContentSize(width, height);
+    await js('new Promise(resolve=>setTimeout(resolve,100))');
+    const actual = await js('innerWidth');
+    if (actual !== width) window.setContentSize(width + (width - actual), height);
+    await wait('innerWidth === ' + width);
+  }
   const click = async (text, root = '.http-workbench') => {
     const target = `[...document.querySelectorAll(${JSON.stringify(root + ' button')})].find(b=>b.textContent.trim()===${JSON.stringify(text)})`;
     await wait(`!!${target}&&!${target}.disabled`);
@@ -84,11 +91,7 @@ module.exports = async function httpSmoke(window, output) {
     await fill('请求名称', '布局验证请求');
     await click('保存请求');
     for (const width of [1440, 375, 390]) {
-      window.setContentSize(width, 844);
-      await js('new Promise(resolve=>setTimeout(resolve,100))');
-      const actual = await js('innerWidth');
-      if (actual !== width) window.setContentSize(width + (width - actual), 844);
-      await wait('innerWidth === ' + width);
+      await resize(width, 844);
       const toggle = 'document.querySelector(".http-collection-toggle")';
       const list = 'document.querySelector(".http-collection")';
       if (width < 900) {
@@ -133,6 +136,44 @@ module.exports = async function httpSmoke(window, output) {
     await fill('请求 URL', base + '/?tag=a&tag=b');
     await select('HTTP 方法', 'POST');
     await wait('document.querySelectorAll(".http-kv-row").length===2');
+    window.setMinimumSize(360, 600);
+    for (const width of [1360, 390]) {
+      await resize(width, 820);
+      const layout = await js(`(() => {
+        const row = document.querySelector('.http-kv-row');
+        const center = el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
+        const name = center(row.querySelector('.kv-label input'));
+        return {
+          header: document.querySelector('.http-kv-heading').checkVisibility(),
+          label: row.querySelector('.kv-label span').checkVisibility(),
+          aligned: [...row.querySelectorAll('button, input[type=checkbox]')].every(el => Math.abs(center(el) - name) < 1)
+        };
+      })()`);
+      assert.deepEqual(layout, { header: width > 420, label: width < 420, aligned: true }, 'HTTP parameter labels and actions at ' + width);
+      await js('document.querySelector(".http-multipart input[type=checkbox]").click()');
+      for (let count = 1; count <= 20; count++) {
+        if (count > 1) await click('添加表单字段', '.http-multipart');
+        if (![1, 3, 20].includes(count)) continue;
+        await wait('document.querySelectorAll(".http-multipart-row").length === ' + count);
+        assert.ok(await js(`(() => {
+          const request = document.querySelector('.http-request').getBoundingClientRect();
+          const address = document.querySelector('.http-request .http-address').getBoundingClientRect();
+          const fields = document.querySelector('.http-multipart-fields');
+          const list = fields.getBoundingClientRect();
+          const add = document.querySelector('.http-multipart > button');
+          const last = fields.lastElementChild.querySelector('input');
+          return address.height > 0 && address.top >= request.top && address.bottom <= request.bottom &&
+            request.bottom <= list.top && list.bottom <= add.getBoundingClientRect().top &&
+            fields.scrollWidth <= fields.clientWidth + 1 && add.disabled === ${count === 20} &&
+            (${count} < 20 || fields.scrollHeight > fields.clientHeight) &&
+            (${count} === 1 || document.activeElement === last && last.getBoundingClientRect().bottom <= list.bottom + 1);
+        })()`), `HTTP address, upload list and add button at ${width} with ${count} fields`);
+      }
+      await js('document.querySelector(".http-multipart input[type=checkbox]").click()');
+      await wait('!document.querySelector(".http-multipart-fields")');
+    }
+    window.setSize(...initialSize);
+    window.setMinimumSize(...initialMinimum);
     await js('document.querySelector(\'input[aria-label="参数 2 启用"]\').click()');
     await click('添加参数');
     await fill('参数 3 名称', '中文');
@@ -217,8 +258,17 @@ module.exports = async function httpSmoke(window, output) {
     await click('配置 JSON');
     await edit('.http-request .request-json .cm-content', JSON.stringify({ url: base + '/slow' }));
     await click('发送请求');
+    await wait(`(() => {
+      const button = document.querySelector('.http-main .run-button');
+      return !button.disabled && getComputedStyle(button).cursor === 'pointer' &&
+        button.querySelector('.lucide-square')?.checkVisibility({ opacityProperty: true }) &&
+        !button.querySelector('.motion-pending-glyph')?.checkVisibility({ opacityProperty: true });
+    })()`);
     await click('取消请求');
-    await wait('document.querySelector(".http-main .task-error")?.textContent.includes("取消")');
+    await wait('document.querySelector(".http-main .http-cancelled")?.textContent.includes("取消")');
+    assert.equal(await js('document.querySelector(".http-main .run-button").dataset.motionFeedback'), 'idle');
+    assert.equal(await js('!!document.querySelector(".http-main .task-error")'), false);
+    assert.ok(await js('document.querySelector(".http-history").textContent.includes("已取消")'));
     await click('保存请求');
     await click('清空历史');
     assert.equal(await js('document.querySelectorAll(".http-history>button").length'), 0);

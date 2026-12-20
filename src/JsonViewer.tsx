@@ -1,4 +1,4 @@
-import { memo, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, Copy, MoreHorizontal, Search } from 'lucide-react';
 import ActionPopover from './ActionPopover';
 import SegmentedControl from './SegmentedControl';
@@ -7,7 +7,7 @@ import CodeEditor from './CodeEditor';
 import { copyText } from './motion-primitives';
 import { formatJson } from './json-format';
 import type { JsonNode } from './result-model';
-import { fieldPath, indexJson, initialExpansion, matchingRows, readJsonPreview, type ViewRow } from './json-view-model';
+import { fieldPath, indexJson, initialExpansion, jsonTreePage, readJsonPreview, treePageStart, visibleJsonRows, type ViewRow } from './json-view-model';
 import './json-viewer.css';
 
 type CopyValue = (value: string) => void;
@@ -19,29 +19,33 @@ function FieldMenu({ path, raw, onCopy }: { path: string; raw: string; onCopy: C
   </ActionPopover>;
 }
 
-function PathBar({ path }: { path: string }) {
-  return <div className="json-path"><span>路径</span><code>{path}</code></div>;
+function PathBar({ path, onParent }: { path: string; onParent?: () => void }) {
+  return <div className="json-path">
+    {onParent && <button type="button" className="text-button" onClick={onParent}>上一级</button>}
+    <span>路径</span><code>{path}</code>
+  </div>;
 }
 
 function JsonTree({ node, query, onCopy }: { node: JsonNode; query: string; onCopy: CopyValue }) {
   const rows = useMemo(() => indexJson(node), [node]);
   const [open, setOpen] = useState(() => initialExpansion(node));
-  const [selected, setSelected] = useState(node.start);
+  const [selection, setSelection] = useState({ query, start: node.start });
   const [full, setFull] = useState<number | null>(null);
   const tree = useRef<HTMLDivElement>(null);
-  const visible = useMemo(() => {
-    if (query) {
-      const matches = matchingRows(rows, query);
-      return rows.filter(row => matches.has(row.node.start));
+  const visible = useMemo(() => visibleJsonRows(rows, open, query), [rows, query, open]);
+  const selected = query === selection.query ? selection.start : node.start;
+  const { items, start, page, pages, active } = useMemo(() => jsonTreePage(visible, selected), [visible, selected]);
+  const focusAfterPage = useRef(false);
+  useLayoutEffect(() => {
+    const target = tree.current?.querySelector<HTMLElement>('[aria-selected=true]');
+    if (focusAfterPage.current && target) {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'nearest' });
+    } else if (tree.current?.parentElement) {
+      tree.current.parentElement.scrollTop = 0;
     }
-    const shown = new Set<number>();
-    return rows.filter(row => {
-      if (row.parent && !shown.has(row.parent.node.start)) return false;
-      if (open.has(row.node.start)) shown.add(row.node.start);
-      return true;
-    });
-  }, [rows, query, open]);
-  const active = visible.find(row => row.node.start === selected) || visible[0];
+    focusAfterPage.current = false;
+  }, [page, query]);
 
   function toggle(row: ViewRow) {
     if (!row.node.children.length || query) return;
@@ -53,24 +57,31 @@ function JsonTree({ node, query, onCopy }: { node: JsonNode; query: string; onCo
     });
   }
 
-  function focus(row?: ViewRow | null) {
-    if (row) tree.current?.querySelector<HTMLElement>(`[data-start="${row.node.start}"]`)?.focus();
+  function focus(index: number) {
+    const row = visible[index];
+    if (!row) return;
+    if (index >= start && index < start + items.length) {
+      tree.current?.querySelector<HTMLElement>(`[data-start="${row.node.start}"]`)?.focus();
+    } else {
+      focusAfterPage.current = true;
+      setSelection({ query, start: row.node.start });
+    }
   }
 
   function keyDown(event: KeyboardEvent<HTMLDivElement>, row: ViewRow, index: number) {
     if (event.target !== event.currentTarget) return;
     switch (event.key) {
-      case 'ArrowDown': focus(visible[index + 1]); break;
-      case 'ArrowUp': focus(visible[index - 1]); break;
-      case 'Home': focus(visible[0]); break;
-      case 'End': focus(visible.at(-1)); break;
+      case 'ArrowDown': focus(index + 1); break;
+      case 'ArrowUp': focus(index - 1); break;
+      case 'Home': focus(0); break;
+      case 'End': focus(visible.length - 1); break;
       case 'ArrowRight':
         if (!query && !open.has(row.node.start)) toggle(row);
-        else if (visible[index + 1]?.parent === row) focus(visible[index + 1]);
+        else if (visible[index + 1]?.parent === row) focus(index + 1);
         break;
       case 'ArrowLeft':
         if (!query && open.has(row.node.start)) toggle(row);
-        else focus(row.parent);
+        else if (row.parent) focus(visible.indexOf(row.parent));
         break;
       case 'Enter':
       case ' ':
@@ -83,11 +94,13 @@ function JsonTree({ node, query, onCopy }: { node: JsonNode; query: string; onCo
   }
 
   if (!active) return <p role="status" className="preview-note">没有匹配的节点。</p>;
+  const parent = active.parent;
   return <>
     <div className="json-data-scroll">
       <div className="json-columns" aria-hidden="true"><span>字段</span><span>值</span></div>
       <div ref={tree} role="tree" aria-label="JSON 字段树">
-        {visible.map((row, index) => {
+        {items.map((row, offset) => {
+          const index = start + offset;
           const { node: value } = row;
           const branch = value.kind !== 'value';
           const expanded = query ? visible[index + 1]?.parent === row : open.has(value.start);
@@ -99,7 +112,7 @@ function JsonTree({ node, query, onCopy }: { node: JsonNode; query: string; onCo
             aria-expanded={value.children.length ? expanded : undefined} aria-selected={current}
             className="json-field" data-full={current && full === value.start || undefined}
             style={{ '--json-depth': Math.min(row.depth, 6) } as CSSProperties}
-            tabIndex={current ? 0 : -1} onFocus={() => setSelected(value.start)}
+            tabIndex={current ? 0 : -1} onFocus={() => { if (!current) setSelection({ query, start: value.start }); }}
             onClick={event => {
               const selection = window.getSelection();
               if ((event.target as Element).closest('button,.json-field-actions') ||
@@ -119,7 +132,9 @@ function JsonTree({ node, query, onCopy }: { node: JsonNode; query: string; onCo
         })}
       </div>
     </div>
-    <PathBar path={active.path} />
+    <ResultPager label="JSON 结构分页" jumpLabel="跳转到结构页" page={page} pages={pages}
+      onPage={next => focus(treePageStart(next))} />
+    <PathBar path={active.path} onParent={parent && !items.includes(parent) ? () => focus(visible.indexOf(parent)) : undefined} />
   </>;
 }
 

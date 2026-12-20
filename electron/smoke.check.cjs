@@ -167,6 +167,16 @@ app.on('browser-window-created', (_event, window) => {
         await require('./plugin-test-suite.cjs').desktop(name)(window, output, installation);
         clearTimeout(timeout); app.exit(0); return;
       }
+      if (process.env.DEVKIT_TEST_INTERACTION_ONLY === '1') {
+        window.webContents.setBackgroundThrottling(false);
+        window.show();
+        window.focus();
+        window.webContents.focus();
+        await require('./interaction-smoke.cjs')(window);
+        await require('./workbench-layout-smoke.cjs')(window, waitFor);
+        console.log('Interaction, JSON tree and responsive layout checks passed.');
+        clearTimeout(timeout); app.exit(0); return;
+      }
       if (process.env.DEVKIT_TEST_COMPONENTS_ONLY === '1') {
         await require('./component-adaptations-smoke.cjs')(window);
         clearTimeout(timeout); app.exit(0); return;

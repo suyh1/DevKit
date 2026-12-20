@@ -9,7 +9,7 @@ import SegmentedControl from './SegmentedControl';
 import { normalizeThemeStyle, selectTheme, themePair, themePreferences, themeStyle, themeStyles, useThemeMode, type ThemeTarget, type ThemeTrial } from './themes';
 import { ThemeSamples } from './ThemeSamples';
 import { useOfficialPlugins } from './official-plugins';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Monitor, Download, Upload, RotateCcw, ShieldCheck, Keyboard, Info, Check, BookOpen, ArrowUpRight } from 'lucide-react';
 import { useActiveCatalog } from './active-catalog';
 import type { SharedModuleGroupId, WorkspaceModuleId } from './catalog';
@@ -28,14 +28,30 @@ export type GuideLaunchOptions = {
   moduleId?: WorkspaceModuleId;
 };
 
-export default function Settings({ trial, setTrial, preferences, onChange, favorites, onFavorites, onNotice, onOpenGuide }: { trial?:ThemeTrial; setTrial?:(value:ThemeTrial)=>void; preferences: Preferences; onChange: (value: Preferences) => void; favorites: ToolId[]; onFavorites: (value: ToolId[]) => void; onNotice: (message: string, kind?: NoticeKind, undo?: () => void) => void; onOpenGuide?: (options?: GuideLaunchOptions) => void }) {
+export default function Settings({ performanceVisit, trial, setTrial, preferences, onChange, favorites, onFavorites, onNotice, onOpenGuide }: { performanceVisit?: number; trial?:ThemeTrial; setTrial?:(value:ThemeTrial)=>void; preferences: Preferences; onChange: (value: Preferences) => void; favorites: ToolId[]; onFavorites: (value: ToolId[]) => void; onNotice: (message: string, kind?: NoticeKind, undo?: () => void) => void; onOpenGuide?: (options?: GuideLaunchOptions) => void }) {
   const { tools, workspaceModules, sharedModuleGroups, hasTool } = useActiveCatalog();
   const file = useRef<HTMLInputElement>(null);
   const confirm = useConfirmation();
   const panel = useRef<HTMLDivElement>(null);
   const width = useContentWidth(panel);
-  const [current, setCurrent] = useState('appearance');
+  const [current, setCurrent] = useState(performanceVisit ? 'performance' : 'appearance');
   const single = width > 0 && width < 680;
+  const focusedVisit = useRef(0);
+  // A hidden pane keeps its previous width. Wait for the right layout and the
+  // requested section to be visible before consuming a status-bar shortcut.
+  useLayoutEffect(() => {
+    if (!performanceVisit || performanceVisit === focusedVisit.current || !width) return;
+    if (current !== 'performance') {
+      setCurrent('performance');
+      return;
+    }
+    const root = panel.current;
+    if (!root) return;
+    const actualWidth = root.getBoundingClientRect().width;
+    if (!actualWidth || single !== (actualWidth < 680)) return;
+    focusedVisit.current = performanceVisit;
+    focusVisible(root.querySelector<HTMLElement>('#preference-performance'), 'start');
+  }, [performanceVisit, current, single, width]);
   useEffect(() => {
     const root = panel.current;
     if (!root || single) return;
@@ -47,7 +63,7 @@ export default function Settings({ trial, setTrial, preferences, onChange, favor
       if (frame || !viewport) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        if (!viewport.clientHeight) return;
+        if (!viewport.clientHeight || !root || root.hasAttribute('data-section')) return;
         const top = viewport.getBoundingClientRect().top + Math.min(130, viewport.clientHeight / 3);
         const last = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1;
         const hit = last ? sections.at(-1) : sections.find(section => section.getBoundingClientRect().bottom > top);
@@ -64,6 +80,7 @@ export default function Settings({ trial, setTrial, preferences, onChange, favor
     };
   }, [single]);
   function showGroup(key: string) {
+    focusedVisit.current = performanceVisit || 0;
     setCurrent(key);
     requestAnimationFrame(() => focusVisible(document.getElementById('preference-' + key), 'start'));
   }

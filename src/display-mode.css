@@ -11,4 +11,27 @@
 :root[data-display-mode=performance] { --panel-color: var(--surface) !important; }
 :root[data-display-mode=performance] .home-launch .smart-open::after { content: none; }
 :root[data-display-mode=performance] .motion-presence[data-state=closing] { display: none; }
-:root[data-display-mode=performance] .motion-button:active:not(:disabled) { transform: none; }
+:root[data-display-mode=performance] :is(.tool-card, .theme-option):hover,
+:root[data-display-mode=performance] :is(.motion-button, .capture-row button):active:not(:disabled) {
+  transform: none;
+}
+
+/* The selected control paints its own background when the moving indicator is absent. */
+:root[data-display-mode=performance] .motion-group > button:is([aria-pressed=true], [aria-current=page], [aria-selected=true], .selected, .is-active) {
+  background: var(--tint) !important;
+}
+:root[data-display-mode=performance] .motion-group:is(.segmented-control, .library-category-strip) > button[aria-pressed=true] {
+  background: var(--surface) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, var(--line));
+}
+:root[data-display-mode=performance] .task-tabs.motion-group > .task-tab.selected { background: var(--surface) !important; }
+
+/* Inset feedback keeps the hit target and the keyboard focus outline in place. */
+:root[data-display-mode=performance] button:active:is(:hover, :focus-visible):not(:disabled, [aria-disabled=true]) {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, currentColor 35%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root button:active:is(:hover, :focus-visible):not(:disabled, [aria-disabled=true]) {
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, currentColor 35%, transparent);
+  }
+}

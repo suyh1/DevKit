@@ -110,6 +110,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   const libraryOrigins = useRef(new Map<string, HTMLButtonElement>());
   const imageInputs = useRef(new Map<string, File>());
   const fileDrafts = useRef(new Map<string, FileAnalysisDraft>());
+  const [performanceVisit, setPerformanceVisit] = useState(0);
   const [homeVisit, setHomeVisit] = useState<{ screen: OverviewScreen }>({ screen: 'launch' });
   const [monitorFocus, setMonitorFocus] = useState<{ id: string }>();
   const [favoriteKeys, setFavoriteKeys] = useState<string[]>(() => {
@@ -619,7 +620,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
           const openedId = openTool(id, fresh, undefined, options);
           if (openedId && trigger) libraryOrigins.current.set(openedId, trigger);
         }} favorites={visibleFavorites} onFavorite={toggleFavorite} recent={visibleRecent} tasks={visibleTasks} onResume={focusTask} sharedModules={sharedModules} pinnedShared={pinnedShared} onOpenWorkspace={navigate} onOpenSearch={() => setSearchOpen(true)} library={preferences.library} onLibrary={library => setPreferences(current => ({ ...current, library }))} /></WorkspacePane>
-        <WorkspacePane idleDeps={[trial, preferences, plugins.registry]} data-motion-page hidden={page !== 'settings'} className="workspace"><Settings trial={trial} setTrial={setTrial} preferences={preferences} onChange={setPreferences} favorites={favorites} onFavorites={setFavorites} onNotice={notice} onOpenGuide={(opts) => setGuideConfig(opts ?? { tab: 'shared' })} /></WorkspacePane>
+        <WorkspacePane idleDeps={[trial, preferences, plugins.registry]} data-motion-page hidden={page !== 'settings'} className="workspace"><Settings performanceVisit={performanceVisit} trial={trial} setTrial={setTrial} preferences={preferences} onChange={setPreferences} favorites={favorites} onFavorites={setFavorites} onNotice={notice} onOpenGuide={(opts) => setGuideConfig(opts ?? { tab: 'shared' })} /></WorkspacePane>
 {visibleTasks.map(task => { const CustomWorkbench = toolClient(task.toolId)?.Workbench; const tool = toolIndex.get(task.toolId)!, Icon = toolIcons[task.toolId]; const opener = libraryOrigins.current.get(task.id);
           const headingActions = <>{opener?.isConnected && <button className="secondary-button" onClick={() => {
             if (overviewMode === 'home') navigate('home', false, opener.closest('.home-launch') ? 'launch' : 'library');
@@ -643,7 +644,16 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
           }}>
             {ext.name} · {ext.layout.variant === 'running' ? runningTasks.length + ' 个运行任务' : openTabs.length + ' 个标签（' + taskTabs.length + ' 个工具任务、' + (openTabs.length - taskTabs.length) + ' 个共享栏目）'} · 转到标签
           </button>)}
-        </ActionPopover>}{runningTasks.length > 0 && <ActionPopover className="running-tasks" label="运行中的任务" above trigger={`运行中 · ${runningTasks.length}`}>{runningTasks.map(task => <button key={task.id} onClick={() => focusTask(task.id)}>{tools.find(tool => tool.id === task.toolId)?.name}</button>)}</ActionPopover>}<span className="status-context"><ShieldCheck size={13} />{page === 'task' && currentTool && !isColorTool(currentTool.id) ? '文本任务仅保留在内存，主动保存除外' : plugins.desktop.find(entry=>entry.group==='workspaces' && entry.id===page)?.statusText ?? '本地开发工作台'}{preferences.displayMode === 'performance' && <button type="button" className="status-perf-badge" onClick={() => navigate('settings')}>性能模式</button>}</span><span className="status-meta"><span className="status-shortcuts">{runShortcut} 运行 · {searchShortcut} 搜索</span><span>{openTabs.length} 个已打开标签 · DevKit {packageInfo.version}</span></span></footer>
+        </ActionPopover>}{runningTasks.length > 0 && <ActionPopover className="running-tasks" label="运行中的任务" above trigger={`运行中 · ${runningTasks.length}`}>{runningTasks.map(task => <button key={task.id} onClick={() => focusTask(task.id)}>{tools.find(tool => tool.id === task.toolId)?.name}</button>)}</ActionPopover>}
+        <span className="status-context">
+          <ShieldCheck size={13} />
+          <span className="status-description">{page === 'task' && currentTool && !isColorTool(currentTool.id) ? '文本任务仅保留在内存，主动保存除外' : plugins.desktop.find(entry=>entry.group==='workspaces' && entry.id===page)?.statusText ?? '本地开发工作台'}</span>
+          {preferences.displayMode === 'performance' && <button type="button" className="status-perf-badge" title="打开性能设置" onClick={() => {
+            setPerformanceVisit(visit => visit + 1);
+            navigate('settings');
+          }}>性能模式</button>}
+        </span>
+        <span className="status-meta"><span className="status-shortcuts">{runShortcut} 运行 · {searchShortcut} 搜索</span><span>{openTabs.length} 个已打开标签 · DevKit {packageInfo.version}</span></span></footer>
     </main>
     {sharedOrderSource && <SharedWorkspaceOrder key={catalog.workspaceModules.map(m => m.id).join('|')} modules={sharedModules} defaultModules={catalog.workspaceModules} pinned={pinnedShared} onClose={() => {
       setSharedOrderSource(null);

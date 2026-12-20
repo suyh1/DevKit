@@ -49,3 +49,31 @@ export function matchingRows(rows: ViewRow[], query: string) {
   }
   return matches;
 }
+
+// Filter the entire index before paging. A child on another page still knows
+// its original parent, path and offset, even for duplicate keys.
+export function visibleJsonRows(rows: ViewRow[], open: ReadonlySet<number>, query: string) {
+  if (query) {
+    const matches = matchingRows(rows, query);
+    return rows.filter(row => matches.has(row.node.start));
+  }
+  const shown = new Set<number>();
+  return rows.filter(row => {
+    if (row.parent && !shown.has(row.parent.node.start)) return false;
+    if (open.has(row.node.start)) shown.add(row.node.start);
+    return true;
+  });
+}
+
+// The root is displayed on the first page in addition to its 100 rows, so a
+// flat array's page boundaries match its indices even at exact multiples.
+const treePageSize = 100;
+export const treePageStart = (page: number) => page === 0 ? 0 : page * treePageSize + 1;
+
+export function jsonTreePage(visible: ViewRow[], selected: number) {
+  const index = Math.max(0, visible.findIndex(row => row.node.start === selected));
+  const pages = Math.max(1, Math.ceil((visible.length - 1) / treePageSize));
+  const page = Math.floor(Math.max(0, index - 1) / treePageSize);
+  const start = treePageStart(page);
+  return { page, pages, start, active: visible[index], items: visible.slice(start, treePageStart(page + 1)) };
+}

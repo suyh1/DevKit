@@ -21,12 +21,13 @@
   background: var(--tint);
 }
 .http-key-values {
+  container: http-values / inline-size;
   min-width: 0;
 }
 .http-kv-row,
 .http-kv-heading {
   display: grid;
-  grid-template-columns: 30px minmax(70px, 1fr) minmax(90px, 1.6fr) 30px;
+  grid-template-columns: 32px minmax(0, 1fr) minmax(0, 1.6fr) 32px;
   gap: 8px;
   align-items: center;
   margin-bottom: 8px;
@@ -34,6 +35,24 @@
 .http-kv-heading {
   font-size: 11px;
   color: var(--muted);
+}
+.http-kv-heading > span:first-child { text-align: center; }
+.http-kv-row > :is(input[type=checkbox], button) { justify-self: center; }
+/* Inputs retain unique accessible names in both layouts. */
+.http-kv-row .kv-label > span { display: none; }
+@container http-values (width < 420px) {
+  .http-kv-heading { display: none; }
+  .http-kv-row { grid-template-columns: 32px minmax(0, 1fr) 32px; gap: 6px; }
+  .http-kv-row + .http-kv-row { border-top: 1px solid var(--line); padding-top: 8px; }
+  .http-kv-row .kv-label {
+    display: grid;
+    grid-column: 2;
+    grid-template-columns: 2.2em minmax(0, 1fr);
+    gap: 6px;
+    align-items: center;
+  }
+  .http-kv-row .kv-label > span { display: block; }
+  .http-kv-row > button { grid-area: 1 / 3; }
 }
 .request-form .http-kv-row input[type='checkbox'] {
   width: 16px;
@@ -72,9 +91,11 @@
 .http-body .preview-note {
   line-height: 1.6;
 }
-.http-request {
-  height: 490px;
-}
+/* Keep the address and the upload list in normal flow. Only long editors scroll. */
+.http-main .http-request,
+.http-main .http-request .request-builder { height: auto; }
+.http-main .request-json { flex: none; height: clamp(220px, 42dvh, 460px); }
+.http-main .request-form { max-height: clamp(320px, 55dvh, 540px); }
 .request-form .task-error {
   margin: 0;
 }
@@ -215,30 +236,38 @@
   .http-auth {
     grid-template-columns: 1fr;
   }
-  .http-kv-row,
-  .http-kv-heading {
-    grid-template-columns: 24px minmax(60px, 1fr) minmax(70px, 1.2fr) 26px;
-    gap: 4px;
-  }
   .request-form {
     padding: 12px;
   }
   .http-collection {
     max-height: 240px;
   }
-  .http-request {
-    height: 510px;
-  }
   .http-address label:first-child {
     flex-basis: 80px;
   }
 }
-.http-multipart { display:grid; min-width:0; gap:8px; padding:12px; margin:12px 0; border:1px solid var(--line); border-radius:8px; }
+.http-multipart { display:grid; grid-template-columns:minmax(0,1fr); min-width:0; gap:8px; padding:12px; margin:12px 0; border:1px solid var(--line); border-radius:8px; background:var(--surface); }
 .http-multipart legend { font-size:12px; color:var(--muted); }
+.http-multipart > label { display:flex; align-items:center; gap:8px; justify-self:start; }
+.http-multipart > .preview-note { padding:0; }
+.http-multipart > button { justify-self:start; }
+.http-multipart-fields {
+  container: upload-fields / inline-size;
+  display: grid;
+  gap: 8px;
+  max-height: clamp(160px, 30dvh, 320px);
+  overflow: auto;
+  padding: 3px;
+  scroll-padding: 3px;
+}
 .http-multipart-row { display:grid; grid-template-columns:minmax(90px,1fr) auto minmax(0,2fr) auto; align-items:center; gap:8px; }
-.http-multipart-row input, .http-multipart-row select { min-width:0; padding:6px; color:var(--text); background:var(--surface); border:1px solid var(--line); border-radius:6px; }
+.http-multipart-row > :is(input,select) { min-width:0; min-height:36px; padding:6px; color:var(--text); background:var(--surface); border:1px solid var(--line); border-radius:6px; }
 .http-multipart-row small { display:block; overflow-wrap:anywhere; }
-@media(max-width:540px) { .http-multipart-row { grid-template-columns:minmax(0,1fr) auto; } }
+@container upload-fields (width < 420px) {
+  .http-multipart-row { grid-template-columns:minmax(0,1fr) auto; }
+  .http-multipart-row + .http-multipart-row { border-top:1px solid var(--line); padding-top:8px; }
+  .http-multipart-row > button { justify-self:center; }
+}
 
 .http-execution-host { align-self: center; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .http-execution-host strong { color: var(--text); }

@@ -75,7 +75,9 @@ body { letter-spacing: .04px; }
 .workspace-stage { min-width: 0; }
 .workspace:not([hidden]) > .overview, .workspace:not([hidden]) > .page-heading, .workspace:not([hidden]) > .settings-page { animation: page-arrive 280ms var(--ease-out) both; }
 .app-statusbar { background: transparent; height: 28px; padding: 0 12px; border-top-color: var(--line); font-size: 11.5px; font-variant-numeric: tabular-nums; }
-.app-statusbar .status-context { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-statusbar .status-context { min-width: 0; white-space: nowrap; }
+.status-context > .status-description { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.status-context > :is(svg, .status-perf-badge) { flex: none; }
 .app-statusbar .status-meta { display: inline-flex; align-items: center; gap: 12px; flex-shrink: 0; }
 .app-statusbar .status-shortcuts { color: var(--muted); }
 .status-perf-badge { margin-inline-start: 6px; padding: 1px 8px; border-radius: 999px; background: var(--warning-tint); color: var(--warning); font-size: 11px; font-weight: 600; line-height: 1.5; }
@@ -215,7 +217,16 @@ kbd { min-height: 20px; padding: 1px 6px; font-size: 11px; border-radius: 5px; f
 
 @media (min-width: 1700px) { .tool-grid:not(.tool-list) { grid-template-columns: repeat(4, minmax(0, 1fr)); } .workspace { padding: 20px 28px 28px; } }
 @media (max-width: 1250px) { .sidebar { width: 208px; } .offline-status { display: none; } .breadcrumb > button:not(.icon-button), .breadcrumb > span { display: none; } }
-@media (max-width: 1080px) { .floating-navbar { padding: 0 10px; } .top-actions { flex-shrink: 0; } .top-actions :is(.text-button, .top-search, .global-sharing-button) > span { display: none; } .tool-grid:not(.tool-list) { grid-template-columns: repeat(2, minmax(0, 1fr)); } .library-heading { flex-wrap: wrap; } .library-controls { margin-left: auto; } .app-statusbar .status-shortcuts { display: none; } }
+@media (max-width: 1080px) {
+  .floating-navbar { padding: 0 10px; }
+  .top-actions { flex-shrink: 0; }
+  .top-actions > :is(.text-button, .top-search, .global-sharing-button) > span,
+  .top-actions > .workspace-menu > button > span { display: none; }
+  .tool-grid:not(.tool-list) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .library-heading { flex-wrap: wrap; }
+  .library-controls { margin-left: auto; }
+  .app-statusbar .status-shortcuts { display: none; }
+}
 @media (max-width: 760px) {
   .app { padding: 8px; gap: 0; }
   .sidebar { top: 8px; left: 8px; height: calc(100% - 16px); width: min(264px, calc(100% - 28px)); box-shadow: 12px 0 40px #17203324; }
@@ -314,7 +325,7 @@ kbd { min-height: 20px; padding: 1px 6px; font-size: 11px; border-radius: 5px; f
 .extension-status > button { min-height:25px; padding:2px 8px; border-radius:6px; background:var(--tint); color:var(--accent); }
 .extension-status .action-popover button { height:auto; min-height:34px; }
 @media (max-width:540px) {
-  .app-statusbar:has(.extension-status) .status-meta { display:none; }
+  .app-statusbar:has(.extension-status, .running-tasks) .status-meta { display:none; }
 }
 @media (min-width:761px) {
   .app[data-frame=right] > .sidebar { order:1; }

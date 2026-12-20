@@ -52,6 +52,7 @@ export default function HttpWorkbench({
   const linked = useWorkspaceResource('http');
   useEffect(() => { if (linked) setWorkspaceMode('api'); }, [linked]);
   const [multipart, setMultipart] = useState<MultipartField[] | null>(null);
+  const uploadIssue = useMemo(() => multipart && multipartIssue(multipart), [multipart]);
   const [apiBusy, setApiBusy] = useState(false);
   const [loaded] = useState(initialCollection);
   const [entries, setEntries] = useState(loaded.entries),
@@ -62,6 +63,7 @@ export default function HttpWorkbench({
   const [selected, setSelected] = useState(''),
     [includeSensitive, setIncludeSensitive] = useState(false),
     [response, setResponse] = useState<HttpResponse | null>(null),
+    [cancelled, setCancelled] = useState(false),
     [running, setRunning] = useState('');
   const [responseTab, setResponseTab] = useState<'body' | 'headers'>('body'),
     [baseline, setBaseline] = useState({ config: example, name: '新请求', timeout: 15000, includeSensitive: false, multipart: null as MultipartField[] | null });
@@ -116,6 +118,7 @@ export default function HttpWorkbench({
     setSelected(id);
     setIncludeSensitive(sensitive);
     setResponse(null);
+    setCancelled(false);
     setStale(false);
     setError('');
     onNotice('');
@@ -157,6 +160,7 @@ export default function HttpWorkbench({
   }
   async function send() {
     if (liveRequest.current) return;
+    setCancelled(false);
     setError('');
     let request;
     try {
@@ -459,17 +463,18 @@ export default function HttpWorkbench({
             <small className="http-execution-host">请求发起方 <strong>{remoteAccess() ? location.host : '桌面本机'}</strong></small>
             <MotionButton
               trackBusy
+              cancellable
               className="run-button"
               busy={!!running}
               outcome={error ? 'error' : response ? 'success' : ''}
-              disabled={!running && (!canSendHttp() || (!window.devkitHttp && !remoteAccess()) || invalidDraft || !!(multipart && multipartIssue(multipart)))}
+              disabled={!running && (!canSendHttp() || (!window.devkitHttp && !remoteAccess()) || invalidDraft || !!uploadIssue)}
               onClick={() => {
                 if (running) {
                   liveRequest.current = '';
                   recordCancellation.current?.();
                   recordCancellation.current = null;
                   setRunning('');
-                  setError('请求已取消。');
+                  setCancelled(true);
                   void cancelHttp(running).catch(() => onNotice('已停止等待，未能确认服务端是否中止。'));
                 }
                 else void send();
@@ -492,7 +497,6 @@ export default function HttpWorkbench({
           {!window.devkitHttp && !remoteAccess() && <p>请在桌面端或已登录的共享工作台发送请求。</p>}
           {remoteAccess() && !canSendHttp() && <p className="preview-note">当前访客缺少发送 HTTP 请求的权限。</p>}
           <div className="http-request" ref={editor} tabIndex={-1}>
-            <HttpMultipart fields={multipart} change={rows => { setMultipart(rows); if (response) setStale(true); }} disabled={!!running} />
             <HttpRequestInput
               advanced
               key={editorKey}
@@ -507,6 +511,7 @@ export default function HttpWorkbench({
               tabSize={2}
             />
           </div>
+          <HttpMultipart fields={multipart} issue={uploadIssue} change={rows => { setMultipart(rows); if (response) setStale(true); }} disabled={!!running} />
           <MotionReveal>
             <MotionPresence kind="panel" present={!!error}>
               {error && (
@@ -516,6 +521,7 @@ export default function HttpWorkbench({
               )}
             </MotionPresence>
             {running && <p role="status">正在等待响应…</p>}
+            {cancelled && !error && <p className="http-cancelled preview-note" role="status">请求已取消。</p>}
             <MotionPresence present={!!response}>
               {response && (
                 <section className="http-response">

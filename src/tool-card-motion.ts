@@ -1,13 +1,15 @@
 import { flushSync } from 'react-dom';
 import { useEffect, type RefObject } from 'react';
 import { reducedMotion } from './motion-primitives';
+import { usePerformanceMode } from './DisplayMode';
 
 // Only the card under the primary pointer owns a highlight. Native touch
 // scrolling, the open button and the footer actions keep their normal events.
 export function useCardLight(grid: RefObject<HTMLDivElement | null>, visible: boolean, selector = '.tool-card') {
+  const performanceMode = usePerformanceMode();
   useEffect(() => {
     const host = grid.current;
-    if (!host || !visible) return;
+    if (!host || !visible || performanceMode) return;
     let active: HTMLElement | null = null;
     let frame = 0, lastScroll = -Infinity;
     let pointer: PointerEvent | undefined;
@@ -62,7 +64,7 @@ export function useCardLight(grid: RefObject<HTMLDivElement | null>, visible: bo
       ends.forEach(type => host.removeEventListener(type, reset));
       reset();
     };
-  }, [grid, visible, selector]);
+  }, [grid, visible, selector, performanceMode]);
 }
 
 export function expandToolCard(card: HTMLElement, open: () => void) {

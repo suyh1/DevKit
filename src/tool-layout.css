@@ -15,12 +15,6 @@
 .task-pane [data-family=compare] .experience-layout .output-body { height: clamp(360px, 60dvh, 760px); }
 .task-pane [data-family=inspect] .experience-layout .input-card .editor-body,
 .task-pane [data-family=test] .experience-layout .input-card .editor-body { height: clamp(180px, 30dvh, 360px); }
-.task-pane .text-workbench[data-family=generate] .experience-layout[data-single] .generator-config {
-  min-height: 0; padding: 18px; gap: 16px;
-}
-.task-pane .text-workbench[data-family=generate] .experience-layout[data-single] .generator-config .options {
-  flex-direction: row; flex-wrap: wrap; gap: 14px;
-}
 .task-pane .file-workbench[data-family] .file-layout { grid-template-columns: minmax(0, 1fr); }
 .task-pane .file-workbench[data-family][data-has-result=false] .file-output-panel { display: none; }
 .task-pane .file-workbench[data-family] :is(.file-output-panel, .file-input-panel) { scroll-margin-block: 12px 64px; }

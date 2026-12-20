@@ -32,6 +32,12 @@
 .workspace-banner.page-heading h1 { overflow-wrap: anywhere; }
 .workspace-banner .page-icon { width: 32px; height: 32px; border-radius: 10px; }
 .workspace-portal .workspace-banner { padding: 8px 12px; }
+/* The desktop workspace already supplies the page gutter. Standalone pages keep theirs. */
+.workspace > :is(.jar-center, .ng-center) {
+  padding-block-start: 0;
+  padding-inline: 0;
+  max-width: 1600px;
+}
 
 /* Text tools use matching editor frames while their tool-specific layouts stay independent. */
 .task-pane :is(.editor-card, .color-panel, .toolbar) { border-radius: 13px; }

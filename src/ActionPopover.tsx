@@ -42,9 +42,16 @@ export default function ActionPopover({
     menu.querySelector<HTMLElement>('button:not(:disabled), select:not(:disabled), input:not(:disabled)')?.focus({ preventScroll: true });
     const observer = new ResizeObserver(place);
     observer.observe(menu);
+    function dismissOnScroll(event: Event) {
+      if (event.target instanceof Node && event.target.contains(button) && menu.matches(':popover-open')) {
+        menu.hidePopover();
+      }
+    }
+    window.addEventListener('scroll', dismissOnScroll, { capture: true, passive: true });
     window.addEventListener('resize', place);
     return () => {
       observer.disconnect();
+      window.removeEventListener('scroll', dismissOnScroll, true);
       window.removeEventListener('resize', place);
     };
   }, [open, above]);
