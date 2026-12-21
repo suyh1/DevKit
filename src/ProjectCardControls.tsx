@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Activity, AlertTriangle, CheckCircle2, ChevronDown, CircleX, Copy, ExternalLink, LoaderCircle, MoreHorizontal, Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import type { Project, resolveProject } from '../shared/projects.mjs';
 import ActionPopover from './ActionPopover';
@@ -9,9 +9,8 @@ import { ResourceLink } from './workspace-links';
 
 type Entry = ReturnType<typeof resolveProject>;
 
-export function ProjectAddress({ project, result, portal, repair, children }: {
+export function ProjectAddress({ project, result, portal, repair }: {
   project: Project; result: Entry; portal: boolean; repair?: (missing: string[]) => void;
-  children?: ReactNode;
 }) {
   const address = result.error || result.url;
   const warning = portal && result.localOnly ? '此地址指向访问者自己的电脑，共享服务请使用主机局域网 IP。' : '';
@@ -31,7 +30,6 @@ export function ProjectAddress({ project, result, portal, repair, children }: {
       <button type="button" className="text-button pc-repair-variable"
         title={'填写缺少的变量：' + result.missingVariables.join('、')}
         onClick={() => repair(result.missingVariables)}>补齐变量</button>}
-    {children}
   </div>;
 }
 
@@ -40,48 +38,88 @@ function probeOutcome(result: Health) {
   return [result.state === 'online' ? '正常' : '异常', detail, result.elapsed + ' ms'].filter(Boolean).join(' · ');
 }
 
-function probeSummary(result: Health) {
-  return probeOutcome(result) + ' · ' + new Date(result.checkedAt).toLocaleTimeString() + '（主机检测）';
+// Anchor inside the toolbar: scrolling and card motion carry the tip with it.
+// Clamp the bubble to this card but keep its arrow on the button.
+function useProbePosition(visible: boolean) {
+  const button = useRef<HTMLButtonElement>(null);
+  const tip = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const trigger = button.current, panel = tip.current;
+    const bar = trigger?.parentElement;
+    if (!visible || !trigger || !panel || !bar) return;
+    const place = () => {
+      const center = trigger.offsetLeft + trigger.offsetWidth / 2;
+      const left = Math.max(0, Math.min(center - panel.offsetWidth / 2, bar.clientWidth - panel.offsetWidth));
+      panel.style.left = left + 'px';
+      panel.style.setProperty('--probe-arrow', (center - left) + 'px');
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    for (const element of [bar, trigger, panel]) observer.observe(element);
+    return () => observer.disconnect();
+  }, [visible]);
+  return { button, tip };
 }
 
-export function ProjectProbeResult({ result, single, error, stop }: {
-  result?: Health; single: boolean; error?: string; stop?: () => void;
+export function ProjectProbe({ name, blocked, busy, probing, health, auto, single, error, onProbe, onStop }: {
+  name: string; blocked: string; busy: boolean; probing: boolean; health?: Health;
+  auto: boolean; single: boolean; error?: string; onProbe: () => void; onStop: () => void;
 }) {
-  const online = result?.state === 'online';
-  const state = stop ? 'pending' : online ? 'online' : 'error';
-  const Icon = stop ? LoaderCircle : online ? CheckCircle2 : CircleX;
-  const detail = result ? probeSummary(result) : error || (stop ? '主机检测中…' : '已停止检测');
-  return <div className="pc-probe-result" data-state={state} role={single ? 'status' : undefined} title={detail}>
-    <Icon size={14} />
-    {result ? <>
-      <span>{probeOutcome(result)}</span>
-      <time dateTime={result.checkedAt}>{new Date(result.checkedAt).toLocaleTimeString()}</time>
-      <small>主机检测</small>
-    </> : <span>{detail}</span>}
-    {stop && <button type="button" className="text-button" onClick={stop}>停止检测</button>}
-  </div>;
+  const id = useId();
+  // Only an intentional return to this result extends the automatic preview.
+  const [hovered, setHovered] = useState<Health>();
+  const [focused, setFocused] = useState<Health>();
+  const [dismissed, setDismissed] = useState<Health>();
+  const visible = health
+    ? health !== dismissed && (auto || hovered === health || focused === health)
+    : single;
+  const { button, tip } = useProbePosition(visible);
+  const state = probing ? 'pending' : !health ? undefined : health.state === 'online' ? 'online' : 'error';
+  const Icon = probing ? LoaderCircle : !health ? ShieldCheck : state === 'online' ? CheckCircle2 : CircleX;
+  const hint = blocked || '由主机检测当前档案的项目入口';
+  return <>
+    <button ref={button} type="button" className="pc-probe" aria-label={'探活 ' + name}
+      disabled={busy || !!blocked} aria-busy={probing} data-state={state}
+      aria-describedby={visible ? id : undefined} title={!health && !visible ? '探活 · ' + hint : undefined}
+      onPointerEnter={event => {
+        if (event.pointerType !== 'touch' && health) { setDismissed(undefined); setHovered(health); }
+      }}
+      onPointerLeave={() => setHovered(undefined)}
+      onFocus={event => {
+        if (health && event.currentTarget.matches(':focus-visible')) { setDismissed(undefined); setFocused(health); }
+      }}
+      onBlur={() => setFocused(undefined)}
+      onKeyDown={event => { if (event.key === 'Escape' && health) setDismissed(health); }}
+      onClick={onProbe}>
+      <Icon size={15} /><span>探活</span>
+    </button>
+    {visible && <div ref={tip} id={id} className="pc-probe-result" data-state={state ?? 'error'}
+      role={probing ? 'status' : 'tooltip'} aria-live={single ? 'polite' : undefined}>
+      {health ? <>
+        <Icon size={14} />
+        <span>{probeOutcome(health)}</span>
+        <time dateTime={health.checkedAt}>{new Date(health.checkedAt).toLocaleTimeString()}</time>
+        <small>主机检测</small>
+      </> : probing ? <>
+        <span>主机检测中…</span>
+        <button type="button" className="text-button" onClick={onStop}>停止检测</button>
+      </> : <span>{error || '已停止检测'}</span>}
+    </div>}
+  </>;
 }
 
-export function ProjectCardActions({ project, profileId, result, canMonitor, busy, probing, health, probe, open, copy, edit, duplicate, remove }: {
-  project: Project; profileId: string; result: Entry; canMonitor: boolean; busy: boolean; probing: boolean;
-  health?: Health; probe?: () => void; open: () => void; copy: () => void;
+export function ProjectCardActions({ project, profileId, result, canMonitor, busy, probe, open, copy, edit, duplicate, remove }: {
+  project: Project; profileId: string; result: Entry; canMonitor: boolean; busy: boolean;
+  probe?: ReactNode; open: () => void; copy: () => void;
   edit?: () => void; duplicate: () => void; remove: () => void;
 }) {
   const id = profileId + ':' + project.id;
-  const state = probing ? 'pending' : !health ? undefined : health.state === 'online' ? 'online' : 'error';
-  const ProbeIcon = probing ? LoaderCircle : !health ? ShieldCheck : state === 'online' ? CheckCircle2 : CircleX;
-  const detail = probing ? '主机检测中…' : health ? probeSummary(health) :
-    result.error || (!project.enabled ? '项目已停用' : '由主机检测当前档案的项目入口');
   return <div className="pc-card-actions" role="group" aria-label={project.name + ' 操作'}>
     {canMonitor && <RelatedLink project={{ name: project.name, id }} page="monitor" id={'source:projects:' + id}>
       <span className="pc-monitor-link" title="关联监控"><Activity size={15} /><span>关联监控</span></span>
     </RelatedLink>}
     <ResourceLink compact page="projects" id={id} />
-    {probe && <button type="button" className="pc-probe" aria-label={'探活 ' + project.name}
-      disabled={busy || !project.enabled || !!result.error} aria-busy={probing} data-state={state}
-      aria-description={detail} title={'探活 · ' + detail} onClick={probe}>
-      <ProbeIcon size={15} /><span>探活</span>
-    </button>}
+    {probe}
     <button type="button" className="pc-open" disabled={!result.enabled || !!result.error}
       aria-label={'打开入口 ' + project.name} title={result.error || (result.enabled ? '打开入口' : '项目已停用')} onClick={open}>
       <ExternalLink size={15} /><span>打开入口</span>

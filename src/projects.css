@@ -735,7 +735,7 @@ body:has(.pc-login) {
   background: var(--soft);
   color: var(--accent);
 }
-.pc-list {
+.pc-grid.pc-list {
   grid-template-columns: 1fr;
   gap: 9px;
 }
@@ -1430,8 +1430,6 @@ body:has(.pc-login) {
   text-overflow: ellipsis;
 }
 .pc-address {
-  position: relative;
-  container: pc-address / inline-size;
   display: flex;
   align-items: center;
   min-width: 0;
@@ -1491,45 +1489,64 @@ body:has(.pc-login) {
 .pc-probe-result {
   --probe-tone: var(--accent);
   position: absolute;
-  inset: 0;
+  bottom: calc(100% + 7px);
+  z-index: 3;
+  width: max-content;
+  max-width: 100%;
+  min-height: 27px;
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 7px;
+  padding: 3px 8px;
   border: 1px solid color-mix(in srgb, var(--probe-tone) 35%, var(--line));
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--probe-tone) 8%, var(--surface));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--probe-tone) 6%, var(--surface));
   color: var(--probe-tone);
   font-size: 12px;
+  line-height: 17px;
   font-variant-numeric: tabular-nums;
-  box-shadow: 0 2px 8px #0001;
+  box-shadow: 0 2px 8px #0002;
   pointer-events: none;
+}
+.pc-probe-result::after {
+  content: "";
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  left: var(--probe-arrow);
+  bottom: -1px;
+  transform: translate(-50%, 50%) rotate(45deg);
+  background: inherit;
+  border-right: inherit;
+  border-bottom: inherit;
 }
 .pc-probe-result[data-state=online] { --probe-tone: var(--success); }
 .pc-probe-result[data-state=error] { --probe-tone: var(--error); }
 .pc-probe-result > svg { flex: none; }
-.pc-probe-result > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-probe-result > span { overflow-wrap: anywhere; min-width: 0; max-height: 51px; overflow: hidden; }
 .pc-probe-result > :is(time, small) { white-space: nowrap; font-size: 11px; }
-.pc-probe-result time { margin-inline-start: auto; }
-@container pc-address (width < 320px) {
-  .pc-probe-result time { display: none; }
-  .pc-probe-result small { margin-inline-start: auto; }
-}
-@container pc-address (width < 252px) {
-  .pc-probe-result small { display: none; }
+.pc-probe-result time { padding-inline-start: 6px; border-inline-start: 1px solid var(--line); }
+@container pc-actions (width < 300px) {
+  .pc-probe-result { gap: 4px; padding-inline: 5px; font-size: 11px; }
+  .pc-probe-result time { padding-inline-start: 4px; }
+  .pc-probe-result small { position: absolute; clip-path: inset(50%); }
 }
 .project-center .pc-probe-result button {
   pointer-events: auto;
   flex: none;
   min-height: 0;
-  height: 100%;
+  padding: 0 2px;
+  height: 20px;
   margin-inline-start: auto;
   font-size: 12px;
 }
-.pc-address:has(> .pc-address-details :focus-visible, > .pc-repair-variable:focus-visible) .pc-probe-result { visibility: hidden; }
+.pc-address:is(:hover, :focus-within) + .pc-card-actions:not(:has(.pc-probe:hover, .pc-probe:focus-visible)) .pc-probe-result[role=tooltip] {
+  visibility: hidden;
+}
 
 /* Base the labels and overflow menu on the toolbar's actual width, including in split views. */
 .pc-card-actions {
+  position: relative;
   container: pc-actions / inline-size;
   display: flex;
   align-items: center;

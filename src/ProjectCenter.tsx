@@ -2,7 +2,7 @@ import { useRetainWorkspace } from './WorkspacePane';
 import { useNarrowWorkspace } from './useNarrowWorkspace';
 import FloatingDetails from './FloatingDetails';
 import { TextInput } from './TextControl';
-import { ProjectAddress, ProjectCardActions, ProjectProbeResult } from './ProjectCardControls';
+import { ProjectAddress, ProjectCardActions, ProjectProbe } from './ProjectCardControls';
 import { useMotionList, useSkeletonMorph, MotionButton, MotionPresence } from './Motion';
 import { buttonFeedback, copyText } from './motion-primitives';
 import ProjectComparison from './ProjectComparison';
@@ -955,16 +955,14 @@ export default function ProjectCenter({
                       {result.enabled ? "已启用" : "已停用"}
                     </MotionButton>
                   </div>
-                  <ProjectAddress project={project} result={result} portal={portal} repair={canEdit ? manageVariables : undefined}>
-                    {canProbe && probeResult?.hideAt > expiredThrough
-                      ? <ProjectProbeResult key={probeResult.hideAt} result={probeResult} single={progress?.single === project.id} />
-                      : progress?.single === project.id && !probeResult &&
-                        <ProjectProbeResult single error={progress.error} stop={probing.has(project.id) ? () => probeController.current?.abort() : undefined} />}
-                  </ProjectAddress>
+                  <ProjectAddress project={project} result={result} portal={portal} repair={canEdit ? manageVariables : undefined} />
                   <ProjectCardActions project={project} profileId={profile.id} result={result} busy={busy}
                     canMonitor={!scoped || !!session.services?.monitor.enabled}
-                    probing={probing.has(project.id)} health={probeResult}
-                    probe={canProbe ? () => void action(() => probe(project)) : undefined}
+                    probe={canProbe && <ProjectProbe name={project.name} busy={busy}
+                      blocked={result.error || (!project.enabled ? '项目已停用' : '')}
+                      probing={probing.has(project.id)} health={probeResult} auto={probeResult?.hideAt > expiredThrough}
+                      single={progress?.single === project.id} error={progress?.error}
+                      onProbe={() => void action(() => probe(project))} onStop={() => probeController.current?.abort()} />}
                     open={() => void action(async () => { await openProjectUrl(result.url); })}
                     copy={() => void copy(result.url)}
                     edit={canEdit ? () => editEntry(project) : undefined}

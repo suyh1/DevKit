@@ -29,6 +29,30 @@ module.exports = async function checkManualProbes(window, fixture, output) {
     else setTimeout(send, 100);
   });
   const layout = () => require('./project-card-layout.cjs')(js);
+  const checkTips = async count => {
+    const tips = await js(`[...document.querySelectorAll('.pc-probe-result[role=tooltip]')].map(tip => {
+      const card = tip.closest('.pc-card'), button = card.querySelector('.pc-probe');
+      const box = tip.getBoundingClientRect(), trigger = button.getBoundingClientRect();
+      const bounds = card.getBoundingClientRect();
+      const arrow = box.left + parseFloat(tip.style.getPropertyValue('--probe-arrow'));
+      return box.width > 0 && box.bottom < trigger.top && trigger.top - box.bottom <= 12 &&
+        box.top >= bounds.top && box.left >= bounds.left && box.right <= bounds.right &&
+        Math.abs(arrow - trigger.left - trigger.width / 2) <= 2 &&
+        button.getAttribute('aria-describedby') === tip.id && !button.title;
+    })`);
+    assert.equal(tips.length, count);
+    assert.ok(tips.every(Boolean), 'A probe tooltip lost its anchor or escaped its card');
+  };
+  const hover = async selector => {
+    const point = await js(`(() => {
+      const el = document.querySelector('${selector}');
+      el.scrollIntoView({ block:'nearest', behavior:'instant' });
+      const {left, top, width, height} = el.getBoundingClientRect();
+      return { x:left + width/2, y:top + height/2 };
+    })()`);
+    const zoom = window.webContents.getZoomFactor();
+    window.webContents.sendInputEvent({type:'mouseMove', x:Math.round(point.x * zoom), y:Math.round(point.y * zoom)});
+  };
   await new Promise(resolve => target.listen(0, '127.0.0.1', resolve));
   try {
     const data = await fixture.store.get();
@@ -60,10 +84,25 @@ module.exports = async function checkManualProbes(window, fixture, output) {
     await wait(`document.querySelector('[data-motion-key=p0] .pc-probe-result')?.textContent.includes('正常 · HTTP 200')`);
     assert.equal(calls.length, 1);
     assert.equal(await js(`getComputedStyle(document.querySelector('.pc-probe-result')).position`), 'absolute');
-    assert.equal(await js(`document.querySelectorAll('.pc-probe-result').length`), 1);
+    await checkTips(1);
+    const readTip = () => js(`[...document.querySelectorAll('.pc-probe-result')].map(tip => [tip.id, tip.textContent])`);
+    const originalTip = await readTip();
     assert.deepEqual(await layout(), initial);
     await wait(`!document.querySelector('.pc-probe-result')`);
-    assert.match(await js(`document.querySelector('.pc-probe[data-state=online]').title`), /正常 · HTTP 200/);
+    await hover('[data-motion-key=p0] .pc-probe');
+    await wait(`document.querySelector('.pc-probe-result')?.checkVisibility({visibilityProperty:true})`);
+    await checkTips(1);
+    assert.deepEqual(await readTip(), originalTip);
+    await hover('[data-motion-key=p0] .pc-address-details > button');
+    await wait(`!document.querySelector('.pc-probe-result')`);
+    await js(`document.querySelector('[data-motion-key=p0] .pc-open').focus()`);
+    for (const type of ['keyDown', 'keyUp']) window.webContents.sendInputEvent({ type, keyCode: 'Tab', modifiers: ['shift'] });
+    await wait(`!!document.querySelector('.pc-probe:focus-visible[aria-describedby]')`);
+    assert.ok(await js(`document.querySelector('.pc-probe-result').checkVisibility({visibilityProperty:true})`));
+    assert.deepEqual(await readTip(), originalTip);
+    for (const type of ['keyDown', 'keyUp']) window.webContents.sendInputEvent({ type, keyCode: 'Escape' });
+    await wait(`!document.querySelector('.pc-probe-result')`);
+    assert.equal(calls.length, 1, 'Reviewing a result must not send another request');
     assert.deepEqual(await layout(), initial);
     await js(`[...document.querySelectorAll('.pc-actions button')].find(button => button.textContent.trim() === '刷新').click()`);
     await wait(`!document.querySelector('.pc-probe[data-state],.pc-busy')`);
@@ -83,7 +122,7 @@ module.exports = async function checkManualProbes(window, fixture, output) {
     await fs.writeFile(path.join(output, 'project-probe-filtered.png'), (await window.webContents.capturePage()).toPNG());
     await js(`{const e=document.querySelector('input[aria-label="搜索项目"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'');e.dispatchEvent(new Event('input',{bubbles:true}));}`);
     await wait('document.querySelectorAll(".pc-card").length===26');
-    assert.match(await js(`document.querySelector('[data-motion-key=p2] .pc-probe[data-state=error]').title`), /异常 · HTTP 503/);
+    assert.equal(await js(`!!document.querySelector('[data-motion-key=p2] .pc-probe[data-state=error]')`), true);
     assert.equal(await js(`document.querySelectorAll('.pc-probe[data-state=online]').length`), 23);
     assert.deepEqual(await layout(), initial);
     assert.equal(await js(`document.querySelector('button[aria-label="探活 探活项目 25"]').disabled`), true);
@@ -99,16 +138,17 @@ module.exports = async function checkManualProbes(window, fixture, output) {
     assert.match(await js(`document.querySelector('[data-motion-key=p2] .pc-probe-result').textContent`), /异常 · HTTP 503/);
     assert.match(await js(`document.querySelector('[data-motion-key=p1] .pc-probe-result').textContent`), /正常 · HTTP 200/);
     assert.doesNotMatch(await js(`document.querySelector('.pc-probe-progress').textContent`), /HTTP (200|503)/);
-    assert.ok(await js(`[...document.querySelectorAll('.pc-probe-result')].every(el => {
-      const box = el.getBoundingClientRect(), bar = el.closest('.pc-card').querySelector('.pc-card-actions').getBoundingClientRect();
-      return box.width > 0 && box.bottom < bar.top && box.left >= bar.left - 1 && box.right <= bar.right + 1;
-    })`));
+    await checkTips(25);
     // Shared card/list controls and narrow viewport.
     await js(`document.querySelector('button[aria-label="列表视图"]').click()`);
+    await wait(`document.querySelector('.pc-list .pc-card')?.offsetWidth > 700`);
+    await layout();
+    await checkTips(25);
     window.setSize(390, 844);
     await new Promise(resolve => setTimeout(resolve, 300));
     assert.equal(await js('document.documentElement.scrollWidth <= innerWidth'), true);
     await layout();
+    await checkTips(25);
     await fs.writeFile(path.join(output, 'project-probe-narrow.png'), (await window.webContents.capturePage()).toPNG());
     await js(`(() => {
       const picker=document.querySelector('[aria-label="切换配置档案"]');

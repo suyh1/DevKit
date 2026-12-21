@@ -45,7 +45,9 @@ Compare two to four saved profiles. Search by code, variable or address, then ex
 
 The monitor list and Quick Transfer inbox show 20 entries per page. HTTP debug opens the final request configuration on demand. Import previews and regression logs show 25 entries per page. API documentation uses the saved definition without applying debug environment overrides. Review redacted examples before copying or saving individual request and response samples. Copy and export in the Checks tab include the validation results. For bulk sharing changes, review the added and revoked rights before updating the draft.
 
-Project Center shows 30 entries per page. Search covers the entire current profile. Card actions stay on one row. Narrow cards use icons and place Edit and Delete under **More actions**. For single and batch probes, each result floats over its own card’s address for four seconds without moving the controls. Hover over **探活** (Probe) for details. The button’s icon and color show the last result until you refresh the page. DevKit does not save probe results. Batch probes report up to 20 results at a time.
+Project Center shows 30 entries per page. Search covers the entire current profile. Card actions stay on one row. Narrow cards use icons and place Edit and Delete under **More actions**.
+
+For single and batch probes, each result appears above its card’s **探活** (Probe) button for four seconds. The tooltip floats above the button without shifting the card. Point at the address to reveal it immediately. Hover over the button or focus it with the keyboard to reopen the same tooltip. It shows the HTTP status or failure reason, elapsed time and time of the check. The button’s icon and color show the last result until you refresh the page. DevKit does not save probe results. Batch probes report up to 20 results at a time. Only overall progress and counts appear at the top of the page.
 
 Shared navigation uses the permissions returned at sign-in. Optional search loads separately. Global search requests authorized resources when you enter a query.
 
