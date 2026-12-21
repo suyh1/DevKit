@@ -194,6 +194,14 @@ module.exports = async function checkProjects(window, output, staging) {
             }) };
           })()`);
           assert.equal(geometry.overflow, false, `${style}/${mode}/${width}/${state} bulk fits`);
+          const cards = await require('./project-card-layout.cjs')(js);
+          if (style === 'default' && mode === 'light' && width === 375) {
+            await js(`document.querySelector('.pc-more > button').click()`);
+            await wait(window.webContents, `document.querySelector('.pc-more [popover]:popover-open .pc-overflow-action')?.offsetWidth > 0`);
+            assert.equal(await js(`[...document.querySelectorAll('.pc-more [popover]:popover-open button')].filter(b => b.offsetWidth).length`), 3);
+            assert.deepEqual(await require('./project-card-layout.cjs')(js), cards);
+            await js(`document.querySelector('.pc-more [popover]:popover-open').hidePopover()`);
+          }
           for (const button of geometry.buttons) {
             assert.equal(button.icon, true, `${button.name} has icon`);
             assert.ok(Math.abs(button.gap - 6) <= .5, `${button.name} has consistent 6px gap: ${button.gap}`);

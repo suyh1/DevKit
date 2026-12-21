@@ -20,14 +20,19 @@ module.exports = async function checkManualProbes(window, fixture, output) {
     throw Error('Probe UI condition not met: ' + expression);
   };
   const calls = [];
+  let finishFirst;
+  const holdFirst = new Promise(resolve => { finishFirst = resolve; });
   const target = http.createServer((request, response) => {
     calls.push(request.url);
-    setTimeout(() => { response.writeHead(request.url === '/p2' ? 503 : 200); response.end(); }, 100);
+    const send = () => { response.writeHead(request.url === '/p2' ? 503 : 200); response.end(); };
+    if (calls.length === 1) void holdFirst.then(send);
+    else setTimeout(send, 100);
   });
+  const layout = () => require('./project-card-layout.cjs')(js);
   await new Promise(resolve => target.listen(0, '127.0.0.1', resolve));
   try {
     const data = await fixture.store.get();
-    const projects = Array.from({ length: 26 }, (_, i) => ({ id: `p${i}`, code: `p${i}`, name: `探活项目 ${i}`, group: i % 2 ? 'A' : 'B', description: '',
+    const projects = Array.from({ length: 26 }, (_, i) => ({ id: `p${i}`, code: `p${i}`, name: `探活项目 ${i}`, group: i % 2 ? 'A' : 'B', description: i === 1 ? '长说明'.repeat(45) : '',
       url: i === 24 ? 'http://{{absent}}/' : `http://127.0.0.1:${target.address().port}/p${i}`, enabled: i !== 25, query: [] }));
     data.profiles = [{ id: 'probe-a', name: '探活配置 A', description: '', variables: [], projects },
       { id: 'probe-b', name: '探活配置 B', description: '', variables: [], projects: [projects[0]] }];
@@ -40,11 +45,29 @@ module.exports = async function checkManualProbes(window, fixture, output) {
     await wait(`[...document.querySelectorAll('.portal-login button')].some(e=>e.textContent.trim()==='登录'&&!e.disabled)`);
     await js(`[...document.querySelectorAll('.portal-login button')].find(e=>e.textContent.trim()==='登录').click()`);
     await wait('document.querySelectorAll(".pc-card").length===26');
-    // One item, then an entire profile while only one item is visible.
+    // Neither the in-flight state nor a result may move any card or action.
+    const initial = await layout();
+    await js(`document.querySelector('.pc-address-details > button').click()`);
+    await wait(`!!document.querySelector('.pc-address-details [popover]:popover-open code')`);
+    assert.deepEqual(await layout(), initial);
+    await js(`document.querySelector('.pc-address-details [popover]:popover-open').hidePopover()`);
     await js(`document.querySelector('button[aria-label="探活 探活项目 0"]').click()`);
-    await wait(`document.querySelector('.pc-probe-progress')?.textContent.includes('主机探活完成')`);
+    await wait(`document.querySelector('.pc-probe[data-state=pending]')?.disabled`);
+    await wait(`!!document.querySelector('[data-motion-key=p0] .pc-probe-result button')`);
+    assert.equal(await js(`document.querySelector('.pc-probe-progress')`), null);
+    assert.deepEqual(await layout(), initial);
+    finishFirst();
+    await wait(`document.querySelector('[data-motion-key=p0] .pc-probe-result')?.textContent.includes('正常 · HTTP 200')`);
     assert.equal(calls.length, 1);
-    assert.match(await js(`document.querySelector('.pc-card').textContent`), /正常 · HTTP 200/);
+    assert.equal(await js(`getComputedStyle(document.querySelector('.pc-probe-result')).position`), 'absolute');
+    assert.equal(await js(`document.querySelectorAll('.pc-probe-result').length`), 1);
+    assert.deepEqual(await layout(), initial);
+    await wait(`!document.querySelector('.pc-probe-result')`);
+    assert.match(await js(`document.querySelector('.pc-probe[data-state=online]').title`), /正常 · HTTP 200/);
+    assert.deepEqual(await layout(), initial);
+    await js(`[...document.querySelectorAll('.pc-actions button')].find(button => button.textContent.trim() === '刷新').click()`);
+    await wait(`!document.querySelector('.pc-probe[data-state],.pc-busy')`);
+    // Probe the entire profile even while only one item is visible.
     await js(`{const e=document.querySelector('input[aria-label="搜索项目"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'探活项目 0');e.dispatchEvent(new Event('input',{bubbles:true}));}`);
     await wait('document.querySelectorAll(".pc-card").length===1');
     await js(`[...document.querySelectorAll('.pc-environment button')].find(e=>e.textContent.includes('检测档案全部启用项')).click()`);
@@ -60,6 +83,9 @@ module.exports = async function checkManualProbes(window, fixture, output) {
     await fs.writeFile(path.join(output, 'project-probe-filtered.png'), (await window.webContents.capturePage()).toPNG());
     await js(`{const e=document.querySelector('input[aria-label="搜索项目"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'');e.dispatchEvent(new Event('input',{bubbles:true}));}`);
     await wait('document.querySelectorAll(".pc-card").length===26');
+    assert.match(await js(`document.querySelector('[data-motion-key=p2] .pc-probe[data-state=error]').title`), /异常 · HTTP 503/);
+    assert.equal(await js(`document.querySelectorAll('.pc-probe[data-state=online]').length`), 23);
+    assert.deepEqual(await layout(), initial);
     assert.equal(await js(`document.querySelector('button[aria-label="探活 探活项目 25"]').disabled`), true);
     assert.equal(await js(`document.querySelector('button[aria-label="探活 探活项目 24"]').disabled`), true);
     // All selected, with no 20-item truncation.
@@ -68,11 +94,21 @@ module.exports = async function checkManualProbes(window, fixture, output) {
     await wait(`document.querySelector('.pc-probe-progress')?.textContent.includes('主机探活中')`);
     await wait(`document.querySelector('.pc-probe-progress')?.textContent.includes('主机探活完成')`);
     assert.equal(calls.length, 49);
+    assert.equal(await js(`document.querySelectorAll('.pc-card .pc-probe-result').length`), 25);
+    assert.equal(await js(`document.querySelectorAll('[data-motion-key=p25] .pc-probe-result').length`), 0);
+    assert.match(await js(`document.querySelector('[data-motion-key=p2] .pc-probe-result').textContent`), /异常 · HTTP 503/);
+    assert.match(await js(`document.querySelector('[data-motion-key=p1] .pc-probe-result').textContent`), /正常 · HTTP 200/);
+    assert.doesNotMatch(await js(`document.querySelector('.pc-probe-progress').textContent`), /HTTP (200|503)/);
+    assert.ok(await js(`[...document.querySelectorAll('.pc-probe-result')].every(el => {
+      const box = el.getBoundingClientRect(), bar = el.closest('.pc-card').querySelector('.pc-card-actions').getBoundingClientRect();
+      return box.width > 0 && box.bottom < bar.top && box.left >= bar.left - 1 && box.right <= bar.right + 1;
+    })`));
     // Shared card/list controls and narrow viewport.
     await js(`document.querySelector('button[aria-label="列表视图"]').click()`);
     window.setSize(390, 844);
     await new Promise(resolve => setTimeout(resolve, 300));
     assert.equal(await js('document.documentElement.scrollWidth <= innerWidth'), true);
+    await layout();
     await fs.writeFile(path.join(output, 'project-probe-narrow.png'), (await window.webContents.capturePage()).toPNG());
     await js(`(() => {
       const picker=document.querySelector('[aria-label="切换配置档案"]');
@@ -81,6 +117,7 @@ module.exports = async function checkManualProbes(window, fixture, output) {
     })()`);
     await wait('document.querySelectorAll(".pc-card").length===1');
     assert.equal(await js(`document.querySelector('.pc-probe-progress')===null`), true);
+    assert.equal(await js(`document.querySelector('.pc-probe[data-state]')===null`), true);
     assert.doesNotMatch(await js(`document.querySelector('.pc-card').textContent`), /HTTP 200/);
     // Exercise the maximum profile in the narrow list without probing it.
     const original = await fixture.store.get();
@@ -103,6 +140,7 @@ module.exports = async function checkManualProbes(window, fixture, output) {
       await wait(`document.querySelectorAll('.pc-grid .pc-card').length === 11 && document.querySelector('.pc-selection').textContent.includes('含筛选外 289 项')`);
       await js(`location.hash = '#projects/probe-b%3Aitem-299'`);
       await wait(`!!document.querySelector('.pc-grid [data-motion-key="item-299"][data-linked]')`);
+      await layout();
       assert.equal(await js('document.documentElement.scrollWidth <= innerWidth'), true);
     } finally {
       await fixture.store.save(original, saved.revision);
@@ -114,6 +152,7 @@ module.exports = async function checkManualProbes(window, fixture, output) {
     console.error(await js(`document.querySelector('.project-center')?.textContent.slice(0,2000)||document.body.textContent.slice(0,1000)`));
     throw error;
   } finally {
+    finishFirst();
     target.closeAllConnections();
     await new Promise(resolve => target.close(resolve));
   }
