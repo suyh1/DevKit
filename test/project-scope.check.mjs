@@ -124,10 +124,10 @@ async function serve(t, pluginServices) {
 
 test('saving one visitor after registry changes keeps unrelated sessions and their portal grants intact', async t => {
   const declarations = {
-    sample: { id: 'sample', owner: 'fixture/sample', permissions: [{ key: 'edit' }, { key: 'sort' }] },
+    sample: { id: 'sample', owner: 'fixture/sample', permissions: [{ key: 'retitle' }, { key: 'sort' }] },
   }
   const f = await serve(t, { declarations: () => declarations })
-  f.services.sample = { enabled: true, edit: true, sort: true }
+  f.services.sample = { enabled: true, retitle: true, sort: true }
   await f.publish({ visitors: ['visitor', 'other'].map(name => ({ name, password: 'fixture-only', services: f.services })) })
   const first = await f.login(), other = await f.login(undefined, 'other')
 
@@ -137,7 +137,7 @@ test('saving one visitor after registry changes keeps unrelated sessions and the
   const draft = f.status()
   assert.equal(draft.services.extra.enabled, false)
   assert.equal(draft.visitors[0].services.sample.comment, false)
-  draft.visitors[1].services.sample.edit = false
+  draft.visitors[1].services.sample.retitle = false
   await f.publish(draft)
   const current = await (await first.call('sharing/session')).json()
   assert.equal(current.authenticated, true)

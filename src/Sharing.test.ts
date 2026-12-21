@@ -55,10 +55,10 @@ describe('visitor permission changes', () => {
       { key: 'edit', label: '编辑', detail: '', extension: true },
     ],
   };
-  const project: SharingService = {
-    id: 'projects', name: '项目中心', description: '',
-    permissions: ['edit', 'probe', 'configBackup'].map(key => ({ key, label: key, detail: '' })),
-  };
+  const { serviceCatalog } = registeredSharingServices({
+    workspaces: { projects: 'core', transfer: 'core' }, tools: {}, features: {}, protocols: {},
+  });
+  const project = serviceCatalog.find(item => item.id === 'projects')!;
   function fixture() {
     const global = emptySharingServices([section]);
     global.sample = { enabled: true, rename: true, remove: false, edit: true };
@@ -94,8 +94,7 @@ describe('visitor permission changes', () => {
     visitor.services.sample.unknown = global.sample.unknown = true;
     visitor.services.hidden = global.hidden = { enabled: true, rename: true };
     global.transfer.enabled = false;
-    const copy = copyVisitorAccess(source, global, [section, project,
-      { id: 'transfer', name: '快传', description: '', permissions: [{ key: 'edit', label: '发送', detail: '' }] }]);
+    const copy = copyVisitorAccess(source, global, [section, ...serviceCatalog]);
     const services = emptySharingServices([section]);
     services.sample = { enabled: true, rename: true, remove: false, edit: false };
     expect(copy).toEqual({ name: '', password: '', services, projectScope: { version: 1, mode: 'inherit' } });
