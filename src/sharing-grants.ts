@@ -1,4 +1,4 @@
-import { visitorName, type SharingServices } from '../shared/sharing.mjs';
+import { emptySharingServices, visitorName, type SharingServices } from '../shared/sharing.mjs';
 import type { SharingVisitor } from './project-api';
 import { scopedVisitor } from './VisitorProjectScope';
 
@@ -9,6 +9,41 @@ export type SharingService = { id:string; name:string; description:string; readL
 // An extension key may also be a built-in permission name. Never infer its risk from that spelling.
 export function allowPreset(perm:SharingPermission, full=false) {
   return !perm.extension || perm.risk === 'write' || (full && (perm.risk === 'read' || perm.risk === 'destructive'));
+}
+
+export function visitorGrantState(visitor: SharingVisitor, global: SharingServices, { id, permissions }: SharingService) {
+  const host = global[id], service = visitor.services[id];
+  const scope = id === 'projects' ? visitor.projectScope : undefined;
+  const granted = service?.enabled === true;
+  const active = granted && host?.enabled === true && scope?.mode !== 'closed';
+  const canGrant = (permission: SharingPermission) => host?.enabled === true && (!scope || scope.mode === 'inherit') &&
+    allowPreset(permission, true) && host[permission.key] === true;
+  const available = permissions.filter(canGrant);
+  const enabled = active ? available.filter(p => service[p.key] === true) : [];
+  const paused = granted && (!active || permissions.some(p => service[p.key] === true && !canGrant(p)));
+  return { granted, active, paused, available, enabled };
+}
+
+export function copyVisitorAccess(source: SharingVisitor, global: SharingServices, catalog: SharingService[]): SharingVisitor {
+  const services = emptySharingServices(catalog);
+  for (const item of catalog) {
+    const { active, enabled } = visitorGrantState(source, global, item);
+    if (!active) continue;
+    services[item.id].enabled = true;
+    for (const permission of enabled) services[item.id][permission.key] = true;
+  }
+  // A paused selection must not silently reappear if the new account gains project access later.
+  const scope = source.projectScope;
+  return scopedVisitor({ name: '', password: '', services }, scope?.mode === 'selected'
+    ? { version: 1, mode: 'selected', allow: services.projects.enabled ? [...scope.allow] : [] }
+    : { version: 1, mode: scope?.mode ?? 'inherit' });
+}
+
+// Leave unchanged project lists alone when editing credentials or another visitor.
+export function sameVisitor(a: SharingVisitor, b: SharingVisitor | undefined) {
+  return a === b || (!!b && a.name === b.name && a.hasPassword === b.hasPassword && a.password === b.password &&
+    (a.services === b.services || JSON.stringify(a.services) === JSON.stringify(b.services)) &&
+    (a.projectScope === b.projectScope || JSON.stringify(a.projectScope) === JSON.stringify(b.projectScope)));
 }
 
 export function visitorProblem(visitors: SharingVisitor[]) {
@@ -35,6 +70,29 @@ export function changeVisitorGrant(visitor: SharingVisitor, id: string, key: str
   if (id === 'projects' && key === 'enabled' && value && visitor.projectScope?.mode === 'closed')
     return scopedVisitor(next, { version: 1, mode: 'selected', allow: [] });
   return scopedVisitor(next);
+}
+
+// A single action also needs the section's base grant. Start with a clean
+// section so an old, inactive flag cannot turn into an unrelated permission.
+export function toggleVisitorAction(visitor: SharingVisitor, global: SharingServices, item: SharingService, key: string) {
+  const { id } = item;
+  const state = visitorGrantState(visitor, global, item);
+  if (state.granted && visitor.services[id][key]) return changeVisitorGrant(visitor, id, key, false);
+  if (!state.available.some(p => p.key === key)) return visitor;
+  const base = state.granted ? visitor : changeVisitorGrant(visitor, id, 'enabled', true);
+  return changeVisitorGrant(base, id, key, true);
+}
+
+export function sharingChanges(catalog: readonly SharingService[], before: SharingServices, after: SharingServices) {
+  return catalog.flatMap(service => {
+    const left = before[service.id], right = after[service.id];
+    const added: string[] = [], removed: string[] = [];
+    for (const { key, label } of [{ key: 'enabled', label: service.readLabel || '查看' }, ...service.permissions]) {
+      const was = !!(left?.enabled && left[key]), next = !!(right?.enabled && right[key]);
+      if (was !== next) (next ? added : removed).push(label);
+    }
+    return added.length || removed.length ? [{ id: service.id, name: service.name, added, removed }] : [];
+  });
 }
 
 export function batchVisitorGrants(visitor: SharingVisitor, global: SharingServices, shown: SharingService[],

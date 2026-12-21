@@ -19,7 +19,8 @@ import type { Sharing, SharingAudit } from "./project-api";
 import SharingVisitors from './SharingVisitors';
 import { SharingContext, useSharingStatus } from './sharing-status';
 import SegmentedControl from './SegmentedControl';
-import { allowPreset, visitorProblem, type SharingService } from './sharing-grants';
+import { allowPreset, sameVisitor, sharingChanges, visitorProblem, type SharingService } from './sharing-grants';
+export { sharingChanges } from './sharing-grants';
 import { emptySharingServices } from "../shared/sharing.mjs";
 import type { SharingServices } from "../shared/sharing.mjs";
 import { Modal, Field } from "./project-components";
@@ -137,18 +138,6 @@ type SharingPage = 'settings' | 'services' | 'visitors';
 const collaborationPresetIds = new Set<ServiceId>(['projects','file-shares','transfer','http']);
 const inCollaboration = (item:SharingService) => item.collaborationPreset ?? collaborationPresetIds.has(item.id);
 const safeEditKeys = new Set(['edit', 'probe', 'send', 'jar', 'nginx', 'export', 'diagnose']);
-
-export function sharingChanges(catalog: readonly SharingService[], before: SharingServices, after: SharingServices) {
-  return catalog.flatMap(service => {
-    const left = before[service.id], right = after[service.id];
-    const added: string[] = [], removed: string[] = [];
-    for (const { key, label } of [{ key: 'enabled', label: service.readLabel || '查看' }, ...service.permissions]) {
-      const was = !!(left?.enabled && left[key]), next = !!(right?.enabled && right[key]);
-      if (was !== next) (next ? added : removed).push(label);
-    }
-    return added.length || removed.length ? [{ id: service.id, name: service.name, added, removed }] : [];
-  });
-}
 
 type SharingPreset = 'readonly' | 'collab' | 'edit' | 'full';
 
@@ -344,13 +333,26 @@ function SharingPanel({
     updateDraft(next);
   }
   const body = useRef<HTMLDivElement>(null);
+  const fromVisitor = useRef<{ name: string; target: Element | null; empty: boolean } | null>(null);
   const scrollPositions = useRef<Record<SharingPage, number>>({ settings: 0, services: 0, visitors: 0 });
   function switchPage(next: SharingPage) {
     if (page === next) return;
     scrollPositions.current[page] = body.current?.scrollTop || 0;
+    const previous = fromVisitor.current;
+    if (next !== 'services') fromVisitor.current = null;
     setPage(next);
     requestAnimationFrame(() => {
       if (body.current) body.current.scrollTop = scrollPositions.current[next];
+      if (previous && next === 'visitors') {
+        const target = previous.target;
+        const grant = previous.empty &&
+          body.current?.querySelector<HTMLInputElement>('.sharing-visitor-service input');
+        if (grant) {
+          grant.focus();
+          grant.closest('.sharing-visitor-service')?.scrollIntoView({ block: 'nearest' });
+        } else if (target instanceof HTMLElement && target.offsetWidth) target.focus();
+        else body.current?.querySelector<HTMLInputElement>('[aria-label=筛选访客栏目]')?.focus();
+      }
     });
   }
   async function loadAudit() {
@@ -375,8 +377,8 @@ function SharingPanel({
     visitors: value.visitors, tls: value.tls,
   });
   const fields = draft && fieldsFor(draft, password);
-  const visitorsChanged = useMemo(() => draft?.visitors !== baseline?.visitors &&
-    JSON.stringify(draft?.visitors) !== JSON.stringify(baseline?.visitors), [draft?.visitors, baseline?.visitors]);
+  const visitorsChanged = useMemo(() => (draft?.visitors?.length ?? 0) !== (baseline?.visitors?.length ?? 0) ||
+    !!draft?.visitors?.some((row, i) => !sameVisitor(row, baseline?.visitors?.[i])), [draft?.visitors, baseline?.visitors]);
   const dirty = !!(fields && baseline && (visitorsChanged ||
     JSON.stringify({ ...fields, visitors: undefined }) !== JSON.stringify({ ...fieldsFor(baseline), visitors: undefined })));
   function savedDraft(value: Sharing) {
@@ -412,7 +414,9 @@ function SharingPanel({
       const issue = visitorProblem(draft.visitors || []);
       setVisitorIssue(issue);
       if (issue) { switchPage('visitors'); return; }
-      const invalid = panel.current?.querySelector<HTMLInputElement>('.sharing-settings input:invalid');
+      const offline = action === 'save-sharing-stopped' && (!draft.autoStart || !canPublish);
+      const invalid = panel.current?.querySelector<HTMLInputElement>(offline && !password
+        ? '.sharing-settings input:invalid:not([data-default-password])' : '.sharing-settings input:invalid');
       if (invalid) {
         switchPage('settings');
         const details = invalid.closest('details');
@@ -524,7 +528,7 @@ function SharingPanel({
   }
 
   return (
-    <div className="sharing-panel" ref={panel}>
+    <div className="sharing-panel" data-page={page} ref={panel}>
       <Modal
         title="局域网共享"
         closeLabel="关闭共享设置"
@@ -629,6 +633,7 @@ function SharingPanel({
                     >
                       <TextInput
                         type="password"
+                        data-default-password
                         autoComplete="new-password"
                         required={!draft.hasPassword}
                         minLength={8}
@@ -838,10 +843,16 @@ function SharingPanel({
                     </p>
                   )}
                 </fieldset>
-                <div hidden={page !== 'visitors'}>
-                  <SharingVisitors draft={draft} catalog={serviceCatalog} issue={visitorIssue}
-                    openServices={filter => {
+                <div className="sharing-visitor-page" hidden={page !== 'visitors'} inert={busy}>
+                  <SharingVisitors draft={draft} saved={baseline} catalog={serviceCatalog} issue={visitorIssue}
+                    setDefault={allowDefault => setDraft({ ...draft, allowDefault })}
+                    openServices={(filter, name) => {
+                      fromVisitor.current = { name, target: document.activeElement,
+                        empty: !body.current?.querySelector('.sharing-visitor-service') };
                       setServiceFilter(filter); setOnlyEnabled(false);
+                      setShowPresets(false);
+                      const item = serviceCatalog.find(service => service.name === filter);
+                      if (item) setCollapsedServices(prev => ({ ...prev, [item.id]: false }));
                       scrollPositions.current.services = 0;
                       switchPage('services');
                     }}
@@ -862,6 +873,10 @@ function SharingPanel({
               {error || `局域网共享未能自动启动。 ${published?.startupError}`}
             </p>}
             {draft && <>
+              {page === 'services' && fromVisitor.current && <button type="button" className="text-button visitor-return"
+                title={'返回访客「' + fromVisitor.current.name + '」继续分配权限'} onClick={() => switchPage('visitors')}>
+                返回访客权限
+              </button>}
               {!canPublish && <p className="sharing-save-hint" role="status">
                 {!enabledCount ? '尚未开放栏目。' : '通用口令已关闭，暂无获授权的访客。'}
                 {stopOnSave ? '保存后将停止共享并关闭自动启动。' : draft.autoStart ? '保存时会关闭自动启动。' : '请先分配访问权限再开启共享。'}

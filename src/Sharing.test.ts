@@ -4,11 +4,21 @@ import { createPluginRegistry, type PluginRegistry } from '../shared/workspace-p
 import { registeredSharingServices, sharingChanges } from './Sharing';
 import { projectScopeRows, scopedVisitor } from './VisitorProjectScope';
 import { initialState } from '../shared/projects.mjs';
-import { batchVisitorGrants, changeVisitorGrant, visitorProblem, type SharingService } from './sharing-grants';
+import { batchVisitorGrants, changeVisitorGrant, copyVisitorAccess, sameVisitor, toggleVisitorAction, visitorGrantState, visitorProblem, type SharingService } from './sharing-grants';
 import type { ProjectScope, SharingVisitor } from './project-api';
 
 describe('visitor form validation', () => {
   const existing = { name: 'Café', hasPassword: true, services: emptySharingServices() };
+
+  it('recognizes restored rows and keeps new credentials and project scopes dirty', () => {
+    const saved = { ...existing, projectScope: { version: 1, mode: 'selected', allow: ['env:project'] } as ProjectScope };
+    expect(sameVisitor(saved, structuredClone(saved))).toBe(true);
+    expect(sameVisitor(saved, undefined)).toBe(false);
+    expect(sameVisitor(saved, { ...saved, password: 'new-password' })).toBe(false);
+    expect(sameVisitor(saved, { ...saved, hasPassword: false })).toBe(false);
+    expect(sameVisitor(saved, { ...saved, projectScope: { version: 1, mode: 'selected', allow: [] } })).toBe(false);
+    expect(sameVisitor(saved, changeVisitorGrant(saved, 'http', 'enabled', true))).toBe(false);
+  });
 
   it('locates the second name after trimming and Unicode normalization', () => {
     for (const name of ['Café', ' Café ', 'Cafe\u0301']) {
@@ -60,6 +70,73 @@ describe('visitor permission changes', () => {
     return { visitor, global };
   }
 
+  it('distinguishes available permissions from active grants and flags paused sections and actions', () => {
+    const { visitor, global } = fixture();
+    const rename = section.permissions[0];
+    expect(visitorGrantState(visitor, global, section)).toEqual({
+      granted: true, active: true, paused: true, available: [rename], enabled: [rename],
+    });
+    visitor.services.sample = { enabled: false };
+    expect(visitorGrantState(visitor, global, section)).toEqual({
+      granted: false, active: false, paused: false, available: [rename], enabled: [],
+    });
+    visitor.services.sample.enabled = true;
+    expect(visitorGrantState(visitor, global, section)).toMatchObject({ active: true, paused: false, enabled: [] });
+    global.sample.enabled = false;
+    expect(visitorGrantState(visitor, global, section)).toEqual({
+      granted: true, active: false, paused: true, available: [], enabled: [],
+    });
+  });
+
+  it('creates a fresh account from active, classified permissions only', () => {
+    const { visitor, global } = fixture();
+    const source = { ...visitor, password: 'newly-entered', hasPassword: true };
+    visitor.services.sample.unknown = global.sample.unknown = true;
+    visitor.services.hidden = global.hidden = { enabled: true, rename: true };
+    global.transfer.enabled = false;
+    const copy = copyVisitorAccess(source, global, [section, project,
+      { id: 'transfer', name: '快传', description: '', permissions: [{ key: 'edit', label: '发送', detail: '' }] }]);
+    const services = emptySharingServices([section]);
+    services.sample = { enabled: true, rename: true, remove: false, edit: false };
+    expect(copy).toEqual({ name: '', password: '', services, projectScope: { version: 1, mode: 'inherit' } });
+    expect(visitorProblem([{ ...copy, name: 'new' }])).toMatchObject({ field: 'password' });
+    copy.services.sample.rename = false;
+    expect(source.services.sample.rename).toBe(true);
+  });
+
+  it('copies selected projects independently and keeps empty selections read-only', () => {
+    const { visitor, global } = fixture();
+    visitor.services.projects = { ...global.projects };
+    for (const allow of [[], ['env:one']]) {
+      const source = scopedVisitor(visitor, { version: 1, mode: 'selected', allow });
+      expect(visitorGrantState(source, global, project)).toEqual({
+        granted: true, active: true, paused: false, available: [], enabled: [],
+      });
+      const copy = copyVisitorAccess(source, global, [project]);
+      expect(copy.projectScope).toEqual(source.projectScope);
+      expect(copy.services.projects).toEqual({ enabled: true, edit: false, probe: false, configBackup: false });
+      if (copy.projectScope?.mode === 'selected') copy.projectScope.allow.push('env:two');
+      expect(allow).not.toContain('env:two');
+    }
+  });
+
+  it('does not reopen closed projects or retain paused selections for future grants', () => {
+    const { visitor, global } = fixture();
+    visitor.services.projects = { ...global.projects };
+    const legacy = copyVisitorAccess(visitor, global, [project]);
+    expect(legacy.projectScope).toEqual({ version: 1, mode: 'inherit' });
+    expect(legacy.services.projects).toEqual(global.projects);
+    const closed = scopedVisitor(visitor, { version: 1, mode: 'closed' });
+    const copy = copyVisitorAccess(closed, global, [project]);
+    expect(copy.services.projects.enabled).toBe(false);
+    expect(copy.projectScope).toEqual(closed.projectScope);
+    global.projects.enabled = false;
+    const limited = scopedVisitor(visitor, { version: 1, mode: 'selected', allow: ['env:one'] });
+    const paused = copyVisitorAccess(limited, global, [project]);
+    expect(paused.services.projects.enabled).toBe(false);
+    expect(paused.projectScope).toEqual({ version: 1, mode: 'selected', allow: [] });
+  });
+
   it('reopens a disabled section without resurrecting any previous write grants', () => {
     const { visitor } = fixture();
     const off = changeVisitorGrant(visitor, 'sample', 'enabled', false);
@@ -67,6 +144,34 @@ describe('visitor permission changes', () => {
     expect(off.services.sample.enabled).toBe(false);
     expect(sharingServices(on, [section]).sample).toEqual({ enabled: true, rename: false, remove: false, edit: false });
     expect(visitor.services.sample.rename).toBe(true);
+  });
+
+  it('can grant a specific action directly without activating unrelated flags or changing other sections', () => {
+    const { visitor, global } = fixture();
+    visitor.services.sample.enabled = false;
+    const next = toggleVisitorAction(visitor, global, section, 'rename');
+    expect(next.services.sample).toEqual({ enabled: true, rename: true, remove: false, edit: false });
+    expect(next.services.transfer).toBe(visitor.services.transfer);
+    expect(visitor.services.sample.enabled).toBe(false);
+    const revoked = toggleVisitorAction(next, global, section, 'rename');
+    expect(revoked.services.sample).toEqual({ enabled: true, rename: false, remove: false, edit: false });
+  });
+
+  it('can remove paused grants but never enables unsupported, suspended or out-of-scope actions', () => {
+    const { visitor, global } = fixture();
+    const next = toggleVisitorAction(visitor, global, section, 'remove');
+    expect(next.services.sample.remove).toBe(false);
+    expect(toggleVisitorAction(next, global, section, 'remove')).toBe(next);
+    const off = changeVisitorGrant(next, section.id, 'enabled', false);
+    expect(toggleVisitorAction(off, global, section, 'edit')).toBe(off);
+    expect(toggleVisitorAction(off, global, section, 'unknown')).toBe(off);
+    global.sample.enabled = false;
+    expect(toggleVisitorAction(off, global, section, 'rename')).toBe(off);
+    for (const scope of [{ mode: 'selected', allow: ['env:one'] }, { mode: 'closed' }] as const) {
+      const scoped = scopedVisitor(visitor, scope.mode === 'selected'
+        ? { version: 1, mode: scope.mode, allow: [...scope.allow] } : { version: 1, mode: scope.mode });
+      expect(toggleVisitorAction(scoped, global, project, 'edit')).toBe(scoped);
+    }
   });
 
   it('can revoke an individual permission while the host has paused it', () => {
