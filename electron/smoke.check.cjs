@@ -195,12 +195,14 @@ app.on('browser-window-created', (_event, window) => {
       }
       if (process.env.DEVKIT_TEST_VISITORS_ONLY === '1') {
         await require('./visitor-settings-smoke.cjs')(window);
+        await require('./sharing-setup-smoke.cjs')(window);
         clearTimeout(timeout); app.exit(0); return;
       }
       if (process.env.DEVKIT_TEST_SHARING_SETTINGS_ONLY === '1') {
         await require('./plugin-test-suite.cjs').desktop('sharing-settings-smoke')(window, output);
         await require('./plugin-test-suite.cjs').desktop('collaboration-smoke')(window, output);
         await require('./visitor-settings-smoke.cjs')(window);
+        await require('./sharing-setup-smoke.cjs')(window);
         clearTimeout(timeout); app.exit(0); return;
       }
       if (process.env.DEVKIT_TEST_PROJECTS_ONLY === '1') {
@@ -257,6 +259,7 @@ app.on('browser-window-created', (_event, window) => {
         await require('./plugin-test-suite.cjs').desktop('sharing-settings-smoke')(window, output);
         await require('./plugin-test-suite.cjs').desktop('collaboration-smoke')(window, output);
         await require('./visitor-settings-smoke.cjs')(window);
+        await require('./sharing-setup-smoke.cjs')(window);
       }
       await require('./design-smoke.cjs')(window, output);
       if (process.env.DEVKIT_TEST_DESIGN_ONLY === '1') { clearTimeout(timeout); app.exit(0); return; }

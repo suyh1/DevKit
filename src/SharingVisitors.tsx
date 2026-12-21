@@ -1,68 +1,44 @@
-import { useLayoutEffect, useRef, useState } from 'react';
-import { Copy, Eye, EyeOff, KeyRound, Plus, RotateCcw, Search, UserRoundPlus } from 'lucide-react';
+import { useImperativeHandle, type Ref, useLayoutEffect, useRef, useState } from 'react';
+import { Copy, KeyRound, Plus, RotateCcw, Search, UserRoundPlus } from 'lucide-react';
 import { emptySharingServices } from '../shared/sharing.mjs';
 import { Field } from './project-components';
 import { TextInput } from './TextControl';
 import type { Sharing, SharingVisitor } from './project-api';
-import { copyText } from './motion-primitives';
+import SharingPassword from './SharingPassword';
 import { copyVisitorAccess, sameVisitor, type SharingService, type visitorProblem } from './sharing-grants';
 import VisitorPermissions from './VisitorPermissions';
 
 type Props = {
+  ref?: Ref<{ add: () => void }>;
   draft: Sharing;
   saved: Sharing | null;
   catalog: SharingService[];
   issue: ReturnType<typeof visitorProblem>;
   change: (visitors: SharingVisitor[]) => void;
   undo?: () => void;
-  openServices: (filter: string, visitor: string) => void;
+  openServices: (filter: string | SharingService, visitor: string) => void;
   setDefault: (allow: boolean) => void;
 };
 
 function VisitorCredentials({ visitor, issue, update }: Pick<Props, 'issue'> & {
   visitor: SharingVisitor; update: (visitor: SharingVisitor) => void;
 }) {
-  const [show, setShow] = useState(false);
-  const [notice, setNotice] = useState('');
   const existing = !!visitor.hasPassword;
-  function password(value: string) {
-    if (!value) setShow(false);
-    setNotice('');
-    update({ ...visitor, password: value || (existing ? undefined : '') });
-  }
-  function generate() {
-    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-    password(Array.from(crypto.getRandomValues(new Uint8Array(18)), n => alphabet[n & 63]).join(''));
-    setNotice('口令已生成，请在保存前复制。');
-  }
   return <div className="visitor-credentials">
     <div className="pc-form-grid">
       <Field label="访客名称">
         <TextInput data-visitor-field="name" aria-required maxLength={48} readOnly={existing} value={visitor.name}
           aria-invalid={issue?.field === 'name'} placeholder="唯一名称，不含空格" onChange={e => update({ ...visitor, name: e.target.value })} />
       </Field>
-      <div className="visitor-password">
-        <Field label={existing ? '新口令（留空保留原口令）' : '访问口令'}>
-          <TextInput data-visitor-field="password" type={show ? 'text' : 'password'} autoComplete="new-password" maxLength={128}
-            placeholder="至少 8 位" aria-required={!existing} aria-invalid={issue?.field === 'password'}
-            value={visitor.password || ''} onChange={e => password(e.target.value)} />
-        </Field>
-        {visitor.password ? <div className="visitor-password-buttons">
-          <button type="button" className="icon-button" aria-label={show ? '隐藏口令' : '显示口令'} onClick={() => setShow(!show)}>
-            {show ? <EyeOff size={15} /> : <Eye size={15} />}
-          </button>
-          <button type="button" className="icon-button" aria-label="复制口令" title="复制口令"
-            onClick={() => void copyText(visitor.password!).then(() => setNotice('已复制口令。'))
-              .catch(() => setNotice('复制失败，请显示后手动复制。'))}><Copy size={15} /></button>
-        </div> : <button type="button" className="text-button visitor-generate" onClick={generate}>生成口令</button>}
-      </div>
+      <SharingPassword visitor existing={existing} label={existing ? '新口令（留空保留原口令）' : '访问口令'}
+        value={visitor.password || ''} invalid={issue?.field === 'password'}
+        onChange={value => update({ ...visitor, password: value || (existing ? undefined : '') })} />
     </div>
-    {issue ? <p role="alert" className="pc-error">{issue.message}</p> :
-      (notice || visitor.password && visitor.password.length < 8) && <p role="status">{notice || '口令至少需要 8 位。'}</p>}
+    {issue && <p role="alert" className="pc-error">{issue.message}</p>}
   </div>;
 }
 
-export default function SharingVisitors({ draft, saved, catalog, issue, change, undo, openServices, setDefault }: Props) {
+export default function SharingVisitors({ ref, draft, saved, catalog, issue, change, undo, openServices, setDefault }: Props) {
   const visitors = draft.visitors || [];
   const [selected, setSelected] = useState(0);
   const [search, setSearch] = useState('');
@@ -86,7 +62,7 @@ export default function SharingVisitors({ draft, saved, catalog, issue, change, 
   const hasIssue = issue?.index === index;
   const hostChanged = !!saved && draft.services !== saved.services && JSON.stringify(draft.services) !== JSON.stringify(saved.services);
   const defaultChanged = saved && (draft.allowDefault !== false) !== (saved.allowDefault !== false);
-  const manage = (filter: string) => openServices(filter, visitor?.name || '新访客');
+  const manage = (filter: string | SharingService) => openServices(filter, visitor?.name || '新访客');
 
   function focus(selector: string) {
     requestAnimationFrame(() => section.current?.querySelector<HTMLElement>(selector)?.focus());
@@ -123,6 +99,7 @@ export default function SharingVisitors({ draft, saved, catalog, issue, change, 
     const row = section.current?.querySelector<HTMLElement>('.sharing-visitor-list [aria-pressed=true]');
     if (row?.offsetWidth) row.scrollIntoView({ block: 'nearest' });
   }, [index, generation, search]);
+  useImperativeHandle(ref, () => ({ add: () => add(false) }));
   function add(copy: boolean) {
     const next = copy ? copyVisitorAccess(visitor, draft.services, catalog) : {
       name: '', password: '', services: emptySharingServices(catalog), projectScope: { version: 1, mode: 'inherit' } as const,

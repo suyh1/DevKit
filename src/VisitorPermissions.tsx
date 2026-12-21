@@ -12,7 +12,7 @@ type Props = {
   visitor: SharingVisitor;
   catalog: SharingService[];
   update: (next: SharingVisitor) => void;
-  openServices: (filter: string) => void;
+  openServices: (filter: string | SharingService) => void;
   query: string;
   setQuery: (query: string) => void;
 };
@@ -57,7 +57,7 @@ export default function VisitorPermissions({ visitor, draft, catalog, update, op
     (id !== 'projects' || visitor.projectScope?.mode !== 'closed'));
   const closed = matching.filter(({ id }) => !host[id]?.enabled && !visitor.services[id]?.enabled);
   const needsHost = !shown.length && !onlyGranted && !!closed.length;
-  const openClosed = () => openServices(closed.length === 1 ? closed[0].name : search);
+  const openClosed = () => openServices(closed.length === 1 ? closed[0] : search);
   const mirrored = batchVisitorGrants(visitor, host, shown, 'mirror');
   const changes = sharingChanges(shown, visitor.services, mirrored.services);
   const filtered = !!search || onlyGranted;
@@ -149,7 +149,7 @@ export default function VisitorPermissions({ visitor, draft, catalog, update, op
             </label>)}
             {(!host[id]?.enabled || (blocked.length > 0 && !limited && scope?.mode !== 'closed')) &&
               <button type="button" className="text-button visitor-blocked" title={blocked.map(p => p.label).join('、')}
-                onClick={() => openServices(name)}>{host[id]?.enabled ? blocked.length + ' 项未开放' : '管理开放栏目'}</button>}
+                onClick={() => openServices(item)}>{host[id]?.enabled ? blocked.length + ' 项未开放' : '管理开放栏目'}</button>}
           </div>
         </div>
         {state.paused && <p className="sharing-scope-warning">主机重新开放后会恢复暂停的授权。取消勾选可撤销。</p>}

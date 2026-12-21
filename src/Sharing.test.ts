@@ -4,7 +4,10 @@ import { createPluginRegistry, type PluginRegistry } from '../shared/workspace-p
 import { registeredSharingServices, sharingChanges } from './Sharing';
 import { projectScopeRows, scopedVisitor } from './VisitorProjectScope';
 import { initialState } from '../shared/projects.mjs';
-import { batchVisitorGrants, changeVisitorGrant, copyVisitorAccess, sameVisitor, toggleVisitorAction, visitorGrantState, visitorProblem, type SharingService } from './sharing-grants';
+import {
+  activeVisitors, batchVisitorGrants, changeVisitorGrant, copyVisitorAccess, sameVisitor, scopedServiceUpdate,
+  serviceAudience, toggleVisitorAction, visitorGrantState, visitorProblem, type SharingService,
+} from './sharing-grants';
 import type { ProjectScope, SharingVisitor } from './project-api';
 
 describe('visitor form validation', () => {
@@ -69,6 +72,51 @@ describe('visitor permission changes', () => {
     visitor.services.transfer = { enabled: true, edit: true };
     return { visitor, global };
   }
+
+  it('limits a host preset to visible grants and leaves unavailable providers untouched', () => {
+    const { global } = fixture();
+    global.sample.retained = true;
+    global.hidden = { enabled: true };
+    const next = emptySharingServices([section]);
+    next.sample = { enabled: true, rename: false, remove: true, edit: true, retained: false, unexpected: true };
+    const changed = scopedServiceUpdate(global, next, [section]);
+    expect(changed.sample).toEqual({ enabled: true, rename: false, remove: true, edit: false, retained: true });
+    expect(changed.hidden).toBe(global.hidden);
+    expect(changed.projects).toBe(global.projects);
+    expect(global.sample).toMatchObject({ rename: true, remove: false, edit: true });
+    expect(scopedServiceUpdate(global, next, [])).toEqual(global);
+    next.sample.enabled = false;
+    expect(scopedServiceUpdate(global, next, [section]).sample).toEqual({
+      enabled: false, rename: false, remove: false, edit: false, retained: true,
+    });
+  });
+
+  it('counts a paused operation as workspace access until the host disables the entire workspace', () => {
+    const { visitor, global } = fixture();
+    const visitors = [visitor, changeVisitorGrant(visitor, section.id, 'enabled', false)];
+    expect(visitorGrantState(visitor, global, section).paused).toBe(true);
+    expect(serviceAudience(visitors, global, section)).toEqual({ active: 1, paused: 0 });
+    expect(activeVisitors(visitors, global, [section])).toBe(1);
+    global.sample.enabled = false;
+    expect(serviceAudience(visitors, global, section)).toEqual({ active: 0, paused: 1 });
+    expect(activeVisitors(visitors, global, [section])).toBe(0);
+    expect(activeVisitors(visitors, global, serviceCatalog)).toBe(2);
+  });
+
+  it('counts each visitor once across active sections and matches the host with an empty project selection', () => {
+    const { visitor, global } = fixture();
+    const granted = changeVisitorGrant(visitor, project.id, 'enabled', true);
+    const limited = scopedVisitor(granted, { version: 1, mode: 'selected', allow: [] });
+    const closed = scopedVisitor(granted, { version: 1, mode: 'closed' });
+    const visitors = Array.from({ length: 30 }, (_, i) => ({ ...(i % 2 ? limited : closed), name: 'guest-' + i }));
+    expect(serviceAudience(visitors, global, project)).toEqual({ active: 15, paused: 0 });
+    expect(activeVisitors(visitors, global, [project])).toBe(15);
+    expect(activeVisitors(visitors, global, [project, section])).toBe(30);
+    expect(activeVisitors(visitors, global, [])).toBe(0);
+    expect(activeVisitors([], global, serviceCatalog)).toBe(0);
+    global.projects.enabled = false;
+    expect(serviceAudience(visitors, global, project)).toEqual({ active: 0, paused: 15 });
+  });
 
   it('distinguishes available permissions from active grants and flags paused sections and actions', () => {
     const { visitor, global } = fixture();

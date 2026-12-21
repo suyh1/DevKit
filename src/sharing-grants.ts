@@ -11,11 +11,44 @@ export function allowPreset(perm:SharingPermission, full=false) {
   return !perm.extension || perm.risk === 'write' || (full && (perm.risk === 'read' || perm.risk === 'destructive'));
 }
 
+// A preset may contain every workspace. Only replace the fields displayed in
+// the current results, preserving grants from temporarily unavailable providers.
+export function scopedServiceUpdate(current: SharingServices, next: SharingServices, visible: readonly SharingService[]): SharingServices {
+  const result = { ...current };
+  for (const { id, permissions } of visible) {
+    const update = next[id];
+    const grant: SharingServices[string] = { ...current[id], enabled: update?.enabled === true };
+    for (const permission of permissions) {
+      grant[permission.key] = grant.enabled && allowPreset(permission, true) && update[permission.key] === true;
+    }
+    result[id] = grant;
+  }
+  return result;
+}
+
+function hasVisitorGrant(visitor: SharingVisitor, id: string) {
+  return visitor.services[id]?.enabled === true && (id !== 'projects' || visitor.projectScope?.mode !== 'closed');
+}
+
+export function serviceAudience(visitors: readonly SharingVisitor[], services: SharingServices, item: SharingService) {
+  let count = 0;
+  for (const visitor of visitors) if (hasVisitorGrant(visitor, item.id)) count++;
+  return services[item.id]?.enabled === true ? { active: count, paused: 0 } : { active: 0, paused: count };
+}
+
+export function activeVisitors(visitors: readonly SharingVisitor[], services: SharingServices, catalog: readonly SharingService[]) {
+  let count = 0;
+  for (const visitor of visitors) {
+    if (catalog.some(({ id }) => services[id]?.enabled === true && hasVisitorGrant(visitor, id))) count++;
+  }
+  return count;
+}
+
 export function visitorGrantState(visitor: SharingVisitor, global: SharingServices, { id, permissions }: SharingService) {
   const host = global[id], service = visitor.services[id];
   const scope = id === 'projects' ? visitor.projectScope : undefined;
   const granted = service?.enabled === true;
-  const active = granted && host?.enabled === true && scope?.mode !== 'closed';
+  const active = host?.enabled === true && hasVisitorGrant(visitor, id);
   const canGrant = (permission: SharingPermission) => host?.enabled === true && (!scope || scope.mode === 'inherit') &&
     allowPreset(permission, true) && host[permission.key] === true;
   const available = permissions.filter(canGrant);
