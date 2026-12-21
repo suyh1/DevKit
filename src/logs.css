@@ -96,3 +96,13 @@
     background: var(--line);
   }
 }
+
+.log-center .log-sources > header small { font-variant-numeric: tabular-nums; color: var(--accent); }
+.log-center .log-stream-nav .log-switcher [aria-pressed=true] { box-shadow: inset 0 -2px var(--accent); }
+.log-center .log-live[data-raw=true] { color: var(--warning); }
+.log-center .log-panels .log-pane:is([data-focused=true], :focus-within) { border-color: var(--accent); }
+.log-center .log-panels .log-pane:focus-within > header { box-shadow: inset 3px 0 var(--accent); }
+.log-center .log-source-list .log-source-item.selected { box-shadow: inset 3px 0 var(--accent); }
+.log-center .log-incident { overflow-wrap: anywhere; }
+.log-incident > p { color: var(--accent); margin-block: 6px; }
+.log-incident > pre { max-block-size: min(32dvh, 22rem); overflow: auto; white-space: pre-wrap; user-select: text; }

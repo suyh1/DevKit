@@ -960,3 +960,19 @@
 @media (max-height:580px) {
   .api-workspace[data-compact] .api-request-controls { position:static; }
 }
+
+.api-sidebar .api-tree-item.selected .api-method { box-shadow: inset 0 -2px currentColor; }
+.api-live-response .api-section-heading, .api-doc-facts, .api-session-history,
+.api-regression { font-variant-numeric: tabular-nums; }
+.api-live-response > .api-section-heading > strong { overflow-wrap: anywhere; }
+.api-debug .api-debug-scope { border-inline-start: 3px solid var(--accent); }
+.api-debug .api-debug-scope p { min-width: min(180px, 100%); }
+.api-checks li[data-result=fail] { background: var(--error-tint); border-radius: 6px; }
+.api-checks li[data-result=fail] > svg { color: var(--error); }
+.api-documentation .api-schema-grid > div { border-inline-start: 2px solid var(--line); padding-inline-start: 10px; }
+.api-documentation .api-schema-grid > div:focus-within { border-color: var(--accent); }
+.api-regression .regression-step:focus-within { box-shadow: inset 3px 0 var(--accent); }
+.api-regression .regression-results li + li { border-top: 1px solid var(--line); }
+.api-regression .regression-results li { padding-block: 4px; }
+.regression-results label:has(input:checked), .regression-retry label:has(input:checked) { color: var(--accent); }
+.regression-pair > :first-child strong { color: var(--accent); }

@@ -23,6 +23,20 @@
 .capture-actions .run-button {
   margin: 0;
 }
+.capture-studio .capture-actions {
+  border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: var(--surface);
+}
+.capture-studio .capture-actions > .segmented-control { margin-inline-end: 8px; max-width: 100%; }
+.capture-studio .capture-actions .capture-hot { font-variant-numeric: tabular-nums; }
+.capture-studio .capture-row.capture-output { border-inline-start: 3px solid var(--accent); }
+.capture-studio .capture-row.capture-output > button { white-space: normal; }
+.capture-studio .capture-receipt:not(:empty) {
+  border-radius: 8px; padding: 8px 12px; background: var(--soft); overflow-wrap: anywhere;
+}
+@container (max-width: 480px) {
+  .capture-studio .capture-actions > .segmented-control { flex-basis: 100%; margin-inline-end: 0; }
+  .capture-studio :is(.capture-actions, .capture-output) > button { flex: 1 1 auto; min-height: 42px; }
+}
 .capture-row button {
   display: inline-flex;
   align-items: center;

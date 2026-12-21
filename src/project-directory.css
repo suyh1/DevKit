@@ -79,3 +79,21 @@
   border: 1px solid var(--line);
   border-radius: 6px;
 }
+
+.project-center .pc-content .pc-list .pc-card.is-selected,
+.project-center .pc-profiles .pc-profile.selected { box-shadow: inset 3px 0 var(--accent); }
+.pc-selection > span, .pc-snapshots small, .pc-comparison .feature-toolbar { font-variant-numeric: tabular-nums; }
+.pc-selection > span strong { color: var(--accent); }
+.pc-selected-hidden { color: var(--warning); font-weight: 600; }
+.pc-snapshots > div:focus-within { background: var(--soft); }
+.pc-comparison [data-base=true] { background: var(--tint); }
+.pc-comparison .pc-baseline {
+  display: inline-block;
+  margin-inline-start: 6px;
+  color: var(--accent);
+  font-size: 12px;
+}
+.pc-comparison td > em { color: var(--muted); }
+.pc-comparison td:has(> .pc-invalid) { background: var(--error-tint); }
+.pc-comparison tr[aria-current=true] > :is(th, td[data-pair=true]) { box-shadow: inset 3px 0 var(--accent); }
+.pc-comparison tr[aria-current=true] > th { color: var(--accent); }

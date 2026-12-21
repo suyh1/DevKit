@@ -35,3 +35,35 @@
 .devkit-bento.pc-resource-groups {grid-template-columns:minmax(0,1fr);gap:.8rem}
 .pc-resource-groups > div,.pc-resource-grid > section {min-width:0}
 .devkit-bento.pc-resource-grid > section:first-child {grid-column:auto}
+.pc-resource-panel { container-type:inline-size; }
+.pc-resource-heading, .pc-resource-host h3 {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:6px 12px;
+  margin:0;
+}
+.pc-resource-heading p { flex:1 1 16rem; margin:0; overflow-wrap:anywhere; font-family:var(--font-mono); }
+.pc-resource-host h3 { padding-block:6px; font-size:14px; }
+.pc-resource-host h3 > :not(:first-child) {
+  font-size:12px;
+  font-variant-numeric:tabular-nums;
+  font-weight:500;
+  color:var(--muted);
+}
+.pc-resource-host h3 > small { margin-inline-start:auto; }
+.pc-resource-host h3 > span.needs-review { color:var(--warning); font-weight:650; }
+.pc-resource-grid > section[data-review] {
+  border-inline-start:3px solid var(--warning);
+  background:color-mix(in srgb,var(--warning-tint) 50%,var(--surface));
+}
+.pc-resource-grid > section { overflow-wrap:anywhere; }
+.pc-resource-grid > section p { margin:6px 0; }
+.pc-resource-grid > section > button { margin:4px 6px 0 0; }
+@container (min-width:30rem) {
+  .pc-resource-panel .pc-resource-grid > section[data-review] { grid-column:span 2; }
+}
+@container (max-width:30rem) {
+  .pc-resource-host h3 > :first-child { flex-basis:100%; }
+  .pc-resource-host h3 > small { margin-inline-start:0; }
+}

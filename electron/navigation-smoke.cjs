@@ -94,7 +94,7 @@ module.exports = async function navigationSmoke(window, output) {
             listScrollable:panel.querySelector('nav').scrollHeight>panel.querySelector('nav').clientHeight };
         })()`);
         assert.deepEqual(geometry.positions, positions, 'Opening a category must not move the entrances');
-        assert.ok(geometry.left >= 0 && geometry.right <= geometry.width && geometry.top >= 0 && geometry.bottom <= geometry.height, `${theme} ${width} ${entrance.key}: panel fits`);
+        assert.ok(geometry.left >= 0 && geometry.right <= geometry.width && geometry.top >= 0 && geometry.bottom <= geometry.height, `${theme} ${width} ${entrance.key}: panel fits ${JSON.stringify(geometry)}`);
         assert.ok(geometry.toolCount > 0);
         assert.equal(geometry.focused, true);
         assert.equal(geometry.pageOverflow, false);

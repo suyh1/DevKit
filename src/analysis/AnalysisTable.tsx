@@ -2,8 +2,9 @@ import {byAnalysis} from './catalog';
 import { TextInput } from '../TextControl';
 import { Modal } from '../project-components';
 import { type ReactNode, Fragment, useId, useMemo, useState } from 'react';
-import { AppWindow, ChevronRight, Search } from 'lucide-react';
+import { AppWindow, Braces, ChevronRight, CircleMinus, CirclePlus, ClockAlert, Repeat2, Replace, Search } from 'lucide-react';
 import ResultPager from '../ResultPager';
+import { SummaryNumber } from '../SurfaceEffects';
 import { fieldNames, indexByKeys, selectField, table } from './tabular';
 import { parseCsv } from '../practical';
 import { filterResultRows, indexResultTable, sortResultRows, type ResultSort } from './result-table';
@@ -49,7 +50,7 @@ export default function AnalysisTable({ text, tool, reconcile }: { text: string;
   if (details) return <ResultTable records={records} columnLimit={details.columns} inlineDetailLabel={details.label} moreFields={details.details}/>;
   if (springRecords) return <ResultTable records={springRecords} columnLimit={4}
     inlineDetailLabel='查看覆盖顺序' moreFields={3} />;
-  return <ResultTable records={comparison?.records ?? records} details={comparison?.details} />;
+  return <ResultTable records={comparison?.records ?? records} details={comparison?.details} tool={tool} />;
 }
 
 function SourceRows({ header, rows }: { header: string[]; rows: string[][] }) {
@@ -84,6 +85,23 @@ function fitsInline(header: string[], row: string[]) {
   });
 }
 
+function diagnosis(tool: string, column: number, value: string) {
+  if (tool === 'i18n-diff' && column === 1) {
+    const Icon = value === '缺失键' ? CircleMinus : value === '多余键' ? CirclePlus : value.startsWith('ICU') ? Braces : Replace;
+    return <span className="analysis-diagnosis"><Icon size={14} aria-hidden="true" />{value}</span>;
+  }
+  if (tool === 'trace-stitch' && column === 8) return <span className="analysis-diagnosis">
+    {value.includes('倒挂') && <ClockAlert size={14} aria-hidden="true" />}
+    {value.includes('重试') && <Repeat2 size={14} aria-hidden="true" />}{value}
+  </span>;
+  if (tool === 'intervals' && (column === 1 || column === 2)) {
+    return <span className="analysis-endpoint" title={column === 1 ? '包含起点' : '不含终点'}>
+      <i data-closed={column === 1 || undefined} aria-hidden="true" />{value}
+    </span>;
+  }
+  return value;
+}
+
 function RecordFields({ header, row }: { header: string[]; row: string[] }) {
   return <dl>{header.map((label, i) => <div key={i}>
     <dt>{label || '空列名'}</dt>
@@ -91,7 +109,15 @@ function RecordFields({ header, row }: { header: string[]; row: string[] }) {
   </div>)}</dl>;
 }
 
-export function ResultTable({ records, columnLimit, details, inlineDetailLabel, moreFields = 0 }: { records: string[][]; columnLimit?: number; inlineDetailLabel?: string; moreFields?: number; details?: (row: string[]) => ReactNode }) {
+// Run only when the detail row first mounts. Keep focus on its original toggle
+// so the keyboard can both open and dismiss the last record on a full page.
+function revealDetail(row: HTMLTableRowElement | null) {
+  if (row?.previousElementSibling?.contains(document.activeElement)) {
+    row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+}
+
+export function ResultTable({ records, columnLimit, details, inlineDetailLabel, moreFields = 0, tool }: { records: string[][]; columnLimit?: number; inlineDetailLabel?: string; moreFields?: number; details?: (row: string[]) => ReactNode; tool?: string }) {
   const [query, setQuery] = useState('');
   const [facet, setFacet] = useState('');
   const [sort, setSort] = useState<ResultSort | null>(null);
@@ -118,7 +144,7 @@ export function ResultTable({ records, columnLimit, details, inlineDetailLabel, 
     select(null);
   }
   return (
-    <div className="data-table analysis-data">
+    <div className="data-table analysis-data" data-report={tool}>
       <div className="analysis-table-tools">
         <label className="analysis-table-search">
           <Search size={15} aria-hidden="true" />
@@ -141,7 +167,8 @@ export function ResultTable({ records, columnLimit, details, inlineDetailLabel, 
           </select>
         </label>}
         <span role="status">
-          {needle || (facet && counts.has(facet)) ? visible.length + ' / ' + rows.length + ' 条匹配' : '共 ' + rows.length + ' 条'}
+          {needle || (facet && counts.has(facet)) ? visible.length + ' / ' + rows.length + ' 条匹配'
+            : tool === 'csv-health' || tool === 'log-analyze' ? <>共 <SummaryNumber value={rows.length} /> 条</> : '共 ' + rows.length + ' 条'}
           {pages > 1 && ` · 当前第 ${current * 50 + 1}–${current * 50 + pageRows.length} 条`}
           {!moreFields && header.length < columns.length && ' · 预览前 ' + header.length + ' 列'}
         </span>
@@ -189,12 +216,12 @@ export function ResultTable({ records, columnLimit, details, inlineDetailLabel, 
                         ) : details && i >= 3 ? (
                           <button className="text-button" aria-haspopup="dialog" onClick={() => select({ index, row })}>{value || '空值'}</button>
                         ) : (
-                          value
+                          tool ? diagnosis(tool, i, value) : value
                         )}
                       </td>
                     ))}
                   </tr>
-                  {open && inline && <tr id={detailId} className="analysis-row-detail">
+                  {open && inline && <tr id={detailId} className="analysis-row-detail" ref={revealDetail}>
                     <td colSpan={header.length}><RecordFields header={detailHeader} row={row} /></td>
                   </tr>}
                 </Fragment>

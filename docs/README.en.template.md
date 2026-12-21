@@ -39,6 +39,8 @@ For pseudonymization, keep the restoration dictionary separate from the text you
 
 ## Project workspaces
 
+The overview keeps each tool and workspace count together. The intake highlights the pointer, project probes briefly illuminate the progress border, and HTTP view switches keep keyboard focus. Performance mode, reduced motion and forced colors suppress decorative effects while retaining status text. See [UI components and offline builds](docs/ui-components.md).
+
 Compare two to four saved profiles. Search by code, variable or address, then expand a project to inspect its template and parameters. Each page contains up to 20 entries. JSON export always includes all compared entries and variables, even when only differences are visible.
 
 The monitor list and Quick Transfer inbox show 20 entries per page. HTTP debug opens the final request configuration on demand. Import previews and regression logs show 25 entries per page. API documentation uses the saved definition without applying debug environment overrides. Review redacted examples before copying or saving individual request and response samples. Copy and export in the Checks tab include the validation results. For bulk sharing changes, review the added and revoked rights before updating the draft.

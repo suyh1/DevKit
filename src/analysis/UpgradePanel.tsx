@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileCode2, Play } from 'lucide-react';
 import CodeEditor, { type EditorLanguage } from '../CodeEditor';
 import LocalFilePicker from '../LocalFilePicker';
+import { SurfaceLight } from '../SurfaceEffects';
 import { MotionButton } from '../Motion';
 import SegmentedControl from '../SegmentedControl';
 import { saveText, readText, saveBlob } from '../files';
@@ -146,7 +147,10 @@ export function Base64Files() {
         <input className="form-check" type="checkbox" checked={dataUrl} onChange={(e) => asUrl(e.target.checked)} />
         编码时附带 Data URL
       </label>
-      <LocalFilePicker label="编码文件" onFiles={(files) => void encode(files[0])} />
+      <div className="file-source">
+        <LocalFilePicker label="编码文件" hint="也可拖入文件 · 最大 16 MB" onFiles={(files) => void encode(files[0])} />
+        {!value && !error && <SurfaceLight />}
+      </div>
       {value.length > 100_000 && <p role="status">仅预览前 4096 字符，复制与还原使用全部 {value.length} 字符。
         <MotionButton className="text-button" onClick={() => { seq.current++; setValue(''); setSavedFile(''); setError(''); }}>清空后重新粘贴</MotionButton></p>}
       <TextArea

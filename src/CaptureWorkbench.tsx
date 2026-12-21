@@ -271,7 +271,7 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
   }
   return (
     <div className="capture-studio" data-live-tool="screen-capture" aria-busy={busy}>
-      <div className="capture-row capture-actions">
+      <div className="capture-row capture-actions" role="group" aria-label="截图与打开图片">
         <SegmentedControl
           label="截图方式"
           options={[
@@ -460,7 +460,7 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
         />
       </div>
       {size && (
-        <div className="capture-row capture-output">
+        <div className="capture-row capture-output" role="group" aria-label="发送、保存与复制图片">
           {receivers.map((r) => (
             <button
               className="secondary-button"

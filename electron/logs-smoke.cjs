@@ -135,7 +135,7 @@ module.exports = async (window, output) => {
     await checkFooters(window.webContents, 4);
     await fs.appendFile(path.join(folder, 'app0.log'), 'INFO next-marker\n'); await wait(window.webContents, `document.querySelector('.log-pane pre').textContent.includes('next-marker')`);
     const file = await require('./smoke-ipc.cjs').saveCase(window, 'logs', () =>
-      js(`document.querySelector('.log-pane button[title^="导出来源"]').click()`));
+      js(`document.querySelector('.log-pane button[aria-label^="导出近期内容"][aria-label*="不应用筛选"]').click()`));
     const exported = await fs.readFile(file, 'utf8'); assert.match(exported, /INFO/); assert.equal(exported.includes('private-value'), false);
     await fs.appendFile(path.join(folder, 'app0.log'), 'a'.repeat(25000) + '!\n'); await delay(2300);
     await js(`document.querySelector('.log-toolbar input[type=checkbox]').click()`); await fill('筛选日志内容', '(a+)+$');

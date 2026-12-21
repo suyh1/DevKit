@@ -1,0 +1,149 @@
+/* Permanent navigation and overlay states share the current theme. Keep
+   selection independent of the transient MotionGroup paint layer. */
+.app, .command-dialog, .confirm-dialog {
+  --selected-line: color-mix(in srgb, var(--accent) 40%, var(--line));
+  --quiet-tint: color-mix(in srgb, var(--tint) 54%, var(--surface));
+}
+.app > .sidebar { --nav-edge: 3px; }
+.app[data-frame=right] > .sidebar { --nav-edge: -3px; }
+.app > .sidebar .nav-item.active:not(:focus-visible) {
+  background: var(--tint);
+  border-color: transparent;
+  box-shadow: inset var(--nav-edge) 0 var(--accent);
+}
+.app > .sidebar .nav-item.active small { color: var(--accent); background: var(--surface); }
+.app > .sidebar :is(.local-badge, .nav-item small, .category-trigger small),
+.app-statusbar, .bento-detail, .plugin-category-title small, .overview-counts {
+  font-variant-numeric: tabular-nums;
+}
+.app .topbar .top-search:not(:hover) { background-color: var(--soft); }
+.app .task-tab.selected > [role=tab] { color: var(--accent); }
+.app .task-tab.selected .tab-close:not(:hover) { color: var(--muted); }
+.app .task-tab[data-status=running] > [role=tab] > svg { color: var(--accent); }
+.app-statusbar .status-perf-badge { font-weight: 600; }
+
+/* The intake owns the only pointer light. The grid is a static print on
+   the title panel. No animated backgrounds underneath the editor. */
+.home-launch-layout .home-heading h1 {
+  font-size: clamp(24px, 3.2cqi, 36px);
+  letter-spacing: -.025em;
+  text-wrap: balance;
+}
+.home-heading > div { min-width: 0; }
+.overview-counts { display:flex; flex-wrap:wrap; gap: 3px 12px; }
+.overview-counts span { display:inline-flex; align-items:center; gap:6px; }
+.overview-counts span::before {
+  content:"";
+  width:5px; height:5px;
+  background: var(--accent);
+  border-radius: 50%;
+  flex: none;
+}
+.home-launch .overview-library-entry:not(:hover) {
+  color: var(--accent);
+  border-color: var(--selected-line);
+}
+.home-launch .smart-open:focus-within { border-color: var(--selected-line); }
+:root:not([data-display-mode=performance]) .home-launch .intake-heading {
+  --rule: color-mix(in srgb, var(--accent-ink) 6%, transparent);
+  background-image: linear-gradient(var(--rule) 1px, transparent 1px),
+    linear-gradient(90deg, var(--rule) 1px, transparent 1px),
+    radial-gradient(ellipse at top right, color-mix(in srgb, var(--accent-ink) 10%, transparent), transparent 66%);
+  background-size: 22px 22px, 22px 22px, auto;
+}
+:root[data-display-mode=performance] .home-launch :is(.smart-open, .home-bento-card) {
+  box-shadow: none;
+  background-color: var(--surface);
+}
+:root[data-display-mode=performance] .home-launch:has(.smart-open:focus-within)::before {
+  background: none;
+}
+.intake-heading .intake-import:not(:hover) {
+  background: var(--accent);
+  border-color: color-mix(in srgb, currentColor 58%, transparent);
+}
+.smart-open .intake-file, .smart-open .smart-suggestion > span,
+.smart-open .smart-suggestion :is(small, strong) { min-width:0; overflow-wrap:anywhere; }
+.smart-open .smart-suggestion:not(:first-child):not(:hover) { background: var(--surface); }
+.home-bento-card .home-bento-head { font-size: 16px; }
+.home-bento-card .home-bento-head small {
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--muted);
+  padding: 2px 6px;
+}
+.home-bento :is(.quick-start, .home-shared-shortcuts) button > svg {
+  padding: 6px;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--control-radius, 8px);
+  background: var(--tint);
+}
+.home-bento :is(.quick-start, .home-shared-shortcuts) button:is(:hover,:focus-visible) > svg {
+  color: var(--accent-ink);
+  background: var(--accent);
+}
+.home-bento .shortcut-copy strong { font-size:14px; }
+.home-bento .bento-detail { max-width:min(35%, 110px); }
+.home-catalog .card-open-badge, .tool-list .card-open-badge { font-variant-numeric:tabular-nums; }
+.tool-card:has(.card-open-badge) .card-open-badge { color:var(--accent); background:var(--tint); }
+.app[data-card=accent] .tool-card > .tool-card-open:not(:hover,:focus-visible) {
+  background: linear-gradient(100deg, var(--quiet-tint), transparent 64%);
+}
+.app[data-navigation=spacious] > .sidebar .nav-item > svg:first-child { width:19px; height:19px; }
+.app[data-navigation=compact] > .sidebar .nav-item small { font-size:12px; }
+.app[data-overview=stack] .home-bento.has-shared { gap:12px; }
+@container home-overview (min-width: 800px) {
+  .app[data-overview=stack] .home-shared-shortcuts { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+.app [data-layout-widget] button:not(:hover,:focus-visible) {
+  color: var(--accent);
+  background: var(--quiet-tint);
+  border-radius: var(--control-radius, 8px);
+}
+.app .extension-status > button { font-variant-numeric:tabular-nums; border:1px solid var(--selected-line); }
+
+/* Search uses the host's single moving selection, even while the user types. */
+.command-dialog .command-search { background-color:var(--quiet-tint); }
+.command-dialog .command-result :is(strong, small) { overflow-wrap:anywhere; }
+.command-dialog .command-result.selected strong,
+.command-dialog .command-result.selected > svg { color:var(--accent); }
+.command-dialog .command-result.selected strong { font-weight:650; }
+.command-dialog :is(.command-section-label, .command-group-title) { color:var(--muted); font-size:12px; }
+.command-dialog .command-footer kbd, .shortcut-list kbd, .top-search kbd {
+  font-variant-numeric:tabular-nums;
+  background:var(--surface);
+  border-block-end-width:2px;
+}
+
+/* Preferences, storage, extensions, notifications and the standalone
+   desktop prompt. Leave click targets and keyboard order in their owners. */
+.settings-index [aria-current=location] { background:var(--tint); color:var(--accent); font-weight:600; }
+.settings-section > h2 > svg, .official-plugin-command summary { color:var(--accent); }
+.settings-section :is(.setting-row, .shortcut-list > div):focus-within { background-color:var(--quiet-tint); }
+.settings-guide-card .settings-guide-chips > * { color:var(--muted); }
+.settings-section .theme-option[aria-pressed=true] { border-color:var(--accent); }
+.official-plugin-controls .official-plugin-filters { font-variant-numeric:tabular-nums; }
+.official-plugin-group section[data-selected=true] {
+  background-color:var(--quiet-tint);
+  box-shadow:inset 3px 0 var(--accent);
+}
+.official-plugin-command :is(p,code), .config-storage-dialog code, .confirm-dialog .confirm-path code,
+.desktop-message, .notice-list li { overflow-wrap:anywhere; }
+.official-plugin-command code, .confirm-dialog .confirm-path code { color:var(--text); background:var(--soft); }
+.official-plugin-command summary { font-weight:600; }
+.confirm-dialog .confirm-heading small { color:var(--muted); }
+.confirm-dialog .confirm-icon { background:var(--warning-tint); color:var(--warning); }
+.confirm-dialog .confirm-cancel:not(:hover) { background:var(--surface); color:var(--text); }
+.notice-stack .notice-count { font-variant-numeric:tabular-nums; background:var(--tint); color:var(--accent); }
+
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  :root:not([data-display-mode=performance]) .home-bento button > svg,
+  :root:not([data-display-mode=performance]) .app [data-layout-widget] button {
+    transition: background-color 150ms ease-out, color 150ms ease-out;
+  }
+}
+@media (forced-colors:active) {
+  .app > .sidebar .nav-item.active, .official-plugin-group section[data-selected=true] { border-color:Highlight; }
+  .command-dialog .command-result.selected strong, .task-tab.selected [role=tab] { text-decoration:underline; }
+}

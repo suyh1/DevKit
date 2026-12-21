@@ -203,8 +203,15 @@
 }
 .collab-invite img {
   width: 116px;
+  max-width: 100%;
+  padding: 8px;
+  background: white;
+  border-radius: 6px;
   image-rendering: pixelated;
 }
+.collab-invite > div { min-width: 0; flex: 1 1 13rem; }
+.collab-invite p, .collab-entry:focus-within .collab-actions { color: var(--accent); }
+.collab-entry:focus-within { background: color-mix(in srgb, var(--tint) 60%, transparent); }
 .collab-invite p {
   font: 13px/1.6 var(--font-mono);
   margin: 4px 0 8px;
@@ -665,6 +672,8 @@
   }
 }
 
+/* Keep the send form in place when the queue brings in the page scrollbar. */
+html:has(> .transfer-link-page) { scrollbar-gutter: stable; }
 .transfer-link-page {
   margin: 0;
   padding: clamp(12px, 3vw, 40px);

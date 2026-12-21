@@ -292,7 +292,7 @@ export function SharingButton() {
     >
       <Radio size={15} />
       <span>局域网共享</span>
-      <small>{status?.running && !error ? '运行中' : error ? '状态未知' : !status ? '读取中' : status.startupError ? '启动失败' : '未开启'}</small>
+      <small>{status?.running && !error ? <>运行中<bdi> · {status.port}</bdi></> : error ? '状态未知' : !status ? '读取中' : status.startupError ? '启动失败' : '未开启'}</small>
       <i aria-hidden="true" />
     </button>
   );
@@ -475,8 +475,8 @@ function SharingPanel({
       detail: <div className="sharing-changes">
         共 {changes.length} 个栏目有变化，其中 {changes.filter(row => !shown.has(row.id)).length} 个不在筛选结果中。保存共享设置后才会生效。
         <ul>{changes.map(row => <li key={row.id}><strong>{row.name}</strong>
-          {!!row.added.length && <div>新增 {row.added.join('、')}</div>}
-          {!!row.removed.length && <div>撤销 {row.removed.join('、')}</div>}
+          {!!row.added.length && <div className="sharing-add">新增 {row.added.join('、')}</div>}
+          {!!row.removed.length && <div className="sharing-revoke">撤销 {row.removed.join('、')}</div>}
         </li>)}</ul>
       </div>,
       confirm: '更新草稿',
@@ -582,7 +582,7 @@ function SharingPanel({
             </>
           ) : (
             <>
-              <div className="pc-sharing-state">
+              <div className="pc-sharing-state" data-running={draft.running}>
                 <strong>{draft.running ? "共享正在运行" : "共享已停止"}</strong>
                 {draft.addresses.map((url) => (
                   <div key={url}>
@@ -672,7 +672,7 @@ function SharingPanel({
                     <button type="button" className="secondary-button" title="为已选栏目（若未选则全选）授予编辑与常规诊断权限，不含主机启停/终端/原始日志" onClick={() => applyPreset('edit')}><CheckCheck size={13} />{enabledCount ? '已选授编辑' : '全选授编辑'}</button>
                     <button type="button" className="secondary-button sharing-batch-full" title={`开启全部 ${serviceCatalog.length} 个栏目及其扩展权限，包括主机运行与终端权限`} onClick={() => applyPreset('full')}><CheckCheck size={13} />全选全部权限</button>
                     {grantedPermCount > 0 && <button type="button" className="text-button" onClick={keepEnabledReadonly}>清除扩展权限</button>}
-                    {enabledCount > 0 && <button type="button" className="text-button" onClick={() => void applyBatchServices(emptySharingServices(serviceCatalog))}><RotateCcw size={13} />全部关闭</button>}
+                    {enabledCount > 0 && <button type="button" className="text-button sharing-revoke" onClick={() => void applyBatchServices(emptySharingServices(serviceCatalog))}><RotateCcw size={13} />全部关闭</button>}
                   </div>
                   <div className="sharing-batch-filter">
                     <div className="sharing-filter-input">
@@ -695,6 +695,7 @@ function SharingPanel({
                     const permCount = service.permissions.length;
                     const grantedInService = service.permissions.filter(p => policyMap[p.key]).length;
                     const collapsed = policy.enabled && !!collapsedServices[service.id];
+                    const live = published?.running && published.services[service.id]?.enabled;
                     return (
                       <section
                         className="sharing-service"
@@ -728,7 +729,8 @@ function SharingPanel({
                               <small>{service.description}</small>
                             </span>
                             <em>
-                              {policy.enabled ? (permCount > 0 ? (grantedInService === permCount ? '全部权限' : grantedInService > 0 ? `${grantedInService}/${permCount} 项权限` : '仅查看') : '已选择') : '未选择'} · {published?.running && published.services[service.id]?.enabled ? "已发布" : "未发布"}
+                              <span>草稿 · {policy.enabled ? (permCount > 0 ? (grantedInService === permCount ? '全部权限' : grantedInService > 0 ? `${grantedInService}/${permCount} 项权限` : '仅查看') : '已选择') : '未选择'}</span>
+                              <span data-live={!!live}>{live ? "已发布" : "未发布"}</span>
                             </em>
                           </label>
                           {policy.enabled && (
@@ -853,7 +855,7 @@ function SharingPanel({
                       <div className="sharing-visitor-batch" role="group" aria-label="访客快捷授权">
                         <button type="button" className="text-button" disabled={enabledCount === 0} onClick={() => setVisitorBatch('readonly')}>已开放全部只读</button>
                         <button type="button" className="text-button" disabled={enabledCount === 0} onClick={() => setVisitorBatch('mirror')}>同全局全部权限</button>
-                        <button type="button" className="text-button" onClick={() => setVisitorBatch('clear')}>清空权限</button>
+                        <button type="button" className="text-button sharing-revoke" onClick={() => setVisitorBatch('clear')}>清空权限</button>
                       </div>
                       {serviceCatalog.map(item => {
                         const name = item.id, service = visitor.services[name];
@@ -875,8 +877,8 @@ function SharingPanel({
                               sharedPassword={draft.allowDefault !== false} change={change} />}
                         </div>;
                       })}
-                      <p className="sharing-effective"><strong>生效权限</strong> {grants.length ? grants.join('；') : '暂无可访问的栏目'}</p>
-                      <button type="button" className="text-button" onClick={() => setDraft({ ...draft, visitors: draft.visitors!.filter((_, position) => position !== index) })}>移除访客</button>
+                      <p className="sharing-effective"><strong>应用后生效的权限</strong> {grants.length ? grants.join('；') : '暂无可访问的栏目'}</p>
+                      <button type="button" className="text-button sharing-revoke" onClick={() => setDraft({ ...draft, visitors: draft.visitors!.filter((_, position) => position !== index) })}>移除访客</button>
                     </fieldset>;
                   })}
                   <button type="button" className="secondary-button" disabled={(draft.visitors?.length || 0) >= 30} onClick={() => setDraft({ ...draft, visitors: [...(draft.visitors || []), { name: '', password: '', services: emptySharingServices(serviceCatalog) }] })}><Plus size={14} />添加访客</button>
@@ -886,7 +888,12 @@ function SharingPanel({
                   void loadAudit();
                 }}><summary>访问记录</summary>
                   {auditError ? <p role="alert">{auditError} <button type="button" className="text-button" onClick={() => void loadAudit()}>重新读取</button></p>
-                    : audit ? <ul className="sharing-audit">{audit.map((item, index) => <li key={index}><time>{new Date(item.at).toLocaleString()}</time> · {item.visitor || '通用口令'} · {auditAction(item.action)} · {auditOutcome(item.outcome)}</li>)}</ul>
+                    : audit ? <ul className="sharing-audit">{audit.map((item, index) => <li key={index}>
+                      <time>{new Date(item.at).toLocaleString()}</time>
+                      <span>{item.visitor || '通用口令'}</span>
+                      <span>{auditAction(item.action)}</span>
+                      <strong>{auditOutcome(item.outcome)}</strong>
+                    </li>)}</ul>
                     : <p>正在读取审计记录…</p>}
                   {audit?.length === 0 && <p>暂无访问记录。</p>}
                 </FloatingDetails>

@@ -154,8 +154,9 @@ export default function ProjectComparison({
               <tr>
                 <th scope="col">变量 / 项目编码</th>
                 {report.profiles.map((profile) => (
-                  <th scope="col" key={profile.id}>
+                  <th scope="col" key={profile.id} data-base={profile.id === base}>
                     {profile.name}
+                    {profile.id === base && <span className="pc-baseline">基准</span>}
                     <small>
                       {profile.projects} 个项目 ·{" "}
                       {profile.description || "无说明"}
@@ -170,7 +171,8 @@ export default function ProjectComparison({
                   <tr tabIndex={-1} aria-current={located?.row === row ? "true" : undefined} key={`v:${row.key}`}>
                     <th scope="row">变量 · {row.key}</th>
                     {row.values.map((value, index) => (
-                      <td key={index} data-pair={report.profiles[index].id === base || report.profiles[index].id === other}>
+                      <td key={index} data-pair={report.profiles[index].id === base || report.profiles[index].id === other}
+                        data-base={report.profiles[index].id === base}>
                         <strong className="pc-compare-profile" aria-hidden="true">{report.profiles[index].name}</strong>
                         {value === undefined ? (
                           <strong className="pc-invalid">未定义</strong>
@@ -194,7 +196,8 @@ export default function ProjectComparison({
                       })}>{expanded.has(row.code) ? "收起详情" : "地址模板与参数"}</button>
                     </th>
                     {row.values.map((value, index) => (
-                      <td key={index} data-pair={report.profiles[index].id === base || report.profiles[index].id === other}>
+                      <td key={index} data-pair={report.profiles[index].id === base || report.profiles[index].id === other}
+                        data-base={report.profiles[index].id === base}>
                         <strong className="pc-compare-profile" aria-hidden="true">{report.profiles[index].name}</strong>
                         {value === null ? (
                           <strong className="pc-invalid">此方案无此项目</strong>

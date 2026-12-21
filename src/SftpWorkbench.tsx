@@ -288,7 +288,7 @@ export default function SftpWorkbench({ session, portal }: { session: string; po
               const busy = job.state === 'running',
                 percent = job.total ? Math.min(100, Math.floor((job.bytes / job.total) * 100)) : 0;
               return (
-                <li key={job.id}>
+                <li key={job.id} data-state={job.state}>
                   <div>
                     <strong>
                       {job.side === 'local' ? '上传 ↑' : '下载 ↓'} {job.source.name}

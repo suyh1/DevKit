@@ -1,5 +1,6 @@
 import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 import { useActiveCatalog } from './active-catalog';
+import { SurfaceLight } from './SurfaceEffects';
 import { TextArea } from './TextControl';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Braces, ClipboardPaste, FileUp, ListChecks, Pipette, ScanLine } from 'lucide-react';
@@ -191,6 +192,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
     const next = event.key === 'ArrowUp' ? (index < 0 ? items.length - 1 : index - 1) : index + 1;
     items[(next + items.length) % items.length].focus();
   }}>
+    <SurfaceLight />
     <header className="intake-heading"><div><ScanLine size={17} /><h2>内容识别</h2></div>
       <button className="intake-import" type="button" onClick={() => picker.current?.click()}><FileUp size={15} />导入文件</button>
       <input ref={picker} type="file" hidden multiple aria-label="导入待识别文件" onChange={event => { void importFiles(Array.from(event.target.files ?? [])); event.target.value = ''; }} />

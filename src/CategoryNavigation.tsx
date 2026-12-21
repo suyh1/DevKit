@@ -108,9 +108,14 @@ export default function CategoryNavigation({
       const anchorX = horizontal ? rect.left : sidebar && sidebar.left > window.innerWidth / 2
         ? sidebar.left - width - 10 : (sidebar?.right ?? rect.right) + 10;
       const left = Math.max(12, Math.min(anchorX, window.innerWidth - width - 12));
-      const height = surface.offsetHeight;
-      const top = Math.max(12, Math.min(horizontal ? rect.bottom + 8 : rect.top, window.innerHeight - height - 12));
-      Object.assign(surface.style, { left: `${left}px`, top: `${top}px`, width: `${width}px` });
+      // A switch between categories can animate panel height. Anchor a
+      // clamped panel to the bottom so it still fits between observer frames.
+      const top = Math.max(12, horizontal ? rect.bottom + 8 : rect.top);
+      const bottomAligned = top + surface.offsetHeight > window.innerHeight - 12;
+      Object.assign(surface.style, {
+        left: `${left}px`, width: `${width}px`,
+        top: bottomAligned ? 'auto' : `${top}px`, bottom: bottomAligned ? '12px' : 'auto',
+      });
     }
     place();
     const observer = new ResizeObserver(place);

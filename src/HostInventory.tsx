@@ -161,11 +161,11 @@ export function HostProgress({ groups, retry }: { groups?: HostGroup[]; retry: (
   const ready = remotes.filter(group => !group.phase || group.phase === 'ready').length;
   const pending = remotes.length - ready - failed;
   return <details className="host-progress">
-    <summary>目标主机 {remotes.length} 台<span>已连接 {ready}</span>
-      {pending > 0 && <span>连接中 {pending}</span>}
+    <summary>目标主机 {remotes.length} 台<span className="host-progress-ready">已连接 {ready}</span>
+      {pending > 0 && <span className="host-progress-pending">连接中 {pending}</span>}
       {failed > 0 && <span className="host-progress-failed">失败 {failed}</span>}
     </summary>
-    <ul aria-label="目标主机连接状态">{remotes.map(group => <li key={group.id}>
+    <ul aria-label="目标主机连接状态">{remotes.map(group => <li key={group.id} data-phase={group.phase || 'ready'}>
       <strong>{hostRole(group)}</strong><span role="status">{phaseLabel[group.phase || 'ready']}{group.phase === 'ready' && ` · ${hostAccessLabel(group)}`}{group.error && ` · ${group.error}`}{group.checkedAt && ` · 上次成功 ${new Date(group.checkedAt).toLocaleTimeString()}`}</span>
       {group.phase === 'failed' && <button className="text-button" onClick={() => retry(group.id)}>重试</button>}
     </li>)}</ul>

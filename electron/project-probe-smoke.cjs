@@ -100,7 +100,7 @@ module.exports = async function checkManualProbes(window, fixture, output) {
       await js(`document.querySelector('[aria-label="选择当前结果"]').click()`);
       await wait(`document.querySelector('.pc-selection').textContent.includes('已选 300 项')`);
       await js(`{const e=document.querySelector('input[aria-label="搜索项目"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'P11');e.dispatchEvent(new Event('input',{bubbles:true}));}`);
-      await wait(`document.querySelectorAll('.pc-grid .pc-card').length === 11 && document.querySelector('.pc-selection').textContent.includes('含筛选外项目')`);
+      await wait(`document.querySelectorAll('.pc-grid .pc-card').length === 11 && document.querySelector('.pc-selection').textContent.includes('含筛选外 289 项')`);
       await js(`location.hash = '#projects/probe-b%3Aitem-299'`);
       await wait(`!!document.querySelector('.pc-grid [data-motion-key="item-299"][data-linked]')`);
       assert.equal(await js('document.documentElement.scrollWidth <= innerWidth'), true);

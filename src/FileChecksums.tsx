@@ -1,4 +1,5 @@
 import FloatingDetails from './FloatingDetails';
+import { SummaryNumber, TaskBeam } from './SurfaceEffects';
 import { TextInput } from './TextControl';
 import ResultPager from './ResultPager';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -166,6 +167,7 @@ export default function FileChecksums() {
         )}
       </div>
       <div className="checksum-actions">
+        <TaskBeam active={busy && fileCount > 1} />
         <LocalFilePicker label="计算目录" directory onFiles={files => void calculate(files)} />
         {rows.size > 0 && (
           <button
@@ -205,12 +207,12 @@ export default function FileChecksums() {
         )}
       </div>
       <p role="status">{status}</p>
-      {!!rows.size && <p>SHA-256 · 共 {rows.size} 个文件{manifest.size > 0 && ' · 缺少 ' + missing + ' · 不一致 ' + mismatch}</p>}
+      {!!rows.size && <p className="checksum-summary">SHA-256 · 共 <SummaryNumber value={rows.size} /> 个文件{manifest.size > 0 && ' · 缺少 ' + missing + ' · 不一致 ' + mismatch}</p>}
       <ResultPager page={currentPage} pages={Math.ceil(names.length / 50)} onPage={setPage} />
       {names.slice(currentPage * 50, currentPage * 50 + 50).map(name => {
         const hex = rows.get(name);
-        if (!hex) return <p key={name}>缺少文件 · {name}</p>;
-        return <p key={name}>
+        if (!hex) return <p key={name} className="checksum-record" data-mismatch>缺少文件 · {name}</p>;
+        return <p key={name} className="checksum-record" data-mismatch={manifest.has(name) && manifest.get(name) !== hex || undefined}>
           <strong>{name}</strong> <code>{hex}</code>{' '}
           {manifest.has(name)
             ? manifest.get(name) === hex

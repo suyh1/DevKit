@@ -108,7 +108,7 @@ export default function JarReplaceDialog({ item, host, canRestore, close }: { it
         <label className="jar-replace-option"><input type="checkbox" checked={start} onChange={event => setStart(event.target.checked)} />{restoring ? '恢复后启动服务' : '替换后启动服务'}</label>
       </>}
     </>}
-    {progress && <p role="status">{progress}</p>}
+    {progress && <p role="status" className="jar-replace-progress">{progress}</p>}
     {error && <p className="jar-error" role="alert">{error}</p>}
   </Modal>;
 }

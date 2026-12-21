@@ -67,9 +67,11 @@ test('file shares persist independently, scope browsing and stream valid folder 
     assert.match(await (await fetch(link)).text(), /共享资料/);
     const listing = await (await fetch(link + '0/')).text();
     assert.match(listing, /报告 #1\.txt/);
+    assert.doesNotMatch(listing, /不限本页或筛选结果/);
     assert.doesNotMatch(listing, /outside-link|configs/);
     const unmatched = await (await fetch(link + '0/?q=absent')).text();
     assert.match(unmatched, /没有与“absent”匹配/);
+    assert.match(unmatched, /包含整个文件夹，不限本页或筛选结果/);
     const clearFilter = unmatched.match(/<a href="([^"]+)">清除筛选<\/a>/)[1];
     assert.equal(await (await fetch(new URL(clearFilter, link))).text(), listing);
     const empty = await (await fetch(link + '0/' + encodeURIComponent('空目录') + '/?q=absent')).text();
@@ -210,7 +212,9 @@ test('directory page cache refreshes names and filters when the directory change
     const url = state.shares[0].links[0] + '0/';
     const load = async query => (await fetch(url + query)).text();
     assert.doesNotMatch(await load(''), /item-104/);
-    assert.match(await load('?page=2'), /item-104/);
+    const secondPage = await load('?page=2');
+    assert.match(secondPage, /item-104/);
+    assert.match(secondPage, /包含整个文件夹，不限本页或筛选结果/);
     assert.match(await load('?q=104'), /item-104/);
     await unlink(path.join(folder, 'item-104'));
     await writeFile(path.join(folder, 'updated-104'), 'y');

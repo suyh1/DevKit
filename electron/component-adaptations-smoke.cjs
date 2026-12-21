@@ -73,6 +73,9 @@ module.exports = async function componentAdaptations(window) {
   await require('./navigation-helpers.cjs')(window).filterLibrary('调色板与色阶');
   await wait('!!document.querySelector(".home-catalog .tool-card[data-motion-key=color-palette]")');
   await js("document.querySelector('button[aria-label=新建调色板与色阶任务]').click()");
+  // The color workbench is now a separate chunk. Wait for its actual field,
+  // not just the task tab, before exercising the native value setter.
+  await wait("!!document.querySelector('.task-pane:not([hidden]) input[aria-label=主颜色]')");
   const values = "Array.from(document.querySelectorAll('.color-saved code'), element => element.textContent)";
   for (const hex of ['#214761', '#D06F40']) {
     await js(

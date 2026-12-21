@@ -1,3 +1,4 @@
+import { SummaryNumber } from './SurfaceEffects';
 import ResultPager from './ResultPager';
 import CodeEditor from './CodeEditor';
 import { JsonViewer } from './JsonViewer';
@@ -37,7 +38,7 @@ function MatchView({ text, source }: { text: string; source: string }) {
   return <div className="match-preview"><p className="preview-note">{data.count} 个匹配{data.limitReached ? '（达到结果上限）' : ''} · 高亮当前页</p><ResultPager pages={Math.ceil(data.matches.length / 100)} page={page} onPage={setPage} /><pre className="match-source">{fragments}</pre>{matches.map((match, index) => <MotionDetails className="match-item" key={page * 100 + index}><summary><span>#{page * 100 + index + 1} · 位置 {match.index}</span><code>{match.match || '空匹配'}</code></summary><pre className="disclosure-scroll">{JSON.stringify({ groups: match.groups, namedGroups: match.namedGroups }, null, 2)}</pre></MotionDetails>)}</div>;
 }
 
-function GeneratedList({ text, sensitive, onCopy }: { text: string; sensitive: boolean; onCopy: (text: string) => void }) {
+function GeneratedList({ text, sensitive, onCopy, uuid }: { uuid: boolean; text: string; sensitive: boolean; onCopy: (text: string) => void }) {
   const items = useMemo(() => text.split('\n'), [text]);
   const [page, setPage] = useState(0);
   const [revealed, reveal] = useState<number | null>(null);
@@ -47,6 +48,7 @@ function GeneratedList({ text, sensitive, onCopy }: { text: string; sensitive: b
     return () => clearTimeout(timer);
   }, [revealed]);
   return <>
+    <p className="generated-scope">共 {uuid ? <SummaryNumber value={items.length} /> : items.length} 条 · 行内复制单条，工具栏复制全部</p>
     <ResultPager page={page} pages={Math.ceil(items.length / 50)} onPage={p => { setPage(p); reveal(null); }} />
     <div className="generated-list" key={page}>{items.slice(page * 50, page * 50 + 50).map((line, i) => {
       const index = page * 50 + i;
@@ -70,11 +72,23 @@ export default function ResultView({ toolId, text, source, onCopy, initialView =
   }, [text, toolId]);
   if (toolId === 'diff') return <DiffView text={text} />;
   if (toolId === 'password' || toolId === 'uuid' || toolId === 'ulid' && !text.startsWith('['))
-    return <GeneratedList key={text} text={text} sensitive={toolId === 'password'} onCopy={onCopy} />;
+    return <GeneratedList key={text} uuid={toolId === 'uuid'} text={text} sensitive={toolId === 'password'} onCopy={onCopy} />;
   if (toolId === 'regex') {
     if (source.length > 100_000) return <p className="preview-note">匹配高亮支持 100,000 字符以内的输入，请使用源码视图。</p>;
     return <MatchView key={text} text={text} source={source} />;
   }
   if (!parsed.node) return <><p className="preview-note">{parsed.error}</p><div className="json-source"><CodeEditor label="结果原文" value={text} readOnly wrap /></div></>;
-  return <JsonViewer key={text} text={text} node={parsed.node} onCopy={onCopy} initialView={initialView} />;
+  const viewer = <JsonViewer key={text} text={text} node={parsed.node} onCopy={onCopy} initialView={initialView} />;
+  if (toolId === 'semver') {
+    // Reuse the existing preview tree. The version itself always stays literal.
+    const highest = parsed.node.children.find(field => field.key === '最高匹配版本')?.node.raw;
+    const matched = parsed.node.children.find(field => field.key === '匹配（降序）')?.node;
+    if (matched?.kind === 'array') return <>
+      <p className="version-summary">最高匹配版本 <code>{highest && highest !== 'null' ? JSON.parse(highest) : '无'}</code>
+        <span>匹配 <SummaryNumber value={matched.children.length} /> 项</span>
+      </p>
+      {viewer}
+    </>;
+  }
+  return viewer;
 }

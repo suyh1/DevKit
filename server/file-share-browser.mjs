@@ -217,20 +217,22 @@ function page(share, base, relative, rows, { name, parent, archive, query = '', 
   .trail a { min-width: 0; }
   .heading { min-height: 36px; justify-content: space-between; margin-bottom: 12px; }
   h1 { flex: 1 1 160px; min-width: 0; font-size: clamp(20px, 3vw, 24px); line-height: 1.3; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
+  .archive { display: grid; gap: 4px; justify-items: start; }
+  .archive small { color: var(--muted); }
   .tools { justify-content: space-between; min-height: 44px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
   .tools h2 { margin: 0; font-size: 14px; font-weight: 600; }
-  .tools small { margin-inline-start: 8px; color: var(--muted); font-weight: 450; }
+  .tools small { margin-inline-start: 8px; color: var(--muted); font-weight: 450; font-variant-numeric: tabular-nums; }
   section { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; }
   ul, p { padding: 0; margin: 0; list-style: none; }
   li { display: grid; grid-template-columns: 16px minmax(0, 1fr) 64px 72px; gap: 8px; align-items: center; min-height: 44px; padding: 4px 12px; }
   li + li { border-top: 1px solid var(--line); }
-  li:hover { background: var(--wash); }
+  li:hover, li:focus-within { background: var(--wash); }
   .item-name { min-width: 0; overflow-wrap: anywhere; color: var(--ink); font-weight: 550; text-decoration: none; }
   .item-name:hover { color: var(--link); text-decoration: underline; }
   .item-type, .empty { color: var(--muted); font-size: 12px; }
   .empty { padding: 24px 16px; }
   .item-icon { width: 12px; height: 14px; border: 1.5px solid var(--muted); border-radius: 2px; }
-  .item-icon[data-folder="true"] { width: 16px; height: 12px; border-top-width: 3px; color: var(--link); }
+  .item-icon[data-folder="true"] { width: 16px; height: 12px; border-top-width: 3px; border-color: var(--link); background: var(--wash); }
   .download { display: inline-flex; align-items: center; justify-self: end; min-height: 32px; font-size: 12px; white-space: nowrap; }
   form { display: flex; gap: 8px; min-width: 0; }
   input, button, .primary { min-height: 32px; font: inherit; font-size: 12px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
@@ -240,7 +242,9 @@ function page(share, base, relative, rows, { name, parent, archive, query = '', 
   button { white-space: nowrap; }
   button, .primary { cursor: pointer; }
   .pages { justify-content: space-between; margin-top: 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  @media (pointer: coarse) { a, button, input { min-height: 44px; } .item-name { display: grid; align-content: center; } }
+  .pages a { display: inline-flex; align-items: center; min-height: 32px; padding-inline: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; text-decoration: none; }
+  .pages a:hover, button:hover { border-color: var(--link); }
+  @media (pointer: coarse) { a, .primary, .download, .pages a, button, input { min-height: 44px; } .item-name { display: grid; align-content: center; } }
   @media (max-width: 580px) {
     li { grid-template-columns: 16px minmax(0, 1fr) auto; }
     .item-type { display: none; }
@@ -255,7 +259,8 @@ function page(share, base, relative, rows, { name, parent, archive, query = '', 
   ${parent && parent !== base ? `<span aria-hidden="true">/</span><a href="${escape(parent)}">返回上一级</a>` : ''}
 </nav>
 <header class="heading"><h1>${escape(name || share.name)}</h1>
-  ${archive ? `<a class="primary" href="${escape(archive)}">下载当前文件夹 ZIP</a>` : ''}
+  ${archive ? `<div class="archive"><a class="primary" href="${escape(archive)}">下载当前文件夹 ZIP</a>
+    ${query || pages > 1 ? '<small>包含整个文件夹，不限本页或筛选结果</small>' : ''}</div>` : ''}
 </header>
 <section>
   <header class="tools"><h2>${name ? '文件与文件夹' : '共享内容'} <small>${total} 项</small></h2>

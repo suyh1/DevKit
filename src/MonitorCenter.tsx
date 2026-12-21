@@ -5,7 +5,7 @@ import MonitorContentRule from './MonitorContentRule';
 import { normalizeContentRule } from '../shared/monitor-content.mjs';
 import Skeleton from './Skeleton';
 import SegmentedControl from './SegmentedControl';
-import { useMemo, useEffect, useRef, useState } from 'react';
+import { useMemo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Activity, Plus, RefreshCw, Search, Pencil, Trash2, Play, Pause, ShieldCheck } from 'lucide-react';
 import { monitorRequest, monitorSourceKey, monitorSourceLink } from './monitor-api';
 import type { Monitor, MonitorConfig, MonitorSource, MonitorState } from './monitor-api';
@@ -235,7 +235,7 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
         {current.executionHost && <p>检测从目标主机 {current.executionHost} 发起</p>}{current.notification && <p role="status">{current.notification.event === 'certificate' ? '证书到期提醒' : current.notification.event === 'down' ? '故障' : '恢复'} · {current.notification.detail} · {time(current.notification.at)}</p>}{current.source && <RelatedLink {...monitorSourceLink(current.source)}>{current.source.type === 'project' ? '查看来源项目' : current.source.type === 'jar' ? '查看应用服务' : '查看来源主机'}</RelatedLink>}<ResourceLink page="monitor" id={current.id} />
         <SampleBars monitor={current} /><h3>响应耗时</h3>{current.samples.length ? <Latency key={current.id} monitor={current} /> : <p>首个检测完成后显示趋势。</p>}
         <h3>事件时间线</h3>
-        {timeline.length ? <ol className="monitor-incidents">{timeline.map(item => <li key={item.key}>
+        {timeline.length ? <ol className="monitor-incidents">{timeline.map(item => <li key={item.key} data-state={item.state}>
           <span className={`monitor-status ${item.state}`}>{item.label}</span>
           <time dateTime={item.at}>{time(item.at)}</time>{'logJar' in item && item.logJar && <RelatedLink page="logs" id={'incident:' + Date.parse(item.at) + ':' + item.logJar}>查看故障前后 5 分钟日志</RelatedLink>}{item.detail && (item.detail.length>100
             ? <details><summary>查看完整事件</summary><p>{item.detail}</p></details> : <p>{item.detail}</p>)}
@@ -293,34 +293,47 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
 function Latency({ monitor }: { monitor: Monitor }) {
   const samples = monitor.samples.slice(-60);
   const last = samples.length - 1;
-  const [selectedAt, select] = useState<string | null>(null);
-  const selected = samples.findIndex(item => item.at === selectedAt);
+  const [choice, select] = useState<{ at: string; latest: boolean }>();
+  const selected = !choice || choice.latest ? -1 : samples.findIndex(item => item.at === choice.at);
   const index = selected < 0 ? last : selected;
   const sample = samples[index];
   const max = Math.max(...samples.map(item => item.elapsed));
   const x = (i: number) => 8 + i / Math.max(1, last) * 284;
   const y = (elapsed: number) => 76 - elapsed / Math.max(1, max) * 64;
   return <figure className="monitor-chart">
-    <div className="monitor-chart-reading"><strong><RollingMilliseconds value={sample.elapsed} /> ms</strong><time dateTime={sample.at}>{time(sample.at)}</time></div>
+    <div className="monitor-chart-reading">
+      <strong><RollingMilliseconds value={sample.elapsed} animate={choice?.at === sample.at} /> ms</strong>
+      <span className={`monitor-status ${sample.ok ? 'up' : 'down'}`}>{sample.ok ? '正常' : '失败'}</span>
+      <time dateTime={sample.at}>{time(sample.at)}</time>
+    </div>
     <div className="monitor-chart-plot"><svg viewBox="0 0 300 88" role="img" aria-label={`最近 ${samples.length} 次检测耗时，最高 ${max} 毫秒`}>
       <path d="M8 76H292" stroke="var(--line)" />
       <polyline points={samples.map((item, i) => `${x(i)},${y(item.elapsed)}`).join(' ')} fill="none" stroke="var(--accent)" strokeWidth="2" />
       <path d={`M${x(index)} 5V78`} stroke="var(--muted)" strokeDasharray="2 3" />
-      {samples.map((item, i) => <circle key={i} cx={x(i)} cy={y(item.elapsed)} r={i === index ? 4 : 2} fill={item.ok ? 'var(--accent)' : 'var(--danger, #d66a77)'}><title>{time(item.at)} · {item.elapsed} ms</title></circle>)}
-    </svg>{last > 0 && <input type="range" min={0} max={last} step={1} value={index} aria-label="选择检测样本" aria-valuetext={`${time(sample.at)}，${sample.elapsed} 毫秒`}
-      onChange={event => { const i = event.currentTarget.valueAsNumber; select(i === last ? null : samples[i].at); }} />}</div>
+      {samples.map((item, i) => item.ok
+        ? <circle key={i} cx={x(i)} cy={y(item.elapsed)} r={2} fill="var(--accent)"><title>{time(item.at)} · 正常 · {item.elapsed} ms</title></circle>
+        : <rect key={i} x={x(i)-2.5} y={y(item.elapsed)-2.5} width={5} height={5} fill="var(--error)"><title>{time(item.at)} · 失败 · {item.elapsed} ms</title></rect>)}
+      <circle cx={x(index)} cy={y(sample.elapsed)} r={5} fill="none" stroke={sample.ok ? 'var(--accent)' : 'var(--error)'} />
+    </svg>{last > 0 && <input type="range" min={0} max={last} step={1} value={index} aria-label="选择检测样本" aria-valuetext={`${time(sample.at)}，${sample.ok ? '正常' : '失败'}，${sample.elapsed} 毫秒`}
+      onChange={event => { const i = event.currentTarget.valueAsNumber; select({ at: samples[i].at, latest: i === last }); }} />}</div>
     <figcaption>最近 {samples.length} 次 · 最高 {max} ms</figcaption>
   </figure>;
 }
 
-function RollingMilliseconds({ value }: { value: number }) {
+function RollingMilliseconds({ value, animate }: { value: number; animate: boolean }) {
   const [spring] = useState(() => createSpring(value, { stiffness: 370, damping: 38 }));
   const [reading, setReading] = useState(value);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (!animate) {
+      // Polling should update the displayed sample without a frame loop.
+      spring.set(value, { hard: true });
+      return;
+    }
     spring.subscribe(next => setReading(next));
+    spring.set(value);
     return () => spring.stop();
-  }, [spring]);
-  useEffect(() => spring.set(value), [spring, value]);
+  }, [animate, spring, value]);
+  if (!animate) return <>{value}</>;
   const whole = Math.floor(Math.max(0, reading));
   const digits = String(whole);
   return <><span className="sr-only">{value}</span><span className="monitor-odometer" aria-hidden="true">

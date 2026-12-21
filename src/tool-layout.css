@@ -1,4 +1,61 @@
 .task-pane .text-workbench { container: text-tool / inline-size; min-width: 0; width: 100%; }
+.task-pane .tool-document { display: contents; }
+/* Keep a single copy of the document and its editors. The footer has a
+   separate grid row even when a long filename adds a second heading line. */
+.task-pane.text-workspace-shell > .text-workbench[data-narrow] {
+  display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  flex: 1 1 0; min-height: 230px; gap: 6px;
+}
+.text-workbench[data-narrow] > .tool-document {
+  display: flex; flex-direction: column; gap: 12px; min-height: 0; min-width: 0;
+  overflow: auto; scroll-padding-block: 10px; padding: 3px;
+}
+.text-workbench[data-narrow] > .tool-document > * { flex: none; }
+.text-workbench[data-narrow] > .tool-document > .experience-layout { min-height: 0; }
+/* A file receipt may wrap over several lines. Keep the visible task's
+   shortcuts accessible for the full lifetime of the notification. */
+.app:has(.task-pane:not([hidden]) > .text-workbench[data-narrow]) > .notice-stack:not(.plugin-draft-notice) {
+  bottom: calc(2.45rem + 76px);
+}
+@supports (bottom: anchor(top)) {
+  .task-pane:not([hidden]) > .text-workbench[data-narrow] > .mobile-task-actions { anchor-name: --tool-actions; }
+  .app:has(.task-pane:not([hidden]) > .text-workbench[data-narrow]) > .notice-stack:not(.plugin-draft-notice) {
+    position-anchor: --tool-actions;
+    bottom: calc(anchor(top, 6.7rem) + 8px);
+  }
+}
+.task-pane .text-workbench[data-narrow] .experience-layout:not([data-focus]) .input-card .editor-body {
+  height: clamp(180px, 36dvh, 320px); min-height: 0;
+}
+.task-pane .text-workbench[data-narrow] .experience-layout:not([data-focus]) .input-card { min-height: 0; }
+.task-pane .text-workbench[data-narrow] .experience-layout[data-focus] .editor-body { height: clamp(210px, 55dvh, 580px); }
+.task-pane .text-workbench .toolbar:has(> .options:empty) { justify-content: flex-start; }
+.task-pane .tool-document .task-status { display: inline-flex; gap: 6px; font-variant-numeric: tabular-nums; padding: 4px 9px; }
+.task-pane .tool-document .task-status svg { flex: none; }
+.task-pane .text-workbench .task-error { flex-wrap: wrap; align-items: center; border-inline-start-width: 3px; }
+.task-pane .text-workbench .task-error > div { flex: 1 1 12rem; }
+.task-pane .text-workbench .editor-label { flex-wrap: wrap; overflow-wrap: anywhere; }
+.task-pane .text-workbench .editor-label small { padding: 2px 5px; border-radius: 4px; background: var(--soft); }
+.task-pane .text-workbench .editor-label strong, .task-pane .target-card .editor-title strong { font-size: 14px; font-weight: 600; }
+.task-pane .text-workbench .editor-footer { flex-wrap: wrap; gap: 4px 8px; height: auto; padding-block: 3px; }
+.task-pane .text-workbench .editor-footer > div { flex-wrap: wrap; gap: 4px; }
+.task-pane .text-workbench .editor-footer > div > button { border-radius: 6px; padding: 5px 8px; font-size: 12px; }
+.task-pane .text-workbench .editor-footer button:is(:hover, :focus-visible) { color: var(--accent); background: var(--tint); }
+.task-pane .text-workbench .editor-card:focus-within { border-color: var(--accent); }
+.task-pane .text-workbench .editor-title { border-block-start: 0; position: relative; }
+.task-pane .text-workbench .editor-card:focus-within > .editor-title {
+  box-shadow: inset 0 -2px var(--accent);
+}
+.task-pane .text-workbench .target-card .editor-title { background: var(--soft); }
+.task-pane .text-workbench .editor-actions { margin-inline-start: auto; }
+.task-pane .text-workbench .split-handle > span { height: 44px; width: 3px; }
+.task-pane .text-workbench .split-handle:is(:focus-visible, :hover) > span { background: var(--accent); }
+.task-pane .text-workbench .document-tabs { border-bottom: none; padding-block-end: 0; }
+.task-pane .text-workbench .stale-banner { border-inline-start: 3px solid var(--warning); }
+.task-pane .text-workbench .tool-help { font-size: 13px; line-height: 1.7; }
+.task-pane .text-workbench .editor-card, .task-pane .text-workbench .editor-title, .task-pane .text-workbench .editor-footer button {
+  transition: border-color 140ms ease-out, background-color 140ms ease-out, box-shadow 140ms ease-out;
+}
 .task-pane .color-workbench { container: color-tool / inline-size; min-width: 0; width: 100%; }
 .task-pane .text-workbench .editor-card[data-mode-hidden=true] { display: none; }
 .task-pane .experience-layout[data-single=true] { grid-template-columns: minmax(0, 1fr); }
@@ -6,7 +63,7 @@
   min-width: 0; flex-wrap: wrap; max-width: 100%; row-gap: 6px;
 }
 .task-pane .text-workbench :is(.editor-card, .workbench-controls, .task-error, .editor-title) {
-  scroll-margin-block: 12px 72px;
+  scroll-margin-block: 10px;
 }
 .task-pane .text-workbench[data-family] :is(.options, .option, .generator-config, .toolbar, .editor-label, .compact-form) {
   min-width: 0; max-width: 100%; overflow-wrap: anywhere;
@@ -44,8 +101,8 @@
   .task-pane .text-workbench .experience-layout { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .task-pane .experience-layout .split-handle { display: none; }
   .task-pane .text-workbench .mobile-task-actions {
-    display: flex; flex: none; gap: 4px; padding: 4px; position: sticky; bottom: 0;
-    z-index: 3; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+    display: flex; flex: none; flex-wrap: wrap; gap: 4px; padding: 4px; position: static;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
   }
   .task-pane .text-workbench .mobile-task-actions button {
     min-width: 0; min-height: 44px; flex: 0 0 auto; padding-inline: 10px;
@@ -64,12 +121,15 @@
   .task-pane .text-workbench .options .option > * { min-width: 0; max-width: 100%; }
   .task-pane .text-workbench .toolbar .options .option > span { white-space: normal; overflow-wrap: anywhere; }
   .task-pane .text-workbench .compare-steps { justify-content: flex-start; }
-  /* Format and comparison tools already have a segmented step selector.
-     Keep extra actions in normal flow so the floating bar cannot cover it. */
-  .task-pane .text-workbench:is(.workflow-compare, .workflow-format) .mobile-task-actions {
-    position: static;
-  }
+  .task-pane .text-workbench .editor-title { padding: 6px 9px; gap: 6px 10px; }
+  .task-pane .text-workbench .editor-actions .icon-button { width: 32px; height: 32px; }
+  .task-pane .text-workbench .workbench-controls > div { gap: 4px; }
   .task-pane .text-workbench .options :is(label, select, input, textarea) { max-width: 100%; min-width: 0; }
+}
+@container text-tool (max-width: 360px) {
+  .task-pane .text-workbench .mobile-task-actions button { padding-inline: 7px; }
+  .task-pane .text-workbench .mobile-task-actions button:last-child { min-width: min(90px, 100%); }
+  .task-pane .text-workbench .editor-footer { padding-inline: 8px; }
 }
 @container color-tool (max-width: 899px) {
   .task-pane .color-workbench .color-workspace-grid { grid-template-columns: minmax(0, 1fr); }

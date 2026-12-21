@@ -21,7 +21,8 @@
 .transfer-tasks .transfer-switch > button[aria-pressed=true] {
   background: var(--surface-raised);
   color: var(--accent);
-  box-shadow: 0 1px 3px #0002;
+  box-shadow: inset 0 -2px var(--accent), var(--shadow);
+  font-weight: 600;
 }
 .transfer-tasks :is(.collab-compose, .collab-inbox, .collab-pending) {
   grid-template-columns: minmax(0, 1fr);
@@ -51,6 +52,7 @@
 .transfer-page-total, .transfer-controls .send-summary {
   font-size: 13px;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 .transfer-controls [role=status], .transfer-controls [role=alert] {
   overflow: auto;
@@ -90,4 +92,36 @@
 }
 @container collaboration (max-width: 640px) {
   .transfer-tasks .transfer-switch > .transfer-together {display: none;}
+}
+
+/* On short displays reserve the first screen for the send scope and submit
+   action. The form and its current transmission stay mounted across resizes. */
+@media (max-height: 780px) {
+  .transfer-link-page .collab-page .collab-header { padding-block: 0 8px; margin-bottom: 8px; }
+  .collab-page .transfer-tasks { gap: 8px; }
+  .transfer-tasks .collab-compose { gap: 7px; padding: 10px; }
+  .transfer-tasks .collab-compose .collab-drop {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 6px 10px;
+    min-height: 66px;
+    gap: 0 7px;
+    text-align: start;
+    justify-items: start;
+  }
+  .collab-drop .transfer-upload-icon { grid-row: 1 / span 2; }
+  .collab-page .collab-compose .transfer-note textarea { height: 56px; min-height: 56px; }
+  .collab-compose .transfer-options { gap: 6px; }
+  .collab-compose .choice-field { gap: 3px; }
+  @container collaboration (max-width: 640px) {
+    /* The selected tab already names this panel. Keep its semantic heading. */
+    .transfer-tasks .collab-compose > .section-title {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
 }

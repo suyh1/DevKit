@@ -1,5 +1,6 @@
 import { usePageSlice } from './usePageSlice';
 import ResultPager from './ResultPager';
+import PathSummary from './PathSummary';
 import { useDirectoryDetail } from './useDirectoryDetail';
 import { useMemo, useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Copy, Plus, Radar, RefreshCw, Save, Search, Skull, Trash2 } from 'lucide-react';
@@ -229,7 +230,7 @@ export default function NetDiagWorkspace({ active, seed, canEdit = true, canCont
         footer={<footer><button className="text-button" onClick={() => setPreview(null)}>取消</button>
           <MotionButton className="run-button" busy={busy} disabled={preview.current === preview.merged}
             onClick={() => void applyHosts()}>备份并写入系统</MotionButton></footer>}>
-        <p>{isOpsDesktop() ? '本机' : window.location.hostname} · <code>{preview.hostsPath}</code></p>
+        <p className="network-preview-host">{isOpsDesktop() ? '本机' : window.location.hostname} · <code>{preview.hostsPath}</code></p>
         <button className="secondary-button" onClick={() => void copyText(preview.merged).then(() => setNotice('已复制合并后的 Hosts 内容。'), failure => setError(failure.message))}><Copy size={14} />复制合并内容</button>
         <p>已启用 {preview.names.length} 个方案{preview.names.length > 0 && ' · ' + preview.names.join('、')}。写入前会备份当前文件。</p>
         <ChangePreview before={preview.current} after={preview.merged} />
@@ -245,11 +246,11 @@ export default function NetDiagWorkspace({ active, seed, canEdit = true, canCont
       {loading ? <Skeleton kind="list" label={tab === 'hosts' ? '读取系统 Hosts' : '读取监听端口'} /> : tab === 'hosts' ? (
         <div className="ops-split" data-collapsed={collapsed} {...directory.split}>
           <aside className="ops-card">
-            <small style={{ color: 'var(--muted)' }}>系统路径：{hostsPath}</small>
+            <PathSummary label="系统路径" path={hostsPath} />
             {profiles.length ? (
               <div className="ops-list">
                 {profiles.map((p) => (
-                  <div key={p.id} className="ops-list-item" aria-current={p.id === selectedId}>
+                  <div key={p.id} className="ops-list-item" aria-current={p.id === selectedId} data-enabled={p.enabled}>
                     <div className="ops-list-item-head">
                       <button type="button" className="text-button" onClick={async (event) => {
                         const button = event.currentTarget;
@@ -272,7 +273,7 @@ export default function NetDiagWorkspace({ active, seed, canEdit = true, canCont
             {directory.back}
             <div className="network-title">
               <button className="text-button network-fold" aria-expanded={!collapsed} onClick={()=>collapse(!collapsed)}>{collapsed?'显示方案列表':'收起方案列表'}</button>
-              {draft && <strong>{draft.name || '未命名方案'}{dirty && ' · 未保存'}</strong>}
+              {draft && <strong>{draft.name || '未命名方案'}{dirty && <span className="network-unsaved"> · 未保存</span>}</strong>}
             </div>
             {draft ? (
               <>

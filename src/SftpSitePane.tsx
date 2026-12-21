@@ -187,6 +187,15 @@ export default function SftpSitePane({
     }
   }
   const [operation, setOperation] = useState('');
+  // Keep drag feedback local to its destination. Dragover fires continuously
+  // and should never trigger a render of the file table or transfer queue.
+  const dropTarget = useRef<HTMLElement | null>(null);
+  function highlightDrop(next: HTMLElement | null) {
+    if (dropTarget.current === next) return;
+    dropTarget.current?.removeAttribute('data-drop-target');
+    next?.setAttribute('data-drop-target', '');
+    dropTarget.current = next;
+  }
   async function remove() {
     if (!listing || !selected.length) return;
     const path = listing.directory;
@@ -231,9 +240,14 @@ export default function SftpSitePane({
         if (!sharedSource && drag.current && drag.current.side !== side) {
           e.preventDefault();
           e.dataTransfer.dropEffect = 'copy';
+          if (listing) highlightDrop((e.target as Element).closest<HTMLElement>('[data-directory]') || e.currentTarget);
         }
       }}
+      onDragLeave={(e) => {
+        if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) highlightDrop(null);
+      }}
       onDrop={(e) => {
+        highlightDrop(null);
         const source = drag.current;
         if (!sharedSource && source && source.side !== side && listing) {
           e.preventDefault();

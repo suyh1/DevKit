@@ -35,6 +35,8 @@
 .sftp-preview-footer strong {
   margin-inline-end: auto;
   overflow-wrap: anywhere;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
 }
 .sftp-preview-list {
   max-height: clamp(10rem, 40dvh, 34rem);
@@ -54,6 +56,8 @@
 .sftp-preview-row + .sftp-preview-row {
   border-top: 1px solid var(--line);
 }
+.sftp-preview-row:has(input:checked) { background: var(--tint); }
+.sftp-preview-row[data-state=conflict] { box-shadow: inset 3px 0 var(--warning); }
 .sftp-preview-row input {
   accent-color: var(--accent);
   width: 16px;

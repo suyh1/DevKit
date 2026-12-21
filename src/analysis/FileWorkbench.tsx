@@ -6,6 +6,7 @@ import { TextArea, TextInput } from '../TextControl';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronsLeftRight, ClipboardCopy, Download, FileInput, FileSearch, Play, X } from 'lucide-react';
 import LocalFilePicker from '../LocalFilePicker';
+import { SurfaceLight } from '../SurfaceEffects';
 import SegmentedControl from '../SegmentedControl';
 import { MotionButton } from '../Motion';
 import {toolClient} from '../tool-clients';
@@ -234,6 +235,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
           accept={isImage ? 'image/*' : extensions}
           onFiles={(files) => drop(files, other)}
         />
+        {!other && !selected && !pair && <SurfaceLight />}
         {selected && (
           <div className="file-selected">
             <FileMeta name={selected.name} encoding={selected.size.toLocaleString() + ' 字节'} />

@@ -2,13 +2,18 @@ import ResultPager from '../ResultPager';
 import { JsonValuePreview } from '../JsonViewer';
 import { TextArea } from '../TextControl';
 import { MotionButton, MotionDetails } from '../Motion';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, GridPreview } from './Charts';
 import { jsonMap, parseMappingInput, selectFieldText } from './tabular';
 import { parseCsv } from '../practical';
 import { toolClient } from '../tool-clients';
 import { saveText } from '../files';
+const phases = [
+  ['阻塞', '#71899c'], ['DNS', '#816cb1'], ['连接', '#4390ae'],
+  ['发送', '#c38b49'], ['首字节等待', '#4d9273'], ['下载', '#577ac2'],
+];
 function Timeline({ source }: { source: string }) {
+  const list = useRef<HTMLDivElement>(null);
   const records = useMemo(() => parseCsv(source, ',', true, Number.MAX_SAFE_INTEGER), [source]);
   const [cursor, setCursor] = useState(0);
   const [page, setPage] = useState(0);
@@ -23,11 +28,21 @@ function Timeline({ source }: { source: string }) {
     return { bars, total: bars.reduce((n, r) => Math.max(n, r.start + r.duration), 1), unknown: slice.length - bars.length };
   }, [records, first]);
   if (!records[0].includes('起点 ms')) return null;
-  const palette = ['#71899c', '#816cb1', '#4390ae', '#c38b49', '#4d9273', '#577ac2'];
   const selected = Math.min(cursor, bars.length - 1);
   const current = bars[selected];
   const readout = current && <label className="analysis-cursor">请求
-    <input type="range" min={0} max={bars.length - 1} value={selected} onChange={e => setCursor(Number(e.target.value))} />
+    <input type="range" min={0} max={bars.length - 1} value={selected}
+      aria-valuetext={`第 ${selected + 1} 个请求，耗时 ${current.duration} ms`}
+      onChange={e => {
+        const next = Number(e.target.value);
+        setCursor(next);
+        const box = list.current;
+        const row = box?.children[next];
+        if (!box || !row) return;
+        const bounds = box.getBoundingClientRect(), item = row.getBoundingClientRect();
+        if (item.top < bounds.top) box.scrollTop += item.top - bounds.top;
+        else if (item.bottom > bounds.bottom) box.scrollTop += item.bottom - bounds.bottom;
+      }} />
     <output>原序号 {current.index || selected + first}. {current.label} · 起点 {current.start} ms · 用时 {current.duration} ms</output>
   </label>;
   return (
@@ -37,17 +52,19 @@ function Timeline({ source }: { source: string }) {
       </summary>
       <ResultPager page={currentPage} pages={pages} onPage={value => { setPage(value); setCursor(0); }} />
       {readout}
-      <small>阶段依次为阻塞、DNS、连接、发送、首字节等待、下载</small>
-      <div className="analysis-bars">
+      <div className="analysis-legend">
+        {phases.map(([label, color]) => <small key={label}><i style={{ background: color }} />{label}</small>)}
+      </div>
+      <div className="analysis-bars" key={currentPage} ref={list}>
         {bars.map((r, i) => (
-          <div key={i} onClick={() => setCursor(i)} onPointerEnter={() => setCursor(i)}>
+          <div key={i} data-current={i === selected || undefined} onClick={() => setCursor(i)} onPointerEnter={() => setCursor(i)}>
             <small title={r.label}>{r.label}</small>
             <span>
               {r.parts.map((n, j) => (
                 <i
                   key={j}
-                  style={{ marginLeft: j === 0 ? (r.start / total) * 100 + '%' : 0, width: (Math.max(0, n) / total) * 100 + '%', background: palette[j] }}
-                  title={n + ' ms'}
+                  style={{ marginLeft: j === 0 ? (r.start / total) * 100 + '%' : 0, width: (Math.max(0, n) / total) * 100 + '%', background: phases[j][1] }}
+                  title={phases[j][0] + ' · ' + n + ' ms'}
                 />
               ))}
             </span>

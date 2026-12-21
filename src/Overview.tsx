@@ -10,6 +10,7 @@ import { MotionGroup, useMotionList } from './Motion';
 import { expandToolCard, useCardLight } from './tool-card-motion';
 import SegmentedControl from './SegmentedControl';
 import SmartOpen, { type OpenDetection } from './SmartOpen';
+import { BentoGrid } from '../build/ui-sources/bento-grid';
 import { searchToolResults } from './discovery';
 import { useTaskSuggestion } from './useTaskSuggestion';
 import type { Options, ToolId } from './tools';
@@ -325,7 +326,7 @@ export default function Overview({ unavailableFavorites, onClearRecent, onDetect
           <div className="home-launch-content">
             <header className="overview-heading home-heading">
               <div><h1 id="overview-title">开发工作台</h1>
-                <p>{categoryOrder.length} 个分类 · {tools.length} 个本机工具 · {sharedModules.length} 个共享栏目</p></div>
+                <p className="overview-counts"><span>{categoryOrder.length} 个分类</span><span>{tools.length} 个本机工具</span><span>{sharedModules.length} 个共享栏目</span></p></div>
               <button ref={launchLink} type="button" className="overview-library-entry" aria-controls="overview-library" onClick={event => { libraryOrigin.current = event.currentTarget; changeScreen('library'); }}>
                 <Library size={16} />浏览工具库<ArrowRight size={15} /></button>
             </header>
@@ -341,7 +342,7 @@ export default function Overview({ unavailableFavorites, onClearRecent, onDetect
             })}
             {!!topShared.length && onOpenWorkspace && <button className="skip-workbench" type="button" onClick={() =>
               launchPane.current?.querySelector<HTMLButtonElement>('.home-shared-shortcuts button')?.focus()}>跳至常用共享栏目</button>}
-            <div className={`home-bento ${topShared.length && onOpenWorkspace ? 'has-shared' : ''}`}>
+            <BentoGrid className={`home-bento ${topShared.length && onOpenWorkspace ? 'has-shared' : ''}`}>
               <div className="home-bento-card home-bento-primary">
                 <div className="home-bento-head">
                   <span>{tasks.length ? '继续工作' : '常用工具'}</span>
@@ -376,7 +377,7 @@ export default function Overview({ unavailableFavorites, onClearRecent, onDetect
                   })}
                 </div>
               </div>}
-            </div>
+            </BentoGrid>
             <section className="home-directory" aria-label="按分类浏览工具库">
               <h2>工具目录</h2>
               <div className="directory-index">{categories.map(item => {

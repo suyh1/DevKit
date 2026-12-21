@@ -13,7 +13,7 @@ import { copyText } from './motion-primitives';
 import { modShortcut } from './platform-keys';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, DragEvent } from 'react';
-import { ArrowLeftRight, ArrowRight, Check, Copy, Download, ClipboardPaste, FlaskConical, Trash2, WrapText, LoaderCircle, AlertCircle, TerminalSquare, Upload, Undo2, Maximize2, Minimize2, Columns2, Rows2, Square, Send } from 'lucide-react';
+import { ArrowLeftRight, ArrowRight, Check, Copy, Download, ClipboardPaste, FlaskConical, Trash2, WrapText, LoaderCircle, AlertCircle, TerminalSquare, Upload, Undo2, Maximize2, Minimize2, Columns2, Rows2, Square, Send, CircleDashed, RefreshCw, CircleStop } from 'lucide-react';
 import CodeEditor from './CodeEditor';
 import type { EditorLanguage } from './CodeEditor';
 import FileMeta from './FileMeta';
@@ -44,6 +44,7 @@ import { resultInputOptions } from './tool-routing';
 
 type Props = { onDebug?: (config: string) => void; task: Task; preferences: Preferences; onEdit: (patch: Partial<Task>) => void; onRun: () => void; onCancel: () => void; onNotice: Notify; onSend: (tool: ToolId, text: string, options: Options) => void };
 const statusLabels = { idle: '等待处理', running: '正在处理', success: '已完成', stale: '结果待更新', error: '处理失败', cancelled: '已取消' };
+const statusIcons = { idle: CircleDashed, running: LoaderCircle, success: Check, stale: RefreshCw, error: AlertCircle, cancelled: CircleStop };
 const previewTools = ['json', 'yaml', 'csv-json', 'json-csv', 'jwt', 'regex', 'url-inspect', 'password', 'uuid', 'diff', 'hash', 'hmac', 'timestamp', 'radix', 'css-unit'];
 
 function countLines(value: string) {
@@ -103,7 +104,10 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
   const resultNote = currentResult && toolClient(active)?.result?.(task.options).note;
   const showPreview = preview && canPreview && currentResult;
   const family = toolFamily(active, task.options.mode);
-  const width = useContentWidth(split);
+  // Match the text-tool container query, including while resizing out of
+  // narrow mode. Measuring the inner scroller would include its scrollbar.
+  const workbench = useRef<HTMLDivElement>(null);
+  const width = useContentWidth(workbench);
   const divider = editorSplit(width, ratio);
   const narrow = !!width && !divider.available;
   const wrapping = wrap ?? preferences.wrap;
@@ -120,7 +124,10 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
       setDocumentTab('output');
       if (workflow === 'format' && focus === 'input') setFocus('');
       if (wasBusy && narrow && split.current?.getClientRects().length) {
-        const frame = requestAnimationFrame(() => focusVisible(split.current?.querySelector('.output-card'), 'start'));
+        const frame = requestAnimationFrame(() => {
+          const panel = split.current?.querySelector<HTMLElement>('.output-card');
+          if (panel && !panel.contains(document.activeElement)) focusVisible(panel, 'start');
+        });
         setFocus('');
         return () => cancelAnimationFrame(frame);
       }
@@ -245,7 +252,8 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
   const editorSettings = formatSettings && <ActionPopover className="json-editor-settings" label="编辑器设置" triggerClassName="secondary-button" trigger="编辑器设置" keepOpen>
         {optionArea('input')}<label className="sensitive-toggle"><input type="checkbox" checked={wrapping} onChange={event => setWrap(event.target.checked)} />自动换行</label>
       </ActionPopover>;
-  const status = <span className={`task-status status-${task.status}`} role="status"><span />{statusLabels[task.status]}{currentResult && task.elapsed !== null && ` · ${task.elapsed || '<1'} ms`}</span>;
+  const StatusIcon = statusIcons[task.status];
+  const status = <span className={`task-status status-${task.status}`} role="status"><StatusIcon size={14} aria-hidden="true" />{statusLabels[task.status]}{currentResult && task.elapsed !== null && ` · ${task.elapsed || '<1'} ms`}</span>;
   const inputPanel = <section tabIndex={-1} aria-busy={fileBusy || busy} data-mode-hidden={inputHidden} inert={inputHidden} className={`editor-card input-card ${dragging ? 'dragging' : ''}`} onDragOver={event => { event.preventDefault(); if (!busy && !fileBusy && !generated) setDragging(true); }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }} onDropCapture={event => dropFile(event)}>
     <MotionDrop active={dragging} /><div className="editor-title"><div className="editor-label"><span className="panel-dot" /><strong key={swaps} className={swaps ? "swap-left" : undefined}>{experience.input}</strong>{!compact && !generated && <small>{inputLanguage.toUpperCase()}</small>}</div><div className="editor-actions">{inputActions}{maximize('input')}</div></div>
     {!formatSettings && panelOptions('input')}
@@ -277,7 +285,8 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
     {currentResult && workflow === 'codec' && <div className="conversion-summary"><span>输入 {task.input.length.toLocaleString()} 字符</span><ArrowRight size={13} /><span>输出 {task.output.length.toLocaleString()} 字符</span><small>差值 {task.output.length - task.input.length >= 0 ? '+' : ''}{(task.output.length - task.input.length).toLocaleString()}</small></div>}
     <div className="editor-footer"><span>{task.output.length.toLocaleString()} 字符 · {outputLanguage.toUpperCase()}</span>{currentResult ? <span className="success-text"><Check size={12} />当前结果</span> : task.output && <span className="previous-result">上次结果</span>}</div>
   </section>;
-  return <div className={`text-workbench workflow-${workflow}`} data-tool={active} data-family={family} data-format-settings={formatSettings || undefined}>
+  return <div className={`text-workbench workflow-${workflow}`} ref={workbench} data-tool={active} data-family={family} data-format-settings={formatSettings || undefined} data-narrow={narrow || undefined}>
+    <div className="tool-document">
     {active === 'hash' && <FileChecksums />}
     {!generated && !compact && <div className="toolbar">{options}{run}</div>}
     {largeReports.has(active) && <FloatingDetails className="workbench-disclosure"><summary>直接分析大文件（单文件最多 128 MiB）</summary><FileWorkbench id={active} preset={task.options}/></FloatingDetails>}
@@ -334,6 +343,7 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
     <UpgradePanel id={active} current={task.input}/>{active==='base64'&&<Base64Files/>}
     <ToolRecipes input={task.input} />
     <MotionDetails className="tool-help"><summary>使用提示与边界</summary><p>{experience.hint}</p><p>{tool.description}</p><p>输入上限 2,000,000 字符。正则任务超时 3 秒，其他文本任务 10 秒；可主动取消。JSON 结构预览保留数字原文与重复字段，支持最多 8,000 节点。</p><p>代码编辑器支持 {findShortcut} 查找、撤销与重做；按 Esc 再按 Tab 离开编辑区。拖入文件会替换当前输入，可通过底部“撤销”恢复。</p></MotionDetails>
+    </div>
     <nav className="mobile-task-actions" aria-label="当前任务快捷操作"><button type="button" onClick={() => jumpTo('input')}>{generated ? '参数' : '输入'}</button>
       {compareSteps && <button type="button" onClick={() => jumpTo('target')}>{active === 'json-schema' ? '定义' : '对照'}</button>}
       <button type="button" onClick={() => jumpTo('output')}>结果</button>{busy

@@ -538,6 +538,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
       ]
         .filter(Boolean)
         .join(" · ");
+  const primaryPermission = summary.split(" · ", 1)[0];
   const loginForm = (
     <form className="portal-login-form" onSubmit={(event) => void login(event)}>
       <div className="portal-login-field">
@@ -588,7 +589,10 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
             <span className="portal-workspace-mark" aria-hidden="true"><Code2 size={21} /></span>
             <div className="portal-current">
               <strong>{page && <span className="portal-group-crumb">{sharedGroupFor(page).name}</span>}{modules.find(item => item.id === page)?.name || '共享工作台'}</strong>
-              <small><span title={summary}>{summary}</span>{session.visitor && <span title={session.visitor}>{session.visitor}</span>}</small>
+              <small>
+                <span title={summary}>{primaryPermission}<bdi>{summary.slice(primaryPermission.length)}</bdi></span>
+                {session.visitor && <span title={session.visitor}>{session.visitor}</span>}
+              </small>
             </div>
           </>
         ) : (

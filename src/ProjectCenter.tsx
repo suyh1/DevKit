@@ -64,6 +64,7 @@ import {
 import { saveText } from "./files";
 import Skeleton from "./Skeleton";
 import SegmentedControl from "./SegmentedControl";
+import { SummaryNumber, TaskBeam } from "./SurfaceEffects";
 import { canEditSection, workspaceGrantEnabled } from "./workspace-remote";
 
 function projectPreference(key: string) {
@@ -694,6 +695,7 @@ export default function ProjectCenter({
             )}</div>
           </div>
           {probeProgress?.profileId === profile.id && <div className="pc-probe-progress" role="status">
+            <TaskBeam active={!!probing.size && visible} />
             <span>{probing.size ? "主机探活中" : probeProgress.done === probeProgress.total ? "主机探活完成" : "主机探活中断"} · {probeProgress.done}/{probeProgress.total} · 正常 {probeProgress.success} · 异常 {probeProgress.failed} · 跳过停用 {probeProgress.skipped}</span>
             {!!probing.size && <button type="button" className="text-button" onClick={() => probeController.current?.abort()}
               title="取消本次检测并保留已完成批次的结果">停止检测</button>}
@@ -708,7 +710,7 @@ export default function ProjectCenter({
               <span>
                 <CheckCircle2 size={14} />
                 <strong>
-                  {available}
+                  <SummaryNumber value={available} />
                 </strong>
                 可打开
               </span>
@@ -793,8 +795,8 @@ export default function ProjectCenter({
               选择当前结果{pages > 1 && "（全部分页）"}
             </label>
             <span>
-              本页 {pageProjects.length} 项 · 匹配 {projects.length} 项 · 已选 {selectedProjects.length} 项
-              {hiddenSelected ? `（含筛选外 ${hiddenSelected} 项）` : ""}
+              本页 {pageProjects.length} 项 · 匹配 {projects.length} 项 · <strong>已选 {selectedProjects.length} 项</strong>
+              {hiddenSelected > 0 && <span className="pc-selected-hidden">（含筛选外 {hiddenSelected} 项）</span>}
             </span>
             {!!selectedProjects.length && <>
               <button onClick={() => setSelected([])}><X size={14} aria-hidden="true" /><span>清除选择</span></button>

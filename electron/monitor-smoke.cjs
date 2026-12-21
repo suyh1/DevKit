@@ -60,6 +60,8 @@ module.exports = async (window, output) => {
     window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Home' });
     await wait(window.webContents, `document.querySelector('.monitor-chart input').value==='0'`);
     assert.equal(await js("document.querySelector('.monitor-chart time').dateTime"), state.monitors[0].samples[0].at);
+    assert.equal(await js("document.querySelector('.monitor-chart-reading .monitor-status').textContent"), '失败');
+    assert.ok(await js("document.querySelectorAll('.monitor-chart svg rect').length > 0"));
     window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'End' });
     window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'End' });
     await wait(window.webContents, `document.querySelector('.monitor-chart input').value===document.querySelector('.monitor-chart input').max`);

@@ -7,7 +7,6 @@ import { localEntry } from '../shared/workspace-plugins.mjs';
 import { entryRoute, taskRoute, toolAddress, workspaceAddress } from './entry-routes';
 import { activePreferences, savedPreferences } from './workbench';
 import type { HttpDraft } from './http-model';
-import OfficialPluginManager from './OfficialPluginManager';
 import { PluginShareNavigation, usePluginShare } from './PluginSharing';
 import WorkspacePane, {
   HttpWorkbench, ProjectCenter, NginxCenter, JarCenter, LanHosts, MonitorCenter, LogCenter, NetDiagWorkspace, CollaborationPage, FileShares
@@ -23,13 +22,11 @@ import { Search, Star, Package, ShieldCheck, PanelLeftClose, PanelLeftOpen, Code
 import { tools } from './tools';
 import type { Options, ToolId } from './tools';
 import { isColorTool } from './colors';
-import ColorWorkbench, { savedColors } from './ColorWorkbench';
+import { savedColors } from './color-favorites';
 import FileWorkbench, { type FileAnalysisDraft } from './analysis/FileWorkbench';
 import {byAnalysis} from './analysis/catalog';
 import { syncDesktopEntries } from './desktop-entries';
 import { pluginAssetUrl, openPluginManager, registerDesktopCatalog, useOfficialPlugins, type PluginIntent, type PluginView } from './official-plugins';
-import CaptureWorkbench from './CaptureWorkbench';
-import VisualWorkbench from './VisualWorkbench';
 import MotionShadowWorkbench from './MotionShadowWorkbench';
 import ToolWorkspace from './ToolWorkspace';
 import { toolClient } from './tool-clients';
@@ -56,13 +53,17 @@ import { resumeAppearance, suspendAppearance, useAppearanceFailure, watchAppeara
 import { disableLayout, LayoutRecovery } from './AppearanceExtensions';
 import type { Preferences, Task } from './workbench';
 import { saveText } from './files';
-import packageInfo from '../package.json';
+import { version as appVersion } from '../package.json';
 import { ConfirmationProvider, useBeforeUnload } from './Confirmation';
 import { DisplayModeProvider } from './DisplayMode';
 import { modShortcut } from './platform-keys';
 
 registerDesktopCatalog(syncDesktopEntries);
 const UserGuideModal = lazy(() => import('./UserGuideModal'));
+const OfficialPluginManager = lazy(() => import('./OfficialPluginManager'));
+const CaptureWorkbench = lazy(() => import('./CaptureWorkbench'));
+const VisualWorkbench = lazy(() => import('./VisualWorkbench'));
+const ColorWorkbench = lazy(() => import('./ColorWorkbench'));
 const Settings = lazy(() => import('./Settings'));
 
 type Page = OverviewMode | 'settings' | 'plugins' | 'task' | WorkspaceModuleId;
@@ -562,7 +563,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
         <PluginShareNavigation share={pluginShare} />
       </div>
       <CategoryNavigation dismissKey={`${collapsed}-${searchOpen}-${page}`} activeToolId={page === 'task' ? activeTask?.toolId : undefined} tasks={visibleTasks} narrow={narrow} onChoose={openTool} favorites={visibleFavorites} onFavorite={toggleFavorite} page={page} onChooseWorkspace={navigate} sharedModules={sharedModules} pinnedShared={pinnedShared} recentShared={recentShared} sharedNavView={preferences.sharedNavView} onSharedNavViewChange={sharedNavView => setPreferences(current => ({ ...current, sharedNavView }))} onTogglePinShared={togglePinShared} onEditSharedOrder={setSharedOrderSource} />
-      <div className="sidebar-bottom"><button className={`nav-item ${page === 'settings' ? 'active' : ''}`} title="设置" onClick={() => navigate('settings')}><Settings2 size={17} /><span>偏好设置</span><small>v{packageInfo.version}</small></button><div className="local-badge"><ShieldCheck size={15} /><div><strong>离线运行 · 数据留在本机</strong><small>无需登录，无遥测</small></div></div></div>
+      <div className="sidebar-bottom"><button className={`nav-item ${page === 'settings' ? 'active' : ''}`} title="设置" onClick={() => navigate('settings')}><Settings2 size={17} /><span>偏好设置</span><small>v{appVersion}</small></button><div className="local-badge"><ShieldCheck size={15} /><div><strong>离线运行 · 数据留在本机</strong><small>无需登录，无遥测</small></div></div></div>
     </aside>
     <main id="workbench-main" tabIndex={-1} inert={narrow && !collapsed}><header className="topbar floating-navbar">
       <div className="breadcrumb"><button className="icon-button" aria-label={collapsed ? '展开导航' : '收起导航'} onClick={() => setCollapsed(current => !current)}>{collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button><button onClick={() => navigate('home')}>工作台</button><span>/</span><strong>{workspaceModules.find(item => item.id === page)?.name || (page === 'task' ? currentTool?.category : page === 'plugins' ? '官方插件' : page === 'settings' ? '偏好设置' : page === 'home' ? '总览' : currentOverview?.label)}</strong></div>
@@ -653,7 +654,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
             navigate('settings');
           }}>性能模式</button>}
         </span>
-        <span className="status-meta"><span className="status-shortcuts">{runShortcut} 运行 · {searchShortcut} 搜索</span><span>{openTabs.length} 个已打开标签 · DevKit {packageInfo.version}</span></span></footer>
+        <span className="status-meta"><span className="status-shortcuts">{runShortcut} 运行 · {searchShortcut} 搜索</span><span>{openTabs.length} 个已打开标签 · DevKit {appVersion}</span></span></footer>
     </main>
     {sharedOrderSource && <SharedWorkspaceOrder key={catalog.workspaceModules.map(m => m.id).join('|')} modules={sharedModules} defaultModules={catalog.workspaceModules} pinned={pinnedShared} onClose={() => {
       setSharedOrderSource(null);

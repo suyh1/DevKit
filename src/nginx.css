@@ -117,3 +117,18 @@
   .ng-layout .ng-instances { display: flex; flex-direction: column; }
   .ng-layout:has(> .ng-detail) .ng-instance-groups { max-height: 32dvh; }
 }
+
+.ng-center .ng-instances .ng-instance.selected { box-shadow: inset 3px 0 var(--accent); }
+.ng-center .ng-instance-select { min-width: 0; overflow-wrap: anywhere; }
+.ng-status-connection, .ng-backup-details, .ng-log-view .feature-toolbar { font-variant-numeric: tabular-nums; }
+.ng-center .ng-status-connection[data-stale=true] { background: var(--warning-tint); box-shadow: inset 3px 0 var(--warning); }
+.ng-file-tabs button[aria-selected=true] span { font-weight: 600; }
+.ng-center :is(.ng-file-tabs, .ng-editor-heading) small[data-changed=true] { color: var(--warning); }
+.ng-tree .ng-block-body { box-shadow: inset 2px 0 var(--line); }
+.ng-tree .ng-block-body:focus-within { box-shadow: inset 2px 0 var(--accent); }
+.ng-tree .ng-directive:focus-within { background: var(--soft); }
+.ng-review-modal .ng-impact:focus { background: var(--tint); box-shadow: inset 3px 0 var(--accent); }
+.ng-output.success > summary { color: var(--success); }
+.ng-output.failure > summary { color: var(--error); }
+.ng-backups > div:focus-within { background: var(--soft); }
+.ng-log-view :is(.ng-warning, .ng-error) { overflow-wrap: anywhere; }

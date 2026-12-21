@@ -154,7 +154,7 @@ export default function SftpPanel({ session, portal, label = 'SFTP' }: { label?:
       <header>
         <button type="button" ref={reviewButton} className="text-button" aria-expanded={review}
           onClick={() => review ? closeReview() : setReview(true)}>{review ? '收起队列' : '核对队列'} · {queue.length} 项</button>
-        {progress ? <button type="button" className="secondary-button" disabled={stopping} onClick={() => {
+        {progress ? <button type="button" className="secondary-button transfer-pause" disabled={stopping} onClick={() => {
           paused.current = true; setStopping(true);
         }}>{stopping ? '等待当前项完成' : '暂停后续传输'}</button>
           : review && <button className="run-button" disabled={busy} onClick={() => void run(send)}>开始传输 {queue.length} 项</button>}

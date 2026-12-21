@@ -157,3 +157,106 @@
   .metric-grid strong { font-size:24px; }
   .jwt-result,.ulid-results { padding:8px 12px; }
 }
+.task-pane .tool-document .parameter-help { flex-basis: 100%; min-width: 0; }
+.parameter-help .text-button { display: inline-flex; gap: 4px; align-items: center; padding: 3px 0; }
+.parameter-help [aria-expanded=true] svg { transform: rotate(180deg); }
+.parameter-help p {
+  margin: 4px 0; padding: 8px 12px; border-inline-start: 2px solid var(--accent);
+  color: var(--text); background: var(--soft); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere;
+}
+.task-pane .text-workbench .options { gap: 10px 14px; }
+.task-pane .text-workbench .toolbar .options { align-items: end; }
+.task-pane .text-workbench .option > .segmented-control {
+  flex-wrap: wrap; max-width: 100%; row-gap: 2px;
+}
+.task-pane .text-workbench .option > .segmented-control > button {
+  flex: 1 0 auto; min-width: 0; max-width: 100%; white-space: normal; line-height: 1.45; overflow-wrap: anywhere;
+}
+.task-pane .text-workbench .option > span:first-child { color: var(--muted); font-weight: 500; }
+.task-pane .text-workbench .option:focus-within > span:first-child { color: var(--accent); }
+.task-pane .text-workbench .toolbar .toolbar-hint { display: flex; gap: 6px; align-items: center; }
+.task-pane .text-workbench .toolbar-hint > svg { flex: none; }
+.task-pane .text-workbench .otp-source { align-content: start; gap: 10px; }
+.task-pane .text-workbench .otp-source > label { min-width: 0; color: var(--muted); font-size: 12px; }
+.task-pane .text-workbench .otp-source input {
+  width: 100%; min-height: 38px; border: 1px solid var(--line); border-radius: 7px;
+  padding: 6px 10px; background: var(--surface); color: var(--text); font: 14px/1.5 var(--font-mono);
+}
+.task-pane .text-workbench .otp-source input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.task-pane .text-workbench .otp-source .text-button:last-child:not([aria-pressed]) {
+  border-inline-start: 2px solid var(--warning); padding-inline: 8px; white-space: normal; text-align: start;
+}
+.task-pane [data-tool="pseudonym"] .field-salt,
+.task-pane [data-tool="json-path"] .field-path,
+.task-pane [data-tool="spring-config"] .field-env,
+.task-pane [data-tool="repro-anonymize"] .field-outputPart { flex: 1 1 100%; }
+.task-pane .text-workbench :is(.field-path, .field-keys, .field-pattern, .field-salt, .field-mapping, .field-env) :is(input, textarea) {
+  flex: 1 1 auto; min-width: 0; font-family: var(--font-mono);
+}
+.task-pane .text-workbench .options > :is(.field-path, .field-mapping, .field-salt) > input:not([type=number]) { width: 100%; }
+.task-pane .text-workbench .field-mapping { flex: 1 1 24rem; }
+.task-pane .text-workbench[data-tool=regex] .field-pattern { flex: 1 1 16rem; }
+.task-pane .text-workbench[data-tool=regex] .field-pattern input:not([type=number]) { width: 100%; }
+.task-pane .text-workbench[data-tool=regex] .field-flags input:not([type=number]) { width: 8rem; }
+.task-pane .text-workbench:is([data-tool=jwt],[data-tool=hmac]) .toolbar-hint {
+  padding: 4px 8px; color: var(--warning); background: var(--warning-tint); border-radius: 6px;
+}
+.task-pane .text-workbench .field-key { flex-wrap: wrap; gap: 6px 10px; }
+.task-pane .text-workbench .field-key label { color: var(--text); }
+.task-pane .text-workbench .field-key button { flex: none; }
+.task-pane .text-workbench .tool-document .generated-scope,
+.task-pane .text-workbench .version-summary {
+  margin: 0 0 10px; padding: 7px 10px; border-radius: 7px; background: var(--soft);
+  color: var(--muted); font: 12px/1.6 var(--font-ui); font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.task-pane .text-workbench .version-summary { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.version-summary > span { margin-inline-start: auto; }
+.version-summary > code { font: 600 15px/1.5 var(--font-mono); color: var(--text); min-width: 0; }
+.task-pane .text-workbench .env-symbol { margin-inline-end: 6px; color: var(--accent); font: 600 14px var(--font-mono); }
+.task-pane .text-workbench .env-change code { overflow-wrap: anywhere; }
+.task-pane .text-workbench .jwt-result > .preview-note {
+  padding: 8px 10px; background: var(--soft); color: var(--text); border-inline-start: 3px solid var(--warning);
+}
+.task-pane .text-workbench .http-results article { gap: 12px; padding: 14px 0; }
+.task-pane .text-workbench .http-results article > strong { font: 650 19px/1.35 var(--font-mono); }
+.task-pane .text-workbench .http-results article h3 { margin: 0; color: var(--text); font-size: 14px; }
+.task-pane .text-workbench .http-results article p { margin: 4px 0 8px; color: var(--muted); line-height: 1.6; }
+.task-pane .text-workbench .metric-grid { grid-template-columns: repeat(auto-fit, minmax(min(8rem,100%), 1fr)); gap: 8px; }
+.task-pane .text-workbench .metric-grid > div:first-child { background: var(--tint); }
+.task-pane .text-workbench .metric-grid > div:first-child strong { color: var(--accent); }
+.task-pane .text-workbench .metric-grid strong { font-variant-numeric: tabular-nums; }
+.task-pane .text-workbench .metric-grid strong .summary-number { font: inherit; color: inherit; }
+.task-pane .text-workbench :is(.cron-fields, .schedule-timeline, .detail-fields, .permission-matrix) {
+  font-variant-numeric: tabular-nums; min-width: 0;
+}
+.task-pane .text-workbench .permission-matrix label { min-height: 32px; display: flex; align-items: center; justify-content: center; }
+.task-pane .text-workbench .permission-matrix label:has(input:checked) { background: var(--tint); border-radius: 6px; }
+.task-pane .text-workbench .permission-matrix .permission-special { border-top: 1px solid var(--line); padding-top: 8px; }
+.task-pane .text-workbench .permission-special label { padding-inline: 6px; }
+.task-pane .text-workbench .cron-fields code { overflow-wrap: anywhere; }
+.task-pane .text-workbench .cron-fields > div { min-width: 0; }
+.task-pane .text-workbench .input-presets .secondary-button { font-variant-numeric: tabular-nums; min-height: 32px; }
+.task-pane .text-workbench .detail-fields code { overflow-wrap: anywhere; }
+.task-pane .text-workbench .detail-fields > div:focus-within { background: var(--soft); }
+.task-pane .text-workbench .digest-value, .task-pane .text-workbench .number-result > code {
+  color: var(--text); border-inline-start: 3px solid var(--accent); overflow-wrap: anywhere;
+}
+.task-pane .text-workbench .conversion-summary { gap: 6px 10px; font-variant-numeric: tabular-nums; flex-wrap: wrap; }
+
+.recipe-panel .recipe-progress, .checksum-panel .checksum-actions {
+  position: relative; padding: 8px; border-radius: 10px; background: var(--soft); font-variant-numeric: tabular-nums;
+}
+.recipe-panel .recipe-steps { scroll-padding-block: 8px; }
+.recipe-panel .recipe-step:focus-within { border-color: var(--accent); }
+.recipe-panel .recipe-step-label {
+  background: var(--tint); color: var(--accent); border-radius: 5px; padding: 3px 7px; white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.recipe-panel .recipe-actions > small { margin-inline-start: auto; color: var(--muted); }
+.recipe-panel .recipe-actions > button { height: auto; min-height: 36px; white-space: normal; }
+.checksum-panel .checksum-summary { font-weight: 600; font-variant-numeric: tabular-nums; }
+.checksum-panel .checksum-record {
+  margin: 0; display: grid; gap: 4px; padding: 9px 8px; overflow-wrap: anywhere; border-top: 1px solid var(--line);
+}
+.checksum-panel .checksum-record[data-mismatch] { border-inline-start: 3px solid var(--warning); }
+.checksum-panel .checksum-record code { font: 12px/1.6 var(--font-mono); white-space: pre-wrap; }

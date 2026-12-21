@@ -48,7 +48,16 @@
 }
 .sftp-site > header {
   min-height: 44px;
+  background: linear-gradient(95deg, var(--soft), transparent);
 }
+.sftp-site > header h3 svg { color: var(--accent); }
+.sftp-site:focus-within { border-color: var(--accent); }
+.sftp-site[data-drop-target], .sftp-entry[data-drop-target] {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+  background-color: var(--tint);
+}
+.sftp-site > footer, .sftp-entry small, .sftp-queue { font-variant-numeric: tabular-nums; }
 .sftp-empty {
   display: grid;
   align-content: center;
@@ -209,6 +218,8 @@
   margin: 0;
   max-height: 200px;
   overflow: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
 }
 .sftp-jobs li {
   border-top: 1px solid var(--line);
@@ -218,6 +229,19 @@
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.sftp-jobs li > div > :is(span, button) { flex: none; }
+.sftp-jobs li[data-state=running] { box-shadow: inset 3px 0 var(--accent); }
+.sftp-jobs li[data-state=failed] { box-shadow: inset 3px 0 var(--error); }
+.sftp-jobs li[data-state=running] > div > span { color: var(--accent); }
+.sftp-jobs li[data-state=done] > div > span { color: var(--success); }
+.sftp-jobs li[data-state=failed] > div > span { color: var(--error); }
+.sftp-jobs li[data-state=cancelled] > div > span { color: var(--muted); }
+.sftp-jobs li:focus-within { background: var(--soft); }
+.sftp-jobs li > small.pc-error { color: var(--error); white-space: normal; }
+@container (max-width: 370px) {
+  .sftp-jobs li > div { flex-wrap: wrap; gap: 4px 10px; }
+  .sftp-jobs strong { flex-basis: 100%; }
 }
 .sftp-jobs strong {
   overflow-wrap: anywhere;

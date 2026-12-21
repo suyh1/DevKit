@@ -158,10 +158,20 @@
 @container upgrade (min-width: 33rem) and (max-width: 49rem) {
   .upgrade-documents > :last-child:nth-child(3) { grid-column: 1 / -1; }
 }
+.analysis-legend {
+  display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 8px 0; color: var(--muted);
+}
+.analysis-legend small { display: inline-flex; align-items: center; gap: 5px; }
+.analysis-legend i { inline-size: 10px; block-size: 10px; border-radius: 3px; }
+.analysis-cursor output { font-variant-numeric: tabular-nums; }
+.analysis-bars { max-block-size: min(42dvh, 26rem); overflow: auto; }
 .analysis-bars > div {
   display: grid;
-  grid-template-columns: minmax(8rem, 25%) 1fr;
-  gap: 8px;
+  grid-template-columns: clamp(min(6rem, 42%), 25%, 18rem) minmax(0, 1fr);
+  gap: 8px; align-items: center; padding: 4px 7px; border-radius: 4px;
+}
+.analysis-bars > div[data-current] {
+  box-shadow: inset 3px 0 var(--accent); background: var(--tint); color: var(--text);
 }
 .analysis-bars small {
   overflow: hidden;
@@ -172,16 +182,16 @@
   display: flex;
   height: 12px;
   align-self: center;
+  background: var(--soft); border-radius: 3px;
 }
 .analysis-bars i {
   height: 100%;
 }
-.analysis-calendar {
-  overflow-x: auto;
-}
-.analysis-calendar {
+.analysis-calendar, .task-pane .workbench-disclosure .analysis-calendar {
   display: grid;
-  grid-template-columns: repeat(7, 2.4rem);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  max-inline-size: 19rem;
+  font-variant-numeric: tabular-nums;
   text-align: center;
   margin: 8px 0;
 }
@@ -191,7 +201,7 @@
 }
 .analysis-calendar [data-occurs] {
   background: var(--accent);
-  color: white;
+  color: var(--accent-ink);
   border-radius: 5px;
 }
 .analysis-grid {
@@ -220,6 +230,12 @@
   border: 0;
   background: linear-gradient(90deg, transparent 40%, var(--accent) 40% 60%, transparent 60%);
 }
+.analysis-grid .grid-divider::after {
+  content: ""; position: absolute; inset-block-start: calc(50% - 12px); inset-inline-start: 2px;
+  width: 8px; height: 24px; border-radius: 4px; background: var(--accent); box-shadow: 0 0 0 2px var(--surface);
+}
+.analysis-grid .grid-divider:is(:focus-visible, :active)::after { outline: 2px solid var(--focus-ink); outline-offset: 2px; }
+.analysis-grid .grid-area-cell[aria-pressed=true] { background: var(--tint); }
 .image-scroll {
   overflow: auto;
   max-height: 60vh;
@@ -275,7 +291,14 @@ details.analysis-file[open] > :not(summary) { margin-block-start: 12px; }
 .file-guide summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .file-description { margin: 6px 0 0; color: var(--muted); text-wrap: pretty; }
 .file-sources, .file-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 12px; }
-.file-source { min-width: 0; display: grid; align-content: start; gap: 8px; }
+.file-source {
+  min-width: 0; display: grid; align-content: start; gap: 8px;
+  position: relative; isolation: isolate; border-radius: 10px;
+}
+.file-workbench .file-layout > .file-output-panel { border-block-start: 3px solid var(--accent); }
+.file-workbench .file-layout .file-selected { min-width: 0; padding: 6px; border-radius: 8px; background: var(--soft); }
+.file-workbench .file-options { align-items: end; }
+.file-workbench .file-options :is(select,input) { font-variant-numeric: tabular-nums; }
 .file-options:empty, .file-output-panel > .analysis-actions:empty { display: none; }
 .file-options label, .file-format, .file-output-panel > label { display: grid; gap: 6px; min-width: 0; color: var(--text); }
 .file-workbench .file-options :is(input:not([type=range],[type=checkbox]), select, textarea), .file-output-panel > label select {
@@ -310,6 +333,35 @@ details.analysis-file[open] > :not(summary) { margin-block-start: 12px; }
 .analysis-table-tools label { display:inline-flex; align-items:center; gap:.4rem; }
 .analysis-cursor { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; color:var(--text); }
 .analysis-cursor output { overflow-wrap:anywhere; }
+
+.analysis-data .analysis-table-tools > [role=status] { color: var(--text); font-weight: 500; }
+.analysis-data .analysis-table-tools > label { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.analysis-data .analysis-table-tools select { min-width: 0; max-width: 100%; }
+.analysis-data .analysis-table-scroll { min-height: 0; scroll-padding-block-start: 2.6rem; }
+.analysis-data .analysis-table-scroll thead th[aria-sort] { color: var(--accent); background: var(--tint); }
+.analysis-data .analysis-table-scroll :is(td, th) { font-variant-numeric: tabular-nums; }
+.analysis-data .analysis-table-scroll tbody tr:is(:focus-within, [data-selected]) td {
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+}
+.analysis-data .analysis-table-scroll tbody tr:is(:focus-within, [data-selected]) td:first-child {
+  box-shadow: inset 3px 0 var(--accent);
+}
+.analysis-data .analysis-diagnosis svg { color: var(--accent); vertical-align: -2px; margin-inline-end: 5px; }
+.analysis-data .analysis-endpoint i {
+  display: inline-block; inline-size: 8px; block-size: 8px; border-radius: 50%;
+  border: 1.5px solid currentColor; color: var(--accent); margin-inline-end: 5px;
+}
+.analysis-data .analysis-endpoint i[data-closed] { background: currentColor; }
+.analysis-data:is([data-report=trace-stitch],[data-report=invisible]) td { font-family: var(--font-mono); }
+@container result-table (min-width: 611px) {
+  .analysis-data[data-report=pivot] .analysis-table-scroll :is(td, th):last-child { text-align: end; }
+  .analysis-data[data-report=log-analyze] .analysis-table-scroll :is(td, th):is([data-label$=" ms"], [data-label$="数"]) { text-align: end; }
+}
+@media (hover: hover) {
+  .analysis-data .analysis-table-scroll tbody tr:not([data-selected], .analysis-row-detail):hover td {
+    background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+  }
+}
 
 
 .ordered-fields { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; list-style: none; counter-reset: field; }

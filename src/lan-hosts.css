@@ -18,7 +18,10 @@
 .lan-host-list > li > header { display: flex; align-items: center; gap: 4px; }
 .lan-host-list > li > header { border-radius: 6px; }
 .lan-host-list > li > header:is(:hover, :focus-within) { background: var(--soft); }
-.lan-host-list > li > header[data-selected=true] { background: var(--tint); }
+.lan-host-list > li > header[data-selected=true] { background: var(--tint); box-shadow: inset 3px 0 var(--accent); }
+.lan-host-list [data-selected=true] .lan-protocol-label, .lan-host-more[aria-expanded=true] { color: var(--accent); }
+.lan-host-more[aria-expanded=true], .lan-import-results li:has(input:checked), .lan-scan-results li:focus-within { background: var(--tint); }
+.lan-monitor-status, .lan-scan-results, .lan-row-text { font-variant-numeric: tabular-nums; }
 .lan-host-list small { display: block; margin-top: 4px; color: var(--muted); }
 .lan-heading .run-button { display: inline-flex; gap: 5px; align-items: center; }
 .lan-heading-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:7px; }
@@ -162,7 +165,19 @@
 .lan-terminal-tabs { display: flex; align-items: center; gap: 3px; padding: 6px; background: var(--soft); overflow: auto; }
 .lan-terminal-tabs > div, .lan-terminal-tabs button { display: inline-flex; align-items: center; gap: 6px; }
 .lan-terminal-tabs > div { border-radius: 6px; padding-right: 4px; }
-.lan-terminal-tabs > div.selected { background: var(--tint); }
+.lan-terminal-tabs > div.selected, .lan-quick-tabs button[aria-selected=true] {
+  background: var(--tint);
+  box-shadow: inset 0 -2px var(--accent);
+}
+.lan-terminal-tabs > div.selected small { color: var(--accent); }
+.lan-session-pick[aria-current=true], .lan-dock-tools [role=status]:not(:empty) { box-shadow: inset 2px 0 var(--accent); }
+.lan-terminal-message > [role=status] { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.lan-terminal-message .text-button:focus-visible { background: var(--tint); color: var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-display-mode=performance]) :is(.lan-quick-tabs button, .lan-terminal-tabs > div, .lan-dock-button) {
+    transition: background-color 120ms ease-out, box-shadow 120ms ease-out;
+  }
+}
 .lan-terminal-tabs button { padding: 7px 9px; border: 0; color: inherit; background: transparent; white-space: nowrap; }
 .lan-terminal-tabs .icon-button { padding: 3px; color: var(--muted); }
 .lan-ssh-session { min-height: 390px; }
@@ -269,10 +284,23 @@
 .lan-diagnostic small { grid-column:1 / -1; color:var(--muted); overflow-wrap:anywhere; }
 .lan-diagnostic [data-state=pass] { color:var(--success); }
 .lan-diagnostic [data-state=fail] { color:var(--error); }
-.host-progress { margin: 8px 0; font-size: 12px; }
+.lan-diagnostic [data-state=review] { color: var(--warning); }
+.lan-diagnostic [data-state=skip] { color: var(--muted); }
+.lan-diagnostic [data-state]::before { content: '– '; }
+.lan-diagnostic [data-state=pass]::before { content: '✓ '; }
+.lan-diagnostic [data-state=review]::before { content: '? '; }
+.lan-diagnostic [data-state=fail]::before { content: '× '; }
+.lan-diagnostic [data-fingerprint] { font-family: var(--font-mono); user-select: all; color: var(--text); }
+.host-progress { margin: 8px 0; font-size: 12px; font-variant-numeric: tabular-nums; }
 .host-progress summary { width: fit-content; padding: 5px 2px; cursor: pointer; color: var(--muted); }
-.host-progress summary span { margin-inline-start: 8px; }
-.host-progress .host-progress-failed { color: var(--error); }
+.host-progress summary span { display: inline-block; margin-inline-start: 8px; padding: 2px 7px; border-radius: 6px; }
+.host-progress .host-progress-ready { color: var(--success); background: var(--success-tint); }
+.host-progress .host-progress-pending { color: var(--accent); background: var(--tint); }
+.host-progress .host-progress-failed { color: var(--error); background: var(--error-tint); }
+.host-progress [data-phase] { padding: 4px 8px; border-inline-start: 2px solid var(--accent); }
+.host-progress [data-phase=ready] { border-color: var(--success); }
+.host-progress [data-phase=failed] { border-color: var(--error); }
+.host-progress [data-phase=failed] [role=status] { color: var(--error); }
 .host-progress ul { list-style: none; margin: 4px 0; padding: 2px; display: grid; gap: 5px; max-height: min(24dvh, 180px); overflow: auto; }
 .host-progress li { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 10px; color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
 .host-progress strong { color:var(--text); }

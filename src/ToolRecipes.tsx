@@ -1,4 +1,5 @@
 import FloatingDetails from './FloatingDetails';
+import { TaskBeam } from './SurfaceEffects';
 import { useConfirmation } from './Confirmation';
 import { TextInput } from './TextControl';
 import { useEffect, useRef, useState } from 'react';
@@ -230,7 +231,8 @@ export default function ToolRecipes({ input }: { input: string }) {
       }}
     >
       <summary>工具处理流程</summary>
-      {batchRunning && <div className="recipe-actions">
+      {batchRunning && <div className="recipe-actions recipe-progress">
+        <TaskBeam active={!paused} />
         <span role="status">已处理 {batch.length} / {selectedFiles.length} 份</span>
         <button className="secondary-button" onClick={() => togglePause(!paused)}>{paused ? '继续队列' : '当前文件结束后暂停'}</button>
       </div>}
@@ -298,13 +300,14 @@ export default function ToolRecipes({ input }: { input: string }) {
             <button className="run-button" onClick={() => void run()}>
               用当前原文运行
             </button>
+            <small>已设置 {steps.length} / 12 步</small>
           </div>
           <div className="recipe-steps" ref={stepList}>
             {steps.map((step, i) => (
               <section className="recipe-step" key={i} aria-label={`步骤 ${i + 1}`}>
                 <header>
                   <label>
-                    步骤 {i + 1}
+                    <span className="recipe-step-label">步骤 {i + 1}</span>
                     <select
                       value={step.tool}
                       onChange={(e) => change(steps.map((s, j) => (i === j ? makeStep(e.target.value as ToolId) : s)))}

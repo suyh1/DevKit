@@ -272,3 +272,23 @@
 .http-execution-host { align-self: center; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .http-execution-host strong { color: var(--text); }
 .http-response-summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 14px; padding: 10px 12px; border-bottom: 1px solid var(--line); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+.http-collection .http-collection-body > [data-motion-key] > button:first-child {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 2px 7px;
+}
+.http-collection .http-saved-method { color: var(--accent); font: 600 11px/1.5 var(--font-mono); }
+.http-collection .http-saved-method ~ small { grid-column: 1 / -1; margin: 0; }
+.http-collection small[data-sensitive=true] { color: var(--warning); }
+.http-response-summary, .http-history small, .http-upload-file { font-variant-numeric: tabular-nums; }
+.http-response-summary > strong { padding: 2px 6px; border-radius: 5px; overflow-wrap: anywhere; }
+.http-response-summary > .success-text { background: var(--success-tint); }
+.http-response-summary > .pc-invalid { background: var(--error-tint); }
+.http-upload-file { min-width: 0; }
+.http-upload-file > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; }
+.http-upload-file small[tabindex] { flex: 1 1 7ch; min-width: 0; }
+.http-upload-file small[tabindex]:not(:focus) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.http-upload-file small + small { color: var(--muted); }
+.http-upload-file:has(input:focus-visible) label { outline: 2px solid var(--accent); outline-offset: 2px; }

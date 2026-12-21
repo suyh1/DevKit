@@ -84,3 +84,8 @@
   white-space: nowrap;
   color: var(--accent);
 }
+
+.log-history-actions strong { font-variant-numeric: tabular-nums; color: var(--accent); }
+.log-history-list details[open] { box-shadow: inset 3px 0 var(--accent); }
+.log-history-list details[open] > summary { color: var(--accent); }
+.log-history-list { scrollbar-gutter: stable; overscroll-behavior: contain; }

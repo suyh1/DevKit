@@ -213,6 +213,9 @@ app
         })()` });
       }
       if (!process.argv.includes('--legacy-popover') && !process.argv.includes('--select-only')) {
+        if (!process.argv.includes('--plugins-only')) {
+          await require('./transfer-layout-smoke.cjs')(path.join(process.env.DEVKIT_TEST_APP || process.cwd(), 'dist'));
+        }
         window.show();
         window.focus();
         window.webContents.focus();
@@ -503,7 +506,9 @@ app
       await fill('.ng-field-tools input', '');
       await wait("document.querySelector('.ng-field-tools input').value === ''");
       window.setContentSize(390, 844);
-      await wait("innerWidth === 390 && innerHeight === 844");
+      // Windows may round a framed window's content size by one DIP at 200%
+      // scale. Match the mobile login and editor checks in this same window.
+      await wait("Math.abs(innerWidth - 390) <= 1 && Math.abs(innerHeight - 844) <= 1");
       await wheelToEnd();
       assert.equal(
         await js("document.documentElement.scrollWidth<=innerWidth"),
@@ -876,11 +881,13 @@ app
         await wait(`Math.abs(innerWidth-${width})<=1`);
         const header = await js(`(() => {
           const bar = document.querySelector('.portal-bar'), title = document.querySelector('.portal-current strong');
+          const permission = document.querySelector('.portal-current small span:first-child');
           const text = document.createRange(); text.selectNodeContents(title);
           return { height: bar.getBoundingClientRect().height, title: title.getBoundingClientRect().width,
+            visiblePermission: permission.clientWidth >= permission.scrollWidth,
             text: text.getBoundingClientRect().width, duplicatedPermission: !!document.querySelector('.portal-access strong') };
         })()`);
-        assert.ok(header.height < 68 && header.title >= header.text && !header.duplicatedPermission, `Mobile header at ${width}px: ${JSON.stringify(header)}`);
+        assert.ok(header.height < 68 && header.title >= header.text && header.visiblePermission && !header.duplicatedPermission, `Mobile header at ${width}px: ${JSON.stringify(header)}`);
         assert.equal(await js(`document.querySelector('.portal-current small span:last-child').title`), mobileVisitor);
         await selector('.portal-appearance summary');
         await wait('!!document.querySelector(".portal-appearance[open]")');

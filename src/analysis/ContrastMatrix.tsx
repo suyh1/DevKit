@@ -18,7 +18,7 @@ const Matrix = memo(function Matrix({ colors, surface }: Props) {
   return colors.length < 2 ? (
         <p>收藏两种以上颜色后，可比较文字与背景的 WCAG 对比度。</p>
       ) : (
-        <div className="data-table">
+        <div className="data-table contrast-matrix" tabIndex={0} role="region" aria-label="收藏色对比度">
           <table>
             <thead>
               <tr>

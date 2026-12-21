@@ -94,13 +94,14 @@ export function PublishedFileShares({ active }: { active: boolean }) {
             <Folder size={16} /><strong title={item.name}>{item.name}</strong><span>{scopeLabel(item.roots)}</span>
           </button><a className="pl-button pl-download" href={item.href} aria-label={`浏览与下载 ${item.name}`}><ArrowUpRight size={15} />下载</a>
         {share?.id === item.id && <section className="pl-surface pl-share-detail" ref={revealSelection}>
-          <header><div><h2>{share.name}</h2><small>共享范围 · {scopeLabel(share.roots)}</small></div></header>
+          <header><div><h2>{share.name}</h2><small>共享范围 · {scopeLabel(share.roots)}</small></div>
+            <CloseScope close={() => setSelected('')} />
+          </header>
           <div className="pl-share-detail-body">
             <div className="pl-share-detail-title"><h3>共享范围</h3><small>{scopeLabel(share.roots)}</small></div>
             <WorkspaceShortcuts from="file-shares" resource={share.name} />
             <ShareRoots roots={share.roots} />
             {!visible.includes(share) && <p role="status">此共享不在当前筛选结果中。</p>}
-            <CloseScope close={() => setSelected('')} />
           </div>
         </section>}
           </li>)}</ul> : <p className="pl-panel-empty">{shares.length ? '找不到匹配的共享。' : '主机暂无已发布的文件共享。'}</p>}
@@ -215,7 +216,8 @@ export default function FileShares({ active }: { active: boolean }) {
             </button>
         {share?.id === item.id && <section className="pl-surface pl-share-detail" ref={revealSelection}>
           <header><div><h2>{share.name}</h2><small>共享范围 · {scopeLabel(share.roots)}</small></div>
-            <div className="pl-actions"><button className="pl-icon" type="button" title="编辑共享" aria-label={`编辑共享 ${share.name}`} disabled={busy} onClick={() => edit(share)}><Pencil size={16} /></button>
+            <div className="pl-actions"><CloseScope close={() => setSelected('')} />
+              <button className="pl-icon" type="button" title="编辑共享" aria-label={`编辑共享 ${share.name}`} disabled={busy} onClick={() => edit(share)}><Pencil size={16} /></button>
               <button className="pl-icon" type="button" title="移除共享" aria-label={`移除共享 ${share.name}`} disabled={busy} onClick={() => void remove(share)}><Trash2 size={16} /></button></div>
           </header>
           <div className="pl-share-detail-body">
@@ -235,7 +237,6 @@ export default function FileShares({ active }: { active: boolean }) {
             <WorkspaceShortcuts from="file-shares" resource={share.name} />
             <ShareRoots roots={share.roots} allowPaths />
             {!visible.includes(share) && <p role="status">此共享不在当前筛选结果中。</p>}
-            <CloseScope close={() => setSelected('')} />
           </div>
         </section>}
             </li>)}</ul>

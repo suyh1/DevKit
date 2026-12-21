@@ -4,7 +4,8 @@ import { mapAnalysis } from './analysis/catalog';
 import { useId, useState } from 'react';
 import SegmentedControl from './SegmentedControl';
 import NumberStepper from './NumberStepper';
-import { ShieldCheck } from 'lucide-react';
+import { ChevronDown, ShieldCheck } from 'lucide-react';
+import { ShortDetail } from './SurfaceEffects';
 import type { Options, ToolId } from './tools';
 
 type Field = { area?:'input'|'output'|'toolbar'; key: string; label: string; entries?: [string, string][]; min?: number; max?: number; placeholder?: string; secret?: boolean };
@@ -105,12 +106,38 @@ export function hasPanelOptions(id: ToolId, area: 'input' | 'output') {
   if (installedFields.has(id)) return installedFields.get(id)?.some(field=>field.area===area) ?? false;
   return !!(area === 'input' ? inputFields : outputFields)[id];
 }
+
+const parameterNotes: Record<string, [string, string]> = {
+  'json-map': ['查看数组映射示例', '把目标字段 detail.skus 映射到 items[].sku，可依次取出每个商品的 sku。'],
+  'json-path': ['查看路径示例', '用 $.users[*].name 读取所有用户名。键名中含点号时可用 $["user.name"]。'],
+  'csv-json': ['如何保留前导零', '编号、邮编等字段建议保留字符串。使用类型推断时，可在保留列中填写列号，从 1 开始，用逗号分隔。'],
+  properties: ['转义与续行规则', '行尾有奇数个反斜杠时，下一行会接在本行后面。路径里的反斜杠需要写成两个。'],
+  'template-render': ['查看字段示例', '模板中的 {{host}} 和 {{port}} 对应数据中的同名字段。用 {{host}}:{{port}} 可按行生成地址。'],
+  rrule: ['组合规则示例', '按月重复时，先用 BYDAY=MO,TU,WE,TH,FR 筛选周一至周五，再用 BYSETPOS=-1 选择当月最后一个符合条件的日期。'],
+  'type-json': ['根类型怎么填', '输入多份类型声明时，填写要生成示例的类名或接口名。请核对示例字段和可选字段。'],
+  'repro-anonymize': ['原文与字典的用途', '脱敏时输入 SQL、JSON 或日志。还原时使用脱敏文本和配套字典。字典含原值，请分开保管。'],
+  cron: ['五字段如何解读', '从左到右依次是分钟、小时、日、月、星期。示例 0 9 * * 1-5 表示每周一至周五 UTC 09:00。'],
+};
+
+function ParameterHelp({ note }: { note: [string, string] }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return <div className="parameter-help">
+    <button className="text-button" type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+      {note[0]}<ChevronDown size={13} aria-hidden="true" />
+    </button>
+    <div id={id}><ShortDetail open={open}><p>{note[1]}</p></ShortDetail></div>
+  </div>;
+}
+
 export default function ToolOptions({ toolId, options, busy, onChange, area = 'all' }: {
   toolId: ToolId; options: Options; busy: boolean; onChange: (key: string, value: string) => void;
   area?: 'all' | 'input' | 'output' | 'toolbar';
 }) {
   const zoneList = useId();
   const [showSecret, setShowSecret] = useState(false);
+  const noteArea = toolId === 'csv-json' || toolId === 'type-json' ? 'input' : 'toolbar';
+  const note = area === noteArea && Object.hasOwn(parameterNotes, toolId) && parameterNotes[toolId];
   const visibleFields: Field[] = [...(installedFields.get(toolId)?.filter(f=>!f.hideWhen || options[f.hideWhen.key]!==f.hideWhen.value) ?? fields[toolId] ?? []), ...(toolId === 'regex' && options.mode === 'replace' ? [{ key: 'replacement', label: '替换模板', placeholder: '留空删除匹配文本' }] : []), ...(toolId === 'ulid' && options.mode !== 'parse' ? [{ key: 'timestamp', label: '毫秒时间戳', placeholder: '留空使用当前时间' } as Field] : []), ...(toolId === 'json-code' ? options.language === 'java' ? [
     { key: 'javaStyle', label: '生成风格', entries: [['pojo', 'POJO'], ['record', 'Record (Java 16+)']] } as Field,
     { key: 'annotations', label: '字段映射', entries: [['none', '无依赖'], ['jackson', 'Jackson 注解']] } as Field,
@@ -163,7 +190,7 @@ export default function ToolOptions({ toolId, options, busy, onChange, area = 'a
       </div>;
     }
     return <label className={`option field-${field.key}`} key={field.key}><span>{field.label}</span>{field.entries ? <select disabled={busy} value={options[field.key]} onChange={event => onChange(field.key, event.target.value)}>{field.entries.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select> : <TextInput disabled={busy} type={field.secret ? 'password' : 'text'} autoComplete={field.secret ? 'off' : undefined} spellCheck={field.secret ? false : undefined} value={options[field.key] ?? ''} placeholder={field.placeholder} onChange={event => onChange(field.key, event.target.value)} />}</label>;
-  })}{(area === 'all' || area === 'toolbar') && toolId === 'timestamp' && options.mode === 'batch' && <label className="option"><span>目标 IANA 时区</span><TextInput list={zoneList} disabled={busy} value={options.zone ?? 'UTC'} onChange={e => onChange('zone', e.target.value)} /><datalist id={zoneList}>{['UTC','Asia/Shanghai','Asia/Tokyo','Europe/London','Europe/Berlin','America/New_York','America/Los_Angeles'].map(zone => <option key={zone}>{zone}</option>)}</datalist></label>}{notice && (area === 'toolbar' || area === 'all') && <span className="toolbar-hint"><ShieldCheck size={14} />{notice}</span>}</div>;
+  })}{(area === 'all' || area === 'toolbar') && toolId === 'timestamp' && options.mode === 'batch' && <label className="option"><span>目标 IANA 时区</span><TextInput list={zoneList} disabled={busy} value={options.zone ?? 'UTC'} onChange={e => onChange('zone', e.target.value)} /><datalist id={zoneList}>{['UTC','Asia/Shanghai','Asia/Tokyo','Europe/London','Europe/Berlin','America/New_York','America/Los_Angeles'].map(zone => <option key={zone}>{zone}</option>)}</datalist></label>}{notice && (area === 'toolbar' || area === 'all') && <span className="toolbar-hint"><ShieldCheck size={14} />{notice}</span>}{note && <ParameterHelp key={toolId} note={note} />}</div>;
 }
 
 

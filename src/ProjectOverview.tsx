@@ -4,6 +4,7 @@ import { useCardLight } from './tool-card-motion';
 import { useEffect, useState, useRef } from 'react';
 import { type Project, projectResourceIds, changeProjectResource, resourceLimit } from '../shared/projects.mjs';
 import './project-resources.css';
+import { BentoGrid, BentoGridItem } from '../build/ui-sources/bento-grid';
 import { workspaceSearch, type WorkspaceResult } from './workspace-links';
 import { RelatedLink } from './related-workspaces';
 import { remoteAccess, canReadWorkspaceLogs } from './workspace-remote';
@@ -137,15 +138,21 @@ export function ProjectOverview({
   const [open, setOpen] = useState(false),
     [revision, setRevision] = useState(0),
     [loading, setLoading] = useState(false);
-  const [cards, setCards] = useState<Card[]>([]);
-  const [readAt, setReadAt] = useState('');
+  const access = modules.filter(allowed).join(',');
+  const [snapshot, setSnapshot] = useState<{
+    projectId: string; links: Project['resources']; profileId: string; access: string; cards: Card[]; readAt: string;
+  }>();
+  // Keep the old timestamp during a manual refresh only. A different
+  // selection or authorization scope must never inherit the old cards.
+  const current = snapshot?.projectId === project.id && snapshot.links === project.resources && snapshot.profileId === profileId
+    && snapshot.access === access ? snapshot : undefined;
+  const cards = current?.cards ?? [];
   const grid = useRef<HTMLDivElement>(null);
   useCardLight(grid, open && !loading && cards.length > 0, '[data-resource-card]');
   const trigger = useRef<HTMLButtonElement>(null);
   const origin = { name: project.name, id: profileId + ':' + project.id, opener: trigger.current };
   const links = project.resources;
   const restoreCard = useRef('');
-  const access = modules.filter(allowed).join(',');
   const groups = new Map<string,Card[]>();
   for(const card of cards) {
     if(!allowed(card.module)) continue;
@@ -163,10 +170,9 @@ export function ProjectOverview({
     target?.scrollIntoView({block:'nearest'});
   },[open,loading,cards]);
   useEffect(() => {
-    if (!open) return;
+    if (!open) { setSnapshot(undefined); return; }
     let live = true;
     setLoading(true);
-    setCards([]);
     async function load(module: Module): Promise<Card[]> {
       const [id] = projectResourceIds(links,module);
       if (!allowed(module) || (!id && module !== 'monitor')) return [];
@@ -247,8 +253,7 @@ export function ProjectOverview({
       ),
     ).then((all) => {
       if (live) {
-        setCards(all.flat());
-        setReadAt(new Date().toLocaleTimeString());
+        setSnapshot({ projectId: project.id, links, profileId, access, cards: all.flat(), readAt: new Date().toLocaleTimeString() });
         setLoading(false);
       }
     });
@@ -263,28 +268,34 @@ export function ProjectOverview({
       </button>
       {open && (
         <Modal wide title={project.name + ' · 运维总览'} close={() => setOpen(false)}>
-          <div className="devkit-panel">
-            <p>{url || '入口地址待配置'}</p>
-            <button className="text-button" disabled={loading} onClick={() => setRevision((r) => r + 1)}>
-              刷新运行状态
-            </button>
-            {loading ? (
+          <div className="devkit-panel pc-resource-panel">
+            <div className="pc-resource-heading">
+              <p>{url || '入口地址待配置'}</p>
+              <button className="text-button" disabled={loading} onClick={() => setRevision((r) => r + 1)}>
+                {loading ? '正在刷新…' : '刷新运行状态'}
+              </button>
+            </div>
+            {!current ? (
               <Skeleton kind="list" label="读取关联资源…" />
             ) : (
-              <div ref={grid} className="devkit-bento pc-resource-groups">
+              <div ref={grid} aria-busy={loading}>
+              <BentoGrid className="devkit-bento pc-resource-groups">
                 {[...groups.entries()].map(([hostId,list])=>{
                   const host=list.find(item=>item.host)?.host||(window.devkitDesktop?'本机':'共享主机');
                   const problems=list.filter(card=>card.abnormal||card.unavailable||card.detail==='故障').length;
-                  return <div key={hostId}>
-                    <h3>{host} · {list.length} 项 · {problems} 项异常或待核对</h3>
-                    <div className="devkit-bento pc-resource-grid">
+                  return <BentoGridItem key={hostId} className="pc-resource-host"
+                    title={<h3><span>{host}</span><span>{list.length} 项</span>
+                      <span className={problems ? 'needs-review' : ''}>{problems} 项异常或待核对</span>
+                      <small>读取于 {current.readAt}</small></h3>}
+                    description={<div className="devkit-bento pc-resource-grid">
                     {list.map(card=>{
                       const identity=card.module+':'+card.id;
                       const restore=()=>{restoreCard.current=identity;setLoading(true);setOpen(true)};
                       const returnTo=(card.module==='jar'||card.module==='nginx')?{...origin,restore}:origin;
-                      return <section tabIndex={-1} data-resource-card={identity} key={identity}>
+                      return <section tabIndex={-1} data-resource-card={identity} key={identity}
+                        data-review={card.abnormal || card.unavailable || card.detail === '故障' || undefined}>
                         <strong>{card.name}</strong>
-                        <small>{labels[card.module]} · 读取于 {readAt}</small>
+                        <small>{labels[card.module]}</small>
                         <p>{card.detail}</p>
                         {card.fault && <p>最近故障 · {card.fault}</p>}
                         {card.id && !card.unavailable && (
@@ -299,10 +310,10 @@ export function ProjectOverview({
                         )}
                       </section>;
                     })}
-                    </div>
-                  </div>;
+                    </div>} />;
                 })}
                 {!groups.size&&<p>暂无可查看的关联资源。</p>}
+              </BentoGrid>
               </div>
             )}
           </div>

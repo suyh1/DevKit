@@ -209,7 +209,7 @@ export default function SftpPreview({ session, local, remote, only, add, close }
           (displayed.length ? (
             <div ref={list} tabIndex={-1} className="sftp-preview-list" aria-label="目录差异">
               {displayed.map((r, i) => (
-                <label key={i} className="sftp-preview-row">
+                <label key={i} className="sftp-preview-row" data-state={r.status}>
                   <input
                     type="checkbox"
                     aria-label={r.relative}

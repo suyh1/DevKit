@@ -674,7 +674,11 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
     {diagnostic && <Modal title={`连接诊断 · ${diagnostic.host.name}`} closeLabel="关闭连接诊断" close={() => { focusHost(diagnostic.host.id); setDiagnostic(undefined); setError(''); }} busy={busy}>
       <p className="lan-note">检测时间 {new Date(diagnostic.result.checkedAt).toLocaleString()}</p>
       <ul className="lan-diagnostic" aria-label="诊断结果">{diagnostic.result.checks.map(check => <li key={check.name}>
-        <strong>{check.name}</strong><span data-state={check.state}>{check.state === 'pass' ? '通过' : check.state === 'skip' ? '跳过' : check.detail === diagnostic.result.fingerprint ? '待核对' : '失败'}</span><small>{check.detail}</small>
+        <strong>{check.name}</strong>
+        <span data-state={check.state === 'fail' && check.detail === diagnostic.result.fingerprint ? 'review' : check.state}>
+          {check.state === 'pass' ? '通过' : check.state === 'skip' ? '跳过' : check.detail === diagnostic.result.fingerprint ? '待核对' : '失败'}
+        </span>
+        <small data-fingerprint={check.detail === diagnostic.result.fingerprint || undefined}>{check.detail}</small>
       </li>)}</ul>
       {error && <p className="pc-error" role="alert">{error}</p>}
       <footer><ModalCancel />{diagnostic.result.fingerprint && allowed('edit') && <button className="run-button" disabled={busy} onClick={() => void task(async () => {

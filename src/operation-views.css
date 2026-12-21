@@ -342,3 +342,20 @@
     overflow-wrap: anywhere;
   }
 }
+
+.network-operations, .network-operations .ops-card, .network-operations .ops-list,
+.network-operations .ops-list-item { grid-template-columns: minmax(0, 1fr); }
+.network-operations .ops-list-item-head button { min-width: 0; text-align: start; white-space: normal; overflow-wrap: anywhere; }
+.network-operations .ops-toolbar > .ops-badge { white-space: normal; border-radius: 6px; }
+.network-operations .ops-search input { min-width: 0; }
+.network-preview-host code { user-select: all; overflow-wrap: anywhere; }
+.network-preview-host { color: var(--accent); overflow-wrap: anywhere; }
+.network-operations .network-unsaved { color: var(--warning); }
+.network-operations .ops-list-item[aria-current=true] { box-shadow: inset 3px 0 var(--accent); }
+.network-operations .ops-list-item[data-enabled=true] label { color: var(--success); }
+.network-operations .ops-list-item-head label { flex-shrink: 0; }
+.network-operations .ops-badge, .network-operations .port-results { font-variant-numeric: tabular-nums; }
+.network-operations .port-results td:first-child { font-weight: 600; color: var(--accent); }
+.network-operations .port-actions details[open] > summary { color: var(--accent); font-weight: 600; }
+.network-operations .port-results tr:has(details[open]) { background: var(--tint); }
+.network-operations .port-address code, .network-operations .port-pid code { user-select: all; }

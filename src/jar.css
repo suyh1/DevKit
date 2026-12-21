@@ -163,3 +163,21 @@
   .jar-output-dialog .jar-console-input input { grid-column: 1 / -1; }
   .jar-output-dialog .jar-console pre { max-height: 23dvh; }
 }
+
+.jar-summary, .jar-table, .jar-console-control, .jar-replace-progress { font-variant-numeric: tabular-nums; }
+.jar-table .jar-host-group th { overflow-wrap: anywhere; }
+.jar-table .jar-instance td { overflow-wrap: anywhere; }
+/* The collapsed path is ellipsized. Its full text must not determine the
+   table's intrinsic width and push the action column outside the viewport. */
+.jar-table .jar-instance .path-summary { contain: inline-size; }
+.jar-table .jar-group-toggle { color: var(--accent); }
+.jar-table .jar-instance-title strong { min-width: 0; overflow-wrap: anywhere; }
+.jar-table .jar-instance .jar-status.running { color: var(--success); background: var(--success-tint); }
+.jar-table .jar-instance .jar-status.exited { color: var(--warning); background: var(--warning-tint); }
+.jar-table .jar-instance:is([data-linked], :focus-within) > td:first-child { box-shadow: inset 3px 0 var(--accent); }
+.jar-table .jar-instance .jar-target { color: var(--accent); }
+.jar-table .jar-instance .jar-advanced > summary { font-weight: 550; }
+.jar-row-actions .text-button.jar-danger, .jar-console-control .jar-danger { color: var(--error); }
+.jar-replace-path { user-select: text; overflow-wrap: anywhere; }
+.jar-replace-progress { padding: 8px 12px; border-inline-start: 3px solid var(--accent); background: var(--tint); }
+.jar-console-input:focus-within { border-color: var(--accent); }

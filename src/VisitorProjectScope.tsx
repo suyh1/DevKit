@@ -86,7 +86,7 @@ export default function VisitorProjectScope({ visitor, rows, error, refresh, glo
               }} />仅看已选</label>}
             </div>
             {restricted && !count && <p>尚未分配项目，访客将看到空清单。</p>}
-            {restricted && selected.size > count && <p>{selected.size - count} 项已失效。恢复同一标识的项目会重新生效。
+            {restricted && selected.size > count && <p className="sharing-scope-warning">{selected.size - count} 项已失效。恢复同一标识的项目会重新生效。
               <button type="button" className="text-button" onClick={() => select([...selected].filter(id => !currentIds.has(id)), false)}>移除失效授权</button></p>}
             {!!rows.length && <details key={mode} open={restricted}>
               <summary>{restricted ? '选择档案中的项目' : '预览整栏项目'}</summary>
@@ -94,7 +94,7 @@ export default function VisitorProjectScope({ visitor, rows, error, refresh, glo
                 onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }}
                 onChange={e => { setQuery(e.target.value); move(0); }} />
               {restricted && visible.length > 0 && <div className="scope-tools">
-                <span>匹配 {matches.length} 项 · 本页已选 {visible.filter(row => selected.has(row.id)).length} 项</span>
+                <span>匹配 {matches.length} 项 · <strong>本页已选 {visible.filter(row => selected.has(row.id)).length} 项</strong></span>
                 <button type="button" className="text-button" onClick={() => select(visible.map(row => row.id), true)}>选择本页 {visible.length} 项</button>
                 <button type="button" className="text-button" onClick={() => select(visible.map(row => row.id), false)}>取消本页</button>
               </div>}

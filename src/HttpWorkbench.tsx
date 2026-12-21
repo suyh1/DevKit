@@ -36,6 +36,18 @@ function initialCollection() {
     return { entries: [] as HttpEntry[], error: '本地请求集合无法读取，原记录已保留；请导入备份或检查浏览器存储。' };
   }
 }
+// The collection is validated at save/import. Read just the visible entries
+// once per config, even when the request body editor changes on every key.
+function SavedMethod({ config }: { config: string }) {
+  const method = useMemo(() => {
+    try {
+      const value: unknown = JSON.parse(config).method ?? 'GET';
+      return typeof value === 'string' ? value : '';
+    } catch { return ''; }
+  }, [config]);
+  return <span className="http-saved-method">{method}</span>;
+}
+
 export default function HttpWorkbench({
   active,
   initial,
@@ -366,6 +378,7 @@ export default function HttpWorkbench({
             {pageEntries.map((entry) => (
               <div className={selected === entry.id ? 'selected' : ''} key={entry.id} data-motion-key={entry.id}>
                 <button
+                  aria-current={selected === entry.id || undefined}
                   disabled={!!running}
                   onClick={() =>
                     void allowReplace().then((allow) => {
@@ -373,8 +386,9 @@ export default function HttpWorkbench({
                     })
                   }
                 >
-                  {entry.name}
-                  <small>{entry.sensitive ? '含明文请求数据' : '已排除鉴权与正文'}</small>
+                  <SavedMethod config={entry.config} />
+                  <span>{entry.name}</span>
+                  <small data-sensitive={entry.sensitive}>{entry.sensitive ? '含明文请求数据' : '已排除鉴权与正文'}</small>
                 </button>
                 <button
                   className="icon-button"

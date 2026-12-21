@@ -4,6 +4,10 @@
   overflow-wrap: anywhere;
 }
 .transfer-review > section { margin-block: 8px; }
+.transfer-review .transfer-pause { color: var(--warning); background: var(--warning-tint); }
+.transfer-review [aria-expanded=true], .transfer-review [role=status] { color: var(--accent); }
+.transfer-review :is(header, [role=status]) { font-variant-numeric: tabular-nums; }
+.transfer-review .transfer-review-list > li:focus-within { border-color: var(--accent); }
 .transfer-review header { flex-wrap: wrap; }
 .transfer-review header > button { max-width: 100%; white-space: normal; }
 .transfer-review .transfer-review-list {
@@ -34,6 +38,7 @@
 }
 .transfer-review-route > div { min-width: 0; }
 .transfer-review-route small { color: var(--muted); }
+.transfer-review-route > div:last-child small { color: var(--accent); font-weight: 600; }
 .transfer-review-route code {
   display: block;
   white-space: pre-wrap;

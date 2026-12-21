@@ -13,6 +13,7 @@ import { OfflineFolder, OfflineNotices, PluginDownloads, useOfflineLibrary } fro
 import { LanNotices, LanSource, useLanLibrary } from './LanPluginLibrary';
 import { PluginShareBanner, PluginShareSetup, type PluginShare } from './PluginSharing';
 import SegmentedControl from './SegmentedControl';
+import { ShortDetail } from './SurfaceEffects';
 import { catalogLabels, type CatalogLanguage, directory, logicalKey } from './plugin-directory';
 import './official-plugins.css';
 
@@ -48,6 +49,7 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
   intent?: PluginIntent; share: PluginShare; onTryTheme?: (key:string)=>void;
 }) {
   const [checking, setChecking] = useState(false);
+  const [showCommand, setShowCommand] = useState(false);
   const [onlineError, setOnlineError] = useState('');
   const grid = useRef<HTMLDivElement>(null);
   const visit = useRef(0);
@@ -399,8 +401,11 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
       {view === 'catalog' && onlineError && <p role="alert">{onlineError} {plugins.length ? '当前显示上次校验过的在线目录。' : '可以查看本机已安装的插件，或切换到离线安装。'} <button className="text-button" disabled={checking} onClick={() => void checkUpdates()}>重试</button></p>}
       {offline && !loading && <OfflineNotices library={library} openCatalog={() => switchSource('catalog')} retry={() => void loadFolder('scan')} missing={missing} />}
       {lan && !loading && <LanNotices library={network} openCatalog={() => switchSource('catalog')} missing={missing} />}
-      <details className="official-plugin-command"><summary>从命令行管理插件</summary>
-        <p>在新终端运行 <code>devkit plugin list</code> 查看已安装状态，或用 <code>devkit plugin --help</code> 查看所有操作。</p>
+      <details className="official-plugin-command" onToggle={event => setShowCommand(event.currentTarget.open)}>
+        <summary>从命令行管理插件</summary>
+        <ShortDetail open={active && showCommand}>
+          <p>在新终端运行 <code>devkit plugin list</code> 查看已安装状态，或用 <code>devkit plugin --help</code> 查看所有操作。</p>
+        </ShortDetail>
         {command && <p role="status">{command.message} {command.path && <code>{command.path}</code>}
           {!command.installed && <button type="button" className="text-button" disabled={registering} onClick={() => void checkCommand(true)}>重试注册</button>}</p>}
       </details>

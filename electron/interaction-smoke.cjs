@@ -85,7 +85,8 @@ module.exports = async function interactionSmoke(window) {
     assert.equal(await js(`${control('.input-card')}.checkVisibility()`), false);
 
     window.setContentSize(800, 610);
-    await wait(`${pane}.scrollHeight > ${pane}.clientHeight`);
+    const documentArea = control('.text-workbench[data-narrow] > .tool-document');
+    await wait(`${documentArea}?.scrollHeight > ${documentArea}?.clientHeight`);
     const anchor = control('.json-editor-settings > button');
     const menu = control('.json-editor-settings .action-popover');
     for (const close of ['keyboard', 'scroll']) {
@@ -96,10 +97,34 @@ module.exports = async function interactionSmoke(window) {
       } else {
         await js(`${menu}.dispatchEvent(new Event('scroll'))`);
         assert.equal(await js(`${menu}.matches(':popover-open')`), true);
-        await js(`${pane}.scrollTop = ${pane}.scrollTop ? 0 : 100`);
+        await js(`${documentArea}.scrollTop = ${documentArea}.scrollTop ? 0 : 100`);
       }
       await wait(`${anchor}.ariaExpanded === 'false' && !${menu}.matches(':popover-open')`);
       if (close === 'keyboard') assert.equal(await js(`document.activeElement === ${anchor}`), true);
+    }
+    for (const name of ['CSV 数据体检', 'TOTP / HOTP 动态口令调试']) {
+      window.setContentSize(1360, 820);
+      await openTool(name);
+      window.setContentSize(390, 844);
+      const dock = control('.mobile-task-actions');
+      await wait(`${documentArea}?.clientHeight > 0 && ${dock}.offsetHeight > 0`);
+      const hits = await js(`(async () => {
+        const controls = [...${documentArea}.querySelectorAll('.input-card .editor-actions button, .input-card .editor-footer button')]
+          .filter(button => button.offsetWidth && (button.textContent === '示例' ||
+            ['导入文本文件', '粘贴输入内容', '清空输入', '最大化输入区'].includes(button.getAttribute('aria-label'))));
+        const hit = el => {
+          const box = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(box.x + box.width/2, box.y + box.height/2));
+        };
+        const results = [];
+        for (const button of controls) {
+          button.focus();
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          results.push(hit(button) && hit(${dock}.lastElementChild));
+        }
+        return results;
+      })()`);
+      assert.ok(hits.length >= 5 && hits.every(Boolean), name + ' controls and quick actions must both be reachable');
     }
   } finally {
     window.setContentSize(...size);

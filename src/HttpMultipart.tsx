@@ -55,7 +55,14 @@ export default function HttpMultipart({ fields, change, disabled, issue = fields
         {fields.map((row, index) => <div className="http-multipart-row" key={index}>
           <TextInput aria-label={`表单字段名称 ${index + 1}`} placeholder="字段名" value={row.name} maxLength={255} onChange={event => patch(index, { name: event.target.value })} />
           <select aria-label={`表单字段类型 ${index + 1}`} value={row.kind} onChange={event => patch(index, { kind: event.target.value === 'file' ? 'file' : 'text', file: undefined })}><option value="text">文本</option><option value="file">文件</option></select>
-          {row.kind === 'text' ? <TextInput aria-label={`表单字段值 ${index + 1}`} placeholder="文本值" value={row.value} onChange={event => patch(index, { value: event.target.value })} /> : <div><label className="file-pick-button" htmlFor={`${join}-${index}`}>选择文件</label><input id={`${join}-${index}`} className="sr-only" type="file" aria-label={`选择表单文件 ${index + 1}`} onChange={event => { patch(index, { file: event.target.files?.[0] }); event.target.value = ''; }} /><small>{row.file ? `${row.file.name} · ${row.file.size.toLocaleString()} B` : '未选择文件'}</small></div>}
+          {row.kind === 'text' ? <TextInput aria-label={`表单字段值 ${index + 1}`} placeholder="文本值" value={row.value} onChange={event => patch(index, { value: event.target.value })} /> : <div className="http-upload-file">
+            <label className="file-pick-button" htmlFor={`${join}-${index}`}>选择文件</label>
+            <input id={`${join}-${index}`} className="sr-only" type="file" aria-label={`选择表单文件 ${index + 1}`} onChange={event => { patch(index, { file: event.target.files?.[0] }); event.target.value = ''; }} />
+            {row.file ? <div>
+              <small tabIndex={0} title={row.file.name}>{row.file.name}</small>
+              <small>{row.file.size.toLocaleString()} B</small>
+            </div> : <small>未选择文件</small>}
+          </div>}
           <button type="button" className="icon-button" aria-label={`移除表单字段 ${index + 1}`} onClick={() => {
             focusRow.current = Math.max(0, Math.min(index, fields.length - 2));
             change(fields.length > 1 ? fields.filter((_, i) => index !== i) : [multipartField()]);

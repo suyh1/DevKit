@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { prepareUI } from './scripts/ui-sources.mjs';
 import security from './electron/security.json' with { type: 'json' };
 // Vite records each worker entry as an asset, but its split imports belong
 // to a separate build. Link only that worker's output to its importing chunk
@@ -7,6 +8,11 @@ import security from './electron/security.json' with { type: 'json' };
 const workerFiles = new Map<string,string[]>();
 export default defineConfig({
   plugins: [react(), {
+    name: 'verified-ui-sources',
+    async config(_config, env) {
+      if (!env.isPreview) await prepareUI();
+    },
+  }, {
     name: 'runtime-chunks',
     enforce: 'post',
     generateBundle(_, bundle) {

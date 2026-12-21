@@ -1,3 +1,4 @@
+import { SummaryNumber } from './SurfaceEffects';
 import { toolClient } from './tool-clients';
 import { TextInput } from './TextControl';
 import { useMemo, useState, type ReactNode } from 'react';
@@ -71,7 +72,7 @@ function EnvChanges({ text, source, target }: { text: string; source: string; ta
       options={Object.entries(groups).map(([name, items]) => ({ value: name, label: name + ' · ' + items.length }))}
       onChange={name => { setRevealed(null); setGroup(name); setPage(0); }} />
     {keys.slice(current * 50, current * 50 + 50).map(key => <MotionDetails key={key} className="workbench-disclosure env-change">
-      <summary><code>{key}</code></summary>
+      <summary><span aria-hidden="true" className="env-symbol">{group === '仅左侧' ? '−' : group === '仅右侧' ? '+' : '↔'}</span><code>{key}</code></summary>
       <button type="button" className="text-button" aria-pressed={revealed === key} onClick={() => setRevealed(revealed === key ? null : key)}>{revealed === key ? '隐藏两侧值' : '显示两侧值'}</button>
       <dl className="disclosure-scroll">{[0, 1].map(i => <div key={i}>
         <dt>{i === 0 ? '左侧' : '右侧'}</dt>
@@ -99,7 +100,7 @@ export default function ToolResult({ id, text, source, options, expected, onExpe
   if (text.length > 300_000) return <p className="preview-note">结果较大，请使用源码视图或导出文件查看完整内容。</p>;
   if (id === 'json-path') {
     const matches = jsonMatches;
-    return <section><p className="preview-note">命中 {matches.length} 项</p>
+    return <section><p className="preview-note">命中 {matches.length} 项{!matches.length && ' · 未找到匹配值，请核对字段路径'}</p>
       <ResultTable records={[[ '来源路径', '原始值' ], ...matches.map(({ path, node }) => [path, node.raw])]} />
     </section>;
   }
@@ -128,7 +129,7 @@ export default function ToolResult({ id, text, source, options, expected, onExpe
   if (id === 'cron') return <div className="schedule-result"><Fields data={{ '表达式': data.expression, '时区': data.timezone, '严格晚于': data.after }} onCopy={onCopy} /><TimeScrubber times={data.matches as string[]} zone={String(data.timezone)} /><ol className="schedule-timeline">{(data.matches as string[]).map((time, index) => <li key={time}><span>{String(index + 1).padStart(2, '0')}</span><time dateTime={time}>{time.replace('T', ' ').replace('.000Z', ' UTC')}</time><MotionButton variant="copy" className="icon-button" aria-label={`复制触发时间 ${index + 1}`} onClick={() => onCopy(time)}><Copy size={13} /></MotionButton></li>)}</ol><p className="preview-note">{data.complete ? '已找到全部预览时间。' : '搜索窗口内未找到足够的触发时间。'}{display(data.note)}</p></div>;
   if (id === 'text-stats') {
     const labels: Record<string, string> = { utf8Bytes: 'UTF-8 字节', utf16Units: 'UTF-16 单元', unicodeCodePoints: 'Unicode 码点', graphemeClusters: '可见字符簇', words: '单词', lines: '行数', nonEmptyLines: '非空行', whitespaceCodePoints: '空白码点' };
-    return <div className="stats-result"><div className="metric-grid">{Object.entries(labels).map(([key, label]) => <div key={key}><span>{label}</span><strong>{Number(data[key]).toLocaleString()}</strong></div>)}</div><Fields data={{ '换行统计': data.lineEndings }} onCopy={onCopy} /><p className="preview-note">{display(data.note)}</p></div>;
+    return <div className="stats-result"><div className="metric-grid">{Object.entries(labels).map(([key, label]) => <div key={key}><span>{label}</span><strong>{key === 'utf8Bytes' && String(data[key]) === Number(data[key]).toLocaleString() ? <SummaryNumber value={Number(data[key])} /> : Number(data[key]).toLocaleString()}</strong></div>)}</div><Fields data={{ '换行统计': data.lineEndings }} onCopy={onCopy} /><p className="preview-note">{display(data.note)}</p></div>;
   }
   if (id === 'ipv4') return <div className="subnet-result"><div className="subnet-summary"><span className="result-kicker">NETWORK / PREFIX</span><strong>{display(data.cidr)}</strong><div className="subnet-bits" aria-label={`网络位 ${data.prefix}，主机位 ${32 - Number(data.prefix)}`}>{Array.from({ length: 32 }, (_, index) => <span className={index < Number(data.prefix) ? 'network-bit' : ''} key={index} />)}</div><small>网络位 {display(data.prefix)} · 主机位 {32 - Number(data.prefix)}</small></div><Fields data={{ '子网掩码': data.netmask, '反掩码': data.wildcard, '网络地址': data.network, '广播地址': data.broadcast, '首个主机': data.firstHost, '末个主机': data.lastHost, '地址总数': data.totalAddresses, '可用主机': data.usableHosts }} onCopy={onCopy} /><p className="preview-note">{display(data.note)}</p></div>;
   if (id === 'chmod') return <div className="permission-result"><div className="permission-value"><strong>{display(data.octal)}</strong><code>{display(data.symbolic)}</code></div><Fields data={{ '八进制权限': data.octal, '所有者': (data.groups as { symbolic: string }[])[0].symbolic, '所属组': (data.groups as { symbolic: string }[])[1].symbolic, '其他人': (data.groups as { symbolic: string }[])[2].symbolic, '特殊权限': data.special, '命令参考（不执行）': data.command }} onCopy={onCopy} /><p className="preview-note">{display(data.note)}</p></div>;

@@ -14,6 +14,10 @@ function processingCanvas(w: number, h: number) {
   if (!w || !h || w * h > 24_000_000) throw Error('单幅图片上限为 2400 万像素');
   return new OffscreenCanvas(w, h);
 }
+function context2d(c: HTMLCanvasElement | OffscreenCanvas) {
+  // TypeScript widens the overload when both canvas implementations are present.
+  return c.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+}
 function encode(c: HTMLCanvasElement | OffscreenCanvas, type = 'image/png', quality?: number) {
   if ('convertToBlob' in c) return c.convertToBlob({ type, quality });
   return new Promise<Blob>((resolve, reject) =>
@@ -41,7 +45,7 @@ async function load(file: File) {
   const img = await createImageBitmap(file).catch(() => { throw Error('无法解码图片，请确认文件格式和内容完整'); });
   try {
     const c = processingCanvas(img.width, img.height);
-    c.getContext('2d')!.drawImage(img, 0, 0);
+    context2d(c).drawImage(img, 0, 0);
     return c;
   } finally {
     img.close();
@@ -53,17 +57,17 @@ export async function imageReport(id: string, file: File, o: Opt): Promise<Image
     h = source.height;
   if (id === 'qr-code') {
     const { default: read } = await import('jsqr'),
-      pixels = source.getContext('2d')!.getImageData(0, 0, w, h),
+      pixels = context2d(source).getImageData(0, 0, w, h),
       code = read(pixels.data, w, h);
     if (!code) throw Error('没有识别到二维码，请选择边缘完整的清晰原图');
     return { summary: '已识别二维码', text: code.data, files: [] };
   }
   if (id === 'vision-sim') {
     const mode = (o.mode || 'deuteranopia') as VisionMode;
-    const pixels = source.getContext('2d')!.getImageData(0, 0, w, h);
+    const pixels = context2d(source).getImageData(0, 0, w, h);
     const { data, stats } = transformVisionPixels(pixels.data, w, h, mode);
     const result = processingCanvas(w, h);
-    const ctx = result.getContext('2d')!;
+    const ctx = context2d(result);
     ctx.putImageData(new ImageData(data, w, h), 0, 0);
     return {
       summary: stats,

@@ -16,6 +16,16 @@
   min-width: 0;
   margin: 0 8px 8px;
   overflow-wrap: anywhere;
+  border-inline-start: 3px solid var(--accent);
+}
+.pl-directory .pl-share-detail > header { flex-wrap: wrap; }
+.pl-directory .pl-share-detail .pl-share-roots {
+  max-block-size: min(40dvh, 28rem);
+  overflow: auto;
+  scroll-padding-block: 8px;
+}
+.pl-directory .pl-share-detail .pl-share-roots li:focus-within {
+  background: var(--pl-wash);
 }
 .pl-directory .pl-share-detail-body,
 .pl-directory .pl-share-roots > li > div {
@@ -41,9 +51,7 @@
   flex-wrap: wrap;
   min-width: 0;
 }
-.pl-directory .pl-share-close {
-  justify-self: start;
-}
+.pl-directory .pl-share-close { flex: none; }
 @container (max-width: 540px) {
   .pl-directory .pl-share-labels {
     display: none;

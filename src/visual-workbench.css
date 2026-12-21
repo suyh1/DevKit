@@ -26,3 +26,25 @@
 
 .qr-settings[open] { display:grid; gap:12px; }
 @media(min-width:781px){.qr-settings>summary{display:none;}}
+.visual-workbench .visual-layout :is(.visual-controls, .visual-preview) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.visual-workbench .visual-layout .visual-title { min-width: 0; overflow-wrap: anywhere; }
+.visual-workbench .visual-layout > section > .visual-title {
+  line-height: 1.45; padding-bottom: 12px; border-bottom: 1px solid var(--line);
+}
+.visual-workbench .visual-preview > .visual-export { min-width: 0; padding-top: 8px; }
+.visual-workbench .visual-export > code, .visual-workbench .flex-axis {
+  color: var(--text); font: 12px/1.6 var(--font-mono); padding: 4px 8px; background: var(--soft); border-radius: 6px;
+}
+.visual-workbench .visual-preview pre { max-height: min(36dvh, 22rem); overflow: auto; overflow-wrap: anywhere; }
+.visual-workbench .visual-controls .option > span { white-space: normal; overflow-wrap: anywhere; }
+.visual-workbench .flex-scroll { max-height: min(48dvh, 36rem); }
+.visual-workbench .ms-layer-card:focus-within { border-color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
+.visual-workbench .ms-layer-list { scroll-padding-block: 8px; }
+.visual-workbench .ms-playback .ms-inline-actions { flex-wrap: wrap; }
+.visual-workbench .ms-playback .ms-inline-actions .run-button { min-height: 38px; }
+@container (max-width: 470px) {
+  .visual-workbench .visual-controls .option:has(.number-stepper) { grid-column: 1/-1; }
+  .visual-workbench .visual-preview > .visual-export { flex-wrap: wrap; }
+}

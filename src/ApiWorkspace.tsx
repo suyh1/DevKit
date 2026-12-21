@@ -4,6 +4,7 @@ import { useContentWidth, focusVisible } from './surface-layout';
 import { TextInput } from './TextControl';
 import type { Notify } from './ToastStack';
 import { navigateTabList } from './tab-navigation';
+import { TabHighlight } from './SurfaceEffects';
 import { canWriteWorkspace, remoteAccess } from './workspace-remote';
 import { newProjectId } from './project-api';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -118,6 +119,7 @@ export default function ApiWorkspace({
     [history, setHistory] = useState<ApiHistory[]>([]);
   const frame = useRef<HTMLElement>(null);
   const directoryToggle = useRef<HTMLButtonElement>(null);
+  const viewTabs = useRef<HTMLDivElement>(null);
   const width = useContentWidth(frame);
   const narrow = width > 0 && width < 788;
   const [directoryOpen,setDirectoryOpen] = useState<boolean>();
@@ -852,6 +854,7 @@ export default function ApiWorkspace({
                   <div className="api-view-toolbar">
                     <div
                       className="api-tabs"
+                      ref={viewTabs}
                       role="tablist" onKeyDown={navigateTabList}
                       aria-label="API接口视图"
                     >
@@ -864,6 +867,7 @@ export default function ApiWorkspace({
                         return (
                           <button
                             key={id as string}
+                            data-view={id as string}
                             role="tab"
                             aria-selected={view === id}
                             tabIndex={view === id ? 0 : -1}
@@ -875,6 +879,7 @@ export default function ApiWorkspace({
                           </button>
                         );
                       })}
+                      {active && <TabHighlight group={viewTabs} value={view} />}
                     </div>
                     <label>
                       当前环境
