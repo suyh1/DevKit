@@ -1,9 +1,120 @@
 import { describe, expect, it } from 'vitest';
-import { emptySharingServices } from '../shared/sharing.mjs';
+import { emptySharingServices, sharingServices, visitorServices } from '../shared/sharing.mjs';
 import { createPluginRegistry, type PluginRegistry } from '../shared/workspace-plugins.mjs';
 import { registeredSharingServices, sharingChanges } from './Sharing';
 import { projectScopeRows, scopedVisitor } from './VisitorProjectScope';
 import { initialState } from '../shared/projects.mjs';
+import { batchVisitorGrants, changeVisitorGrant, visitorProblem, type SharingService } from './sharing-grants';
+import type { ProjectScope, SharingVisitor } from './project-api';
+
+describe('visitor form validation', () => {
+  const existing = { name: 'Café', hasPassword: true, services: emptySharingServices() };
+
+  it('locates the second name after trimming and Unicode normalization', () => {
+    for (const name of ['Café', ' Café ', 'Cafe\u0301']) {
+      expect(visitorProblem([existing, { ...existing, name }])).toMatchObject({
+        index: 1, field: 'name', message: expect.stringContaining('重复'),
+      });
+    }
+    for (const name of ['  ', 'bad/name', '示'.repeat(49)]) {
+      expect(visitorProblem([{ ...existing, name }])).toMatchObject({ index: 0, field: 'name' });
+    }
+    expect(visitorProblem([existing, { ...existing, name: '访客_2.测试-组' }])).toBeUndefined();
+  });
+
+  it('preserves a saved password only for an existing row, even when a new row reuses its name', () => {
+    expect(visitorProblem([existing])).toBeUndefined();
+    expect(visitorProblem([{ ...existing, password: '' }])).toBeUndefined();
+    const replacement = { name: existing.name, services: emptySharingServices() };
+    for (const password of [undefined, '', 'short']) {
+      expect(visitorProblem([{ ...replacement, password }])).toMatchObject({ index: 0, field: 'password' });
+    }
+    expect(visitorProblem([{ ...existing, password: '1234567' }])).toMatchObject({ index: 0, field: 'password' });
+    expect(visitorProblem([{ ...existing, password: 'p'.repeat(129) }])).toMatchObject({ index: 0, field: 'password' });
+    expect(visitorProblem([{ ...replacement, password: '12345678' }])).toBeUndefined();
+  });
+});
+
+describe('visitor permission changes', () => {
+  const section: SharingService = {
+    id: 'sample', name: '示例栏目', description: '',
+    permissions: [
+      { key: 'rename', label: '改名', detail: '', extension: true, risk: 'write' },
+      { key: 'remove', label: '移除', detail: '', extension: true, risk: 'destructive' },
+      // This extension uses a familiar name without declaring its risk.
+      { key: 'edit', label: '编辑', detail: '', extension: true },
+    ],
+  };
+  const project: SharingService = {
+    id: 'projects', name: '项目中心', description: '',
+    permissions: ['edit', 'probe', 'configBackup'].map(key => ({ key, label: key, detail: '' })),
+  };
+  function fixture() {
+    const global = emptySharingServices([section]);
+    global.sample = { enabled: true, rename: true, remove: false, edit: true };
+    global.transfer = { enabled: true, edit: false };
+    global.projects = { enabled: true, edit: true, probe: true, configBackup: true };
+    const visitor: SharingVisitor = { name: 'reviewer', services: emptySharingServices([section]) };
+    visitor.services.sample = { enabled: true, rename: true, remove: true, edit: true };
+    visitor.services.transfer = { enabled: true, edit: true };
+    return { visitor, global };
+  }
+
+  it('reopens a disabled section without resurrecting any previous write grants', () => {
+    const { visitor } = fixture();
+    const off = changeVisitorGrant(visitor, 'sample', 'enabled', false);
+    const on = changeVisitorGrant(off, 'sample', 'enabled', true);
+    expect(off.services.sample.enabled).toBe(false);
+    expect(sharingServices(on, [section]).sample).toEqual({ enabled: true, rename: false, remove: false, edit: false });
+    expect(visitor.services.sample.rename).toBe(true);
+  });
+
+  it('can revoke an individual permission while the host has paused it', () => {
+    const { visitor, global } = fixture();
+    global.sample.rename = false;
+    expect(visitorServices(global, visitor.services).sample.rename).toBe(false);
+    const revoked = changeVisitorGrant(visitor, section.id, 'rename', false);
+    global.sample.rename = true;
+    expect(visitorServices(global, visitor.services).sample.rename).toBe(true);
+    expect(visitorServices(global, revoked.services).sample.rename).toBe(false);
+    expect(revoked.services.sample.enabled).toBe(true);
+  });
+
+  it('leaves paused sections untouched during grants but can explicitly clear them', () => {
+    const { visitor, global } = fixture();
+    global.sample.enabled = false;
+    for (const mode of ['readonly', 'mirror'] as const) {
+      expect(batchVisitorGrants(visitor, global, [section], mode).services.sample).toEqual(visitor.services.sample);
+    }
+    const cleared = batchVisitorGrants(visitor, global, [section], 'clear');
+    global.sample.enabled = true;
+    expect(visitorServices(global, cleared.services).sample.enabled).toBe(false);
+    expect(cleared.services.transfer).toEqual(visitor.services.transfer);
+  });
+
+  it.each(['readonly', 'mirror', 'clear'] as const)('applies %s only to shown sections without widening project scope', mode => {
+    const { visitor, global } = fixture();
+    const scope: ProjectScope = { version: 1, mode: 'selected', allow: ['profile-a:one'] };
+    const limited = scopedVisitor(visitor, scope);
+    const changed = batchVisitorGrants(limited, global, [section, project], mode);
+    expect(changed.services.sample).toEqual({ enabled: mode !== 'clear', rename: mode === 'mirror', remove: false, edit: false });
+    expect(changed.services.transfer).toEqual({ enabled: true, edit: true });
+    expect(changed.projectScope).toEqual(scope);
+    expect(changed.services.projects).toEqual({ enabled: mode !== 'clear', edit: false, probe: false, configBackup: false });
+    expect(global.sample.edit).toBe(true);
+    expect(limited.services.sample.remove).toBe(true);
+  });
+
+  it('keeps closed projects closed during mirror and reopens them with an empty selection only on explicit action', () => {
+    const { visitor, global } = fixture();
+    const closed = scopedVisitor(visitor, { version: 1, mode: 'closed' });
+    const mirrored = batchVisitorGrants(closed, global, [project], 'mirror');
+    expect(mirrored.services.projects.enabled).toBe(false);
+    const reopened = changeVisitorGrant(mirrored, 'projects', 'enabled', true);
+    expect(reopened.projectScope).toEqual({ version: 1, mode: 'selected', allow: [] });
+    expect(reopened.services.projects).toEqual({ enabled: true, edit: false, probe: false, configBackup: false });
+  });
+});
 
 it('counts only effective permission changes, including revocation by disabling the service', () => {
   const catalog = [{ id: 'http', name: '接口', description: '', permissions: [{ key: 'send', label: '发送', detail: '' }] }];

@@ -13,14 +13,16 @@ import {
   useState,
 } from "react";
 import type { ReactNode } from "react";
-import { Radio, RefreshCw, Plus, CheckCheck, Shield, Sparkles, RotateCcw, Search, ChevronDown } from "lucide-react";
+import { Radio, RefreshCw, CheckCheck, Shield, Sparkles, RotateCcw, Search, ChevronDown } from "lucide-react";
 import { isProjectDesktop, projectRequest } from "./project-api";
 import type { Sharing, SharingAudit } from "./project-api";
-import type { ProjectState } from '../shared/projects.mjs';
-import VisitorProjectScope, { projectScopeRows, scopedVisitor } from './VisitorProjectScope';
-import { emptySharingServices, visitorServices } from "../shared/sharing.mjs";
+import SharingVisitors from './SharingVisitors';
+import { SharingContext, useSharingStatus } from './sharing-status';
+import SegmentedControl from './SegmentedControl';
+import { allowPreset, visitorProblem, type SharingService } from './sharing-grants';
+import { emptySharingServices } from "../shared/sharing.mjs";
 import type { SharingServices } from "../shared/sharing.mjs";
-import { Modal, ModalForm, Field } from "./project-components";
+import { Modal, Field } from "./project-components";
 import { MotionButton, MotionPresence } from "./Motion";
 import { copyText } from "./motion-primitives";
 import "./sharing.css";
@@ -130,15 +132,7 @@ const servicesCatalog = ({ sessions,protocolGrants }: PluginRegistry) => {
 };
 
 type ServiceId = string;
-type SharingPermission = { key:string; label:string; detail:string; extension?:boolean; risk?:string; presets?:string[] };
-type SharingService = { id:ServiceId; name:string; description:string; readLabel?:string; collaborationPreset?:boolean;
-  permissions:readonly SharingPermission[] };
-
-// A plug-in key may also be a built-in permission name. Presets may never
-// infer its risk from that spelling. Unknown risks remain off even in bulk.
-function allowPreset(perm:SharingPermission, full=false) {
-  return !perm.extension || perm.risk === 'write' || (full && (perm.risk === 'read' || perm.risk === 'destructive'));
-}
+type SharingPage = 'settings' | 'services' | 'visitors';
 
 const collaborationPresetIds = new Set<ServiceId>(['projects','file-shares','transfer','http']);
 const inCollaboration = (item:SharingService) => item.collaborationPreset ?? collaborationPresetIds.has(item.id);
@@ -188,15 +182,8 @@ function buildAllServices(mode: SharingPreset, serviceCatalog: readonly SharingS
   return next;
 }
 
-type SharingContextValue = {
-  status: Sharing | null;
-  error: string;
-  open: () => void;
-};
-const SharingContext = createContext<SharingContextValue | null>(null);
 const StartupErrorContext = createContext<string | undefined>(undefined);
 export const useSharingStartupError = () => useContext(StartupErrorContext);
-export const useSharingStatus = () => useContext(SharingContext)?.status;
 
 export function SharingProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Sharing | null>(null),
@@ -341,26 +328,30 @@ function SharingPanel({
   const { serviceCatalog, applyAvailable, preset } = useMemo(() => registeredSharingServices(registry), [registry]);
   const published = useSharingStatus();
   const confirmChanges = useConfirmation();
-  const [draft, setDraft] = useState<Sharing | null>(null),
+  const [draft, updateDraft] = useState<Sharing | null>(null),
     [password, setPassword] = useState(""),
     [busy, setBusy] = useState(true);
   const [error, setError] = useState(""),
-    [message, setMessage] = useState(""),
-    [saved, setSaved] = useState(0);
+    [message, setMessage] = useState("");
   const [audit, setAudit] = useState<SharingAudit[] | null>(null);
   const [auditError, setAuditError] = useState('');
-  const [projectRows, setProjectRows] = useState<ReturnType<typeof projectScopeRows> | null>(null);
-  const [projectError, setProjectError] = useState('');
-  const projectRequestId = useRef(0);
-  async function loadProjectRows() {
-    const request = ++projectRequestId.current;
-    setProjectRows(null); setProjectError('');
-    try {
-      const data = await projectRequest<ProjectState>('get');
-      if (request === projectRequestId.current) setProjectRows(projectScopeRows(data));
-    } catch (error) {
-      if (request === projectRequestId.current) setProjectError((error as Error).message);
-    }
+  const [page, setPage] = useState<SharingPage>('settings');
+  const [visitorIssue, setVisitorIssue] = useState<ReturnType<typeof visitorProblem>>();
+  const [baseline, setBaseline] = useState<Sharing | null>(null);
+  function setDraft(next: Parameters<typeof updateDraft>[0]) {
+    setMessage('');
+    setError('');
+    updateDraft(next);
+  }
+  const body = useRef<HTMLDivElement>(null);
+  const scrollPositions = useRef<Record<SharingPage, number>>({ settings: 0, services: 0, visitors: 0 });
+  function switchPage(next: SharingPage) {
+    if (page === next) return;
+    scrollPositions.current[page] = body.current?.scrollTop || 0;
+    setPage(next);
+    requestAnimationFrame(() => {
+      if (body.current) body.current.scrollTop = scrollPositions.current[next];
+    });
   }
   async function loadAudit() {
     setAudit(null); setAuditError('');
@@ -369,6 +360,7 @@ function SharingPanel({
   }
   const [serviceFilter, setServiceFilter] = useState('');
   const [onlyEnabled, setOnlyEnabled] = useState(false);
+  const [showPresets, setShowPresets] = useState(false);
   const [collapsedServices, setCollapsedServices] = useState<Record<string, boolean>>({});
   const locked = useRef(false);
   const panel = useRef<HTMLDivElement>(null),
@@ -377,25 +369,28 @@ function SharingPanel({
     if (ready)
       panel.current?.querySelector<HTMLSelectElement>("select")?.focus();
   }, [ready]);
-  const fields = draft
-    ? {
-        host: draft.host,
-        port: draft.port,
-        services: draft.services,
-        autoStart: draft.autoStart,
-        password,
-        allowDefault: draft.allowDefault !== false,
-        visitors: draft.visitors,
-        tls: draft.tls,
-      }
-    : undefined;
+  const fieldsFor = (value: Sharing, secret = '') => ({
+    host: value.host, port: value.port, services: value.services, autoStart: value.autoStart,
+    password: value.allowDefault === false ? '' : secret, allowDefault: value.allowDefault !== false,
+    visitors: value.visitors, tls: value.tls,
+  });
+  const fields = draft && fieldsFor(draft, password);
+  const visitorsChanged = useMemo(() => draft?.visitors !== baseline?.visitors &&
+    JSON.stringify(draft?.visitors) !== JSON.stringify(baseline?.visitors), [draft?.visitors, baseline?.visitors]);
+  const dirty = !!(fields && baseline && (visitorsChanged ||
+    JSON.stringify({ ...fields, visitors: undefined }) !== JSON.stringify({ ...fieldsFor(baseline), visitors: undefined })));
+  function savedDraft(value: Sharing) {
+    setDraft(value);
+    setBaseline(value);
+    setPassword('');
+    setVisitorIssue(undefined);
+  }
   useEffect(() => {
     let active = true;
     void refresh()
       .then((value) => {
         if (active) {
-          setDraft(value);
-          setSaved((value) => value + 1);
+          savedDraft(value);
         }
       })
       .catch((error) => {
@@ -409,35 +404,49 @@ function SharingPanel({
     };
   }, [refresh]);
 
-  async function apply(action: "start" | "stop") {
+  async function apply(action: 'start' | 'stop' | 'save-sharing-stopped') {
     if (locked.current || !draft) return;
+    setError('');
+    setMessage('');
+    if (action !== 'stop') {
+      const issue = visitorProblem(draft.visitors || []);
+      setVisitorIssue(issue);
+      if (issue) { switchPage('visitors'); return; }
+      const invalid = panel.current?.querySelector<HTMLInputElement>('.sharing-settings input:invalid');
+      if (invalid) {
+        switchPage('settings');
+        const details = invalid.closest('details');
+        if (details) details.open = true;
+        const label = invalid.closest('label')?.querySelector('span')?.textContent || '共享设置';
+        setError(label + ' · ' + invalid.validationMessage);
+        requestAnimationFrame(() => invalid.focus());
+        return;
+      }
+    }
     locked.current = true;
     setBusy(true);
-    setError("");
-    setMessage("");
     try {
-      const value = await projectRequest<Sharing>(
-        action,
-        action === "start" ? fields : undefined,
-      );
+      const payload = action === 'save-sharing-stopped' && !canPublish ? { ...fields, autoStart: false } : fields;
+      const value = await projectRequest<Sharing>(action, action === 'stop' ? undefined : payload);
       accept(value);
-      setDraft(value);
-      setPassword("");
-      setSaved((value) => value + 1);
-      setMessage(
-        action === "start"
-          ? draft.running ? "共享设置已应用。" : "工作台共享已启动。"
-          : "共享已停止，自动启动已关闭。",
-      );
+      if (action === 'stop' && dirty) {
+        // Emergency stop must work even with incomplete fields. Keep unsaved edits for retry.
+        setBaseline(value);
+        setDraft({ ...draft, running: false, addresses: [], autoStart: false });
+        setMessage('共享已停止，草稿仍待保存。');
+      } else {
+        savedDraft(value);
+        setMessage(action === 'stop' ? '共享已停止，自动启动已关闭。'
+          : action === 'save-sharing-stopped' ? value.autoStart ? '设置已保存，下次启动时自动开启共享。' : '设置已保存，共享和自动启动均已关闭。'
+          : draft.running ? '共享设置已应用。' : '工作台共享已启动。');
+      }
     } catch (failure) {
       setError((failure as Error).message);
       try {
         const value = await refresh();
-        setDraft((current) =>
-          current
-            ? { ...current, running: value.running, addresses: value.addresses }
-            : value,
-        );
+        updateDraft(current => current && { ...current, running: value.running, addresses: value.addresses });
+        if (value.running) setError('设置未应用，原权限仍然有效。' + (failure as Error).message);
+        else if (action === 'stop') setError('共享已停止，自动启动设置未能保存。' + (failure as Error).message);
       } catch {}
     } finally {
       locked.current = false;
@@ -445,10 +454,13 @@ function SharingPanel({
     }
   }
 
-  const enabledCount = draft ? serviceCatalog.filter(s => draft.services[s.id].enabled).length : 0;
+  const enabledCount = draft ? serviceCatalog.filter(s => draft.services[s.id]?.enabled).length : 0;
+  const canPublish = !!draft && enabledCount > 0 && (draft.allowDefault !== false ||
+    !!draft.visitors?.some(visitor => serviceCatalog.some(({ id }) => draft.services[id]?.enabled && visitor.services[id]?.enabled)));
+  const stopOnSave = !!draft?.running && !canPublish;
   const grantedPermCount = draft ? serviceCatalog.reduce((sum, service) => {
     const policy = draft.services[service.id] as unknown as Record<string, boolean>;
-    if (!policy.enabled) return sum;
+    if (!policy?.enabled) return sum;
     return sum + service.permissions.filter(p => policy[p.key]).length;
   }, 0) : 0;
   const normalizedFilter = serviceFilter.trim().toLowerCase();
@@ -456,11 +468,11 @@ function SharingPanel({
     service.id, [service.name, service.description, ...service.permissions.flatMap(p => [p.label, p.detail])].join(' ').toLowerCase(),
   ])), [serviceCatalog]);
   const visibleServices = serviceCatalog.filter(service => {
-    if (onlyEnabled && draft && !draft.services[service.id].enabled) return false;
+    if (onlyEnabled && draft && !draft.services[service.id]?.enabled) return false;
     if (!normalizedFilter) return true;
     return searchable.get(service.id)?.includes(normalizedFilter);
   });
-  const anyExpanded = draft ? serviceCatalog.some(s => draft.services[s.id].enabled && !collapsedServices[s.id]) : false;
+  const anyExpanded = draft ? serviceCatalog.some(s => draft.services[s.id]?.enabled && collapsedServices[s.id] === false) : false;
 
   function applyPreset(mode: SharingPreset) {
     applyBatchServices(preset(mode, draft?.services), true);
@@ -483,7 +495,7 @@ function SharingPanel({
     })) return;
     setDraft(current => current?.services === draft.services ? { ...current, services } : current);
     if (collapseAll) {
-      setCollapsedServices(Object.fromEntries(serviceCatalog.map(s => [s.id, true])));
+      setCollapsedServices({});
     }
   }
 
@@ -491,7 +503,7 @@ function SharingPanel({
     if (!draft) return;
     const next = emptySharingServices(serviceCatalog);
     for (const service of serviceCatalog) {
-      if (draft.services[service.id].enabled) next[service.id].enabled = true;
+      if (draft.services[service.id]?.enabled) next[service.id].enabled = true;
     }
     applyBatchServices(next);
   }
@@ -518,403 +530,354 @@ function SharingPanel({
         closeLabel="关闭共享设置"
         close={close}
         busy={busy}
-        draft={fields}
-        savedKey={saved}
+        draft={dirty}
         feedback={message}
       >
-        <ModalForm
-          footer={draft && (
-            <footer>
-              {draft.running && (
-                <MotionButton
-                  busy={busy}
+        <form className="pc-modal-frame" noValidate onSubmit={event => {
+          event.preventDefault();
+          if (canPublish) void apply('start');
+        }}>
+          {draft && <SegmentedControl<SharingPage> className="sharing-pages" label="共享管理" value={page}
+            onChange={switchPage} options={[
+              { value: 'settings', label: '共享设置' },
+              { value: 'services', label: '开放栏目', content: <>开放栏目<small>{enabledCount}</small></> },
+              { value: 'visitors', label: '访客权限', content: <>访客权限<small>{draft.visitors?.length || 0}</small></> },
+            ]} />}
+          <div className="pc-modal-body" ref={body}>
+            {!draft ? (
+              <>
+                <p role="status">
+                  {busy ? "正在读取共享设置…" : "无法读取共享设置。请重试。"}
+                </p>
+                <button
                   type="button"
                   className="secondary-button"
                   disabled={busy}
-                  onClick={() => void apply("stop")}
+                  onClick={() => {
+                    setBusy(true);
+                    setError("");
+                    void refresh()
+                      .then(savedDraft)
+                      .catch((error) => setError(error.message))
+                      .finally(() => setBusy(false));
+                  }}
                 >
-                  停止共享
-                </MotionButton>
-              )}
-              <MotionButton
-                busy={busy}
-                className="run-button"
-                disabled={busy || enabledCount === 0}
-              >
-                {draft.running ? "应用设置并重启共享" : "开启共享"}
-              </MotionButton>
-            </footer>
-          )}
-          onSubmit={(event) => {
-            event.preventDefault();
-            void apply("start");
-          }}
-        >
-          {(error || published?.startupError) && (
-            <p className="pc-error" role="alert">
-              {error || `局域网共享未能自动启动。 ${published?.startupError}`}
-            </p>
-          )}
-          {!draft ? (
-            <>
-              <p role="status">
-                {busy ? "正在读取共享设置…" : "无法读取共享设置。请重试。"}
-              </p>
-              <button
-                type="button"
-                className="secondary-button"
-                disabled={busy}
-                onClick={() => {
-                  setBusy(true);
-                  setError("");
-                  void refresh()
-                    .then((value) => {
-                      setDraft(value);
-                      setSaved((value) => value + 1);
-                    })
-                    .catch((error) => setError(error.message))
-                    .finally(() => setBusy(false));
-                }}
-              >
-                <RefreshCw size={14} />
-                重试
-              </button>
-            </>
-          ) : (
-            <>
-              <div className="pc-sharing-state" data-running={draft.running}>
-                <strong>{draft.running ? "共享正在运行" : "共享已停止"}</strong>
-                {draft.addresses.map((url) => (
-                  <div key={url}>
-                    <code>{url}</code>
-                    <button
-                      type="button"
-                      className="text-button"
-                      onClick={() =>
-                        void copyText(url)
-                          .then(() => setMessage("共享地址已复制。"))
-                          .catch((error) => setError(String(error)))
-                      }
-                    >
-                      复制地址
-                    </button>
-                  </div>
-                ))}
-                {!draft.running && <small>开启后显示可供访客访问的地址。</small>}
-                <small>数据目录 <code>{draft.directory}</code></small>
-              </div>
-              <fieldset disabled={busy} className="sharing-fields">
-                <div className="pc-form-grid">
-                  <Field label="监听范围">
-                    <select
-                      value={draft.host}
-                      onChange={(event) =>
-                        setDraft({ ...draft, host: event.target.value })
-                      }
-                    >
-                      <option value="0.0.0.0">局域网（所有 IPv4 网卡）</option>
-                      <option value="127.0.0.1">仅本机（用于测试）</option>
-                    </select>
-                  </Field>
-                  <Field label="端口">
-                    <input
-                      type="number"
-                      required
-                      min={1}
-                      max={65535}
-                      value={draft.port}
-                      onChange={(event) =>
-                        setDraft({ ...draft, port: Number(event.target.value) })
-                      }
-                    />
-                  </Field>
-                </div>
-                <label><input role="switch" className="liquid-toggle" type="checkbox" checked={draft.allowDefault !== false} onChange={event => setDraft({ ...draft, allowDefault: event.target.checked })} />允许使用通用共享口令</label>
-                {draft.allowDefault !== false && <Field
-                  label={
-                    draft.hasPassword
-                      ? "更换访问口令（留空保留）"
-                      : "首次访问口令（至少 8 位）"
-                  }
-                >
-                  <TextInput
-                    type="password"
-                    autoComplete="new-password"
-                    required={!draft.hasPassword}
-                    minLength={8}
-                    maxLength={128}
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                  />
-                </Field>}
-                <details className="sharing-production">
-                  <summary>HTTPS 与证书</summary>
-                  <label><input role="switch" className="liquid-toggle" type="checkbox" checked={!!draft.tls} onChange={event => setDraft({ ...draft, tls: event.target.checked ? { cert: '', key: '', hostname: '' } : null })} />使用 HTTPS</label>
-                  {draft.tls && <div className="pc-form-grid">
-                    <Field label="PEM 证书绝对路径"><TextInput required value={draft.tls.cert} onChange={event => setDraft({ ...draft, tls: { ...draft.tls!, cert: event.target.value } })} /></Field>
-                    <Field label="PEM 私钥绝对路径"><TextInput required value={draft.tls.key} onChange={event => setDraft({ ...draft, tls: { ...draft.tls!, key: event.target.value } })} /></Field>
-                    <Field label="证书对应域名或 IPv4"><TextInput placeholder="留空时使用主机 IP" value={draft.tls.hostname} onChange={event => setDraft({ ...draft, tls: { ...draft.tls!, hostname: event.target.value } })} /></Field>
-                  </div>}
-                </details>
-                <div className="sharing-services-heading">
-                  <div className="sharing-services-title">
-                    <h3>开放栏目</h3>
-                    <span className="sharing-summary-pill">已选 {enabledCount} / {serviceCatalog.length} · {grantedPermCount} 项扩展权限</span>
-                  </div>
-                  <p className="pc-hint">
-                    当前显示 {visibleServices.length} 个栏目，筛选外 {serviceCatalog.length - visibleServices.length} 个。快捷方案作用于当前可用的 {serviceCatalog.length} 个栏目或其中已选的栏目，包含筛选框隐藏的项目。停用插件的授权会保留。常用协作包含 {serviceCatalog.filter(inCollaboration).map(service => service.name).join('、')}。保存配置后生效。
-                  </p>
-                </div>
-                <div className="sharing-batch-bar" role="group" aria-label="快捷批量授权">
-                  <div className="sharing-batch-presets">
-                    <button type="button" className="secondary-button" title={`开启全部 ${serviceCatalog.length} 个栏目，仅允许已开放的查看与下载`} onClick={() => applyPreset('readonly')}><Shield size={13} />全部只读</button>
-                    <button type="button" className="secondary-button" title={`协作范围（${serviceCatalog.filter(inCollaboration).length} 项）：${serviceCatalog.filter(inCollaboration).map(service => service.name).join("、")}`} onClick={() => applyPreset('collab')}><Sparkles size={13} />常用协作</button>
-                    <button type="button" className="secondary-button" title="为已选栏目（若未选则全选）授予编辑与常规诊断权限，不含主机启停/终端/原始日志" onClick={() => applyPreset('edit')}><CheckCheck size={13} />{enabledCount ? '已选授编辑' : '全选授编辑'}</button>
-                    <button type="button" className="secondary-button sharing-batch-full" title={`开启全部 ${serviceCatalog.length} 个栏目及其扩展权限，包括主机运行与终端权限`} onClick={() => applyPreset('full')}><CheckCheck size={13} />全选全部权限</button>
-                    {grantedPermCount > 0 && <button type="button" className="text-button" onClick={keepEnabledReadonly}>清除扩展权限</button>}
-                    {enabledCount > 0 && <button type="button" className="text-button sharing-revoke" onClick={() => void applyBatchServices(emptySharingServices(serviceCatalog))}><RotateCcw size={13} />全部关闭</button>}
-                  </div>
-                  <div className="sharing-batch-filter">
-                    <div className="sharing-filter-input">
-                      <Search size={13} aria-hidden="true" />
-                      <TextInput embedded aria-label="筛选共享栏目" placeholder="筛选栏目或权限…" value={serviceFilter} onChange={event => setServiceFilter(event.target.value)} />
-                    </div>
-                    <button type="button" className={`text-button ${onlyEnabled ? 'is-active' : ''}`} aria-pressed={onlyEnabled} onClick={() => setOnlyEnabled(value => !value)}>仅看已选 ({enabledCount})</button>
-                    {enabledCount > 0 && <button type="button" className="text-button" onClick={() => setCollapsedServices(anyExpanded ? Object.fromEntries(serviceCatalog.map(s => [s.id, true])) : {})}>{anyExpanded ? '收起权限明细' : '展开权限明细'}</button>}
-                  </div>
-                </div>
-                {draft.legacyAccess && (
-                  <p className="pc-hint">
-                    已按旧设置转换各服务权限。各服务可独立关闭，尚未配置的服务管理和监控中心默认不开放，应用后保存为新设置。
-                  </p>
-                )}
-                <div className="sharing-services">
-                  {visibleServices.map((service) => {
-                    const policy = draft.services[service.id];
-                    const policyMap = policy as unknown as Record<string, boolean>;
-                    const permCount = service.permissions.length;
-                    const grantedInService = service.permissions.filter(p => policyMap[p.key]).length;
-                    const collapsed = policy.enabled && !!collapsedServices[service.id];
-                    const live = published?.running && published.services[service.id]?.enabled;
-                    return (
-                      <section
-                        className="sharing-service"
-                        data-service={service.id}
-                        data-enabled={policy.enabled}
-                        key={service.id}
-                      >
-                        <div className="sharing-service-header">
-                          <label className="sharing-service-toggle">
-                            <input
-                              role="switch" className="liquid-toggle" type="checkbox"
-                              aria-label={"开放" + service.name}
-                              checked={policy.enabled}
-                              onChange={(event) => {
-                                const checked = event.target.checked;
-                                if (checked) setCollapsedServices(prev => ({ ...prev, [service.id]: false }));
-                                setDraft({
-                                  ...draft,
-                                  services: {
-                                    ...draft.services,
-                                    [service.id]: {
-                                      ...emptySharingServices(serviceCatalog)[service.id],
-                                      enabled: checked,
-                                    },
-                                  },
-                                });
-                              }}
-                            />
-                            <span>
-                              <strong>{service.name}</strong>
-                              <small>{service.description}</small>
-                            </span>
-                            <em>
-                              <span>草稿 · {policy.enabled ? (permCount > 0 ? (grantedInService === permCount ? '全部权限' : grantedInService > 0 ? `${grantedInService}/${permCount} 项权限` : '仅查看') : '已选择') : '未选择'}</span>
-                              <span data-live={!!live}>{live ? "已发布" : "未发布"}</span>
-                            </em>
-                          </label>
-                          {policy.enabled && (
-                            <button
-                              type="button"
-                              className="icon-button sharing-service-fold"
-                              aria-label={`${collapsed ? '展开' : '收起'}${service.name}权限明细`}
-                              aria-expanded={!collapsed}
-                              onClick={() => setCollapsedServices(prev => ({ ...prev, [service.id]: !collapsed }))}
-                            >
-                              <ChevronDown size={15} className={collapsed ? 'folded' : undefined} />
-                            </button>
-                          )}
-                        </div>
-                        <fieldset
-                          className="sharing-service-permissions"
-                          hidden={!policy.enabled || collapsed}
-                          disabled={!policy.enabled || busy}
-                          aria-label={service.name + "访问权限"}
+                  <RefreshCw size={14} />
+                  重试
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="sharing-settings" hidden={page !== 'settings'}>
+                  <div className="pc-sharing-state" data-running={draft.running}>
+                    <strong>{draft.running ? "共享正在运行" : "共享已停止"}</strong>
+                    {draft.addresses.map((url) => (
+                      <div key={url}>
+                        <code>{url}</code>
+                        <button
+                          type="button"
+                          className="text-button"
+                          onClick={() =>
+                            void copyText(url)
+                              .then(() => setMessage("共享地址已复制。"))
+                              .catch((error) => setError(String(error)))
+                          }
                         >
-                          <div className="sharing-service-perm-head">
-                            <p>
-                              基础权限：查看
-                              {service.id === "nginx"
-                                ? "配置和备份，日志在日志中心授权"
-                                : service.id === 'logs' ? '日志中心及原页面的日志读取权限，按下方类别授权' : service.id === 'monitor' ? '监控配置、状态、检测历史及故障恢复记录' : service.id === 'jar' ? '应用状态和自启状态，日志和控制台输出在日志中心授权' : service.id === "http"
-                                  ? "接口文档与环境"
-                                  : service.id === 'lan-hosts' ? '主机名称、地址、分组与标签'
-                                  : service.id === 'transfer' ? '收件箱中的条目，受保护内容须凭取件密码领取'
-                                  : service.id === 'file-shares' ? '和下载已发布的文件与文件夹'
-                                  : service.readLabel || opsReadLabels[service.id] || "项目与档案"}
-                              。
-                            </p>
-                            {permCount >= 2 && (
-                              <div className="sharing-service-perm-actions">
-                                <button type="button" className="text-button" disabled={grantedInService === permCount} onClick={() => setServiceAllPermissions(service.id, true)}>全选本项</button>
-                                <button type="button" className="text-button" disabled={grantedInService === 0} onClick={() => setServiceAllPermissions(service.id, false)}>仅查看</button>
-                              </div>
-                            )}
-                          </div>
-                          {service.permissions.map((permission) => (
-                            <label key={permission.key}>
+                          复制地址
+                        </button>
+                      </div>
+                    ))}
+                    {!draft.running && <small>开启后显示可供访客访问的地址。</small>}
+                    <small>数据目录 <code>{draft.directory}</code></small>
+                  </div>
+                  <fieldset disabled={busy} className="sharing-fields">
+                    <div className="pc-form-grid">
+                      <Field label="监听范围">
+                        <select
+                          value={draft.host}
+                          onChange={(event) =>
+                            setDraft({ ...draft, host: event.target.value })
+                          }
+                        >
+                          <option value="0.0.0.0">局域网（所有 IPv4 网卡）</option>
+                          <option value="127.0.0.1">仅本机（用于测试）</option>
+                        </select>
+                      </Field>
+                      <Field label="端口">
+                        <input
+                          type="number"
+                          required
+                          min={1}
+                          max={65535}
+                          value={draft.port}
+                          onChange={(event) =>
+                            setDraft({ ...draft, port: Number(event.target.value) })
+                          }
+                        />
+                      </Field>
+                    </div>
+                    <label><input role="switch" className="liquid-toggle" type="checkbox" checked={draft.allowDefault !== false} onChange={event => {
+                      if (!event.target.checked) setPassword('');
+                      setDraft({ ...draft, allowDefault: event.target.checked });
+                    }} />允许使用通用共享口令</label>
+                    {draft.allowDefault !== false && <Field
+                      label={
+                        draft.hasPassword
+                          ? "更换访问口令（留空保留）"
+                          : "首次访问口令（至少 8 位）"
+                      }
+                    >
+                      <TextInput
+                        type="password"
+                        autoComplete="new-password"
+                        required={!draft.hasPassword}
+                        minLength={8}
+                        maxLength={128}
+                        value={password}
+                        onChange={(event) => { setMessage(''); setError(''); setPassword(event.target.value); }}
+                      />
+                    </Field>}
+                    <details className="sharing-production">
+                      <summary>HTTPS 与证书</summary>
+                      <label><input role="switch" className="liquid-toggle" type="checkbox" checked={!!draft.tls} onChange={event => setDraft({ ...draft, tls: event.target.checked ? { cert: '', key: '', hostname: '' } : null })} />使用 HTTPS</label>
+                      {draft.tls && <div className="pc-form-grid">
+                        <Field label="PEM 证书绝对路径"><TextInput required value={draft.tls.cert} onChange={event => setDraft({ ...draft, tls: { ...draft.tls!, cert: event.target.value } })} /></Field>
+                        <Field label="PEM 私钥绝对路径"><TextInput required value={draft.tls.key} onChange={event => setDraft({ ...draft, tls: { ...draft.tls!, key: event.target.value } })} /></Field>
+                        <Field label="证书对应域名或 IPv4"><TextInput placeholder="留空时使用主机 IP" value={draft.tls.hostname} onChange={event => setDraft({ ...draft, tls: { ...draft.tls!, hostname: event.target.value } })} /></Field>
+                      </div>}
+                    </details>
+                    <FloatingDetails className="sharing-production" onToggle={event => {
+                      if (!event.currentTarget.open) return;
+                      void loadAudit();
+                    }}><summary>访问记录</summary>
+                      {auditError ? <p role="alert">{auditError} <button type="button" className="text-button" onClick={() => void loadAudit()}>重新读取</button></p>
+                        : audit ? <ul className="sharing-audit">{audit.map((item, index) => <li key={index}>
+                          <time>{new Date(item.at).toLocaleString()}</time>
+                          <span>{item.visitor || '通用口令'}</span>
+                          <span>{auditAction(item.action)}</span>
+                          <strong>{auditOutcome(item.outcome)}</strong>
+                        </li>)}</ul>
+                        : <p>正在读取审计记录…</p>}
+                      {audit?.length === 0 && <p>暂无访问记录。</p>}
+                    </FloatingDetails>
+                    <label className="pc-check">
+                      <input
+                        role="switch" className="liquid-toggle" type="checkbox"
+                        checked={draft.autoStart}
+                        onChange={(event) =>
+                          setDraft({ ...draft, autoStart: event.target.checked })
+                        }
+                      />
+                      下次启动 DevKit 时自动开启共享
+                    </label>
+                  </fieldset>
+                  <p className="pc-hint">
+                    {draft.tls ? '已配置 HTTPS，请使用客户端信任且名称匹配的证书。' : 'HTTP 使用明文连接，仅用于可信局域网。'}系统防火墙需允许所选端口入站。
+                  </p>
+
+                </div>
+                <fieldset hidden={page !== 'services'} className="sharing-fields">
+                  <div className="sharing-services-heading">
+                    <div className="sharing-services-title">
+                      <h3>开放栏目</h3>
+                      <span className="sharing-summary-pill">已选 {enabledCount} / {serviceCatalog.length} · {grantedPermCount} 项扩展权限</span>
+                    </div>
+                  </div>
+                  <div className="sharing-batch-bar" role="group" aria-label="快捷批量授权">
+                    <div className="sharing-batch-filter">
+                      <div className="sharing-filter-input">
+                        <Search size={13} aria-hidden="true" />
+                        <TextInput embedded type="search" aria-label="筛选共享栏目" placeholder="搜索栏目或权限"
+                          onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }}
+                          value={serviceFilter} onChange={event => setServiceFilter(event.target.value)} />
+                      </div>
+                      <button type="button" className={`text-button ${onlyEnabled ? 'is-active' : ''}`} aria-pressed={onlyEnabled} onClick={() => setOnlyEnabled(value => !value)}>只看已开放</button>
+                      <button type="button" className="text-button" aria-expanded={showPresets} onClick={() => setShowPresets(!showPresets)}>批量设置 <ChevronDown size={14} /></button>
+                    </div>
+                    {showPresets && <>
+                      <p className="pc-hint">批量设置包含筛选外的栏目，停用插件的授权会保留。保存前可核对新增与撤销的权限。</p>
+                      <div className="sharing-batch-presets">
+                        <button type="button" className="secondary-button" title={`开启全部 ${serviceCatalog.length} 个栏目，仅允许已开放的查看与下载`} onClick={() => applyPreset('readonly')}><Shield size={13} />全部只读</button>
+                        <button type="button" className="secondary-button" title={`协作范围（${serviceCatalog.filter(inCollaboration).length} 项）：${serviceCatalog.filter(inCollaboration).map(service => service.name).join("、")}`} onClick={() => applyPreset('collab')}><Sparkles size={13} />常用协作</button>
+                        <button type="button" className="secondary-button" title="为已选栏目（若未选则全选）授予编辑与常规诊断权限，不含主机启停/终端/原始日志" onClick={() => applyPreset('edit')}><CheckCheck size={13} />{enabledCount ? '已选授编辑' : '全选授编辑'}</button>
+                        <button type="button" className="secondary-button sharing-batch-full" title={`开启全部 ${serviceCatalog.length} 个栏目及其扩展权限，包括主机运行与终端权限`} onClick={() => applyPreset('full')}><CheckCheck size={13} />全选全部权限</button>
+                        {grantedPermCount > 0 && <button type="button" className="text-button" onClick={keepEnabledReadonly}>清除扩展权限</button>}
+                        {enabledCount > 0 && <button type="button" className="text-button sharing-revoke" onClick={() => void applyBatchServices(emptySharingServices(serviceCatalog))}><RotateCcw size={13} />全部关闭</button>}
+                        {enabledCount > 0 && <button type="button" className="text-button" onClick={() => setCollapsedServices(Object.fromEntries(serviceCatalog.map(s => [s.id, anyExpanded])))}>{anyExpanded ? '收起权限明细' : '展开权限明细'}</button>}
+                      </div>
+                    </>}
+                  </div>
+                  {draft.legacyAccess && (
+                    <p className="pc-hint">
+                      已按旧设置转换各服务权限。各服务可独立关闭，尚未配置的服务管理和监控中心默认不开放，应用后保存为新设置。
+                    </p>
+                  )}
+                  <div className="sharing-services">
+                    {visibleServices.map((service) => {
+                      const policy = draft.services[service.id] ?? { enabled: false };
+                      const policyMap = policy as unknown as Record<string, boolean>;
+                      const permCount = service.permissions.length;
+                      const grantedInService = service.permissions.filter(p => policyMap[p.key]).length;
+                      const collapsed = policy.enabled && collapsedServices[service.id] !== false;
+                      const live = published?.running && published.services[service.id]?.enabled;
+                      return (
+                        <section
+                          className="sharing-service"
+                          data-service={service.id}
+                          data-enabled={policy.enabled}
+                          key={service.id}
+                        >
+                          <div className="sharing-service-header">
+                            <label className="sharing-service-toggle">
                               <input
-                                className="form-check" type="checkbox"
-                                disabled={!allowPreset(permission,true)}
-                                checked={allowPreset(permission,true) && policyMap[permission.key]}
-                                onChange={(event) =>
+                                role="switch" className="liquid-toggle" type="checkbox"
+                                aria-label={"开放" + service.name}
+                                checked={policy.enabled}
+                                onChange={(event) => {
+                                  const checked = event.target.checked;
+                                  if (checked) setCollapsedServices(prev => ({ ...prev, [service.id]: false }));
                                   setDraft({
                                     ...draft,
                                     services: {
                                       ...draft.services,
                                       [service.id]: {
-                                        ...policy,
-                                        [permission.key]: event.target.checked,
+                                        ...emptySharingServices(serviceCatalog)[service.id],
+                                        enabled: checked,
                                       },
-                                    } as SharingServices,
-                                  })
-                                }
+                                    },
+                                  });
+                                }}
                               />
                               <span>
-                                <strong>{permission.label}</strong>
-                                <small>{!allowPreset(permission,true) ? '缺少有效的权限风险说明，请更新插件后再授权。'
-                                  : permission.risk === 'destructive' ? '高风险操作。' + permission.detail : permission.detail}</small>
+                                <strong>{service.name}</strong>
+                                <small>{service.description}</small>
                               </span>
+                              <em>
+                                <span>草稿 · {policy.enabled ? (permCount > 0 ? (grantedInService === permCount ? '全部权限' : grantedInService > 0 ? `${grantedInService}/${permCount} 项权限` : '仅查看') : '已选择') : '未选择'}</span>
+                                <span data-live={!!live}>{live ? "已发布" : "未发布"}</span>
+                              </em>
                             </label>
-                          ))}
-                        </fieldset>
-                      </section>
-                    );
-                  })}
-                  {visibleServices.length === 0 && (
-                    <div className="sharing-filter-empty">
-                      <span>没有匹配的共享栏目</span>
-                      <button type="button" className="text-button" onClick={() => { setServiceFilter(''); setOnlyEnabled(false); }}>重置筛选</button>
-                    </div>
+                            {policy.enabled && (
+                              <button
+                                type="button"
+                                className="icon-button sharing-service-fold"
+                                aria-label={`${collapsed ? '展开' : '收起'}${service.name}权限明细`}
+                                aria-expanded={!collapsed}
+                                onClick={() => setCollapsedServices(prev => ({ ...prev, [service.id]: !collapsed }))}
+                              >
+                                <ChevronDown size={15} className={collapsed ? 'folded' : undefined} />
+                              </button>
+                            )}
+                          </div>
+                          <fieldset
+                            className="sharing-service-permissions"
+                            hidden={!policy.enabled || collapsed}
+                            disabled={!policy.enabled || busy}
+                            aria-label={service.name + "访问权限"}
+                          >
+                            <div className="sharing-service-perm-head">
+                              <p>
+                                基础权限：查看
+                                {service.id === "nginx"
+                                  ? "配置和备份，日志在日志中心授权"
+                                  : service.id === 'logs' ? '日志中心及原页面的日志读取权限，按下方类别授权' : service.id === 'monitor' ? '监控配置、状态、检测历史及故障恢复记录' : service.id === 'jar' ? '应用状态和自启状态，日志和控制台输出在日志中心授权' : service.id === "http"
+                                    ? "接口文档与环境"
+                                    : service.id === 'lan-hosts' ? '主机名称、地址、分组与标签'
+                                    : service.id === 'transfer' ? '收件箱中的条目，受保护内容须凭取件密码领取'
+                                    : service.id === 'file-shares' ? '和下载已发布的文件与文件夹'
+                                    : service.readLabel || opsReadLabels[service.id] || "项目与档案"}
+                                。
+                              </p>
+                              {permCount >= 2 && (
+                                <div className="sharing-service-perm-actions">
+                                  <button type="button" className="text-button" disabled={grantedInService === permCount} onClick={() => setServiceAllPermissions(service.id, true)}>全选本项</button>
+                                  <button type="button" className="text-button" disabled={grantedInService === 0} onClick={() => setServiceAllPermissions(service.id, false)}>仅查看</button>
+                                </div>
+                              )}
+                            </div>
+                            {service.permissions.map((permission) => (
+                              <label key={permission.key}>
+                                <input
+                                  className="form-check" type="checkbox"
+                                  disabled={!allowPreset(permission,true)}
+                                  checked={allowPreset(permission,true) && policyMap[permission.key]}
+                                  onChange={(event) =>
+                                    setDraft({
+                                      ...draft,
+                                      services: {
+                                        ...draft.services,
+                                        [service.id]: {
+                                          ...policy,
+                                          [permission.key]: event.target.checked,
+                                        },
+                                      } as SharingServices,
+                                    })
+                                  }
+                                />
+                                <span>
+                                  <strong>{permission.label}</strong>
+                                  <small>{!allowPreset(permission,true) ? '缺少有效的权限风险说明，请更新插件后再授权。'
+                                    : permission.risk === 'destructive' ? '高风险操作。' + permission.detail : permission.detail}</small>
+                                </span>
+                              </label>
+                            ))}
+                          </fieldset>
+                        </section>
+                      );
+                    })}
+                    {visibleServices.length === 0 && (
+                      <div className="sharing-filter-empty">
+                        <span>没有匹配的共享栏目</span>
+                        <button type="button" className="text-button" onClick={() => { setServiceFilter(''); setOnlyEnabled(false); }}>重置筛选</button>
+                      </div>
+                    )}
+                  </div>
+                  {enabledCount === 0 && (
+                    <p className="sharing-empty-hint" role="status">
+                      请至少选择一个栏目后开启共享。
+                    </p>
                   )}
+                </fieldset>
+                <div hidden={page !== 'visitors'}>
+                  <SharingVisitors draft={draft} catalog={serviceCatalog} issue={visitorIssue}
+                    openServices={filter => {
+                      setServiceFilter(filter); setOnlyEnabled(false);
+                      scrollPositions.current.services = 0;
+                      switchPage('services');
+                    }}
+                    change={visitors => {
+                      setVisitorIssue(undefined);
+                      setDraft({ ...draft, visitors });
+                    }}
+                    undo={visitorsChanged ? () => {
+                      setVisitorIssue(undefined);
+                      setDraft({ ...draft, visitors: baseline?.visitors });
+                    } : undefined} />
                 </div>
-                {enabledCount === 0 && (
-                  <p className="sharing-empty-hint" role="status">
-                    请至少选择一个服务后开启共享。如需关闭所有访问，请使用“停止共享”。
-                  </p>
-                )}
-                <FloatingDetails className="sharing-production" onToggle={event => {
-                  if (event.currentTarget.open) void loadProjectRows();
-                }}>
-                  <summary>访客权限{draft.visitors?.length ? `（${draft.visitors.length}）` : ''}</summary>
-                  <p>每名访客使用自己的名称和口令。快捷授权保留已有项目限制。关闭此面板后应用设置，权限变更的访客需重新登录。</p>
-                  {(draft.visitors || []).map((visitor, index) => {
-                    const change = (next: typeof visitor) => setDraft({ ...draft, visitors: draft.visitors!.map((row, position) => position === index ? next : row) });
-                    const existing = visitor.hasPassword === true;
-                    const effective = visitorServices(draft.services, visitor.services);
-                    const grants = serviceCatalog.flatMap(item => {
-                      const service = effective[item.id] as Record<string, boolean>;
-                      if (!service.enabled) return [];
-                      const extra = item.permissions.filter(({ key }) => service[key]).map(({ label }) => label);
-                      const read = item.id === 'file-shares' ? '下载' : '查看';
-                      if (item.id === 'projects' && visitor.projectScope?.mode === 'selected') return ['项目中心（仅已选项目，只读）'];
-                      return [`${item.name}（${[read, ...extra].join('、')}）`];
-                    });
-                    const setVisitorBatch = (mode: 'readonly' | 'mirror' | 'clear') => {
-                      const next = emptySharingServices(serviceCatalog);
-                      if (mode !== 'clear') {
-                        for (const item of serviceCatalog) {
-                          const globalService = draft.services[item.id] as unknown as Record<string, boolean>;
-                          if (!globalService.enabled) continue;
-                          const target = next[item.id] as unknown as Record<string, boolean>;
-                          target.enabled = true;
-                          if (mode === 'mirror') {
-                            for (const [key, val] of Object.entries(globalService)) {
-                              if (key !== 'enabled' && val) target[key] = true;
-                            }
-                          }
-                        }
-                      }
-                      change(scopedVisitor({ ...visitor, services: applyAvailable(visitor.services, next) }));
-                    };
-                    return <fieldset className="sharing-visitor" key={index}><legend>{visitor.name || '新访客'}</legend>
-                      <div className="pc-form-grid">
-                        <Field label="访客名称"><TextInput required maxLength={48} value={visitor.name} readOnly={existing} onChange={event => change({ ...visitor, name: event.target.value })} /></Field>
-                        <Field label={existing ? '更换口令（留空保留）' : '访问口令（至少 8 位）'}><TextInput type="password" required={!existing} autoComplete="new-password" minLength={8} maxLength={128} value={visitor.password || ''} onChange={event => change({ ...visitor, password: event.target.value || (existing ? undefined : '') })} /><small aria-live="polite">{!visitor.password && existing ? '留空将保留原口令' : `${visitor.password?.length || 0}/128 位 · ${(visitor.password?.length || 0) >= 8 ? '已满足长度要求' : '至少需要 8 位'}`}</small></Field>
-                      </div>
-                      <div className="sharing-visitor-batch" role="group" aria-label="访客快捷授权">
-                        <button type="button" className="text-button" disabled={enabledCount === 0} onClick={() => setVisitorBatch('readonly')}>已开放全部只读</button>
-                        <button type="button" className="text-button" disabled={enabledCount === 0} onClick={() => setVisitorBatch('mirror')}>同全局全部权限</button>
-                        <button type="button" className="text-button sharing-revoke" onClick={() => setVisitorBatch('clear')}>清空权限</button>
-                      </div>
-                      {serviceCatalog.map(item => {
-                        const name = item.id, service = visitor.services[name];
-                        const patch = (key: string, value: boolean) => {
-                          const next = { ...visitor, services: { ...visitor.services, [name]: { ...service, [key]: value } } };
-                          if (name === 'projects' && key === 'enabled' && value && visitor.projectScope?.mode === 'closed')
-                            return change(scopedVisitor(next, { version: 1, mode: 'selected', allow: [] }));
-                          change(scopedVisitor(next));
-                        };
-                        return <div className="sharing-visitor-service" key={name}><label><input className="form-check" type="checkbox" checked={service.enabled} disabled={!draft.services[name].enabled} onChange={event => patch('enabled', event.target.checked)} />{item.name}</label>
-                          {service.enabled && !(name === 'projects' && visitor.projectScope?.mode === 'selected') && item.permissions.map(permission => {
-                            const {key,label} = permission;
-                            const available = allowPreset(permission,true) && !!(draft.services[name] as Record<string, boolean>)[key];
-                            return <label key={key}><input className="form-check" type="checkbox" checked={available && service[key]} disabled={!available} onChange={event => patch(key, event.target.checked)} />{label}</label>;
-                          })}
-                          {name === 'projects' && (service.enabled || visitor.projectScope) &&
-                            <VisitorProjectScope visitor={visitor} rows={projectRows} error={projectError}
-                              refresh={() => void loadProjectRows()} globalEnabled={draft.services.projects.enabled}
-                              sharedPassword={draft.allowDefault !== false} change={change} />}
-                        </div>;
-                      })}
-                      <p className="sharing-effective"><strong>应用后生效的权限</strong> {grants.length ? grants.join('；') : '暂无可访问的栏目'}</p>
-                      <button type="button" className="text-button sharing-revoke" onClick={() => setDraft({ ...draft, visitors: draft.visitors!.filter((_, position) => position !== index) })}>移除访客</button>
-                    </fieldset>;
-                  })}
-                  <button type="button" className="secondary-button" disabled={(draft.visitors?.length || 0) >= 30} onClick={() => setDraft({ ...draft, visitors: [...(draft.visitors || []), { name: '', password: '', services: emptySharingServices(serviceCatalog) }] })}><Plus size={14} />添加访客</button>
-                </FloatingDetails>
-                <FloatingDetails className="sharing-production" onToggle={event => {
-                  if (!event.currentTarget.open) return;
-                  void loadAudit();
-                }}><summary>访问记录</summary>
-                  {auditError ? <p role="alert">{auditError} <button type="button" className="text-button" onClick={() => void loadAudit()}>重新读取</button></p>
-                    : audit ? <ul className="sharing-audit">{audit.map((item, index) => <li key={index}>
-                      <time>{new Date(item.at).toLocaleString()}</time>
-                      <span>{item.visitor || '通用口令'}</span>
-                      <span>{auditAction(item.action)}</span>
-                      <strong>{auditOutcome(item.outcome)}</strong>
-                    </li>)}</ul>
-                    : <p>正在读取审计记录…</p>}
-                  {audit?.length === 0 && <p>暂无访问记录。</p>}
-                </FloatingDetails>
-                <label className="pc-check">
-                  <input
-                    role="switch" className="liquid-toggle" type="checkbox"
-                    checked={draft.autoStart}
-                    onChange={(event) =>
-                      setDraft({ ...draft, autoStart: event.target.checked })
-                    }
-                  />
-                  下次启动 DevKit 时自动开启共享
-                </label>
-              </fieldset>
-              <p className="pc-hint">
-                {draft.tls ? '已配置 HTTPS，请使用客户端信任且名称匹配的证书。' : 'HTTP 使用明文连接，仅用于可信局域网。'}系统防火墙需允许所选端口入站。
-              </p>
-
-            </>
-          )}
-        </ModalForm>
+              </>
+            )}
+          </div>
+          <footer>
+            {(error || published?.startupError) && <p className="pc-error" role="alert">
+              {error || `局域网共享未能自动启动。 ${published?.startupError}`}
+            </p>}
+            {draft && <>
+              {!canPublish && <p className="sharing-save-hint" role="status">
+                {!enabledCount ? '尚未开放栏目。' : '通用口令已关闭，暂无获授权的访客。'}
+                {stopOnSave ? '保存后将停止共享并关闭自动启动。' : draft.autoStart ? '保存时会关闭自动启动。' : '请先分配访问权限再开启共享。'}
+              </p>}
+              {draft.running ? <MotionButton type="button" className="secondary-button" busy={busy}
+                onClick={() => void apply('stop')}>{stopOnSave ? '仅停止共享' : '停止共享'}</MotionButton> :
+                dirty && <MotionButton type="button" className="secondary-button" busy={busy}
+                  onClick={() => void apply('save-sharing-stopped')}>仅保存设置</MotionButton>}
+              {stopOnSave ? <MotionButton type="button" className="run-button" busy={busy}
+                onClick={() => void apply('save-sharing-stopped')}>保存并停止共享</MotionButton> :
+                <MotionButton type="submit" className="run-button" busy={busy} disabled={!canPublish || busy}>
+                  {draft.running ? '保存并应用' : '开启共享'}
+                </MotionButton>}
+            </>}
+          </footer>
+        </form>
       </Modal>
     </div>
   );

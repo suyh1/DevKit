@@ -644,6 +644,7 @@ app.whenReady().then(async () => {
         case 'cancel-probe': projectProbes.get(value?.requestId)?.abort(); data = true; break;
         case 'sharing': data = { ...projectHost.status(), startupError: sharingStartupError }; break;
         case 'sharing-audit': data = await projectHost.audit(); break;
+        case 'save-sharing-stopped': data = await projectHost.saveStopped(value); sharingStartupError = ''; break;
         case 'start': data = await projectHost.start(value); sharingStartupError = ''; break;
         case 'stop': data = await projectHost.stop(true); sharingStartupError = ''; break;
         default: throw new Error('未知项目中心操作。');

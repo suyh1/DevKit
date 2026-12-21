@@ -404,6 +404,59 @@ test('named grants intersect publication permissions and removing one visitor re
   assert.ok(!JSON.stringify(await store.settings()).includes(visitors[1].password));
 }));
 
+test('the last visitor can be revoked and saved without reopening a listener', () =>
+  fixture(async ({ host, store, options, start, call, failSave }) => {
+    const services = emptySharingServices();
+    services.projects.enabled = true;
+    await start(services);
+    const login = { visitor: 'reviewer', password: 'visitor-test-only' };
+    const config = { ...options, password: '', autoStart: true, allowDefault: false, services };
+    await host.start({ ...config, visitors: [{ name: login.visitor, password: login.password, services }] });
+    const session = await call('/api/sharing/login', login);
+    assert.equal(session.status, 200);
+    const cookie = session.headers.get('set-cookie').split(';')[0];
+    const revoke = { ...config, visitors: [{ name: login.visitor, services: emptySharingServices() }] };
+    await assert.rejects(host.start(revoke), /至少一名访客/);
+    failSave(true);
+    await assert.rejects(host.saveStopped(revoke), /write failed/);
+    assert.equal(host.status().running, true);
+    assert.equal((await call('/api/projects/state', undefined, 'GET', cookie)).status, 200);
+    assert.equal((await store.settings()).visitors[0].services.projects.enabled, true);
+    failSave(false);
+    const stopped = await host.saveStopped(revoke);
+    assert.equal(stopped.running, false);
+    assert.equal(stopped.autoStart, false);
+    assert.equal(stopped.visitors[0].services.projects.enabled, false);
+    const saved = await store.settings();
+    assert.equal(saved.autoStart, false);
+    assert.equal(saved.visitors[0].services.projects.enabled, false);
+    assert.ok((await host.audit()).some(row => row.visitor === login.visitor && row.outcome === 'revoked'));
+    await assert.rejects(host.start(saved), /至少一名访客/);
+    await host.saveStopped({ ...config, autoStart: false, visitors: [] });
+    assert.deepEqual((await store.settings()).visitors, []);
+    const scheduled = await host.saveStopped({ ...config, allowDefault: true, visitors: [] });
+    assert.equal(scheduled.running, false);
+    assert.equal(scheduled.autoStart, true);
+    const restarted = await host.start({ ...config, allowDefault: true });
+    assert.deepEqual(restarted.visitors, []);
+    assert.equal((await call('/api/projects/state', undefined, 'GET', cookie)).status, 401);
+  }));
+
+test('stop reports persisted auto-start state if writing the preference fails', () =>
+  fixture(async ({ host, store, options, failSave }) => {
+    const services = emptySharingServices();
+    services.http.enabled = true;
+    await host.start({ ...options, services, autoStart: true });
+    failSave(true);
+    await assert.rejects(host.stop(true), /write failed/);
+    assert.equal(host.status().running, false);
+    assert.equal(host.status().autoStart, true);
+    assert.equal((await store.settings()).autoStart, true);
+    failSave(false);
+    await host.stop(true);
+    assert.equal(host.status().autoStart, false);
+  }));
+
 test('project state and snapshots hide denied associations and preserve them on projected saves', () =>
   fixture(async ({ store, start, call }) => {
     const data = await store.get();

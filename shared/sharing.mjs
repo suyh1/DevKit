@@ -163,6 +163,11 @@ export function sharingAliases({ projects, nginx, http }) {
   };
 }
 
+export function visitorName(value) {
+  const name = typeof value === 'string' ? value.normalize('NFC').trim() : '';
+  return /^[\p{L}\p{N}_.-]{1,48}$/u.test(name) ? name : '';
+}
+
 export function visitorServices(serviceGrants, visitor) {
   const result = Object.fromEntries(Object.entries(serviceGrants).map(([id, grants]) => [id, {...grants}]));
   for (const [module, permissions] of Object.entries(result)) {
@@ -170,4 +175,41 @@ export function visitorServices(serviceGrants, visitor) {
       serviceGrants[module]?.[key] === true && visitor[module]?.[key] === true;
   }
   return result;
+}
+
+// Compare validated grants. Registry order and newly declared, disabled fields
+// can change between saves without changing anyone's access.
+export function sameSharingGrants(before, after, previousProviders, nextProviders) {
+  if (!before || !after) return false;
+  for (const id of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    const left = before[id], right = after[id];
+    if (left?.enabled !== true && right?.enabled !== true) continue;
+    if (left?.enabled !== true || right?.enabled !== true || previousProviders?.[id] !== nextProviders?.[id]) return false;
+    for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
+      if (left[key] !== true && right[key] !== true) continue;
+      const provider = id + '.' + key;
+      if (left[key] !== right[key] || previousProviders?.[provider] !== nextProviders?.[provider]) return false;
+    }
+  }
+  return true;
+}
+
+function sameProjectScope(before, after) {
+  if (before?.version !== after?.version || before?.mode !== after?.mode) return false;
+  // The host validates, deduplicates and sorts both selections before comparison.
+  return before?.mode !== 'selected' || (before.allow.length === after.allow.length &&
+    before.allow.every((entry, index) => entry === after.allow[index]));
+}
+
+export function changedVisitors(previous, next) {
+  const updated = new Map((next.visitors ?? []).map(visitor => [visitor.name, visitor]));
+  const changed = new Set();
+  for (const visitor of previous.visitors ?? []) {
+    const current = updated.get(visitor.name);
+    if (!current || visitor.salt !== current.salt || visitor.hash !== current.hash ||
+        !sameProjectScope(visitor.projectScope, current.projectScope) ||
+        !sameSharingGrants(visitor.services, current.services, previous.providers, next.providers))
+      changed.add(visitor.name);
+  }
+  return changed;
 }

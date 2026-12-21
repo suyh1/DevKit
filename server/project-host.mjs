@@ -1,4 +1,4 @@
-import { sharingDeclarations, sharingProviders } from '../shared/sharing.mjs';
+import { changedVisitors, sameSharingGrants, sharingDeclarations, sharingProviders } from '../shared/sharing.mjs';
 import http from "node:http";
 import https from "node:https";
 import { isIP } from "node:net";
@@ -54,8 +54,11 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
       visitors: settings.visitors.map(({ name, services, projectScope }) =>
         ({ name, projects: services.projects, projectScope })),
     };
+    const revoked = changedVisitors(settings, next);
     await store.saveSettings({ ...next, visitors: next.visitors.map(storeVisitor) });
     if (migration) audit.record('', 'projects.scope-migration', 'ok');
+    for (const name of revoked) audit.record(name, 'visitor.update', 'revoked');
+    return revoked;
   }
   const sessions = new Map(),
     attempts = new Map();
@@ -118,13 +121,14 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
       );
     }
     if (disableAutoStart) {
-      settings = { ...settings, autoStart: false };
-      await saveSettings(settings);
+      const next = { ...settings, autoStart: false };
+      await saveSettings(next);
+      settings = next;
     }
     await audit.flush();
     return status();
   }
-  async function start(input) {
+  async function prepareSettings(input, publish) {
     if (
       !input ||
       !["0.0.0.0", "127.0.0.1"].includes(input.host) ||
@@ -136,7 +140,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
     const schema = declarations();
     const providers = sharingProviders(schema);
     const services = sharingServices(input,schema);
-    if (!Object.values(services).some(service => service.enabled)) throw new Error("请至少开放一个共享服务。");
+    if (publish && !Object.values(services).some(service => service.enabled)) throw new Error("请至少开放一个共享服务。");
     let next = {
       ...settings,
       host: input.host,
@@ -153,19 +157,31 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
         : input.visitors, visitorsFor(settings).map(v => ({ ...v, services: fromDisk(v,schema) })),schema),
     };
     if (input.password) next = { ...next, ...await passwordRecord(input.password) };
-    if (next.allowDefault && !next.hash) throw new Error("首次开启共享时请设置至少 8 位访问口令。");
-    if (!next.allowDefault && !next.visitors.some(visitor => Object.values(visitorServices(services, visitor.services)).some(service => service.enabled))) throw new Error('请给至少一名访客开放一个已启用的共享服务。');
+    if (publish && next.allowDefault && !next.hash) throw new Error("首次开启共享时请设置至少 8 位访问口令。");
+    if (publish && !next.allowDefault && !next.visitors.some(visitor => Object.values(visitorServices(services, visitor.services)).some(service => service.enabled))) throw new Error('请给至少一名访客开放一个已启用的共享服务。');
+    return next;
+  }
+  async function saveStopped(input) {
+    // Persist even a final revocation without ever publishing an empty policy.
+    // A failed write must leave the old listener and configuration intact.
+    const autoStart = !server?.listening && input?.autoStart === true;
+    const next = await prepareSettings(input, autoStart);
+    next.autoStart = autoStart;
+    await saveSettings(next);
+    settings = next;
+    return stop();
+  }
+  async function start(input) {
+    const next = await prepareSettings(input, true);
     const tls = next.tls && { cert: await readFile(next.tls.cert), key: await readFile(next.tls.key), minVersion: 'TLSv1.2' };
     const tlsVersion = tls && createHash('sha256').update(tls.cert).update(tls.key).digest('hex');
     const allowed = await browserAssets(dist, "portal.html");
     const hosts = new Set(["localhost", ...localAddresses(), ...(next.tls?.hostname ? [next.tls.hostname] : [])]);
     if (server?.listening && settings.host === next.host && server.address().port === next.port && tlsVersion === activeContext.tlsVersion) {
-      await saveSettings(next);
-      const globalChanged = settings.hash !== next.hash || (settings.allowDefault !== false) !== next.allowDefault || JSON.stringify(settings.services) !== JSON.stringify(next.services);
-      const updated = new Map(next.visitors.map(visitor => [visitor.name, visitor]));
-      const revoked = new Set(visitorsFor(settings).filter(visitor => JSON.stringify(visitor) !== JSON.stringify(updated.get(visitor.name))).map(visitor => visitor.name));
+      const revoked = await saveSettings(next);
+      const globalChanged = settings.hash !== next.hash || settings.salt !== next.salt || (settings.allowDefault !== false) !== next.allowDefault ||
+        !sameSharingGrants(settings.services, next.services, settings.providers, next.providers);
       for (const [token, session] of sessions) if (globalChanged || revoked.has(session.visitor)) revoke(token);
-      for (const name of revoked) audit.record(name, 'visitor.update', 'revoked');
       settings = next; activeContext.settings = next; activeContext.allowed = allowed; activeContext.hosts = hosts;
       return status();
     }
@@ -714,5 +730,6 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
   }
   let lifecycle = Promise.resolve();
   const serialized = work => { const result = lifecycle.then(work); lifecycle = result.catch(() => {}); return result; };
-  return { status, audit: audit.recent, start: input => serialized(() => start(input)), stop: disable => serialized(() => stop(disable)) };
+  return { status, audit: audit.recent, start: input => serialized(() => start(input)),
+    saveStopped: input => serialized(() => saveStopped(input)), stop: disable => serialized(() => stop(disable)) };
 }

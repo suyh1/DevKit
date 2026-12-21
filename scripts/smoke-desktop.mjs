@@ -14,6 +14,7 @@ environment.DEVKIT_TEST_ANALYSIS_ONLY = process.argv.includes('--analysis-only')
 environment.DEVKIT_TEST_BASIC_TOOLS_ONLY = process.argv.includes('--basic-tools-only') ? '1' : '';
 environment.DEVKIT_TEST_COMPONENTS_ONLY = process.argv.includes('--components-only') ? '1' : '';
 environment.DEVKIT_TEST_SHARING_SETTINGS_ONLY = process.argv.includes('--sharing-settings-only') ? '1' : '';
+environment.DEVKIT_TEST_VISITORS_ONLY = process.argv.includes('--visitors-only') ? '1' : '';
 environment.DEVKIT_TEST_WITHOUT_SHARING_SETTINGS = process.argv.includes('--without-sharing-settings') ? '1' : '';
 environment.DEVKIT_TEST_COLLAB_ONLY = process.argv.includes('--collaboration-only') ? '1' : '';
 environment.DEVKIT_TEST_API_ONLY = process.argv.includes('--api-only') ? '1' : '';
@@ -45,7 +46,7 @@ if (environment.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY) {
 }
 // Restore reviews inventory recommendations against an isolated catalog even
 // when the test starts with no installed packages.
-const coreScopes = ['api','http-close','projects','monitor','jar','components','close','http','nginx','interaction'];
+const coreScopes = ['api','http-close','projects','monitor','jar','components','close','http','nginx','interaction','visitors'];
 const withPlugins = !coreScopes.some(scope => process.argv.includes('--' + scope + '-only'));
 if (withPlugins) {
   const { pathToFileURL } = await import('node:url');

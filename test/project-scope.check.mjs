@@ -7,7 +7,7 @@ import path from 'node:path'
 import { initialState, validateState, exportState } from '../shared/projects.mjs'
 import { projectView } from '../server/project-access.mjs'
 import { restoreVisitor, storeVisitor, updateVisitors } from '../server/sharing-visitors.mjs'
-import { emptySharingServices } from '../shared/sharing.mjs'
+import { emptySharingServices, sameSharingGrants, sessionServices } from '../shared/sharing.mjs'
 import { createProjectStore } from '../server/project-store.mjs'
 import { createProjectHost } from '../server/project-host.mjs'
 import { createMonitorManager } from '../server/monitor-manager.mjs'
@@ -66,7 +66,7 @@ test('visitor policy rejects malformed writes and fails closed on unknown stored
   assert.deepEqual(restoreVisitor(masked), visitor)
 })
 
-async function serve(t) {
+async function serve(t, pluginServices) {
   const root = await mkdtemp(path.join(tmpdir(), 'devkit-project-scope-'))
   let store, host, monitor
   t.after(async () => {
@@ -96,7 +96,7 @@ async function serve(t) {
       const data = await store.get()
       if (pause) await pause()
       return data
-    } }, root, { monitor: () => monitor })
+    } }, root, { monitor: () => monitor, pluginServices })
   }
   await start()
   function call(cookie, route, body, method = body === undefined ? 'GET' : 'POST', headers = {}) {
@@ -106,12 +106,14 @@ async function serve(t) {
   }
   return {
     store, services, monitor,
+    publish: input => host.start({ ...options, ...input }),
+    audit: () => host.audit(),
     apply: projectScope => host.start({ ...options, visitors: [{ name, password: host.status().visitors.length ? '' : password, services, projectScope }] }),
     status: () => host.status(),
     restart: async desktop => { await start(); await host.start(desktop ? await store.settings() : options) },
     anonymous: (...args) => call('', ...args),
-    async login(headers) {
-      const response = await call('', 'sharing/login', { visitor: name, password }, 'POST', headers)
+    async login(headers, visitor = name) {
+      const response = await call('', 'sharing/login', { visitor, password }, 'POST', headers)
       assert.equal(response.status, 200)
       const cookie = response.headers.get('set-cookie').split(';')[0]
       return { session: await response.json(), call: (...args) => call(cookie, ...args) }
@@ -119,6 +121,62 @@ async function serve(t) {
     pauseGet(fn) { pause = fn },
   }
 }
+
+test('saving one visitor after registry changes keeps unrelated sessions and their portal grants intact', async t => {
+  const declarations = {
+    sample: { id: 'sample', owner: 'fixture/sample', permissions: [{ key: 'edit' }, { key: 'sort' }] },
+  }
+  const f = await serve(t, { declarations: () => declarations })
+  f.services.sample = { enabled: true, edit: true, sort: true }
+  await f.publish({ visitors: ['visitor', 'other'].map(name => ({ name, password: 'fixture-only', services: f.services })) })
+  const first = await f.login(), other = await f.login(undefined, 'other')
+
+  declarations.sample.permissions.reverse()
+  declarations.sample.permissions.push({ key: 'comment' })
+  declarations.extra = { id: 'extra', owner: 'fixture/extra', permissions: [] }
+  const draft = f.status()
+  assert.equal(draft.services.extra.enabled, false)
+  assert.equal(draft.visitors[0].services.sample.comment, false)
+  draft.visitors[1].services.sample.edit = false
+  await f.publish(draft)
+  const current = await (await first.call('sharing/session')).json()
+  assert.equal(current.authenticated, true)
+  assert.equal(sameSharingGrants(sessionServices(first.session), sessionServices(current)), true)
+  assert.equal((await other.call('official-plugins')).status, 401)
+  const revoked = async () => (await f.audit()).filter(row => row.action === 'visitor.update').map(row => row.visitor)
+  assert.deepEqual(await revoked(), ['other'])
+
+  // A password change still invalidates the affected session without changing any grants.
+  const replacement = await f.login(undefined, 'other')
+  assert.equal(sameSharingGrants(sessionServices(first.session), sessionServices(replacement.session)), false)
+  const passwordEdit = f.status()
+  passwordEdit.visitors[1].password = 'fixture-replacement'
+  await f.publish(passwordEdit)
+  assert.equal((await replacement.call('official-plugins')).status, 401)
+  assert.equal((await first.call('official-plugins')).status, 200)
+
+  // Publishing the same grants under a different owner invalidates existing sessions.
+  const reassigned = f.status()
+  declarations.sample.owner = 'fixture/replacement'
+  await f.publish(reassigned)
+  assert.equal((await first.call('official-plugins')).status, 401)
+  assert.ok((await revoked()).includes('visitor'))
+})
+
+test('active protocol grants remain tied to their provider while new disabled permissions have no effect', () => {
+  const before = emptySharingServices()
+  Object.assign(before['lan-hosts'], { enabled: true, inspect: true })
+  const after = structuredClone(before)
+  after['lan-hosts'].preview = false
+  const providers = { 'lan-hosts.inspect': 'fixture/inspect' }
+  const expanded = { ...providers, 'lan-hosts.preview': 'fixture/preview' }
+  assert.equal(sameSharingGrants(before, after, providers, expanded), true)
+  assert.equal(sameSharingGrants(after, before, expanded, providers), true)
+  assert.equal(sameSharingGrants(before, after, providers, { ...expanded, 'lan-hosts.inspect': 'fixture/other' }), false)
+  after['lan-hosts'].preview = true
+  assert.equal(sameSharingGrants(before, after), false)
+  assert.equal(sameSharingGrants(after, before), false)
+})
 
 test('bootstrap and conditional polls check the authenticated identity, scope and current publication', async t => {
   const f = await serve(t)

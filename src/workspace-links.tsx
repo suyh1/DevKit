@@ -4,7 +4,7 @@ import { serviceLocation } from './jar-api';
 import { useState, useSyncExternalStore } from 'react';
 import { Link2 } from 'lucide-react';
 import { copyText } from './motion-primitives';
-import { useSharingStatus } from './Sharing';
+import { useSharingStatus } from './sharing-status';
 import { workspaceModules } from './catalog';
 import { jarRequest } from './jar-api';
 import type { JarState } from './jar-api';

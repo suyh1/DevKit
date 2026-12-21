@@ -58,7 +58,6 @@
   .sharing-service-toggle em { flex-basis: 100%; justify-content: flex-start; }
   .sharing-service-permissions { padding: 10px 12px 12px 14px; }
 }
-.http-workspace-topline { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 @media(max-width: 1080px) { .global-sharing-button { padding: 7px; gap: 4px; } }
 @media(max-width: 760px) { .app .floating-nav-links button > span { display: none; } }
 
@@ -67,13 +66,54 @@
 .sharing-production { padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; }
 .sharing-production > summary { cursor: pointer; font-weight: 600; font-size: 13px; }
 .sharing-production > :not(summary) { margin-top: 9px; }
-.sharing-visitor { border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; min-width: 0; }
+.sharing-panel .pc-dialog { height: min(820px, calc(100dvh - 40px)); }
+.sharing-panel .pc-modal-frame, .sharing-panel .pc-modal-body { flex: 1; }
+.sharing-panel .sharing-pages { flex: none; margin: 12px var(--pc-dialog-inset) 0; }
+.sharing-panel .sharing-pages > button { font-size: 13px; min-width: 0; padding: 7px 4px; }
+.sharing-pages small { font-variant-numeric: tabular-nums; }
+.sharing-panel .sharing-fields[hidden] { display: none; }
+.sharing-panel .pc-form-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+.sharing-panel .pc-form-grid > label { min-width: 0; }
+.sharing-panel .pc-form-grid[hidden] { display: none; }
+.sharing-panel .pc-dialog .sharing-filter-input input { padding: 0; min-height: 32px; border: 0; background: transparent; }
+.sharing-batch-bar .sharing-batch-filter { border: 0; padding: 0; }
+.sharing-batch-bar .pc-hint { margin: 0; }
+.sharing-batch-filter button[aria-expanded=true] svg { transform: rotate(180deg); }
+.sharing-panel .pc-form-grid input { width: 100%; min-width: 0; }
+.sharing-panel .pc-dialog footer > p { flex: 1 0 100%; margin: 0; line-height: 1.45; overflow-wrap: anywhere; max-height: 16vh; overflow: auto; }
+.sharing-panel .pc-dialog p.pc-error { color: var(--error); }
+.sharing-visitor-picker, .sharing-account-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sharing-account-actions { margin: 3px 0 8px; justify-content: flex-end; }
+.sharing-account-actions .text-button { min-height: 26px; font-size: 12px; padding: 2px 4px; }
+.sharing-visitor-picker > select, .sharing-visitor-picker > strong { flex: 1 1 180px; min-width: 0; max-width: 100%; }
+.sharing-visitor-picker > select[aria-label] { line-height: 1.35; overflow-wrap: anywhere; }
+.sharing-visitors .pc-hint { margin: 5px 0 12px; }
+.sharing-visitor { padding: 0; border: none; margin: 0; min-width: 0; }
+.sharing-visitor .sharing-summary-pill { margin-left: 4px; }
+.sharing-visitor .sharing-filter-input { flex-basis: 110px; }
 .sharing-visitor-batch { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; padding: 6px 8px; border-radius: 8px; background: var(--soft); }
+.sharing-visitor-batch > span { align-self: center; color: var(--muted); font-size: 12px; margin-right: auto; }
 .sharing-visitor-batch .text-button { padding: 3px 8px; min-height: 26px; font-size: 12px; }
-.sharing-visitor-service { display: flex; flex-wrap: wrap; gap: 5px 12px; margin: 6px 0; font-size: 12.5px; }
-.sharing-visitor-service label { display: inline-flex; align-items: center; gap: 5px; }
-.sharing-visitor legend { max-width: 100%; overflow-wrap: anywhere; }
-.sharing-visitor-service label { min-width: 0; overflow-wrap: anywhere; }
+.sharing-visitor-service { border-bottom: 1px solid var(--line); font-size: 13px; }
+.sharing-grant-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding-block: 3px; }
+.sharing-grant-row > label { flex: 1 1 150px; padding: 9px 4px; cursor: pointer; }
+.sharing-grant-row > label > span { display: grid; gap: 3px; }
+.sharing-grant-row small { color: var(--muted); font-size: 12px; }
+.sharing-grant-row button { margin-inline-start: auto; }
+.sharing-grant-row button[aria-expanded=true] svg { transform: rotate(180deg); }
+.sharing-visitor-service label { display: inline-flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.sharing-visitor-service .form-check { flex: none; }
+.sharing-grant-options { display: flex; flex-wrap: wrap; gap: 10px 18px; padding: 10px; background: var(--soft); border-radius: 8px; margin-bottom: 10px; }
+.sharing-panel p.sharing-scope-warning { flex-basis: 100%; color: var(--warning); margin: 0; }
+@media (max-width: 480px) {
+  .sharing-panel .sharing-pages small { display: none; }
+  .sharing-panel .sharing-pages > button { white-space: normal; font-size: 12px; }
+  .sharing-panel .pc-dialog footer { gap: 6px; padding: 10px 12px; }
+  .sharing-panel .pc-dialog footer > button { padding-inline: 9px; font-size: 12px; }
+  .sharing-grant-row > label { flex-basis: 95px; }
+  .sharing-visitor-batch > span { flex-basis: 100%; }
+  .sharing-visitor-batch .text-button { padding-inline: 4px; }
+}
 .sharing-scope {
   flex: 1 0 100%; min-width: 0; box-sizing: border-box; padding: 9px;
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px;
@@ -103,7 +143,7 @@
 .sharing-panel .pc-sharing-state > div { min-width: 0; flex-wrap: wrap; }
 .sharing-panel .pc-sharing-state code { min-width: 0; overflow-wrap: anywhere; }
 .sharing-panel .sharing-revoke, .sharing-changes .sharing-revoke { color: var(--error); }
-.sharing-visitor:focus-within, .sharing-scope:focus-within { border-color: var(--accent); }
+.sharing-scope:focus-within { border-color: var(--accent); }
 .sharing-scope .scope-tools { font-variant-numeric: tabular-nums; }
 .sharing-scope .scope-tools strong { color: var(--accent); }
 .sharing-service[data-enabled=true] > .sharing-service-header { background: color-mix(in srgb, var(--tint) 58%, transparent); border-radius: inherit; }
@@ -128,8 +168,6 @@
     transition: background-color 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out;
   }
 }
-.sharing-effective { padding: 8px 10px; background: var(--tint); border-radius: 7px; color: var(--text); font-size: 12.5px; overflow-wrap: anywhere; }
-.sharing-effective > strong { margin-inline-end: 6px; font-size: 12px; }
 @media (max-width: 950px) { .global-sharing-button > small { display: none; } }
 @media (max-width: 550px) { .global-sharing-button > span { display: none; } }
 

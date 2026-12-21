@@ -18,3 +18,17 @@ export function hasLegacySharing(value?: unknown): boolean;
 export function sharingServices(value?: unknown, declarations?: Declarations): SharingServices;
 export function sharingAliases(services: SharingServices): { canEdit: boolean; shareProjects: boolean; shareNginx: boolean; shareHttp: boolean; nginxControl: boolean };
 export function visitorServices(serviceGrants: SharingServices, visitor: SharingServices): SharingServices;
+export function visitorName(value: unknown): string;
+type Providers = Record<string, string>;
+export function sameSharingGrants(before: SharingServices | undefined, after: SharingServices | undefined, previousProviders?: Providers, nextProviders?: Providers): boolean;
+type VisitorSettings = {
+  providers?: Providers;
+  visitors?: ReadonlyArray<{
+    name: string;
+    salt: string;
+    hash: string;
+    services: SharingServices;
+    projectScope?: { version: 1; mode: 'inherit' | 'closed' } | { version: 1; mode: 'selected'; allow: string[] };
+  }>;
+};
+export function changedVisitors(previous: VisitorSettings, next: VisitorSettings): Set<string>;

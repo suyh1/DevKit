@@ -6,7 +6,7 @@ import qrcode from 'qrcode-generator';
 import { QrCode } from 'lucide-react';
 import { workspaceModuleNav } from './ui';
 import { workspaceModules } from './catalog';
-import { useSharingStatus } from './Sharing';
+import { useSharingStatus } from './sharing-status';
 import { copyText } from './motion-primitives';
 import { useWorkspaceResource, workspaceHash } from './workspace-links';
 import { type CollabModule, type PageProps } from './collab-api';

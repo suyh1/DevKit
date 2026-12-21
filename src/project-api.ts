@@ -24,6 +24,7 @@ export type ProjectAction =
   | "logout"
   | "sharing"
   | "sharing-audit"
+  | "save-sharing-stopped"
   | "start"
   | "stop"
   | "open";

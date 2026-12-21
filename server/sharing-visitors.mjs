@@ -2,7 +2,7 @@ import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { appendFile, readFile, rename, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { sharingServices } from '../shared/sharing.mjs';
+import { sharingServices, visitorName } from '../shared/sharing.mjs';
 import { LIMITS } from '../shared/projects.mjs';
 
 const fail = message => { throw new Error(message); };
@@ -77,8 +77,8 @@ export async function updateVisitors(input, previous = [], declarations) {
   const names = new Set();
   const rows = [];
   for (const item of input) {
-    const name = typeof item?.name === 'string' && item.name.normalize('NFC').trim();
-    if (!name || !/^[\p{L}\p{N}_.-]{1,48}$/u.test(name) || names.has(name)) fail('访客名称必须唯一，仅可用字母、数字、下划线、点和短横线。');
+    const name = visitorName(item?.name);
+    if (!name || names.has(name)) fail('访客名称必须唯一，仅可用字母、数字、下划线、点和短横线。');
     names.add(name);
     const existing = previous.find(record => record.name === name);
     const credentials = item.password ? await passwordRecord(item.password) : existing;

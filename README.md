@@ -215,7 +215,9 @@ In **LAN sharing**, edit a named visitor and choose whether to inherit the whole
 
 Open **项目中心** (Project Center) to create a project and a profile for each environment. Link its endpoints, API definitions, services, Nginx instances and monitors so you can move from a failed check to the relevant logs. In **HTTP 调试** (HTTP Debugging), you can import OpenAPI or Swagger, set environment variables, send a request and validate its response schema.
 
-To collaborate, open **局域网共享** (LAN Sharing) in the desktop toolbar. Select the workspaces to publish, choose the listening address, set visitor permissions and share the invitation link. Visitors see only workspaces available on the host and granted to their account. Enable editing or execution for the people who need those actions.
+Open **局域网共享** (LAN Sharing) in the desktop toolbar. Choose the listening address and login options under **共享设置**. In **开放栏目**, select the workspaces and actions the host can share. Under **访客权限**, select or add a visitor, check the workspaces they can view, and expand a row to grant editing or execution. Visitor bulk actions affect only the displayed rows. Share the invitation link or QR code with visitors.
+
+While sharing is running, click **保存并应用** (Save and apply). If the shared password is off and you revoke the last visitor's access, choose **保存并停止共享** (Save and stop sharing) to keep the revocation across restarts. When sharing is stopped, **仅保存设置** saves changes without starting it. See [visitor access](docs/workspace-sharing.md#独立访客与-https).
 
 <details>
 <summary>Browse 10 built-in workspaces</summary>

@@ -6,7 +6,7 @@ import { loadClient } from './plugin-client';
 import { setSearchProvider } from './task-discovery';
 import { portalEntries, type DesktopEntry } from './desktop-entries';
 import { remoteAccess, setSharedRequestError } from './workspace-remote';
-import { sessionServices } from '../shared/sharing.mjs';
+import { sameSharingGrants, sessionServices } from '../shared/sharing.mjs';
 import { createPluginRegistry, type PluginRegistry } from '../shared/workspace-plugins.mjs';
 import { useSyncExternalStore } from 'react';
 
@@ -183,7 +183,7 @@ function matchesAccess(data: PluginSnapshot) {
   const access = remoteAccess();
   return access && (!data.access || ((data.access.visitor || '') === (access.visitor || '') &&
     data.access.projectScopeId === access.projectScopeId &&
-    JSON.stringify(sessionServices(data.access)) === JSON.stringify(access.services)));
+    sameSharingGrants(sessionServices(data.access), access.services)));
 }
 
 function validate({ registry, revisions, styles = [], plugins = [], clients = [] }:PluginSnapshot) {

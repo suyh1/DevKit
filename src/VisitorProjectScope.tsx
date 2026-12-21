@@ -12,7 +12,7 @@ export function projectScopeRows(data: ProjectState) {
   })));
 }
 
-export function scopedVisitor(visitor: SharingVisitor, scope = visitor.projectScope) {
+export function scopedVisitor(visitor: SharingVisitor, scope = visitor.projectScope): SharingVisitor {
   if (!scope || scope.mode === 'inherit') return { ...visitor, projectScope: scope };
   const enabled = scope.mode === 'selected' && visitor.services.projects.enabled;
   return { ...visitor, projectScope: scope, services: { ...visitor.services,
