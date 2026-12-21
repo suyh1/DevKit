@@ -86,6 +86,16 @@ test('release excludes optional search payloads even when unreferenced', async (
     await put('dist/.vite/runtime-chunks.json', '[]');
     await put('dist/.vite/manifest.json', JSON.stringify({ 'portal.html': { file: 'portal.html' } }));
     await verifyReleaseSearch(root, dist);
+    await put('dist/licenses/ui-components.txt', 'UI notices');
+    await put('dist/assets/border-beam-abcdefgh.js', 'export default {}');
+    await put('dist/.vite/runtime-chunks.json', '["assets/border-beam-abcdefgh.js"]');
+    await verifyReleaseSearch(root, dist);
+    await put('dist/.vite/runtime-chunks.json', '["assets/index.es-abcdefgh.js"]');
+    await assert.rejects(verifyReleaseSearch(root, dist), /Unexpected asset payload/);
+    await put('dist/.vite/runtime-chunks.json', '["assets/border-beam-abcdefgh.js"]');
+    await put('dist/licenses/unknown.txt', 'unknown');
+    await assert.rejects(verifyReleaseSearch(root, dist), /payload/);
+    await rm(path.join(dist, 'licenses/unknown.txt'));
     for (const name of ['assets/ort-wasm-test.wasm', 'assets/model.onnx', 'task-search/worker.js', 'assets/future-unlisted.js', 'assets/mermaid.min-abcdefgh.js', 'private/.offline-source.json','official-plugins.json']) {
       await put('dist/' + name, 'stale');
       await assert.rejects(verifyReleaseSearch(root, dist), /payload/);

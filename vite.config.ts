@@ -52,5 +52,11 @@ export default defineConfig({
   preview: { port: 1421, strictPort: true },
   build: { target: 'es2022', manifest: true, rolldownOptions: {
     input: { app: 'index.html', portal: 'portal.html', transfer: 'transfer.html', desktopMessage: 'desktop-message.html' },
+    output: {
+      // This dependency's default basename is "index.es". Give it a stable
+      // stem without relaxing the shared desktop and server asset policy.
+      chunkFileNames: chunk => chunk.facadeModuleId?.replaceAll('\\', '/').endsWith('/border-beam/dist/index.es.js')
+        ? 'assets/border-beam-[hash].js' : 'assets/[name]-[hash].js',
+    },
   } },
 });
