@@ -12,6 +12,12 @@
 
 完整入口键由发布者、逻辑插件、入口组和局部名构成，例如 `publisher/sample/workspaces/editor`。同名的非独占入口可以共存。保存链接、收藏、草稿来源和授权时使用完整身份。短名仅在归属唯一且与历史持有者一致时可用，遇到歧义要重新选择。目录第一版只能用于识别旧安装，更新到受信任的第二版包后才能运行。
 
+## 双栏文件会话
+
+文件驱动可导出 `fileWorkbench = true` 复用双栏浏览与传输队列。仅在实现完整目录列表、目录管理、文件传输和同名冲突处理后启用。未声明时继续使用简版面板。工作台由会话返回的能力决定，协议显示名只用于展示。
+
+宿主在同一会话中串行调用 `transferFile(session, action, value, file, control)`。目录操作为 `file-list`、`file-mkdir`、`file-rename` 和 `file-remove`。`complete: true` 要求列出全部子项，新建目录须返回路径，`merge: true` 仅允许合并同名目录。传输沿用 `file-upload`、`file-download`。网页端只传递已授权的数据流。驱动可通过可选的 `control.signal` 和 `control.progress(bytes)` 接收取消、上报当前文件已传字节数。宿主保留本机路径校验和共享访问控制。
+
 ## 桌面框选接口
 
 工具客户端从 `devkit:files`、工作区从 `devkit:v1/files` 取得 `captureRegion()`。仅在用户直接点击时调用，不接受坐标和屏幕 ID。用户拖动确认后返回 PNG Blob，取消返回 null。调用方须保留原内容直到收到有效图片，停用、切换任务或卸载后丢弃过期结果。旧版宿主请先检测方法是否存在，再提示使用系统截图和粘贴。共享页面与独立服务无此能力。

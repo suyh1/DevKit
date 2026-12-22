@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { createLanWorkspaces } from './lan-workspaces.mjs';
 import { openProtocol, protocolDevices } from './protocol-driver-host.mjs';
 
 async function provider(t, source) {
@@ -57,6 +58,121 @@ test('file session pins its provider through an unfinished transfer',async t=>{
   assert.deepEqual(await transfer,['ready']);
   await closing;
   assert.equal(plugins.leases(),0);
+});
+
+async function fileWorkspace(t, workbench = true) {
+  const plugins = await provider(t, `
+    import { PassThrough } from 'node:stream';
+    import { readFile, writeFile } from 'node:fs/promises';
+    export const sessionKind = 'files';
+    ${workbench ? 'export const fileWorkbench = true;' : ''}
+    export const openSession = () => ({ client: new PassThrough() });
+    export async function transferFile(session, action, value, file, control) {
+      if (session.busy) throw Error('overlapping driver calls');
+      session.busy = true;
+      try {
+        await new Promise(resolve => setImmediate(resolve));
+        if (action === 'file-upload' && value.path === '/slow') {
+          control.progress(7);
+          control.progress(2);
+          control.progress(Infinity);
+          control.signal.throwIfAborted();
+          return await new Promise((_, reject) => control.signal.addEventListener('abort', () => reject(control.signal.reason), { once: true }));
+        }
+        if (action === 'file-upload' && typeof file === 'string') session.bytes = await readFile(file);
+        if (action === 'file-download' && typeof file === 'string') await writeFile(file, session.bytes, { flag: 'wx' });
+        if (action === 'file-list') return { directory: value.path, entries: [] };
+        return { action, name: value.name, shared: !!file?.sharedSource };
+      } finally { session.busy = false; }
+    }
+  `);
+  const portalAccess = [{ group: 'protocols', slot: 'sample', section: 'lan-hosts', grants: ['terminal', 'files'] }];
+  const spec = { ...plugins.list()[0], format: 2, publisher: 'example', logicalId: 'fixture', portalAccess,
+    sessionProfiles: [{ slot: 'sample', kind: 'files', port: 5000, fields: [] }] };
+  plugins.list = () => [spec];
+  const localDirectory = await mkdtemp(path.join(tmpdir(), 'file-workbench-'));
+  t.after(() => rm(localDirectory, { recursive: true, force: true, maxRetries: 3 }));
+  const lan = await createLanWorkspaces(path.dirname(plugins.file()), undefined, plugins);
+  lan.bindProtocolServices({ signalProtocol() {}, registry: () => ({ portalAccess }) });
+  t.after(() => lan.close());
+  const [host] = await lan.hostRequest('save', { name: 'sample', mode: 'sample', address: 'localhost', port: 5000 });
+  return { request: lan.hostRequest, host, localDirectory, plugins };
+}
+
+test('opted-in file sessions serialize directory commands and transfer local files in both directions', async t => {
+  const { request, host, localDirectory, plugins } = await fileWorkspace(t);
+  const { id, workbench } = await request('file-open', host);
+  assert.deepEqual(workbench, { preview: false });
+  const operations = ['file-mkdir', 'file-rename', 'file-remove'];
+  const results = await Promise.all(operations.map(action => request(action, { id, path: '/', name: 'folder', newName: 'next' })));
+  assert.deepEqual(results.map(row => row.action), operations);
+  const source = '目录清单.txt';
+  await writeFile(path.join(localDirectory, source), 'sample');
+  const listing = await request('local-list', { id, path: localDirectory });
+  assert.deepEqual(listing.entries.map(entry => entry.name), [source]);
+  const copy = { id, localDirectory, localName: source, path: '/', name: 'remote.txt' };
+  await assert.rejects(request('sftp-upload', { ...copy, localName: '../other' }), /文件名/);
+  await assert.rejects(request('sftp-preview', copy), /预演/);
+  await assert.rejects(request('sftp-upload', { ...copy, preview: {} }), /预演/);
+  const uploaded = await request('sftp-upload', copy);
+  assert.deepEqual([uploaded.action, uploaded.name], ['file-upload', 'remote.txt']);
+  await request('sftp-download', { ...copy, path: '/remote.txt', localName: 'copy.txt' });
+  assert.equal(await readFile(path.join(localDirectory, 'copy.txt'), 'utf8'), 'sample');
+  await request('terminal-close', { id });
+  assert.equal(plugins.leases(), 0);
+  await assert.rejects(request('file-list', { id, path: '/' }), { status: 404 });
+});
+
+test('an active file transfer reports monotonic progress and cancellation unblocks queued listings', async t => {
+  const { request, host, localDirectory } = await fileWorkspace(t);
+  const { id } = await request('file-open', host);
+  const copy = { id, localDirectory, localName: 'sample.txt', path: '/slow', transferId: 'transfer' };
+  const cancelled = assert.rejects(request('sftp-upload', copy), { name: 'AbortError' });
+  await request('file-cancel', { id, transferId: 'another' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual((await request('file-status', { id })).transfer, { id: 'transfer', bytes: 7 });
+  await assert.rejects(request('sftp-upload', copy), /正在传输/);
+  const refresh = request('file-list', { id, path: '/' });
+  await request('file-cancel', copy);
+  await cancelled;
+  assert.deepEqual(await refresh, { directory: '/', entries: [] });
+  assert.equal((await request('file-status', { id })).transfer, undefined);
+});
+
+test('shared file workbenches require grants and session ownership and cannot access local paths', async t => {
+  const { request, host, localDirectory } = await fileWorkspace(t);
+  const web = { token: 'visitor', access: { files: true, terminal: true }, ensureCurrent() {} };
+  await assert.rejects(request('file-open', host, undefined, { ...web, access: { terminal: true } }), { status: 403 });
+  const { id, workbench } = await request('file-open', host, undefined, web);
+  assert.deepEqual(workbench, { preview: false });
+  const target = { id, path: '/', name: 'sample.txt' };
+  await assert.rejects(request('file-remove', target, undefined, { ...web, token: 'other' }), { status: 404 });
+  await assert.rejects(request('local-list', { id, path: localDirectory }, undefined, web));
+  await assert.rejects(request('sftp-upload', { ...target, localDirectory, localName: 'sample.txt' }, undefined, web));
+  const result = await request('file-upload', target, { sharedSource: true }, web);
+  assert.equal(result.shared, true);
+  let active = true;
+  const visitor = { ...web, ensureCurrent() { if (!active) throw Error('session expired'); } };
+  const listing = request('file-list', target, undefined, web);
+  const queued = assert.rejects(request('file-remove', target, undefined, visitor), /session expired/);
+  active = false;
+  await Promise.all([listing, queued]);
+});
+
+test('legacy file drivers retain the basic panel without workbench operations or local access', async t => {
+  const { request, host, localDirectory } = await fileWorkspace(t, false);
+  const opened = await request('file-open', host);
+  assert.equal(opened.workbench, undefined);
+  const target = { id: opened.id, path: '/', name: 'sample.txt', localDirectory, localName: 'sample.txt' };
+  assert.deepEqual(await request('file-list', target), { directory: '/', entries: [] });
+  await writeFile(path.join(localDirectory, 'sample.txt'), 'round trip');
+  await request('file-upload', target, path.join(localDirectory, 'sample.txt'));
+  await request('file-download', { ...target, path: '/sample.txt' }, path.join(localDirectory, 'saved.txt'));
+  assert.equal(await readFile(path.join(localDirectory, 'saved.txt'), 'utf8'), 'round trip');
+  for (const action of ['file-mkdir', 'file-remove', 'file-rename', 'sftp-upload', 'sftp-download'])
+    await assert.rejects(request(action, target), /不支持/);
+  await assert.rejects(request('file-upload', target, { sharedSource: true }), /不支持/);
+  await assert.rejects(request('local-list', { id: opened.id, path: localDirectory }), /不支持/);
 });
 
 test('malformed and outdated driver interfaces fail closed and never leak leases',async t=>{

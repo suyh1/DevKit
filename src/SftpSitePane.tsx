@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowUp,
   Download,
@@ -79,6 +79,9 @@ export default function SftpSitePane({
     confirm = useConfirmation();
   const [mutating, setMutating] = useState(false),
     [editError, setEditError] = useState('');
+  const listRef = useRef<HTMLDivElement>(null);
+  const parents = useRef(new Map<string, { filter: string; page: number; scroll: number; folder: string }>());
+  const restore = useRef<{ scroll: number; folder?: string } | null>(null);
   const selectedPaths = useMemo(() => new Set(picked), [picked]);
   const selected = useMemo(
     () => listing?.entries.filter((item) => selectedPaths.has(item.path)) || [],
@@ -107,9 +110,18 @@ export default function SftpSitePane({
       const next = await site.list(path);
       if (seq !== sequence.current) return;
       if (directory.current !== next.directory) {
-        setPicked([]);
-        setPage(0);
-        anchor.current = '';
+        // A parent filter should not hide children inside the opened folder.
+        const previous = listing?.parent === next.directory ? parents.current.get(next.directory) : undefined;
+        if (listing && next.parent === listing.directory) {
+          parents.current.set(listing.directory, { filter, page: currentPage, scroll: listRef.current?.scrollTop ?? 0, folder: next.directory });
+        } else if (!previous) parents.current.clear();
+        parents.current.delete(next.directory);
+        const folder = previous && next.entries.some(e => e.path === previous.folder) ? previous.folder : '';
+        setPicked(folder ? [folder] : []);
+        setFilter(previous?.filter ?? '');
+        setPage(previous?.page ?? 0);
+        anchor.current = folder;
+        restore.current = previous ?? { scroll: 0 };
       } else {
         const paths = new Set(next.entries.map((item) => item.path));
         setPicked((current) => current.filter((item) => paths.has(item)));
@@ -131,6 +143,13 @@ export default function SftpSitePane({
       if (seq === sequence.current) setLoading(false);
     }
   }
+  useLayoutEffect(() => {
+    const list = listRef.current, position = restore.current;
+    if (!list || !position) return;
+    restore.current = null;
+    list.scrollTop = position.scroll;
+    if (position.folder) list.querySelector<HTMLElement>('[aria-selected=true]')?.focus({ preventScroll: true });
+  }, [listing]);
   useEffect(() => {
     if (connected) void load(requested.current);
     return () => {
@@ -232,6 +251,7 @@ export default function SftpSitePane({
     }
   }
   const transferable = selected.some((e) => e.kind !== 'other') && ready;
+  const directoryToOpen = selected.length === 1 && selected[0].kind === 'directory' ? selected[0].path : undefined;
   return (
     <section
       className="sftp-site"
@@ -330,6 +350,8 @@ export default function SftpSitePane({
             setPicked([]);
           }}
         />
+        <button className="text-button" aria-label={label + '打开目录'} disabled={!directoryToOpen || loading || mutating}
+          onClick={() => directoryToOpen && void load(directoryToOpen)}>打开</button>
         <button className="secondary-button" disabled={!transferable || mutating} onClick={() => transfer(selected)}>
           <Icon size={14} /> {verb}
         </button>
@@ -350,6 +372,7 @@ export default function SftpSitePane({
       </div>
       <div
         className="sftp-entries"
+        ref={listRef}
         role="listbox"
         tabIndex={0}
         aria-label={label + '文件列表'}
@@ -487,8 +510,8 @@ export default function SftpSitePane({
             </button>
             <button
               role="menuitem"
-              disabled={selected.length !== 1 || selected[0].kind !== 'directory'}
-              onClick={() => void load(selected[0].path)}
+              disabled={!directoryToOpen || loading}
+              onClick={() => directoryToOpen && void load(directoryToOpen)}
             >
               打开目录
             </button>

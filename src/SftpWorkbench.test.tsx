@@ -32,6 +32,14 @@ it('网页首次打开提示选择文件并提供两种来源，桌面端保留�
   }
 });
 
+it('通用文件会话使用同一双栏与队列，只展示支持的操作', () => {
+  const view = renderToStaticMarkup(<ConfirmationProvider>
+    <SftpWorkbench session="example" portal={false} label="示例协议" canPreview={false} />
+  </ConfirmationProvider>);
+  for (const label of ['示例协议 文件传输', '本机打开目录', '目标打开目录', '目标上级目录', '开始队列']) expect(view).toContain(label);
+  expect(view).not.toMatch(/SFTP 文件传输|预演差异/);
+});
+
 it('差异清单只加入跨页明确勾选的普通文件，空选和冲突不会提交',()=>{
   const rows: PreviewRow[]=Array.from({length:10000},(_,i)=>({
     id:String(i),name:'item-'+i,relative:'sub/item-'+i,file:'/local/sub/item-'+i,from:'/local/sub',to:'/remote/sub',

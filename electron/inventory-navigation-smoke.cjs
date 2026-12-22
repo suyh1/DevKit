@@ -220,7 +220,7 @@ module.exports = async function inventoryNavigation(window, output) {
         if (failNextConnection) { failNextConnection = false; throw Error('SSH 连接失败：目标端口拒绝连接'); }
         return { message: 'SSH 已连接。' };
       }
-      if (action === 'file-open') return { id: 'fixture-files' };
+      if (action === 'file-open') return { id: 'fixture-files', workbench: { preview: true } };
       if (action === 'file-status') return { closed: false };
       if (action === 'file-list' || action === 'local-list') return { directory: '/', parent: '/', entries: fixtures(i => ({
         name: 'file-' + i, path: '/file-' + i, kind: 'file', size: i,

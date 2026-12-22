@@ -6,7 +6,7 @@ import SftpPanel from './SftpPanel';
 
 export default function SftpSession({ id, portal, label = 'SFTP' }: { label?: string; id: string; portal: boolean }) {
   const [session, setSession] = useState(''), [running, setRunning] = useState(true);
-  const [opened, setOpened] = useState(false);
+  const [workbench, setWorkbench] = useState<{ preview: boolean }>();
   const [status, setStatus] = useState('');
   useEffect(() => {
     if (!running) return;
@@ -24,14 +24,16 @@ export default function SftpSession({ id, portal, label = 'SFTP' }: { label?: st
       } catch (error) { failed(error as Error); }
     }
     setSession(''); setStatus('正在连接 ' + label + '…');
-    void lanRequest<{ id: string }>('file-open', { id }).then(result => {
+    void lanRequest<{ id: string; workbench?: { preview: boolean } }>('file-open', { id }).then(result => {
       connection = result.id;
       if (disposed) { close(); return; }
-      setSession(connection); setOpened(true); setStatus(label + ' 已连接'); void check();
+      setSession(connection); setWorkbench(result.workbench); setStatus(label + ' 已连接'); void check();
     }).catch(failed);
     return () => { disposed = true; clearTimeout(timer); close(); };
   }, [id, running, label]);
   return <div className="lan-file-session"><SessionTools><div className="lan-terminal-message"><span role="status">{status}</span>
     <SessionToolGroup label="连接"><button className="text-button" onClick={() => { if (running) { setStatus('已断开连接'); setSession(''); } setRunning(!running); }}>{running ? '断开连接' : '重新连接'}</button></SessionToolGroup>
-  </div></SessionTools>{label === 'SFTP' ? opened && <SftpWorkbench session={running ? session : ''} portal={portal}/> : running && session && <SftpPanel label={label} key={session} session={session} portal={portal} />}</div>;
+  </div></SessionTools>{workbench
+    ? <SftpWorkbench session={running ? session : ''} portal={portal} label={label} canPreview={workbench.preview} />
+    : running && session && <SftpPanel label={label} key={session} session={session} portal={portal} />}</div>;
 }

@@ -273,6 +273,23 @@ export async function createLanWorkspaces(directory, transports = { share: share
     return registry?.portalAccess?.some(rule=>rule.group==='protocols' && rule.slot===mode && rule.section==='lan-hosts' &&
       rule.grants.every(key=>access?.[key]===true));
   }
+  // A single connection may only accept one command at a time. In particular,
+  // refreshing the destination after a copy must not race the next queued file.
+  function driverFileOperation(terminal, action, value, file, web, transfer) {
+    const operation = (terminal.fileTail ?? Promise.resolve()).then(() => {
+      web?.ensureCurrent();
+      if (terminal.closed || terminals.get(value.id) !== terminal) throw new Error('文件会话已断开。');
+      transfer?.controller.signal.throwIfAborted();
+      return terminal.transferFile(terminal, action, value, file, transfer && {
+        signal: transfer.controller.signal,
+        progress(bytes) {
+          if (Number.isSafeInteger(bytes) && bytes >= transfer.bytes) transfer.bytes = bytes;
+        },
+      });
+    });
+    terminal.fileTail = operation.then(() => {}, () => {});
+    return operation;
+  }
   async function hostRequest(action, value, localFile, web) {
     const owner = web?.token || desktopSession;
     web?.ensureCurrent();
@@ -341,7 +358,8 @@ export async function createLanWorkspaces(directory, transports = { share: share
     }
     if (!web && action.startsWith('local-')) {
       const entry = ownedTerminal(value?.id, owner);
-      if (!['ssh', 'sftp'].includes(entry.host.mode) || entry.closed) throw new Error('SFTP 会话已断开。');
+      if (entry.closed || !(entry.transferFile ? entry.fileWorkbench : ['ssh', 'sftp'].includes(entry.host.mode)))
+        throw new Error('当前会话已断开或不支持本机文件操作。');
       return localFiles(action, value);
     }
     const nativeCopy = !web && ['sftp-upload', 'sftp-download'].includes(action);
@@ -354,21 +372,20 @@ export async function createLanWorkspaces(directory, transports = { share: share
         return true;
       }
       if (terminal.transferFile) {
-        if (localFile?.sharedSource) throw new Error('共享主机文件仅支持 SSH 或 SFTP 会话。');
-        if (!['file-list', 'file-upload', 'file-download'].includes(action)) throw new Error('请选择 SFTP 会话。');
-        if (terminal.fileBusy) throw new Error('当前会话正在处理文件操作。');
-        terminal.fileBusy = true;
-        try { return await terminal.transferFile(terminal, action, value, localFile); }
-        finally { terminal.fileBusy = false; }
-      }
-      if (!['sftp', 'ssh'].includes(terminal.host.mode)) throw new Error('此终端不提供文件服务。');
+        if (preview || value.preview) throw new Error('当前会话不支持预演差异。');
+        if (!terminal.fileWorkbench && (localFile?.sharedSource || !['file-list', 'file-upload', 'file-download'].includes(action)))
+          throw new Error('当前会话不支持此文件操作。');
+      } else if (!['sftp', 'ssh'].includes(terminal.host.mode)) throw new Error('此终端不提供文件服务。');
       if ((preview || value.preview) && !terminalCurrent(terminal.host, terminal.route))
         throw new Error('连接权限或档案已变更，请重新连接。');
       if (nativeCopy) {
         localFile = localChild(value.localDirectory, value.localName);
         action = action === 'sftp-upload' ? 'file-upload' : 'file-download';
       }
-      if (['file-list', 'file-rename', 'file-remove', 'file-mkdir'].includes(action)) return useSftp(terminal.client, action, value, terminal.host, localFile);
+      if (['file-list', 'file-rename', 'file-remove', 'file-mkdir'].includes(action)) {
+        if (terminal.transferFile) return driverFileOperation(terminal, action, value, localFile, web);
+        return useSftp(terminal.client, action, value, terminal.host, localFile);
+      }
       if (terminal.fileBusy) throw new Error('当前会话正在传输文件。');
       terminal.fileBusy = true;
       const transfer = nativeCopy || preview || value.transferId ? {
@@ -376,7 +393,10 @@ export async function createLanWorkspaces(directory, transports = { share: share
         previewSession: preview || nativeCopy && action === 'file-upload' && value.preview ? terminal : undefined,
       } : undefined;
       terminal.transfer = transfer;
-      try { return await useSftp(terminal.client, action, value, terminal.host, localFile, transfer); }
+      try {
+        if (terminal.transferFile) return await driverFileOperation(terminal, action, value, localFile, web, transfer);
+        return await useSftp(terminal.client, action, value, terminal.host, localFile, transfer);
+      }
       finally { terminal.fileBusy = false; terminal.transfer = undefined; }
     }
     if (['terminal-read', 'terminal-input', 'terminal-resize'].includes(action)) {
@@ -488,7 +508,8 @@ export async function createLanWorkspaces(directory, transports = { share: share
       const onClosed = () => { if (!terminal.closed) { terminal.closed = true; terminal.wake?.(); terminal.dispose(); } };
       stream?.on('error', onClosed); stream?.once('close', onClosed); client.once?.('close', onClosed);
       opened.connection?.once('close', onClosed);
-      return { id };
+      return action === 'file-open' && (!external || opened.fileWorkbench)
+        ? { id, workbench: { preview: !external } } : { id };
     }
     throw new Error('未知远程主机与终端操作。');
   }

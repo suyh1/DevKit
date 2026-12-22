@@ -19,7 +19,9 @@ const status = {
   cancelled: '已取消',
 };
 const groups = { queue: ['held', 'waiting', 'running'], failed: ['failed', 'cancelled'], done: ['done'] };
-export default function SftpWorkbench({ session, portal }: { session: string; portal: boolean }) {
+export default function SftpWorkbench({ session, portal, label = 'SFTP', canPreview = true }: {
+  session: string; portal: boolean; label?: string; canPreview?: boolean;
+}) {
   const [, update] = useReducer((v) => v + 1, 0);
   const [browser, setBrowser] = useState(() => (portal ? new BrowserSite() : undefined));
   const [source, setSource] = useState<'device' | 'host'>('device');
@@ -176,7 +178,7 @@ export default function SftpWorkbench({ session, portal }: { session: string; po
     </>
   );
   return (
-    <section className="sftp-workbench" aria-label="SFTP 文件传输">
+    <section className="sftp-workbench" aria-label={label + ' 文件传输'}>
       {portal && (
         <div className="sftp-source">
           <SegmentedControl<'device' | 'host'>
@@ -246,7 +248,7 @@ export default function SftpWorkbench({ session, portal }: { session: string; po
         <header>
           <h3>传输队列</h3>
           <span>{formatSize(pending.reduce((n, j) => n + Math.max(0, j.total - j.bytes), 0))} 待处理</span>
-          {!portal && <button className="text-button"
+          {!portal && canPreview && <button className="text-button"
             disabled={!session || !paths.local || !paths.remote || pending.some(j => j.state === 'running')}
             onClick={() => setPreview({session, ...paths})}>预演差异</button>}
           <button className="text-button" disabled={!session || !pending.length} onClick={() => queue.process()}>
@@ -361,7 +363,7 @@ export default function SftpWorkbench({ session, portal }: { session: string; po
           </footer>
         )}
       </section>
-      {preview && !portal && preview.session === session && (
+      {preview && !portal && canPreview && preview.session === session && (
         <SftpPreview session={session} local={preview.local} remote={preview.remote}
           only={preview.retry?.source.preview?.relative} close={() => setPreview(undefined)}
           add={entries => {

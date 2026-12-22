@@ -55,6 +55,7 @@ export async function openProtocol(host, { size, password, session, portal = fal
     const endpoint = Object.freeze({ address, port, user, mode: localEntry(host.mode),
       options: Object.freeze(structuredClone(host.options ?? {})) });
     const opened = await driver.openSession(endpoint, { size, password });
+    const fileSession = kind === 'files' && { ...opened, host: endpoint };
     const connection = opened.connection ?? opened.client;
     let transfer, closing;
     const dispose = () => closing ??= Promise.resolve().then(async () => {
@@ -71,9 +72,10 @@ export async function openProtocol(host, { size, password, session, portal = fal
     }
     return {
       ...opened, dispose,
-      ...(driver.sessionKind === 'files' && {
-        transferFile(_entry, action, value, file) {
-          transfer = driver.transferFile({ ...opened, host: endpoint }, action, value, file);
+      ...(fileSession && {
+        fileWorkbench: driver.fileWorkbench === true,
+        transferFile(_entry, action, value, file, control) {
+          transfer = driver.transferFile(fileSession, action, value, file, control);
           return transfer;
         },
       }),
