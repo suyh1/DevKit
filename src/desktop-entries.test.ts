@@ -9,7 +9,7 @@ import { activeCatalog } from './active-catalog';
 import { byAnalysis } from './analysis/catalog';
 import { tools } from './tools';
 import { searchTools, searchWorkspaceModules } from './discovery';
-import { detectTools } from './detection';
+import { configSuggestion, detectTools } from './detection';
 import { findTaskAction, taskActions } from './task-discovery';
 import { activePreferences, defaultPreferences, normalizeFavorites, savedPreferences } from './workbench';
 import { toolAddress, workspaceAddress } from './entry-routes';
@@ -27,6 +27,13 @@ const entries: DesktopEntry[] = [
     commands: ['分组'] },
 ];
 afterEach(() => syncDesktopEntries([], empty));
+
+it('opens configuration storage only for explicit backup requests', () => {
+  for (const input of ['下载 configs ZIP', '请将工作台配置保存到文件夹', '保存 configs ZIP', '把配置备份导出到目录'])
+    expect(configSuggestion(input), input).toMatchObject({ kind: 'config', id: 'config-storage' });
+  for (const input of ['保存到文件夹', '保存项目到目录', '不要保存 configs ZIP', 'configs.zip'])
+    expect(configSuggestion(input), input).toBeUndefined();
+});
 
 it('routes namesakes by identity across navigation, search, favorites, clients and dormant drafts',()=>{
   const packs=['alpha','beta'].map(id=>({id,publisher:'test',logicalId:id,format:2,

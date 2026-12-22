@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
-import { Copy, Download, FolderOpen, FolderCog, Upload } from 'lucide-react';
+import { Copy, Download, FolderDown, FolderOpen, FolderCog, Upload } from 'lucide-react';
 import { configGuide } from '../shared/config-directory.mjs';
 import { Modal, ModalCancel } from './project-components';
 import { useConfirmation } from './Confirmation';
@@ -32,7 +32,8 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
   const { plugins, ready } = useOfficialPlugins();
   const [storage, setStorage] = useState<ProjectStorage>();
   const [feedback, setFeedback] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [savingTo, setSavingTo] = useState<'file' | 'folder'>();
+  const saving = !!savingTo;
   const [protectedArchive, setProtectedArchive] = useState(false);
   const [password, setPassword] = useState('');
   const [repeat, setRepeat] = useState('');
@@ -82,15 +83,18 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
   }, [portal]);
   const download = useRef<AbortController | null>(null);
   useEffect(() => () => download.current?.abort(), [canDownload]);
-  async function save() {
-    if (!canDownload) return;
+  async function save(target: 'file' | 'folder' = 'file') {
+    if (!canDownload || saving || restoring) return;
     if (protectedMode && (invalidPassword || repeat !== password)) {
       setFeedback(invalidPassword ? '请填写 12 至 256 个字符的口令。' : '两次口令不同，请重新核对。'); return;
     }
-    setSaving(true);
+    setSavingTo(target);
     setFeedback('');
     try {
-      if (!portal) setFeedback(await projectRequest<string>('download-configs', protectedMode ? { password } : undefined));
+      if (!portal) {
+        const options = protectedMode ? { password } : { folder: target === 'folder' };
+        setFeedback(await projectRequest<string>('download-configs', options));
+      }
       else {
         const controller = new AbortController();
         download.current = controller;
@@ -105,7 +109,7 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
       }
     }
     catch (error) { setFeedback((error as Error).message); }
-    finally { download.current = null; clearSecret(); setSaving(false); }
+    finally { download.current = null; clearSecret(); setSavingTo(undefined); }
   }
   async function restore(action: 'select' | 'retry' | 'cancel' = 'select') {
     if (restoreInProgress.current) return;
@@ -155,7 +159,7 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
       setRestartRequested(false);
     }
   }
-  return <Modal title="工作台配置目录" closeLabel="关闭工作台配置目录" icon={<FolderCog size={19} />} close={close} busy={restoring} className="config-storage-dialog" feedback={restartRequested ? '正在准备重启 DevKit…' : feedback}
+  return <Modal title="工作台配置目录" closeLabel="关闭工作台配置目录" icon={<FolderCog size={19} />} close={close} busy={restoring || (!portal && saving)} className="config-storage-dialog" feedback={restartRequested ? '正在准备重启 DevKit…' : feedback}
     footer={<footer><ModalCancel>知道了</ModalCancel></footer>}>
     {storage?.error && <p className="pc-error" role="alert">{storage.error}</p>}
     {!portal && <fieldset className="backup-protection" disabled={saving || restoring}>
@@ -170,16 +174,20 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
           value={repeat} onChange={e => setRepeat(e.target.value)} /></label>
       </>}
     </fieldset>}
-    <div className="pc-path">
+    <div className="pc-path config-backup">
       <code>{portal ? '共享主机 / configs/' : storage?.directory}</code>
       <div className="pc-actions">
-        <button className="run-button" disabled={!canDownload || saving || restoring} onClick={() => void save()}><Download size={15} />{saving ? '正在保存…' : protectedMode ? '另存加密备份' : '下载 configs ZIP'}</button>
+        <button className="run-button" disabled={!canDownload || saving || restoring} onClick={() => void save()}><Download size={15} />{savingTo === 'file' ? '正在保存…' : protectedMode ? '另存加密备份' : '下载 configs ZIP'}</button>
+        {!portal && !protectedMode && <button className="secondary-button" disabled={!canDownload || saving || restoring} onClick={() => void save('folder')}><FolderDown size={15} />{savingTo === 'folder' ? '正在保存…' : '保存到文件夹'}</button>}
         {!portal && <>
           <button ref={restoreButton} className="secondary-button" disabled={!storage || !!storage.pending || saving || restoring} onClick={() => void restore()}><Upload size={15} />{restoring && !restartRequested && !storage?.pending ? '正在检查备份…' : protectedMode ? '恢复加密备份' : '恢复 configs ZIP'}</button>
-          <button className="secondary-button" onClick={() => void projectRequest('open-configs').catch(e => setFeedback(e.message))}><FolderOpen size={15} />打开目录</button>
-          <button className="secondary-button" disabled={!storage} onClick={() => void copyText(storage!.directory).then(() => setFeedback('路径已复制'), e => setFeedback(e.message))}><Copy size={15} />复制路径</button>
+          <div className="config-path-actions">
+            <button className="text-button" onClick={() => void projectRequest('open-configs').catch(e => setFeedback(e.message))}><FolderOpen size={15} />打开目录</button>
+            <button className="text-button" disabled={!storage} onClick={() => void copyText(storage!.directory).then(() => setFeedback('路径已复制'), e => setFeedback(e.message))}><Copy size={15} />复制路径</button>
+          </div>
         </>}
       </div>
+      {!portal && !protectedMode && <p>选择「保存到文件夹」可在 configs 目录外生成 DevKit-configs.zip，遇到同名文件自动编号。</p>}
       {portal && !canDownload && <p>下载需要主机授予“下载工作台配置备份”权限。</p>}
     </div>
     {storage?.pending && <div className="pc-path">

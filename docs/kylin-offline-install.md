@@ -49,6 +49,8 @@ devkit
 
 项目中心配置保存在 `/opt/devkit/configs`。用普通用户执行 `sudo dpkg -i` 时，安装脚本会为该用户准备可写目录。纯 root 安装或 root 复制配置后，若提示不可写，请由管理员执行 `sudo chown -R 实际用户名 /opt/devkit/configs` 并以该普通用户启动。升级/卸载保留该目录。整目录迁移前关闭两台电脑上的应用，详情见 `docs/project-center.md`。
 
+在麒麟 ARM64 桌面上，若通过「配置文件 → 下载 configs ZIP」另存为失败，可改用「保存到文件夹」。选择 `/opt/devkit/configs` 以外的可写目录，例如个人主目录下的「下载」。DevKit 会生成 `DevKit-configs.zip`，遇到同名文件自动加编号。保存后按面板显示的完整路径查找备份。
+
 检查包状态和库：
 
 ```sh

@@ -1,9 +1,29 @@
-import { open, rename, unlink } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { copyFile, link, open, rename, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-export async function atomicFile(filename, bytes, mode = 0o600, { beforeReplace, owner, onOpen } = {}) {
+// A generated name has no overwrite approval from the native save dialog.
+// Claim it only after writing succeeds, even if another export races us.
+async function publishUnique(temporary, filename) {
+  const { dir, name, ext } = path.parse(filename);
+  for (let number = 1; number <= 1000; number++) {
+    const target = number === 1 ? filename : path.join(dir, `${name} (${number})${ext}`);
+    try {
+      try { await link(temporary, target); }
+      catch (error) {
+        // Removable media may not support hard links.
+        if (!['ENOTSUP', 'EOPNOTSUPP', 'EPERM', 'ENOSYS'].includes(error.code)) throw error;
+        await copyFile(temporary, target, constants.COPYFILE_EXCL);
+      }
+      return target;
+    } catch (error) { if (error.code !== 'EEXIST') throw error; }
+  }
+  throw new Error('同名文件过多，请选择其他保存文件夹。');
+}
+
+export async function atomicFile(filename, bytes, mode = 0o600, { beforeReplace, owner, onOpen, unique = false } = {}) {
   const temporary = path.join(path.dirname(filename), `.devkit-${randomUUID()}.tmp`);
   const handle = await open(temporary, 'wx', mode);
   try {
@@ -17,6 +37,7 @@ export async function atomicFile(filename, bytes, mode = 0o600, { beforeReplace,
       }
       await handle.sync();
     } finally { await handle.close(); }
+    if (unique) return await publishUnique(temporary, filename);
     for (let attempt = 0; ; attempt++) {
       await beforeReplace?.();
       try { await rename(temporary, filename); break; }

@@ -21,6 +21,8 @@ export type ConfigSuggestion = { kind:'config'; id:'config-storage'; name:string
 export function configSuggestion(input: string): ConfigSuggestion | undefined {
   if (input.length > 160 || /[\r\n]/.test(input)) return;
   const query = requestedText(normalizeActionQuery(input)).replace(/\s+/g, '').replace(/^(?:我想要?|我要|请?帮我|请|怎么|如何)/, '');
+  if (/^(?:(?:把|将)?(?:devkit)?(?:configs(?:zip)?|工作台配置|配置备份)(?:保存|备份|导出)到(?:文件夹|目录)|保存(?:devkit)?(?:configszip|配置备份))$/i.test(query))
+    return {kind:'config', id:'config-storage', name:'配置文件', reason:'选择「保存到文件夹」导出 configs ZIP'};
   if (/^(?:(?:恢复|导入|导出|备份|下载|迁移)(?:devkit)?(?:configs(?:zip)?|工作台配置|插件配置|配置备份)|(?:核对|查看|补齐)(?:恢复后|备份中|迁移后)(?:的)?(?:缺少的)?插件(?:清单)?)$/i.test(query))
     return {kind:'config', id:'config-storage', name:'配置文件', reason:'备份或恢复 configs ZIP，核对需要补齐的插件'};
 }

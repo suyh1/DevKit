@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { sameDriverFamily, mergePluginRecords } from '../shared/plugin-recovery.mjs';
 import { constants } from 'node:fs';
-import { lstat, open, readdir, realpath } from 'node:fs/promises';
+import { lstat, open, readdir, realpath, stat } from 'node:fs/promises';
 import { Readable, addAbortSignal } from 'node:stream';
 import { encryptArchive } from './config-encryption.mjs';
 import { atomicFile } from './atomic-file.mjs';
@@ -292,7 +292,29 @@ export async function configArchive(directory, signal, plugins) {
   return stream;
 }
 
-export async function saveConfigArchive(directory, destination, plugins, password) {
+// Only the desktop receives a native file or directory selection. Restore and
+// command-line callers already have an exact filename.
+export async function saveSelectedConfigArchive(directory, selection, plugins, { folder = false, password } = {}) {
+  if (typeof selection !== 'string' || !path.isAbsolute(selection))
+    throw new Error('系统未返回有效的保存位置，请重新选择。');
+  const encrypted = password !== undefined;
+  const info = await stat(selection).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+  if (folder && !info?.isDirectory()) throw new Error('保存文件夹不存在，请重新选择。');
+  let destination = selection;
+  if (info?.isDirectory()) {
+    destination = path.join(selection, encrypted ? 'DevKit-configs.dkcfg' : 'DevKit-configs.zip');
+  } else if (!path.extname(selection)) {
+    destination += encrypted ? '.dkcfg' : '.zip';
+  }
+  if (!encrypted && /\.dkcfg$/i.test(destination)) throw new Error('请开启口令保护再保存 .dkcfg 文件。');
+  if (encrypted && !/\.dkcfg$/i.test(destination)) throw new Error('加密配置备份请使用 .dkcfg 扩展名。');
+  // The user confirmed only the exact filename returned by Save As.
+  return saveConfigArchive(directory, destination, plugins, password, { unique: destination !== selection });
+}
+
+export async function saveConfigArchive(directory, destination, plugins, password, { unique = false } = {}) {
   const root = await realpath(directory);
   const parent = await realpath(path.dirname(destination));
   const relative = path.relative(root, parent);
@@ -300,6 +322,9 @@ export async function saveConfigArchive(directory, destination, plugins, passwor
     throw new Error('请将备份保存到 configs 目录以外的位置。');
   }
   const archive = await configArchive(root, undefined, plugins);
-  try { await atomicFile(destination, password === undefined ? archive : encryptArchive(archive, password)); }
+  try {
+    const saved = await atomicFile(destination, password === undefined ? archive : encryptArchive(archive, password), 0o600, { unique });
+    return saved ?? destination;
+  }
   finally { archive.destroy(); }
 }

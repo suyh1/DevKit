@@ -593,15 +593,27 @@ app.whenReady().then(async () => {
       }
       if (action === 'download-configs') {
         const encrypted = value?.password !== undefined;
+        const folder = !encrypted && value?.folder === true;
         const extension = encrypted ? 'dkcfg' : 'zip';
-        const result = await dialog.showSaveDialog(window, { title: encrypted ? '保存加密配置备份' : '保存工作台配置备份',
-          defaultPath: 'DevKit-configs.' + extension, filters: [{ name: encrypted ? 'DevKit 加密备份' : 'ZIP', extensions: [extension] }] });
-        if (result.canceled || !result.filePath) return { data: '' };
-        const { saveConfigArchive } = await import('./server/config-archive.mjs');
-        if (!encrypted && /\.dkcfg$/i.test(result.filePath)) throw Error('请开启口令保护再保存 .dkcfg 文件。');
-        if (encrypted && !/\.dkcfg$/i.test(result.filePath)) throw Error('加密配置备份请使用 .dkcfg 扩展名。');
-        await saveConfigArchive(projectStorage.directory, result.filePath, plugins, value?.password);
-        return { data: '已保存到 ' + result.filePath };
+        const result = folder
+          ? await dialog.showOpenDialog(window, { title: '选择 DevKit-configs.zip 的保存文件夹', properties: ['openDirectory', 'createDirectory'] })
+          : await dialog.showSaveDialog(window, {
+              title: encrypted ? '保存加密配置备份' : '保存工作台配置备份',
+              defaultPath: path.join(app.getPath('downloads'), 'DevKit-configs.' + extension),
+              filters: [{ name: encrypted ? 'DevKit 加密备份' : 'ZIP', extensions: [extension] }],
+            });
+        if (result.canceled) return { data: '已取消保存，未生成备份。' };
+        const selection = folder ? result.filePaths?.[0] : result.filePath;
+        const { saveSelectedConfigArchive } = await import('./server/config-archive.mjs');
+        try {
+          const saved = await saveSelectedConfigArchive(projectStorage.directory, selection, plugins, { folder, password: value?.password });
+          return { data: '已保存到 ' + saved };
+        } catch (error) {
+          if (['ENOSPC', 'EDQUOT'].includes(error.code)) throw new Error('保存位置空间不足，请清理空间或选择其他文件夹。');
+          if (['EACCES', 'EPERM', 'EROFS'].includes(error.code)) throw new Error('无法保存备份，请确认当前用户能读取配置目录，并选择可写的保存文件夹。');
+          if (['ENOENT', 'ENOTDIR'].includes(error.code)) throw new Error('配置文件或保存位置已变动，请重新选择文件夹并重试。');
+          throw error;
+        }
       }
       if (action === 'open-configs') {
         const failure = await shell.openPath(projectStorage.directory);

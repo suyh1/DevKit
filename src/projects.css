@@ -1121,6 +1121,17 @@ body:has(.pc-login) {
   margin-bottom: 12px;
 }
 .config-storage-dialog .pc-actions { flex-wrap: wrap; }
+.config-backup { container-type: inline-size; }
+.config-backup .run-button { margin-left: 0; }
+.config-backup > p { margin: 10px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.config-path-actions { display: flex; flex-wrap: wrap; margin-inline-start: auto; }
+.config-storage-dialog .pc-inline-feedback { max-height: 22dvh; overflow: auto; user-select: text; }
+@container (max-width: 470px) {
+  .config-backup .pc-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .config-backup .run-button, .config-path-actions, .config-backup .run-button + .secondary-button:last-of-type { grid-column: 1 / -1; }
+  .config-path-actions { margin: 0; justify-content: space-around; }
+  .config-backup .pc-actions > button { white-space: normal; padding-inline: 6px; }
+}
 .config-storage-dialog a.run-button { text-decoration: none; }
 .config-storage-dialog .pc-modal-body > h3 { margin: 16px 0 4px; }
 .config-storage-dialog .pc-modal-body > p { color: var(--muted); line-height: 1.6; margin: 4px 0; overflow-wrap:anywhere; }

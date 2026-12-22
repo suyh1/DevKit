@@ -21,6 +21,75 @@ async function click(window, selector, label) {
   await run(window, `{const button = ${match}; button.focus(); button.click();}`);
 }
 
+async function verifyConfigDownload(window, installation, output, panel) {
+  const destination = await fs.mkdtemp(path.join(installation, '配置备份 '));
+  const directory = path.join(destination, '桌面文件夹');
+  await fs.mkdir(directory);
+  const feedback = `document.querySelector('${panel}[aria-busy=false] .pc-inline-feedback[role=status]')`;
+  const message = text => wait(() => run(window, `${feedback}?.textContent.includes(${JSON.stringify(text)})`));
+  const download = () => click(window, panel, '下载 configs ZIP');
+  const capture = async name => {
+    await run(window, 'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+    await fs.writeFile(path.join(output, name + '.png'), (await window.webContents.capturePage()).toPNG());
+  };
+  const saveAs = async filePath => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+    await download();
+  };
+  async function saved(file) {
+    await message('已保存到');
+    await message(file);
+    const bytes = await fs.readFile(file);
+    const zip = await require('jszip').loadAsync(bytes, { checkCRC32: true });
+    assert.deepEqual(await zip.file('configs/README.txt').async('nodebuffer'),
+      await fs.readFile(path.join(installation, 'configs', 'README.txt')));
+    return bytes;
+  }
+
+  const picker = Promise.withResolvers();
+  dialog.showOpenDialog = async () => { throw new Error('下载 configs ZIP 应使用文件另存为对话框'); };
+  dialog.showSaveDialog = () => picker.promise;
+  try {
+    await download();
+    await wait(() => run(window, `!!document.querySelector('${panel}[aria-busy=true] header button:disabled')`));
+    await run(window, `document.querySelector('${panel}').dispatchEvent(new Event('cancel', {cancelable:true}))`);
+    assert.ok(await run(window, `!!document.querySelector('${panel} footer button:disabled')`));
+  } finally { picker.resolve({ canceled: true, filePath: '' }); }
+  await message('已取消');
+  await saveAs('');
+  await message('保存位置');
+  await saveAs(path.join(destination, '工作台副本'));
+  await saved(path.join(destination, '工作台副本.zip'));
+  await saveAs(destination);
+  await saved(path.join(destination, 'DevKit-configs.zip'));
+
+  let options;
+  dialog.showOpenDialog = async (...args) => {
+    options = args.at(-1);
+    return { canceled: false, filePaths: [directory] };
+  };
+  const first = path.join(directory, 'DevKit-configs.zip');
+  await click(window, panel, '保存到文件夹');
+  const original = await saved(first);
+  assert.ok(options.properties.includes('openDirectory'));
+  await capture('configs-saved');
+  window.setContentSize(390, 780);
+  await wait(() => run(window, 'Math.abs(innerWidth - 390) <= 25'));
+  await click(window, panel, '保存到文件夹');
+  await wait(() => run(window, `${feedback}?.textContent.includes('已保存到') && !${feedback}.textContent.includes(${JSON.stringify(first)})`));
+  const other = (await fs.readdir(directory)).filter(name => name !== path.basename(first));
+  assert.equal(other.length, 1);
+  assert.match(other[0], /^DevKit-configs.*\d+.*\.zip$/);
+  await saved(path.join(directory, other[0]));
+  assert.deepEqual(await fs.readFile(first), original, '保存到同一文件夹时原备份应保持不变');
+  await wait(() => run(window, `(() => {
+    const el = ${feedback}, box = el.getBoundingClientRect();
+    return box.height > 0 && box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth
+      && el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1;
+  })()`));
+  await capture('configs-saved-narrow');
+}
+
 async function verifyRestore(window, installation, output) {
   const folder = path.join(installation, 'restore-dialog-source');
   const zip = path.join(installation, 'DevKit-configs.zip');
@@ -50,6 +119,8 @@ async function verifyRestore(window, installation, output) {
       el.dispatchEvent(new Event('input', { bubbles: true }));
     })`);
     try {
+      await verifyConfigDownload(window, installation, output, panel);
+      window.setSize(...size);
       await toggle();
       await fillPasswords();
       dialog.showSaveDialog = async () => ({ canceled: false, filePath: encrypted });

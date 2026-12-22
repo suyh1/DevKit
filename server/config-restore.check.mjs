@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import test from 'node:test';
 import JSZip from 'jszip';
-import { saveConfigArchive, configRestoreDirectory, inventoryName, inventoryLimit } from './config-archive.mjs';
+import { saveConfigArchive, saveSelectedConfigArchive, configRestoreDirectory, inventoryName, inventoryLimit } from './config-archive.mjs';
 import { applyConfigRestore, cancelConfigRestore, pendingConfigRestore, prepareConfigRestore, readRestoredPlugins, scheduleRestoreRestart } from './config-restore.mjs';
 import { prepareProjectConfigs } from './project-configs.mjs';
 import { compareRestoredPlugins } from '../shared/plugin-recovery.mjs';
@@ -33,6 +33,43 @@ async function fixture(t) {
   await writeFile(path.join(destination, 'original.txt'), 'original');
   return { source, destination, zip, parent };
 }
+
+test('desktop backup validates the selected location before writing and never replaces an inferred name', async t => {
+  const { source, parent, zip } = await fixture(t);
+  const folder = { folder: true };
+  const save = (selected, options) => saveSelectedConfigArchive(source, selected, undefined, options);
+  for (const invalid of [undefined, '', 'relative.zip']) await assert.rejects(save(invalid), /保存位置/);
+  await assert.rejects(save(path.join(parent, '不存在'), folder), /文件夹不存在/);
+  await assert.rejects(save(zip, folder), /文件夹不存在/);
+  await assert.rejects(save(path.join(parent, 'wrong.dkcfg')), /口令/);
+  await assert.rejects(save(zip, { password: 'passphrase-for-test' }), /扩展名/);
+  const alias = path.join(parent, 'alias');
+  await symlink(source, alias, 'junction');
+  await assert.rejects(save(alias, folder), /configs 目录以外/);
+
+  await writeFile(zip, '已有备份');
+  const outputs = await Promise.all([save(parent, folder), save(parent), save(path.join(parent, 'DevKit-configs'))]);
+  assert.deepEqual(outputs.sort(), [2, 3, 4].map(n => path.join(parent, `DevKit-configs (${n}).zip`)));
+  for (const file of outputs) {
+    const contents = await JSZip.loadAsync(await readFile(file), { checkCRC32: true });
+    assert.equal(await contents.file('configs/second.txt').async('string'), 'second');
+  }
+  assert.equal(await readFile(zip, 'utf8'), '已有备份');
+  assert.ok(!(await readdir(parent)).some(name => name.endsWith('.tmp')));
+});
+
+test('desktop folder exports work on media without hard links and clean up failed writes', async t => {
+  const { source, parent, zip } = await fixture(t);
+  const save = () => saveSelectedConfigArchive(source, parent, undefined, { folder: true });
+  await writeFile(zip, 'original');
+  const rejectLink = code => async () => { throw Object.assign(new Error(code), { code }); };
+  await withFsFault(t, 'link', rejectLink('EROFS'), () => assert.rejects(save(), { code: 'EROFS' }));
+  assert.ok(!(await readdir(parent)).some(name => name.endsWith('.tmp')));
+  const file = await withFsFault(t, 'link', rejectLink('ENOTSUP'), save);
+  assert.equal(file, path.join(parent, 'DevKit-configs (2).zip'));
+  assert.equal(await readFile(zip, 'utf8'), 'original');
+  assert.ok((await JSZip.loadAsync(await readFile(file), { checkCRC32: true })).file('configs/second.txt'));
+});
 
 test('nested stores and offline assets stay outside the ZIP while unresolved inventory survives a second backup', async t => {
   const { source, destination, zip, parent } = await fixture(t);
