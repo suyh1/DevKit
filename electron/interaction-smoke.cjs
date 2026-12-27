@@ -370,9 +370,18 @@ async function checkDocumentResume(contents, js, wait, control) {
   await contents.insertText('JSON 转类型');
   await wait('document.querySelectorAll(".open-tabs-menu .action-popover button").length === 1');
   press('Enter');
-  await wait('document.activeElement.matches(".task-tab.selected [role=tab]")');
-  await js(`${editor}.focus()`);
-  await wait(`document.activeElement === ${editor} && ${selected}`);
+  const onTab = 'document.activeElement.matches(".task-tab.selected [role=tab]")';
+  await wait(onTab);
+  const task = JSON.stringify(await js('document.activeElement.id'));
+  // After the filter clears the browser selection, hide the task and
+  // return through keyboard navigation rather than focusing the editor by script.
+  press('Home');
+  await wait(`${onTab} && document.activeElement.id !== ${task}`);
+  press('End');
+  await wait(`${onTab} && document.activeElement.id === ${task} && ${atEnd}`);
+  await js(`${expand}.focus()`);
+  press('Tab');
+  await wait(`document.activeElement === ${editor} && ${selected} && ${atEnd}`);
   await js(`${expand}.focus(); ${expand}.click()`);
   await wait(`!${control('[data-full]')} && document.activeElement === ${expand} && ${atEnd}`);
   await js(`${editor}.focus()`);

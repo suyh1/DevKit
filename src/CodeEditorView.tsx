@@ -75,6 +75,13 @@ export default function CodeEditorView(props: CodeEditorProps) {
   useEffect(() => {
     if (!host.current) return;
     const values = initial.current, config = compartments.current;
+    // Hiding a task can leave CodeMirror's last observed scroll offset at
+    // zero until the next intersection callback. Save only a visible offset.
+    let selectedTop = 0;
+    function rememberSelectedTop(view: EditorView) {
+      const { scrollDOM } = view;
+      if (scrollDOM.clientHeight) selectedTop = view.state.selection.main.empty ? 0 : scrollDOM.scrollTop;
+    }
     const editor = new EditorView({
       parent: host.current,
       state: EditorState.create({
@@ -96,15 +103,24 @@ export default function CodeEditorView(props: CodeEditorProps) {
           placeholder(values.placeholder || ''),
           EditorView.contentAttributes.of({ 'aria-multiline': 'true', 'aria-description': '按 Esc 再按 Tab 离开编辑区', role: 'textbox', spellcheck: 'false', tabindex: '0' }),
           EditorView.domEventObservers({
+            blur(_event, editor) { rememberSelectedTop(editor); },
+            scroll(event, editor) {
+              if (event.target === editor.scrollDOM && !editor.hasFocus) rememberSelectedTop(editor);
+            },
             focus(_event, editor) {
               // Tab from a search field can leave Chromium's caret on the
               // first spacer of a virtualized document. Sync the selection
               // before selectionchange can replace it with that caret.
-              if (editor.hasFocus && !editor.state.selection.main.empty) editor.focus();
+              if (editor.hasFocus && !editor.state.selection.main.empty) {
+                editor.focus();
+                if (selectedTop && !editor.scrollDOM.scrollTop) editor.scrollDOM.scrollTop = selectedTop;
+              }
+              selectedTop = 0;
             },
           }),
           config.accessibleName.of(EditorView.contentAttributes.of({ 'aria-label': values.label, 'aria-readonly': String(!!values.readOnly) })),
           EditorView.updateListener.of(update => {
+            if (update.docChanged || update.selectionSet) selectedTop = 0;
             if (syncing.current) return;
             if (update.selectionSet && cursor.current) {
               const { from, to } = update.state.selection.main;
