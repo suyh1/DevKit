@@ -180,3 +180,19 @@
   .shared-nav-chevron, .shared-group-chevron { transition:none; }
   .shared-order-list li { transition:none !important; }
 }
+
+:is(.shared-category-panel, .shared-nav-panel) .shared-pinned-grid { grid-template-columns:minmax(0,1fr); gap:2px; }
+:is(.shared-category-panel, .shared-nav-panel) .shared-pinned-tile {
+  min-height:44px; border-color:transparent; background:transparent; padding:6px 9px; box-shadow:none;
+}
+:is(.shared-category-panel, .shared-nav-panel) .shared-pinned-tile:is(:hover,:focus-visible,[aria-current=page]) {
+  background:var(--tint); color:var(--accent);
+}
+.shared-pinned-tile > svg { margin-inline-start:auto; flex:none; color:var(--accent); }
+.shared-pinned-grid .shared-pinned-copy strong { white-space:normal; overflow-wrap:anywhere; font-size:14px; }
+.shared-nav-panel .shared-nav-row { border-radius:9px; }
+.shared-nav-panel .shared-nav-row:is(:hover,:focus-within) { background:var(--tint); }
+.shared-nav-panel .shared-nav-row:not(:focus-within) .shared-nav-item:not([aria-current]) small { display:none; }
+.shared-nav-panel .shared-nav-row .shared-nav-item { min-height:44px; }
+.shared-nav-row:focus-within .shared-pin-btn { opacity:1; pointer-events:auto; }
+:is(.shared-nav-panel,.shared-category-panel) .shared-panel-search input { font-size:14px; }

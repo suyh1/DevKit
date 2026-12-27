@@ -45,6 +45,7 @@ export default function VisitorProjectScope({ visitor, rows, error, refresh, glo
   const [query, setQuery] = useState('');
   const [onlySelected, setOnlySelected] = useState(false);
   const [page, setPage] = useState(0);
+  const [limitError, setLimitError] = useState('');
   const list = useRef<HTMLDivElement>(null);
   const selected = useMemo(() => new Set(scope?.mode === 'selected' ? scope.allow : []), [scope]);
   const currentIds = useMemo(() => new Set(rows?.map(row => row.id)), [rows]);
@@ -64,6 +65,7 @@ export default function VisitorProjectScope({ visitor, rows, error, refresh, glo
     if (list.current) list.current.scrollTop = 0;
   }
   function update(next: ProjectScope) {
+    setLimitError('');
     // Switching scope never reactivates a previously enabled write permission.
     const projects = readOnlyProjects(next.mode !== 'closed');
     change({ ...visitor, projectScope: next, services: { ...visitor.services, projects } });
@@ -74,16 +76,16 @@ export default function VisitorProjectScope({ visitor, rows, error, refresh, glo
     const affected = Math.abs(next.size - selected.size);
     if (!affected) return;
     if (next.size > selectionLimit) {
-      await confirmChanges({ title: '项目授权数量超出上限', detail: '请先移除失效授权，或缩小筛选范围后重试。', confirm: '知道了', dismissOnly: true });
+      setLimitError(`本次要添加 ${affected} 项，还可添加 ${selectionLimit - selected.size} 项。请移除失效授权或缩小范围。`);
       return;
     }
     const keyword = query.trim();
     const filter = keyword.length > 32 ? keyword.slice(0, 32) + '…' : keyword;
     if (acrossPages && !await confirmChanges({
-      title: add ? `跨页选中 ${affected} 个项目？` : `跨页取消 ${affected} 个项目？`,
+      title: add ? `跨页选中 ${affected} 个项目？` : `跨页取消 ${affected} 项，保留 ${next.size} 项？`,
       detail: `${visitor.name || '新访客'} · ${filter ? '筛选“' + filter + '”' : '当前列表'}共 ${matches.length} 项，包含 ${pages} 页。仅修改匹配的项目，保存后生效。`,
       confirm: add ? '选中匹配项' : '取消匹配项',
-      cancel: '返回清单',
+      cancel: '返回清单', primary: true,
     })) return;
     if (onlySelected && !add) {
       if (!matches.some(row => next.has(row.id))) setOnlySelected(false);
@@ -120,6 +122,9 @@ export default function VisitorProjectScope({ visitor, rows, error, refresh, glo
                 setOnlySelected(e.target.checked); move(0);
               }} />仅看已选</label>}
             </div>
+            {restricted && (atLimit || limitError) && <p className="sharing-scope-warning" role="status">
+              {limitError || `已用完 ${selectionLimit} 个授权名额，请先移除不再需要的项目。`}
+            </p>}
             {restricted && !count && <p>尚未选中有效项目，访客将看到空清单。</p>}
             {restricted && selected.size > count && <p className="sharing-scope-warning">{selected.size - count} 项已失效。恢复同一标识的项目会重新生效。
               <button type="button" className="text-button" onClick={() => void select([...selected].filter(id => !currentIds.has(id)), false)}>移除失效授权</button></p>}
@@ -127,7 +132,7 @@ export default function VisitorProjectScope({ visitor, rows, error, refresh, glo
               <summary>{restricted ? '选择项目' : '预览全部项目'}</summary>
               <TextInput type="search" aria-label="筛选可查看项目" placeholder="档案、项目、编码或分组" value={query}
                 onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }}
-                onChange={e => { setQuery(e.target.value); move(0); }} />
+                onChange={e => { setQuery(e.target.value); setLimitError(''); move(0); }} />
               {restricted && visible.length > 0 && <div className="scope-tools" role="group" aria-label="本页项目">
                 <strong>本页已选 {onPage} / {visible.length} 项</strong>
                 {!onlySelected && <button type="button" className="text-button" disabled={onPage === visible.length || atLimit}

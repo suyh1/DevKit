@@ -1,4 +1,5 @@
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { isIP } from 'node:net';
 import { promisify } from 'node:util';
 import { appendFile, readFile, rename, stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -95,12 +96,19 @@ export function createSharingAudit(directory) {
   return createAuditLog(path.join(directory, 'sharing', 'sharing-audit.jsonl'));
 }
 
+function peerAddress(value) {
+  // Only bare IP literals. In particular, never persist an interface name or port.
+  if (typeof value !== 'string' || value.length > 45 || value.includes('%') || !isIP(value)) return;
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(value);
+  return mapped ? mapped[1] : value;
+}
+
 export function createAuditLog(file) {
   let writes = Promise.resolve();
   return {
     flush: () => writes,
-    record(visitor, action, outcome, detail) {
-      const entry = JSON.stringify({ at: new Date().toISOString(), visitor, action, outcome, detail }) + '\n';
+    record(visitor, action, outcome, detail, sourceAddress) {
+      const entry = JSON.stringify({ at: new Date().toISOString(), visitor, action, outcome, detail, sourceAddress: peerAddress(sourceAddress) }) + '\n';
       writes = writes.then(async () => {
         const info = await stat(file).catch(error => { if (error.code !== 'ENOENT') throw error; });
         if (info?.size >= 256 * 1024) await rename(file, file + '.previous');
@@ -111,7 +119,15 @@ export function createAuditLog(file) {
     async recent() {
       await writes;
       const contents = await Promise.all([file + '.previous', file].map(filename => readFile(filename, 'utf8').catch(error => { if (error.code !== 'ENOENT') throw error; return ''; })));
-      return contents.join('').trim().split('\n').filter(Boolean).slice(-100).reverse().map(line => JSON.parse(line));
+      return contents.join('').trim().split('\n').filter(Boolean).slice(-100).reverse().map(line => {
+        const row = JSON.parse(line);
+        if (row && Object.hasOwn(row, 'sourceAddress')) {
+          const address = peerAddress(row.sourceAddress);
+          if (address) row.sourceAddress = address;
+          else delete row.sourceAddress;
+        }
+        return row;
+      });
     },
   };
 }

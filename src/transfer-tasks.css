@@ -1,127 +1,883 @@
-.collab-page .transfer-tasks {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+.collab-page[data-module='transfer'] {
+  max-width: 1446px;
+  font-size: 14px;
 }
-.transfer-tasks > .transfer-switch {
-  grid-column: 1 / -1;
+.collab-page .transfer-tasks {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.collab-page .transfer-tasks[data-together='true'] {
+  grid-template-columns: minmax(0, 0.96fr) minmax(0, 1.04fr);
+}
+.transfer-top,
+.transfer-devices,
+.transfer-operation {
+  grid-column: 1/-1;
+}
+.transfer-top,
+.transfer-send-mode,
+.transfer-controls,
+.transfer-pager {
   display: flex;
-  padding: 4px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.collab-page .transfer-top .collab-header {
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+  gap: 8px;
+}
+.transfer-top .transfer-switch {
+  display: flex;
+  padding: 3px;
   border-radius: 10px;
-  gap: 4px;
+  gap: 3px;
   background: var(--soft);
   border: 1px solid var(--panel-edge);
 }
-.transfer-tasks .transfer-switch > button {
-  flex: 1;
-  border: 0;
+.transfer-top .transfer-switch button {
   background: transparent;
-  min-width: 0;
+  border: 0;
+  font-size: 13px;
+  min-height: 30px;
+  padding: 5px 12px;
 }
-.transfer-tasks .transfer-switch svg {width: 16px;}
-.transfer-tasks .transfer-switch > button[aria-pressed=true] {
+.transfer-top .transfer-switch button[aria-pressed='true'] {
+  color: var(--text);
+  font-weight: 600;
   background: var(--surface-raised);
-  color: var(--accent);
-  box-shadow: inset 0 -2px var(--accent), var(--shadow);
+  box-shadow:
+    var(--shadow),
+    0 0 0 1px var(--line);
+}
+.transfer-tasks[data-pane='send'] .collab-inbox,
+.transfer-tasks[data-pane='receive'] .collab-compose,
+.transfer-tasks[data-pane='receive'] .transfer-outbound:not(:has(.transfer-queue p)),
+.transfer-tasks[data-pane='receive'] .transfer-published,
+.transfer-tasks .transfer-queue:empty {
+  display: none;
+}
+.transfer-tasks[data-pane='send'] .transfer-outbound {
+  width: min(100%, 920px);
+  justify-self: center;
+}
+.transfer-tasks[data-pane='receive'] .collab-inbox {
+  width: min(100%, 1100px);
+  justify-self: center;
+}
+.transfer-devices {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.transfer-devices .transfer-card {
+  --card-ink: var(--accent);
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 16px;
+  text-align: left;
+  width: 100%;
+  gap: 12px;
+  min-height: 76px;
+  border-radius: 12px;
+  box-shadow: 0 1px 3px #0d172505;
+}
+.transfer-devices .transfer-card[data-mode='direct'] {
+  --card-ink: var(--success);
+}
+.transfer-devices .transfer-card[data-mode='stored'] {
+  --card-ink: color-mix(in srgb, #aa62ce 70%, var(--text));
+}
+.transfer-devices .transfer-card[data-mode='receipts'] {
+  --card-ink: color-mix(in srgb, var(--warning) 70%, var(--text));
+}
+.transfer-devices .transfer-card:is([aria-pressed='true'], [aria-expanded='true']) {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.transfer-card > svg:first-child {
+  width: 40px;
+  height: 40px;
+  padding: 9px;
+  background: color-mix(in srgb, var(--card-ink) 10%, var(--surface));
+  color: var(--card-ink);
+  border-radius: 10px;
+}
+.transfer-card > svg:last-child {
+  width: 16px;
+}
+.transfer-card :is(b, small) {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.transfer-card b {
+  font-size: 16px;
   font-weight: 600;
 }
-.transfer-tasks :is(.collab-compose, .collab-inbox, .collab-pending) {
+.transfer-card small {
+  font-size: 12px;
+  margin-top: 3px;
+}
+.transfer-device .action-popover {
+  width: min(358px, calc(100vw - 20px));
+  max-height: 68dvh;
+  overflow: auto;
+  padding: 12px;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.transfer-device .action-popover strong {
+  font-size: 13px;
+  padding: 5px;
+}
+.transfer-device .action-popover p {
+  color: var(--muted);
+  font-size: 12px;
+  padding: 0 5px 6px;
+}
+.transfer-device .action-popover button {
+  font-size: 13px;
+  text-align: left;
+  justify-content: flex-start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.transfer-device .action-popover button[aria-pressed='true'] {
+  background: var(--tint);
+  color: var(--accent);
+}
+.transfer-tasks :is(.collab-compose, .collab-inbox, .transfer-outbound, .collab-pending) {
+  display: grid;
+  min-width: 0;
   grid-template-columns: minmax(0, 1fr);
   overflow-wrap: anywhere;
 }
-.transfer-tasks .collab-compose {
+.transfer-tasks .transfer-outbound {
   gap: 12px;
+  align-content: start;
+}
+.transfer-tasks :is(.collab-compose, .collab-inbox) {
+  gap: 12px;
+  padding: 16px;
+  box-shadow: 0 1px 3px #0d172505;
+}
+.transfer-tasks .section-title {
+  font-size: 19px;
+  font-weight: 600;
 }
 .transfer-tasks .collab-compose .collab-drop {
-  min-height: 96px;
+  background: var(--tint);
+  border: 1px dashed color-mix(in srgb, var(--accent) 50%, var(--line));
+  color: var(--accent);
+  font-weight: 600;
+  min-height: 86px;
+  width: 100%;
 }
-.transfer-tasks .collab-pending {
-  overscroll-behavior: contain;
+.transfer-tasks .collab-compose[data-dragging='true'] .collab-drop {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
-.transfer-tasks .collab-pending span {min-width: 0; flex-wrap: wrap;}
-.transfer-tasks .collab-pending button {flex: none;}
+.transfer-tasks .transfer-note {
+  gap: 6px;
+  min-width: 0;
+}
+.transfer-tasks .transfer-note textarea {
+  min-height: 52px;
+  max-height: min(22dvh, 170px);
+  font-size: 14px;
+  width: 100%;
+  padding: 7px 10px;
+}
+.transfer-tasks .transfer-note small {
+  font-weight: 400;
+  font-size: 12px;
+}
+.transfer-tasks .transfer-options {
+  align-items: end;
+  gap: 12px;
+}
+.transfer-tasks .transfer-options .segmented-control {
+  max-width: 100%;
+}
+.transfer-tasks .transfer-password {
+  position: relative;
+  min-width: 0;
+}
+.transfer-password label {
+  min-width: 0;
+}
+.transfer-tasks .transfer-password input {
+  padding: 7px 42px 7px 10px;
+  font-size: 14px;
+  width: 100%;
+}
+.transfer-tasks .transfer-password button {
+  position: absolute;
+  bottom: 2px;
+  right: 3px;
+  padding: 6px;
+  border: none;
+  min-height: 32px;
+  background: none;
+  color: var(--muted);
+}
+.transfer-tasks .transfer-condition {
+  font-size: 12px;
+}
 .transfer-controls {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: var(--surface);
-  border-block-start: 1px solid var(--panel-edge);
-  padding-block: 8px;
-  display: grid;
+  border-top: 1px solid var(--panel-edge);
+  padding-top: 10px;
   gap: 6px;
 }
-.transfer-page-total, .transfer-controls .send-summary {
-  font-size: 13px;
+.transfer-controls .transfer-submit {
+  margin-left: auto;
+}
+.transfer-controls .primary-button {
+  min-height: 40px;
+}
+.transfer-page-total,
+.transfer-controls .send-summary,
+.transfer-bytes,
+.transfer-pager {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
+}
+.transfer-selected {
+  min-width: 0;
+}
+.transfer-tasks .collab-pending {
+  gap: 0;
+  overscroll-behavior: contain;
+  max-block-size: 260px;
+}
+.transfer-tasks .collab-pending > div,
+.transfer-published > div {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: center;
+  min-height: 46px;
+  padding-block: 4px;
+  border-bottom: 1px solid var(--panel-edge);
+}
+.transfer-tasks .collab-pending > div > button {
+  min-height: 30px;
+  padding: 6px;
+  border: 0;
+  color: var(--muted);
+}
+.transfer-tasks .collab-pending > div > small {
+  grid-column: 2/-1;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  color: var(--warning);
+}
+.transfer-tasks .entry-glyph {
+  display: inline-grid;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--tint);
+  color: var(--accent);
+  height: 32px;
+  width: 32px;
+  padding: 0;
+}
+.transfer-tasks .entry-glyph svg {
+  width: 17px;
+  height: 17px;
+}
+.transfer-tasks .entry-glyph:is([data-format='archive'], [data-format='image']) {
+  background: color-mix(in srgb, var(--success) 10%, transparent);
+  color: var(--success);
+}
+.transfer-tasks .entry-glyph[data-format='table'] {
+  color: color-mix(in srgb, #a15ace 70%, var(--text));
+  background: #a15ace18;
+}
+.transfer-tasks :is(.collab-pending, .transfer-published) .entry-glyph {
+  width: 27px;
+  height: 27px;
+}
+.transfer-tasks .transfer-filename,
+.transfer-tasks .collab-pending .transfer-filename {
+  display: flex;
+  min-width: 0;
+  gap: 0;
+  font: 600 14px/1.5 var(--font-ui);
+  color: var(--text);
+}
+.transfer-tasks .transfer-filename > span,
+.transfer-tasks .collab-pending .transfer-filename > span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.transfer-filename > span:nth-child(2) {
+  flex: none;
+  max-width: 55%;
+}
+.transfer-tasks .transfer-queue p {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 8px 12px;
+}
+.transfer-tasks .transfer-published {
+  padding: 8px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--panel-edge);
+  background: var(--surface);
+  max-height: 242px;
+  overflow: auto;
+}
+.transfer-tasks .transfer-published > div {
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+}
+.transfer-tasks .transfer-published > div:last-child {
+  border: none;
+}
+.transfer-tasks .transfer-published .publisher-pickup {
+  grid-column: 1/-1;
+}
+.transfer-tasks .transfer-published button,
+.transfer-tasks .publisher-pickup > button {
+  min-height: 30px;
+  padding: 4px 6px;
+  color: var(--accent);
+  background: transparent;
+  border: none;
+  font-size: 13px;
+}
+.transfer-tasks .transfer-recall {
+  width: min(396px, calc(100vw - 24px));
+}
+.transfer-tasks .transfer-recall code {
+  display: block;
+  padding: 10px 12px;
+  background: var(--soft);
+  border-radius: 8px;
+  font-size: 16px;
+}
+.transfer-tasks .collab-inbox {
+  gap: 0;
+  container: inbox / inline-size;
+  padding: 12px 16px;
+}
+.transfer-tasks .collab-inbox > .collab-bar {
+  padding: 0 0 8px;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+.transfer-tasks .collab-inbox :is(.collab-count, .entry-meta > span, .entry-meta > time) {
   font-variant-numeric: tabular-nums;
 }
-.transfer-controls [role=status], .transfer-controls [role=alert] {
+.transfer-inbox-rows {
+  min-width: 0;
   overflow: auto;
-  max-height: min(18dvh, 7rem);
+  max-height: max(162px, calc(var(--directory-room, 74dvh) - 132px));
+  overscroll-behavior: contain;
+  scroll-padding: 12px;
+}
+.transfer-tasks .collab-bar .transfer-source-name {
+  max-width: 10em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.transfer-tasks .collab-inbox .collab-bar select {
+  margin-left: auto;
+  max-width: min(145px, 50%);
+  min-width: 0;
+  width: auto;
+}
+.transfer-tasks .transfer-storage summary {
+  font-size: 13px;
+  padding: 6px 24px 6px 9px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 7px;
+}
+.transfer-storage ul {
+  padding-left: 20px;
+  margin: 6px 0;
+  max-height: 34dvh;
+  overflow: auto;
+}
+.transfer-tasks .collab-entry {
+  min-height: 64px;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 10px 0;
+}
+.transfer-tasks .entry-content {
+  min-width: 0;
+}
+.transfer-tasks .entry-content pre {
+  font: 500 14px/1.5 var(--font-ui);
+  max-height: 7em;
+}
+.transfer-tasks .entry-meta {
+  margin-top: 3px;
+  gap: 3px 10px;
+}
+.transfer-tasks .entry-meta span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 120px;
+}
+.transfer-tasks .entry-meta .transfer-bytes {
+  flex: none;
+  width: 68px;
+}
+.transfer-tasks .entry-meta time {
+  white-space: nowrap;
+}
+.transfer-tasks .collab-entry .collab-actions {
+  grid-column: 3;
+  gap: 4px;
+  justify-content: flex-end;
+  align-items: center;
+}
+.transfer-tasks .collab-actions > button:not(.secondary-button) {
+  min-height: 34px;
+  border: 0;
+  padding: 5px 6px;
+  background: transparent;
+  color: var(--accent);
+  font-size: 13px;
+}
+.transfer-tasks .collab-actions .icon-action[aria-label] {
+  color: var(--muted);
+  min-width: 30px;
+}
+.transfer-tasks .collab-actions .icon-action[aria-label]:hover {
+  color: var(--error);
+}
+.transfer-tasks .collab-entry .icon-action span {
+  display: none;
+}
+.transfer-tasks .collab-entry > [role='status'],
+.transfer-tasks .collab-entry > .transfer-pickup {
+  grid-column: 1/-1;
 }
 .transfer-tasks .transfer-pickup {
-  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   padding: 10px;
+  margin: 0;
   background: var(--soft);
   border-radius: 8px;
   gap: 8px;
+  align-items: center;
+  scroll-margin-block: 16px;
 }
-.transfer-pickup > :not(button) { min-width: 0; flex: 1 1 12rem; }
-.transfer-pickup > [role=alert] {flex-basis: 100%;}
-@container collaboration (min-width: 641px) {
-  .transfer-tasks[data-together=true] {
-    grid-template-columns: minmax(280px, 0.95fr) minmax(0, 1.3fr);
+.transfer-tasks .transfer-pickup > input {
+  flex: 1 1 110px;
+  min-width: 0;
+}
+.transfer-tasks .transfer-pickup > [role='alert'] {
+  flex-basis: 100%;
+  color: var(--error);
+  font-size: 13px;
+}
+.transfer-pager {
+  padding: 10px 0 0;
+  border-top: 1px solid var(--panel-edge);
+}
+.transfer-pager .analysis-pagination {
+  margin: 0;
+}
+.transfer-tasks .collab-empty {
+  padding: 20px 8px;
+  min-height: 0;
+}
+.transfer-link-settings .floating-details-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+.transfer-link-settings .transfer-port-editor {
+  display: grid;
+  gap: 10px;
+  position: sticky;
+  top: -14px;
+  z-index: 1;
+  padding: 10px 0;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.transfer-link-settings .transfer-port-editor p {
+  margin: 0;
+  color: var(--muted);
+}
+.transfer-link-settings .transfer-port-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 221px), 1fr));
+  overflow: auto;
+  max-height: min(148px, 24dvh);
+  gap: 8px;
+}
+.transfer-link-settings .transfer-port-fields label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+.transfer-link-settings .transfer-port-fields input {
+  padding: 5px 7px;
+  min-width: 0;
+  width: 100%;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  color: var(--text);
+}
+.transfer-link-settings .transfer-port-fields button {
+  min-height: 30px;
+  padding: 6px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+}
+.transfer-port-commit {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.transfer-port-commit span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.transfer-port-commit .primary-button {
+  background: var(--accent);
+  color: var(--accent-fg, #fff);
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 7px;
+}
+.transfer-port-links > div {
+  scroll-margin-top: min(33dvh, 240px);
+}
+.transfer-port-links .transfer-link-qr {
+  margin-top: 0;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.transfer-port-links .transfer-link-qr > div {
+  flex: 1 1 160px;
+}
+.transfer-port-links .transfer-link-qr img {
+  padding: 8px;
+  width: min(174px, 96%);
+  height: auto;
+  image-rendering: pixelated;
+}
+.transfer-port-links .transfer-link-qr code {
+  display: block;
+}
+.transfer-portal-links-head .text-button {
+  flex: none;
+}
+.collab-page .collab-invite-dialog .collab-invite {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  background: none;
+  border: none;
+  padding: 0;
+}
+.collab-invite-dialog .collab-invite > label,
+.collab-invite-dialog .collab-invite > span {
+  grid-column: 1/-1;
+  min-width: 0;
+}
+.collab-invite-dialog .collab-invite img {
+  padding: 8px;
+  width: 170px;
+  height: 170px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.invite-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+@container collaboration (max-width:1000px) {
+  .transfer-devices {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
   }
-  .transfer-tasks[data-together=true] .transfer-switch > button:not(.transfer-together) {
-    color: var(--text);
-    box-shadow: none;
-    background: transparent;
-  }
-  .transfer-tasks[data-together=false][data-pane=receive] .collab-compose,
-  .transfer-tasks[data-together=false][data-pane=send] .collab-inbox,
-  .transfer-tasks[data-together=false][data-pane=send] .collab-inbox > :not([role=status]) {
+  .transfer-card[data-mode='receipts'] {
     display: none;
   }
-  .transfer-tasks[data-together=false][data-pane=send] .collab-inbox:has([role=status]) {
-    display: grid;
-    background: transparent;
-    border: 0;
-    padding: 0;
-  }
-}
-@container collaboration (max-width: 640px) {
-  .transfer-tasks .transfer-switch > .transfer-together {display: none;}
-}
-
-/* On short displays reserve the first screen for the send scope and submit
-   action. The form and its current transmission stay mounted across resizes. */
-@media (max-height: 780px) {
-  .transfer-link-page .collab-page .collab-header { padding-block: 0 8px; margin-bottom: 8px; }
-  .collab-page .transfer-tasks { gap: 8px; }
-  .transfer-tasks .collab-compose { gap: 7px; padding: 10px; }
-  .transfer-tasks .collab-compose .collab-drop {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    padding: 6px 10px;
+  .transfer-devices .transfer-card {
     min-height: 66px;
-    gap: 0 7px;
-    text-align: start;
-    justify-items: start;
+    gap: 8px;
   }
-  .collab-drop .transfer-upload-icon { grid-row: 1 / span 2; }
-  .collab-page .collab-compose .transfer-note textarea { height: 56px; min-height: 56px; }
-  .collab-compose .transfer-options { gap: 6px; }
-  .collab-compose .choice-field { gap: 3px; }
-  @container collaboration (max-width: 640px) {
-    /* The selected tab already names this panel. Keep its semantic heading. */
-    .transfer-tasks .collab-compose > .section-title {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
+  .transfer-top .transfer-switch button,
+  .transfer-top .collab-actions .secondary-button {
+    font-size: 13px;
+  }
+  .transfer-tasks :is(.collab-compose, .collab-inbox) {
+    padding: 12px;
+  }
+  .transfer-tasks .section-title {
+    font-size: 16px;
+  }
+}
+@container collaboration (max-width:640px) {
+  .collab-page .transfer-tasks[data-together='true'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .transfer-top .transfer-switch .transfer-together {
+    display: none;
+  }
+  .transfer-top .transfer-switch {
+    flex: 1;
+  }
+  .transfer-top .transfer-switch button {
+    flex: 1;
+    white-space: nowrap;
+    padding: 5px 8px;
+  }
+  .transfer-top .collab-actions {
+    margin-left: 0;
+  }
+  .transfer-devices {
+    display: none;
+  }
+  .transfer-tasks .transfer-controls {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .transfer-tasks .transfer-submit {
+    margin: 0;
+  }
+  .transfer-tasks .transfer-submit button {
+    width: 100%;
+    min-height: 42px;
+  }
+  .collab-page .collab-invite-dialog .collab-invite {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .collab-invite-dialog .collab-invite img {
+    justify-self: center;
+  }
+}
+@container (max-width:440px) {
+  .transfer-tasks .transfer-options {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .transfer-tasks .transfer-send-mode .segmented-control button {
+    padding: 5px 7px;
+  }
+  .transfer-tasks .collab-compose .collab-drop {
+    min-height: 54px;
+    padding: 8px;
+  }
+  .transfer-tasks .transfer-options .choice-field {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .transfer-tasks .transfer-options .choice-field button {
+    padding: 4px 6px;
+  }
+}
+@container inbox (max-width:510px) {
+  .transfer-tasks .collab-entry {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 5px;
+  }
+  .transfer-tasks .collab-entry > .entry-glyph {
+    display: none;
+  }
+  .transfer-tasks .collab-entry .collab-actions {
+    grid-column: 2;
+    gap: 0;
+  }
+  .transfer-tasks .collab-entry .entry-meta {
+    gap: 2px 6px;
+  }
+  .transfer-tasks .collab-actions > button:not(.secondary-button) {
+    padding: 5px 3px;
+  }
+  .transfer-tasks .collab-actions > button:not(.icon-action) svg {
+    display: none;
+  }
+  .transfer-tasks .publisher-pickup {
+    grid-column: 1/-1;
+  }
+  .transfer-tasks .collab-inbox > .collab-bar {
+    gap: 4px;
+  }
+  .transfer-tasks .collab-inbox .collab-bar select {
+    max-width: 104px;
+  }
+  .transfer-tasks .collab-inbox .icon-button {
+    min-height: 30px;
+    width: 30px;
+    padding: 6px;
+  }
+  .transfer-tasks .transfer-storage summary {
+    padding: 5px 7px;
+  }
+  .transfer-storage .floating-details-icon {
+    display: none;
+  }
+}
+@media (max-height: 780px) {
+  .transfer-link-page .collab-page .collab-header {
+    padding-block: 0 8px;
+    margin-bottom: 8px;
+  }
+  .collab-page .transfer-tasks {
+    gap: 8px;
+  }
+  .transfer-tasks .collab-compose {
+    gap: 7px;
+    padding: 10px;
+  }
+  .transfer-tasks .transfer-send-mode .section-title {
+    font-size: 15px;
+  }
+  .transfer-tasks .transfer-note textarea {
+    min-height: 42px;
+  }
+  .transfer-tasks .transfer-controls {
+    padding-top: 7px;
+  }
+  .transfer-tasks .collab-pending {
+    max-block-size: 170px;
+  }
+  .transfer-tasks .collab-pending > div {
+    min-height: 36px;
+    padding-block: 2px;
+  }
+  .transfer-tasks .collab-compose .transfer-note textarea {
+    min-height: 36px;
+    padding-block: 5px;
+    line-height: 1.3;
+  }
+  .transfer-tasks .transfer-options .choice-field {
+    gap: 4px;
+  }
+  .transfer-tasks .transfer-options .choice-field button {
+    min-height: 27px;
+  }
+  .transfer-tasks .transfer-send-mode .segmented-control button {
+    min-height: 26px;
+  }
+  .transfer-tasks .transfer-controls {
+    padding-top: 5px;
+  }
+  .transfer-tasks .transfer-password label {
+    gap: 3px;
+  }
+  .transfer-tasks .transfer-password input {
+    min-height: 32px;
+    padding-block: 5px;
+  }
+  .transfer-tasks .collab-entry {
+    padding-block: 8px;
+    min-height: 56px;
+  }
+  .transfer-tasks .transfer-card {
+    min-height: 56px;
+  }
+  @container collaboration (min-width:641px) {
+    .transfer-tasks .collab-pending {
+      max-block-size: 78px;
     }
+    .transfer-tasks .transfer-submit button {
+      min-height: 36px;
+    }
+    .transfer-tasks .transfer-controls {
+      flex-wrap: nowrap;
+    }
+    .transfer-tasks .transfer-submit {
+      flex: none;
+    }
+    .transfer-tasks .transfer-pending {
+      padding-block: 0;
+    }
+  }
+}
+.transfer-tasks .transfer-item-details {
+  min-width: 0;
+}
+.transfer-tasks .transfer-item-details > summary {
+  display: block;
+  position: relative;
+  padding: 3px 15px 3px 0;
+  color: var(--text);
+  background: transparent;
+  list-style: none;
+  font-size: 14px;
+}
+.transfer-item-details > summary::after {
+  content: '';
+  position: absolute;
+  right: 3px;
+  top: 10px;
+  width: 6px;
+  height: 6px;
+  color: var(--muted);
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: rotate(-45deg);
+}
+.transfer-item-details[open] > summary::after {
+  transform: rotate(45deg);
+}
+.transfer-item-details > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.transfer-tasks .collab-entry .transfer-item-details .icon-action span {
+  display: inline;
+}
+.transfer-tasks .collab-entry .transfer-item-details .icon-action {
+  display: inline-flex;
+  gap: 5px;
+  min-height: 36px;
+  color: var(--error);
+  background: transparent;
+}
+.transfer-tasks .transfer-receiving:not([hidden]) {
+  padding-block: 6px;
+}
+.transfer-receiving > strong {
+  font-size: 13px;
+}
+.transfer-tasks .transfer-receiving p {
+  margin-top: 4px;
+}
+@media (pointer: coarse) {
+  .transfer-tasks .collab-actions > button:not(.secondary-button),
+  .transfer-tasks .transfer-pickup button {
+    min-height: 44px;
   }
 }

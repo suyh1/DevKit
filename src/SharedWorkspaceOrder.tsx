@@ -67,7 +67,7 @@ export default function SharedWorkspaceOrder({ modules, defaultModules = workspa
   modules: WorkspaceModule[];
   defaultModules?: readonly WorkspaceModule[];
   pinned?: readonly WorkspaceModuleId[];
-  onClose: () => void;
+  onClose: (id?: string) => void;
   onSave: (order: WorkspaceModuleId[], pinned: WorkspaceModuleId[]) => void;
 }) {
   const visibleIds = new Set(modules.map(item => item.id));
@@ -79,6 +79,7 @@ export default function SharedWorkspaceOrder({ modules, defaultModules = workspa
   const [draggedId, setDraggedId] = useState<UniqueIdentifier | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const list = useRef<HTMLOListElement>(null);
+  const changedId = useRef<string | undefined>(undefined);
   const movedControl = useRef<OrderControl>(null);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -103,12 +104,14 @@ export default function SharedWorkspaceOrder({ modules, defaultModules = workspa
 
   function move(index: number, next: number, control?: OrderControl) {
     if (index < 0 || next < 0 || next >= draft.length || index === next) return;
+    changedId.current = draft[index].id;
     movedControl.current = control ?? null;
     setDraft(arrayMove(draft, index, next));
     if (control) setAnnouncement(`${draft[index].name}已移到第 ${next + 1} 位`);
   }
 
   function togglePin(id: WorkspaceModuleId) {
+    changedId.current = id;
     setDraftPinned(old => {
       if (old.includes(id)) {
         setAnnouncement('已取消置顶');
@@ -151,7 +154,7 @@ export default function SharedWorkspaceOrder({ modules, defaultModules = workspa
     .map((item, index) => ({ item, index }))
     .filter(({ item }) => !query || `${item.name} ${item.id} ${sharedGroupFor(item.id).name} ${workspaceModuleNav[item.id].hint}`.toLowerCase().includes(query));
 
-  return <dialog ref={dialog} className="shared-order-dialog motion-native" aria-labelledby="shared-order-title" aria-describedby="shared-order-description" onClose={onClose}>
+  return <dialog ref={dialog} className="shared-order-dialog motion-native" aria-labelledby="shared-order-title" aria-describedby="shared-order-description" onClose={event => onClose(event.currentTarget.returnValue === "saved" ? changedId.current : undefined)}>
     <header className="shared-order-heading">
       <div>
         <h2 id="shared-order-title">管理共享栏目顺序与置顶</h2>
@@ -213,7 +216,7 @@ export default function SharedWorkspaceOrder({ modules, defaultModules = workspa
       <button className="secondary-button" onClick={() => dialog.current?.close()}>取消</button>
       <button className="run-button" disabled={!changed} onClick={() => {
         onSave(draft.map(item => item.id), draftPinned);
-        dialog.current?.close();
+        dialog.current?.close("saved");
       }}>保存设置</button>
     </footer>
   </dialog>;

@@ -34,7 +34,7 @@ function normalizeTls(tls) {
 
 export async function createProjectHost(store, dist, managers = { nginx: () => null, library: () => null }) {
   const workspaces = createSharedWorkspaces(managers);
-  const audit = managers.pluginServices?.auditLog ?? createSharingAudit(store.directory);
+  const auditLog = managers.pluginServices?.auditLog ?? createSharingAudit(store.directory);
   let server, activeContext,
     settings = await store.settings();
   settings.visitors = visitorsFor(settings).map(restoreVisitor);
@@ -56,8 +56,8 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
     };
     const revoked = changedVisitors(settings, next);
     await store.saveSettings({ ...next, visitors: next.visitors.map(storeVisitor) });
-    if (migration) audit.record('', 'projects.scope-migration', 'ok');
-    for (const name of revoked) audit.record(name, 'visitor.update', 'revoked');
+    if (migration) auditLog.record('', 'projects.scope-migration', 'ok');
+    for (const name of revoked) auditLog.record(name, 'visitor.update', 'revoked');
     return revoked;
   }
   const sessions = new Map(),
@@ -125,7 +125,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
       await saveSettings(next);
       settings = next;
     }
-    await audit.flush();
+    await auditLog.flush();
     return status();
   }
   async function prepareSettings(input, publish) {
@@ -187,6 +187,14 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
     }
     const context = { settings: next, allowed, hosts, ready: false, tlsVersion };
     const handler = async (request, response) => {
+      // Capture the direct peer while the socket is connected. Neither forwarded
+      // headers nor arguments from a service may override this request's address.
+      const sourceAddress = request.socket.remoteAddress;
+      const audit = {
+        record(visitor, action, outcome, detail) {
+          return auditLog.record(visitor, action, outcome, detail, sourceAddress);
+        },
+      };
       const json = (code, value) => {
         response.writeHead(code, {
           "Content-Type": "application/json; charset=utf-8",
@@ -730,6 +738,6 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
   }
   let lifecycle = Promise.resolve();
   const serialized = work => { const result = lifecycle.then(work); lifecycle = result.catch(() => {}); return result; };
-  return { status, audit: audit.recent, start: input => serialized(() => start(input)),
+  return { status, audit: auditLog.recent, start: input => serialized(() => start(input)),
     saveStopped: input => serialized(() => saveStopped(input)), stop: disable => serialized(() => stop(disable)) };
 }

@@ -68,6 +68,16 @@ test('file shares persist independently, scope browsing and stream valid folder 
     const listing = await (await fetch(link + '0/')).text();
     assert.match(listing, /报告 #1\.txt/);
     assert.doesNotMatch(listing, /不限本页或筛选结果/);
+    assert.match(listing, /只读下载/);
+    assert.match(listing, /class="item-type">TXT</);
+    assert.match(listing, /class="item-size">15 B</);
+    assert.ok(!listing.includes(files));
+    const hidden = await fetch(link + '0/removed', { headers: { accept: 'text/html' } });
+    assert.equal(hidden.status, 404);
+    assert.match(await hidden.text(), /返回共享清单/);
+    const invalid = await fetch(new URL('/s/expired/', link), { headers: { accept: 'text/html' } });
+    assert.equal(invalid.status, 404);
+    assert.ok(!(await invalid.text()).includes(new URL(link).pathname));
     assert.doesNotMatch(listing, /outside-link|configs/);
     const unmatched = await (await fetch(link + '0/?q=absent')).text();
     assert.match(unmatched, /没有与“absent”匹配/);

@@ -73,7 +73,7 @@ export default function VisitorPermissions({ visitor, draft, catalog, update, op
           {!!row.added.length && <div className="sharing-add">新增 {row.added.join('、')}</div>}
           {!!row.removed.length && <div className="sharing-revoke">撤销 {row.removed.join('、')}</div>}
         </li>)}</ul>
-      </div>, confirm: '更新草稿',
+      </div>, primary: true, confirm: '更新草稿',
     })) update(mirrored);
   }
   function expandProjects(open: boolean) {

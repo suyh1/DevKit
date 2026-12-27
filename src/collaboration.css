@@ -155,6 +155,11 @@
   margin-bottom: 20px;
   border-bottom: 1px solid var(--line);
 }
+.collab-page .collab-context {
+  padding: 0;
+  margin-block-end: 8px;
+  border: 0;
+}
 .collab-identity {
   gap: 14px;
   min-width: 0;
@@ -321,32 +326,9 @@
   height: 18px;
   color: var(--muted);
 }
-.collab-compose .collab-drop {
-  min-height: 130px;
-  border: 1.5px dashed color-mix(in srgb, var(--accent) 50%, var(--line));
-  background: var(--tint);
-  flex-direction: column;
-  padding: 16px;
-  gap: 6px;
-}
 .collab-page .collab-drop:not(:disabled):hover {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-}
-.transfer-upload-icon {
-  color: var(--accent);
-  line-height: 1;
-}
-.collab-drop strong {
-  font-size: 17px;
-  font-weight: 600;
-}
-.collab-drop small {
-  font-size: 13px;
-  font-weight: 400;
-}
-.collab-compose textarea {
-  min-height:min(80px, var(--textarea-limit));
 }
 .transfer-options {
   display: grid;
@@ -616,44 +598,6 @@
   }
   .collab-host {
     font-size: 12px;
-  }
-  .collab-transfer {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-  }
-  .transfer-switch {
-    display: flex;
-    padding: 4px;
-    background: var(--soft);
-    border: 1px solid var(--panel-edge);
-    border-radius: 8px;
-  }
-  .transfer-switch button {
-    flex: 1;
-    background: transparent;
-    border: 0;
-    min-height: 38px;
-  }
-  .transfer-switch button[aria-pressed='true'] {
-    background: var(--surface-raised);
-    color: var(--accent);
-    box-shadow: 0 1px 3px #0002;
-  }
-  .transfer-switch svg {
-    width: 16px;
-  }
-  .collab-transfer[data-pane='receive'] .collab-compose,
-  .collab-transfer[data-pane='send'] .collab-inbox {
-    display: none;
-  }
-  .collab-transfer[data-pane='send'] .collab-inbox:has([role='status']) {
-    display: grid;
-    border: 0;
-    padding: 0;
-    background: transparent;
-  }
-  .collab-transfer[data-pane='send'] .collab-inbox > :not([role='status']) {
-    display: none;
   }
   .collab-page .collab-rail {
     background: var(--soft);

@@ -1,4 +1,4 @@
-import SharingSettings from './SharingSettings';
+import SharingSettings, { AccessHistory } from './SharingSettings';
 import SharingColumns from './SharingColumns';
 import { useOfficialPlugins } from './official-plugins';
 import type { PluginRegistry } from '../shared/workspace-plugins.mjs';
@@ -481,7 +481,13 @@ function SharingPanel({
     <div className="sharing-panel" data-page={page} ref={panel}>
       <Modal
         title="局域网共享"
+        icon={<Radio size={18} />}
+        headerActions={draft && <>
+          <span className="sharing-header-state" data-running={draft.running}>{draft.running ? '共享中' : '未开启'}</span>
+          <AccessHistory />
+        </>}
         closeLabel="关闭共享设置"
+        discardDetail="放弃后，本次编辑的登录方式、连接设置、开放栏目与访客授权都不会保存。"
         close={close}
         busy={busy}
         draft={dirty}
@@ -525,8 +531,8 @@ function SharingPanel({
                 <fieldset className="sharing-settings sharing-fields" hidden={page !== 'settings'} disabled={busy}>
                   <SharingSettings draft={draft} saved={baseline ?? draft} catalog={serviceCatalog} active={active}
                     password={password} setPassword={value => { setMessage(''); setError(''); setPassword(value); }}
-                    change={setDraft} toggle={toggle} openServices={openServices} openVisitors={openVisitors}
-                    feedback={(text, failed) => { setMessage(failed ? '' : text); setError(failed ? text : ''); }} />
+                    change={setDraft} openServices={openServices} openVisitors={openVisitors}
+                    visible={page === 'settings'} />
                 </fieldset>
                 <fieldset hidden={page !== 'services'} disabled={busy} className="sharing-fields sharing-columns">
                   <SharingColumns key={columns.revision} filter={columns.filter} draft={draft} saved={baseline ?? draft}
@@ -555,28 +561,23 @@ function SharingPanel({
             </p>}
             {draft && <>
               {!canPublish && <p className="sharing-save-hint" role="status">
-                {!enabledCount ? '尚未开放栏目。' : '仅限访客登录，尚无人获授权。'}
+                {!enabledCount ? page === 'services' ? '至少选择一个栏目。' :
+                  <button type="button" className="text-button" onClick={() => openServices('', page === 'visitors' ? '当前访客' : undefined)}>尚未开放栏目</button>
+                  : '仅限访客登录，尚无人获授权。'}
                 {stopOnSave ? '保存后将停止共享并关闭自动启动。' : draft.autoStart ? '保存时会关闭自动启动。' : ''}
               </p>}
               {page === 'services' && columnSource.current ? <button type="button" className="text-button visitor-return"
                 onClick={() => switchPage(columnSource.current!.page)}>
                 {columnSource.current.page === 'visitors' ? '返回访客权限' : '返回共享设置'}
-              </button> : !enabledCount && page !== 'services' ? <button type="button" className="text-button visitor-return"
-                onClick={() => {
-                  if (page === 'visitors') openServices('', '当前访客');
-                  else {
-                    body.current?.querySelector('.sharing-quick')?.scrollIntoView({ block: 'start' });
-                    body.current?.querySelector<HTMLInputElement>('[data-quick-service]')?.focus({ preventScroll: true });
-                  }
-                }}>选择栏目</button> :
-                enabledCount > 0 && page !== 'visitors' && draft.allowDefault === false && !active ?
-                  <button type="button" className="text-button visitor-return" onClick={openVisitors}>
-                    {draft.visitors?.length ? '分配访客权限' : '添加访客'}</button> :
-                  page !== 'settings' && draft.allowDefault !== false && !draft.hasPassword && !password ?
-                    <button className="text-button visitor-return" type="button" onClick={() => {
-                      switchPage('settings');
-                      requestAnimationFrame(() => body.current?.querySelector<HTMLInputElement>('[data-default-password]')?.focus());
-                    }}>设置通用口令</button> : null}
+              </button> : null}
+              {enabledCount > 0 && page !== 'visitors' && draft.allowDefault === false && !active &&
+                <button type="button" className="text-button visitor-return" onClick={openVisitors}>
+                  {draft.visitors?.length ? '分配访客权限' : '添加访客'}</button>}
+              {draft.allowDefault !== false && !draft.hasPassword && !password &&
+                <button className="text-button visitor-return" type="button" onClick={() => {
+                  switchPage('settings');
+                  requestAnimationFrame(() => body.current?.querySelector<HTMLInputElement>('[data-default-password]')?.focus());
+                }}>设置通用口令</button>}
               {draft.running ? <MotionButton type="button" className="secondary-button" busy={busy}
                 onClick={() => void apply('stop')}>{stopOnSave ? '仅停止共享' : '停止共享'}</MotionButton> :
                 dirty && <MotionButton type="button" className="secondary-button" busy={busy}

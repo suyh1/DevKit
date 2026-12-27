@@ -12,10 +12,17 @@ module.exports = async function checkTransferLayout(dist) {
     webPreferences: { session: isolated, backgroundThrottling: false, sandbox: true },
   });
   const mime = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html' };
+  const direct = {
+    id: 'sample', kind: 'file', name: 'sample.txt', size: 32, sender: '测试设备',
+    locked: true, direct: true, expires: Date.now() + 600000,
+  };
+  let claims = 0;
   isolated.protocol.handle('https', async request => {
     const { host, pathname } = new URL(request.url);
     if (host !== 'transfer.invalid') return new Response(null, { status: 403 });
-    if (pathname === '/api/transfer/list') return Response.json({ version: '1', items: [] });
+    if (pathname === '/api/transfer/list') return Response.json({ version: '1', items: [direct] });
+    if (pathname === '/api/transfer/unlock') return Response.json({ ticket: 'sample' });
+    if (pathname === '/api/transfer/claim') claims++;
     if (pathname === '/api/transfer/themes') return Response.json([]);
     if (!/^\/(?:transfer\.html|assets\/[\w.-]+\.(?:js|css))$/.test(pathname)) return new Response(null, { status: 404 });
     return new Response(await fs.readFile(path.join(dist, pathname.slice(1))), {
@@ -24,6 +31,48 @@ module.exports = async function checkTransferLayout(dist) {
   });
   try {
     await page.loadURL('https://transfer.invalid/transfer.html');
+    const focus = await page.webContents.executeJavaScript(`(async () => {
+      const one = selector => document.querySelector(selector);
+      const tick = () => new Promise(resolve => requestAnimationFrame(resolve));
+      const ready = async test => {
+        for (let i = 0; i < 120; i++) {
+          if (test()) return;
+          await tick();
+        }
+        throw Error('等待快传界面超时 ' + test);
+      };
+      const action = () => one('.collab-actions button');
+      await ready(action);
+      const results = [];
+      for (const move of [false, true]) {
+        action().focus();
+        action().click();
+        await ready(() => one('.transfer-unlock input'));
+        const field = one('.transfer-unlock input');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, 'example');
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        await tick();
+        field.form.requestSubmit();
+        await ready(() => action().textContent.includes('保存直传文件') && !action().disabled);
+        await tick();
+        let cancel;
+        window.showSaveFilePicker = () => new Promise((_, reject) => {
+          cancel = () => reject(new DOMException('取消', 'AbortError'));
+        });
+        action().focus();
+        action().click();
+        await ready(() => cancel && action().disabled);
+        const search = one('[aria-label="搜索收件内容"]');
+        if (move) search.focus();
+        cancel();
+        await ready(() => one('.transfer-outcome')?.textContent.includes('已取消取件'));
+        await tick();
+        results.push(document.activeElement === (move ? search : action()));
+      }
+      return results;
+    })()`);
+    assert.deepEqual(focus, [true, true], '取消后焦点回到原条目，已转到搜索时不抢焦点');
+    assert.equal(claims, 0, '取消另存时不能开始接收');
     const result = await page.webContents.executeJavaScript(`(async () => {
       const tick = () => new Promise(resolve => requestAnimationFrame(resolve));
       const one = selector => document.querySelector(selector);

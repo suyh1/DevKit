@@ -124,28 +124,50 @@ export class DirectSender {
 }
 
 type SavePicker = (options: { suggestedName: string }) => Promise<FileSystemFileHandle>;
-export async function receiveDirect(item: Item, ticket: string, signal: AbortSignal, progress: (text: string) => void) {
-  const name = item.name || 'download';
+const browserLimit = 64 * 1024 * 1024;
+function savePicker(){
   const picker = (window as Window & { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
+  return window.isSecureContext && typeof picker === 'function' ? picker : undefined;
+}
+export function directDestination(size: number) {
+  if (typeof RTCPeerConnection === 'undefined') return '当前浏览器不支持在线直传。';
+  if (savePicker()) return '接收前选择保存位置，文件将直接写入所选位置。';
+  return size > browserLimit
+    ? '超过浏览器直传上限 64 MiB，请使用桌面端接收或改用主机暂存。'
+    : '接收后在浏览器下载列表查看，单个文件上限 64 MiB。';
+}
+export async function receiveDirect(item: Item, ticket: string, signal: AbortSignal, progress: (text: string) => void, onTarget?: (name:string)=>void) {
+  const name = !item.name || ['.','..'].includes(item.name) ? 'download' : item.name;
+  let targetName=name;
+  const picker = savePicker();
   // Browsers on ordinary LAN HTTP do not expose the native file picker. Hand completed Blob blocks to their download manager.
   if (typeof RTCPeerConnection === 'undefined') throw new Error('当前浏览器不支持 WebRTC 直传。');
   let writer: { write(block: Blob): Promise<void>; close(): Promise<void | string>; abort(): Promise<void> } | undefined;
-  if (!window.devkitCollab && (!picker || !window.isSecureContext) && item.size > 64 * 1024 * 1024) {
+  if (!window.devkitCollab && !picker && item.size > browserLimit) {
     throw new Error('当前浏览器最多直传 64 MiB。较大的文件可用 DevKit 桌面端接收，或请发送方改用主机暂存。');
   }
   if (window.devkitCollab) {
-    const key = await call<string | null>('directsave', { name, size: item.size });
-    if (!key) return '已取消取件';
+    const selected=await call<string|{key:string;name:string}|null>('directsave',{name,size:item.size,includeName:true});
+    if(!selected)return '已取消取件';
+    const key=typeof selected==='string'?selected:selected.key;
+    if(typeof selected!=='string')targetName=selected.name;
+    onTarget?.(targetName);
     writer = {
       write: async (block) => call<void>('directwrite', { key, bytes: new Uint8Array(await block.arrayBuffer()) }),
       close: () => call<string>('directfinish', { key }),
       abort: () => call<void>('directabort', { key }),
     };
-  } else if (picker && window.isSecureContext) {
+  } else if (picker) {
     try {
-      writer = await (await picker.call(window, { suggestedName: name })).createWritable();
+      const handle=await picker.call(window,{suggestedName:name});
+      targetName=handle.name;
+      onTarget?.(targetName);
+      writer=await handle.createWritable();
     } catch (error) {
       if ((error as Error).name === 'AbortError') return '已取消取件';
+      if (error instanceof DOMException && (error.name === 'NotAllowedError' || error.name === 'SecurityError')) {
+        throw new Error('浏览器未允许保存文件。请检查此页的文件权限，或使用 DevKit 桌面端取件。');
+      }
       throw error;
     }
   }
@@ -241,7 +263,7 @@ export async function receiveDirect(item: Item, ticket: string, signal: AbortSig
     void negotiate().catch(fail);
     await complete;
     if (writer) {
-      return await writer.close() || `已保存：${name}`;
+      return await writer.close() || `已保存：${targetName}`;
     }
     return downloadBlob(new Blob(blobs), name);
   } catch (error) {

@@ -58,6 +58,7 @@ app
           if (await js(expression)) return;
           await delay(40);
         }
+        await screenshot('portal-failure');
         throw Error(
           "Condition failed: " +
             expression +
@@ -116,7 +117,7 @@ app
             await delay(60);
             return;
           }
-          const panel = await js(`(()=>{const e=(${expression})?.closest('.portal-navigation,.pc-profiles,.pc-content,.log-source-list');if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,above:(${expression}).getBoundingClientRect().top<r.top}})()`);
+          const panel = await js(`(()=>{const e=(${expression})?.closest('.portal-nav-scroll,.pc-profile-results,.pc-grid,.api-main,.log-source-list,.jar-form-body,.pc-modal-body,.lan-host-body');if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,above:(${expression}).getBoundingClientRect().top<r.top}})()`);
           await wheel((panel?.above ?? hit.above) ? -hit.scroll : hit.scroll, panel?.x ?? (hit.sidebar ? hit.x : undefined), panel?.y);
         }
         const context = await js(`(() => {
@@ -129,9 +130,25 @@ app
         throw Error("Target cannot be reached by scrolling: " + expression + " " + JSON.stringify(context));
       };
       const button = async (text, scope = "button") => {
-        if (scope === '.portal-navigation button' && await js(`innerWidth<=780&&!document.querySelector('.portal-drawer[open]')`)) {
+        if (scope === '.portal-navigation button' && await js(`!document.querySelector('.portal-drawer[open]')`)) {
           await pointer(`document.querySelector('[aria-label="打开共享导航"]')`);
           await wait(`!!document.querySelector('.portal-drawer[open]')`);
+        }
+        if (scope === '.portal-navigation button') {
+          const group = `document.querySelector('.portal-navigation [title="' + ${JSON.stringify(text)} + '"]')?.closest('details')`;
+          if (await js(`!!${group} && !${group}.open`)) await pointer(`${group}.querySelector('summary')`);
+        }
+        if (text === '实例设置') {
+          await selector('.ng-more > button');
+          // The popover enters the top layer before its anchor has been measured.
+          // Wait for its actual position after a narrow-to-wide resize.
+          await wait(`(() => {
+            const menu = document.querySelector('.ng-more .action-popover:popover-open');
+            const anchor = document.querySelector('.ng-more > button');
+            if (!menu || !anchor || !menu.contains(document.activeElement)) return false;
+            const item = menu.getBoundingClientRect(), button = anchor.getBoundingClientRect();
+            return Math.abs(item.right - button.right) < 2 && Math.abs(item.top - button.bottom - 4) < 2;
+          })()`);
         }
         return pointer(
           `[...document.querySelectorAll(${JSON.stringify(scope)})].find(e=>e.getClientRects().length&&e.textContent.trim()===${JSON.stringify(text)})`,
@@ -173,15 +190,10 @@ app
         await wait('!!document.querySelector("input[type=password]")');
         window.focus(); window.webContents.focus();
         await delay(220);
-        if (await js('!!document.querySelector("#visitor-login-name")?.value')) {
-          await selector('#visitor-login-name');
-          key('A', ['control']);
-          key('Backspace');
-          await wait('document.querySelector("#visitor-login-name").value === ""');
-        }
+        if (await js('!!document.querySelector("#visitor-login-name")')) await selector('.portal-login-form [value=shared]');
         await fill("input[type=password]", fixture.options.password);
         await button("登录");
-        await wait('!!document.querySelector(".portal-navigation")');
+        await wait('!!document.querySelector(".portal-authenticated") && (!!document.querySelector(".portal-navigation") || document.body.innerText.includes("正在读取可访问的共享栏目") || document.body.innerText.includes("当前访客无可访问栏目"))');
       };
       if (process.argv.includes('--legacy-popover') || process.argv.includes('--select-only')) {
         await window.loadURL('about:blank');
@@ -207,7 +219,7 @@ app
           // Emulate the older UA without native [popover] display:none rules.
           addEventListener('DOMContentLoaded', () => {
             const style = document.createElement('style');
-            style.textContent = '.ng-help-popover.\\\\:popover-open { display: block; }';
+            style.textContent = '[popover]:not(.action-popover).\\\\:popover-open { display: block; }';
             document.head.append(style);
           });
         })()` });
@@ -238,9 +250,10 @@ app
           return panel.querySelector('bdi').textContent === location.host &&
             panel.scrollWidth <= panel.clientWidth && panel.getBoundingClientRect().right <= innerWidth &&
             fields.every(r => Math.abs(r.width - fields[0].width) < 1 && r.height >= 44 && r.bottom <= innerHeight);
-        })()`), 'Host, both fields and the full-width login action fit the viewport');
+        })()`), 'Host, shared password and full-width login fit the viewport');
         await screenshot(width === 320 ? 'login-mobile' : 'login-desktop');
       }
+      await selector('.portal-login-form [value=visitor]');
       await selector('#visitor-login-name');
       key('Tab');
       await wait('document.activeElement.id === "visitor-login-password"');
@@ -284,28 +297,26 @@ app
         await document.fonts.ready;
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         const rect = selector => document.querySelector(selector)?.getBoundingClientRect();
-        const bar = rect('.portal-bar'), sidebar = rect('.portal-sidebar'), content = rect('.portal-content');
+        const bar = rect('.portal-bar'), menu = rect('.portal-menu-button'), content = rect('.portal-content');
         const tabs = rect('.portal-tab-strip');
         const active = document.querySelector('.portal-tab-strip [role=tab][aria-selected=true]');
         const r = active?.getBoundingClientRect();
         return {
-          barBottom: bar.bottom, navTop: sidebar.top, contentTop: content.top,
-          separate: sidebar.right <= content.left && (!tabs || (sidebar.right <= tabs.left &&
-            tabs.top >= bar.bottom && tabs.bottom <= content.top)),
-          aligned: sidebar.bottom === content.bottom && (!tabs ||
-            (tabs.left === content.left && tabs.right === content.right)),
+          barBottom: bar.bottom, contentTop: content.top,
+          separate: !document.querySelector('.portal-sidebar') && menu.top >= content.top &&
+            (!tabs || (tabs.top >= bar.bottom && tabs.bottom <= content.top)),
+          aligned: Math.abs(content.left * 2 + content.width - innerWidth) <= 1 &&
+            (!tabs || (tabs.left === content.left && tabs.right === content.right)),
           activeReachable: !!r && active.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)),
         };
       })()`);
       const single = await portalLayout();
-      assert.equal(single.navTop, single.barBottom);
       assert.equal(single.contentTop, single.barBottom);
       assert.ok(single.separate && single.aligned);
       await button('HTTP 调试', '.portal-navigation button');
       await wait("document.querySelector('#tab-http')?.getAttribute('aria-selected') === 'true'");
       const multi = await portalLayout();
-      assert.equal(multi.navTop, multi.barBottom);
-      assert.equal(multi.navTop, single.navTop, 'Opening a second tab must not displace the sidebar');
+      assert.equal(multi.barBottom, single.barBottom, 'Tabs must not displace the identity or host');
       assert.ok(multi.separate && multi.aligned && multi.activeReachable, JSON.stringify(multi));
       await selector('#tab-projects');
       await button('HTTP 调试', '.portal-navigation button');
@@ -315,18 +326,19 @@ app
       await wait("location.hash === '#projects' && !document.querySelector('.portal-tab-strip')");
       {
         const [width, height] = window.getContentSize();
-        const list = "document.querySelector('.portal-sidebar .portal-navigation')";
+        await selector('.portal-menu-button');
+        const list = "document.querySelector('.portal-drawer[open] .portal-nav-scroll')";
         const fixedPositions = () => js(`[
-          document.querySelector('.portal-nav-heading').getBoundingClientRect().top,
-          document.querySelector('.portal-sidebar > p').getBoundingClientRect().bottom,
-          document.querySelector('.portal-sidebar').scrollTop,
+          document.querySelector('.portal-drawer > header').getBoundingClientRect().top,
+          document.querySelector('.portal-nav-tools').getBoundingClientRect().bottom,
+          document.querySelector('.portal-drawer').scrollTop,
           document.querySelector('.portal-content').scrollTop,
           document.scrollingElement.scrollTop
         ]`);
         await wait(`${list}.scrollHeight === ${list}.clientHeight`);
         const rowWidth = () => js(`${list}.firstElementChild.getBoundingClientRect().width`);
         const fullHeightWidth = await rowWidth();
-        window.setContentSize(width, 280);
+        window.setContentSize(width, 211);
         await wait(`${list}.clientHeight > 0 && ${list}.scrollHeight > ${list}.clientHeight`);
         assert.equal(await rowWidth(), fullHeightWidth, 'A scrollbar must not narrow the module buttons');
         const before = await fixedPositions();
@@ -340,13 +352,13 @@ app
         assert.deepEqual(await fixedPositions(), before);
         window.setContentSize(800, height);
         await wait(`innerWidth > 780 && innerWidth < 840 && ${list}.clientWidth > 0`);
-        assert.ok(await rowWidth() < fullHeightWidth, 'The navigation gives space back to the page on a narrow desktop');
+        assert.ok(await rowWidth() <= fullHeightWidth, 'The sheet must fit a narrow desktop without expanding');
         assert.ok(await js(`${list}.scrollWidth === ${list}.clientWidth && document.documentElement.scrollWidth <= innerWidth`));
         window.setContentSize(width, height);
         await wait(`${list}.firstElementChild.getBoundingClientRect().width === ${fullHeightWidth} && ${list}.scrollHeight === ${list}.clientHeight`);
         console.log('Portal navigation button width with and without a scrollbar:', fullHeightWidth);
       }
-      await button('排序', '.portal-sidebar button');
+      await button('排序', '.portal-drawer button');
       await wait('document.querySelectorAll(".shared-order-list li").length === 3');
       const moveNginxUp = '.shared-order-list [aria-label="上移Nginx 配置"]';
       const orderIndex = "Array.from(document.querySelectorAll('.shared-order-list li')).findIndex(row => row.querySelector('[aria-label=\"上移Nginx 配置\"]'))";
@@ -357,16 +369,19 @@ app
         await wait(orderIndex + ' === ' + (index - 1));
       }
       await button('保存设置', '.shared-order-dialog button');
-      await wait('document.querySelector(".portal-sidebar nav button")?.textContent === "Nginx 配置"');
+      await wait('document.querySelector(".portal-drawer nav .portal-nav-row button")?.textContent === "Nginx 配置"');
       await wait('!document.querySelector(".shared-order-dialog[open]")');
       await window.loadURL(fixture.url + '?audit=order#projects');
-      await wait('document.querySelector(".portal-sidebar nav button")?.textContent === "Nginx 配置"');
-      await button('排序', '.portal-sidebar button');
+      await wait('!!document.querySelector(".portal-menu-button")');
+      await selector('.portal-menu-button');
+      await wait('document.querySelector(".portal-drawer nav .portal-nav-row button")?.textContent === "Nginx 配置"');
+      await button('排序', '.portal-drawer button');
       await button('恢复默认', '.shared-order-dialog button');
       await button('保存设置', '.shared-order-dialog button');
-      await wait('document.querySelector(".portal-sidebar nav button")?.textContent === "项目中心"');
+      await wait('document.querySelector(".portal-drawer nav .portal-nav-row button")?.textContent === "项目中心"');
       await wait('!document.querySelector(".shared-order-dialog[open]")');
-      await selector('[aria-label="搜索共享资源"]');
+      await selector('[aria-label="关闭共享导航"]');
+      await selector('button[aria-label="搜索共享资源"]');
       assert.equal(await js("document.querySelectorAll('.command-dialog').length"), 1);
       await fill('.command-dialog input', '共享接口定义');
       assert.equal(await js('document.querySelector(".command-dialog").getAttribute("aria-label")'), '搜索共享资源');
@@ -407,53 +422,36 @@ app
           await selector('.project-return');
           await wait('location.hash === "#projects" && document.activeElement === returnTrigger');
         }
-        if (width === 390) {
-          const shell = await js(`(() => {
-            const pane = document.querySelector('.pc-shell');
-            pane.scrollTop = 0;
-            const r = pane.getBoundingClientRect();
-            return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-          })()`);
-          await wheel(18000, shell.x, shell.y);
-          await wait(`(() => {
-            const pane = document.querySelector('.pc-shell');
-            return pane.scrollTop > 0 && pane.scrollTop >= pane.scrollHeight - pane.clientHeight - 2 &&
-              ['.pc-profiles', '.pc-content'].every(selector => getComputedStyle(document.querySelector(selector)).overflowY === 'visible');
-          })()`);
-        } else {
-          await js(`document.querySelector('.pc-profile-switch[aria-expanded=false]')?.click()`);
-          await wait(`document.querySelector('.pc-profiles')?.checkVisibility()`);
-          await js(`document.querySelector('.pc-profiles').scrollTop=0;document.querySelector('.pc-content').scrollTop=0`);
-          const sidebar = await js(`(()=>{const r=document.querySelector('.pc-profiles').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
-          await wheel(18000, sidebar.x, sidebar.y);
-          assert.equal(await js(`(()=>{const l=document.querySelector('.pc-profiles'),r=document.querySelector('.pc-content');return l.scrollTop>0&&l.scrollTop>=l.scrollHeight-l.clientHeight-2&&r.scrollTop===0&&l.scrollHeight>l.clientHeight&&r.scrollHeight>r.clientHeight})()`), true, 'Many profiles scroll independently of the project panel');
-          const leftTop = await js(`document.querySelector('.pc-profiles').scrollTop`);
-          await wheel(18000);
-          console.log(
-            "Project scroll",
-            width,
-            await js(
-              'JSON.stringify({top:document.querySelector(".portal-content").scrollTop,sh:document.querySelector(".portal-content").scrollHeight,h:document.querySelector(".portal-content").clientHeight})',
-            ),
-          );
-          await wait(
-            '(()=>{const r=document.querySelector(".pc-content");return r.scrollTop>=r.scrollHeight-r.clientHeight-2})()',
-          );
-          assert.equal(await js(`document.querySelector('.pc-profiles').scrollTop`), leftTop, 'Project scrolling leaves profiles in place');
+        const panelPoint = selector => js(`(() => {
+          const pane = document.querySelector('${selector}'), r = pane.getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        })()`);
+        await js(`document.querySelector('.pc-grid').scrollTop=0;document.querySelector('.pc-profile-switch[aria-expanded=false]')?.click()`);
+        await wait(`document.querySelector('.pc-profile-results')?.checkVisibility()`);
+        const sidebar = await panelPoint('.pc-profile-results');
+        await wheel(18000, sidebar.x, sidebar.y);
+        await wait(`(()=>{const l=document.querySelector('.pc-profile-results'),r=document.querySelector('.pc-grid');
+          return l.scrollTop>0&&l.scrollTop>=l.scrollHeight-l.clientHeight-2&&r.scrollTop===0&&r.scrollHeight>r.clientHeight})()`);
+        const leftTop = await js(`document.querySelector('.pc-profile-results').scrollTop`);
+        if (await js("!!document.querySelector('.pc-profile-dialog[open]')")) {
+          key('Escape');
+          await wait("!document.querySelector('.pc-profile-dialog[open]') && document.activeElement.matches('.pc-profile-switch')");
         }
-        assert.equal(await js(`(()=>{const e=document.querySelector('.portal-content');return e.scrollHeight<=e.clientHeight+1})()`), true, 'Project overflow stays inside the two panels');
-        assert.equal(await js(`(()=>{const s=document.querySelector('.pc-shell').getBoundingClientRect();return s.bottom<=innerHeight+1&&document.querySelector('.project-center').scrollWidth<=document.querySelector('.project-center').clientWidth})()`), true, 'Both panels stay within the viewport: '+await js(`JSON.stringify([...document.querySelectorAll('.portal-content,.portal-page:not([hidden]),.project-center,.pc-shell,.pc-profiles,.pc-content')].map(e=>({c:e.className,h:e.clientHeight,sh:e.scrollHeight,top:e.getBoundingClientRect().top,bottom:e.getBoundingClientRect().bottom,style:e.getAttribute('style')})))`));
-        assert.equal(
-          await js("document.documentElement.scrollWidth<=innerWidth"),
-          true,
-        );
-        assert.equal(
-          await js(
-            '(()=>{const e=[...document.querySelectorAll(".project-center button")].find(e=>e.textContent.trim()==="备份与恢复"),r=e.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight&&e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))})()',
-          ),
-          true,
-          "Project footer must be visible and hit-testable",
-        );
+        const grid = await panelPoint('.pc-grid');
+        await wheel(18000, grid.x, grid.y);
+        await wait(`(()=>{const r=document.querySelector('.pc-grid');return r.scrollTop>=r.scrollHeight-r.clientHeight-2})()`);
+        if (width > 960) assert.equal(await js("document.querySelector('.pc-profile-results').scrollTop"), leftTop);
+        assert.ok(await js(`(()=>{const e=document.querySelector('.portal-content'), c=document.querySelector('.project-center');
+          return e.scrollHeight<=e.clientHeight+1 && c.getBoundingClientRect().bottom<=innerHeight+1 &&
+            c.scrollWidth<=c.clientWidth+1 && document.documentElement.scrollWidth<=innerWidth})()`), 'Project panels stay contained');
+        await selector('.pc-data > button');
+        await wait('document.querySelector(".pc-data > button").getAttribute("aria-expanded") === "true"');
+        await wait(`[...document.querySelectorAll(".pc-data button")].some(e=>{
+          if(!e.textContent.includes('备份与恢复')) return false;
+          const r=e.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight&&e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+        })`);
+        key('Escape');
+        await wait('!document.querySelector(".pc-data :popover-open")');
         await screenshot("projects-bottom-" + width);
       }
       window.setContentSize(1440, 900);
@@ -462,95 +460,59 @@ app
       await wait(
         'document.querySelector(".ng-status-connection")?.textContent.includes("状态信息已更新")',
       );
-      const heading = await js(`(() => {
-        const rect = document.querySelector('.ng-instance-heading').getBoundingClientRect();
-        return { x: rect.left + 24, y: rect.top + 24 };
+      await button('结构', '.ng-mode button');
+      await wait('!!document.querySelector(".ng-fields:not([hidden]) .ng-directive")');
+      const dock = () => js(`(() => {
+        const rect = name => document.querySelector(name).getBoundingClientRect();
+        const root = rect('.portal-content'), controls = rect('.ng-control-dock'),
+          editor = rect('.ng-editor-fieldset'), footer = rect('.ng-editor-footer'), fields = rect('.ng-fields');
+        return { top:controls.top, bottom:footer.bottom, x:fields.left+fields.width/2, y:fields.top+fields.height/2,
+          contained: controls.top >= root.top-1 && controls.bottom <= editor.top+1 && footer.top >= editor.bottom-1 &&
+            footer.bottom <= root.bottom+1 && footer.right <= innerWidth+1 && document.documentElement.scrollWidth<=innerWidth+1 };
       })()`);
-      await wheel(1100, heading.x, heading.y);
-      await wait(
-        'document.querySelector(".ng-control-dock")?.dataset.stuck==="true" && [...document.querySelectorAll(".ng-dock-details")].every(section=>section.inert&&section.clientHeight===0&&getComputedStyle(section).visibility==="hidden")',
-      );
-      assert.equal(
-        await js(
-          '(()=>{const dock=document.querySelector(".ng-control-dock").getBoundingClientRect(),bar=document.querySelector(".portal-bar").getBoundingClientRect();const actions=document.querySelector(".ng-toolbar").getBoundingClientRect();return dock.top>=bar.bottom&&Math.abs(dock.height-actions.height)<=2})()',
-        ),
-        true,
-      );
-      assert.equal(
-        await js(
-          'document.querySelectorAll(".ng-editor-heading .ng-help-trigger,.ng-field-tools .ng-help-trigger").length',
-        ),
-        0,
-      );
+      const checkDock = async (short = false) => {
+        await delay(180);
+        const initial = await dock();
+        assert.ok(initial.contained, 'Controls and footer fit: ' + JSON.stringify(initial));
+        await wheel(18000, initial.x, initial.y);
+        if (!short) await wait(`(()=>{const e=document.querySelector('.ng-fields');return e.scrollTop>0&&e.scrollTop>=e.scrollHeight-e.clientHeight-2})()`);
+        const final = await dock();
+        assert.ok(final.contained && Math.abs(initial.top-final.top)<1 && Math.abs(initial.bottom-final.bottom)<1,
+          'Only the document scrolls: ' + JSON.stringify({ initial, final }));
+      };
+      await checkDock();
       await screenshot("nginx-sticky");
-      // A short result can lose most of its scroll range when the details disappear.
       await fill('.ng-field-tools input', 'pid');
       window.setContentSize(1280, 565);
-      await js("document.querySelector('.portal-content').scrollTop = 0");
-      await wait("document.querySelector('.ng-control-dock').dataset.stuck === 'false'");
-      const pinChanges = await js(`(async () => {
-        const root = document.querySelector('.portal-content');
-        const dock = document.querySelector('.ng-control-dock');
-        const anchor = document.querySelector('.ng-dock-anchor');
-        const changes = [];
-        const observer = new MutationObserver(() => changes.push(dock.dataset.stuck));
-        observer.observe(dock, { attributes: true, attributeFilter: ['data-stuck'] });
-        root.scrollTop += anchor.getBoundingClientRect().top - root.getBoundingClientRect().top + 3;
-        await new Promise(resolve => setTimeout(resolve, 600));
-        observer.disconnect();
-        return changes;
-      })()`);
-      assert.deepEqual(pinChanges, ['true'], 'A filtered config stays pinned without unfolding at the threshold');
-      await js("document.querySelector('.portal-content').scrollTop = 0");
-      await wait("document.querySelector('.ng-control-dock').dataset.stuck === 'false'");
+      await checkDock(true);
       await fill('.ng-field-tools input', '');
       await wait("document.querySelector('.ng-field-tools input').value === ''");
       window.setContentSize(390, 844);
-      // Windows may round a framed window's content size by one DIP at 200%
-      // scale. Match the mobile login and editor checks in this same window.
       await wait("Math.abs(innerWidth - 390) <= 1 && Math.abs(innerHeight - 844) <= 1");
-      await wheelToEnd();
-      assert.equal(
-        await js("document.documentElement.scrollWidth<=innerWidth"),
-        true,
-      );
-      assert.equal(
-        await js(
-          '(()=>{const root=document.querySelector(".portal-content").getBoundingClientRect(),dock=document.querySelector(".ng-control-dock").getBoundingClientRect(),fields=document.querySelector(".ng-fields").getBoundingClientRect();const actions=document.querySelector(".ng-toolbar");return dock.top>=root.top&&fields.bottom<=root.bottom+1&&Math.abs(dock.height-actions.getBoundingClientRect().height)<=2&&getComputedStyle(actions).flexWrap==="nowrap"})()',
-        ),
-        true,
-        "Nginx bottom and editor space at phone width",
-      );
+      await checkDock();
       await screenshot("nginx-bottom-390");
       window.setContentSize(1440, 900);
-      await delay(150);
-      await js('document.querySelector(".portal-content").scrollTop=0');
-      await wait('[...document.querySelectorAll(".ng-dock-details")].every(section=>!section.inert&&getComputedStyle(section).visibility==="visible")');
-      await wait(`(() => {
-        const button = [...document.querySelectorAll('.ng-instance-heading button')].find(item => item.textContent.trim() === '实例设置');
-        if (!button) return false;
-        const bounds = button.getBoundingClientRect();
-        return button.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2));
-      })()`);
+      await wait("Math.abs(innerWidth - 1440) <= 1 && Math.abs(innerHeight - 900) <= 1");
       await button("实例设置", ".ng-center button");
       await wait('!!document.querySelector(".ng-form-modal[open]")');
       key("Escape");
       await wait('!document.querySelector(".ng-form-modal[open]")');
-      await wait('document.activeElement?.textContent.trim()==="实例设置"');
+      await wait('document.activeElement?.matches(".ng-more > button")');
+      await selector('.ng-runtime summary');
       fixture.faults.statuses = true;
-      await button("重新确认状态", ".ng-center button");
+      await button("重新确认状态", ".ng-runtime button");
       await wait(
         'document.querySelector(".ng-status-connection")?.dataset.stale==="true"',
       );
       assert.equal(
         await js(
-          '[...document.querySelectorAll(".ng-toolbar button")].find(e=>e.textContent.trim()==="启动").disabled',
+          '[...document.querySelectorAll(".ng-control button")].find(e=>e.textContent.trim()==="启动").disabled',
         ),
         true,
       );
       await screenshot("nginx-stale");
       fixture.faults.statuses = false;
-      await button("重新确认状态", ".ng-center button");
+      await button("重新确认状态", ".ng-runtime button");
       await wait(
         'document.querySelector(".ng-status-connection")?.dataset.stale==="false"',
       );
@@ -568,7 +530,7 @@ app
         await wait(`!!document.querySelector('${about}') && !document.querySelector('.portal-appearance').open`);
         assert.deepEqual(await js(`[...document.querySelectorAll('${about} dt')].map(term => term.textContent)`),
           ['版本', '软件许可', '作者', '联系邮箱', '项目地址']);
-        assert.deepEqual(await js(`[...document.querySelectorAll('${about} dt')].filter(term => ['版本', '作者'].includes(term.textContent)).map(term => term.nextElementSibling.textContent)`), [version, author.name]);
+        assert.deepEqual(await js(`[...document.querySelectorAll('${about} dt')].filter(term => ['版本', '作者'].includes(term.textContent)).map(term => (term.nextElementSibling.querySelector("span") || term.nextElementSibling).textContent)`), [version, author.name]);
         assert.equal(await js(`document.querySelector('${about} .about-repository').href`), homepage);
         assert.equal(await js(`document.querySelector('${about} .about-repository').target`), '_blank');
         const [originalWidth, originalHeight] = window.getContentSize();
@@ -577,7 +539,7 @@ app
         window.focus();
         window.webContents.focus();
         await wait('document.hasFocus()');
-        await selector(about + ' .about-contact button');
+        await selector(about + ' .about-contact [aria-label=复制邮箱]');
         await wait(`document.querySelector('${about} [role=status]')?.textContent === '联系邮箱已复制'`);
         assert.equal(await clipboard.readText(), author.email);
         await selector(about + ' .license-details summary');
@@ -620,7 +582,7 @@ app
         const el = document.querySelector(${JSON.stringify(selector)});
         return !!el && el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1;
       })()`);
-      const directoryToggle = '.api-workspace button[aria-expanded]';
+      const directoryToggle = '.http-api-toolbar button[aria-expanded]';
       const closedDirectory = await js('document.querySelector(".api-sidebar").hidden');
       if (closedDirectory) await button('接口目录', directoryToggle);
       assert.ok(await fits('.api-project-select select'), 'Long project name fits the closed picker');
@@ -665,20 +627,20 @@ app
       key("Return");
       await selector('.portal-appearance summary');
       await button("运行调试", ".api-tabs button");
-      await fill('input[aria-label="参数1示例"]', "temporary-request");
+      await fill('.api-main > div:not([hidden]) input[aria-label="参数1示例"]', "temporary-request");
       if (await js('document.querySelector(".api-sidebar").hidden')) await button('接口目录', directoryToggle);
       await selector('button[aria-label="新增API接口"]');
       await wait('!!document.querySelector(".confirm-dialog[open]")');
       await button("继续编辑", ".confirm-dialog button");
       await wait('!document.querySelector(".confirm-dialog[open]")');
       assert.equal(
-        await js('document.querySelector("input[aria-label=参数1示例]").value'),
+        await js('document.querySelector(".api-main > div:not([hidden]) input[aria-label=参数1示例]").value'),
         "temporary-request",
       );
       await button("接口设计", ".api-tabs button");
-      await wait('!!document.querySelector("input[aria-label=参数1示例]")');
+      await wait('!!document.querySelector(".api-main > div:not([hidden]) input[aria-label=参数1示例]")');
       assert.equal(
-        await js('document.querySelector("input[aria-label=参数1示例]").value'),
+        await js('document.querySelector(".api-main > div:not([hidden]) input[aria-label=参数1示例]").value'),
         "definition-value",
       );
       assert.equal(
@@ -694,7 +656,7 @@ app
       );
       await button("运行调试", ".api-tabs button");
       assert.equal(
-        await js('document.querySelector("input[aria-label=参数1示例]").value'),
+        await js('document.querySelector(".api-main > div:not([hidden]) input[aria-label=参数1示例]").value'),
         "temporary-request",
       );
       await selector(".api-tree-item.selected");
@@ -702,14 +664,15 @@ app
       await button("放弃草稿", ".confirm-dialog button");
       await wait('!document.querySelector(".confirm-dialog[open]")');
       await wait(
-        'document.querySelector("input[aria-label=参数1示例]")?.value === "definition-value"',
+        'document.querySelector(".api-main > div:not([hidden]) input[aria-label=参数1示例]")?.value === "definition-value"',
       );
-      await fill('input[aria-label="参数1示例"]', "another-temporary-request");
+      await fill('.api-main > div:not([hidden]) input[aria-label="参数1示例"]', "another-temporary-request");
       await button("恢复定义值");
       await wait(
-        'document.querySelector("input[aria-label=参数1示例]")?.value === "definition-value"',
+        'document.querySelector(".api-main > div:not([hidden]) input[aria-label=参数1示例]")?.value === "definition-value"',
       );
       await button("快速请求", "[role=tab]");
+      await selector('.http-settings > button');
       await button("生成请求代码");
       await wait(
         'document.querySelector("dialog[open] .cm-content")?.textContent.includes("fetch(")',
@@ -780,11 +743,16 @@ app
         'document.querySelector(".portal-content").scrollTop',
       );
       await button("Nginx 配置", ".portal-navigation button");
+      await wait('location.hash==="#nginx" && !!document.querySelector(".ng-center")?.getClientRects().length && !document.querySelector(".portal-drawer[open]")');
       await button("HTTP 调试", ".portal-navigation button");
+      // Wait for the renderer to commit the new entry before going back
+      // through Chromium's native navigation history from the main process.
+      await wait('location.hash==="#http" && !!document.querySelector(".api-main")?.getClientRects().length && !document.querySelector(".portal-drawer[open]")');
+      assert.equal(new URL(window.webContents.getURL()).hash, "#http");
       window.webContents.navigationHistory.goBack();
-      await wait('location.hash==="#nginx"');
+      await wait('location.hash==="#nginx" && !!document.querySelector(".ng-center")?.getClientRects().length');
       window.webContents.navigationHistory.goBack();
-      await wait('location.hash==="#projects"');
+      await wait('location.hash==="#projects" && !!document.querySelector(".project-center")?.getClientRects().length');
       assert.ok(
         Math.abs(
           (await js('document.querySelector(".portal-content").scrollTop')) -
@@ -793,7 +761,13 @@ app
         "Back restores service scroll position",
       );
       await fixture.host.start(fixture.options);
-      await button("退出登录", ".portal-bar button");
+      // A host restart invalidates the session. Let the real permission poll
+      // lock this page before testing logout, so it cannot dismiss the prompt
+      // during the native click.
+      await wait('!!document.querySelector("[aria-label=关闭重新登录提示]")');
+      await selector('[aria-label=关闭重新登录提示]');
+      await wait('!document.querySelector("[aria-label=关闭重新登录提示]")');
+      await button("退出登录", ".portal-empty button");
       await wait('!!document.querySelector(".confirm-dialog[open]")');
       await button("退出", ".confirm-dialog button");
       await wait('!!document.querySelector(".portal-login")');
@@ -848,6 +822,7 @@ app
       await button('设置', '.jar-instance button');
       await wait('!!document.querySelector(".jar-dialog[open]")');
       assert.match(await js('document.querySelector(".jar-dialog textarea").value'), /audit-secret/);
+      await selector('.jar-dialog .jar-parameters summary');
       await fill('.jar-dialog textarea', '-Dpassword=unsaved-audit-secret');
       const getJar = `fetch('/api/jar/get', {method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(r=>r.status)`;
       const expire = async () => {
@@ -861,12 +836,14 @@ app
       await wait('!document.querySelector("[aria-label=关闭重新登录提示]")');
       assert.match(await js('document.querySelector(".jar-dialog textarea").value'), /unsaved-audit-secret/);
       await expire();
+      await button('访客账号', 'dialog[open] .portal-login-form button');
       await fill('dialog[open] input[autocomplete=username]', mobileVisitor);
       await fill('dialog[open] input[type=password]', visitorPassword);
       await button('登录', 'dialog[open] button');
       await wait('!document.querySelector(".jar-dialog") && !!document.querySelector(".jar-instance")');
       assert.ok(!await js('document.body.innerText.includes("unsaved-audit-secret") || [...document.querySelectorAll("textarea")].some(e=>e.value.includes("audit-secret"))'));
       assert.ok(!await js('[...document.querySelectorAll(".jar-instance button")].some(e=>e.textContent.trim()==="日志"||e.textContent.trim()==="控制台")'));
+      if (!await js(`[...document.querySelectorAll('.jar-instance button')].find(item => item.textContent.trim() === '日志中心')?.checkVisibility()`)) await selector('.jar-instance .jar-advanced summary');
       await button('日志中心', '.jar-instance button');
       await wait('location.hash.startsWith("#jar") && document.querySelector(".workspace-access-bubble")?.textContent.includes("服务日志权限")');
       for (const [page, resource] of [['jar', '应用服务'], ['nginx', 'Nginx 实例'], ['logs', '日志来源']]) {
@@ -880,18 +857,18 @@ app
         window.setContentSize(width, 810);
         await wait(`Math.abs(innerWidth-${width})<=1`);
         const header = await js(`(() => {
-          const bar = document.querySelector('.portal-bar'), title = document.querySelector('.portal-current strong');
-          const permission = document.querySelector('.portal-current small span:first-child');
+          const bar = document.querySelector('.portal-bar'), title = document.querySelector('.portal-current');
+          const permission = document.querySelector('.portal-access summary');
           const text = document.createRange(); text.selectNodeContents(title);
           return { height: bar.getBoundingClientRect().height, title: title.getBoundingClientRect().width,
             visiblePermission: permission.clientWidth >= permission.scrollWidth,
             text: text.getBoundingClientRect().width, duplicatedPermission: !!document.querySelector('.portal-access strong') };
         })()`);
         assert.ok(header.height < 68 && header.title >= header.text && header.visiblePermission && !header.duplicatedPermission, `Mobile header at ${width}px: ${JSON.stringify(header)}`);
-        assert.equal(await js(`document.querySelector('.portal-current small span:last-child').title`), mobileVisitor);
+        assert.equal(await js(`document.querySelector('.portal-identity span:last-child').title`), mobileVisitor);
         await selector('.portal-appearance summary');
         await wait('!!document.querySelector(".portal-appearance[open]")');
-        await selector('.portal-current strong');
+        await selector('.portal-login-brand');
         await wait('!document.querySelector(".portal-appearance[open]")');
         await selector('.portal-appearance summary');
         key('Escape');
@@ -910,6 +887,7 @@ app
         const clickSource = label => pointer(`[...document.querySelectorAll(".log-source-list label")].find(e=>e.textContent.includes(${JSON.stringify(label)})).querySelector("input")`);
         await clickSource('远程延迟日志');
         await clickSource('审查测试应用');
+        await selector('.log-show-output');
         await wait('document.querySelector(".log-panels")?.textContent.includes("local-first-line")');
         assert.ok(fixture.calls.remoteLogReads > 0);
         await fs.appendFile(fixture.localLog, 'local-second-line\n');
@@ -960,14 +938,14 @@ app
       await selectHost('慢速目标');
       await button('启用端口监控', `${inventory} button`);
       await wait('document.querySelector(".monitor-detail h2")?.textContent==="慢速目标" && location.hash.startsWith("#monitor/lan-")');
-      await button('立即检测', '.monitor-detail button');
+      await button('立即检测', '.monitor-heading button');
       await wait('document.querySelector(".monitor-detail")?.textContent.includes("TCP test fixture")');
       await button('查看来源主机', '.monitor-detail button');
       await wait('location.hash.startsWith("#lan-hosts/") && document.querySelector(".lan-connection-select[aria-current=true] strong")?.textContent === "慢速目标"');
       await wait(`document.querySelector('${inventory}')?.textContent.includes('端口可达')`);
       await button('监控历史', `${inventory} button`);
       await wait('location.hash.startsWith("#monitor/lan-")');
-      await button('远程主机与终端', '.portal-sidebar button');
+      await button('远程主机与终端', '.portal-navigation button');
       await selectHost('慢速目标');
       await button('查看日志', `${inventory} button`);
       await wait('document.querySelector(".log-source-list")?.textContent.includes("远程延迟日志")');
@@ -1040,7 +1018,8 @@ app
       for (const mode of ['light', 'dark']) {
         await selector(`[aria-label="共享页面主题"] button[value="${mode}"]`);
         await wait(`document.documentElement.dataset.theme === '${mode}' &&
-          getComputedStyle(document.querySelector('.xterm-rows')).color === getComputedStyle(document.querySelector('.lan-terminal-area')).color &&
+          getComputedStyle(document.querySelector('.xterm-rows')).color === getComputedStyle(document.querySelector('.lan-xterm')).color &&
+          getComputedStyle(document.querySelector('.xterm-rows')).color !== getComputedStyle(document.querySelector('.lan-xterm')).backgroundColor &&
           document.querySelector('.xterm-rows').textContent.includes('browser-echo')`);
       }
       await selector('.portal-appearance summary');

@@ -181,13 +181,46 @@ async function streamArchive(response, target, label, protectedRoot, signal, aut
   }
 }
 
+const formatSize = bytes => {
+  if (bytes == null) return '—';
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  let size = Number(bytes), unit = 0;
+  while (size >= 1024 && unit < units.length - 1) { unit++; size /= 1024; }
+  return `${Number(size.toFixed(1))} ${units[unit]}`;
+};
+
+// Inspect only this page, outside the name cache. A type change or vanished
+// file never exposes metadata for a replacement directory or symbolic link.
+async function showSizes(rows, protectedRoot, check) {
+  for (let i = 0; i < rows.length; i += 16) {
+    check();
+    await Promise.all(rows.slice(i, i + 16).map(async row => {
+      if (row.directory) return;
+      const info = await inspect(row.source, protectedRoot).catch(() => null);
+      if (info?.isFile()) row.size = info.size;
+    }));
+  }
+  return rows;
+}
+
+export function missingShare(request, response, href) {
+  if (request.method !== 'GET' || !request.headers.accept?.includes('text/html')) return false;
+  response.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
+  response.end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>共享内容不可用 · DevKit</title><style>:root{color-scheme:light dark}main{margin:8vh auto;max-width:34rem;padding:16px;font:15px/1.6 system-ui}h1{font-size:20px}a{display:inline-block;padding:10px 0}${focusStyles}</style>
+  <main><h1>共享内容不可用</h1><p>文件可能已移除，或共享范围已更新。</p><a href="${escape(href)}">返回共享清单</a></main></html>`);
+  return true;
+}
+
 function page(share, base, relative, rows, { name, parent, archive, query = '', page = 1, pages = 1, portal, total = rows.length, hasEntries = total > 0 } = {}) {
   const pageLink = number => escape(base + relative + '?' + new URLSearchParams({ q: query, page: String(number) }));
   const listItems = rows.map(row => `
     <li>
       <span class="item-icon" data-folder="${row.directory}" aria-hidden="true"></span>
-      <a class="item-name" href="${escape(row.href)}">${escape(row.label)}</a>
-      <span class="item-type">${row.directory ? '文件夹' : '文件'}</span>
+      <div class="entry"><a class="item-name" href="${escape(row.href)}">${escape(row.label)}</a>
+        ${row.label.length > 42 ? `<details><summary><span>展开完整名称</span><span>收起名称</span></summary></details>` : ''}</div>
+      <span class="item-type">${row.directory ? '文件夹' : escape(path.extname(row.label).slice(1, 10).toUpperCase() || '文件')}</span>
+      <span class="item-size">${formatSize(row.size)}</span>
       <a class="download" href="${escape(row.href + (row.directory ? '?zip=1' : ''))}" aria-label="${escape('下载 ' + row.label + (row.directory ? ' ZIP' : ''))}">${row.directory ? '下载 ZIP' : '下载'}</a>
     </li>`).join('');
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -224,12 +257,21 @@ function page(share, base, relative, rows, { name, parent, archive, query = '', 
   .tools small { margin-inline-start: 8px; color: var(--muted); font-weight: 450; font-variant-numeric: tabular-nums; }
   section { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; }
   ul, p { padding: 0; margin: 0; list-style: none; }
-  li { display: grid; grid-template-columns: 16px minmax(0, 1fr) 64px 72px; gap: 8px; align-items: center; min-height: 44px; padding: 4px 12px; }
+  li { display: grid; grid-template-columns: 16px minmax(0, 1fr) 78px 84px 72px; gap: 8px; align-items: center; min-height: 44px; padding: 4px 12px; }
   li + li { border-top: 1px solid var(--line); }
   li:hover, li:focus-within { background: var(--wash); }
   .item-name { min-width: 0; overflow-wrap: anywhere; color: var(--ink); font-weight: 550; text-decoration: none; }
   .item-name:hover { color: var(--link); text-decoration: underline; }
-  .item-type, .empty { color: var(--muted); font-size: 12px; }
+  .entry { min-width: 0; overflow-wrap: anywhere; }
+  .entry:has(details) a { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .entry:has(details[open]) a { display: block; }
+  summary span:last-child, details[open] summary span:first-child { display: none; }
+  details[open] summary span:last-child { display: inline; }
+  .entry details { font-size: 12px; color: var(--muted); }
+  summary { cursor: pointer; min-height: 26px; display: list-item; padding: 4px 0; }
+  .item-type { overflow-wrap: anywhere; }
+  .item-size { font-variant-numeric: tabular-nums; text-align: end; }
+  .item-size, .item-type, .empty { color: var(--muted); font-size: 12px; }
   .empty { padding: 24px 16px; }
   .item-icon { width: 12px; height: 14px; border: 1.5px solid var(--muted); border-radius: 2px; }
   .item-icon[data-folder="true"] { width: 16px; height: 12px; border-top-width: 3px; border-color: var(--link); background: var(--wash); }
@@ -247,13 +289,17 @@ function page(share, base, relative, rows, { name, parent, archive, query = '', 
   @media (pointer: coarse) { a, .primary, .download, .pages a, button, input { min-height: 44px; } .item-name { display: grid; align-content: center; } }
   @media (max-width: 580px) {
     li { grid-template-columns: 16px minmax(0, 1fr) auto; }
-    .item-type { display: none; }
+    .entry { grid-column: 2; }
+    .item-type { grid-column: 2; }
+    .item-size { grid-column: 3; }
+    .download { grid-row: 1; grid-column: 3; }
+    li { row-gap: 2px; padding-block: 8px; }
     form { width: 100%; }
     input { flex: 1; }
   }
 </style>
 </head><body><main>
-<nav class="trail" aria-label="共享位置">
+<nav class="trail" aria-label="共享位置"><span>只读下载</span>
   ${portal ? '<a href="/#file-shares">共享工作台</a>' : '<span>DevKit 文件共享</span>'}
   ${name ? `<span aria-hidden="true">/</span><a href="${escape(base)}">${escape(share.name)}</a>` : ''}
   ${parent && parent !== base ? `<span aria-hidden="true">/</span><a href="${escape(parent)}">返回上一级</a>` : ''}
@@ -336,9 +382,12 @@ export async function browseFileShare(share, { request, response, url, base, pro
   };
   const parts = url.pathname.slice(base.length).split('/');
   if (parts.at(-1) === '') parts.pop();
-  if (!parts.length) return sendPage(page(share, base, '', share.roots.map((root, index) => ({
-    label: root.label, directory: root.directory, href: base + index + (root.directory ? '/' : ''),
-  })), { portal }));
+  if (!parts.length) {
+    const rows = share.roots.map((root, index) => ({
+      label: root.label, directory: root.directory, href: base + index + (root.directory ? '/' : ''), source: root.path,
+    }));
+    return sendPage(page(share, base, '', await showSizes(rows, protectedRoot, check), { portal }));
+  }
   const [index, ...encoded] = parts;
   const root = /^(0|[1-9]\d*)$/.test(index) && share.roots[Number(index)];
   if (encoded.length > maxDepth) throw denied();
@@ -355,8 +404,9 @@ export async function browseFileShare(share, { request, response, url, base, pro
     const pages = Math.max(1, Math.ceil(entries.length / entriesPerPage));
     const current = Math.max(1, Math.min(pages, Math.trunc(Number(url.searchParams.get('page'))) || 1));
     const rows = entries.slice((current - 1) * entriesPerPage, current * entriesPerPage).map(entry => ({
-      label: entry.name, href: base + relative + encodeURIComponent(entry.name) + (entry.directory ? '/' : ''), directory: entry.directory,
+      source: path.join(target, entry.name), label: entry.name, href: base + relative + encodeURIComponent(entry.name) + (entry.directory ? '/' : ''), directory: entry.directory,
     }));
+    await showSizes(rows, protectedRoot, check);
     const parent = names.length ? base + [index, ...encoded.slice(0, -1)].join('/') + '/' : base;
     return sendPage(page(share, base, relative, rows, { name: label, parent, archive: base + relative + '?zip=1', query, page: current, pages, portal, total: entries.length, hasEntries: contents.length > 0 }));
   }

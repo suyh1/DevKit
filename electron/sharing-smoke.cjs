@@ -95,7 +95,7 @@ app
       const port = portServer.address().port;
       await new Promise((resolve) => portServer.close(resolve));
       const options = {
-        host: "0.0.0.0",
+        host: process.env.DEVKIT_PORTAL_LOOPBACK === "1" ? "127.0.0.1" : "0.0.0.0",
         port,
         password: "sharing-ui-test",
         canEdit: true,
@@ -136,6 +136,10 @@ app
         );
       };
       const click = async (text, selector = "button") => {
+        if (selector === ".portal-navigation button") {
+          await js("document.querySelector('.portal-menu-button').click()");
+          await wait("!!document.querySelector('.portal-drawer[open]')");
+        }
         const code = `[...document.querySelectorAll(${JSON.stringify(selector)})].find(e=>e.textContent.trim()===${JSON.stringify(text)})`;
         await wait(`!!${code}`);
         await js(`${code}.click()`);
@@ -146,6 +150,7 @@ app
         await wait(
           '!!document.querySelector(".portal-login button[type=submit]:not(:disabled)")',
         );
+        await js(`document.querySelector('.portal-login-form [value=${visitor ? "visitor" : "shared"}]').click()`);
         await js(
           `Object.defineProperty(crypto,'randomUUID',{value:undefined,configurable:true});let input=document.querySelector('input[type=password]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'sharing-ui-test');input.dispatchEvent(new Event('input',{bubbles:true}));`,
         );
@@ -155,7 +160,7 @@ app
             `Storage.prototype.getItem=()=>{throw new Error("test blocked preferences")};Storage.prototype.setItem=()=>{throw new Error("test blocked preferences")};true`,
           );
         await click("登录");
-        await wait('!!document.querySelector(".portal-sidebar nav")');
+        await wait('!!document.querySelector(".portal-drawer nav")');
       };
       await login();
       assert.equal(
@@ -180,6 +185,7 @@ app
       await wait('document.documentElement.dataset.theme==="dark"');
       console.log("Portal login passed; checking shared API.");
       await click("HTTP 调试", ".portal-navigation button");
+      await click("接口项目", ".http-product-tabs button");
       await wait(
         'document.querySelector(".api-workspace")?.textContent.includes("共享API项目")',
       );
@@ -222,7 +228,7 @@ app
       );
       await click("Nginx 配置", ".portal-navigation button");
       await wait(
-        'document.querySelector(".ng-detail")?.textContent.includes("共享Nginx")',
+        'document.querySelector(".ng-instance-heading")?.textContent.includes("共享Nginx")',
       );
       await wait('!document.querySelector(".ng-busy") && [...document.querySelectorAll(".ng-center button:enabled")].some(e=>e.textContent.trim()==="添加实例")');
       assert.equal(
@@ -237,7 +243,7 @@ app
         ),
         false,
       );
-      await click("全文编辑");
+      await click("全文", ".ng-mode button");
       await wait(
         'document.querySelector(".ng-source .cm-content")?.textContent.includes("listen 8080")',
       );
@@ -265,6 +271,7 @@ app
       );
       assert.match(await fs.readFile(conf, "utf8"), /8081/);
       await wait('!document.querySelector(".ng-busy")');
+      await js("document.querySelector('.ng-more > button').click()");
       await click("实例设置");
       await wait('!!document.querySelector(".ng-form-modal[open]")');
       assert.equal(
@@ -307,12 +314,13 @@ app
       await host.start({ ...options, canEdit: false });
       await login();
       await click("HTTP 调试", ".portal-navigation button");
+      await click("接口项目", ".http-product-tabs button");
       await wait(
         'document.querySelector(".api-workspace")?.textContent.includes("共享API项目")',
       );
       assert.equal(
         await js(
-          `[...document.querySelectorAll('.api-workspace button')].find(e=>e.textContent.trim()==='新建API项目').disabled`,
+          `![...document.querySelectorAll('.http-api-toolbar button')].some(e=>e.textContent.trim()==='新建API项目')`,
         ),
         true,
       );
@@ -320,7 +328,7 @@ app
       await wait('document.querySelector(".api-debug .preview-note")?.textContent.includes("未授予从主机发送请求的权限")');
       assert.equal(await js('!!document.querySelector(".api-request-bar .run-button")'), false);
       await click("Nginx 配置", ".portal-navigation button");
-      await click("全文编辑");
+      await click("全文", ".ng-mode button");
       await wait('!!document.querySelector(".ng-source .cm-content")');
       assert.equal(
         await js(
@@ -363,7 +371,7 @@ app
       console.log(
         "Portal computed colors:",
         await js(
-          'JSON.stringify({surface:getComputedStyle(document.documentElement).getPropertyValue("--surface"),button:getComputedStyle(document.querySelector(".portal-navigation button")).backgroundColor,text:getComputedStyle(document.querySelector(".ng-instance-select")).color})',
+          'JSON.stringify({surface:getComputedStyle(document.documentElement).getPropertyValue("--surface"),button:getComputedStyle(document.querySelector(".portal-navigation button")).backgroundColor,text:getComputedStyle(document.querySelector(".ng-instance-heading :is(h1,h2)")).color})',
         ),
       );
       // Only HTTP is open: saving definitions and sending requests are independent.
@@ -375,10 +383,11 @@ app
       for (const send of [false, true]) {
         await host.start({ ...options, services: onlyHttp(send) });
         await login();
+        await click("接口项目", ".http-product-tabs button");
         await wait('!!document.querySelector(".api-workspace")');
         assert.deepEqual(
           await js(
-            '[...document.querySelectorAll(".portal-sidebar nav .portal-nav-row > button:first-child")].map(button=>button.textContent.trim())',
+            '[...document.querySelectorAll(".portal-drawer nav .portal-nav-row > button:first-child")].map(button=>button.textContent.trim())',
           ),
           ["HTTP 调试"],
         );
@@ -393,7 +402,7 @@ app
         );
         assert.equal(
           await js(
-            '[...document.querySelectorAll(".api-workspace button")].find(e=>e.textContent.trim()==="新建API项目").disabled',
+            '![...document.querySelectorAll(".http-api-toolbar button")].some(e=>e.textContent.trim()==="新建API项目" && !e.disabled)',
           ),
           send,
         );
@@ -438,10 +447,10 @@ app
       await login();
       await click("退出登录", ".portal-bar button");
       await wait('!!document.querySelector(".confirm-dialog[open]")');
-      await click("继续编辑", ".confirm-dialog button");
+      await click("取消", ".confirm-dialog button");
       await wait('!document.querySelector("dialog[open]")');
       assert.equal(
-        await js('!!document.querySelector(".portal-sidebar nav")'),
+        await js('!!document.querySelector(".portal-drawer nav")'),
         true,
       );
       await click("退出登录", ".portal-bar button");
@@ -466,7 +475,7 @@ app
         );
         assert.equal(
           await js(
-            'document.querySelectorAll(".portal-sidebar nav .portal-nav-row > button:first-child").length',
+            'document.querySelectorAll(".portal-drawer nav .portal-nav-row > button:first-child").length',
           ),
           1,
         );
@@ -482,12 +491,12 @@ app
           await wait('[...document.querySelectorAll(".project-center button")].some(e=>e.textContent.trim()==="添加项目")');
           const readOnly = { ...services, projects: { enabled: true, edit: false } };
           await host.start({ ...options, services: readOnly });
-          await click('刷新','.project-center button');
+          await js('document.querySelector(".pc-refresh").click()');
           await wait('!!document.querySelector("dialog[open] input[type=password]")');
           await js('(()=>{const input=document.querySelector("dialog[open] input[type=password]");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,"sharing-ui-test");input.dispatchEvent(new Event("input",{bubbles:true}));})()');
           await click('登录','dialog[open] button');
           await wait('!document.querySelector("dialog[open]")');
-          await wait('document.querySelector(".portal-current small")?.textContent.includes("只读")');
+          await wait('document.querySelector(".portal-access summary")?.textContent.includes("只读")');
           await wait('![...document.querySelectorAll(".project-center button")].some(e=>e.textContent.trim()==="添加项目"&&e.getClientRects().length>0&&!e.disabled)');
         }
       }
@@ -519,7 +528,7 @@ app
       };
       await checkSearch("Scope-orders", "Scope-reports");
       await authorize(['default:reports']);
-      await click('刷新', '.project-center button');
+      await js('document.querySelector(".pc-refresh").click()');
       await wait('!!document.querySelector("dialog[open] input[type=password]") && !document.querySelector(".project-center")');
       await js('(()=>{const input=document.querySelector("#visitor-login-password");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,"sharing-ui-test");input.dispatchEvent(new Event("input",{bubbles:true}));})()');
       await click("登录", "dialog[open] button");

@@ -121,13 +121,16 @@ module.exports = async function visitorSettingsSmoke(window) {
       await js('document.querySelector(".global-sharing-button").click()');
       await wait('visitors && !visitors.matches(":disabled") && !!apply');
       await ui('visitors.click()');
-      await wait('reachable(action("添加访客"))');
-      await ui('action("添加访客").click()');
+      await wait('reachable(action("添加第一位访客"))');
+      assert.equal(await ui('section.querySelectorAll(".sharing-add-visitor").length'), 1);
+      await ui('action("添加第一位访客").click()');
       await wait('focused(name)');
       await ui('change(name, "待分配访客")');
       await ui('action("生成口令").click()');
       await wait('!grant && password.value.length >= 8 && reachable(action("选择开放栏目"))');
       await ui('action("选择开放栏目").click()');
+      await wait('!!q("[data-column=projects]")');
+      await ui('q("[data-column=projects]").click()');
       await wait('reachable(q("[aria-label=开放项目中心]"))');
       await ui('q("[aria-label=开放项目中心]").click()');
       await ui('footer("返回访客权限").click()');

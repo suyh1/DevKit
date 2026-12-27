@@ -1,6 +1,6 @@
 import './select-menu';
 import { createRoot } from 'react-dom/client';
-import { ArrowLeftRight } from 'lucide-react';
+import { ArrowLeftRight, Server } from 'lucide-react';
 import { ConfirmationProvider } from './Confirmation';
 import { QuickTransfer } from './QuickTransfer';
 import './theme-tokens.css';
@@ -16,6 +16,7 @@ import './local-file-picker.css';
 import './select.css';
 import '../shared/text-controls.css';
 import '../shared/focus.css';
+import './transfer-page.css';
 
 import {TransferAppearance} from './WebTheme';
 
@@ -29,6 +30,9 @@ createRoot(document.getElementById('root')!).render(
           </span>
           <h1>局域网快传</h1>
         </div>
+        <span className="transfer-link-host" title={location.host}>
+          <Server size={16} aria-hidden/><bdi>{location.host}</bdi>
+        </span>
         <TransferAppearance/>
       </header>
       <QuickTransfer active edit quickLink />

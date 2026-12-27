@@ -20,9 +20,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { SunMoon, LogOut, Copy, Download, Menu, X, Search, ListOrdered, ChevronRight, Info, Code2, Eye, EyeOff, Server, Pin, Clock3, BookOpen } from "lucide-react";
-import { workspaceModuleNav } from './ui';
-import { defaultPinnedSharedModules, normalizeSharedModuleOrder, sharedGroupFor, sharedModuleGroups, workspaceModules } from './catalog';
+import { SunMoon, LogOut, Copy, Download, Menu, X, Search, ListOrdered, ChevronRight, Info, Code2, Eye, EyeOff, Server, UserRound, BookOpen, RefreshCw } from "lucide-react";
+import PortalNavigation from './PortalNavigation';
+import { defaultPinnedSharedModules, normalizeSharedModuleOrder, sharedModuleGroups, workspaceModules } from './catalog';
 import { ProjectReturn, WorkspaceFeedback } from './related-workspaces';
 import WorkspaceTabs, { sharedTab, useSharedTabs } from './WorkspaceTabs';
 import SharedWorkspaceOrder from './SharedWorkspaceOrder';
@@ -30,6 +30,7 @@ import CommandPalette from './CommandPalette';
 import NavigationSheet from './NavigationSheet';
 import { openWorkspaceLink, parseWorkspaceLink, workspaceHash } from './workspace-links';
 import { entryRoute, workspaceAddress } from './entry-routes';
+import { updatePortalEntries } from './portal-order';
 import { useConfirmation, useResetOverlays } from "./Confirmation";
 import { projectRequest } from "./project-api";
 import type { Session } from "./project-api";
@@ -79,7 +80,8 @@ function PortalTheme({ mode, setMode, onGuide, onAbout }: { mode: DisplayMode; s
   useEffect(() => {
     function closeOutside(event: PointerEvent) {
       const menu = details.current;
-      if (menu?.open && !event.composedPath().includes(menu)) menu.open = false;
+      if (menu?.open && !event.composedPath().includes(menu) &&
+          !(event.target instanceof Element && event.target.closest('.select-menu'))) menu.open = false;
     }
     document.addEventListener('pointerdown', closeOutside);
     return () => document.removeEventListener('pointerdown', closeOutside);
@@ -134,6 +136,7 @@ function RequestCode({ source, close }: { source: string; close: () => void }) {
   useEffect(() => {
     let active = true;
     setError("");
+    setCode("");
     setFeedback("");
     void Promise.resolve()
       .then(() => httpCode(source, { style }))
@@ -150,6 +153,7 @@ function RequestCode({ source, close }: { source: string; close: () => void }) {
       active = false;
     };
   }, [source, style]);
+  const filename = style === "curl" ? "request.sh" : "request.js";
   return (
     <Modal
       title="生成请求代码"
@@ -157,6 +161,35 @@ function RequestCode({ source, close }: { source: string; close: () => void }) {
       close={close}
       wide
       feedback={feedback}
+      className="portal-request-code"
+      footer={
+      <footer><code>{filename}</code>
+        <button
+          className="secondary-button"
+          disabled={!code}
+          onClick={() =>
+            void copyText(code)
+              .then(() => setFeedback("代码已复制。"))
+              .catch((error) => setError(String(error)))
+          }
+        >
+          <Copy size={14} />
+          复制代码
+        </button>
+        <button
+          className="run-button"
+          disabled={!code}
+          onClick={() =>
+            void saveText(code, filename)
+              .then(setFeedback)
+              .catch((error) => setError(String(error)))
+          }
+        >
+          <Download size={14} />
+          导出代码
+        </button>
+      </footer>
+      }
     >
       <p>
         在当前浏览器生成代码，不会发送请求。代码可能包含当前请求的鉴权和正文，请妥善保管。
@@ -185,32 +218,7 @@ function RequestCode({ source, close }: { source: string; close: () => void }) {
         readOnly
         wrap
       />
-      <footer>
-        <button
-          className="secondary-button"
-          disabled={!code}
-          onClick={() =>
-            void copyText(code)
-              .then(() => setFeedback("代码已复制。"))
-              .catch((error) => setError(String(error)))
-          }
-        >
-          <Copy size={14} />
-          复制代码
-        </button>
-        <button
-          className="run-button"
-          disabled={!code}
-          onClick={() =>
-            void saveText(code, style === "curl" ? "request.sh" : "request.js")
-              .then(setFeedback)
-              .catch((error) => setError(String(error)))
-          }
-        >
-          <Download size={14} />
-          导出代码
-        </button>
-      </footer>
+
     </Modal>
   );
 }
@@ -237,7 +245,6 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   }
   const [order, setOrder] = useState(() => savedEntries('devkit:portal-order', []));
   const [pinKeys, setPinned] = useState(() => savedEntries('devkit:portal-pinned', defaultPinnedSharedModules));
-  const pinned = [...new Set(pinKeys.map(entryRoute).filter((id):id is Page => portalOrder.includes(id as Page)))].slice(0,10);
   const [navView, setNavView] = useState<'grouped' | 'custom'>(() => preference('devkit:portal-nav-view', 'grouped') === 'custom' ? 'custom' : 'grouped');
   const [recentPages, setRecentPages] = useState<Page[]>([]);
   const liveOrder = useMemo(() => normalizeSharedModuleOrder(order.map(entryRoute), portalOrder), [order, portalOrder]);
@@ -247,10 +254,6 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   const [aboutOpen, setAboutOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  useEffect(() => {
-    const desktop = matchMedia('(min-width:781px)'), resize = () => { if (desktop.matches) setDrawerOpen(false); };
-    desktop.addEventListener('change', resize); return () => desktop.removeEventListener('change', resize);
-  }, []);
   const [session, setSession] = useState<Session | null>(null),
     [workspaceEpoch, setWorkspaceEpoch] = useState(0),
     [selectedPage, setPage] = useState<Page>(
@@ -262,6 +265,9 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   const { transfer, 'net-diag': network } = services;
   const canOpen = (id: Page) => plugins.ready && services[id]?.enabled && Object.hasOwn(plugins.registry.workspaces, id);
   const available = orderedModules.filter(item => canOpen(item.id));
+  const visibleIds = available.map(item => item.id);
+  const savedPins = [...new Set(pinKeys.map(entryRoute))];
+  const pinned = savedPins.filter((id): id is Page => visibleIds.includes(id as Page)).slice(0, 10);
   const page = canOpen(selectedPage) ? selectedPage : undefined;
   const active: SharingServices[string] | undefined = page ? services[page] : undefined;
   const sharedTabs = useSharedTabs();
@@ -274,6 +280,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     [locked, setLocked] = useState(false),
     returnFocus = useRef<HTMLElement | null>(null),
     [source, setSource] = useState<string | null>(null);
+  const [visitorMode, setVisitorMode] = useState(!!visitor);
   const confirm = useConfirmation();
   const resetOverlays = useResetOverlays();
   const content = useRef<HTMLDivElement | null>(null),
@@ -284,7 +291,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   const notify = useCallback((text: string) => setNotice(text), []);
   const [searchOpen, setSearchOpen] = useState(false);
   useEffect(() => {
-    if (!session?.authenticated || locked) { setSearchOpen(false); return; }
+    if (!session?.authenticated || locked || !available.length) { setSearchOpen(false); return; }
     const key = (event: KeyboardEvent) => {
       if ((!event.ctrlKey && !event.metaKey) || event.key.toLowerCase() !== 'k' || event.isComposing) return;
       if (document.querySelector('dialog[open]:not(.command-dialog)')) return;
@@ -293,7 +300,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [session?.authenticated, locked]);
+  }, [session?.authenticated, locked, available.length]);
   const attachContent = useCallback((node: HTMLDivElement | null) => {
     content.current = node;
     setScrollRoot(node);
@@ -320,13 +327,15 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     setNotice("");
     setMessage("");
   }
-  function togglePin(id: Page) {
-    const exists = pinned.includes(id);
-    if (!exists && pinned.filter(canOpen).length >= 10) { setNotice('最多置顶 10 个常用共享栏目。'); return; }
-    const next = exists ? pinned.filter(item => item !== id) : [...pinned.filter(canOpen), id, ...pinned.filter(item => !canOpen(item))].slice(0, 10);
-    const keys = next.map(workspaceAddress);
+  function savePins(next: Page[]) {
+    const keys = updatePortalEntries(savedPins, pinned, next).map(workspaceAddress);
     remember('devkit:portal-pinned', JSON.stringify(keys));
     setPinned(keys);
+  }
+  function togglePin(id: Page) {
+    const exists = pinned.includes(id);
+    if (!exists && pinned.length >= 10) { setNotice('最多置顶 10 个常用共享栏目。'); return; }
+    savePins(exists ? pinned.filter(item => item !== id) : [...pinned, id]);
   }
   function changeNavView(next: 'grouped' | 'custom') {
     setNavView(next);
@@ -388,6 +397,8 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
       (session.visitor || '') === (normalized.visitor || '') && session.projectScopeId === normalized.projectScopeId &&
       session.role === normalized.role && sameSharingGrants(session.services, normalized.services);
     if (session?.authenticated && !sameScope) {
+      setGuideOpen(false);
+      setAboutOpen(false);
       returnFocus.current = null;
       if (!normalized.authenticated || session.visitor !== normalized.visitor || session.projectScopeId !== normalized.projectScopeId) clearPortalPickups();
       if (history.state?.creation) history.replaceState(null, '');
@@ -405,6 +416,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     }
     if (normalized.authenticated) {
       setVisitor(normalized.visitor || '');
+      setVisitorMode(!!normalized.visitor);
       remember('devkit:portal-visitor', normalized.visitor || '');
     }
     setRemoteAccess(normalized.authenticated ? normalized : null);
@@ -464,7 +476,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     setBusy(true);
     setMessage("");
     try {
-      await adopt(await projectRequest<Session>("login", { visitor, password }));
+      await adopt(await projectRequest<Session>("login", { visitor: visitorMode ? visitor : '', password }));
       setPassword(""); setShowPassword(false);
       setReauth(false);
       rememberLogout(false);
@@ -474,14 +486,14 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
       setBusy(false);
     }
   }
-  async function logout() {
+  async function logout(switchUser = false) {
     if (
       !(await confirm({
-        title: "退出共享工作台？",
-        detail:
-          "当前页面的草稿、响应和会话历史会关闭，进行中的 HTTP 请求会取消。",
-        confirm: "退出",
-        context: "局域网共享",
+        title: switchUser ? "切换访客账号？" : "退出共享工作台？",
+        detail: <>将清除本页的草稿、响应和会话历史。<br/>正在发送的 HTTP 请求会取消。</>,
+        confirm: switchUser ? '切换账号' : '退出',
+        cancel: '取消',
+        context: `${session?.visitor || '共享口令访客'} · ${location.host}`,
       }))
     )
       return;
@@ -496,6 +508,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
       await adopt({ authenticated: false, role: "viewer" });
       setPassword(""); setShowPassword(false);
       setSource(null);
+      if (switchUser) { setVisitor(''); setVisitorMode(true); }
       setReauth(false);
       setNotice("");
       positions.current = {};
@@ -540,33 +553,29 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   const primaryPermission = summary.split(" · ", 1)[0];
   const loginForm = (
     <form className="portal-login-form" onSubmit={(event) => void login(event)}>
-      <div className="portal-login-field">
-        <div className="portal-login-label">
-          <label htmlFor="visitor-login-name">访客名称</label>
-          <small id="visitor-login-hint">使用共享口令时可留空</small>
-        </div>
-        <TextInput id="visitor-login-name" autoComplete="username" aria-describedby="visitor-login-hint"
+      <SegmentedControl label="登录方式" value={visitorMode ? 'visitor' : 'shared'} disabled={busy}
+        options={[{value:'shared',label:'共享口令'},{value:'visitor',label:'访客账号'}]}
+        onChange={value => {
+          setVisitorMode(value === 'visitor'); setMessage(''); setPassword(''); setShowPassword(false);
+        }}/>
+      {visitorMode && <div className="portal-login-field">
+        <label htmlFor="visitor-login-name">访客名称</label>
+        <TextInput id="visitor-login-name" autoComplete="username" required pattern=".*\S.*" title="请输入访客名称"
           maxLength={48} value={visitor} onChange={event => setVisitor(event.target.value)} />
-      </div>
+      </div>}
       <div className="portal-login-field">
-        <label htmlFor="visitor-login-password">访问口令</label>
+        <label htmlFor="visitor-login-password">{visitorMode ? "访客口令" : "访问口令"}</label>
         <div className="portal-login-secret">
           <TextInput id="visitor-login-password" type={showPassword ? "text" : "password"} autoComplete="current-password"
-            aria-describedby={message ? "portal-login-error" : undefined} required value={password} onChange={event => setPassword(event.target.value)} />
+            aria-invalid={!!message} aria-describedby={message ? "portal-login-error" : undefined} required value={password} onChange={event => setPassword(event.target.value)} />
           <button type="button" aria-label="显示口令" aria-pressed={showPassword}
             title={showPassword ? "隐藏口令" : "显示口令"} onClick={() => setShowPassword(!showPassword)}>
             {showPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
           </button>
         </div>
       </div>
-      <button type="submit" className="run-button" disabled={busy}>
-        {busy ? "正在连接…" : "登录"}
-      </button>
-      {message && (
-        <p role="alert" id="portal-login-error" className="pc-error">
-          {message}
-        </p>
-      )}
+      {message && <p role="alert" id="portal-login-error" className="pc-error">{message}</p>}
+      <button type="submit" className="run-button" disabled={busy}>{busy ? "正在连接…" : "登录"}</button>
       {(!session || needsLogout.current) && !busy && (
         <button
           type="button"
@@ -582,32 +591,21 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     <>
     <main inert={locked} aria-hidden={locked} className={`workspace-portal ${session?.authenticated ? 'portal-authenticated' : 'portal-guest'}`}>
       <header className="portal-bar">
-        {session?.authenticated && <button className="portal-menu-button secondary-button" aria-label="打开共享导航" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}><Menu size={18} /></button>}
-        {session?.authenticated ? (
-          <>
-            <span className="portal-workspace-mark" aria-hidden="true"><Code2 size={21} /></span>
-            <div className="portal-current">
-              <strong>{page && <span className="portal-group-crumb">{sharedGroupFor(page).name}</span>}{modules.find(item => item.id === page)?.name || '共享工作台'}</strong>
-              <small>
-                <span title={summary}>{primaryPermission}<bdi>{summary.slice(primaryPermission.length)}</bdi></span>
-                {session.visitor && <span title={session.visitor}>{session.visitor}</span>}
-              </small>
-            </div>
-          </>
-        ) : (
-          <div className="portal-login-brand">
-            <span className="brand-mark"><Code2 size={22} aria-hidden="true" /></span>
-            <span className="brand-word"><strong>DevKit<span>.</span></strong></span>
-            <span className="portal-brand-context">共享工作台</span>
-          </div>
-        )}
+        <div className="portal-login-brand">
+          <span className="brand-mark"><Code2 size={21} aria-hidden/></span>
+          <span className="brand-word"><strong>DevKit</strong></span>
+          <span className="portal-brand-context">共享工作台</span>
+        </div>
+        {session?.authenticated && <div className="portal-identity">
+          <span title={location.host}><Server size={15} aria-hidden/><bdi>{location.host}</bdi></span>
+          <span title={session.visitor || "共享口令访客"}><UserRound size={15} aria-hidden/><bdi>{session.visitor || "共享口令访客"}</bdi></span>
+        </div>}
         <div className="portal-account">
           {session?.authenticated && <ConfigStorage key={workspaceEpoch} portal canDownload={services.projects.configBackup === true} />}
-          {session?.authenticated && <button data-search-capsule className="secondary-button" aria-label="搜索共享资源" onClick={event => { event.currentTarget.focus({ preventScroll: true }); setSearchOpen(true); }}><Search size={16} /></button>}
           <PortalTheme mode={mode} setMode={setMode} onGuide={() => setGuideOpen(true)} onAbout={() => setAboutOpen(true)} />
           {session?.authenticated && (
             <button
-              className="text-button portal-logout"
+              className="text-button portal-logout" aria-label="退出登录" title="退出登录"
               onClick={() => void logout()}
             >
               <LogOut size={15} />
@@ -629,21 +627,24 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
           />
         </Suspense>
       )}
-      {session?.authenticated && !locked && <CommandPalette key={`search-${workspaceEpoch}`} open={searchOpen} onClose={() => setSearchOpen(false)} pages={available.map(item => item.id)} />}
-      {session?.authenticated && <>
-        <aside className="portal-sidebar"><div className="portal-nav-heading"><span className="portal-nav-caption">共享工作台 ({available.length})</span>{sortAction}</div><PortalNavigation modules={available} page={page} navigate={navigate} pinned={pinned} recent={recentPages} view={navView} onViewChange={changeNavView} onTogglePin={togglePin} onManageOrder={event => setOrderTrigger(event.currentTarget)} /><p>共享主机 <strong>{location.host}</strong></p></aside>
-        <NavigationSheet open={drawerOpen} close={() => setDrawerOpen(false)}><header><strong>共享工作台 ({available.length})</strong>{sortAction}<button className="secondary-button" aria-label="关闭共享导航" onClick={() => setDrawerOpen(false)}><X size={18} /></button></header><PortalNavigation modules={available} page={page} navigate={navigate} pinned={pinned} recent={recentPages} view={navView} onViewChange={changeNavView} onTogglePin={togglePin} onManageOrder={event => setOrderTrigger(event.currentTarget)} /></NavigationSheet>
+      {session?.authenticated && available.length > 0 && !locked && <CommandPalette key={`search-${workspaceEpoch}`} open={searchOpen} onClose={() => setSearchOpen(false)} pages={available.map(item => item.id)} />}
+      {session?.authenticated && available.length > 0 && <>
+        <NavigationSheet open={drawerOpen} close={() => setDrawerOpen(false)}>
+          <header><strong>共享工作台 ({available.length})</strong>{sortAction}
+            <button type="button" className="secondary-button" aria-label="关闭共享导航" onClick={() => setDrawerOpen(false)}><X size={18} /></button>
+          </header>
+          <PortalNavigation key={String(drawerOpen)} modules={available} page={page} navigate={navigate} pinned={pinned} recentPages={recentPages} view={navView}
+            onViewChange={changeNavView} onTogglePin={togglePin} />
+        </NavigationSheet>
         {orderTrigger && <SharedWorkspaceOrder key={available.map(item => item.id).sort().join('|')} modules={available} defaultModules={modules.filter(item => canOpen(item.id))} pinned={pinned}
           onClose={() => { setOrderTrigger(null); orderTrigger.focus(); }}
           onSave={(sorted, nextPinned) => {
-            let index = 0;
-            const next = liveOrder.map(id => workspaceAddress(canOpen(id) ? sorted[index++] : id));
-            remember('devkit:portal-order', JSON.stringify(next));
-            setOrder(next);
-            const hiddenPinned = pinned.filter(id => !canOpen(id));
-            const mergedPinned = [...new Set([...nextPinned, ...hiddenPinned])].slice(0, 10) as Page[];
-            remember('devkit:portal-pinned', JSON.stringify(mergedPinned.map(workspaceAddress)));
-            setPinned(mergedPinned.map(workspaceAddress));
+            if (sorted.some((id, index) => id !== visibleIds[index])) {
+              const next = updatePortalEntries(order.map(entryRoute), visibleIds, sorted).map(workspaceAddress);
+              remember('devkit:portal-order', JSON.stringify(next));
+              setOrder(next);
+            }
+            savePins(nextPinned);
           }} />}
       </>}
       {session?.authenticated && openTabs.length > 1 && <div className="task-strip portal-tab-strip">
@@ -653,7 +654,6 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
         {!session?.authenticated ? (
           <section className="portal-login" aria-labelledby="portal-login-title">
             <div className="portal-login-host">
-              <div className="portal-login-art" aria-hidden="true" />
               <div className="portal-host-caption">
                 <Server size={20} aria-hidden="true" />
                 <div><span>共享主机</span><bdi>{location.host}</bdi></div>
@@ -661,14 +661,23 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
             </div>
             <div className="portal-login-body">
               <h1 id="portal-login-title">访客登录</h1>
-              <p>输入主机管理员提供的口令。</p>
+              <p>{visitorMode ? "使用主机管理员分配的访客名称和口令。" : "输入主机管理员提供的共享口令。"}</p>
               {loginForm}
             </div>
           </section>
         ) : (
           <WorkspaceFeedback>
-            {page && active?.enabled && <div className="portal-context-row"><ProjectReturn page={page} /><details className="portal-access">
-              <summary>主机与权限 <span>{location.host}</span></summary>
+            {page && active?.enabled && <div className="portal-context-row">
+              <button type="button" className="portal-menu-button icon-button" aria-label="打开共享导航" aria-haspopup="dialog" aria-expanded={drawerOpen}
+                onClick={event => { event.currentTarget.focus({preventScroll:true});setDrawerOpen(true); }}><Menu size={19}/></button>
+              <strong className="portal-current">{moduleIndex.get(page)?.name}</strong>
+              <details key={page} className="portal-access" onKeyDown={event=>{
+                if (event.key === 'Escape' && event.currentTarget.open) {
+                  event.preventDefault(); event.stopPropagation(); event.currentTarget.open=false;
+                  event.currentTarget.querySelector('summary')?.focus();
+                }
+              }}>
+              <summary title={summary} aria-label={`主机与权限 · ${summary}`}>{primaryPermission}</summary>
               <p>{summary}。{declaration ? declaration.portalDescription ?? declaration.description : ({
                 projects: session.projectScopeId ? '只显示主机分配的项目，可从当前浏览器打开和导出可见入口。' : '从当前浏览器打开入口，检测由共享主机发起。',
                 transfer: '文件、文字和链接经共享收件箱传送，受保护内容需输入取件密码。',
@@ -678,10 +687,19 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
                 monitor: '共享主机执行定时检测。',
                 jar: '路径和进程属于选中的实例主机。',
                 nginx: '配置和运行操作作用于选中的实例主机。',
-                http: '由共享主机发送请求；快速请求集合保存在当前浏览器。',
+                http: '由共享主机发送请求，快速请求集合保存在当前浏览器。',
                 'net-diag': 'Hosts 与监听端口检测针对共享主机执行，应用前自动备份。',
               } as Partial<Record<Page,string>>)[page]}</p>
-            </details><button type="button" className="text-button portal-guide-trigger" aria-haspopup="dialog" onClick={() => setGuideOpen(true)}><BookOpen size={14} aria-hidden="true" /><span>本栏使用说明</span></button><div className="portal-module-actions" ref={setCollaborationActions} /></div>}
+            </details>
+            <ProjectReturn page={page} />
+            <div className="portal-page-tools">
+              <button data-search-capsule type="button" className="secondary-button" aria-label="搜索共享资源" title="搜索共享资源"
+                onClick={event => { event.currentTarget.focus({ preventScroll: true }); setSearchOpen(true); }}><Search size={16}/><span>搜索共享资源</span></button>
+              <button type="button" className="secondary-button portal-guide-trigger" aria-label="本栏使用说明" aria-haspopup="dialog" title="本栏使用说明"
+                onClick={() => setGuideOpen(true)}><BookOpen size={16} aria-hidden/><span>本栏说明</span></button>
+            </div>
+            <div className="portal-module-actions" ref={setCollaborationActions} />
+          </div>}
             {notice && (
               <div className="portal-notice" role="status">
                 <span>{notice}</span>
@@ -705,7 +723,11 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
             {plugins.ready && available.length === 0 && (
               <section className="portal-empty">
                 <h1>当前访客无可访问栏目</h1>
-                <p>请联系主机管理者检查服务开放设置。</p>
+                <p><bdi>{session.visitor || '共享口令访客'}</bdi> · <bdi>{location.host}</bdi></p>
+                <p>主机管理员更新访问范围后，可以在这里重新读取权限。</p>
+                <button type="button" className="secondary-button" disabled={busy} onClick={() => void connect()}><RefreshCw size={15}/>重新读取权限</button>
+                <button type="button" className="run-button" disabled={busy} onClick={() => void logout(true)}>切换账号</button>
+                {message && <p role="alert" className="pc-error">{message}</p>}
               </section>
             )}
             {services.projects.enabled && (!locked || canEditSection(services.projects)) && (
@@ -755,125 +777,18 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
       </div>
     </main>
     {locked && <section className="portal-empty">
-      <h1>共享工作台已锁定</h1>
+      <h1>共享工作台已锁定</h1><p><bdi>{session?.visitor || "共享口令访客"}</bdi> · <bdi>{location.host}</bdi></p>
       <button type="button" className="run-button" onClick={() => setReauth(true)}>重新登录</button>
       <button type="button" className="text-button" onClick={() => void logout()}>退出登录</button>
     </section>}
     {reauth && (
       <Modal title="重新登录共享工作台" closeLabel="关闭重新登录提示" close={() => setReauth(false)} busy={busy}>
-        <p>会话已失效。用同一访客和权限重新登录可继续编辑。切换访客或权限后会清除当前草稿与响应。</p>
+        <div className="portal-reauth-context"><strong><bdi>{session?.visitor || '共享口令访客'}</bdi> · <bdi>{location.host}</bdi></strong>
+          <p>会话已失效。同一访客和权限重新登录可继续编辑。</p>
+          <p>更换身份或权限会清除当前草稿与响应。</p></div>
         {loginForm}
       </Modal>
     )}
     </>
   );
-}
-
-function PortalNavigation({ modules, page, navigate, pinned, recent, view, onViewChange, onTogglePin, onManageOrder }: Record<'pinned' | 'recent', readonly Page[]> & {
-  modules: { id: Page; name: string }[];
-  page?: Page;
-  navigate: (page: Page) => void;
-  view: 'grouped' | 'custom';
-  onViewChange: (next: 'grouped' | 'custom') => void;
-  onTogglePin: (id: Page) => void;
-  onManageOrder: (event: React.MouseEvent<HTMLButtonElement>) => void;
-}) {
-  const [filter, setFilter] = useState('');
-  const q = modules.length >= 6 ? filter.trim().toLowerCase() : '';
-  const visible = q
-    ? modules.filter(m => `${m.name} ${m.id} ${sharedGroupFor(m.id).name} ${workspaceModuleNav[m.id].hint}`.toLowerCase().includes(q))
-    : modules;
-  const byId = useMemo(() => new Map(modules.map(item => [item.id, item])), [modules]);
-  const pinnedItems = pinned
-    .map(id => byId.get(id))
-    .filter((m): m is { id: Page; name: string } => !!m);
-  const recentItems = recent
-    .filter(id => id !== page && !pinned.includes(id))
-    .map(id => byId.get(id))
-    .filter((m): m is { id: Page; name: string } => !!m)
-    .slice(0, 3);
-
-  const renderItem = (module: { id: Page; name: string }) => {
-    const { Icon } = workspaceModuleNav[module.id];
-    const isPinned = pinned.includes(module.id);
-    return <div key={module.id} className="portal-nav-row">
-      <button aria-current={page === module.id ? 'page' : undefined} title={module.name} onClick={() => navigate(module.id)}>
-        <Icon size={15} /><span>{module.name}</span>
-      </button>
-      <button type="button" className={`portal-nav-pin ${isPinned ? 'is-pinned' : ''}`} title={isPinned ? '取消置顶' : '置顶到常用区'}
-        aria-label={`${isPinned ? '取消置顶' : '置顶'}${module.name}`} aria-pressed={isPinned} onClick={() => onTogglePin(module.id)}>
-        <Pin size={12} fill={isPinned ? 'currentColor' : 'none'} />
-      </button>
-    </div>;
-  };
-
-  return <nav className="portal-navigation" aria-label="共享模块">
-    {modules.length >= 6 && (
-      <div className="portal-nav-tools">
-        <div className="shared-panel-search">
-          <Search size={13} aria-hidden="true" />
-          <input type="search" value={filter} onChange={e => setFilter(e.target.value)} placeholder="搜索栏目或分组…" aria-label="筛选共享栏目" />
-        </div>
-        {!q && (
-          <SegmentedControl label="共享栏目展示方式" value={view}
-            options={[{ value: 'grouped', label: '按分组' }, { value: 'custom', label: '自定义' }]}
-            onChange={v => onViewChange(v as 'grouped' | 'custom')} />
-        )}
-      </div>
-    )}
-    {!q && modules.length >= 4 && (
-      <section className="portal-pinned-section" aria-label="常用置顶栏目">
-        <div className="shared-section-head">
-          <span className="shared-section-title">
-            <Pin size={12} fill="currentColor" aria-hidden="true" />
-            <span>常用置顶</span>
-            <span className="shared-section-badge">{pinnedItems.length}</span>
-          </span>
-          {modules.length > 1 && <button type="button" className="shared-section-action" aria-haspopup="dialog" onClick={onManageOrder}>管理</button>}
-        </div>
-        {pinnedItems.length ? (
-          <div className="portal-pinned-list">
-            {pinnedItems.map(item => {
-              const { Icon } = workspaceModuleNav[item.id];
-              return <button key={item.id} className="portal-pinned-btn" aria-current={page === item.id ? 'page' : undefined} title={item.name} onClick={() => navigate(item.id)}>
-                <span className="shared-pinned-icon"><Icon size={14} /></span>
-                <span className="portal-pinned-name">{item.name}</span>
-              </button>;
-            })}
-          </div>
-        ) : (
-          <p className="shared-pinned-empty">点击下方栏目的图钉可置顶常用项。</p>
-        )}
-      </section>
-    )}
-    {!q && recentItems.length > 0 && modules.length >= 6 && (
-      <div className="shared-recent-block">
-        <div className="shared-section-head">
-          <span className="shared-section-title"><Clock3 size={12} aria-hidden="true" /><span>最近访问</span></span>
-        </div>
-        <div className="shared-chip-grid">
-          {recentItems.map(item => {
-            const { Icon } = workspaceModuleNav[item.id];
-            return <button key={item.id} className="shared-chip" onClick={() => navigate(item.id)}>
-              <Icon size={12} /><span>{item.name}</span>
-            </button>;
-          })}
-        </div>
-      </div>
-    )}
-    {!visible.length ? <p className="category-filter-empty">没有匹配的共享栏目{filter && <button type="button" className="text-button" onClick={() => setFilter('')}>清除筛选</button>}</p>
-      : (view === 'grouped' && !q && modules.length >= 6) ? (
-        sharedModuleGroups.map(group => {
-          const items = visible.filter(m => (group.ids as readonly string[]).includes(m.id));
-          if (!items.length) return null;
-          return <details key={group.id} className="portal-nav-group" open>
-            <summary>
-              <span className="shared-group-title"><span className="shared-group-dot" aria-hidden="true" /><span>{group.name}</span></span>
-              <span className="shared-group-meta"><small>{items.length}</small><ChevronRight size={12} className="shared-group-chevron" aria-hidden="true" /></span>
-            </summary>
-            <div className="portal-nav-group-items">{items.map(renderItem)}</div>
-          </details>;
-        })
-      ) : visible.map(renderItem)}
-  </nav>;
 }

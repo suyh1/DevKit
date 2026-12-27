@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { ChevronDown, RotateCcw, Search } from 'lucide-react';
+import { ChevronDown, ChevronRight, RotateCcw, Search } from 'lucide-react';
 import { emptySharingServices, type SharingServices } from '../shared/sharing.mjs';
+import { useActiveCatalog } from './active-catalog';
 import { useConfirmation } from './Confirmation';
 import type { Sharing } from './project-api';
 import { allowPreset, scopedServiceUpdate, serviceAudience, sharingChanges, type SharingService } from './sharing-grants';
@@ -32,12 +33,23 @@ export default function SharingColumns({ draft, saved, catalog, filter, active, 
   const query = typeof selection === 'string' ? selection : selection.name;
   const [onlyOpen, setOnlyOpen] = useState(false);
   const [batch, setBatch] = useState(false);
-  const [details, setDetails] = useState<Record<string, boolean>>({});
+  const { sharedModuleGroups, workspaceModules } = useActiveCatalog();
+  const [group, setGroup] = useState('');
+  const [currentId, choose] = useState(typeof filter === 'string' ? '' : filter.id);
+  const [notice, setNotice] = useState('');
+  function update(services: SharingServices) {
+    setNotice('');
+    change(services);
+  }
+  const groupIds = sharedModuleGroups.find(item => item.id === group)?.ids;
+  const desktopOnly = workspaceModules.filter(item => !catalog.some(service => service.id === item.id));
   const current = draft.services;
   const search = query.trim().toLowerCase();
   const searchable = useMemo(() => new Map(catalog.map(s => [s.id,
     [s.name, s.description, ...s.permissions.flatMap(p => [p.label, p.detail])].join(' ').toLowerCase()])), [catalog]);
-  const rows = catalog.filter(({ id }) => (!onlyOpen || current[id]?.enabled) &&
+  const offlineRows = desktopOnly.filter(item => !onlyOpen && (!groupIds || groupIds.includes(item.id))
+    && (typeof selection === 'string' && (!search || item.name.toLowerCase().includes(search))));
+  const rows = catalog.filter(({ id }) => (!groupIds || groupIds.includes(id)) && (!onlyOpen || current[id]?.enabled) &&
     (typeof selection === 'string' ? !search || searchable.get(id)?.includes(search) : id === selection.id));
   const opened = rows.filter(s => current[s.id]?.enabled);
   const changed = new Set(sharingChanges(catalog, saved.services, current).map(s => s.id));
@@ -45,12 +57,15 @@ export default function SharingColumns({ draft, saved, catalog, filter, active, 
   function restore() {
     const next = { ...current };
     for (const { id } of restorable) next[id] = saved.services[id];
-    change(next);
+    update(next);
     setBatch(false);
   }
-  const clearFilter = () => { setOnlyOpen(false); setQuery(''); };
-  const expanded = (item: SharingService) => details[item.id] ?? (!!search && rows.length === 1);
-  const anyExpanded = rows.some(item => item.permissions.length && expanded(item));
+  const clearFilter = () => { setOnlyOpen(false); setQuery(''); setGroup(''); setNotice(''); };
+  const selected = rows.find(s => s.id === currentId) ?? rows[0];
+  function pick(id: string) {
+    choose(id);
+    setNotice('');
+  }
   const readonly = () => {
     const next = emptySharingServices(catalog);
     for (const { id } of opened) next[id].enabled = true;
@@ -60,7 +75,7 @@ export default function SharingColumns({ draft, saved, catalog, filter, active, 
     const result = scopedServiceUpdate(current, next, range);
     const changes = sharingChanges(range, current, result);
     if (!changes.length) {
-      await confirm({ title: '无需调整', detail: '当前范围已符合所选设置。', confirm: '知道了', dismissOnly: true });
+      setNotice('无需调整，当前范围已符合所选设置。');
       return;
     }
     if (!await confirm({
@@ -72,8 +87,9 @@ export default function SharingColumns({ draft, saved, catalog, filter, active, 
           {!!row.added.length && <div className="sharing-add">新增 {row.added.join('、')}</div>}
           {!!row.removed.length && <div className="sharing-revoke">撤销 {row.removed.join('、')}</div>}
         </li>)}</ul>
-      </div>, confirm: '更新草稿',
+      </div>, primary: true, confirm: '更新草稿',
     })) return;
+    setNotice('');
     change(result);
     setBatch(false);
   }
@@ -91,15 +107,19 @@ export default function SharingColumns({ draft, saved, catalog, filter, active, 
           <Search size={14} aria-hidden />
           <TextInput embedded type="search" aria-label="筛选共享栏目" placeholder="搜索栏目或操作"
             onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }}
-            value={query} onChange={event => setQuery(event.target.value)} />
+            value={query} onChange={event => { setQuery(event.target.value); setNotice(''); }} />
         </div>
+        <select aria-label="栏目分组" value={group} onChange={e => { setGroup(e.target.value); setNotice(''); }}>
+          <option value="">全部分组</option>
+          {sharedModuleGroups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+        </select>
         <button type="button" className={'text-button' + (onlyOpen ? ' is-active' : '')} aria-pressed={onlyOpen}
-          onClick={() => setOnlyOpen(!onlyOpen)}>只看已开放</button>
+          onClick={() => { setOnlyOpen(!onlyOpen); setNotice(''); }}>只看已开放</button>
         <button type="button" className="text-button" aria-expanded={batch} onClick={() => setBatch(!batch)}>
           批量设置 <ChevronDown size={14} /></button>
       </div>
       {batch && <div className="sharing-batch-presets">
-        <span>{onlyOpen || search ? '筛选结果' : '全部'} {rows.length} 栏</span>
+        <span>{onlyOpen || search || group ? '筛选结果' : '全部'} {rows.length} 栏</span>
         <button type="button" disabled={!rows.length} className="secondary-button" onClick={() => void review(preset('readonly', rows))}>全部只读</button>
         <button type="button" disabled={!rows.length} className="secondary-button" title="开放常用协作栏目，关闭本范围内的其他栏目"
           onClick={() => void review(preset('collab', rows))}>常用协作</button>
@@ -112,20 +132,44 @@ export default function SharingColumns({ draft, saved, catalog, filter, active, 
           onClick={() => void review(emptySharingServices(catalog), opened)}>关闭栏目</button>
       </div>}
     </div>
+    {notice && <p className="pc-hint" role="status">{notice}</p>}
     {draft.legacyAccess && <p className="pc-hint">已从旧设置转换栏目权限，未配置的栏目默认关闭。应用后保存为新设置。</p>}
     <div className="sharing-column-count">
-      <span>{search || onlyOpen ? '筛选结果' : '全部'} {rows.length} 栏，已开放 {opened.length} 栏
+      <span>{search || onlyOpen || group ? '筛选结果' : '全部'} {rows.length} 栏，已开放 {opened.length} 栏
         {!!restorable.length && '，' + restorable.length + ' 栏待保存'}</span>
-      <button type="button" className="text-button" onClick={() => setDetails({
-        ...details, ...Object.fromEntries(rows.map(({ id }) => [id, !anyExpanded])),
-      })} disabled={!rows.some(s => s.permissions.length)}>{anyExpanded ? '收起权限明细' : '展开权限明细'}</button>
+      {offlineRows.length > 0 && <span>{offlineRows.length} 个仅限桌面的栏目不可授权</span>}
     </div>
-    <div className="sharing-services">
-      {rows.map(item => {
+    {!!(rows.length || offlineRows.length) && <div className="sharing-services">
+      <nav aria-label="选择要设置的栏目" className="sharing-directory" onKeyDown={event => {
+        if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key) || !rows.length) return;
+        event.preventDefault();
+        const list = event.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-column]');
+        const index = [...list].indexOf(document.activeElement as HTMLButtonElement);
+        const target = event.key === 'Home' ? 0 : event.key === 'End' ? list.length - 1 :
+          Math.max(0, Math.min(list.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)));
+        list[target]?.focus();
+        if (rows[target]) pick(rows[target].id);
+      }}>
+        {rows.map(item => <div className="sharing-directory-row" key={item.id} data-current={selected?.id === item.id}>
+          <input className="form-check" type="checkbox" aria-label={'允许查看' + item.name} data-quick-service={item.id}
+            checked={!!current[item.id]?.enabled} onChange={e => { pick(item.id); toggle(item, e.target.checked); }} />
+          <button type="button" data-column={item.id} aria-current={selected?.id === item.id ? 'true' : undefined}
+            onClick={() => pick(item.id)}>
+            <span>{item.name}</span>
+            {changed.has(item.id) && <small className="sharing-pending">待保存</small>}
+            <ChevronRight size={14} />
+          </button>
+        </div>)}
+        {offlineRows.map(item => <div key={item.id} className="sharing-desktop-only">{item.name}<small>仅限桌面</small></div>)}
+      </nav>
+      <select className="sharing-directory-select" aria-label="查看栏目权限" value={selected?.id ?? ''} onChange={e => pick(e.target.value)}>
+        {rows.map(item => <option key={item.id} value={item.id}>{item.name}{current[item.id]?.enabled ? ' · 已开放' : ''}</option>)}
+        {offlineRows.map(item => <option key={item.id} disabled>{item.name} · 仅限桌面</option>)}
+      </select>
+      {rows.filter(item => item.id === selected?.id).map(item => {
         const { id, permissions, name } = item;
         const policy = current[id];
         const on = !!policy?.enabled;
-        const open = expanded(item);
         const audience = serviceAudience(draft.visitors ?? [], current, item);
         const available = permissions.filter(p => allowPreset(p, true));
         const granted = on ? available.filter(p => policy[p.key]).length : 0;
@@ -134,7 +178,7 @@ export default function SharingColumns({ draft, saved, catalog, filter, active, 
           <div className="sharing-service-header">
             <label className="sharing-service-toggle">
               <input role="switch" className="liquid-toggle" type="checkbox" aria-label={'开放' + name} checked={on}
-                onChange={event => toggle(item, event.target.checked)} />
+                onChange={event => { setNotice(''); toggle(item, event.target.checked); }} />
               <span><strong>{name}</strong><small>{item.description}</small></span>
             </label>
             <div className="sharing-service-state">
@@ -145,23 +189,18 @@ export default function SharingColumns({ draft, saved, catalog, filter, active, 
               {on ? <span>{granted ? granted + ' 项操作' : id === 'file-shares' ? '查看与下载' : '仅查看'}</span> :
                 !changed.has(id) && <span>未开放</span>}
             </div>
-            {!!permissions.length && <button type="button" className="text-button sharing-service-fold"
-              aria-label={(open ? '收起' : '展开') + name + '权限明细'} aria-expanded={open}
-              onClick={() => setDetails({ ...details, [id]: !open })}>
-              {open ? '收起' : on ? '明细' : '设置操作'}<ChevronDown size={14} /></button>}
           </div>
-          {!!permissions.length && <fieldset className="sharing-service-permissions" data-expanded={open}
-            hidden={!on && !open} disabled={!on && !open} aria-label={name + '访问权限'}>
-            {open && <div className="sharing-service-perm-head">
+          {!!permissions.length && <fieldset className="sharing-service-permissions" data-expanded aria-label={name + '访问权限'}>
+            <div className="sharing-service-perm-head">
               <p>{on ? '基础权限包含' + (item.readLabel || base[id] || '查看栏目内容') + '。' :
                 '直接勾选操作会同时开放栏目。'}{audience.paused ? '重新开放将恢复原有访客的访问。' : ''}</p>
               {available.length > 1 && <div className="sharing-service-perm-actions">
                 <button type="button" className="text-button" disabled={granted === available.length}
                   onClick={() => void review(preset('full', [item]), [item])}>全选本项</button>
                 <button type="button" className="text-button" disabled={on && !granted}
-                  onClick={() => change(scopedServiceUpdate(current, preset('readonly', [item]), [item]))}>仅查看</button>
+                  onClick={() => update(scopedServiceUpdate(current, preset('readonly', [item]), [item]))}>仅查看</button>
               </div>}
-            </div>}
+            </div>
             {permissions.map(p => {
               const allowed = allowPreset(p, true);
               const detail = !allowed ? '缺少有效的权限风险说明，请更新插件后再授权。' :
@@ -170,17 +209,17 @@ export default function SharingColumns({ draft, saved, catalog, filter, active, 
                 <input className="form-check" type="checkbox" data-permission={p.key} disabled={!allowed}
                   checked={allowed && on && !!policy[p.key]} onChange={event => {
                     const initial = on ? policy : emptySharingServices(catalog)[id];
-                    change({ ...current, [id]: { ...initial, enabled: true, [p.key]: event.target.checked } });
+                    update({ ...current, [id]: { ...initial, enabled: true, [p.key]: event.target.checked } });
                   }} />
-                <span><strong>{p.label}</strong>{(open || !allowed) && <small>{detail}</small>}</span>
+                <span><strong>{p.label}</strong><small>{detail}</small></span>
               </label>;
             })}
           </fieldset>}
         </section>;
       })}
-      {!rows.length && <div className="sharing-filter-empty">
+    </div>}
+    {!rows.length && !offlineRows.length && <div className="sharing-filter-empty">
         没有匹配的栏目<button type="button" className="text-button" onClick={clearFilter}>清除筛选</button>
-      </div>}
-    </div>
+    </div>}
   </>;
 }

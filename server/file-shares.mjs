@@ -6,7 +6,7 @@ import http from 'node:http';
 import { networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { atomicFile } from './atomic-file.mjs';
-import { browseFileShare, isInside, sharedSource } from './file-share-browser.mjs';
+import { browseFileShare, isInside, missingShare, sharedSource } from './file-share-browser.mjs';
 
 const portalBase = '/api/file-shares/browse/';
 const maxShares = 40;
@@ -23,6 +23,7 @@ function directListener(share, active, protectedRoot) {
     response.setHeader('Referrer-Policy', 'no-referrer');
     response.setHeader('X-Frame-Options', 'DENY');
     response.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+    let validBase;
     try {
       const host = request.headers.host;
       const ips = share.lan ? addresses() : ['127.0.0.1'];
@@ -32,12 +33,14 @@ function directListener(share, active, protectedRoot) {
       const current = active();
       const base = current && directBase(current);
       if (!current || url.origin !== origin || !url.pathname.startsWith(base)) fail(404, '共享链接无效或已停止。');
+      validBase = base;
       await browseFileShare(current, { request, response, url, base, protectedRoot });
     } catch (error) {
       if (response.destroyed) return;
       if (response.headersSent) { response.destroy(); return; }
       response.removeHeader('Content-Disposition');
       response.removeHeader('Content-Length');
+      if (validBase && error.status === 404 && missingShare(request, response, validBase)) return;
       response.writeHead(error.status || 500, { 'Content-Type': 'text/plain; charset=utf-8' });
       response.end(error.status ? error.message : '读取共享内容失败。');
     }
@@ -179,14 +182,22 @@ export async function createFileShares(directory) {
       queue = result.catch(() => {});
       return result;
     },
-    browse({ request, response, url, authorize, sessionSignal }) {
+    async browse({ request, response, url, authorize, sessionSignal }) {
       const id = url.pathname.slice(portalBase.length).split('/')[0];
       const item = running.get(id);
       const base = portalBase + id + '/';
-      if (!url.pathname.startsWith(base) || !item?.share.published) fail(404, '文件共享不存在或已停止。');
-      return browseFileShare({ ...item.share, signal: item.abort.signal }, {
-        request, response, url, base, protectedRoot, portal: true, authorize, sessionSignal,
-      });
+      try {
+        if (!url.pathname.startsWith(base) || !item?.share.published) fail(404, '文件共享不存在或已停止。');
+        return await browseFileShare({ ...item.share, signal: item.abort.signal }, {
+          request, response, url, base, protectedRoot, portal: true, authorize, sessionSignal,
+        });
+      } catch (error) {
+        if (!response.destroyed && !response.headersSent && error.status === 404) {
+          authorize();
+          if (missingShare(request, response, '/#file-shares')) return;
+        }
+        throw error;
+      }
     },
     async close() {
       await queue;

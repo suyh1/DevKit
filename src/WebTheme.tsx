@@ -1,8 +1,9 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import type {Extension} from './AppearanceExtensions';
 import SegmentedControl from './SegmentedControl';
 import {normalizeThemeStyle, themeStyles, syncThemes, themePair, selectTheme, useThemeMode, themeStyle, type ThemeTarget, type ThemeTrial} from './themes';
 import './web-theme.css';
+import { TrialCountdown, trialDuration } from './TrialCountdown';
 
 type Mode='system'|'light'|'dark';
 function get(key:string,fallback:string){
@@ -27,6 +28,16 @@ export function WebTheme({surface,extensions}:{surface:'portal'|'transfer';exten
   });
   const [trial,setTrial]=useState<ThemeTrial>('');
   const [error,setError]=useState('');
+  const wasTrying = useRef(false);
+  useLayoutEffect(() => {
+    // Apply, cancel and expiry remove the trial buttons. Keep keyboard navigation
+    // in this menu unless focus already moved elsewhere or the menu closed.
+    if (wasTrying.current && !trial && document.activeElement === document.body &&
+        container.current?.closest('details')?.open) {
+      container.current.querySelector('select')?.focus({ preventScroll: true });
+    }
+    wasTrying.current = !!trial;
+  }, [trial]);
   const current=useThemeMode(mode,trial);
   const pinned=themePair({themePair:saved});
   const pair=selectTheme(pinned,trial);
@@ -49,7 +60,7 @@ export function WebTheme({surface,extensions}:{surface:'portal'|'transfer';exten
     const close=()=>setTrial('');
     const menu=container.current?.closest('details');
     const toggle=()=>{if(!menu?.open)close()};
-    const timer=setTimeout(close,30000);
+    const timer=setTimeout(close,trialDuration);
     const escape=(event:KeyboardEvent)=>{if(event.key==='Escape')close()};
     document.addEventListener('keydown',escape);
     menu?.addEventListener('toggle',toggle);
@@ -59,7 +70,13 @@ export function WebTheme({surface,extensions}:{surface:'portal'|'transfer';exten
     try {localStorage.setItem(name,value);setError('');return true}
     catch {setError('浏览器无法保存外观，已保留原选择。');setTrial('');return false}
   }
+  const active = themeStyle(style) ?? themeStyles[0];
   return <div className="web-theme" ref={container}>
+    <div className="visitor-theme-sample">
+      <span aria-hidden>{active.colors.map((color, i) => <i key={i} style={{ backgroundColor: color }}/>)}</span>
+      {trial ? '正在试用' : '当前主题'} · {active.name}
+    </div>
+    <small>只更改本浏览器的{label}外观，其他访客页面保持不变。</small>
     <label className="portal-theme">主题风格
       <select aria-label={label+'主题风格'} value={selected} onChange={event=>{
         const option=themeStyle(event.target.value);
@@ -78,7 +95,7 @@ export function WebTheme({surface,extensions}:{surface:'portal'|'transfer';exten
       <SegmentedControl label={label+'主题'} value={mode} onChange={next=>{setTrial('');if(write(key,next))setMode(next)}}
         options={[{value:'system',label:'跟随系统'},{value:'light',label:'浅色主题'},{value:'dark',label:'深色主题'}]}/>
     </div>
-    {trial && <div className="web-theme-actions" role="status"><small>试用中，30 秒后恢复</small>
+    {trial && <div className="web-theme-actions" role="status"><small>试用中 · <TrialCountdown trial={trial}/></small>
       <button type="button" onClick={()=>setTrial('')}>取消试用</button>
       <button type="button" disabled={!themeStyle(trial.key)} onClick={()=>{
         if(!write(pairKey,JSON.stringify(pair)))return;
@@ -91,6 +108,16 @@ export function WebTheme({surface,extensions}:{surface:'portal'|'transfer';exten
 }
 
 export function TransferAppearance(){
+  const menu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    function dismiss(event: PointerEvent) {
+      const element = menu.current;
+      if (element?.open && !event.composedPath().includes(element) &&
+        !(event.target instanceof Element && event.target.closest('.select-menu'))) element.open = false;
+    }
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, []);
   const [extensions,setExtensions]=useState<Extension[]>([]);
   useEffect(()=>{
     const abort=new AbortController();
@@ -113,8 +140,12 @@ export function TransferAppearance(){
     window.addEventListener('focus',refresh);
     return ()=>{clearInterval(timer);abort.abort();window.removeEventListener('focus',refresh)};
   },[]);
-  return <details className="transfer-appearance" onKeyDown={event=>{
-    if(event.key==='Escape'){event.currentTarget.open=false;event.currentTarget.querySelector('summary')?.focus()}
+  return <details ref={menu} className="transfer-appearance" onKeyDown={event=>{
+    if (event.key === 'Escape' && !(event.target instanceof HTMLOptionElement) && event.currentTarget.open) {
+      event.stopPropagation();
+      event.currentTarget.open = false;
+      event.currentTarget.querySelector('summary')?.focus();
+    }
   }}>
     <summary>外观</summary>
     <WebTheme surface="transfer" extensions={extensions}/>

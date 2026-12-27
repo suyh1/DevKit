@@ -1,3 +1,4 @@
+import { saveDirectoryPosition } from './surface-layout';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { LayoutGrid, ChevronDown, ChevronRight, ListOrdered, Pin, Search, Clock3 } from 'lucide-react';
@@ -19,18 +20,21 @@ export default function SharedWorkspaceNavigation({
   view?: 'grouped' | 'custom';
   onViewChange?: (next: 'grouped' | 'custom') => void;
   onTogglePin?: (id: WorkspaceModuleId) => void;
-  onEditOrder: (trigger: HTMLButtonElement) => void;
+  onEditOrder: (trigger: HTMLButtonElement, resume: (id?: string) => void) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState('');
   const trigger = useRef<HTMLButtonElement>(null), panel = useRef<HTMLDivElement>(null), searchInput = useRef<HTMLInputElement>(null);
   const selected = modules.some(item => item.id === page);
   useEffect(() => { setOpen(false); }, [page]);
-  useEffect(() => { if (!open) setFilter(''); }, [open]);
+  function show() { setFilter(''); setOpen(true); }
   function close(focus = false) { setOpen(false); if (focus) trigger.current?.focus({ preventScroll: true }); }
   function openSort() {
     const anchor = trigger.current;
-    if (anchor) { close(); onEditOrder(anchor); }
+    if (!anchor) return;
+    const resume = saveDirectoryPosition(panel, () => setOpen(true));
+    close();
+    onEditOrder(anchor, resume);
   }
 
   const byId = useMemo(() => new Map(modules.map(m => [m.id, m])), [modules]);
@@ -78,13 +82,13 @@ export default function SharedWorkspaceNavigation({
     const { Icon, hint } = workspaceModuleNav[item.id];
     const isPinned = pinned.includes(item.id);
     return <div key={item.id} className="shared-nav-row">
-      <button className="shared-nav-item" role="menuitem" aria-current={page === item.id ? 'page' : undefined}
+      <button className="shared-nav-item" data-workspace={item.id} role="menuitem" aria-current={page === item.id ? 'page' : undefined}
         onClick={() => { close(true); onChoose(item.id); }}>
         <span className="shared-item-icon"><Icon size={15} /></span>
         <span><strong>{item.name}</strong><small>{hint}</small></span>
       </button>
       {onTogglePin && <button type="button" className={`icon-button shared-pin-btn ${isPinned ? 'is-pinned' : ''}`}
-        tabIndex={-1} title={isPinned ? '取消置顶' : '置顶到常用区'} aria-label={`${isPinned ? '取消置顶' : '置顶'}${item.name}`}
+        title={isPinned ? '取消置顶' : '置顶到常用区'} aria-label={`${isPinned ? '取消置顶' : '置顶'}${item.name}`}
         aria-pressed={isPinned} onClick={() => onTogglePin(item.id)}>
         <Pin size={13} fill={isPinned ? 'currentColor' : 'none'} />
       </button>}
@@ -102,13 +106,14 @@ export default function SharedWorkspaceNavigation({
     </nav>
     <button ref={trigger} className="shared-nav-trigger" aria-label="全部共享栏目" aria-haspopup="menu" aria-expanded={open}
       aria-controls={open ? 'shared-workspace-menu' : undefined} aria-current={selected ? 'page' : undefined}
-      onClick={() => setOpen(!open)} onKeyDown={event => { if (event.key === 'ArrowDown') { event.preventDefault(); setOpen(true); } }}>
+      onClick={() => open ? close(true) : show()} onKeyDown={event => { if (event.key === 'ArrowDown') { event.preventDefault(); show(); } }}>
       <LayoutGrid size={14} /><span>共享栏目</span><small className="shared-nav-count">{modules.length}</small><ChevronDown className="shared-nav-chevron" size={12} />
     </button>
     {open && createPortal(<div ref={panel} id="shared-workspace-menu" className="shared-nav-panel" popover="auto" role="menu" aria-label="共享栏目"
       onToggle={event => { if ((event.nativeEvent as ToggleEvent).newState === 'closed') close(); }}
       onKeyDown={event => {
-        const items = [...panel.current!.querySelectorAll<HTMLButtonElement>('[role=menuitem]')], index = items.indexOf(document.activeElement as HTMLButtonElement);
+        if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+        const items = [...panel.current!.querySelectorAll<HTMLButtonElement>('[role=menuitem]')].filter(el => el.getClientRects().length), index = items.indexOf(document.activeElement as HTMLButtonElement);
         if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true); }
         else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) && document.activeElement !== searchInput.current) {
           event.preventDefault();
@@ -116,7 +121,7 @@ export default function SharedWorkspaceNavigation({
         }
       }}>
       <header>
-        <span>共享栏目 <small>{modules.length} 个栏目</small></span>
+        <span>共享栏目 <small>{visible.length} 个{q ? '匹配' : '栏目'}</small></span>
         <button className="shared-sort-action" aria-haspopup="dialog" onClick={openSort}><ListOrdered size={15} />排序与置顶</button>
       </header>
       <div className="shared-panel-toolbar">
@@ -124,7 +129,7 @@ export default function SharedWorkspaceNavigation({
           <Search size={14} aria-hidden="true" />
           <input ref={searchInput} type="search" value={filter} onChange={e => setFilter(e.target.value)}
             placeholder="搜索栏目名称、分组或用途…" aria-label="搜索共享栏目"
-            onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); panel.current?.querySelector<HTMLButtonElement>('[role=menuitem]')?.focus(); } }} />
+            onKeyDown={e => { if (!e.nativeEvent.isComposing && e.key === 'ArrowDown') { e.preventDefault(); panel.current?.querySelector<HTMLButtonElement>('[role=menuitem]')?.focus(); } }} />
         </div>
         {onViewChange && !q && (
           <SegmentedControl label="共享栏目展示方式" value={view}
@@ -148,10 +153,10 @@ export default function SharedWorkspaceNavigation({
                 {pinnedModules.map(item => {
                   const { Icon } = workspaceModuleNav[item.id];
                   const group = sharedGroupFor(item.id);
-                  return <button key={item.id} role="menuitem" className={`shared-pinned-tile ${page === item.id ? 'active' : ''}`}
+                  return <button key={item.id} role="menuitem" title={`${item.name} · ${group.name}`} className={`shared-pinned-tile ${page === item.id ? 'active' : ''}`}
                     aria-current={page === item.id ? 'page' : undefined} onClick={() => { close(true); onChoose(item.id); }}>
                     <span className="shared-pinned-icon"><Icon size={15} /></span>
-                    <span className="shared-pinned-copy"><strong>{item.name}</strong><small>{group.name}</small></span>
+                    <span className="shared-pinned-copy"><strong>{item.name}</strong></span><Pin size={14} fill="currentColor" aria-hidden="true" />
                   </button>;
                 })}
               </div>
@@ -180,7 +185,7 @@ export default function SharedWorkspaceNavigation({
           sharedModuleGroups.map(group => {
             const groupItems = visible.filter(m => (group.ids as readonly string[]).includes(m.id));
             if (!groupItems.length) return null;
-            return <details key={group.id} className="shared-group-details" open>
+            return <details key={group.id} data-group={group.id} className="shared-group-details" open>
               <summary>
                 <span className="shared-group-title"><span className="shared-group-dot" aria-hidden="true" /><span>{group.name}</span></span>
                 <span className="shared-group-meta"><small>{groupItems.length}</small><ChevronRight size={13} className="shared-group-chevron" aria-hidden="true" /></span>

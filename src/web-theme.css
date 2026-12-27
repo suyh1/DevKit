@@ -8,3 +8,8 @@
 .transfer-appearance summary { cursor:pointer; padding:7px 10px; color:var(--text); font-size:14px; }
 .transfer-appearance .web-theme { position:absolute; z-index:10; inset-inline-end:0; width:min(310px,calc(100vw - 56px)); max-height:65vh; overflow:auto; background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:14px; box-shadow:0 10px 32px #0002; }
 .portal-appearance-options:has(.web-theme) { max-height:calc(100dvh - 88px);overflow:auto; }
+
+.visitor-theme-sample { display:flex; align-items:center; gap:7px; flex-wrap:wrap; font-size:.84rem; overflow-wrap:anywhere; }
+.visitor-theme-sample > span { display:inline-flex; gap:3px; }
+.visitor-theme-sample i { width:14px; height:14px; border-radius:50%; border:1px solid var(--line); }
+.web-theme > small { color:var(--muted); line-height:1.6; overflow-wrap:anywhere; }

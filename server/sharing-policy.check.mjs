@@ -17,6 +17,7 @@ import {
 } from "node:fs/promises";
 import { createProjectStore } from "./project-store.mjs";
 import { createProjectHost } from "./project-host.mjs";
+import { createAuditLog } from "./sharing-visitors.mjs";
 import { createNginxManager } from "./nginx-manager.mjs";
 import { managedRequest } from "./managed-workspace.mjs";
 import { createOpsHub } from "./ops-hub.mjs";
@@ -138,6 +139,7 @@ test('TLS listens on the configured endpoint and sends a Secure cookie', { skip:
   assert.equal(response.statusCode, 200);
   assert.match(response.headers['set-cookie'][0], /; Secure/);
   assert.ok(response.headers['strict-transport-security']);
+  assert.equal((await host.audit())[0].sourceAddress, '127.0.0.1');
 }));
 async function fixture(work) {
   const root = await realpath(
@@ -371,6 +373,62 @@ test("fresh defaults, migration and environment overrides never grant hidden ser
   );
 });
 
+test('only host access history gets the actual peer of login, denial and logout', () =>
+  fixture(async ({ host, options, call, start }) => {
+    const services = emptySharingServices();
+    services.projects.enabled = true;
+    const session = await start(services);
+    assert.ok(!JSON.stringify(session).includes('sourceAddress'));
+    const origin = new URL(host.status().addresses[0]).origin;
+    const spoof = '203.0.113.71';
+    const response = await fetch(origin + '/api/sharing/login', {
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json', Forwarded: 'for=' + spoof, 'X-Forwarded-For': spoof, 'X-Real-IP': spoof },
+      body: JSON.stringify({ password: 'rejected-password', sourceAddress: spoof }),
+    });
+    assert.equal(response.status, 401);
+    assert.ok(!(await response.text()).includes('sourceAddress'));
+    for (const route of ['/api/sharing/audit', '/api/projects/sharing-audit', '/sharing/sharing-audit.jsonl']) {
+      const denied = await call(route);
+      assert.equal(denied.status, route.startsWith('/api/projects/') ? 403 : 404);
+      assert.ok(!(await denied.text()).includes('sourceAddress'));
+    }
+    assert.equal((await call('/api/projects/logout', {})).status, 200);
+    const rows = await host.audit();
+    assert.deepEqual(rows.map(r => [r.action, r.outcome, r.sourceAddress]), [
+      ['session.logout', 'ok', '127.0.0.1'],
+      ['session.login', 'denied', '127.0.0.1'],
+      ['session.login', 'ok', '127.0.0.1'],
+    ]);
+    for (const secret of [options.password, 'rejected-password', spoof, 'devkit_project_session']) {
+      assert.ok(!JSON.stringify(rows).includes(secret));
+    }
+  }));
+
+test('audit keeps optional addresses compatible across rotation and the 100-row history limit', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'devkit-audit-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = path.join(root, 'audit.jsonl');
+  const log = createAuditLog(file);
+  const old = { at: '2025-01-01T00:00:00.000Z', visitor: '', action: 'session.login', outcome: 'ok', detail: '192.0.2.42' };
+  await writeFile(file, JSON.stringify(old) + '\n' + JSON.stringify({ ...old, sourceAddress: 'secret@host' }) + '\n');
+  assert.deepEqual(await log.recent(), [old, old]);
+  for (const value of [undefined, 42, {}, 'a.b.c', '1.2.3.4:443', '999.2.3.4', 'fe80::1%private', '::1\nsecret']) {
+    await log.record('', 'session.login', 'denied', undefined, value);
+    assert.ok(!Object.hasOwn((await log.recent())[0], 'sourceAddress'));
+  }
+  await log.record('a', 'session.login', 'ok', undefined, '::ffff:127.0.0.1');
+  await log.record('b', 'session.logout', 'ok', 'x'.repeat(256 * 1024), '2001:db8::123');
+  await log.record('c', 'session.login', 'ok', undefined, '::1');
+  assert.deepEqual((await log.recent()).slice(0, 3).map(row => row.sourceAddress), ['::1', '2001:db8::123', '127.0.0.1']);
+  await log.record('', 'local', 'ok', 'x'.repeat(256 * 1024));
+  for (let i = 0; i < 101; i++) await log.record('', 'local', 'ok', i);
+  const recent = await log.recent();
+  assert.equal(recent.length, 100);
+  assert.equal(recent.at(-1).detail, 1);
+  assert.ok(!(await readFile(file + '.previous', 'utf8')).includes('2001:db8::123'));
+});
+
 test('named grants intersect publication permissions and removing one visitor revokes only that session', async () => fixture(async ({ host, store, options, call, start }) => {
   const global = emptySharingServices();
   global.projects.enabled = true;
@@ -399,7 +457,7 @@ test('named grants intersect publication permissions and removing one visitor re
   assert.equal((await call('/api/projects/state', undefined, 'GET', a.cookie)).status, 401);
   assert.equal((await call('/api/http/get-library', {}, 'POST', b.cookie)).status, 200);
   const records = await host.audit();
-  assert.ok(records.some(item => item.visitor === visitors[0].name && item.outcome === 'revoked'));
+  assert.ok(records.some(item => item.visitor === visitors[0].name && item.outcome === 'revoked' && !Object.hasOwn(item, 'sourceAddress')));
   assert.ok(!JSON.stringify(records).includes(visitors[1].password));
   assert.ok(!JSON.stringify(await store.settings()).includes(visitors[1].password));
 }));
@@ -750,7 +808,7 @@ test('logout is idempotent for anonymous and invalidated sessions, including clo
 }));
 
 test('whole-workbench ZIP requires its own grant and contains the host configs tree', () =>
-  fixture(async ({ start, call, store }) => {
+  fixture(async ({ start, call, store, host }) => {
     const services = emptySharingServices();
     Object.assign(services.projects, { enabled: true, edit: true });
     await start(services);
@@ -759,6 +817,7 @@ test('whole-workbench ZIP requires its own grant and contains the host configs t
     assert.equal((await call(route)).status, 403);
     services.projects.configBackup = true;
     await start(services);
+    await host.audit();
     await mkdir(path.join(store.directory, '自定义', '空目录'), { recursive: true });
     await writeFile(path.join(store.directory, '自定义', '备注.txt'), '备份内容');
     if (process.platform !== 'win32') {
@@ -772,6 +831,7 @@ test('whole-workbench ZIP requires its own grant and contains the host configs t
     assert.equal(await zip.file('configs/自定义/备注.txt').async('text'), '备份内容');
     assert.ok(zip.files['configs/自定义/空目录/'].dir);
     assert.ok(zip.file('configs/sharing/sharing.json'));
+    assert.match(await zip.file('configs/sharing/sharing-audit.jsonl').async('text'), /"sourceAddress":"127\.0\.0\.1"/);
     assert.equal(zip.file('configs/.lock'), null);
     assert.ok(!Object.keys(zip.files).some(name => name.startsWith('configs/外部目录')));
     const { saveConfigArchive } = await import('./config-archive.mjs');

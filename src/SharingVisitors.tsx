@@ -130,13 +130,13 @@ export default function SharingVisitors({ ref, draft, saved, catalog, issue, cha
     focusSelection();
   }
   const full = visitors.length >= 30;
-  return <section className="sharing-visitors" ref={section} aria-label="访客权限" onKeyDown={event => {
+  return <section className="sharing-visitors" data-empty={!visitors.length || undefined} ref={section} aria-label="访客权限" onKeyDown={event => {
     if (event.key !== 'Enter' || event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement)) return;
     event.preventDefault();
     if (event.target.dataset.visitorField === 'name') focus('[data-visitor-field="password"]');
     if (event.target.dataset.visitorField === 'password') focus('[aria-label=筛选访客栏目]');
   }}>
-    <aside className="sharing-visitor-picker" aria-label="访客列表">
+    {!!visitors.length && <aside className="sharing-visitor-picker" aria-label="访客列表">
       <div className="visitor-picker-head">
         <strong>访客 <small>{visitors.length} / 30</small></strong>
         {visitor && <select aria-label="选择访客" value={index} title={visitor.name} onChange={e => select(Number(e.target.value))}>
@@ -172,7 +172,7 @@ export default function SharingVisitors({ ref, draft, saved, catalog, issue, cha
         {!matches.length && !!visitors.length && <p>找不到该访客。<button type="button" className="text-button"
           onClick={() => setSearch('')}>清除搜索</button></p>}
       </div>
-    </aside>
+    </aside>}
     <div className="visitor-editor" ref={editor}>
       {removed && <div className="visitor-removed" role="status">
         <span>已移除「{removed.row.name || '新访客'}」</span>
@@ -182,7 +182,7 @@ export default function SharingVisitors({ ref, draft, saved, catalog, issue, cha
         <UserRoundPlus size={26} aria-hidden />
         <strong>给访客单独分配访问权限</strong>
         <p>添加账号后，选择这位访客能查看的栏目和能执行的操作。</p>
-        <button type="button" className="secondary-button" onClick={() => add(false)}>添加第一位访客</button>
+        <button type="button" className="run-button sharing-add-visitor" onClick={() => add(false)}>添加第一位访客</button>
       </div> : <fieldset className="sharing-visitor" key={generation + ':' + index} aria-label={visitor.name || '新访客'}>
         <div className="sharing-account-actions">
           <h3>{existing ? visitor.name : '新访客'}</h3>
