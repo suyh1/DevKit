@@ -1,8 +1,8 @@
 const { app, clipboard, ClipboardItem, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, protocol, session, shell, Tray, Menu } = require('electron');
-const { readFile } = require('node:fs/promises');
+const { readFile, stat } = require('node:fs/promises');
 const { createHash, randomUUID } = require('node:crypto');
 const path = require('node:path');
-const { origin, csp, isAppUrl, assetPath, validateSave, lanPortalUrl } = require('./policy.cjs');
+const { origin, csp, isAppUrl, assetPath, validateSave, saveDialogOptions, lanPortalUrl } = require('./policy.cjs');
 const launchPath = process.env.PATH;
 
 if (process.platform === 'darwin') {
@@ -63,7 +63,7 @@ async function showDesktopMessage(options, parent) {
     ? await window.webContents.executeJavaScript("document.documentElement.dataset.theme").catch(() => '')
     : '';
   const popup = new BrowserWindow({
-    width: 498, height: 360, minWidth: 360, minHeight: 280,
+    width: 498, height: modal && options.context ? 238 : 360, minWidth: 360, minHeight: 220,
     show: false, frame: false, skipTaskbar: modal, modal, parent: modal ? parent : undefined,
     title: options.title, backgroundColor: (savedTheme ? savedTheme === 'dark' : nativeTheme.shouldUseDarkColors) ? '#141518' : '#f6f7fa',
     webPreferences: { preload: path.join(__dirname, 'desktop-message-preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false },
@@ -80,10 +80,32 @@ async function showDesktopMessage(options, parent) {
       resolve(answer);
     });
     contents.once('did-finish-load', () => {
-      void contents.executeJavaScript("document.body.hasAttribute('data-desktop-message')").then(valid => {
+      if (contents.getURL() !== messageUrl) { popup.destroy(); return; }
+      // The local message renderer receives its text and theme asynchronously.
+      // Measure the actual lines once, before showing the frame. Long messages
+      // keep the scroll area and the actions always remain available.
+      void contents.executeJavaScript(`
+        new Promise(resolve => {
+          if (!document.body.hasAttribute('data-desktop-message')) { resolve(null); return; }
+          const observer = new MutationObserver(measure);
+          const timer = setTimeout(() => { observer.disconnect(); resolve(0); }, 1500);
+          function measure() {
+            const text = document.querySelector('dialog[open] .desktop-message');
+            if (!text?.offsetHeight) return;
+            clearTimeout(timer);
+            observer.disconnect();
+            resolve(Math.max(0, text.parentElement.clientHeight - text.offsetHeight));
+          }
+          observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
+          measure();
+        })
+      `).then(spare => {
         if (popup.isDestroyed()) return;
-        if (valid && contents.getURL() === messageUrl) popup.show();
-        else popup.destroy();
+        if (!Number.isFinite(spare) || contents.getURL() !== messageUrl) { popup.destroy(); return; }
+        const [width, height] = popup.getContentSize();
+        const target = Math.max(220, height - Math.floor(spare * contents.getZoomFactor()));
+        if (target < height) popup.setContentSize(width, target);
+        popup.show();
       }, () => { if (!popup.isDestroyed()) popup.destroy(); });
     });
     void popup.loadURL(messageUrl).catch(error => {
@@ -222,7 +244,7 @@ async function openLanWindow(address, module) {
   isolated.setPermissionCheckHandler(() => false);
   isolated.setPermissionRequestHandler((_contents, _permission, reply) => reply(false));
   isolated.webRequest.onBeforeRequest((details, reply) => reply({ cancel: !sameHost(details.url) }));
-  const title = `DevKit · ${module === 'jar' ? '远程 服务管理' : '远程 Nginx 配置'} · ${url.host}`;
+  const title = `远程 · ${url.hostname} · ${module === 'jar' ? '服务管理' : 'Nginx 配置'} · DevKit${url.port ? ' · ' + url.port : ''}`;
   const remote = new BrowserWindow({
     width: 1240, height: 820, minWidth: 480, minHeight: 540, show: false, title, autoHideMenuBar: true,
     webPreferences: {
@@ -230,11 +252,21 @@ async function openLanWindow(address, module) {
       sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, webviewTag: false,
     },
   });
-  let closeRequested = false, navigation, pending = false, replaying = false;
+  let closeRequested = false, navigation, navigationId = 0, pending = false, replaying = false;
   const entry = {
     window: remote, resolveClose: null,
-    recordNavigation: (address, type, index) => {
-      navigation = sameHost(address) ? { address, type, index } : undefined;
+    recordNavigation: (address, type, index, cancelledId) => {
+      if (cancelledId !== undefined) {
+        if (navigation?.id === cancelledId) {
+          navigation = undefined;
+          if (!closeRequested) replaying = false;
+        }
+        return null;
+      }
+      // Approval is for one navigation, never a subsequent attempt.
+      if (replaying && navigation && !closeRequested) replaying = false;
+      navigation = sameHost(address) ? { address, type, index, id: ++navigationId } : undefined;
+      return navigation?.id ?? null;
     },
   };
   function settleClose(allowed) {
@@ -242,7 +274,17 @@ async function openLanWindow(address, module) {
     entry.resolveClose = null;
   }
   lanWindows.set(key, entry);
-  remote.on('close', () => { closeRequested = true; });
+  remote.on('close', event => {
+    if (!closeRequested) replaying = false;
+    if (pending && !replaying) {
+      event.preventDefault();
+      // A reload/navigation prompt cannot grant permission to quit. Release
+      // the interrupted quit attempt so the next one can ask independently.
+      if (!closeRequested) settleClose(false);
+      return;
+    }
+    closeRequested = true;
+  });
   remote.on('closed', () => { lanWindows.delete(key); settleClose(true); });
   remote.on('page-title-updated', event => event.preventDefault());
   remote.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -255,6 +297,9 @@ async function openLanWindow(address, module) {
     if (event.isMainFrame) navigation = undefined;
   });
   remote.webContents.on('did-finish-load', () => { replaying = false; });
+  remote.webContents.on('did-fail-load', (_event, _code, _description, _url, mainFrame) => {
+    if (mainFrame && !closeRequested) replaying = false;
+  });
   remote.webContents.on('will-prevent-unload', event => {
     if (replaying) {
       replaying = false;
@@ -264,19 +309,22 @@ async function openLanWindow(address, module) {
     if (pending) return;
     pending = true;
     const destination = navigation;
+    const closing = closeRequested;
+    const intent = closing ? '关闭' : !destination || destination.type === 'reload' ? '刷新' : '离开';
     navigation = undefined;
     setImmediate(async () => {
       try {
         if (remote.isDestroyed()) return;
         const approved = await showDesktopMessage({
-          context: url.host, title: '远程工作台有未保存的更改',
-          detail: '离开当前页面会放弃未保存的更改。可以继续编辑，或放弃这次修改后继续。',
-          confirm: '放弃并继续', cancel: '继续编辑',
+          context: url.host, title: `${intent}远程工作台？`,
+          detail: `当前页面还有未保存的更改。${intent}后将丢失这些更改。`,
+          confirm: `放弃更改并${intent}`, cancel: '继续编辑',
         }, remote);
         if (remote.isDestroyed()) return;
         if (!approved) { closeRequested = false; settleClose(false); return; }
+        navigation = undefined;
         replaying = true;
-        if (closeRequested) remote.close();
+        if (closing) remote.close();
         else if (destination?.type === 'traverse' && remote.webContents.navigationHistory.getEntryAtIndex(destination.index)?.url === destination.address) {
           remote.webContents.navigationHistory.goToIndex(destination.index);
         } else if (destination?.type === 'replace') {
@@ -302,11 +350,14 @@ async function openLanWindow(address, module) {
   } finally { clearTimeout(timer); }
 }
 
+// Match the two base colors in theme-tokens.css before the first frame.
+const workbenchBackground = dark => dark ? '#161c24' : '#f3f5f7';
+
 async function createWindow() {
   httpClient = (await import('./server/http-client.mjs')).createHttpClient();
   window = new BrowserWindow({
     width: 1360, height: 880, minWidth: 800, minHeight: 600, title: previewProfile ? 'DevKit · 源码预览' : 'DevKit · 本地开发工作台',
-    backgroundColor: '#11171f', show: false, autoHideMenuBar: true,
+    backgroundColor: workbenchBackground(nativeTheme.shouldUseDarkColors), show: false, autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, webviewTag: false },
   });
   if (previewProfile) window.on('page-title-updated', event => event.preventDefault());
@@ -351,7 +402,17 @@ async function createWindow() {
   window.webContents.on('will-navigate', (event, url) => { if (!isAppUrl(url)) event.preventDefault(); });
   window.webContents.on('will-attach-webview', event => event.preventDefault());
   window.webContents.on('did-finish-load', () => { reloadAllowed = false; closeIntent = false; pendingUnload = null; choosingClose = false; quitRequested = false; settleQuit?.(false); });
-  window.once('ready-to-show', () => window.show());
+  const main = window;
+  main.once('ready-to-show', async () => {
+    if (main.isDestroyed()) return;
+    const contents = main.webContents;
+    const theme = isAppUrl(contents.getURL())
+      ? await contents.executeJavaScript("document.documentElement.dataset.theme").catch(() => '')
+      : '';
+    if (main.isDestroyed()) return;
+    if (theme) main.setBackgroundColor(workbenchBackground(theme === 'dark'));
+    main.show();
+  });
   await window.loadURL(`${origin}/index.html`);
 }
 
@@ -400,16 +461,19 @@ app.whenReady().then(async () => {
     return {...message.options,themes};
   });
   ipcMain.on('devkit:message:answer', (event, allow) => trustedMessage(event)?.answer(allow === true));
-  ipcMain.on('devkit:remote-navigation', (event, address, type, index) => {
-    event.returnValue = null;
+  ipcMain.on('devkit:remote-navigation', (event, address, type, index, cancelledId) => {
     if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame || typeof address !== 'string'
-      || !['push', 'replace', 'traverse', 'reload'].includes(type) || !Number.isInteger(index)) return;
+      || !['push', 'replace', 'traverse', 'reload'].includes(type) || !Number.isInteger(index)) {
+      event.returnValue = null;
+      return;
+    }
     for (const entry of lanWindows.values()) {
       if (entry.window.webContents === event.sender) {
-        entry.recordNavigation(address, type, index);
-        break;
+        event.returnValue = entry.recordNavigation(address, type, index, cancelledId);
+        return;
       }
     }
+    event.returnValue = null;
   });
   let restoreError = '', warming = Promise.resolve();
   try {
@@ -509,8 +573,7 @@ app.whenReady().then(async () => {
     try { file = validateSave(value); } catch (error) { return { error: error.message }; }
     saving = true;
     try {
-      const extension = path.extname(file.filename).slice(1);
-      const result = await dialog.showSaveDialog(window, { defaultPath: file.filename, filters: extension ? [{ name: '文件', extensions: [extension] }] : [] });
+      const result = await dialog.showSaveDialog(window, saveDialogOptions(file.filename));
       if (result.canceled || !result.filePath) return { data: '已取消保存' };
       const { atomicFile } = await import('./server/atomic-file.mjs');
       await atomicFile(result.filePath, file.bytes ?? file.text);
@@ -687,7 +750,7 @@ app.whenReady().then(async () => {
       if (action === 'pick') {
         if (!['main', 'files', 'executable', 'prefix', 'directory'].includes(value?.kind)) throw new Error('无效的文件选择类型。');
         const result = await dialog.showOpenDialog(window, {
-          title: value.kind === 'directory' ? '选择新建配置的目录' : value.kind === 'prefix' ? '选择 Nginx 运行目录' : value.kind === 'executable' ? '选择 nginx 程序' : '选择 Nginx 配置文件',
+          title: value.kind === 'directory' ? '选择新建配置的目录' : value.kind === 'prefix' ? '选择 Nginx 运行目录' : value.kind === 'executable' ? '选择 nginx 程序' : value.kind === 'files' ? '选择 Nginx 配置文件 · 附属文件（可多选）' : '选择 Nginx 配置文件 · 主配置（单选）',
           properties: ['prefix', 'directory'].includes(value.kind) ? ['openDirectory'] : value.kind === 'files' ? ['openFile', 'multiSelections'] : ['openFile'],
         });
         return { data: result.canceled ? [] : result.filePaths };
@@ -753,6 +816,14 @@ app.whenReady().then(async () => {
         throw new Error('请重新选择插件包并确认当前安装状态。');
       if (action === 'lan-install') return { data: await pluginLibrary.install({ ...id, expected: id }) };
       if (action === 'offline-folder') return { data: await plugins.offlineFolder() };
+      if (action === 'offline-reveal') {
+        // Only the directory already selected in the native picker can be revealed.
+        const folder = await plugins.offlineFolder();
+        if (!folder || !path.isAbsolute(folder) || !(await stat(folder).catch(() => null))?.isDirectory())
+          throw new Error('找不到已选择的离线库，请重新选择文件夹。');
+        shell.showItemInFolder(folder);
+        return { data: null };
+      }
       if (action === 'offline-choose') {
         const pick = await dialog.showOpenDialog(window, {
           title: '选择离线插件文件夹', properties: ['openDirectory'],
@@ -899,7 +970,9 @@ app.whenReady().then(async () => {
         if (result.canceled) return { data: null };
         localFile = result.filePath;
       }
-      return { data: await lan.hostRequest(action, value, localFile) };
+      const data = await lan.hostRequest(action, value, localFile);
+      // Only the initiating desktop can see its own Save As destination.
+      return { data: action === 'file-download' && data && localFile ? { ...data, localPath:localFile } : data };
     } catch (error) { return { error: error.message }; }
   });
   ipcMain.handle('devkit:lan-host', async (event, address, module) => {
@@ -913,8 +986,22 @@ app.whenReady().then(async () => {
     try {
       if (action === 'pick') {
         if (!['jar', 'executable', 'directory', 'script'].includes(value?.kind)) throw new Error('无效的文件选择类型。');
+        // Only the launching field changes the title. Keep the picker type and filters independent.
+        let title = '选择程序';
+        if (value.kind === 'jar') title = '选择 JAR 文件';
+        else if (value.kind === 'script') title = '选择入口脚本';
+        else if (value.kind === 'directory') {
+          if (value.serviceKind === 'npm') title = '选择 npm 项目目录';
+          else if (value.serviceKind === 'program' || value.serviceKind === 'script') title = '选择工作目录';
+          else title = '选择服务目录';
+        } else {
+          if (value.serviceKind === 'jar') title = '选择 Java 程序';
+          else if (value.serviceKind === 'npm') title = '选择 Node.js 程序';
+          else if (value.serviceKind === 'script') title = '选择解释器';
+          else if (value.serviceKind === 'program') title = '选择可执行程序';
+        }
         const result = await dialog.showOpenDialog(window, {
-          title: value.kind === 'jar' ? '选择 JAR 文件' : value.kind === 'directory' ? '选择服务目录' : value.kind === 'script' ? '选择入口脚本' : '选择程序', properties: [value.kind === 'directory' ? 'openDirectory' : 'openFile'],
+          title, properties: [value.kind === 'directory' ? 'openDirectory' : 'openFile'],
           ...(value.kind === 'jar' ? { filters: [{ name: 'Java 应用', extensions: ['jar'] }] } : {}),
         });
         return { data: result.canceled ? [] : result.filePaths };
@@ -936,11 +1023,62 @@ app.whenReady().then(async () => {
       return { data: await monitorManager.request(action, value) };
     } catch (error) { return { error: error.message || '监控操作失败。' }; }
   });
+  // Read-only child windows are outside the trusted workbench. Re-resolve
+  // the registered source on open and let the manager check every read.
+  const logViews = new Map();
+  const viewUrl = `${origin}/index.html`;
+  async function openLogView(id) {
+    if (typeof id !== 'string' || !id || id.length > 1024) throw new Error('日志来源无效。');
+    const existing = logViews.get(id);
+    if (existing && !existing.window.isDestroyed()) {
+      if (existing.window.isMinimized()) existing.window.restore();
+      existing.window.focus();
+      return;
+    }
+    const hostId = id.includes(':') ? id.split(':')[0] : undefined;
+    const inventory = await logCenter.request('sources', { hostId }, { raw: false, export: false });
+    const source = inventory.sources.find(item => item.id === id);
+    if (!source) throw new Error('日志来源已移除或不可用。');
+    if (closing || !window || window.isDestroyed() || logViews.has(id)) return;
+    const child = new BrowserWindow({
+      parent: window, width: 920, height: 620, minWidth: 380, minHeight: 300, show: false,
+      autoHideMenuBar: true, backgroundColor: '#13213a', title: `${source.name} · 脱敏日志 · DevKit`,
+      webPreferences: {
+        preload: path.join(__dirname, 'log-view-preload.cjs'), contextIsolation: true, sandbox: true,
+        nodeIntegration: false, webSecurity: true, webviewTag: false,
+      },
+    });
+    logViews.set(id, { source, window: child });
+    child.on('closed', () => logViews.delete(id));
+    child.on('page-title-updated', event => event.preventDefault());
+    child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    child.webContents.on('will-navigate', event => event.preventDefault());
+    child.webContents.on('will-attach-webview', event => event.preventDefault());
+    try {
+      await child.loadURL(viewUrl);
+      if (!child.isDestroyed()) child.show();
+    } catch (error) {
+      if (!child.isDestroyed()) child.destroy();
+      throw error;
+    }
+  }
+  ipcMain.handle('devkit:log-view', async (event, action, cursor) => {
+    const view = [...logViews.values()].find(item => !item.window.isDestroyed() && item.window.webContents === event.sender);
+    if (closing || !view || !event.senderFrame || event.senderFrame !== event.sender.mainFrame || event.senderFrame.url !== viewUrl) {
+      throw new Error('日志窗口已关闭或来源无效。');
+    }
+    if (action === 'source') return view.source;
+    if (action !== 'read') throw new Error('未支持的日志窗口操作。');
+    const id = view.source.id;
+    const response = await logCenter.request('read', { raw: false, sources: [{ id, cursor }] }, { raw: false, export: false });
+    return response.results.find(item => item.id === id) || { id, error: '未返回所选日志。' };
+  });
   ipcMain.handle('devkit:logs', async (event, action, value) => {
     if (!trustedDesktop(event)) throw new Error('拒绝未知页面的日志请求。');
     await awaitDesktop(event);
     try {
       if (!logCenter) throw new Error(projectError || '日志中心尚未准备好。');
+      if (action === 'open-window') { await openLogView(value?.id); return {}; }
       return { data: await logCenter.request(action, value) };
     }
     catch (error) { return { error: error.message || '日志读取失败。' }; }
@@ -1031,7 +1169,7 @@ app.on('before-quit', event => {
       }
       try {
         const { scheduleRestoreRestart } = await import('./server/config-restore.mjs');
-        await scheduleRestoreRestart(() => app.relaunch(), showDesktopMessage);
+        await scheduleRestoreRestart(() => app.relaunch(), options => showDesktopMessage({ ...options, primary: true }));
       } catch (error) { console.error('安排配置恢复重启失败', error.message); }
     }
     shutdownComplete = true;

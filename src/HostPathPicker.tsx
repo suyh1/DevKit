@@ -16,7 +16,7 @@ export function HostSelect({ module, groups, id, change, locked }: { module: 'ja
   </select></label>{id && <RelatedLink page="lan-hosts" id={id}>查看主机档案</RelatedLink>}{!locked && <CreateRelated from={module} page="lan-hosts">新建主机</CreateRelated>}<span id={hint} className="sr-only">文件路径和运行操作均指向所选主机。</span>{groups?.filter(group => group.id === id).map(group => <p className="jar-help" key={group.id}>{hostRole(group)} · {hostAccessLabel(group)}{group.error && ` · ${group.error}`}</p>)}</>;
 }
 
-export default function HostPathPicker({ name, kind, request, close, select, systemPicker }: { systemPicker?: () => void; name: string; kind: RemotePickKind; request: (directory: string) => Promise<RemoteDirectory>; close: () => void; select: (path: string) => void }) {
+export default function HostPathPicker({ name, kind, request, close, select, systemPicker, purpose, hint }: { purpose?: string; hint?: string; systemPicker?: () => void; name: string; kind: RemotePickKind; request: (directory: string) => Promise<RemoteDirectory>; close: () => void; select: (path: string) => void }) {
   const [directory, setDirectory] = useState(''), [listing, setListing] = useState<RemoteDirectory>();
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const pathInput = useRef<HTMLInputElement>(null);
@@ -32,11 +32,10 @@ export default function HostPathPicker({ name, kind, request, close, select, sys
     finally { setBusy(false); }
   }
   useEffect(() => { void load(''); }, []);
-  const actions = (systemPicker || kind === 'directory') && <footer>
-    {systemPicker && <button type="button" className="file-pick-button" onClick={systemPicker}><FolderOpen size={15} />系统选择…</button>}
-    {kind === 'directory' && listing && <button type="button" className="run-button" disabled={busy} onClick={() => select(listing.directory)}>选择当前目录</button>}
+  const actions = systemPicker && <footer>
+    <button type="button" className="file-pick-button" onClick={systemPicker}><FolderOpen size={15} />系统选择…</button>
   </footer>;
-  return <Modal className="host-directory" footer={actions} title={kind === 'directory' ? '选择目录' : kind === 'jar' ? '选择 JAR 文件' : '选择文件'} description={name} closeLabel="关闭文件选择" close={close} wide>
+  return <Modal className="host-directory" footer={actions} title={purpose ? '选择' + (purpose.startsWith('JAR') ? ' ' : '') + purpose : kind === 'directory' ? '选择目录' : kind === 'jar' ? '选择 JAR 文件' : '选择文件'} description={hint ? name + ' · ' + hint : name} closeLabel="关闭文件选择" close={close} wide>
     <div className="host-directory-path pc-field-action">
       <Field label="目标主机目录">
         <TextInput ref={pathInput} placeholder="输入绝对目录" value={directory} readOnly={busy} spellCheck={false} onChange={event => setDirectory(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); if (!busy) void load(directory); } }} />
@@ -49,7 +48,10 @@ export default function HostPathPicker({ name, kind, request, close, select, sys
     {busy && <Skeleton kind="list" label="正在读取目录…" />}
     {error && <p className="pc-error" role="alert">{error}</p>}
     {listing && <section className="host-directory-results">
-      <p className="host-directory-current"><FolderOpen size={15} aria-hidden="true" /><code>{listing.directory}</code></p>
+      <div className="host-directory-current"><FolderOpen size={15} aria-hidden="true" /><code>{listing.directory}</code>
+        {kind === 'directory' && <button type="button" className="run-button" disabled={busy || directory.trim() !== listing.directory}
+          onClick={() => select(listing.directory)}>选择当前目录</button>}
+      </div>
       {listing.truncated && <p className="lan-note">结果已截断，可直接输入下级目录。</p>}
       {listing.entries.length > 0
         ? <ul className="host-directory-list">{listing.entries.map(entry => <li key={entry.path}>

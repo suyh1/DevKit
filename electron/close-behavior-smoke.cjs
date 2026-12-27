@@ -51,13 +51,22 @@ module.exports = async function checkCloseBehavior(window, output) {
     await js('window.devkitDesktop.chooseClose("tray",true)');
     assert.equal(window.isVisible(), true);
     await preferences('set', 'tray');
+    const origin = `document.querySelector('.sidebar-bottom button[title=设置]')`;
+    await js(origin + '.focus()');
+    await wait('document.activeElement === ' + origin);
     window.close();
     await wait('!!document.querySelector(".close-choice[open]")');
     assert.equal(trayErrors, 0);
     assert.match(await js('document.querySelector(".close-choice [role=alert]").textContent'), /无法最小化到托盘.*isolated tray failure/);
     assert.equal(window.isVisible(), true);
+    assert.equal(await js('document.activeElement.textContent'), '取消');
+    await js('document.querySelector(".close-choice .run-button").focus()');
+    await button('最小化到托盘');
+    await wait('document.querySelector(".close-choice [role=alert]")?.textContent.includes("请重试")');
+    await wait('document.activeElement.textContent === "取消"');
     await button('取消');
     await wait('!document.querySelector(".close-choice")');
+    await wait('document.activeElement === ' + origin);
     await preferences('set', 'ask');
     failTray = false;
     window.close();
@@ -99,11 +108,20 @@ module.exports = async function checkCloseBehavior(window, output) {
     assert.equal(window.isVisible(), true);
     app.emit('second-instance');
     assert.equal(window.isVisible(), true);
-    await js('document.querySelector(".sidebar-bottom .nav-item").click()');
+    await js('document.querySelector(".sidebar-bottom button[title=设置]").click()');
     await wait(`document.querySelector('[aria-label="窗口关闭行为"] button[aria-pressed=true]')?.value==="tray"`);
-    await js(
-      `document.querySelector('[aria-label="窗口关闭行为"] button[value=ask]').click()`
-    );
+    await js(`{
+      const group = document.querySelector('.settings-picker select');
+      if (group) {
+        group.value = 'window';
+        group.dispatchEvent(new Event('change', { bubbles:true }));
+      } else document.querySelector('.settings-index [aria-controls=preference-window]').click();
+    }`);
+    await wait(`document.querySelector('[aria-label="窗口关闭行为"] button[value=tray]').checkVisibility()`);
+    await js(`document.querySelector('[aria-label="窗口关闭行为"] button[value=tray]').focus()`);
+    window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Home' });
+    window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Home' });
+    await wait(`document.activeElement === document.querySelector('[aria-label="窗口关闭行为"] button[value=ask][aria-pressed=true]')`);
     await wait(`!document.querySelector('[aria-label="窗口关闭行为"] button[value=ask]').disabled`);
     assert.equal((await preferences()).closeAction, 'ask');
     const saved = JSON.parse(await fs.readFile(path.join(app.getPath('userData'), 'desktop-settings.json'), 'utf8'));

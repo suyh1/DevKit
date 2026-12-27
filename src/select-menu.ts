@@ -16,6 +16,7 @@ function installSelectMenu() {
     menu.tabIndex = -1;
     menu.setAttribute('aria-label', select.getAttribute('aria-label') || select.labels?.[0]?.firstChild?.textContent?.trim() || '选择选项');
     const choices = [...select.options].filter(option => !option.hidden && !option.closest('optgroup[hidden]'));
+    const initial = choices.findIndex(option => option.selected);
     let active = -1;
     const rows = choices.map((option, index) => {
       const row = document.createElement('div');
@@ -41,7 +42,12 @@ function installSelectMenu() {
       active = index;
       rows[index].dataset.active = '';
       menu.setAttribute('aria-activedescendant', rows[index].id);
-      if (scroll) rows[index].scrollIntoView({ block: 'nearest' });
+      if (scroll) {
+        // Scroll this popup only. Moving its underlying form would dismiss it.
+        const box = rows[index].getBoundingClientRect(), frame = menu.getBoundingClientRect();
+        if (box.bottom > frame.bottom - 4) menu.scrollTop += box.bottom - frame.bottom + 4;
+        if (box.top < frame.top + 4) menu.scrollTop += box.top - frame.top - 4;
+      }
     }
     function choose(index: number) {
       const choice = choices[index];
@@ -53,9 +59,11 @@ function installSelectMenu() {
     }
     const listeners = new AbortController();
     function close(focus = false) {
+      if (listeners.signal.aborted) return;
+      const returnFocus = focus || document.activeElement === menu;
       listeners.abort(); menu.remove(); dismiss = undefined;
       select.removeAttribute('aria-expanded');
-      if (focus && select.isConnected) select.focus({ preventScroll: true });
+      if (returnFocus && select.isConnected && !select.closest('[hidden], [inert]')) select.focus({ preventScroll: true });
     }
     let prefix = '', lastTyped = 0;
     menu.onkeydown = event => {
@@ -90,7 +98,7 @@ function installSelectMenu() {
     else menu.style.top = (rect.bottom + 3) + 'px';
     menu.showPopover(); select.setAttribute('aria-expanded', 'true');
     menu.focus({ preventScroll: true });
-    const current = choices.findIndex(option => option.selected && !option.matches(':disabled'));
+    const current = enabled.includes(initial) ? initial : -1;
     highlight(current < 0 ? enabled[0] : current);
     dismiss = close;
     menu.addEventListener('toggle', event => { if ((event as ToggleEvent).newState === 'closed') close(); }, { signal: listeners.signal });

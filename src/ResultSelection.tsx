@@ -1,15 +1,34 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 export default function ResultSelection({
   children,
+  className = "editor-body output-body",
   onCopy,
 }: {
   children: ReactNode;
+  className?: string;
   onCopy: (value: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [selection, setSelection] = useState<{ text: string; x: number; y: number }>();
+  const button = useRef<HTMLButtonElement>(null);
+  const [selection, setSelection] = useState<{ text: string; x: number; top: number; bottom: number }>();
+  useLayoutEffect(() => {
+    const control = button.current;
+    if (!selection || !control) return;
+    function place() {
+      if (!control || !selection) return;
+      const { width, height } = control.getBoundingClientRect();
+      const above = selection.top - height - 6;
+      const below = selection.bottom + 6;
+      control.style.left = Math.max(6, Math.min(innerWidth - width - 6, selection.x)) + 'px';
+      control.style.top = Math.max(5, Math.min(innerHeight - height - 6, above >= 5 ? above : below)) + 'px';
+    }
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(control);
+    return () => observer.disconnect();
+  }, [selection]);
   useEffect(() => {
     function update() {
       const selected = window.getSelection();
@@ -41,17 +60,18 @@ export default function ResultSelection({
           bottom = Math.min(bottom, box.top + el.clientTop + el.clientHeight);
         }
       }
-      const rect = Array.from(range.getClientRects()).find(box =>
+      const visible = Array.from(range.getClientRects()).filter(box =>
         Math.min(box.right, right) > Math.max(box.left, left) &&
         Math.min(box.bottom, bottom) > Math.max(box.top, top));
-      if (!rect || container.closest('[inert], [hidden]')) {
+      if (!visible.length || container.closest('[inert], [hidden]')) {
         setSelection(undefined);
         return;
       }
       setSelection({
         text: selected.toString(),
-        x: Math.max(6, Math.min(innerWidth - 100, Math.max(left, rect.left))),
-        y: Math.max(4, Math.max(top, rect.top) - 36),
+        x: Math.max(left, visible[0].left),
+        top: Math.max(top, visible[0].top),
+        bottom: Math.min(bottom, visible[visible.length - 1].bottom),
       });
     }
     const observer = new ResizeObserver(update);
@@ -67,13 +87,14 @@ export default function ResultSelection({
     };
   }, []);
   return (
-    <div className="editor-body output-body" ref={ref}>
+    <div className={className} ref={ref}>
       {children}
       {selection?.text &&
         createPortal(
           <button
             className="selection-copy"
-            style={{ left: selection.x, top: selection.y }}
+            ref={button}
+            type="button"
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => onCopy(selection.text)}
           >

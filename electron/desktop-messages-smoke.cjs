@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { BrowserWindow, dialog } = require('electron');
+const { app, BrowserWindow, dialog } = require('electron');
 const { createServer } = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -114,14 +114,15 @@ async function verifyRestore(window, installation, output) {
     const encrypted = path.join(installation, '备份 1.dkcfg');
     const originalSave = dialog.showSaveDialog;
     const toggle = () => run(window, `document.querySelector('${panel} .backup-protection input').click()`);
-    const fillPasswords = () => run(window, `document.querySelectorAll('${panel} .backup-protection input[type=password]').forEach(el => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, 'local-test-dkcfg-123');
+    const fillPasswords = (value = 'local-test-dkcfg-123') => run(window, `document.querySelectorAll('${panel} .config-secrets input[type=password]').forEach(el => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(value)});
       el.dispatchEvent(new Event('input', { bubbles: true }));
     })`);
     try {
       await verifyConfigDownload(window, installation, output, panel);
       window.setSize(...size);
       await toggle();
+      await wait(() => run(window, `document.querySelectorAll('${panel} .config-secrets input[type=password]').length === 2`));
       await fillPasswords();
       dialog.showSaveDialog = async () => ({ canceled: false, filePath: encrypted });
       await click(window, panel, '另存加密备份');
@@ -129,6 +130,11 @@ async function verifyRestore(window, installation, output) {
       assert.equal((await fs.readFile(encrypted)).subarray(0,5).toString(), 'DKCFG');
       assert.equal(await run(window, `document.querySelector('${panel} input[type=password]').value`), '');
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [encrypted] });
+      await fillPasswords('incorrect-test-key');
+      await click(window, panel, '恢复加密备份');
+      await wait(() => run(window, `document.querySelector('${panel}')?.innerText.includes('口令错误') && document.activeElement === document.querySelector('${panel} input[type=password]')`));
+      assert.ok(await run(window, `[...document.querySelectorAll('${panel} input[type=password]')].every(input => !input.value)`));
+      assert.equal((await run(window, 'window.devkitProjects.request("storage")')).data.pending, undefined);
       await fillPasswords();
       await click(window, panel, '恢复加密备份');
       await wait(() => run(window, `document.querySelector('${confirmation} h2')?.textContent === '恢复配置并重启 DevKit？'`));
@@ -206,7 +212,7 @@ async function verifyRestore(window, installation, output) {
     }
     const staging = path.join(installation, 'configs', '.devkit-restore');
     assert.equal((await fs.readdir(staging)).some(name => name.startsWith('stage-')), false);
-    await click(window, panel, '知道了');
+    await click(window, panel, '完成');
     console.log('Configuration restore uses themed confirmation at desktop and narrow widths, preserves paths and focus, and cancels a restart when editing continues.');
   } finally {
     dialog.showOpenDialog = originalOpen;
@@ -239,43 +245,98 @@ async function verifyRemote(window, output) {
       await wait(() => run(popup, '!!document.querySelector(".confirm-dialog[open] footer")'));
       assert.equal(await run(popup, 'typeof window.devkitDesktop'), 'undefined');
       assert.equal(await run(popup, 'document.documentElement.dataset.theme'), 'dark');
+      if (label.startsWith('放弃更改并')) {
+        const intent = label.slice(-2);
+        assert.equal(await run(popup, 'document.querySelector(".confirm-dialog h2").textContent'), intent+'远程工作台？');
+        assert.equal(BrowserWindow.getAllWindows().filter(w => !w.isDestroyed() && w.getParentWindow() === remote).length, 1);
+        await wait(() => popup.isVisible());
+        await run(popup, 'new Promise(resolve => requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+        await fs.writeFile(path.join(output, 'remote-confirmation-'+intent+'.png'), (await popup.webContents.capturePage()).toPNG());
+      }
       try { await click(popup, '.confirm-dialog[open]', label); }
       catch (error) { if (!popup.isDestroyed()) throw error; }
       await wait(() => popup.isDestroyed());
     };
     assert.equal(await run(remote, 'typeof window.devkitDesktop'), 'undefined');
+    const originalUrl = remote.webContents.getURL();
     await edit();
     remote.webContents.reload();
     const popup = await note();
     await wait(() => run(popup, '!!document.querySelector(".confirm-dialog[open] footer")'));
+    assert.equal(await run(popup, 'document.querySelector(".confirm-heading small").textContent'), new URL(url).host);
+    assert.equal(await run(popup, 'document.querySelector(".confirm-dialog h2").textContent'), '刷新远程工作台？');
+    assert.equal(await run(popup, 'document.activeElement.textContent'), '继续编辑');
     await fs.writeFile(path.join(output, 'remote-confirmation.png'), (await popup.webContents.capturePage()).toPNG());
     await choose('继续编辑');
     assert.equal(await run(remote, 'document.querySelector("input").value'), '保留草稿');
+    assert.equal(await run(remote, 'document.activeElement === document.querySelector("input")'), true);
+    await run(remote, 'document.querySelector("a").click()');
+    const navigationPrompt = await note();
+    await wait(() => navigationPrompt.isVisible());
+    app.quit();
+    assert.equal(await run(navigationPrompt, 'document.querySelector(".confirm-dialog h2").textContent'), '离开远程工作台？');
+    navigationPrompt.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+    await wait(() => navigationPrompt.isDestroyed());
+    assert.equal(remote.webContents.getURL(), originalUrl);
+    assert.equal(await run(remote, 'document.activeElement === document.querySelector("input") && document.activeElement.value'), '保留草稿');
     await run(remote, 'document.querySelector("a").click()');
     await choose('继续编辑');
     assert.equal(await run(remote, 'document.querySelector("input").value'), '保留草稿');
     await run(remote, 'document.querySelector("a").click()');
-    await choose('放弃并继续');
+    await choose('放弃更改并离开');
     await wait(() => !remote.isDestroyed() && remote.webContents.getURL() === url + '/next').catch(error => {
       throw new Error(`远程页面未继续跳转，实际地址为 ${remote.isDestroyed() ? '窗口已关闭' : remote.webContents.getURL()}`, { cause: error });
     });
     await wait(() => run(remote, '!!document.querySelector("input")'));
     await edit();
     await run(remote, 'location.replace("/replaced")');
-    await choose('放弃并继续');
+    await choose('放弃更改并离开');
     await wait(() => remote.webContents.getURL() === url + '/replaced');
     assert.equal(remote.webContents.navigationHistory.getAllEntries().length, 2);
     await wait(() => run(remote, '!!document.querySelector("input")'));
     await edit();
     remote.webContents.reload();
-    await choose('放弃并继续');
+    await note();
+    app.quit();
+    assert.equal(await run(remote, 'document.querySelector("input").value'), '保留草稿');
+    await choose('放弃更改并刷新');
     await wait(() => run(remote, 'document.querySelector("input")?.value === ""'));
+    // Quitting during a reload prompt must not close the window or keep
+    // the next quit request waiting on the interrupted attempt.
     await edit();
+    app.quit();
+    const closingPrompt = await note();
+    await wait(() => closingPrompt.isVisible());
+    remote.webContents.reload();
+    assert.equal(await run(closingPrompt, 'document.querySelector(".confirm-dialog h2").textContent'), '关闭远程工作台？');
+    await choose('继续编辑');
+    assert.equal(await run(remote, 'document.querySelector("input").value'), '保留草稿');
+    assert.equal(await run(remote, 'document.activeElement === document.querySelector("input")'), true);
+    console.log('Remote reload keeps the window open and permits a fresh quit with a new draft.');
+    await run(remote, `window.attempts = 0;
+      navigation.addEventListener('navigate', event => {
+        if (event.destination.url.endsWith('/blocked') && ++window.attempts % 2 === 0) event.preventDefault();
+      });
+      location.replace('/blocked');`);
+    await choose('放弃更改并离开');
+    await wait(() => run(remote, 'window.attempts === 2'));
+    assert.equal(await run(remote, 'document.querySelector("input").value'), '保留草稿');
+    remote.webContents.reload();
+    const afterCancel = await note();
+    await wait(() => afterCancel.isVisible());
+    assert.equal(await run(afterCancel, 'document.querySelector(".confirm-dialog h2").textContent'), '刷新远程工作台？');
+    await choose('继续编辑');
+    await run(remote, "location.replace('/blocked')");
+    await choose('放弃更改并离开');
+    await wait(() => run(remote, 'window.attempts === 4'));
+    remote.close();
+    await note();
     remote.close();
     await choose('继续编辑');
     assert.equal(await run(remote, 'document.querySelector("input").value'), '保留草稿');
+    console.log('Blocked navigation cannot approve a later refresh or close. Escape and cancellation preserve the draft and focus.');
     remote.close();
-    await choose('放弃并继续');
+    await choose('放弃更改并关闭');
     await wait(() => remote.isDestroyed());
     console.log('Remote reload, navigation and close preserve or discard drafts using the same trusted DevKit confirmation.');
   } finally {

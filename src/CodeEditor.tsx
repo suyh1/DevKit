@@ -3,8 +3,21 @@ import { Component, lazy, Suspense, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import Skeleton from './Skeleton';
 
-export type EditorLanguage = 'json' | 'javascript' | 'typescript' | 'html' | 'xml' | 'java' | 'css' | 'yaml' | 'toml' | 'shell' | 'sql' | 'nginx' | 'markdown' | 'diff' | 'text';
-export type CodeEditorProps = { onReady?: (view: import('@codemirror/view').EditorView | null) => void; value: string; onChange?: (value: string) => void; label: string; language?: EditorLanguage; readOnly?: boolean; wrap?: boolean; placeholder?: string; tabSize?: number };
+export type EditorLanguage = 'json' | 'javascript' | 'typescript' | 'html' | 'xml' | 'java' | 'css' | 'yaml' | 'toml' | 'properties' | 'shell' | 'sql' | 'nginx' | 'markdown' | 'diff' | 'text';
+export type CodeEditorProps = {
+  dialect?:string;
+  annotations?: import('./editor-annotations').SourceAnnotation[];
+  diagnosticLines?: number[];
+  preserveLineEndings?: boolean;
+  unit?: 'percent' | 'unicode' | 'entity';
+  separatorLine?: number;
+  highlightLine?: number;
+  marks?: {from:number;to:number;active?:boolean;empty?:boolean}[];
+  highlightEnd?: number;
+  /** Offsets within the selected lines, normalized to LF. */
+  highlightCells?: { from: number; to: number }[];
+  onCursor?: (from: number, to: number, line: number) => void;
+  onReady?: (view: import('@codemirror/view').EditorView | null) => void; value: string; onChange?: (value: string) => void; label: string; language?: EditorLanguage; readOnly?: boolean; wrap?: boolean; placeholder?: string; tabSize?: number };
 const Editor = lazy(() => import('./CodeEditorView'));
 class EditorRecovery extends Component<{ children: ReactNode; editor: CodeEditorProps }, { failed: boolean }> {
   state = { failed: false };

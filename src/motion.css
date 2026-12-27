@@ -757,8 +757,8 @@ details.motion-details[data-motion-expanding="false"] > :not(summary) {
     translate: 0 0;
   }
 }
-@media (max-width: 760px) {
-  .app .sidebar {
+@media (max-width: 1023px) {
+  .app[data-drawer] .sidebar {
     display: flex !important;
     transform: translateX(0);
     transition:

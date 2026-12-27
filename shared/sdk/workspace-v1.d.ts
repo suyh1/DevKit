@@ -28,6 +28,7 @@ declare module 'devkit:v1/Confirmation' {
       detail: ReactNode;
       confirm: string;
       cancel?: string;
+      primary?: boolean;
       slide?: boolean;
       context?: string;
       dismissOnly?: boolean;
@@ -443,7 +444,7 @@ declare module 'devkit:v1/HostPathPicker' {
     entries: { name: string; path: string; directory: boolean }[] };
   export default function HostPathPicker(props: { name: string; kind: 'directory' | 'file';
     request(directory: string): Promise<RemoteDirectory>; close(): void; select(path: string): void;
-    systemPicker?: () => void }): import('react').JSX.Element;
+    purpose?: string; hint?: string; systemPicker?: () => void }): import('react').JSX.Element;
 }
 
 declare module 'devkit:v1/directory' {

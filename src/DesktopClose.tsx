@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import SegmentedControl from './SegmentedControl';
 import { Monitor, X } from 'lucide-react';
 
@@ -10,11 +10,16 @@ export function CloseChoice({ onDone, initialError = '' }: { onDone: () => void;
     [busy, setBusy] = useState(false);
   const heading = useId(),
     description = useId();
-  useEffect(() => {
-    dialog.current?.showModal();
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
     cancel.current?.focus();
-    return () => dialog.current?.close();
+    // Close before React removes the dialog so the browser can return focus.
+    return () => element?.close();
   }, []);
+  useLayoutEffect(() => {
+    if (!busy && error && dialog.current?.open) cancel.current?.focus();
+  }, [busy, error]);
   async function choose(action: 'cancel' | 'tray' | 'quit') {
     if (busy) return;
     setBusy(true);
@@ -48,7 +53,10 @@ export function CloseChoice({ onDone, initialError = '' }: { onDone: () => void;
         </span>
         <h2 id={heading}>关闭 DevKit</h2>
       </div>
-      <p id={description}>最小化到托盘会继续保留当前草稿、请求和共享服务。需要把文本任务留到下次使用时，可在退出前通过顶部「工作区」保存。</p>
+      <div id={description} className="confirm-detail close-description">
+        <strong>最小化到托盘会保留当前草稿、请求和共享服务。</strong>
+        <span>如需下次继续编辑文本任务，请在退出前通过顶部「工作区」保存。</span>
+      </div>
       <label className="close-remember">
         <input className="form-check" type="checkbox" checked={remember} disabled={busy} onChange={(event) => setRemember(event.target.checked)} />
         记住我的选择，可在“偏好设置”中修改
@@ -74,6 +82,8 @@ export function CloseChoice({ onDone, initialError = '' }: { onDone: () => void;
 }
 
 export function WindowCloseSetting() {
+  const section = useRef<HTMLElement>(null);
+  const restoreFocus = useRef(false);
   const [action, setAction] = useState<'ask' | 'tray' | 'quit'>('ask'),
     [busy, setBusy] = useState(true),
     [error, setError] = useState('');
@@ -103,7 +113,17 @@ export function WindowCloseSetting() {
       window.removeEventListener('devkit:close-setting-changed', load);
     };
   }, []);
+  useLayoutEffect(() => {
+    if (busy || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    // Disabled buttons lose focus during an IPC write. Respect any subsequent
+    // navigation and return to the persisted choice, even if saving failed.
+    if (document.activeElement === document.body) {
+      section.current?.querySelector<HTMLButtonElement>('button[aria-pressed=true]')?.focus({ preventScroll: true });
+    }
+  }, [busy]);
   async function change(value: typeof action) {
+    restoreFocus.current = !!section.current?.contains(document.activeElement);
     setBusy(true);
     setError('');
     try {
@@ -116,15 +136,15 @@ export function WindowCloseSetting() {
     }
   }
   return (
-    <section id="preference-window" tabIndex={-1} className="settings-section">
+    <section ref={section} id="preference-window" tabIndex={-1} className="settings-section">
       <h2>
         <Monitor size={17} />
         窗口与托盘
       </h2>
-      <div className="setting-row">
+      <div className="setting-row preference-group">
         <span>
           <strong>点击关闭按钮时</strong>
-          <small>{window.devkitDesktop ? '托盘菜单可重新打开或退出；退出时仍保护未保存的草稿' : '此设置仅支持桌面端'}</small>
+          <small>{window.devkitDesktop ? '最小化后 DevKit 继续运行，可以用托盘菜单重新打开或退出。退出时会提示处理未保存的草稿。' : '此设置仅支持桌面端'}</small>
         </span>
         <SegmentedControl label="窗口关闭行为" value={action} disabled={busy || !window.devkitDesktop}
           onChange={value => void change(value)} options={[

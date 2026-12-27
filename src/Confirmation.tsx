@@ -7,10 +7,22 @@ import { FileWarning, X } from 'lucide-react';
 import './confirmation.css';
 import { CloseChoice } from './DesktopClose';
 
-type Options = { title: string; detail: ReactNode; confirm: string; cancel?: string; slide?: boolean; context?: string; dismissOnly?: boolean; alternative?: { label: string; choose: () => void } };
+type Options = { title: string; detail: ReactNode; confirm: string; cancel?: string; primary?: boolean; slide?: boolean; context?: string; dismissOnly?: boolean; alternative?: { label: string; choose: () => void } };
 type Request = (options: Options) => Promise<boolean>;
 const ConfirmationContext = createContext<Request | null>(null);
 const ResetOverlayContext = createContext(() => {});
+const UnsavedTabs = createContext<{ current: string[] } | null>(null);
+
+// The desktop close event can arrive while another dialog has focus.
+// Only show the labels already visible in the tab strip.
+export function useUnsavedTabLabels(tabs: { name: string; unsaved?: boolean }[]) {
+  const labels = useContext(UnsavedTabs);
+  useLayoutEffect(() => {
+    if (!labels) return;
+    labels.current = tabs.filter(tab => tab.unsaved).map(tab => tab.name);
+    return () => { labels.current = []; };
+  }, [labels, tabs]);
+}
 export const useResetOverlays = () => useContext(ResetOverlayContext);
 
 export function useConfirmation() {
@@ -44,15 +56,16 @@ export function ConfirmationDialog({ options, settle, sequence = 0 }: { options:
   return <dialog ref={dialog} className="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby={heading} aria-describedby={description} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); settle(false); } }} onCancel={event => { event.preventDefault(); settle(false); }}>
     <button className="icon-button confirm-close" aria-label={options.dismissOnly ? '关闭提示' : options.cancel || '继续编辑'} onClick={() => settle(false)}><X size={17} /></button>
     <div className="confirm-heading"><span className="confirm-icon"><FileWarning size={21} /></span><div>{options.context && <small>{options.context}</small>}<h2 id={heading}>{options.title}</h2></div></div>
-    <p id={description}>{options.detail}</p>
+    <div className="confirm-detail" id={description} data-text={typeof options.detail === 'string' || undefined}>{options.detail}</div>
     {options.slide && <label className="slide-confirm">拖到最右端并松开以确认<input aria-label="滑动确认强制终止" type="range" min={0} max={100} defaultValue={0} onPointerDown={e => { const bounds = e.currentTarget.getBoundingClientRect(); slideStart.current = e.clientX <= bounds.left + bounds.width * .2 ? e.pointerId : null; e.currentTarget.setPointerCapture(e.pointerId); }} onPointerCancel={e => { slideStart.current = null; e.currentTarget.value = '0'; }} onPointerUp={e => { if (slideStart.current === e.pointerId && e.currentTarget.valueAsNumber === 100) settle(true); else e.currentTarget.value = '0'; slideStart.current = null; }} onKeyDown={e => { if (e.key === 'Enter' && e.currentTarget.valueAsNumber === 100) settle(true); }} /></label>}
     <footer className={options.alternative ? 'confirm-choices' : undefined}>{!options.dismissOnly && <button ref={cancel} className="confirm-cancel" onClick={() => settle(false)}>{options.cancel || '继续编辑'}</button>}
       {options.alternative && <button className="run-button" onClick={() => { options.alternative?.choose(); settle(true); }}>{options.alternative.label}</button>}
-      <button ref={options.dismissOnly ? cancel : undefined} className={options.dismissOnly ? 'run-button' : 'confirm-discard'} onClick={() => settle(true)}>{options.confirm}</button></footer>
+      <button ref={options.dismissOnly ? cancel : undefined} className={options.dismissOnly ? 'run-button' : options.primary ? 'confirm-discard confirm-primary' : 'confirm-discard'} onClick={() => settle(true)}>{options.confirm}</button></footer>
   </dialog>;
 }
 
 export function ConfirmationProvider({ children }: { children: ReactNode }) {
+  const affected = useRef<string[]>([]);
   const [closeChoice, setCloseChoice] = useState<{ error?: string } | null>(null);
   const [options, setOptions] = useState<(Options & { sequence: number }) | null>(null);
   const [copyEpoch, setCopyEpoch] = useState(0);
@@ -76,11 +89,19 @@ export function ConfirmationProvider({ children }: { children: ReactNode }) {
     setCloseChoice(null);
     const reload = intent === 'reload';
     const options = intent === 'restore'
-      ? { title: '有未保存的更改', detail: '恢复配置需要重启 DevKit。可以取消本次恢复并继续编辑，或放弃未保存的更改并继续恢复。', confirm: '放弃更改并恢复' }
+      ? { title: '有未保存的更改', detail: '恢复配置需要重启 DevKit，未保存的编辑将丢失。已保存的工作区文件不受影响。', confirm: '放弃更改并恢复' }
       : reload
         ? { title: '重新加载工作台？', detail: '当前还有未保存的更改。重新加载会放弃这些更改，已保存的文件不会受到影响。', confirm: '放弃并重新加载' }
         : { title: '关闭 DevKit？', detail: '当前还有未保存的更改。关闭后这些更改将被放弃，已保存的文件不会受到影响。', confirm: '放弃并关闭' };
-    void request({ context: '未保存的更改', ...options }).then(allow => window.devkitDesktop?.answerClose(allow));
+    const names = affected.current;
+    const detail = <>
+      {!!names.length && <div className="confirm-affected">
+        <strong>未保存的任务（{names.length}）</strong>
+        <ul>{names.map((name, index) => <li key={index}>{name}</li>)}</ul>
+      </div>}
+      {options.detail}
+    </>;
+    void request({ ...options, detail }).then(allow => window.devkitDesktop?.answerClose(allow));
   }), [request, settle]);
-  return <ResetOverlayContext.Provider value={resetOverlays}><ConfirmationContext.Provider value={request}>{children}<ManualCopy key={copyEpoch} />{closeChoice ? <CloseChoice initialError={closeChoice.error} onDone={() => setCloseChoice(null)} /> : <MotionPresence kind="dialog" present={!!(options)}>{options && <ConfirmationDialog options={options} sequence={options.sequence} settle={settle} />}</MotionPresence>}</ConfirmationContext.Provider></ResetOverlayContext.Provider>;
+  return <ResetOverlayContext.Provider value={resetOverlays}><ConfirmationContext.Provider value={request}><UnsavedTabs.Provider value={affected}>{children}</UnsavedTabs.Provider><ManualCopy key={copyEpoch} />{closeChoice ? <CloseChoice initialError={closeChoice.error} onDone={() => setCloseChoice(null)} /> : <MotionPresence kind="dialog" present={!!(options)}>{options && <ConfirmationDialog options={options} sequence={options.sequence} settle={settle} />}</MotionPresence>}</ConfirmationContext.Provider></ResetOverlayContext.Provider>;
 }

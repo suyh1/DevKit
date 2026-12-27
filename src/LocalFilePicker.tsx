@@ -17,7 +17,8 @@ type Props = {
 
 export default function LocalFilePicker({ label, hint, showSelection = true, accept, disabled, directory, onFiles }: Props) {
   const host = useRef<HTMLDivElement>(null);
-  const hintId = useId();
+  const hintId = useId(), statusId = useId();
+  const instructions = hint || (directory ? '选择本机目录，包含子目录中的文件' : accept);
   const [dragging, setDragging] = useState(false);
   const [selection, setSelection] = useState<{ name: string; detail: string }>();
   useCardLight(host, Boolean(hint) && !disabled, '.file-drop-target');
@@ -25,7 +26,7 @@ export default function LocalFilePicker({ label, hint, showSelection = true, acc
   function select(files: File[]) {
     if (disabled || !files.length) return;
     const [first] = files;
-    if (!hint && showSelection)
+    if (showSelection && (directory || !hint))
       setSelection({
         name: directory ? first.webkitRelativePath.split('/')[0] || first.name : first.name,
         detail: directory ? files.length + ' 个文件' : first.size.toLocaleString() + ' 字节',
@@ -66,12 +67,12 @@ export default function LocalFilePicker({ label, hint, showSelection = true, acc
           className="sr-only"
           type="file"
           aria-label={label}
-          aria-describedby={hint ? hintId : undefined}
+          aria-describedby={[instructions && hintId, selection && statusId].filter(Boolean).join(" ") || undefined}
           accept={accept}
           disabled={disabled}
           multiple={directory}
           ref={(node) => {
-            if (directory) node?.setAttribute('webkitdirectory', '');
+            node?.toggleAttribute('webkitdirectory', !!directory);
           }}
           onChange={change}
         />
@@ -79,10 +80,10 @@ export default function LocalFilePicker({ label, hint, showSelection = true, acc
           <Icon size={hint ? 28 : 15} />
         </span>
         <span className="file-picker-label">{label}</span>
-        {hint && <small id={hintId}>{hint}</small>}
-        {hint && <MotionDrop active={dragging} />}
+        {instructions && <small id={hintId} className={!hint && directory ? 'sr-only' : undefined}>{instructions}</small>}
+        {hint && !directory && <MotionDrop active={dragging} />}
       </label>
-      {selection && <FileMeta name={selection.name} encoding={selection.detail} />}
+      {selection && <div role="status" id={statusId}><FileMeta name={selection.name} encoding={selection.detail} /></div>}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { assetPath, isAppUrl, validateSave, lanPortalUrl } = require('./policy.cjs');
+const { assetPath, isAppUrl, validateSave, saveDialogOptions, lanPortalUrl } = require('./policy.cjs');
 
 test('only the packaged app origin is trusted', () => {
   assert.equal(isAppUrl('devkit://app/index.html'), true);
@@ -26,4 +26,12 @@ test('LAN windows only open HTTP(S) shared-workspace module URLs', () => {
     assert.throws(() => lanPortalUrl(url, 'jar'));
   }
   assert.throws(() => lanPortalUrl('http://host/', 'projects'));
+});
+
+test('工具另存显示格式和扩展名，文件名包含多个点时仅按最后一段筛选', () => {
+  assert.deepEqual(saveDialogOptions('docs.1-压缩包差异.csv'), {
+    title: '另存 CSV 文件', defaultPath: 'docs.1-压缩包差异.csv',
+    filters: [{ name: 'CSV 文件 (.csv)', extensions: ['csv'] }],
+  });
+  assert.deepEqual(saveDialogOptions('output').filters, []);
 });

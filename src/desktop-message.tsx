@@ -4,7 +4,7 @@ import type { Extension } from './AppearanceExtensions';
 import { normalizeThemeStyle, syncThemes, themePair } from './themes';
 import './theme.css';
 
-type Message = { themes?:Extension[]; title: string; detail: string; confirm: string; cancel?: string; context?: string; dismissOnly?: boolean };
+type Message = { themes?:Extension[]; title: string; detail: string; confirm: string; cancel?: string; primary?: boolean; context?: string; dismissOnly?: boolean };
 const desktop = (window as Window & {
   devkitMessage?: { get: () => Promise<Message>; answer: (allow: boolean) => void };
 }).devkitMessage;
@@ -26,7 +26,7 @@ if (desktop) {
   void desktop.get().then(message => {
     syncThemes((message.themes ?? []).filter(e=>e.surfaces.includes('desktop')));
     apply();
-    const detail = <span className="desktop-message">{message.detail}</span>;
+    const detail = <span tabIndex={0} className="desktop-message">{message.detail}</span>;
     createRoot(document.getElementById('root')!).render(<ConfirmationDialog options={{ ...message, detail }} settle={desktop.answer} />);
   }).catch(error => {
     console.error(error);

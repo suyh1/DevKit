@@ -486,9 +486,15 @@ export function MotionGroup({
       if (!group || !layer || !group.getClientRects().length) return;
       const active = group.querySelector<HTMLElement>(selectedItem);
       if (!active) {
+        // An invisible, translated highlight still extends a scroll container.
+        // Remove its box when filtering out the last match.
+        layer.hidden = true;
         layer.style.opacity = "0";
+        selected = null;
+        initialized = false;
         return;
       }
+      layer.hidden = false;
       const changed = selected !== active;
       selected = active;
       const hard = !initialized;

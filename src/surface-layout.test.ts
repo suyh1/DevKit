@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupPalette, nextPaletteGroup, tabRange } from './surface-layout';
+import { canFocusResult, groupPalette, nextPaletteGroup, tabRange } from './surface-layout';
 import { editorSplit, toolFamilies, toolFamily } from './tool-layout';
 import { coreTools } from './tools';
 
@@ -40,6 +40,38 @@ describe('tool surfaces', () => {
     expect(toolFamily('ulid', 'parse')).toBe('inspect');
     expect(toolFamily('snowflake', 'generate')).toBe('generate');
     expect(toolFamily('external-demo')).toBeUndefined();
+  });
+
+  it('rechecks task visibility and focus ownership when a worker finishes', () => {
+    const control = (ancestor = '') => ({
+      closest: (selector: string) => ancestor && selector.includes(ancestor) ? {} : null,
+    });
+    const body = control();
+    const run = control();
+    const menu = control('[popover]');
+    const dialog = control('dialog[open]');
+    const tab = control();
+    const document = { body, activeElement: run };
+    const panel = {
+      isConnected: true,
+      ownerDocument: document,
+      contains: (element: typeof run) => [run, menu, dialog].includes(element),
+    };
+    const eligible = (ancestor = '') =>
+      canFocusResult({ ...panel, ...control(ancestor) } as unknown as HTMLElement);
+
+    expect(eligible()).toBe(true);
+    for (const active of [menu, dialog, tab]) {
+      document.activeElement = active;
+      expect(eligible()).toBe(false);
+    }
+    document.activeElement = body;
+    expect(eligible()).toBe(true);
+    expect(eligible('[hidden]')).toBe(false);
+    expect(eligible('[inert]')).toBe(false);
+    panel.isConnected = false;
+    expect(eligible()).toBe(false);
+    expect(canFocusResult(null)).toBe(false);
   });
 
   it('reserves space for two documents and the handle in either panel', () => {

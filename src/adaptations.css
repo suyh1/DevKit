@@ -43,6 +43,14 @@
   border-radius: 0.6rem;
   max-width: calc(100vw - 12px);
 }
+.action-popover.\:popover-open {
+  /* The polyfill exposes a class before the first toggle event. */
+  position:fixed;
+  left:0;
+  top:0;
+  display:grid;
+  z-index:100;
+}
 .action-popover:popover-open {
   display: grid;
 }

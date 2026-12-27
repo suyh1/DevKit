@@ -48,18 +48,28 @@ export default function FloatingDetails({
         const host = event.currentTarget;
         const visible = panel.current.matches(':popover-open');
         stopWatching.current?.();
-        if (host.open && !visible) {
+        if (host.open) {
           if (!surfaceHostVisible(host)) { host.open = false; return; }
           if (title.current) title.current.textContent = panelTitle || host.querySelector('summary')?.textContent?.trim() || '详情';
-          panel.current.showPopover();
+          if (!visible) panel.current.showPopover();
           stopWatching.current = followSurfaceHost(host, active => { if (!active) host.open = false; });
           panel.current.querySelector<HTMLButtonElement>('.floating-details-close')?.focus({ preventScroll: true });
-        } else if (!host.open && visible) panel.current.hidePopover();
+        } else if (visible) panel.current.hidePopover();
         onToggle?.(event);
       }}
     >
-      {cloneElement(trigger, { 'aria-controls': id, 'aria-haspopup': 'dialog' },
-        trigger.props.children, <AppWindow className="floating-details-icon" size={14} aria-hidden />)}
+      {cloneElement(trigger, {
+        'aria-controls': id,
+        'aria-haspopup': 'dialog',
+        onKeyDown: (event) => {
+          trigger.props.onKeyDown?.(event);
+          // The summary still has focus until the native toggle event opens the panel.
+          if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || !details.current?.open) return;
+          event.preventDefault();
+          event.stopPropagation();
+          close();
+        },
+      }, trigger.props.children, <AppWindow className="floating-details-icon" size={14} aria-hidden />)}
       <section
         id={id}
         ref={panel}
@@ -78,8 +88,10 @@ export default function FloatingDetails({
             close();
           }
         }}
-        onToggle={(event) => {
-          if (event.target === event.currentTarget && !event.currentTarget.matches(':popover-open') && details.current)
+        onBeforeToggle={(event) => {
+          // A queued close event can outlive a quick reopen from the summary.
+          // Mirror native light dismissal before the next activation instead.
+          if (event.target === event.currentTarget && event.newState === 'closed' && details.current)
             details.current.open = false;
         }}
       >

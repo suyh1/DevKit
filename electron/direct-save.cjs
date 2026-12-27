@@ -1,3 +1,4 @@
+const { basename } = require('node:path');
 const { PassThrough } = require('node:stream');
 const { randomUUID } = require('node:crypto');
 const { dialog } = require('electron');
@@ -54,7 +55,7 @@ module.exports = function directSave(window) {
         opened.reject(saveError(error));
       });
       try { await opened.promise; } catch (error) { cancel(key); throw error; }
-      return key;
+      return input.includeName === true ? {key, name:basename(result.filePath)} : key;
     }
     const sink = sinks.get(input.key);
     if (!sink) throw new Error('直传保存已结束。');

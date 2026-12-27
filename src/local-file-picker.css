@@ -1,6 +1,7 @@
 .local-file-picker { min-width: 0; }
 .local-file-picker[data-expanded=false] { max-width: 100%; }
-.local-file-picker > .file-meta { max-width: min(100%, 36ch); padding: 4px 0 0; border: 0; background: transparent; }
+.local-file-picker > [role=status] { min-width:0; max-width:100%; }
+.local-file-picker > [role=status] > .file-meta { max-width: min(100%, 36ch); padding: 4px 0 0; border: 0; background: transparent; }
 .file-pick-button, input[type=file]::file-selector-button, .local-file-picker .file-drop-target {
   position: relative; display: inline-flex; align-items: center; justify-content: center;
   gap: 8px; min-height: 36px; padding: 6px 12px; min-width: 0;

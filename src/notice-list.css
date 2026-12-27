@@ -1,10 +1,11 @@
-.notice-list { color: var(--muted); font-size: 12px; line-height: 1.7; }
-.notice-list > summary { cursor: pointer; }
-.notice-list > ul {
-  max-height: min(18dvh, 120px);
-  overflow: auto;
-  margin: 4px 0 0;
-  padding: 2px 4px 2px 20px;
-  overflow-wrap: anywhere;
+.notice-list { color:var(--muted); font-size:13px; line-height:1.6; min-width:0; }
+.notice-list > summary { cursor:pointer; padding:4px 0; }
+.notice-list > ol {
+  max-height:min(30dvh,244px); overflow:auto; overscroll-behavior:contain;
+  margin:4px 0 0; padding:0 8px; border-radius:8px; background:var(--soft);
 }
-.notice-list li + li { margin-top: 4px; }
+.notice-list li { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:8px 2px; }
+.notice-list li > span { overflow-wrap:anywhere; min-width:0; white-space:pre-wrap; user-select:text; }
+.notice-list li + li { border-top:1px solid var(--line); }
+.notice-list li .icon-button { flex:none; }
+.notice-list > small { display:block; padding:4px; }

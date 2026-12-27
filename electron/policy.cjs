@@ -30,6 +30,18 @@ function validateSave(value) {
   return bytes === undefined ? { text, filename } : { bytes, filename };
 }
 
+// Only called with a validated, leaf-only file name. Keep the default
+// extension intact when the system dialog offers to rename a result.
+function saveDialogOptions(filename) {
+  const extension = path.extname(filename).slice(1);
+  const type = extension.toUpperCase();
+  return {
+    title: type ? `另存 ${type} 文件` : '另存文件',
+    defaultPath: filename,
+    filters: extension ? [{ name: `${type} 文件 (.${extension})`, extensions: [extension] }] : [],
+  };
+}
+
 function lanPortalUrl(address, module) {
   if (typeof address !== 'string' || address.length > 2048 || !['jar', 'nginx'].includes(module)) throw new Error('共享主机地址无效。');
   const url = new URL(address);
@@ -38,4 +50,4 @@ function lanPortalUrl(address, module) {
   return url;
 }
 
-module.exports = { origin, csp, isAppUrl, assetPath, validateSave, lanPortalUrl };
+module.exports = { origin, csp, isAppUrl, assetPath, validateSave, saveDialogOptions, lanPortalUrl };

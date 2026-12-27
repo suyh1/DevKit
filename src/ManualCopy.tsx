@@ -1,3 +1,4 @@
+import { modShortcut } from './platform-keys';
 import { TextArea } from './TextControl';
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -5,7 +6,7 @@ export default function ManualCopy() {
   const [text, setText] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null),
     input = useRef<HTMLTextAreaElement>(null),
-    heading = useId();
+    heading = useId(), description = useId();
   useEffect(() => {
     const open = (event: Event) =>
       setText((event as CustomEvent<string>).detail);
@@ -31,6 +32,7 @@ export default function ManualCopy() {
       ref={dialog}
       className="manual-copy-dialog"
       aria-labelledby={heading}
+      aria-describedby={description}
       onCancel={(event) => {
         event.preventDefault();
         setText(null);
@@ -47,9 +49,8 @@ export default function ManualCopy() {
           ×
         </button>
       </header>
-      <p>
-        浏览器未允许自动复制。下方文本已选中，请按 Ctrl+C（Mac 使用
-        ⌘C），或使用右键菜单复制。
+      <p id={description}>
+        无法自动复制。文本已选中，请按 <kbd>{modShortcut('C')}</kbd> 或使用右键菜单复制。
       </p>
       <TextArea
         ref={input}
@@ -61,7 +62,7 @@ export default function ManualCopy() {
       <footer>
         <button
           className="secondary-button"
-          onClick={() => input.current?.select()}
+          onClick={() => { input.current?.focus(); input.current?.select(); }}
         >
           全选文本
         </button>

@@ -24,10 +24,21 @@ export function useContentWidth(ref: RefObject<HTMLElement | null>) {
 // when the active item is the last in a long list.
 export function tabRange(width: number, length: number, active: number) {
   const minWidth = 144;
-  const count = width && length * minWidth > width
-    ? Math.min(length, Math.max(1, Math.floor((width - 44) / minWidth))) : length;
+  // Leave extra room for the selected title and its unsaved / running indicator.
+  const reserved = active >= 0 && length > 1 ? 96 : 0;
+  const count = width && length * minWidth + reserved > width
+    ? Math.min(length, Math.max(1, Math.floor((width - 68 - reserved) / minWidth))) : length;
   const start = Math.max(0, Math.min(length - count, active - Math.floor(count / 2)));
   return { start, end: start + count, overflow: count < length };
+}
+
+// A worker may finish after the user moved to a tab, a menu or a dialog.
+// Re-check on the animation frame, once focus restoration has run.
+export function canFocusResult(workbench: HTMLElement | null) {
+  if (!workbench?.isConnected || workbench.closest('[hidden], [inert]')) return false;
+  const { activeElement, body } = workbench.ownerDocument;
+  return !activeElement || activeElement === body ||
+    (workbench.contains(activeElement) && !activeElement.closest('dialog[open], [popover]'));
 }
 
 export function focusVisible(element?: HTMLElement | null, block: ScrollLogicalPosition = 'nearest') {
@@ -57,4 +68,31 @@ export function nextPaletteGroup(entries: { action: string }[], index: number, d
   if (!starts.length) return 0;
   const current = Math.max(0, starts.filter(start => start <= index).length - 1);
   return starts[(current + direction + starts.length) % starts.length];
+}
+
+// The reorder dialog is modal and replaces the popover in the top layer.
+// Reopen at the same search, folded groups and scroll offset on either rail.
+export function saveDirectoryPosition(panel: RefObject<HTMLElement | null>, reopen: () => void) {
+  const selector = '.category-tool-list, .shared-panel-scroll';
+  const list = panel.current?.querySelector(selector);
+  const top = list?.scrollTop ?? 0;
+  const closed = [...(list?.querySelectorAll('details:not([open])') ?? [])].map(node => node.getAttribute('data-group'));
+  return (id?: string) => {
+    reopen();
+    requestAnimationFrame(() => {
+      const list = panel.current?.querySelector(selector);
+      if (!list) return;
+      for (const group of list.querySelectorAll('details')) {
+        if (closed.includes(group.dataset.group ?? '')) group.open = false;
+      }
+      list.scrollTop = top;
+      const match = id && [...list.querySelectorAll<HTMLButtonElement>('[data-workspace]')].find(row => row.dataset.workspace === id);
+      if (match) {
+        const group = match.closest('details');
+        if (group) group.open = true;
+        match.focus({ preventScroll: true });
+        match.scrollIntoView({ block: 'nearest' });
+      } else panel.current?.querySelector('input')?.focus({ preventScroll: true });
+    });
+  };
 }
