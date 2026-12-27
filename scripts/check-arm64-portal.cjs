@@ -12,6 +12,7 @@ async function checkDropdown(page, engine) {
   const native = await select.evaluate(el => getComputedStyle(el).appearance === 'base-select');
   assert.equal(native, engine === 'chromium', 'Exercise both the native picker and the compatibility menu');
   for (const index of [1, 0]) {
+    const style = await select.locator('option').nth(index).getAttribute('value');
     await select.click();
     const option = native ? select.locator('option').nth(index) : page.locator('.select-menu [role=option]').nth(index);
     await option.waitFor({ state: 'visible' });
@@ -22,12 +23,14 @@ async function checkDropdown(page, engine) {
     const rect = await option.boundingBox();
     await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
     await page.waitForFunction(({ el, index }) => el.selectedIndex === index, { el: await select.elementHandle(), index });
+    await page.waitForFunction(value => document.documentElement.dataset.themeStyle === value, style);
   }
   await page.locator('.portal-appearance > summary').click();
   console.log(engine, native ? 'native picker' : 'compatibility menu', 'stayed open for 750 ms on each of two clicks, both selections applied');
 }
 
 async function checkButton(page, engine) {
+  await page.locator('.jar-instance .jar-advanced > summary').click();
   await page.getByRole('button', { name: '替换服务文件', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '替换服务文件' });
   await dialog.getByRole('button', { name: '停止服务并继续' }).click();
@@ -61,12 +64,22 @@ async function main() {
   assert.equal(process.arch, 'arm64');
   await fs.mkdir(output, { recursive: true });
   const { portalFixture } = await import('../electron/portal-fixture.mjs');
-  const fixture = await portalFixture(root);
+  const fixture = await portalFixture(root, { bindAddress: '127.0.0.1' });
   try {
     await fixture.host.start({ ...fixture.options, host: '127.0.0.1', services: {
       ...fixture.options.services, jar: { enabled: true, edit: true, control: true },
     } });
+    // A clean host has only the default style. Publish one test palette through
+    // the portal fixture, as in electron/portal-smoke.cjs, without touching the store.
+    const { samples } = require('../electron/theme-fixtures.cjs');
+    const readRuntime = fixture.plugins.runtime;
+    let shareTheme = false;
+    fixture.plugins.runtime = () => {
+      const snapshot = readRuntime();
+      return shareTheme ? { ...snapshot, extensions: [...(snapshot.extensions ?? []), { ...samples[0], sharedWith: ['portal'] }] } : snapshot;
+    };
     for (const type of [chromium, firefox]) {
+      shareTheme = false;
       const browser = await type.launch({ headless: false });
       try {
         const engine = type.name();
@@ -75,9 +88,18 @@ async function main() {
         await page.goto('http://127.0.0.1:' + fixture.options.port + '/#jar');
         await page.locator('.portal-login input[type=password]').fill(fixture.options.password);
         await page.locator('.portal-login button[type=submit]').click();
+        const styles = page.getByLabel('共享页面主题风格');
+        await styles.waitFor({ state: 'attached' });
+        assert.deepEqual(await styles.locator('option').evaluateAll(options => options.map(o => o.value)), ['default']);
+        assert.equal(await styles.inputValue(), 'default');
+        shareTheme = true;
+        await page.reload();
+        await styles.locator('option').nth(1).waitFor({ state: 'attached' });
+        assert.deepEqual(await styles.locator('option').evaluateAll(options => options.map(o => o.value)), ['default', samples[0].id]);
         await checkDropdown(page, engine);
         await checkButton(page, engine);
         await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click();
+        await page.locator('.jar-instance .jar-advanced > summary:focus').waitFor();
       } finally { await browser.close(); }
     }
   } finally { await fixture.close(); }
