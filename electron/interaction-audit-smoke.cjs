@@ -66,7 +66,25 @@ module.exports = function interactionAudit(window, output) {
   };
   const clearInput = async () => {
     await js(`document.querySelector('${pane} .document-tabs button[aria-label="编辑原文"]')?.click()`);
-    await js(`document.querySelector('${pane} .rp-input-menu > button')?.click()`);
+    const inputMenu = `document.querySelector('${pane} .rp-input-menu > button')`;
+    if (await js(`!!${inputMenu}`)) {
+      // Revealing source can scroll the trigger under the toolbar. Let any
+      // ancestor scroll settle before opening the menu, which dismisses on scroll.
+      await wait(`new Promise(resolve => requestAnimationFrame(() => {
+        const trigger = ${inputMenu};
+        if (!trigger?.checkVisibility()) return resolve(false);
+        const hit = rect => trigger.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+        if (!hit(trigger.getBoundingClientRect())) {
+          trigger.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+        }
+        const first = trigger.getBoundingClientRect();
+        requestAnimationFrame(() => {
+          const rect = trigger.getBoundingClientRect();
+          resolve(trigger.checkVisibility() && rect.top === first.top && rect.left === first.left && hit(rect));
+        });
+      }))`);
+      await js(`${inputMenu}.click()`);
+    }
     await wait(`document.querySelector('${pane} button[aria-label="清空输入"]')?.checkVisibility()`);
     await js(`document.querySelector('${pane} button[aria-label="清空输入"]').click()`);
   };
