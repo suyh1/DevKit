@@ -58,6 +58,25 @@ app.once('browser-window-created', (_event, window) => {
 async function verify(window) {
   const { adapterTypes } = await import('../shared/plugin-contract-v2.mjs');
   const js = code => window.webContents.executeJavaScript(code, true);
+  const afterPaint = () => js(`new Promise(done => requestAnimationFrame(() => {
+    const width = innerWidth;
+    requestAnimationFrame(() => done([width, innerWidth]));
+  }))`);
+  // Electron can discard the renderer stack. Report only the contract ID and
+  // structural state, never the evaluated source, file contents or page text.
+  async function checkStep(id, step, action) {
+    try { await action(); }
+    catch (cause) {
+      const state = await js(`({
+        width: innerWidth, drawer: !!document.querySelector('.app[data-drawer]'),
+        expanded: !!document.querySelector('.category-trigger[aria-expanded=true]'),
+        tools: document.querySelectorAll('.category-panel:not([inert]) .category-tool').length,
+        tasks: document.querySelectorAll('.task-pane:not([hidden])').length,
+        files: document.querySelectorAll('.task-pane:not([hidden]) input[type=file]').length
+      })`).catch(() => null);
+      throw new Error(id + ' · ' + step + '失败 ' + JSON.stringify(state), { cause });
+    }
+  }
   const query = selector => 'document.querySelector(' + JSON.stringify(selector) + ')';
   const wait = async (condition, label, milliseconds = 10_000) => {
     const until = Date.now() + milliseconds;
@@ -76,7 +95,7 @@ async function verify(window) {
       for (const width of [390, 1360]) {
         await resize(window, width);
         // Let the hidden window paint the new viewport before checking transition opacity.
-        await js('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
+        await afterPaint();
         await wait(query(selector) + '?.checkVisibility({opacityProperty:true,visibilityProperty:true})',
           id + ' 在 ' + width + 'px 下不可见', 3000);
         const geometry = await js(`(() => {
@@ -431,6 +450,14 @@ async function verify(window) {
     await checkLayout(slot, pane);
   }
 
+  // Restoring the native window after 1360px emulation can switch to drawer
+  // navigation. Let resize handlers settle before opening the first category.
+  if (pages.length && tools.length) {
+    const widths = await afterPaint();
+    const [nativeWidth] = window.getContentSize();
+    assert.ok(!window.webContents.debugger.isAttached() && widths.every(width => Math.abs(width - nativeWidth) <= 1),
+      '进入工具前应恢复原生窗口宽度 ' + nativeWidth + '，实测 ' + widths.join('、'));
+  }
   await require('./plugin-test-suite.cjs').desktop('workspace-contract').checkDraft({ js, query, wait });
 
   const pane = '.task-pane:not([hidden])';
@@ -442,7 +469,7 @@ async function verify(window) {
       await wait(query(card(id)), '未找到同名工具 ' + id);
       await js(query(card(id) + ' .card-star[title="新建独立任务"]') + '.click()');
       await wait(find('h1') + '?.textContent === ' + JSON.stringify(entry.name), id + ' 打开工具失败');
-    } else await nav.openTool(entry.name);
+    } else await checkStep(id, '导航打开工具', () => nav.openTool(entry.name));
     if (interactive) return;
     await wait(find('.run-button'), id + ' 未加载运行入口');
     const added = packages.some(item => item.newTools?.includes(id.split('/').at(-1)));
@@ -452,7 +479,7 @@ async function verify(window) {
         console.log(id + ' · 已加载文件工具，缺少对应的文件样例，未执行。');
         continue;
       }
-      await require('./analysis-file-smoke.cjs')(window, pane, id);
+      await checkStep(id, '文件样例', () => require('./analysis-file-smoke.cjs')(window, pane, id));
     } else {
       // Workbenches expose examples in the editor footer, the document
       // command strip, or its input popover. Select only a visible control.
