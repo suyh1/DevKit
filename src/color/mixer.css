@@ -1,0 +1,209 @@
+.color-workbench .color-mix-controls {
+  padding: 10px var(--rp-pad);
+}
+.color-workbench .color-mixer,
+.color-workbench .color-mix-panels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--color-gap);
+  align-items: start;
+}
+.color-workbench .color-mixer {
+  grid-template-columns: minmax(0, 1fr);
+}
+.color-workbench .color-mixer[data-table='true'] {
+  grid-template-columns: minmax(0, 0.8fr) minmax(570px, 1.2fr);
+}
+.color-mixer .color-mixed > .color-sample {
+  height: clamp(164px, 28dvh, 345px);
+  width: auto;
+  margin: var(--rp-pad);
+}
+.color-mixed[data-current='true'] h2:after {
+  display: inline-block;
+  vertical-align: middle;
+  margin-inline-start: 8px;
+  content: '当前';
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--tint);
+  color: var(--accent);
+  font-size: 12px;
+}
+.color-workbench .color-mixed header button {
+  flex-direction: row-reverse;
+}
+.color-workbench .color-mixing {
+  grid-column: 1/-1;
+}
+.color-mixing header .color-number {
+  margin-inline-start: auto;
+}
+.color-axis {
+  padding: var(--rp-pad);
+  display: grid;
+  gap: 13px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.color-axis input[type='range'] {
+  width: calc(100% - 100% / 11 + 18px);
+  margin-inline: calc(100% / 22 - 9px);
+  appearance: none;
+  border-radius: 12px;
+  height: 20px;
+  min-height: 20px;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.color-axis input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 3px solid white;
+  box-shadow:
+    0 0 0 1px #10172570,
+    0 1px 4px #0004;
+  background: transparent;
+}
+.color-axis input[type='range']::-moz-range-thumb {
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #10172570;
+  background: transparent;
+}
+.color-mix-band {
+  display: grid;
+  grid-template-columns: repeat(11, minmax(0, 1fr));
+}
+.color-mix-band button {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border: none;
+  border-radius: 8px;
+  padding: 0 3px;
+  background: none;
+  color: var(--text);
+  gap: 8px;
+}
+.color-mix-band button .color-sample {
+  height: clamp(100px, 15dvh, 190px);
+}
+.color-mix-band .color-check {
+  position: absolute;
+  left: 50%;
+  top: calc(50% - 14px);
+  transform: translate(-50%, -50%);
+}
+.color-mix-band button:hover .color-sample {
+  outline: 2px solid var(--accent);
+}
+.color-workbench .color-mixer[data-table='true'] .color-mix-panels {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.color-mixer[data-table='true'] .color-mixed[data-current='true'] {
+  grid-row: 1;
+}
+.color-mixer[data-table='true'] .color-mixing {
+  grid-row: 2;
+}
+.color-mixer[data-table='true'] .color-mixed > .color-sample {
+  height: clamp(100px, 16dvh, 207px);
+}
+.color-mixer[data-table='true'] .color-mix-band {
+  display: none;
+}
+.color-mixer[data-table='true'] .color-axis input[type='range'] {
+  margin-inline: 0;
+  width: 100%;
+}
+.color-steps-table {
+  overflow: auto;
+}
+.color-steps-table table {
+  width: 100%;
+  color: var(--text);
+  border-collapse: collapse;
+  text-align: start;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.color-steps-table :is(td, th) {
+  padding: 5px 12px;
+  text-align: start;
+  font-weight: 500;
+}
+.color-steps-table thead th {
+  background: var(--soft);
+  color: var(--muted);
+  padding-block: 11px;
+}
+.color-steps-table tbody tr {
+  border-top: 1px solid var(--line);
+}
+.color-steps-table tbody tr[data-active='true'] {
+  background: var(--tint);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.color-steps-table .color-sample {
+  height: 25px;
+  min-width: 85px;
+  border-radius: 5px;
+}
+.color-steps-table td:nth-child(2) {
+  width: 20%;
+}
+.color-steps-table :is(td, th):last-child {
+  text-align: center;
+}
+@container color-tool (max-width:900px) {
+  .color-workbench .color-mixer[data-table='true'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .color-workbench .color-mixer[data-table='true'] .color-mix-panels {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .color-mixer[data-table='true'] .color-mix-band {
+    display: grid;
+  }
+  .color-mixer[data-table='true'] .color-axis input[type='range'] {
+    margin-inline: calc(100% / 22 - 9px);
+    width: calc(100% - 100% / 11 + 18px);
+  }
+  .color-mixer .color-mixed > .color-sample {
+    height: clamp(140px, 19dvh, 180px);
+    margin: 10px;
+  }
+  .color-mix-band button .color-sample {
+    height: clamp(70px, 11dvh, 100px);
+  }
+  .color-workbench .color-axis {
+    padding: 12px;
+  }
+  .color-steps-table :is(td, th) {
+    padding-inline: 7px;
+  }
+}
+@container color-tool (max-width:570px) {
+  .color-workbench .color-axis {
+    overflow: auto;
+    grid-template-columns: minmax(484px, 1fr);
+  }
+  .color-workbench .color-mix-panels {
+    gap: 8px;
+  }
+  .color-workbench .color-mixed header {
+    padding: 9px;
+    gap: 4px;
+  }
+  .color-workbench .color-mixed header button {
+    padding: 0;
+  }
+  .color-workbench .color-mixed > .color-sample {
+    height: 100px;
+  }
+  .color-steps-table table {
+    min-width: 500px;
+  }
+}

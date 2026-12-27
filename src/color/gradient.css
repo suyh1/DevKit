@@ -1,0 +1,179 @@
+.color-workbench .color-gradient-content {
+  padding: var(--rp-pad);
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.color-workbench .color-gradient-image {
+  height: clamp(275px, 38dvh, 470px);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px #12161d14;
+}
+.color-gradient-image > div,
+.color-gradient-rail > div {
+  border-radius: inherit;
+  height: 100%;
+}
+.color-gradient-scale {
+  padding: 20px 14px 10px;
+}
+.color-gradient-rail {
+  height: 20px;
+  position: relative;
+  border-radius: 12px;
+}
+.color-gradient-rail .color-stop-handle {
+  position: absolute;
+  top: 50%;
+  display: block;
+  transform: translate(-50%, -50%);
+  width: 22px;
+  height: 22px;
+  border: 3px solid white;
+  padding: 0;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1px #1d2630a1,
+    0 2px 4px #12162044;
+  touch-action: none;
+}
+.color-gradient-rail .color-stop-handle[data-fixed='false'] {
+  cursor: ew-resize;
+}
+.color-gradient-rail .color-stop-handle[aria-pressed='true'] {
+  z-index: 1;
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.color-workbench .color-gradient-bounds {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.color-workbench .color-gradient-inspector {
+  align-items: stretch;
+}
+.color-workbench .color-stop-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  padding: 9px;
+}
+.color-workbench .color-stop-row {
+  display: grid;
+  grid-template-columns: 4.15em minmax(0, 1fr) auto 28px;
+  gap: 7px;
+  align-items: center;
+  position: relative;
+  padding: 7px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+}
+.color-workbench .color-stop-row[data-active='true'] {
+  background: var(--tint);
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--line));
+}
+.color-workbench .color-stop-row .color-field-row {
+  width: 100%;
+  padding: 4px 6px;
+  gap: 5px;
+}
+.color-workbench .color-stop-row .color-field-row input.color-value-input {
+  min-width: 0;
+  flex: 1 1 1px;
+}
+.color-workbench .color-stop-row .icon-button {
+  width: 28px;
+  min-height: 30px;
+  padding: 1px;
+}
+.color-workbench .color-stop-row .color-number input {
+  width: 6ch;
+}
+.color-workbench :is(.color-stop-name, .color-endpoint) {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.color-workbench .color-endpoint {
+  text-align: end;
+  grid-column: 3;
+  padding-inline-end: 7px;
+}
+.color-workbench .color-code-editor {
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 10px;
+}
+.color-workbench .color-code-editor :is(.motion-editor-stage, .code-editor, .cm-editor) {
+  height: auto;
+  min-height: 0;
+  max-height: none;
+}
+.color-workbench .color-code-editor .cm-scroller {
+  max-height: max(200px, 45dvh);
+  overflow: auto;
+}
+.color-workbench .color-gradient-desk {
+  grid-template-columns: minmax(0, 1fr) clamp(386px, 29%, 470px);
+}
+@container color-tool (max-width:900px) {
+  .color-workbench .color-gradient-desk {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .color-workbench .color-gradient-image {
+    height: clamp(165px, 27dvh, 360px);
+  }
+  .color-workbench .color-gradient-scale {
+    padding-block: 16px 7px;
+  }
+  .color-workbench .color-gradient-content {
+    padding: 12px;
+  }
+  .color-workbench .color-stop-list {
+    gap: 3px;
+    padding: 7px;
+  }
+  .color-workbench .color-stop-row {
+    padding: 5px 7px;
+  }
+  .color-workbench .color-gradient-rail {
+    height: 15px;
+  }
+}
+@container color-tool (max-width:400px) {
+  .color-workbench .color-stop-row {
+    grid-template-columns: minmax(0, 1fr) auto 26px;
+    gap: 6px;
+  }
+  .color-workbench .color-stop-name {
+    grid-column: 1/-1;
+  }
+  .color-workbench .color-endpoint {
+    grid-column: 2;
+  }
+}
+@container color-tool (max-width:301px) {
+  .color-workbench .color-stop-row {
+    grid-template-columns: minmax(0, 1fr) 26px;
+  }
+  .color-workbench .color-stop-row .color-field {
+    grid-column: 1/-1;
+  }
+  .color-workbench .color-stop-row .color-number {
+    justify-self: start;
+  }
+  .color-workbench .color-endpoint {
+    grid-column: 1/-1;
+    text-align: start;
+  }
+}
+
+@container color-tool (max-width:900px) {
+  .color-workbench[data-color-tool='color-gradient'] .color-commands .color-quick {
+    display: none;
+  }
+  .color-workbench .color-gradient-image {
+    height: clamp(148px, 22dvh, 296px);
+  }
+}

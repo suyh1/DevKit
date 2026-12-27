@@ -1,0 +1,97 @@
+.color-picker-plane {
+  padding: var(--rp-pad);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.color-plane {
+  position: relative;
+  border-radius: 10px;
+  height: clamp(250px, 36dvh, 426px);
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  background-image: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent);
+  box-shadow: inset 0 0 0 1px #1216191a;
+}
+.color-plane:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+.color-plane i {
+  pointer-events: none;
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  border: 3px solid white;
+  box-shadow:
+    0 0 0 1px #16192499,
+    0 2px 5px #0003;
+}
+.color-workbench .color-hsv .color-hue[type='range'] {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 24px;
+  min-height: 24px;
+  background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+  border-radius: 14px;
+}
+.color-workbench .color-hue::-webkit-slider-thumb {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border: 3px solid #fff;
+  background: transparent;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1px #16192499,
+    0 2px 4px #0002;
+}
+.color-workbench .color-hue::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 3px solid #fff;
+  background: transparent;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #16192499;
+}
+.color-selected {
+  font-size: 13px;
+}
+.color-selected .color-sample {
+  width: 82px;
+  height: 46px;
+}
+@container color-tool (min-width:760px) and (max-width:900px) {
+  .color-workbench .color-convert[data-library='false'] {
+    grid-template-columns: minmax(0, 1fr) 320px;
+  }
+  .color-workbench .color-convert[data-library='false'] .color-formats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .color-plane {
+    height: clamp(174px, 36dvh, 330px);
+  }
+  .color-workbench .color-convert .color-formats button {
+    min-height: 37px;
+    padding-block: 5px;
+  }
+}
+@container color-tool (max-width:759px) {
+  .color-plane {
+    height: clamp(188px, 42cqw, 330px);
+  }
+  .color-picker-plane {
+    padding: 14px;
+  }
+  .color-workbench .color-hsv .rp-line {
+    gap: 6px;
+  }
+  .color-workbench .color-selected .color-sample {
+    width: 42px;
+    height: 32px;
+  }
+}

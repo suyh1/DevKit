@@ -52,6 +52,8 @@ app
     let action = 'drag';
     let continuations = 0;
     const live = new Set();
+    const toolbar = [];
+    let keyboardReadout;
     class TestOverlay extends BrowserWindow {
       constructor(options) {
         super(options);
@@ -59,10 +61,16 @@ app
         this.once('closed', () => live.delete(this));
       }
       async press(index) {
-        const [x, y] = await this.webContents.executeJavaScript(`(() => {
+        const [x, y, state] = await this.webContents.executeJavaScript(`(() => {
           const box=document.querySelectorAll('button')[${index}].getBoundingClientRect();
-          return [Math.round(box.left+box.width/2),Math.round(box.top+box.height/2)];
+          const status=document.querySelector('#guidance');
+          return [Math.round(box.left+box.width/2),Math.round(box.top+box.height/2),{
+            size: document.querySelector('strong').textContent,
+            guidance: status.textContent,
+            reachable: status.getBoundingClientRect().bottom <= box.top && box.bottom <= innerHeight
+          }];
         })()`);
+        toolbar.push(state);
         for (const type of ['mouseDown', 'mouseUp'])
           this.webContents.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 });
       }
@@ -84,10 +92,27 @@ app
           mouse('mouseDown', 150, 100);
           mouse('mouseUp', 150, 100);
         } else if (action === 'keyboard') {
-          for (const keyCode of ['Space', 'Right', 'Down', 'Down', 'Enter']) {
+          for (const keyCode of ['Space', 'Right', 'Down', 'Down']) {
             this.webContents.sendInputEvent({ type: 'keyDown', keyCode });
             this.webContents.sendInputEvent({ type: 'keyUp', keyCode });
           }
+          void this.webContents
+            .executeJavaScript(
+              `(() => {
+            const size=document.getElementById('dimensions');
+            const lens=document.getElementById('lens');
+            const a=size.getBoundingClientRect(), b=lens.getBoundingClientRect();
+            return {
+              size: size.textContent,
+              clear: a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top,
+              passive: getComputedStyle(lens).pointerEvents==='none'
+            };
+          })()`,
+            )
+            .then((value) => {
+              keyboardReadout = value;
+              this.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' });
+            });
         } else {
           mouse('mouseDown', 340, 160);
           mouse('mouseMove', 100, 60);
@@ -113,6 +138,7 @@ app
     action = 'keyboard';
     const keyboard = nativeImage.createFromBuffer(Buffer.from(await capture(owner)));
     assert.deepEqual(keyboard.getSize(), { width: 2, height: 4 });
+    assert.deepEqual(keyboardReadout, { size: '2 × 4 像素', clear: true, passive: true });
     action = 'cancel';
     assert.equal(await capture(owner), null);
     assert.equal(live.size, 0);
@@ -171,13 +197,19 @@ app
     };
     const stitched = nativeImage.createFromBuffer(Buffer.from(await direct(owner, 'scroll')));
     assert.equal(calls, 8);
+    assert.deepEqual(
+      toolbar.map((entry) => entry.size),
+      [200, 200, 300, 400].map((h) => '已拼接 480 × ' + h + ' 像素'),
+    );
+    assert.match(toolbar[0].guidance, /1\/4/);
+    assert.match(toolbar[1].guidance, /未匹配/);
+    assert.ok(toolbar.every((entry) => entry.reachable));
     assert.deepEqual(stitched.getSize(), { width: 480, height: 400 });
     const expected = require('./capture-scroll.cjs').crop(
       { pixels: raw, width: 1280, height: 1040 },
       [200, 120, 480, 400],
     );
-    for (let i = 0; i < expected.length; i += 4)
-      [expected[i], expected[i + 2]] = [expected[i + 2], expected[i]];
+    for (let i = 0; i < expected.length; i += 4) [expected[i], expected[i + 2]] = [expected[i + 2], expected[i]];
     assert.ok(stitched.toBitmap().equals(expected));
     assert.equal(live.size, 0);
     owner.isDestroyed = () => true; // prevent a warm renderer during the separate pin test
@@ -227,6 +259,18 @@ app
     const closed = new Promise((resolve) => pinned.once('closed', resolve));
     pinned.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
     await closed;
+    assert.equal(live.size, 0);
+    assert.ok((await pin(trusted, keyboard.toPNG())).data);
+    const [tiny] = live;
+    while (!(await tiny.webContents.executeJavaScript('document.images.length'))) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.ok(
+      await tiny.webContents.executeJavaScript(
+        'document.images[0].getBoundingClientRect().right<=document.querySelector("button").getBoundingClientRect().left',
+      ),
+    );
+    tiny.destroy();
     assert.equal(live.size, 0);
     console.log(
       'Passed hidden overlay: window selection, scrolling, pin, shortcut, fallback, exact pixels, keyboard, Escape and cleanup',

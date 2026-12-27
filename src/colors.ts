@@ -97,13 +97,19 @@ export function readableInk(color: Color): string {
   return luminance(bg) > 0.179 ? '#000000' : '#FFFFFF';
 }
 export function mixColors(start: Color, end: Color, amount: number, space = 'srgb'): Color {
-  const t = clamp(amount), a = start.a * (1 - t) + end.a * t;
+  // Whole-percent controls must round identically after swapping endpoints.
+  // Integer weights avoid 1 - 0.7 and sRGB normalization perturbing half bytes.
+  const t = clamp(amount), percent = Math.round(100 * t);
+  const unit = t === percent / 100 ? 100 : 1;
+  const weight = unit === 100 ? percent : t;
+  const left = start.a * (unit - weight), right = end.a * weight, total = left + right;
   const channel = (key: 'r' | 'g' | 'b') => {
-    const first = start[key] / 255, second = end[key] / 255;
-    const mixed = a === 0 ? 0 : ((space === 'linear' ? linearize(first) : first) * start.a * (1 - t) + (space === 'linear' ? linearize(second) : second) * end.a * t) / a;
-    return (space === 'linear' ? delinearize(mixed) : mixed) * 255;
+    if (!total) return 0;
+    if (space !== 'linear') return (start[key] * left + end[key] * right) / total;
+    const value = (linearize(start[key] / 255) * left + linearize(end[key] / 255) * right) / total;
+    return delinearize(value) * 255;
   };
-  return { r: channel('r'), g: channel('g'), b: channel('b'), a };
+  return { r: channel('r'), g: channel('g'), b: channel('b'), a: total / unit };
 }
 export function harmonyColors(base: Color, mode: string): Color[] {
   const { h, s, l } = toHsl(base);
@@ -138,8 +144,9 @@ export function contrastText(value: number) {
   return value.toFixed([3, 4.5, 7].some(n => n !== value && Math.abs(n - value) < 0.005) ? 4 : 2);
 }
 
+export const maxGradientStops = 7;
 export function gradientCss(colors: Color[], angle = 135, type = 'linear', positions?: number[]): string {
-  if (colors.length < 2 || colors.length > 5 || !Number.isFinite(angle)) throw new Error('渐变需要 2–5 个有效色标和有效角度。');
+  if (colors.length < 2 || colors.length > maxGradientStops || !Number.isFinite(angle)) throw new Error(`渐变需要 2–${maxGradientStops} 个有效色标和有效角度。`);
   const offsets = positions ?? colors.map((_, index) => index / (colors.length - 1) * 100);
   if (offsets.length !== colors.length || offsets.some((n, i) => !Number.isFinite(n) || n < 0 || n > 100 || (i > 0 && n < offsets[i - 1]))) {
     throw new Error('色标位置应在 0–100% 之间并依次递增。');

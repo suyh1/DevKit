@@ -128,13 +128,25 @@ function scrolling(overlay, chooseMonitor, target, done, closed, refresh, ownerV
         x: x + Math.max(0, width - 400),
         y: y + 6,
         width: Math.min(396, width),
-        height: 92,
+        height: 120,
       });
       overlay.show();
       refresh();
     } catch {
       fail();
     }
+  });
+  // Only the isolated toolbar can request bounded height changes. It cannot
+  // choose a display, a width, a capture rectangle or move the selection.
+  view.ipc.on('region:toolbar-height', (event, requested) => {
+    if (!box || pending || closed() || event.senderFrame !== view.mainFrame || !Number.isSafeInteger(requested))
+      return;
+    const bounds = overlay.getBounds();
+    const screen = target.display.bounds;
+    const height = Math.min(288, screen.height - 6, Math.max(112, requested));
+    if (bounds.height === height || height <= 0) return;
+    const y = Math.max(screen.y, Math.min(bounds.y, screen.y + screen.height - height));
+    overlay.setBounds({ ...bounds, y, height });
   });
   view.ipc.on('region:next', async (event) => {
     if (!box || pending || closed() || event.senderFrame !== view.mainFrame) return;
@@ -153,9 +165,7 @@ function scrolling(overlay, chooseMonitor, target, done, closed, refresh, ownerV
       if (!closed())
         view.send('region:segment', {
           error:
-            error instanceof CaptureUnconfirmed
-              ? '未确认窗口已隐藏，请重试或完成。'
-              : '取屏失败，请重试或完成。',
+            error instanceof CaptureUnconfirmed ? '未确认窗口已隐藏，请重试或完成。' : '取屏失败，请重试或完成。',
         });
     } finally {
       visibility?.restore();

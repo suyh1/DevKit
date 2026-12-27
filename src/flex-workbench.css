@@ -1,0 +1,260 @@
+.flex-workbench .flex-toolbar .rp-end {
+  display: flex;
+  align-items: center;
+}
+.flex-workbench .flex-options select {
+  font-size: 13px;
+  padding-inline: 8px;
+  min-height: 34px;
+}
+.flex-workbench .flex-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(320px, 46%, 704px);
+  align-items: start;
+  gap: 16px;
+}
+.flex-workbench .flex-columns[data-compare='true'] {
+  grid-template-columns: minmax(0, 1fr) clamp(328px, 33%, 540px);
+}
+.flex-workbench .flex-settings {
+  padding: 14px var(--rp-pad);
+  font-size: 13px;
+}
+.flex-settings label,
+.flex-settings label span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+}
+.flex-settings label span {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding-inline: 6px 8px;
+  gap: 4px;
+}
+.flex-settings label span:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.flex-workbench .flex-settings label input[type='number'] {
+  width: 7ch;
+  min-height: 32px;
+  padding: 0;
+  font: 14px/1.3 var(--font-mono);
+  color: var(--text);
+  text-align: center;
+  border: none;
+  border-radius: 0;
+  outline: none;
+  box-shadow: none;
+  background: none;
+}
+.flex-workbench .flex-error {
+  color: var(--error);
+  padding-block-start: 0;
+}
+.flex-workbench .flex-canvas {
+  margin-inline: var(--rp-pad);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.flex-workbench .flex-scroll {
+  width: 100%;
+  min-height: 0;
+  max-height: clamp(260px, 54dvh, 610px);
+  border-radius: 8px;
+  border: 0;
+  background: var(--soft);
+  overflow: auto;
+  padding: 0;
+  overscroll-behavior-inline: contain;
+}
+.flex-workbench [data-compare='true'] .flex-scroll {
+  background-image: radial-gradient(var(--line) 0.9px, transparent 1px);
+  background-size: 14px 14px;
+}
+.flex-workbench .flex-samples {
+  display: flex;
+  width: max-content;
+  min-width: 100%;
+  justify-content: space-evenly;
+  align-items: start;
+  padding: 20px;
+  gap: 24px;
+}
+.flex-workbench .flex-frame {
+  display: grid;
+  grid-template-columns: max-content;
+  justify-content: center;
+  gap: 8px;
+  min-width: 150px;
+  flex: none;
+  font-size: 13px;
+}
+.flex-workbench .flex-box {
+  justify-self: center;
+  width: max-content;
+  display: grid;
+}
+.flex-frame .flex-size {
+  justify-content: space-between;
+}
+.flex-frame .flex-size strong {
+  padding: 0;
+  color: var(--text);
+  font: 600 14px/1.45 var(--font-ui);
+}
+.flex-frame[data-current='true'] .flex-size strong {
+  color: var(--accent);
+}
+.flex-frame .flex-size .icon-button {
+  width: 26px;
+  height: 26px;
+}
+.flex-workbench .flex-axis {
+  display: flex;
+  width: 100%;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  color: var(--muted);
+  padding: 0;
+  font: 13px/1.45 var(--font-ui);
+}
+.flex-workbench .flex-axis[data-direction='row'] {
+  flex-direction: row-reverse;
+}
+.flex-workbench .flex-frame :is(.flex-size, .flex-axis, .flex-line-count) > * {
+  position: sticky;
+  inset-inline: 20px;
+}
+.flex-workbench .flex-axis b {
+  font-size: 18px;
+  line-height: 1.25;
+  color: var(--accent);
+}
+.flex-workbench .flex-stage {
+  position: relative;
+  outline: 1px dashed color-mix(in srgb, var(--accent) 70%, transparent);
+  outline-offset: -1px;
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+}
+.flex-workbench .flex-stage > div {
+  box-sizing: border-box;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: #1767bd;
+  border-radius: 6px;
+  border: none;
+  color: white;
+  font: 600 15px/1.4 var(--font-mono);
+}
+.flex-workbench .flex-stage > div:nth-child(2) {
+  background: #6d51bb;
+}
+.flex-workbench .flex-stage > div:nth-child(3) {
+  background: #13775e;
+}
+.flex-workbench .flex-line-count {
+  gap: 6px;
+  min-height: 32px;
+  justify-content: space-between;
+}
+.flex-line-count button[aria-pressed='true'],
+.flex-formula footer span {
+  background: var(--tint);
+  color: var(--accent);
+  border-radius: 6px;
+  padding: 3px 6px;
+}
+.flex-workbench .flex-zoom {
+  font-size: 13px;
+  color: var(--muted);
+  padding-block: 9px;
+}
+.flex-workbench .flex-reference {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.flex-workbench .flex-formula dl {
+  display: grid;
+  gap: 10px;
+  padding: var(--rp-pad);
+  font-size: 13px;
+}
+.flex-formula dt {
+  color: var(--muted);
+}
+.flex-formula dl .rp-end {
+  font: 14px/1.5 var(--font-mono);
+  user-select: text;
+}
+.flex-formula > footer strong {
+  color: var(--text);
+}
+@container report (max-width: 930px) {
+  .flex-workbench .flex-settings {
+    gap: 7px;
+    padding: 10px 12px;
+  }
+  .flex-workbench .flex-settings label {
+    gap: 4px;
+  }
+  .flex-workbench .flex-settings label input[type='number'] {
+    width: 6ch;
+  }
+  .flex-workbench .flex-columns,
+  .flex-workbench .flex-columns[data-compare='true'] {
+    grid-template-columns: minmax(0, 1fr) 338px;
+    gap: 12px;
+  }
+  .flex-workbench .flex-options {
+    gap: 7px;
+  }
+  .flex-workbench .flex-options select {
+    padding-inline: 5px;
+  }
+}
+@container report (max-width: 1030px) {
+  .flex-workbench .flex-columns[data-compare='true'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .flex-workbench .flex-columns[data-compare='true'] .flex-reference {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+@container report (max-width: 790px) {
+  .flex-workbench .flex-columns,
+  .flex-workbench .flex-columns[data-compare='true'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .flex-workbench .flex-columns[data-compare='true'] .flex-reference {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .flex-workbench .flex-scroll {
+    max-height: clamp(235px, 46dvh, 490px);
+  }
+}
+@container report (max-width:520px) {
+  .flex-workbench .flex-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .flex-workbench .flex-options .rp-end {
+    grid-column: 1/-1;
+    margin-inline-start: 0;
+  }
+  .flex-workbench .flex-settings .rp-end {
+    margin-inline-start: 0;
+  }
+  .flex-workbench .flex-toolbar .rp-end {
+    margin-inline-start: 0;
+  }
+}

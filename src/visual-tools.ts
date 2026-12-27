@@ -15,6 +15,12 @@ export function makeQr(text: string, options: Options) {
   return qr;
 }
 
+// Centre integer modules and keep a quiet zone of at least four modules per edge.
+export function qrMetrics(count: number, size: number) {
+  const cell = Math.floor(size / (count + 8));
+  return { cell, origin: Math.floor((size - count * cell) / 2) };
+}
+
 const flexChoices = {
   direction: ['row', 'row-reverse', 'column', 'column-reverse'],
   wrap: ['nowrap', 'wrap', 'wrap-reverse'],
@@ -22,19 +28,24 @@ const flexChoices = {
   align: ['stretch', 'flex-start', 'center', 'flex-end'],
 };
 
+export const flexRanges = [
+  ['width', 120, 1200, '宽度'],
+  ['height', 1, 1200, '高度'],
+  ['gap', 0, 100, '间距'],
+] as const;
 
 export function flexStyle(options: Options) {
-  const resolved = { ...defaultOptions['css-flex'], ...options };
+  const resolved: Options = { height: '200', ...defaultOptions['css-flex'], ...options };
   for (const [key, choices] of Object.entries(flexChoices)) {
     if (!choices.includes(resolved[key as keyof typeof flexChoices])) throw new Error('请选择有效的布局参数。');
   }
-  for (const [key, min, max] of [['gap', 0, 100], ['width', 120, 1200]] as const) {
+  for (const [key, min, max, name] of flexRanges) {
     const n = Number(resolved[key]);
-    if (!resolved[key].trim() || !Number.isInteger(n) || n < min || n > max)
-      throw new Error((key === 'gap' ? '间距' : '宽度') + '范围为 ' + min + '–' + max + ' px。');
+    if (typeof resolved[key] !== 'string' || !resolved[key].trim() || !Number.isInteger(n) || n < min || n > max)
+      throw new Error(name + '范围为 ' + min + '–' + max + ' px。');
   }
   return { display: 'flex', flexDirection: resolved.direction, flexWrap: resolved.wrap,
-    justifyContent: resolved.justify, alignItems: resolved.align, gap: resolved.gap + 'px', width: resolved.width + 'px', height: '200px' };
+    justifyContent: resolved.justify, alignItems: resolved.align, gap: Number(resolved.gap) + 'px', width: Number(resolved.width) + 'px', height: Number(resolved.height) + 'px' };
 }
 export function flexCss(options: Options) {
   return flexDeclarations(flexStyle(options));

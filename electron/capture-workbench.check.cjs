@@ -14,9 +14,13 @@ module.exports = async ({ window, js, wait, checkLayout }) => {
   });
   const png = fixture.toPNG();
   let calls = 0;
+  const modes = [];
   const native = require(path.join(process.env.DEVKIT_TEST_APP, 'xcap.node'));
   assert.equal(typeof native.Monitor.prototype.captureImage, 'function');
-  view.ipc.handle('devkit:capture-region', () => ({ data: ++calls === 1 ? png : null }));
+  view.ipc.handle('devkit:capture-region', (_, mode) => {
+    modes.push(mode ?? 'region');
+    return { data: ++calls === 1 ? png : null };
+  });
   try {
     await nav.openTool('屏幕截图');
     await checkLayout('截图入口', root);
@@ -24,6 +28,7 @@ module.exports = async ({ window, js, wait, checkLayout }) => {
     assert.equal(calls, 0);
     await js(el('[aria-label="开始截图"]') + '.click()');
     await wait(el('canvas:not([hidden])') + '?.width===640', '截图导入失败');
+    await wait('document.activeElement===' + el('canvas'), '截图后未聚焦画布');
     await checkLayout('截图画布', root);
     for (const width of [390, 1360]) {
       await require('./shared-viewport.cjs')(window, width);
@@ -67,9 +72,12 @@ module.exports = async ({ window, js, wait, checkLayout }) => {
     await js(el('[aria-label="重做"]') + '.click()');
     await wait(el('[aria-label="撤销"]:enabled'), '未能重做');
     assert.ok(drawn === (await hash()));
+    await js(el('.capture-actions button[value="scroll"]') + '.click()');
+    await wait(el('.capture-actions button[value="scroll"][aria-pressed="true"]'), '滚动方式未切换');
     await js(el('[aria-label="开始截图"]') + '.click()');
     await wait(el('[aria-label="开始截图"]:enabled'), '取消后未恢复');
     assert.equal(calls, 2);
+    assert.deepEqual(modes, ['region', 'scroll']);
     assert.ok(drawn === (await hash()));
     await js('document.querySelector(".task-tab.selected .tab-close")?.click()');
     console.log('Verified standalone screen capture, undo, redo and cancelled replacement');

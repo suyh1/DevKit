@@ -95,7 +95,7 @@ export function transformVisionPixels(
   w: number,
   h: number,
   mode: VisionMode,
-): { data: Uint8ClampedArray<ArrayBuffer>; stats: string } {
+): { data: Uint8ClampedArray<ArrayBuffer>; stats: string; percentage?: string } {
   const total = w * h;
   if (mode === 'low-vision') {
     return { data: boxBlur(src, w, h, 3), stats: `低视力模糊仿真（半径 3px） · ${w}×${h}` };
@@ -142,7 +142,7 @@ export function transformVisionPixels(
       }
     }
     const pct = ((riskCount / Math.max(1, total - transparent)) * 100).toFixed(2);
-    return { data: out, stats: `红绿色盲色度坍塌风险热图 · 风险像素 ${riskCount.toLocaleString()} (${pct}%) · 可见 ${total - transparent}，透明 ${transparent}` };
+    return { data: out, percentage:pct, stats: `红绿色盲色度坍塌风险热图 · 风险像素 ${riskCount.toLocaleString()} (${pct}%) · 可见 ${total - transparent}，透明 ${transparent}` };
   }
 
   let shifted = 0;
@@ -154,8 +154,9 @@ export function transformVisionPixels(
     out[i] = sr; out[i + 1] = sg; out[i + 2] = sb; out[i + 3] = src[i + 3];
   }
   const labels = { deuteranopia: '绿色盲 (Deuteranopia)', protanopia: '红色盲 (Protanopia)', tritanopia: '蓝黄色盲 (Tritanopia)' };
+  const percentage = ((shifted / Math.max(1, total - transparent)) * 100).toFixed(2);
   return {
-    data: out,
-    stats: `${labels[mode]} · 可见 ${total - transparent}，透明 ${transparent} · 显著色偏像素 ${((shifted / Math.max(1, total - transparent)) * 100).toFixed(2)}% · ${w}×${h}`,
+    data: out, percentage,
+    stats: `${labels[mode]} · 可见 ${total - transparent}，透明 ${transparent} · 显著色偏像素 ${percentage}% · ${w}×${h}`,
   };
 }

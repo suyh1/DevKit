@@ -1,0 +1,132 @@
+.qr-workbench {
+  width: 100%;
+  min-width: 0;
+}
+.qr-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  align-items: start;
+  gap: 16px;
+  min-width: 0;
+}
+.qr-workbench .qr-preview {
+  padding: 0;
+  gap: 0;
+}
+.qr-form header .rp-line > span,
+.qr-text > span,
+.qr-choice > span,
+.qr-import > span {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.qr-text,
+.qr-choice {
+  padding: 14px var(--rp-pad);
+}
+.qr-text {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+}
+.qr-form .qr-text textarea.text-control {
+  width: 100%;
+  height: auto;
+  min-height: 52px;
+  max-height: min(30dvh, 390px);
+  padding: 10px 12px;
+  font: 14px/1.65 var(--font-mono);
+  overflow-wrap: anywhere;
+  overflow: auto;
+  resize: vertical;
+}
+.qr-choice {
+  border-top: 1px solid var(--line);
+}
+.qr-choice > span {
+  display: block;
+  margin-top: 6px;
+}
+.qr-choice .segmented-control button {
+  padding-inline: clamp(9px, 1.2cqw, 17px);
+  min-height: 31px;
+}
+.qr-preview .qr-proof {
+  display: grid;
+  place-items: center;
+  background: white;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  min-height: 0;
+  padding: 10px;
+}
+.qr-workbench .qr-proof canvas {
+  display: block;
+  image-rendering: pixelated;
+  box-shadow: none;
+  width: min(100%, 58dvh, 560px);
+  height: auto;
+}
+.qr-preview footer {
+  gap: 6px 18px;
+}
+.qr-preview footer strong {
+  color: var(--text);
+}
+.qr-reader {
+  display: grid;
+  gap: 14px;
+  outline-offset: 4px;
+  border-radius: 14px;
+}
+.qr-reader:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.qr-reader .qr-original {
+  max-width: 100%;
+  max-height: 48dvh;
+  display: block;
+  margin: auto;
+  object-fit: contain;
+}
+.qr-import {
+  padding: 12px var(--rp-pad);
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.qr-selection pre {
+  padding: 14px var(--rp-pad);
+  max-height: 50dvh;
+  overflow: auto;
+}
+@container report (max-width:930px) {
+  .qr-columns {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+  }
+  .qr-form header,
+  .qr-form .qr-choice,
+  .qr-form .qr-text {
+    padding: 9px 12px;
+  }
+  .qr-choice .segmented-control button {
+    padding-inline: 9px;
+  }
+  .qr-workbench .qr-proof canvas {
+    width: min(100%, 47dvh);
+  }
+}
+@container report (max-width:680px) {
+  .qr-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .qr-reader .qr-original {
+    max-height: 26dvh;
+  }
+  .qr-workbench .qr-proof canvas {
+    width: min(100%, 37dvh);
+  }
+}

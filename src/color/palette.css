@@ -1,0 +1,109 @@
+.color-workbench .color-palette-actions {
+  gap: 8px;
+}
+.color-workbench .color-palette-actions .segmented-control {
+  max-width: 100%;
+  width: auto;
+}
+.color-workbench .color-swatches {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 7px;
+  padding: var(--rp-pad);
+}
+.color-workbench .color-swatch {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  color: var(--text);
+  background: none;
+  padding: 0;
+  border: none;
+  border-radius: 9px;
+  text-align: center;
+}
+.color-workbench .color-swatch code {
+  line-height: 20px;
+  padding: 0;
+  background: none;
+  color: inherit;
+}
+.color-workbench .color-swatch .color-sample {
+  height: clamp(120px, 17dvh, 220px);
+}
+.color-workbench .color-swatch .color-check {
+  position: absolute;
+  inset: calc(50% - 15px) auto auto 50%;
+  transform: translate(-50%, -50%);
+}
+.color-palette-main[data-expanded='true'] .color-swatch .color-sample {
+  height: clamp(150px, min(26dvh, 100dvh - 695px), 312px);
+}
+.color-palette-steps .color-swatch .color-sample {
+  height: clamp(108px, 15dvh, 188px);
+}
+.color-workbench .color-swatch:hover .color-sample {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.color-workbench .color-primary-detail .color-formats {
+  grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr));
+}
+.color-workbench .color-source-code summary {
+  font-size: 13px;
+  color: var(--muted);
+  width: fit-content;
+  max-width: 100%;
+}
+.color-workbench .color-source-code .color-code-editor {
+  margin-top: 9px;
+  padding: 12px var(--rp-pad);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 10px;
+}
+@container color-tool (max-width:1070px) {
+  .color-workbench .color-palette-actions.rp-end {
+    margin: 0;
+  }
+  .color-workbench .color-swatches {
+    gap: 4px;
+    padding: 10px;
+  }
+  .color-workbench .color-swatch {
+    gap: 5px;
+  }
+  .color-workbench .color-swatch .color-sample,
+  .color-workbench .color-palette-main[data-expanded='true'] .color-swatch .color-sample {
+    height: clamp(82px, 14dvh, 145px);
+  }
+  .color-workbench .color-palette-steps .color-sample {
+    height: clamp(72px, 11dvh, 128px);
+  }
+  .color-palette-main.report-card > footer {
+    padding-block: 4px;
+  }
+}
+@container color-tool (max-width:610px) {
+  .color-workbench .color-swatches {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+  }
+  .color-workbench .color-swatches[data-steps='true'] {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .color-workbench .color-swatches:is([data-count='2'], [data-count='4']) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .color-workbench .color-palette-steps .color-sample {
+    height: 65px;
+  }
+}
+@container color-tool (max-width:377px) {
+  .color-workbench .color-swatches:not([data-steps='true']) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

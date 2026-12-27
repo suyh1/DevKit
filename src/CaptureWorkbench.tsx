@@ -1,69 +1,94 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
-import {
-  ArrowUpRight,
-  Check,
-  Circle,
-  Copy,
-  Crop,
-  Download,
-  Grid2X2,
-  ImagePlus,
-  PenLine,
-  Pin,
-  Pipette,
-  Redo2,
-  Scan,
-  Square,
-  Type,
-  Undo2,
-  ZoomIn,
-  ZoomOut,
-} from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { Copy, Download, ImagePlus, Pin, Redo2, Scan, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
+import { useContentWidth } from './surface-layout';
+import { CaptureTools, CaptureHistory } from './CaptureTools';
+import { brushNames, fittedCapture, physicalPoint } from './capture-view';
+import type { Point } from './capture-drawing';
+import type { Dimensions } from './analysis/vision-view';
+import './analysis/reports.css';
 import SegmentedControl from './SegmentedControl';
 import { MotionButton } from './Motion';
 import { captureRegion, saveBlob } from './files';
 import { modShortcut } from './platform-keys';
 import { imageReceivers, toolClient } from './tool-clients';
 import { tools } from './tools';
-import { annotationFits, createPngCache, createPreview, renderStroke, stamp, type Brush, type Stroke } from './capture-drawing';
+import {
+  annotationFits,
+  createPngCache,
+  createPreview,
+  renderStroke,
+  stamp,
+  type Brush,
+  type Stroke,
+} from './capture-drawing';
 import type { Notify } from './ToastStack';
 import './capture.css';
 
-const palette = [
-  ['arrow', '箭头', ArrowUpRight],
-  ['box', '矩形', Square],
-  ['ellipse', '椭圆', Circle],
-  ['ink', '画笔', PenLine],
-  ['text', '文字', Type],
-  ['mosaic', '马赛克', Grid2X2],
-  ['crop', '裁剪', Crop],
-  ['pick', '取色', Pipette],
-] as const;
-const colors = ['#ef4538', '#ffc134', '#18ba88', '#2388f5', '#ffffff', '#222b38'];
 const message = (error: unknown) => (error instanceof Error ? error.message : '操作失败，请重试。');
 type Props = {
+  headingActions?: React.ReactNode;
   initialImage?: File;
   scroll: boolean;
   onNotice: Notify;
   sendImage: (id: string, file: File) => void;
 };
-export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendImage }: Props) {
+export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendImage, headingActions }: Props) {
   const api = typeof window === 'undefined' ? undefined : window.devkitDesktop;
   const [mode, setMode] = useState(scroll ? 'scroll' : 'region');
   const [hot, setHot] = useState(false),
     [busy, setBusy] = useState(false);
-  const [brush, setBrush] = useState<Brush>('arrow'),
-    [color, setColor] = useState(colors[0]),
-    [weight, setWeight] = useState(4),
+  const [brush, setBrush] = useState<Brush>('box'),
+    [color, setColor] = useState('#ef4538'),
+    [weight, setWeight] = useState(2),
     [label, setLabel] = useState('');
   const [receipt, setReceipt] = useState(''),
-    [size, setSize] = useState(''),
-    [zoom, setZoom] = useState(false);
+    [size, setSize] = useState<Dimensions>(),
+    [zoom, setZoom] = useState<number>(),
+    [sourceName, setSourceName] = useState(''),
+    [cursor, setCursor] = useState<Point>();
+  const viewport = useRef<HTMLDivElement>(null),
+    marker = useRef<HTMLElement>(null);
+  const root = useRef<HTMLElement>(null);
+  const width = useContentWidth(root);
+  const lastShape = useRef<Brush>('box');
+  const help = useId();
+  const [space, setSpace] = useState<Dimensions>({ width: 1, height: 1 });
+  useLayoutEffect(() => {
+    const node = viewport.current;
+    if (!node) return;
+    function update() {
+      if (!node?.clientWidth || !node.clientHeight) return;
+      setSpace({ width: Math.max(1, node.clientWidth - 36), height: Math.max(1, node.clientHeight - 36) });
+    }
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    update();
+    return () => observer.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const node = viewport.current;
+    if (!node || !size) return;
+    if (!zoom) {
+      node.scrollLeft = 0;
+      node.scrollTop = 0;
+    } else {
+      node.scrollLeft = (node.scrollWidth - node.clientWidth) / 2;
+      if (size.height <= size.width * 2.5) node.scrollTop = (node.scrollHeight - node.clientHeight) / 2;
+    }
+  }, [zoom, size?.width, size?.height]);
   const [steps, setSteps] = useState<Stroke[]>([]),
     [index, setIndex] = useState(0);
   const canvas = useRef<HTMLCanvasElement>(null),
     base = useRef<ImageBitmap | null>(null),
     drawing = useRef<Stroke | null>(null);
+  const focusAfterLoad = useRef(false);
+  useLayoutEffect(() => {
+    const target = canvas.current;
+    if (!focusAfterLoad.current || !target || target.closest('[hidden],[inert]')) return;
+    focusAfterLoad.current = false;
+    target.focus({ preventScroll: true });
+    viewport.current?.scrollTo(0, 0);
+  }, [size]);
   const preview = useRef<ReturnType<typeof createPreview> | null>(null),
     animation = useRef(0);
   function stopPreview() {
@@ -85,7 +110,7 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
     const ctx = c.getContext('2d')!;
     ctx.drawImage(base.current, 0, 0);
     items.forEach((item) => renderStroke(ctx, item));
-    setSize(c.width + ' × ' + c.height);
+    setSize({ width: c.width, height: c.height });
   }
   async function load(blob: Blob) {
     if (!['image/png', 'image/webp', 'image/jpeg'].includes(blob.type))
@@ -93,12 +118,15 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
     if (blob.type === 'image/png' && blob.size >= 24) {
       const header = new DataView(await blob.slice(0, 24).arrayBuffer());
       if (header.getUint32(0) === 0x89504e47 && header.getUint32(12) === 0x49484452) {
-        const width = header.getUint32(16), height = header.getUint32(20);
+        const width = header.getUint32(16),
+          height = header.getUint32(20);
         if (width * height > 48_000_000 || Math.max(width, height) > 30_000)
           throw Error('图片过大，请缩小选区重试。');
       }
     }
-    const bitmap = await createImageBitmap(blob);
+    const bitmap = await createImageBitmap(blob).catch(() => {
+      throw Error('无法读取图片，请检查文件格式与内容。');
+    });
     if (!alive.current) {
       bitmap.close();
       return;
@@ -113,12 +141,25 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
     preview.current = null;
     setSteps([]);
     setIndex(0);
-    setZoom(false);
+    setZoom(undefined);
+    setCursor(undefined);
+    setSourceName(blob instanceof File ? blob.name : mode === 'scroll' ? '滚动长图' : '屏幕截图');
     setReceipt('');
+    focusAfterLoad.current = true;
     repaint([]);
   }
+  const returnFocus = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (busy) return;
+    const previous = returnFocus.current;
+    returnFocus.current = null;
+    if (document.activeElement === document.body && previous?.isConnected && !previous.closest('[hidden],[inert]'))
+      previous.focus({ preventScroll: true });
+  }, [busy]);
   async function perform(action: () => Promise<void>) {
     if (busy) return;
+    const active = document.activeElement;
+    returnFocus.current = active instanceof HTMLElement && root.current?.contains(active) ? active : null;
     setBusy(true);
     try {
       await action();
@@ -152,6 +193,7 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
   }, [api]);
   const undo = (n: number) => {
     stopPreview();
+    setCursor(undefined);
     setIndex(n);
     repaint(steps.slice(0, n));
     setReceipt('');
@@ -159,15 +201,9 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
   function point(e: PointerEvent<HTMLCanvasElement>) {
     const c = e.currentTarget,
       r = c.getBoundingClientRect();
-    return {
-      x: Math.max(0, Math.min(c.width, Math.round(((e.clientX - r.left) * c.width) / r.width))),
-      y: Math.max(0, Math.min(c.height, Math.round(((e.clientY - r.top) * c.height) / r.height))),
-    };
+    return physicalPoint(r, c, e.clientX - r.left, e.clientY - r.top);
   }
-  function start(e: PointerEvent<HTMLCanvasElement>) {
-    if (busy || e.button || !e.isPrimary) return;
-    const c = e.currentTarget,
-      p = point(e);
+  function begin(c: HTMLCanvasElement, p: Point, capture?: () => void) {
     if (brush === 'pick') {
       const rgb = c
         .getContext('2d')!
@@ -194,15 +230,13 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
       return;
     }
     preview.current ??= createPreview();
-    c.setPointerCapture(e.pointerId);
+    capture?.();
     drawing.current = { brush, color, weight, text: label, points: [p] };
   }
-  function move(e: PointerEvent<HTMLCanvasElement>, done = false) {
-    const item = drawing.current,
-      c = e.currentTarget;
-    if (!item || !e.isPrimary) return;
-    const p = point(e),
-      a = item.points[0];
+  function extend(c: HTMLCanvasElement, p: Point, done = false) {
+    const item = drawing.current;
+    if (!item) return;
+    const a = item.points[0];
     if (item.brush === 'ink') item.points.push(p);
     else item.points[1] = p;
     const ctx = c.getContext('2d')!;
@@ -231,7 +265,7 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
     if (item.brush === 'crop' && (a.x === p.x || a.y === p.y)) return;
     pngCache.reset();
     renderStroke(ctx, item);
-    setSize(c.width + ' × ' + c.height);
+    setSize({ width: c.width, height: c.height });
     const next = [...steps.slice(0, index), item];
     setIndex(next.length);
     setSteps(next);
@@ -258,7 +292,7 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
       }
       if (action === 'save') {
         const path = await saveBlob(blob, stamp());
-        setReceipt(path);
+        if (path !== '已取消保存') setReceipt(path);
         onNotice(path);
       } else if (action === 'copy') {
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
@@ -269,33 +303,180 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
       }
     });
   }
+  function show(shape: Brush) {
+    if (drawing.current) cancelStroke();
+    if (['box', 'ellipse', 'arrow', 'ink'].includes(shape)) lastShape.current = shape;
+    setBrush(shape);
+    setCursor(undefined);
+  }
+  function cancelStroke() {
+    stopPreview();
+    repaint(steps.slice(0, index));
+  }
+  function mouseDown(event: PointerEvent<HTMLCanvasElement>) {
+    if (busy || event.button || !event.isPrimary) return;
+    if (cursor && drawing.current) cancelStroke();
+    setCursor(undefined);
+    begin(event.currentTarget, point(event), () => event.currentTarget.setPointerCapture(event.pointerId));
+  }
+  function pointer(event: PointerEvent<HTMLCanvasElement>, done = false) {
+    if (!event.isPrimary || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+    extend(event.currentTarget, point(event), done);
+  }
+  function canvasKey(e: React.KeyboardEvent<HTMLCanvasElement>) {
+    if (busy || (drawing.current && !cursor) || !size) return;
+    const c = e.currentTarget;
+    const position = cursor ?? { x: Math.floor(c.width / 2), y: Math.floor(c.height / 2) };
+    const step = e.shiftKey ? 10 : 1;
+    const delta: Record<string, number[]> = {
+      ArrowLeft: [-step, 0],
+      ArrowRight: [step, 0],
+      ArrowUp: [0, -step],
+      ArrowDown: [0, step],
+    };
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (drawing.current) cancelStroke();
+      setCursor(undefined);
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (!drawing.current) {
+        setCursor(position);
+        begin(c, position);
+        if (brush === 'text') extend(c, position, true);
+      } else {
+        extend(c, position, true);
+        if (brush === 'crop') setCursor(undefined);
+      }
+    } else if (Object.hasOwn(delta, e.key)) {
+      e.preventDefault();
+      const [dx, dy] = delta[e.key];
+      const next = {
+        x: Math.min(c.width, Math.max(0, position.x + dx)),
+        y: Math.min(c.height, Math.max(0, position.y + dy)),
+      };
+      setCursor(next);
+      if (drawing.current) extend(c, next);
+      requestAnimationFrame(() => marker.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+    }
+  }
+  const fitted = size ? fittedCapture(size, space) : 1;
+  const scale = zoom ?? fitted;
+  const minimum = Math.min(0.25, fitted);
+  const inspector =
+    !!size && width >= 1120 && steps.length > 1 && (Math.max(size.width, size.height) > 512 || steps.length > 2);
+  const toolsPanel = (
+    <CaptureTools
+      brush={brush}
+      shape={lastShape.current}
+      color={color}
+      weight={weight}
+      text={label}
+      busy={busy}
+      onBrush={show}
+      onColor={setColor}
+      onWeight={setWeight}
+      onText={setLabel}
+    />
+  );
+  const history = <CaptureHistory items={steps} index={index} busy={busy} move={undo} />;
+  const hint = !api?.captureRegion
+    ? '屏幕截图请使用 DevKit 桌面端。'
+    : mode === 'scroll'
+      ? '框选滚动区域，避开固定栏。每次向下滚动后至少保留四分之一重叠，点击「截下一段」。'
+      : '截图时暂时隐藏 DevKit。拖动框选，或单击高亮窗口，按 Esc 取消。';
+  const openImage = (
+    <button
+      type="button"
+      className={size ? 'text-button' : 'secondary-button'}
+      disabled={busy}
+      onClick={() => file.current?.click()}
+    >
+      <ImagePlus size={16} />
+      {size ? '更换图片' : '打开图片'}
+      <span>PNG、JPEG、WebP</span>
+    </button>
+  );
+  const revisions = (
+    <div className="capture-row capture-revisions">
+      <button
+        className="text-button"
+        aria-label="撤销"
+        title={modShortcut('+ Z')}
+        disabled={busy || !index}
+        onClick={() => undo(index - 1)}
+      >
+        <Undo2 size={16} />
+        撤销
+      </button>
+      <button
+        className="text-button"
+        aria-label="重做"
+        title={modShortcut('+ Shift + Z')}
+        disabled={busy || index >= steps.length}
+        onClick={() => undo(index + 1)}
+      >
+        <Redo2 size={16} />
+        重做
+      </button>
+    </div>
+  );
   return (
-    <div className="capture-studio" data-live-tool="screen-capture" aria-busy={busy}>
-      <div className="capture-row capture-actions" role="group" aria-label="截图与打开图片">
-        <SegmentedControl
-          label="截图方式"
-          options={[
-            { label: '区域 / 窗口', value: 'region' },
-            { label: '滚动长图', value: 'scroll' },
-          ]}
-          value={mode}
-          onChange={setMode}
-          disabled={busy}
-        />
-        <MotionButton
-          className="run-button"
-          aria-label="开始截图"
-          disabled={!api?.captureRegion || busy}
-          onClick={capture}
-        >
-          <Scan size={17} /> {size ? '重新截图' : '开始截图'}
-        </MotionButton>
-        <button className="secondary-button" disabled={busy} onClick={() => file.current?.click()}>
-          <ImagePlus size={16} />
-          打开图片
-        </button>
+    <section
+      className="capture-studio report-desk"
+      ref={root}
+      data-live-tool="screen-capture"
+      aria-busy={busy}
+      onKeyDown={(e) => {
+        if (busy || !size || (!e.metaKey && !e.ctrlKey) || e.altKey || e.target instanceof HTMLInputElement)
+          return;
+        const key = e.key.toLowerCase();
+        if (key !== 'z' && key !== 'y') return;
+        e.preventDefault();
+        e.stopPropagation();
+        const next = index + (e.shiftKey || key === 'y' ? 1 : -1);
+        if (next >= 0 && next <= steps.length) undo(next);
+      }}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) e.preventDefault();
+      }}
+      onDrop={(e) => {
+        const chosen = e.dataTransfer.files[0];
+        if (!chosen) return;
+        e.preventDefault();
+        if (!busy) void perform(() => load(chosen));
+      }}
+    >
+      <div className="capture-row capture-actions rp-line rp-commands" role="group" aria-label="截图与打开图片">
+        {!api?.captureRegion && !size && openImage}
+        {api?.captureRegion && (
+          <>
+            <SegmentedControl
+              label="截图方式"
+              options={[
+                { label: '区域 / 窗口', value: 'region' },
+                { label: '滚动长图', value: 'scroll' },
+              ]}
+              value={mode}
+              onChange={setMode}
+              disabled={busy}
+            />
+            <MotionButton
+              className={size ? 'text-button' : 'run-button'}
+              aria-label="开始截图"
+              disabled={busy}
+              onClick={capture}
+            >
+              <Scan size={17} />
+              {size ? '重新截图' : '开始截图'}
+            </MotionButton>
+            {!size && openImage}
+          </>
+        )}
         <input
           hidden
+          aria-label="打开图片文件"
           type="file"
           ref={file}
           accept="image/png,image/jpeg,image/webp"
@@ -323,175 +504,60 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
             {modShortcut('+ Shift + X')} 全局截图
           </button>
         )}
-      </div>
-      <div className="capture-hint">
-        {!api?.captureRegion
-          ? '当前环境可打开图片编辑，屏幕截图请使用 DevKit 桌面端。'
-          : mode === 'scroll'
-            ? '框选滚动区域，避开固定栏。每次向下滚动后保留约四分之一重叠，点击「截下一段」。'
-            : '截图时暂时隐藏 DevKit。拖动框选，或单击高亮窗口，按 Esc 取消。'}
-      </div>
-      {size && (
-        <div className="capture-edit">
-          <div className="capture-row" role="group" aria-label="图片标注">
-            {palette.map(([key, name, Icon]) => (
-              <button
-                key={key}
-                aria-pressed={brush === key}
-                aria-label={name}
-                title={name}
-                onClick={() => setBrush(key)}
-              >
-                <Icon size={17} />
-                <span>{name}</span>
-              </button>
-            ))}
-            <button title="撤销" aria-label="撤销" disabled={busy || !index} onClick={() => undo(index - 1)}>
-              <Undo2 size={17} />
-            </button>
-            <button
-              title="重做"
-              aria-label="重做"
-              disabled={busy || index === steps.length}
-              onClick={() => undo(index + 1)}
-            >
-              <Redo2 size={17} />
-            </button>
-            <button
-              title={zoom ? '适应窗口' : '原始尺寸'}
-              aria-label={zoom ? '适应窗口' : '原始尺寸'}
-              onClick={() => setZoom(!zoom)}
-            >
-              {zoom ? <ZoomOut size={17} /> : <ZoomIn size={17} />}
-            </button>
-          </div>
-          <div className="capture-row capture-ink">
-            {brush === 'text' && (
-              <input
-                aria-label="标注文字"
-                className="capture-label"
-                value={label}
-                maxLength={160}
-                placeholder="输入文字，再点击图片"
-                onChange={(e) => setLabel(e.target.value)}
-              />
-            )}
-            {brush === 'crop' ? (
-              '在图片上拖动裁剪，松开生效'
-            ) : brush === 'pick' ? (
-              '点击像素即可复制 HEX 色值'
-            ) : (
-              <>
-                {brush !== 'mosaic' && (
-                  <>
-                    {colors.map((c) => (
-                      <button
-                        className="capture-swatch"
-                        style={{ background: c }}
-                        title={c}
-                        aria-label={c}
-                        key={c}
-                        onClick={() => setColor(c)}
-                      >
-                        {c === color && <Check size={14} color={c === '#ffffff' ? '#222' : 'white'} />}
-                      </button>
-                    ))}
-                    <input
-                      type="color"
-                      aria-label="自定义颜色"
-                      value={color}
-                      onChange={(e) => setColor(e.target.value)}
-                    />
-                  </>
-                )}
-                <label>
-                  {brush === 'text' ? '字号' : brush === 'mosaic' ? '色块' : '粗细'}{' '}
-                  <input
-                    type="range"
-                    min={2}
-                    max={12}
-                    value={weight}
-                    onChange={(e) => setWeight(Number(e.target.value))}
-                  />
-                </label>
-              </>
-            )}
-            <b>{size} px</b>
-          </div>
-        </div>
-      )}
-      <div className="capture-stage" data-zoom={zoom} data-loaded={!!size}>
-        {!size && (
-          <div className="capture-start">
-            <svg
-              viewBox="0 0 216 144"
-              width="204"
-              aria-hidden="true"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <rect x="29" y="25" width="157" height="99" rx="9" fill="var(--surface)" stroke="var(--line)" />
-              <path d="M30 45H185M48 35h2m5 0h2m5 0h2" stroke="var(--line)" strokeLinecap="round" />
-              <path d="M63 100l26-27 18 18 26-33 24 40" strokeWidth="4" strokeLinejoin="round" />
-              <circle cx="74" cy="62" r="5" fill="currentColor" />
-              <path
-                d="M39 15H18v20M175 15h22v20M18 111v22h21m135 0h23v-22"
-                strokeWidth="4"
-                strokeLinecap="round"
-              />
-              <path d="M155 83l9 35 8-12 14-5z" fill="var(--surface)" strokeWidth="3" />
-            </svg>
-            <strong>{mode === 'scroll' ? '分段截取，自动拼接' : '框选一块屏幕，或选中一个窗口'}</strong>
-            <span>截图后可以标注、取色、打码和置顶</span>
-          </div>
+        {!api?.captureRegion && size && <span>本地图片标注</span>}
+        {size && (
+          <details className="capture-tips">
+            <summary>操作提示</summary>
+            <p className="capture-hint">{hint}</p>
+            <p id={help}>
+              画布内用方向键移动，按住 Shift 每次移动 10 px，空格或 Enter 开始与结束标注，Esc 放弃当前标注。
+            </p>
+          </details>
         )}
-        <canvas
-          hidden={!size}
-          aria-label="截图画布"
-          ref={canvas}
-          onPointerDown={start}
-          onPointerMove={(e) => move(e)}
-          onPointerUp={(e) => move(e, true)}
-          onPointerCancel={() => {
-            stopPreview();
-            repaint(steps.slice(0, index));
-          }}
-        />
+        <div className="rp-end">{headingActions}</div>
       </div>
       {size && (
         <div className="capture-row capture-output" role="group" aria-label="发送、保存与复制图片">
-          {receivers.map((r) => (
+          <div className="capture-source">
+            <strong>{sourceName}</strong>
+            <span>
+              {size.width} × {size.height} px
+            </span>
+          </div>
+          {openImage}
+          <div className="rp-end capture-row capture-export">
+            {receivers.map((r) => (
+              <button
+                className="text-button"
+                disabled={busy}
+                title={'发送到' + r.name}
+                key={r.id}
+                onClick={() => output('copy', r)}
+              >
+                <Scan size={16} />
+                {r.client.imageAction}
+              </button>
+            ))}
+            {api?.pinImage && (
+              <button className="text-button" disabled={busy} onClick={() => output('pin')}>
+                <Pin size={16} />
+                贴图置顶
+              </button>
+            )}
+            <button className="secondary-button" disabled={busy} onClick={() => output('copy')}>
+              <Copy size={16} />
+              复制图片
+            </button>
             <button
-              className="secondary-button"
+              className="run-button"
               disabled={busy}
-              title={'发送到' + r.name}
-              key={r.id}
-              onClick={() => output('copy', r)}
+              onClick={() => output('save')}
+              title="选择位置保存带标注的 PNG"
             >
-              <Scan size={16} />
-              {r.client.imageAction}
+              <Download size={16} />
+              另存 PNG
             </button>
-          ))}
-          {api?.pinImage && (
-            <button className="secondary-button" disabled={busy} onClick={() => output('pin')}>
-              <Pin size={16} />
-              贴图置顶
-            </button>
-          )}
-          <button
-            className="secondary-button"
-            disabled={busy}
-            onClick={() => output('save')}
-            title="选择位置保存带标注的 PNG"
-          >
-            <Download size={16} />
-            另存 PNG
-          </button>
-          <button className="run-button" disabled={busy} onClick={() => output('copy')}>
-            <Copy size={16} />
-            复制图片
-          </button>
+          </div>
         </div>
       )}
       {receipt && (
@@ -499,6 +565,125 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
           {receipt}
         </div>
       )}
-    </div>
+      <div className="capture-compare" data-inspector={inspector}>
+        <section className="report-card capture-drawing">
+          {size && (
+            <header className="capture-row">
+              {inspector ? <h2>当前工具 · {brushNames[brush]}</h2> : toolsPanel}
+              <div className="capture-row capture-zoom">
+                <button
+                  className="icon-button"
+                  type="button"
+                  aria-label="缩小"
+                  disabled={scale <= minimum}
+                  onClick={() => setZoom(Math.max(minimum, scale - 0.25))}
+                >
+                  <ZoomOut size={16} />
+                </button>
+                <button
+                  className="text-button"
+                  type="button"
+                  aria-label="原始尺寸"
+                  title="原始尺寸"
+                  onClick={() => setZoom(1)}
+                >
+                  {Math.round(scale * 100)}%
+                </button>
+                <button
+                  className="icon-button"
+                  type="button"
+                  aria-label="放大"
+                  disabled={scale >= 3}
+                  onClick={() => setZoom(Math.min(3, scale + 0.25))}
+                >
+                  <ZoomIn size={16} />
+                </button>
+                <button
+                  className="text-button"
+                  type="button"
+                  aria-pressed={zoom === undefined}
+                  onClick={() => setZoom(undefined)}
+                >
+                  适应窗口
+                </button>
+              </div>
+              {width < 1100 && revisions}
+            </header>
+          )}
+          <div className="capture-stage" data-loaded={!!size} ref={viewport}>
+            {!size && (
+              <div className="capture-start">
+                {api?.captureRegion ? <Scan size={52} /> : <ImagePlus size={52} />}
+                <strong>
+                  {!api?.captureRegion
+                    ? '打开或拖入本地图片'
+                    : mode === 'scroll'
+                      ? '分段截取，自动拼接'
+                      : '框选屏幕区域或窗口'}
+                </strong>
+                <span className="capture-hint">{hint}</span>
+              </div>
+            )}
+            <div className="capture-pan" hidden={!size}>
+              <div className="capture-image">
+                <canvas
+                  hidden={!size}
+                  ref={canvas}
+                  tabIndex={0}
+                  aria-label="截图画布"
+                  aria-describedby={help}
+                  style={size ? { width: size.width * scale, height: size.height * scale } : undefined}
+                  onPointerDown={mouseDown}
+                  onPointerMove={(pointerEvent) => pointer(pointerEvent)}
+                  onPointerUp={(pointerEvent) => pointer(pointerEvent, true)}
+                  onPointerCancel={cancelStroke}
+                  onKeyDown={canvasKey}
+                  onBlur={() => {
+                    if (cursor && drawing.current) cancelStroke();
+                    setCursor(undefined);
+                  }}
+                />
+                {cursor && (
+                  <i
+                    ref={marker}
+                    className="capture-cursor"
+                    style={{ left: cursor.x * scale, top: cursor.y * scale }}
+                  />
+                )}
+              </div>
+            </div>
+          </div>
+          {size && (
+            <footer className="capture-row">
+              <span>
+                {size.width} × {size.height} px · PNG
+              </span>
+              {cursor && (
+                <span aria-live="polite">
+                  X {cursor.x} · Y {cursor.y}
+                </span>
+              )}
+              {!inspector && steps.length > 1 && (
+                <details className="capture-steps">
+                  <summary>标注记录 · {index}</summary>
+                  {history}
+                </details>
+              )}
+              {width >= 1100 && !inspector && revisions}
+            </footer>
+          )}
+        </section>
+        {inspector && (
+          <aside className="report-card capture-inspector">
+            <div className="capture-row">
+              <h2>标注工具</h2>
+              {revisions}
+            </div>
+            {toolsPanel}
+            {history}
+          </aside>
+        )}
+      </div>
+    </section>
   );
 }
