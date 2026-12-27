@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { usePageSlice } from './usePageSlice';
 import ResultPager from './ResultPager';
 import { useContentWidth, focusVisible } from './surface-layout';
@@ -7,7 +8,7 @@ import { navigateTabList } from './tab-navigation';
 import { TabHighlight } from './SurfaceEffects';
 import { canWriteWorkspace, remoteAccess } from './workspace-remote';
 import { newProjectId } from './project-api';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import {
   Folder,
   FolderPlus,
@@ -95,11 +96,15 @@ export default function ApiWorkspace({
   onBusy,
   onGenerate,
   showApi,
+  directoryRequest = 0,
+  toolbar,
   onNotice,
 }: {
   active: boolean;
   onBusy: (busy: boolean) => void;
   showApi: () => void;
+  directoryRequest?: number;
+  toolbar?: HTMLElement | null;
   onGenerate: (config: string) => void;
   onNotice: Notify;
 }) {
@@ -121,9 +126,16 @@ export default function ApiWorkspace({
   const directoryToggle = useRef<HTMLButtonElement>(null);
   const viewTabs = useRef<HTMLDivElement>(null);
   const width = useContentWidth(frame);
-  const narrow = width > 0 && width < 788;
+  const narrow = width > 0 && width < 1024;
+  const tree = useRef<HTMLDivElement>(null);
+  const [showHistory, setShowHistory] = useState(false);
+  const [importFile, setImportFile] = useState('');
+  const [reading, setReading] = useState(false);
+  const [visitedEditor, setVisitedEditor] = useState('');
+  const positions = useRef(new Map<string, number>());
   const [directoryOpen,setDirectoryOpen] = useState<boolean>();
   const main = useRef<HTMLDivElement>(null);
+  const actionOrigin = useRef<{ button: HTMLButtonElement; project: string; endpoint?: string } | null>(null);
   const file = useRef<HTMLInputElement>(null),
     lock = useRef(false),
     sendRef = useRef(false),
@@ -142,9 +154,17 @@ export default function ApiWorkspace({
       (item) => item.id === environmentId,
     );
   useBeforeUnload(dirty || sending);
-  useEffect(() => {
-    if (main.current) main.current.scrollTop = 0;
-  }, [view, draft?.id]);
+  useLayoutEffect(() => {
+    const area = main.current;
+    const key = `${projectId}:${draft?.id}:${view}`;
+    if (view === 'design') setVisitedEditor(`${projectId}:${draft?.id}`);
+    if (!area) return;
+    area.scrollTop = positions.current.get(key) ?? 0;
+
+  }, [view, projectId, draft?.id]);
+  useLayoutEffect(() => {
+    if (tree.current) tree.current.scrollTop = 0;
+  }, [search, projectId, showHistory]);
   useEffect(() => {
     onBusy(busy || sending);
   }, [busy, sending, onBusy]);
@@ -212,8 +232,23 @@ export default function ApiWorkspace({
     if (!selected?.environments.some((item) => item.id === environmentId))
       setEnvironmentId("");
   }
+  // Busy buttons cannot receive the dialog's native focus restoration.
+  useLayoutEffect(() => {
+    if (busy) return;
+    const origin = actionOrigin.current;
+    actionOrigin.current = null;
+    if (!origin || document.activeElement !== document.body) return;
+    const changed = projectId !== origin.project || draft?.id !== origin.endpoint;
+    const target = changed
+      ? frame.current?.querySelector<HTMLElement>(isDrawer ? '.api-project-select select' : '.api-main h2[tabindex], .api-blank button')
+      : origin.button;
+    if (target?.getClientRects().length && !target.matches(':disabled')) focusVisible(target);
+  }, [busy, projectId, draft?.id]);
   async function action(work: () => Promise<void>) {
     if (lock.current || sendRef.current) return;
+    const button = document.activeElement;
+    actionOrigin.current = button instanceof HTMLButtonElement && frame.current?.contains(button)
+      ? { button, project: projectId, endpoint: draft?.id } : null;
     lock.current = true;
     setBusy(true);
     setError("");
@@ -236,7 +271,11 @@ export default function ApiWorkspace({
       (!dirty && !requestDirty.current) ||
       (await confirm({
         title: "放弃接口草稿？",
-        detail: "接口定义或本次调试值尚有草稿。放弃后载入所选内容，本次调试值会丢弃，主机已保存的定义不会变化。",
+        detail: <>
+          {dirty && <p>接口定义 · 放弃对“{draft?.name || '未命名接口'}”的未保存修改。</p>}
+          {requestDirty.current && <p>本次调试值 · 随当前草稿清除。</p>}
+          <small>随后载入所选内容。主机已保存的定义保持不变。</small>
+        </>,
         confirm: "放弃草稿",
         cancel: "继续编辑",
         context: "API工作台",
@@ -372,24 +411,23 @@ export default function ApiWorkspace({
     requestAnimationFrame(() => {
       if (open) {
         const directory = frame.current?.querySelector('.api-sidebar');
-        const selected = directory?.querySelector<HTMLElement>('.api-tree-item.selected');
-        if (selected) selected.closest('details')?.setAttribute('open', '');
-        focusVisible(selected || directory?.querySelector<HTMLElement>('.api-search input'));
+        const target = directory?.querySelector<HTMLElement>(showHistory ? '.api-history-tab' : '.api-search input');
+        target?.focus({ preventScroll:true });
       } else focusVisible(directoryToggle.current);
     });
   }
+  useEffect(() => {
+    if (directoryRequest) toggleDirectory(true);
+  }, [directoryRequest]);
   const emptyLibrary = !!library && !state.projects.length;
   const importPage = usePageSlice(imported?.project.endpoints ?? [], imported?.project.id ?? '', 25);
   const canManage = canWriteWorkspace('http') && !!(window.devkitHttp || remoteAccess());
   const unsaved = !!draft && !saved;
-  return (
-    <section className="api-workspace" aria-busy={busy} ref={frame} data-compact={narrow || undefined}>
-      <div className="api-topline workspace-banner" data-empty={emptyLibrary || undefined}>
-        <div>
-          <h1>HTTP 调试</h1>
-          {remoteAccess() && <small>接口定义保存在共享主机</small>}
-        </div>
+  const adjacent = project && draft ? project.endpoints.findIndex(item => item.id === draft.id) : -1;
+  const actions = (
+      <div className="api-topline" data-empty={emptyLibrary || undefined}>
         <div className="api-actions">
+          {project && <ApiRegression key={project.id} project={project} environment={environment} sending={sending || busy} onBusy={onSending} />}
           {project && <button className="secondary-button" ref={directoryToggle} aria-expanded={showDirectory} onClick={() => toggleDirectory(!showDirectory)}>接口目录</button>}
           {!emptyLibrary && canManage && <><button
             className="secondary-button"
@@ -405,7 +443,7 @@ export default function ApiWorkspace({
             onClick={() => file.current?.click()}
           >
             <Upload size={15} />
-            导入
+            导入 · ≤8 MB
           </button></>}
           <button
             className="icon-button"
@@ -425,6 +463,11 @@ export default function ApiWorkspace({
           </button>
         </div>
       </div>
+  );
+  return (
+    <section className="api-workspace" aria-busy={busy} ref={frame} data-compact={narrow || undefined}>
+      {toolbar ? createPortal(actions, toolbar) : actions}
+      {reading && <p role="status">正在读取 {importFile}…</p>}
       {error && (
         <div className="api-error" role="alert">
           <strong>操作未完成</strong>
@@ -442,8 +485,12 @@ export default function ApiWorkspace({
           event.target.value = "";
           if (!chosen) return;
           void action(async () => {
-            if (chosen.size > 8_000_000) throw new Error("导入文件超过8MB。");
-            stageImport(await chosen.text());
+            setImportFile(chosen.name);
+            if (chosen.size > 8_000_000) throw new Error(chosen.name + " 超过 8 MB。");
+            setReading(true);
+            try { stageImport(await chosen.text()); }
+            catch (failure) { throw new Error(`${chosen.name} · ${(failure as Error).message}`); }
+            finally { setReading(false); }
           });
         }}
       />
@@ -472,7 +519,7 @@ export default function ApiWorkspace({
                     className="file-pick-button" disabled={!canManage || busy || sending}
                     onClick={() => file.current?.click()}
                   >
-                    导入OpenAPI / Swagger / Postman
+                    导入OpenAPI / Swagger / Postman · ≤8 MB
                   </button>
                 </div>
                 <button
@@ -482,6 +529,7 @@ export default function ApiWorkspace({
                       const previous = readPreference("devkit:http-collection");
                       if (!previous)
                         throw new Error("没有已保存的旧请求集合。");
+                      setImportFile("本机请求集合");
                       stageImport(previous);
                     } catch (error) {
                       setError(String(error));
@@ -544,7 +592,11 @@ export default function ApiWorkspace({
                     </button>
                   </div>
                 </div>
-                <label className="api-search">
+                <div className="api-directory-mode">
+                  <button className="text-button" aria-pressed={!showHistory} onClick={() => setShowHistory(false)}>接口</button>
+                  <button className="text-button api-history-tab" aria-pressed={showHistory} onClick={() => setShowHistory(true)}>历史 · {history.length}</button>
+                </div>
+                <label className="api-search" hidden={showHistory}>
                   <Search size={14} />
                   <TextInput
                     aria-label="搜索API接口"
@@ -553,6 +605,7 @@ export default function ApiWorkspace({
                     onChange={(event) => setSearch(event.target.value)}
                   />
                 </label>
+                <div className="api-tree-scroll" ref={tree} hidden={showHistory}>
                 {unsaved && draft && <div className="api-draft-item" role="status"><span className={'api-method method-' + draft.method.toLowerCase()}>{draft.method}</span><div><strong>{draft.name || '新接口'} · 未保存草稿</strong><small>{draft.path}</small><small>仅在当前页面，保存后进入项目目录</small></div></div>}
                 {folders.map(([group, rows]) =>
                   <ApiFolder key={project.id + ':' + group} group={group} rows={rows}
@@ -563,7 +616,11 @@ export default function ApiWorkspace({
                     {query ? "没有匹配的接口。" : unsaved ? "当前有未保存草稿，请在右侧继续编辑。" : canManage ? "点击 + 添加第一个接口。" : "此项目尚未发布接口。"}
                   </p>
                 )}
+                </div>
+                <details className="api-storage-actions">
+                  <summary>导出与项目管理</summary>
                 <div className="api-sidebar-actions">
+                  <small>{project.name} · api-documentation.md</small>
                   <button
                     className="text-button"
                     disabled={busy || sending}
@@ -578,7 +635,7 @@ export default function ApiWorkspace({
                     }
                   >
                     <Download size={14} />
-                    导出OpenAPI
+                    导出OpenAPI · .openapi.json
                   </button>
                   <button
                     className="text-button"
@@ -594,7 +651,7 @@ export default function ApiWorkspace({
                     }
                   >
                     <FileText size={14} />
-                    导出Markdown文档
+                    导出Markdown文档 · .md
                   </button>
                   <button
                     className="text-button"
@@ -604,8 +661,11 @@ export default function ApiWorkspace({
                         if (
                           await confirm({
                             title: "导出完整API项目？",
-                            detail:
-                              "文件会包含接口正文、鉴权值及全部环境变量，均为明文。",
+                            detail: <>
+                              <p>项目备份 devkit-api-project.json 将以明文包含</p>
+                              <ul><li>接口正文</li><li>鉴权值</li><li>全部环境变量</li></ul>
+                              <small>需要规范文件可单独导出 OpenAPI。</small>
+                            </>,
                             confirm: "导出项目",
                             context: "API项目备份",
                           })
@@ -631,8 +691,10 @@ export default function ApiWorkspace({
                             if (
                               await confirm({
                                 title: `删除API项目“${project.name}”？`,
-                                detail:
-                                  "项目中的全部接口和环境一起移除。可通过“恢复上次保存”找回最近一次操作前的工作区。",
+                                detail: <>
+                                  <strong>{project.endpoints.length} 个接口 · {project.environments.length} 个环境</strong>
+                                  <p>仅保留最近一次保存前的工作区。继续保存会替换这份备份。</p>
+                                </>,
                                 confirm: "删除项目",
                                 context: "API工作台",
                               })
@@ -652,9 +714,10 @@ export default function ApiWorkspace({
                     删除项目
                   </button>
                 </div>
+                </details>
               </>
             )}
-            {(!emptyLibrary || history.length > 0) && <section className="api-session-history">
+            {(!emptyLibrary || history.length > 0) && <section className="api-session-history" hidden={!!project && !showHistory}>
               <div className="api-section-heading">
                 <h3>
                   会话历史 <small>{history.length}/20</small>
@@ -695,7 +758,8 @@ export default function ApiWorkspace({
                     {row.endpoint.method} · {row.status}
                   </strong>
                   <span>{row.endpoint.name}</span>
-                  <small>{row.time} · 点击恢复本次调试值</small>
+                  <small>{row.time}</small>
+                  <code>{row.url}</code>
                 </button>
               ))}
               {!history.length && (
@@ -703,7 +767,7 @@ export default function ApiWorkspace({
               )}
             </section>}
             <div className="api-storage-note">
-              {library.directory && <code>{library.directory}</code>}
+              {library.directory && <details><summary>存储位置</summary><code>{library.directory}</code></details>}
               <span>版本 {state.revision} · {remoteAccess() ? "共享主机存储" : "本机存储"}</span>
               {canManage && <button
                 className="text-button"
@@ -712,18 +776,22 @@ export default function ApiWorkspace({
                   void action(async () => {
                     if (
                       await confirm({
-                        title: "恢复上次保存前的API工作区？",
-                        detail:
-                          "将恢复整个API工作区的上一个版本，并保留恢复前数据作为新备份；接口草稿将被替换。",
+                        title: "恢复上次保存前的整个 API 工作区？",
+                        detail: <>
+                          <p>所有项目、接口与环境将回到上次保存前的版本。</p>
+                          <p>当前接口草稿和调试值将被替换。</p>
+                          <small>恢复前的数据会保留为新备份。</small>
+                        </>,
                         confirm: "恢复上次保存",
                         context: "API工作台",
                       })
-                    )
-                      adopt(
-                        await apiLibrary("restore-library", {
-                          revision: state.revision,
-                        }),
-                      );
+                    ) {
+                      const restored = await apiLibrary("restore-library", { revision: state.revision });
+                      setRequestReset(current => current + 1);
+                      setSearch("");
+                      setShowHistory(false);
+                      adopt(restored);
+                    }
                   })
                 }
               >
@@ -731,7 +799,11 @@ export default function ApiWorkspace({
               </button>}
             </div>
           </aside>
-          <div className="api-main" hidden={emptyLibrary || isDrawer} ref={main}>
+          <div className="api-main" hidden={emptyLibrary || isDrawer} ref={main}
+            onScroll={event => {
+              if (event.currentTarget.clientHeight > 0)
+                positions.current.set(`${projectId}:${draft?.id}:${view}`, event.currentTarget.scrollTop);
+            }}>
             {project && !draft && (
               <div className="api-blank">
                 <FileText size={36} />
@@ -808,8 +880,8 @@ export default function ApiWorkspace({
                               await confirm({
                                 title: `删除接口“${draft.name}”？`,
                                 detail: unsaved
-                                  ? "未保存的新接口草稿将被丢弃。"
-                                  : "仅从当前API项目删除该接口，其他项目不受影响；操作前状态会保留为上次保存。",
+                                  ? "尚未保存。仅丢弃本次新建的接口草稿。"
+                                  : <><p>{project.name} · {draft.name}</p><p>其他项目不受影响。</p><small>删除前的工作区将保留为上次保存。</small></>,
                                 confirm: "删除接口",
                                 context: "API工作台",
                               })
@@ -833,7 +905,7 @@ export default function ApiWorkspace({
                                       : item,
                                   ),
                                   project.id,
-                                  "",
+                                  project.endpoints[adjacent + 1]?.id ?? project.endpoints[adjacent - 1]?.id ?? "",
                                 );
                             }
                           })
@@ -901,13 +973,15 @@ export default function ApiWorkspace({
                     </label>
                   </div>
                 </div>
-                {view === "design" && (
+                {(view === "design" || visitedEditor === `${projectId}:${draft.id}`) && canWriteWorkspace('http') && (
+                  <div hidden={view !== 'design'} inert={view !== 'design'} key={draft.id}>
                   <ApiEndpointEditor
                     endpoint={draft}
                     groups={project.groups}
                     onChange={changeDraft}
                     onError={setError}
                   />
+                  </div>
                 )}
                 {view === "docs" && (
                   <ApiDocumentation project={project} endpoint={draft} />
@@ -973,9 +1047,10 @@ export default function ApiWorkspace({
       )}
       {imported && (
         <Modal
-          title="API导入预览"
+          title="API导入预览" description={importFile}
           className="api-import-dialog"
           footer={<footer className="pc-form-footer">
+            <small>示例、正文和凭据将保存在{remoteAccess() ? "共享主机" : "本机"}。</small>
             <ModalCancel />
             <button
               className="run-button"
@@ -1011,7 +1086,7 @@ export default function ApiWorkspace({
             </p>
           </header>
           <p>
-            将作为独立项目导入，保留现有项目。导入不发送请求，也不执行脚本。文件中的示例、正文和凭据会保存在{remoteAccess() ? "共享主机" : "本机"}。
+            将作为独立项目导入，保留现有项目。导入不发送请求，也不执行脚本。
           </p>
           {imported.warnings.length > 0 && (
             <ul className="api-import-warnings">
@@ -1022,7 +1097,7 @@ export default function ApiWorkspace({
           )}
           {importPage.pages > 1 && <p>分页预览，确认后将导入全部 {imported.project.endpoints.length} 个接口。</p>}
           <ResultPager page={importPage.page} pages={importPage.pages} onPage={importPage.onPage} label="待导入接口分页" jumpLabel="跳转到接口预览页" />
-          <ul className="api-import-list" aria-label="待导入接口">
+          <ul key={importPage.page} className="api-import-list" aria-label="待导入接口">
             {importPage.items.map((item) => (
               <li key={item.id}>
                 <span
@@ -1042,7 +1117,6 @@ export default function ApiWorkspace({
           )}
         </Modal>
       )}
-      {project && <ApiRegression key={project.id} project={project} environment={environment} sending={sending || busy} onBusy={onSending} />}
     </section>
   );
 }

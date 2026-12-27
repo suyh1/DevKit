@@ -976,3 +976,250 @@
 .api-regression .regression-results li { padding-block: 4px; }
 .regression-results label:has(input:checked), .regression-retry label:has(input:checked) { color: var(--accent); }
 .regression-pair > :first-child strong { color: var(--accent); }
+
+/* Project commands share the HTTP toolbar. Only endpoint actions live in the editor. */
+.http-api-toolbar { flex:1 1 auto; }
+.http-api-toolbar .api-topline { justify-content:flex-end; margin:0; min-height:34px; }
+.http-api-toolbar .api-topline .api-actions { margin:0; }
+.http-studio .api-shell {
+  --api-window:clamp(360px,calc(100dvh - 238px),1320px);
+  height:auto;
+  max-height:var(--api-window);
+  min-height:0;
+  align-items:start;
+  gap:14px;
+  border:0;
+  border-radius:0;
+  background:transparent;
+  overflow:visible;
+}
+.http-studio .api-shell:not([data-empty]):not([data-single]) {
+  grid-template-columns:clamp(244px,18cqw,298px) minmax(0,1fr);
+}
+.http-studio .api-shell > :is(.api-sidebar,.api-main,.api-first-project) {
+  min-width:0;
+  min-height:0;
+  max-height:var(--api-window);
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:13px;
+  padding:14px;
+  overscroll-behavior:contain;
+}
+.http-studio .api-shell > .api-first-project { padding:26px; }
+.http-studio .api-sidebar:not([hidden]) {
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  overflow:auto;
+}
+.http-studio .api-sidebar > :not(.api-tree-scroll,.api-session-history) { flex:none; }
+.http-studio .api-sidebar :is(.api-search,.api-project-select,.api-section-heading,.api-storage-note,.api-session-history) { margin:0; }
+.http-studio .api-sidebar .api-tree-scroll,
+.http-studio .api-session-history {
+  min-height:min-content;
+  overflow:auto;
+  scroll-padding:4px;
+  overscroll-behavior:contain;
+}
+.http-studio .api-sidebar .api-tree-scroll { min-height:min(122px,20dvh); }
+.http-studio .api-sidebar .api-session-history { min-height:min(145px,25dvh); order:1; }
+.http-studio .api-sidebar .api-storage-actions { order:2; }
+.http-studio .api-sidebar .api-storage-note { order:3; }
+.http-studio .api-sidebar :is(.api-tree-scroll,.api-session-history) code { overflow-wrap:anywhere; white-space:pre-wrap; }
+.api-directory-mode { display:flex; gap:4px; border-radius:8px; background:var(--soft); padding:3px; }
+.api-directory-mode button { flex:1; border-radius:6px; color:var(--muted); font-size:13px; }
+.api-directory-mode button[aria-pressed=true] { color:var(--text); font-weight:600; background:var(--surface); }
+.api-sidebar .api-storage-actions summary,
+.api-storage-note summary,.api-doc-scope summary { cursor:pointer; font-size:13px; line-height:1.8; color:var(--accent); }
+.api-storage-actions .api-sidebar-actions { margin:4px 0 0; padding-block:6px 0; gap:4px; }
+.api-storage-actions .api-sidebar-actions button { text-align:left; white-space:normal; }
+.api-storage-actions .api-sidebar-actions small { overflow-wrap:anywhere; color:var(--muted); font-size:12px; }
+.http-studio .api-shell[data-empty] { gap:10px; max-height:none; }
+.http-studio .api-shell[data-empty] .api-storage-note { display:flex; flex-wrap:wrap; gap:8px 14px; border:none; padding:0; align-items:center; }
+.http-studio .api-main { scroll-padding-top:132px; }
+.http-studio .api-main .api-editor-top { margin-top:-14px; padding-top:12px; top:-14px; }
+.http-studio .api-endpoint-header { gap:12px; padding-bottom:5px; align-items:center; }
+.http-studio .api-endpoint-header h2 { font-size:18px; line-height:1.35; margin:3px 0; }
+.http-studio .api-endpoint-header > div:first-child { min-width:0; }
+.http-studio .api-endpoint-header code { display:block; max-height:3.2em; overflow:auto; overflow-wrap:anywhere; }
+.http-studio .api-editor-top .api-view-toolbar { margin:0 0 10px; padding:6px 0; gap:10px; }
+.http-studio .api-editor-top .api-tabs button { padding:7px 10px; font-size:13px; }
+.http-studio .api-blank { min-height:0; padding:24px; }
+.api-workspace .api-debug {
+  --api-reply-space:clamp(244px,calc(var(--api-window) - 248px),950px);
+  min-width:0;
+}
+.api-workspace .api-request-bar {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  padding:10px 12px;
+  margin-block:0;
+  flex-wrap:wrap;
+}
+.api-request-bar .api-resolved { flex:1 1 280px; min-width:0; display:grid; gap:4px; }
+.api-resolved small { color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
+.api-resolved code { font:13px/1.5 var(--font-mono); overflow-wrap:anywhere; max-height:4.5em; overflow:auto; }
+.api-conversation { display:grid; align-items:start; gap:14px; margin-top:12px; min-width:0; }
+.api-workspace:not([data-compact]) .api-conversation { grid-template-columns:minmax(310px,36fr) minmax(0,64fr); }
+.api-workspace .api-debug-compose,
+.api-workspace:not([data-compact]) .api-conversation .api-live-response {
+  min-width:0;
+  overflow:auto;
+  max-height:var(--api-reply-space);
+  min-height:0;
+  height:auto;
+  resize:none;
+  overscroll-behavior:contain;
+  scroll-padding-block:6px;
+}
+.api-debug-compose { padding-inline-end:4px; }
+.api-debug-compose .api-debug-scope { margin:0 0 10px; gap:6px; padding:7px 11px; }
+.api-debug-compose .api-debug-scope p { line-height:1.5; }
+.api-debug-compose .api-debug-inputs { min-width:0; }
+.api-debug-compose .api-section { margin:0 0 10px; padding:12px; }
+.api-debug-compose .api-section-heading { flex-wrap:wrap; margin:0 0 8px; }
+.api-debug-compose .api-form-grid { grid-template-columns:minmax(0,1fr); gap:8px; }
+.api-debug-compose .api-debug-inputs :is(.choice-field,.segmented-control) { flex-wrap:wrap; max-width:100%; }
+.api-debug-compose .api-multipart { margin:10px 0; }
+.api-debug-compose .http-multipart { margin:0 0 10px; }
+.api-debug-compose .api-final-request { margin-bottom:0; }
+.api-final-request .floating-details-body { display:flex; flex-direction:column; gap:8px; }
+.api-final-request .floating-details-body > button { align-self:flex-start; }
+.api-conversation .api-response-empty {
+  margin:0;
+  padding:18px;
+  border:1px dashed var(--line);
+  border-radius:10px;
+  text-align:start;
+  min-height:0;
+}
+.api-conversation .api-response-empty p { margin-bottom:0; }
+.api-conversation .api-live-response { margin:0; padding:12px; min-width:0; }
+.api-conversation .api-live-response > .api-section-heading { gap:8px; flex-wrap:wrap; }
+.api-live-response .api-validation-state { color:var(--muted); margin-left:auto; }
+.api-conversation .api-live-response .api-tabs { flex-wrap:wrap; margin:8px 0; }
+.api-conversation .api-live-response .api-tabs button { padding:7px 9px; font-size:13px; }
+.api-conversation .api-live-response .api-reply-actions { flex-wrap:wrap; margin:8px 0; }
+.api-live-response .api-checks .text-button { overflow-wrap:anywhere; text-align:start; }
+.api-conversation .api-live-response :is(.json-source,.api-response-code,.motion-editor-stage,.cm-editor,.cm-scroller,.json-data-scroll) {
+  height:auto;
+  max-height:max(130px,calc(var(--api-reply-space) - 226px));
+  min-height:0;
+}
+.api-conversation .api-live-response :is(.api-response-code,.cm-scroller) { overflow:auto; }
+.api-example-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.api-example-actions small { color:var(--muted); margin-right:auto; }
+.api-documentation :is(.api-code-editor,.motion-editor-stage,.cm-editor,.cm-scroller) {
+  min-height:0;
+  height:auto;
+  max-height:clamp(130px,34dvh,420px);
+}
+.api-documentation .cm-scroller { overflow:auto; }
+.api-documentation .api-section { margin-block:14px 0; }
+.api-documentation .api-doc-scope { display:inline-block; }
+.api-documentation h2 { margin:8px 0; }
+.api-documentation .api-schema-grid > div { min-width:0; }
+.api-workspace .api-row-details { display:none; }
+.api-settings .api-settings-row > small { grid-column:1/-1; font-size:12px; color:var(--muted); }
+.api-settings .api-environment-card .http-key-values { max-height:264px; overflow:auto; padding:3px; }
+.api-settings .api-environment-card .api-form-grid { grid-template-columns:minmax(0,1fr) minmax(0,1.4fr); }
+.api-import-dialog .pc-form-footer small { flex:1; color:var(--muted); overflow-wrap:anywhere; }
+.api-import-dialog .api-import-list { max-height:42dvh; overflow:auto; }
+@container api-parameters (min-width:581px) {
+  .api-parameters th { position:sticky; top:0; z-index:2; background:var(--soft); }
+  .api-parameters :is(td,th):nth-child(1) { width:52px; }
+  .api-parameters :is(td,th):nth-child(2) {
+    position:sticky;
+    left:0;
+    background:var(--surface);
+    box-shadow:1px 0 var(--line);
+    z-index:1;
+  }
+  .api-parameters th:nth-child(2) { background:var(--soft); z-index:3; }
+}
+@container api-parameters (max-width:580px) {
+  .api-workspace .api-row-details { display:inline-flex; align-self:center; margin-left:auto; }
+  .api-parameters table[aria-label="接口参数定义"] tbody tr:not([data-expanded]) > td:nth-child(n+3) { display:none; }
+  .api-parameters table[aria-label="接口参数定义"] tbody tr > td:first-child { display:flex; }
+  .api-parameters table[aria-label="调试参数"] tbody tr { gap:6px; padding:8px; grid-template-columns:auto minmax(0,1fr); }
+  .api-parameters table[aria-label="调试参数"] td:nth-child(-n+2) { grid-column:auto; }
+  .api-parameters table[aria-label="调试参数"] td:nth-child(2)::before { display:none; }
+}
+@container http-studio (width < 1024px) {
+  .http-studio .api-shell:not([data-empty]) { grid-template-columns:minmax(0,1fr); }
+  .http-studio .api-workspace[data-compact] .api-main { padding:12px; max-height:var(--api-window); }
+  .http-studio .api-main .api-editor-top { position:static; padding-top:0; margin-top:0; }
+  .http-studio .api-debug-compose { max-height:none; overflow:visible; }
+  .http-studio .api-endpoint-header .api-actions { flex-wrap:wrap; }
+  .http-studio .api-workspace .api-request-bar { padding:8px; }
+  .http-studio .api-workspace .api-request-bar .api-resolved { flex:1 1 55%; }
+  .http-studio .api-shell { max-height:none; }
+}
+@container http-studio (width < 640px) {
+  .http-api-toolbar .api-topline { justify-content:flex-start; }
+  .http-studio .api-shell { --api-window:max(390px,calc(100dvh - 230px)); }
+  .http-studio .api-workspace .api-endpoint-header { flex-direction:column; align-items:flex-start; }
+  .http-studio .api-workspace .api-request-bar .http-execution-host { max-width:45%; overflow-wrap:anywhere; }
+  .http-studio .api-settings .api-environment-card .api-form-grid { grid-template-columns:minmax(0,1fr); }
+}
+
+
+.http-api-toolbar .devkit-panel.api-regression {
+  margin:0;
+  padding:6px 10px;
+  border-radius:8px;
+  font-size:13px;
+  line-height:20px;
+}
+.http-api-toolbar .devkit-panel.api-regression > summary { font-weight:500; }
+.api-regression.floating-details > .floating-details-panel[popover] {
+  width:min(880px,calc(100vw - 32px));
+  max-height:min(90dvh,900px);
+}
+.api-regression .regression-control {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  position:sticky;
+  top:-14px;
+  padding:8px 0;
+  z-index:2;
+  background:var(--surface);
+  border-bottom:1px solid var(--line);
+}
+.api-regression .regression-control small { display:block; color:var(--muted); font-size:12px; }
+.api-regression .regression-actions > strong { margin-right:auto; }
+.api-regression .regression-step { border:1px solid var(--line); background:var(--soft); border-radius:8px; padding:10px; margin:0; }
+.api-regression .regression-step :is(input,select) { background:var(--surface); }
+.api-regression .regression-steps { max-block-size:min(360px,40dvh); padding:2px; scroll-padding:4px; }
+.api-regression .regression-results { padding-left:0; list-style:none; scroll-padding:6px; }
+.api-regression .regression-import > .file-pick-button { margin:0 8px 8px 0; }
+.api-regression .regression-pair { align-items:start; }
+.api-regression .regression-pair small { overflow-wrap:anywhere; }
+.api-regression .regression-pair small + :is(.file-pick-button,.regression-compare) { margin-top:8px; }
+.api-regression .regression-compare { display:flex; flex-wrap:wrap; gap:6px; }
+.api-regression .floating-details-body { scroll-padding-block:84px 14px; }
+.api-regression .floating-details-body > fieldset { margin:0; }
+.api-regression .regression-retry label { padding:5px; }
+.api-regression .floating-details-body [role=status] { margin:0; }
+.api-regression .regression-reports label { display:block; margin-block:10px; }
+@media (min-height:650px) {
+  @container http-studio (640px <= width < 1024px) {
+    .http-studio .api-workspace[data-compact] .api-main .api-editor-top {
+      position:sticky;
+      top:-12px;
+      padding-top:8px;
+      margin-top:-8px;
+    }
+    .http-studio .api-workspace[data-compact] .api-request-controls { position:static; }
+    .http-studio .api-workspace[data-compact] .api-main { scroll-padding-top:160px; }
+  }
+}
+@container http-studio (width < 810px) {
+  .http-api-toolbar { flex-basis:100%; }
+  .http-api-toolbar .api-topline { justify-content:flex-start; }
+}

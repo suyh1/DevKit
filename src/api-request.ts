@@ -216,6 +216,14 @@ export type ApiCheck = {
   state: "pass" | "fail" | "skip";
   detail: string;
 };
+export function responseDefinition(endpoint: ApiEndpoint, response: HttpResponse) {
+  return endpoint.responses.find((row) => row.status === String(response.status)) ||
+    endpoint.responses.find(
+      (row) => row.status === `${Math.floor(response.status / 100)}XX`,
+    ) ||
+    endpoint.responses.find((row) => row.status === "default");
+}
+
 export function responseContract(
   endpoint: ApiEndpoint,
   response: HttpResponse,
@@ -224,12 +232,7 @@ export function responseContract(
   schema: ReturnType<typeof parseApiSchema>;
   body: string;
 } {
-  const rule =
-    endpoint.responses.find((row) => row.status === String(response.status)) ||
-    endpoint.responses.find(
-      (row) => row.status === `${Math.floor(response.status / 100)}XX`,
-    ) ||
-    endpoint.responses.find((row) => row.status === "default");
+  const rule = responseDefinition(endpoint, response);
   const checks: ApiCheck[] = [
     {
       name: "响应状态",

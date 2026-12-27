@@ -68,9 +68,10 @@ const ParameterRow = memo(function ParameterRow({
 }) {
   const [expanded, setExpanded] = useState(false);
   const errorId = useId();
+  const [details, setDetails] = useState(false);
   const schemaIssue = !!issue?.includes("Schema");
   return (
-    <tr data-row-id={row.id}>
+    <tr data-row-id={row.id} data-expanded={details || !!issue || undefined}>
       <td>
         <label className="api-parameter-check">
           <input
@@ -82,6 +83,10 @@ const ParameterRow = memo(function ParameterRow({
           />
           <span>启用</span>
         </label>
+        {!valuesOnly && !issue && <button type="button" className="api-row-details text-button"
+          aria-expanded={details} onClick={() => setDetails(!details)}>
+          {details ? '收起' : '展开'}参数 {index + 1}
+        </button>}
       </td>
       <td data-label="位置 / 参数">
         {valuesOnly ? (
@@ -548,8 +553,8 @@ export function ApiBodyEditor({
         />
       </div>
       {endpoint.bodyKind === "json" && <JsonBodyCheck value={endpoint.body} />}
-      {endpoint.bodyKind !== "none" && (
-        <div className="api-code-editor">
+      {(endpoint.bodyKind !== "none" || endpoint.body) && (
+        <div className="api-code-editor" hidden={endpoint.bodyKind === "none"}>
           <CodeEditor
             label="API请求正文"
             value={endpoint.body}

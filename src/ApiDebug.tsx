@@ -1,3 +1,5 @@
+import ApiSchemaView from './ApiSchemaView';
+import { readJsonPreview } from './json-view-model';
 import { JsonViewer } from './JsonViewer';
 import { useResponseView } from "./useResponseView";
 import FloatingDetails from './FloatingDetails';
@@ -29,6 +31,7 @@ import type { HttpResponse } from "./http-model";
 import {
   buildApiRequest,
   responseContract,
+  responseDefinition,
   validateResponseSchema,
   validateRequestSchemas,
   schemaFromExample,
@@ -106,11 +109,13 @@ export default function ApiDebug({
   const [running, setRunning] = useState(false),
     [response, setResponse] = useState<HttpResponse | null>(null),
     [error, setError] = useState(""),
-    [tab, setTab] = useState<"body" | "headers" | "checks">("body"),
+    [tab, setTab] = useState<"body" | "headers" | "checks" | "schema" | "example">("body"),
     [checks, setChecks] = useState<ApiCheck[]>([]),
     [validating, setValidating] = useState(false),
     [pretty, setPretty] = useState(true),
     [headerFilter, setHeaderFilter] = useState("");
+  const [responseRule, setResponseRule] = useState<ApiEndpoint['responses'][number]>();
+  const [pointer, setPointer] = useState<string>();
   const responseOnly = compact && showResponse && !!response;
   const live = useRef(""),
     mounted = useRef(true),
@@ -207,6 +212,8 @@ export default function ApiDebug({
       if (live.current !== id) return;
       const result = await sendHttp(id, next);
       if (!mounted.current || live.current !== id) return;
+      setPointer(undefined);
+      setResponseRule(responseDefinition(snapshot, result));
       setResponse(result);
       setShowResponse(true);
       setTab("body");
@@ -257,8 +264,20 @@ export default function ApiDebug({
     });
   }
   const { json: responseJson, body, headers, pending } = useResponseView(response, pretty, headerFilter, tab === 'body');
-  const selection = tab === 'headers' ? '筛选后的响应头' : tab === 'checks' ? '校验结果' : '当前正文';
+  const selection = tab === 'headers' ? '筛选后的响应头' : tab === 'checks' ? '校验结果' :
+    tab === 'schema' ? '响应结构' : tab === 'example' ? '响应示例' : '当前正文';
+  const fieldLinks = useMemo(() => {
+    if (tab !== 'checks' || !response || response.binary) return [];
+    const schema = checks.find(row => row.name === 'JSON Schema' && row.state === 'fail');
+    if (!schema || !readJsonPreview(response.body)) return [];
+    return [...new Set(schema.detail.split('\n').flatMap(line => {
+      const token = line.match(/^#?(\/\S*)\s/);
+      return token ? [token[1]] : [];
+    }))].sort((a,b) => b.split('/').length - a.split('/').length);
+  }, [tab,response,checks]);
   function responseText() {
+    if (tab === 'schema') return responseRule?.schema ?? '';
+    if (tab === 'example') return responseRule?.example ?? '';
     if (tab === 'headers') return headers.map(row => row.join(': ')).join('\n');
     if (tab === 'checks') return checks.map(row =>
       [row.name, row.state === 'pass' ? '通过' : row.state === 'fail' ? '失败' : '未验证', row.detail].join(' · ')
@@ -272,7 +291,10 @@ export default function ApiDebug({
         <span className={`api-method method-${endpoint.method.toLowerCase()}`}>
           {endpoint.method}
         </span>
-        <code>{request.value?.url || endpoint.path}</code>
+        <div className="api-resolved">
+          <small>{environment?.name || '项目默认'}{request.value && ' · ' + new URL(request.value.url).host}</small>
+          <code tabIndex={0}>{request.value?.url || endpoint.path}</code>
+        </div>
         <label>
           超时
           <input
@@ -313,7 +335,9 @@ export default function ApiDebug({
           {error}
         </p>
       )}
-      <div className="api-debug-scope"><p>本次请求值仅保留在当前页面，不会改写接口定义、默认示例或共享鉴权。需要修改定义时请切换“接口设计”。</p><button type="button" className="text-button" disabled={running || !hasOverrides} onClick={() => { setOverrides({}); setMultipart(null); onNotice('已恢复接口定义中的请求值。', 'success'); }}>恢复定义值</button></div>
+      <div className="api-conversation">
+      <div className="api-debug-compose" hidden={!!responseOnly}>
+      <div className="api-debug-scope"><p>本次请求值仅在此页使用。接口定义、示例与共享鉴权保持不变。</p><button type="button" className="text-button" disabled={running || !hasOverrides} onClick={() => { setOverrides({}); setMultipart(null); onNotice('已恢复接口定义中的请求值。', 'success'); }}>恢复定义值</button></div>
       <fieldset className="api-debug-inputs" disabled={running}>
         <section className="api-section">
           <h3>请求参数</h3>
@@ -327,8 +351,9 @@ export default function ApiDebug({
         <HttpMultipart fields={multipart} change={setMultipart} disabled={running} />
         {multipart ? <p className="preview-note">仍会校验接口参数。正文 Schema 适用于接口定义中的正文格式。</p> : <ApiBodyEditor endpoint={endpoint} onChange={changeRequest} />}
       </fieldset>
-      <FloatingDetails className="api-section" onToggle={event => setPreview(event.currentTarget.open)}>
+      <FloatingDetails className="api-section api-final-request" onToggle={event => setPreview(event.currentTarget.open)}>
         <summary>查看最终请求配置</summary>
+        {preview && !request.value && <p className="api-error">{request.error}</p>}
         {preview && request.value && (
           <>
             <div className="api-code-editor">
@@ -350,9 +375,11 @@ export default function ApiDebug({
             >
               生成请求代码
             </button>
+            {multipart && <small>当前包含附件，生成代码前请关闭表单上传。</small>}
           </>
         )}
       </FloatingDetails>
+      </div>
       {running && (
         <p><span role="status">正在发送请求</span>（<Elapsed />）；取消和超时将终止连接、读取或解压。</p>
       )}
@@ -379,7 +406,11 @@ export default function ApiDebug({
                 ? " · 未跟随重定向"
                 : ""}
             </span>
-            <div className="api-actions">
+            <small role="status" className="api-validation-state">
+              {validating ? '正在校验…' : `校验 ${checks.filter(row => row.state === 'pass').length}/${checks.length}${checks.some(row => row.state === 'fail') ? ' · 有失败项' : ''}`}
+            </small>
+          </div>
+          <div className="api-actions api-reply-actions">
               {tab === "body" && response.body !== body && <button className="text-button" onClick={() => void copyText(response.body).then(() => onNotice("已复制原始正文。", "success"), e => setError(String(e)))}>复制原始正文</button>}
               <button
                 className="text-button"
@@ -401,18 +432,19 @@ export default function ApiDebug({
                 onClick={() =>
                   void saveText(
                     responseText(),
-                    tab === "headers"
+                    tab === "schema" ? `api-response-${response.status}.schema.json` :
+                      tab === "example" ? `api-response-${response.status}-example.txt` :
+                      tab === "headers"
                       ? "api-headers.txt"
                       : tab === "checks" ? "api-checks.txt" : response.binary
                         ? "api-response.base64.txt"
-                        : "api-response.txt",
+                        : "api-response.txt", onNotice,
                   ).catch((error) => setError(String(error)))
                 }
               >
                 <Download size={14} />
-                导出{selection}
+                导出{selection}{tab === 'headers' && ` · ${headers.length}`}
               </button>
-            </div>
           </div>
           {signature !== sent.current && (
             <p className="stale-banner">
@@ -423,6 +455,8 @@ export default function ApiDebug({
             {[
               ["body", "响应正文"],
               ["headers", `响应头 ${response.headers.length}`],
+              ...(responseRule?.schema ? [['schema', '结构']] : []),
+              ...(responseRule?.example ? [['example', '样例']] : []),
               [
                 "checks",
                 `校验 ${checks.filter((row) => row.state === "pass").length}/${checks.length}`,
@@ -433,12 +467,21 @@ export default function ApiDebug({
                 role="tab"
                 aria-selected={tab === id}
                 tabIndex={tab === id ? 0 : -1}
-                onClick={() => setTab(id as typeof tab)}
+                onClick={() => { setPointer(undefined); setTab(id as typeof tab); }}
               >
                 {name}
               </button>
             ))}
           </div>
+          {tab === 'schema' && responseRule?.schema && <>
+            <h4>{responseRule.status} · 发送时的响应结构</h4>
+            <ApiSchemaView value={responseRule.schema} />
+          </>}
+          {tab === 'example' && responseRule?.example && <>
+            <h4>{responseRule.status} · 发送时的响应示例</h4>
+            <div className="api-response-code"><CodeEditor label="响应定义示例" value={responseRule.example}
+              readOnly wrap language={/json/i.test(responseRule.contentType) ? 'json' : 'text'}/></div>
+          </>}
           {tab === "body" && (
             <>
               <div className="api-section-heading">
@@ -507,7 +550,7 @@ export default function ApiDebug({
               )}
               {!response.binary && response.body && !responseJson && response.headers.some(([name, value]) => name.toLowerCase() === 'content-type' && /json/i.test(value)) &&
                     <p className="preview-note">此正文无法生成字段树，已显示文本。</p>}
-              {responseJson ? <JsonViewer key={response.body} node={responseJson} text={response.body} formattedText={body} format label="API响应正文" onModeChange={mode => setPretty(mode !== 'raw')} /> :
+              {responseJson ? <JsonViewer key={response.body} initialPointer={pointer} externalCopy node={responseJson} text={response.body} formattedText={body} format label="API响应正文" onModeChange={mode => setPretty(mode !== 'raw')} /> :
               <div className="api-response-code">
                 <CodeEditor
                   label="API响应正文"
@@ -568,6 +611,11 @@ export default function ApiDebug({
                             : "未验证"}
                       </strong>
                       <pre>{row.detail}</pre>
+                      {row.name === 'JSON Schema' && fieldLinks.map(path =>
+                        <button key={path} className="text-button" onClick={() => {
+                          setPointer(path === '/' ? '' : path);
+                          setTab('body');
+                        }}>定位 {path}</button>)}
                     </div>
                   </li>
                 ))}
@@ -576,6 +624,7 @@ export default function ApiDebug({
           )}
         </section>
       )}
+      </div>
     </div>
   );
 }

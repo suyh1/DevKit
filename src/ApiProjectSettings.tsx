@@ -1,3 +1,4 @@
+import { remoteAccess } from './workspace-remote';
 import { TextArea, TextInput } from './TextControl';
 import { newProjectId } from './project-api';
 import type { ApiProject } from "../shared/api-workspace.mjs";
@@ -83,7 +84,7 @@ export default function ApiProjectSettings({
             项目说明
             <TextArea
               aria-label="API项目说明"
-              rows={3}
+              rows={2}
               value={draft.description}
               onChange={(event) =>
                 onChange({ ...draft, description: event.target.value })
@@ -144,10 +145,13 @@ export default function ApiProjectSettings({
               >
                 <Trash2 size={14} />
               </button>
+              {draft.endpoints.some(endpoint => endpoint.group === name) && <small>
+                移除后，{draft.endpoints.filter(endpoint => endpoint.group === name).length} 个接口会移至未分组。
+              </small>}
             </div>
           ))}
           <p className="api-empty-note">
-            目录名可使用 / 组织层级。移除目录会将接口移到未分组。
+            目录名可使用 / 组织层级。
           </p>
         </section>
         <section className="api-section">
@@ -196,7 +200,7 @@ export default function ApiProjectSettings({
                   />
                 </label>
                 <label>
-                  服务地址
+                  覆盖服务地址
                   <TextInput
                     aria-label={`环境${index + 1}服务地址`}
                     value={env.baseUrl}
@@ -214,6 +218,7 @@ export default function ApiProjectSettings({
                   />
                 </label>
               </div>
+              <p className="api-empty-note">变量以明文存储，完整项目备份会包含这些值。</p>
               <HttpKeyValues
                 label={`环境${index + 1}变量`}
                 rows={env.variables.map((row) => ({
@@ -244,7 +249,7 @@ export default function ApiProjectSettings({
                 }
               >
                 <Trash2 size={14} />
-                移除此环境
+                移除此环境{env.variables.length > 0 && `和 ${env.variables.length} 个变量`}
               </button>
             </section>
           ))}
@@ -255,7 +260,7 @@ export default function ApiProjectSettings({
             </p>
           )}
           <p className="api-empty-note">
-            环境和鉴权值以明文保存在本机；导出OpenAPI不会带出环境变量与鉴权凭据，原生项目备份会完整包含。
+            环境和鉴权以明文保存在{remoteAccess() ? "共享主机" : "本机"}。导出 OpenAPI 时排除环境变量与鉴权凭据。
           </p>
         </section>
         {error && (

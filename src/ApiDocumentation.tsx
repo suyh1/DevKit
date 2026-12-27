@@ -173,7 +173,8 @@ function DocExample({ text, status, json }: { text: string; status?: string; jso
   return (
     <>
       {text && (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+        <div className="api-example-actions">
+          <small>只读 · 仅包含显示内容</small>
           <button type="button" className="text-button" onClick={() => void publish(false)}>
             复制{label}
           </button>
@@ -203,16 +204,16 @@ function DocExample({ text, status, json }: { text: string; status?: string; jso
 function DocSchema({
   value,
   status,
-  parameter = false,
+  parameter,
 }: {
   value: string;
   status?: string;
-  parameter?: boolean;
+  parameter?: string;
 }) {
   const [open, setOpen] = useState(false);
   if (parameter)
     return (
-      <FloatingDetails onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <FloatingDetails panelTitle={parameter + ' · Schema 约束'} onToggle={event => setOpen(event.currentTarget.open)}>
         <summary>Schema约束</summary>
         {open && <pre>{value}</pre>}
       </FloatingDetails>
@@ -220,7 +221,7 @@ function DocSchema({
   return (
     <>
       <ApiSchemaView value={value} />
-      <FloatingDetails onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <FloatingDetails className="api-doc-schema" panelTitle={status ? status + ' · 原始响应 Schema' : '请求体 Schema'} onToggle={event => setOpen(event.currentTarget.open)}>
         <summary>{status ? "原始Schema" : "请求Schema"}</summary>
         {open && (
           <div className="api-code-editor">
@@ -258,12 +259,54 @@ export default function ApiDocumentation({
         <code>{snapshot.path}</code>
       </div>
       <h2>{endpoint.name}</h2>
+      <details className="api-doc-scope">
+        <summary>接口定义 · 只读示例与敏感信息范围</summary>
       <p className="api-empty-note">
         文档版本 {project.version} ·
         本页使用当前接口定义，未应用调试环境或本次请求值。仅显示鉴权方式，隐藏
         Cookie、常见凭据字段和地址中的登录信息。变量占位符会保留。含敏感信息的无效或过于复杂的示例可能整段隐藏，请核对自由文本。复制和另存仅包含对应示例的显示内容，桌面端可选保存位置，网页端由浏览器下载。
       </p>
-      <p className="api-prose">{snapshot.description || "暂无接口说明。"}</p>
+      </details>
+      {snapshot.description && <p className="api-prose">{snapshot.description}</p>}
+      {endpoint.bodyKind !== "none" && (
+        <section className="api-section">
+          <h3>请求正文 · {endpoint.bodyKind.toUpperCase()}</h3>
+          <DocExample text={snapshot.body} json={endpoint.bodyKind === "json"} />
+          {snapshot.requestSchema && <DocSchema value={snapshot.requestSchema} />}
+        </section>
+      )}
+      <section className="api-section">
+        <h3>响应</h3>
+        {snapshot.responses.map((row) => (
+          <section className="api-doc-response" key={row.id}>
+            <h4>
+              <span className="api-status">{row.status}</span>
+              {row.description}
+            </h4>
+            <small>{row.contentType || "未限定Content-Type"}</small>
+            <div className="api-schema-grid">
+              {row.schema && (
+                <div>
+                  <h4>JSON Schema</h4>
+                  <DocSchema value={row.schema} status={row.status} />
+                </div>
+              )}
+              {row.example && (
+                <div>
+                  <h4>示例</h4>
+                  <DocExample
+                    text={row.example}
+                    status={row.status}
+                    json={/json/i.test(row.contentType)}
+                  />
+                </div>
+              )}
+            </div>
+          </section>
+        ))}
+        {!snapshot.responses.length && <p>暂无响应定义。</p>}
+      </section>
+
       <div className="api-doc-facts">
         <div>
           <small>服务地址</small>
@@ -319,7 +362,7 @@ export default function ApiDocumentation({
                         ) : (
                           row.description || "—"
                         )}
-                        {row.schema && <DocSchema value={row.schema} parameter />}
+                        {row.schema && <DocSchema value={row.schema} parameter={row.location + " · " + row.name} />}
                       </td>
                       <td>
                         <code>{row.example || "—"}</code>
@@ -332,44 +375,6 @@ export default function ApiDocumentation({
           </section>
         ) : null;
       })}
-      {endpoint.bodyKind !== "none" && (
-        <section className="api-section">
-          <h3>请求正文 · {endpoint.bodyKind.toUpperCase()}</h3>
-          <DocExample text={snapshot.body} json={endpoint.bodyKind === "json"} />
-          {snapshot.requestSchema && <DocSchema value={snapshot.requestSchema} />}
-        </section>
-      )}
-      <section className="api-section">
-        <h3>响应</h3>
-        {snapshot.responses.map((row) => (
-          <section className="api-doc-response" key={row.id}>
-            <h4>
-              <span className="api-status">{row.status}</span>
-              {row.description}
-            </h4>
-            <small>{row.contentType || "未限定Content-Type"}</small>
-            <div className="api-schema-grid">
-              {row.schema && (
-                <div>
-                  <h4>JSON Schema</h4>
-                  <DocSchema value={row.schema} status={row.status} />
-                </div>
-              )}
-              {row.example && (
-                <div>
-                  <h4>示例</h4>
-                  <DocExample
-                    text={row.example}
-                    status={row.status}
-                    json={/json/i.test(row.contentType)}
-                  />
-                </div>
-              )}
-            </div>
-          </section>
-        ))}
-        {!snapshot.responses.length && <p>暂无响应定义。</p>}
-      </section>
     </article>
   );
 }

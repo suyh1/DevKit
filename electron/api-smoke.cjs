@@ -104,6 +104,7 @@ module.exports = async function apiSmoke(window, output) {
   try {
     const { openWorkspace } = require('./navigation-helpers.cjs')(window);
     await openWorkspace('HTTP 调试');
+    await click("接口项目", ".http-product-tabs");
     await wait('!!document.querySelector(".api-blank")');
     await click("新建API项目");
     await wait(
@@ -162,8 +163,9 @@ module.exports = async function apiSmoke(window, output) {
       '!!document.querySelector(".api-documentation table[aria-label=Schema字段结构]")',
     );
     await js(
-      'document.querySelector(".api-main").scrollTop=0;document.querySelector(".http-workspace").scrollTop=0;new Promise(resolve=>setTimeout(resolve,200))',
+      'document.documentElement.dataset.theme="dark";document.querySelector(".api-main").scrollTop=0;document.querySelector(".http-workspace").scrollTop=0;new Promise(resolve=>setTimeout(resolve,200))',
     );
+    assert.equal(await js('document.documentElement.dataset.theme'), "dark");
     await fs.writeFile(
       path.join(output, "preview-api-docs-dark.png"),
       (await window.webContents.capturePage()).toPNG(),
@@ -199,7 +201,12 @@ module.exports = async function apiSmoke(window, output) {
     await wait(
       'document.querySelectorAll(".api-checks li[data-result=pass]").length===3',
     );
-    await js('document.querySelector(".api-debug [aria-selected=true]").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowLeft",bubbles:true}))');
+    const responseTabs = await js('[...document.querySelectorAll(".api-live-response .api-tabs [role=tab]")].map(tab=>tab.textContent)');
+    assert.ok(responseTabs.includes("结构"), "The sent definition exposes its response schema");
+    for (const label of responseTabs.slice(1,-1).reverse()) {
+      await js('document.querySelector(".api-debug [aria-selected=true]").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowLeft",bubbles:true}))');
+      await wait(`document.activeElement.textContent===${JSON.stringify(label)} && document.activeElement.tabIndex===0`);
+    }
     await wait('document.activeElement.textContent.startsWith("响应头") && document.activeElement.tabIndex === 0');
     await wait(
       'document.querySelectorAll("table[aria-label=API响应头] tr").length>=3',
@@ -225,7 +232,7 @@ module.exports = async function apiSmoke(window, output) {
     };
     await setRule('/data/id','/ok');
     await setRule('projectId','token');
-    await click("依次发送并校验", ".api-regression");
+    await click("运行 2 步", ".api-regression");
     await wait('document.querySelectorAll(".api-regression ol li").length >= 2');
     assert.equal(requests.at(-1).headers.authorization, 'Bearer true');
     await click("保存回归步骤", ".api-regression");
@@ -239,7 +246,7 @@ module.exports = async function apiSmoke(window, output) {
       file.dispatchEvent(new Event('change', { bubbles:true }));
     })()`);
     await wait('document.querySelector(".regression-budget")?.textContent.includes("6 个请求")');
-    await click("依次发送并校验", ".api-regression");
+    await click("运行 2 步", ".api-regression");
     await wait('!!document.querySelector(".confirm-dialog[open]")');
     assert.equal(requests.length, beforeBatch, 'Preview and confirmation must not send requests');
     await click("确认发送", ".confirm-dialog");
@@ -257,7 +264,7 @@ module.exports = async function apiSmoke(window, output) {
     assert.doesNotMatch(xml, /Bearer|authorization|token|张三/i);
     const first = requests.length;
     failSecond = true;
-    await click('依次发送并校验', '.api-regression');
+    await click('运行 2 步', '.api-regression');
     await click('确认发送', '.confirm-dialog');
     await wait('document.querySelector(".regression-retry")?.textContent.includes("用例 2")');
     assert.deepEqual(requests.slice(first).map(r => r.headers.authorization),
@@ -270,7 +277,7 @@ module.exports = async function apiSmoke(window, output) {
     await wait('document.querySelectorAll(".api-regression .regression-results li").length===2');
     assert.deepEqual(requests.slice(first + 5).map(r => r.headers.authorization), ['Bearer B','Bearer true']);
     holdFirst = true;
-    await click('依次发送并校验', '.api-regression');
+    await click('运行 2 步', '.api-regression');
     await click('确认发送', '.confirm-dialog');
     for (let i=0; i<120 && requests.length < first + 8; i++) await new Promise(resolve=>setTimeout(resolve,25));
     await click('停止回归', '.api-regression');
@@ -288,7 +295,7 @@ module.exports = async function apiSmoke(window, output) {
         await js('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
         assert.ok(await js(`(() => {
           const list = document.querySelector('.regression-steps');
-          const button = document.querySelector('.regression-actions .run-button');
+          const button = document.querySelector('.regression-control .run-button');
           const rect = button.getBoundingClientRect();
           return list.children.length === ${count} && (${count} < 50 || list.scrollHeight > list.clientHeight)
             && rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= list.getBoundingClientRect().top + 1;
@@ -403,10 +410,11 @@ module.exports = async function apiSmoke(window, output) {
       "创建用户",
     );
     await js(
-      `document.querySelector('button[aria-label="删除API接口"]').click()`,
+      `{ const button = document.querySelector('button[aria-label="删除API接口"]'); button.focus(); button.click(); }`,
     );
     await click("继续编辑", ".confirm-dialog");
     await wait('!document.querySelector("dialog[open]")');
+    await wait('document.activeElement === document.querySelector(\'button[aria-label="删除API接口"]\')');
     assert.equal(
       (await ipc("get-library")).state.projects[0].endpoints.length,
       2,
@@ -429,9 +437,10 @@ module.exports = async function apiSmoke(window, output) {
     );
     await fs.writeFile(path.join(output, "saved.txt"), "过期导出");
     const { saveCase } = require("./smoke-ipc.cjs");
+    await js('document.querySelector(".api-storage-actions").open=true');
     let exportedText;
     for (const outcome of ["saved", "cancel", "denied", "slow"]) {
-      const file = await saveCase(window, "openapi", () => click("导出OpenAPI"), outcome);
+      const file = await saveCase(window, "openapi", () => click("导出OpenAPI · .openapi.json"), outcome);
       assert.match(file, /\.openapi\.json$/);
       if (outcome === "cancel" || outcome === "denied") continue;
       exportedText = await fs.readFile(file, "utf8");
@@ -458,6 +467,7 @@ module.exports = async function apiSmoke(window, output) {
     await js('document.documentElement.dataset.theme="light"');
     await click("接口文档", ".api-view-toolbar");
     await js("new Promise(resolve=>setTimeout(resolve,200))");
+    assert.equal(await js('document.documentElement.dataset.theme'), "light");
     await fs.writeFile(
       path.join(output, "preview-api-docs-light.png"),
       (await window.webContents.capturePage()).toPNG(),

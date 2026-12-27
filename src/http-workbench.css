@@ -1,0 +1,308 @@
+/* Editing and reading are independent. Only the address is shared by both columns. */
+.http-studio {
+  width:100%;
+  min-width:0;
+  max-width:1740px;
+  margin-inline:auto;
+  container:http-studio / inline-size;
+}
+.http-studio .http-workspace-topline,
+.http-studio .http-quick-actions,
+.http-studio .http-draft-name,
+.http-studio .http-request-card > header,
+.http-studio .http-response-footer,
+.http-studio .http-response-switch,
+.http-library-dialog .http-collection-heading {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px;
+  min-width:0;
+}
+.http-studio .http-workspace-topline {
+  justify-content:flex-start;
+  margin:0 0 14px;
+}
+.http-studio .http-quick-actions { margin-inline-start:auto; }
+.http-studio .http-draft-name {
+  flex-wrap:nowrap;
+  max-width:20cqw;
+  color:var(--muted);
+  font-size:12px;
+}
+.http-draft-name > span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.http-draft-name > small { white-space:nowrap; color:var(--warning); }
+.http-studio .http-product-tabs,
+.http-quick .http-edit-tabs,
+.http-quick .http-response-tabs {
+  display:flex;
+  align-items:stretch;
+  gap:2px;
+  border:0;
+  border-radius:9px;
+  background:var(--soft);
+  padding:3px;
+  margin:0;
+}
+.http-studio .http-product-tabs button,
+.http-quick :is(.http-edit-tabs,.http-response-tabs) button {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  flex:none;
+  min-height:29px;
+  padding:4px 11px;
+  border:1px solid transparent;
+  color:var(--muted);
+  border-radius:7px;
+  background:transparent;
+  white-space:nowrap;
+  font:500 13px/1.3 var(--font-ui);
+}
+.http-studio .http-product-tabs button[aria-selected=true],
+.http-quick :is(.http-edit-tabs,.http-response-tabs) button[aria-pressed=true] {
+  color:var(--text);
+  font-weight:600;
+  background:var(--surface);
+  border-color:var(--line);
+  box-shadow:0 1px 2px #0001;
+}
+.http-studio .http-workspace-topline .secondary-button,
+.http-quick .http-address :is(input,select),
+.http-quick .http-auth-choice select,
+.http-quick .http-response-switch input {
+  padding:7px 11px;
+  font:500 13px/1.3 var(--font-ui);
+  border:1px solid var(--line);
+  border-radius:8px;
+  background:var(--surface);
+  color:var(--text);
+  min-height:34px;
+}
+.http-studio .http-workspace-topline .secondary-button {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+}
+.http-studio .http-workspace-topline .secondary-button:hover:not(:disabled) {
+  color:var(--accent);
+  background:var(--tint);
+}
+.http-main .http-request .request-builder.http-quick {
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  gap:14px;
+}
+.http-quick > .http-address {
+  position:sticky;
+  top:0;
+  z-index:3;
+  display:grid;
+  grid-template-columns:96px minmax(0,1fr) auto;
+  align-items:center;
+  gap:10px;
+  isolation:isolate;
+}
+.http-quick .http-address > label { min-width:0; display:flex; }
+.http-quick .http-address :is(input,select) { min-width:0; width:100%; font:13px/1.4 var(--font-mono); }
+.http-quick .http-address select { color:var(--success); font-weight:600; }
+.http-quick .http-address :is(input,select,.http-submit) { min-height:38px; }
+.http-quick .http-address :is(.text-control,.text-input) { flex:1; min-width:0; }
+.http-quick .http-source-address > span { grid-column:span 2; }
+.http-quick .http-split {
+  display:grid;
+  gap:16px;
+  grid-template-columns:minmax(318px,36fr) minmax(0,64fr);
+  align-items:start;
+  min-width:0;
+}
+.http-quick :is(.http-request-card,.http-response) {
+  min-width:0;
+  width:100%;
+  border:1px solid var(--line);
+  border-radius:13px;
+  background:var(--surface);
+  overflow:clip;
+  container:http-card / inline-size;
+  margin:0;
+  --http-card-padding:clamp(12px,1vw,18px);
+  --http-read-limit:clamp(150px,calc(100dvh - 495px),680px);
+}
+.http-quick :is(.http-request-card > header,.http-response-summary) {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px 12px;
+  padding:10px var(--http-card-padding);
+  min-height:52px;
+  border-bottom:1px solid var(--line);
+}
+.http-quick :is(.http-request-card,.http-response) h2 {
+  color:var(--text);
+  font:600 15px/1.4 var(--font-ui);
+  margin:0;
+}
+.http-quick .request-input-tabs { border:0; padding:0; margin:0; gap:2px; }
+.http-quick .request-input-tabs button { font-size:12px; padding:5px 7px; min-height:28px; }
+.http-quick .http-settings { margin-left:auto; }
+.http-quick .http-settings > button { display:flex; align-items:center; gap:5px; padding-inline:3px; }
+.http-settings .action-popover { width:min(312px,calc(100vw - 20px)); padding:12px; font-size:13px; }
+.http-settings .action-popover label { display:grid; grid-template-columns:1fr 120px; gap:10px; align-items:center; }
+.http-settings .action-popover input { min-width:0; }
+.http-settings .action-popover small { display:block; padding:7px; color:var(--muted); }
+.http-main .http-quick .request-form {
+  padding:var(--http-card-padding);
+  overflow:auto;
+  max-height:clamp(240px,calc(100dvh - 335px),840px);
+  min-width:0;
+  gap:14px;
+}
+.http-quick .request-json { display:flex; flex-direction:column; min-height:0; }
+.http-quick .request-json[hidden], .http-quick .request-form[hidden] { display:none; }
+.http-quick .request-json .editor-body { min-height:0; flex:1; }
+.http-quick .request-form > .http-edit-tabs { gap:2px; }
+.http-quick .http-kv-heading, .http-quick .http-kv-row {
+  align-items:center;
+  margin:0;
+  min-height:42px;
+  border-bottom:1px solid var(--line);
+  gap:5px;
+}
+.http-quick .http-kv-heading { min-height:35px; color:var(--muted); background:var(--soft); }
+.http-quick .http-kv-heading > span { padding-inline:5px; font:500 12px/1.4 var(--font-ui); }
+.http-quick .http-kv-heading > span:first-child { padding-inline:0; }
+.http-quick .http-kv-row .kv-label input {
+  font:13px/1.5 var(--font-mono);
+  background:transparent;
+  border:1px solid transparent;
+  padding:5px;
+  border-radius:6px;
+}
+.http-quick .http-kv-row .kv-label input:is(:hover,:focus) { border-color:var(--line); background:var(--surface); }
+.http-quick .http-key-values > button { margin:5px 0 0; }
+.http-quick .http-auth { display:block; border-top:1px solid var(--line); padding-top:12px; }
+.http-quick .http-auth .http-auth-choice {
+  flex-direction:row;
+  align-items:center;
+  justify-content:space-between;
+  font-size:13px;
+}
+.http-quick .http-auth-choice select { width:auto; max-width:65%; }
+.http-quick .http-auth-editor { display:grid; gap:10px; margin-top:12px; }
+.http-quick .http-auth-editor button { justify-self:start; }
+.http-quick .http-multipart { margin:0 0 12px; }
+.http-quick .http-multipart > label { flex-direction:row; font-size:13px; }
+.http-quick .http-multipart input[type=checkbox] { width:36px; padding:0; }
+.http-quick .http-multipart input[type=file] { width:1px; padding:0; }
+.http-quick .http-multipart .http-multipart-row input:not([type=file]) { font-size:12px; }
+.http-quick .http-body .choice-field { min-width:0; max-width:100%; }
+.http-quick .http-body .segmented-control { flex-wrap:wrap; }
+.http-quick .http-response-summary > span { margin-left:auto; color:var(--muted); font-size:13px; }
+.http-quick .http-response-summary strong { font:600 12px/1.5 var(--font-ui); }
+.http-quick .http-response-switch { padding:12px var(--http-card-padding); justify-content:space-between; }
+.http-quick .http-response-switch input { flex:0 1 260px; min-width:0; }
+.http-quick .http-response-controls { margin:0; }
+.http-quick .http-response-content { min-width:0; }
+.http-quick .http-response .json-viewer { border:0; border-radius:0; }
+.http-quick .http-response .json-toolbar { padding:0 var(--http-card-padding) 8px; background:transparent; }
+.http-quick .http-response :is(.json-data-scroll,.table-preview,.http-headers-table) {
+  max-height:var(--http-read-limit);
+  border-radius:0;
+  border:0;
+}
+.http-quick .http-response :is(.json-source,.http-response-editor,.motion-editor-stage,.cm-editor) {
+  height:auto;
+  min-height:0;
+  max-height:var(--http-read-limit);
+}
+.http-quick .http-response .cm-scroller { max-height:var(--http-read-limit); overflow:auto; }
+.http-quick .http-response .cm-content { padding-block:8px 14px; }
+.http-quick .http-response-summary .stale-banner { margin:0; padding:3px 6px; font-size:12px; color:var(--warning); }
+.http-quick .http-response > .preview-note,
+.http-quick .http-response-content .preview-note { padding:14px var(--http-card-padding); margin:0; }
+.http-quick .http-response-footer {
+  gap:6px 10px;
+  padding:7px var(--http-card-padding);
+  border-top:1px solid var(--line);
+}
+.http-quick .http-response-footer small {
+  margin-right:auto;
+  font-size:12px;
+  color:var(--muted);
+  overflow-wrap:anywhere;
+}
+.http-quick .http-response-footer button { display:flex; align-items:center; gap:4px; }
+.http-quick .http-response-checks {
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr);
+  margin:0;
+  padding:0 var(--http-card-padding) 12px;
+  line-height:1.6;
+  font-size:13px;
+}
+.http-quick .http-response-checks > * {
+  margin:0;
+  padding:9px 0;
+  overflow-wrap:anywhere;
+  border-bottom:1px solid var(--line);
+}
+.http-quick .http-response-checks dt { color:var(--muted); padding-right:18px; }
+.http-remove-url { display:block; overflow-wrap:anywhere; max-height:36dvh; overflow:auto; }
+.pc-dialog.http-library-dialog { width:min(700px,calc(100vw - 32px)); }
+.http-library-dialog .http-collection { border:none; flex:1; align-self:stretch; gap:10px; padding:0; }
+.http-library-dialog .http-collection-heading { justify-content:space-between; }
+.http-library-dialog .http-collection .feature-toolbar { margin:0; }
+.http-library-dialog .http-collection-search { font-size:13px; min-height:36px; }
+.http-library-dialog .http-history { margin:0; padding:8px 0 0; }
+.http-library-dialog .http-history > button {
+  display:grid;
+  grid-template-columns:auto 70px minmax(0,1fr) auto;
+  align-items:baseline;
+  gap:8px;
+  font-size:13px;
+}
+.http-library-dialog .http-history > button span { font:12px/1.6 var(--font-mono); overflow-wrap:anywhere; }
+.http-library-dialog .http-history > button time,.http-library-dialog .http-history > button small { color:var(--muted); }
+.http-library-dialog .http-file-status { font-size:12px; color:var(--muted); margin:0; overflow-wrap:anywhere; }
+.http-library-dialog .http-collection-body > [data-motion-key] { border-bottom:1px solid var(--line); }
+.http-library-dialog .http-collection-body > [data-motion-key] button:focus-visible { outline-offset:-2px; }
+@container http-studio (width < 950px) {
+  .http-studio .http-draft-name { display:none; }
+  .http-studio .http-workspace-topline .secondary-button { padding-inline:8px; font-size:12px; gap:4px; }
+  .http-quick .http-split { gap:10px; }
+}
+@container http-studio (width < 720px) {
+  .http-studio .http-quick-actions { margin-inline-start:0; }
+  .http-quick .http-split { grid-template-columns:minmax(0,1fr); }
+  .http-quick > .http-address { grid-template-columns:82px minmax(0,1fr) auto; gap:6px; }
+  .http-quick .http-address .http-submit { padding:7px 9px; }
+  .http-quick .http-address :is(input,select) { padding-inline:6px; }
+  .http-quick .http-response-footer { gap:4px; }
+  .http-library-dialog .http-history > button { grid-template-columns:auto 1fr auto; }
+  .http-library-dialog .http-history > button span { grid-column:1/-1; grid-row:2; }
+}
+@container http-studio (width >= 420px) {
+  @container http-values (min-width:320px) {
+    .http-quick :is(.http-kv-heading,.http-kv-row) {
+      display:grid;
+      grid-template-columns:32px minmax(0,1fr) minmax(0,1.45fr) 32px;
+      align-items:center;
+      padding:0;
+      border-top:0;
+    }
+    .http-quick .http-kv-row .kv-label { display:block; grid-column:auto; }
+    .http-quick .http-kv-row .kv-label > span { display:none; }
+    .http-quick .http-kv-row > button { grid-area:auto; }
+  }
+}
+@container http-card (width < 386px) {
+  .http-quick .http-request-card > header { gap:6px; }
+  .http-quick .http-request-card > header h2 { font-size:14px; }
+  .http-quick .http-settings > button span { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+}
+@container http-values (width < 320px) {
+  .http-quick .http-kv-row { padding-bottom:6px; }
+  .http-quick .http-kv-row .kv-label input { border-color:var(--line); }
+}

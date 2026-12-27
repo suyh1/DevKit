@@ -69,6 +69,21 @@ module.exports = async function httpSmoke(window, output) {
     await window.webContents.insertText(text);
     await wait(`${element}.textContent.replace(/[\\r\\n]/g, '') === ${JSON.stringify(text.replace(/[\r\n]/g, ''))}`);
   };
+  async function saveRequest(name) {
+    await click('保存请求', '.http-quick-actions');
+    await wait('!!document.querySelector(".http-save-dialog[open]")');
+    if (name) await fill('请求名称', name);
+    await click('保存到集合', '.http-save-dialog');
+    await wait('!document.querySelector(".http-save-dialog[open]")');
+  }
+  async function history() {
+    await js('document.querySelector(".http-history-toggle").click()');
+    await wait('!!document.querySelector(".http-library-dialog[open] .http-history")');
+  }
+  async function closeLibrary() {
+    await js('document.querySelector(".http-library-dialog[open]>header button").click()');
+    await wait('!document.querySelector(".http-library-dialog[open]")');
+  }
   const requests = [], requestBodies = [];
   const server = http.createServer(async (req, res) => {
     if (req.url.startsWith('/slow')) return;
@@ -88,14 +103,13 @@ module.exports = async function httpSmoke(window, output) {
     await wait('!!document.querySelector(\'input[aria-label="请求 URL"]\')');
     const initialSize = window.getSize(), initialMinimum = window.getMinimumSize();
     window.setMinimumSize(360, 600);
-    await fill('请求名称', '布局验证请求');
-    await click('保存请求');
+    await saveRequest('布局验证请求');
     for (const width of [1440, 375, 390]) {
       await resize(width, 844);
       const toggle = 'document.querySelector(".http-collection-toggle")';
       const list = 'document.querySelector(".http-collection")';
-      if (width < 900) {
-        assert.equal(await js(list + '.offsetWidth'), 0);
+      {
+        assert.equal(await js(list), null);
         assert.ok(await js(`(() => {
           document.querySelector('.http-workspace').scrollTop=0;
           const r=document.querySelector('.http-main input[aria-label="请求 URL"]').getBoundingClientRect();
@@ -111,8 +125,8 @@ module.exports = async function httpSmoke(window, output) {
       await js('document.querySelectorAll(".notice-stack button[aria-label=关闭通知]").forEach(b=>b.click())');
       await js(row + '.click()');
       await wait('!document.querySelector(".notice-stack")');
-      if (width < 900) await wait(list + '.offsetWidth === 0');
-      await click('保存请求');
+      await wait('!' + list);
+      await saveRequest();
       await wait('document.querySelector(".notice-stack .app-toast")?.textContent.includes("请求已保存")');
       await js('document.querySelector(".notice-stack button[aria-label=关闭通知]").click()');
       await wait('!document.querySelector(".notice-stack")');
@@ -128,9 +142,9 @@ module.exports = async function httpSmoke(window, output) {
     await click('合并导入', '.confirm-dialog');
     await fill('搜索请求集合', '导入验证请求');
     await wait('document.querySelector(".http-collection [data-motion-key] button")?.textContent.includes("导入验证请求")');
-    await js('document.querySelector(".http-collection-toggle").click()');
-    assert.equal(await js('document.querySelector(".http-main input[aria-label=请求名称]").value'), '布局验证请求');
-    await click('新请求');
+    await closeLibrary();
+    assert.equal(await js('document.querySelector(".http-draft-name span").title'), '布局验证请求');
+    await click('新请求', '.http-quick-actions');
     window.setSize(...initialSize);
     window.setMinimumSize(...initialMinimum);
     await fill('请求 URL', base + '/?tag=a&tag=b');
@@ -150,6 +164,7 @@ module.exports = async function httpSmoke(window, output) {
         };
       })()`);
       assert.deepEqual(layout, { header: width > 420, label: width < 420, aligned: true }, 'HTTP parameter labels and actions at ' + width);
+      await click('正文', '.http-edit-tabs');
       await js('document.querySelector(".http-multipart input[type=checkbox]").click()');
       for (let count = 1; count <= 20; count++) {
         if (count > 1) await click('添加表单字段', '.http-multipart');
@@ -163,7 +178,8 @@ module.exports = async function httpSmoke(window, output) {
           const add = document.querySelector('.http-multipart > button');
           const last = fields.lastElementChild.querySelector('input');
           return address.height > 0 && address.top >= request.top && address.bottom <= request.bottom &&
-            request.bottom <= list.top && list.bottom <= add.getBoundingClientRect().top &&
+            address.bottom <= list.top && list.bottom <= add.getBoundingClientRect().top &&
+            last.getBoundingClientRect().height > 0 && list.height >= last.getBoundingClientRect().height &&
             fields.scrollWidth <= fields.clientWidth + 1 && add.disabled === ${count === 20} &&
             (${count} < 20 || fields.scrollHeight > fields.clientHeight) &&
             (${count} === 1 || document.activeElement === last && last.getBoundingClientRect().bottom <= list.bottom + 1);
@@ -171,6 +187,7 @@ module.exports = async function httpSmoke(window, output) {
       }
       await js('document.querySelector(".http-multipart input[type=checkbox]").click()');
       await wait('!document.querySelector(".http-multipart-fields")');
+      await click('参数 2', '.http-edit-tabs');
     }
     window.setSize(...initialSize);
     window.setMinimumSize(...initialMinimum);
@@ -183,13 +200,12 @@ module.exports = async function httpSmoke(window, output) {
     await click('添加请求头');
     await fill('请求头 1 名称', 'X-Client');
     await fill('请求头 1 值', 'DevKit');
-    await click('鉴权');
+    await select('鉴权类型', 'bearer');
     await fill('Bearer Token', 'secret-for-session');
     await click('应用到请求头');
-    await click('正文');
+    await click('正文', '.http-edit-tabs');
     const body = '{"id":9007199254740993,"name":"中文"}';
     await edit('.http-body-editor .cm-content', body);
-    await fill('请求名称', '表单联调');
     await click('发送请求');
     await wait('document.querySelector(".http-response")?.textContent.includes("201")');
     assert.equal(requests[0].body, body);
@@ -198,14 +214,15 @@ module.exports = async function httpSmoke(window, output) {
     const query = new URL(requests[0].url, base).searchParams;
     assert.deepEqual(query.getAll('tag'), ['a']);
     assert.equal(query.get('中文'), 'a+b & c');
+    await click('结构视图', '.http-response');
     assert.ok(await js('document.querySelector(".http-response .json-data-scroll").textContent.includes("9007199254740993")'));
     await click('原始正文');
     await click('格式化');
     await click('响应头');
     await fill('筛选响应头', 'set-cookie');
     assert.equal(await js('document.querySelectorAll(".http-headers-table tr").length'), 2);
-    await click('响应正文');
-    await click('保存请求');
+    await click('正文', '.http-response-tabs');
+    await saveRequest('表单联调');
     assert.equal(await js('localStorage.getItem("devkit:http-collection").includes("secret-for-session")'), false);
     await click('请求头 3');
     await click('添加请求头');
@@ -217,7 +234,7 @@ module.exports = async function httpSmoke(window, output) {
       true,
       'Changing URL cannot hide an invalid header draft'
     );
-    await click('正文');
+    await click('正文', '.http-edit-tabs');
     await chooseSegment('正文类型', 'text');
     assert.equal(
       await js('document.querySelector(".http-main .run-button").disabled'),
@@ -227,16 +244,19 @@ module.exports = async function httpSmoke(window, output) {
     await click('请求头 4');
     await js('document.querySelector(\'button[aria-label="删除请求头 4"]\').click()');
     await wait('!document.querySelector(".http-main .run-button").disabled');
-    await click('正文');
+    await click('正文', '.http-edit-tabs');
     await chooseSegment('正文类型', 'form');
     await click('添加表单字段');
     await fill('表单字段 1 名称', 'a');
     await fill('表单字段 1 值', '中文 +');
     await click('发送请求');
-    await wait('document.querySelectorAll(".http-history>button").length===3');
+    await wait('document.querySelector(".http-history-toggle").textContent.includes("2")');
+    await history();
+    await wait('document.querySelectorAll(".http-history>button").length===2');
+    await closeLibrary();
     assert.equal(requests[1].body, 'a=%E4%B8%AD%E6%96%87+%2B');
     assert.equal(requests[1].headers['content-type'], 'application/x-www-form-urlencoded');
-    await click('保存请求');
+    await saveRequest();
     const minimum = window.getMinimumSize(),
       size = window.getSize();
     window.setMinimumSize(360, 600);
@@ -251,9 +271,10 @@ module.exports = async function httpSmoke(window, output) {
     window.setSize(...size);
     window.setMinimumSize(...minimum);
     await js('document.documentElement.dataset.theme="light"');
-    await js('document.querySelectorAll(".http-history>button")[2].click()');
+    await history();
+    await js('document.querySelectorAll(".http-history>button")[1].click()');
     await wait('!document.querySelector(".confirm-dialog[open]")');
-    await click('正文');
+    await click('正文', '.http-edit-tabs');
     assert.equal(await js('document.querySelector(".http-body-editor .cm-content").textContent'), body);
     await click('配置 JSON');
     await edit('.http-request .request-json .cm-content', JSON.stringify({ url: base + '/slow' }));
@@ -268,18 +289,25 @@ module.exports = async function httpSmoke(window, output) {
     await wait('document.querySelector(".http-main .http-cancelled")?.textContent.includes("取消")');
     assert.equal(await js('document.querySelector(".http-main .run-button").dataset.motionFeedback'), 'idle');
     assert.equal(await js('!!document.querySelector(".http-main .task-error")'), false);
+    await history();
     assert.ok(await js('document.querySelector(".http-history").textContent.includes("已取消")'));
-    await click('保存请求');
-    await click('清空历史');
+    await closeLibrary();
+    await saveRequest();
+    await history();
+    await click('清空历史', '.http-history');
     assert.equal(await js('document.querySelectorAll(".http-history>button").length'), 0);
+    await closeLibrary();
     const uploadUrl = base + '/multipart';
     await edit('.http-request .request-json .cm-content', JSON.stringify({ url: uploadUrl, method: 'POST' }));
+    await click('请求表单', '.http-request');
+    await click('正文', '.http-edit-tabs');
     await js('document.querySelector(".http-multipart label input[type=checkbox]").click()');
     await fill('表单字段名称 1', 'marker');
     await fill('表单字段值 1', '上传测试');
     await click('添加表单字段', '.http-multipart');
     await fill('表单字段名称 2', 'attachment');
     await select('表单字段类型 2', 'file');
+    await wait('document.querySelector(".http-upload-file label")?.getBoundingClientRect().height > 0');
     await js(`(() => {
       const input = document.querySelector('.http-multipart input[type=file]');
       const transfer = new DataTransfer();

@@ -1,6 +1,7 @@
 import FloatingDetails from './FloatingDetails';
 import { TextInput } from './TextControl';
 import { usePageSlice } from './usePageSlice';
+import { focusVisible } from './surface-layout';
 import ResultPager from './ResultPager';
 import { useMemo, useEffect, useRef, useState } from 'react';
 import type { ApiEnvironment, ApiProject } from '../shared/api-workspace.mjs';
@@ -30,6 +31,41 @@ export function responseVariable(body: string, pointer: string) {
   if (node.kind !== 'value' || node.raw === 'null') throw new Error('请选择字符串、数字或布尔值。');
   return node.raw.startsWith('"') ? (JSON.parse(node.raw) as string) : node.raw;
 }
+function RegressionFile({ label, accept = '.json', onRead }: {
+  label: string;
+  accept?: string;
+  onRead: (file: File) => Promise<void>;
+}) {
+  const picker = useRef<HTMLInputElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  return <>
+    <button type="button" className="file-pick-button" ref={trigger} onClick={() => picker.current?.click()}>
+      选择{label}
+    </button>
+    <input ref={picker} type="file" hidden accept={accept} aria-label={label} onChange={event => {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      if (!file) return;
+      // The busy fieldset disables its buttons while the local file is read.
+      const origin = trigger.current;
+      const restore = document.activeElement === origin;
+      void onRead(file).finally(() => {
+        if (restore) requestAnimationFrame(() => {
+          if (document.activeElement === document.body && origin?.getClientRects().length) focusVisible(origin);
+        });
+      });
+    }} />
+  </>;
+}
+
+function ReportSource({ label, report, name }: { label: '基准' | '待查'; report: ReportPreview; name: string }) {
+  return <>
+    <strong>{label} · v{report.version} · {report.total} 条记录</strong>
+    <small>{name}</small>
+    <small>{report.at ? new Date(report.at).toLocaleString() : '时间未知'}</small>
+  </>;
+}
+
 export default function ApiRegression({
   project,
   environment,
@@ -77,11 +113,15 @@ export default function ApiRegression({
   const [filter, setFilter] = useState('');
   const readGeneration = useRef(0);
   const [dataset, setDataset] = useState('');
+  const casePicker = useRef<HTMLDetailsElement>(null);
   const [invalidBatch, setInvalidBatch] = useState(false);
   const [reading, setReading] = useState(false);
   const [failed, setFailed] = useState<number[]>([]);
   const [retryRows, setRetryRows] = useState<number[]>([]);
   const [snapshot, setSnapshot] = useState<Summary>();
+  const [previous, setPrevious] = useState<Summary>();
+  const [baselineLabel, setBaselineLabel] = useState('');
+  const [candidateLabel, setCandidateLabel] = useState('');
   const [baseline, setBaseline] = useState<ReportPreview>();
   const [candidate, setCandidate] = useState<ReportPreview>();
   const [comparison, setComparison] = useState<string[]>([]);
@@ -110,7 +150,7 @@ export default function ApiRegression({
     userPaused.current = false; setPaused(false); resume.current?.(); resume.current = null;
   }
   useEffect(() => {
-    resetReport(); setBaseline(undefined); setBatch([]); setDataset(''); setInvalidBatch(false);
+    resetReport(); setPrevious(undefined); setBaselineLabel(''); setCandidateLabel(''); setBaseline(undefined); setBatch([]); setDataset(''); setInvalidBatch(false);
     setReading(false);
     return () => { readGeneration.current++; active.current?.abort(); resume.current?.(); };
   }, [project.id, environment?.id]);
@@ -140,14 +180,29 @@ export default function ApiRegression({
   }
   async function readReport(file: File, asBaseline: boolean) {
     const revision = ++readGeneration.current;
-    setReading(true); setComparison([]); setCandidate(undefined); setNotice('');
+    setReading(true); setNotice('');
     try {
       const run = inspectReport((await readText(file, { maxBytes: fileLimit })).text);
       if (revision !== readGeneration.current) return;
-      if (asBaseline) setBaseline(run);
-      else if (baseline) compare(baseline, run);
-    } catch { if (revision !== readGeneration.current) return; if (asBaseline) setBaseline(undefined); setNotice('报告无效或不属于同一项目和集合，请重新选择。'); }
+      if (asBaseline) {
+        setBaseline(run);
+        setBaselineLabel(file.name);
+        if (candidate) compare(run,candidate);
+      } else if (baseline) {
+        setCandidateLabel(file.name);
+        compare(baseline, run);
+      }
+    } catch { if (revision !== readGeneration.current) return; setNotice('报告无效或不属于同一项目和集合，请重新选择。'); }
     finally { if (revision === readGeneration.current) setReading(false); }
+  }
+  const asPreview = (run: Summary): ReportPreview => ({ version:1, at:run.at, total:run.rows.length, run });
+  function compareRecent() {
+    if (!previous || !snapshot) return;
+    const source = asPreview(previous);
+    setBaseline(source);
+    setBaselineLabel('上次运行');
+    setCandidateLabel('本次运行');
+    compare(source, asPreview(snapshot));
   }
   async function run(retry = false) {
     if (invalidBatch || sending || active.current || reading || !canSendHttp() || !steps.length) return;
@@ -156,19 +211,35 @@ export default function ApiRegression({
     if (!limit || limit > runLimit) { setNotice('每次最多发送 ' + runLimit + ' 个请求。请减少步骤或用例。'); return; }
     const panel = actions.current?.closest<HTMLDetailsElement>('.api-regression');
     if (batch.length) {
+      const body = panel?.querySelector('.floating-details-body');
+      const before = body?.scrollTop ?? 0;
+      const focus = document.activeElement;
       const approved = await confirm({
       title: retry ? '重新发送所选失败用例？' : '发送这批接口请求？',
-      detail: `将从每个用例的第一步开始，使用环境「${environment?.name || '项目默认'}」，最多发送 ${limit} 个请求。` +
-        (writes.length ? '以下步骤可能改变远端数据，请确认可以重复执行。' + writes.join('、') : '请核对环境及用例来源。'),
+      detail: <>
+        {retry && <strong>所选用例将从第一步开始重新发送。</strong>}
+        <p>{environment?.name || '项目默认'} · {selected.length} 个用例 · 最多 {limit} 个请求</p>
+        {writes.length > 0 ? <>
+          <small>以下步骤可能改变远端数据，请确认可以重复执行。</small>
+          <ul className="disclosure-scroll">{writes.map(label => <li key={label}>{label}</li>)}</ul>
+        </> : <small>请核对环境和用例来源。</small>}
+      </>,
       confirm: retry ? '重新发送' : '确认发送',
       });
       // A native modal automatically dismisses popover=auto. Restore the workspace before updating it.
       if (panel?.isConnected) panel.open = true;
-      if (!approved) return;
+      if (!approved) {
+        requestAnimationFrame(() => {
+          if (body) body.scrollTop = before;
+          if (focus instanceof HTMLElement && focus.isConnected) focus.focus({preventScroll:true});
+        });
+        return;
+      }
     }
     if (sending || active.current || !canSendHttp() || !actions.current?.isConnected) return;
     const controller = new AbortController();
     active.current = controller;
+    if (snapshot) setPrevious(snapshot);
     onBusy(true); resetReport(); unpause();
     const failures: number[] = [];
     const rules = steps.map(s => fingerprint(JSON.stringify([s.id, s.status, s.pointer, s.variable, endpointIndex.get(s.id)?.responses])));
@@ -252,6 +323,14 @@ export default function ApiRegression({
   return (
     <FloatingDetails className="devkit-panel api-regression">
       <summary>接口集合回归</summary>
+      <div className="regression-control" ref={actions}>
+        <div>
+          <strong>{environment?.name || '项目默认'} · {steps.length} 步</strong>
+          <small>{cases.length} 个用例 · 最多 {total} 个请求</small>
+        </div>
+        {!active.current && <button className="run-button"
+          disabled={sending || reading || invalidBatch || !total || !steps.length || total > runLimit || !canSendHttp() || (!window.devkitHttp && !remoteAccess())}
+          onClick={() => void run()}>运行 {steps.length} 步</button>}
       {active.current && <div className="regression-actions">
         <span>已记录 {report.length} 步</span>
         <button className="secondary-button" onClick={() => {
@@ -260,14 +339,16 @@ export default function ApiRegression({
         }}>{paused ? '继续回归' : '当前步骤后暂停'}</button>
         <button className="secondary-button" onClick={() => { active.current?.abort(); unpause(); }}>停止回归</button>
       </div>}
+      </div>
       <fieldset disabled={sending || reading}>
-        <details className="regression-import">
-          <summary>{dataset ? '用例文件 · ' + dataset : '按数据逐行运行（可选）'}</summary>
+        <details ref={casePicker} className="regression-import">
+          <summary>{dataset ? `用例文件 · ${cases.length} / ${batch.length} 个用例 · ${dataset}` : '用例文件 · CSV 或 JSON · 1 MiB / 200 行'}</summary>
           <p>选择 CSV 或 JSON 对象数组。列名作为变量。可用 _caseId 对齐用例，缺少编号时仅显示当次结果。最多 1 MiB、200 行、500 个请求。数据仅用于本次会话。</p>
-          <input type="file" accept=".csv,.json" aria-label="用例文件" onChange={event => {
-            const file = event.target.files?.[0]; event.target.value = ''; if (file) void readCases(file);
-          }} />
-          {invalidBatch && !reading && <button className="text-button" onClick={() => { setInvalidBatch(false); resetReport(); }}>取消导入，恢复单次运行</button>}
+          <RegressionFile label="用例文件" accept=".csv,.json" onRead={readCases} />
+          {invalidBatch && !reading && <button className="text-button" onClick={() => {
+            setInvalidBatch(false); resetReport();
+            focusVisible(casePicker.current?.querySelector('.file-pick-button'));
+          }}>取消导入，恢复单次运行</button>}
           {!!batch.length && <>
             <details>
               <summary>本次选择 {cases.length} / {batch.length} 个用例</summary>
@@ -281,14 +362,18 @@ export default function ApiRegression({
               </label>)}</div>
             </details>
             <p>变量名　{batch[0].fields.map(([key]) => key).join('、') || '无'}</p>
-            <button className="text-button" onClick={() => { setBatch([]); setDataset(''); resetReport(); }}>清除用例</button>
+            <button className="text-button" onClick={() => {
+              setBatch([]); setDataset(''); resetReport();
+              focusVisible(casePicker.current?.querySelector('.file-pick-button'));
+            }}>清除用例</button>
           </>}
         </details>
         {!!batch.length && <p className="regression-budget" role="status">
           {cases.length} 个用例 × {steps.length} 步，最多 {total} 个请求。{writes.length ? '可能写入的步骤有 ' + writes.join('、') : ''}
           {total > runLimit && `已超过 500 个请求上限 ${total - runLimit} 个，请减少步骤或用例。`}
         </p>}
-        <div className="regression-actions" ref={actions}>
+        <div className="regression-actions">
+          <strong>请求步骤 · {steps.length}/50</strong>
 
           <button
             className="secondary-button"
@@ -313,13 +398,6 @@ export default function ApiRegression({
             }}
           >
             保存回归步骤
-          </button>
-          <button
-            className="run-button"
-            disabled={invalidBatch || !total || !steps.length || total > runLimit || !canSendHttp() || (!window.devkitHttp && !remoteAccess())}
-            onClick={() => void run()}
-          >
-            依次发送并校验
           </button>
         </div>
         <div className="regression-steps" ref={stepList}>
@@ -369,6 +447,7 @@ export default function ApiRegression({
         </div>
       </fieldset>
       {notice && <p role="status">{notice}</p>}
+      {!!report.length && <strong>本次运行 · 已记录 {report.length} 步</strong>}
       <ResultPager page={log.page} pages={log.pages} onPage={log.onPage} label="回归记录分页" jumpLabel="跳转到运行记录页" />
       {!!report.length && <ol start={log.start + 1} aria-label="回归运行记录" aria-live="polite" className="regression-results">
         {log.items.map((r, i) => <li key={log.start + i}>{r}</li>)}
@@ -398,30 +477,30 @@ export default function ApiRegression({
             }}>{type === 'json' ? '导出 JSON 摘要' : type === 'xml' ? '导出 JUnit' : '导出运行报告'}</button>)}
         </div>
       </>}
-      <details className="regression-import">
-        <summary>比较两次回归</summary>
+      <details className="regression-import regression-reports">
+        <summary>载入回归摘要{baseline && (candidate || snapshot) ? ' · 比较两次回归' : ''}</summary>
         <fieldset disabled={reading || sending}>
-          <label>基准 JSON 摘要<input type="file" accept=".json" onChange={event => {
-            const file = event.target.files?.[0]; event.target.value = ''; if (file) void readReport(file, true);
-          }} /></label>
-          {baseline && <>
-            <label>待比较 JSON 摘要<input type="file" accept=".json" onChange={event => {
-              const file = event.target.files?.[0]; event.target.value = ''; if (file) void readReport(file, false);
-            }} /></label>
-            {snapshot && <button className="secondary-button" onClick={() => {
-              try {
-                setNotice('');
-                compare(baseline, { version: 1, at: snapshot.at, total: snapshot.rows.length, run: snapshot });
-              } catch (error) { setComparison([]); setNotice((error as Error).message); }
-            }}>与本次运行比较</button>}
-          </>}
+          {previous && snapshot && <button className="secondary-button" onClick={compareRecent}>比较最近两次运行</button>}
+          <div className="regression-pair" ref={comparisonPanel} aria-label="摘要预览">
+            <section>
+              {baseline && <ReportSource label="基准" report={baseline} name={baselineLabel} />}
+              <RegressionFile label="基准 JSON 摘要" onRead={file => readReport(file, true)} />
+            </section>
+            {baseline && <section>
+              {candidate && <ReportSource label="待查" report={candidate} name={candidateLabel} />}
+              <div className="regression-compare">
+                <RegressionFile label="待比较 JSON 摘要" onRead={file => readReport(file, false)} />
+                {snapshot && <button className="secondary-button" onClick={() => {
+                  try {
+                    setNotice('');
+                    setCandidateLabel('本次运行');
+                    compare(baseline, asPreview(snapshot));
+                  } catch (error) { setComparison([]); setNotice((error as Error).message); }
+                }}>与本次运行比较</button>}
+              </div>
+            </section>}
+          </div>
         </fieldset>
-        {baseline && <div className="regression-pair" ref={comparisonPanel} aria-label="摘要预览">
-          {[baseline, candidate].map((entry, i) => entry && <section key={i}>
-            <strong>{i ? '待查' : '基准'} · v{entry.version} · {entry.total} 条记录</strong>
-            <small>{entry.at ? new Date(entry.at).toLocaleString() : '时间未知'}</small>
-          </section>)}
-        </div>}
         {comparison.some(line => line.includes(' · ')) && <label>显示差异
           <select value={filter} onChange={e=>setFilter(e.target.value)}>
             <option value="">全部</option>
