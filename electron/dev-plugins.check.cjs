@@ -39,9 +39,14 @@ app.once('browser-window-created', (_event, window) => {
   contents.once('did-finish-load', async () => {
     try {
       assert.equal(contents.getURL(), 'devkit://app/index.html', '未进入 DevKit 工作台。');
-      await verify(window);
+      const checked = await verify(window);
       clearTimeout(timeout);
-      if (!interactive) return app.exit(0);
+      if (!interactive) {
+        // Only the final successful path records the actual installed revisions.
+        fs.writeFileSync(path.join(installation, 'smoke-result.json'),
+          JSON.stringify([process.env.DEVKIT_DEV_SMOKE_ID, checked]), { flag: 'wx', mode: 0o600 });
+        return app.exit(0);
+      }
       window.show = show;
       window.setTitle('DevKit · 插件联调 · 临时配置');
       show();
@@ -193,7 +198,10 @@ async function verify(window) {
           const panel=await js('getComputedStyle(document.querySelector(".settings-section")).borderRadius');
           if(tokens['panel-radius'])assert.equal(panel,tokens['panel-radius']);
           if(tokens.finish==='translucent') await require('./check-transparency.cjs')(window);
-          if(tokens.finish==='blend') assert.match(await js('getComputedStyle(document.querySelector(".home-launch .smart-open")).backgroundImage'),/linear-gradient/);
+          if (tokens.finish === 'blend') {
+            assert.match(await js('getComputedStyle(document.querySelector(".home-launch")).backgroundImage'), /linear-gradient/);
+            assert.equal(await js('getComputedStyle(document.querySelector(".home-launch .smart-open")).backgroundImage'), 'none');
+          }
           if(tokens.finish==='double') assert.equal(await js('getComputedStyle(document.querySelector(".home-launch .smart-open")).borderTopStyle'),'double');
           const output=process.env.DEVKIT_THEME_EVIDENCE;
           if(output && mode!=='system') {
@@ -446,7 +454,10 @@ async function verify(window) {
       }
       await require('./analysis-file-smoke.cjs')(window, pane, id);
     } else {
-      const sample = '[...' + query(pane) + '.querySelectorAll(".editor-footer button")].find(button => button.textContent.trim() === "示例")';
+      // Workbenches expose examples in the editor footer, the document
+      // command strip, or its input popover. Select only a visible control.
+      const sample = '[...' + query(pane) + '.querySelectorAll("button")].find(button => /^(示例|载入示例数据|填入示例)$/.test(button.textContent.trim()) && button.checkVisibility() && !button.disabled)';
+      if (!(await js('!!(' + sample + ')'))) await js(find('.rp-input-menu > button') + '?.click()');
       await wait(sample, id + ' 缺少可执行的工具示例');
       await js(sample + '.click()');
       await wait(find('.run-button:enabled'), id + ' 未启用运行按钮');
@@ -459,6 +470,7 @@ async function verify(window) {
     await checkLayout(id, pane);
     await js('document.querySelector(".task-tab.selected .tab-close")?.click()');
   }
+  return packages.map(({ id }) => [id, revisions[id]]);
 }
 
 require(path.join(staging, 'main.cjs'));

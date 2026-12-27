@@ -60,7 +60,8 @@ export default function ConfigFilesDialog({ item, editable, close, request = jar
   async function read(name: string) {
     if (dirty && !await confirm({
       title: '放弃未保存的配置修改？',
-      detail: '读取文件后，当前编辑内容将被替换。',
+      detail: <><p>当前文件 · <code>{file?.name}</code></p>
+        <p>即将读取 · <code>{name}</code></p><p>读取后将丢失当前未保存的编辑。</p></>,
       confirm: '放弃修改并读取',
     })) return;
     await run(async () => {
@@ -84,7 +85,7 @@ export default function ConfigFilesDialog({ item, editable, close, request = jar
   async function fillBackup() {
     if (!backup || (dirty && !await confirm({
       title: '用上一版覆盖当前草稿？',
-      detail: '上一版将填入编辑器，待保存后才会写入配置文件。',
+      detail: <><strong>{file?.name}</strong><p>填入上一版会覆盖当前草稿。</p><p>选择「保存配置」后才写入文件。</p></>,
       confirm: '填入上一版',
     }))) return;
     setDraft(backup.content);
@@ -119,7 +120,7 @@ export default function ConfigFilesDialog({ item, editable, close, request = jar
       </div>
     </footer>
   );
-  return <Modal footer={actions} title="配置文件" description={item.name} icon={<FileCode size={19} />} className="jar-config-dialog" close={close} closeLabel={jar ? '关闭服务配置文件' : '关闭 Nginx 配置文件'} draft={dirty ? draft : undefined} busy={busy} wide feedback={notice}>
+  return <Modal footer={actions} title="配置文件" description={file ? item.name + ' · ' + file.name : item.name} icon={<FileCode size={19} />} className="jar-config-dialog" close={close} closeLabel={jar ? '关闭服务配置文件' : '关闭 Nginx 配置文件'} draft={dirty ? draft : undefined} busy={busy} wide feedback={notice}>
     <div className="jar-configs">
       <div className="jar-config-source">
         <div className="jar-config-directory">

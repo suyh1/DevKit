@@ -65,6 +65,7 @@ export function PluginShareBanner({ share }: { share: PluginShare }) {
         <small>独立于工作台共享</small>
       </span>
       <code data-share="address">{address}</code>
+      <small>{status.hosts.find(item => item.address === status.host)?.name} · 更换地址或文件夹前请停止共享</small>
       <button className="text-button" data-share="copy" onClick={() => void copy()}><Copy size={14}/>复制地址</button>
     </div>
     <div className="official-plugin-actions">
@@ -76,7 +77,7 @@ export function PluginShareBanner({ share }: { share: PluginShare }) {
       </button>
     </div>
     <details><summary>共享范围</summary><code>{status.folder}</code>
-      <p>{status.host === '127.0.0.1' ? '仅本机可以访问。' : '同一局域网内能访问此地址的设备均可读取。'}更换文件夹前请先停止共享，退出 DevKit 后共享自动停止。</p>
+      <p>{status.host === '127.0.0.1' ? '仅本机可以访问。' : '同一局域网内能访问此地址的设备均可读取已校验的官方插件包和签名清单。'}更换文件夹前请先停止共享，退出 DevKit 后共享自动停止。</p>
     </details>
     {feedback && <span role="status">{feedback}</span>}
     {error && <p role="alert">{error}</p>}
@@ -91,6 +92,12 @@ export function PluginShareSetup({ share, folder, locked, intent }: {
   const [port, setPort] = useState('48731');
   const [invalid, setInvalid] = useState(false);
   const hostInput = useRef<HTMLSelectElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  function cancel() {
+    setOpen(false);
+    setInvalid(false);
+    requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }));
+  }
   const help = useRef<HTMLParagraphElement>(null);
   const focusOnOpen = useRef(true);
   const { status, busy, error } = share;
@@ -113,9 +120,18 @@ export function PluginShareSetup({ share, folder, locked, intent }: {
     void share.run('share-start', { host, port: Number(port), folder });
   }
   if (!folder) return intent?.share ? <p className="plugin-share-hint">请先选择要共享的离线插件文件夹。</p> : null;
-  if (!open) return <button className="secondary-button" data-share="open" disabled={locked || !!busy}
+  if (!open) return <button className="secondary-button" data-share="open" ref={opener} disabled={locked || !!busy}
     onClick={() => { setOpen(true); void share.run('share-status'); }}><Radio size={15}/>共享此库</button>;
-  return <form className="plugin-share-setup" aria-label="共享此库" noValidate onSubmit={event => { event.preventDefault(); start(); }}>
+  return <form className="plugin-share-setup" aria-label="共享此库" noValidate
+      onKeyDown={event => {
+        if (event.key === 'Escape' && busy !== 'share-start') {
+          event.stopPropagation();
+          // Escape dismisses the address picker before it dismisses this form.
+          if (CSS.supports('selector(select:open)') && hostInput.current?.matches(':open')) return;
+          event.preventDefault();
+          cancel();
+        }
+      }} onSubmit={event => { event.preventDefault(); start(); }}>
     <p>插件库共享独立于工作台共享。HTTP 只读提供已校验的官方插件包和签名清单。{host === '127.0.0.1'
       ? '仅供本机测试。' : '同网免密可读，仅限可信网络。'}退出 DevKit 后停止。</p>
     <label>本机 IPv4
@@ -127,7 +143,7 @@ export function PluginShareSetup({ share, folder, locked, intent }: {
     <label>端口<input data-share="port" type="text" inputMode="numeric" value={port} aria-invalid={invalid}
       disabled={!!busy || locked} onChange={e => { setPort(e.target.value); setInvalid(false); }} /></label>
     <div className="official-plugin-actions">
-      <button type="button" className="text-button" data-share="cancel" disabled={busy === 'share-start'} onClick={() => setOpen(false)}>取消</button>
+      <button type="button" className="text-button" data-share="cancel" disabled={busy === 'share-start'} onClick={cancel}>取消</button>
       <button className="run-button" data-share="start" disabled={!host || !!busy || locked}>{busy === 'share-start' ? '正在校验…' : '开始共享'}</button>
     </div>
     {invalid ? <p role="alert" ref={help}>请输入 1 至 65535 之间的整数端口。</p>

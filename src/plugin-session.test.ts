@@ -304,3 +304,17 @@ it('does not discard an earlier section when another editor in the same plugin c
   expect(first.dirty).toBe(false);
   stopFirst();
 });
+
+it('identifies the affected workspace without including private draft keys or editor contents in the prompt', async () => {
+  const session = new DraftSession();
+  const data = { text: 'Private input' };
+  session.publish('v1', { resource: '/private/source', data });
+  expect(await session.approve(async options => {
+    expect(options.context).toBe('Sample workspace');
+    expect(JSON.stringify(options)).not.toMatch(/Private input|private\/source/);
+    expect(options.alternative?.label).toBe('保留草稿并继续');
+    return false;
+  }, 'Sample workspace')).toBe(false);
+  expect(session.read('v1')).toEqual(data);
+  expect(session.dirty).toBe(true);
+});

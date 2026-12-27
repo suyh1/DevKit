@@ -1,4 +1,4 @@
-import { useMemo, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useMemo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Download, Package, Upload, ArrowLeft, RefreshCw, ListChecks, Network, Server, Search, Sheet, Table2, Database, PenTool, Images, Type, MapPin, Code2, BookOpen, Archive, Braces } from 'lucide-react';
 import { useConfirmation } from './Confirmation';
 import { installQueue } from './plugin-install-queue';
@@ -6,7 +6,10 @@ import { canReplace } from './plugin-drafts';
 import { ThemeSamples } from './ThemeSamples';
 import { officialPluginStore, refreshOfficialPlugins, rememberPluginView, useOfficialPlugins } from './official-plugins';
 import type { DesktopCommandStatus, OfficialPlugin, PluginIntent, PluginView } from './official-plugins';
-import { OverflowName } from './FileMeta';
+import { MoreHorizontal, LayoutGrid, List } from 'lucide-react';
+import ActionPopover from './ActionPopover';
+import ResultPager from './ResultPager';
+import { DirectoryFilters, PackageInfo, usePluginPage, type DirectorySelection } from './PluginDirectory';
 import { useCardLight } from './tool-card-motion';
 import Skeleton from './Skeleton';
 import { OfflineFolder, OfflineNotices, PluginDownloads, useOfflineLibrary } from './OfflinePluginLibrary';
@@ -14,7 +17,7 @@ import { LanNotices, LanSource, useLanLibrary } from './LanPluginLibrary';
 import { PluginShareBanner, PluginShareSetup, type PluginShare } from './PluginSharing';
 import SegmentedControl from './SegmentedControl';
 import { ShortDetail } from './SurfaceEffects';
-import { catalogLabels, type CatalogLanguage, directory, logicalKey } from './plugin-directory';
+import { catalogLabels, type CatalogLanguage, type CatalogOrder, directory, logicalKey, orderedPlugins } from './plugin-directory';
 import './official-plugins.css';
 
 const icons = new Map([['checklist', ListChecks], ['diagram', Network], ['server', Server], ['search', Search],
@@ -44,13 +47,20 @@ function pluginSummary(plugin: OfficialPlugin) {
   return { entries: [...entries], permissions: [...permissions] };
 }
 
-export default function OfficialPluginManager({ active, target, view, intent, share, onView, onBack, onTryTheme }: {
+export default function OfficialPluginManager({ taskCounts, active, target, view, intent, share, onView, onBack, onTryTheme }: {
+  taskCounts: ReadonlyMap<string, number>;
   active: boolean; target: string; view: PluginView; onView: (view: PluginView) => void; onBack: (message?: string) => void;
   intent?: PluginIntent; share: PluginShare; onTryTheme?: (key:string)=>void;
 }) {
   const [checking, setChecking] = useState(false);
   const [showCommand, setShowCommand] = useState(false);
   const [onlineError, setOnlineError] = useState('');
+  const [lastChecked, setLastChecked] = useState<Date>();
+  const [cacheRead, setCacheRead] = useState<Date>();
+  const checkId = useRef(0);
+  const [layout, setLayout] = useState<'grid' | 'list'>('grid');
+  const savedViews = useRef<Partial<Record<PluginView,DirectorySelection>>>({});
+  const resumeOffset = useRef<number | undefined>(undefined);
   const grid = useRef<HTMLDivElement>(null);
   const visit = useRef(0);
   useCardLight(grid, active, '[data-plugin-id]');
@@ -77,14 +87,16 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
     try { return localStorage.getItem('devkit:catalog-language')==='en'?'en':'zh'; }
     catch { return 'zh'; }
   });
+  const [order, setOrder] = useState<CatalogOrder>('catalog');
   const [category, setCategory] = useState('');
   const [additional,setAdditional]=useState(''), [domain,setDomain]=useState('');
   const [choices,setChoices]=useState<Record<string,string>>({});
   const {categories,counts,domains,variants,results,selectedCategory,groups}=useMemo(() => directory(plugins,
     {term:query.trim().toLowerCase(),filter,category,additional,domain,language},target,choices), [plugins, query, filter, category, additional, domain, language, target, choices]);
-  const visible = groups.flatMap(group => group.items);
+  const matches = useMemo(() => groups.flatMap(group => group.items), [groups]);
+  const visible = useMemo(() => orderedPlugins(matches, order, language), [matches, order, language]);
   const eligible = (p: OfficialPlugin) => p.status === 'available' || p.status === 'incompatible' || !!p.updateAvailable;
-  const candidates = visible.filter(eligible);
+  const candidates = matches.filter(eligible);
   const chosen = candidates.filter(p => picked.has(p.id));
   const all = !!candidates.length && chosen.length === candidates.length;
   useEffect(() => { setPicked(new Set()); }, [query, filter, category, additional, domain, choices, view, active, target, intent, location]);
@@ -96,13 +108,34 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
   const imported = useRef('');
   const [command, setCommand] = useState<DesktopCommandStatus>(), [registering, setRegistering] = useState(false);
   const pendingFocus = useRef('');
+  const returnToAction = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    if (operation) return;
+    const restore = returnToAction.current;
+    returnToAction.current = null;
+    restore?.();
+  }, [operation]);
   const list = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  const { columns, size, pages, page, start, setOffset } = usePluginPage(list, visible.length);
+  const pageItems = visible.slice(start, start + size);
+  function changePage(next: number) {
+    setOffset(next * size);
     if (list.current) list.current.scrollTop = 0;
-  }, [query, filter, category, additional, domain, view]);
+  }
+  useEffect(() => {
+    const index = visible.findIndex(item => item.id === pendingFocus.current);
+    setOffset(resumeOffset.current ?? Math.max(0, index));
+    resumeOffset.current = undefined;
+    if (list.current) list.current.scrollTop = 0;
+  }, [query, filter, category, additional, domain, view, order]);
   function focusTarget() {
     const id = pendingFocus.current;
     if (loading || !id || !grid.current || grid.current.closest('[hidden]')) return;
+    // Keep the requested item on the current page even if displaying the
+    // previously hidden view changes the number of grid rows.
+    const index = visible.findIndex(item => item.id === id);
+    if (index < 0) return;
+    setOffset(index);
     const row = [...grid.current.querySelectorAll<HTMLElement>('[data-plugin-id]')].find(el => el.dataset.pluginId === id);
     if (!row) return;
     // The closing confirmation remains modal until its exit animation ends.
@@ -114,7 +147,7 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
     pendingFocus.current = '';
     row.focus({ preventScroll:true }); row.scrollIntoView({ block: 'nearest', behavior:'instant' });
   }
-  useEffect(focusTarget, [plugins, selected, category, query, filter, loading, view]);
+  useEffect(focusTarget, [plugins, selected, visible, loading, view, page, size]);
   async function checkCommand(retry = false) {
     const status = window.devkitPlugins?.commandStatus;
     if (!status || window.devkitDesktop?.platform !== 'darwin') return;
@@ -127,6 +160,7 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
     visit.current++;
     if (!active) return;
     if (view === 'catalog') void checkUpdates(true);
+    else setOnlineError('');
     void refreshOfficialPlugins();
     void checkCommand();
     if (imported.current && local) {
@@ -142,9 +176,10 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
     if (target) {
       resetFilters();
       setSelected(target);
+      // resetFilters commits before the next focusTarget effect. A callback
+      // with the old search results could otherwise select the wrong page.
       pendingFocus.current = target;
-      const frame = requestAnimationFrame(focusTarget);
-      return () => cancelAnimationFrame(frame);
+      return;
     }
     pendingFocus.current = '';
     if (!fromLibrary) grid.current?.closest('.official-plugin-page')?.querySelector<HTMLInputElement>('input[type=search]')?.focus({ preventScroll:true });
@@ -152,15 +187,41 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
   function switchSource(next: PluginView) {
     if (next === view) return;
     setMessage('');
-    resetFilters();
+    savedViews.current[view] = { query, filter, category, additional, domain, choices, order, offset: start };
+    const previous = savedViews.current[next];
+    setOrder(previous?.order ?? 'catalog');
+    if (!previous) resetFilters();
+    else {
+      setQuery(previous.query);
+      setFilter(previous.filter);
+      setCategory(previous.category);
+      setAdditional(previous.additional);
+      setDomain(previous.domain);
+      setChoices(previous.choices);
+      resumeOffset.current = previous.offset;
+    }
     rememberPluginView(next);
     onView(next);
     pendingFocus.current = target;
   }
+  const returnToFolder = useRef(false);
+  useEffect(() => {
+    if (!active || !offline) returnToFolder.current = false;
+    if (loading || !returnToFolder.current) return;
+    returnToFolder.current = false;
+    if (document.activeElement === document.body) {
+      grid.current?.closest('.official-plugin-page:not([hidden])')
+        ?.querySelector<HTMLButtonElement>('[data-offline="choose"]')?.focus({ preventScroll: true });
+    }
+  }, [active, offline, loading, library.folder]);
   async function loadFolder(action: 'scan' | 'choose' | 'clear') {
     if (sharing && action !== 'scan') return;
     setMessage('');
-    if (!await library.load(action)) return;
+    const currentVisit = visit.current;
+    returnToFolder.current = action === 'choose' && !target;
+    const changed = await library.load(action);
+    if (currentVisit !== visit.current) return;
+    if (!changed) return;
     if (batch?.total === 1 && batch.source === 'offline') installQueue.dismiss();
     setPicked(new Set());
     pendingFocus.current = target;
@@ -208,11 +269,14 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
   async function checkUpdates(automatic = false) {
     if (!window.devkitPlugins) return;
     const started = visit.current;
+    const request = ++checkId.current;
+    if (plugins.some(plugin => plugin.online)) setCacheRead(new Date());
     setChecking(true); setOnlineError('');
     if (!automatic) setMessage('');
     try {
       const all = await window.devkitPlugins.request('check');
       const entries = all.filter(p => p.online);
+      if (request === checkId.current) setLastChecked(entries.length ? new Date() : undefined);
       await refreshOfficialPlugins();
       if (automatic || started !== visit.current) return;
       const existing = new Set(plugins.map(p => p.id));
@@ -224,8 +288,9 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
         (count ? '在线库中有 ' + count + ' 个插件可更新或修复。' : verified ? '在线库可核对的 ' + verified + ' 个已安装插件均为最新兼容版本。'
           : missing.length ? '' : '本机尚未安装插件。') +
         (missing.length ? '有 ' + missing.length + ' 个本机安装没有匹配的在线包，请在“本机已安装”中核对。' : ''));
+      return entries;
     } catch (failure) { if (started === visit.current) setOnlineError((failure as Error).message); }
-    finally { if (started === visit.current) setChecking(false); }
+    finally { if (request === checkId.current) setChecking(false); }
   }
   function startsSchedule(p: OfficialPlugin) {
     return !!p.service?.consent && p.status !== 'enabled' && p.preference !== 'disabled';
@@ -236,21 +301,34 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
     const version = plugin.installedVersion || plugin.recordedVersion;
     void confirm({
       title: plugin.name + ' · ' + (local ? '插件详情' : '安装计划'),
-      detail: <span className="plugin-review">
-        <span>{source} · {version && version !== plugin.version ? 'v' + version + ' → ' : ''}v{plugin.version}</span>
-        <span><strong>功能入口</strong>{entries.join('、') || plugin.description}</span>
+      detail: <div className="plugin-review">
+        <span>{source} · {local && !plugin.online
+          ? version ? 'v' + version : '本机版本未知'
+          : (version && version !== plugin.version ? 'v' + version + ' → ' : '') + 'v' + plugin.version}</span>
+        <span><strong>插件信息</strong>{plugin.description}
+          {plugin.publisher && <small>提供者 · {plugin.publisher}</small>}
+          {plugin.size > 0 && <small>安装包 · {plugin.size.toLocaleString()} 字节</small>}
+        </span>
+        {!!plugin.requires?.length && <span><strong>依赖能力</strong>{plugin.requires.map(item =>
+          <span key={item.id}>{item.id} · v{item.min}{item.max !== item.min && '–' + item.max} · {item.optional ? '可选' : '必需'}</span>)}</span>}
+        {!!entries.length && <span><strong>功能入口</strong>{entries.join('、')}</span>}
+        {plugin.themePreviews?.map(preview => <ThemeSamples key={preview.id} preview={preview} />)}
         <span><strong>权限说明</strong>{permissions.length ? permissions.map(grant => <span key={grant}>{grant}</span>) :
           '当前目录没有提供逐项权限。请核对插件说明与授权范围。'}</span>
         <span><strong>使用影响</strong>{plugin.dependencyError || plugin.service?.consent?.enable ||
           (plugin.preference === 'disabled' ? '已选择停用，更新后仍保持停用。' :
             '安装或更新会变更本机插件文件。此预览不会安装插件或变更授权。')}</span>
         {plugin.platforms?.length ? <span><strong>支持平台</strong>{plugin.platforms.join('、')}</span> : null}
-      </span>,
+        <PackageInfo plugin={plugin} view={view} location={location} checkUpdates={checkUpdates} />
+      </div>,
       confirm: '返回列表', dismissOnly: true,
     });
   }
   function confirmSchedule(p: OfficialPlugin) {
-    return confirm({ title: '启用' + p.name + '？', detail: p.name + ' v' + (p.installedVersion && p.status === 'disabled' ? p.installedVersion : p.version) + ' ' + p.service?.consent?.enable, confirm: '继续并启用', cancel: '取消' });
+    return confirm({ title: '启用' + p.name + '？', detail: <div className="plugin-review">
+      <strong>{p.name} v{p.installedVersion && p.status === 'disabled' ? p.installedVersion : p.version}</strong>
+      <span>{p.service?.consent?.enable}</span>
+    </div>, primary: true, confirm: '继续并启用', cancel: '取消' });
   }
   async function installFromLibrary(rows: OfficialPlugin[]) {
     const bridge = window.devkitPlugins;
@@ -276,7 +354,7 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
       if (started !== visit.current) return;
       const requested = rows.find(p => p.id === target);
       const refreshed = officialPluginStore.getSnapshot();
-      if (requested && !errors && !refreshed.error && refreshed.plugins.some(p => p.id === target && p.status === 'enabled')) {
+      if (requested && !taskCounts.get(target) && !errors && !refreshed.error && refreshed.plugins.some(p => p.id === target && p.status === 'enabled')) {
         onBack(requested.name + '已就绪。');
         return;
       }
@@ -291,12 +369,33 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
     if (!bridge || busy) return;
     if (fromLibrary && plugin && (action === 'install' || action === 'update')) return installFromLibrary([plugin]);
     const started = visit.current;
+    const opener = document.activeElement;
+    const row = opener?.closest<HTMLElement>('[data-plugin-id]');
+    const neighbor = row?.nextElementSibling || row?.previousElementSibling;
+    function restoreFocus() {
+      if (started !== visit.current || pendingFocus.current) return;
+      if (document.querySelector('.confirm-dialog[open][inert]')) {
+        requestAnimationFrame(restoreFocus);
+        return;
+      }
+      if (document.activeElement !== document.body) return;
+      const element = [opener, row, neighbor].find(item => item instanceof HTMLElement && item.isConnected && !item.matches(':disabled'));
+      if (element instanceof HTMLElement) element.focus({ preventScroll: true });
+      else grid.current?.closest('.official-plugin-page:not([hidden])')?.querySelector<HTMLInputElement>('input[type=search]')?.focus();
+    }
     setBusy(plugin?.id || 'import'); setMessage('');
     try {
       if (action === 'import') {
         const chosen = await bridge.request('preview-import');
         if (!chosen) return;
         if (plugin && chosen.id !== plugin.id) throw new Error('请选择「' + plugin.name + '」的安装包。');
+        if (!await confirm({
+          title: '导入' + chosen.name + ' v' + chosen.version + '？',
+          detail: <div className="plugin-review"><span><strong>离线插件包</strong><code>{chosen.filename}</code></span>
+            <span>{chosen.description}</span><span>{chosen.dependencyError || chosen.service?.consent?.enable ||
+              '在本机安装此插件包。若已安装同名插件，将更新插件文件，保留已保存的工作数据。'}</span></div>,
+          cancel: '取消', primary: true, confirm: '导入插件',
+        })) return;
         plugin = chosen;
       }
       if (!plugin || started !== visit.current) return;
@@ -304,14 +403,19 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
       const confirmScheduleChange = !!plugin.service?.consent && (action === 'enable' || (installing && startsSchedule(plugin)));
       if (confirmScheduleChange && !await confirmSchedule(plugin)) return;
       if (!!plugin.service?.consent && action === 'disable' && !await confirm({
-        title: '停用' + plugin.name + '？', detail: plugin.service.consent.disable, confirm: '暂停并停用', cancel:'取消',
+        title: '停用' + plugin.name + '？', detail: <div className="plugin-review"><span>{plugin.service.consent.disable}</span>
+          {!!taskCounts.get(plugin.id) && <span>本次停用涉及 {taskCounts.get(plugin.id)} 个任务。保留只读草稿，启用后可继续编辑。</span>}<strong>停用范围 · {plugin.name} v{plugin.installedVersion || plugin.version}</strong></div>, confirm: '暂停并停用', cancel:'取消',
       })) return;
       if (action === 'rollback' && !await confirm({
         title: '回退' + plugin.name + '？',
-        detail: '将从 v' + plugin.installedVersion + ' 回退到 v' + plugin.rollbackVersion + '。当前版本的插件文件将被移除，已保存的工作数据保持不变。',
+        detail: <div className="plugin-review"><strong>当前 v{plugin.installedVersion} → 回退到 v{plugin.rollbackVersion}</strong>
+          <span>当前版本的插件文件将被移除，已保存的工作数据保持不变。</span></div>,
         confirm:'回退插件',cancel:'取消',
       })) return;
-      if (action === 'uninstall' && !await confirm({ title: '卸载' + plugin.name + '？', detail: (plugin.service?.consent?.disable || '') + '将移除本机的插件文件。已保存的工作数据会保留，可重新安装后继续使用。', confirm: '卸载插件', cancel: '取消' })) return;
+      if (action === 'uninstall' && !await confirm({ title: '卸载' + plugin.name + '？', detail: <div className="plugin-review">
+        <span><strong>将移除</strong>{plugin.service?.consent?.disable}本机的插件文件。</span>
+        <span><strong>将保留</strong>已保存的工作数据，可重新安装后继续使用。</span>
+      </div>, confirm: '卸载插件', cancel: '取消' })) return;
       if (action !== 'enable' && !await canReplace(plugin.id)) {
         setMessage('已取消变更，请先处理该插件中未保存的编辑。'); return;
       }
@@ -322,7 +426,7 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
         const refreshed = officialPluginStore.getSnapshot();
         const item = refreshed.plugins.find(item => item.id === changed);
         const name = item?.name || changed;
-        if (changed === target && !['disable', 'uninstall'].includes(action)
+        if (changed === target && !taskCounts.get(changed) && !['disable', 'uninstall'].includes(action)
             && !refreshed.error && item?.status === 'enabled'
             && started === visit.current) {
           onBack(name + '已就绪。');
@@ -341,18 +445,25 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
     } catch (failure) {
       await refreshOfficialPlugins();
       if (started === visit.current) setMessage((failure as Error).message);
-    } finally { setBusy(''); }
+    } finally {
+      // The chooser may settle before React enables its trigger. Wait for that commit.
+      returnToAction.current = restoreFocus;
+      setBusy('');
+    }
   }
   return <>
     <header className="official-plugin-toolbar">
       <button className="icon-button" aria-label="返回上一页" title="返回上一页" onClick={() => onBack()}><ArrowLeft size={18}/></button>
-      <h1>官方插件</h1>
+
       <SegmentedControl<PluginView> label="插件来源" value={view} disabled={!!busy} onChange={switchSource}
         options={[{ value:'local', label:'本机已安装' }, { value:'catalog', label:'在线安装' }, { value:'offline', label:'离线安装' }, { value:'lan', label:'局域网安装' }]} />
+      {local && <small className="plugin-install-counts">
+        <span>已安装 {plugins.length}</span><span>已启用 {plugins.filter(p => p.status === 'enabled').length}</span>
+      </small>}
       <div className="official-plugin-actions">
         {offline && library.folder && <button className="secondary-button" data-offline="scan" disabled={!!busy || loading} onClick={() => void loadFolder('scan')}><RefreshCw size={15}/>重新扫描</button>}
-        {view === 'catalog' && <button className="secondary-button" disabled={!!busy || checking} onClick={() => void checkUpdates()}><RefreshCw size={15}/>{checking ? '正在刷新' : '检查更新'}</button>}
-        <button className="secondary-button" title="导入 .devkit-plugin 文件" disabled={!!busy} onClick={() => void run('import')}><Upload size={15}/>离线导入</button>
+        {!fromLibrary && <button className="secondary-button" disabled={!!busy || checking} onClick={() => void checkUpdates()}><RefreshCw size={15}/>{checking ? '正在刷新' : '检查更新'}</button>}
+        <button className="secondary-button" title="选择 .devkit-plugin 文件并预览" disabled={!!busy} onClick={() => void run('import')}><Upload size={15}/>{offline ? '安装单个插件包…' : '导入插件…'}</button>
       </div>
     </header>
     <div className="official-plugin-controls" role="region" aria-label="插件库与共享设置">
@@ -365,42 +476,121 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
     </div>
     {(!fromLibrary || !!plugins.length) && <div className="official-plugin-filters">
       <input type="search" aria-label="搜索官方插件" placeholder="搜索名称、用途或 ID" value={query} onChange={e => setQuery(e.target.value)} />
-      <select aria-label="目录语言" title="插件名称、分类与领域的显示语言" value={language} onChange={e => {
-        const next=e.currentTarget.value==='en'?'en':'zh';
-        setLanguage(next);
-        try { localStorage.setItem('devkit:catalog-language',next); } catch { /* This session only. */ }
-      }}>
-        <option value="zh">简体中文</option>
-        <option value="en">English</option>
+      <select aria-label="插件状态" value={filter} onChange={event => setFilter(event.target.value)}>
+        <option value="all">全部状态</option>
+        {!local && <option value="installed">已安装</option>}
+        <option value="enabled">已启用</option>
+        <option value="disabled">已停用</option>
+        <option value="updates">可更新</option>
       </select>
-      <select aria-label="插件分类" aria-controls="official-plugin-groups" value={selectedCategory} onChange={e => {setCategory(e.target.value);setAdditional('')}}>
-        <option value="">{language==='en'?'All categories':'全部分类'}</option>
-        {[...categories.values()].map(({ id, name }) => <option value={id} key={id}>{name}（{counts.get(id)?.size??0}）</option>)}
+      <DirectoryFilters categories={categories} counts={counts} domains={domains} language={language}
+        category={selectedCategory} additional={additional} domain={domain}
+        languageChanged={next => {
+          setLanguage(next);
+          try { localStorage.setItem('devkit:catalog-language', next); } catch { /* This session only. */ }
+        }}
+        categoryChanged={id => { setCategory(id); setAdditional(''); }}
+        additionalChanged={setAdditional} domainChanged={setDomain} />
+      <select className="plugin-order" aria-label="插件排序" value={order} onChange={event => setOrder(event.target.value as CatalogOrder)}>
+        <option value="catalog">默认排序</option>
+        <option value="name">名称升序</option>
+        <option value="name-desc">名称降序</option>
+        <option value="updates">可更新优先</option>
       </select>
-      {selectedCategory && <select aria-label="并选分类" value={additional} onChange={e=>setAdditional(e.target.value)}>
-        <option value="">{language==='en'?'Add category':'添加另一分类'}</option>
-        {[...categories.values()].filter(c=>c.id!==selectedCategory).map(c=><option value={c.id} key={c.id}>{c.name}</option>)}
-      </select>}
-      {!!domains.size && <select aria-label="插件领域" value={domains.has(domain)?domain:''} onChange={e=>setDomain(e.target.value)}>
-        <option value="">{language==='en'?'All domains':'全部领域'}</option>
-        {[...domains].map(([id,name])=><option value={id} key={id}>{name}</option>)}
-      </select>}
-      <SegmentedControl label="插件状态" value={filter}
-        onChange={value => value === 'installed' && view === 'catalog' ? switchSource('local') : setFilter(value)}
-        options={[{ value:'all', label:'全部' }, ...(!local ? [{ value:'installed', label:'已安装' }] : []), { value:'updates', label:'可更新' }]} />
+      <SegmentedControl label="插件展示方式" value={layout} onChange={value => setLayout(value as 'grid' | 'list')}
+        options={[{value:'grid',label:'网格',content:<><LayoutGrid size={14}/>网格</>}, {value:'list',label:'列表',content:<><List size={14}/>列表</>}]} />
     </div>}
     {fromLibrary && !!plugins.length && <div className="offline-selection">
       <label><input data-offline={offline ? 'all' : undefined} data-lan={lan ? 'all' : undefined} type="checkbox" checked={all} disabled={!!busy || loading || !candidates.length}
         ref={el => { if (el) el.indeterminate = chosen.length > 0 && !all; }}
         onChange={() => setPicked(new Set(all ? [] : candidates.map(p => p.id)))} />全选当前可安装或更新的 {candidates.length} 项</label>
-      <small role="status">已选 {chosen.length} 项，切换来源或筛选将清空选择。</small>
+      <small role="status">有效 {plugins.length} 项 · 已选 {chosen.length} 项，切换来源或筛选将清空选择。</small>
       <button className="run-button" data-offline={offline ? 'batch' : undefined} data-lan={lan ? 'batch' : undefined} disabled={!!busy || loading || !chosen.length} onClick={() => void installFromLibrary(chosen)}>安装所选（{chosen.length}）</button>
     </div>}
-    <div ref={list} className="official-plugin-list" aria-busy={!!busy || loading}>
-      {local && !loading && !error && !plugins.length && <p>本机尚未安装插件。请选择安装来源，或使用“离线导入”选择插件包。</p>}
-      {view === 'catalog' && onlineError && <p role="alert">{onlineError} {plugins.length ? '当前显示上次校验过的在线目录。' : '可以查看本机已安装的插件，或切换到离线安装。'} <button className="text-button" disabled={checking} onClick={() => void checkUpdates()}>重试</button></p>}
+    <div ref={list} data-layout={layout} className="official-plugin-list" aria-busy={!!busy || loading}>
+      {local && !loading && !error && !plugins.length && <p>本机尚未安装插件。请选择安装来源，或使用“导入插件”预览 .devkit-plugin 文件。</p>}
+      {local && onlineError && <p role="alert">{onlineError} <button className="text-button" disabled={checking} onClick={() => void checkUpdates()}>重试</button></p>}
+      {view === 'catalog' && onlineError && <div className="plugin-offline-notice" role="alert">
+        <strong>{plugins.length ? '正在显示上次校验过的在线目录' : '目录暂不可用'}</strong>
+        {plugins.length > 0 && (lastChecked ? <time dateTime={lastChecked.toISOString()}>上次校验 {lastChecked.toLocaleString()}</time>
+          : cacheRead && <time dateTime={cacheRead.toISOString()}>读取缓存 {cacheRead.toLocaleString()}</time>)}
+        <span>{onlineError}</span>
+        <button className="secondary-button" disabled={checking} onClick={() => void checkUpdates()}>重试</button>
+        <button className="text-button" onClick={() => switchSource('offline')}>转到离线安装</button>
+      </div>}
       {offline && !loading && <OfflineNotices library={library} openCatalog={() => switchSource('catalog')} retry={() => void loadFolder('scan')} missing={missing} />}
       {lan && !loading && <LanNotices library={network} openCatalog={() => switchSource('catalog')} missing={missing} />}
+      {loading && <Skeleton kind="list" label={loadingLabel} />}
+      {error && <p role="alert">{error} <button className="text-button" onClick={() => void refreshOfficialPlugins()}>重试</button></p>}
+      {!loading && !error && !!plugins.length && !visible.length && <p>没有符合条件的插件。<button className="text-button" onClick={resetFilters}>清除筛选</button></p>}
+      <div ref={grid} role="list" aria-label="插件目录" className="devkit-bento plugin-grid official-plugin-group" id="official-plugin-groups"
+        style={{ gridTemplateColumns: `repeat(${layout === 'grid' ? columns : 1}, minmax(0,1fr))` }}>
+        {!loading && pageItems.map((p, index) => {
+          const labels=catalogLabels(p,language);
+          const key=logicalKey(p), targets=variants.get(key)!;
+          const Icon = icons.get(p.icon || '') || Package;
+          const installed = p.status === 'enabled' || p.status === 'disabled';
+          const affected = taskCounts.get(p.id) ?? 0;
+          const enabled = p.status === 'enabled';
+          const version = p.installedVersion || p.recordedVersion || p.version;
+          const description = selectedCategory && p.logicalId && language === 'zh'
+            ? results.get(key)?.outcomes.join(' · ') || labels.description : labels.description;
+          const metadata = [...labels.groups, ...labels.tags].join(' · ');
+          const hasUpdate = p.updateAvailable && (!local || p.online);
+          return <section role="listitem" aria-posinset={start + index + 1} aria-setsize={visible.length} data-resource-card key={p.id} tabIndex={-1} data-plugin-id={p.id} data-selected={p.id === selected}
+            data-plugin-category={results.get(key)?.category ?? p.category}>
+            <div className="plugin-identity">
+              {fromLibrary && eligible(p) && <input className="offline-pick" type="checkbox" aria-label={'选择' + labels.name} disabled={!!busy}
+                checked={picked.has(p.id)} onChange={() => setPicked(previous => {
+                  const next = new Set(previous);
+                  if (next.has(p.id)) next.delete(p.id); else next.add(p.id);
+                  return next;
+                })} />}
+              <span className="plugin-mark" data-icon={p.icon}><Icon size={24} aria-hidden /></span>
+              <div>
+                <h3 title={labels.name}>{labels.name}</h3>
+                <small>{p.status === 'incompatible' && !p.recordedVersion ? '本机版本未知' : 'v' + version}
+                  {(hasUpdate || (p.status === 'incompatible' && !local)) && ' → v' + p.version}
+                  {!local && ' · ' + (p.size < 1000000 ? Math.ceil(p.size / 1000) + ' KB' : (p.size / 1000000).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' MB')}
+                  {p.status === 'incompatible' ? ' · 需要修复' : p.status === 'available' ? ' · 未安装' : ''}</small>
+              </div>
+              <ActionPopover className="plugin-card-options" triggerClassName="icon-button" label={labels.name + '更多操作'} trigger={<MoreHorizontal size={17}/>}>
+                <button type="button" onClick={() => reviewPlugin(p)}>版本、授权与插件包</button>
+                {onTryTheme && extensions.filter(e => 'tokensVersion' in e && e.provider === p.id && e.key).map(e =>
+                  <button key={e.key} type="button" disabled={!!busy} data-plugin-action="try-theme"
+                    onClick={() => onTryTheme(e.key!)}>试用{e.name}</button>)}
+                {local && p.rollbackVersion && <button disabled={!!busy} data-plugin-action="rollback" onClick={() => void run('rollback',p)}>回退至 v{p.rollbackVersion}</button>}
+                {p.status !== 'available' && <button disabled={!!busy} data-plugin-action="uninstall" onClick={() => void run('uninstall',p)}>卸载插件</button>}
+              </ActionPopover>
+            </div>
+            <p className="plugin-purpose" title={[description, metadata].filter(Boolean).join(' · ')}>{description.split(/[。；\n]/u)[0]}</p>
+            {targets.length > 1 && <label className="plugin-variant">目标平台
+              <select className="plugin-target" aria-label={labels.name + '目标平台'} disabled={!!busy} value={p.id}
+                onChange={e => setChoices({ ...choices, [key]: e.target.value })}>
+                {targets.map(v => <option key={v.id} value={v.id}>{v.platforms?.join(' / ') || v.id} · {v.status === 'enabled' ? '已启用' : v.status === 'disabled' ? '已停用' : v.status === 'incompatible' ? '需要修复' : '未安装'}</option>)}
+              </select>
+            </label>}
+            {p.dependencyError ? <p role="alert">{p.dependencyError}</p> : p.status === 'incompatible' &&
+              <p>本机安装文件不完整或与当前版本不兼容。请重新导入或更新。{p.preference === 'disabled' ? '原选择为停用，修复后仍保持停用。' : p.preference === 'enabled' ? '原选择为启用。' : '原启停状态未知。'}</p>}
+            {fromLibrary && failures.has(p.id) && <p role="alert">{failures.get(p.id)}</p>}
+            <div className="official-plugin-actions">
+              {installed ? <button className="plugin-status-toggle" role="switch" aria-checked={enabled}
+                aria-label={(enabled ? '停用' : '启用') + labels.name}
+                title={affected ? (enabled ? '停用后 ' + affected + ' 个任务只读' : '启用后 ' + affected + ' 个任务可继续编辑') : undefined}
+                disabled={!!busy} data-plugin-action={enabled ? 'disable' : 'enable'}
+                onClick={() => void run(enabled ? 'disable' : 'enable', p)}>
+                <span aria-hidden />{enabled ? '已启用' : '已停用'}{affected > 0 && ' · ' + affected + ' 个任务'}
+              </button> : local ?
+                <button className="run-button" disabled={!!busy} data-plugin-action="repair" onClick={() => void run('import', p)}>导入修复</button> :
+                <button className="run-button" disabled={!!busy} data-plugin-action="install" onClick={() => void run('install', p)}><Download size={14}/>{busy === p.id ? '安装中…' : p.status === 'incompatible' ? '更新插件' : lan ? '局域网安装' : offline ? '离线安装' : '在线安装'}</button>}
+              {installed && hasUpdate && <button className="secondary-button" disabled={!!busy} data-plugin-action="update" onClick={() => void run('update', p)}>更新插件</button>}
+              <button type="button" className="text-button" disabled={!!busy} onClick={() => reviewPlugin(p)}>{local ? '查看详情' : '查看安装计划'}</button>
+            </div>
+          </section>;
+        })}
+      </div>
+    </div>
+    <footer className="plugin-directory-footer">
       <details className="official-plugin-command" onToggle={event => setShowCommand(event.currentTarget.open)}>
         <summary>从命令行管理插件</summary>
         <ShortDetail open={active && showCommand}>
@@ -409,58 +599,7 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
         {command && <p role="status">{command.message} {command.path && <code>{command.path}</code>}
           {!command.installed && <button type="button" className="text-button" disabled={registering} onClick={() => void checkCommand(true)}>重试注册</button>}</p>}
       </details>
-      {loading && <Skeleton kind="list" label={loadingLabel} />}
-      {error && <p role="alert">{error} <button className="text-button" onClick={() => void refreshOfficialPlugins()}>重试</button></p>}
-      {!loading && !error && !!plugins.length && !visible.length && <p>没有符合条件的插件。<button className="text-button" onClick={resetFilters}>清除筛选</button></p>}
-      <div ref={grid} className="devkit-bento plugin-grid" id="official-plugin-groups">
-      {!loading && groups.map(group => <div key={group.id} className="official-plugin-group" data-plugin-category={group.id}
-        role="group" aria-labelledby={'plugin-category-' + group.id}>
-        <h2 className="plugin-category-title" id={'plugin-category-' + group.id}>{group.name}<small>{group.items.length} 个插件</small></h2>
-        {group.items.map(p => {
-          const labels=catalogLabels(p,language);
-          const key=logicalKey(p), targets=variants.get(key)!;
-          const Icon = icons.get(p.icon || '') || Package;
-          return <section data-resource-card key={p.id} tabIndex={-1} data-plugin-id={p.id} data-selected={p.id === selected}>
-            <div><h3>{fromLibrary && eligible(p) && <input className="offline-pick" type="checkbox" aria-label={'选择' + labels.name} disabled={!!busy}
-              checked={picked.has(p.id)} onChange={() => setPicked(previous => {
-                const next = new Set(previous);
-                if (next.has(p.id)) next.delete(p.id); else next.add(p.id);
-                return next;
-              })} />}<Icon size={20} aria-hidden="true" /><OverflowName name={labels.name} /></h3>
-            <p>{selectedCategory && p.logicalId && language==='zh' ? results.get(key)?.outcomes.join(' · ') : labels.description}</p>
-            {!!(labels.groups.length || labels.tags.length) && <small className="catalog-metadata">{[...labels.groups,...labels.tags].join(' · ')}</small>}
-            {p.themePreviews?.map(preview=><ThemeSamples key={preview.id} preview={preview}/>)}
-            {targets.length>1 && <label>目标平台 <select className="plugin-target" disabled={!!busy} value={p.id}
-              onChange={e=>setChoices({...choices,[key]:e.target.value})}>
-              {targets.map(v=><option key={v.id} value={v.id}>{v.platforms?.join(' / ')||v.id} · {v.status==='enabled'?'已启用':v.status==='disabled'?'已停用':v.status==='available'?'未安装':'需更新'}</option>)}
-            </select></label>}
-            <small>{p.status === 'incompatible' ? p.recordedVersion ? 'v' + p.recordedVersion : '本机版本未知' : 'v' + (p.installedVersion || p.version)}{(p.updateAvailable || (p.status === 'incompatible' && !local)) && ' → v' + p.version}{!local && (' · ' + (p.size < 1000000 ? Math.ceil(p.size / 1000) + ' KB' : (p.size / 1000000).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' MB'))} · {{ enabled: '已启用', disabled: '已停用', available: '未安装', incompatible: '需修复或更新' }[p.status]}</small>
-            {p.dependencyError ? <p role="alert">{p.dependencyError}</p> : p.status === 'incompatible' && <p>本机安装文件不完整或与当前版本不兼容。请重新导入或更新。{p.preference === 'disabled' ? '原选择为停用，修复后仍保持停用。' : p.preference === 'enabled' ? '原选择为启用。' : '原启停状态未知。'}</p>}
-            {fromLibrary && failures.has(p.id) && <p role="alert">{failures.get(p.id)}</p>}
-            </div>
-            {local && !p.online ? <details><summary>暂无在线版本可核对</summary><code>{p.id}</code><p>可重新检查在线库，或从离线文件夹和局域网选择匹配的安装包。</p></details>
-              : lan ? <details><summary>共享插件包</summary><code>{p.filename}</code><p>安装时会重新校验插件包。如果对方更新了共享内容，请刷新后重试。</p></details>
-              : <details><summary>安装命令与离线包</summary><code>devkit plugin install {p.id}{offline && ' --offline'}</code><p>{offline ? '离线包路径' : '离线包文件名'}</p><code>{p.filename}</code><p>批量安装时将 official-plugins.json 放在离线库根目录，单独导入时放在插件包旁。</p></details>}
-            <div className="official-plugin-actions">
-              <button type="button" className="text-button" disabled={!!busy} onClick={() => reviewPlugin(p)}>{local ? '查看详情' : '查看安装计划'}</button>
-              {onTryTheme && extensions.filter(e=>'tokensVersion' in e && e.provider===p.id && e.key).map(e=>
-                <button key={e.key} type="button" className="secondary-button" disabled={!!busy} data-plugin-action="try-theme"
-                  onClick={()=>onTryTheme(e.key!)}>试用{e.name}</button>)}
-              {p.updateAvailable && (!local || p.online) && <button className="run-button" disabled={!!busy} data-plugin-action="update" onClick={() => void run('update', p)}>更新插件</button>}
-              {p.status === 'enabled' || p.status === 'disabled' ?
-                <button className="secondary-button" disabled={!!busy} data-plugin-action={p.status === 'enabled' ? 'disable' : 'enable'} onClick={() => void run(p.status === 'enabled' ? 'disable' : 'enable', p)}>{p.status === 'enabled' ? '停用' : '启用'}</button>
-                : local ?
-                <button className="run-button" disabled={!!busy} data-plugin-action="repair" onClick={() => void run('import', p)}>导入修复</button> :
-                <button className="run-button" disabled={!!busy} data-plugin-action="install" onClick={() => void run('install', p)}><Download size={14}/>{busy === p.id ? '安装中…' : p.status === 'incompatible' ? '更新插件' : lan ? '局域网安装' : offline ? '离线安装' : '在线安装'}</button>}
-              {local && p.rollbackVersion && <button className="secondary-button" disabled={!!busy} data-plugin-action="rollback" onClick={()=>void run('rollback',p)}>回退至 v{p.rollbackVersion}</button>}
-              {p.status !== 'available' && <button className="text-button" disabled={!!busy} data-plugin-action="uninstall" onClick={() => void run('uninstall', p)}>卸载</button>}
-            </div>
-          </section>;
-        })}
-      </div>)}
-      </div>
-    </div>
-    <footer role="status">
+
       {batch && (batch.current || batch.total > 1 || errors.length > 0) && <details className="plugin-batch">
         <summary>{batch.current ? '正在安装 ' + batch.current.name + ' · ' + (batch.results.length + 1) + ' / ' + batch.total
           : '上次安装共 ' + batch.total + ' 项，成功 ' + (batch.results.length - errors.length) + ' 项，失败 ' + errors.length + ' 项'}</summary>
@@ -471,8 +610,23 @@ export default function OfficialPluginManager({ active, target, view, intent, sh
             : <p>请返回原安装来源，重新扫描或连接后重试。已更换版本的插件请重新选择。</p>)}
           <button className="text-button" onClick={installQueue.dismiss}>关闭安装结果</button>
         </>}
-        <ul>{batch.results.map(({ plugin, error }) => <li key={plugin.id}>{plugin.name} v{plugin.version} · {error || '安装成功'}</li>)}</ul>
+        <ul aria-label="批量安装记录" tabIndex={0}>
+          {!!errors.length && <li><strong>失败 · {errors.length}</strong></li>}
+          {errors.map(({ plugin, error }) => <li key={plugin.id}>
+          <details><summary>{plugin.name} v{plugin.version} · 查看失败原因</summary><p role="alert">{error}</p></details>
+          {error && retryable.some(item => item.id === plugin.id) && <button type="button" className="text-button" disabled={!!busy || loading}
+            onClick={() => void installFromLibrary([plugin])}>重试此项</button>}
+        </li>)}
+          {batch.current && <li><strong>进行中</strong> · {batch.current.name} v{batch.current.version}</li>}
+          {batch.results.length > errors.length && <li><strong>已完成 · {batch.results.length - errors.length}</strong></li>}
+          {batch.results.filter(row => !row.error).map(({ plugin }) =>
+            <li key={plugin.id}>{plugin.name} v{plugin.version} · 安装成功</li>)}
+        </ul>
       </details>}
-      {message || (loading ? loadingLabel + '…' : busy ? '正在处理，请稍候…' : lan && !network.address ? '未连接共享库' : '显示 ' + visible.length + ' / ' + plugins.length + ' 个插件包')}</footer>
+      <span role="status">
+        {message || (loading ? loadingLabel + '…' : busy ? '正在处理，请稍候…' : lan && !network.address ? '未连接共享库' : view === 'catalog' && onlineError && !plugins.length ? '目录暂不可用'
+        : visible.length ? `第 ${start + 1}–${start + pageItems.length} 项，共 ${visible.length} 个插件` : '没有匹配的插件')}</span>
+      {!loading && <ResultPager page={page} pages={pages} onPage={changePage} label="插件目录分页" jumpLabel="跳转到插件页" />}
+    </footer>
   </>;
 }

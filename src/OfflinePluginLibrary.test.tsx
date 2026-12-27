@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { PluginDownloads, PluginDownloadSummary } from './OfflinePluginLibrary';
-import type { PluginDownloadResult } from './official-plugins';
+import { PackageInfo } from './PluginDirectory';
+import type { OfficialPlugin, PluginDownloadResult } from './official-plugins';
 
 const saved: PluginDownloadResult = {
   folder: '/media/团队离线库/DevKit-Plugins', total: 3, downloaded: 1, skipped: 2,
@@ -34,4 +35,38 @@ it('keeps download and cleanup errors in separate keyboard-accessible lists', ()
   expect(html).toMatch(/下载失败 1 个.*清理失败 1 项/);
   expect(html.match(/<ul tabindex="0"/gi)).toHaveLength(2);
   expect(html).toMatch(/新版.*网络中断.*<\/details>.*<details>.*旧包.*文件占用/);
+});
+
+it('fits complete grid rows in a compact or regular catalog including a task strip', async () => {
+  const { pluginGridCapacity } = await import('./PluginDirectory');
+  expect(pluginGridCapacity(1440, 814)).toEqual({ columns: 4, size: 20 });
+  expect(pluginGridCapacity(1140, 638)).toEqual({ columns: 4, size: 16 });
+  expect(pluginGridCapacity(836, 412)).toEqual({ columns: 3, size: 9 });
+  expect(pluginGridCapacity(836, 392)).toEqual({ columns: 3, size: 6 });
+  expect(pluginGridCapacity(600, 290)).toEqual({ columns: 2, size: 4 });
+  expect(pluginGridCapacity(300, 120)).toEqual({ columns: 1, size: 1 });
+});
+
+it('keeps long package paths intact for focus, selection and copy, including non-BMP characters', () => {
+  const plugin = { id: 'demo', filename: 'demo.devkit-plugin' } as OfficialPlugin;
+  const parent = '/media/开发插件安装包/团队备份/2026/';
+  const location = parent + '📦ABCDEFGHIJK';
+  const html = renderToStaticMarkup(<PackageInfo plugin={plugin} location={location} view="offline" />);
+  expect(html).toContain('title="' + location + '"');
+  expect(html).toContain('aria-label="复制 ' + location + '"');
+  expect(html).toContain('<span class="plugin-package-path"><span>' + parent + '</span>📦ABCDEFGHIJK</span>');
+  expect(html).toContain('devkit plugin install demo --offline');
+  const online = renderToStaticMarkup(<PackageInfo plugin={plugin} location={location} view="catalog" />);
+  expect(online).not.toContain(parent);
+  expect(online).not.toContain('--offline');
+});
+
+it('lets an installed plugin without an online match be checked again in place', () => {
+  const plugin = { id: 'offline-only', installedVersion: '2.0.0', online: false } as OfficialPlugin;
+  const html = renderToStaticMarkup(<PackageInfo plugin={plugin} location="" view="local" checkUpdates={async () => []} />);
+  expect(html).toContain('offline-only');
+  expect(html).toContain('暂无在线版本可核对');
+  expect(html).toContain('重新核对');
+  expect(html).not.toContain('失败');
+  expect(html).not.toContain('devkit plugin install');
 });

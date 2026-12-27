@@ -27,16 +27,17 @@ export class DraftSession {
     if (this.discarded) this.record = undefined;
     this.discarded = false;
   }
-  async approve(confirm: Confirm) {
+  async approve(confirm: Confirm, name?: string) {
     if (!this.dirty) return true;
     const initial = this.record;
     let keep = false;
     const accepted = await confirm({
       title: '插件中有未保存的编辑',
+      context: name,
       detail: initial?.save ? '可以先保存，再继续变更插件。保存失败时会保留当前编辑。'
         : initial ? '保留的草稿只在本次会话有效，重新打开兼容的栏目后可以继续编辑。'
         : '变更插件将关闭编辑器。可以取消操作，返回栏目保存当前编辑。',
-      cancel: '取消', confirm: '放弃并继续',
+      cancel: '继续编辑', confirm: '放弃更改并继续',
       alternative: initial && { label: initial.save ? '保存并继续' : '保留草稿并继续', choose() { keep = true; } },
     });
     if (!accepted) return false;
@@ -55,12 +56,12 @@ export class DraftSession {
 
 export const DraftContext = createContext<DraftSession | null>(null);
 
-type Check = { session: DraftSession; confirm: Confirm };
-export function registerDraftGuard(id: string, session: DraftSession, confirm: Confirm) {
+type Check = { session: DraftSession; confirm: Confirm; name?: string };
+export function registerDraftGuard(id: string, session: DraftSession, confirm: Confirm, name?: string) {
   const guard = (event: Event) => {
     const detail = (event as CustomEvent<{ id?: string; checks?: Check[] }>).detail;
     if (detail?.id !== id || !session.dirty) return;
-    if (detail.checks) detail.checks.push({ session, confirm });
+    if (detail.checks) detail.checks.push({ session, confirm, name });
     else event.preventDefault();
   };
   window.addEventListener('devkit-plugin-before-remove', guard);
@@ -71,8 +72,8 @@ export async function canReplace(id: string) {
   const checks: Check[] = [];
   const event = new CustomEvent('devkit-plugin-before-remove', { detail: { id, checks }, cancelable: true });
   if (!window.dispatchEvent(event)) return false;
-  for (const { session, confirm } of checks) {
-    if (!await session.approve(confirm)) {
+  for (const { session, confirm, name } of checks) {
+    if (!await session.approve(confirm, name)) {
       // A later section can cancel a multi-workspace replacement.
       for (const item of checks) item.session.cancelDiscard();
       return false;

@@ -1,6 +1,7 @@
 import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 import { resolveEntry, localEntry } from '../shared/workspace-plugins.mjs';
 import { execFile, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { once } from 'node:events';
 import { promisify } from 'node:util';
@@ -116,13 +117,26 @@ async function desktop(fixture, mode) {
   const env = { ...process.env, DEVKIT_TEST_APP: fixture.staging, DEVKIT_DEV_SESSION: path.join(fixture.sessionDir, 'desktop'),
     DEVKIT_DEV_PACKAGES: JSON.stringify(packages), DEVKIT_DEV_CATALOG: fixture.catalogFile,
     DEVKIT_DEV_INTERACTIVE: mode === 'desktop' ? '1' : '' };
+  if (mode === 'smoke') env.DEVKIT_DEV_SMOKE_ID = randomUUID();
+  else delete env.DEVKIT_DEV_SMOKE_ID;
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.DEVKIT_DEV_PLUGIN_DIR;
   const { default: electron } = await import('electron');
   const code = await runDesktop(electron, [path.join(root, 'electron/dev-plugins.check.cjs')], {
     cwd: root, env, stdio: 'inherit', windowsHide: mode !== 'desktop',
   });
+  await checkDesktopExit(code, mode, env, packages);
+}
+
+export async function checkDesktopExit(code, mode, env, packages) {
   if (code !== 0) throw Error('桌面联调未通过。Linux 无显示器时请用 xvfb-run -a 启动 --smoke。');
+  // Electron may exit with code 0 when stopped before the first frame.
+  if (mode !== 'smoke') return;
+  const expected = JSON.stringify([env.DEVKIT_DEV_SMOKE_ID, packages.map(({id, sha256}) => [id, sha256])]);
+  const result = await readFile(path.join(env.DEVKIT_DEV_SESSION, 'smoke-result.json'), 'utf8')
+    .catch(error => { if (error.code !== 'ENOENT') throw error; });
+  if (!env.DEVKIT_DEV_SMOKE_ID || result !== expected) throw Error('桌面联调未完成，缺少与本次开发包一致的检查结果。');
+  console.log('桌面联调完成，已核对 ' + packages.length + ' 个开发包及其入口。');
 }
 
 export async function runDevPlugins(args) {

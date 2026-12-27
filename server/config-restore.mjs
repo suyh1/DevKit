@@ -207,7 +207,7 @@ export async function scheduleRestoreRestart(relaunch, askRetry) {
     } catch {
       if (!await askRetry({
         title: '无法自动重新打开 DevKit',
-        detail: '本次启动尚未切换配置。可以重试自动重启，或退出并保留待恢复备份。',
+        detail: '当前配置仍在使用。\n待恢复的备份已保留，重试只会再次请求重启。',
         confirm: '重试自动重启', cancel: '保留备份并退出',
       })) return false;
     }

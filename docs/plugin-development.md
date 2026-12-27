@@ -12,11 +12,47 @@
 
 完整入口键由发布者、逻辑插件、入口组和局部名构成，例如 `publisher/sample/workspaces/editor`。同名的非独占入口可以共存。保存链接、收藏、草稿来源和授权时使用完整身份。短名仅在归属唯一且与历史持有者一致时可用，遇到歧义要重新选择。目录第一版只能用于识别旧安装，更新到受信任的第二版包后才能运行。
 
+## 分类面板
+
+已启用工具的客户端可以声明 `directory: { section: 'format', position: 25, purpose: '筛选文档字段' }`。分组只影响侧栏内当前分类的展示。内置工具在组内的位置依次为 10、20、30，插件可以选择中间的位置。未填位置的工具排在组尾，同一位置按注册顺序排列。未知分组和旧客户端保留在「更多工具」。用途是静态短句，不应引用输入值、文件路径或历史结果。分类检索优先显示名称和相符分组，点「另有 … 项相关」可同时查看英文名、说明等其他匹配。
+
+| 分类键 | 可用的 section |
+| --- | --- |
+| `data` | `format`、`check`、`tables`、`files` |
+| `code` | `code`、`sql`、`build`、`diagnostics` |
+| `encode` | `inspect`、`url`、`codec` |
+| `text` | `compare`、`generate`、`logs` |
+| `utility` | `time`、`schedule`、`coordinates`、`numbers` |
+| `security` | `inspect`、`generate`、`verify` |
+| `color` | `capture`、`colors`、`images`、`layout` |
+
 ## 双栏文件会话
 
 文件驱动可导出 `fileWorkbench = true` 复用双栏浏览与传输队列。仅在实现完整目录列表、目录管理、文件传输和同名冲突处理后启用。未声明时继续使用简版面板。工作台由会话返回的能力决定，协议显示名只用于展示。
 
 宿主在同一会话中串行调用 `transferFile(session, action, value, file, control)`。目录操作为 `file-list`、`file-mkdir`、`file-rename` 和 `file-remove`。`complete: true` 要求列出全部子项，新建目录须返回路径，`merge: true` 仅允许合并同名目录。传输沿用 `file-upload`、`file-download`。网页端只传递已授权的数据流。驱动可通过可选的 `control.signal` 和 `control.progress(bytes)` 接收取消、上报当前文件已传字节数。宿主保留本机路径校验和共享访问控制。
+
+## 桌面工具的操作区和文件面板
+
+宿主为当前启用且已注册的工具提供三种可选布局。旧客户端继续使用原有的页头、字段和报告面板。插件应为旧客户端保留原来声明的入口与字段。
+
+- 自绘工具可在工具对象上声明 `inlineControls: true`，并在 `Workbench` 的操作栏中渲染 `headingActions`。其中包含任务新建、收藏与返回等操作。没有声明时由宿主放置这些操作。
+- 文本工具可声明 `Document`。组件收到 `Frame`、`Pair`、`Code`，分别用于工具栏及窄窗操作、可拖动分栏和带查找与还原的编辑器。`task` 提供当前任务，`ready` 仅在当前版本的结果可用时为真。用 `edit` 或 `option` 修改输入与参数，用 `focusDocument` 返回原文。文件读取、输出保存和发送仍使用当前任务的校验流程。自定义布局可将宿主的 `run`、`status` 与 `resultRouting` 节点放在操作区，使用 `inlineRun` 和 `showRouting={false}` 避免重复。把示例入口移进编辑器时，在 `Frame` 上设 `inlineSample` 并调用可选的 `onSample()`，沿用宿主撤销和文件状态。使用可选的 `openInput()` 打开 `Frame` 的主文件选择器，沿用导入限制。两者只在用户主动操作时调用，忙碌时停用。帮助会按工具的 `inputLimit` 显示字符上限。如果分析工具已支持大文件，`largeReport` 提供原有的 128 MiB 文件入口。
+- 用可选的 `renderOptions(['fieldName'])` 将清单声明的参数分组放在内容旁。控件沿用宿主的上限、显示条件、禁用状态及修改回调。没有分组需要时可直接渲染 `options`。
+- 如果工具显式列出 `destinations`，`Document` 可以用可选的 `routes` 为已启用目标显示快捷按钮。每项有 `id`、`name` 和无参数的 `send()`。只在用户选择目标时调用。点击后宿主复核任务版本、结果长度、双方入口和目标上限，按发送菜单的规则将完整结果填入新任务。筛选和选区不改变发送范围。
+- 文件工具可声明 `file.Workbench`。它在 `data-file-tool` 容器收到 `file`、`right`、`options`、`report`、`images`、`busy`、`error`、`saveMessage` 和 `headingActions`。`pick` 和 `option` 使过期结果失效，`run` 和 `cancel` 由宿主管理独立工作线程，`download` 和 `copy` 使用现有输出。`report.details` 只供当前插件解释，不写入工作区。`onOpen` 仅接受本插件内可用的工具短名，不携带文件或其他输入。
+
+自定义 `Workbench` 可以按局部入口名查找可选的 `relatedWorkspaces`。桌面操作服务可用时，这里仅列同一提供方已启用的工作区。`open()` 只导航，不传递输入或文件。宿主会在点击时复查归属和可用性。
+
+`Document` 和 `file.Workbench` 自带操作栏。这些布局均不授予新的文件、网络、协议或服务权限。应用可用 `src/client-panels.test.tsx` 的虚构插件检验同名入口、双文件展示与停用回退。
+
+## 协议参数与会话工具
+
+协议字段的短标签可以用 `choices[].short` 声明，最多 24 个字符。`summary.format` 最多 160 个字符，只能用 `{字段名}` 引用已有数值或枚举。无法解析时显示原有参数列表。路径、用户名和密码不参与摘要。带 `portOverride` 的短枚举可在地址前显示为分段选择，手填端口优先。
+
+桌面会话组件可读取可选的 `name`、`endpoint` 和 `fullscreen`，并向 `summaryTarget` 挂载当前会话的输入状态。未提供目标时保留工具栏里的状态。终端工具可以用 `view.cells` 将行内字符串偏移转换成终端列，用 `view.mark` 标记可见匹配，调用 `view.hint` 提示按键，用 `view.focus` 交还焦点。`view.watch` 返回取消订阅函数。卸载时取消订阅并清空标记和提示。旧版宿主只有 `lines` 和 `reveal` 时仍可逐行查找。
+
+这些字段只控制界面显示，不增加 IPC 或共享权限。远程运行时准备入口依据本次桌面诊断和目录中匹配的目标平台显示。插件管理页仍负责权限确认与安装。返回后重新检测主机，才能确认运行环境。
 
 ## 桌面框选接口
 
@@ -86,6 +122,28 @@ DEVKIT_TEST_CROSS_REPO=1 DEVKIT_TEST_CROSS_REPO_UI=1 xvfb-run -a npm run test:de
 
 ## English
 
+### Category panel
+
+The optional client field `directory` takes a section key from the table above, a numeric `position` within the section and a short, static `purpose`. Built-in positions start at 10 and increase by 10. Entries without a position follow numbered entries. Ties preserve registration order. Hints are read only from the active provider. They leave catalog membership, capabilities and library ranking unchanged.
+
+### Tool panels and document editors
+
+A tool with a custom `Workbench` can opt into `inlineControls: true` and place the host's `headingActions` in its own toolbar. A text tool can implement `Document` to compose the host's `Frame`, `Pair` and `Code` with plugin-owned results. The host still owns edits, cancellation, focus, result routing and saves. Check `ready` before presenting results. Custom layouts can place the `run`, `status` and `resultRouting` nodes next to the content and set `inlineRun` and `showRouting={false}` on the frame. For a sample button in the editor, set `inlineSample` on `Frame` and use the optional `onSample()` callback to preserve undo and file handling. The optional `openInput()` opens the primary `Frame` file picker with the same import limits. Call these handlers only on user action and disable the buttons while busy. Help uses the tool’s `inputLimit` for the character limit. Tools with large-file support can place `largeReport` to open the existing 128 MiB file workflow. A custom `Workbench` can find active sibling workspaces by local ID in `relatedWorkspaces` when desktop operations are available. Calling `open()` checks ownership and availability again and navigates without sending any input or files.
+
+To group declared controls close to the relevant content, call the optional `renderOptions(['fieldName'])` for each group. This preserves the manifest limits, visibility conditions and host edit handling. Use `options` for a single toolbar.
+
+A document panel can place a shortcut for a tool listed in `destinations`. Each entry in the optional `routes` array has an `id`, a `name` and a parameterless `send()` method. Call it only when the user chooses that destination. The host rechecks the active tools, task revision and input limits before opening a new task with the entire current result. Filters and selections do not change the handoff.
+
+File tools can implement `file.Workbench` to present one or two local files, validated options and worker output. Call `pick`, `option`, `run`, `cancel`, `download` and `copy` for the corresponding host operations. The plugin may interpret transient `report.details`. `onOpen` takes a local tool name from the same provider's active projection and transfers no files. Both specialized panels include the task menu. Old clients keep the existing field and report layout. These optional views do not change permissions. See `src/tool-clients.ts` for the types and `src/client-panels.test.tsx` for sample providers.
+
+### Protocol fields and session controls
+
+Use `choices[].short` for optional labels up to 24 characters. A `summary.format` of up to 160 characters can reference numeric values and choices as `{fieldName}`. If a field cannot be resolved, the host lists the parameters. Paths, user names and passwords never enter the caption. Short enumerations with a `portOverride` can appear above the address. An explicitly entered port takes precedence.
+
+A display component may receive `name`, `endpoint`, `fullscreen` and a `summaryTarget` element for the active session's input mode. Keep the mode in the toolbar when there is no target. Terminal tools may call `view.cells` to convert offsets within a line to terminal columns, `view.mark` to highlight matches in view, `view.hint` for key hints and `view.focus` to return keyboard focus. Call the unsubscribe function returned by `view.watch`, clear marks and remove hints on unmount. Older hosts can still search by line using `lines` and `reveal`.
+
+These presentation fields add no IPC or sharing permissions. The desktop can offer runtime preparation after a failed probe identifies a compatible package for the target architecture. Plugin Manager handles confirmation and installation. Recheck the host after returning to verify the environment.
+
 Use `publisher/logical-id/group/local-id` for saved links and references. Independent providers may share a local name. A short link only works if it resolves uniquely and still belongs to its original owner. Legacy catalogs can identify an installation, but activation requires a signed format 2 package.
 
 With both checkouts ready, a successful `npm test` in either repository triggers headless checks for uncommitted plugin edits through `posttest`. Failures propagate to npm. Missing checkouts, missing dependencies or clean plugin sources produce a skip message. Use the explicit commands below if lifecycle scripts are disabled. The plugin checkout looks for a sibling named DevKit or toolkit. For a trusted fork or custom layout, set `DEVKIT_HOST_REPO` and `DEVKIT_PLUGINS_REPO` to the absolute checkout paths.
@@ -141,6 +199,7 @@ A workspace package can bind a contributed feature to a named component in its U
 
 - `portal` 使用本机回环网页，验证访客权限、安装前后会话入口、文件收发及断连。这个模式不验证其他设备的网络连接。
 - `suite <名称>` 加载资源及工作区，运行插件仓库 scripts/desktop 对应的测试模块。模块接收桌面窗口和证据输出目录。
+- `offline-plugins` 在宽屏和窄屏上检查离线目录、单包预览、局域网共享、批量下载与失败重试。键盘取消选择文件或文件夹后应回到原按钮。插件列表按名称或可更新状态排序时只改变显示顺序，批量安装仍遵循校验后的目录顺序。
 - `logs` 覆盖日志及协作、桌面与窄屏焦点、强制颜色和并发草稿。
 - `config-restart` 从无插件的配置恢复，验证自动重启、备份及三种插件来源，目录响应来自本次签名包。
 - `design` 检查导航、搜索和主题。保留系统透明度偏好，并模拟普通与减少透明度两种状态。

@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Copy, Download, FolderDown, FolderOpen, FolderCog, Upload } from 'lucide-react';
 import { configGuide } from '../shared/config-directory.mjs';
 import { Modal, ModalCancel } from './project-components';
@@ -31,9 +31,13 @@ export default function ConfigStorage({ portal = false, canDownload = true } = {
 function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDownload: boolean; close: () => void }) {
   const { plugins, ready } = useOfficialPlugins();
   const [storage, setStorage] = useState<ProjectStorage>();
+  const [directoryError, setDirectoryError] = useState('');
   const [feedback, setFeedback] = useState('');
   const [savingTo, setSavingTo] = useState<'file' | 'folder'>();
   const saving = !!savingTo;
+  const passwordField = useRef<HTMLInputElement>(null);
+  const repeatField = useRef<HTMLInputElement>(null);
+  const saveTrigger = useRef<HTMLButtonElement>(null);
   const [protectedArchive, setProtectedArchive] = useState(false);
   const [password, setPassword] = useState('');
   const [repeat, setRepeat] = useState('');
@@ -45,16 +49,18 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
   const restoreInProgress = useRef(false);
   const restoreButton = useRef<HTMLButtonElement>(null);
   const pendingButton = useRef<HTMLButtonElement>(null);
-  const returnToRestore = useRef(false);
+  const returnToRestore = useRef<'button' | 'password' | null>(null);
   useEffect(() => {
-    if (restoring) { returnToRestore.current = true; return; }
-    if (!returnToRestore.current) return;
-    returnToRestore.current = false;
+    if (restoring) return;
+    const destination = returnToRestore.current;
+    if (!destination) return;
+    returnToRestore.current = null;
     // The form must be enabled and the confirmation must have left the native
     // modal layer. Finishing an animation doesn't guarantee either condition.
     const modal = document.querySelector<HTMLDialogElement>('.confirm-dialog[open]');
     const focus = () => {
       if (restoreInProgress.current) return;
+      if (destination === 'password') { passwordField.current?.focus(); return; }
       (restoreButton.current?.disabled ? pendingButton.current : restoreButton.current)?.focus({ preventScroll: true });
     };
     if (!modal) { focus(); return; }
@@ -83,11 +89,19 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
   }, [portal]);
   const download = useRef<AbortController | null>(null);
   useEffect(() => () => download.current?.abort(), [canDownload]);
-  async function save(target: 'file' | 'folder' = 'file') {
+  useLayoutEffect(() => {
+    if (saving || !saveTrigger.current) return;
+    const trigger = saveTrigger.current;
+    saveTrigger.current = null;
+    if (document.activeElement === document.body || document.activeElement?.matches('dialog')) trigger.focus();
+  }, [saving]);
+  async function save(trigger: HTMLButtonElement, target: 'file' | 'folder' = 'file') {
     if (!canDownload || saving || restoring) return;
     if (protectedMode && (invalidPassword || repeat !== password)) {
+      (invalidPassword ? passwordField : repeatField).current?.focus();
       setFeedback(invalidPassword ? '请填写 12 至 256 个字符的口令。' : '两次口令不同，请重新核对。'); return;
     }
+    saveTrigger.current = trigger;
     setSavingTo(target);
     setFeedback('');
     try {
@@ -109,13 +123,21 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
       }
     }
     catch (error) { setFeedback((error as Error).message); }
-    finally { download.current = null; clearSecret(); setSavingTo(undefined); }
+    finally {
+      download.current = null;
+      clearSecret();
+      setSavingTo(undefined);
+    }
   }
   async function restore(action: 'select' | 'retry' | 'cancel' = 'select') {
     if (restoreInProgress.current) return;
     if (action === 'select' && protectedMode && invalidPassword) {
+      passwordField.current?.focus();
       setFeedback('请先填写此备份的口令，恢复时无需重复输入。'); return;
     }
+    // An encrypted preview failure requires the passphrase again. A
+    // successful read or canceled picker returns focus to the action.
+    returnToRestore.current = action === 'select' && protectedMode ? 'password' : 'button';
     restoreInProgress.current = true;
     setRestoring(true);
     setFeedback('');
@@ -126,6 +148,7 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
         const preview = action === 'retry'
           ? storage?.pending && { ...storage.pending, destination: storage.directory }
           : await projectRequest<ConfigRestorePreview | null>('preview-config-restore', protectedMode ? { password } : undefined);
+        returnToRestore.current = 'button';
         clearSecret();
         if (!preview) return;
         const approved = await confirm({
@@ -134,10 +157,13 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
           detail: <>
             <strong>{preview.filename}</strong> · {preview.files} 个文件
             {action !== 'retry' && <span>{protectedMode ? '加密备份 v1 · 完整性校验通过' : 'ZIP 备份'}</span>}
-            <span className="confirm-path">将替换 <code>{preview.destination}</code></span>
-            <span className="confirm-path">原配置将保留在 <code>{preview.backup}</code></span>
+            <span className="restore-locations">
+              <span className="confirm-path">将替换 <code>{preview.destination}</code></span>
+              <span className="confirm-path">原配置将保留在 <code>{preview.backup}</code></span>
+            </span>
             DevKit 会自动重启，当前共享连接会断开。本机已启用的服务和插件可能按恢复后的配置运行。备份可能包含凭据，请确认来源可信。
             <span className="config-restore-impact">配置备份不含插件安装包。若缺少插件，已保存的业务数据仍会恢复。备份中的启停状态仅供参考，不会自动安装插件或改变本机插件状态。</span>
+            <strong>请先另存未保存的工作。</strong>
             <ConfigPluginReview snapshot={preview} />
           </>,
           cancel: '取消',
@@ -159,37 +185,64 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
       setRestartRequested(false);
     }
   }
+  async function openDirectory() {
+    setDirectoryError('');
+    setFeedback('');
+    try { await projectRequest('open-configs'); }
+    catch (error) { setDirectoryError((error as Error).message); }
+  }
+  const entries = configGuide(plugins);
+  const pluginFiles = entries.filter(entry => entry.provider);
   return <Modal title="工作台配置目录" closeLabel="关闭工作台配置目录" icon={<FolderCog size={19} />} close={close} busy={restoring || (!portal && saving)} className="config-storage-dialog" feedback={restartRequested ? '正在准备重启 DevKit…' : feedback}
-    footer={<footer><ModalCancel>知道了</ModalCancel></footer>}>
+    footer={<footer>{!portal && <small>文本任务请在“工作区”菜单另存。</small>}<ModalCancel>完成</ModalCancel></footer>}>
     {storage?.error && <p className="pc-error" role="alert">{storage.error}</p>}
-    {!portal && <fieldset className="backup-protection" disabled={saving || restoring}>
-      <label><input type="checkbox" checked={protectedArchive} onChange={e => {
-        setProtectedArchive(e.target.checked); clearSecret(); setFeedback('');
-      }} /> 使用口令保护的备份</label>
-      {protectedMode && <>
-        <p>另存为 .dkcfg 加密文件，压缩数据上限 64 MiB。口令无法找回。恢复前只需填写第一栏，原 ZIP 备份请关闭此选项。</p>
-        <label>备份口令<input aria-label="备份口令" type="password" autoComplete="new-password" maxLength={256}
-          placeholder="12 至 256 个字符" value={password} onChange={e => setPassword(e.target.value)} /></label>
-        <label>确认口令（仅导出）<input type="password" autoComplete="new-password" maxLength={256}
-          value={repeat} onChange={e => setRepeat(e.target.value)} /></label>
-      </>}
-    </fieldset>}
-    <div className="pc-path config-backup">
-      <code>{portal ? '共享主机 / configs/' : storage?.directory}</code>
-      <div className="pc-actions">
-        <button className="run-button" disabled={!canDownload || saving || restoring} onClick={() => void save()}><Download size={15} />{savingTo === 'file' ? '正在保存…' : protectedMode ? '另存加密备份' : '下载 configs ZIP'}</button>
-        {!portal && !protectedMode && <button className="secondary-button" disabled={!canDownload || saving || restoring} onClick={() => void save('folder')}><FolderDown size={15} />{savingTo === 'folder' ? '正在保存…' : '保存到文件夹'}</button>}
-        {!portal && <>
-          <button ref={restoreButton} className="secondary-button" disabled={!storage || !!storage.pending || saving || restoring} onClick={() => void restore()}><Upload size={15} />{restoring && !restartRequested && !storage?.pending ? '正在检查备份…' : protectedMode ? '恢复加密备份' : '恢复 configs ZIP'}</button>
-          <div className="config-path-actions">
-            <button className="text-button" onClick={() => void projectRequest('open-configs').catch(e => setFeedback(e.message))}><FolderOpen size={15} />打开目录</button>
-            <button className="text-button" disabled={!storage} onClick={() => void copyText(storage!.directory).then(() => setFeedback('路径已复制'), e => setFeedback(e.message))}><Copy size={15} />复制路径</button>
-          </div>
-        </>}
+    <section className="config-section">
+      <div className="config-section-heading">
+        <h3>配置目录</h3>
+        {!portal && <div className="config-path-actions">
+          <button className="text-button" disabled={!storage} onClick={() => void openDirectory()}><FolderOpen size={15} />打开目录</button>
+          <button className="text-button" disabled={!storage} onClick={() => void copyText(storage!.directory).then(() => setFeedback('路径已复制'), e => setFeedback(e.message))}><Copy size={15} />复制路径</button>
+        </div>}
       </div>
-      {!portal && !protectedMode && <p>选择「保存到文件夹」可在 configs 目录外生成 DevKit-configs.zip，遇到同名文件自动编号。</p>}
+      <code dir="auto">{portal ? '共享主机 / configs/' : storage?.directory}</code>
+      {directoryError && <div className="pc-error" role="alert">{directoryError}</div>}
+      {storage?.migratedFrom && <p>已从 {storage.migratedFrom} 迁入旧版项目。</p>}
+    </section>
+    <section className="config-section config-backup">
+      <div className="config-section-heading">
+        <h3>备份配置</h3>
+        {!portal && <label className="backup-protection">
+          <input type="checkbox" className="form-check" checked={protectedArchive} disabled={saving || restoring}
+            onChange={e => { setProtectedArchive(e.target.checked); clearSecret(); setFeedback(''); }} />
+          使用口令保护的备份
+        </label>}
+      </div>
+      <p>包含已保存的工作台数据、凭据和密钥，不含程序及外部文件。请先保存修改。</p>
+      {protectedMode && <div className="config-secrets">
+        <p>加密备份 .dkcfg，压缩后最多 64 MiB。口令为 12 至 256 个字符，无法找回。恢复时只填第一栏。</p>
+        <label>备份口令<input ref={passwordField} aria-label="备份口令" type="password" disabled={saving || restoring} autoComplete="new-password" minLength={12} maxLength={256}
+          placeholder="12 至 256 个字符" value={password} onChange={e => setPassword(e.target.value)} /></label>
+        <label>确认口令（仅导出）<input ref={repeatField} type="password" disabled={saving || restoring} autoComplete="new-password" minLength={12} maxLength={256}
+          value={repeat} onChange={e => setRepeat(e.target.value)} /></label>
+      </div>}
+      <div className="pc-actions">
+        <button className="run-button" disabled={!canDownload || saving || restoring} onClick={e => void save(e.currentTarget)}><Download size={15} />{savingTo === 'file' ? '正在保存…' : protectedMode ? '另存加密备份' : '下载 configs ZIP'}</button>
+        {!portal && !protectedMode && <button className="secondary-button" disabled={!canDownload || saving || restoring} onClick={e => void save(e.currentTarget, 'folder')}
+          title="保存到配置目录以外的文件夹，同名文件自动编号"><FolderDown size={15} />{savingTo === 'folder' ? '正在保存…' : '保存到文件夹'}</button>}
+        <code>{protectedMode ? 'DevKit-configs.dkcfg' : 'DevKit-configs.zip'}</code>
+      </div>
+      {!portal && !protectedMode && <small>普通 ZIP 未加密。保存到文件夹时请在配置目录外选择位置，同名文件自动编号。</small>}
       {portal && !canDownload && <p>下载需要主机授予“下载工作台配置备份”权限。</p>}
-    </div>
+    </section>
+    <section className="config-section config-restore">
+      <div className="config-section-heading">
+        <div>
+          <h3>恢复配置</h3>
+          <p>{portal ? '请在共享主机的 DevKit 桌面端恢复配置。独立服务可在主机使用恢复命令。' : storage?.pending ? '继续前请核对备份，确认后将自动重启。' :
+            `选择${protectedMode ? '.dkcfg 加密' : '普通 ZIP'}备份核对文件，确认后将自动重启并替换配置。`}</p>
+        </div>
+        {!portal && <button ref={restoreButton} className="secondary-button" disabled={!storage || !!storage.pending || saving || restoring} onClick={() => void restore()}><Upload size={15} />{restoring && !restartRequested && !storage?.pending ? '正在检查备份…' : protectedMode ? '恢复加密备份' : '恢复 configs ZIP'}</button>}
+      </div>
     {storage?.pending && <div className="pc-path">
       <p role="status">等待恢复 {storage.pending.filename}（{storage.pending.files} 个文件）。</p>
       <p>原配置将保留在 <code>{storage.pending.backup}</code>。</p>
@@ -201,20 +254,46 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
     </div>}
     {storage?.restoredConfig && <p role="status">已恢复 {storage.restoredConfig.filename}。{storage.restoredConfig.backup && <>原配置位于 <code>{storage.restoredConfig.backup}</code>。</>}</p>}
     {lastRestore && !storage?.pending && <ConfigPluginReview snapshot={lastRestore} onOpen={window.devkitPlugins ? reviewPlugin : undefined} />}
-    <h3>备份与迁移</h3>
-    <p>备份前请保存修改。ZIP 包含已保存的工作台数据和凭据，请妥善保管。插件清单只记录版本和启停状态，不含插件安装包。</p>
-    <p>恢复配置时，备份中的启停状态仅供参考。本机插件状态保持不变，缺少的插件不会自动安装，已保存的业务数据仍会保留。</p>
-    <p>{portal ? '请在共享主机的 DevKit 桌面端恢复配置。独立服务可在主机使用恢复命令。' : '选择 DevKit 导出的 ZIP 或加密备份，核对恢复位置后，DevKit 会自动重启并完成恢复。'}</p>
-    <p>服务程序、服务目录中的配置原件、外部私钥等位于 configs 之外的文件需另行备份。</p>
-    {storage?.migratedFrom && <p>已从 {storage.migratedFrom} 迁入旧版项目。</p>}
-    <details onToggle={event => {
-      if (event.currentTarget.open && !portal && (!ready || plugins.some(item => item.verificationPending)))
-        void refreshOfficialPlugins();
+    </section>
+    <details className="config-guide" onToggle={event => {
+      if (event.target !== event.currentTarget || !event.currentTarget.open) return;
+      revealGuide(event.currentTarget);
+      if (!portal && (!ready || plugins.some(item => item.verificationPending))) void refreshOfficialPlugins();
     }}><summary>目录与文件说明</summary>
-    <p>展开目录可查看文件用途。部分文件会在使用对应功能时生成。</p>
-    <div className="config-directory-list">{configGuide(plugins).map(group => <details key={JSON.stringify([group.provider,group.path])}>
-      <summary><code>{group.path}</code><span>{group.title}</span></summary>
-      <dl>{Object.entries(group.files).map(([name, detail]) => <div key={name}><dt><code>{name}</code></dt><dd>{detail}</dd></div>)}</dl>
-    </details>)}</div></details>
+      <DirectoryGroup label="工作台文件" entries={entries.filter(entry => !entry.provider)}>
+        <code>configs/</code> 下的项目、服务与工作台设置
+      </DirectoryGroup>
+      {!!pluginFiles.length && <DirectoryGroup label="插件文件" entries={pluginFiles}>
+        按插件和相对路径查找
+      </DirectoryGroup>}
+      <p>插件清单仅记录版本与启停状态，不含安装包。恢复时不会安装插件或改变本机插件状态，已保存的数据仍会保留。</p>
+      <p>服务程序、服务目录中的配置原件和外部私钥等文件需要另行备份。部分配置会在使用时生成。</p>
+    </details>
   </Modal>;
+}
+
+function revealGuide(section: HTMLDetailsElement) {
+  // Show the first newly disclosed paths even when the summary was at the
+  // bottom of a short dialog. Keep keyboard focus on the summary itself.
+  const body = section.closest('.pc-modal-body');
+  if (section.open && body) section.scrollIntoView({
+    block: section.offsetHeight > body.clientHeight - 24 ? 'start' : 'nearest',
+    behavior: 'instant',
+  });
+}
+
+function DirectoryGroup({ label, entries, children }: {
+  label: string;
+  entries: ReturnType<typeof configGuide>;
+  children: React.ReactNode;
+}) {
+  return <details className="config-guide-group" onToggle={event => {
+    if (event.target instanceof HTMLDetailsElement) revealGuide(event.target);
+  }}>
+    <summary>{label}<small>{children} · {entries.length} 个目录</small></summary>
+    <div className="config-directory-list">{entries.map(group => <details key={JSON.stringify([group.provider,group.path])}>
+      <summary>{group.provider && <span>{group.provider}</span>}<code>{group.path}</code><span>{group.title}</span></summary>
+      <dl>{Object.entries(group.files).map(([name, detail]) => <div key={name}><dt><code>{name}</code></dt><dd>{detail}</dd></div>)}</dl>
+    </details>)}</div>
+  </details>;
 }

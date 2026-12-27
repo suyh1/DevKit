@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {catalogLabels,directory} from './plugin-directory';
+import {catalogLabels,directory,orderedPlugins} from './plugin-directory';
 import type {OfficialPlugin} from './official-plugins';
 
 const sample={id:'demo',name:'Test',publisher:'example',logicalId:'demo',category:'task.a',categoryName:'Category A',
@@ -55,4 +55,30 @@ it('changes only signed catalog labels, preserving entry filters and selected pl
   }
   expect(catalogLabels(packages[0],'en')).toEqual({name:'Signed sample',description:'Details',tags:['Raw'],groups:['Tools','Workspaces']});
   expect(catalogLabels(list[0],'en').name).toBe(list[0].name);
+});
+
+it('applies enabled and disabled filters before grouping logical packages', () => {
+  const packages = list.map((item, i) => ({ ...item, status: (['available', 'disabled', 'enabled'] as const)[i] }));
+  const filtered = (filter: string) => directory(packages, {
+    term: '', category: '', domain: '', additional: '', filter,
+  }, 'a', { 'example/demo': 'a' });
+  expect(filtered('enabled').groups[0].items.map(item => item.id)).toEqual(['c']);
+  expect(filtered('disabled').groups[0].items.map(item => item.id)).toEqual(['b']);
+  expect(filtered('installed').variants.get('example/demo')?.map(item => item.id)).toEqual(['b', 'c']);
+  expect(filtered('all').variants.get('example/demo')).toHaveLength(3);
+});
+
+it('sorts displayed names and update notices without changing the directory or batch order', () => {
+  const rows: OfficialPlugin[] = [
+    { ...list[0], name: 'Suite 10', nameEn: 'Suite 1' },
+    { ...list[1], name: 'Suite 2', nameEn: 'Suite 20', updateAvailable: true },
+    { ...list[2], name: 'Suite 3', status: 'incompatible' },
+  ];
+  const ids = (items: OfficialPlugin[]) => items.map(p => p.id);
+  expect(ids(orderedPlugins(rows, 'name', 'zh'))).toEqual(['b', 'c', 'a']);
+  expect(ids(orderedPlugins(rows, 'name-desc', 'en'))).toEqual(['b', 'c', 'a']);
+  expect(ids(orderedPlugins(rows, 'name', 'en'))).toEqual(['a', 'c', 'b']);
+  expect(ids(orderedPlugins(rows, 'updates', 'en'))).toEqual(['b', 'c', 'a']);
+  expect(ids(orderedPlugins(rows, 'catalog', 'en'))).toEqual(['a', 'b', 'c']);
+  expect(ids(rows)).toEqual(['a', 'b', 'c']);
 });

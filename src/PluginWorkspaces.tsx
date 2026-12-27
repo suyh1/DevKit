@@ -40,12 +40,12 @@ function DraftNotice({ name, text, notice }: NonNullable<Recovery['exportDraft']
   </section>, document.body);
 }
 
-function DraftScope({ provider, session, children }: { provider: string; session: DraftSession; children: ReactNode }) {
+function DraftScope({ provider, session, name, children }: { provider: string; name?: string; session: DraftSession; children: ReactNode }) {
   const confirm = useConfirmation();
   useLayoutEffect(() => {
-    const stop = registerDraftGuard(provider, session, confirm);
+    const stop = registerDraftGuard(provider, session, confirm, name);
     return () => { stop(); session.detach(); };
-  }, [provider, session, confirm]);
+  }, [provider, session, confirm, name]);
   return <DraftContext.Provider value={session}>{children}</DraftContext.Provider>;
 }
 
@@ -86,7 +86,8 @@ export default function PluginWorkspaces({ page, services, visitor, seed, consum
       drafts.current.set(scope, session);
       const recovery = recoveries.current.get(scope) ?? {};
       recoveries.current.set(scope, recovery);
-      return <DraftScope key={scope + ':' + revisions[provider]} provider={provider} session={session}>
+      return <DraftScope key={scope + ':' + revisions[provider]} provider={provider} session={session}
+        name={desktop.find(entry => entry.group === 'workspaces' && entry.id === id)?.name}>
         <WorkspacePane data-plugin-pane={provider} id={'panel-' + id} hidden={!active}
         data-motion-page={portal ? undefined : true} className={portal ? 'portal-page' : 'workspace'}>
         <PluginBoundary>

@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import { root } from './desktop-files.mjs';
-import { autoCheckReason, changedPlugins, parseArgs } from './dev-plugins.mjs';
+import { autoCheckReason, changedPlugins, checkDesktopExit, parseArgs } from './dev-plugins.mjs';
 
 test('development requires explicit logical plugin IDs and exactly one mode', () => {
   assert.deepEqual(parseArgs(['--smoke', 'demo-schedule', 'demo-message']).ids, ['demo-schedule', 'demo-message']);
@@ -14,6 +14,28 @@ test('development requires explicit logical plugin IDs and exactly one mode', ()
     { id: 'demo-upper', input: 'a b', options: {} });
   for (const args of [[], ['--smoke'], ['a', 'a'], ['../a'], ['--all'], ['--run', 'x'], ['x', '--smoke', '--desktop']])
     assert.throws(() => parseArgs(args));
+});
+
+test('smoke must finish this run and verify every package before a clean exit counts', async t => {
+  const installation = await mkdtemp(path.join(tmpdir(), 'devkit-smoke-result-'));
+  t.after(() => rm(installation, { recursive: true, force: true }));
+  const plugins = [{ id: 'one', sha256: 'a'.repeat(64) }, { id: 'two', sha256: 'b'.repeat(64) }];
+  const env = { DEVKIT_DEV_SESSION: installation, DEVKIT_DEV_SMOKE_ID: 'this-run' };
+  const finish = (code=0, mode='smoke') => checkDesktopExit(code, mode, env, plugins);
+  const file = path.join(installation, 'smoke-result.json');
+  const checked = plugins.map(plugin => [plugin.id, plugin.sha256]);
+  await assert.rejects(finish(), /未完成/);
+  await finish(0, 'desktop');
+  await assert.rejects(finish(1, 'desktop'), /未通过/);
+  for (const result of ['', '{}', JSON.stringify(['old-run', checked]),
+    JSON.stringify(['this-run', checked.slice(1)]), JSON.stringify(['this-run', [checked[0], checked[0]]]),
+    JSON.stringify(['this-run', [checked[0], ['two', 'c'.repeat(64)]]])]) {
+    await writeFile(file, result);
+    await assert.rejects(finish(), /未完成/);
+  }
+  await writeFile(file, JSON.stringify(['this-run', checked]));
+  await assert.rejects(finish(1), /未通过/);
+  await finish();
 });
 
 const execute = promisify(execFile);

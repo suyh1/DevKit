@@ -3,6 +3,21 @@ import { entries } from '../shared/plugin-contract-v2.mjs';
 
 export const logicalKey=(p:OfficialPlugin)=>p.publisher && p.logicalId ? p.publisher+'/'+p.logicalId : p.id;
 export type CatalogLanguage = 'zh' | 'en';
+export type CatalogOrder = 'catalog' | 'name' | 'name-desc' | 'updates';
+
+export function orderedPlugins(rows: OfficialPlugin[], order: CatalogOrder, language: CatalogLanguage) {
+  // The package list also determines batch installation order. Only sort a display copy.
+  if (order === 'catalog') return rows;
+  if (order === 'updates') {
+    const needsUpdate = (p: OfficialPlugin) => Number(!!p.updateAvailable || p.status === 'incompatible');
+    return [...rows].sort((a, b) => needsUpdate(b) - needsUpdate(a));
+  }
+  const collator = new Intl.Collator(language === 'en' ? 'en' : 'zh-CN', { numeric: true });
+  const name = (p: OfficialPlugin) => language === 'en' && p.nameEn || p.name;
+  const direction = order === 'name' ? 1 : -1;
+  return [...rows].sort((a, b) => direction * collator.compare(name(a), name(b)));
+}
+
 export function catalogLabels(p:OfficialPlugin, language:CatalogLanguage) {
   const english=language==='en';
   const name=english && p.nameEn || p.name;
@@ -58,6 +73,7 @@ export function directory(packages:OfficialPlugin[], filters:{term:string;filter
   const counts=new Map<string,Set<string>>();
   for(const {p,rules} of rows) {
     if (filter==='installed' && p.status==='available')continue;
+    if ((filter === 'enabled' || filter === 'disabled') && p.status !== filter) continue;
     if (filter==='updates' && !p.updateAvailable && p.status!=='incompatible')continue;
     const key=logicalKey(p);
     const found=rules.filter(r=>(!domains.has(domain)||r.domains.includes(domain)) &&

@@ -211,7 +211,9 @@ test('remote management reuses the target environment and suggests only a matchi
     const target = { key, platform: key.split('-')[0] };
     const options = { lookup, exists: async () => false, version: async () => ['v26.0.0'], loadRuntime: () => assert.fail('already installed') };
     assert.equal((await selectSshRuntime(target, options)).runner, 'node');
-    options.version = async () => ['v20.0.0'];
+    options.version = async () => ['v24.0.0'];
+    assert.equal((await selectSshRuntime(target, options)).runner, 'node');
+    options.version = async () => ['v22.8.0'];
     options.loadRuntime = () => null;
     await assert.rejects(selectSshRuntime(target, options), error => error.message.includes('同一 SSH 账号') && error.message.includes('官方插件') === (target.platform !== 'darwin'));
     if (target.platform === 'darwin') continue;
