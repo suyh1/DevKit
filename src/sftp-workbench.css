@@ -70,6 +70,7 @@
   overflow-wrap: anywhere;
 }
 .sftp-sites {
+  align-items: start;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
@@ -108,7 +109,7 @@
 .sftp-workbench header h3 {
   margin-inline-end: auto;
 }
-.sftp-workbench button {
+.sftp-workbench :where(.sftp-entries, .sftp-head) button {
   color: inherit;
 }
 .sftp-site > form input,
@@ -268,8 +269,19 @@
 :is(.lan-terminal-area:fullscreen, .lan-layout-expanded) .lan-file-session > .sftp-workbench {
   flex: 1; min-height: 0; display: flex; flex-direction: column;
 }
-:is(.lan-terminal-area:fullscreen, .lan-layout-expanded) .lan-file-session .sftp-sites {
-  flex: 1 0 auto;
+@container (min-width: 651px) {
+  :is(.lan-terminal-area:fullscreen, .lan-layout-expanded) .lan-file-session .sftp-sites {
+    flex: 0 1 auto;
+    min-height: 310px;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  :is(.lan-terminal-area:fullscreen, .lan-layout-expanded) .lan-file-session .sftp-site {
+    max-height: 100%;
+  }
+  :is(.lan-terminal-area:fullscreen, .lan-layout-expanded) .lan-file-session .sftp-site .sftp-entries {
+    flex: 0 1 auto;
+    max-height: none;
+  }
 }
 :is(.lan-terminal-area:fullscreen, .lan-layout-expanded) .lan-file-session .sftp-site {
   display: flex; flex-direction: column;
@@ -287,4 +299,56 @@
   .sftp-entries {
     height: 145px;
   }
+}
+
+.sftp-workbench { font-size:13px; padding:10px 12px; }
+.sftp-host-title { margin-bottom:6px; }
+.sftp-workbench .sftp-site:not(.sftp-empty) { display:flex; flex-direction:column; min-width:0; }
+.sftp-site > form input { font:13px var(--font-mono); }
+.sftp-site .sftp-entry { font-size:13px; min-height:31px; }
+.sftp-site .sftp-entry small,.sftp-workbench .lan-note,.sftp-workbench footer { font-size:12px; }
+.sftp-workbench .sftp-entries { flex:auto; height:auto; min-height:100px; max-height:clamp(150px,30dvh,378px); overflow:auto; }
+.sftp-workbench .sftp-site > footer { margin-top:auto; }
+.sftp-workbench .sftp-queue { flex:none; }
+.sftp-workbench .sftp-jobs { max-height:min(20dvh,200px); overflow:auto; overscroll-behavior:contain; }
+.sftp-workbench[data-queue-only=true] .sftp-jobs { max-height:max(110px,calc(var(--directory-room,76dvh) - 330px)); }
+.sftp-jobs li:focus { outline:2px solid var(--accent); outline-offset:-2px; background:var(--tint); }
+.lan-workbench .lan-terminal-area:not(:fullscreen):has(> [role=tabpanel]:not([hidden]) .lan-ssh-session[data-view=queue]) {
+ height:auto; max-height:var(--directory-room,76dvh);
+}
+.sftp-menu [role=menuitem]:first-child:not(:disabled) { color:var(--accent); font-weight:600; }
+.sftp-menu [role=menuitem]:nth-child(3),.sftp-menu .lan-menu-remove { border-top:1px solid var(--line); padding-top:8px; margin-top:4px; }
+.sftp-menu .lan-menu-remove:disabled { color:var(--muted); }
+.sftp-local-tools,.sftp-new-name,.sftp-batch,.sftp-edit-context { display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-width:0; }
+.sftp-local-tools { padding:2px 8px 6px; }
+.sftp-local-tools button { min-height:32px; font-size:12px; }
+.sftp-selection,.sftp-delete-errors { padding:6px; font-size:12px; min-width:0; overflow-wrap:anywhere; color:var(--muted); }
+.sftp-delete-summary { display:grid; gap:4px; font-size:13px; }
+.sftp-delete-summary code,.sftp-edit-context code { font:13px/1.6 var(--font-mono); overflow-wrap:anywhere; user-select:all; }
+.sftp-delete-summary strong { margin-top:8px; color:var(--error); }
+.sftp-edit-context { background:var(--soft); padding:9px 12px; border-radius:8px; margin-bottom:14px; }
+.sftp-edit-context code { flex:1 1 80%; }
+.sftp-edit-context span { color:var(--accent); font-weight:500; }
+.sftp-edit-original,.sftp-batch { margin:12px 0; color:var(--muted); font-size:13px; }
+.sftp-edit-original bdi { overflow-wrap:anywhere; font-weight:500; color:var(--text); user-select:text; }
+.sftp-new-name { align-items:flex-end; }
+.sftp-new-name .lan-field { flex:1 1 13rem; }
+.sftp-new-name button { min-height:37px; }
+.sftp-batch { display:grid; grid-template-columns:auto minmax(0,1fr); }
+.sftp-workbench button:disabled { cursor:default; }
+.lan-file-session .transfer-review { overflow:auto; }
+.lan-file-session .transfer-review > header { flex-wrap:wrap; }
+.transfer-review .sftp-upload-to { font:13px/1.4 var(--font-mono); flex:1 1 140px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:left; }
+.transfer-review-route bdi { overflow-wrap:anywhere; font-weight:600; }
+@container (max-width:650px) {
+ .sftp-workbench .sftp-site > header { padding:5px; gap:3px; }
+ .sftp-workbench .sftp-site > header .text-button { padding:3px; font-size:12px; }
+ .sftp-workbench .sftp-site > header button { min-height:30px; }
+ .sftp-workbench .sftp-filter { padding:4px; flex-wrap:wrap; }
+ .sftp-workbench .sftp-filter input { flex:1 1 86px; }
+ .sftp-workbench .sftp-entries { max-height:190px; }
+ .sftp-queue-nav .segmented-control { flex-wrap:wrap; }
+}
+@container (max-width:540px) {
+ .sftp-workbench .sftp-entries { max-height:150px; }
 }

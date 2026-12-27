@@ -53,6 +53,7 @@ export function chosenUploads(result: Result, selected: Set<string>, local: stri
 }
 
 export default function SftpPreview({ session, local, remote, only, add, close }: Props) {
+  const [checked,setChecked]=useState(0);
   const [result, setResult] = useState<Result>(),
     [message, note] = useState(''),
     [revision, reload] = useState(0);
@@ -75,7 +76,7 @@ export default function SftpPreview({ session, local, remote, only, add, close }
       })
         .then(
           (data) => {
-            if (active) setResult(data);
+            if (active) {setResult(data);setChecked(Date.now())}
           },
           (e) => {
             if (active) note((e as Error).message);
@@ -116,7 +117,7 @@ export default function SftpPreview({ session, local, remote, only, add, close }
 
   return (
     <Modal
-      wide
+      wide className="sftp-preview-dialog"
       title={only ? '重新预演失败项' : '预演差异'}
       close={close}
       closeLabel="取消预演"
@@ -144,11 +145,12 @@ export default function SftpPreview({ session, local, remote, only, add, close }
       }
     >
       <div className="sftp-preview">
-        <details>
-          <summary>本机 → 目标　{only || '查看两侧目录'}</summary>
-          <div>{local}</div>
-          <div>→ {remote}</div>
-        </details>
+        <div className="sftp-preview-paths">
+          {only && <><strong>失败项</strong><code>{only}</code></>}
+          <strong>本机 ↑</strong><code>{local}</code>
+          <strong>目标</strong><code>{remote}</code>
+          {only && result && <><strong>重新检查</strong><span>{time(checked)}</span></>}
+        </div>
         <small>
           仅比较普通文件，按秒核对修改时间。时钟偏差可能影响判断，大小和时间接近时内容仍可能不同。排队后手动启动，覆盖前逐项确认，不删除目标。仅在上传所选文件时创建缺少的上级目录。
         </small>
@@ -179,6 +181,7 @@ export default function SftpPreview({ session, local, remote, only, add, close }
                 </select>
               </label>
             )}
+            {result && <output>已选 {chosen.length} 项 · {formatSize(bytes)}</output>}
             <button className="text-button" onClick={refresh}>
               重新预演
             </button>
@@ -186,6 +189,7 @@ export default function SftpPreview({ session, local, remote, only, add, close }
               <>
                 <button
                   className="text-button"
+                  hidden={!!only}
                   disabled={!displayed.some((r) => r.status === 'new')}
                   onClick={() => {
                     const next = new Set(selected);

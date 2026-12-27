@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { FolderOpen, Pause, Play, RefreshCw, X } from 'lucide-react';
 import SegmentedControl from './SegmentedControl';
 import { Modal, ModalCancel } from './project-components';
@@ -19,10 +19,14 @@ const status = {
   cancelled: '已取消',
 };
 const groups = { queue: ['held', 'waiting', 'running'], failed: ['failed', 'cancelled'], done: ['done'] };
-export default function SftpWorkbench({ session, portal, label = 'SFTP', canPreview = true }: {
+export default function SftpWorkbench({ session, portal, name,queueOnly=false,label = 'SFTP', canPreview = true }: {
+  name?:string;queueOnly?:boolean;
   session: string; portal: boolean; label?: string; canPreview?: boolean;
 }) {
   const [, update] = useReducer((v) => v + 1, 0);
+  const [selectionNote,setSelectionNote]=useState('');
+  const [seekJob,setSeekJob]=useState<number>();
+  const jobs=useRef<HTMLUListElement>(null);
   const [browser, setBrowser] = useState(() => (portal ? new BrowserSite() : undefined));
   const [source, setSource] = useState<'device' | 'host'>('device');
   const host = portal && source === 'host';
@@ -44,6 +48,10 @@ export default function SftpWorkbench({ session, portal, label = 'SFTP', canPrev
   const files = useRef<HTMLInputElement>(null),
     folders = useRef<HTMLInputElement>(null),
     drag = useRef<FileSelection | null>(null);
+  const fileButton = useRef<HTMLButtonElement>(null);
+  const folderButton = useRef<HTMLButtonElement>(null);
+  const directoryButton = useRef<HTMLButtonElement>(null);
+  const pickerOrigin = useRef<typeof fileButton | null>(null);
   const sites = useMemo(
     () => ({ local: serverSite(session, 'local'), remote: serverSite(session, 'remote') }),
     [session],
@@ -95,7 +103,15 @@ export default function SftpWorkbench({ session, portal, label = 'SFTP', canPrev
     });
     return () => controller.abort();
   }, [host, session, reload]);
-  function resetLocal() {
+  // Switching device roots remounts the local pane, including the picker.
+  // Keep the original keyboard position unless focus has moved elsewhere.
+  useLayoutEffect(() => {
+    const origin = pickerOrigin.current;
+    pickerOrigin.current = null;
+    if (origin && document.activeElement === document.body) origin.current?.focus({ preventScroll: true });
+  }, [rootVersion]);
+  function resetLocal(origin?: typeof fileButton) {
+    pickerOrigin.current = origin && origin.current === document.activeElement ? origin : null;
     drag.current = null;
     setError('');
     setPaths(current => ({ ...current, local: '' }));
@@ -121,8 +137,9 @@ export default function SftpWorkbench({ session, portal, label = 'SFTP', canPrev
       }
       const root = await picker.call(window, { mode: 'readwrite' });
       setBrowser(new BrowserSite(root));
+      setSelectionNote(`${root.name} · 允许读写`);
       devicePath.current = '.';
-      resetLocal();
+      resetLocal(directoryButton);
     } catch (e) {
       if ((e as Error).name !== 'AbortError') setError((e as Error).message);
     }
@@ -130,8 +147,11 @@ export default function SftpWorkbench({ session, portal, label = 'SFTP', canPrev
   function addInput(input: HTMLInputElement) {
     if (!input.files?.length || !browser) return;
     try {
-      devicePath.current = browser.add(Array.from(input.files));
-      resetLocal();
+      const added=Array.from(input.files);
+      devicePath.current = browser.add(added);
+      const folder=added[0].webkitRelativePath.split('/')[0];
+      setSelectionNote(`${folder || added[0].name} · 已选择 ${added.length} 个文件`);
+      resetLocal(input === files.current ? fileButton : folderButton);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -146,7 +166,15 @@ export default function SftpWorkbench({ session, portal, label = 'SFTP', canPrev
   const matching = buckets[tab];
   const currentPage = Math.min(page, Math.max(0, Math.ceil(matching.length / 50) - 1));
   const pending = buckets.queue;
-  const reviewing = queue.jobs.find((job) => job.state === 'running')?.source.preview;
+  const uploads = pending.filter(job => job.side === 'local').length;
+  const activeJob = queue.jobs.find(job=>job.state==='running');
+  const reviewing = activeJob?.source.preview;
+  useEffect(()=>{
+    if(seekJob==null || tab!=='queue')return;
+    const el=jobs.current?.querySelector<HTMLElement>(`[data-job="${seekJob}"]`);
+    if(el){el.focus({preventScroll:true});el.scrollIntoView({block:'nearest'})}
+    setSeekJob(undefined);
+  },[seekJob,tab,currentPage]);
   const localTools = portal && !host && (
     <>
       {!browser?.root && (
@@ -162,23 +190,24 @@ export default function SftpWorkbench({ session, portal, label = 'SFTP', canPrev
             }}
             onChange={(e) => addInput(e.target)}
           />
-          <button className="text-button" onClick={() => files.current?.click()}>
+          <button ref={fileButton} className="text-button" onClick={() => files.current?.click()}>
             选择文件
           </button>
-          <button className={browser?.empty ? 'secondary-button' : 'text-button'} onClick={() => folders.current?.click()}>
+          <button ref={folderButton} className={browser?.empty ? 'secondary-button' : 'text-button'} onClick={() => folders.current?.click()}>
             选择文件夹
           </button>
         </>
       )}
       {directoryPicker() && (
-        <button className="text-button" onClick={() => void choose()}>
+        <button ref={directoryButton} className="text-button" onClick={() => void choose()}>
           <FolderOpen size={14} /> 选择可写目录
         </button>
       )}
     </>
   );
   return (
-    <section className="sftp-workbench" aria-label={label + ' 文件传输'}>
+    <section className="sftp-workbench" data-queue-only={queueOnly} aria-label={label+' 文件传输'}>
+      {name && <strong className="sftp-host-title" title={name}>{name} · {queueOnly?'传输队列':label+' 文件'}</strong>}
       {portal && (
         <div className="sftp-source">
           <SegmentedControl<'device' | 'host'>
@@ -207,6 +236,7 @@ export default function SftpWorkbench({ session, portal, label = 'SFTP', canPrev
               <RefreshCw size={15} />
             </button>
           </div>}
+          {!host && selectionNote && <span className="sftp-selection" role="status">{selectionNote}</span>}
           <p className="lan-note">{host ? '共享主机文件只读，可上传到右侧目标。下载由浏览器保存。'
             : browser?.root ? '下载位置：' + browser.root.name + ' 内的当前目录'
             : '仅显示你选择的文件。下载由浏览器保存，文件夹保存为 ZIP。'}</p>
@@ -247,7 +277,7 @@ export default function SftpWorkbench({ session, portal, label = 'SFTP', canPrev
       <section className="sftp-queue" aria-label="传输队列">
         <header>
           <h3>传输队列</h3>
-          <span>{formatSize(pending.reduce((n, j) => n + Math.max(0, j.total - j.bytes), 0))} 待处理</span>
+          <span>{pending.length > 0 && `上传 ${uploads} · 下载 ${pending.length - uploads} · `}{formatSize(pending.reduce((n, j) => n + Math.max(0, j.total - j.bytes), 0))} 待处理</span>
           {!portal && canPreview && <button className="text-button"
             disabled={!session || !paths.local || !paths.remote || pending.some(j => j.state === 'running')}
             onClick={() => setPreview({session, ...paths})}>预演差异</button>}
@@ -285,12 +315,12 @@ export default function SftpWorkbench({ session, portal, label = 'SFTP', canPrev
           )}
         </div>
         {matching.length ? (
-          <ul className="sftp-jobs">
+          <ul ref={jobs} className="sftp-jobs">
             {matching.slice(currentPage * 50, (currentPage + 1) * 50).map((job) => {
               const busy = job.state === 'running',
                 percent = job.total ? Math.min(100, Math.floor((job.bytes / job.total) * 100)) : 0;
               return (
-                <li key={job.id} data-state={job.state}>
+                <li key={job.id} tabIndex={-1} data-job={job.id} data-state={job.state}>
                   <div>
                     <strong>
                       {job.side === 'local' ? '上传 ↑' : '下载 ↓'} {job.source.name}
@@ -371,7 +401,10 @@ export default function SftpWorkbench({ session, portal, label = 'SFTP', canPrev
             else queue.add('local', entries, preview.local, preview.remote, true);
             setPreview(undefined);
             setTab('queue');
-            setPage(Math.floor(Math.max(0, queue.jobs.filter(j => groups.queue.includes(j.state)).length - 1) / 50));
+            const pending=queue.jobs.filter(j=>groups.queue.includes(j.state));
+            const position=preview.retry?pending.indexOf(preview.retry):pending.length-entries.length;
+            setPage(Math.floor(Math.max(0,position)/50));
+            setSeekJob(pending[position]?.id);
           }} />
       )}
       {error && !conflict && (
@@ -381,6 +414,7 @@ export default function SftpWorkbench({ session, portal, label = 'SFTP', canPrev
       )}
       {conflict && (
         <Modal
+          className="sftp-conflict"
           title="目标文件已存在"
           closeLabel="取消传输"
           close={() => {
@@ -389,38 +423,30 @@ export default function SftpWorkbench({ session, portal, label = 'SFTP', canPrev
             setError('');
           }}
         >
-          <p style={{overflowWrap:'anywhere'}}>{reviewing ? reviewing.remote + ' → ' + reviewing.relative : conflict.name}</p>
-          {reviewing && <p>覆盖会替换目标文件。只对这一项生效，其他文件将分别确认。</p>}
-          {error && (
-            <p className="pc-error" role="alert">
-              {error}
-            </p>
-          )}
-          {!reviewing && <><label className="lan-field">
-            另存名称
-            <TextInput value={newName} onChange={(e) => setNewName(e.target.value)} />
-          </label>
-          <label>
-            <input type="checkbox" checked={applyAll} onChange={(e) => setApplyAll(e.target.checked)} />{' '}
-            跳过或覆盖应用到本任务后续冲突
-          </label></>}
+          <div className="sftp-edit-context">
+            <span>{activeJob?.side==='remote'?'本机':'目标'}</span>
+            <code>{reviewing?.remote || activeJob?.to}</code>
+          </div>
+          <p className="sftp-edit-original">{reviewing?'相对路径':'原文件名'} <bdi>{reviewing?.relative || conflict.name}</bdi></p>
+          {reviewing?<p>覆盖会替换目标文件。只对这一项生效，其他文件将分别确认。</p>:<>
+            <div className="sftp-new-name">
+              <label className="lan-field">另存名称
+                <TextInput value={newName} onChange={event=>{setNewName(event.target.value);setError('')}}/>
+              </label>
+              <button className="secondary-button" disabled={!newName || newName===conflict.name} onClick={()=>{
+                try{validName(newName);conflict.resolve({action:'rename',name:newName})}
+                catch(error){setError((error as Error).message)}
+              }}>改名传输</button>
+            </div>
+            {error && <p className="pc-error" role="alert">{error}</p>}
+            <label className="sftp-batch"><input className="form-check" type="checkbox" checked={applyAll} onChange={event=>setApplyAll(event.target.checked)} />
+              跳过或覆盖应用到本任务后续冲突
+            </label>
+          </>}
           <footer>
             <ModalCancel />
-            <button onClick={() => conflict.resolve({ action: 'skip', all: applyAll })}>跳过</button>
-            <button onClick={() => conflict.resolve({ action: 'overwrite', all: applyAll })}>覆盖</button>
-            {!reviewing && <button
-              disabled={!newName || newName === conflict.name}
-              onClick={() => {
-                try {
-                  validName(newName);
-                  conflict.resolve({ action: 'rename', name: newName });
-                } catch (e) {
-                  setError((e as Error).message);
-                }
-              }}
-            >
-              改名传输
-            </button>}
+            <button className="secondary-button" onClick={()=>conflict.resolve({action:'skip', all:!reviewing && applyAll})}>跳过</button>
+            <button className="pc-danger-button" onClick={()=>conflict.resolve({action:'overwrite',all:!reviewing && applyAll})}>覆盖</button>
           </footer>
         </Modal>
       )}

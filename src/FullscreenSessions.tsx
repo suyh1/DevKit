@@ -6,9 +6,10 @@ type Entry = { id: number; name: string; protocol: string; address: string };
 type Props = {
   entries: Entry[]; selected?: number; select: (id: number) => void; close: (id: number) => void;
   back: () => void; exit: () => void; tools: (element: HTMLDivElement | null) => void;
+  summary: (element: HTMLDivElement | null) => void;
 };
 
-export default function FullscreenSessions({ entries, selected, select, close, back, exit, tools }: Props) {
+export default function FullscreenSessions({ entries, selected, select, close, back, exit, tools, summary }: Props) {
   const { pane, setPane, id } = useDockPanels();
   const [query, setQuery] = useState('');
   const search = useRef<HTMLInputElement>(null), quick = useRef<HTMLDivElement>(null);
@@ -56,6 +57,7 @@ export default function FullscreenSessions({ entries, selected, select, close, b
           onClick={() => switchTo(entries[(index + 1) % entries.length])}><ChevronRight size={15} /></button>}
       </div>
       <div className="lan-dock-actions">
+        <div className="lan-dock-summary" ref={summary} />
         <DockButton panel="sessions" count={entries.length} /><DockButton panel="tools" />
         <div className="lan-dock-exits">
           <button className="lan-dock-button" title="返回主机列表" aria-label="返回主机列表" onClick={back}><List size={17} /></button>

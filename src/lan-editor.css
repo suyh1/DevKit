@@ -1,0 +1,196 @@
+/* Protocols and the active form share a compact footer. Only the long side scrolls. */
+.pc-dialog.lan-host-dialog.lan-main-editor { width:min(1110px,calc(100vw - 36px)); }
+.lan-form-grid { display:grid; grid-template-columns:minmax(0,1fr); min-height:0; }
+.lan-main-editor .lan-form-grid { grid-template-columns:262px minmax(0,1fr); }
+.lan-host-form .lan-host-section.lan-methods { border-right:1px solid var(--line); margin:16px 0; padding:0 18px; overflow:auto; overscroll-behavior:contain; }
+.lan-methods legend { float:left; width:100%; display:flex; align-items:center; justify-content:space-between; }
+.lan-methods .lan-search { clear:both; padding:7px; margin:0 0 8px; background:transparent; }
+.lan-methods .lan-search input { line-height:1.5; outline:none; color:var(--text); }
+.lan-host-form .lan-methods .lan-host-choices { clear:both; grid-template-columns:1fr; gap:5px; padding:3px; }
+.lan-host-form .lan-methods .lan-choice { border-color:transparent; min-height:57px; background:transparent; }
+.lan-methods .lan-choice:hover { background:var(--soft); }
+.lan-methods .lan-choice:not(:has(input:checked)) .lan-choice-mark { visibility:hidden; }
+.lan-methods .lan-choice-icon { background:var(--soft); }
+.lan-methods .lan-choice strong { font-size:13px; }
+.lan-host-body { min-height:0; min-width:0; }
+.lan-host-body .lan-host-section { margin:0; }
+.lan-host-body legend { margin-bottom:9px; }
+.lan-host-body .lan-host-section+.lan-host-section { padding:0; margin-top:16px; }
+.lan-host-body .lan-field,.lan-host-body legend { font-size:13px; }
+.lan-host-body .lan-host-fields-ssh { grid-template-columns:minmax(0,1fr) minmax(160px,.55fr); }
+.lan-host-body .lan-platform .segmented-control { display:flex; min-width:0; height:37px; }
+.lan-host-body .lan-platform button { flex:1; font-size:12px; padding-inline:4px; min-width:0; }
+.lan-span,.lan-host-name:not(:has(+.lan-platform)),.lan-display-port { grid-column:1/-1; }
+.lan-display-port { color:var(--muted); overflow-wrap:anywhere; font-size:12px; }
+.lan-host-body .lan-single-fields { grid-template-columns:minmax(0,1fr); }
+.lan-host-body .lan-host-security { padding:5px 0; font-size:12px; }
+.lan-host-body .lan-optional { border-top:1px solid var(--line); padding:9px 0; margin:0; }
+.lan-host-body .lan-host-section+.lan-optional,.lan-host-body .lan-host-security+.lan-optional { margin-top:9px; }
+.lan-host-body .lan-optional:has(+.lan-optional) { padding-bottom:9px; }
+.lan-host-body .lan-optional summary { cursor:pointer; font-size:13px; font-weight:500; line-height:24px; }
+.lan-host-body .lan-optional summary::marker { color:var(--muted); }
+.lan-host-body .lan-optional summary span { float:right; text-align:right; max-width:60%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:12px; font-weight:400; color:var(--muted); }
+.lan-host-body .lan-optional[open] summary { margin:0 0 8px; color:var(--accent); }
+.lan-host-body .lan-optional .lan-host-section legend { display:none; }
+.lan-host-dialog .lan-endpoint { margin-right:auto; display:flex; align-items:center; min-width:0; gap:8px; font-size:13px; }
+.lan-host-dialog .lan-endpoint bdi { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.lan-host-dialog .lan-endpoint svg { flex:none; color:var(--accent); }
+.pc-dialog.lan-host-dialog .lan-host-footer { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; }
+.lan-host-body .lan-key-picker bdi { font:13px var(--font-mono); color:var(--text); }
+.lan-host-body .lan-device-picker input { font:13px var(--font-mono); }
+.lan-host-body .lan-device-picker + datalist+small { line-height:1.5; font-size:12px; }
+@media(min-width:850px) {
+  .lan-profile-fields[data-count="6"] { grid-template-columns:repeat(6,minmax(0,1fr)); }
+  .lan-profile-fields[data-count="6"] .lan-field { grid-column:span 2; }
+  .lan-profile-fields[data-count="6"] .lan-field:nth-child(-n+2) { grid-column:span 3; }
+  .lan-profile-fields[data-count="6"] .lan-field:last-child { grid-column:1/-1; }
+}
+@media(max-width:1070px) {
+  .lan-main-editor .lan-form-grid { grid-template-columns:213px minmax(0,1fr); }
+  .lan-host-form .lan-host-section.lan-methods { padding:0 10px; }
+  .lan-host-body .lan-host-fields-ssh { grid-template-columns:minmax(0,1fr) minmax(196px,.7fr); }
+}
+@media(max-width:820px) {
+  .lan-main-editor .lan-form-grid { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
+  .lan-host-form .lan-host-section.lan-methods { margin:0; padding:8px var(--lan-dialog-inset); border-right:0; border-bottom:1px solid var(--line); max-height:34dvh; }
+  .lan-methods legend { width:auto; margin:6px 0; }
+  .lan-methods .lan-search { clear:none; max-width:54%; margin-left:auto; padding:4px 7px; }
+  .lan-host-form .lan-methods .lan-host-choices { grid-template-columns:repeat(3,minmax(0,1fr)); max-height:99px; overflow:auto; scroll-padding-block:3px; }
+  .lan-host-form .lan-methods .lan-choice { display:flex; justify-content:center; min-width:0; min-height:40px; padding:5px 3px; }
+  .lan-methods .lan-choice :is(.lan-choice-mark,small) { display:none; }
+  .lan-methods .lan-choice-icon { width:20px; height:24px; background:transparent; }
+}
+@media(max-width:660px) {
+ .pc-dialog.lan-host-dialog { --lan-dialog-inset:14px; }
+ .pc-dialog.lan-host-dialog.lan-main-editor { width:calc(100vw - 20px); }
+ .lan-host-body .lan-host-fields { grid-template-columns:minmax(0,1fr); }
+ .lan-host-body .lan-host-fields-ssh { grid-template-columns:minmax(0,1fr) 96px; }
+ .lan-host-body .lan-host-fields-ssh :is(.lan-host-name,.lan-platform) { grid-column:1/-1; }
+ .pc-dialog.lan-host-dialog .lan-host-footer { grid-template-columns:minmax(0,1fr); padding-block:9px; }
+ .pc-dialog.lan-host-dialog .lan-host-actions { gap:5px; }
+ .pc-dialog.lan-host-dialog .lan-host-actions button { font-size:12px; padding:5px 9px; }
+ .lan-host-dialog .lan-endpoint { max-width:100%; }
+}
+@media(max-width:470px) {
+  .lan-methods .lan-choice-icon { display:none; }
+  .lan-methods .lan-choice strong { font-size:12px; }
+}
+@media(min-width:821px) {
+ .pc-dialog.lan-host-dialog.lan-basic-editor { width:min(810px,calc(100vw - 36px)); }
+ .lan-basic-editor .lan-form-grid { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
+ .lan-basic-editor .lan-host-section.lan-methods { margin:0; padding:12px var(--lan-dialog-inset) 0; border-right:none; }
+ .lan-basic-editor .lan-host-choices:has(.lan-protocol) { grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+ .lan-basic-editor .lan-choice.lan-protocol { border-color:var(--line); }
+ .lan-basic-editor .lan-choice.lan-protocol:has(:checked) { border-color:var(--accent); }
+ .lan-basic-editor .lan-host-body { padding-block:10px; }
+}
+
+.lan-form-stack {
+  display:flex; flex-direction:column;
+  min-inline-size:0; min-block-size:0;
+  container: connection-form / inline-size;
+}
+.lan-form-stack .lan-host-body { padding-block:14px 6px; }
+.lan-profile-heading {
+  display:flex; gap:9px; align-items:center; flex-wrap:wrap;
+  margin-block-end:16px; padding-block-end:10px; border-bottom:1px solid var(--line); color:var(--accent);
+}
+.lan-profile-heading > span:last-child { margin-inline-start:auto; color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
+.lan-profile-heading .lan-host-name { min-width:0; flex:1 1 160px; max-width:440px; }
+.pc-dialog.lan-host-dialog .lan-profile-heading .lan-host-name input {
+  width:100%; min-height:32px; height:32px; padding:3px 6px;
+  font-size:15px; font-weight:600; border-color:transparent; background:transparent;
+}
+.pc-dialog.lan-host-dialog .lan-profile-heading .lan-host-name input:is(:hover,:focus,:placeholder-shown) {
+  border-color:var(--line); background:var(--soft);
+}
+.lan-screen-reader, .lan-session-fields legend.visually-hidden {
+  position:absolute; overflow:hidden; white-space:nowrap; clip-path:inset(50%); width:1px; height:1px;
+}
+.lan-host-form .lan-host-section + .lan-host-section { margin-block-start:14px; padding-block-start:0; }
+.lan-methods .lan-choice.lan-protocol { grid-template-columns:29px minmax(0,1fr); gap:10px; }
+.lan-methods .lan-choice-mark { position:absolute; left:27px; top:calc(50% + 2px); }
+.lan-host-form .lan-methods .lan-choice.lan-protocol:has(:checked) {
+  color:var(--accent); background:var(--lan-selected); border-color:var(--lan-choice-border);
+}
+.lan-host-body .lan-host-fields-ssh { grid-template-columns:minmax(0,1fr) minmax(124px,.29fr); }
+.lan-host-body .lan-address, .lan-host-body .lan-profile-fields .lan-field { line-height:18px; }
+.lan-host-dialog .lan-field :is(input:not([type=checkbox]),select) { font:13px/1.45 var(--font-mono); }
+.lan-host-dialog .lan-address input { width:100%; }
+.lan-host-body .lan-main-address:has(.lan-port-modes) legend { float:left; margin-block-start:6px; }
+.lan-host-body .lan-main-address .lan-host-fields { clear:both; }
+.lan-host-body .lan-port-modes { display:flex; width:fit-content; max-width:100%; margin:0 0 9px auto; }
+.lan-host-body .lan-port-modes button { min-width:0; white-space:normal; font-size:12px; padding-inline:10px; }
+.lan-display-port bdi { color:var(--text); font:13px var(--font-mono); }
+.lan-form-stack .lan-parameter-summary {
+  display:inline-block; margin-left:12px; font:12px/1.5 var(--font-mono); color:var(--accent); background:var(--tint);
+  padding:3px 7px; border-radius:5px; overflow-wrap:anywhere;
+}
+.lan-host-body .lan-device-picker .icon-button {
+  width:auto; flex:none; white-space:nowrap; gap:5px; padding-inline:10px; font-size:12px;
+}
+.lan-host-body .lan-full-path { overflow-wrap:anywhere; font:12px/1.5 var(--font-mono); color:var(--muted); }
+.lan-host-body .lan-device-picker~small { font-size:12px; line-height:1.5; }
+.lan-host-body .lan-system-row {
+  display:grid; grid-template-columns:minmax(0,1.1fr) minmax(210px,1fr);
+  align-items:end; min-width:0; gap:10px;
+}
+.lan-host-body .lan-system-row .lan-jump-row { grid-column:auto; flex-wrap:nowrap; }
+.lan-host-body .lan-jump-row .lan-field { min-width:0; }
+.lan-host-body .lan-jump-row button { min-width:0; flex:none; }
+.lan-host-body .lan-client-note, .lan-host-form .lan-module-settings .lan-host-hint {
+  display:flex; align-items:flex-start; gap:8px; width:fit-content;
+  background:var(--tint); color:var(--text); border-radius:8px; font-size:13px; line-height:1.6;
+  margin:10px 0; padding:10px 14px; overflow-wrap:anywhere;
+}
+.lan-host-form .lan-client-note svg { flex:none; margin-top:2px; color:var(--accent); }
+.lan-host-form .lan-module-settings .lan-host-hint { display:block; }
+.lan-host-form .lan-module-settings .lan-host-choices { display:flex; flex-wrap:wrap; gap:6px; }
+.lan-host-form .lan-module-settings .lan-choice {
+  display:flex; padding:6px 10px; background:none; white-space:normal;
+}
+.lan-host-form .lan-module-settings .lan-choice-icon { display:none; }
+.lan-host-form .lan-module-settings .lan-choice-mark { order:-1; }
+.lan-host-form .lan-module-settings .lan-choice:has(:checked) { background:var(--tint); }
+.lan-host-dialog .lan-endpoint > span { min-inline-size:0; display:grid; gap:3px; }
+.lan-host-dialog .lan-endpoint bdi { overflow-wrap:anywhere; white-space:normal; max-height:3.1em; line-height:1.5; overflow:auto; }
+.lan-host-dialog .lan-host-footer .lan-host-security { font-size:12px; }
+.lan-form-stack .lan-host-actions button { white-space:normal; }
+@container connection-form (min-width:531px) {
+  .lan-host-body .lan-host-fields[data-login=true] .lan-password-row { grid-column:auto; align-self:end; }
+  .lan-host-body .lan-group-fields { grid-template-columns:minmax(120px,.85fr) minmax(130px,1.6fr); }
+  .lan-host-body .lan-group-fields:has(>:nth-child(3)) { grid-template-columns:minmax(98px,.82fr) minmax(112px,1.2fr) minmax(170px,1fr); }
+  .lan-host-body .lan-profile-fields[data-count="6"] { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .lan-host-body .lan-profile-fields[data-count="6"] .lan-field { grid-column:auto; }
+  .lan-host-body .lan-profile-fields[data-count="6"] .lan-field:nth-last-child(-n+2) { grid-column:span 2; }
+}
+@container connection-form (max-width:690px) {
+  .pc-dialog.lan-host-dialog .lan-host-actions button { padding:6px 9px; }
+  .lan-host-body .lan-field select { max-width:100%; }
+  .lan-host-body .lan-port-modes button { padding-inline:6px; }
+  .lan-host-body .lan-jump-row > button svg { display:none; }
+  .lan-host-dialog .lan-endpoint { font-size:12px; }
+}
+@container connection-form (max-width:530px) {
+  .lan-host-body .lan-main-address:has(.lan-port-modes) legend { float:none; }
+  .lan-host-body .lan-port-modes { margin-left:0; width:100%; }
+  .lan-host-body .lan-port-modes button { flex:auto; }
+  .lan-host-body .lan-host-fields-ssh { grid-template-columns:minmax(0,1fr) 85px; }
+  .lan-host-body .lan-system-row { grid-template-columns:minmax(0,1fr); }
+  .lan-host-body .lan-profile-fields[data-count="6"] { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .lan-host-body .lan-profile-fields[data-count="6"] .lan-field { grid-column:auto; }
+  .lan-form-stack .lan-host-actions { flex-wrap:wrap; justify-content:flex-end; }
+  .lan-host-body .lan-parameter-summary { display:block; margin:4px 0; }
+  .lan-host-body .lan-address>.lan-device-picker { flex-wrap:nowrap; }
+}
+@media (max-width:820px) {
+  .lan-methods .lan-choice .lan-choice-mark { display:grid; position:static; flex:none; }
+  .lan-methods .lan-choice:not(:has(input:checked)) .lan-choice-mark { display:none; }
+  .lan-methods .lan-choice-icon { display:none; }
+  .lan-methods .lan-choice .lan-choice-mark { order:-1; }
+  .lan-methods .lan-choice.lan-protocol { gap:4px; white-space:normal; overflow-wrap:anywhere; }
+}
+@media (max-height:760px) and (min-width:821px) {
+ .lan-host-form .lan-methods .lan-choice { min-height:48px; padding-block:5px; }
+ .lan-host-form .lan-methods .lan-host-choices { gap:2px; }
+}

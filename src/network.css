@@ -1,0 +1,443 @@
+.network-operations {
+  width: min(100%, 1260px);
+  margin-inline: auto;
+  gap: 12px;
+  font-size: 13px;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.network-bar,
+.network-primary,
+.hosts-comparison > header,
+.network-compare-footer,
+.network-path,
+.network-title,
+.network-fields,
+.network-port-controls,
+.network-review-bar,
+.network-port-detail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.network-bar h1 {
+  font-size: 18px;
+  font-weight: 600;
+  margin: 0 8px 0 0;
+}
+.network-operations :is(.ops-search input, .segmented-control, .network-profiles) {
+  min-width: 0;
+}
+.network-primary {
+  margin-left: auto;
+}
+.network-profiles > button {
+  max-width: min(208px, 100%);
+}
+.network-profiles > button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.network-profiles > button svg {
+  flex: none;
+}
+.network-profiles .action-popover {
+  width: min(392px, calc(100vw - 12px));
+  gap: 6px;
+}
+.network-profiles .ops-search {
+  max-width: none;
+}
+.network-profile-list {
+  max-height: min(62dvh, 520px);
+  overflow: auto;
+  scroll-padding-top: 28px;
+  overscroll-behavior: contain;
+}
+.network-profile-list strong {
+  display: block;
+  background: var(--surface);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 5px 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.network-profile-item {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding-right: 6px;
+}
+.network-profile-item button {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+.network-profile-item button[aria-current='true'] {
+  color: var(--accent);
+  background: var(--tint);
+}
+.network-profile-item button span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.network-profile-item small {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.network-profile-item > input {
+  flex: none;
+}
+.network-profiles .form-check:focus-visible,
+.network-operations .ops-search:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.hosts-comparison,
+.network-ports {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 12px;
+  min-width: 0;
+}
+.hosts-comparison > header {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.hosts-comparison h2 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0;
+}
+.hosts-comparison .segmented-control {
+  margin-left: auto;
+}
+.network-diff-count {
+  font: 500 12px/1.5 var(--font-ui);
+  color: var(--muted);
+  background: var(--soft);
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+.network-diff-count[data-modified='true'],
+.network-code[data-change='add'] {
+  background: color-mix(in srgb, var(--success) 12%, var(--surface));
+}
+.network-diff-count[data-modified='true'] {
+  color: var(--success);
+}
+.network-code[data-change='remove'] {
+  background: color-mix(in srgb, var(--error) 12%, var(--surface));
+}
+.network-pair,
+.network-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.network-cols {
+  background: var(--soft);
+}
+.network-cols strong {
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 16px;
+  line-height: 20px;
+}
+.network-cols :nth-child(2),
+.network-pair > :nth-child(2) {
+  border-left: 1px solid var(--line);
+}
+.network-lines {
+  max-height: max(128px, calc(var(--directory-room, 75dvh) - 188px));
+  overflow: auto;
+  padding-block: 12px;
+  overscroll-behavior: contain;
+  outline-offset: -2px;
+}
+.network-code {
+  display: grid;
+  grid-template-columns: minmax(calc(var(--host-line-width, 3ch) + 2px),max-content) minmax(0,1fr);
+  gap: 12px;
+  padding: 0 15px;
+  font: 14px/25px var(--font-mono);
+  min-height: 25px;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+  font-variant-ligatures: none;
+}
+.network-code span {
+  white-space: nowrap;
+  align-self: start;
+  text-align: right;
+  color: var(--muted);
+  user-select: none;
+}
+.network-code code {
+  font: inherit;
+  white-space: pre-wrap;
+}
+.network-code b {
+  color: color-mix(in srgb, var(--warning) 64%, var(--text));
+  font-weight: 500;
+}
+.network-empty {
+  text-align: center;
+  color: var(--muted);
+  margin: 8px 0;
+}
+.hosts-comparison .network-compare-footer {
+  position: static;
+  margin: 0;
+  padding: 7px 14px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 12px 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.network-compare-footer .analysis-pagination {
+  margin: 0;
+}
+.network-compare-footer .network-jump {
+  margin-left: auto;
+}
+.network-path {
+  margin: 6px 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.network-path .path-summary {
+  max-width: 100%;
+  min-width: 0;
+}
+.network-form {
+  padding: 12px 16px 16px;
+  display: grid;
+  gap: 12px;
+}
+.network-title {
+  color: var(--muted);
+}
+.network-title button:last-child:not(:first-child) {
+  margin-left: auto;
+  color: var(--error);
+}
+.network-fields {
+  align-items: flex-end;
+}
+.network-fields .ops-field {
+  flex: 1 1 240px;
+}
+.network-form .ops-field {
+  min-width: 0;
+}
+.network-form textarea {
+  field-sizing: content;
+  min-height: 132px;
+  max-height: max(140px, calc(var(--directory-room, 75dvh) - 296px));
+  resize: vertical;
+}
+.network-operations .network-review {
+  width: min(1140px, calc(100vw - 24px));
+  font-size: 13px;
+}
+.network-review .network-lines {
+  max-height: max(130px, calc(100dvh - 436px));
+}
+.network-review-bar {
+  margin-bottom: 10px;
+}
+.network-review-bar details {
+  margin-right: auto;
+}
+.network-review summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.network-review ul {
+  margin: 6px 0;
+  max-height: 20vh;
+  overflow: auto;
+}
+.network-review .ops-banner-note {
+  margin-block: 10px;
+}
+.network-ports {
+  font-variant-numeric: tabular-nums;
+}
+.network-port-controls {
+  padding: 12px 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.network-port-controls .analysis-pagination {
+  margin: 0 0 0 auto;
+}
+.port-results {
+  max-height: max(180px, calc(var(--directory-room, 70dvh) - 72px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-top: 40px;
+  scroll-padding-bottom: 8px;
+  outline-offset: -3px;
+}
+.network-port-labels,
+.network-port-row {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 6ch minmax(0, 1fr) 11ch 216px;
+  gap: 3px 22px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.network-port-labels {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  color: var(--muted);
+  background: var(--soft);
+  font-size: 13px;
+  font-weight: 600;
+}
+.network-port-row {
+  scroll-margin-block: 4px;
+}
+.network-port-row:last-child {
+  border: 0;
+}
+.network-port-row[data-open='true'] {
+  background: var(--tint);
+}
+.network-port-row > strong,
+.network-port-row > code,
+.network-port-labels > span:not(:nth-child(2)) {
+  text-align: right;
+}
+.network-port-row > strong {
+  color: var(--accent);
+}
+.network-port-row > b {
+  font-weight: 600;
+}
+.network-port-row > small {
+  grid-column: 2/4;
+  font-size: 12px;
+  color: var(--muted);
+}
+.network-port-actions {
+  grid-area: 1/4/3;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.network-port-row[data-open='true'] .network-process-info svg {
+  transform: rotate(180deg);
+}
+.network-port-detail {
+  grid-column: 1/-1;
+  padding: 10px 0 0;
+  margin-top: 5px;
+  border-top: 1px solid var(--line);
+  justify-content: space-between;
+  line-height: 1.6;
+}
+.network-port-detail button {
+  color: var(--error);
+}
+@container (max-width: 990px) {
+  .network-bar h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  .network-bar {
+    gap: 6px;
+  }
+  .network-profiles > button {
+    max-width: 164px;
+  }
+  .network-lines {
+    max-height: max(128px, calc(var(--directory-room, 70dvh) - 200px));
+  }
+}
+@container (max-width: 700px) {
+  .network-port-labels,
+  .network-port-row {
+    grid-template-columns: 5.5ch minmax(0, 1fr) 8ch 102px;
+    gap: 4px 8px;
+    padding: 8px;
+  }
+  .network-port-actions {
+    gap: 2px;
+  }
+  .network-port-actions span {
+    display: none;
+  }
+  .network-code {
+    padding: 0 6px;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 21px;
+  }
+  .network-code span {
+    font-size: 11px;
+  }
+  .network-diff-count {
+    font-size: 11px;
+  }
+  .network-cols strong,
+  .hosts-comparison > header {
+    padding: 8px;
+  }
+  .port-results {
+    max-height: max(180px, calc(var(--directory-room, 70dvh) - 120px));
+  }
+}
+@container (max-width: 430px) {
+  .network-primary {
+    margin-left: 0;
+  }
+  .network-port-labels,
+  .network-port-row {
+    grid-template-columns: 5ch minmax(0, 1fr) 7.5ch;
+  }
+  .network-port-labels > span:last-child {
+    display: none;
+  }
+  .network-port-row > small {
+    grid-column: 1/-1;
+  }
+  .network-port-actions {
+    grid-area: 3 / 1 / auto / -1;
+  }
+  .network-port-actions span {
+    display: inline;
+  }
+  .network-code {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 0 3px;
+    gap: 3px;
+  }
+  .network-form {
+    padding: 8px;
+  }
+}

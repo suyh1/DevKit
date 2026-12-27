@@ -196,6 +196,7 @@
 .lan-sftp li span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .lan-sftp-error { color:var(--error); font-size:11px; overflow-wrap:anywhere; }
 .lan-xterm { height: max(360px, calc(100dvh - 250px)); padding: 10px; }
+.lan-xterm-viewport { height:100%; min-width:0; }
 /* xterm renders its scrollback thumb as a DOM element with its own hit area. */
 .lan-xterm .xterm .xterm-scrollable-element > .scrollbar > .slider {
   box-sizing: border-box;
@@ -255,7 +256,6 @@
   text-align: left;
   white-space: normal;
 }
-.jar-table .jar-host-group th { font-weight: 650; color: var(--text); border-top: 1px solid var(--line); }
 .ng-host-group { display: grid; gap: 8px; min-width: 0; }
 .ng-host-group h3 { margin: 3px 0 0; font-size: 12px; overflow-wrap: anywhere; color: var(--muted); }
 .lan-legacy-import { margin-block: 8px 14px; }
@@ -388,7 +388,7 @@
   box-shadow: 0 1px 5px #0004; cursor: pointer; z-index: 1;
 }
 .lan-dock-handle span { width: 32px; height: 3px; border-radius: 2px; background: currentColor; }
-.lan-session-dock[data-open=false] .lan-dock-handle { opacity: 0; pointer-events: none; }
+.lan-session-dock[data-open=false] .lan-dock-handle { opacity: .78; pointer-events: none; }
 @media (any-pointer: coarse) {
   .lan-session-dock[data-open=false] .lan-dock-handle { height: 20px; pointer-events: auto; }
 }
@@ -550,3 +550,9 @@
   }
   .lan-layout-session .lan-xterm { min-width: 0; min-height: 0; }
 }
+
+.host-directory-results .host-directory-current { align-items: center; flex-wrap: wrap; }
+.host-directory-current code { flex: 1 1 10rem; user-select: text; }
+.host-directory-current .run-button { margin-inline-start: auto; white-space: nowrap; }
+.host-directory-results .host-directory-list { max-height: 45dvh; overflow: auto; overscroll-behavior: contain; }
+.host-directory-list button .lucide-file { color: var(--muted); }

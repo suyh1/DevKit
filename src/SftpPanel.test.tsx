@@ -13,6 +13,7 @@ it('文件会话只显示公开身份选项名称，未声明的值和凭据不�
   expect(fileSessionLabel('示例', fields, {channel:'unknown'})).toBe('示例');
   expect(fileSessionLabel('示例', fields)).toBe('示例 · 模式一');
   expect(fileSessionLabel('独立会话')).toBe('独立会话');
+  expect(fileSessionLabel('模式', fields)).toBe('模式一');
 });
 
 const download = (name: string): PendingFile => ({action: 'file-download', path: '/reports/' + name, name});

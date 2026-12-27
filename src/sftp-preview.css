@@ -80,3 +80,11 @@
     grid-column: 2;
   }
 }
+
+.sftp-preview-paths { display:grid; grid-template-columns:auto minmax(0,1fr); gap:6px 14px; padding:12px; background:var(--soft); border-radius:9px; }
+.sftp-preview-paths strong { font-size:13px; font-weight:500; color:var(--muted); }
+.sftp-preview-paths code { font:13px/1.45 var(--font-mono); user-select:all; }
+.sftp-preview-bar output { font-variant-numeric:tabular-nums; color:var(--accent); font-weight:500; }
+.sftp-preview-row:has(input:checked) { background:var(--tint); }
+.sftp-preview-list { max-height:clamp(156px,calc(100dvh - 470px),480px); }
+.sftp-preview-dialog footer { flex-wrap:wrap; }

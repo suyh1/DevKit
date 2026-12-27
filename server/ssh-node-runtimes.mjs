@@ -10,7 +10,7 @@ export function runtimeInfo(target,store = officialPlugins) {
   if (!fallback) return;
   const { id } = fallback;
   const item = store?.current?.(id) || fallback;
-  return { sha256: item.nodeSha256, version: item.nodeVersion };
+  return { id, sha256: item.nodeSha256, version: item.nodeVersion };
 }
 
 export async function sshNodeAsset(target) {

@@ -14,7 +14,7 @@ export type HostDraft = {
 export type LanHost = HostDraft & { id: string; revision?: string; fingerprint?: string; hasPassword: boolean; hasStoredKey?: boolean; explicitKeyOnly?: boolean; canWake?: boolean; canDisplay?: boolean; hasLogs?: boolean };
 export type SharedLanHost = Partial<LanHost> & Pick<LanHost, 'id' | 'mode' | 'name' | 'address'>;
 export type SharedLanInventory = { hosts: SharedLanHost[]; statuses: LanMonitorStatus[] };
-export type HostDiagnostic = { checkedAt: string; fingerprint?: string; checks: { name: string; state: 'pass' | 'fail' | 'skip'; detail: string }[] };
+export type HostDiagnostic = { preparation?: {id:string;target:string}; checkedAt: string; fingerprint?: string; checks: { name: string; state: 'pass' | 'fail' | 'skip'; detail: string }[] };
 export type HostImportRow = { index: number; host?: LanHost; error?: string };
 export type RemoteDirectory = { directory: string; parent: string; entries: { name: string; path: string; directory: boolean }[]; truncated: boolean };
 

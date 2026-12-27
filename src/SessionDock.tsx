@@ -113,7 +113,7 @@ export function SessionDock({ full, children }: { full: boolean; children: React
     };
   }, [full]);
   return <div ref={dock} className="lan-session-dock" data-floating={full} data-open={open}>
-    {full && <button ref={handle} className="lan-dock-handle" aria-label="会话控制栏"
+    {full && <button ref={handle} className="lan-dock-handle" aria-label="会话控制栏" title="会话控制栏 · Alt + Shift + M"
       aria-controls={id} aria-expanded={open} aria-keyshortcuts="Alt+Shift+M"
       onFocus={event => { if (event.currentTarget.matches(':focus-visible')) setOpen(true); }}
       onClick={() => { setOpen(value => !value); setPane(null); }}><span /></button>}

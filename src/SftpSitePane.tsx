@@ -63,6 +63,9 @@ export default function SftpSitePane({
   const [listing, setListing] = useState<Listing>(),
     [address, setAddress] = useState('.'),
     [error, setError] = useState('');
+  const [focusName,setFocusName]=useState('');
+  const [removedError,setRemovedError]=useState<string[]>([]);
+  const editInput=useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(false),
     [editing, setEditing] = useState<{ kind: 'mkdir' | 'rename'; parent: string; original: string }>(),
     [name, setName] = useState('');
@@ -101,6 +104,29 @@ export default function SftpSitePane({
   const visible = items.slice(currentPage * perPage, (currentPage + 1) * perPage);
   const verb = side === 'local' ? '上传' : '下载',
     Icon = side === 'local' ? Upload : Download;
+  // File operations may move a result to another sort page. Wait for the
+  // new listing instead of restoring focus to a stale file button.
+  useLayoutEffect(()=>{
+    if(!focusName || loading || mutating)return;
+    const index=items.findIndex(item=>item.name===focusName);
+    if(index>=0){
+      const next=Math.floor(index/perPage);
+      if(currentPage!==next){setPage(next);return}
+      const file=items[index];
+      anchor.current=file.path;
+      setPicked([file.path]);
+      listRef.current?.querySelectorAll<HTMLElement>('[role=option]')[index%perPage]?.focus();
+    }
+    setFocusName('');
+  },[focusName,items,currentPage,mutating,loading]);
+  useEffect(()=>{
+    const field=editInput.current;
+    if(editing && !mutating && field){
+      const dot=editing.original.lastIndexOf('.');
+      field.focus();
+      if(!editError)field.setSelectionRange(0,dot>0?dot:editing.original.length);
+    }
+  },[editing,mutating,editError]);
   async function load(path: string) {
     const seq = ++sequence.current;
     requested.current = path;
@@ -110,6 +136,7 @@ export default function SftpSitePane({
       const next = await site.list(path);
       if (seq !== sequence.current) return;
       if (directory.current !== next.directory) {
+        setRemovedError([]);
         // A parent filter should not hide children inside the opened folder.
         const previous = listing?.parent === next.directory ? parents.current.get(next.directory) : undefined;
         if (listing && next.parent === listing.directory) {
@@ -179,7 +206,7 @@ export default function SftpSitePane({
   }
   function popup(el: HTMLElement, entry?: Entry, x?: number, y?: number) {
     if (entry && !picked.includes(entry.path)) select(entry, false, false);
-    if (!entry && el.tagName !== 'BUTTON') setPicked([]);
+    if (!entry && el.tagName !== 'BUTTON') { setPicked([]);anchor.current=''; }
     const rect = el.getBoundingClientRect();
     setMenu({ id: side, x: x ?? rect.left, y: y ?? rect.bottom, anchor: el });
   }
@@ -198,7 +225,9 @@ export default function SftpSitePane({
       if (editing.kind === 'mkdir') await site.mkdir(editing.parent, name);
       else if (name !== editing.original) await site.rename(editing.parent, editing.original, name);
       setEditing(undefined);
+      if(!name.toLowerCase().includes(filter.toLowerCase()))setFilter('');
       await load(directory.current);
+      setFocusName(name);
     } catch (e) {
       setEditError((e as Error).message);
     } finally {
@@ -220,33 +249,34 @@ export default function SftpSitePane({
     const path = listing.directory;
     if (
       !(await confirm({
-        title: '删除' + label + '的所选项目？',
-        detail:
-          path +
-          ' · ' +
-          selected
-            .slice(0, 3)
-            .map((e) => e.name)
-            .join('、') +
-          (selected.length > 3 ? ' 等 ' + selected.length + ' 项' : '') +
-          '。文件夹中的内容也会删除。',
+        title: `删除${label}的 ${selected.length} 个项目？`,
+        detail:<span className="sftp-delete-summary">
+          <code>{path}</code>
+          {selected.slice(0,3).map(item=><span key={item.path}>{item.name}</span>)}
+          {selected.length>3 && <small>另有 {selected.length-3} 项</small>}
+          <strong>所选文件夹中的内容也会删除。</strong>
+        </span>,
+        cancel:'取消',
         confirm: '删除',
       }))
     )
       return;
     setMutating(true);
-    let problem = '';
+    let problem = '',removed=0;setRemovedError([]);
     try {
       for (const [index, entry] of selected.entries()) {
         setOperation(`正在删除 ${index + 1}/${selected.length} · ${entry.name}`);
-        await site.remove(path, entry.name);
+        await site.remove(path, entry.name);removed++;
       }
     } catch (e) {
       problem = (e as Error).message;
     } finally {
       await load(path);
       setOperation('');
-      if (problem) setError(problem);
+      if (problem) {
+        setError(`已删除 ${removed} / ${selected.length} 项 · ${problem}`);
+        setRemovedError(selected.slice(removed).map(item=>item.name));
+      }
       setMutating(false);
     }
   }
@@ -279,12 +309,12 @@ export default function SftpSitePane({
     >
       <header>
         <h3>
-          {side === 'local' ? <HardDrive size={16} /> : <Server size={16} />} {label}
+          {side === 'local' ? <HardDrive size={16} /> : <Server size={16} />} {side === 'remote' ? '远端' : label}
         </h3>
-        {toolbar}
         {native && (
           <button
             className="text-button"
+            title={listing ? `本机当前目录 · ${listing.directory}` : '本机目录'}
             onClick={async () => {
               try {
                 const path = await lanRequest<string | null>('pick-sftp-directory');
@@ -332,6 +362,8 @@ export default function SftpSitePane({
         <TextInput
           value={address}
           aria-label={label + '路径'}
+          title={listing?.directory}
+          onBlur={e=>{e.currentTarget.scrollLeft=e.currentTarget.scrollWidth}}
           onChange={(e) => setAddress(e.target.value)}
           spellCheck={false}
         />
@@ -339,6 +371,7 @@ export default function SftpSitePane({
           <RefreshCw size={15} />
         </button>
       </form>
+      {toolbar && <div className="sftp-local-tools">{toolbar}</div>}
       <div className="sftp-filter">
         <TextInput
           aria-label={label + '筛选文件名'}
@@ -432,6 +465,12 @@ export default function SftpSitePane({
             onClick={(e) => select(entry, e.shiftKey, e.ctrlKey || e.metaKey)}
             onDoubleClick={() => (entry.kind === 'directory' ? void load(entry.path) : transfer([entry]))}
             onKeyDown={(e) => {
+              if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!mutating) popup(e.currentTarget, entry);
+                return;
+              }
               if (e.key === 'Enter') {
                 e.preventDefault();
                 if (entry.kind === 'directory') void load(entry.path);
@@ -494,6 +533,9 @@ export default function SftpSitePane({
           {error}
         </p>
       )}
+      {!!removedError.length && <details className="sftp-delete-errors"><summary>未删除 {removedError.length} 项</summary>
+        <ul>{removedError.map(name=><li key={name}>{name}</li>)}</ul>
+      </details>}
       {menu && (
         <LanHostMenu
           position={menu}
@@ -501,7 +543,12 @@ export default function SftpSitePane({
           label={label + '文件操作'}
           close={() => setMenu(undefined)}
         >
-          <div className="lan-menu-actions">
+          <div className="lan-menu-heading">
+            <strong>{label} · 已选 {selected.length} 项</strong>
+            <code>{listing?.directory}</code>
+            {!writable && <small>只读，不能更改此处的文件</small>}
+          </div>
+          <div className="lan-menu-actions sftp-menu">
             <button role="menuitem" disabled={!transferable} onClick={() => transfer(selected)}>
               {verb}所选项目
             </button>
@@ -521,11 +568,9 @@ export default function SftpSitePane({
             <button role="menuitem" disabled={!writable || selected.length !== 1} onClick={() => edit('rename')}>
               重命名
             </button>
-            <button role="menuitem" disabled={!writable || !selected.length} onClick={() => void remove()}>
+            <button role="menuitem" onClick={() => void load(directory.current)}>刷新目录</button>
+            <button role="menuitem" className="lan-menu-remove" disabled={!writable || !selected.length} onClick={() => void remove()}>
               删除所选项目
-            </button>
-            <button role="menuitem" onClick={() => void load(directory.current)}>
-              刷新目录
             </button>
           </div>
         </LanHostMenu>
@@ -533,7 +578,7 @@ export default function SftpSitePane({
       {editing && (
         <Modal
           title={editing.kind === 'mkdir' ? '新建文件夹' : '重命名'}
-          closeLabel="关闭文件操作"
+          className="sftp-edit-dialog" closeLabel="关闭文件操作"
           close={() => setEditing(undefined)}
           busy={mutating}
         >
@@ -543,9 +588,11 @@ export default function SftpSitePane({
               void saveName();
             }}
           >
+            <div className="sftp-edit-context"><span>{label}</span><code>{editing.parent}</code></div>
+            {editing.original && <div className="sftp-edit-original">原名 <bdi>{editing.original}</bdi></div>}
             <label className="lan-field">
-              {label} · {editing.parent}
-              <TextInput
+              {editing.original?'新名称':'文件夹名称'}
+              <TextInput ref={editInput}
                 aria-label="名称"
                 data-modal-focus
                 required

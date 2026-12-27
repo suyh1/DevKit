@@ -41,13 +41,14 @@ export function TransferReview({ label, queue, portal, busy, remove }: {
       </header>
       <div className="transfer-review-route">
         <div><small>来源</small><code>{source}</code></div>
-        <div><small>目标</small><code>{target}</code></div>
+        <div><small>目标</small><code>{target}</code>
+        {!upload && !portal && <span>建议文件名 <bdi>{item.name}</bdi></span>}</div>
       </div>
     </li>;
   })}</ol>;
 }
 
-export default function SftpPanel({ session, portal, label = 'SFTP' }: { label?: string; session: string; portal: boolean }) {
+export default function SftpPanel({ session, portal,name, label = 'SFTP' }: {name?:string; label?: string; session: string; portal: boolean }) {
   const [listing, setListing] = useState<Listing>(), [directory, setDirectory] = useState('.');
   const files = usePageSlice(listing?.entries ?? [], JSON.stringify([session, listing?.directory]), 50);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
@@ -100,9 +101,9 @@ export default function SftpPanel({ session, portal, label = 'SFTP' }: { label?:
 
   async function transfer(item: PendingFile) {
     if (!portal) {
-      const result = await lanRequest<{ name: string } | null>(item.action, { id: session, path: item.path });
+      const result = await lanRequest<{ name: string; localPath?:string } | null>(item.action, { id: session, path: item.path });
       if (!result) return '';
-      return item.action === 'file-upload' ? `已上传 ${result.name} 至 ${item.path}` : `已下载 ${result.name}`;
+      return item.action === 'file-upload' ? `已上传 ${result.name} 至 ${item.path}` : `已下载 ${result.name}${result.localPath?' · '+result.localPath:''}`;
     }
     const controller = new AbortController();
     transferController.current = controller;
@@ -126,7 +127,10 @@ export default function SftpPanel({ session, portal, label = 'SFTP' }: { label?:
       setProgress(`${label} 正在传输第 ${results.length + 1} / ${queue.length} 项`);
       const result = await transfer(item);
       if (task !== sequence.current) return;
-      if (!result) { setNotice('未选择文件或位置，其余项目已保留。'); break; }
+      if (!result) {
+        setNotice('未选择文件或位置，其余项目已保留。');
+        requestAnimationFrame(()=>reviewButton.current?.focus());break;
+      }
       results.push(result);
       setCompleted([...results]);
       if (item.action === 'file-upload' && item.path === listing?.directory) uploaded = true;
@@ -134,10 +138,12 @@ export default function SftpPanel({ session, portal, label = 'SFTP' }: { label?:
       setNotice(results.length === 1 ? result : `已完成 ${results.length} 项，最近一项为 ${result}`);
     }
     if (uploaded && listing && task === sequence.current) await list(listing.directory);
+    if(task===sequence.current && results.length===queue.length)requestAnimationFrame(()=>source.current?.focus());
   }
 
   return <aside className="lan-sftp transfer-review" aria-label={label + ' 文件'}>
-    <header><h3>{label} 文件</h3>{portal && <input hidden multiple type="file" ref={picker} onChange={event => {
+    <header><h3>{name && name+' · '}{label} 文件</h3>
+    {listing && <code className="sftp-upload-to" title={listing.directory}>{listing.directory}</code>}{portal && <input hidden multiple type="file" ref={picker} onChange={event => {
       const input = event.currentTarget, files = Array.from(input.files || []); input.value = '';
       if (listing) stage(files.map(file => ({ action: 'file-upload', path: listing.directory, file })));
     }} />}<button className="secondary-button" disabled={busy || !listing} onClick={event => {
