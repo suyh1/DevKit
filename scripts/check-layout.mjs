@@ -24,7 +24,8 @@ try {
     plugins: [{
       name: 'isolated-layout-test',
       transformIndexHtml() {
-        return [{tag:'script',injectTo:'head-prepend',children:
+        // Keep the HTML charset declaration ahead of the large local catalog.
+        return [{tag:'script',injectTo:'head',children:
           "window.devkitPlugins={request: async action => action==='snapshot' ? " + snapshot + " : [], onChange:()=>()=>{}};"}];
       },
       configureServer({middlewares}) {

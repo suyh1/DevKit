@@ -9,6 +9,27 @@ module.exports = async function designSmoke(window, output) {
   window.show(); window.focus(); window.webContents.focus();
   const js = code => window.webContents.executeJavaScript(code);
   const settle = () => js('new Promise(resolve => setTimeout(resolve, 350))');
+  async function capturePalette(name, mode) {
+    // A busy compositor can still return the previous theme after the DOM changes.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await js(`(async () => {
+        const frame = () => new Promise(requestAnimationFrame);
+        await frame();
+        const transitions = document.getAnimations().filter(animation =>
+          animation.playState === 'running' && animation.playbackRate > 0 && animation.effect?.getComputedTiming().endTime < 800);
+        await Promise.allSettled(transitions.map(animation => animation.finished));
+        await frame();
+        await frame();
+      })()`);
+      const image = await window.webContents.capturePage();
+      const [blue, green, red] = image.resize({ width: 1, height: 1, quality: 'best' }).toBitmap();
+      if ((red + green + blue > 3 * 128) === (mode === 'light')) {
+        await fs.writeFile(path.join(output, name), image.toPNG());
+        return;
+      }
+    }
+    throw new Error(`No settled ${mode} frame for ${name}`);
+  }
   async function wheel(delta) {
     const point = await js(`(() => {
       const rect = document.querySelector('.home-overview').getBoundingClientRect();
@@ -85,7 +106,7 @@ module.exports = async function designSmoke(window, output) {
   }
   window.setContentSize(1440, 1000);
   await js("document.documentElement.dataset.theme = 'light'");
-  assert.equal(await js('document.querySelector(".overview-heading h1").textContent'), '开发工作台');
+  assert.equal(await js('document.querySelector(".breadcrumb strong").textContent'), '开发工作台');
   {
     const previousClipboard = await clipboard.readText();
     try {
@@ -100,9 +121,14 @@ module.exports = async function designSmoke(window, output) {
       await js('document.querySelector(".smart-open-actions .text-button").click()');
       await wait('!document.querySelector(".smart-suggestion")');
       async function paste(content) {
+        // Wait until returning from another task has finished restoring focus.
+        await settle();
+        window.focus(); window.webContents.focus();
         await clipboard.writeText(content);
         await js('document.querySelector(".smart-open-paste").click()');
+        await wait('document.activeElement.matches(".smart-open textarea")');
         window.webContents.paste();
+        await wait(`document.querySelector(".smart-open textarea").value === ${JSON.stringify(content)}`);
       }
       await paste('#1984ae');
       await wait('document.querySelectorAll(".smart-suggestion").length === 6');
@@ -145,7 +171,7 @@ module.exports = async function designSmoke(window, output) {
   })()`);
   assert.equal(await js('document.querySelector(".home-launch").inert'), true);
   assert.equal(await js('document.querySelector(".home-catalog .category-filters, .home-catalog .library-scope")'), null);
-  const toolCount = Number(await js('document.querySelector(".sidebar-workspace .nav-item small").textContent'));
+  const toolCount = Number(await js('document.querySelector(".sidebar-workspace [title=工具库] small").textContent'));
   assert.ok(toolCount > 0);
   const library = require('./navigation-helpers.cjs')(window);
   assert.equal((await library.libraryIds()).length, toolCount);
@@ -238,16 +264,27 @@ module.exports = async function designSmoke(window, output) {
   window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
   window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
   await wait('!document.querySelector(".command-dialog[open]")');
+  await settle();
   window.webContents.debugger.attach('1.3');
   try {
     await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     assert.equal(await js('getComputedStyle(document.querySelector(".overview-deck")).transitionDuration'), '0s');
     assert.equal(await js('getComputedStyle(document.querySelector(".segmented-control .motion-pill")).transitionDuration'), '0s');
     await window.webContents.debugger.sendCommand('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    await settle();
+    // Dynamic suggestions and pinned workspaces can make the launch page
+    // scroll. A swipe changes surfaces only once it reaches the end.
+    await js('document.querySelector(".home-launch").scrollTo({top:1e6,behavior:"instant"})');
+    await wait(atLaunchEnd);
+    await settle();
     const point = await js(`(() => {
       const rect = document.querySelector('.home-launch').getBoundingClientRect();
-      return { x: Math.round(rect.x + rect.width * .85), y: Math.round(rect.y + rect.height * .65) };
+      const x = Math.round(rect.x + rect.width * .5), y = Math.round(rect.y + rect.height * .75);
+      const target = document.elementFromPoint(x,y);
+      return { x, y, active: !!target?.closest('.home-launch:not([inert])') && !target.closest('input,textarea') };
     })()`);
+    assert.ok(point.active, 'Swipe starts on the active workbench surface');
+    delete point.active;
     await window.webContents.debugger.sendCommand('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
     await window.webContents.debugger.sendCommand('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...point, y: point.y - 100 }] });
     await window.webContents.debugger.sendCommand('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
@@ -262,25 +299,33 @@ module.exports = async function designSmoke(window, output) {
   await js('document.querySelector(".quick-start button").click()');
   await wait('document.querySelector(".task-pane:not([hidden]) h1")?.textContent === "JSON 格式化"');
   await js("document.documentElement.dataset.theme = 'dark'");
-  await wait('!!document.querySelector(".task-pane:not([hidden]) .editor-footer button")');
-  await js('[...document.querySelectorAll(".task-pane:not([hidden]) .editor-footer button")].find(button => button.textContent.includes("示例")).click()');
-  await js('document.querySelector(".task-pane:not([hidden]) .run-button").click()');
+  const sample = `[...document.querySelectorAll(".task-pane:not([hidden]) :is(.rp-commands, .doc-edit-tools) button")]
+    .find(button => button.getClientRects().length && button.textContent.includes("示例"))`;
+  await wait(`!!(${sample})`);
+  await js(`(${sample}).click()`);
+  await js('document.querySelector(".task-pane:not([hidden]) .run-button").focus()');
+  window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' });
+  window.webContents.sendInputEvent({ type: 'char', keyCode: '\r' });
+  window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' });
   await wait('!!document.querySelector(".task-pane:not([hidden]) .status-success")');
-  assert.equal(await js('document.querySelector(".task-pane:not([hidden]) .output-card").dataset.resultState'), 'success');
-  assert.equal(await js('getComputedStyle(document.querySelector(".task-pane:not([hidden]) .workspace-banner")).borderInlineStartWidth'), '1px');
-  assert.ok(await js('getComputedStyle(document.querySelector(".task-pane:not([hidden]) .workspace-banner")).backgroundImage.startsWith("linear-gradient(")'));
+  assert.equal(await js('document.activeElement.matches(".task-pane:not([hidden]) .run-button")'), true,
+    'The run button regains keyboard focus after the JSON worker finishes');
+  const result = ".task-pane:not([hidden]) .doc-json .output-card:not([hidden])";
+  await wait(`!!document.querySelector("${result} .cm-line")`);
+  assert.equal(await js(`getComputedStyle(document.querySelector("${result}")).borderInlineStartWidth`), '1px');
+  assert.ok(await js(`document.querySelector("${result}").getBoundingClientRect().height > 100`));
   // Resizing can leave the OS pointer over the run button; compare its base color.
   window.webContents.sendInputEvent({ type: 'mouseMove', x: 1, y: 1 });
   await settle();
   assert.equal(await js('getComputedStyle(document.querySelector(".task-pane:not([hidden]) .status-success")).color'), 'rgb(149, 216, 180)');
   assert.equal(await js('getComputedStyle(document.querySelector(".task-pane:not([hidden]) .run-button")).backgroundColor'), 'rgb(156, 199, 255)');
-  assert.equal(await js('getComputedStyle(document.querySelector(".task-pane:not([hidden]) .cm-gutters")).backgroundColor'), 'rgb(38, 49, 65)');
+  assert.equal(await js('getComputedStyle(document.querySelector(".task-pane:not([hidden]) .doc-json .output-card .cm-gutters")).backgroundColor'), 'rgb(38, 49, 65)');
   await fs.writeFile(path.join(output, 'design-editor-dark.png'), (await window.webContents.capturePage()).toPNG());
   await js("document.documentElement.dataset.theme = 'light'");
   await settle();
   assert.equal(await js('getComputedStyle(document.querySelector(".task-pane:not([hidden]) .status-success")).color'), 'rgb(33, 100, 66)');
   assert.equal(await js('getComputedStyle(document.querySelector(".task-pane:not([hidden]) .run-button")).backgroundColor'), 'rgb(32, 89, 154)');
-  assert.equal(await js('getComputedStyle(document.querySelector(".task-pane:not([hidden]) .cm-gutters")).backgroundColor'), 'rgb(248, 249, 251)');
+  assert.equal(await js('getComputedStyle(document.querySelector(".task-pane:not([hidden]) .doc-json .output-card .cm-gutters")).backgroundColor'), 'rgb(248, 249, 251)');
   await fs.writeFile(path.join(output, 'design-editor-light.png'), (await window.webContents.capturePage()).toPNG());
   await js('document.querySelector(".task-tab.selected .tab-close").click()');
   // Closing the editor can return to the previously opened Todo Lists tab.
@@ -301,21 +346,27 @@ module.exports = async function designSmoke(window, output) {
   await wait('!document.documentElement.hasAttribute("data-expanding-card")');
   await js('document.querySelector(".task-tab.selected .tab-close").click()');
   const { openWorkspace, openSettings } = require('./navigation-helpers.cjs')(window);
-  for (const name of ['日志中心', '监控中心', 'HTTP 调试', 'Nginx 配置', '服务管理', '远程主机与终端', '项目中心']) {
+  // Workspace headings moved into the shell. Check the visible surface and its title together.
+  for (const [name, surface] of Object.entries({
+    日志中心: '.log-center', 监控中心: '.monitor-center', 'HTTP 调试': '.http-studio',
+    'Nginx 配置': '.ng-center', 服务管理: '.jar-center', 远程主机与终端: '.lan-center',
+  })) {
     await openWorkspace(name);
-    const title = JSON.stringify(name);
-    await wait(`[...document.querySelectorAll('.workspace-banner h1')].some(heading => heading.textContent === ${title} && heading.getClientRects().length)`);
-    assert.equal(await js(`getComputedStyle([...document.querySelectorAll('.workspace-banner h1')].find(heading => heading.textContent === ${title} && heading.getClientRects().length).closest('.workspace-banner')).borderInlineStartWidth`), '1px');
-    assert.ok(await js(`getComputedStyle([...document.querySelectorAll('.workspace-banner h1')].find(heading => heading.textContent === ${title} && heading.getClientRects().length).closest('.workspace-banner')).backgroundImage.startsWith("linear-gradient(")`));
+    await wait(`document.querySelector("${surface}")?.getBoundingClientRect().height > 100`);
+    assert.equal(await js('document.querySelector(".breadcrumb strong").textContent'), name);
+    assert.ok(await js(`document.querySelector("${surface}").getBoundingClientRect().right <= innerWidth + 1`));
   }
+  await openWorkspace('项目中心');
+  await wait('!!document.querySelector(".project-directory .pc-directory-head .pc-profile-switch")');
+  assert.equal(await js('document.querySelector(".pc-directory-head h1").textContent'), '项目中心');
   await wait('!!document.querySelector(".project-workspace:not([hidden]) .pc-shell")');
   await js("document.documentElement.dataset.theme = 'dark'");
-  await settle();
-  assert.equal(await js('getComputedStyle(document.querySelector(".pc-shell")).backgroundColor'), 'rgb(30, 39, 51)');
+  // A busy compositor can start the button's color transition after the theme mutation.
+  await wait('getComputedStyle(document.querySelector(".pc-directory-head .pc-data > button")).backgroundColor === "rgb(30, 39, 51)"');
   await fs.writeFile(path.join(output, 'design-projects-dark.png'), (await window.webContents.capturePage()).toPNG());
   await js("document.documentElement.dataset.theme = 'light'");
   await js('document.querySelector(\'.sidebar button[title="我的收藏"]\').click()');
-  await wait('document.querySelector(".overview-heading h1")?.textContent === "我的收藏"');
+  await wait('document.querySelector(".breadcrumb strong")?.textContent === "我的收藏"');
   await js('document.querySelector(\'.sidebar button[title="工作台"]\').click()');
   await wait('!!document.querySelector(".overview-workspace:not([hidden]) .home-launch")');
   await js('document.querySelector(\'button[aria-label="关闭通知"]\')?.click()');
@@ -325,23 +376,28 @@ module.exports = async function designSmoke(window, output) {
   await openSettings();
   await wait('!!document.querySelector(".settings-page .theme-picker")');
   await settle();
+  await js('document.querySelector(".settings-index [aria-controls=preference-about]").click()');
+  await wait('document.querySelector(".settings-page").dataset.section === "about"');
   const about = 'section[aria-labelledby="devkit-about-heading"]';
   assert.equal(await js('document.getElementById("devkit-about-heading").textContent'), '关于 DevKit');
-  assert.deepEqual(await js(`['版本','作者'].map(label => [...document.querySelectorAll('${about} dt')].find(term => term.textContent === label)?.nextElementSibling?.textContent)`), [version, author.name]);
+  assert.deepEqual(await js(`['版本','作者','联系邮箱'].map(label => {
+    const detail = [...document.querySelectorAll('${about} dt')].find(term => term.textContent === label)?.nextElementSibling;
+    return (detail.querySelector('span') ?? detail).textContent;
+  })`), [version, author.name, author.email]);
   assert.equal(await js(`document.querySelector('${about} .license-details summary').textContent`), '非商业许可');
   await js(`document.querySelector('${about} .license-details summary').click()`);
   await wait(`document.querySelector('${about} .license-details [popover]').matches(':popover-open')`);
   assert.ok(await js(`document.querySelector('${about} .license-details pre').textContent.includes('# PolyForm Noncommercial License 1.0.0')`));
   await js(`document.querySelector('${about} .floating-details-close').click()`);
   await wait(`!document.querySelector('${about} .license-details').open`);
-  assert.equal(await js('document.querySelector(".about-contact span").textContent'), author.email);
+  assert.equal(await js('document.querySelectorAll(".about-contact button").length'), 2);
   assert.equal(await js('document.querySelector(".about-repository").href'), homepage);
   const previousClipboard = await clipboard.readText();
   const openExternal = shell.openExternal;
   let handledUrl;
   shell.openExternal = async url => { handledUrl = url; };
   try {
-    await window.webContents.executeJavaScript('document.querySelector(".about-contact button").click()', true);
+    await window.webContents.executeJavaScript('document.querySelectorAll(".about-contact button")[1].click()', true);
     await wait('document.querySelector(".app-toast")?.textContent.includes("联系邮箱已复制")');
     assert.equal(await clipboard.readText(), author.email);
     await js('document.querySelector(".about-repository").click()');
@@ -358,11 +414,39 @@ module.exports = async function designSmoke(window, output) {
   assert.equal(await js(`(() => { const section = document.querySelector('${about}'); return section.scrollWidth <= section.clientWidth; })()`), true);
   await js('document.querySelector(\'button[aria-label="关闭通知"]\')?.click()');
   console.log('About DevKit passed: package metadata, real clipboard, desktop browser handler and narrow layout.');
+  await js(`{
+    const group = document.querySelector('.settings-picker select');
+    group.value = "appearance";
+    group.dispatchEvent(new Event("change", {bubbles:true}));
+  }`);
+  await wait('document.querySelector(".settings-page").dataset.section === "appearance"');
   const libraryHeight = () => js('document.querySelector(".setting-theme-library").getBoundingClientRect().height');
   const closedHeight = await libraryHeight();
   await js('document.querySelector(".setting-theme-library summary").click()');
   await wait('document.querySelector(".setting-theme-library [popover]")?.matches(":popover-open")');
   assert.equal(await libraryHeight(), closedHeight, 'opening the theme library leaves its row stationary');
+  const sampleToggle = 'document.querySelector(".theme-sample-toggle")';
+  assert.equal(await js(sampleToggle + '.getAttribute("aria-expanded")'), 'false');
+  await js(sampleToggle + '.click()');
+  await wait('document.querySelectorAll(".theme-picker .theme-sample").length === 2 && document.querySelector(".theme-picker .theme-sample input").checkVisibility()');
+  await js(sampleToggle + '.click()');
+  await wait('!document.querySelector(".theme-picker .theme-sample input").checkVisibility()');
+  const radio = 'document.querySelector(".theme-picker .theme-option:last-child input")';
+  await js('document.querySelector(".theme-picker input[type=radio]:checked").focus()');
+  window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'End' });
+  window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'End' });
+  await wait(radio + '.checked && document.activeElement === ' + radio);
+  await wait('!!document.querySelector(".theme-actions [role=timer]")');
+  assert.equal(await js(`(() => {
+    const card = ${radio}.getBoundingClientRect();
+    const view = document.querySelector('.theme-picker-scroll').getBoundingClientRect();
+    const footer = document.querySelector('.theme-picker .theme-actions').getBoundingClientRect();
+    return card.top >= view.top - 1 && card.bottom <= view.bottom + 1 && footer.bottom <= innerHeight;
+  })()`), true, 'the keyboard-selected theme and trial controls fit together');
+  await js(`{ const button = document.querySelector(".theme-actions .secondary-button"); button.focus(); button.click(); }`);
+  await wait('document.activeElement === document.querySelector(".theme-picker input[type=radio]:checked")');
+  assert.equal(await js('document.activeElement.value'), 'default');
+  assert.equal(await js('!!document.querySelector(".theme-actions [role=timer]")'), false);
   for (const style of require('./theme-fixtures.cjs').styles) {
     await js(`document.querySelector('input[name="theme-style"][value="${style}"]').click()`);
     await js('document.querySelector(".theme-picker .primary-button")?.click()');
@@ -376,6 +460,7 @@ module.exports = async function designSmoke(window, output) {
           const styles = getComputedStyle(document.documentElement);
           return { overflow: document.documentElement.scrollWidth > innerWidth || section.scrollWidth > section.clientWidth + 1,
             background: styles.getPropertyValue('--bg').trim(), text: styles.getPropertyValue('--text').trim(),
+            pageImage: getComputedStyle(document.querySelector('.home-launch')).backgroundImage,
             heroImage: getComputedStyle(document.querySelector('.home-launch .smart-open')).backgroundImage,
             panelRadius: getComputedStyle(document.querySelector('.settings-section')).borderRadius,
             panelBlur: getComputedStyle(document.querySelector('.settings-section')).backdropFilter,
@@ -388,19 +473,23 @@ module.exports = async function designSmoke(window, output) {
         if (style === require('./theme-fixtures.cjs').styles[5]) {
           assert.equal(appearance.panelRadius, width <= 560 ? '12px' : '22px', `${style}/${mode}/${width} panel radius`);
         }
-        if (style === require('./theme-fixtures.cjs').styles[6]) await require('./check-transparency.cjs')(window);
-        if (style === require('./theme-fixtures.cjs').styles[7]) assert.ok(appearance.heroImage.includes('linear-gradient'), 'gradient hero must render in both modes');
+        if (style === require('./theme-fixtures.cjs').styles[7]) {
+          assert.match(appearance.pageImage, /linear-gradient/, 'workspace gradient renders in both modes');
+          assert.equal(appearance.heroImage, 'none', 'input surface remains solid');
+        }
         if (style === require('./theme-fixtures.cjs').styles[8]) assert.equal(appearance.heroBorder, 'double');
         const rgb = hex => hex.match(/[a-f0-9]{2}/gi).map(c => parseInt(c, 16) / 255).map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
         const lum = hex => rgb(hex).reduce((sum, c, index) => sum + c * [.2126, .7152, .0722][index], 0);
         const a = lum(appearance.background), b = lum(appearance.text);
         assert.ok((Math.max(a, b) + .05) / (Math.min(a, b) + .05) >= 4.5, `${style}/${mode} contrast`);
-        if (width === 1440) await fs.writeFile(path.join(output, `design-theme-${style}-${mode}.png`), (await window.webContents.capturePage()).toPNG());
+        if (width === 1440) await capturePalette(`design-theme-${style}-${mode}.png`, mode);
+        // Capture the actual palette before the forced-color emulation changes the compositor frame.
+        if (style === require('./theme-fixtures.cjs').styles[6]) await require('./check-transparency.cjs')(window);
       }
       window.setContentSize(1440, 1000);
       await js(`document.querySelector('.sidebar button[title="工作台"]').click()`);
       await settle();
-      await fs.writeFile(path.join(output, `design-home-${style}-${mode}.png`), (await window.webContents.capturePage()).toPNG());
+      await capturePalette(`design-home-${style}-${mode}.png`, mode);
       await openSettings();
       await settle();
     }

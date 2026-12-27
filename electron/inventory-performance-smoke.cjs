@@ -67,7 +67,7 @@ module.exports = async function checkPerformance(window, { openWorkspace, js, re
   }
   async function more() {
     await wait(fields + '.length === 100');
-    await click('.ng-fields > .ng-tree > button');
+    await click('.ng-fields > fieldset > .ng-tree > button');
     await wait(fields + '.length === 101');
   }
   try {
@@ -75,13 +75,18 @@ module.exports = async function checkPerformance(window, { openWorkspace, js, re
     await openWorkspace('Nginx 配置');
     await wait('!!document.querySelector(".ng-busy")');
     await openWorkspace('局域网快传');
-    await wait('document.querySelectorAll(".collab-inbox article").length === 249');
+    await wait('document.querySelector(".collab-inbox .collab-count")?.textContent === "249" && document.querySelectorAll(".collab-inbox article").length === 10');
+    await js('{ const select = document.querySelector(".collab-inbox nav select"); select.value = "24"; select.dispatchEvent(new Event("change", { bubbles:true })); }');
+    await wait('document.querySelectorAll(".collab-inbox article").length === 9 && document.querySelector(".collab-inbox").textContent.includes("条目 248")');
+    await js('{ const select = document.querySelector(".collab-inbox nav select"); select.value = "0"; select.dispatchEvent(new Event("change", { bubbles:true })); }');
+    await wait('document.querySelectorAll(".collab-inbox article").length === 10 && document.querySelector(".collab-inbox").textContent.includes("条目 0")');
     local.resolve();
     await wait('!document.querySelector(".ng-busy")');
     await openWorkspace('Nginx 配置');
     await wait('!!document.querySelector("[data-instance-id=\\"fast:new\\"]") && !document.querySelector(".ng-busy")');
     assert.equal(localReads, 2);
-    assert.equal(await js('document.querySelector("[data-instance-id=ng-0] code").textContent'), '…/ng-0/conf/nginx.conf');
+    assert.match(await js('document.querySelector("[data-instance-id=ng-0] .ng-instance-select").title'), /ng-0\/conf\/nginx.conf/);
+    await click('.ng-mode button[aria-label=字段配置]');
     await more();
     await setField(0, 'auto;');
     await wait(fields + '[0].matches("[aria-invalid=true]")');
@@ -92,7 +97,7 @@ module.exports = async function checkPerformance(window, { openWorkspace, js, re
     await wait('document.querySelector(".ng-center .host-progress summary")?.textContent.includes("失败 1")');
     await click('.ng-center .host-progress summary');
     await click('.ng-center .host-progress button');
-    await wait('document.querySelector("[data-instance-id=\\"slow:new\\"] .ng-instance-delete")?.disabled');
+    await wait('!!document.querySelector("[data-instance-id=\\"slow:new\\"] .ng-instance-select")');
     await click('.ng-center .host-progress summary');
     await wait('!document.querySelector(".ng-center .host-progress").open');
     assert.deepEqual([localReads, fastReads, slowReads, documents], [2, 1, 3, 1]);
@@ -110,44 +115,48 @@ module.exports = async function checkPerformance(window, { openWorkspace, js, re
     assert.equal(await js(fields + '.length'), 101);
     assert.ok(await js('document.activeElement === ' + fields + '[100]'));
     assert.deepEqual(await js('[0,1,100].map(i=>' + fields + '[i].value)'), ['auto;', '2500', 'extra/*.conf']);
-    assert.ok(await js(fields + '[0].matches("[aria-invalid=true]") && document.querySelector(".ng-file-tabs button").disabled'));
+    assert.ok(await js(fields + '[0].matches("[aria-invalid=true]") && document.querySelector(".ng-mode button[aria-label=全文编辑]").disabled'));
     await setField(0, 'auto');
     await setField(1, '100');
     await setField(100, 'conf/*.conf');
-    await wait('!document.querySelector(".ng-warning.ng-message")');
+    await wait('!document.querySelector(".ng-scope[data-dirty=true]")');
     await resize(390);
+    await click('.ng-browse-instances');
     await click('[data-instance-id="ng-1"] .ng-instance-select');
     await wait('document.querySelector(".ng-instance-heading h2")?.textContent.includes("ng-1") && !document.querySelector(".ng-busy")');
+    await click('.ng-mode button[aria-label=字段配置]');
     await more();
     await setField(0, 'auto;');
     await setField(1, '250');
     assert.ok(await js(fields + '.length === 101 && ' + fields + '[0].matches("[aria-invalid=true]")'));
     await setField(0, 'auto');
     await setField(1, '100');
-    await wait('!document.querySelector(".ng-warning.ng-message")');
+    await wait('!document.querySelector(".ng-scope[data-dirty=true]")');
 
     await resize(1340);
     await click('[data-instance-id="ng-0"] .ng-instance-select');
     await wait('document.querySelector(".ng-instance-heading h2")?.textContent.includes("ng-0") && !document.querySelector(".ng-busy")');
+    await click('[data-instance-id="slow:new"] .ng-instance-select');
+    await wait('document.querySelector(".ng-instance-heading .ng-instance-delete")?.disabled && document.querySelector(".ng-instance-heading h2")?.textContent.includes("slow:new")');
     await openWorkspace('局域网快传');
     await js('{const dt=new DataTransfer();dt.items.add(new File([new Uint8Array(5*1048576)],"report.bin"));const input=document.querySelector(".collab-compose input[type=file]");input.files=dt.files;input.dispatchEvent(new Event("change",{bubbles:true}))}');
     await click('.collab-compose .primary-button');
     await Promise.race([started.promise, new Promise((_, reject) => {
       setTimeout(() => reject(new Error('首个快传分块未收到')), 5000).unref();
     })]);
-    await wait('document.querySelector(".transfer-controls [role=status]")?.textContent.includes("report.bin · 0 B / 5.0 MiB")');
-    await click('.transfer-controls [role=status] button');
-    await wait('document.querySelector(".transfer-controls [role=status]")?.textContent.includes("正在暂停")');
+    await wait('document.querySelector(".transfer-queue [role=status]")?.textContent.includes("report.bin · 0 B / 5.0 MiB")');
+    await click('.transfer-queue [role=status] button');
+    await wait('document.querySelector(".transfer-queue [role=status]")?.textContent.includes("正在暂停")');
     part.resolve();
     await wait('!document.querySelector(".collab-compose .primary-button").disabled');
     assert.equal(offset, 1048576);
     await click('.collab-compose .primary-button');
-    await wait('document.querySelector(".transfer-controls [role=status]")?.textContent.includes("MiB /")');
+    await wait('document.querySelector(".transfer-queue [role=status]")?.textContent.includes("MiB /")');
     await js('window.originalIso=Date.prototype.toISOString; window.rowRenders=0; Date.prototype.toISOString=function(){if(+this===' + expires + ') window.rowRenders++;return window.originalIso.call(this)};void 0');
-    await wait('document.querySelector(".transfer-controls [role=status]")?.textContent.includes("3.0 MiB /")');
+    await wait('document.querySelector(".transfer-queue [role=status]")?.textContent.includes("3.0 MiB /")');
     assert.equal(await js('window.rowRenders'), 0, 'Chunk progress must not render the inbox');
     resume.resolve();
-    await wait('document.querySelectorAll(".collab-inbox article").length === 250 && !document.querySelector(".transfer-controls [role=status]")');
+    await wait('document.querySelector(".collab-inbox .collab-count")?.textContent === "250" && document.querySelectorAll(".collab-inbox article").length === 10 && !document.querySelector(".transfer-queue [role=status]")');
     await resize(390);
     assert.ok(await js('document.querySelector(".collab-inbox").scrollWidth <= document.querySelector(".collab-inbox").clientWidth+1'));
     await require('./navigation-helpers.cjs')(window).openSettings();

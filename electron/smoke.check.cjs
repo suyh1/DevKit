@@ -46,8 +46,11 @@ let tested = false;
 dialog.showSaveDialog = async () => ({ canceled: false, filePath: path.join(output, require('node:crypto').randomUUID() + '.txt') });
 const focusedRun = Object.entries(process.env).some(([key, value]) =>
   key.startsWith('DEVKIT_TEST_') && key.endsWith('_ONLY') && value === '1');
+// Both aggregate suites visit every enabled tool, including all isolated
+// provider UIs. Keep per-interaction deadlines independent of catalog size.
+const fullCatalog = process.env.DEVKIT_TEST_WORKBENCH_ONLY === '1' || process.env.DEVKIT_TEST_BASIC_TOOLS_ONLY === '1';
 const timeout = setTimeout(() => { console.error('Electron smoke check timed out'); app.exit(1); },
-  focusedRun && process.env.DEVKIT_TEST_WORKBENCH_ONLY !== '1' ? 600_000 : 1_800_000);
+  focusedRun && !fullCatalog ? 600_000 : 1_800_000);
 app.on('browser-window-created', (_event, window) => {
   window.webContents.on('console-message', event => { if (event.level === 'error') console.error(`Renderer: ${event.message}`); });
   window.webContents.once('did-finish-load', async () => {
@@ -104,12 +107,15 @@ app.on('browser-window-created', (_event, window) => {
             if (throughPage) {
               const page = '.official-plugin-page:not([hidden])';
               const card = page + ' [data-plugin-id="' + plugin.id + '"]';
-              await window.webContents.executeJavaScript('{ const open = document.querySelector(".sidebar-workspace [title=官方插件]"); open.focus(); open.click(); }');
-              await waitFor('!!document.querySelector(' + JSON.stringify(card + ' [data-plugin-action=install]') + ')');
+              await window.webContents.executeJavaScript('{ const open = document.querySelector(".sidebar [title=官方插件]"); open.focus(); open.click(); }');
+              await waitFor('!!document.querySelector("' + page + ' .official-plugin-toolbar")');
               await window.webContents.executeJavaScript('document.querySelector("' + page + ' [title*=devkit-plugin]").click()');
+              await waitFor('document.querySelector(".confirm-dialog[open] .plugin-review code")?.textContent === ' + JSON.stringify(plugin.filename));
+              await window.webContents.executeJavaScript('document.querySelector(".confirm-dialog[open] .confirm-discard").click()');
               await waitFor('!!document.querySelector(' + JSON.stringify(card + '[data-selected=true] [data-plugin-action=disable]') + ')');
+              await waitFor('!document.querySelector(".confirm-dialog[open]") && document.activeElement.dataset.pluginId === ' + JSON.stringify(plugin.id));
               await window.webContents.executeJavaScript('document.querySelector("' + page + ' [aria-label=返回上一页]").click()');
-              await waitFor('!document.querySelector(".official-plugin-page:not([hidden])") && document.activeElement.matches(".sidebar-workspace [title=官方插件]")');
+              await waitFor('!document.querySelector(".official-plugin-page:not([hidden])") && document.activeElement.matches(".sidebar [title=官方插件]")');
             } else assert.equal(await window.webContents.executeJavaScript('window.devkitPlugins.request("preview-import").then(item => window.devkitPlugins.request("import", { ...item, confirmSchedule: true }))'),plugin.id);
           } finally { dialog.showOpenDialog = pick; }
         };
@@ -285,7 +291,11 @@ app.on('browser-window-created', (_event, window) => {
       window.setMinimumSize(...originalMinimum);
       await window.webContents.executeJavaScript('[...document.querySelectorAll(".smart-suggestion")].find(button => button.textContent.includes("YAML")).click()');
       await waitFor('document.querySelector(".task-pane:not([hidden]) h1")?.textContent === "JSON ↔ YAML"');
-      assert.equal(await window.webContents.executeJavaScript('document.querySelector(".task-pane:not([hidden]) .field-mode button[aria-pressed=true]").value'), 'json-yaml');
+      const pane = '.task-pane:not([hidden])';
+      const current = selector => `document.querySelector(${JSON.stringify(pane + ' ' + selector)})`;
+      const js = code => window.webContents.executeJavaScript(code);
+      assert.equal(await js(`${current('select[aria-label=源格式]')}.value`), 'json');
+      assert.equal(await js(`${current('select[aria-label=目标格式]')}.value`), 'yaml');
       await window.webContents.executeJavaScript('document.querySelector(".task-pane:not([hidden]) .run-button").click()');
       await waitFor('document.querySelector(".task-pane:not([hidden]) .status-success") !== null');
       await waitFor('document.querySelector(".task-pane:not([hidden]) .output-card .cm-content")?.textContent.includes("9007199254740993")');
@@ -294,12 +304,17 @@ app.on('browser-window-created', (_event, window) => {
       await window.webContents.executeJavaScript('document.querySelector(".overview-library-entry").click()');
       await waitFor('!document.querySelector(".home-catalog").inert');
       await window.webContents.executeJavaScript('[...document.querySelectorAll("button")].find(button => button.getAttribute("aria-label") === "新建JSON 格式化任务").click()');
-      await waitFor('!!document.querySelector(".task-pane:not([hidden]) .editor-footer button")');
-      await window.webContents.executeJavaScript('[...document.querySelectorAll(".task-pane:not([hidden]) .editor-footer button")].find(button => button.textContent.includes("示例")).click()');
-      await window.webContents.executeJavaScript('document.querySelector(".task-pane:not([hidden]) .run-button").click()');
-      await waitFor('document.querySelector(".task-pane:not([hidden]) .status-success") !== null');
-      const tree = await window.webContents.executeJavaScript('document.querySelector(".task-pane:not([hidden]) .result-preview").textContent');
-      assert.match(tree, /DevKit/);
+      const selectExample = require('./plugin-test-suite.cjs').desktop('select-example');
+      const sampleAndRun = async () => {
+        await waitFor(`!!${current('.run-button')}`);
+        await selectExample(window, { optional: true });
+        const runButton = `[...document.querySelectorAll("${pane} .run-button")].find(button => button.checkVisibility() && !button.disabled)`;
+        await waitFor(`!!${runButton}`);
+        await js(`${runButton}.click()`);
+        await waitFor(`!!${current('.status-success')}`);
+      };
+      await sampleAndRun();
+      await waitFor(`${current('.doc-inspector .json-viewer')}?.textContent.includes("DevKit")`);
       const workerFile = (await fs.readdir(path.join(staging, 'dist', 'assets'))).find(name => /^tool\.worker-.*\.js$/.test(name));
       const runWorker = async (id, input, options) => window.webContents.executeJavaScript(`new Promise((resolve, reject) => { const worker = new Worker(${JSON.stringify(`devkit://app/assets/${workerFile}`)}, {type: 'module'}); const timeout = setTimeout(() => {worker.terminate(); reject(new Error('Worker timeout'))}, 5000); worker.onmessage = event => {clearTimeout(timeout); worker.terminate(); resolve(event.data)}; worker.onerror = event => {clearTimeout(timeout); worker.terminate(); reject(new Error(event.message))}; worker.postMessage(${JSON.stringify({ id, input, options })}); })`);
       const yaml = await runWorker('yaml', 'id: 9007199254740993\nname: 测试', { mode: 'yaml-json' });
@@ -343,36 +358,42 @@ app.on('browser-window-created', (_event, window) => {
       // Exercise the visible tool workspace, not only the worker transform API.
       const { openTool } = require('./navigation-helpers.cjs')(window);
       await require('./plugin-test-suite.cjs').desktop('catalog-samples').formatSample({ window, openTool, waitFor, fs, path, output });
-      const option = async (key, value) => {
-        await window.webContents.executeJavaScript(`document.querySelector('.task-pane:not([hidden]) .field-${key} button[value=${JSON.stringify(value)}]').click()`);
-        await waitFor(`document.querySelector('.task-pane:not([hidden]) .field-${key} button[aria-pressed=true]')?.value === ${JSON.stringify(value)}`);
+      const language = async (label, value) => {
+        const field = current('select[aria-label="' + label + '"]');
+        await waitFor(`${field}?.checkVisibility() && !${field}.disabled`);
+        await js(`{ const select = ${field}; select.value = ${JSON.stringify(value)};
+          select.dispatchEvent(new Event('change', { bubbles: true })); }`);
+        await waitFor(`${field}.value === ${JSON.stringify(value)} && !${field}.disabled`);
       };
-      const sampleAndRun = async () => {
-        await window.webContents.executeJavaScript('[...document.querySelectorAll(".task-pane:not([hidden]) .editor-footer button")].find(button => button.textContent.includes("示例"))?.click()');
-        await window.webContents.executeJavaScript('document.querySelector(".task-pane:not([hidden]) .run-button").click()');
-        await waitFor('document.querySelector(".task-pane:not([hidden]) .status-success") !== null');
+      const option = async (group, value) => {
+        const button = current(`${group} button[value="${value}"]`);
+        await waitFor(`${button}?.checkVisibility() && !${button}.disabled`);
+        await js(`${button}.click()`);
+        await waitFor(`${button}?.ariaPressed === 'true' && !${button}.disabled`);
       };
+      const generated = text => waitFor(`${current('.output-card .cm-content')}?.textContent.includes(${JSON.stringify(text)})`);
       await openTool('JSON 转类型');
-      await option('language', 'java');
-      await waitFor('!!document.querySelector(".task-pane:not([hidden]) .field-javaStyle")');
-      await option('javaStyle', 'record'); await sampleAndRun();
-      await waitFor('document.querySelector(".task-pane:not([hidden]) .output-card .cm-content")?.textContent.includes("public record Root")');
-      await option('language', 'ts');
-      await waitFor('!!document.querySelector(".task-pane:not([hidden]) .field-tsStyle")');
-      await option('tsStyle', 'type'); await sampleAndRun();
-      await waitFor('document.querySelector(".task-pane:not([hidden]) .output-card .cm-content")?.textContent.includes("export type Root")');
-      await option('language', 'java');
-      assert.equal(await window.webContents.executeJavaScript('document.querySelector(".task-pane:not([hidden]) .field-javaStyle button[aria-pressed=true]").value'), 'record');
+      await language('目标语言', 'java');
+      await option('[aria-label=生成风格]', 'record');
+      await sampleAndRun();
+      await generated('public record Root');
+      await language('目标语言', 'ts');
+      await option('[aria-label=类型风格]', 'type');
+      await generated('export type Root');
+      await language('目标语言', 'java');
+      await generated('public record Root');
+      assert.equal(await js(`${current('[aria-label=生成风格] button[aria-pressed=true]')}.value`), 'record');
       await openTool('类型转 JSON');
       await sampleAndRun();
-      await option('language', 'java'); await sampleAndRun();
-      await waitFor('document.querySelector(".task-pane:not([hidden]) .result-preview")?.textContent.includes("city")');
+      await language('输入语言', 'java');
+      await sampleAndRun();
+      await generated('city');
       await window.webContents.executeJavaScript('new Promise(resolve => setTimeout(resolve, 400))');
       await fs.writeFile(path.join(output, 'preview-type-conversion.png'), (await window.webContents.capturePage()).toPNG());
       for (const name of ['XML 格式化', 'GZip 压缩与解压', 'IPv4 子网计算', 'chmod 权限换算', 'ULID 生成与解析', '文本统计']) {
         await openTool(name); await sampleAndRun();
-        if (name === 'GZip 压缩与解压') { await option('mode', 'decompress'); await sampleAndRun(); }
-        if (name === 'ULID 生成与解析') { await option('mode', 'parse'); await sampleAndRun(); }
+        if (name === 'GZip 压缩与解压') { await option('.field-mode', 'decompress'); await sampleAndRun(); }
+        if (name === 'ULID 生成与解析') { await option('.field-mode', 'parse'); await sampleAndRun(); }
       }
       await window.webContents.executeJavaScript('new Promise(resolve => setTimeout(resolve, 200))');
       await fs.writeFile(path.join(output, 'preview-text-stats.png'), (await window.webContents.capturePage()).toPNG());

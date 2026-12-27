@@ -13,14 +13,14 @@ module.exports = async function inventoryNavigation(window, output) {
       return await Promise.race([contents.executeJavaScript(code, true), new Promise((_, reject) => {
         timeout = setTimeout(() => reject(new Error('库存窗口未响应 · ' + code.slice(0, 140))), 10000);
       })]);
-    } finally { clearTimeout(timeout); }
+    } catch (error) { throw new Error('Inventory expression: ' + code.slice(0,320),{cause:error}); } finally { clearTimeout(timeout); }
   };
   const { openWorkspace } = require('./navigation-helpers.cjs')(window);
   const size = window.getSize(), minimum = window.getMinimumSize();
   const previousTheme = await js('document.documentElement.getAttribute("data-theme")');
   const channels = [];
   let count = 2, terminalOpens = 0, pastedText = '';
-  let fixtureHostCount;
+  let fixtureHostCount, configurationRead;
   let logRevision = 0, failNextConnection = true;
   const fixtures = make => Array.from({length: count}, (_, i) => make(i));
   const state = instances => ({ revision: 1, platform: process.platform, directory: '/fixture', instances });
@@ -42,10 +42,17 @@ module.exports = async function inventoryNavigation(window, output) {
   }
   const jar = i => ({ id: 'service-' + i, name: '服务 ' + i, jar: '/fixture/' + i + '.jar',
     logMode: i % 2 ? 'console' : 'file', profiles: [], health: { type: 'none' }, restart: {}, jvmArgs: [], appArgs: [] });
-  const nginx = i => ({ id: 'ng-' + i, name: '网关 ' + i, main: '/fixture/' + i + '.conf', files: [], platform: 'any' });
+  const nginx = i => ({ id: 'ng-' + i, name: '网关 ' + i, main: '/fixture/' + i + '.conf', files: ['/fixture/common.conf'], platform: 'any' });
   function handle(channel, respond) {
     channels.push(channel);
-    contents.ipc.handle(channel, (_event, action, payload) => ({data: respond(action, payload)}));
+    contents.ipc.handle(channel, async (_event, action, payload) => {
+      if (channel === 'devkit:nginx' && action === nginxReadActions.configFiles && configurationRead) {
+        configurationRead.started = true;
+        const error = await configurationRead.promise;
+        if (error) return { error };
+      }
+      return { data: respond(action, payload) };
+    });
   }
   async function wait(expr) {
     for (let i = 0; i < 120; i++) {
@@ -82,6 +89,32 @@ module.exports = async function inventoryNavigation(window, output) {
     await wait(width < 500 ? 'innerWidth < 450' : 'innerWidth > 1200');
     await painted();
   }
+  async function delayedSelection(selector, deny) {
+    await wait(element(selector) + '?.matches(":enabled")');
+    await js(element(selector) + '.focus()');
+    const gate = Promise.withResolvers();
+    configurationRead = gate;
+    try {
+      contents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' });
+      contents.sendInputEvent({ type: 'char', keyCode: '\r' });
+      contents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' });
+      await wait('!!document.querySelector(".ng-busy")');
+      if (!deny) await js('document.querySelector(".ng-center .host-progress summary").focus()');
+    } finally {
+      gate.resolve(deny ? '模拟拒绝读取配置' : '');
+    }
+    await wait('!document.querySelector(".ng-busy")');
+    configurationRead = undefined;
+    assert.ok(gate.started, 'Read the selected instance through IPC');
+    await painted();
+    if (deny) {
+      assert.equal(await js('document.querySelector(".ng-message[role=alert]")?.textContent'), '模拟拒绝读取配置');
+      assert.equal(await js('document.activeElement === ' + element(selector)), true, 'Restore the failed selection for retry');
+    } else {
+      assert.equal(await js('document.querySelector(".ng-instance-heading h2")?.textContent.includes("网关 0")'), true);
+      assert.equal(await js('document.activeElement.matches(".ng-center .host-progress summary")'), true, 'A late selection must respect a newer focus choice');
+    }
+  }
   async function checkHostProgress(workspace) {
     const details = workspace + ' .host-progress', list = details + ' ul';
     await wait(element(details + ' summary') + '?.textContent.includes("已连接 ' + (hostCount() - 1) + '")');
@@ -97,13 +130,15 @@ module.exports = async function inventoryNavigation(window, output) {
     await click(details + ' summary');
   }
   async function checkDisclosure(selector, listSelector, items) {
+    const notice = selector.includes('.notice-list');
+    if (notice) listSelector = 'ol';
     const summary = selector + ' > summary', list = element(selector + ' > ' + listSelector);
     await wait(element(summary) + '?.textContent.includes("' + items + '")');
     assert.ok(await js('!' + element(selector) + '.open && ' + element(selector) + '.offsetHeight <= 40'));
     await click(summary);
     await wait(list + '.clientHeight > 0');
     assert.equal(await js(list + '.children.length'), items);
-    assert.ok(await js(list + '.clientHeight <= 120'));
+    assert.ok(await js(list + (notice ? '.clientHeight <= Math.min(innerHeight * 0.3 + 1,244)' : '.clientHeight <= 120')));
     const position = await js(`(() => {
       const title = ${element(summary)}, body = ${list};
       const before = title.getBoundingClientRect().top;
@@ -143,7 +178,7 @@ module.exports = async function inventoryNavigation(window, output) {
     const display = '.jar-output-dialog[open] pre';
     await js(element(trigger) + ".scrollIntoView({block:'center'})");
     await wait(visible(trigger));
-    const position = () => js(`[${element(trigger)}.getBoundingClientRect().top, ${element(trigger)}.closest('.workspace').scrollTop]`);
+    const position = () => js(`[${element(trigger)}.getBoundingClientRect().top, ${element(trigger)}.closest('.jar-directory').scrollTop]`);
     // Wait for the previous configuration dialog and row layout to settle after scrollIntoView.
     const settledPosition = async () => {
       let previous = await position();
@@ -166,8 +201,11 @@ module.exports = async function inventoryNavigation(window, output) {
       await painted();
       const nextRevision = logRevision + 1;
       await js("[...document.querySelectorAll('.jar-log-tools button')].find(b => b.textContent === '刷新日志').click()");
-      await wait(pre + '.textContent.includes("revision ' + nextRevision + '")');
+      await wait('document.querySelector(".jar-paused")?.textContent.includes("有新记录")');
+      assert.equal(await js(pre + '.textContent.includes("revision ' + nextRevision + '")'), false);
       assert.ok(Math.abs(await js(pre + '.scrollTop') - 40) <= 1, 'Refreshing preserves the history being read');
+      await js("[...document.querySelectorAll('.jar-log-tools button')].find(b => b.textContent === '回到底部').click()");
+      await wait(pre + '.textContent.includes("revision ' + nextRevision + '")');
     }
     await js(element(display) + '.scrollTop = ' + element(display) + '.scrollHeight');
     const close = '.jar-output-dialog header > button';
@@ -201,7 +239,7 @@ module.exports = async function inventoryNavigation(window, output) {
     handle('devkit:nginx', (action, payload) => {
       if (action === nginxReadActions.inventory) return inventory(payload, nginx);
       if (action === nginxReadActions.statuses) return [];
-      if (action === nginxReadActions.configFiles) return { files: [{path: '/fixture/' + payload.id.slice(3) + '.conf', content: 'events {}', hash: 'fixture'}], warnings: [] };
+      if (action === nginxReadActions.configFiles) return { files: [{path: '/fixture/' + payload.id.slice(3) + '.conf', content: 'events {}', hash: 'fixture'},{path:'/fixture/common.conf',content:'worker_processes auto;',hash:'second'}], warnings: [] };
     });
     handle('devkit:logs', (action, payload) => {
       if (action === 'sources' && payload?.hostId) return { sources: [], warnings: ['读取失败'] };
@@ -260,13 +298,13 @@ module.exports = async function inventoryNavigation(window, output) {
         }
       }
       await openWorkspace('Nginx 配置');
-      await wait('!!document.querySelector(".ng-instance-select")');
+      await wait('document.querySelector(".ng-center h1")?.textContent.trim() === "Nginx 配置"');
     }
     fixtureHostCount = undefined;
     for (count of [2, 100]) {
       await resize(1340);
       await openWorkspace('服务管理');
-      await wait('document.querySelector(".jar-summary strong")?.textContent === "' + count + '"');
+      await wait('document.querySelector(".jar-state-filter button[value=all]")?.textContent === "全部 ' + count + '"');
       for (const width of [1340, 390]) {
         await resize(width);
         const tabs = element('.workspace-tabs-group .task-tabs');
@@ -274,7 +312,7 @@ module.exports = async function inventoryNavigation(window, output) {
           'The moving tab highlight must not allocate a horizontal scrollbar during resize');
         await checkHostProgress('.jar-center');
         await click('.config-storage-trigger');
-        await wait(visible('.config-storage-dialog .pc-path button'));
+        await wait(visible('.config-storage-dialog .config-path-actions button'));
         assert.equal(await js(element('.config-storage-dialog select')), null);
         await click('.config-storage-dialog footer button');
         if (count === 100 && width === 1340) {
@@ -286,14 +324,22 @@ module.exports = async function inventoryNavigation(window, output) {
         await wait('!document.querySelector(".jar-instance") && document.querySelector(".jar-group-toggle").getAttribute("aria-expanded")==="false"');
         await click('.jar-group-toggle');
         await wait('document.querySelectorAll(".jar-instance").length === ' + Math.min(20,count));
-        const table = element('.jar-table-scroll');
-        assert.ok(await js(`${table}.scrollHeight <= ${table}.clientHeight + 1`), 'Service rows scroll with the workspace');
+        const list = element('.jar-directory');
+        if (count > 2) {
+          const before = await js(element('.jar-filters') + '.getBoundingClientRect().top');
+          assert.ok(await js(`${list}.scrollHeight > ${list}.clientHeight + 1`));
+          await js(`${list}.scrollTop = ${list}.scrollHeight`);
+          assert.equal(await js(element('.jar-filters') + '.getBoundingClientRect().top'), before);
+        }
         for (const index of [Math.max(0, count - 20), count - 1]) {
           const trigger = '[data-service-config="service-' + index + '"]';
+          const summary = '[data-service-id="service-' + index + '"] .jar-advanced summary';
+          await click(summary);
+          await wait(element(trigger) + '.checkVisibility()');
           await click(trigger);
           await wait(element('.jar-config-directory code') + '?.textContent === "/fixture/service-' + index + '"');
           await click('.jar-config-dialog header button');
-          await wait('document.activeElement === ' + element(trigger));
+          await wait('document.activeElement === ' + element(summary));
         }
         await serviceOutput(count - 2);
         await serviceOutput(count - 1);
@@ -305,12 +351,14 @@ module.exports = async function inventoryNavigation(window, output) {
       await resize(1340);
       await openWorkspace('日志中心');
       const sources = count === 2 ? 2 : 300;
+      await wait(visible('.log-sources') + ' || ' + visible('.log-stream-nav > button'));
+      if (!(await js(visible('.log-sources')))) await click('.log-stream-nav > button');
       await wait('document.querySelectorAll(".log-source-item").length === ' + sources);
       const source = '[data-source-id="log-' + (sources - 1) + '"]';
       await click(source);
       for (const width of [1340, 390]) {
         await resize(width);
-        await checkDisclosure('.log-sources .notice-list', 'ul', hostCount());
+        await checkDisclosure('.log-sources .notice-list', 'ol', hostCount());
         const pathDetails = '.log-source-item:has(' + source + ') .path-summary';
         await click(pathDetails + ' summary');
         await wait(element(pathDetails) + '.open && document.activeElement === ' + element(pathDetails + ' summary'));
@@ -328,26 +376,43 @@ module.exports = async function inventoryNavigation(window, output) {
       await resize(1340);
       await openWorkspace('Nginx 配置');
       await wait('!!document.querySelector(".ng-instance-select") && !document.querySelector(".ng-busy")');
-      await js("[...document.querySelectorAll('.ng-heading button')].find(b => b.textContent.trim() === '刷新').click()");
+      await click('.ng-more > button');
+      await js("[...document.querySelectorAll('.ng-heading button')].find(b => b.textContent.trim() === '刷新实例列表').click()");
       const target = '[data-instance-id="ng-' + (count - 1) + '"] .ng-instance-select';
       for (const width of [1340, 390]) {
         await resize(width);
         await checkHostProgress('.ng-center');
+        if (width === 390) await click('.ng-browse-instances');
+        if (width === 1340 && count === 2) await delayedSelection(target, true);
+        const selectedTitle = 'document.activeElement.matches(".ng-instance-heading h2") && ' +
+          'document.activeElement.textContent.includes("网关 ' + (count - 1) + '") && ' + visible('.ng-instance-heading h2');
         await click(target);
-        await wait('document.activeElement.matches(".ng-instance-heading h2") && ' + visible('.ng-instance-heading h2'));
+        await wait(selectedTitle);
+        await painted();
+        assert.equal(await js(selectedTitle), true, 'The selected instance title must keep focus after commit');
+        if (width === 1340 && count === 2) {
+          await delayedSelection('[data-instance-id="ng-0"] .ng-instance-select', false);
+          await click(target);
+          await wait(selectedTitle);
+        }
         if (width===390) {
+          await click('.ng-mode button[aria-label=全文编辑]');
+          await wait('!!document.querySelector(".ng-source:not([hidden]) .cm-content")');
           await click('.ng-browse-files');
           await wait(visible('dialog[open] .ng-file-picker button'));
           await click('dialog[open] .ng-file-picker button');
-          await wait('!document.querySelector(".ng-file-picker") && document.activeElement.matches(".ng-browse-files")');
+          await wait('!document.querySelector(".ng-file-picker") && document.activeElement.matches(".ng-source .cm-content")');
+          await click('.ng-browse-instances');
+          await wait('document.activeElement === ' + element(target) + ' && ' + visible(target));
+          await click('.ng-directory-dialog [aria-label=返回配置]');
+          await wait('!document.querySelector(".ng-directory-dialog[open]")');
         } else {
-          await click('.ng-fold-files');
-          await wait('!document.querySelector(".ng-file-tabs").getClientRects().length');
-          await click('.ng-fold-files');
           await wait('document.querySelector(".ng-file-tabs").getClientRects().length>0');
+          await click('.ng-file-tabs button:nth-of-type(2)');
+          await wait('document.querySelector(".ng-file-title").textContent.includes("common.conf")');
+          await js(element(target) + '.focus()');
+          await wait('document.activeElement === ' + element(target) + ' && ' + visible(target));
         }
-        await js("[...document.querySelectorAll('.ng-detail button')].find(b => b.textContent === '返回实例列表').click()");
-        await wait('document.activeElement === ' + element(target) + ' && ' + visible(target));
       }
       await js("location.hash = '#nginx/ng-0'");
       await wait('document.activeElement.matches(".ng-instance-heading h2") && document.activeElement.textContent.includes("网关 0")');
@@ -410,6 +475,13 @@ module.exports = async function inventoryNavigation(window, output) {
             contents.sendInputEvent({ type: 'char', keyCode: '\r' });
             contents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' });
             await wait('document.querySelector(".notice-stack")?.textContent.includes("SSH 已连接")');
+            await wait(`(() => {
+              const viewport = document.querySelector('.lan-xterm-viewport');
+              const screen = viewport?.querySelector('.xterm-screen')?.getBoundingClientRect();
+              if (!screen?.width) return false;
+              const inner = viewport.getBoundingClientRect();
+              return screen.right <= inner.right + 1 && screen.bottom <= inner.bottom + 1;
+            })()`);
             // Notifications pause under the pointer; leave the stack before checking auto-dismiss.
             contents.sendInputEvent({ type: 'mouseMove', x: 5, y: 5 });
             await new Promise(resolve => setTimeout(resolve, 1800));
@@ -459,6 +531,10 @@ module.exports = async function inventoryNavigation(window, output) {
           assert.equal(pastedText, 'paste test');
           assert.equal(terminalOpens, opened);
           await js("document.querySelector('.lan-terminal-tabs .icon-button').click()");
+          await wait('document.activeElement === ' + element(summary) + ' && ' + visible(summary));
+          // Closing a session restores the focus row on the next layout pass.
+          // Check its settled position before scrolling to another host.
+          await painted();
           await wait('document.activeElement === ' + element(summary) + ' && ' + visible(summary));
         }
       }

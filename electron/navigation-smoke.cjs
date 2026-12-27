@@ -30,11 +30,29 @@ module.exports = async function navigationSmoke(window, output) {
   const size = window.getSize(), minimum = window.getMinimumSize();
   window.setMinimumSize(360, 600);
   window.show(); window.focus(); window.webContents.focus();
+  const firstWorkspaceAction = 'document.querySelector(".workspace-menu .action-popover:popover-open button:enabled")';
+  await wait('!!document.querySelector(".workspace-menu > button")');
+  await js('document.querySelector(".workspace-menu > button").focus()');
+  await key('Enter');
+  await wait(firstWorkspaceAction + ' === document.activeElement');
+  // Chromium can coalesce both toggle events. The reopened menu still owns focus.
+  await js(`{
+    const trigger = document.querySelector('.workspace-menu > button');
+    trigger.popoverTargetElement.hidePopover();
+    trigger.focus();
+    trigger.click();
+  }`);
+  await wait(firstWorkspaceAction + ' === document.activeElement');
+  await key('Escape');
+  await wait('document.activeElement === document.querySelector(".workspace-menu > button")');
   window.setMinimumSize(320, 340);
   window.setContentSize(844, 390);
+  await wait('document.querySelector(".sidebar").inert');
+  await js(`document.querySelector('.topbar button[aria-label="展开导航"]').click()`);
+  await wait('document.querySelector(".sidebar[aria-modal=true]") && document.querySelector("main").inert');
   await settle();
   assert.equal(await js(`(() => {
-    const panel = document.querySelector('.sidebar'), settings = panel.querySelector('.sidebar-bottom button');
+    const panel = document.querySelector('.sidebar'), settings = panel.querySelector('.sidebar-bottom button[title=设置]');
     const nav = panel.querySelector('.category-navigation');
     if (nav.getBoundingClientRect().bottom > settings.getBoundingClientRect().top + 1) return false;
     settings.scrollIntoView({ block: 'center', behavior:'instant' });
@@ -42,6 +60,9 @@ module.exports = async function navigationSmoke(window, output) {
     return settings.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2));
   })()`), true, 'Short sidebars scroll to settings without covering the shared or tool groups');
   await js("document.querySelector('.sidebar').scrollTop = 0");
+  await key('Escape');
+  await wait('document.querySelector(".sidebar").inert && !document.querySelector("main").inert');
+  assert.equal(await js('document.activeElement.getAttribute("aria-label")'), '展开导航');
   window.setMinimumSize(360, 600);
   const report = [];
   const originalStyle = await js('document.documentElement.dataset.themeStyle');
@@ -93,7 +114,12 @@ module.exports = async function navigationSmoke(window, output) {
             panelOverflow:panel.scrollWidth>panel.clientWidth,
             listScrollable:panel.querySelector('nav').scrollHeight>panel.querySelector('nav').clientHeight };
         })()`);
-        assert.deepEqual(geometry.positions, positions, 'Opening a category must not move the entrances');
+        if (width < 1024) {
+          assert.equal(await js('document.querySelector(".category-list").hidden'), true, 'The inline list replaces the drawer menu');
+          assert.equal(await js('document.querySelector(".sidebar").contains(document.activeElement)'), true);
+        } else {
+          assert.deepEqual(geometry.positions, positions, 'Opening a category must not move the entrances');
+        }
         assert.ok(geometry.left >= 0 && geometry.right <= geometry.width && geometry.top >= 0 && geometry.bottom <= geometry.height, `${theme} ${width} ${entrance.key}: panel fits ${JSON.stringify(geometry)}`);
         assert.ok(geometry.toolCount > 0);
         assert.equal(geometry.focused, true);
@@ -101,7 +127,7 @@ module.exports = async function navigationSmoke(window, output) {
         assert.equal(geometry.panelOverflow, false);
         report.push({ theme, viewport:width, category:entrance.key, ...geometry });
         if (width === 1440 && entrance.key === 'data') await fs.writeFile(path.join(output, `navigation-${theme}.png`), (await window.webContents.capturePage()).toPNG());
-        await js('document.querySelector(\'button[aria-label="关闭分类工具面板"]\').click()');
+        await js(`document.querySelector('button[aria-label="${width < 1024 ? "返回工具分类" : "关闭分类工具面板"}"]').click()`);
         await wait('!document.querySelector(".category-panel")');
         assert.equal(await js('document.activeElement.dataset.category'), entrance.key);
       }
@@ -121,8 +147,12 @@ module.exports = async function navigationSmoke(window, output) {
   await open('data');
   await js('[...document.querySelectorAll(".category-tool")].at(-1).focus()');
   await key('Tab');
+  assert.equal(await js('document.activeElement.title'), '新建独立任务');
+  await key('Tab');
+  assert.ok(await js('document.activeElement.hasAttribute("aria-pressed")'));
+  await key('Tab');
   await wait('!document.querySelector(".category-panel")');
-  assert.equal(await js('document.activeElement.title'), '设置', 'Tab must leave the non-modal panel');
+  assert.equal(await js('document.activeElement === document.querySelector(".sidebar-bottom button")'), true, 'Tab must reach the first control after the non-modal panel');
   await open('data');
   await js('document.querySelector(\'.category-trigger[data-category="data"]\').click()');
   await wait('!document.querySelector(".category-panel")');
@@ -180,7 +210,8 @@ module.exports = async function navigationSmoke(window, output) {
   assert.equal(await js('document.activeElement === [...document.querySelectorAll("#shared-sidebar-panel .category-tool")].at(-1)'), true);
   await js('document.querySelector(`#shared-sidebar-panel .category-tool[title="远程主机与终端"]`).focus()');
   await key('Enter');
-  await wait('document.querySelector(".workspace:not([hidden]) .lan-heading h1")?.textContent === "远程主机与终端"');
+  await wait('document.querySelector(".breadcrumb strong")?.textContent === "远程主机与终端" && ' +
+    '!!document.querySelector("#panel-lan-hosts:not([hidden]) .lan-connections .lan-heading-actions, #panel-lan-hosts:not([hidden]) .lan-heading .lan-heading-actions")');
   await wait(`!document.querySelector('${sharedPanel}')`);
   await js(`document.querySelector('${sharedTrigger}').click()`);
   await wait(`document.querySelector('${sharedPanel}')?.contains(document.activeElement)`);
@@ -292,7 +323,8 @@ module.exports = async function navigationSmoke(window, output) {
   };
   window.setContentSize(1280, 844);
   await settle();
-  await click('.topbar button[aria-label="收起导航"]');
+  assert.equal(await js('document.querySelector(".app").classList.contains("sidebar-collapsed")'), true,
+    'Resizing out of the drawer preserves the desktop rail preference');
   await click('.shared-nav-trigger');
   await wait(`!!document.querySelector('${topMenu}:popover-open')`);
   await click(topMenu + ' button[value=custom]');
@@ -328,8 +360,11 @@ module.exports = async function navigationSmoke(window, output) {
   assert.equal(await js(dialogOpen), true, 'Esc cancels the active drag before closing the dialog');
   assert.deepEqual(await js(draftOrder), draggedOrder);
   await key('Space');
+  await wait('!!document.querySelector(".shared-order-preview")');
   await key('Up');
+  await wait('[...document.querySelectorAll("[role=status]")].some(status => status.textContent === "目标位置为第 4 位")');
   await key('Space');
+  await wait('!document.querySelector(".shared-order-preview")');
   const keyboardOrder = [...defaultOrder.slice(1, 4), first, ...defaultOrder.slice(4)];
   assert.deepEqual(await js(draftOrder), keyboardOrder, 'Keyboard dragging can move a row');
 
@@ -344,7 +379,11 @@ module.exports = async function navigationSmoke(window, output) {
   await js('document.querySelector(".shared-order-footer .run-button").focus()');
   await key('Enter');
   await wait(`!(${dialogOpen})`);
-  assert.equal(await js('document.activeElement.matches(".shared-nav-trigger")'), true);
+  await wait(`document.querySelector('${topMenu}:popover-open')?.contains(document.activeElement)`);
+  await waitForLayout(topMenu);
+  assert.equal(await js('document.activeElement.querySelector("strong")?.textContent'), keyboardOrder[0]);
+  await key('Escape');
+  await click('.topbar button[aria-label="展开导航"]');
   const updatedOrder = [keyboardOrder[0], last, ...keyboardOrder.slice(1, -1)];
   await click(sharedTrigger);
   await wait(`!!document.querySelector('${sharedPanel}:popover-open')`);
@@ -394,23 +433,24 @@ module.exports = async function navigationSmoke(window, output) {
   await key('Escape');
   await wait(`!(${dialogOpen})`);
   assert.equal(await js('document.querySelector(".sidebar").inert'), false, 'Esc closes only the order dialog');
-  assert.equal(await js(`document.activeElement.matches('${sharedTrigger}')`), true);
-  await click(sharedTrigger);
-  await wait(`!!document.querySelector('${sharedPanel}.category-panel-inline')`);
+  await wait(`document.querySelector('${sharedPanel}.category-panel-inline')?.contains(document.activeElement)`);
   assert.deepEqual(await js(listOrder(sharedPanel)), updatedOrder, 'Esc discards the reset draft');
   await click(`${sharedPanel} .shared-sort-action`);
   await wait(dialogOpen);
   await click('.shared-order-footer .text-button');
   await click('.shared-order-footer .run-button');
   await wait(`!(${dialogOpen})`);
-  await click(sharedTrigger);
-  await wait(`!!document.querySelector('${sharedPanel}.category-panel-inline')`);
+  await wait(`document.querySelector('${sharedPanel}.category-panel-inline')?.contains(document.activeElement)`);
   assert.deepEqual(await js(listOrder(sharedPanel)), defaultOrder);
   await key('Escape');
   await key('Escape');
   await js('document.querySelector(\'button[aria-label="关闭通知"]\')?.click()');
   await js('document.documentElement.dataset.theme="light"');
   window.setSize(...size); window.setMinimumSize(...minimum);
+  if (process.env.DEVKIT_TEST_NAVIGATION_ONLY === '1') {
+    await require('./task-status-smoke.cjs')(window, output, { js, wait, key });
+    await require('./file-share-picker-smoke.cjs')(window, output, { js, wait, key });
+  }
   await fs.writeFile(path.join(output, 'navigation-report.json'), JSON.stringify(report, null, 2));
   console.log('Navigation passed: category popovers, responsive menus, shared order dragging, scrolling, position selection, keyboard focus, persistence, cancel and reset.');
 };

@@ -55,7 +55,7 @@ module.exports = async function componentAdaptations(window) {
     await js(`document.getElementById(${JSON.stringify(id)}).parentElement.querySelector('.tab-close').click()`);
     await wait(`!document.getElementById(${JSON.stringify(id)})`);
   }
-  await js("document.querySelector('.sidebar-bottom .nav-item').click()");
+  await js("document.querySelector('.sidebar-bottom button[title=设置]').click()");
   await wait("!!document.querySelector('.font-slider input')");
   const size = await js("document.querySelector('.font-slider input').valueAsNumber");
   const next = size === 18 ? 17 : size + 1;
@@ -64,7 +64,8 @@ module.exports = async function componentAdaptations(window) {
       `{ const input = document.querySelector('.font-slider input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${value}); input.dispatchEvent(new Event('input',{bubbles:true})); }`,
     );
     await wait(
-      `document.querySelector('.font-slider output').textContent === '${value} px' && document.querySelector('.font-slider code').style.fontSize === '${value}px'`,
+      `document.querySelector('.font-slider output').textContent === '${value} px' &&
+       getComputedStyle(document.querySelector('pre[aria-label="编辑器示例"] code')).fontSize === '${value}px'`,
     );
   }
   await setSize(next);
@@ -76,20 +77,22 @@ module.exports = async function componentAdaptations(window) {
   // The color workbench is now a separate chunk. Wait for its actual field,
   // not just the task tab, before exercising the native value setter.
   await wait("!!document.querySelector('.task-pane:not([hidden]) input[aria-label=主颜色]')");
-  const values = "Array.from(document.querySelectorAll('.color-saved code'), element => element.textContent)";
+  await js("[...document.querySelectorAll('.task-pane:not([hidden]) .color-commands button')].find(b=>b.textContent==='我的收藏色').click()");
+  await wait("!!document.querySelector('.task-pane:not([hidden]) .color-favorites')");
+  const values = "Array.from(document.querySelectorAll('.task-pane:not([hidden]) .color-saved code'), element => element.textContent)";
   for (const hex of ['#214761', '#D06F40']) {
     await js(
       `{ const input = document.querySelector('input[aria-label=主颜色]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(hex)}); input.dispatchEvent(new Event('input',{bubbles:true})); }`,
     );
     await js(
-      "[...document.querySelectorAll('button')].find(button => button.textContent === '收藏主颜色').click()",
+      "[...document.querySelectorAll('.task-pane:not([hidden]) button')].find(button => button.textContent === '收藏主颜色').click()",
     );
     await wait(values + '.includes(' + JSON.stringify(hex) + ')');
   }
   const original = await js(values);
   const clickColor = (label) =>
     js(
-      `[...document.querySelectorAll('.color-favorites button')].find(button => button.textContent === ${JSON.stringify(label)}).click()`,
+      `[...document.querySelectorAll('.task-pane:not([hidden]) .color-favorites button')].find(button => button.textContent === ${JSON.stringify(label)}).click()`,
     );
   await clickColor('清空');
   await clickColor('取消');

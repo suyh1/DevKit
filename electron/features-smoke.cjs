@@ -38,58 +38,78 @@ module.exports = async function featuresSmoke(window, output) {
   const pane = '.task-pane:not([hidden])';
   await openTool('文本与 JSON 差异');
   await js(`document.querySelector('${pane} .field-mode button[value=json]').click()`); await wait(`!!document.querySelector('${pane} .field-arrayKey')`);
-  await click('示例', `${pane} .input-card`); await click('对比结构', pane);
-  await wait(`document.querySelector('${pane} .json-diff-result')?.textContent.includes('9007199254740993')===false && document.querySelector('${pane} .status-success')`);
-  assert.match(await js(`document.querySelector('${pane} .json-diff-result').textContent`), /name/);
+  await click('填入示例', `${pane} .rp-commands`); await click('对比结构', pane);
+  await wait(`document.querySelector('${pane} .dc-view')?.textContent.includes('9007199254740993')===false && document.querySelector('${pane} .status-success')`);
+  assert.match(await js(`document.querySelector('${pane} .dc-view').textContent`), /name/);
   await snap('features-json-diff-light');
   await fill(pane + ' .field-ignorePaths input', '$.name');
   await click('对比结构', pane);
-  await wait(`document.querySelector('${pane} .json-diff-result')?.textContent.includes('已忽略 1 项')`);
+  await wait(`document.querySelector('${pane} .dc-nav')?.textContent.includes('已忽略 1 项')`);
   await js(`document.querySelector('${pane}').closest('.workspace-stage').querySelector('.task-tabs')?.click()`);
   await js('[...document.querySelectorAll(".tab-close")].forEach(button=>button.click())');
   await openTool('哈希计算');
-  await js(`{const panel=document.querySelector('${pane} .devkit-panel');panel.open=true;const files=new DataTransfer();files.items.add(new File([Uint8Array.of(0,255,128)],'bytes.bin'));const input=panel.querySelector('input[type=file]');input.files=files.files;input.dispatchEvent(new Event('change',{bubbles:true}));}`);
+  await click('文件与清单', pane);
+  await click('文件校验与清单核对', pane);
+  await wait(`document.querySelector('${pane} .checksum-panel[open]')`);
+  await js(`{const panel=document.querySelector('${pane} .checksum-panel');const files=new DataTransfer();files.items.add(new File([Uint8Array.of(0,255,128)],'bytes.bin'));const input=panel.querySelector('input[type=file]');input.files=files.files;input.dispatchEvent(new Event('change',{bubbles:true}));}`);
   const hex = require('node:crypto').createHash('sha256').update(Buffer.from([0,255,128])).digest('hex');
-  await wait(`document.querySelector('${pane} .devkit-panel')?.textContent.includes('${hex}')`);
-  await js(`{const files=new DataTransfer();files.items.add(new File(['${hex}  bytes.bin\\n${hex}  missing.bin\\n'],'SHA256SUMS'));const el=document.querySelectorAll('${pane} .devkit-panel input[type=file]')[1];el.files=files.files;el.dispatchEvent(new Event('change',{bubbles:true}));}`);
-  await wait(`document.querySelector('${pane} .devkit-panel')?.textContent.includes('清单一致') && document.querySelector('${pane} .devkit-panel')?.textContent.includes('缺少文件 · missing.bin')`);
+  await wait(`document.querySelector('${pane} .checksum-panel')?.textContent.includes('${hex}')`);
+  await js(`{const files=new DataTransfer();files.items.add(new File(['${hex}  bytes.bin\\n${hex}  missing.bin\\n'],'SHA256SUMS'));const el=document.querySelector('${pane} .checksum-panel input[aria-label="导入 SHA256SUMS"]');el.files=files.files;el.dispatchEvent(new Event('change',{bubbles:true}));}`);
+  await wait(`document.querySelector('${pane} .checksum-panel')?.textContent.includes('清单一致') && document.querySelector('${pane} .checksum-panel')?.textContent.includes('缺少文件 · missing.bin')`);
+  await click('返回清单', pane+' .checksum-panel');
   await js('[...document.querySelectorAll(".tab-close")].forEach(button=>button.click())');
   await openTool('JSON 格式化');
   await require('./result-details-smoke.cjs')({ js, wait, fill, click, pane });
-  await js(`document.querySelector('${pane} .recipe-panel').open=false`);
-  await click('示例', pane + ' .input-card');
-  await js(`[...document.querySelectorAll('${pane} details')].find(d => d.querySelector('summary')?.textContent==='工具处理流程').open=true`);
+  await click('返回流程', pane);
+  await js(`document.querySelector('${pane} .recipe-panel > header button').click()`);
+  await js(`document.querySelector('${pane} .rp-input-menu button').click()`);
+  await click('填入示例', pane+' .rp-input-menu');
+  await click('工具处理流程', pane);
   await click('追加步骤', pane);
-  await fill(pane + ' .devkit-panel .field-path input', '$');
-  await fill(pane + ' .devkit-panel input[maxlength="80"]','冒烟测试流程');
+  await fill(pane + ' .recipe-panel .field-path input', '$');
+  await fill(pane + ' .recipe-panel input[maxlength="80"]','冒烟测试流程');
   await click('保存流程', pane);
   await click('移除此步', pane);
-  await js(`{const select=document.querySelector('${pane} .devkit-panel select');select.value='冒烟测试流程';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
+  await js(`{const select=document.querySelector('${pane} .recipe-library select');select.value='冒烟测试流程';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
   await click('用当前原文运行', pane);
-  await wait(`document.querySelector('${pane} .devkit-panel')?.textContent.includes('2. JSON 路径提取 · 完成')`);
-  await wait(`document.querySelector('${pane} .devkit-panel')?.textContent.includes('1. JSON 格式化 · 完成')`);
-  await js(`document.querySelector('${pane} .regression-cases').closest('details').open=true`);
-  await click('新增样例', pane);
-  for (const [steps, cases] of [[2, 1], [12, 30]]) {
-    for (let i = await js(`document.querySelectorAll('${pane} .recipe-step').length`); i < steps; i++) await click('追加步骤', pane);
-    for (let i = await js(`document.querySelectorAll('${pane} .case-rows > fieldset').length`); i < cases; i++) await click('新增样例', pane);
-    await wait(`document.activeElement === document.querySelector('${pane} .case-rows > fieldset:last-child textarea')`);
+  await wait(`document.querySelector('${pane} .recipe-panel')?.textContent.includes('JSON 路径提取 · 完成')`);
+  await wait(`document.querySelector('${pane} .recipe-steps')?.textContent.includes('JSON 格式化 · 完成')`);
+  const panel = pane + ' .recipe-panel';
+  const current = selector => `document.querySelector('${panel} ${selector}')`;
+  async function checkLayout(list, count, focused) {
+    await wait(`document.activeElement === ${current(focused)}`);
     for (const width of [390, 1440]) {
       window.setSize(width, 1000);
       await wait(width < 400 ? 'innerWidth < 420' : 'innerWidth > 1200');
+      await wait(`${current('.recipe-switch')}.options.length === ${count}`);
       assert.ok(await js(`(() => {
-        const panel = document.querySelector('${pane} .recipe-panel');
-        const precedes = (action, list) => {
-          const r = action.getBoundingClientRect();
-          return r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= list.getBoundingClientRect().top + 1;
-        };
-        const stepList = panel.querySelector('.recipe-steps'), caseList = panel.querySelector('.case-rows');
-        return precedes(panel.querySelector('.recipe-actions .run-button'), stepList)
-          && precedes(panel.querySelector('.regression-cases > button'), caseList)
-          && (${steps} < 12 || (stepList.scrollHeight > stepList.clientHeight && caseList.scrollHeight > caseList.clientHeight));
-      })()`), `Recipe controls with ${steps} steps and ${cases} cases at ${width}px`);
+        const panel = document.querySelector('${panel}');
+        const items = panel.querySelector('${list}');
+        const picker = panel.querySelector('.recipe-switch');
+        const r = panel.querySelector('footer .run-button').getBoundingClientRect();
+        const body = panel.querySelector('.pc-modal-body');
+        return r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight
+          && r.top >= body.getBoundingClientRect().bottom - 1 && body.scrollWidth <= body.clientWidth + 1
+          && items.childElementCount === ${count}
+          && (innerWidth < 420 ? picker.offsetWidth > 0 && !items.offsetWidth
+            : !picker.offsetWidth && (${count} < 12 || items.scrollHeight > items.clientHeight));
+      })()`), `Recipe ${list} with ${count} items at ${width}px`);
     }
   }
+  let previous = 0;
+  for (const [steps, cases] of [[2, 1], [12, 30]]) {
+    for (let i = await js(`${current('.recipe-steps')}.childElementCount`); i < steps; i++) await click('追加步骤', panel);
+    if (steps === 2) await js(`${current('.recipe-step header select')}.focus()`);
+    await checkLayout('.recipe-steps',steps,'.recipe-step header select');
+    await js(`${current('[data-scene=samples]')}.click()`);
+    for (let i=previous; i<cases; i++) await click('新增样例', panel);
+    previous = cases;
+    await checkLayout('.sample-index',cases,'.recipe-pair textarea');
+    await snap('recipe-' + cases + '-samples');
+    await click('返回流程',panel);
+    await wait(`document.activeElement === ${current('[data-scene=samples]')}`);
+  }
+  await js(`${current('header button')}.click()`);
   await js('[...document.querySelectorAll(".tab-close")].forEach(button=>button.click())');
   await require('./plugin-test-suite.cjs').desktop('catalog-samples').features({ openTool, click, pane, fill, wait, js, snap });
   await js('[...document.querySelectorAll(".tab-close")].forEach(button=>button.click())');
@@ -103,15 +123,35 @@ module.exports = async function featuresSmoke(window, output) {
   try {
     const base = `http://127.0.0.1:${server.address().port}`;
     await openWorkspace('HTTP 调试');
-    await js('document.querySelector(".http-product-tabs [aria-selected=true]").dispatchEvent(new KeyboardEvent("keydown",{key:"End",bubbles:true}))');
+    await js('document.querySelector(".http-product-tabs [aria-selected=true]").dispatchEvent(new KeyboardEvent("keydown",{key:"Home",bubbles:true}))');
     await wait('document.activeElement.textContent === "快速请求" && document.activeElement.tabIndex === 0');
     await wait('!!document.querySelector(\'.http-workspace:not([hidden])\')');
     await click('配置 JSON', '.http-request');
     const config = JSON.stringify({ method: 'POST', url: base + '/echo?token=secret-test', headers: { Authorization: 'Bearer secret-test' } }).slice(0, -1) + ',"body":{"id":9007199254740993,"name":"中文"}}';
-    await editor('.http-request .cm-content', config); await fill('input[aria-label="请求名称"]', '本地回显');
+    const saveRequest = async (sensitive, name) => {
+      await click('保存请求', '.http-quick-actions');
+      await wait('!!document.querySelector(".http-save-dialog[open]")');
+      if (name) await fill('input[aria-label="请求名称"]', name);
+      if (await js('document.querySelector(".http-sensitive input").checked') !== sensitive) {
+        await js('document.querySelector(".http-sensitive input").click()');
+      }
+      await click('保存到集合', '.http-save-dialog');
+      await wait('!document.querySelector(".http-save-dialog[open]")');
+    };
+    const openCollection = async () => {
+      await js('document.querySelector(".http-collection-toggle").click()');
+      await wait('!!document.querySelector(".http-library-dialog[open] .http-collection")');
+    };
+    const closeCollection = async () => {
+      await js('document.querySelector(".http-library-dialog[open]>header button").click()');
+      await wait('!document.querySelector(".http-library-dialog[open]")');
+    };
+    await editor('.http-request .cm-content', config);
     await click('发送请求', '.http-main'); await wait('document.querySelector(".http-response")?.textContent.includes("201")');
+    await click('结构视图', '.http-response');
+    await wait('!!document.querySelector(".http-response .json-data-scroll")');
     assert.ok(await js('document.querySelector(".http-response .json-data-scroll").textContent.includes("9007199254740993")'));
-    await click('保存请求', '.http-main'); await wait('document.querySelectorAll(".http-collection [data-motion-key]").length===1');
+    await saveRequest(false, '本地回显'); await openCollection(); await wait('document.querySelectorAll(".http-collection [data-motion-key]").length===1');
     assert.ok(await js(`(() => {
       const panel = document.querySelector('.http-collection');
       return panel.querySelector('.feature-toolbar').getBoundingClientRect().bottom <= panel.querySelector('[data-motion-key]').getBoundingClientRect().top + 1;
@@ -121,6 +161,8 @@ module.exports = async function featuresSmoke(window, output) {
     await fill('input[aria-label="搜索请求集合"]', '');
     assert.equal(await js('localStorage.getItem("devkit:http-collection").includes("secret-test")'), false);
     assert.equal(await js('localStorage.getItem("devkit:http-collection").includes("9007199254740993")'), false);
+    await snap('features-http-collection');
+    await closeCollection();
     await snap('features-http-light');
     for (const theme of ['light', 'dark']) {
       await js(`document.documentElement.dataset.theme=${JSON.stringify(theme)}`);
@@ -131,7 +173,8 @@ module.exports = async function featuresSmoke(window, output) {
       }
     }
     window.setSize(1440, 1000); await js('document.documentElement.dataset.theme="light"');
-    await js('document.querySelector(".http-sensitive input").click()'); await click('保存请求', '.http-main');
+    await saveRequest(true);
+    await openCollection();
     await js(`(() => {
       const input = document.querySelector('input[aria-label="导入请求集合"]');
       const data = JSON.parse(localStorage.getItem('devkit:http-collection'));
@@ -147,7 +190,7 @@ module.exports = async function featuresSmoke(window, output) {
     for (const width of [1440, 390]) {
       window.setSize(width, 1000);
       await wait(width < 400 ? 'innerWidth < 420' : 'innerWidth > 1200');
-      if (width === 390) await js('document.querySelector(".http-collection-toggle").click()');
+      if (width === 390) await openCollection();
       await wait('document.querySelector(".http-collection").offsetWidth > 0 && document.querySelectorAll(".http-collection [data-motion-key]").length === 10');
       assert.ok(await js(`(() => {
         const panel = document.querySelector('.http-collection');
@@ -161,7 +204,7 @@ module.exports = async function featuresSmoke(window, output) {
       await fill('input[aria-label="搜索请求集合"]', '集合长列表 98');
       await wait('document.querySelectorAll(".http-collection [data-motion-key]").length === 1 && !document.querySelector(\'[aria-label="请求集合分页"]\')');
       await fill('input[aria-label="搜索请求集合"]', '');
-      if (width === 390) await js('document.querySelector(\'[aria-label="关闭请求集合"]\').click()');
+      await closeCollection();
     }
     window.setSize(1440, 1000);
     await wait("innerWidth > 1100 && !document.querySelector('.http-request')?.closest('[inert],[hidden]')");
@@ -169,7 +212,7 @@ module.exports = async function featuresSmoke(window, output) {
     assert.equal(await js('localStorage.getItem("devkit:http-collection").includes("secret-test")'), true);
     await editor('.http-request .cm-content', JSON.stringify({ url: base + '/slow' }));
     await click('发送请求', '.http-main'); await click('取消请求', '.http-main'); await wait('document.querySelector(".http-main .http-cancelled")?.textContent.includes("取消")');
-    await js('document.querySelector(".http-sensitive input").click()'); await click('保存请求', '.http-main');
+    await saveRequest(false);
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 
   const project = await js('window.devkitProjects.request("get")'); assert.equal(project.error, undefined);
@@ -178,7 +221,9 @@ module.exports = async function featuresSmoke(window, output) {
   const b = { id: 'feature-prod', name: '功能测试生产', description: '', variables: [{ key: 'host', value: 'example.com' }], projects: [] };
   const updated = await js(`window.devkitProjects.request('save',${JSON.stringify({ revision: data.revision, data: { ...data, profiles: [...data.profiles, a, b] } })})`); assert.equal(updated.error, undefined);
   await openWorkspace('项目中心');
-  await click('刷新', '.project-workspace'); await click('对比方案', '.project-workspace');
+  await wait('!!document.querySelector(".project-workspace .pc-refresh:not(:disabled)")');
+  await js('document.querySelector(".project-workspace .pc-refresh").click()');
+  await click('对比方案', '.project-workspace');
   await wait('!!document.querySelector(".pc-comparison table")'); await snap('features-environment-comparison');
   await click('关闭', '.pc-dialog[open]');
 
@@ -191,7 +236,16 @@ module.exports = async function featuresSmoke(window, output) {
     const main = path.join(root, name + '.conf'); await fs.writeFile(main, `error_log error.log; events {} http { server { listen 8080; server_name ${name}; include common.conf; } }`);
     state = await ipc('upsert', { revision: state.revision, instance: { name, main, files: [common], prefix: root, executable: '', platform: 'any' } });
   }
-  await openWorkspace('Nginx 配置'); await click('刷新', '.ng-heading');
+  await openWorkspace('Nginx 配置');
+  async function refreshNginx() {
+    await wait('!!document.querySelector(".ng-heading") && !document.querySelector(".ng-busy")');
+    if (await js('!!document.querySelector(".ng-more")')) {
+      await js('document.querySelector(".ng-more > button").click()');
+      await click('刷新实例列表','.ng-heading');
+    } else await click('刷新','.ng-heading');
+    await wait('!document.querySelector(".ng-busy")');
+  }
+  await refreshNginx();
   const id = state.instances.find(item => item.name === 'feature-a').id;
   await wait(`!!document.querySelector('.ng-instance[data-instance-id="${id}"] .ng-instance-select')`);
   await js(`document.querySelector('.ng-instance[data-instance-id="${id}"] .ng-instance-select').click()`);
@@ -203,13 +257,10 @@ module.exports = async function featuresSmoke(window, output) {
   await fs.appendFile(log, '[error] paused 502\n');
   await new Promise(resolve=>setTimeout(resolve,2200));
   assert.equal(await js('document.querySelector(".ng-log-editor .cm-content").textContent.includes("paused")'), false, 'Paused logs retain their exact content');
-  await snap('features-nginx-log'); await click('收起日志', '.ng-center');
+  await snap('features-nginx-log'); await js('document.querySelector(".ng-log-dialog [aria-label=关闭实例日志]").click()');await wait('!document.querySelector(".ng-log-dialog[open]")');
   await js(`[...document.querySelectorAll('.ng-file-tabs button')].find(button=>button.textContent.includes('common.conf')).click()`);
-  await click('全文编辑', '.ng-center'); await editor('.ng-source .cm-content', 'location /api/ { proxy_pass http://localhost:9001; }');
-  // Leave the editor before scrolling back to the expanded configuration controls.
-  await js("document.activeElement?.blur()");
-  await wait("(() => { const root = document.querySelector('.nginx-workspace'); root.scrollTo({top:0,behavior:'instant'}); return document.querySelector('.ng-control-dock')?.dataset.stuck === 'false'; })()");
-  await click('变更与引用预览', '.ng-center'); await wait('!!document.querySelector(".ng-review-modal[open] .change-preview")');
+  await click('全文', '.ng-mode'); await editor('.ng-source .cm-content', 'location /api/ { proxy_pass http://localhost:9001; }');
+  await click('预览差异', '.ng-editor-footer'); await wait('!!document.querySelector(".ng-review-modal[open] .change-preview")');
   assert.match(await js('document.querySelector(".impact-flow").textContent'), /feature-b/);
   assert.match(await js('document.querySelector(".impact-graph select").value'), /common\.conf$/);
   assert.match(await js('document.querySelector(".change-preview").textContent'), /9001/);
@@ -222,7 +273,7 @@ module.exports = async function featuresSmoke(window, output) {
   for (const theme of ['light', 'dark']) {
     await js(`document.documentElement.dataset.theme=${JSON.stringify(theme)}`); window.setSize(390, 1000);
     await click('查看日志', '.ng-center'); await wait('!!document.querySelector(".ng-log-editor .cm-content")');
-    assert.equal(await js('document.documentElement.scrollWidth<=innerWidth'), true, `Nginx ${theme} overflow`); await snap(`features-nginx-${theme}-narrow`); await click('收起日志', '.ng-center');
+    assert.equal(await js('document.documentElement.scrollWidth<=innerWidth'), true, `Nginx ${theme} overflow`); await snap(`features-nginx-${theme}-narrow`); await js('document.querySelector(".ng-log-dialog [aria-label=关闭实例日志]").click()');await wait('!document.querySelector(".ng-log-dialog[open]")');
   }
   // Restore fixture registrations so the following close/reload suite sees its
   // original empty Nginx state. Only IDs created by this test are removed.
@@ -230,8 +281,9 @@ module.exports = async function featuresSmoke(window, output) {
   for (const id of fixtureIds) {
     const latest = await ipc('get'); await ipc('remove', { id, revision: latest.revision, forgetOnly: true });
   }
-  await click('刷新', '.ng-heading');
+  await refreshNginx();
   await wait('!document.querySelector(".ng-busy")');
   await js('document.documentElement.dataset.theme="light"'); window.setSize(...size); window.setMinimumSize(...minimum);
+  await require('./network-smoke.cjs')(window, { openWorkspace, click, wait, js, snap, fill });
   console.log('Feature checks passed for JSON structure diff, plugin samples, HTTP real send/cancel/collections, environment comparison, Nginx filtered/rotated logs and shared config/backup review.');
 };

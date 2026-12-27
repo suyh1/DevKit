@@ -11,7 +11,14 @@ app.commandLine.appendSwitch('force-prefers-reduced-motion');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function verify() {
-  const win = new BrowserWindow({ show:false, useContentSize:true, width:1340, height:844, webPreferences:{ offscreen:true, backgroundThrottling:false } });
+  // Keep the compositor alive for capturePage across size changes. Offscreen
+  // rendering with software compositing can reject a capture with UnknownVizError.
+  const win = new BrowserWindow({ show:false, frame:false, useContentSize:true, width:1340, height:844,
+    webPreferences:{ backgroundThrottling:false } });
+  // CodeMirror only synchronizes the DOM selection for a focused document.
+  win.show();
+  win.focus();
+  win.webContents.focus();
   const web = code => win.webContents.executeJavaScript(code, true);
   const wait = async condition => {
     for (let attempt=0; attempt<150; attempt++) {

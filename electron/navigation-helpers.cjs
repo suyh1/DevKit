@@ -14,9 +14,11 @@ module.exports = function navigationHelpers(window) {
     await js('document.querySelector(\'.topbar button[aria-label="展开导航"]\')?.click()');
     await wait('!!document.querySelector(\'.topbar button[aria-label="收起导航"]\') && !document.querySelector(".sidebar").inert');
   }
-  async function catalog(refresh = false) {
+  async function catalog(refresh = false, retries = 2) {
     if (!refresh && catalogs.has(window)) return catalogs.get(window);
     await expand();
+    const count = () => js('Number(document.querySelector(".sidebar-workspace [title=工具库] small").textContent)');
+    const start = await count();
     const keys = await js('[...document.querySelectorAll(".category-trigger")].map(button => button.dataset.category)');
     const entries = [];
     for (const key of keys) {
@@ -25,9 +27,12 @@ module.exports = function navigationHelpers(window) {
       const group = await js('[...document.querySelectorAll(".category-tool")].map(button => ({name:button.title, id:button.dataset.toolId}))');
       entries.push(...group.map(tool => ({ ...tool, category: key })));
     }
-    await js('document.querySelector(\'button[aria-label="关闭分类工具面板"]\')?.click()');
+    await js('document.querySelector(\'button[aria-label="关闭分类工具面板"], button[aria-label="返回工具分类"]\')?.click()');
     await wait('!document.querySelector(".category-panel")');
-    const expected = Number(await js('document.querySelector(".sidebar-workspace .nav-item small").textContent'));
+    const expected = await count();
+    // A plugin installation can complete between category clicks. Re-enumerate
+    // the entire catalog when that happens, then check every ID and total.
+    if (start !== expected && retries > 0) return catalog(true, retries - 1);
     assert.ok(expected > 0);
     assert.equal(entries.length, expected);
     assert.equal(new Set(entries.map(tool => tool.id)).size, expected);

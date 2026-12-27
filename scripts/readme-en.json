@@ -92,7 +92,7 @@
     "color-picker": "Sample colors",
     "color-convert": "Convert between color formats",
     "color-palette": "Build palettes and color scales",
-    "color-gradient": "Generate gradients",
+    "color-gradient": "Generate gradients with two to seven stops",
     "color-contrast": "Measure contrast between colors",
     "color-mix": "Mix and interpolate colors",
     "css-unit": "Convert CSS units",

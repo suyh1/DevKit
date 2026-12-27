@@ -66,7 +66,20 @@ try {
 
   const visitor = page.locator('#visitor-login-name');
   const password = page.locator('#visitor-login-password');
-  await hear('Visitor name', () => visitor.focus(), /访客名称/);
+  const sharedMode = page.getByRole('button', { name: '共享口令', exact: true });
+  const visitorMode = page.getByRole('button', { name: '访客账号', exact: true });
+  // The login mode controls are disabled while the initial session check runs.
+  await page.getByRole('button', { name: '登录', exact: true }).waitFor();
+  await settleFocus(sharedMode);
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await visitorMode.getAttribute('aria-pressed'), 'true');
+  await hear('Visitor name', () => page.keyboard.press('Tab'), /访客名称/);
+  assert.equal(await visitor.evaluate(input => input === document.activeElement), true);
+  await hear('Visitor password', () => page.keyboard.press('Tab'), /访客口令/);
+  assert.equal(await password.evaluate(input => input === document.activeElement), true);
+  await settleFocus(visitorMode);
+  await page.keyboard.press('Home');
+  assert.equal(await sharedMode.getAttribute('aria-pressed'), 'true');
   await hear('Protected password', () => page.keyboard.press('Tab'), /访问口令/);
   assert.equal(await password.evaluate(input => input === document.activeElement), true);
   await password.fill(wrongPassword);
@@ -79,9 +92,10 @@ try {
   await hear('Authenticated search', () => page.getByRole('button', { name: '搜索共享资源' }).focus(), /搜索共享资源/);
 
   await page.goto(server.resolvedUrls.local[0]);
-  await page.getByRole('button', { name: '浏览工具库', exact: true }).click();
-  await page.getByRole('button', { name: '新建JSON 格式化任务', exact: true }).click();
-  const task = page.getByRole('tabpanel').filter({ has: page.locator('.task-status') });
+  await page.locator('.overview-library-entry').press('Enter');
+  const library = page.locator('#overview-library:not([inert])');
+  await library.getByRole('button', { name: '新建JSON 格式化任务', exact: true }).press('Enter');
+  const task = page.getByRole('tabpanel').filter({ has: page.locator('.doc-json') });
   const input = task.getByRole('textbox', { name: '输入内容' });
   const run = task.getByRole('button', { name: '整理 JSON', exact: true });
   await input.fill('invalid json token');

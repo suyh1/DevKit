@@ -9,7 +9,7 @@
 
 ## Get started
 
-**Looking for a missing tool or workspace?** Open [Official plugins](#official-plugins) in the sidebar and enable the plugin that provides it. The workbench shows built-in features and entries that enabled plugins have registered successfully. A plugin may add several workspaces. Disabling or uninstalling the plugin hides all of its entries and tabs. Saved data stays on the host.
+**Looking for a missing tool or workspace?** Open [Official plugins](#official-plugins) in the sidebar and enable the plugin that provides it. The workbench shows built-in features and entries that enabled plugins have registered successfully. A plugin may add several workspaces. Disabling or uninstalling a plugin hides its entries. Saved data stays on the host. When you disable a plugin, its open tool tasks remain available as read-only drafts for this session. You can copy or export their contents, or enable the plugin again to continue editing.
 
 Install the tools and workspaces you need from [Official plugins](#official-plugins). On a shared host, review visitor permissions and saved settings before enabling background services. For offline use, download the package and its matching signed catalog together.
 
@@ -29,7 +29,7 @@ With a compatible search plugin enabled, type a short question in Overview and p
 
 The base installation includes **{{TOOL_COUNT}} offline tools in {{CATEGORY_COUNT}} categories**. Overview, the tool library and global search show only the tools and actions currently available on this device. Favorites, recent items, pins and settings from older versions cannot bring back unavailable entries.
 
-The tool library shows 24 tools per page. Search and category totals include every available tool. The Favorites page distinguishes unavailable tools from removed favorites. Clearing Recent keeps open tasks. Check the task list and sensitive exclusions before saving a workspace.
+The tool library shows 24 tools per page by default and 16 with **Accent cards**. Switching between cards and list view keeps the current tool in reach. The plus button starts a separate task. The star changes the favorite without opening a task. Search and category totals include every available tool. The Favorites page distinguishes unavailable tools from removed favorites. Clearing Recent keeps open tasks. Check the task list and sensitive exclusions before saving a workspace.
 
 In the JSON formatter, press `Esc` or scroll the outer page to close **Editor settings**. A successful run opens the result even if you maximized the input. In **结构视图** (Tree view), each page shows up to 100 visible nodes, plus the root on the first page. Search covers the entire tree, including collapsed branches. Select a row and use `↑` or `↓` to move across pages, or `Home` and `End` to jump to the first and last rows. When the parent is on another page, select **上一级** beside the path to return to it.
 
@@ -39,11 +39,21 @@ For pseudonymization, keep the restoration dictionary separate from the text you
 
 ## Project workspaces
 
+Use **继续工作** (Continue) to return to a task. Overview shows a short excerpt for eligible local text. Recent tools contain shortcuts only. Clearing history leaves open tasks intact. Paste multiple lines or drop a file in the intake to see suggestions for available tools and workspaces.
+
+Try a layout under **Preferences → Appearance**. Choose the side of the navigation separately from its row spacing. The stacked Overview places frequent tools above pinned workspaces. With permission, the Favorites and Recent widgets show up to six available favorites and four recent tools respectively. Revoking access removes the widget and keeps your tasks and favorites.
+
+The optional tab counter lists tool tasks and shared workspaces in the status bar. It excludes Home. Select the count to focus the current tab, or the first available tab from Home. With no tabs open, the counter is disabled.
+
+Gradient editing supports two to seven stops. Drag a stop or use the keyboard to adjust its position, then export the CSS.
+
 The overview keeps each tool and workspace count together. The intake highlights the pointer, project probes briefly illuminate the progress border, and HTTP view switches keep keyboard focus. Performance mode, reduced motion and forced colors suppress decorative effects while retaining status text. See [UI components and offline builds](docs/ui-components.md).
 
 Compare two to four saved profiles. Search by code, variable or address, then expand a project to inspect its template and parameters. Each page contains up to 20 entries. JSON export always includes all compared entries and variables, even when only differences are visible.
 
 The monitor list and Quick Transfer inbox show 20 entries per page. HTTP debug opens the final request configuration on demand. Import previews and regression logs show 25 entries per page. API documentation uses the saved definition without applying debug environment overrides. Review redacted examples before copying or saving individual request and response samples. Copy and export in the Checks tab include the validation results. For bulk sharing changes, review the added and revoked rights before updating the draft.
+
+Project Center displays the name of a single profile. With two to five profiles, select a name in the header if all the names fit. Six to thirty profiles or long names open a searchable sidebar by default. Collapse it to reclaim space. In a narrow window or with the sidebar collapsed, select the current name to open the picker. Search only filters the names. Selecting a profile loads its projects and variables and returns to page one.
 
 Project Center shows 30 entries per page. Search covers the entire current profile. Card actions stay on one row. Narrow cards use icons and place Edit and Delete under **More actions**.
 
@@ -65,6 +75,10 @@ Quick Transfer can hash files in the background and upload binary chunks to a co
 
 Use **Ctrl/Cmd + K** to find tasks, tools or visible resources. Search open tabs from the task bar. Narrow layouts collapse categories and switch between the selected task and its directory.
 
+Browse a category by purpose or filter by name. Expand related matches to see more results. Use the arrow keys to move and Enter to open or resume a task. The plus button starts a separate task. Tabs remain accessible while an editor is maximized. Use the restore button on the input or result pane to return to the previous layout.
+
+In [JSON and type conversion](docs/type-conversion.md), choose Java or TypeScript in generation settings. Copy the visible definition or instance, or download the complete file. In the reverse direction, switch between the field tree and the JSON source to inspect the selected field.
+
 - **Tool recipes** support a preview before importing a workflow. Only supported steps and permitted parameters are exported. Run up to 50 text files (16 MiB total), pause after a file, retry one failure and save a ZIP of numbered outputs with a manifest.
 - **HTTP Debugging → Quick Request** shows the method and URL above the optional `multipart/form-data` upload fields. The list scrolls independently and holds up to 20 fields. Adding a field moves focus to it. The Add and Send buttons stay outside the list. While waiting for a response, click **取消请求** (Cancel request) with the square icon. Session history marks the request as canceled.
 - **HTTP regression** accepts selected CSV or JSON rows. Check the environment, potential writes and request budget before sending. Compare redacted JSON summaries by saved step and public case IDs, or export JUnit for CI. Duplicate keys are listed separately. For incompatible versions, compare only the report metadata side by side.
@@ -76,12 +90,16 @@ Once the host shares Project Center, select a visitor under **局域网共享 �
 
 Open **项目中心** (Project Center) to create a project and a profile for each environment. Link its endpoints, API definitions, services, Nginx instances and monitors so you can move from a failed check to the relevant logs. In **HTTP 调试** (HTTP Debugging), you can import OpenAPI or Swagger, set environment variables, send a request and validate its response schema.
 
+In **服务管理** ([Service Management](docs/jar-manager.md)), compare process resident memory with the shared cgroup hard limit when a Linux host reports one. Details list physical memory and any visible JVM heap setting separately. Stopped services show the recorded exit time and exit code or signal. Older records may lack these values.
+
 Open **局域网共享** (LAN Sharing) in the desktop toolbar. All three tabs share one draft, so you can switch tabs without saving.
 
 1. **Choose how people sign in.** Under **共享设置** (Sharing settings), check the listening address and port. **通用口令和访客** allows anyone with the shared password to use every workspace and action the host enables. Choose **仅限访客** (Named visitors only) to limit access per person. You can generate both shared and individual passwords. Copy new passwords before saving.
-2. **Choose workspaces.** Check a workspace in Sharing settings to grant viewing access. For actions such as sending or editing, click **设置操作权限** to open **开放栏目**. Checking an action also enables its workspace. Bulk changes apply only to the filtered results. Review the permissions to add or revoke, then click **更新草稿** (Update draft). **还原栏目** restores the saved settings for matching workspaces only. Other workspaces, visitors, passwords and connection settings keep their pending changes.
+2. **Choose workspaces.** In Sharing settings, click **选择栏目** (Choose workspaces) and filter by group or name. Check a workspace to grant viewing access. Select its name to review individual actions such as sending or editing. Checking an action also enables its workspace. Bulk changes apply only to the filtered results. Review the permissions to add or revoke, then click **更新草稿** (Update draft). **还原栏目** restores the saved settings for matching workspaces only. Other workspaces, visitors, passwords and connection settings keep their pending changes.
 3. **Assign visitor permissions.** Skip this step if everyone uses the shared password. Click **添加访客** (Add visitor) or **管理访客** (Manage visitors) to open **访客权限**. Search for an existing visitor or use the dropdown on narrow screens. **复制新建** copies only the visitor’s active workspaces, actions and project scope. Enter a new name and password. Checking an action also grants viewing access to its workspace. Bulk changes apply only to the filtered results for this visitor. You can restore one visitor, undo the latest removal or discard all visitor changes. In visitor-only mode, at least one visitor needs access to an enabled workspace.
 4. **Start sharing.** Click **开启共享**. The panel returns to Sharing settings. Click **复制地址** and open the address in a browser on another computer or phone. While sharing is running, click **保存并应用** (Save and apply) after changing settings.
+
+On the host, open **访问记录** (Access history) and expand **来源地址** (Source address) to check the connecting IP. Behind a proxy, this may be the proxy address. Older records stay unchanged. The audit log rotates at about 256 KiB and keeps the previous file. Full configuration backups include this log and its addresses. Grant backup access only to trusted people.
 
 If you revoke the last visitor’s access in visitor-only mode or close every workspace, click **保存并停止共享** (Save and stop sharing) to save the revocation and disable automatic startup. When sharing is stopped, **仅保存设置** saves changes without starting the service. See [visitor access](docs/workspace-sharing.md#独立访客与-https).
 
@@ -112,7 +130,7 @@ DEVKIT_PROJECT_PASSWORD='replace-with-your-password' DEVKIT_SHARE_PROJECTS=true 
 
 From another device on the same trusted LAN, open `http://<host-ip>:8765` and enter the password. On the first start, enable at least one workspace. The host stores its configuration in `configs/` beside `server/`.
 
-On the desktop, open **配置文件** (Configuration Files). Choose **下载 configs ZIP** (Download configs ZIP) to name the backup, or **保存到文件夹** (Save to Folder) to select a writable folder outside `configs`. With Save to Folder, DevKit creates `DevKit-configs.zip` and adds a number if the name is already taken. The panel shows the full path after saving.
+On the desktop, open **配置文件** (Configuration Files). Expand **目录与文件说明** to find workspace files or plugin files by relative path. Plugin directories list their provider. Choose **下载 configs ZIP** (Download configs ZIP) to name the backup, or **保存到文件夹** (Save to Folder) to select a writable folder outside `configs`. With Save to Folder, DevKit creates `DevKit-configs.zip` and adds a number if the name is already taken. The panel shows the full path after saving.
 
 Choose **恢复 configs ZIP** (Restore configs ZIP), check the full destination and backup paths, then choose **恢复并重启** (Restore and Restart). DevKit restarts automatically and shows the result and the backup location. To restore a stopped standalone server, run `node server/start.mjs --restore-configs <backup.zip>` with the same data directory setting you use for the service. Rerun the command with the same ZIP to resume an interrupted restore. See the [backup and import guide](docs/project-center.md#从-zip-恢复配置).
 
@@ -148,7 +166,7 @@ Open **官方插件** (Official plugins) in the desktop sidebar or run `devkit p
 
 **Installed plugins** live in `official-plugins/` next to DevKit.exe on Windows and in `/opt/devkit/official-plugins/` on Linux. The desktop and `devkit plugin` share this writable folder. On first use after upgrading, DevKit migrates plugins, enabled states and the offline source from the old profile if the destination is empty. It verifies the copy before removing the original. Existing installations take precedence. Windows upgrades and uninstalls preserve this folder. macOS keeps plugins in `~/Library/Application Support/DevKit/official-plugins/` outside the app bundle. Source previews use a separate `official-plugins/` at the repository root.
 
-**Offline installation** groups plugins by category and supports the same search and status filters as the online view. The [official release](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog-v2) lists individual `.devkit-plugin` downloads. When the V2 catalog is available, add the matching `official-plugins.json` to recognize newer versions offline. Choose **Official plugins → Offline installation → Select folder**. Install individually or select several and choose **Install selected**. Rescan after adding files. DevKit scans subfolders at any depth, groups verified files by their official metadata and shows the highest compatible version per plugin. Mixed files and renamed folders are supported. Packages for other platforms are counted separately. Selecting a folder never installs anything automatically. Offline installation never downloads packages. Forgetting the folder leaves downloads and installed plugins intact. **Offline import** still accepts a single file.
+**Offline installation** groups plugins by category and supports the same search and status filters as the online view. The default order follows the catalog. You can sort names in either direction or list available updates first. The [official release](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog-v2) lists individual `.devkit-plugin` downloads. When the V2 catalog is available, add the matching `official-plugins.json` to recognize newer versions offline. Choose **Official plugins → Offline installation → Select folder**. Install individually or select several and choose **Install selected**. Rescan after adding files. DevKit scans subfolders at any depth, groups verified files by their official metadata and shows the highest compatible version per plugin. Mixed files and renamed folders are supported. Packages for other platforms are counted separately. Selecting a folder never installs anything automatically. Offline installation never downloads packages. Forgetting the folder leaves downloads and installed plugins intact. **Offline import** still accepts a single file.
 
 Press Ctrl + Shift + F12 (Command + Shift + F12 on macOS) to pause the active appearance. After two interrupted starts or a rendering timeout, DevKit uses the base interface and offers to retry or disable the selection.
 
