@@ -87,13 +87,19 @@ async function main() {
         const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
         await page.goto('http://127.0.0.1:' + fixture.options.port + '/#jar');
         await page.locator('.portal-login input[type=password]').fill(fixture.options.password);
-        await page.locator('.portal-login button[type=submit]').click();
         const styles = page.getByLabel('共享页面主题风格');
+        assert.deepEqual(await styles.locator('option').evaluateAll(options => options.map(o => o.value)), ['default']);
+        await page.locator('.portal-login button[type=submit]').click();
+        // The theme control is mounted even before login. Reloading
+        // before authentication commits can cancel the in-flight login.
+        const jarActions = page.locator('.portal-authenticated .jar-instance .jar-advanced > summary');
+        await jarActions.waitFor({ state: 'visible' });
         await styles.waitFor({ state: 'attached' });
         assert.deepEqual(await styles.locator('option').evaluateAll(options => options.map(o => o.value)), ['default']);
         assert.equal(await styles.inputValue(), 'default');
         shareTheme = true;
         await page.reload();
+        await jarActions.waitFor({ state: 'visible' });
         await styles.locator('option').nth(1).waitFor({ state: 'attached' });
         assert.deepEqual(await styles.locator('option').evaluateAll(options => options.map(o => o.value)), ['default', samples[0].id]);
         await checkDropdown(page, engine);
