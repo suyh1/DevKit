@@ -1,5 +1,5 @@
 import { useActiveCatalog } from './active-catalog';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, BookOpen, Check, Copy, RotateCcw, Search } from 'lucide-react';
 import { sharedGroupFor, type SharedModuleGroupId, type WorkspaceModuleId } from './catalog';
 import { workspaceModuleNav } from './ui';
@@ -7,10 +7,8 @@ import { sharedWorkspaceGuides as builtInGuides, type SharedWorkspaceGuide } fro
 import { Modal } from './project-components';
 import SegmentedControl from './SegmentedControl';
 import { copyText } from './motion-primitives';
-import { defaultOptions, type ToolId } from './tools';
-import { searchToolResults } from './discovery';
-import { experienceFor } from './tool-experience';
-import { byAnalysis } from './analysis/catalog';
+import type { ToolId } from './tools';
+import { ToolGuide, useGuideList, type OpenGuideTool, type GuidePane } from './ToolGuide';
 import './user-guide.css';
 
 export interface UserGuideModalProps {
@@ -22,7 +20,8 @@ export interface UserGuideModalProps {
   availableModules?: readonly WorkspaceModuleId[];
   portal?: boolean;
   onOpenWorkspace?: (id: WorkspaceModuleId) => void;
-  onOpenTool?: (id: ToolId) => void;
+  initialToolId?: ToolId;
+  onOpenTool?: OpenGuideTool;
 }
 
 // Keep interactive checklist progress during the current session so users can switch
@@ -33,9 +32,22 @@ const sessionStepProgress = new Map<WorkspaceModuleId, number[]>();
 
 export default function UserGuideModal(props: UserGuideModalProps) {
   const catalog = useActiveCatalog();
-  if (!catalog.workspaceModules.length) return <Modal title="使用说明" close={props.close} closeLabel="关闭使用说明">
-    <p>当前没有可用的共享栏目。</p>
-  </Modal>;
+  const [pane, setPane] = useState<GuidePane>(props.initialToolId ? 'detail' : 'directory');
+  const open: OpenGuideTool | undefined = props.onOpenTool && ((id, example) => {
+    props.close(); props.onOpenTool?.(id, example);
+  });
+  if (!catalog.workspaceModules.length) {
+    const back = () => {
+      if (pane === 'directory' || !window.matchMedia('(max-width: 900px)').matches) return false;
+      setPane('directory');
+      return true;
+    };
+    return <Modal title="使用说明" close={props.close} closeLabel="关闭使用说明" className="user-guide-dialog" wide
+      onEscape={back} headerActions={pane === 'detail' && <button type="button" className="text-button guide-to-list" onClick={back}>
+        <ArrowLeft size={14}/>返回目录</button>}>
+      <div className="user-guide-shell"><ToolGuide open={open} initial={props.initialToolId} pane={pane} onDetail={() => setPane('detail')}/></div>
+    </Modal>;
+  }
   return <Guide {...props} catalog={catalog} />;
 }
 
@@ -45,13 +57,14 @@ function Guide({
   initialTab = 'shared',
   initialGroup = 'all',
   initialModuleId,
+  initialToolId,
   currentModuleId,
   availableModules,
   portal = false,
   onOpenWorkspace,
   onOpenTool,
 }: UserGuideModalProps & { catalog: ReturnType<typeof useActiveCatalog> }) {
-  const { tools, categories, workspaceModules, sharedModuleGroups, hasTool } = catalog;
+  const { tools, workspaceModules, sharedModuleGroups } = catalog;
   const {registry}=useOfficialPlugins();
   const hostGuide=builtInGuides['lan-hosts'];
   const sharedWorkspaceGuides=useMemo(()=>Object.fromEntries(workspaceModules.map(m=>[m.id,
@@ -82,22 +95,44 @@ function Guide({
   const [tab, setTab] = useState<'shared' | 'tools'>(initialTab);
   const [group, setGroup] = useState<SharedModuleGroupId | 'all'>(initialGroup);
   const [query, setQuery] = useState('');
-  const [onlyAvailable, setOnlyAvailable] = useState(false);
+  const [onlyAvailable, setOnlyAvailable] = useState(() => !!(portal && availableSet?.size));
   const [selection, setSelectedId] = useState<WorkspaceModuleId>(defaultModule);
   const selectedId = moduleMap.has(selection) ? selection : defaultModule;
-  const [mobilePane, setMobilePane] = useState<'directory' | 'detail'>(initialModuleId || currentModuleId ? 'detail' : 'directory');
+  const [mobilePane, setMobilePane] = useState<GuidePane>(initialToolId || initialModuleId || currentModuleId ? 'detail' : 'directory');
+  const [expanded, setExpanded] = useState<SharedModuleGroupId | null>(sharedGroupFor(defaultModule).id);
+  const [history, setHistory] = useState<WorkspaceModuleId[]>([]);
+  const listRef = useGuideList(mobilePane, selectedId);
+  const positions = useRef(new Map<string, number>());
+  const disclosures = useRef(new Map<string, string[]>());
+  const pendingDetail = useRef(false);
+  const remember = () => {
+    const article = detailRef.current;
+    if (!article?.clientHeight) return;
+    positions.current.set(selectedId, article.scrollTop);
+    disclosures.current.set(selectedId, [...article.querySelectorAll<HTMLDetailsElement>('details[open]')].map(item => item.dataset.section!));
+  };
   const [copiedKey, setCopiedKey] = useState('');
   const [feedback, setFeedback] = useState('');
   const [checkedSteps, setCheckedSteps] = useState<number[]>(() => sessionStepProgress.get(defaultModule) ?? []);
-  const detailRef = useRef<HTMLDivElement>(null);
+  const detailRef = useRef<HTMLElement>(null);
   const copyTimer = useRef<number | undefined>(undefined);
 
   useEffect(() => () => { if (copyTimer.current) window.clearTimeout(copyTimer.current); }, []);
 
-  useEffect(() => {
-    setCheckedSteps(sessionStepProgress.get(selectedId) ?? []);
-    if (detailRef.current) detailRef.current.scrollTop = 0;
-  }, [selectedId]);
+  useLayoutEffect(() => {
+    if (tab !== 'shared') return;
+    const article = detailRef.current;
+    if (!article) return;
+    const sections = disclosures.current.get(selectedId) ?? [];
+    for (const item of article.querySelectorAll<HTMLDetailsElement>('details[data-section]')) {
+      item.open = sections.includes(item.dataset.section!);
+    }
+    article.scrollTop = positions.current.get(selectedId) ?? 0;
+    if (pendingDetail.current) {
+      pendingDetail.current = false;
+      article.focus({ preventScroll: true });
+    }
+  }, [selectedId, tab, mobilePane]);
 
   const filteredModules = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -117,7 +152,7 @@ function Guide({
       ].join(' ').toLowerCase();
       return haystack.includes(q);
     });
-  }, [group, query, onlyAvailable, availableSet, workspaceModules]);
+  }, [group, query, onlyAvailable, availableSet, workspaceModules, sharedWorkspaceGuides]);
 
   const groupedList = useMemo(() => {
     return sharedModuleGroups
@@ -133,17 +168,30 @@ function Guide({
   const selectedGroup = sharedGroupFor(selectedModule.id);
   const SelectedIcon = workspaceModuleNav[selectedModule.id].Icon;
   const canJumpSelected = Boolean(onOpenWorkspace && (!availableSet || availableSet.has(selectedModule.id)));
-  const [toolQuery, setToolQuery] = useState('');
-  const [toolCategory, setToolCategory] = useState('all');
-  const toolMatches = useMemo(() => {
-    const matches = toolQuery.trim() ? searchToolResults(toolQuery).map(result => result.item).filter(item => hasTool(item.id)) : tools;
-    const category = categories.find(entry => entry.key === toolCategory);
-    return category ? matches.filter(tool => category.ids.includes(tool.id)) : matches;
-  }, [toolCategory, toolQuery, categories, tools, hasTool]);
-
-  function selectModule(id: WorkspaceModuleId, openDetail = true) {
+  function selectModule(id: WorkspaceModuleId, rememberRoute = true) {
+    remember();
+    if (id !== selectedId && rememberRoute) setHistory(previous => [...previous, selectedId].slice(-32));
+    setCheckedSteps(sessionStepProgress.get(id) ?? []);
     setSelectedId(id);
-    if (openDetail) setMobilePane('detail');
+    setExpanded(sharedGroupFor(id).id);
+    pendingDetail.current = true;
+    setMobilePane('detail');
+    if (selectedId === id && mobilePane === 'detail') {
+      pendingDetail.current = false;
+      detailRef.current?.focus({ preventScroll: true });
+    }
+  }
+  function previousGuide() {
+    const id = history.at(-1);
+    if (!id || !moduleMap.has(id)) return;
+    setHistory(items => items.slice(0, -1));
+    selectModule(id, false);
+  }
+  function backToList() {
+    if (mobilePane === 'directory' || !window.matchMedia('(max-width: 900px)').matches) return false;
+    remember();
+    setMobilePane('directory');
+    return true;
   }
 
   function toggleStep(index: number) {
@@ -183,8 +231,23 @@ function Guide({
 
   return (
     <Modal
-      title="使用说明"
-      description={portal ? '与桌面端共享同一份使用指南，可按当前授权直接切换到对应共享栏目。' : '覆盖全部共享栏目的详细操作与实战接入指南，支持一键跳转至对应栏目操作。'}
+      title={portal && currentModuleId && selectedModule && tab === 'shared' ? selectedModule.name + ' · 使用说明' : '使用说明'}
+      description={portal && !availableSet ? '登录后可进入主机为你开放的栏目。' : undefined}
+      onEscape={backToList}
+      headerActions={<div className="user-guide-topbar">
+        {mobilePane === 'detail' && <button type="button" className="text-button guide-to-list" onClick={backToList}>
+          <ArrowLeft size={14} aria-hidden/>返回目录
+        </button>}
+        {tab === 'shared' && !!history.length && <button type="button" className="text-button guide-previous"
+          onClick={previousGuide} aria-label="返回上篇说明"><ArrowLeft size={14} aria-hidden/><span>上一篇</span></button>}
+        <SegmentedControl label="使用说明范围" value={tab} onChange={value => {
+          if (value === tab) return;
+          remember(); setTab(value as 'shared' | 'tools'); setMobilePane('directory');
+        }} options={[
+          { value: 'shared', label: '共享栏目', content: <span title={workspaceModules.length + ' 个栏目'}>共享栏目</span> },
+          { value: 'tools', label: '本地工具', content: <span title={tools.length + ' 个工具'}>本地工具</span> },
+        ]}/>
+      </div>}
       icon={<BookOpen size={18} aria-hidden="true" />}
       close={close}
       closeLabel="关闭使用说明"
@@ -193,38 +256,6 @@ function Guide({
       feedback={feedback}
     >
       <div className="user-guide-shell">
-        <div className="user-guide-topbar">
-          <SegmentedControl
-            label="使用说明范围"
-            value={tab}
-            onChange={(value) => setTab(value as 'shared' | 'tools')}
-            options={[
-              { value: 'shared', label: `共享栏目使用说明 (${workspaceModules.length})` },
-              { value: 'tools', label: `本地工具使用说明 (${tools.length})` },
-            ]}
-          />
-          <div className="user-guide-topbar-meta">
-            {tab === 'shared' && currentModuleId && moduleMap.has(currentModuleId) && selectedId !== currentModuleId && (
-              <button
-                type="button"
-                className="secondary-button"
-                onClick={() => {
-                  setGroup('all');
-                  setQuery('');
-                  selectModule(currentModuleId, true);
-                }}
-              >
-                定位当前栏目：{moduleMap.get(currentModuleId)!.name}
-              </button>
-            )}
-            {tab === 'shared' && portal && availableSet && (
-              <span className="user-guide-tag" data-tone="ok">
-                当前访客已开放 {availableSet.size} / {workspaceModules.length} 个栏目
-              </span>
-            )}
-          </div>
-        </div>
-
         {tab === 'shared' ? (
           <div className="user-guide-split" data-pane={mobilePane}>
             <aside className="user-guide-sidebar" aria-label="共享栏目说明目录">
@@ -234,33 +265,27 @@ function Guide({
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="搜索栏目名、协议或场景…"
+                  onKeyDown={event => {
+                    if (event.key === 'Enter' && !event.nativeEvent.isComposing && filteredModules.length) selectModule(filteredModules[0].id);
+                  }}
+                  placeholder="搜索栏目、协议或场景"
                   aria-label="搜索共享栏目使用说明"
                 />
               </div>
 
-              <div className="user-guide-group-pills" role="group" aria-label="按分组筛选">
-                <button
-                  type="button"
-                  className="user-guide-pill"
-                  aria-pressed={group === 'all'}
-                  onClick={() => setGroup('all')}
-                >
-                  全部 ({workspaceModules.length})
+              <select aria-label="按分组筛选" value={group} onChange={event => {
+                const next = event.target.value as typeof group;
+                setGroup(next);
+                setExpanded(next === 'all' ? selectedGroup.id : next);
+              }}>
+                <option value="all">全部栏目（{workspaceModules.length}）</option>
+                {sharedModuleGroups.map(item => <option key={item.id} value={item.id}>{item.name}（{item.ids.length}）</option>)}
+              </select>
+              {currentModuleId && moduleMap.has(currentModuleId) && selectedId !== currentModuleId && (
+                <button type="button" className="text-button" onClick={() => { setGroup('all'); setQuery(''); selectModule(currentModuleId); }}>
+                  定位当前栏目 · {moduleMap.get(currentModuleId)!.name}
                 </button>
-                {sharedModuleGroups.map((grp) => (
-                  <button
-                    key={grp.id}
-                    type="button"
-                    className="user-guide-pill"
-                    aria-pressed={group === grp.id}
-                    onClick={() => setGroup(grp.id)}
-                  >
-                    {grp.name} ({grp.ids.length})
-                  </button>
-                ))}
-              </div>
-
+              )}
               {portal && availableSet && (
                 <label className="user-guide-only-available">
                   <input
@@ -272,7 +297,7 @@ function Guide({
                 </label>
               )}
 
-              <div className="user-guide-list" role="navigation" aria-label="共享栏目列表">
+              <div ref={listRef} className="user-guide-list" role="navigation" aria-label="共享栏目列表">
                 {groupedList.length === 0 ? (
                   <p className="category-filter-empty">
                     没有匹配的栏目说明
@@ -289,11 +314,15 @@ function Guide({
                 ) : (
                   groupedList.map(({ group: grp, items }) => (
                     <div className="user-guide-list-group" key={grp.id}>
-                      <div className="user-guide-list-group-title">
-                        <span>{grp.name}</span>
-                        <span>{items.length}</span>
-                      </div>
-                      {items.map((mod) => {
+                      <button type="button" className="user-guide-list-group-title"
+                        aria-expanded={!!query.trim() || expanded === grp.id}
+                        onClick={() => {
+                          if (query.trim()) setQuery('');
+                          setExpanded(expanded === grp.id && !query.trim() ? null : grp.id);
+                        }}>
+                        <span>{grp.name}</span><span>{items.length}</span>
+                      </button>
+                      {(!!query.trim() || expanded === grp.id) && items.map((mod) => {
                         const ItemIcon = workspaceModuleNav[mod.id].Icon;
                         const isCurrent = mod.id === currentModuleId;
                         const isGranted = !availableSet || availableSet.has(mod.id);
@@ -318,7 +347,7 @@ function Guide({
                                   </span>
                                 )}
                               </span>
-                              <small>{sharedWorkspaceGuides[mod.id].tagline}</small>
+
                             </span>
                           </button>
                         );
@@ -329,18 +358,8 @@ function Guide({
               </div>
             </aside>
 
-            <article className="user-guide-detail" ref={detailRef} aria-label={`${selectedModule.name} 使用说明`}>
-              {mobilePane === 'detail' && (
-                <button
-                  type="button"
-                  className="secondary-button ops-mobile-back"
-                  onClick={() => setMobilePane('directory')}
-                >
-                  <ArrowLeft size={14} aria-hidden="true" />
-                  <span>返回栏目目录</span>
-                </button>
-              )}
-
+            <article key={selectedModule.id} className="user-guide-detail" ref={detailRef}
+              tabIndex={-1} data-modal-focus={mobilePane === 'detail' || undefined} aria-label={selectedModule.name + ' 使用说明'}>
               <header className="user-guide-hero">
                 <div className="user-guide-hero-title">
                   <span className="user-guide-hero-icon" aria-hidden="true">
@@ -377,23 +396,9 @@ function Guide({
 
               <p className="user-guide-summary">{guide.summary}</p>
 
-              <section className="user-guide-section">
-                <h4>适用场景</h4>
-                <ul className="user-guide-bullets">
-                  {guide.scenarios.map((item) => <li key={item}>{item}</li>)}
-                </ul>
-              </section>
-
-              <section className="user-guide-section">
-                <h4>前置条件与平台说明</h4>
-                <ul className="user-guide-bullets">
-                  {guide.prerequisites.map((item) => <li key={item}>{item}</li>)}
-                </ul>
-              </section>
-
-              <section className="user-guide-section">
+              {!!guide.steps.length && <section className="user-guide-section">
                 <div className="user-guide-section-head">
-                  <h4>详细使用步骤（可勾选跟做进度：{checkedSteps.length} / {guide.steps.length}）</h4>
+                  <h4>开始使用（{checkedSteps.length} / {guide.steps.length}）</h4>
                   {checkedSteps.length > 0 && (
                     <button type="button" className="text-button" onClick={resetSteps}>
                       <RotateCcw size={13} aria-hidden="true" />
@@ -420,10 +425,74 @@ function Guide({
                     );
                   })}
                 </div>
+              </section>}
+              {guide.related.some(id => moduleMap.has(id)) && (
+                <section className="user-guide-section">
+                  <h4>相关说明</h4>
+                  <div className="user-guide-related">
+                    {guide.related.map((relId) => {
+                      const relMod = moduleMap.get(relId);
+                      if (!relMod) return null;
+                      const RelIcon = workspaceModuleNav[relId].Icon;
+                      const relCanJump = Boolean(onOpenWorkspace && (!availableSet || availableSet.has(relId)));
+                      return (
+                        <span className="user-guide-related-chip" key={relId}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setGroup('all');
+                              setQuery('');
+                              selectModule(relId, true);
+                            }}
+                            title={`查看「${relMod.name}」使用说明`}
+                          >
+                            <RelIcon size={13} aria-hidden="true" />
+                            <span>查看{relMod.name}</span>
+                          </button>
+                          {relCanJump && (
+                            <button
+                              type="button"
+                              className="user-guide-related-go"
+                              aria-label={`前往${relMod.name}`}
+                              title={`直接前往「${relMod.name}」`}
+                              onClick={() => jumpToWorkspace(relId)}
+                            >
+                              <ArrowUpRight size={13} aria-hidden="true" />
+                            </button>
+                          )}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+              <section className="user-guide-section">
+                <h4>共享权限与数据存储</h4>
+                <dl className="user-guide-perm-list">
+                  {guide.permissions.map((perm) => (
+                    <div className="user-guide-perm-item" key={perm.key}>
+                      <dt>{perm.key}</dt>
+                      <dd>{perm.detail}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className="user-guide-storage"><strong>数据位置：</strong>{guide.storage}</p>
               </section>
 
-              <section className="user-guide-section">
-                <h4>典型接入与实战方案</h4>
+              {!!guide.prerequisites.length && <details className="guide-fold" data-section="requirements">
+                <summary>前置条件与平台说明</summary>
+                <ul className="user-guide-bullets">
+                  {guide.prerequisites.map((item) => <li key={item}>{item}</li>)}
+                </ul>
+              </details>}
+              {!!guide.scenarios.length && <details className="guide-fold" data-section="scenarios">
+                <summary>适用场景</summary>
+                <ul className="user-guide-bullets">
+                  {guide.scenarios.map((item) => <li key={item}>{item}</li>)}
+                </ul>
+              </details>}
+              {!!guide.playbooks.length && <details className="guide-fold" data-section="examples">
+                <summary>典型接入与实战方案</summary>
                 <div className="user-guide-playbooks">
                   {guide.playbooks.map((pb, idx) => {
                     const codeKey = `${selectedModule.id}-pb-${idx}`;
@@ -458,97 +527,18 @@ function Guide({
                     );
                   })}
                 </div>
-              </section>
-
-              <section className="user-guide-section">
-                <h4>共享权限与数据存储</h4>
-                <dl className="user-guide-perm-list">
-                  {guide.permissions.map((perm) => (
-                    <div className="user-guide-perm-item" key={perm.key}>
-                      <dt>{perm.key}</dt>
-                      <dd>{perm.detail}</dd>
-                    </div>
-                  ))}
-                </dl>
-                <p className="user-guide-storage"><strong>数据位置：</strong>{guide.storage}</p>
-              </section>
-
-              <section className="user-guide-section">
-                <h4>注意事项与实用技巧</h4>
+              </details>}
+              {!!guide.tips.length && <details className="guide-fold" data-section="tips">
+                <summary>注意事项与实用技巧</summary>
                 <ul className="user-guide-bullets">
                   {guide.tips.map((tip) => <li key={tip}>{tip}</li>)}
                 </ul>
-              </section>
-
-              {guide.related.some(id => moduleMap.has(id)) && (
-                <section className="user-guide-section">
-                  <h4>联动栏目（点击切换说明，点箭头直达栏目）</h4>
-                  <div className="user-guide-related">
-                    {guide.related.map((relId) => {
-                      const relMod = moduleMap.get(relId);
-                      if (!relMod) return null;
-                      const RelIcon = workspaceModuleNav[relId].Icon;
-                      const relCanJump = Boolean(onOpenWorkspace && (!availableSet || availableSet.has(relId)));
-                      return (
-                        <span className="user-guide-related-chip" key={relId}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setGroup('all');
-                              setQuery('');
-                              selectModule(relId, true);
-                            }}
-                            title={`查看「${relMod.name}」使用说明`}
-                          >
-                            <RelIcon size={13} aria-hidden="true" />
-                            <span>{relMod.name}</span>
-                          </button>
-                          {relCanJump && (
-                            <button
-                              type="button"
-                              className="user-guide-related-go"
-                              aria-label={`前往${relMod.name}`}
-                              title={`直接前往「${relMod.name}」`}
-                              onClick={() => jumpToWorkspace(relId)}
-                            >
-                              <ArrowUpRight size={13} aria-hidden="true" />
-                            </button>
-                          )}
-                        </span>
-                      );
-                    })}
-                  </div>
-                </section>
-              )}
+              </details>}
             </article>
           </div>
         ) : (
-          <div className="user-guide-tools">
-            <div className="user-guide-tools-filters">
-              <label className="user-guide-search"><Search size={14} aria-hidden="true" />
-                <input type="search" aria-label="搜索本地工具说明" placeholder="搜索工具名或用途…" value={toolQuery} onChange={event => setToolQuery(event.target.value)} />
-              </label>
-              <select aria-label="工具分类" value={toolCategory} onChange={event => setToolCategory(event.target.value)}>
-                <option value="all">全部工具</option>
-                {categories.map(category => <option key={category.key} value={category.key}>{category.name}</option>)}
-              </select>
-            </div>
-            {portal && <p>可在这里查阅用法，在 DevKit 桌面端打开对应工具。</p>}
-            <div className="user-guide-tools-list">
-              {!toolMatches.length && <p role="status">没有匹配的工具。可以换个用途或选择全部工具。</p>}
-              {toolMatches.map(tool => {
-                const experience = experienceFor(tool.id, defaultOptions[tool.id]);
-                const file = byAnalysis.get(tool.id)?.ext === 'file';
-                return <details key={tool.id}>
-                  <summary>{tool.name} <small>{tool.english}</small></summary>
-                  <p>{tool.description}</p>
-                  <p>{file ? '选择文件' : experience.input} → {experience.action} → {experience.output}</p>
-                  {experience.hint && <p>{experience.hint}</p>}
-                  {!!onOpenTool && <button className="secondary-button" type="button" onClick={() => { close(); onOpenTool(tool.id); }}><ArrowUpRight size={14} />打开{tool.name}</button>}
-                </details>;
-              })}
-            </div>
-          </div>
+          <ToolGuide initial={initialToolId} pane={mobilePane} onDetail={() => setMobilePane('detail')}
+            open={onOpenTool && ((id, example) => { close(); onOpenTool(id, example); })}/>
         )}
       </div>
     </Modal>

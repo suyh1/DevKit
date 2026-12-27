@@ -1,3 +1,5 @@
+import { saveDirectoryPosition } from './surface-layout';
+import { directoryGroups, directoryMatches, encodingInput, toolPurpose } from './directory-layout';
 import { useActiveCatalog } from './active-catalog';
 import { MotionPresence, useMotionHeight } from './Motion';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -14,7 +16,7 @@ import type { Task } from './workbench';
 export default function CategoryNavigation({
   activeToolId, tasks, narrow, onChoose, favorites = [], onFavorite, page, onChooseWorkspace, dismissKey,
   sharedModules, pinnedShared = defaultPinnedSharedModules, recentShared = [], sharedNavView = 'grouped',
-  onSharedNavViewChange, onTogglePinShared, onEditSharedOrder,
+  onSharedNavViewChange, onTogglePinShared, onEditSharedOrder, onBrowse,
 }: {
   activeToolId?: ToolId;
   tasks: Task[];
@@ -30,12 +32,14 @@ export default function CategoryNavigation({
   sharedNavView?: 'grouped' | 'custom';
   onSharedNavViewChange?: (view: 'grouped' | 'custom') => void;
   onTogglePinShared?: (id: WorkspaceModuleId) => void;
-  onEditSharedOrder: (trigger: HTMLButtonElement) => void;
+  onEditSharedOrder: (trigger: HTMLButtonElement, resume: (id?: string) => void) => void;
+  onBrowse: () => void;
   dismissKey?: string;
 }) {
   const { tools, categories } = useActiveCatalog();
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
+  const [includeIndirect, setIncludeIndirect] = useState(false);
   const root = useRef<HTMLDivElement>(null), panel = useRef<HTMLElement>(null), filterInput = useRef<HTMLInputElement>(null);
   const triggers = useRef(new Map<string, HTMLButtonElement>());
   const restoreFocusTo = useRef<string | null>(null);
@@ -46,9 +50,8 @@ export default function CategoryNavigation({
   const selectedWorkspace = sharedModules.find(item => item.id === page);
   const groupedTools = category ? category.ids.map(id => tools.find(tool => tool.id === id)!) : [];
   const normalizedFilter = filter.trim().toLowerCase();
-  const visibleTools = normalizedFilter
-    ? groupedTools.filter(tool => `${tool.name} ${tool.english} ${tool.description}`.toLowerCase().includes(normalizedFilter))
-    : groupedTools;
+  const { primary, all } = directoryMatches(category?.key ?? '', groupedTools, normalizedFilter);
+  const visibleTools = includeIndirect ? all : primary;
   const visibleShared = normalizedFilter
     ? sharedModules.filter(item => `${item.name} ${item.id} ${sharedGroupFor(item.id).name} ${workspaceModuleNav[item.id].hint}`.toLowerCase().includes(normalizedFilter))
     : sharedModules;
@@ -60,11 +63,12 @@ export default function CategoryNavigation({
     .map(id => sharedModules.find(item => item.id === id))
     .filter((item): item is WorkspaceModule => !!item)
     .slice(0, 4);
-  const showToolFilter = !shared && !narrow && groupedTools.length >= 8;
+  const showToolFilter = !shared && groupedTools.length > 1;
+  const groups = directoryGroups(category?.key ?? '', visibleTools);
   const title = shared ? '共享栏目' : category?.name;
   useMotionHeight(panel, openKey);
   useEffect(() => { setOpenKey(null); }, [dismissKey, narrow]);
-  useEffect(() => { setFilter(''); }, [openKey]);
+
   useEffect(() => {
     if (lastSharedRow.current !== page) lastSharedRow.current = null;
   }, [page]);
@@ -76,12 +80,15 @@ export default function CategoryNavigation({
 
   function toggle(key: string) {
     if (key === openKey) close(true);
-    else setOpenKey(key);
+    else { setFilter(''); setIncludeIndirect(false); setOpenKey(key); }
   }
 
   function openSortDialog() {
     const anchor = triggers.current.get('shared');
-    if (anchor) { close(); onEditSharedOrder(anchor); }
+    if (!anchor) return;
+    const resume = saveDirectoryPosition(panel, () => setOpenKey('shared'));
+    close();
+    onEditSharedOrder(anchor, resume);
   }
 
   function chooseShared(id: WorkspaceModuleId, fromDirectory = false) {
@@ -103,7 +110,7 @@ export default function CategoryNavigation({
       if (narrow || !anchor || !surface) return;
       const sidebar = root.current?.closest('aside')?.getBoundingClientRect();
       const rect = anchor.getBoundingClientRect();
-      const width = Math.min(shared ? 428 : 332, window.innerWidth - 24);
+      const width = Math.min(shared ? 396 : 438, window.innerWidth - 24);
       const horizontal = sidebar && sidebar.width > sidebar.height;
       const anchorX = horizontal ? rect.left : sidebar && sidebar.left > window.innerWidth / 2
         ? sidebar.left - width - 10 : (sidebar?.right ?? rect.right) + 10;
@@ -150,7 +157,7 @@ export default function CategoryNavigation({
       if (event.target instanceof Node && !root.current?.contains(event.target)) setOpenKey(null);
     };
     const escape = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       restoreFocusTo.current = openKey;
@@ -165,8 +172,9 @@ export default function CategoryNavigation({
   }, [openKey]);
 
   function move(event: KeyboardEvent<HTMLElement>, selector: string, container: HTMLElement) {
-    const buttons = [...container.querySelectorAll<HTMLButtonElement>(selector)];
-    const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const buttons = [...container.querySelectorAll<HTMLButtonElement>(selector)].filter(button => button.getClientRects().length);
+    const active = document.activeElement?.closest('.category-tool-row')?.querySelector('button') ?? document.activeElement;
+    const index = buttons.indexOf(active as HTMLButtonElement);
     let next = index;
     const horizontal = container.classList.contains('category-list') && getComputedStyle(container).flexDirection === 'row';
     if (event.key === 'ArrowDown' || horizontal && event.key === 'ArrowRight') next = (index + 1) % buttons.length;
@@ -182,14 +190,14 @@ export default function CategoryNavigation({
     const { Icon, hint } = workspaceModuleNav[item.id];
     const pinned = pinnedShared.includes(item.id);
     return <div key={item.id} className="category-tool-row">
-      <button className={`category-tool ${item.id === page ? 'active' : ''}`} title={item.name}
+      <button className={`category-tool ${item.id === page ? 'active' : ''}`} title={item.name} data-workspace={item.id}
         aria-current={item.id === page ? 'page' : undefined} onClick={() => chooseShared(item.id, true)}>
         <span className="tool-icon"><Icon size={17} /></span>
         <span className="category-tool-copy"><strong>{item.name}</strong><small>{hint}</small></span>
       </button>
       {onTogglePinShared && (
         <div className="category-tool-quick">
-          <button type="button" tabIndex={-1} className={`icon-button shared-pin-btn ${pinned ? 'is-pinned' : ''}`}
+          <button type="button" className={`icon-button shared-pin-btn ${pinned ? 'is-pinned' : ''}`}
             title={pinned ? '取消置顶' : '置顶到常用区'} aria-label={`${pinned ? '取消置顶' : '置顶'}${item.name}`}
             aria-pressed={pinned} onClick={() => onTogglePinShared(item.id)}>
             <Pin size={14} fill={pinned ? 'currentColor' : 'none'} />
@@ -221,7 +229,7 @@ export default function CategoryNavigation({
       )}
       <ChevronRight className="category-trigger-arrow" size={14} />
     </button>
-    <div className="nav-caption"><span>按任务分类</span><small>{categories.length} 个分组</small></div>
+    <div className="nav-caption"><span>工具分类</span></div>
     <nav className="category-list" aria-label="工具分类" hidden={narrow && !!openKey} onKeyDown={event => move(event, '.category-trigger', event.currentTarget)}>
       {categories.map(item => {
         const Icon = categoryIcons[item.key as keyof typeof categoryIcons];
@@ -251,7 +259,8 @@ export default function CategoryNavigation({
       }}>
       <header className="category-panel-heading">
         {narrow && <button className="icon-button category-back" aria-label={shared ? '返回侧栏导航' : '返回工具分类'} onClick={() => close(true)}><ArrowLeft size={18} /></button>}
-        <div><h2 id="category-panel-title">{title}{category ? <small>{groupedTools.length} 个工具</small> : <small>{sharedModules.length} 个栏目</small>}</h2>{category && <p>{category.description}</p>}</div>
+        <div><h2 id="category-panel-title">{title}{category ? <small>{visibleTools.length} 个{normalizedFilter ? '匹配' : '工具'}</small> : <small>{visibleShared.length} 个栏目</small>}</h2></div>
+        {category && <button type="button" className="text-button" onClick={() => { close(); onBrowse(); }}>前往工具库</button>}
         {shared && <button className="shared-sort-action" aria-haspopup="dialog" onClick={openSortDialog}><ListOrdered size={15} />排序与置顶</button>}
         {!narrow && <button className="icon-button" aria-label={shared ? '关闭共享栏目面板' : '关闭分类工具面板'} onClick={() => close(true)}><X size={17} /></button>}
       </header>
@@ -262,7 +271,7 @@ export default function CategoryNavigation({
             <input ref={filterInput} type="search" value={filter} onChange={event => setFilter(event.target.value)}
               aria-label="筛选共享栏目" placeholder="搜索栏目名称、分组或用途…"
               onKeyDown={event => {
-                if (event.key === 'ArrowDown') {
+                if (!event.nativeEvent.isComposing && event.key === 'ArrowDown') {
                   event.preventDefault();
                   panel.current?.querySelector<HTMLButtonElement>('.shared-pinned-tile, .category-tool, .shared-chip')?.focus();
                 }
@@ -276,13 +285,17 @@ export default function CategoryNavigation({
         </div>
       ) : showToolFilter && <div className="category-panel-filter">
         <Search size={14} aria-hidden="true" />
-        <input ref={filterInput} type="search" value={filter} onChange={event => setFilter(event.target.value)} aria-label={`筛选${title}`} placeholder={`在${title}内快速筛选…`}
+        <input ref={filterInput} type="search" value={filter} onChange={event => { setFilter(event.target.value); setIncludeIndirect(false); }} aria-label={`筛选${title}`} placeholder={`在${title}内快速筛选…`}
           onKeyDown={event => {
-            if (event.key === 'ArrowDown') {
+            if (!event.nativeEvent.isComposing && event.key === 'ArrowDown') {
               event.preventDefault();
               panel.current?.querySelector<HTMLButtonElement>('.category-tool')?.focus();
             }
           }} />
+        {all.length > primary.length && <button type="button" className="text-button category-more-matches"
+          aria-pressed={includeIndirect} onClick={() => setIncludeIndirect(value => !value)}>
+          {includeIndirect ? '仅看直接匹配' : `另有 ${all.length - primary.length} 项相关`}
+        </button>}
       </div>}
       <nav className="category-tool-list" aria-label={shared ? title : `${title}工具`} onKeyDown={event => {
         if (event.key === 'ArrowLeft') { event.preventDefault(); close(true); }
@@ -309,7 +322,7 @@ export default function CategoryNavigation({
                         aria-current={item.id === page ? 'page' : undefined} title={`${item.name} · ${group.name}`}
                         onClick={() => chooseShared(item.id)}>
                         <span className="shared-pinned-icon"><Icon size={15} /></span>
-                        <span className="shared-pinned-copy"><strong>{item.name}</strong><small>{group.name}</small></span>
+                        <span className="shared-pinned-copy"><strong>{item.name}</strong></span><Pin size={14} fill="currentColor" aria-hidden="true" />
                       </button>;
                     })}
                   </div>
@@ -338,7 +351,7 @@ export default function CategoryNavigation({
                 sharedModuleGroups.map(group => {
                   const groupItems = visibleShared.filter(item => (group.ids as readonly string[]).includes(item.id));
                   if (!groupItems.length) return null;
-                  return <details key={group.id} className="shared-group-details" open>
+                  return <details key={group.id} data-group={group.id} className="shared-group-details" open>
                     <summary>
                       <span className="shared-group-title"><span className="shared-group-dot" aria-hidden="true" /><span>{group.name}</span></span>
                       <span className="shared-group-meta"><small>{groupItems.length}</small><ChevronRight size={13} className="shared-group-chevron" aria-hidden="true" /></span>
@@ -348,24 +361,28 @@ export default function CategoryNavigation({
                 })
               ) : <div className="shared-group-section">{visibleShared.map(renderSharedRow)}</div>}
           </>
-        ) : category && (visibleTools.length ? visibleTools.map(tool => {
+        ) : category && (visibleTools.length ? groups.map(group => <section key={group.title} className="category-tool-group">
+          {groups.length > 1 && <h3>{group.title}</h3>}
+          {group.entries.map(tool => {
           const Icon = toolIcons[tool.id], count = tasks.filter(task => task.toolId === tool.id).length;
           const favorite = favorites.includes(tool.id);
+          const kind = category.key === 'encode' && encodingInput(tool.id);
           return <div key={tool.id} className="category-tool-row">
             <button className={`category-tool ${tool.id === activeToolId ? 'active' : ''}`} data-tool-id={tool.id} title={tool.name}
               aria-current={tool.id === activeToolId ? 'page' : undefined} onClick={event => { close(true); onChoose(tool.id, event.shiftKey); }}>
               <span className={`tool-icon category-${category.key}`}><Icon size={18} /></span>
-              <span className="category-tool-copy"><strong>{tool.name}</strong><small>{tool.description}</small></span>
+              <span className="category-tool-copy"><strong>{tool.name}</strong>{kind && <span className="category-tool-kind">{kind}</span>}<small>{toolPurpose(tool)}</small></span>
               {count > 0 && <span className="category-task-count" aria-label={`${count} 个已打开任务`}>{count}</span>}
             </button>
-            {!narrow && <div className="category-tool-quick">
-              <button type="button" tabIndex={-1} className="icon-button" title="新建独立任务" aria-label={`新建${tool.name}任务`} onClick={() => { close(true); onChoose(tool.id, true); }}><Plus size={14} /></button>
-              {onFavorite && <button type="button" tabIndex={-1} className={`icon-button ${favorite ? 'is-favorite' : ''}`} title={favorite ? '取消收藏' : '收藏工具'} aria-label={`${favorite ? '取消收藏' : '收藏'}${tool.name}`} onClick={() => onFavorite(tool.id)}><Star size={14} fill={favorite ? 'currentColor' : 'none'} /></button>}
-            </div>}
+            <div className="category-tool-quick">
+              <button type="button" className="icon-button" title="新建独立任务" aria-label={`新建${tool.name}任务`} onClick={() => { close(true); onChoose(tool.id, true); }}><Plus size={14} /></button>
+              {onFavorite && <button type="button" className={`icon-button ${favorite ? 'is-favorite' : ''}`} aria-pressed={favorite} title={favorite ? '取消收藏' : '收藏工具'} aria-label={`${favorite ? '取消收藏' : '收藏'}${tool.name}`} onClick={() => onFavorite(tool.id)}><Star size={14} fill={favorite ? 'currentColor' : 'none'} /></button>}
+            </div>
           </div>;
-        }) : <p className="category-filter-empty">没有匹配的工具<button type="button" className="text-button" onClick={() => { setFilter(''); filterInput.current?.focus(); }}>清除筛选</button></p>)}
+          })}
+        </section>) : <p className="category-filter-empty">没有匹配的工具<button type="button" className="text-button" onClick={() => { setFilter(''); filterInput.current?.focus(); }}>清除筛选</button></p>)}
       </nav>
-      <footer className="category-panel-footer">{narrow ? `选择${shared ? '栏目' : '工具'}后返回工作区` : '↑ ↓ 选择 · Enter 打开 · Esc 关闭'}</footer>
+      <footer className="category-panel-footer">{category?.key === 'security' ? '最近使用只记录工具，不含输入和结果' : normalizedFilter ? '↑ ↓ 选择 · Enter 打开 · Esc 关闭' : narrow ? `选择${shared ? '栏目' : '工具'}后返回工作区` : '↑ ↓ 选择 · Enter 打开 · Esc 关闭'}</footer>
     </section>}</MotionPresence>
   </div>;
 }

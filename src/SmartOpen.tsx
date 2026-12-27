@@ -2,8 +2,8 @@ import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 import { useActiveCatalog } from './active-catalog';
 import { SurfaceLight } from './SurfaceEffects';
 import { TextArea } from './TextControl';
-import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Braces, ClipboardPaste, FileUp, ListChecks, Pipette, ScanLine } from 'lucide-react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { ArrowRight, Braces, CircleAlert, ClipboardPaste, FileUp, ListChecks, Pipette, ScanLine } from 'lucide-react';
 import { MotionButton } from './Motion';
 import { DETECTION_LIMIT, configSuggestion, type ConfigSuggestion, inspectContent, matchingFileTools, offlinePlugins, pluginSuggestion, type PluginSuggestion, type Suggestion } from './detection';
 import { defaultOptions } from './tools';
@@ -33,6 +33,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
   const plainTextOnly = !!unmatchedQuery && !action;
   const suggestions = action ? [action] : detected.filter(accepts);
   const [error, setError] = useState('');
+  const [beforeSample, setBeforeSample] = useState<string>();
   const root = useRef<HTMLElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -42,9 +43,16 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
   useEffect(() => () => window.clearTimeout(typingTimer.current), []);
   const [source, setSource] = useState<DetectedFile>();
   const [selectedFiles, setSelectedFiles] = useState<readonly File[]>();
+  // A mixed selection can be inspected one file at a time. Only pass the
+  // current file(s) to a tool, never the rest of the selection.
+  const [review, setReview] = useState<{ files: readonly File[]; current: File }>();
   useEffect(() => {
     if (input && !selectedFiles) inspect(input, source?.fileName);
     else if (selectedFiles) {
+      if (window.devkitPlugins && selectedFiles.every(file => /\.devkit-plugin$/i.test(file.name))) {
+        setSuggestions([offlinePlugins]);
+        return;
+      }
       const match = matchFiles(selectedFiles);
       setSuggestions(match ? [match] : selectedFiles.length === 1 ? matchingFileTools(selectedFiles[0].name) : []);
     }
@@ -60,10 +68,20 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
   const pasteShortcut = modShortcut('V');
   const runShortcut = modShortcut('↵');
 
+  function collapseMatches(event: KeyboardEvent<HTMLDetailsElement>) {
+    if (event.key !== 'Escape' || !event.currentTarget.open) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.open = false;
+    event.currentTarget.querySelector('summary')?.focus({ preventScroll: true });
+  }
+
   function updateInput(value: string) {
     window.clearTimeout(typingTimer.current);
     generation.current++;
+    setBeforeSample(undefined);
     setSource(undefined);
+    setReview(undefined);
     setSelectedFiles(undefined);
     setInput(value);
     setSuggestions([]);
@@ -96,21 +114,20 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
     }
   }
 
-  async function importFiles(files: File[]) {
+  async function importFiles(files: File[], group?: readonly File[]) {
     if (!files.length) return;
     window.clearTimeout(typingTimer.current);
     const generationAtStart = ++generation.current;
+    const row = group && { files: group, current: files[0] };
     function showFileTools(matches: OverviewMatch[]) {
       updateInput('');
+      setReview(row);
       setSelectedFiles(files);
       setSuggestions(matches);
       editor.current?.focus();
     }
     if (window.devkitPlugins && files.every(file => /\.devkit-plugin$/i.test(file.name))) {
-      updateInput('');
-      setSource({ fileName: files[0].name, encoding: '共 ' + files.length + ' 个插件包' });
-      setSuggestions([offlinePlugins]);
-      editor.current?.focus();
+      showFileTools([offlinePlugins]);
       return;
     }
     const suggestion = matchFiles(files);
@@ -120,7 +137,6 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
     }
     if (files.length > 1) {
       showFileTools([]);
-      setError('当前无法匹配这组文件，请先导入一个文件。');
       return;
     }
     const [file] = files;
@@ -133,6 +149,8 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
       const { text, encoding } = await readText(file, { maxBytes: DETECTION_LIMIT * 4, maxCharacters: DETECTION_LIMIT });
       if (generationAtStart !== generation.current) return;
       setSelectedFiles(undefined);
+      setReview(row);
+      setBeforeSample(undefined);
       setInput(text);
       setSource({ fileName: file.name, encoding });
       inspect(text, file.name);
@@ -141,7 +159,13 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
     } catch (failure) {
       if (generationAtStart !== generation.current) return;
       if (fileTools.length) showFileTools(fileTools);
-      else setError(failure instanceof Error ? failure.message : '读取文件失败');
+      else {
+        const message = failure instanceof Error ? failure.message : '读取文件失败';
+        if (row) {
+          showFileTools([]);
+          setError(message);
+        } else setError(file.name + ' · ' + message);
+      }
     }
   }
 
@@ -169,7 +193,28 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
     inspect(text);
   }
 
-  return <section ref={root} className="smart-open" aria-label="内容识别" onDragOver={event => {
+  const files = review?.files ?? selectedFiles;
+  const separate = review || (!!files && files.length > 1 && !suggestions.length);
+  const rowError = review && error;
+  const filled = !!(input || files || source);
+  const availableSamples = samples.filter(sample => !sample.workspace || hasWorkspace(sample.workspace));
+  // Never replace a file selection or its encoding with example text.
+  const examples = !!availableSamples.length && !source && !selectedFiles &&
+    <div className="intake-samples" role="group" aria-label="载入识别示例">
+      <span>试用示例</span>
+      {availableSamples.map(({ label, text, icon }) => {
+        const Icon = sampleIcons[icon] ?? Braces;
+        return <button type="button" key={label} onClick={() => {
+          updateInput(text);
+          if (input && input !== text) setBeforeSample(beforeSample ?? input);
+          else setBeforeSample(beforeSample);
+          inspect(text);
+          editor.current?.focus();
+        }}><Icon size={14} aria-hidden="true" />{label}</button>;
+      })}
+    </div>;
+
+  return <section ref={root} className="smart-open" data-filled={filled} aria-label="内容识别" onDragOver={event => {
     if (event.dataTransfer.types.includes('Files')) event.preventDefault();
   }} onDrop={event => {
     if (!event.dataTransfer.files.length) return;
@@ -194,23 +239,30 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
   }}>
     <SurfaceLight />
     <header className="intake-heading"><div><ScanLine size={17} /><h2>内容识别</h2></div>
-      <button className="intake-import" type="button" onClick={() => picker.current?.click()}><FileUp size={15} />导入文件</button>
+      <small>仅在本机处理</small>
       <input ref={picker} type="file" hidden multiple aria-label="导入待识别文件" onChange={event => { void importFiles(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
     </header>
     <div className="smart-open-input">
-      {source && <div className="intake-file"><FileMeta name={source.fileName} encoding={source.encoding} /></div>}
-      {!!selectedFiles?.length && <div className="intake-selection">
-        <small>已选 {selectedFiles.length} 个文件 · 共 {selectedFiles.reduce((bytes, file) => bytes + file.size, 0).toLocaleString()} 字节</small>
-        {selectedFiles.map((file, index) => <div className="intake-file" key={index}>
-          <FileMeta name={file.name} encoding={file.size.toLocaleString() + ' 字节'} />
-          <button type="button" className="text-button" aria-label={'移除文件 ' + file.name} onClick={() => {
-            if (selectedFiles.length === 1) updateInput('');
-            else void importFiles(selectedFiles.filter((_, i) => i !== index));
-          }}>移除</button>
-        </div>)}
+      {source && !review && <div className="intake-file"><FileMeta name={source.fileName} encoding={source.encoding} /></div>}
+      {!!files?.length && <div className="intake-selection" role="group" aria-label="已选文件">
+        <small>已选 {files.length} 个文件 · 共 {files.reduce((bytes, file) => bytes + file.size, 0).toLocaleString()} 字节
+          {separate && ' · 可逐个识别'}</small>
+        {files.map((file, index) => {
+          const current = file === review?.current;
+          return <div className="intake-file" key={index} data-current={current || undefined}>
+            <FileMeta name={file.name} encoding={current && source ? source.encoding : file.size.toLocaleString() + ' 字节'} />
+            {separate && <button type="button" className="text-button" aria-label={'识别文件 ' + file.name}
+              aria-pressed={current} onClick={() => void importFiles([file], files)}>{current ? '当前文件' : '识别'}</button>}
+            <button type="button" className="text-button" aria-label={'移除文件 ' + file.name} onClick={() => {
+              if (files.length === 1) { updateInput(''); editor.current?.focus(); }
+              else void importFiles(files.filter((_, i) => i !== index));
+            }}>移除</button>
+            {current && rowError && <span role="alert" className="smart-open-error">{rowError}</span>}
+          </div>;
+        })}
       </div>}
-      <TextArea embedded ref={editor} aria-label="待识别内容" rows={3} maxLength={DETECTION_LIMIT} value={input}
-        placeholder={searchProvider ? "描述要做的事、粘贴内容，或拖入文件…" : "输入工具名称或插件命令…"} spellCheck={false}
+      <TextArea embedded ref={editor} aria-label="待识别内容" rows={1} maxLength={DETECTION_LIMIT} value={input}
+        placeholder={searchProvider ? "描述要做的事、粘贴内容，或拖入文件…" : "输入工具名称、插件命令，或拖入文件…"} spellCheck={false}
         onCompositionStart={() => { composing.current = true; window.clearTimeout(typingTimer.current); }}
         onCompositionEnd={event => { composing.current = false; inspectAfterTyping(event.currentTarget.value); }}
         onKeyDown={event => {
@@ -234,17 +286,21 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
           if (event.nativeEvent instanceof InputEvent && event.nativeEvent.inputType === 'insertFromPaste') inspect(value);
           else if (!composing.current) inspectAfterTyping(value);
         }} />
-      {samples.length > 0 && !input && !selectedFiles && !source && <div className="intake-samples" role="group" aria-label="载入识别示例"><span>试用示例</span>
-        {samples.filter(sample => !('workspace' in sample) || hasWorkspace(sample.workspace!)).map(({ label, text, icon }) => { const Icon = sampleIcons[icon] ?? Braces; return <button type="button" key={label} onClick={() => { updateInput(text); inspect(text); editor.current?.focus(); }}><Icon size={14} />{label}</button>; })}
-      </div>}
+      {!filled && examples}
       <div className="smart-open-actions">
+        <button className="secondary-button intake-import" type="button" onClick={() => picker.current?.click()}><FileUp size={15} />导入文件</button>
         {desktop ? <MotionButton className="secondary-button smart-open-paste" onClick={() => editor.current?.focus()}>
           <ClipboardPaste size={14} />输入内容<kbd>{pasteShortcut}</kbd>
         </MotionButton> : <MotionButton className="secondary-button smart-open-paste" onClick={pasteAndInspect}>
           <ClipboardPaste size={14} />粘贴并识别
         </MotionButton>}
-        {suggestions.length > 0 && !plainTextOnly && <span className="smart-open-match-pill">已匹配 {suggestions.length} 项 · Alt + ↓ 选择 · {runShortcut} 打开首项</span>}
-        {(input || selectedFiles || source) && <button type="button" className="text-button" onClick={() => { updateInput(''); editor.current?.focus(); }}>清空</button>}
+        {filled && examples}
+        {beforeSample && <button type="button" className="text-button" onClick={() => {
+          updateInput(beforeSample);
+          inspect(beforeSample);
+          editor.current?.focus();
+        }}>还原输入</button>}
+        {filled && <button type="button" className="text-button" onClick={() => { updateInput(''); editor.current?.focus(); }}>清空</button>}
         <MotionButton className="run-button" disabled={!input.trim()} onClick={() => inspect(input, source?.fileName)}><ScanLine size={15} aria-hidden="true" />识别内容</MotionButton>
       </div>
     </div>
@@ -252,7 +308,7 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
       可按名称或插件命令打开。识别内容和问句需要
       <button type="button" className="text-button" onClick={() => openPluginManager(availableSearch?.id)}>{availableSearch?.name ?? '搜索插件'}</button>。
     </p>}
-    {error && <p role="alert" className="smart-open-error">{error}</p>}
+    {error && !rowError && <p role="alert" className="smart-open-error"><CircleAlert aria-hidden="true" size={16} /><span>{error}</span></p>}
     {detected.length > 0 && !suggestions.length && !plainTextOnly && <p role="status" className="smart-open-status">没有找到匹配的操作。</p>}
     {plainTextOnly && <p role="status" className="smart-open-status">{pending ? '正在本地匹配操作…'
       : unavailable ? <>本地语义匹配暂不可用。 <button type="button" className="text-button" onClick={retry}>重试</button></>
@@ -268,13 +324,15 @@ export default function SmartOpen({ onOpen }: { onOpen: OpenDetection }) {
         <span><strong>{match.taskAction ? match.reason : match.name}</strong><small>{match.taskAction ? match.name : match.reason}</small>{match.kind === 'tool' && match.input !== undefined && <small className="smart-target">{experienceFor(match.id, { ...defaultOptions[match.id], ...match.options }).action}</small>}</span><ArrowRight size={15} aria-hidden="true" />
       </button>;
       };
-      if (plainTextOnly) return <details key={unmatchedQuery} className="smart-open-results"><summary>作为普通文本处理</summary>
+      if (plainTextOnly) return <details key={unmatchedQuery} className="smart-open-results" onKeyDown={collapseMatches}><summary>作为普通文本处理</summary>
         <div className="smart-suggestions">{matches.map(button)}</div></details>;
       const label = { tool: '本机工具', workspace: '共享栏目', plugin: '官方插件', config: '备份与恢复' }[kind];
       return <section key={kind} className="smart-open-results" aria-label={label}>
-        <p role="status">{label} <span>{matches.length}</span></p>
+        <p role="status">{label} <span>{matches.length}</span>
+            {matches.includes(suggestions[0]) && <span className="smart-open-match-pill">已匹配 {suggestions.length} 项 · Alt + ↓ 选择 · {runShortcut} 打开首项</span>}
+          </p>
         <div className="smart-suggestions">{matches.slice(0, 6).map(button)}</div>
-        {matches.length > 6 && <details><summary>更多匹配（{matches.length - 6}）</summary>
+        {matches.length > 6 && <details onKeyDown={collapseMatches}><summary>更多匹配（{matches.length - 6}）</summary>
           <div className="smart-suggestions disclosure-scroll">{matches.slice(6).map(button)}</div></details>}
       </section>;
     })}

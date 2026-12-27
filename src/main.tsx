@@ -19,5 +19,8 @@ class AppBoundary extends React.Component<React.PropsWithChildren, { failed: boo
   }
 }
 
-markAppearanceStartup();
-ReactDOM.createRoot(document.getElementById('root')!).render(<React.StrictMode><AppBoundary><App /></AppBoundary></React.StrictMode>);
+const DetachedLog=React.lazy(()=>import('./DetachedLog'));
+if (!window.devkitLogView) markAppearanceStartup();
+ReactDOM.createRoot(document.getElementById('root')!).render(<React.StrictMode><AppBoundary>{window.devkitLogView
+  ? <React.Suspense fallback={null}><DetachedLog /></React.Suspense>
+  : <App />}</AppBoundary></React.StrictMode>);

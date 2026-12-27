@@ -110,24 +110,12 @@
 .ng-center .ng-editor-heading { background: var(--surface-raised); }
 .ng-center .ng-editor-heading > code { font-variant-numeric: tabular-nums; }
 
-.jar-center .jar-table { font-variant-numeric: tabular-nums; }
-.jar-center .jar-table th { font-size: 12px; font-weight: 600; }
-.jar-center .jar-table tbody tr:hover { background: color-mix(in srgb, var(--soft) 52%, var(--surface)); }
-.jar-center .jar-status.running { color: var(--success); background: var(--success-tint); }
 .jar-center .jar-summary { font-variant-numeric: tabular-nums; }
 
-.log-center .log-pane > header, .lan-center .lan-terminal-tabs { background: var(--surface-raised); }
-.log-center .log-pane > pre { background: var(--editor-gutter); font-variant-numeric: tabular-nums; }
-.log-center .log-pane > footer { background: var(--surface); font-variant-numeric: tabular-nums; }
-.log-center .log-live { font-size: 11px; font-variant-numeric: tabular-nums; }
-.log-center .log-live i:not([data-paused=true]) { background: var(--success); }
+.lan-center .lan-terminal-tabs { background: var(--surface-raised); }
 
-.monitor-center .monitor-metrics strong, .monitor-center .monitor-card-stats, .monitor-center .monitor-detail dd { font-variant-numeric: tabular-nums; }
+.monitor-center .monitor-detail dd { font-variant-numeric: tabular-nums; }
 .monitor-center .monitor-status.up { color: var(--success); background: var(--success-tint); }
-.monitor-center .monitor-beats .up { background: color-mix(in srgb, var(--success) 72%, var(--surface)); }
-.monitor-center .monitor-card-stats { padding-block-start: 8px; border-top: 1px solid var(--line); }
-.monitor-center .monitor-detail dl > div { padding-block-end: 8px; border-bottom: 1px solid var(--line); }
-.monitor-center .monitor-chart { padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
 
 .lan-center .lan-search { background: var(--soft); }
 .lan-center .lan-host-list .lan-group-label { margin-top: 8px; font-size: 12px; }
@@ -155,7 +143,7 @@
 
 /* Keep each workflow's existing grid, with the same reading order and interactive surfaces. */
 :root { --work-panel-radius: 14px; }
-:is(.task-pane, .workspace, .workspace-portal) :is(.workspace-banner, .editor-card, .color-panel, .log-sources, .log-pane, .monitor-card, .collab-inbox, .collab-compose, .collab-detail) {
+:is(.task-pane, .workspace, .workspace-portal) :is(.workspace-banner, .editor-card, .color-panel, .log-sources, .log-pane, .collab-inbox, .collab-compose, .collab-detail) {
   border-radius: var(--work-panel-radius);
 }
 :is(.collab-page,.planning-workspace) .workspace-banner:is(.collab-header,.pl-page-head) { padding: 8px clamp(10px, 1.5vw, 18px); background: linear-gradient(100deg, color-mix(in srgb, var(--tint) 38%, var(--surface)) 0%, var(--surface) 44%); border: 1px solid var(--line); }
@@ -164,7 +152,7 @@
 .skeleton-list .skeleton-lines { gap: 10px; }
 .skeleton-list .skeleton-lines span { margin: 0; max-width: 100%; height: 9px; }
 .log-center .log-source-list .selected { background: var(--tint); border-color: color-mix(in srgb, var(--accent) 42%, var(--line)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 15%, transparent); }
-.log-center .log-pane > pre { font: var(--code-size, 14px)/1.7 var(--font-mono); }
+
 .task-pane .editor-title { flex-wrap: wrap; row-gap: 6px; }
 .text-workbench .document-tabs { align-items: center; flex-wrap: wrap; }
 .text-workbench .editor-label { min-width: 0; flex-wrap: wrap; }
@@ -272,7 +260,7 @@ details.floating-details.setting-theme-library > summary[aria-haspopup="dialog"]
 
 .task-heading-menu { flex:none;margin-inline-start:auto; }
 .task-heading-menu .action-popover button { width:100%;justify-content:flex-start; }
-.task-heading-menu .action-popover .icon-button {width:100%;}
+.task-heading-menu .action-popover .icon-button { width:100%; gap:6px; }
 @media(max-width:780px) { .task-pane .page-heading {display:flex;flex-wrap:nowrap;} .task-pane .page-title {flex:1;min-width:0;} .task-pane .page-heading h1 {overflow-wrap:anywhere;text-wrap:pretty;}
  .text-workbench:is([data-tool="css-unit"],[data-tool="cron"],[data-tool="chmod"]) .compact-form {gap:8px;} .text-workbench:is([data-tool="css-unit"],[data-tool="cron"],[data-tool="chmod"]) .compact-options .options {gap:6px 10px;} }
 
@@ -318,3 +306,13 @@ details.floating-details.setting-theme-library > summary[aria-haspopup="dialog"]
 .task-pane .input-card > .editor-title { border-block-start-color: var(--accent); }
 .task-pane .output-card[data-result-state=success] > .editor-title { border-block-start-color: var(--success); }
 .task-pane .output-card[data-result-state=stale] > .editor-title { border-block-start-color: var(--warning); }
+
+.workspace-menu .action-popover > small {
+  display:block; border-block-start:1px solid var(--line); padding:9px 10px 4px;
+  max-width:230px; font-size:12px; color:var(--muted); line-height:1.5;
+}
+.workspace-menu .action-popover > small[role="alert"] { color:var(--error); overflow-wrap:anywhere; }
+.save-dialog > footer { display:flex; align-items:center; justify-content:flex-end; gap:10px; flex-wrap:wrap; margin-top:14px; }
+.save-dialog > footer .run-button { margin:0; }
+.save-dialog .dialog-heading + p { color:var(--text); margin:8px 0; }
+.save-dialog details > ul { padding-inline-start:20px; max-height:22dvh; overflow:auto; }

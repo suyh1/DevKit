@@ -1,10 +1,12 @@
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { watchLayoutMounts } from './layout-mounts';
 import { useAppearanceFailure } from './appearance-guard';
 import { officialPluginStore, useOfficialPlugins } from './official-plugins';
 import { useConfirmation } from './Confirmation';
+import LayoutPreview from './LayoutPreview';
 import { LayoutBundle } from './LayoutBundle';
+import { TrialCountdown, trialDuration } from './TrialCountdown';
 import { composeLayout, identity, instance, resolveLayout, retainInstalled, titles, type Selection } from './layout-selection';
 export { resolveLayout } from './layout-selection';
 
@@ -157,7 +159,7 @@ function LayoutChoice({ entry, enabled, disabled, onTrial, onToggle, onMove }: {
   const id = useId();
   const index = enabled.indexOf(entry);
   const checked = index >= 0;
-  return <div className="layout-choice">
+  return <div className="layout-choice" data-read={entry.read} data-mode={entry.mode}>
     <label htmlFor={id}>{entry.name}</label>
     <small id={id + '-description'}>{entry.description}</small>
     <div className="layout-controls">
@@ -174,14 +176,27 @@ function LayoutChoice({ entry, enabled, disabled, onTrial, onToggle, onMove }: {
   </div>;
 }
 
-export function LayoutSettings({ reset }: { reset: () => void }) {
-  const { choices, active, trial } = useLayout();
+export type ShowLayout = (page: 'launch' | 'library' | 'settings') => void;
+
+export function LayoutSettings({ reset, onShow }: { reset: () => void; onShow?: ShowLayout }) {
+  const { choices, active, trial, frame, navigation } = useLayout();
+  const [visiting, setVisiting] = useState(false);
+  const showLibrary = trial?.entries.some(entry => entry.slot === 'tool.card');
+  const visit = useRef<ShowLayout | undefined>(undefined);
   const trialOrigin = useRef<HTMLElement | null>(null);
+  const restoreOnReturn = useRef(false);
   const trialCancel = useRef<HTMLButtonElement | null>(null);
   const confirm = useConfirmation();
   const [error, setError] = useState('');
   const [undo, setUndo] = useState<{ previous:Selection; next:Selection }>();
   const testing = !!trial;
+  useLayoutEffect(() => {
+    if (!restoreOnReturn.current || visiting || testing) return;
+    restoreOnReturn.current = false;
+    // Wait for React to remove inert from the settings pane before restoring focus.
+    const origin = trialOrigin.current;
+    if (origin?.isConnected && !origin.closest('[inert],[hidden]')) origin.focus();
+  }, [visiting, testing]);
   const groups = new Map<string, Layout[]>();
   for (const entry of choices) {
     if (!groups.has(entry.provider)) groups.set(entry.provider, []);
@@ -190,13 +205,19 @@ export function LayoutSettings({ reset }: { reset: () => void }) {
   const bundles = [...groups.values()].filter(group => new Set(group.map(e => e.slot)).size > 1);
   useEffect(() => {
     if (!trial) {
+      if (visit.current) {
+        restoreOnReturn.current = true;
+        visit.current('settings');
+        visit.current = undefined;
+        setVisiting(false);
+      }
       if (preview) {
         cancelPreview();
         setError('试用的扩展已变更，已保留原组合。');
       }
       return;
     }
-    const timer = setTimeout(cancelPreview, 30000);
+    const timer = setTimeout(cancelPreview, trialDuration);
     const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') cancelPreview(); };
     document.addEventListener('keydown', escape);
     // The confirmation may still be modal while its exit transition runs.
@@ -230,15 +251,24 @@ export function LayoutSettings({ reset }: { reset: () => void }) {
     const origin = document.activeElement;
     const changes = entries.map(entry => {
       const current = active(entry.slot)[0]?.name || '基础' + titles[entry.slot];
-      return entry.mode === 'replace' ? '将「' + current + '」替换为「' + entry.name + '」' : '添加「' + entry.name + '」';
+      return <li key={entry.key}>
+        <strong>{titles[entry.slot]}</strong>
+        <span>{entry.mode === 'replace' ? <>{current} → {entry.name}</> : '新增 · ' + entry.name}</span>
+      </li>;
     });
     const reads = entries.filter(e => e.read);
     const first = entries[0];
     const single = first.mode === 'replace';
     const title = entries.length > 1 ? '试用这组布局？' : single ? '替换' + titles[first.slot] + '？'
       : first.read ? '允许读取' + readLabel(first) + '？' : '添加' + titles[first.slot] + '？';
-    if (!await confirm({ title, detail: changes.join('，') + '，其他区域保持不变。' + reads.map(readDetail).join(''),
-      confirm: trialOnly ? '试用 30 秒' : single ? '替换' : first.read ? '允许' : '添加', cancel: '取消' })) return;
+    if (!await confirm({ title, detail: <div className="layout-changes">
+      <ul>{changes}</ul>
+      {trialOnly && entries.length === 1 && <LayoutPreview entry={first} frame={frame} navigation={navigation} />}
+      <p>其他区域保持不变。</p>
+      {reads.map(entry => <p key={entry.key}>{readDetail(entry)}</p>)}
+      {trialOnly && <p>30 秒后自动恢复，也可以提前取消试用。</p>}
+    </div>,
+      primary: true, confirm: trialOnly ? '试用 30 秒' : single ? '替换' : first.read ? '允许' : '添加', cancel: '取消' })) return;
     if (previous !== saved || preview || !available(entries)) {
       setError('布局或插件已变更，请重新选择。');
       return;
@@ -262,7 +292,8 @@ export function LayoutSettings({ reset }: { reset: () => void }) {
       return;
     }
     const grants = choices.filter(e => e.read && previous[e.slot]?.includes(identity(e)) && !active(e.slot).includes(e));
-    if (grants.length && !await confirm({title:'重新允许读取工具名称？', detail:grants.map(readDetail).join(''), confirm:'允许并撤销',cancel:'取消'})) return;
+    if (grants.length && !await confirm({title:'重新允许读取工具名称？', detail:<>{grants.map(entry =>
+      <p key={entry.key}><strong>{titles[entry.slot]} · {entry.name}</strong><br/>{readDetail(entry)}</p>)}</>, primary:true,confirm:'允许并撤销',cancel:'取消'})) return;
     if (undo.next === saved && !preview && available(grants)) commit(undo.previous, false);
   }
   function move(ext: Layout, by: number) {
@@ -272,14 +303,16 @@ export function LayoutSettings({ reset }: { reset: () => void }) {
     commit({ ...saved, [ext.slot]: list.map(identity) });
   }
   const slots = Object.entries(titles).filter(([slot]) => choices.some(e => e.slot === slot));
-  const count = slots.reduce((sum, [slot]) => sum + active(slot).length, 0);
+  const enabledSlots = slots.flatMap(([slot, title]) => active(slot).map(item => title + ' · ' + item.name));
+  const count = enabledSlots.length;
   return <div className="extension-options">
     {slots.length > 0 && <details className="layout-settings workbench-disclosure appearance-disclosure">
       <summary>
         <strong>界面布局</strong>
-        <span className="layout-areas">{slots.map(([, title]) => title).join('、')}</span>
+        <span className="layout-areas">{count ? enabledSlots.join('、') : slots.map(([, title]) => title).join('、')}</span>
         <span>{testing ? '正在试用' : count ? '已启用 ' + count + ' 项' : '默认布局'}</span>
       </summary>
+      <p className="layout-reset-help">可单独关闭一个组件或恢复某个区域。恢复主题和布局会清除各区域的组件选择与读取授权，保留明暗模式和界面密度。</p>
       {bundles.map(entries => <LayoutBundle key={entries[0].provider + entries[0].revision} entries={entries}
         active={active} disabled={testing} onPreview={chosen => void apply(chosen, entries[0].packageName, true)} />)}
       <div className="layout-list">
@@ -307,21 +340,28 @@ export function LayoutSettings({ reset }: { reset: () => void }) {
     {undo?.next === saved && !testing && <div className="layout-undo">
       <button type="button" className="text-button" onClick={() => void revert()}>撤销上次布局变更</button>
     </div>}
-    {trial && createPortal(<div className="layout-trial" role="status">正在试用{trial.name}，30 秒后恢复
+    {trial && createPortal(<div className="layout-trial" role="status"><span>正在试用{trial.name} · <TrialCountdown trial={trial}/></span>
+      {onShow && <button className="text-button" type="button" onClick={() => {
+        visit.current = visiting ? undefined : onShow;
+        onShow(visiting ? 'settings' : showLibrary ? 'library' : 'launch');
+        setVisiting(!visiting);
+      }}>{visiting ? '返回设置' : showLibrary ? '查看工具库' : '查看总览'}</button>}
       <button type="button" className="run-button" onClick={() => {
         if (trial === preview && available(trial.entries)) commit(trial.current);
         else cancelPreview();
       }}>应用</button>
       <button type="button" className="secondary-button" ref={trialCancel} onClick={cancelPreview}>取消</button>
     </div>, document.body)}
-    <button type="button" className="secondary-button" disabled={testing} onClick={()=>{if(commit({},false))reset()}}>恢复默认界面</button>
+    <button type="button" className="text-button" disabled={testing} onClick={() => { if (commit({},false)) reset(); }}>
+      恢复默认主题与布局
+    </button>
   </div>;
 }
 export function useThemeTrial(active:boolean) {
   const [trial,setTrial]=useState<import('./themes').ThemeTrial>('');
   useEffect(()=>{
     if (!active || !trial) {setTrial('');return;}
-    const timeout=setTimeout(()=>setTrial(''),30000);
+    const timeout=setTimeout(()=>setTrial(''),trialDuration);
     const cancel=(event:KeyboardEvent)=>{if(event.key==='Escape')setTrial('')};
     document.addEventListener('keydown',cancel);
     return ()=>{clearTimeout(timeout);document.removeEventListener('keydown',cancel)};

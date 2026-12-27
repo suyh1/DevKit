@@ -89,7 +89,7 @@ export default function NavigationSheet({ open, close, children }: { open: boole
     onClick={event => {
       if (event.target !== event.currentTarget) return;
       const bounds = event.currentTarget.getBoundingClientRect();
-      if (event.clientY < bounds.top || event.clientX < bounds.left || event.clientX > bounds.right) close();
+      if (event.clientY < bounds.top || event.clientY > bounds.bottom || event.clientX < bounds.left || event.clientX > bounds.right) close();
     }}>
     <button type="button" className="sheet-handle" aria-label={full ? '收至半屏' : '展开导航面板'} aria-expanded={full}
       onPointerDown={event => {

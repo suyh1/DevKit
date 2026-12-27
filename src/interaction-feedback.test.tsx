@@ -32,8 +32,8 @@ describe('performance mode feedback', () => {
     expect(html).not.toContain('disabled');
   });
 
-  it('only labels the current successful run with a duration, keeping a separate cancel slot', () => {
-    const previous = { ...createTask('uuid'), elapsed: 58 };
+  it.each(['uuid', 'ulid', 'password'] as const)('keeps a separate cancel slot for %s and labels only its current successful run with a duration', tool => {
+    const previous = { ...createTask(tool), elapsed: 58 };
     for (const status of ['idle', 'running', 'success', 'stale', 'error', 'cancelled'] as const) {
       const html = renderToStaticMarkup(<ToolWorkspace task={{ ...previous, status }} preferences={defaultPreferences}
         onEdit={() => {}} onRun={() => {}} onCancel={() => {}} onNotice={() => {}} onSend={() => {}} />);

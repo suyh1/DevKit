@@ -1,33 +1,32 @@
 .theme-samples {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(158px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(174px, 100%), 1fr));
+  align-items: start;
   gap: 8px;
   min-width: 0;
-  margin: 6px 0;
+  margin-block: 6px;
 }
 .theme-sample {
   display: grid;
-  align-content: start;
-  gap: 6px;
-  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
   color: var(--sample-text);
   background: var(--sample-bg);
   border: 1px solid var(--sample-line);
-  border-radius: 10px;
-  padding: 10px;
-  font-size: 12px;
-  line-height: 1.5;
+  border-radius: var(--sample-panel-radius);
+  padding: 12px;
+  font: 12px/1.5 var(--font-ui);
   overflow-wrap: anywhere;
 }
 .theme-sample > span:first-child {
   justify-self: start;
-  padding: 1px 8px;
+  padding: 2px 8px;
   color: var(--sample-ink);
   background: var(--sample-accent);
-  border-radius: 50px;
+  border-radius: var(--sample-radius);
 }
-.theme-sample label, .theme-sample table { min-width: 0; width: 100%; }
-.theme-sample label input, .theme-sample table :is(th,td) {
+.theme-sample > input,
+.theme-sample table :is(th, td) {
   background: var(--sample-surface);
   color: var(--sample-text);
   border: 1px solid var(--sample-line);
@@ -35,20 +34,35 @@
   font-size: inherit;
   white-space: normal;
 }
-.theme-sample label input { min-width: 0; width: 100%; height: auto; border-radius: 5px; pointer-events: none; }
-.theme-sample table { border-collapse: collapse; }
-.theme-sample table td code { color: var(--sample-code); font-size: inherit; background: transparent; white-space: normal; padding: 0; }
-.theme-sample-error { color: var(--sample-error); }
+.theme-sample > input {
+  min-width: 0;
+  width: 100%;
+  height: auto;
+  border-color: var(--sample-edge);
+  border-radius: var(--sample-radius);
+  pointer-events: none;
+}
+.theme-sample table { width: 100%; border-collapse: collapse; }
+.theme-sample table th { width: 2.4em; background: var(--sample-gutter); color: var(--sample-muted); }
+.theme-sample table td code {
+  padding: 0;
+  font: 1em/1.5 var(--font-mono);
+  color: var(--sample-code);
+  background: transparent;
+  white-space: normal;
+}
+.theme-sample code b { color: var(--sample-number); font-weight: normal; }
+.theme-sample-error { display: flex; align-items: baseline; gap: 5px; color: var(--sample-error); }
+.theme-sample-error svg { flex: none; align-self: flex-start; margin-top: 2px; }
+.theme-sample[data-heading=serif] strong {
+  font-family: Georgia, "Songti SC", "Noto Serif CJK SC", SimSun, serif;
+  color: var(--sample-accent);
+}
+.theme-sample[data-heading=compact] input { border-inline-start: 3px solid var(--sample-accent); }
+.theme-sample[data-finish=outline] { border-width: 2px; box-shadow: 2px 2px var(--sample-line); }
+.theme-sample[data-finish=double] { border: 3px double var(--sample-edge); }
+.theme-sample[data-finish=blend] { background: linear-gradient(125deg, var(--sample-bg), var(--sample-gutter)); }
+.theme-sample[data-finish=translucent] { border-color: var(--sample-edge); }
+:root[data-display-mode=performance] .theme-sample { box-shadow: none; }
 .theme-missing { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; overflow-wrap: anywhere; }
 .theme-picker .theme-picker-summary, .setting-theme-label { overflow-wrap: anywhere; }
-
-.theme-sample label input { border-radius: var(--sample-radius); }
-.theme-sample table th { background: var(--sample-gutter); color: var(--sample-muted); width: 2.4em; }
-.theme-sample code b { color: var(--sample-type); font-weight: normal; }
-.theme-sample[data-heading=serif] strong { font-family: Georgia, "Songti SC", SimSun, serif; }
-.theme-sample[data-heading=compact] strong { letter-spacing: -.02em; }
-.theme-sample[data-finish=outline] { border-width: 2px; box-shadow: 2px 2px var(--sample-line); }
-.theme-sample[data-finish=double] { border: 3px double var(--sample-line); }
-.theme-sample[data-finish=blend] { background: linear-gradient(125deg,var(--sample-bg),var(--sample-surface),var(--sample-gutter)); }
-.theme-sample[data-finish=raised] { box-shadow: 0 2px 6px color-mix(in srgb,var(--sample-text) 10%,transparent); }
-:root[data-display-mode=performance] .theme-sample { box-shadow: none; }

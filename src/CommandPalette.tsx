@@ -31,7 +31,9 @@ export default function CommandPalette({ open, resumeQuery, onClose, onChoose, f
   const pageKey = pages.join(',');
   const { revisions } = useOfficialPlugins();
   const completed = useRef(false);
-  const wantsResources = open && scope !== 'tool' && !!query.trim() && !!pageKey;
+  // Changing the result filter must not discard a batch while another
+  // source is pending. A local-only query still never starts a shared read.
+  const wantsResources = open && !!query.trim() && !!pageKey && (scope !== 'tool' || indexState === 'loading');
   useEffect(() => {
     completed.current = false;
     setResources([]);
@@ -160,7 +162,11 @@ export default function CommandPalette({ open, resumeQuery, onClose, onChoose, f
     ], { duration: 360, easing: 'cubic-bezier(.22,.82,.23,1)' });
     return () => motion?.cancel();
   }, [open, resumeQuery]);
-  useEffect(() => { if (dialog.current?.open) results.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' }); }, [index, query, scope]);
+  useLayoutEffect(() => {
+    if (!dialog.current?.open || !results.current) return;
+    if (index === 0 || !total) results.current.scrollTop = 0;
+    else results.current.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
+  }, [index, query, scope, total]);
   function choose(position: number, fresh = false) {
     onClose();
     const entry = visible[position];
@@ -187,7 +193,7 @@ export default function CommandPalette({ open, resumeQuery, onClose, onChoose, f
           onMouseDown={event => event.preventDefault()} onClick={() => { setScope(value); resetSelection(); input.current?.focus(); }}>{label}</button>
       ))}
     </div>}
-    <div className="command-section-label" role="status">{keys.length < total ? `已显示 ${keys.length} / ${total}` : query ? `找到 ${total} 项` : '快速打开'}{wantsResources && (indexState === 'loading' ? ' · 正在读取资源' : indexState === 'partial' ? ' · 部分来源读取失败' : '')}{visible[index]?.local && <span className="command-key-hint"> · {shiftEnterShortcut()} 新建任务</span>}</div>
+    <div className="command-section-label" role="status">{keys.length < total ? `已显示 ${keys.length} / ${total}` : query ? `找到 ${total} 项` : '快速打开'}{wantsResources && (indexState === 'loading' ? ' · 正在读取资源' : indexState === 'partial' ? ' · 部分来源读取失败' : '')}{onChoose && !query && <span> · 按名称查找，粘贴识别请到工作台</span>}</div>
     <MotionReveal><MotionGroup groupRef={results} className="command-results" id="command-results" role="listbox" aria-label="搜索结果">
       {!total && <div className="command-empty"><SearchX size={30} /><strong role="status">{pending ? '正在本地匹配操作…' : '暂时没有匹配结果'}</strong>
         {unavailable && <button type="button" onClick={retry}>重试本地语义匹配</button>}
@@ -198,12 +204,12 @@ export default function CommandPalette({ open, resumeQuery, onClose, onChoose, f
           <div className="command-group-title" role="presentation">{paletteGroup(action)}</div>}
         <button id={`command-${position}`} role="option" tabIndex={-1} onMouseDown={event => event.preventDefault()}
           aria-selected={index === position} className={`command-result ${index === position ? 'selected' : ''}`}
-          onMouseMove={() => setSelection(key)} onClick={() => choose(position)}>
+          onMouseMove={event => { if (event.movementX || event.movementY) setSelection(key); }} onClick={event => choose(position, event.shiftKey)}>
           <span className={`tool-icon category-${category}`}><Icon size={18} /></span>
-          <span><strong>{title}</strong><small className={query.trim() && action === '打开工具' ? 'command-tool-purpose' : undefined}>{detail}</small></span><span className="command-category">{action}</span><CornerDownLeft size={15} />
+          <span><strong>{title}</strong><small className={query.trim() && action === '打开工具' ? 'command-tool-purpose' : undefined}>{index === position ? detail : detail.split(/[，。；]/u)[0]}</small></span><span className="command-category">{index === position ? action : visible[position].local ? action === '继续任务' ? '已打开' : '本机工具' : '共享'}</span><CornerDownLeft size={15} />
         </button></Fragment>)}
     </MotionGroup></MotionReveal>
     {keys.length < total && <button className="secondary-button command-more" onClick={showMore}>显示更多</button>}
-    <div className="command-footer"><span className="group-shortcut">Alt + ↑↓ 切组</span><span><ArrowUp size={12} /><ArrowDown size={12} />选择</span><span><CornerDownLeft size={12} />打开</span><span><kbd>Esc</kbd>关闭</span></div>
+    <div className="command-footer"><span className="group-shortcut">Alt + ↑↓ 切组</span><span><ArrowUp size={12} /><ArrowDown size={12} />选择</span><span><kbd>Enter</kbd>打开</span>{visible[index]?.local && <span className="command-key-hint"><kbd>{shiftEnterShortcut()}</kbd>新建任务</span>}<span><kbd>Esc</kbd>关闭</span></div>
   </dialog>;
 }

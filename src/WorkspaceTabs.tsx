@@ -31,7 +31,7 @@ export function useSharedTabs() {
 
 export type WorkspaceTab = {
   id: string; name: string; icon: ReactNode; select: () => void; close?: () => void;
-  closeLabel?: string; status?: string; indicator?: ReactNode; panel: string;
+  unsaved?: boolean; closeLabel?: string; status?: string; indicator?: ReactNode; panel: string;
 };
 
 export function sharedTab(entry: SharedTab, select: () => void, close?: () => void): WorkspaceTab {
@@ -40,8 +40,8 @@ export function sharedTab(entry: SharedTab, select: () => void, close?: () => vo
     panel: 'panel-' + entry.id, icon: <Icon size={14} />, select, close };
 }
 
-export default function WorkspaceTabs({ items, active, label, onEmpty, fallbackFocus }: {
-  items: WorkspaceTab[]; active?: string | null; label: string; onEmpty?: () => void; fallbackFocus: () => HTMLElement | null;
+export default function WorkspaceTabs({ showCount, countInStatus, items, active, label, onEmpty, fallbackFocus }: {
+  showCount?: boolean; countInStatus?: boolean; items: WorkspaceTab[]; active?: string | null; label: string; onEmpty?: () => void; fallbackFocus: () => HTMLElement | null;
 }) {
   const list = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
@@ -55,7 +55,7 @@ export default function WorkspaceTabs({ items, active, label, onEmpty, fallbackF
   }
   const signature = items.map(item => item.id).join('|');
   useMotionList(list, signature);
-  useEffect(() => { if (!overflow) setQuery(''); }, [overflow]);
+  useEffect(() => { if (!overflow && !showCount) setQuery(''); }, [overflow, showCount]);
   useEffect(() => {
     const tab = list.current?.querySelector<HTMLElement>('[aria-selected=true]');
     tab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -81,7 +81,7 @@ export default function WorkspaceTabs({ items, active, label, onEmpty, fallbackF
       return <div key={item.id} hidden={index < start || index >= end} data-motion-key={item.id} data-status={item.status} className={'task-tab' + (selected ? ' selected' : '')}
         onAuxClick={event => { if (event.button === 1) { event.preventDefault(); close(index); } }}>
         <button type="button" role="tab" id={'tab-' + item.id} title={item.name} aria-controls={item.panel} aria-selected={selected}
-          tabIndex={selected || (!active && index === 0) ? 0 : -1} onClick={() => { if (!selected) item.select(); }}
+          tabIndex={selected || (!active && index === 0) ? 0 : -1} onClick={() => { if (!selected || item.status === 'ready') item.select(); }}
           onKeyDown={event => {
             if (event.key === 'Delete') { event.preventDefault(); close(index); return; }
             let next;
@@ -98,7 +98,7 @@ export default function WorkspaceTabs({ items, active, label, onEmpty, fallbackF
       </div>;
     })}
   </MotionGroup>
-    {overflow && <ActionPopover className="open-tabs-menu" label="所有已打开的标签" triggerClassName="icon-button" trigger={<List size={16} />}>
+    {(overflow || showCount) && <ActionPopover className="open-tabs-menu" onDismiss={() => setQuery('')} label="所有已打开的标签" triggerClassName="icon-button" trigger={<><List size={16} /><span>{countInStatus ? '全部标签' : overflow ? '+' + (items.length - (end - start)) : `已打开 ${items.length} 项`}</span></>}>
       <label className="tab-filter">
         <input type="search" aria-label="筛选已打开的标签" placeholder="输入标签名称" value={query}
           onChange={event => setQuery(event.target.value)}
@@ -113,10 +113,10 @@ export default function WorkspaceTabs({ items, active, label, onEmpty, fallbackF
       </label>
       {!matches.length && <span role="status">没有匹配的标签</span>}
       {matches.map(item => <button key={item.id} aria-current={item.id === active ? 'page' : undefined} onClick={() => {
-        if (item.id !== active) item.select();
+        if (item.id !== active || item.status === 'ready') item.select();
         setQuery('');
         focusTab(item.id);
-      }}>{item.icon}<span>{item.name}</span>{item.indicator}</button>)}
+      }} title={item.name}>{item.icon}<span>{item.name}</span>{item.unsaved && <small>未保存</small>}{item.indicator}</button>)}
     </ActionPopover>}
   </div>;
 }

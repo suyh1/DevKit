@@ -9,7 +9,13 @@ import { version, author, homepage } from '../package.json';
 export default function AboutDetails({ onNotice }: { onNotice: (message: string, kind: NoticeKind) => void }) {
   return (
     <dl className="about-details">
-      <div><dt>版本</dt><dd>{version}</dd></div>
+      <div><dt>版本</dt><dd className="about-contact">
+        <span>{version}</span>
+        <MotionButton type="button" variant="copy" className="secondary-button" onClick={async () => {
+          try { await copyText(version); onNotice('版本号已复制', 'success'); }
+          catch { onNotice('无法复制，请选中版本号手动复制。', 'error'); }
+        }}><Copy size={14} aria-hidden/>复制版本</MotionButton>
+      </dd></div>
       <div><dt>软件许可</dt><dd><LicenseDetails /></dd></div>
       <div><dt>作者</dt><dd>{author.name}</dd></div>
       <div><dt>联系邮箱</dt><dd className="about-contact">
@@ -27,9 +33,10 @@ export default function AboutDetails({ onNotice }: { onNotice: (message: string,
             void openProjectUrl(homepage).catch(() => onNotice('无法打开 DevKit 的 GitHub 仓库', 'error'));
           }}>
           <Github size={16} aria-hidden="true" />
-          <span>{homepage}</span>
+          <span>{new URL(homepage).pathname.replace(/^\//, '')}</span>
           <ArrowUpRight size={14} aria-hidden="true" />
         </a>
+        <details className="about-url"><summary>查看完整地址</summary><code>{homepage}</code></details>
       </dd></div>
     </dl>
   );

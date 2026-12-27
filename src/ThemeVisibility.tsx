@@ -39,9 +39,12 @@ export function ThemeVisibility() {
     setMessage('');
     if ((enable || batch) && !await confirm({
       title: enable ? '允许访客选择' + (batch ? '这些主题' : '该主题') + '？' : '停止提供全部主题？',
-      detail: title + (enable ? '将开放' : '将停止提供') + changes.length + ' 个主题（' + names.join('、') + '）。'
-        + (enable ? '仅提供名称与配色，访客可自行选择。' : '使用这些主题的访客将恢复默认配色。'),
-      confirm: enable ? '允许' : '停止提供', cancel: '取消',
+      detail: <div className="preference-changes">
+        <strong>{title} · {batch ? changes.length + ' 个主题' : names[0]}</strong>
+        {batch && <details><summary>查看主题名称</summary><ul>{names.map(name => <li key={name}>{name}</li>)}</ul></details>}
+        <p>{enable ? '仅提供名称与配色，访客可自行选择。' : '使用这些主题的访客将恢复默认配色。'}本机配色保持不变。</p>
+      </div>,
+      primary: enable, confirm: enable ? '允许' : '停止提供', cancel: '取消',
     })) return;
 
     origin.current = focused ? input : null;

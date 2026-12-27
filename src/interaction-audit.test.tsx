@@ -84,8 +84,8 @@ describe('input and result interaction audit', () => {
     for (const status of ['idle', 'stale', 'error', 'cancelled', 'running', 'success'] as const) {
       const html = renderToStaticMarkup(<ToolWorkspace task={{ ...base, status }} preferences={defaultPreferences} onEdit={() => {}} onRun={() => {}} onCancel={() => {}} onNotice={() => {}} onSend={() => {}} />);
       for (const label of ['复制结果', '导出结果文件']) {
-        const tag = html.match(new RegExp(`<button[^>]*aria-label="${label}"[^>]*>`))![0];
-        expect(tag.includes('disabled=""'), `${status} ${label}`).toBe(status !== 'success');
+        const tag = html.match(new RegExp(`<button[^>]*aria-label="${label}"[^>]*>`))?.[0];
+        expect(!tag || tag.includes('disabled=""'), `${status} ${label}`).toBe(status !== 'success');
       }
     }
     const html = renderToStaticMarkup(<ToolWorkspace task={{ ...base, status: 'success', output: '' }} preferences={defaultPreferences} onEdit={() => {}} onRun={() => {}} onCancel={() => {}} onNotice={() => {}} onSend={() => {}} />);

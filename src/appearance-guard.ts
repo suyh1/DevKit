@@ -38,12 +38,22 @@ export function resumeAppearance(){
   notify();
 }
 
-// Mark before React mounts. A renderer crash cannot run pagehide cleanup.
+export function readPreference(key:string):unknown {
+  try { return JSON.parse(localStorage.getItem(key) || 'null'); }
+  catch { return null; }
+}
+
+// The plugin snapshot may arrive after the first paint. Apply the base colors
+// even in recovery mode, without activating an unvalidated extension.
 export function markAppearanceStartup(){
+  const prefs=readPreference('devkit:preferences') as {
+    theme?:unknown; themePair?:{ light?:unknown; dark?:unknown }; themeStyle?:unknown;
+  } | null;
+  const mode=prefs?.theme ?? (!prefs && readPreference('devkit:dark')===true ? 'dark' : 'system');
+  const dark=mode==='dark' || (mode!=='light' && typeof matchMedia!=='undefined' && matchMedia('(prefers-color-scheme: dark)').matches);
+  if(typeof document!=='undefined')document.documentElement.dataset.theme=dark?'dark':'light';
   if(stopped)return;
   try {
-    const prefs=JSON.parse(localStorage.getItem('devkit:preferences')||'{}');
-    const dark=prefs?.theme==='dark' || (prefs?.theme==='system' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
     const style=prefs?.themePair?.[dark?'dark':'light'] ?? prefs?.themeStyle;
     const layout=JSON.parse(localStorage.getItem('devkit:layout:1')||'{}');
     const ids=Object.values(layout).flat().filter((x):x is string=>typeof x==='string')

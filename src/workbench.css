@@ -93,7 +93,6 @@
   .tool-list .tool-card .tool-card-open {
     display:grid; grid-template-columns:auto minmax(0,1fr); gap:5px 10px;
   }
-  .tool-list .card-open-badge { grid-area:auto / 2; justify-self:start; }
   .tool-list .tool-card h3 { overflow-wrap:anywhere; }
 }
 .tool-list .card-arrow { display:none; }
@@ -322,7 +321,3 @@ input[type=checkbox] { accent-color:var(--accent); width:16px; height:16px; curs
 .document-options .options { display:flex; flex-wrap:wrap; gap:6px 12px; }
 .document-options:has(.options:empty) { display:none; }
 .flex-axis { font-size:.875rem; color:var(--muted); }
-
-.otp-source { display:flex; align-items:center; flex-wrap:wrap; padding:12px; gap:8px; }
-.otp-source label { display:grid; gap:5px; flex:1 1 14rem; }
-.otp-source input { font-family:var(--font-mono); min-width:0; }

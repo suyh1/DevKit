@@ -14,6 +14,7 @@ beforeEach(()=>{
     setItem:(k:string,v:string)=>storage.set(k,v),
     removeItem:(k:string)=>storage.delete(k),
   });
+  vi.stubGlobal('document',{documentElement:{dataset:{}}});
   vi.stubGlobal('window',Object.assign(new EventTarget(),{setTimeout}));
   vi.stubGlobal('requestAnimationFrame',(fn:()=>void)=>frames.push(fn));
   vi.stubGlobal('cancelAnimationFrame',(i:number)=>{frames[i-1]=()=>{}});
@@ -50,4 +51,29 @@ it('two interrupted starts suspend the combination without changing user data',a
   window.dispatchEvent(new Event('pagehide'));
   expect(storage.has(key)).toBe(false);
   expect(storage.get('draft')).toBe('keep me');
+});
+
+it.each([
+  ['{"theme":"dark"}',false,'dark'],
+  ['{"theme":"light"}',true,'light'],
+  ['{"theme":"system"}',true,'dark'],
+  ['{"theme":"system"}',false,'light'],
+  ['{"theme":"invalid"}',true,'dark'],
+  ['{',false,'light'],
+] as const)('applies %s on a system with dark=%s before any plugin paints',async(saved,system,expected)=>{
+  storage.set('devkit:preferences',saved);
+  vi.stubGlobal('matchMedia',()=>({matches:system}));
+  const guard=await import('./appearance-guard');
+  guard.markAppearanceStartup();
+  expect(document.documentElement.dataset.theme).toBe(expected);
+  expect(storage.get('devkit:preferences')).toBe(saved);
+});
+
+it('uses the original dark preference during recovery without retrying a suspended style',async()=>{
+  storage.set('devkit:dark','true');
+  storage.set(key,JSON.stringify({attempts:2,names:['Example']}));
+  const guard=await import('./appearance-guard');
+  guard.markAppearanceStartup();
+  expect(document.documentElement.dataset.theme).toBe('dark');
+  expect(JSON.parse(storage.get(key)!)).toEqual({attempts:2,names:['Example']});
 });

@@ -53,7 +53,7 @@
 .settings-page[data-section]:not([data-section=appearance]) #preference-appearance,
 .settings-page[data-section]:not([data-section=editor]) #preference-editor,
 .settings-page[data-section]:not([data-section=window]) #preference-window,
-.settings-page[data-section]:not([data-section=performance]) #preference-performance,
+.settings-page[data-section]:not([data-section=performance],[data-section=window]) #preference-performance,
 .settings-page[data-section]:not([data-section=data]) #preference-data,
 .settings-page[data-section]:not([data-section=keys]) #preference-keys,
 .settings-page[data-section]:not([data-section=guide]) #preference-guide,
@@ -63,10 +63,12 @@
   background: var(--bg); padding-block: 8px; font-size: 13px;
 }
 .settings-picker select { min-width: 0; flex: 1; max-width: 100%; min-height: 44px; }
-.settings-page[data-section] .settings-section { scroll-margin-block-start: 70px; }
+.settings-page[data-single=true] .settings-section { scroll-margin-block-start: 70px; }
 .settings-page[data-section] .setting-row { flex-wrap: wrap; gap: 12px; }
 .settings-page[data-section] .setting-row > :is(span, label, div, select) { min-width: 0; max-width: 100%; }
-.settings-page[data-section] .setting-row > span:first-child { flex-basis: 100%; }
+@media (max-width: 580px) {
+  .settings-page[data-single=true] .setting-row > span:first-child { flex-basis: 100%; }
+}
 .settings-page[data-section] .settings-buttons { flex-wrap: wrap; }
 
 /* Short landscape windows cannot fit a separately scrolling category rail
@@ -82,4 +84,36 @@
   }
   .app:not([data-navigation="top"]) > .sidebar .category-list { overflow-y: visible; }
   .app:not([data-navigation="top"]) > .sidebar .local-badge { display: none; }
+}
+
+.command-dialog[open] {
+  inset:0; margin:auto; width:min(710px, calc(100vw - 32px)); height:fit-content;
+  max-height:calc(100dvh - 32px); overflow:auto;
+}
+.command-dialog .command-results { max-height:min(462px, max(96px, 100dvh - 282px)); }
+.command-dialog .command-empty { padding:18px 20px 22px; gap:10px; }
+.command-dialog .command-result { min-height:54px; padding-block:8px; }
+.command-dialog .command-result strong { font-size:14px; }
+.command-dialog .command-result > span:nth-child(2) small { font-size:13px; }
+.command-dialog .command-result:not(.selected) > span:nth-child(2) small { display:block; white-space:nowrap; }
+.command-dialog .command-result.selected > span:nth-child(2) :is(strong,small) { white-space:normal; overflow-wrap:anywhere; }
+.command-dialog .command-footer { flex-wrap:wrap; gap:6px 14px; font-size:13px; }
+.command-dialog .command-footer > span:last-child { margin-inline-start:auto; }
+.workspace-tabs-group .task-tabs > .task-tab.selected:not([hidden]) {
+  flex: 1.5 0 max-content;
+  max-width: min(100%, 340px);
+}
+.workspace-tabs-group .task-tab.selected [role=tab] > span { max-width:none; }
+
+.task-create .action-popover button {
+  display: grid;
+  gap: 2px;
+  text-align: start;
+  justify-content: start;
+  padding: 8px 12px;
+  min-width: min(14rem, calc(100vw - 36px));
+}
+.task-create .action-popover button small {
+  color: var(--muted);
+  font-size: 12px;
 }

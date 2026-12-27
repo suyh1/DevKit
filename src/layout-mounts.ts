@@ -50,6 +50,8 @@ export function watchLayoutMounts(layout: ReturnType<typeof resolveLayout>, susp
   if (layout.status.length) {
     if (footer) observeItems(footer, '[data-layout-status]');
     probes.push(() => {
+      // The document focus mode hides the entire footer while it owns the viewport.
+      if (shell.hasAttribute('data-editor-focus')) return;
       if (!footer?.isConnected || !footer.getClientRects().length) return layout.status[0];
       const open = !!footer.querySelector(':popover-open');
       const keys = new Set(Array.from(footer.querySelectorAll<HTMLElement>('[data-layout-status]'))
@@ -68,7 +70,7 @@ export function watchLayoutMounts(layout: ReturnType<typeof resolveLayout>, susp
     });
   }
   if (!probes.length) return;
-  mutations.observe(shell, { childList:true, attributes:true, attributeFilter:Object.values(attributes).map(v => 'data-' + v) });
+  mutations.observe(shell, { childList:true, attributes:true, attributeFilter:['data-editor-focus', ...Object.values(attributes).map(v => 'data-' + v)] });
   document.addEventListener('visibilitychange', check);
   check();
   return () => {

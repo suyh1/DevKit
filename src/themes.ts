@@ -19,23 +19,51 @@ const base:Style[] = [
 export const themeStyles=base.slice();
 
 export type ThemeStyle = typeof themeStyles[number]['id'];
-function materialVariables(t: Palette) {
-  const rules:string[]=[];
-  for(const key of ['panel-radius','control-radius','work-panel-radius']) {
-    if(/^(?:[0-9]|1[0-9]|2[0-4])px$/.test(t[key])) rules.push('--'+key+':'+t[key]);
+function materialVariables(t: Palette, dark: Palette) {
+  const rules: string[] = [];
+  for (const key of ['panel-radius', 'control-radius', 'work-panel-radius']) {
+    if (/^(?:[0-9]|1[0-9]|2[0-4])px$/.test(t[key])) rules.push('--' + key + ':' + t[key]);
   }
-  switch(t.finish) {
-    case 'flat': rules.push('--panel-shadow:none');break;
-    case 'outline': rules.push('--panel-shadow:3px 3px 0 var(--line)','--panel-stroke:2px');break;
-    case 'raised': rules.push('--panel-shadow:0 6px 20px color-mix(in srgb,var(--text) 10%,transparent)');break;
-    case 'translucent': rules.push('--panel-filter:blur(24px) saturate(145%)','--panel-color:color-mix(in srgb,var(--surface) 78%,transparent)',
-      '--app-background:radial-gradient(ellipse at 10% 4%,var(--tint),transparent 65%),var(--bg)');break;
-    case 'blend': rules.push('--hero-image:linear-gradient(122deg,var(--tint),var(--surface) 60%,var(--soft))',
-      '--app-background:linear-gradient(135deg,var(--bg),var(--soft),var(--tint))');break;
-    case 'double': rules.push('--hero-border:3px double var(--line)');break;
+  // A dark draft preview needs its own backdrop and matching syntax colors
+  // even when the rest of the workbench is using the light palette.
+  for (const key of ['surface', 'text', 'muted', 'syntax-key', 'syntax-number', 'syntax-string']) {
+    if (/^#[a-f0-9]{6}$/i.test(dark[key])) rules.push('--draft-' + key + ':' + dark[key]);
   }
-  if(t.heading==='serif') rules.push('--heading-font:Georgia,"Songti SC",SimSun,serif','--heading-spacing:.02em');
-  if(t.heading==='compact') rules.push('--heading-spacing:-.02em');
+  switch (t.finish) {
+    case 'flat':
+      rules.push('--shadow:none', '--shadow-hover:none', '--tool-icon-bg:transparent');
+      break;
+    case 'outline':
+      rules.push('--hero-border:2px solid var(--line)', '--hero-shadow:3px 3px var(--line)',
+        '--layer-shadow:var(--hero-shadow)');
+      break;
+    case 'raised':
+      rules.push('--layer-shadow:0 6px 20px color-mix(in srgb,var(--text) 14%,transparent)');
+      break;
+    case 'translucent':
+      rules.push('--panel-filter:blur(20px) saturate(125%)',
+        '--navigation-color:color-mix(in srgb,var(--surface) 91%,transparent)',
+        '--layer-color:color-mix(in srgb,var(--surface-raised) 94%,transparent)',
+        '--navigation-line:var(--line-strong)',
+        '--app-background:radial-gradient(ellipse at 10% 4%,var(--tint),transparent 65%),var(--bg)');
+      break;
+    case 'blend':
+      rules.push('--app-background:linear-gradient(135deg,var(--bg),var(--soft),var(--tint))');
+      break;
+    case 'double':
+      rules.push('--hero-border:3px double var(--line-strong)');
+      break;
+  }
+  if (t.heading === 'system' && (t.finish === 'plain' || t.finish === 'translucent')) {
+    rules.push('--intake-flow:stacked');
+  }
+  if (t.heading === 'serif') {
+    rules.push('--heading-font:Georgia,"Songti SC","Noto Serif CJK SC",SimSun,serif',
+      '--heading-color:var(--accent)');
+  }
+  if (t.heading === 'compact') {
+    rules.push('--heading-stretch:semi-condensed', '--input-marker:inset 3px 0 var(--accent)');
+  }
   return rules;
 }
 export function themeLabel(entry:Extension,all:Extension[]) {
@@ -52,7 +80,7 @@ export function syncThemes(extensions: Extension[]) {
     items.push({id,key:entry.key,name,description,tag:'插件',colors:[light.bg,light.accent,dark.bg],preview:{light,dark}});
     for(const [mode,tokens] of Object.entries({light,dark})) {
       const pairs=Object.entries(tokens).filter(([k,v])=>/^[a-z-]+$/.test(k)&&/^#[a-f0-9]{6}$/i.test(v));
-      rules.push(':root[data-theme-style="'+id+'"][data-theme="'+mode+'"]{'+pairs.map(([k,v])=>'--'+k+':'+v).concat(materialVariables(tokens)).join(';')+'}');
+      rules.push(':root[data-theme-style="'+id+'"][data-theme="'+mode+'"]{'+pairs.map(([k,v])=>'--'+k+':'+v).concat(materialVariables(tokens, dark)).join(';')+'}');
     }
   }
   themeStyles.splice(0,themeStyles.length,...base,...items);
