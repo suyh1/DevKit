@@ -372,6 +372,14 @@ module.exports = async function designSmoke(window, output) {
   await js('document.querySelector(\'button[aria-label="关闭通知"]\')?.click()');
   window.setSize(...size); window.setMinimumSize(...minimum);
   window.setMinimumSize(360, 600);
+  // Native resize can complete before React switches between the rail and
+  // drawer. Do not ask navigation to expand against the previous layout.
+  async function waitForNavigationLayout() {
+    const width = window.getContentSize()[0] / window.webContents.getZoomFactor();
+    await wait(`Math.abs(innerWidth - ${width}) <= 1 &&
+      document.querySelector(".app")?.hasAttribute("data-drawer") === matchMedia("(max-width: 1023px)").matches`);
+  }
+  await waitForNavigationLayout();
   // Use the actual preference controls; check all style/brightness pairs and persistence.
   await openSettings();
   await wait('!!document.querySelector(".settings-page .theme-picker")');
@@ -487,6 +495,7 @@ module.exports = async function designSmoke(window, output) {
         if (style === require('./theme-fixtures.cjs').styles[6]) await require('./check-transparency.cjs')(window);
       }
       window.setContentSize(1440, 1000);
+      await waitForNavigationLayout();
       await js(`document.querySelector('.sidebar button[title="工作台"]').click()`);
       await settle();
       await capturePalette(`design-home-${style}-${mode}.png`, mode);
@@ -498,6 +507,7 @@ module.exports = async function designSmoke(window, output) {
   await js('document.querySelector(".theme-picker .primary-button")?.click()');
   await js(`document.querySelector('.sidebar button[title="工作台"]').click()`);
   window.setSize(...size); window.setMinimumSize(...minimum);
+  await waitForNavigationLayout();
   await fs.writeFile(path.join(output, 'design-report.json'), JSON.stringify(report, null, 2));
   console.log('Design smoke passed: light and dark palettes, semantic success, editor, projects, responsive themes, navigation, keyboard and reduced motion.');
 };
